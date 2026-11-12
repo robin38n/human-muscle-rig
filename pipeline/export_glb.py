@@ -62,7 +62,7 @@ def palette_png(image):
 def write(path, m, clips, info):
     """Write the GLB.
 
-    clips: [{"name", "times", "rotations" (F, J, 4), "root_translation" (3,)}]; info: asset metadata.
+    clips: [{"name", "times", "rotations" (F, J, 4), "root_translation" (F, 3)}]; info: asset metadata.
     """
     sk = m.skeleton
     buf = _Buffer()
@@ -132,7 +132,7 @@ def write(path, m, clips, info):
         # every clip keys every joint, so playing it never depends on what was played before
         for j in range(n_joints):
             add(j, "rotation", clip["rotations"][:, j], "VEC4")
-        add(0, "translation", np.tile(sk.offsets[0] + clip["root_translation"], (len(clip["times"]), 1)), "VEC3")
+        add(0, "translation", sk.offsets[0] + clip["root_translation"], "VEC3")
         animations.append({"name": clip["name"], "samplers": samplers, "channels": channels})
 
     image_view = buf.view(palette_png(model_module.palette_image()))

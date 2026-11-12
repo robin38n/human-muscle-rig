@@ -103,23 +103,34 @@ def build_body(structures, log=print):
                 ndimage.binary_opening(occ, voxel.ball(s.min_thickness_mm / 2000 / H)), iterations=2
             )
             occ |= grow_inward(thin, depth[sl], s.min_thickness_mm / 1000 - 2 * H) & inside[sl]
-        raw = np.zeros(grid.shape, bool)
-        raw[sl] = occ
-        body.raw[s.id] = raw
+        if s.id in generate.RAW:
+            body.raw[s.id] = np.zeros(grid.shape, bool)
+            body.raw[s.id][sl] = occ
         d = voxel.sdf(occ, H, smooth=0)
         win = (d < GROW[s.layer]) & (d < body.dist[sl]) & inside[sl]
         body.label[sl][win] = number
         body.dist[sl][win] = d[win]
 
     generated = {s.generate: s for s in structures if s.generate}
-    unknown = set(generated) - set(generate.ORDER)
+    unknown = set(generated) - {name for name, _ in generate.ORDER}
     if unknown:
         raise ValueError(f"no generator order for {sorted(unknown)}")
-    for name in generate.ORDER:
-        if name in generated:
-            region = getattr(generate, name)(body, generated[name])
-            log(f"generated {generated[name].id}: {region.sum() * H**3 * 1e6:.0f} cm3")
+    windows = {}
+    for name, region in generate.ORDER:
+        if name not in generated:
+            continue
+        if region not in windows:
+            windows[region] = body.window(*_window(body, *generate.REGIONS[region]))
+        claimed = getattr(generate, name)(windows[region], generated[name])
+        log(f"generated {generated[name].id}: {claimed.sum() * H**3 * 1e6:.0f} cm3")
     return body
+
+
+def _window(body, ids, margin):
+    """Index corners of the lattice block around some structures, widened by `margin` metres."""
+    lo, hi = _bbox(body.mask(*ids))
+    pad = int(round(margin / H))
+    return np.maximum(lo - pad, 0), np.minimum(hi + pad, body.label.shape)
 
 
 def _bbox(mask):
@@ -140,7 +151,12 @@ def _thicken(occ, depth, need):
 
 def extract(body, s):
     """Closed surface of one soft-tissue structure (right side, or the whole midline structure)."""
-    region = body.label == body.index[s.id]
+    if s.id in body.solid:
+        grid, mask = body.solid[s.id]
+        region = np.zeros(body.label.shape, bool)
+        region[grid.slices_in(body.grid)] = mask
+    else:
+        region = body.label == body.index[s.id]
     if not region.any():
         raise RuntimeError(f"{s.id} owns no voxels")
     lo, hi = _bbox(region)

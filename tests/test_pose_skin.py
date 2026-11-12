@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from pipeline import pose, skin
-from tests.shapes import chain_skeleton
+from tests.shapes import armed_skeleton, chain_skeleton, tiny_model
 
 
 def test_quaternion_product_matches_matrix_product():
@@ -19,7 +19,7 @@ def test_slerp_hits_both_ends_and_the_middle():
 def test_flexion_moves_a_point_above_the_joint_forward():
     sk = chain_skeleton()
     q = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
-    q[1] = pose.quat(sk.dof["flexion"], 90)
+    q[1] = pose.quat(sk.axes["j1"]["flexion"], 90)
     matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q))
     point = np.array([[0.0, 0.5, 0.0]])  # 0.2 above joint 1
     moved = pose.skin(point, np.array([[1, 0, 0, 0]]), np.array([[1.0, 0, 0, 0]]), matrices)
@@ -66,7 +66,7 @@ def test_unknown_rotation_in_a_pose_is_an_error(tmp_path):
     sk = chain_skeleton()
     path = tmp_path / "motion.yaml"
     path.write_text("poses:\n  bad:\n    j1: {twirl: 10}\nclips: {}\n")
-    with pytest.raises(ValueError, match="unknown rotations"):
+    with pytest.raises(ValueError, match="no rotation 'twirl'"):
         pose.Motion(sk, path).local("bad")
 
 
@@ -77,7 +77,119 @@ def test_clip_sampling_starts_and_ends_on_its_key_poses(tmp_path):
         "poses:\n  rest: {}\n  bent:\n    j1: {flexion: 40}\n"
         "clips:\n  nod:\n    keys:\n      - [0.0, rest]\n      - [1.0, bent]\n"
     )
-    times, frames, ground = pose.Motion(sk, path).sample("nod")
-    assert len(times) == 31 and ground == "standing"
+    times, frames, lift = pose.Motion(sk, path).sample("nod")
+    assert len(times) == 31 and not lift.any()
     assert np.allclose(frames[0, 1], [0, 0, 0, 1]) and np.allclose(frames[-1, 1], pose.quat((1, 0, 0), 40))
     assert np.allclose(frames[15, 1], pose.quat((1, 0, 0), 20))  # eased motion is symmetric around its middle
+
+
+def motion(tmp_path, sk, poses):
+    path = tmp_path / "motion.yaml"
+    path.write_text(f"poses: {poses}\nclips: {{}}\n")
+    return pose.Motion(sk, path)
+
+
+def arm_direction(sk, q, side):
+    """World direction of the upper arm (shoulder to elbow) for local rotations q."""
+    world = pose.world_matrices(sk, q)
+    return world[sk.index("forearm" + side), :3, 3] - world[sk.index("arm" + side), :3, 3]
+
+
+def test_a_paired_joint_name_poses_both_sides_as_mirror_images(tmp_path):
+    sk = armed_skeleton()
+    q, _ = motion(tmp_path, sk, "{t: {arm: {abduction: 90}}}").local("t")
+    right, left = arm_direction(sk, q, "_r"), arm_direction(sk, q, "_l")
+    assert np.allclose(right, [-0.3, 0, 0], atol=1e-9)  # the right arm points to the body's right
+    assert np.allclose(left, right * [-1, 1, 1], atol=1e-9)
+
+
+def test_rotations_compose_in_listed_order_first_outermost(tmp_path):
+    sk = armed_skeleton()
+    q, _ = motion(tmp_path, sk, "{p: {arm_r: {flexion: 90, abduction: 90}}}").local("p")
+    # abducted first (arm to the side), then flexed about the left-right axis, which leaves it there
+    assert np.allclose(arm_direction(sk, q, "_r"), [-0.3, 0, 0], atol=1e-9)
+
+
+def test_shoulder_rhythm_turns_the_girdle_and_keeps_the_arm_where_it_was_put(tmp_path):
+    rule = {"shoulder_rhythm": {"arm": "arm", "from": 30, "share": 0.5, "limit": 40, "split": {"girdle.upward": 1.0}}}
+    plain = motion(tmp_path, armed_skeleton(), "{up: {arm_r: {abduction: 150}}}").local("up")[0]
+    sk = armed_skeleton(rule)
+    q, _ = motion(tmp_path, sk, "{up: {arm_r: {abduction: 150}}}").local("up")
+    girdle = q[sk.index("girdle_r")]
+    assert np.allclose(girdle, pose.quat(sk.axes["girdle_r"]["upward"], 40))  # (150 - 30) / 2, capped at 40
+    assert np.allclose(q[sk.index("girdle_l")], [0, 0, 0, 1])  # the other arm hangs
+    # relative to the trunk the arm has the rotation it was given, so its direction is unchanged
+    carried = pose.qmul(girdle, q[sk.index("arm_r")])
+    assert np.allclose(pose.qmat(carried), pose.qmat(plain[sk.index("arm_r")]), atol=1e-9)
+
+
+def test_floor_offset_rests_the_lowest_point_at_the_given_height():
+    m = tiny_model()  # a column from y = 0 to 0.9
+    q = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
+    q[0] = pose.quat((0, 0, 1), 180)  # upside down about the origin: now it spans -0.9 to 0
+    assert np.allclose(pose.floor_offset(m.skeleton, m.layers, q, step=1), [0, 0.9, 0])
+    assert np.allclose(pose.floor_offset(m.skeleton, m.layers, q, lift=0.2, step=1), [0, 1.1, 0])
+
+
+def test_weights_of_a_left_point_are_those_of_its_mirror_image_with_twins_swapped():
+    # two cells along x; joint 1 (right) owns the outer cell, the midline joint 0 the inner one
+    values = np.zeros((2, 2, 2, 3), np.float32)
+    values[0] = [0.2, 0.7, 0.1]
+    values[1] = [0.6, 0.3, 0.1]
+    mirror = np.array([0, 2, 1])
+    weights = skin.Field(values, np.array([-2.0, 0.0, 0.0]), 1.0, np.zeros((2, 2, 2), int), np.zeros(1, int))
+    right = weights.sample([[-1.5, 0.5, 0.5]], mirror)
+    left = weights.sample([[1.5, 0.5, 0.5]], mirror)
+    assert np.allclose(right, [[0.2, 0.7, 0.1]]) and np.allclose(left, [[0.2, 0.1, 0.7]])
+    middle = weights.sample([[0.0, 0.5, 0.5]], mirror)
+    assert np.isclose(middle[0, 1], middle[0, 2])  # on the midline both twins pull equally
+
+
+def test_a_point_reads_only_cells_of_its_own_limb():
+    # two cells side by side that belong to different limbs: no blending across the contact
+    values = np.zeros((2, 2, 2, 2), np.float32)
+    values[0, ..., 0] = 1  # arm side
+    values[1, ..., 1] = 1  # trunk side
+    limb = np.zeros((2, 2, 2), int)
+    limb[0] = 1
+    weights = skin.Field(values, np.array([-2.0, 0.0, 0.0]), 1.0, limb, np.zeros(1, int))
+    on_the_contact = [[-1.0, 0.5, 0.5]]
+    assert np.allclose(weights.sample(on_the_contact, np.arange(2), limb=1), [[1, 0]])
+    assert np.allclose(weights.sample(on_the_contact, np.arange(2), limb=0), [[0, 1]])
+
+
+def test_limbs_take_everything_hanging_on_their_first_joint():
+    sk = armed_skeleton()
+    sk.config["limbs"] = ["arm"]
+    assert skin._limbs(sk).tolist() == [0, 0, 1, 1, 0, 1, 1]  # trunk, girdles: trunk; arms and forearms: limb 1
+
+
+def eased_skeleton(steps):
+    """trunk -> limb -> tip, with in-between joints on the limb."""
+    from pipeline import rig
+
+    names, parents = ["trunk", "limb"], [-1, 0]
+    helpers = list(range(2, 2 + steps))
+    names += [f"limb_ease{k + 1}" for k in range(steps)] + ["tip"]
+    parents += [0] * steps + [1]
+    positions = np.array([[0.0, 0.0, 0.0]] + [[0.0, 1.0, 0.0]] * (steps + 1) + [[0.0, 2.0, 0.0]])
+    axes = {n: ({"flexion": np.array([1.0, 0.0, 0.0])} if n == "limb" else {}) for n in names}
+    return rig.Skeleton(names, parents, positions, axes, {}, np.arange(len(names)), {}, {1: helpers})
+
+
+def test_ease_hands_tissue_from_the_parent_through_the_in_between_joint_to_the_joint():
+    sk = eased_skeleton(1)  # trunk, limb, limb_ease1, tip
+    limb_share = np.array([0.0, 0.25, 0.5, 0.75, 1.0])
+    W = np.stack([1 - limb_share, limb_share * 0.6, np.zeros(5), limb_share * 0.4], axis=1)  # limb and tip together
+    eased = skin.ease(W, sk)
+    assert np.allclose(eased[:, 0], [1, 0.5, 0, 0, 0])  # parent side
+    assert np.allclose(eased[:, 2], [0, 0.5, 1, 0.5, 0])  # in-between joint
+    assert np.allclose(eased[:, 1] + eased[:, 3], [0, 0, 0, 0.5, 1])  # the joint and what hangs on it
+    assert np.allclose(eased[4, [1, 3]], [0.6, 0.4])  # their proportions are kept
+
+
+def test_in_between_joints_take_equal_shares_of_the_rotation(tmp_path):
+    sk = eased_skeleton(2)
+    q, _ = motion(tmp_path, sk, "{bent: {limb: {flexion: 90}}}").local("bent")
+    assert np.allclose(q[sk.index("limb_ease1")], pose.quat((1, 0, 0), 30))
+    assert np.allclose(q[sk.index("limb_ease2")], pose.quat((1, 0, 0), 60))

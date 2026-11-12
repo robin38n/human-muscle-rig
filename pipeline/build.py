@@ -37,15 +37,16 @@ def info():
 def sample_clips(m, motion):
     clips = []
     for name, spec in motion.clips.items():
-        times, rotations, ground = motion.sample(name)
+        times, rotations, lift = motion.sample(name)
+        # the lowest point of the figure rests on the floor in every frame
+        root = np.array([pose.floor_offset(m.skeleton, m.layers, q, h) for q, h in zip(rotations, lift)])
         clips.append(
             {
                 "name": name,
                 "times": times,
                 "rotations": rotations,
-                "ground": ground,
                 "loop": spec.get("loop", False),
-                "root_translation": pose.ground_offset(m.skeleton, m.layers, ground),
+                "root_translation": root,
             }
         )
     return clips

@@ -1,33 +1,166 @@
 # Skeleton of the model. Rest orientation of every joint is the identity: joint axes are the model
-# axes (x to the body's left, y up, z forward), so anatomical rotations are easy to apply.
+# axes (x to the body's left, y up, z forward). The rest pose is the anatomical position, palms forward.
 #
-# at        where the joint sits: `origin`, or the centroid of catalogued bone parts ("structure/part key").
+# side      `paired` joints are described for the right side; the left twin mirrors them.
+#           Their names end in _r and _l.
+# at        where the joint sits:
+#             origin
+#             centre: [bone parts]    centre of their bounding box
+#             between: [bone, bone]   middle of the gap where two bones meet
+#             ball: [bone, socket]    centre of the rounded end of the first bone that sits in the second
+#           A bone part is "structure" or "structure/part key" (a key may use * and [..] wildcards).
 #           Midline joints are snapped to x = 0.
-# dof       named rotations: axis in joint space; positive angle = the named movement.
+# dof       named rotations of the joint, in degrees. They compose in the order listed, the first being
+#           the outermost: a twist listed last turns about the bone as the other rotations have placed it.
+#             axis      a vector in model axes, `bone` (towards the first child joint), or
+#                       across: [bone parts] (the direction in which their ends at the joint are widest)
+#             positive  the direction in which a positive angle moves what is bound to the joint.
+#                       Without it the angle follows the right-hand rule about the axis as written.
+#           A name instead of a mapping refers to `dof_sets`.
+# ease      number of in-between joints (`<name>_ease1`, ...) that sit on the joint and take an equal share
+#           of its rotation each: with ease 2 they turn by one and two thirds. Soft tissue between the
+#           joint and its parent is handed from one to the next, so a large rotation bends it in stages
+#           instead of collapsing it. Bones never follow them.
+
+dof_sets:
+  spine:
+    flexion: {axis: [1, 0, 0]}        # bending forward
+    side_bend: {axis: [0, 0, -1]}     # bending to the body's left
+    rotation: {axis: [0, 1, 0]}       # turning to the body's left
 
 joints:
-  - {name: root, parent: null, at: origin}
-  - {name: pelvis, parent: root, at: [sacrum]}
-  - {name: spine_01, parent: pelvis, at: [intervertebral_discs/L5]}
-  - {name: spine_02, parent: spine_01, at: [intervertebral_discs/L3]}
-  - {name: spine_03, parent: spine_02, at: [intervertebral_discs/L1]}
-  - {name: spine_04, parent: spine_03, at: [intervertebral_discs/T10]}
-  - {name: spine_05, parent: spine_04, at: [intervertebral_discs/T6]}
+  - {name: root, parent: null, at: origin, dof: spine}
+  - {name: pelvis, parent: root, at: {centre: [sacrum]}, dof: spine}
+  - {name: spine_01, parent: pelvis, at: {centre: [intervertebral_discs/L5]}, dof: spine}
+  - {name: spine_02, parent: spine_01, at: {centre: [intervertebral_discs/L3]}, dof: spine}
+  - {name: spine_03, parent: spine_02, at: {centre: [intervertebral_discs/L1]}, dof: spine}
+  - {name: spine_04, parent: spine_03, at: {centre: [intervertebral_discs/T10]}, dof: spine}
+  - {name: spine_05, parent: spine_04, at: {centre: [intervertebral_discs/T6]}, dof: spine}
+  - {name: neck_01, parent: spine_05, at: {centre: [intervertebral_discs/C7]}, dof: spine}
+  - {name: neck_02, parent: neck_01, at: {centre: [intervertebral_discs/C4]}, dof: spine}
+  - {name: head, parent: neck_02, at: {between: [skull/occipital, cervical_vertebrae/C1]}, dof: spine}
 
-dof:
-  flexion: [1, 0, 0]        # bending forward
-  side_bend: [0, 0, -1]     # bending to the body's left
-  rotation: [0, 1, 0]       # turning to the body's left
+  # ---- shoulder girdle and arm
+  - name: clavicle
+    side: paired
+    parent: spine_05
+    at: {between: [clavicle, sternum/manubrium]}
+    dof:
+      elevation: {axis: [0, 0, 1], positive: [0, 1, 0]}      # shrugging
+      protraction: {axis: [0, 1, 0], positive: [0, 0, 1]}    # shoulder forward
+  - name: scapula
+    side: paired
+    parent: clavicle
+    at: {between: [scapula, clavicle]}
+    dof:
+      upward: {axis: [0, 0, 1], positive: [-1, 0, 0]}        # the socket turns up, the lower angle swings out
+      tilt: {axis: [1, 0, 0], positive: [0, 0, 1]}           # the lower angle lifts off the ribs
+  - name: upper_arm
+    side: paired
+    parent: scapula
+    at: {ball: [humerus, scapula]}
+    ease: 2
+    dof:
+      flexion: {axis: [1, 0, 0], positive: [0, 0, 1]}        # arm forward and up
+      abduction: {axis: [0, 0, 1], positive: [-1, 0, 0]}     # arm out to the side and up
+      rotation: {axis: bone}                                 # outward rotation
+  - name: forearm
+    side: paired
+    parent: upper_arm
+    at: {ball: [humerus, ulna]}
+    ease: 1
+    dof:
+      flexion: {axis: {across: [humerus]}, positive: [0, 0, 1]}
+  - name: radius
+    side: paired
+    parent: forearm
+    at: {between: [radius, humerus]}
+    dof:
+      supination: {axis: bone}                               # negative angles pronate (palm turns back)
+  - name: hand
+    side: paired
+    parent: radius
+    at: {between: [hand_bones/lunate, radius]}
+    dof:
+      flexion: {axis: {across: [radius, ulna], reach: 0.03}, positive: [0, 0, 1]}
+      deviation: {axis: [0, 0, 1], positive: [1, 0, 0]}      # towards the little finger
+  - name: fingers_01
+    side: paired
+    parent: hand
+    at: {between: ["hand_bones/PP[2-5]", "hand_bones/MC[2-5]"]}
+    dof:
+      flexion: {axis: {across: ["hand_bones/MC[2-5]"]}, positive: [0, 0, 1]}
+  - name: fingers_02
+    side: paired
+    parent: fingers_01
+    at: {between: ["hand_bones/MP[2-5]", "hand_bones/PP[2-5]"]}
+    dof:
+      flexion: {axis: {across: ["hand_bones/PP[2-5]"]}, positive: [0, 0, 1]}
+  - name: fingers_03
+    side: paired
+    parent: fingers_02
+    at: {between: ["hand_bones/DP[2-5]", "hand_bones/MP[2-5]"]}
+    dof:
+      flexion: {axis: {across: ["hand_bones/MP[2-5]"]}, positive: [0, 0, 1]}
+  - name: thumb_01
+    side: paired
+    parent: hand
+    at: {between: [hand_bones/MC1, hand_bones/trapezium]}
+    dof:
+      flexion: {axis: [0, 1, 0], positive: [1, 0, 1]}        # across the palm
+  - name: thumb_02
+    side: paired
+    parent: thumb_01
+    at: {between: [hand_bones/PP1, hand_bones/MC1]}
+    dof:
+      flexion: {axis: [0, 0, 1], positive: [1, 0, 0]}
+
+  # ---- leg
+  - name: thigh
+    side: paired
+    parent: pelvis
+    at: {ball: [femur, hip_bone]}
+    ease: 2
+    dof:
+      flexion: {axis: [1, 0, 0], positive: [0, 0, 1]}        # leg forward and up
+      abduction: {axis: [0, 0, 1], positive: [-1, 0, 0]}     # leg out to the side
+      rotation: {axis: bone}                                 # outward rotation
+  - name: shin
+    side: paired
+    parent: thigh
+    at: {ball: [femur, tibia]}
+    ease: 1
+    dof:
+      flexion: {axis: {across: [femur]}, positive: [0, 0, -1]}
+  - name: foot
+    side: paired
+    parent: shin
+    at: {ball: [foot_bones/talus, tibia]}
+    dof:
+      dorsiflexion: {axis: {across: [tibia, fibula]}, positive: [0, 1, 0]}   # toes up; negative points the foot
+      inversion: {axis: [0, 0, 1], positive: [1, 0, 0]}      # sole turns inward
+  - name: toes
+    side: paired
+    parent: foot
+    at: {between: ["foot_bones/PP[1-5]", "foot_bones/MT[1-5]"]}
+    dof:
+      extension: {axis: {across: ["foot_bones/MT[1-5]"]}, positive: [0, 1, 0]}
 
 chains:
   spine: [spine_01, spine_02, spine_03, spine_04, spine_05]
+  neck: [neck_01, neck_02, head]
+
+# A limb is the named joint and everything hanging on it, on either side; all else is the trunk.
+# Where limbs touch in the rest pose (arm on flank, thigh on thigh) their tissue lies side by side.
+# Skin weights spread between structures of one limb, but pass from limb to limb only through bones.
+limbs: [upper_arm, thigh]
 
 # How rigid bone parts follow the joints.
 binding:
   # parts of these structures blend along the chain by height, so the spine bends smoothly
   along_chain:
-    joints: [pelvis, spine_01, spine_02, spine_03, spine_04, spine_05]
-    structures: [lumbar_vertebrae, thoracic_vertebrae, intervertebral_discs]
+    joints: [pelvis, spine_01, spine_02, spine_03, spine_04, spine_05, neck_01, neck_02, head]
+    structures: [lumbar_vertebrae, thoracic_vertebrae, cervical_vertebrae, intervertebral_discs]
   # parts that take the mean weights of several parts of `follow_structure`. Each rib averages its own
   # vertebra with its neighbours and the sternum averages the upper thorax, so the rib cage stays stiff
   # while the vertebrae inside it bend.
@@ -58,10 +191,37 @@ binding:
       body: [T1, T2, T3, T4, T5, T6, T7]
       xiphoid: [T1, T2, T3, T4, T5, T6, T7]
   follow_structure: thoracic_vertebrae
-  # whole structures fixed to one joint
+  # bone parts fixed to one joint; a more specific line overrides the structure's own
   rigid:
     hip_bone: pelvis
     sacrum: pelvis
-    scapula: spine_05
-    clavicle: spine_05
-    humerus: spine_05
+    skull: head
+    mandible: head
+    clavicle: clavicle
+    scapula: scapula
+    humerus: upper_arm
+    ulna: forearm
+    radius: radius
+    hand_bones: hand
+    hand_bones/MC1: thumb_01
+    "hand_bones/[PD]P1": thumb_02
+    "hand_bones/PP[2-5]": fingers_01
+    "hand_bones/MP[2-5]": fingers_02
+    "hand_bones/DP[2-5]": fingers_03
+    femur: thigh
+    patella: shin
+    tibia: shin
+    fibula: shin
+    foot_bones: foot
+    "foot_bones/[PMD]P[1-5]": toes
+
+# Movements the pose sampler adds by itself.
+drivers:
+  # Shoulder rhythm: when the arm rises more than `from` degrees from the trunk, shoulder blade and
+  # collarbone turn up with it and the shoulder joint itself turns that much less.
+  shoulder_rhythm:
+    arm: upper_arm
+    from: 30
+    share: 0.36             # of the elevation beyond `from`
+    limit: 55
+    split: {scapula.upward: 0.65, clavicle.elevation: 0.35}

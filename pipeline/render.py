@@ -14,8 +14,8 @@ def shot_layers(m, clips, shot, spec):
     """Posed layers with palette colours for one shot."""
     if shot["clip"]:
         clip = next(c for c in clips if c["name"] == shot["clip"])
-        q = clip["rotations"][int(round(shot["time"] * pose.FPS))]
-        root = clip["root_translation"]
+        frame = int(round(shot["time"] * pose.FPS))
+        q, root = clip["rotations"][frame], clip["root_translation"][frame]
     else:
         q, root = np.tile([0.0, 0.0, 0.0, 1.0], (len(m.skeleton.names), 1)), np.zeros(3)
     matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q, root))

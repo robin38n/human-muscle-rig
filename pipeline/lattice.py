@@ -22,6 +22,7 @@ class Body:
     index: dict = field(default_factory=dict)  # structure id -> label value
     raw: dict = field(default_factory=dict)  # structure id -> source occupancy before competition
     cache: dict = field(default_factory=dict)  # intermediate results shared between generators
+    solid: dict = field(default_factory=dict)  # structure id -> (grid, mask): meshed as is, may overlap others
     part: np.ndarray | None = None  # per voxel, 1-based index into `parts` for bone voxels
     parts: list = field(default_factory=list)  # (structure id, part key) of every rigid bone part
 
@@ -38,6 +39,32 @@ class Body:
         self.label[region] = self.number(sid)
         self.dist[region] = -H
         return region
+
+    def window(self, lo, hi):
+        """The block of the lattice between two index corners, as a body of its own that shares the voxels.
+
+        Generators only look at one region of the body; working on a window keeps their memory and time
+        independent of the size of the whole lattice.
+        """
+        block = tuple(slice(int(a), int(b)) for a, b in zip(lo, hi))
+        grid = voxel.Grid(tuple(int(g + a) for g, a in zip(self.grid.lo, lo)), self.label[block].shape, self.grid.h)
+        return Body(
+            grid,
+            self.label[block],
+            self.dist[block],
+            self.inside[block],
+            self.depth[block],
+            self.index,
+            {k: v[block] for k, v in self.raw.items()},
+            solid=self.solid,
+            part=self.part[block],
+            parts=self.parts,
+        )
+
+    def bone(self, sid, *keys):
+        """Voxels of the named parts of a bone structure (all its parts when no key is given)."""
+        numbers = [i for i, (s, k) in enumerate(self.parts, start=1) if s == sid and (not keys or k in keys)]
+        return np.isin(self.part, numbers)
 
     def coords(self, axis):
         """World coordinate of every voxel along one axis, shaped for broadcasting."""

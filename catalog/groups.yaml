@@ -1,7 +1,39 @@
 # Groups: the vocabulary an app uses to say "highlight the abs".
 # aliases map terms of common exercise datasets onto these groups.
+# also    structures of other groups that training language counts in as well (gluteus medius is a glute
+#         and a hip abductor). They are listed after the group's own structures.
 
 groups:
+  - id: neck
+    names: {en: Neck, de: Nacken und Hals}
+    aliases: {free-exercise-db: [neck], react-native-body-highlighter: [neck]}
+  - id: traps
+    names: {en: Traps, de: Trapezmuskel}
+    aliases: {free-exercise-db: [traps], react-native-body-highlighter: [trapezius]}
+  - id: shoulders
+    names: {en: Shoulders, de: Schultern}
+    aliases: {free-exercise-db: [shoulders], react-native-body-highlighter: [deltoids]}
+  - id: rotator_cuff
+    names: {en: Rotator cuff, de: Rotatorenmanschette}
+    aliases: {}
+  - id: chest
+    names: {en: Chest, de: Brust}
+    aliases: {free-exercise-db: [chest], react-native-body-highlighter: [chest]}
+  - id: serratus
+    names: {en: Serratus, de: Sägezahnmuskel}
+    aliases: {}
+  - id: biceps
+    names: {en: Biceps, de: Armbeuger}
+    aliases: {free-exercise-db: [biceps], react-native-body-highlighter: [biceps]}
+  - id: triceps
+    names: {en: Triceps, de: Armstrecker}
+    aliases: {free-exercise-db: [triceps], react-native-body-highlighter: [triceps]}
+  - id: forearm_flexors
+    names: {en: Forearm flexors, de: Unterarmbeuger}
+    aliases: {free-exercise-db: [forearms], react-native-body-highlighter: [forearm]}
+  - id: forearm_extensors
+    names: {en: Forearm extensors, de: Unterarmstrecker}
+    aliases: {free-exercise-db: [forearms], react-native-body-highlighter: [forearm]}
   - id: abs
     names: {en: Abs, de: Gerade Bauchmuskeln}
     aliases: {free-exercise-db: [abdominals], react-native-body-highlighter: [abs]}
@@ -11,18 +43,9 @@ groups:
   - id: deep_core
     names: {en: Deep core, de: Tiefe Rumpfmuskulatur}
     aliases: {free-exercise-db: [abdominals]}
-  - id: chest
-    names: {en: Chest, de: Brust}
-    aliases: {free-exercise-db: [chest], react-native-body-highlighter: [chest]}
-  - id: serratus
-    names: {en: Serratus, de: Sägezahnmuskel}
-    aliases: {}
   - id: lats
     names: {en: Lats, de: Breiter Rückenmuskel}
     aliases: {free-exercise-db: [lats], react-native-body-highlighter: [upper-back]}
-  - id: traps
-    names: {en: Traps, de: Trapezmuskel}
-    aliases: {free-exercise-db: [traps], react-native-body-highlighter: [trapezius]}
   - id: upper_back
     names: {en: Upper back, de: Oberer Rücken}
     aliases: {free-exercise-db: [middle back], react-native-body-highlighter: [upper-back]}
@@ -32,21 +55,71 @@ groups:
   - id: intercostals
     names: {en: Intercostals, de: Zwischenrippenmuskeln}
     aliases: {}
+  - id: glutes
+    names: {en: Glutes, de: Gesäß}
+    aliases: {free-exercise-db: [glutes], react-native-body-highlighter: [gluteal]}
+  - id: hip_abductors
+    names: {en: Hip abductors, de: Hüftabduktoren}
+    aliases: {free-exercise-db: [abductors]}
+    also: [gluteus_medius, gluteus_minimus]
+  - id: hip_flexors
+    names: {en: Hip flexors, de: Hüftbeuger}
+    aliases: {}
+    also: [rectus_femoris, tensor_fasciae_latae]
+  - id: hip_rotators
+    names: {en: Deep hip rotators, de: Tiefe Hüftrotatoren}
+    aliases: {}
+  - id: adductors
+    names: {en: Adductors, de: Adduktoren}
+    aliases: {free-exercise-db: [adductors], react-native-body-highlighter: [adductors]}
+  - id: quads
+    names: {en: Quads, de: Oberschenkelvorderseite}
+    aliases: {free-exercise-db: [quadriceps], react-native-body-highlighter: [quadriceps]}
+  - id: hamstrings
+    names: {en: Hamstrings, de: Oberschenkelrückseite}
+    aliases: {free-exercise-db: [hamstrings], react-native-body-highlighter: [hamstring]}
+  - id: calves
+    names: {en: Calves, de: Waden}
+    aliases: {free-exercise-db: [calves], react-native-body-highlighter: [calves]}
+  - id: deep_calf
+    names: {en: Deep calf muscles, de: Tiefe Wadenmuskeln}
+    aliases: {}
+  - id: shins
+    names: {en: Shins, de: Schienbeinmuskeln}
+    aliases: {react-native-body-highlighter: [tibialis]}
+  - id: peroneals
+    names: {en: Peroneals, de: Wadenbeinmuskeln}
+    aliases: {}
+  - id: connective
+    names: {en: Tendons and fasciae, de: Sehnen und Faszien}
+    aliases: {}
+  - id: head
+    names: {en: Skull, de: Schädel}
+    aliases: {}
   - id: spine
     names: {en: Spine, de: Wirbelsäule}
     aliases: {}
   - id: ribcage
     names: {en: Rib cage, de: Brustkorb}
     aliases: {}
-  - id: pelvis
-    names: {en: Pelvis, de: Becken}
-    aliases: {}
   - id: shoulder_girdle
     names: {en: Shoulder girdle, de: Schultergürtel}
     aliases: {}
   - id: arm
-    names: {en: Arm, de: Arm}
+    names: {en: Arm bones, de: Armknochen}
     aliases: {}
-  - id: connective
-    names: {en: Tendons and fasciae, de: Sehnen und Faszien}
+  - id: hand
+    names: {en: Hand bones, de: Handknochen}
     aliases: {}
+  - id: pelvis
+    names: {en: Pelvis, de: Becken}
+    aliases: {}
+  - id: leg
+    names: {en: Leg bones, de: Beinknochen}
+    aliases: {}
+  - id: foot
+    names: {en: Foot bones, de: Fußknochen}
+    aliases: {}
+  - id: shell
+    names: {en: "Head, hands and feet", de: "Kopf, Hände und Füße"}
+    aliases: {react-native-body-highlighter: [head, hands, feet]}

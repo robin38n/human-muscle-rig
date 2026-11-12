@@ -1,7 +1,7 @@
 """Poses and clips from rig/motion.yaml: anatomical angles -> joint rotations -> skinned positions.
 
-Quaternions are (x, y, z, w). Several rotations on one joint compose as
-flexion * side_bend * rotation, i.e. the twist is applied first.
+Quaternions are (x, y, z, w). The named rotations of a joint compose in the order joints.yaml lists
+them, the first being the outermost.
 """
 
 import numpy as np
@@ -10,8 +10,7 @@ import yaml
 from .paths import RIG
 
 FPS = 30
-DOF_ORDER = ("flexion", "side_bend", "rotation")
-GROUND = {"standing": (1.0, 0.0, 0.0, 0.0), "supine": (1.0, 0.0, 0.0, -90.0)}  # axis x, y, z and angle in degrees
+IDENTITY = np.array([0.0, 0.0, 0.0, 1.0])
 
 
 def quat(axis, degrees):
@@ -57,6 +56,14 @@ def qmat(q):
     )
 
 
+def qconj(q):
+    return np.asarray(q, float) * np.array([-1.0, -1.0, -1.0, 1.0])
+
+
+def qrotate(q, v):
+    return qmat(q) @ np.asarray(v, float)
+
+
 class Motion:
     """Poses and clips for one skeleton."""
 
@@ -65,50 +72,90 @@ class Motion:
         data = yaml.safe_load(open(path, encoding="utf-8"))
         self.poses, self.clips = data["poses"], data["clips"]
 
-    def local(self, pose_name):
-        """Local joint rotations (J, 4) and the ground name of a pose. The root carries the ground rotation."""
+    def _angles(self, pose_name):
+        """{joint: {rotation name: degrees}} as written in the pose, with chains and twins spelled out."""
         sk = self.skeleton
-        pose = dict(self.poses[pose_name])
-        ground = pose.pop("ground", "standing")
-        q = np.tile([0.0, 0.0, 0.0, 1.0], (len(sk.names), 1))
-        q[0] = quat(GROUND[ground][:3], GROUND[ground][3])
-        for target, angles in pose.items():
-            joints = sk.chains.get(target, [target])
-            for dof in DOF_ORDER:
-                if dof not in angles:
-                    continue
-                values = (
-                    np.broadcast_to(np.atleast_1d(angles[dof]), (len(joints),))
-                    if np.isscalar(angles[dof])
-                    else angles[dof]
-                )
+        angles = {}
+        for target, spec in self.poses[pose_name].items():
+            if target == "lift":
+                continue
+            joints = sk.joints(target)
+            for name, value in spec.items():
+                values = [value] * len(joints) if np.isscalar(value) else value
                 if len(values) != len(joints):
-                    raise ValueError(f"pose {pose_name}: {target}.{dof} needs {len(joints)} angles")
-                for joint, value in zip(joints, values):
-                    j = sk.index(joint)
-                    q[j] = qmul(q[j], quat(sk.dof[dof], value))
-            unknown = set(angles) - set(DOF_ORDER)
-            if unknown:
-                raise ValueError(f"pose {pose_name}: unknown rotations {sorted(unknown)}")
-        return q, ground
+                    raise ValueError(f"pose {pose_name}: {target}.{name} needs {len(joints)} angles")
+                for joint, v in zip(joints, values):
+                    if name not in sk.axes[joint]:
+                        raise ValueError(f"pose {pose_name}: {joint} has no rotation {name!r}")
+                    angles.setdefault(joint, {})
+                    angles[joint][name] = angles[joint].get(name, 0.0) + float(v)
+        return angles
+
+    def _compose(self, joint, angles):
+        q = IDENTITY
+        for name, axis in self.skeleton.axes[joint].items():
+            if angles.get(name):
+                q = qmul(q, quat(axis, angles[name]))
+        return q
+
+    def _child(self, joint):
+        """First child of a joint that is not an in-between joint."""
+        sk = self.skeleton
+        helpers = {h for between in sk.eases.values() for h in between}
+        return next(j for j, p in enumerate(sk.parents) if p == joint and j not in helpers)
+
+    def _shoulder_rhythm(self, angles, q):
+        """Turn shoulder blade and collarbone up with a raised arm; the arm keeps the direction it was given."""
+        sk = self.skeleton
+        rule = sk.config.get("drivers", {}).get("shoulder_rhythm")
+        if not rule:
+            return
+        for side in ("_r", "_l"):
+            arm = sk.index(rule["arm"] + side)
+            bone = sk.positions[self._child(arm)] - sk.positions[arm]
+            bone /= np.linalg.norm(bone)
+            lifted = np.degrees(np.arccos(np.clip(bone @ qrotate(q[arm], bone), -1, 1)))
+            turn = float(np.clip((lifted - rule["from"]) * rule["share"], 0, rule["limit"]))
+            girdle = []
+            for target, part in rule["split"].items():
+                joint, name = target.split(".")
+                joint += side
+                driven = dict(angles.get(joint, {}))
+                driven[name] = driven.get(name, 0.0) + turn * part
+                q[sk.index(joint)] = self._compose(joint, driven)
+                girdle.append(sk.index(joint))
+            carried = IDENTITY  # rotation of the girdle joints, from the trunk outwards
+            for joint in sorted(girdle):
+                carried = qmul(carried, q[joint])
+            q[arm] = qmul(qconj(carried), q[arm])
+
+    def local(self, pose_name):
+        """Local joint rotations (J, 4) of a pose and the height at which its lowest point rests."""
+        sk = self.skeleton
+        angles = self._angles(pose_name)
+        q = np.array([self._compose(joint, angles.get(joint, {})) for joint in sk.names])
+        self._shoulder_rhythm(angles, q)
+        for joint, between in sk.eases.items():  # in-between joints take equal shares of the rotation
+            for step, helper in enumerate(between, start=1):
+                q[helper] = slerp(IDENTITY, q[joint], step / (len(between) + 1))
+        return q, float(self.poses[pose_name].get("lift", 0.0))
 
     def sample(self, clip_name):
-        """Baked clip: times (F,), local rotations (F, J, 4), ground name."""
+        """Baked clip: times (F,), local rotations (F, J, 4), lift (F,)."""
         keys = self.clips[clip_name]["keys"]
         duration = keys[-1][0]
         times = np.arange(int(round(duration * FPS)) + 1) / FPS
         poses = [self.local(name) for _, name in keys]
-        grounds = {g for _, g in poses}
-        if len(grounds) != 1:
-            raise ValueError(f"clip {clip_name} mixes ground orientations {sorted(grounds)}")
         key_times = np.array([t for t, _ in keys], float)
         frames = np.empty((len(times), len(self.skeleton.names), 4))
+        lift = np.empty(len(times))
         for f, t in enumerate(times):
             k = int(np.clip(np.searchsorted(key_times, t, side="right") - 1, 0, len(keys) - 2))
             u = np.clip((t - key_times[k]) / (key_times[k + 1] - key_times[k]), 0, 1)
             u = u * u * (3 - 2 * u)  # ease in and out
             frames[f] = slerp(poses[k][0], poses[k + 1][0], u)
-        return times, frames, grounds.pop()
+            lift[f] = (1 - u) * poses[k][1] + u * poses[k + 1][1]
+        return times, frames, lift
 
 
 def world_matrices(skeleton, local_q, root_translation=(0.0, 0.0, 0.0)):
@@ -142,12 +189,11 @@ def skin(V, joints, weights, matrices):
     return out
 
 
-def ground_offset(skeleton, layers, ground):
-    """Root translation that puts the lowest point of the unposed figure on the floor."""
-    if ground == "standing":
-        return np.zeros(3)
-    q = np.tile([0.0, 0.0, 0.0, 1.0], (len(skeleton.names), 1))
-    q[0] = quat(GROUND[ground][:3], GROUND[ground][3])
-    matrices = skin_matrices(skeleton, world_matrices(skeleton, q))
-    low = min(skin(layer.V, layer.joints, layer.weights, matrices)[:, 1].min() for layer in layers.values())
-    return np.array([0.0, -low, 0.0])
+def floor_offset(skeleton, layers, local_q, lift=0.0, step=3):
+    """Root translation that rests the lowest point of the posed figure `lift` metres above the floor."""
+    matrices = skin_matrices(skeleton, world_matrices(skeleton, local_q))
+    low = min(
+        skin(la.V[::step].astype(np.float64), la.joints[::step], la.weights[::step], matrices)[:, 1].min()
+        for la in layers.values()
+    )
+    return np.array([0.0, lift - low, 0.0])

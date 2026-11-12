@@ -59,13 +59,9 @@ def build(m, clips, starts, info, motion):
     paths = export_usd.joint_paths(sk)
     poses = {}
     for name in motion.poses:
-        q, ground = motion.local(name)
+        q, lift = motion.local(name)
         moved = {sk.names[j]: _round(q[j]) for j in range(len(sk.names)) if abs(q[j][3]) < 1 - 1e-9}
-        poses[name] = {
-            "ground": ground,
-            "rootTranslation": _round(pose.ground_offset(sk, m.layers, ground)),
-            "rotations": moved,
-        }
+        poses[name] = {"rootTranslation": _round(pose.floor_offset(sk, m.layers, q, lift)), "rotations": moved}
     width = catalog.PALETTE_CELLS * model.CELL_PX
     return {
         "name": info["name"],
@@ -102,7 +98,8 @@ def build(m, clips, starts, info, motion):
             {
                 "id": g["id"],
                 "names": g["names"],
-                "structures": [s["id"] for s in structures if s["group"] == g["id"]],
+                "structures": [s["id"] for s in structures if s["group"] == g["id"]]
+                + [s["id"] for base in g.get("also", ()) for s in structures if s["base"] == base],
                 "aliases": g.get("aliases") or {},
             }
             for g in groups
@@ -114,11 +111,13 @@ def build(m, clips, starts, info, motion):
                 "path": paths[j],
                 "parent": sk.names[sk.parents[j]] if sk.parents[j] >= 0 else None,
                 "position": _round(sk.positions[j]),
+                "mirror": sk.names[sk.mirror[j]],
+                "dof": {rotation: _round(axis) for rotation, axis in sk.axes[name].items()},
             }
             for j, name in enumerate(sk.names)
         ],
-        "dof": {name: _round(axis) for name, axis in sk.dof.items()},
         "chains": sk.chains,
+        "drivers": sk.config.get("drivers", {}),
         "clips": [
             {
                 "name": clip["name"],
@@ -126,7 +125,6 @@ def build(m, clips, starts, info, motion):
                 "fps": pose.FPS,
                 "frames": len(clip["times"]),
                 "loop": bool(clip["loop"]),
-                "ground": clip["ground"],
                 "usdStart": round(start / export_usd.FPS, 6),
                 "usdEnd": round((start + len(clip["times"]) - 1) / export_usd.FPS, 6),
                 "usdFile": f"clips/{clip['name']}.usdz",

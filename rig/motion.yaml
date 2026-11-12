@@ -1,20 +1,79 @@
 # Poses and clips, authored as anatomical joint angles in degrees.
 #
-# A pose sets named rotations (see `dof` in joints.yaml) on a joint or on a chain.
-# For a chain, give one angle per joint, bottom to top.
-# `ground` rotates the whole figure: standing (default) or supine (lying on the back).
+# A pose sets named rotations (see `dof` in joints.yaml) on a joint, on both twins of a paired joint
+# (`upper_arm` instead of `upper_arm_r`), or on a chain (one angle per joint, bottom to top, or one for all).
+# `root` turns the whole figure: flexion -90 lays it on its back, 90 face down, side_bend 180 upside down.
+# The figure is then set down so that its lowest point touches the floor, or floats `lift` metres above it.
+# Raising an arm turns shoulder blade and collarbone with it (see `drivers` in joints.yaml).
 
 poses:
   rest: {}
+  stand:
+    upper_arm: {abduction: -6}
   supine_rest:
-    ground: supine
+    root: {flexion: -90}
   crunch_top:
-    ground: supine
+    root: {flexion: -90}
     spine: {flexion: [3, 7, 11, 10, 8]}
   side_bend_left:
     spine: {side_bend: [6, 7, 7, 6, 5]}
   side_bend_right:
     spine: {side_bend: [-6, -7, -7, -6, -5]}
+  jack_out:
+    upper_arm: {abduction: 158, rotation: 60}
+    forearm: {flexion: 12}
+    thigh: {abduction: 22}
+  arms_overhead:
+    upper_arm: {flexion: 175}
+  t_pose:
+    upper_arm: {abduction: 80}
+  handstand:
+    root: {side_bend: 180}
+    upper_arm: {flexion: 178}
+    hand: {flexion: -85}
+    foot: {dorsiflexion: -45}
+  planche:
+    root: {flexion: 90}
+    upper_arm: {flexion: 52}
+    clavicle: {protraction: 18}
+    hand: {flexion: -62}
+    neck: {flexion: [-12, -12, -10]}
+    foot: {dorsiflexion: -45}
+  human_flag:
+    lift: 0.5
+    root: {side_bend: 90}
+    upper_arm: {abduction: 138}
+    fingers_01: {flexion: 75}
+    fingers_02: {flexion: 95}
+    fingers_03: {flexion: 45}
+    thumb_01: {flexion: 35}
+    thumb_02: {flexion: 40}
+    foot: {dorsiflexion: -40}
+  front_split:
+    pelvis: {flexion: 28}
+    spine: {flexion: [-9, -9, -6, -4, 0]}
+    thigh_r: {flexion: 118}
+    thigh_l: {flexion: -62}
+    foot: {dorsiflexion: -40}
+    upper_arm: {abduction: 25}
+  side_split:
+    thigh: {abduction: 86, rotation: 25}
+    upper_arm: {abduction: 70}
+  pancake:
+    pelvis: {flexion: 52}
+    spine: {flexion: [9, 9, 8, 6, 4]}
+    thigh: {flexion: 142, abduction: 58}
+    upper_arm: {flexion: 150}
+  deep_lunge:
+    pelvis: {flexion: 12}
+    spine: {flexion: [-3, -3, -3, -2, -1]}
+    thigh_r: {flexion: 98}
+    shin_r: {flexion: 112}
+    foot_r: {dorsiflexion: 22}
+    thigh_l: {flexion: -52}
+    shin_l: {flexion: 18}
+    foot_l: {dorsiflexion: -25}
+    toes_l: {extension: 55}
 
 # keys: [time in seconds, pose]; poses are interpolated with a smooth ease in and out.
 clips:

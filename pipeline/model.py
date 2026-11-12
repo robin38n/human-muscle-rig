@@ -88,11 +88,12 @@ def build(log=print):
     meshes = geometry.load_meshes()
     skeleton = rig.build()
     bone_weights = rig.bone_weights(skeleton, meshes)
-    field_, origin, spacing = skin.solve_field(skeleton, bone_weights, log)
+    field_ = skin.solve_field(skeleton, bone_weights, log)
     grid, label, _, part, _, ids = geometry.load_body()
-    occupied_all = label > 0
-    occupied_bone = part > 0
-    soft_label = np.where(part > 0, 0, label)  # borders between soft-tissue structures only
+    number = {sid: i for i, sid in enumerate(ids, start=1)}  # lattice label of every structure
+    density_all = shade.density(label > 0)
+    density_bone = shade.density(part > 0)
+    border = shade.border_field(np.where(part > 0, 0, label))  # borders between soft-tissue structures only
 
     model = Model(skeleton)
     buckets = {name: [] for name in LAYER_ORDER}
@@ -106,16 +107,19 @@ def build(log=print):
                     V, F = meshops.mirror_x(V, F)
                 N = meshops.vertex_normals(V, F)
                 if s.layer == "bones":
-                    W = np.tile(bone_weights[(s.id, key)], (len(V), 1))
-                    ao = shade.occlusion(V, N, occupied_bone, grid) ** AO_GAMMA
+                    w = bone_weights[(s.id, key)]
+                    W = np.tile(w[skeleton.mirror] if side == "l" else w, (len(V), 1))
+                    ao = shade.occlusion(V, N, density_bone, grid) ** AO_GAMMA
                 else:
-                    W = skin.sample(field_, origin, spacing, V)
+                    W = field_.sample(V, skeleton.mirror, field_.structure_limb[number[s.id]])
                     if s.joints:  # follow only the bones this structure attaches to
-                        allowed = np.isin(np.arange(W.shape[1]), [skeleton.index(j) for j in s.joints])
+                        names = [j for name in s.joints for j in skeleton.joints(name)]
+                        allowed = np.isin(np.arange(W.shape[1]), [skeleton.index(j) for j in names])
                         W = W * allowed
                         W /= W.sum(axis=1, keepdims=True)
-                    ao = shade.occlusion(V, N, occupied_all, grid) ** AO_GAMMA
-                    ao *= 1 - BORDER_STRENGTH * shade.borders(V, soft_label, grid)
+                    W = skin.ease(W, skeleton)
+                    ao = shade.occlusion(V, N, density_all, grid) ** AO_GAMMA
+                    ao *= 1 - BORDER_STRENGTH * shade.borders(V, border, grid)
                 joints, weights = skin.top_influences(W, skeleton.parents)
                 buckets[s.layer].append((V, N, F, joints, weights, np.full(len(V), cell, np.uint16), ao))
                 instance.triangles += len(F)

@@ -71,6 +71,12 @@ structures:
     group: spine
     names: {la: Disci intervertebrales, en: Intervertebral discs, de: Bandscheiben}
     parts:
+      - {element: FJ3202, name: intervertebral disk of axis, key: C2}
+      - {element: FJ3213, name: intervertebral disk of third cervical vertebra, key: C3}
+      - {element: FJ3218, name: intervertebral disk of fourth cervical vertebra, key: C4}
+      - {element: FJ3219, name: intervertebral disk of fifth cervical vertebra, key: C5}
+      - {element: FJ3220, name: intervertebral disk of sixth cervical vertebra, key: C6}
+      - {element: FJ3221, name: intervertebral disk of seventh cervical vertebra, key: C7}
       - {element: FJ3222, name: intervertebral disk of first thoracic vertebra, key: T1}
       - {element: FJ3223, name: intervertebral disk of second thoracic vertebra, key: T2}
       - {element: FJ3224, name: intervertebral disk of third thoracic vertebra, key: T3}
@@ -82,6 +88,7 @@ structures:
       - {element: FJ3208, name: intervertebral disk of ninth thoracic vertebra, key: T9}
       - {element: FJ3209, name: intervertebral disk of tenth thoracic vertebra, key: T10}
       - {element: FJ3210, name: intervertebral disk of eleventh thoracic vertebra, key: T11}
+      - {element: FJ3211, name: intervertebral disk, key: T12}
       - {element: FJ3212, name: intervertebral disk of first lumbar vertebra, key: L1}
       - {element: FJ3214, name: intervertebral disk of second lumbar vertebra, key: L2}
       - {element: FJ3215, name: intervertebral disk of third lumbar vertebra, key: L3}
@@ -154,6 +161,165 @@ structures:
     names: {la: Humerus, en: Humerus, de: Oberarmknochen}
     parts:
       - {element: FJ3368, name: right humerus}
+  - id: skull
+    cell: 17
+    layer: bones
+    side: midline
+    group: head
+    names: {la: Cranium, en: Skull, de: Schädel}
+    parts:
+      - {element: FJ3200, name: frontal bone, key: frontal}
+      - {element: FJ3309, name: occipital bone, key: occipital}
+      - {element: FJ3394, name: sphenoid bone, key: sphenoid}
+      - {element: FJ3199, name: ethmoid, key: ethmoid}
+      - {element: FJ3395, name: vomer, key: vomer}
+      - {element: FJ3380, name: right parietal bone, key: parietal}
+      - {element: FJ3386, name: right temporal bone, key: temporal}
+      - {element: FJ3392, name: right zygomatic bone, key: zygomatic}
+      - {element: FJ3375, name: right maxilla, key: maxilla}
+      - {element: FJ3378, name: right nasal bone, key: nasal}
+      - {element: FJ3371, name: right lacrimal bone, key: lacrimal}
+      - {element: FJ3379, name: right palatine bone, key: palatine}
+      - {element: FJ3369, name: right inferior nasal concha, key: concha}
+  - id: mandible
+    cell: 18
+    layer: bones
+    side: midline
+    group: head
+    names: {la: Mandibula, en: Lower jaw, de: Unterkiefer}
+    parts:
+      - {element: FJ3289, name: mandible}
+  - id: cervical_vertebrae
+    cell: 19
+    layer: bones
+    side: midline
+    group: spine
+    names: {la: Vertebrae cervicales, en: Cervical vertebrae, de: Halswirbel}
+    parts:
+      - {element: FJ3176, name: atlas, key: C1}
+      - {element: FJ3177, name: axis, key: C2}
+      - {element: FJ3161, name: third cervical vertebra, key: C3}
+      - {element: FJ3164, name: fourth cervical vertebra, key: C4}
+      - {element: FJ3167, name: fifth cervical vertebra, key: C5}
+      - {element: FJ3170, name: sixth cervical vertebra, key: C6}
+      - {element: FJ3172, name: seventh cervical vertebra, key: C7}
+  - id: radius
+    cell: 20
+    layer: bones
+    side: paired
+    group: arm
+    names: {la: Radius, en: Radius, de: Speiche}
+    parts:
+      - {element: FJ3349, name: right radius}
+  - id: ulna
+    cell: 22
+    layer: bones
+    side: paired
+    group: arm
+    names: {la: Ulna, en: Ulna, de: Elle}
+    parts:
+      - {element: FJ3391, name: right ulna}
+  - id: hand_bones
+    cell: 24
+    layer: bones
+    side: paired
+    group: hand
+    names: {la: Ossa manus, en: Bones of the hand, de: Handknochen}
+    parts:
+      - {element: FJ3383, name: right scaphoid, key: scaphoid}
+      - {element: FJ3374, name: right lunate, key: lunate}
+      - {element: FJ3390, name: right triquetral, key: triquetral}
+      - {element: FJ3382, name: right pisiform, key: pisiform}
+      - {element: FJ3388, name: right trapezium, key: trapezium}
+      - {element: FJ3389, name: right trapezoid, key: trapezoid}
+      - {element: FJ3361, name: right capitate, key: capitate}
+      - {element: FJ3367, name: right hamate, key: hamate}
+      - {element: FJ3350, name: right first metacarpal bone, key: MC1}
+      - {element: FJ3352, name: right second metacarpal bone, key: MC2}
+      - {element: FJ3354, name: right third metacarpal bone, key: MC3}
+      - {element: FJ3356, name: right fourth metacarpal bone, key: MC4}
+      - {element: FJ3358, name: right fifth metacarpal bone, key: MC5}
+      - {element: FJ3327, name: proximal phalanx of right thumb, key: PP1}
+      - {element: FJ3322, name: proximal phalanx of right index finger, key: PP2}
+      - {element: FJ3325, name: proximal phalanx of right middle finger, key: PP3}
+      - {element: FJ3326, name: proximal phalanx of right ring finger, key: PP4}
+      - {element: FJ3323, name: proximal phalanx of right little finger, key: PP5}
+      - {element: FJ3303, name: middle phalanx of right index finger, key: MP2}
+      - {element: FJ3306, name: middle phalanx of right middle finger, key: MP3}
+      - {element: FJ3292, name: middle phalanx of right ring finger, key: MP4}
+      - {element: FJ3304, name: middle phalanx of right little finger, key: MP5}
+      - {element: FJ3198, name: distal phalanx of right thumb, key: DP1}
+      - {element: FJ3193, name: distal phalanx of right index finger, key: DP2}
+      - {element: FJ3196, name: distal phalanx of right middle finger, key: DP3}
+      - {element: FJ3197, name: distal phalanx of right ring finger, key: DP4}
+      - {element: FJ3194, name: distal phalanx of right little finger, key: DP5}
+  - id: femur
+    cell: 26
+    layer: bones
+    side: paired
+    group: leg
+    names: {la: Femur, en: Thigh bone, de: Oberschenkelknochen}
+    parts:
+      - {element: FJ3365, name: right femur}
+  - id: patella
+    cell: 28
+    layer: bones
+    side: paired
+    group: leg
+    names: {la: Patella, en: Kneecap, de: Kniescheibe}
+    parts:
+      - {element: FJ3381, name: right patella}
+  - id: tibia
+    cell: 30
+    layer: bones
+    side: paired
+    group: leg
+    names: {la: Tibia, en: Shin bone, de: Schienbein}
+    parts:
+      - {element: FJ3387, name: right tibia}
+  - id: fibula
+    cell: 32
+    layer: bones
+    side: paired
+    group: leg
+    names: {la: Fibula, en: Calf bone, de: Wadenbein}
+    parts:
+      - {element: FJ3366, name: right fibula}
+  - id: foot_bones
+    cell: 34
+    layer: bones
+    side: paired
+    group: foot
+    names: {la: Ossa pedis, en: Bones of the foot, de: Fußknochen}
+    parts:
+      - {element: FJ3360, name: right calcaneus, key: calcaneus}
+      - {element: FJ3385, name: right talus, key: talus}
+      - {element: FJ3308, name: navicular bone of right foot, key: navicular}
+      - {element: FJ3364, name: right cuboid bone, key: cuboid}
+      - {element: FJ3377, name: right medial cuneiform bone, key: cuneiform1}
+      - {element: FJ3370, name: right intermediate cuneiform bone, key: cuneiform2}
+      - {element: FJ3373, name: right lateral cuneiform bone, key: cuneiform3}
+      - {element: FJ3351, name: right first metatarsal bone, key: MT1}
+      - {element: FJ3353, name: right second metatarsal bone, key: MT2}
+      - {element: FJ3355, name: right third metatarsal bone, key: MT3}
+      - {element: FJ3357, name: right fourth metatarsal bone, key: MT4}
+      - {element: FJ3359, name: right fifth metatarsal bone, key: MT5}
+      - {element: FJ3310, name: proximal phalanx of right big toe, key: PP1}
+      - {element: FJ3319, name: proximal phalanx of right second toe, key: PP2}
+      - {element: FJ3320, name: proximal phalanx of right third toe, key: PP3}
+      - {element: FJ3321, name: proximal phalanx of right fourth toe, key: PP4}
+      - {element: FJ3324, name: proximal phalanx of right little toe, key: PP5}
+      - {element: FJ3300, name: middle phalanx of right second toe, key: MP2}
+      - {element: FJ3301, name: middle phalanx of right third toe, key: MP3}
+      - {element: FJ3302, name: middle phalanx of right fourth toe, key: MP4}
+      - {element: FJ3305, name: middle phalanx of right little toe, key: MP5}
+      - {element: FJ3192, name: distal phalanx of right big toe, key: DP1}
+      - {element: FJ3189, name: distal phalanx of right second toe, key: DP2}
+      - {element: FJ3190, name: distal phalanx of right third toe, key: DP3}
+      - {element: FJ3191, name: distal phalanx of right fourth toe, key: DP4}
+      - {element: FJ3195, name: distal phalanx of right little toe, key: DP5}
+      - {element: FJ3372, name: sesamoid bone of right foot, key: sesamoid1}
+      - {element: FJ3376, name: sesamoid bone of right foot, key: sesamoid2}
 
   # ---------------------------------------------------------------- muscles
   - id: rectus_abdominis
@@ -308,6 +474,10 @@ structures:
       - {element: FJ1528, name: right iliocostalis thoracis}
       - {element: FJ1535, name: right longissimus thoracis}
       - {element: FJ1544, name: right spinalis thoracis}
+      - {element: FJ1526, name: right iliocostalis cervicis}
+      - {element: FJ1534, name: right longissimus cervicis}
+      - {element: FJ1533, name: right longissimus capitis}
+      - {element: FJ1543, name: spinalis}
   - id: deep_spinal_muscles
     cell: 160
     layer: muscles
@@ -346,6 +516,650 @@ structures:
       - {element: FJ1451, name: external intercostal muscle}
       - {element: FJ1455, name: internal intercostal muscle}
       - {element: FJ1454, name: innermost intercostal muscle}
+  - id: sternocleidomastoid
+    cell: 166
+    layer: muscles
+    side: paired
+    group: neck
+    names: {la: Musculus sternocleidomastoideus, en: Sternocleidomastoid, de: Kopfwender}
+    parts:
+      - {element: FJ1595, name: right sternocleidomastoid}
+  - id: scalenes
+    cell: 168
+    layer: muscles
+    side: paired
+    group: neck
+    names: {la: Musculi scaleni, en: Scalene muscles, de: Treppenmuskeln}
+    parts:
+      - {element: FJ1592, name: right scalenus anterior}
+      - {element: FJ1593, name: right scalenus medius}
+      - {element: FJ1594, name: right scalenus posterior}
+  - id: levator_scapulae
+    cell: 170
+    layer: muscles
+    side: paired
+    group: neck
+    names: {la: Musculus levator scapulae, en: Levator scapulae, de: Schulterblattheber}
+    parts:
+      - {element: FJ1532, name: right levator scapulae}
+  - id: splenius
+    cell: 172
+    layer: muscles
+    side: paired
+    group: neck
+    names: {la: Musculus splenius, en: Splenius, de: Riemenmuskel}
+    parts:
+      - {element: FJ1545, name: right splenius capitis}
+      - {element: FJ1546, name: right splenius cervicis}
+  - id: semispinalis_capitis
+    cell: 174
+    layer: muscles
+    side: paired
+    group: neck
+    names: {la: Musculus semispinalis capitis, en: Semispinalis capitis, de: Halbdornmuskel des Kopfes}
+    parts:
+      - {element: FJ1538, name: right semispinalis capitis}
+      - {element: FJ1539, name: right semispinalis cervicis}
+  - id: infrahyoid_muscles
+    cell: 176
+    layer: muscles
+    side: paired
+    group: neck
+    names: {la: Musculi infrahyoidei, en: Infrahyoid muscles, de: Untere Zungenbeinmuskeln}
+    parts:
+      - {element: FJ1596, name: right sternohyoid}
+      - {element: FJ1586, name: right omohyoid}
+      - {element: FJ1597, name: right sternothyroid}
+      - {element: FJ1599, name: right thyrohyoid}
+  - id: trapezius_upper
+    cell: 178
+    layer: muscles
+    side: paired
+    group: traps
+    names:
+      la: "Musculus trapezius, pars descendens"
+      en: "Trapezius, upper part"
+      de: "Trapezmuskel, oberer Anteil"
+    parts:
+      - {element: FJ1521, name: descending part of right trapezius}
+  - id: deltoid_anterior
+    cell: 180
+    layer: muscles
+    side: paired
+    group: shoulders
+    names:
+      la: "Musculus deltoideus, pars clavicularis"
+      en: "Deltoid, front part"
+      de: "Deltamuskel, vorderer Anteil"
+    parts:
+      - {element: FJ1468, name: clavicular part of right deltoid}
+  - id: deltoid_lateral
+    cell: 182
+    layer: muscles
+    side: paired
+    group: shoulders
+    names:
+      la: "Musculus deltoideus, pars acromialis"
+      en: "Deltoid, middle part"
+      de: "Deltamuskel, mittlerer Anteil"
+    parts:
+      - {element: FJ1467, name: acromial part of right deltoid}
+  - id: deltoid_posterior
+    cell: 184
+    layer: muscles
+    side: paired
+    group: shoulders
+    names:
+      la: "Musculus deltoideus, pars spinalis"
+      en: "Deltoid, rear part"
+      de: "Deltamuskel, hinterer Anteil"
+    parts:
+      - {element: FJ1513, name: spinal part of right deltoid}
+  - id: supraspinatus
+    cell: 186
+    layer: muscles
+    side: paired
+    group: rotator_cuff
+    names: {la: Musculus supraspinatus, en: Supraspinatus, de: Obergrätenmuskel}
+    parts:
+      - {element: FJ1506, name: right supraspinatus}
+  - id: infraspinatus
+    cell: 188
+    layer: muscles
+    side: paired
+    group: rotator_cuff
+    names: {la: Musculus infraspinatus, en: Infraspinatus, de: Untergrätenmuskel}
+    parts:
+      - {element: FJ1500, name: right infraspinatus muscle}
+  - id: teres_minor
+    cell: 190
+    layer: muscles
+    side: paired
+    group: rotator_cuff
+    names: {la: Musculus teres minor, en: Teres minor, de: Kleiner Rundmuskel}
+    parts:
+      - {element: FJ1508, name: right teres minor}
+  - id: subscapularis
+    cell: 192
+    layer: muscles
+    side: paired
+    group: rotator_cuff
+    names: {la: Musculus subscapularis, en: Subscapularis, de: Unterschulterblattmuskel}
+    parts:
+      - {element: FJ1504, name: right subscapularis}
+  - id: biceps_brachii_long
+    cell: 194
+    layer: muscles
+    side: paired
+    group: biceps
+    names:
+      la: "Musculus biceps brachii, caput longum"
+      en: "Biceps brachii, long head"
+      de: "Bizeps, langer Kopf"
+    parts:
+      - {element: FJ1478, name: long head of right biceps brachii}
+  - id: biceps_brachii_short
+    cell: 196
+    layer: muscles
+    side: paired
+    group: biceps
+    names:
+      la: "Musculus biceps brachii, caput breve"
+      en: "Biceps brachii, short head"
+      de: "Bizeps, kurzer Kopf"
+    parts:
+      - {element: FJ1512, name: short head of right biceps brachii}
+  - id: coracobrachialis
+    cell: 198
+    layer: muscles
+    side: paired
+    group: biceps
+    names: {la: Musculus coracobrachialis, en: Coracobrachialis, de: Hakenarmmuskel}
+    parts:
+      - {element: FJ1488, name: right coracobrachialis}
+  - id: brachialis
+    cell: 200
+    layer: muscles
+    side: paired
+    group: biceps
+    names: {la: Musculus brachialis, en: Brachialis, de: Armbeuger}
+    parts:
+      - {element: FJ1486, name: right brachialis}
+  - id: triceps_long
+    cell: 202
+    layer: muscles
+    side: paired
+    group: triceps
+    names:
+      la: "Musculus triceps brachii, caput longum"
+      en: "Triceps brachii, long head"
+      de: "Trizeps, langer Kopf"
+    parts:
+      - {element: FJ1479, name: long head of right triceps brachii}
+  - id: triceps_lateral
+    cell: 204
+    layer: muscles
+    side: paired
+    group: triceps
+    names:
+      la: "Musculus triceps brachii, caput laterale"
+      en: "Triceps brachii, lateral head"
+      de: "Trizeps, seitlicher Kopf"
+    parts:
+      - {element: FJ1477, name: lateral head of right triceps brachii}
+  - id: triceps_medial
+    cell: 206
+    layer: muscles
+    side: paired
+    group: triceps
+    names:
+      la: "Musculus triceps brachii, caput mediale"
+      en: "Triceps brachii, medial head"
+      de: "Trizeps, innerer Kopf"
+    parts:
+      - {element: FJ1480, name: medial head of right triceps brachii}
+  - id: anconeus
+    cell: 208
+    layer: muscles
+    side: paired
+    group: triceps
+    names: {la: Musculus anconeus, en: Anconeus, de: Ellenbogenhöckermuskel}
+    parts:
+      - {element: FJ1485, name: right anconeus}
+  - id: brachioradialis
+    cell: 210
+    layer: muscles
+    side: paired
+    group: forearm_extensors
+    names: {la: Musculus brachioradialis, en: Brachioradialis, de: Oberarmspeichenmuskel}
+    parts:
+      - {element: FJ1487, name: right brachioradialis}
+  - id: pronator_teres
+    cell: 212
+    layer: muscles
+    side: paired
+    group: forearm_flexors
+    names: {la: Musculus pronator teres, en: Pronator teres, de: Runder Einwärtsdreher}
+    parts:
+      - {element: FJ1474, name: humeral head of right pronator teres}
+      - {element: FJ1516, name: ulnar head of right pronator teres}
+  - id: flexor_carpi_radialis
+    cell: 214
+    layer: muscles
+    side: paired
+    group: forearm_flexors
+    names: {la: Musculus flexor carpi radialis, en: Flexor carpi radialis, de: Speichenseitiger Handbeuger}
+    parts:
+      - {element: FJ1496, name: right flexor carpi radialis}
+  - id: palmaris_longus
+    cell: 216
+    layer: muscles
+    side: paired
+    group: forearm_flexors
+    names: {la: Musculus palmaris longus, en: Palmaris longus, de: Langer Hohlhandmuskel}
+    parts:
+      - {element: FJ1502, name: right palmaris longus}
+  - id: flexor_carpi_ulnaris
+    cell: 218
+    layer: muscles
+    side: paired
+    group: forearm_flexors
+    names: {la: Musculus flexor carpi ulnaris, en: Flexor carpi ulnaris, de: Ellenseitiger Handbeuger}
+    parts:
+      - {element: FJ1473, name: humeral head of right flexor carpi ulnaris}
+      - {element: FJ1518, name: ulnar head of right flexor carpi ulnaris}
+  - id: flexor_digitorum_superficialis
+    cell: 220
+    layer: muscles
+    side: paired
+    group: forearm_flexors
+    names:
+      la: Musculus flexor digitorum superficialis
+      en: Flexor digitorum superficialis
+      de: Oberflächlicher Fingerbeuger
+    parts:
+      - {element: FJ1475, name: right flexor digitorum superficialis}
+      - {element: FJ1499, name: right flexor digitorum superficialis}
+  - id: flexor_digitorum_profundus
+    cell: 222
+    layer: muscles
+    side: paired
+    group: forearm_flexors
+    names: {la: Musculus flexor digitorum profundus, en: Flexor digitorum profundus, de: Tiefer Fingerbeuger}
+    parts:
+      - {element: FJ1497, name: right flexor digitorum profundus}
+  - id: flexor_pollicis_longus
+    cell: 224
+    layer: muscles
+    side: paired
+    group: forearm_flexors
+    names: {la: Musculus flexor pollicis longus, en: Flexor pollicis longus, de: Langer Daumenbeuger}
+    parts:
+      - {element: FJ1498, name: right flexor pollicis longus}
+  - id: pronator_quadratus
+    cell: 226
+    layer: muscles
+    side: paired
+    group: forearm_flexors
+    names: {la: Musculus pronator quadratus, en: Pronator quadratus, de: Quadratischer Einwärtsdreher}
+    parts:
+      - {element: FJ1503, name: right pronator quadratus}
+  - id: extensor_carpi_radialis_longus
+    cell: 228
+    layer: muscles
+    side: paired
+    group: forearm_extensors
+    names:
+      la: Musculus extensor carpi radialis longus
+      en: Extensor carpi radialis longus
+      de: Langer speichenseitiger Handstrecker
+    parts:
+      - {element: FJ1490, name: right extensor carpi radialis longus}
+  - id: extensor_carpi_radialis_brevis
+    cell: 230
+    layer: muscles
+    side: paired
+    group: forearm_extensors
+    names:
+      la: Musculus extensor carpi radialis brevis
+      en: Extensor carpi radialis brevis
+      de: Kurzer speichenseitiger Handstrecker
+    parts:
+      - {element: FJ1489, name: right extensor carpi radialis brevis}
+  - id: extensor_digitorum
+    cell: 232
+    layer: muscles
+    side: paired
+    group: forearm_extensors
+    names: {la: Musculus extensor digitorum, en: Extensor digitorum, de: Fingerstrecker}
+    parts:
+      - {element: FJ1492, name: right extensor digitorum}
+      - {element: FJ1491, name: right extensor digiti minimi}
+      - {element: FJ1493, name: right extensor indicis}
+  - id: extensor_carpi_ulnaris
+    cell: 234
+    layer: muscles
+    side: paired
+    group: forearm_extensors
+    names: {la: Musculus extensor carpi ulnaris, en: Extensor carpi ulnaris, de: Ellenseitiger Handstrecker}
+    parts:
+      - {element: FJ1472, name: right extensor carpi ulnaris}
+      - {element: FJ1517, name: right extensor carpi ulnaris}
+  - id: supinator
+    cell: 236
+    layer: muscles
+    side: paired
+    group: forearm_extensors
+    names: {la: Musculus supinator, en: Supinator, de: Auswärtsdreher}
+    parts:
+      - {element: FJ1505, name: right supinator}
+  - id: thumb_extensors
+    cell: 238
+    layer: muscles
+    side: paired
+    group: forearm_extensors
+    names:
+      la: Musculi abductor pollicis longus et extensores pollicis
+      en: Long thumb muscles (abductor and extensors)
+      de: Lange Daumenmuskeln (Abspreizer und Strecker)
+    parts:
+      - {element: FJ1484, name: right abductor pollicis longus}
+      - {element: FJ1494, name: right extensor pollicis brevis}
+      - {element: FJ1495, name: right extensor pollicis longus}
+  - id: gluteus_maximus
+    cell: 240
+    layer: muscles
+    side: paired
+    group: glutes
+    names: {la: Musculus gluteus maximus, en: Gluteus maximus, de: Großer Gesäßmuskel}
+    parts:
+      - {element: FJ1418, name: right gluteus maximus}
+  - id: gluteus_medius
+    cell: 242
+    layer: muscles
+    side: paired
+    group: glutes
+    names: {la: Musculus gluteus medius, en: Gluteus medius, de: Mittlerer Gesäßmuskel}
+    parts:
+      - {element: FJ1419, name: right gluteus medius}
+  - id: gluteus_minimus
+    cell: 244
+    layer: muscles
+    side: paired
+    group: glutes
+    names: {la: Musculus gluteus minimus, en: Gluteus minimus, de: Kleiner Gesäßmuskel}
+    parts:
+      - {element: FJ1420, name: right gluteus minimus}
+  - id: tensor_fasciae_latae
+    cell: 246
+    layer: muscles
+    side: paired
+    group: hip_abductors
+    names: {la: Musculus tensor fasciae latae, en: Tensor fasciae latae, de: Schenkelbindenspanner}
+    parts:
+      - {element: FJ1438, name: right tensor fasciae latae}
+  - id: piriformis
+    cell: 248
+    layer: muscles
+    side: paired
+    group: hip_rotators
+    names: {la: Musculus piriformis, en: Piriformis, de: Birnenförmiger Muskel}
+    parts:
+      - {element: FJ1428, name: right piriformis}
+  - id: deep_hip_rotators
+    cell: 250
+    layer: muscles
+    side: paired
+    group: hip_rotators
+    names:
+      la: "Musculi obturatorii, gemelli et quadratus femoris"
+      en: Deep hip rotators
+      de: Tiefe Hüftaußenrotatoren
+    parts:
+      - {element: FJ1426, name: right obturator internus}
+      - {element: FJ1417, name: right gemellus superior}
+      - {element: FJ1416, name: right gemellus inferior}
+      - {element: FJ1432, name: right quadratus femoris}
+      - {element: FJ1425, name: right obturator externus}
+  - id: iliacus
+    cell: 252
+    layer: muscles
+    side: paired
+    group: hip_flexors
+    names: {la: Musculus iliacus, en: Iliacus, de: Darmbeinmuskel}
+    parts:
+      - {element: FJ1422, name: right iliacus}
+  - id: psoas_major
+    cell: 254
+    layer: muscles
+    side: paired
+    group: hip_flexors
+    names: {la: Musculus psoas major, en: Psoas major, de: Großer Lendenmuskel}
+    parts:
+      - {element: FJ1431, name: right psoas major}
+  - id: sartorius
+    cell: 256
+    layer: muscles
+    side: paired
+    group: hip_flexors
+    names: {la: Musculus sartorius, en: Sartorius, de: Schneidermuskel}
+    parts:
+      - {element: FJ1434, name: right sartorius}
+  - id: rectus_femoris
+    cell: 258
+    layer: muscles
+    side: paired
+    group: quads
+    names: {la: Musculus rectus femoris, en: Rectus femoris, de: Gerader Oberschenkelmuskel}
+    parts:
+      - {element: FJ1433, name: right rectus femoris}
+  - id: vastus_lateralis
+    cell: 260
+    layer: muscles
+    side: paired
+    group: quads
+    names: {la: Musculus vastus lateralis, en: Vastus lateralis, de: Äußerer Schenkelmuskel}
+    parts:
+      - {element: FJ1442, name: right vastus lateralis}
+  - id: vastus_medialis
+    cell: 262
+    layer: muscles
+    side: paired
+    group: quads
+    names: {la: Musculus vastus medialis, en: Vastus medialis, de: Innerer Schenkelmuskel}
+    parts:
+      - {element: FJ1443, name: right vastus medialis}
+  - id: vastus_intermedius
+    cell: 264
+    layer: muscles
+    side: paired
+    group: quads
+    names: {la: Musculus vastus intermedius, en: Vastus intermedius, de: Mittlerer Schenkelmuskel}
+    parts:
+      - {element: FJ1441, name: right vastus intermedius}
+  - id: adductor_longus
+    cell: 266
+    layer: muscles
+    side: paired
+    group: adductors
+    names: {la: Musculus adductor longus, en: Adductor longus, de: Langer Adduktor}
+    parts:
+      - {element: FJ1402, name: right adductor longus}
+  - id: adductor_brevis
+    cell: 268
+    layer: muscles
+    side: paired
+    group: adductors
+    names: {la: Musculus adductor brevis, en: Adductor brevis, de: Kurzer Adduktor}
+    parts:
+      - {element: FJ1401, name: right adductor brevis}
+  - id: adductor_magnus
+    cell: 270
+    layer: muscles
+    side: paired
+    group: adductors
+    names: {la: Musculus adductor magnus, en: Adductor magnus, de: Großer Adduktor}
+    parts:
+      - {element: FJ1403, name: right adductor magnus}
+      - {element: FJ1404, name: right adductor minimus}
+  - id: gracilis
+    cell: 272
+    layer: muscles
+    side: paired
+    group: adductors
+    names: {la: Musculus gracilis, en: Gracilis, de: Schlanker Muskel}
+    parts:
+      - {element: FJ1421, name: right gracilis}
+  - id: pectineus
+    cell: 274
+    layer: muscles
+    side: paired
+    group: adductors
+    names: {la: Musculus pectineus, en: Pectineus, de: Kammmuskel}
+    parts:
+      - {element: FJ1427, name: right pectineus}
+  - id: biceps_femoris_long
+    cell: 276
+    layer: muscles
+    side: paired
+    group: hamstrings
+    names:
+      la: "Musculus biceps femoris, caput longum"
+      en: "Biceps femoris, long head"
+      de: "Beinbizeps, langer Kopf"
+    parts:
+      - {element: FJ1395, name: long head of right biceps femoris}
+  - id: biceps_femoris_short
+    cell: 278
+    layer: muscles
+    side: paired
+    group: hamstrings
+    names:
+      la: "Musculus biceps femoris, caput breve"
+      en: "Biceps femoris, short head"
+      de: "Beinbizeps, kurzer Kopf"
+    parts:
+      - {element: FJ1444, name: short head of right biceps femoris}
+  - id: semitendinosus
+    cell: 280
+    layer: muscles
+    side: paired
+    group: hamstrings
+    names: {la: Musculus semitendinosus, en: Semitendinosus, de: Halbsehnenmuskel}
+    parts:
+      - {element: FJ1436, name: right semitendinosus}
+  - id: semimembranosus
+    cell: 282
+    layer: muscles
+    side: paired
+    group: hamstrings
+    names: {la: Musculus semimembranosus, en: Semimembranosus, de: Plattsehnenmuskel}
+    parts:
+      - {element: FJ1435, name: right semimembranosus}
+  - id: gastrocnemius_medial
+    cell: 284
+    layer: muscles
+    side: paired
+    group: calves
+    names:
+      la: "Musculus gastrocnemius, caput mediale"
+      en: "Gastrocnemius, medial head"
+      de: "Zwillingswadenmuskel, innerer Kopf"
+    parts:
+      - {element: FJ1397, name: medial head of right gastrocnemius}
+  - id: gastrocnemius_lateral
+    cell: 286
+    layer: muscles
+    side: paired
+    group: calves
+    names:
+      la: "Musculus gastrocnemius, caput laterale"
+      en: "Gastrocnemius, lateral head"
+      de: "Zwillingswadenmuskel, äußerer Kopf"
+    parts:
+      - {element: FJ1394, name: lateral head of right gastrocnemius}
+  - id: soleus
+    cell: 288
+    layer: muscles
+    side: paired
+    group: calves
+    names: {la: Musculus soleus, en: Soleus, de: Schollenmuskel}
+    parts:
+      - {element: FJ1437, name: right soleus}
+      - {element: FJ1429, name: right plantaris}
+  - id: popliteus
+    cell: 290
+    layer: muscles
+    side: paired
+    group: deep_calf
+    names: {la: Musculus popliteus, en: Popliteus, de: Kniekehlenmuskel}
+    parts:
+      - {element: FJ1430, name: right popliteus}
+  - id: tibialis_posterior
+    cell: 292
+    layer: muscles
+    side: paired
+    group: deep_calf
+    names: {la: Musculus tibialis posterior, en: Tibialis posterior, de: Hinterer Schienbeinmuskel}
+    parts:
+      - {element: FJ1440, name: right tibialis posterior}
+  - id: flexor_digitorum_longus
+    cell: 294
+    layer: muscles
+    side: paired
+    group: deep_calf
+    names: {la: Musculus flexor digitorum longus, en: Flexor digitorum longus, de: Langer Zehenbeuger}
+    parts:
+      - {element: FJ1414, name: right flexor digitorum longus}
+  - id: flexor_hallucis_longus
+    cell: 296
+    layer: muscles
+    side: paired
+    group: deep_calf
+    names: {la: Musculus flexor hallucis longus, en: Flexor hallucis longus, de: Langer Großzehenbeuger}
+    parts:
+      - {element: FJ1415, name: right flexor hallucis longus}
+  - id: tibialis_anterior
+    cell: 298
+    layer: muscles
+    side: paired
+    group: shins
+    names: {la: Musculus tibialis anterior, en: Tibialis anterior, de: Vorderer Schienbeinmuskel}
+    parts:
+      - {element: FJ1439, name: right tibialis anterior}
+  - id: extensor_digitorum_longus
+    cell: 300
+    layer: muscles
+    side: paired
+    group: shins
+    names: {la: Musculus extensor digitorum longus, en: Extensor digitorum longus, de: Langer Zehenstrecker}
+    parts:
+      - {element: FJ1406, name: right extensor digitorum longus}
+      - {element: FJ1411, name: right fibularis tertius}
+  - id: extensor_hallucis_longus
+    cell: 302
+    layer: muscles
+    side: paired
+    group: shins
+    names: {la: Musculus extensor hallucis longus, en: Extensor hallucis longus, de: Langer Großzehenstrecker}
+    parts:
+      - {element: FJ1408, name: right extensor hallucis longus}
+  - id: fibularis_longus
+    cell: 304
+    layer: muscles
+    side: paired
+    group: peroneals
+    names: {la: Musculus fibularis longus, en: Fibularis longus, de: Langer Wadenbeinmuskel}
+    parts:
+      - {element: FJ1410, name: right fibularis longus}
+  - id: fibularis_brevis
+    cell: 306
+    layer: muscles
+    side: paired
+    group: peroneals
+    names: {la: Musculus fibularis brevis, en: Fibularis brevis, de: Kurzer Wadenbeinmuskel}
+    parts:
+      - {element: FJ1409, name: right fibularis brevis}
 
   # ---------------------------------------------------------------- connective
   - id: linea_alba
@@ -366,3 +1180,45 @@ structures:
     names: {la: Fascia thoracolumbalis, en: Thoracolumbar fascia, de: Fascia thoracolumbalis}
     generate: thoracolumbar_fascia
     smooth: 1.6
+  - id: iliotibial_tract
+    cell: 387
+    layer: connective
+    side: paired
+    group: connective
+    names: {la: Tractus iliotibialis, en: Iliotibial tract, de: Tractus iliotibialis}
+    parts:
+      - {element: FJ1423, name: right iliotibial tract}
+  - id: calcaneal_tendon
+    cell: 389
+    layer: connective
+    side: paired
+    group: connective
+    names: {la: Tendo calcaneus, en: Achilles tendon, de: Achillessehne}
+    parts:
+      - {element: FJ1405, name: right calcaneal tendon}
+
+  # ---------------------------------------------------------------- shell
+  - id: head
+    cell: 480
+    layer: shell
+    side: midline
+    group: shell
+    names: {la: Caput, en: Head, de: Kopf}
+    generate: head
+    smooth: 4.5
+  - id: hand
+    cell: 481
+    layer: shell
+    side: paired
+    group: shell
+    names: {la: Manus, en: Hand, de: Hand}
+    generate: hand
+    smooth: 1.2
+  - id: foot
+    cell: 483
+    layer: shell
+    side: paired
+    group: shell
+    names: {la: Pes, en: Foot, de: Fuß}
+    generate: foot
+    smooth: 1.2

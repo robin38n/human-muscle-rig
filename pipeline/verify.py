@@ -221,7 +221,8 @@ def check_deformation(m, clips):
     for clip in clips:
         for frame in range(0, len(clip["times"]), 6):
             matrices = pose.skin_matrices(
-                m.skeleton, pose.world_matrices(m.skeleton, clip["rotations"][frame], clip["root_translation"])
+                m.skeleton,
+                pose.world_matrices(m.skeleton, clip["rotations"][frame], clip["root_translation"][frame]),
             )
             where = f"{clip['name']} frame {frame}"
             distorted = flipped = total = 0

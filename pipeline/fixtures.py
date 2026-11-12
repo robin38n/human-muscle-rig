@@ -20,8 +20,8 @@ TOLERANCE = 0.0005  # metres
 def _clip_pose(m, clip, time):
     frame = int(round(time * pose.FPS))
     q = clip["rotations"][frame]
-    matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q, clip["root_translation"]))
-    return q, matrices
+    root = clip["root_translation"][frame]
+    return q, root, pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q, root))
 
 
 def highlight_cells(instances, highlight, mode):
@@ -44,7 +44,7 @@ def shots(m, clips):
         cells = highlight_cells(m.instances, shot.get("highlight", {}), shot.get("mode", "normal"))
         # every renderer frames the same box: centre and height of the posed figure, orthographic
         if shot.get("clip"):
-            _, matrices = _clip_pose(m, by_name[shot["clip"]], shot.get("time", 0.0))
+            _, _, matrices = _clip_pose(m, by_name[shot["clip"]], shot.get("time", 0.0))
             P = np.concatenate(
                 [pose.skin(la.V.astype(np.float64), la.joints, la.weights, matrices) for la in m.layers.values()]
             )
@@ -81,13 +81,13 @@ def reference(m, clips):
     vertex_samples, joint_samples = [], []
     for clip in clips:
         for time in SAMPLE_TIMES.get(clip["name"], [0.0]):
-            q, matrices = _clip_pose(m, clip, time)
+            q, root, matrices = _clip_pose(m, clip, time)
             joint_samples.append(
                 {
                     "clip": clip["name"],
                     "time": time,
                     "rotations": np.round(q, 7).tolist(),
-                    "rootTranslation": np.round(clip["root_translation"], 7).tolist(),
+                    "rootTranslation": np.round(root, 7).tolist(),
                 }
             )
             for name, layer in m.layers.items():

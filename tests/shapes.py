@@ -55,7 +55,27 @@ def chain_skeleton(n=3, spacing=0.3):
     """Vertical chain of joints: root at the origin, each child `spacing` above its parent."""
     names = [f"j{i}" for i in range(n)]
     positions = np.array([[0.0, i * spacing, 0.0] for i in range(n)])
-    return rig.Skeleton(names, [-1] + list(range(n - 1)), positions, {"flexion": np.array([1.0, 0.0, 0.0])}, {}, {})
+    axes = {name: {"flexion": np.array([1.0, 0.0, 0.0])} for name in names}
+    return rig.Skeleton(names, [-1] + list(range(n - 1)), positions, axes, {"all": names}, np.arange(n), {})
+
+
+def armed_skeleton(drivers=None):
+    """A trunk joint with a girdle, an arm and a forearm on each side; the arms hang down."""
+    names, parents, positions, axes = ["trunk"], [-1], [[0.0, 1.0, 0.0]], {"trunk": {}}
+    for side, x in (("_r", -1.0), ("_l", 1.0)):
+        mirror = np.array([1.0, x * -1.0, x * -1.0])  # rotation axes of the left side are mirrored pseudo-vectors
+        base = len(names)
+        names += ["girdle" + side, "arm" + side, "forearm" + side]
+        parents += [0, base, base + 1]
+        positions += [[0.1 * x, 1.0, 0.0], [0.2 * x, 1.0, 0.0], [0.2 * x, 0.7, 0.0]]
+        axes["girdle" + side] = {"upward": np.array([0.0, 0.0, -1.0]) * mirror}
+        axes["arm" + side] = {
+            "flexion": np.array([-1.0, 0.0, 0.0]) * mirror,
+            "abduction": np.array([0.0, 0.0, -1.0]) * mirror,
+        }
+        axes["forearm" + side] = {}
+    twin = np.array([0, 4, 5, 6, 1, 2, 3])
+    return rig.Skeleton(names, parents, np.array(positions), axes, {}, twin, {"drivers": drivers or {}})
 
 
 def tiny_model():
@@ -79,8 +99,8 @@ def tiny_clip(m, frames=5):
     for f in range(frames):
         half = np.radians(10.0 * f) / 2
         q[f, 1] = [np.sin(half), 0.0, 0.0, np.cos(half)]
-    return {"name": "bend", "times": np.arange(frames) / 30, "rotations": q, "root_translation": np.zeros(3),
-            "ground": "standing", "loop": False}  # fmt: skip
+    return {"name": "bend", "times": np.arange(frames) / 30, "rotations": q, "root_translation": np.zeros((frames, 3)),
+            "loop": False}  # fmt: skip
 
 
 INFO = {"name": "test-model", "version": "0.0.0", "license": "CC-BY-4.0", "copyright": "nobody",

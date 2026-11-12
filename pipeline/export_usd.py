@@ -123,8 +123,8 @@ def write(path, m, clips, info, rest_frame=True):
             translations.Set(_vec3(sk.offsets), 0)
         for clip, start in zip(clips, starts):
             offsets = sk.offsets.copy()
-            offsets[0] += clip["root_translation"]
             for f in range(len(clip["times"])):
+                offsets[0] = sk.offsets[0] + clip["root_translation"][f]
                 rotations.Set(_quats(clip["rotations"][f]), start + f)
                 translations.Set(_vec3(offsets), start + f)
         UsdSkel.BindingAPI.Apply(skel.GetPrim()).CreateAnimationSourceRel().SetTargets([anim.GetPath()])

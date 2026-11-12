@@ -4,7 +4,15 @@ Every rigid bone part has a fixed weight vector. Solving Laplace's equation in t
 those bones as boundary values spreads the weights smoothly through all soft tissue: tissue next to a
 bone follows it, tissue between bones blends them, and the weights always sum to one. Because all
 structures sample the same field, neighbouring muscles move together.
+
+Only the right half of the body is solved. A midline joint has a field that is its own mirror image,
+which a half-body ending in a no-flux wall gives directly. A joint of the right side also reaches a
+little across the midline (the right thigh pulls on the left groin), and its left twin reaches back.
+Their sum is again its own mirror image; their difference changes sign across the midline and is
+therefore zero on it. Solving the half-body once with each wall condition yields both fields.
 """
+
+from dataclasses import dataclass, field
 
 import numpy as np
 from scipy import ndimage, sparse
@@ -23,8 +31,142 @@ def _block_mean(a, pads):
     return a.reshape(nx, f, ny, f, nz, f).mean(axis=(1, 3, 5))
 
 
+def _limbs(skeleton):
+    """For every joint the limb it belongs to: 0 is the trunk, k the k-th entry of `limbs` in joints.yaml.
+
+    A limb starts at the named joint and takes everything hanging on it, on either body side.
+    """
+    roots = skeleton.config.get("limbs", [])
+    limb = np.zeros(len(skeleton.names), int)
+    for j, name in enumerate(skeleton.names):  # parents come before their children
+        base = name[:-2] if name.endswith(("_r", "_l")) else name
+        if base in roots:
+            limb[j] = roots.index(base) + 1
+        elif skeleton.parents[j] >= 0:
+            limb[j] = limb[skeleton.parents[j]]
+    for joint, between in skeleton.eases.items():
+        limb[between] = limb[joint]
+    return limb
+
+
+def _assemble(domain, index, dirichlet, limb=None):
+    """Links of the Laplacian between unknown cells, its diagonal, and the right-hand sides from bone cells.
+
+    With `limb` (a limb number per cell), cells of different limbs are not linked: weight passes
+    between limbs through the bones only.
+    """
+    n = int(index.max()) + 1
+    rows, cols = [], []
+    diag = np.zeros(n)
+    rhs = np.zeros((n, dirichlet.shape[-1]))
+    for axis in range(3):
+        a = [slice(None)] * 3
+        b = [slice(None)] * 3
+        a[axis], b[axis] = slice(0, -1), slice(1, None)
+        a, b = tuple(a), tuple(b)
+        both = domain[a] & domain[b]
+        for near, far in ((a, b), (b, a)):
+            i = index[near][both]
+            j = index[far][both]
+            joined = i >= 0
+            if limb is not None:
+                joined &= (limb[near][both] == limb[far][both]) | (j < 0)  # a bone conducts to every limb
+            diag += np.bincount(i[joined], minlength=n)
+            link = joined & (j >= 0)
+            rows.append(i[link])
+            cols.append(j[link])
+            fixed = joined & (j < 0)
+            np.add.at(rhs, i[fixed], dirichlet[far][both][fixed])
+    return np.concatenate(rows), np.concatenate(cols), diag, rhs
+
+
+def _system(rows, cols, diagonal):
+    """The Laplacian with the given diagonal, and its Jacobi preconditioner."""
+    n = len(diagonal)
+    own = np.arange(n)
+    entries = np.concatenate([-np.ones(len(rows)), diagonal])
+    matrix = sparse.csr_matrix((entries, (np.concatenate([rows, own]), np.concatenate([cols, own]))), shape=(n, n))
+    return matrix, sparse.diags(1.0 / np.maximum(diagonal, 1))
+
+
+def _solve(system, b, name):
+    x, info = cg(system[0], b, M=system[1], rtol=1e-5, maxiter=5000)
+    if info != 0:
+        raise RuntimeError(f"weight solve for {name} did not converge ({info})")
+    return x
+
+
+def _cell_limbs(skeleton, joints, domain, free, index, dirichlet, label):
+    """Limb of every cell: that of the structure owning it, or for unowned tissue the limb whose bones dominate.
+
+    Where the hanging arm touches the flank, or one thigh the other, tissue of two limbs lies side by
+    side although only skin would be between them. Left alone, weights leak across such contacts and
+    the flank follows the arm.
+    """
+    limb_of_joint = _limbs(skeleton)[joints]
+    count = int(limb_of_joint.max()) + 1
+    rows, cols, diag, rhs = _assemble(domain, index, dirichlet)
+    even = _system(rows, cols, diag)
+    share = np.zeros(domain.shape + (count,), np.float32)
+    for k in range(1, count):
+        mine = limb_of_joint == k
+        share[..., k] = dirichlet[..., mine].sum(-1)
+        share[..., k][free] = _solve(even, rhs[:, mine].sum(1), f"limb {k}")
+    share[..., 0] = 1 - share[..., 1:].sum(-1)
+    owner = np.zeros((int(label.max()) + 1, count))
+    np.add.at(owner, label[domain], share[domain])
+    of_structure = owner.argmax(1)
+    return np.where(label > 0, of_structure[label], share.argmax(-1)), of_structure
+
+
+@dataclass
+class Field:
+    """Weight field of the right half-body on the coarse lattice."""
+
+    values: np.ndarray  # (nx, ny, nz, J)
+    origin: np.ndarray  # world position of the corner of cell (0, 0, 0)
+    spacing: float
+    limb: np.ndarray  # (nx, ny, nz) limb of every cell with weights; -1 for bone and for cells without
+    structure_limb: np.ndarray  # limb of every structure, indexed by its lattice label
+    _nearest: dict = field(default_factory=dict)
+
+    def _cells(self, limb):
+        """For every cell the nearest cell that belongs to `limb` or is bone."""
+        if limb not in self._nearest:
+            usable = (self.limb == limb) | ((self.limb == -1) & (self.values.sum(-1) > 0.5))
+            self._nearest[limb] = ndimage.distance_transform_edt(
+                ~usable, return_distances=False, return_indices=True
+            ).astype(np.int32)
+        return self._nearest[limb]
+
+    def sample(self, points, mirror, limb=0):
+        """Weights (n, J) at world points, for tissue of the given limb.
+
+        The field jumps where two limbs touch, so a point reads only cells of its own limb (and bone).
+        A point on the left reads its mirror image with the twins swapped.
+        """
+        p = np.array(points, dtype=np.float64)
+        left = p[:, 0] > 0
+        p[:, 0] = -np.abs(p[:, 0])
+        at = (p - self.origin) / self.spacing - 0.5
+        shape = np.array(self.values.shape[:3])
+        base = np.clip(np.floor(at).astype(int), 0, shape - 2)
+        t = np.clip(at - base, 0, 1)
+        cells = self._cells(limb)
+        W = np.zeros((len(p), self.values.shape[-1]))
+        for corner in np.ndindex(2, 2, 2):
+            i, j, k = (base + corner).T
+            share = np.prod(np.where(np.array(corner) == 1, t, 1 - t), axis=1)
+            W += share[:, None] * self.values[cells[0, i, j, k], cells[1, i, j, k], cells[2, i, j, k]]
+        W[left] = W[left][:, mirror]
+        on_midline = np.abs(np.asarray(points)[:, 0]) < 1e-9
+        W[on_midline] = (W[on_midline] + W[on_midline][:, mirror]) / 2
+        W = np.maximum(W, 0)
+        return W / W.sum(axis=1, keepdims=True)
+
+
 def solve_field(skeleton, bone_weights, log=print):
-    """Weight field on the coarse lattice. Returns (field (nx, ny, nz, J), origin, spacing)."""
+    """Solve the weight field of the right half-body on the coarse lattice."""
     grid, label, inside, part, parts, _ = geometry.load_body()
     f = FACTOR
     # pad so coarse cells end exactly at the midline (the mirror plane) and cover the whole grid
@@ -41,60 +183,65 @@ def solve_field(skeleton, bone_weights, log=print):
     dirichlet = np.zeros(shape + (len(joints),), np.float32)
     for k, j in enumerate(joints):
         dirichlet[..., k] = _block_mean(table[part, j], pads) / np.maximum(bone_fraction, 1e-6)
-
     index = np.full(shape, -1, np.int64)
     index[free] = np.arange(free.sum())
     n = int(free.sum())
-    rows, cols, vals = [], [], []
-    diag = np.zeros(n)
-    rhs = np.zeros((n, len(joints)))
-    for axis in range(3):
-        a = [slice(None)] * 3
-        b = [slice(None)] * 3
-        a[axis], b[axis] = slice(0, -1), slice(1, None)
-        a, b = tuple(a), tuple(b)
-        both = domain[a] & domain[b]
-        for near, far in ((a, b), (b, a)):
-            i = index[near][both]
-            j = index[far][both]
-            known = dirichlet[far][both]
-            unknown_i = i >= 0
-            diag += np.bincount(i[unknown_i], minlength=n)
-            link = unknown_i & (j >= 0)
-            rows.append(i[link])
-            cols.append(j[link])
-            vals.append(-np.ones(link.sum()))
-            fixed = unknown_i & (j < 0)
-            np.add.at(rhs, i[fixed], known[fixed])
-    rows.append(np.arange(n))
-    cols.append(np.arange(n))
-    vals.append(diag)
-    A = sparse.csr_matrix((np.concatenate(vals), (np.concatenate(rows), np.concatenate(cols))), shape=(n, n))
-    precondition = sparse.diags(1.0 / np.maximum(diag, 1))
-    field = dirichlet.copy()
-    for k in range(len(joints)):
-        x, info = cg(A, rhs[:, k], M=precondition, rtol=1e-5, maxiter=5000)
-        if info != 0:
-            raise RuntimeError(f"weight solve for {skeleton.names[joints[k]]} did not converge ({info})")
-        field[..., k][free] = x
-    log(f"weight field {shape}, {n / 1e3:.0f}k unknowns, {len(joints)} joints")
-    # extend the field beyond the body so vertices just outside still get sensible weights
-    nearest = ndimage.distance_transform_edt(~domain, return_distances=False, return_indices=True)
-    field = field[tuple(nearest)]
+
+    owner = np.pad(label, pads)[f // 2 :: f, f // 2 :: f, f // 2 :: f]  # the structure at the centre of each cell
+    limb, structure_limb = _cell_limbs(skeleton, joints, domain, free, index, dirichlet, owner)
+    rows, cols, diag, rhs = _assemble(domain, index, dirichlet, limb)
+    even = _system(rows, cols, diag)
+    # a field that changes sign across the midline is zero on it: the mirrored neighbour holds minus the
+    # value. That only holds for the trunk; a thigh ends at its own skin there, not at the other thigh.
+    wall = np.zeros(shape, bool)
+    wall[-1] = limb[-1] == 0
+    odd = _system(rows, cols, diag + 2.0 * wall[free])
     full = np.zeros(shape + (len(skeleton.names),), np.float32)
-    full[..., joints] = field
+    for k, j in enumerate(joints):
+        name, twin = skeleton.names[j], int(skeleton.mirror[j])
+        sum_field = dirichlet[..., k].copy()
+        sum_field[free] = _solve(even, rhs[:, k], name)
+        if twin == j:
+            full[..., j] = sum_field
+            continue
+        difference = dirichlet[..., k].copy()
+        difference[free] = _solve(odd, rhs[:, k], name)
+        full[..., j] = (sum_field + difference) / 2
+        full[..., twin] = (sum_field - difference) / 2
+    log(f"weight field {shape}, {n / 1e3:.0f}k unknowns, {len(joints)} joints")
+    # pockets cut off from every bone have no weights: they count as outside
+    limb = np.where(free & (full.sum(-1) > 0.5), limb, -1)
     origin = (np.array(grid.lo) - [p[0] for p in pads]) * grid.h
-    return full, origin, grid.h * f
+    return Field(full, origin, grid.h * f, limb, structure_limb)
 
 
-def sample(field, origin, spacing, points):
-    """Weights (n, J) at world points. Points on the left are mirrored: all joints here are midline."""
-    p = np.array(points, dtype=np.float64)
-    p[:, 0] = -np.abs(p[:, 0])
-    idx = ((p - origin) / spacing - 0.5).T
-    W = np.stack(
-        [ndimage.map_coordinates(field[..., j], idx, order=1, mode="nearest") for j in range(field.shape[-1])], axis=1
-    )
+def ease(W, skeleton):
+    """Hand weights from a joint's parent side to the joint through its in-between joints.
+
+    For a vertex, t is the share of weight on the joint and everything hanging on it. As t goes from 0
+    to 1 the tissue passes from the parent side to the first in-between joint, on to the next, and
+    finally to the joint itself; at any t at most two of these stages are active.
+    """
+    W = np.array(W, dtype=np.float64)
+    children = {}
+    for j, p in enumerate(skeleton.parents):
+        children.setdefault(p, []).append(j)
+    for joint, between in skeleton.eases.items():
+        below, queue = [], [joint]
+        for j in queue:
+            below.append(j)
+            queue += children.get(j, [])
+        t = W[:, below].sum(axis=1)
+        stages = len(between) + 1
+        position = t * stages  # 0 = parent side, 1 .. = in-between joints, `stages` = the joint
+        hat = [np.clip(1 - np.abs(position - k), 0, 1) for k in range(stages + 1)]
+        W[:, below] *= (np.divide(hat[stages], t, out=np.zeros_like(t), where=t > 1e-9))[:, None]
+        rest = np.ones(W.shape[1], bool)
+        rest[below] = False
+        rest[between] = False
+        W[:, rest] *= (np.divide(hat[0], 1 - t, out=np.zeros_like(t), where=t < 1 - 1e-9))[:, None]
+        for k, helper in enumerate(between, start=1):
+            W[:, helper] = hat[k]
     return W / W.sum(axis=1, keepdims=True)
 
 
