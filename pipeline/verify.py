@@ -314,6 +314,14 @@ def run(m=None, clips=None, log=print):
             ),
         ),
         (
+            "three.js skinning, meshopt",
+            lambda: check_external(
+                "web",
+                BUILD / "verify" / "web-skin-check-meshopt.json",
+                lambda d: f"max deviation {d['maxDeviation'] * 1000:.4f} mm",
+            ),
+        ),
+        (
             "RealityKit",
             lambda: check_external(
                 "rk",

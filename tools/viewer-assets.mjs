@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const files = ["human-muscle-rig.glb", "human-muscle-rig.json", "NOTICE.md"];
+const files = ["human-muscle-rig.glb", "human-muscle-rig.meshopt.glb", "human-muscle-rig.json", "NOTICE.md"];
 
 mkdirSync(join(root, "viewer", "assets"), { recursive: true });
 for (const f of files) {

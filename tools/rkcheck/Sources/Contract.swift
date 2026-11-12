@@ -20,6 +20,7 @@ struct Metadata: Decodable {
         let duration: Double
         let fps: Int
         let usdStart, usdEnd: Double
+        let usdFile: String
     }
     let palette: Palette
     let layers: [Layer]

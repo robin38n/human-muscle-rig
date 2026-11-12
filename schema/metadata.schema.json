@@ -79,10 +79,10 @@
       "type": "array",
       "items": {
         "type": "object", "additionalProperties": false,
-        "required": ["name", "duration", "fps", "frames", "loop", "ground", "usdStart", "usdEnd"],
+        "required": ["name", "duration", "fps", "frames", "loop", "ground", "usdStart", "usdEnd", "usdFile"],
         "properties": {"name": {"type": "string"}, "duration": {"type": "number"}, "fps": {"type": "integer"},
                        "frames": {"type": "integer"}, "loop": {"type": "boolean"}, "ground": {"type": "string"},
-                       "usdStart": {"type": "number"}, "usdEnd": {"type": "number"}}
+                       "usdStart": {"type": "number"}, "usdEnd": {"type": "number"}, "usdFile": {"type": "string"}}
       }
     },
     "poses": {

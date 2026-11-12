@@ -16,10 +16,10 @@ def _run(command, log):
 
 def web(log=print):
     """Screenshots of every shot and the three.js skinning check."""
-    subprocess.run(["node", "tools/viewer-assets.mjs"], cwd=ROOT, check=True, capture_output=True)
     shots = _run(["node", "tools/viewer-shots.mjs", "--out", str(BUILD / "renders" / "web")], log)
     skin = _run(["node", "tools/viewer-skin-check.mjs"], log)
-    return shots and skin
+    compressed = _run(["node", "tools/viewer-skin-check.mjs", "--meshopt"], log)
+    return shots and skin and compressed
 
 
 def realitykit(log=print):

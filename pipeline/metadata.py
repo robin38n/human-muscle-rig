@@ -126,6 +126,7 @@ def build(m, clips, starts, info, motion):
                 "ground": clip["ground"],
                 "usdStart": round(start / export_usd.FPS, 6),
                 "usdEnd": round((start + len(clip["times"]) - 1) / export_usd.FPS, 6),
+                "usdFile": f"clips/{clip['name']}.usdz",
             }
             for clip, start in zip(clips, starts)
         ],

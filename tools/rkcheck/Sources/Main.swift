@@ -42,6 +42,7 @@ struct Report: Encodable {
         let restPose = checker.restPose()
         var checks = [checker.fileLoads(), checker.jointNames(), checker.timeline(), try checker.jointSamples(), restPose]
         checks.append(checker.paletteSwap())
+        checks.append(try checker.clipFiles(directory: (usdz as NSString).deletingLastPathComponent))
 
         let originals = model.materials
         var shotInfos: [Report.ShotInfo] = []

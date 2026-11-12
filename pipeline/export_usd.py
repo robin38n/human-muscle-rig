@@ -7,7 +7,9 @@ each clip's time range for slicing. Frame 0 holds the rest pose.
 
 import os
 import shutil
+import struct
 import tempfile
+import zipfile
 
 import numpy as np
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, UsdSkel, UsdUtils, Vt
@@ -29,8 +31,12 @@ def joint_paths(skeleton):
     return paths
 
 
-def timeline(clips):
+def timeline(clips, rest_frame=True):
     """Start frame of every clip on the shared timeline, and the last frame."""
+    if not rest_frame:
+        if len(clips) != 1:
+            raise ValueError("a file without a rest frame holds exactly one clip")
+        return [0], len(clips[0]["times"]) - 1
     starts, frame = [], 1 + GAP
     for clip in clips:
         starts.append(frame)
@@ -52,7 +58,28 @@ def _vec3(a):
     return Vt.Vec3fArray.FromNumpy(np.ascontiguousarray(a, dtype=np.float32))
 
 
-def write(path, m, clips, info):
+def _repack(source, target):
+    """Rewrite a USDZ with fixed timestamps so the same input always gives the same bytes.
+
+    USDZ is an uncompressed zip whose file data must start on 64-byte boundaries; the padding lives in
+    each entry's extra field.
+    """
+    with zipfile.ZipFile(source) as src, zipfile.ZipFile(target, "w", zipfile.ZIP_STORED) as dst:
+        for name in src.namelist():
+            entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            entry.compress_type = zipfile.ZIP_STORED
+            entry.external_attr = 0o644 << 16
+            data_start = dst.fp.tell() + 30 + len(name.encode("utf-8"))
+            padding = -data_start % 64
+            if 0 < padding < 4:  # an extra field needs at least its 4-byte header
+                padding += 64
+            if padding:
+                entry.extra = struct.pack("<HH", 0x1986, padding - 4) + bytes(padding - 4)
+            dst.writestr(entry, src.read(name))
+
+
+def write(path, m, clips, info, rest_frame=True):
+    """Write a USDZ. With `rest_frame=False` the single clip starts at time 0 (clip-only files)."""
     sk = m.skeleton
     work = tempfile.mkdtemp(prefix="usd-")
     try:
@@ -62,7 +89,7 @@ def write(path, m, clips, info):
         stage = Usd.Stage.CreateNew(export)
         UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.y)
         UsdGeom.SetStageMetersPerUnit(stage, 1.0)
-        starts, last = timeline(clips)
+        starts, last = timeline(clips, rest_frame)
         stage.SetTimeCodesPerSecond(FPS)
         stage.SetFramesPerSecond(FPS)
         stage.SetStartTimeCode(0)
@@ -91,8 +118,9 @@ def write(path, m, clips, info):
         anim.CreateScalesAttr(Vt.Vec3hArray([Gf.Vec3h(1, 1, 1)] * len(joints)))
         rotations, translations = anim.CreateRotationsAttr(), anim.CreateTranslationsAttr()
         identity = np.tile([0.0, 0.0, 0.0, 1.0], (len(joints), 1))
-        rotations.Set(_quats(identity), 0)
-        translations.Set(_vec3(sk.offsets), 0)
+        if rest_frame:
+            rotations.Set(_quats(identity), 0)
+            translations.Set(_vec3(sk.offsets), 0)
         for clip, start in zip(clips, starts):
             offsets = sk.offsets.copy()
             offsets[0] += clip["root_translation"]
@@ -153,7 +181,7 @@ def write(path, m, clips, info):
         packed = os.path.join(work, "model.usdz")
         if not UsdUtils.CreateNewARKitUsdzPackage(Sdf.AssetPath(export), packed):
             raise RuntimeError("USDZ packaging failed")
-        shutil.move(packed, path)
+        _repack(packed, path)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return os.path.getsize(path), starts

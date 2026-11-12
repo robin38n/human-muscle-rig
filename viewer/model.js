@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 const SOFT_LAYERS = new Set(["muscles", "connective", "shell"]);
 
 // Load the GLB and give every layer its own materials, all sharing the palette texture.
 export async function loadModel(url, meta, palette) {
-  const gltf = await new GLTFLoader().loadAsync(url);
+  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url);
   const skinned = [];
   gltf.scene.traverse((o) => o.isSkinnedMesh && skinned.push(o));
   const byIndex = [...meta.layers].sort((a, b) => a.index - b.index);
@@ -106,8 +107,10 @@ export function setPose(model, clip, time) {
 }
 
 const _v = new THREE.Vector3();
+// World positions of the given vertices of a layer after skinning; all vertices when `indices` is omitted.
 export function skinnedPositions(model, layer, indices) {
   const mesh = model.layers[layer].mesh;
+  indices ??= Array.from({ length: mesh.geometry.attributes.position.count }, (_, i) => i);
   return indices.map((i) => {
     mesh.getVertexPosition(i, _v);
     mesh.localToWorld(_v);

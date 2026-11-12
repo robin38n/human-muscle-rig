@@ -112,7 +112,17 @@ struct RKError: Error, CustomStringConvertible {
         }
         rig.jointTransforms = restTransforms
         guard let clip else { return }
-        controller = rig.playAnimation(try slice(clip), transitionDuration: 0, startsPaused: false)
+        try play(try slice(clip), time: time)
+    }
+
+    /// Plays any animation resource on the rig and advances it to `time`.
+    func play(_ resource: AnimationResource, time: Double) throws {
+        if let running = controller {
+            running.stop()
+            try renderer.update(0)
+            rig.jointTransforms = restTransforms
+        }
+        controller = rig.playAnimation(resource, transitionDuration: 0, startsPaused: false)
         try renderer.update(0)  // first tick only starts the clock
         try renderFrame(deltaTime: time)
     }

@@ -75,6 +75,39 @@ struct CheckResult: Encodable {
         return .init(name: name, ok: failures.isEmpty, detail: failures.isEmpty ? detail : detail + "; FAIL " + failures.joined(separator: "; "))
     }
 
+    /// Check 9: every clip also ships as its own small USDZ; its animation must drive the main figure.
+    func clipFiles(directory: String) throws -> CheckResult {
+        let name = "9 clip files drive the figure (rotation 1e-3, root translation 1e-4)"
+        var worst: Float = 0
+        var failures: [String] = []
+        for clip in meta.clips {
+            let entity = try Entity.load(contentsOf: URL(fileURLWithPath: directory + "/" + clip.usdFile))
+            let models = FigureScene.collect(entity).compactMap { $0 as? ModelEntity }
+            guard let carrier = models.first, let resource = FigureScene.timeline(of: carrier) else {
+                failures.append("\(clip.usdFile): no joint animation"); continue
+            }
+            if carrier.jointNames != scene.rig.jointNames { failures.append("\(clip.usdFile): different skeleton"); continue }
+            if abs(resource.definition.duration - clip.duration) > 1.0 / Double(clip.fps) {
+                failures.append("\(clip.usdFile): duration \(resource.definition.duration) s, expected \(clip.duration) s")
+            }
+            for s in reference.jointSamples where s.clip == clip.name {
+                try scene.play(resource, time: s.time)
+                let t = scene.rig.jointTransforms
+                var deviation = simd_reduce_max(simd_abs(t[0].translation - SIMD3<Float>(s.rootTranslation))) * 10
+                for (j, r) in s.rotations.enumerated() {
+                    var want = simd_quatf(ix: r[0], iy: r[1], iz: r[2], r: r[3])
+                    if simd_dot(want.vector, t[j].rotation.vector) < 0 { want = simd_quatf(vector: -want.vector) }
+                    deviation = max(deviation, simd_reduce_max(simd_abs(want.vector - t[j].rotation.vector)))
+                }
+                worst = max(worst, deviation)
+                if deviation > 1e-3 { failures.append("\(clip.usdFile)@\(s.time): deviation \(deviation)") }
+            }
+        }
+        try scene.pose(clip: nil, time: 0)
+        let detail = "\(meta.clips.count) clip files, worst deviation \(worst)"
+        return .init(name: name, ok: failures.isEmpty, detail: failures.isEmpty ? detail : detail + "; FAIL " + failures.joined(separator: "; "))
+    }
+
     /// Check 5 must run before anything is played.
     func restPose() -> CheckResult {
         let name = "5 rest pose: identity joint rotations without animation"

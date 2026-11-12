@@ -12,6 +12,7 @@ const files = [
   "build/three.module.js",
   "build/three.core.js",
   "examples/jsm/controls/OrbitControls.js",
+  "examples/jsm/libs/meshopt_decoder.module.js",
   "examples/jsm/loaders/GLTFLoader.js",
   "examples/jsm/utils/BufferGeometryUtils.js",
   "examples/jsm/utils/SkeletonUtils.js",

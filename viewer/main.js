@@ -25,7 +25,10 @@ async function init() {
   const meta = await fetchMeta();
   const scene = new THREE.Scene();
   const texture = createPaletteTexture(meta.palette);
-  const model = await loadModel(ASSETS + meta.files.glb, meta, texture);
+  // The compressed build is the default; ?glb=<file name> loads another one from the assets folder.
+  const requested = new URLSearchParams(location.search).get("glb");
+  const file = /^[\w.-]+\.glb$/.test(requested ?? "") ? requested : meta.files.glbMeshopt;
+  const model = await loadModel(ASSETS + file, meta, texture);
   scene.add(model.scene);
   const view = createView(document.getElementById("view"), scene);
 

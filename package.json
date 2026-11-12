@@ -4,7 +4,9 @@
   "type": "module",
   "description": "Validation and viewer tooling for human-muscle-rig",
   "license": "MIT",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "validate:gltf": "node tools/validate-gltf.mjs dist/human-muscle-rig.glb",
     "vendor": "node tools/vendor-three.mjs",
@@ -14,6 +16,7 @@
     "viewer:skin-check": "node tools/viewer-skin-check.mjs"
   },
   "devDependencies": {
+    "@gltf-transform/cli": "4.5.1",
     "gltf-validator": "2.0.0-dev.3.10",
     "playwright": "1.65.0",
     "three": "0.187.0"
