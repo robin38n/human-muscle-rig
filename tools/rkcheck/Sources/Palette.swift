@@ -26,12 +26,12 @@ enum PaletteBuilder {
         return ctx.makeImage()!
     }
 
-    /// Opacity mask for the isolate mode: white where a cell is visible, black where hidden.
-    static func mask(_ meta: Metadata, hidden: Set<Int>) -> CGImage {
+    /// Opacity mask: black for the listed cells, white for every other cell.
+    static func mask(_ meta: Metadata, black: Set<Int>) -> CGImage {
         let p = meta.palette
         var px = [UInt8](repeating: 255, count: p.width * p.height * 4)
         for row in 0..<p.rows {
-            for cell in hidden {
+            for cell in black {
                 for k in 0..<p.cellPixels {
                     let o = (row * p.width + cell * p.cellPixels + k) * 4
                     px[o] = 0; px[o + 1] = 0; px[o + 2] = 0

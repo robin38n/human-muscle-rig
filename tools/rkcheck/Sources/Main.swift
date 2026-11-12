@@ -55,8 +55,7 @@ struct Report: Encodable {
             let red = Checker.highlightFraction(px)
             shotInfos.append(.init(name: shot.name, mode: shot.mode, coverage: cov, highlight: red))
             shotsOK = shotsOK && cov > 0.02
-            // x-ray shows highlights only faintly, so it is exempt
-            if !shot.highlightCells.isEmpty && shot.mode != "xray" && red < 0.002 { missingHighlight.append(shot.name) }
+            if !shot.highlightCells.isEmpty && red < 0.002 { missingHighlight.append(shot.name) }
         }
         let minCov = shotInfos.map(\.coverage).min() ?? 0
         checks.append(.init(name: "7 every shot renders a non-empty image", ok: shotsOK && !shotInfos.isEmpty,
@@ -80,6 +79,7 @@ struct Report: Encodable {
                                   meta: Metadata, shots: Shots) throws -> [UInt8] {
         let materials = try Materials.configure(originals: originals, mapping: mapping, meta: meta, shots: shots, shot: shot)
         scene.rig.model?.materials = materials
+        scene.setVeil(try Materials.veil(originals: originals, mapping: mapping, meta: meta, shots: shots, shot: shot))
         scene.placeCamera(shot)
         try scene.pose(clip: shot.clip.flatMap { meta.clip(named: $0) }, time: shot.time)
         return try scene.renderPixels()

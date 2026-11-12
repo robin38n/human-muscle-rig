@@ -18,6 +18,7 @@ SURFACE_OFFSET = 0.0003  # structures are meshed slightly inflated so neighbours
 GROW = {"muscles": 0.0010, "connective": 0.0005, "shell": 0.0}  # how far a solid may expand into free space
 TRI_AREA = {"muscles": 45e-6, "bones": 45e-6, "connective": 45e-6, "shell": 60e-6}  # m2 per triangle
 MIN_TRIS = {"muscles": 96, "bones": 40, "connective": 64, "shell": 96}
+MIN_VOXELS = 3  # thickness a structure needs to survive the default smoothing
 SKIN = ("FJ2810", "skin")
 MARGIN = 0.03  # extra lattice above and below the catalogued structures
 
@@ -126,6 +127,17 @@ def _bbox(mask):
     return np.array([i.min() for i in idx]), np.array([i.max() + 1 for i in idx])
 
 
+def _thicken(occ, depth, need):
+    """Grow the parts of a solid thinner than `need` voxels towards the inside of the body.
+
+    Smoothing erases anything thinner, which would leave holes in a sheet. The added voxels overlap the
+    structure beneath, where nobody sees them.
+    """
+    core = ndimage.binary_opening(occ, voxel.ball(need / 2))
+    thin = occ & ~ndimage.binary_dilation(core, iterations=2)
+    return occ | grow_inward(thin, depth, (need - 1) * H)
+
+
 def extract(body, s):
     """Closed surface of one soft-tissue structure (right side, or the whole midline structure)."""
     region = body.label == body.index[s.id]
@@ -137,7 +149,8 @@ def extract(body, s):
     hi = np.minimum(hi + pad, region.shape)
     if not s.paired:
         hi[0] = region.shape[0]  # run up to the midline so the mirror image joins seamlessly
-    occ = region[lo[0] : hi[0], lo[1] : hi[1], lo[2] : hi[2]].copy()
+    block = tuple(slice(a, b) for a, b in zip(lo, hi))
+    occ = _thicken(region[block], body.depth[block], MIN_VOXELS + 2 * (max(s.smooth, SMOOTH) - SMOOTH))
     g = voxel.Grid(tuple(int(v) for v in np.add(body.grid.lo, lo)), occ.shape, H)
     if s.paired:
         if hi[0] == region.shape[0]:

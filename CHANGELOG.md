@@ -12,3 +12,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 - Web viewer with highlight, x-ray and isolate modes and clip playback.
 - RealityKit checker (`tools/rkcheck`) with offscreen renders.
 - Design proposal, licence verification record and integration notes.
+
+### Changed
+- X-ray shows highlighted structures solid behind a translucent veil of the remaining soft tissue; before, a highlighted deep muscle was hidden. In RealityKit this takes a second instance of the figure (`docs/INTEGRATION.md`).
+- Internal oblique and transversus abdominis are generated as continuous layers; the first version tore them.
+- Latissimus dorsi passes below teres major and reaches the humerus in front of it; before, it covered the muscle.
+- Thoracolumbar fascia has a clean kite outline.
+
+### Added
+- `surface` in the metadata: a muscle hidden under a fascia names it, and the normal view lights the fascia with it. Used for the lower back.
+- Check that every highlighted verification shot shows its highlight in all three renderers.

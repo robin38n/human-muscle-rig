@@ -34,6 +34,7 @@ def build(m, clips, starts, info, motion):
     groups = yaml.safe_load(open(CATALOG / "groups.yaml", encoding="utf-8"))["groups"]
     known_groups = {g["id"] for g in groups}
     structures = []
+    surfaces = catalog.surfaces(list({i.structure.id: i.structure for i in m.instances}.values()))
     for inst in m.instances:
         s = inst.structure
         if s.group not in known_groups:
@@ -52,6 +53,8 @@ def build(m, clips, starts, info, motion):
         }
         if s.paired:
             entry["mirror"] = f"{s.id}_{'l' if inst.side == 'r' else 'r'}"
+        if surfaces[inst.id]:
+            entry["surface"] = [cover for cover, _ in surfaces[inst.id]]
         structures.append(entry)
     paths = export_usd.joint_paths(sk)
     poses = {}

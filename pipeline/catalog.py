@@ -32,6 +32,7 @@ class Structure:
     min_thickness_mm: float = 0.0
     smooth: float = 0.0  # extra surface smoothing in voxels (0 = default)
     joints: tuple = ()  # joints this structure may follow (empty = any)
+    surface: tuple = ()  # connective structures that light up with it in the normal view
     extra: dict = field(default_factory=dict)
 
     @property
@@ -60,6 +61,7 @@ def load(path=CATALOG / "structures.yaml"):
             min_thickness_mm=entry.pop("min_thickness_mm", 0.0),
             smooth=entry.pop("smooth", 0.0),
             joints=tuple(entry.pop("joints", ())),
+            surface=tuple(entry.pop("surface", ())),
             extra=entry,
         )
         if s.extra:
@@ -81,4 +83,24 @@ def load(path=CATALOG / "structures.yaml"):
         if not s.parts and not s.generate:
             raise ValueError(f"{s.id}: needs parts or a generator")
         structures.append(s)
+    layer_of = {s.id: s.layer for s in structures}
+    for s in structures:
+        for cover in s.surface:
+            if layer_of.get(cover) != "connective":
+                raise ValueError(f"{s.id}: surface {cover!r} is not a connective structure")
     return structures
+
+
+def surfaces(structures):
+    """{instance id: [(instance id, cell)]}: what lights up in its place where it lies hidden, same body side."""
+    by_id = {s.id: s for s in structures}
+    return {
+        instance: [
+            (cover, cell)
+            for sid in s.surface
+            for cover, cell, cover_side in by_id[sid].instances
+            if side == "m" or cover_side in (side, "m")
+        ]
+        for s in structures
+        for instance, _, side in s.instances
+    }

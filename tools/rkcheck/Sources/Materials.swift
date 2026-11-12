@@ -41,35 +41,65 @@ struct LayerMapping {
         try TextureResource(image: image, options: .init(semantic: .color, mipmapsMode: .none))
     }
 
+    static func maskTexture(_ image: CGImage) throws -> MaterialParameters.Texture {
+        .init(try TextureResource(image: image, options: .init(semantic: .raw, mipmapsMode: .none)), sampler: sampler)
+    }
+
     /// Builds the material list for one shot from the file's original materials.
+    ///
+    /// normal: everything opaque. isolate and xray: soft layers draw only the highlighted cells (cutout).
+    /// xray adds the veil, see `veil`.
     static func configure(originals: [any Material], mapping: LayerMapping, meta: Metadata, shots: Shots,
                           shot: Shots.Shot) throws -> [any Material] {
         let highlight = Set(shot.highlightCells)
-        let soft = Set(meta.layers.filter { $0.id != "bones" }.map(\.id))
+        let solidOnly = shot.mode != "normal"
         var out = originals
         for layer in meta.layers {
             guard let i = mapping.materialIndexOfLayer[layer.id], var m = originals[i] as? PhysicallyBasedMaterial else {
                 throw RKError("material for layer \(layer.id) is not a PhysicallyBasedMaterial")
             }
-            let isSoft = soft.contains(layer.id)
             let image = PaletteBuilder.image(meta, highlight: highlight, highlightColor: shots.highlightColor,
-                                             isolate: shot.mode == "isolate")
+                                             isolate: solidOnly)
             m.baseColor = .init(tint: .white, texture: .init(try texture(image), sampler: sampler))
             m.blending = .opaque
             m.opacityThreshold = nil
-            switch shot.mode {
-            case "xray" where isSoft:
-                m.blending = .transparent(opacity: .init(scale: shots.xrayOpacity))
-            case "isolate" where isSoft:
+            if solidOnly && layer.id != "bones" {
                 // Cutout needs a separate opacity texture: alpha in the base colour texture is ignored for
                 // the threshold test (everything gets discarded), and using the colour palette as opacity
                 // reads its colour, not its alpha. A raw white/black mask plus opacityThreshold works.
                 let hidden = Set(layer.cells[0]...layer.cells[1]).subtracting(highlight)
-                let mask = try TextureResource(image: PaletteBuilder.mask(meta, hidden: hidden),
-                                               options: .init(semantic: .raw, mipmapsMode: .none))
-                m.blending = .transparent(opacity: .init(scale: 1.0, texture: .init(mask, sampler: sampler)))
+                let mask = try maskTexture(PaletteBuilder.mask(meta, black: hidden))
+                m.blending = .transparent(opacity: .init(scale: 1.0, texture: mask))
                 m.opacityThreshold = 0.5
-            default: break
+            }
+            out[i] = m
+        }
+        return out
+    }
+
+    /// Materials of the x-ray veil: a second instance of the figure that draws the soft layers translucent,
+    /// except the highlighted cells, which the main instance shows solid. Nil outside x-ray.
+    ///
+    /// One instance cannot do both: a blended material does not sort its own triangles, so a solid
+    /// structure inside a translucent layer of the same material mostly disappears.
+    static func veil(originals: [any Material], mapping: LayerMapping, meta: Metadata, shots: Shots,
+                     shot: Shots.Shot) throws -> [any Material]? {
+        guard shot.mode == "xray" else { return nil }
+        let highlight = Set(shot.highlightCells)
+        let image = PaletteBuilder.image(meta, highlight: [], highlightColor: shots.highlightColor)
+        var out = originals
+        for layer in meta.layers {
+            guard let i = mapping.materialIndexOfLayer[layer.id], var m = originals[i] as? PhysicallyBasedMaterial else {
+                throw RKError("material for layer \(layer.id) is not a PhysicallyBasedMaterial")
+            }
+            m.baseColor = .init(tint: .white, texture: .init(try texture(image), sampler: sampler))
+            if layer.id == "bones" {
+                m.blending = .transparent(opacity: .init(scale: 0))
+                m.opacityThreshold = 0.5  // discards the whole layer
+            } else {
+                let mask = try maskTexture(PaletteBuilder.mask(meta, black: highlight))
+                m.blending = .transparent(opacity: .init(scale: shots.xrayOpacity, texture: mask))
+                m.opacityThreshold = nil
             }
             out[i] = m
         }

@@ -9,7 +9,7 @@ import json
 import numpy as np
 import yaml
 
-from . import pose
+from . import catalog, pose
 from .paths import BUILD, RIG
 
 SAMPLE_TIMES = {"crunch": [0.5, 1.0, 1.7], "side_bend": [0.6, 1.2, 3.6]}
@@ -24,18 +24,24 @@ def _clip_pose(m, clip, time):
     return q, matrices
 
 
+def highlight_cells(instances, highlight, mode):
+    """Palette cells a shot paints: the chosen structures and, in the normal view, the fasciae that hide them."""
+    groups, ids = highlight.get("groups", ()), highlight.get("structures", ())
+    chosen = [i for i in instances if i.structure.group in groups or i.id in ids]
+    cells = {i.cell for i in chosen}
+    if mode == "normal":
+        surfaces = catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values()))
+        cells |= {cell for i in chosen for _, cell in surfaces[i.id]}
+    return sorted(cells)
+
+
 def shots(m, clips):
     spec = yaml.safe_load(open(RIG / "shots.yaml", encoding="utf-8"))
     by_name = {clip["name"]: clip for clip in clips}
     width, height = spec["size"]
     out = []
     for shot in spec["shots"]:
-        highlight = shot.get("highlight", {})
-        cells = sorted(
-            i.cell
-            for i in m.instances
-            if i.structure.group in highlight.get("groups", ()) or i.id in highlight.get("structures", ())
-        )
+        cells = highlight_cells(m.instances, shot.get("highlight", {}), shot.get("mode", "normal"))
         # every renderer frames the same box: centre and height of the posed figure, orthographic
         if shot.get("clip"):
             _, matrices = _clip_pose(m, by_name[shot["clip"]], shot.get("time", 0.0))

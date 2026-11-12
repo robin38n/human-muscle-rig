@@ -24,6 +24,8 @@ The mesh has one part per layer, in the order of `layers[].index`: `muscles`, `b
 
 Every highlightable structure is listed in `structures[]` with a stable `id`, its palette `cell`, `side`, `group` and names in Latin, English and German. `groups[]` collects structures under training terms (`abs`, `lats`, …) and maps terms of free-exercise-db and react-native-body-highlighter onto them.
 
+Some muscles lie directly under a fascia and would never show in the normal view: the lumbar erector spinae under the thoracolumbar fascia is the one that matters for training. Such a structure lists that fascia in `surface`. In the normal view, paint the `surface` cells together with the structure, so "lower back" lights up where people expect it. In x-ray and isolate, paint only the structure itself.
+
 ## Highlighting: rewrite the palette
 
 Each vertex's texture coordinate points into the palette: `u` selects the structure's cell, `v` a baked shade (ambient occlusion plus a darker line where two muscles meet). You never touch the mesh. To recolour a structure, rewrite its cell in the texture.
@@ -92,12 +94,16 @@ Rebuild the `CGImage` and assign a new texture when the highlight changes; the t
 | Mode | What it shows | three.js | RealityKit |
 |---|---|---|---|
 | normal | everything opaque | default materials | `blending = .opaque` |
-| x-ray | muscles, connective and shell translucent over opaque bones | translucent material after a depth pre-pass of the same mesh (see `viewer/model.js`) | `blending = .transparent(opacity: .init(scale: 0.22))` on the soft layers |
-| isolate | only chosen soft-tissue structures, on the bones | palette alpha 0 for the other cells, `alphaTest: 0.5` | separate mask texture, see below |
+| isolate | only the chosen soft-tissue structures, on the bones | palette alpha 0 for the other cells, `alphaTest: 0.5` | separate mask texture, see below |
+| x-ray | the chosen structures solid, all other soft tissue as a translucent veil over the bones | isolate, plus the soft layers once more, translucent | isolate, plus a second instance of the figure, translucent |
 
-In isolate mode paint the visible cells with `palette.isolateShadeMin` as the shade floor: their baked shading came from neighbours that are now hidden and would be too dark.
+Deep muscles are hidden under superficial ones in the normal view; x-ray and isolate show them. With nothing chosen, x-ray shows the bones through the veil.
 
-RealityKit's cutout needs its own opacity texture. Alpha in the base-colour texture does not work (everything is discarded), and neither does using the palette as the opacity texture:
+In isolate and x-ray, paint the chosen cells with `palette.isolateShadeMin` as the shade floor: their baked shading came from neighbours that are now hidden and would be too dark.
+
+**three.js.** The viewer keeps two palette textures: the one above, whose alpha cuts out everything that is not chosen, and a copy with alpha 255 throughout for the veil. Each soft layer gets a second `SkinnedMesh` on the same geometry and skeleton, drawn after a depth-only pass of itself with `transparent: true, opacity: 0.22, depthWrite: false`, so the veil never blends with itself (see `viewer/model.js`).
+
+**RealityKit, isolate.** The cutout needs its own opacity texture. Alpha in the base-colour texture does not work (everything is discarded), and neither does using the palette as the opacity texture:
 
 ```swift
 // mask: same 2048x8 layout, white for visible cells, black for hidden ones, no alpha
@@ -106,7 +112,27 @@ material.blending = .transparent(opacity: .init(scale: 1.0, texture: .init(mask,
 material.opacityThreshold = 0.5
 ```
 
-Deep muscles are hidden under superficial ones in normal mode and only faint in x-ray; show them with isolate.
+**RealityKit, x-ray.** Give the figure the isolate materials and add a second instance as the veil. One instance cannot do both: a blended material does not sort its own triangles, and a solid muscle inside a translucent layer mostly disappears.
+
+```swift
+let veil = rig.clone(recursive: false)                         // shares the mesh
+rig.parent!.addChild(veil)
+var veilModel = veil.model!
+for i in veilModel.materials.indices {
+    var material = veilModel.materials[i] as! PhysicallyBasedMaterial
+    if i == bonesIndex {                                       // the figure itself draws the bones
+        material.blending = .transparent(opacity: .init(scale: 0))
+        material.opacityThreshold = 0.5
+    } else {                                                   // veilMask: black for the chosen cells, white elsewhere
+        material.blending = .transparent(opacity: .init(scale: 0.22, texture: .init(veilMask, sampler: .init(sampler))))
+        material.opacityThreshold = nil
+    }
+    veilModel.materials[i] = material
+}
+veil.model = veilModel
+// every frame, or whenever the pose changes:
+veil.jointTransforms = rig.jointTransforms
+```
 
 ## Animation
 

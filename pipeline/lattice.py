@@ -21,7 +21,7 @@ class Body:
     depth: np.ndarray  # metres below the skin
     index: dict = field(default_factory=dict)  # structure id -> label value
     raw: dict = field(default_factory=dict)  # structure id -> source occupancy before competition
-    sheet_cache: tuple = ()  # shared between the latissimus and fascia generators
+    cache: dict = field(default_factory=dict)  # intermediate results shared between generators
     part: np.ndarray | None = None  # per voxel, 1-based index into `parts` for bone voxels
     parts: list = field(default_factory=list)  # (structure id, part key) of every rigid bone part
 

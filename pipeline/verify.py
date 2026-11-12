@@ -10,8 +10,9 @@ import struct
 import subprocess
 
 import numpy as np
+from PIL import Image
 
-from . import catalog, pose
+from . import catalog, contact, pose
 from .build import NAME
 from .paths import BUILD, DIST, ROOT
 
@@ -21,6 +22,7 @@ STRETCH_LIMIT = (0.35, 2.8)  # a triangle whose area changes beyond this range c
 DISTORTED_LIMIT = 0.001  # share of triangles that may be distorted in any frame
 FLIPPED_LIMIT = 0.0002  # share of triangles that may be flipped in any frame
 VOLUME_LIMIT = (0.70, 1.30)  # allowed range of per-structure volume change in a pose
+HIGHLIGHT_MIN = 0.002  # share of an image that must show the highlight colour when a shot highlights something
 COMPONENT = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
@@ -282,6 +284,29 @@ def check_symmetry(m):
     return worst < 1e-6, f"max left/right difference {worst:.2e}"
 
 
+def highlight_fraction(pixels):
+    """Share of clearly red pixels in an RGB image (the shots highlight in red)."""
+    r, g, b = (pixels[..., i].astype(int) for i in range(3))
+    return float(((r > 90) & (r * 10 > g * 17) & (r * 10 > b * 17)).mean())
+
+
+def check_highlights():
+    """A shot that highlights something must show it, in every renderer and every mode."""
+    shots = json.load(open(BUILD / "verify" / "shots.json"))["shots"]
+    seen, missing = 0, []
+    for title, folder in contact.SOURCES:
+        for shot in shots:
+            path = folder / f"{shot['name']}.png"
+            if not shot["highlightCells"] or not path.exists():
+                continue
+            seen += 1
+            if highlight_fraction(np.asarray(Image.open(path).convert("RGB"))) < HIGHLIGHT_MIN:
+                missing.append(f"{shot['name']} in {title}")
+    if not seen:
+        return None, "no renders found"
+    return not missing, f"missing in {', '.join(missing)}" if missing else f"shown in all {seen} highlighted renders"
+
+
 def check_external(name, path, summary):
     """Result of a runtime check that another tool wrote to build/verify/."""
     if not path.exists():
@@ -305,6 +330,7 @@ def run(m=None, clips=None, log=print):
         ("Blender import skinning", check_blender_import),
         ("deformation", lambda: check_deformation(m, clips)),
         ("left/right symmetry", lambda: check_symmetry(m)),
+        ("highlights visible", check_highlights),
         (
             "three.js skinning",
             lambda: check_external(

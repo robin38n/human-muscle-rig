@@ -25,10 +25,11 @@ async function init() {
   const meta = await fetchMeta();
   const scene = new THREE.Scene();
   const texture = createPaletteTexture(meta.palette);
+  const veilTexture = createPaletteTexture(meta.palette); // x-ray veil: same colours, never cut out
   // The compressed build is the default; ?glb=<file name> loads another one from the assets folder.
   const requested = new URLSearchParams(location.search).get("glb");
   const file = /^[\w.-]+\.glb$/.test(requested ?? "") ? requested : meta.files.glbMeshopt;
-  const model = await loadModel(ASSETS + file, meta, texture);
+  const model = await loadModel(ASSETS + file, meta, texture, veilTexture);
   scene.add(model.scene);
   const view = createView(document.getElementById("view"), scene);
 
@@ -39,8 +40,17 @@ async function init() {
   let ui = null;
   const dirty = () => (view.state.dirty = true);
 
+  // In the normal view a muscle hidden under its aponeurosis lights that up in its place.
+  const cellOf = new Map(meta.structures.map((s) => [s.id, s.cell]));
+  const surfaceOf = new Map(meta.structures.map((s) => [s.cell, (s.surface ?? []).map((id) => cellOf.get(id))]));
+  function painted() {
+    if (app.mode !== "normal") return app.highlight;
+    return new Set([...app.highlight].flatMap((c) => [c, ...(surfaceOf.get(c) ?? [])]));
+  }
   function repaint() {
-    paintPalette(texture, meta, { highlight: app.highlight, isolate: app.mode === "isolate" });
+    const highlight = painted();
+    paintPalette(texture, meta, { highlight, solidOnly: app.mode !== "normal" });
+    paintPalette(veilTexture, meta, { highlight });
     ui?.refreshHighlight();
     dirty();
   }

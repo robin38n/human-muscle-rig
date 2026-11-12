@@ -15,10 +15,10 @@ from .lattice import H
 # generators run in this order: later ones build on the regions of earlier ones
 ORDER = (
     "rectus_abdominis",
-    "internal_oblique",
-    "transversus_abdominis",
     "quadratus_lumborum",
     "deep_spinal_muscles",
+    "internal_oblique",
+    "transversus_abdominis",
     "latissimus_dorsi",
     "thoracolumbar_fascia",
 )
@@ -58,27 +58,112 @@ def rectus_abdominis(body, s):
     return body.claim(s.id, region, over=("external_oblique",))
 
 
-def _flank(body, top_margin):
-    """Lateral abdominal wall: beside the rectus, between the pelvis and the lower ribs."""
-    lowest_rib = body.grid.centers(1)[_extent(body.mask("ribs"), 1)[0]]
-    return (body.coords(0) < -_rectus_width(body) + 0.004) & (body.coords(1) < lowest_rib + top_margin)
-
-
 def _tidy(region, radius=1.5):
     """Remove slivers and close pinholes of a voxel region."""
     return ndimage.binary_opening(ndimage.binary_closing(region, voxel.ball(radius)), voxel.ball(radius))
 
 
+def _largest(region, keep=0.05):
+    """Drop connected pieces smaller than `keep` times the largest one."""
+    labels, n = ndimage.label(region)
+    if n < 2:
+        return region
+    size = np.bincount(labels.ravel())[1:]
+    return np.isin(labels, 1 + np.flatnonzero(size >= keep * size.max()))
+
+
+def _fill(values, known, sigma):
+    """Smooth a map that is only known in places; also returns how much support each cell had."""
+    weight = ndimage.gaussian_filter(known.astype(np.float64), sigma)
+    total = ndimage.gaussian_filter(np.where(known, values, 0.0), sigma)
+    return total / np.maximum(weight, 1e-9), weight
+
+
+def _abdominal_wall(body):
+    """The flank unrolled about a vertical axis through the abdomen.
+
+    Per voxel: its distance from that axis, the (smoothed, hole-free) radius of the external oblique's
+    inner surface in its direction, and whether that direction lies within the muscular flank:
+    under the external oblique, below the costal margin, between the rectus and the back muscles.
+    """
+    if "wall" in body.cache:
+        return body.cache["wall"]
+    x, z = body.coords(0), body.coords(2)
+    eo = body.raw["external_oblique"] | body.mask("external_oblique")
+    rows = np.flatnonzero(eo.any(axis=(0, 2)))
+    depth_range = np.flatnonzero(body.inside[:, rows[0] : rows[-1] + 1].any(axis=(0, 1)))
+    zc = body.grid.centers(2)[[depth_range[0], depth_range[-1]]].mean()
+    radius = np.hypot(x, z - zc)[:, 0, :].astype(np.float32)  # (nx, nz)
+    bins = int(np.pi * 0.14 / H)  # about one voxel of arc per bin at the wall
+    column = np.clip(((np.arctan2(z - zc, -x)[:, 0, :] + np.pi / 2) / np.pi * bins).astype(int), 0, bins - 1)
+
+    # inner surface of the external oblique per (height, direction): its innermost reach nearby, so the
+    # layers below never run into the muscle
+    i, j, k = np.nonzero(eo)
+    inner = np.full((eo.shape[1], bins), np.inf)
+    np.minimum.at(inner, (j, column[i, k]), radius[i, k])
+    inner = ndimage.minimum_filter(inner, size=9)
+    seen = np.isfinite(inner)
+    fine, support = _fill(inner, seen, 2.5)
+    coarse, _ = _fill(inner, seen, 10)
+    surface = np.where(support > 0.2, fine, coarse)
+
+    # costal margin: the lowest rib or cartilage in each direction
+    i, j, k = np.nonzero(body.mask("ribs", "costal_cartilage"))
+    lowest = np.full(bins, eo.shape[1])
+    np.minimum.at(lowest, column[i, k], j)
+    known = lowest < eo.shape[1]
+    margin = np.interp(np.arange(bins), np.flatnonzero(known), lowest[known])
+    margin = ndimage.gaussian_filter1d(ndimage.minimum_filter1d(margin, 15, mode="nearest"), 6, mode="nearest")
+
+    # footprint of the external oblique, closed and carried a little further back to the lumbar fascia
+    closed = ndimage.binary_closing(np.pad(seen, 12), iterations=10)[12:-12, 12:-12]
+    footprint = closed.copy()
+    for step in range(1, int(0.025 / H)):
+        footprint[:, :-step] |= closed[:, step:]  # column 0 is the back
+    footprint &= np.arange(eo.shape[1])[:, None] < margin[None, :] - 0.002 / H
+    footprint = ndimage.binary_opening(footprint, iterations=4)  # no thin tails
+
+    # back muscles end the flank: nothing medial to their lateral border
+    back = body.mask("erector_spinae", "quadratus_lumborum")
+    reach = np.where(back.any(axis=(0, 2)), np.argmax(back.any(axis=2), axis=0), -1)
+    border = np.interp(np.arange(len(reach)), np.flatnonzero(reach >= 0), reach[reach >= 0])
+    border = (body.grid.lo[0] + ndimage.gaussian_filter1d(border, 8, mode="nearest") + 0.5) * H
+    behind = (z < zc) & (x > border.reshape(1, -1, 1) - 0.002)
+    beside_rectus = x < -_rectus_width(body) + 0.004
+
+    def unroll(m):  # (ny, bins) -> (nx, ny, nz)
+        return np.transpose(m[:, column], (1, 0, 2))
+
+    wall = {
+        "radius": radius[:, None, :],
+        "surface": unroll(surface.astype(np.float32)),
+        "flank": unroll(footprint) & beside_rectus & ~behind,
+    }
+    body.cache["wall"] = wall
+    return wall
+
+
+def _wall_layer(body, s, outer, inner):
+    """Free voxels of the flank between two depths (metres) below the external oblique's inner surface."""
+    wall = _abdominal_wall(body)
+    below = wall["surface"] - wall["radius"]
+    region = (below > outer) & (below <= inner) & wall["flank"] & (body.label == 0)
+    return body.claim(s.id, _largest(ndimage.binary_closing(region, voxel.ball(1.5)) & (body.label == 0)))
+
+
+IO_THICKNESS = 0.006
+TVA_THICKNESS = 0.0045
+
+
 def internal_oblique(body, s):
-    """A layer directly beneath the external oblique on the flank."""
-    region = lattice.grow_inward(body.mask("external_oblique"), body.depth, 0.0045) & _flank(body, 0.045)
-    return body.claim(s.id, _tidy(region & (body.label == 0)))
+    """The layer directly beneath the external oblique on the flank."""
+    return _wall_layer(body, s, -0.006, IO_THICKNESS)
 
 
 def transversus_abdominis(body, s):
     """The innermost layer of the flank, beneath the internal oblique."""
-    region = lattice.grow_inward(body.mask("internal_oblique"), body.depth, 0.004) & _flank(body, 0.075)
-    return body.claim(s.id, _tidy(region & (body.label == 0)))
+    return _wall_layer(body, s, IO_THICKNESS, IO_THICKNESS + TVA_THICKNESS)
 
 
 def _points(body, mask, step=3):
@@ -146,29 +231,45 @@ def _back_wall(body):
         "internal_oblique",
         "quadratus_lumborum",
         "scapula",
-        "teres_major",
         "rhomboids",
     )
 
 
+def _teres_border(body):
+    """Height of the lower border of teres major as seen from behind, for every x of the lattice."""
+    teres = body.mask("teres_major").any(axis=2)  # (nx, ny)
+    columns = np.flatnonzero(teres.any(axis=1))
+    low = body.grid.centers(1)[np.argmax(teres[columns], axis=1)]
+    slope = np.polyfit(columns[:12], low[:12], 1)[0]  # the border keeps rising towards the arm
+    border = np.interp(np.arange(teres.shape[0]), columns, low)
+    lateral = np.arange(teres.shape[0]) < columns[0]
+    border[lateral] = low[0] + slope * (np.arange(teres.shape[0])[lateral] - columns[0])
+    return border, columns[-1]
+
+
 def _lat_sheet(body):
-    """Outline of latissimus dorsi plus its aponeurosis, and the sheet thickness inside it."""
+    """Outline of latissimus dorsi plus its aponeurosis on the back wall, and the sheet thickness inside it."""
     x, y, z = body.coords(0), body.coords(1), body.coords(2)
     crest = body.grid.centers(1)[_extent(body.mask("hip_bone"), 1)[1]]
     angle = body.grid.centers(1)[_extent(body.mask("scapula"), 1)[0]]  # inferior angle of the scapula
     sacrum_low = body.grid.centers(1)[_extent(body.mask("sacrum"), 1)[0]]
-    # upper border: level with the inferior angle near the spine, then up along the lower edge of teres major
-    top = angle + 0.004 + np.clip(-x - 0.095, 0, 0.09) * 1.05
+    # upper border: across the inferior angle near the spine, then below teres major, which stays uncovered
+    border, medial_end = _teres_border(body)
+    border[medial_end + 1 :] = angle + 0.012
+    top = ndimage.gaussian_filter1d(border, 3, mode="nearest").reshape(-1, 1, 1) - 0.002
     # front border: from the armpit down and back to the iliac crest
     front = np.interp(y, [crest, crest + 0.05, angle - 0.03, angle + 0.09], [0.035, 0.045, 0.078, 0.090])
-    # lower border: the iliac crest laterally, the sacrum near the midline
-    bottom = np.where(x > -0.05, sacrum_low + 0.05, crest - 0.012)
-    outline = (y < top) & (y > bottom) & (z < front)
-    # aponeurosis: a wedge beside the lumbar spine, widest at the crest
-    wedge = np.interp(y, [crest - 0.03, crest + 0.02, angle - 0.02, angle + 0.01], [0.105, 0.090, 0.022, 0.0])
-    fascia = outline & (x > -wedge)
+    # aponeurosis: a kite beside the spine, widest at the iliac crest, narrowing over the sacrum and towards T7
+    kite = np.interp(
+        y,
+        [sacrum_low + 0.035, crest - 0.05, crest - 0.012, crest + 0.02, angle - 0.02, angle + 0.01],
+        [0.012, 0.050, 0.090, 0.090, 0.022, 0.0],
+    )
+    # lower border: the iliac crest for the muscle, the tip of the kite for the aponeurosis
+    outline = (y < top) & (z < front) & ((y > crest - 0.012) | ((x > -kite) & (y > sacrum_low + 0.035)))
+    fascia = outline & (x > -kite)
     # muscle thickens from the aponeurosis edge towards the free lateral border
-    lateral = np.clip((-x - wedge) / 0.07, 0, 1)
+    lateral = np.clip((-x - kite) / 0.07, 0, 1)
     thickness = np.where(fascia, 0.005, 0.006 + 0.006 * lateral)
     return outline, fascia, thickness
 
@@ -185,7 +286,7 @@ SOFT_BACK_WALL = (
 )
 
 
-def _sheet_over(body, wall, soft, thickness, borrow=0.004, skin_margin=0.002):
+def _sheet_over(body, wall, soft, thickness, borrow=0.005, skin_margin=0.002):
     """A sheet lying on the outer surface of `wall`.
 
     It fills free space up to `thickness` above the wall. Where the skin leaves less room than that,
@@ -200,21 +301,58 @@ def _sheet_over(body, wall, soft, thickness, borrow=0.004, skin_margin=0.002):
     return above | below
 
 
+def _lat_tendon(body):
+    """Where latissimus dorsi leaves the chest wall: a band winding round the lower border of teres major,
+    from behind that muscle at the scapula to in front of it at the humerus."""
+    teres = body.mask("teres_major")
+    lo, hi = np.argwhere(teres).min(0), np.argwhere(teres).max(0) + 1
+    pad = int(0.03 / H)
+    lo, hi = np.maximum(lo - pad, 0), np.minimum(hi + pad, teres.shape)
+    block = tuple(slice(a, b) for a, b in zip(lo, hi))
+    points = body.grid.world(np.argwhere(teres))
+    centre = points.mean(0)
+    axis = np.linalg.svd(points - centre, full_matrices=False)[2][0]
+    axis *= np.sign(axis[1])  # from the scapula up to the humerus
+    along = (points - centre) @ axis
+    start, end = np.percentile(along, [1, 99])
+    below = -np.eye(3)[1] + axis[1] * axis
+    below /= np.linalg.norm(below)
+    behind = np.cross(below, axis)  # towards the skin of the back
+    crop = [tuple(block[b] if b == a else slice(None) for b in range(3)) for a in range(3)]
+    rel = [body.coords(a)[crop[a]] - centre[a] for a in range(3)]
+
+    def dot(v):
+        return rel[0] * v[0] + rel[1] * v[1] + rel[2] * v[2]
+
+    s = (dot(axis) - start) / (end - start)
+    angle = np.degrees(np.arctan2(dot(below), dot(behind)))  # 0 behind the muscle, 90 below, 180 in front
+    turn = np.interp(s, [0.0, 0.45, 1.0], [35.0, 100.0, 175.0])
+    width = np.interp(s, [0.0, 0.5, 1.0], [75.0, 60.0, 50.0])
+    thickness = np.interp(s, [0.0, 0.5, 1.0], [0.009, 0.009, 0.005])
+    distance = ndimage.distance_transform_edt(~teres[block]) * H
+    band = (distance > 0) & (distance <= thickness) & (np.abs((angle - turn + 180) % 360 - 180) <= width)
+    region = np.zeros(teres.shape, bool)
+    region[block] = band & (s > -0.08) & (s < 1.04)
+    return region
+
+
 def _lat_region(body):
     outline, fascia, thickness = _lat_sheet(body)
     sheet = _sheet_over(body, _back_wall(body), body.mask(*SOFT_BACK_WALL), thickness) & outline
-    sheet = ndimage.binary_opening(ndimage.binary_closing(sheet, voxel.ball(2)), voxel.ball(2)) & outline
+    sheet = ndimage.binary_opening(ndimage.binary_closing(sheet, voxel.ball(2)), voxel.ball(1.5)) & outline
+    free = (body.label == 0) & (body.depth > 0.002)
+    sheet = ndimage.binary_closing(sheet | (_lat_tendon(body) & free), voxel.ball(4)) & (sheet | free)
     return sheet, fascia
 
 
 def latissimus_dorsi(body, s):
-    """A sheet over the back wall from the lumbar aponeurosis towards the humerus."""
+    """A sheet over the back wall from the lumbar aponeurosis to the humerus."""
     sheet, fascia = _lat_region(body)
-    body.sheet_cache = (sheet, fascia)
-    return body.claim(s.id, sheet & ~fascia, over=SOFT_BACK_WALL)
+    body.cache["lat"] = (sheet, fascia)
+    return body.claim(s.id, _largest(sheet & ~fascia), over=SOFT_BACK_WALL)
 
 
 def thoracolumbar_fascia(body, s):
     """The aponeurotic part of the same sheet, beside the lumbar spine."""
-    sheet, fascia = body.sheet_cache
+    sheet, fascia = body.cache["lat"]
     return body.claim(s.id, sheet & fascia, over=SOFT_BACK_WALL)

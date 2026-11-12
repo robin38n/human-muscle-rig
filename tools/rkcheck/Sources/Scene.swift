@@ -26,6 +26,8 @@ struct RKError: Error, CustomStringConvertible {
     private let timeline: AnimationResource?
     private var clips: [String: AnimationResource] = [:]
     private var controller: AnimationPlaybackController?
+    /// Second instance of the rig (same mesh) for the x-ray veil.
+    private var veil: ModelEntity?
 
     init(usdz: String, meta: Metadata, size: [Int]) throws {
         self.meta = meta
@@ -138,6 +140,20 @@ struct RKError: Error, CustomStringConvertible {
         return resource
     }
 
+    // MARK: veil
+
+    /// Shows the veil with these materials, or hides it when nil.
+    func setVeil(_ materials: [any Material]?) {
+        guard let materials else { veil?.isEnabled = false; return }
+        if veil == nil {
+            let copy = rig.clone(recursive: false)
+            rig.parent?.addChild(copy)
+            veil = copy
+        }
+        veil?.model?.materials = materials
+        veil?.isEnabled = true
+    }
+
     // MARK: render
 
     private func renderFrame(deltaTime: TimeInterval) throws {
@@ -149,6 +165,7 @@ struct RKError: Error, CustomStringConvertible {
 
     /// Renders the current state; returns RGBA8 pixels (sRGB).
     func renderPixels() throws -> [UInt8] {
+        if let veil, veil.isEnabled { veil.jointTransforms = rig.jointTransforms }  // the veil follows the pose
         try renderFrame(deltaTime: 0)
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         target.getBytes(&bytes, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)

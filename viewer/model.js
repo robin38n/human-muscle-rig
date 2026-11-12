@@ -5,7 +5,7 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 const SOFT_LAYERS = new Set(["muscles", "connective", "shell"]);
 
 // Load the GLB and give every layer its own materials, all sharing the palette texture.
-export async function loadModel(url, meta, palette) {
+export async function loadModel(url, meta, palette, veilPalette) {
   const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url);
   const skinned = [];
   gltf.scene.traverse((o) => o.isSkinnedMesh && skinned.push(o));
@@ -19,7 +19,11 @@ export async function loadModel(url, meta, palette) {
     const id = byIndex[i].id;
     mesh.frustumCulled = false;
     mesh.name = id;
-    layers[id] = { id, mesh, visible: true, ...makeMaterials(palette), prepassMesh: makePrepassMesh(mesh) };
+    const materials = makeMaterials(palette, veilPalette);
+    layers[id] = {
+      id, mesh, visible: true, veiled: false, ...materials,
+      prepassMesh: twin(mesh, materials.depthOnly), veilMesh: twin(mesh, materials.veil),
+    };
   });
 
   const bones = [];
@@ -31,29 +35,30 @@ export async function loadModel(url, meta, palette) {
   return { scene: gltf.scene, layers, bones, rest, mixer, clips };
 }
 
-function makeMaterials(map) {
+// `map` carries the mode in its alpha (0 = not drawn by the cutout material); `veilMap` is opaque throughout.
+function makeMaterials(map, veilMap) {
   const opaque = new THREE.MeshStandardMaterial({ map, roughness: 0.75, metalness: 0 });
+  const cutout = new THREE.MeshStandardMaterial({ map, roughness: 0.75, metalness: 0, alphaTest: 0.5 });
   // Translucent pass: drawn after a colour-less depth pre-pass so a layer never blends with itself.
-  const ghost = new THREE.MeshStandardMaterial({
-    map, roughness: 0.75, metalness: 0,
+  const veil = new THREE.MeshStandardMaterial({
+    map: veilMap, roughness: 0.75, metalness: 0,
     transparent: true, opacity: 0.22, depthWrite: false, depthFunc: THREE.LessEqualDepth,
   });
-  const cutout = new THREE.MeshStandardMaterial({ map, roughness: 0.75, metalness: 0, alphaTest: 0.5 });
   const depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, transparent: true });
-  return { opaque, ghost, cutout, depthOnly };
+  return { opaque, cutout, veil, depthOnly };
 }
 
-// Same geometry and skeleton as `mesh`, drawn only into the depth buffer.
-function makePrepassMesh(mesh) {
-  const pre = new THREE.SkinnedMesh(mesh.geometry, undefined);
-  pre.position.copy(mesh.position);
-  pre.quaternion.copy(mesh.quaternion);
-  pre.scale.copy(mesh.scale);
-  pre.frustumCulled = false;
-  pre.visible = false;
-  mesh.parent.add(pre);
-  pre.bind(mesh.skeleton, mesh.bindMatrix);
-  return pre;
+// Same geometry and skeleton as `mesh`, drawn with another material.
+function twin(mesh, material) {
+  const copy = new THREE.SkinnedMesh(mesh.geometry, material);
+  copy.position.copy(mesh.position);
+  copy.quaternion.copy(mesh.quaternion);
+  copy.scale.copy(mesh.scale);
+  copy.frustumCulled = false;
+  copy.visible = false;
+  mesh.parent.add(copy);
+  copy.bind(mesh.skeleton, mesh.bindMatrix);
+  return copy;
 }
 
 export function setLayerVisibility(model, flags) {
@@ -66,22 +71,22 @@ export function setLayerVisibility(model, flags) {
 function applyVisibility(model) {
   for (const l of Object.values(model.layers)) {
     l.mesh.visible = l.visible;
-    l.prepassMesh.visible = l.visible && l.mesh.material === l.ghost;
+    l.prepassMesh.visible = l.veilMesh.visible = l.visible && l.veiled;
   }
 }
 
-// Render order: bones, then per translucent layer a depth pre-pass followed by its blended pass.
+// normal: everything opaque. isolate: soft layers draw only the cells the palette leaves opaque.
+// xray: the same, plus every soft layer once more as a translucent veil (depth pre-pass, then blended).
 export function setMode(model, mode, opacity) {
   let slot = 10;
   for (const l of Object.values(model.layers)) {
     const soft = SOFT_LAYERS.has(l.id);
-    l.ghost.opacity = opacity;
-    l.mesh.material = !soft || mode === "normal" ? l.opaque : mode === "xray" ? l.ghost : l.cutout;
-    l.mesh.renderOrder = 0;
-    if (soft && mode === "xray") {
-      l.prepassMesh.material = l.depthOnly;
+    l.veil.opacity = opacity;
+    l.mesh.material = !soft || mode === "normal" ? l.opaque : l.cutout;
+    l.veiled = soft && mode === "xray";
+    if (l.veiled) {
       l.prepassMesh.renderOrder = slot++;
-      l.mesh.renderOrder = slot++;
+      l.veilMesh.renderOrder = slot++;
     }
   }
   applyVisibility(model);

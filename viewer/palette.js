@@ -29,18 +29,19 @@ function defaultCellColors(meta) {
   return { colors, soft };
 }
 
-// Rewrite the whole palette. In isolate mode non-highlighted soft-tissue cells get alpha 0, and the
-// highlighted ones use a brighter shade ramp: their baked occlusion came from neighbours that are now hidden.
-export function paintPalette(texture, meta, { highlight, isolate, color = HIGHLIGHT }) {
+// Rewrite the whole palette. With `solidOnly` the soft-tissue cells that are not highlighted get alpha 0,
+// and the highlighted ones use a brighter shade ramp: their baked occlusion came from neighbours that
+// are hidden or translucent then.
+export function paintPalette(texture, meta, { highlight, solidOnly = false, color = HIGHLIGHT }) {
   const { cells, cellPixels, rows, width, shadeMin, isolateShadeMin } = meta.palette;
   const { colors, soft } = defaultCellColors(meta);
   const data = texture.image.data;
   for (let c = 0; c < cells; c++) {
     const lit = highlight.has(c);
     const base = lit ? color : colors[c];
-    const alpha = isolate && soft.has(c) && !lit ? 0 : 255;
+    const alpha = solidOnly && soft.has(c) && !lit ? 0 : 255;
     for (let r = 0; r < rows; r++) {
-      const floor = isolate && lit ? isolateShadeMin : shadeMin;
+      const floor = solidOnly && lit ? isolateShadeMin : shadeMin;
       const factor = floor + (1 - floor) * (r / (rows - 1));
       for (let p = 0; p < cellPixels; p++) {
         const i = (r * width + c * cellPixels + p) * 4;

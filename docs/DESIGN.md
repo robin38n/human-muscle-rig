@@ -68,7 +68,7 @@ One skinned mesh in four layers that share a skeleton. Each layer is one primiti
 
 - **Structures** are the highlightable units, each with a stable ID such as `rectus_abdominis_l`. Muscles are merged or split to match training vocabulary: deltoid, trapezius and pectoralis major keep their three parts; erector spinae and small deep groups are merged; face, larynx, eye, pelvic floor and hand/foot intrinsics are dropped.
 - **Palette:** 512 cells in a 2048×8 RGBA PNG. U selects the structure. V carries baked ambient occlusion, so muscle separation reads in flat grey without runtime AO and without vertex colours. Alpha per cell hides or ghosts a structure.
-- **Modes:** normal (all opaque); x-ray (muscle and shell layers translucent over opaque bones); isolate (alpha-test hides everything except chosen structures, e.g. iliopsoas on the skeleton).
+- **Modes:** normal (all opaque); isolate (alpha-test hides everything except chosen structures, e.g. iliopsoas on the skeleton); x-ray (chosen structures solid, all other soft tissue as a translucent veil over opaque bones).
 - **Symmetry:** the left side is the mirrored right side: meshes, weights and IDs.
 
 ### 4.2 Rig and skinning
@@ -161,7 +161,7 @@ docs/      design, sources, integration notes
 | Separately skinned muscles deform badly in extreme poses (overhead shoulder, splits) | Shared volumetric weights, twist joints, scripted shoulder rhythm, automatic deformation metrics. Fallbacks: weights transferred from the MakeHuman rig, per-muscle origin/insertion weighting, corrective blend shapes. Shoulder is the first target after the slice. |
 | Procedural lats look wrong | Shown in the slice from several angles; D1 upgrade path to real 3.0 meshes |
 | 3.0 licence stays unanswered | Option A does not depend on the answer |
-| ~120k triangles not enough for ~150 muscles plus bones | Measured in the slice; second LOD if needed |
+| ~120k triangles not enough for ~150 muscles plus bones | Measured in the slice; the owner accepts more (review of 2026-11-12) |
 | Palette behaviour on a physical iPhone (sampler, mipmaps) untested | 4-px cells are exact under bilinear filtering; on-device check in your app before release |
 | Hand-authored clips are slow to produce | Text format and baking tool are part of the repo; CC0 mocap retargeting possible later |
 | Upstream archive slow or gone | Checksummed cache, mirror as release asset |
@@ -186,4 +186,14 @@ What the slice confirmed, changed or left open. Numbers are from `pipeline all`.
 | Shading (added) | Besides occlusion, the palette shade bakes a darker line where two muscles meet. |
 | Clips (added) | One USDZ per clip works in RealityKit and is shipped next to the single-timeline file. |
 | RealityKit recipes (found) | Isolate needs a separate opacity mask texture; animations must be played on the rig entity. Both are in `docs/INTEGRATION.md`. |
-| Open | Triangle density: at the slice's density the full body would land near 140k by a rough estimate, above the 120k target. Highlighting a deep muscle inside the x-ray view (today: isolate). No run on a physical phone yet. |
+| Open | No run on a physical phone yet. |
+
+### Review of the slice (2026-11-12)
+
+| Note | Outcome |
+|---|---|
+| Deep muscles did not show when highlighted in x-ray | X-ray now draws highlighted structures solid and everything else as the veil, in the viewer, the reference renders and RealityKit (there with a second instance of the figure). A new check requires every highlighted shot to show its highlight in every renderer. |
+| Internal oblique and transversus were torn | Generator fault. Both are now layers of constant thickness under the external oblique, unrolled around the trunk axis, hole-free. |
+| Latissimus lay over teres major | Wrong. The sheet now ends below teres major, and a band winds round its lower border to the front of the humerus: the tendon that was missing. |
+| Thoracolumbar fascia looked like a lower-back muscle | It is the fascia, correctly labelled; the lower-back muscles lie under it, so highlighting them showed nothing. Structures can now name a `surface` that lights up with them in the normal view; erector spinae names the fascia. |
+| Generated lats, triangle budget | Accepted by the owner: route A stays, and the 120k triangle target is not binding. |

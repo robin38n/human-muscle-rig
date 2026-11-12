@@ -46,6 +46,10 @@
           "id": {"$ref": "#/$defs/id"}, "base": {"$ref": "#/$defs/id"},
           "cell": {"type": "integer", "minimum": 0}, "layer": {"type": "string"},
           "side": {"enum": ["left", "right", "midline"]}, "mirror": {"$ref": "#/$defs/id"},
+          "surface": {
+            "description": "Connective structures to paint as well in the normal view: this one lies hidden directly beneath them.",
+            "type": "array", "items": {"$ref": "#/$defs/id"}
+          },
           "group": {"$ref": "#/$defs/id"}, "names": {"$ref": "#/$defs/names3"},
           "origin": {"enum": ["bodyparts3d", "generated", "mixed"]},
           "fma": {"type": "array", "items": {"type": "string", "pattern": "^FMA[0-9]+$"}},
