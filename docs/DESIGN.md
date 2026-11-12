@@ -1,0 +1,168 @@
+# myofigure — design proposal
+
+Status: **proposal for review**, 2026-11-12. Nothing is published; git is local only.
+Evidence for licence statements is in [sources.md](sources.md). "Verified" below means I ran or read it myself in this session; everything else is marked as documented, reported by a research agent, or untested.
+
+## 1. Proposal in brief
+
+- **What:** a grey, stylised male écorché figure. Real, separately modelled muscles, bones and connective tissue, simplified and rigged entirely by script; head, hands and feet replaced by a smooth featureless shell.
+- **Source:** BodyParts3D release 4.0 from the official archive, **CC BY 4.0** (verified at source). It is the only permissively licensed whole-body dataset of individual muscles; the open projects that ship rigged muscles all build on Z-Anatomy and are therefore ShareAlike.
+- **Highlighting:** one palette texture. Each vertex's UV points at its structure's cell; an app recolours, hides or ghosts any muscle by rewriting a few texels. One draw call per layer, no custom shaders, same technique on RealityKit, three.js and Filament.
+- **Formats:** GLB and USDZ, both written by our own exporters from one intermediate model, so skeleton, joint order and animation are identical. USDZ is authored directly with `usd-core`, not exported from Blender (verified end to end in RealityKit, see §3).
+- **Licences:** code MIT, assets CC BY 4.0, one upstream attribution line.
+- **Name:** `myofigure` (free on GitHub, npm, PyPI). "Open Anatomy" is an existing project (openanatomy.org), so I would not keep the working directory's name.
+- **Departures from your starting points:** MakeHuman is not in the main path (CC0, but it has no anatomy); Blender processes and renders but does not export; the abs and lats need a workaround (D1 below).
+
+![BodyParts3D preview](img/bodyparts3d-preview.jpg)
+*Preview renders of the raw 4.0 source data (headless Blender, pinned `bpy` 5.2.4): front, back with the latissimus dorsi gap, and the skin surface used for the shell. Contains BodyParts3D, © The Database Center for Life Science, CC BY 4.0.*
+
+## 2. Decisions I need from you
+
+**D1 — the six missing muscles (the one real fork).** Release 4.0 lacks rectus abdominis, latissimus dorsi, internal oblique, transversus abdominis, quadratus lumborum and multifidus. Release 3.0 in the same archive has them, but the README and file headers shipped with 3.0 still say CC BY-SA 2.1 JP; only the database-level licence page says CC BY 4.0 (details in sources.md).
+
+| Option | Result | Cost |
+|---|---|---|
+| **A (recommended)**: build on 4.0, fill the gaps by script, and ask DBCLS about 3.0 in parallel | Assets unambiguously CC BY 4.0 today. "Abs" are carved from the 4.0 external-oblique sheet, which already carries the six-pack relief; lats and the four deep muscles are generated over the underlying structures. If DBCLS confirms, the six are swapped for the real 3.0 meshes. | Procedural lats may look plainer than modelled muscle. Judged in the slice. |
+| B: use 3.0 now, relying on the licence page | Complete, self-consistent anatomy immediately. | If DBCLS disagrees: relicense assets as BY-SA or rebase onto 4.0. 3.0 and 4.0 differ everywhere (4.0 is taller, with a moved pelvis and thorax), so mixing is not a simple swap. |
+| C: accept ShareAlike (3.0 or Z-Anatomy) | Complete anatomy, less work. | Every adaptation of the model must be BY-SA. Buys nothing A cannot reach. |
+
+A draft inquiry to DBCLS is in sources.md; it has to come from you.
+
+**D2 — name:** `myofigure`, or your choice.
+**D3 — copyright line** for LICENSE and NOTICE: your name, or "myofigure contributors".
+**D4 — minimum iOS version** of your app. The assets need nothing newer than iOS 15 APIs; iOS 18+ adds nicer ones (`AnimationLibraryComponent`, `ModelSortGroupComponent`). This only shapes the integration notes.
+
+## 3. What the research established
+
+| Finding | Status |
+|---|---|
+| BodyParts3D licence page switched to CC BY 4.0 on 2025-02-27; the 4.0 README and DOI-registered data item agree. Mesh file headers still carry the old ShareAlike text and point to that page. | verified |
+| The 4.0 meshes are artist-modelled and closed once duplicate vertices are welded (699 musculoskeletal meshes checked; 10 have a few non-manifold edges). That subset has 3.05 M triangles, so heavy simplification is needed. The skin surface is a smooth mannequin, a good shell source. | verified |
+| Z-Anatomy is CC BY-SA 4.0 and its file also bundles NonCommercial parts. | verified |
+| Of the projects you listed, the two with a rig (sphericalwave/anatomy-assets, human-atlas PR #1) and free-muscles derive from Z-Anatomy and are BY-SA; muscles-3d uses a BodyParts3D 3.0 mirror as BY-SA 2.1 JP; ORTHO-KINETICS has no clear licence; react-native-body-highlighter is 2D. None ships permissively licensed rigged muscles. | reported by a research agent from the repos' licence files |
+| MakeHuman/MPFB2 assets are CC0 and scriptable, but contain no muscles or skeleton. | licence verified, content reported |
+| RealityKit loads no glTF on iOS 26/27. | documented by Apple |
+| A USDZ authored with `usd-core` passes Apple's `usdchecker --arkit` and loads in RealityKit with skeleton, skinning and animation; several meshes on one skeleton become one `ModelEntity` with one part and material each. | verified (macOS 27) |
+| One animation per USD file. Slicing a single timeline with `AnimationView` works; so does posing through `jointTransforms`. The animation must be played on the rig entity, not the file's root. | verified |
+| Rewriting a palette texture at runtime recolours parts; USD `opacity` gives a translucent layer over opaque bones. | verified |
+| Blender's own USD exporter now handles skeletons, but exports one action, takes rest transforms from the current pose, and is not byte-stable between runs; its glTF exporter is not byte-stable either. | reported by a research agent that tested it |
+| Limits to design for: ≤ 4 influences per vertex, ≤ 254 joints (Filament, Scene Viewer), ~100k triangles as the safe phone budget, vertex colours unreliable in RealityKit. | documented |
+
+![RealityKit spike](img/spike-realitykit.png)
+*Offscreen RealityKit renders of the spike file ([spikes/usd-realitykit](../spikes/usd-realitykit)).*
+
+## 4. Design
+
+### 4.1 Model
+
+One skinned mesh in four layers that share a skeleton. Each layer is one primitive and one material:
+
+| Layer | Content |
+|---|---|
+| `muscles` | about 75 muscles per side, including training-relevant deep ones (iliopsoas, rotator cuff, piriformis) |
+| `skeleton` | bones, costal cartilage, intervertebral discs |
+| `connective` | Achilles and patellar tendons, IT band, linea alba, thoracolumbar fascia, main joint ligaments, tendon ends of muscles |
+| `shell` | head, hands, feet: smooth, no facial detail |
+
+- **Structures** are the highlightable units, each with a stable ID such as `rectus_abdominis_l`. Muscles are merged or split to match training vocabulary: deltoid, trapezius and pectoralis major keep their three parts; erector spinae and small deep groups are merged; face, larynx, eye, pelvic floor and hand/foot intrinsics are dropped.
+- **Palette:** 512 cells in a 2048×8 RGBA PNG. U selects the structure. V carries baked ambient occlusion, so muscle separation reads in flat grey without runtime AO and without vertex colours. Alpha per cell hides or ghosts a structure.
+- **Modes:** normal (all opaque); x-ray (muscle and shell layers translucent over opaque bones); isolate (alpha-test hides everything except chosen structures, e.g. iliopsoas on the skeleton).
+- **Symmetry:** the left side is the mirrored right side: meshes, weights and IDs.
+
+### 4.2 Rig and skinning
+
+- About 70 joints: pelvis, 5 spine, 2 neck, head; per side clavicle, scapula, upper arm, forearm, radius (so pronation is anatomically right), hand, fingers, thigh, shin, foot, toes, plus twist joints. Joint centres and axes are computed from the bone meshes and published in the metadata, so apps can pose in anatomical angles.
+- Bones stay rigid: each follows one joint. Vertebrae and ribs follow a smooth blend along the spine.
+- Twist joints are driven by the pipeline at bake time; their formulas are in the metadata for apps that pose procedurally.
+- Soft tissue gets weights from one volumetric field diffused from the bone meshes through the body, restricted per structure to the joints it anatomically spans. One shared field means neighbours move together instead of interpenetrating. Linear blend skinning with 4 influences only, the common denominator of all target runtimes.
+- Rest pose: BodyParts3D's anatomical position with the ankles normalised so the feet are flat. Y up, +Z forward, metres, origin on the floor.
+
+### 4.3 Animation
+
+Poses and clips are text files: anatomical joint angles, keyframes, easing. The pipeline bakes them at 30 fps, applies the shoulder rhythm and spine distribution, and places the root so the lowest contact points touch the floor. No mocap in v1: the common libraries are not redistributable (Mixamo) or non-commercial (AMASS); permissive sets can be retargeted later.
+
+Test set: crunch and side bend (slice); then jumping jack, squat, push-up, pull-up; static front split, side split, pancake, deep lunge, handstand, planche, human flag.
+
+### 4.4 Deliverables
+
+Per release `vX.Y.Z`, as GitHub Release assets with `SHA256SUMS`:
+
+| File | Content |
+|---|---|
+| `myofigure.glb` | float32 master: mesh, skeleton, one glTF animation per clip, default palette, licence in `asset.copyright` |
+| `myofigure.meshopt.glb` | quantised and meshopt-compressed build for web and Android |
+| `myofigure.usdz` | same mesh and skeleton, all clips on one timeline |
+| `myofigure.json` | structures (ID, palette cell, layer, side, group, names la/en/de, FMA IDs), groups with aliases for the free-exercise-db and react-native-body-highlighter vocabularies, joints, clip ranges, poses; JSON Schema included |
+| `NOTICE.md` | attribution to reproduce in apps |
+
+SemVer on the contract: major for changed IDs, joint names, rest pose or palette layout; minor for additions; patch for mesh and weight fixes.
+
+### 4.5 Pipeline
+
+`fetch → ingest → normalise → gap-fill → simplify → rig → skin → shade → animate → export → verify → render`, one command, headless, cached per stage.
+
+- Pinned: Python 3.13, `bpy` 5.2.4 (Blender 5.2 LTS as a pip module), `usd-core` 26.11, numpy/scipy via `uv.lock`; Node 24 with three.js r187, `gltf-validator`, glTF-Transform 4.5.1 via lockfile; Xcode 27 for the optional RealityKit check.
+- Blender does mesh processing and reference renders. It does not export: the GLB writer and the USD writer are ours, which gives byte-reproducible output and one skeleton definition.
+- Source data is fetched by URL with SHA-256 and never committed. The archive serves about 45 kB/s per connection and its terms forbid heavy load, so builds cache locally; I propose mirroring the source zip as a release asset when we publish (CC BY allows it).
+- Names: Latin and English from curated tables cross-checked against Wikidata (CC0) by FMA ID; German curated, since Wikidata covers under half. Individual Terminologia Anatomica terms are public domain (verified).
+- Viewer: static three.js page with no build step, for GitHub Pages: orbit, layer and x-ray toggles, group and muscle highlight, clip playback.
+
+```
+catalog/   structures, groups, vocabulary mappings (YAML)
+rig/       joints, poses, clips (YAML)
+pipeline/  Python package, one module per stage
+tools/     RealityKit checker (Swift), validators
+viewer/    static web viewer
+docs/      design, sources, integration notes
+```
+
+### 4.6 Verification
+
+- **Standards:** Khronos glTF-Validator, Apple `usdchecker --arkit`, JSON Schema for metadata.
+- **Runtime truth:** RealityKit CLI check (joint names and order, clip ranges, parts) with offscreen renders; viewer screenshots through headless Chromium.
+- **Skinning equivalence:** a numpy reference compared against UsdSkel's own bake, Blender's glTF importer and three.js; tolerance 0.5 mm.
+- **Deformation per pose:** triangle stretch and inversion, per-muscle volume change, penetration depth against the rest pose, left/right symmetry, floor contact, joint limits.
+- **Budgets and hygiene:** triangle, joint, influence and file-size limits; every source has a NOTICE entry; two builds give identical hashes.
+- **Renders:** contact sheets of every test pose from four angles, from Blender, three.js and RealityKit. I review them before they reach you.
+
+### 4.7 Budgets (v1 targets, to be confirmed by the slice)
+
+| | Target |
+|---|---|
+| Triangles | ≤ 120k total |
+| Draw calls | 4, one per layer |
+| Joints / influences | ≤ 80 / 4 |
+| Texture | one 2048×8 palette |
+| GLB | ≤ 8 MB master, ≤ 3 MB meshopt |
+| USDZ | ≤ 12 MB |
+
+## 5. Rejected alternatives
+
+| Alternative | Why not |
+|---|---|
+| Z-Anatomy and its derivatives (Charleeh/ecorche, Open3DModel) | CC BY-SA 4.0; Z-Anatomy's file also bundles NonCommercial parts. Open3DModel's terms could not be read at source (expired certificate) |
+| MakeHuman skin with painted muscle regions (as MuscleMapKit does) | Deforms best, but has no real muscles, no deep muscles, no bones. Kept as fallback source for skin weights |
+| SMPL family, MyoSkeleton, Mixamo, DAZ | Non-commercial or not redistributable |
+| Visible Human segmentations (Denver lower limb, CC BY) | Partial body, raw scan surfaces |
+| Blender's USD and glTF exporters | One action per USD export, rest pose taken from the current pose, not byte-stable; a viable fallback, not the plan |
+| glTF→USDZ converters (`usdcat`, `usdzconvert`, guc) | Lose joint names or skinning, or are unmaintained |
+| Runtime glTF loader on iOS (GLTFKit2) | Single maintainer, binary dependency, no morph targets |
+| One mesh or material per muscle | ~150 draw calls and bone uploads per frame on Filament |
+| Vertex-colour or custom-shader highlighting | Vertex colours unreliable in RealityKit; shaders are per-engine code |
+| Draco | Heavier decoder, no animation compression; meshopt covers the same runtimes |
+
+## 6. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Separately skinned muscles deform badly in extreme poses (overhead shoulder, splits) | Shared volumetric weights, twist joints, scripted shoulder rhythm, automatic deformation metrics. Fallbacks: weights transferred from the MakeHuman rig, per-muscle origin/insertion weighting, corrective blend shapes. Shoulder is the first target after the slice. |
+| Procedural lats look wrong | Shown in the slice from several angles; D1 upgrade path to real 3.0 meshes |
+| 3.0 licence stays unanswered | Option A does not depend on the answer |
+| ~120k triangles not enough for ~150 muscles plus bones | Measured in the slice; second LOD if needed |
+| Palette behaviour on a physical iPhone (sampler, mipmaps) untested | 4-px cells are exact under bilinear filtering; on-device check in your app before release |
+| Hand-authored clips are slow to produce | Text format and baking tool are part of the repo; CC0 mocap retargeting possible later |
+| Upstream archive slow or gone | Checksummed cache, mirror as release asset |
+
+## 7. Next step: vertical slice
+
+Torso and core only: pelvis, spine and ribcage, with the shoulder girdle and upper arm bones as unposed context; the trunk muscles (abdominal wall, back extensors, lats, serratus, pectorals, trapezius); linea alba and thoracolumbar fascia. All six gap muscles are included so you can judge route A. Clips: crunch and side bend. Output: GLB, USDZ, metadata, viewer, every check in §4.6, and contact sheets from all three renderers. Then I stop for your review.
