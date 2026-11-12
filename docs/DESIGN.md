@@ -60,7 +60,7 @@ One skinned mesh in four layers that share a skeleton. Each layer is one primiti
 | Layer | Content |
 |---|---|
 | `muscles` | about 75 muscles per side, including training-relevant deep ones (iliopsoas, rotator cuff, piriformis) |
-| `skeleton` | bones, costal cartilage, intervertebral discs |
+| `bones` | bones, costal cartilage, intervertebral discs |
 | `connective` | Achilles and patellar tendons, IT band, linea alba, thoracolumbar fascia, main joint ligaments, tendon ends of muscles |
 | `shell` | head, hands, feet: smooth, no facial detail |
 

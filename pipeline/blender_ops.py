@@ -1,0 +1,127 @@
+"""The parts of the pipeline that use Blender: mesh simplification and reference renders."""
+
+import math
+
+import bpy
+import numpy as np
+from mathutils import Vector
+
+
+def _to_blender(points):
+    """Model space (y up, z front) -> Blender (z up, -y front)."""
+    p = np.asarray(points, dtype=np.float32)
+    return np.stack([p[:, 0], -p[:, 2], p[:, 1]], axis=1)
+
+
+def _from_blender(points):
+    p = np.asarray(points, dtype=np.float64)
+    return np.stack([p[:, 0], p[:, 2], -p[:, 1]], axis=1)
+
+
+def _new_mesh(name, V, F):
+    me = bpy.data.meshes.new(name)
+    me.vertices.add(len(V))
+    me.vertices.foreach_set("co", np.ascontiguousarray(V, dtype=np.float32).ravel())
+    me.loops.add(len(F) * 3)
+    me.loops.foreach_set("vertex_index", np.ascontiguousarray(F, dtype=np.int32).ravel())
+    me.polygons.add(len(F))
+    me.polygons.foreach_set("loop_start", np.arange(0, len(F) * 3, 3, dtype=np.int32))
+    me.polygons.foreach_set("loop_total", np.full(len(F), 3, dtype=np.int32))
+    me.update()
+    return me
+
+
+def _read_mesh(me):
+    V = np.empty(len(me.vertices) * 3, dtype=np.float32)
+    me.vertices.foreach_get("co", V)
+    me.calc_loop_triangles()
+    F = np.empty(len(me.loop_triangles) * 3, dtype=np.int32)
+    me.loop_triangles.foreach_get("vertices", F)
+    return V.reshape(-1, 3).astype(np.float64), F.reshape(-1, 3).astype(np.int64)
+
+
+def decimate(V, F, target_faces):
+    """Quadric edge-collapse simplification to about `target_faces` triangles."""
+    if len(F) <= target_faces:
+        return V, F
+    me = _new_mesh("decimate", V, F)
+    ob = bpy.data.objects.new("decimate", me)
+    bpy.context.scene.collection.objects.link(ob)
+    mod = ob.modifiers.new("decimate", "DECIMATE")
+    mod.ratio = target_faces / len(F)
+    evaluated = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    out = _read_mesh(evaluated.to_mesh())
+    evaluated.to_mesh_clear()
+    bpy.data.objects.remove(ob)
+    bpy.data.meshes.remove(me)
+    return out
+
+
+def reset_scene():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def render(layers, path_prefix, views, target, height, resolution=(700, 1000), samples=24, background=(1, 1, 1)):
+    """Cycles reference render.
+
+    layers: [{"V", "F", "color": (n, 3) per-vertex sRGB in 0..1, "alpha": float}], model space.
+    views: {name: azimuth in degrees}; 0 looks at the figure's front.
+    """
+    reset_scene()
+    scene = bpy.context.scene
+    for i, layer in enumerate(layers):
+        me = _new_mesh(f"layer{i}", _to_blender(layer["V"]), layer["F"])
+        me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), dtype=bool))
+        colors = np.concatenate(
+            [np.asarray(layer["color"], dtype=np.float32), np.ones((len(layer["V"]), 1), np.float32)], axis=1
+        )
+        attribute = me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
+        attribute.data.foreach_set("color", (colors ** np.array([2.2, 2.2, 2.2, 1.0], np.float32)).ravel())
+        mat = bpy.data.materials.new(f"layer{i}")
+        mat.use_nodes = True
+        nodes, links = mat.node_tree.nodes, mat.node_tree.links
+        bsdf = nodes["Principled BSDF"]
+        attr = nodes.new("ShaderNodeVertexColor")
+        attr.layer_name = "Col"
+        links.new(attr.outputs["Color"], bsdf.inputs["Base Color"])
+        bsdf.inputs["Roughness"].default_value = 0.75
+        bsdf.inputs["Alpha"].default_value = layer.get("alpha", 1.0)
+        me.materials.append(mat)
+        scene.collection.objects.link(bpy.data.objects.new(f"layer{i}", me))
+    world = bpy.data.worlds.new("world")
+    scene.world = world
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs[0].default_value = (*background, 1)
+    world.node_tree.nodes["Background"].inputs[1].default_value = 0.9
+    sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
+    sun.data.energy = 2.5
+    sun.data.angle = math.radians(20)
+    scene.collection.objects.link(sun)
+    cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    cam.data.type = "ORTHO"
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = samples
+    scene.cycles.use_denoising = True
+    scene.cycles.device = "CPU"
+    scene.cycles.seed = 0
+    scene.view_settings.view_transform = "Standard"
+    scene.render.resolution_x, scene.render.resolution_y = resolution
+    scene.render.image_settings.file_format = "PNG"
+    aspect = resolution[0] / resolution[1]
+    cam.data.ortho_scale = height if aspect <= 1 else height * aspect
+    tgt = Vector(_to_blender(np.asarray([target]))[0])
+    outputs = []
+    for name, azimuth in views.items():
+        a = math.radians(azimuth)
+        direction = Vector((math.sin(a), -math.cos(a), 0.0))
+        cam.location = tgt + direction * 5.0
+        cam.rotation_euler = (tgt - cam.location).to_track_quat("-Z", "Y").to_euler()
+        sun.rotation_euler = (
+            (cam.rotation_euler.to_matrix() @ Vector((0.5, 0.6, 1)).normalized()).to_track_quat("Z", "Y").to_euler()
+        )
+        scene.render.filepath = f"{path_prefix}_{name}.png"
+        bpy.ops.render.render(write_still=True)
+        outputs.append(scene.render.filepath)
+    return outputs

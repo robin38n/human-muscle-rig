@@ -1,0 +1,126 @@
+"""Assemble the model: both body sides, four layers, skin weights, palette coordinates."""
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from . import catalog, geometry, meshops, rig, shade, skin
+
+LAYER_ORDER = ("muscles", "bones", "connective", "shell")
+# default palette colours, sRGB 0-255
+LAYER_COLOR = {
+    "muscles": (158, 160, 166),
+    "bones": (232, 226, 205),
+    "connective": (214, 219, 228),
+    "shell": (176, 178, 184),
+}
+PALETTE_ROWS = 8  # shade ramp per cell: row 0 darkest
+CELL_PX = 4
+SHADE_MIN = 0.42  # brightness of fully occluded surface
+
+
+@dataclass
+class Layer:
+    name: str
+    V: np.ndarray  # (n, 3) float32 rest positions
+    N: np.ndarray  # (n, 3) float32 normals
+    UV: np.ndarray  # (n, 2) float32: u selects the palette cell, v the shade
+    joints: np.ndarray  # (n, 4) uint16
+    weights: np.ndarray  # (n, 4) float32
+    F: np.ndarray  # (m, 3) uint32
+    cell: np.ndarray  # (n,) uint16 palette cell of each vertex
+    occlusion: np.ndarray  # (n,) float32
+
+
+@dataclass
+class Instance:
+    """One highlightable structure on one body side."""
+
+    id: str
+    structure: catalog.Structure
+    cell: int
+    side: str
+    triangles: int = 0
+
+
+@dataclass
+class Model:
+    skeleton: rig.Skeleton
+    layers: dict = field(default_factory=dict)
+    instances: list = field(default_factory=list)
+
+    @property
+    def triangles(self):
+        return sum(len(layer.F) for layer in self.layers.values())
+
+
+def uv_for(cell, occlusion):
+    u = (np.asarray(cell) + 0.5) / catalog.PALETTE_CELLS
+    v = (0.5 + np.clip(occlusion, 0, 1) * (PALETTE_ROWS - 1)) / PALETTE_ROWS
+    return np.stack([u, v], axis=1).astype(np.float32)
+
+
+def palette_image(colors=None):
+    """Default palette, (rows, cells * CELL_PX, 4) uint8. `colors` overrides cells: {cell: (r, g, b[, a])}."""
+    cells = np.zeros((catalog.PALETTE_CELLS, 4), np.float64)
+    cells[:, 3] = 255
+    for layer, (lo, hi) in catalog.CELL_RANGES.items():
+        cells[lo:hi, :3] = LAYER_COLOR[layer]
+    for cell, rgba in (colors or {}).items():
+        cells[cell, : len(rgba)] = rgba
+    ramp = SHADE_MIN + (1 - SHADE_MIN) * np.arange(PALETTE_ROWS) / (PALETTE_ROWS - 1)
+    image = np.repeat(cells[None, :, :], PALETTE_ROWS, axis=0)
+    image[..., :3] *= ramp[:, None, None]
+    return np.repeat(np.round(image), CELL_PX, axis=1).astype(np.uint8)
+
+
+def build(log=print):
+    structures = catalog.load()
+    meshes = geometry.load_meshes()
+    skeleton = rig.build()
+    bone_weights = rig.bone_weights(skeleton, meshes)
+    field_, origin, spacing = skin.solve_field(skeleton, bone_weights, log)
+    grid, label, _, part, _, ids = geometry.load_body()
+    occupied_all = label > 0
+    occupied_bone = part > 0
+
+    model = Model(skeleton)
+    buckets = {name: [] for name in LAYER_ORDER}
+    for s in structures:
+        if s.id not in meshes:
+            continue
+        for instance_id, cell, side in s.instances:
+            instance = Instance(instance_id, s, cell, side)
+            for key, V, F in meshes[s.id]:
+                if side == "l":
+                    V, F = meshops.mirror_x(V, F)
+                N = meshops.vertex_normals(V, F)
+                if s.layer == "bones":
+                    W = np.tile(bone_weights[(s.id, key)], (len(V), 1))
+                    ao = shade.occlusion(V, N, occupied_bone, grid)
+                else:
+                    W = skin.sample(field_, origin, spacing, V)
+                    ao = shade.occlusion(V, N, occupied_all, grid)
+                joints, weights = skin.top_influences(W)
+                buckets[s.layer].append((V, N, F, joints, weights, np.full(len(V), cell, np.uint16), ao))
+                instance.triangles += len(F)
+            model.instances.append(instance)
+    for name, items in buckets.items():
+        if not items:
+            continue
+        offsets = np.cumsum([0] + [len(item[0]) for item in items[:-1]])
+        cell = np.concatenate([item[5] for item in items])
+        ao = np.concatenate([item[6] for item in items]).astype(np.float32)
+        model.layers[name] = Layer(
+            name,
+            np.concatenate([item[0] for item in items]).astype(np.float32),
+            np.concatenate([item[1] for item in items]).astype(np.float32),
+            uv_for(cell, ao),
+            np.concatenate([item[3] for item in items]),
+            np.concatenate([item[4] for item in items]),
+            np.concatenate([item[2] + off for item, off in zip(items, offsets)]).astype(np.uint32),
+            cell,
+            ao,
+        )
+        log(f"layer {name:11s} {len(model.layers[name].V):6d} verts {len(model.layers[name].F):6d} tris")
+    return model

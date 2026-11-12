@@ -1,0 +1,35 @@
+# Poses and clips, authored as anatomical joint angles in degrees.
+#
+# A pose sets named rotations (see `dof` in joints.yaml) on a joint or on a chain.
+# For a chain, give one angle per joint, bottom to top.
+# `ground` rotates the whole figure: standing (default) or supine (lying on the back).
+
+poses:
+  rest: {}
+  supine_rest:
+    ground: supine
+  crunch_top:
+    ground: supine
+    spine: {flexion: [3, 7, 11, 10, 8]}
+  side_bend_left:
+    spine: {side_bend: [6, 7, 7, 6, 5]}
+  side_bend_right:
+    spine: {side_bend: [-6, -7, -7, -6, -5]}
+
+# keys: [time in seconds, pose]; poses are interpolated with a smooth ease in and out.
+clips:
+  crunch:
+    loop: true
+    keys:
+      - [0.0, supine_rest]
+      - [1.0, crunch_top]
+      - [1.3, crunch_top]
+      - [2.4, supine_rest]
+  side_bend:
+    loop: true
+    keys:
+      - [0.0, rest]
+      - [1.2, side_bend_left]
+      - [2.4, rest]
+      - [3.6, side_bend_right]
+      - [4.8, rest]

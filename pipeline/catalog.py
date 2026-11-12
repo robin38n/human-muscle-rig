@@ -1,0 +1,80 @@
+"""Load and validate the structure catalog."""
+
+from dataclasses import dataclass, field
+
+import yaml
+
+from .paths import CATALOG
+
+LAYERS = ("muscles", "bones", "connective", "shell")
+CELL_RANGES = {"bones": (0, 128), "muscles": (128, 384), "connective": (384, 480), "shell": (480, 496)}
+PALETTE_CELLS = 512
+LANGUAGES = ("la", "en", "de")
+
+
+@dataclass(frozen=True)
+class Part:
+    element: str
+    name: str
+    key: str = ""
+
+
+@dataclass(frozen=True)
+class Structure:
+    id: str
+    cell: int
+    layer: str
+    side: str
+    group: str
+    names: dict
+    parts: tuple[Part, ...] = ()
+    generate: str | None = None
+    min_thickness_mm: float = 0.0
+    extra: dict = field(default_factory=dict)
+
+    @property
+    def paired(self):
+        return self.side == "paired"
+
+    @property
+    def instances(self):
+        """(instance id, palette cell, side letter) for each side this structure exists on."""
+        if self.paired:
+            return [(f"{self.id}_r", self.cell, "r"), (f"{self.id}_l", self.cell + 1, "l")]
+        return [(self.id, self.cell, "m")]
+
+
+def load(path=CATALOG / "structures.yaml"):
+    raw = yaml.safe_load(open(path, encoding="utf-8"))["structures"]
+    structures, seen_ids, seen_cells = [], set(), {}
+    for entry in raw:
+        entry = dict(entry)
+        parts = tuple(Part(**p) for p in entry.pop("parts", []))
+        known = {k: entry.pop(k) for k in ("id", "cell", "layer", "side", "group", "names")}
+        s = Structure(
+            **known,
+            parts=parts,
+            generate=entry.pop("generate", None),
+            min_thickness_mm=entry.pop("min_thickness_mm", 0.0),
+            extra=entry,
+        )
+        if s.extra:
+            raise ValueError(f"{s.id}: unknown keys {sorted(s.extra)}")
+        if s.id in seen_ids:
+            raise ValueError(f"duplicate structure id {s.id}")
+        seen_ids.add(s.id)
+        if s.layer not in LAYERS or s.side not in ("paired", "midline"):
+            raise ValueError(f"{s.id}: bad layer or side")
+        lo, hi = CELL_RANGES[s.layer]
+        for instance, cell, _ in s.instances:
+            if not lo <= cell < hi:
+                raise ValueError(f"{instance}: cell {cell} outside the {s.layer} range {lo}-{hi - 1}")
+            if cell in seen_cells:
+                raise ValueError(f"{instance}: cell {cell} already used by {seen_cells[cell]}")
+            seen_cells[cell] = instance
+        if set(s.names) != set(LANGUAGES) or not all(s.names.values()):
+            raise ValueError(f"{s.id}: names must cover {LANGUAGES}")
+        if not s.parts and not s.generate:
+            raise ValueError(f"{s.id}: needs parts or a generator")
+        structures.append(s)
+    return structures

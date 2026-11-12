@@ -1,0 +1,35 @@
+"""Command line: `uv run python -m pipeline <stage>`."""
+
+import argparse
+import time
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="pipeline")
+    parser.add_argument("stage", choices=["fetch", "geometry", "preview", "render"])
+    parser.add_argument("--only", help="comma-separated structure ids to show on the skeleton (preview)")
+    parser.add_argument("--name", default="preview")
+    args = parser.parse_args()
+    start = time.time()
+    if args.stage == "fetch":
+        from . import sources
+
+        for name in sources.SOURCES:
+            print(sources.fetch(name))
+    elif args.stage == "geometry":
+        from . import geometry
+
+        geometry.run()
+    elif args.stage == "preview":
+        from . import preview
+
+        preview.run(name=args.name, only=set(args.only.split(",")) if args.only else None)
+    elif args.stage == "render":
+        from . import render
+
+        render.run()
+    print(f"{args.stage} done in {time.time() - start:.1f}s")
+
+
+if __name__ == "__main__":
+    main()

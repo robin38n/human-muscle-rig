@@ -1,0 +1,153 @@
+"""Triangle-mesh helpers on plain numpy arrays: V is (n, 3) float64, F is (m, 3) int64."""
+
+import numpy as np
+
+
+def load_obj(data: bytes):
+    """Positions and faces of a Wavefront OBJ; polygons are fan-triangulated."""
+    verts, faces = [], []
+    for line in data.split(b"\n"):
+        if line.startswith(b"v "):
+            p = line.split()
+            verts.append((float(p[1]), float(p[2]), float(p[3])))
+        elif line.startswith(b"f "):
+            idx = [int(tok.split(b"/")[0]) for tok in line.split()[1:]]
+            faces.extend((idx[0], idx[k], idx[k + 1]) for k in range(1, len(idx) - 1))
+    V = np.asarray(verts, dtype=np.float64).reshape(-1, 3)
+    F = np.asarray(faces, dtype=np.int64).reshape(-1, 3)
+    if len(F):
+        F = np.where(F < 0, F + len(V), F - 1)
+    return V, F
+
+
+def drop_degenerate(F):
+    return F[(F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 0] != F[:, 2])]
+
+
+def weld(V, F, tol=1e-6):
+    """Merge vertices closer than tol (by rounding), drop degenerate faces and unused vertices."""
+    key = np.round(V / tol).astype(np.int64)
+    _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
+    F = drop_degenerate(inverse.reshape(-1)[F])
+    return compact(V[first], F)
+
+
+def compact(V, F):
+    used = np.unique(F)
+    remap = np.full(len(V), -1, dtype=np.int64)
+    remap[used] = np.arange(len(used))
+    return V[used], remap[F]
+
+
+def components(F, n_verts):
+    """Connected-component label per face (faces connected through shared vertices)."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    edges = np.concatenate([F[:, [0, 1]], F[:, [1, 2]]])
+    graph = coo_matrix((np.ones(len(edges), dtype=np.int8), (edges[:, 0], edges[:, 1])), shape=(n_verts, n_verts))
+    _, labels = connected_components(graph, directed=False)
+    return labels[F[:, 0]]
+
+
+def face_areas(V, F):
+    return np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1) / 2
+
+
+def area(V, F):
+    return float(face_areas(V, F).sum())
+
+
+def volume(V, F):
+    a, b, c = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
+    return float(np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6)
+
+
+def drop_debris(V, F, min_area_fraction=0.002):
+    """Remove tiny disconnected components (BodyParts3D meshes carry zero-area debris)."""
+    labels = components(F, len(V))
+    areas = np.bincount(labels, weights=face_areas(V, F))
+    keep = areas >= areas.max() * min_area_fraction
+    return compact(V, F[keep[labels]])
+
+
+def orient_outward(V, F):
+    """Flip each component whose signed volume is negative."""
+    labels = components(F, len(V))
+    a, b, c = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
+    signed = np.bincount(labels, weights=np.einsum("ij,ij->i", a, np.cross(b, c)))
+    flip = signed[labels] < 0
+    F = F.copy()
+    F[flip] = F[flip][:, [0, 2, 1]]
+    return F
+
+
+def edge_stats(F):
+    edges = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1)
+    _, counts = np.unique(edges, axis=0, return_counts=True)
+    return int((counts == 1).sum()), int((counts > 2).sum())  # boundary, non-manifold
+
+
+def vertex_normals(V, F):
+    fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])  # area-weighted
+    N = np.zeros_like(V)
+    for k in range(3):
+        np.add.at(N, F[:, k], fn)
+    length = np.linalg.norm(N, axis=1, keepdims=True)
+    return N / np.where(length > 0, length, 1)
+
+
+def mirror_x(V, F):
+    """Mirror across the sagittal plane x = 0 (keeps outward orientation)."""
+    return V * np.array([-1.0, 1.0, 1.0]), F[:, [0, 2, 1]]
+
+
+def merge(meshes):
+    Vs, Fs, offset = [], [], 0
+    for V, F in meshes:
+        Vs.append(V)
+        Fs.append(F + offset)
+        offset += len(V)
+    return np.concatenate(Vs), np.concatenate(Fs)
+
+
+def clip_halfspace_x(V, F, keep_negative=True):
+    """Cut a mesh at x = 0 and keep one half (open along the cut)."""
+    s = V[:, 0] if keep_negative else -V[:, 0]
+    inside = s <= 0
+    n_in = inside[F].sum(axis=1)
+    out_V = [V]
+    out_F = [F[n_in == 3]]
+    cache = {}
+
+    def cut(i, j):
+        key = (min(i, j), max(i, j))
+        if key not in cache:
+            t = s[i] / (s[i] - s[j])
+            p = V[i] + t * (V[j] - V[i])
+            p[0] = 0.0
+            cache[key] = len(V) + len(cache)
+            new_points.append(p)
+        return cache[key]
+
+    new_points, new_faces = [], []
+    for tri in F[(n_in == 1) | (n_in == 2)]:
+        ins = inside[tri]
+        k = int(np.argmax(ins)) if ins.sum() == 1 else int(np.argmin(ins))
+        a, b, c = tri[k], tri[(k + 1) % 3], tri[(k + 2) % 3]
+        if ins.sum() == 1:  # a inside, b and c outside
+            new_faces.append((a, cut(a, b), cut(a, c)))
+        else:  # a outside, b and c inside
+            ab, ac = cut(b, a), cut(c, a)
+            new_faces.extend([(ab, b, c), (ab, c, ac)])
+    if new_points:
+        out_V.append(np.asarray(new_points))
+        out_F.append(np.asarray(new_faces, dtype=np.int64))
+    Vc, Fc = np.concatenate(out_V), np.concatenate(out_F)
+    return compact(Vc, drop_degenerate(Fc))
+
+
+def symmetrize_x(V, F, tol=1e-6):
+    """Make a midline mesh mirror-symmetric: right half (x <= 0) plus its mirror image, welded at x = 0."""
+    Vh, Fh = clip_halfspace_x(V, F, keep_negative=True)
+    return weld(*merge([(Vh, Fh), mirror_x(Vh, Fh)]), tol=tol)

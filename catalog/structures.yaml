@@ -1,0 +1,351 @@
+# Structure catalog: every highlightable unit of the model.
+#
+# id      stable identifier. Paired structures become <id>_r and <id>_l.
+# cell    palette cell. Append-only: never renumber or reuse. Paired structures take cell (right) and cell + 1 (left).
+#         Ranges: bones 0-127, muscles 128-383, connective 384-479, shell 480-495.
+# layer   muscles | bones | connective | shell
+# side    paired (sources describe the right side, the left is mirrored) | midline
+# parts   BodyParts3D element files with the concept name each must carry (checked at build time).
+#         Bones keep their parts separate (each is skinned rigidly); soft tissue merges them into one solid.
+# generate  name of a generator in pipeline/generate.py for structures BodyParts3D 4.0 lacks.
+# min_thickness_mm  thicken thin sheets so they survive re-meshing.
+
+structures:
+  # ---------------------------------------------------------------- bones
+  - id: hip_bone
+    cell: 0
+    layer: bones
+    side: paired
+    group: pelvis
+    names: {la: Os coxae, en: Hip bone, de: Hüftbein}
+    parts:
+      - {element: FJ3152, name: right hip bone}
+  - id: sacrum
+    cell: 2
+    layer: bones
+    side: midline
+    group: pelvis
+    names: {la: Os sacrum, en: Sacrum, de: Kreuzbein}
+    parts:
+      - {element: FJ3393, name: sacrum}
+  - id: lumbar_vertebrae
+    cell: 3
+    layer: bones
+    side: midline
+    group: spine
+    names: {la: Vertebrae lumbales, en: Lumbar vertebrae, de: Lendenwirbel}
+    parts:
+      - {element: FJ3157, name: first lumbar vertebra, key: L1}
+      - {element: FJ3159, name: second lumbar vertebra, key: L2}
+      - {element: FJ3162, name: third lumbar vertebra, key: L3}
+      - {element: FJ3165, name: fourth lumbar vertebra, key: L4}
+      - {element: FJ3168, name: fifth lumbar vertebra, key: L5}
+  - id: thoracic_vertebrae
+    cell: 4
+    layer: bones
+    side: midline
+    group: spine
+    names: {la: Vertebrae thoracicae, en: Thoracic vertebrae, de: Brustwirbel}
+    parts:
+      - {element: FJ3158, name: first thoracic vertebra, key: T1}
+      - {element: FJ3160, name: second thoracic vertebra, key: T2}
+      - {element: FJ3163, name: third thoracic vertebra, key: T3}
+      - {element: FJ3166, name: fourth thoracic vertebra, key: T4}
+      - {element: FJ3169, name: fifth thoracic vertebra, key: T5}
+      - {element: FJ3171, name: sixth thoracic vertebra, key: T6}
+      - {element: FJ3173, name: seventh thoracic vertebra, key: T7}
+      - {element: FJ3174, name: eighth thoracic vertebra, key: T8}
+      - {element: FJ3175, name: ninth thoracic vertebra, key: T9}
+      - {element: FJ3154, name: tenth thoracic vertebra, key: T10}
+      - {element: FJ3155, name: eleventh thoracic vertebra, key: T11}
+      - {element: FJ3156, name: twelfth thoracic vertebra, key: T12}
+  - id: intervertebral_discs
+    cell: 5
+    layer: bones
+    side: midline
+    group: spine
+    names: {la: Disci intervertebrales, en: Intervertebral discs, de: Bandscheiben}
+    parts:
+      - {element: FJ3222, name: intervertebral disk of first thoracic vertebra, key: T1}
+      - {element: FJ3223, name: intervertebral disk of second thoracic vertebra, key: T2}
+      - {element: FJ3224, name: intervertebral disk of third thoracic vertebra, key: T3}
+      - {element: FJ3203, name: intervertebral disk of fourth thoracic vertebra, key: T4}
+      - {element: FJ3204, name: intervertebral disk of fifth thoracic vertebra, key: T5}
+      - {element: FJ3205, name: intervertebral disk of sixth thoracic vertebra, key: T6}
+      - {element: FJ3206, name: intervertebral disk of seventh thoracic vertebra, key: T7}
+      - {element: FJ3207, name: intervertebral disk of eighth thoracic vertebra, key: T8}
+      - {element: FJ3208, name: intervertebral disk of ninth thoracic vertebra, key: T9}
+      - {element: FJ3209, name: intervertebral disk of tenth thoracic vertebra, key: T10}
+      - {element: FJ3210, name: intervertebral disk of eleventh thoracic vertebra, key: T11}
+      - {element: FJ3212, name: intervertebral disk of first lumbar vertebra, key: L1}
+      - {element: FJ3214, name: intervertebral disk of second lumbar vertebra, key: L2}
+      - {element: FJ3215, name: intervertebral disk of third lumbar vertebra, key: L3}
+      - {element: FJ3216, name: intervertebral disk of fourth lumbar vertebra, key: L4}
+      - {element: FJ3217, name: intervertebral disk of fifth lumbar vertebra, key: L5}
+  - id: ribs
+    cell: 6
+    layer: bones
+    side: paired
+    group: ribcage
+    names: {la: Costae, en: Ribs, de: Rippen}
+    parts:
+      - {element: FJ3334, name: right first rib, key: R1}
+      - {element: FJ3336, name: right second rib, key: R2}
+      - {element: FJ3338, name: right third rib, key: R3}
+      - {element: FJ3340, name: right fourth rib, key: R4}
+      - {element: FJ3342, name: right fifth rib, key: R5}
+      - {element: FJ3344, name: right sixth rib, key: R6}
+      - {element: FJ3346, name: right seventh rib, key: R7}
+      - {element: FJ3347, name: right eighth rib, key: R8}
+      - {element: FJ3348, name: right ninth rib, key: R9}
+      - {element: FJ3330, name: right tenth rib, key: R10}
+      - {element: FJ3331, name: right eleventh rib, key: R11}
+      - {element: FJ3332, name: right twelfth rib, key: R12}
+  - id: costal_cartilage
+    cell: 8
+    layer: bones
+    side: paired
+    group: ribcage
+    names: {la: Cartilagines costales, en: Costal cartilages, de: Rippenknorpel}
+    parts:
+      - {element: FJ3333, name: right first costal cartilage, key: R1}
+      - {element: FJ3335, name: right second costal cartilage, key: R2}
+      - {element: FJ3337, name: right third costal cartilage, key: R3}
+      - {element: FJ3339, name: right fourth costal cartilage, key: R4}
+      - {element: FJ3341, name: right fifth costal cartilage, key: R5}
+      - {element: FJ3343, name: right sixth costal cartilage, key: R6}
+      - {element: FJ3345, name: right seventh costal cartilage, key: R7}
+  - id: sternum
+    cell: 10
+    layer: bones
+    side: midline
+    group: ribcage
+    names: {la: Sternum, en: Sternum, de: Brustbein}
+    parts:
+      - {element: FJ3290, name: manubrium, key: manubrium}
+      - {element: FJ3178, name: body of sternum, key: body}
+      - {element: FJ3153, name: xiphoid process, key: xiphoid}
+  - id: scapula
+    cell: 11
+    layer: bones
+    side: paired
+    group: shoulder_girdle
+    names: {la: Scapula, en: Shoulder blade, de: Schulterblatt}
+    parts:
+      - {element: FJ3384, name: right scapula}
+  - id: clavicle
+    cell: 13
+    layer: bones
+    side: paired
+    group: shoulder_girdle
+    names: {la: Clavicula, en: Collarbone, de: Schlüsselbein}
+    parts:
+      - {element: FJ3362, name: right clavicle}
+  - id: humerus
+    cell: 15
+    layer: bones
+    side: paired
+    group: arm
+    names: {la: Humerus, en: Humerus, de: Oberarmknochen}
+    parts:
+      - {element: FJ3368, name: right humerus}
+
+  # ---------------------------------------------------------------- muscles
+  - id: rectus_abdominis
+    cell: 128
+    layer: muscles
+    side: paired
+    group: abs
+    names: {la: Musculus rectus abdominis, en: Rectus abdominis, de: Gerader Bauchmuskel}
+    generate: rectus_abdominis
+  - id: external_oblique
+    cell: 130
+    layer: muscles
+    side: paired
+    group: obliques
+    names: {la: Musculus obliquus externus abdominis, en: External oblique, de: Äußerer schräger Bauchmuskel}
+    min_thickness_mm: 5
+    parts:
+      - {element: FJ1452, name: right external oblique}
+  - id: internal_oblique
+    cell: 132
+    layer: muscles
+    side: paired
+    group: obliques
+    names: {la: Musculus obliquus internus abdominis, en: Internal oblique, de: Innerer schräger Bauchmuskel}
+    generate: internal_oblique
+  - id: transversus_abdominis
+    cell: 134
+    layer: muscles
+    side: paired
+    group: deep_core
+    names: {la: Musculus transversus abdominis, en: Transversus abdominis, de: Querer Bauchmuskel}
+    generate: transversus_abdominis
+  - id: quadratus_lumborum
+    cell: 136
+    layer: muscles
+    side: paired
+    group: deep_core
+    names: {la: Musculus quadratus lumborum, en: Quadratus lumborum, de: Quadratischer Lendenmuskel}
+    generate: quadratus_lumborum
+  - id: latissimus_dorsi
+    cell: 138
+    layer: muscles
+    side: paired
+    group: lats
+    names: {la: Musculus latissimus dorsi, en: Latissimus dorsi, de: Breiter Rückenmuskel}
+    generate: latissimus_dorsi
+  - id: serratus_anterior
+    cell: 140
+    layer: muscles
+    side: paired
+    group: serratus
+    names: {la: Musculus serratus anterior, en: Serratus anterior, de: Vorderer Sägezahnmuskel}
+    parts:
+      - {element: FJ1459, name: right serratus anterior}
+  - id: pectoralis_major_clavicular
+    cell: 142
+    layer: muscles
+    side: paired
+    group: chest
+    names:
+      la: Musculus pectoralis major, pars clavicularis
+      en: Pectoralis major, clavicular part
+      de: Großer Brustmuskel, Schlüsselbeinanteil
+    parts:
+      - {element: FJ1447, name: clavicular part of right pectoralis major}
+  - id: pectoralis_major_sternocostal
+    cell: 144
+    layer: muscles
+    side: paired
+    group: chest
+    names:
+      la: Musculus pectoralis major, pars sternocostalis
+      en: Pectoralis major, sternocostal part
+      de: Großer Brustmuskel, Brustbein-Rippen-Anteil
+    parts:
+      - {element: FJ1464, name: sternocostal part of right pectoralis major}
+  - id: pectoralis_major_abdominal
+    cell: 146
+    layer: muscles
+    side: paired
+    group: chest
+    names:
+      la: Musculus pectoralis major, pars abdominalis
+      en: Pectoralis major, abdominal part
+      de: Großer Brustmuskel, Bauchanteil
+    parts:
+      - {element: FJ1446, name: abdominal part of right pectoralis major}
+  - id: pectoralis_minor
+    cell: 148
+    layer: muscles
+    side: paired
+    group: chest
+    names: {la: Musculus pectoralis minor, en: Pectoralis minor, de: Kleiner Brustmuskel}
+    parts:
+      - {element: FJ1456, name: right pectoralis minor}
+  - id: trapezius_middle
+    cell: 150
+    layer: muscles
+    side: paired
+    group: traps
+    names:
+      la: Musculus trapezius, pars transversa
+      en: Trapezius, middle part
+      de: Trapezmuskel, mittlerer Anteil
+    parts:
+      - {element: FJ1554, name: transverse part of right trapezius}
+  - id: trapezius_lower
+    cell: 152
+    layer: muscles
+    side: paired
+    group: traps
+    names:
+      la: Musculus trapezius, pars ascendens
+      en: Trapezius, lower part
+      de: Trapezmuskel, unterer Anteil
+    parts:
+      - {element: FJ1520, name: ascending part of right trapezius}
+  - id: rhomboids
+    cell: 154
+    layer: muscles
+    side: paired
+    group: upper_back
+    names: {la: Musculi rhomboidei, en: Rhomboids, de: Rautenmuskeln}
+    parts:
+      - {element: FJ1536, name: right rhomboid major}
+      - {element: FJ1537, name: right rhomboid minor}
+  - id: teres_major
+    cell: 156
+    layer: muscles
+    side: paired
+    group: upper_back
+    names: {la: Musculus teres major, en: Teres major, de: Großer Rundmuskel}
+    parts:
+      - {element: FJ1507, name: right teres major}
+  - id: erector_spinae
+    cell: 158
+    layer: muscles
+    side: paired
+    group: lower_back
+    names: {la: Musculus erector spinae, en: Erector spinae, de: Rückenstrecker}
+    parts:
+      - {element: FJ1527, name: right iliocostalis lumborum}
+      - {element: FJ1528, name: right iliocostalis thoracis}
+      - {element: FJ1535, name: right longissimus thoracis}
+      - {element: FJ1544, name: right spinalis thoracis}
+  - id: deep_spinal_muscles
+    cell: 160
+    layer: muscles
+    side: paired
+    group: lower_back
+    names:
+      la: Musculi transversospinales
+      en: Deep spinal muscles (multifidus group)
+      de: Tiefe Rückenmuskeln (Multifidus-Gruppe)
+    generate: deep_spinal_muscles
+    parts:
+      - {element: FJ1540, name: right semispinalis thoracis}
+      - {element: FJ1525, name: thoracic rotator}
+      - {element: FJ1522, name: right lumbar rotator}
+      - {element: FJ1548, name: medial lumbar intertransversarius}
+      - {element: FJ1547, name: lateral lumbar intertransversarius}
+  - id: serratus_posterior_inferior
+    cell: 162
+    layer: muscles
+    side: paired
+    group: lower_back
+    names:
+      la: Musculus serratus posterior inferior
+      en: Serratus posterior inferior
+      de: Hinterer unterer Sägezahnmuskel
+    parts:
+      - {element: FJ1541, name: right serratus posterior inferior}
+  - id: intercostals
+    cell: 164
+    layer: muscles
+    side: paired
+    group: intercostals
+    names: {la: Musculi intercostales, en: Intercostal muscles, de: Zwischenrippenmuskeln}
+    parts:
+      - {element: FJ1451, name: external intercostal muscle}
+      - {element: FJ1455, name: internal intercostal muscle}
+      - {element: FJ1454, name: innermost intercostal muscle}
+
+  # ---------------------------------------------------------------- connective
+  - id: linea_alba
+    cell: 384
+    layer: connective
+    side: midline
+    group: connective
+    names: {la: Linea alba, en: Linea alba, de: Linea alba}
+    min_thickness_mm: 5
+    parts:
+      - {element: FJ1448, name: linea alba}
+  - id: thoracolumbar_fascia
+    cell: 385
+    layer: connective
+    side: paired
+    group: connective
+    names: {la: Fascia thoracolumbalis, en: Thoracolumbar fascia, de: Fascia thoracolumbalis}
+    generate: thoracolumbar_fascia

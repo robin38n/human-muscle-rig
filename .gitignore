@@ -8,3 +8,6 @@ build/
 dist/
 spikes/**/out/
 spikes/usd-realitykit/rkcheck
+*.egg-info/
+.ruff_cache/
+.pytest_cache/

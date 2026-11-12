@@ -1,0 +1,61 @@
+"""Third-party source data: fetched by URL, verified by SHA-256, cached under .cache/sources."""
+
+import hashlib
+import sys
+import urllib.request
+
+from .paths import CACHE
+
+BASE = "https://dbarchive.biosciencedbc.jp/data/bodyparts3d/LATEST/"
+SOURCES = {
+    "bp3d_meshes": {
+        "file": "isa_BP3D_4.0_obj_99.zip",
+        "url": BASE + "isa_BP3D_4.0_obj_99.zip",
+        "sha256": "40665852c49f218326590e204db91064a1ecfc3c6f8cbd7bbbcaac62c7cd409e",
+        "bytes": 142_903_898,
+    },
+    "bp3d_elements": {
+        "file": "isa_element_parts.txt",
+        "url": BASE + "isa_element_parts.txt",
+        "sha256": "a3de74423f943b0d724ae8f59b3a817f87c423a544f8db98113b1980817cbeaf",
+        "bytes": 1_142_159,
+    },
+}
+LICENSE = "CC BY 4.0"
+ATTRIBUTION = "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International"
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def fetch(name):
+    """Path of a verified source file, downloading it on one connection if it is not cached."""
+    src = SOURCES[name]
+    path = CACHE / "sources" / src["file"]
+    if path.exists():
+        if sha256(path) != src["sha256"]:
+            raise RuntimeError(f"{path} does not match the pinned checksum; delete it and fetch again")
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_suffix(path.suffix + ".part")
+    have = part.stat().st_size if part.exists() else 0
+    # one connection, resumable: the archive is slow and its terms forbid heavy load
+    request = urllib.request.Request(
+        src["url"], headers={"User-Agent": "human-muscle-rig build", "Range": f"bytes={have}-"}
+    )
+    print(f"fetching {src['file']} ({src['bytes'] / 1e6:.0f} MB, resuming at {have / 1e6:.0f} MB)", file=sys.stderr)
+    with (
+        urllib.request.urlopen(request, timeout=120) as response,
+        open(part, "ab" if response.status == 206 else "wb") as out,
+    ):
+        for block in iter(lambda: response.read(1 << 20), b""):
+            out.write(block)
+    if sha256(part) != src["sha256"]:
+        raise RuntimeError(f"{part} does not match the pinned checksum")
+    part.rename(path)
+    return path
