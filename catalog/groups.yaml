@@ -1,0 +1,52 @@
+# Groups: the vocabulary an app uses to say "highlight the abs".
+# aliases map terms of common exercise datasets onto these groups.
+
+groups:
+  - id: abs
+    names: {en: Abs, de: Gerade Bauchmuskeln}
+    aliases: {free-exercise-db: [abdominals], react-native-body-highlighter: [abs]}
+  - id: obliques
+    names: {en: Obliques, de: Schräge Bauchmuskeln}
+    aliases: {free-exercise-db: [abdominals], react-native-body-highlighter: [obliques]}
+  - id: deep_core
+    names: {en: Deep core, de: Tiefe Rumpfmuskulatur}
+    aliases: {free-exercise-db: [abdominals]}
+  - id: chest
+    names: {en: Chest, de: Brust}
+    aliases: {free-exercise-db: [chest], react-native-body-highlighter: [chest]}
+  - id: serratus
+    names: {en: Serratus, de: Sägezahnmuskel}
+    aliases: {}
+  - id: lats
+    names: {en: Lats, de: Breiter Rückenmuskel}
+    aliases: {free-exercise-db: [lats], react-native-body-highlighter: [upper-back]}
+  - id: traps
+    names: {en: Traps, de: Trapezmuskel}
+    aliases: {free-exercise-db: [traps], react-native-body-highlighter: [trapezius]}
+  - id: upper_back
+    names: {en: Upper back, de: Oberer Rücken}
+    aliases: {free-exercise-db: [middle back], react-native-body-highlighter: [upper-back]}
+  - id: lower_back
+    names: {en: Lower back, de: Unterer Rücken}
+    aliases: {free-exercise-db: [lower back], react-native-body-highlighter: [lower-back]}
+  - id: intercostals
+    names: {en: Intercostals, de: Zwischenrippenmuskeln}
+    aliases: {}
+  - id: spine
+    names: {en: Spine, de: Wirbelsäule}
+    aliases: {}
+  - id: ribcage
+    names: {en: Rib cage, de: Brustkorb}
+    aliases: {}
+  - id: pelvis
+    names: {en: Pelvis, de: Becken}
+    aliases: {}
+  - id: shoulder_girdle
+    names: {en: Shoulder girdle, de: Schultergürtel}
+    aliases: {}
+  - id: arm
+    names: {en: Arm, de: Arm}
+    aliases: {}
+  - id: connective
+    names: {en: Tendons and fasciae, de: Sehnen und Faszien}
+    aliases: {}

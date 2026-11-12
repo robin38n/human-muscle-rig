@@ -39,16 +39,19 @@ def assemble(meshes, structures, only=None, color=structure_color):
     ]
 
 
-def run(views=None, name="preview", only=None):
+def run(name="preview", only=None):
     structures = catalog.load()
     layers = assemble(geometry.load_meshes(), structures, only)
     allv = np.concatenate([layer["V"] for layer in layers])
     lo, hi = allv.min(0), allv.max(0)
-    views = views or {"front": 0, "front_q": 35, "side": 90, "back_q": 145, "back": 180}
     out = BUILD / "renders"
     out.mkdir(parents=True, exist_ok=True)
-    files = blender_ops.render(
-        layers, str(out / name), views, target=(lo + hi) / 2, height=(hi[1] - lo[1]) * 1.06, resolution=(760, 900)
-    )
+    files = []
+    for view, azimuth in {"front": 0, "front_q": 35, "side": 90, "back_q": 145, "back": 180}.items():
+        files.append(
+            blender_ops.render(
+                layers, out / f"{name}_{view}.png", azimuth, 6, (lo + hi) / 2, (hi[1] - lo[1]) * 1.06, (760, 900)
+            )
+        )
     print("\n".join(files))
     return files

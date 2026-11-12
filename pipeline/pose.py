@@ -140,3 +140,14 @@ def skin(V, joints, weights, matrices):
         M = matrices[joints[:, k]]
         out += weights[:, k : k + 1] * np.einsum("nij,nj->ni", M[:, :3, :], homogeneous)
     return out
+
+
+def ground_offset(skeleton, layers, ground):
+    """Root translation that puts the lowest point of the unposed figure on the floor."""
+    if ground == "standing":
+        return np.zeros(3)
+    q = np.tile([0.0, 0.0, 0.0, 1.0], (len(skeleton.names), 1))
+    q[0] = quat(GROUND[ground][:3], GROUND[ground][3])
+    matrices = skin_matrices(skeleton, world_matrices(skeleton, q))
+    low = min(skin(layer.V, layer.joints, layer.weights, matrices)[:, 1].min() for layer in layers.values())
+    return np.array([0.0, -low, 0.0])

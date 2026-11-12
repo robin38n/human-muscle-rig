@@ -97,7 +97,7 @@ def bone_weights(skeleton, meshes):
     source = binding["follow_structure"]
     for sid, mapping in binding["follow"].items():
         for key, _, _ in meshes.get(sid, []):
-            out[(sid, key)] = out[(source, mapping[key])]
+            out[(sid, key)] = np.mean([out[(source, k)] for k in mapping[key]], axis=0)
     for sid, joint in binding["rigid"].items():
         w = np.zeros(len(skeleton.names))
         w[skeleton.index(joint)] = 1.0

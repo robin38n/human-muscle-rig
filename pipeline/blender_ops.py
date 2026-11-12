@@ -6,6 +6,8 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
+from . import meshops
+
 
 def _to_blender(points):
     """Model space (y up, z front) -> Blender (z up, -y front)."""
@@ -40,8 +42,10 @@ def _read_mesh(me):
     return V.reshape(-1, 3).astype(np.float64), F.reshape(-1, 3).astype(np.int64)
 
 
-def decimate(V, F, target_faces):
-    """Quadric edge-collapse simplification to about `target_faces` triangles."""
+def decimate(V, F, target_faces, merge=0.0004):
+    """Quadric edge-collapse simplification to about `target_faces` triangles, without sliver triangles."""
+    import bmesh  # only importable once bpy is loaded
+
     if len(F) <= target_faces:
         return V, F
     me = _new_mesh("decimate", V, F)
@@ -50,26 +54,39 @@ def decimate(V, F, target_faces):
     mod = ob.modifiers.new("decimate", "DECIMATE")
     mod.ratio = target_faces / len(F)
     evaluated = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
-    out = _read_mesh(evaluated.to_mesh())
+    bm = bmesh.new()
+    bm.from_mesh(evaluated.to_mesh())
     evaluated.to_mesh_clear()
+    # slivers stretch wildly under skinning: merge near-coincident vertices and drop what collapses
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=merge)
+    bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=merge / 4)
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    clean = bpy.data.meshes.new("clean")
+    bm.to_mesh(clean)
+    bm.free()
+    V2, F2 = _read_mesh(clean)
+    bpy.data.meshes.remove(clean)
     bpy.data.objects.remove(ob)
     bpy.data.meshes.remove(me)
-    return out
+    # the cleanup can leave zero-area faces and loose vertices, which would get zero-length normals
+    return meshops.compact(V2, F2[meshops.face_areas(V2, F2) > 1e-12])
 
 
 def reset_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def render(layers, path_prefix, views, target, height, resolution=(700, 1000), samples=24, background=(1, 1, 1)):
-    """Cycles reference render.
+def render(layers, path, azimuth, elevation, center, height, resolution, samples=24, background=(0.949, 0.949, 0.957)):
+    """Cycles reference render of one orthographic view.
 
     layers: [{"V", "F", "color": (n, 3) per-vertex sRGB in 0..1, "alpha": float}], model space.
-    views: {name: azimuth in degrees}; 0 looks at the figure's front.
+    azimuth 0 looks at the figure's front, 90 at its left side; elevation raises the camera (degrees).
     """
     reset_scene()
     scene = bpy.context.scene
     for i, layer in enumerate(layers):
+        if not len(layer["F"]):
+            continue
         me = _new_mesh(f"layer{i}", _to_blender(layer["V"]), layer["F"])
         me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), dtype=bool))
         colors = np.concatenate(
@@ -84,18 +101,18 @@ def render(layers, path_prefix, views, target, height, resolution=(700, 1000), s
         attr = nodes.new("ShaderNodeVertexColor")
         attr.layer_name = "Col"
         links.new(attr.outputs["Color"], bsdf.inputs["Base Color"])
-        bsdf.inputs["Roughness"].default_value = 0.75
+        bsdf.inputs["Roughness"].default_value = 0.8
         bsdf.inputs["Alpha"].default_value = layer.get("alpha", 1.0)
         me.materials.append(mat)
         scene.collection.objects.link(bpy.data.objects.new(f"layer{i}", me))
     world = bpy.data.worlds.new("world")
     scene.world = world
     world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs[0].default_value = (*background, 1)
-    world.node_tree.nodes["Background"].inputs[1].default_value = 0.9
+    world.node_tree.nodes["Background"].inputs[0].default_value = (*(c**2.2 for c in background), 1)
+    world.node_tree.nodes["Background"].inputs[1].default_value = 1.0
     sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
-    sun.data.energy = 2.5
-    sun.data.angle = math.radians(20)
+    sun.data.energy = 2.2
+    sun.data.angle = math.radians(25)
     scene.collection.objects.link(sun)
     cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
     scene.collection.objects.link(cam)
@@ -111,17 +128,14 @@ def render(layers, path_prefix, views, target, height, resolution=(700, 1000), s
     scene.render.image_settings.file_format = "PNG"
     aspect = resolution[0] / resolution[1]
     cam.data.ortho_scale = height if aspect <= 1 else height * aspect
-    tgt = Vector(_to_blender(np.asarray([target]))[0])
-    outputs = []
-    for name, azimuth in views.items():
-        a = math.radians(azimuth)
-        direction = Vector((math.sin(a), -math.cos(a), 0.0))
-        cam.location = tgt + direction * 5.0
-        cam.rotation_euler = (tgt - cam.location).to_track_quat("-Z", "Y").to_euler()
-        sun.rotation_euler = (
-            (cam.rotation_euler.to_matrix() @ Vector((0.5, 0.6, 1)).normalized()).to_track_quat("Z", "Y").to_euler()
-        )
-        scene.render.filepath = f"{path_prefix}_{name}.png"
-        bpy.ops.render.render(write_still=True)
-        outputs.append(scene.render.filepath)
-    return outputs
+    az, el = math.radians(azimuth), math.radians(elevation)
+    # model direction (sin az cos el, sin el, cos az cos el) in Blender axes (x, -z, y)
+    direction = Vector((math.sin(az) * math.cos(el), -math.cos(az) * math.cos(el), math.sin(el)))
+    target = Vector(_to_blender(np.asarray([center]))[0])
+    cam.location = target + direction * 5.0
+    cam.rotation_euler = (target - cam.location).to_track_quat("-Z", "Y").to_euler()
+    key = cam.rotation_euler.to_matrix() @ Vector((-0.5, 0.6, 1.0)).normalized()  # from the camera's upper left
+    sun.rotation_euler = key.to_track_quat("Z", "Y").to_euler()
+    scene.render.filepath = str(path)
+    bpy.ops.render.render(write_still=True)
+    return scene.render.filepath

@@ -30,6 +30,8 @@ class Structure:
     parts: tuple[Part, ...] = ()
     generate: str | None = None
     min_thickness_mm: float = 0.0
+    smooth: float = 0.0  # extra surface smoothing in voxels (0 = default)
+    joints: tuple = ()  # joints this structure may follow (empty = any)
     extra: dict = field(default_factory=dict)
 
     @property
@@ -56,6 +58,8 @@ def load(path=CATALOG / "structures.yaml"):
             parts=parts,
             generate=entry.pop("generate", None),
             min_thickness_mm=entry.pop("min_thickness_mm", 0.0),
+            smooth=entry.pop("smooth", 0.0),
+            joints=tuple(entry.pop("joints", ())),
             extra=entry,
         )
         if s.extra:

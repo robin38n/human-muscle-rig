@@ -25,7 +25,7 @@ def occlusion(points, normals, occupied, grid):
     # tangent frame per vertex
     helper = np.where(np.abs(n[:, :1]) < 0.9, [[1.0, 0.0, 0.0]], [[0.0, 1.0, 0.0]])
     t = np.cross(n, helper)
-    t /= np.linalg.norm(t, axis=1, keepdims=True)
+    t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
     b = np.cross(n, t)
     density = ndimage.gaussian_filter(occupied.astype(np.float32), 0.6)
     visible = np.zeros(len(p))
@@ -38,3 +38,19 @@ def occlusion(points, normals, occupied, grid):
             blocked = np.maximum(blocked, hit * (1 - dist / (DISTANCES[-1] * 1.5)))  # near blockers count more
         visible += 1 - blocked
     return visible / RAYS
+
+
+def borders(points, label, grid, radius=2, blur=1.2):
+    """Closeness of each vertex to a border between two soft-tissue structures, 0 (far) to 1 (on it).
+
+    Darkening these borders draws the line between neighbouring muscles even where their surfaces are flush.
+    """
+    big = np.iinfo(label.dtype).max
+    size = 2 * radius + 1
+    highest = ndimage.maximum_filter(label, size=size)
+    lowest = ndimage.minimum_filter(np.where(label == 0, big, label), size=size)
+    interface = (lowest != big) & (highest != lowest)
+    field = ndimage.gaussian_filter(interface.astype(np.float32), blur)
+    p = np.array(points, np.float64)
+    p[:, 0] = -np.abs(p[:, 0])
+    return np.clip(ndimage.map_coordinates(field, grid.index(p).T, order=1, mode="nearest") * 1.6, 0, 1)

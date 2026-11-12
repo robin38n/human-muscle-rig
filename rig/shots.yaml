@@ -1,0 +1,29 @@
+# Verification shots: rendered by the pipeline (Blender), the web viewer (three.js) and RealityKit.
+#
+# clip/time  pose taken from a clip at a time in seconds; omit both for the rest pose.
+# view       camera direction: azimuth 0 looks at the figure's front, 90 at its left side, 180 at its back;
+#            elevation raises the camera. Both in degrees.
+# highlight  groups and/or structure ids painted in the highlight colour.
+# mode       normal | xray (muscles, connective and shell translucent) | isolate (only highlighted soft tissue shown)
+
+size: [640, 760]
+highlight_color: [214, 48, 38]
+xray_opacity: 0.22
+shots:
+  - {name: rest_front, view: [0, 5]}
+  - {name: rest_front_q, view: [35, 8]}
+  - {name: rest_side, view: [90, 5]}
+  - {name: rest_back_q, view: [145, 8]}
+  - {name: rest_back, view: [180, 5]}
+  - {name: abs_front_q, view: [30, 8], highlight: {groups: [abs, obliques]}}
+  - {name: lats_back_q, view: [150, 8], highlight: {groups: [lats]}}
+  - {name: crunch_above, clip: crunch, time: 1.0, view: [0, 75], highlight: {groups: [abs]}}
+  - {name: crunch_side, clip: crunch, time: 1.0, view: [90, 8], highlight: {groups: [abs]}}
+  - {name: crunch_quarter, clip: crunch, time: 1.0, view: [55, 30], highlight: {groups: [abs]}}
+  - {name: sidebend_front, clip: side_bend, time: 1.2, view: [0, 5], highlight: {groups: [obliques]}}
+  - {name: sidebend_front_q, clip: side_bend, time: 1.2, view: [35, 8], highlight: {groups: [obliques]}}
+  - {name: sidebend_back, clip: side_bend, time: 3.6, view: [180, 5], highlight: {groups: [lats, traps]}}
+  - {name: xray_front_q, view: [35, 8], mode: xray, highlight: {groups: [deep_core]}}
+  - {name: xray_back_q, view: [145, 8], mode: xray}
+  - {name: isolate_front_q, view: [35, 8], mode: isolate, highlight: {groups: [abs, obliques]}}
+  - {name: isolate_back_q, view: [145, 8], mode: isolate, highlight: {structures: [quadratus_lumborum_r, quadratus_lumborum_l, deep_spinal_muscles_r, deep_spinal_muscles_l]}}

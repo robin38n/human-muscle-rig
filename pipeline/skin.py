@@ -98,10 +98,50 @@ def sample(field, origin, spacing, points):
     return W / W.sum(axis=1, keepdims=True)
 
 
-def top_influences(W, k=MAX_INFLUENCES):
-    """Keep the k largest weights per vertex. Returns (joint indices (n, k), weights (n, k)), normalised."""
+def _neighbours(parents):
+    """For every joint: other joints ordered by distance along the skeleton tree, with that distance."""
+    n = len(parents)
+    adjacency = [[] for _ in range(n)]
+    for j, p in enumerate(parents):
+        if p >= 0:
+            adjacency[j].append(p)
+            adjacency[p].append(j)
+    out = []
+    for start in range(n):
+        hops, queue = {start: 0}, [start]
+        for j in queue:
+            for other in adjacency[j]:
+                if other not in hops:
+                    hops[other] = hops[j] + 1
+                    queue.append(other)
+        out.append(sorted(((h, j) for j, h in hops.items() if j != start)))
+    return out
+
+
+def top_influences(W, parents, k=MAX_INFLUENCES):
+    """Reduce every vertex to its k strongest joints. Returns (joint indices (n, k), weights (n, k)).
+
+    The weight of a dropped joint moves to the kept joints nearest to it in the skeleton, closer ones
+    receiving more. Neighbouring joints have similar transforms, so the vertex barely moves, and two
+    adjacent vertices that drop different joints still end up almost in the same place. Plain
+    renormalisation instead tears the mesh wherever many joints contribute (the abdominal wall).
+    """
+    W = np.array(W, dtype=np.float64)
+    W[W < 1e-4] = 0
+    near = _neighbours(parents)
+    for v in np.flatnonzero((W > 0).sum(axis=1) > k):
+        w = W[v]
+        while (w > 0).sum() > k:
+            drop = int(np.argmin(np.where(w > 0, w, np.inf)))
+            share, w[drop] = w[drop], 0.0
+            kept = [(h, j) for h, j in near[drop] if w[j] > 0]
+            closest = kept[0][0]
+            # the nearest kept joints on each side share the weight, inversely to their distance
+            targets = [(h, j) for h, j in kept if h <= closest + 1][:2]
+            inverse = np.array([1.0 / h for h, _ in targets])
+            for (_, j), part in zip(targets, inverse / inverse.sum()):
+                w[j] += share * part
     order = np.argsort(-W, axis=1)[:, :k]
     top = np.take_along_axis(W, order, axis=1)
-    top[top < 1e-4] = 0
     order[top == 0] = 0
     return order.astype(np.uint16), (top / top.sum(axis=1, keepdims=True)).astype(np.float32)

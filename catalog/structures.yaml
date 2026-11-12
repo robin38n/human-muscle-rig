@@ -9,6 +9,9 @@
 #         Bones keep their parts separate (each is skinned rigidly); soft tissue merges them into one solid.
 # generate  name of a generator in pipeline/generate.py for structures BodyParts3D 4.0 lacks.
 # min_thickness_mm  thicken thin sheets so they survive re-meshing.
+# smooth   surface smoothing in voxels where the default is too rough (generated sheets).
+# joints   joints a soft structure may follow: the bones it attaches to. Default: any joint.
+#          The abdominal wall spans pelvis and rib cage and is not attached to the lumbar spine.
 
 structures:
   # ---------------------------------------------------------------- bones
@@ -156,6 +159,7 @@ structures:
     layer: muscles
     side: paired
     group: abs
+    joints: [pelvis, spine_03, spine_04, spine_05]
     names: {la: Musculus rectus abdominis, en: Rectus abdominis, de: Gerader Bauchmuskel}
     generate: rectus_abdominis
   - id: external_oblique
@@ -163,6 +167,7 @@ structures:
     layer: muscles
     side: paired
     group: obliques
+    joints: [pelvis, spine_03, spine_04, spine_05]
     names: {la: Musculus obliquus externus abdominis, en: External oblique, de: Äußerer schräger Bauchmuskel}
     min_thickness_mm: 5
     parts:
@@ -172,15 +177,19 @@ structures:
     layer: muscles
     side: paired
     group: obliques
+    joints: [pelvis, spine_03, spine_04, spine_05]
     names: {la: Musculus obliquus internus abdominis, en: Internal oblique, de: Innerer schräger Bauchmuskel}
     generate: internal_oblique
+    smooth: 1.6
   - id: transversus_abdominis
     cell: 134
     layer: muscles
     side: paired
     group: deep_core
+    joints: [pelvis, spine_03, spine_04, spine_05]
     names: {la: Musculus transversus abdominis, en: Transversus abdominis, de: Querer Bauchmuskel}
     generate: transversus_abdominis
+    smooth: 1.6
   - id: quadratus_lumborum
     cell: 136
     layer: muscles
@@ -188,6 +197,7 @@ structures:
     group: deep_core
     names: {la: Musculus quadratus lumborum, en: Quadratus lumborum, de: Quadratischer Lendenmuskel}
     generate: quadratus_lumborum
+    smooth: 1.6
   - id: latissimus_dorsi
     cell: 138
     layer: muscles
@@ -195,6 +205,7 @@ structures:
     group: lats
     names: {la: Musculus latissimus dorsi, en: Latissimus dorsi, de: Breiter Rückenmuskel}
     generate: latissimus_dorsi
+    smooth: 1.6
   - id: serratus_anterior
     cell: 140
     layer: muscles
@@ -304,6 +315,7 @@ structures:
       en: Deep spinal muscles (multifidus group)
       de: Tiefe Rückenmuskeln (Multifidus-Gruppe)
     generate: deep_spinal_muscles
+    smooth: 1.6
     parts:
       - {element: FJ1540, name: right semispinalis thoracis}
       - {element: FJ1525, name: thoracic rotator}
@@ -338,6 +350,7 @@ structures:
     layer: connective
     side: midline
     group: connective
+    joints: [pelvis, spine_03, spine_04, spine_05]
     names: {la: Linea alba, en: Linea alba, de: Linea alba}
     min_thickness_mm: 5
     parts:
@@ -349,3 +362,4 @@ structures:
     group: connective
     names: {la: Fascia thoracolumbalis, en: Thoracolumbar fascia, de: Fascia thoracolumbalis}
     generate: thoracolumbar_fascia
+    smooth: 1.6

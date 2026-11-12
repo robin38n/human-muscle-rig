@@ -89,12 +89,21 @@ def edge_stats(F):
 
 
 def vertex_normals(V, F):
-    fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])  # area-weighted
+    """Area-weighted vertex normals, always unit length."""
+    fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
     N = np.zeros_like(V)
     for k in range(3):
         np.add.at(N, F[:, k], fn)
-    length = np.linalg.norm(N, axis=1, keepdims=True)
-    return N / np.where(length > 0, length, 1)
+    length = np.linalg.norm(N, axis=1)
+    # on a paper-thin edge the face normals can cancel out: fall back to one adjacent face
+    lost = length < 1e-12
+    if lost.any():
+        N[F[:, 0]] = np.where(lost[F[:, 0], None], fn, N[F[:, 0]])
+        N[F[:, 1]] = np.where(lost[F[:, 1], None], fn, N[F[:, 1]])
+        N[F[:, 2]] = np.where(lost[F[:, 2], None], fn, N[F[:, 2]])
+        length = np.linalg.norm(N, axis=1)
+    N[length < 1e-12] = (0.0, 1.0, 0.0)
+    return N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
 
 
 def mirror_x(V, F):

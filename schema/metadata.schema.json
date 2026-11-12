@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "human-muscle-rig metadata",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "version", "license", "copyright", "attribution", "units", "axes", "files", "palette", "layers", "structures", "groups", "joints", "dof", "chains", "clips", "poses"],
+  "properties": {
+    "name": {"type": "string"},
+    "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$"},
+    "license": {"const": "CC-BY-4.0"},
+    "copyright": {"type": "string"},
+    "attribution": {"type": "string"},
+    "units": {"const": "metres"},
+    "axes": {"type": "object", "required": ["up", "front", "left"], "additionalProperties": false,
+             "properties": {"up": {"const": "+Y"}, "front": {"const": "+Z"}, "left": {"const": "+X"}}},
+    "files": {"type": "object", "additionalProperties": {"type": "string"}},
+    "palette": {
+      "type": "object", "additionalProperties": false,
+      "required": ["cells", "cellPixels", "rows", "width", "height", "shadeMin", "isolateShadeMin", "uv"],
+      "properties": {
+        "cells": {"type": "integer"}, "cellPixels": {"type": "integer"}, "rows": {"type": "integer"},
+        "width": {"type": "integer"}, "height": {"type": "integer"}, "shadeMin": {"type": "number"}, "isolateShadeMin": {"type": "number"},
+        "uv": {"type": "string"}
+      }
+    },
+    "layers": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "index", "usdPrim", "defaultColor", "cells", "triangles"],
+        "properties": {
+          "id": {"enum": ["muscles", "bones", "connective", "shell"]},
+          "index": {"type": "integer"}, "usdPrim": {"type": "string"},
+          "defaultColor": {"$ref": "#/$defs/rgb"},
+          "cells": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
+          "triangles": {"type": "integer"}
+        }
+      }
+    },
+    "structures": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "base", "cell", "layer", "side", "group", "names", "origin", "fma", "triangles"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"}, "base": {"$ref": "#/$defs/id"},
+          "cell": {"type": "integer", "minimum": 0}, "layer": {"type": "string"},
+          "side": {"enum": ["left", "right", "midline"]}, "mirror": {"$ref": "#/$defs/id"},
+          "group": {"$ref": "#/$defs/id"}, "names": {"$ref": "#/$defs/names3"},
+          "origin": {"enum": ["bodyparts3d", "generated", "mixed"]},
+          "fma": {"type": "array", "items": {"type": "string", "pattern": "^FMA[0-9]+$"}},
+          "triangles": {"type": "integer"}
+        }
+      }
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "names", "structures", "aliases"],
+        "properties": {
+          "id": {"$ref": "#/$defs/id"},
+          "names": {"type": "object", "required": ["en", "de"], "additionalProperties": {"type": "string"}},
+          "structures": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+          "aliases": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}}
+        }
+      }
+    },
+    "joints": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["name", "path", "parent", "position"],
+        "properties": {"name": {"type": "string"}, "path": {"type": "string"}, "parent": {"type": ["string", "null"]},
+                       "position": {"$ref": "#/$defs/vec3"}}
+      }
+    },
+    "dof": {"type": "object", "additionalProperties": {"$ref": "#/$defs/vec3"}},
+    "chains": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
+    "clips": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["name", "duration", "fps", "frames", "loop", "ground", "usdStart", "usdEnd"],
+        "properties": {"name": {"type": "string"}, "duration": {"type": "number"}, "fps": {"type": "integer"},
+                       "frames": {"type": "integer"}, "loop": {"type": "boolean"}, "ground": {"type": "string"},
+                       "usdStart": {"type": "number"}, "usdEnd": {"type": "number"}}
+      }
+    },
+    "poses": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["ground", "rootTranslation", "rotations"],
+        "properties": {"ground": {"type": "string"}, "rootTranslation": {"$ref": "#/$defs/vec3"},
+                       "rotations": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}}}
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "vec3": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+    "rgb": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3},
+    "names3": {"type": "object", "required": ["la", "en", "de"], "additionalProperties": false,
+               "properties": {"la": {"type": "string", "minLength": 1}, "en": {"type": "string", "minLength": 1}, "de": {"type": "string", "minLength": 1}}}
+  }
+}

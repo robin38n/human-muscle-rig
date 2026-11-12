@@ -1,0 +1,159 @@
+"""Write the model as USDZ for RealityKit and AR Quick Look, authored directly with OpenUSD.
+
+Layout: /Figure (Xform, default prim) > Rig (SkelRoot) > Skel (Skeleton) + one Mesh per layer.
+RealityKit exposes one animation per file, so all clips sit on one timeline; the metadata lists
+each clip's time range for slicing. Frame 0 holds the rest pose.
+"""
+
+import os
+import shutil
+import tempfile
+
+import numpy as np
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, UsdSkel, UsdUtils, Vt
+
+from . import export_glb
+from . import model as model_module
+
+LAYER_PRIM = export_glb.LAYER_PRIM
+FPS = 30
+GAP = 1  # empty frames between clips, so trimming one clip never blends into the next
+
+
+def joint_paths(skeleton):
+    """UsdSkel joint tokens: each joint's path from the root joint."""
+    paths = []
+    for j, name in enumerate(skeleton.names):
+        parent = skeleton.parents[j]
+        paths.append(name if parent < 0 else f"{paths[parent]}/{name}")
+    return paths
+
+
+def timeline(clips):
+    """Start frame of every clip on the shared timeline, and the last frame."""
+    starts, frame = [], 1 + GAP
+    for clip in clips:
+        starts.append(frame)
+        frame += len(clip["times"]) + GAP
+    return starts, frame - GAP - 1 if clips else 0
+
+
+def _translate(v):
+    m = Gf.Matrix4d(1.0)
+    m.SetTranslate(Gf.Vec3d(*(float(x) for x in v)))
+    return m
+
+
+def _quats(q):
+    return Vt.QuatfArray([Gf.Quatf(float(w), float(x), float(y), float(z)) for x, y, z, w in q])
+
+
+def _vec3(a):
+    return Vt.Vec3fArray.FromNumpy(np.ascontiguousarray(a, dtype=np.float32))
+
+
+def write(path, m, clips, info):
+    sk = m.skeleton
+    work = tempfile.mkdtemp(prefix="usd-")
+    try:
+        export = os.path.join(work, "model.usdc")
+        with open(os.path.join(work, "palette.png"), "wb") as f:
+            f.write(export_glb.palette_png(model_module.palette_image()))
+        stage = Usd.Stage.CreateNew(export)
+        UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.y)
+        UsdGeom.SetStageMetersPerUnit(stage, 1.0)
+        starts, last = timeline(clips)
+        stage.SetTimeCodesPerSecond(FPS)
+        stage.SetFramesPerSecond(FPS)
+        stage.SetStartTimeCode(0)
+        stage.SetEndTimeCode(last)
+        stage.GetRootLayer().customLayerData = {
+            "name": info["name"],
+            "version": info["version"],
+            "license": info["license"],
+            "copyright": info["copyright"],
+            "attribution": info["attribution"],
+        }
+        stage.GetRootLayer().comment = f"{info['copyright']}. {info['attribution']}"
+
+        figure = UsdGeom.Xform.Define(stage, "/Figure")
+        stage.SetDefaultPrim(figure.GetPrim())
+        Usd.ModelAPI(figure.GetPrim()).SetKind("component")
+        UsdSkel.Root.Define(stage, "/Figure/Rig")
+        joints = joint_paths(sk)
+        skel = UsdSkel.Skeleton.Define(stage, "/Figure/Rig/Skel")
+        skel.CreateJointsAttr(joints)
+        skel.CreateBindTransformsAttr(Vt.Matrix4dArray([_translate(p) for p in sk.positions]))
+        skel.CreateRestTransformsAttr(Vt.Matrix4dArray([_translate(o) for o in sk.offsets]))
+
+        anim = UsdSkel.Animation.Define(stage, "/Figure/Rig/Skel/Clips")
+        anim.CreateJointsAttr(joints)
+        anim.CreateScalesAttr(Vt.Vec3hArray([Gf.Vec3h(1, 1, 1)] * len(joints)))
+        rotations, translations = anim.CreateRotationsAttr(), anim.CreateTranslationsAttr()
+        identity = np.tile([0.0, 0.0, 0.0, 1.0], (len(joints), 1))
+        rotations.Set(_quats(identity), 0)
+        translations.Set(_vec3(sk.offsets), 0)
+        for clip, start in zip(clips, starts):
+            offsets = sk.offsets.copy()
+            offsets[0] += clip["root_translation"]
+            for f in range(len(clip["times"])):
+                rotations.Set(_quats(clip["rotations"][f]), start + f)
+                translations.Set(_vec3(offsets), start + f)
+        UsdSkel.BindingAPI.Apply(skel.GetPrim()).CreateAnimationSourceRel().SetTargets([anim.GetPath()])
+
+        for name, layer in m.layers.items():
+            prim = f"/Figure/Rig/{LAYER_PRIM[name]}"
+            mesh = UsdGeom.Mesh.Define(stage, prim)
+            mesh.CreatePointsAttr(_vec3(layer.V))
+            mesh.CreateFaceVertexCountsAttr(Vt.IntArray.FromNumpy(np.full(len(layer.F), 3, np.int32)))
+            mesh.CreateFaceVertexIndicesAttr(Vt.IntArray.FromNumpy(layer.F.astype(np.int32).reshape(-1)))
+            mesh.CreateNormalsAttr(_vec3(layer.N))
+            mesh.SetNormalsInterpolation(UsdGeom.Tokens.vertex)
+            mesh.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
+            mesh.CreateDoubleSidedAttr(False)
+            mesh.CreateExtentAttr(_vec3(np.stack([layer.V.min(0), layer.V.max(0)])))
+            st = layer.UV.astype(np.float32).copy()
+            st[:, 1] = 1.0 - st[:, 1]  # USD texture coordinates start at the bottom, glTF's at the top
+            UsdGeom.PrimvarsAPI(mesh.GetPrim()).CreatePrimvar(
+                "st", Sdf.ValueTypeNames.TexCoord2fArray, UsdGeom.Tokens.vertex
+            ).Set(Vt.Vec2fArray.FromNumpy(st))
+            binding = UsdSkel.BindingAPI.Apply(mesh.GetPrim())
+            binding.CreateSkeletonRel().SetTargets([skel.GetPath()])
+            binding.CreateJointIndicesPrimvar(False, 4).Set(
+                Vt.IntArray.FromNumpy(layer.joints.astype(np.int32).reshape(-1))
+            )
+            binding.CreateJointWeightsPrimvar(False, 4).Set(
+                Vt.FloatArray.FromNumpy(layer.weights.astype(np.float32).reshape(-1))
+            )
+            binding.CreateGeomBindTransformAttr(Gf.Matrix4d(1.0))
+
+            base = f"/Figure/Materials/{LAYER_PRIM[name]}"
+            material = UsdShade.Material.Define(stage, base)
+            surface = UsdShade.Shader.Define(stage, f"{base}/Surface")
+            surface.CreateIdAttr("UsdPreviewSurface")
+            reader = UsdShade.Shader.Define(stage, f"{base}/TexCoord")
+            reader.CreateIdAttr("UsdPrimvarReader_float2")
+            reader.CreateInput("varname", Sdf.ValueTypeNames.String).Set("st")
+            texture = UsdShade.Shader.Define(stage, f"{base}/Palette")
+            texture.CreateIdAttr("UsdUVTexture")
+            texture.CreateInput("file", Sdf.ValueTypeNames.Asset).Set(Sdf.AssetPath("palette.png"))
+            texture.CreateInput("sourceColorSpace", Sdf.ValueTypeNames.Token).Set("sRGB")
+            texture.CreateInput("wrapS", Sdf.ValueTypeNames.Token).Set("clamp")
+            texture.CreateInput("wrapT", Sdf.ValueTypeNames.Token).Set("clamp")
+            texture.CreateInput("st", Sdf.ValueTypeNames.Float2).ConnectToSource(reader.ConnectableAPI(), "result")
+            surface.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).ConnectToSource(
+                texture.ConnectableAPI(), "rgb"
+            )
+            surface.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.8)
+            surface.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(0.0)
+            material.CreateSurfaceOutput().ConnectToSource(surface.ConnectableAPI(), "surface")
+            UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(material)
+
+        stage.GetRootLayer().Save()
+        packed = os.path.join(work, "model.usdz")
+        if not UsdUtils.CreateNewARKitUsdzPackage(Sdf.AssetPath(export), packed):
+            raise RuntimeError("USDZ packaging failed")
+        shutil.move(packed, path)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return os.path.getsize(path), starts

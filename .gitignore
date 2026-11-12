@@ -11,3 +11,5 @@ spikes/usd-realitykit/rkcheck
 *.egg-info/
 .ruff_cache/
 .pytest_cache/
+viewer/vendor/
+viewer/assets/

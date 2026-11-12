@@ -1,0 +1,121 @@
+// The numbered checks; each returns a CheckResult that ends up in rkcheck.json.
+import Foundation
+import RealityKit
+import simd
+
+struct CheckResult: Encodable {
+    let name: String
+    let ok: Bool
+    let detail: String
+}
+
+@MainActor struct Checker {
+    let scene: FigureScene
+    let meta: Metadata
+    let reference: Reference
+    let mapping: LayerMapping
+
+    func fileLoads() -> CheckResult {
+        let name = "1 file loads, one skeleton, parts/materials == layers, PBR materials"
+        let entities = FigureScene.collect(scene.root)
+        let models = entities.compactMap { $0 as? ModelEntity }.filter { $0.model != nil }
+        guard models.count == 1, let model = scene.rig.model else {
+            return .init(name: name, ok: false, detail: "ModelEntities with a model: \(models.count)")
+        }
+        let parts = model.mesh.contents.models.reduce(0) { $0 + $1.parts.count }
+        let skeletons = model.mesh.contents.skeletons.count
+        let pbr = model.materials.allSatisfy { $0 is PhysicallyBasedMaterial }
+        let want = meta.layers.count
+        let ok = skeletons == 1 && parts == want && model.materials.count == want && pbr
+        return .init(name: name, ok: ok, detail: "models \(models.count), skeletons \(skeletons), parts \(parts), materials \(model.materials.count), layers \(want), allPBR \(pbr)")
+    }
+
+    func jointNames() -> CheckResult {
+        let name = "2 jointNames == metadata.joints[].path"
+        let got = scene.rig.jointNames, want = meta.joints.map(\.path)
+        let leafs = want.map { String($0.split(separator: "/").last ?? "") }
+        let refOK = reference.jointNames == Array(leafs.prefix(reference.jointNames.count))
+        return .init(name: name, ok: got == want && refOK,
+                     detail: "RealityKit \(got.count) joints, metadata \(want.count), reference names match: \(refOK)")
+    }
+
+    func timeline() -> CheckResult {
+        let name = "3 one timeline animation, duration == last clip usdEnd (+-1 frame)"
+        let all = scene.rig.availableAnimations
+        let anims = all.filter { $0.definition is SampledAnimation<JointTransforms> }
+        guard anims.count == 1, let t = anims.first, let last = meta.clips.max(by: { $0.usdEnd < $1.usdEnd }) else {
+            return .init(name: name, ok: false, detail: "joint timelines on rig: \(anims.count) of \(all.count) animations")
+        }
+        let d = t.definition.duration
+        return .init(name: name, ok: abs(d - last.usdEnd) <= 1.0 / Double(last.fps),
+                     detail: "'\(t.name ?? "")' duration \(d) s, last usdEnd \(last.usdEnd) s; rig lists \(all.count) animations (1 joint timeline + \(all.count - 1) group wrappers)")
+    }
+
+    /// Check 4: returns the result plus the worst deviations for the summary.
+    func jointSamples() throws -> CheckResult {
+        let name = "4 joint samples match reference (rotation 1e-3, root translation 1e-4)"
+        var worstRot: Float = 0, worstTr: Float = 0
+        var failures: [String] = []
+        for s in reference.jointSamples {
+            guard let clip = meta.clip(named: s.clip) else { failures.append("unknown clip \(s.clip)"); continue }
+            try scene.pose(clip: clip, time: s.time)
+            let t = scene.rig.jointTransforms
+            guard t.count == s.rotations.count else { failures.append("\(s.clip)@\(s.time): \(t.count) joints"); continue }
+            var rot: Float = 0
+            for (j, r) in s.rotations.enumerated() {
+                var want = simd_quatf(ix: r[0], iy: r[1], iz: r[2], r: r[3])
+                if simd_dot(want.vector, t[j].rotation.vector) < 0 { want = simd_quatf(vector: -want.vector) }
+                rot = max(rot, simd_reduce_max(simd_abs(want.vector - t[j].rotation.vector)))
+            }
+            let tr = simd_reduce_max(simd_abs(t[0].translation - SIMD3<Float>(s.rootTranslation)))
+            worstRot = max(worstRot, rot); worstTr = max(worstTr, tr)
+            if rot > 1e-3 || tr > 1e-4 { failures.append("\(s.clip)@\(s.time): rot \(rot), root \(tr)") }
+        }
+        let detail = "\(reference.jointSamples.count) samples, worst rotation deviation \(worstRot), worst root translation deviation \(worstTr) m"
+        return .init(name: name, ok: failures.isEmpty, detail: failures.isEmpty ? detail : detail + "; FAIL " + failures.joined(separator: "; "))
+    }
+
+    /// Check 5 must run before anything is played.
+    func restPose() -> CheckResult {
+        let name = "5 rest pose: identity joint rotations without animation"
+        let worst = scene.restTransforms.map { simd_reduce_max(simd_abs($0.rotation.vector - simd_quatf(ix: 0, iy: 0, iz: 0, r: 1).vector)) }.max() ?? 0
+        return .init(name: name, ok: worst < 1e-5, detail: "worst deviation from identity \(worst) (\(scene.restTransforms.count) joints)")
+    }
+
+    func paletteSwap() -> CheckResult {
+        let name = "6 palette swap applies to all materials"
+        do {
+            guard var model = scene.rig.model else { throw RKError("no model") }
+            let tex = try Materials.texture(PaletteBuilder.image(meta, highlight: [], highlightColor: [255, 0, 0]))
+            for i in model.materials.indices {
+                guard var m = model.materials[i] as? PhysicallyBasedMaterial else { throw RKError("material \(i) not PBR") }
+                m.baseColor = .init(tint: .white, texture: .init(tex, sampler: Materials.sampler))
+                model.materials[i] = m
+            }
+            let applied = model.materials.allSatisfy { ($0 as? PhysicallyBasedMaterial)?.baseColor.texture != nil }
+            return .init(name: name, ok: applied, detail: "\(model.materials.count) materials now sample the generated \(meta.palette.width)x\(meta.palette.height) texture")
+        } catch {
+            return .init(name: name, ok: false, detail: "\(error)")
+        }
+    }
+
+    /// Fraction of pixels differing from the background, a sanity check that something was drawn.
+    static func coverage(_ px: [UInt8]) -> Double {
+        let bg = FigureScene.background
+        var n = 0
+        for o in stride(from: 0, to: px.count, by: 4) {
+            if abs(Int(px[o]) - Int(bg[0])) > 6 || abs(Int(px[o + 1]) - Int(bg[1])) > 6 || abs(Int(px[o + 2]) - Int(bg[2])) > 6 { n += 1 }
+        }
+        return Double(n) / Double(px.count / 4)
+    }
+
+    /// Fraction of clearly red pixels: proof that highlighted structures are actually visible.
+    static func highlightFraction(_ px: [UInt8]) -> Double {
+        var n = 0
+        for o in stride(from: 0, to: px.count, by: 4) {
+            let r = Int(px[o]), g = Int(px[o + 1]), b = Int(px[o + 2])
+            if r > 90 && r * 10 > g * 17 && r * 10 > b * 17 { n += 1 }
+        }
+        return Double(n) / Double(px.count / 4)
+    }
+}

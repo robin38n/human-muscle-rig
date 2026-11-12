@@ -1,0 +1,94 @@
+// rkcheck <usdz> <metadata.json> <fixtures dir> <output dir>
+import Foundation
+import RealityKit
+
+struct Report: Encodable {
+    struct ShotInfo: Encodable { let name: String; let mode: String; let coverage: Double; let highlight: Double }
+    let os: String
+    let camera: String
+    let layerMapping: String
+    let checks: [CheckResult]
+    let shots: [ShotInfo]
+    let ok: Bool
+}
+
+@main struct RKCheck {
+    @MainActor static func main() {
+        let args = CommandLine.arguments
+        guard args.count == 5 else {
+            print("usage: rkcheck <usdz> <metadata.json> <fixtures dir> <output dir>")
+            exit(64)
+        }
+        do {
+            exit(try run(usdz: args[1], metadataPath: args[2], fixtures: args[3], out: args[4]) ? 0 : 1)
+        } catch {
+            print("rkcheck failed: \(error)")
+            exit(2)
+        }
+    }
+
+    @MainActor static func run(usdz: String, metadataPath: String, fixtures: String, out: String) throws -> Bool {
+        let meta = try loadJSON(Metadata.self, metadataPath)
+        let shots = try loadJSON(Shots.self, fixtures + "/shots.json")
+        let reference = try loadJSON(Reference.self, fixtures + "/reference.json")
+        try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
+
+        let scene = try FigureScene(usdz: usdz, meta: meta, size: shots.size)
+        guard let model = scene.rig.model else { throw RKError("rig has no model") }
+        let mapping = Materials.mapLayers(meta, model: model)
+        let checker = Checker(scene: scene, meta: meta, reference: reference, mapping: mapping)
+
+        // restPose must run before anything plays
+        let restPose = checker.restPose()
+        var checks = [checker.fileLoads(), checker.jointNames(), checker.timeline(), try checker.jointSamples(), restPose]
+        checks.append(checker.paletteSwap())
+
+        let originals = model.materials
+        var shotInfos: [Report.ShotInfo] = []
+        var shotsOK = true
+        var missingHighlight: [String] = []
+        for shot in shots.shots {
+            let px = try render(shot, scene: scene, originals: originals, mapping: mapping, meta: meta, shots: shots)
+            try scene.writePNG(px, to: "\(out)/\(shot.name).png")
+            let cov = Checker.coverage(px)
+            let red = Checker.highlightFraction(px)
+            shotInfos.append(.init(name: shot.name, mode: shot.mode, coverage: cov, highlight: red))
+            shotsOK = shotsOK && cov > 0.02
+            // x-ray shows highlights only faintly, so it is exempt
+            if !shot.highlightCells.isEmpty && shot.mode != "xray" && red < 0.002 { missingHighlight.append(shot.name) }
+        }
+        let minCov = shotInfos.map(\.coverage).min() ?? 0
+        checks.append(.init(name: "7 every shot renders a non-empty image", ok: shotsOK && !shotInfos.isEmpty,
+                            detail: "\(shotInfos.count) shots, min covered fraction \(String(format: "%.3f", minCov))"))
+        checks.append(.init(name: "8 highlighted shots show the highlight colour", ok: missingHighlight.isEmpty,
+                            detail: missingHighlight.isEmpty ? "all highlighted shots contain highlight-coloured pixels"
+                                : "no highlight visible in: \(missingHighlight.joined(separator: ", "))"))
+
+        let ok = checks.allSatisfy(\.ok)
+        let os = ProcessInfo.processInfo.operatingSystemVersionString
+        let report = Report(os: os, camera: "OrthographicCameraComponent (scale = height/2, vertical)",
+                            layerMapping: mapping.method, checks: checks, shots: shotInfos, ok: ok)
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try enc.encode(report).write(to: URL(fileURLWithPath: out + "/rkcheck.json"))
+        printSummary(report)
+        return ok
+    }
+
+    @MainActor static func render(_ shot: Shots.Shot, scene: FigureScene, originals: [any Material], mapping: LayerMapping,
+                                  meta: Metadata, shots: Shots) throws -> [UInt8] {
+        let materials = try Materials.configure(originals: originals, mapping: mapping, meta: meta, shots: shots, shot: shot)
+        scene.rig.model?.materials = materials
+        scene.placeCamera(shot)
+        try scene.pose(clip: shot.clip.flatMap { meta.clip(named: $0) }, time: shot.time)
+        return try scene.renderPixels()
+    }
+
+    static func printSummary(_ r: Report) {
+        print("OS \(r.os)\ncamera: \(r.camera)\nlayer mapping: \(r.layerMapping)\n")
+        for c in r.checks { print("[\(c.ok ? "PASS" : "FAIL")] \(c.name)\n       \(c.detail)") }
+        print("")
+        for s in r.shots { print("  \(s.name) (\(s.mode)): covered \(String(format: "%.1f", s.coverage * 100))%") }
+        print("\n\(r.ok ? "ALL CHECKS PASSED" : "CHECKS FAILED")")
+    }
+}

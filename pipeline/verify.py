@@ -1,0 +1,335 @@
+"""Checks on the built files in dist/. Each check returns (ok, detail); `run` prints a table and fails loudly.
+
+The skinning checks hold independent implementations (OpenUSD's UsdSkel, Blender's glTF importer,
+three.js, RealityKit) to the reference positions in build/verify/reference.json.
+"""
+
+import json
+import shutil
+import struct
+import subprocess
+
+import numpy as np
+
+from . import catalog, pose
+from .build import NAME
+from .paths import BUILD, DIST, ROOT
+
+# limits for a release build; the trunk-only slice sits far below them
+BUDGET = {"triangles": 120_000, "joints": 254, "influences": 4, "draw_calls": 4, "glb_mb": 8.0, "usdz_mb": 12.0}
+STRETCH_LIMIT = (0.35, 2.8)  # a triangle whose area changes beyond this range counts as distorted
+DISTORTED_LIMIT = 0.001  # share of triangles that may be distorted in any frame
+FLIPPED_LIMIT = 0.0002  # share of triangles that may be flipped in any frame
+VOLUME_LIMIT = (0.70, 1.30)  # allowed range of per-structure volume change in a pose
+COMPONENT = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
+WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+
+
+def read_glb(path):
+    """Parse a GLB into (json, accessor reader)."""
+    data = open(path, "rb").read()
+    magic, version, _ = struct.unpack_from("<4sII", data, 0)
+    if magic != b"glTF" or version != 2:
+        raise ValueError("not a glTF 2 binary")
+    json_len = struct.unpack_from("<I", data, 12)[0]
+    gltf = json.loads(data[20 : 20 + json_len])
+    binary = data[20 + json_len + 8 :]
+
+    def accessor(index):
+        a = gltf["accessors"][index]
+        view = gltf["bufferViews"][a["bufferView"]]
+        width = WIDTH[a["type"]]
+        start = view.get("byteOffset", 0) + a.get("byteOffset", 0)
+        array = np.frombuffer(binary, COMPONENT[a["componentType"]], a["count"] * width, start)
+        return array.reshape(a["count"], width) if width > 1 else array
+
+    return gltf, accessor
+
+
+def _metadata():
+    return json.load(open(DIST / f"{NAME}.json", encoding="utf-8"))
+
+
+def _reference():
+    return json.load(open(BUILD / "verify" / "reference.json"))
+
+
+def check_gltf_validator():
+    result = subprocess.run(
+        ["node", "tools/validate-gltf.mjs", str(DIST / f"{NAME}.glb")], cwd=ROOT, capture_output=True, text=True
+    )
+    return result.returncode == 0, result.stdout.strip().splitlines()[0] if result.stdout else result.stderr.strip()
+
+
+def check_glb_structure():
+    meta = _metadata()
+    gltf, accessor = read_glb(DIST / f"{NAME}.glb")
+    problems = []
+    primitives = gltf["meshes"][0]["primitives"]
+    layers = [p["extras"]["layer"] for p in primitives]
+    if layers != [layer["id"] for layer in meta["layers"]]:
+        problems.append(f"primitive layers {layers} differ from the metadata")
+    seen_cells, triangles = set(), 0
+    ranges = {layer["id"]: layer["cells"] for layer in meta["layers"]}
+    for primitive, layer in zip(primitives, layers):
+        weights = accessor(primitive["attributes"]["WEIGHTS_0"])
+        joints = accessor(primitive["attributes"]["JOINTS_0"])
+        uv = accessor(primitive["attributes"]["TEXCOORD_0"])
+        triangles += len(accessor(primitive["indices"])) // 3
+        if np.abs(weights.sum(1) - 1).max() > 1e-5:
+            problems.append(f"{layer}: weights do not sum to 1")
+        if joints.max() >= len(gltf["skins"][0]["joints"]):
+            problems.append(f"{layer}: joint index out of range")
+        if ((weights == 0) & (joints != 0)).any():
+            problems.append(f"{layer}: unused influences must point at joint 0")
+        cells = np.unique(np.floor(uv[:, 0] * meta["palette"]["cells"]).astype(int))
+        lo, hi = ranges[layer]
+        if cells.min() < lo or cells.max() > hi:
+            problems.append(f"{layer}: palette cells outside {lo}-{hi}")
+        if (
+            uv[:, 1].min() < 0.5 / meta["palette"]["rows"] - 1e-6
+            or uv[:, 1].max() > 1 - 0.5 / meta["palette"]["rows"] + 1e-6
+        ):
+            problems.append(f"{layer}: shade coordinate leaves the palette rows")
+        seen_cells |= set(cells.tolist())
+    expected = {s["cell"] for s in meta["structures"]}
+    if seen_cells != expected:
+        problems.append(
+            f"cells in mesh but not metadata {sorted(seen_cells - expected)}, missing {sorted(expected - seen_cells)}"
+        )
+    clip_names = [a["name"] for a in gltf.get("animations", [])]
+    if clip_names != [c["name"] for c in meta["clips"]]:
+        problems.append(f"animations {clip_names} differ from the metadata clips")
+    if [gltf["nodes"][j]["name"] for j in gltf["skins"][0]["joints"]] != [j["name"] for j in meta["joints"]]:
+        problems.append("skin joints differ from the metadata joints")
+    if "copyright" not in gltf["asset"] or "BodyParts3D" not in gltf["asset"]["extras"]["attribution"]:
+        problems.append("attribution missing from the asset block")
+    return not problems, "; ".join(
+        problems
+    ) or f"{len(primitives)} primitives, {triangles} triangles, {len(expected)} cells"
+
+
+def check_budgets():
+    meta = _metadata()
+    gltf, accessor = read_glb(DIST / f"{NAME}.glb")
+    values = {
+        "triangles": sum(layer["triangles"] for layer in meta["layers"]),
+        "joints": len(meta["joints"]),
+        "influences": 4,
+        "draw_calls": len(gltf["meshes"][0]["primitives"]),
+        "glb_mb": (DIST / f"{NAME}.glb").stat().st_size / 1e6,
+        "usdz_mb": (DIST / f"{NAME}.usdz").stat().st_size / 1e6,
+    }
+    over = [f"{k} {values[k]:.4g} > {BUDGET[k]}" for k in BUDGET if values[k] > BUDGET[k]]
+    return not over, "; ".join(over) or ", ".join(f"{k} {values[k]:.4g}/{BUDGET[k]}" for k in BUDGET)
+
+
+def check_usd_checker():
+    tool = shutil.which("usdchecker")
+    if not tool:
+        return None, "usdchecker not installed (macOS only)"
+    result = subprocess.run([tool, "--arkit", str(DIST / f"{NAME}.usdz")], capture_output=True, text=True)
+    return result.returncode == 0 and "Success" in result.stdout, (result.stdout + result.stderr).strip().splitlines()[
+        -1
+    ]
+
+
+def check_usd_skinning():
+    """OpenUSD's own skinning of the USDZ must reproduce the reference positions."""
+    from pxr import Usd, UsdGeom, UsdSkel
+
+    meta, ref = _metadata(), _reference()
+    stage = Usd.Stage.Open(str(DIST / f"{NAME}.usdz"))
+    paths = [j["path"] for j in meta["joints"]]
+    skel_prim = stage.GetPrimAtPath("/Figure/Rig/Skel")
+    if list(UsdSkel.Skeleton(skel_prim).GetJointsAttr().Get()) != paths:
+        return False, "USD joints differ from the metadata"
+    cache = UsdSkel.Cache()
+    root = UsdSkel.Root(stage.GetPrimAtPath("/Figure/Rig"))
+    cache.Populate(root, Usd.PrimDefaultPredicate)
+    skel_query = cache.GetSkelQuery(UsdSkel.Skeleton(skel_prim))
+    clips = {c["name"]: c for c in meta["clips"]}
+    layer_prim = {layer["id"]: layer["usdPrim"] for layer in meta["layers"]}
+    worst = 0.0
+    for sample in ref["vertexSamples"]:
+        time = (clips[sample["clip"]]["usdStart"] + sample["time"]) * stage.GetTimeCodesPerSecond()
+        prim = stage.GetPrimAtPath(layer_prim[sample["layer"]])
+        skinning = cache.GetSkinningQuery(prim)
+        xforms = skel_query.ComputeSkinningTransforms(time)
+        points = UsdGeom.Mesh(prim).GetPointsAttr().Get()
+        skinning.ComputeSkinnedPoints(xforms, points, time)
+        got = np.array(points)[sample["indices"]]
+        worst = max(worst, float(np.linalg.norm(got - np.array(sample["positions"]), axis=1).max()))
+    return worst <= ref["tolerance"], f"max deviation {worst * 1000:.4f} mm over {len(ref['vertexSamples'])} samples"
+
+
+def check_blender_import():
+    """Blender's glTF importer must reproduce the reference positions when it plays the clips."""
+    import bpy
+
+    from . import blender_ops
+
+    ref = _reference()
+    blender_ops.reset_scene()
+    bpy.context.scene.render.fps = pose.FPS
+    bpy.ops.import_scene.gltf(filepath=str(DIST / f"{NAME}.glb"))
+    armature = next(o for o in bpy.context.scene.objects if o.type == "ARMATURE")
+    mesh = next(o for o in bpy.context.scene.objects if o.type == "MESH")
+    gltf, accessor = read_glb(DIST / f"{NAME}.glb")
+    offsets, total = {}, 0
+    for primitive in gltf["meshes"][0]["primitives"]:
+        offsets[primitive["extras"]["layer"]] = total
+        total += len(accessor(primitive["attributes"]["POSITION"]))
+    if len(mesh.data.vertices) != total:
+        return False, f"importer changed the vertex count ({len(mesh.data.vertices)} vs {total})"
+    actions = {a.name: a for a in bpy.data.actions}
+    # the importer also puts every clip on an NLA track; mute them so only the chosen action plays
+    for track in armature.animation_data.nla_tracks:
+        track.mute = True
+    worst = 0.0
+    for sample in ref["vertexSamples"]:
+        action = actions.get(sample["clip"])
+        if action is None:
+            return False, f"no action for clip {sample['clip']} (found {sorted(actions)})"
+        for bone in armature.pose.bones:  # Blender keeps the last pose of bones the next action does not key
+            bone.rotation_quaternion, bone.location = (1, 0, 0, 0), (0, 0, 0)
+        armature.animation_data.action = action
+        armature.animation_data.action_slot = action.slots[0]
+        bpy.context.scene.frame_set(int(round(sample["time"] * pose.FPS)))
+        evaluated = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        co = np.empty(len(evaluated.data.vertices) * 3, np.float32)
+        evaluated.data.vertices.foreach_get("co", co)
+        world = np.array(evaluated.matrix_world)
+        points = co.reshape(-1, 3)[np.array(sample["indices"]) + offsets[sample["layer"]]]
+        points = blender_ops._from_blender(points @ world[:3, :3].T + world[:3, 3])
+        worst = max(worst, float(np.linalg.norm(points - np.array(sample["positions"]), axis=1).max()))
+    return worst <= ref["tolerance"], f"max deviation {worst * 1000:.4f} mm over {len(ref['vertexSamples'])} samples"
+
+
+def check_deformation(m, clips):
+    """Triangle distortion, flips and per-structure volume change in sampled frames of every clip.
+
+    Linear blend skinning always folds a little tissue on the inside of a bend, so the limits are
+    fractions of all triangles rather than zero; a weighting bug exceeds them by orders of magnitude.
+    """
+    from . import meshops
+
+    cell_name = {i.cell: i.id for i in m.instances}
+    worst = {"distorted": (0.0, ""), "flipped": (0.0, ""), "volume": (1.0, "")}
+    for clip in clips:
+        for frame in range(0, len(clip["times"]), 6):
+            matrices = pose.skin_matrices(
+                m.skeleton, pose.world_matrices(m.skeleton, clip["rotations"][frame], clip["root_translation"])
+            )
+            where = f"{clip['name']} frame {frame}"
+            distorted = flipped = total = 0
+            for layer in m.layers.values():
+                V0 = layer.V.astype(np.float64)
+                V1 = pose.skin(V0, layer.joints, layer.weights, matrices)
+                F = layer.F.astype(np.int64)
+                a0, a1 = meshops.face_areas(V0, F), meshops.face_areas(V1, F)
+                ok = a0 > 1e-6  # ignore triangles under 1 mm2: their ratio is noise
+                ratio = a1[ok] / a0[ok]
+                distorted += int(((ratio < STRETCH_LIMIT[0]) | (ratio > STRETCH_LIMIT[1])).sum())
+                total += int(ok.sum())
+                # a triangle that turns against its rest normal (rotated with its dominant joint) has flipped
+                n0 = np.cross(V0[F[:, 1]] - V0[F[:, 0]], V0[F[:, 2]] - V0[F[:, 0]])
+                n1 = np.cross(V1[F[:, 1]] - V1[F[:, 0]], V1[F[:, 2]] - V1[F[:, 0]])
+                R = matrices[layer.joints[F[:, 0], 0], :3, :3]
+                flipped += int((np.einsum("ij,ij->i", np.einsum("nij,nj->ni", R, n0), n1)[ok] < 0).sum())
+                # volume per structure (all meshes are closed, so the signed volume is meaningful)
+                cells = layer.cell[F[:, 0]]
+                vol0 = np.bincount(cells, np.einsum("ij,ij->i", V0[F[:, 0]], np.cross(V0[F[:, 1]], V0[F[:, 2]])))
+                vol1 = np.bincount(cells, np.einsum("ij,ij->i", V1[F[:, 0]], np.cross(V1[F[:, 1]], V1[F[:, 2]])))
+                for cell in np.flatnonzero(vol0):
+                    change = vol1[cell] / vol0[cell]
+                    if abs(np.log(change)) > abs(np.log(worst["volume"][0])):
+                        worst["volume"] = (float(change), f"{cell_name[int(cell)]} in {where}")
+            for key, count in (("distorted", distorted), ("flipped", flipped)):
+                if count / total > worst[key][0]:
+                    worst[key] = (count / total, where)
+    problems = []
+    if worst["distorted"][0] > DISTORTED_LIMIT:
+        problems.append("too many distorted triangles")
+    if worst["flipped"][0] > FLIPPED_LIMIT:
+        problems.append("too many flipped triangles")
+    if not VOLUME_LIMIT[0] <= worst["volume"][0] <= VOLUME_LIMIT[1]:
+        problems.append("volume change out of range")
+    detail = (
+        f"distorted {worst['distorted'][0]:.3%} ({worst['distorted'][1]}), flipped {worst['flipped'][0]:.3%} "
+        f"({worst['flipped'][1]}), worst volume x{worst['volume'][0]:.2f} ({worst['volume'][1]})"
+    )
+    return not problems, "; ".join(problems + [detail])
+
+
+def check_symmetry(m):
+    """Every left structure is the exact mirror image of its right twin: positions and weights."""
+    worst = 0.0
+    for layer in m.layers.values():
+        cells = np.unique(layer.cell)
+        for s in catalog.load():
+            if not s.paired or s.cell not in cells:
+                continue
+            right, left = layer.cell == s.cell, layer.cell == s.cell + 1
+            if right.sum() != left.sum():
+                return False, f"{s.id}: sides differ in vertex count"
+            mirrored = layer.V[left] * np.array([-1, 1, 1], np.float32)
+            worst = max(
+                worst,
+                float(np.abs(mirrored - layer.V[right]).max()),
+                float(np.abs(layer.weights[left] - layer.weights[right]).max()),
+            )
+    return worst < 1e-6, f"max left/right difference {worst:.2e}"
+
+
+def check_external(name, path, summary):
+    """Result of a runtime check that another tool wrote to build/verify/."""
+    if not path.exists():
+        return None, f"not run ({path.relative_to(ROOT)} missing)"
+    data = json.load(open(path))
+    return bool(data.get("ok")), summary(data)
+
+
+def run(m=None, clips=None, log=print):
+    from . import build, model
+
+    if m is None:
+        m = model.build(lambda *_: None)
+        clips = build.sample_clips(m, pose.Motion(m.skeleton))
+    checks = [
+        ("glTF validator", check_gltf_validator),
+        ("GLB structure", check_glb_structure),
+        ("budgets", check_budgets),
+        ("usdchecker --arkit", check_usd_checker),
+        ("OpenUSD skinning", check_usd_skinning),
+        ("Blender import skinning", check_blender_import),
+        ("deformation", lambda: check_deformation(m, clips)),
+        ("left/right symmetry", lambda: check_symmetry(m)),
+        (
+            "three.js skinning",
+            lambda: check_external(
+                "web",
+                BUILD / "verify" / "web-skin-check.json",
+                lambda d: f"max deviation {d['maxDeviation'] * 1000:.4f} mm",
+            ),
+        ),
+        (
+            "RealityKit",
+            lambda: check_external(
+                "rk",
+                BUILD / "verify" / "realitykit" / "rkcheck.json",
+                lambda d: f"{sum(c['ok'] for c in d['checks'])}/{len(d['checks'])} checks passed",
+            ),
+        ),
+    ]
+    results, failed = [], 0
+    for name, check in checks:
+        ok, detail = check()
+        results.append({"name": name, "ok": ok, "detail": detail})
+        failed += ok is False
+        log(f"{'PASS' if ok else 'SKIP' if ok is None else 'FAIL'}  {name:26s} {detail}")
+    (BUILD / "verify").mkdir(parents=True, exist_ok=True)
+    json.dump(results, open(BUILD / "verify" / "report.json", "w"), indent=1)
+    if failed:
+        raise SystemExit(f"{failed} check(s) failed")
+    return results

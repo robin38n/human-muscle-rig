@@ -9,7 +9,7 @@ from . import catalog, geometry, meshops, rig, shade, skin
 LAYER_ORDER = ("muscles", "bones", "connective", "shell")
 # default palette colours, sRGB 0-255
 LAYER_COLOR = {
-    "muscles": (158, 160, 166),
+    "muscles": (150, 152, 158),
     "bones": (232, 226, 205),
     "connective": (214, 219, 228),
     "shell": (176, 178, 184),
@@ -17,6 +17,9 @@ LAYER_COLOR = {
 PALETTE_ROWS = 8  # shade ramp per cell: row 0 darkest
 CELL_PX = 4
 SHADE_MIN = 0.42  # brightness of fully occluded surface
+ISOLATE_SHADE_MIN = 0.72  # shade floor for cells shown alone: their baked occlusion came from hidden neighbours
+AO_GAMMA = 1.8  # contrast of the baked occlusion
+BORDER_STRENGTH = 0.55  # how much the line between two neighbouring structures is darkened
 
 
 @dataclass
@@ -60,8 +63,11 @@ def uv_for(cell, occlusion):
     return np.stack([u, v], axis=1).astype(np.float32)
 
 
-def palette_image(colors=None):
-    """Default palette, (rows, cells * CELL_PX, 4) uint8. `colors` overrides cells: {cell: (r, g, b[, a])}."""
+def palette_image(colors=None, lifted=()):
+    """Default palette, (rows, cells * CELL_PX, 4) uint8.
+
+    `colors` overrides cells: {cell: (r, g, b[, a])}. Cells in `lifted` use the brighter isolate ramp.
+    """
     cells = np.zeros((catalog.PALETTE_CELLS, 4), np.float64)
     cells[:, 3] = 255
     for layer, (lo, hi) in catalog.CELL_RANGES.items():
@@ -71,6 +77,9 @@ def palette_image(colors=None):
     ramp = SHADE_MIN + (1 - SHADE_MIN) * np.arange(PALETTE_ROWS) / (PALETTE_ROWS - 1)
     image = np.repeat(cells[None, :, :], PALETTE_ROWS, axis=0)
     image[..., :3] *= ramp[:, None, None]
+    if len(lifted):
+        lift = ISOLATE_SHADE_MIN + (1 - ISOLATE_SHADE_MIN) * np.arange(PALETTE_ROWS) / (PALETTE_ROWS - 1)
+        image[:, list(lifted), :3] = cells[list(lifted), :3][None] * lift[:, None, None]
     return np.repeat(np.round(image), CELL_PX, axis=1).astype(np.uint8)
 
 
@@ -83,6 +92,7 @@ def build(log=print):
     grid, label, _, part, _, ids = geometry.load_body()
     occupied_all = label > 0
     occupied_bone = part > 0
+    soft_label = np.where(part > 0, 0, label)  # borders between soft-tissue structures only
 
     model = Model(skeleton)
     buckets = {name: [] for name in LAYER_ORDER}
@@ -97,11 +107,16 @@ def build(log=print):
                 N = meshops.vertex_normals(V, F)
                 if s.layer == "bones":
                     W = np.tile(bone_weights[(s.id, key)], (len(V), 1))
-                    ao = shade.occlusion(V, N, occupied_bone, grid)
+                    ao = shade.occlusion(V, N, occupied_bone, grid) ** AO_GAMMA
                 else:
                     W = skin.sample(field_, origin, spacing, V)
-                    ao = shade.occlusion(V, N, occupied_all, grid)
-                joints, weights = skin.top_influences(W)
+                    if s.joints:  # follow only the bones this structure attaches to
+                        allowed = np.isin(np.arange(W.shape[1]), [skeleton.index(j) for j in s.joints])
+                        W = W * allowed
+                        W /= W.sum(axis=1, keepdims=True)
+                    ao = shade.occlusion(V, N, occupied_all, grid) ** AO_GAMMA
+                    ao *= 1 - BORDER_STRENGTH * shade.borders(V, soft_label, grid)
+                joints, weights = skin.top_influences(W, skeleton.parents)
                 buckets[s.layer].append((V, N, F, joints, weights, np.full(len(V), cell, np.uint16), ao))
                 instance.triangles += len(F)
             model.instances.append(instance)

@@ -148,7 +148,9 @@ def extract(body, s):
         occ = np.concatenate([occ, occ[::-1]], axis=0)
         occ = np.pad(occ, ((0, 0), (pad, pad), (pad, pad)), constant_values=False)
         g = voxel.Grid((g.lo[0], g.lo[1] - pad, g.lo[2] - pad), occ.shape, H)
-    V, F = voxel.mesh(voxel.sdf(occ, H, SMOOTH), g, level=SURFACE_OFFSET)
+    # stronger smoothing thins a sheet, so it is meshed a little further out
+    extra = max(s.smooth - SMOOTH, 0) * H * 0.35
+    V, F = voxel.mesh(voxel.sdf(occ, H, max(s.smooth, SMOOTH)), g, level=SURFACE_OFFSET + extra)
     V, F = meshops.drop_debris(V, F, min_area_fraction=0.02)
     target = max(MIN_TRIS[s.layer], int(meshops.area(V, F) / TRI_AREA[s.layer]))
     return blender_ops.decimate(V, F, target)

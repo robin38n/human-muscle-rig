@@ -6,8 +6,10 @@ import time
 
 def main():
     parser = argparse.ArgumentParser(prog="pipeline")
-    parser.add_argument("stage", choices=["fetch", "geometry", "preview", "render"])
-    parser.add_argument("--only", help="comma-separated structure ids to show on the skeleton (preview)")
+    parser.add_argument("stage", choices=["fetch", "geometry", "preview", "render", "build", "verify", "all"])
+    parser.add_argument(
+        "--only", help="preview: comma-separated structure ids to show on the bones; render: shot name prefix"
+    )
     parser.add_argument("--name", default="preview")
     args = parser.parse_args()
     start = time.time()
@@ -27,7 +29,25 @@ def main():
     elif args.stage == "render":
         from . import render
 
-        render.run()
+        render.run(only=args.only)
+    elif args.stage == "build":
+        from . import build
+
+        build.run()
+    elif args.stage == "verify":
+        from . import verify
+
+        verify.run()
+    elif args.stage == "all":
+        from . import build, contact, geometry, pose, render, runtime, verify
+
+        geometry.run()
+        m = build.run()
+        render.run(m=m)
+        runtime.web()
+        runtime.realitykit()
+        contact.run()
+        verify.run(m, build.sample_clips(m, pose.Motion(m.skeleton)))
     print(f"{args.stage} done in {time.time() - start:.1f}s")
 
 
