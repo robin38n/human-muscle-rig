@@ -1,0 +1,87 @@
+"""Small synthetic meshes and models for the tests."""
+
+import numpy as np
+
+from pipeline import model, rig
+
+
+def box(lo, hi):
+    """Closed, outward-oriented box."""
+    (x0, y0, z0), (x1, y1, z1) = lo, hi
+    V = np.array(
+        [
+            [x0, y0, z0],
+            [x1, y0, z0],
+            [x1, y1, z0],
+            [x0, y1, z0],
+            [x0, y0, z1],
+            [x1, y0, z1],
+            [x1, y1, z1],
+            [x0, y1, z1],
+        ],
+        dtype=np.float64,
+    )
+    F = np.array(
+        [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [2, 3, 7], [2, 7, 6], [1, 2, 6], [1, 6, 5],
+         [0, 4, 7], [0, 7, 3]]
+    )  # fmt: skip
+    return V, F
+
+
+def sphere(radius=1.0, rings=24, segments=48, center=(0.0, 0.0, 0.0)):
+    """Closed, outward-oriented UV sphere."""
+    V = [(0.0, radius, 0.0)]
+    for r in range(1, rings):
+        phi = np.pi * r / rings
+        for s in range(segments):
+            theta = 2 * np.pi * s / segments
+            V.append((radius * np.sin(phi) * np.cos(theta), radius * np.cos(phi), radius * np.sin(phi) * np.sin(theta)))
+    V.append((0.0, -radius, 0.0))
+    F = []
+    for s in range(segments):
+        F.append((0, 1 + (s + 1) % segments, 1 + s))
+    for r in range(rings - 2):
+        a, b = 1 + r * segments, 1 + (r + 1) * segments
+        for s in range(segments):
+            n = (s + 1) % segments
+            F += [(a + s, a + n, b + n), (a + s, b + n, b + s)]
+    last, base = len(V) - 1, 1 + (rings - 2) * segments
+    for s in range(segments):
+        F.append((last, base + s, base + (s + 1) % segments))
+    return np.array(V) + np.array(center), np.array(F)
+
+
+def chain_skeleton(n=3, spacing=0.3):
+    """Vertical chain of joints: root at the origin, each child `spacing` above its parent."""
+    names = [f"j{i}" for i in range(n)]
+    positions = np.array([[0.0, i * spacing, 0.0] for i in range(n)])
+    return rig.Skeleton(names, [-1] + list(range(n - 1)), positions, {"flexion": np.array([1.0, 0.0, 0.0])}, {}, {})
+
+
+def tiny_model():
+    """A column skinned to a three-joint chain, in one layer."""
+    sk = chain_skeleton()
+    V, F = box((-0.05, 0.0, -0.05), (0.05, 0.9, 0.05))
+    joints = np.zeros((len(V), 4), np.uint16)
+    weights = np.zeros((len(V), 4), np.float32)
+    joints[:, 0] = np.where(V[:, 1] > 0.5, 2, 0)
+    weights[:, 0] = 1.0
+    N = V / np.linalg.norm(V, axis=1, keepdims=True).clip(1e-9)
+    cell = np.full(len(V), 128, np.uint16)
+    occlusion = np.ones(len(V), np.float32)
+    layer = model.Layer("muscles", V.astype(np.float32), N.astype(np.float32), model.uv_for(cell, occlusion), joints,
+                        weights, F.astype(np.uint32), cell, occlusion)  # fmt: skip
+    return model.Model(sk, {"muscles": layer}, [])
+
+
+def tiny_clip(m, frames=5):
+    q = np.tile([0.0, 0.0, 0.0, 1.0], (frames, len(m.skeleton.names), 1))
+    for f in range(frames):
+        half = np.radians(10.0 * f) / 2
+        q[f, 1] = [np.sin(half), 0.0, 0.0, np.cos(half)]
+    return {"name": "bend", "times": np.arange(frames) / 30, "rotations": q, "root_translation": np.zeros(3),
+            "ground": "standing", "loop": False}  # fmt: skip
+
+
+INFO = {"name": "test-model", "version": "0.0.0", "license": "CC-BY-4.0", "copyright": "nobody",
+        "attribution": "Adapted from BodyParts3D", "files": {}}  # fmt: skip

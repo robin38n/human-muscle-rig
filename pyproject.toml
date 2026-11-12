@@ -1,6 +1,6 @@
 [project]
 name = "human-muscle-rig"
-version = "0.0.0"
+version = "0.1.0a1"
 description = "Build pipeline for an open, rigged human muscle figure for exercise visualization"
 readme = "README.md"
 license = { text = "MIT" }
@@ -33,3 +33,4 @@ ignore = ["B905"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning:skimage.*"]

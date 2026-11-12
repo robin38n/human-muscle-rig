@@ -11,7 +11,7 @@
     "validate:gltf": "node tools/validate-gltf.mjs dist/human-muscle-rig.glb",
     "vendor": "node tools/vendor-three.mjs",
     "viewer:assets": "node tools/viewer-assets.mjs",
-    "viewer": "node tools/serve.mjs 8080",
+    "viewer": "node tools/vendor-three.mjs && node tools/viewer-assets.mjs && node tools/serve.mjs 8080",
     "viewer:shots": "node tools/viewer-shots.mjs",
     "viewer:skin-check": "node tools/viewer-skin-check.mjs"
   },

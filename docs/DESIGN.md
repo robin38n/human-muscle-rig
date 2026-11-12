@@ -1,6 +1,6 @@
-# myofigure — design proposal
+# human-muscle-rig — design
 
-Status: **proposal for review**, 2026-11-12. Nothing is published; git is local only.
+Status: **approved 2026-11-12** (decisions in §2); the vertical slice of §7 is built, its outcome is in §8. Nothing is published; git is local only.
 Evidence for licence statements is in [sources.md](sources.md). "Verified" below means I ran or read it myself in this session; everything else is marked as documented, reported by a research agent, or untested.
 
 ## 1. Proposal in brief
@@ -10,27 +10,29 @@ Evidence for licence statements is in [sources.md](sources.md). "Verified" below
 - **Highlighting:** one palette texture. Each vertex's UV points at its structure's cell; an app recolours, hides or ghosts any muscle by rewriting a few texels. One draw call per layer, no custom shaders, same technique on RealityKit, three.js and Filament.
 - **Formats:** GLB and USDZ, both written by our own exporters from one intermediate model, so skeleton, joint order and animation are identical. USDZ is authored directly with `usd-core`, not exported from Blender (verified end to end in RealityKit, see §3).
 - **Licences:** code MIT, assets CC BY 4.0, one upstream attribution line.
-- **Name:** `myofigure` (free on GitHub, npm, PyPI). "Open Anatomy" is an existing project (openanatomy.org), so I would not keep the working directory's name.
+- **Name:** `human-muscle-rig` (free on GitHub, npm, PyPI). "Open Anatomy" is an existing project (openanatomy.org), so the working directory's name was not kept.
 - **Departures from your starting points:** MakeHuman is not in the main path (CC0, but it has no anatomy); Blender processes and renders but does not export; the abs and lats need a workaround (D1 below).
 
 ![BodyParts3D preview](img/bodyparts3d-preview.jpg)
 *Preview renders of the raw 4.0 source data (headless Blender, pinned `bpy` 5.2.4): front, back with the latissimus dorsi gap, and the skin surface used for the shell. Contains BodyParts3D, © The Database Center for Life Science, CC BY 4.0.*
 
-## 2. Decisions I need from you
+## 2. Decisions
 
-**D1 — the six missing muscles (the one real fork).** Release 4.0 lacks rectus abdominis, latissimus dorsi, internal oblique, transversus abdominis, quadratus lumborum and multifidus. Release 3.0 in the same archive has them, but the README and file headers shipped with 3.0 still say CC BY-SA 2.1 JP; only the database-level licence page says CC BY 4.0 (details in sources.md).
+**D1, the six missing muscles (the one real fork).** Release 4.0 lacks rectus abdominis, latissimus dorsi, internal oblique, transversus abdominis, quadratus lumborum and multifidus. Release 3.0 in the same archive has them, but the README and file headers shipped with 3.0 still say CC BY-SA 2.1 JP; only the database-level licence page says CC BY 4.0 (details in sources.md).
 
 | Option | Result | Cost |
 |---|---|---|
-| **A (recommended)**: build on 4.0, fill the gaps by script, and ask DBCLS about 3.0 in parallel | Assets unambiguously CC BY 4.0 today. "Abs" are carved from the 4.0 external-oblique sheet, which already carries the six-pack relief; lats and the four deep muscles are generated over the underlying structures. If DBCLS confirms, the six are swapped for the real 3.0 meshes. | Procedural lats may look plainer than modelled muscle. Judged in the slice. |
+| **A (chosen)**: build on 4.0, fill the gaps by script, and ask DBCLS about 3.0 in parallel | Assets unambiguously CC BY 4.0 today. "Abs" are carved from the 4.0 external-oblique sheet, which already carries the six-pack relief; lats and the four deep muscles are generated over the underlying structures. If DBCLS confirms, the six are swapped for the real 3.0 meshes. | Generated lats look plainer than modelled muscle. |
 | B: use 3.0 now, relying on the licence page | Complete, self-consistent anatomy immediately. | If DBCLS disagrees: relicense assets as BY-SA or rebase onto 4.0. 3.0 and 4.0 differ everywhere (4.0 is taller, with a moved pelvis and thorax), so mixing is not a simple swap. |
 | C: accept ShareAlike (3.0 or Z-Anatomy) | Complete anatomy, less work. | Every adaptation of the model must be BY-SA. Buys nothing A cannot reach. |
 
-A draft inquiry to DBCLS is in sources.md; it has to come from you.
+The inquiry to DBCLS (draft in sources.md) is still to be sent by the repository owner.
 
-**D2 — name:** `myofigure`, or your choice.
-**D3 — copyright line** for LICENSE and NOTICE: your name, or "myofigure contributors".
-**D4 — minimum iOS version** of your app. The assets need nothing newer than iOS 15 APIs; iOS 18+ adds nicer ones (`AnimationLibraryComponent`, `ModelSortGroupComponent`). This only shapes the integration notes.
+| Decision | Outcome |
+|---|---|
+| D2 name | `human-muscle-rig` |
+| D3 copyright line | Robin Neubauer |
+| D4 minimum iOS | iOS 18 for the integration notes; the assets themselves need nothing newer than iOS 15 APIs |
 
 ## 3. What the research established
 
@@ -48,8 +50,8 @@ A draft inquiry to DBCLS is in sources.md; it has to come from you.
 | Blender's own USD exporter now handles skeletons, but exports one action, takes rest transforms from the current pose, and is not byte-stable between runs; its glTF exporter is not byte-stable either. | reported by a research agent that tested it |
 | Limits to design for: ≤ 4 influences per vertex, ≤ 254 joints (Filament, Scene Viewer), ~100k triangles as the safe phone budget, vertex colours unreliable in RealityKit. | documented |
 
-![RealityKit spike](img/spike-realitykit.png)
-*Offscreen RealityKit renders of the spike file ([spikes/usd-realitykit](../spikes/usd-realitykit)).*
+![Three renderers](img/three-renderers.jpg)
+*The same shots from the pipeline's reference renderer, the GLB in three.js and the USDZ in RealityKit (offscreen). The spike that first proved the USD route became `pipeline/export_usd.py` and `tools/rkcheck`.*
 
 ## 4. Design
 
@@ -89,10 +91,11 @@ Per release `vX.Y.Z`, as GitHub Release assets with `SHA256SUMS`:
 
 | File | Content |
 |---|---|
-| `myofigure.glb` | float32 master: mesh, skeleton, one glTF animation per clip, default palette, licence in `asset.copyright` |
-| `myofigure.meshopt.glb` | quantised and meshopt-compressed build for web and Android |
-| `myofigure.usdz` | same mesh and skeleton, all clips on one timeline |
-| `myofigure.json` | structures (ID, palette cell, layer, side, group, names la/en/de, FMA IDs), groups with aliases for the free-exercise-db and react-native-body-highlighter vocabularies, joints, clip ranges, poses; JSON Schema included |
+| `human-muscle-rig.glb` | float32 master: mesh, skeleton, one glTF animation per clip, default palette, licence in `asset.copyright` |
+| `human-muscle-rig.meshopt.glb` | quantised and meshopt-compressed build for web and Android |
+| `human-muscle-rig.usdz` | same mesh and skeleton, all clips on one timeline |
+| `clips/<clip>.usdz` | one clip each, played on the main figure |
+| `human-muscle-rig.json` | structures (ID, palette cell, layer, side, group, names la/en/de, FMA IDs), groups with aliases for the free-exercise-db and react-native-body-highlighter vocabularies, joints, clip ranges, poses; JSON Schema included |
 | `NOTICE.md` | attribution to reproduce in apps |
 
 SemVer on the contract: major for changed IDs, joint names, rest pose or palette layout; minor for additions; patch for mesh and weight fixes.
@@ -163,6 +166,24 @@ docs/      design, sources, integration notes
 | Hand-authored clips are slow to produce | Text format and baking tool are part of the repo; CC0 mocap retargeting possible later |
 | Upstream archive slow or gone | Checksummed cache, mirror as release asset |
 
-## 7. Next step: vertical slice
+## 7. Vertical slice (scope)
 
-Torso and core only: pelvis, spine and ribcage, with the shoulder girdle and upper arm bones as unposed context; the trunk muscles (abdominal wall, back extensors, lats, serratus, pectorals, trapezius); linea alba and thoracolumbar fascia. All six gap muscles are included so you can judge route A. Clips: crunch and side bend. Output: GLB, USDZ, metadata, viewer, every check in §4.6, and contact sheets from all three renderers. Then I stop for your review.
+Torso and core only: pelvis, spine and ribcage, with the shoulder girdle and upper arm bones as unposed context; the trunk muscles (abdominal wall, back extensors, lats, serratus, pectorals, trapezius); linea alba and thoracolumbar fascia. All six gap muscles are included so you can judge route A. Clips: crunch and side bend. Output: GLB, USDZ, metadata, viewer, every check in §4.6, and contact sheets from all three renderers, followed by a review before the full body.
+
+## 8. Slice outcome (2026-11-12)
+
+What the slice confirmed, changed or left open. Numbers are from `pipeline all`.
+
+| Topic | Outcome |
+|---|---|
+| Size | 57.5k triangles, 3 draw calls, 7 joints. GLB 2.2 MB, meshopt GLB 0.47 MB, USDZ 1.5 MB, clip files 15 to 18 kB. |
+| Skinning | OpenUSD, Blender's glTF importer and three.js reproduce the pipeline's reference positions to 0.001 mm (0.09 mm for the quantised build); RealityKit matches the joint rotations to 1e-7. |
+| Deformation | In the worst frame 0.024 % of triangles are distorted and 0.007 % flipped; abdominal structures lose up to 25 % volume on the inside of a bend, which is what linear blend skinning does. |
+| Reproducibility | A full rebuild gives byte-identical files. |
+| Route A | The carved abs read well. Generated lats and lumbar fascia form a plausible back; the lat's tendon to the humerus is still missing and comes with the shoulder. |
+| Geometry (changed) | Soft tissue is not simplified mesh by mesh but partitioned on one voxel lattice and re-meshed. Neighbours tile without gaps, and generating a missing muscle is a voxel operation. |
+| Skin weights (refined) | The shared field alone tore the belly: six joints contribute there and four influences cannot hold them. Two fixes: structures are limited to the joints they attach to (the abdominal wall follows pelvis and rib cage only), and surplus influences are folded into neighbouring joints of the skeleton instead of being renormalised. |
+| Shading (added) | Besides occlusion, the palette shade bakes a darker line where two muscles meet. |
+| Clips (added) | One USDZ per clip works in RealityKit and is shipped next to the single-timeline file. |
+| RealityKit recipes (found) | Isolate needs a separate opacity mask texture; animations must be played on the rig entity. Both are in `docs/INTEGRATION.md`. |
+| Open | Triangle density: at the slice's density the full body would land near 140k by a rough estimate, above the 120k target. Highlighting a deep muscle inside the x-ray view (today: isolate). No run on a physical phone yet. |
