@@ -1,4 +1,4 @@
-// Shared by the viewer tools: ensure build outputs exist, serve viewer/, open it in headless Chromium.
+// Shared by the viewer tools: build the viewer, serve viewer/dist/, open it in headless Chromium.
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,12 +7,12 @@ import { startServer } from "./serve.mjs";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-// Refresh the vendored three.js and the model copies every time: both are cheap, and stale copies
-// would silently test an old build.
+// Copy the model and build the viewer every time: both are quick, and a stale copy or build would
+// silently test old code.
 function ensureBuilt() {
-  for (const script of ["vendor-three.mjs", "viewer-assets.mjs"]) {
-    execFileSync("node", [join(root, "tools", script)], { stdio: "inherit" });
-  }
+  execFileSync("node", [join(root, "tools", "viewer-assets.mjs")], { stdio: "inherit" });
+  const vite = join(root, "viewer", "node_modules", ".bin", "vite");
+  execFileSync(vite, ["build", "--logLevel", "warn"], { cwd: join(root, "viewer"), stdio: "inherit" });
 }
 
 // WebGL in headless Chromium needs the software (SwiftShader) rasteriser on machines without a usable GPU.
@@ -21,7 +21,7 @@ const CHROMIUM_ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader",
 // Returns { page, errors, close }. `errors` collects page errors and console errors.
 export async function openViewer({ viewport = { width: 1280, height: 800 }, query = "" } = {}) {
   ensureBuilt();
-  const { server, port } = await startServer(0);
+  const { server, port } = await startServer(0, join(root, "viewer", "dist"));
   const browser = await chromium.launch({ args: CHROMIUM_ARGS });
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   const errors = [];

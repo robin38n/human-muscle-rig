@@ -13,7 +13,8 @@ const info = report.info;
 console.log(
   `${path}: ${numErrors} errors, ${numWarnings} warnings, ${numInfos} infos, ${numHints} hints | ` +
     `${info.totalTriangleCount} triangles, ${info.totalVertexCount} vertices, ${info.drawCallCount} draw calls, ` +
-    `${info.animationCount} animations, max influences ${info.maxInfluences}`
+    `${info.animationCount} animations, max influences ${info.maxInfluences}`,
 );
-for (const m of messages) console.log(`  [${["error", "warning", "info", "hint"][m.severity]}] ${m.code} ${m.pointer ?? ""}: ${m.message}`);
+for (const m of messages)
+  console.log(`  [${["error", "warning", "info", "hint"][m.severity]}] ${m.code} ${m.pointer ?? ""}: ${m.message}`);
 process.exit(numErrors + numWarnings > 0 ? 1 : 0);

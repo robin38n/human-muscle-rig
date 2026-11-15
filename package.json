@@ -1,25 +1,28 @@
 {
-  "name": "human-muscle-rig-tools",
+  "name": "human-muscle-rig",
   "private": true,
   "type": "module",
-  "description": "Validation and viewer tooling for human-muscle-rig",
+  "description": "Web viewer and runtime checks for human-muscle-rig",
   "license": "MIT",
   "packageManager": "pnpm@12.18.0",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.12"
   },
   "scripts": {
-    "validate:gltf": "node tools/validate-gltf.mjs dist/human-muscle-rig.glb",
-    "vendor": "node tools/vendor-three.mjs",
-    "viewer:assets": "node tools/viewer-assets.mjs",
-    "viewer": "node tools/vendor-three.mjs && node tools/viewer-assets.mjs && node tools/serve.mjs 8080",
+    "viewer": "node tools/viewer-assets.mjs && pnpm --dir viewer dev",
+    "viewer:build": "node tools/viewer-assets.mjs && pnpm --dir viewer build",
     "viewer:shots": "node tools/viewer-shots.mjs",
-    "viewer:skin-check": "node tools/viewer-skin-check.mjs"
+    "viewer:skin-check": "node tools/viewer-skin-check.mjs",
+    "validate:gltf": "node tools/validate-gltf.mjs dist/human-muscle-rig.glb",
+    "check": "prettier --check viewer tools && pnpm --dir viewer check",
+    "format": "prettier --write viewer tools",
+    "test": "pnpm --dir viewer test"
   },
   "devDependencies": {
     "@gltf-transform/cli": "4.5.1",
     "gltf-validator": "2.0.0-dev.3.10",
     "playwright": "1.65.0",
-    "three": "0.187.0"
+    "prettier": "3.10.1",
+    "prettier-plugin-svelte": "4.1.1"
   }
 }

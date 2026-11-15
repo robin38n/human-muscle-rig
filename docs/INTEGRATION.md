@@ -103,7 +103,7 @@ Deep muscles are hidden under superficial ones in the normal view; x-ray and iso
 
 In isolate and x-ray, paint the chosen cells with `palette.isolateShadeMin` as the shade floor: their baked shading came from neighbours that are now hidden and would be too dark.
 
-**three.js.** The viewer keeps two palette textures: the one above, whose alpha cuts out everything that is not chosen, and a copy with alpha 255 throughout for the veil. Each soft layer gets a second `SkinnedMesh` on the same geometry and skeleton, drawn after a depth-only pass of itself with `transparent: true, opacity: 0.22, depthWrite: false`, so the veil never blends with itself (see `viewer/model.js`).
+**three.js.** The viewer keeps two palette textures: the one above, whose alpha cuts out everything that is not chosen, and a copy with alpha 255 throughout for the veil. Each soft layer gets a second `SkinnedMesh` on the same geometry and skeleton, drawn after a depth-only pass of itself with `transparent: true, opacity: 0.22, depthWrite: false`, so the veil never blends with itself (see `viewer/src/engine/model.ts`).
 
 **RealityKit, isolate.** The cutout needs its own opacity texture. Alpha in the base-colour texture does not work (everything is discarded), and neither does using the palette as the opacity texture:
 

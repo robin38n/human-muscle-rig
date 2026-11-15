@@ -18,6 +18,8 @@ pnpm viewer                         # http://localhost:8080
 uv run pytest
 ```
 
+Viewer work: `pnpm check` (formatting, types), `pnpm test` (unit tests), `pnpm viewer:build` (static site in `viewer/dist/`).
+
 `pipeline all` writes the release files to `dist/` and review material to `build/`:
 
 | Path | Content |
@@ -38,7 +40,7 @@ Single stages: `geometry`, `build`, `render`, `verify`; `preview --only <ids>` r
 - [`catalog/`](catalog) lists every structure: ID, names, group, palette cell and its BodyParts3D source parts.
 - [`rig/`](rig) defines joints, their range of motion, poses, clips and the verification shots as text.
 - [`pipeline/`](pipeline) turns that into the model: bones are simplified, soft tissue is partitioned on a voxel lattice and re-meshed, muscles missing from the source are generated, skin weights are solved as a field through the body, poses are baked with a few rules of their own (arms hang, the shoulder blade glides on the ribs), and GLB and USDZ are written from one model.
-- [`tools/`](tools) and [`viewer/`](viewer) hold the runtime checks and the web viewer.
+- [`tools/`](tools) and [`viewer/`](viewer) hold the runtime checks and the web viewer (Svelte and three.js, built with Vite).
 
 Design and decisions: [docs/DESIGN.md](docs/DESIGN.md). Licence verification: [docs/sources.md](docs/sources.md).
 

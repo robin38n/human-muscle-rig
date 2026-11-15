@@ -60,4 +60,4 @@ The NBDC terms of service (prepared 2025-10-27) prohibit "acts placing excessive
 
 ## Tools (not redistributed with the assets)
 
-Blender (GPL) via the `bpy` module, OpenUSD (`usd-core`), three.js (MIT, vendored in the viewer when it is built), glTF-Validator, glTF-Transform. Tool licences do not affect the licence of the generated assets.
+Blender (GPL) via the `bpy` module, OpenUSD (`usd-core`), three.js and Svelte (MIT, bundled into the viewer build, their notices in its `licenses.md`), glTF-Validator, glTF-Transform. Tool licences do not affect the licence of the generated assets.

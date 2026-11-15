@@ -109,14 +109,14 @@ SemVer on the contract: major for changed IDs, joint names, rest pose or palette
 - Blender does mesh processing and reference renders. It does not export: the GLB writer and the USD writer are ours, which gives byte-reproducible output and one skeleton definition.
 - Source data is fetched by URL with SHA-256 and never committed. The archive serves about 45 kB/s per connection and its terms forbid heavy load, so builds cache locally; I propose mirroring the source zip as a release asset when we publish (CC BY allows it).
 - Names: Latin and English from curated tables cross-checked against Wikidata (CC0) by FMA ID; German curated, since Wikidata covers under half. Individual Terminologia Anatomica terms are public domain (verified).
-- Viewer: static three.js page with no build step, for GitHub Pages: orbit, layer and x-ray toggles, group and muscle highlight, clip playback.
+- Viewer: Svelte for the interface and three.js for the figure, built by Vite into a static page for GitHub Pages: orbit, layer and x-ray toggles, group and muscle highlight, clip playback. pnpm manages the JavaScript side as a workspace.
 
 ```
 catalog/   structures, groups, vocabulary mappings (YAML)
 rig/       joints, poses, clips (YAML)
 pipeline/  Python package, one module per stage
 tools/     RealityKit checker (Swift), validators
-viewer/    static web viewer
+viewer/    web viewer (Svelte, three.js)
 docs/      design, sources, integration notes
 ```
 

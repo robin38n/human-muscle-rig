@@ -1,10 +1,10 @@
-// Tiny static file server for viewer/.  Usage: node tools/serve.mjs [port]   (default 8080)
+// Tiny static file server for the viewer build (viewer/dist/).  Usage: node tools/serve.mjs [port]   (default 8080)
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const defaultRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "viewer");
+const defaultRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "viewer", "dist");
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -41,5 +41,5 @@ export function startServer(port = 0, root = defaultRoot) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { port } = await startServer(Number(process.argv[2] ?? 8080));
-  console.log(`serving viewer/ at http://localhost:${port}/`);
+  console.log(`serving viewer/dist/ at http://localhost:${port}/`);
 }
