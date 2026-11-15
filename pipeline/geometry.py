@@ -99,6 +99,10 @@ def build_body(structures, log=print):
             if s.min_thickness_mm:  # a sheet thinner than a voxel has no voxel centre inside it in places
                 occ |= voxel.surface(V, F, g)
         sl = g.slices_in(grid)
+        if s.min_thickness_mm and (occ & ~inside[sl]).any():
+            # the source lets this sheet leave the skin in places: lay it against the skin there
+            nearest = ndimage.distance_transform_edt(~inside[sl], return_indices=True)[1]
+            occ[tuple(n[occ & ~inside[sl]] for n in nearest)] = True
         occ &= inside[sl]
         if s.min_thickness_mm:
             thin = occ & ~ndimage.binary_dilation(
@@ -108,8 +112,9 @@ def build_body(structures, log=print):
         if s.id in generate.RAW:
             body.raw[s.id] = np.zeros(grid.shape, bool)
             body.raw[s.id][sl] = occ
-        d = voxel.sdf(occ, H, smooth=0)
-        win = (d < GROW[s.layer]) & (d < body.dist[sl]) & inside[sl]
+        cover = s.cover_mm / 1000  # a covering sheet counts as lying that much deeper than it does
+        d = voxel.sdf(occ, H, smooth=0) - cover
+        win = (d < GROW[s.layer] - cover) & (d < body.dist[sl]) & inside[sl]
         body.label[sl][win] = number
         body.dist[sl][win] = d[win]
 

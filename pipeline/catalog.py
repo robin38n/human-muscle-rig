@@ -31,6 +31,7 @@ class Structure:
     generate: str | None = None
     min_thickness_mm: float = 0.0
     smooth: float = 0.0  # extra surface smoothing in voxels (0 = default)
+    cover_mm: float = 0.0  # a sheet lying on its neighbours wins the voxels it shares with them to this depth
     joints: tuple = ()  # joints this structure may follow (empty = any)
     surface: tuple = ()  # connective structures that light up with it in the normal view
     extra: dict = field(default_factory=dict)
@@ -60,6 +61,7 @@ def load(path=CATALOG / "structures.yaml"):
             generate=entry.pop("generate", None),
             min_thickness_mm=entry.pop("min_thickness_mm", 0.0),
             smooth=entry.pop("smooth", 0.0),
+            cover_mm=entry.pop("cover_mm", 0.0),
             joints=tuple(entry.pop("joints", ())),
             surface=tuple(entry.pop("surface", ())),
             extra=entry,

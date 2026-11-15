@@ -10,6 +10,8 @@
 #         Bones keep their parts separate (each is skinned rigidly); soft tissue merges them into one solid.
 # generate  name of a generator in pipeline/generate.py for structures BodyParts3D 4.0 lacks.
 # min_thickness_mm  thicken thin sheets so they survive re-meshing.
+# cover_mm  for a sheet that lies on top of muscles (a fascia): it wins the voxels it shares with them up
+#          to this depth. Without it the muscle shows through wherever the source lets the two overlap.
 # smooth   surface smoothing in voxels where the default is too rough (generated sheets).
 # joints   joints a soft structure may follow: the bones it attaches to. Default: any joint.
 #          The abdominal wall spans pelvis and rib cage and is not attached to the lumbar spine.
@@ -1320,7 +1322,8 @@ structures:
     side: paired
     group: connective
     names: {la: Tractus iliotibialis, en: Iliotibial tract, de: Tractus iliotibialis}
-    min_thickness_mm: 4
+    min_thickness_mm: 6
+    cover_mm: 4
     parts:
       - {element: FJ1423, name: right iliotibial tract}
   - id: calcaneal_tendon
