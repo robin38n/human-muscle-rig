@@ -90,6 +90,12 @@ groups:
   - id: peroneals
     names: {en: Peroneals, de: Wadenbeinmuskeln}
     aliases: {}
+  - id: hand_muscles
+    names: {en: Hand muscles, de: Handmuskeln}
+    aliases: {react-native-body-highlighter: [hands]}
+  - id: foot_muscles
+    names: {en: Foot muscles, de: Fußmuskeln}
+    aliases: {react-native-body-highlighter: [feet]}
   - id: connective
     names: {en: Tendons and fasciae, de: Sehnen und Faszien}
     aliases: {}
@@ -121,5 +127,5 @@ groups:
     names: {en: Foot bones, de: Fußknochen}
     aliases: {}
   - id: shell
-    names: {en: "Head, hands and feet", de: "Kopf, Hände und Füße"}
-    aliases: {react-native-body-highlighter: [head, hands, feet]}
+    names: {en: Head, de: Kopf}
+    aliases: {react-native-body-highlighter: [head]}

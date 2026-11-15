@@ -18,16 +18,12 @@ RAW = ("external_oblique",)
 REGIONS = {
     "trunk": (("hip_bone", "ribs", "scapula", "humerus"), 0.05),
     "head": (("skull", "mandible"), 0.04),
-    "hand": (("hand_bones", "radius"), 0.03),
-    "foot": (("foot_bones", "tibia"), 0.03),
     "knee": (("patella",), 0.08),
 }
 
 # generators run in this order (later ones build on the regions of earlier ones), each in its region
 ORDER = (
     ("head", "head"),
-    ("hand", "hand"),
-    ("foot", "foot"),
     ("rectus_abdominis", "trunk"),
     ("quadratus_lumborum", "trunk"),
     ("deep_spinal_muscles", "trunk"),
@@ -377,21 +373,6 @@ def thoracolumbar_fascia(body, s):
 # Shell: head, hands and feet as plain solids under the skin surface, without anatomical detail.
 
 
-def _axis(mask, body, toward):
-    """Long axis of a bone, pointing to the side on which `toward` (a mask) lies."""
-    points = body.grid.world(np.argwhere(mask)[::7])
-    centre = points.mean(0)
-    axis = np.linalg.svd(points - centre, full_matrices=False)[2][0]
-    target = body.grid.world(np.argwhere(toward)[::7]).mean(0)
-    return axis * np.sign((target - centre) @ axis)
-
-
-def _beyond(body, point, normal, offset):
-    """Voxels on the far side of the plane through `point` (shifted by `offset` along the normal)."""
-    x, y, z = (body.coords(a) for a in range(3))
-    return (x - point[0]) * normal[0] + (y - point[1]) * normal[1] + (z - point[2]) * normal[2] > offset
-
-
 def _connected(region, seed):
     """The connected piece of `region` that contains most of `seed`."""
     labels, _ = ndimage.label(region)
@@ -423,26 +404,6 @@ def head(body, s):
     closed = ndimage.binary_closing(np.pad(body.inside, reach, mode="edge"), voxel.ball(reach))
     region = closed[reach:-reach, reach:-reach, reach:-reach] & (y > cut)
     return _shell(body, s, _connected(region, skull), np.zeros_like(region))
-
-
-def _limb_end(body, s, bones, stem, joint, start, core):
-    """The skin-covered end of a limb beyond a joint: `start` and `core` are distances along the limb axis."""
-    axis = _axis(stem, body, bones)
-    centre = body.grid.world(np.argwhere(joint)).mean(0)
-    region = _connected(body.inside & _beyond(body, centre, axis, start), bones)
-    return _shell(body, s, region, _beyond(body, centre, axis, core))
-
-
-def hand(body, s):
-    """The hand from just above the wrist; tendons running on into the hand end inside it."""
-    wrist = body.bone("hand_bones", "lunate", "scaphoid")
-    return _limb_end(body, s, body.bone("hand_bones"), body.mask("radius"), wrist, -0.012, 0.008)
-
-
-def foot(body, s):
-    """The foot from just above the ankle."""
-    ankle = body.bone("foot_bones", "talus")
-    return _limb_end(body, s, body.bone("foot_bones"), body.mask("tibia"), ankle, -0.035, 0.0)
 
 
 def patellar_ligament(body, s):

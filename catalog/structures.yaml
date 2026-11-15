@@ -3,6 +3,7 @@
 # id      stable identifier. Paired structures become <id>_r and <id>_l.
 # cell    palette cell. Append-only: never renumber or reuse. Paired structures take cell (right) and cell + 1 (left).
 #         Ranges: bones 0-127, muscles 128-383, connective 384-479, shell 480-495.
+#         Cells 481-484 belonged to hand and foot shells that real anatomy replaced; they stay unused.
 # layer   muscles | bones | connective | shell
 # side    paired (sources describe the right side, the left is mirrored) | midline
 # parts   BodyParts3D element files with the concept name each must carry (checked at build time).
@@ -1180,6 +1181,119 @@ structures:
       - {element: FJ2547, name: right coccygeus}
       - {element: FJ2549, name: right iliococcygeus}
       - {element: FJ2550, name: right pubococcygeus}
+  # hand and foot
+  - id: thenar_muscles
+    cell: 310
+    layer: muscles
+    side: paired
+    group: hand_muscles
+    names: {la: Musculi thenaris, en: Thenar muscles, de: Daumenballenmuskeln}
+    parts:
+      - {element: FJ1483, name: right abductor pollicis brevis}
+      - {element: FJ1514, name: superficial head of right flexor pollicis brevis}
+      - {element: FJ1501, name: right opponens pollicis}
+  - id: adductor_pollicis
+    cell: 312
+    layer: muscles
+    side: paired
+    group: hand_muscles
+    names: {la: Musculus adductor pollicis, en: Adductor pollicis, de: Daumenanzieher}
+    parts:
+      - {element: FJ1481, name: oblique head of right adductor pollicis}
+      - {element: FJ1515, name: transverse head of right adductor pollicis}
+  - id: hypothenar_muscles
+    cell: 314
+    layer: muscles
+    side: paired
+    group: hand_muscles
+    names: {la: Musculi hypothenaris, en: Hypothenar muscles, de: Kleinfingerballenmuskeln}
+    parts:
+      - {element: FJ1466, name: abductor digiti minimi of right hand}
+      - {element: FJ1470, name: flexor digiti minimi brevis of right hand}
+      - {element: FJ1482, name: opponens digiti minimi of right hand}
+  - id: interossei_hand
+    cell: 316
+    layer: muscles
+    side: paired
+    group: hand_muscles
+    names: {la: Musculi interossei manus, en: Interossei of the hand, de: Zwischenknochenmuskeln der Hand}
+    parts:
+      - {element: FJ1509, name: set of dorsal interossei of right hand}
+      - {element: FJ1511, name: set of palmar interossei of right hand}
+  - id: lumbricals_hand
+    cell: 318
+    layer: muscles
+    side: paired
+    group: hand_muscles
+    names: {la: Musculi lumbricales manus, en: Lumbricals of the hand, de: Wurmmuskeln der Hand}
+    parts:
+      - {element: FJ1510, name: set of lumbricals of right hand}
+  - id: abductor_hallucis
+    cell: 320
+    layer: muscles
+    side: paired
+    group: foot_muscles
+    names: {la: Musculus abductor hallucis, en: Abductor hallucis, de: Großzehenabspreizer}
+    parts:
+      - {element: FJ1400, name: right abductor hallucis}
+  - id: flexor_digitorum_brevis
+    cell: 322
+    layer: muscles
+    side: paired
+    group: foot_muscles
+    names: {la: Musculus flexor digitorum brevis, en: Flexor digitorum brevis, de: Kurzer Zehenbeuger}
+    parts:
+      - {element: FJ1413, name: right flexor digitorum brevis}
+  - id: little_toe_muscles
+    cell: 324
+    layer: muscles
+    side: paired
+    group: foot_muscles
+    names: {la: Musculi digiti minimi pedis, en: Little-toe muscles, de: Kleinzehenmuskeln}
+    parts:
+      - {element: FJ1390, name: abductor digiti minimi of right foot}
+      - {element: FJ1391, name: flexor digiti minimi brevis of right foot}
+      - {element: FJ1399, name: opponens digiti minimi of right foot}
+  - id: flexor_hallucis_brevis
+    cell: 326
+    layer: muscles
+    side: paired
+    group: foot_muscles
+    names: {la: Musculus flexor hallucis brevis, en: Flexor hallucis brevis, de: Kurzer Großzehenbeuger}
+    parts:
+      - {element: FJ1393, name: lateral head of right flexor hallucis brevis}
+      - {element: FJ1396, name: medial head of right flexor hallucis brevis}
+  - id: adductor_hallucis
+    cell: 328
+    layer: muscles
+    side: paired
+    group: foot_muscles
+    names: {la: Musculus adductor hallucis, en: Adductor hallucis, de: Großzehenanzieher}
+    parts:
+      - {element: FJ1398, name: oblique head of right adductor hallucis}
+      - {element: FJ1445, name: transverse head of right adductor hallucis}
+  - id: extensor_hallucis_brevis
+    cell: 330
+    layer: muscles
+    side: paired
+    group: foot_muscles
+    names: {la: Musculus extensor hallucis brevis, en: Extensor hallucis brevis, de: Kurzer Großzehenstrecker}
+    parts:
+      - {element: FJ1407, name: right extensor hallucis brevis}
+  - id: interossei_foot
+    cell: 332
+    layer: muscles
+    side: paired
+    group: foot_muscles
+    names: {la: Musculi interossei et lumbricales pedis, en: Interossei and lumbricals of the foot, de: Zwischenknochen- und Wurmmuskeln des Fußes}
+    parts:
+      - {element: FJ1383, name: first lumbrical of right foot}
+      - {element: FJ1385, name: second lumbrical of right foot}
+      - {element: FJ1387, name: third lumbrical of right foot}
+      - {element: FJ1389, name: fourth lumbrical of right foot}
+      - {element: FJ1384, name: first plantar interosseous of right foot}
+      - {element: FJ1386, name: second plantar interosseous of right foot}
+      - {element: FJ1388, name: third plantar interosseous of right foot}
 
   # ---------------------------------------------------------------- connective
   - id: linea_alba
@@ -1234,6 +1348,22 @@ structures:
       - {element: FJ2808, name: thyroid cartilage}
       - {element: FJ2440, name: cricoid cartilage}
       - {element: FJ2541, name: trachea}
+  - id: flexor_retinaculum
+    cell: 394
+    layer: connective
+    side: paired
+    group: connective
+    names: {la: Retinaculum musculorum flexorum, en: Flexor retinaculum, de: Karpalband}
+    parts:
+      - {element: FJ1471, name: flexor retinaculum of right wrist}
+  - id: long_plantar_ligament
+    cell: 396
+    layer: connective
+    side: paired
+    group: connective
+    names: {la: Ligamentum plantare longum, en: Long plantar ligament, de: Langes Sohlenband}
+    parts:
+      - {element: FJ1424, name: right long plantar ligament}
 
   # ---------------------------------------------------------------- shell
   - id: head
@@ -1244,19 +1374,3 @@ structures:
     names: {la: Caput, en: Head, de: Kopf}
     generate: head
     smooth: 4.5
-  - id: hand
-    cell: 481
-    layer: shell
-    side: paired
-    group: shell
-    names: {la: Manus, en: Hand, de: Hand}
-    generate: hand
-    smooth: 1.2
-  - id: foot
-    cell: 483
-    layer: shell
-    side: paired
-    group: shell
-    names: {la: Pes, en: Foot, de: Fuß}
-    generate: foot
-    smooth: 1.2

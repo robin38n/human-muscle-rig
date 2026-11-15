@@ -20,7 +20,7 @@ Metres, +Y up, +Z is the figure's front, +X its left. The rest pose is the anato
 
 ## Layers and structures
 
-The mesh has one part per layer, in the order of `layers[].index`: `muscles`, `bones`, `connective` (tendons, fasciae, larynx) and `shell` (head, hands and feet as closed skin, since their muscles are too small to matter here). Each layer has its own material; all materials sample the same palette texture.
+The mesh has one part per layer, in the order of `layers[].index`: `muscles`, `bones`, `connective` (tendons, fasciae, larynx) and `shell` (the head as a closed, featureless form: BodyParts3D 4.0 has no face or chewing muscles). Each layer has its own material; all materials sample the same palette texture.
 
 Every highlightable structure is listed in `structures[]` with a stable `id`, its palette `cell`, `side`, `group` and names in Latin, English and German. Paired structures exist as `<base>_r` and `<base>_l`; `mirror` names the twin.
 

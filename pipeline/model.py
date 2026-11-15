@@ -12,7 +12,7 @@ LAYER_COLOR = {
     "muscles": (150, 152, 158),
     "bones": (232, 226, 205),
     "connective": (214, 219, 228),
-    "shell": (176, 178, 184),
+    "shell": (150, 152, 158),  # the head: same grey as the muscles, so it does not read as a separate layer
 }
 PALETTE_ROWS = 8  # shade ramp per cell: row 0 darkest
 CELL_PX = 4

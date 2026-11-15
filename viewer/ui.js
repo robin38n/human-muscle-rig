@@ -113,7 +113,7 @@ export function buildUi(app) {
     muscles: { en: "Muscles", de: "Muskeln" },
     bones: { en: "Bones", de: "Knochen" },
     connective: { en: "Tendons and fasciae", de: "Sehnen und Faszien" },
-    shell: { en: "Head, hands and feet", de: "Kopf, Hände und Füße" },
+    shell: { en: "Head", de: "Kopf" },
   };
   const groupSections = meta.layers.map((l) => {
     const groups = meta.groups.filter((g) => byId.get(g.structures[0])?.layer === l.id);
