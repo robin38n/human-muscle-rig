@@ -4,6 +4,7 @@
   "type": "module",
   "description": "Validation and viewer tooling for human-muscle-rig",
   "license": "MIT",
+  "packageManager": "pnpm@12.18.0",
   "engines": {
     "node": ">=22"
   },

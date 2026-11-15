@@ -56,7 +56,7 @@ def compress(source, target):
     """Quantised, meshopt-compressed copy of the GLB for web and Android (glTF-Transform, pinned in package.json)."""
     tool = ROOT / "node_modules" / ".bin" / "gltf-transform"
     if not tool.exists():
-        raise RuntimeError("glTF-Transform is missing: run `npm ci` first")
+        raise RuntimeError("glTF-Transform is missing: run `pnpm install` first")
     # 16-bit weights and texture coordinates: 8-bit weights alone move vertices by up to 0.4 mm in a deep bend
     options = ["--quantize-weight", "16", "--quantize-texcoord", "16"]
     subprocess.run([str(tool), "meshopt", str(source), str(target), *options], check=True, capture_output=True)

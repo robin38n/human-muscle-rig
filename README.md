@@ -8,13 +8,13 @@ An open, stylised, rigged 3D muscle figure for exercise visualization, with the 
 
 ## Run it
 
-Needs [uv](https://docs.astral.sh/uv/) and Node 22+. The RealityKit check also needs macOS with Xcode; it is skipped elsewhere.
+Needs [uv](https://docs.astral.sh/uv/), Node 22+ and [pnpm](https://pnpm.io). The RealityKit check also needs macOS with Xcode; it is skipped elsewhere.
 
 ```sh
-uv sync && npm ci && npx playwright install chromium
+uv sync && pnpm install && pnpm exec playwright install chromium
 uv run python -m pipeline fetch     # 143 MB of BodyParts3D source data, checksummed; the server is slow
-uv run python -m pipeline all       # geometry, build, renders, all checks (about 4 minutes)
-npm run viewer                      # http://localhost:8080
+uv run python -m pipeline all       # geometry, build, renders, all checks
+pnpm viewer                         # http://localhost:8080
 uv run pytest
 ```
 
