@@ -24,7 +24,7 @@ One page for looking at the figure and how it moves. Minimal and clearly structu
 ```
 
 - **Toolbar** over the canvas: view mode (the opacity slider appears with X-ray), a layers menu and the language. "Reset view" sits in the corner.
-- **Muscles tab:** groups by body region instead of one long list, a search over English, German and Latin names, and the selected structures as removable chips. Clicking a structure on the figure selects it.
+- **Muscles tab:** groups by body region (`groups[].region`: upper body, core, lower body, whole body) instead of one long list, a search over English, German and Latin names, and the selected structures as removable chips. Clicking a structure on the figure selects it.
 - **Poses tab:** pose cards, `rest` included, and an "Edit pose" switch that shows the handles.
 - **Moves tab:** the clips. Choosing one shows the transport bar.
 - **Transport bar** under the figure whenever a clip is loaded: play/pause, scrub, time, speed, loop. It stays in every tab, so a muscle can be highlighted while the movement plays.
@@ -53,10 +53,9 @@ The panel as of 2026-11-15, and what the proposal changes:
 - The language switch translates only the structure list, and layers show their IDs. → All labels translated.
 - Play looks enabled while it is disabled, and the ▸ arrows are barely visible.
 
-## Open points
+## Open point
 
-- **Body regions:** groups have no region in the metadata. A `region` per group in `catalog/groups.yaml`, exported with the groups, keeps apps and viewer consistent; a table in the viewer would be quicker.
-- **Picking:** read the palette cell under the pointer from a 1 × 1 render target rather than ray casting the skinned mesh on the CPU.
+**Picking:** read the palette cell under the pointer from a 1 × 1 render target rather than ray casting the skinned mesh on the CPU.
 
 ## Where it goes in the code
 
