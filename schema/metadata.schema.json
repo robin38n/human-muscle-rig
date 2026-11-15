@@ -60,10 +60,11 @@
     "groups": {
       "type": "array",
       "items": {
-        "type": "object", "additionalProperties": false, "required": ["id", "names", "structures", "aliases"],
+        "type": "object", "additionalProperties": false, "required": ["id", "names", "region", "structures", "aliases"],
         "properties": {
           "id": {"$ref": "#/$defs/id"},
           "names": {"type": "object", "required": ["en", "de"], "additionalProperties": {"type": "string"}},
+          "region": {"description": "Where on the body the group lies, for sorting lists.", "enum": ["upper_body", "core", "lower_body", "whole_body"]},
           "structures": {"type": "array", "items": {"$ref": "#/$defs/id"}},
           "aliases": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}}
         }

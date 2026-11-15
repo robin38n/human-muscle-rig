@@ -103,6 +103,7 @@ def build(m, clips, starts, info, motion):
             {
                 "id": g["id"],
                 "names": g["names"],
+                "region": g["region"],
                 "structures": [s["id"] for s in structures if s["group"] == g["id"]]
                 + [s["id"] for base in g.get("also", ()) for s in structures if s["base"] == base],
                 "aliases": g.get("aliases") or {},

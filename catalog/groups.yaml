@@ -1,131 +1,174 @@
 # Groups: the vocabulary an app uses to say "highlight the abs".
 # aliases map terms of common exercise datasets onto these groups.
+# region  where on the body the group lies: upper_body | core | lower_body | whole_body. Apps sort their
+#         muscle lists by it.
 # also    structures of other groups that training language counts in as well (gluteus medius is a glute
 #         and a hip abductor). They are listed after the group's own structures.
 
 groups:
   - id: neck
+    region: upper_body
     names: {en: Neck, de: Nacken und Hals}
     aliases: {free-exercise-db: [neck], react-native-body-highlighter: [neck]}
   - id: traps
+    region: upper_body
     names: {en: Traps, de: Trapezmuskel}
     aliases: {free-exercise-db: [traps], react-native-body-highlighter: [trapezius]}
   - id: shoulders
+    region: upper_body
     names: {en: Shoulders, de: Schultern}
     aliases: {free-exercise-db: [shoulders], react-native-body-highlighter: [deltoids]}
   - id: rotator_cuff
+    region: upper_body
     names: {en: Rotator cuff, de: Rotatorenmanschette}
     aliases: {}
   - id: chest
+    region: upper_body
     names: {en: Chest, de: Brust}
     aliases: {free-exercise-db: [chest], react-native-body-highlighter: [chest]}
   - id: serratus
+    region: upper_body
     names: {en: Serratus, de: Sägezahnmuskel}
     aliases: {}
   - id: biceps
+    region: upper_body
     names: {en: Biceps, de: Armbeuger}
     aliases: {free-exercise-db: [biceps], react-native-body-highlighter: [biceps]}
   - id: triceps
+    region: upper_body
     names: {en: Triceps, de: Armstrecker}
     aliases: {free-exercise-db: [triceps], react-native-body-highlighter: [triceps]}
   - id: forearm_flexors
+    region: upper_body
     names: {en: Forearm flexors, de: Unterarmbeuger}
     aliases: {free-exercise-db: [forearms], react-native-body-highlighter: [forearm]}
   - id: forearm_extensors
+    region: upper_body
     names: {en: Forearm extensors, de: Unterarmstrecker}
     aliases: {free-exercise-db: [forearms], react-native-body-highlighter: [forearm]}
   - id: abs
+    region: core
     names: {en: Abs, de: Gerade Bauchmuskeln}
     aliases: {free-exercise-db: [abdominals], react-native-body-highlighter: [abs]}
   - id: obliques
+    region: core
     names: {en: Obliques, de: Schräge Bauchmuskeln}
     aliases: {free-exercise-db: [abdominals], react-native-body-highlighter: [obliques]}
   - id: deep_core
+    region: core
     names: {en: Deep core, de: Tiefe Rumpfmuskulatur}
     aliases: {free-exercise-db: [abdominals]}
   - id: lats
+    region: upper_body
     names: {en: Lats, de: Breiter Rückenmuskel}
     aliases: {free-exercise-db: [lats], react-native-body-highlighter: [upper-back]}
   - id: upper_back
+    region: upper_body
     names: {en: Upper back, de: Oberer Rücken}
     aliases: {free-exercise-db: [middle back], react-native-body-highlighter: [upper-back]}
   - id: lower_back
+    region: core
     names: {en: Lower back, de: Unterer Rücken}
     aliases: {free-exercise-db: [lower back], react-native-body-highlighter: [lower-back]}
   - id: intercostals
+    region: core
     names: {en: Intercostals, de: Zwischenrippenmuskeln}
     aliases: {}
   - id: glutes
+    region: lower_body
     names: {en: Glutes, de: Gesäß}
     aliases: {free-exercise-db: [glutes], react-native-body-highlighter: [gluteal]}
   - id: hip_abductors
+    region: lower_body
     names: {en: Hip abductors, de: Hüftabduktoren}
     aliases: {free-exercise-db: [abductors]}
     also: [gluteus_medius, gluteus_minimus]
   - id: hip_flexors
+    region: lower_body
     names: {en: Hip flexors, de: Hüftbeuger}
     aliases: {}
     also: [rectus_femoris, tensor_fasciae_latae]
   - id: hip_rotators
+    region: lower_body
     names: {en: Deep hip rotators, de: Tiefe Hüftrotatoren}
     aliases: {}
   - id: adductors
+    region: lower_body
     names: {en: Adductors, de: Adduktoren}
     aliases: {free-exercise-db: [adductors], react-native-body-highlighter: [adductors]}
   - id: quads
+    region: lower_body
     names: {en: Quads, de: Oberschenkelvorderseite}
     aliases: {free-exercise-db: [quadriceps], react-native-body-highlighter: [quadriceps]}
   - id: hamstrings
+    region: lower_body
     names: {en: Hamstrings, de: Oberschenkelrückseite}
     aliases: {free-exercise-db: [hamstrings], react-native-body-highlighter: [hamstring]}
   - id: calves
+    region: lower_body
     names: {en: Calves, de: Waden}
     aliases: {free-exercise-db: [calves], react-native-body-highlighter: [calves]}
   - id: deep_calf
+    region: lower_body
     names: {en: Deep calf muscles, de: Tiefe Wadenmuskeln}
     aliases: {}
   - id: shins
+    region: lower_body
     names: {en: Shins, de: Schienbeinmuskeln}
     aliases: {react-native-body-highlighter: [tibialis]}
   - id: peroneals
+    region: lower_body
     names: {en: Peroneals, de: Wadenbeinmuskeln}
     aliases: {}
   - id: hand_muscles
+    region: upper_body
     names: {en: Hand muscles, de: Handmuskeln}
     aliases: {react-native-body-highlighter: [hands]}
   - id: foot_muscles
+    region: lower_body
     names: {en: Foot muscles, de: Fußmuskeln}
     aliases: {react-native-body-highlighter: [feet]}
   - id: connective
+    region: whole_body
     names: {en: Tendons and fasciae, de: Sehnen und Faszien}
     aliases: {}
   - id: head
+    region: upper_body
     names: {en: Skull, de: Schädel}
     aliases: {}
   - id: spine
+    region: core
     names: {en: Spine, de: Wirbelsäule}
     aliases: {}
   - id: ribcage
+    region: core
     names: {en: Rib cage, de: Brustkorb}
     aliases: {}
   - id: shoulder_girdle
+    region: upper_body
     names: {en: Shoulder girdle, de: Schultergürtel}
     aliases: {}
   - id: arm
+    region: upper_body
     names: {en: Arm bones, de: Armknochen}
     aliases: {}
   - id: hand
+    region: upper_body
     names: {en: Hand bones, de: Handknochen}
     aliases: {}
   - id: pelvis
+    region: lower_body
     names: {en: Pelvis, de: Becken}
     aliases: {}
   - id: leg
+    region: lower_body
     names: {en: Leg bones, de: Beinknochen}
     aliases: {}
   - id: foot
+    region: lower_body
     names: {en: Foot bones, de: Fußknochen}
     aliases: {}
   - id: shell
+    region: upper_body
     names: {en: Head, de: Kopf}
     aliases: {react-native-body-highlighter: [head]}

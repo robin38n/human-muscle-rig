@@ -24,7 +24,7 @@ The mesh has one part per layer, in the order of `layers[].index`: `muscles`, `b
 
 Every highlightable structure is listed in `structures[]` with a stable `id`, its palette `cell`, `side`, `group` and names in Latin, English and German. Paired structures exist as `<base>_r` and `<base>_l`; `mirror` names the twin.
 
-`groups[]` collects structures under training terms (`abs`, `lats`, …) and maps terms of free-exercise-db and react-native-body-highlighter onto them. A structure has one `group` of its own, but a group's `structures` list can hold more: gluteus medius is a glute and also listed under `hip_abductors`. Highlight a group by painting every cell in its list.
+`groups[]` collects structures under training terms (`abs`, `lats`, …) and maps terms of free-exercise-db and react-native-body-highlighter onto them. A structure has one `group` of its own, but a group's `structures` list can hold more: gluteus medius is a glute and also listed under `hip_abductors`. Highlight a group by painting every cell in its list. `region` (`upper_body`, `core`, `lower_body`, `whole_body`) is there for sorting a muscle list.
 
 Some muscles lie directly under a fascia and would never show in the normal view: the lumbar erector spinae under the thoracolumbar fascia is the one that matters for training. Such a structure lists that fascia in `surface`. In the normal view, paint the `surface` cells together with the structure, so "lower back" lights up where people expect it. In x-ray and isolate, paint only the structure itself.
 

@@ -215,8 +215,8 @@ Numbers are from `pipeline all` (6 minutes including geometry, 3 from built geom
 | Skin weights (refined) | Tissue within 12 mm of the shoulder blade is fixed to it. The rotator cuff follows only shoulder blade and humerus. Weights are evened out over each structure, which cut the distorted triangles by a third. Left-side weights are exact mirrors. |
 | Poses (added) | `hang` lets a limb hang by gravity and rest against the body, tested against surface points of the posed model. `stand` is the relaxed stance with the palms to the body. |
 | Hands, feet, head (changed) | Planned as smooth shells. Hands and feet are now anatomy from the source, including 12 merged groups of small muscles. The head stays a closed form in the muscle grey: release 4.0 has no face or chewing muscles. |
-| Gaps closed | Larynx and trachea, pelvic floor, patellar ligament (carved out of rectus femoris). Sheets thinner than a voxel are voxelised by their surface. |
-| Open | Squat, push-up and pull-up clips. The iliotibial band has two oval windows that are in the source mesh. Tissue still folds in the armpit and behind the knee in deep bends. No run on a physical phone. |
+| Gaps closed | Larynx and trachea, pelvic floor, patellar ligament (carved out of rectus femoris). Sheets thinner than a voxel are voxelised by their surface. The iliotibial band left the skin surface in two places and was clipped there; it is now laid against the skin and wins the voxels it shares with the muscles beneath. |
+| Open | Squat, push-up and pull-up clips. Tissue still folds in the armpit and behind the knee in deep bends. No run on a physical phone. |
 
 ### Review of the full body (2026-11-15)
 
