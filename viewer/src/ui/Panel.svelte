@@ -17,7 +17,7 @@
     muscles: { en: "Muscles", de: "Muskeln" },
     bones: { en: "Bones", de: "Knochen" },
     connective: { en: "Tendons and fasciae", de: "Sehnen und Faszien" },
-    shell: { en: "Head, hands and feet", de: "Kopf, Hände und Füße" },
+    shell: { en: "Head", de: "Kopf" },
   };
 
   const sections = $derived(groupsByLayer(meta));
