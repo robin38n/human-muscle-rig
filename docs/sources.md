@@ -33,28 +33,9 @@ Saved copy of the licence page HTML: SHA-256 `35e86d5aaa24b3607f096c904c9a72d36c
 - The 4.0 README's "summary" link still points to the BY-SA 2.1 JP deed; the text around it says CC BY 4.0.
 - The original site, lifesciencedb.jp/bp3d, still shows CC BY-SA 2.1 JP and says details follow the archive's licence page. Newer model versions exist only inside that web app (4.3, 5.x); they are not used.
 
-### Open question: release 3.0
+### Release 3.0 is not used
 
-Release 3.0 is a complete écorché and contains six muscles that 4.0 lacks (rectus abdominis, latissimus dorsi, internal oblique, transversus abdominis, quadratus lumborum, multifidus). Its status is ambiguous:
-
-- For CC BY 4.0: the licence page speaks of "this database" without naming a release, and 3.0 sits in the same archive directory tree.
-- Against: `20110915/README_e.html` (dated 2013/04/11) and the 3.0 OBJ headers say CC BY-SA 2.1 JP, the download page lists only 4.0 files, and the archive's terms of service (Article 3.3) tie licence conditions to "the metadata of each data item".
-
-Until DBCLS answers, 3.0 data is not used in anything published.
-
-Draft inquiry (contact form: https://form2.jst.go.jp/s/contact_nbdc):
-
-> Subject: BodyParts3D: does the CC BY 4.0 licence also cover the archived release 3.0?
->
-> Dear DBCLS / NBDC team,
->
-> the Life Science Database Archive licence page for BodyParts3D (https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html, updated 2025/02/27) states that the database is licensed under CC BY 4.0. The archived release 3.0 at https://dbarchive.biosciencedbc.jp/data/bodyparts3d/20110915/ still ships a README and OBJ file headers that say CC BY-SA 2.1 Japan, and the OBJ headers inside isa_BP3D_4.0_obj_99.zip say the same.
->
-> Could you confirm whether CC BY 4.0 applies to all BodyParts3D releases distributed through the archive, including BodyParts3D_3.0_obj_99.zip, or only to release 4.0?
->
-> Background: I am building an open-source 3D anatomy model (code MIT, assets CC BY 4.0, with the attribution you specify) and would like to use a few muscles that exist only in release 3.0, for example rectus abdominis and latissimus dorsi.
->
-> Thank you very much.
+Release 3.0 contains six muscles that 4.0 lacks (rectus abdominis, latissimus dorsi, internal oblique, transversus abdominis, quadratus lumborum, multifidus), but its README (`20110915/README_e.html`, dated 2013/04/11) and its OBJ headers still say CC BY-SA 2.1 JP, and the download page lists only 4.0 files. The model therefore uses release 4.0 only; the pipeline builds the missing muscles itself (decided 2026-11-15). The 3.0 zip in the table above was downloaded to compare the releases and is not an input of the build.
 
 ### Terms of use of the archive
 

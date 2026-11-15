@@ -1,11 +1,11 @@
 # human-muscle-rig — design
 
-Status: **approved 2026-11-12** (decisions in §2); the vertical slice of §7 is built, its outcome is in §8. Nothing is published; git is local only.
+Status: **approved 2026-11-12** (decisions in §2); the vertical slice of §7 and the full body are built, their outcomes are in §8 and §9. Where the build departed from the proposal, §4 states what was built. Nothing is published; git is local only.
 Evidence for licence statements is in [sources.md](sources.md). "Verified" below means I ran or read it myself in this session; everything else is marked as documented, reported by a research agent, or untested.
 
 ## 1. Proposal in brief
 
-- **What:** a grey, stylised male écorché figure. Real, separately modelled muscles, bones and connective tissue, simplified and rigged entirely by script; head, hands and feet replaced by a smooth featureless shell.
+- **What:** a grey, stylised male écorché figure. Real, separately modelled muscles, bones and connective tissue, simplified and rigged entirely by script; the head is a smooth featureless form, because the source has no face muscles.
 - **Source:** BodyParts3D release 4.0 from the official archive, **CC BY 4.0** (verified at source). It is the only permissively licensed whole-body dataset of individual muscles; the open projects that ship rigged muscles all build on Z-Anatomy and are therefore ShareAlike.
 - **Highlighting:** one palette texture. Each vertex's UV points at its structure's cell; an app recolours, hides or ghosts any muscle by rewriting a few texels. One draw call per layer, no custom shaders, same technique on RealityKit, three.js and Filament.
 - **Formats:** GLB and USDZ, both written by our own exporters from one intermediate model, so skeleton, joint order and animation are identical. USDZ is authored directly with `usd-core`, not exported from Blender (verified end to end in RealityKit, see §3).
@@ -22,11 +22,11 @@ Evidence for licence statements is in [sources.md](sources.md). "Verified" below
 
 | Option | Result | Cost |
 |---|---|---|
-| **A (chosen)**: build on 4.0, fill the gaps by script, and ask DBCLS about 3.0 in parallel | Assets unambiguously CC BY 4.0 today. "Abs" are carved from the 4.0 external-oblique sheet, which already carries the six-pack relief; lats and the four deep muscles are generated over the underlying structures. If DBCLS confirms, the six are swapped for the real 3.0 meshes. | Generated lats look plainer than modelled muscle. |
+| **A (chosen)**: build on 4.0 and fill the gaps by script | Assets unambiguously CC BY 4.0 today. "Abs" are carved from the 4.0 external-oblique sheet, which already carries the six-pack relief; lats and the four deep muscles are generated over the underlying structures. | Generated lats look plainer than modelled muscle. |
 | B: use 3.0 now, relying on the licence page | Complete, self-consistent anatomy immediately. | If DBCLS disagrees: relicense assets as BY-SA or rebase onto 4.0. 3.0 and 4.0 differ everywhere (4.0 is taller, with a moved pelvis and thorax), so mixing is not a simple swap. |
 | C: accept ShareAlike (3.0 or Z-Anatomy) | Complete anatomy, less work. | Every adaptation of the model must be BY-SA. Buys nothing A cannot reach. |
 
-The inquiry to DBCLS (draft in sources.md) is still to be sent by the repository owner.
+Release 3.0 stays out for good (decided 2026-11-15): the model uses 4.0 only, and the missing muscles are built by the pipeline.
 
 | Decision | Outcome |
 |---|---|
@@ -64,24 +64,25 @@ One skinned mesh in four layers that share a skeleton. Each layer is one primiti
 | `muscles` | about 75 muscles per side, including training-relevant deep ones (iliopsoas, rotator cuff, piriformis) |
 | `bones` | bones, costal cartilage, intervertebral discs |
 | `connective` | Achilles and patellar tendons, IT band, linea alba, thoracolumbar fascia, main joint ligaments, tendon ends of muscles |
-| `shell` | head, hands, feet: smooth, no facial detail |
+| `shell` | the head: smooth, no facial detail |
 
-- **Structures** are the highlightable units, each with a stable ID such as `rectus_abdominis_l`. Muscles are merged or split to match training vocabulary: deltoid, trapezius and pectoralis major keep their three parts; erector spinae and small deep groups are merged; face, larynx, eye, pelvic floor and hand/foot intrinsics are dropped.
+- **Structures** are the highlightable units, each with a stable ID such as `rectus_abdominis_l`. Muscles are merged or split to match training vocabulary: deltoid, trapezius and pectoralis major keep their three parts; erector spinae, small deep groups and the small muscles of hand and foot are merged; face and eyes are not in the model.
 - **Palette:** 512 cells in a 2048×8 RGBA PNG. U selects the structure. V carries baked ambient occlusion, so muscle separation reads in flat grey without runtime AO and without vertex colours. Alpha per cell hides or ghosts a structure.
 - **Modes:** normal (all opaque); isolate (alpha-test hides everything except chosen structures, e.g. iliopsoas on the skeleton); x-ray (chosen structures solid, all other soft tissue as a translucent veil over opaque bones).
 - **Symmetry:** the left side is the mirrored right side: meshes, weights and IDs.
 
 ### 4.2 Rig and skinning
 
-- About 70 joints: pelvis, 5 spine, 2 neck, head; per side clavicle, scapula, upper arm, forearm, radius (so pronation is anatomically right), hand, fingers, thigh, shin, foot, toes, plus twist joints. Joint centres and axes are computed from the bone meshes and published in the metadata, so apps can pose in anatomical angles.
+- 52 joints: root, pelvis, 5 spine, 2 neck, head; per side collarbone, shoulder blade, upper arm, forearm, radius (so pronation is anatomically right), hand, three finger rows, two thumb joints, thigh, shin, foot, toes; and per side six in-between joints (two each at shoulder and hip, one each at elbow and knee). Joint centres and axes are computed from the bone meshes and published in the metadata, so apps can pose in anatomical angles.
 - Bones stay rigid: each follows one joint. Vertebrae and ribs follow a smooth blend along the spine.
-- Twist joints are driven by the pipeline at bake time; their formulas are in the metadata for apps that pose procedurally.
-- Soft tissue gets weights from one volumetric field diffused from the bone meshes through the body, restricted per structure to the joints it anatomically spans. One shared field means neighbours move together instead of interpenetrating. Linear blend skinning with 4 influences only, the common denominator of all target runtimes.
-- Rest pose: BodyParts3D's anatomical position with the ankles normalised so the feet are flat. Y up, +Z forward, metres, origin on the floor.
+- In-between joints take a share of their joint's rotation and carry the tissue round it, so a large bend happens in stages. The shoulder blade's joint lies inside the chest, so the blade glides over the ribs when it turns, and the collarbone follows it. These rules are applied when poses are baked; they are in the metadata for apps that pose by hand.
+- Soft tissue gets weights from one volumetric field diffused from the bone meshes through the body, restricted for some structures to the joints they attach to and evened out over each structure. One shared field means neighbours move together instead of interpenetrating. Linear blend skinning with 4 influences only, the common denominator of all target runtimes.
+- Range of motion per rotation is kept apart from the rig (`rig/limits.yaml`) and exported with the joints.
+- Rest pose: BodyParts3D's anatomical position. Y up, +Z forward, metres. Every pose carries the root translation that sets it on the floor.
 
 ### 4.3 Animation
 
-Poses and clips are text files: anatomical joint angles, keyframes, easing. The pipeline bakes them at 30 fps, applies the shoulder rhythm and spine distribution, and places the root so the lowest contact points touch the floor. No mocap in v1: the common libraries are not redistributable (Mixamo) or non-commercial (AMASS); permissive sets can be retargeted later.
+Poses and clips are text files: anatomical joint angles, keyframes, easing. The pipeline bakes them at 30 fps, applies the shoulder rhythm, lets limbs hang where a pose says so (by gravity, resting against the body), and places the root so the lowest point touches the floor. No mocap in v1: the common libraries are not redistributable (Mixamo) or non-commercial (AMASS); permissive sets can be retargeted later.
 
 Test set: crunch and side bend (slice); then jumping jack, squat, push-up, pull-up; static front split, side split, pancake, deep lunge, handstand, planche, human flag.
 
@@ -159,8 +160,7 @@ docs/      design, sources, integration notes
 | Risk | Mitigation |
 |---|---|
 | Separately skinned muscles deform badly in extreme poses (overhead shoulder, splits) | Shared volumetric weights, twist joints, scripted shoulder rhythm, automatic deformation metrics. Fallbacks: weights transferred from the MakeHuman rig, per-muscle origin/insertion weighting, corrective blend shapes. Shoulder is the first target after the slice. |
-| Procedural lats look wrong | Shown in the slice from several angles; D1 upgrade path to real 3.0 meshes |
-| 3.0 licence stays unanswered | Option A does not depend on the answer |
+| Procedural lats look wrong | Shown in the slice from several angles; accepted in the slice review |
 | ~120k triangles not enough for ~150 muscles plus bones | Measured in the slice; the owner accepts more (review of 2026-11-12) |
 | Palette behaviour on a physical iPhone (sampler, mipmaps) untested | 4-px cells are exact under bilinear filtering; on-device check in your app before release |
 | Hand-authored clips are slow to produce | Text format and baking tool are part of the repo; CC0 mocap retargeting possible later |
@@ -171,6 +171,8 @@ docs/      design, sources, integration notes
 Torso and core only: pelvis, spine and ribcage, with the shoulder girdle and upper arm bones as unposed context; the trunk muscles (abdominal wall, back extensors, lats, serratus, pectorals, trapezius); linea alba and thoracolumbar fascia. All six gap muscles are included so you can judge route A. Clips: crunch and side bend. Output: GLB, USDZ, metadata, viewer, every check in §4.6, and contact sheets from all three renderers, followed by a review before the full body.
 
 ## 8. Slice outcome (2026-11-12)
+
+![The trunk slice in the web viewer](img/slice.jpg)
 
 What the slice confirmed, changed or left open. Numbers are from `pipeline all`.
 
@@ -197,3 +199,30 @@ What the slice confirmed, changed or left open. Numbers are from `pipeline all`.
 | Latissimus lay over teres major | Wrong. The sheet now ends below teres major, and a band winds round its lower border to the front of the humerus: the tendon that was missing. |
 | Thoracolumbar fascia looked like a lower-back muscle | It is the fascia, correctly labelled; the lower-back muscles lie under it, so highlighting them showed nothing. Structures can now name a `surface` that lights up with them in the normal view; erector spinae names the fascia. |
 | Generated lats, triangle budget | Accepted by the owner: route A stays, and the 120k triangle target is not binding. |
+
+## 9. Full-body outcome (2026-11-15)
+
+Numbers are from `pipeline all` (6 minutes including geometry, 3 from built geometry).
+
+| Topic | Outcome |
+|---|---|
+| Size | 257 structures, 166k triangles, 4 draw calls, 52 joints. GLB 6.6 MB, meshopt GLB 1.3 MB, USDZ 4.5 MB, clip files 41 to 110 kB. |
+| Checks | 13 of 13 pass. Skinning: OpenUSD, Blender's glTF importer and three.js reproduce the reference positions to 0.001 mm (0.16 mm for the quantised build); RealityKit passes its 9 checks. 42 shots agree in the three renderers. |
+| Deformation | Worst clip frame: 0.5 % of triangles distorted, 0.3 % flipped. Worst pose (pancake): 1.0 % and 1.0 %. Single structures lose up to two thirds of their volume in the deepest bends (pectineus in the front split, popliteus behind a bent knee). |
+| Range of motion | At the ends of the ranges in `rig/limits.yaml`, at most 15 % of the triangles between a joint and the rest of the body are distorted and 19 % flipped (arm straight overhead). The mesh degrades gradually; no rotation has a point where it breaks. |
+| Budgets (changed) | The 120k triangle target was given up with the owner's consent; the check allows 180k. 52 joints instead of the planned 70: twist joints turned out unnecessary, in-between joints replaced them. |
+| Shoulder (changed) | A shoulder blade turning about its joint with the collarbone swung up to 11 cm off the ribs with the arms overhead. Its joint is now a point inside the chest, behind the part of the blade that lies on the ribs; the collarbone has no rotations and follows the acromion (about 1 cm of error in its length at full elevation). |
+| Skin weights (refined) | Tissue within 12 mm of the shoulder blade is fixed to it. The rotator cuff follows only shoulder blade and humerus. Weights are evened out over each structure, which cut the distorted triangles by a third. Left-side weights are exact mirrors. |
+| Poses (added) | `hang` lets a limb hang by gravity and rest against the body, tested against surface points of the posed model. `stand` is the relaxed stance with the palms to the body. |
+| Hands, feet, head (changed) | Planned as smooth shells. Hands and feet are now anatomy from the source, including 12 merged groups of small muscles. The head stays a closed form in the muscle grey: release 4.0 has no face or chewing muscles. |
+| Gaps closed | Larynx and trachea, pelvic floor, patellar ligament (carved out of rectus femoris). Sheets thinner than a voxel are voxelised by their surface. |
+| Open | Squat, push-up and pull-up clips. The iliotibial band has two oval windows that are in the source mesh. Tissue still folds in the armpit and behind the knee in deep bends. No run on a physical phone. |
+
+### Review of the full body (2026-11-15)
+
+| Note | Outcome |
+|---|---|
+| Standing poses held the palms forward | That is the anatomical position the rig is bound in. Standing poses now build on `stand`: forearms turned, palms to the body. |
+| In the side bend an arm went into the body | Arms followed the trunk rigidly. They now hang, and the arm on the stretched side rests against the flank. |
+| Shoulder blade looked wrong with the arms overhead | See "Shoulder" above. |
+| Head, hands and feet looked like another model laid over the figure | They were skin shells. Hands and feet became anatomy; the head took the muscle grey. |

@@ -2,9 +2,9 @@
 
 An open, stylised, rigged 3D muscle figure for exercise visualization, with the script pipeline that builds it. Any muscle or muscle group can be highlighted at runtime, bones and tendons show through an x-ray mode, and the same model ships as glTF (web, Android) and USDZ (RealityKit).
 
-![The slice in the web viewer](docs/img/slice.jpg)
+![Relaxed stance, highlighted back, deep lunge, handstand, x-ray](docs/img/figure.jpg)
 
-**Status: vertical slice.** The trunk is built end to end (58 structures, crunch and side-bend clips, all exports and checks). Limbs, head, hands and feet come next. Nothing is released yet.
+**Status: full body, not released.** 257 highlightable structures on 52 joints: muscles down to the small ones of hand and foot, bones, tendons and fasciae. Three clips (crunch, side bend, jumping jack) and 15 poses up to handstand, planche and the splits. All exports and checks pass. Still to come: squat, push-up and pull-up clips, and a run on a physical phone.
 
 ## Run it
 
@@ -36,8 +36,8 @@ Single stages: `geometry`, `build`, `render`, `verify`; `preview --only <ids>` r
 ## How it is built
 
 - [`catalog/`](catalog) lists every structure: ID, names, group, palette cell and its BodyParts3D source parts.
-- [`rig/`](rig) defines joints, poses, clips and the verification shots as text.
-- [`pipeline/`](pipeline) turns that into the model: bones are simplified, soft tissue is partitioned on a voxel lattice and re-meshed, muscles missing from the source are generated, skin weights are solved as a field through the body, and GLB and USDZ are written from one model.
+- [`rig/`](rig) defines joints, their range of motion, poses, clips and the verification shots as text.
+- [`pipeline/`](pipeline) turns that into the model: bones are simplified, soft tissue is partitioned on a voxel lattice and re-meshed, muscles missing from the source are generated, skin weights are solved as a field through the body, poses are baked with a few rules of their own (arms hang, the shoulder blade glides on the ribs), and GLB and USDZ are written from one model.
 - [`tools/`](tools) and [`viewer/`](viewer) hold the runtime checks and the web viewer.
 
 Design and decisions: [docs/DESIGN.md](docs/DESIGN.md). Licence verification: [docs/sources.md](docs/sources.md).
