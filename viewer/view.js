@@ -25,8 +25,8 @@ export function createView(canvas, scene) {
   controls.enableDamping = false;
   controls.addEventListener("change", () => (state.dirty = true));
 
-  persp.position.set(0.5, 1.2, 2.2);
-  controls.target.set(0, 1.05, 0.1);
+  persp.position.set(1.0, 1.25, 3.5);
+  controls.target.set(0, 0.88, 0);
   controls.update();
 
   // Key light follows the camera so every side of the figure is lit.

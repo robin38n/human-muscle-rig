@@ -35,7 +35,7 @@ async function init() {
 
   const app = {
     meta, mode: "normal", opacity: 0.22, highlight: new Set(),
-    clip: null, time: 0, playing: false,
+    clip: null, time: 0, playing: false, pose: null,
   };
   let ui = null;
   const dirty = () => (view.state.dirty = true);
@@ -62,10 +62,13 @@ async function init() {
     repaint();
     ui?.syncMode(mode);
   }
-  function applyPose(clip, time) {
+  // A clip at a time, a static pose of the metadata by name, or the rest pose.
+  function applyPose(clip, time, pose = null) {
+    if (pose && !meta.poses[pose]) throw new Error(`unknown pose ${pose}`);
     app.clip = clip;
     app.time = time;
-    setPose(model, clip, time);
+    app.pose = clip ? null : pose;
+    setPose(model, clip, time, app.pose && meta.poses[app.pose]);
     ui?.refreshPlayback(app);
     dirty();
   }
@@ -91,6 +94,10 @@ async function init() {
     selectClip(clip) {
       app.playing = clip !== null;
       applyPose(clip, 0);
+    },
+    selectPose(pose) {
+      app.playing = false;
+      applyPose(null, 0, pose);
     },
     togglePlay() {
       app.playing = !app.playing;
@@ -124,9 +131,9 @@ async function init() {
     setMode: applyMode,
     setHighlight,
     setLayers: app.setLayers,
-    setPose({ clip, time = 0 }) {
+    setPose({ clip, time = 0, pose }) {
       app.playing = false;
-      applyPose(clip ?? null, time);
+      applyPose(clip ?? null, time, pose ?? null);
     },
     setView: view.setView,
     render: view.render,

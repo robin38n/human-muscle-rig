@@ -38,10 +38,18 @@ export function buildUi(app) {
   const play = el("button", { textContent: "Play" });
   const scrub = el("input", { type: "range", min: 0, max: 1, step: 0.01, value: 0 });
   const timeLabel = el("span", { id: "time" });
+  const label = (id) => id.replaceAll("_", " ");
   const clipButtons = [["rest", null], ...meta.clips.map((c) => [c.name, c.name])].map(([text, clip]) => {
-    const b = el("button", { textContent: text.replace("_", " ") });
+    const b = el("button", { textContent: label(text) });
     b.dataset.clip = clip ?? "";
     b.addEventListener("click", () => app.selectClip(clip));
+    return b;
+  });
+  // Static poses of the metadata; `rest` already has its button above.
+  const poseButtons = Object.keys(meta.poses).filter((name) => name !== "rest").map((name) => {
+    const b = el("button", { textContent: label(name) });
+    b.dataset.pose = name;
+    b.addEventListener("click", () => app.selectPose(name));
     return b;
   });
   play.addEventListener("click", () => app.togglePlay());
@@ -100,17 +108,32 @@ export function buildUi(app) {
   const clearBtn = el("button", { textContent: "Clear" });
   clearBtn.addEventListener("click", () => app.setHighlight([]));
 
+  // Groups under a heading per layer, in the order of the metadata.
+  const LAYER_TITLE = {
+    muscles: { en: "Muscles", de: "Muskeln" },
+    bones: { en: "Bones", de: "Knochen" },
+    connective: { en: "Tendons and fasciae", de: "Sehnen und Faszien" },
+    shell: { en: "Head, hands and feet", de: "Kopf, Hände und Füße" },
+  };
+  const groupSections = meta.layers.map((l) => {
+    const groups = meta.groups.filter((g) => byId.get(g.structures[0])?.layer === l.id);
+    const title = el("h3");
+    langRefreshers.push(() => (title.textContent = LAYER_TITLE[l.id]?.[lang] ?? l.id));
+    return groups.length ? el("div", {}, title, ...groups.map(groupView)) : "";
+  });
+
   panel.append(
     section("Layers", ...layerBoxes),
     section("Mode", ...modes, opacityRow),
     section(
-      "Pose",
+      "Clips",
       el("div", { className: "row" }, ...clipButtons),
       el("div", { className: "row" }, play, scrub, timeLabel),
     ),
+    section("Poses", el("div", { className: "row" }, ...poseButtons)),
     el("section", {},
-      el("div", { className: "row head" }, el("h2", { textContent: "Muscle groups" }), el("div", {}, ...langButtons, clearBtn)),
-      ...meta.groups.map(groupView),
+      el("div", { className: "row head" }, el("h2", { textContent: "Highlight" }), el("div", {}, ...langButtons, clearBtn)),
+      ...groupSections,
     ),
   );
   langRefreshers.forEach((f) => f());
@@ -120,14 +143,15 @@ export function buildUi(app) {
 
   return {
     refreshHighlight: () => highlightRefreshers.forEach((f) => f()),
-    refreshPlayback({ clip, time, playing }) {
+    refreshPlayback({ clip, time, playing, pose }) {
       const dur = clip ? meta.clips.find((c) => c.name === clip).duration : 0;
       play.textContent = playing ? "Pause" : "Play";
       play.disabled = scrub.disabled = !clip;
       scrub.max = dur || 1;
       scrub.value = time;
       timeLabel.textContent = clip ? `${time.toFixed(2)} / ${dur.toFixed(1)} s` : "";
-      clipButtons.forEach((b) => b.classList.toggle("on", b.dataset.clip === (clip ?? "")));
+      clipButtons.forEach((b) => b.classList.toggle("on", !pose && b.dataset.clip === (clip ?? "")));
+      poseButtons.forEach((b) => b.classList.toggle("on", b.dataset.pose === pose));
     },
     syncMode(mode) {
       modes.forEach((l) => (l.firstChild.checked = l.firstChild.value === mode));

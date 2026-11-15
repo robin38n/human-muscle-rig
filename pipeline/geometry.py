@@ -96,6 +96,8 @@ def build_body(structures, log=print):
         occ = np.zeros(g.shape, bool)
         for V, F in meshes:
             occ |= voxel.voxelize(V, F, g)
+            if s.min_thickness_mm:  # a sheet thinner than a voxel has no voxel centre inside it in places
+                occ |= voxel.surface(V, F, g)
         sl = g.slices_in(grid)
         occ &= inside[sl]
         if s.min_thickness_mm:

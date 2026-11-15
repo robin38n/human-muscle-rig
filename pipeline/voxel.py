@@ -116,6 +116,24 @@ def voxelize(V, F, grid, chunk=4_000_000):
     return np.cumsum(acc, axis=2)[:, :, :nz] > 0
 
 
+def surface(V, F, grid):
+    """Voxels that the surface of a mesh passes through, from points sampled closer than a voxel apart."""
+    P = grid.index(V)
+    tri = P[F]
+    longest = np.max(np.linalg.norm(tri - np.roll(tri, 1, axis=1), axis=2), axis=1)
+    out = np.zeros(grid.shape, bool)
+    steps = np.maximum(np.ceil(longest / 0.6).astype(int), 1)
+    for k in np.unique(steps):
+        a, b = np.meshgrid(np.arange(k + 1), np.arange(k + 1), indexing="ij")
+        keep = a + b <= k
+        w = np.stack([a[keep], b[keep], k - a[keep] - b[keep]], axis=1) / k  # barycentric sample grid
+        points = np.einsum("sc,tcd->tsd", w, tri[steps == k]).reshape(-1, 3)
+        index = np.round(points).astype(int)
+        index = index[((index >= 0) & (index < grid.shape)).all(axis=1)]
+        out[tuple(index.T)] = True
+    return out
+
+
 def sdf(occ, h, smooth=0.8):
     """Signed distance (positive outside) from an occupancy grid, lightly smoothed."""
     outside = ndimage.distance_transform_edt(~occ) - 0.5

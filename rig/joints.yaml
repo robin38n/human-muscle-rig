@@ -215,6 +215,11 @@ binding:
     foot_bones: foot
     "foot_bones/[PMD]P[1-5]": toes
 
+  # bones that take the tissue lying on them along as if it were part of them, up to this many metres
+  # from the bone. The shoulder blade glides over the ribs together with the muscles on both its faces.
+  reach:
+    scapula: 0.012
+
 # Movements the pose sampler adds by itself.
 drivers:
   # Shoulder rhythm: when the arm rises more than `from` degrees from the trunk, shoulder blade and

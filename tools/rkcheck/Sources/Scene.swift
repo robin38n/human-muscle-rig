@@ -4,6 +4,7 @@ import Foundation
 import ImageIO
 import Metal
 import RealityKit
+import simd
 import UniformTypeIdentifiers
 
 struct RKError: Error, CustomStringConvertible {
@@ -115,6 +116,18 @@ struct RKError: Error, CustomStringConvertible {
         rig.jointTransforms = restTransforms
         guard let clip else { return }
         try play(try slice(clip), time: time)
+    }
+
+    /// Leaves the rig in a static pose of the metadata, set directly on the joints.
+    func pose(named name: String) throws {
+        guard let target = meta.poses[name] else { throw RKError("unknown pose \(name)") }
+        try pose(clip: nil, time: 0)
+        var transforms = restTransforms
+        for (j, joint) in meta.joints.enumerated() {
+            if let r = target.rotations[joint.name] { transforms[j].rotation = simd_quatf(ix: r[0], iy: r[1], iz: r[2], r: r[3]) }
+        }
+        transforms[0].translation += SIMD3<Float>(target.rootTranslation)
+        rig.jointTransforms = transforms
     }
 
     /// Plays any animation resource on the rig and advances it to `time`.

@@ -10,11 +10,15 @@ poses:
   rest: {}
   stand:
     upper_arm: {abduction: -6}
-  supine_rest:
+  supine_rest: &supine
     root: {flexion: -90}
+    thigh: {flexion: 50}
+    shin: {flexion: 112}
+    foot: {dorsiflexion: -28}
   crunch_top:
-    root: {flexion: -90}
+    <<: *supine
     spine: {flexion: [3, 7, 11, 10, 8]}
+    upper_arm: {flexion: 12}      # the hands stay on the floor
   side_bend_left:
     spine: {side_bend: [6, 7, 7, 6, 5]}
   side_bend_right:
@@ -76,6 +80,8 @@ poses:
     toes_l: {extension: 55}
 
 # keys: [time in seconds, pose]; poses are interpolated with a smooth ease in and out.
+# A third entry {hop: metres} makes the figure jump on the way to that key: it leaves the floor and peaks
+# that high halfway there.
 clips:
   crunch:
     loop: true
@@ -92,3 +98,11 @@ clips:
       - [2.4, rest]
       - [3.6, side_bend_right]
       - [4.8, rest]
+  jumping_jack:
+    loop: true
+    keys:
+      - [0.0, stand]
+      - [0.45, jack_out, {hop: 0.07}]
+      - [0.55, jack_out]
+      - [1.0, stand, {hop: 0.07}]
+      - [1.1, stand]

@@ -20,6 +20,7 @@ REGIONS = {
     "head": (("skull", "mandible"), 0.04),
     "hand": (("hand_bones", "radius"), 0.03),
     "foot": (("foot_bones", "tibia"), 0.03),
+    "knee": (("patella",), 0.08),
 }
 
 # generators run in this order (later ones build on the regions of earlier ones), each in its region
@@ -34,6 +35,7 @@ ORDER = (
     ("transversus_abdominis", "trunk"),
     ("latissimus_dorsi", "trunk"),
     ("thoracolumbar_fascia", "trunk"),
+    ("patellar_ligament", "knee"),
 )
 
 
@@ -441,3 +443,11 @@ def foot(body, s):
     """The foot from just above the ankle."""
     ankle = body.bone("foot_bones", "talus")
     return _limb_end(body, s, body.bone("foot_bones"), body.mask("tibia"), ankle, -0.035, 0.0)
+
+
+def patellar_ligament(body, s):
+    """The quadriceps tendon below the kneecap, which BodyParts3D models as the end of rectus femoris."""
+    j0, j1 = _extent(body.mask("patella"), 1)
+    low, high = body.grid.centers(1)[[j0, j1]]
+    below = body.coords(1) < low + 0.3 * (high - low)
+    return body.claim(s.id, body.mask("rectus_femoris") & below, over=("rectus_femoris",))

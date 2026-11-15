@@ -11,6 +11,7 @@ def main():
         "--only", help="preview: comma-separated structure ids to show on the bones; render: shot name prefix"
     )
     parser.add_argument("--name", default="preview")
+    parser.add_argument("--keep-geometry", action="store_true", help="all: reuse the geometry in build/")
     args = parser.parse_args()
     start = time.time()
     if args.stage == "fetch":
@@ -41,7 +42,8 @@ def main():
     elif args.stage == "all":
         from . import build, contact, geometry, pose, render, runtime, verify
 
-        geometry.run()
+        if not args.keep_geometry:
+            geometry.run()
         m = build.run()
         render.run(m=m)
         runtime.web()

@@ -1,6 +1,8 @@
 # Verification shots: rendered by the pipeline (Blender), the web viewer (three.js) and RealityKit.
 #
-# clip/time  pose taken from a clip at a time in seconds; omit both for the rest pose.
+# clip/time  pose taken from a clip at a time in seconds
+# pose       or a pose of motion.yaml by name; the web viewer and RealityKit take it from the metadata.
+#            Without clip and pose the figure stands in the rest pose.
 # view       camera direction: azimuth 0 looks at the figure's front, 90 at its left side, 180 at its back;
 #            elevation raises the camera. Both in degrees.
 # highlight  groups and/or structure ids painted in the highlight colour.
@@ -11,23 +13,49 @@ size: [640, 760]
 highlight_color: [214, 48, 38]
 xray_opacity: 0.22
 shots:
+  # ---- rest pose
   - {name: rest_front, view: [0, 5]}
   - {name: rest_front_q, view: [35, 8]}
   - {name: rest_side, view: [90, 5]}
   - {name: rest_back_q, view: [145, 8]}
   - {name: rest_back, view: [180, 5]}
-  - {name: abs_front_q, view: [30, 8], highlight: {groups: [abs, obliques]}}
-  - {name: lats_back_q, view: [150, 8], highlight: {groups: [lats]}}
-  - {name: crunch_above, clip: crunch, time: 1.0, view: [0, 75], highlight: {groups: [abs]}}
+  # ---- groups
+  - {name: chest_abs_front_q, view: [20, 8], highlight: {groups: [chest, abs, obliques]}}
+  - {name: arms_front_q, view: [40, 8], highlight: {groups: [shoulders, biceps, forearm_flexors]}}
+  - {name: back_q, view: [150, 8], highlight: {groups: [lats, traps]}}
+  - {name: arms_back_q, view: [200, 8], highlight: {groups: [triceps, forearm_extensors, upper_back]}}
+  - {name: legs_front_q, view: [25, 5], highlight: {groups: [quads, adductors, shins]}}
+  - {name: legs_back_q, view: [160, 5], highlight: {groups: [glutes, hamstrings, calves]}}
+  - {name: lower_back_q, view: [150, 8], highlight: {groups: [lower_back]}}
+  - {name: side_groups, view: [90, 5], highlight: {groups: [neck, serratus, hip_abductors, peroneals]}}
+  # ---- clips
   - {name: crunch_side, clip: crunch, time: 1.0, view: [90, 8], highlight: {groups: [abs]}}
   - {name: crunch_quarter, clip: crunch, time: 1.0, view: [55, 30], highlight: {groups: [abs]}}
   - {name: sidebend_front, clip: side_bend, time: 1.2, view: [0, 5], highlight: {groups: [obliques]}}
-  - {name: sidebend_front_q, clip: side_bend, time: 1.2, view: [35, 8], highlight: {groups: [obliques]}}
   - {name: sidebend_back, clip: side_bend, time: 3.6, view: [180, 5], highlight: {groups: [lats, traps]}}
-  - {name: lower_back_q, view: [150, 8], highlight: {groups: [lower_back]}}
-  - {name: xray_front_q, view: [35, 8], mode: xray, highlight: {groups: [obliques, deep_core]}}
-  - {name: xray_back_q, view: [145, 8], mode: xray, highlight: {groups: [lower_back]}}
+  - {name: jack_air, clip: jumping_jack, time: 0.2, view: [25, 8], highlight: {groups: [shoulders]}}
+  - {name: jack_out_front, clip: jumping_jack, time: 0.5, view: [0, 5], highlight: {groups: [shoulders, hip_abductors]}}
+  - {name: jack_out_back, clip: jumping_jack, time: 0.5, view: [160, 8], highlight: {groups: [traps, glutes]}}
+  # ---- poses
+  - {name: overhead_front_q, pose: arms_overhead, view: [35, 8]}
+  - {name: overhead_back_q, pose: arms_overhead, view: [150, 8], highlight: {groups: [lats]}}
+  - {name: t_pose_front, pose: t_pose, view: [0, 5], highlight: {groups: [chest]}}
+  - {name: handstand_front_q, pose: handstand, view: [30, 8], highlight: {groups: [shoulders, triceps]}}
+  - {name: handstand_back_q, pose: handstand, view: [150, 8]}
+  - {name: planche_q, pose: planche, view: [60, 15], highlight: {groups: [shoulders, chest]}}
+  - {name: human_flag_front, pose: human_flag, view: [0, 5], highlight: {groups: [obliques, lats]}}
+  - {name: front_split_q, pose: front_split, view: [70, 10], highlight: {groups: [hamstrings, hip_flexors]}}
+  - {name: side_split_front, pose: side_split, view: [0, 10], highlight: {groups: [adductors]}}
+  - {name: pancake_back_q, pose: pancake, view: [150, 30], highlight: {groups: [glutes, lower_back]}}
+  - {name: lunge_side, pose: deep_lunge, view: [70, 8], highlight: {groups: [quads, glutes]}}
+  - {name: lunge_back_q, pose: deep_lunge, view: [200, 10]}
+  # ---- x-ray
+  - {name: xray_front_q, view: [35, 8], mode: xray, highlight: {groups: [obliques, deep_core, hip_flexors]}}
+  - {name: xray_back_q, view: [145, 8], mode: xray, highlight: {groups: [lower_back, rotator_cuff, hip_rotators]}}
   - {name: xray_plain, view: [35, 8], mode: xray}
   - {name: xray_crunch, clip: crunch, time: 1.0, view: [55, 30], mode: xray, highlight: {groups: [abs]}}
-  - {name: isolate_front_q, view: [35, 8], mode: isolate, highlight: {groups: [abs, obliques]}}
-  - {name: isolate_back_q, view: [145, 8], mode: isolate, highlight: {structures: [quadratus_lumborum_r, quadratus_lumborum_l, deep_spinal_muscles_r, deep_spinal_muscles_l]}}
+  - {name: xray_lunge, pose: deep_lunge, view: [70, 8], mode: xray, highlight: {groups: [hip_flexors]}}
+  # ---- isolate
+  - {name: isolate_front_q, view: [35, 8], mode: isolate, highlight: {groups: [abs, obliques, quads]}}
+  - {name: isolate_back_q, view: [145, 8], mode: isolate, highlight: {groups: [hamstrings], structures: [quadratus_lumborum_r, quadratus_lumborum_l, deep_spinal_muscles_r, deep_spinal_muscles_l]}}
+  - {name: isolate_split, pose: side_split, view: [0, 10], mode: isolate, highlight: {groups: [adductors]}}

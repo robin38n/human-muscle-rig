@@ -37,6 +37,7 @@ button.on { background: var(--accent); border-color: var(--accent); color: #fff;
 input[type="range"] { flex: 1; min-width: 0; }
 #time { min-width: 4.5em; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 
+#panel h3 { margin: 10px 0 4px; font-size: 12px; font-weight: 600; }
 .group { border-top: 1px solid var(--line); }
 .group-head { display: flex; align-items: center; gap: 4px; padding: 3px 0; }
 .group-head .name { flex: 1; text-align: left; border-color: transparent; background: none; }

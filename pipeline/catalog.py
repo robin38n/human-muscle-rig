@@ -91,6 +91,10 @@ def load(path=CATALOG / "structures.yaml"):
     return structures
 
 
+def groups(path=CATALOG / "groups.yaml"):
+    return yaml.safe_load(open(path, encoding="utf-8"))["groups"]
+
+
 def surfaces(structures):
     """{instance id: [(instance id, cell)]}: what lights up in its place where it lies hidden, same body side."""
     by_id = {s.id: s for s in structures}

@@ -19,6 +19,7 @@ CELL_PX = 4
 SHADE_MIN = 0.42  # brightness of fully occluded surface
 ISOLATE_SHADE_MIN = 0.72  # shade floor for cells shown alone: their baked occlusion came from hidden neighbours
 AO_GAMMA = 1.8  # contrast of the baked occlusion
+WEIGHT_SMOOTHING = 3  # rounds of evening out the skin weights over each soft structure
 BORDER_STRENGTH = 0.55  # how much the line between two neighbouring structures is darkened
 
 
@@ -103,24 +104,24 @@ def build(log=print):
         for instance_id, cell, side in s.instances:
             instance = Instance(instance_id, s, cell, side)
             for key, V, F in meshes[s.id]:
-                if side == "l":
-                    V, F = meshops.mirror_x(V, F)
-                N = meshops.vertex_normals(V, F)
                 if s.layer == "bones":
-                    w = bone_weights[(s.id, key)]
-                    W = np.tile(w[skeleton.mirror] if side == "l" else w, (len(V), 1))
-                    ao = shade.occlusion(V, N, density_bone, grid) ** AO_GAMMA
+                    W = np.tile(bone_weights[(s.id, key)], (len(V), 1))
                 else:
                     W = field_.sample(V, skeleton.mirror, field_.structure_limb[number[s.id]])
                     if s.joints:  # follow only the bones this structure attaches to
                         names = [j for name in s.joints for j in skeleton.joints(name)]
-                        allowed = np.isin(np.arange(W.shape[1]), [skeleton.index(j) for j in names])
-                        W = W * allowed
-                        W /= W.sum(axis=1, keepdims=True)
-                    W = skin.ease(W, skeleton)
+                        W = skin.restrict(W, [skeleton.index(j) for j in names], V)
+                    W = skin.smooth(skin.ease(W, skeleton), F, WEIGHT_SMOOTHING)
+                joints, weights = skin.top_influences(W, skeleton.parents)
+                if side == "l":  # the exact mirror image of the right side, weights included
+                    V, F = meshops.mirror_x(V, F)
+                    joints = np.where(weights > 0, skeleton.mirror[joints], 0).astype(np.uint16)
+                N = meshops.vertex_normals(V, F)
+                if s.layer == "bones":
+                    ao = shade.occlusion(V, N, density_bone, grid) ** AO_GAMMA
+                else:
                     ao = shade.occlusion(V, N, density_all, grid) ** AO_GAMMA
                     ao *= 1 - BORDER_STRENGTH * shade.borders(V, border, grid)
-                joints, weights = skin.top_influences(W, skeleton.parents)
                 buckets[s.layer].append((V, N, F, joints, weights, np.full(len(V), cell, np.uint16), ao))
                 instance.triangles += len(F)
             model.instances.append(instance)

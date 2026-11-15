@@ -12,7 +12,7 @@ import yaml
 from . import catalog, pose
 from .paths import BUILD, RIG
 
-SAMPLE_TIMES = {"crunch": [0.5, 1.0, 1.7], "side_bend": [0.6, 1.2, 3.6]}
+SAMPLE_TIMES = {"crunch": [0.5, 1.0, 1.7], "side_bend": [0.6, 1.2, 3.6], "jumping_jack": [0.2, 0.5, 0.8]}
 VERTICES_PER_LAYER = 400
 TOLERANCE = 0.0005  # metres
 
@@ -24,10 +24,23 @@ def _clip_pose(m, clip, time):
     return q, root, pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q, root))
 
 
+def shot_pose(m, clips, motion, shot):
+    """Joint rotations and root translation a shot shows: a named pose, a clip at a time, or the rest pose."""
+    if shot.get("pose"):
+        q, lift = motion.local(shot["pose"])
+        return q, pose.floor_offset(m.skeleton, m.layers, q, lift)
+    if shot.get("clip"):
+        clip = next(c for c in clips if c["name"] == shot["clip"])
+        frame = int(round(shot.get("time", 0.0) * pose.FPS))
+        return clip["rotations"][frame], clip["root_translation"][frame]
+    return np.tile(pose.IDENTITY, (len(m.skeleton.names), 1)), np.zeros(3)
+
+
 def highlight_cells(instances, highlight, mode):
     """Palette cells a shot paints: the chosen structures and, in the normal view, the fasciae that hide them."""
     groups, ids = highlight.get("groups", ()), highlight.get("structures", ())
-    chosen = [i for i in instances if i.structure.group in groups or i.id in ids]
+    also = {base for g in catalog.groups() if g["id"] in groups for base in g.get("also", ())}
+    chosen = [i for i in instances if i.structure.group in groups or i.structure.id in also or i.id in ids]
     cells = {i.cell for i in chosen}
     if mode == "normal":
         surfaces = catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values()))
@@ -37,24 +50,25 @@ def highlight_cells(instances, highlight, mode):
 
 def shots(m, clips):
     spec = yaml.safe_load(open(RIG / "shots.yaml", encoding="utf-8"))
-    by_name = {clip["name"]: clip for clip in clips}
+    motion = pose.Motion(m.skeleton)
     width, height = spec["size"]
     out = []
     for shot in spec["shots"]:
+        if shot.get("pose") and shot.get("clip"):
+            raise ValueError(f"shot {shot['name']}: give a pose or a clip, not both")
         cells = highlight_cells(m.instances, shot.get("highlight", {}), shot.get("mode", "normal"))
         # every renderer frames the same box: centre and height of the posed figure, orthographic
-        if shot.get("clip"):
-            _, _, matrices = _clip_pose(m, by_name[shot["clip"]], shot.get("time", 0.0))
-            P = np.concatenate(
-                [pose.skin(la.V.astype(np.float64), la.joints, la.weights, matrices) for la in m.layers.values()]
-            )
-        else:
-            P = np.concatenate([la.V for la in m.layers.values()])
+        q, root = shot_pose(m, clips, motion, shot)
+        matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q, root))
+        P = np.concatenate(
+            [pose.skin(la.V.astype(np.float64), la.joints, la.weights, matrices) for la in m.layers.values()]
+        )
         lo, hi = P.min(0), P.max(0)
         span = max(hi[1] - lo[1], (hi[0] - lo[0]) * height / width, (hi[2] - lo[2]) * height / width)
         out.append(
             {
                 "name": shot["name"],
+                "pose": shot.get("pose"),
                 "clip": shot.get("clip"),
                 "time": shot.get("time", 0.0),
                 "view": {"azimuth": shot["view"][0], "elevation": shot["view"][1]},

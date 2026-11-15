@@ -5,10 +5,9 @@ import re
 
 import jsonschema
 import numpy as np
-import yaml
 
 from . import bp3d, catalog, export_glb, export_usd, model, pose
-from .paths import CATALOG, ROOT
+from .paths import ROOT
 
 SIDE = {"r": "right", "l": "left", "m": "midline"}
 
@@ -31,7 +30,7 @@ def _round(values, digits=6):
 
 def build(m, clips, starts, info, motion):
     sk = m.skeleton
-    groups = yaml.safe_load(open(CATALOG / "groups.yaml", encoding="utf-8"))["groups"]
+    groups = catalog.groups()
     known_groups = {g["id"] for g in groups}
     structures = []
     surfaces = catalog.surfaces(list({i.structure.id: i.structure for i in m.instances}.values()))
@@ -57,6 +56,11 @@ def build(m, clips, starts, info, motion):
             entry["surface"] = [cover for cover, _ in surfaces[inst.id]]
         structures.append(entry)
     paths = export_usd.joint_paths(sk)
+    eased = {
+        helper: {"of": sk.names[joint], "share": round(step / (len(between) + 1), 6)}
+        for joint, between in sk.eases.items()
+        for step, helper in enumerate(between, start=1)
+    }
     poses = {}
     for name in motion.poses:
         q, lift = motion.local(name)
@@ -113,6 +117,7 @@ def build(m, clips, starts, info, motion):
                 "position": _round(sk.positions[j]),
                 "mirror": sk.names[sk.mirror[j]],
                 "dof": {rotation: _round(axis) for rotation, axis in sk.axes[name].items()},
+                **({"ease": eased[j]} if j in eased else {}),
             }
             for j, name in enumerate(sk.names)
         ],

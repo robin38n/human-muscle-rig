@@ -39,3 +39,12 @@ def test_grids_share_one_lattice():
     voxel.paste(target, u, block, b)
     assert target[b.slices_in(u)].all() and target.sum() == block.sum()
     assert np.allclose(u.world(np.subtract(b.lo, u.lo)), b.world((0, 0, 0)))
+
+
+def test_surface_voxels_cover_a_sheet_thinner_than_a_voxel():
+    h = 0.01
+    V, F = box((-0.1, -0.1, 0.0211), (0.1, 0.1, 0.0239))  # 2.8 mm thick, between two layers of voxel centres
+    grid = voxel.Grid.around(V.min(0), V.max(0), h)
+    assert not voxel.voxelize(V, F, grid).any()
+    sheet = voxel.surface(V, F, grid)
+    assert sheet.any(axis=2)[5:-5, 5:-5].all()  # no hole anywhere under the sheet

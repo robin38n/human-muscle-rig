@@ -20,7 +20,7 @@ try {
         const { hmr } = window;
         hmr.setMode(shot.mode, opacity);
         hmr.setHighlight(shot.highlightCells);
-        hmr.setPose({ clip: shot.clip, time: shot.time });
+        hmr.setPose({ clip: shot.clip, time: shot.time, pose: shot.pose });
         hmr.setView({ ...shot.view, center: shot.frame.center, height: shot.frame.height });
         hmr.render();
       },

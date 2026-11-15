@@ -81,7 +81,11 @@ struct Report: Encodable {
         scene.rig.model?.materials = materials
         scene.setVeil(try Materials.veil(originals: originals, mapping: mapping, meta: meta, shots: shots, shot: shot))
         scene.placeCamera(shot)
-        try scene.pose(clip: shot.clip.flatMap { meta.clip(named: $0) }, time: shot.time)
+        if let name = shot.pose {
+            try scene.pose(named: name)
+        } else {
+            try scene.pose(clip: shot.clip.flatMap { meta.clip(named: $0) }, time: shot.time)
+        }
         return try scene.renderPixels()
     }
 

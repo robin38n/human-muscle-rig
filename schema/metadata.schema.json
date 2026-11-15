@@ -78,7 +78,10 @@
                        "position": {"$ref": "#/$defs/vec3"},
                        "mirror": {"description": "The joint's twin on the other body side; itself on the midline.", "type": "string"},
                        "dof": {"description": "Named rotations in the order they compose: unit axis in joint space, positive angle = the named movement.",
-                               "type": "object", "additionalProperties": {"$ref": "#/$defs/vec3"}}}
+                               "type": "object", "additionalProperties": {"$ref": "#/$defs/vec3"}},
+                       "ease": {"description": "Only on in-between joints: they sit on the joint `of`, share its parent and take `share` of its rotation (slerp from the identity).",
+                                "type": "object", "additionalProperties": false, "required": ["of", "share"],
+                                "properties": {"of": {"type": "string"}, "share": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1}}}}
       }
     },
     "drivers": {"description": "Movements the pose sampler adds by itself, as configured in rig/joints.yaml.", "type": "object"},

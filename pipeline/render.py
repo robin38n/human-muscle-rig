@@ -10,14 +10,9 @@ from .paths import BUILD
 SOFT = ("muscles", "connective", "shell")
 
 
-def shot_layers(m, clips, shot, spec):
+def shot_layers(m, clips, motion, shot, spec):
     """Posed layers with palette colours for one shot."""
-    if shot["clip"]:
-        clip = next(c for c in clips if c["name"] == shot["clip"])
-        frame = int(round(shot["time"] * pose.FPS))
-        q, root = clip["rotations"][frame], clip["root_translation"][frame]
-    else:
-        q, root = np.tile([0.0, 0.0, 0.0, 1.0], (len(m.skeleton.names), 1)), np.zeros(3)
+    q, root = fixtures.shot_pose(m, clips, motion, shot)
     matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q, root))
     cells = set(shot["highlightCells"])
     solid_only = shot["mode"] in ("isolate", "xray")  # soft tissue: only highlighted structures are drawn solid
@@ -41,7 +36,8 @@ def shot_layers(m, clips, shot, spec):
 def run(only=None, m=None):
     """Render every shot (or those whose name starts with `only`) to build/renders/blender/."""
     m = m or model.build()
-    clips = build.sample_clips(m, pose.Motion(m.skeleton))
+    motion = pose.Motion(m.skeleton)
+    clips = build.sample_clips(m, motion)
     spec = fixtures.shots(m, clips)
     out = BUILD / "renders" / "blender"
     out.mkdir(parents=True, exist_ok=True)
@@ -51,7 +47,7 @@ def run(only=None, m=None):
             continue
         files.append(
             blender_ops.render(
-                shot_layers(m, clips, shot, spec),
+                shot_layers(m, clips, motion, shot, spec),
                 out / f"{shot['name']}.png",
                 shot["view"]["azimuth"],
                 shot["view"]["elevation"],

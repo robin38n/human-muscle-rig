@@ -363,6 +363,7 @@ structures:
     layer: muscles
     side: paired
     group: deep_core
+    joints: [pelvis, spine]
     names: {la: Musculus quadratus lumborum, en: Quadratus lumborum, de: Quadratischer Lendenmuskel}
     generate: quadratus_lumborum
     smooth: 1.6
@@ -459,6 +460,7 @@ structures:
     layer: muscles
     side: paired
     group: upper_back
+    joints: [scapula, upper_arm]
     names: {la: Musculus teres major, en: Teres major, de: Großer Rundmuskel}
     parts:
       - {element: FJ1507, name: right teres major}
@@ -467,6 +469,7 @@ structures:
     layer: muscles
     side: paired
     group: lower_back
+    joints: [pelvis, spine, neck]
     names: {la: Musculus erector spinae, en: Erector spinae, de: Rückenstrecker}
     surface: [thoracolumbar_fascia]
     parts:
@@ -483,6 +486,7 @@ structures:
     layer: muscles
     side: paired
     group: lower_back
+    joints: [pelvis, spine, neck]
     names:
       la: Musculi transversospinales
       en: Deep spinal muscles (multifidus group)
@@ -500,6 +504,7 @@ structures:
     layer: muscles
     side: paired
     group: lower_back
+    joints: [pelvis, spine]
     names:
       la: Musculus serratus posterior inferior
       en: Serratus posterior inferior
@@ -511,6 +516,7 @@ structures:
     layer: muscles
     side: paired
     group: intercostals
+    joints: [spine]
     names: {la: Musculi intercostales, en: Intercostal muscles, de: Zwischenrippenmuskeln}
     parts:
       - {element: FJ1451, name: external intercostal muscle}
@@ -620,6 +626,7 @@ structures:
     layer: muscles
     side: paired
     group: rotator_cuff
+    joints: [scapula, upper_arm]
     names: {la: Musculus supraspinatus, en: Supraspinatus, de: Obergrätenmuskel}
     parts:
       - {element: FJ1506, name: right supraspinatus}
@@ -628,6 +635,7 @@ structures:
     layer: muscles
     side: paired
     group: rotator_cuff
+    joints: [scapula, upper_arm]
     names: {la: Musculus infraspinatus, en: Infraspinatus, de: Untergrätenmuskel}
     parts:
       - {element: FJ1500, name: right infraspinatus muscle}
@@ -636,6 +644,7 @@ structures:
     layer: muscles
     side: paired
     group: rotator_cuff
+    joints: [scapula, upper_arm]
     names: {la: Musculus teres minor, en: Teres minor, de: Kleiner Rundmuskel}
     parts:
       - {element: FJ1508, name: right teres minor}
@@ -644,6 +653,7 @@ structures:
     layer: muscles
     side: paired
     group: rotator_cuff
+    joints: [scapula, upper_arm]
     names: {la: Musculus subscapularis, en: Subscapularis, de: Unterschulterblattmuskel}
     parts:
       - {element: FJ1504, name: right subscapularis}
@@ -1160,6 +1170,18 @@ structures:
     names: {la: Musculus fibularis brevis, en: Fibularis brevis, de: Kurzer Wadenbeinmuskel}
     parts:
       - {element: FJ1409, name: right fibularis brevis}
+  - id: pelvic_floor
+    cell: 308
+    layer: muscles
+    side: paired
+    group: deep_core
+    joints: [pelvis]
+    names: {la: Diaphragma pelvis, en: Pelvic floor, de: Beckenboden}
+    min_thickness_mm: 4
+    parts:
+      - {element: FJ2547, name: right coccygeus}
+      - {element: FJ2549, name: right iliococcygeus}
+      - {element: FJ2550, name: right pubococcygeus}
 
   # ---------------------------------------------------------------- connective
   - id: linea_alba
@@ -1186,6 +1208,7 @@ structures:
     side: paired
     group: connective
     names: {la: Tractus iliotibialis, en: Iliotibial tract, de: Tractus iliotibialis}
+    min_thickness_mm: 4
     parts:
       - {element: FJ1423, name: right iliotibial tract}
   - id: calcaneal_tendon
@@ -1196,6 +1219,23 @@ structures:
     names: {la: Tendo calcaneus, en: Achilles tendon, de: Achillessehne}
     parts:
       - {element: FJ1405, name: right calcaneal tendon}
+  - id: patellar_ligament
+    cell: 391
+    layer: connective
+    side: paired
+    group: connective
+    names: {la: Ligamentum patellae, en: Patellar ligament, de: Kniescheibenband}
+    generate: patellar_ligament
+  - id: larynx
+    cell: 393
+    layer: connective
+    side: midline
+    group: connective
+    names: {la: Larynx et trachea, en: Larynx and trachea, de: Kehlkopf und Luftröhre}
+    parts:
+      - {element: FJ2808, name: thyroid cartilage}
+      - {element: FJ2440, name: cricoid cartilage}
+      - {element: FJ2541, name: trachea}
 
   # ---------------------------------------------------------------- shell
   - id: head

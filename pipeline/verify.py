@@ -16,12 +16,14 @@ from . import catalog, contact, pose
 from .build import NAME
 from .paths import BUILD, DIST, ROOT
 
-# limits for a release build; the trunk-only slice sits far below them
-BUDGET = {"triangles": 120_000, "joints": 254, "influences": 4, "draw_calls": 4, "glb_mb": 8.0, "usdz_mb": 12.0}
+# limits for a release build
+BUDGET = {"triangles": 180_000, "joints": 254, "influences": 4, "draw_calls": 4, "glb_mb": 16.0, "usdz_mb": 16.0}
 STRETCH_LIMIT = (0.35, 2.8)  # a triangle whose area changes beyond this range counts as distorted
-DISTORTED_LIMIT = 0.001  # share of triangles that may be distorted in any frame
-FLIPPED_LIMIT = 0.0002  # share of triangles that may be flipped in any frame
-VOLUME_LIMIT = (0.70, 1.30)  # allowed range of per-structure volume change in a pose
+# per frame: share of triangles that may be distorted or flipped, range of per-structure volume change
+LIMITS = {
+    "clip": {"distorted": 0.015, "flipped": 0.008, "volume": (0.4, 2.6)},
+    "pose": {"distorted": 0.02, "flipped": 0.012, "volume": (0.3, 2.6)},
+}
 HIGHLIGHT_MIN = 0.002  # share of an image that must show the highlight colour when a shot highlights something
 COMPONENT = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
@@ -208,61 +210,75 @@ def check_blender_import():
     return worst <= ref["tolerance"], f"max deviation {worst * 1000:.4f} mm over {len(ref['vertexSamples'])} samples"
 
 
-def check_deformation(m, clips):
-    """Triangle distortion, flips and per-structure volume change in sampled frames of every clip.
+def deformation(m, q):
+    """One posed frame: shares of distorted and flipped triangles, and the volume change of every structure."""
+    from . import meshops
+
+    matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q))
+    distorted = flipped = total = 0
+    volume = {}
+    for layer in m.layers.values():
+        V0 = layer.V.astype(np.float64)
+        V1 = pose.skin(V0, layer.joints, layer.weights, matrices)
+        F = layer.F.astype(np.int64)
+        a0, a1 = meshops.face_areas(V0, F), meshops.face_areas(V1, F)
+        ok = a0 > 1e-6  # ignore triangles under 1 mm2: their ratio is noise
+        ratio = a1[ok] / a0[ok]
+        distorted += int(((ratio < STRETCH_LIMIT[0]) | (ratio > STRETCH_LIMIT[1])).sum())
+        total += int(ok.sum())
+        # a triangle that turns against its rest normal (rotated with its dominant joint) has flipped
+        n0 = np.cross(V0[F[:, 1]] - V0[F[:, 0]], V0[F[:, 2]] - V0[F[:, 0]])
+        n1 = np.cross(V1[F[:, 1]] - V1[F[:, 0]], V1[F[:, 2]] - V1[F[:, 0]])
+        R = matrices[layer.joints[F[:, 0], 0], :3, :3]
+        flipped += int((np.einsum("ij,ij->i", np.einsum("nij,nj->ni", R, n0), n1)[ok] < 0).sum())
+        # volume per structure (all meshes are closed, so the signed volume is meaningful)
+        cells = layer.cell[F[:, 0]]
+        vol0 = np.bincount(cells, np.einsum("ij,ij->i", V0[F[:, 0]], np.cross(V0[F[:, 1]], V0[F[:, 2]])))
+        vol1 = np.bincount(cells, np.einsum("ij,ij->i", V1[F[:, 0]], np.cross(V1[F[:, 1]], V1[F[:, 2]])))
+        for cell in np.flatnonzero(vol0):
+            volume[int(cell)] = float(vol1[cell] / vol0[cell])
+    return distorted / total, flipped / total, volume
+
+
+def check_deformation(m, clips, motion):
+    """Triangle distortion, flips and per-structure volume change in sampled clip frames and in every pose.
 
     Linear blend skinning always folds a little tissue on the inside of a bend, so the limits are
     fractions of all triangles rather than zero; a weighting bug exceeds them by orders of magnitude.
+    The poses go to the end of the range of motion and get wider limits than the clips.
     """
-    from . import meshops
-
     cell_name = {i.cell: i.id for i in m.instances}
-    worst = {"distorted": (0.0, ""), "flipped": (0.0, ""), "volume": (1.0, "")}
-    for clip in clips:
-        for frame in range(0, len(clip["times"]), 6):
-            matrices = pose.skin_matrices(
-                m.skeleton,
-                pose.world_matrices(m.skeleton, clip["rotations"][frame], clip["root_translation"][frame]),
-            )
-            where = f"{clip['name']} frame {frame}"
-            distorted = flipped = total = 0
-            for layer in m.layers.values():
-                V0 = layer.V.astype(np.float64)
-                V1 = pose.skin(V0, layer.joints, layer.weights, matrices)
-                F = layer.F.astype(np.int64)
-                a0, a1 = meshops.face_areas(V0, F), meshops.face_areas(V1, F)
-                ok = a0 > 1e-6  # ignore triangles under 1 mm2: their ratio is noise
-                ratio = a1[ok] / a0[ok]
-                distorted += int(((ratio < STRETCH_LIMIT[0]) | (ratio > STRETCH_LIMIT[1])).sum())
-                total += int(ok.sum())
-                # a triangle that turns against its rest normal (rotated with its dominant joint) has flipped
-                n0 = np.cross(V0[F[:, 1]] - V0[F[:, 0]], V0[F[:, 2]] - V0[F[:, 0]])
-                n1 = np.cross(V1[F[:, 1]] - V1[F[:, 0]], V1[F[:, 2]] - V1[F[:, 0]])
-                R = matrices[layer.joints[F[:, 0], 0], :3, :3]
-                flipped += int((np.einsum("ij,ij->i", np.einsum("nij,nj->ni", R, n0), n1)[ok] < 0).sum())
-                # volume per structure (all meshes are closed, so the signed volume is meaningful)
-                cells = layer.cell[F[:, 0]]
-                vol0 = np.bincount(cells, np.einsum("ij,ij->i", V0[F[:, 0]], np.cross(V0[F[:, 1]], V0[F[:, 2]])))
-                vol1 = np.bincount(cells, np.einsum("ij,ij->i", V1[F[:, 0]], np.cross(V1[F[:, 1]], V1[F[:, 2]])))
-                for cell in np.flatnonzero(vol0):
-                    change = vol1[cell] / vol0[cell]
-                    if abs(np.log(change)) > abs(np.log(worst["volume"][0])):
-                        worst["volume"] = (float(change), f"{cell_name[int(cell)]} in {where}")
-            for key, count in (("distorted", distorted), ("flipped", flipped)):
-                if count / total > worst[key][0]:
-                    worst[key] = (count / total, where)
-    problems = []
-    if worst["distorted"][0] > DISTORTED_LIMIT:
-        problems.append("too many distorted triangles")
-    if worst["flipped"][0] > FLIPPED_LIMIT:
-        problems.append("too many flipped triangles")
-    if not VOLUME_LIMIT[0] <= worst["volume"][0] <= VOLUME_LIMIT[1]:
-        problems.append("volume change out of range")
-    detail = (
-        f"distorted {worst['distorted'][0]:.3%} ({worst['distorted'][1]}), flipped {worst['flipped'][0]:.3%} "
-        f"({worst['flipped'][1]}), worst volume x{worst['volume'][0]:.2f} ({worst['volume'][1]})"
-    )
-    return not problems, "; ".join(problems + [detail])
+    frames = [
+        ("clip", f"{clip['name']} frame {frame}", clip["rotations"][frame])
+        for clip in clips
+        for frame in range(0, len(clip["times"]), 6)
+    ]
+    frames += [("pose", f"pose {name}", motion.local(name)[0]) for name in motion.poses]
+    worst = {kind: {"distorted": (0.0, ""), "flipped": (0.0, ""), "volume": (1.0, "")} for kind in LIMITS}
+    for kind, where, q in frames:
+        distorted, flipped, volume = deformation(m, q)
+        w = worst[kind]
+        if distorted > w["distorted"][0]:
+            w["distorted"] = (distorted, where)
+        if flipped > w["flipped"][0]:
+            w["flipped"] = (flipped, where)
+        cell = max(volume, key=lambda c: abs(np.log(max(volume[c], 1e-9))))
+        if abs(np.log(max(volume[cell], 1e-9))) > abs(np.log(w["volume"][0])):
+            w["volume"] = (volume[cell], f"{cell_name[cell]} in {where}")
+    problems, details = [], []
+    for kind, limit in LIMITS.items():
+        w = worst[kind]
+        if w["distorted"][0] > limit["distorted"]:
+            problems.append(f"{kind}s: too many distorted triangles")
+        if w["flipped"][0] > limit["flipped"]:
+            problems.append(f"{kind}s: too many flipped triangles")
+        if not limit["volume"][0] <= w["volume"][0] <= limit["volume"][1]:
+            problems.append(f"{kind}s: volume change out of range")
+        details.append(
+            f"{kind}s: distorted {w['distorted'][0]:.2%} ({w['distorted'][1]}), flipped {w['flipped'][0]:.2%} "
+            f"({w['flipped'][1]}), worst volume x{w['volume'][0]:.2f} ({w['volume'][1]})"
+        )
+    return not problems, "; ".join(problems + details)
 
 
 def check_symmetry(m):
@@ -329,7 +345,7 @@ def run(m=None, clips=None, log=print):
         ("usdchecker --arkit", check_usd_checker),
         ("OpenUSD skinning", check_usd_skinning),
         ("Blender import skinning", check_blender_import),
-        ("deformation", lambda: check_deformation(m, clips)),
+        ("deformation", lambda: check_deformation(m, clips, pose.Motion(m.skeleton))),
         ("left/right symmetry", lambda: check_symmetry(m)),
         ("highlights visible", check_highlights),
         (

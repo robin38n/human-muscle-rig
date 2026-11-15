@@ -102,7 +102,20 @@ def render(layers, path, azimuth, elevation, center, height, resolution, samples
         attr.layer_name = "Col"
         links.new(attr.outputs["Color"], bsdf.inputs["Base Color"])
         bsdf.inputs["Roughness"].default_value = 0.8
-        bsdf.inputs["Alpha"].default_value = layer.get("alpha", 1.0)
+        alpha = layer.get("alpha", 1.0)
+        bsdf.inputs["Alpha"].default_value = alpha
+        if alpha < 1.0:
+            # a veil: only its surface nearest the camera is drawn, as with the depth pre-pass of the runtimes
+            light_path = nodes.new("ShaderNodeLightPath")
+            first = nodes.new("ShaderNodeMath")
+            first.operation = "LESS_THAN"
+            first.inputs[1].default_value = 0.5
+            links.new(light_path.outputs["Transparent Depth"], first.inputs[0])
+            veil = nodes.new("ShaderNodeMath")
+            veil.operation = "MULTIPLY"
+            veil.inputs[1].default_value = alpha
+            links.new(first.outputs[0], veil.inputs[0])
+            links.new(veil.outputs[0], bsdf.inputs["Alpha"])
         me.materials.append(mat)
         scene.collection.objects.link(bpy.data.objects.new(f"layer{i}", me))
     world = bpy.data.worlds.new("world")
@@ -123,6 +136,7 @@ def render(layers, path, azimuth, elevation, center, height, resolution, samples
     scene.cycles.use_denoising = True
     scene.cycles.device = "CPU"
     scene.cycles.seed = 0
+    scene.cycles.transparent_max_bounces = 256  # a ray through the veiled figure crosses dozens of surfaces
     scene.view_settings.view_transform = "Standard"
     scene.render.resolution_x, scene.render.resolution_y = resolution
     scene.render.image_settings.file_format = "PNG"

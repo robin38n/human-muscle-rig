@@ -20,9 +20,11 @@ Metres, +Y up, +Z is the figure's front, +X its left. The rest pose stands uprig
 
 ## Layers and structures
 
-The mesh has one part per layer, in the order of `layers[].index`: `muscles`, `bones`, `connective` (and `shell` once the full body exists). Each layer has its own material; all materials sample the same palette texture.
+The mesh has one part per layer, in the order of `layers[].index`: `muscles`, `bones`, `connective` (tendons, fasciae, larynx) and `shell` (head, hands and feet as closed skin, since their muscles are too small to matter here). Each layer has its own material; all materials sample the same palette texture.
 
-Every highlightable structure is listed in `structures[]` with a stable `id`, its palette `cell`, `side`, `group` and names in Latin, English and German. `groups[]` collects structures under training terms (`abs`, `lats`, …) and maps terms of free-exercise-db and react-native-body-highlighter onto them.
+Every highlightable structure is listed in `structures[]` with a stable `id`, its palette `cell`, `side`, `group` and names in Latin, English and German. Paired structures exist as `<base>_r` and `<base>_l`; `mirror` names the twin.
+
+`groups[]` collects structures under training terms (`abs`, `lats`, …) and maps terms of free-exercise-db and react-native-body-highlighter onto them. A structure has one `group` of its own, but a group's `structures` list can hold more: gluteus medius is a glute and also listed under `hip_abductors`. Highlight a group by painting every cell in its list.
 
 Some muscles lie directly under a fascia and would never show in the normal view: the lumbar erector spinae under the thoracolumbar fascia is the one that matters for training. Such a structure lists that fascia in `surface`. In the normal view, paint the `surface` cells together with the structure, so "lower back" lights up where people expect it. In x-ray and isolate, paint only the structure itself.
 
@@ -164,7 +166,37 @@ Two things to know, both found by the checker:
 - Play animations on the `Rig` entity. The "global scene animation" that the file's root entity exposes did not move the joints in the offscreen renderer.
 - After `stop()`, the pose is released only on the next update; set a rest pose after that, not before.
 
-**Posing without clips (verified):** `poses` in the metadata holds joint rotations as quaternions `[x, y, z, w]`. Assign them to `rig.jointTransforms[i].rotation` (order of `joints[]`) or to the glTF joint nodes. `dof` gives the axis of each named rotation if you want to compute your own: a positive angle about `dof.flexion` bends forward.
+## Posing without clips
+
+**Ready-made poses (verified):** `poses` in the metadata holds static poses (`handstand`, `deep_lunge`, `side_split`, …). Each lists the rotation of every joint that leaves the rest pose as a quaternion `[x, y, z, w]`, and a `rootTranslation` that puts the lowest point of the posed figure on the floor.
+
+```js
+for (const [name, q] of Object.entries(pose.rotations)) bones.get(name).quaternion.fromArray(q);
+root.position.fromArray(rest.root).add(new THREE.Vector3(...pose.rootTranslation));
+```
+
+```swift
+var transforms = restTransforms                                 // rig.jointTransforms before anything played
+for (i, joint) in meta.joints.enumerated() {
+    if let q = pose.rotations[joint.name] { transforms[i].rotation = simd_quatf(ix: q[0], iy: q[1], iz: q[2], r: q[3]) }
+}
+transforms[0].translation += SIMD3<Float>(pose.rootTranslation)
+rig.jointTransforms = transforms
+```
+
+**Your own poses:** every joint in `joints[]` lists its named rotations in `dof`, each with a unit axis; the rest rotation of every joint is the identity. A positive angle does what the name says on either body side (`flexion` bends forward, `abduction` lifts away from the body). Build the joint's rotation by multiplying the axis rotations in the order `dof` lists them, the first being the outermost:
+
+```
+q(joint) = rot(dof[0].axis, angle0) * rot(dof[1].axis, angle1) * ...
+```
+
+Three things the pipeline does for its own poses and clips, which you have to do as well when you pose by hand:
+
+- **In-between joints.** `upper_arm`, `thigh`, `forearm` and `shin` come with joints named `<joint>_ease1`, `_ease2`. They carry the soft tissue around the joint so that a large rotation bends it in stages. Each has an `ease` entry: `{"of": "thigh_r", "share": 0.3333}`. Set its rotation to that share of the rotation of the joint it belongs to: `slerp(identity, q(of), share)`. Bones do not follow them, so forgetting this only costs deformation quality.
+- **Shoulder rhythm.** A raised arm takes shoulder blade and collarbone with it. `drivers.shoulder_rhythm` holds the rule: for an arm lifted `a` degrees from its hanging direction, turn `scapula.upward` and `clavicle.elevation` by `clamp((a - from) * share, 0, limit)` times their `split`, then pre-multiply the arm's rotation by the inverse of those two so that the arm keeps the direction you gave it. `pipeline/pose.py` is the reference (40 lines).
+- **Floor contact.** Rotating `root` turns the whole figure; nothing moves it back onto the floor. Either take `rootTranslation` from a pose, or lower the figure by the smallest y of your posed vertices.
+
+`chains` names runs of joints (`spine`, `neck`) for distributing one bend over several joints.
 
 ## Android (not tested)
 

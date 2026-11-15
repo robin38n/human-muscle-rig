@@ -193,3 +193,33 @@ def test_in_between_joints_take_equal_shares_of_the_rotation(tmp_path):
     q, _ = motion(tmp_path, sk, "{bent: {limb: {flexion: 90}}}").local("bent")
     assert np.allclose(q[sk.index("limb_ease1")], pose.quat((1, 0, 0), 30))
     assert np.allclose(q[sk.index("limb_ease2")], pose.quat((1, 0, 0), 60))
+
+
+def test_a_hop_lifts_the_figure_on_the_way_to_its_key(tmp_path):
+    sk = chain_skeleton()
+    path = tmp_path / "motion.yaml"
+    path.write_text(
+        "poses:\n  rest: {}\nclips:\n  jump:\n    keys:\n      - [0.0, rest]\n      - [1.0, rest, {hop: 0.1}]\n"
+        "      - [2.0, rest]\n"
+    )
+    _, _, lift = pose.Motion(sk, path).sample("jump")
+    assert np.isclose(lift[15], 0.1) and np.isclose(lift[0], 0) and np.isclose(lift[30], 0)
+    assert not lift[30:].any()  # no hop on the way to the last key
+
+
+def test_restricted_weights_keep_allowed_joints_and_borrow_where_there_are_none():
+    W = np.array([[0.5, 0.5, 0.0], [0.0, 0.2, 0.8], [0.0, 0.0, 1.0]])
+    V = np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.1, 0.0, 0.0]])
+    kept = skin.restrict(W, [0, 1], V)
+    assert np.allclose(kept[0], [0.5, 0.5, 0]) and np.allclose(kept[1], [0, 1, 0])
+    assert np.allclose(kept[2], kept[1])  # nothing allowed there: it takes the nearest vertex that has
+
+
+def test_weight_smoothing_spreads_a_spike_and_keeps_the_sum():
+    V, F = tiny_model().layers["muscles"].V, tiny_model().layers["muscles"].F
+    W = np.zeros((len(V), 2))
+    W[:, 0] = 1
+    W[0] = [0, 1]
+    smoothed = skin.smooth(W, F.astype(np.int64), 2)
+    assert np.allclose(smoothed.sum(1), 1)
+    assert 0 < smoothed[0, 1] < 1 and smoothed[:, 1].sum() > 1  # the spike has leaked into its neighbours

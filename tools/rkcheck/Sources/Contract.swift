@@ -22,10 +22,16 @@ struct Metadata: Decodable {
         let usdStart, usdEnd: Double
         let usdFile: String
     }
+    /// A static pose: rotations (x, y, z, w) of the joints that leave the rest pose, by joint name.
+    struct Pose: Decodable {
+        let rootTranslation: [Float]
+        let rotations: [String: [Float]]
+    }
     let palette: Palette
     let layers: [Layer]
     let joints: [Joint]
     let clips: [Clip]
+    let poses: [String: Pose]
 
     func clip(named name: String) -> Clip? { clips.first { $0.name == name } }
     func layer(ofCell cell: Int) -> Layer? { layers.first { $0.cells[0] <= cell && cell <= $0.cells[1] } }
@@ -36,6 +42,7 @@ struct Shots: Decodable {
     struct Frame: Decodable { let center: [Float]; let height: Float }
     struct Shot: Decodable {
         let name: String
+        let pose: String?
         let clip: String?
         let time: Double
         let view: View

@@ -145,16 +145,18 @@ class Motion:
         keys = self.clips[clip_name]["keys"]
         duration = keys[-1][0]
         times = np.arange(int(round(duration * FPS)) + 1) / FPS
-        poses = [self.local(name) for _, name in keys]
-        key_times = np.array([t for t, _ in keys], float)
+        poses = [self.local(key[1]) for key in keys]
+        hops = [key[2].get("hop", 0.0) if len(key) > 2 else 0.0 for key in keys]
+        key_times = np.array([key[0] for key in keys], float)
         frames = np.empty((len(times), len(self.skeleton.names), 4))
         lift = np.empty(len(times))
         for f, t in enumerate(times):
             k = int(np.clip(np.searchsorted(key_times, t, side="right") - 1, 0, len(keys) - 2))
-            u = np.clip((t - key_times[k]) / (key_times[k + 1] - key_times[k]), 0, 1)
-            u = u * u * (3 - 2 * u)  # ease in and out
+            s = np.clip((t - key_times[k]) / (key_times[k + 1] - key_times[k]), 0, 1)
+            u = s * s * (3 - 2 * s)  # ease in and out
             frames[f] = slerp(poses[k][0], poses[k + 1][0], u)
-            lift[f] = (1 - u) * poses[k][1] + u * poses[k + 1][1]
+            # a hop is a throw: a parabola in time
+            lift[f] = (1 - u) * poses[k][1] + u * poses[k + 1][1] + hops[k + 1] * 4 * s * (1 - s)
         return times, frames, lift
 
 

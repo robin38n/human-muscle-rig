@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy import ndimage, sparse
 from scipy.sparse.linalg import cg
+from scipy.spatial import cKDTree
 
 from . import geometry
 
@@ -177,18 +178,28 @@ def solve_field(skeleton, bone_weights, log=print):
     bone_fraction = _block_mean((part > 0).astype(np.float32), pads)
     is_bone = bone_fraction >= 4 / 27
     domain = (_block_mean(inside.astype(np.float32), pads) > 0.5) | is_bone
-    free = domain & ~is_bone
     shape = domain.shape
     joints = [j for j in range(len(skeleton.names)) if table[:, j].any()]
     dirichlet = np.zeros(shape + (len(joints),), np.float32)
     for k, j in enumerate(joints):
         dirichlet[..., k] = _block_mean(table[part, j], pads) / np.maximum(bone_fraction, 1e-6)
+    free = domain & ~is_bone
     index = np.full(shape, -1, np.int64)
     index[free] = np.arange(free.sum())
-    n = int(free.sum())
 
     owner = np.pad(label, pads)[f // 2 :: f, f // 2 :: f, f // 2 :: f]  # the structure at the centre of each cell
     limb, structure_limb = _cell_limbs(skeleton, joints, domain, free, index, dirichlet, owner)
+    for sid, metres in skeleton.config["binding"].get("reach", {}).items():
+        # trunk tissue lying on this bone is fixed to it like the bone itself
+        own = np.isin(part, [i for i, key in enumerate(parts, start=1) if key[0] == sid])
+        bone = _block_mean(own.astype(np.float32), pads) >= 4 / 27
+        distance, nearest = ndimage.distance_transform_edt(~bone, return_indices=True)
+        grown = free & (limb == 0) & (distance * grid.h * f <= metres)
+        dirichlet[grown] = dirichlet[tuple(n[grown] for n in nearest)]
+        free &= ~grown
+    index[:] = -1
+    index[free] = np.arange(free.sum())
+    n = int(free.sum())
     rows, cols, diag, rhs = _assemble(domain, index, dirichlet, limb)
     even = _system(rows, cols, diag)
     # a field that changes sign across the midline is zero on it: the mirrored neighbour holds minus the
@@ -213,6 +224,41 @@ def solve_field(skeleton, bone_weights, log=print):
     limb = np.where(free & (full.sum(-1) > 0.5), limb, -1)
     origin = (np.array(grid.lo) - [p[0] for p in pads]) * grid.h
     return Field(full, origin, grid.h * f, limb, structure_limb)
+
+
+def restrict(W, allowed, V):
+    """Keep only the weights of the allowed joints.
+
+    A vertex that has next to none of them (it lies on another bone) takes the weights of the nearest
+    vertex that has.
+    """
+    kept = np.zeros_like(W)
+    kept[:, allowed] = W[:, allowed]
+    total = kept.sum(axis=1)
+    valid = total > 0.02
+    if not valid.any():
+        raise ValueError("no vertex has weight on the allowed joints")
+    if not valid.all():
+        nearest = np.flatnonzero(valid)[cKDTree(V[valid]).query(V[~valid])[1]]
+        kept[~valid], total[~valid] = kept[nearest], total[nearest]
+    return kept / total[:, None]
+
+
+def smooth(W, F, rounds):
+    """Even out the weights over the surface of one mesh: each round moves a vertex halfway to its neighbours' mean.
+
+    The field is sampled per vertex on a lattice coarser than the mesh; left as it is, the rim of a thin
+    muscle frays in a deep bend.
+    """
+    edges = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+    edges = np.unique(np.sort(edges, axis=1), axis=0)
+    n = len(W)
+    links = sparse.coo_matrix((np.ones(len(edges)), (edges[:, 0], edges[:, 1])), shape=(n, n))
+    links = (links + links.T).tocsr()
+    mean = sparse.diags(1.0 / np.maximum(links.sum(axis=1).A1, 1)) @ links
+    for _ in range(rounds):
+        W = (W + mean @ W) / 2
+    return W
 
 
 def ease(W, skeleton):

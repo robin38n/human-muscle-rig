@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 
 const SOFT_LAYERS = new Set(["muscles", "connective", "shell"]);
+const _v = new THREE.Vector3();
 
 // Load the GLB and give every layer its own materials, all sharing the palette texture.
 export async function loadModel(url, meta, palette, veilPalette) {
@@ -29,10 +30,12 @@ export async function loadModel(url, meta, palette, veilPalette) {
   const bones = [];
   gltf.scene.traverse((o) => o.isBone && bones.push(o));
   const rest = bones.map((b) => ({ p: b.position.clone(), q: b.quaternion.clone(), s: b.scale.clone() }));
+  const boneByName = new Map(bones.map((b) => [b.name, b]));
+  const root = boneByName.get(meta.joints.find((j) => j.parent === null).name);
 
   const mixer = new THREE.AnimationMixer(gltf.scene);
   const clips = new Map(gltf.animations.map((c) => [c.name, c]));
-  return { scene: gltf.scene, layers, bones, rest, mixer, clips };
+  return { scene: gltf.scene, layers, bones, rest, boneByName, root, mixer, clips };
 }
 
 // `map` carries the mode in its alpha (0 = not drawn by the cutout material); `veilMap` is opaque throughout.
@@ -92,26 +95,28 @@ export function setMode(model, mode, opacity) {
   applyVisibility(model);
 }
 
-// Pose from a clip at a time (seconds), or the rest pose when clip is null.
-export function setPose(model, clip, time) {
+// Pose from a clip at a time (seconds), a static pose from the metadata (`poses[name]`: rotations by joint
+// name and a root translation), or the rest pose when both are null.
+export function setPose(model, clip, time, joints = null) {
   model.mixer.stopAllAction();
+  model.bones.forEach((b, i) => {
+    b.position.copy(model.rest[i].p);
+    b.quaternion.copy(model.rest[i].q);
+    b.scale.copy(model.rest[i].s);
+  });
   if (clip) {
     const clipData = model.clips.get(clip);
     if (!clipData) throw new Error(`unknown clip ${clip}`);
     model.mixer.clipAction(clipData).play();
     model.mixer.setTime(time);
-  } else {
-    model.bones.forEach((b, i) => {
-      b.position.copy(model.rest[i].p);
-      b.quaternion.copy(model.rest[i].q);
-      b.scale.copy(model.rest[i].s);
-    });
+  } else if (joints) {
+    for (const [name, q] of Object.entries(joints.rotations)) model.boneByName.get(name).quaternion.fromArray(q);
+    model.root.position.add(_v.fromArray(joints.rootTranslation));
   }
   model.scene.updateMatrixWorld(true);
   for (const l of Object.values(model.layers)) l.mesh.skeleton.update();
 }
 
-const _v = new THREE.Vector3();
 // World positions of the given vertices of a layer after skinning; all vertices when `indices` is omitted.
 export function skinnedPositions(model, layer, indices) {
   const mesh = model.layers[layer].mesh;
