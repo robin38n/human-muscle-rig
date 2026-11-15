@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import type { Meta, Mode, Pose } from "./meta";
+import type { Meta, Mode, Pose, Quat, Vec3 } from "./meta";
 
 const SOFT_LAYERS = new Set(["muscles", "connective", "shell"]);
 const _v = new THREE.Vector3();
@@ -168,4 +168,51 @@ export function skinnedPositions(model: Model, layer: string, indices?: number[]
     mesh.localToWorld(_v);
     return [_v.x, _v.y, _v.z];
   });
+}
+
+/** Rotation of every bone and the root's offset from its rest position: whatever is shown right now. */
+export function currentPose(model: Model): Pose {
+  const rotations = Object.fromEntries(model.bones.map((b) => [b.name, b.quaternion.toArray() as Quat]));
+  const i = model.bones.indexOf(model.root);
+  return { rotations, rootTranslation: model.root.position.clone().sub(model.rest[i].p).toArray() as Vec3 };
+}
+
+/** Height of the lowest point of the posed figure, from every `stride`-th vertex of every layer. */
+export function lowestPoint(model: Model, stride = 11): number {
+  let lowest = Infinity;
+  for (const { mesh } of Object.values(model.layers)) {
+    const count = mesh.geometry.attributes.position.count;
+    for (let i = 0; i < count; i += stride) {
+      mesh.getVertexPosition(i, _v);
+      lowest = Math.min(lowest, mesh.localToWorld(_v).y);
+    }
+  }
+  return lowest;
+}
+
+/** Box around the posed figure: its joints, widened by a hand's breadth for the flesh around them. */
+export function figureBox(model: Model): THREE.Box3 {
+  const box = new THREE.Box3();
+  for (const b of model.bones) box.expandByPoint(b.getWorldPosition(_v));
+  return box.expandByScalar(0.12);
+}
+
+/**
+ * World position of a vertex in the rest pose. Computed through the skeleton, because the compressed GLB
+ * keeps its dequantisation in the inverse bind matrices.
+ */
+export function restPosition(model: Model, layer: string, vertex: number): Vec3 {
+  const saved = model.bones.map((b) => [b.position.clone(), b.quaternion.clone(), b.scale.clone()] as const);
+  const put = (i: number, [p, q, s]: readonly [THREE.Vector3, THREE.Quaternion, THREE.Vector3]) => {
+    model.bones[i].position.copy(p);
+    model.bones[i].quaternion.copy(q);
+    model.bones[i].scale.copy(s);
+  };
+  model.rest.forEach((r, i) => put(i, [r.p, r.q, r.s]));
+  model.scene.updateMatrixWorld(true);
+  const mesh = model.layers[layer].mesh;
+  const out = mesh.localToWorld(mesh.getVertexPosition(vertex, new THREE.Vector3())).toArray() as Vec3;
+  saved.forEach((s, i) => put(i, s));
+  model.scene.updateMatrixWorld(true);
+  return out;
 }

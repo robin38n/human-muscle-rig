@@ -1,0 +1,48 @@
+// Rebuild a view copied from the viewer's Debug tab and save it as an image.
+// Usage: node tools/viewer-state.mjs state.json [--out build/renders/state.png] [--ui]
+//   --ui  keep the interface (panel, marked points, handles); the canvas keeps the copied size
+import { mkdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { openViewer, root } from "./viewer-session.mjs";
+
+const PANEL = 340; // --panel in viewer/src/app.css
+const file = process.argv[2];
+if (!file || file.startsWith("--")) {
+  console.error("usage: node tools/viewer-state.mjs state.json [--out file.png] [--ui]");
+  process.exit(64);
+}
+const state = JSON.parse(readFileSync(file, "utf8"));
+const outArg = process.argv.indexOf("--out");
+const out = resolve(outArg > 0 ? process.argv[outArg + 1] : join(root, "build/renders/state.png"));
+const ui = process.argv.includes("--ui");
+const [width, height] = state.viewport ?? [1100, 900];
+const meta = JSON.parse(readFileSync(join(root, "dist/human-muscle-rig.json"), "utf8"));
+if (state.model?.version && state.model.version !== meta.version) {
+  console.warn(`the state was copied from model ${state.model.version}; dist/ holds ${meta.version}`);
+}
+
+mkdirSync(dirname(out), { recursive: true });
+const query = state.model?.file ? `?glb=${state.model.file}` : "";
+const { page, errors, close } = await openViewer({ viewport: { width: ui ? width + PANEL : width, height }, query });
+try {
+  await page.evaluate(
+    ({ state, ui }) => {
+      window.hmr.setUiVisible(ui);
+      window.hmr.setState(state);
+      window.hmr.render();
+    },
+    { state, ui },
+  );
+  await page.waitForTimeout(100); // let the overlay follow the camera
+  await (ui ? page : page.locator("canvas")).screenshot({ path: out });
+} finally {
+  await close();
+}
+for (const [i, m] of (state.marks ?? []).entries()) {
+  console.log(`mark ${i + 1}: ${m.structure} (${m.layer}) vertex ${m.vertex}, rest [${m.rest.join(", ")}]`);
+}
+if (errors.length) {
+  console.error(errors.join("\n"));
+  process.exit(1);
+}
+console.log(`-> ${out}`);

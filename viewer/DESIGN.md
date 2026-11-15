@@ -1,6 +1,6 @@
 # Viewer design
 
-**Status: proposed (2026-11-15), not built yet.** The viewer still has the single panel described under [Today](#today).
+**Status: built (2026-11-15).**
 
 ## Brief
 
@@ -9,54 +9,42 @@ One page for looking at the figure and how it moves. Minimal and clearly structu
 ## Layout
 
 ```
-┌──────────────────────────────────────────────────────┬──────────────────────────┐
-│ Normal | X-ray | Isolate      Layers ▾     en | de   │ Muscles   Poses   Moves  │
-│                                                      ├──────────────────────────┤
-│                                                      │ Search…                  │
-│                    figure                            │ ▾ Upper body             │
-│         ● handles on the joints (pose mode)          │     Chest · Shoulders …  │
-│                                                      │ ▾ Core                   │
-│                                                      │ ▾ Lower body             │
-│                                                      │ ▸ Bones   ▸ Tendons      │
-│ ▶  ━━━━━━━━●━━━━━━━━━  1.20 / 2.4 s   1×   loop      │                          │
-│ Reset view                                           │ Selected: [Quads ✕]      │
-└──────────────────────────────────────────────────────┴──────────────────────────┘
+┌──────────────────────────────────────────────────────┬──────────────────────────────┐
+│ Normal | X-ray | Isolate      Layers ▾     en | de   │ Muscles  Poses  Moves  Debug │
+│                                                      ├──────────────────────────────┤
+│                                                      │ Search…                      │
+│                    figure                            │ ● Quads ✕  Clear             │
+│         ● handles on the joints (pose mode)          │ ▼ Upper body                 │
+│                                                      │   ▶ Chest · ▶ Shoulders …    │
+│                                                      │ ▼ Core   ▼ Lower body        │
+│                                                      │ ▶ Bones  ▶ Tendons  ▶ Head   │
+│ ▶  Crunch  ━━━━━●━━━━━  1.20 / 2.4 s  0.25× 0.5× 1×  │                              │
+│ Reset view                                           │ attribution                  │
+└──────────────────────────────────────────────────────┴──────────────────────────────┘
 ```
 
-- **Toolbar** over the canvas: view mode (the opacity slider appears with X-ray), a layers menu and the language. "Reset view" sits in the corner.
-- **Muscles tab:** groups by body region (`groups[].region`: upper body, core, lower body, whole body) instead of one long list, a search over English, German and Latin names, and the selected structures as removable chips. Clicking a structure on the figure selects it.
-- **Poses tab:** pose cards, `rest` included, and an "Edit pose" switch that shows the handles.
-- **Moves tab:** the clips. Choosing one shows the transport bar.
-- **Transport bar** under the figure whenever a clip is loaded: play/pause, scrub, time, speed, loop. It stays in every tab, so a muscle can be highlighted while the movement plays.
+- **Toolbar** over the canvas: view mode (the opacity slider appears with X-ray), a layers menu and the language. "Reset view" in the corner frames the figure as it is posed.
+- **Muscles tab:** groups by body region (`groups[].region`), then bones, tendons and the head; a search over English, German and Latin names; the highlight as removable chips (a whole group as one chip). Clicking the figure toggles the structure under the pointer.
+- **Poses tab:** a card per pose and an "Edit pose" switch. "Copy angles" puts the pose on the clipboard as an entry for `rig/motion.yaml`.
+- **Moves tab:** the clips. Choosing one shows the transport bar (play/pause, scrub, time, speed, loop), which stays in every tab so a muscle can be highlighted while the movement plays.
+- **Debug tab:** "Copy state" puts everything needed to rebuild the view on the clipboard: model version, viewport, camera (and the same view as a verification shot), mode, layers, highlight, pose or clip and time, the named angles of what is shown, and marked points. With "Mark points on click" a click on the figure records the structure, the point, its vertex and that vertex in the rest pose. `node tools/viewer-state.mjs state.json [--ui]` renders a copied state; `window.hmr.setState` rebuilds it in the page.
 
 ## Pose editing
 
-- About 19 handles: head, neck, chest, pelvis, and on each side shoulder, elbow, wrist, hip, knee, ankle and toes. Fingers get a grip slider instead.
-- Dragging moves the joint in the screen plane. The solver changes only the rig's named rotations (`joints[].dof`) and keeps them in their ranges (`joints[].limits`: `limit` is the hard range, `easy` is how far a joint goes before its neighbours help). It also drives the in-between joints (`ease`) and the shoulder rules in `drivers` (shoulder rhythm, collarbone follow). Every result is an anatomically valid pose and can be exported as angles. The pipeline bakes its poses with the same rules (`Motion.solve` in `pipeline/pose.py`); [docs/INTEGRATION.md](../docs/INTEGRATION.md), "Posing without clips", describes them.
-- The selected joint opens a small box with one slider per rotation within its limits, for twists that dragging cannot express, such as turning the forearm.
+- Handles: head, neck, chest, pelvis, and on each side shoulder, elbow, wrist, hip, knee, ankle and toes. Dragging one moves it in the screen plane; clicking one opens a box with a slider per rotation of that joint within its limits, for twists that dragging cannot express. The wrist box also has a grip slider for the fingers.
+- The drag solver (damped least squares, `src/engine/solver.ts`) changes only the rig's named rotations (`joints[].dof`) and keeps each in its hard range; beyond the easy range a rotation moves reluctantly, so neighbours take over. The pose rules are those of `pipeline/pose.py` (in-between joints, shoulder rhythm, collarbone follow), ported in `src/engine/rig.ts` and checked against it. Gravity (`hang`) stays pipeline-only.
+- Pelvis and hip only open their rotations: moving either point would mean moving the whole figure, and the pelvis rotation turns everything above and below it. The pelvis box also turns the whole figure (`root`).
+- After a drag or a slider, the figure is set down on the floor like the pipeline's poses.
+- Starting to edit takes over whatever is shown (pose or clip frame): it is turned back into named angles, which reproduce it exactly.
 
 ## Visual rules
 
-- Red (`--accent`, the same colour as the highlight on the figure) means "highlighted" and nothing else. Selected buttons, tabs and the language use dark ink.
-- The figure is centred in the free canvas area beside the panel, not in the window.
+- Red (`--accent`, the same colour as the highlight on the figure) means "highlighted" and nothing else. Selected buttons, tabs and cards use dark ink.
+- The canvas ends at the panel, so the figure is centred in the free area.
 - No transitions or animated UI.
-- Every label is translated; internal IDs such as `connective` or `shell` never show.
-- Disabled controls look disabled, disclosure arrows are clearly visible, and click targets are at least 24 px.
+- Every label is translated. Pose and clip names come from tables in `src/i18n.ts`; a new pose or clip shows its ID in words until it is added there.
+- Disabled controls look disabled, disclosure arrows are clearly visible, and click targets are at least 26 px high.
 
-## Today
+## Code
 
-The panel as of 2026-11-15, and what the proposal changes:
-
-- One long column holds layers, mode, clips, a button per pose and the structure list. → Toolbar and tabs. `rest` sits under Clips although it is a pose. → Poses tab.
-- Red also marks the selected pose and the language. → Dark ink for those.
-- The figure is centred on the window, so it sits off-centre towards the panel. → Camera view offset.
-- The language switch translates only the structure list, and layers show their IDs. → All labels translated.
-- Play looks enabled while it is disabled, and the ▸ arrows are barely visible.
-
-## Open point
-
-**Picking:** read the palette cell under the pointer from a 1 × 1 render target rather than ray casting the skinned mesh on the CPU.
-
-## Where it goes in the code
-
-`src/engine/` stays plain three.js: handles, picking and the solver go there. Tabs, transport bar and joint box are Svelte components in `src/ui/` that read and change the `Viewer` state in `src/state.svelte.ts`. `window.hmr` (`src/api.ts`) stays the interface for the checks in `tools/`.
+`src/engine/` is plain three.js: model, palette, view, rig, solver, picking. The `Viewer` class in `src/state.svelte.ts` holds the state and applies every action to the figure at once; the Svelte components in `src/ui/` read and change it. `window.hmr` (`src/api.ts`) is the interface for the checks in `tools/`; the verification shots render with the interface hidden and must stay pixel-identical when only the interface changes.

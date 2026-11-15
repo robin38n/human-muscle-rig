@@ -1,28 +1,28 @@
 <script lang="ts">
-  import { structureName, type GroupView } from "../selection";
+  import { t } from "../i18n";
+  import { groupName, type GroupView } from "../selection";
   import type { Viewer } from "../state.svelte";
+  import StructureButton from "./StructureButton.svelte";
 
   let { viewer, view }: { viewer: Viewer; view: GroupView } = $props();
   let open = $state(false);
-  const other = $derived(viewer.lang === "en" ? "de" : "en");
   const allOn = $derived(view.cells.length > 0 && view.cells.every((c) => viewer.highlight.has(c)));
 </script>
 
 <div class="group">
   <div class="group-head">
-    <button class="twirl" title="show structures" onclick={() => (open = !open)}>{open ? "▾" : "▸"}</button>
-    <button class="name" class:on={allOn} onclick={() => viewer.toggleHighlight(view.cells)}>
-      {view.group.names[viewer.lang] ?? view.group.names.en} ({view.members.length})
+    <button class="twirl" aria-expanded={open} title={t(viewer.lang, "showStructures")} onclick={() => (open = !open)}
+      >{open ? "▼" : "▶"}</button
+    >
+    <button class="name" class:lit={allOn} aria-pressed={allOn} onclick={() => viewer.toggleHighlight(view.cells)}>
+      {groupName(view.group, viewer.lang)} <span class="count">{view.members.length}</span>
     </button>
   </div>
-  <ul hidden={!open}>
-    {#each view.members as s (s.id)}
-      <li>
-        <button type="button" class:on={viewer.highlight.has(s.cell)} onclick={() => viewer.toggleHighlight([s.cell])}>
-          <span>{structureName(s, viewer.lang)}</span>
-          <small>{s.names[other] ?? ""} · <i>{s.names.la ?? ""}</i></small>
-        </button>
-      </li>
-    {/each}
-  </ul>
+  {#if open}
+    <div class="members">
+      {#each view.members as s (s.id)}
+        <StructureButton {viewer} structure={s} />
+      {/each}
+    </div>
+  {/if}
 </div>

@@ -1,4 +1,5 @@
 import { flushSync } from "svelte";
+import type { DebugState } from "./debug";
 import type { Mode, ViewSpec } from "./engine/meta";
 import type { PoseRequest, Viewer } from "./state.svelte";
 
@@ -14,6 +15,10 @@ export interface Hmr {
   render(): void;
   skinnedPositions(layer: string, indices?: number[] | null): number[][];
   setUiVisible(on: boolean): void;
+  /** What the debug tab copies. */
+  state(): DebugState;
+  /** Rebuild a state copied from the debug tab. */
+  setState(state: Partial<DebugState>): void;
 }
 
 declare global {
@@ -32,8 +37,9 @@ export function createApi(viewer: Viewer): Omit<Hmr, "ready"> {
     render: () => viewer.render(),
     skinnedPositions: (layer, indices) => viewer.skinnedPositions(layer, indices),
     setUiVisible(on) {
-      viewer.uiVisible = on;
-      flushSync(); // hidden before the caller's next screenshot
+      flushSync(() => viewer.setUiVisible(on)); // laid out before the caller's next screenshot
     },
+    state: () => viewer.state(),
+    setState: (state) => flushSync(() => viewer.setState(state)),
   };
 }

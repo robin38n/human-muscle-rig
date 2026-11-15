@@ -1,11 +1,17 @@
 import * as THREE from "three";
-import type { Lang, Meta, Mode, ViewSpec } from "./engine/meta";
+import { ABOUT, type DebugState, type Mark, formatState, poseSpec, tidyAngles } from "./debug";
+import type { Lang, Meta, Mode, Vec3, ViewSpec } from "./engine/meta";
 import * as model from "./engine/model";
 import { createPaletteTexture, paintPalette } from "./engine/palette";
+import { type Picker, createPicker, surfaceAt } from "./engine/pick";
+import { type Angles, Rig, fromRotations, toRotations } from "./engine/rig";
+import { type Handle, copyAngles, drag, gripOf, handlePoint, handles, setGrip } from "./engine/solver";
 import { createView, type View } from "./engine/view";
 import { paintedCells, surfaceCells, toggleCells } from "./selection";
 
 const MODES: Mode[] = ["normal", "xray", "isolate"];
+
+export type Tab = "muscles" | "poses" | "moves" | "debug";
 
 export interface PoseRequest {
   clip?: string | null;
@@ -22,19 +28,45 @@ export class Viewer {
   opacity = $state(0.22);
   highlight = $state.raw<ReadonlySet<number>>(new Set());
   layers = $state<Record<string, boolean>>({});
+  lang = $state<Lang>("en");
+  uiVisible = $state(true);
+  tab = $state<Tab>("muscles");
+
   clip = $state<string | null>(null);
   time = $state(0);
   playing = $state(false);
+  speed = $state(1);
+  loop = $state(true);
   pose = $state<string | null>(null);
-  lang = $state<Lang>("en");
-  uiVisible = $state(true);
+
+  /** Own pose (named angles), shown when neither a pose of the metadata nor a clip is. */
+  angles = $state.raw<Angles | null>(null);
+  rootTranslation = $state.raw<Vec3>([0, 0, 0]);
+  editing = $state(false);
+  handle = $state<string | null>(null);
+
+  marking = $state(false);
+  marks = $state.raw<Mark[]>([]);
+
+  /** Canvas positions of the handles and marks, refreshed after every frame drawn while they show. */
+  screen = $state.raw<{ handles: Record<string, [number, number]>; marks: [number, number][] }>({
+    handles: {},
+    marks: [],
+  });
 
   readonly meta: Meta;
+  readonly rig: Rig;
+  readonly handles: Handle[];
+  readonly file: string;
+  readonly canvas: HTMLCanvasElement;
   #figure: model.Model;
   #view: View;
   #palette: THREE.DataTexture;
   #veilPalette: THREE.DataTexture;
   #surfaceOf: Map<number, number[]>;
+  #picker: Picker;
+  #structureOf: Map<number, string>;
+  #drag: { handle: Handle; plane: THREE.Plane } | null = null;
 
   /** Load metadata and model from `base`; ?glb=<file name> in the page URL picks another GLB from there. */
   static async load(canvas: HTMLCanvasElement, base: string): Promise<Viewer> {
@@ -48,20 +80,39 @@ export class Viewer {
     const figure = await model.loadModel(base + file, meta, palette, veilPalette);
     const scene = new THREE.Scene();
     scene.add(figure.scene);
-    return new Viewer(meta, figure, createView(canvas, scene), palette, veilPalette);
+    const view = createView(canvas, scene);
+    const picker = createPicker(view.renderer, scene, figure, meta);
+    return new Viewer({ meta, file, canvas, figure, view, palette, veilPalette, picker });
   }
 
-  constructor(meta: Meta, figure: model.Model, view: View, palette: THREE.DataTexture, veilPalette: THREE.DataTexture) {
-    this.meta = meta;
-    this.#figure = figure;
-    this.#view = view;
-    this.#palette = palette;
-    this.#veilPalette = veilPalette;
-    this.#surfaceOf = surfaceCells(meta);
-    this.layers = Object.fromEntries(meta.layers.map((l) => [l.id, true]));
+  constructor(parts: {
+    meta: Meta;
+    file: string;
+    canvas: HTMLCanvasElement;
+    figure: model.Model;
+    view: View;
+    palette: THREE.DataTexture;
+    veilPalette: THREE.DataTexture;
+    picker: Picker;
+  }) {
+    this.meta = parts.meta;
+    this.file = parts.file;
+    this.canvas = parts.canvas;
+    this.#figure = parts.figure;
+    this.#view = parts.view;
+    this.#palette = parts.palette;
+    this.#veilPalette = parts.veilPalette;
+    this.#picker = parts.picker;
+    this.rig = new Rig(this.meta);
+    this.handles = handles(this.rig);
+    this.#surfaceOf = surfaceCells(this.meta);
+    this.#structureOf = new Map(this.meta.structures.map((s) => [s.cell, s.id]));
+    this.layers = Object.fromEntries(this.meta.layers.map((l) => [l.id, true]));
     this.setMode("normal");
-    this.#applyPose(null, 0, meta.poses.stand ? "stand" : null); // relaxed stance; `rest` is the anatomical position
+    this.#applyPose(null, 0, this.meta.poses.stand ? "stand" : null); // relaxed stance; `rest` is the anatomical position
   }
+
+  // ---- display
 
   setMode(mode: Mode, opacity = this.opacity) {
     if (!MODES.includes(mode)) throw new Error(`unknown mode ${mode}`);
@@ -86,17 +137,51 @@ export class Viewer {
     this.#view.state.dirty = true;
   }
 
+  setUiVisible(on: boolean) {
+    this.uiVisible = on;
+    document.documentElement.classList.toggle("bare", !on); // the canvas takes the whole window
+    this.#view.resize();
+  }
+
+  /** Look at the figure as it is posed now, from the starting direction. */
+  resetView() {
+    this.#view.reset(model.figureBox(this.#figure));
+  }
+
+  setView(spec: ViewSpec) {
+    this.#view.setView(spec);
+  }
+
+  render() {
+    this.#view.render();
+    this.#place();
+  }
+
+  // ---- poses and clips
+
   selectClip(clip: string | null) {
+    this.editing = false;
+    this.handle = null;
     this.playing = clip !== null;
+    this.loop = this.meta.clips.find((c) => c.name === clip)?.loop ?? true;
     this.#applyPose(clip, 0);
+  }
+
+  /** Leave the clip for the pose the viewer starts in. */
+  closeClip() {
+    this.selectPose(this.meta.poses.stand ? "stand" : "rest");
   }
 
   selectPose(pose: string) {
     this.playing = false;
     this.#applyPose(null, 0, pose);
+    if (this.editing) this.#takeOver();
   }
 
   togglePlay() {
+    if (!this.clip) return;
+    const duration = this.#duration();
+    if (!this.playing && !this.loop && this.time >= duration) this.time = 0; // replay from the start
     this.playing = !this.playing;
   }
 
@@ -108,35 +193,186 @@ export class Viewer {
   /** A clip at a time, a static pose by name, or the rest pose when neither is given. */
   setPose({ clip = null, time = 0, pose = null }: PoseRequest) {
     this.playing = false;
+    this.editing = false;
     this.#applyPose(clip, time ?? 0, pose);
   }
 
-  setView(spec: ViewSpec) {
-    this.#view.setView(spec);
+  // ---- posing by hand
+
+  setEditing(on: boolean) {
+    if (on && !this.editing) this.#takeOver();
+    this.editing = on;
+    if (!on) this.handle = null;
+    this.#view.state.dirty = true; // redraw, which refreshes the handle positions
   }
 
-  render() {
-    this.#view.render();
+  /** An own pose: named angles, standing on the floor unless `rootTranslation` says otherwise. */
+  setAngles(angles: Angles, rootTranslation?: Vec3) {
+    this.#applyCustom(angles, rootTranslation ?? this.rootTranslation);
+    if (!rootTranslation) this.ground();
   }
+
+  setAngle(joint: string, dof: string, value: number) {
+    const next = copyAngles(this.angles ?? {});
+    (next[joint] ??= {})[dof] = value;
+    this.#applyCustom(next, this.rootTranslation);
+  }
+
+  grip(handle: Handle): number {
+    return gripOf(this.rig, this.angles ?? {}, handle.grip);
+  }
+
+  setGrip(handle: Handle, value: number) {
+    this.#applyCustom(setGrip(this.rig, this.angles ?? {}, handle.grip, value), this.rootTranslation);
+  }
+
+  /** Lower or raise the figure so that its lowest point rests on the floor. */
+  ground() {
+    if (!this.angles) return;
+    const low = model.lowestPoint(this.#figure);
+    const [x, y, z] = this.rootTranslation;
+    this.#applyCustom(this.angles, [x, y - low, z]);
+  }
+
+  beginDrag(id: string) {
+    const handle = this.handles.find((h) => h.id === id);
+    if (!handle || !this.angles) return;
+    this.handle = id;
+    if (!handle.drag.length) return; // this one only opens its rotations
+    const world = this.rig.world(this.rig.solve(this.angles), this.rootTranslation);
+    const point = handlePoint(this.rig, world, handle);
+    const normal = this.#view.state.camera.getWorldDirection(new THREE.Vector3());
+    this.#drag = { handle, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(normal, point) };
+    this.#view.controls.enabled = false;
+  }
+
+  dragTo(clientX: number, clientY: number) {
+    if (!this.#drag || !this.angles) return;
+    const target = this.#view.ray(clientX, clientY).intersectPlane(this.#drag.plane, new THREE.Vector3());
+    if (!target) return;
+    this.#applyCustom(
+      drag(this.rig, this.angles, this.rootTranslation, this.#drag.handle, target),
+      this.rootTranslation,
+    );
+  }
+
+  endDrag() {
+    if (!this.#drag) return;
+    this.#drag = null;
+    this.#view.controls.enabled = true;
+    this.ground();
+  }
+
+  /** The own pose as an entry for rig/motion.yaml. */
+  poseText(name = "my_pose"): string {
+    return poseSpec(name, this.angles ?? this.#currentAngles());
+  }
+
+  // ---- the figure under the pointer
+
+  /** A click on the figure: select the structure, or mark the point in debug marking. */
+  click(clientX: number, clientY: number) {
+    if (this.marking) {
+      const alpha = this.#palette.image.data as Uint8Array;
+      const hit = surfaceAt(this.#figure, this.meta, this.#view.ray(clientX, clientY), alpha);
+      if (hit) {
+        const { cell, layer, point, vertex } = hit;
+        const rest = model.restPosition(this.#figure, layer, vertex);
+        this.marks = [
+          ...this.marks,
+          { structure: this.#structureOf.get(cell) ?? `cell ${cell}`, layer, point, vertex, rest },
+        ];
+        this.#view.state.dirty = true;
+      }
+      return;
+    }
+    const { x, y, width, height } = this.#view.pixel(clientX, clientY);
+    const cell = this.#picker.cell(this.#view.state.camera, x, y, width, height);
+    if (cell !== null && this.#structureOf.has(cell)) this.toggleHighlight([cell]);
+  }
+
+  removeMark(index: number) {
+    this.marks = this.marks.filter((_, i) => i !== index);
+    this.#view.state.dirty = true;
+  }
+
+  // ---- debug state
+
+  state(): DebugState {
+    const ids = this.meta.structures.filter((s) => this.highlight.has(s.cell)).map((s) => s.id);
+    return {
+      about: ABOUT,
+      model: { name: this.meta.name, version: this.meta.version, file: this.file },
+      viewport: [this.canvas.clientWidth, this.canvas.clientHeight],
+      camera: this.#view.camera(),
+      view: this.#view.shotView(),
+      mode: this.mode,
+      opacity: this.opacity,
+      layers: { ...this.layers },
+      highlight: ids,
+      pose: this.pose,
+      clip: this.clip ? { name: this.clip, time: this.time } : null,
+      angles: tidyAngles(this.angles ?? this.#currentAngles()),
+      rootTranslation: this.angles ? this.rootTranslation : model.currentPose(this.#figure).rootTranslation,
+      marks: this.marks,
+    };
+  }
+
+  stateText(): string {
+    return formatState(this.state());
+  }
+
+  /** Rebuild a state copied from the debug tab; missing parts stay as they are. */
+  setState(s: Partial<DebugState>) {
+    if (s.layers) this.setLayers(s.layers);
+    if (s.mode) this.setMode(s.mode, s.opacity ?? this.opacity);
+    if (s.highlight) {
+      const cellOf = new Map(this.meta.structures.map((x) => [x.id, x.cell]));
+      this.setHighlight(s.highlight.map((id) => cellOf.get(id)).filter((c) => c !== undefined));
+    }
+    if (s.clip) this.setPose({ clip: s.clip.name, time: s.clip.time });
+    else if (s.pose) this.setPose({ pose: s.pose });
+    else if (s.angles) this.#applyCustom(s.angles, s.rootTranslation ?? [0, 0, 0]);
+    if (s.camera) this.#view.setCamera(s.camera);
+    if (s.marks) this.marks = s.marks;
+    this.#view.state.dirty = true;
+  }
+
+  // ---- checks
 
   skinnedPositions(layer: string, indices?: number[] | null) {
     return model.skinnedPositions(this.#figure, layer, indices);
   }
 
-  /** Frame loop: advances a playing clip and draws only when something changed. */
+  /** Frame loop: advances a playing clip, draws when something changed, then places handles and marks. */
   start() {
     let last = performance.now();
     const frame = (now: number) => {
-      const dt = (now - last) / 1000;
+      const dt = ((now - last) / 1000) * this.speed;
       last = now;
       if (this.playing && this.clip) {
-        const duration = this.#figure.clips.get(this.clip)!.duration;
-        this.#applyPose(this.clip, (this.time + dt) % duration);
+        const duration = this.#duration();
+        let t = this.time + dt;
+        if (t >= duration) {
+          if (this.loop) t %= duration;
+          else [t, this.playing] = [duration, false];
+        }
+        this.#applyPose(this.clip, t);
       }
-      if (this.#view.state.dirty) this.#view.render();
+      if (this.#view.state.dirty) {
+        this.#view.render();
+        this.#place();
+      }
       requestAnimationFrame(frame);
     };
     frame(last);
+    this.#listen();
+  }
+
+  // ---- internals
+
+  #duration() {
+    return this.#figure.clips.get(this.clip!)!.duration;
   }
 
   #applyPose(clip: string | null, time: number, pose: string | null = null) {
@@ -144,14 +380,66 @@ export class Viewer {
     this.clip = clip;
     this.time = time;
     this.pose = clip ? null : pose;
+    this.angles = null;
     model.setPose(this.#figure, clip, time, this.pose ? this.meta.poses[this.pose] : null);
     this.#view.state.dirty = true;
+  }
+
+  #applyCustom(angles: Angles, rootTranslation: Vec3) {
+    const rotations = toRotations(this.rig, this.rig.solve(angles));
+    this.clip = null;
+    this.pose = null;
+    this.playing = false;
+    this.angles = angles;
+    this.rootTranslation = rootTranslation;
+    model.setPose(this.#figure, null, 0, { rotations, rootTranslation });
+    this.#view.state.dirty = true;
+  }
+
+  // Named angles of whatever is shown; the figure does not move.
+  #currentAngles(): Angles {
+    return this.rig.anglesOf(fromRotations(this.rig, model.currentPose(this.#figure).rotations));
+  }
+
+  // Continue from what is shown as an own pose.
+  #takeOver() {
+    const { rootTranslation } = model.currentPose(this.#figure);
+    this.#applyCustom(tidyAngles(this.#currentAngles()), rootTranslation);
   }
 
   #repaint() {
     const highlight = paintedCells(this.highlight, this.mode, this.#surfaceOf);
     paintPalette(this.#palette, this.meta, { highlight, solidOnly: this.mode !== "normal" });
     paintPalette(this.#veilPalette, this.meta, { highlight });
+    this.#picker.sync(this.#palette);
     this.#view.state.dirty = true;
+  }
+
+  #place() {
+    const handles: Record<string, [number, number]> = {};
+    if (this.editing && this.angles && this.uiVisible) {
+      const world = this.rig.world(this.rig.solve(this.angles), this.rootTranslation);
+      const points = this.handles.map((h) => handlePoint(this.rig, world, h));
+      this.#view.project(points).forEach((p, i) => (handles[this.handles[i].id] = p));
+    }
+    const marks = this.uiVisible ? this.#view.project(this.marks.map((m) => new THREE.Vector3(...m.point))) : [];
+    if (
+      Object.keys(handles).length ||
+      marks.length ||
+      Object.keys(this.screen.handles).length ||
+      this.screen.marks.length
+    ) {
+      this.screen = { handles, marks };
+    }
+  }
+
+  // A click is a press and release in place; anything longer turns the camera.
+  #listen() {
+    let down: { x: number; y: number } | null = null;
+    this.canvas.addEventListener("pointerdown", (e) => (down = e.button === 0 ? { x: e.clientX, y: e.clientY } : null));
+    this.canvas.addEventListener("pointerup", (e) => {
+      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) this.click(e.clientX, e.clientY);
+      down = null;
+    });
   }
 }

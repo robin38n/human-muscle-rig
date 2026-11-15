@@ -28,15 +28,19 @@ export interface Structure {
   surface?: string[];
 }
 
+export type Region = "upper_body" | "core" | "lower_body" | "whole_body";
+
 export interface Group {
   id: string;
   names: Names;
   structures: string[];
+  region: Region;
 }
 
 export interface Clip {
   name: string;
   duration: number;
+  loop: boolean;
 }
 
 /** Rotations by joint name, and a translation added to the root joint's rest position. */
@@ -48,6 +52,18 @@ export interface Pose {
 export interface Joint {
   name: string;
   parent: string | null;
+  position: Vec3;
+  /** Named rotation axes, outermost first. */
+  dof: Record<string, Vec3>;
+  /** Range of motion in degrees: `limit` is hard, `easy` is how far the joint goes before neighbours help. */
+  limits?: Record<string, { limit: [number, number]; easy: [number, number] }>;
+  /** In-between joint: takes `share` of the rotation of `of`. */
+  ease?: { of: string; share: number };
+}
+
+export interface Drivers {
+  shoulder_rhythm?: { arm: string; from: number; share: number; limit: number; split: Record<string, number> };
+  follow?: { joint: string; of: string; point: Vec3 }[];
 }
 
 export interface Palette {
@@ -61,6 +77,8 @@ export interface Palette {
 }
 
 export interface Meta {
+  name: string;
+  version: string;
   attribution: string;
   files: { glb: string; glbMeshopt: string };
   palette: Palette;
@@ -68,6 +86,7 @@ export interface Meta {
   structures: Structure[];
   groups: Group[];
   joints: Joint[];
+  drivers?: Drivers;
   clips: Clip[];
   poses: Record<string, Pose>;
 }
