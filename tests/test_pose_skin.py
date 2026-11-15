@@ -223,3 +223,40 @@ def test_weight_smoothing_spreads_a_spike_and_keeps_the_sum():
     smoothed = skin.smooth(W, F.astype(np.int64), 2)
     assert np.allclose(smoothed.sum(1), 1)
     assert 0 < smoothed[0, 1] < 1 and smoothed[:, 1].sum() > 1  # the spike has leaked into its neighbours
+
+
+def test_a_hanging_arm_points_down_whatever_the_trunk_does(tmp_path):
+    sk = armed_skeleton()
+    sk.axes["trunk"] = {"side_bend": np.array([0.0, 0.0, -1.0])}
+    q, _ = motion(tmp_path, sk, "{lean: {hang: [arm], trunk: {side_bend: 30}}}").local("lean")
+    for side in ("_r", "_l"):
+        down = arm_direction(sk, q, side)
+        assert np.allclose(down / np.linalg.norm(down), [0, -1, 0], atol=1e-9)
+
+
+def test_a_hanging_arm_rests_against_the_body_instead_of_passing_through_it(tmp_path):
+    from tests.shapes import armed_model
+
+    m = armed_model()  # a broad hip block below the shoulders: an arm hanging straight down would be inside it
+    sk = m.skeleton
+    path = tmp_path / "motion.yaml"
+    path.write_text("poses: {stand: {hang: [arm]}}\nclips: {}\n")
+    free, _ = pose.Motion(sk, path).local("stand")
+    resting, _ = pose.Motion(sk, path, body=pose.Body(m, step=1)).local("stand")
+    assert np.allclose(arm_direction(sk, free, "_r") / 0.3, [0, -1, 0], atol=1e-9)
+    out = arm_direction(sk, resting, "_r") / 0.3
+    assert out[0] < -0.2 and out[1] < 0  # swung out to the right, still pointing down
+    assert np.allclose(arm_direction(sk, resting, "_l"), out * 0.3 * [-1, 1, 1], atol=1e-6)
+
+
+def test_a_following_joint_keeps_pointing_at_its_point_on_the_leader(tmp_path):
+    from pipeline import rig
+
+    positions = np.array([[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]])
+    axes = {"trunk": {}, "strut": {}, "blade": {"turn": np.array([0.0, 0.0, 1.0])}}
+    point = np.array([1.0, 1.0, 0.0])  # on the blade, straight above its joint
+    sk = rig.Skeleton(["trunk", "strut", "blade"], [-1, 0, 0], positions, axes, {}, np.arange(3), {}, {},
+                      {1: (2, point)})  # fmt: skip
+    q, _ = motion(tmp_path, sk, "{p: {blade: {turn: 90}}}").local("p")
+    # the quarter turn carries the point to the origin; the strut, which pointed along +x at it, now points down
+    assert np.allclose(pose.qrotate(q[1], [1.0, 0.0, 0.0]), [0.0, -1.0, 0.0], atol=1e-9)

@@ -337,7 +337,9 @@ def run(m=None, clips=None, log=print):
 
     if m is None:
         m = model.build(lambda *_: None)
-        clips = build.sample_clips(m, pose.Motion(m.skeleton))
+    motion = pose.Motion.of(m)
+    if clips is None:
+        clips = build.sample_clips(m, motion)
     checks = [
         ("glTF validator", check_gltf_validator),
         ("GLB structure", check_glb_structure),
@@ -345,7 +347,7 @@ def run(m=None, clips=None, log=print):
         ("usdchecker --arkit", check_usd_checker),
         ("OpenUSD skinning", check_usd_skinning),
         ("Blender import skinning", check_blender_import),
-        ("deformation", lambda: check_deformation(m, clips, pose.Motion(m.skeleton))),
+        ("deformation", lambda: check_deformation(m, clips, motion)),
         ("left/right symmetry", lambda: check_symmetry(m)),
         ("highlights visible", check_highlights),
         (

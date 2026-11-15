@@ -6,6 +6,7 @@ them, the first being the outermost.
 
 import numpy as np
 import yaml
+from scipy.spatial import cKDTree
 
 from .paths import RIG
 
@@ -64,20 +65,51 @@ def qrotate(q, v):
     return qmat(q) @ np.asarray(v, float)
 
 
+def mat_quat(R):
+    """Quaternion of a rotation matrix."""
+    w = np.sqrt(max(0.0, 1 + R[0, 0] + R[1, 1] + R[2, 2])) / 2
+    if w > 1e-6:
+        return np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1], 4 * w * w]) / (4 * w)
+    i = int(np.argmax(np.diag(R)))  # a half turn: take the axis from the largest diagonal entry
+    j, k = (i + 1) % 3, (i + 2) % 3
+    r = np.sqrt(max(0.0, 1 + R[i, i] - R[j, j] - R[k, k]))
+    out = np.zeros(4)
+    out[i], out[j], out[k], out[3] = r / 2, (R[j, i] + R[i, j]) / (2 * r), (R[k, i] + R[i, k]) / (2 * r), 0.0
+    return out
+
+
+def arc(a, b):
+    """Rotation that turns direction a into direction b by the shortest way."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    a, b = a / np.linalg.norm(a), b / np.linalg.norm(b)
+    axis = np.cross(a, b)
+    length = np.linalg.norm(axis)
+    if length < 1e-12:
+        return IDENTITY.copy()
+    return quat(axis / length, np.degrees(np.arctan2(length, a @ b)))
+
+
 class Motion:
     """Poses and clips for one skeleton."""
 
-    def __init__(self, skeleton, path=RIG / "motion.yaml"):
+    def __init__(self, skeleton, path=RIG / "motion.yaml", body=None):
         self.skeleton = skeleton
+        self.body = body  # with a body, hanging limbs rest against it instead of passing through
         data = yaml.safe_load(open(path, encoding="utf-8"))
         self.poses, self.clips = data["poses"], data["clips"]
+        self._solved = {}
+
+    @classmethod
+    def of(cls, m):
+        """The poses and clips of the project for a built model."""
+        return cls(m.skeleton, body=Body(m))
 
     def _angles(self, pose_name):
         """{joint: {rotation name: degrees}} as written in the pose, with chains and twins spelled out."""
         sk = self.skeleton
         angles = {}
         for target, spec in self.poses[pose_name].items():
-            if target == "lift":
+            if target in ("lift", "hang"):
                 continue
             joints = sk.joints(target)
             for name, value in spec.items():
@@ -129,16 +161,74 @@ class Motion:
                 carried = qmul(carried, q[joint])
             q[arm] = qmul(qconj(carried), q[arm])
 
-    def local(self, pose_name):
-        """Local joint rotations (J, 4) of a pose and the height at which its lowest point rests."""
+    def _follow(self, q):
+        """Turn the joints that only follow another one: by the shortest way to the point they keep pointing at."""
         sk = self.skeleton
-        angles = self._angles(pose_name)
-        q = np.array([self._compose(joint, angles.get(joint, {})) for joint in sk.names])
-        self._shoulder_rhythm(angles, q)
-        for joint, between in sk.eases.items():  # in-between joints take equal shares of the rotation
+        for joint, (leader, point) in sk.follows.items():
+            if sk.parents[joint] != sk.parents[leader]:
+                raise ValueError(f"{sk.names[joint]} can only follow a joint with the same parent")
+            moved = qrotate(q[leader], point - sk.positions[leader]) + sk.positions[leader]
+            q[joint] = arc(point - sk.positions[joint], moved - sk.positions[joint])
+
+    def _ease(self, q):
+        """In-between joints take equal shares of their joint's rotation."""
+        for joint, between in self.skeleton.eases.items():
             for step, helper in enumerate(between, start=1):
                 q[helper] = slerp(IDENTITY, q[joint], step / (len(between) + 1))
-        return q, float(self.poses[pose_name].get("lift", 0.0))
+        return q
+
+    def _hang(self, q, joints):
+        """Let limbs hang: straight down from their joint, swung out just far enough to clear the body.
+
+        The rotations the pose gives such a joint apply on top (a twist, for instance).
+        """
+        sk = self.skeleton
+        down = np.array([0.0, -1.0, 0.0])
+        world = world_matrices(sk, q)
+        limbs = [j for joint in joints for j in (joint, int(sk.mirror[joint]))]
+        blocked = self.body.obstacle(self._ease(q.copy()), limbs) if self.body else None
+        for joint in joints:
+            twin = int(sk.mirror[joint])
+            bone = sk.positions[self._child(joint)] - sk.positions[joint]
+            from_world = qconj(mat_quat(world[sk.parents[joint], :3, :3]))
+            given = q[joint].copy()
+            out = (world[joint, :3, 3] - world[twin, :3, 3]) * [1.0, 0.0, 1.0]  # away from the body, level
+
+            def swung(tilt, given=given, bone=bone, from_world=from_world, out=out):
+                t = np.radians(tilt)
+                direction = np.cos(t) * down + np.sin(t) * out / max(np.linalg.norm(out), 1e-9)
+                return qmul(arc(bone, qrotate(from_world, direction)), given)
+
+            def touches(tilt, joint=joint):
+                trial = q.copy()
+                trial[joint] = swung(tilt)
+                return self.body.touches(self._ease(trial), joint, blocked)
+
+            tilt = 0.0
+            if blocked is not None and twin != joint:
+                steps = np.arange(90.0, -1.0, -3.0)  # from well clear of the body inwards
+                hit = next((k for k, a in enumerate(steps) if touches(a)), None)
+                if hit:
+                    inside, tilt = steps[hit], steps[hit - 1]
+                    for _ in range(5):
+                        middle = (inside + tilt) / 2
+                        inside, tilt = (middle, tilt) if touches(middle) else (inside, middle)
+            q[joint] = swung(tilt)
+
+    def local(self, pose_name):
+        """Local joint rotations (J, 4) of a pose and the height at which its lowest point rests."""
+        if pose_name not in self._solved:
+            sk = self.skeleton
+            spec = self.poses[pose_name]
+            angles = self._angles(pose_name)
+            q = np.array([self._compose(joint, angles.get(joint, {})) for joint in sk.names])
+            if spec.get("hang"):
+                self._hang(q, [sk.index(j) for target in spec["hang"] for j in sk.joints(target)])
+            self._shoulder_rhythm(angles, q)
+            self._follow(q)
+            self._solved[pose_name] = (self._ease(q), float(spec.get("lift", 0.0)))
+        q, lift = self._solved[pose_name]
+        return q.copy(), lift
 
     def sample(self, clip_name):
         """Baked clip: times (F,), local rotations (F, J, 4), lift (F,)."""
@@ -158,6 +248,47 @@ class Motion:
             # a hop is a throw: a parabola in time
             lift[f] = (1 - u) * poses[k][1] + u * poses[k + 1][1] + hops[k + 1] * 4 * s * (1 - s)
         return times, frames, lift
+
+
+class Body:
+    """Surface points of a model, for the one contact rule of the poses: what hangs rests against the body."""
+
+    MARGIN = 0.01  # metres a hanging limb keeps from the rest of the body
+    TOUCHING = 3  # points that have to come closer than that before it counts
+
+    def __init__(self, m, step=3, probes=400):
+        self.skeleton = m.skeleton
+        layers = list(m.layers.values())
+        self.V = np.concatenate([la.V[::step] for la in layers]).astype(np.float64)
+        self.joints = np.concatenate([la.joints[::step] for la in layers])
+        self.weights = np.concatenate([la.weights[::step] for la in layers])
+        self.probes = probes
+
+    def _limb(self, joint):
+        """A joint, its in-between joints and everything hanging on them."""
+        sk = self.skeleton
+        limb = {joint, *sk.eases.get(joint, ())}
+        for j, parent in enumerate(sk.parents):  # parents come before their children
+            if parent in limb:
+                limb.add(j)
+        return limb
+
+    def _posed(self, q, pick):
+        matrices = skin_matrices(self.skeleton, world_matrices(self.skeleton, q))
+        return skin(self.V[pick], self.joints[pick], self.weights[pick], matrices)
+
+    def obstacle(self, q, limbs):
+        """The posed body without the given limbs, ready for distance queries."""
+        own = set().union(*(self._limb(j) for j in limbs))
+        return cKDTree(self._posed(q, ~np.isin(self.joints[:, 0], list(own))))
+
+    def touches(self, q, joint, obstacle):
+        """Whether what hangs below a joint (the forearm and hand of an arm) comes too close to the obstacle."""
+        below = self._limb(joint) - {joint, *self.skeleton.eases.get(joint, ())}
+        pick = np.flatnonzero(np.isin(self.joints[:, 0], list(below)))
+        pick = pick[:: max(1, len(pick) // self.probes)]
+        near = obstacle.query(self._posed(q, pick), distance_upper_bound=self.MARGIN)[0]
+        return int((near < self.MARGIN).sum()) >= self.TOUCHING
 
 
 def world_matrices(skeleton, local_q, root_translation=(0.0, 0.0, 0.0)):

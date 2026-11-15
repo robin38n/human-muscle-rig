@@ -50,7 +50,7 @@ def highlight_cells(instances, highlight, mode):
 
 def shots(m, clips):
     spec = yaml.safe_load(open(RIG / "shots.yaml", encoding="utf-8"))
-    motion = pose.Motion(m.skeleton)
+    motion = pose.Motion.of(m)
     width, height = spec["size"]
     out = []
     for shot in spec["shots"]:

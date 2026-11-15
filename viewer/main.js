@@ -110,7 +110,7 @@ async function init() {
   });
 
   applyMode("normal");
-  applyPose(null, 0);
+  applyPose(null, 0, meta.poses.stand ? "stand" : null); // relaxed stance; `rest` is the anatomical position
   ui = buildUi(app);
   ui.refreshPlayback(app);
 

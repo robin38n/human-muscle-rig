@@ -93,7 +93,7 @@ def clip_file(name):
 
 def run(log=print):
     m = model.build(log)
-    motion = pose.Motion(m.skeleton)
+    motion = pose.Motion.of(m)
     clips = sample_clips(m, motion)
     meta = info()
     DIST.mkdir(exist_ok=True)

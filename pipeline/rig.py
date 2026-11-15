@@ -24,6 +24,8 @@ class Skeleton:
     mirror: np.ndarray  # (J,) index of each joint's twin on the other body side (itself on the midline)
     config: dict
     eases: dict = field(default_factory=dict)  # joint index -> [in-between joint indices], smallest share first
+    # joint index -> (joint it follows, rest position of the point on that joint it keeps pointing at)
+    follows: dict = field(default_factory=dict)
 
     def index(self, name):
         return self.names.index(name)
@@ -91,6 +93,25 @@ def _ball(A, B):
     raise ValueError("no rounded bone end found")
 
 
+def _flat(A):
+    """Unit normal of the plane of a flat bone."""
+    return np.linalg.svd(A - A.mean(0), full_matrices=False)[2][2]
+
+
+def _glide(A, B, lying=0.02):
+    """Point inside the body about which the flat bone A turns while it stays lying on B.
+
+    It sits on the normal of A through the middle of the part that lies on B, where that line passes
+    closest to the vertical axis through the middle of B on the midline of the body.
+    """
+    on = A[cKDTree(B).query(A)[0] < lying]
+    centre, normal = on.mean(0), _flat(A)
+    middle = B.mean(0) * [0.0, 1.0, 1.0]
+    across = np.array([normal[0], normal[2]])
+    depth = (np.array([centre[0] - middle[0], centre[2] - middle[2]]) @ across) / (across @ across)
+    return centre - depth * normal
+
+
 def _position(spec, structures):
     if spec == "origin":
         return np.zeros(3)
@@ -99,7 +120,7 @@ def _position(spec, structures):
         pts = _points(structures, refs)
         return (pts.min(0) + pts.max(0)) / 2
     first, second = _points(structures, refs[:1]), _points(structures, refs[1:])
-    return {"between": _between, "ball": _ball}[kind](first, second)
+    return {"between": _between, "ball": _ball, "glide": _glide}[kind](first, second)
 
 
 def _unit(v):
@@ -112,10 +133,19 @@ def _axis(spec, position, child, bound, structures):
     axis = spec["axis"]
     if axis == "bone":
         axis = _unit(child - position)
-    elif isinstance(axis, dict):
+    elif isinstance(axis, dict) and "across" in axis:
         pts = _points(structures, axis["across"])
         near = pts[np.linalg.norm(pts - position, axis=1) < axis.get("reach", 0.045)]
         axis = np.linalg.svd(near - near.mean(0), full_matrices=False)[2][0]
+    elif isinstance(axis, dict):
+        ((kind, refs),) = axis.items()
+        if kind not in ("normal", "level"):
+            raise ValueError(f"unknown axis {kind!r}")
+        pts = _points(structures, refs)
+        normal = _flat(pts)
+        if normal @ (pts.mean(0) - position) < 0:  # from the joint out to the bone
+            normal = -normal
+        axis = normal if kind == "normal" else _unit(np.cross([0.0, 1.0, 0.0], normal))
     else:
         axis = _unit(axis)
     if "positive" in spec:
@@ -185,7 +215,13 @@ def build(config_path=RIG / "joints.yaml"):
                 axes[names[-1]] = {}
     twin = {"_r": "_l", "_l": "_r"}
     mirror = np.array([names.index(n[:-2] + twin[n[-2:]]) if n[-2:] in twin else i for i, n in enumerate(names)])
-    return Skeleton(names, parents, np.array(positions), axes, config["chains"], mirror, config, eases)
+    follows = {}
+    for rule in config.get("drivers", {}).get("follow", []):
+        point = _position(rule["at"], structures)
+        rule["point"] = [round(float(v), 6) for v in point]  # exported with the drivers
+        for side, flip in (("_r", 1.0), ("_l", MIRROR_POINT)):
+            follows[names.index(rule["joint"] + side)] = (names.index(rule["of"] + side), point * flip)
+    return Skeleton(names, parents, np.array(positions), axes, config["chains"], mirror, config, eases, follows)
 
 
 def _chain_weights(skeleton, heights):

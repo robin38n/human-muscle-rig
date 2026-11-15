@@ -16,7 +16,7 @@ Status of each recipe: **verified** means the repo's checks run it on every buil
 | `palette.png` | The default palette, for reference. |
 | `NOTICE.md` | Attribution you must show. |
 
-Metres, +Y up, +Z is the figure's front, +X its left. The rest pose stands upright; joint rest rotations are the identity, so joint axes are the model axes.
+Metres, +Y up, +Z is the figure's front, +X its left. The rest pose is the anatomical position (upright, palms forward); joint rest rotations are the identity, so joint axes are the model axes. For a natural stance show the pose `stand`: arms hanging, palms to the body.
 
 ## Layers and structures
 
@@ -193,8 +193,11 @@ q(joint) = rot(dof[0].axis, angle0) * rot(dof[1].axis, angle1) * ...
 Three things the pipeline does for its own poses and clips, which you have to do as well when you pose by hand:
 
 - **In-between joints.** `upper_arm`, `thigh`, `forearm` and `shin` come with joints named `<joint>_ease1`, `_ease2`. They carry the soft tissue around the joint so that a large rotation bends it in stages. Each has an `ease` entry: `{"of": "thigh_r", "share": 0.3333}`. Set its rotation to that share of the rotation of the joint it belongs to: `slerp(identity, q(of), share)`. Bones do not follow them, so forgetting this only costs deformation quality.
-- **Shoulder rhythm.** A raised arm takes shoulder blade and collarbone with it. `drivers.shoulder_rhythm` holds the rule: for an arm lifted `a` degrees from its hanging direction, turn `scapula.upward` and `clavicle.elevation` by `clamp((a - from) * share, 0, limit)` times their `split`, then pre-multiply the arm's rotation by the inverse of those two so that the arm keeps the direction you gave it. `pipeline/pose.py` is the reference (40 lines).
+- **Shoulder rhythm.** A raised arm takes the shoulder blade with it. `drivers.shoulder_rhythm` holds the rule: for an arm lifted `a` degrees from its hanging direction, add `clamp((a - from) * share, 0, limit)` to `scapula.upward`, then pre-multiply the arm's rotation by the inverse of the shoulder blade's rotation, so that the arm keeps the direction you gave it.
+- **Collarbone.** The shoulder blade's joint lies inside the chest, so that the blade glides over the ribs when it turns. The collarbone has no rotations of its own. Each entry of `drivers.follow` names a `joint` that follows another (`of`): `point` is where the two meet in the rest pose (right side; mirror x for the left). Rotate `point` with the shoulder blade about the blade's joint, then turn the collarbone by the shortest arc from its rest direction to that point.
 - **Floor contact.** Rotating `root` turns the whole figure; nothing moves it back onto the floor. Either take `rootTranslation` from a pose, or lower the figure by the smallest y of your posed vertices.
+
+`pipeline/pose.py` is the reference for all of these (about 100 lines). The poses in the metadata already contain their results, including arms that hang by gravity and rest against the body (`hang` in `rig/motion.yaml`), which only the pipeline computes.
 
 `chains` names runs of joints (`spine`, `neck`) for distributing one bend over several joints.
 

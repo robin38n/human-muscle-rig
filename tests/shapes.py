@@ -105,3 +105,30 @@ def tiny_clip(m, frames=5):
 
 INFO = {"name": "test-model", "version": "0.0.0", "license": "CC-BY-4.0", "copyright": "nobody",
         "attribution": "Adapted from BodyParts3D", "files": {}}  # fmt: skip
+
+
+def armed_model():
+    """armed_skeleton with a hip block on the trunk below the shoulders and a slab on each forearm."""
+    sk = armed_skeleton()
+    parts = [(box((-0.35, 0.3, -0.1), (0.35, 0.6, 0.1)), sk.index("trunk"))]
+    for side, x in (("_r", -0.2), ("_l", 0.2)):
+        parts.append((box((x - 0.03, 0.4, -0.03), (x + 0.03, 0.7, 0.03)), sk.index("forearm" + side)))
+    Vs, Fs, Js, offset = [], [], [], 0
+    for (V, F), joint in parts:
+        # refine the boxes so that their faces carry points, not only their corners
+        grid = np.array([[a, b, c] for a in np.linspace(0, 1, 6) for b in np.linspace(0, 1, 6) for c in (0.0, 1.0)])
+        extra = np.concatenate([V.min(0) + np.roll(grid, k, axis=1) * (V.max(0) - V.min(0)) for k in range(3)])
+        Vs.append(np.concatenate([V, extra]))
+        Fs.append(F + offset)
+        Js.append(np.full(len(Vs[-1]), joint))
+        offset += len(Vs[-1])
+    V = np.concatenate(Vs)
+    joints = np.zeros((len(V), 4), np.uint16)
+    joints[:, 0] = np.concatenate(Js)
+    weights = np.zeros((len(V), 4), np.float32)
+    weights[:, 0] = 1.0
+    cell = np.full(len(V), 128, np.uint16)
+    occlusion = np.ones(len(V), np.float32)
+    layer = model.Layer("muscles", V.astype(np.float32), V.astype(np.float32), model.uv_for(cell, occlusion), joints,
+                        weights, np.concatenate(Fs).astype(np.uint32), cell, occlusion)  # fmt: skip
+    return model.Model(sk, {"muscles": layer}, [])

@@ -33,3 +33,13 @@ def test_most_specific_binding_rule_wins():
     assert rig._rigid_rule(rules, "hand_bones", "PP3") == "fingers_01"
     assert rig._rigid_rule(rules, "hand_bones", "capitate") == "hand"
     assert rig._rigid_rule(rules, "femur", "femur") is None
+
+
+def test_glide_puts_the_joint_behind_the_part_of_a_flat_bone_that_lies_on_the_others():
+    # a plate behind a vertical drum of radius 0.09 round the body axis; only its inner half lies on the drum
+    plate = np.array([[x, y, -0.10] for x in np.linspace(-0.08, -0.02, 13) for y in np.linspace(1.0, 1.1, 5)])
+    drum = np.array([[0.09 * np.cos(a), y, 0.09 * np.sin(a)] for a in np.linspace(0, 2 * np.pi, 400)
+                     for y in np.linspace(0.9, 1.2, 31)])  # fmt: skip
+    joint = rig._glide(plate, drum)
+    assert abs(joint[2]) < 1e-9 and np.isclose(joint[1], 1.05)  # on the plate's normal, level with the body axis
+    assert -0.045 < joint[0] < -0.02  # behind the part near the drum, not behind the middle of the plate (-0.05)

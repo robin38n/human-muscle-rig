@@ -469,7 +469,6 @@ structures:
     layer: muscles
     side: paired
     group: lower_back
-    joints: [pelvis, spine, neck]
     names: {la: Musculus erector spinae, en: Erector spinae, de: Rückenstrecker}
     surface: [thoracolumbar_fascia]
     parts:
@@ -486,7 +485,6 @@ structures:
     layer: muscles
     side: paired
     group: lower_back
-    joints: [pelvis, spine, neck]
     names:
       la: Musculi transversospinales
       en: Deep spinal muscles (multifidus group)

@@ -8,12 +8,17 @@
 #             centre: [bone parts]    centre of their bounding box
 #             between: [bone, bone]   middle of the gap where two bones meet
 #             ball: [bone, socket]    centre of the rounded end of the first bone that sits in the second
+#             glide: [flat bone, bones it lies on]   a point inside the body, behind the part of the flat
+#                                     bone that lies on the others: turning about it, the bone slides over
+#                                     them like a hand over a ball
 #           A bone part is "structure" or "structure/part key" (a key may use * and [..] wildcards).
 #           Midline joints are snapped to x = 0.
 # dof       named rotations of the joint, in degrees. They compose in the order listed, the first being
 #           the outermost: a twist listed last turns about the bone as the other rotations have placed it.
-#             axis      a vector in model axes, `bone` (towards the first child joint), or
-#                       across: [bone parts] (the direction in which their ends at the joint are widest)
+#             axis      a vector in model axes, `bone` (towards the first child joint),
+#                       across: [bone parts] (the direction in which their ends at the joint are widest),
+#                       normal: [flat bone] (at right angles to its plane, pointing away from the joint) or
+#                       level: [flat bone] (horizontal, in its plane)
 #             positive  the direction in which a positive angle moves what is bound to the joint.
 #                       Without it the angle follows the right-hand rule about the axis as written.
 #           A name instead of a mapping refers to `dof_sets`.
@@ -41,20 +46,21 @@ joints:
   - {name: head, parent: neck_02, at: {between: [skull/occipital, cervical_vertebrae/C1]}, dof: spine}
 
   # ---- shoulder girdle and arm
+  # The shoulder blade glides on the rib cage: its joint is a point inside the chest, so that turning
+  # about it slides the blade over the ribs instead of swinging it off them. The collarbone has no
+  # rotations of its own; it keeps pointing at the shoulder blade (see `drivers`).
   - name: clavicle
     side: paired
     parent: spine_05
     at: {between: [clavicle, sternum/manubrium]}
-    dof:
-      elevation: {axis: [0, 0, 1], positive: [0, 1, 0]}      # shrugging
-      protraction: {axis: [0, 1, 0], positive: [0, 0, 1]}    # shoulder forward
   - name: scapula
     side: paired
-    parent: clavicle
-    at: {between: [scapula, clavicle]}
+    parent: spine_05
+    at: {glide: [scapula, ribs, thoracic_vertebrae, sternum]}
     dof:
-      upward: {axis: [0, 0, 1], positive: [-1, 0, 0]}        # the socket turns up, the lower angle swings out
-      tilt: {axis: [1, 0, 0], positive: [0, 0, 1]}           # the lower angle lifts off the ribs
+      protraction: {axis: [0, 1, 0], positive: [0, 0, 1]}             # the blade slides forward round the chest
+      elevation: {axis: {level: [scapula]}, positive: [0, 1, 0]}      # shrugging: the blade slides up
+      upward: {axis: {normal: [scapula]}}                               # turns in place: socket up, lower angle out
   - name: upper_arm
     side: paired
     parent: scapula
@@ -222,11 +228,15 @@ binding:
 
 # Movements the pose sampler adds by itself.
 drivers:
-  # Shoulder rhythm: when the arm rises more than `from` degrees from the trunk, shoulder blade and
-  # collarbone turn up with it and the shoulder joint itself turns that much less.
+  # Shoulder rhythm: when the arm rises more than `from` degrees from the trunk, the shoulder blade turns
+  # up with it and the shoulder joint itself turns that much less.
   shoulder_rhythm:
     arm: upper_arm
     from: 30
     share: 0.36             # of the elevation beyond `from`
     limit: 55
-    split: {scapula.upward: 0.65, clavicle.elevation: 0.35}
+    split: {scapula.upward: 1.0}
+  # Joints without rotations of their own: `joint` turns so that it keeps pointing at a point that moves
+  # with `of`. The collarbone follows the acromion, where it meets the shoulder blade.
+  follow:
+    - {joint: clavicle, of: scapula, at: {between: [scapula, clavicle]}}

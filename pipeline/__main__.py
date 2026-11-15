@@ -49,7 +49,7 @@ def main():
         runtime.web()
         runtime.realitykit()
         contact.run()
-        verify.run(m, build.sample_clips(m, pose.Motion(m.skeleton)))
+        verify.run(m, build.sample_clips(m, pose.Motion.of(m)))
     print(f"{args.stage} done in {time.time() - start:.1f}s")
 
 

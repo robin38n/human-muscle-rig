@@ -19,6 +19,8 @@ shots:
   - {name: rest_side, view: [90, 5]}
   - {name: rest_back_q, view: [145, 8]}
   - {name: rest_back, view: [180, 5]}
+  - {name: stand_front_q, pose: stand, view: [35, 8]}
+  - {name: stand_side, pose: stand, view: [90, 5]}
   # ---- groups
   - {name: chest_abs_front_q, view: [20, 8], highlight: {groups: [chest, abs, obliques]}}
   - {name: arms_front_q, view: [40, 8], highlight: {groups: [shoulders, biceps, forearm_flexors]}}

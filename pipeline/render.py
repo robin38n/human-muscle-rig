@@ -36,7 +36,7 @@ def shot_layers(m, clips, motion, shot, spec):
 def run(only=None, m=None):
     """Render every shot (or those whose name starts with `only`) to build/renders/blender/."""
     m = m or model.build()
-    motion = pose.Motion(m.skeleton)
+    motion = pose.Motion.of(m)
     clips = build.sample_clips(m, motion)
     spec = fixtures.shots(m, clips)
     out = BUILD / "renders" / "blender"
