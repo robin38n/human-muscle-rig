@@ -24,6 +24,9 @@ LIMITS = {
     "clip": {"distorted": 0.015, "flipped": 0.008, "volume": (0.4, 2.6)},
     "pose": {"distorted": 0.02, "flipped": 0.012, "volume": (0.3, 2.6)},
 }
+# at the end of a joint's range: share of the triangles between it and the rest of the body that may be
+# distorted or flipped. An arm straight overhead reaches 13 % and 19 %.
+JOINT_LIMITS = {"distorted": 0.20, "flipped": 0.22}
 HIGHLIGHT_MIN = 0.002  # share of an image that must show the highlight colour when a shot highlights something
 COMPONENT = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
@@ -210,8 +213,12 @@ def check_blender_import():
     return worst <= ref["tolerance"], f"max deviation {worst * 1000:.4f} mm over {len(ref['vertexSamples'])} samples"
 
 
-def deformation(m, q):
-    """One posed frame: shares of distorted and flipped triangles, and the volume change of every structure."""
+def deformation(m, q, around=None):
+    """One posed frame: shares of distorted and flipped triangles, and the volume change of every structure.
+
+    With `around` (joint indices) only the tissue between those joints and the rest of the body counts:
+    triangles that neither follow them fully nor not at all.
+    """
     from . import meshops
 
     matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q))
@@ -223,6 +230,9 @@ def deformation(m, q):
         F = layer.F.astype(np.int64)
         a0, a1 = meshops.face_areas(V0, F), meshops.face_areas(V1, F)
         ok = a0 > 1e-6  # ignore triangles under 1 mm2: their ratio is noise
+        if around is not None:
+            share = (layer.weights * np.isin(layer.joints, around)).sum(axis=1)[F]
+            ok &= (share.max(axis=1) > 0.05) & (share.min(axis=1) < 0.95)
         ratio = a1[ok] / a0[ok]
         distorted += int(((ratio < STRETCH_LIMIT[0]) | (ratio > STRETCH_LIMIT[1])).sum())
         total += int(ok.sum())
@@ -237,7 +247,7 @@ def deformation(m, q):
         vol1 = np.bincount(cells, np.einsum("ij,ij->i", V1[F[:, 0]], np.cross(V1[F[:, 1]], V1[F[:, 2]])))
         for cell in np.flatnonzero(vol0):
             volume[int(cell)] = float(vol1[cell] / vol0[cell])
-    return distorted / total, flipped / total, volume
+    return distorted / max(total, 1), flipped / max(total, 1), volume
 
 
 def check_deformation(m, clips, motion):
@@ -279,6 +289,47 @@ def check_deformation(m, clips, motion):
             f"({w['flipped'][1]}), worst volume x{w['volume'][0]:.2f} ({w['volume'][1]})"
         )
     return not problems, "; ".join(problems + details)
+
+
+def check_limits(m, motion):
+    """Every pose stays inside the range of motion, and the tissue round each joint holds at both ends of it."""
+    from . import limits
+
+    sk = m.skeleton
+    ranges = limits.load(sk)
+    outside = []
+    for name, spec in motion.poses.items():
+        for joint, rotations in motion.angles(spec, f"pose {name}").items():
+            for rotation, angle in rotations.items():
+                low, high = ranges.get(joint, {}).get(rotation, {}).get("limit", (-np.inf, np.inf))
+                if not low <= angle <= high:
+                    outside.append(f"pose {name}: {joint}.{rotation} {angle:g} outside {low:g}..{high:g}")
+    worst = {"distorted": (0.0, ""), "flipped": (0.0, "")}
+    for joint, rotations in ranges.items():
+        if joint.endswith("_l"):  # the mirror image of the right side
+            continue
+        j = sk.index(joint)
+        limb = {j, *sk.eases.get(j, ())}
+        for k, parent in enumerate(sk.parents):  # parents come before their children
+            if parent in limb:
+                limb.add(k)
+        for rotation, r in rotations.items():
+            for angle in r["limit"]:
+                if not angle:
+                    continue
+                where = f"{joint}.{rotation} {angle:g}"
+                distorted, flipped, _ = deformation(m, motion.solve({joint: {rotation: angle}}, where), sorted(limb))
+                if distorted > worst["distorted"][0]:
+                    worst["distorted"] = (distorted, where)
+                if flipped > worst["flipped"][0]:
+                    worst["flipped"] = (flipped, where)
+    broken = [key for key in worst if worst[key][0] > JOINT_LIMITS[key]]
+    detail = (
+        f"{sum(len(r) for r in ranges.values())} rotations; round the joint at most {worst['distorted'][0]:.1%} "
+        f"distorted ({worst['distorted'][1]}) and {worst['flipped'][0]:.1%} flipped ({worst['flipped'][1]})"
+    )
+    problems = outside + [f"too many {key} triangles at {worst[key][1]}" for key in broken]
+    return not problems, "; ".join(problems + [detail])
 
 
 def check_symmetry(m):
@@ -348,6 +399,7 @@ def run(m=None, clips=None, log=print):
         ("OpenUSD skinning", check_usd_skinning),
         ("Blender import skinning", check_blender_import),
         ("deformation", lambda: check_deformation(m, clips, motion)),
+        ("limits hold", lambda: check_limits(m, motion)),
         ("left/right symmetry", lambda: check_symmetry(m)),
         ("highlights visible", check_highlights),
         (

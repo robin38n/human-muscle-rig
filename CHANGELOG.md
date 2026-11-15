@@ -5,20 +5,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 ## Unreleased
 
 ### Added
-- Vertical slice of the trunk: 58 highlightable structures in three layers (muscles, bones, connective), 7 joints, clips `crunch` and `side_bend`.
-- Pipeline from checksummed BodyParts3D 4.0 source data to `dist/`: voxel-lattice geometry stage, generators for the six muscles the source lacks, spine rig, harmonic skin weights with per-structure joint whitelists, baked occlusion and muscle border lines in the palette.
+- The full body: 257 highlightable structures in four layers (muscles, bones, tendons and fasciae, head) on 52 joints. Hands and feet are real anatomy down to the small muscles; the head is a closed form, because the source has no face muscles.
+- Clips `crunch`, `side_bend` and `jumping_jack`, and 15 static poses including handstand, planche, human flag, both splits, pancake and deep lunge.
+- Pipeline from checksummed BodyParts3D 4.0 source data to `dist/`: voxel-lattice geometry stage, generators for the muscles the source lacks, a skeleton derived from the bone meshes, harmonic skin weights, baked occlusion and muscle border lines in the palette.
+- Rig rules applied when poses are baked and described in the metadata: in-between joints that bend tissue in stages, a shoulder blade that glides on the rib cage and turns up with a raised arm, a collarbone that follows it, and limbs that hang by gravity and rest against the body.
+- `rig/limits.yaml`: range of motion per rotation, exported with the joints.
 - Exports written by the pipeline itself: GLB, meshopt GLB, USDZ with all clips on one timeline, one USDZ per clip, metadata JSON with schema, default palette. Rebuilds are byte-identical.
-- Verification: glTF validator, `usdchecker --arkit`, structure, budget, symmetry and deformation checks, and one skinning reference that OpenUSD, Blender's importer, three.js and RealityKit all have to reproduce. Contact sheets compare three renderers.
-- Web viewer with highlight, x-ray and isolate modes and clip playback.
+- Verification: glTF validator, `usdchecker --arkit`, structure, budget, symmetry, deformation and range-of-motion checks, and one skinning reference that OpenUSD, Blender's importer, three.js and RealityKit all have to reproduce. Contact sheets compare three renderers on 42 shots.
+- `surface` in the metadata: a muscle hidden under a fascia names it, and the normal view lights the fascia with it. Used for the lower back.
+- Web viewer with highlight, x-ray and isolate modes, clip playback and pose buttons.
 - RealityKit checker (`tools/rkcheck`) with offscreen renders.
-- Design proposal, licence verification record and integration notes.
+- Design document, licence verification record and integration notes.
 
 ### Changed
+After the review of the trunk slice (2026-11-12):
 - X-ray shows highlighted structures solid behind a translucent veil of the remaining soft tissue; before, a highlighted deep muscle was hidden. In RealityKit this takes a second instance of the figure (`docs/INTEGRATION.md`).
 - Internal oblique and transversus abdominis are generated as continuous layers; the first version tore them.
 - Latissimus dorsi passes below teres major and reaches the humerus in front of it; before, it covered the muscle.
 - Thoracolumbar fascia has a clean kite outline.
 
-### Added
-- `surface` in the metadata: a muscle hidden under a fascia names it, and the normal view lights the fascia with it. Used for the lower back.
-- Check that every highlighted verification shot shows its highlight in all three renderers.
+After the first review of the full body (2026-11-15):
+- Standing poses use a relaxed stance with the palms to the body; the rest pose stays the anatomical position.
+- Arms hang instead of following the trunk into the body (side bend, lunge, front split).
+- The shoulder blade stays on the rib cage with the arms overhead; it used to swing off it.
+- Hands and feet were smooth skin shells and are now anatomy.

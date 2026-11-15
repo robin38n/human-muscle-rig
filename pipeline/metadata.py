@@ -6,7 +6,7 @@ import re
 import jsonschema
 import numpy as np
 
-from . import bp3d, catalog, export_glb, export_usd, model, pose
+from . import bp3d, catalog, export_glb, export_usd, limits, model, pose
 from .paths import ROOT
 
 SIDE = {"r": "right", "l": "left", "m": "midline"}
@@ -56,6 +56,7 @@ def build(m, clips, starts, info, motion):
             entry["surface"] = [cover for cover, _ in surfaces[inst.id]]
         structures.append(entry)
     paths = export_usd.joint_paths(sk)
+    ranges = limits.load(sk)
     eased = {
         helper: {"of": sk.names[joint], "share": round(step / (len(between) + 1), 6)}
         for joint, between in sk.eases.items()
@@ -117,6 +118,7 @@ def build(m, clips, starts, info, motion):
                 "position": _round(sk.positions[j]),
                 "mirror": sk.names[sk.mirror[j]],
                 "dof": {rotation: _round(axis) for rotation, axis in sk.axes[name].items()},
+                **({"limits": ranges[name]} if name in ranges else {}),
                 **({"ease": eased[j]} if j in eased else {}),
             }
             for j, name in enumerate(sk.names)

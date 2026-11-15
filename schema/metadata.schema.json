@@ -79,6 +79,10 @@
                        "mirror": {"description": "The joint's twin on the other body side; itself on the midline.", "type": "string"},
                        "dof": {"description": "Named rotations in the order they compose: unit axis in joint space, positive angle = the named movement.",
                                "type": "object", "additionalProperties": {"$ref": "#/$defs/vec3"}},
+                       "limits": {"description": "Range of motion per rotation in degrees: `limit` is how far it may go, `easy` how far the joint goes before its neighbours start to help. Rotations without an entry are not limited.",
+                                  "type": "object",
+                                  "additionalProperties": {"type": "object", "additionalProperties": false, "required": ["limit", "easy"],
+                                                           "properties": {"limit": {"$ref": "#/$defs/range"}, "easy": {"$ref": "#/$defs/range"}}}},
                        "ease": {"description": "Only on in-between joints: they sit on the joint `of`, share its parent and take `share` of its rotation (slerp from the identity).",
                                 "type": "object", "additionalProperties": false, "required": ["of", "share"],
                                 "properties": {"of": {"type": "string"}, "share": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1}}}}
@@ -108,6 +112,7 @@
   "$defs": {
     "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
     "vec3": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+    "range": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
     "rgb": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3},
     "names3": {"type": "object", "required": ["la", "en", "de"], "additionalProperties": false,
                "properties": {"la": {"type": "string", "minLength": 1}, "en": {"type": "string", "minLength": 1}, "de": {"type": "string", "minLength": 1}}}

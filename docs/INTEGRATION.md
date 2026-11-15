@@ -190,6 +190,8 @@ rig.jointTransforms = transforms
 q(joint) = rot(dof[0].axis, angle0) * rot(dof[1].axis, angle1) * ...
 ```
 
+Each joint also carries `limits`, the range of motion per rotation in degrees: `limit` is how far a rotation may go (the range of a very flexible person; the build checks that the surface still holds there), `easy` how far the joint goes by itself before its neighbours should start to help. Clamp to `limit`; use `easy` to decide when a reaching hand brings the shoulder blade and the spine along. `root` has no limits: it turns the whole figure.
+
 Three things the pipeline does for its own poses and clips, which you have to do as well when you pose by hand:
 
 - **In-between joints.** `upper_arm`, `thigh`, `forearm` and `shin` come with joints named `<joint>_ease1`, `_ease2`. They carry the soft tissue around the joint so that a large rotation bends it in stages. Each has an `ease` entry: `{"of": "thigh_r", "share": 0.3333}`. Set its rotation to that share of the rotation of the joint it belongs to: `slerp(identity, q(of), share)`. Bones do not follow them, so forgetting this only costs deformation quality.

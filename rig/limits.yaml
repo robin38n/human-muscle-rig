@@ -1,0 +1,65 @@
+# Range of motion of the named rotations in joints.yaml, in degrees from the rest pose.
+#
+# These are not part of the rig: changing them never changes geometry or skin weights. The pipeline
+# exports them with the joints, checks that every pose stays inside them and that the model's surface
+# still holds at each end.
+#
+# limit   how far the rotation may go: the range of a very flexible person. The check
+#         "limits hold" fails if the tissue round the joint folds too much there; pull the value in then.
+# easy    how far the joint goes by itself. Past it a movement continues, but the neighbouring joints
+#         start to help: reach up, and beyond `easy` the shoulder blade and the spine join in.
+#
+# A name stands for one joint, both twins of a paired joint, or every joint of a chain (each gets the
+# values). Joints and rotations without an entry are not limited (`root` turns the whole figure).
+
+limits:
+  pelvis:
+    flexion: {limit: [-45, 90], easy: [-20, 45]}
+    side_bend: {limit: [-40, 40], easy: [-15, 15]}
+    rotation: {limit: [-60, 60], easy: [-30, 30]}
+  spine:                                    # per joint; the chain of five bends five times as far
+    flexion: {limit: [-12, 18], easy: [-6, 12]}
+    side_bend: {limit: [-9, 9], easy: [-6, 6]}
+    rotation: {limit: [-10, 10], easy: [-6, 6]}
+  neck:                                     # per joint, three in the chain
+    flexion: {limit: [-25, 20], easy: [-15, 12]}
+    side_bend: {limit: [-15, 15], easy: [-10, 10]}
+    rotation: {limit: [-28, 28], easy: [-20, 20]}
+
+  scapula:
+    protraction: {limit: [-20, 25], easy: [-10, 15]}
+    elevation: {limit: [-10, 25], easy: [-5, 15]}
+    upward: {limit: [-10, 60], easy: [-5, 55]}
+  upper_arm:
+    flexion: {limit: [-60, 180], easy: [-40, 150]}
+    abduction: {limit: [-40, 180], easy: [-20, 150]}
+    rotation: {limit: [-90, 90], easy: [-60, 60]}
+  forearm:
+    flexion: {limit: [-8, 150], easy: [0, 140]}
+  radius:
+    supination: {limit: [-170, 10], easy: [-150, 0]}     # the rest pose is fully supinated
+  hand:
+    flexion: {limit: [-90, 90], easy: [-60, 70]}
+    deviation: {limit: [-25, 40], easy: [-15, 30]}
+  fingers_01:
+    flexion: {limit: [-30, 90], easy: [-10, 85]}
+  fingers_02:
+    flexion: {limit: [0, 110], easy: [0, 100]}
+  fingers_03:
+    flexion: {limit: [-5, 80], easy: [0, 70]}
+  thumb_01:
+    flexion: {limit: [-20, 50], easy: [-10, 40]}
+  thumb_02:
+    flexion: {limit: [-10, 80], easy: [0, 70]}
+
+  thigh:
+    flexion: {limit: [-65, 150], easy: [-20, 120]}       # the front split takes the rear leg to -62
+    abduction: {limit: [-30, 90], easy: [-20, 45]}
+    rotation: {limit: [-45, 60], easy: [-30, 40]}
+  shin:
+    flexion: {limit: [-5, 160], easy: [0, 140]}
+  foot:
+    dorsiflexion: {limit: [-60, 35], easy: [-45, 20]}
+    inversion: {limit: [-25, 35], easy: [-15, 25]}
+  toes:
+    extension: {limit: [-40, 80], easy: [-30, 60]}

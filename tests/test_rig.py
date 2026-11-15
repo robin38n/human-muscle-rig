@@ -43,3 +43,21 @@ def test_glide_puts_the_joint_behind_the_part_of_a_flat_bone_that_lies_on_the_ot
     joint = rig._glide(plate, drum)
     assert abs(joint[2]) < 1e-9 and np.isclose(joint[1], 1.05)  # on the plate's normal, level with the body axis
     assert -0.045 < joint[0] < -0.02  # behind the part near the drum, not behind the middle of the plate (-0.05)
+
+
+def test_limits_spell_out_twins_and_reject_ranges_that_do_not_nest(tmp_path):
+    import pytest
+
+    from pipeline import limits
+
+    sk = armed_skeleton()
+    path = tmp_path / "limits.yaml"
+    path.write_text("limits:\n  arm:\n    flexion: {limit: [-60, 180], easy: [-40, 150]}\n")
+    ranges = limits.load(sk, path)
+    assert ranges["arm_r"] == ranges["arm_l"] == {"flexion": {"limit": [-60, 180], "easy": [-40, 150]}}
+    path.write_text("limits:\n  arm:\n    flexion: {limit: [-60, 180], easy: [-70, 150]}\n")
+    with pytest.raises(ValueError, match="limit <= easy"):
+        limits.load(sk, path)
+    path.write_text("limits:\n  arm:\n    twirl: {limit: [-1, 1], easy: [0, 0]}\n")
+    with pytest.raises(ValueError, match="no rotation 'twirl'"):
+        limits.load(sk, path)

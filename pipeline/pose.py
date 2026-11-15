@@ -104,21 +104,21 @@ class Motion:
         """The poses and clips of the project for a built model."""
         return cls(m.skeleton, body=Body(m))
 
-    def _angles(self, pose_name):
-        """{joint: {rotation name: degrees}} as written in the pose, with chains and twins spelled out."""
+    def angles(self, spec, label="pose"):
+        """{joint: {rotation name: degrees}} as written in a pose, with chains and twins spelled out."""
         sk = self.skeleton
         angles = {}
-        for target, spec in self.poses[pose_name].items():
+        for target, rotations in spec.items():
             if target in ("lift", "hang"):
                 continue
             joints = sk.joints(target)
-            for name, value in spec.items():
+            for name, value in rotations.items():
                 values = [value] * len(joints) if np.isscalar(value) else value
                 if len(values) != len(joints):
-                    raise ValueError(f"pose {pose_name}: {target}.{name} needs {len(joints)} angles")
+                    raise ValueError(f"{label}: {target}.{name} needs {len(joints)} angles")
                 for joint, v in zip(joints, values):
                     if name not in sk.axes[joint]:
-                        raise ValueError(f"pose {pose_name}: {joint} has no rotation {name!r}")
+                        raise ValueError(f"{label}: {joint} has no rotation {name!r}")
                     angles.setdefault(joint, {})
                     angles[joint][name] = angles[joint].get(name, 0.0) + float(v)
         return angles
@@ -215,18 +215,22 @@ class Motion:
                         inside, tilt = (middle, tilt) if touches(middle) else (inside, middle)
             q[joint] = swung(tilt)
 
+    def solve(self, spec, label="pose"):
+        """Local joint rotations (J, 4) of a pose given as in motion.yaml, with everything the sampler adds."""
+        sk = self.skeleton
+        angles = self.angles(spec, label)
+        q = np.array([self._compose(joint, angles.get(joint, {})) for joint in sk.names])
+        if spec.get("hang"):
+            self._hang(q, [sk.index(j) for target in spec["hang"] for j in sk.joints(target)])
+        self._shoulder_rhythm(angles, q)
+        self._follow(q)
+        return self._ease(q)
+
     def local(self, pose_name):
         """Local joint rotations (J, 4) of a pose and the height at which its lowest point rests."""
         if pose_name not in self._solved:
-            sk = self.skeleton
             spec = self.poses[pose_name]
-            angles = self._angles(pose_name)
-            q = np.array([self._compose(joint, angles.get(joint, {})) for joint in sk.names])
-            if spec.get("hang"):
-                self._hang(q, [sk.index(j) for target in spec["hang"] for j in sk.joints(target)])
-            self._shoulder_rhythm(angles, q)
-            self._follow(q)
-            self._solved[pose_name] = (self._ease(q), float(spec.get("lift", 0.0)))
+            self._solved[pose_name] = (self.solve(spec, f"pose {pose_name}"), float(spec.get("lift", 0.0)))
         q, lift = self._solved[pose_name]
         return q.copy(), lift
 
