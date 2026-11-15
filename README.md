@@ -42,7 +42,7 @@ Single stages: `geometry`, `build`, `render`, `verify`; `preview --only <ids>` r
 - [`pipeline/`](pipeline) turns that into the model: bones are simplified, soft tissue is partitioned on a voxel lattice and re-meshed, muscles missing from the source are generated, skin weights are solved as a field through the body, poses are baked with a few rules of their own (arms hang, the shoulder blade glides on the ribs), and GLB and USDZ are written from one model.
 - [`tools/`](tools) and [`viewer/`](viewer) hold the runtime checks and the web viewer (Svelte and three.js, built with Vite).
 
-Design and decisions: [docs/DESIGN.md](docs/DESIGN.md). Licence verification: [docs/sources.md](docs/sources.md).
+Design and decisions: [docs/DESIGN.md](docs/DESIGN.md); the planned viewer interface: [viewer/DESIGN.md](viewer/DESIGN.md). Licence verification: [docs/sources.md](docs/sources.md).
 
 ## Licence
 
