@@ -65,3 +65,7 @@ shots:
   - {name: isolate_front_q, view: [35, 8], mode: isolate, highlight: {groups: [abs, obliques, quads]}}
   - {name: isolate_back_q, view: [145, 8], mode: isolate, highlight: {groups: [hamstrings], structures: [quadratus_lumborum_r, quadratus_lumborum_l, deep_spinal_muscles_r, deep_spinal_muscles_l]}}
   - {name: isolate_split, pose: side_split, view: [0, 10], mode: isolate, highlight: {groups: [adductors]}}
+  # ---- on equipment (new shots go last, so that the contact sheets before them keep their three shots)
+  - {name: chin_up_hang_q, pose: chin_up_hang, view: [35, 8], highlight: {groups: [lats, forearm_flexors, shoulders]}}
+  - {name: chin_up_top_q, clip: chin_up, time: 1.2, view: [35, 8], highlight: {groups: [biceps, forearm_flexors, lats, chest]}}
+  - {name: chin_up_top_back_q, clip: chin_up, time: 1.2, view: [150, 8], highlight: {groups: [lats, upper_back]}}

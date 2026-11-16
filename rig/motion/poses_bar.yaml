@@ -1,0 +1,29 @@
+# Poses on the pull-up bar (see poses.yaml for how a pose is written).
+#
+# The four fingers of a hand bend as one row, about the line of the knuckles, and that line is not square
+# to the forearm but 24 degrees off it. A bar across the forearm therefore takes the wrist bent towards
+# the thumb (`deviation`) and the arms brought in a little. `palm` in rig/anchors.yaml is fitted to the
+# fingers of `bar_grip`.
+
+poses:
+  bar_grip:                         # the hand closed round a bar of 14 mm radius, the thumb beneath it
+    fingers_01: {flexion: 70}
+    fingers_02: {flexion: 40}
+    fingers_03: {flexion: 50}
+    thumb_01: {flexion: 45}
+    thumb_02: {flexion: -8}
+  chin_up_hang:                     # hanging with the palms towards the face
+    public: true
+    base: bar_grip
+    setup: pullup_bar
+    hold: {palm: bar}
+    upper_arm: {flexion: 168, abduction: -6.5}
+    hand: {deviation: -22}
+    foot: {dorsiflexion: -20}
+  # Pulled up as far as the elbow may bend in a clip: beyond about 125 degrees pronator teres loses more
+  # volume than the check "deformation" allows. The chin reaches the bar but does not pass it.
+  chin_up_top:
+    base: chin_up_hang
+    root: {flexion: -12}            # leaning back, so that the body hangs under the bar and not behind it
+    upper_arm: {flexion: 47, abduction: -20, rotation: -5}
+    forearm: {flexion: 120}

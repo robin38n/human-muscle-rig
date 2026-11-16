@@ -209,8 +209,9 @@ A clip or a pose can be performed on equipment: a pull-up bar, later parallettes
 
 ```json
 "setups": {"pullup_bar": {"props": [
-  {"id": "bar", "kind": "cylinder", "at": [0.0, 2.3, 0.0], "axis": "x", "radius": 0.014, "length": 1.4},
-  {"id": "post_r", "kind": "box", "at": [-0.74, 1.15, 0.0], "size": [0.08, 2.3, 0.08]}
+  {"id": "bar", "kind": "cylinder", "at": [0.0, 2.3, 0.0], "axis": "x", "radius": 0.014, "length": 1.2},
+  {"id": "post_r", "kind": "box", "at": [-0.64, 1.17, 0.0], "size": [0.08, 2.34, 0.08]},
+  {"id": "post_l", "kind": "box", "at": [0.64, 1.17, 0.0], "size": [0.08, 2.34, 0.08]}
 ]}}
 ```
 

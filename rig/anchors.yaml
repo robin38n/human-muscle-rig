@@ -13,7 +13,9 @@
 
 anchors:
   # The middle of a bar that the closed hand holds: in the hollow between the palm and the bent fingers.
-  # Fitted for a bar of 14 mm radius.
+  # Fitted for a bar of 14 mm radius and the fingers of the pose `bar_grip`: there the bar touches palm
+  # and all three finger rows and enters none of them by more than 1 mm. Another bar or grip needs its
+  # own fit; the check "anchors and props" tells how far off it is.
   palm:
     joint: hand
     at: [-0.022, -0.066, 0.042]

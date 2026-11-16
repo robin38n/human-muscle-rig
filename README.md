@@ -4,7 +4,7 @@ An open, stylised, rigged 3D muscle figure for exercise visualization, with the 
 
 ![Relaxed stance, highlighted back, deep lunge, handstand, x-ray](docs/img/figure.jpg)
 
-**Status: full body, not released.** 257 highlightable structures on 56 joints: muscles down to the small ones of hand and foot, bones, tendons and fasciae. Three clips (crunch, side bend, jumping jack) and 15 poses up to handstand, planche and the splits. All exports and checks pass. Still to come: squat, push-up and pull-up clips, and a run on a physical phone.
+**Status: full body, not released.** 257 highlightable structures on 56 joints: muscles down to the small ones of hand and foot, bones, tendons and fasciae. Four clips (crunch, side bend, jumping jack, and a chin-up on a bar) and 16 poses up to handstand, planche and the splits. Equipment such as the bar is described in the metadata and drawn by each runtime; so far only the reference renders draw it. All exports and checks pass. Still to come: squat, push-up and overhand pull-up clips, more equipment, and a run on a physical phone.
 
 ## Run it
 
@@ -38,7 +38,7 @@ Single stages: `geometry`, `build`, `render`, `verify`; `preview --only <ids>` r
 ## How it is built
 
 - [`catalog/`](catalog) lists every structure: ID, names, group, palette cell and its BodyParts3D source parts.
-- [`rig/`](rig) defines joints, their range of motion, poses, clips and the verification shots as text.
+- [`rig/`](rig) defines joints, their range of motion, poses, clips, the equipment they are performed on and the verification shots as text.
 - [`pipeline/`](pipeline) turns that into the model: bones are simplified, soft tissue is partitioned on a voxel lattice and re-meshed, muscles missing from the source are generated, skin weights are solved as a field through the body, poses are baked with a few rules of their own (arms hang, the shoulder blade glides on the ribs), and GLB and USDZ are written from one model.
 - [`tools/`](tools) and [`viewer/`](viewer) hold the runtime checks and the web viewer (Svelte and three.js, built with Vite).
 

@@ -1,0 +1,16 @@
+# Equipment: named setups of props that poses and clips are performed on (`setup:` there).
+#
+# A prop is a box (`size` along x, y and z) or a cylinder (`radius`, `length`, lying along the model axis
+# `axis`: x, y or z), centred at `at`. Everything is in metres in the world the figure stands in: x to its
+# left, y up, z to its front, the floor at y = 0. A wall is a flat box.
+# The props are not part of the model files. The metadata lists them and every runtime draws them itself.
+# `floor` cannot be an id: a hold names the floor that way.
+
+setups:
+  # A pull-up bar on two posts. The bar is 28 mm thick and high enough to hang from with pointed feet:
+  # the hanging figure measures 2.06 m from the bar to its toes.
+  pullup_bar:
+    props:
+      - {id: bar, kind: cylinder, axis: x, radius: 0.014, length: 1.2, at: [0.0, 2.3, 0.0]}
+      - {id: post_r, kind: box, size: [0.08, 2.34, 0.08], at: [-0.64, 1.17, 0.0]}
+      - {id: post_l, kind: box, size: [0.08, 2.34, 0.08], at: [0.64, 1.17, 0.0]}
