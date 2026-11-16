@@ -12,7 +12,7 @@ import subprocess
 import numpy as np
 from PIL import Image
 
-from . import catalog, contact, pose
+from . import anchors, catalog, contact, pose, props
 from .build import NAME
 from .paths import BUILD, DIST, ROOT
 
@@ -29,6 +29,11 @@ CONTACT_LIMITS = {"clip": 0.02, "pose": 0.035}  # share of the facing surface po
 # at the end of a joint's range: share of the triangles between it and the rest of the body that may be
 # distorted or flipped. An arm straight overhead reaches 13 % and 19 %.
 JOINT_LIMITS = {"distorted": 0.20, "flipped": 0.22}
+# metres, for the figure on its equipment and the floor: an anchor may be this far off its target (`miss`) and
+# the tissue round it this far from the prop it is held on (`gap`); the body may sink this deep into a prop
+# or the floor (`sunk`), deeper where it is held, because soft tissue gives way (`pressed`); a looping clip
+# ends this near to where it began (`loop`)
+HOLD_LIMITS = {"miss": 0.005, "gap": 0.005, "sunk": 0.008, "pressed": 0.015, "loop": 0.001}
 HIGHLIGHT_MIN = 0.002  # share of an image that must show the highlight colour when a shot highlights something
 COMPONENT = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
@@ -53,6 +58,24 @@ def read_glb(path):
         return array.reshape(a["count"], width) if width > 1 else array
 
     return gltf, accessor
+
+
+def glb_clips(path):
+    """{clip name: (local rotations (F, J, 4), root translation (F, 3))} as the animations of a GLB hold them."""
+    gltf, accessor = read_glb(path)
+    joints = gltf["skins"][0]["joints"]
+    rest = np.array(gltf["nodes"][joints[0]].get("translation", (0.0, 0.0, 0.0)))
+    clips = {}
+    for animation in gltf.get("animations", ()):
+        rotations, root = [None] * len(joints), None
+        for channel in animation["channels"]:
+            values = accessor(animation["samplers"][channel["sampler"]]["output"]).astype(np.float64)
+            if channel["target"]["path"] == "rotation":
+                rotations[joints.index(channel["target"]["node"])] = values
+            elif channel["target"]["path"] == "translation" and channel["target"]["node"] == joints[0]:
+                root = values - rest
+        clips[animation["name"]] = (np.stack(rotations, axis=1), root)
+    return clips
 
 
 def _metadata():
@@ -365,12 +388,8 @@ def check_contacts(m, clips, motion):
     return not problems, "; ".join(problems + [f"{len(contacts.a)} facing points; {detail}"])
 
 
-def check_limits(m, motion):
-    """Every pose stays inside the range of motion, and the tissue round each joint holds at both ends of it."""
-    from . import limits
-
-    sk = m.skeleton
-    ranges = limits.load(sk)
+def outside_limits(motion, ranges):
+    """Every angle a pose gives that leaves the range of motion: the poses that ship and those that are only keys."""
     outside = []
     for name, spec in motion.poses.items():
         for joint, rotations in motion.angles(spec, f"pose {name}").items():
@@ -378,6 +397,20 @@ def check_limits(m, motion):
                 low, high = ranges.get(joint, {}).get(rotation, {}).get("limit", (-np.inf, np.inf))
                 if not low <= angle <= high:
                     outside.append(f"pose {name}: {joint}.{rotation} {angle:g} outside {low:g}..{high:g}")
+    return outside
+
+
+def check_limits(m, motion):
+    """Every pose stays inside the range of motion, and the tissue round each joint holds at both ends of it.
+
+    A clip only ever passes through its key poses, so the keys count as poses here, public or not.
+    """
+    from . import limits
+
+    sk = m.skeleton
+    ranges = limits.load(sk)
+    outside = outside_limits(motion, ranges)
+    used = {key[1] for clip in motion.clips.values() for key in clip["keys"]}
     worst = {"distorted": (0.0, ""), "flipped": (0.0, "")}
     for joint, rotations in ranges.items():
         if joint.endswith("_l"):  # the mirror image of the right side
@@ -399,10 +432,109 @@ def check_limits(m, motion):
                     worst["flipped"] = (flipped, where)
     broken = [key for key in worst if worst[key][0] > JOINT_LIMITS[key]]
     detail = (
-        f"{sum(len(r) for r in ranges.values())} rotations; round the joint at most {worst['distorted'][0]:.1%} "
+        f"{len(motion.poses)} poses, {len(used)} of them keys of clips; {sum(len(r) for r in ranges.values())} "
+        f"rotations; round the joint at most {worst['distorted'][0]:.1%} "
         f"distorted ({worst['distorted'][1]}) and {worst['flipped'][0]:.1%} flipped ({worst['flipped'][1]})"
     )
     problems = outside + [f"too many {key} triangles at {worst[key][1]}" for key in broken]
+    return not problems, "; ".join(problems + [detail])
+
+
+def against_props(m, body, q, root, setup, held):
+    """One placed frame against its equipment and the floor.
+
+    setup: {id: Prop}; held: [(Anchor, Target, id of the prop it is held on, `floor`, or None for a pin)].
+    Returns the worst of each measure of HOLD_LIMITS as {measure: (metres, what)}, and the anchors that are
+    held beyond the end of their prop.
+    """
+    sk = m.skeleton
+    world = pose.world_matrices(sk, q, root)
+    P = pose.skin(body.V, body.joints, body.weights, pose.skin_matrices(sk, world))
+    worst = dict.fromkeys(("miss", "gap", "sunk", "pressed"), (0.0, ""))
+    beyond, soft = [], {}  # soft: per prop, the surface points of what is held on it
+
+    def note(measure, metres, what):
+        if metres > worst[measure][0]:
+            worst[measure] = (float(metres), what)
+
+    def depth(on):
+        return -P[:, 1] if on == props.FLOOR else -setup[on].distance(P)
+
+    for anchor, target, on in held:
+        at = anchor.at(sk, m.layers, world, target)
+        note("miss", target.miss(at), f"{anchor.name} off {on or 'its pin'}")
+        if on is None:
+            continue
+        region = (body.weights * np.isin(body.joints, anchor.region)).sum(axis=1) > 0.5
+        soft[on] = soft.get(on, False) | region
+        if on != props.FLOOR and not setup[on].carries(target, at):
+            beyond.append(f"{anchor.name} beyond the end of {on}")
+        if anchor.joint is not None and region.any():  # a region by itself rests on its plane: that is its miss
+            note("gap", -depth(on)[region].max(), f"{anchor.name} from {on}")
+    for on in (props.FLOOR, *setup):
+        held_here = soft.get(on, np.zeros(len(P), bool))
+        if not held_here.all():
+            note("sunk", depth(on)[~held_here].max(), f"into {on}")
+        if held_here.any():
+            note("pressed", depth(on)[held_here].max(), f"into {on} where it holds")
+    return worst, beyond
+
+
+def check_anchors(m):
+    """Held anchors stay on their targets, and the body stays out of the equipment and the floor.
+
+    Judged from what was written to dist/: every frame of the GLB's clips and every pose of the metadata,
+    against the holds, anchors and setups the metadata lists.
+    """
+    meta = _metadata()
+    sk = m.skeleton
+    named = anchors.listed(sk, meta["anchors"])
+    setups = props.load(meta["setups"])
+    body = pose.Body(m)
+    worst = dict.fromkeys(HOLD_LIMITS, (0.0, ""))
+    beyond, frames, with_holds = [], 0, 0
+
+    def judge(where, q, root, setup, held):
+        nonlocal frames, with_holds
+        found, off = against_props(m, body, q, root, setups.get(setup, {}), held)
+        for measure, (metres, what) in found.items():
+            if metres > worst[measure][0]:
+                worst[measure] = (metres, f"{where}: {what}")
+        beyond.extend(f"{where}: {what}" for what in off)
+        frames += 1
+        with_holds += bool(held)
+
+    index = {name: j for j, name in enumerate(sk.names)}
+    for name, entry in meta["poses"].items():
+        q = np.tile(pose.IDENTITY, (len(sk.names), 1))
+        for joint, rotation in entry["rotations"].items():
+            q[index[joint]] = rotation
+        hold = entry.get("hold", {})
+        targets = anchors.held({a: h for a, h in hold.items() if h["kind"] != anchors.PIN}, named)
+        held = [(anchor, target, hold[anchor.name]["prop"]) for anchor, target in targets.items()]
+        judge(f"pose {name}", q, np.array(entry["rootTranslation"]), entry.get("setup"), held)
+    baked = glb_clips(DIST / f"{NAME}.glb")
+    for clip in meta["clips"]:
+        rotations, root = baked[clip["name"]]
+        held = anchors.held_frames(sk, m.layers, rotations, root, clip.get("holds", ()), named)
+        for f in range(len(rotations)):
+            judge(f"{clip['name']} frame {f}", rotations[f], root[f], clip.get("setup"), held[f])
+        apart = float(np.linalg.norm(root[-1] - root[0])) if clip["loop"] else 0.0
+        if apart > worst["loop"][0]:
+            worst["loop"] = (apart, f"{clip['name']} ends away from where it began")
+    problems = beyond[:5] + [
+        f"{worst[measure][1]} by {worst[measure][0] * 1000:.1f} mm (limit {limit * 1000:g})"
+        for measure, limit in HOLD_LIMITS.items()
+        if worst[measure][0] > limit
+    ]
+
+    def mm(measure):
+        return f"{worst[measure][0] * 1000:.1f} mm" + (f" ({worst[measure][1]})" if worst[measure][0] >= 5e-5 else "")
+
+    detail = f"{with_holds} of {frames} poses and frames held"
+    if with_holds:
+        detail += f"; anchors at most {mm('miss')} off, held tissue {mm('gap')} away and {mm('pressed')} pressed in"
+    detail += f"; body at most {mm('sunk')} into a prop or the floor; loops close to {mm('loop')}"
     return not problems, "; ".join(problems + [detail])
 
 
@@ -475,6 +607,7 @@ def run(m=None, clips=None, log=print):
         ("deformation", lambda: check_deformation(m, clips, motion)),
         ("structures stay apart", lambda: check_contacts(m, clips, motion)),
         ("limits hold", lambda: check_limits(m, motion)),
+        ("anchors and props", lambda: check_anchors(m)),
         ("left/right symmetry", lambda: check_symmetry(m)),
         ("highlights visible", check_highlights),
         (

@@ -116,6 +116,23 @@ def test_a_pin_keeps_an_anchor_where_it_was_when_its_hold_began():
     assert np.allclose(got[3], got[2]) and not np.allclose(got[2], got[0])
 
 
+def test_a_baked_clip_is_held_to_its_holds_frame_by_frame_and_to_two_where_they_change():
+    m, rotations = clip([0, 30, 60, 30])
+    sk, named = m.skeleton, {"hand": HAND, "foot": FOOT}
+    line = {"kind": "line", "prop": "bar", "point": [0.0, 2.0, 0.0], "axis": [1.0, 0.0, 0.0]}
+    holds = [{"time": 0.0, "hold": {"hand": line}}, {"time": 2 / 30, "hold": {"hand": {"kind": "pin"}}}]
+    root = anchors.roots(sk, m.layers, rotations, np.zeros(4), [(0, {HAND: Target("line", np.array([0, 2.0, 0]), X)})])
+    held = anchors.held_frames(sk, m.layers, rotations, root, holds, named)
+    assert [[(a.name, t.kind, on) for a, t, on in frame] for frame in held] == [
+        [("hand", "line", "bar")],
+        [("hand", "line", "bar")],
+        [("hand", "line", "bar"), ("hand", "point", None)],  # the bar still counts where the pin begins
+        [("hand", "point", None)],
+    ]
+    assert np.allclose(held[3][0][1].point, [0, 2.0, 0])  # the pin is where the baked clip had the hand
+    assert anchors.held_frames(sk, m.layers, rotations, root, [], named) == [[], [], [], []]
+
+
 ANCHORS = """
 anchors:
   grip:

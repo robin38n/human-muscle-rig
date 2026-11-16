@@ -1,6 +1,9 @@
 import numpy as np
 
-from pipeline import verify
+from pipeline import anchors, export_glb, pose, props, verify
+from pipeline.anchors import Anchor
+from pipeline.props import Prop
+from tests.shapes import INFO, chain_skeleton, tiny_model
 
 
 def test_highlight_fraction_counts_red_also_under_the_xray_veil():
@@ -37,3 +40,98 @@ def test_contacts_notice_a_structure_that_sinks_into_its_neighbour():
     turned = rest.copy()
     turned[1] = pose.quat((0, 0, 1), 4)  # tips the second column into the first above the joint
     assert (contacts.crossed(turned) > verify.CROSSING).sum() >= 2
+
+
+def test_a_key_pose_outside_the_range_of_motion_is_found_public_or_not(tmp_path):
+    sk = chain_skeleton()
+    path = tmp_path / "motion.yaml"
+    path.write_text(
+        "poses:\n  rest: {public: true}\n  far: {j1: {flexion: 70}}\n"
+        "clips:\n  nod:\n    keys:\n      - [0.0, rest]\n      - [1.0, far]\n"
+    )
+    ranges = {"j1": {"flexion": {"limit": [-10, 60], "easy": [0, 40]}}}
+    assert verify.outside_limits(pose.Motion(sk, path), ranges) == ["pose far: j1.flexion 70 outside -10..60"]
+
+
+# The column of tiny_model hangs by its top from a bar: joints at y = 0, 0.3 and 0.6, 0.1 wide.
+REST = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
+HAND = Anchor("hand", joint=2, offset=(0.0, 0.3, 0.0), region=(2,))
+BASE = Anchor("base", region=(0,))
+BAR = Prop("bar", "cylinder", (0.0, 2.0, 0.0), axis="x", radius=0.05, length=1.0)  # the top's corners touch it
+
+
+def against(root, setup, held):
+    m = tiny_model()
+    return verify.against_props(m, pose.Body(m, step=1), REST, np.array(root), {p.id: p for p in setup}, held)
+
+
+def test_a_figure_hanging_on_its_bar_touches_it_and_nothing_else():
+    worst, beyond = against([0, 1.1, 0], [BAR], [(HAND, BAR.target(), "bar")])
+    assert not beyond and max(metres for metres, _ in worst.values()) < 1e-9
+
+
+def test_a_bar_that_is_off_shows_as_an_anchor_off_its_target():
+    higher = Prop("bar", "cylinder", (0.0, 2.01, 0.0), axis="x", radius=0.05, length=1.0)
+    worst, _ = against([0, 1.1, 0], [higher], [(HAND, higher.target(), "bar")])
+    assert np.isclose(worst["miss"][0], 0.01) and worst["miss"][1] == "hand off bar"
+    assert worst["miss"][0] > verify.HOLD_LIMITS["miss"]
+    thin = Prop("bar", "cylinder", (0.0, 2.0, 0.0), axis="x", radius=0.02, length=1.0)
+    worst, _ = against([0, 1.1, 0], [thin], [(HAND, thin.target(), "bar")])
+    assert np.isclose(worst["gap"][0], 0.03) and worst["gap"][1] == "hand from bar"  # the hand closes on air
+    worst, beyond = against([0.6, 1.1, 0], [BAR], [(HAND, BAR.target(), "bar")])
+    assert beyond == ["hand beyond the end of bar"] and worst["miss"][0] < 1e-9
+
+
+def test_a_body_inside_a_prop_or_the_floor_shows_as_sunk_and_as_pressed_where_it_is_held():
+    shelf = Prop("shelf", "box", (0.0, 0.0, 0.0), size=(0.3, 0.06, 0.3))  # its top is 3 cm above the column's foot
+    worst, _ = against([0, 0, 0], [shelf], [])
+    assert np.isclose(worst["sunk"][0], 0.03) and worst["sunk"][1] == "into shelf"
+    assert worst["sunk"][0] > verify.HOLD_LIMITS["sunk"] and worst["pressed"][0] == 0
+    worst, _ = against([0, 0, 0], [shelf], [(BASE, shelf.target(), "shelf")])  # standing on it, but 3 cm too low
+    assert np.isclose(worst["pressed"][0], 0.03) and worst["sunk"][0] == 0
+    assert np.isclose(worst["miss"][0], 0.03) and worst["miss"][1] == "base off shelf"
+    worst, _ = against([0, -0.01, 0], [], [])
+    assert np.isclose(worst["sunk"][0], 0.01) and worst["sunk"][1] == "into floor"
+    worst, _ = against([0, -0.01, 0], [], [(BASE, props.floor(), "floor")])
+    assert np.isclose(worst["pressed"][0], 0.01) and worst["sunk"][0] == 0
+
+
+def built(tmp_path, monkeypatch, bar=BAR, more=()):
+    """check_anchors on a GLB and metadata written for the column swinging on the bar."""
+    m = tiny_model()
+    sk = m.skeleton
+    rotations = np.array([REST.copy() for _ in range(5)])
+    rotations[:, 1] = [pose.quat((1, 0, 0), angle) for angle in (0, 20, 40, 20, 0)]
+    root = anchors.roots(sk, m.layers, rotations, np.zeros(5), [(0, {HAND: BAR.target()})])
+    clip = {"name": "swing", "times": np.arange(5) / 30, "rotations": rotations, "root_translation": root, "loop": True}
+    export_glb.write(tmp_path / f"{verify.NAME}.glb", m, [clip], INFO)
+    line = {"kind": "line", "prop": "bar", "point": list(bar.at), "axis": [1.0, 0.0, 0.0]}
+    meta = {
+        "anchors": anchors.describe(sk, {"hand": HAND}),
+        "setups": {"rack": {"props": [bar.describe(), *(prop.describe() for prop in more)]}},
+        "clips": [{"name": "swing", "loop": True, "setup": "rack", "holds": [{"time": 0.0, "hold": {"hand": line}}]}],
+        "poses": {
+            "hang": {"rootTranslation": [0.0, 1.1, 0.0], "rotations": {}, "setup": "rack", "hold": {"hand": line}}
+        },
+    }
+    monkeypatch.setattr(verify, "DIST", tmp_path)
+    monkeypatch.setattr(verify, "_metadata", lambda: meta)
+    return verify.check_anchors(m)
+
+
+def test_the_check_reads_the_written_clips_and_holds_and_passes_a_figure_on_its_bar(tmp_path, monkeypatch):
+    ok, detail = built(tmp_path, monkeypatch)
+    assert ok and detail.startswith("6 of 6 poses and frames held; anchors at most 0.0 mm off")
+
+
+def test_the_check_fails_a_bar_that_is_a_centimetre_off(tmp_path, monkeypatch):
+    ok, detail = built(
+        tmp_path, monkeypatch, Prop("bar", "cylinder", (0.0, 2.01, 0.0), axis="x", radius=0.05, length=1.0)
+    )
+    assert not ok and detail.startswith("pose hang: hand off bar by 10.0 mm (limit 5)")
+
+
+def test_the_check_fails_a_body_that_passes_through_a_prop(tmp_path, monkeypatch):
+    shelf = Prop("shelf", "box", (0.0, 1.1, 0.0), size=(0.3, 0.06, 0.3))  # round the foot of the hanging column
+    ok, detail = built(tmp_path, monkeypatch, more=[shelf])
+    assert not ok and detail.startswith("pose hang: into shelf by 30.0 mm (limit 8)")
