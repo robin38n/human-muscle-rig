@@ -66,7 +66,8 @@ def rectus_abdominis(body, s):
     outline = body.coords(0) > -_rectus_width(body)
     sheet = (body.raw["external_oblique"] | body.mask("external_oblique")) & outline
     region = sheet | (lattice.grow_inward(sheet, body.depth, 0.010) & outline)
-    return body.claim(s.id, region, over=("external_oblique",))
+    # at the loin the sheet's rear border also lies within the strap's width of the midline
+    return body.claim(s.id, _largest(region, keep=0.5), over=("external_oblique",))
 
 
 def _tidy(region, radius=1.5):
