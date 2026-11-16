@@ -19,7 +19,7 @@ CELL_PX = 4
 SHADE_MIN = 0.42  # brightness of fully occluded surface
 ISOLATE_SHADE_MIN = 0.72  # shade floor for cells shown alone: their baked occlusion came from hidden neighbours
 AO_GAMMA = 1.8  # contrast of the baked occlusion
-WEIGHT_SMOOTHING = 3  # rounds of evening out the skin weights over each soft structure
+WEIGHT_SMOOTHING = 3  # rounds of evening out the skin weights over the soft structures
 BORDER_STRENGTH = 0.55  # how much the line between two neighbouring structures is darkened
 
 
@@ -96,6 +96,26 @@ def build(log=print):
     density_bone = shade.density(part > 0)
     border = shade.border_field(np.where(part > 0, 0, label))  # borders between soft-tissue structures only
 
+    def allowed(s):
+        """Joints a structure may follow: the bones it attaches to, with their in-between joints."""
+        joints = [skeleton.index(j) for name in s.joints for j in skeleton.joints(name)]
+        return joints + [helper for j in joints for helper in skeleton.eases.get(j, ())]
+
+    # weights of all soft tissue first, evened out together so that neighbours agree where they touch
+    soft, bones, keys = [], [], []
+    for s in structures:
+        for key, V, F in meshes.get(s.id, ()):
+            if s.layer == "bones":
+                bones.append((V, bone_weights[(s.id, key)], s.paired))
+                continue
+            limb = field_.structure_limb[number[s.id]]
+            W = field_.sample(V, skeleton.mirror, limb)
+            if s.joints:
+                W = skin.restrict(W, allowed(s), V)
+            soft.append((V, F, skin.ease(W, skeleton), limb, field_.joined(V), s.paired))
+            keys.append((s.id, key))
+    evened = dict(zip(keys, skin.smooth_together(soft, bones, skeleton.mirror, WEIGHT_SMOOTHING)))
+
     model = Model(skeleton)
     buckets = {name: [] for name in LAYER_ORDER}
     for s in structures:
@@ -107,11 +127,9 @@ def build(log=print):
                 if s.layer == "bones":
                     W = np.tile(bone_weights[(s.id, key)], (len(V), 1))
                 else:
-                    W = field_.sample(V, skeleton.mirror, field_.structure_limb[number[s.id]])
-                    if s.joints:  # follow only the bones this structure attaches to
-                        names = [j for name in s.joints for j in skeleton.joints(name)]
-                        W = skin.restrict(W, [skeleton.index(j) for j in names], V)
-                    W = skin.smooth(skin.ease(W, skeleton), F, WEIGHT_SMOOTHING)
+                    W = evened[(s.id, key)]
+                    if s.joints:  # the neighbours it was evened out with may follow other joints
+                        W = skin.restrict(W, allowed(s), V)
                 joints, weights = skin.top_influences(W, skeleton.parents)
                 if side == "l":  # the exact mirror image of the right side, weights included
                     V, F = meshops.mirror_x(V, F)

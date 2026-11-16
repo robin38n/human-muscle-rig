@@ -215,14 +215,23 @@ def test_restricted_weights_keep_allowed_joints_and_borrow_where_there_are_none(
     assert np.allclose(kept[2], kept[1])  # nothing allowed there: it takes the nearest vertex that has
 
 
-def test_weight_smoothing_spreads_a_spike_and_keeps_the_sum():
-    V, F = tiny_model().layers["muscles"].V, tiny_model().layers["muscles"].F
-    W = np.zeros((len(V), 2))
-    W[:, 0] = 1
-    W[0] = [0, 1]
-    smoothed = skin.smooth(W, F.astype(np.int64), 2)
-    assert np.allclose(smoothed.sum(1), 1)
-    assert 0 < smoothed[0, 1] < 1 and smoothed[:, 1].sum() > 1  # the spike has leaked into its neighbours
+def test_smoothing_together_makes_neighbours_agree_and_bones_hold_their_weights():
+    a = tiny_model().layers["muscles"]
+    V, F = a.V.astype(np.float64), a.F.astype(np.int64)
+    beside = V + [0.103, 0.0, 0.0]  # a second column 3 mm beside the first
+    one, other = np.tile([1.0, 0.0], (len(V), 1)), np.tile([0.0, 1.0], (len(V), 1))
+    zone = np.zeros(len(V), bool)
+    mirror = np.arange(2)
+    alone = skin.smooth_together([(V, F, one, 0, zone, False)], [], mirror, 3)
+    assert np.allclose(alone[0], one)  # nothing to even out
+    w1, w2 = skin.smooth_together([(V, F, one, 0, zone, False), (beside, F, other, 0, zone, False)], [], mirror, 3)
+    assert np.allclose(w1.sum(1), 1) and np.allclose(w2.sum(1), 1)
+    facing = V[:, 0] > 0  # the side of the first column that touches the second
+    assert (w1[facing, 1] > 0.1).all() and (w2[~facing, 0] > 0.1).all()
+    apart, _ = skin.smooth_together([(V, F, one, 0, zone, False), (beside, F, other, 1, zone, False)], [], mirror, 3)
+    assert np.allclose(apart, one)  # another limb that merely touches: no exchange
+    (held,) = skin.smooth_together([(V, F, one, 0, zone, False)], [(beside, np.array([0.0, 1.0]), False)], mirror, 3)
+    assert (held[facing, 1] > 0.1).all()  # the bone pulls the tissue lying on it
 
 
 def test_a_hanging_arm_points_down_whatever_the_trunk_does(tmp_path):

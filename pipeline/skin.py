@@ -37,7 +37,7 @@ def _limbs(skeleton):
 
     A limb starts at the named joint and takes everything hanging on it, on either body side.
     """
-    roots = skeleton.config.get("limbs", [])
+    roots = list(skeleton.config.get("limbs", []))
     limb = np.zeros(len(skeleton.names), int)
     for j, name in enumerate(skeleton.names):  # parents come before their children
         base = name[:-2] if name.endswith(("_r", "_l")) else name
@@ -50,11 +50,30 @@ def _limbs(skeleton):
     return limb
 
 
-def _assemble(domain, index, dirichlet, limb=None):
+def _one_piece(skeleton, shape, origin, spacing):
+    """Cells close to the joint a limb starts at: there trunk and limb are one piece of tissue.
+
+    The muscles of shoulder and hip run from one to the other. `joined` in joints.yaml gives the
+    distance from the joint up to which the weights spread freely between the two.
+    """
+    limbs = skeleton.config.get("limbs", [])
+    out = np.zeros(shape, bool)
+    if not isinstance(limbs, dict):
+        return out
+    centres = [origin[a] + (np.arange(shape[a]) + 0.5) * spacing for a in range(3)]
+    x, y, z = np.meshgrid(*centres, indexing="ij", sparse=True)
+    for name, spec in limbs.items():
+        joint = name if name in skeleton.names else name + "_r"  # the lattice holds the right half-body
+        px, py, pz = skeleton.positions[skeleton.index(joint)]
+        out |= (x - px) ** 2 + (y - py) ** 2 + (z - pz) ** 2 < (spec or {}).get("joined", 0.0) ** 2
+    return out
+
+
+def _assemble(domain, index, dirichlet, limb=None, one_piece=None):
     """Links of the Laplacian between unknown cells, its diagonal, and the right-hand sides from bone cells.
 
     With `limb` (a limb number per cell), cells of different limbs are not linked: weight passes
-    between limbs through the bones only.
+    between limbs through the bones only. Cells marked in `one_piece` are linked whatever their limb.
     """
     n = int(index.max()) + 1
     rows, cols = [], []
@@ -71,7 +90,10 @@ def _assemble(domain, index, dirichlet, limb=None):
             j = index[far][both]
             joined = i >= 0
             if limb is not None:
-                joined &= (limb[near][both] == limb[far][both]) | (j < 0)  # a bone conducts to every limb
+                same = limb[near][both] == limb[far][both]
+                if one_piece is not None:
+                    same |= one_piece[near][both] & one_piece[far][both]
+                joined &= same | (j < 0)  # a bone conducts to every limb
             diag += np.bincount(i[joined], minlength=n)
             link = joined & (j >= 0)
             rows.append(i[link])
@@ -129,7 +151,19 @@ class Field:
     spacing: float
     limb: np.ndarray  # (nx, ny, nz) limb of every cell with weights; -1 for bone and for cells without
     structure_limb: np.ndarray  # limb of every structure, indexed by its lattice label
+    one_piece: np.ndarray | None = None  # (nx, ny, nz) cells where trunk and limb are one piece of tissue
     _nearest: dict = field(default_factory=dict)
+
+    def joined(self, points):
+        """Whether points lie where the weights spread freely between trunk and limb (either body side)."""
+        if self.one_piece is None:
+            return np.zeros(len(points), bool)
+        p = np.array(points, dtype=np.float64)
+        p[:, 0] = -np.abs(p[:, 0])
+        cell = np.floor((p - self.origin) / self.spacing).astype(int)
+        inside = ((cell >= 0) & (cell < self.one_piece.shape)).all(axis=1)
+        cell = np.clip(cell, 0, np.array(self.one_piece.shape) - 1)
+        return inside & self.one_piece[cell[:, 0], cell[:, 1], cell[:, 2]]
 
     def _cells(self, limb):
         """For every cell the nearest cell that belongs to `limb` or is bone."""
@@ -190,17 +224,21 @@ def solve_field(skeleton, bone_weights, log=print):
     owner = np.pad(label, pads)[f // 2 :: f, f // 2 :: f, f // 2 :: f]  # the structure at the centre of each cell
     limb, structure_limb = _cell_limbs(skeleton, joints, domain, free, index, dirichlet, owner)
     for sid, metres in skeleton.config["binding"].get("reach", {}).items():
-        # trunk tissue lying on this bone is fixed to it like the bone itself
+        # trunk tissue lying on this bone is fixed to it like the bone itself, unless another bone is nearer:
+        # what lies on the ribs under the shoulder blade stays with the ribs
         own = np.isin(part, [i for i, key in enumerate(parts, start=1) if key[0] == sid])
         bone = _block_mean(own.astype(np.float32), pads) >= 4 / 27
         distance, nearest = ndimage.distance_transform_edt(~bone, return_indices=True)
-        grown = free & (limb == 0) & (distance * grid.h * f <= metres)
+        others = ndimage.distance_transform_edt(~(is_bone & ~bone))
+        grown = free & (limb == 0) & (distance * grid.h * f <= metres) & (distance < others)
         dirichlet[grown] = dirichlet[tuple(n[grown] for n in nearest)]
         free &= ~grown
     index[:] = -1
     index[free] = np.arange(free.sum())
     n = int(free.sum())
-    rows, cols, diag, rhs = _assemble(domain, index, dirichlet, limb)
+    origin = (np.array(grid.lo) - [p[0] for p in pads]) * grid.h
+    one_piece = _one_piece(skeleton, shape, origin, grid.h * f)
+    rows, cols, diag, rhs = _assemble(domain, index, dirichlet, limb, one_piece)
     even = _system(rows, cols, diag)
     # a field that changes sign across the midline is zero on it: the mirrored neighbour holds minus the
     # value. That only holds for the trunk; a thigh ends at its own skin there, not at the other thigh.
@@ -222,8 +260,7 @@ def solve_field(skeleton, bone_weights, log=print):
     log(f"weight field {shape}, {n / 1e3:.0f}k unknowns, {len(joints)} joints")
     # pockets cut off from every bone have no weights: they count as outside
     limb = np.where(free & (full.sum(-1) > 0.5), limb, -1)
-    origin = (np.array(grid.lo) - [p[0] for p in pads]) * grid.h
-    return Field(full, origin, grid.h * f, limb, structure_limb)
+    return Field(full, origin, grid.h * f, limb, structure_limb, one_piece)
 
 
 def restrict(W, allowed, V):
@@ -244,21 +281,57 @@ def restrict(W, allowed, V):
     return kept / total[:, None]
 
 
-def smooth(W, F, rounds):
-    """Even out the weights over the surface of one mesh: each round moves a vertex halfway to its neighbours' mean.
+def smooth_together(soft, bones, mirror, rounds, reach=0.006):
+    """Even out the weights over the surfaces of all soft structures at once.
 
-    The field is sampled per vertex on a lattice coarser than the mesh; left as it is, the rim of a thin
-    muscle frays in a deep bend.
+    soft:  [(V, F, W, limb, joined, paired)] per mesh of the right side or the midline: weights (n, J), the
+           structure's limb, per vertex whether trunk and limb are one piece there, and whether a left twin exists
+    bones: [(V, w, paired)] rigid parts with their one weight vector
+    Each round moves a vertex halfway to the mean of its neighbours: those along its own mesh and the
+    vertices of other structures and bones within `reach`. The field is sampled per vertex on a lattice
+    coarser than the mesh, so the rim of a thin muscle frays in a deep bend if it is left as it is; and
+    evening out every structure by itself gives neighbours different weights where they touch, so that
+    one sinks into the other. Bones keep their weights and hold the tissue lying on them.
+    Limbs that merely touch stay apart, as in the field. Returns the new weights per soft mesh.
     """
-    edges = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
-    edges = np.unique(np.sort(edges, axis=1), axis=0)
-    n = len(W)
-    links = sparse.coo_matrix((np.ones(len(edges)), (edges[:, 0], edges[:, 1])), shape=(n, n))
-    links = (links + links.T).tocsr()
-    mean = sparse.diags(1.0 / np.maximum(links.sum(axis=1).A1, 1)) @ links
+    P, W, owner, limb, joined, movable, source = [], [], [], [], [], [], []
+    edges, start = [], 0
+
+    def add(V, weights, own, lim, zone, moves, paired, first):
+        P.append(V), W.append(weights), owner.append(np.full(len(V), own)), limb.append(np.full(len(V), lim))
+        joined.append(zone), movable.append(np.full(len(V), moves)), source.append(np.full(len(V), -1))
+        if paired:  # the left twin, as neighbours only: the mirror image, which follows its source
+            P.append(V * [-1.0, 1.0, 1.0]), W.append(weights[:, mirror]), owner.append(np.full(len(V), -own - 1))
+            limb.append(np.full(len(V), lim)), joined.append(zone), movable.append(np.zeros(len(V), bool))
+            source.append(first + np.arange(len(V)))
+        return len(V) * (2 if paired else 1)
+
+    spans = []
+    for k, (V, F, weights, lim, zone, paired) in enumerate(soft):
+        e = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]) + start
+        edges.append(np.unique(np.sort(e, axis=1), axis=0))
+        spans.append((start, len(V)))
+        start += add(V, np.asarray(weights, np.float64), k + 1, lim, zone, True, paired, start)
+    for k, (V, w, paired) in enumerate(bones):
+        everywhere = np.ones(len(V), bool)  # a bone conducts to every limb
+        start += add(V, np.tile(w, (len(V), 1)), len(soft) + k + 1, -1, everywhere, False, paired, start)
+    P, W = np.concatenate(P), np.concatenate(W)
+    owner, limb, joined = np.concatenate(owner), np.concatenate(limb), np.concatenate(joined)
+    movable, source = np.concatenate(movable), np.concatenate(source)
+
+    near = cKDTree(P).query_pairs(reach, output_type="ndarray")
+    a, b = near[:, 0], near[:, 1]
+    keep = (owner[a] != owner[b]) & ((limb[a] == limb[b]) | (limb[a] < 0) | (limb[b] < 0) | (joined[a] & joined[b]))
+    links = np.concatenate([np.concatenate(edges), near[keep]])
+    n = len(P)
+    graph = sparse.coo_matrix((np.ones(len(links)), (links[:, 0], links[:, 1])), shape=(n, n))
+    graph = (graph + graph.T).tocsr()
+    mean = sparse.diags(1.0 / np.maximum(graph.sum(axis=1).A1, 1)) @ graph
+    ghost = source >= 0
     for _ in range(rounds):
-        W = (W + mean @ W) / 2
-    return W
+        W[movable] = (W[movable] + (mean @ W)[movable]) / 2
+        W[ghost] = W[source[ghost]][:, mirror]
+    return [W[first : first + count] for first, count in spans]
 
 
 def ease(W, skeleton):

@@ -159,7 +159,11 @@ chains:
 # A limb is the named joint and everything hanging on it, on either side; all else is the trunk.
 # Where limbs touch in the rest pose (arm on flank, thigh on thigh) their tissue lies side by side.
 # Skin weights spread between structures of one limb, but pass from limb to limb only through bones.
-limbs: [upper_arm, thigh]
+# Close to the limb's own joint that would be wrong: the muscles of shoulder and hip run from trunk to
+# limb, so within `joined` metres of the joint the weights spread freely.
+limbs:
+  upper_arm: {joined: 0.06}
+  thigh: {joined: 0.10}
 
 # How rigid bone parts follow the joints.
 binding:
@@ -222,7 +226,8 @@ binding:
     "foot_bones/[PMD]P[1-5]": toes
 
   # bones that take the tissue lying on them along as if it were part of them, up to this many metres
-  # from the bone. The shoulder blade glides over the ribs together with the muscles on both its faces.
+  # from the bone and no further than halfway to the next bone. The shoulder blade glides over the ribs
+  # together with the muscles on it; what lies on the ribs stays with the ribs.
   reach:
     scapula: 0.012
 

@@ -24,6 +24,8 @@ LIMITS = {
     "clip": {"distorted": 0.015, "flipped": 0.008, "volume": (0.4, 2.6)},
     "pose": {"distorted": 0.02, "flipped": 0.012, "volume": (0.3, 2.6)},
 }
+CROSSING = 0.002  # metres a structure may sink into its neighbour before it counts
+CONTACT_LIMITS = {"clip": 0.02, "pose": 0.035}  # share of the facing surface points that may cross in a frame
 # at the end of a joint's range: share of the triangles between it and the rest of the body that may be
 # distorted or flipped. An arm straight overhead reaches 13 % and 19 %.
 JOINT_LIMITS = {"distorted": 0.20, "flipped": 0.22}
@@ -291,6 +293,78 @@ def check_deformation(m, clips, motion):
     return not problems, "; ".join(problems + details)
 
 
+class Contacts:
+    """Surface points of different structures that face each other in the rest pose, followed through poses.
+
+    A point and its partner, which lies within `reach` on its outer side, should keep that order. Where
+    the partner ends up below the point's surface, one structure has sunk into the other (or a bone
+    shows through the tissue lying on it). Bone against bone is left out: that is what joints do.
+    """
+
+    def __init__(self, m, reach=0.004):
+        from scipy.spatial import cKDTree
+
+        from . import meshops
+
+        layers = list(m.layers.values())
+        self.m = m
+        self.V = np.concatenate([la.V for la in layers]).astype(np.float64)
+        self.joints = np.concatenate([la.joints for la in layers])
+        self.weights = np.concatenate([la.weights for la in layers])
+        self.cell = np.concatenate([la.cell for la in layers])
+        offsets = np.cumsum([0] + [len(la.V) for la in layers[:-1]])
+        self.F = np.concatenate([la.F.astype(np.int64) + o for la, o in zip(layers, offsets)])
+        bone = np.concatenate([np.full(len(la.V), la.name == "bones") for la in layers])
+        distance, index = cKDTree(self.V).query(self.V, k=12, distance_upper_bound=reach)
+        partner = np.full(len(self.V), -1)
+        for k in range(11, 0, -1):  # nearest last, so it wins
+            j = np.where(np.isfinite(distance[:, k]), index[:, k], 0)
+            ok = np.isfinite(distance[:, k]) & (self.cell[j] != self.cell) & ~(bone & bone[j])
+            partner[ok] = j[ok]
+        a = np.flatnonzero(partner >= 0)
+        b = partner[a]
+        normals = meshops.vertex_normals(self.V, self.F)
+        outside = np.einsum("ij,ij->i", self.V[b] - self.V[a], normals[a]) > -0.0005
+        self.a, self.b = a[outside], b[outside]
+
+    def crossed(self, q):
+        """Per pair: how far (metres) the partner lies below the point's surface in a pose; 0 where it does not."""
+        from . import meshops
+
+        sk = self.m.skeleton
+        P = pose.skin(self.V, self.joints, self.weights, pose.skin_matrices(sk, pose.world_matrices(sk, q)))
+        between = P[self.b] - P[self.a]
+        gap = np.einsum("ij,ij->i", between, meshops.vertex_normals(P, self.F)[self.a])
+        still_facing = np.linalg.norm(between, axis=1) < 0.02
+        return np.where(still_facing, np.maximum(-gap, 0.0), 0.0)
+
+
+def check_contacts(m, clips, motion):
+    """Neighbouring structures keep their order in every pose and clip: none sinks into the next."""
+    contacts = Contacts(m)
+    name = {i.cell: i.id for i in m.instances}
+    frames = [
+        ("clip", f"{clip['name']} frame {frame}", clip["rotations"][frame])
+        for clip in clips
+        for frame in range(0, len(clip["times"]), 6)
+    ]
+    frames += [("pose", f"pose {pose_name}", motion.local(pose_name)[0]) for pose_name in motion.poses]
+    worst = {kind: (0.0, "", "") for kind in CONTACT_LIMITS}
+    for kind, where, q in frames:
+        depth = contacts.crossed(q)
+        bad = depth > CROSSING
+        if bad.mean() > worst[kind][0]:
+            pairs = {}
+            for a, b in zip(contacts.cell[contacts.a[bad]], contacts.cell[contacts.b[bad]]):
+                pairs[(a, b)] = pairs.get((a, b), 0) + 1
+            a, b = max(pairs, key=pairs.get)
+            worst[kind] = (float(bad.mean()), where, f"mostly {name[int(a)]} through {name[int(b)]}")
+    problems = [f"{kind}s: too many crossings" for kind, limit in CONTACT_LIMITS.items() if worst[kind][0] > limit]
+    detail = "; ".join(f"{kind}s: {worst[kind][0]:.2%} of the facing points cross ({worst[kind][1]}, {worst[kind][2]})"
+                       for kind in CONTACT_LIMITS)  # fmt: skip
+    return not problems, "; ".join(problems + [f"{len(contacts.a)} facing points; {detail}"])
+
+
 def check_limits(m, motion):
     """Every pose stays inside the range of motion, and the tissue round each joint holds at both ends of it."""
     from . import limits
@@ -399,6 +473,7 @@ def run(m=None, clips=None, log=print):
         ("OpenUSD skinning", check_usd_skinning),
         ("Blender import skinning", check_blender_import),
         ("deformation", lambda: check_deformation(m, clips, motion)),
+        ("structures stay apart", lambda: check_contacts(m, clips, motion)),
         ("limits hold", lambda: check_limits(m, motion)),
         ("left/right symmetry", lambda: check_symmetry(m)),
         ("highlights visible", check_highlights),

@@ -463,7 +463,6 @@ structures:
     layer: muscles
     side: paired
     group: upper_back
-    joints: [scapula, upper_arm]
     names: {la: Musculus teres major, en: Teres major, de: Großer Rundmuskel}
     parts:
       - {element: FJ1507, name: right teres major}
@@ -517,7 +516,6 @@ structures:
     layer: muscles
     side: paired
     group: intercostals
-    joints: [spine]
     names: {la: Musculi intercostales, en: Intercostal muscles, de: Zwischenrippenmuskeln}
     parts:
       - {element: FJ1451, name: external intercostal muscle}
@@ -627,7 +625,6 @@ structures:
     layer: muscles
     side: paired
     group: rotator_cuff
-    joints: [scapula, upper_arm]
     names: {la: Musculus supraspinatus, en: Supraspinatus, de: Obergrätenmuskel}
     parts:
       - {element: FJ1506, name: right supraspinatus}
@@ -636,7 +633,6 @@ structures:
     layer: muscles
     side: paired
     group: rotator_cuff
-    joints: [scapula, upper_arm]
     names: {la: Musculus infraspinatus, en: Infraspinatus, de: Untergrätenmuskel}
     parts:
       - {element: FJ1500, name: right infraspinatus muscle}
@@ -645,7 +641,6 @@ structures:
     layer: muscles
     side: paired
     group: rotator_cuff
-    joints: [scapula, upper_arm]
     names: {la: Musculus teres minor, en: Teres minor, de: Kleiner Rundmuskel}
     parts:
       - {element: FJ1508, name: right teres minor}
@@ -654,7 +649,6 @@ structures:
     layer: muscles
     side: paired
     group: rotator_cuff
-    joints: [scapula, upper_arm]
     names: {la: Musculus subscapularis, en: Subscapularis, de: Unterschulterblattmuskel}
     parts:
       - {element: FJ1504, name: right subscapularis}
@@ -906,6 +900,7 @@ structures:
     layer: muscles
     side: paired
     group: hip_abductors
+    joints: [thigh]
     names: {la: Musculus tensor fasciae latae, en: Tensor fasciae latae, de: Schenkelbindenspanner}
     parts:
       - {element: FJ1438, name: right tensor fasciae latae}

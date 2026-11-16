@@ -11,7 +11,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 - Rig rules applied when poses are baked and described in the metadata: in-between joints that bend tissue in stages, a shoulder blade that glides on the rib cage and turns up with a raised arm, a collarbone that follows it, and limbs that hang by gravity and rest against the body.
 - `rig/limits.yaml`: range of motion per rotation, exported with the joints.
 - Exports written by the pipeline itself: GLB, meshopt GLB, USDZ with all clips on one timeline, one USDZ per clip, metadata JSON with schema, default palette. Rebuilds are byte-identical.
-- Verification: glTF validator, `usdchecker --arkit`, structure, budget, symmetry, deformation and range-of-motion checks, and one skinning reference that OpenUSD, Blender's importer, three.js and RealityKit all have to reproduce. Contact sheets compare three renderers on 42 shots.
+- Verification: glTF validator, `usdchecker --arkit`, structure, budget, symmetry, deformation, range-of-motion and contact checks (no structure sinks into its neighbour), and one skinning reference that OpenUSD, Blender's importer, three.js and RealityKit all have to reproduce. Contact sheets compare three renderers on 42 shots.
 - `surface` in the metadata: a muscle hidden under a fascia names it, and the normal view lights the fascia with it. Used for the lower back.
 - Web viewer: highlight by search, list or a click on the figure, x-ray and isolate modes, clip playback, posing by dragging joints within their range of motion, and a Debug tab that copies the exact view for bug reports.
 - RealityKit checker (`tools/rkcheck`) with offscreen renders.
@@ -29,3 +29,4 @@ After the first review of the full body (2026-11-15):
 - Arms hang instead of following the trunk into the body (side bend, lunge, front split).
 - The shoulder blade stays on the rib cage with the arms overhead; it used to swing off it.
 - Hands and feet were smooth skin shells and are now anatomy.
+- Gluteus medius no longer goes through the iliotibial band in the jumping jack, and neighbouring structures sink into each other about half as often: skin weights are evened out over all structures together, and hip and shoulder muscles are no longer cut apart at the joint.
