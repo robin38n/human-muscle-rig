@@ -1,18 +1,21 @@
 <script lang="ts">
-  import type { Handle } from "../engine/solver";
+  import { type Handle, differs } from "../engine/solver";
   import { dofName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
-  import Range from "./Range.svelte";
+  import SliderRow from "./SliderRow.svelte";
 
   // A slider per rotation of the joint within its limits, for what dragging cannot express.
   let { viewer, handle }: { viewer: Viewer; handle: Handle } = $props();
   const lang = $derived(viewer.lang);
+  const angles = $derived(viewer.angles ?? {});
+  const start = $derived(viewer.base?.angles ?? angles);
   const rows = $derived(
     handle.box.map((ref) => {
       const [min, max] = viewer.rig.limit(viewer.rig.index.get(ref.joint)!, ref.dof);
-      return { ...ref, min, max, value: viewer.angles?.[ref.joint]?.[ref.dof] ?? 0 };
+      return { ...ref, min, max, value: angles[ref.joint]?.[ref.dof] ?? 0 };
     }),
   );
+  const fingers = $derived(handle.grip.map((joint) => ({ joint, dof: "flexion" })));
   const grip = $derived(handle.grip.length ? viewer.grip(handle) : 0);
   const degrees = (v: number) => `${Math.round(v)}°`.replace("-", "−");
 </script>
@@ -21,30 +24,32 @@
   {#if row.joint === "root" && rows[i - 1]?.joint !== "root"}
     <h3 class="slider-group">{t(lang, "wholeFigure")}</h3>
   {/if}
-  <label class="slider">
-    <span class="label">{dofName(lang, row.dof)}</span>
-    <span class="value num">{degrees(row.value)}</span>
-    <Range
-      min={row.min}
-      max={row.max}
-      value={row.value}
-      zero={Math.min(row.max, Math.max(row.min, 0))}
-      oninput={(v) => viewer.setAngle(row.joint, row.dof, v)}
-      onchange={() => viewer.ground()}
-    />
-  </label>
+  <SliderRow
+    {lang}
+    name={dofName(lang, row.dof)}
+    text={degrees(row.value)}
+    min={row.min}
+    max={row.max}
+    value={row.value}
+    zero={Math.min(row.max, Math.max(row.min, 0))}
+    changed={differs(angles, start, [row])}
+    oninput={(v) => viewer.setAngle(row.joint, row.dof, v)}
+    onchange={() => viewer.ground()}
+    onreset={() => viewer.resetAngles([row])}
+  />
 {/each}
 {#if handle.grip.length}
-  <label class="slider">
-    <span class="label">{t(lang, "grip")}</span>
-    <span class="value num">{Math.round(grip * 100)} %</span>
-    <Range
-      min={0}
-      max={1}
-      step={0.01}
-      value={grip}
-      oninput={(v) => viewer.setGrip(handle, v)}
-      onchange={() => viewer.ground()}
-    />
-  </label>
+  <SliderRow
+    {lang}
+    name={t(lang, "grip")}
+    text="{Math.round(grip * 100)} %"
+    min={0}
+    max={1}
+    step={0.01}
+    value={grip}
+    changed={differs(angles, start, fingers)}
+    oninput={(v) => viewer.setGrip(handle, v)}
+    onchange={() => viewer.ground()}
+    onreset={() => viewer.resetAngles(fingers)}
+  />
 {/if}

@@ -1,5 +1,8 @@
-// Colours of the joint handles and the rows of the legend in the Joints tab.
+// Colours of the joint handles, the rows of the legend in the Joints tab and the words for a handle's position.
+import type { Lang } from "../engine/meta";
+import { type Axis, apart } from "../engine/position";
 import type { Handle } from "../engine/solver";
+import { type Key, t } from "../i18n";
 
 /**
  * One colour per kind of joint, the same left and right. The arm runs through cool colours and the leg
@@ -23,6 +26,32 @@ export const handleColor = (part: string) => HANDLE_COLORS[TRUNK.has(part) ? "tr
 
 /** A handle that cannot be dragged: it stays where it is and only opens its rotations. */
 export const isPivot = (handle: Handle) => handle.drag.length === 0;
+
+/** What each axis of a handle's position is called. */
+export const AXIS_LABEL: Record<Axis, Key> = { height: "posHeight", side: "posSide", front: "posFront" };
+
+/** A length in metres as the whole centimetres the position sliders count in. */
+export const toCm = (metres: number) => Math.round(metres * 100) || 0; // never -0
+
+/** A range in metres as whole centimetres that leave nothing of it out. */
+export const cmRange = ([low, high]: [number, number]): [number, number] => [
+  Math.floor(low * 100),
+  Math.ceil(high * 100),
+];
+
+/**
+ * Whether a position reads differently from where it started. What the solver leaves over does not count,
+ * so a joint that was put back is back even where the centimetre rounds the other way.
+ */
+export const moved = (now: number, start: number) => toCm(now) !== toCm(start) && apart(now, start);
+
+/** One axis of a position in words: "89 cm", "18 cm right", "13 cm forward". */
+export function placeText(lang: Lang, axis: Axis, metres: number): string {
+  const cm = toCm(metres);
+  if (axis === "height" || cm === 0) return t(lang, "cm", { n: cm }).replace("-", "−");
+  const towards = axis === "side" ? (cm > 0 ? "cmLeft" : "cmRight") : cm > 0 ? "cmForward" : "cmBack";
+  return t(lang, towards, { n: Math.abs(cm) });
+}
 
 export interface JointRow {
   part: string;

@@ -26,6 +26,12 @@
   const to = $derived(Math.max(share(zero), share(value)));
   // a fill that starts or ends at an end of the range runs to the end of the track, under the thumb's half
   const ends = $derived((from === 0 ? "; --at-from: 0%" : "") + (to === 1 ? "; --at-to: 100%" : ""));
+
+  function input(el: HTMLInputElement) {
+    oninput(Number(el.value));
+    // a value that was not taken as asked (a joint at its limit) puts the thumb back where the value is
+    if (Number(el.value) !== value) el.value = String(value);
+  }
 </script>
 
 <input
@@ -37,6 +43,6 @@
   {value}
   aria-label={label}
   style="--from: {from}; --to: {to}{ends}"
-  oninput={(e) => oninput(Number(e.currentTarget.value))}
+  oninput={(e) => input(e.currentTarget)}
   onchange={() => onchange?.()}
 />

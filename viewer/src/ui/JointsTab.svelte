@@ -1,4 +1,10 @@
+<script lang="ts" module>
+  // which groups of the joint panel are open: kept for every joint, and over a visit to another tab
+  const open = $state({ rotations: true, position: true });
+</script>
+
 <script lang="ts">
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import X from "@lucide/svelte/icons/x";
   import type { Handle } from "../engine/solver";
@@ -6,6 +12,7 @@
   import type { Viewer } from "../state.svelte";
   import CopyButton from "./CopyButton.svelte";
   import JointGlyph from "./JointGlyph.svelte";
+  import JointPosition from "./JointPosition.svelte";
   import JointSliders from "./JointSliders.svelte";
   import { handleColor, isPivot, jointRows } from "./joints";
 
@@ -16,6 +23,19 @@
   let fallback = $state("");
 
   const toggle = (h: Handle) => (viewer.handle = viewer.handle === h.id ? null : h.id);
+
+  // A joint moved on the figure is about where it goes, so its position comes into view; another joint
+  // starts at the top of its panel.
+  let inspector: HTMLElement | undefined = $state();
+  let position: HTMLElement | undefined = $state();
+  let shown: string | null = null;
+  let scrolled = $state(false);
+  $effect(() => {
+    const id = viewer.handle;
+    if (viewer.dragging) position?.scrollIntoView({ block: "nearest" });
+    else if (id !== shown && inspector) inspector.scrollTop = 0;
+    shown = id;
+  });
 </script>
 
 <div class="scroll fit">
@@ -63,9 +83,9 @@
   {/if}
 </div>
 <!-- below the list and always in view, so the sliders are at hand whichever joint is picked -->
-<section class="inspector">
+<section class="inspector" bind:this={inspector} onscroll={(e) => (scrolled = e.currentTarget.scrollTop > 0)}>
   {#if handle}
-    <header>
+    <header class:over={scrolled}>
       <JointGlyph color={handleColor(handle.part)} pivot={isPivot(handle)} />
       <h2>{partName(lang, handle.part, handle.side)}</h2>
       <button
@@ -77,7 +97,22 @@
         <X size={16} strokeWidth={1.75} />
       </button>
     </header>
-    <JointSliders {viewer} {handle} />
+    <button class="section-head" aria-expanded={open.rotations} onclick={() => (open.rotations = !open.rotations)}>
+      <span class="twirl"><ChevronRight size={14} /></span>
+      {t(lang, "rotations")}
+    </button>
+    {#if open.rotations}
+      <JointSliders {viewer} {handle} />
+    {/if}
+    <div bind:this={position}>
+      <button class="section-head" aria-expanded={open.position} onclick={() => (open.position = !open.position)}>
+        <span class="twirl"><ChevronRight size={14} /></span>
+        {t(lang, "position")}
+      </button>
+      {#if open.position}
+        <JointPosition {viewer} {handle} />
+      {/if}
+    </div>
   {:else}
     <p class="hint"><strong>{t(lang, "noJoint")}</strong> {t(lang, "noJointHint")}</p>
   {/if}

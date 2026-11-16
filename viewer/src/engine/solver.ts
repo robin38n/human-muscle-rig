@@ -146,6 +146,17 @@ export function handlePoint(rig: Rig, world: ReturnType<Rig["world"]>, handle: H
 export const copyAngles = (angles: Angles): Angles =>
   Object.fromEntries(Object.entries(angles).map(([joint, a]) => [joint, { ...a }]));
 
+/** Whether any of the rotations differs from what it is in `base`. */
+export const differs = (angles: Angles, base: Angles, rotations: DofRef[]) =>
+  rotations.some(({ joint, dof }) => Math.abs((angles[joint]?.[dof] ?? 0) - (base[joint]?.[dof] ?? 0)) > 1e-6);
+
+/** The angles with the given rotations put back to what they are in `base`. */
+export function restore(angles: Angles, base: Angles, rotations: DofRef[]): Angles {
+  const next = copyAngles(angles);
+  for (const { joint, dof } of rotations) (next[joint] ??= {})[dof] = base[joint]?.[dof] ?? 0;
+  return next;
+}
+
 /**
  * Angles that bring the handle as close to `target` as the rotations allow (damped least squares).
  * Rotations beyond their easy range move reluctantly, so a reach is shared out the way a body does it.

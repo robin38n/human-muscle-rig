@@ -5,7 +5,18 @@ import * as model from "./engine/model";
 import { createPaletteTexture, paintPalette } from "./engine/palette";
 import { type Picker, createPicker, surfaceAt } from "./engine/pick";
 import { type Angles, Rig, fromRotations, toRotations } from "./engine/rig";
-import { type Handle, copyAngles, drag, gripOf, handlePoint, handles, setGrip } from "./engine/solver";
+import { type Axis, type Place, moveAxis, moveBack } from "./engine/position";
+import {
+  type DofRef,
+  type Handle,
+  copyAngles,
+  drag,
+  gripOf,
+  handlePoint,
+  handles,
+  restore,
+  setGrip,
+} from "./engine/solver";
 import { createView, type View } from "./engine/view";
 import { paintedCells, surfaceCells, toggleCells } from "./selection";
 
@@ -71,6 +82,8 @@ export class Viewer {
   /** The own pose as it was when it was taken over; "Reset pose" returns to it. */
   base = $state.raw<{ angles: Angles; rootTranslation: Vec3 } | null>(null);
   handle = $state<string | null>(null);
+  /** A handle is being moved on the figure. */
+  dragging = $state(false);
 
   marking = $state(false);
   marks = $state.raw<Mark[]>([]);
@@ -290,6 +303,35 @@ export class Viewer {
     this.#applyCustom(setGrip(this.rig, this.angles ?? {}, handle.grip, value), this.rootTranslation);
   }
 
+  /** Rotations back to what they were when the editing started. */
+  resetAngles(rotations: DofRef[]) {
+    if (!this.angles || !this.base) return;
+    this.#applyCustom(restore(this.angles, this.base.angles, rotations), this.rootTranslation);
+    this.ground();
+  }
+
+  /**
+   * Bring one axis of a handle's place (engine/position.ts) to `value` as far as its rotations allow, like a
+   * drag on the figure. The other two axes aim at `from`.
+   */
+  moveHandle(handle: Handle, from: Place, axis: Axis, value: number) {
+    if (!this.angles) return;
+    this.#applyCustom(
+      moveAxis(this.rig, this.angles, this.rootTranslation, handle, from, axis, value),
+      this.rootTranslation,
+    );
+  }
+
+  /** One axis of a handle's place back to where it was when the editing started. */
+  resetPlace(handle: Handle, axis: Axis) {
+    if (!this.angles || !this.base) return;
+    this.#applyCustom(
+      moveBack(this.rig, this.angles, this.rootTranslation, handle, axis, this.base),
+      this.rootTranslation,
+    );
+    this.ground();
+  }
+
   /** Lower or raise the figure so that its lowest point rests on the floor. */
   ground() {
     if (!this.angles) return;
@@ -314,6 +356,7 @@ export class Viewer {
     if (!this.#drag || !this.angles) return;
     const target = this.#view.ray(clientX, clientY).intersectPlane(this.#drag.plane, new THREE.Vector3());
     if (!target) return;
+    this.dragging = true;
     this.#applyCustom(
       drag(this.rig, this.angles, this.rootTranslation, this.#drag.handle, target),
       this.rootTranslation,
@@ -323,6 +366,7 @@ export class Viewer {
   endDrag() {
     if (!this.#drag) return;
     this.#drag = null;
+    this.dragging = false;
     this.#view.controls.enabled = true;
     this.ground();
   }

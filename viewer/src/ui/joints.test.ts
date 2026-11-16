@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Handle } from "../engine/solver";
-import { HANDLE_COLORS, handleColor, jointRows } from "./joints";
+import { HANDLE_COLORS, cmRange, handleColor, jointRows, moved, placeText, toCm } from "./joints";
 
 // Colour vision as 3×3 matrices on linear RGB: full, and without red or green cones (Machado et al. 2009).
 const VISION = {
@@ -64,6 +64,47 @@ describe("handle colours", () => {
   it("gives the trunk one colour and every other part its own", () => {
     expect(new Set(["head", "neck", "chest", "pelvis"].map(handleColor)).size).toBe(1);
     expect(new Set(["shoulder", "elbow", "wrist", "hip", "knee", "ankle", "toes"].map(handleColor)).size).toBe(7);
+  });
+});
+
+describe("the words for a position", () => {
+  it("gives the height in whole centimetres", () => {
+    expect(placeText("en", "height", 0.8893)).toBe("89 cm");
+    expect(placeText("de", "height", 1.652)).toBe("165 cm");
+    expect(placeText("en", "height", -0.031)).toBe("−3 cm");
+    expect(placeText("en", "height", -0.004)).toBe("0 cm");
+  });
+
+  it("names the side of the midline instead of a sign", () => {
+    expect(placeText("en", "side", -0.178)).toBe("18 cm right");
+    expect(placeText("en", "side", 0.17)).toBe("17 cm left");
+    expect(placeText("de", "side", -0.178)).toBe("18 cm rechts");
+    expect(placeText("de", "side", 0.17)).toBe("17 cm links");
+    expect(placeText("en", "side", -0.004)).toBe("0 cm");
+  });
+
+  it("says whether a point is before or behind the pelvis", () => {
+    expect(placeText("en", "front", 0.131)).toBe("13 cm forward");
+    expect(placeText("en", "front", -0.26)).toBe("26 cm back");
+    expect(placeText("de", "front", 0.131)).toBe("13 cm nach vorn");
+    expect(placeText("de", "front", -0.26)).toBe("26 cm nach hinten");
+    expect(placeText("de", "front", 0.002)).toBe("0 cm");
+  });
+
+  it("offers the way back only where the position reads differently", () => {
+    expect(moved(1.16, 0.889)).toBe(true);
+    expect(moved(0.887, 0.889)).toBe(false); // the same centimetre
+    expect(moved(0.8853, 0.8846)).toBe(false); // put back; the centimetre rounds the other way
+    expect(moved(0.896, 0.889)).toBe(true);
+    expect(moved(-0.178, 0.178)).toBe(true);
+  });
+
+  it("counts a slider in whole centimetres that leave nothing of its range out", () => {
+    expect(cmRange([0.8683, 1.9127])).toEqual([86, 192]);
+    expect(cmRange([-0.6891, 0.36])).toEqual([-69, 36]);
+    expect(cmRange([0, 0.5])).toEqual([0, 50]);
+    expect(toCm(0.8893)).toBe(89);
+    expect(Object.is(toCm(-0.001), 0)).toBe(true);
   });
 });
 
