@@ -33,3 +33,4 @@ After the first review of the full body (2026-11-15):
 - Gluteus medius no longer goes through the iliotibial band in the jumping jack, and neighbouring structures sink into each other about half as often: skin weights are evened out over all structures together, and hip and shoulder muscles are no longer cut apart at the joint.
 - The head of the humerus no longer comes through the rotator cuff with the arm raised: tissue lying on the humerus keeps the bone's skin weights.
 - Rectus abdominis no longer includes a stray piece at the loin; it was the rear edge of the external oblique's sheet.
+- The head is a lay figure's, without a face: the smoothed skin it was made of still showed eye hollows, nose, lips and ears.

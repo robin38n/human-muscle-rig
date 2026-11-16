@@ -7,7 +7,7 @@ Outlines are anatomical proportions measured against bone landmarks of the model
 
 import numpy as np
 from scipy import ndimage
-from scipy.spatial import Delaunay
+from scipy.spatial import ConvexHull, Delaunay
 
 from . import lattice, voxel
 from .lattice import H
@@ -390,21 +390,47 @@ def _shell(body, s, region, core):
     return body.claim(s.id, region)
 
 
-def head(body, s):
-    """Everything under the skin above a plane from below the chin to the base of the skull.
+def _convex(body, mask):
+    """Voxels inside the convex hull of a region and its mirror image on the left side."""
+    points = body.grid.world(np.argwhere(mask & ~ndimage.binary_erosion(mask)))
+    hull = ConvexHull(np.concatenate([points, points * [-1.0, 1.0, 1.0]]))
+    # in every column along z the hull is the stretch between its lower and its upper facets
+    x, y, z = body.coords(0)[:, :, 0], body.coords(1)[:, :, 0], body.grid.centers(2)
+    low, high = np.full(mask.shape[:2], -np.inf), np.full(mask.shape[:2], np.inf)
+    for a, b, c, d in hull.equations:  # a x + b y + c z + d <= 0 inside
+        d -= 1e-3 * H  # a voxel centre on a facet is inside
+        if abs(c) < 1e-9:
+            high[a * x + b * y + d > 0] = -np.inf
+        elif c > 0:
+            np.minimum(high, -(a * x + b * y + d) / c, out=high)
+        else:
+            np.maximum(low, -(a * x + b * y + d) / c, out=low)
+    return (z >= low[:, :, None]) & (z <= high[:, :, None])
 
-    The skin is closed over the eyes and smoothed when meshed, so no face remains.
+
+def head(body, s):
+    """A lay figure's head: the rounded convex hull of the skin above a plane from the chin to the base of the skull.
+
+    The skin of the face is left out. There the hull runs from the forehead over the padded bones to the
+    chin, so neither eyes nor nose, lips or ears remain.
     """
     jaw, skull = body.bone("mandible"), body.bone("skull")
     y, z = body.coords(1), body.coords(2)
-    chin = (body.grid.centers(1)[_extent(jaw, 1)[0]] - 0.004, body.grid.centers(2)[_extent(jaw, 2)[1]] - 0.035)
+    front = body.grid.centers(2)[_extent(jaw, 2)[1]]
+    chin = (body.grid.centers(1)[_extent(jaw, 1)[0]] - 0.004, front - 0.035)
     nape = (body.grid.centers(1)[_extent(body.bone("skull", "occipital"), 1)[0]] + 0.010,
             body.grid.centers(2)[_extent(skull, 2)[0]] + 0.030)  # fmt: skip
-    cut = chin[0] + (nape[0] - chin[0]) * (z - chin[1]) / (nape[1] - chin[1])
-    reach = int(0.008 / H)  # closes the eye sockets; padded so the midline plane is not eroded
-    closed = ndimage.binary_closing(np.pad(body.inside, reach, mode="edge"), voxel.ball(reach))
-    region = closed[reach:-reach, reach:-reach, reach:-reach] & (y > cut)
-    return _shell(body, s, _connected(region, skull), np.zeros_like(region))
+    above = y > chin[0] + (nape[0] - chin[0]) * (z - chin[1]) / (nape[1] - chin[1])
+    # the face is the front of the head above the mouth; the chin keeps its skin
+    mouth = body.grid.centers(1)[_extent(jaw & (z > front - 0.010), 1)[1]]
+    face = (z > front - 0.045) & (y > mouth)
+    bones = _distance(_convex(body, skull | jaw)) <= 0.006
+    skin = _connected(body.inside & above, skull)
+    solid = _convex(body, (skin & ~face) | (bones & above)) & above
+    # rounding takes the edges off the hull, also the rim that covers the neck muscles: there it stays as it is
+    muscles = (body.label > 0) & (body.part == 0) & above
+    region = (voxel.sdf(solid, H, 0.010 / H) < 0) | (solid & (_distance(muscles) < 0.006))
+    return _shell(body, s, region, np.zeros_like(region))
 
 
 def patellar_ligament(body, s):

@@ -27,3 +27,29 @@ def test_rectus_is_only_the_front_strap():
     region = generate.rectus_abdominis(body, SimpleNamespace(id="rectus_abdominis"))
     assert region[:, :, 60:].any()
     assert not region[:, :, :40].any()
+
+
+def _half_body(shape):
+    """An empty right half-body whose lattice ends at the midline."""
+    grid = voxel.Grid((-shape[0], 0, 0), shape, H)
+    free, inside = np.zeros(shape, dtype=np.int32), np.ones(shape, dtype=bool)
+    return lattice.Body(grid, free, np.zeros(shape), inside, np.zeros(shape))
+
+
+def test_convex_hull_fills_gaps_and_reaches_the_mirror_image():
+    shape = (40, 30, 30)
+    blocks = np.zeros(shape, dtype=bool)
+    blocks[10:20, 5:10, 10:20] = True
+    blocks[10:20, 20:25, 10:20] = True
+    hull = generate._convex(_half_body(shape), blocks)
+    box = np.zeros(shape, dtype=bool)
+    box[10:, 5:25, 10:20] = True  # between the blocks and on to the midline, facets included
+    assert np.array_equal(hull, box)
+
+
+def test_convex_hull_of_a_convex_region_is_the_region():
+    shape = (16, 32, 32)
+    body = _half_body(shape)
+    x, y, z = (body.coords(a) / H for a in range(3))
+    ball = x**2 + (y - 16) ** 2 + (z - 16) ** 2 < 12**2  # the right half of a ball centred on the midline
+    assert np.array_equal(generate._convex(body, ball), ball)
