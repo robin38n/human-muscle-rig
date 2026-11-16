@@ -15,6 +15,7 @@ export const TABS = ["anatomy", "poses", "joints", "moves", "debug"] as const;
 export type Tab = (typeof TABS)[number];
 
 const LANG_KEY = "hmr.lang";
+const XRAY_PICK_KEY = "hmr.xrayPick";
 
 // The language chosen last time, else the browser's.
 function startLang(): Lang {
@@ -25,6 +26,15 @@ function startLang(): Lang {
     // storage blocked
   }
   return navigator.language.toLowerCase().startsWith("de") ? "de" : "en";
+}
+
+// Whether clicks in X-ray select soft tissue, as chosen last time.
+function startXrayPick(): boolean {
+  try {
+    return localStorage.getItem(XRAY_PICK_KEY) === "1";
+  } catch {
+    return false; // storage blocked
+  }
 }
 
 export interface PoseRequest {
@@ -40,6 +50,8 @@ export interface PoseRequest {
 export class Viewer {
   mode = $state<Mode>("normal");
   opacity = $state(0.22);
+  /** In X-ray a click selects the frontmost structure, soft tissue included; off: only what is drawn solid. */
+  xrayPick = $state(startXrayPick());
   highlight = $state.raw<ReadonlySet<number>>(new Set());
   layers = $state<Record<string, boolean>>({});
   lang = $state<Lang>(startLang());
@@ -154,6 +166,15 @@ export class Viewer {
     this.lang = lang;
     try {
       localStorage.setItem(LANG_KEY, lang);
+    } catch {
+      // storage blocked: the choice lasts until the page is closed
+    }
+  }
+
+  setXrayPick(on: boolean) {
+    this.xrayPick = on;
+    try {
+      localStorage.setItem(XRAY_PICK_KEY, on ? "1" : "0");
     } catch {
       // storage blocked: the choice lasts until the page is closed
     }
@@ -330,7 +351,8 @@ export class Viewer {
       return;
     }
     const { x, y, width, height } = this.#view.pixel(clientX, clientY);
-    const cell = this.#picker.cell(this.#view.state.camera, x, y, width, height);
+    const through = this.mode === "xray" && this.xrayPick;
+    const cell = this.#picker.cell(this.#view.state.camera, x, y, width, height, through);
     if (cell !== null && this.#structureOf.has(cell)) this.toggleHighlight([cell]);
   }
 

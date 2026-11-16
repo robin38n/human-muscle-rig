@@ -458,6 +458,12 @@ html.bare #view {
   margin: 0;
   padding: 8px 12px 6px;
 }
+.toolbar .pick {
+  padding: 8px 12px 10px;
+}
+.toolbar .pick .switch-row {
+  margin: 0 0 4px;
+}
 .toolbar .note {
   padding: 10px 12px;
   color: var(--ink-2);

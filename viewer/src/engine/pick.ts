@@ -6,8 +6,18 @@ import type { Model } from "./model";
 export interface Picker {
   /** Copy the cut-out (alpha) of the display palette, so hidden cells cannot be picked. */
   sync(palette: THREE.DataTexture): void;
-  /** Palette cell drawn at canvas pixel (x, y), or null for the background. */
-  cell(camera: THREE.Camera, x: number, y: number, width: number, height: number): number | null;
+  /**
+   * Palette cell drawn at canvas pixel (x, y), or null for the background. With `throughCutouts` the cells the
+   * display palette cuts out (soft tissue in X-ray) count as solid, as in the normal view.
+   */
+  cell(
+    camera: THREE.Camera,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    throughCutouts?: boolean,
+  ): number | null;
 }
 
 export function createPicker(renderer: THREE.WebGLRenderer, scene: THREE.Scene, model: Model, meta: Meta): Picker {
@@ -24,6 +34,7 @@ export function createPicker(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
   ids.flipY = false;
   ids.needsUpdate = true;
   const material = new THREE.MeshBasicMaterial({ map: ids, alphaTest: 0.5 });
+  const everything = new THREE.MeshBasicMaterial({ map: ids }); // no cut-out: the hit is in the blue channel
   const target = new THREE.WebGLRenderTarget(1, 1);
   const pixel = new Uint8Array(4);
   const clear = new THREE.Color();
@@ -34,14 +45,14 @@ export function createPicker(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       for (let i = 3; i < data.length; i += 4) data[i] = alpha[i];
       ids.needsUpdate = true;
     },
-    cell(camera, x, y, w, h) {
+    cell(camera, x, y, w, h, throughCutouts = false) {
       const layers = Object.values(model.layers);
       const saved = layers.map((l) => [l.mesh.material, l.prepassMesh.visible, l.veilMesh.visible] as const);
       const background = scene.background;
       const clearAlpha = renderer.getClearAlpha();
       renderer.getClearColor(clear);
       for (const l of layers) {
-        l.mesh.material = material;
+        l.mesh.material = throughCutouts ? everything : material;
         l.prepassMesh.visible = l.veilMesh.visible = false;
       }
       scene.background = null;

@@ -40,6 +40,18 @@
         <span class="value num">{Math.round(viewer.opacity * 100)} %</span>
         <Range min={0.05} max={1} step={0.01} value={viewer.opacity} oninput={(v) => viewer.setMode("xray", v)} />
       </label>
+      <div class="pick float">
+        <label class="switch-row">
+          {t(lang, "pickSoft")}
+          <input
+            class="switch"
+            type="checkbox"
+            checked={viewer.xrayPick}
+            onchange={(e) => viewer.setXrayPick(e.currentTarget.checked)}
+          />
+        </label>
+        <p class="hint">{t(lang, viewer.xrayPick ? "pickSoftNote" : "pickSolidNote")}</p>
+      </div>
     {:else if viewer.mode === "isolate" && !viewer.highlight.size}
       <p class="note float">{t(lang, "isolateEmpty")}</p>
     {/if}
