@@ -84,6 +84,40 @@ def test_clip_sampling_starts_and_ends_on_its_key_poses(tmp_path):
     assert np.allclose(frames[15, 1], pose.quat((1, 0, 0), 20))  # eased motion is symmetric around its middle
 
 
+def test_a_folder_of_motion_files_is_read_as_one_and_a_name_may_be_used_once(tmp_path):
+    sk = chain_skeleton()
+    (tmp_path / "poses.yaml").write_text("poses:\n  rest: {}\n  bent:\n    j1: {flexion: 40}\n")
+    (tmp_path / "clips.yaml").write_text("clips:\n  nod:\n    keys:\n      - [0.0, rest]\n      - [1.0, bent]\n")
+    both = pose.Motion(sk, tmp_path)
+    assert list(both.poses) == ["rest", "bent"] and list(both.clips) == ["nod"]
+    assert np.allclose(both.sample("nod")[1][-1, 1], pose.quat((1, 0, 0), 40))
+    (tmp_path / "more.yaml").write_text("poses:\n  bent: {}\n")
+    with pytest.raises(ValueError, match="already has 'bent'"):
+        pose.Motion(sk, tmp_path)
+
+
+def test_a_pose_starts_from_its_base_and_is_public_only_if_it_says_so(tmp_path):
+    sk = chain_skeleton()
+    path = tmp_path / "motion.yaml"
+    path.write_text(
+        "poses:\n"
+        "  deeper: {base: bent, j1: {flexion: 60}}\n"  # a base may come later in the file
+        "  bent: {public: true, lift: 0.2, j1: {flexion: 40}, j2: {flexion: 10}}\n"
+        "clips: {}\n"
+    )
+    m = pose.Motion(sk, path)
+    q, lift = m.local("deeper")
+    assert np.allclose(q[1], pose.quat((1, 0, 0), 60)) and np.allclose(q[2], pose.quat((1, 0, 0), 10))
+    assert lift == 0.2
+    assert m.public == ["bent"]
+    path.write_text("poses:\n  a: {base: b}\n  b: {base: a}\nclips: {}\n")
+    with pytest.raises(ValueError, match="leads back to itself"):
+        pose.Motion(sk, path)
+    path.write_text("poses:\n  a: {base: nothing}\nclips: {}\n")
+    with pytest.raises(ValueError, match="does not exist"):
+        pose.Motion(sk, path)
+
+
 def motion(tmp_path, sk, poses):
     path = tmp_path / "motion.yaml"
     path.write_text(f"poses: {poses}\nclips: {{}}\n")

@@ -47,6 +47,7 @@ def sample_clips(m, motion):
                 "rotations": rotations,
                 "loop": spec.get("loop", False),
                 "root_translation": root,
+                "check_at": spec.get("check_at"),
             }
         )
     return clips

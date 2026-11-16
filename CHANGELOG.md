@@ -35,3 +35,6 @@ After the first review of the full body (2026-11-15):
 - Rectus abdominis no longer includes a stray piece at the loin; it was the rear edge of the external oblique's sheet.
 - The head is a lay figure's, without a face: the smoothed skin it was made of still showed eye hollows, nose, lips and ears.
 - The forearm twists along its length when it is turned palm-down instead of collapsing: its tissue follows the radius by its place between elbow and wrist, through two new in-between joints per side (56 joints). Fully pronated, the smallest muscle keeps 0.75 of its volume instead of 0.13.
+
+For equipment and anchoring (2026-11-16):
+- Poses and clips are authored in `rig/motion/`, in as many files as wanted. A pose names another as its `base` (YAML merge keys are gone), and only poses marked `public` ship in the metadata; the 16 poses so far all are. A clip may list `check_at`, the times at which the skinning checks compare it; without it they take its middle frame.

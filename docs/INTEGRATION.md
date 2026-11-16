@@ -199,7 +199,7 @@ Three things the pipeline does for its own poses and clips, which you have to do
 - **Collarbone.** The shoulder blade's joint lies inside the chest, so that the blade glides over the ribs when it turns. The collarbone has no rotations of its own. Each entry of `drivers.follow` names a `joint` that follows another (`of`): `point` is where the two meet in the rest pose (right side; mirror x for the left). Rotate `point` with the shoulder blade about the blade's joint, then turn the collarbone by the shortest arc from its rest direction to that point.
 - **Floor contact.** Rotating `root` turns the whole figure; nothing moves it back onto the floor. Either take `rootTranslation` from a pose, or lower the figure by the smallest y of your posed vertices.
 
-`pipeline/pose.py` is the reference for all of these (about 100 lines). The poses in the metadata already contain their results, including arms that hang by gravity and rest against the body (`hang` in `rig/motion.yaml`), which only the pipeline computes.
+`pipeline/pose.py` is the reference for all of these (about 100 lines). The poses in the metadata already contain their results, including arms that hang by gravity and rest against the body (`hang` in `rig/motion/`), which only the pipeline computes.
 
 `chains` names runs of joints (`spine`, `neck`) for distributing one bend over several joints.
 

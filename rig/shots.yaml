@@ -1,7 +1,7 @@
 # Verification shots: rendered by the pipeline (Blender), the web viewer (three.js) and RealityKit.
 #
 # clip/time  pose taken from a clip at a time in seconds
-# pose       or a pose of motion.yaml by name; the web viewer and RealityKit take it from the metadata.
+# pose       or a public pose of rig/motion/ by name; the web viewer and RealityKit take it from the metadata.
 #            Without clip and pose the figure stands in the rest pose.
 # view       camera direction: azimuth 0 looks at the figure's front, 90 at its left side, 180 at its back;
 #            elevation raises the camera. Both in degrees.

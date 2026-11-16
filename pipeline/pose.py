@@ -1,8 +1,10 @@
-"""Poses and clips from rig/motion.yaml: anatomical angles -> joint rotations -> skinned positions.
+"""Poses and clips from rig/motion/: anatomical angles -> joint rotations -> skinned positions.
 
 Quaternions are (x, y, z, w). The named rotations of a joint compose in the order joints.yaml lists
 them, the first being the outermost.
 """
+
+from pathlib import Path
 
 import numpy as np
 import yaml
@@ -12,6 +14,8 @@ from .paths import RIG
 
 FPS = 30
 IDENTITY = np.array([0.0, 0.0, 0.0, 1.0])
+SECTIONS = ("poses", "clips")
+NOT_ANGLES = ("lift", "hang", "public")  # entries of a pose that are not rotations of a joint
 
 
 def quat(axis, degrees):
@@ -89,15 +93,50 @@ def arc(a, b):
     return quat(axis / length, np.degrees(np.arctan2(length, a @ b)))
 
 
+def load(path):
+    """{section: {name: entry}} of one motion file, or of every *.yaml in a folder taken together."""
+    path = Path(path)
+    merged = {section: {} for section in SECTIONS}
+    for file in sorted(path.glob("*.yaml")) if path.is_dir() else [path]:
+        for section, entries in (yaml.safe_load(open(file, encoding="utf-8")) or {}).items():
+            if section not in merged:
+                raise ValueError(f"{file.name}: unknown section {section!r}")
+            for name, entry in (entries or {}).items():
+                if name in merged[section]:
+                    raise ValueError(f"{file.name}: {section} already has {name!r}")
+                merged[section][name] = entry or {}
+    return merged
+
+
+def based(poses, name, above=()):
+    """A pose with the entries of its `base` filled in; whether it is public is never taken over."""
+    spec = poses[name]
+    if "base" not in spec:
+        return dict(spec)
+    if spec["base"] not in poses:
+        raise ValueError(f"pose {name}: base {spec['base']!r} does not exist")
+    if spec["base"] in (name, *above):
+        raise ValueError(f"pose {name}: its base leads back to itself")
+    out = {key: value for key, value in based(poses, spec["base"], (name, *above)).items() if key != "public"}
+    out.update({key: value for key, value in spec.items() if key != "base"})
+    return out
+
+
 class Motion:
     """Poses and clips for one skeleton."""
 
-    def __init__(self, skeleton, path=RIG / "motion.yaml", body=None):
+    def __init__(self, skeleton, path=RIG / "motion", body=None):
         self.skeleton = skeleton
         self.body = body  # with a body, hanging limbs rest against it instead of passing through
-        data = yaml.safe_load(open(path, encoding="utf-8"))
-        self.poses, self.clips = data["poses"], data["clips"]
+        data = load(path)
+        self.poses = {name: based(data["poses"], name) for name in data["poses"]}
+        self.clips = data["clips"]
         self._solved = {}
+
+    @property
+    def public(self):
+        """Names of the poses that ship in the metadata; the others are keys of clips or bases."""
+        return [name for name, spec in self.poses.items() if spec.get("public")]
 
     @classmethod
     def of(cls, m):
@@ -109,7 +148,7 @@ class Motion:
         sk = self.skeleton
         angles = {}
         for target, rotations in spec.items():
-            if target in ("lift", "hang"):
+            if target in NOT_ANGLES:
                 continue
             joints = sk.joints(target)
             for name, value in rotations.items():
@@ -216,7 +255,7 @@ class Motion:
             q[joint] = swung(tilt)
 
     def solve(self, spec, label="pose"):
-        """Local joint rotations (J, 4) of a pose given as in motion.yaml, with everything the sampler adds."""
+        """Local joint rotations (J, 4) of a pose given as in rig/motion/, with everything the sampler adds."""
         sk = self.skeleton
         angles = self.angles(spec, label)
         q = np.array([self._compose(joint, angles.get(joint, {})) for joint in sk.names])

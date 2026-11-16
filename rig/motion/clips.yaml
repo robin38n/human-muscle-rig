@@ -1,0 +1,35 @@
+# Clips: keys of [time in seconds, pose]; poses are interpolated with a smooth ease in and out.
+# A third entry {hop: metres} makes the figure jump on the way to that key: it leaves the floor and peaks
+# that high halfway there.
+#
+# loop       the clip ends in the pose it starts in and can repeat.
+# check_at   times in seconds at which the skinning checks compare every runtime with the pipeline.
+#            Without it they take the clip's middle frame.
+
+clips:
+  crunch:
+    loop: true
+    check_at: [0.5, 1.0, 1.7]
+    keys:
+      - [0.0, supine_rest]
+      - [1.0, crunch_top]
+      - [1.3, crunch_top]
+      - [2.4, supine_rest]
+  side_bend:
+    loop: true
+    check_at: [0.6, 1.2, 3.6]
+    keys:
+      - [0.0, stand]
+      - [1.2, side_bend_left]
+      - [2.4, stand]
+      - [3.6, side_bend_right]
+      - [4.8, stand]
+  jumping_jack:
+    loop: true
+    check_at: [0.2, 0.5, 0.8]
+    keys:
+      - [0.0, stand]
+      - [0.45, jack_out, {hop: 0.07}]
+      - [0.55, jack_out]
+      - [1.0, stand, {hop: 0.07}]
+      - [1.1, stand]

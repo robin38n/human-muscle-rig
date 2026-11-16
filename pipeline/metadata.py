@@ -63,7 +63,7 @@ def build(m, clips, starts, info, motion):
         for step, helper in enumerate(between, start=1)
     }
     poses = {}
-    for name in motion.poses:
+    for name in motion.public:
         q, lift = motion.local(name)
         moved = {sk.names[j]: _round(q[j]) for j in range(len(sk.names)) if abs(q[j][3]) < 1 - 1e-9}
         poses[name] = {"rootTranslation": _round(pose.floor_offset(sk, m.layers, q, lift)), "rotations": moved}

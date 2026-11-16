@@ -12,9 +12,13 @@ import yaml
 from . import catalog, pose
 from .paths import BUILD, RIG
 
-SAMPLE_TIMES = {"crunch": [0.5, 1.0, 1.7], "side_bend": [0.6, 1.2, 3.6], "jumping_jack": [0.2, 0.5, 0.8]}
 VERTICES_PER_LAYER = 400
 TOLERANCE = 0.0005  # metres
+
+
+def sample_times(clip):
+    """Seconds at which the skinning checks compare a clip: those it lists as `check_at`, else its middle frame."""
+    return clip.get("check_at") or [float(clip["times"][(len(clip["times"]) - 1) // 2])]
 
 
 def _clip_pose(m, clip, time):
@@ -56,6 +60,8 @@ def shots(m, clips):
     for shot in spec["shots"]:
         if shot.get("pose") and shot.get("clip"):
             raise ValueError(f"shot {shot['name']}: give a pose or a clip, not both")
+        if shot.get("pose") and shot["pose"] not in motion.public:  # the other renderers take it from the metadata
+            raise ValueError(f"shot {shot['name']}: pose {shot['pose']} is not public")
         cells = highlight_cells(m.instances, shot.get("highlight", {}), shot.get("mode", "normal"))
         # every renderer frames the same box: centre and height of the posed figure, orthographic
         q, root = shot_pose(m, clips, motion, shot)
@@ -94,7 +100,7 @@ def reference(m, clips):
     }
     vertex_samples, joint_samples = [], []
     for clip in clips:
-        for time in SAMPLE_TIMES.get(clip["name"], [0.0]):
+        for time in sample_times(clip):
             q, root, matrices = _clip_pose(m, clip, time)
             joint_samples.append(
                 {
