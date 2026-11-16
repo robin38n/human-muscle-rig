@@ -35,22 +35,27 @@
       {/each}
     </div>
     {#if viewer.mode === "xray"}
-      <label class="slider float">
-        <span class="label">{t(lang, "opacity")}</span>
-        <span class="value num">{Math.round(viewer.opacity * 100)} %</span>
-        <Range min={0.05} max={1} step={0.01} value={viewer.opacity} oninput={(v) => viewer.setMode("xray", v)} />
-      </label>
-      <div class="pick float">
-        <label class="switch-row">
-          {t(lang, "pickSoft")}
-          <input
-            class="switch"
-            type="checkbox"
-            checked={viewer.xrayPick}
-            onchange={(e) => viewer.setXrayPick(e.currentTarget.checked)}
-          />
+      <div class="xray float">
+        <label class="slider">
+          <span class="label">{t(lang, "opacity")}</span>
+          <span class="value num">{Math.round(viewer.opacity * 100)} %</span>
+          <Range min={0} max={1} step={0.01} value={viewer.opacity} oninput={(v) => viewer.setMode("xray", v)} />
         </label>
-        <p class="hint">{t(lang, viewer.xrayPick ? "pickSoftNote" : "pickSolidNote")}</p>
+        <div class="pick">
+          <span class="label" id="xray-pick">{t(lang, "clickSelects")}</span>
+          <div class="seg" role="group" aria-labelledby="xray-pick">
+            <button
+              aria-pressed={!viewer.xrayPick}
+              title={t(lang, "pickSolidNote")}
+              onclick={() => viewer.setXrayPick(false)}>{t(lang, "pickBones")}</button
+            >
+            <button
+              aria-pressed={viewer.xrayPick}
+              title={t(lang, "pickSoftNote")}
+              onclick={() => viewer.setXrayPick(true)}>{t(lang, "pickAll")}</button
+            >
+          </div>
+        </div>
       </div>
     {:else if viewer.mode === "isolate" && !viewer.highlight.size}
       <p class="note float">{t(lang, "isolateEmpty")}</p>

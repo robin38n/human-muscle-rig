@@ -454,15 +454,32 @@ html.bare #view {
   width: 0;
   min-width: 100%;
 }
+.toolbar .xray {
+  padding: 8px 12px 12px;
+}
 .toolbar .slider {
   margin: 0;
-  padding: 8px 12px 6px;
 }
 .toolbar .pick {
-  padding: 8px 12px 10px;
+  display: grid;
+  gap: 5px;
+  margin-top: 10px;
 }
-.toolbar .pick .switch-row {
-  margin: 0 0 4px;
+.toolbar .pick .label {
+  color: var(--ink-2);
+}
+.toolbar .pick .seg {
+  display: flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--fill);
+}
+.toolbar .pick .seg button {
+  flex: 1;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+  font-size: 12px;
 }
 .toolbar .note {
   padding: 10px 12px;

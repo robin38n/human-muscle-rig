@@ -10,7 +10,9 @@ const UI = {
   xray: ["X-ray", "Röntgen"],
   isolate: ["Isolate", "Isoliert"],
   opacity: ["Opacity", "Deckkraft"],
-  pickSoft: ["Select muscles", "Muskeln auswählen"],
+  clickSelects: ["Click selects", "Klick wählt"],
+  pickBones: ["Bones", "Knochen"],
+  pickAll: ["All layers", "Alle Ebenen"],
   pickSolidNote: [
     "Clicks select bones and what is already highlighted.",
     "Klicks wählen Knochen und bereits Hervorgehobenes.",

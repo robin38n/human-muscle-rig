@@ -122,14 +122,15 @@ function applyVisibility(model: Model) {
 }
 
 // normal: everything opaque. isolate: soft layers draw only the cells the palette leaves opaque.
-// xray: the same, plus every soft layer once more as a translucent veil (depth pre-pass, then blended).
+// xray: the same, plus every soft layer once more as a translucent veil (depth pre-pass, then blended);
+// at opacity 0 there is no veil, so it is drawn exactly like isolate.
 export function setMode(model: Model, mode: Mode, opacity: number) {
   let slot = 10;
   for (const l of Object.values(model.layers)) {
     const soft = SOFT_LAYERS.has(l.id);
     l.veil.opacity = opacity;
     l.mesh.material = !soft || mode === "normal" ? l.opaque : l.cutout;
-    l.veiled = soft && mode === "xray";
+    l.veiled = soft && mode === "xray" && opacity > 0;
     if (l.veiled) {
       l.prepassMesh.renderOrder = slot++;
       l.veilMesh.renderOrder = slot++;
