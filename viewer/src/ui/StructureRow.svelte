@@ -3,7 +3,8 @@
   import type { Viewer } from "../state.svelte";
 
   // A structure, or a pair with a button for each side. Clicking the name takes both sides.
-  let { viewer, row }: { viewer: Viewer; row: Row } = $props();
+  // `group` names the group it belongs to, for rows listed outside their group (search results).
+  let { viewer, row, group }: { viewer: Viewer; row: Row; group?: string } = $props();
   const lang = $derived(viewer.lang);
   const name = $derived(plainName(row.first, lang));
   const latin = $derived(row.first.names.la);
@@ -21,6 +22,9 @@
   >
     <span class="names">
       <span class="name">{name}</span>
+      {#if group}
+        <span class="group-of">{group}</span>
+      {/if}
       {#if latin && latin.toLowerCase() !== name.toLowerCase()}
         <span class="latin" lang="la">{latin}</span>
       {/if}

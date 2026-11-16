@@ -4,11 +4,13 @@ import {
   chipLabels,
   chips,
   fold,
+  groupNames,
   groupViews,
   litState,
   pairRows,
   paintedCells,
   search,
+  searchResults,
   sections,
   structureName,
   surfaceCells,
@@ -77,6 +79,52 @@ describe("search", () => {
     expect(search(meta, views, "rucken").groups.map((v) => v.group.id)).toEqual(["back"]);
     expect(search(meta, views, "  ").structures).toEqual([]);
     expect(fold("Hüfte")).toBe("hufte");
+  });
+});
+
+describe("searchResults", () => {
+  const st = (id: string, cell: number, en: string, de?: string): Structure =>
+    ({ id, cell, layer: "muscles", side: "midline", names: { en, de } }) as Structure;
+  const arm = {
+    structures: [
+      st("biceps_brachii", 1, "Biceps brachii", "Zweiköpfiger Armmuskel"),
+      st("brachialis", 2, "Brachialis"),
+      st("biceps_femoris", 3, "Biceps femoris"),
+      st("hamstring", 4, "Semitendinosus"),
+      st("serratus_anterior", 5, "Serratus anterior"),
+    ],
+    groups: [
+      { id: "biceps", names: { en: "Biceps", de: "Armbeuger" }, structures: ["biceps_brachii", "brachialis"] },
+      { id: "hamstrings", names: { en: "Hamstrings" }, structures: ["biceps_femoris", "hamstring"] },
+      { id: "serratus", names: { en: "Serratus" }, structures: ["serratus_anterior"] },
+      { id: "flexors", names: { en: "Flexors" }, structures: ["biceps_brachii"] },
+    ],
+  } as unknown as Meta;
+  const armViews = groupViews(arm);
+  const ids = (q: string) => searchResults(arm, armViews, q).rows.map((r) => r.key);
+
+  it("lists the groups first and the single structures next to them", () => {
+    const found = searchResults(arm, armViews, "biceps");
+    expect(found.groups.map((v) => v.group.id)).toEqual(["biceps"]);
+    expect(found.rows.map((r) => r.key)).toEqual(["biceps_brachii", "biceps_femoris"]);
+  });
+
+  it("leaves out a structure that is all there is to a matching group", () => {
+    expect(searchResults(arm, armViews, "serratus").groups.map((v) => v.group.id)).toEqual(["serratus"]);
+    expect(ids("serratus")).toEqual([]);
+    expect(ids("serratus anterior")).toEqual(["serratus_anterior"]); // only the structure matches
+  });
+
+  it("is empty for nothing and for nonsense", () => {
+    expect(searchResults(arm, armViews, "")).toEqual({ groups: [], rows: [] });
+    expect(searchResults(arm, armViews, "xyzzy")).toEqual({ groups: [], rows: [] });
+  });
+
+  it("names the groups of a structure, all of them when it is in several", () => {
+    const names = groupNames(armViews, "de");
+    expect(names.get("biceps_femoris")).toBe("Hamstrings");
+    expect(names.get("biceps_brachii")).toBe("Armbeuger, Flexors");
+    expect(groupNames(armViews, "en").get("biceps_brachii")).toBe("Biceps, Flexors");
   });
 });
 

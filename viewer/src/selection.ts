@@ -82,6 +82,29 @@ export function search(meta: Meta, views: GroupView[], query: string) {
   };
 }
 
+/** Group names by structure id, for the line under a single structure in the search results. */
+export function groupNames(views: GroupView[], lang: Lang): Map<string, string> {
+  const byStructure = new Map<string, string[]>();
+  for (const view of views) {
+    for (const s of view.members)
+      byStructure.set(s.id, [...(byStructure.get(s.id) ?? []), groupName(view.group, lang)]);
+  }
+  return new Map([...byStructure].map(([id, names]) => [id, names.join(", ")]));
+}
+
+/**
+ * What the search list shows: the matching groups, then the matching single structures as rows. A structure that
+ * is all there is to a matching group (one row, e.g. a pair) is left out of the second part: the group row
+ * above it selects the same cells, so listing both would only repeat it.
+ */
+export function searchResults(meta: Meta, views: GroupView[], query: string) {
+  const found = search(meta, views, query);
+  const covered = new Set(
+    found.groups.filter((v) => pairRows(v.members).length === 1).flatMap((v) => v.members.map((s) => s.id)),
+  );
+  return { groups: found.groups, rows: pairRows(found.structures.filter((s) => !covered.has(s.id))) };
+}
+
 export type Chip = { kind: "group"; view: GroupView } | { kind: "structure"; structure: Structure };
 
 /** The highlight as chips: a whole group as one chip, the rest structure by structure. */

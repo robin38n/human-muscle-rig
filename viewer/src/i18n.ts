@@ -44,6 +44,8 @@ const UI = {
   // anatomy
   search: ["Search muscles, bones, tendons", "Muskeln, Knochen, Sehnen suchen"],
   clearSearch: ["Clear search", "Suche leeren"],
+  foundGroups: ["Groups", "Gruppen"],
+  foundStructures: ["Single muscles, bones, tendons", "Einzelne Muskeln, Knochen, Sehnen"],
   noMatches: ["Nothing matches “{query}”.", "Nichts passt zu „{query}“."],
   highlighted: ["Highlighted", "Hervorgehoben"],
   clear: ["Clear all", "Alle entfernen"],

@@ -969,8 +969,26 @@ section:not(.loose) > .group {
   font-size: 12px;
   font-style: italic;
 }
-.structure-list > .structure {
-  margin-left: 24px; /* in line with the names of the groups */
+.structure-list > section > .structure {
+  margin-left: 38px; /* search results: in line with the names of the groups above */
+}
+.found-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px 0 16px;
+  font-weight: 600;
+}
+.found-head .count {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+.structure .group-of {
+  color: var(--ink-3);
+  font-size: 12px;
 }
 .structure.lit,
 .group-head.lit .row-main {

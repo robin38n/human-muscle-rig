@@ -3,7 +3,7 @@
   import Search from "@lucide/svelte/icons/search";
   import X from "@lucide/svelte/icons/x";
   import { layerName, regionName, t } from "../i18n";
-  import { chipLabels, groupViews, pairRows, search, sections } from "../selection";
+  import { chipLabels, groupNames, groupViews, searchResults, sections } from "../selection";
   import type { Viewer } from "../state.svelte";
   import GroupItem from "./GroupItem.svelte";
   import StructureRow from "./StructureRow.svelte";
@@ -16,8 +16,8 @@
   // a layer whose only group is the layer itself (tendons, head) is listed as that group
   const nested = $derived(list.filter((s) => s.kind === "region" || s.groups.length > 1));
   const single = $derived(list.filter((s) => s.kind === "layer" && s.groups.length === 1).map((s) => s.groups[0]));
-  const found = $derived(search(viewer.meta, views, query));
-  const foundRows = $derived(pairRows(found.structures));
+  const found = $derived(searchResults(viewer.meta, views, query));
+  const owners = $derived(groupNames(views, lang));
   const selection = $derived(chipLabels(viewer.meta, views, viewer.highlight, lang));
   // body regions start open, the bones closed
   let closed: Record<string, boolean> = $state({ bones: true });
@@ -40,13 +40,29 @@
 
 <div class="scroll structure-list">
   {#if query.trim()}
-    {#each found.groups as view (view.group.id)}
-      <GroupItem {viewer} {view} />
-    {/each}
-    {#each foundRows as row (row.key)}
-      <StructureRow {viewer} {row} />
-    {/each}
-    {#if !found.groups.length && !foundRows.length}
+    {#if found.groups.length}
+      <section>
+        <h3 class="found-head">
+          {t(lang, "foundGroups")}
+          <span class="count num">{found.groups.length}</span>
+        </h3>
+        {#each found.groups as view (view.group.id)}
+          <GroupItem {viewer} {view} />
+        {/each}
+      </section>
+    {/if}
+    {#if found.rows.length}
+      <section>
+        <h3 class="found-head">
+          {t(lang, "foundStructures")}
+          <span class="count num">{found.rows.length}</span>
+        </h3>
+        {#each found.rows as row (row.key)}
+          <StructureRow {viewer} {row} group={owners.get(row.first.id)} />
+        {/each}
+      </section>
+    {/if}
+    {#if !found.groups.length && !found.rows.length}
       <div class="empty">
         <p>{t(lang, "noMatches", { query: query.trim() })}</p>
         <button class="btn" onclick={() => (query = "")}>{t(lang, "clearSearch")}</button>
