@@ -24,6 +24,8 @@
   const share = (v: number) => (max > min ? (Math.min(max, Math.max(min, v)) - min) / (max - min) : 0);
   const from = $derived(Math.min(share(zero), share(value)));
   const to = $derived(Math.max(share(zero), share(value)));
+  // a fill that starts or ends at an end of the range runs to the end of the track, under the thumb's half
+  const ends = $derived((from === 0 ? "; --at-from: 0%" : "") + (to === 1 ? "; --at-to: 100%" : ""));
 </script>
 
 <input
@@ -34,7 +36,7 @@
   {step}
   {value}
   aria-label={label}
-  style="--from: {from}; --to: {to}"
+  style="--from: {from}; --to: {to}{ends}"
   oninput={(e) => oninput(Number(e.currentTarget.value))}
   onchange={() => onchange?.()}
 />

@@ -218,6 +218,7 @@ html.bare #view {
   border-radius: var(--radius);
   font-weight: 500;
   color: var(--ink-2);
+  text-align: center;
   white-space: nowrap;
 }
 .seg button:hover {
