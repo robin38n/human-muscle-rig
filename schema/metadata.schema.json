@@ -3,7 +3,7 @@
   "title": "human-muscle-rig metadata",
   "type": "object",
   "additionalProperties": false,
-  "required": ["name", "version", "license", "copyright", "attribution", "units", "axes", "files", "palette", "layers", "structures", "groups", "joints", "chains", "drivers", "clips", "poses"],
+  "required": ["name", "version", "license", "copyright", "attribution", "units", "axes", "files", "palette", "layers", "structures", "groups", "joints", "chains", "drivers", "clips", "poses", "setups", "anchors"],
   "properties": {
     "name": {"type": "string"},
     "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$"},
@@ -98,7 +98,12 @@
         "required": ["name", "duration", "fps", "frames", "loop", "usdStart", "usdEnd", "usdFile"],
         "properties": {"name": {"type": "string"}, "duration": {"type": "number"}, "fps": {"type": "integer"},
                        "frames": {"type": "integer"}, "loop": {"type": "boolean"},
-                       "usdStart": {"type": "number"}, "usdEnd": {"type": "number"}, "usdFile": {"type": "string"}}
+                       "usdStart": {"type": "number"}, "usdEnd": {"type": "number"}, "usdFile": {"type": "string"},
+                       "setup": {"description": "The equipment the clip is performed on: a key of `setups`. Without it there is only the floor.", "$ref": "#/$defs/id"},
+                       "holds": {"description": "What keeps the figure in place, in order of time: each hold applies from `time` (seconds, the time of a key) until the next begins. Without it every frame rests on the floor with its lowest point. The root translation of the clip already contains the result.",
+                                 "type": "array", "minItems": 1,
+                                 "items": {"type": "object", "additionalProperties": false, "required": ["time", "hold"],
+                                           "properties": {"time": {"type": "number", "minimum": 0}, "hold": {"$ref": "#/$defs/hold"}}}}}
       }
     },
     "poses": {
@@ -106,7 +111,28 @@
       "additionalProperties": {
         "type": "object", "additionalProperties": false, "required": ["rootTranslation", "rotations"],
         "properties": {"rootTranslation": {"$ref": "#/$defs/vec3"},
-                       "rotations": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}}}
+                       "rotations": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}},
+                       "setup": {"description": "The equipment the pose is shown on: a key of `setups`.", "$ref": "#/$defs/id"},
+                       "hold": {"description": "What keeps the figure in place; `rootTranslation` already contains the result. Without it the lowest point rests on the floor.", "$ref": "#/$defs/hold"}}
+      }
+    },
+    "setups": {
+      "description": "Equipment, by name: props that a runtime draws itself, in the figure's world (metres, +Y up, the floor at y = 0). They are not in the GLB or USDZ. A figure that is moved takes its props along.",
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["props"],
+        "properties": {"props": {"type": "array", "items": {"$ref": "#/$defs/prop"}}}
+      }
+    },
+    "anchors": {
+      "description": "Places on the body that a hold names. With `joint` it is a point: `offset` metres from that joint in the rest pose, moving with it. `region` lists joints: the surface bound mostly to them is what lies against the prop, or, without a point, what rests on a plane with its furthest part.",
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["region"], "dependentRequired": {"joint": ["offset"], "offset": ["joint"]},
+        "properties": {"joint": {"type": "string"}, "offset": {"$ref": "#/$defs/vec3"},
+                       "region": {"type": "array", "items": {"type": "string"}}}
       }
     }
   },
@@ -115,6 +141,34 @@
     "vec3": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
     "range": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
     "rgb": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3},
+    "prop": {
+      "description": "A box (`size` along x, y, z) or a cylinder (along the model axis `axis`), centred at `at`.",
+      "oneOf": [
+        {"type": "object", "additionalProperties": false, "required": ["id", "kind", "at", "size"],
+         "properties": {"id": {"$ref": "#/$defs/id"}, "kind": {"const": "box"}, "at": {"$ref": "#/$defs/vec3"},
+                        "size": {"type": "array", "items": {"type": "number", "exclusiveMinimum": 0}, "minItems": 3, "maxItems": 3}}},
+        {"type": "object", "additionalProperties": false, "required": ["id", "kind", "at", "axis", "radius", "length"],
+         "properties": {"id": {"$ref": "#/$defs/id"}, "kind": {"const": "cylinder"}, "at": {"$ref": "#/$defs/vec3"},
+                        "axis": {"enum": ["x", "y", "z"]}, "radius": {"type": "number", "exclusiveMinimum": 0},
+                        "length": {"type": "number", "exclusiveMinimum": 0}}}
+      ]
+    },
+    "hold": {
+      "description": "By anchor (a key of `anchors`): where it is held. `point`: at that point. `line`: on the line through `point` along `axis`, free to slide along it. `plane`: on the plane through `point` with the unit `normal`; a region rests on it with its furthest part. `pin`: where it was when the hold began. `prop` names the prop of the setup that the target lies on, or `floor`.",
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {
+        "oneOf": [
+          {"type": "object", "additionalProperties": false, "required": ["kind"], "properties": {"kind": {"const": "pin"}}},
+          {"type": "object", "additionalProperties": false, "required": ["kind", "prop", "point"],
+           "properties": {"kind": {"const": "point"}, "prop": {"$ref": "#/$defs/id"}, "point": {"$ref": "#/$defs/vec3"}}},
+          {"type": "object", "additionalProperties": false, "required": ["kind", "prop", "point", "axis"],
+           "properties": {"kind": {"const": "line"}, "prop": {"$ref": "#/$defs/id"}, "point": {"$ref": "#/$defs/vec3"}, "axis": {"$ref": "#/$defs/vec3"}}},
+          {"type": "object", "additionalProperties": false, "required": ["kind", "prop", "point", "normal"],
+           "properties": {"kind": {"const": "plane"}, "prop": {"$ref": "#/$defs/id"}, "point": {"$ref": "#/$defs/vec3"}, "normal": {"$ref": "#/$defs/vec3"}}}
+        ]
+      }
+    },
     "names3": {"type": "object", "required": ["la", "en", "de"], "additionalProperties": false,
                "properties": {"la": {"type": "string", "minLength": 1}, "en": {"type": "string", "minLength": 1}, "de": {"type": "string", "minLength": 1}}}
   }

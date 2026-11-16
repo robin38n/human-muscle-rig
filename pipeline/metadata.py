@@ -6,7 +6,7 @@ import re
 import jsonschema
 import numpy as np
 
-from . import bp3d, catalog, export_glb, export_usd, limits, model, pose
+from . import anchors, bp3d, catalog, export_glb, export_usd, limits, model, pose
 from .paths import ROOT
 
 SIDE = {"r": "right", "l": "left", "m": "midline"}
@@ -64,9 +64,15 @@ def build(m, clips, starts, info, motion):
     }
     poses = {}
     for name in motion.public:
-        q, lift = motion.local(name)
+        q, _ = motion.local(name)
         moved = {sk.names[j]: _round(q[j]) for j in range(len(sk.names)) if abs(q[j][3]) < 1 - 1e-9}
-        poses[name] = {"rootTranslation": _round(pose.placement(sk, m.layers, q, lift)), "rotations": moved}
+        setup, hold = anchors.pose_hold(motion, name)
+        poses[name] = {
+            "rootTranslation": _round(anchors.place_pose(m, motion, name)),
+            "rotations": moved,
+            **({"setup": setup} if setup else {}),
+            **({"hold": hold} if hold else {}),
+        }
     width = catalog.PALETTE_CELLS * model.CELL_PX
     return {
         "name": info["name"],
@@ -136,10 +142,16 @@ def build(m, clips, starts, info, motion):
                 "usdStart": round(start / export_usd.FPS, 6),
                 "usdEnd": round((start + len(clip["times"]) - 1) / export_usd.FPS, 6),
                 "usdFile": f"clips/{clip['name']}.usdz",
+                **({"setup": clip["setup"]} if clip.get("setup") else {}),
+                **({"holds": clip["holds"]} if clip.get("holds") else {}),
             }
             for clip, start in zip(clips, starts)
         ],
         "poses": poses,
+        "setups": {
+            name: {"props": [prop.describe() for prop in setup.values()]} for name, setup in motion.setups.items()
+        },
+        "anchors": anchors.describe(sk, motion.anchors),
     }
 
 

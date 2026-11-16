@@ -9,7 +9,7 @@ import json
 import numpy as np
 import yaml
 
-from . import catalog, pose
+from . import anchors, catalog, pose
 from .paths import BUILD, RIG
 
 VERTICES_PER_LAYER = 400
@@ -31,8 +31,7 @@ def _clip_pose(m, clip, time):
 def shot_pose(m, clips, motion, shot):
     """Joint rotations and root translation a shot shows: a named pose, a clip at a time, or the rest pose."""
     if shot.get("pose"):
-        q, lift = motion.local(shot["pose"])
-        return q, pose.placement(m.skeleton, m.layers, q, lift)
+        return motion.local(shot["pose"])[0], anchors.place_pose(m, motion, shot["pose"])
     if shot.get("clip"):
         clip = next(c for c in clips if c["name"] == shot["clip"])
         frame = int(round(shot.get("time", 0.0) * pose.FPS))

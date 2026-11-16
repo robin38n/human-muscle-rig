@@ -12,7 +12,7 @@ Status of each recipe: **verified** means the repo's checks run it on every buil
 | `human-muscle-rig.meshopt.glb` | Same model, quantised and meshopt-compressed (needs `EXT_meshopt_compression` and `KHR_mesh_quantization`). Web and Android. |
 | `human-muscle-rig.usdz` | RealityKit and AR Quick Look. All clips on one timeline. |
 | `clips/<clip>.usdz` | One clip each (skeleton, animation, one invisible triangle). Play it on the main figure. |
-| `human-muscle-rig.json` | Structures, groups, joints, clips, poses, palette layout. |
+| `human-muscle-rig.json` | Structures, groups, joints, clips, poses, equipment, palette layout. |
 | `palette.png` | The default palette, for reference. |
 | `NOTICE.md` | Attribution you must show. |
 
@@ -168,7 +168,7 @@ Two things to know, both found by the checker:
 
 ## Posing without clips
 
-**Ready-made poses (verified):** `poses` in the metadata holds static poses (`handstand`, `deep_lunge`, `side_split`, …). Each lists the rotation of every joint that leaves the rest pose as a quaternion `[x, y, z, w]`, and a `rootTranslation` that puts the lowest point of the posed figure on the floor.
+**Ready-made poses (verified):** `poses` in the metadata holds static poses (`handstand`, `deep_lunge`, `side_split`, …). Each lists the rotation of every joint that leaves the rest pose as a quaternion `[x, y, z, w]`, and a `rootTranslation` that puts the lowest point of the posed figure on the floor, or the figure onto its equipment (see below).
 
 ```js
 for (const [name, q] of Object.entries(pose.rotations)) bones.get(name).quaternion.fromArray(q);
@@ -203,6 +203,26 @@ Three things the pipeline does for its own poses and clips, which you have to do
 
 `chains` names runs of joints (`spine`, `neck`) for distributing one bend over several joints.
 
+## Equipment
+
+A clip or a pose can be performed on equipment: a pull-up bar, later parallettes, a box, a wall. It then names a `setup`, and `setups` lists the props of each:
+
+```json
+"setups": {"pullup_bar": {"props": [
+  {"id": "bar", "kind": "cylinder", "at": [0.0, 2.3, 0.0], "axis": "x", "radius": 0.014, "length": 1.4},
+  {"id": "post_r", "kind": "box", "at": [-0.74, 1.15, 0.0], "size": [0.08, 2.3, 0.08]}
+]}}
+```
+
+A prop is a `box` (`size` along x, y and z) or a `cylinder` (`radius`, `length`, lying along the model axis `axis`), centred at `at`. Coordinates are the figure's: metres, +Y up, the floor at y = 0. The props are not in the GLB or USDZ. Draw them yourself with your engine's primitives, as children of the node that carries the figure, so that they stay with it when you move it. A clip or pose without `setup` needs only the floor.
+
+The root translation of such a clip or pose already puts the figure where it belongs, so playing it needs nothing new. What it was solved from is listed as well, for apps that pose by hand:
+
+- `anchors` names places on the body. With `joint` and `offset` an anchor is a point that moves with that joint: `offset` metres from it in the rest pose (`palm_r`: the middle of a bar in the closed right hand). `region` lists joints; the surface bound mostly to them is what lies against the prop.
+- `hold` on a pose, and `holds` on a clip (a list of `{time, hold}`, each applying from its time on), say by anchor where it is held: `{"kind": "line", "prop": "bar", "point": [...], "axis": [...]}` keeps it on the line through `point` along `axis`, free to slide along it; `point` at that point; `plane` on the plane through `point` with `normal` (a region rests on it with its furthest part); `pin` where it was when the hold began. `prop` is the prop the target lies on, or `floor`.
+
+To keep a figure on its equipment while you change its joints, move the root so that the anchors return to their targets: a least-squares translation, as `placement` in `pipeline/pose.py` does it. Nothing rotates or bends the figure for you.
+
 ## Android (not tested)
 
 From the Filament documentation, not yet run: `gltfio` loads both GLB files (meshopt since 1.28.2), supports four influences and up to 255 joints, and lets you replace the palette with `MaterialInstance.setParameter("baseColorMap", texture, sampler)` using a `Texture` you create and update yourself. glTF `MASK` maps to a cutout material for isolate; x-ray needs a blended material with `setTransparencyMode(TWO_PASSES_ONE_SIDE)`.
@@ -213,4 +233,4 @@ Show the credit from `NOTICE.md` where your app lists its licences. The same tex
 
 ## Versions
 
-The release version follows SemVer on this contract. Major: a structure ID, joint name, the rest pose or the palette layout changed. Minor: structures, joints or clips were added. Patch: mesh, weights or shading improved. Palette cells are never renumbered. Pin a version and check the files against `SHA256SUMS`.
+The release version follows SemVer on this contract. Major: a structure ID, joint name, the rest pose or the palette layout changed. Minor: structures, joints, clips, poses, equipment or metadata fields were added. Patch: mesh, weights or shading improved. Palette cells are never renumbered. Pin a version and check the files against `SHA256SUMS`.

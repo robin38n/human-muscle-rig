@@ -1,5 +1,5 @@
 # Poses, authored as anatomical joint angles in degrees. Every *.yaml in this folder is read; a file may
-# hold `poses` and `clips`, and a name may be used once.
+# hold `poses`, `clips` and `setups`, and a name may be used once.
 #
 # A pose sets named rotations (see `dof` in joints.yaml) on a joint, on both twins of a paired joint
 # (`upper_arm` instead of `upper_arm_r`), or on a chain (one angle per joint, bottom to top, or one for all).
@@ -14,6 +14,19 @@
 # base     another pose, from any file, to start from: its entries apply unless the pose sets them itself.
 # public   true: the pose ships in the metadata and shows in the viewer's Poses tab. Without it a pose is
 #          only a key of clips or a base of other poses. Not taken over from `base`.
+# setup    the equipment the pose is shown on: one of the `setups`.
+# hold     what keeps the figure in place instead of the floor under its lowest point: {anchor: target}.
+#          An anchor is a place on the body from rig/anchors.yaml; `palm` stands for palm_r and palm_l.
+#          A target is
+#            a prop of the setup      a cylinder holds the anchor on its axis, free to slide along it;
+#                                     a box holds it on the plane of its top
+#            {prop: id, at: 0.2}      a cylinder: 0.2 m from its middle, no sliding
+#            {prop: id, face: front}  a box: on another face (top, bottom, left, right, front, back)
+#            floor                    on the floor
+#            pin                      where the anchor was when the hold began (in a clip; in a pose shown
+#                                     by itself a pin holds nothing)
+#          Only the root moves to meet a hold. Whatever the pose itself does not meet is left over, and
+#          the check "anchors and props" reports it. `lift` cannot be combined with a hold.
 
 poses:
   rest: {public: true}

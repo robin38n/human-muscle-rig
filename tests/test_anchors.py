@@ -1,10 +1,14 @@
+import json
+
+import jsonschema
 import numpy as np
 import pytest
 
 from pipeline import anchors, pose
 from pipeline.anchors import PIN, Anchor
-from pipeline.pose import Target
-from tests.shapes import tiny_model
+from pipeline.paths import ROOT
+from pipeline.props import Target
+from tests.shapes import armed_model, armed_skeleton, tiny_model
 
 X, Y = np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0])
 REST = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
@@ -62,9 +66,9 @@ def test_holds_that_a_translation_cannot_all_meet_share_what_is_left():
     held = [(HAND, Target("point", np.array([0.0, 2.0, 0.0]))), (FOOT, Target("point", np.array([0.0, 1.0, 0.0])))]
     root = place(held=held)  # hand and foot are 0.9 apart, their targets 1.0
     assert np.allclose(root, [0, 1.05, 0])
-    off = anchors.misses(m.skeleton, m.layers, REST, root, held)
-    assert np.isclose(off["hand"], 0.05) and np.isclose(off["foot"], 0.05)
-    assert max(anchors.misses(m.skeleton, m.layers, REST, place(held=held[:1]), held[:1]).values()) < 1e-12
+    world = pose.world_matrices(m.skeleton, REST, root)
+    for anchor, target in held:
+        assert np.isclose(target.miss(anchor.at(m.skeleton, m.layers, world)), 0.05)
 
 
 def clip(angles):
@@ -110,3 +114,165 @@ def test_a_pin_keeps_an_anchor_where_it_was_when_its_hold_began():
     # the foot let go and pinned anew stays where the hand's pin had brought it
     got = anchors.roots(m.skeleton, m.layers, rotations, np.zeros(4), [(0, {HAND: PIN}), (2, {FOOT: PIN})])
     assert np.allclose(got[3], got[2]) and not np.allclose(got[2], got[0])
+
+
+ANCHORS = """
+anchors:
+  grip:
+    joint: forearm
+    at: [-0.05, -0.3, 0.0]
+    region: [forearm]
+  chest: {joint: trunk, at: [0.0, 0.1, 0.1]}
+  arms: {region: [arm, forearm]}
+  seat: {region: [trunk, arm]}
+"""
+SETUPS = """
+setups:
+  rack:
+    props:
+      - {id: bar, kind: cylinder, axis: x, radius: 0.02, length: 1.0, at: [0.0, 2.0, 0.1]}
+      - {id: box, kind: box, size: [0.4, 0.5, 0.4], at: [0.0, 0.25, 0.0]}
+"""
+
+
+def rig_anchors(tmp_path, sk):
+    path = tmp_path / "anchors.yaml"
+    path.write_text(ANCHORS)
+    return anchors.load(sk, path)
+
+
+def test_anchors_exist_for_both_sides_of_a_paired_joint_as_mirror_images(tmp_path):
+    sk = armed_skeleton()
+    found = rig_anchors(tmp_path, sk)
+    assert list(found) == ["body", "grip_r", "grip_l", "chest", "arms_r", "arms_l", "seat"]
+    assert found["grip_r"] == Anchor("grip_r", sk.index("forearm_r"), (-0.05, -0.3, 0.0), (sk.index("forearm_r"),))
+    assert found["grip_l"] == Anchor("grip_l", sk.index("forearm_l"), (0.05, -0.3, 0.0), (sk.index("forearm_l"),))
+    assert found["arms_l"].joint is None and found["arms_l"].region == (sk.index("arm_l"), sk.index("forearm_l"))
+    # a region that mixes midline and paired joints is one anchor with both twins
+    assert found["seat"].region == (sk.index("trunk"), sk.index("arm_r"), sk.index("arm_l"))
+    assert found["body"].region == tuple(range(len(sk.names)))
+    listed = anchors.describe(sk, found)
+    assert listed["grip_l"] == {"joint": "forearm_l", "offset": [0.05, -0.3, 0.0], "region": ["forearm_l"]}
+    assert listed["arms_r"] == {"region": ["arm_r", "forearm_r"]}
+    assert anchors.listed(sk, listed) == found
+
+
+def test_a_region_takes_the_in_between_joints_of_its_joints_along():
+    from tests.test_pose_skin import eased_skeleton
+
+    sk = eased_skeleton(2)  # trunk, limb, limb_ease1, limb_ease2, tip
+    assert anchors._region(sk, ["limb"], "") == (1, 2, 3)
+
+
+def written(tmp_path, sk, poses, clips="{}"):
+    path = tmp_path / "motion.yaml"
+    path.write_text(f"{SETUPS}\nposes: {poses}\nclips: {clips}\n")
+    return pose.Motion(sk, path, anchors=rig_anchors(tmp_path, sk))
+
+
+def test_a_hold_names_anchors_and_where_the_setup_holds_them(tmp_path):
+    sk = armed_skeleton()
+    hold = "{grip: bar, chest: {prop: bar, at: 0.25}, arms_r: {prop: box, face: front}, seat: floor}"
+    motion = written(tmp_path, sk, f"{{hang: {{setup: rack, hold: {hold}}}}}")
+    setup, described = anchors.pose_hold(motion, "hang")
+    line = {"kind": "line", "prop": "bar", "point": [0.0, 2.0, 0.1], "axis": [1.0, 0.0, 0.0]}
+    assert setup == "rack"
+    assert described == {
+        "grip_r": line,
+        "grip_l": line,
+        "chest": {"kind": "point", "prop": "bar", "point": [0.25, 2.0, 0.1]},
+        "arms_r": {"kind": "plane", "prop": "box", "point": [0.0, 0.25, 0.2], "normal": [0.0, 0.0, 1.0]},
+        "seat": {"kind": "plane", "prop": "floor", "point": [0.0, 0.0, 0.0], "normal": [0.0, 1.0, 0.0]},
+    }
+    targets = anchors.held(described, motion.anchors)
+    assert [a.name for a in targets] == list(described)
+    on_bar = targets[motion.anchors["grip_l"]]
+    assert on_bar.kind == "line" and np.allclose(on_bar.point, [0, 2.0, 0.1]) and np.allclose(on_bar.direction, X)
+    assert anchors.held({"chest": {"kind": "pin"}}, motion.anchors) == {motion.anchors["chest"]: PIN}
+    assert anchors.pose_hold(written(tmp_path, sk, "{free: {}}"), "free") == (None, None)
+
+
+@pytest.mark.parametrize(
+    "spec, problem",
+    [
+        ("{setup: gym}", "no setup 'gym'"),
+        ("{setup: rack, hold: {hand: bar}}", "no anchor 'hand'"),
+        ("{setup: rack, hold: {grip: rope}}", "no prop 'rope'"),
+        ("{hold: {grip: bar}}", "no prop 'bar'"),
+        ("{setup: rack, hold: {grip: bar, grip_r: bar}}", "grip_r is held twice"),
+        ("{setup: rack, hold: {arms: bar}}", "arms_r is a region"),
+        ("{setup: rack, hold: {arms: pin}}", "a pin takes a point anchor"),
+        ("{setup: rack, hold: {grip: {prop: bar, face: top}}}", "bar is a cylinder"),
+        ("{setup: rack, hold: {grip: {prop: box, face: lid}}}", "no face 'lid'"),
+        ("{setup: rack, hold: {grip: {prop: bar, near: 1}}}", "unknown entries"),
+        ("{setup: rack, lift: 0.1, hold: {grip: bar}}", "`lift` belongs to the floor rule"),
+    ],
+)
+def test_a_hold_that_cannot_be_meant_is_an_error(tmp_path, spec, problem):
+    motion = written(tmp_path, armed_skeleton(), f"{{bad: {spec}}}")
+    with pytest.raises(ValueError, match=problem):
+        anchors.pose_hold(motion, "bad")
+
+
+def test_a_pose_hangs_where_its_hold_puts_it_and_stands_on_the_floor_without_one(tmp_path):
+    m = armed_model()  # the forearm joints are at y = 0.7, the hip block reaches down to y = 0.3
+    motion = written(tmp_path, m.skeleton, "{hang: {setup: rack, hold: {grip: bar}}, pinned: {hold: {grip: pin}}}")
+    assert np.allclose(anchors.place_pose(m, motion, "hang"), [0, 1.6, 0.1])  # the grips, at y = 0.4, on the bar
+    assert np.allclose(anchors.place_pose(m, motion, "pinned"), [0, -0.3, 0])  # a pin holds nothing in a pose
+
+
+CLIP = """
+  pull:
+    setup: rack
+    keys:
+      - [0.0, hang]
+      - [0.1, bent]
+      - [0.2, bent, {hold: {grip_r: pin}}]
+      - [0.3, hang]
+"""
+
+
+def test_a_clip_takes_its_holds_from_its_keys_their_poses_or_the_key_before(tmp_path):
+    m = armed_model()
+    poses = "{hang: {setup: rack, hold: {grip: bar}}, bent: {arm: {abduction: 40}}}"
+    motion = written(tmp_path, m.skeleton, poses, CLIP)
+    setup, holds = anchors.clip_holds(motion, "pull")
+    assert setup == "rack" and [h["time"] for h in holds] == [0.0, 0.2, 0.3]
+    assert list(holds[0]["hold"]) == ["grip_r", "grip_l"] and holds[1]["hold"] == {"grip_r": {"kind": "pin"}}
+    _, rotations, lift = motion.sample("pull")
+    got = anchors.place_clip(m, motion, "pull", rotations, lift)
+    grip = motion.anchors["grip_r"]
+    hands = [grip.at(m.skeleton, m.layers, pose.world_matrices(m.skeleton, q, t)) for q, t in zip(rotations, got)]
+    assert np.allclose(np.array(hands)[:, 1:], [2.0, 0.1])  # on the bar's axis throughout, pinned or not
+    assert np.allclose(hands[6:9], hands[6])  # and pinned, it does not slide along it either
+    assert got[3, 1] < got[0, 1]  # arms spread: the hands come up, so the figure hangs lower
+
+
+def test_a_clip_has_holds_from_its_first_key_on_and_then_no_hop(tmp_path):
+    sk = armed_skeleton()
+    poses = "{hang: {setup: rack, hold: {grip: bar}}, free: {}, other: {setup: gym}}"
+
+    def holds(keys):
+        clips = f"{{c: {{setup: rack, keys: {keys}}}}}"
+        return anchors.clip_holds(written(tmp_path, sk, poses, clips), "c")
+
+    assert holds("[[0, free], [1, free, {hop: 0.1}]]") == ("rack", [])
+    with pytest.raises(ValueError, match="from its first key on"):
+        holds("[[0, free], [1, hang]]")
+    with pytest.raises(ValueError, match="`hop` and `lift` belong to the floor rule"):
+        holds("[[0, hang], [1, hang, {hop: 0.1}]]")
+    with pytest.raises(ValueError, match="belongs to the setup 'gym'"):
+        holds("[[0, hang], [1, other]]")
+
+
+def test_holds_and_anchors_are_listed_in_the_form_the_metadata_schema_asks_for(tmp_path):
+    schema = json.load(open(ROOT / "schema" / "metadata.schema.json", encoding="utf-8"))
+    hold_schema = {"$ref": "#/$defs/hold", "$defs": schema["$defs"]}
+    sk = armed_skeleton()
+    hold = "{grip_r: bar, grip_l: pin, chest: {prop: bar, at: 0.25}, seat: {prop: box, face: front}}"
+    motion = written(tmp_path, sk, f"{{hang: {{setup: rack, hold: {hold}}}}}")
+    jsonschema.validate(anchors.pose_hold(motion, "hang")[1], hold_schema)
+    listed = anchors.describe(sk, motion.anchors)
+    jsonschema.validate(listed, {**schema["properties"]["anchors"], "$defs": schema["$defs"]})
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({"chest": {"kind": "line", "prop": "bar", "point": [0, 0, 0]}}, hold_schema)

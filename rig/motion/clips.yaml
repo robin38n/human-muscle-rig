@@ -5,6 +5,11 @@
 # loop       the clip ends in the pose it starts in and can repeat.
 # check_at   times in seconds at which the skinning checks compare every runtime with the pipeline.
 #            Without it they take the clip's middle frame.
+# setup      the equipment the clip is performed on: one of the `setups`.
+#
+# Holds (see poses.yaml) keep the figure on its equipment. A key takes the hold written with it
+# ([time, pose, {hold: {...}}]), else the hold of its pose, else the one of the key before, and a hold
+# applies from its key on. A clip has holds from its first key on or none at all, and with holds no `hop`.
 
 clips:
   crunch:

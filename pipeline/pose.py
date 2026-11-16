@@ -5,18 +5,18 @@ them, the first being the outermost.
 """
 
 from pathlib import Path
-from typing import NamedTuple
 
 import numpy as np
 import yaml
 from scipy.spatial import cKDTree
 
+from . import props
 from .paths import RIG
 
 FPS = 30
 IDENTITY = np.array([0.0, 0.0, 0.0, 1.0])
-SECTIONS = ("poses", "clips")
-NOT_ANGLES = ("lift", "hang", "public")  # entries of a pose that are not rotations of a joint
+SECTIONS = ("poses", "clips", "setups")
+NOT_ANGLES = ("lift", "hang", "public", "setup", "hold")  # entries of a pose that are not rotations of a joint
 
 
 def quat(axis, degrees):
@@ -124,14 +124,16 @@ def based(poses, name, above=()):
 
 
 class Motion:
-    """Poses and clips for one skeleton."""
+    """Poses, clips and equipment setups for one skeleton."""
 
-    def __init__(self, skeleton, path=RIG / "motion", body=None):
+    def __init__(self, skeleton, path=RIG / "motion", body=None, anchors=None):
         self.skeleton = skeleton
         self.body = body  # with a body, hanging limbs rest against it instead of passing through
+        self.anchors = anchors or {}  # {name: anchors.Anchor}: what the holds of poses and clips may name
         data = load(path)
         self.poses = {name: based(data["poses"], name) for name in data["poses"]}
         self.clips = data["clips"]
+        self.setups = props.load(data["setups"])
         self._solved = {}
 
     @property
@@ -142,7 +144,9 @@ class Motion:
     @classmethod
     def of(cls, m):
         """The poses and clips of the project for a built model."""
-        return cls(m.skeleton, body=Body(m))
+        from . import anchors  # it needs this module
+
+        return cls(m.skeleton, body=Body(m), anchors=anchors.load(m.skeleton))
 
     def angles(self, spec, label="pose"):
         """{joint: {rotation name: degrees}} as written in a pose, with chains and twins spelled out."""
@@ -376,32 +380,12 @@ def floor_offset(skeleton, layers, local_q, lift=0.0, step=3):
     return np.array([0.0, lift - low, 0.0])
 
 
-class Target(NamedTuple):
-    """Where a place on the body is held: on a point, on a line it may slide along, or on a plane."""
-
-    kind: str  # point | line | plane
-    point: np.ndarray  # a point of it, metres
-    direction: np.ndarray | None = None  # unit axis of the line, unit normal of the plane
-
-    @property
-    def fixes(self):
-        """(3, 3) projector onto the directions in which the target holds a point."""
-        if self.kind == "point":
-            return np.eye(3)
-        along = np.outer(self.direction, self.direction)
-        return along if self.kind == "plane" else np.eye(3) - along
-
-    def miss(self, P):
-        """Metres by which the point P is off the target."""
-        return float(np.linalg.norm(self.fixes @ (np.asarray(P, float) - self.point)))
-
-
 def placement(skeleton, layers, local_q, lift=0.0, held=(), near=(0.0, 0.0, 0.0)):
     """Root translation (3,) that puts the posed figure in its place.
 
-    held: [(anchor, Target)], places on the body (anchors.py) and where each is held. The translation brings
-    them there as well as a translation can, by least squares: turning or bending the figure is up to the
-    pose. In directions that no target fixes, such as along a bar, the root stays at `near`.
+    held: [(anchor, target)], places on the body (anchors.py) and where each is held (props.Target). The
+    translation brings them there as well as a translation can, by least squares: turning or bending the
+    figure is up to the pose. In directions that no target fixes, such as along a bar, the root stays at `near`.
     Without holds the lowest point of the figure rests `lift` metres above the floor.
     """
     if not held:

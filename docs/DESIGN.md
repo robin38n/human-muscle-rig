@@ -82,7 +82,7 @@ One skinned mesh in four layers that share a skeleton. Each layer is one primiti
 
 ### 4.3 Animation
 
-Poses and clips are text files: anatomical joint angles, keyframes, easing. The pipeline bakes them at 30 fps, applies the shoulder rhythm, lets limbs hang where a pose says so (by gravity, resting against the body), and places the root so the lowest point touches the floor. No mocap in v1: the common libraries are not redistributable (Mixamo) or non-commercial (AMASS); permissive sets can be retargeted later.
+Poses and clips are text files: anatomical joint angles, keyframes, easing. The pipeline bakes them at 30 fps, applies the shoulder rhythm, lets limbs hang where a pose says so (by gravity, resting against the body), and places the root so the lowest point touches the floor, or so that the figure stays on its equipment (§10). No mocap in v1: the common libraries are not redistributable (Mixamo) or non-commercial (AMASS); permissive sets can be retargeted later.
 
 Test set: crunch and side bend (slice); then jumping jack, squat, push-up, pull-up; static front split, side split, pancake, deep lunge, handstand, planche, human flag.
 
@@ -96,7 +96,7 @@ Per release `vX.Y.Z`, as GitHub Release assets with `SHA256SUMS`:
 | `human-muscle-rig.meshopt.glb` | quantised and meshopt-compressed build for web and Android |
 | `human-muscle-rig.usdz` | same mesh and skeleton, all clips on one timeline |
 | `clips/<clip>.usdz` | one clip each, played on the main figure |
-| `human-muscle-rig.json` | structures (ID, palette cell, layer, side, group, names la/en/de, FMA IDs), groups with aliases for the free-exercise-db and react-native-body-highlighter vocabularies, joints, clip ranges, poses; JSON Schema included |
+| `human-muscle-rig.json` | structures (ID, palette cell, layer, side, group, names la/en/de, FMA IDs), groups with aliases for the free-exercise-db and react-native-body-highlighter vocabularies, joints, clip ranges, poses, equipment setups and anchors (§10); JSON Schema included |
 | `NOTICE.md` | attribution to reproduce in apps |
 
 SemVer on the contract: major for changed IDs, joint names, rest pose or palette layout; minor for additions; patch for mesh and weight fixes.
@@ -228,3 +228,15 @@ Numbers are from `pipeline all` (6 minutes including geometry, 3 from built geom
 | Shoulder blade looked wrong with the arms overhead | See "Shoulder" above. |
 | Head, hands and feet looked like another model laid over the figure | They were skin shells. Hands and feet became anatomy; the head took the muscle grey. |
 | Gluteus medius went through the iliotibial band in the jumping jack; other muscles sank into their neighbours | Two causes, see "Skin weights": the break between limbs also cut the hip and shoulder muscles apart, and each structure's weights were evened out by itself. A check now guards it ("Structures apart"). |
+
+## 10. Equipment and anchoring (2026-11-16)
+
+Until here every pose and every frame of a clip was set down with its lowest point on the floor. Movements on equipment need more: a figure that hangs from a bar, sits on a box or leans on a wall.
+
+| Topic | Design |
+|---|---|
+| Equipment | Named **setups** of props in `rig/motion/`: boxes, and cylinders along a model axis, in the figure's world (metres, the floor at y = 0). They are data in the metadata (`setups`), not geometry in the GLB or USDZ, and every runtime draws them itself. The exports, their validators, the 4 draw calls and the per-clip files stay as they are, and every clip can have its own equipment. Baked into the files, the props of all clips would show at once, the RealityKit check for exactly one model would fail and the viewer's picker would hit them. |
+| Anchors | `rig/anchors.yaml` names places on the body: a point that moves with a joint (`palm`: the middle of a bar in the closed hand), a region of the surface (what is bound mostly to some joints), or both. On paired joints they exist per side. |
+| Holds | A pose, or a key of a clip, carries a `hold`: which anchor stays on which target. A cylinder holds a point on its axis, free to slide along it or at one place of it. A box face or the floor holds a point or a region on its plane. A `pin` keeps a point where it was when the hold began. A hold applies from its key until the next key that names one. |
+| Placement | For every frame the root translation is the least-squares solution that brings the held anchors onto their targets (`pose.placement`, a 3×3 system); in directions that no hold fixes the root stays where the frame before left it. The result is baked into clips and poses exactly like the floor contact before, so no runtime plays them differently. Without a hold the floor rule applies unchanged. |
+| Limits | No inverse kinematics: only the root moves. A pose that does not fit its holds (hands at different heights, a seat too high for the legs) keeps the difference, and the build reports it. Clips stay in place: a looping clip returns to where it began. `hop` and `lift` belong to the floor rule and cannot be combined with holds yet. |

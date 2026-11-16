@@ -1,0 +1,20 @@
+# Anchors: places on the body that equipment or the floor can hold. The `hold` of a pose or of a key of a
+# clip names them (see rig/motion/); the pipeline then moves the root so that they stay on their targets.
+#
+# joint    a point anchor moves with this joint ...
+# at       ... and sits this many metres from it in the rest pose, in model axes (x to the body's left, y up,
+#          z forward). It can be held on a point, a line (the axis of a bar) or a plane.
+# region   joints (a chain, a joint, or a paired joint for the twin on the anchor's side): the surface bound
+#          mostly to them. Around a point it is the tissue that lies against the prop and may be pressed in
+#          a little; without a point it is what rests on a plane, with whatever part of it reaches furthest.
+#
+# Anchors on paired joints are given for the right side and exist as `<name>_r` and `<name>_l`; a hold
+# may name both at once without the ending. `body`, the whole surface, always exists.
+
+anchors:
+  # The middle of a bar that the closed hand holds: in the hollow between the palm and the bent fingers.
+  # Fitted for a bar of 14 mm radius.
+  palm:
+    joint: hand
+    at: [-0.022, -0.066, 0.042]
+    region: [hand, fingers_01, fingers_02, fingers_03, thumb_01, thumb_02]
