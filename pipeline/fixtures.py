@@ -32,7 +32,7 @@ def shot_pose(m, clips, motion, shot):
     """Joint rotations and root translation a shot shows: a named pose, a clip at a time, or the rest pose."""
     if shot.get("pose"):
         q, lift = motion.local(shot["pose"])
-        return q, pose.floor_offset(m.skeleton, m.layers, q, lift)
+        return q, pose.placement(m.skeleton, m.layers, q, lift)
     if shot.get("clip"):
         clip = next(c for c in clips if c["name"] == shot["clip"])
         frame = int(round(shot.get("time", 0.0) * pose.FPS))

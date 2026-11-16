@@ -5,6 +5,7 @@ them, the first being the outermost.
 """
 
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 import yaml
@@ -373,3 +374,42 @@ def floor_offset(skeleton, layers, local_q, lift=0.0, step=3):
         for la in layers.values()
     )
     return np.array([0.0, lift - low, 0.0])
+
+
+class Target(NamedTuple):
+    """Where a place on the body is held: on a point, on a line it may slide along, or on a plane."""
+
+    kind: str  # point | line | plane
+    point: np.ndarray  # a point of it, metres
+    direction: np.ndarray | None = None  # unit axis of the line, unit normal of the plane
+
+    @property
+    def fixes(self):
+        """(3, 3) projector onto the directions in which the target holds a point."""
+        if self.kind == "point":
+            return np.eye(3)
+        along = np.outer(self.direction, self.direction)
+        return along if self.kind == "plane" else np.eye(3) - along
+
+    def miss(self, P):
+        """Metres by which the point P is off the target."""
+        return float(np.linalg.norm(self.fixes @ (np.asarray(P, float) - self.point)))
+
+
+def placement(skeleton, layers, local_q, lift=0.0, held=(), near=(0.0, 0.0, 0.0)):
+    """Root translation (3,) that puts the posed figure in its place.
+
+    held: [(anchor, Target)], places on the body (anchors.py) and where each is held. The translation brings
+    them there as well as a translation can, by least squares: turning or bending the figure is up to the
+    pose. In directions that no target fixes, such as along a bar, the root stays at `near`.
+    Without holds the lowest point of the figure rests `lift` metres above the floor.
+    """
+    if not held:
+        return floor_offset(skeleton, layers, local_q, lift)
+    world = world_matrices(skeleton, local_q)
+    A, b = np.zeros((3, 3)), np.zeros(3)
+    for anchor, target in held:
+        A += target.fixes
+        b += target.fixes @ (target.point - anchor.at(skeleton, layers, world, target))
+    near = np.asarray(near, float)
+    return near + np.linalg.pinv(A, rcond=1e-9, hermitian=True) @ (b - A @ near)

@@ -6,7 +6,7 @@ import subprocess
 
 import numpy as np
 
-from . import export_glb, export_usd, fixtures, metadata, model, pose
+from . import anchors, export_glb, export_usd, fixtures, metadata, model, pose
 from .paths import DIST, ROOT
 
 NAME = "human-muscle-rig"
@@ -38,8 +38,7 @@ def sample_clips(m, motion):
     clips = []
     for name, spec in motion.clips.items():
         times, rotations, lift = motion.sample(name)
-        # the lowest point of the figure rests on the floor in every frame
-        root = np.array([pose.floor_offset(m.skeleton, m.layers, q, h) for q, h in zip(rotations, lift)])
+        root = anchors.roots(m.skeleton, m.layers, rotations, lift)
         clips.append(
             {
                 "name": name,

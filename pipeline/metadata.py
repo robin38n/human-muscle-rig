@@ -66,7 +66,7 @@ def build(m, clips, starts, info, motion):
     for name in motion.public:
         q, lift = motion.local(name)
         moved = {sk.names[j]: _round(q[j]) for j in range(len(sk.names)) if abs(q[j][3]) < 1 - 1e-9}
-        poses[name] = {"rootTranslation": _round(pose.floor_offset(sk, m.layers, q, lift)), "rotations": moved}
+        poses[name] = {"rootTranslation": _round(pose.placement(sk, m.layers, q, lift)), "rotations": moved}
     width = catalog.PALETTE_CELLS * model.CELL_PX
     return {
         "name": info["name"],
