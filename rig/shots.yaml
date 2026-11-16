@@ -8,10 +8,14 @@
 # highlight  groups and/or structure ids painted in the highlight colour.
 # mode       normal | xray (highlighted soft tissue solid, the rest translucent) | isolate (only highlighted
 #            soft tissue shown). In the normal view a highlighted muscle also lights the fascia it lies under.
+#
+# A pose or clip that names a `setup` is shown with its equipment, solid in `prop_color` in every mode, and
+# the picture is framed round figure and equipment together.
 
 size: [640, 760]
 highlight_color: [214, 48, 38]
 xray_opacity: 0.22
+prop_color: [72, 76, 84]
 shots:
   # ---- rest pose
   - {name: rest_front, view: [0, 5]}

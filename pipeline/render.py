@@ -11,7 +11,7 @@ SOFT = ("muscles", "connective", "shell")
 
 
 def shot_layers(m, clips, motion, shot, spec):
-    """Posed layers with palette colours for one shot."""
+    """Posed layers with palette colours for one shot, and the equipment it stands on or hangs from."""
     q, root = fixtures.shot_pose(m, clips, motion, shot)
     matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q, root))
     cells = set(shot["highlightCells"])
@@ -30,6 +30,15 @@ def shot_layers(m, clips, motion, shot, spec):
                 out.append({"V": V, "F": layer.F[~lit], "color": color, "alpha": spec["xrayOpacity"]})
         else:
             out.append({"V": V, "F": layer.F, "color": color, "alpha": 1.0})
+    return out + prop_layers(motion.setups.get(shot.get("setup"), {}), spec["propColor"])
+
+
+def prop_layers(setup, color):
+    """The props of a setup, {id: Prop}, as solid layers of one colour (sRGB 0-255)."""
+    out = []
+    for prop in setup.values():
+        V, F = prop.mesh()
+        out.append({"V": V, "F": F, "color": np.tile(np.array(color) / 255.0, (len(V), 1)), "alpha": 1.0})
     return out
 
 
