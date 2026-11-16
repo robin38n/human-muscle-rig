@@ -9,9 +9,19 @@ const MODEL = "./model/"; // filled by tools/viewer-assets.mjs
 const canvas = document.querySelector<HTMLCanvasElement>("#view")!;
 const target = document.querySelector<HTMLElement>("#app")!;
 
+// The interface appears in its own typeface at once: fetch it while the model loads, but never wait long.
+const FACES = ["400", "500", "600", "italic 400"].map((face) => `${face} 13px "IBM Plex Sans"`);
+const fonts = Promise.race([
+  Promise.allSettled(FACES.map((face) => document.fonts.load(face))),
+  new Promise((done) => setTimeout(done, 3000)),
+]);
+
+const loaded = () => document.querySelector("#boot")?.remove();
+
 async function init() {
-  const viewer = await Viewer.load(canvas, MODEL);
+  const [viewer] = await Promise.all([Viewer.load(canvas, MODEL), fonts]);
   viewer.start();
+  loaded();
   mount(App, { target, props: { viewer } });
   Object.assign(window.hmr, createApi(viewer));
 }
@@ -19,5 +29,6 @@ async function init() {
 window.hmr = { ready: init() };
 window.hmr.ready.catch((error: Error) => {
   console.error(error);
+  loaded();
   mount(Hint, { target, props: { error } });
 });

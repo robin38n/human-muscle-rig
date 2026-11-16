@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
-import type { Meta } from "./engine/meta";
+import type { Meta, Structure } from "./engine/meta";
 import {
+  chipLabels,
   chips,
   fold,
   groupViews,
+  litState,
+  pairRows,
   paintedCells,
   search,
   sections,
@@ -89,5 +92,49 @@ describe("structureName", () => {
     expect(structureName(meta.structures[0], "de")).toBe("Oberschenkelknochen (rechts)");
     expect(structureName(meta.structures[1], "de")).toBe("Multifidus (rechts)");
     expect(structureName(meta.structures[2], "en")).toBe("Thoracolumbar fascia");
+  });
+});
+
+describe("pairs", () => {
+  const right: Structure = {
+    id: "biceps_r",
+    cell: 1,
+    layer: "muscles",
+    side: "right",
+    mirror: "biceps_l",
+    names: { en: "Biceps", de: "Bizeps" },
+  };
+  const left: Structure = { ...right, id: "biceps_l", cell: 2, side: "left", mirror: "biceps_r" };
+  const sternum: Structure = { id: "sternum", cell: 3, layer: "bones", side: "midline", names: { en: "Sternum" } };
+  const paired = {
+    layers: [],
+    structures: [right, left, sternum],
+    groups: [{ id: "front", names: { en: "Front" }, structures: ["biceps_r", "biceps_l", "sternum"], region: "core" }],
+  } as unknown as Meta;
+  const pairedViews = groupViews(paired);
+
+  it("puts the two sides of a pair on one row", () => {
+    const rows = pairRows([right, sternum, left]);
+    expect(rows.map((r) => r.key)).toEqual(["biceps_r", "sternum"]);
+    expect(rows[0]).toMatchObject({ right, left, cells: [1, 2] });
+    expect(rows[1]).toMatchObject({ right: undefined, left: undefined, cells: [3] });
+  });
+
+  it("keeps a side whose other side is not in the list", () => {
+    expect(pairRows([left])).toMatchObject([{ key: "biceps_l", right: undefined, left, cells: [2] }]);
+  });
+
+  it("tells none, some and all of the cells highlighted", () => {
+    expect(litState([1, 2], new Set())).toBe("none");
+    expect(litState([1, 2], new Set([2, 9]))).toBe("some");
+    expect(litState([1, 2], new Set([1, 2]))).toBe("all");
+  });
+
+  it("labels a whole group, both sides of a pair, and a single side", () => {
+    const labels = (cells: number[]) => chipLabels(paired, pairedViews, new Set(cells), "de").map((c) => c.name);
+    expect(labels([1, 2, 3])).toEqual(["Front"]);
+    expect(labels([1, 2])).toEqual(["Bizeps"]);
+    expect(labels([2, 3])).toEqual(["Bizeps (links)", "Sternum"]);
+    expect(chipLabels(paired, pairedViews, new Set([1, 2]), "en")[0].cells).toEqual([1, 2]);
   });
 });

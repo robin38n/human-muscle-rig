@@ -11,7 +11,21 @@ import { paintedCells, surfaceCells, toggleCells } from "./selection";
 
 const MODES: Mode[] = ["normal", "xray", "isolate"];
 
-export type Tab = "muscles" | "poses" | "moves" | "debug";
+export const TABS = ["anatomy", "poses", "joints", "moves", "debug"] as const;
+export type Tab = (typeof TABS)[number];
+
+const LANG_KEY = "hmr.lang";
+
+// The language chosen last time, else the browser's.
+function startLang(): Lang {
+  try {
+    const saved = localStorage.getItem(LANG_KEY);
+    if (saved === "en" || saved === "de") return saved;
+  } catch {
+    // storage blocked
+  }
+  return navigator.language.toLowerCase().startsWith("de") ? "de" : "en";
+}
 
 export interface PoseRequest {
   clip?: string | null;
@@ -28,9 +42,9 @@ export class Viewer {
   opacity = $state(0.22);
   highlight = $state.raw<ReadonlySet<number>>(new Set());
   layers = $state<Record<string, boolean>>({});
-  lang = $state<Lang>("en");
+  lang = $state<Lang>(startLang());
   uiVisible = $state(true);
-  tab = $state<Tab>("muscles");
+  tab = $state<Tab>("anatomy");
 
   clip = $state<string | null>(null);
   time = $state(0);
@@ -42,11 +56,15 @@ export class Viewer {
   /** Own pose (named angles), shown when neither a pose of the metadata nor a clip is. */
   angles = $state.raw<Angles | null>(null);
   rootTranslation = $state.raw<Vec3>([0, 0, 0]);
-  editing = $state(false);
+  /** The own pose as it was when it was taken over; "Reset pose" returns to it. */
+  base = $state.raw<{ angles: Angles; rootTranslation: Vec3 } | null>(null);
   handle = $state<string | null>(null);
 
   marking = $state(false);
   marks = $state.raw<Mark[]>([]);
+
+  /** Counts the frames drawn: the debug preview follows it, because the camera is not reactive. */
+  drawn = $state(0);
 
   /** Canvas positions of the handles and marks, refreshed after every frame drawn while they show. */
   screen = $state.raw<{ handles: Record<string, [number, number]>; marks: [number, number][] }>({
@@ -112,6 +130,35 @@ export class Viewer {
     this.#applyPose(null, 0, this.meta.poses.stand ? "stand" : null); // relaxed stance; `rest` is the anatomical position
   }
 
+  // ---- interface
+
+  /** Posing by hand belongs to the Joints tab: the handles show while it is open. */
+  get editing() {
+    return this.tab === "joints";
+  }
+
+  /** Whether the own pose differs from where it started. */
+  get edited() {
+    return this.angles !== null && this.base !== null && this.angles !== this.base.angles;
+  }
+
+  setTab(tab: Tab) {
+    this.tab = tab;
+    if (tab !== "joints") this.handle = null;
+    else if (!this.angles) this.#takeOver();
+    else this.base ??= { angles: this.angles, rootTranslation: this.rootTranslation };
+    this.#view.state.dirty = true; // redraw, which places or removes the handles
+  }
+
+  setLang(lang: Lang) {
+    this.lang = lang;
+    try {
+      localStorage.setItem(LANG_KEY, lang);
+    } catch {
+      // storage blocked: the choice lasts until the page is closed
+    }
+  }
+
   // ---- display
 
   setMode(mode: Mode, opacity = this.opacity) {
@@ -155,13 +202,12 @@ export class Viewer {
   render() {
     this.#view.render();
     this.#place();
+    this.drawn++;
   }
 
   // ---- poses and clips
 
   selectClip(clip: string | null) {
-    this.editing = false;
-    this.handle = null;
     this.playing = clip !== null;
     this.loop = this.meta.clips.find((c) => c.name === clip)?.loop ?? true;
     this.#applyPose(clip, 0);
@@ -175,7 +221,6 @@ export class Viewer {
   selectPose(pose: string) {
     this.playing = false;
     this.#applyPose(null, 0, pose);
-    if (this.editing) this.#takeOver();
   }
 
   togglePlay() {
@@ -193,23 +238,21 @@ export class Viewer {
   /** A clip at a time, a static pose by name, or the rest pose when neither is given. */
   setPose({ clip = null, time = 0, pose = null }: PoseRequest) {
     this.playing = false;
-    this.editing = false;
     this.#applyPose(clip, time ?? 0, pose);
   }
 
   // ---- posing by hand
 
-  setEditing(on: boolean) {
-    if (on && !this.editing) this.#takeOver();
-    this.editing = on;
-    if (!on) this.handle = null;
-    this.#view.state.dirty = true; // redraw, which refreshes the handle positions
-  }
-
   /** An own pose: named angles, standing on the floor unless `rootTranslation` says otherwise. */
   setAngles(angles: Angles, rootTranslation?: Vec3) {
     this.#applyCustom(angles, rootTranslation ?? this.rootTranslation);
     if (!rootTranslation) this.ground();
+    this.base = { angles, rootTranslation: this.rootTranslation };
+  }
+
+  /** Back to the pose the editing started from. */
+  resetPose() {
+    if (this.base) this.#applyCustom(this.base.angles, this.base.rootTranslation);
   }
 
   setAngle(joint: string, dof: string, value: number) {
@@ -270,9 +313,9 @@ export class Viewer {
 
   // ---- the figure under the pointer
 
-  /** A click on the figure: select the structure, or mark the point in debug marking. */
+  /** A click on the figure: select the structure, or mark the point while the Debug tab is marking. */
   click(clientX: number, clientY: number) {
-    if (this.marking) {
+    if (this.marking && this.tab === "debug") {
       const alpha = this.#palette.image.data as Uint8Array;
       const hit = surfaceAt(this.#figure, this.meta, this.#view.ray(clientX, clientY), alpha);
       if (hit) {
@@ -293,6 +336,11 @@ export class Viewer {
 
   removeMark(index: number) {
     this.marks = this.marks.filter((_, i) => i !== index);
+    this.#view.state.dirty = true;
+  }
+
+  clearMarks() {
+    this.marks = [];
     this.#view.state.dirty = true;
   }
 
@@ -332,7 +380,10 @@ export class Viewer {
     }
     if (s.clip) this.setPose({ clip: s.clip.name, time: s.clip.time });
     else if (s.pose) this.setPose({ pose: s.pose });
-    else if (s.angles) this.#applyCustom(s.angles, s.rootTranslation ?? [0, 0, 0]);
+    else if (s.angles) {
+      this.#applyCustom(s.angles, s.rootTranslation ?? [0, 0, 0]);
+      this.base = { angles: s.angles, rootTranslation: this.rootTranslation };
+    }
     if (s.camera) this.#view.setCamera(s.camera);
     if (s.marks) this.marks = s.marks;
     this.#view.state.dirty = true;
@@ -359,10 +410,7 @@ export class Viewer {
         }
         this.#applyPose(this.clip, t);
       }
-      if (this.#view.state.dirty) {
-        this.#view.render();
-        this.#place();
-      }
+      if (this.#view.state.dirty) this.render();
       requestAnimationFrame(frame);
     };
     frame(last);
@@ -383,6 +431,7 @@ export class Viewer {
     this.angles = null;
     model.setPose(this.#figure, clip, time, this.pose ? this.meta.poses[this.pose] : null);
     this.#view.state.dirty = true;
+    if (this.editing) this.#takeOver(); // the Joints tab only ever shows an own pose
   }
 
   #applyCustom(angles: Angles, rootTranslation: Vec3) {
@@ -404,7 +453,9 @@ export class Viewer {
   // Continue from what is shown as an own pose.
   #takeOver() {
     const { rootTranslation } = model.currentPose(this.#figure);
-    this.#applyCustom(tidyAngles(this.#currentAngles()), rootTranslation);
+    const angles = tidyAngles(this.#currentAngles());
+    this.#applyCustom(angles, rootTranslation);
+    this.base = { angles, rootTranslation };
   }
 
   #repaint() {

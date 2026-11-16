@@ -4,57 +4,135 @@ import type { Lang } from "./engine/meta";
 type Texts = Record<string, readonly [en: string, de: string]>;
 
 const UI = {
+  // over the figure
+  viewMode: ["View mode", "Darstellung"],
   normal: ["Normal", "Normal"],
   xray: ["X-ray", "Röntgen"],
   isolate: ["Isolate", "Isoliert"],
   opacity: ["Opacity", "Deckkraft"],
   layers: ["Layers", "Ebenen"],
   resetView: ["Reset view", "Ansicht zurücksetzen"],
-  muscles: ["Muscles", "Muskeln"],
-  poses: ["Poses", "Posen"],
-  moves: ["Moves", "Bewegungen"],
-  debug: ["Debug", "Debug"],
-  search: ["Search muscles, bones, tendons", "Muskeln, Knochen, Sehnen suchen"],
-  noMatches: ["No matches", "Keine Treffer"],
-  selected: ["Selected", "Ausgewählt"],
-  clear: ["Clear", "Leeren"],
-  remove: ["Remove", "Entfernen"],
-  showStructures: ["Show structures", "Strukturen zeigen"],
-  pickHint: ["Click the figure to select a structure.", "Klick auf die Figur wählt eine Struktur."],
-  editPose: ["Edit pose", "Pose bearbeiten"],
-  editHint: [
-    "Drag a dot to move the joint. Click a dot for its rotations.",
-    "Punkt ziehen bewegt das Gelenk. Klick auf einen Punkt zeigt seine Drehungen.",
+  isolateEmpty: [
+    "Isolate shows the bones and what is highlighted. Nothing is highlighted yet.",
+    "Isoliert zeigt die Knochen und was hervorgehoben ist. Noch ist nichts hervorgehoben.",
   ],
-  copyAngles: ["Copy angles", "Winkel kopieren"],
-  copied: ["Copied", "Kopiert"],
-  copyFailed: ["Select the text below and copy it", "Text unten markieren und kopieren"],
-  custom: ["Own pose", "Eigene Pose"],
   play: ["Play", "Abspielen"],
   pause: ["Pause", "Pause"],
+  time: ["Time", "Zeit"],
   loop: ["Loop", "Schleife"],
   speed: ["Speed", "Tempo"],
-  close: ["Close", "Schließen"],
+  close: ["Close player", "Player schließen"],
+  seconds: ["s", "s"],
+
+  // panel
+  language: ["Language", "Sprache"],
+  anatomy: ["Anatomy", "Anatomie"],
+  poses: ["Poses", "Posen"],
+  joints: ["Joints", "Gelenke"],
+  moves: ["Moves", "Bewegungen"],
+  debug: ["Debug", "Debug"],
+
+  // anatomy
+  search: ["Search muscles, bones, tendons", "Muskeln, Knochen, Sehnen suchen"],
+  clearSearch: ["Clear search", "Suche leeren"],
+  noMatches: ["Nothing matches “{query}”.", "Nichts passt zu „{query}“."],
+  highlighted: ["Highlighted", "Hervorgehoben"],
+  clear: ["Clear all", "Alle entfernen"],
+  remove: ["Remove", "Entfernen"],
+  showStructures: ["Show structures", "Strukturen zeigen"],
+  pickHint: [
+    "Nothing highlighted. Click the figure or a name in the list.",
+    "Nichts hervorgehoben. Auf die Figur oder einen Namen in der Liste klicken.",
+  ],
+
+  // poses
+  custom: ["Own pose", "Eigene Pose"],
+  editInJoints: ["Edit", "Bearbeiten"],
+  toJoints: ["Adjust this pose by hand", "Diese Pose von Hand anpassen"],
+
+  // joints
+  editHint: [
+    "Drag a handle on the figure to move its joint. Select a joint to set its rotations.",
+    "Einen Punkt an der Figur ziehen, um das Gelenk zu bewegen. Ein Gelenk auswählen, um seine Drehungen einzustellen.",
+  ],
+  pivotNote: [
+    "A ring stays in place: that joint only turns.",
+    "Ein Ring bleibt an seinem Platz: Dieses Gelenk dreht sich nur.",
+  ],
+  noJoint: ["No joint selected.", "Kein Gelenk ausgewählt."],
+  noJointHint: [
+    "Click a handle on the figure or a name above.",
+    "Einen Punkt an der Figur oder einen Namen oben anklicken.",
+  ],
+  deselect: ["Deselect", "Auswahl aufheben"],
   grip: ["Grip", "Faust"],
   wholeFigure: ["Whole figure", "Ganze Figur"],
-  seconds: ["s", "s"],
+  resetPose: ["Reset pose", "Pose zurücksetzen"],
+  resetPoseHint: ["Back to the pose the editing started from", "Zurück zur Pose, von der die Bearbeitung ausging"],
+  copyAngles: ["Copy angles", "Winkel kopieren"],
+  copyAnglesHint: [
+    "Copies the pose as an entry for rig/motion.yaml",
+    "Kopiert die Pose als Eintrag für rig/motion.yaml",
+  ],
+  copied: ["Copied", "Kopiert"],
+  copyFailed: [
+    "Copying is blocked in this browser. Select the text and copy it by hand.",
+    "Kopieren ist in diesem Browser gesperrt. Den Text markieren und von Hand kopieren.",
+  ],
+
+  // moves
+  movesHint: [
+    "The player stays in view in every tab, so muscles can be highlighted while a move runs.",
+    "Der Player bleibt in jedem Tab sichtbar. So lassen sich Muskeln hervorheben, während eine Bewegung läuft.",
+  ],
+
+  // debug
   debugIntro: [
-    "Copies everything needed to rebuild this view: pose, camera, mode, layers, selection and marked points. Paste it into the chat to report a flaw.",
-    "Kopiert alles, um diese Ansicht nachzubauen: Pose, Kamera, Modus, Ebenen, Auswahl und markierte Punkte. Zum Melden eines Fehlers in den Chat einfügen.",
+    "What an agent gets to rebuild this view. It follows every change you make; copy it and paste it into the chat.",
+    "Das bekommt ein Agent, um diese Ansicht nachzubauen. Es folgt jeder Änderung; kopieren und in den Chat einfügen.",
   ],
   copyState: ["Copy state", "Zustand kopieren"],
+  stateModel: ["Model", "Modell"],
+  stateMode: ["View mode", "Darstellung"],
+  stateFigure: ["Figure", "Figur"],
+  stateCamera: ["Camera", "Kamera"],
+  stateCanvas: ["Canvas", "Bildfläche"],
+  stateAngles: ["Edited angles", "Geänderte Winkel"],
+  allShown: ["all shown", "alle sichtbar"],
+  hiddenLayers: ["hidden: {list}", "ausgeblendet: {list}"],
+  nothing: ["nothing", "nichts"],
+  andMore: ["and {n} more", "und {n} weitere"],
+  showsPose: ["Pose “{name}”", "Pose „{name}“"],
+  showsClip: ["{name} at {time} s", "{name} bei {time} s"],
+  noAngles: ["every angle at zero", "alle Winkel auf null"],
+  perspective: ["Perspective", "Perspektive"],
+  orthographic: ["Orthographic", "Orthografisch"],
+  cameraAt: [
+    "{type}, azimuth {azimuth}°, elevation {elevation}°, {distance} m away",
+    "{type}, Azimut {azimuth}°, Elevation {elevation}°, {distance} m entfernt",
+  ],
+  marks: ["Marked points", "Markierte Punkte"],
   markPoints: ["Mark points on click", "Punkte per Klick markieren"],
   markHint: [
-    "Clicks on the figure mark a point instead of selecting.",
-    "Klicks auf die Figur markieren einen Punkt, statt auszuwählen.",
+    "Clicks on the figure now mark a point instead of highlighting.",
+    "Klicks auf die Figur markieren jetzt einen Punkt, statt hervorzuheben.",
   ],
   clearMarks: ["Clear marks", "Markierungen löschen"],
-  noMarks: ["No marked points", "Keine markierten Punkte"],
+  noMarks: [
+    "No points marked. Turn marking on and click the figure where the flaw is.",
+    "Keine Punkte markiert. Markieren einschalten und die Figur an der fehlerhaften Stelle anklicken.",
+  ],
+  stateText: ["Text that is copied", "Text, der kopiert wird"],
+  lines: ["{n} lines", "{n} Zeilen"],
 } as const satisfies Texts;
 
 export type Key = keyof typeof UI;
 
-export const t = (lang: Lang, key: Key) => UI[key][lang === "en" ? 0 : 1];
+/** The text in the language; `{name}` in it is replaced by `values.name`. */
+export function t(lang: Lang, key: Key, values?: Record<string, string | number>): string {
+  const text: string = UI[key][lang === "en" ? 0 : 1];
+  return values ? text.replace(/\{(\w+)\}/g, (whole, name: string) => String(values[name] ?? whole)) : text;
+}
 
 const LAYERS: Texts = {
   muscles: ["Muscles", "Muskeln"],

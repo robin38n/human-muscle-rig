@@ -105,10 +105,74 @@ const SIDE: Record<string, Record<Lang, string>> = {
   left: { en: "left", de: "links" },
 };
 
+/** Name in the language, without the side. */
+export const plainName = (s: Structure, lang: Lang) => s.names[lang] ?? s.names.en;
+
 /** Name in the language, with the side for paired structures. */
 export function structureName(s: Structure, lang: Lang): string {
   const side = s.side ? SIDE[s.side]?.[lang] : undefined;
-  return (s.names[lang] ?? s.names.en) + (side ? ` (${side})` : "");
+  return plainName(s, lang) + (side ? ` (${side})` : "");
 }
 
 export const groupName = (g: Group, lang: Lang) => g.names[lang] ?? g.names.en;
+
+/** One line of the list: a structure, or the right and left of a pair together. */
+export interface Row {
+  key: string;
+  first: Structure; // both sides carry the same names
+  right?: Structure;
+  left?: Structure;
+  cells: number[];
+}
+
+/** A row per structure, in the given order; a pair shares one row where both sides are in the list. */
+export function pairRows(structures: Structure[]): Row[] {
+  const byId = new Map(structures.map((s) => [s.id, s]));
+  const used = new Set<string>();
+  const rows: Row[] = [];
+  for (const s of structures) {
+    if (used.has(s.id)) continue;
+    const other = s.mirror ? byId.get(s.mirror) : undefined;
+    const members = other && !used.has(other.id) ? [s, other] : [s];
+    members.forEach((m) => used.add(m.id));
+    rows.push({
+      key: s.id,
+      first: s,
+      right: members.find((m) => m.side === "right"),
+      left: members.find((m) => m.side === "left"),
+      cells: members.map((m) => m.cell),
+    });
+  }
+  return rows;
+}
+
+export type Lit = "none" | "some" | "all";
+
+/** How much of `cells` is highlighted. */
+export function litState(cells: number[], highlight: ReadonlySet<number>): Lit {
+  const on = cells.filter((c) => highlight.has(c)).length;
+  return on === 0 ? "none" : on === cells.length ? "all" : "some";
+}
+
+export interface ChipLabel {
+  key: string;
+  name: string;
+  cells: number[];
+}
+
+/** The chips as shown: a group by its name, both sides of a pair as one chip without the side. */
+export function chipLabels(meta: Meta, views: GroupView[], highlight: ReadonlySet<number>, lang: Lang): ChipLabel[] {
+  const list = chips(meta, views, highlight);
+  const groups = list
+    .filter((c) => c.kind === "group")
+    .map(({ view }) => ({ key: `g:${view.group.id}`, name: groupName(view.group, lang), cells: view.cells }));
+  const rows = pairRows(list.filter((c) => c.kind === "structure").map((c) => c.structure));
+  return [
+    ...groups,
+    ...rows.map((row) => ({
+      key: `s:${row.key}`,
+      name: row.cells.length > 1 ? plainName(row.first, lang) : structureName(row.first, lang),
+      cells: row.cells,
+    })),
+  ];
+}

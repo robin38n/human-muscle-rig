@@ -1,41 +1,52 @@
 <script lang="ts">
+  import Pause from "@lucide/svelte/icons/pause";
+  import Play from "@lucide/svelte/icons/play";
+  import Repeat from "@lucide/svelte/icons/repeat";
+  import X from "@lucide/svelte/icons/x";
   import { clipName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
+  import Range from "./Range.svelte";
 
   let { viewer }: { viewer: Viewer } = $props();
   const SPEEDS = [0.25, 0.5, 1];
   const lang = $derived(viewer.lang);
   const duration = $derived(viewer.meta.clips.find((c) => c.name === viewer.clip)?.duration ?? 1);
+  const playLabel = $derived(t(lang, viewer.playing ? "pause" : "play"));
 </script>
 
-<div class="transport">
-  <button
-    class="play"
-    aria-label={viewer.playing ? t(lang, "pause") : t(lang, "play")}
-    title={viewer.playing ? t(lang, "pause") : t(lang, "play")}
-    onclick={() => viewer.togglePlay()}>{viewer.playing ? "❚❚" : "▶"}</button
-  >
+<div class="transport float">
+  <button class="play" aria-label={playLabel} title={playLabel} onclick={() => viewer.togglePlay()}>
+    {#if viewer.playing}
+      <Pause size={15} fill="currentColor" strokeWidth={0} />
+    {:else}
+      <Play size={15} fill="currentColor" strokeWidth={0} />
+    {/if}
+  </button>
   <span class="clip-name">{clipName(lang, viewer.clip ?? "")}</span>
-  <input
-    class="scrub"
-    type="range"
-    min="0"
+  <Range
+    min={0}
     max={duration}
-    step="0.01"
+    step={0.01}
     value={viewer.time}
-    aria-label="Time"
-    oninput={(e) => viewer.scrub(Number(e.currentTarget.value))}
+    label={t(lang, "time")}
+    oninput={(v) => viewer.scrub(v)}
   />
-  <span class="time">{viewer.time.toFixed(2)} / {duration.toFixed(1)} {t(lang, "seconds")}</span>
-  <div class="segmented" role="group" aria-label={t(lang, "speed")}>
+  <span class="time num">{viewer.time.toFixed(2)} / {duration.toFixed(2)} {t(lang, "seconds")}</span>
+  <div class="seg" role="group" aria-label={t(lang, "speed")}>
     {#each SPEEDS as s (s)}
-      <button class:on={viewer.speed === s} aria-pressed={viewer.speed === s} onclick={() => (viewer.speed = s)}
-        >{s}×</button
-      >
+      <button aria-pressed={viewer.speed === s} onclick={() => (viewer.speed = s)}>{s}×</button>
     {/each}
   </div>
-  <label class="inline"><input type="checkbox" bind:checked={viewer.loop} />{t(lang, "loop")}</label>
-  <button class="icon" aria-label={t(lang, "close")} title={t(lang, "close")} onclick={() => viewer.closeClip()}
-    >✕</button
+  <button
+    class="icon-btn"
+    aria-pressed={viewer.loop}
+    aria-label={t(lang, "loop")}
+    title={t(lang, "loop")}
+    onclick={() => (viewer.loop = !viewer.loop)}
   >
+    <Repeat size={16} strokeWidth={1.75} />
+  </button>
+  <button class="icon-btn" aria-label={t(lang, "close")} title={t(lang, "close")} onclick={() => viewer.closeClip()}>
+    <X size={16} strokeWidth={1.75} />
+  </button>
 </div>

@@ -13,7 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 - Exports written by the pipeline itself: GLB, meshopt GLB, USDZ with all clips on one timeline, one USDZ per clip, metadata JSON with schema, default palette. Rebuilds are byte-identical.
 - Verification: glTF validator, `usdchecker --arkit`, structure, budget, symmetry, deformation, range-of-motion and contact checks (no structure sinks into its neighbour), and one skinning reference that OpenUSD, Blender's importer, three.js and RealityKit all have to reproduce. Contact sheets compare three renderers on 42 shots.
 - `surface` in the metadata: a muscle hidden under a fascia names it, and the normal view lights the fascia with it. Used for the lower back.
-- Web viewer: highlight by search, list or a click on the figure, x-ray and isolate modes, clip playback, posing by dragging joints within their range of motion, and a Debug tab that copies the exact view for bug reports.
+- Web viewer: an Anatomy list that pairs left and right, highlight by search, list or a click on the figure, x-ray and isolate modes, clip playback, a Joints tab for posing by dragging colour-coded joint handles within their range of motion, and a Debug tab that shows and copies the exact view for bug reports. IBM Plex Sans and Lucide icons are bundled.
 - RealityKit checker (`tools/rkcheck`) with offscreen renders.
 - Design document, licence verification record and integration notes.
 

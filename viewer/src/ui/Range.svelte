@@ -1,0 +1,40 @@
+<script lang="ts">
+  // A slider whose track is filled from `zero` to the value: from the start by default, from the neutral
+  // position for an angle.
+  let {
+    min,
+    max,
+    step = 1,
+    value,
+    zero = min,
+    label,
+    oninput,
+    onchange,
+  }: {
+    min: number;
+    max: number;
+    step?: number;
+    value: number;
+    zero?: number;
+    label?: string;
+    oninput: (value: number) => void;
+    onchange?: () => void;
+  } = $props();
+
+  const share = (v: number) => (max > min ? (Math.min(max, Math.max(min, v)) - min) / (max - min) : 0);
+  const from = $derived(Math.min(share(zero), share(value)));
+  const to = $derived(Math.max(share(zero), share(value)));
+</script>
+
+<input
+  class="range"
+  type="range"
+  {min}
+  {max}
+  {step}
+  {value}
+  aria-label={label}
+  style="--from: {from}; --to: {to}"
+  oninput={(e) => oninput(Number(e.currentTarget.value))}
+  onchange={() => onchange?.()}
+/>

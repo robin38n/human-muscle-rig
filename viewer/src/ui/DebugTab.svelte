@@ -1,48 +1,135 @@
 <script lang="ts">
-  import { t } from "../i18n";
+  import X from "@lucide/svelte/icons/x";
+  import { formatState, summarize } from "../debug";
+  import { clipName, layerName, poseName, t } from "../i18n";
+  import { chipLabels, groupViews } from "../selection";
   import type { Viewer } from "../state.svelte";
-  import { copyText } from "./copy";
+  import CopyButton from "./CopyButton.svelte";
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  const names = $derived(new Map(viewer.meta.structures.map((s) => [s.id, s.names[viewer.lang] ?? s.names.en])));
-  let text = $state("");
-  let status: "idle" | "copied" | "failed" = $state("idle");
+  const views = $derived(groupViews(viewer.meta));
+  const names = $derived(new Map(viewer.meta.structures.map((s) => [s.id, s.names[lang] ?? s.names.en])));
 
-  async function copy() {
-    text = viewer.stateText();
-    status = (await copyText(text)) ? "copied" : "failed";
-    setTimeout(() => (status = "idle"), 2000);
+  // Live: the state as it is after every frame drawn. The text below is exactly what the button copies.
+  const snapshot = $derived.by(() => {
+    void viewer.drawn;
+    return viewer.state();
+  });
+  const text = $derived(formatState(snapshot));
+  const facts = $derived(summarize(snapshot));
+
+  const SHOWN = 4; // names listed before "and n more"
+  const highlight = $derived(chipLabels(viewer.meta, views, viewer.highlight, lang).map((c) => c.name));
+  const camera = $derived(
+    t(lang, "cameraAt", {
+      type: t(lang, snapshot.camera.type),
+      azimuth: Math.round(facts.camera.azimuth),
+      elevation: Math.round(facts.camera.elevation),
+      distance: facts.camera.distance.toFixed(2),
+    }),
+  );
+
+  let failed = $state(false);
+  let pre: HTMLElement | undefined = $state();
+
+  function done(ok: boolean) {
+    failed = !ok;
+    if (!ok && pre) getSelection()?.selectAllChildren(pre); // ready for copying by hand
   }
 </script>
 
-<p class="muted">{t(lang, "debugIntro")}</p>
-<button onclick={copy}>{status === "copied" ? t(lang, "copied") : t(lang, "copyState")}</button>
-
-<label class="switch">
-  <input type="checkbox" bind:checked={viewer.marking} />
-  {t(lang, "markPoints")}
-</label>
-{#if viewer.marking}
-  <p class="muted">{t(lang, "markHint")}</p>
-{/if}
-{#if viewer.marks.length}
-  <ol class="marks">
-    {#each viewer.marks as mark, i (i)}
-      <li>
-        {names.get(mark.structure) ?? mark.structure}
-        <button class="icon" aria-label={t(lang, "remove")} onclick={() => viewer.removeMark(i)}>✕</button>
-      </li>
-    {/each}
-  </ol>
-  <button class="link" onclick={() => (viewer.marks = [])}>{t(lang, "clearMarks")}</button>
-{:else}
-  <p class="muted">{t(lang, "noMarks")}</p>
-{/if}
-
-{#if text}
-  {#if status === "failed"}
-    <p class="muted">{t(lang, "copyFailed")}</p>
+<div class="scroll debug">
+  <p class="hint">{t(lang, "debugIntro")}</p>
+  <CopyButton {lang} primary label={t(lang, "copyState")} text={() => text} ondone={done} />
+  {#if failed}
+    <p class="hint">{t(lang, "copyFailed")}</p>
   {/if}
-  <textarea class="state" readonly rows="16" aria-label="State">{text}</textarea>
-{/if}
+
+  <dl class="facts">
+    <dt>{t(lang, "stateModel")}</dt>
+    <dd>{snapshot.model.name} {snapshot.model.version}<small>{snapshot.model.file}</small></dd>
+    <dt>{t(lang, "stateMode")}</dt>
+    <dd>
+      {t(lang, snapshot.mode)}{#if snapshot.mode === "xray"}, {t(lang, "opacity").toLowerCase()}
+        {Math.round(snapshot.opacity * 100)} %{/if}
+    </dd>
+    <dt>{t(lang, "layers")}</dt>
+    <dd>
+      {facts.hiddenLayers.length
+        ? t(lang, "hiddenLayers", { list: facts.hiddenLayers.map((id) => layerName(lang, id)).join(", ") })
+        : t(lang, "allShown")}
+    </dd>
+    <dt>{t(lang, "highlighted")}</dt>
+    <dd>
+      {#if highlight.length}
+        {highlight.slice(0, SHOWN).join(", ")}
+        {#if highlight.length > SHOWN}{t(lang, "andMore", { n: highlight.length - SHOWN })}{/if}
+      {:else}
+        {t(lang, "nothing")}
+      {/if}
+    </dd>
+    <dt>{t(lang, "stateFigure")}</dt>
+    <dd>
+      {#if snapshot.clip}
+        {t(lang, "showsClip", { name: clipName(lang, snapshot.clip.name), time: snapshot.clip.time.toFixed(2) })}
+      {:else if snapshot.pose}
+        {t(lang, "showsPose", { name: poseName(lang, snapshot.pose) })}
+      {:else}
+        {t(lang, "custom")}
+      {/if}
+    </dd>
+    {#if facts.shows === "own"}
+      <dt>{t(lang, "stateAngles")}</dt>
+      <dd>
+        {#each facts.angles as a (a.joint)}
+          <span class="angle"><code>{a.joint}</code> {a.values}</span>
+        {:else}
+          {t(lang, "noAngles")}
+        {/each}
+      </dd>
+    {/if}
+    <dt>{t(lang, "stateCamera")}</dt>
+    <dd>{camera}</dd>
+    <dt>{t(lang, "stateCanvas")}</dt>
+    <dd class="num">{snapshot.viewport[0]} × {snapshot.viewport[1]} px</dd>
+  </dl>
+
+  <section>
+    <h2>{t(lang, "marks")}</h2>
+    <label class="switch-row">
+      {t(lang, "markPoints")}
+      <input class="switch" type="checkbox" bind:checked={viewer.marking} />
+    </label>
+    {#if viewer.marking || !viewer.marks.length}
+      <p class="hint">{t(lang, viewer.marking ? "markHint" : "noMarks")}</p>
+    {/if}
+    {#if viewer.marks.length}
+      <ol class="marks">
+        {#each viewer.marks as mark, i (i)}
+          <li>
+            <span class="index num">{i + 1}</span>
+            {names.get(mark.structure) ?? mark.structure}
+            <button
+              class="icon-btn"
+              aria-label={t(lang, "remove")}
+              title={t(lang, "remove")}
+              onclick={() => viewer.removeMark(i)}
+            >
+              <X size={14} />
+            </button>
+          </li>
+        {/each}
+      </ol>
+      <button class="link" onclick={() => viewer.clearMarks()}>{t(lang, "clearMarks")}</button>
+    {/if}
+  </section>
+
+  <section>
+    <div class="text-head">
+      <h2>{t(lang, "stateText")}</h2>
+      <span class="hint num">{t(lang, "lines", { n: text.split("\n").length })}</span>
+    </div>
+    <pre class="code" bind:this={pre}>{text}</pre>
+  </section>
+</div>

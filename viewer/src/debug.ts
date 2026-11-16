@@ -52,6 +52,33 @@ export function formatState(state: DebugState): string {
     );
 }
 
+export interface Summary {
+  hiddenLayers: string[];
+  shows: "clip" | "pose" | "own"; // own: the angles are the pose
+  camera: { azimuth: number; elevation: number; distance: number };
+  angles: { joint: string; values: string }[];
+}
+
+/** What the Debug tab lists above the text, taken from the state alone so the two cannot differ. */
+export function summarize(state: DebugState): Summary {
+  const { position, target } = state.camera;
+  return {
+    hiddenLayers: Object.keys(state.layers).filter((id) => !state.layers[id]),
+    shows: state.clip ? "clip" : state.pose ? "pose" : "own",
+    camera: {
+      azimuth: state.view.azimuth,
+      elevation: state.view.elevation,
+      distance: Math.hypot(...position.map((v, i) => v - target[i])),
+    },
+    angles: Object.entries(state.angles).map(([joint, a]) => ({
+      joint,
+      values: Object.entries(a)
+        .map(([dof, v]) => `${dof} ${v}°`)
+        .join(", "),
+    })),
+  };
+}
+
 /** A pose for rig/motion.yaml: `name:` and one line per joint. */
 export function poseSpec(name: string, angles: Angles): string {
   const lines = Object.entries(tidyAngles(angles)).map(

@@ -1,61 +1,82 @@
 <script lang="ts">
-  import type { Lang, Mode } from "../engine/meta";
+  import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import Layers from "@lucide/svelte/icons/layers";
+  import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
+  import type { Mode } from "../engine/meta";
   import { layerName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
+  import Range from "./Range.svelte";
 
   let { viewer }: { viewer: Viewer } = $props();
   const MODES: Mode[] = ["normal", "xray", "isolate"];
-  const LANGS: Lang[] = ["en", "de"];
   const lang = $derived(viewer.lang);
-  let menu: HTMLDetailsElement | undefined = $state();
+  const total = $derived(viewer.meta.layers.length);
+  const shown = $derived(viewer.meta.layers.filter((l) => viewer.layers[l.id]).length);
+  let open = $state(false);
+  let menu: HTMLElement | undefined = $state();
 
-  // the layers menu closes on any click outside it
+  // the layers menu closes on a click outside it and on Escape
   function outside(e: MouseEvent) {
-    if (menu?.open && !menu.contains(e.target as Node)) menu.open = false;
+    if (open && !menu?.contains(e.target as Node)) open = false;
+  }
+  function key(e: KeyboardEvent) {
+    if (e.key === "Escape") open = false;
   }
 </script>
 
-<svelte:window onclick={outside} />
+<svelte:window onpointerdown={outside} onkeydown={key} />
 
 <div class="toolbar">
-  <div class="segmented" role="group" aria-label="Mode">
-    {#each MODES as mode (mode)}
-      <button class:on={viewer.mode === mode} aria-pressed={viewer.mode === mode} onclick={() => viewer.setMode(mode)}>
-        {t(lang, mode)}
-      </button>
-    {/each}
-  </div>
-  {#if viewer.mode === "xray"}
-    <label class="inline">
-      {t(lang, "opacity")}
-      <input
-        type="range"
-        min="0.05"
-        max="1"
-        step="0.01"
-        value={viewer.opacity}
-        oninput={(e) => viewer.setMode("xray", Number(e.currentTarget.value))}
-      />
-    </label>
-  {/if}
-  <details class="menu" bind:this={menu}>
-    <summary>{t(lang, "layers")}</summary>
-    <div class="menu-body">
-      {#each viewer.meta.layers as l (l.id)}
-        <label>
-          <input
-            type="checkbox"
-            checked={viewer.layers[l.id]}
-            onchange={(e) => viewer.setLayers({ [l.id]: e.currentTarget.checked })}
-          />
-          {layerName(lang, l.id)}
-        </label>
+  <!-- the view mode, and under it what belongs to the chosen one -->
+  <div class="mode">
+    <div class="seg float" role="group" aria-label={t(lang, "viewMode")}>
+      {#each MODES as mode (mode)}
+        <button aria-pressed={viewer.mode === mode} onclick={() => viewer.setMode(mode)}>{t(lang, mode)}</button>
       {/each}
     </div>
-  </details>
-  <div class="segmented" role="group" aria-label="Language">
-    {#each LANGS as code (code)}
-      <button class:on={lang === code} aria-pressed={lang === code} onclick={() => (viewer.lang = code)}>{code}</button>
-    {/each}
+    {#if viewer.mode === "xray"}
+      <label class="slider float">
+        <span class="label">{t(lang, "opacity")}</span>
+        <span class="value num">{Math.round(viewer.opacity * 100)} %</span>
+        <Range min={0.05} max={1} step={0.01} value={viewer.opacity} oninput={(v) => viewer.setMode("xray", v)} />
+      </label>
+    {:else if viewer.mode === "isolate" && !viewer.highlight.size}
+      <p class="note float">{t(lang, "isolateEmpty")}</p>
+    {/if}
   </div>
+  <div class="menu" bind:this={menu}>
+    <button
+      class="bar-button float"
+      title={t(lang, "layers")}
+      aria-expanded={open}
+      aria-haspopup="true"
+      onclick={() => (open = !open)}
+    >
+      <Layers size={16} strokeWidth={1.75} />
+      <span class="label">{t(lang, "layers")}</span>
+      {#if shown < total}
+        <span class="tally num">{shown}/{total}</span>
+      {/if}
+      <ChevronDown size={14} />
+    </button>
+    {#if open}
+      <div class="popover float" role="group" aria-label={t(lang, "layers")}>
+        {#each viewer.meta.layers as l (l.id)}
+          <label class="option">
+            <input
+              class="check"
+              type="checkbox"
+              checked={viewer.layers[l.id]}
+              onchange={(e) => viewer.setLayers({ [l.id]: e.currentTarget.checked })}
+            />
+            {layerName(lang, l.id)}
+          </label>
+        {/each}
+      </div>
+    {/if}
+  </div>
+  <button class="bar-button float reset" title={t(lang, "resetView")} onclick={() => viewer.resetView()}>
+    <RotateCcw size={16} strokeWidth={1.75} />
+    <span class="label">{t(lang, "resetView")}</span>
+  </button>
 </div>

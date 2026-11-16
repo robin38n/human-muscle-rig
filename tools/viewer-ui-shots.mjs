@@ -1,0 +1,121 @@
+// Screenshots of the interface in its main states, to review a change to it by eye.
+// Usage: node tools/viewer-ui-shots.mjs [--out build/renders/ui] [--size 1440x900,900x700] [--lang en,de]
+import { mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { openViewer, root } from "./viewer-session.mjs";
+
+const arg = (name, fallback) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > 0 ? process.argv[i + 1] : fallback;
+};
+const outDir = resolve(root, arg("out", "build/renders/ui"));
+const sizes = arg("size", "1440x900").split(",");
+const langs = arg("lang", "en").split(",");
+
+// Each scene continues from the one before it.
+const SCENES = [
+  ["anatomy", async () => {}],
+  [
+    "anatomy-highlight",
+    async (page) => {
+      await page.locator(".group-head .row-main").nth(1).click(); // a whole group
+      await page.locator(".group-head .twirl").nth(2).click();
+      await page.locator(".members .side").first().click(); // one side of one muscle
+    },
+  ],
+  ["anatomy-search", async (page) => page.locator(".search input").fill("bi")],
+  [
+    "xray-layers",
+    async (page) => {
+      await page.locator(".search input").fill("");
+      await page.locator(".toolbar .seg button").nth(1).click();
+      await page.locator(".menu .bar-button").click();
+      await page.locator(".popover .check").last().uncheck();
+    },
+  ],
+  [
+    "isolate",
+    async (page) => {
+      await page.locator(".popover .check").last().check();
+      await page.keyboard.press("Escape");
+      await page.locator(".toolbar .seg button").nth(2).click();
+    },
+  ],
+  ["isolate-empty", async (page) => page.locator(".tray .link").click()],
+  [
+    "poses",
+    async (page) => {
+      await page.locator(".toolbar .seg button").nth(0).click();
+      await page.locator(".group-head .row-main").nth(22).click();
+      await page.locator("#tab-poses").click();
+      await page.locator(".choice").nth(15).click();
+      await page.locator(".toolbar .reset").click();
+    },
+  ],
+  ["joints", async (page) => page.locator("#tab-joints").click()],
+  [
+    "joints-selected",
+    async (page) => {
+      await page.locator(".legend li").nth(6).locator(".side").first().click(); // right wrist
+      await page.locator(".overlay .handle").nth(1).hover(); // the tag of another handle
+    },
+  ],
+  [
+    "joints-drag",
+    async (page) => {
+      const box = await page.locator(".overlay .handle").nth(5).boundingBox(); // right elbow
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 40, y - 60, { steps: 8 });
+      return () => page.mouse.up(); // held while the picture is taken
+    },
+  ],
+  [
+    "moves",
+    async (page) => {
+      await page.locator("#tab-moves").click();
+      await page.locator(".choice").nth(2).click();
+      await page.locator(".toolbar .reset").click();
+      await page.waitForTimeout(400);
+    },
+  ],
+  [
+    "debug",
+    async (page) => {
+      await page.locator(".transport .play").click(); // paused, so the marked point stays on its muscle
+      await page.locator("#tab-debug").click();
+      await page.locator(".switch").check();
+      const box = await page.locator("#view").boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.45);
+    },
+  ],
+];
+
+mkdirSync(outDir, { recursive: true });
+const { page, errors, close } = await openViewer();
+try {
+  for (const size of sizes) {
+    const [width, height] = size.split("x").map(Number);
+    for (const lang of langs) {
+      await page.setViewportSize({ width, height });
+      await page.reload();
+      await page.evaluate(() => window.hmr.ready);
+      await page.locator(`.panel-head button[lang="${lang}"]`).click();
+      for (const [i, [name, act]] of SCENES.entries()) {
+        const after = await act(page);
+        await page.waitForTimeout(150); // a frame, so the overlay follows the figure
+        const file = join(outDir, `${size}-${lang}-${String(i + 1).padStart(2, "0")}-${name}.png`);
+        await page.screenshot({ path: file });
+        if (typeof after === "function") await after();
+        console.log(file);
+      }
+    }
+  }
+} finally {
+  await close();
+}
+if (errors.length) {
+  console.error(errors.join("\n"));
+  process.exit(1);
+}

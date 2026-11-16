@@ -5,7 +5,6 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { openViewer, root } from "./viewer-session.mjs";
 
-const PANEL = 340; // --panel in viewer/src/app.css
 const file = process.argv[2];
 if (!file || file.startsWith("--")) {
   console.error("usage: node tools/viewer-state.mjs state.json [--out file.png] [--ui]");
@@ -23,8 +22,14 @@ if (state.model?.version && state.model.version !== meta.version) {
 
 mkdirSync(dirname(out), { recursive: true });
 const query = state.model?.file ? `?glb=${state.model.file}` : "";
-const { page, errors, close } = await openViewer({ viewport: { width: ui ? width + PANEL : width, height }, query });
+const { page, errors, close } = await openViewer({ viewport: { width, height }, query });
 try {
+  if (ui) {
+    // widen the window by the panel, so the canvas keeps the copied size
+    await page.setViewportSize({ width: width + 800, height });
+    const panel = await page.evaluate(() => document.querySelector("#panel").offsetWidth);
+    await page.setViewportSize({ width: width + panel, height });
+  }
   await page.evaluate(
     ({ state, ui }) => {
       window.hmr.setUiVisible(ui);

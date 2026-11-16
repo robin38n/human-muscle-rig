@@ -1,27 +1,42 @@
 <script lang="ts">
+  import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import { t } from "../i18n";
-  import { groupName, type GroupView } from "../selection";
+  import { groupName, type GroupView, litState, pairRows } from "../selection";
   import type { Viewer } from "../state.svelte";
-  import StructureButton from "./StructureButton.svelte";
+  import StructureRow from "./StructureRow.svelte";
 
   let { viewer, view }: { viewer: Viewer; view: GroupView } = $props();
   let open = $state(false);
-  const allOn = $derived(view.cells.length > 0 && view.cells.every((c) => viewer.highlight.has(c)));
+  const name = $derived(groupName(view.group, viewer.lang));
+  const rows = $derived(pairRows(view.members));
+  const lit = $derived(litState(view.cells, viewer.highlight));
 </script>
 
 <div class="group">
-  <div class="group-head">
-    <button class="twirl" aria-expanded={open} title={t(viewer.lang, "showStructures")} onclick={() => (open = !open)}
-      >{open ? "▼" : "▶"}</button
+  <div class="group-head" class:lit={lit === "all"}>
+    <button
+      class="twirl"
+      aria-expanded={open}
+      aria-label="{t(viewer.lang, 'showStructures')}: {name}"
+      title={t(viewer.lang, "showStructures")}
+      onclick={() => (open = !open)}
     >
-    <button class="name" class:lit={allOn} aria-pressed={allOn} onclick={() => viewer.toggleHighlight(view.cells)}>
-      {groupName(view.group, viewer.lang)} <span class="count">{view.members.length}</span>
+      <ChevronRight size={14} />
+    </button>
+    <button
+      class="row-main"
+      aria-pressed={lit === "all" ? "true" : lit === "some" ? "mixed" : "false"}
+      onclick={() => viewer.toggleHighlight(view.cells)}
+    >
+      <span class="name">{name}</span>
+      <span class="count num">{rows.length}</span>
+      <i class="lamp {lit}"></i>
     </button>
   </div>
   {#if open}
     <div class="members">
-      {#each view.members as s (s.id)}
-        <StructureButton {viewer} structure={s} />
+      {#each rows as row (row.key)}
+        <StructureRow {viewer} {row} />
       {/each}
     </div>
   {/if}

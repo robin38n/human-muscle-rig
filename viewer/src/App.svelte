@@ -1,7 +1,5 @@
 <script lang="ts">
-  import { t } from "./i18n";
   import type { Viewer } from "./state.svelte";
-  import JointBox from "./ui/JointBox.svelte";
   import Overlay from "./ui/Overlay.svelte";
   import Panel from "./ui/Panel.svelte";
   import Toolbar from "./ui/Toolbar.svelte";
@@ -11,16 +9,15 @@
 </script>
 
 {#if viewer.uiVisible}
-  <Overlay {viewer} />
-  <Toolbar {viewer} />
-  {#if viewer.editing && viewer.handle}
-    <JointBox {viewer} />
-  {/if}
-  <div class="stage-foot">
-    {#if viewer.clip}
-      <Transport {viewer} />
-    {/if}
-    <button class="quiet" onclick={() => viewer.resetView()}>{t(viewer.lang, "resetView")}</button>
+  <div class="stage">
+    <Overlay {viewer} />
+    <Toolbar {viewer} />
+    <div class="stage-foot">
+      {#if viewer.clip}
+        <Transport {viewer} />
+      {/if}
+      <p class="credit">{viewer.meta.attribution}</p>
+    </div>
   </div>
   <Panel {viewer} />
 {/if}

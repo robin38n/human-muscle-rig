@@ -24,6 +24,8 @@ export interface Structure {
   cell: number;
   layer: string;
   side?: string;
+  /** The same structure on the other side of the body. */
+  mirror?: string;
   names: Names;
   surface?: string[];
 }
