@@ -10,7 +10,7 @@ One page for looking at the figure and how it moves. Minimal and clearly structu
 
 ```
 ┌───────────────────────────────────────────────────────┬─────────────────────────────────────┐
-│ [Normal│X-ray│Isolate] [Layers ▾]       [Reset view]  │ human-muscle-rig 0.1.0        EN DE │
+│ [Solid│X-ray│Isolate] [Layers ▾]        [Reset view]  │ human-muscle-rig 0.1.0        EN DE │
 │ [Opacity ━━●━━ 22 %]   (X-ray only)                   │ Anatomy  Poses  Joints  Moves  Debug│
 │                                                       ├─────────────────────────────────────┤
 │                     figure                            │ Search…                             │

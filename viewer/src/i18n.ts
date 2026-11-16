@@ -6,7 +6,7 @@ type Texts = Record<string, readonly [en: string, de: string]>;
 const UI = {
   // over the figure
   viewMode: ["View mode", "Darstellung"],
-  normal: ["Normal", "Normal"],
+  normal: ["Solid", "Deckend"],
   xray: ["X-ray", "Röntgen"],
   isolate: ["Isolate", "Isoliert"],
   opacity: ["Opacity", "Deckkraft"],
