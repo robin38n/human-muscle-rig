@@ -281,17 +281,73 @@ def restrict(W, allowed, V):
     return kept / total[:, None]
 
 
+def _surface_points(V, F, spacing):
+    """Points spread over a triangle mesh, no further apart than `spacing`."""
+    corners = np.asarray(V, np.float64)[F]
+    longest = np.max(np.linalg.norm(corners - np.roll(corners, 1, axis=1), axis=2), axis=1)
+    steps = np.maximum(np.ceil(longest / spacing).astype(int), 1)
+    points = []
+    for n in np.unique(steps):
+        i, j = np.meshgrid(np.arange(n + 1), np.arange(n + 1), indexing="ij")
+        inside = i + j <= n
+        share = np.stack([i[inside], j[inside], n - i[inside] - j[inside]], axis=1) / n
+        points.append(np.einsum("kc,tcx->tkx", share, corners[steps == n]).reshape(-1, 3))
+    return np.concatenate(points)
+
+
+def held(points, bones, mirror, full=0.002, reach=0.006):
+    """How firmly bones hold the tissue lying on them: (hold (n,), weights (n, J)) for soft-tissue points.
+
+    bones: [(V, F, w, paired, holds)] rigid parts of the right side and the midline with their one weight
+           vector, and whether the bone holds tissue
+    Within `full` metres of a holding bone's surface the hold is 1, and it fades to 0 at `reach`. Tissue
+    that has another bone nearer is left to that one: between two bones the hold falls from 1 to 0 around
+    the middle. The weights are those of the holding bones within reach, the nearer the stronger.
+    """
+    points = np.asarray(points, np.float64)
+    hold, W = np.zeros(len(points)), np.zeros((len(points), len(mirror)))
+    vectors, samples, owner = [], {True: [], False: []}, []
+    for V, F, w, paired, holds in bones:
+        on_surface = _surface_points(V, F, full / 2)
+        for image, weights in ((on_surface, w), (on_surface * [-1.0, 1.0, 1.0], w[mirror]))[: 2 if paired else 1]:
+            samples[bool(holds)].append(image)
+            if holds:
+                owner.append(np.full(len(image), len(vectors)))
+                vectors.append(weights)
+    if not vectors:
+        return hold, W
+    on_bone = cKDTree(np.concatenate(samples[True]))
+    near = cKDTree(points).sparse_distance_matrix(on_bone, reach, output_type="coo_matrix")
+    if not near.nnz:
+        return hold, W
+    nearest = np.full(len(points), np.inf)
+    np.minimum.at(nearest, near.row, near.data)
+    pull = sparse.coo_matrix(
+        ((reach - near.data) ** 2, (near.row, np.concatenate(owner)[near.col])), shape=(len(points), len(vectors))
+    ).tocsr()
+    lying = np.flatnonzero(nearest < reach)
+    W[lying] = (pull[lying] @ np.array(vectors)) / pull[lying].sum(axis=1).A
+    hold[lying] = np.clip((reach - nearest[lying]) / (reach - full), 0.0, 1.0)
+    if samples[False]:
+        other = cKDTree(np.concatenate(samples[False])).query(points[lying], distance_upper_bound=4 * reach)[0]
+        hold[lying] /= 1 + (nearest[lying] / np.maximum(other, 1e-9)) ** 4
+    return hold, W
+
+
 def smooth_together(soft, bones, mirror, rounds, reach=0.006):
     """Even out the weights over the surfaces of all soft structures at once.
 
     soft:  [(V, F, W, limb, joined, paired)] per mesh of the right side or the midline: weights (n, J), the
            structure's limb, per vertex whether trunk and limb are one piece there, and whether a left twin exists
-    bones: [(V, w, paired)] rigid parts with their one weight vector
+    bones: [(V, F, w, paired, holds)] rigid parts with their one weight vector, and whether the bone holds
+           the tissue lying on it
     Each round moves a vertex halfway to the mean of its neighbours: those along its own mesh and the
     vertices of other structures and bones within `reach`. The field is sampled per vertex on a lattice
     coarser than the mesh, so the rim of a thin muscle frays in a deep bend if it is left as it is; and
     evening out every structure by itself gives neighbours different weights where they touch, so that
-    one sinks into the other. Bones keep their weights and hold the tissue lying on them.
+    one sinks into the other. Bones keep their weights and pull the tissue lying on them. A bone that
+    holds its tissue (see `held`) gives it its own weights first, and the more firmly a vertex is held
+    the less it moves.
     Limbs that merely touch stay apart, as in the field. Returns the new weights per soft mesh.
     """
     P, W, owner, limb, joined, movable, source = [], [], [], [], [], [], []
@@ -299,22 +355,26 @@ def smooth_together(soft, bones, mirror, rounds, reach=0.006):
 
     def add(V, weights, own, lim, zone, moves, paired, first):
         P.append(V), W.append(weights), owner.append(np.full(len(V), own)), limb.append(np.full(len(V), lim))
-        joined.append(zone), movable.append(np.full(len(V), moves)), source.append(np.full(len(V), -1))
+        joined.append(zone), movable.append(moves), source.append(np.full(len(V), -1))
         if paired:  # the left twin, as neighbours only: the mirror image, which follows its source
             P.append(V * [-1.0, 1.0, 1.0]), W.append(weights[:, mirror]), owner.append(np.full(len(V), -own - 1))
-            limb.append(np.full(len(V), lim)), joined.append(zone), movable.append(np.zeros(len(V), bool))
+            limb.append(np.full(len(V), lim)), joined.append(zone), movable.append(np.zeros(len(V)))
             source.append(first + np.arange(len(V)))
         return len(V) * (2 if paired else 1)
 
-    spans = []
+    spans, first = [], 0
+    hold, on_bone = held(np.concatenate([mesh[0] for mesh in soft]), bones, mirror, reach=reach)
     for k, (V, F, weights, lim, zone, paired) in enumerate(soft):
         e = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]) + start
         edges.append(np.unique(np.sort(e, axis=1), axis=0))
         spans.append((start, len(V)))
-        start += add(V, np.asarray(weights, np.float64), k + 1, lim, zone, True, paired, start)
-    for k, (V, w, paired) in enumerate(bones):
+        h = hold[first : first + len(V), None]
+        weights = (1 - h) * np.asarray(weights, np.float64) + h * on_bone[first : first + len(V)]
+        first += len(V)
+        start += add(V, weights, k + 1, lim, zone, 1 - h[:, 0], paired, start)
+    for k, (V, _, w, paired, _) in enumerate(bones):
         everywhere = np.ones(len(V), bool)  # a bone conducts to every limb
-        start += add(V, np.tile(w, (len(V), 1)), len(soft) + k + 1, -1, everywhere, False, paired, start)
+        start += add(V, np.tile(w, (len(V), 1)), len(soft) + k + 1, -1, everywhere, np.zeros(len(V)), paired, start)
     P, W = np.concatenate(P), np.concatenate(W)
     owner, limb, joined = np.concatenate(owner), np.concatenate(limb), np.concatenate(joined)
     movable, source = np.concatenate(movable), np.concatenate(source)
@@ -329,7 +389,7 @@ def smooth_together(soft, bones, mirror, rounds, reach=0.006):
     mean = sparse.diags(1.0 / np.maximum(graph.sum(axis=1).A1, 1)) @ graph
     ghost = source >= 0
     for _ in range(rounds):
-        W[movable] = (W[movable] + (mean @ W)[movable]) / 2
+        W += (movable / 2)[:, None] * (mean @ W - W)
         W[ghost] = W[source[ghost]][:, mirror]
     return [W[first : first + count] for first, count in spans]
 

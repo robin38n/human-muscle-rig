@@ -103,10 +103,13 @@ def build(log=print):
 
     # weights of all soft tissue first, evened out together so that neighbours agree where they touch
     soft, bones, keys = [], [], []
+    holding = set(skeleton.config["binding"].get("hold", ()))  # bones that hold the tissue lying on them
+    if unknown := holding - {s.id for s in structures if s.layer == "bones"}:
+        raise ValueError(f"binding.hold names no bone: {sorted(unknown)}")
     for s in structures:
         for key, V, F in meshes.get(s.id, ()):
             if s.layer == "bones":
-                bones.append((V, bone_weights[(s.id, key)], s.paired))
+                bones.append((V, F, bone_weights[(s.id, key)], s.paired, s.id in holding))
                 continue
             limb = field_.structure_limb[number[s.id]]
             W = field_.sample(V, skeleton.mirror, limb)

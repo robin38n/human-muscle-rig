@@ -1,8 +1,9 @@
 import numpy as np
 import pytest
+from scipy.spatial import cKDTree
 
 from pipeline import pose, skin
-from tests.shapes import armed_skeleton, chain_skeleton, tiny_model
+from tests.shapes import armed_skeleton, box, chain_skeleton, tiny_model
 
 
 def test_quaternion_product_matches_matrix_product():
@@ -230,8 +231,43 @@ def test_smoothing_together_makes_neighbours_agree_and_bones_hold_their_weights(
     assert (w1[facing, 1] > 0.1).all() and (w2[~facing, 0] > 0.1).all()
     apart, _ = skin.smooth_together([(V, F, one, 0, zone, False), (beside, F, other, 1, zone, False)], [], mirror, 3)
     assert np.allclose(apart, one)  # another limb that merely touches: no exchange
-    (held,) = skin.smooth_together([(V, F, one, 0, zone, False)], [(beside, np.array([0.0, 1.0]), False)], mirror, 3)
-    assert (held[facing, 1] > 0.1).all()  # the bone pulls the tissue lying on it
+    bone = np.array([0.0, 1.0])
+    (pulled,) = skin.smooth_together([(V, F, one, 0, zone, False)], [(beside, F, bone, False, False)], mirror, 3)
+    assert (pulled[facing, 1] > 0.1).all()  # the bone pulls the tissue lying on it
+    on_it = V + [0.1015, 0.0, 0.0]  # 1.5 mm beside the column
+    (kept,) = skin.smooth_together([(V, F, one, 0, zone, False)], [(on_it, F, bone, False, True)], mirror, 3)
+    assert np.allclose(kept[facing], bone)  # a bone that holds its tissue gives it its own weights for good
+    assert (kept[~facing, 0] > 0.3).all()  # the far side is only evened out against it
+
+
+def test_surface_points_leave_no_gap_wider_than_their_spacing():
+    V, F = box((0.0, 0.0, 0.0), (0.01, 0.02, 0.03))
+    points = skin._surface_points(V, F, 0.002)
+    rng = np.random.default_rng(0)
+    corners = V[F[rng.integers(len(F), size=300)]]
+    anywhere = np.einsum("nc,ncx->nx", rng.dirichlet([1, 1, 1], size=300), corners)
+    assert cKDTree(points).query(anywhere)[0].max() < 0.002
+
+
+def test_a_bone_holds_the_tissue_lying_on_it_and_shares_it_with_a_bone_beside_it():
+    plate = box((0.0, 0.0, 0.0), (0.05, 0.05, 0.01))  # its top is at z = 10 mm
+    w, mirror = np.array([0.0, 1.0]), np.arange(2)
+    above = np.array([[0.025, 0.025, z] for z in (0.011, 0.014, 0.02)])  # 1, 4 and 10 mm above it
+    hold, W = skin.held(above, [(*plate, w, False, True)], mirror)
+    assert np.allclose(hold, [1.0, 0.5, 0.0], atol=0.03)
+    assert np.allclose(W[:2], w)
+    # a second bone 1 mm above the first point takes half of it, and holds none of it itself
+    other = (*box((0.0, 0.0, 0.012), (0.05, 0.05, 0.02)), np.array([1.0, 0.0]), False, False)
+    hold, W = skin.held(above[:1], [(*plate, w, False, True), other], mirror)
+    assert np.isclose(hold[0], 0.5, atol=0.03) and np.allclose(W[0], w)
+    assert not skin.held(above, [other], mirror)[0].any()
+
+
+def test_the_left_twin_of_a_bone_holds_the_left_tissue_with_the_twins_swapped():
+    V, F = box((-0.15, 0.0, 0.0), (-0.1, 0.05, 0.01))  # on the right
+    points = np.array([[-0.125, 0.025, 0.011], [0.125, 0.025, 0.011]])
+    hold, W = skin.held(points, [(V, F, np.array([0.0, 1.0, 0.0]), True, True)], np.array([0, 2, 1]))
+    assert np.allclose(hold, 1.0) and np.allclose(W, [[0, 1, 0], [0, 0, 1]])
 
 
 def test_a_hanging_arm_points_down_whatever_the_trunk_does(tmp_path):
