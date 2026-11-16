@@ -394,6 +394,40 @@ def smooth_together(soft, bones, mirror, rounds, reach=0.006):
     return [W[first : first + count] for first, count in spans]
 
 
+def twist(W, points, skeleton):
+    """Hand weights from a twisting joint's parent to the joint by where a point lies along the joint's bone.
+
+    Two bones that turn about each other lie side by side, so the field blends them across the limb and
+    the tissue between them is crushed when one comes round the other. The weight a point has on the
+    parent, the joint and everything hanging on the joint is divided anew: all on the parent up to `from`
+    of the way to the joint's first child, all on the joint's side beyond `to`, in proportion between.
+    """
+    W = np.array(W, dtype=np.float64)
+    points = np.asarray(points, np.float64)
+    children = {}
+    for j, p in enumerate(skeleton.parents):
+        children.setdefault(p, []).append(j)
+    helpers = {h for between in skeleton.eases.values() for h in between}
+    for joint, (start, end) in skeleton.twists.items():
+        parent = skeleton.parents[joint]
+        below, queue = [], [joint]
+        for j in queue:
+            below.append(j)
+            queue += children.get(j, [])
+        child = next(j for j in children[joint] if j not in helpers)
+        bone = skeleton.positions[child] - skeleton.positions[joint]
+        along = (points - skeleton.positions[joint]) @ bone / (bone @ bone)
+        turned = np.clip((along - start) / (end - start), 0.0, 1.0)
+        hanging = W[:, below].sum(axis=1)
+        share = W[:, parent] + hanging
+        none = hanging <= 1e-9
+        split = W[:, below] / np.where(none, 1.0, hanging)[:, None]
+        split[none] = np.eye(len(below))[0]  # nothing hangs on the joint there: the joint itself takes it
+        W[:, below] = (share * turned)[:, None] * split
+        W[:, parent] = share * (1 - turned)
+    return W
+
+
 def ease(W, skeleton):
     """Hand weights from a joint's parent side to the joint through its in-between joints.
 

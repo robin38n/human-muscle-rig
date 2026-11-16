@@ -4,7 +4,7 @@ An open, stylised, rigged 3D muscle figure for exercise visualization, with the 
 
 ![Relaxed stance, highlighted back, deep lunge, handstand, x-ray](docs/img/figure.jpg)
 
-**Status: full body, not released.** 257 highlightable structures on 52 joints: muscles down to the small ones of hand and foot, bones, tendons and fasciae. Three clips (crunch, side bend, jumping jack) and 15 poses up to handstand, planche and the splits. All exports and checks pass. Still to come: squat, push-up and pull-up clips, and a run on a physical phone.
+**Status: full body, not released.** 257 highlightable structures on 56 joints: muscles down to the small ones of hand and foot, bones, tendons and fasciae. Three clips (crunch, side bend, jumping jack) and 15 poses up to handstand, planche and the splits. All exports and checks pass. Still to come: squat, push-up and pull-up clips, and a run on a physical phone.
 
 ## Run it
 

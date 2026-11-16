@@ -115,7 +115,7 @@ def build(log=print):
             W = field_.sample(V, skeleton.mirror, limb)
             if s.joints:
                 W = skin.restrict(W, allowed(s), V)
-            soft.append((V, F, skin.ease(W, skeleton), limb, field_.joined(V), s.paired))
+            soft.append((V, F, skin.ease(skin.twist(W, V, skeleton), skeleton), limb, field_.joined(V), s.paired))
             keys.append((s.id, key))
     evened = dict(zip(keys, skin.smooth_together(soft, bones, skeleton.mirror, WEIGHT_SMOOTHING)))
 

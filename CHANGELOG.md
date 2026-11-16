@@ -5,7 +5,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 ## Unreleased
 
 ### Added
-- The full body: 257 highlightable structures in four layers (muscles, bones, tendons and fasciae, head) on 52 joints. Hands and feet are real anatomy down to the small muscles; the head is a closed form, because the source has no face muscles.
+- The full body: 257 highlightable structures in four layers (muscles, bones, tendons and fasciae, head) on 56 joints. Hands and feet are real anatomy down to the small muscles; the head is a closed form, because the source has no face muscles.
 - Clips `crunch`, `side_bend` and `jumping_jack`, and 15 static poses including handstand, planche, human flag, both splits, pancake and deep lunge.
 - Pipeline from checksummed BodyParts3D 4.0 source data to `dist/`: voxel-lattice geometry stage, generators for the muscles the source lacks, a skeleton derived from the bone meshes, harmonic skin weights, baked occlusion and muscle border lines in the palette.
 - Rig rules applied when poses are baked and described in the metadata: in-between joints that bend tissue in stages, a shoulder blade that glides on the rib cage and turns up with a raised arm, a collarbone that follows it, and limbs that hang by gravity and rest against the body.
@@ -34,3 +34,4 @@ After the first review of the full body (2026-11-15):
 - The head of the humerus no longer comes through the rotator cuff with the arm raised: tissue lying on the humerus keeps the bone's skin weights.
 - Rectus abdominis no longer includes a stray piece at the loin; it was the rear edge of the external oblique's sheet.
 - The head is a lay figure's, without a face: the smoothed skin it was made of still showed eye hollows, nose, lips and ears.
+- The forearm twists along its length when it is turned palm-down instead of collapsing: its tissue follows the radius by its place between elbow and wrist, through two new in-between joints per side (56 joints). Fully pronated, the smallest muscle keeps 0.75 of its volume instead of 0.13.

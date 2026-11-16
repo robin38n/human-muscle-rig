@@ -26,6 +26,7 @@ class Skeleton:
     eases: dict = field(default_factory=dict)  # joint index -> [in-between joint indices], smallest share first
     # joint index -> (joint it follows, rest position of the point on that joint it keeps pointing at)
     follows: dict = field(default_factory=dict)
+    twists: dict = field(default_factory=dict)  # joint index -> (from, to) along its bone, see joints.yaml
 
     def index(self, name):
         return self.names.index(name)
@@ -196,7 +197,7 @@ def build(config_path=RIG / "joints.yaml"):
         centre = np.concatenate(bound[name]).mean(0) if name in bound else None
         entry["axes"] = {k: _axis(v, entry["position"], child, centre, structures) for k, v in dof.items()}
 
-    names, parents, positions, axes, eases = [], [], [], {}, {}
+    names, parents, positions, axes, eases, twists = [], [], [], {}, {}, {}
     for name, entry in base.items():
         parent = entry["spec"]["parent"]
         for side in ("_r", "_l") if entry["paired"] else ("",):
@@ -207,6 +208,8 @@ def build(config_path=RIG / "joints.yaml"):
             names.append(name + side)
             positions.append(position)
             axes[name + side] = {k: v * (MIRROR_AXIS if left else 1.0) for k, v in entry["axes"].items()}
+            if "twist" in entry["spec"]:
+                twists[len(names) - 1] = tuple(entry["spec"]["twist"])
             for step in range(entry["spec"].get("ease", 0)):  # in-between joints: same place, same parent
                 eases.setdefault(names.index(name + side), []).append(len(names))
                 parents.append(parents[names.index(name + side)])
@@ -221,7 +224,7 @@ def build(config_path=RIG / "joints.yaml"):
         rule["point"] = [round(float(v), 6) for v in point]  # exported with the drivers
         for side, flip in (("_r", 1.0), ("_l", MIRROR_POINT)):
             follows[names.index(rule["joint"] + side)] = (names.index(rule["of"] + side), point * flip)
-    return Skeleton(names, parents, np.array(positions), axes, config["chains"], mirror, config, eases, follows)
+    return Skeleton(names, parents, np.array(positions), axes, config["chains"], mirror, config, eases, follows, twists)
 
 
 def _chain_weights(skeleton, heights):

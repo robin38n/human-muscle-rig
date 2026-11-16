@@ -26,6 +26,11 @@
 #           of its rotation each: with ease 2 they turn by one and two thirds. Soft tissue between the
 #           joint and its parent is handed from one to the next, so a large rotation bends it in stages
 #           instead of collapsing it. Bones never follow them.
+# twist     [from, to] for a joint that turns about its own bone beside its parent's bone. Soft tissue is
+#           handed from the parent to the joint by where it lies along the bone, as fractions of the way to
+#           the first child joint: it stays with the parent up to `from` and follows the joint fully beyond
+#           `to`. Blended by the nearer bone instead, the tissue between the two is crushed when one comes
+#           round the other. Use it with `ease`, so that the twist is taken in stages.
 
 dof_sets:
   spine:
@@ -81,6 +86,8 @@ joints:
     side: paired
     parent: forearm
     at: {between: [radius, humerus]}
+    ease: 2
+    twist: [0.15, 0.9]       # the tissue round the head of the radius stays with the forearm, the wrist turns fully
     dof:
       supination: {axis: bone}                               # negative angles pronate (palm turns back)
   - name: hand

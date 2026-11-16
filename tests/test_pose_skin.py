@@ -189,6 +189,22 @@ def test_ease_hands_tissue_from_the_parent_through_the_in_between_joint_to_the_j
     assert np.allclose(eased[4, [1, 3]], [0.6, 0.4])  # their proportions are kept
 
 
+def test_twist_divides_the_weights_by_position_along_the_bone():
+    sk = eased_skeleton(1)  # trunk, limb at y = 1, limb_ease1, tip at y = 2
+    sk.twists = {1: (0.2, 0.8)}
+    points = np.array([[0.3, y, 0.0] for y in (0.5, 1.2, 1.5, 1.8, 2.5, 1.8)])  # beside the bone: only y counts
+    # what the nearer bone gave: all on the joint, all on the parent, mixtures, and again all on the parent
+    W = np.array([[0, 1, 0, 0], [1, 0, 0, 0], [0.2, 0.8, 0, 0], [0.5, 0.3, 0, 0.2], [0, 0.6, 0, 0.4], [1, 0, 0, 0]])
+    twisted = skin.twist(W, points, sk)
+    assert np.allclose(twisted.sum(axis=1), 1)
+    assert np.allclose(twisted[:, 0], [1, 1, 0.5, 0, 0, 0])  # parent: all before `from`, none beyond `to`
+    assert np.allclose(twisted[:, 2], 0)  # in-between joints get their share from `ease` afterwards
+    assert np.allclose(twisted[3:5, [1, 3]], [0.6, 0.4])  # joint and what hangs on it keep their proportions
+    assert np.allclose(twisted[5], [0, 1, 0, 0])  # nothing hung on the joint there: the joint takes it
+    elsewhere = np.zeros((1, 4))  # no weight on parent or joint (another limb): nothing to divide
+    assert np.allclose(skin.twist(elsewhere, points[2:3], sk), 0)
+
+
 def test_in_between_joints_take_equal_shares_of_the_rotation(tmp_path):
     sk = eased_skeleton(2)
     q, _ = motion(tmp_path, sk, "{bent: {limb: {flexion: 90}}}").local("bent")
