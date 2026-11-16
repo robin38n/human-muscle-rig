@@ -12,6 +12,7 @@
   import JointsTab from "./JointsTab.svelte";
   import MovesTab from "./MovesTab.svelte";
   import PosesTab from "./PosesTab.svelte";
+  import ThemeSwitch from "./ThemeSwitch.svelte";
 
   let { viewer }: { viewer: Viewer } = $props();
   const LANGS: Lang[] = ["en", "de"];
@@ -31,6 +32,7 @@
 <aside id="panel">
   <header class="panel-head">
     <p class="product">{viewer.meta.name} <span class="version">{viewer.meta.version}</span></p>
+    <ThemeSwitch {viewer} />
     <div class="seg" role="group" aria-label={t(lang, "language")}>
       {#each LANGS as code (code)}
         <button aria-pressed={lang === code} lang={code} onclick={() => viewer.setLang(code)}

@@ -2,6 +2,7 @@
   import X from "@lucide/svelte/icons/x";
   import { formatState, summarize } from "../debug";
   import { clipName, layerName, poseName, t } from "../i18n";
+  import { BACKGROUND_TEXT, FLOOR_TEXT, THEME_TEXT } from "../look";
   import { chipLabels, groupViews } from "../selection";
   import type { Viewer } from "../state.svelte";
   import CopyButton from "./CopyButton.svelte";
@@ -54,6 +55,16 @@
       {t(lang, snapshot.mode)}{#if snapshot.mode === "xray"}, {t(lang, "opacity").toLowerCase()}
         {Math.round(snapshot.opacity * 100)} %{/if}
     </dd>
+    {#if snapshot.theme && snapshot.scene}
+      <dt>{t(lang, "scene")}</dt>
+      <dd>
+        {t(lang, THEME_TEXT[snapshot.theme])}
+        <small
+          >{t(lang, "floor")}: {t(lang, FLOOR_TEXT[snapshot.scene.floor])}, {t(lang, "background")}:
+          {t(lang, BACKGROUND_TEXT[snapshot.scene.background])}</small
+        >
+      </dd>
+    {/if}
     <dt>{t(lang, "layers")}</dt>
     <dd>
       {facts.hiddenLayers.length

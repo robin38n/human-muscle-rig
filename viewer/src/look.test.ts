@@ -1,0 +1,159 @@
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ABOUT, type DebugState } from "./debug";
+import { STAGE, THEMES } from "./engine/backdrop";
+import { REFERENCE, remember, resolveTheme, startScene, startTheme, stateLook } from "./look";
+
+function storage(entries: Record<string, string> = {}) {
+  const map = new Map(Object.entries(entries));
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => void map.set(key, value),
+  });
+  return map;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("remembered look", () => {
+  it("starts a first visit with the system's theme, a grid floor and a plain background", () => {
+    storage();
+    expect(startTheme()).toBe("system");
+    expect(startScene()).toEqual({ floor: "grid", background: "plain" });
+  });
+
+  it("returns what was chosen last time", () => {
+    const map = storage();
+    remember({ theme: "dark" });
+    remember({ floor: "off", background: "horizon" });
+    expect(Object.fromEntries(map)).toEqual({
+      "hmr.theme": "dark",
+      "hmr.floor": "off",
+      "hmr.background": "horizon",
+    });
+    expect(startTheme()).toBe("dark");
+    expect(startScene()).toEqual({ floor: "off", background: "horizon" });
+  });
+
+  it("ignores saved values it does not know", () => {
+    storage({ "hmr.theme": "sepia", "hmr.floor": "marble", "hmr.background": "horizon" });
+    expect(startTheme()).toBe("system");
+    expect(startScene()).toEqual({ floor: "grid", background: "horizon" });
+  });
+
+  it("works without storage", () => {
+    const blocked = () => {
+      throw new Error("blocked");
+    };
+    vi.stubGlobal("localStorage", { getItem: blocked, setItem: blocked });
+    expect(startTheme()).toBe("system");
+    expect(() => remember({ theme: "dark" })).not.toThrow();
+  });
+
+  it("follows the system only when asked to", () => {
+    for (const dark of [true, false]) {
+      vi.stubGlobal("matchMedia", () => ({ matches: dark }));
+      expect(resolveTheme("system")).toBe(dark ? "dark" : "light");
+      expect(resolveTheme("light")).toBe("light");
+      expect(resolveTheme("dark")).toBe("dark");
+    }
+  });
+});
+
+describe("look of a debug state", () => {
+  it("is what the state names, and the reference picture for one copied before theme and scene existed", () => {
+    const old: Partial<DebugState> = { about: ABOUT, mode: "normal" };
+    expect(stateLook(old)).toEqual(REFERENCE);
+    expect(REFERENCE).toEqual({ theme: "light", floor: "off", background: "plain" });
+    expect(stateLook({ ...old, theme: "dark", scene: { floor: "grid", background: "horizon" } })).toEqual({
+      theme: "dark",
+      floor: "grid",
+      background: "horizon",
+    });
+    // values of a later version it does not know
+    expect(stateLook({ ...old, theme: "sepia", scene: { floor: "marble" } } as never)).toEqual(REFERENCE);
+  });
+
+  it("leaves alone what a few parts of a state do not name", () => {
+    expect(stateLook({ mode: "xray" })).toEqual({});
+    expect(stateLook({ theme: "dark" })).toEqual({ theme: "dark" });
+    expect(stateLook({ scene: { floor: "off", background: "horizon" } })).toEqual({
+      floor: "off",
+      background: "horizon",
+    });
+  });
+});
+
+// The colours of both themes as app.css defines them: the dark block only names what differs.
+const css = readFileSync(new URL("./app.css", import.meta.url), "utf8");
+function variables(selector: string): Record<string, string> {
+  const block = css.slice(css.indexOf(`\n${selector} {`)).split("\n}")[0];
+  return Object.fromEntries([...block.matchAll(/^ {2}--([\w-]+): ([^;]+);/gm)].map((m) => [m[1], m[2]]));
+}
+const light = variables(":root");
+const COLORS = { light, dark: { ...light, ...variables(':root[data-theme="dark"]') } };
+
+type Rgb = number[];
+
+/** `#rgb`, `#rrggbb`, or a translucent `rgb(r g b / a)` laid over `ground`. */
+function rgb(color: string, ground?: Rgb): Rgb {
+  if (color.startsWith("#")) {
+    const hex = color.length === 4 ? [...color.slice(1)].map((c) => c + c).join("") : color.slice(1);
+    return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  }
+  const [r, g, b, a] = color.match(/[\d.]+/g)!.map(Number);
+  return [r, g, b].map((c, i) => c * a + ground![i] * (1 - a));
+}
+
+/** WCAG contrast ratio of two colours. */
+function contrast(a: Rgb, b: Rgb) {
+  const luminance = (color: Rgb) => {
+    const [r, g, b] = color.map((c) => c / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+describe.each(THEMES)("%s theme", (theme) => {
+  const color = COLORS[theme];
+
+  // every pairing of text and what lies under it that app.css uses
+  const TEXT: [text: string, under: string[]][] = [
+    ["ink", ["surface", "fill", "fill-hover", "stage", "accent-soft", "accent-soft-hover"]],
+    ["ink-2", ["surface", "fill", "fill-hover", "stage"]],
+    ["ink-3", ["surface", "fill", "fill-hover", "accent-soft", "accent-soft-hover"]],
+    ["on-ink", ["ink", "ink-hover", "ink-press"]],
+    ["on-ink-2", ["ink"]],
+    ["on-accent", ["accent"]],
+  ];
+
+  it.each(TEXT)("keeps text in --%s readable (WCAG AA)", (text, under) => {
+    for (const ground of under) {
+      expect(contrast(rgb(color[text]), rgb(color[ground])), `--${text} on --${ground}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("keeps the accent, which is the highlight on the figure, visible as a mark", () => {
+    expect(color.accent).toBe(light.accent);
+    for (const ground of ["surface", "fill", "accent-soft"]) {
+      expect(contrast(rgb(color.accent), rgb(color[ground])), `--accent on --${ground}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  // The colours inside a handle are told apart on its white disc (ui/joints.test.ts), so the disc stays
+  // white in both themes; it only has to stand out from what lies around it, by itself or by its hairline.
+  it("sets a joint handle apart from the stage and the panel", () => {
+    expect(color.handle).toBe(light.handle);
+    for (const name of ["stage", "surface", "fill"]) {
+      const ground = rgb(color[name]);
+      const disc = contrast(rgb(color.handle), ground);
+      const hairline = contrast(rgb(color["handle-line"], ground), ground);
+      expect(Math.max(disc, hairline), `handle on --${name}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("paints the stage in the colour the page has around it", () => {
+    expect(parseInt(color.stage.slice(1), 16)).toBe(STAGE[theme]);
+  });
+});

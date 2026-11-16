@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { BACKDROP_LAYER, type Look, createBackdrop } from "./backdrop";
 import type { Vec3, ViewSpec } from "./meta";
 
 const DISTANCE = 6; // metres; orthographic framing does not depend on it
@@ -29,6 +30,8 @@ export interface View {
   pixel(clientX: number, clientY: number): { x: number; y: number; width: number; height: number };
   camera(): CameraState;
   setCamera(state: CameraState): void;
+  /** Theme, floor and background of the picture. */
+  setLook(look: Look): void;
   /** The current view as the camera of a verification shot (orthographic, by azimuth and elevation). */
   shotView(): ViewSpec;
   state: { camera: THREE.PerspectiveCamera | THREE.OrthographicCamera; dirty: boolean };
@@ -40,7 +43,7 @@ export interface View {
 export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(window.devicePixelRatio);
-  scene.background = new THREE.Color(0xe9ebee);
+  const backdrop = createBackdrop(scene);
 
   const persp = new THREE.PerspectiveCamera(35, 1, 0.05, 50);
   const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 50);
@@ -137,7 +140,9 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
 
   function render() {
     scene.updateMatrixWorld(true);
+    state.camera.layers.enable(BACKDROP_LAYER); // floor and sky show in this pass only
     renderer.render(scene, state.camera);
+    state.camera.layers.disable(BACKDROP_LAYER);
     state.dirty = false;
   }
 
@@ -190,6 +195,11 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
     controls.update();
   }
 
+  function setLook(look: Look) {
+    backdrop.set(look);
+    state.dirty = true;
+  }
+
   function shotView(): ViewSpec {
     const c = state.camera;
     const d = c.position.clone().sub(controls.target);
@@ -217,6 +227,7 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
     pixel,
     camera,
     setCamera,
+    setLook,
     shotView,
     state,
     renderer,

@@ -1,7 +1,9 @@
 // The debug state: everything needed to rebuild what the viewer shows, as text to paste into a chat.
+import type { Theme } from "./engine/backdrop";
 import type { Mode, Vec3, ViewSpec } from "./engine/meta";
 import type { Angles } from "./engine/rig";
 import type { CameraState } from "./engine/view";
+import type { SceneOptions } from "./look";
 
 export interface Mark {
   structure: string;
@@ -19,6 +21,8 @@ export interface DebugState {
   view: ViewSpec; // the same view as a verification shot (rig/shots.yaml, hmr.setView)
   mode: Mode;
   opacity: number;
+  theme?: Theme; // as shown, with "system" resolved
+  scene?: SceneOptions; // states copied before theme and scene were recorded lack both
   layers: Record<string, boolean>;
   highlight: string[]; // structure ids
   pose: string | null; // a pose of the metadata …

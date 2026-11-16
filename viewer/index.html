@@ -5,6 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" href="data:," />
     <title>human-muscle-rig viewer</title>
+    <script>
+      // The theme chosen last time (src/look.ts), set before the first paint so the page never flashes.
+      (function () {
+        var choice = null;
+        try {
+          choice = localStorage.getItem("hmr.theme");
+        } catch (e) {}
+        var dark = choice === "dark" || (choice !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+      })();
+    </script>
   </head>
   <body>
     <canvas id="view"></canvas>

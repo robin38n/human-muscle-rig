@@ -23,6 +23,13 @@ const UI = {
   ],
   layers: ["Layers", "Ebenen"],
   resetView: ["Reset view", "Ansicht zurücksetzen"],
+  scene: ["Scene", "Szene"],
+  floor: ["Floor", "Boden"],
+  floorOff: ["Off", "Aus"],
+  floorGrid: ["Grid", "Raster"],
+  background: ["Background", "Hintergrund"],
+  backgroundPlain: ["Plain", "Einfarbig"],
+  backgroundHorizon: ["Horizon", "Horizont"],
   isolateEmpty: [
     "Isolate shows the bones and what is highlighted. Nothing is highlighted yet.",
     "Isoliert zeigt die Knochen und was hervorgehoben ist. Noch ist nichts hervorgehoben.",
@@ -37,6 +44,10 @@ const UI = {
 
   // panel
   language: ["Language", "Sprache"],
+  theme: ["Theme", "Farbschema"],
+  themeLight: ["Light", "Hell"],
+  themeDark: ["Dark", "Dunkel"],
+  themeSystem: ["System", "System"],
   anatomy: ["Anatomy", "Anatomie"],
   poses: ["Poses", "Posen"],
   joints: ["Joints", "Gelenke"],

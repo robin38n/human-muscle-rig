@@ -1,5 +1,6 @@
 // Screenshots of the interface in its main states, to review a change to it by eye.
 // Usage: node tools/viewer-ui-shots.mjs [--out build/renders/ui] [--size 1440x900,900x700] [--lang en,de]
+//          [--theme light,dark]
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { openViewer, root } from "./viewer-session.mjs";
@@ -11,6 +12,15 @@ const arg = (name, fallback) => {
 const outDir = resolve(root, arg("out", "build/renders/ui"));
 const sizes = arg("size", "1440x900").split(",");
 const langs = arg("lang", "en").split(",");
+const themes = arg("theme", "light,dark").split(",");
+
+// The second option of a line of the scene menu, or the first.
+const sceneOption = (page, line, second) =>
+  page
+    .locator(".menu.scene .setting")
+    .nth(line)
+    .locator("button")
+    .nth(second ? 1 : 0);
 
 // Each scene continues from the one before it.
 const SCENES = [
@@ -29,7 +39,7 @@ const SCENES = [
     async (page) => {
       await page.locator(".search input").fill("");
       await page.locator(".toolbar .seg button").nth(1).click();
-      await page.locator(".menu .bar-button").click();
+      await page.locator(".menu .bar-button").first().click(); // layers
       await page.locator(".popover .check").last().uncheck();
     },
   ],
@@ -90,6 +100,27 @@ const SCENES = [
       await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.45);
     },
   ],
+  [
+    "scene-horizon",
+    async (page) => {
+      await page.locator(".menu.scene .bar-button").click();
+      await sceneOption(page, 1, true).click();
+    },
+  ],
+  [
+    "scene-no-floor",
+    async (page) => {
+      await sceneOption(page, 1, false).click();
+      await sceneOption(page, 0, false).click();
+    },
+  ],
+  [
+    "theme-menu",
+    async (page) => {
+      await page.keyboard.press("Escape");
+      await page.locator(".menu.theme > button").click();
+    },
+  ],
 ];
 
 mkdirSync(outDir, { recursive: true });
@@ -98,17 +129,24 @@ try {
   for (const size of sizes) {
     const [width, height] = size.split("x").map(Number);
     for (const lang of langs) {
-      await page.setViewportSize({ width, height });
-      await page.reload();
-      await page.evaluate(() => window.hmr.ready);
-      await page.locator(`.panel-head button[lang="${lang}"]`).click();
-      for (const [i, [name, act]] of SCENES.entries()) {
-        const after = await act(page);
-        await page.waitForTimeout(150); // a frame, so the overlay follows the figure
-        const file = join(outDir, `${size}-${lang}-${String(i + 1).padStart(2, "0")}-${name}.png`);
-        await page.screenshot({ path: file });
-        if (typeof after === "function") await after();
-        console.log(file);
+      for (const theme of themes) {
+        await page.setViewportSize({ width, height });
+        await page.evaluate(() => localStorage.clear()); // every run starts as a first visit
+        await page.reload();
+        await page.evaluate(() => window.hmr.ready);
+        await page.locator(`.panel-head button[lang="${lang}"]`).click();
+        await page.locator(".menu.theme > button").click();
+        await page.locator(`.menu.theme button[value="${theme}"]`).click();
+        await page.keyboard.press("Escape");
+        await page.mouse.move(0, 0); // off the panel, where it would leave a hover
+        for (const [i, [name, act]] of SCENES.entries()) {
+          const after = await act(page);
+          await page.waitForTimeout(150); // a frame, so the overlay follows the figure
+          const file = join(outDir, `${size}-${lang}-${theme}-${String(i + 1).padStart(2, "0")}-${name}.png`);
+          await page.screenshot({ path: file });
+          if (typeof after === "function") await after();
+          console.log(file);
+        }
       }
     }
   }

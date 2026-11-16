@@ -18,6 +18,7 @@ import {
   setGrip,
 } from "./engine/solver";
 import { createView, type View } from "./engine/view";
+import * as look from "./look";
 import { paintedCells, surfaceCells, toggleCells } from "./selection";
 
 const MODES: Mode[] = ["normal", "xray", "isolate"];
@@ -66,6 +67,8 @@ export class Viewer {
   highlight = $state.raw<ReadonlySet<number>>(new Set());
   layers = $state<Record<string, boolean>>({});
   lang = $state<Lang>(startLang());
+  theme = $state<look.ThemeChoice>(look.startTheme());
+  scene = $state<look.SceneOptions>(look.startScene());
   uiVisible = $state(true);
   tab = $state<Tab>("anatomy");
 
@@ -151,6 +154,8 @@ export class Viewer {
     this.#surfaceOf = surfaceCells(this.meta);
     this.#structureOf = new Map(this.meta.structures.map((s) => [s.cell, s.id]));
     this.layers = Object.fromEntries(this.meta.layers.map((l) => [l.id, true]));
+    this.#applyLook();
+    look.watchSystemTheme(() => this.#applyLook());
     this.setMode("normal");
     this.#applyPose(null, 0, this.meta.poses.stand ? "stand" : null); // relaxed stance; `rest` is the anatomical position
   }
@@ -193,6 +198,20 @@ export class Viewer {
     }
   }
 
+  /** Light, dark or as the system says; remembered. */
+  setTheme(theme: look.ThemeChoice) {
+    this.theme = theme;
+    look.remember({ theme });
+    this.#applyLook();
+  }
+
+  /** Floor and background of the stage; remembered. */
+  setScene(options: Partial<look.SceneOptions>) {
+    Object.assign(this.scene, options);
+    look.remember(options);
+    this.#applyLook();
+  }
+
   // ---- display
 
   setMode(mode: Mode, opacity = this.opacity) {
@@ -221,6 +240,11 @@ export class Viewer {
   setUiVisible(on: boolean) {
     this.uiVisible = on;
     document.documentElement.classList.toggle("bare", !on); // the canvas takes the whole window
+    // Without the interface the picture is the reference one, whatever was chosen; setState can change it.
+    const { theme, ...scene } = on ? { theme: look.startTheme(), ...look.startScene() } : look.REFERENCE;
+    this.theme = theme;
+    Object.assign(this.scene, scene);
+    this.#applyLook();
     this.#view.resize();
   }
 
@@ -422,6 +446,8 @@ export class Viewer {
       view: this.#view.shotView(),
       mode: this.mode,
       opacity: this.opacity,
+      theme: look.resolveTheme(this.theme),
+      scene: { ...this.scene },
       layers: { ...this.layers },
       highlight: ids,
       pose: this.pose,
@@ -451,6 +477,10 @@ export class Viewer {
       this.base = { angles: s.angles, rootTranslation: this.rootTranslation };
     }
     if (s.camera) this.#view.setCamera(s.camera);
+    const { theme, ...scene } = look.stateLook(s); // shown, not remembered
+    if (theme) this.theme = theme;
+    Object.assign(this.scene, scene);
+    this.#applyLook();
     if (s.marks) this.marks = s.marks;
     this.#view.state.dirty = true;
   }
@@ -522,6 +552,13 @@ export class Viewer {
     const angles = tidyAngles(this.#currentAngles());
     this.#applyCustom(angles, rootTranslation);
     this.base = { angles, rootTranslation };
+  }
+
+  // The theme on the page and on the stage, and the scene options.
+  #applyLook() {
+    const theme = look.resolveTheme(this.theme);
+    document.documentElement.dataset.theme = theme;
+    this.#view.setLook({ theme, ...this.scene });
   }
 
   #repaint() {

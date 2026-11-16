@@ -30,7 +30,7 @@
 }
 
 :root {
-  --stage: #e9ebee; /* the scene background (engine/view.ts) */
+  --stage: #e9ebee; /* the scene background (engine/backdrop.ts) */
   --surface: #fff;
   --fill: #f0f2f4; /* quiet controls on the surface */
   --fill-hover: #e4e7eb;
@@ -39,13 +39,23 @@
   --ink: #1c2126;
   --ink-hover: #363d46;
   --ink-2: #4a525c;
-  --ink-3: #68717c;
+  --ink-3: #5f6872;
+  --ink-press: #000;
+  --on-ink: #fff; /* text and marks on ink */
+  --on-ink-2: #c5cad2;
   --accent: #d63026; /* the highlight colour of the palette (engine/palette.ts) */
   --accent-soft: #fcefed;
   --accent-soft-hover: #f9e2df;
+  --on-accent: #fff;
   --panel: 360px;
   --radius: 6px;
   --lift: 0 0 0 1px rgb(28 33 38 / 0.07), 0 1px 2px rgb(28 33 38 / 0.06), 0 4px 12px rgb(28 33 38 / 0.07);
+  --shade: rgb(28 33 38 / 0.3); /* under a knob */
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 6.2 2.4 2.4 4.6-5'/%3E%3C/svg%3E");
+  /* a joint handle keeps its colours in both themes, like the figure it sits on */
+  --handle: #fff;
+  --handle-line: rgb(28 33 38 / 0.6);
+  --handle-dot-line: rgb(28 33 38 / 0.22);
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font:
     400 13px/1.4 "IBM Plex Sans",
@@ -55,6 +65,28 @@
     sans-serif;
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
+}
+/* The same roles in the dark: the stage is the darkest, surfaces lift off it, ink turns light. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --stage: #121416;
+  --surface: #1b1e21;
+  --fill: #24272c;
+  --fill-hover: #2e3238;
+  --line: #353a41;
+  --line-strong: #59616b;
+  --ink: #e6e8eb;
+  --ink-hover: #cdd1d6;
+  --ink-2: #b6bcc4;
+  --ink-3: #959ca6;
+  --ink-press: #fff;
+  --on-ink: #121416;
+  --on-ink-2: #4a525c;
+  --accent-soft: #321a19;
+  --accent-soft-hover: #3d1f1d;
+  --lift: 0 0 0 1px rgb(255 255 255 / 0.07), 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 12px rgb(0 0 0 / 0.3);
+  --shade: rgb(0 0 0 / 0.5);
+  --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23121416' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 6.2 2.4 2.4 4.6-5'/%3E%3C/svg%3E");
 }
 
 *,
@@ -162,13 +194,13 @@ html.bare #view {
 }
 .btn.primary {
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
 }
 .btn.primary:hover {
   background: var(--ink-hover);
 }
 .btn.primary:active {
-  background: #000;
+  background: var(--ink-press);
 }
 
 .icon-btn {
@@ -189,7 +221,7 @@ html.bare #view {
 }
 .icon-btn[aria-pressed="true"] {
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
 }
 
 .link {
@@ -227,7 +259,7 @@ html.bare #view {
 }
 .seg button[aria-pressed="true"] {
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
 }
 
 /* slider: the track is filled between --from and --to (shares of its length) */
@@ -265,20 +297,20 @@ html.bare #view {
   height: var(--thumb);
   margin-top: -5px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--surface);
   box-shadow:
     0 0 0 1.5px var(--ink),
-    0 1px 3px rgb(28 33 38 / 0.3);
+    0 1px 3px var(--shade);
 }
 .range::-moz-range-thumb {
   width: var(--thumb);
   height: var(--thumb);
   border: 0;
   border-radius: 50%;
-  background: #fff;
+  background: var(--surface);
   box-shadow:
     0 0 0 1.5px var(--ink),
-    0 1px 3px rgb(28 33 38 / 0.3);
+    0 1px 3px var(--shade);
 }
 .range:hover::-webkit-slider-thumb,
 .range:active::-webkit-slider-thumb {
@@ -307,7 +339,7 @@ html.bare #view {
   height: 16px;
   margin: 0;
   border-radius: 4px;
-  background: #fff center / 12px no-repeat;
+  background: var(--surface) center / 12px no-repeat;
   box-shadow: inset 0 0 0 1.5px var(--line-strong);
   cursor: pointer;
 }
@@ -316,7 +348,7 @@ html.bare #view {
 }
 .check:checked {
   background-color: var(--ink);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 6.2 2.4 2.4 4.6-5'/%3E%3C/svg%3E");
+  background-image: var(--tick);
   box-shadow: none;
 }
 
@@ -339,8 +371,8 @@ html.bare #view {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px rgb(28 33 38 / 0.3);
+  background: var(--surface);
+  box-shadow: 0 1px 2px var(--shade);
 }
 .switch:hover {
   background: var(--ink-3);
@@ -406,10 +438,11 @@ html.bare #view {
 .side[aria-pressed="true"] {
   background: var(--ink);
   box-shadow: none;
-  color: #fff;
+  color: var(--on-ink);
 }
 .side.lit {
   background: var(--accent);
+  color: var(--on-accent);
 }
 
 /* ---- over the figure */
@@ -511,7 +544,7 @@ html.bare #view {
   padding: 0 6px;
   border-radius: 9px;
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   font-size: 11px;
   line-height: 18px;
 }
@@ -539,24 +572,66 @@ html.bare #view {
 .popover .option:hover {
   background: var(--fill);
 }
+/* a choice per line: its name, then what there is to choose from */
+.popover .setting {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  height: 36px;
+  padding: 0 4px 0 10px;
+  white-space: nowrap;
+}
+.toolbar .popover .seg {
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--fill);
+}
+.toolbar .popover .seg button {
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+}
 .toolbar .reset {
   flex: none;
   margin-left: auto;
 }
-@container (max-width: 600px) {
+@container (max-width: 710px) {
   .toolbar .reset {
     padding: 0 11px;
   }
   .toolbar .reset .label {
     display: none;
   }
-}
-@container (max-width: 430px) {
-  .toolbar .seg button {
-    padding: 0 9px;
+  /* the scene menu would run under the panel: it opens from the right edge of the stage instead */
+  .toolbar .menu.scene {
+    position: static;
   }
+  .toolbar .menu.scene .popover {
+    top: 48px;
+    left: auto;
+    right: 0;
+  }
+}
+@container (max-width: 560px) {
+  .toolbar .menu .lucide-chevron-down {
+    display: none;
+  }
+}
+@container (max-width: 515px) {
   .toolbar .menu .label {
     display: none;
+  }
+}
+@container (max-width: 430px) {
+  .toolbar {
+    gap: 6px;
+  }
+  .toolbar .seg button {
+    padding: 0 7px;
+  }
+  .toolbar .menu .bar-button {
+    padding: 0 9px;
   }
 }
 
@@ -593,13 +668,13 @@ html.bare #view {
   height: 32px;
   border-radius: 50%;
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
 }
 .transport .play:hover {
   background: var(--ink-hover);
 }
 .transport .play:active {
-  background: #000;
+  background: var(--ink-press);
 }
 .transport .clip-name {
   margin: 0 2px;
@@ -654,14 +729,14 @@ html.bare #view {
 }
 .handle .rim,
 .joint-glyph .rim {
-  fill: #fff;
-  stroke: rgb(28 33 38 / 0.6);
+  fill: var(--handle);
+  stroke: var(--handle-line);
   stroke-width: 1;
 }
 .handle .dot,
 .joint-glyph .dot {
   fill: var(--c);
-  stroke: rgb(28 33 38 / 0.22);
+  stroke: var(--handle-dot-line);
   stroke-width: 0.75;
 }
 /* stays in place and only turns: a ring */
@@ -672,7 +747,7 @@ html.bare #view {
 .handle.pivot .dot,
 .joint-glyph.pivot .dot {
   r: 4.25px;
-  fill: #fff;
+  fill: var(--handle);
   stroke: var(--c);
   stroke-width: 3;
 }
@@ -690,15 +765,15 @@ html.bare #view {
   fill: none;
   stroke: var(--ink);
   stroke-width: 2;
-  filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff);
+  filter: drop-shadow(0 0 1px var(--on-ink)) drop-shadow(0 0 1px var(--on-ink));
 }
 .overlay .mark .index {
   fill: var(--ink);
-  stroke: #fff;
+  stroke: var(--on-ink);
   stroke-width: 1.5;
 }
 .overlay .mark text {
-  fill: #fff;
+  fill: var(--on-ink);
   font-size: 11px;
   font-weight: 600;
   text-anchor: middle;
@@ -721,7 +796,7 @@ html.bare #view {
 .tag.selected {
   background: var(--ink);
   box-shadow: none;
-  color: #fff;
+  color: var(--on-ink);
 }
 
 /* ---- panel */
@@ -761,6 +836,31 @@ html.bare #view {
   padding: 0 8px;
   font-size: 11px;
   font-weight: 600;
+}
+/* the theme: a button beside the language, which opens the three to choose from */
+.panel-head .menu {
+  position: relative;
+  margin-left: auto;
+}
+.panel-head .menu > .icon-btn {
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--ink-2);
+}
+.panel-head .menu > .icon-btn:hover,
+.panel-head .menu > .icon-btn[aria-expanded="true"] {
+  background: var(--fill-hover);
+  color: var(--ink);
+}
+.panel-head .popover {
+  top: calc(100% + 6px);
+  left: auto;
+  right: 0;
+  min-width: 148px;
+}
+.panel-head .popover .choice {
+  width: 100%;
+  min-height: 32px;
 }
 
 .tabs {
@@ -1090,7 +1190,7 @@ section:not(.loose) > .group {
 }
 .choice[aria-pressed="true"] {
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   font-weight: 500;
 }
 .choice .meta {
@@ -1100,7 +1200,7 @@ section:not(.loose) > .group {
   font-weight: 400;
 }
 .choice[aria-pressed="true"] .meta {
-  color: #c5cad2;
+  color: var(--on-ink-2);
 }
 .choices + .hint {
   margin-top: 14px;
@@ -1282,7 +1382,7 @@ textarea.code {
   width: 18px;
   border-radius: 50%;
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   font-size: 11px;
   font-weight: 600;
   line-height: 18px;

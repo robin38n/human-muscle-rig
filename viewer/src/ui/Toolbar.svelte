@@ -6,6 +6,7 @@
   import { layerName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import Range from "./Range.svelte";
+  import SceneMenu from "./SceneMenu.svelte";
 
   let { viewer }: { viewer: Viewer } = $props();
   const MODES: Mode[] = ["normal", "xray", "isolate"];
@@ -92,6 +93,7 @@
       </div>
     {/if}
   </div>
+  <SceneMenu {viewer} />
   <button class="bar-button float reset" title={t(lang, "resetView")} onclick={() => viewer.resetView()}>
     <RotateCcw size={16} strokeWidth={1.75} />
     <span class="label">{t(lang, "resetView")}</span>
