@@ -82,3 +82,9 @@ shots:
   - {name: wall_sit_side, pose: wall_sit, view: [90, 5], highlight: {groups: [quads, glutes]}}
   - {name: wall_sit_q, pose: wall_sit, view: [35, 10]}
   - {name: glute_bridge_side, pose: glute_bridge, view: [90, 8], highlight: {groups: [glutes, hamstrings]}}
+  # ---- freestanding handstand push-up: top, halfway down and bottom a little from the chest side, where the
+  #      triceps face; from behind in x-ray, because from there the trunk hides them
+  - {name: handstand_push_up_top_side, clip: handstand_push_up, time: 0.2, view: [75, 5], highlight: {groups: [triceps]}}
+  - {name: handstand_push_up_half_side, clip: handstand_push_up, time: 1.4, view: [75, 5], highlight: {groups: [triceps]}}
+  - {name: handstand_push_up_bottom_side, clip: handstand_push_up, time: 2.55, view: [75, 5], highlight: {groups: [triceps]}}
+  - {name: handstand_push_up_bottom_back_q, clip: handstand_push_up, time: 2.55, view: [120, 20], mode: xray, highlight: {groups: [triceps]}}

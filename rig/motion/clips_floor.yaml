@@ -10,3 +10,12 @@ clips:
       - [2.0, push_up_bottom]
       - [2.3, push_up_bottom]
       - [3.3, push_up_top]
+  handstand_push_up:                # freestanding: the palms stay where they are, nothing else holds the figure
+    loop: true
+    check_at: [1.4, 2.5, 3.5]
+    keys:
+      - [0.0, handstand_push_up_top, {hold: {flat_palm: pin}}]
+      - [0.4, handstand_push_up_top]
+      - [2.4, handstand_push_up_bottom]
+      - [2.7, handstand_push_up_bottom]
+      - [4.2, handstand_push_up_top]

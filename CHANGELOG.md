@@ -28,6 +28,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 - Holds solved at runtime: `viewer/src/engine/holds.ts` places a figure by its holds as the pipeline does (root translation and turn, pins, region anchors), held to the pipeline's placement of every held pose and clip frame by a test (`build/verify/holds.json`). In the viewer's Joints tab an own pose taken over from a held pose or clip frame keeps its holds while its joints move, until "Let go"; the debug state keeps them, and "Copy angles" writes them with their `setup`.
 - Poses `overhead_elbows_bent` and `overhead_triceps_stretch`, with the arms overhead and the elbows bent, in the verification shots; how far such positions hold in a clip is measured in `docs/DESIGN.md` §9.
 - Contacts on the knee, the back and a wall: anchors `knee`, `heel` (with `ball` a flat foot), `toes`, `upper_back` and `back`, `within` for an anchor whose tissue near its point rests on a plane, the setup `wall`, and the poses `half_kneeling_stretch` (stretches rectus femoris of the back leg), `wall_sit` and `glute_bridge`, in the verification shots.
+- The clip `handstand_push_up`: freestanding on pinned flat palms, the body leaning forward as it lowers, the elbows kept in, the centre of mass over the palms in every frame; in the verification shots.
 - Design document, licence verification record and integration notes.
 
 ### Changed

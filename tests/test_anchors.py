@@ -463,3 +463,46 @@ def test_the_palms_lie_flat_in_the_floor_poses_and_in_every_frame_of_the_push_up
         assert max(palms_off_the_floor(sk, q, meta["poses"][name]["rootTranslation"])) < 3, name
     rotations, root = verify.glb_clips(DIST / "human-muscle-rig.glb")["push_up"]
     assert max(max(palms_off_the_floor(sk, q, t)) for q, t in zip(rotations, root)) < 3
+
+
+def filled_body(spacing=0.008):
+    """The rest body of the shipped GLB filled on a lattice, each cell bound like its nearest vertex.
+
+    Points (n, 3), joints and weights (n, 4): enough for the centre of mass of a posed figure of uniform density.
+    """
+    from scipy import ndimage
+    from scipy.spatial import cKDTree
+
+    from pipeline import voxel
+
+    gltf, accessor = verify.read_glb(DIST / "human-muscle-rig.glb")
+    V, J, W, F = [], [], [], []
+    for primitive in gltf["meshes"][0]["primitives"]:
+        attributes = primitive["attributes"]
+        F.append(accessor(primitive["indices"]).reshape(-1, 3).astype(np.int64) + sum(len(v) for v in V))
+        V.append(accessor(attributes["POSITION"]).astype(np.float64))
+        J.append(accessor(attributes["JOINTS_0"]).astype(np.int64))
+        W.append(accessor(attributes["WEIGHTS_0"]).astype(np.float64))
+    V, J, W, F = np.concatenate(V), np.concatenate(J), np.concatenate(W), np.concatenate(F)
+    grid = voxel.Grid.around(V.min(0), V.max(0), spacing, pad=2)
+    cells = grid.world(np.argwhere(ndimage.binary_fill_holes(voxel.voxelize(V, F, grid))))
+    nearest = cKDTree(V).query(cells)[1]
+    return cells, J[nearest], W[nearest]
+
+
+@built
+def test_the_handstand_push_up_keeps_the_palms_flat_and_the_weight_over_them(shipped):
+    meta, sk = shipped
+    rotations, root = verify.glb_clips(DIST / "human-muscle-rig.glb")["handstand_push_up"]
+    cells, joints, weights = filled_body()
+    palm = meta["anchors"]["flat_palm_r"], meta["anchors"]["flat_palm_l"]
+    fingers = []
+    for q, t in zip(rotations, root):
+        assert max(palms_off_the_floor(sk, q, t)) < 3
+        world = pose.world_matrices(sk, q, t)
+        on = [world[sk.index(a["joint"]), :3, :3] @ a["offset"] + world[sk.index(a["joint"]), :3, 3] for a in palm]
+        centre = pose.skin(cells, joints, weights, pose.skin_matrices(sk, world)).mean(0)
+        assert np.linalg.norm((centre - np.mean(on, axis=0))[[0, 2]]) < 0.03  # nothing else holds the figure
+        reach = world[sk.index("fingers_01_r"), :3, 3] - world[sk.index("hand_r"), :3, 3]
+        fingers.append(np.degrees(np.arctan2(reach[0], reach[2])))
+    assert np.ptp(np.unwrap(fingers, period=360)) < 6  # the hands do not turn on the floor
