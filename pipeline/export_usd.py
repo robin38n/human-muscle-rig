@@ -185,3 +185,58 @@ def write(path, m, clips, info, rest_frame=True):
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return os.path.getsize(path), starts
+
+
+def write_static(path, name, meshes, srgb, info):
+    """Write static meshes as a USDZ: /Setup (Xform, default prim) with one Mesh per mesh, all of one plain colour.
+
+    meshes: [{"name", "at" (its translation), "V", "F", "N"}]; srgb: the colour, 0-255.
+    """
+    work = tempfile.mkdtemp(prefix="usd-")
+    try:
+        export = os.path.join(work, "setup.usdc")
+        stage = Usd.Stage.CreateNew(export)
+        UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.y)
+        UsdGeom.SetStageMetersPerUnit(stage, 1.0)
+        stage.GetRootLayer().customLayerData = {
+            "name": f"{info['name']} setup {name}",
+            "version": info["version"],
+            "license": info["license"],
+            "copyright": info["copyright"],
+            "attribution": info["attribution"],
+        }
+        stage.GetRootLayer().comment = f"{info['copyright']}. {info['attribution']}"
+        root = UsdGeom.Xform.Define(stage, "/Setup")
+        stage.SetDefaultPrim(root.GetPrim())
+        Usd.ModelAPI(root.GetPrim()).SetKind("component")
+
+        base = "/Setup/Materials/Prop"
+        material = UsdShade.Material.Define(stage, base)
+        surface = UsdShade.Shader.Define(stage, f"{base}/Surface")
+        surface.CreateIdAttr("UsdPreviewSurface")
+        surface.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*export_glb.linear(srgb)))
+        surface.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.8)
+        surface.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(0.0)
+        material.CreateSurfaceOutput().ConnectToSource(surface.ConnectableAPI(), "surface")
+
+        for item in meshes:
+            mesh = UsdGeom.Mesh.Define(stage, f"/Setup/{item['name']}")
+            mesh.AddTranslateOp().Set(Gf.Vec3d(*(float(v) for v in item["at"])))
+            mesh.CreatePointsAttr(_vec3(item["V"]))
+            mesh.CreateFaceVertexCountsAttr(Vt.IntArray.FromNumpy(np.full(len(item["F"]), 3, np.int32)))
+            mesh.CreateFaceVertexIndicesAttr(Vt.IntArray.FromNumpy(item["F"].astype(np.int32).reshape(-1)))
+            mesh.CreateNormalsAttr(_vec3(item["N"]))
+            mesh.SetNormalsInterpolation(UsdGeom.Tokens.vertex)
+            mesh.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
+            mesh.CreateDoubleSidedAttr(False)
+            mesh.CreateExtentAttr(_vec3(np.stack([item["V"].min(0), item["V"].max(0)])))
+            UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(material)
+
+        stage.GetRootLayer().Save()
+        packed = os.path.join(work, "setup.usdz")
+        if not UsdUtils.CreateNewARKitUsdzPackage(Sdf.AssetPath(export), packed):
+            raise RuntimeError("USDZ packaging failed")
+        _repack(packed, path)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return os.path.getsize(path)

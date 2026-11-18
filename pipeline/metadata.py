@@ -6,7 +6,7 @@ import re
 import jsonschema
 import numpy as np
 
-from . import anchors, bp3d, catalog, export_glb, export_usd, limits, model, pose
+from . import anchors, bp3d, catalog, export_glb, export_usd, limits, model, pose, props
 from .paths import ROOT
 
 SIDE = {"r": "right", "l": "left", "m": "midline"}
@@ -149,7 +149,8 @@ def build(m, clips, starts, info, motion):
         ],
         "poses": poses,
         "setups": {
-            name: {"props": [prop.describe() for prop in setup.values()]} for name, setup in motion.setups.items()
+            name: {"files": props.files(name), "props": [prop.describe() for prop in setup.values()]}
+            for name, setup in motion.setups.items()
         },
         "anchors": anchors.describe(sk, motion.anchors),
     }

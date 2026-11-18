@@ -6,7 +6,7 @@ import subprocess
 
 import numpy as np
 
-from . import anchors, export_glb, export_usd, fixtures, metadata, model, pose
+from . import anchors, export_glb, export_usd, fixtures, metadata, model, pose, props
 from .paths import DIST, ROOT
 
 NAME = "human-muscle-rig"
@@ -89,6 +89,17 @@ def write_clip_files(m, clips, meta):
         export_usd.write(str(DIST / clip_file(clip["name"])), carrier, [clip], meta, rest_frame=False)
 
 
+def write_setup_files(motion, meta):
+    """A GLB and a USDZ of the props of every setup: static meshes in the figure's world, in the prop colour."""
+    (DIST / "setups").mkdir(exist_ok=True)
+    color = props.color()
+    for name, setup in motion.setups.items():
+        meshes = props.static_meshes(setup)
+        files = props.files(name)
+        export_glb.write_static(DIST / files["glb"], name, meshes, color, meta)
+        export_usd.write_static(str(DIST / files["usdz"]), name, meshes, color, meta)
+
+
 def clip_file(name):
     return f"clips/{name}.usdz"
 
@@ -103,6 +114,7 @@ def run(log=print):
     usdz_bytes, starts = export_usd.write(str(DIST / meta["files"]["usdz"]), m, clips, meta)
     compress(DIST / meta["files"]["glb"], DIST / meta["files"]["glbMeshopt"])
     write_clip_files(m, clips, meta)
+    write_setup_files(motion, meta)
     (DIST / meta["files"]["palette"]).write_bytes(export_glb.palette_png(model.palette_image()))
     metadata.write(DIST / f"{NAME}.json", metadata.build(m, clips, starts, meta, motion))
     shutil.copy(ROOT / "NOTICE.md", DIST / "NOTICE.md")

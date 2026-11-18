@@ -86,11 +86,21 @@ def _reference():
     return json.load(open(BUILD / "verify" / "reference.json"))
 
 
+def setup_paths(kind):
+    """Paths of the setup files of one kind (glb or usdz), by setup name."""
+    return {name: DIST / setup["files"][kind] for name, setup in _metadata()["setups"].items()}
+
+
 def check_gltf_validator():
-    result = subprocess.run(
-        ["node", "tools/validate-gltf.mjs", str(DIST / f"{NAME}.glb")], cwd=ROOT, capture_output=True, text=True
-    )
-    return result.returncode == 0, result.stdout.strip().splitlines()[0] if result.stdout else result.stderr.strip()
+    """The validator on the figure and on every setup file; the detail is the figure's line."""
+    paths = [DIST / f"{NAME}.glb", *setup_paths("glb").values()]
+    results = [
+        subprocess.run(["node", "tools/validate-gltf.mjs", str(path)], cwd=ROOT, capture_output=True, text=True)
+        for path in paths
+    ]
+    bad = [str(p.relative_to(DIST)) for p, r in zip(paths, results) if r.returncode != 0]
+    first = results[0].stdout.strip().splitlines()[0] if results[0].stdout else results[0].stderr.strip()
+    return not bad, f"{first}; {len(paths) - 1} setups" + (f"; failed: {', '.join(bad)}" if bad else "")
 
 
 def check_glb_structure():
@@ -160,10 +170,45 @@ def check_usd_checker():
     tool = shutil.which("usdchecker")
     if not tool:
         return None, "usdchecker not installed (macOS only)"
-    result = subprocess.run([tool, "--arkit", str(DIST / f"{NAME}.usdz")], capture_output=True, text=True)
-    return result.returncode == 0 and "Success" in result.stdout, (result.stdout + result.stderr).strip().splitlines()[
-        -1
-    ]
+    paths = [DIST / f"{NAME}.usdz", *setup_paths("usdz").values()]
+    results = [subprocess.run([tool, "--arkit", str(path)], capture_output=True, text=True) for path in paths]
+    bad = [str(p.relative_to(DIST)) for p, r in zip(paths, results) if r.returncode != 0 or "Success" not in r.stdout]
+    last = (results[0].stdout + results[0].stderr).strip().splitlines()[-1]
+    return not bad, f"{last} {len(paths) - 1} setups" + (f"; failed: {', '.join(bad)}" if bad else "")
+
+
+def check_setup_files():
+    """Every setup file holds the props of the metadata, each at its place and of its size, in both formats."""
+    from pxr import Usd, UsdGeom
+
+    meta = _metadata()
+    problems, tolerance = [], 1e-6
+    for name, setup in meta["setups"].items():
+        gltf, accessor = read_glb(DIST / setup["files"]["glb"])
+        nodes = {n["name"]: n for n in gltf["nodes"]}
+        stage = Usd.Stage.Open(str(DIST / setup["files"]["usdz"]))
+        for spec in setup["props"]:
+            prop = props.load({name: {"props": [spec]}})[name][spec["id"]]
+            low, high = np.array(prop.at) - prop.half, np.array(prop.at) + prop.half
+            node = nodes.get(spec["id"])
+            if node is None or "mesh" not in node:
+                problems.append(f"{name}: {spec['id']} missing in the GLB")
+            else:
+                V = accessor(gltf["meshes"][node["mesh"]]["primitives"][0]["attributes"]["POSITION"])
+                at = np.array(node["translation"])
+                if abs(at + V.min(0) - low).max() > tolerance or abs(at + V.max(0) - high).max() > tolerance:
+                    problems.append(f"{name}: {spec['id']} is not where the metadata puts it in the GLB")
+            prim = stage.GetPrimAtPath(f"/Setup/{spec['id']}")
+            if not prim:
+                problems.append(f"{name}: {spec['id']} missing in the USDZ")
+                continue
+            box = UsdGeom.Imageable(prim).ComputeWorldBound(0, "default").ComputeAlignedRange()
+            if (
+                abs(np.array(box.GetMin()) - low).max() > tolerance
+                or abs(np.array(box.GetMax()) - high).max() > tolerance
+            ):
+                problems.append(f"{name}: {spec['id']} is not where the metadata puts it in the USDZ")
+    return not problems, "; ".join(problems) or f"{len(meta['setups'])} setups, each prop at its place in both files"
 
 
 def check_usd_skinning():
@@ -603,6 +648,7 @@ def run(m=None, clips=None, log=print, blender=True):
         ("budgets", check_budgets),
         ("usdchecker --arkit", check_usd_checker),
         ("OpenUSD skinning", check_usd_skinning),
+        ("setup files", check_setup_files),
         (
             "Blender import skinning",
             check_blender_import if blender else lambda: (None, "skipped: Blender checks run with --blender"),

@@ -4,7 +4,7 @@ import zipfile
 import numpy as np
 from pxr import Usd, UsdGeom, UsdSkel
 
-from pipeline import export_glb, export_usd, verify
+from pipeline import export_glb, export_usd, props, verify
 from tests.shapes import INFO, tiny_clip, tiny_model
 
 
@@ -81,3 +81,41 @@ def test_usdz_package_is_aligned_uncompressed_and_reproducible(tmp_path):
             name_len, extra_len = struct.unpack_from("<HH", data, entry.header_offset + 26)
             assert (entry.header_offset + 30 + name_len + extra_len) % 64 == 0
             assert entry.date_time == (1980, 1, 1, 0, 0, 0)
+
+
+def _setup_meshes():
+    bar = props.Prop("bar", "cylinder", (0.0, 2.0, 0.1), axis="x", radius=0.02, length=1.0)
+    box = props.Prop("box", "box", (0.5, 0.25, 0.0), size=(0.4, 0.5, 0.6))
+    return props.static_meshes({"bar": bar, "box": box}), (bar, box)
+
+
+def test_setup_glb_has_a_node_for_each_prop_in_the_prop_colour(tmp_path):
+    meshes, (bar, box) = _setup_meshes()
+    path = tmp_path / "rack.glb"
+    export_glb.write_static(path, "rack", meshes, (72, 76, 84), INFO)
+    gltf, accessor = verify.read_glb(path)
+    assert [n["name"] for n in gltf["nodes"]] == ["rack", "bar", "box"] and gltf["nodes"][0]["children"] == [1, 2]
+    assert gltf["nodes"][1]["translation"] == list(bar.at) and gltf["nodes"][2]["translation"] == list(box.at)
+    positions = accessor(gltf["meshes"][0]["primitives"][0]["attributes"]["POSITION"])
+    assert np.allclose(positions.max(0) - positions.min(0), 2 * bar.half)
+    color = gltf["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"]
+    assert np.allclose(color, [*export_glb.linear((72, 76, 84)), 1.0], atol=1e-6)
+    assert 0.05 < color[0] < 0.07  # sRGB 72 is about 0.065 in linear light
+    assert "BodyParts3D" in gltf["asset"]["extras"]["attribution"]
+    export_glb.write_static(tmp_path / "again.glb", "rack", meshes, (72, 76, 84), INFO)
+    assert path.read_bytes() == (tmp_path / "again.glb").read_bytes()
+
+
+def test_setup_usdz_has_a_mesh_for_each_prop_and_is_reproducible(tmp_path):
+    meshes, (bar, box) = _setup_meshes()
+    for name in ("a.usdz", "b.usdz"):
+        export_usd.write_static(str(tmp_path / name), "rack", meshes, (72, 76, 84), INFO)
+    assert (tmp_path / "a.usdz").read_bytes() == (tmp_path / "b.usdz").read_bytes()
+    stage = Usd.Stage.Open(str(tmp_path / "a.usdz"))
+    assert UsdGeom.GetStageUpAxis(stage) == "Y" and stage.GetDefaultPrim().GetPath() == "/Setup"
+    for prop in (bar, box):
+        box_of = UsdGeom.Imageable(stage.GetPrimAtPath(f"/Setup/{prop.id}")).ComputeWorldBound(0, "default")
+        low, high = box_of.ComputeAlignedRange().GetMin(), box_of.ComputeAlignedRange().GetMax()
+        assert np.allclose(low, np.array(prop.at) - prop.half) and np.allclose(high, np.array(prop.at) + prop.half)
+    with zipfile.ZipFile(tmp_path / "a.usdz") as archive:
+        assert all(e.compress_type == zipfile.ZIP_STORED for e in archive.infolist())

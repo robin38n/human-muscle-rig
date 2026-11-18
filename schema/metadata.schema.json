@@ -117,12 +117,17 @@
       }
     },
     "setups": {
-      "description": "Equipment, by name: props that a runtime draws itself, in the figure's world (metres, +Y up, the floor at y = 0). They are not in the GLB or USDZ. A figure that is moved takes its props along.",
+      "description": "Equipment, by name: props in the figure's world (metres, +Y up, the floor at y = 0). Each setup is a file of its own, static meshes in the prop colour, in the same world as the figure: load it beside the figure instead of drawing the props. A figure that is moved takes its props along.",
       "type": "object",
       "propertyNames": {"$ref": "#/$defs/id"},
       "additionalProperties": {
-        "type": "object", "additionalProperties": false, "required": ["props"],
-        "properties": {"props": {"type": "array", "items": {"$ref": "#/$defs/prop"}}}
+        "type": "object", "additionalProperties": false, "required": ["files", "props"],
+        "properties": {
+          "files": {"description": "Paths relative to this file: the props as GLB and as USDZ. A node or prim for each prop is named by its id and sits at the prop's `at`.",
+                    "type": "object", "additionalProperties": false, "required": ["glb", "usdz"],
+                    "properties": {"glb": {"type": "string"}, "usdz": {"type": "string"}}},
+          "props": {"type": "array", "items": {"$ref": "#/$defs/prop"}}
+        }
       }
     },
     "anchors": {

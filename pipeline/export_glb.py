@@ -159,6 +159,11 @@ def write(path, m, clips, info):
     }
     if not animations:
         del gltf["animations"]
+    return _save(path, gltf, buf)
+
+
+def _save(path, gltf, buf):
+    """Write the JSON and the binary buffer as one GLB; returns its size."""
     while len(buf.data) % 4:
         buf.data.append(0)
     gltf["buffers"][0]["byteLength"] = len(buf.data)
@@ -169,3 +174,55 @@ def write(path, m, clips, info):
         f.write(struct.pack("<I4s", len(text), b"JSON") + text)
         f.write(struct.pack("<I4s", len(buf.data), b"BIN\x00") + bytes(buf.data))
     return len(text) + len(buf.data) + 28
+
+
+def linear(srgb):
+    """Linear 0-1 values of sRGB colour components given as 0-255."""
+    c = np.asarray(srgb, float) / 255
+    return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+
+
+def write_static(path, name, meshes, srgb, info):
+    """Write static meshes as a GLB: a node `name` holding one node per mesh, all of one plain colour.
+
+    meshes: [{"name", "at" (translation of its node), "V", "F", "N"}]; srgb: the colour, 0-255.
+    """
+    buf = _Buffer()
+    nodes = [{"name": name, **({"children": list(range(1, len(meshes) + 1))} if meshes else {})}]
+    gltf_meshes = []
+    for i, mesh in enumerate(meshes):
+        attributes = {
+            "POSITION": buf.accessor(mesh["V"].astype("<f4"), FLOAT, "VEC3", ARRAY_BUFFER, bounds=True),
+            "NORMAL": buf.accessor(mesh["N"].astype("<f4"), FLOAT, "VEC3", ARRAY_BUFFER),
+        }
+        indices = buf.accessor(mesh["F"].astype("<u4").reshape(-1), UINT, "SCALAR", ELEMENT_ARRAY_BUFFER)
+        gltf_meshes.append(
+            {"name": mesh["name"], "primitives": [{"attributes": attributes, "indices": indices, "material": 0}]}
+        )
+        nodes.append({"name": mesh["name"], "mesh": i, "translation": [float(v) for v in mesh["at"]]})
+    gltf = {
+        "asset": {
+            "version": "2.0",
+            "generator": f"{info['name']} pipeline",
+            "copyright": info["copyright"],
+            "extras": {"license": info["license"], "attribution": info["attribution"], "version": info["version"]},
+        },
+        "scene": 0,
+        "scenes": [{"name": name, "nodes": [0]}],
+        "nodes": nodes,
+        "meshes": gltf_meshes,
+        "materials": [
+            {
+                "name": "prop",
+                "pbrMetallicRoughness": {
+                    "baseColorFactor": [*(round(float(v), 6) for v in linear(srgb)), 1.0],
+                    "metallicFactor": 0.0,
+                    "roughnessFactor": 0.8,
+                },
+            }
+        ],
+        "bufferViews": buf.views,
+        "accessors": buf.accessors,
+        "buffers": [{"byteLength": 0}],
+    }
+    return _save(path, gltf, buf)

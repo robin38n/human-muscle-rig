@@ -1,13 +1,18 @@
 """Equipment: named setups of simple props in the world the figure stands in.
 
 A prop is a box, or a cylinder along one of the model axes. Positions are in metres, y up, the floor at
-y = 0. None of this is in the GLB or USDZ: the metadata lists the setups and every runtime draws them itself.
+y = 0. The figure's GLB and USDZ do not hold them: each setup is a small file of its own (dist/setups/), and the
+metadata lists the props and names the files.
 """
 
 from dataclasses import dataclass
 from typing import NamedTuple
 
 import numpy as np
+import yaml
+
+from . import meshops
+from .paths import RIG
 
 FLOOR = "floor"  # held like a prop and there in every setup: the plane y = 0
 AXES = "xyz"
@@ -153,6 +158,26 @@ def _cylinder(radius, length, segments):
     cap_low = np.stack([np.full(segments, 3 * segments), 2 * segments + n, 2 * segments + k], 1)
     cap_high = np.stack([np.full(segments, 4 * segments + 1), 3 * segments + 1 + k, 3 * segments + 1 + n], 1)
     return V, np.concatenate([side, cap_low, cap_high])
+
+
+def files(setup):
+    """Paths in dist/ of the files of a setup."""
+    return {"glb": f"setups/{setup}.glb", "usdz": f"setups/{setup}.usdz"}
+
+
+def color():
+    """The colour props are drawn in (sRGB, 0-255), as in the reference renders."""
+    return tuple(yaml.safe_load(open(RIG / "shots.yaml", encoding="utf-8"))["prop_color"])
+
+
+def static_meshes(setup):
+    """The props of a setup, {id: Prop}, for the setup files: each as a mesh about its own centre, with normals."""
+    out = []
+    for prop in setup.values():
+        V, F = prop.mesh()
+        V = V - np.array(prop.at)  # a prop sits where its `at` says: a node translation in the files
+        out.append({"name": prop.id, "at": prop.at, "V": V, "F": F, "N": meshops.vertex_normals(V, F)})
+    return out
 
 
 def floor():

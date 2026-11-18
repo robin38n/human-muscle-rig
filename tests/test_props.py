@@ -95,6 +95,19 @@ def test_a_prop_that_is_not_a_box_or_a_cylinder_with_a_size_is_an_error(prop, pr
 def test_props_are_listed_in_the_form_the_metadata_schema_asks_for():
     schema = json.load(open(ROOT / "schema" / "metadata.schema.json", encoding="utf-8"))
     setups = {**schema["properties"]["setups"], "$defs": schema["$defs"]}
-    jsonschema.validate({"rack": {"props": [BAR.describe(), POST.describe(), BOX.describe()]}}, setups)
+    listed = {"files": props.files("rack"), "props": [BAR.describe(), POST.describe(), BOX.describe()]}
+    jsonschema.validate({"rack": listed}, setups)
     with pytest.raises(jsonschema.ValidationError):
-        jsonschema.validate({"rack": {"props": [{**BOX.describe(), "radius": 1.0}]}}, setups)
+        jsonschema.validate({"rack": {**listed, "props": [{**BOX.describe(), "radius": 1.0}]}}, setups)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({"rack": {"props": listed["props"]}}, setups)  # without files
+
+
+def test_static_meshes_sit_about_their_own_centre_with_unit_normals():
+    meshes = props.static_meshes({"bar": BAR, "box": BOX})
+    assert [m["name"] for m in meshes] == ["bar", "box"] and meshes[0]["at"] == BAR.at
+    for mesh, prop in zip(meshes, (BAR, BOX)):
+        assert np.allclose(mesh["V"].max(0) - mesh["V"].min(0), 2 * prop.half)
+        assert np.allclose(mesh["V"].min(0) + mesh["V"].max(0), 0)
+        assert np.allclose(np.linalg.norm(mesh["N"], axis=1), 1)
+        assert (np.einsum("ij,ij->i", mesh["N"], mesh["V"]) > -1e-9).all()  # a convex prop: normals point away
