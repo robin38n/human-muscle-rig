@@ -129,4 +129,5 @@ def run(log=print):
     log(f"glb {glb_bytes / 1e6:.2f} MB, meshopt glb {small / 1e6:.2f} MB, usdz {usdz_bytes / 1e6:.2f} MB")
     out = fixtures.write(m, clips)
     stretch.write_fixture(out / "stretch.json", m.skeleton, stretch.listed(m.skeleton, data["structures"]), motion)
+    fixtures.write_holds(out / "holds.json", m, motion, clips)
     return m

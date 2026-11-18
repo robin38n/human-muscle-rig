@@ -1,0 +1,150 @@
+import { existsSync, readFileSync } from "node:fs";
+import * as THREE from "three";
+import { describe, expect, it } from "vitest";
+import { type Skin, type Target, Holds, lstsq, pinvSym, toTarget, turned } from "./holds";
+import type { Hold, HoldTarget, Meta, Quat, Vec3 } from "./meta";
+import { Rig, fromRotations } from "./rig";
+
+// The built model and the pipeline's placements (run the pipeline first); those tests skip without them.
+const read = (file: string) => {
+  const url = new URL(file, import.meta.url);
+  return existsSync(url) ? JSON.parse(readFileSync(url, "utf8")) : null;
+};
+const meta: Meta | null = read("../../../dist/human-muscle-rig.json");
+interface Placed {
+  rotations: Quat[];
+  lift: number;
+  hold: Hold;
+  turn: Quat;
+  rootTranslation: Vec3;
+}
+interface PlacedClip {
+  fps: number;
+  holds: { time: number; hold: Hold }[];
+  lift: number[];
+  rotations: Quat[][];
+  turns: Quat[];
+  rootTranslation: Vec3[];
+}
+const reference: {
+  jointNames: string[];
+  poses: Record<string, Placed>;
+  clips: Record<string, PlacedClip>;
+  surfaces: Record<string, Skin>;
+} | null = read("../../../build/verify/holds.json");
+
+const METRES = 1e-4;
+const DEGREES = 0.01;
+const quats = (rotations: Quat[]) => rotations.map((q) => new THREE.Quaternion(...q).normalize());
+const degrees = (a: THREE.Quaternion, b: THREE.Quaternion) => THREE.MathUtils.radToDeg(a.angleTo(b));
+const plane = (y: number): HoldTarget => ({ kind: "plane", prop: "floor", point: [0, y, 0], normal: [0, 1, 0] });
+const metres = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+describe("algebra", () => {
+  it("drops the directions a symmetric matrix does not fix", () => {
+    const n = new THREE.Vector3(0.6, 0.8, 0);
+    const inverse = pinvSym(toTarget("plane", new THREE.Vector3(), n).fixes.map((v) => 4 * v));
+    const expected = [0.36, 0.48, 0, 0.48, 0.64, 0, 0, 0, 0].map((v) => v / 4);
+    inverse.forEach((v, i) => expect(v).toBeCloseTo(expected[i], 12));
+  });
+
+  it("takes the shortest least-squares solution", () => {
+    // the third unknown does not matter and stays 0; the first two are over-determined
+    const x = lstsq(
+      [
+        [1, 0, 0],
+        [0, 2, 0],
+        [1, 0, 0],
+      ],
+      [1, 4, 3],
+    );
+    expect(x[0]).toBeCloseTo(2, 12);
+    expect(x[1]).toBeCloseTo(2, 12);
+    expect(x[2]).toBe(0);
+  });
+});
+
+describe.skipIf(!meta)("holds on the built model", () => {
+  const rig = new Rig(meta!);
+  // one region anchor: the hand's surface as a cube of points round the right hand joint, bound to it
+  const hand = rig.joints[rig.index.get("hand_r")!].position;
+  const cube: Skin = { positions: [], joints: [], weights: [] };
+  for (const corner of [0, 1, 2, 3, 4, 5, 6, 7]) {
+    const at = [corner & 1, (corner >> 1) & 1, (corner >> 2) & 1].map((b) => 0.02 * (2 * b - 1));
+    (cube.positions as number[]).push(hand.x + at[0], hand.y + at[1], hand.z + at[2]);
+    (cube.joints as number[]).push(rig.index.get("hand_r")!, 0, 0, 0);
+    (cube.weights as number[]).push(1, 0, 0, 0);
+  }
+  const holds = new Holds({ ...meta!, anchors: { ...meta!.anchors, fist: { region: ["hand_r"] } } }, rig, () => cube);
+
+  it("puts a region on a plane with its lowest point", () => {
+    const q = rig.solve({ upper_arm_r: { abduction: 90 } });
+    const floor = plane(0.5);
+    const { turn, root } = holds.pose(q, { fist: floor });
+    expect(turn.equals(new THREE.Quaternion())).toBe(true);
+    const world = rig.world(q, root);
+    const lowest = holds.at(holds.anchors.get("fist")!, world, holds.targets({ fist: floor })[0].target as Target);
+    expect(lowest.y).toBeCloseTo(0.5, 9);
+    expect(root[0]).toBe(0);
+    expect(root[2]).toBe(0);
+  });
+
+  it("keeps a hold that a translation meets without turning, and turns where it does not", () => {
+    const q = rig.solve({ thigh_r: { flexion: 40 } });
+    const bar: HoldTarget = { kind: "line", prop: "bar", point: [0, 2.3, 0], axis: [1, 0, 0] };
+    const hang = holds.pose(q, { palm_r: bar, palm_l: bar });
+    expect(hang.turn.equals(new THREE.Quaternion())).toBe(true);
+    const floor = plane(0);
+    // three points lie on a plane in any pose; a fourth only where the pose puts it there
+    const three = { flat_palm_r: floor, flat_palm_l: floor, ball_r: floor };
+    const lying = rig.solve({ root: { flexion: 80 }, upper_arm_r: { flexion: 70 }, upper_arm_l: { flexion: 90 } });
+    const placed = holds.pose(lying, three);
+    const world = rig.world(turned(lying, placed.turn), placed.root);
+    for (const name of Object.keys(three)) {
+      expect(holds.at(holds.anchors.get(name)!, world).y, name).toBeCloseTo(0, 6);
+    }
+    expect(placed.turn.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.01);
+  });
+});
+
+describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
+  const rig = new Rig(meta!);
+  const surfaces = reference?.surfaces ?? {};
+  const holds = new Holds(meta!, rig, (name) => surfaces[name]);
+
+  it("lists the joints in the same order", () => {
+    expect(rig.joints.map((j) => j.name)).toEqual(reference!.jointNames);
+  });
+
+  it("places every held pose", () => {
+    expect(Object.keys(reference!.poses).length).toBeGreaterThan(0);
+    for (const [name, pose] of Object.entries(reference!.poses)) {
+      const q = quats(pose.rotations);
+      const { turn, root } = holds.pose(q, pose.hold, pose.lift);
+      expect(metres(root, pose.rootTranslation), name).toBeLessThan(METRES);
+      expect(degrees(turn, new THREE.Quaternion(...pose.turn).normalize()), name).toBeLessThan(DEGREES);
+    }
+  });
+
+  it("leaves the shipped held poses where they are: their placement is in them", () => {
+    for (const [name, pose] of Object.entries(meta!.poses)) {
+      if (!pose.hold) continue;
+      const { turn, root } = holds.pose(fromRotations(rig, pose.rotations), pose.hold);
+      expect(metres(root, pose.rootTranslation), name).toBeLessThan(METRES);
+      expect(degrees(turn, new THREE.Quaternion()), name).toBeLessThan(DEGREES);
+    }
+  });
+
+  it("places every frame of every held clip", () => {
+    expect(Object.keys(reference!.clips).length).toBeGreaterThan(0);
+    for (const [name, clip] of Object.entries(reference!.clips)) {
+      const frames = clip.rotations.map(quats);
+      const placed = holds.clip(frames, clip.holds, clip.lift, clip.fps);
+      placed.forEach(({ turn, root }, f) => {
+        expect(metres(root, clip.rootTranslation[f]), `${name} frame ${f}`).toBeLessThan(METRES);
+        const expected = new THREE.Quaternion(...clip.turns[f]).normalize();
+        expect(degrees(turn, expected), `${name} frame ${f}`).toBeLessThan(DEGREES);
+      });
+    }
+  });
+});

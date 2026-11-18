@@ -54,6 +54,8 @@ export interface Clip {
   loop: boolean;
   /** The equipment it is performed on: a key of `Meta.setups`. */
   setup?: string;
+  /** What keeps it in place, each from `time` (seconds) until the next (engine/holds.ts). */
+  holds?: { time: number; hold: Hold }[];
 }
 
 /** Rotations by joint name, and a translation added to the root joint's rest position. */
@@ -61,7 +63,25 @@ export interface Pose {
   rotations: Record<string, Quat>;
   rootTranslation: Vec3;
   setup?: string;
+  hold?: Hold;
 }
+
+/** A place on the body: with `joint`, a point `offset` from it at rest; `region`, the surface bound mostly to these joints. */
+export interface Anchor {
+  joint?: string;
+  offset?: Vec3;
+  region: string[];
+}
+
+/** Where a hold keeps an anchor; a pin keeps it where it was when the hold began. */
+export type HoldTarget =
+  | { kind: "pin" }
+  | { kind: "point"; prop: string; point: Vec3 }
+  | { kind: "line"; prop: string; point: Vec3; axis: Vec3 }
+  | { kind: "plane"; prop: string; point: Vec3; normal: Vec3 };
+
+/** By anchor name: where it is held. */
+export type Hold = Record<string, HoldTarget>;
 
 /** Equipment: its props as a GLB (paths relative to the metadata), in the figure's world. */
 export interface Setup {
@@ -109,6 +129,7 @@ export interface Meta {
   clips: Clip[];
   poses: Record<string, Pose>;
   setups: Record<string, Setup>;
+  anchors: Record<string, Anchor>;
   /** Default for "stretched": the path at least `threshold` times its rest length. */
   stretch?: { threshold: number };
 }

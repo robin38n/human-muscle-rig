@@ -149,6 +149,68 @@ def reference(m, clips):
     }
 
 
+def _turns(placed, given):
+    """Turn of the root (F, 4) that placement put on top of the given rotations (F, J, 4)."""
+    return pose.qmul(placed[:, 0], pose.qconj(given[:, 0]))
+
+
+def _surface(anchor, layers, step=3):
+    """The points a region anchor rests with, as `Anchor.surface` takes them: rest positions, joints, weights."""
+    own = [(layer, anchors.bound_to(layer, anchor.region, step)) for layer in layers.values()]
+    return {
+        "positions": np.round(np.concatenate([la.V[::step][o] for la, o in own]), 7).ravel().tolist(),
+        "joints": np.concatenate([la.joints[::step][o] for la, o in own]).ravel().tolist(),
+        "weights": np.round(np.concatenate([la.weights[::step][o] for la, o in own]), 7).ravel().tolist(),
+    }
+
+
+def write_holds(path, m, motion, clips):
+    """Where the holds put every held pose and clip frame, for the viewer's port of the placement.
+
+    Each entry has the rotations before placement (the root not yet turned), what holds it, and the result:
+    the turn on top of the root's rotation and the root translation. Region anchors that a hold names,
+    and `body` where a placement falls back on the floor, come with the points they rest with.
+    """
+    entries, regions = {"poses": {}, "clips": {}}, set()
+
+    def needs(holds):
+        """Note the surfaces these holds (the metadata's form, in order of time) rest with."""
+        for k, hold in enumerate(holds):
+            regions.update(name for name in hold if motion.anchors[name].joint is None)
+            if k == 0 and all(entry["kind"] == anchors.PIN for entry in hold.values()):
+                regions.add("body")  # no target to begin with: the floor rule places it
+
+    for name in motion.poses:
+        hold = anchors.pose_hold(motion, name)[1]
+        if hold is None:
+            continue
+        needs([hold])
+        q, lift = motion.local(name)
+        placed, root = anchors.place_pose(m, motion, name)
+        entries["poses"][name] = {
+            "rotations": np.round(q, 7).tolist(),
+            "lift": lift,
+            "hold": hold,
+            "turn": np.round(_turns(placed[None], q[None])[0], 9).tolist(),
+            "rootTranslation": np.round(root, 7).tolist(),
+        }
+    for clip in clips:
+        if not clip.get("holds"):
+            continue
+        needs([entry["hold"] for entry in clip["holds"]])
+        _, q, lift = motion.sample(clip["name"])
+        entries["clips"][clip["name"]] = {
+            "fps": pose.FPS,
+            "holds": clip["holds"],
+            "lift": np.round(lift, 7).tolist(),
+            "rotations": np.round(q, 7).tolist(),
+            "turns": np.round(_turns(clip["rotations"], q), 9).tolist(),
+            "rootTranslation": np.round(clip["root_translation"], 7).tolist(),
+        }
+    surfaces = {name: _surface(motion.anchors[name], m.layers) for name in sorted(regions)}
+    path.write_text(json.dumps({"jointNames": m.skeleton.names, **entries, "surfaces": surfaces}) + "\n")
+
+
 def write(m, clips):
     out = BUILD / "verify"
     out.mkdir(parents=True, exist_ok=True)
