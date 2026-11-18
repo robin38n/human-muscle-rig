@@ -1,0 +1,207 @@
+import json
+
+import numpy as np
+import pytest
+
+from pipeline import catalog, model, pose, rig, stretch
+from pipeline.paths import DIST
+from tests.shapes import box, chain_skeleton
+
+# ---- the method, on shapes
+
+
+def test_a_bend_away_from_the_path_wraps_it_round_the_joint_and_a_bend_towards_it_does_not():
+    c, side, r = np.zeros(3), np.array([0.0, 0.0, 1.0]), 0.02
+    p, q = np.array([0.0, 0.2, r]), np.array([0.0, -0.2, r])  # straight down the front of a hinge
+    rest = stretch._angle(p, q, c, side)
+    assert stretch.wrapped(p, q, c, r, side, rest) == pytest.approx(0.4)
+
+    def bent(degrees):  # the lower point turned about the hinge; positive takes it back
+        t = np.radians(degrees)
+        return np.array([0.0, q[1] * np.cos(t) - q[2] * np.sin(t), q[1] * np.sin(t) + q[2] * np.cos(t)])
+
+    # bent back by 90 degrees, the front opens: two tangents and the arc between them
+    a = np.hypot(0.2, r)
+    tangents = 2 * np.sqrt(a * a - r * r)
+    arc = rest + np.pi / 2 - 2 * np.arccos(r / a)
+    assert stretch.wrapped(p, bent(90), c, r, side, rest) == pytest.approx(tangents + r * arc)
+    # bent forward, the path is on the inside of the bend and goes straight
+    q2 = bent(-90)
+    assert stretch.wrapped(p, q2, c, r, side, rest) == pytest.approx(np.linalg.norm(q2 - p))
+
+
+def test_crossed_joints_are_those_the_path_turns_about():
+    parents = [-1, 0, 1, 1, 3]  # 0 - 1 - 2, and 1 - 3 - 4
+    assert stretch.crossed(parents, 2, 4) == [2, 3, 4]
+    assert stretch.crossed(parents, 4, 0) == [4, 3, 1]
+    assert stretch.crossed(parents, 1, 1) == []
+
+
+def _layer(name, V, F, joint, cell):
+    n = len(V)
+    joints = np.zeros((n, 4), np.uint16)
+    joints[:, 0] = joint
+    weights = np.zeros((n, 4), np.float32)
+    weights[:, 0] = 1.0
+    cells = np.asarray(cell, np.uint16) * np.ones(n, np.uint16)
+    shade = np.ones(n, np.float32)
+    return model.Layer(name, V.astype(np.float32), V.astype(np.float32), model.uv_for(cells, shade), joints, weights,
+                       F.astype(np.uint32), cells, shade)  # fmt: skip
+
+
+def _grid(lo, hi, n=9):
+    """Points over the faces of a box."""
+    lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+    t = np.linspace(0, 1, n)
+    face = np.array([[a, b] for a in t for b in t])
+    out = []
+    for axis in range(3):
+        for end in (0.0, 1.0):
+            uvw = np.insert(face, axis, end, axis=1)
+            out.append(lo + uvw * (hi - lo))
+    return np.unique(np.concatenate(out).round(9), axis=0)
+
+
+def hinged_model():
+    """Two bones on a chain of three joints, the hinge at y = 0.3, and a muscle down the front of both."""
+    sk = chain_skeleton()
+    lower = box((-0.02, 0.02, -0.02), (0.02, 0.28, 0.02))
+    upper = box((-0.02, 0.32, -0.02), (0.02, 0.58, 0.02))
+    V = np.concatenate([lower[0], upper[0]])
+    F = np.concatenate([lower[1], upper[1] + 8])
+    joint = np.repeat([0, 1], 8)
+    bones = _layer("bones", V, F, 0, 0)
+    bones.joints[:, 0] = joint
+    muscle = _grid((-0.01, 0.1, 0.0201), (0.01, 0.5, 0.03))
+    muscles = _layer("muscles", muscle, np.zeros((0, 3)), 0, 128)
+    s = catalog.Structure("front", 128, "muscles", "midline", "test", {"en": "front"})
+    m = model.Model(sk, {"muscles": muscles, "bones": bones}, [model.Instance("front", s, 128, "m")])
+    return m
+
+
+def bend(sk, degrees):
+    q = np.tile(pose.IDENTITY, (len(sk.names), 1))
+    q[1] = pose.quat((1, 0, 0), degrees)  # positive tips the upper bone forward, over the muscle
+    return q
+
+
+def test_a_muscle_on_two_bones_attaches_to_both_and_lengthens_on_the_outside_of_the_bend():
+    m = hinged_model()
+    paths = stretch.attachments(m)
+    assert [p.joint for p in paths["front"]][:: len(paths["front"]) - 1] == [0, 1]
+    assert stretch.length(m.skeleton, paths["front"]) == pytest.approx(0.4, abs=0.02)
+    longer = stretch.ratios(m.skeleton, paths, bend(m.skeleton, -60))["front"]
+    shorter = stretch.ratios(m.skeleton, paths, bend(m.skeleton, 60))["front"]
+    # round the hinge at about 2.5 cm: some 2.6 cm longer for 60 degrees
+    assert 1.04 < longer < 1.09
+    assert shorter < 0.98
+    assert stretch.stretched({"front": longer}) == ["front"]
+
+
+def test_the_metadata_lists_the_paths_as_the_pipeline_measures_them():
+    m = hinged_model()
+    paths = stretch.attachments(m)
+    described = stretch.describe(m.skeleton, paths)
+    again = stretch.listed(m.skeleton, [{"id": sid, "attachments": a} for sid, a in described.items()])
+    q = bend(m.skeleton, -60)
+    expected = stretch.ratios(m.skeleton, paths, q)["front"]
+    assert stretch.ratios(m.skeleton, again, q)["front"] == pytest.approx(expected, abs=1e-5)
+
+
+# ---- the built model: what an app gets
+
+
+META = DIST / "human-muscle-rig.json"
+built = pytest.mark.skipif(not META.exists(), reason="build the model first")
+
+
+@pytest.fixture(scope="module")
+def shipped():
+    meta = json.loads(META.read_text())
+    names = [j["name"] for j in meta["joints"]]
+    parents = [names.index(j["parent"]) if j["parent"] else -1 for j in meta["joints"]]
+    positions = np.array([j["position"] for j in meta["joints"]])
+    mirror = np.array([names.index(j["mirror"]) for j in meta["joints"]])
+    sk = rig.Skeleton(names, parents, positions, {}, {}, mirror, {})
+    paths = stretch.listed(sk, meta["structures"])
+
+    def of(pose_name):
+        q = np.tile(pose.IDENTITY, (len(names), 1))
+        for joint, rotation in meta["poses"][pose_name]["rotations"].items():
+            q[names.index(joint)] = rotation
+        return stretch.ratios(sk, paths, q)
+
+    return meta, of
+
+
+def stretched(ratios, threshold=stretch.STRETCHED):
+    return set(stretch.stretched(ratios, threshold))
+
+
+@built
+def test_the_metadata_carries_the_default_threshold_and_a_path_for_most_muscles(shipped):
+    meta, _ = shipped
+    assert meta["stretch"]["threshold"] == stretch.STRETCHED
+    muscles = [s for s in meta["structures"] if s["layer"] == "muscles"]
+    assert sum("attachments" in s for s in muscles) >= 0.95 * len(muscles)
+
+
+@built
+def test_nothing_is_stretched_in_the_rest_pose_or_standing(shipped):
+    _, of = shipped
+    for name in ("rest", "stand"):
+        assert not stretched(of(name)), name
+
+
+@built
+def test_front_split_stretches_the_hamstrings_in_front_and_the_hip_flexors_behind(shipped):
+    _, of = shipped
+    r = of("front_split")  # right leg forward
+    front_hamstrings = {"semitendinosus_r", "semimembranosus_r", "biceps_femoris_long_r"}
+    back_hip_flexors = {"iliacus_l", "psoas_major_l", "sartorius_l"}
+    assert front_hamstrings | back_hip_flexors <= stretched(r)
+    assert not {"semitendinosus_l", "iliacus_r", "psoas_major_r", "sartorius_r"} & stretched(r)
+    assert {"rectus_abdominis_r", "rectus_abdominis_l"} <= stretched(r)  # the back arches, as in "cow"
+
+
+@built
+def test_pancake_stretches_adductors_and_hamstrings_on_both_sides(shipped):
+    _, of = shipped
+    r = stretched(of("pancake"))
+    for side in ("_r", "_l"):
+        for base in ("adductor_longus", "adductor_brevis", "adductor_magnus", "gracilis", "pectineus",
+                     "semitendinosus", "semimembranosus", "biceps_femoris_long"):  # fmt: skip
+            assert base + side in r
+
+
+@built
+def test_deep_lunge_stretches_the_hip_flexors_of_the_back_leg(shipped):
+    _, of = shipped
+    r = stretched(of("deep_lunge"))  # left leg back
+    assert {"iliacus_l", "psoas_major_l", "sartorius_l"} <= r
+    assert not {"iliacus_r", "psoas_major_r", "sartorius_r"} & r
+
+
+@built
+def test_side_bend_stretches_the_flank_it_bends_away_from(shipped):
+    _, of = shipped
+    r = stretched(of("side_bend_left"))
+    flank = {"external_oblique", "internal_oblique", "quadratus_lumborum", "intercostals"}
+    assert {b + "_r" for b in flank} <= r
+    assert not {b + "_l" for b in flank} & r
+
+
+@built
+def test_arms_overhead_stretch_the_lats_and_the_long_head_of_the_triceps(shipped):
+    _, of = shipped
+    r = stretched(of("arms_overhead"))
+    assert {"latissimus_dorsi_r", "latissimus_dorsi_l", "triceps_long_r", "triceps_long_l"} <= r
+
+
+@built
+def test_both_sides_agree_in_a_symmetric_pose(shipped):
+    _, of = shipped
+    r = of("arms_overhead")
+    for sid, ratio in r.items():
+        if sid.endswith("_r"):
+            assert r[sid[:-2] + "_l"] == pytest.approx(ratio, abs=1e-6), sid

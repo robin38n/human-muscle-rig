@@ -6,7 +6,7 @@ import re
 import jsonschema
 import numpy as np
 
-from . import anchors, bp3d, catalog, export_glb, export_usd, limits, model, pose, props
+from . import anchors, bp3d, catalog, export_glb, export_usd, limits, model, pose, props, stretch
 from .paths import ROOT
 
 SIDE = {"r": "right", "l": "left", "m": "midline"}
@@ -28,8 +28,10 @@ def _round(values, digits=6):
     return [round(float(v), digits) for v in values]
 
 
-def build(m, clips, starts, info, motion):
+def build(m, clips, starts, info, motion, attachments=None):
+    """The metadata; `attachments` are the paths of stretch.describe, by structure id."""
     sk = m.skeleton
+    attachments = attachments or {}
     groups = catalog.groups()
     known_groups = {g["id"] for g in groups}
     structures = []
@@ -54,6 +56,8 @@ def build(m, clips, starts, info, motion):
             entry["mirror"] = f"{s.id}_{'l' if inst.side == 'r' else 'r'}"
         if surfaces[inst.id]:
             entry["surface"] = [cover for cover, _ in surfaces[inst.id]]
+        if inst.id in attachments:
+            entry["attachments"] = attachments[inst.id]
         structures.append(entry)
     paths = export_usd.joint_paths(sk)
     ranges = limits.load(sk)
@@ -153,6 +157,7 @@ def build(m, clips, starts, info, motion):
             for name, setup in motion.setups.items()
         },
         "anchors": anchors.describe(sk, motion.anchors),
+        "stretch": {"threshold": stretch.STRETCHED},
     }
 
 

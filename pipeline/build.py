@@ -6,7 +6,7 @@ import subprocess
 
 import numpy as np
 
-from . import anchors, export_glb, export_usd, fixtures, metadata, model, pose, props
+from . import anchors, export_glb, export_usd, fixtures, metadata, model, pose, props, stretch
 from .paths import DIST, ROOT
 
 NAME = "human-muscle-rig"
@@ -116,7 +116,9 @@ def run(log=print):
     write_clip_files(m, clips, meta)
     write_setup_files(motion, meta)
     (DIST / meta["files"]["palette"]).write_bytes(export_glb.palette_png(model.palette_image()))
-    metadata.write(DIST / f"{NAME}.json", metadata.build(m, clips, starts, meta, motion))
+    attached = stretch.describe(m.skeleton, stretch.attachments(m))
+    data = metadata.build(m, clips, starts, meta, motion, attached)
+    metadata.write(DIST / f"{NAME}.json", data)
     shutil.copy(ROOT / "NOTICE.md", DIST / "NOTICE.md")
     names = sorted(str(p.relative_to(DIST)) for p in DIST.rglob("*") if p.is_file() and p.name != "SHA256SUMS")
     sums = [f"{hashlib.sha256((DIST / n).read_bytes()).hexdigest()}  {n}" for n in names]
@@ -124,5 +126,6 @@ def run(log=print):
     log(f"{m.triangles} triangles, {len(m.skeleton.names)} joints, {len(m.instances)} structures, {len(clips)} clips")
     small = (DIST / meta["files"]["glbMeshopt"]).stat().st_size
     log(f"glb {glb_bytes / 1e6:.2f} MB, meshopt glb {small / 1e6:.2f} MB, usdz {usdz_bytes / 1e6:.2f} MB")
-    fixtures.write(m, clips)
+    out = fixtures.write(m, clips)
+    stretch.write_fixture(out / "stretch.json", m.skeleton, stretch.listed(m.skeleton, data["structures"]), motion)
     return m

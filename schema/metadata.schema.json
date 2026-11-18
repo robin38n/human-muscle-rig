@@ -3,7 +3,7 @@
   "title": "human-muscle-rig metadata",
   "type": "object",
   "additionalProperties": false,
-  "required": ["name", "version", "license", "copyright", "attribution", "units", "axes", "files", "palette", "layers", "structures", "groups", "joints", "chains", "drivers", "clips", "poses", "setups", "anchors"],
+  "required": ["name", "version", "license", "copyright", "attribution", "units", "axes", "files", "palette", "layers", "structures", "groups", "joints", "chains", "drivers", "clips", "poses", "setups", "anchors", "stretch"],
   "properties": {
     "name": {"type": "string"},
     "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$"},
@@ -53,7 +53,11 @@
           "group": {"$ref": "#/$defs/id"}, "names": {"$ref": "#/$defs/names3"},
           "origin": {"enum": ["bodyparts3d", "generated", "mixed"]},
           "fma": {"type": "array", "items": {"type": "string", "pattern": "^FMA[0-9]+$"}},
-          "triangles": {"type": "integer"}
+          "triangles": {"type": "integer"},
+          "attachments": {
+            "description": "Only on muscles and tendons that span a joint: the path from where the structure attaches at one end to where it attaches at the other, through where it lies on the bones between. Its length posed over its length at rest is the structure's stretch (see `stretch`).",
+            "type": "array", "minItems": 2, "items": {"$ref": "#/$defs/attachment"}
+          }
         }
       }
     },
@@ -139,6 +143,11 @@
         "properties": {"joint": {"type": "string"}, "offset": {"$ref": "#/$defs/vec3"},
                        "region": {"type": "array", "items": {"type": "string"}}}
       }
+    },
+    "stretch": {
+      "description": "`threshold`: the default for a structure shown as stretched, its path at least this many times its length at rest. An app may choose its own.",
+      "type": "object", "additionalProperties": false, "required": ["threshold"],
+      "properties": {"threshold": {"type": "number", "exclusiveMinimum": 1}}
     }
   },
   "$defs": {
@@ -172,6 +181,17 @@
           {"type": "object", "additionalProperties": false, "required": ["kind", "prop", "point", "normal"],
            "properties": {"kind": {"const": "plane"}, "prop": {"$ref": "#/$defs/id"}, "point": {"$ref": "#/$defs/vec3"}, "normal": {"$ref": "#/$defs/vec3"}}}
         ]
+      }
+    },
+    "attachment": {
+      "description": "A point of a structure's path: `offset` metres from `joint` in the rest pose, moving with it. `wraps` lists the joints the path turns round on its way here from the point before: at rest it passes each `radius` metres from it in the unit direction `side` (model axes), and the two points lie `angle` radians apart seen from it, round that side. Once the joint has bent so that this angle is larger, the path keeps `radius` from the joint and runs round it; otherwise it is straight.",
+      "type": "object", "additionalProperties": false, "required": ["joint", "offset"],
+      "properties": {
+        "joint": {"type": "string"}, "offset": {"$ref": "#/$defs/vec3"},
+        "wraps": {"type": "array", "minItems": 1,
+                  "items": {"type": "object", "additionalProperties": false, "required": ["joint", "radius", "side", "angle"],
+                            "properties": {"joint": {"type": "string"}, "radius": {"type": "number", "exclusiveMinimum": 0},
+                                           "side": {"$ref": "#/$defs/vec3"}, "angle": {"type": "number", "minimum": 0}}}}
       }
     },
     "names3": {"type": "object", "required": ["la", "en", "de"], "additionalProperties": false,
