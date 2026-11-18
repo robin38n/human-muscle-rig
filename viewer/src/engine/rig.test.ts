@@ -9,6 +9,7 @@ import { drag, gripOf, handlePoint, handles, setGrip } from "./solver";
 const path = new URL("../../../dist/human-muscle-rig.json", import.meta.url);
 const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
 
+const deg = (rad: number) => (rad * 180) / Math.PI;
 const misfit = (a: THREE.Quaternion, b: THREE.Quaternion) => 1 - Math.abs(a.dot(b));
 
 describe.skipIf(!meta)("rig on the built model", () => {
@@ -35,6 +36,19 @@ describe.skipIf(!meta)("rig on the built model", () => {
       q[rig.index.get("upper_arm_r")!].angleTo(new THREE.Quaternion()) / 3,
       3,
     );
+  });
+
+  it("turns the shoulder blade down with the arm behind the trunk", () => {
+    // rhythm(60) - 2 * rhythm(60) = -(60 - 30) * 0.36 = -10.8 degrees, a little more as the bone hangs slightly tilted
+    const upward = rig.joints[rig.index.get("scapula_r")!].dof.find(([name]) => name === "upward")![1];
+    const turned = (angles: Record<string, number>) => {
+      const s = rig.solve({ upper_arm_r: angles })[rig.index.get("scapula_r")!];
+      return 2 * deg(Math.atan2(upward.x * s.x + upward.y * s.y + upward.z * s.z, s.w));
+    };
+    expect(turned({ flexion: -60 })).toBeGreaterThan(-12);
+    expect(turned({ flexion: -60 })).toBeLessThan(-10);
+    expect(turned({ flexion: 60 })).toBeGreaterThan(10); // the same lift in front turns it up
+    expect(turned({ flexion: -20 })).toBeCloseTo(0, 6); // less than 30 degrees behind: unchanged
   });
 
   it("finds joint positions that match the rest pose", () => {

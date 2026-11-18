@@ -206,13 +206,14 @@ export class Rig {
     return this.joints.findIndex((j) => j.parent === joint && !j.ease);
   }
 
-  // Degrees the shoulder blade turns up for an arm lifted by `armRotation` from its hanging direction.
+  // Degrees the shoulder blade turns up (down when negative) for an arm moved by `armRotation` from its hanging direction.
   #turn(arm: Arm, armRotation: THREE.Quaternion): number {
     const { from, share, limit } = this.#rhythm!;
-    const lifted = deg(
-      Math.acos(THREE.MathUtils.clamp(arm.bone.dot(_v.copy(arm.bone).applyQuaternion(armRotation)), -1, 1)),
-    );
-    return THREE.MathUtils.clamp((lifted - from) * share, 0, limit);
+    const rhythm = (degrees: number) => THREE.MathUtils.clamp((degrees - from) * share, 0, limit);
+    const direction = _v.copy(arm.bone).applyQuaternion(armRotation);
+    const lifted = deg(Math.acos(THREE.MathUtils.clamp(arm.bone.dot(direction), -1, 1)));
+    const behind = deg(Math.asin(THREE.MathUtils.clamp(-direction.z, 0, 1))); // behind the plane of the shoulders
+    return rhythm(lifted) - 2 * rhythm(behind); // once to cancel the lift, once to turn the blade down
   }
 }
 
