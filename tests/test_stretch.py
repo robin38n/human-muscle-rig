@@ -183,6 +183,14 @@ def test_deep_lunge_stretches_the_hip_flexors_of_the_back_leg(shipped):
 
 
 @built
+def test_half_kneeling_stretches_rectus_femoris_of_the_back_leg_with_its_knee_bent(shipped):
+    _, of = shipped
+    r = of("half_kneeling_stretch")  # left knee down
+    assert r["rectus_femoris_l"] >= stretch.STRETCHED
+    assert r["rectus_femoris_r"] < stretch.STRETCHED
+
+
+@built
 def test_side_bend_stretches_the_flank_it_bends_away_from(shipped):
     _, of = shipped
     r = stretched(of("side_bend_left"))

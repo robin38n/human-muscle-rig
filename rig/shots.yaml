@@ -77,3 +77,8 @@ shots:
   # ---- arms overhead with the elbows bent
   - {name: overhead_elbows_bent_q, pose: overhead_elbows_bent, view: [35, 8], highlight: {groups: [shoulders, triceps]}}
   - {name: overhead_triceps_stretch_side, pose: overhead_triceps_stretch, view: [300, 10], highlight: {groups: [triceps]}}
+  # ---- held at the knee, the back and the flat feet, on the floor and against a wall
+  - {name: half_kneeling_side, pose: half_kneeling_stretch, view: [90, 5], highlight: {groups: [hip_flexors], structures: [rectus_femoris_l]}}
+  - {name: wall_sit_side, pose: wall_sit, view: [90, 5], highlight: {groups: [quads, glutes]}}
+  - {name: wall_sit_q, pose: wall_sit, view: [35, 10]}
+  - {name: glute_bridge_side, pose: glute_bridge, view: [90, 8], highlight: {groups: [glutes, hamstrings]}}

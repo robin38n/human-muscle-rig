@@ -216,7 +216,7 @@ Four things the pipeline does for its own poses and clips, which you have to do 
 
 ## Equipment
 
-A clip or a pose can be performed on equipment, or held on the floor by more than its lowest point. The shipped examples are a pull-up bar and a push-up; boxes and cylinders also describe parallettes, a box or a wall. It then names a `setup`, and `setups` lists its props and the files that hold them:
+A clip or a pose can be performed on equipment, or held on the floor by more than its lowest point. The shipped examples are a pull-up bar, a push-up, a wall sit, a glute bridge and a half-kneeling stretch; boxes and cylinders also describe parallettes or a box. It then names a `setup`, and `setups` lists its props and the files that hold them:
 
 ```json
 "setups": {"pullup_bar": {
@@ -236,12 +236,12 @@ A prop is a `box` (`size` along x, y and z) or a `cylinder` (`radius`, `length`,
 
 The root translation of such a clip or pose, and the root's rotation where the holds turned the figure, already put it where it belongs, so playing it needs nothing new. What they were solved from is listed as well, for apps that pose by hand:
 
-- `anchors` names places on the body. With `joint` and `offset` an anchor is a point that moves with that joint: `offset` metres from it in the rest pose (`palm_r`: the middle of a bar in the closed right hand; `flat_palm_r`: the middle of the open hand on the floor; `ball_r`: the ball of the foot). `region` lists joints; the surface bound mostly to them is what lies against the prop.
+- `anchors` names places on the body. With `joint` and `offset` an anchor is a point that moves with that joint: `offset` metres from it in the rest pose (`palm_r`: the middle of a bar in the closed right hand; `flat_palm_r`: the middle of the open hand on the floor; `ball_r`: the ball of the foot; `knee_r`: the front of the knee; `heel_r`: the underside of the heel). `region` lists joints; the surface bound mostly to them is what lies against the prop. An anchor with a region and no point rests on a plane with whatever part of the region reaches furthest (`toes_r`, `upper_back`, `back`). With `within` as well, it is the part of the region within that many metres of the point in the rest pose that rests on a plane, so that `heel_r` stands on the floor with its underside and leans on a wall with its back; on a point, a line or as a pin the point is held. A foot is flat on the floor when `heel` and `ball` both are.
 - `hold` on a pose, and `holds` on a clip (a list of `{time, hold}`, each applying from its time on), say by anchor where it is held: `{"kind": "line", "prop": "bar", "point": [...], "axis": [...]}` keeps it on the line through `point` along `axis`, free to slide along it; `point` at that point; `plane` on the plane through `point` with `normal` (a region rests on it with its furthest part); `pin` where it was when the hold began. `prop` is the prop the target lies on, or `floor`.
 
 To keep a figure on its holds while you change its joints, move the root, and turn it where a translation is not enough, so that the anchors return to their targets. `placement` in `pipeline/pose.py` is the reference; the viewer does not do it yet. Per frame, with your joint rotations and the root at zero translation:
 
-1. For every held anchor take its position `p` (forward kinematics; a region on a plane: its vertex furthest along `-normal`), the target's `point` `c`, and its projector `M`: the identity for a `point` or a `pin` (the anchor's place in the frame its hold began), `I - a·aᵀ` for a `line` along `axis` a, `n·nᵀ` for a `plane` with `normal` n.
+1. For every held anchor take its position `p` (forward kinematics; a region on a plane: its vertex furthest along `-normal`, of all its vertices, or with `within` of those that lie that close to the point in the rest pose), the target's `point` `c`, and its projector `M`: the identity for a `point` or a `pin` (the anchor's place in the frame its hold began), `I - a·aᵀ` for a `line` along `axis` a, `n·nᵀ` for a `plane` with `normal` n.
 2. Translation: `A = Σ M`, `T = T_prev + A⁺ (Σ M (c - p) - A·T_prev)`, with `A⁺` the pseudo-inverse, so that directions no hold fixes keep the previous frame's value.
 3. If every residual `r = M (p + T - c)` is under 1 µm, done. Otherwise turn the figure about the root joint `o`: let `C` be the matrix of `w ↦ w × (p - o)` for each anchor, `F = A⁺ Σ M·C` and `J = M (C - F)`; stack `J` and `r` over the anchors, take the least-squares step `w = -J⁺ r`, pre-multiply the root's rotation by the rotation vector `w` (world axes), recompute `p` and `T`, and repeat until every residual is under 1 µm or `|w|` under 10⁻¹² (50 steps at most). Start every frame from the previous frame's turn.
 

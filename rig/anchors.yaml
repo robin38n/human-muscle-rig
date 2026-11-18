@@ -8,6 +8,9 @@
 # region   joints (a chain, a joint, or a paired joint for the twin on the anchor's side): the surface bound
 #          mostly to them. Around a point it is the tissue that lies against the prop and may be pressed in
 #          a little; without a point it is what rests on a plane, with whatever part of it reaches furthest.
+# within   with a point and a region: on a plane, the part of the region this many metres from the point (in
+#          the rest pose) that reaches furthest rests there instead of the point. On a point, a line or as a
+#          pin the point itself is held.
 #
 # Anchors on paired joints are given for the right side and exist as `<name>_r` and `<name>_l`; a hold
 # may name both at once without the ending. `body`, the whole surface, always exists.
@@ -35,3 +38,30 @@ anchors:
     joint: toes
     at: [0.0, -0.014, 0.0]
     region: [foot, toes]
+  # The front of the knee: where a kneeling knee rests on the floor, the front of the patella, which moves with
+  # the shin. On a plane the part of the shin within 5 cm of it that reaches furthest rests there, so the knee
+  # keeps its contact whether the thigh is upright or leans back.
+  knee:
+    joint: shin
+    at: [0.0, -0.0034, 0.044]
+    region: [shin]
+    within: 0.05
+  # The heel: the lowest point of its underside when standing. With `ball` on the floor as well the foot is flat.
+  # On a plane the part of the heel within 4 cm of that point that reaches furthest rests there: the underside
+  # on the floor, the back of the heel against a wall behind a handstand.
+  heel:
+    joint: foot
+    at: [0.0056, -0.0592, -0.0243]
+    region: [foot]
+    within: 0.04
+  # The toes: whatever part of them reaches furthest rests on a plane, the tips against a wall in front of a
+  # handstand.
+  toes:
+    region: [toes]
+  # The upper back, from the shoulder blades up: what a bridge rests on.
+  upper_back:
+    region: [spine_05, scapula]
+  # The back from the pelvis to the shoulder blades: whatever part of it reaches furthest rests on the floor or
+  # against a wall.
+  back:
+    region: [pelvis, spine, scapula]

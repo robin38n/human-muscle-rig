@@ -23,38 +23,47 @@ class Anchor:
     """A place on the body: a point that moves with a joint, a region of the surface, or both.
 
     A point is held on a point, a line or a plane. A region alone rests on a plane with whatever part of it
-    reaches furthest. Around a point the region is the tissue that lies against the prop.
+    reaches furthest. Around a point the region is the tissue that lies against the prop; with `within`, the
+    part of it that close to the point rests on a plane instead of the point itself (the heel on the floor
+    with its underside, against a wall with its back).
     """
 
     name: str
     joint: int | None = None  # the joint a point moves with
     offset: tuple = (0.0, 0.0, 0.0)  # metres from that joint in the rest pose
     region: tuple = ()  # joints: the region is what is bound mostly to them
+    within: float = 0.0  # metres from the point, in the rest pose: the part of the region that rests on a plane
 
-    def surface(self, skeleton, layers, world, step=3):
-        """Posed positions (n, 3) of every `step`-th vertex of the region."""
+    def surface(self, skeleton, layers, world):
+        """Posed positions (n, 3) of every vertex of the region, or of its part `within` of the point.
+
+        Every vertex, not a sample: the vertices of a left structure are the mirror images of those of its right
+        twin, but not at the same places in the layer, so a sample of one twin would not mirror the other's.
+        """
         matrices = pose.skin_matrices(skeleton, world)
         parts = []
         for layer in layers.values():
-            own = bound_to(layer, self.region, step)
-            V, joints, weights = layer.V[::step][own], layer.joints[::step][own], layer.weights[::step][own]
-            parts.append(pose.skin(V.astype(np.float64), joints, weights, matrices))
+            own = bound_to(layer, self.region)
+            if self.within:
+                point = skeleton.positions[self.joint] + np.asarray(self.offset, float)
+                own &= np.linalg.norm(layer.V - point, axis=1) < self.within
+            parts.append(pose.skin(layer.V[own].astype(np.float64), layer.joints[own], layer.weights[own], matrices))
         return np.concatenate(parts)
 
     def at(self, skeleton, layers, world, target=None):
         """Where the anchor is for joint world matrices: its point, or the part of its region lowest on a plane."""
-        if self.joint is not None:
+        on_plane = target is not None and target.kind == "plane"
+        if self.joint is not None and not (self.within and on_plane):
             return world[self.joint, :3, :3] @ np.asarray(self.offset, float) + world[self.joint, :3, 3]
-        if target is None or target.kind != "plane":
+        if not on_plane:
             raise ValueError(f"anchor {self.name} is a region: it can only rest on a plane")
         P = self.surface(skeleton, layers, world)
         return P[np.argmin(P @ target.direction)]
 
 
-def bound_to(layer, joints, step=1):
-    """Which of every `step`-th vertex of a layer follow the given joints with more than half their weight."""
-    share = (layer.weights[::step] * np.isin(layer.joints[::step], joints)).sum(axis=1)
-    return share > 0.5
+def bound_to(layer, joints):
+    """Which vertices of a layer follow the given joints with more than half their weight."""
+    return (layer.weights * np.isin(layer.joints, joints)).sum(axis=1) > 0.5
 
 
 def _region(skeleton, names, side):
@@ -76,17 +85,20 @@ def load(skeleton, path=RIG / "anchors.yaml"):
     """
     out = {"body": Anchor("body", region=tuple(range(len(skeleton.names))))}
     for name, spec in yaml.safe_load(open(path, encoding="utf-8"))["anchors"].items():
-        if unknown := set(spec) - {"joint", "at", "region"}:
+        if unknown := set(spec) - {"joint", "at", "region", "within"}:
             raise ValueError(f"anchor {name}: unknown entries {sorted(unknown)}")
         if "joint" not in spec and not spec.get("region"):
             raise ValueError(f"anchor {name} needs a joint or a region")
+        if "within" in spec and not ("joint" in spec and spec.get("region") and spec["within"] > 0):
+            raise ValueError(f"anchor {name}: `within` takes a point, a region and a distance")
         on = [spec["joint"]] if "joint" in spec else spec["region"]
         paired = all(f"{joint}_r" in skeleton.names for joint in on)
         for side in ("_r", "_l") if paired else ("",):
             joint = skeleton.index(spec["joint"] + side) if "joint" in spec else None
             offset = np.array(spec.get("at", (0.0, 0.0, 0.0)), float) * (MIRROR_POINT if side == "_l" else 1.0)
             region = _region(skeleton, spec.get("region", ()), side)
-            out[name + side] = Anchor(name + side, joint, tuple(float(v) for v in offset), region)
+            within = float(spec.get("within", 0.0))
+            out[name + side] = Anchor(name + side, joint, tuple(float(v) for v in offset), region, within)
     return out
 
 
@@ -99,7 +111,8 @@ def describe(skeleton, anchors):
     out = {}
     for name, anchor in anchors.items():
         point = {} if anchor.joint is None else {"joint": skeleton.names[anchor.joint], "offset": _round(anchor.offset)}
-        out[name] = {**point, "region": [skeleton.names[j] for j in anchor.region]}
+        within = {"within": anchor.within} if anchor.within else {}
+        out[name] = {**point, "region": [skeleton.names[j] for j in anchor.region], **within}
     return out
 
 
@@ -111,6 +124,7 @@ def listed(skeleton, description):
             skeleton.index(entry["joint"]) if "joint" in entry else None,
             tuple(entry.get("offset", (0.0, 0.0, 0.0))),
             tuple(skeleton.index(joint) for joint in entry["region"]),
+            entry.get("within", 0.0),
         )
         for name, entry in description.items()
     }

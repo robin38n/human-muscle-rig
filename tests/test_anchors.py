@@ -59,6 +59,18 @@ def test_a_plane_holds_a_point_or_the_lowest_part_of_a_region():
     assert np.allclose(place(held=[(BASE, wall), (BASE, top)]), [0, 0.5, -0.25])  # its back against the wall
 
 
+def test_a_point_with_within_rests_on_a_plane_with_the_part_of_its_region_near_it():
+    lying = REST.copy()
+    lying[0] = pose.quat((1, 0, 0), 90)  # the column lies along z, 5 cm either side of the floor's level
+    top = Target("plane", np.zeros(3), Y)
+    point = Anchor("top", joint=2, offset=(0.0, 0.3, 0.0), region=(2,))  # the middle of the top face
+    near = Anchor("top", joint=2, offset=(0.0, 0.3, 0.0), region=(2,), within=0.1)  # its corners are 7 cm away
+    assert np.allclose(place(lying, held=[(point, top)]), [0, 0, 0])
+    assert np.allclose(place(lying, held=[(near, top)]), [0, 0.05, 0])  # the lowest corner on the floor
+    on_a_point = Target("point", np.array([0.0, 1.0, 0.0]))
+    assert np.allclose(place(lying, held=[(near, on_a_point)]), place(lying, held=[(point, on_a_point)]))
+
+
 def test_a_region_rests_only_on_a_plane():
     with pytest.raises(ValueError, match="only rest on a plane"):
         place(held=[(BASE, Target("line", np.zeros(3), X))])
@@ -243,6 +255,25 @@ def test_anchors_exist_for_both_sides_of_a_paired_joint_as_mirror_images(tmp_pat
     assert listed["grip_l"] == {"joint": "forearm_l", "offset": [0.05, -0.3, 0.0], "region": ["forearm_l"]}
     assert listed["arms_r"] == {"region": ["arm_r", "forearm_r"]}
     assert anchors.listed(sk, listed) == found
+
+
+def test_within_is_read_listed_and_needs_a_point_and_a_region(tmp_path):
+    sk = armed_skeleton()
+    path = tmp_path / "anchors.yaml"
+    path.write_text("anchors:\n  tip: {joint: forearm, at: [0.0, -0.3, 0.0], region: [forearm], within: 0.05}\n")
+    found = anchors.load(sk, path)
+    assert found["tip_l"] == Anchor("tip_l", sk.index("forearm_l"), (0.0, -0.3, 0.0), (sk.index("forearm_l"),), 0.05)
+    listed = anchors.describe(sk, found)
+    assert listed["tip_r"]["within"] == 0.05 and "within" not in anchors.describe(sk, {"body": found["body"]})["body"]
+    assert anchors.listed(sk, listed) == found
+    for spec in (
+        "{joint: forearm, within: 0.05}",
+        "{region: [forearm], within: 0.05}",
+        "{joint: forearm, region: [arm], within: 0}",
+    ):
+        path.write_text(f"anchors:\n  bad: {spec}\n")
+        with pytest.raises(ValueError, match="`within` takes a point, a region and a distance"):
+            anchors.load(sk, path)
 
 
 def test_a_region_takes_the_in_between_joints_of_its_joints_along():

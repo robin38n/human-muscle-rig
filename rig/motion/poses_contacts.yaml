@@ -1,0 +1,50 @@
+# Poses held at the knee, the back and the flat foot, on the floor or against a wall (see poses.yaml for how a
+# pose is written).
+#
+# A flat foot is held by `heel` and `ball` together. The angles with decimals are fitted so that the holds meet
+# the figure as written, without turning it: shins upright, thighs level, feet flat (docs/DESIGN.md §12).
+# Standing, the heel is 5 mm off the floor, so a flat foot under an upright shin takes 1.5 degrees of
+# dorsiflexion; and the knee bends about an axis that is not square to the thigh, so an upright shin under a
+# bent hip takes the thigh turned out 6 to 7 degrees.
+
+poses:
+  # Hip flexor stretch on one knee: the left knee on the floor and bent 85 degrees, the left foot pointed and its
+  # toes on the floor, the right foot flat in front under an upright shin. The pelvis is tucked under (tilted back
+  # 10 degrees) and the hips pushed forward, the back thigh 10 degrees behind upright; the spine keeps the trunk
+  # upright. The bent knee is what stretches rectus femoris of the back leg (docs/DESIGN.md §11).
+  half_kneeling_stretch:
+    public: true
+    base: stand
+    hold: {knee_l: floor, toes_l: floor, heel_r: floor, ball_r: floor}
+    pelvis: {flexion: -10}
+    spine: {flexion: 1.8}
+    thigh_r: {flexion: 80.2, rotation: 6.3}
+    shin_r: {flexion: 89.5}
+    foot_r: {dorsiflexion: 1.5}
+    thigh_l: {flexion: -20}
+    shin_l: {flexion: 85}
+    foot_l: {dorsiflexion: -40.2}
+    toes_l: {extension: -20}
+  # Back flat against the wall, thighs level, shins upright, feet flat, the arms hanging. The buttocks and the
+  # shoulder blades touch the wall, the small of the back keeps 2 to 3 cm off it.
+  wall_sit:
+    public: true
+    base: stand
+    setup: wall
+    hold: {back: {prop: wall, face: front}, heel: floor, ball: floor}
+    pelvis: {flexion: 0.9}
+    thigh: {flexion: 91, rotation: 6.3}
+    shin: {flexion: 89.4}
+    foot: {dorsiflexion: 1.5}
+  # On the back, the hips raised until shoulders, hips and knees are in one line, the shins upright, the feet flat,
+  # the arms on the floor with the palms down. The neck bends until the head rests on the floor.
+  glute_bridge:
+    public: true
+    hold: {upper_back: floor, heel: floor, ball: floor}
+    root: {flexion: -113.2}
+    neck: {flexion: 15.6}
+    upper_arm: {flexion: -32.9}
+    radius: {supination: -165}
+    thigh: {flexion: 0.5, rotation: 6.9}
+    shin: {flexion: 113}
+    foot: {dorsiflexion: 1.5}

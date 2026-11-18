@@ -26,6 +26,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 - `horizontal` on the upper arm, outermost of its rotations: it swings a raised arm about the trunk's vertical, back behind the body or round to the front, as in the new pose `doorway_stretch`. The other rotations keep their meaning, and the viewer reads an arm back with it at 0 wherever they reach it, and has a "Horizontal swing" slider for it in the Joints tab.
 - The figure turns about its root where its holds need it: the root's rotation is solved together with its translation, so hands and feet can hold on the floor at once. New anchors `flat_palm` and `ball` (of the foot), the pose `plank` and the clip `push_up`, in the verification shots.
 - Poses `overhead_elbows_bent` and `overhead_triceps_stretch`, with the arms overhead and the elbows bent, in the verification shots; how far such positions hold in a clip is measured in `docs/DESIGN.md` §9.
+- Contacts on the knee, the back and a wall: anchors `knee`, `heel` (with `ball` a flat foot), `toes`, `upper_back` and `back`, `within` for an anchor whose tissue near its point rests on a plane, the setup `wall`, and the poses `half_kneeling_stretch` (stretches rectus femoris of the back leg), `wall_sit` and `glute_bridge`, in the verification shots.
 - Design document, licence verification record and integration notes.
 
 ### Changed

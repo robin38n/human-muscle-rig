@@ -135,13 +135,14 @@
       }
     },
     "anchors": {
-      "description": "Places on the body that a hold names. With `joint` it is a point: `offset` metres from that joint in the rest pose, moving with it. `region` lists joints: the surface bound mostly to them is what lies against the prop, or, without a point, what rests on a plane with its furthest part.",
+      "description": "Places on the body that a hold names. With `joint` it is a point: `offset` metres from that joint in the rest pose, moving with it. `region` lists joints: the surface bound mostly to them is what lies against the prop, or, without a point, what rests on a plane with its furthest part. `within` (metres): on a plane, the vertices of the region that lie this close to the point in the rest pose rest on it with their furthest one, instead of the point; on a point, a line or as a pin the point is held.",
       "type": "object",
       "propertyNames": {"$ref": "#/$defs/id"},
       "additionalProperties": {
-        "type": "object", "additionalProperties": false, "required": ["region"], "dependentRequired": {"joint": ["offset"], "offset": ["joint"]},
+        "type": "object", "additionalProperties": false, "required": ["region"], "dependentRequired": {"joint": ["offset"], "offset": ["joint"], "within": ["joint"]},
         "properties": {"joint": {"type": "string"}, "offset": {"$ref": "#/$defs/vec3"},
-                       "region": {"type": "array", "items": {"type": "string"}}}
+                       "region": {"type": "array", "items": {"type": "string"}},
+                       "within": {"type": "number", "exclusiveMinimum": 0}}
       }
     },
     "stretch": {

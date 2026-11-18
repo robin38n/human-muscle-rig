@@ -15,3 +15,8 @@ setups:
       - {id: bar, kind: cylinder, axis: x, radius: 0.014, length: 1.2, at: [0.0, 2.3, 0.0]}
       - {id: post_r, kind: box, size: [0.08, 2.34, 0.08], at: [-0.64, 1.17, 0.0]}
       - {id: post_l, kind: box, size: [0.08, 2.34, 0.08], at: [0.64, 1.17, 0.0]}
+  # A wall standing on the floor behind the figure, its face at z = -0.5: high enough for a handstand against it.
+  # Holds name its face as {prop: wall, face: front}.
+  wall:
+    props:
+      - {id: wall, kind: box, size: [1.6, 2.4, 0.1], at: [0.0, 1.2, -0.55]}
