@@ -371,3 +371,29 @@ def test_a_following_joint_keeps_pointing_at_its_point_on_the_leader(tmp_path):
     q, _ = motion(tmp_path, sk, "{p: {blade: {turn: 90}}}").local("p")
     # the quarter turn carries the point to the origin; the strut, which pointed along +x at it, now points down
     assert np.allclose(pose.qrotate(q[1], [1.0, 0.0, 0.0]), [0.0, -1.0, 0.0], atol=1e-9)
+
+
+def test_the_fingers_round_the_bar_stay_together_at_their_joints():
+    # the shipped rig and grip: a finger row turns four fingers about one line, and a finger whose own joint
+    # lies off it parts there (the little finger's last bone was 15 mm off)
+    from pipeline import catalog, rig, sources
+    from pipeline.paths import CACHE
+
+    if not all((CACHE / "sources" / s["file"]).exists() for s in sources.SOURCES.values()):
+        pytest.skip("needs the BodyParts3D source files in .cache/sources")
+    sk = rig.build()
+    structures = {s.id: s for s in catalog.load()}
+    q, _ = pose.Motion(sk).local("bar_grip")
+    matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q))
+    rules = sk.config["binding"]["rigid"]
+
+    def bone(key):
+        return matrices[sk.index(rig._rigid_rule(rules, "hand_bones", key) + "_r")]
+
+    for finger in "2345":
+        chain = [f"MC{finger}", f"PP{finger}", f"MP{finger}", f"DP{finger}"]
+        for near, far in zip(chain, chain[1:]):
+            parts = [rig._points(structures, [f"hand_bones/{key}"]) for key in (far, near)]
+            centre = np.append(rig._between(*parts), 1.0)  # the finger's own joint, carried by both bones
+            apart = np.linalg.norm(bone(near) @ centre - bone(far) @ centre)
+            assert apart < 0.005, f"{near} and {far} {apart * 1000:.1f} mm apart"

@@ -18,5 +18,5 @@ anchors:
   # own fit; the check "anchors and props" tells how far off it is.
   palm:
     joint: hand
-    at: [-0.022, -0.066, 0.042]
+    at: [-0.023, -0.065, 0.041]
     region: [hand, fingers_01, fingers_02, fingers_03, thumb_01, thumb_02]

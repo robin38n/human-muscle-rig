@@ -99,6 +99,10 @@ joints:
     dof:
       flexion: {axis: {across: [radius, ulna], reach: 0.03}, positive: [0, 0, 1]}
       deviation: {axis: [0, 0, 1], positive: [1, 0, 0]}      # towards the little finger
+  # A finger row turns all four fingers about one line, and a finger whose own joint lies off that line parts
+  # from the bone before it. The joints of a row lie on a curve (the middle finger is the longest), so each
+  # line has to be taken along all four fingers: the last row spans 8 cm, and its line, taken from the middle
+  # phalanges within the default reach, missed the little finger's joint by 18 mm.
   - name: fingers_01
     side: paired
     parent: hand
@@ -110,13 +114,13 @@ joints:
     parent: fingers_01
     at: {between: ["hand_bones/MP[2-5]", "hand_bones/PP[2-5]"]}
     dof:
-      flexion: {axis: {across: ["hand_bones/PP[2-5]"]}, positive: [0, 0, 1]}
+      flexion: {axis: {across: ["hand_bones/MP[2-5]"], reach: 0.08}, positive: [0, 0, 1]}
   - name: fingers_03
     side: paired
     parent: fingers_02
     at: {between: ["hand_bones/DP[2-5]", "hand_bones/MP[2-5]"]}
     dof:
-      flexion: {axis: {across: ["hand_bones/MP[2-5]"]}, positive: [0, 0, 1]}
+      flexion: {axis: {across: ["hand_bones/DP[2-5]"], reach: 0.08}, positive: [0, 0, 1]}
   - name: thumb_01
     side: paired
     parent: hand
