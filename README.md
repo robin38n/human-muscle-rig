@@ -4,7 +4,7 @@ An open, stylised, rigged 3D muscle figure for exercise visualization, with the 
 
 ![Relaxed stance, highlighted back, deep lunge, handstand, x-ray](docs/img/figure.jpg)
 
-**Status: full body, not released.** 257 highlightable structures on 56 joints: muscles down to the small ones of hand and foot, bones, tendons and fasciae. Four clips (crunch, side bend, jumping jack, and a chin-up on a bar) and 16 poses up to handstand, planche and the splits. Equipment such as the bar is described in the metadata and drawn by each runtime; so far only the reference renders draw it. All exports and checks pass. Still to come: squat, push-up and overhand pull-up clips, more equipment, and a run on a physical phone.
+**Status: full body, not released.** 257 highlightable structures on 56 joints: muscles down to the small ones of hand and foot, bones, tendons and fasciae. Four clips (crunch, side bend, jumping jack, and a chin-up on a bar) and 16 poses up to handstand, planche and the splits. Equipment such as the bar is described in the metadata and drawn by each runtime; so far only the reference renders draw it. All exports and checks pass. Still to come: squat, push-up and overhand pull-up clips, and more equipment. Testing on a physical phone happens in the app.
 
 ## Run it
 
