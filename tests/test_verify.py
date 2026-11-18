@@ -42,6 +42,53 @@ def test_contacts_notice_a_structure_that_sinks_into_its_neighbour():
     assert (contacts.crossed(turned) > verify.CROSSING).sum() >= 2
 
 
+def armed_trunk():
+    """A trunk block with an arm hanging 5 cm beside it: upper arm and forearm, the elbow 30 cm above the floor."""
+    from pipeline import model, rig
+    from tests.shapes import box
+
+    axes = {"trunk": {}, "arm": {}, "forearm": {"flexion": np.array([0.0, 0.0, 1.0])}}
+    positions = np.array([[0.0, 0.0, 0.0], [0.17, 0.55, 0.0], [0.17, 0.3, 0.0]])
+    config = {"limbs": {"arm": {"joined": 0.0}}}
+    sk = rig.Skeleton(["trunk", "arm", "forearm"], [-1, 0, 1], positions, axes, {}, np.arange(3), config)
+    parts = [((-0.1, 0.0, -0.06), (0.1, 0.6, 0.06)), ((0.15, 0.32, -0.02), (0.19, 0.55, 0.02))]
+    parts.append(((0.15, 0.05, -0.02), (0.19, 0.28, 0.02)))
+    Vs, Fs, Js = [], [], []
+    for joint, (lo, hi) in enumerate(parts):
+        V, F = box(lo, hi)
+        # points on the faces, closer together than limb and trunk are apart
+        grid = np.array([[a, b, c] for a in np.linspace(0, 1, 21) for b in np.linspace(0, 1, 21) for c in (0.0, 1.0)])
+        faces = np.concatenate([lo + np.roll(grid, k, 1) * np.subtract(hi, lo) for k in range(3)])
+        Fs.append(F + sum(len(v) for v in Vs))
+        Vs.append(np.concatenate([V, faces]))
+        Js.append(np.full(len(Vs[-1]), joint))
+    V = np.concatenate(Vs)
+    joints = np.zeros((len(V), 4), np.uint16)
+    joints[:, 0] = np.concatenate(Js)
+    weights = np.zeros((len(V), 4), np.float32)
+    weights[:, 0] = 1.0
+    cell, shade = np.full(len(V), 128, np.uint16), np.ones(len(V), np.float32)
+    layer = model.Layer("muscles", V.astype(np.float32), V.astype(np.float32), model.uv_for(cell, shade), joints,
+                        weights, np.concatenate(Fs).astype(np.uint32), cell, shade)  # fmt: skip
+    return model.Model(sk, {"muscles": layer}, [])
+
+
+def test_a_forearm_swung_into_the_trunk_is_measured_and_fails_the_check(tmp_path):
+    m = armed_trunk()
+    limbs = verify.Limbs(m)
+    assert limbs.lower.any() and (~limbs.lower).any()
+    rest = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
+    assert limbs.depth(rest).max() < 1e-3
+    inward = rest.copy()
+    inward[2] = pose.quat((0, 0, 1), -35)  # the far end of the forearm swings into the middle of the trunk
+    depth = limbs.depth(inward)
+    assert np.isclose(depth[limbs.lower].max(), 0.06, atol=0.004) and depth[~limbs.lower].max() < 1e-3  # 6 cm thick
+    path = tmp_path / "motion.yaml"
+    path.write_text("poses:\n  rest: {public: true}\n  reach: {forearm: {flexion: -35}}\n")
+    ok, detail = verify.check_limbs(m, [], pose.Motion(m.skeleton, path))
+    assert not ok and detail.startswith("pose reach, a limb 6") and "mm in the trunk (limit 10)" in detail
+
+
 def test_a_key_pose_outside_the_range_of_motion_is_found_public_or_not(tmp_path):
     sk = chain_skeleton()
     path = tmp_path / "motion.yaml"

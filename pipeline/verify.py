@@ -26,6 +26,11 @@ LIMITS = {
 }
 CROSSING = 0.002  # metres a structure may sink into its neighbour before it counts
 CONTACT_LIMITS = {"clip": 0.02, "pose": 0.035}  # share of the facing surface points that may cross in a frame
+# metres a limb may reach into the trunk in a pose or clip frame. Upper arm and thigh rest against the body and
+# both give way: the hanging upper arm reaches 17 mm into the stretched flank of the side bend. From elbow and
+# knee down a limb only touches it: 9 mm where the forearm rests on that flank. Forearms that went into the
+# chest at the top of the first chin-up reached 19 mm.
+LIMB_LIMITS = {"upper": 0.02, "lower": 0.01}
 # at the end of a joint's range: share of the triangles between it and the rest of the body that may be
 # distorted or flipped. An arm straight overhead reaches 13 % and 19 %.
 JOINT_LIMITS = {"distorted": 0.20, "flipped": 0.22}
@@ -433,6 +438,109 @@ def check_contacts(m, clips, motion):
     return not problems, "; ".join(problems + [f"{len(contacts.a)} facing points; {detail}"])
 
 
+class Limbs:
+    """How deep the surface points of the limbs (`limbs` in joints.yaml) reach into the trunk in a pose.
+
+    The body is filled in the rest pose on a lattice, and each filled cell goes to the trunk or a limb by its
+    nearest vertex; the trunk's cells keep their depth below its surface. A posed limb point is taken back
+    into the rest pose by the skinning of the trunk point nearest to it and reads the depth there. Points
+    within `joined` of the limb's joint are left out: there limb and trunk are one piece of tissue. Each
+    point belongs to the upper part (the limb's joint: upper arm, thigh) or to the lower part (all below it).
+    """
+
+    def __init__(self, m, spacing=0.004, step=3):
+        from scipy import ndimage
+        from scipy.spatial import cKDTree
+
+        from . import voxel
+
+        sk = m.skeleton
+        layers = list(m.layers.values())
+        V = np.concatenate([la.V for la in layers]).astype(np.float64)
+        joints = np.concatenate([la.joints for la in layers])
+        weights = np.concatenate([la.weights for la in layers]).astype(np.float64)
+        offsets = np.cumsum([0] + [len(la.V) for la in layers[:-1]])
+        F = np.concatenate([la.F.astype(np.int64) + o for la, o in zip(layers, offsets)])
+        in_limbs = np.zeros(len(V))
+        points, lower = [], []
+        for name, spec in (sk.config.get("limbs") or {}).items():
+            for joint in sk.joints(name):
+                j = sk.index(joint)
+                upper = {j, *sk.eases.get(j, ())}
+                limb = set(upper)
+                for k, parent in enumerate(sk.parents):  # parents come before their children
+                    if parent in limb:
+                        limb.add(k)
+                share = (weights * np.isin(joints, sorted(limb))).sum(axis=1)
+                in_limbs += share
+                apart = np.linalg.norm(V - sk.positions[j], axis=1) > (spec or {}).get("joined", 0.0)
+                mine = np.flatnonzero((share > 0.5) & apart)
+                points.append(mine)
+                lower.append((weights[mine] * np.isin(joints[mine], sorted(limb - upper))).sum(axis=1) > 0.5)
+        trunk = in_limbs < 0.5
+        self.grid = voxel.Grid.around(V.min(0), V.max(0), spacing, pad=2)
+        filled = np.argwhere(ndimage.binary_fill_holes(voxel.voxelize(V, F, self.grid)))
+        nearest = cKDTree(V).query(self.grid.world(filled))[1]
+        solid = np.zeros(self.grid.shape, bool)
+        solid[tuple(filled[trunk[nearest]].T)] = True
+        self.depth_field = ndimage.distance_transform_edt(solid) * spacing
+        # farther than this from all trunk tissue a point lies outside the trunk: no place in it is deeper
+        self.reach = float(self.depth_field.max()) + 0.02
+        self.skeleton = m.skeleton
+        self.V, self.joints, self.weights = V, joints, weights
+        self.cell = np.concatenate([la.cell for la in layers])
+        self.trunk = np.flatnonzero(trunk)[::step]  # enough to find the nearest trunk tissue and how it moved
+        self.points = np.concatenate(points)
+        self.lower = np.concatenate(lower)
+
+    def depth(self, q):
+        """Per limb point (`points`): how deep (metres) it lies in the trunk for local joint rotations; 0 outside."""
+        from scipy import ndimage
+        from scipy.spatial import cKDTree
+
+        sk = self.skeleton
+        matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q))
+
+        def moved(pick):
+            M = np.einsum("nk,nkij->nij", self.weights[pick], matrices[self.joints[pick]])
+            return M, np.einsum("nij,nj->ni", M[:, :3, :3], self.V[pick]) + M[:, :3, 3]
+
+        T, at = moved(self.trunk)
+        _, P = moved(self.points)
+        distance, nearest = cKDTree(at).query(P, distance_upper_bound=self.reach)
+        near = np.isfinite(distance)
+        M = T[nearest[near]]
+        back = np.linalg.solve(M[:, :3, :3], (P[near] - M[:, :3, 3])[..., None])[..., 0]
+        out = np.zeros(len(P))
+        out[near] = ndimage.map_coordinates(self.depth_field, self.grid.index(back).T, order=1, cval=0.0)
+        return out
+
+
+def check_limbs(m, clips, motion):
+    """No limb reaches into the trunk, in any frame of a clip or any pose: an arm may rest on the body, not enter it."""
+    limbs = Limbs(m)
+    name = {i.cell: i.id for i in m.instances}
+    frames = [(f"{clip['name']} frame {f}", clip["rotations"][f]) for clip in clips for f in range(len(clip["times"]))]
+    frames += [(f"pose {pose_name}", motion.local(pose_name)[0]) for pose_name in motion.poses]
+    worst = dict.fromkeys(LIMB_LIMITS, (0.0, ""))
+    for where, q in frames:
+        depth = limbs.depth(q)
+        for part, own in (("upper", ~limbs.lower), ("lower", limbs.lower)):
+            k = int(np.argmax(np.where(own, depth, 0.0)))
+            if depth[k] > worst[part][0]:
+                worst[part] = (float(depth[k]), f"{where}, {name.get(int(limbs.cell[limbs.points[k]]), 'a limb')}")
+    problems = [
+        f"{worst[part][1]} {worst[part][0] * 1000:.1f} mm in the trunk (limit {limit * 1000:g})"
+        for part, limit in LIMB_LIMITS.items()
+        if worst[part][0] > limit
+    ]
+    detail = (
+        f"{len(frames)} poses and frames; upper arm and thigh at most {worst['upper'][0] * 1000:.1f} mm in the trunk "
+        f"({worst['upper'][1]}), from elbow and knee down {worst['lower'][0] * 1000:.1f} mm ({worst['lower'][1]})"
+    )
+    return not problems, "; ".join(problems + [detail])
+
+
 def outside_limits(motion, ranges):
     """Every angle a pose gives that leaves the range of motion: the poses that ship and those that are only keys."""
     outside = []
@@ -655,6 +763,7 @@ def run(m=None, clips=None, log=print, blender=True):
         ),
         ("deformation", lambda: check_deformation(m, clips, motion)),
         ("structures stay apart", lambda: check_contacts(m, clips, motion)),
+        ("limbs out of the trunk", lambda: check_limbs(m, clips, motion)),
         ("limits hold", lambda: check_limits(m, motion)),
         ("anchors and props", lambda: check_anchors(m)),
         ("left/right symmetry", lambda: check_symmetry(m)),
