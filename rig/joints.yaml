@@ -87,7 +87,9 @@ joints:
     parent: forearm
     at: {between: [radius, humerus]}
     ease: 2
-    twist: [0.15, 0.9]       # the tissue round the head of the radius stays with the forearm, the wrist turns fully
+    # the tissue round the head of the radius stays with the forearm; over the far third, where the shaft of
+    # the radius lies 1 to 2 cm from the axis it turns about, the tissue turns fully with it
+    twist: [0.1, 0.7]
     dof:
       supination: {axis: bone}                               # negative angles pronate (palm turns back)
   - name: hand
