@@ -224,6 +224,13 @@ const POSES: Texts = {
   pancake: ["Pancake", "Pancake"],
   deep_lunge: ["Deep lunge", "Tiefer Ausfallschritt"],
   chin_up_hang: ["Chin-up, hanging", "Klimmzug, hängend"],
+  doorway_stretch: ["Doorway chest stretch", "Brustdehnung im Türrahmen"],
+  plank: ["Plank", "Plank"],
+  overhead_elbows_bent: ["Arms overhead, elbows bent", "Arme über Kopf, Ellenbogen gebeugt"],
+  overhead_triceps_stretch: ["Overhead triceps stretch", "Trizepsdehnung über Kopf"],
+  half_kneeling_stretch: ["Half-kneeling hip flexor stretch", "Hüftbeugerdehnung im Halbknien"],
+  wall_sit: ["Wall sit", "Wandsitzen"],
+  glute_bridge: ["Glute bridge", "Hüftheben"],
 };
 
 const CLIPS: Texts = {
@@ -231,6 +238,7 @@ const CLIPS: Texts = {
   side_bend: ["Side bend", "Seitneigung"],
   jumping_jack: ["Jumping jack", "Hampelmann"],
   chin_up: ["Chin-up", "Klimmzug"],
+  push_up: ["Push-up", "Liegestütz"],
 };
 
 const PARTS: Texts = {

@@ -390,7 +390,7 @@ def floor_offset(skeleton, layers, local_q, lift=0.0, step=3):
 
 
 MET = 1e-6  # metres: holds a translation meets this closely leave the figure as it is turned
-TURNS = 50  # Gauss-Newton steps at most; a step under 1e-12 radians ends the solve
+TURNS = 50  # Gauss-Newton steps at most; ends sooner on a step under 1e-12 radians or no closer to the holds
 
 
 def turned(local_q, turn):
@@ -429,10 +429,16 @@ def placement(skeleton, layers, local_q, lift=0.0, held=(), near=(0.0, 0.0, 0.0)
     near = np.asarray(near, float)
     fixes = [target.fixes for _, target in held]
     root, P, A, pivot = _translation(skeleton, layers, turned(local_q, turn), held, near)
+    last = (np.inf, turn, root)
     for _ in range(TURNS):
         residual = [M @ (p + root - target.point) for M, p, (_, target) in zip(fixes, P, held)]
-        if max(np.linalg.norm(r) for r in residual) < MET:
+        worst = max(np.linalg.norm(r) for r in residual)
+        if worst < MET:
             break
+        if worst >= last[0]:  # no closer: a point that flips between two vertices, or the limit of what the turn can do
+            _, turn, root = last
+            break
+        last = (worst, turn, root)
         # a small turn w about the root moves a held point p by w x (p - pivot), and the translation follows
         moves = [np.cross(np.eye(3), p - pivot).T for p in P]  # moves[i] @ w = w x (p_i - pivot)
         follow = np.linalg.pinv(A, rcond=1e-9, hermitian=True) @ sum(M @ C for M, C in zip(fixes, moves))

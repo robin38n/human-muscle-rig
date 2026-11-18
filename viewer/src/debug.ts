@@ -1,5 +1,6 @@
 // The debug state: everything needed to rebuild what the viewer shows, as text to paste into a chat.
 import type { Theme } from "./engine/backdrop";
+import type { SavedHold } from "./engine/holds";
 import type { Mode, Vec3, ViewSpec } from "./engine/meta";
 import type { Angles } from "./engine/rig";
 import type { Role } from "./engine/roles";
@@ -31,6 +32,7 @@ export interface DebugState {
   pose: string | null; // a pose of the metadata …
   clip: { name: string; time: number } | null; // … or a clip at a time
   setup?: string | null; // the equipment on stage; states copied before it was recorded lack it
+  hold?: SavedHold; // what keeps an own pose in place, if it keeps something; pins are points at their places
   angles: Angles; // named angles of what is shown, as in rig/motion.yaml; zero angles left out
   rootTranslation: Vec3;
   marks: Mark[];
@@ -87,13 +89,61 @@ export function summarize(state: DebugState): Summary {
   };
 }
 
-/** A pose for rig/motion.yaml: `name:` and one line per joint. */
-export function poseSpec(name: string, angles: Angles): string {
+/** The props of a setup as the metadata lists them (the ones a hold is written with). */
+export type SetupProps = { id: string; kind: string; at: Vec3; axis?: string }[];
+
+const FACES = [
+  ["right", "left"],
+  ["bottom", "top"],
+  ["back", "front"],
+]; // by axis, then by the sign of the normal
+
+/** A target in the form rig/motion/ writes it; null for a pin kept at its place, which a pose cannot say. */
+function targetSpec(entry: SavedHold[string], props: SetupProps): string | null {
+  if (entry.prop === "floor") return "floor";
+  const prop = props.find((p) => p.id === entry.prop);
+  if (!prop) return null;
+  if (entry.kind === "line") return prop.id;
+  if (entry.kind === "point") {
+    const i = "xyz".indexOf(prop.axis ?? "x");
+    const at = entry.point[i] - prop.at[i];
+    return `{prop: ${prop.id}, at: ${Math.round(at * 1e4) / 1e4}}`;
+  }
+  const normal = entry.normal!;
+  const axis = normal.map(Math.abs).indexOf(Math.max(...normal.map(Math.abs)));
+  const face = FACES[axis][normal[axis] > 0 ? 1 : 0];
+  return face === "top" ? prop.id : `{prop: ${prop.id}, face: ${face}}`;
+}
+
+/** A hold in the form rig/motion/ writes it: `{anchor: target}`, a pair of twins that agree as one anchor. */
+export function holdSpec(hold: SavedHold, props: SetupProps): string | null {
+  const written = new Map<string, string>();
+  for (const [anchor, entry] of Object.entries(hold)) {
+    const text = targetSpec(entry, props);
+    if (text) written.set(anchor, text);
+  }
+  const entries: string[] = [];
+  for (const [anchor, text] of written) {
+    const twin = anchor.replace(/_([rl])$/, (_, side: string) => `_${side === "r" ? "l" : "r"}`);
+    if (anchor === twin || written.get(twin) !== text) entries.push(`${anchor}: ${text}`);
+    else if (anchor.endsWith("_r")) entries.push(`${anchor.slice(0, -2)}: ${text}`);
+  }
+  return entries.length ? `{${entries.join(", ")}}` : null;
+}
+
+/** A pose for rig/motion.yaml: `name:`, the `setup:` and `hold:` of an own pose that keeps holds, one line per joint. */
+export function poseSpec(
+  name: string,
+  angles: Angles,
+  kept?: { setup: string | null; hold: SavedHold; props: SetupProps },
+): string {
+  const hold = kept && holdSpec(kept.hold, kept.props);
+  const keeps = [kept?.setup && `    setup: ${kept.setup}`, hold && `    hold: ${hold}`].filter(Boolean);
   const lines = Object.entries(tidyAngles(angles)).map(
     ([joint, a]) =>
       `    ${joint}: {${Object.entries(a)
         .map(([dof, v]) => `${dof}: ${v}`)
         .join(", ")}}`,
   );
-  return [`  ${name}:`, ...lines].join("\n") + "\n";
+  return [`  ${name}:`, ...keeps, ...lines].join("\n") + "\n";
 }

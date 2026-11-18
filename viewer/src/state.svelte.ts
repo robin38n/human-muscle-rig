@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ABOUT, type DebugState, type Mark, formatState, poseSpec, tidyAngles } from "./debug";
+import { ABOUT, type DebugState, type Mark, type SetupProps, formatState, poseSpec, tidyAngles } from "./debug";
 import { FLOOR, type Held, type Skin, Holds, nearPlane, toTarget, turned } from "./engine/holds";
 import type { Lang, Meta, Mode, Pose, Vec3, ViewSpec } from "./engine/meta";
 import * as model from "./engine/model";
@@ -447,7 +447,13 @@ export class Viewer {
 
   /** The own pose as an entry for rig/motion.yaml. */
   poseText(name = "my_pose"): string {
-    return poseSpec(name, this.angles ?? this.#currentAngles());
+    const kept = this.angles &&
+      this.holds?.length && {
+        setup: this.setup,
+        hold: this.placer.describe(this.holds),
+        props: (this.setup && (this.meta.setups[this.setup] as { props?: SetupProps }).props) || [],
+      };
+    return poseSpec(name, this.angles ?? this.#currentAngles(), kept || undefined);
   }
 
   // ---- the figure under the pointer
@@ -505,6 +511,7 @@ export class Viewer {
       pose: this.pose,
       clip: this.clip ? { name: this.clip, time: this.time } : null,
       setup: this.setup,
+      ...(this.angles && this.holds?.length && { hold: this.placer.describe(this.holds) }),
       angles: tidyAngles(this.angles ?? this.#currentAngles()),
       rootTranslation: this.angles ? this.rootTranslation : model.currentPose(this.#figure).rootTranslation,
       marks: this.marks,
@@ -528,9 +535,10 @@ export class Viewer {
     if (s.clip) this.setPose({ clip: s.clip.name, time: s.clip.time });
     else if (s.pose) this.setPose({ pose: s.pose });
     else if (s.angles) {
-      this.holds = null;
+      const held = s.hold ? (this.placer.targets(s.hold).filter((h) => h.target !== "pin") as Held[]) : [];
+      this.holds = held.length ? held : null;
       this.#applyCustom(s.angles, s.rootTranslation ?? [0, 0, 0]);
-      this.base = { angles: s.angles, rootTranslation: this.rootTranslation, holds: null };
+      this.base = { angles: s.angles, rootTranslation: this.rootTranslation, holds: this.holds };
       if (s.setup !== undefined) this.#showSetup(s.setup); // an own pose keeps the equipment it was made on
     }
     if (s.camera) this.#view.setCamera(s.camera);

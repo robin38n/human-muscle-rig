@@ -1,5 +1,17 @@
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ABOUT, type DebugState, formatState, poseSpec, summarize, tidyAngles } from "./debug";
+import {
+  ABOUT,
+  type DebugState,
+  type SetupProps,
+  formatState,
+  holdSpec,
+  poseSpec,
+  summarize,
+  tidyAngles,
+} from "./debug";
+import type { SavedHold } from "./engine/holds";
+import type { Vec3 } from "./engine/meta";
 import { TABLES, t } from "./i18n";
 
 describe("debug state", () => {
@@ -33,6 +45,34 @@ describe("debug state", () => {
   it("writes a pose in the form of rig/motion.yaml", () => {
     expect(poseSpec("my_pose", { thigh_r: { flexion: 45.004 }, root: { rotation: 0 } })).toBe(
       "  my_pose:\n    thigh_r: {flexion: 45}\n",
+    );
+  });
+
+  it("writes the setup and hold an own pose keeps in the form of rig/motion/, as the poses there do", () => {
+    const props: SetupProps = [
+      { id: "wall", kind: "box", at: [0, 1.2, -0.55] },
+      { id: "bar", kind: "cylinder", at: [0, 2.3, 0], axis: "x" },
+    ];
+    const floor = { kind: "plane" as const, prop: "floor", point: [0, 0, 0] as Vec3, normal: [0, 1, 0] as Vec3 };
+    const hold: SavedHold = {
+      back: { kind: "plane", prop: "wall", point: [0, 1.2, -0.5], normal: [0, 0, 1] },
+      heel_r: floor,
+      heel_l: floor,
+      ball_r: floor,
+      palm_r: { kind: "line", prop: "bar", point: [0, 2.3, 0], axis: [1, 0, 0] },
+      palm_l: { kind: "point", prop: "bar", point: [0.15, 2.3, 0] },
+      hand_r: { kind: "point", point: [0.3, 1, 0.2] }, // a pin kept at its place: a pose cannot say it
+    };
+    expect(holdSpec(hold, props)).toBe(
+      "{back: {prop: wall, face: front}, heel: floor, ball_r: floor, palm_r: bar, palm_l: {prop: bar, at: 0.15}}",
+    );
+    expect(holdSpec({ top: { ...floor, prop: "wall" } }, props)).toBe("{top: wall}");
+    expect(holdSpec({ hand_r: { kind: "point", point: [0, 0, 0] } }, props)).toBeNull();
+    expect(poseSpec("my_pose", { thigh_r: { flexion: 45 } }, { setup: "wall", hold, props })).toBe(
+      `  my_pose:\n    setup: wall\n    hold: ${holdSpec(hold, props)}\n    thigh_r: {flexion: 45}\n`,
+    );
+    expect(poseSpec("on_floor", {}, { setup: null, hold: { heel_r: floor, heel_l: floor }, props: [] })).toBe(
+      "  on_floor:\n    hold: {heel: floor}\n",
     );
   });
 
@@ -73,6 +113,21 @@ describe("texts", () => {
   it("names the same values in both languages", () => {
     const names = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
     for (const [key, [en, de]] of Object.entries(TABLES.UI)) expect(names(de), key).toEqual(names(en));
+  });
+
+  // the pipeline's metadata, if it has been built
+  const built = new URL("../../dist/human-muscle-rig.json", import.meta.url);
+  const shipped = existsSync(built) ? JSON.parse(readFileSync(built, "utf8")) : null;
+  it.skipIf(!shipped)("names every public pose and clip of the metadata in both languages", () => {
+    const missing = (table: Record<string, readonly string[]>, ids: string[]) =>
+      ids.filter((id) => !table[id]?.[0] || !table[id][1]);
+    expect(missing(TABLES.POSES, Object.keys(shipped.poses))).toEqual([]);
+    expect(
+      missing(
+        TABLES.CLIPS,
+        shipped.clips.map((c: { name: string }) => c.name),
+      ),
+    ).toEqual([]);
   });
 
   it("has English and German for every entry", () => {

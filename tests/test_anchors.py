@@ -139,6 +139,24 @@ def test_a_turn_applies_on_top_of_the_roots_own_rotation_and_none_leaves_the_rot
     assert same_rotation(got[0], pose.quat((1, 0, 0), 90)) and np.array_equal(got[1:], q[1:]) and got is not q
 
 
+def test_the_turn_stops_when_the_worst_hold_comes_no_closer(monkeypatch):
+    # a held point that jumps by 10 um from one look to the next, as a lowest point flipping between two vertices
+    translation, looks = pose._translation, []
+
+    def flipping(*args):
+        root, points, *rest = translation(*args)
+        looks.append(0)
+        points[0] += [0, 1e-5 * (len(looks) % 2), 0]
+        return root, points, *rest
+
+    held = [(HAND, FLOOR), (FOOT, FLOOR)]
+    steady = placed(lying(80), held)
+    monkeypatch.setattr(pose, "_translation", flipping)
+    turn, root, _ = placed(lying(80), held)
+    assert len(looks) < 10 < pose.TURNS
+    assert same_rotation(turn, steady[0]) and np.allclose(root, steady[1], atol=1e-4)
+
+
 def test_pinned_hands_and_feet_keep_the_figure_in_place_however_the_pose_tips_it():
     m = tiny_model()
     rotations = np.array([lying(a) for a in (80, 80, 85, 70, 80)])

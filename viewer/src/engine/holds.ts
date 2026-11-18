@@ -10,7 +10,7 @@ type M3 = number[]; // 3×3, row by row
 
 export const MET = 1e-6; // metres: holds met this closely leave the figure as it is turned
 const TURNS = 50; // Gauss-Newton steps at most
-const STILL = 1e-12; // radians: a smaller step ends the solve
+const STILL = 1e-12; // radians: a smaller step ends the solve, and so does one that leaves the worst hold no closer
 const RCOND = 1e-9; // relative cut-off of the pseudo-inverses, as the pipeline's
 
 /**
@@ -31,12 +31,19 @@ export interface Target {
   point: THREE.Vector3;
   direction: THREE.Vector3 | null; // unit axis of a line, unit normal of a plane
   fixes: M3; // projector onto the directions in which the target holds a point
+  prop?: string; // the prop of the setup (or `floor`) it comes from; none for a pin kept at its place
 }
 
 export interface Held {
   anchor: Anchor;
   target: Target;
 }
+
+/** A hold as the debug state keeps it: the metadata's form, but a pin kept at its place is a point without a prop. */
+export type SavedHold = Record<
+  string,
+  { kind: Target["kind"]; prop?: string; point: Vec3; axis?: Vec3; normal?: Vec3 }
+>;
 
 /** A hold of the metadata with its anchors looked up; a pin keeps its anchor where it was when the hold began. */
 export type Targets = { anchor: Anchor; target: Target | "pin" }[];
@@ -67,11 +74,16 @@ const IDENTITY = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
 const _v = new THREE.Vector3();
 
-export function toTarget(kind: Target["kind"], point: THREE.Vector3, direction: THREE.Vector3 | null = null): Target {
+export function toTarget(
+  kind: Target["kind"],
+  point: THREE.Vector3,
+  direction: THREE.Vector3 | null = null,
+  prop?: string,
+): Target {
   const d = direction ?? new THREE.Vector3();
   const along = [d.x * d.x, d.x * d.y, d.x * d.z, d.y * d.x, d.y * d.y, d.y * d.z, d.z * d.x, d.z * d.y, d.z * d.z];
   const fixes = kind === "point" ? [1, 0, 0, 0, 1, 0, 0, 0, 1] : kind === "plane" ? along : sub(EYE, along);
-  return { kind, point, direction, fixes };
+  return { kind, point, direction, fixes, ...(prop && { prop }) };
 }
 
 /** Local rotations with the root's turned by `turn`, applied on top of it. */
@@ -108,16 +120,28 @@ export class Holds {
     );
   }
 
-  /** The anchors and targets of a hold as the metadata gives it. */
-  targets(hold: Hold): Targets {
+  /** The anchors and targets of a hold as the metadata gives it (or as the debug state keeps one). */
+  targets(hold: Hold | SavedHold): Targets {
     return Object.entries(hold).map(([name, entry]) => {
       const anchor = this.anchors.get(name);
       if (!anchor) throw new Error(`no anchor ${name}`);
       if (entry.kind === "pin") return { anchor, target: "pin" };
       const direction = entry.kind === "line" ? entry.axis : entry.kind === "plane" ? entry.normal : null;
       const point = new THREE.Vector3(...entry.point);
-      return { anchor, target: toTarget(entry.kind, point, direction && new THREE.Vector3(...direction)) };
+      const target = toTarget(entry.kind, point, direction && new THREE.Vector3(...direction), entry.prop);
+      return { anchor, target };
     });
+  }
+
+  /** Held places as the debug state keeps them; `targets` takes them back. */
+  describe(held: Held[]): SavedHold {
+    return Object.fromEntries(
+      held.map(({ anchor, target: { kind, prop, point, direction } }) => {
+        const d = direction?.toArray() as Vec3 | undefined;
+        const along = d && (kind === "line" ? { axis: d } : { normal: d });
+        return [anchor.name, { kind, ...(prop && { prop }), point: point.toArray() as Vec3, ...along }];
+      }),
+    );
   }
 
   /** Where the anchor is for these joint world transforms: its point, or the part of its region lowest on a plane. */
@@ -154,9 +178,17 @@ export class Holds {
     const inverse = pinvSym(A);
     let r = turn.clone();
     let { root, points, pivot } = this.#translation(turned(q, r), held, start, A, inverse);
+    let last = { worst: Infinity, turn: r, root };
     for (let step = 0; step < steps; step++) {
       const residual = held.map(({ target }, k) => apply(target.fixes, points[k].clone().add(root).sub(target.point)));
-      if (Math.max(...residual.map((v) => v.length())) < MET) break;
+      const worst = Math.max(...residual.map((v) => v.length()));
+      if (worst < MET) break;
+      if (worst >= last.worst) {
+        // no closer: a point that flips between two vertices, or the limit of what the turn can do
+        ({ turn: r, root } = last);
+        break;
+      }
+      last = { worst, turn: r, root };
       // a small turn w about the root moves a held point p by w × (p - pivot), and the translation follows
       const moves = points.map((p) => crossing(p.clone().sub(pivot)));
       const follow = mul(

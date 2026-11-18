@@ -107,6 +107,35 @@ describe.skipIf(!meta)("holds on the built model", () => {
     expect(placed.turn.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.01);
   });
 
+  it("describes the holds of an own pose for the saved state and takes them back, props and pins as they are", () => {
+    for (const name of ["wall_sit", "chin_up_hang", "plank"]) {
+      const held = holds.targets(meta!.poses[name].hold!) as Held[];
+      const saved = JSON.parse(JSON.stringify(holds.describe(held)));
+      expect(holds.targets(saved), name).toEqual(held);
+    }
+    const pin = { anchor: holds.anchors.get("palm_r")!, target: toTarget("point", new THREE.Vector3(0.1, 1, 0.2)) };
+    const saved = holds.describe([pin]);
+    expect(saved).toEqual({ palm_r: { kind: "point", point: [0.1, 1, 0.2] } });
+    expect(holds.targets(saved)).toEqual([pin]);
+  });
+
+  it("stops turning when the worst hold comes no closer, such as a lowest point that flips between two vertices", () => {
+    const q = rig.solve({ root: { flexion: 80 }, upper_arm_r: { flexion: 70 }, upper_arm_l: { flexion: 90 } });
+    const floor = plane(0);
+    const hold = { flat_palm_r: floor, flat_palm_l: floor, ball_r: floor, fist: floor };
+    const steady = holds.placement(q, holds.targets(hold) as Held[]);
+    // the fist's cube jumps by 2 µm from one look to the next: no turn meets it closer than that
+    let looks = 0;
+    const flipping = new Holds({ ...meta!, anchors: { ...meta!.anchors, fist: { region: ["hand_r"] } } }, rig, () => {
+      const jump = looks++ % 2 ? 2e-6 : 0;
+      return { ...cube, positions: (cube.positions as number[]).map((v, i) => (i % 3 === 1 ? v + jump : v)) };
+    });
+    const placed = flipping.placement(q, flipping.targets(hold) as Held[]);
+    expect(looks).toBeLessThan(20);
+    expect(metres(placed.root, steady.root)).toBeLessThan(1e-4);
+    expect(degrees(placed.turn, steady.turn)).toBeLessThan(DEGREES);
+  });
+
   // an own pose edited in the viewer: the angles of a shipped pose, placed anew by its holds
   const edited = (pose: string, change: Angles) => {
     const { rotations, rootTranslation, hold } = meta!.poses[pose];
