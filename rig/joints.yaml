@@ -71,7 +71,11 @@ joints:
     parent: scapula
     at: {ball: [humerus, scapula]}
     ease: 2
+    # `horizontal` turns the arm about the trunk's vertical after the other three have placed it: it swings
+    # a raised arm round to the front and across the chest, or back behind the body, where flexion would
+    # only turn an arm held out to the side about itself. At 0 the other three keep their meaning.
     dof:
+      horizontal: {axis: [0, 1, 0], positive: [0, 0, 1]}     # a raised arm swings forward; negative: back
       flexion: {axis: [1, 0, 0], positive: [0, 0, 1]}        # arm forward and up
       abduction: {axis: [0, 0, 1], positive: [-1, 0, 0]}     # arm out to the side and up
       rotation: {axis: bone}                                 # outward rotation

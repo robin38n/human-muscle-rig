@@ -184,12 +184,23 @@ export class Rig {
       const [name, axis] = dof[0];
       return { [name]: wrap(2 * deg(Math.atan2(axis.x * target.x + axis.y * target.y + axis.z * target.z, target.w))) };
     }
-    const n = dof.length;
-    const ranges = dof.map(([name]) => this.limit(joint, name));
+    const names = dof.map(([name]) => name);
+    // four rotations for three degrees of freedom (the upper arm's `horizontal`): the outermost stays 0 wherever
+    // the other three meet the target exactly and inside their limits
+    if (names.length > 3) {
+      const inner = this.#search(joint, target, names.slice(1));
+      if (inner.error < 1e-12 && inner.outside === 0) return { [names[0]]: 0, ...inner.angles };
+    }
+    return this.#search(joint, target, names).angles;
+  }
+
+  // Best fit of the named rotations of a joint to `target`, the others at 0.
+  #search(joint: number, target: THREE.Quaternion, names: string[]) {
+    const ranges = names.map((name) => this.limit(joint, name));
     let best: { theta: number[]; error: number; outside: number } | null = null;
-    for (const seed of seeds(n)) {
-      const theta = fit(this, joint, target, seed);
-      const error = misfit(this, joint, target, theta);
+    for (const seed of seeds(names.length)) {
+      const theta = fit(this, joint, target, names, seed);
+      const error = misfit(this, joint, target, names, theta);
       const outside = theta.reduce((s, a, i) => s + Math.max(0, ranges[i][0] - a, a - ranges[i][1]), 0);
       const better =
         !best ||
@@ -199,7 +210,8 @@ export class Rig {
       if (better) best = { theta, error, outside };
       if (best && best.error < 1e-12 && best.outside === 0) break; // exact and allowed: good enough
     }
-    return Object.fromEntries(dof.map(([name], i) => [name, best!.theta[i]]));
+    const { theta, error, outside } = best!;
+    return { angles: named(names, theta), error, outside };
   }
 
   #child(joint: number): number {
@@ -233,7 +245,7 @@ function norm(v: number[]) {
   return Math.hypot(...v);
 }
 
-// Start points for fitting 2 or 3 angles: zero first, then a coarse grid.
+// Start points for fitting 2 to 4 angles: zero first, then a coarse grid.
 function seeds(n: number): number[][] {
   const steps = [0, -90, 90, -150, 150, -45, 45];
   let out: number[][] = [[]];
@@ -245,20 +257,20 @@ function quatDistance(a: THREE.Quaternion, b: THREE.Quaternion): number {
   return 1 - Math.abs(a.dot(b));
 }
 
-function misfit(rig: Rig, joint: number, target: THREE.Quaternion, theta: number[]): number {
-  return quatDistance(rig.compose(joint, named(rig, joint, theta)), target);
+function misfit(rig: Rig, joint: number, target: THREE.Quaternion, names: string[], theta: number[]): number {
+  return quatDistance(rig.compose(joint, named(names, theta)), target);
 }
 
-function named(rig: Rig, joint: number, theta: number[]): Record<string, number> {
-  return Object.fromEntries(rig.joints[joint].dof.map(([name], i) => [name, theta[i]]));
+function named(names: string[], theta: number[]): Record<string, number> {
+  return Object.fromEntries(names.map((name, i) => [name, theta[i]]));
 }
 
 // Gauss-Newton on the quaternion difference, angles in degrees.
-function fit(rig: Rig, joint: number, target: THREE.Quaternion, seed: number[]): number[] {
+function fit(rig: Rig, joint: number, target: THREE.Quaternion, names: string[], seed: number[]): number[] {
   const theta = [...seed];
   const n = theta.length;
   const residual = (t: number[]) => {
-    const c = rig.compose(joint, named(rig, joint, t));
+    const c = rig.compose(joint, named(names, t));
     const s = c.dot(target) < 0 ? -1 : 1;
     return [c.x - s * target.x, c.y - s * target.y, c.z - s * target.z, c.w - s * target.w];
   };

@@ -31,6 +31,11 @@ limits:
     elevation: {limit: [-10, 25], easy: [-5, 15]}
     upward: {limit: [-10, 60], easy: [-5, 55]}
   upper_arm:
+    # From the arm held out to the side: 45 back (AAOS), 30 to 40 (Kapandji). Across the chest 135 (AAOS),
+    # 130 (Magee), 140 (Kapandji), but an arm brought round from the side comes a quarter turn twisted, and
+    # past 90 the front of the deltoid loses its volume (0.24 left at 135); across the chest from flexion
+    # (flexion 80, horizontal 45) it keeps 0.66. On a hanging arm `horizontal` twists it like `rotation`.
+    horizontal: {limit: [-45, 90], easy: [-30, 60]}
     flexion: {limit: [-60, 180], easy: [-40, 150]}
     abduction: {limit: [-40, 180], easy: [-20, 150]}
     rotation: {limit: [-90, 90], easy: [-60, 60]}

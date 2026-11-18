@@ -120,3 +120,14 @@ poses:
     shin_l: {flexion: 18}
     foot_l: {dorsiflexion: -25}
     toes_l: {extension: 55}
+  # Chest stretch in a doorway: the right forearm upright on the frame, the arm swung back behind the body,
+  # the left arm hanging. The frame is not a prop.
+  doorway_stretch:
+    public: true
+    hang: [upper_arm_l]
+    upper_arm_r: {abduction: 80, horizontal: -40, rotation: 85}   # 80: the upper arm level
+    scapula_r: {protraction: -10}   # drawn back
+    forearm_r: {flexion: 90}
+    radius_r: {supination: -60}     # the palm on the frame
+    forearm_l: {flexion: 8}
+    radius_l: {supination: -75}

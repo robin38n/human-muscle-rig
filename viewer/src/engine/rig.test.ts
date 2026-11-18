@@ -51,6 +51,44 @@ describe.skipIf(!meta)("rig on the built model", () => {
     expect(turned({ flexion: -20 })).toBeCloseTo(0, 6); // less than 30 degrees behind: unchanged
   });
 
+  it("swings a raised arm about the trunk's vertical with `horizontal`, behind the body and across the chest", () => {
+    const direction = (angles: Record<string, number>) => {
+      const p = rig.world(rig.solve({ upper_arm_r: angles })).position;
+      return p[rig.index.get("forearm_r")!].clone().sub(p[rig.index.get("upper_arm_r")!]).normalize();
+    };
+    const azimuth = (v: THREE.Vector3) => deg(Math.atan2(v.z, -v.x)); // 0 out to the side, positive forward
+    const side = direction({ abduction: 80 });
+    for (const h of [-40, 45]) {
+      const swung = direction({ abduction: 80, horizontal: h });
+      expect(swung.y).toBeCloseTo(side.y, 9); // as high as before
+      expect(azimuth(swung) - azimuth(side)).toBeCloseTo(h, 6);
+    }
+    expect(direction({ abduction: 80, horizontal: -40 }).z).toBeLessThan(-0.6); // behind the plane of the shoulders
+  });
+
+  it("reads an arm back with `horizontal` 0 where the other three rotations give it exactly", () => {
+    const arm = rig.index.get("upper_arm_r")!;
+    const inside = (angles: Record<string, number>) =>
+      Object.entries(angles).every(([dof, v]) => v >= rig.limit(arm, dof)[0] && v <= rig.limit(arm, dof)[1]);
+    const plain = rig.decompose(arm, rig.compose(arm, { flexion: 40, abduction: 30, rotation: 20 }));
+    expect(plain.horizontal).toBe(0);
+    expect(plain.flexion).toBeCloseTo(40, 6);
+    expect(plain.abduction).toBeCloseTo(30, 6);
+    expect(plain.rotation).toBeCloseTo(20, 6);
+    // out to the side and 40 back, forearm up: flexion, abduction and rotation reach it as well
+    const back = rig.compose(arm, { abduction: 80, horizontal: -40, rotation: 85 });
+    const read = rig.decompose(arm, back);
+    expect(read.horizontal).toBe(0);
+    expect(inside(read)).toBe(true);
+    expect(misfit(rig.compose(arm, read), back)).toBeLessThan(1e-12);
+    // 45 back with the arm turned inward: within their limits the three cannot
+    const inward = rig.compose(arm, { abduction: 80, horizontal: -45, rotation: -60 });
+    const turned = rig.decompose(arm, inward);
+    expect(Math.abs(turned.horizontal)).toBeGreaterThan(1);
+    expect(inside(turned)).toBe(true);
+    expect(misfit(rig.compose(arm, turned), inward)).toBeLessThan(1e-12);
+  });
+
   it("finds joint positions that match the rest pose", () => {
     const world = rig.world(rig.solve({}));
     for (const j of rig.joints) expect(world.position[j.index].distanceTo(j.position)).toBeLessThan(1e-9);

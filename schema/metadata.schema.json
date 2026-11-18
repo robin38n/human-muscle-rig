@@ -82,7 +82,7 @@
         "properties": {"name": {"type": "string"}, "path": {"type": "string"}, "parent": {"type": ["string", "null"]},
                        "position": {"$ref": "#/$defs/vec3"},
                        "mirror": {"description": "The joint's twin on the other body side; itself on the midline.", "type": "string"},
-                       "dof": {"description": "Named rotations in the order they compose: unit axis in joint space, positive angle = the named movement.",
+                       "dof": {"description": "Named rotations in the order they compose, the first outermost: unit axis in joint space, positive angle = the named movement. The upper arm has four for three degrees of freedom: `horizontal`, first, swings a raised arm about the trunk's vertical (positive forward, negative back behind the body).",
                                "type": "object", "additionalProperties": {"$ref": "#/$defs/vec3"}},
                        "limits": {"description": "Range of motion per rotation in degrees: `limit` is how far it may go, `easy` how far the joint goes before its neighbours start to help. Rotations without an entry are not limited.",
                                   "type": "object",

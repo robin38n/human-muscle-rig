@@ -172,6 +172,37 @@ def test_shoulder_rhythm_turns_the_girdle_down_for_an_arm_behind_the_trunk(tmp_p
     assert np.allclose(arm_direction(sk, back, "_r") / 0.3, [0, -np.cos(np.radians(70)), -np.sin(np.radians(70))])
 
 
+def swinging(sk):
+    """The arms of armed_skeleton with `horizontal` outermost, as on the upper arm of rig/joints.yaml."""
+    for side, y in (("_r", 1.0), ("_l", -1.0)):
+        sk.axes["arm" + side] = {"horizontal": np.array([0.0, y, 0.0]), **sk.axes["arm" + side]}
+    return sk
+
+
+def test_horizontal_swings_a_raised_arm_about_the_vertical_behind_the_body_and_across_it(tmp_path):
+    sk = swinging(armed_skeleton())
+    poses = "{back: {arm: {abduction: 90, horizontal: -40}}, across: {arm: {flexion: 90, horizontal: 30}}}"
+    m = motion(tmp_path, sk, poses)
+    c, s = np.cos(np.radians(40)), np.sin(np.radians(40))
+    back, _ = m.local("back")
+    assert np.allclose(arm_direction(sk, back, "_r") / 0.3, [-c, 0, -s])  # out to the side, then swung back
+    assert np.allclose(arm_direction(sk, back, "_l") / 0.3, [c, 0, -s])
+    across, _ = m.local("across")
+    c, s = np.cos(np.radians(30)), np.sin(np.radians(30))
+    assert np.allclose(arm_direction(sk, across, "_r") / 0.3, [s, 0, c])  # forward, then past the middle
+
+
+def test_shoulder_rhythm_keeps_the_blade_up_for_a_raised_arm_swung_back_or_across(tmp_path):
+    rule = {"shoulder_rhythm": {"arm": "arm", "from": 30, "share": 0.5, "limit": 40, "split": {"girdle.upward": 1.0}}}
+    sk = swinging(armed_skeleton(rule))
+    poses = "{back: {arm: {abduction: 90, horizontal: -45}}, across: {arm: {flexion: 90, horizontal: 45}}}"
+    m = motion(tmp_path, sk, poses)
+    upward = sk.axes["girdle_r"]["upward"]
+    # 90 up and 45 behind: (90 - 30) / 2 less twice (45 - 30) / 2, still up
+    assert np.allclose(m.local("back")[0][sk.index("girdle_r")], pose.quat(upward, 15))
+    assert np.allclose(m.local("across")[0][sk.index("girdle_r")], pose.quat(upward, 30))  # as for any arm at 90
+
+
 def test_floor_offset_rests_the_lowest_point_at_the_given_height():
     m = tiny_model()  # a column from y = 0 to 0.9
     q = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
