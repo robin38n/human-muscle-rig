@@ -239,6 +239,7 @@ const CLIPS: Texts = {
   jumping_jack: ["Jumping jack", "Hampelmann"],
   chin_up: ["Chin-up", "Klimmzug"],
   push_up: ["Push-up", "Liegestütz"],
+  handstand_push_up: ["Handstand push-up", "Handstand-Liegestütz"],
 };
 
 const PARTS: Texts = {

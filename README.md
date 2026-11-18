@@ -4,7 +4,7 @@ An open, stylised, rigged 3D muscle figure with the script pipeline that builds 
 
 ![Relaxed stance, highlighted back, deep lunge, handstand, x-ray](docs/img/figure.jpg)
 
-**Status: full body, not released.** 257 highlightable structures on 56 joints: muscles down to the small ones of hand and foot, bones, tendons and fasciae. Four example clips (crunch, side bend, jumping jack, and a chin-up on a bar) and 16 example poses up to handstand, planche and the splits show what the rig can do; an app poses and animates the figure itself. Equipment such as the bar ships as a small GLB and USDZ of its own, which the viewer, the RealityKit check and the reference renders all draw. All exports and checks pass. Next: muscles and tendons shown as activated or stretched, several at once, and the rig features an app's movements need. Testing on a physical phone happens in the app.
+**Status: full body, not released.** 257 highlightable structures on 56 joints: muscles down to the small ones of hand and foot, bones, tendons and fasciae. Six example clips (crunch, side bend, jumping jack, a chin-up on a bar, a push-up and a freestanding handstand push-up) and 24 example poses, up to handstand, planche, the splits and holds on the knee, the back and a wall, show what the rig can do; an app poses and animates the figure itself, and the viewer keeps a pose's holds while it is adjusted. Muscles and tendons show as activated or stretched, with the stretch of any pose computed. Equipment such as the bar and the wall ships as a small GLB and USDZ of its own, which the viewer, the RealityKit check and the reference renders all draw. All exports and checks pass. Testing on a physical phone happens in the app.
 
 ## Run it
 
