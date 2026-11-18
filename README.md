@@ -26,10 +26,12 @@ Viewer work: `pnpm check` (formatting, types), `pnpm test` (unit tests), `pnpm v
 |---|---|
 | `dist/human-muscle-rig.glb`, `.meshopt.glb`, `.usdz`, `.json` | the model and its metadata |
 | `dist/clips/*.usdz` | one small USDZ per clip |
-| `build/renders/contact/` | every test shot rendered by Blender, three.js and RealityKit, side by side |
+| `build/renders/contact/` | every test shot rendered by three.js and RealityKit side by side, and by Blender after a `--blender` run |
 | `build/verify/report.json` | results of all checks |
 
 Single stages: `geometry`, `build`, `render`, `verify`; `preview --only <ids>` renders chosen structures on the bones.
+
+Results in `build/` made from unchanged inputs are reused: the geometry, the skin weights and every reference render whose scene did not change. `--fresh` redoes everything. Blender's checks (the reference renders and its glTF import) run only with `--blender`: run `pipeline all --blender` now and then, and before calling a change done. Worker processes use half the cores at low priority; `--jobs N` (or `PIPELINE_JOBS`) changes that. Runs take turns: a second `pipeline` command, also one from a worktree that links the same `.cache`, waits until the first is done.
 
 ## Use the model
 

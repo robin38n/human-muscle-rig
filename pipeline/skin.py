@@ -19,7 +19,7 @@ from scipy import ndimage, sparse
 from scipy.sparse.linalg import cg
 from scipy.spatial import cKDTree
 
-from . import geometry
+from . import geometry, parallel
 
 FACTOR = 3  # the field is solved on a lattice this many times coarser than the geometry
 MAX_INFLUENCES = 4
@@ -117,6 +117,24 @@ def _solve(system, b, name):
     if info != 0:
         raise RuntimeError(f"weight solve for {name} did not converge ({info})")
     return x
+
+
+_systems = {}  # what the solve workers read: both Laplacians with their preconditioners, and the right-hand sides
+
+
+def _load_systems(folder):
+    arrays = parallel.attach(folder)
+    _systems.clear()
+    for name in ("even", "odd"):
+        n = len(arrays[f"{name}_jacobi"])
+        parts = (arrays[f"{name}_data"], arrays[f"{name}_indices"], arrays[f"{name}_indptr"])
+        _systems[name] = (sparse.csr_matrix(parts, shape=(n, n)), sparse.diags(arrays[f"{name}_jacobi"]))
+    _systems["rhs"] = arrays["rhs"]
+
+
+def _solve_task(task):
+    system, column, name = task
+    return _solve(_systems[system], np.array(_systems["rhs"][:, column]), name)
 
 
 def _cell_limbs(skeleton, joints, domain, free, index, dirichlet, label):
@@ -245,18 +263,35 @@ def solve_field(skeleton, bone_weights, log=print):
     wall = np.zeros(shape, bool)
     wall[-1] = limb[-1] == 0
     odd = _system(rows, cols, diag + 2.0 * wall[free])
-    full = np.zeros(shape + (len(skeleton.names),), np.float32)
+    tasks = []  # the solves are independent: workers run them, results come back in this order
     for k, j in enumerate(joints):
-        name, twin = skeleton.names[j], int(skeleton.mirror[j])
-        sum_field = dirichlet[..., k].copy()
-        sum_field[free] = _solve(even, rhs[:, k], name)
-        if twin == j:
-            full[..., j] = sum_field
-            continue
-        difference = dirichlet[..., k].copy()
-        difference[free] = _solve(odd, rhs[:, k], name)
-        full[..., j] = (sum_field + difference) / 2
-        full[..., twin] = (sum_field - difference) / 2
+        tasks.append(("even", k, skeleton.names[j]))
+        if int(skeleton.mirror[j]) != j:
+            tasks.append(("odd", k, skeleton.names[j]))
+    arrays = {
+        f"{name}_{part}": value
+        for name, (matrix, preconditioner) in (("even", even), ("odd", odd))
+        for part, value in (
+            ("data", matrix.data),
+            ("indices", matrix.indices),
+            ("indptr", matrix.indptr),
+            ("jacobi", preconditioner.diagonal()),
+        )
+    }
+    full = np.zeros(shape + (len(skeleton.names),), np.float32)
+    with parallel.shared(rhs=rhs, **arrays) as folder:
+        solved = parallel.imap(_solve_task, tasks, _load_systems, (folder,))
+        for k, j in enumerate(joints):
+            twin = int(skeleton.mirror[j])
+            sum_field = dirichlet[..., k].copy()
+            sum_field[free] = next(solved)
+            if twin == j:
+                full[..., j] = sum_field
+                continue
+            difference = dirichlet[..., k].copy()
+            difference[free] = next(solved)
+            full[..., j] = (sum_field + difference) / 2
+            full[..., twin] = (sum_field - difference) / 2
     log(f"weight field {shape}, {n / 1e3:.0f}k unknowns, {len(joints)} joints")
     # pockets cut off from every bone have no weights: they count as outside
     limb = np.where(free & (full.sum(-1) > 0.5), limb, -1)

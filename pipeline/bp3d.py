@@ -6,6 +6,7 @@ Model space: metres, x to the body's left, y up, z to the front (glTF and USD co
 
 import csv
 import functools
+import os
 import zipfile
 from collections import defaultdict
 
@@ -64,7 +65,9 @@ def load(element, expect=None):
     V, F = meshops.drop_debris(V, F)
     F = meshops.orient_outward(V, F)
     cached.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(cached, V=V, F=F)
+    partial = cached.with_name(f"{element}.{os.getpid()}.npz")  # workers may convert the same file at once
+    np.savez(partial, V=V, F=F)
+    os.replace(partial, cached)
     return V, F
 
 

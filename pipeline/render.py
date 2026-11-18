@@ -4,8 +4,8 @@ import json
 
 import numpy as np
 
-from . import blender_ops, build, fixtures, model, pose
-from .paths import BUILD
+from . import build, cache, fixtures, model, pose
+from .paths import BUILD, ROOT
 
 SOFT = ("muscles", "connective", "shell")
 
@@ -42,29 +42,47 @@ def prop_layers(setup, color):
     return out
 
 
-def run(only=None, m=None):
-    """Render every shot (or those whose name starts with `only`) to build/renders/blender/."""
+def run(only=None, m=None, draw=True):
+    """Blender reference renders of every shot (or those whose name starts with `only`) in build/renders/blender/.
+
+    They are a check, not an export: a shot whose scene is unchanged keeps its render. With `draw` off, Blender
+    does not run at all and renders that no longer match their scene are removed, so nothing shows an old one.
+    """
     m = m or model.build()
     motion = pose.Motion.of(m)
     clips = build.sample_clips(m, motion)
     spec = fixtures.shots(m, clips)
     out = BUILD / "renders" / "blender"
     out.mkdir(parents=True, exist_ok=True)
-    files = []
+    code = [*cache.sources("blender_ops"), ROOT / "uv.lock"]
+    files, unchanged, removed = [], 0, 0
     for shot in spec["shots"]:
         if only and not shot["name"].startswith(only):
             continue
-        files.append(
-            blender_ops.render(
-                shot_layers(m, clips, motion, shot, spec),
-                out / f"{shot['name']}.png",
-                shot["view"]["azimuth"],
-                shot["view"]["elevation"],
-                shot["frame"]["center"],
-                shot["frame"]["height"],
-                tuple(spec["size"]),
-            )
+        layers = shot_layers(m, clips, motion, shot, spec)
+        view = (
+            shot["view"]["azimuth"],
+            shot["view"]["elevation"],
+            shot["frame"]["center"],
+            shot["frame"]["height"],
+            tuple(spec["size"]),
         )
+        path = out / f"{shot['name']}.png"
+        key, stamp = cache.key(layers, view, *code), path.with_suffix(".key")
+        if cache.valid(stamp, key, path):
+            files.append(str(path))
+            unchanged += 1
+        elif draw:
+            from . import blender_ops  # loaded only when something is drawn
+
+            files.append(blender_ops.render(layers, path, *view))
+            stamp.write_text(key)
+        else:
+            removed += path.exists()
+            path.unlink(missing_ok=True)
+            stamp.unlink(missing_ok=True)
     json.dump([f.split("/")[-1] for f in files], open(out / "index.json", "w"))
-    print(f"{len(files)} renders in {out}")
+    drawn = len(files) - unchanged
+    note = "" if draw else f"; Blender skipped (--blender draws), {removed} outdated removed"
+    print(f"{len(files)} renders in {out}: {drawn} drawn, {unchanged} unchanged{note}")
     return files

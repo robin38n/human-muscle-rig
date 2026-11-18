@@ -106,7 +106,8 @@ SemVer on the contract: major for changed IDs, joint names, rest pose or palette
 `fetch → ingest → normalise → gap-fill → simplify → rig → skin → shade → animate → export → verify → render`, one command, headless, cached per stage.
 
 - Pinned: Python 3.13, `bpy` 5.2.4 (Blender 5.2 LTS as a pip module), `usd-core` 26.11, numpy/scipy via `uv.lock`; Node 24 with three.js r187, `gltf-validator`, glTF-Transform 4.5.1 via lockfile; Xcode 27 for the optional RealityKit check.
-- Blender does mesh processing and reference renders. It does not export: the GLB writer and the USD writer are ours, which gives byte-reproducible output and one skeleton definition.
+- A stage reuses its result in `build/` while its input files and the pipeline modules it imports are unchanged; independent pieces (structures in the geometry stage, weight solves) run in worker processes, and runs take turns through a lock in `.cache/`.
+- Blender does mesh processing and reference renders; the renders and the import check are checks only and run with `--blender`. It does not export: the GLB writer and the USD writer are ours, which gives byte-reproducible output and one skeleton definition.
 - Source data is fetched by URL with SHA-256 and never committed. The archive serves about 45 kB/s per connection and its terms forbid heavy load, so builds cache locally; I propose mirroring the source zip as a release asset when we publish (CC BY allows it).
 - Names: Latin and English from curated tables cross-checked against Wikidata (CC0) by FMA ID; German curated, since Wikidata covers under half. Individual Terminologia Anatomica terms are public domain (verified).
 - Viewer: Svelte for the interface and three.js for the figure, built by Vite into a static page for GitHub Pages: orbit, layer and x-ray toggles, group and muscle highlight, clip playback. pnpm manages the JavaScript side as a workspace.

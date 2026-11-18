@@ -589,7 +589,7 @@ def check_external(name, path, summary):
     return bool(data.get("ok")), summary(data)
 
 
-def run(m=None, clips=None, log=print):
+def run(m=None, clips=None, log=print, blender=True):
     from . import build, model
 
     if m is None:
@@ -603,7 +603,10 @@ def run(m=None, clips=None, log=print):
         ("budgets", check_budgets),
         ("usdchecker --arkit", check_usd_checker),
         ("OpenUSD skinning", check_usd_skinning),
-        ("Blender import skinning", check_blender_import),
+        (
+            "Blender import skinning",
+            check_blender_import if blender else lambda: (None, "skipped: Blender checks run with --blender"),
+        ),
         ("deformation", lambda: check_deformation(m, clips, motion)),
         ("structures stay apart", lambda: check_contacts(m, clips, motion)),
         ("limits hold", lambda: check_limits(m, motion)),

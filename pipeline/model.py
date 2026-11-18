@@ -1,10 +1,12 @@
 """Assemble the model: both body sides, four layers, skin weights, palette coordinates."""
 
+import pickle
 from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import catalog, geometry, meshops, rig, shade, skin
+from . import cache, catalog, geometry, meshops, rig, shade, skin
+from .paths import BUILD, CATALOG, RIG, ROOT
 
 LAYER_ORDER = ("muscles", "bones", "connective", "shell")
 # default palette colours, sRGB 0-255
@@ -85,6 +87,26 @@ def palette_image(colors=None, lifted=()):
 
 
 def build(log=print):
+    """The model; reused from build/ while geometry, catalog, joints, code and dependencies are unchanged."""
+    key = cache.key(
+        *cache.sources("model"),
+        CATALOG / "structures.yaml",
+        RIG / "joints.yaml",
+        BUILD / "meshes.npz",
+        BUILD / "body.npz",
+        ROOT / "uv.lock",
+    )
+    stored, stamp = BUILD / "model.pkl", BUILD / "model.key"
+    if cache.valid(stamp, key, stored):
+        log(f"model unchanged: reusing {stored.relative_to(ROOT)}")
+        return pickle.loads(stored.read_bytes())
+    model = _assemble(log)
+    stored.write_bytes(pickle.dumps(model, protocol=pickle.HIGHEST_PROTOCOL))
+    stamp.write_text(key)
+    return model
+
+
+def _assemble(log):
     structures = catalog.load()
     meshes = geometry.load_meshes()
     skeleton = rig.build()

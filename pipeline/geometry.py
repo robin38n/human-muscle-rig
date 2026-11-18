@@ -9,9 +9,9 @@ The left side is the mirror image and is created when the model is assembled.
 import numpy as np
 from scipy import ndimage
 
-from . import blender_ops, bp3d, catalog, generate, meshops, voxel
+from . import bp3d, cache, catalog, generate, meshops, parallel, voxel
 from .lattice import Body, H, grow_inward
-from .paths import BUILD
+from .paths import BUILD, CATALOG, ROOT
 
 SMOOTH = 0.8  # Gaussian sigma in voxels applied to each structure's distance field
 SURFACE_OFFSET = 0.0003  # structures are meshed slightly inflated so neighbours close up
@@ -88,35 +88,22 @@ def build_body(structures, log=print):
             body.dist[sl][occ] = -np.inf
             body.part[sl][occ] = len(body.parts)
 
-    # soft tissue from BodyParts3D competes: a voxel goes to the structure it lies deepest in
-    for s in (s for s in structures if s.layer != "bones" and s.parts):
-        number = body.number(s.id)
-        meshes = [part_mesh(p) for p in s.parts]
-        g = _local(grid, np.concatenate([V for V, _ in meshes]))
-        occ = np.zeros(g.shape, bool)
-        for V, F in meshes:
-            occ |= voxel.voxelize(V, F, g)
-            if s.min_thickness_mm:  # a sheet thinner than a voxel has no voxel centre inside it in places
-                occ |= voxel.surface(V, F, g)
-        sl = g.slices_in(grid)
-        if s.min_thickness_mm and (occ & ~inside[sl]).any():
-            # the source lets this sheet leave the skin in places: lay it against the skin there
-            nearest = ndimage.distance_transform_edt(~inside[sl], return_indices=True)[1]
-            occ[tuple(n[occ & ~inside[sl]] for n in nearest)] = True
-        occ &= inside[sl]
-        if s.min_thickness_mm:
-            thin = occ & ~ndimage.binary_dilation(
-                ndimage.binary_opening(occ, voxel.ball(s.min_thickness_mm / 2000 / H)), iterations=2
-            )
-            occ |= grow_inward(thin, depth[sl], s.min_thickness_mm / 1000 - 2 * H) & inside[sl]
-        if s.id in generate.RAW:
-            body.raw[s.id] = np.zeros(grid.shape, bool)
-            body.raw[s.id][sl] = occ
-        cover = s.cover_mm / 1000  # a covering sheet counts as lying that much deeper than it does
-        d = voxel.sdf(occ, H, smooth=0) - cover
-        win = (d < GROW[s.layer] - cover) & (d < body.dist[sl]) & inside[sl]
-        body.label[sl][win] = number
-        body.dist[sl][win] = d[win]
+    # soft tissue from BodyParts3D competes: a voxel goes to the structure it lies deepest in. What each
+    # structure could claim is worked out in parallel; the competition runs here, in catalog order.
+    soft = [s for s in structures if s.layer != "bones" and s.parts]
+    numbers = [body.number(s.id) for s in soft]
+    with parallel.shared(inside=inside, depth=depth) as folder:
+        candidates = parallel.imap(_candidates, soft, _share, (folder, {"grid": grid}))
+        for s, number, (g, at, d, raw) in zip(soft, numbers, candidates):
+            sl = g.slices_in(grid)
+            if raw is not None:
+                body.raw[s.id] = np.zeros(grid.shape, bool)
+                body.raw[s.id][sl] = raw
+            at = np.unravel_index(at, g.shape)
+            win = d < body.dist[sl][at]
+            at = tuple(a[win] for a in at)
+            body.label[sl][at] = number
+            body.dist[sl][at] = d[win]
 
     generated = {s.generate: s for s in structures if s.generate}
     unknown = set(generated) - {name for name, _ in generate.ORDER}
@@ -131,6 +118,46 @@ def build_body(structures, log=print):
         claimed = getattr(generate, name)(windows[region], generated[name])
         log(f"generated {generated[name].id}: {claimed.sum() * H**3 * 1e6:.0f} cm3")
     return body
+
+
+_shared = {}  # what the workers of this stage read: lattice arrays mapped from disk, and the body's bookkeeping
+
+
+def _share(folder, extra):
+    _shared.clear()
+    _shared.update(parallel.attach(folder), **extra)
+
+
+def _candidates(s):
+    """Voxels a soft structure from BodyParts3D may claim, and its signed distance there.
+
+    Returns (local grid, flat indices into it, distances, source occupancy or None). Independent of the other
+    structures, so it runs in a worker; `build_body` settles the competition.
+    """
+    grid = _shared["grid"]
+    meshes = [part_mesh(p) for p in s.parts]
+    g = _local(grid, np.concatenate([V for V, _ in meshes]))
+    sl = g.slices_in(grid)
+    inside, depth = np.asarray(_shared["inside"][sl]), np.asarray(_shared["depth"][sl])
+    occ = np.zeros(g.shape, bool)
+    for V, F in meshes:
+        occ |= voxel.voxelize(V, F, g)
+        if s.min_thickness_mm:  # a sheet thinner than a voxel has no voxel centre inside it in places
+            occ |= voxel.surface(V, F, g)
+    if s.min_thickness_mm and (occ & ~inside).any():
+        # the source lets this sheet leave the skin in places: lay it against the skin there
+        nearest = ndimage.distance_transform_edt(~inside, return_indices=True)[1]
+        occ[tuple(n[occ & ~inside] for n in nearest)] = True
+    occ &= inside
+    if s.min_thickness_mm:
+        thin = occ & ~ndimage.binary_dilation(
+            ndimage.binary_opening(occ, voxel.ball(s.min_thickness_mm / 2000 / H)), iterations=2
+        )
+        occ |= grow_inward(thin, depth, s.min_thickness_mm / 1000 - 2 * H) & inside
+    cover = s.cover_mm / 1000  # a covering sheet counts as lying that much deeper than it does
+    d = voxel.sdf(occ, H, smooth=0) - cover
+    at = np.flatnonzero((d < GROW[s.layer] - cover) & inside)
+    return g, at, d.ravel()[at], occ if s.id in generate.RAW else None
 
 
 def _window(body, ids, margin):
@@ -156,27 +183,38 @@ def _thicken(occ, depth, need):
     return occ | grow_inward(thin, depth, (need - 1) * H)
 
 
-def extract(body, s):
-    """Closed surface of one soft-tissue structure (right side, or the whole midline structure)."""
-    if s.id in body.solid:
-        grid, mask = body.solid[s.id]
-        region = np.zeros(body.label.shape, bool)
-        region[grid.slices_in(body.grid)] = mask
+def _surface(s):
+    """Closed surface of one soft-tissue structure (right side, or the whole midline structure), not yet simplified.
+
+    Runs in a worker; reads the lattice from `_shared`, of which it only touches the block around the structure.
+    """
+    grid, label, solid = _shared["grid"], _shared["label"], _shared["solid"]
+    shape = label.shape
+    if s.id in solid:
+        solid_grid, mask = solid[s.id]
+        if not mask.any():
+            raise RuntimeError(f"{s.id} owns no voxels")
+        offset = np.subtract(solid_grid.lo, grid.lo)
+        lo, hi = (corner + offset for corner in _bbox(mask))
     else:
-        region = body.label == body.index[s.id]
-    if not region.any():
-        raise RuntimeError(f"{s.id} owns no voxels")
-    lo, hi = _bbox(region)
+        box = _shared["boxes"][_shared["index"][s.id] - 1]
+        if box is None:
+            raise RuntimeError(f"{s.id} owns no voxels")
+        lo, hi = np.array([b.start for b in box]), np.array([b.stop for b in box])
     pad = 6
     lo = np.maximum(lo - pad, 0)
-    hi = np.minimum(hi + pad, region.shape)
+    hi = np.minimum(hi + pad, shape)
     if not s.paired:
-        hi[0] = region.shape[0]  # run up to the midline so the mirror image joins seamlessly
+        hi[0] = shape[0]  # run up to the midline so the mirror image joins seamlessly
     block = tuple(slice(a, b) for a, b in zip(lo, hi))
-    occ = _thicken(region[block], body.depth[block], MIN_VOXELS + 2 * (max(s.smooth, SMOOTH) - SMOOTH))
-    g = voxel.Grid(tuple(int(v) for v in np.add(body.grid.lo, lo)), occ.shape, H)
+    g = voxel.Grid(tuple(int(v) for v in np.add(grid.lo, lo)), tuple(int(v) for v in hi - lo), H)
+    if s.id in solid:
+        region = voxel.crop(mask, solid_grid, g)
+    else:
+        region = np.asarray(label[block]) == _shared["index"][s.id]
+    occ = _thicken(region, np.asarray(_shared["depth"][block]), MIN_VOXELS + 2 * (max(s.smooth, SMOOTH) - SMOOTH))
     if s.paired:
-        if hi[0] == region.shape[0]:
+        if hi[0] == shape[0]:
             occ[-1] = False  # keep a one-voxel gap to the mirrored twin
         occ = np.pad(occ, pad, constant_values=False)
         g = voxel.Grid(tuple(v - pad for v in g.lo), occ.shape, H)
@@ -187,8 +225,13 @@ def extract(body, s):
     # stronger smoothing thins a sheet, so it is meshed a little further out
     extra = max(s.smooth - SMOOTH, 0) * H * 0.35
     V, F = voxel.mesh(voxel.sdf(occ, H, max(s.smooth, SMOOTH)), g, level=SURFACE_OFFSET + extra)
-    V, F = meshops.drop_debris(V, F, min_area_fraction=0.02)
-    target = max(MIN_TRIS[s.layer], int(meshops.area(V, F) / TRI_AREA[s.layer]))
+    return meshops.drop_debris(V, F, min_area_fraction=0.02)
+
+
+def simplify(layer, V, F):
+    from . import blender_ops  # imported here so the workers, which never simplify, do not load Blender
+
+    target = max(MIN_TRIS[layer], int(meshops.area(V, F) / TRI_AREA[layer]))
     return blender_ops.decimate(V, F, target)
 
 
@@ -196,26 +239,39 @@ def bone_mesh(s, part):
     V, F = part_mesh(part)
     if not s.paired:
         V, F = meshops.symmetrize_x(V, F)
-    target = max(MIN_TRIS["bones"], int(meshops.area(V, F) / TRI_AREA["bones"]))
-    return blender_ops.decimate(V, F, target)
+    return simplify("bones", V, F)
 
 
 def run(log=print):
-    """Build all meshes. Returns {structure id: [(part key, V, F)]} for the right side / midline."""
+    """Build all meshes into build/, unless the catalog, the code and the dependencies are unchanged.
+
+    Returns (body, {structure id: [(part key, V, F)]}) for the right side / midline, or None when reused.
+    """
+    key = cache.key(*cache.sources("geometry"), CATALOG / "structures.yaml", ROOT / "uv.lock")
+    stamp = BUILD / "geometry.key"
+    if cache.valid(stamp, key, BUILD / "meshes.npz", BUILD / "body.npz"):
+        log("geometry unchanged: reusing build/meshes.npz and build/body.npz")
+        return None
     structures = catalog.load()
     body = build_body(structures, log)
+    soft = [s for s in structures if s.layer != "bones" and s.id in body.index]
+    boxes = ndimage.find_objects(body.label, max_label=len(body.index))
+    extra = {"grid": body.grid, "index": body.index, "solid": body.solid, "boxes": boxes}
     out = {}
-    for s in structures:
-        if s.layer == "bones":
-            out[s.id] = [(p.key or s.id, *bone_mesh(s, p)) for p in s.parts]
-        elif s.id not in body.index:
-            log(f"{s.id:32s} SKIPPED (no voxels)")
-            continue
-        else:
-            out[s.id] = [(s.id, *extract(body, s))]
-        tris = sum(len(F) for _, _, F in out[s.id])
-        log(f"{s.id:32s} {len(out[s.id]):2d} part(s) {tris:6d} tris")
+    with parallel.shared(label=body.label, depth=body.depth) as folder:
+        surfaces = parallel.imap(_surface, soft, _share, (folder, extra))
+        for s in structures:  # Blender simplifies here while the workers mesh the next structures
+            if s.layer == "bones":
+                out[s.id] = [(p.key or s.id, *bone_mesh(s, p)) for p in s.parts]
+            elif s.id not in body.index:
+                log(f"{s.id:32s} SKIPPED (no voxels)")
+                continue
+            else:
+                out[s.id] = [(s.id, *simplify(s.layer, *next(surfaces)))]
+            tris = sum(len(F) for _, _, F in out[s.id])
+            log(f"{s.id:32s} {len(out[s.id]):2d} part(s) {tris:6d} tris")
     save(body, out)
+    stamp.write_text(key)
     return body, out
 
 

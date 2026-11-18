@@ -14,10 +14,32 @@ const ref = JSON.parse(readFileSync(join(root, "build/verify/reference.json"), "
 const file = meshopt ? meta.files.glbMeshopt : meta.files.glb;
 const { page, errors, close } = await openViewer({ query: `?glb=${file}` });
 
-function nearest(points, target) {
-  let best = Infinity;
-  for (const p of points) best = Math.min(best, Math.hypot(p[0] - target[0], p[1] - target[1], p[2] - target[2]));
-  return best;
+// Distance from a target to the nearest of `points`, found through a uniform grid instead of a full scan.
+function nearestFinder(points, cell = 0.005) {
+  const grid = new Map();
+  const key = (i, j, k) => `${i},${j},${k}`;
+  for (const p of points) {
+    const k = key(Math.floor(p[0] / cell), Math.floor(p[1] / cell), Math.floor(p[2] / cell));
+    const list = grid.get(k);
+    if (list) list.push(p);
+    else grid.set(k, [p]);
+  }
+  return (target) => {
+    const [ci, cj, ck] = target.map((v) => Math.floor(v / cell));
+    let best = Infinity;
+    for (let r = 0; r <= 200; r++) {
+      // the shell of cells r away; any point beyond it is at least r cells from the target
+      for (let i = -r; i <= r; i++)
+        for (let j = -r; j <= r; j++)
+          for (let k = -r; k <= r; k++) {
+            if (Math.max(Math.abs(i), Math.abs(j), Math.abs(k)) !== r) continue;
+            for (const p of grid.get(key(ci + i, cj + j, ck + k)) ?? [])
+              best = Math.min(best, Math.hypot(p[0] - target[0], p[1] - target[1], p[2] - target[2]));
+          }
+      if (best <= r * cell) break;
+    }
+    return best;
+  };
 }
 
 const samples = [];
@@ -32,7 +54,7 @@ try {
       { ...s, indices: meshopt ? null : s.indices },
     );
     const deviations = meshopt
-      ? s.positions.map((p) => nearest(got, p))
+      ? s.positions.map(nearestFinder(got))
       : got.map((p, i) => Math.hypot(...p.map((v, k) => v - s.positions[i][k])));
     const dev = Math.max(...deviations);
     vertices += s.positions.length;

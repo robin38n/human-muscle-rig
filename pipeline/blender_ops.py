@@ -6,7 +6,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from . import meshops
+from . import meshops, parallel
 
 
 def _to_blender(points):
@@ -135,6 +135,8 @@ def render(layers, path, azimuth, elevation, center, height, resolution, samples
     scene.cycles.samples = samples
     scene.cycles.use_denoising = True
     scene.cycles.device = "CPU"
+    scene.render.threads_mode = "FIXED"  # as many threads as worker processes: leave cores for other work
+    scene.render.threads = parallel.jobs()
     scene.cycles.seed = 0
     scene.cycles.transparent_max_bounces = 256  # a ray through the veiled figure crosses dozens of surfaces
     scene.view_settings.view_transform = "Standard"
