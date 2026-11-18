@@ -389,20 +389,59 @@ def floor_offset(skeleton, layers, local_q, lift=0.0, step=3):
     return np.array([0.0, lift - low, 0.0])
 
 
-def placement(skeleton, layers, local_q, lift=0.0, held=(), near=(0.0, 0.0, 0.0)):
-    """Root translation (3,) that puts the posed figure in its place.
+MET = 1e-6  # metres: holds a translation meets this closely leave the figure as it is turned
+TURNS = 50  # Gauss-Newton steps at most; a step under 1e-12 radians ends the solve
+
+
+def turned(local_q, turn):
+    """Local rotations with the root's turned by `turn` (applied on top of it, about the root)."""
+    if np.array_equal(turn, IDENTITY):
+        return local_q
+    out = np.array(local_q, float)
+    out[0] = qmul(turn, out[0])
+    return out
+
+
+def _translation(skeleton, layers, local_q, held, near):
+    """Least-squares root translation for the holds, the held points without it, and the system's matrix."""
+    world = world_matrices(skeleton, local_q)
+    A, b, points = np.zeros((3, 3)), np.zeros(3), []
+    for anchor, target in held:
+        points.append(anchor.at(skeleton, layers, world, target))
+        A += target.fixes
+        b += target.fixes @ (target.point - points[-1])
+    return near + np.linalg.pinv(A, rcond=1e-9, hermitian=True) @ (b - A @ near), np.array(points), A, world[0, :3, 3]
+
+
+def placement(skeleton, layers, local_q, lift=0.0, held=(), near=(0.0, 0.0, 0.0), turn=IDENTITY):
+    """Turn (quaternion) of the root and root translation (3,) that put the posed figure in its place.
 
     held: [(anchor, target)], places on the body (anchors.py) and where each is held (props.Target). The
-    translation brings them there as well as a translation can, by least squares: turning or bending the
-    figure is up to the pose. In directions that no target fixes, such as along a bar, the root stays at `near`.
-    Without holds the lowest point of the figure rests `lift` metres above the floor.
+    translation brings them there as well as a translation can, by least squares. If that leaves a hold
+    unmet (hands and feet on the floor at once), the figure also turns about its root: the root's rotation
+    is solved together with the translation (Gauss-Newton on the turn, the translation solved anew for
+    each). Bending the figure is up to the pose. In directions that no target fixes, such as along a bar,
+    the root stays at `near` and turned by `turn`; the turn applies on top of the root's own rotation
+    (`turned`). Without holds the lowest point of the figure rests `lift` metres above the floor.
     """
     if not held:
-        return floor_offset(skeleton, layers, local_q, lift)
-    world = world_matrices(skeleton, local_q)
-    A, b = np.zeros((3, 3)), np.zeros(3)
-    for anchor, target in held:
-        A += target.fixes
-        b += target.fixes @ (target.point - anchor.at(skeleton, layers, world, target))
+        return IDENTITY, floor_offset(skeleton, layers, local_q, lift)
     near = np.asarray(near, float)
-    return near + np.linalg.pinv(A, rcond=1e-9, hermitian=True) @ (b - A @ near)
+    fixes = [target.fixes for _, target in held]
+    root, P, A, pivot = _translation(skeleton, layers, turned(local_q, turn), held, near)
+    for _ in range(TURNS):
+        residual = [M @ (p + root - target.point) for M, p, (_, target) in zip(fixes, P, held)]
+        if max(np.linalg.norm(r) for r in residual) < MET:
+            break
+        # a small turn w about the root moves a held point p by w x (p - pivot), and the translation follows
+        moves = [np.cross(np.eye(3), p - pivot).T for p in P]  # moves[i] @ w = w x (p_i - pivot)
+        follow = np.linalg.pinv(A, rcond=1e-9, hermitian=True) @ sum(M @ C for M, C in zip(fixes, moves))
+        J = np.concatenate([M @ (C - follow) for M, C in zip(fixes, moves)])
+        step = -np.linalg.lstsq(J, np.concatenate(residual), rcond=1e-9)[0]
+        angle = float(np.linalg.norm(step))
+        if angle < 1e-12:
+            break
+        turn = qmul(quat(step / angle, np.degrees(angle)), turn)
+        turn = turn / np.linalg.norm(turn)
+        root, P, A, pivot = _translation(skeleton, layers, turned(local_q, turn), held, near)
+    return turn, root

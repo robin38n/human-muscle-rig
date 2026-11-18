@@ -70,3 +70,7 @@ shots:
   - {name: chin_up_top_q, clip: chin_up, time: 1.2, view: [35, 8], highlight: {groups: [biceps, forearm_flexors, lats, chest]}}
   - {name: chin_up_top_back_q, clip: chin_up, time: 1.2, view: [150, 8], highlight: {groups: [lats, upper_back]}}
   - {name: doorway_stretch_q, pose: doorway_stretch, view: [300, 40], highlight: {groups: [chest, shoulders]}}
+  # ---- on the floor, held on the hands and the balls of the feet
+  - {name: plank_side, pose: plank, view: [90, 5], highlight: {groups: [shoulders, triceps, quads]}}
+  - {name: push_up_bottom_q, clip: push_up, time: 2.0, view: [35, 12], highlight: {groups: [chest, triceps, shoulders]}}
+  - {name: push_up_bottom_side, clip: push_up, time: 2.0, view: [90, 5], highlight: {groups: [triceps]}}

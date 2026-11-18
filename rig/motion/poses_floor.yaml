@@ -1,0 +1,38 @@
+# Poses on the floor, held on the flat hands and the balls of the feet (see poses.yaml for how a pose is written).
+#
+# Held at more than one place, the figure turns about its root until all of them are on the floor, so `root`
+# only says roughly how it lies. What the pose has to get right is the rest: the hands flat, the toes flat,
+# and in a clip the same distance from the hands to the feet in every key (pins hold them only as well as the
+# keys agree). The angles with decimals are fitted to that (docs/DESIGN.md §11).
+
+poses:
+  flat_hand:                        # the open hand flat on the floor: `flat_palm` in rig/anchors.yaml is fitted to it
+    fingers_01: {flexion: -12}
+  # Hands under the shoulders, fingers forward, the body straight from head to heels. The elbows stay a little
+  # bent and the forearms lean out: with the arms straight the wrist cannot lay the palm flat.
+  push_up_top:
+    base: flat_hand
+    root: {flexion: 72}
+    scapula: {protraction: 5}
+    upper_arm: {flexion: 64.6, rotation: -46.7}
+    forearm: {flexion: 12}
+    radius: {supination: -151.4}
+    hand: {flexion: -87.7, deviation: 39.9}
+    thigh: {rotation: -25}           # turns the feet in, so that the toes lie flat
+    toes: {extension: 71.2}
+  plank:                            # the top of a push-up: on the hands and the balls of the feet
+    public: true
+    base: push_up_top
+    hold: {flat_palm: floor, ball: floor}
+  # Lowered until the chest is 14 cm above the floor, the elbows bent to 78 degrees and 25 degrees off the trunk,
+  # the shoulder blades drawn back.
+  push_up_bottom:
+    base: push_up_top
+    root: {flexion: 85}
+    scapula: {protraction: -9.5}
+    upper_arm: {flexion: 29.2, abduction: 11.5, rotation: -23}
+    forearm: {flexion: 88.1}
+    radius: {supination: -164.9}
+    hand: {flexion: -54.8, deviation: 36.9}
+    foot: {dorsiflexion: 0.4}
+    toes: {extension: 79.9}

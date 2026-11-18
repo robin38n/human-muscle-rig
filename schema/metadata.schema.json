@@ -104,7 +104,7 @@
                        "frames": {"type": "integer"}, "loop": {"type": "boolean"},
                        "usdStart": {"type": "number"}, "usdEnd": {"type": "number"}, "usdFile": {"type": "string"},
                        "setup": {"description": "The equipment the clip is performed on: a key of `setups`. Without it there is only the floor.", "$ref": "#/$defs/id"},
-                       "holds": {"description": "What keeps the figure in place, in order of time: each hold applies from `time` (seconds, the time of a key) until the next begins. Without it every frame rests on the floor with its lowest point. The root translation of the clip already contains the result.",
+                       "holds": {"description": "What keeps the figure in place, in order of time: each hold applies from `time` (seconds, the time of a key) until the next begins. Without it every frame rests on the floor with its lowest point. The clip's root translation, and its root rotation where the holds turned the figure, already contain the result.",
                                  "type": "array", "minItems": 1,
                                  "items": {"type": "object", "additionalProperties": false, "required": ["time", "hold"],
                                            "properties": {"time": {"type": "number", "minimum": 0}, "hold": {"$ref": "#/$defs/hold"}}}}}
@@ -117,7 +117,7 @@
         "properties": {"rootTranslation": {"$ref": "#/$defs/vec3"},
                        "rotations": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}},
                        "setup": {"description": "The equipment the pose is shown on: a key of `setups`.", "$ref": "#/$defs/id"},
-                       "hold": {"description": "What keeps the figure in place; `rootTranslation` already contains the result. Without it the lowest point rests on the floor.", "$ref": "#/$defs/hold"}}
+                       "hold": {"description": "What keeps the figure in place; `rootTranslation`, and the rotation of `root` where the hold turned the figure, already contain the result. Without it the lowest point rests on the floor.", "$ref": "#/$defs/hold"}}
       }
     },
     "setups": {

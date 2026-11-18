@@ -1,5 +1,6 @@
 # Anchors: places on the body that equipment or the floor can hold. The `hold` of a pose or of a key of a
-# clip names them (see rig/motion/); the pipeline then moves the root so that they stay on their targets.
+# clip names them (see rig/motion/); the pipeline then moves the root, and turns it where a translation
+# alone does not do, so that they stay on their targets.
 #
 # joint    a point anchor moves with this joint ...
 # at       ... and sits this many metres from it in the rest pose, in model axes (x to the body's left, y up,
@@ -20,3 +21,17 @@ anchors:
     joint: hand
     at: [-0.023, -0.065, 0.041]
     region: [hand, fingers_01, fingers_02, fingers_03, thumb_01, thumb_02]
+  # The middle of the open hand where it lies flat on the floor or a box: under the middle of the palm, on the
+  # plane that the hand with the fingers of the pose `flat_hand` rests on (heel of the hand, thumb and finger
+  # tips; the finger rows arch up to 5 mm off it). That plane's normal out of the palm is
+  # [0.162, 0.26, 0.952] in the rest pose: a pose lays the hand flat by turning it to the floor.
+  flat_palm:
+    joint: hand
+    at: [-0.0015, -0.0361, 0.0323]
+    region: [hand, fingers_01, fingers_02, fingers_03, thumb_01, thumb_02]
+  # The ball of the foot: the skin under the joints of the toes, moving with the toes. With the toes flat on
+  # the floor and the heel raised (push-up, plank) the foot turns about it.
+  ball:
+    joint: toes
+    at: [0.0, -0.014, 0.0]
+    region: [foot, toes]

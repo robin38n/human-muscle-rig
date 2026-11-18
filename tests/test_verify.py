@@ -143,13 +143,14 @@ def test_a_body_inside_a_prop_or_the_floor_shows_as_sunk_and_as_pressed_where_it
     assert np.isclose(worst["pressed"][0], 0.01) and worst["sunk"][0] == 0
 
 
-def built(tmp_path, monkeypatch, bar=BAR, more=()):
+def built(tmp_path, monkeypatch, bar=BAR, more=(), last_turned=0.0):
     """check_anchors on a GLB and metadata written for the column swinging on the bar."""
     m = tiny_model()
     sk = m.skeleton
     rotations = np.array([REST.copy() for _ in range(5)])
     rotations[:, 1] = [pose.quat((1, 0, 0), angle) for angle in (0, 20, 40, 20, 0)]
-    root = anchors.roots(sk, m.layers, rotations, np.zeros(5), [(0, {HAND: BAR.target()})])
+    root = anchors.roots(sk, m.layers, rotations, np.zeros(5), [(0, {HAND: BAR.target()})])[1]
+    rotations[-1, 0] = pose.quat((0, 1, 0), last_turned)  # about its own axis: the hand stays on the bar
     clip = {"name": "swing", "times": np.arange(5) / 30, "rotations": rotations, "root_translation": root, "loop": True}
     export_glb.write(tmp_path / f"{verify.NAME}.glb", m, [clip], INFO)
     line = {"kind": "line", "prop": "bar", "point": list(bar.at), "axis": [1.0, 0.0, 0.0]}
@@ -182,3 +183,8 @@ def test_the_check_fails_a_body_that_passes_through_a_prop(tmp_path, monkeypatch
     shelf = Prop("shelf", "box", (0.0, 1.1, 0.0), size=(0.3, 0.06, 0.3))  # round the foot of the hanging column
     ok, detail = built(tmp_path, monkeypatch, more=[shelf])
     assert not ok and detail.startswith("pose hang: into shelf by 30.0 mm (limit 8)")
+
+
+def test_the_check_fails_a_looping_clip_that_ends_turned_where_it_began(tmp_path, monkeypatch):
+    ok, detail = built(tmp_path, monkeypatch, last_turned=20.0)  # the root back at its place, the body turned
+    assert not ok and "swing ends away from where it began by 24.6 mm (limit 1)" in detail

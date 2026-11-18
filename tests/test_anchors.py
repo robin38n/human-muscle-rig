@@ -19,7 +19,9 @@ BASE = Anchor("base", region=(0,))  # the lower part of the column, bound to the
 
 def place(q=REST, **more):
     m = tiny_model()  # a column from y = 0 to 0.9 on joints at y = 0, 0.3 and 0.6
-    return pose.placement(m.skeleton, m.layers, q, **more)
+    turn, root = pose.placement(m.skeleton, m.layers, q, **more)
+    assert np.array_equal(turn, pose.IDENTITY)  # a translation meets these holds, or no turn would meet them better
+    return root
 
 
 def bent(degrees):
@@ -71,6 +73,71 @@ def test_holds_that_a_translation_cannot_all_meet_share_what_is_left():
         assert np.isclose(target.miss(anchor.at(m.skeleton, m.layers, world)), 0.05)
 
 
+FLOOR = Target("plane", np.zeros(3), Y)
+MET = pose.MET  # the turn is solved until every hold is met this closely
+
+
+def lying(degrees=80.0, turn=pose.IDENTITY):
+    """The column tipped forward about its foot, `turn` on top."""
+    q = REST.copy()
+    q[0] = pose.qmul(turn, pose.quat((1, 0, 0), degrees))
+    return q
+
+
+def placed(q, held, **more):
+    m = tiny_model()
+    turn, root = pose.placement(m.skeleton, m.layers, q, held=held, **more)
+    world = pose.world_matrices(m.skeleton, pose.turned(q, turn), root)
+    return turn, root, {anchor.name: anchor.at(m.skeleton, m.layers, world) for anchor, _ in held}
+
+
+def same_rotation(a, b):
+    return np.isclose(abs(np.dot(a, b)), 1.0)
+
+
+def test_held_at_two_places_the_figure_turns_about_its_root_until_both_are_met():
+    # tipped 80 degrees, the top of the column is 16 cm above the floor; no translation puts both ends on it
+    turn, root, at = placed(lying(80), [(HAND, FLOOR), (FOOT, FLOOR)])
+    assert same_rotation(turn, pose.quat((1, 0, 0), 10))
+    assert np.allclose(root, 0, atol=MET)
+    assert np.allclose(at["hand"], [0, 0, 0.9], atol=MET) and np.allclose(at["foot"], 0, atol=MET)
+
+
+def test_pins_that_a_translation_cannot_meet_are_met_by_a_turn():
+    target = np.array([0.9 * np.sin(np.radians(30)), 0.05, 0.9 * np.cos(np.radians(30))])
+    held = [(HAND, Target("point", target)), (FOOT, Target("point", np.array([0.0, 0.05, 0.0])))]
+    turn, root, at = placed(lying(80), held)
+    assert np.allclose(at["hand"], target, atol=MET) and np.allclose(at["foot"], [0, 0.05, 0], atol=MET)
+    assert np.allclose(root, [0, 0.05, 0], atol=MET)  # the foot is the root joint: it does not move with the turn
+
+
+def test_in_directions_no_hold_fixes_the_figure_keeps_the_turn_it_was_given():
+    # lying on the floor fixes the tilt, not where the column points across the floor
+    yaw = pose.quat((0, 1, 0), 30)
+    turn, _, at = placed(lying(80), [(HAND, FLOOR), (FOOT, FLOOR)], turn=yaw)
+    assert np.allclose(at["hand"], 0.9 * np.array([np.sin(np.radians(30)), 0, np.cos(np.radians(30))]), atol=MET)
+    assert same_rotation(turn, pose.qmul(yaw, pose.quat((1, 0, 0), 10)))
+
+
+def test_a_turn_applies_on_top_of_the_roots_own_rotation_and_none_leaves_the_rotations_as_they_are():
+    q = lying(80)
+    assert pose.turned(q, pose.IDENTITY) is q
+    got = pose.turned(q, pose.quat((1, 0, 0), 10))
+    assert same_rotation(got[0], pose.quat((1, 0, 0), 90)) and np.array_equal(got[1:], q[1:]) and got is not q
+
+
+def test_pinned_hands_and_feet_keep_the_figure_in_place_however_the_pose_tips_it():
+    m = tiny_model()
+    rotations = np.array([lying(a) for a in (80, 80, 85, 70, 80)])
+    timeline = [(0, {HAND: FLOOR, FOOT: FLOOR}), (1, {HAND: PIN, FOOT: PIN})]
+    turned, root = anchors.roots(m.skeleton, m.layers, rotations, np.zeros(5), timeline)
+    for q, t in zip(turned, root):
+        world = pose.world_matrices(m.skeleton, q, t)
+        assert np.allclose(HAND.at(m.skeleton, m.layers, world), [0, 0, 0.9], atol=MET)
+        assert np.allclose(FOOT.at(m.skeleton, m.layers, world), 0, atol=MET)
+        assert same_rotation(q[0], pose.quat((1, 0, 0), 90))  # the root, whatever the pose said, lies flat
+
+
 def clip(angles):
     m = tiny_model()
     return m, np.array([bent(a) for a in angles])
@@ -79,7 +146,8 @@ def clip(angles):
 def test_a_clip_without_holds_is_set_on_the_floor_frame_by_frame():
     m, rotations = clip([0, 90, 180])
     lift = np.array([0.0, 0.1, 0.0])
-    got = anchors.roots(m.skeleton, m.layers, rotations, lift)
+    turned, got = anchors.roots(m.skeleton, m.layers, rotations, lift)
+    assert turned is rotations
     want = [pose.floor_offset(m.skeleton, m.layers, q, h) for q, h in zip(rotations, lift)]
     assert np.array_equal(got, want)
 
@@ -87,7 +155,8 @@ def test_a_clip_without_holds_is_set_on_the_floor_frame_by_frame():
 def test_a_hand_on_a_bar_stays_there_while_the_figure_bends():
     m, rotations = clip([0, 30, 60])
     bar = Target("line", np.array([0.0, 2.0, 0.0]), X)
-    got = anchors.roots(m.skeleton, m.layers, rotations, np.zeros(3), [(0, {HAND: bar})])
+    turned, got = anchors.roots(m.skeleton, m.layers, rotations, np.zeros(3), [(0, {HAND: bar})])
+    assert np.array_equal(turned, rotations)  # one hand on a bar: the translation alone holds it
     for q, root in zip(rotations, got):
         hand = HAND.at(m.skeleton, m.layers, pose.world_matrices(m.skeleton, q, root))
         assert np.allclose(hand, [0, 2.0, 0])
@@ -102,17 +171,17 @@ def test_a_pin_keeps_an_anchor_where_it_was_when_its_hold_began():
         return HAND.at(m.skeleton, m.layers, pose.world_matrices(m.skeleton, rotations[f], root))
 
     # pinned from the start: the hand stays where the floor rule put it in the first frame
-    got = anchors.roots(m.skeleton, m.layers, rotations, np.zeros(4), [(0, {HAND: PIN})])
+    got = anchors.roots(m.skeleton, m.layers, rotations, np.zeros(4), [(0, {HAND: PIN})])[1]
     assert np.allclose(got[0], [0, 0, 0])
     assert all(np.allclose(hand(f, got[f]), [0, 0.9, 0]) for f in range(4))
     # on the bar first, pinned from frame 2 on: the pin takes the place the bar had left the hand in
-    got = anchors.roots(m.skeleton, m.layers, rotations, np.zeros(4), [(0, {HAND: bar}), (2, {HAND: PIN})])
+    got = anchors.roots(m.skeleton, m.layers, rotations, np.zeros(4), [(0, {HAND: bar}), (2, {HAND: PIN})])[1]
     assert all(np.allclose(hand(f, got[f]), [0, 2.0, 0]) for f in range(4))
     # a pin that goes on into the next hold is not taken anew
-    again = anchors.roots(m.skeleton, m.layers, rotations, np.zeros(4), [(0, {HAND: PIN}), (2, {HAND: PIN})])
-    assert np.allclose(again, anchors.roots(m.skeleton, m.layers, rotations, np.zeros(4), [(0, {HAND: PIN})]))
+    again = anchors.roots(m.skeleton, m.layers, rotations, np.zeros(4), [(0, {HAND: PIN}), (2, {HAND: PIN})])[1]
+    assert np.allclose(again, anchors.roots(m.skeleton, m.layers, rotations, np.zeros(4), [(0, {HAND: PIN})])[1])
     # the foot let go and pinned anew stays where the hand's pin had brought it
-    got = anchors.roots(m.skeleton, m.layers, rotations, np.zeros(4), [(0, {HAND: PIN}), (2, {FOOT: PIN})])
+    got = anchors.roots(m.skeleton, m.layers, rotations, np.zeros(4), [(0, {HAND: PIN}), (2, {FOOT: PIN})])[1]
     assert np.allclose(got[3], got[2]) and not np.allclose(got[2], got[0])
 
 
@@ -121,7 +190,8 @@ def test_a_baked_clip_is_held_to_its_holds_frame_by_frame_and_to_two_where_they_
     sk, named = m.skeleton, {"hand": HAND, "foot": FOOT}
     line = {"kind": "line", "prop": "bar", "point": [0.0, 2.0, 0.0], "axis": [1.0, 0.0, 0.0]}
     holds = [{"time": 0.0, "hold": {"hand": line}}, {"time": 2 / 30, "hold": {"hand": {"kind": "pin"}}}]
-    root = anchors.roots(sk, m.layers, rotations, np.zeros(4), [(0, {HAND: Target("line", np.array([0, 2.0, 0]), X)})])
+    bar = Target("line", np.array([0, 2.0, 0]), X)
+    root = anchors.roots(sk, m.layers, rotations, np.zeros(4), [(0, {HAND: bar})])[1]
     held = anchors.held_frames(sk, m.layers, rotations, root, holds, named)
     assert [[(a.name, t.kind, on) for a, t, on in frame] for frame in held] == [
         [("hand", "line", "bar")],
@@ -234,8 +304,10 @@ def test_a_hold_that_cannot_be_meant_is_an_error(tmp_path, spec, problem):
 def test_a_pose_hangs_where_its_hold_puts_it_and_stands_on_the_floor_without_one(tmp_path):
     m = armed_model()  # the forearm joints are at y = 0.7, the hip block reaches down to y = 0.3
     motion = written(tmp_path, m.skeleton, "{hang: {setup: rack, hold: {grip: bar}}, pinned: {hold: {grip: pin}}}")
-    assert np.allclose(anchors.place_pose(m, motion, "hang"), [0, 1.6, 0.1])  # the grips, at y = 0.4, on the bar
-    assert np.allclose(anchors.place_pose(m, motion, "pinned"), [0, -0.3, 0])  # a pin holds nothing in a pose
+    q, root = anchors.place_pose(m, motion, "hang")
+    assert np.allclose(root, [0, 1.6, 0.1])  # the grips, at y = 0.4, on the bar
+    assert np.array_equal(q, motion.local("hang")[0])  # both grips at one height: not turned
+    assert np.allclose(anchors.place_pose(m, motion, "pinned")[1], [0, -0.3, 0])  # a pin holds nothing in a pose
 
 
 CLIP = """
@@ -257,9 +329,9 @@ def test_a_clip_takes_its_holds_from_its_keys_their_poses_or_the_key_before(tmp_
     assert setup == "rack" and [h["time"] for h in holds] == [0.0, 0.2, 0.3]
     assert list(holds[0]["hold"]) == ["grip_r", "grip_l"] and holds[1]["hold"] == {"grip_r": {"kind": "pin"}}
     _, rotations, lift = motion.sample("pull")
-    got = anchors.place_clip(m, motion, "pull", rotations, lift)
+    turned, got = anchors.place_clip(m, motion, "pull", rotations, lift)
     grip = motion.anchors["grip_r"]
-    hands = [grip.at(m.skeleton, m.layers, pose.world_matrices(m.skeleton, q, t)) for q, t in zip(rotations, got)]
+    hands = [grip.at(m.skeleton, m.layers, pose.world_matrices(m.skeleton, q, t)) for q, t in zip(turned, got)]
     assert np.allclose(np.array(hands)[:, 1:], [2.0, 0.1])  # on the bar's axis throughout, pinned or not
     assert np.allclose(hands[6:9], hands[6])  # and pinned, it does not slide along it either
     assert got[3, 1] < got[0, 1]  # arms spread: the hands come up, so the figure hangs lower

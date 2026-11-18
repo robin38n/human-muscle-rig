@@ -39,13 +39,14 @@ def sample_clips(m, motion):
     for name, spec in motion.clips.items():
         times, rotations, lift = motion.sample(name)
         setup, holds = anchors.clip_holds(motion, name)
+        rotations, root = anchors.place_clip(m, motion, name, rotations, lift)
         clips.append(
             {
                 "name": name,
                 "times": times,
                 "rotations": rotations,
                 "loop": spec.get("loop", False),
-                "root_translation": anchors.place_clip(m, motion, name, rotations, lift),
+                "root_translation": root,
                 "check_at": spec.get("check_at"),
                 "setup": setup,
                 "holds": holds,

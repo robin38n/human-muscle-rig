@@ -68,11 +68,11 @@ def build(m, clips, starts, info, motion, attachments=None):
     }
     poses = {}
     for name in motion.public:
-        q, _ = motion.local(name)
+        q, root = anchors.place_pose(m, motion, name)
         moved = {sk.names[j]: _round(q[j]) for j in range(len(sk.names)) if abs(q[j][3]) < 1 - 1e-9}
         setup, hold = anchors.pose_hold(motion, name)
         poses[name] = {
-            "rootTranslation": _round(anchors.place_pose(m, motion, name)),
+            "rootTranslation": _round(root),
             "rotations": moved,
             **({"setup": setup} if setup else {}),
             **({"hold": hold} if hold else {}),

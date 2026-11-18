@@ -657,6 +657,9 @@ def check_anchors(m):
         frames += 1
         with_holds += bool(held)
 
+    def posed(q, root):
+        return pose.skin(body.V, body.joints, body.weights, pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
+
     index = {name: j for j, name in enumerate(sk.names)}
     for name, entry in meta["poses"].items():
         q = np.tile(pose.IDENTITY, (len(sk.names), 1))
@@ -672,7 +675,9 @@ def check_anchors(m):
         held = anchors.held_frames(sk, m.layers, rotations, root, clip.get("holds", ()), named)
         for f in range(len(rotations)):
             judge(f"{clip['name']} frame {f}", rotations[f], root[f], clip.get("setup"), held[f])
-        apart = float(np.linalg.norm(root[-1] - root[0])) if clip["loop"] else 0.0
+        # where the body is, not only the root: holds may turn the root as well
+        apart = float(np.linalg.norm(posed(rotations[-1], root[-1]) - posed(rotations[0], root[0]), axis=1).max())
+        apart = apart if clip["loop"] else 0.0
         if apart > worst["loop"][0]:
             worst["loop"] = (apart, f"{clip['name']} ends away from where it began")
     problems = beyond[:5] + [

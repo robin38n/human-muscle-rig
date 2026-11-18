@@ -25,8 +25,9 @@
 #            floor                    on the floor
 #            pin                      where the anchor was when the hold began (in a clip; in a pose shown
 #                                     by itself a pin holds nothing)
-#          Only the root moves to meet a hold. Whatever the pose itself does not meet is left over, and
-#          the check "anchors and props" reports it. `lift` cannot be combined with a hold.
+#          Only the root moves to meet a hold: it is translated, and turned as well where a translation
+#          alone does not meet it (hands and feet on the floor). Whatever the pose itself does not meet is
+#          left over, and the check "anchors and props" reports it. `lift` cannot be combined with a hold.
 
 poses:
   rest: {public: true}

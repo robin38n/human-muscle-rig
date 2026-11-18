@@ -1,8 +1,9 @@
-"""Anchors: places on the body that equipment or the floor holds, and the root translation that keeps them there.
+"""Anchors: places on the body that equipment or the floor holds, and the root placement that keeps them there.
 
 A pose or a key of a clip may carry a `hold`, {anchor: target}; the root translation of every frame is
-then solved from it instead of setting the figure on the floor. Only the root moves: a hold that the pose
-does not meet by a translation is left over, and the check "anchors and props" reports it.
+then solved from it instead of setting the figure on the floor, and where a translation alone cannot meet
+the hold, the root's rotation with it (`pose.placement`). Only the root moves: a hold that the pose does
+not meet by turning and moving the whole figure is left over, and the check "anchors and props" reports it.
 """
 
 from dataclasses import dataclass
@@ -224,18 +225,20 @@ def clip_holds(motion, name):
 
 
 def place_pose(m, motion, name):
-    """Root translation (3,) of a pose shown by itself: where its holds put it, else on the floor.
+    """Local rotations (J, 4) and root translation (3,) of a pose shown by itself: where its holds put it, else
+    on the floor. The root's rotation is turned only where a translation alone does not meet the holds.
 
     A pin holds nothing here: there is no key before the pose that could have left the anchor anywhere.
     """
     q, lift = motion.local(name)
     hold = pose_hold(motion, name)[1] or {}
     fixed = [(anchor, target) for anchor, target in held(hold, motion.anchors).items() if target is not PIN]
-    return pose.placement(m.skeleton, m.layers, q, lift, fixed)
+    turn, root = pose.placement(m.skeleton, m.layers, q, lift, fixed)
+    return pose.turned(q, turn), root
 
 
 def place_clip(m, motion, name, rotations, lift):
-    """Root translation (F, 3) of the frames of a sampled clip."""
+    """Local rotations (F, J, 4) and root translation (F, 3) of the frames of a sampled clip, placed by its holds."""
     timeline = [
         (int(round(h["time"] * pose.FPS)), held(h["hold"], motion.anchors)) for h in clip_holds(motion, name)[1]
     ]
@@ -243,31 +246,35 @@ def place_clip(m, motion, name, rotations, lift):
 
 
 def roots(skeleton, layers, rotations, lift, timeline=()):
-    """Root translation (F, 3) of every frame of a clip.
+    """Local rotations (F, J, 4), the root's turned where the holds need it, and root translation (F, 3) of
+    every frame of a clip.
 
     timeline: [(first frame, {Anchor: Target or PIN})], the holds of the clip in order of time; each lasts
     until the next begins. A pin keeps its anchor where it was at that first frame: where the hold before
     had put it or, in the first hold, where the other targets put it (the floor, if there are none).
+    In directions that the holds leave free, each frame keeps the turn and translation of the frame before.
     Without a timeline every frame is set on the floor by itself, `lift[f]` metres above it.
     """
     if not timeline:
-        return np.array([pose.placement(skeleton, layers, q, h) for q, h in zip(rotations, lift)])
+        return rotations, np.array([pose.placement(skeleton, layers, q, h)[1] for q, h in zip(rotations, lift)])
     begins = dict(timeline)
-    out = np.empty((len(rotations), 3))
-    fixed, pins, near = [], {}, np.zeros(3)
+    out_q, out = rotations.copy(), np.empty((len(rotations), 3))
+    fixed, pins, near, turn = [], {}, np.zeros(3), pose.IDENTITY
     for f, q in enumerate(rotations):
         if f in begins:
             hold = begins[f]
             before = fixed if f else [(anchor, target) for anchor, target in hold.items() if target is not PIN]
-            world = pose.world_matrices(skeleton, q, pose.placement(skeleton, layers, q, held=before, near=near))
+            was, root = pose.placement(skeleton, layers, q, held=before, near=near, turn=turn)
+            world = pose.world_matrices(skeleton, pose.turned(q, was), root)
             pins = {
                 anchor: pins.get(anchor) or props.Target("point", anchor.at(skeleton, layers, world))
                 for anchor, target in hold.items()
                 if target is PIN
             }
             fixed = [(anchor, pins.get(anchor, target)) for anchor, target in hold.items()]
-        out[f] = near = pose.placement(skeleton, layers, q, held=fixed, near=near)
-    return out
+        turn, out[f] = pose.placement(skeleton, layers, q, held=fixed, near=near, turn=turn)
+        out_q[f], near = pose.turned(q, turn), out[f]
+    return out_q, out
 
 
 def held_frames(skeleton, layers, rotations, root, holds, anchors):
