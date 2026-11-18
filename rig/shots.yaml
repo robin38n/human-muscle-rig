@@ -74,3 +74,6 @@ shots:
   - {name: plank_side, pose: plank, view: [90, 5], highlight: {groups: [shoulders, triceps, quads]}}
   - {name: push_up_bottom_q, clip: push_up, time: 2.0, view: [35, 12], highlight: {groups: [chest, triceps, shoulders]}}
   - {name: push_up_bottom_side, clip: push_up, time: 2.0, view: [90, 5], highlight: {groups: [triceps]}}
+  # ---- arms overhead with the elbows bent
+  - {name: overhead_elbows_bent_q, pose: overhead_elbows_bent, view: [35, 8], highlight: {groups: [shoulders, triceps]}}
+  - {name: overhead_triceps_stretch_side, pose: overhead_triceps_stretch, view: [300, 10], highlight: {groups: [triceps]}}

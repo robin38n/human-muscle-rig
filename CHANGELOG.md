@@ -25,6 +25,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 - The first equipment: the setup `pullup_bar`, the pose `chin_up_hang` and the clip `chin_up`, with an underhand grip. The clip pulls the chin over the bar. The reference renders, the web viewer and the RealityKit check show the bar.
 - `horizontal` on the upper arm, outermost of its rotations: it swings a raised arm about the trunk's vertical, back behind the body or round to the front, as in the new pose `doorway_stretch`. The other rotations keep their meaning, and the viewer reads an arm back with it at 0 wherever they reach it, and has a "Horizontal swing" slider for it in the Joints tab.
 - The figure turns about its root where its holds need it: the root's rotation is solved together with its translation, so hands and feet can hold on the floor at once. New anchors `flat_palm` and `ball` (of the foot), the pose `plank` and the clip `push_up`, in the verification shots.
+- Poses `overhead_elbows_bent` and `overhead_triceps_stretch`, with the arms overhead and the elbows bent, in the verification shots; how far such positions hold in a clip is measured in `docs/DESIGN.md` §9.
 - Design document, licence verification record and integration notes.
 
 ### Changed

@@ -1,0 +1,15 @@
+# Poses with the arms overhead and the elbows bent (see poses.yaml for how a pose is written). They hold as
+# poses; how far such positions hold in a clip is in docs/DESIGN.md §9 ("Folds").
+
+poses:
+  overhead_elbows_bent:             # as at the bottom of a handstand push-up, standing: the hands behind the head
+    public: true
+    upper_arm: {flexion: 165}
+    forearm: {flexion: 90}
+  overhead_triceps_stretch:         # one arm straight up, the elbow fully bent, the hand behind the head
+    public: true
+    hang: [upper_arm_l]
+    upper_arm_r: {flexion: 175}
+    forearm_r: {flexion: 150}
+    forearm_l: {flexion: 8}
+    radius_l: {supination: -75}
