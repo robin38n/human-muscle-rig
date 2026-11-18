@@ -3,7 +3,8 @@
 # A prop is a box (`size` along x, y and z) or a cylinder (`radius`, `length`, lying along the model axis
 # `axis`: x, y or z), centred at `at`. Everything is in metres in the world the figure stands in: x to its
 # left, y up, z to its front, the floor at y = 0. A wall is a flat box.
-# The props are not part of the model files. The metadata lists them and every runtime draws them itself.
+# The props are not part of the figure's files. Each setup is written as dist/setups/<setup>.glb and .usdz,
+# and the metadata lists the props and names the files.
 # `floor` cannot be an id: a hold names the floor that way.
 
 setups:

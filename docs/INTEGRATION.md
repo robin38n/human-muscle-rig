@@ -12,6 +12,7 @@ Status of each recipe: **verified** means the repo's checks run it on every buil
 | `human-muscle-rig.meshopt.glb` | Same model, quantised and meshopt-compressed (needs `EXT_meshopt_compression` and `KHR_mesh_quantization`). Web and Android. |
 | `human-muscle-rig.usdz` | RealityKit and AR Quick Look. All clips on one timeline. |
 | `clips/<clip>.usdz` | One clip each (skeleton, animation, one invisible triangle). Play it on the main figure. |
+| `setups/<setup>.glb`, `.usdz` | The props of one setup (equipment) as static meshes in the figure's world. See Equipment. |
 | `human-muscle-rig.json` | Structures, groups, joints, clips, poses, equipment, palette layout. |
 | `palette.png` | The default palette, for reference. |
 | `NOTICE.md` | Attribution you must show. |
@@ -205,17 +206,23 @@ Three things the pipeline does for its own poses and clips, which you have to do
 
 ## Equipment
 
-A clip or a pose can be performed on equipment: a pull-up bar, later parallettes, a box, a wall. It then names a `setup`, and `setups` lists the props of each:
+A clip or a pose can be performed on equipment: a pull-up bar, later parallettes, a box, a wall. It then names a `setup`, and `setups` lists its props and the files that hold them:
 
 ```json
-"setups": {"pullup_bar": {"props": [
-  {"id": "bar", "kind": "cylinder", "at": [0.0, 2.3, 0.0], "axis": "x", "radius": 0.014, "length": 1.2},
-  {"id": "post_r", "kind": "box", "at": [-0.64, 1.17, 0.0], "size": [0.08, 2.34, 0.08]},
-  {"id": "post_l", "kind": "box", "at": [0.64, 1.17, 0.0], "size": [0.08, 2.34, 0.08]}
-]}}
+"setups": {"pullup_bar": {
+  "files": {"glb": "setups/pullup_bar.glb", "usdz": "setups/pullup_bar.usdz"},
+  "props": [
+    {"id": "bar", "kind": "cylinder", "at": [0.0, 2.3, 0.0], "axis": "x", "radius": 0.014, "length": 1.2},
+    {"id": "post_r", "kind": "box", "at": [-0.64, 1.17, 0.0], "size": [0.08, 2.34, 0.08]},
+    {"id": "post_l", "kind": "box", "at": [0.64, 1.17, 0.0], "size": [0.08, 2.34, 0.08]}
+  ]}}
 ```
 
-A prop is a `box` (`size` along x, y and z) or a `cylinder` (`radius`, `length`, lying along the model axis `axis`), centred at `at`. Coordinates are the figure's: metres, +Y up, the floor at y = 0. The props are not in the GLB or USDZ. Draw them yourself with your engine's primitives, as children of the node that carries the figure, so that they stay with it when you move it. A clip or pose without `setup` needs only the floor.
+Each setup is a small static file next to the model (paths relative to the metadata): load it instead of writing drawing code. A GLB holds a node named after the setup with one child per prop, named by its `id`; a USDZ holds `/Setup` with one mesh per prop, also named by `id`. Both are in the figure's world (metres, +Y up, +Z front, the floor at y = 0), in plain grey (the `prop_color` of `rig/shots.yaml`), with normals, no texture and no animation. Each prop's mesh is centred on its own origin and placed by a translation (`at`), so you can also pick a prop by its id and move it alone.
+
+To place a setup, add it as a sibling of the figure (a GLB scene, a USDZ entity) under the node that carries the figure, with no transform: the root translation of a clip or pose already puts the figure where the props are. When you move the figure as a whole, move the setup with it. Show the setup that the playing clip or shown pose names and hide the others; a clip or pose without `setup` needs only the floor.
+
+A prop is a `box` (`size` along x, y and z) or a `cylinder` (`radius`, `length`, lying along the model axis `axis`), centred at `at`. The metadata describes the same shapes as the files do, for apps that need the numbers: for collisions, or for anchors that sit on a prop (a hold names it by `id`).
 
 The root translation of such a clip or pose already puts the figure where it belongs, so playing it needs nothing new. What it was solved from is listed as well, for apps that pose by hand:
 
