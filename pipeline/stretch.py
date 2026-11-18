@@ -27,6 +27,9 @@ END = 0.015  # metres: the vertices this close to the nearest (or furthest) one 
 MERGE = 0.02  # two points on one bone closer than this become one
 UNIT = 0.03  # a tendon's muscles touch it at least this far from where it lies on bone
 MIN_WRAP = 0.005  # a path that passes a joint closer than this at rest goes straight past it
+# A path wraps round a joint at no more than this share of its points' distance from it: one that passes
+# the joint at its own end then clears the sphere at rest and lengthens smoothly as the bend opens.
+INSET = 0.9
 # Default for "stretched": halfway between the most a structure lengthens in the neutral poses (1.039,
 # supinator with the forearm turned in `stand`) and the least the known stretches need (1.050, psoas of
 # the back leg in `deep_lunge`).
@@ -51,8 +54,9 @@ NOT_ATTACHED = {
 
 @dataclass(frozen=True)
 class Wrap:
-    """A joint the path turns round between two points. At rest it passes the joint `radius` from it in the
-    unit direction `side`, and the two points lie `angle` radians apart seen from the joint, round that side."""
+    """A joint the path turns round between two points, keeping at least `radius` from it. At rest it passes
+    the joint in the unit direction `side`, and the two points lie `angle` radians apart seen from the
+    joint, round that side."""
 
     joint: int
     radius: float
@@ -234,27 +238,38 @@ def _closest(c, p, q):
     return p + np.clip((c - p) @ d / max(d @ d, 1e-12), 0, 1) * d
 
 
-def _angle(p, q, c, side):
-    """Angle between p and q seen from c, measured round `side`: above pi where the short way lies opposite."""
+def _round_side(p, q, c, side):
+    """Angle between p and q seen from c, measured round `side`, and whether that is the long way round."""
     u, v = (p - c) / np.linalg.norm(p - c), (q - c) / np.linalg.norm(q - c)
     angle = float(np.arccos(np.clip(u @ v, -1, 1)))
-    return 2 * np.pi - angle if (u + v) @ side < 0 else angle
+    long = bool((u + v) @ side < 0)
+    return (2 * np.pi - angle if long else angle), long
+
+
+def _angle(p, q, c, side):
+    return _round_side(p, q, c, side)[0]
 
 
 def _with_wraps(skeleton, points):
-    """Points of a path from (joint, rest point), with the joints each segment turns round."""
+    """Points of a path from (joint, rest point), with the joints each segment turns round.
+
+    A joint that only turns about its own bone (the radius) has nothing to wrap round.
+    """
     out = []
     for n, (j, p) in enumerate(points):
         wraps = []
         if n:
             i, o = points[n - 1]
             for joint in crossed(skeleton.parents, i, j):
+                if joint in skeleton.twists:
+                    continue
                 c = skeleton.positions[joint]
                 away = _closest(c, o, p) - c
-                radius = float(np.linalg.norm(away))
+                passing = float(np.linalg.norm(away))
+                radius = min(passing, INSET * np.linalg.norm(o - c), INSET * np.linalg.norm(p - c))
                 if radius >= MIN_WRAP:
-                    side = away / radius
-                    wraps.append(Wrap(joint, radius, side, _angle(o, p, c, side)))
+                    side = away / passing
+                    wraps.append(Wrap(joint, float(radius), side, _angle(o, p, c, side)))
         out.append(Point(j, p - skeleton.positions[j], tuple(wraps)))
     return out
 
@@ -354,13 +369,13 @@ def listed(skeleton, structures):
 
 def wrapped(p, q, c, radius, side, rest_angle):
     """Length from p to q round a sphere at c on `side` of it, once the bend has opened on that side beyond
-    `rest_angle`; straight on the inside of a bend and where the segment clears the sphere."""
+    `rest_angle`; straight on the inside of a bend and where the segment clears the sphere on that side."""
     straight = float(np.linalg.norm(q - p))
     a, b = float(np.linalg.norm(p - c)), float(np.linalg.norm(q - c))
     if min(a, b) < radius * (1 - 1e-9):
         return straight
-    angle = _angle(p, q, c, side)
-    if angle <= rest_angle:
+    angle, long = _round_side(p, q, c, side)
+    if angle <= rest_angle or (not long and np.linalg.norm(_closest(c, p, q) - c) >= radius):
         return straight
     arc = angle - np.arccos(min(radius / a, 1.0)) - np.arccos(min(radius / b, 1.0))
     tangents = np.sqrt(max(a * a - radius * radius, 0.0)) + np.sqrt(max(b * b - radius * radius, 0.0))

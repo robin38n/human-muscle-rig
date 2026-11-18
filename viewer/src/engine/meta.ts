@@ -28,6 +28,15 @@ export interface Structure {
   mirror?: string;
   names: Names;
   surface?: string[];
+  /** Muscles and tendons that span a joint: their path from bone to bone (engine/stretch.ts). */
+  attachments?: Attachment[];
+}
+
+/** A point of a path, `offset` from its joint at rest; `wraps`: the joints it turns round on its way there. */
+export interface Attachment {
+  joint: string;
+  offset: Vec3;
+  wraps?: { joint: string; radius: number; side: Vec3; angle: number }[];
 }
 
 export type Region = "upper_body" | "core" | "lower_body" | "whole_body";
@@ -100,6 +109,8 @@ export interface Meta {
   clips: Clip[];
   poses: Record<string, Pose>;
   setups: Record<string, Setup>;
+  /** Default for "stretched": the path at least `threshold` times its rest length. */
+  stretch?: { threshold: number };
 }
 
 /** Orthographic camera of a verification shot: azimuth 0 looks at the front, angles in degrees. */

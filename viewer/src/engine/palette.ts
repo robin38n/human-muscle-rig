@@ -34,22 +34,25 @@ export interface PaintOptions {
   highlight: ReadonlySet<number>;
   solidOnly?: boolean;
   color?: Rgb;
+  /** Cells in colours of their own (engine/roles.ts), shown like highlighted ones; the highlight wins. */
+  colored?: ReadonlyMap<number, Rgb>;
 }
 
-// Rewrite the whole palette. With `solidOnly` the soft-tissue cells that are not highlighted get alpha 0,
-// and the highlighted ones use a brighter shade ramp: their baked occlusion came from neighbours that
-// are hidden or translucent then.
+// Rewrite the whole palette. With `solidOnly` the soft-tissue cells that are neither highlighted nor
+// coloured get alpha 0, and the shown ones use a brighter shade ramp: their baked occlusion came from
+// neighbours that are hidden or translucent then.
 export function paintPalette(
   texture: THREE.DataTexture,
   meta: Meta,
-  { highlight, solidOnly = false, color = HIGHLIGHT }: PaintOptions,
+  { highlight, solidOnly = false, color = HIGHLIGHT, colored }: PaintOptions,
 ) {
   const { cells, cellPixels, rows, width, shadeMin, isolateShadeMin } = meta.palette;
   const { colors, soft } = defaultCellColors(meta);
   const data = texture.image.data as Uint8Array;
   for (let c = 0; c < cells; c++) {
-    const lit = highlight.has(c);
-    const base = lit ? color : colors[c];
+    const own = highlight.has(c) ? color : colored?.get(c);
+    const lit = own !== undefined;
+    const base = own ?? colors[c];
     const alpha = solidOnly && soft.has(c) && !lit ? 0 : 255;
     for (let r = 0; r < rows; r++) {
       const floor = solidOnly && lit ? isolateShadeMin : shadeMin;

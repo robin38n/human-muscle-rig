@@ -17,6 +17,8 @@ import {
   restore,
   setGrip,
 } from "./engine/solver";
+import { type Role, type Roles, ROLES, roleColors } from "./engine/roles";
+import { Stretch } from "./engine/stretch";
 import { createView, type View } from "./engine/view";
 import * as look from "./look";
 import { paintedCells, surfaceCells, toggleCells } from "./selection";
@@ -65,6 +67,12 @@ export class Viewer {
   /** In X-ray a click selects the frontmost structure, soft tissue included; off: only what is drawn solid. */
   xrayPick = $state(startXrayPick());
   highlight = $state.raw<ReadonlySet<number>>(new Set());
+  /** Show the structures the pose stretches, in the stretched colour (engine/roles.ts). */
+  stretchShown = $state(false);
+  /** Cells the pose shown stretches, while `stretchShown`. */
+  stretched = $state.raw<ReadonlySet<number>>(new Set());
+  /** Roles set through `hmr.setRoles`: structure ids by role. */
+  roles = $state.raw<Partial<Record<Role, string[]>>>({});
   layers = $state<Record<string, boolean>>({});
   lang = $state<Lang>(startLang());
   theme = $state<look.ThemeChoice>(look.startTheme());
@@ -104,6 +112,7 @@ export class Viewer {
 
   readonly meta: Meta;
   readonly rig: Rig;
+  readonly stretch: Stretch;
   readonly handles: Handle[];
   readonly file: string;
   readonly canvas: HTMLCanvasElement;
@@ -158,6 +167,7 @@ export class Viewer {
     this.#veilPalette = parts.veilPalette;
     this.#picker = parts.picker;
     this.rig = new Rig(this.meta);
+    this.stretch = new Stretch(this.meta, this.rig);
     this.handles = handles(this.rig);
     this.#surfaceOf = surfaceCells(this.meta);
     this.#structureOf = new Map(this.meta.structures.map((s) => [s.cell, s.id]));
@@ -237,6 +247,17 @@ export class Viewer {
 
   toggleHighlight(cells: number[]) {
     this.setHighlight(toggleCells(this.highlight, cells));
+  }
+
+  setStretchShown(on: boolean) {
+    this.stretchShown = on;
+    this.#restretch();
+  }
+
+  /** Roles of the app's movement, by structure id; a structure with several shows the first of ROLES. */
+  setRoles(roles: Partial<Record<Role, string[]>>) {
+    this.roles = Object.fromEntries(ROLES.filter((r) => roles[r]?.length).map((r) => [r, [...roles[r]!]]));
+    this.#repaint();
   }
 
   setLayers(flags: Record<string, boolean>) {
@@ -458,6 +479,8 @@ export class Viewer {
       scene: { ...this.scene },
       layers: { ...this.layers },
       highlight: ids,
+      stretched: this.stretchShown,
+      roles: this.roles,
       pose: this.pose,
       clip: this.clip ? { name: this.clip, time: this.time } : null,
       setup: this.setup,
@@ -479,6 +502,8 @@ export class Viewer {
       const cellOf = new Map(this.meta.structures.map((x) => [x.id, x.cell]));
       this.setHighlight(s.highlight.map((id) => cellOf.get(id)).filter((c) => c !== undefined));
     }
+    if (s.roles) this.setRoles(s.roles);
+    if (s.stretched !== undefined) this.stretchShown = s.stretched;
     if (s.clip) this.setPose({ clip: s.clip.name, time: s.clip.time });
     else if (s.pose) this.setPose({ pose: s.pose });
     else if (s.angles) {
@@ -492,6 +517,7 @@ export class Viewer {
     Object.assign(this.scene, scene);
     this.#applyLook();
     if (s.marks) this.marks = s.marks;
+    this.#restretch();
     this.#view.state.dirty = true;
   }
 
@@ -541,6 +567,7 @@ export class Viewer {
         null,
     );
     this.#view.state.dirty = true;
+    this.#restretch();
     if (this.editing) this.#takeOver(); // the Joints tab only ever shows an own pose
   }
 
@@ -559,6 +586,7 @@ export class Viewer {
     this.rootTranslation = rootTranslation;
     model.setPose(this.#figure, null, 0, { rotations, rootTranslation });
     this.#view.state.dirty = true;
+    this.#restretch();
   }
 
   // Named angles of whatever is shown; the figure does not move.
@@ -581,10 +609,29 @@ export class Viewer {
     this.#view.setLook({ theme, ...this.scene });
   }
 
+  // The stretched structures of what is shown; repaints only when they change.
+  #restretch() {
+    const cells = this.stretchShown
+      ? this.stretch.stretchedCells(fromRotations(this.rig, model.currentPose(this.#figure).rotations))
+      : new Set<number>();
+    if (cells.size === this.stretched.size && [...cells].every((c) => this.stretched.has(c))) return;
+    this.stretched = cells;
+    this.#repaint();
+  }
+
   #repaint() {
     const highlight = paintedCells(this.highlight, this.mode, this.#surfaceOf);
-    paintPalette(this.#palette, this.meta, { highlight, solidOnly: this.mode !== "normal" });
-    paintPalette(this.#veilPalette, this.meta, { highlight });
+    const cellOf = new Map(this.meta.structures.map((x) => [x.id, x.cell]));
+    const roles: Roles = Object.fromEntries(
+      ROLES.map((role) => {
+        const cells = new Set((this.roles[role] ?? []).map((id) => cellOf.get(id)).filter((c) => c !== undefined));
+        if (role === "stretched") for (const c of this.stretched) cells.add(c);
+        return [role, paintedCells(cells, this.mode, this.#surfaceOf)]; // a covered muscle lights its cover too
+      }),
+    );
+    const colored = roleColors(roles);
+    paintPalette(this.#palette, this.meta, { highlight, colored, solidOnly: this.mode !== "normal" });
+    paintPalette(this.#veilPalette, this.meta, { highlight, colored });
     this.#picker.sync(this.#palette);
     this.#view.state.dirty = true;
   }

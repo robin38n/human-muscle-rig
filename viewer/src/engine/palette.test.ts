@@ -34,4 +34,17 @@ describe("paintPalette", () => {
     expect(pixel(data, 2, 0)[3]).toBe(0); // muscle not highlighted
     expect(pixel(data, 3, 0)).toEqual([...HIGHLIGHT.map((v) => Math.round(v * 0.75)), 255]);
   });
+
+  it("paints cells in colours of their own like highlighted ones, under the highlight", () => {
+    const texture = createPaletteTexture(meta.palette);
+    const colored = new Map<number, [number, number, number]>([
+      [2, [0, 100, 200]],
+      [3, [0, 100, 200]],
+    ]);
+    paintPalette(texture, meta, { highlight: new Set([3]), colored, solidOnly: true });
+    const data = texture.image.data as Uint8Array;
+    expect(pixel(data, 2, 2)).toEqual([0, 100, 200, 255]); // shown, in its colour
+    expect(pixel(data, 2, 0)).toEqual([0, 75, 150, 255]); // on the brighter ramp
+    expect(pixel(data, 3, 2)).toEqual([...HIGHLIGHT, 255]);
+  });
 });

@@ -2,6 +2,7 @@
 import type { Theme } from "./engine/backdrop";
 import type { Mode, Vec3, ViewSpec } from "./engine/meta";
 import type { Angles } from "./engine/rig";
+import type { Role } from "./engine/roles";
 import type { CameraState } from "./engine/view";
 import type { SceneOptions } from "./look";
 
@@ -25,6 +26,8 @@ export interface DebugState {
   scene?: SceneOptions; // states copied before theme and scene were recorded lack both
   layers: Record<string, boolean>;
   highlight: string[]; // structure ids
+  stretched?: boolean; // the stretched structures shown; states copied before it was recorded lack it
+  roles?: Partial<Record<Role, string[]>>; // structure ids by role, as set through hmr.setRoles
   pose: string | null; // a pose of the metadata …
   clip: { name: string; time: number } | null; // … or a clip at a time
   setup?: string | null; // the equipment on stage; states copied before it was recorded lack it

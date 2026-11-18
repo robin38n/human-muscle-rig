@@ -1,6 +1,7 @@
 import { flushSync } from "svelte";
 import type { DebugState } from "./debug";
 import type { Mode, ViewSpec } from "./engine/meta";
+import type { Role } from "./engine/roles";
 import type { PoseRequest, Viewer } from "./state.svelte";
 
 /** `window.hmr`: the tools in tools/ and the pipeline's checks drive the viewer through this. */
@@ -9,6 +10,10 @@ export interface Hmr {
   ready: Promise<void>;
   setMode(mode: Mode, opacity?: number): void;
   setHighlight(cells: number[]): void;
+  /** Structure ids by role, each role in its colour (engine/roles.ts); the pose's own stretch adds to `stretched`. */
+  setRoles(roles: Partial<Record<Role, string[]>>): void;
+  /** Show the structures the pose stretches. */
+  setStretchShown(on: boolean): void;
   setLayers(flags: Record<string, boolean>): void;
   setPose(request: PoseRequest): void;
   setView(spec: ViewSpec): void;
@@ -31,6 +36,8 @@ export function createApi(viewer: Viewer): Omit<Hmr, "ready"> {
   return {
     setMode: (mode, opacity) => viewer.setMode(mode, opacity),
     setHighlight: (cells) => viewer.setHighlight(cells),
+    setRoles: (roles) => viewer.setRoles(roles),
+    setStretchShown: (on) => viewer.setStretchShown(on),
     setLayers: (flags) => viewer.setLayers(flags),
     setPose: (request) => viewer.setPose(request),
     setView: (spec) => viewer.setView(spec),

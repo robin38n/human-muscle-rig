@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ABOUT, type DebugState } from "./debug";
 import { STAGE, THEMES } from "./engine/backdrop";
+import { ROLE_COLORS } from "./engine/roles";
 import { REFERENCE, remember, resolveTheme, startScene, startTheme, stateLook } from "./look";
 
 function storage(entries: Record<string, string> = {}) {
@@ -150,6 +151,15 @@ describe.each(THEMES)("%s theme", (theme) => {
       const disc = contrast(rgb(color.handle), ground);
       const hairline = contrast(rgb(color["handle-line"], ground), ground);
       expect(Math.max(disc, hairline), `handle on --${name}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("shows the stretched colour of the figure as the mark beside its switch", () => {
+    expect(rgb(color.stretched)).toEqual(ROLE_COLORS.stretched);
+    for (const ground of ["surface", "fill"]) {
+      expect(contrast(rgb(color.stretched), rgb(color[ground])), `--stretched on --${ground}`).toBeGreaterThanOrEqual(
+        3,
+      );
     }
   });
 

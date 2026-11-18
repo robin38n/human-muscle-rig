@@ -237,6 +237,41 @@ The root translation of such a clip or pose already puts the figure where it bel
 
 To keep a figure on its equipment while you change its joints, move the root so that the anchors return to their targets: a least-squares translation, as `placement` in `pipeline/pose.py` does it. Nothing rotates or bends the figure for you.
 
+## Roles: activated and stretched
+
+An exercise shows muscles and tendons in roles, several at once, each in its own colour: `drives` (moves the load), `assists` (helps), `holds` (keeps a joint or the trunk still) and `stretched`. Which muscles work is the app's own data: a pose cannot tell. Which ones a pose stretches, the metadata lets you compute (below).
+
+Paint a role like a highlight: its colour into the structure's palette cell, and in the normal view into the cells of its `surface` as well. A structure shows one role; the viewer takes the first of drives, assists, holds, stretched. Suggested colours, apart from each other, from the highlight red and from the muscle grey with full colour vision and both kinds of red-green colour blindness (`viewer/src/engine/roles.ts`):
+
+| Role | sRGB |
+|---|---|
+| `drives` | 232, 120, 10 |
+| `assists` | 245, 176, 65 |
+| `holds` | 234, 230, 124 |
+| `stretched` | 44, 114, 194 |
+
+The app decides: other colours, one role at a time, or the stretch as a degree instead of a role.
+
+### The stretch of a pose (checked against the pipeline)
+
+Every muscle and tendon that spans a joint lists `attachments`: a path from where it attaches at one end to where it attaches at the other, through where it lies on the bones between. A point is `offset` metres from its `joint` in the rest pose and moves with it. On its way to a point the path turns round the joints its `wraps` name. The stretch is the length of the path in the pose over its length at rest; from `stretch.threshold` (1.045) on, the structure counts as stretched. Choose your own threshold if your exercises need it.
+
+With R and t the world rotation and position of every joint and q its local rotation:
+
+```
+point    = t[joint] + R[joint] * offset
+segment  = |point - previous point|, plus for each of the point's wraps:
+  c      = t[wrap.joint]
+  side   = R[parent of wrap.joint] * slerp(identity, q[wrap.joint], 0.5) * wrap.side
+  angle  = angle between previous point and point, seen from c and measured round side
+           (2π minus it where the short way lies opposite side: the long way round)
+  if angle > wrap.angle and (the long way round or the segment passes c closer than wrap.radius):
+           add the length round a sphere of wrap.radius at c on that side, minus the straight length
+length   = sum of the segments; the rest length is the same with every rotation the identity
+```
+
+A wrap only lengthens a path on the outside of a bend: on the inside, and before the bend opens on its side, the path is straight. `viewer/src/engine/stretch.ts` is the reference (`wrapped` holds the sphere); the viewer's tests hold it to the pipeline's values for every pose. The root translation does not matter. Paths are lines: a fan-shaped muscle is one line from the far end of its origin, and a long one stretches less as a whole than in its most stretched part (the erector spinae, sacrum to skull). A ratio compares a structure with itself; between two structures it says nothing about which stretch is felt more.
+
 ## Android (not tested)
 
 From the Filament documentation, not yet run: `gltfio` loads both GLB files (meshopt since 1.28.2), supports four influences and up to 255 joints, and lets you replace the palette with `MaterialInstance.setParameter("baseColorMap", texture, sampler)` using a `Texture` you create and update yourself. glTF `MASK` maps to a cutout material for isolate; x-ray needs a blended material with `setTransparencyMode(TWO_PASSES_ONE_SIDE)`.

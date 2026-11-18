@@ -22,6 +22,11 @@ const UI = {
     "Klicks wählen die vorderste Struktur, auch Muskeln und Sehnen.",
   ],
   layers: ["Layers", "Ebenen"],
+  stretched: ["Stretched", "Gedehnt"],
+  stretchedNote: [
+    "Shows in blue the muscles and tendons the pose lengthens by {percent} % or more.",
+    "Zeigt in Blau die Muskeln und Sehnen, die die Haltung um {percent} % oder mehr verlängert.",
+  ],
   resetView: ["Reset view", "Ansicht zurücksetzen"],
   scene: ["Scene", "Szene"],
   floor: ["Floor", "Boden"],

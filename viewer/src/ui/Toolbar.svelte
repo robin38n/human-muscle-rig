@@ -13,6 +13,12 @@
   const lang = $derived(viewer.lang);
   const total = $derived(viewer.meta.layers.length);
   const shown = $derived(viewer.meta.layers.filter((l) => viewer.layers[l.id]).length);
+  // how much longer than at rest counts as stretched, in the language's number format
+  const percent = $derived(
+    ((viewer.stretch.threshold - 1) * 100).toLocaleString(lang === "de" ? "de-DE" : "en-GB", {
+      maximumFractionDigits: 1,
+    }),
+  );
   let open = $state(false);
   let menu: HTMLElement | undefined = $state();
 
@@ -94,6 +100,16 @@
     {/if}
   </div>
   <SceneMenu {viewer} />
+  <label class="bar-button float stretch" title={t(lang, "stretchedNote", { percent })}>
+    <span class="swatch" aria-hidden="true"></span>
+    <span class="label">{t(lang, "stretched")}</span>
+    <input
+      class="switch"
+      type="checkbox"
+      checked={viewer.stretchShown}
+      onchange={(e) => viewer.setStretchShown(e.currentTarget.checked)}
+    />
+  </label>
   <button class="bar-button float reset" title={t(lang, "resetView")} onclick={() => viewer.resetView()}>
     <RotateCcw size={16} strokeWidth={1.75} />
     <span class="label">{t(lang, "resetView")}</span>

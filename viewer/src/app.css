@@ -47,6 +47,7 @@
   --accent-soft: #fcefed;
   --accent-soft-hover: #f9e2df;
   --on-accent: #fff;
+  --stretched: #2c72c2; /* the stretched colour on the figure (engine/roles.ts) */
   --panel: 360px;
   --radius: 6px;
   --lift: 0 0 0 1px rgb(28 33 38 / 0.07), 0 1px 2px rgb(28 33 38 / 0.06), 0 4px 12px rgb(28 33 38 / 0.07);
@@ -592,6 +593,18 @@ html.bare #view {
   padding: 0 10px;
   border-radius: var(--radius);
 }
+/* on or off: a switch, with the colour it paints the figure in */
+.toolbar .stretch {
+  gap: 8px;
+  padding-right: 10px;
+  cursor: pointer;
+}
+.toolbar .stretch .swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--stretched);
+}
 .toolbar .reset {
   flex: none;
   margin-left: auto;
@@ -619,7 +632,8 @@ html.bare #view {
   }
 }
 @container (max-width: 515px) {
-  .toolbar .menu .label {
+  .toolbar .menu .label,
+  .toolbar .stretch .label {
     display: none;
   }
 }
