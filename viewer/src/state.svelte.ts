@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { ABOUT, type DebugState, type Mark, formatState, poseSpec, tidyAngles } from "./debug";
-import type { Lang, Meta, Mode, Vec3, ViewSpec } from "./engine/meta";
+import { type Held, type Skin, Holds, toTarget, turned } from "./engine/holds";
+import type { Lang, Meta, Mode, Pose, Vec3, ViewSpec } from "./engine/meta";
 import * as model from "./engine/model";
 import { createPaletteTexture, paintPalette } from "./engine/palette";
 import { type Picker, createPicker, surfaceAt } from "./engine/pick";
@@ -92,8 +93,10 @@ export class Viewer {
   /** Own pose (named angles), shown when neither a pose of the metadata nor a clip is. */
   angles = $state.raw<Angles | null>(null);
   rootTranslation = $state.raw<Vec3>([0, 0, 0]);
+  /** What keeps the own pose in place (engine/holds.ts), pins where they hold; without, it stands on the floor. */
+  holds = $state.raw<Held[] | null>(null);
   /** The own pose as it was when it was taken over; "Reset pose" returns to it. */
-  base = $state.raw<{ angles: Angles; rootTranslation: Vec3 } | null>(null);
+  base = $state.raw<{ angles: Angles; rootTranslation: Vec3; holds: Held[] | null } | null>(null);
   handle = $state<string | null>(null);
   /** A handle is being moved on the figure. */
   dragging = $state(false);
@@ -113,6 +116,7 @@ export class Viewer {
   readonly meta: Meta;
   readonly rig: Rig;
   readonly stretch: Stretch;
+  readonly placer: Holds;
   readonly handles: Handle[];
   readonly file: string;
   readonly canvas: HTMLCanvasElement;
@@ -125,6 +129,7 @@ export class Viewer {
   #picker: Picker;
   #structureOf: Map<number, string>;
   #drag: { handle: Handle; plane: THREE.Plane } | null = null;
+  #skins = new Map<string, Skin>();
 
   /** Load metadata and model from `base`; ?glb=<file name> in the page URL picks another GLB from there. */
   static async load(canvas: HTMLCanvasElement, base: string): Promise<Viewer> {
@@ -168,6 +173,7 @@ export class Viewer {
     this.#picker = parts.picker;
     this.rig = new Rig(this.meta);
     this.stretch = new Stretch(this.meta, this.rig);
+    this.placer = new Holds(this.meta, this.rig, (anchor) => this.#skin(anchor));
     this.handles = handles(this.rig);
     this.#surfaceOf = surfaceCells(this.meta);
     this.#structureOf = new Map(this.meta.structures.map((s) => [s.cell, s.id]));
@@ -187,14 +193,16 @@ export class Viewer {
 
   /** Whether the own pose differs from where it started. */
   get edited() {
-    return this.angles !== null && this.base !== null && this.angles !== this.base.angles;
+    return (
+      this.angles !== null && this.base !== null && (this.angles !== this.base.angles || this.holds !== this.base.holds)
+    );
   }
 
   setTab(tab: Tab) {
     this.tab = tab;
     if (tab !== "joints") this.handle = null;
     else if (!this.angles) this.#takeOver();
-    else this.base ??= { angles: this.angles, rootTranslation: this.rootTranslation };
+    else this.base ??= { angles: this.angles, rootTranslation: this.rootTranslation, holds: this.holds };
     this.#view.state.dirty = true; // redraw, which places or removes the handles
   }
 
@@ -332,20 +340,29 @@ export class Viewer {
 
   /** An own pose: named angles, standing on the floor unless `rootTranslation` says otherwise. */
   setAngles(angles: Angles, rootTranslation?: Vec3) {
+    this.holds = null;
     this.#applyCustom(angles, rootTranslation ?? this.rootTranslation);
     if (!rootTranslation) this.ground();
-    this.base = { angles, rootTranslation: this.rootTranslation };
+    this.base = { angles, rootTranslation: this.rootTranslation, holds: null };
   }
 
-  /** Back to the pose the editing started from. */
+  /** Back to the pose the editing started from, with its holds. */
   resetPose() {
-    if (this.base) this.#applyCustom(this.base.angles, this.base.rootTranslation);
+    if (!this.base) return;
+    this.holds = this.base.holds;
+    this.#applyCustom(this.base.angles, this.base.rootTranslation);
+  }
+
+  /** Give up the holds and set the figure down on the floor. */
+  letGo() {
+    this.holds = null;
+    this.ground();
   }
 
   setAngle(joint: string, dof: string, value: number) {
     const next = copyAngles(this.angles ?? {});
     (next[joint] ??= {})[dof] = value;
-    this.#applyCustom(next, this.rootTranslation);
+    this.#edit(next);
   }
 
   grip(handle: Handle): number {
@@ -353,22 +370,22 @@ export class Viewer {
   }
 
   setGrip(handle: Handle, value: number) {
-    this.#applyCustom(setGrip(this.rig, this.angles ?? {}, handle.grip, value), this.rootTranslation);
+    this.#edit(setGrip(this.rig, this.angles ?? {}, handle.grip, value));
   }
 
   /** Rotations back to what they were when the editing started. */
   resetAngles(rotations: DofRef[]) {
     if (!this.angles || !this.base) return;
-    this.#applyCustom(restore(this.angles, this.base.angles, rotations), this.rootTranslation);
+    this.#edit(restore(this.angles, this.base.angles, rotations));
     this.ground();
   }
 
   /**
    * Bring one axis of a handle's place (engine/position.ts) to `value` as far as its rotations allow, like a
-   * drag on the figure. The other two axes aim at `from`.
+   * drag on the figure. The other two axes aim at `from`. Not while the figure keeps its holds.
    */
   moveHandle(handle: Handle, from: Place, axis: Axis, value: number) {
-    if (!this.angles) return;
+    if (!this.angles || this.holds) return;
     this.#applyCustom(
       moveAxis(this.rig, this.angles, this.rootTranslation, handle, from, axis, value),
       this.rootTranslation,
@@ -377,7 +394,7 @@ export class Viewer {
 
   /** One axis of a handle's place back to where it was when the editing started. */
   resetPlace(handle: Handle, axis: Axis) {
-    if (!this.angles || !this.base) return;
+    if (!this.angles || !this.base || this.holds) return;
     this.#applyCustom(
       moveBack(this.rig, this.angles, this.rootTranslation, handle, axis, this.base),
       this.rootTranslation,
@@ -385,9 +402,9 @@ export class Viewer {
     this.ground();
   }
 
-  /** Lower or raise the figure so that its lowest point rests on the floor. */
+  /** Lower or raise the figure so that its lowest point rests on the floor; one that keeps its holds stays. */
   ground() {
-    if (!this.angles) return;
+    if (!this.angles || this.holds) return;
     const low = model.lowestPoint(this.#figure);
     const [x, y, z] = this.rootTranslation;
     this.#applyCustom(this.angles, [x, y - low, z]);
@@ -410,10 +427,13 @@ export class Viewer {
     const target = this.#view.ray(clientX, clientY).intersectPlane(this.#drag.plane, new THREE.Vector3());
     if (!target) return;
     this.dragging = true;
-    this.#applyCustom(
-      drag(this.rig, this.angles, this.rootTranslation, this.#drag.handle, target),
-      this.rootTranslation,
-    );
+    const placed = this.holds
+      ? (angles: Angles) => {
+          const { q, root } = this.#placed(angles);
+          return this.rig.world(q, root);
+        }
+      : undefined;
+    this.#edit(drag(this.rig, this.angles, this.rootTranslation, this.#drag.handle, target, 16, placed));
   }
 
   endDrag() {
@@ -507,8 +527,9 @@ export class Viewer {
     if (s.clip) this.setPose({ clip: s.clip.name, time: s.clip.time });
     else if (s.pose) this.setPose({ pose: s.pose });
     else if (s.angles) {
+      this.holds = null;
       this.#applyCustom(s.angles, s.rootTranslation ?? [0, 0, 0]);
-      this.base = { angles: s.angles, rootTranslation: this.rootTranslation };
+      this.base = { angles: s.angles, rootTranslation: this.rootTranslation, holds: null };
       if (s.setup !== undefined) this.#showSetup(s.setup); // an own pose keeps the equipment it was made on
     }
     if (s.camera) this.#view.setCamera(s.camera);
@@ -561,6 +582,7 @@ export class Viewer {
     this.time = time;
     this.pose = clip ? null : pose;
     this.angles = null;
+    this.holds = null;
     model.setPose(this.#figure, clip, time, this.pose ? this.meta.poses[this.pose] : null);
     this.#showSetup(
       (clip ? this.meta.clips.find((c) => c.name === clip)?.setup : this.pose && this.meta.poses[this.pose].setup) ??
@@ -589,17 +611,77 @@ export class Viewer {
     this.#restretch();
   }
 
+  // An edit of the own pose: placed by its holds, else with the root where it is (set down on the floor after).
+  #edit(angles: Angles) {
+    if (!this.holds) return this.#applyCustom(angles, this.rootTranslation);
+    const { q, turn, root } = this.#placed(angles);
+    // the turn goes into the root's angles, so that they describe what is shown
+    const root0 = this.rig.joints[0].name;
+    this.#applyCustom(turn ? { ...angles, [root0]: this.rig.decompose(0, q[0]) } : angles, root);
+  }
+
+  // Local rotations and root translation where the holds put the figure for these angles; whether it turned.
+  #placed(angles: Angles) {
+    const solved = this.rig.solve(angles);
+    const { turn, root } = this.placer.placement(solved, this.holds!, { near: this.rootTranslation });
+    const q = turned(solved, turn);
+    return { q, root, turn: q !== solved };
+  }
+
+  // The surface points of a region anchor, from the figure in the rest pose; read once.
+  #skin(anchor: string): Skin {
+    const known = this.#skins.get(anchor);
+    if (known) return known;
+    const region = new Set(this.meta.anchors[anchor].region.map((joint) => this.rig.index.get(joint)));
+    const skin = { positions: [] as number[], joints: [] as number[], weights: [] as number[] };
+    const shown = model.currentPose(this.#figure);
+    model.setPose(this.#figure, null, 0, null);
+    for (const [id, { mesh }] of Object.entries(this.#figure.layers)) {
+      const bones = mesh.skeleton.bones.map((b) => this.rig.index.get(b.name)!);
+      const { skinIndex, skinWeight } = mesh.geometry.attributes;
+      model.skinnedPositions(this.#figure, id).forEach((p, i) => {
+        const joints = [0, 1, 2, 3].map((k) => bones[skinIndex.getComponent(i, k)]);
+        const weights = [0, 1, 2, 3].map((k) => skinWeight.getComponent(i, k));
+        if (weights.reduce((s, w, k) => s + (region.has(joints[k]) ? w : 0), 0) <= 0.5) return;
+        skin.positions.push(...p);
+        skin.joints.push(...joints);
+        skin.weights.push(...weights);
+      });
+    }
+    model.setPose(this.#figure, null, 0, shown);
+    this.#skins.set(anchor, skin);
+    return skin;
+  }
+
   // Named angles of whatever is shown; the figure does not move.
   #currentAngles(): Angles {
     return this.rig.anglesOf(fromRotations(this.rig, model.currentPose(this.#figure).rotations));
   }
 
-  // Continue from what is shown as an own pose.
+  // Continue from what is shown as an own pose, with its holds.
   #takeOver() {
-    const { rootTranslation } = model.currentPose(this.#figure);
+    const shown = model.currentPose(this.#figure);
     const angles = tidyAngles(this.#currentAngles());
-    this.#applyCustom(angles, rootTranslation);
-    this.base = { angles, rootTranslation };
+    const holds = this.#heldNow(shown);
+    this.#applyCustom(angles, shown.rootTranslation);
+    this.holds = holds;
+    this.base = { angles, rootTranslation: shown.rootTranslation, holds };
+  }
+
+  // The holds of the pose or clip frame shown, pins at the places their anchors have in it; null without.
+  #heldNow(shown: Pose): Held[] | null {
+    const hold = this.clip
+      ? this.meta.clips
+          .find((c) => c.name === this.clip)
+          ?.holds?.filter((h) => h.time <= this.time + 1e-6)
+          .at(-1)?.hold
+      : this.pose && this.meta.poses[this.pose].hold;
+    if (!hold) return null;
+    const world = this.rig.world(fromRotations(this.rig, shown.rotations), shown.rootTranslation);
+    return this.placer.targets(hold).map(({ anchor, target }) => ({
+      anchor,
+      target: target === "pin" ? toTarget("point", this.placer.at(anchor, world)) : target,
+    }));
   }
 
   // The theme on the page and on the stage, and the scene options.

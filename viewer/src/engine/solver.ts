@@ -157,9 +157,13 @@ export function restore(angles: Angles, base: Angles, rotations: DofRef[]): Angl
   return next;
 }
 
+/** Joint world transforms of a pose given as angles: how a drag sees the figure. */
+export type Posed = (angles: Angles) => ReturnType<Rig["world"]>;
+
 /**
  * Angles that bring the handle as close to `target` as the rotations allow (damped least squares).
  * Rotations beyond their easy range move reluctantly, so a reach is shared out the way a body does it.
+ * The root stays at `rootTranslation`, unless `posed` places the figure (by its holds, engine/holds.ts).
  */
 export function drag(
   rig: Rig,
@@ -168,13 +172,14 @@ export function drag(
   handle: Handle,
   target: THREE.Vector3,
   iterations = 16,
+  posed: Posed = (a) => rig.world(rig.solve(a), rootTranslation),
 ): Angles {
   const next = copyAngles(angles);
   const dofs = handle.drag.map((d) => ({ ...d, j: rig.index.get(d.joint)! }));
   if (!dofs.length) return next;
   const get = (d: DofRef) => next[d.joint]?.[d.dof] ?? 0;
   const set = (d: DofRef, v: number) => ((next[d.joint] ??= {})[d.dof] = v);
-  const point = () => handlePoint(rig, rig.world(rig.solve(next), rootTranslation), handle);
+  const point = () => handlePoint(rig, posed(next), handle);
   const DAMPING = 0.003 ** 2; // (metres per degree)²
   const H = 0.25; // degrees, for the numerical derivative
 

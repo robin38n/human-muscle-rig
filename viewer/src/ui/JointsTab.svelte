@@ -40,6 +40,12 @@
 
 <div class="scroll fit">
   <p class="hint">{t(lang, "editHint")}</p>
+  {#if viewer.holds}
+    <div class="held">
+      <p class="hint">{t(lang, "holdsNote")}</p>
+      <button class="btn" title={t(lang, "letGoHint")} onclick={() => viewer.letGo()}>{t(lang, "letGo")}</button>
+    </div>
+  {/if}
 
   <!-- the legend of the handle colours, and the way to a joint without aiming at its handle -->
   <ul class="legend">

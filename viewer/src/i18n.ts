@@ -84,6 +84,15 @@ const UI = {
     "Drag a handle on the figure to move its joint. Select a joint to set its rotations.",
     "Einen Punkt an der Figur ziehen, um das Gelenk zu bewegen. Ein Gelenk auswählen, um seine Drehungen einzustellen.",
   ],
+  holdsNote: [
+    "The figure keeps its holds: when a joint moves, the whole figure moves with it, so that what holds stays where it holds.",
+    "Die Figur behält ihren Halt: Bewegt sich ein Gelenk, bewegt sich die ganze Figur mit, sodass, was hält, dort bleibt, wo es hält.",
+  ],
+  letGo: ["Let go", "Loslassen"],
+  letGoHint: [
+    "Give up the holds and set the figure down on the floor",
+    "Den Halt aufgeben und die Figur auf den Boden stellen",
+  ],
   pivotNote: [
     "A ring stays in place: that joint only turns.",
     "Ein Ring bleibt an seinem Platz: Dieses Gelenk dreht sich nur.",
@@ -109,6 +118,10 @@ const UI = {
   positionFixed: [
     "This joint only turns: moving its point would move the whole figure.",
     "Dieses Gelenk dreht sich nur: Wer seinen Punkt verschiebt, verschiebt die ganze Figur.",
+  ],
+  positionHeld: [
+    "While the figure keeps its holds, move a joint by dragging it on the figure or by its rotations.",
+    "Solange die Figur ihren Halt behält, ein Gelenk an der Figur ziehen oder über seine Drehungen bewegen.",
   ],
   resetValue: ["{name}: back to where the editing started", "{name}: zurück zum Stand vor der Bearbeitung"],
   resetPose: ["Reset pose", "Pose zurücksetzen"],

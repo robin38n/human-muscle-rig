@@ -6,12 +6,13 @@
   import { AXIS_LABEL, cmRange, moved, placeText, toCm } from "./joints";
   import SliderRow from "./SliderRow.svelte";
 
-  // Where the joint's handle is. A slider asks the drag solver to bring it elsewhere and shows how far it got.
+  // Where the joint's handle is. A slider asks the drag solver to bring it elsewhere and shows how far it got;
+  // not while the figure keeps its holds, where moving one joint moves the whole figure.
   let { viewer, handle }: { viewer: Viewer; handle: Handle } = $props();
   const lang = $derived(viewer.lang);
   const world = $derived(viewer.rig.world(viewer.rig.solve(viewer.angles ?? {}), viewer.rootTranslation));
   const now = $derived(placeOf(viewer.rig, world, handle));
-  const ranges = $derived(placeRange(viewer.rig, world, handle));
+  const ranges = $derived(viewer.holds ? null : placeRange(viewer.rig, world, handle));
   const start = $derived.by(() => {
     if (!viewer.base) return now;
     const { angles, rootTranslation } = viewer.base;
@@ -68,5 +69,5 @@
   {/if}
 {/each}
 {#if !ranges}
-  <p class="hint">{t(lang, "positionFixed")}</p>
+  <p class="hint">{t(lang, viewer.holds ? "positionHeld" : "positionFixed")}</p>
 {/if}

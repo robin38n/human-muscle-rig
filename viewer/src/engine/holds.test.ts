@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { type Skin, type Target, Holds, lstsq, pinvSym, toTarget, turned } from "./holds";
+import { type Held, type Skin, type Target, Holds, lstsq, pinvSym, toTarget, turned } from "./holds";
 import type { Hold, HoldTarget, Meta, Quat, Vec3 } from "./meta";
-import { Rig, fromRotations } from "./rig";
+import { type Angles, Rig, fromRotations } from "./rig";
+import { drag, handlePoint, handles } from "./solver";
 
 // The built model and the pipeline's placements (run the pipeline first); those tests skip without them.
 const read = (file: string) => {
@@ -104,6 +105,51 @@ describe.skipIf(!meta)("holds on the built model", () => {
       expect(holds.at(holds.anchors.get(name)!, world).y, name).toBeCloseTo(0, 6);
     }
     expect(placed.turn.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.01);
+  });
+
+  // an own pose edited in the viewer: the angles of a shipped pose, placed anew by its holds
+  const edited = (pose: string, change: Angles) => {
+    const { rotations, rootTranslation, hold } = meta!.poses[pose];
+    const angles = { ...rig.anglesOf(fromRotations(rig, rotations)), ...change };
+    const held = holds.targets(hold!) as Held[];
+    const posed = (a: Angles) => {
+      const q = rig.solve(a);
+      const { turn, root } = holds.placement(q, held, { near: rootTranslation });
+      return rig.world(turned(q, turn), root);
+    };
+    const off = (world: ReturnType<typeof posed>) =>
+      Math.max(
+        ...held.map(({ anchor, target }) => {
+          const p = holds.at(anchor, world, target).sub(target.point);
+          return Math.hypot(
+            ...[0, 1, 2].map((r) => [0, 1, 2].reduce((s, c) => s + target.fixes[3 * r + c] * p.getComponent(c), 0)),
+          );
+        }),
+      );
+    return { angles, posed, off };
+  };
+
+  it("keeps palms and balls on the floor when both elbows bend, not quite when one does", () => {
+    const both = edited("plank", { forearm_r: { flexion: 60 }, forearm_l: { flexion: 60 } });
+    expect(both.off(both.posed(both.angles))).toBeLessThan(1e-5);
+    // four points on one plane fix three directions: bent on one side they leave the plane, and least squares shares out the difference
+    const one = edited("plank", { forearm_r: { flexion: 60 } });
+    const off = one.off(one.posed(one.angles));
+    expect(off).toBeGreaterThan(0.01);
+    expect(off).toBeLessThan(0.05);
+  });
+
+  it("drags a handle with the figure placed by its holds", () => {
+    // the elbow of a hanging figure: the hands stay on the bar, so the body swings as the arm moves
+    const { angles, posed, off } = edited("chin_up_hang", {});
+    const elbow = handles(rig).find((h) => h.id === "elbow_r")!;
+    const moved = { ...angles, upper_arm_r: { ...angles.upper_arm_r, flexion: angles.upper_arm_r.flexion - 20 } };
+    const target = handlePoint(rig, posed(moved), elbow);
+    const without = handlePoint(rig, rig.world(rig.solve(moved), meta!.poses.chin_up_hang.rootTranslation), elbow);
+    expect(without.distanceTo(target)).toBeGreaterThan(0.05);
+    const next = drag(rig, angles, [0, 0, 0], elbow, target, 16, posed);
+    expect(handlePoint(rig, posed(next), elbow).distanceTo(target)).toBeLessThan(0.005);
+    expect(off(posed(next))).toBeLessThan(1e-5);
   });
 });
 

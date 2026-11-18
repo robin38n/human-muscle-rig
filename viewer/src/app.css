@@ -1228,6 +1228,12 @@ section:not(.loose) > .group {
 .legend {
   margin: 10px -8px 6px;
 }
+.held {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
 .legend li {
   display: flex;
   align-items: center;
