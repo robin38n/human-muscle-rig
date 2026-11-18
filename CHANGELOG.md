@@ -48,5 +48,6 @@ Rig fixes for the planned exercises (2026-11-18):
 - The elbow bends fully: at elbow and knee the skin weights are handed to the in-between joints after they are evened out, so pronator teres keeps 0.43 of its volume at 145° instead of 0.34 at 140°, and `chin_up` now brings the chin 4 cm over the bar instead of stopping below it at 120°.
 - The radius no longer shows through the middle of a fully pronated forearm: the forearm's tissue turns fully over its far third, where the radius lies furthest from its turning axis (`twist: [0.1, 0.7]`, was [0.15, 0.9]).
 
-After the owner's look at the hands on the bar (2026-11-18):
+After the owner's look at the chin-up on the bar (2026-11-18):
 - The fingers round the bar stay together at their joints; the last bone of the little finger floated 15 mm beside the hand. The middle and last finger rows bend about a line along the joints of all four fingers, and `bar_grip` bends the middle row more than the last (palm anchor refitted).
+- At the top of `chin_up` the elbows and forearms stay in front of the chest; they reached 19.5 mm into it. The elbows come forward and down, the shoulder blades are pulled down and the head tilts back, and the chin still clears the bar. A new check, "limbs out of the trunk", fails any limb that reaches into the trunk in a clip frame or pose.
