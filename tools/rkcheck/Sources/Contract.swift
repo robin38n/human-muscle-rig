@@ -27,11 +27,33 @@ struct Metadata: Decodable {
         let rootTranslation: [Float]
         let rotations: [String: [Float]]
     }
+    /// Equipment: the props as a USDZ (path relative to the metadata) and as the pipeline describes them.
+    struct Setup: Decodable {
+        struct Files: Decodable { let usdz: String }
+        struct Prop: Decodable {
+            let id, kind: String
+            let at: [Float]
+            let size: [Float]?  // a box
+            let axis: String?  // a cylinder
+            let radius, length: Float?
+
+            /// Half the extent along x, y and z.
+            var half: SIMD3<Float> {
+                if let size { return SIMD3<Float>(size) / 2 }
+                var h = SIMD3<Float>(repeating: radius ?? 0)
+                h[["x": 0, "y": 1, "z": 2][axis ?? "x"] ?? 0] = (length ?? 0) / 2
+                return h
+            }
+        }
+        let files: Files
+        let props: [Prop]
+    }
     let palette: Palette
     let layers: [Layer]
     let joints: [Joint]
     let clips: [Clip]
     let poses: [String: Pose]
+    let setups: [String: Setup]
 
     func clip(named name: String) -> Clip? { clips.first { $0.name == name } }
     func layer(ofCell cell: Int) -> Layer? { layers.first { $0.cells[0] <= cell && cell <= $0.cells[1] } }
@@ -49,6 +71,7 @@ struct Shots: Decodable {
         let mode: String
         let highlightCells: [Int]
         let frame: Frame
+        let setup: String?  // the equipment the shot shows
     }
     let size: [Int]
     let highlightColor: [Int]

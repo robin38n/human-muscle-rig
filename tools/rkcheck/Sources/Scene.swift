@@ -29,6 +29,8 @@ struct RKError: Error, CustomStringConvertible {
     private var controller: AnimationPlaybackController?
     /// Second instance of the rig (same mesh) for the x-ray veil.
     private var veil: ModelEntity?
+    /// The equipment of every setup, loaded from its own file and hidden until a shot shows it.
+    private(set) var setups: [String: Entity] = [:]
 
     init(usdz: String, meta: Metadata, size: [Int]) throws {
         self.meta = meta
@@ -50,6 +52,13 @@ struct RKError: Error, CustomStringConvertible {
         renderer = try RealityRenderer()
         try setUpLighting()
         renderer.entities.append(root)
+        let directory = (usdz as NSString).deletingLastPathComponent
+        for (name, setup) in meta.setups {
+            let entity = try Entity.load(contentsOf: URL(fileURLWithPath: directory + "/" + setup.files.usdz))
+            entity.isEnabled = false
+            renderer.entities.append(entity)
+            setups[name] = entity
+        }
         renderer.entities.append(camera)
         renderer.entities.append(keyLight)
         renderer.activeCamera = camera
@@ -151,6 +160,11 @@ struct RKError: Error, CustomStringConvertible {
         let resource = try AnimationResource.generate(with: view)
         clips[clip.name] = resource
         return resource
+    }
+
+    /// Shows the props of one setup, or none when `name` is nil.
+    func showSetup(_ name: String?) {
+        for (id, entity) in setups { entity.isEnabled = id == name }
     }
 
     // MARK: veil

@@ -43,6 +43,7 @@ struct Report: Encodable {
         var checks = [checker.fileLoads(), checker.jointNames(), checker.timeline(), try checker.jointSamples(), restPose]
         checks.append(checker.paletteSwap())
         checks.append(try checker.clipFiles(directory: (usdz as NSString).deletingLastPathComponent))
+        checks.append(checker.setupFiles())
 
         let originals = model.materials
         var shotInfos: [Report.ShotInfo] = []
@@ -64,6 +65,18 @@ struct Report: Encodable {
                             detail: missingHighlight.isEmpty ? "all highlighted shots contain highlight-coloured pixels"
                                 : "no highlight visible in: \(missingHighlight.joined(separator: ", "))"))
 
+        // equipment: a shot with a setup covers more of the picture with it than without
+        var bare: [String] = []
+        for shot in shots.shots where shot.setup != nil {
+            let px = try render(shot, scene: scene, originals: originals, mapping: mapping, meta: meta, shots: shots, equipment: false)
+            let with = shotInfos.first { $0.name == shot.name }?.coverage ?? 0
+            if with < Checker.coverage(px) + 0.01 { bare.append(shot.name) }
+        }
+        let equipped = shots.shots.filter { $0.setup != nil }.count
+        checks.append(.init(name: "11 shots with a setup show its props", ok: bare.isEmpty && equipped > 0,
+                            detail: bare.isEmpty ? "\(equipped) shots cover more of the picture with their equipment"
+                                : "no props visible in: \(bare.joined(separator: ", "))"))
+
         let ok = checks.allSatisfy(\.ok)
         let os = ProcessInfo.processInfo.operatingSystemVersionString
         let report = Report(os: os, camera: "OrthographicCameraComponent (scale = height/2, vertical)",
@@ -76,10 +89,11 @@ struct Report: Encodable {
     }
 
     @MainActor static func render(_ shot: Shots.Shot, scene: FigureScene, originals: [any Material], mapping: LayerMapping,
-                                  meta: Metadata, shots: Shots) throws -> [UInt8] {
+                                  meta: Metadata, shots: Shots, equipment: Bool = true) throws -> [UInt8] {
         let materials = try Materials.configure(originals: originals, mapping: mapping, meta: meta, shots: shots, shot: shot)
         scene.rig.model?.materials = materials
         scene.setVeil(try Materials.veil(originals: originals, mapping: mapping, meta: meta, shots: shots, shot: shot))
+        scene.showSetup(equipment ? shot.setup : nil)
         scene.placeCamera(shot)
         if let name = shot.pose {
             try scene.pose(named: name)

@@ -75,6 +75,31 @@ struct CheckResult: Encodable {
         return .init(name: name, ok: failures.isEmpty, detail: failures.isEmpty ? detail : detail + "; FAIL " + failures.joined(separator: "; "))
     }
 
+    /// Check 10: each setup's USDZ holds a part for every prop, where the metadata puts it.
+    func setupFiles() -> CheckResult {
+        let name = "10 setup files hold the props of the metadata (1e-4 m)"
+        var worst: Float = 0
+        var failures: [String] = []
+        for (setup, spec) in meta.setups.sorted(by: { $0.key < $1.key }) {
+            guard let entity = scene.setups[setup] else { failures.append("\(setup): not loaded"); continue }
+            entity.isEnabled = true
+            for prop in spec.props {
+                guard let part = FigureScene.collect(entity).first(where: { $0.name == prop.id }) else {
+                    failures.append("\(setup): no \(prop.id)"); continue
+                }
+                let bounds = part.visualBounds(relativeTo: nil)
+                let at = SIMD3<Float>(prop.at)
+                let deviation = max(simd_reduce_max(simd_abs(bounds.min - (at - prop.half))),
+                                    simd_reduce_max(simd_abs(bounds.max - (at + prop.half))))
+                worst = max(worst, deviation)
+                if deviation > 1e-4 { failures.append("\(setup).\(prop.id): \(deviation) m off") }
+            }
+            entity.isEnabled = false
+        }
+        let detail = "\(meta.setups.count) setups, worst deviation \(worst) m"
+        return .init(name: name, ok: failures.isEmpty, detail: failures.isEmpty ? detail : detail + "; FAIL " + failures.joined(separator: "; "))
+    }
+
     /// Check 9: every clip also ships as its own small USDZ; its animation must drive the main figure.
     func clipFiles(directory: String) throws -> CheckResult {
         let name = "9 clip files drive the figure (rotation 1e-3, root translation 1e-4)"
