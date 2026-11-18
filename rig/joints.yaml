@@ -246,7 +246,10 @@ binding:
 # Movements the pose sampler adds by itself.
 drivers:
   # Shoulder rhythm: when the arm rises more than `from` degrees from the trunk, the shoulder blade turns
-  # up with it and the shoulder joint itself turns that much less.
+  # up with it and the shoulder joint itself turns that much less. An arm raised behind the trunk turns the
+  # blade down instead: the angle by which it points behind the plane of the shoulders goes through the
+  # same rule and is taken off twice, so an arm straight back turns the blade down about as far as an arm
+  # straight forward turns it up.
   shoulder_rhythm:
     arm: upper_arm
     from: 30

@@ -181,17 +181,26 @@ class Motion:
         return next(j for j, p in enumerate(sk.parents) if p == joint and j not in helpers)
 
     def _shoulder_rhythm(self, angles, q):
-        """Turn shoulder blade and collarbone up with a raised arm; the arm keeps the direction it was given."""
+        """Turn shoulder blade and collarbone with a raised arm: up, or down for an arm behind the trunk.
+
+        The arm keeps the direction it was given.
+        """
         sk = self.skeleton
         rule = sk.config.get("drivers", {}).get("shoulder_rhythm")
         if not rule:
             return
+
+        def rhythm(degrees):
+            return float(np.clip((degrees - rule["from"]) * rule["share"], 0, rule["limit"]))
+
         for side in ("_r", "_l"):
             arm = sk.index(rule["arm"] + side)
             bone = sk.positions[self._child(arm)] - sk.positions[arm]
             bone /= np.linalg.norm(bone)
-            lifted = np.degrees(np.arccos(np.clip(bone @ qrotate(q[arm], bone), -1, 1)))
-            turn = float(np.clip((lifted - rule["from"]) * rule["share"], 0, rule["limit"]))
+            direction = qrotate(q[arm], bone)
+            lifted = np.degrees(np.arccos(np.clip(bone @ direction, -1, 1)))
+            behind = np.degrees(np.arcsin(np.clip(-direction[2], 0, 1)))  # behind the plane of the shoulders
+            turn = rhythm(lifted) - 2 * rhythm(behind)  # once to cancel the lift, once to turn the blade down
             girdle = []
             for target, part in rule["split"].items():
                 joint, name = target.split(".")

@@ -158,6 +158,20 @@ def test_shoulder_rhythm_turns_the_girdle_and_keeps_the_arm_where_it_was_put(tmp
     assert np.allclose(pose.qmat(carried), pose.qmat(plain[sk.index("arm_r")]), atol=1e-9)
 
 
+def test_shoulder_rhythm_turns_the_girdle_down_for_an_arm_behind_the_trunk(tmp_path):
+    rule = {"shoulder_rhythm": {"arm": "arm", "from": 30, "share": 0.5, "limit": 40, "split": {"girdle.upward": 1.0}}}
+    sk = armed_skeleton(rule)
+    poses = "{forward: {arm: {flexion: 70}}, back: {arm: {flexion: -70}}, side: {arm: {abduction: 70}}}"
+    m = motion(tmp_path, sk, poses)
+    upward = sk.axes["girdle_r"]["upward"]
+    assert np.allclose(m.local("forward")[0][sk.index("girdle_r")], pose.quat(upward, 20))  # (70 - 30) / 2
+    assert np.allclose(m.local("side")[0][sk.index("girdle_r")], pose.quat(upward, 20))
+    back, _ = m.local("back")
+    assert np.allclose(back[sk.index("girdle_r")], pose.quat(upward, -20))  # as far down as forward turns it up
+    assert np.allclose(back[sk.index("girdle_l")], pose.quat(sk.axes["girdle_l"]["upward"], -20))
+    assert np.allclose(arm_direction(sk, back, "_r") / 0.3, [0, -np.cos(np.radians(70)), -np.sin(np.radians(70))])
+
+
 def test_floor_offset_rests_the_lowest_point_at_the_given_height():
     m = tiny_model()  # a column from y = 0 to 0.9
     q = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))

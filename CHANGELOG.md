@@ -42,3 +42,6 @@ After the first review of the full body (2026-11-15):
 
 For equipment and anchoring (2026-11-16):
 - Poses and clips are authored in `rig/motion/`, in as many files as wanted. A pose names another as its `base` (YAML merge keys are gone), and only poses marked `public` ship in the metadata; the 16 poses so far all are. A clip may list `check_at`, the times at which the skinning checks compare it; without it they take its middle frame.
+
+Rig fixes for the planned exercises (2026-11-18):
+- An arm behind the trunk turns the shoulder blade down; the shoulder rhythm turned it up as for a raised arm (dips, back lever, chest and shoulder stretches).
