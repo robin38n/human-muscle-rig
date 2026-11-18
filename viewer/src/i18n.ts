@@ -239,6 +239,7 @@ const DOFS: Texts = {
   side_bend: ["Side bend", "Seitneigung"],
   rotation: ["Rotation", "Drehung"],
   abduction: ["Abduction", "Abspreizung"],
+  horizontal: ["Horizontal swing", "Horizontalschwung"],
   protraction: ["Protraction", "Vorschub"],
   elevation: ["Elevation", "Hebung"],
   upward: ["Upward rotation", "Aufwärtsdrehung"],

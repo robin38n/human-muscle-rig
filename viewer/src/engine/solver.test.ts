@@ -1,5 +1,9 @@
+import { existsSync, readFileSync } from "node:fs";
+import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { differs, restore } from "./solver";
+import type { Meta } from "./meta";
+import { Rig } from "./rig";
+import { copyAngles, differs, drag, handlePoint, handles, restore } from "./solver";
 
 // The reference of every reset in the Joints tab: the angles the editing started from.
 describe("the way back to where the editing started", () => {
@@ -37,5 +41,51 @@ describe("the way back to where the editing started", () => {
 
   it("puts back a rotation of a joint the pose does not name yet", () => {
     expect(restore({}, base, [{ joint: "radius_r", dof: "supination" }])).toEqual({ radius_r: { supination: -75 } });
+  });
+});
+
+// The built model's metadata (run the pipeline first); these tests skip without it.
+const path = new URL("../../../dist/human-muscle-rig.json", import.meta.url);
+const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
+
+describe.skipIf(!meta)("the shoulder's `horizontal` slider", () => {
+  const rig = new Rig(meta!);
+  const arm = (side: string) => rig.index.get(`upper_arm_${side}`)!;
+  const forearmDirection = (side: string, angles: Record<string, Record<string, number>>) => {
+    const p = rig.world(rig.solve(angles)).position;
+    return p[rig.index.get(`forearm_${side}`)!].clone().sub(p[arm(side)]).normalize();
+  };
+
+  it("is in the shoulder box of both sides, bounded by the limits of the metadata", () => {
+    for (const side of ["r", "l"]) {
+      const box = handles(rig).find((h) => h.id === `shoulder_${side}`)!.box;
+      expect(box.map((r) => r.dof)).toEqual(["flexion", "abduction", "horizontal", "rotation"]);
+      expect(rig.limit(arm(side), "horizontal")).toEqual([-45, 90]);
+    }
+  });
+
+  it("keeps its value when the slider sets it, and swings the arm with the other three unchanged", () => {
+    for (const side of ["r", "l"]) {
+      const joint = `upper_arm_${side}`;
+      const start = { [joint]: { flexion: 10, abduction: 80, rotation: 20 } };
+      const level = forearmDirection(side, start);
+      // what `Viewer.setAngle` does: copy the angles and set one value; nothing reads them back
+      const next = copyAngles(start);
+      next[joint].horizontal = -40;
+      expect(next[joint]).toEqual({ flexion: 10, abduction: 80, rotation: 20, horizontal: -40 });
+      expect(differs(next, start, [{ joint, dof: "horizontal" }])).toBe(true);
+      const swung = forearmDirection(side, next);
+      expect(swung.angleTo(level)).toBeGreaterThan(0.3);
+      expect(swung.z).toBeLessThan(level.z - 0.2); // behind the body, on both sides
+    }
+  });
+
+  it("stays put while a handle that moves the arm is dragged", () => {
+    const handle = handles(rig).find((h) => h.id === "wrist_r")!;
+    const angles = { upper_arm_r: { abduction: 80, horizontal: -30 } };
+    const point = handlePoint(rig, rig.world(rig.solve(angles)), handle);
+    const next = drag(rig, angles, [0, 0, 0], handle, point.add(new THREE.Vector3(0, 0.1, 0.05)));
+    expect(next.upper_arm_r.abduction).not.toBe(80); // the drag did move the arm
+    expect(next.upper_arm_r.horizontal).toBe(-30);
   });
 });
