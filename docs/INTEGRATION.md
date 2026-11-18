@@ -197,6 +197,8 @@ q(joint) = rot(dof[0].axis, angle0) * rot(dof[1].axis, angle1) * ...
 
 The upper arm has four rotations for its three degrees of freedom. `horizontal` comes first: it turns the arm about the trunk's vertical after `flexion`, `abduction` and `rotation` have placed it, so an arm held out to the side swings back behind the body (`abduction: 80, horizontal: -40`, as in the pose `doorway_stretch`) or round to the front. At 0 the other three mean what they meant without it. Several angle sets then give the same arm; `Rig.decompose` reads one back with `horizontal` at 0 wherever the other three reach it exactly within their limits.
 
+The hand's `flexion` turns about a line square to the forearm and parallel to the palm: at `flexion` -94 the palm lies square to the forearm, flat on the floor under an upright one (the limit is -100). Until 2026-11-18 the line lay 20° off square, so a hand angle with `flexion` written before then gives another hand now; `deviation` is unchanged.
+
 Each joint also carries `limits`, the range of motion per rotation in degrees: `limit` is how far a rotation may go (the range of a very flexible person; the build checks that the surface still holds there), `easy` how far the joint goes by itself before its neighbours should start to help. Clamp to `limit`; use `easy` to decide when a reaching hand brings the shoulder blade and the spine along. `root` has no limits: it turns the whole figure.
 
 Four things the pipeline does for its own poses and clips, which you have to do as well when you pose by hand:
@@ -243,7 +245,7 @@ To keep a figure on its holds while you change its joints, move the root, and tu
 2. Translation: `A = Σ M`, `T = T_prev + A⁺ (Σ M (c - p) - A·T_prev)`, with `A⁺` the pseudo-inverse, so that directions no hold fixes keep the previous frame's value.
 3. If every residual `r = M (p + T - c)` is under 1 µm, done. Otherwise turn the figure about the root joint `o`: let `C` be the matrix of `w ↦ w × (p - o)` for each anchor, `F = A⁺ Σ M·C` and `J = M (C - F)`; stack `J` and `r` over the anchors, take the least-squares step `w = -J⁺ r`, pre-multiply the root's rotation by the rotation vector `w` (world axes), recompute `p` and `T`, and repeat until every residual is under 1 µm or `|w|` under 10⁻¹² (50 steps at most). Start every frame from the previous frame's turn.
 
-Holds that the whole figure cannot meet by turning and moving stay unmet: the pose has to fit them. Hands and feet pinned at once, for instance, hold only while the pose keeps the distance from hands to feet, and between two keys interpolated joint by joint it drifts (in `push_up` by up to 2.8 mm at each pin). For contacts exact in every frame, bend a limb as well (IK).
+Holds that the whole figure cannot meet by turning and moving stay unmet: the pose has to fit them. Hands and feet pinned at once, for instance, hold only while the pose keeps the distance from hands to feet, and between two keys interpolated joint by joint it drifts (in `push_up` by up to 1.8 mm at each pin). For contacts exact in every frame, bend a limb as well (IK).
 
 ## Roles: activated and stretched
 

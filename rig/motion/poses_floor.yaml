@@ -8,30 +8,29 @@
 poses:
   flat_hand:                        # the open hand flat on the floor: `flat_palm` in rig/anchors.yaml is fitted to it
     fingers_01: {flexion: -12}
-  # Hands under the shoulders, fingers forward, the body straight from head to heels. The elbows stay a little
-  # bent and the forearms lean out: with the arms straight the wrist cannot lay the palm flat.
+  # Arms straight, fingers forward, the body straight from head to heels. A flat palm needs the forearm upright
+  # seen from the front, and the forearm angles out from the upper arm, so the hands are a little wider than the
+  # shoulders.
   push_up_top:
     base: flat_hand
     root: {flexion: 72}
     scapula: {protraction: 5}
-    upper_arm: {flexion: 64.6, rotation: -46.7}
-    forearm: {flexion: 12}
-    radius: {supination: -151.4}
-    hand: {flexion: -87.7, deviation: 39.9}
+    upper_arm: {flexion: 68.9, abduction: 5.4, rotation: -32.3}
+    radius: {supination: -146}
+    hand: {flexion: -92}
     thigh: {rotation: -25}           # turns the feet in, so that the toes lie flat
-    toes: {extension: 71.2}
+    toes: {extension: 69.1}
   plank:                            # the top of a push-up: on the hands and the balls of the feet
     public: true
     base: push_up_top
     hold: {flat_palm: floor, ball: floor}
-  # Lowered until the chest is 14 cm above the floor, the elbows bent to 78 degrees and 25 degrees off the trunk,
-  # the shoulder blades drawn back.
+  # Lowered until the elbows are bent to 88 degrees, behind the wrists and 18 degrees off the trunk, the chest 17 cm
+  # above the floor, the shoulder blades drawn back. The palms stay flat and the fingers forward on the way down.
   push_up_bottom:                   # `root` as at the top: the holds turn the figure down to the floor
     base: push_up_top
-    scapula: {protraction: -9.5}
-    upper_arm: {flexion: 29.2, abduction: 11.5, rotation: -23}
-    forearm: {flexion: 88.1}
-    radius: {supination: -164.9}
-    hand: {flexion: -54.8, deviation: 36.9}
-    foot: {dorsiflexion: 0.4}
-    toes: {extension: 79.9}
+    scapula: {protraction: -4.7}
+    upper_arm: {flexion: 31, abduction: 7.8, rotation: -1.5}
+    forearm: {flexion: 78}
+    radius: {supination: -154.3}
+    hand: {flexion: -55.3, deviation: 1.7}
+    toes: {extension: 80}

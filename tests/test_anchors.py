@@ -4,10 +4,11 @@ import jsonschema
 import numpy as np
 import pytest
 
-from pipeline import anchors, pose
+from pipeline import anchors, pose, rig, verify
 from pipeline.anchors import PIN, Anchor
-from pipeline.paths import ROOT
+from pipeline.paths import DIST, ROOT
 from pipeline.props import Target
+from pipeline.rig import MIRROR_POINT
 from tests.shapes import armed_model, armed_skeleton, tiny_model
 
 X, Y = np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0])
@@ -365,3 +366,51 @@ def test_holds_and_anchors_are_listed_in_the_form_the_metadata_schema_asks_for(t
     jsonschema.validate(listed, {**schema["properties"]["anchors"], "$defs": schema["$defs"]})
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate({"chest": {"kind": "line", "prop": "bar", "point": [0, 0, 0]}}, hold_schema)
+
+
+# ---- the built model: palms flat on the floor
+
+META = DIST / "human-muscle-rig.json"
+PALM = np.array([0.162, 0.26, 0.952]) / np.linalg.norm([0.162, 0.26, 0.952])  # out of the right palm: rig/anchors.yaml
+built = pytest.mark.skipif(not META.exists(), reason="build the model first")
+
+
+@pytest.fixture(scope="module")
+def shipped():
+    meta = json.loads(META.read_text())
+    names = [j["name"] for j in meta["joints"]]
+    parents = [names.index(j["parent"]) if j["parent"] else -1 for j in meta["joints"]]
+    sk = rig.Skeleton(names, parents, np.array([j["position"] for j in meta["joints"]]), {}, {}, None, {})
+    return meta, sk
+
+
+def palms_off_the_floor(sk, q, root):
+    """Degrees by which the right and the left palm are off lying flat on the floor."""
+    world = pose.world_matrices(sk, q, root)
+    off = []
+    for side, flip in (("_r", 1.0), ("_l", MIRROR_POINT)):
+        normal = world[sk.index("hand" + side), :3, :3] @ (PALM * flip)
+        off.append(np.degrees(np.arccos(np.clip(-normal[1], -1, 1))))
+    return off
+
+
+@built
+def test_a_hand_bent_back_lies_square_to_the_forearm(shipped):
+    meta, sk = shipped
+    hand = next(j for j in meta["joints"] if j["name"] == "hand_r")
+    forearm = sk.positions[sk.index("hand_r")] - sk.positions[sk.index("forearm_r")]
+    axis = np.array(hand["dof"]["flexion"])
+    assert abs(axis @ forearm / np.linalg.norm(forearm)) < np.sin(np.radians(0.5))
+    assert abs(axis @ PALM) < np.sin(np.radians(0.5))
+
+
+@built
+def test_the_palms_lie_flat_in_the_floor_poses_and_in_every_frame_of_the_push_up(shipped):
+    meta, sk = shipped
+    for name in ("plank", "handstand", "planche"):
+        q = np.tile(pose.IDENTITY, (len(sk.names), 1))
+        for joint, rotation in meta["poses"][name]["rotations"].items():
+            q[sk.index(joint)] = rotation
+        assert max(palms_off_the_floor(sk, q, meta["poses"][name]["rootTranslation"])) < 3, name
+    rotations, root = verify.glb_clips(DIST / "human-muscle-rig.glb")["push_up"]
+    assert max(max(palms_off_the_floor(sk, q, t)) for q, t in zip(rotations, root)) < 3

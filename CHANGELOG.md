@@ -53,6 +53,7 @@ Rig fixes for the movements an app makes (2026-11-18):
 - An arm behind the trunk turns the shoulder blade down; the shoulder rhythm turned it up as for a raised arm (dips, back lever, chest and shoulder stretches).
 - The elbow bends fully: at elbow and knee the skin weights are handed to the in-between joints after they are evened out, so pronator teres keeps 0.43 of its volume at 145° instead of 0.34 at 140°, and `chin_up` now brings the chin 4 cm over the bar instead of stopping below it at 120°.
 - The radius no longer shows through the middle of a fully pronated forearm: the forearm's tissue turns fully over its far third, where the radius lies furthest from its turning axis (`twist: [0.1, 0.7]`, was [0.15, 0.9]).
+- The palm lies flat on the floor under an upright forearm: the wrist bends about a line square to the forearm and parallel to the palm (it lay 20° off square and swung the hand towards the thumb), and back to -100°. `plank` keeps its arms straight, and `plank`, `push_up`, `handstand` and `planche` rest on flat palms; hand angles with `flexion` give another hand than before.
 
 After the owner's look at the chin-up on the bar (2026-11-18):
 - The fingers round the bar stay together at their joints; the last bone of the little finger floated 15 mm beside the hand. The middle and last finger rows bend about a line along the joints of all four fingers, and `bar_grip` bends the middle row more than the last (palm anchor refitted).

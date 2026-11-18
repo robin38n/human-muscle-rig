@@ -44,7 +44,9 @@ limits:
   radius:
     supination: {limit: [-170, 10], easy: [-150, 0]}     # the rest pose is fully supinated
   hand:
-    flexion: {limit: [-90, 90], easy: [-60, 70]}
+    # Bent back 94 the palm lies square to the forearm (the rest pose holds the hand 6 degrees towards the palm);
+    # a handstand balanced over the palm leans the forearms a little further, over the fingers.
+    flexion: {limit: [-100, 90], easy: [-60, 70]}
     deviation: {limit: [-25, 40], easy: [-15, 30]}
   fingers_01:
     flexion: {limit: [-30, 90], easy: [-10, 85]}

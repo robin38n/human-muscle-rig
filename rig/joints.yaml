@@ -100,8 +100,12 @@ joints:
     side: paired
     parent: radius
     at: {between: [hand_bones/lunate, radius]}
+    # The wrist bends about a line across the carpus that is square to the forearm and parallel to the palm: square
+    # to the line from elbow to wrist and to the normal of the palm's plane (`flat_palm` in rig/anchors.yaml).
+    # Taken across the ends of radius and ulna it lay 20 degrees off square (the end of the radius slopes), and a
+    # hand bent back swung towards the thumb and could not lie flat under an upright forearm.
     dof:
-      flexion: {axis: {across: [radius, ulna], reach: 0.03}, positive: [0, 0, 1]}
+      flexion: {axis: [-0.977, 0.182, 0.117], positive: [0, 0, 1]}
       deviation: {axis: [0, 0, 1], positive: [1, 0, 0]}      # towards the little finger
   # A finger row turns all four fingers about one line, and a finger whose own joint lies off that line parts
   # from the bone before it. The joints of a row lie on a curve (the middle finger is the longest), so each
