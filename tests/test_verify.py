@@ -109,7 +109,19 @@ BAR = Prop("bar", "cylinder", (0.0, 2.0, 0.0), axis="x", radius=0.05, length=1.0
 
 def against(root, setup, held):
     m = tiny_model()
-    return verify.against_props(m, pose.Body(m, step=1), REST, np.array(root), {p.id: p for p in setup}, held)
+    return verify.against_props(m, verify.Surface(m), REST, np.array(root), {p.id: p for p in setup}, held)
+
+
+def test_the_surface_poses_every_vertex_as_linear_blend_skinning_does():
+    m = tiny_model()
+    layer = m.layers["muscles"]
+    layer.joints[:, 1] = 1
+    layer.weights[:, :2] = np.linspace(0.0, 1.0, len(layer.V))[:, None] * [1, -1] + [0, 1]  # blends of two joints
+    q = REST.copy()
+    q[1] = pose.quat((1, 0, 0), 30.0)
+    matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q, (0.1, 0.2, 0.3)))
+    expected = pose.skin(layer.V.astype(np.float64), layer.joints, layer.weights, matrices)
+    assert np.abs(verify.Surface(m).posed(matrices) - expected).max() < 1e-12
 
 
 def test_a_figure_hanging_on_its_bar_touches_it_and_nothing_else():
@@ -183,6 +195,13 @@ def test_the_check_fails_a_body_that_passes_through_a_prop(tmp_path, monkeypatch
     shelf = Prop("shelf", "box", (0.0, 1.1, 0.0), size=(0.3, 0.06, 0.3))  # round the foot of the hanging column
     ok, detail = built(tmp_path, monkeypatch, more=[shelf])
     assert not ok and detail.startswith("pose hang: into shelf by 30.0 mm (limit 8)")
+
+
+def test_the_check_sees_a_single_vertex_in_a_prop(tmp_path, monkeypatch):
+    # round one corner of the column's foot, vertex 1: a sample of every third vertex (0, 3, 6) would miss it
+    corner = Prop("corner", "box", (0.06, 1.1, -0.06), size=(0.04, 0.04, 0.04))
+    ok, detail = built(tmp_path, monkeypatch, more=[corner])
+    assert not ok and detail.startswith("pose hang: into corner by 10.0 mm (limit 8)")
 
 
 def test_the_check_fails_a_looping_clip_that_ends_turned_where_it_began(tmp_path, monkeypatch):

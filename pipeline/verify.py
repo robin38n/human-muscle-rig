@@ -593,16 +593,41 @@ def check_limits(m, motion):
     return not problems, "; ".join(problems + [detail])
 
 
+class Surface:
+    """Every vertex of a model, for the figure against its equipment and the floor.
+
+    A sample of every third vertex saw 3 mm of a muscle that stood 9 mm into a wall. All vertices are posed
+    as one sparse product per frame: their weighted rest positions times the stacked skin matrices.
+    """
+
+    def __init__(self, m):
+        from scipy import sparse
+
+        layers = list(m.layers.values())
+        self.joints = np.concatenate([la.joints for la in layers])
+        self.weights = np.concatenate([la.weights for la in layers]).astype(np.float64)
+        n, k = self.joints.shape
+        homogeneous = np.concatenate([np.concatenate([la.V for la in layers]), np.ones((n, 1))], axis=1)
+        columns = self.joints[:, :, None].astype(np.int64) * 4 + np.arange(4)
+        values = self.weights[:, :, None] * homogeneous[:, None, :]
+        shape = (n, 4 * len(m.skeleton.names))
+        self.blend = sparse.csr_matrix((values.ravel(), columns.ravel(), np.arange(n + 1) * 4 * k), shape=shape)
+
+    def posed(self, matrices):
+        """Positions (n, 3) for skin matrices (J, 4, 4)."""
+        return self.blend @ matrices[:, :3, :].transpose(0, 2, 1).reshape(-1, 3)
+
+
 def against_props(m, body, q, root, setup, held):
     """One placed frame against its equipment and the floor.
 
-    setup: {id: Prop}; held: [(Anchor, Target, id of the prop it is held on, `floor`, or None for a pin)].
-    Returns the worst of each measure of HOLD_LIMITS as {measure: (metres, what)}, and the anchors that are
-    held beyond the end of their prop.
+    body: a Surface; setup: {id: Prop}; held: [(Anchor, Target, id of the prop it is held on, `floor`, or None
+    for a pin)]. Returns the worst of each measure of HOLD_LIMITS as {measure: (metres, what)}, and the anchors
+    that are held beyond the end of their prop.
     """
     sk = m.skeleton
     world = pose.world_matrices(sk, q, root)
-    P = pose.skin(body.V, body.joints, body.weights, pose.skin_matrices(sk, world))
+    P = body.posed(pose.skin_matrices(sk, world))
     worst = dict.fromkeys(("miss", "gap", "sunk", "pressed"), (0.0, ""))
     beyond, soft = [], {}  # soft: per prop, the surface points of what is held on it
 
@@ -643,7 +668,7 @@ def check_anchors(m):
     sk = m.skeleton
     named = anchors.listed(sk, meta["anchors"])
     setups = props.load(meta["setups"])
-    body = pose.Body(m)
+    body = Surface(m)
     worst = dict.fromkeys(HOLD_LIMITS, (0.0, ""))
     beyond, frames, with_holds = [], 0, 0
 
@@ -658,7 +683,7 @@ def check_anchors(m):
         with_holds += bool(held)
 
     def posed(q, root):
-        return pose.skin(body.V, body.joints, body.weights, pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
+        return body.posed(pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
 
     index = {name: j for j, name in enumerate(sk.names)}
     for name, entry in meta["poses"].items():
