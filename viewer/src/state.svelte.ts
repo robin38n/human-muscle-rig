@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { ABOUT, type DebugState, type Mark, formatState, poseSpec, tidyAngles } from "./debug";
-import { type Held, type Skin, Holds, toTarget, turned } from "./engine/holds";
+import { FLOOR, type Held, type Skin, Holds, nearPlane, toTarget, turned } from "./engine/holds";
 import type { Lang, Meta, Mode, Pose, Vec3, ViewSpec } from "./engine/meta";
 import * as model from "./engine/model";
 import { createPaletteTexture, paintPalette } from "./engine/palette";
@@ -427,9 +427,10 @@ export class Viewer {
     const target = this.#view.ray(clientX, clientY).intersectPlane(this.#drag.plane, new THREE.Vector3());
     if (!target) return;
     this.dragging = true;
-    const placed = this.holds
+    const ahead = this.holds && this.#lookAhead();
+    const placed = ahead
       ? (angles: Angles) => {
-          const { q, root } = this.#placed(angles);
+          const { q, root } = this.#placed(angles, ahead, 4); // a look ahead: the edit places it fully
           return this.rig.world(q, root);
         }
       : undefined;
@@ -621,18 +622,31 @@ export class Viewer {
   }
 
   // Local rotations and root translation where the holds put the figure for these angles; whether it turned.
-  #placed(angles: Angles) {
+  #placed(angles: Angles, placer = this.placer, steps?: number) {
     const solved = this.rig.solve(angles);
-    const { turn, root } = this.placer.placement(solved, this.holds!, { near: this.rootTranslation });
+    const { turn, root } = placer.placement(solved, this.holds!, { near: this.rootTranslation, steps });
     const q = turned(solved, turn);
     return { q, root, turn: q !== solved };
   }
 
-  // The surface points of a region anchor, from the figure in the rest pose; read once.
+  // A drag tries many poses: a placer that scans only the surface lying within 3 cm of its plane now.
+  #lookAhead(): Holds {
+    const world = this.rig.world(this.rig.solve(this.angles!), this.rootTranslation);
+    const near = new Map<string, Skin>();
+    for (const { anchor, target } of this.holds!) {
+      if (target.kind !== "plane" || (anchor.joint !== null && !anchor.within)) continue;
+      near.set(anchor.name, nearPlane(this.#skin(anchor.name), this.rig, world, target.direction!, 0.03));
+    }
+    return new Holds(this.meta, this.rig, (anchor) => near.get(anchor) ?? this.#skin(anchor));
+  }
+
+  // The surface points an anchor rests with (engine/holds.ts `Surface`), from the figure in the rest pose; read once.
   #skin(anchor: string): Skin {
     const known = this.#skins.get(anchor);
     if (known) return known;
-    const region = new Set(this.meta.anchors[anchor].region.map((joint) => this.rig.index.get(joint)));
+    const spec = anchor === FLOOR ? null : this.placer.anchors.get(anchor)!;
+    const region = new Set(spec?.region);
+    const near = spec?.within ? spec.offset.clone().add(this.rig.joints[spec.joint!].position) : null;
     const skin = { positions: [] as number[], joints: [] as number[], weights: [] as number[] };
     const shown = model.currentPose(this.#figure);
     model.setPose(this.#figure, null, 0, null);
@@ -642,7 +656,8 @@ export class Viewer {
       model.skinnedPositions(this.#figure, id).forEach((p, i) => {
         const joints = [0, 1, 2, 3].map((k) => bones[skinIndex.getComponent(i, k)]);
         const weights = [0, 1, 2, 3].map((k) => skinWeight.getComponent(i, k));
-        if (weights.reduce((s, w, k) => s + (region.has(joints[k]) ? w : 0), 0) <= 0.5) return;
+        if (spec && weights.reduce((s, w, k) => s + (region.has(joints[k]) ? w : 0), 0) <= 0.5) return;
+        if (near && near.distanceTo(new THREE.Vector3(...p)) >= spec!.within) return;
         skin.positions.push(...p);
         skin.joints.push(...joints);
         skin.weights.push(...weights);

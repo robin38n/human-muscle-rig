@@ -66,11 +66,15 @@ export interface Pose {
   hold?: Hold;
 }
 
-/** A place on the body: with `joint`, a point `offset` from it at rest; `region`, the surface bound mostly to these joints. */
+/**
+ * A place on the body: with `joint`, a point `offset` from it at rest; `region`, the surface bound mostly to these
+ * joints; `within` (metres), the part of the region that close to the point rests on a plane instead of it.
+ */
 export interface Anchor {
   joint?: string;
   offset?: Vec3;
   region: string[];
+  within?: number;
 }
 
 /** Where a hold keeps an anchor; a pin keeps it where it was when the hold began. */

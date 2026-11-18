@@ -13,12 +13,16 @@ const TURNS = 50; // Gauss-Newton steps at most
 const STILL = 1e-12; // radians: a smaller step ends the solve
 const RCOND = 1e-9; // relative cut-off of the pseudo-inverses, as the pipeline's
 
-/** A place on the body: a point that moves with `joint`, or without one the surface bound mostly to `region`. */
+/**
+ * A place on the body: a point that moves with `joint`, or without one the surface bound mostly to `region`.
+ * With `within`, the part of the region that close to the point rests on a plane instead of the point.
+ */
 export interface Anchor {
   name: string;
   joint: number | null;
   offset: THREE.Vector3;
   region: number[];
+  within: number; // metres, 0 for none
 }
 
 /** Where an anchor is held: on a point, on a line it may slide along, or on a plane. */
@@ -44,8 +48,14 @@ export interface Skin {
   weights: ArrayLike<number>;
 }
 
-/** The surface points of a region anchor, by its name: what rests on a plane when no point is given. */
+/**
+ * The surface points an anchor rests on a plane with, by its name: every vertex of its region, within `within`
+ * of its point at rest where it has one; for `FLOOR`, those the floor rule sets down (the whole figure).
+ */
 export type Surface = (anchor: string) => Skin;
+
+/** In place of an anchor's name: the surface of the floor rule (the pipeline takes every third vertex). */
+export const FLOOR = "floor";
 
 /** A turn on top of the root's rotation (`turned`) and the root translation. */
 export interface Placement {
@@ -54,6 +64,8 @@ export interface Placement {
 }
 
 const IDENTITY = new THREE.Quaternion();
+const _m = new THREE.Matrix4();
+const _v = new THREE.Vector3();
 
 export function toTarget(kind: Target["kind"], point: THREE.Vector3, direction: THREE.Vector3 | null = null): Target {
   const d = direction ?? new THREE.Vector3();
@@ -73,7 +85,7 @@ export class Holds {
   readonly #rig: Rig;
   readonly #surface?: Surface;
 
-  /** `surface` is needed only for region anchors and for the floor, where a hold leaves nothing to hold on to. */
+  /** `surface` is needed only for anchors that rest with their surface, and for the floor rule. */
   constructor(meta: Meta, rig: Rig, surface?: Surface) {
     this.#rig = rig;
     this.#surface = surface;
@@ -90,6 +102,7 @@ export class Holds {
           joint: a.joint === undefined ? null : index(a.joint),
           offset: new THREE.Vector3(...(a.offset ?? [0, 0, 0])),
           region: a.region.map(index),
+          within: a.within ?? 0,
         },
       ]),
     );
@@ -109,10 +122,11 @@ export class Holds {
 
   /** Where the anchor is for these joint world transforms: its point, or the part of its region lowest on a plane. */
   at(anchor: Anchor, world: World, on?: Target): THREE.Vector3 {
-    if (anchor.joint !== null) {
+    const onPlane = on?.kind === "plane";
+    if (anchor.joint !== null && !(anchor.within && onPlane)) {
       return anchor.offset.clone().applyQuaternion(world.rotation[anchor.joint]).add(world.position[anchor.joint]);
     }
-    if (on?.kind !== "plane") throw new Error(`anchor ${anchor.name} is a region: it can only rest on a plane`);
+    if (!onPlane) throw new Error(`anchor ${anchor.name} is a region: it can only rest on a plane`);
     return this.#lowest(anchor.name, world, on.direction!);
   }
 
@@ -121,7 +135,8 @@ export class Holds {
    * held anchors onto their targets by least squares, and where that leaves one off by more than `MET`, the
    * root's rotation is solved with it (Gauss-Newton on a small turn about the root joint, the translation
    * solved anew for every step). In directions no target fixes the root stays at `near` and turned by
-   * `turn`. Without holds the lowest point rests `lift` metres above the floor.
+   * `turn`. Without holds the lowest point rests `lift` metres above the floor. `steps` caps the turn's steps
+   * below the pipeline's rule, for a quick look ahead (a drag tries many poses).
    */
   placement(
     q: THREE.Quaternion[],
@@ -130,7 +145,8 @@ export class Holds {
       lift = 0,
       near = [0, 0, 0] as Vec3,
       turn = IDENTITY,
-    }: { lift?: number; near?: Vec3; turn?: THREE.Quaternion } = {},
+      steps = TURNS,
+    }: { lift?: number; near?: Vec3; turn?: THREE.Quaternion; steps?: number } = {},
   ): Placement {
     if (!held.length) return { turn: new THREE.Quaternion(), root: [0, lift - this.#floor(q), 0] };
     const start = new THREE.Vector3(...near);
@@ -138,7 +154,7 @@ export class Holds {
     const inverse = pinvSym(A);
     let r = turn.clone();
     let { root, points, pivot } = this.#translation(turned(q, r), held, start, A, inverse);
-    for (let step = 0; step < TURNS; step++) {
+    for (let step = 0; step < steps; step++) {
       const residual = held.map(({ target }, k) => apply(target.fixes, points[k].clone().add(root).sub(target.point)));
       if (Math.max(...residual.map((v) => v.length())) < MET) break;
       // a small turn w about the root moves a held point p by w × (p - pivot), and the translation follows
@@ -214,41 +230,74 @@ export class Holds {
 
   #floor(q: THREE.Quaternion[]): number {
     const world = this.#rig.world(q);
-    return this.#lowest("body", world, new THREE.Vector3(0, 1, 0)).y;
+    return this.#lowest(FLOOR, world, new THREE.Vector3(0, 1, 0)).y;
   }
 
   // The posed surface point of a region furthest along -direction.
   #lowest(anchor: string, world: World, direction: THREE.Vector3): THREE.Vector3 {
     if (!this.#surface) throw new Error(`anchor ${anchor} rests with its surface, and no surface was given`);
-    const { positions, joints, weights } = this.#surface(anchor);
-    const R = world.rotation.map(
-      (r) => new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(r)).elements,
-    );
-    const T = world.position;
-    const rest = this.#rig.joints.map((j) => j.position);
     const best = new THREE.Vector3();
     let low = Infinity;
-    const p = new THREE.Vector3();
-    for (let i = 0; i < positions.length / 3; i++) {
-      p.set(0, 0, 0);
-      for (let k = 0; k < 4; k++) {
-        const w = weights[4 * i + k];
-        if (!w) continue;
-        const j = joints[4 * i + k];
-        const [x, y, z] = [
-          positions[3 * i] - rest[j].x,
-          positions[3 * i + 1] - rest[j].y,
-          positions[3 * i + 2] - rest[j].z,
-        ];
-        const e = R[j]; // column-major
-        p.x += w * (e[0] * x + e[3] * y + e[6] * z + T[j].x);
-        p.y += w * (e[1] * x + e[4] * y + e[7] * z + T[j].y);
-        p.z += w * (e[2] * x + e[5] * y + e[8] * z + T[j].z);
+    posed(this.#surface(anchor), this.#rig, world, (_, x, y, z) => {
+      const along = x * direction.x + y * direction.y + z * direction.z;
+      if (along < low) {
+        low = along;
+        best.set(x, y, z);
       }
-      const along = p.dot(direction);
-      if (along < low) [low, best.x, best.y, best.z] = [along, p.x, p.y, p.z];
-    }
+    });
     return best;
+  }
+}
+
+/**
+ * The part of a surface that lies within `margin` metres of its lowest point along -direction in this pose:
+ * all that can come to rest on the plane in poses near it, for a quick look ahead.
+ */
+export function nearPlane(skin: Skin, rig: Rig, world: World, direction: THREE.Vector3, margin: number): Skin {
+  const along: number[] = [];
+  let low = Infinity;
+  posed(skin, rig, world, (i, x, y, z) => {
+    along[i] = x * direction.x + y * direction.y + z * direction.z;
+    low = Math.min(low, along[i]);
+  });
+  const out = { positions: [] as number[], joints: [] as number[], weights: [] as number[] };
+  along.forEach((a, i) => {
+    if (a > low + margin) return;
+    for (let k = 0; k < 3; k++) out.positions.push(skin.positions[3 * i + k]);
+    for (let k = 0; k < 4; k++) (out.joints.push(skin.joints[4 * i + k]), out.weights.push(skin.weights[4 * i + k]));
+  });
+  return out;
+}
+
+// Every point of a surface posed by linear blend skinning, without allocations per point.
+function posed(skin: Skin, rig: Rig, world: World, visit: (i: number, x: number, y: number, z: number) => void) {
+  const { positions, joints, weights } = skin;
+  // per joint: rotation (column-major) and translation with the rest position taken off, posed = R v + T
+  const R = new Float64Array(9 * world.rotation.length);
+  const T = new Float64Array(3 * world.rotation.length);
+  const m = new THREE.Matrix3();
+  world.rotation.forEach((r, j) => {
+    R.set(m.setFromMatrix4(_m.makeRotationFromQuaternion(r)).elements, 9 * j);
+    const rest = _v.copy(rig.joints[j].position).applyMatrix3(m);
+    T.set([world.position[j].x - rest.x, world.position[j].y - rest.y, world.position[j].z - rest.z], 3 * j);
+  });
+  for (let i = 0, n = positions.length / 3; i < n; i++) {
+    const vx = positions[3 * i];
+    const vy = positions[3 * i + 1];
+    const vz = positions[3 * i + 2];
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    for (let k = 4 * i; k < 4 * i + 4; k++) {
+      const w = weights[k];
+      if (!w) continue;
+      const e = 9 * joints[k];
+      const t = 3 * joints[k];
+      x += w * (R[e] * vx + R[e + 3] * vy + R[e + 6] * vz + T[t]);
+      y += w * (R[e + 1] * vx + R[e + 4] * vy + R[e + 7] * vz + T[t + 1]);
+      z += w * (R[e + 2] * vx + R[e + 5] * vy + R[e + 8] * vz + T[t + 2]);
+    }
+    visit(i, x, y, z);
   }
 }
 
@@ -341,7 +390,7 @@ export function lstsq(J: number[][], r: number[]): number[] {
   ]; // v[k]: column k of V
   const dot = (a: number[], b: number[]) => a.reduce((s, x, i) => s + x * b[i], 0);
   for (let sweep = 0; sweep < 60; sweep++) {
-    let turned = false;
+    let rotated = false;
     for (const [p, q] of [
       [0, 1],
       [0, 2],
@@ -349,7 +398,7 @@ export function lstsq(J: number[][], r: number[]): number[] {
     ]) {
       const [alpha, beta, gamma] = [dot(cols[p], cols[p]), dot(cols[q], cols[q]), dot(cols[p], cols[q])];
       if (Math.abs(gamma) <= 1e-13 * Math.sqrt(alpha * beta)) continue;
-      turned = true;
+      rotated = true;
       const zeta = (beta - alpha) / (2 * gamma);
       const t = Math.sign(zeta || 1) / (Math.abs(zeta) + Math.sqrt(1 + zeta * zeta));
       const c = 1 / Math.sqrt(1 + t * t);
@@ -360,7 +409,7 @@ export function lstsq(J: number[][], r: number[]): number[] {
         m[q] = mp.map((x, i) => s * x + c * mq[i]);
       }
     }
-    if (!turned) break;
+    if (!rotated) break;
   }
   const sizes = cols.map((c) => dot(c, c));
   const cut = RCOND * Math.sqrt(Math.max(...sizes));

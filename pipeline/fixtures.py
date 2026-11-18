@@ -154,13 +154,26 @@ def _turns(placed, given):
     return pose.qmul(placed[:, 0], pose.qconj(given[:, 0]))
 
 
-def _surface(anchor, layers, step=3):
-    """The points a region anchor rests with, as `Anchor.surface` takes them: rest positions, joints, weights."""
-    own = [(layer, anchors.bound_to(layer, anchor.region, step)) for layer in layers.values()]
+FLOOR = "floor"  # in place of an anchor: the vertices the floor rule sets down (`pose.floor_offset`)
+
+
+def _surface(skeleton, layers, anchor=None):
+    """Rest positions, joints and weights of the points an anchor rests with on a plane (`Anchor.surface`), or
+    without one of those the floor rule sets down."""
+    own = []
+    for layer in layers.values():
+        if anchor is None:
+            pick = np.arange(0, len(layer.V), 3)
+        else:
+            pick = anchors.bound_to(layer, anchor.region)
+            if anchor.within:
+                point = skeleton.positions[anchor.joint] + np.asarray(anchor.offset, float)
+                pick &= np.linalg.norm(layer.V - point, axis=1) < anchor.within
+        own.append((layer, pick))
     return {
-        "positions": np.round(np.concatenate([la.V[::step][o] for la, o in own]), 7).ravel().tolist(),
-        "joints": np.concatenate([la.joints[::step][o] for la, o in own]).ravel().tolist(),
-        "weights": np.round(np.concatenate([la.weights[::step][o] for la, o in own]), 7).ravel().tolist(),
+        "positions": np.round(np.concatenate([la.V[o] for la, o in own]), 6).ravel().tolist(),
+        "joints": np.concatenate([la.joints[o] for la, o in own]).ravel().tolist(),
+        "weights": np.round(np.concatenate([la.weights[o] for la, o in own]), 6).ravel().tolist(),
     }
 
 
@@ -168,17 +181,20 @@ def write_holds(path, m, motion, clips):
     """Where the holds put every held pose and clip frame, for the viewer's port of the placement.
 
     Each entry has the rotations before placement (the root not yet turned), what holds it, and the result:
-    the turn on top of the root's rotation and the root translation. Region anchors that a hold names,
-    and `body` where a placement falls back on the floor, come with the points they rest with.
+    the turn on top of the root's rotation and the root translation. Anchors that rest on a plane with their
+    surface, and `floor` where a placement falls back on the floor rule, come with the points they rest with.
     """
     entries, regions = {"poses": {}, "clips": {}}, set()
 
     def needs(holds):
         """Note the surfaces these holds (the metadata's form, in order of time) rest with."""
         for k, hold in enumerate(holds):
-            regions.update(name for name in hold if motion.anchors[name].joint is None)
+            for name, entry in hold.items():
+                anchor = motion.anchors[name]
+                if anchor.joint is None or (anchor.within and entry["kind"] == "plane"):
+                    regions.add(name)
             if k == 0 and all(entry["kind"] == anchors.PIN for entry in hold.values()):
-                regions.add("body")  # no target to begin with: the floor rule places it
+                regions.add(FLOOR)  # no target to begin with: the floor rule places it
 
     for name in motion.poses:
         hold = anchors.pose_hold(motion, name)[1]
@@ -207,7 +223,7 @@ def write_holds(path, m, motion, clips):
             "turns": np.round(_turns(clip["rotations"], q), 9).tolist(),
             "rootTranslation": np.round(clip["root_translation"], 7).tolist(),
         }
-    surfaces = {name: _surface(motion.anchors[name], m.layers) for name in sorted(regions)}
+    surfaces = {name: _surface(m.skeleton, m.layers, motion.anchors.get(name)) for name in sorted(regions)}
     path.write_text(json.dumps({"jointNames": m.skeleton.names, **entries, "surfaces": surfaces}) + "\n")
 
 
