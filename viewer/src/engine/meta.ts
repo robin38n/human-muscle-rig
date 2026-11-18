@@ -43,12 +43,20 @@ export interface Clip {
   name: string;
   duration: number;
   loop: boolean;
+  /** The equipment it is performed on: a key of `Meta.setups`. */
+  setup?: string;
 }
 
 /** Rotations by joint name, and a translation added to the root joint's rest position. */
 export interface Pose {
   rotations: Record<string, Quat>;
   rootTranslation: Vec3;
+  setup?: string;
+}
+
+/** Equipment: its props as a GLB (paths relative to the metadata), in the figure's world. */
+export interface Setup {
+  files: { glb: string };
 }
 
 export interface Joint {
@@ -91,6 +99,7 @@ export interface Meta {
   drivers?: Drivers;
   clips: Clip[];
   poses: Record<string, Pose>;
+  setups: Record<string, Setup>;
 }
 
 /** Orthographic camera of a verification shot: azimuth 0 looks at the front, angles in degrees. */

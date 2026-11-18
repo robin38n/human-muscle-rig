@@ -76,6 +76,25 @@ export async function loadModel(
   return { scene: gltf.scene, layers, bones, rest, boneByName, root, mixer, clips };
 }
 
+/** The props of every setup, loaded from their GLBs and hidden; `showSetup` picks the one on stage. */
+export async function loadSetups(base: string, meta: Meta): Promise<Map<string, THREE.Group>> {
+  const loader = new GLTFLoader();
+  const loaded = await Promise.all(
+    Object.entries(meta.setups).map(async ([name, setup]) => {
+      const { scene } = await loader.loadAsync(base + setup.files.glb);
+      scene.name = name;
+      scene.visible = false;
+      return [name, scene] as const;
+    }),
+  );
+  return new Map(loaded);
+}
+
+/** Show the props of one setup, or none when `name` is null. */
+export function showSetup(setups: Map<string, THREE.Group>, name: string | null) {
+  for (const [id, group] of setups) group.visible = id === name;
+}
+
 // `map` carries the mode in its alpha (0 = not drawn by the cutout material); `veilMap` is opaque throughout.
 function makeMaterials(map: THREE.Texture, veilMap: THREE.Texture): Materials {
   const opaque = new THREE.MeshStandardMaterial({ map, roughness: 0.75, metalness: 0 });

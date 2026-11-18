@@ -1,5 +1,5 @@
 // Copy the built model, its metadata and the notice into viewer/public/model/ (served and bundled by Vite).
-import { cpSync, existsSync, mkdirSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,4 +16,10 @@ for (const f of files) {
   }
   cpSync(from, join(target, f));
 }
-console.log(`copied ${files.length} files to viewer/public/model/`);
+// the equipment: one GLB per setup, at the paths the metadata gives
+const setups = Object.values(JSON.parse(readFileSync(join(root, "dist", "human-muscle-rig.json"), "utf8")).setups);
+for (const { files: setup } of setups) {
+  mkdirSync(dirname(join(target, setup.glb)), { recursive: true });
+  cpSync(join(root, "dist", setup.glb), join(target, setup.glb));
+}
+console.log(`copied ${files.length + setups.length} files to viewer/public/model/`);

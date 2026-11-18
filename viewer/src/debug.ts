@@ -27,6 +27,7 @@ export interface DebugState {
   highlight: string[]; // structure ids
   pose: string | null; // a pose of the metadata …
   clip: { name: string; time: number } | null; // … or a clip at a time
+  setup?: string | null; // the equipment on stage; states copied before it was recorded lack it
   angles: Angles; // named angles of what is shown, as in rig/motion.yaml; zero angles left out
   rootTranslation: Vec3;
   marks: Mark[];

@@ -204,12 +204,14 @@ const POSES: Texts = {
   side_split: ["Side split", "Seitspagat"],
   pancake: ["Pancake", "Pancake"],
   deep_lunge: ["Deep lunge", "Tiefer Ausfallschritt"],
+  chin_up_hang: ["Chin-up, hanging", "Klimmzug, hängend"],
 };
 
 const CLIPS: Texts = {
   crunch: ["Crunch", "Crunch"],
   side_bend: ["Side bend", "Seitneigung"],
   jumping_jack: ["Jumping jack", "Hampelmann"],
+  chin_up: ["Chin-up", "Klimmzug"],
 };
 
 const PARTS: Texts = {

@@ -78,6 +78,8 @@ export class Viewer {
   speed = $state(1);
   loop = $state(true);
   pose = $state<string | null>(null);
+  /** The equipment on stage: that of the clip or pose shown, and still there once the pose is taken over. */
+  setup = $state<string | null>(null);
 
   /** Own pose (named angles), shown when neither a pose of the metadata nor a clip is. */
   angles = $state.raw<Angles | null>(null);
@@ -106,6 +108,7 @@ export class Viewer {
   readonly file: string;
   readonly canvas: HTMLCanvasElement;
   #figure: model.Model;
+  #setups: Map<string, THREE.Group>;
   #view: View;
   #palette: THREE.DataTexture;
   #veilPalette: THREE.DataTexture;
@@ -123,12 +126,15 @@ export class Viewer {
     const veilPalette = createPaletteTexture(meta.palette); // x-ray veil: same colours, never cut out
     const requested = new URLSearchParams(location.search).get("glb");
     const file = requested && /^[\w.-]+\.glb$/.test(requested) ? requested : meta.files.glbMeshopt;
-    const figure = await model.loadModel(base + file, meta, palette, veilPalette);
+    const [figure, setups] = await Promise.all([
+      model.loadModel(base + file, meta, palette, veilPalette),
+      model.loadSetups(base, meta),
+    ]);
     const scene = new THREE.Scene();
-    scene.add(figure.scene);
+    scene.add(figure.scene, ...setups.values());
     const view = createView(canvas, scene);
     const picker = createPicker(view.renderer, scene, figure, meta);
-    return new Viewer({ meta, file, canvas, figure, view, palette, veilPalette, picker });
+    return new Viewer({ meta, file, canvas, figure, setups, view, palette, veilPalette, picker });
   }
 
   constructor(parts: {
@@ -136,6 +142,7 @@ export class Viewer {
     file: string;
     canvas: HTMLCanvasElement;
     figure: model.Model;
+    setups: Map<string, THREE.Group>;
     view: View;
     palette: THREE.DataTexture;
     veilPalette: THREE.DataTexture;
@@ -145,6 +152,7 @@ export class Viewer {
     this.file = parts.file;
     this.canvas = parts.canvas;
     this.#figure = parts.figure;
+    this.#setups = parts.setups;
     this.#view = parts.view;
     this.#palette = parts.palette;
     this.#veilPalette = parts.veilPalette;
@@ -452,6 +460,7 @@ export class Viewer {
       highlight: ids,
       pose: this.pose,
       clip: this.clip ? { name: this.clip, time: this.time } : null,
+      setup: this.setup,
       angles: tidyAngles(this.angles ?? this.#currentAngles()),
       rootTranslation: this.angles ? this.rootTranslation : model.currentPose(this.#figure).rootTranslation,
       marks: this.marks,
@@ -475,6 +484,7 @@ export class Viewer {
     else if (s.angles) {
       this.#applyCustom(s.angles, s.rootTranslation ?? [0, 0, 0]);
       this.base = { angles: s.angles, rootTranslation: this.rootTranslation };
+      if (s.setup !== undefined) this.#showSetup(s.setup); // an own pose keeps the equipment it was made on
     }
     if (s.camera) this.#view.setCamera(s.camera);
     const { theme, ...scene } = look.stateLook(s); // shown, not remembered
@@ -526,8 +536,18 @@ export class Viewer {
     this.pose = clip ? null : pose;
     this.angles = null;
     model.setPose(this.#figure, clip, time, this.pose ? this.meta.poses[this.pose] : null);
+    this.#showSetup(
+      (clip ? this.meta.clips.find((c) => c.name === clip)?.setup : this.pose && this.meta.poses[this.pose].setup) ??
+        null,
+    );
     this.#view.state.dirty = true;
     if (this.editing) this.#takeOver(); // the Joints tab only ever shows an own pose
+  }
+
+  #showSetup(name: string | null) {
+    if (name && !this.#setups.has(name)) throw new Error(`unknown setup ${name}`);
+    this.setup = name;
+    model.showSetup(this.#setups, name);
   }
 
   #applyCustom(angles: Angles, rootTranslation: Vec3) {
