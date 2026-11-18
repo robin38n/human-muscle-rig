@@ -463,18 +463,21 @@ def twist(W, points, skeleton):
     return W
 
 
-def ease(W, skeleton):
+def ease(W, skeleton, joints=None):
     """Hand weights from a joint's parent side to the joint through its in-between joints.
 
     For a vertex, t is the share of weight on the joint and everything hanging on it. As t goes from 0
     to 1 the tissue passes from the parent side to the first in-between joint, on to the next, and
-    finally to the joint itself; at any t at most two of these stages are active.
+    finally to the joint itself; at any t at most two of these stages are active. `joints` limits this
+    to some of the joints that have in-between joints.
     """
     W = np.array(W, dtype=np.float64)
     children = {}
     for j, p in enumerate(skeleton.parents):
         children.setdefault(p, []).append(j)
     for joint, between in skeleton.eases.items():
+        if joints is not None and joint not in joints:
+            continue
         below, queue = [], [joint]
         for j in queue:
             below.append(j)

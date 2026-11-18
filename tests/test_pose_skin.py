@@ -235,6 +235,8 @@ def test_ease_hands_tissue_from_the_parent_through_the_in_between_joint_to_the_j
     assert np.allclose(eased[:, 2], [0, 0.5, 1, 0.5, 0])  # in-between joint
     assert np.allclose(eased[:, 1] + eased[:, 3], [0, 0, 0, 0.5, 1])  # the joint and what hangs on it
     assert np.allclose(eased[4, [1, 3]], [0.6, 0.4])  # their proportions are kept
+    assert np.allclose(skin.ease(W, sk, joints=[1]), eased)
+    assert np.allclose(skin.ease(W, sk, joints=[]), W)  # only the joints named are handed over
 
 
 def test_twist_divides_the_weights_by_position_along_the_bone():

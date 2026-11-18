@@ -45,3 +45,4 @@ For equipment and anchoring (2026-11-16):
 
 Rig fixes for the planned exercises (2026-11-18):
 - An arm behind the trunk turns the shoulder blade down; the shoulder rhythm turned it up as for a raised arm (dips, back lever, chest and shoulder stretches).
+- The elbow bends fully: at elbow and knee the skin weights are handed to the in-between joints after they are evened out, so pronator teres keeps 0.43 of its volume at 145° instead of 0.34 at 140°, and `chin_up` now brings the chin 4 cm over the bar instead of stopping below it at 120°.

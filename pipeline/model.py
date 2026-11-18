@@ -123,7 +123,12 @@ def _assemble(log):
         joints = [skeleton.index(j) for name in s.joints for j in skeleton.joints(name)]
         return joints + [helper for j in joints for helper in skeleton.eases.get(j, ())]
 
-    # weights of all soft tissue first, evened out together so that neighbours agree where they touch
+    # Weights of all soft tissue first, evened out together so that neighbours agree where they touch.
+    # Hinges (elbow, knee) hand their tissue to the in-between joints after that: evened out in stages, a
+    # vertex at the elbow would follow upper arm, in-between joint and forearm at once and be drawn towards
+    # the axis in a deep bend. Other joints before it, where the mixed stages distort less.
+    hinges = [j for j in skeleton.eases if j not in skeleton.twists and len(skeleton.axes[skeleton.names[j]]) == 1]
+    others = [j for j in skeleton.eases if j not in hinges]
     soft, bones, keys = [], [], []
     holding = set(skeleton.config["binding"].get("hold", ()))  # bones that hold the tissue lying on them
     if unknown := holding - {s.id for s in structures if s.layer == "bones"}:
@@ -137,7 +142,8 @@ def _assemble(log):
             W = field_.sample(V, skeleton.mirror, limb)
             if s.joints:
                 W = skin.restrict(W, allowed(s), V)
-            soft.append((V, F, skin.ease(skin.twist(W, V, skeleton), skeleton), limb, field_.joined(V), s.paired))
+            staged = skin.ease(skin.twist(W, V, skeleton), skeleton, others)
+            soft.append((V, F, staged, limb, field_.joined(V), s.paired))
             keys.append((s.id, key))
     evened = dict(zip(keys, skin.smooth_together(soft, bones, skeleton.mirror, WEIGHT_SMOOTHING)))
 
@@ -152,7 +158,7 @@ def _assemble(log):
                 if s.layer == "bones":
                     W = np.tile(bone_weights[(s.id, key)], (len(V), 1))
                 else:
-                    W = evened[(s.id, key)]
+                    W = skin.ease(evened[(s.id, key)], skeleton, hinges)
                     if s.joints:  # the neighbours it was evened out with may follow other joints
                         W = skin.restrict(W, allowed(s), V)
                 joints, weights = skin.top_influences(W, skeleton.parents)

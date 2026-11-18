@@ -20,10 +20,11 @@ poses:
     upper_arm: {flexion: 168, abduction: -6.5}
     hand: {deviation: -22}
     foot: {dorsiflexion: -20}
-  # Pulled up as far as the elbow may bend in a clip: beyond about 125 degrees pronator teres loses more
-  # volume than the check "deformation" allows. The chin reaches the bar but does not pass it.
+  # Pulled up until the chin is over the bar: the elbows fully bent and down in front of the ribs, the head
+  # tilted back a little. The face passes behind the bar.
   chin_up_top:
     base: chin_up_hang
     root: {flexion: -12}            # leaning back, so that the body hangs under the bar and not behind it
-    upper_arm: {flexion: 47, abduction: -20, rotation: -5}
-    forearm: {flexion: 120}
+    upper_arm: {flexion: 20, abduction: -20, rotation: -5}
+    forearm: {flexion: 140}
+    neck: {flexion: -4}
