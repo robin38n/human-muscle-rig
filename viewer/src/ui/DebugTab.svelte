@@ -80,6 +80,10 @@
         {t(lang, "nothing")}
       {/if}
     </dd>
+    {#if snapshot.stretched}
+      <dt>{t(lang, "stretched")}</dt>
+      <dd>{t(lang, "structures", { n: viewer.stretched.size })}</dd>
+    {/if}
     <dt>{t(lang, "stateFigure")}</dt>
     <dd>
       {#if snapshot.clip}

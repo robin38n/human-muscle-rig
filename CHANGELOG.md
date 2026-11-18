@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Added: roles and stretch
+- Muscles and tendons as activated (`drives`, `assists`, `holds`) or `stretched`, with suggested colours; every muscle and spanning tendon lists `attachments`, a path through where it lies on bone, whose length posed over at rest is its stretch (default threshold under `stretch`), computed in the pipeline and at runtime (`viewer/src/engine/stretch.ts`); the viewer's switch Stretched shows it for any pose (`docs/DESIGN.md` §11).
+
 ### Added
 - The full body: 257 highlightable structures in four layers (muscles, bones, tendons and fasciae, head) on 56 joints. Hands and feet are real anatomy down to the small muscles; the head is a closed form, because the source has no face muscles.
 - Clips `crunch`, `side_bend`, `jumping_jack` and `chin_up`, and 16 static poses including handstand, planche, human flag, both splits, pancake, deep lunge and a hang from a bar.

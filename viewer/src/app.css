@@ -626,14 +626,18 @@ html.bare #view {
     right: 0;
   }
 }
+@container (max-width: 610px) {
+  .toolbar .stretch .label {
+    display: none;
+  }
+}
 @container (max-width: 560px) {
   .toolbar .menu .lucide-chevron-down {
     display: none;
   }
 }
 @container (max-width: 515px) {
-  .toolbar .menu .label,
-  .toolbar .stretch .label {
+  .toolbar .menu .label {
     display: none;
   }
 }

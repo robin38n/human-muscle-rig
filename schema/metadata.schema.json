@@ -184,7 +184,7 @@
       }
     },
     "attachment": {
-      "description": "A point of a structure's path: `offset` metres from `joint` in the rest pose, moving with it. `wraps` lists the joints the path turns round on its way here from the point before: at rest it passes each `radius` metres from it in the unit direction `side` (model axes), and the two points lie `angle` radians apart seen from it, round that side. Once the joint has bent so that this angle is larger, the path keeps `radius` from the joint and runs round it; otherwise it is straight.",
+      "description": "A point of a structure's path: `offset` metres from `joint` in the rest pose, moving with it. `wraps` lists the joints the path turns round on its way here from the point before: at rest it passes each in the unit direction `side` (model axes, turning with half the joint's rotation), and the two points lie `angle` radians apart seen from the joint, round that side. Once the joint has bent so that this angle is larger, the path keeps at least `radius` from the joint and runs round it; otherwise it is straight. docs/INTEGRATION.md gives the computation.",
       "type": "object", "additionalProperties": false, "required": ["joint", "offset"],
       "properties": {
         "joint": {"type": "string"}, "offset": {"$ref": "#/$defs/vec3"},

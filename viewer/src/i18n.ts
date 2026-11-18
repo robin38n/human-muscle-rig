@@ -168,6 +168,7 @@ const UI = {
   ],
   stateText: ["Text that is copied", "Text, der kopiert wird"],
   lines: ["{n} lines", "{n} Zeilen"],
+  structures: ["{n} structures", "{n} Strukturen"],
 } as const satisfies Texts;
 
 export type Key = keyof typeof UI;
