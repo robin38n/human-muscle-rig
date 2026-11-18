@@ -1,10 +1,10 @@
 # human-muscle-rig
 
-An open, stylised, rigged 3D muscle figure for exercise visualization, with the script pipeline that builds it. Any muscle or muscle group can be highlighted at runtime, bones and tendons show through an x-ray mode, and the same model ships as glTF (web, Android) and USDZ (RealityKit).
+An open, stylised, rigged 3D muscle figure with the script pipeline that builds it. It is the base for an app that shows exercises: the model and its functions are here, and the app makes its own exercises, routines and movements with them. Any muscle or muscle group can be highlighted at runtime, bones and tendons show through an x-ray mode, and the same model ships as glTF (web, Android) and USDZ (RealityKit).
 
 ![Relaxed stance, highlighted back, deep lunge, handstand, x-ray](docs/img/figure.jpg)
 
-**Status: full body, not released.** 257 highlightable structures on 56 joints: muscles down to the small ones of hand and foot, bones, tendons and fasciae. Four clips (crunch, side bend, jumping jack, and a chin-up on a bar) and 16 poses up to handstand, planche and the splits. Equipment such as the bar ships as a small GLB and USDZ of its own, which the viewer, the RealityKit check and the reference renders all draw. All exports and checks pass. Still to come: squat, push-up and overhand pull-up clips, and more equipment. Testing on a physical phone happens in the app.
+**Status: full body, not released.** 257 highlightable structures on 56 joints: muscles down to the small ones of hand and foot, bones, tendons and fasciae. Four example clips (crunch, side bend, jumping jack, and a chin-up on a bar) and 16 example poses up to handstand, planche and the splits show what the rig can do; an app poses and animates the figure itself. Equipment such as the bar ships as a small GLB and USDZ of its own, which the viewer, the RealityKit check and the reference renders all draw. All exports and checks pass. Next: muscles and tendons shown as activated or stretched, several at once, and the rig features an app's movements need. Testing on a physical phone happens in the app.
 
 ## Run it
 
@@ -36,12 +36,12 @@ Results in `build/` made from unchanged inputs are reused: the geometry, the ski
 
 ## Use the model
 
-[docs/INTEGRATION.md](docs/INTEGRATION.md) describes the files, the palette highlighting and the recipes for three.js and RealityKit.
+[docs/INTEGRATION.md](docs/INTEGRATION.md) describes the files, the palette highlighting, the recipes for three.js and RealityKit, and how an app poses the figure and makes its own clips.
 
 ## How it is built
 
 - [`catalog/`](catalog) lists every structure: ID, names, group, palette cell and its BodyParts3D source parts.
-- [`rig/`](rig) defines joints, their range of motion, poses, clips, the equipment they are performed on and the verification shots as text.
+- [`rig/`](rig) defines joints, their range of motion, the example poses and clips, the equipment they are performed on and the verification shots as text.
 - [`pipeline/`](pipeline) turns that into the model: bones are simplified, soft tissue is partitioned on a voxel lattice and re-meshed, muscles missing from the source are generated, skin weights are solved as a field through the body, poses are baked with a few rules of their own (arms hang, the shoulder blade glides on the ribs), and GLB and USDZ are written from one model.
 - [`tools/`](tools) and [`viewer/`](viewer) hold the runtime checks and the web viewer (Svelte and three.js, built with Vite).
 

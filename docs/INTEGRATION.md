@@ -2,7 +2,9 @@
 
 Everything an app needs is in the release files; the numbers and names below come from `human-muscle-rig.json`, which is the contract (schema: [`schema/metadata.schema.json`](../schema/metadata.schema.json)).
 
-Status of each recipe: **verified** means the repo's checks run it on every build (three.js in headless Chromium, RealityKit on macOS). Nothing has been run on a physical iPhone or Android device yet.
+Status of each recipe: **verified** means the repo's checks run it on every build (three.js in headless Chromium, RealityKit on macOS). Runs on a physical iPhone or Android device belong to the app's own testing.
+
+The poses and clips in the files are examples of what the rig can do. An app makes its own exercises, routines and movements by posing the figure at runtime; see Your own poses and clips.
 
 ## The files
 
@@ -11,7 +13,7 @@ Status of each recipe: **verified** means the repo's checks run it on every buil
 | `human-muscle-rig.glb` | Master glTF: float32, no extensions. Loads everywhere. |
 | `human-muscle-rig.meshopt.glb` | Same model, quantised and meshopt-compressed (needs `EXT_meshopt_compression` and `KHR_mesh_quantization`). Web and Android. |
 | `human-muscle-rig.usdz` | RealityKit and AR Quick Look. All clips on one timeline. |
-| `clips/<clip>.usdz` | One clip each (skeleton, animation, one invisible triangle). Play it on the main figure. |
+| `clips/<clip>.usdz` | One example clip each (skeleton, animation, one invisible triangle). Play it on the main figure. |
 | `setups/<setup>.glb`, `.usdz` | The props of one setup (equipment) as static meshes in the figure's world. See Equipment. |
 | `human-muscle-rig.json` | Structures, groups, joints, clips, poses, equipment, palette layout. |
 | `palette.png` | The default palette, for reference. |
@@ -139,7 +141,7 @@ veil.jointTransforms = rig.jointTransforms
 
 ## Animation
 
-Clips are listed in `clips[]`. Every clip keys every joint, so playing one never depends on what ran before.
+The example clips are listed in `clips[]`. Every clip keys every joint, so playing one never depends on what ran before. Clips of your own: see Your own poses and clips.
 
 **glTF runtimes:** one animation per clip, named like the clip, 30 fps, linear.
 
@@ -167,9 +169,11 @@ Two things to know, both found by the checker:
 - Play animations on the `Rig` entity. The "global scene animation" that the file's root entity exposes did not move the joints in the offscreen renderer.
 - After `stop()`, the pose is released only on the next update; set a rest pose after that, not before.
 
-## Posing without clips
+## Your own poses and clips
 
-**Ready-made poses (verified):** `poses` in the metadata holds static poses (`handstand`, `deep_lunge`, `side_split`, …). Each lists the rotation of every joint that leaves the rest pose as a quaternion `[x, y, z, w]`, and a `rootTranslation` that puts the lowest point of the posed figure on the floor, or the figure onto its equipment (see below).
+The pipeline bakes the example poses and clips with the rules below. `viewer/src/engine/rig.ts` is the reference implementation for posing at runtime (checked against the pipeline): `Rig.solve` takes named angles and returns the local rotation of every joint with these rules applied, and `Rig.compose`, `limit` and `easy` give one joint's rotation and its range.
+
+**Example poses (verified):** `poses` in the metadata holds static poses (`handstand`, `deep_lunge`, `side_split`, …). Each lists the rotation of every joint that leaves the rest pose as a quaternion `[x, y, z, w]`, and a `rootTranslation` that puts the lowest point of the posed figure on the floor, or the figure onto its equipment (see below).
 
 ```js
 for (const [name, q] of Object.entries(pose.rotations)) bones.get(name).quaternion.fromArray(q);
@@ -193,7 +197,7 @@ q(joint) = rot(dof[0].axis, angle0) * rot(dof[1].axis, angle1) * ...
 
 Each joint also carries `limits`, the range of motion per rotation in degrees: `limit` is how far a rotation may go (the range of a very flexible person; the build checks that the surface still holds there), `easy` how far the joint goes by itself before its neighbours should start to help. Clamp to `limit`; use `easy` to decide when a reaching hand brings the shoulder blade and the spine along. `root` has no limits: it turns the whole figure.
 
-Three things the pipeline does for its own poses and clips, which you have to do as well when you pose by hand:
+Four things the pipeline does for its own poses and clips, which you have to do as well when you pose by hand:
 
 - **In-between joints.** `upper_arm`, `thigh`, `forearm` and `shin` come with joints named `<joint>_ease1`, `_ease2`. They carry the soft tissue around the joint so that a large rotation bends it in stages. Each has an `ease` entry: `{"of": "thigh_r", "share": 0.3333}`. Set its rotation to that share of the rotation of the joint it belongs to: `slerp(identity, q(of), share)`. Bones do not follow them, so forgetting this only costs deformation quality.
 - **Shoulder rhythm.** A raised arm takes the shoulder blade with it. `drivers.shoulder_rhythm` holds the rule: for an arm lifted `a` degrees from its hanging direction and pointing `b` degrees behind the plane of the shoulders (`asin` of minus its z in the parent's axes, 0 in front), add `r(a) - 2 * r(b)` to `scapula.upward`, with `r(x) = clamp((x - from) * share, 0, limit)` (an arm behind the trunk turns the blade down), then pre-multiply the arm's rotation by the inverse of the shoulder blade's rotation, so that the arm keeps the direction you gave it.
@@ -204,9 +208,11 @@ Three things the pipeline does for its own poses and clips, which you have to do
 
 `chains` names runs of joints (`spine`, `neck`) for distributing one bend over several joints.
 
+**Your own clips:** a clip is a list of keyed poses. Pose the keys with the rules above, interpolate each joint's rotation between them (the pipeline uses slerp with a smooth ease in and out, `u = s²(3 − 2s)`), and set the result every frame (`quaternion` of the bones in three.js, `jointTransforms` in RealityKit), with that frame's root translation. On equipment, the holds of the next section give that translation.
+
 ## Equipment
 
-A clip or a pose can be performed on equipment: a pull-up bar, later parallettes, a box, a wall. It then names a `setup`, and `setups` lists its props and the files that hold them:
+A clip or a pose can be performed on equipment. The shipped example is a pull-up bar; boxes and cylinders also describe parallettes, a box or a wall. It then names a `setup`, and `setups` lists its props and the files that hold them:
 
 ```json
 "setups": {"pullup_bar": {

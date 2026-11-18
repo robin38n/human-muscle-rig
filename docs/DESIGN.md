@@ -6,6 +6,7 @@ Evidence for licence statements is in [sources.md](sources.md). "Verified" below
 ## 1. Proposal in brief
 
 - **What:** a grey, stylised male écorché figure. Real, separately modelled muscles, bones and connective tissue, simplified and rigged entirely by script; the head is a smooth featureless form, because the source has no face muscles.
+- **Scope:** this repo is the base, not the exercise library: the model and its functions (highlighting structures and groups, layers and display modes, the rig with its joints, limits and drivers, holds and equipment; planned: muscles and tendons shown as activated or stretched, several at once) and a few example poses and clips that show what the rig can do. The app makes the exercises, the routines and the movements for them.
 - **Source:** BodyParts3D release 4.0 from the official archive, **CC BY 4.0** (verified at source). It is the only permissively licensed whole-body dataset of individual muscles; the open projects that ship rigged muscles all build on Z-Anatomy and are therefore ShareAlike.
 - **Highlighting:** one palette texture. Each vertex's UV points at its structure's cell; an app recolours, hides or ghosts any muscle by rewriting a few texels. One draw call per layer, no custom shaders, same technique on RealityKit, three.js and Filament.
 - **Formats:** GLB and USDZ, both written by our own exporters from one intermediate model, so skeleton, joint order and animation are identical. USDZ is authored directly with `usd-core`, not exported from Blender (verified end to end in RealityKit, see §3).
@@ -84,7 +85,7 @@ One skinned mesh in four layers that share a skeleton. Each layer is one primiti
 
 Poses and clips are text files: anatomical joint angles, keyframes, easing. The pipeline bakes them at 30 fps, applies the shoulder rhythm, lets limbs hang where a pose says so (by gravity, resting against the body), and places the root so the lowest point touches the floor, or so that the figure stays on its equipment (§10). No mocap in v1: the common libraries are not redistributable (Mixamo) or non-commercial (AMASS); permissive sets can be retargeted later.
 
-Test set: crunch and side bend (slice); then jumping jack, squat, push-up, pull-up; static front split, side split, pancake, deep lunge, handstand, planche, human flag.
+Examples, which also test the rig where it is hardest: the clips crunch and side bend (slice), jumping jack and a chin-up on a bar; the static poses front split, side split, pancake, deep lunge, handstand, planche and human flag, among others. An app makes its own poses and clips at runtime ([INTEGRATION.md](INTEGRATION.md)); further examples come with the rig features they show, such as a push-up and a handstand push-up.
 
 ### 4.4 Deliverables
 
@@ -95,7 +96,7 @@ Per release `vX.Y.Z`, as GitHub Release assets with `SHA256SUMS`:
 | `human-muscle-rig.glb` | float32 master: mesh, skeleton, one glTF animation per clip, default palette, licence in `asset.copyright` |
 | `human-muscle-rig.meshopt.glb` | quantised and meshopt-compressed build for web and Android |
 | `human-muscle-rig.usdz` | same mesh and skeleton, all clips on one timeline |
-| `clips/<clip>.usdz` | one clip each, played on the main figure |
+| `clips/<clip>.usdz` | one example clip each, played on the main figure |
 | `human-muscle-rig.json` | structures (ID, palette cell, layer, side, group, names la/en/de, FMA IDs), groups with aliases for the free-exercise-db and react-native-body-highlighter vocabularies, joints, clip ranges, poses, equipment setups and anchors (§10); JSON Schema included |
 | `NOTICE.md` | attribution to reproduce in apps |
 
@@ -165,7 +166,7 @@ docs/      design, sources, integration notes
 | Procedural lats look wrong | Shown in the slice from several angles; accepted in the slice review |
 | ~120k triangles not enough for ~150 muscles plus bones | Measured in the slice; the owner accepts more (review of 2026-11-12) |
 | Palette behaviour on a physical iPhone (sampler, mipmaps) untested | 4-px cells are exact under bilinear filtering; on-device check in your app before release |
-| Hand-authored clips are slow to produce | Text format and baking tool are part of the repo; CC0 mocap retargeting possible later |
+| Hand-authored movements are slow to produce | The base ships only a few example clips; an app makes its own movements by posing from the joint metadata at runtime (`INTEGRATION.md`, with `viewer/src/engine/rig.ts` as the reference). CC0 mocap retargeting possible later |
 | Upstream archive slow or gone | Checksummed cache, mirror as release asset |
 
 ## 7. Vertical slice (scope)
@@ -221,7 +222,7 @@ Numbers are from `pipeline all` (6 minutes including geometry, 3 from built geom
 | Gaps closed | Larynx and trachea, pelvic floor, patellar ligament (carved out of rectus femoris). Sheets thinner than a voxel are voxelised by their surface. The iliotibial band left the skin surface in two places and was clipped there; it is now laid against the skin and wins the voxels it shares with the muscles beneath. |
 | Folds (measured 2026-11-18, not fixed) | Flipped triangles are the folds. Behind the knee they sit 2 to 5 cm behind and 1 to 6 cm below the axis, in the upper calf, where the tissue passes from the in-between joint to the shin faster than a bend that deep allows; in the armpit they are the front of it (pectoralis major, deltoid), and with the arms overhead about a third more come from the shoulder blade gliding over the trunk (serratus, erector spinae). For the squat this means: to parallel (knee 125°, hip 105°, arms forward) 0.83 % of the triangles flip, just over the 0.8 % a clip may have (0.64 % with the arms down), and popliteus keeps 0.41; at 115° 0.74 %; a deep squat (141°) flips 0.99 % and leaves popliteus 0.36, so it fails as a clip. The deep lunge passes as a pose. Tried without gain: two in-between joints at the knee (up to 11 % more flips, and popliteus keeps less), a sharper hand-over at knee and shoulder (7 % more in the squat), three in-between joints at the shoulder, `joined` 0.04 or 0.09 at the shoulder. `joined` 0.07 to 0.08 at the hip instead of 0.10 takes 6 to 9 % of the flips out of squat, lunge and pancake, but brings gluteus medius back through the iliotibial band in the side split (13 points a side, 10 mm deep). A smaller shoulder rhythm (share 0.28) removes 14 % of the overhead flips and a quarter of the crossings, at the price of a blade that turns only 36° with the arm straight up. Skin weights alone go no further: deep bends need corrective blend shapes (glTF morph targets and UsdSkel blend shapes carry them) or helper joints that pivot at the crease. |
 | Ribs under the shoulder blade (measured 2026-11-18, not fixed) | Over the 19 poses, ribs come through the intercostals at 284 facing points, at most 11.6 mm deep. The intercostals on the ribs take 15 to 47 % of the shoulder blade's weights through the shared field, and one field cannot let the blade slide. Tried and rejected before: intercostals rigid with the ribs, the ribs holding their tissue, half that hold, eight rounds of evening out, `joints: [spine]` for the intercostals. The next mechanism to try: give the shoulder blade and the muscles on it a region of the field of their own, as `limbs` does for arm and flank, but with the blade's bone conducting only into that region, so that the serratus slides over the intercostals instead of dragging them along. |
-| Open | Squat and push-up clips. Folds in deep bends and the ribs under the shoulder blade (both above). No run on a physical phone. |
+| Open | Folds in deep bends and the ribs under the shoulder blade (both above); they bound the movements an app can play. The run on a physical phone is the app's. For the base: muscles and tendons shown as activated (drives, assists, holds) and as stretched, several at once; the rig features an app's movements need (pivoting the figure on pinned hands for push-ups and planks, bent elbows with the arms overhead, flat-palm, knee and back contacts and a wall, an arm behind the body at 90° of abduction); example clips such as a push-up and a handstand push-up. |
 
 ### Review of the full body (2026-11-15)
 
