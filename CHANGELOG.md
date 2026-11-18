@@ -19,7 +19,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 - RealityKit checker (`tools/rkcheck`) with offscreen renders.
 - Equipment and anchoring: `setups` in the metadata describe equipment as boxes and cylinders, and each setup ships as a GLB and a USDZ of its own (`dist/setups/`) that the viewer and the RealityKit check load, `anchors` name places on the body (the palm that holds a bar), and a pose or clip says with `setup` and `hold`/`holds` what keeps the figure in place. The pipeline solves the root translation of every frame from the holds and bakes it, so the files play as before. Authored in `rig/motion/` (`setups`, `hold`) and `rig/anchors.yaml`.
 - Check "anchors and props" (the 15th): in every frame of the written clips and in every pose, held anchors stay within 5 mm of their targets, the body stays out of the props and the floor (8 mm, 15 mm where it is held), and a looping clip ends where it began.
-- The first equipment: the setup `pullup_bar`, the pose `chin_up_hang` and the clip `chin_up`, with an underhand grip. The clip pulls up until the chin reaches the bar: bending the elbow further costs pronator teres more volume than the deformation check allows in a clip. The reference renders show the bar; the web viewer and RealityKit do not draw equipment yet.
+- The first equipment: the setup `pullup_bar`, the pose `chin_up_hang` and the clip `chin_up`, with an underhand grip. The clip pulls the chin over the bar. The reference renders, the web viewer and the RealityKit check show the bar.
 - Design document, licence verification record and integration notes.
 
 ### Changed
