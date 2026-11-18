@@ -24,6 +24,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 - Check "anchors and props" (the 15th): in every frame of the written clips and in every pose, held anchors stay within 5 mm of their targets, the body stays out of the props and the floor (8 mm, 15 mm where it is held), and a looping clip ends where it began.
 - The first equipment: the setup `pullup_bar`, the pose `chin_up_hang` and the clip `chin_up`, with an underhand grip. The clip pulls the chin over the bar. The reference renders, the web viewer and the RealityKit check show the bar.
 - `horizontal` on the upper arm, outermost of its rotations: it swings a raised arm about the trunk's vertical, back behind the body or round to the front, as in the new pose `doorway_stretch`. The other rotations keep their meaning, and the viewer reads an arm back with it at 0 wherever they reach it.
+- The figure turns about its root where its holds need it: the root's rotation is solved together with its translation, so hands and feet can hold on the floor at once. New anchors `flat_palm` and `ball` (of the foot), the pose `plank` and the clip `push_up`, in the verification shots.
 - Design document, licence verification record and integration notes.
 
 ### Changed

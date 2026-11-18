@@ -210,11 +210,11 @@ Four things the pipeline does for its own poses and clips, which you have to do 
 
 `chains` names runs of joints (`spine`, `neck`) for distributing one bend over several joints.
 
-**Your own clips:** a clip is a list of keyed poses. Pose the keys with the rules above, interpolate each joint's rotation between them (the pipeline uses slerp with a smooth ease in and out, `u = s²(3 − 2s)`), and set the result every frame (`quaternion` of the bones in three.js, `jointTransforms` in RealityKit), with that frame's root translation. On equipment, the holds of the next section give that translation.
+**Your own clips:** a clip is a list of keyed poses. Pose the keys with the rules above, interpolate each joint's rotation between them (the pipeline uses slerp with a smooth ease in and out, `u = s²(3 − 2s)`), and set the result every frame (`quaternion` of the bones in three.js, `jointTransforms` in RealityKit), with that frame's root translation. On equipment and on hands and feet, the holds of the next section give that translation, and the root's rotation where the figure has to turn.
 
 ## Equipment
 
-A clip or a pose can be performed on equipment. The shipped example is a pull-up bar; boxes and cylinders also describe parallettes, a box or a wall. It then names a `setup`, and `setups` lists its props and the files that hold them:
+A clip or a pose can be performed on equipment, or held on the floor by more than its lowest point. The shipped examples are a pull-up bar and a push-up; boxes and cylinders also describe parallettes, a box or a wall. It then names a `setup`, and `setups` lists its props and the files that hold them:
 
 ```json
 "setups": {"pullup_bar": {
@@ -232,12 +232,18 @@ To place a setup, add it as a sibling of the figure (a GLB scene, a USDZ entity)
 
 A prop is a `box` (`size` along x, y and z) or a `cylinder` (`radius`, `length`, lying along the model axis `axis`), centred at `at`. The metadata describes the same shapes as the files do, for apps that need the numbers: for collisions, or for anchors that sit on a prop (a hold names it by `id`).
 
-The root translation of such a clip or pose already puts the figure where it belongs, so playing it needs nothing new. What it was solved from is listed as well, for apps that pose by hand:
+The root translation of such a clip or pose, and the root's rotation where the holds turned the figure, already put it where it belongs, so playing it needs nothing new. What they were solved from is listed as well, for apps that pose by hand:
 
-- `anchors` names places on the body. With `joint` and `offset` an anchor is a point that moves with that joint: `offset` metres from it in the rest pose (`palm_r`: the middle of a bar in the closed right hand). `region` lists joints; the surface bound mostly to them is what lies against the prop.
+- `anchors` names places on the body. With `joint` and `offset` an anchor is a point that moves with that joint: `offset` metres from it in the rest pose (`palm_r`: the middle of a bar in the closed right hand; `flat_palm_r`: the middle of the open hand on the floor; `ball_r`: the ball of the foot). `region` lists joints; the surface bound mostly to them is what lies against the prop.
 - `hold` on a pose, and `holds` on a clip (a list of `{time, hold}`, each applying from its time on), say by anchor where it is held: `{"kind": "line", "prop": "bar", "point": [...], "axis": [...]}` keeps it on the line through `point` along `axis`, free to slide along it; `point` at that point; `plane` on the plane through `point` with `normal` (a region rests on it with its furthest part); `pin` where it was when the hold began. `prop` is the prop the target lies on, or `floor`.
 
-To keep a figure on its equipment while you change its joints, move the root so that the anchors return to their targets: a least-squares translation, as `placement` in `pipeline/pose.py` does it. Nothing rotates or bends the figure for you.
+To keep a figure on its holds while you change its joints, move the root, and turn it where a translation is not enough, so that the anchors return to their targets. `placement` in `pipeline/pose.py` is the reference; the viewer does not do it yet. Per frame, with your joint rotations and the root at zero translation:
+
+1. For every held anchor take its position `p` (forward kinematics; a region on a plane: its vertex furthest along `-normal`), the target's `point` `c`, and its projector `M`: the identity for a `point` or a `pin` (the anchor's place in the frame its hold began), `I - a·aᵀ` for a `line` along `axis` a, `n·nᵀ` for a `plane` with `normal` n.
+2. Translation: `A = Σ M`, `T = T_prev + A⁺ (Σ M (c - p) - A·T_prev)`, with `A⁺` the pseudo-inverse, so that directions no hold fixes keep the previous frame's value.
+3. If every residual `r = M (p + T - c)` is under 1 µm, done. Otherwise turn the figure about the root joint `o`: let `C` be the matrix of `w ↦ w × (p - o)` for each anchor, `F = A⁺ Σ M·C` and `J = M (C - F)`; stack `J` and `r` over the anchors, take the least-squares step `w = -J⁺ r`, pre-multiply the root's rotation by the rotation vector `w` (world axes), recompute `p` and `T`, and repeat until every residual is under 1 µm or `|w|` under 10⁻¹² (50 steps at most). Start every frame from the previous frame's turn.
+
+Holds that the whole figure cannot meet by turning and moving stay unmet: the pose has to fit them. Hands and feet pinned at once, for instance, hold only while the pose keeps the distance from hands to feet, and between two keys interpolated joint by joint it drifts (in `push_up` by up to 2.8 mm at each pin). For contacts exact in every frame, bend a limb as well (IK).
 
 ## Roles: activated and stretched
 
