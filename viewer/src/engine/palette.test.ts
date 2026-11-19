@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Meta } from "./meta";
 import { HIGHLIGHT, createPaletteTexture, paintPalette } from "./palette";
+import { ROLE_COLORS, roleColors } from "./roles";
 
 const meta = {
   palette: { cells: 4, cellPixels: 2, rows: 3, width: 8, height: 3, shadeMin: 0.5, isolateShadeMin: 0.75 },
@@ -46,5 +47,120 @@ describe("paintPalette", () => {
     expect(pixel(data, 2, 2)).toEqual([0, 100, 200, 255]); // shown, in its colour
     expect(pixel(data, 2, 0)).toEqual([0, 75, 150, 255]); // on the brighter ramp
     expect(pixel(data, 3, 2)).toEqual([...HIGHLIGHT, 255]);
+  });
+});
+
+// A covering muscle (cell 2) with a patch (cell 6) over two deep ones (3, 4); 5 is another muscle, 7 a spare cell.
+const patched = {
+  palette: { cells: 8, cellPixels: 2, rows: 3, width: 16, height: 3, shadeMin: 0.5, isolateShadeMin: 0.75 },
+  layers: [
+    { id: "bones", index: 1, cells: [0, 1], defaultColor: [200, 100, 0] },
+    { id: "muscles", index: 0, cells: [2, 7], defaultColor: [100, 100, 100] },
+  ],
+  structures: [
+    { id: "cover", cell: 2 },
+    { id: "deep", cell: 3 },
+    { id: "deeper", cell: 4 },
+    { id: "other", cell: 5 },
+  ],
+  patches: [
+    { cell: 6, covering: "cover", deep: ["deep", "deeper"], variants: ["full", "lite"] },
+    { cell: 7, covering: "nowhere", deep: ["deep"], variants: ["full"] },
+  ],
+} as unknown as Meta;
+
+const COVER = 2;
+const PATCH = 6;
+const MUSCLE = [100, 100, 100];
+type Options = Parameters<typeof paintPalette>[2];
+
+// RGBA of cell `c` at shade row `r` (the brightest by default).
+function painted(options: Options) {
+  const texture = createPaletteTexture(patched.palette);
+  paintPalette(texture, patched, options);
+  const data = texture.image.data as Uint8Array;
+  return (c: number, r = 2) => {
+    const i = (r * patched.palette.width + c * patched.palette.cellPixels) * 4;
+    return [...data.slice(i, i + 4)];
+  };
+}
+
+const roles = (given: Parameters<typeof roleColors>[0]) => ({
+  highlight: new Set<number>(),
+  roles: given,
+  colored: roleColors(given),
+});
+
+describe("patches in the normal view", () => {
+  it("show the covering structure's own paint when nothing is chosen", () => {
+    const cell = painted({ highlight: new Set() });
+    expect(cell(PATCH)).toEqual([...MUSCLE, 255]);
+    expect(cell(PATCH)).toEqual(cell(COVER));
+  });
+
+  it("take the highlight of the covering or of any deep structure", () => {
+    for (const chosen of [2, 3, 4]) {
+      const cell = painted({ highlight: new Set([chosen]) });
+      expect(cell(PATCH), `cell ${chosen}`).toEqual([...HIGHLIGHT, 255]);
+    }
+    expect(painted({ highlight: new Set([5]) })(PATCH)).toEqual([...MUSCLE, 255]); // not a structure of the patch
+  });
+
+  it("take the strongest role among their structures, in the order of ROLES", () => {
+    const stretched = painted(roles({ stretched: [COVER], holds: [3] }));
+    expect(stretched(PATCH)).toEqual([...ROLE_COLORS.holds, 255]);
+    const drives = painted(roles({ holds: [COVER], assists: [3], drives: [4] }));
+    expect(drives(PATCH)).toEqual([...ROLE_COLORS.drives, 255]);
+    expect(drives(COVER)).toEqual([...ROLE_COLORS.holds, 255]); // the covering cell keeps its own
+    expect(painted(roles({ stretched: [5] }))(PATCH)).toEqual([...MUSCLE, 255]);
+  });
+
+  it("show the covering structure's role when only it has one, and the colour the app chose", () => {
+    expect(painted(roles({ assists: [COVER] }))(PATCH)).toEqual([...ROLE_COLORS.assists, 255]);
+    const own = new Map<number, [number, number, number]>([[3, [0, 100, 200]]]);
+    expect(painted({ highlight: new Set(), roles: { drives: [3] }, colored: own })(PATCH)).toEqual([0, 100, 200, 255]);
+  });
+
+  it("put the highlight before every role", () => {
+    const cell = painted({ ...roles({ drives: [COVER, 3] }), highlight: new Set([4]) });
+    expect(cell(PATCH)).toEqual([...HIGHLIGHT, 255]);
+  });
+
+  it("copy the covering paint when the roles are not given", () => {
+    const colored = new Map<number, [number, number, number]>([[COVER, [0, 100, 200]]]);
+    expect(painted({ highlight: new Set(), colored })(PATCH)).toEqual([0, 100, 200, 255]);
+    expect(painted({ highlight: new Set(), colored: new Map([[3, [0, 100, 200]]]) })(PATCH)).toEqual([...MUSCLE, 255]);
+  });
+
+  it("shade like any cell, from shadeMin to full colour", () => {
+    const cell = painted({ highlight: new Set([3]) });
+    expect(cell(PATCH, 0)).toEqual([...HIGHLIGHT.map((v) => Math.round(v * 0.5)), 255]);
+    expect(cell(PATCH, 2)).toEqual([...HIGHLIGHT, 255]);
+  });
+});
+
+describe("patches in isolate and x-ray", () => {
+  it("copy the covering cell, so that a chosen deep structure shows itself", () => {
+    const cell = painted({ highlight: new Set([3]), solidOnly: true });
+    expect(cell(PATCH)).toEqual([...MUSCLE, 0]); // cut away like the covering structure
+    expect(cell(PATCH)).toEqual(cell(COVER));
+    expect(cell(3)[3]).toBe(255);
+  });
+
+  it("show a chosen covering structure's patch in its colour, on the brighter ramp like the structure", () => {
+    const cell = painted({ highlight: new Set([COVER]), solidOnly: true });
+    expect(cell(PATCH, 0)).toEqual([...HIGHLIGHT.map((v) => Math.round(v * 0.75)), 255]);
+    for (const row of [0, 1, 2]) expect(cell(PATCH, row)).toEqual(cell(COVER, row));
+  });
+
+  it("ignore roles of the deep structures", () => {
+    const cell = painted({ ...roles({ drives: [3] }), solidOnly: true });
+    expect(cell(PATCH)).toEqual([...MUSCLE, 0]);
+  });
+
+  it("copy on the veil too, painted without solidOnly", () => {
+    const veil = painted({ highlight: new Set([3]), copyPatches: true });
+    expect(veil(PATCH)).toEqual([...MUSCLE, 255]);
+    expect(painted({ highlight: new Set([3]) })(PATCH)).toEqual([...HIGHLIGHT, 255]);
   });
 });

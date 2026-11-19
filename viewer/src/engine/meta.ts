@@ -5,6 +5,8 @@ export type Vec3 = [number, number, number];
 export type Quat = [number, number, number, number];
 export type Lang = "en" | "de";
 export type Mode = "normal" | "xray" | "isolate";
+/** The full model, or the lighter one beside it (`Meta.variants`). */
+export type Variant = "full" | "lite";
 
 export interface Names {
   en: string;
@@ -28,6 +30,8 @@ export interface Structure {
   mirror?: string;
   names: Names;
   surface?: string[];
+  /** The models on which it has surface of its own; without it, both. */
+  variants?: Variant[];
   /** Muscles and tendons that span a joint: their path from bone to bone (engine/stretch.ts). */
   attachments?: Attachment[];
 }
@@ -119,6 +123,25 @@ export interface Palette {
   isolateShadeMin: number;
 }
 
+/** The lighter model: one closed part, double-sided, normal view only. Shares joints, clips, poses and cells. */
+export interface LiteVariant {
+  files: { glb: string; glbMeshopt: string };
+  layers: { id: string; index: number }[];
+  modes: Mode[];
+  doubleSided: boolean;
+}
+
+/**
+ * Where `deep` structures show through the surface of the `covering` one, painted in the cell `cell` (in the cell
+ * range of the covering structure's layer); the rule is in engine/palette.ts.
+ */
+export interface Patch {
+  cell: number;
+  covering: string;
+  deep: string[];
+  variants: Variant[];
+}
+
 export interface Meta {
   name: string;
   version: string;
@@ -126,6 +149,8 @@ export interface Meta {
   files: { glb: string; glbMeshopt: string };
   palette: Palette;
   layers: Layer[];
+  variants?: { lite?: LiteVariant };
+  patches?: Patch[];
   structures: Structure[];
   groups: Group[];
   joints: Joint[];
