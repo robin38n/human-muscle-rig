@@ -8,7 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 - Muscles and tendons as activated (`drives`, `assists`, `holds`) or `stretched`, with suggested colours; every muscle and spanning tendon lists `attachments`, a path through where it lies on bone, whose length posed over at rest is its stretch (default threshold under `stretch`), computed in the pipeline and at runtime (`viewer/src/engine/stretch.ts`); the viewer's switch Stretched shows it for any pose (`docs/DESIGN.md` §11).
 
 ### Added
-- The full body: 257 highlightable structures in four layers (muscles, bones, tendons and fasciae, head) on 56 joints. Hands and feet are real anatomy down to the small muscles; the head is a closed form, because the source has no face muscles.
+- The full body: 257 highlightable structures in four layers (muscles, bones, tendons and fasciae, head) on 74 joints. Hands and feet are real anatomy down to the small muscles; the head is a closed form, because the source has no face muscles.
 - Clips `crunch`, `side_bend`, `jumping_jack` and `chin_up`, and 16 static poses including handstand, planche, human flag, both splits, pancake, deep lunge and a hang from a bar.
 - Pipeline from checksummed BodyParts3D 4.0 source data to `dist/`: voxel-lattice geometry stage, generators for the muscles the source lacks, a skeleton derived from the bone meshes, harmonic skin weights, baked occlusion and muscle border lines in the palette.
 - The pipeline reuses what `build/` holds for unchanged inputs, runs the Blender checks only with `--blender` and then redraws only the shots whose scene changed, and runs independent work in worker processes on half the cores (`--fresh`, `--jobs`). Pipeline runs take turns.

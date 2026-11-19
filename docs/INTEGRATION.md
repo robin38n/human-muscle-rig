@@ -213,7 +213,7 @@ Four things the pipeline does for its own poses and clips, which you have to do 
 
 `pipeline/pose.py` is the reference for all of these (about 100 lines). The poses in the metadata already contain their results, including arms that hang by gravity and rest against the body (`hang` in `rig/motion/`), which only the pipeline computes.
 
-`chains` names runs of joints (`spine`, `neck`) for distributing one bend over several joints.
+`chains` names runs of joints that one entry of a pose sets: `spine`, `neck`, and the finger rows `fingers_01` to `fingers_03` (that row of all four fingers, on both hands). A single angle applies to each joint of the chain, a list gives one per joint.
 
 **Your own clips:** a clip is a list of keyed poses. Pose the keys with the rules above, interpolate each joint's rotation between them (the pipeline uses slerp with a smooth ease in and out, `u = s²(3 − 2s)`), and set the result every frame (`quaternion` of the bones in three.js, `jointTransforms` in RealityKit), with that frame's root translation. On equipment and on hands and feet, the holds of the next section give that translation, and the root's rotation where the figure has to turn.
 
