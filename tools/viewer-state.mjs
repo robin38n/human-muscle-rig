@@ -20,6 +20,10 @@ if (state.model?.version && state.model.version !== meta.version) {
   console.warn(`the state was copied from model ${state.model.version}; dist/ holds ${meta.version}`);
 }
 
+if (state.variant === "lite" && !meta.variants?.lite) {
+  console.warn("the state shows the lighter model; dist/ has none, so the full model is rendered");
+}
+
 mkdirSync(dirname(out), { recursive: true });
 const query = state.model?.file ? `?glb=${state.model.file}` : "";
 const { page, errors, close } = await openViewer({ viewport: { width, height }, query });
