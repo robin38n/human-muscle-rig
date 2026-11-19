@@ -37,6 +37,39 @@
         }
       }
     },
+    "variants": {
+      "description": "Models beside the full one that the files and `structures` serve too. Top-level `files` and `layers` are the full model's. Joints, clips, poses, groups, cells, `palette.png` and the setups are shared.",
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "lite": {
+          "description": "The lighter model: one closed surface, one part, drawn double-sided (glTF `doubleSided`, USD `doubleSided`; an app that replaces the material in RealityKit sets `faceCulling` to none). Normal view only: alpha would cut holes into a surface with nothing behind it, so there is no isolate and no x-ray; an app that wants focus paints the other cells lighter.",
+          "type": "object", "additionalProperties": false, "required": ["files", "layers", "modes", "doubleSided"],
+          "properties": {
+            "files": {"description": "Paths relative to this file. The clips in `clips/` serve both models (the skeleton is the same).",
+                      "type": "object", "additionalProperties": false, "required": ["glb", "glbMeshopt", "usdz"],
+                      "properties": {"glb": {"type": "string"}, "glbMeshopt": {"type": "string"}, "usdz": {"type": "string"}}},
+            "layers": {"type": "array", "minItems": 1, "maxItems": 1,
+                       "items": {"type": "object", "additionalProperties": false, "required": ["id", "index", "usdPrim", "triangles"],
+                                 "properties": {"id": {"const": "body"}, "index": {"const": 0}, "usdPrim": {"type": "string"}, "triangles": {"type": "integer"}}}},
+            "modes": {"type": "array", "items": {"const": "normal"}, "minItems": 1, "maxItems": 1},
+            "doubleSided": {"const": true}
+          }
+        }
+      }
+    },
+    "patches": {
+      "description": "Where a structure shows through the surface of another, painted in a cell of its own: `covering` is the structure whose surface carries the spots, `deep` the structures that show there. `cell` lies in the cell range of the covering structure's layer, so an app that ignores `patches` paints it in that layer's default colour. Paint rule, in the normal view: the highlight of the covering or of any deep structure; else the strongest role among them (drives, assists, holds, stretched); else what the covering structure's cell shows. In isolate and x-ray, copy the covering cell. A structure with neither surface nor patch on a variant shows nothing there.",
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["cell", "covering", "deep", "variants"],
+        "properties": {
+          "cell": {"type": "integer", "minimum": 0},
+          "covering": {"$ref": "#/$defs/id"},
+          "deep": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+          "variants": {"$ref": "#/$defs/variantList"}
+        }
+      }
+    },
     "structures": {
       "type": "array",
       "items": {
@@ -53,7 +86,11 @@
           "group": {"$ref": "#/$defs/id"}, "names": {"$ref": "#/$defs/names3"},
           "origin": {"enum": ["bodyparts3d", "generated", "mixed"]},
           "fma": {"type": "array", "items": {"type": "string", "pattern": "^FMA[0-9]+$"}},
-          "triangles": {"type": "integer"},
+          "triangles": {"description": "On the full model; on a structure of the lighter model alone, there.", "type": "integer"},
+          "variants": {
+            "description": "The models on which the structure has surface of its own; without it, all of them. What it shows through the surface of others is in `patches`.",
+            "$ref": "#/$defs/variantList"
+          },
           "attachments": {
             "description": "Only on muscles and tendons that span a joint: the path from where the structure attaches at one end to where it attaches at the other, through where it lies on the bones between. Its length posed over its length at rest is the structure's stretch (see `stretch`).",
             "type": "array", "minItems": 2, "items": {"$ref": "#/$defs/attachment"}
@@ -153,6 +190,7 @@
   },
   "$defs": {
     "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "variantList": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["full", "lite"]}},
     "vec3": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
     "range": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
     "rgb": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3},

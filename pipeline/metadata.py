@@ -28,15 +28,46 @@ def _round(values, digits=6):
     return [round(float(v), digits) for v in values]
 
 
-def build(m, clips, starts, info, motion, attachments=None):
-    """The metadata; `attachments` are the paths of stretch.describe, by structure id."""
+def lite_files(name):
+    """The lighter model's files, beside the full ones."""
+    return {"glb": f"{name}.lite.glb", "glbMeshopt": f"{name}.lite.meshopt.glb", "usdz": f"{name}.lite.usdz"}
+
+
+def _lite_variant(info, lite):
+    return {
+        "files": lite_files(info["name"]),
+        "layers": [
+            {
+                "id": name,
+                "index": i,
+                "usdPrim": f"/Figure/Rig/{export_glb.LAYER_PRIM.get(name, name.capitalize())}",
+                "triangles": len(layer.F),
+            }
+            for i, (name, layer) in enumerate(lite.layers.items())
+        ],
+        "modes": ["normal"],
+        "doubleSided": True,
+    }
+
+
+def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=()):
+    """The metadata; `attachments` are the paths of stretch.describe, by structure id.
+
+    `lite` (a model.Model with one layer, `body`) adds `variants.lite` and `variants` on the structures;
+    `patches` (dicts with cell, covering, deep and variants) adds `patches`. Without either, the output is the full
+    model's alone.
+    """
     sk = m.skeleton
     attachments = attachments or {}
     groups = catalog.groups()
     known_groups = {g["id"] for g in groups}
     structures = []
-    surfaces = catalog.surfaces(list({i.structure.id: i.structure for i in m.instances}.values()))
-    for inst in m.instances:
+    full_ids = {i.id for i in m.instances}
+    lite_instances = lite.instances if lite else []
+    lite_triangles = {i.id: i.triangles for i in lite_instances}
+    instances = m.instances + [i for i in lite_instances if i.id not in full_ids]  # hands and feet: the lighter model's
+    surfaces = catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values()))
+    for inst in instances:
         s = inst.structure
         if s.group not in known_groups:
             raise ValueError(f"{s.id}: group {s.group!r} is not in groups.yaml")
@@ -54,6 +85,9 @@ def build(m, clips, starts, info, motion, attachments=None):
         }
         if s.paired:
             entry["mirror"] = f"{s.id}_{'l' if inst.side == 'r' else 'r'}"
+        if lite:
+            has = (("full", inst.id in full_ids), ("lite", lite_triangles.get(inst.id, 0) > 0))
+            entry["variants"] = [variant for variant, present in has if present]
         if surfaces[inst.id]:
             entry["surface"] = [cover for cover, _ in surfaces[inst.id]]
         if inst.id in attachments:
@@ -78,7 +112,7 @@ def build(m, clips, starts, info, motion, attachments=None):
             **({"hold": hold} if hold else {}),
         }
     width = catalog.PALETTE_CELLS * model.CELL_PX
-    return {
+    data = {
         "name": info["name"],
         "version": info["version"],
         "license": info["license"],
@@ -159,6 +193,12 @@ def build(m, clips, starts, info, motion, attachments=None):
         "anchors": anchors.describe(sk, motion.anchors),
         "stretch": {"threshold": stretch.STRETCHED},
     }
+    if lite:
+        data["variants"] = {"lite": _lite_variant(info, lite)}
+    if patches:
+        keys = ("cell", "covering", "deep", "variants")
+        data["patches"] = [{k: p[k] for k in keys} for p in patches]
+    return data
 
 
 def validate(data):
@@ -171,6 +211,33 @@ def validate(data):
     for s in data["structures"]:
         if "mirror" in s and s["mirror"] not in ids:
             raise ValueError(f"{s['id']}: mirror {s['mirror']} does not exist")
+    _validate_variants(data, ids)
+
+
+def _validate_variants(data, ids):
+    """The lighter model and the patches: every variant is declared, every patch stands where it can be painted."""
+    declared = {"full", *data.get("variants", {})}
+    by_id = {s["id"]: s for s in data["structures"]}
+    ranges = {layer["id"]: layer["cells"] for layer in data["layers"]}
+    used = {s["cell"] for s in data["structures"]}
+    for s in data["structures"]:
+        if not set(s.get("variants", ())) <= declared:
+            raise ValueError(f"{s['id']}: variants {s['variants']} are not all declared in `variants`")
+    for p in data.get("patches", ()):
+        if p["cell"] in used:
+            raise ValueError(f"patch cell {p['cell']} is already used")
+        used.add(p["cell"])
+        if not set(p["variants"]) <= declared:
+            raise ValueError(f"patch {p['cell']}: variants {p['variants']} are not all declared in `variants`")
+        missing = [i for i in (p["covering"], *p["deep"]) if i not in ids]
+        if missing:
+            raise ValueError(f"patch {p['cell']}: {missing} are not structures")
+        cover = by_id[p["covering"]]
+        lo, hi = ranges[cover["layer"]]
+        if not lo <= p["cell"] <= hi:
+            raise ValueError(f"patch {p['cell']}: outside the {cover['layer']} cells {lo}-{hi} of {cover['id']}")
+        if not set(p["variants"]) <= set(cover.get("variants", declared)):
+            raise ValueError(f"patch {p['cell']}: {cover['id']} has no surface on {p['variants']}")
 
 
 def write(path, data):
