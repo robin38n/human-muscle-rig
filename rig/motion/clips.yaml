@@ -1,6 +1,8 @@
 # Clips: keys of [time in seconds, pose]; poses are interpolated with a smooth ease in and out.
 # A third entry {hop: metres} makes the figure jump on the way to that key: it leaves the floor and peaks
 # that high halfway there.
+# A third entry {pass: true} lets the motion go through that key without stopping: from the key before it that
+# stops to the next that stops, the keys share one ease, and the joints follow a smooth curve through them.
 #
 # loop       the clip ends in the pose it starts in and can repeat.
 # check_at   times in seconds at which the skinning checks compare every runtime with the pipeline.

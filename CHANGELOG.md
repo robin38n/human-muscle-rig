@@ -73,3 +73,4 @@ Attribution (2026-11-19):
 
 After the owner's look at the hands on the bar (2026-11-19):
 - The fingers round the bar lie side by side instead of winding along it. Each finger bends at three joints of its own, square to its bones (`index_01` to `little_03` per side, 74 joints instead of 56); `fingers_01` to `fingers_03` are now chains that bend all four fingers of a row alike, and `bar_grip` closes each finger against the bar.
+- Through the chin-up the hands keep their place on the bar and only turn about it (halfway up they slid 5 cm outward and the little fingers went 8 mm into the bar): a key halfway that the clip passes without stopping (`{pass: true}`, new for clips), and the little finger closed against the bar like the others.

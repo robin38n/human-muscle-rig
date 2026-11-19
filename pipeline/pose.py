@@ -94,6 +94,23 @@ def arc(a, b):
     return quat(axis / length, np.degrees(np.arctan2(length, a @ b)))
 
 
+def _through(poses, times, k, first, last, t):
+    """Rotations (J, 4) at time t between keys k and k + 1 on the Catmull-Rom curve through the keys first..last.
+
+    Barry and Goldman's form, with slerps in place of straight lines, so that it holds for rotations. Beyond the
+    first and the last key the curve sees a key with the same pose, mirrored in time.
+    """
+    p1, p2, t1, t2 = poses[k], poses[k + 1], times[k], times[k + 1]
+    p0, t0 = (poses[k - 1], times[k - 1]) if k > first else (p1, 2 * t1 - t2)
+    p3, t3 = (poses[k + 2], times[k + 2]) if k + 1 < last else (p2, 2 * t2 - t1)
+    a1 = slerp(p0, p1, (t - t0) / (t1 - t0))
+    a2 = slerp(p1, p2, (t - t1) / (t2 - t1))
+    a3 = slerp(p2, p3, (t - t2) / (t3 - t2))
+    b1 = slerp(a1, a2, (t - t0) / (t2 - t0))
+    b2 = slerp(a2, a3, (t - t1) / (t3 - t1))
+    return slerp(b1, b2, (t - t1) / (t2 - t1))
+
+
 def load(path):
     """{section: {name: entry}} of one motion file, or of every *.yaml in a folder taken together."""
     path = Path(path)
@@ -288,22 +305,41 @@ class Motion:
         return q.copy(), lift
 
     def sample(self, clip_name):
-        """Baked clip: times (F,), local rotations (F, J, 4), lift (F,)."""
+        """Baked clip: times (F,), local rotations (F, J, 4), lift (F,).
+
+        From key to key every joint is slerped with an ease in and out, so the motion stops at each key. A key
+        written with {pass: true} does not stop it: from the key before it that stops to the next that stops, the
+        keys share one ease, and the joints follow a smooth curve through them (Catmull-Rom, built from slerps).
+        The figure is in a passed key's pose where that shared, eased clock shows the key's time.
+        """
         keys = self.clips[clip_name]["keys"]
         duration = keys[-1][0]
         times = np.arange(int(round(duration * FPS)) + 1) / FPS
         poses = [self.local(key[1]) for key in keys]
-        hops = [key[2].get("hop", 0.0) if len(key) > 2 else 0.0 for key in keys]
+        more = [key[2] if len(key) > 2 else {} for key in keys]
+        hops = [entry.get("hop", 0.0) for entry in more]
         key_times = np.array([key[0] for key in keys], float)
+        stops = [k for k, entry in enumerate(more) if not entry.get("pass")]
+        if stops[0] != 0 or stops[-1] != len(keys) - 1:
+            raise ValueError(f"clip {clip_name}: the motion stops at its first and last key; they cannot pass")
         frames = np.empty((len(times), len(self.skeleton.names), 4))
         lift = np.empty(len(times))
         for f, t in enumerate(times):
-            k = int(np.clip(np.searchsorted(key_times, t, side="right") - 1, 0, len(keys) - 2))
-            s = np.clip((t - key_times[k]) / (key_times[k + 1] - key_times[k]), 0, 1)
+            run = int(np.clip(np.searchsorted(key_times[stops], t, side="right") - 1, 0, len(stops) - 2))
+            a, b = stops[run], stops[run + 1]
+            s = np.clip((t - key_times[a]) / (key_times[b] - key_times[a]), 0, 1)
             u = s * s * (3 - 2 * s)  # ease in and out
-            frames[f] = slerp(poses[k][0], poses[k + 1][0], u)
+            if b == a + 1:
+                k, v = a, u
+                frames[f] = slerp(poses[k][0], poses[k + 1][0], u)
+            else:
+                clock = key_times[a] + u * (key_times[b] - key_times[a])
+                k = a + int(np.clip(np.searchsorted(key_times[a : b + 1], clock, side="right") - 1, 0, b - a - 1))
+                v = (clock - key_times[k]) / (key_times[k + 1] - key_times[k])
+                frames[f] = _through([p for p, _ in poses], key_times, k, a, b, clock)
             # a hop is a throw: a parabola in time
-            lift[f] = (1 - u) * poses[k][1] + u * poses[k + 1][1] + hops[k + 1] * 4 * s * (1 - s)
+            s = np.clip((t - key_times[k]) / (key_times[k + 1] - key_times[k]), 0, 1)
+            lift[f] = (1 - v) * poses[k][1] + v * poses[k + 1][1] + hops[k + 1] * 4 * s * (1 - s)
         return times, frames, lift
 
 

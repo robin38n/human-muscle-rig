@@ -84,6 +84,30 @@ def test_clip_sampling_starts_and_ends_on_its_key_poses(tmp_path):
     assert np.allclose(frames[15, 1], pose.quat((1, 0, 0), 20))  # eased motion is symmetric around its middle
 
 
+def test_a_passed_key_is_reached_at_its_time_without_stopping_on_a_smooth_curve(tmp_path):
+    sk = chain_skeleton()
+    path = tmp_path / "motion.yaml"
+    path.write_text(
+        "poses:\n  rest: {}\n  bent:\n    j1: {flexion: 40}\n  far:\n    j1: {flexion: 30}\n"
+        "clips:\n  nod:\n    keys:\n      - [0.0, rest]\n      - [1.0, far, {pass: true}]\n      - [2.0, bent]\n"
+        "  stops:\n    keys:\n      - [0.0, rest]\n      - [1.0, far]\n      - [2.0, bent]\n"
+        "  bad:\n    keys:\n      - [0.0, rest, {pass: true}]\n      - [1.0, bent]\n"
+    )
+    motion = pose.Motion(sk, path)
+
+    def angle(frames):  # of j1, which turns about x
+        return 2 * np.degrees(np.arctan2(frames[:, 1, 0], frames[:, 1, 3]))
+
+    passed, stopped = angle(motion.sample("nod")[1]), angle(motion.sample("stops")[1])
+    assert np.isclose(passed[30], 30) and np.isclose(passed[0], 0) and np.isclose(passed[-1], 40)
+    assert abs(stopped[31] - stopped[30]) < 0.1  # an ordinary key stops the motion
+    step = np.diff(passed)
+    assert step[30] > 0.5 and abs(step[30] - step[29]) < 0.3 * step[29]  # through the passed key at speed
+    assert np.abs(np.diff(step)).max() < 0.25  # no corner anywhere
+    with pytest.raises(ValueError, match="cannot pass"):
+        motion.sample("bad")
+
+
 def test_a_folder_of_motion_files_is_read_as_one_and_a_name_may_be_used_once(tmp_path):
     sk = chain_skeleton()
     (tmp_path / "poses.yaml").write_text("poses:\n  rest: {}\n  bent:\n    j1: {flexion: 40}\n")

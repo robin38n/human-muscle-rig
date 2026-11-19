@@ -536,3 +536,45 @@ def test_the_fingers_close_round_the_bar_side_by_side(shipped):
             last = along[:, 2] * np.sign(along[-1, 0] - along[0, 0])
             assert np.all(np.diff(last) > 0.008)  # side by side, in the order of the knuckles
             assert np.ptp(along[:, 2]) - np.ptp(along[:, 0]) < 0.005  # and not fanned out (by 26 mm in a row)
+
+
+@built
+def test_through_the_chin_up_the_hands_keep_their_place_and_only_turn_about_the_bar(shipped):
+    # shoulder blade and arm interpolated each by itself swung the elbows out: halfway up the hands slid 49 mm
+    # outward and turned 17 degrees off the bar
+    meta, sk = shipped
+    rotations, roots = verify.glb_clips(DIST / "human-muscle-rig.glb")["chin_up"]
+    for side in ("_r", "_l"):
+        palm = meta["anchors"]["palm" + side]
+        hand = sk.index(palm["joint"])
+        places, turns = [], []
+        for q, root in zip(rotations, roots):
+            world = pose.world_matrices(sk, q, root)
+            places.append(world[hand, :3, :3] @ palm["offset"] + world[hand, :3, 3])
+            turns.append(world[hand, :3, :3])
+        assert np.abs(np.array(places)[:, 0] - places[0][0]).max() < 0.003
+        for R in turns:
+            off = (R @ turns[0].T) @ X  # a turn about the bar keeps its axis where it is
+            assert np.degrees(np.arccos(np.clip(off @ X, -1, 1))) < 2
+
+
+@built
+def test_through_the_chin_up_no_finger_or_thumb_is_pressed_into_the_bar(shipped):
+    meta, sk = shipped
+    bar = next(p for p in meta["setups"]["pullup_bar"]["props"] if p["id"] == "bar")
+    gltf, accessor = verify.read_glb(DIST / "human-muscle-rig.glb")
+    V, J, W = [], [], []
+    for primitive in gltf["meshes"][0]["primitives"]:
+        V.append(accessor(primitive["attributes"]["POSITION"]).astype(np.float64))
+        J.append(accessor(primitive["attributes"]["JOINTS_0"]).astype(np.int64))
+        W.append(accessor(primitive["attributes"]["WEIGHTS_0"]).astype(np.float64))
+    V, J, W = np.concatenate(V), np.concatenate(J), np.concatenate(W)
+    digits = [j for j, name in enumerate(sk.names) if name.startswith(("index", "middle", "ring", "little", "thumb"))]
+    own = (W * np.isin(J, digits)).sum(axis=1) > 0.5
+    V, J, W = V[own], J[own], W[own]
+    rotations, roots = verify.glb_clips(DIST / "human-muscle-rig.glb")["chin_up"]
+    deepest = 0.0
+    for q, root in zip(rotations, roots):
+        P = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q, root))) - bar["at"]
+        deepest = max(deepest, bar["radius"] - np.linalg.norm(P[:, 1:], axis=1).min())  # the bar lies along x
+    assert deepest < 0.002

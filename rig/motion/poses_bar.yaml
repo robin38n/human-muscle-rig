@@ -8,8 +8,7 @@
 
 poses:
   bar_grip:                         # the hand closed round a bar of 14 mm radius, the thumb beneath it
-    # each finger bent until its bones lie against the bar (the middle finger is the longest), the little finger
-    # a little less: halfway up `chin_up` the hand turns on the bar and presses it in
+    # each finger bent until its bones lie against the bar (the middle finger is the longest)
     index_01: {flexion: 65}
     index_02: {flexion: 75}
     index_03: {flexion: 20}
@@ -19,9 +18,9 @@ poses:
     ring_01: {flexion: 80}
     ring_02: {flexion: 80}
     ring_03: {flexion: 20}
-    little_01: {flexion: 75}
-    little_02: {flexion: 60}
-    little_03: {flexion: 30}
+    little_01: {flexion: 72}
+    little_02: {flexion: 65}
+    little_03: {flexion: 40}
     thumb_01: {flexion: 45}
     thumb_02: {flexion: -8}
   chin_up_hang:                     # hanging with the palms towards the face
@@ -29,17 +28,32 @@ poses:
     base: bar_grip
     setup: pullup_bar
     hold: {palm: bar}
-    upper_arm: {flexion: 168, abduction: -6.5}
-    hand: {deviation: -22}
+    upper_arm: {flexion: 168.4, abduction: -5.3}
+    radius: {supination: -3.3}
+    hand: {flexion: 2.9, deviation: -18.8}
     foot: {dorsiflexion: -20}
   # Pulled up until the chin is over the bar: the elbows fully bent, in front of the body and drawn down, the
   # forearms in front of the chest, the shoulder blades pulled down and the head tilted back. The face passes
-  # behind the bar, and the hands keep their place on it.
+  # behind the bar, and the hands keep their place on it. The angles of the hands in hang, top and the key
+  # halfway are fitted together, so that in every frame of `chin_up` each hand only turns about the bar.
   chin_up_top:
     base: chin_up_hang
     root: {flexion: -8}             # leaning back, so that the body hangs under the bar and not behind it
     scapula: {elevation: -9}
     upper_arm: {flexion: 35, abduction: -12, rotation: -7}
     forearm: {flexion: 140}
-    radius: {supination: 5}         # a little further palm-up than at rest: the knuckles stay along the bar
+    radius: {supination: 5.3}       # a little further palm-up than at rest: the knuckles stay along the bar
+    hand: {flexion: -3.1, deviation: -24}
     neck: {flexion: -10}
+  # Halfway up `chin_up`, a key the clip passes without stopping. Interpolated from hang to top alone, the
+  # shoulder blades (which turn with the raised arm, joints.yaml `drivers`) and the arms turn each by itself,
+  # the elbows swing out and the hands slid 5 cm outward along the bar and turned 17 degrees off it.
+  chin_up_mid:
+    base: chin_up_hang
+    root: {flexion: -4}
+    scapula: {elevation: -4.5}
+    upper_arm: {horizontal: 3.5, flexion: 98.1, abduction: -11.5, rotation: 1.3}
+    forearm: {flexion: 91.1}
+    radius: {supination: 2.4}
+    hand: {flexion: 5.7, deviation: -16.8}
+    neck: {flexion: -12.4}              # the head further back than at the top: the face passes behind the bar
