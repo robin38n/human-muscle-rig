@@ -41,7 +41,9 @@
       aria-pressed={on}
       aria-label={structureName(s, lang)}
       title={structureName(s, lang)}
-      onclick={() => viewer.toggleHighlight([s.cell])}>{s.side === "right" ? "R" : "L"}</button
+      onclick={() => viewer.toggleHighlight([s.cell])}
     >
+      {s.side === "right" ? "R" : "L"}
+    </button>
   {/each}
 </div>

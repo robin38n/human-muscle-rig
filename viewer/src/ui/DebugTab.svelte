@@ -59,10 +59,10 @@
       <dt>{t(lang, "scene")}</dt>
       <dd>
         {t(lang, THEME_TEXT[snapshot.theme])}
-        <small
-          >{t(lang, "floor")}: {t(lang, FLOOR_TEXT[snapshot.scene.floor])}, {t(lang, "background")}:
-          {t(lang, BACKGROUND_TEXT[snapshot.scene.background])}</small
-        >
+        <small>
+          {t(lang, "floor")}: {t(lang, FLOOR_TEXT[snapshot.scene.floor])}, {t(lang, "background")}:
+          {t(lang, BACKGROUND_TEXT[snapshot.scene.background])}
+        </small>
       </dd>
     {/if}
     <dt>{t(lang, "layers")}</dt>

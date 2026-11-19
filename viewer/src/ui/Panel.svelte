@@ -35,9 +35,9 @@
     <ThemeSwitch {viewer} />
     <div class="seg" role="group" aria-label={t(lang, "language")}>
       {#each LANGS as code (code)}
-        <button aria-pressed={lang === code} lang={code} onclick={() => viewer.setLang(code)}
-          >{code.toUpperCase()}</button
-        >
+        <button aria-pressed={lang === code} lang={code} onclick={() => viewer.setLang(code)}>
+          {code.toUpperCase()}
+        </button>
       {/each}
     </div>
   </header>

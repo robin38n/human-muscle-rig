@@ -40,9 +40,9 @@
         <span id="scene-floor">{t(lang, "floor")}</span>
         <div class="seg" role="group" aria-labelledby="scene-floor">
           {#each FLOORS as floor (floor)}
-            <button aria-pressed={viewer.scene.floor === floor} onclick={() => viewer.setScene({ floor })}
-              >{t(lang, FLOOR_TEXT[floor])}</button
-            >
+            <button aria-pressed={viewer.scene.floor === floor} onclick={() => viewer.setScene({ floor })}>
+              {t(lang, FLOOR_TEXT[floor])}
+            </button>
           {/each}
         </div>
       </div>
@@ -52,8 +52,10 @@
           {#each BACKGROUNDS as background (background)}
             <button
               aria-pressed={viewer.scene.background === background}
-              onclick={() => viewer.setScene({ background })}>{t(lang, BACKGROUND_TEXT[background])}</button
+              onclick={() => viewer.setScene({ background })}
             >
+              {t(lang, BACKGROUND_TEXT[background])}
+            </button>
           {/each}
         </div>
       </div>

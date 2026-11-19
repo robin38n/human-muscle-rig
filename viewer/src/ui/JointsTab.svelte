@@ -74,8 +74,10 @@
               aria-pressed={viewer.handle === h.id}
               aria-label={partName(lang, h.part, h.side)}
               title={partName(lang, h.part, h.side)}
-              onclick={() => toggle(h)}>{h.side === "r" ? "R" : "L"}</button
+              onclick={() => toggle(h)}
             >
+              {h.side === "r" ? "R" : "L"}
+            </button>
           {/each}
         {/if}
       </li>

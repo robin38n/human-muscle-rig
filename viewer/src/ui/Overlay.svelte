@@ -82,6 +82,8 @@
     class:selected={h.id === viewer.handle}
     class:left={tagLeft(x)}
     style="left: {x}px; top: {y}px"
-    aria-hidden="true">{name(h)}</span
+    aria-hidden="true"
   >
+    {name(h)}
+  </span>
 {/each}

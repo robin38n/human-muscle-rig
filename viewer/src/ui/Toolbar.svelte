@@ -54,13 +54,17 @@
             <button
               aria-pressed={!viewer.xrayPick}
               title={t(lang, "pickSolidNote")}
-              onclick={() => viewer.setXrayPick(false)}>{t(lang, "pickBones")}</button
+              onclick={() => viewer.setXrayPick(false)}
             >
+              {t(lang, "pickBones")}
+            </button>
             <button
               aria-pressed={viewer.xrayPick}
               title={t(lang, "pickSoftNote")}
-              onclick={() => viewer.setXrayPick(true)}>{t(lang, "pickAll")}</button
+              onclick={() => viewer.setXrayPick(true)}
             >
+              {t(lang, "pickAll")}
+            </button>
           </div>
         </div>
       </div>

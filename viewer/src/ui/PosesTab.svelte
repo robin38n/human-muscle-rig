@@ -17,9 +17,13 @@
       </button>
     {/if}
     {#each poses as name (name)}
-      <button class="choice" aria-pressed={viewer.pose === name && !viewer.clip} onclick={() => viewer.selectPose(name)}
-        >{poseName(lang, name)}</button
+      <button
+        class="choice"
+        aria-pressed={viewer.pose === name && !viewer.clip}
+        onclick={() => viewer.selectPose(name)}
       >
+        {poseName(lang, name)}
+      </button>
     {/each}
   </div>
 </div>
