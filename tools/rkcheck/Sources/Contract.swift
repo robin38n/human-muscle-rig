@@ -14,6 +14,32 @@ struct Metadata: Decodable {
         let defaultColor: [Int]
         let cells: [Int]
     }
+    struct Structure: Decodable {
+        let id: String
+        let cell: Int
+    }
+    /// Where `deep` structures show through the surface of the `covering` one, in the cell `cell`
+    /// (docs/INTEGRATION.md "Patches").
+    struct Patch: Decodable {
+        let cell: Int
+        let covering: String
+        let deep: [String]
+        let variants: [String]
+    }
+    /// The lighter model: one part, double-sided, normal view only.
+    struct Lite: Decodable {
+        struct Files: Decodable { let glb, glbMeshopt, usdz: String }
+        struct Layer: Decodable {
+            let id: String
+            let index: Int
+            let usdPrim: String
+        }
+        let files: Files
+        let layers: [Layer]
+        let modes: [String]
+        let doubleSided: Bool
+    }
+    struct Variants: Decodable { let lite: Lite? }
     struct Joint: Decodable { let name, path: String }
     struct Clip: Decodable {
         let name: String
@@ -50,6 +76,9 @@ struct Metadata: Decodable {
     }
     let palette: Palette
     let layers: [Layer]
+    let structures: [Structure]
+    let patches: [Patch]?
+    let variants: Variants?
     let joints: [Joint]
     let clips: [Clip]
     let poses: [String: Pose]
@@ -57,6 +86,7 @@ struct Metadata: Decodable {
 
     func clip(named name: String) -> Clip? { clips.first { $0.name == name } }
     func layer(ofCell cell: Int) -> Layer? { layers.first { $0.cells[0] <= cell && cell <= $0.cells[1] } }
+    func cell(ofStructure id: String) -> Int? { structures.first { $0.id == id }?.cell }
 }
 
 struct Shots: Decodable {
