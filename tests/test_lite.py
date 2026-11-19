@@ -109,3 +109,24 @@ def test_variants_default_to_both_and_lite_only_needs_no_source(tmp_path):
         path.write_text(VARIANTS.format(extra=bad))
         with pytest.raises(ValueError):
             catalog.load(path)
+
+
+def test_a_fingertip_ends_round_as_wide_as_its_last_bone_at_the_base_and_no_further_than_its_tip():
+    from types import SimpleNamespace
+
+    from pipeline import voxel
+
+    h = 0.0005
+    body = SimpleNamespace(grid=voxel.Grid((0, -20, -20), (100, 40, 40), h), parts=[("hand_bones", "DP2")])
+    body.sub = lambda block: lite.Body.sub(body, block)
+    x, y, z = (body.grid.centers(a) for a in range(3))
+    across = np.hypot(y[None, :, None], z[None, None, :])
+    bone = across <= 0.004 - 0.1 * (x[:, None, None] - 0.005)  # tapers from 4 mm to 1 mm, from x = 5 to 35 mm
+    bone &= (x[:, None, None] > 0.005) & (x[:, None, None] < 0.035)
+    body.part = bone.astype(np.uint16)
+    tissue = bone.copy()
+    lite._fingertips(body, tissue, tuple(slice(0, n) for n in tissue.shape), np.array([-0.05, 0.0, 0.0]))
+    width = [across[0][tissue[np.argmin(np.abs(x - at))]].max() for at in (0.010, 0.030)]
+    assert 0.0035 < width[0] and abs(width[1] - width[0]) < h  # as wide 5 mm before the tip as near the base
+    assert not tissue[x > 0.035 + h].any()  # the last bone keeps its length
+    assert across[0][tissue[np.argmin(np.abs(x - 0.0345))]].max() < 0.0025  # and round there

@@ -26,6 +26,7 @@ GAP = 0.0025  # carved where a limb touches the trunk or the other leg away from
 CLOSE = {"hand": 0.004, "foot": 0.0075}  # radius that closes the gaps between the structures of hands and feet
 LIMB = {"hand": "upper_arm", "foot": "thigh"}  # the limbs of joints.yaml they belong to
 BLEND = 0.025  # metres up forearm and shin over which that closing fades out
+TIP_PERCENTILE = 90  # a fingertip is as wide as this percentile of its last phalanx's half-widths near its base
 NECK = 0.3  # near the neck the head stands out from the muscles by at most this share of its height above them
 NECK_LAYER = 0.015  # the outer layer of the head that may be set back
 CREVICE = 0.0035  # gaps between structures up to twice this wide are filled
@@ -43,8 +44,12 @@ PAD = 16  # mirrored slices beyond the midline, so the smoothing sees the left s
 
 def build(log=print):
     """The lighter model; reused from build/ while lattice, catalog, joints, code and dependencies are unchanged."""
+    # the modules the model is made with: `check` and `deformation` import the build and its checks, which do not
+    # change the model (keep in step with the imports of this file)
+    made_with = ("blender_ops", "catalog", "geometry", "meshops", "model", "rig", "shade", "skin", "voxel")
     key = cache.key(
-        *cache.sources("lite"),
+        cache.PACKAGE / "lite.py",
+        *cache.sources(*made_with),
         CATALOG / "structures.yaml",
         RIG / "joints.yaml",
         BUILD / "meshes.npz",
@@ -149,10 +154,36 @@ def _extremities(body, occ, skeleton, structure_limb):
         distance = (ndimage.distance_transform_edt(~own) * h).astype(np.float32)
         r = radius * np.clip(1 - distance / BLEND, 0, 1)
         tissue = occ[block]
+        if kind == "hand":
+            _fingertips(body, tissue, block, skeleton.positions[skeleton.index("hand_r")])
         grown = ndimage.distance_transform_edt(~tissue) * h <= r
         tissue |= grown & (ndimage.distance_transform_edt(grown) * h > r)
         out.append((kind, block, distance, np.clip(1 - distance / BLEND, 0, 1)))
     return out
+
+
+def _fingertips(body, tissue, block, wrist):
+    """Fill out each last phalanx of the hand in `tissue` (the lattice in `block`) to a capsule as wide as its base
+    that ends round at the bone's tip: the bones taper, so the fingers ended in points."""
+    h, g, part = body.grid.h, body.sub(block), body.part[block]
+    for k, (sid, key) in enumerate(body.parts, start=1):
+        if sid != "hand_bones" or not key.startswith("DP"):
+            continue
+        P = g.world(np.argwhere(part == k))
+        c = P.mean(axis=0)
+        a = np.linalg.svd(P - c, full_matrices=False)[2][0]  # along the bone
+        t = (P - c) @ a
+        if np.linalg.norm(c + a * t.max() - wrist) < np.linalg.norm(c + a * t.min() - wrist):
+            a, t = -a, -t
+        across = np.linalg.norm(P - c - t[:, None] * a, axis=1)
+        r = np.percentile(across[t < np.median(t)], TIP_PERCENTILE) + h / 2
+        start, end = c + a * t.min(), c + a * (t.max() - r)  # the round end reaches the tip
+        lo = np.maximum(np.floor(g.index(P.min(axis=0) - r - h)).astype(int), 0)
+        hi = np.minimum(np.ceil(g.index(P.max(axis=0) + r + h)).astype(int) + 1, tissue.shape)
+        window = tuple(slice(i, j) for i, j in zip(lo, hi))
+        X = g.world(np.stack(np.meshgrid(*[np.arange(i, j) for i, j in zip(lo, hi)], indexing="ij"), axis=-1))
+        s = np.clip((X - start) @ (end - start) / max((end - start) @ (end - start), 1e-12), 0, 1)
+        tissue[window] |= np.linalg.norm(X - start - s[..., None] * (end - start), axis=-1) <= r
 
 
 def _closed(occ, radius, h):
