@@ -323,3 +323,131 @@ A figure on the floor on its hands and feet is held at places a translation cann
 | Tensor fasciae latae (fixed 2026-11-19) | It followed only the thigh (`joints: [thigh]`), so its origin on the iliac crest swung 15 to 24 cm off the pelvis with the femur in `front_split`, `deep_lunge`, `half_kneeling_stretch`, `wall_sit`, `pancake` and `side_split` and stood out behind the hip, in the wall sit 9.2 mm into the wall (the props check on every vertex). Now it is handed from pelvis to thigh by its place along its length (`along: [0.2, 0.6]`, §4.2): the pelvis alone up to 0.2 of the way from the origin, then the thigh's share growing evenly to 0.6 at the end of the belly, through the in-between joints; it is not evened out with its neighbours, nor they with it. The origin stays on the pelvis in every pose, and in flexion the belly shortens in front of and beside the hip (to 0.64 of its length in the front split, 0.57 in the side split) instead of passing behind it; it keeps 0.56 of its volume at worst (side split, pancake), and nothing enters the wall. Before and after: poses distorted 1.07 / 1.02 %, flipped 1.07 / 1.04 %, worst volume 0.41 (pectineus) both; facing points crossing 2.04 / 2.03 % (pancake); body into props or floor 9.2 / 5.9 mm (push-up into the floor); clips unchanged. Beside a ball joint the belly would have to shorten by most of its length to follow the femur fully, and its volume goes with its length: the hand-over the research suggests (pelvis to 0.2, smoothstep to the thigh alone at 0.7) leaves it 0.07 in the side split; even all the way to the thigh alone 0.37, with 2.08 % crossings against the iliotibial tract; an end at 0.8 0.43 and 2.07 to 2.10 %; by the angle seen from the hip centre 0.04 to 0.21 in the pancake; evened out with its neighbours, or held while they are, 0.27 to 0.45 and 2.05 to 2.09 %. An end that lags the femur fits the iliotibial tract, which goes slack and slides forward in flexion. |
 | Handstand push-up (added 2026-11-18) | The clip `handstand_push_up` (4.2 s, a loop): freestanding, held by nothing but pins on both flat palms from its first frame; 0.4 s at the top, 2 s down, 0.3 s at the bottom, 1.5 s up. Its angles come from coaching sources (CrossFit, StrongFirst, hand-balancing tutorials) and a side-view photo of the bottom; no study measures the press. The fingers point to the side the back faces and the forearms are turned palm-down (-160 at the top, -147 at the bottom), as in a real handstand and in `handstand`, so the head goes down ahead of the fingertips and the elbows back over the heels of the hands. Top: the shoulders 5 cm ahead of the middle of the palms, the arms 10° off upright, the body leaning 4° with the feet over to the chest side. Bottom: the head 1 cm above the floor and 20 cm ahead of the palms, the elbows bent 90° (76 written: the rest pose holds the elbow 14° bent) and kept in, the forearms 11° off upright with the elbows behind the wrists, the upper arms about level, 81° between upper arm and trunk, the trunk leaning 20° and the legs 24° (hips bent 9°), so that they balance head and shoulders. Nothing but the keys keeps the weight over the hands, so both were fitted together with five frames between them: the centre of mass of the posed body (filled on a 6 mm lattice, uniform density) stays within 1.8 cm of the middle of the palms in every frame, towards the fingertips on the way, the palms within 1° of flat and 37.8 to 38.3 cm apart (pins at most 1.5 mm off), the fingers within 4.3° of one direction. Nothing enters the floor and the clip ends where it began. The top is its worst frame: 0.70 % of the triangles flip and 1.49 % of the facing points cross (ribs through intercostals, as everywhere); the bottom flips 0.23 %, pronator teres keeps 0.63 of its volume, the upper arm reaches 13 mm into the trunk. Limits: the elbows stay within 4° of straight back and inside the hands (forearms 7° in seen from the front), where the sources have them about 45° out; a flat palm lets the forearm lean only towards the fingers, as a real wrist does, so elbows out need the hands turned out with them, and with the fingers 20° out (instead of 7°) the bottom took the radial deviation to its limit and brought the elbows only 6° out. The shoulders open to 161° at the top (156° between upper arm and trunk), where the sources ask for 170 to 180: the lean the owner asked for puts them ahead of the hands, and with the arms at 170° the top flips 0.76 %, near the clip limit. There is no key halfway, because every key stops the motion (ease in and out). Verification shots: top, halfway and bottom seen from the side, a little from the chest where the triceps face, and the bottom from behind in x-ray, because from there the trunk hides the triceps. |
 | Open | Contacts that hold exactly between keys (the body giving, as above), toes that tuck under a kneeling leg, a forearm that lines up with the arm when it turns palm-down. Elbows turned out over flat palms, which takes the hands turned out further. |
+
+## 13. Lighter model and show-through patches (proposal, 2026-11-19)
+
+The concrete design for D5 and for patches on both models. "Measured" means a prototype on the current build (`22d0117`) with the pipeline's own modules; the scripts and renders are in `.cache/agents/2.1-lite-design/` (not tracked). Everything else is an estimate. Besides D5, three requirements from the owner: no surface that is never seen, but never a hole; a highlighted structure or one with a role shows its colour wherever it is seen, also in poses no one tested; "never seen" is judged over the whole range of motion, not only over the examples.
+
+### 13.1 Recipe: one closed surface instead of culled meshes and a core
+
+The research plan (`.cache/research/phone-budget.md` §4) keeps the full model's meshes, removes the faces no pose shows, decimates the rest and puts a body core behind it. A simpler surface meets the owner's requirements by construction: the outer boundary of the body's solid, every face carrying the cell of the structure beneath it. The whole surface is the "core with cells": a spot that a pose opens shows the structure in front, never a plain core colour.
+
+| | Cull the full meshes, core behind (research) | One closed surface over the body (proposed) |
+|---|---|---|
+| What remains | the seen faces of the kept structures plus a margin, and a closed core carrying the cells of what was culled in front of it | the boundary of the solid; nothing removed but its inside, which no pose shows |
+| Triangles (measured) | 43,747 seen faces of kept structures at today's density (45 mm² per triangle), 68,591 with one ring of margin, plus the core; 41k needs half the density | 40,234 at 51 mm² per triangle, close to today's density everywhere |
+| Untested poses | whatever was culled is shown by the core, itself a closed surface with cells | the same surface; the range sweep is a test, not an input |
+| Look | creases between muscles kept where faces remain | the line between structures is the baked line of the full model (renders `rest_41k.png`, `cells_41k.png`); grooves remain where the solid has them |
+
+How much of the full model is ever seen (measured): 130,418 soft-tissue triangles, bones ignored as occluders as in the research; a triangle is seen when one of 9 rays from it (its normal, 4 at 35°, 4 at 65°) leaves the posed figure.
+
+| Poses | Seen | Of the research's kept structures |
+|---|---|---|
+| rest | 39,103 (30.0 %) | 32,533 |
+| examples: 31 poses and every second of 564 clip frames | 53,547 (41.1 %) | 40,485 |
+| range of motion: 126 single rotations (both limits and halfway, both sides at once), 46 combined sweeps (hip with spine and knee, shoulder with shoulder blade and elbow, forearm, wrist with fingers, ankle with toes, neck with spine, trunk twist and side bend) | 58,006 (44.5 %) | 42,705 |
+| both | 59,917 (45.9 %); 100,877 with one ring | 43,747; 68,591 with one ring |
+
+Judging over the range of motion instead of the examples costs 6,370 triangles (+12 %), most in the intercostals, lower back, deep core, abs and hip flexors; 1,911 are seen only in the examples (holds and props that the sweeps do not combine).
+
+### 13.2 Contract
+
+| Topic | Design |
+|---|---|
+| Files | `human-muscle-rig.lite.glb`, `human-muscle-rig.lite.meshopt.glb`, `human-muscle-rig.lite.usdz` beside the full files. `palette.png`, `setups/` and `NOTICE.md` serve both. `clips/<clip>.usdz` serve both: they carry the skeleton only, which is the same (the RealityKit check plays them on the lighter figure). The lighter files embed the same clips as the full ones. |
+| Metadata | One `human-muscle-rig.json`: joints, clips, poses, groups and cells are shared. New `variants.lite`: its `files`, `layers` (one, `body`, index 0, prim `/Figure/Rig/Body`, its triangle count), `modes: ["normal"]`, `doubleSided: true`. Top-level `files` and `layers` stay the full model's. |
+| Per structure | `variants`: where it has surface of its own, `["full", "lite"]`; deep muscles that never reach the lighter surface `["full"]`; the new hands and feet `["lite"]`. What a structure shows through the surface of others is in `patches`; a structure in neither shows nothing on that variant. `triangles` stays the full model's count. |
+| Patches | `patches[]`: `{cell, covering, deep: [ids], variants}`, ids with their side. One cell per covering structure and deep entry: on one spot of the lower abdomen the external oblique covers the iliopsoas, so that cell belongs to both. |
+| Patch colour | In the normal view, on both models, a patch cell takes the first that applies: the highlight of its covering or a deep structure; the strongest role among them (drives, assists, holds, stretched: "the stronger role wins"); otherwise the covering structure's own paint, colour and alpha. In isolate and x-ray (full model only) it copies the covering cell: the deep structure shows itself there. `surface` (§11) stays as it is. |
+| Defaults | A patch cell lies in the cell range of its covering structure's layer, so an app that ignores `patches` paints it in that layer's default colour and the figure looks as before. Its highlights do not: a highlighted covering structure leaves its patch spots grey. Updating apps adopt the rule; INTEGRATION says so under Versions. |
+| Lighter modes | Normal only. Alpha would cut holes into a closed surface with nothing behind it, so neither isolate nor x-ray exists there; an app that wants focus paints the other cells lighter. The material is double-sided (glTF `doubleSided`, USD `doubleSided`; an app that replaces the material in RealityKit sets its `faceCulling` to none, documented, not yet run), so a fold in a deep bend shows its own colour instead of a gap (§13.6). |
+| Versions | Minor: new files, fields and cells. On the full model, patches move faces from a covering structure's cell to its patch cells (Defaults above). |
+
+### 13.3 Catalog
+
+- **No keep, merge or drop decision.** Every structure keeps its cell wherever it lies on the surface; merging is what one surface does anyway, and a structure under others drops out by itself. The research's drop list cost triangles, here it costs nothing: the iliotibial tract, linea alba and superficial bone (shin, kneecap, collarbone, breastbone) keep their colours as on the full model.
+- **`catalog/patches.yaml`** (new, append-only like the cells): an ordered list of entries `{deep: [iliacus, psoas_major], depth_mm: 90, variants: [full, lite], covering: [{structure: sartorius, cell: 334}, ...]}`; the right side takes `cell`, the left `cell + 1`. Order decides where two entries reach the same face. A pair the pipeline finds but the file does not list is not drawn; the check names it, so it can be added with its cell. Cells are written down, never computed, so a mesh fix cannot renumber them.
+- **`catalog/structures.yaml`**: `hand` (485) and `foot` (487), layer `shell`, paired, with a new field `variants: [lite]` (default: both). 481 to 484 stay unused.
+- **Cell budget (the real limit):** free are 334–383 in the muscles range (50 cells, 25 pairs a side), 398–479 in the connective range (82), 489–495 in the shell range. The research's 26 deep structures found 61 pairs with at least 20 faces a side on either model (measured): 106 cells over muscles, twice what is free. So the list is curated, and muscles that lie and train together share an entry. First list, 22 pairs over muscles (44 cells) and 3 over connective tissue (6 cells):
+
+| Entry (deep) | Depth | Covering |
+|---|---|---|
+| iliacus, psoas major | 90 mm | external oblique, sartorius, rectus femoris |
+| vastus intermedius | 40 mm | rectus femoris, vastus lateralis, vastus medialis, iliotibial tract |
+| gluteus minimus | 40 mm | gluteus medius, gluteus maximus, iliotibial tract |
+| piriformis, deep hip rotators | 60 mm | gluteus maximus |
+| adductor brevis | 40 mm | adductor longus, pectineus |
+| erector spinae, deep spinal muscles | 40 mm | latissimus dorsi, trapezius lower, trapezius upper, thoracolumbar fascia |
+| rhomboids | 40 mm | trapezius middle, trapezius lower |
+| supraspinatus | 40 mm | trapezius middle, trapezius lower |
+| pectoralis minor | 40 mm | pectoralis major sternocostal and clavicular |
+| internal oblique, transversus abdominis | 40 mm | external oblique |
+| splenius, semispinalis capitis | 40 mm | trapezius upper |
+
+The depths other than the iliopsoas's are first values: at 40 mm the piriformis reached no face under the thick gluteus maximus, hence 60 mm there.
+
+Left out: subscapularis (it lies against the ribs, so from outside it would show through the deltoid off its place), the deep forearm muscles (their groups light up through the superficial ones), coracobrachialis, scalenes and levator scapulae (on the surface anyway), quadratus lumborum (under the erector spinae), popliteus.
+
+### 13.4 Geometry of the lighter model
+
+| Step | Recipe | Measured |
+|---|---|---|
+| Solid | On the geometry stage's 1.25 mm lattice: every structure's voxels; solids meshed apart (the head, whose mask `body.npz` does not keep yet); in hands and feet the skin interior (where the nearest bone is a hand or foot bone), which keeps the fingers apart, blended into forearm and shin over 2–3 cm (the prototype shows a step at wrist and ankle); the skin interior deeper than 25 mm under the skin outside the head (body cavities); enclosed holes filled. | |
+| Limb contacts | Where tissue of a limb (the weight field's limb of its structure) touches the trunk or the other leg further than `joined` (joints.yaml) from its joint, a 2.5 mm gap is carved, and the legs part at the midline: the surface does not bridge arm and flank or thigh and thigh. | 1,976 and 1,234 voxels of 2.5 mm |
+| Surface | Marching cubes, the right half mirrored, the largest piece; a closed 2-manifold, repaired where marching cubes or decimation leave non-manifold edges. | 3.76 M triangles, 2.05 m²; 18 non-manifold edges, 6 after decimation |
+| Density | Quadric decimation as `geometry.simplify`, to 38k triangles in all (margin for patch borders and file size, §13.7), with own targets for the head (smoothed like the full model's), hands and feet. | at 40k: 40,234 triangles, 20,711 vertices; head 1,378; hands 921 and 916 with five separate fingers (`close_41k.png`); feet 1,053 and 1,043, closed |
+| Cells | Each face takes the first structure along its inward normal within 8 mm of its centre, else the nearest; regions under 6 faces take their neighbour's cell; hands and feet their own cells. | 214 cells in 1,237 regions; faces on bone 2,503, on connective tissue 3,977 |
+| Split | Vertices on a cell border are duplicated: position, normal, weights and shade shared, only `u` differs. | 27,474 vertices (29,500 without merging small regions) |
+| Shade | Occlusion as the full model's, sampled on the full lattice. The line between structures from the surface's own cell borders: the lattice's border field mottles thin sheets (trapezius) with the borders just beneath them. | |
+| Primitive | One, `Body`; one opaque, double-sided material. | |
+
+### 13.5 Patches on both models
+
+| Topic | Design |
+|---|---|
+| Region | A covering face shows an entry's deep structures when a ray along its smoothed inward normal (averaged over its neighbours, about 1–2 cm) reaches one of them within `depth_mm`, sampled every millimetre on the lattice, before any bone. On the lighter model every face counts; on the full model the faces on the outside of the solid (within 2 mm of the lighter surface). Two rounds of a majority filter over edge neighbours remove specks and pinholes. |
+| Cut | Along mesh edges, as the cell split above: no new triangles, border vertices duplicated. Outlines are jagged at the triangle size, about 1 cm (`patch_iliopsoas_90mm.png`); cutting faces along the outline can come later. |
+| Full model | The same list. It shows what x-ray shows, in the normal view, where the deep muscle lies under the surface; where it is seen itself it keeps its own cell. |
+| Iliopsoas (measured) | Full model: 596 faces of its own are seen; patches add 94 faces at 40 mm (the groin, on sartorius, rectus femoris and internal oblique) and 640 at 90 mm (also the lower abdominal wall, external oblique 274; the 100 on the thoracolumbar fascia from behind are a pair the list leaves out). Lighter model: 194 faces at 40 mm, 840 at 90 mm. Proposed: 90 mm, the band from the lower abdomen to the inner thigh; 40 mm shows the groin only (`patch_iliopsoas_40mm.png`). |
+
+### 13.6 Skin weights
+
+| Topic | Design or outcome |
+|---|---|
+| Method | The full model's chain at the lighter vertices: the weight field sampled in the limb of the structure under each vertex (hands and feet in arm and leg), restricted to its `joints`, twist and in-between joints, `along` where the catalog gives it, evened out over the surface (4 rounds), hinges last, 4 influences. Copies at cell borders share them. |
+| Alternative (measured) | Taking the weights of the nearest 6 vertices of the same structure in the full model deformed the same, within 0.35 percentage points in the ten worst poses: the method is not where the difference to the full model lies. |
+| Deformation (measured) | Of 180 poses (rest, 7 example poses, the 172 sweeps), in the ten worst: at most 2.9 % of triangles distorted and 3.2 % flipped (pancake; reaching up with the shoulder blades raised), against the full model's soft tissue in the same two poses: 1.3 and 1.3 %, 1.7 and 2.2 %; front split 0.6 and 0.6 %, a fist 0.15 and 0.07 %. The rest follows the full model closely (`poses_lite.png`). |
+| Folds (found) | With the arms raised the surface creases at the armpit, the top of the shoulder and the neck, where the full model's separate muscles pass through each other. Rays from outside whose first hit is a back face: 0.04 % of 13.3 M rays over all 180 poses with the first prototype weights, at worst 0.5–0.7 % (arm raised 90° or 180°; 0.5–0.6 % with the field weights), against 0.003–0.36 % on the full model in the same poses. Drawn single-sided these would be holes; drawn double-sided they are folds in their own colour, and a closed surface drawn double-sided shows no hole in any pose. |
+| Open | Limits: the full model's pose limits (2 % distorted, 1.2 % flipped) count bones and hidden faces, which hardly deform; its soft tissue alone reaches 1.3 % flipped in `pancake`. The lighter model needs limits of its own, set from its first build with the owner, and must look clean in authored poses and clip frames. The prototype is at about twice the full model's soft-tissue values in the worst poses; the work: more evening out where trunk and limb are one piece (`joined`), a little more distance at the armpit. |
+
+### 13.7 Exports, checks, viewer
+
+| Topic | Design |
+|---|---|
+| Pipeline | A stage `pipeline/lite.py` after the model, cached in `build/lite.pkl`; `pipeline/patches.py` cuts patches into both models. `build.run` writes the three lighter files; the GLB writer gets 16-bit indices below 65,536 vertices and the double-sided material; the USD writer the `Body` prim and `doubleSided`. |
+| Sizes (measured) | The real exporters on the 40k prototype: GLB 2.52 MB, meshopt GLB 0.58 MB, USDZ 2.22 MB (limits 2.5, 0.6, 2.5); without the clips 1.92 and 0.49 MB. 16-bit indices save 0.24 MB of the GLB (estimate). At 38k triangles with the patch borders: about 2.3, 0.57 and 2.2 MB (estimate); if the meshopt file still exceeds its limit, fewer triangles come first. |
+| Existing checks, on the lighter model too | glTF validator; GLB structure; budgets (45k triangles, 1 draw call, 56 joints, 4 influences, the D5 sizes); `usdchecker --arkit`; OpenUSD, Blender, three.js (both GLBs) and RealityKit skinning (one part, joint order, the clip files played on it, `faceCulling`); deformation; limits hold; anchors and props (the full model's placement, the lighter surface against props and floor; the skin hand is fuller than the bony one); left/right symmetry; highlights visible. Not: structures stay apart and limbs out of the trunk, which need separate structures. |
+| New checks | Closed 2-manifold. See-through: rays from outside on an 8 mm grid from 14 directions, first hit a back face, in authored poses, clip frames and the range sweeps, on both models, with limits from their first build. Every cell and patch seen: each cell of the lighter model and each listed pair on each of its variants has faces seen in the rest pose or a shot, and pairs found but not listed are named. The lighter follows the full: each vertex's distance to the full model's surface, posed against rest. |
+| Viewer | A Full/Lite switch; Lite offers Solid only; `palette.ts` paints patches on both by the rule above, roles as before; the Debug state records the variant; lighter shots are added. Full-model shots change only where they colour a deep structure that has patches. |
+
+### 13.8 Work packages
+
+| Wave | Package | Goal | Owns | Needs | Verified by |
+|---|---|---|---|---|---|
+| 1 | L1 lighter mesh (Opus) | §13.4 and §13.6: surface, cells, split, shade, weights | `pipeline/lite.py`, `pipeline/geometry.py` (keep solids in `body.npz`), `pipeline/catalog.py` and `catalog/structures.yaml` (hand, foot, `variants`), `tests/test_lite.py` | this section | closed manifold, counts, deformation in authored poses and clips within the pose limits, see-through against the full model, renders |
+| 1 | P1 patches (Opus) | §13.5 on any surface with face cells; the first list | `pipeline/patches.py`, `catalog/patches.yaml`, `tests/test_patches.py` | this section | iliopsoas renders on the full model, cells in their ranges, every listed pair found, unlisted pairs named, full model unchanged elsewhere |
+| 1 | C1 contract (Sonnet) | §13.2: schema, metadata, the patch rule in both runtimes, integration notes | `schema/metadata.schema.json`, `pipeline/metadata.py`, `viewer/src/engine/palette.ts` and its test, `viewer/src/engine/meta.ts`, `tools/rkcheck/Sources/Palette.swift` and `Contract.swift`, `docs/INTEGRATION.md` | this section | rule tests (highlight, then roles, then covering), schema on a stub, `swift build` |
+| 2 | E1 exports and checks (Opus) | wire L1, P1, C1 into the build; files and checks of §13.7 | `pipeline/build.py`, `export_glb.py`, `export_usd.py`, `verify.py`, `fixtures.py`, `render.py`, `rig/shots.yaml`, `tools/rkcheck` except `Palette.swift` and `Contract.swift`, `tests/test_export.py`, `tests/test_verify.py` | L1, P1, C1 | `pipeline all --blender`, pytest, RealityKit check |
+| 3 | V1 viewer (Sonnet) | the switch, Solid only on Lite, patches on both | `viewer/src` except `engine/palette.ts` and `engine/meta.ts`, `tools/viewer-*.mjs` | C1, E1 | `pnpm check && pnpm test`, full shots unchanged except patched highlights, lighter shots |
+| 3 | D1 docs and release (Sonnet) | outcome section, CHANGELOG, README, minor version | `docs/DESIGN.md`, `CHANGELOG.md`, `README.md`, `VERSION` | E1 | the full verification of `CLAUDE.md` |
+
+Between the wave-1 packages: `lite.build()` returns a `model.Model` with one layer `body` and its instances with their face counts; `patches.apply(model, variant)` cuts the patches and returns them with their faces per variant; `metadata.build` takes both. Each package works against stubs of the others until E1 joins them.
+
+### 13.9 For the owner
+
+- The recipe: one closed surface instead of culled meshes with a core (§13.1); the creases between touching muscles become drawn lines, as on the full model.
+- Double-sided drawing of the lighter model, which turns creases in deep bends into folds instead of holes, and deformation limits of its own (§13.6).
+- The depth of the iliopsoas patch: 90 mm (groin and lower abdomen) or 40 mm (groin only).
+- The first patch list within the 50 free muscle cells (§13.3), and whether superficial bone keeps its bone colour on the lighter model.
+- Hands and feet as smooth forms like the head (the full model's are bone and tendon).
+- Patches change which faces carry a covering muscle's cell on the full model too: an app that highlights must adopt the patch rule with this release (§13.2).
