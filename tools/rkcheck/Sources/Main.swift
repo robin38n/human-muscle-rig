@@ -1,4 +1,4 @@
-// rkcheck <usdz> <metadata.json> <fixtures dir> <output dir>
+// rkcheck <usdz> <metadata.json> <fixtures dir> <output dir> [--lite]
 import Foundation
 import RealityKit
 
@@ -12,31 +12,48 @@ struct Report: Encodable {
     let ok: Bool
 }
 
+/// The lighter model's shots in shots.json (`lite`), beside the full model's.
+struct LiteShots: Decodable { let lite: [Shots.Shot]? }
+
 @main struct RKCheck {
     @MainActor static func main() {
         let args = CommandLine.arguments
-        guard args.count == 5 else {
-            print("usage: rkcheck <usdz> <metadata.json> <fixtures dir> <output dir>")
+        guard args.count == 5 || (args.count == 6 && args[5] == "--lite") else {
+            print("usage: rkcheck <usdz> <metadata.json> <fixtures dir> <output dir> [--lite]")
             exit(64)
         }
         do {
-            exit(try run(usdz: args[1], metadataPath: args[2], fixtures: args[3], out: args[4]) ? 0 : 1)
+            exit(try run(usdz: args[1], metadataPath: args[2], fixtures: args[3], out: args[4], lite: args.count == 6) ? 0 : 1)
         } catch {
             print("rkcheck failed: \(error)")
             exit(2)
         }
     }
 
-    @MainActor static func run(usdz: String, metadataPath: String, fixtures: String, out: String) throws -> Bool {
+    /// With `lite` the file is the lighter model (`variants.lite`): its one layer, its shots and its reference.
+    @MainActor static func run(usdz: String, metadataPath: String, fixtures: String, out: String, lite: Bool) throws -> Bool {
         let meta = try loadJSON(Metadata.self, metadataPath)
-        let shots = try loadJSON(Shots.self, fixtures + "/shots.json")
-        let reference = try loadJSON(Reference.self, fixtures + "/reference.json")
+        var shots = try loadJSON(Shots.self, fixtures + "/shots.json")
+        let reference = try loadJSON(Reference.self, fixtures + (lite ? "/reference-lite.json" : "/reference.json"))
+        var layers = meta.layers
+        var doubleSided = false
+        if lite {
+            guard let variant = meta.variants?.lite else { throw RKError("metadata has no variants.lite") }
+            // the one layer spans every cell; its colours come from the full model's layer ranges
+            layers = variant.layers.map {
+                Metadata.Layer(id: $0.id, index: $0.index, usdPrim: $0.usdPrim, defaultColor: meta.layers[0].defaultColor,
+                               cells: [0, meta.palette.cells - 1])
+            }
+            doubleSided = variant.doubleSided
+            shots = Shots(size: shots.size, highlightColor: shots.highlightColor, xrayOpacity: shots.xrayOpacity,
+                          shots: try loadJSON(LiteShots.self, fixtures + "/shots.json").lite ?? [])
+        }
         try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
 
         let scene = try FigureScene(usdz: usdz, meta: meta, size: shots.size)
         guard let model = scene.rig.model else { throw RKError("rig has no model") }
-        let mapping = Materials.mapLayers(meta, model: model)
-        let checker = Checker(scene: scene, meta: meta, reference: reference, mapping: mapping)
+        let mapping = Materials.mapLayers(layers, model: model)
+        let checker = Checker(scene: scene, meta: meta, reference: reference, mapping: mapping, layers: layers)
 
         // restPose must run before anything plays
         let restPose = checker.restPose()
@@ -50,7 +67,8 @@ struct Report: Encodable {
         var shotsOK = true
         var missingHighlight: [String] = []
         for shot in shots.shots {
-            let px = try render(shot, scene: scene, originals: originals, mapping: mapping, meta: meta, shots: shots)
+            let px = try render(shot, scene: scene, originals: originals, layers: layers, mapping: mapping, meta: meta,
+                                shots: shots, doubleSided: doubleSided)
             try scene.writePNG(px, to: "\(out)/\(shot.name).png")
             let cov = Checker.coverage(px)
             let red = Checker.highlightFraction(px)
@@ -68,7 +86,8 @@ struct Report: Encodable {
         // equipment: a shot with a setup covers more of the picture with it than without
         var bare: [String] = []
         for shot in shots.shots where shot.setup != nil {
-            let px = try render(shot, scene: scene, originals: originals, mapping: mapping, meta: meta, shots: shots, equipment: false)
+            let px = try render(shot, scene: scene, originals: originals, layers: layers, mapping: mapping, meta: meta,
+                                shots: shots, doubleSided: doubleSided, equipment: false)
             let with = shotInfos.first { $0.name == shot.name }?.coverage ?? 0
             if with < Checker.coverage(px) + 0.01 { bare.append(shot.name) }
         }
@@ -76,6 +95,11 @@ struct Report: Encodable {
         checks.append(.init(name: "11 shots with a setup show its props", ok: bare.isEmpty && equipped > 0,
                             detail: bare.isEmpty ? "\(equipped) shots cover more of the picture with their equipment"
                                 : "no props visible in: \(bare.joined(separator: ", "))"))
+        if lite {
+            let configured = try Materials.configure(originals: originals, layers: layers, mapping: mapping, meta: meta,
+                                                     shots: shots, shot: shots.shots[0], doubleSided: doubleSided)
+            checks.append(checker.faceCulling(originals: originals, configured: configured, doubleSided: doubleSided))
+        }
 
         let ok = checks.allSatisfy(\.ok)
         let os = ProcessInfo.processInfo.operatingSystemVersionString
@@ -88,11 +112,14 @@ struct Report: Encodable {
         return ok
     }
 
-    @MainActor static func render(_ shot: Shots.Shot, scene: FigureScene, originals: [any Material], mapping: LayerMapping,
-                                  meta: Metadata, shots: Shots, equipment: Bool = true) throws -> [UInt8] {
-        let materials = try Materials.configure(originals: originals, mapping: mapping, meta: meta, shots: shots, shot: shot)
+    @MainActor static func render(_ shot: Shots.Shot, scene: FigureScene, originals: [any Material], layers: [Metadata.Layer],
+                                  mapping: LayerMapping, meta: Metadata, shots: Shots, doubleSided: Bool,
+                                  equipment: Bool = true) throws -> [UInt8] {
+        let materials = try Materials.configure(originals: originals, layers: layers, mapping: mapping, meta: meta,
+                                                shots: shots, shot: shot, doubleSided: doubleSided)
         scene.rig.model?.materials = materials
-        scene.setVeil(try Materials.veil(originals: originals, mapping: mapping, meta: meta, shots: shots, shot: shot))
+        scene.setVeil(try Materials.veil(originals: originals, layers: layers, mapping: mapping, meta: meta, shots: shots,
+                                         shot: shot))
         scene.showSetup(equipment ? shot.setup : nil)
         scene.placeCamera(shot)
         if let name = shot.pose {

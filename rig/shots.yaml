@@ -8,6 +8,8 @@
 # highlight  groups and/or structure ids painted in the highlight colour.
 # mode       normal | xray (highlighted soft tissue solid, the rest translucent) | isolate (only highlighted
 #            soft tissue shown). In the normal view a highlighted muscle also lights the fascia it lies under.
+#            Patches follow the rule of docs/INTEGRATION.md: in the normal view those of a highlighted covering
+#            or deep structure light up, in isolate and x-ray those of a highlighted covering.
 #
 # A pose or clip that names a `setup` is shown with its equipment, solid in `prop_color` in every mode, and
 # the picture is framed round figure and equipment together.
@@ -88,3 +90,12 @@ shots:
   - {name: handstand_push_up_half_side, clip: handstand_push_up, time: 1.4, view: [75, 5], highlight: {groups: [triceps]}}
   - {name: handstand_push_up_bottom_side, clip: handstand_push_up, time: 2.55, view: [75, 5], highlight: {groups: [triceps]}}
   - {name: handstand_push_up_bottom_back_q, clip: handstand_push_up, time: 2.55, view: [120, 20], mode: xray, highlight: {groups: [triceps]}}
+
+# The lighter model (DESIGN §13): normal view only, framed round its own surface, placed as the full model.
+lite:
+  - {name: lite_rest_front, view: [0, 5]}
+  - {name: lite_rest_back, view: [180, 5]}
+  # only the patches show: the iliopsoas has no surface of its own here
+  - {name: lite_iliopsoas_front_q, view: [20, 8], highlight: {structures: [iliacus_r, iliacus_l, psoas_major_r, psoas_major_l]}}
+  - {name: lite_pancake_back_q, pose: pancake, view: [150, 30], highlight: {groups: [lower_back, hip_rotators]}}
+  - {name: lite_chin_up_hang_q, pose: chin_up_hang, view: [35, 8], highlight: {groups: [lats, forearm_flexors, shoulders]}}

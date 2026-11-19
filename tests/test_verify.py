@@ -3,7 +3,7 @@ import numpy as np
 from pipeline import anchors, export_glb, pose, props, verify
 from pipeline.anchors import Anchor
 from pipeline.props import Prop
-from tests.shapes import INFO, chain_skeleton, tiny_model
+from tests.shapes import INFO, box, chain_skeleton, tiny_model
 
 
 def test_highlight_fraction_counts_red_also_under_the_xray_veil():
@@ -207,3 +207,24 @@ def test_the_check_sees_a_single_vertex_in_a_prop(tmp_path, monkeypatch):
 def test_the_check_fails_a_looping_clip_that_ends_turned_where_it_began(tmp_path, monkeypatch):
     ok, detail = built(tmp_path, monkeypatch, last_turned=20.0)  # the root back at its place, the body turned
     assert not ok and "swing ends away from where it began by 24.6 mm (limit 1)" in detail
+
+
+def test_a_patch_on_the_left_must_mirror_its_twin_on_the_right():
+    from pipeline import meshops, model
+
+    V, F = box((-0.2, 0.0, -0.05), (-0.1, 0.3, 0.05))  # the right side lies at negative x
+    W, G = meshops.mirror_x(V, F)
+    cell = np.repeat([334, 335], 8).astype(np.uint16)
+    shade = np.ones(16, np.float32)
+    joints, weights = np.zeros((16, 4), np.uint16), np.tile(np.float32([1, 0, 0, 0]), (16, 1))
+
+    def figure(left):
+        P = np.concatenate([V, left]).astype(np.float32)
+        layer = model.Layer("body", P, P, model.uv_for(cell, shade), joints, weights,
+                            np.concatenate([F, G + 8]).astype(np.uint32), cell, shade)  # fmt: skip
+        return model.Model(chain_skeleton(), {"body": layer}, [])
+
+    listed = [{"cell": 334, "covering": "external_oblique_r"}, {"cell": 335, "covering": "external_oblique_l"}]
+    assert verify.check_symmetry(figure(W), listed) == (True, "max left/right difference 0.00e+00")
+    ok, detail = verify.check_symmetry(figure(W + [0.0, 0.01, 0.0]), listed)
+    assert not ok and detail == "max left/right difference 1.00e-02"

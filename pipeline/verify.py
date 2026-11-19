@@ -1,7 +1,8 @@
 """Checks on the built files in dist/. Each check returns (ok, detail); `run` prints a table and fails loudly.
 
 The skinning checks hold independent implementations (OpenUSD's UsdSkel, Blender's glTF importer,
-three.js, RealityKit) to the reference positions in build/verify/reference.json.
+three.js, RealityKit) to the reference positions in build/verify/reference.json. Most checks run on both
+models, the full one and the lighter one (`variant` "full" or "lite", DESIGN §13.7).
 """
 
 import json
@@ -12,18 +13,32 @@ import subprocess
 import numpy as np
 from PIL import Image
 
-from . import anchors, catalog, contact, pose, props
+from . import anchors, catalog, contact, export_glb, fixtures, metadata, pose, props, rays
 from .build import NAME
 from .paths import BUILD, DIST, ROOT
 
+FILES = {"full": {"glb": f"{NAME}.glb", "glbMeshopt": f"{NAME}.meshopt.glb", "usdz": f"{NAME}.usdz"},
+         "lite": metadata.lite_files(NAME)}  # fmt: skip
 # limits for a release build
 BUDGET = {"triangles": 180_000, "joints": 254, "influences": 4, "draw_calls": 4, "glb_mb": 16.0, "usdz_mb": 16.0}
+# the lighter model (DESIGN D5)
+LITE_BUDGET = {"triangles": 45_000, "joints": 76, "influences": 4, "draw_calls": 1,
+               "glb_mb": 2.5, "glb_meshopt_mb": 0.6, "usdz_mb": 2.5}  # fmt: skip
 STRETCH_LIMIT = (0.35, 2.8)  # a triangle whose area changes beyond this range counts as distorted
 # per frame: share of triangles that may be distorted or flipped, range of per-structure volume change
 LIMITS = {
     "clip": {"distorted": 0.015, "flipped": 0.008, "volume": (0.4, 2.6)},
     "pose": {"distorted": 0.02, "flipped": 0.012, "volume": (0.3, 2.6)},
 }
+# the lighter model, set with the owner from its first build (DESIGN §13.6): one surface stretches over armpit
+# and groin where the full model's muscles pass through each other; a cell is a patch of that surface, not a
+# closed solid, so there is no volume to keep
+LITE_LIMITS = {"clip": {"distorted": 0.025, "flipped": 0.012}, "pose": {"distorted": 0.035, "flipped": 0.02}}
+# share of the rays from outside that meet a face from behind first, in any authored pose or clip frame (§13.7)
+SEE_THROUGH = {"full": 0.0015, "lite": 0.004}
+# the lighter surface follows the full one: in any pose or clip frame at most FOLLOW_SHARE of its vertices move
+# more than FOLLOW metres towards or away from the full model's nearest vertex, against the rest pose
+FOLLOW, FOLLOW_SHARE = 0.01, 0.01  # from the first build: 0.7 % (t_pose), to be confirmed with the owner
 CROSSING = 0.002  # metres a structure may sink into its neighbour before it counts
 CONTACT_LIMITS = {"clip": 0.02, "pose": 0.035}  # share of the facing surface points that may cross in a frame
 # metres a limb may reach into the trunk in a pose or clip frame. Upper arm and thigh rest against the body and
@@ -34,6 +49,9 @@ LIMB_LIMITS = {"upper": 0.02, "lower": 0.01}
 # at the end of a joint's range: share of the triangles between it and the rest of the body that may be
 # distorted or flipped. An arm straight overhead reaches 13 % and 19 %.
 JOINT_LIMITS = {"distorted": 0.20, "flipped": 0.22}
+# the lighter model, from its first build with a quarter in hand (to be confirmed with the owner): with the arm
+# straight overhead the one surface stretches over the armpit, 29 % of the triangles round the shoulder distorted
+LITE_JOINT_LIMITS = {"distorted": 0.36, "flipped": 0.22}
 # metres, for the figure on its equipment and the floor: an anchor may be this far off its target (`miss`) and
 # the tissue round it this far from the prop it is held on (`gap`); the body may sink this deep into a prop
 # or the floor (`sunk`), deeper where it is held, because soft tissue gives way (`pressed`); a looping clip
@@ -87,8 +105,19 @@ def _metadata():
     return json.load(open(DIST / f"{NAME}.json", encoding="utf-8"))
 
 
-def _reference():
-    return json.load(open(BUILD / "verify" / "reference.json"))
+def _reference(variant="full"):
+    return json.load(open(fixtures.reference_path(variant)))
+
+
+def _variant(meta, variant):
+    """The metadata's entry of a variant: `files`, `layers` and, for the lighter one, `doubleSided`."""
+    return meta if variant == "full" else meta["variants"][variant]
+
+
+def expected_cells(meta, variant):
+    """Cells the variant's mesh carries: its structures' and its patches'."""
+    shown = {s["cell"] for s in meta["structures"] if variant in s.get("variants", ["full"])}
+    return shown | {p["cell"] for p in meta.get("patches", ()) if variant in p["variants"]}
 
 
 def setup_paths(kind):
@@ -96,28 +125,30 @@ def setup_paths(kind):
     return {name: DIST / setup["files"][kind] for name, setup in _metadata()["setups"].items()}
 
 
-def check_gltf_validator():
-    """The validator on the figure and on every setup file; the detail is the figure's line."""
-    paths = [DIST / f"{NAME}.glb", *setup_paths("glb").values()]
+def check_gltf_validator(variant="full"):
+    """The validator on the figure and, with the full model, on every setup file; the detail is the figure's line."""
+    paths = [DIST / FILES[variant]["glb"], *(setup_paths("glb").values() if variant == "full" else ())]
     results = [
         subprocess.run(["node", "tools/validate-gltf.mjs", str(path)], cwd=ROOT, capture_output=True, text=True)
         for path in paths
     ]
     bad = [str(p.relative_to(DIST)) for p, r in zip(paths, results) if r.returncode != 0]
     first = results[0].stdout.strip().splitlines()[0] if results[0].stdout else results[0].stderr.strip()
-    return not bad, f"{first}; {len(paths) - 1} setups" + (f"; failed: {', '.join(bad)}" if bad else "")
+    setups = f"; {len(paths) - 1} setups" if variant == "full" else ""
+    return not bad, f"{first}{setups}" + (f"; failed: {', '.join(bad)}" if bad else "")
 
 
-def check_glb_structure():
+def check_glb_structure(variant="full"):
     meta = _metadata()
-    gltf, accessor = read_glb(DIST / f"{NAME}.glb")
+    spec = _variant(meta, variant)
+    gltf, accessor = read_glb(DIST / FILES[variant]["glb"])
     problems = []
     primitives = gltf["meshes"][0]["primitives"]
     layers = [p["extras"]["layer"] for p in primitives]
-    if layers != [layer["id"] for layer in meta["layers"]]:
+    if layers != [layer["id"] for layer in spec["layers"]]:
         problems.append(f"primitive layers {layers} differ from the metadata")
     seen_cells, triangles = set(), 0
-    ranges = {layer["id"]: layer["cells"] for layer in meta["layers"]}
+    ranges = {layer["id"]: layer["cells"] for layer in meta["layers"]}  # the lighter model's one layer has all
     for primitive, layer in zip(primitives, layers):
         weights = accessor(primitive["attributes"]["WEIGHTS_0"])
         joints = accessor(primitive["attributes"]["JOINTS_0"])
@@ -129,8 +160,12 @@ def check_glb_structure():
             problems.append(f"{layer}: joint index out of range")
         if ((weights == 0) & (joints != 0)).any():
             problems.append(f"{layer}: unused influences must point at joint 0")
+        short = len(weights) < export_glb.SHORT_INDICES
+        index_type = gltf["accessors"][primitive["indices"]]["componentType"]
+        if index_type != (export_glb.USHORT if short else export_glb.UINT):
+            problems.append(f"{layer}: {'16' if short else '32'}-bit indices expected for {len(weights)} vertices")
         cells = np.unique(np.floor(uv[:, 0] * meta["palette"]["cells"]).astype(int))
-        lo, hi = ranges[layer]
+        lo, hi = ranges.get(layer, (0, meta["palette"]["cells"] - 1))
         if cells.min() < lo or cells.max() > hi:
             problems.append(f"{layer}: palette cells outside {lo}-{hi}")
         if (
@@ -139,7 +174,10 @@ def check_glb_structure():
         ):
             problems.append(f"{layer}: shade coordinate leaves the palette rows")
         seen_cells |= set(cells.tolist())
-    expected = {s["cell"] for s in meta["structures"]}
+    sided = {bool(material.get("doubleSided", False)) for material in gltf["materials"]}
+    if sided != {spec.get("doubleSided", False)}:
+        problems.append(f"materials double-sided {sorted(sided)}, the metadata says {spec.get('doubleSided', False)}")
+    expected = expected_cells(meta, variant)
     if seen_cells != expected:
         problems.append(
             f"cells in mesh but not metadata {sorted(seen_cells - expected)}, missing {sorted(expected - seen_cells)}"
@@ -156,30 +194,33 @@ def check_glb_structure():
     ) or f"{len(primitives)} primitives, {triangles} triangles, {len(expected)} cells"
 
 
-def check_budgets():
+def check_budgets(variant="full"):
     meta = _metadata()
-    gltf, accessor = read_glb(DIST / f"{NAME}.glb")
+    files, budget = FILES[variant], BUDGET if variant == "full" else LITE_BUDGET
+    gltf, accessor = read_glb(DIST / files["glb"])
     values = {
-        "triangles": sum(layer["triangles"] for layer in meta["layers"]),
+        "triangles": sum(layer["triangles"] for layer in _variant(meta, variant)["layers"]),
         "joints": len(meta["joints"]),
         "influences": 4,
         "draw_calls": len(gltf["meshes"][0]["primitives"]),
-        "glb_mb": (DIST / f"{NAME}.glb").stat().st_size / 1e6,
-        "usdz_mb": (DIST / f"{NAME}.usdz").stat().st_size / 1e6,
+        "glb_mb": (DIST / files["glb"]).stat().st_size / 1e6,
+        "glb_meshopt_mb": (DIST / files["glbMeshopt"]).stat().st_size / 1e6,
+        "usdz_mb": (DIST / files["usdz"]).stat().st_size / 1e6,
     }
-    over = [f"{k} {values[k]:.4g} > {BUDGET[k]}" for k in BUDGET if values[k] > BUDGET[k]]
-    return not over, "; ".join(over) or ", ".join(f"{k} {values[k]:.4g}/{BUDGET[k]}" for k in BUDGET)
+    over = [f"{k} {values[k]:.4g} > {budget[k]}" for k in budget if values[k] > budget[k]]
+    return not over, "; ".join(over) or ", ".join(f"{k} {values[k]:.4g}/{budget[k]}" for k in budget)
 
 
-def check_usd_checker():
+def check_usd_checker(variant="full"):
     tool = shutil.which("usdchecker")
     if not tool:
         return None, "usdchecker not installed (macOS only)"
-    paths = [DIST / f"{NAME}.usdz", *setup_paths("usdz").values()]
+    paths = [DIST / FILES[variant]["usdz"], *(setup_paths("usdz").values() if variant == "full" else ())]
     results = [subprocess.run([tool, "--arkit", str(path)], capture_output=True, text=True) for path in paths]
     bad = [str(p.relative_to(DIST)) for p, r in zip(paths, results) if r.returncode != 0 or "Success" not in r.stdout]
     last = (results[0].stdout + results[0].stderr).strip().splitlines()[-1]
-    return not bad, f"{last} {len(paths) - 1} setups" + (f"; failed: {', '.join(bad)}" if bad else "")
+    setups = f" {len(paths) - 1} setups" if variant == "full" else ""
+    return not bad, f"{last}{setups}" + (f"; failed: {', '.join(bad)}" if bad else "")
 
 
 def check_setup_files():
@@ -216,22 +257,26 @@ def check_setup_files():
     return not problems, "; ".join(problems) or f"{len(meta['setups'])} setups, each prop at its place in both files"
 
 
-def check_usd_skinning():
+def check_usd_skinning(variant="full"):
     """OpenUSD's own skinning of the USDZ must reproduce the reference positions."""
     from pxr import Usd, UsdGeom, UsdSkel
 
-    meta, ref = _metadata(), _reference()
-    stage = Usd.Stage.Open(str(DIST / f"{NAME}.usdz"))
+    meta, ref = _metadata(), _reference(variant)
+    spec = _variant(meta, variant)
+    stage = Usd.Stage.Open(str(DIST / FILES[variant]["usdz"]))
     paths = [j["path"] for j in meta["joints"]]
     skel_prim = stage.GetPrimAtPath("/Figure/Rig/Skel")
     if list(UsdSkel.Skeleton(skel_prim).GetJointsAttr().Get()) != paths:
         return False, "USD joints differ from the metadata"
+    layer_prim = {layer["id"]: layer["usdPrim"] for layer in spec["layers"]}
+    meshes = [UsdGeom.Mesh(stage.GetPrimAtPath(prim)) for prim in layer_prim.values()]
+    if not all(meshes) or {mesh.GetDoubleSidedAttr().Get() for mesh in meshes} != {spec.get("doubleSided", False)}:
+        return False, f"meshes {sorted(layer_prim.values())} missing or not double-sided as the metadata says"
     cache = UsdSkel.Cache()
     root = UsdSkel.Root(stage.GetPrimAtPath("/Figure/Rig"))
     cache.Populate(root, Usd.PrimDefaultPredicate)
     skel_query = cache.GetSkelQuery(UsdSkel.Skeleton(skel_prim))
     clips = {c["name"]: c for c in meta["clips"]}
-    layer_prim = {layer["id"]: layer["usdPrim"] for layer in meta["layers"]}
     worst = 0.0
     for sample in ref["vertexSamples"]:
         time = (clips[sample["clip"]]["usdStart"] + sample["time"]) * stage.GetTimeCodesPerSecond()
@@ -245,19 +290,19 @@ def check_usd_skinning():
     return worst <= ref["tolerance"], f"max deviation {worst * 1000:.4f} mm over {len(ref['vertexSamples'])} samples"
 
 
-def check_blender_import():
+def check_blender_import(variant="full"):
     """Blender's glTF importer must reproduce the reference positions when it plays the clips."""
     import bpy
 
     from . import blender_ops
 
-    ref = _reference()
+    ref = _reference(variant)
     blender_ops.reset_scene()
     bpy.context.scene.render.fps = pose.FPS
-    bpy.ops.import_scene.gltf(filepath=str(DIST / f"{NAME}.glb"))
+    bpy.ops.import_scene.gltf(filepath=str(DIST / FILES[variant]["glb"]))
     armature = next(o for o in bpy.context.scene.objects if o.type == "ARMATURE")
     mesh = next(o for o in bpy.context.scene.objects if o.type == "MESH")
-    gltf, accessor = read_glb(DIST / f"{NAME}.glb")
+    gltf, accessor = read_glb(DIST / FILES[variant]["glb"])
     offsets, total = {}, 0
     for primitive in gltf["meshes"][0]["primitives"]:
         offsets[primitive["extras"]["layer"]] = total
@@ -325,12 +370,13 @@ def deformation(m, q, around=None):
     return distorted / max(total, 1), flipped / max(total, 1), volume
 
 
-def check_deformation(m, clips, motion):
+def check_deformation(m, clips, motion, limits=LIMITS):
     """Triangle distortion, flips and per-structure volume change in sampled clip frames and in every pose.
 
     Linear blend skinning always folds a little tissue on the inside of a bend, so the limits are
     fractions of all triangles rather than zero; a weighting bug exceeds them by orders of magnitude.
-    The poses go to the end of the range of motion and get wider limits than the clips.
+    The poses go to the end of the range of motion and get wider limits than the clips. Limits without
+    `volume` (the lighter model's) leave the volume out.
     """
     cell_name = {i.cell: i.id for i in m.instances}
     frames = [
@@ -339,7 +385,7 @@ def check_deformation(m, clips, motion):
         for frame in range(0, len(clip["times"]), 6)
     ]
     frames += [("pose", f"pose {name}", motion.local(name)[0]) for name in motion.poses]
-    worst = {kind: {"distorted": (0.0, ""), "flipped": (0.0, ""), "volume": (1.0, "")} for kind in LIMITS}
+    worst = {kind: {"distorted": (0.0, ""), "flipped": (0.0, ""), "volume": (1.0, "")} for kind in limits}
     for kind, where, q in frames:
         distorted, flipped, volume = deformation(m, q)
         w = worst[kind]
@@ -349,19 +395,20 @@ def check_deformation(m, clips, motion):
             w["flipped"] = (flipped, where)
         cell = max(volume, key=lambda c: abs(np.log(max(volume[c], 1e-9))))
         if abs(np.log(max(volume[cell], 1e-9))) > abs(np.log(w["volume"][0])):
-            w["volume"] = (volume[cell], f"{cell_name[cell]} in {where}")
+            w["volume"] = (volume[cell], f"{cell_name.get(cell, f'cell {cell}')} in {where}")
     problems, details = [], []
-    for kind, limit in LIMITS.items():
+    for kind, limit in limits.items():
         w = worst[kind]
         if w["distorted"][0] > limit["distorted"]:
             problems.append(f"{kind}s: too many distorted triangles")
         if w["flipped"][0] > limit["flipped"]:
             problems.append(f"{kind}s: too many flipped triangles")
-        if not limit["volume"][0] <= w["volume"][0] <= limit["volume"][1]:
+        if "volume" in limit and not limit["volume"][0] <= w["volume"][0] <= limit["volume"][1]:
             problems.append(f"{kind}s: volume change out of range")
+        volume = f", worst volume x{w['volume'][0]:.2f} ({w['volume'][1]})" if "volume" in limit else ""
         details.append(
             f"{kind}s: distorted {w['distorted'][0]:.2%} ({w['distorted'][1]}), flipped {w['flipped'][0]:.2%} "
-            f"({w['flipped'][1]}), worst volume x{w['volume'][0]:.2f} ({w['volume'][1]})"
+            f"({w['flipped'][1]}){volume}"
         )
     return not problems, "; ".join(problems + details)
 
@@ -553,7 +600,7 @@ def outside_limits(motion, ranges):
     return outside
 
 
-def check_limits(m, motion):
+def check_limits(m, motion, joint_limits=JOINT_LIMITS):
     """Every pose stays inside the range of motion, and the tissue round each joint holds at both ends of it.
 
     A clip only ever passes through its key poses, so the keys count as poses here, public or not.
@@ -583,7 +630,7 @@ def check_limits(m, motion):
                     worst["distorted"] = (distorted, where)
                 if flipped > worst["flipped"][0]:
                     worst["flipped"] = (flipped, where)
-    broken = [key for key in worst if worst[key][0] > JOINT_LIMITS[key]]
+    broken = [key for key in worst if worst[key][0] > joint_limits[key]]
     detail = (
         f"{len(motion.poses)} poses, {len(used)} of them keys of clips; {sum(len(r) for r in ranges.values())} "
         f"rotations; round the joint at most {worst['distorted'][0]:.1%} "
@@ -658,17 +705,19 @@ def against_props(m, body, q, root, setup, held):
     return worst, beyond
 
 
-def check_anchors(m):
+def check_anchors(m, variant="full", shown=None):
     """Held anchors stay on their targets, and the body stays out of the equipment and the floor.
 
     Judged from what was written to dist/: every frame of the GLB's clips and every pose of the metadata,
-    against the holds, anchors and setups the metadata lists.
+    against the holds, anchors and setups the metadata lists. The anchors are those of `m`, the full model,
+    which places the figure; the surface against props and floor is that of `shown` (default `m`), whose GLB
+    of `variant` gives the clips.
     """
     meta = _metadata()
     sk = m.skeleton
     named = anchors.listed(sk, meta["anchors"])
     setups = props.load(meta["setups"])
-    body = Surface(m)
+    body = Surface(shown or m)
     worst = dict.fromkeys(HOLD_LIMITS, (0.0, ""))
     beyond, frames, with_holds = [], 0, 0
 
@@ -694,7 +743,7 @@ def check_anchors(m):
         targets = anchors.held({a: h for a, h in hold.items() if h["kind"] != anchors.PIN}, named)
         held = [(anchor, target, hold[anchor.name]["prop"]) for anchor, target in targets.items()]
         judge(f"pose {name}", q, np.array(entry["rootTranslation"]), entry.get("setup"), held)
-    baked = glb_clips(DIST / f"{NAME}.glb")
+    baked = glb_clips(DIST / FILES[variant]["glb"])
     for clip in meta["clips"]:
         rotations, root = baked[clip["name"]]
         held = anchors.held_frames(sk, m.layers, rotations, root, clip.get("holds", ()), named)
@@ -721,17 +770,20 @@ def check_anchors(m):
     return not problems, "; ".join(problems + [detail])
 
 
-def check_symmetry(m):
-    """Every left structure is the exact mirror image of its right twin: positions and weights."""
+def check_symmetry(m, patches=()):
+    """Every left structure is the exact mirror image of its right twin: positions and weights. So is every
+    patch (`patches` of the metadata) on a left structure."""
     worst = 0.0
+    twins = [(s.cell, s.id) for s in catalog.load() if s.paired]
+    twins += [(p["cell"], f"patch {p['cell']}") for p in patches if p["covering"].endswith("_r")]
     for layer in m.layers.values():
         cells = np.unique(layer.cell)
-        for s in catalog.load():
-            if not s.paired or s.cell not in cells:
+        for cell, what in twins:
+            if cell not in cells:
                 continue
-            right, left = layer.cell == s.cell, layer.cell == s.cell + 1
+            right, left = layer.cell == cell, layer.cell == cell + 1
             if right.sum() != left.sum():
-                return False, f"{s.id}: sides differ in vertex count"
+                return False, f"{what}: sides differ in vertex count"
             mirrored = layer.V[left] * np.array([-1, 1, 1], np.float32)
             worst = max(
                 worst,
@@ -747,12 +799,16 @@ def highlight_fraction(pixels):
     return float(((r > 90) & (r * 10 > g * 17) & (r * 10 > b * 17)).mean())
 
 
+LITE_SOURCES = (contact.SOURCES[0], ("lighter USDZ in RealityKit", BUILD / "verify" / "realitykit-lite"))
+
+
 def check_highlights():
-    """A shot that highlights something must show it, in every renderer and every mode."""
-    shots = json.load(open(BUILD / "verify" / "shots.json"))["shots"]
+    """A shot that highlights something must show it, in every renderer and every mode; the lighter model's shots
+    in Blender and RealityKit."""
+    spec = json.load(open(BUILD / "verify" / "shots.json"))
     seen, missing = 0, []
-    for title, folder in contact.SOURCES:
-        for shot in shots:
+    for sources, shots in ((contact.SOURCES, spec["shots"]), (LITE_SOURCES, spec.get("lite", ()))):
+        for (title, folder), shot in ((source, shot) for source in sources for shot in shots):
             path = folder / f"{shot['name']}.png"
             if not shot["highlightCells"] or not path.exists():
                 continue
@@ -764,6 +820,140 @@ def check_highlights():
     return not missing, f"missing in {', '.join(missing)}" if missing else f"shown in all {seen} highlighted renders"
 
 
+def closed_manifold(V, F):
+    """Problems that keep a mesh, its vertices merged by position, from being one closed 2-manifold turned
+    outwards, the welded vertex count and the volume."""
+    from scipy import sparse
+    from scipy.sparse import csgraph
+
+    from . import meshops
+
+    V, F = meshops.weld(np.asarray(V, np.float64), np.asarray(F, np.int64))
+    problems = []
+    boundary, non_manifold = meshops.edge_stats(F)
+    if boundary or non_manifold:
+        problems.append(f"{boundary} open and {non_manifold} non-manifold edges")
+    directed = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+    if len(np.unique(directed, axis=0)) < len(directed):
+        problems.append("faces turned against their neighbours")
+    # round every vertex its faces make one fan: the edges across from it join up into one ring
+    n, corner = len(V), F.ravel()
+    ends = np.concatenate([corner * n + np.roll(F, -1, axis=1).ravel(), corner * n + np.roll(F, -2, axis=1).ravel()])
+    nodes, index = np.unique(ends, return_inverse=True)
+    ring = sparse.coo_matrix((np.ones(len(corner)), (index[: len(corner)], index[len(corner) :])), (len(nodes),) * 2)
+    fans, used = csgraph.connected_components(ring, directed=False)[0], len(np.unique(F))
+    if fans != used:
+        problems.append(f"{fans - used} vertices where the faces meet in more than one fan")
+    if (pieces := len(np.unique(meshops.components(F, n)))) != 1:
+        problems.append(f"{pieces} separate pieces")
+    if (volume := meshops.volume(V, F)) <= 0:
+        problems.append("turned inwards")
+    return problems, n, volume
+
+
+def check_closed(m):
+    """The lighter model is one closed 2-manifold, its copies at cell and patch borders merged."""
+    V, _, _, F = rays.joined(m)
+    problems, n, volume = closed_manifold(V, F)
+    return not problems, "; ".join(problems) or (
+        f"{len(F)} triangles on {n} vertices merged by position: one closed surface, {volume * 1000:.1f} litres"
+    )
+
+
+def see_through_frames(release, motion):
+    """{kind: {name: local rotations}}: authored poses, every clip frame and the range sweeps."""
+    return {
+        "pose": {f"pose {name}": motion.local(name)[0] for name in motion.poses},
+        "clip frame": {f"{c['name']} frame {f}": q for c in release.clips for f, q in enumerate(c["rotations"])},
+        "range sweep": {f"sweep {name}": q for name, q in rays.sweeps(motion).items()},
+    }
+
+
+def check_see_through(counts, kinds, variant):
+    """Rays from outside on a grid of rays.STEP from 14 directions whose first face is met from behind (§13.7): at
+    most SEE_THROUGH[variant] of them in any authored pose or clip frame; the range sweeps are reported only.
+
+    counts: {frame: (met from behind, rays)}; kinds: {kind: [frame names]}.
+    """
+    limit, problems, parts = SEE_THROUGH[variant], [], []
+    for kind, names in kinds.items():
+        share = {name: counts[name][0] / max(counts[name][1], 1) for name in names}
+        worst = max(share, key=share.get)
+        total = sum(counts[name][0] for name in names) / max(sum(counts[name][1] for name in names), 1)
+        if kind != "range sweep" and share[worst] > limit:
+            problems.append(f"{worst}: {share[worst]:.3%} of the rays (limit {limit:.2%})")
+        parts.append(f"{len(names)} {kind}s at most {share[worst]:.3%} ({worst}), {total:.3%} of all rays")
+    return not problems, "; ".join(problems + parts) + " (sweeps not limited)"
+
+
+def check_seen(release, variant, motion, lattice, moving=None):
+    """Every cell of the lighter model and every listed patch of the variant has faces seen: met first from the
+    front by rays from 14 directions at rest, or along the view of a shot in its pose (all shots, both models'),
+    on a grid of rays.SEEN_STEP; or among `moving`, the faces the see-through rays met from the front in the
+    authored poses, clip frames and range sweeps ("never seen" is judged over the range of motion, §13).
+    The pairs the patch list leaves out are named, as a note."""
+    from . import patches
+
+    meta, shots = _metadata(), json.load(open(BUILD / "verify" / "shots.json"))
+    m = release.model(variant)
+    sk = m.skeleton
+    V, J, W, F = rays.joined(m)
+    cell = np.concatenate([layer.cell[layer.F[:, 0]] for layer in m.layers.values()]).astype(int)
+    seen = rays.seen(V, F)
+    shown = shots["shots"] + shots.get("lite", [])
+    for shot in shown:
+        q, root = fixtures.shot_pose(release.rigged, release.clips, motion, shot)
+        P = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
+        az, el = np.radians(shot["view"]["azimuth"]), np.radians(shot["view"]["elevation"])
+        seen |= rays.seen(P, F, [-np.array([np.sin(az) * np.cos(el), np.sin(el), np.cos(az) * np.cos(el)])])
+    listed = {p["cell"]: f"{p['covering']} over {'+'.join(p['deep'])}" for p in meta.get("patches", ())
+              if variant in p["variants"]}  # fmt: skip
+    wanted = set(listed) | (set(np.unique(cell).tolist()) if variant == "lite" else set())
+    name = {s["cell"]: s["id"] for s in meta["structures"]} | listed
+    shot_seen = set(np.unique(cell[seen]).tolist())
+    if moving is not None:
+        seen |= moving
+    unseen = [name.get(c, f"cell {c}") for c in sorted(wanted - set(np.unique(cell[seen]).tolist()))]
+    later = len(wanted - shot_seen) - len(unseen)
+    found = patches.unlisted(m, variant, lattice=lattice)
+    note = ", ".join(f"{p['covering'][:-2]} over {'+'.join(d[:-2] for d in p['deep'])} {p['faces']}"
+                     for p in found if p["covering"].endswith("_r"))  # fmt: skip
+    what = f"{len(wanted) - len(unseen)} of {len(wanted)} {'cells' if variant == 'lite' else 'listed patches'}"
+    detail = (f"{what} seen at rest or in {len(shown)} shots, {later} of them only in poses, clip frames or range "
+              f"sweeps; unlisted pairs, not drawn (right side): {note or 'none'}")  # fmt: skip
+    return not unseen, (f"never seen: {', '.join(unseen)}; " if unseen else "") + detail
+
+
+def check_follows(full, lite, clips, motion):
+    """The lighter surface follows the full model's: each lighter vertex keeps its distance from the nearest
+    vertex of the full model, posed as at rest (sampled clip frames and every pose)."""
+    from scipy.spatial import cKDTree
+
+    sk = full.skeleton
+    Vf, Jf, Wf, _ = rays.joined(full)
+    Vl, Jl, Wl, _ = rays.joined(lite)
+    cell = np.concatenate([layer.cell for layer in lite.layers.values()])
+    name = {i.cell: i.id for i in lite.instances}
+    rest = cKDTree(Vf).query(Vl)[0]
+    frames = [(f"{c['name']} frame {f}", c["rotations"][f]) for c in clips for f in range(0, len(c["times"]), 6)]
+    frames += [(f"pose {pose_name}", motion.local(pose_name)[0]) for pose_name in motion.poses]
+    share, most = (0.0, ""), (0.0, "")
+    for where, q in frames:
+        M = pose.skin_matrices(sk, pose.world_matrices(sk, q))
+        change = np.abs(cKDTree(pose.skin(Vf, Jf, Wf, M)).query(pose.skin(Vl, Jl, Wl, M))[0] - rest)
+        if (off := float((change > FOLLOW).mean())) > share[0]:
+            share = (off, where)
+        k = int(change.argmax())
+        if change[k] > most[0]:
+            most = (float(change[k]), f"{name.get(int(cell[k]), 'a patch')} in {where}")
+    ok = share[0] <= FOLLOW_SHARE
+    return ok, (
+        f"{len(frames)} poses and frames; at most {share[0]:.2%} of the vertices move over {FOLLOW * 1000:g} mm "
+        f"towards or away from the full model ({share[1]}; limit {FOLLOW_SHARE:.1%}), "
+        f"the most {most[0] * 1000:.1f} mm ({most[1]})"
+    )
+
+
 def check_external(name, path, summary):
     """Result of a runtime check that another tool wrote to build/verify/."""
     if not path.exists():
@@ -772,14 +962,53 @@ def check_external(name, path, summary):
     return bool(data.get("ok")), summary(data)
 
 
-def run(m=None, clips=None, log=print, blender=True):
-    from . import build, model
+def run(release=None, log=print, blender=True):
+    """Every check, on both models where it applies (DESIGN §13.7); `release` is build.Release."""
+    from functools import cache
 
-    if m is None:
-        m = model.build(lambda *_: None)
-    motion = pose.Motion.of(m)
-    if clips is None:
-        clips = build.sample_clips(m, motion)
+    from . import build, patches
+
+    release = release or build.models(lambda *_: None)
+    rigged, full, light, clips = release.rigged, release.full, release.lite, release.clips
+    motion = pose.Motion.of(rigged)
+    listed = _metadata().get("patches", ())
+
+    @cache
+    def lattice():
+        return patches.Lattice.load()
+
+    @cache
+    def rays_from_outside():
+        kinds = see_through_frames(release, motion)
+        frames = {name: q for group in kinds.values() for name, q in group.items()}
+        counts, seen = rays.measured({"full": full, "lite": light}, frames, log)
+        return counts, {kind: list(group) for kind, group in kinds.items()}, seen
+
+    def see_through(variant):
+        counts, kinds, _ = rays_from_outside()
+        return check_see_through(counts[variant], kinds, variant)
+
+    def seen(variant):
+        return check_seen(release, variant, motion, lattice(), rays_from_outside()[2][variant])
+
+    def blender_import(variant):
+        if not blender:
+            return None, "skipped: Blender checks run with --blender"
+        return check_blender_import(variant)
+
+    def web(file):
+        def deviation(d):
+            return f"max deviation {d['maxDeviation'] * 1000:.4f} mm"
+
+        return check_external("web", BUILD / "verify" / file, deviation)
+
+    def realitykit(folder):
+        def passed(d):
+            return f"{sum(c['ok'] for c in d['checks'])}/{len(d['checks'])} checks passed"
+
+        return check_external("rk", BUILD / "verify" / folder / "rkcheck.json", passed)
+
+    # deformation, contacts, limbs and limits on the rigged model: the patches change cells, not the surface
     checks = [
         ("glTF validator", check_gltf_validator),
         ("GLB structure", check_glb_structure),
@@ -787,48 +1016,43 @@ def run(m=None, clips=None, log=print, blender=True):
         ("usdchecker --arkit", check_usd_checker),
         ("OpenUSD skinning", check_usd_skinning),
         ("setup files", check_setup_files),
-        (
-            "Blender import skinning",
-            check_blender_import if blender else lambda: (None, "skipped: Blender checks run with --blender"),
-        ),
-        ("deformation", lambda: check_deformation(m, clips, motion)),
-        ("structures stay apart", lambda: check_contacts(m, clips, motion)),
-        ("limbs out of the trunk", lambda: check_limbs(m, clips, motion)),
-        ("limits hold", lambda: check_limits(m, motion)),
-        ("anchors and props", lambda: check_anchors(m)),
-        ("left/right symmetry", lambda: check_symmetry(m)),
+        ("Blender import skinning", lambda: blender_import("full")),
+        ("deformation", lambda: check_deformation(rigged, clips, motion)),
+        ("structures stay apart", lambda: check_contacts(rigged, clips, motion)),
+        ("limbs out of the trunk", lambda: check_limbs(rigged, clips, motion)),
+        ("limits hold", lambda: check_limits(rigged, motion)),
+        ("anchors and props", lambda: check_anchors(full)),
+        ("left/right symmetry", lambda: check_symmetry(full, listed)),
+        ("see-through", lambda: see_through("full")),
+        ("cells and patches seen", lambda: seen("full")),
+        ("glTF validator, lite", lambda: check_gltf_validator("lite")),
+        ("GLB structure, lite", lambda: check_glb_structure("lite")),
+        ("budgets, lite", lambda: check_budgets("lite")),
+        ("usdchecker --arkit, lite", lambda: check_usd_checker("lite")),
+        ("OpenUSD skinning, lite", lambda: check_usd_skinning("lite")),
+        ("Blender import skinning, lite", lambda: blender_import("lite")),
+        ("deformation, lite", lambda: check_deformation(light, clips, motion, LITE_LIMITS)),
+        ("limits hold, lite", lambda: check_limits(light, motion, LITE_JOINT_LIMITS)),
+        ("anchors and props, lite", lambda: check_anchors(full, "lite", light)),
+        ("left/right symmetry, lite", lambda: check_symmetry(light, listed)),
+        ("closed 2-manifold, lite", lambda: check_closed(light)),
+        ("see-through, lite", lambda: see_through("lite")),
+        ("cells and patches seen, lite", lambda: seen("lite")),
+        ("lite follows the full", lambda: check_follows(full, light, clips, motion)),
         ("highlights visible", check_highlights),
-        (
-            "three.js skinning",
-            lambda: check_external(
-                "web",
-                BUILD / "verify" / "web-skin-check.json",
-                lambda d: f"max deviation {d['maxDeviation'] * 1000:.4f} mm",
-            ),
-        ),
-        (
-            "three.js skinning, meshopt",
-            lambda: check_external(
-                "web",
-                BUILD / "verify" / "web-skin-check-meshopt.json",
-                lambda d: f"max deviation {d['maxDeviation'] * 1000:.4f} mm",
-            ),
-        ),
-        (
-            "RealityKit",
-            lambda: check_external(
-                "rk",
-                BUILD / "verify" / "realitykit" / "rkcheck.json",
-                lambda d: f"{sum(c['ok'] for c in d['checks'])}/{len(d['checks'])} checks passed",
-            ),
-        ),
+        ("three.js skinning", lambda: web("web-skin-check.json")),
+        ("three.js skinning, meshopt", lambda: web("web-skin-check-meshopt.json")),
+        ("three.js skinning, lite", lambda: web("web-skin-check-lite.json")),
+        ("three.js skinning, lite meshopt", lambda: web("web-skin-check-lite-meshopt.json")),
+        ("RealityKit", lambda: realitykit("realitykit")),
+        ("RealityKit, lite", lambda: realitykit("realitykit-lite")),
     ]
     results, failed = [], 0
     for name, check in checks:
         ok, detail = check()
         results.append({"name": name, "ok": ok, "detail": detail})
         failed += ok is False
-        log(f"{'PASS' if ok else 'SKIP' if ok is None else 'FAIL'}  {name:26s} {detail}")
+        log(f"{'PASS' if ok else 'SKIP' if ok is None else 'FAIL'}  {name:31s} {detail}")
     (BUILD / "verify").mkdir(parents=True, exist_ok=True)
     json.dump(results, open(BUILD / "verify" / "report.json", "w"), indent=1)
     if failed:

@@ -1,6 +1,7 @@
 """Write the model as USDZ for RealityKit and AR Quick Look, authored directly with OpenUSD.
 
-Layout: /Figure (Xform, default prim) > Rig (SkelRoot) > Skel (Skeleton) + one Mesh per layer.
+Layout: /Figure (Xform, default prim) > Rig (SkelRoot) > Skel (Skeleton) + one Mesh per layer (the lighter model:
+one, Body).
 RealityKit exposes one animation per file, so all clips sit on one timeline; the metadata lists
 each clip's time range for slicing. Frame 0 holds the rest pose.
 """
@@ -78,8 +79,9 @@ def _repack(source, target):
             dst.writestr(entry, src.read(name))
 
 
-def write(path, m, clips, info, rest_frame=True):
-    """Write a USDZ. With `rest_frame=False` the single clip starts at time 0 (clip-only files)."""
+def write(path, m, clips, info, rest_frame=True, double_sided=False):
+    """Write a USDZ. With `rest_frame=False` the single clip starts at time 0 (clip-only files); `double_sided`
+    marks the meshes double-sided (the lighter model)."""
     sk = m.skeleton
     work = tempfile.mkdtemp(prefix="usd-")
     try:
@@ -138,7 +140,7 @@ def write(path, m, clips, info, rest_frame=True):
             mesh.CreateNormalsAttr(_vec3(layer.N))
             mesh.SetNormalsInterpolation(UsdGeom.Tokens.vertex)
             mesh.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
-            mesh.CreateDoubleSidedAttr(False)
+            mesh.CreateDoubleSidedAttr(double_sided)
             mesh.CreateExtentAttr(_vec3(np.stack([layer.V.min(0), layer.V.max(0)])))
             st = layer.UV.astype(np.float32).copy()
             st[:, 1] = 1.0 - st[:, 1]  # USD texture coordinates start at the bottom, glTF's at the top

@@ -68,45 +68,70 @@ def highlight_cells(instances, highlight, mode):
     return sorted(cells)
 
 
-def shots(m, clips):
+def painted(cells, patches, cell_of, mode):
+    """`cells` and the patch cells that show them (docs/INTEGRATION.md "Patches"): in the normal view a patch shows
+    the highlight of its covering or a deep structure, in isolate and x-ray it copies its covering cell.
+
+    patches: [{cell, covering, deep}] of the metadata; cell_of: {structure id: cell}.
+    """
+    cells = set(cells)
+    out = set(cells)
+    for p in patches:
+        own = [p["covering"]] + (list(p["deep"]) if mode == "normal" else [])
+        if any(cell_of.get(sid) in cells for sid in own):
+            out.add(p["cell"])
+    return sorted(out)
+
+
+def shots(release):
+    """Every shot of rig/shots.yaml: `shots` on the full model, `lite` on the lighter one (normal view only)."""
+    m, clips = release.rigged, release.clips
     spec = yaml.safe_load(open(RIG / "shots.yaml", encoding="utf-8"))
     motion = pose.Motion.of(m)
     width, height = spec["size"]
-    out = []
-    for shot in spec["shots"]:
-        if shot.get("pose") and shot.get("clip"):
-            raise ValueError(f"shot {shot['name']}: give a pose or a clip, not both")
-        if shot.get("pose") and shot["pose"] not in motion.public:  # the other renderers take it from the metadata
-            raise ValueError(f"shot {shot['name']}: pose {shot['pose']} is not public")
-        cells = highlight_cells(m.instances, shot.get("highlight", {}), shot.get("mode", "normal"))
-        # every renderer frames the same box: centre and height of the posed figure and its equipment, orthographic
-        q, root = shot_pose(m, clips, motion, shot)
-        matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q, root))
-        P = np.concatenate(
-            [pose.skin(la.V.astype(np.float64), la.joints, la.weights, matrices) for la in m.layers.values()]
-        )
-        setup = shot_setup(clips, motion, shot)
-        lo, hi = extent(P, motion.setups.get(setup, {}))
-        span = max(hi[1] - lo[1], (hi[0] - lo[0]) * height / width, (hi[2] - lo[2]) * height / width)
-        out.append(
-            {
-                "name": shot["name"],
-                "pose": shot.get("pose"),
-                "clip": shot.get("clip"),
-                "time": shot.get("time", 0.0),
-                "view": {"azimuth": shot["view"][0], "elevation": shot["view"][1]},
-                "mode": shot.get("mode", "normal"),
-                "highlightCells": cells,
-                "frame": {"center": np.round((lo + hi) / 2, 5).tolist(), "height": round(float(span) * 1.08, 5)},
-                **({"setup": setup} if setup else {}),  # its props are in `setups` of the metadata
-            }
-        )
+    names = {i.id for i in m.instances}
+    instances = m.instances + [i for i in release.lite.instances if i.id not in names]  # hands and feet
+    out = {"shots": [], "lite": []}
+    for variant, shown in (("shots", m), ("lite", release.lite)):
+        for shot in spec.get(variant, ()):
+            if shot.get("pose") and shot.get("clip"):
+                raise ValueError(f"shot {shot['name']}: give a pose or a clip, not both")
+            if shot.get("pose") and shot["pose"] not in motion.public:  # the other renderers take it from the metadata
+                raise ValueError(f"shot {shot['name']}: pose {shot['pose']} is not public")
+            if variant == "lite" and shot.get("mode", "normal") != "normal":
+                raise ValueError(f"shot {shot['name']}: the lighter model has the normal view only")
+            out[variant].append(_shot(shot, shown, instances, m, clips, motion, width, height))
     return {
         "size": spec["size"],
         "highlightColor": spec["highlight_color"],
         "xrayOpacity": spec["xray_opacity"],
         "propColor": spec["prop_color"],
-        "shots": out,
+        **out,
+    }
+
+
+def _shot(shot, shown, instances, m, clips, motion, width, height):
+    """One shot of the model `shown`, placed as the rigged model `m` is."""
+    cells = highlight_cells(instances, shot.get("highlight", {}), shot.get("mode", "normal"))
+    # every renderer frames the same box: centre and height of the posed figure and its equipment, orthographic
+    q, root = shot_pose(m, clips, motion, shot)
+    matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q, root))
+    P = np.concatenate(
+        [pose.skin(la.V.astype(np.float64), la.joints, la.weights, matrices) for la in shown.layers.values()]
+    )
+    setup = shot_setup(clips, motion, shot)
+    lo, hi = extent(P, motion.setups.get(setup, {}))
+    span = max(hi[1] - lo[1], (hi[0] - lo[0]) * height / width, (hi[2] - lo[2]) * height / width)
+    return {
+        "name": shot["name"],
+        "pose": shot.get("pose"),
+        "clip": shot.get("clip"),
+        "time": shot.get("time", 0.0),
+        "view": {"azimuth": shot["view"][0], "elevation": shot["view"][1]},
+        "mode": shot.get("mode", "normal"),
+        "highlightCells": cells,
+        "frame": {"center": np.round((lo + hi) / 2, 5).tolist(), "height": round(float(span) * 1.08, 5)},
+        **({"setup": setup} if setup else {}),  # its props are in `setups` of the metadata
     }
 
 
@@ -227,9 +252,16 @@ def write_holds(path, m, motion, clips):
     path.write_text(json.dumps({"jointNames": m.skeleton.names, **entries, "surfaces": surfaces}) + "\n")
 
 
-def write(m, clips):
+def reference_path(variant):
+    """The skinning reference of a variant's files."""
+    return BUILD / "verify" / ("reference.json" if variant == "full" else f"reference-{variant}.json")
+
+
+def write(release):
+    """The shots and both models' skinning references (build.Release) into build/verify/."""
     out = BUILD / "verify"
     out.mkdir(parents=True, exist_ok=True)
-    json.dump(shots(m, clips), open(out / "shots.json", "w"), indent=1)
-    json.dump(reference(m, clips), open(out / "reference.json", "w"))
+    json.dump(shots(release), open(out / "shots.json", "w"), indent=1)
+    for variant in ("full", "lite"):
+        json.dump(reference(release.model(variant), release.clips), open(reference_path(variant), "w"))
     return out

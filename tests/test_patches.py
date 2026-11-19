@@ -132,6 +132,21 @@ def test_bone_between_them_blocks_the_patch_and_too_little_depth_does_not_reach(
     assert [p["faces"] for p in patches.apply(m, "lite", [entry(["deep"], [("cover", 334)])], lattice)] == [0, 0]
 
 
+def test_a_model_without_the_deep_structure_or_the_bone_gets_the_same_patches_and_the_bone_still_blocks():
+    # the lighter model has no instance of what lies beneath its surface
+    def without(m):
+        m.instances = [i for i in m.instances if i.structure.id not in ("deep", "bone")]
+        return m
+
+    m, lattice = scene()
+    found = patches.apply(without(m), "lite", [entry(["deep"], [("cover", 334)])], lattice, STRUCTURES)
+    assert [(p["deep"], p["faces"]) for p in found] == [(["deep_r"], 64), (["deep_l"], 64)]
+    m, lattice = scene()
+    fill(lattice, ((-0.08, 0.03, -0.0025), (-0.06, 0.07, 0.0)), 5)
+    found = patches.apply(without(m), "lite", [entry(["deep"], [("cover", 334)])], lattice, STRUCTURES)
+    assert [p["faces"] for p in found] == [0, 0]
+
+
 def test_the_full_model_counts_only_faces_on_the_outside_of_the_solid():
     m, lattice = scene("muscles")
     fill(lattice, ((-0.13, -0.03, 0.02), (-0.01, 0.13, 0.025)), 2)  # 5 mm of other tissue over the slab

@@ -1,12 +1,14 @@
 """Build the release files into dist/."""
 
+import copy
 import hashlib
 import shutil
 import subprocess
+from dataclasses import dataclass
 
 import numpy as np
 
-from . import anchors, export_glb, export_usd, fixtures, metadata, model, pose, props, stretch
+from . import anchors, export_glb, export_usd, fixtures, lite, metadata, model, patches, pose, props, stretch
 from .paths import DIST, ROOT
 
 NAME = "human-muscle-rig"
@@ -106,20 +108,59 @@ def clip_file(name):
     return f"clips/{name}.usdz"
 
 
+@dataclass
+class Release:
+    """The models of a build and what was worked out on them."""
+
+    rigged: model.Model  # as model.build makes it: placement, stretch paths and metadata are worked out on it
+    full: model.Model  # the same with the patches cut in, as written to the files
+    lite: model.Model  # the lighter model with its patches
+    clips: list  # sample_clips on the rigged model
+    patches: dict  # per variant: [{cell, covering, deep, variants, faces}] as patches.apply returns them
+
+    def model(self, variant):
+        return self.full if variant == "full" else self.lite
+
+
+def models(log=print):
+    """Both models with their patches cut in, and the clips, without writing files."""
+    rigged = model.build(log)
+    clips = sample_clips(rigged, pose.Motion.of(rigged))
+    # the copies at patch borders would join the every-third-vertex sample of the floor rule and the structures'
+    # contacts with the bones, so placement and stretch paths stay on the rigged model
+    full, light = copy.deepcopy(rigged), lite.build(log)
+    entries, lattice = patches.load(), patches.Lattice.load()
+    found = {variant: patches.apply(m, variant, entries, lattice) for variant, m in (("full", full), ("lite", light))}
+    for variant, listed in found.items():
+        log(f"patches on the {variant} model: {len(listed)} cells, {sum(p['faces'] for p in listed)} faces")
+    return Release(rigged, full, light, clips, found)
+
+
+def listed_patches(found):
+    """The patches of both variants for the metadata, in the order of the patch list."""
+    by_cell = {p["cell"]: p for listed in found.values() for p in listed}
+    order = [c.cell + side for entry in patches.load() for c in entry.covering for side in (0, 1)]
+    return [by_cell[cell] for cell in order if cell in by_cell]
+
+
 def run(log=print):
-    m = model.build(log)
+    release = models(log)
+    m, light, clips = release.rigged, release.lite, release.clips
     motion = pose.Motion.of(m)
-    clips = sample_clips(m, motion)
     meta = info()
+    lighter = metadata.lite_files(NAME)
     DIST.mkdir(exist_ok=True)
-    glb_bytes = export_glb.write(DIST / meta["files"]["glb"], m, clips, meta)
-    usdz_bytes, starts = export_usd.write(str(DIST / meta["files"]["usdz"]), m, clips, meta)
+    glb_bytes = export_glb.write(DIST / meta["files"]["glb"], release.full, clips, meta)
+    usdz_bytes, starts = export_usd.write(str(DIST / meta["files"]["usdz"]), release.full, clips, meta)
     compress(DIST / meta["files"]["glb"], DIST / meta["files"]["glbMeshopt"])
+    lite_glb = export_glb.write(DIST / lighter["glb"], light, clips, meta, double_sided=True)
+    lite_usdz, _ = export_usd.write(str(DIST / lighter["usdz"]), light, clips, meta, double_sided=True)
+    compress(DIST / lighter["glb"], DIST / lighter["glbMeshopt"])
     write_clip_files(m, clips, meta)
     write_setup_files(motion, meta)
     (DIST / meta["files"]["palette"]).write_bytes(export_glb.palette_png(model.palette_image()))
     attached = stretch.describe(m.skeleton, stretch.attachments(m))
-    data = metadata.build(m, clips, starts, meta, motion, attached)
+    data = metadata.build(m, clips, starts, meta, motion, attached, lite=light, patches=listed_patches(release.patches))
     metadata.write(DIST / f"{NAME}.json", data)
     shutil.copy(ROOT / "NOTICE.md", DIST / "NOTICE.md")
     names = sorted(str(p.relative_to(DIST)) for p in DIST.rglob("*") if p.is_file() and p.name != "SHA256SUMS")
@@ -128,7 +169,10 @@ def run(log=print):
     log(f"{m.triangles} triangles, {len(m.skeleton.names)} joints, {len(m.instances)} structures, {len(clips)} clips")
     small = (DIST / meta["files"]["glbMeshopt"]).stat().st_size
     log(f"glb {glb_bytes / 1e6:.2f} MB, meshopt glb {small / 1e6:.2f} MB, usdz {usdz_bytes / 1e6:.2f} MB")
-    out = fixtures.write(m, clips)
+    small = (DIST / lighter["glbMeshopt"]).stat().st_size
+    log(f"lighter model: {light.triangles} triangles; glb {lite_glb / 1e6:.2f} MB, meshopt glb {small / 1e6:.2f} MB, "
+        f"usdz {lite_usdz / 1e6:.2f} MB")  # fmt: skip
+    out = fixtures.write(release)
     stretch.write_fixture(out / "stretch.json", m.skeleton, stretch.listed(m.skeleton, data["structures"]), motion)
     fixtures.write_holds(out / "holds.json", m, motion, clips)
-    return m
+    return release

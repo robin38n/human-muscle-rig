@@ -1,10 +1,11 @@
+import dataclasses
 import struct
 import zipfile
 
 import numpy as np
 from pxr import Usd, UsdGeom, UsdSkel
 
-from pipeline import export_glb, export_usd, props, verify
+from pipeline import export_glb, export_usd, model, props, verify
 from tests.shapes import INFO, tiny_clip, tiny_model
 
 
@@ -29,6 +30,35 @@ def test_glb_round_trip(tmp_path):
     # every joint is keyed, plus the root translation
     assert len(animation["channels"]) == len(m.skeleton.names) + 1
     assert "BodyParts3D" in gltf["asset"]["extras"]["attribution"]
+
+
+def test_glb_takes_16_bit_indices_below_65536_vertices_and_marks_the_lighter_model_double_sided(tmp_path, monkeypatch):
+    m = tiny_model()
+    export_glb.write(tmp_path / "short.glb", m, [], INFO, double_sided=True)
+    gltf, accessor = verify.read_glb(tmp_path / "short.glb")
+    indices = gltf["meshes"][0]["primitives"][0]["indices"]
+    assert gltf["accessors"][indices]["componentType"] == export_glb.USHORT
+    assert (accessor(indices).reshape(-1, 3) == m.layers["muscles"].F).all()
+    assert gltf["materials"][0]["doubleSided"] is True
+    monkeypatch.setattr(export_glb, "SHORT_INDICES", len(m.layers["muscles"].V))  # one vertex too many
+    export_glb.write(tmp_path / "long.glb", m, [], INFO)
+    gltf, accessor = verify.read_glb(tmp_path / "long.glb")
+    indices = gltf["meshes"][0]["primitives"][0]["indices"]
+    assert gltf["accessors"][indices]["componentType"] == export_glb.UINT and "doubleSided" not in gltf["materials"][0]
+    assert (accessor(indices).reshape(-1, 3) == m.layers["muscles"].F).all()
+
+
+def test_the_lighter_models_usdz_has_one_double_sided_body(tmp_path):
+    m = tiny_model()
+    lite = model.Model(m.skeleton, {"body": dataclasses.replace(m.layers["muscles"], name="body")}, [])
+    export_usd.write(str(tmp_path / "lite.usdz"), lite, [tiny_clip(lite)], INFO, double_sided=True)
+    stage = Usd.Stage.Open(str(tmp_path / "lite.usdz"))
+    meshes = [p for p in stage.Traverse() if p.IsA(UsdGeom.Mesh)]
+    assert [str(p.GetPath()) for p in meshes] == ["/Figure/Rig/Body"]
+    assert UsdGeom.Mesh(meshes[0]).GetDoubleSidedAttr().Get() is True
+    export_usd.write(str(tmp_path / "full.usdz"), m, [], INFO)
+    stage = Usd.Stage.Open(str(tmp_path / "full.usdz"))
+    assert UsdGeom.Mesh(stage.GetPrimAtPath("/Figure/Rig/Muscles")).GetDoubleSidedAttr().Get() is False
 
 
 def test_glb_is_reproducible(tmp_path):

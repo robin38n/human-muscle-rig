@@ -16,7 +16,8 @@ from . import model as model_module
 FLOAT, UBYTE, USHORT, UINT = 5126, 5121, 5123, 5125
 ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER = 34962, 34963
 LINEAR, CLAMP = 9729, 33071
-LAYER_PRIM = {"muscles": "Muscles", "bones": "Bones", "connective": "Connective", "shell": "Shell"}
+LAYER_PRIM = {"muscles": "Muscles", "bones": "Bones", "connective": "Connective", "shell": "Shell", "body": "Body"}
+SHORT_INDICES = 65_536  # a primitive with fewer vertices takes 16-bit indices (65,535 itself is primitive restart)
 
 
 class _Buffer:
@@ -59,10 +60,11 @@ def palette_png(image):
     return out.getvalue()
 
 
-def write(path, m, clips, info):
+def write(path, m, clips, info, double_sided=False):
     """Write the GLB.
 
     clips: [{"name", "times", "rotations" (F, J, 4), "root_translation" (F, 3)}]; info: asset metadata.
+    `double_sided` marks the materials double-sided (the lighter model).
     """
     sk = m.skeleton
     buf = _Buffer()
@@ -91,10 +93,12 @@ def write(path, m, clips, info):
             ),
             "WEIGHTS_0": buf.accessor(layer.weights.astype("<f4"), FLOAT, "VEC4", ARRAY_BUFFER),
         }
+        short = len(layer.V) < SHORT_INDICES
+        indices = layer.F.astype("<u2" if short else "<u4").reshape(-1)
         primitives.append(
             {
                 "attributes": attributes,
-                "indices": buf.accessor(layer.F.astype("<u4").reshape(-1), UINT, "SCALAR", ELEMENT_ARRAY_BUFFER),
+                "indices": buf.accessor(indices, USHORT if short else UINT, "SCALAR", ELEMENT_ARRAY_BUFFER),
                 "material": len(materials),
                 "extras": {"layer": name},
             }
@@ -107,6 +111,7 @@ def write(path, m, clips, info):
                     "metallicFactor": 0.0,
                     "roughnessFactor": 0.8,
                 },
+                **({"doubleSided": True} if double_sided else {}),
             }
         )
 

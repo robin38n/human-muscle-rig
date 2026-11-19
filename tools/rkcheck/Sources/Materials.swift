@@ -12,21 +12,21 @@ struct LayerMapping {
 
 @MainActor enum Materials {
     /// The part id equals the USD mesh prim name (last component of `layer.usdPrim`); fall back to `layer.index`.
-    static func mapLayers(_ meta: Metadata, model: ModelComponent) -> LayerMapping {
+    static func mapLayers(_ layers: [Metadata.Layer], model: ModelComponent) -> LayerMapping {
         var byPartId: [String: Int] = [:]
         for m in model.mesh.contents.models { for p in m.parts { byPartId[p.id] = p.materialIndex } }
         var result: [String: Int] = [:]
-        for layer in meta.layers {
+        for layer in layers {
             let prim = String(layer.usdPrim.split(separator: "/").last ?? "")
             if let i = byPartId[prim] { result[layer.id] = i }
         }
-        if result.count == meta.layers.count {
-            let agrees = meta.layers.allSatisfy { result[$0.id] == $0.index }
+        if result.count == layers.count {
+            let agrees = layers.allSatisfy { result[$0.id] == $0.index }
             return LayerMapping(materialIndexOfLayer: result,
                                 method: "part id == last component of layer.usdPrim -> part.materialIndex; "
                                     + (agrees ? "agrees with layers[i].index order" : "DIFFERS from layers[i].index order"))
         }
-        return LayerMapping(materialIndexOfLayer: Dictionary(uniqueKeysWithValues: meta.layers.map { ($0.id, $0.index) }),
+        return LayerMapping(materialIndexOfLayer: Dictionary(uniqueKeysWithValues: layers.map { ($0.id, $0.index) }),
                             method: "fallback: layers[i].index (part ids did not match usdPrim names)")
     }
 
@@ -47,14 +47,15 @@ struct LayerMapping {
 
     /// Builds the material list for one shot from the file's original materials.
     ///
-    /// normal: everything opaque. isolate and xray: soft layers draw only the highlighted cells (cutout).
-    /// xray adds the veil, see `veil`.
-    static func configure(originals: [any Material], mapping: LayerMapping, meta: Metadata, shots: Shots,
-                          shot: Shots.Shot) throws -> [any Material] {
+    /// normal: everything opaque. isolate and xray: soft layers draw only the highlighted cells (cutout), and the
+    /// patch cells of highlighted coverings. xray adds the veil, see `veil`. With `doubleSided` (the lighter model)
+    /// no face is culled, as an app that replaces its material does (docs/INTEGRATION.md).
+    static func configure(originals: [any Material], layers: [Metadata.Layer], mapping: LayerMapping, meta: Metadata,
+                          shots: Shots, shot: Shots.Shot, doubleSided: Bool = false) throws -> [any Material] {
         let highlight = Set(shot.highlightCells)
         let solidOnly = shot.mode != "normal"
         var out = originals
-        for layer in meta.layers {
+        for layer in layers {
             guard let i = mapping.materialIndexOfLayer[layer.id], var m = originals[i] as? PhysicallyBasedMaterial else {
                 throw RKError("material for layer \(layer.id) is not a PhysicallyBasedMaterial")
             }
@@ -63,11 +64,12 @@ struct LayerMapping {
             m.baseColor = .init(tint: .white, texture: .init(try texture(image), sampler: sampler))
             m.blending = .opaque
             m.opacityThreshold = nil
+            if doubleSided { m.faceCulling = .none }
             if solidOnly && layer.id != "bones" {
                 // Cutout needs a separate opacity texture: alpha in the base colour texture is ignored for
                 // the threshold test (everything gets discarded), and using the colour palette as opacity
                 // reads its colour, not its alpha. A raw white/black mask plus opacityThreshold works.
-                let hidden = Set(layer.cells[0]...layer.cells[1]).subtracting(highlight)
+                let hidden = Set(layer.cells[0]...layer.cells[1]).subtracting(PaletteBuilder.withPatches(meta, highlight))
                 let mask = try maskTexture(PaletteBuilder.mask(meta, black: hidden))
                 m.blending = .transparent(opacity: .init(scale: 1.0, texture: mask))
                 m.opacityThreshold = 0.5
@@ -78,17 +80,18 @@ struct LayerMapping {
     }
 
     /// Materials of the x-ray veil: a second instance of the figure that draws the soft layers translucent,
-    /// except the highlighted cells, which the main instance shows solid. Nil outside x-ray.
+    /// except the highlighted cells (and the patches of highlighted coverings), which the main instance shows
+    /// solid. Nil outside x-ray.
     ///
     /// One instance cannot do both: a blended material does not sort its own triangles, so a solid
     /// structure inside a translucent layer of the same material mostly disappears.
-    static func veil(originals: [any Material], mapping: LayerMapping, meta: Metadata, shots: Shots,
-                     shot: Shots.Shot) throws -> [any Material]? {
+    static func veil(originals: [any Material], layers: [Metadata.Layer], mapping: LayerMapping, meta: Metadata,
+                     shots: Shots, shot: Shots.Shot) throws -> [any Material]? {
         guard shot.mode == "xray" else { return nil }
-        let highlight = Set(shot.highlightCells)
+        let solid = PaletteBuilder.withPatches(meta, Set(shot.highlightCells))
         let image = PaletteBuilder.image(meta, highlight: [], highlightColor: shots.highlightColor)
         var out = originals
-        for layer in meta.layers {
+        for layer in layers {
             guard let i = mapping.materialIndexOfLayer[layer.id], var m = originals[i] as? PhysicallyBasedMaterial else {
                 throw RKError("material for layer \(layer.id) is not a PhysicallyBasedMaterial")
             }
@@ -97,7 +100,7 @@ struct LayerMapping {
                 m.blending = .transparent(opacity: .init(scale: 0))
                 m.opacityThreshold = 0.5  // discards the whole layer
             } else {
-                let mask = try maskTexture(PaletteBuilder.mask(meta, black: highlight))
+                let mask = try maskTexture(PaletteBuilder.mask(meta, black: solid))
                 m.blending = .transparent(opacity: .init(scale: shots.xrayOpacity, texture: mask))
                 m.opacityThreshold = nil
             }

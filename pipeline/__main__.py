@@ -64,16 +64,16 @@ def _run(args):
 
         verify.run(blender=args.blender)
     elif args.stage == "all":
-        from . import build, contact, geometry, pose, render, runtime, verify
+        from . import build, contact, geometry, render, runtime, verify
 
         if not args.keep_geometry:
             geometry.run()
-        m = build.run()
-        render.run(m=m, draw=args.blender)  # Blender checks only now and then, and before work is done
+        release = build.run()
+        render.run(release=release, draw=args.blender)  # Blender checks only now and then, and before work is done
         runtime.web()
         runtime.realitykit()
         contact.run()
-        verify.run(m, build.sample_clips(m, pose.Motion.of(m)), blender=args.blender)
+        verify.run(release, blender=args.blender)
 
 
 if __name__ == "__main__":

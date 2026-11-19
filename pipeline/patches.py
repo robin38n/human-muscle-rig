@@ -235,11 +235,19 @@ def _near(lattice, exterior, points, distance=OUTSIDE):
     return near
 
 
-def _classify(model_, variant, entries, lattice):
+def _structures(model_, structures=None):
+    """Structures by id: the model's and the catalog's (default) or `structures`. On the lighter model the deep
+    structures and the bones beneath its surface have no instance, but sides and the bones that stop a ray do."""
+    out = {s.id: s for s in (catalog.load() if structures is None else structures)}
+    out.update({i.structure.id: i.structure for i in model_.instances})
+    return out
+
+
+def _classify(model_, variant, entries, lattice, structures=None):
     """Per layer: the entry each face shows (-1 none), its owner side, and the unlisted pairs' face counts."""
     owners = _owners(model_, entries)
     entries = [e for e in entries if variant in e.variants]
-    by_id = {i.structure.id: i.structure for i in model_.instances}
+    by_id = _structures(model_, structures)
     number = {sid: k for k, sid in enumerate(lattice.ids, start=1)}
     bone = np.zeros(len(lattice.ids) + 1, bool)
     for sid, k in number.items():
@@ -295,17 +303,18 @@ def _ids(sids, side, by_id):
     return [f"{s}_{side}" if by_id[s].paired else s for s in sids]
 
 
-def apply(model_, variant, entries=None, lattice=None):
+def apply(model_, variant, entries=None, lattice=None, structures=None):
     """Cut the patch cells into `model_` in place. Returns every listed pair of this variant with its face count:
     [{cell, covering, deep, variants, faces}], ids with their side, in the order of the patch list.
 
     On the "full" variant only faces within OUTSIDE of the free space around the body count (its separate
-    structures lie inside one another); on the lighter one, a closed surface, every face does.
+    structures lie inside one another); on the lighter one, a closed surface, every face does. `structures`
+    (default: the catalog) name the structures the model has no instance of.
     """
     entries = load() if entries is None else entries
     lattice = Lattice.load() if lattice is None else lattice
-    entries, classes, _ = _classify(model_, variant, entries, lattice)
-    by_id = {i.structure.id: i.structure for i in model_.instances}
+    entries, classes, _ = _classify(model_, variant, entries, lattice, structures)
+    by_id = _structures(model_, structures)
     patches, faces = [], {}
     for k, entry in enumerate(entries):
         for c in entry.covering:
@@ -327,12 +336,12 @@ def apply(model_, variant, entries=None, lattice=None):
     return patches
 
 
-def unlisted(model_, variant, entries=None, lattice=None, min_faces=MIN_FACES):
+def unlisted(model_, variant, entries=None, lattice=None, min_faces=MIN_FACES, structures=None):
     """Pairs the rays find but the patch list leaves out, not drawn: [{covering, deep, faces}], largest first."""
     entries = load() if entries is None else entries
     lattice = Lattice.load() if lattice is None else lattice
-    entries, _, found = _classify(model_, variant, entries, lattice)
-    by_id = {i.structure.id: i.structure for i in model_.instances}
+    entries, _, found = _classify(model_, variant, entries, lattice, structures)
+    by_id = _structures(model_, structures)
     out = [
         {"covering": _ids([s], side, by_id)[0], "deep": _ids(entries[k].deep, side, by_id), "faces": n}
         for (k, s, side), n in found.items()
