@@ -13,10 +13,11 @@ The poses and clips in the files are examples of what the rig can do. An app mak
 | `human-muscle-rig.glb` | Master glTF: float32, no extensions. Loads everywhere. |
 | `human-muscle-rig.meshopt.glb` | Same model, quantised and meshopt-compressed (needs `EXT_meshopt_compression` and `KHR_mesh_quantization`). Web and Android. |
 | `human-muscle-rig.usdz` | RealityKit and AR Quick Look. All clips on one timeline. |
-| `clips/<clip>.usdz` | One example clip each (skeleton, animation, one invisible triangle). Play it on the main figure. |
+| `human-muscle-rig.lite.glb`, `.lite.meshopt.glb`, `.lite.usdz` | The lighter model in the same three formats: one closed surface in one part, normal view only. See The lighter model and patches. |
+| `clips/<clip>.usdz` | One example clip each (skeleton, animation, one invisible triangle). Play it on the main figure, full or lighter. |
 | `setups/<setup>.glb`, `.usdz` | The props of one setup (equipment) as static meshes in the figure's world. See Equipment. |
-| `human-muscle-rig.json` | Structures, groups, joints, clips, poses, equipment, palette layout. |
-| `palette.png` | The default palette, for reference. |
+| `human-muscle-rig.json` | Structures, groups, joints, clips, poses, equipment, palette layout, the lighter model's variant and the patches. One file for both models. |
+| `palette.png` | The default palette, for reference. Serves both models. |
 | `NOTICE.md` | Attribution you must show. |
 
 Metres, +Y up, +Z is the figure's front, +X its left. The rest pose is the anatomical position (upright, palms forward); joint rest rotations are the identity, so joint axes are the model axes. For a natural stance show the pose `stand`: arms hanging, palms to the body.
@@ -24,6 +25,8 @@ Metres, +Y up, +Z is the figure's front, +X its left. The rest pose is the anato
 ## Layers and structures
 
 The mesh has one part per layer, in the order of `layers[].index`: `muscles`, `bones`, `connective` (tendons, fasciae, larynx) and `shell` (the head as a closed, featureless form: BodyParts3D 4.0 has no face or chewing muscles). Each layer has its own material; all materials sample the same palette texture.
+
+This describes the full model; the lighter model has one part, `Body`, and shares everything else below (The lighter model and patches).
 
 Every highlightable structure is listed in `structures[]` with a stable `id`, its palette `cell`, `side`, `group` and names in Latin, English and German. Paired structures exist as `<base>_r` and `<base>_l`; `mirror` names the twin.
 
@@ -102,7 +105,7 @@ Rebuild the `CGImage` and assign a new texture when the highlight changes; the t
 | isolate | only the chosen soft-tissue structures, on the bones | palette alpha 0 for the other cells, `alphaTest: 0.5` | separate mask texture, see below |
 | x-ray | the chosen structures solid, all other soft tissue as a translucent veil over the bones | isolate, plus the soft layers once more, translucent | isolate, plus a second instance of the figure, translucent |
 
-Deep muscles are hidden under superficial ones in the normal view; x-ray and isolate show them. With nothing chosen, x-ray shows the bones through the veil.
+Deep muscles are hidden under superficial ones in the normal view; x-ray and isolate show them, and in the normal view their patches show where they lie under the surface of others (The lighter model and patches). The lighter model has the normal mode only. With nothing chosen, x-ray shows the bones through the veil.
 
 In isolate and x-ray, paint the chosen cells with `palette.isolateShadeMin` as the shade floor: their baked shading came from neighbours that are now hidden and would be too dark.
 
@@ -282,6 +285,50 @@ length   = sum of the segments; the rest length is the same with every rotation 
 
 A wrap only lengthens a path on the outside of a bend: on the inside, and before the bend opens on its side, the path is straight. `viewer/src/engine/stretch.ts` is the reference (`wrapped` holds the sphere); the viewer's tests hold it to the pipeline's values for every pose. The root translation does not matter. Paths are lines: a fan-shaped muscle is one line from the far end of its origin, and a long one stretches less as a whole than in its most stretched part (the erector spinae, sacrum to skull). A ratio compares a structure with itself; between two structures it says nothing about which stretch is felt more.
 
+## The lighter model and patches
+
+A second model beside the full one, for devices that draw the full one slowly: the outer surface of the body as one closed surface in one part (a fraction of the full model's triangles, one draw call), each face carrying the cell of the structure beneath it, so highlighting works as before. Skeleton, joints, rest pose, clips, poses, groups, setups, palette layout and cells are the full model's, so skinning, posing, holds, roles and the stretch run unchanged on either. A spot that a pose opens shows the structure in front of it, never a plain core colour or a hole.
+
+**Files and metadata.** `human-muscle-rig.lite.glb`, `.lite.meshopt.glb` and `.lite.usdz` sit beside the full files and embed the same clips. `clips/<clip>.usdz` (skeleton only), `palette.png`, `setups/` and `NOTICE.md` serve both models. In `human-muscle-rig.json`, top-level `files` and `layers` stay the full model's; `variants.lite` describes the other:
+
+```json
+"variants": {"lite": {
+  "files": {"glb": "human-muscle-rig.lite.glb", "glbMeshopt": "human-muscle-rig.lite.meshopt.glb", "usdz": "human-muscle-rig.lite.usdz"},
+  "layers": [{"id": "body", "index": 0, "usdPrim": "/Figure/Rig/Body", "triangles": 40000}],
+  "modes": ["normal"], "doubleSided": true}}
+```
+
+A structure may carry `variants`, the models on which it has surface of its own: `["full", "lite"]`, `["full"]` for deep muscles that never reach the lighter surface, `["lite"]` for the lighter model's hands and feet (smooth forms with separate fingers, layer `shell`, cells 485 to 488). Without it, a structure is on both. `triangles` stays the full model's count. What a structure shows through the surface of others is in `patches`; with neither surface nor patch on the model you loaded it shows nothing there. Default colours work as before: the `defaultColor` of the full model's layer whose `cells` range contains the cell. The lighter model's one layer has no cell range of its own.
+
+**Modes and material.** Normal view only (`modes`): the surface is closed with nothing behind it, so alpha would cut holes into it, and there is no isolate and no x-ray. An app that wants focus paints the other cells lighter. The material is double-sided (glTF `doubleSided`, USD `doubleSided`), so a fold in a deep bend shows its own colour instead of a gap. An app that replaces the material keeps it double-sided: in RealityKit it sets the new material's `faceCulling` to none (documented, not yet run), in three.js `side: THREE.DoubleSide`.
+
+**Patches.** A deep structure under others never shows in the normal view. A patch gives it a place: a cell of its own on the faces of a covering structure, where the deep one lies close beneath. `patches[]` lists `{cell, covering, deep, variants}` (ids with their side). Where the sartorius covers the iliacus and the psoas major:
+
+```json
+"patches": [{"cell": 334, "covering": "sartorius_r", "deep": ["iliacus_r", "psoas_major_r"], "variants": ["full", "lite"]}]
+```
+
+A patch cell lies in the cell range of its covering structure's layer, so an app that ignores `patches` paints it in that layer's default colour and the figure looks as before. Its highlights do not: a highlighted covering structure leaves its patch spots in the default colour. Apps that highlight adopt this rule when they paint the palette, on both models. In the normal view a patch cell takes the first that applies:
+
+1. the highlight, if the covering structure's cell or the cell of any `deep` structure is highlighted;
+2. the strongest role among the covering and the `deep` structures, in the order drives, assists, holds, stretched (the stronger role wins; see Roles);
+3. otherwise the covering structure's own paint, colour and alpha.
+
+In isolate and x-ray (full model only) it copies the covering cell: it shows whatever the covering cell shows, so the deep structure shows itself there. `surface` stays as it is. With the patch above, highlighting `iliacus_r` paints its own cell and cell 334; highlighting `sartorius_r` paints its cell and cell 334; with `iliacus_r` driving and `psoas_major_r` holding, cell 334 takes the colour of `drives`; with nothing chosen it is the sartorius's colour.
+
+```js
+const cellOf = new Map(meta.structures.map((s) => [s.id, s.cell]));
+for (const patch of meta.patches ?? []) {
+  const cells = [patch.covering, ...patch.deep].map((id) => cellOf.get(id));
+  const cover = paint[cells[0]]; // colour and alpha of the covering cell
+  if (mode !== "normal") paint[patch.cell] = cover; // isolate, x-ray
+  else if (cells.some((c) => highlighted.has(c))) paint[patch.cell] = highlight;
+  else paint[patch.cell] = strongestRole(cells) ?? cover; // the colour of the strongest of drives, assists, holds, stretched
+}
+```
+
+In RealityKit's cutout masks (Display modes) a patch cell is hidden and shown with its covering cell. A patch lists the `variants` it applies on; a cell that one model does not use is harmless there, because the palette is shared. `viewer/src/engine/palette.ts` and `tools/rkcheck/Sources/Palette.swift` implement the rule and are tested.
+
 ## Android (not tested)
 
 From the Filament documentation, not yet run: `gltfio` loads both GLB files (meshopt since 1.28.2), supports four influences and up to 255 joints, and lets you replace the palette with `MaterialInstance.setParameter("baseColorMap", texture, sampler)` using a `Texture` you create and update yourself. glTF `MASK` maps to a cutout material for isolate; x-ray needs a blended material with `setTransparencyMode(TWO_PASSES_ONE_SIDE)`.
@@ -292,4 +339,4 @@ Show the credit from `NOTICE.md` where your app lists its licences. The same tex
 
 ## Versions
 
-The release version follows SemVer on this contract. Major: a structure ID, joint name, the rest pose or the palette layout changed. Minor: structures, joints, clips, poses, equipment or metadata fields were added. Patch: mesh, weights or shading improved. Palette cells are never renumbered. Pin a version and check the files against `SHA256SUMS`.
+The release version follows SemVer on this contract. Major: a structure ID, joint name, the rest pose or the palette layout changed. Minor: structures, joints, clips, poses, equipment, files or metadata fields were added. The lighter model, `variants`, `patches` and the hands and feet came this way, and apps that highlight adopt the patch rule with that release (The lighter model and patches). Patch: mesh, weights or shading improved. Palette cells are never renumbered. Pin a version and check the files against `SHA256SUMS`.
