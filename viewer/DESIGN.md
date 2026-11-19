@@ -1,6 +1,6 @@
 # Viewer design
 
-**Status: built (2026-11-16); the lighter model and the patches added 2026-11-19.**
+**Status: built (2026-11-16); the lighter model and the patches added 2026-11-19, then the comparison of both models.**
 
 ## Brief
 
@@ -9,28 +9,29 @@ One page for looking at the figure and how it moves. Minimal and clearly structu
 ## Layout
 
 ```
-┌───────────────────────────────────────────────────────┬─────────────────────────────────────┐
-│ [Solid│X-ray│Isolate] [Layers ▾] [Scene ▾] [Reset view] │ human-muscle-rig 0.1.0   ☾  EN DE │
-│ [Opacity ━━●━━ 22 %]   (X-ray only)                   │ Anatomy  Poses  Joints  Moves  Debug│
-│ [Click selects: Bones│All layers]                      │                                     │
-│                                                       ├─────────────────────────────────────┤
-│                     figure                            │ Search…                             │
-│          ● handles on the joints (Joints tab)         │ ▾ Upper body                        │
-│                                                       │   ▸ Traps                    3   ●  │
-│                                                       │   ▾ Shoulders                3   ◉  │
-│                                                       │       Deltoid, front part    R  L   │
-│                                                       │       Musculus deltoideus, …        │
-│     (▶) Crunch ━━━●━━━ 1.20 / 2.40 s  ¼ ½ 1×  ⟳  ✕    ├─────────────────────────────────────┤
-│ attribution                                           │ Highlighted: ● Traps ✕    Clear all │
-└───────────────────────────────────────────────────────┴─────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────┬─────────────────────────────────────┐
+│ [Solid│X-ray│Isolate] [Full│Lite│Compare] [Layers ▾] [Scene ▾] [Reset view] │ human-muscle-rig 0.1.0   ☾  EN DE   │
+│ [Opacity ━━●━━ 22 %]   (X-ray only)                                         │ Anatomy  Poses  Joints  Moves  Debug│
+│ [Click selects: Bones│All layers]                                            │                                     │
+│                                                                             ├─────────────────────────────────────┤
+│                     figure                                                  │ Search…                             │
+│          ● handles on the joints (Joints tab)                               │ ▾ Upper body                        │
+│                                                                             │   ▸ Traps                    3   ●  │
+│                                                                             │   ▾ Shoulders                3   ◉  │
+│                                                                             │       Deltoid, front part    R  L   │
+│                                                                             │       Musculus deltoideus, …        │
+│     (▶) Crunch ━━━●━━━ 1.20 / 2.40 s  ¼ ½ 1×  ⟳  ✕                          ├─────────────────────────────────────┤
+│ attribution                                                                 │ Highlighted: ● Traps ✕    Clear all │
+└─────────────────────────────────────────────────────────────────────────────┴─────────────────────────────────────┘
 ```
 
 What changes the picture sits on the figure; what you choose from sits in the panel.
 
-- **Over the figure**, as bars in the surface colour: view mode, layers, scene (which also holds the choice of model) and the Stretched switch at the top left (they apply in every tab), the X-ray options below the mode they belong to, "Reset view" at the top right (it frames the figure as posed), the player at the bottom centre while a move is chosen, and the attribution as the credit line of the picture.
+- **Over the figure**, as bars in the surface colour: view mode, model (Full, Lite or Compare), layers, scene and the Stretched switch at the top left (they apply in every tab), the X-ray options below the mode they belong to, "Reset view" at the top right (it frames the figure as posed), the player at the bottom centre while a move is chosen, and the attribution as the credit line of the picture.
 - **Panel head:** the model's name and version, the theme (light, dark or as the system) and the language, which are settings of the page rather than of the view. Both are remembered.
 - **Tabs,** each an icon and a word, in the order of use: what to look at, how the figure stands, bending it by hand, how it moves, and reporting a flaw.
 - Below about 720 px of width the panel moves under the figure.
+- **The bar at narrow stages** (measured on the stage, not the window; the widths leave room for the longer German labels). It gives up, in this order: below 990 px the label of "Reset view" (an icon), below 855 px that of the Stretched switch, below 795 px the chevrons of the menus, below 755 px their labels, below 660 px the names of the model switch (icons: a figure, a feather, two columns; the names stay as tooltips and for screen readers), and below 590 px the room between the buttons. Below about 540 px it breaks into two rows (the first row keeps the view mode and the model). A menu that would pass the right edge of the stage opens towards the left instead (`src/ui/inside.ts`).
 
 ## Tabs
 
@@ -38,7 +39,7 @@ What changes the picture sits on the figure; what you choose from sits in the pa
 - **Poses:** the poses of the model as a list. An own pose appears on top and leads to Joints.
 - **Joints:** posing by hand, see below.
 - **Moves:** the clips. Choosing one shows the player (play/pause, scrub, time, speed, loop), which stays in every tab so a muscle can be highlighted while the move runs.
-- **Debug:** always shows what "Copy state" puts on the clipboard: a summary (model and which of the two, view mode, layers, highlight, pose or clip and time, own angles, camera, canvas), the marked points, and below them the exact text, all following every frame drawn. The state holds everything needed to rebuild the view; `node tools/viewer-state.mjs state.json [--ui]` renders it and `window.hmr.setState` rebuilds it in the page. With "Mark points on click" a click on the figure records the structure, the point, its vertex and that vertex in the rest pose; marking only acts while this tab is open.
+- **Debug:** always shows what "Copy state" puts on the clipboard: a summary (model and which of the two or both, view mode, layers, highlight, pose or clip and time, own angles, camera, canvas), the marked points, and below them the exact text, all following every frame drawn. The state holds everything needed to rebuild the view; `node tools/viewer-state.mjs state.json [--ui]` renders it and `window.hmr.setState` rebuilds it in the page. With "Mark points on click" a click on the figure records the structure, the point, its vertex and that vertex in the rest pose; marking only acts while this tab is open.
 
 ## View modes
 
@@ -47,11 +48,24 @@ What changes the picture sits on the figure; what you choose from sits in the pa
 
 ## Models
 
-- The metadata describes two models (`variants`): the full one and the lighter one, one closed surface in one part, double-sided, with the solid view only (docs/DESIGN.md §13). Both load at the start, so that switching, `hmr.setVariant` and `setState` are immediate; the page shows one and hides the other. They share the skeleton, the palette, the clips and the poses, so the pose, the time of a clip, the own pose, the highlight, the roles and the stretch go over to the other one unchanged. A page without `variants.lite` in the metadata has no choice.
-- **Model** is the first line of the Scene menu, **Full** or **Lite**; while Lite is on, the Scene button carries a "Lite" tally like the Layers button's count (hidden when the bar is compact, below 740 px of stage width).
-- On Lite, **X-ray and Isolate are dimmed** and say why in their tooltips, and so is **Layers**, because it is one part. Switching to Lite from X-ray or Isolate falls back to Solid and does not go back. The layers chosen belong to the full model and are there when it returns.
-- The lists (Anatomy, search, the chips' groups) show what the model drawn shows: structures with surface of their own there (`variants`; none means both) and the deep ones that its patches show. On Lite a note under the list says so. The lighter model's hands and feet are rows of the hand and foot groups there and not on the full model.
-- The Debug state records `variant` and the file of the model drawn; `setState` and `tools/viewer-state.mjs` rebuild it, and a state without `variant` leaves the model as it is. `?glb=<file>` replaces the GLB of the model it belongs to and starts on that model, which `tools/viewer-skin-check.mjs --lite` uses.
+- The metadata describes two models (`variants`): the full one and the lighter one, one closed surface in one part, double-sided, with the solid view only (docs/DESIGN.md §13). Both load at the start, so that switching, `hmr.setVariant` and `setState` are immediate; the page shows one and hides the other, or both in the comparison (below). They share the skeleton, the palette, the clips and the poses, so the pose, the time of a clip, the own pose, the highlight, the roles and the stretch go over to the other one unchanged. A page without `variants.lite` in the metadata has no choice.
+- **Model** is a switch of its own beside the view mode, in the same segmented style: **Full | Lite | Compare**. It shows only where the build has a lighter model, and its narrow forms are described under Layout.
+- On Lite and in Compare, **X-ray and Isolate are dimmed** and say why in their tooltips, and so is **Layers**, because it is one part. Switching to Lite from X-ray or Isolate falls back to Solid and does not go back. The layers chosen belong to the full model and are there when it returns.
+- The lists (Anatomy, search, the chips' groups) show what the model drawn shows: structures with surface of their own there (`variants`; none means both) and the deep ones that its patches show. On Lite a note under the list says so; in Compare it lists what either model shows. The lighter model's hands and feet are rows of the hand and foot groups there and not on the full model.
+- The Debug state records `variant`, `compare` and the file of the model drawn; `setState` and `tools/viewer-state.mjs` rebuild it, and a state without `variant` leaves the model as it is. `?glb=<file>` replaces the GLB of the model it belongs to and starts on that model, which `tools/viewer-skin-check.mjs --lite` uses.
+
+## Compare
+
+The third choice of the model switch splits the stage in two: the full model on the left, the lighter one on the right, each named quietly in the corner of its pane ("Full", "Lite") with a hairline between them. Everything is shared, so that the two differ only in the model:
+
+- **One state.** Pose, clip, clip time and playback, highlight, roles, stretch, equipment, holds and the own pose of the Joints tab are the viewer's; every action sets the pose of both figures (`#setPose`). The structure lists cover what either model shows. Grounding, taking a pose over and the holds follow the full model, which is `variant` while Compare is on.
+- **One camera.** One camera is drawn twice, into the two halves of the canvas (`View.split`: two viewports and scissors, the aspect of a half). Orbiting, panning or zooming in either half moves both, and the figures stay as large and as centred as before: entering Compare keeps the camera. A wide pose may be cut at the sides of a half; "Reset view" frames the figure for it.
+- **Selecting.** A click asks the model of the pane it falls in (its picker draws that figure alone) and toggles the structure in the highlight, which one palette paints on both. Marking points in the Debug tab works in either half.
+- **Joints.** The handles show on both halves, each as its own half projects it. A drag in either half moves the shared angles through the ray of the half it began in, so the other figure follows at once. The selected handle and its name show on both; the name under the pointer in its own half.
+- **Modes.** The lighter model has the solid view only, so Compare has it too: X-ray, Isolate and Layers are dimmed with the reason in their tooltips, and entering from X-ray or Isolate falls back to Solid. The full half draws every layer, whatever the Layers menu had chosen; that choice is kept and applies again when the full model is drawn alone.
+- **Narrow stages.** The halves stay side by side down to 320 px of stage width, because a figure is taller than wide and a half of the width at the full height shows it larger than the full width at half the height (the bar breaks into rows before that, see Layout). Below 320 px they stack, the full model on top (`STACK_BELOW` in `src/engine/panes.ts`).
+- **Debug state.** It records `compare` (with `variant` "full"); `setState` and `tools/viewer-state.mjs` rebuild it. A state that names `variant` alone, as those from before Compare do, ends the comparison; one that names neither leaves the display as it is. `hmr.setCompare(on)` is the interface for the checks; `hmr.setVariant` ends the comparison.
+- **Not a shot.** Compare is a mode of the interface: the verification shots render one model at a time and are untouched.
 
 ## Patches
 
@@ -66,10 +80,9 @@ What changes the picture sits on the figure; what you choose from sits in the pa
 ## Theme and scene
 
 - **Theme:** the button beside the language shows the one in use and opens the three. The colours are custom properties in `:root` of `src/app.css`; `:root[data-theme="dark"]` gives each role its dark value. The accent is the same red in both, and the figure and the joint handles keep their colours. `index.html` sets the saved theme before the first paint. A test (`src/look.test.ts`) holds every pairing of text and ground to WCAG AA in both themes and the stage to the colour the engine paints.
-- **Scene** (menu next to Layers): the model (see Models), the floor, off or a grid at the height the poses are set down on, with a line every 10 cm and a stronger one every metre, fading out 6 m from the origin; and the background, plain or a horizon, a soft gradient of ground and sky that follows the camera. A first visit shows the grid in front of the plain background; the choice is remembered.
+- **Scene** (menu next to Layers): the floor, off or a grid at the height the poses are set down on, with a line every 10 cm and a stronger one every metre, fading out 6 m from the origin; and the background, plain or a horizon, a soft gradient of ground and sky that follows the camera. A first visit shows the grid in front of the plain background; the choice is remembered.
 - Floor and sky (`src/engine/backdrop.ts`) are on their own three.js layer, which only the view's own pass draws: clicks, marked points and "Reset view" do not see them. The floor is drawn after everything solid and before the X-ray veils.
 - **Reference picture:** with the interface hidden (`hmr.setUiVisible(false)`) the stage is light, without floor and with the plain background, whatever was chosen, so the verification shots do not depend on the visitor. The debug state records `theme` (as shown) and `scene`; `setState` shows them without changing what is remembered, and a state copied before they were recorded shows the reference picture.
-- Below 710 px of stage width "Reset view" is an icon and the scene menu opens from the right edge (the Lite tally goes below 740 px); below 610 px the Stretched switch loses its label, below 560 px the menus their chevrons, below 515 px their labels.
 
 ## Pose editing
 
@@ -99,6 +112,6 @@ What changes the picture sits on the figure; what you choose from sits in the pa
 
 ## Code
 
-`src/engine/` is plain three.js: model, palette, roles, view, backdrop, rig, solver, position, stretch, holds, picking. The `Viewer` holds one figure and one picker per model and draws the one the variant names. `src/look.ts` holds the theme and scene choices and their storage. The `Viewer` class in `src/state.svelte.ts` holds the state and applies every action to the figure at once; the Svelte components in `src/ui/` read and change it, and `src/app.css` styles them. Icons are Lucide (`@lucide/svelte`), the typeface comes from `@fontsource/ibm-plex-sans`; both are bundled, nothing is fetched from another site, and the build carries their licences.
+`src/engine/` is plain three.js: model, palette, roles, view, panes, backdrop, rig, solver, position, stretch, holds, picking. The `Viewer` holds one figure and one picker per model and draws the one the variant names, or both in the comparison. `src/look.ts` holds the theme and scene choices and their storage. The `Viewer` class in `src/state.svelte.ts` holds the state and applies every action to the figure at once; the Svelte components in `src/ui/` read and change it, and `src/app.css` styles them. Icons are Lucide (`@lucide/svelte`), the typeface comes from `@fontsource/ibm-plex-sans`; both are bundled, nothing is fetched from another site, and the build carries their licences.
 
-`window.hmr` (`src/api.ts`) is the interface for the checks in `tools/`; the verification shots render with the interface hidden and must stay pixel-identical when only the interface changes. `node tools/viewer-ui-shots.mjs` saves the interface in its main states, in both themes, for review by eye. `node tools/viewer-shots.mjs` renders the shots of `build/verify/shots.json` for both models (those under `lite` on the lighter one, switched with `hmr.setVariant`).
+`window.hmr` (`src/api.ts`) is the interface for the checks in `tools/`; the verification shots render with the interface hidden and must stay pixel-identical when only the interface changes. `node tools/viewer-ui-shots.mjs` saves the interface in its main states, in both themes and at four window widths (1440, 900, 640 and 390 px: every label, the closed-up bar, the model names as icons, two rows), for review by eye; the Compare scenes include a joint being dragged. `node tools/viewer-shots.mjs` renders the shots of `build/verify/shots.json` for both models (those under `lite` on the lighter one, switched with `hmr.setVariant`).

@@ -218,6 +218,10 @@ describe("what a model shows", () => {
       ["both", "deep_alone", "deep_in_patch", "deep_on_full_patch", "outer"].sort(),
     );
     expect([...shownOn(two, "lite")].sort()).toEqual(["both", "deep_in_patch", "hand", "outer"].sort());
+    // the comparison draws both: what either shows
+    expect([...shownOn(two, ["full", "lite"])].sort()).toEqual(
+      ["both", "deep_alone", "deep_in_patch", "deep_on_full_patch", "hand", "outer"].sort(),
+    );
   });
 
   it("leaves out of the groups what the model does not show, and the groups that are left empty", () => {

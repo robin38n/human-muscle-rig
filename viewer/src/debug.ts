@@ -18,7 +18,8 @@ export interface Mark {
 export interface DebugState {
   about: string;
   model: { name: string; version: string; file: string };
-  variant?: Variant; // the model drawn; states copied before it was recorded are the full model
+  variant?: Variant; // the model drawn (the full one in the comparison); states copied before it was recorded are the full model
+  compare?: boolean; // both models side by side; states copied before it was recorded show one model
   viewport: [number, number]; // canvas size in CSS pixels
   camera: CameraState;
   view: ViewSpec; // the same view as a verification shot (rig/shots.yaml, hmr.setView)

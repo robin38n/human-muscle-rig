@@ -12,7 +12,7 @@
   let query = $state("");
   const lang = $derived(viewer.lang);
   // what the model drawn shows: structures it lacks are not listed (one that is highlighted stays a chip)
-  const shown = $derived(shownOn(viewer.meta, viewer.variant));
+  const shown = $derived(shownOn(viewer.meta, viewer.shown));
   const views = $derived(groupViews(viewer.meta, shown));
   const list = $derived(sections(viewer.meta, views));
   // a layer whose only group is the layer itself (tendons, head) is listed as that group
@@ -95,7 +95,9 @@
         {/each}
       </section>
     {/if}
-    {#if viewer.variant === "lite"}
+    {#if viewer.compare}
+      <p class="hint">{t(lang, "compareListNote")}</p>
+    {:else if viewer.variant === "lite"}
       <p class="hint">{t(lang, "liteListNote")}</p>
     {/if}
   {/if}

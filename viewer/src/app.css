@@ -474,6 +474,7 @@ html.bare #view {
   left: 12px;
   right: 12px;
   display: flex;
+  flex-wrap: wrap; /* a narrow stage breaks the bar into a second row */
   align-items: flex-start;
   gap: 8px;
 }
@@ -490,6 +491,15 @@ html.bare #view {
   min-height: 30px;
   padding: 0 12px;
   border-radius: 7px;
+}
+/* the model: names, or icons where the bar is tight */
+.toolbar .models button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.toolbar .models .glyph {
+  display: none;
 }
 /* as wide as the mode switch above it, whatever it holds */
 .toolbar .mode > :not(.seg) {
@@ -567,6 +577,11 @@ html.bare #view {
   min-width: 200px;
   padding: 6px;
 }
+/* where it would pass the edge of the stage (ui/inside.ts) */
+.popover.flip {
+  left: auto;
+  right: 0;
+}
 .popover .option {
   display: flex;
   align-items: center;
@@ -622,50 +637,52 @@ html.bare #view {
   flex: none;
   margin-left: auto;
 }
-/* the tally of the lighter model (Scene menu) has no room in the bar when it is compact */
-@container (max-width: 740px) {
-  .toolbar .menu.scene .tally {
-    display: none;
-  }
-}
-@container (max-width: 710px) {
+/* Where the bar is tight it gives up, in this order: the label of Reset view, of Stretched, the chevrons and
+   labels of the menus, the names of the models (icons, with their tooltips), the room between the buttons. The
+   widths leave room for the German labels, which are longer. Below about 540px it breaks into two rows. */
+@container (max-width: 990px) {
   .toolbar .reset {
     padding: 0 11px;
   }
   .toolbar .reset .label {
     display: none;
   }
-  /* the scene menu would run under the panel: it opens from the right edge of the stage instead */
-  .toolbar .menu.scene {
-    position: static;
-  }
-  .toolbar .menu.scene .popover {
-    top: 48px;
-    left: auto;
-    right: 0;
-  }
 }
-@container (max-width: 610px) {
+@container (max-width: 855px) {
   .toolbar .stretch .label {
     display: none;
   }
 }
-@container (max-width: 560px) {
+@container (max-width: 795px) {
   .toolbar .menu .lucide-chevron-down {
     display: none;
   }
 }
-@container (max-width: 515px) {
+@container (max-width: 755px) {
   .toolbar .menu .label {
     display: none;
   }
 }
-@container (max-width: 430px) {
+@container (max-width: 660px) {
+  .toolbar .models .name {
+    display: none;
+  }
+  .toolbar .models .glyph {
+    display: block;
+  }
+  .toolbar .models button {
+    padding: 0 9px;
+  }
+}
+@container (max-width: 590px) {
   .toolbar {
     gap: 6px;
   }
   .toolbar .seg button {
     padding: 0 7px;
+  }
+  .toolbar .models button {
+    padding: 0 8px;
   }
   .toolbar .menu .bar-button {
     padding: 0 9px;
@@ -814,6 +831,19 @@ html.bare #view {
   font-size: 11px;
   font-weight: 600;
   text-anchor: middle;
+}
+/* the name of a model at the corner of its pane in the comparison, and the line between the panes */
+.pane-label {
+  position: absolute;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  pointer-events: none;
+}
+.overlay .split {
+  stroke: var(--line);
+  stroke-width: 1;
 }
 .tag {
   position: absolute;

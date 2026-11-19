@@ -35,6 +35,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 - A joint per finger bone, `index_01` to `little_03`, and `thumb_03`, so the fingers close round a bar side by side and the thumb round its underside; at its base the thumb also moves out of the palm and turns (`abduction`, `rotation` of `thumb_01`).
 - Clip keys that the motion passes without stopping (`{pass: true}` in `rig/motion/clips.yaml`).
 - Web viewer: a Full/Lite switch for the two models (Lite shows Solid only), and the patch rule in its palette.
+- Web viewer: the model switch is a control of the toolbar (Full, Lite, Compare). Compare shows both models side by side, the full one left and the lighter one right, in one pose, one selection and one camera, with the joint handles on both halves: dragging one moves both figures.
 - Design document, licence verification record and integration notes.
 
 ### Changed (breaking)

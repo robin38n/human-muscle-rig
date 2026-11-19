@@ -5,11 +5,11 @@
   import { t } from "../i18n";
   import { BACKGROUND_TEXT, FLOOR_TEXT } from "../look";
   import type { Viewer } from "../state.svelte";
+  import { inside } from "./inside";
 
-  // The model drawn, and what surrounds it: the floor and the background. Built like the layers menu beside it.
+  // What surrounds the figure: the floor and the background. Built like the layers menu beside it.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  const MODELS = ["full", "lite"] as const;
   let open = $state(false);
   let menu: HTMLElement | undefined = $state();
 
@@ -33,29 +33,10 @@
   >
     <Box size={16} strokeWidth={1.75} />
     <span class="label">{t(lang, "scene")}</span>
-    {#if viewer.variant === "lite"}
-      <span class="tally">{t(lang, "modelLite")}</span>
-    {/if}
     <ChevronDown size={14} />
   </button>
   {#if open}
-    <div class="popover float" role="group" aria-label={t(lang, "scene")}>
-      {#if viewer.hasLite}
-        <div class="setting">
-          <span id="scene-model">{t(lang, "model")}</span>
-          <div class="seg" role="group" aria-labelledby="scene-model">
-            {#each MODELS as variant (variant)}
-              <button
-                aria-pressed={viewer.variant === variant}
-                title={t(lang, variant === "lite" ? "modelLiteNote" : "modelFullNote")}
-                onclick={() => viewer.setVariant(variant)}
-              >
-                {t(lang, variant === "lite" ? "modelLite" : "modelFull")}
-              </button>
-            {/each}
-          </div>
-        </div>
-      {/if}
+    <div class="popover float" role="group" aria-label={t(lang, "scene")} use:inside>
       <div class="setting">
         <span id="scene-floor">{t(lang, "floor")}</span>
         <div class="seg" role="group" aria-labelledby="scene-floor">

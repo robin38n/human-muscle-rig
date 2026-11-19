@@ -3,6 +3,7 @@ import { ABOUT, type DebugState, type Mark, type SetupProps, formatState, poseSp
 import { FLOOR, type Held, type Skin, Holds, nearPlane, toTarget, turned } from "./engine/holds";
 import type { Lang, Meta, Mode, Patch, Pose, Variant, Vec3, ViewSpec } from "./engine/meta";
 import * as model from "./engine/model";
+import { type Pane } from "./engine/panes";
 import { createPaletteTexture, paintPalette } from "./engine/palette";
 import { type Picker, createPicker, surfaceAt } from "./engine/pick";
 import { type Angles, Rig, fromRotations, toRotations } from "./engine/rig";
@@ -25,6 +26,8 @@ import * as look from "./look";
 import { paintedCells, patchPick, surfaceCells, toggleCells } from "./selection";
 
 const MODES: Mode[] = ["normal", "xray", "isolate"];
+/** The model of each pane of the comparison: the full one on the left (or on top), the lighter one beside it. */
+const PANES: Variant[] = ["full", "lite"];
 
 export const TABS = ["anatomy", "poses", "joints", "moves", "debug"] as const;
 export type Tab = (typeof TABS)[number];
@@ -65,6 +68,8 @@ export interface PoseRequest {
 export class Viewer {
   /** The model drawn: the full one, or the lighter one (`meta.variants.lite`), which has the solid view only. */
   variant = $state<Variant>("full");
+  /** Both models side by side, in one pose and one view (the full one is `variant` then); the solid view only. */
+  compare = $state(false);
   mode = $state<Mode>("normal");
   opacity = $state(0.22);
   /** In X-ray a click selects the frontmost structure, soft tissue included; off: only what is drawn solid. */
@@ -109,11 +114,15 @@ export class Viewer {
   /** Counts the frames drawn: the debug preview follows it, because the camera is not reactive. */
   drawn = $state(0);
 
-  /** Canvas positions of the handles and marks, refreshed after every frame drawn while they show. */
-  screen = $state.raw<{ handles: Record<string, [number, number]>; marks: [number, number][] }>({
-    handles: {},
-    marks: [],
-  });
+  /**
+   * Canvas positions of the handles and marks in each pane, and the panes, refreshed after every frame drawn
+   * while they show.
+   */
+  screen = $state.raw<{
+    panes: Pane[];
+    handles: Record<string, [number, number]>[];
+    marks: [number, number][][];
+  }>({ panes: [], handles: [], marks: [] });
 
   readonly meta: Meta;
   readonly rig: Rig;
@@ -130,11 +139,11 @@ export class Viewer {
   #veilPalette: THREE.DataTexture;
   #surfaceOf: Map<number, number[]>;
   #pickers: Partial<Record<Variant, Picker>>;
-  #picker: Picker;
   #structureOf: Map<number, string>;
   #patchOf: Map<number, Patch>;
   #cells: Map<string, number> | undefined;
-  #drag: { handle: Handle; plane: THREE.Plane } | null = null;
+  #drag: { handle: Handle; plane: THREE.Plane; pane: number } | null = null;
+  #shows = false; // the last `screen` held handles or marks
   #skins = new Map<string, Skin>();
 
   /**
@@ -188,13 +197,12 @@ export class Viewer {
     this.#figures = parts.figures;
     this.variant = parts.start;
     this.#figure = parts.figures[parts.start]!;
-    for (const [v, f] of Object.entries(parts.figures)) f.scene.visible = v === parts.start;
+    this.#only(null);
     this.#setups = parts.setups;
     this.#view = parts.view;
     this.#palette = parts.palette;
     this.#veilPalette = parts.veilPalette;
     this.#pickers = parts.pickers;
-    this.#picker = parts.pickers[parts.start]!;
     this.rig = new Rig(this.meta);
     this.stretch = new Stretch(this.meta, this.rig);
     this.placer = new Holds(this.meta, this.rig, (anchor) => this.#skin(anchor));
@@ -221,9 +229,19 @@ export class Viewer {
     return !!this.#figures.lite;
   }
 
-  /** The view modes of the model drawn; the lighter one has the solid view only (`meta.variants.lite.modes`). */
+  /** What is drawn is, or includes, the lighter model: the solid view of one part, without modes and layers. */
+  get solidOnly(): boolean {
+    return this.variant === "lite" || this.compare;
+  }
+
+  /** The view modes of what is drawn; the lighter model has the solid view only (`meta.variants.lite.modes`). */
   get modes(): Mode[] {
-    return this.variant === "lite" ? (this.meta.variants?.lite?.modes ?? ["normal"]) : MODES;
+    return this.solidOnly ? (this.meta.variants?.lite?.modes ?? ["normal"]) : MODES;
+  }
+
+  /** The models the structure lists have to cover: those drawn. */
+  get shown(): Variant[] {
+    return this.compare ? PANES : [this.variant];
   }
 
   /** Posing by hand belongs to the Joints tab: the handles show while it is open. */
@@ -282,7 +300,9 @@ export class Viewer {
 
   setMode(mode: Mode, opacity = this.opacity) {
     if (!MODES.includes(mode)) throw new Error(`unknown mode ${mode}`);
-    if (!this.modes.includes(mode)) throw new Error(`the ${this.variant} model has no ${mode} mode`);
+    if (!this.modes.includes(mode)) {
+      throw new Error(`the ${this.compare ? "comparison" : `${this.variant} model`} has no ${mode} mode`);
+    }
     this.mode = mode;
     this.opacity = opacity;
     for (const figure of Object.values(this.#figures)) model.setMode(figure, mode, opacity);
@@ -291,18 +311,30 @@ export class Viewer {
 
   /** Draw the full model or the lighter one, in the pose and with the highlight shown now; the lighter one is solid. */
   setVariant(variant: Variant) {
+    this.#show(variant, false);
+  }
+
+  /** Both models side by side, the full one first, in the pose and the view shown now; off: the full model alone. */
+  setCompare(on: boolean) {
+    this.#show("full", on);
+  }
+
+  // One model, or both: the full one is the reference of the pose then (grounding, taking over, holds).
+  #show(variant: Variant, compare: boolean) {
     const figure = this.#figures[variant];
     if (!figure) throw new Error(`no ${variant} model`);
-    if (variant === this.variant) return;
-    this.#figure.scene.visible = false;
+    if (compare && !this.#figures.lite) throw new Error("no lighter model to compare with");
+    if (variant === this.variant && compare === this.compare) return;
     this.variant = variant;
+    this.compare = compare;
     this.#figure = figure;
-    figure.scene.visible = true;
-    this.#picker = this.#pickers[variant]!;
+    this.#only(null);
+    this.#view.split(compare);
+    this.#applyLayers();
     if (this.angles) this.#applyCustom(this.angles, this.rootTranslation);
-    else model.setPose(figure, this.clip, this.time, this.pose ? this.meta.poses[this.pose] : null);
+    else this.#setPose(this.clip, this.time, this.pose ? this.meta.poses[this.pose] : null);
     if (!this.modes.includes(this.mode)) this.setMode("normal");
-    else this.#repaint(); // the picker follows the palette
+    else this.#repaint(); // the pickers follow the palette
   }
 
   setHighlight(cells: Iterable<number>) {
@@ -325,10 +357,15 @@ export class Viewer {
     this.#repaint();
   }
 
-  /** Layers are the full model's; the lighter one is a single part. */
+  /** Layers are the full model's; the lighter one is a single part. The comparison shows the full model whole. */
   setLayers(flags: Record<string, boolean>) {
-    model.setLayerVisibility(this.#figures.full!, flags);
     for (const [id, on] of Object.entries(flags)) if (id in this.layers) this.layers[id] = !!on;
+    this.#applyLayers();
+  }
+
+  #applyLayers() {
+    const all = Object.fromEntries(Object.keys(this.layers).map((id) => [id, true]));
+    model.setLayerVisibility(this.#figures.full!, this.compare ? all : { ...this.layers });
     this.#view.state.dirty = true;
   }
 
@@ -353,7 +390,9 @@ export class Viewer {
   }
 
   render() {
-    this.#view.render();
+    // in the comparison each pane draws its own figure, from the one camera
+    this.#view.render(this.compare ? (pane) => this.#only(PANES[pane]) : undefined);
+    if (this.compare) this.#only(null);
     this.#place();
     this.drawn++;
   }
@@ -468,7 +507,8 @@ export class Viewer {
     this.#applyCustom(this.angles, [x, y - low, z]);
   }
 
-  beginDrag(id: string) {
+  /** Take hold of a handle in a pane (the comparison has one set of handles in each). */
+  beginDrag(id: string, pane = 0) {
     const handle = this.handles.find((h) => h.id === id);
     if (!handle || !this.angles) return;
     this.handle = id;
@@ -476,13 +516,15 @@ export class Viewer {
     const world = this.rig.world(this.rig.solve(this.angles), this.rootTranslation);
     const point = handlePoint(this.rig, world, handle);
     const normal = this.#view.state.camera.getWorldDirection(new THREE.Vector3());
-    this.#drag = { handle, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(normal, point) };
+    this.#drag = { handle, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(normal, point), pane };
     this.#view.controls.enabled = false;
   }
 
   dragTo(clientX: number, clientY: number) {
     if (!this.#drag || !this.angles) return;
-    const target = this.#view.ray(clientX, clientY).intersectPlane(this.#drag.plane, new THREE.Vector3());
+    const target = this.#view
+      .ray(clientX, clientY, this.#drag.pane)
+      .intersectPlane(this.#drag.plane, new THREE.Vector3());
     if (!target) return;
     this.dragging = true;
     const ahead = this.holds && this.#lookAhead();
@@ -516,22 +558,34 @@ export class Viewer {
 
   // ---- the figure under the pointer
 
-  /** A click on the figure: select the structure, or mark the point while the Debug tab is marking. */
+  /**
+   * A click on the figure: select the structure, or mark the point while the Debug tab is marking. In the
+   * comparison the pane clicked in says which model is asked; what is selected counts in both.
+   */
   click(clientX: number, clientY: number) {
+    const pane = this.#view.paneAt(clientX, clientY);
+    const variant = this.compare ? PANES[pane] : this.variant;
+    const figure = this.#figures[variant]!;
     if (this.marking && this.tab === "debug") {
       const alpha = this.#palette.image.data as Uint8Array;
-      const hit = surfaceAt(this.#figure, this.meta, this.#view.ray(clientX, clientY), alpha);
+      const hit = surfaceAt(figure, this.meta, this.#view.ray(clientX, clientY, pane), alpha);
       if (hit) {
         const { cell, layer, point, vertex } = hit;
-        const rest = model.restPosition(this.#figure, layer, vertex);
+        const rest = model.restPosition(figure, layer, vertex);
         this.marks = [...this.marks, { structure: this.#cellName(cell), layer, point, vertex, rest }];
         this.#view.state.dirty = true;
       }
       return;
     }
-    const { x, y, width, height } = this.#view.pixel(clientX, clientY);
+    const { x, y, width, height } = this.#view.pixel(clientX, clientY, pane);
     const through = this.mode === "xray" && this.xrayPick;
-    const cell = this.#picker.cell(this.#view.state.camera, x, y, width, height, through);
+    if (this.compare) this.#only(variant); // the picker draws the scene: only the figure it asks about
+    let cell: number | null;
+    try {
+      cell = this.#pickers[variant]!.cell(this.#view.state.camera, x, y, width, height, through);
+    } finally {
+      if (this.compare) this.#only(null);
+    }
     if (cell === null) return;
     const patch = this.#patchOf.get(cell);
     if (patch) this.toggleHighlight(patchPick(patch, this.#cellOf, this.highlight));
@@ -556,6 +610,7 @@ export class Viewer {
       about: ABOUT,
       model: { name: this.meta.name, version: this.meta.version, file: this.file },
       variant: this.variant,
+      compare: this.compare,
       viewport: [this.canvas.clientWidth, this.canvas.clientHeight],
       camera: this.#view.camera(),
       view: this.#view.shotView(),
@@ -583,7 +638,9 @@ export class Viewer {
 
   /** Rebuild a state copied from the debug tab; missing parts stay as they are. */
   setState(s: Partial<DebugState>) {
-    if (s.variant && this.#figures[s.variant]) this.setVariant(s.variant);
+    if (s.compare && this.hasLite) this.setCompare(true);
+    else if (s.variant && this.#figures[s.variant]) this.setVariant(s.variant);
+    else if (s.compare === false && this.compare) this.setCompare(false);
     if (s.layers) this.setLayers(s.layers);
     if (s.mode && this.modes.includes(s.mode)) this.setMode(s.mode, s.opacity ?? this.opacity);
     if (s.highlight) {
@@ -641,6 +698,18 @@ export class Viewer {
 
   // ---- internals
 
+  // The pose goes to every figure drawn: in the comparison both.
+  #setPose(clip: string | null, time: number, pose: Pose | null) {
+    for (const v of this.shown) model.setPose(this.#figures[v]!, clip, time, pose);
+  }
+
+  // Draw one figure only, or (null) those that are on.
+  #only(variant: Variant | null) {
+    for (const [v, f] of Object.entries(this.#figures)) {
+      f.scene.visible = variant === null ? this.compare || v === this.variant : v === variant;
+    }
+  }
+
   #duration() {
     return this.#figure.clips.get(this.clip!)!.duration;
   }
@@ -652,7 +721,7 @@ export class Viewer {
     this.pose = clip ? null : pose;
     this.angles = null;
     this.holds = null;
-    model.setPose(this.#figure, clip, time, this.pose ? this.meta.poses[this.pose] : null);
+    this.#setPose(clip, time, this.pose ? this.meta.poses[this.pose] : null);
     this.#showSetup(
       (clip ? this.meta.clips.find((c) => c.name === clip)?.setup : this.pose && this.meta.poses[this.pose].setup) ??
         null,
@@ -675,7 +744,7 @@ export class Viewer {
     this.playing = false;
     this.angles = angles;
     this.rootTranslation = rootTranslation;
-    model.setPose(this.#figure, null, 0, { rotations, rootTranslation });
+    this.#setPose(null, 0, { rotations, rootTranslation });
     this.#view.state.dirty = true;
     this.#restretch();
   }
@@ -811,26 +880,27 @@ export class Viewer {
     const solidOnly = this.mode !== "normal";
     paintPalette(this.#palette, this.meta, { highlight, colored, roles, solidOnly });
     paintPalette(this.#veilPalette, this.meta, { highlight, colored, roles, copyPatches: solidOnly });
-    this.#picker.sync(this.#palette);
+    for (const v of this.shown) this.#pickers[v]!.sync(this.#palette); // the hidden model has no pick
     this.#view.state.dirty = true;
   }
 
+  // The handles and marks as each pane draws them: the same points through the one camera.
   #place() {
-    const handles: Record<string, [number, number]> = {};
+    const panes = this.#view.panes();
+    const handles = panes.map(() => ({}) as Record<string, [number, number]>);
+    const points: THREE.Vector3[] = [];
     if (this.editing && this.angles && this.uiVisible) {
       const world = this.rig.world(this.rig.solve(this.angles), this.rootTranslation);
-      const points = this.handles.map((h) => handlePoint(this.rig, world, h));
-      this.#view.project(points).forEach((p, i) => (handles[this.handles[i].id] = p));
+      points.push(...this.handles.map((h) => handlePoint(this.rig, world, h)));
+      panes.forEach((_, k) => this.#view.project(points, k).forEach((p, i) => (handles[k][this.handles[i].id] = p)));
     }
-    const marks = this.uiVisible ? this.#view.project(this.marks.map((m) => new THREE.Vector3(...m.point))) : [];
-    if (
-      Object.keys(handles).length ||
-      marks.length ||
-      Object.keys(this.screen.handles).length ||
-      this.screen.marks.length
-    ) {
-      this.screen = { handles, marks };
+    const at = this.uiVisible ? this.marks.map((m) => new THREE.Vector3(...m.point)) : [];
+    const marks = panes.map((_, k) => (at.length ? this.#view.project(at, k) : []));
+    const shows = points.length > 0 || at.length > 0;
+    if (shows || this.#shows || this.compare || this.screen.panes.length > 1) {
+      this.screen = { panes, handles, marks };
     }
+    this.#shows = shows;
   }
 
   // A click is a press and release in place; anything longer turns the camera.

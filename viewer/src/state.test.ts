@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DebugState } from "./debug";
 import type { Meta, Variant } from "./engine/meta";
 import type { Model } from "./engine/model";
+import { panesOf } from "./engine/panes";
 import { createPaletteTexture } from "./engine/palette";
 import type { Picker } from "./engine/pick";
 import { ROLE_COLORS } from "./engine/roles";
@@ -32,7 +33,14 @@ function figure(meta: Meta, layers: string[]): Model {
     [0, 2],
     [0, 0, 0, 1, ...new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1).toArray()],
   );
-  const fake = () => ({ visible: true, skeleton: { update() {} } });
+  // a mesh of one vertex 5 cm above the floor, for setting the figure down
+  const fake = () => ({
+    visible: true,
+    skeleton: { update() {} },
+    geometry: { attributes: { position: { count: 1 } } },
+    getVertexPosition: (_: number, v: THREE.Vector3) => v.set(0, 0.05, 0),
+    localToWorld: (v: THREE.Vector3) => v,
+  });
   return {
     scene,
     layers: Object.fromEntries(
@@ -47,24 +55,45 @@ function figure(meta: Meta, layers: string[]): Model {
   } as unknown as Model;
 }
 
+// A view that records what it is asked to draw: for each pane, the camera and which figures were on.
 function viewer(meta: Meta, start: Variant = "full") {
+  const figures = { full: figure(meta, ["muscles", "bones"]), lite: figure(meta, ["body"]) };
+  const on = () => (["full", "lite"] as const).filter((v) => figures[v].scene.visible);
+  let split = false;
+  const touched = { pane: 0, rays: [] as (number | undefined)[], picks: [] as Variant[][], drawn: [] as Drawn[] };
+  const camera = new THREE.PerspectiveCamera();
   const view = {
-    state: { dirty: false, camera: new THREE.PerspectiveCamera() },
+    state: { dirty: false, camera },
     controls: { enabled: true },
-    camera: () => ({ type: "perspective", position: [0, 1, 5], target: [0, 1, 0], fov: 35 }),
+    camera: () => ({ type: "perspective", position: camera.position.toArray(), target: [0, 1, 0], fov: 35 }),
     shotView: () => ({ azimuth: 0, elevation: 0, center: [0, 1, 0], height: 2 }),
+    split: (on: boolean) => (split = on),
+    panes: () => panesOf(100, 100, split),
+    paneAt: () => touched.pane,
     pixel: () => ({ x: 0, y: 0, width: 1, height: 1 }),
+    ray: (_x: number, _y: number, pane?: number) => {
+      touched.rays.push(pane);
+      return new THREE.Ray(new THREE.Vector3(0.9, 1.4, 5), new THREE.Vector3(0, 0, -1));
+    },
     project: (points: unknown[]) => points.map(() => [0, 0]),
-    render() {},
+    render(each?: (pane: number) => void) {
+      view.panes().forEach((_, pane) => {
+        each?.(pane);
+        touched.drawn.push({ pane, camera: view.state.camera, position: camera.position.toArray(), figures: on() });
+      });
+    },
     resize() {},
     setLook() {},
     setCamera() {},
   } as unknown as View;
-  let hit: number | null = null;
-  const picker = (): Picker => ({ sync: vi.fn(), cell: () => hit });
+  const hits: Record<Variant, number | null> = { full: null, lite: null };
+  const picker = (v: Variant): Picker => ({
+    sync: vi.fn(),
+    cell: () => (touched.picks.push(on()), hits[v]),
+  });
+  const pickers = { full: picker("full"), lite: picker("lite") };
   const palette = createPaletteTexture(meta.palette);
   const veilPalette = createPaletteTexture(meta.palette);
-  const figures = { full: figure(meta, ["muscles", "bones"]), lite: figure(meta, ["body"]) };
   const v = new Viewer({
     meta,
     files: { full: "full.glb", lite: "lite.glb" },
@@ -74,10 +103,31 @@ function viewer(meta: Meta, start: Variant = "full") {
     view,
     palette,
     veilPalette,
-    pickers: { full: picker(), lite: picker() },
+    pickers,
     start,
   });
-  return { v, figures, palette, veilPalette, click: (cell: number | null) => ((hit = cell), v.click(0, 0)) };
+  return {
+    v,
+    figures,
+    pickers,
+    palette,
+    veilPalette,
+    touched,
+    camera,
+    // a click in a pane, where the picker of the model drawn there finds `cell`
+    click: (cell: number | null, pane = 0) => {
+      touched.pane = pane;
+      hits[v.compare ? (["full", "lite"] as const)[pane] : v.variant] = cell;
+      v.click(0, 0);
+    },
+  };
+}
+
+interface Drawn {
+  pane: number;
+  camera: THREE.Camera;
+  position: number[];
+  figures: Variant[];
 }
 
 const cellOf = (meta: Meta, id: string) => meta.structures.find((s) => s.id === id)!.cell;
@@ -240,6 +290,194 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
       expect([...v.highlight]).toEqual([]);
       click(null);
       expect([...v.highlight]).toEqual([]);
+    });
+  });
+});
+
+describe.skipIf(!meta)("the comparison of both models", () => {
+  const m = meta!;
+  const bone = (figure: Model, name: string) => figure.boneByName.get(name)!.quaternion;
+  const same = (figures: { full: Model; lite: Model }, name: string) =>
+    bone(figures.full, name).angleTo(bone(figures.lite, name));
+  const elbow = (v: Viewer) => v.handles.find((h) => h.part === "elbow" && h.side === "r")!;
+
+  it("shows both models, the full one first, and the solid view only", () => {
+    const { v, figures, touched } = viewer(m);
+    v.setMode("xray", 0.5);
+    v.setCompare(true);
+    expect([v.compare, v.variant, figures.full.scene.visible, figures.lite.scene.visible]).toEqual([
+      true,
+      "full",
+      true,
+      true,
+    ]);
+    expect(v.mode).toBe("normal"); // the lighter model has the solid view only
+    expect(v.modes).toEqual(m.variants!.lite!.modes);
+    expect(v.solidOnly).toBe(true);
+    expect(() => v.setMode("xray")).toThrow(/comparison has no xray/);
+    expect(() => v.setMode("isolate")).toThrow(/comparison has no isolate/);
+    expect(v.shown).toEqual(["full", "lite"]);
+    v.render();
+    expect(touched.drawn.map((d) => [d.pane, d.figures])).toEqual([
+      [0, ["full"]], // each pane draws its own figure
+      [1, ["lite"]],
+    ]);
+    expect(figures.full.scene.visible && figures.lite.scene.visible).toBe(true); // both are on between frames
+  });
+
+  it("is left by choosing a model, from either model", () => {
+    const { v, figures } = viewer(m, "lite");
+    v.setCompare(true);
+    expect([v.compare, v.variant]).toEqual([true, "full"]); // the full model is the reference
+    v.setVariant("lite");
+    expect([v.compare, v.variant, figures.full.scene.visible, figures.lite.scene.visible]).toEqual([
+      false,
+      "lite",
+      false,
+      true,
+    ]);
+    v.setCompare(true);
+    v.setCompare(false);
+    expect([v.compare, v.variant, figures.full.scene.visible, figures.lite.scene.visible]).toEqual([
+      false,
+      "full",
+      true,
+      false,
+    ]);
+    v.setMode("xray"); // the modes are back
+    expect(v.mode).toBe("xray");
+  });
+
+  it("draws the full model whole, and gives the layers chosen back", () => {
+    const { v, figures } = viewer(m);
+    const shown = () => Object.values(figures.full.layers).map((l) => l.mesh.visible);
+    v.setLayers({ bones: false });
+    expect(shown()).toEqual([true, false]);
+    v.setCompare(true);
+    expect(shown()).toEqual([true, true]);
+    v.setLayers({ muscles: false }); // chosen while it cannot show: kept, not drawn
+    expect(shown()).toEqual([true, true]);
+    expect([v.layers.bones, v.layers.muscles]).toEqual([false, false]);
+    v.setVariant("full");
+    expect(shown()).toEqual([false, false]);
+  });
+
+  it("puts both figures in every pose, clip frame and own pose", () => {
+    const { v, figures } = viewer(m);
+    v.setCompare(true);
+    v.setPose({ clip: "turn", time: 1 });
+    expect(bone(figures.full, "spine_01").angleTo(new THREE.Quaternion())).toBeGreaterThan(0.1);
+    expect(same(figures, "spine_01")).toBeLessThan(1e-3);
+    v.setPose({ pose: "rest" });
+    expect(same(figures, "spine_01")).toBeLessThan(1e-6);
+    v.setAngles({ upper_arm_r: { flexion: 40 } });
+    expect(bone(figures.lite, "upper_arm_r").angleTo(new THREE.Quaternion())).toBeGreaterThan(0.3);
+    expect(same(figures, "upper_arm_r")).toBeLessThan(1e-6);
+    expect(figures.lite.root.position.toArray()).toEqual(figures.full.root.position.toArray()); // set down alike
+  });
+
+  it("plays a clip on both", () => {
+    const { v, figures } = viewer(m);
+    v.setCompare(true);
+    v.selectClip("turn");
+    v.scrub(1.5);
+    expect([v.time, same(figures, "spine_01") < 1e-3]).toEqual([1.5, true]); // a clip is in single precision
+    v.setVariant("lite"); // and carries on, on one
+    expect([v.clip, v.time]).toEqual(["turn", 1.5]);
+  });
+
+  it("draws every pane from the one camera", () => {
+    const { v, touched, camera } = viewer(m);
+    v.setCompare(true);
+    v.render();
+    camera.position.set(3, 1, 2); // the camera moves, whichever half turned it
+    v.render();
+    const [a, b, c, d] = touched.drawn;
+    expect([a.camera === b.camera, b.camera === c.camera, c.camera === d.camera]).toEqual([true, true, true]);
+    expect(c.position).toEqual([3, 1, 2]);
+    expect(d.position).toEqual(c.position);
+    expect(v.state().camera.position).toEqual([3, 1, 2]);
+  });
+
+  it("selects in both, whichever half is clicked", () => {
+    const { v, click, pickers, palette, touched } = viewer(m);
+    v.setCompare(true);
+    const [a, b] = [cellOf(m, "sartorius_l"), cellOf(m, "iliacus_r")];
+    click(a, 0);
+    expect([...v.highlight]).toEqual([a]);
+    click(b, 1);
+    expect([...v.highlight]).toEqual([a, b]);
+    click(b, 1); // toggled off, from the half it was picked in
+    click(a, 1);
+    expect([...v.highlight]).toEqual([]);
+    expect(colour(m, palette, a)).not.toEqual([214, 48, 38]);
+    click(a, 0);
+    expect(colour(m, palette, a)).toEqual([214, 48, 38]); // one palette paints both models
+    // the picker asked is the model's of the pane, and it draws that figure alone
+    expect(touched.picks.at(-1)).toEqual(["full"]);
+    click(a, 1);
+    expect(touched.picks.at(-1)).toEqual(["lite"]);
+    for (const p of [pickers.full, pickers.lite]) expect(p.sync).toHaveBeenCalled();
+  });
+
+  it("has a joint dragged in either half, and the other follows", () => {
+    for (const pane of [0, 1]) {
+      const { v, figures, touched } = viewer(m);
+      v.setCompare(true);
+      v.setAngles({});
+      const before = v.state().angles;
+      v.beginDrag(elbow(v).id, pane);
+      v.dragTo(10, 10);
+      v.endDrag();
+      expect(touched.rays.at(-1)).toBe(pane); // the ray is the pane's
+      expect(v.state().angles).not.toEqual(before);
+      for (const name of ["upper_arm_r", "forearm_r"]) expect(same(figures, name)).toBeLessThan(1e-6);
+      const moved = ["upper_arm_r", "forearm_r"].map((n) => bone(figures.lite, n).angleTo(new THREE.Quaternion()));
+      expect(Math.max(...moved)).toBeGreaterThan(0.01); // the lighter one has turned too
+    }
+  });
+
+  it("lists what the model drawn shows, or what either shows", () => {
+    const { v } = viewer(m);
+    expect(v.shown).toEqual(["full"]);
+    v.setVariant("lite");
+    expect(v.shown).toEqual(["lite"]);
+  });
+
+  describe("the debug state", () => {
+    it("records the comparison, and rebuilds it with the pose and the highlight", () => {
+      const first = viewer(m).v;
+      first.setCompare(true);
+      first.setPose({ clip: "turn", time: 1.5 });
+      first.setHighlight([cellOf(m, "sartorius_l")]);
+      const state = JSON.parse(first.stateText()) as DebugState;
+      expect([state.compare, state.variant, state.mode]).toEqual([true, "full", "normal"]);
+
+      const { v: second, figures } = viewer(m, "lite");
+      second.setState(state);
+      expect([second.compare, second.variant]).toEqual([true, "full"]);
+      expect(figures.full.scene.visible && figures.lite.scene.visible).toBe(true);
+      expect(same(figures, "spine_01")).toBeLessThan(1e-3);
+      expect(JSON.parse(second.stateText())).toEqual(state);
+    });
+
+    it("ends the comparison where a state names one model, and leaves it alone where it names none", () => {
+      const { v } = viewer(m);
+      v.setCompare(true);
+      v.setState({ highlight: ["sartorius_l"] }); // a part of a state: the display stays
+      expect(v.compare).toBe(true);
+      v.setState({ variant: "lite" }); // a state from before the comparison
+      expect([v.compare, v.variant]).toEqual([false, "lite"]);
+      v.setState({ compare: true });
+      expect([v.compare, v.variant]).toEqual([true, "full"]);
+      v.setState({ compare: false });
+      expect([v.compare, v.variant]).toEqual([false, "full"]);
+    });
+
+    it("shows the solid view of a state that asks for another mode, as the comparison does", () => {
+      const { v } = viewer(m);
+      v.setState({ compare: true, mode: "xray" });
+      expect([v.compare, v.mode]).toEqual([true, "normal"]);
     });
   });
 });

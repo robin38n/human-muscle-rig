@@ -11,6 +11,8 @@ export interface Hmr {
   setMode(mode: Mode, opacity?: number): void;
   /** The full model or the lighter one; the lighter one has the solid view only. */
   setVariant(variant: Variant): void;
+  /** Both models side by side, in one pose and one view; off: the full model alone. */
+  setCompare(on: boolean): void;
   setHighlight(cells: number[]): void;
   /** Structure ids by role, each role in its colour (engine/roles.ts); the pose's own stretch adds to `stretched`. */
   setRoles(roles: Partial<Record<Role, string[]>>): void;
@@ -38,6 +40,7 @@ export function createApi(viewer: Viewer): Omit<Hmr, "ready"> {
   return {
     setMode: (mode, opacity) => viewer.setMode(mode, opacity),
     setVariant: (variant) => viewer.setVariant(variant),
+    setCompare: (on) => viewer.setCompare(on),
     setHighlight: (cells) => viewer.setHighlight(cells),
     setRoles: (roles) => viewer.setRoles(roles),
     setStretchShown: (on) => viewer.setStretchShown(on),

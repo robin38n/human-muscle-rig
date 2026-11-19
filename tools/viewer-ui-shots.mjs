@@ -1,6 +1,6 @@
 // Screenshots of the interface in its main states, to review a change to it by eye.
-// Usage: node tools/viewer-ui-shots.mjs [--out build/renders/ui] [--size 1440x900,900x700] [--lang en,de]
-//          [--theme light,dark]
+// Usage: node tools/viewer-ui-shots.mjs [--out build/renders/ui] [--size 1440x900,900x700,640x800,390x844]
+//          [--lang en,de] [--theme light,dark]
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { openViewer, root } from "./viewer-session.mjs";
@@ -10,17 +10,20 @@ const arg = (name, fallback) => {
   return i > 0 ? process.argv[i + 1] : fallback;
 };
 const outDir = resolve(root, arg("out", "build/renders/ui"));
-const sizes = arg("size", "1440x900").split(",");
+const sizes = arg("size", "1440x900,900x700,640x800,390x844").split(",");
 const langs = arg("lang", "en").split(",");
 const themes = arg("theme", "light,dark").split(",");
 
-// The second option of a line of the scene menu (0 the model, 1 the floor, 2 the background), or the first.
+// The second option of a line of the scene menu (0 the floor, 1 the background), or the first.
 const sceneOption = (page, line, second) =>
   page
     .locator(".menu.scene .setting")
     .nth(line)
     .locator("button")
     .nth(second ? 1 : 0);
+
+// A button of the model switch (0 full, 1 lite, 2 compare).
+const model = (page, i) => page.locator(".toolbar .models button").nth(i);
 
 // Each scene continues from the one before it.
 const SCENES = [
@@ -104,14 +107,14 @@ const SCENES = [
     "scene-horizon",
     async (page) => {
       await page.locator(".menu.scene .bar-button").click();
-      await sceneOption(page, 2, true).click();
+      await sceneOption(page, 1, true).click();
     },
   ],
   [
     "scene-no-floor",
     async (page) => {
-      await sceneOption(page, 2, false).click();
       await sceneOption(page, 1, false).click();
+      await sceneOption(page, 0, false).click();
     },
   ],
   [
@@ -124,16 +127,60 @@ const SCENES = [
   [
     "lite",
     async (page) => {
+      await page.keyboard.press("Escape");
       await page.locator("#tab-anatomy").click();
-      await page.locator(".menu.scene .bar-button").click();
-      await sceneOption(page, 0, true).click(); // the lighter model: solid only, no layers
+      await model(page, 1).click(); // the lighter model: solid only, no layers
+    },
+  ],
+  ["lite-search", async (page) => page.locator(".search input").fill("iliac")], // a deep muscle that shows through a patch
+  [
+    "compare",
+    async (page) => {
+      await page.locator(".search input").fill("");
+      await model(page, 2).click(); // both, side by side, in one pose and one view
+      await page.locator(".toolbar .reset").click();
+      await page.locator(".group-head .row-main").nth(1).click(); // a whole group, lit in both
+    },
+  ],
+  ["compare-joints", async (page) => page.locator("#tab-joints").click()], // handles on both
+  [
+    "compare-joints-drag",
+    async (page) => {
+      const handles = page.locator(".overlay .handle");
+      const each = (await handles.count()) / 2;
+      const box = await handles.nth(each + 5).boundingBox(); // right elbow, in the right half
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 30, y - 50, { steps: 8 });
+      return () => page.mouse.up(); // held while the picture is taken: the left figure follows
     },
   ],
   [
-    "lite-search",
+    "compare-moves",
     async (page) => {
-      await page.keyboard.press("Escape");
-      await page.locator(".search input").fill("iliac"); // a deep muscle that shows through a patch
+      await page.locator("#tab-moves").click();
+      await page.locator(".choice").nth(2).click();
+      await page.locator(".toolbar .reset").click();
+      await page.waitForTimeout(400);
+      await page.locator(".transport .play").click(); // paused on a frame of the move
+    },
+  ],
+  [
+    "compare-stretched",
+    async (page) => {
+      await page.locator("#tab-poses").click();
+      await page.locator(".choice").nth(15).click(); // a pose that stretches muscles
+      await page.locator(".toolbar .stretch input").check(); // blue in both
+      await page.locator(".toolbar .reset").click();
+    },
+  ],
+  [
+    "compare-horizon",
+    async (page) => {
+      await page.locator(".menu.scene .bar-button").click();
+      await sceneOption(page, 0, true).click(); // the grid and the horizon, once for each half
+      await sceneOption(page, 1, true).click();
     },
   ],
 ];

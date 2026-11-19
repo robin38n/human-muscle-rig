@@ -20,7 +20,7 @@ if (state.model?.version && state.model.version !== meta.version) {
   console.warn(`the state was copied from model ${state.model.version}; dist/ holds ${meta.version}`);
 }
 
-if (state.variant === "lite" && !meta.variants?.lite) {
+if ((state.variant === "lite" || state.compare) && !meta.variants?.lite) {
   console.warn("the state shows the lighter model; dist/ has none, so the full model is rendered");
 }
 

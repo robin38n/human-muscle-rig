@@ -1,17 +1,34 @@
 <script lang="ts">
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import Columns2 from "@lucide/svelte/icons/columns-2";
+  import Feather from "@lucide/svelte/icons/feather";
   import Layers from "@lucide/svelte/icons/layers";
+  import PersonStanding from "@lucide/svelte/icons/person-standing";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import type { Mode } from "../engine/meta";
   import { layerName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
+  import { inside } from "./inside";
   import Range from "./Range.svelte";
   import SceneMenu from "./SceneMenu.svelte";
 
-  let { viewer }: { viewer: Viewer } = $props();
+  // `height`: how tall the bar is, which the model names in the comparison sit below
+  let { viewer, height = $bindable(0) }: { viewer: Viewer; height?: number } = $props();
   const MODES: Mode[] = ["normal", "xray", "isolate"];
   const lang = $derived(viewer.lang);
-  const lite = $derived(viewer.variant === "lite");
+  // what the lighter model lacks: view modes and layers, in the comparison as well
+  const lite = $derived(viewer.solidOnly);
+  const why = $derived(t(lang, viewer.compare ? "notInCompare" : "notOnLite"));
+  const MODELS = [
+    { id: "full", icon: PersonStanding, label: "modelFull", note: "modelFullNote" },
+    { id: "lite", icon: Feather, label: "modelLite", note: "modelLiteNote" },
+    { id: "compare", icon: Columns2, label: "modelCompare", note: "modelCompareNote" },
+  ] as const;
+  const model = $derived(viewer.compare ? "compare" : viewer.variant);
+  function choose(id: (typeof MODELS)[number]["id"]) {
+    if (id === "compare") viewer.setCompare(true);
+    else viewer.setVariant(id);
+  }
   const total = $derived(viewer.meta.layers.length);
   const shown = $derived(viewer.meta.layers.filter((l) => viewer.layers[l.id]).length);
   // how much longer than at rest counts as stretched, in the language's number format
@@ -34,7 +51,7 @@
 
 <svelte:window onpointerdown={outside} onkeydown={key} />
 
-<div class="toolbar">
+<div class="toolbar" bind:clientHeight={height}>
   <!-- the view mode, and under it what belongs to the chosen one -->
   <div class="mode">
     <div class="seg float" role="group" aria-label={t(lang, "viewMode")}>
@@ -42,7 +59,7 @@
         <button
           aria-pressed={viewer.mode === mode}
           disabled={!viewer.modes.includes(mode)}
-          title={viewer.modes.includes(mode) ? undefined : t(lang, "notOnLite")}
+          title={viewer.modes.includes(mode) ? undefined : why}
           onclick={() => viewer.setMode(mode)}
         >
           {t(lang, mode)}
@@ -80,10 +97,26 @@
       <p class="note float">{t(lang, "isolateEmpty")}</p>
     {/if}
   </div>
+  {#if viewer.hasLite}
+    <!-- the model drawn: names at a wide stage, icons at a narrow one -->
+    <div class="seg float models" role="group" aria-label={t(lang, "model")}>
+      {#each MODELS as m (m.id)}
+        <button
+          aria-pressed={model === m.id}
+          aria-label={t(lang, m.label)}
+          title={t(lang, m.note)}
+          onclick={() => choose(m.id)}
+        >
+          <m.icon class="glyph" size={16} strokeWidth={1.75} />
+          <span class="name">{t(lang, m.label)}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
   <div class="menu" bind:this={menu}>
     <button
       class="bar-button float"
-      title={lite ? t(lang, "notOnLite") : t(lang, "layers")}
+      title={lite ? why : t(lang, "layers")}
       disabled={lite}
       aria-expanded={open && !lite}
       aria-haspopup="true"
@@ -97,7 +130,7 @@
       <ChevronDown size={14} />
     </button>
     {#if open && !lite}
-      <div class="popover float" role="group" aria-label={t(lang, "layers")}>
+      <div class="popover float" role="group" aria-label={t(lang, "layers")} use:inside>
         {#each viewer.meta.layers as l (l.id)}
           <label class="option">
             <input

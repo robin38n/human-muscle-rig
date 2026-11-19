@@ -33,7 +33,13 @@ const UI = {
     "The lighter model: one closed surface, in the solid view only.",
     "Das leichtere Modell: eine geschlossene Oberfläche, nur in der deckenden Darstellung.",
   ],
+  modelCompare: ["Compare", "Vergleich"],
+  modelCompareNote: [
+    "Both models next to each other, in the same pose and view: the full one first, the lighter one beside it.",
+    "Beide Modelle nebeneinander, in derselben Haltung und Ansicht: zuerst das vollständige, daneben das leichtere.",
+  ],
   notOnLite: ["Not on the lighter model", "Nicht beim leichteren Modell"],
+  notInCompare: ["Not in the comparison", "Nicht im Vergleich"],
   stretched: ["Stretched", "Gedehnt"],
   stretchedNote: [
     "Shows in blue the muscles and tendons the pose lengthens by {percent} % or more.",
@@ -84,6 +90,10 @@ const UI = {
   liteListNote: [
     "The lighter model lists what it shows: its own surface and the deep muscles that show through it.",
     "Das leichtere Modell listet, was es zeigt: seine eigene Oberfläche und die tiefen Muskeln, die hindurchscheinen.",
+  ],
+  compareListNote: [
+    "The comparison lists what either model shows.",
+    "Der Vergleich listet, was eines der beiden Modelle zeigt.",
   ],
   pickHint: [
     "Nothing highlighted. Click the figure or a name in the list.",

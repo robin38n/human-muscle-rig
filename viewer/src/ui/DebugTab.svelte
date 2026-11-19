@@ -9,7 +9,7 @@
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  const views = $derived(groupViews(viewer.meta, shownOn(viewer.meta, viewer.variant)));
+  const views = $derived(groupViews(viewer.meta, shownOn(viewer.meta, viewer.shown)));
   const names = $derived(new Map(viewer.meta.structures.map((s) => [s.id, s.names[lang] ?? s.names.en])));
 
   // Live: the state as it is after every frame drawn. The text below is exactly what the button copies.
@@ -51,7 +51,10 @@
     <dt>{t(lang, "stateModel")}</dt>
     <dd>
       {snapshot.model.name}
-      {snapshot.model.version}, {t(lang, snapshot.variant === "lite" ? "modelLite" : "modelFull")}<small>
+      {snapshot.model.version}, {t(
+        lang,
+        snapshot.compare ? "modelCompare" : snapshot.variant === "lite" ? "modelLite" : "modelFull",
+      )}<small>
         {snapshot.model.file}
       </small>
     </dd>

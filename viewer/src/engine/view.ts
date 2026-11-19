@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { BACKDROP_LAYER, type Look, createBackdrop } from "./backdrop";
 import type { Vec3, ViewSpec } from "./meta";
+import { type Pane, paneAt as paneIn, panesOf } from "./panes";
 
 const DISTANCE = 6; // metres; orthographic framing does not depend on it
 const HOME = { position: new THREE.Vector3(1.0, 1.25, 3.5), target: new THREE.Vector3(0, 0.88, 0) };
@@ -16,18 +17,25 @@ export interface CameraState {
 }
 
 export interface View {
-  render(): void;
+  /** Draw a frame; with two panes (`split`) `each` is told which one is drawn next, to show its figure. */
+  render(each?: (pane: number) => void): void;
+  /** One pane, or two halves that draw the same camera (the comparison). */
+  split(on: boolean): void;
+  /** The panes as laid out now. */
+  panes(): Pane[];
+  /** The pane under a pointer position (client coordinates). */
+  paneAt(clientX: number, clientY: number): number;
   setView(spec: ViewSpec): void;
   /** Back to the starting perspective view, framing `box` (the figure as posed) when given. */
   reset(box?: THREE.Box3): void;
   /** Size the drawing buffer to the canvas as laid out now. */
   resize(force?: boolean): void;
-  /** Canvas pixel coordinates of world points. */
-  project(points: THREE.Vector3[]): [number, number][];
-  /** Ray from the camera through a pointer position (client coordinates). */
-  ray(clientX: number, clientY: number): THREE.Ray;
-  /** Canvas pixel of a pointer position, and the canvas size. */
-  pixel(clientX: number, clientY: number): { x: number; y: number; width: number; height: number };
+  /** Canvas pixel coordinates of world points, as drawn in a pane. */
+  project(points: THREE.Vector3[], pane?: number): [number, number][];
+  /** Ray from the camera through a pointer position (client coordinates) as the pane shows it. */
+  ray(clientX: number, clientY: number, pane?: number): THREE.Ray;
+  /** Pixel of a pointer position in a pane (the one under it unless given), and the pane's size. */
+  pixel(clientX: number, clientY: number, pane?: number): { x: number; y: number; width: number; height: number };
   camera(): CameraState;
   setCamera(state: CameraState): void;
   /** Theme, floor and background of the picture. */
@@ -71,21 +79,36 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
   }
   attachLight(persp);
 
+  let splitOn = false;
+  const panes = () => panesOf(canvas.clientWidth || 1, canvas.clientHeight || 1, splitOn);
+
   const size = new THREE.Vector2();
   function resize(force = false) {
     const w = canvas.clientWidth || 1,
       h = canvas.clientHeight || 1;
     if (!force && renderer.getSize(size).equals({ x: w, y: h })) return; // setting the size clears the canvas
     renderer.setSize(w, h, false);
-    persp.aspect = w / h;
+    fit();
+    state.dirty = true;
+  }
+
+  // The cameras take the aspect of a pane; the panes are alike.
+  function fit() {
+    const [pane] = panes();
+    persp.aspect = pane.width / pane.height;
     persp.updateProjectionMatrix();
     fitOrtho();
+  }
+
+  function split(on: boolean) {
+    splitOn = on;
+    fit();
     state.dirty = true;
   }
 
   function fitOrtho() {
     const h = ortho.userData.height,
-      a = canvas.width / canvas.height;
+      a = splitOn ? panes()[0].width / panes()[0].height : canvas.width / canvas.height;
     ortho.left = (-h * a) / 2;
     ortho.right = (h * a) / 2;
     ortho.top = h / 2;
@@ -138,31 +161,50 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
     controls.update();
   }
 
-  function render() {
+  function render(each?: (pane: number) => void) {
     scene.updateMatrixWorld(true);
     state.camera.layers.enable(BACKDROP_LAYER); // floor and sky show in this pass only
-    renderer.render(scene, state.camera);
+    if (splitOn) {
+      const height = canvas.clientHeight;
+      renderer.setScissorTest(true);
+      panes().forEach((p, i) => {
+        each?.(i);
+        renderer.setViewport(p.x, height - p.y - p.height, p.width, p.height); // from the bottom left
+        renderer.setScissor(p.x, height - p.y - p.height, p.width, p.height);
+        renderer.render(scene, state.camera);
+      });
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, canvas.clientWidth, height);
+    } else {
+      renderer.render(scene, state.camera);
+    }
     state.camera.layers.disable(BACKDROP_LAYER);
     state.dirty = false;
   }
 
-  function project(points: THREE.Vector3[]): [number, number][] {
-    const w = canvas.clientWidth,
-      h = canvas.clientHeight;
+  function project(points: THREE.Vector3[], pane = 0): [number, number][] {
+    const p = splitOn ? panes()[pane] : { x: 0, y: 0, width: canvas.clientWidth, height: canvas.clientHeight };
     state.camera.updateMatrixWorld();
-    return points.map((p) => {
-      const v = p.clone().project(state.camera);
-      return [((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h];
+    return points.map((point) => {
+      const v = point.clone().project(state.camera);
+      return [p.x + ((v.x + 1) / 2) * p.width, p.y + ((1 - v.y) / 2) * p.height];
     });
   }
 
-  function pixel(clientX: number, clientY: number) {
+  function paneAt(clientX: number, clientY: number): number {
     const r = canvas.getBoundingClientRect();
-    return { x: clientX - r.left, y: clientY - r.top, width: r.width, height: r.height };
+    return paneIn(panes(), clientX - r.left, clientY - r.top);
   }
 
-  function ray(clientX: number, clientY: number): THREE.Ray {
-    const { x, y, width, height } = pixel(clientX, clientY);
+  function pixel(clientX: number, clientY: number, pane?: number) {
+    const r = canvas.getBoundingClientRect();
+    if (!splitOn) return { x: clientX - r.left, y: clientY - r.top, width: r.width, height: r.height };
+    const p = panes()[pane ?? paneAt(clientX, clientY)];
+    return { x: clientX - r.left - p.x, y: clientY - r.top - p.y, width: p.width, height: p.height };
+  }
+
+  function ray(clientX: number, clientY: number, pane?: number): THREE.Ray {
+    const { x, y, width, height } = pixel(clientX, clientY, pane);
     const raycaster = new THREE.Raycaster();
     raycaster.setFromCamera(new THREE.Vector2((x / width) * 2 - 1, 1 - (y / height) * 2), state.camera);
     return raycaster.ray;
@@ -219,6 +261,9 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
   resize(true);
   return {
     render,
+    split,
+    panes,
+    paneAt,
     setView,
     reset,
     resize,

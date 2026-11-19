@@ -6,12 +6,13 @@
   import Transport from "./ui/Transport.svelte";
 
   let { viewer }: { viewer: Viewer } = $props();
+  let bar = $state(0); // height of the toolbar
 </script>
 
 {#if viewer.uiVisible}
   <div class="stage">
-    <Overlay {viewer} />
-    <Toolbar {viewer} />
+    <Overlay {viewer} below={bar + 12} />
+    <Toolbar {viewer} bind:height={bar} />
     <div class="stage-foot">
       {#if viewer.clip}
         <Transport {viewer} />

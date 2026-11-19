@@ -1,32 +1,51 @@
 <script lang="ts">
   import type { Handle } from "../engine/solver";
-  import { partName } from "../i18n";
+  import { partName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import { handleColor, isPivot } from "./joints";
 
-  let { viewer }: { viewer: Viewer } = $props();
+  // `below`: the lower edge of the bar over the figure
+  let { viewer, below }: { viewer: Viewer; below: number } = $props();
   let dragging = false;
-  let hover: string | null = $state(null);
+  // the handle under the pointer, in the pane it is in: the comparison draws every handle twice
+  let hover: { id: string; pane: number } | null = $state(null);
 
-  const shown = $derived(viewer.handles.filter((h) => viewer.screen.handles[h.id]));
-  const selected = $derived(shown.find((h) => h.id === viewer.handle));
-  // name tags: the selected handle keeps its own, the one under the pointer shows it meanwhile
-  const tags = $derived(shown.filter((h) => h.id === viewer.handle || h.id === hover));
   const name = (h: Handle) => partName(viewer.lang, h.part, h.side);
+  const panes = $derived(viewer.screen.panes);
+  const split = $derived(viewer.compare && panes.length > 1);
+  // per pane: the handles it shows, and the middle of the figure in it
+  const columns = $derived(
+    viewer.screen.handles.map((at, pane) => {
+      const shown = viewer.handles.filter((h) => at[h.id]);
+      const middle = shown.reduce((sum, h) => sum + at[h.id][0], 0) / (shown.length || 1);
+      return { pane, at, shown, middle };
+    }),
+  );
+  // the selected handle keeps its name tag in every pane, the one under the pointer shows it meanwhile
+  const tags = $derived(
+    columns.flatMap(({ pane, shown }) =>
+      shown
+        .filter((h) => h.id === viewer.handle || (hover?.pane === pane && h.id === hover.id))
+        .map((h) => ({ pane, h })),
+    ),
+  );
 
-  // A tag sits on the outer side of the figure, where it covers no other handle, unless the edge is near.
-  const middle = $derived(shown.reduce((sum, h) => sum + viewer.screen.handles[h.id][0], 0) / (shown.length || 1));
-  function tagLeft(x: number) {
+  // A tag sits on the outer side of the figure, where it covers no other handle, unless the edge of its pane is near.
+  function tagLeft(x: number, pane: number, middle: number) {
     const room = 170;
-    if (x < room) return false;
-    if (x > viewer.canvas.clientWidth - room) return true;
+    const { x: left, width } = panes[pane] ?? { x: 0, width: viewer.canvas.clientWidth };
+    if (x < left + room) return false;
+    if (x > left + width - room) return true;
     return x < middle - 4;
   }
 
-  function down(e: PointerEvent, id: string) {
+  // The name of a model sits at the corner of its pane, below the bar over the figure.
+  const labelTop = (y: number) => (y === 0 ? below + 8 : y + 10);
+
+  function down(e: PointerEvent, id: string, pane: number) {
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     dragging = true;
-    viewer.beginDrag(id);
+    viewer.beginDrag(id, pane);
   }
   function move(e: PointerEvent) {
     if (dragging) viewer.dragTo(e.clientX, e.clientY);
@@ -40,47 +59,66 @@
 
 <!-- The handles keep their order while one is dragged: moving its element would end the pointer capture. -->
 <svg class="overlay" aria-hidden={!viewer.editing}>
-  {#each shown as h (h.id)}
-    {@const [x, y] = viewer.screen.handles[h.id]}
-    <g
-      class="handle"
-      class:pivot={isPivot(h)}
-      transform="translate({x} {y})"
-      style="--c: {handleColor(h.part)}"
-      role="button"
-      tabindex="-1"
-      aria-label={name(h)}
-      onpointerdown={(e) => down(e, h.id)}
-      onpointermove={move}
-      onpointerup={up}
-      onpointercancel={up}
-      onpointerenter={() => (hover = h.id)}
-      onpointerleave={() => (hover = hover === h.id ? null : hover)}
-    >
-      <circle class="hit" r="12" />
-      <circle class="rim" r="8" />
-      <circle class="dot" r="5.5" />
-    </g>
-  {/each}
-  {#if selected}
-    {@const [x, y] = viewer.screen.handles[selected.id]}
-    <circle class="selection" cx={x} cy={y} r="11.5" />
+  {#if split}
+    <line
+      class="split"
+      x1={panes[1].x}
+      y1={panes[1].y}
+      x2={panes[1].x + (panes[1].x ? 0 : panes[1].width)}
+      y2={panes[1].y + (panes[1].x ? panes[1].height : 0)}
+    />
   {/if}
-  {#each viewer.screen.marks as p, i (i)}
-    <!-- a ring around the point, its number beside it as in the list of the Debug tab -->
-    <g class="mark" transform="translate({p[0]} {p[1]})">
-      <circle class="ring" r="6" />
-      <circle class="index" cx="12" cy="-12" r="8" />
-      <text x="12" y="-8">{i + 1}</text>
-    </g>
+  {#each columns as { pane, at, shown } (pane)}
+    {#each shown as h (h.id)}
+      {@const [x, y] = at[h.id]}
+      <g
+        class="handle"
+        class:pivot={isPivot(h)}
+        transform="translate({x} {y})"
+        style="--c: {handleColor(h.part)}"
+        role="button"
+        tabindex="-1"
+        aria-label={name(h)}
+        onpointerdown={(e) => down(e, h.id, pane)}
+        onpointermove={move}
+        onpointerup={up}
+        onpointercancel={up}
+        onpointerenter={() => (hover = { id: h.id, pane })}
+        onpointerleave={() => (hover = hover?.id === h.id && hover.pane === pane ? null : hover)}
+      >
+        <circle class="hit" r="12" />
+        <circle class="rim" r="8" />
+        <circle class="dot" r="5.5" />
+      </g>
+    {/each}
+    {#each shown.filter((h) => h.id === viewer.handle) as h (h.id)}
+      {@const [x, y] = at[h.id]}
+      <circle class="selection" cx={x} cy={y} r="11.5" />
+    {/each}
+    {#each viewer.screen.marks[pane] ?? [] as p, i (i)}
+      <!-- a ring around the point, its number beside it as in the list of the Debug tab -->
+      <g class="mark" transform="translate({p[0]} {p[1]})">
+        <circle class="ring" r="6" />
+        <circle class="index" cx="12" cy="-12" r="8" />
+        <text x="12" y="-8">{i + 1}</text>
+      </g>
+    {/each}
   {/each}
 </svg>
-{#each tags as h (h.id)}
-  {@const [x, y] = viewer.screen.handles[h.id]}
+{#if split}
+  {#each panes as p, i (i)}
+    <span class="pane-label" style="left: {p.x + 14}px; top: {labelTop(p.y)}px" aria-hidden="true">
+      {t(viewer.lang, i === 0 ? "modelFull" : "modelLite")}
+    </span>
+  {/each}
+{/if}
+{#each tags as { pane, h } (`${pane}/${h.id}`)}
+  {@const { at, middle } = columns[pane]}
+  {@const [x, y] = at[h.id]}
   <span
     class="tag"
     class:selected={h.id === viewer.handle}
-    class:left={tagLeft(x)}
+    class:left={tagLeft(x, pane, middle)}
     style="left: {x}px; top: {y}px"
     aria-hidden="true"
   >
