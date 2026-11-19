@@ -21,9 +21,9 @@ size: [640, 760]
 highlight_color: [214, 48, 38]
 # each role from its light colour at intensity 0 to its full one at 1, as viewer/src/engine/roles.ts suggests
 role_colors:
-  drives: {light: [255, 252, 135], full: [232, 120, 10]}
-  assists: {light: [255, 252, 135], full: [245, 176, 65]}
-  holds: {light: [255, 252, 135], full: [234, 230, 124]}
+  drives: {light: [255, 252, 135], full: [240, 100, 0]}
+  assists: {light: [255, 252, 135], full: [250, 180, 80]}
+  holds: {light: [255, 252, 135], full: [250, 245, 40]}
   stretched: {light: [125, 180, 250], full: [44, 114, 194]}
 xray_opacity: 0.22
 prop_color: [72, 76, 84]

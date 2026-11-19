@@ -49,9 +49,9 @@
   --on-accent: #fff;
   --stretched: #2c72c2; /* the stretched colour on the figure (engine/roles.ts) */
   /* the role colours on the figure at full intensity and at none (engine/roles.ts), for the legend */
-  --drives: #e8780a;
-  --assists: #f5b041;
-  --holds: #eae67c;
+  --drives: #f06400;
+  --assists: #fab450;
+  --holds: #faf528;
   --use-light: #fffc87;
   --stretched-light: #7db4fa;
   --ramp-line: rgb(28 33 38 / 0.5); /* round a colour of the figure, which can be as light as the surface */
@@ -625,10 +625,6 @@ html.bare #view {
 }
 /* on or off: a switch, with the colour it paints the figure in */
 .toolbar .roles {
-  display: grid;
-  gap: 8px;
-}
-.toolbar .switches {
   display: flex;
   gap: 8px;
 }
@@ -653,45 +649,6 @@ html.bare #view {
 }
 .toolbar .use .swatch {
   background: var(--drives);
-}
-/* under the switches while one is on, as wide as they are: each colour from none (light) to full (dark) */
-.toolbar .legend {
-  display: grid;
-  grid-template-columns: minmax(36px, 96px) auto;
-  justify-content: start;
-  align-items: center;
-  gap: 5px 8px;
-  width: 0;
-  min-width: 100%;
-  padding: 9px 12px 8px;
-  color: var(--ink-2);
-  font-size: 12px;
-}
-.toolbar .legend .ramp {
-  height: 8px;
-  border-radius: 4px;
-  box-shadow: inset 0 0 0 1px var(--ramp-line);
-}
-.toolbar .legend .drives {
-  background: linear-gradient(to right, var(--use-light), var(--drives));
-}
-.toolbar .legend .assists {
-  background: linear-gradient(to right, var(--use-light), var(--assists));
-}
-.toolbar .legend .holds {
-  background: linear-gradient(to right, var(--use-light), var(--holds));
-}
-.toolbar .legend .stretched {
-  background: linear-gradient(to right, var(--stretched-light), var(--stretched));
-}
-.toolbar .legend .ends,
-.toolbar .legend .none {
-  grid-column: 1 / -1;
-  line-height: 1.45;
-}
-.toolbar .legend .ends {
-  margin-top: 1px;
-  color: var(--ink-3);
 }
 .toolbar .reset {
   flex: none;
@@ -757,6 +714,46 @@ html.bare #view {
   display: grid;
   justify-items: center;
   gap: 10px;
+}
+/* at the bottom right while a switch is on, above the player: each colour from none (light) to full (dark) */
+.stage-foot .legend {
+  justify-self: end;
+  display: grid;
+  grid-template-columns: minmax(36px, 96px) auto;
+  justify-content: start;
+  align-items: center;
+  gap: 5px 8px;
+  width: min(256px, 100%);
+  margin: 0; /* not the Joints tab's legend */
+  padding: 9px 12px 8px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.stage-foot .legend .ramp {
+  height: 8px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--ramp-line);
+}
+.stage-foot .legend .drives {
+  background: linear-gradient(to right, var(--use-light), var(--drives));
+}
+.stage-foot .legend .assists {
+  background: linear-gradient(to right, var(--use-light), var(--assists));
+}
+.stage-foot .legend .holds {
+  background: linear-gradient(to right, var(--use-light), var(--holds));
+}
+.stage-foot .legend .stretched {
+  background: linear-gradient(to right, var(--stretched-light), var(--stretched));
+}
+.stage-foot .legend .ends,
+.stage-foot .legend .none {
+  grid-column: 1 / -1;
+  line-height: 1.45;
+}
+.stage-foot .legend .ends {
+  margin-top: 1px;
+  color: var(--ink-3);
 }
 .credit {
   justify-self: start;

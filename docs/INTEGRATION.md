@@ -270,9 +270,9 @@ Suggested colours (`viewer/src/engine/roles.ts`). At full intensity they stay ap
 
 | Role | light (intensity 0) | full (intensity 1) |
 |---|---|---|
-| `drives` | 255, 252, 135 | 232, 120, 10 |
-| `assists` | 255, 252, 135 | 245, 176, 65 |
-| `holds` | 255, 252, 135 | 234, 230, 124 |
+| `drives` | 255, 252, 135 | 240, 100, 0 |
+| `assists` | 255, 252, 135 | 250, 180, 80 |
+| `holds` | 255, 252, 135 | 250, 245, 40 |
 | `stretched` | 125, 180, 250 | 44, 114, 194 |
 
 The app decides: other colours, one role at a time, or the stretch as a degree instead of a role. In the web viewer, `hmr.setRoles` takes structure ids by role, as a list (each at intensity 1) or with intensities, and `paintPalette` cells the same way (a set, or a map from cell to intensity):

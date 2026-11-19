@@ -8,9 +8,9 @@ export type Role = (typeof ROLES)[number];
 
 /** Suggested colours at full intensity: one warm hue from strong to light for the activation, blue for the stretch. */
 export const ROLE_COLORS: Record<Role, Rgb> = {
-  drives: [232, 120, 10],
-  assists: [245, 176, 65],
-  holds: [234, 230, 124],
+  drives: [240, 100, 0],
+  assists: [250, 180, 80],
+  holds: [250, 245, 40],
   stretched: [44, 114, 194],
 };
 

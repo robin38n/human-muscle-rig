@@ -106,6 +106,6 @@ describe("role colours", () => {
     );
     expect(intensities(new Map([[3, 0.2]]))).toEqual(new Map([[3, 0.2]]));
     expect(intensities(undefined).size).toBe(0);
-    expect(roleColor("drives", 0.5)).toEqual([244, 186, 73]); // half way, rounded
+    expect(roleColor("drives", 0.5)).toEqual([248, 176, 68]); // half way, rounded
   });
 });

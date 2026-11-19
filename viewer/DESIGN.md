@@ -27,7 +27,7 @@ One page for looking at the figure and how it moves. Minimal and clearly structu
 
 What changes the picture sits on the figure; what you choose from sits in the panel.
 
-- **Over the figure**, as bars in the surface colour: view mode, model (Full, Lite or Compare), layers, scene and the switches In use and Stretched at the top left (they apply in every tab), the X-ray options below the mode they belong to, the legend of the two switches below them, "Reset view" at the top right (it frames the figure as posed), the player at the bottom centre while a move is chosen, and the attribution as the credit line of the picture.
+- **Over the figure**, as bars in the surface colour: view mode, model (Full, Lite or Compare), layers, scene and the switches In use and Stretched at the top left (they apply in every tab), the X-ray options below the mode they belong to, "Reset view" at the top right (it frames the figure as posed), the legend of the two switches at the bottom right while one is on, above the player at the bottom centre while a move is chosen, and the attribution as the credit line of the picture.
 - **Panel head:** the model's name and version, the theme (light, dark or as the system) and the language, which are settings of the page rather than of the view. Both are remembered.
 - **Tabs,** each an icon and a word, in the order of use: what to look at, how the figure stands, bending it by hand, how it moves, and reporting a flaw.
 - Below about 720 px of width the panel moves under the figure.
