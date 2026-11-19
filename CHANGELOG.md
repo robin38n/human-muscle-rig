@@ -29,7 +29,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 - Poses `overhead_elbows_bent` and `overhead_triceps_stretch`, with the arms overhead and the elbows bent, in the verification shots; how far such positions hold in a clip is measured in `docs/DESIGN.md` §9.
 - Contacts on the knee, the back and a wall: anchors `knee`, `heel` (with `ball` a flat foot), `toes`, `upper_back` and `back`, `within` for an anchor whose tissue near its point rests on a plane, the setup `wall`, and the poses `half_kneeling_stretch` (stretches rectus femoris of the back leg), `wall_sit` and `glute_bridge`, in the verification shots.
 - The clip `handstand_push_up`: freestanding on pinned flat palms, the body leaning forward as it lowers, the elbows kept in, the centre of mass over the palms in every frame; in the verification shots.
+- The lighter model for devices that draw the full one slowly: one closed, double-sided surface in one part, every face carrying the cell of the structure beneath it, with hands and feet as smooth forms with separate fingers, on the same skeleton, clips, poses and palette. `human-muscle-rig.lite.glb`, `.lite.meshopt.glb` and `.lite.usdz` sit beside the full files, and `variants` in the metadata describes them (`docs/INTEGRATION.md`, `docs/DESIGN.md` §13).
+- Checks of the lighter model, each also run on it: closed 2-manifold surface, see-through (rays that first meet a back face), every cell and patch seen somewhere in the range of motion, the surface following the full model, deformation limits of its own, and a RealityKit check that replaced materials cull no face.
+- Show-through patches on both models: where a deep structure (iliopsoas, vastus intermedius, gluteus minimus, rhomboids, supraspinatus, erector spinae and others) lies just beneath another, that spot of the covering structure carries a cell of its own that takes the highlight or role of the covering or the deep structure; `patches` in the metadata, `catalog/patches.yaml`.
+- A joint per finger bone, `index_01` to `little_03`, and `thumb_03`, so the fingers close round a bar side by side and the thumb round its underside; at its base the thumb also moves out of the palm and turns (`abduction`, `rotation` of `thumb_01`).
+- Clip keys that the motion passes without stopping (`{pass: true}` in `rig/motion/clips.yaml`).
+- Web viewer: a Full/Lite switch for the two models (Lite shows Solid only), and the patch rule in its palette.
 - Design document, licence verification record and integration notes.
+
+### Changed (breaking)
+- The finger joints `fingers_01_r` and the rest are gone: each finger bends at three joints of its own and the thumb at three, 76 joints in all. `fingers_01` to `fingers_03` are now chains that set the same joint of all four fingers; a pose or clip that set the old joints sets the chains or the new joints instead.
+- Patch cells take faces from their covering structures, on both models: an app that ignores `patches` still paints them in the covering layer's default colour, but its highlights leave those spots grey. Apps that highlight adopt the patch rule (`docs/INTEGRATION.md`).
 
 ### Changed
 After the review of the trunk slice (2026-11-12):
@@ -47,7 +57,7 @@ After the first review of the full body (2026-11-15):
 - The head of the humerus no longer comes through the rotator cuff with the arm raised: tissue lying on the humerus keeps the bone's skin weights.
 - Rectus abdominis no longer includes a stray piece at the loin; it was the rear edge of the external oblique's sheet.
 - The head is a lay figure's, without a face: the smoothed skin it was made of still showed eye hollows, nose, lips and ears.
-- The forearm twists along its length when it is turned palm-down instead of collapsing: its tissue follows the radius by its place between elbow and wrist, through two new in-between joints per side (56 joints). Fully pronated, the smallest muscle keeps 0.75 of its volume instead of 0.13.
+- The forearm twists along its length when it is turned palm-down instead of collapsing: its tissue follows the radius by its place between elbow and wrist, through two new in-between joints per side. Fully pronated, the smallest muscle keeps 0.75 of its volume instead of 0.13.
 
 For equipment and anchoring (2026-11-16):
 - Poses and clips are authored in `rig/motion/`, in as many files as wanted. A pose names another as its `base` (YAML merge keys are gone), and only poses marked `public` ship in the metadata. A clip may list `check_at`, the times at which the skinning checks compare it; without it they take its middle frame.
@@ -59,7 +69,6 @@ Rig fixes for the movements an app makes (2026-11-18):
 - The palm lies flat on the floor under an upright forearm: the wrist bends about a line square to the forearm and parallel to the palm (it lay 20° off square and swung the hand towards the thumb), and back to -100°. `plank` keeps its arms straight, and `plank`, `push_up`, `handstand` and `planche` rest on flat palms; hand angles with `flexion` give another hand than before.
 
 After the owner's look at the chin-up on the bar (2026-11-18):
-- The fingers round the bar stay together at their joints; the last bone of the little finger floated 15 mm beside the hand. The middle and last finger rows bend about a line along the joints of all four fingers, and `bar_grip` bends the middle row more than the last (palm anchor refitted).
 - At the top of `chin_up` the elbows and forearms stay in front of the chest; they reached 19.5 mm into it. The elbows come forward and down, the shoulder blades are pulled down and the head tilts back, and the chin still clears the bar. A new check, "limbs out of the trunk", fails any limb that reaches into the trunk in a clip frame or pose.
 
 After the owner's look at the handstand (2026-11-19):
@@ -71,6 +80,6 @@ After the owner's look at the deep hip bends (2026-11-19):
 Attribution (2026-11-19):
 - The credit in the metadata, the GLB and the USDZ links the CC BY 4.0 licence and the BodyParts3D archive, so a file passed on alone still carries the full attribution; NOTICE.md gives the same text and the database DOI.
 
-After the owner's look at the hands on the bar (2026-11-19):
-- The fingers round the bar lie side by side instead of winding along it. Each finger bends at three joints of its own, square to its bones (`index_01` to `little_03` per side, 74 joints instead of 56); `fingers_01` to `fingers_03` are now chains that bend all four fingers of a row alike, and `bar_grip` closes each finger against the bar.
-- Through the chin-up the hands keep their place on the bar and only turn about it (halfway up they slid 5 cm outward and the little fingers went 8 mm into the bar): a key halfway that the clip passes without stopping (`{pass: true}`, new for clips), and the little finger closed against the bar like the others. The thumb closes round the underside of the bar instead of standing up beside the index finger: it bends at a third joint (`thumb_03` per side, 76 joints), and at its base it also moves out of the palm and turns (`thumb_01` `abduction` and `rotation`).
+### Fixed
+- The grip on the bar: the fingers lie side by side round it instead of winding along it or floating beside the hand, each closed against the bar at its own joints, and the thumb closes round its underside instead of standing up beside the index finger.
+- Through the chin-up the hands keep their place on the bar and only turn about it; halfway up they slid 5 cm outward and the little fingers went 8 mm into the bar.

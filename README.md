@@ -31,9 +31,9 @@ A grey, stylised écorché figure: real, separately modelled muscles, bones, ten
 - **Activation and stretch:** show muscles and tendons as driving, assisting or holding a movement, or as stretched, each in its own colour. The stretch of any pose is computed.
 - **Pose and animate** it through a rig with joint limits, a shoulder blade that glides on the rib cage, and holds that keep hands, feet, knees or back on the floor, a wall or a bar.
 - **X-ray** shows chosen structures solid behind a translucent veil of the rest.
-- **One model, three runtimes:** GLB for the web and Android, USDZ for RealityKit, and JSON metadata with structures, groups, joints, poses and clips. Example poses and clips (push-up, handstand push-up, chin-up, splits, …) show what the rig can do.
+- **Two models, three runtimes:** the full model and a lighter one for devices that draw the full one slowly (one closed surface on the same skeleton and palette; deep muscles show through patches of the surface above them). GLB for the web and Android, USDZ for RealityKit, and JSON metadata with structures, groups, joints, poses and clips. Example poses and clips (push-up, handstand push-up, chin-up, splits, …) show what the rig can do.
 
-Status: the full body is built and every export and check passes; nothing is released yet.
+Status: the full body and the lighter model are built and every export and check passes; nothing is released yet.
 
 ## Run it
 
@@ -53,8 +53,9 @@ Viewer work: `pnpm check` (formatting, types), `pnpm test` (unit tests), `pnpm v
 
 | Path | Content |
 |---|---|
-| `dist/human-muscle-rig.glb`, `.meshopt.glb`, `.usdz`, `.json` | the model and its metadata |
-| `dist/clips/*.usdz` | one small USDZ per clip |
+| `dist/human-muscle-rig.glb`, `.meshopt.glb`, `.usdz`, `.json` | the full model and the metadata of both |
+| `dist/human-muscle-rig.lite.glb`, `.lite.meshopt.glb`, `.lite.usdz` | the lighter model |
+| `dist/clips/*.usdz` | one small USDZ per clip, for either model |
 | `dist/setups/*.glb`, `*.usdz` | the equipment of each setup (props as static meshes in the figure's world) |
 | `build/renders/contact/` | every test shot rendered by three.js and RealityKit side by side, and by Blender after a `--blender` run |
 | `build/verify/report.json` | results of all checks |
