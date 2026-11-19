@@ -415,8 +415,8 @@ def test_a_following_joint_keeps_pointing_at_its_point_on_the_leader(tmp_path):
 
 
 def test_the_fingers_round_the_bar_stay_together_at_their_joints():
-    # the shipped rig and grip: a finger row turns four fingers about one line, and a finger whose own joint
-    # lies off it parts there (the little finger's last bone was 15 mm off)
+    # the shipped rig and grip: a bone parts from the one before it where its joint lies off the line it turns
+    # about (turned as a row of four about one line, the little finger's last bone was 15 mm off)
     from pipeline import catalog, rig, sources
     from pipeline.paths import CACHE
 

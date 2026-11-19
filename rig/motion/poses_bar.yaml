@@ -1,18 +1,27 @@
 # Poses on the pull-up bar (see poses.yaml for how a pose is written).
 #
-# The four fingers of a hand bend as one row, about the line of the knuckles, and that line is not square
-# to the forearm but 24 degrees off it. A bar across the forearm therefore takes the wrist bent towards
-# the thumb (`deviation`) and the arms brought in a little. `palm` in rig/anchors.yaml is fitted to the
-# fingers of `bar_grip`.
-# The joints of a row do not lie on one line, so a row that bends far parts some fingers at their joints,
-# the last row most (see rig/joints.yaml). The grip therefore bends the middle row more than the last, as a
-# hand round a bar does: no finger joint then opens more than 2 mm beyond its gap at rest.
+# Each finger closes round the bar at three joints of its own (rig/joints.yaml), each finger in its own plane,
+# so that the fingers lie side by side over the bar. The line of the knuckles is not square to the forearm but
+# 24 degrees off it. A bar across the forearm therefore takes the wrist bent towards the thumb (`deviation`)
+# and the arms brought in a little: the bar then runs along the knuckles. `palm` in rig/anchors.yaml is the
+# middle of the bar in the hand of `bar_grip`.
 
 poses:
   bar_grip:                         # the hand closed round a bar of 14 mm radius, the thumb beneath it
-    fingers_01: {flexion: 75}
-    fingers_02: {flexion: 45}
-    fingers_03: {flexion: 20}
+    # each finger bent until its bones lie against the bar (the middle finger is the longest), the little finger
+    # a little less: halfway up `chin_up` the hand turns on the bar and presses it in
+    index_01: {flexion: 65}
+    index_02: {flexion: 75}
+    index_03: {flexion: 20}
+    middle_01: {flexion: 75}
+    middle_02: {flexion: 95}
+    middle_03: {flexion: 15}
+    ring_01: {flexion: 80}
+    ring_02: {flexion: 80}
+    ring_03: {flexion: 20}
+    little_01: {flexion: 75}
+    little_02: {flexion: 60}
+    little_03: {flexion: 30}
     thumb_01: {flexion: 45}
     thumb_02: {flexion: -8}
   chin_up_hang:                     # hanging with the palms towards the face

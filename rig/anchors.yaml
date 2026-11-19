@@ -17,13 +17,14 @@
 
 anchors:
   # The middle of a bar that the closed hand holds: in the hollow between the palm and the bent fingers.
-  # Fitted for a bar of 14 mm radius and the fingers of the pose `bar_grip`: there the bar touches palm
-  # and all three finger rows and enters none of them by more than 1 mm. Another bar or grip needs its
-  # own fit; the check "anchors and props" tells how far off it is.
+  # Fitted for a bar of 14 mm radius: there it touches the palm, and the fingers of the pose `bar_grip` are
+  # bent until their bones lie against it; it enters the hand by at most 1.3 mm. Another bar or grip needs
+  # its own fit; the check "anchors and props" tells how far off it is.
   palm:
     joint: hand
     at: [-0.023, -0.065, 0.041]
-    region: [hand, fingers_01, fingers_02, fingers_03, thumb_01, thumb_02]
+    region: [hand, index_01, index_02, index_03, middle_01, middle_02, middle_03, ring_01, ring_02, ring_03,
+             little_01, little_02, little_03, thumb_01, thumb_02]
   # The middle of the open hand where it lies flat on the floor or a box: under the middle of the palm, on the
   # plane that the hand with the fingers of the pose `flat_hand` rests on (heel of the hand, thumb and finger
   # tips; the finger rows arch up to 5 mm off it). That plane's normal out of the palm is
@@ -31,7 +32,8 @@ anchors:
   flat_palm:
     joint: hand
     at: [-0.0015, -0.0361, 0.0323]
-    region: [hand, fingers_01, fingers_02, fingers_03, thumb_01, thumb_02]
+    region: [hand, index_01, index_02, index_03, middle_01, middle_02, middle_03, ring_01, ring_02, ring_03,
+             little_01, little_02, little_03, thumb_01, thumb_02]
   # The ball of the foot: the skin under the joints of the toes, moving with the toes. With the toes flat on
   # the floor and the heel raised (push-up, plank) the foot turns about it.
   ball:

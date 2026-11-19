@@ -70,3 +70,6 @@ After the owner's look at the deep hip bends (2026-11-19):
 
 Attribution (2026-11-19):
 - The credit in the metadata, the GLB and the USDZ links the CC BY 4.0 licence and the BodyParts3D archive, so a file passed on alone still carries the full attribution; NOTICE.md gives the same text and the database DOI.
+
+After the owner's look at the hands on the bar (2026-11-19):
+- The fingers round the bar lie side by side instead of winding along it. Each finger bends at three joints of its own, square to its bones (`index_01` to `little_03` per side, 74 joints instead of 56); `fingers_01` to `fingers_03` are now chains that bend all four fingers of a row alike, and `bar_grip` closes each finger against the bar.

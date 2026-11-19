@@ -503,6 +503,36 @@ def test_the_handstand_push_up_keeps_the_palms_flat_and_the_weight_over_them(shi
         on = [world[sk.index(a["joint"]), :3, :3] @ a["offset"] + world[sk.index(a["joint"]), :3, 3] for a in palm]
         centre = pose.skin(cells, joints, weights, pose.skin_matrices(sk, world)).mean(0)
         assert np.linalg.norm((centre - np.mean(on, axis=0))[[0, 2]]) < 0.03  # nothing else holds the figure
-        reach = world[sk.index("fingers_01_r"), :3, 3] - world[sk.index("hand_r"), :3, 3]
+        reach = world[sk.index("middle_01_r"), :3, 3] - world[sk.index("hand_r"), :3, 3]
         fingers.append(np.degrees(np.arctan2(reach[0], reach[2])))
     assert np.ptp(np.unwrap(fingers, period=360)) < 6  # the hands do not turn on the floor
+
+
+# ---- the built model: the hands round the bar
+
+
+def finger_joints_along_the_bar(sk, q, root, side):
+    """Places along the bar (world x, metres) of the knuckle and the next two joints of each finger: (4, 3)."""
+    world = pose.world_matrices(sk, q, root)
+    fingers = ("index", "middle", "ring", "little")
+    return np.array([[world[sk.index(f"{f}_0{k}{side}"), 0, 3] for k in (1, 2, 3)] for f in fingers])
+
+
+@built
+def test_the_fingers_close_round_the_bar_side_by_side(shipped):
+    # a row of four fingers turned about the line of the knuckles, to which the fingers are not square,
+    # wound them along the bar: the index finger's last joint lay 31 mm beside its knuckle
+    meta, sk = shipped
+    hang = meta["poses"]["chin_up_hang"]
+    held = np.tile(pose.IDENTITY, (len(sk.names), 1))
+    for joint, rotation in hang["rotations"].items():
+        held[sk.index(joint)] = rotation
+    rotations, roots = verify.glb_clips(DIST / "human-muscle-rig.glb")["chin_up"]
+    top = slice(36, 46)  # 1.2 to 1.5 s: the chin over the bar
+    for q, root in [(held, hang["rootTranslation"]), *zip(rotations[top], roots[top])]:
+        for side in ("_r", "_l"):
+            along = finger_joints_along_the_bar(sk, q, root, side)
+            assert np.abs(along[:, 1:] - along[:, :1]).max() < 0.012  # each finger stays where its knuckle is
+            last = along[:, 2] * np.sign(along[-1, 0] - along[0, 0])
+            assert np.all(np.diff(last) > 0.008)  # side by side, in the order of the knuckles
+            assert np.ptp(along[:, 2]) - np.ptp(along[:, 0]) < 0.005  # and not fanned out (by 26 mm in a row)
