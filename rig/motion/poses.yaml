@@ -66,16 +66,17 @@ poses:
   t_pose:
     public: true
     upper_arm: {abduction: 80}
-  # On flat palms (rig/motion/poses_floor.yaml). The handstand balances over the palms, the forearms upright seen
-  # from the front and leaning a little over the fingers; the planche keeps its lean, the weight over the fingers.
+  # On flat palms (rig/motion/poses_floor.yaml). The handstand balances over the palms: the fingers point to the
+  # side the back faces, the forearms turned palm-down as at the top of `handstand_push_up`, the shoulders over
+  # the middle of the palms and the hips over the shoulders. The planche keeps its lean, the weight over the fingers.
   handstand:
     public: true
     base: flat_hand
     hold: {flat_palm: floor}
-    root: {side_bend: 180}
-    upper_arm: {flexion: 176.5, abduction: -5.9, rotation: -11.8}
-    radius: {supination: 10}
-    hand: {flexion: -100, deviation: -5.4}
+    root: {side_bend: 180, flexion: -2.8}
+    upper_arm: {flexion: 172, abduction: -1.6, rotation: -2.5}
+    radius: {supination: -160}
+    hand: {flexion: -92.7, deviation: -2.7}
     foot: {dorsiflexion: -45}
   planche:
     public: true

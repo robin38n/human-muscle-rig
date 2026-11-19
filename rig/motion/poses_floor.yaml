@@ -35,10 +35,9 @@ poses:
     hand: {flexion: -55.3, deviation: 1.7}
     toes: {extension: 80}
   # Freestanding handstand push-up, held on the flat hands alone, the centre of mass over the palms. The fingers
-  # point to the side the back faces and the forearms are turned palm-down, as in a real handstand (`handstand`
-  # turns them the other way), so the head goes down ahead of the fingertips and the elbows back over the heels
-  # of the hands. At the top the shoulders are a little ahead of the hands and the body leans 4 degrees, the feet
-  # over to the chest side.
+  # point to the side the back faces and the forearms are turned palm-down, as in a real handstand, so the head
+  # goes down ahead of the fingertips and the elbows back over the heels of the hands. At the top the shoulders
+  # are a little ahead of the hands and the body leans 4 degrees, the feet over to the chest side.
   handstand_push_up_top:
     base: flat_hand
     root: {side_bend: 180, flexion: 3.6}

@@ -61,3 +61,6 @@ Rig fixes for the movements an app makes (2026-11-18):
 After the owner's look at the chin-up on the bar (2026-11-18):
 - The fingers round the bar stay together at their joints; the last bone of the little finger floated 15 mm beside the hand. The middle and last finger rows bend about a line along the joints of all four fingers, and `bar_grip` bends the middle row more than the last (palm anchor refitted).
 - At the top of `chin_up` the elbows and forearms stay in front of the chest; they reached 19.5 mm into it. The elbows come forward and down, the shoulder blades are pulled down and the head tilts back, and the chin still clears the bar. A new check, "limbs out of the trunk", fails any limb that reaches into the trunk in a clip frame or pose.
+
+After the owner's look at the handstand (2026-11-19):
+- In `handstand` the fingers point to the side the back faces, as in a real handstand and at the top of `handstand_push_up`; they pointed towards the chest. The forearms are turned palm-down, the shoulders stand over the middle of the palms and the hips over the shoulders, the palms flat and the centre of mass over them.
