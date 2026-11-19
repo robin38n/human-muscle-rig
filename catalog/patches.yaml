@@ -19,7 +19,7 @@ patches:
     covering:
       - {structure: external_oblique, cell: 334}
       - {structure: sartorius, cell: 336}
-      - {structure: rectus_femoris, cell: 338}
+      - {structure: rectus_femoris, cell: 338, variants: [full]}  # the lighter model: only in the gap at the hip, unseen
   - deep: [vastus_intermedius]
     depth_mm: 40
     variants: [full, lite]

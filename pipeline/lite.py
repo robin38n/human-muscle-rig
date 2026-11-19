@@ -37,6 +37,7 @@ SMOOTH_EXTREMITY = 1.4  # hands and feet
 CELL_DEPTH = 0.008  # a face takes the first structure this deep along its inward normal
 MIN_REGION = 6  # faces a region of one cell needs, else it takes its neighbour's
 MAJORITY = 2  # rounds of the majority filter over the cell borders
+SEEN_DIRECTIONS, SEEN_STEP = 100, 0.002  # rays at rest, from these directions and their mirror images, this far apart
 WEIGHT_ROUNDS = 4  # rounds of evening out the weights over the surface
 BORDER_REACH = 0.004  # metres from a cell border over which the line between structures fades
 PAD = 16  # mirrored slices beyond the midline, so the smoothing sees the left side
@@ -45,10 +46,11 @@ PAD = 16  # mirrored slices beyond the midline, so the smoothing sees the left s
 def build(log=print):
     """The lighter model; reused from build/ while lattice, catalog, joints, code and dependencies are unchanged."""
     # the modules the model is made with: `check` and `deformation` import the build and its checks, which do not
-    # change the model (keep in step with the imports of this file)
+    # change the model (keep in step with the imports of this file); of rays only its own code, first_hits
     made_with = ("blender_ops", "catalog", "geometry", "meshops", "model", "rig", "shade", "skin", "voxel")
     key = cache.key(
         cache.PACKAGE / "lite.py",
+        cache.PACKAGE / "rays.py",
         *cache.sources(*made_with),
         CATALOG / "structures.yaml",
         RIG / "joints.yaml",
@@ -518,8 +520,48 @@ def _neighbours(F):
     return np.stack([faces[:-1][same], faces[1:][same]], axis=1)
 
 
-def face_cells(body, V, F, extremities, structures_of_kind):
-    """Palette cell of every face, regions of fewer than MIN_REGION faces given to their neighbours."""
+def seen_at_rest(V, F, mirror):
+    """Faces that a ray from outside meets first, from the front, at rest: SEEN_DIRECTIONS directions and their
+    mirror images, SEEN_STEP apart; alike on both sides (`mirror`: every vertex's mirror image)."""
+    from . import rays
+
+    directions = _directions(SEEN_DIRECTIONS)
+    seen = np.zeros(len(F), bool)
+    for d in np.concatenate([directions, directions * [-1.0, 1.0, 1.0]]):
+        face, behind = rays.first_hits(V, F, d, SEEN_STEP)
+        seen[face[~behind]] = True
+    n = len(mirror)
+
+    def code(T):
+        T = np.sort(T, axis=1)
+        return (T[:, 0] * n + T[:, 1]) * n + T[:, 2]
+
+    own, twin = code(F), code(mirror[F])
+    order = np.argsort(own)
+    at = np.minimum(np.searchsorted(own[order], twin), len(F) - 1)
+    found = own[order[at]] == twin  # the lighter surface is its own mirror image, face by face
+    return seen | np.where(found, seen[order[at]], seen)
+
+
+def seen_structures(V, F, found, seen):
+    """`found` with every face that is not `seen` given the structure of the nearest face that is."""
+    if seen.all() or not seen.any():
+        return found
+    C = V[F].mean(axis=1)
+    hidden = np.flatnonzero(~seen)
+    out = found.copy()
+    out[hidden] = found[np.flatnonzero(seen)[cKDTree(C[seen]).query(C[hidden])[1]]]
+    return out
+
+
+def face_cells(body, V, F, extremities, structures_of_kind, seen=None):
+    """Palette cell of every face, regions of fewer than MIN_REGION faces given to their neighbours, and the
+    structure beneath every face (for the weights).
+
+    With `seen` (seen_at_rest) a face that no ray reaches shows the cell of the nearest face one does: such faces
+    lie in the gaps carved between limb and trunk, which no pose opens (the checks look over the range of motion),
+    so a structure that lies only there would claim surface that is never seen.
+    """
     found = face_structures(body, V, F, extremities)
     right = V[F].mean(axis=1)[:, 0] <= 0
     by_number = {k: body.structures[sid] for k, sid in enumerate(body.ids) if sid}
@@ -552,7 +594,7 @@ def face_cells(body, V, F, extremities, structures_of_kind):
         size = np.bincount(region)
         small = np.flatnonzero(size[region] < MIN_REGION)
         if not len(small):
-            return cell, found
+            break
         changed = False
         for r in np.unique(region[small]):
             faces = np.flatnonzero(region == r)
@@ -565,7 +607,7 @@ def face_cells(body, V, F, extremities, structures_of_kind):
             changed = True
         if not changed:
             break
-    return cells(found), found
+    return cells(found if seen is None else seen_structures(V, F, found, seen)), found
 
 
 def split(F, face_cell, mirror):
@@ -745,7 +787,9 @@ def _assemble(log):
     V, F = decimate(*surface(body, occ, smoothing, log), TRIANGLES, extremity, log)
     mirror = mirror_map(V)
     kinds = [body.structures[kind] for kind, _, _ in extremities]
-    face_cell, found = face_cells(body, V, F, extremities, {s.id: s for s in kinds})
+    seen = seen_at_rest(V, F, mirror)
+    log(f"faces no ray meets at rest: {(~seen).sum()}, given the cell of the nearest face one meets")
+    face_cell, found = face_cells(body, V, F, extremities, {s.id: s for s in kinds}, seen)
     N = meshops.vertex_normals(V, F)
     occlusion = shading(body, occ, V, F, N, face_cell)
     del occ

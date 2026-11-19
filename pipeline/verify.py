@@ -38,7 +38,7 @@ LITE_LIMITS = {"clip": {"distorted": 0.025, "flipped": 0.012}, "pose": {"distort
 SEE_THROUGH = {"full": 0.0015, "lite": 0.004}
 # the lighter surface follows the full one: in any pose or clip frame at most FOLLOW_SHARE of its vertices move
 # more than FOLLOW metres towards or away from the full model's nearest vertex, against the rest pose
-FOLLOW, FOLLOW_SHARE = 0.01, 0.01  # from the first build: 0.7 % (t_pose), to be confirmed with the owner
+FOLLOW, FOLLOW_SHARE = 0.01, 0.01  # from the first build: 0.7 % (t_pose); owner, 2026-11-19
 CROSSING = 0.002  # metres a structure may sink into its neighbour before it counts
 CONTACT_LIMITS = {"clip": 0.02, "pose": 0.035}  # share of the facing surface points that may cross in a frame
 # metres a limb may reach into the trunk in a pose or clip frame. Upper arm and thigh rest against the body and
@@ -49,7 +49,7 @@ LIMB_LIMITS = {"upper": 0.02, "lower": 0.01}
 # at the end of a joint's range: share of the triangles between it and the rest of the body that may be
 # distorted or flipped. An arm straight overhead reaches 13 % and 19 %.
 JOINT_LIMITS = {"distorted": 0.20, "flipped": 0.22}
-# the lighter model, from its first build with a quarter in hand (to be confirmed with the owner): with the arm
+# the lighter model, from its first build with a quarter in hand (owner, 2026-11-19): with the arm
 # straight overhead the one surface stretches over the armpit, 29 % of the triangles round the shoulder distorted
 LITE_JOINT_LIMITS = {"distorted": 0.36, "flipped": 0.22}
 # metres, for the figure on its equipment and the floor: an anchor may be this far off its target (`miss`) and

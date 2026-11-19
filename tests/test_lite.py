@@ -130,3 +130,31 @@ def test_a_fingertip_ends_round_as_wide_as_its_last_bone_at_the_base_and_no_furt
     assert 0.0035 < width[0] and abs(width[1] - width[0]) < h  # as wide 5 mm before the tip as near the base
     assert not tissue[x > 0.035 + h].any()  # the last bone keeps its length
     assert across[0][tissue[np.argmin(np.abs(x - 0.0345))]].max() < 0.0025  # and round there
+
+
+def test_a_face_no_ray_reaches_shows_the_cell_of_the_nearest_face_one_does():
+    from tests.shapes import box
+
+    V, F = box((-0.1, -0.1, -0.1), (0.1, 0.1, 0.1))
+    W, G = box((-0.02, -0.02, -0.02), (0.02, 0.02, 0.02))  # inside the first: no ray reaches it
+    V, F = np.concatenate([V, W]), np.concatenate([F, G + 8])
+    seen = lite.seen_at_rest(V, F, lite.mirror_map(V))
+    assert seen[:12].all() and not seen[12:].any()
+    found = np.r_[np.full(6, 3), np.full(6, 4), np.full(12, 9)]
+    shown = lite.seen_structures(V, F, found, seen)
+    assert (shown[:12] == found[:12]).all() and set(shown[12:].tolist()) <= {3, 4}
+
+
+def test_structures_only_in_the_gaps_between_limb_and_trunk_have_no_cell_of_their_own(built):
+    import json
+
+    from pipeline.paths import DIST
+
+    gone = {"scapula", "supraspinatus", "subscapularis", "gluteus_minimus"}
+    assert not gone & {i.structure.id for i in built.instances}
+    meta = DIST / "human-muscle-rig.json"
+    if meta.exists():
+        data = json.loads(meta.read_text())
+        assert all(s["variants"] == ["full"] for s in data["structures"] if s["base"] in gone)
+        shown = {d[:-2] for p in data["patches"] if "lite" in p["variants"] for d in p["deep"]}
+        assert {"supraspinatus", "gluteus_minimus"} <= shown  # those show on the lighter model through patches

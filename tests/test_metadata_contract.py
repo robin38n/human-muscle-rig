@@ -109,7 +109,7 @@ built = pytest.mark.skipif(not META.exists(), reason="build the model first")
 
 
 @built
-def test_the_shipped_metadata_validates_and_has_none_of_the_new_fields_yet():
+def test_the_shipped_metadata_validates_and_so_does_a_copy_with_the_stubs_fields():
     data = json.loads(META.read_text())
     metadata.validate(data)
     # the stub's additions on the shipped file: the same checks apply to the full model's real structures
