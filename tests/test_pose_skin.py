@@ -286,6 +286,16 @@ def test_twist_divides_the_weights_by_position_along_the_bone():
     assert np.allclose(skin.twist(elsewhere, points[2:3], sk), 0)
 
 
+def test_along_hands_a_structure_from_the_parent_to_the_joint_by_its_place_along_the_bone():
+    sk = eased_skeleton(1)  # trunk, limb at y = 1, limb_ease1, tip at y = 2: the limb's bone points up
+    y = np.array([0.5, 0.7, 1.1, 1.5])
+    points = np.stack([np.full(4, 0.3), y, np.zeros(4)], axis=1)  # beside the joint, across it
+    W = skin.along(points, sk, 1, 0.2, 0.6)
+    assert np.allclose(W[:, 1], [0, 0, 0.3, 0.6])  # the parent alone up to 0.2 of the way, then evenly to 0.6
+    assert np.allclose(W[:, 0], 1 - W[:, 1]) and not W[:, 2:].any()  # in-between joints come from `ease`
+    assert np.allclose(skin.along(points[::-1], sk, 1, 0.2, 0.6), W[::-1])  # t follows the bone, not the order
+
+
 def test_in_between_joints_take_equal_shares_of_the_rotation(tmp_path):
     sk = eased_skeleton(2)
     q, _ = motion(tmp_path, sk, "{bent: {limb: {flexion: 90}}}").local("bent")

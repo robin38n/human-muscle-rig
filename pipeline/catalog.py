@@ -33,6 +33,7 @@ class Structure:
     smooth: float = 0.0  # extra surface smoothing in voxels (0 = default)
     cover_mm: float = 0.0  # a sheet lying on its neighbours wins the voxels it shares with them to this depth
     joints: tuple = ()  # joints this structure may follow (empty = any)
+    along: tuple = ()  # (start, end): handed from the first of two joints to the second along its length
     surface: tuple = ()  # connective structures that light up with it in the normal view
     extra: dict = field(default_factory=dict)
 
@@ -63,6 +64,7 @@ def load(path=CATALOG / "structures.yaml"):
             smooth=entry.pop("smooth", 0.0),
             cover_mm=entry.pop("cover_mm", 0.0),
             joints=tuple(entry.pop("joints", ())),
+            along=tuple(entry.pop("along", ())),
             surface=tuple(entry.pop("surface", ())),
             extra=entry,
         )
@@ -84,6 +86,8 @@ def load(path=CATALOG / "structures.yaml"):
             raise ValueError(f"{s.id}: names must cover {LANGUAGES}")
         if not s.parts and not s.generate:
             raise ValueError(f"{s.id}: needs parts or a generator")
+        if s.along and not (len(s.along) == 2 and 0 <= s.along[0] < 1 and 0 < s.along[1] <= 1 and len(s.joints) == 2):
+            raise ValueError(f"{s.id}: along needs [start, end] within 0-1 and two joints, the parent first")
         structures.append(s)
     layer_of = {s.id: s.layer for s in structures}
     for s in structures:

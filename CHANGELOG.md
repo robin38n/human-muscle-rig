@@ -64,3 +64,6 @@ After the owner's look at the chin-up on the bar (2026-11-18):
 
 After the owner's look at the handstand (2026-11-19):
 - In `handstand` the fingers point to the side the back faces, as in a real handstand and at the top of `handstand_push_up`; they pointed towards the chest. The forearms are turned palm-down, the shoulders stand over the middle of the palms and the hips over the shoulders, the palms flat and the centre of mass over them.
+
+After the owner's look at the deep hip bends (2026-11-19):
+- Tensor fasciae latae no longer stands out behind the hip in the front split, deep lunge, half kneel and wall sit: its origin stays on the pelvis and the belly is handed to the thigh along its length (`along` in the catalog), so it shortens in front of the hip. The props check now measures every vertex; it saw the muscle 9.2 mm into the wall of the wall sit.

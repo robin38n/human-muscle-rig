@@ -463,6 +463,30 @@ def twist(W, points, skeleton):
     return W
 
 
+def along(points, skeleton, joint, start, end):
+    """Weights (n, J) handing a structure from a joint's parent to the joint by where its points lie along it.
+
+    t runs along the structure's long axis (its principal axis, pointing the way the joint's bone points) from 0
+    at one end to 1 at the other. Up to `start` a point follows the parent alone; beyond it the joint's share grows
+    evenly to `end` at t = 1. A muscle that passes beside a ball joint shortens by most of its length when the
+    joint bends; handed over evenly it shortens evenly, where a short hand-over would fold it.
+    """
+    points = np.asarray(points, np.float64)
+    centre = points.mean(axis=0)
+    axis = np.linalg.svd(points - centre, full_matrices=False)[2][0]
+    helpers = {h for between in skeleton.eases.values() for h in between}
+    child = next(j for j, p in enumerate(skeleton.parents) if p == joint and j not in helpers)
+    if axis @ (skeleton.positions[child] - skeleton.positions[joint]) < 0:
+        axis = -axis
+    s = (points - centre) @ axis
+    t = (s - s.min()) / (s.max() - s.min())
+    share = end * np.clip((t - start) / (1 - start), 0.0, 1.0)
+    W = np.zeros((len(points), len(skeleton.names)))
+    W[:, skeleton.parents[joint]] = 1 - share
+    W[:, joint] = share
+    return W
+
+
 def ease(W, skeleton, joints=None):
     """Hand weights from a joint's parent side to the joint through its in-between joints.
 

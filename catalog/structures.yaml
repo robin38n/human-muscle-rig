@@ -15,6 +15,9 @@
 # smooth   surface smoothing in voxels where the default is too rough (generated sheets).
 # joints   joints a soft structure may follow: the bones it attaches to. Default: any joint.
 #          The abdominal wall spans pelvis and rib cage and is not attached to the lumbar spine.
+# along    [start, end], with `joints: [parent, joint]`: weights by place along its length instead of the field's,
+#          0 at the origin and 1 at the far end: the parent alone up to `start`, then the joint's share growing
+#          evenly to `end`. Left out of the evening out. For a muscle beside a ball joint (tensor fasciae latae).
 # surface  connective structures that light up together with this one in the normal view, because it lies
 #          directly beneath them and would not show otherwise (a muscle under its aponeurosis).
 
@@ -900,7 +903,8 @@ structures:
     layer: muscles
     side: paired
     group: hip_abductors
-    joints: [thigh]
+    joints: [pelvis, thigh]
+    along: [0.2, 0.6]  # the origin stays on the iliac crest; the end of the belly goes 0.6 of the way with the thigh
     names: {la: Musculus tensor fasciae latae, en: Tensor fasciae latae, de: Schenkelbindenspanner}
     parts:
       - {element: FJ1438, name: right tensor fasciae latae}

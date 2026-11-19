@@ -123,13 +123,20 @@ def _assemble(log):
         joints = [skeleton.index(j) for name in s.joints for j in skeleton.joints(name)]
         return joints + [helper for j in joints for helper in skeleton.eases.get(j, ())]
 
+    def handed(s, V):
+        """Weights of a structure handed over along its length (`along`), through the in-between joints."""
+        parent, joint = (skeleton.index(skeleton.joints(name)[0]) for name in s.joints)  # the meshes are right sides
+        if skeleton.parents[joint] != parent:
+            raise ValueError(f"{s.id}: along needs a joint and its parent, the parent first")
+        return skin.ease(skin.along(V, skeleton, joint, *s.along), skeleton, others)
+
     # Weights of all soft tissue first, evened out together so that neighbours agree where they touch.
     # Hinges (elbow, knee) hand their tissue to the in-between joints after that: evened out in stages, a
     # vertex at the elbow would follow upper arm, in-between joint and forearm at once and be drawn towards
     # the axis in a deep bend. Other joints before it, where the mixed stages distort less.
     hinges = [j for j in skeleton.eases if j not in skeleton.twists and len(skeleton.axes[skeleton.names[j]]) == 1]
     others = [j for j in skeleton.eases if j not in hinges]
-    soft, bones, keys = [], [], []
+    soft, bones, keys, along = [], [], [], {}
     holding = set(skeleton.config["binding"].get("hold", ()))  # bones that hold the tissue lying on them
     if unknown := holding - {s.id for s in structures if s.layer == "bones"}:
         raise ValueError(f"binding.hold names no bone: {sorted(unknown)}")
@@ -137,6 +144,9 @@ def _assemble(log):
         for key, V, F in meshes.get(s.id, ()):
             if s.layer == "bones":
                 bones.append((V, F, bone_weights[(s.id, key)], s.paired, s.id in holding))
+                continue
+            if s.along:  # smooth by construction: not evened out, and its neighbours are evened out without it
+                along[(s.id, key)] = handed(s, V)
                 continue
             limb = field_.structure_limb[number[s.id]]
             W = field_.sample(V, skeleton.mirror, limb)
@@ -157,6 +167,8 @@ def _assemble(log):
             for key, V, F in meshes[s.id]:
                 if s.layer == "bones":
                     W = np.tile(bone_weights[(s.id, key)], (len(V), 1))
+                elif s.along:
+                    W = along[(s.id, key)]
                 else:
                     W = skin.ease(evened[(s.id, key)], skeleton, hinges)
                     if s.joints:  # the neighbours it was evened out with may follow other joints
