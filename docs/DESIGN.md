@@ -34,6 +34,7 @@ Release 3.0 stays out for good (decided 2026-11-15): the model uses 4.0 only, an
 | D2 name | `human-muscle-rig` |
 | D3 copyright line | Robin Neubauer |
 | D4 minimum iOS | iOS 18 for the integration notes; the assets themselves need nothing newer than iOS 15 APIs |
+| D5 lighter model (2026-11-19) | To start, one simplified model, budgeted to render smoothly on recent phones (A15-class GPUs and newer); no lighter variant for now. At most 45k triangles, one mesh, material and draw call, opaque, no x-ray, the same palette; GLB ≤ 2.5 MB, meshopt ≤ 0.6 MB, USDZ ≤ 2.5 MB. The main training groups stay separate structures; deep muscles show as patches on the surface above them. Fingers stay visible, simplified (no mitten hands). |
 
 ## 3. What the research established
 
