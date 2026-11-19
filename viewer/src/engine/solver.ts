@@ -129,7 +129,7 @@ export function handles(rig: Rig): Handle[] {
         h.part === "wrist"
           ? ["index", "middle", "ring", "little"]
               .flatMap((f) => [`${f}_01`, `${f}_02`, `${f}_03`])
-              .concat(["thumb_01", "thumb_02"])
+              .concat(["thumb_01", "thumb_02", "thumb_03"])
               .map((f) => `${f}_${h.side}`)
               .filter((f) => rig.index.has(f))
           : [],

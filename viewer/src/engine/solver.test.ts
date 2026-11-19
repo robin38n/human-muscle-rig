@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { Meta } from "./meta";
 import { Rig } from "./rig";
-import { copyAngles, differs, drag, handlePoint, handles, restore } from "./solver";
+import { copyAngles, differs, drag, gripOf, handlePoint, handles, restore, setGrip } from "./solver";
 
 // The reference of every reset in the Joints tab: the angles the editing started from.
 describe("the way back to where the editing started", () => {
@@ -87,5 +87,20 @@ describe.skipIf(!meta)("the shoulder's `horizontal` slider", () => {
     const next = drag(rig, angles, [0, 0, 0], handle, point.add(new THREE.Vector3(0, 0.1, 0.05)));
     expect(next.upper_arm_r.abduction).not.toBe(80); // the drag did move the arm
     expect(next.upper_arm_r.horizontal).toBe(-30);
+  });
+});
+
+describe.skipIf(!meta)("the grip slider", () => {
+  const rig = new Rig(meta!);
+
+  it("closes every finger joint of the hand, the thumb's last one too", () => {
+    for (const side of ["r", "l"]) {
+      const { grip } = handles(rig).find((h) => h.id === `wrist_${side}`)!;
+      expect(grip).toHaveLength(15); // four fingers of three joints, the thumb of three
+      expect(grip).toContain(`thumb_03_${side}`);
+      const fist = setGrip(rig, {}, grip, 1);
+      for (const joint of grip) expect(fist[joint].flexion).toBe(rig.limit(rig.index.get(joint)!, "flexion")[1]);
+      expect(gripOf(rig, fist, grip)).toBeCloseTo(1);
+    }
   });
 });
