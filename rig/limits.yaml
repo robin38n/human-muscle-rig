@@ -56,7 +56,11 @@ limits:
     flexion: {limit: [-5, 80], easy: [0, 70]}
   thumb_01:
     flexion: {limit: [-20, 50], easy: [-10, 40]}
+    abduction: {limit: [-10, 60], easy: [0, 45]}
+    rotation: {limit: [-20, 45], easy: [-10, 30]}
   thumb_02:
+    flexion: {limit: [-10, 80], easy: [0, 70]}
+  thumb_03:
     flexion: {limit: [-10, 80], easy: [0, 70]}
 
   thigh:

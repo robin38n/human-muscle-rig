@@ -558,17 +558,22 @@ def test_through_the_chin_up_the_hands_keep_their_place_and_only_turn_about_the_
             assert np.degrees(np.arccos(np.clip(off @ X, -1, 1))) < 2
 
 
-@built
-def test_through_the_chin_up_no_finger_or_thumb_is_pressed_into_the_bar(shipped):
-    meta, sk = shipped
-    bar = next(p for p in meta["setups"]["pullup_bar"]["props"] if p["id"] == "bar")
+def skinned_vertices():
+    """Rest positions (n, 3), joints and weights (n, 4) of every vertex of the shipped GLB."""
     gltf, accessor = verify.read_glb(DIST / "human-muscle-rig.glb")
     V, J, W = [], [], []
     for primitive in gltf["meshes"][0]["primitives"]:
         V.append(accessor(primitive["attributes"]["POSITION"]).astype(np.float64))
         J.append(accessor(primitive["attributes"]["JOINTS_0"]).astype(np.int64))
         W.append(accessor(primitive["attributes"]["WEIGHTS_0"]).astype(np.float64))
-    V, J, W = np.concatenate(V), np.concatenate(J), np.concatenate(W)
+    return np.concatenate(V), np.concatenate(J), np.concatenate(W)
+
+
+@built
+def test_through_the_chin_up_no_finger_or_thumb_is_pressed_into_the_bar(shipped):
+    meta, sk = shipped
+    bar = next(p for p in meta["setups"]["pullup_bar"]["props"] if p["id"] == "bar")
+    V, J, W = skinned_vertices()
     digits = [j for j, name in enumerate(sk.names) if name.startswith(("index", "middle", "ring", "little", "thumb"))]
     own = (W * np.isin(J, digits)).sum(axis=1) > 0.5
     V, J, W = V[own], J[own], W[own]
@@ -578,3 +583,23 @@ def test_through_the_chin_up_no_finger_or_thumb_is_pressed_into_the_bar(shipped)
         P = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q, root))) - bar["at"]
         deepest = max(deepest, bar["radius"] - np.linalg.norm(P[:, 1:], axis=1).min())  # the bar lies along x
     assert deepest < 0.002
+
+
+@built
+def test_the_thumb_closes_beneath_the_bar_and_comes_up_its_far_side(shipped):
+    # with one rotation at its base and the last two bones as one piece, the thumb ran up the far side beside
+    # the index finger, its tip 11 mm above the top of the bar
+    meta, sk = shipped
+    bar = next(p for p in meta["setups"]["pullup_bar"]["props"] if p["id"] == "bar")
+    V, J, W = skinned_vertices()
+    rotations, roots = verify.glb_clips(DIST / "human-muscle-rig.glb")["chin_up"]
+    for side in ("_r", "_l"):
+        last = sk.index("thumb_03" + side)
+        own = np.flatnonzero((W * (J == last)).sum(axis=1) > 0.5)
+        tip = own[np.argmax(np.linalg.norm(V[own] - sk.positions[last], axis=1))]
+        for q, root in zip(rotations, roots):
+            world = pose.world_matrices(sk, q, root)
+            at = pose.skin(V[[tip]], J[[tip]], W[[tip]], pose.skin_matrices(sk, world))[0] - bar["at"]
+            joint = world[last, :3, 3] - bar["at"]
+            assert joint[1] < 0 and joint[2] < 0  # the last joint beneath the bar, on the side away from the palm
+            assert at[1] < bar["radius"] - 0.002 and at[2] < -bar["radius"]  # the tip below its top, beyond it

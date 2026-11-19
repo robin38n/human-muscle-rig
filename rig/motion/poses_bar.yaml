@@ -21,8 +21,11 @@ poses:
     little_01: {flexion: 72}
     little_02: {flexion: 65}
     little_03: {flexion: 40}
-    thumb_01: {flexion: 45}
-    thumb_02: {flexion: -8}
+    # the thumb out of the palm and turned so that it closes round the underside of the bar, against it, and comes
+    # up the far side beside the index finger
+    thumb_01: {flexion: -13, abduction: 15, rotation: 11}
+    thumb_02: {flexion: 9}
+    thumb_03: {flexion: 53}
   chin_up_hang:                     # hanging with the palms towards the face
     public: true
     base: bar_grip

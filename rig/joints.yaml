@@ -137,18 +137,29 @@ joints:
      dof: {flexion: {axis: [-0.979, -0.203, -0.005], positive: [0, 0, 1]}}}
   - {name: little_03, side: paired, parent: little_02, at: {between: [hand_bones/DP5, hand_bones/MP5]},
      dof: {flexion: {axis: [-0.990, -0.138, -0.003], positive: [0, 0, 1]}}}
+  # The thumb bends at three joints. The two hinges are square to the bone each moves (the palm's normal turned
+  # by the least angle that makes it so); at the base the thumb also moves out of the palm and turns about its
+  # metacarpal, so that its pad can face the fingers and it closes round a bar opposite them.
   - name: thumb_01
     side: paired
     parent: hand
     at: {between: [hand_bones/MC1, hand_bones/trapezium]}
     dof:
       flexion: {axis: [0, 1, 0], positive: [1, 0, 1]}        # across the palm
+      abduction: {axis: [-0.724, 0.690, 0], positive: [0, 0, 1]}   # out of the palm, square to the metacarpal
+      rotation: {axis: bone}                                 # about the metacarpal
   - name: thumb_02
     side: paired
     parent: thumb_01
     at: {between: [hand_bones/PP1, hand_bones/MC1]}
     dof:
-      flexion: {axis: [0, 0, 1], positive: [1, 0, 0]}
+      flexion: {axis: [0.163, 0.372, 0.914], positive: [1, 0, 0]}
+  - name: thumb_03
+    side: paired
+    parent: thumb_02
+    at: {between: [hand_bones/DP1, hand_bones/PP1]}
+    dof:
+      flexion: {axis: [0.184, 0.404, 0.896], positive: [1, 0, 0]}
 
   # ---- leg
   - name: thigh
@@ -247,7 +258,8 @@ binding:
     radius: radius
     hand_bones: hand
     hand_bones/MC1: thumb_01
-    "hand_bones/[PD]P1": thumb_02
+    hand_bones/PP1: thumb_02
+    hand_bones/DP1: thumb_03
     hand_bones/PP2: index_01
     hand_bones/MP2: index_02
     hand_bones/DP2: index_03
