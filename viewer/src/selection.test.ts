@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Meta, Structure } from "./engine/meta";
+import type { Meta, Patch, Structure } from "./engine/meta";
 import {
   chipLabels,
   chips,
@@ -9,9 +9,11 @@ import {
   litState,
   pairRows,
   paintedCells,
+  patchPick,
   search,
   searchResults,
   sections,
+  shownOn,
   structureName,
   surfaceCells,
   toggleCells,
@@ -184,5 +186,74 @@ describe("pairs", () => {
     expect(labels([1, 2])).toEqual(["Bizeps"]);
     expect(labels([2, 3])).toEqual(["Bizeps (links)", "Sternum"]);
     expect(chipLabels(paired, pairedViews, new Set([1, 2]), "en")[0].cells).toEqual([1, 2]);
+  });
+});
+
+describe("what a model shows", () => {
+  const st = (id: string, cell: number, variants?: Structure["variants"]): Structure =>
+    ({ id, cell, layer: "muscles", side: "midline", names: { en: id }, variants }) as Structure;
+  const two = {
+    layers: [],
+    structures: [
+      st("both", 1),
+      st("outer", 2, ["full", "lite"]),
+      st("deep_in_patch", 3, ["full"]),
+      st("deep_on_full_patch", 4, ["full"]),
+      st("deep_alone", 5, ["full"]),
+      st("hand", 6, ["lite"]),
+    ],
+    groups: [
+      { id: "g1", names: { en: "One" }, structures: ["both", "deep_in_patch", "deep_alone"], region: "core" },
+      { id: "g2", names: { en: "Two" }, structures: ["deep_alone", "deep_on_full_patch"], region: "core" },
+      { id: "g3", names: { en: "Hands" }, structures: ["hand"], region: "core" },
+    ],
+    patches: [
+      { cell: 20, covering: "outer", deep: ["deep_in_patch"], variants: ["full", "lite"] },
+      { cell: 21, covering: "both", deep: ["deep_on_full_patch"], variants: ["full"] },
+    ],
+  } as unknown as Meta;
+
+  it("lists the structures with surface of their own, and the deep ones that show through a patch there", () => {
+    expect([...shownOn(two, "full")].sort()).toEqual(
+      ["both", "deep_alone", "deep_in_patch", "deep_on_full_patch", "outer"].sort(),
+    );
+    expect([...shownOn(two, "lite")].sort()).toEqual(["both", "deep_in_patch", "hand", "outer"].sort());
+  });
+
+  it("leaves out of the groups what the model does not show, and the groups that are left empty", () => {
+    const lite = groupViews(two, shownOn(two, "lite"));
+    expect(lite.map((v) => [v.group.id, v.cells])).toEqual([
+      ["g1", [1, 3]],
+      ["g3", [6]],
+    ]);
+    expect(groupViews(two).map((v) => v.group.id)).toEqual(["g1", "g2", "g3"]); // without a filter: all
+  });
+
+  it("finds only what the model shows", () => {
+    const shown = shownOn(two, "lite");
+    const found = (q: string) => searchResults(two, groupViews(two, shown), q, shown).rows.map((r) => r.key);
+    expect(found("deep")).toEqual(["deep_in_patch"]);
+    expect(found("hand")).toEqual([]); // the group "Hands" has the one structure, so it is the group that matches
+    expect(searchResults(two, groupViews(two, shown), "hand", shown).groups.map((v) => v.group.id)).toEqual(["g3"]);
+    expect(searchResults(two, groupViews(two), "deep").rows).toHaveLength(3);
+  });
+});
+
+describe("a click on a patch", () => {
+  const patch: Patch = { cell: 20, covering: "outer", deep: ["iliacus", "psoas"], variants: ["full", "lite"] };
+  const cellOf = new Map([
+    ["outer", 2],
+    ["iliacus", 3],
+    ["psoas", 4],
+  ]);
+
+  it("picks the covering structure, which is what the patch shows", () => {
+    expect(patchPick(patch, cellOf, new Set())).toEqual([2]);
+    expect(patchPick(patch, cellOf, new Set([9]))).toEqual([2]); // some other structure is highlighted
+  });
+
+  it("takes away the highlighted ones of the patch instead, so that a red spot clears", () => {
+    expect(patchPick(patch, cellOf, new Set([3]))).toEqual([3]);
+    expect(patchPick(patch, cellOf, new Set([2, 4, 9]))).toEqual([2, 4]);
   });
 });

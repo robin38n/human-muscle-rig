@@ -4,7 +4,8 @@
 //   node tools/viewer-skin-check.mjs --meshopt            compressed GLB: its vertices are reordered and
 //                                                         quantised, so each reference point is matched to
 //                                                         the nearest skinned vertex instead
-//   node tools/viewer-skin-check.mjs --lite [--meshopt]   the lighter model's GLBs, against reference-lite.json
+//   node tools/viewer-skin-check.mjs --lite [--meshopt]   the lighter model's GLBs, against reference-lite.json,
+//                                                         shown by the viewer's own switch
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openViewer, root } from "./viewer-session.mjs";
@@ -15,20 +16,8 @@ const meta = JSON.parse(readFileSync(join(root, "dist/human-muscle-rig.json"), "
 const ref = JSON.parse(readFileSync(join(root, `build/verify/reference${lite ? "-lite" : ""}.json`), "utf8"));
 const files = lite ? meta.variants.lite.files : meta.files;
 const file = meshopt ? files.glbMeshopt : files.glb;
-const { page, errors, close } = await openViewer({ query: lite ? "" : `?glb=${file}` });
-if (lite) {
-  // The viewer has no switch for the lighter model yet: it gets the file from dist/ and metadata whose only
-  // layer is the lighter model's (palette colours do not matter here).
-  const layers = meta.variants.lite.layers.map((l) => ({
-    ...l,
-    defaultColor: meta.layers[0].defaultColor,
-    cells: [0, meta.palette.cells - 1],
-  }));
-  await page.route("**/human-muscle-rig.json", (route) => route.fulfill({ json: { ...meta, layers } }));
-  await page.route(`**/${file}`, (route) => route.fulfill({ path: join(root, "dist", file) }));
-  await page.goto(`${page.url().split("?")[0]}?glb=${file}`);
-  await page.evaluate(() => window.hmr.ready);
-}
+// ?glb= starts the viewer on the model the file belongs to, the lighter one for its files
+const { page, errors, close } = await openViewer({ query: `?glb=${file}` });
 
 // Distance from a target to the nearest of `points`, found through a uniform grid instead of a full scan.
 function nearestFinder(points, cell = 0.005) {

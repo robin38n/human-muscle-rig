@@ -3,13 +3,13 @@
   import { formatState, summarize } from "../debug";
   import { clipName, layerName, poseName, t } from "../i18n";
   import { BACKGROUND_TEXT, FLOOR_TEXT, THEME_TEXT } from "../look";
-  import { chipLabels, groupViews } from "../selection";
+  import { chipLabels, groupViews, shownOn } from "../selection";
   import type { Viewer } from "../state.svelte";
   import CopyButton from "./CopyButton.svelte";
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  const views = $derived(groupViews(viewer.meta));
+  const views = $derived(groupViews(viewer.meta, shownOn(viewer.meta, viewer.variant)));
   const names = $derived(new Map(viewer.meta.structures.map((s) => [s.id, s.names[lang] ?? s.names.en])));
 
   // Live: the state as it is after every frame drawn. The text below is exactly what the button copies.
@@ -49,7 +49,12 @@
 
   <dl class="facts">
     <dt>{t(lang, "stateModel")}</dt>
-    <dd>{snapshot.model.name} {snapshot.model.version}<small>{snapshot.model.file}</small></dd>
+    <dd>
+      {snapshot.model.name}
+      {snapshot.model.version}, {t(lang, snapshot.variant === "lite" ? "modelLite" : "modelFull")}<small>
+        {snapshot.model.file}
+      </small>
+    </dd>
     <dt>{t(lang, "stateMode")}</dt>
     <dd>
       {t(lang, snapshot.mode)}{#if snapshot.mode === "xray"}, {t(lang, "opacity").toLowerCase()}

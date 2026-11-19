@@ -1,5 +1,5 @@
 // Pure helpers for highlighting, the structure list, search and the selection chips.
-import type { Group, Lang, Meta, Mode, Region, Structure } from "./engine/meta";
+import type { Group, Lang, Meta, Mode, Patch, Region, Structure, Variant } from "./engine/meta";
 
 /** All of `cells` on → all off; otherwise all on. */
 export function toggleCells(current: ReadonlySet<number>, cells: number[]): Set<number> {
@@ -18,6 +18,16 @@ export function surfaceCells(meta: Meta): Map<number, number[]> {
   return new Map(meta.structures.map((s) => [s.cell, (s.surface ?? []).map((id) => cellOf.get(id)!)]));
 }
 
+/**
+ * What a click on a patch cell toggles: the structures it stands for that are highlighted, so that a click on a red
+ * patch takes the red away; otherwise the covering structure, which is what the patch is painted as.
+ */
+export function patchPick(patch: Patch, cellOf: ReadonlyMap<string, number>, highlight: ReadonlySet<number>): number[] {
+  const cells = [patch.covering, ...patch.deep].map((id) => cellOf.get(id)).filter((c) => c !== undefined);
+  const lit = cells.filter((c) => highlight.has(c));
+  return lit.length ? lit : cells.slice(0, 1);
+}
+
 /** Cells to paint: in the normal view a highlighted muscle that is covered lights its cover too. */
 export function paintedCells(
   highlight: ReadonlySet<number>,
@@ -28,6 +38,17 @@ export function paintedCells(
   return new Set([...highlight].flatMap((c) => [c, ...(surfaceOf.get(c) ?? [])]));
 }
 
+/**
+ * Ids of the structures a model shows: those with surface of their own there (`variants`; without it, both),
+ * and the deep ones of its patches, which only show through the surface of others.
+ */
+export function shownOn(meta: Meta, variant: Variant): Set<string> {
+  const shown = new Set(meta.structures.filter((s) => !s.variants || s.variants.includes(variant)).map((s) => s.id));
+  for (const patch of meta.patches ?? [])
+    if (patch.variants.includes(variant)) patch.deep.forEach((id) => shown.add(id));
+  return shown;
+}
+
 export interface GroupView {
   group: Group;
   layer: string; // layer of its first structure
@@ -35,12 +56,18 @@ export interface GroupView {
   cells: number[];
 }
 
-export function groupViews(meta: Meta): GroupView[] {
+/** The groups with the members in `shown` (all when omitted); a group left without any is dropped. */
+export function groupViews(meta: Meta, shown?: ReadonlySet<string>): GroupView[] {
   const byId = new Map(meta.structures.map((s) => [s.id, s]));
-  return meta.groups.map((group) => {
-    const members = group.structures.map((id) => byId.get(id)).filter((s) => s !== undefined);
-    return { group, layer: members[0]?.layer ?? "", members, cells: members.map((s) => s.cell) };
-  });
+  return meta.groups
+    .map((group) => {
+      const members = group.structures
+        .filter((id) => !shown || shown.has(id))
+        .map((id) => byId.get(id))
+        .filter((s) => s !== undefined);
+      return { group, layer: members[0]?.layer ?? "", members, cells: members.map((s) => s.cell) };
+    })
+    .filter((view) => !shown || view.members.length > 0);
 }
 
 export interface Section {
@@ -73,12 +100,12 @@ const matches = (names: Group["names"], words: string[]) => {
 };
 
 /** Groups and structures whose English, German or Latin name contains every word of the query. */
-export function search(meta: Meta, views: GroupView[], query: string) {
+export function search(meta: Meta, views: GroupView[], query: string, shown?: ReadonlySet<string>) {
   const words = fold(query).split(/\s+/).filter(Boolean);
   if (!words.length) return { groups: [], structures: [] };
   return {
     groups: views.filter((v) => matches(v.group.names, words)),
-    structures: meta.structures.filter((s) => matches(s.names, words)),
+    structures: meta.structures.filter((s) => (!shown || shown.has(s.id)) && matches(s.names, words)),
   };
 }
 
@@ -97,8 +124,8 @@ export function groupNames(views: GroupView[], lang: Lang): Map<string, string> 
  * is all there is to a matching group (one row, e.g. a pair) is left out of the second part: the group row
  * above it selects the same cells, so listing both would only repeat it.
  */
-export function searchResults(meta: Meta, views: GroupView[], query: string) {
-  const found = search(meta, views, query);
+export function searchResults(meta: Meta, views: GroupView[], query: string, shown?: ReadonlySet<string>) {
+  const found = search(meta, views, query, shown);
   const covered = new Set(
     found.groups.filter((v) => pairRows(v.members).length === 1).flatMap((v) => v.members.map((s) => s.id)),
   );

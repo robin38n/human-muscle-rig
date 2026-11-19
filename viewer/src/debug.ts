@@ -1,7 +1,7 @@
 // The debug state: everything needed to rebuild what the viewer shows, as text to paste into a chat.
 import type { Theme } from "./engine/backdrop";
 import type { SavedHold } from "./engine/holds";
-import type { Mode, Vec3, ViewSpec } from "./engine/meta";
+import type { Mode, Variant, Vec3, ViewSpec } from "./engine/meta";
 import type { Angles } from "./engine/rig";
 import type { Role } from "./engine/roles";
 import type { CameraState } from "./engine/view";
@@ -18,6 +18,7 @@ export interface Mark {
 export interface DebugState {
   about: string;
   model: { name: string; version: string; file: string };
+  variant?: Variant; // the model drawn; states copied before it was recorded are the full model
   viewport: [number, number]; // canvas size in CSS pixels
   camera: CameraState;
   view: ViewSpec; // the same view as a verification shot (rig/shots.yaml, hmr.setView)

@@ -262,6 +262,13 @@ html.bare #view {
   background: var(--ink);
   color: var(--on-ink);
 }
+/* not offered: still readable, with its reason as the tooltip */
+.seg button:disabled,
+.seg button:disabled:hover {
+  background: none;
+  color: var(--ink-2);
+  opacity: 0.45;
+}
 
 /* slider: the track is filled between --from and --to (shares of its length) */
 .range {
@@ -599,6 +606,12 @@ html.bare #view {
   padding-right: 10px;
   cursor: pointer;
 }
+.bar-button:disabled {
+  opacity: 0.45;
+}
+.bar-button:disabled:hover {
+  background: none;
+}
 .toolbar .stretch .swatch {
   width: 10px;
   height: 10px;
@@ -608,6 +621,12 @@ html.bare #view {
 .toolbar .reset {
   flex: none;
   margin-left: auto;
+}
+/* the tally of the lighter model (Scene menu) has no room in the bar when it is compact */
+@container (max-width: 740px) {
+  .toolbar .menu.scene .tally {
+    display: none;
+  }
 }
 @container (max-width: 710px) {
   .toolbar .reset {

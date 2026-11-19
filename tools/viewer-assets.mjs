@@ -1,10 +1,14 @@
-// Copy the built model, its metadata and the notice into viewer/public/model/ (served and bundled by Vite).
+// Copy the built models, the metadata and the notice into viewer/public/model/ (served and bundled by Vite).
 import { cpSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const meta = JSON.parse(readFileSync(join(root, "dist", "human-muscle-rig.json"), "utf8"));
 const files = ["human-muscle-rig.glb", "human-muscle-rig.meshopt.glb", "human-muscle-rig.json", "NOTICE.md"];
+// the lighter model, when the metadata has one (its USDZ is not for the web)
+const lite = meta.variants?.lite?.files;
+if (lite) files.push(lite.glb, lite.glbMeshopt);
 
 const target = join(root, "viewer", "public", "model");
 mkdirSync(target, { recursive: true });
@@ -17,9 +21,8 @@ for (const f of files) {
   cpSync(from, join(target, f));
 }
 // the equipment: one GLB per setup, at the paths the metadata gives
-const setups = Object.values(JSON.parse(readFileSync(join(root, "dist", "human-muscle-rig.json"), "utf8")).setups);
-for (const { files: setup } of setups) {
+for (const { files: setup } of Object.values(meta.setups)) {
   mkdirSync(dirname(join(target, setup.glb)), { recursive: true });
   cpSync(join(root, "dist", setup.glb), join(target, setup.glb));
 }
-console.log(`copied ${files.length + setups.length} files to viewer/public/model/`);
+console.log(`copied ${files.length + Object.keys(meta.setups).length} files to viewer/public/model/`);

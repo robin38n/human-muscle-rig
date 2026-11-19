@@ -22,6 +22,18 @@ const UI = {
     "Klicks wählen die vorderste Struktur, auch Muskeln und Sehnen.",
   ],
   layers: ["Layers", "Ebenen"],
+  model: ["Model", "Modell"],
+  modelFull: ["Full", "Voll"],
+  modelLite: ["Lite", "Lite"],
+  modelFullNote: [
+    "The full model, with every layer and view mode.",
+    "Das vollständige Modell mit allen Ebenen und Darstellungen.",
+  ],
+  modelLiteNote: [
+    "The lighter model: one closed surface, in the solid view only.",
+    "Das leichtere Modell: eine geschlossene Oberfläche, nur in der deckenden Darstellung.",
+  ],
+  notOnLite: ["Not on the lighter model", "Nicht beim leichteren Modell"],
   stretched: ["Stretched", "Gedehnt"],
   stretchedNote: [
     "Shows in blue the muscles and tendons the pose lengthens by {percent} % or more.",
@@ -69,6 +81,10 @@ const UI = {
   clear: ["Clear all", "Alle entfernen"],
   remove: ["Remove", "Entfernen"],
   showStructures: ["Show structures", "Strukturen zeigen"],
+  liteListNote: [
+    "The lighter model lists what it shows: its own surface and the deep muscles that show through it.",
+    "Das leichtere Modell listet, was es zeigt: seine eigene Oberfläche und die tiefen Muskeln, die hindurchscheinen.",
+  ],
   pickHint: [
     "Nothing highlighted. Click the figure or a name in the list.",
     "Nichts hervorgehoben. Auf die Figur oder einen Namen in der Liste klicken.",

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import type { Meta, Mode, Pose, Quat, Vec3 } from "./meta";
+import type { Meta, Mode, Pose, Quat, Variant, Vec3 } from "./meta";
 
 const SOFT_LAYERS = new Set(["muscles", "connective", "shell"]);
 const _v = new THREE.Vector3();
@@ -33,17 +33,20 @@ export interface Model {
   clips: Map<string, THREE.AnimationClip>;
 }
 
-// Load the GLB and give every layer its own materials, all sharing the palette texture.
+// Load the GLB of a variant and give every layer its own materials, all sharing the palette texture.
 export async function loadModel(
   url: string,
   meta: Meta,
   palette: THREE.Texture,
   veilPalette: THREE.Texture,
+  variant: Variant = "full",
 ): Promise<Model> {
   const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url);
   const skinned: THREE.SkinnedMesh[] = [];
   gltf.scene.traverse((o) => o instanceof THREE.SkinnedMesh && skinned.push(o));
-  const byIndex = [...meta.layers].sort((a, b) => a.index - b.index);
+  const lite = variant === "lite" ? meta.variants?.lite : undefined;
+  if (variant === "lite" && !lite) throw new Error("the metadata describes no lighter model");
+  const byIndex = [...(lite?.layers ?? meta.layers)].sort((a, b) => a.index - b.index);
   if (skinned.length !== byIndex.length) {
     throw new Error(`GLB has ${skinned.length} skinned meshes, metadata lists ${byIndex.length} layers`);
   }
@@ -53,7 +56,7 @@ export async function loadModel(
     const id = byIndex[i].id;
     mesh.frustumCulled = false;
     mesh.name = id;
-    const materials = makeMaterials(palette, veilPalette);
+    const materials = makeMaterials(palette, veilPalette, lite?.doubleSided);
     layers[id] = {
       id,
       mesh,
@@ -96,14 +99,16 @@ export function showSetup(setups: Map<string, THREE.Group>, name: string | null)
 }
 
 // `map` carries the mode in its alpha (0 = not drawn by the cutout material); `veilMap` is opaque throughout.
-function makeMaterials(map: THREE.Texture, veilMap: THREE.Texture): Materials {
-  const opaque = new THREE.MeshStandardMaterial({ map, roughness: 0.75, metalness: 0 });
-  const cutout = new THREE.MeshStandardMaterial({ map, roughness: 0.75, metalness: 0, alphaTest: 0.5 });
+function makeMaterials(map: THREE.Texture, veilMap: THREE.Texture, doubleSided = false): Materials {
+  const side = doubleSided ? THREE.DoubleSide : THREE.FrontSide; // a fold of the lighter surface shows its own colour
+  const opaque = new THREE.MeshStandardMaterial({ map, roughness: 0.75, metalness: 0, side });
+  const cutout = new THREE.MeshStandardMaterial({ map, roughness: 0.75, metalness: 0, alphaTest: 0.5, side });
   // Translucent pass: drawn after a colour-less depth pre-pass so a layer never blends with itself.
   const veil = new THREE.MeshStandardMaterial({
     map: veilMap,
     roughness: 0.75,
     metalness: 0,
+    side,
     transparent: true,
     opacity: 0.22,
     depthWrite: false,

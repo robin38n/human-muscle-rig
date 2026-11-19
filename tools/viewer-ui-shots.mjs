@@ -14,7 +14,7 @@ const sizes = arg("size", "1440x900").split(",");
 const langs = arg("lang", "en").split(",");
 const themes = arg("theme", "light,dark").split(",");
 
-// The second option of a line of the scene menu, or the first.
+// The second option of a line of the scene menu (0 the model, 1 the floor, 2 the background), or the first.
 const sceneOption = (page, line, second) =>
   page
     .locator(".menu.scene .setting")
@@ -95,7 +95,7 @@ const SCENES = [
     async (page) => {
       await page.locator(".transport .play").click(); // paused, so the marked point stays on its muscle
       await page.locator("#tab-debug").click();
-      await page.locator(".switch").check();
+      await page.locator(".debug .switch").check(); // marking, not the Stretched switch
       const box = await page.locator("#view").boundingBox();
       await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.45);
     },
@@ -104,14 +104,14 @@ const SCENES = [
     "scene-horizon",
     async (page) => {
       await page.locator(".menu.scene .bar-button").click();
-      await sceneOption(page, 1, true).click();
+      await sceneOption(page, 2, true).click();
     },
   ],
   [
     "scene-no-floor",
     async (page) => {
+      await sceneOption(page, 2, false).click();
       await sceneOption(page, 1, false).click();
-      await sceneOption(page, 0, false).click();
     },
   ],
   [
@@ -119,6 +119,21 @@ const SCENES = [
     async (page) => {
       await page.keyboard.press("Escape");
       await page.locator(".menu.theme > button").click();
+    },
+  ],
+  [
+    "lite",
+    async (page) => {
+      await page.locator("#tab-anatomy").click();
+      await page.locator(".menu.scene .bar-button").click();
+      await sceneOption(page, 0, true).click(); // the lighter model: solid only, no layers
+    },
+  ],
+  [
+    "lite-search",
+    async (page) => {
+      await page.keyboard.press("Escape");
+      await page.locator(".search input").fill("iliac"); // a deep muscle that shows through a patch
     },
   ],
 ];

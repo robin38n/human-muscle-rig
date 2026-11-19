@@ -11,6 +11,7 @@
   let { viewer }: { viewer: Viewer } = $props();
   const MODES: Mode[] = ["normal", "xray", "isolate"];
   const lang = $derived(viewer.lang);
+  const lite = $derived(viewer.variant === "lite");
   const total = $derived(viewer.meta.layers.length);
   const shown = $derived(viewer.meta.layers.filter((l) => viewer.layers[l.id]).length);
   // how much longer than at rest counts as stretched, in the language's number format
@@ -38,7 +39,14 @@
   <div class="mode">
     <div class="seg float" role="group" aria-label={t(lang, "viewMode")}>
       {#each MODES as mode (mode)}
-        <button aria-pressed={viewer.mode === mode} onclick={() => viewer.setMode(mode)}>{t(lang, mode)}</button>
+        <button
+          aria-pressed={viewer.mode === mode}
+          disabled={!viewer.modes.includes(mode)}
+          title={viewer.modes.includes(mode) ? undefined : t(lang, "notOnLite")}
+          onclick={() => viewer.setMode(mode)}
+        >
+          {t(lang, mode)}
+        </button>
       {/each}
     </div>
     {#if viewer.mode === "xray"}
@@ -75,19 +83,20 @@
   <div class="menu" bind:this={menu}>
     <button
       class="bar-button float"
-      title={t(lang, "layers")}
-      aria-expanded={open}
+      title={lite ? t(lang, "notOnLite") : t(lang, "layers")}
+      disabled={lite}
+      aria-expanded={open && !lite}
       aria-haspopup="true"
       onclick={() => (open = !open)}
     >
       <Layers size={16} strokeWidth={1.75} />
       <span class="label">{t(lang, "layers")}</span>
-      {#if shown < total}
+      {#if shown < total && !lite}
         <span class="tally num">{shown}/{total}</span>
       {/if}
       <ChevronDown size={14} />
     </button>
-    {#if open}
+    {#if open && !lite}
       <div class="popover float" role="group" aria-label={t(lang, "layers")}>
         {#each viewer.meta.layers as l (l.id)}
           <label class="option">

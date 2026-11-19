@@ -3,7 +3,7 @@
   import Search from "@lucide/svelte/icons/search";
   import X from "@lucide/svelte/icons/x";
   import { layerName, regionName, t } from "../i18n";
-  import { chipLabels, groupNames, groupViews, searchResults, sections } from "../selection";
+  import { chipLabels, groupNames, groupViews, searchResults, sections, shownOn } from "../selection";
   import type { Viewer } from "../state.svelte";
   import GroupItem from "./GroupItem.svelte";
   import StructureRow from "./StructureRow.svelte";
@@ -11,12 +11,14 @@
   let { viewer }: { viewer: Viewer } = $props();
   let query = $state("");
   const lang = $derived(viewer.lang);
-  const views = $derived(groupViews(viewer.meta));
+  // what the model drawn shows: structures it lacks are not listed (one that is highlighted stays a chip)
+  const shown = $derived(shownOn(viewer.meta, viewer.variant));
+  const views = $derived(groupViews(viewer.meta, shown));
   const list = $derived(sections(viewer.meta, views));
   // a layer whose only group is the layer itself (tendons, head) is listed as that group
   const nested = $derived(list.filter((s) => s.kind === "region" || s.groups.length > 1));
   const single = $derived(list.filter((s) => s.kind === "layer" && s.groups.length === 1).map((s) => s.groups[0]));
-  const found = $derived(searchResults(viewer.meta, views, query));
+  const found = $derived(searchResults(viewer.meta, views, query, shown));
   const owners = $derived(groupNames(views, lang));
   const selection = $derived(chipLabels(viewer.meta, views, viewer.highlight, lang));
   // body regions start open, the bones closed
@@ -92,6 +94,9 @@
           <GroupItem {viewer} {view} />
         {/each}
       </section>
+    {/if}
+    {#if viewer.variant === "lite"}
+      <p class="hint">{t(lang, "liteListNote")}</p>
     {/if}
   {/if}
 </div>

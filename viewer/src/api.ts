@@ -1,6 +1,6 @@
 import { flushSync } from "svelte";
 import type { DebugState } from "./debug";
-import type { Mode, ViewSpec } from "./engine/meta";
+import type { Mode, Variant, ViewSpec } from "./engine/meta";
 import type { Role } from "./engine/roles";
 import type { PoseRequest, Viewer } from "./state.svelte";
 
@@ -9,6 +9,8 @@ export interface Hmr {
   /** Resolves once the model is loaded and the methods below exist. */
   ready: Promise<void>;
   setMode(mode: Mode, opacity?: number): void;
+  /** The full model or the lighter one; the lighter one has the solid view only. */
+  setVariant(variant: Variant): void;
   setHighlight(cells: number[]): void;
   /** Structure ids by role, each role in its colour (engine/roles.ts); the pose's own stretch adds to `stretched`. */
   setRoles(roles: Partial<Record<Role, string[]>>): void;
@@ -35,6 +37,7 @@ declare global {
 export function createApi(viewer: Viewer): Omit<Hmr, "ready"> {
   return {
     setMode: (mode, opacity) => viewer.setMode(mode, opacity),
+    setVariant: (variant) => viewer.setVariant(variant),
     setHighlight: (cells) => viewer.setHighlight(cells),
     setRoles: (roles) => viewer.setRoles(roles),
     setStretchShown: (on) => viewer.setStretchShown(on),

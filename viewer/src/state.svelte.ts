@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { ABOUT, type DebugState, type Mark, type SetupProps, formatState, poseSpec, tidyAngles } from "./debug";
 import { FLOOR, type Held, type Skin, Holds, nearPlane, toTarget, turned } from "./engine/holds";
-import type { Lang, Meta, Mode, Pose, Vec3, ViewSpec } from "./engine/meta";
+import type { Lang, Meta, Mode, Patch, Pose, Variant, Vec3, ViewSpec } from "./engine/meta";
 import * as model from "./engine/model";
 import { createPaletteTexture, paintPalette } from "./engine/palette";
 import { type Picker, createPicker, surfaceAt } from "./engine/pick";
@@ -22,7 +22,7 @@ import { type Role, type Roles, ROLES, roleColors } from "./engine/roles";
 import { Stretch } from "./engine/stretch";
 import { createView, type View } from "./engine/view";
 import * as look from "./look";
-import { paintedCells, surfaceCells, toggleCells } from "./selection";
+import { paintedCells, patchPick, surfaceCells, toggleCells } from "./selection";
 
 const MODES: Mode[] = ["normal", "xray", "isolate"];
 
@@ -63,6 +63,8 @@ export interface PoseRequest {
  * so a `render()` right after an action shows it.
  */
 export class Viewer {
+  /** The model drawn: the full one, or the lighter one (`meta.variants.lite`), which has the solid view only. */
+  variant = $state<Variant>("full");
   mode = $state<Mode>("normal");
   opacity = $state(0.22);
   /** In X-ray a click selects the frontmost structure, soft tissue included; off: only what is drawn solid. */
@@ -118,65 +120,88 @@ export class Viewer {
   readonly stretch: Stretch;
   readonly placer: Holds;
   readonly handles: Handle[];
-  readonly file: string;
   readonly canvas: HTMLCanvasElement;
+  #files: Partial<Record<Variant, string>>;
+  #figures: Partial<Record<Variant, model.Model>>;
   #figure: model.Model;
   #setups: Map<string, THREE.Group>;
   #view: View;
   #palette: THREE.DataTexture;
   #veilPalette: THREE.DataTexture;
   #surfaceOf: Map<number, number[]>;
+  #pickers: Partial<Record<Variant, Picker>>;
   #picker: Picker;
   #structureOf: Map<number, string>;
+  #patchOf: Map<number, Patch>;
+  #cells: Map<string, number> | undefined;
   #drag: { handle: Handle; plane: THREE.Plane } | null = null;
   #skins = new Map<string, Skin>();
 
-  /** Load metadata and model from `base`; ?glb=<file name> in the page URL picks another GLB from there. */
+  /**
+   * Load metadata and both models from `base`; ?glb=<file name> in the page URL picks another GLB from there for the
+   * model it belongs to, and starts on that model.
+   */
   static async load(canvas: HTMLCanvasElement, base: string): Promise<Viewer> {
     const res = await fetch(`${base}human-muscle-rig.json`);
     if (!res.ok) throw new Error(`metadata not found (${res.status})`);
     const meta: Meta = await res.json();
     const palette = createPaletteTexture(meta.palette);
     const veilPalette = createPaletteTexture(meta.palette); // x-ray veil: same colours, never cut out
+    const lite = meta.variants?.lite;
+    const files: Partial<Record<Variant, string>> = { full: meta.files.glbMeshopt, lite: lite?.files.glbMeshopt };
+    let start: Variant = "full";
     const requested = new URLSearchParams(location.search).get("glb");
-    const file = requested && /^[\w.-]+\.glb$/.test(requested) ? requested : meta.files.glbMeshopt;
-    const [figure, setups] = await Promise.all([
-      model.loadModel(base + file, meta, palette, veilPalette),
+    if (requested && /^[\w.-]+\.glb$/.test(requested)) {
+      start = lite && Object.values(lite.files).includes(requested) ? "lite" : "full";
+      files[start] = requested;
+    }
+    const variants = (Object.keys(files) as Variant[]).filter((v) => files[v]);
+    const [loaded, setups] = await Promise.all([
+      Promise.all(variants.map((v) => model.loadModel(base + files[v], meta, palette, veilPalette, v))),
       model.loadSetups(base, meta),
     ]);
+    const figures: Partial<Record<Variant, model.Model>> = Object.fromEntries(variants.map((v, i) => [v, loaded[i]]));
     const scene = new THREE.Scene();
-    scene.add(figure.scene, ...setups.values());
+    scene.add(...loaded.map((f) => f.scene), ...setups.values());
     const view = createView(canvas, scene);
-    const picker = createPicker(view.renderer, scene, figure, meta);
-    return new Viewer({ meta, file, canvas, figure, setups, view, palette, veilPalette, picker });
+    const pickers: Partial<Record<Variant, Picker>> = Object.fromEntries(
+      variants.map((v, i) => [v, createPicker(view.renderer, scene, loaded[i], meta)]),
+    );
+    return new Viewer({ meta, files, canvas, figures, setups, view, palette, veilPalette, pickers, start });
   }
 
   constructor(parts: {
     meta: Meta;
-    file: string;
+    files: Partial<Record<Variant, string>>;
     canvas: HTMLCanvasElement;
-    figure: model.Model;
+    figures: Partial<Record<Variant, model.Model>>;
     setups: Map<string, THREE.Group>;
     view: View;
     palette: THREE.DataTexture;
     veilPalette: THREE.DataTexture;
-    picker: Picker;
+    pickers: Partial<Record<Variant, Picker>>;
+    start: Variant;
   }) {
     this.meta = parts.meta;
-    this.file = parts.file;
     this.canvas = parts.canvas;
-    this.#figure = parts.figure;
+    this.#files = parts.files;
+    this.#figures = parts.figures;
+    this.variant = parts.start;
+    this.#figure = parts.figures[parts.start]!;
+    for (const [v, f] of Object.entries(parts.figures)) f.scene.visible = v === parts.start;
     this.#setups = parts.setups;
     this.#view = parts.view;
     this.#palette = parts.palette;
     this.#veilPalette = parts.veilPalette;
-    this.#picker = parts.picker;
+    this.#pickers = parts.pickers;
+    this.#picker = parts.pickers[parts.start]!;
     this.rig = new Rig(this.meta);
     this.stretch = new Stretch(this.meta, this.rig);
     this.placer = new Holds(this.meta, this.rig, (anchor) => this.#skin(anchor));
     this.handles = handles(this.rig);
     this.#surfaceOf = surfaceCells(this.meta);
     this.#structureOf = new Map(this.meta.structures.map((s) => [s.cell, s.id]));
+    this.#patchOf = new Map((this.meta.patches ?? []).map((p) => [p.cell, p]));
     this.layers = Object.fromEntries(this.meta.layers.map((l) => [l.id, true]));
     this.#applyLook();
     look.watchSystemTheme(() => this.#applyLook());
@@ -185,6 +210,21 @@ export class Viewer {
   }
 
   // ---- interface
+
+  /** The GLB of the model drawn. */
+  get file(): string {
+    return this.#files[this.variant]!;
+  }
+
+  /** Whether the metadata and the files offer the lighter model. */
+  get hasLite(): boolean {
+    return !!this.#figures.lite;
+  }
+
+  /** The view modes of the model drawn; the lighter one has the solid view only (`meta.variants.lite.modes`). */
+  get modes(): Mode[] {
+    return this.variant === "lite" ? (this.meta.variants?.lite?.modes ?? ["normal"]) : MODES;
+  }
 
   /** Posing by hand belongs to the Joints tab: the handles show while it is open. */
   get editing() {
@@ -242,10 +282,27 @@ export class Viewer {
 
   setMode(mode: Mode, opacity = this.opacity) {
     if (!MODES.includes(mode)) throw new Error(`unknown mode ${mode}`);
+    if (!this.modes.includes(mode)) throw new Error(`the ${this.variant} model has no ${mode} mode`);
     this.mode = mode;
     this.opacity = opacity;
-    model.setMode(this.#figure, mode, opacity);
+    for (const figure of Object.values(this.#figures)) model.setMode(figure, mode, opacity);
     this.#repaint();
+  }
+
+  /** Draw the full model or the lighter one, in the pose and with the highlight shown now; the lighter one is solid. */
+  setVariant(variant: Variant) {
+    const figure = this.#figures[variant];
+    if (!figure) throw new Error(`no ${variant} model`);
+    if (variant === this.variant) return;
+    this.#figure.scene.visible = false;
+    this.variant = variant;
+    this.#figure = figure;
+    figure.scene.visible = true;
+    this.#picker = this.#pickers[variant]!;
+    if (this.angles) this.#applyCustom(this.angles, this.rootTranslation);
+    else model.setPose(figure, this.clip, this.time, this.pose ? this.meta.poses[this.pose] : null);
+    if (!this.modes.includes(this.mode)) this.setMode("normal");
+    else this.#repaint(); // the picker follows the palette
   }
 
   setHighlight(cells: Iterable<number>) {
@@ -268,8 +325,9 @@ export class Viewer {
     this.#repaint();
   }
 
+  /** Layers are the full model's; the lighter one is a single part. */
   setLayers(flags: Record<string, boolean>) {
-    model.setLayerVisibility(this.#figure, flags);
+    model.setLayerVisibility(this.#figures.full!, flags);
     for (const [id, on] of Object.entries(flags)) if (id in this.layers) this.layers[id] = !!on;
     this.#view.state.dirty = true;
   }
@@ -466,10 +524,7 @@ export class Viewer {
       if (hit) {
         const { cell, layer, point, vertex } = hit;
         const rest = model.restPosition(this.#figure, layer, vertex);
-        this.marks = [
-          ...this.marks,
-          { structure: this.#structureOf.get(cell) ?? `cell ${cell}`, layer, point, vertex, rest },
-        ];
+        this.marks = [...this.marks, { structure: this.#cellName(cell), layer, point, vertex, rest }];
         this.#view.state.dirty = true;
       }
       return;
@@ -477,7 +532,10 @@ export class Viewer {
     const { x, y, width, height } = this.#view.pixel(clientX, clientY);
     const through = this.mode === "xray" && this.xrayPick;
     const cell = this.#picker.cell(this.#view.state.camera, x, y, width, height, through);
-    if (cell !== null && this.#structureOf.has(cell)) this.toggleHighlight([cell]);
+    if (cell === null) return;
+    const patch = this.#patchOf.get(cell);
+    if (patch) this.toggleHighlight(patchPick(patch, this.#cellOf, this.highlight));
+    else if (this.#structureOf.has(cell)) this.toggleHighlight([cell]);
   }
 
   removeMark(index: number) {
@@ -497,6 +555,7 @@ export class Viewer {
     return {
       about: ABOUT,
       model: { name: this.meta.name, version: this.meta.version, file: this.file },
+      variant: this.variant,
       viewport: [this.canvas.clientWidth, this.canvas.clientHeight],
       camera: this.#view.camera(),
       view: this.#view.shotView(),
@@ -524,8 +583,9 @@ export class Viewer {
 
   /** Rebuild a state copied from the debug tab; missing parts stay as they are. */
   setState(s: Partial<DebugState>) {
+    if (s.variant && this.#figures[s.variant]) this.setVariant(s.variant);
     if (s.layers) this.setLayers(s.layers);
-    if (s.mode) this.setMode(s.mode, s.opacity ?? this.opacity);
+    if (s.mode && this.modes.includes(s.mode)) this.setMode(s.mode, s.opacity ?? this.opacity);
     if (s.highlight) {
       const cellOf = new Map(this.meta.structures.map((x) => [x.id, x.cell]));
       this.setHighlight(s.highlight.map((id) => cellOf.get(id)).filter((c) => c !== undefined));
@@ -650,7 +710,8 @@ export class Viewer {
 
   // The surface points an anchor rests with (engine/holds.ts `Surface`), from the figure in the rest pose; read once.
   #skin(anchor: string): Skin {
-    const known = this.#skins.get(anchor);
+    const key = `${this.variant}/${anchor}`;
+    const known = this.#skins.get(key);
     if (known) return known;
     const spec = anchor === FLOOR ? null : this.placer.anchors.get(anchor)!;
     const region = new Set(spec?.region);
@@ -672,7 +733,7 @@ export class Viewer {
       });
     }
     model.setPose(this.#figure, null, 0, shown);
-    this.#skins.set(anchor, skin);
+    this.#skins.set(key, skin);
     return skin;
   }
 
@@ -707,6 +768,18 @@ export class Viewer {
     }));
   }
 
+  // The cell of every structure by id.
+  get #cellOf(): Map<string, number> {
+    return (this.#cells ??= new Map(this.meta.structures.map((x) => [x.id, x.cell])));
+  }
+
+  // A structure by its cell; a patch cell by what it covers and what shows through.
+  #cellName(cell: number): string {
+    const patch = this.#patchOf.get(cell);
+    if (patch) return `patch ${cell}: ${patch.covering} over ${patch.deep.join(", ")}`;
+    return this.#structureOf.get(cell) ?? `cell ${cell}`;
+  }
+
   // The theme on the page and on the stage, and the scene options.
   #applyLook() {
     const theme = look.resolveTheme(this.theme);
@@ -726,7 +799,7 @@ export class Viewer {
 
   #repaint() {
     const highlight = paintedCells(this.highlight, this.mode, this.#surfaceOf);
-    const cellOf = new Map(this.meta.structures.map((x) => [x.id, x.cell]));
+    const cellOf = this.#cellOf;
     const roles: Roles = Object.fromEntries(
       ROLES.map((role) => {
         const cells = new Set((this.roles[role] ?? []).map((id) => cellOf.get(id)).filter((c) => c !== undefined));
@@ -735,8 +808,9 @@ export class Viewer {
       }),
     );
     const colored = roleColors(roles);
-    paintPalette(this.#palette, this.meta, { highlight, colored, solidOnly: this.mode !== "normal" });
-    paintPalette(this.#veilPalette, this.meta, { highlight, colored });
+    const solidOnly = this.mode !== "normal";
+    paintPalette(this.#palette, this.meta, { highlight, colored, roles, solidOnly });
+    paintPalette(this.#veilPalette, this.meta, { highlight, colored, roles, copyPatches: solidOnly });
     this.#picker.sync(this.#palette);
     this.#view.state.dirty = true;
   }
