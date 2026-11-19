@@ -22,7 +22,7 @@ A rigged muscle figure built by script from BodyParts3D 4.0, exported as GLB, US
 
 ## Viewer
 
-Minimal and quiet: no UI animation, the figure and its movement first; the approved look is the reference ([viewer/DESIGN.md](viewer/DESIGN.md)). The owner reports flaws by pasting Debug-tab state JSON: save it and render it with `node tools/viewer-state.mjs state.json --ui` before judging.
+Minimal and quiet: no UI animation, the figure and its movement first; the approved look is the reference ([viewer/DESIGN.md](viewer/DESIGN.md)). Desktop windows only: phone viewports are not a goal until the viewer is hosted. The owner reports flaws by pasting Debug-tab state JSON: save it and render it with `node tools/viewer-state.mjs state.json --ui` before judging.
 
 ## Agents and worktrees
 

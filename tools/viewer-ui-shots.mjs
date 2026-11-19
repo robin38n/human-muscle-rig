@@ -1,5 +1,5 @@
 // Screenshots of the interface in its main states, to review a change to it by eye.
-// Usage: node tools/viewer-ui-shots.mjs [--out build/renders/ui] [--size 1440x900,900x700,640x800,390x844]
+// Usage: node tools/viewer-ui-shots.mjs [--out build/renders/ui] [--size 1440x900,900x700,640x800]
 //          [--lang en,de] [--theme light,dark]
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -10,7 +10,7 @@ const arg = (name, fallback) => {
   return i > 0 ? process.argv[i + 1] : fallback;
 };
 const outDir = resolve(root, arg("out", "build/renders/ui"));
-const sizes = arg("size", "1440x900,900x700,640x800,390x844").split(",");
+const sizes = arg("size", "1440x900,900x700,640x800").split(",");
 const langs = arg("lang", "en").split(",");
 const themes = arg("theme", "light,dark").split(",");
 
