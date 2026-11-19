@@ -111,25 +111,66 @@ def test_variants_default_to_both_and_lite_only_needs_no_source(tmp_path):
             catalog.load(path)
 
 
-def test_a_fingertip_ends_round_as_wide_as_its_last_bone_at_the_base_and_no_further_than_its_tip():
+def _lattice(h, lo, shape, parts, bones):
+    """A body of bone parts on a lattice for the hand and foot construction: `bones` gives each part's mask."""
     from types import SimpleNamespace
 
     from pipeline import voxel
 
-    h = 0.0005
-    body = SimpleNamespace(grid=voxel.Grid((0, -20, -20), (100, 40, 40), h), parts=[("hand_bones", "DP2")])
+    body = SimpleNamespace(grid=voxel.Grid(lo, shape, h), parts=parts)
     body.sub = lambda block: lite.Body.sub(body, block)
-    x, y, z = (body.grid.centers(a) for a in range(3))
-    across = np.hypot(y[None, :, None], z[None, None, :])
-    bone = across <= 0.004 - 0.1 * (x[:, None, None] - 0.005)  # tapers from 4 mm to 1 mm, from x = 5 to 35 mm
-    bone &= (x[:, None, None] > 0.005) & (x[:, None, None] < 0.035)
-    body.part = bone.astype(np.uint16)
-    tissue = bone.copy()
-    lite._fingertips(body, tissue, tuple(slice(0, n) for n in tissue.shape), np.array([-0.05, 0.0, 0.0]))
-    width = [across[0][tissue[np.argmin(np.abs(x - at))]].max() for at in (0.010, 0.030)]
-    assert 0.0035 < width[0] and abs(width[1] - width[0]) < h  # as wide 5 mm before the tip as near the base
-    assert not tissue[x > 0.035 + h].any()  # the last bone keeps its length
-    assert across[0][tissue[np.argmin(np.abs(x - 0.0345))]].max() < 0.0025  # and round there
+    centres = np.meshgrid(*(body.grid.centers(a) for a in range(3)), indexing="ij", sparse=True)
+    body.part = np.zeros(shape, np.uint16)
+    for k, (_, key) in enumerate(parts, start=1):
+        body.part[bones(key, *centres)] = k
+    return body, centres
+
+
+def test_a_finger_is_as_wide_as_its_bones_and_more_and_ends_round_at_the_tip_of_its_last_bone():
+    h = 0.0005
+    spans = {"PP2": (0.005, 0.030, 0.004), "MP2": (0.031, 0.050, 0.003), "DP2": (0.051, 0.065, 0.0025)}
+
+    def bones(key, x, y, z):  # along x, from the wrist at x = -50 mm
+        start, end, r = spans[key]
+        return (x > start) & (x < end) & (np.hypot(y, z) <= r)
+
+    parts = [("hand_bones", key) for key in spans]
+    body, (x, y, z) = _lattice(h, (0, -30, -30), (150, 60, 60), parts, bones)
+    fingers = lite._fingers(body, tuple(slice(0, n) for n in body.part.shape), np.array([-0.05, 0.0, 0.0]))
+    across = np.hypot(y, z)[0]
+
+    def radius(at):
+        return across[fingers[np.argmin(np.abs(x.ravel() - at))]].max()
+
+    for start, end, r in spans.values():  # as wide as the bone and FINGER_SOFT more, within a voxel
+        assert abs(radius((start + end) / 2) - r - lite.FINGER_SOFT) < h + 0.0005
+    assert not fingers[x.ravel() > 0.065 + h].any()  # the last bone keeps its length
+    assert radius(0.0645) < radius(0.055) / 2  # and ends round
+
+
+def test_the_foot_ends_in_one_round_front_without_toes_on_the_sole_and_drawn_together():
+    h = 0.001
+    toes = {i: -0.01 - 0.018 * i for i in range(1, 6)}  # x of each toe, the big toe innermost; toes along z
+
+    def bones(key, x, y, z):
+        r = (0.007 if key[2] == "1" else 0.004) if key.startswith("PP") else 0.003
+        start, end = (0.0, 0.025) if key.startswith("PP") else (0.027, 0.045 if key[2] == "1" else 0.038)
+        return (z > start) & (z < end) & (np.hypot(x - toes[int(key[2])], y - 0.012) <= r)
+
+    parts = [("foot_bones", f"{b}{i}") for i in range(1, 6) for b in ("PP", "DP")]
+    body, (x, y, z) = _lattice(h, (-120, -10, -40), (130, 50, 110), parts, bones)
+    tissue = body.part > 0
+    tissue |= (z < 0) & (z > -0.03) & (x < -0.01) & (x > -0.11) & (y > 0.003) & (y < 0.02)  # the ball and beyond
+    toe_bones = tissue & (z > 0.001)
+    lite._toe_box(body, tissue, tuple(slice(0, n) for n in tissue.shape), np.array([-0.05, 0.01, -0.2]))
+    xs, ys, zs = (c.ravel() for c in (x, y, z))
+    i, j = np.argmin(np.abs(ys - 0.012)), np.argmin(np.abs(zs - 0.012))
+    assert tissue[(xs < toes[1]) & (xs > toes[4]), i, j].all()  # no web between the toes: one solid
+    assert not tissue[:, ys < 0.003].any()  # nothing below the sole
+    assert (toe_bones & ~tissue).any()  # the toes' own tissue is cut off where the front narrows
+    front = tissue[:, :, np.argmin(np.abs(zs - 0.035))]
+    assert xs[front.any(axis=1)].min() > toes[5]  # narrower than the toes splayed out
+    assert xs[front.any(axis=1)].max() > toes[1]  # and the big toe in line
 
 
 def test_a_face_no_ray_reaches_shows_the_cell_of_the_nearest_face_one_does():

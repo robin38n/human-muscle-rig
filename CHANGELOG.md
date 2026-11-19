@@ -82,6 +82,9 @@ After the owner's look at the deep hip bends (2026-11-19):
 Attribution (2026-11-19):
 - The credit in the metadata, the GLB and the USDZ links the CC BY 4.0 licence and the BodyParts3D archive, so a file passed on alone still carries the full attribution; NOTICE.md gives the same text and the database DOI.
 
+After the owner's look at the lighter model's hands and feet (2026-11-19):
+- On the lighter model the fingers are thicker, in proportion to palm and forearm and still apart, and the feet end in one round front without toes that narrows and tapers like a foot's; the webbed, splayed toes looked like a duck's foot. The front of the foot still bends at the ball.
+
 ### Fixed
 - The grip on the bar: the fingers lie side by side round it instead of winding along it or floating beside the hand, each closed against the bar at its own joints, and the thumb closes round its underside instead of standing up beside the index finger.
 - Through the chin-up the hands keep their place on the bar and only turn about it; halfway up they slid 5 cm outward and the little fingers went 8 mm into the bar.

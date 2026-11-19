@@ -1,16 +1,17 @@
 """The lighter model: one closed surface over the body, each face carrying the cell of the structure beneath it.
 
 The surface is the boundary of the body's solid on the geometry stage's lattice (DESIGN §13.4): the voxels of
-every structure, the head, and the body cavities. Hands and feet are their own structures closed up, the head is
-set back where it meets the neck, and a limb parts from what it only touches. The skin weights follow the full
-model's chain (§13.6). `uv run python -m pipeline.lite` builds it and writes renders.
+every structure, the head, and the body cavities. Hands and feet are their own structures closed up, with fingers
+of flesh and a front of the foot without toes, the head is set back where it meets the neck, and a limb parts from
+what it only touches. The skin weights follow the full model's chain (§13.6). `uv run python -m pipeline.lite`
+builds it and writes renders.
 """
 
 import pickle
 
 import numpy as np
 from scipy import ndimage, sparse
-from scipy.spatial import cKDTree
+from scipy.spatial import ConvexHull, cKDTree
 from skimage import measure
 
 from . import cache, catalog, geometry, meshops, model, rig, shade, skin, voxel
@@ -26,7 +27,11 @@ GAP = 0.0025  # carved where a limb touches the trunk or the other leg away from
 CLOSE = {"hand": 0.004, "foot": 0.0075}  # radius that closes the gaps between the structures of hands and feet
 LIMB = {"hand": "upper_arm", "foot": "thigh"}  # the limbs of joints.yaml they belong to
 BLEND = 0.025  # metres up forearm and shin over which that closing fades out
-TIP_PERCENTILE = 90  # a fingertip is as wide as this percentile of its last phalanx's half-widths near its base
+TIP_PERCENTILE = 90  # a phalanx is as wide as this percentile of its half-widths, near its base or its tip
+FINGER_SOFT = 0.002  # fingers are as wide as their bones and this much more all round
+TOE_SOFT = 0.004  # so are the toes that the front of the foot is shaped round
+TOES_TOGETHER = 0.5  # drawn towards the big toe by this share of their distance from it, a big toe's length ahead
+TOE_ROUND = 0.006  # edges of the front of the foot rounded to this radius
 NECK = 0.3  # near the neck the head stands out from the muscles by at most this share of its height above them
 NECK_LAYER = 0.015  # the outer layer of the head that may be set back
 CREVICE = 0.0035  # gaps between structures up to twice this wide are filled
@@ -136,10 +141,12 @@ def _head(body, occ):
 
 
 def _extremities(body, occ, skeleton, structure_limb):
-    """Close the gaps between the structures of hands and feet, fading out up forearm and shin.
+    """Close the gaps between the structures of hands and feet, fading out up forearm and shin; the front of the
+    foot is a toe box instead of toes.
 
-    Returns [(kind, block, distance from its region, smoothing weight)]: the region is where the nearest bone is
-    one of the hand or foot and the nearest structure belongs to its limb (not the thigh beside the hand).
+    Returns [(kind, block, distance from its region, smoothing weight)], the region being where the nearest bone
+    is one of the hand or foot and the nearest structure belongs to its limb (not the thigh beside the hand), and
+    (block, fingers): the hand's fingers, to be added once the crevices are closed, which would join them.
     """
     h = body.grid.h
     limbs = list(skeleton.config["limbs"])
@@ -156,36 +163,123 @@ def _extremities(body, occ, skeleton, structure_limb):
         distance = (ndimage.distance_transform_edt(~own) * h).astype(np.float32)
         r = radius * np.clip(1 - distance / BLEND, 0, 1)
         tissue = occ[block]
-        if kind == "hand":
-            _fingertips(body, tissue, block, skeleton.positions[skeleton.index("hand_r")])
+        if kind == "foot":
+            _toe_box(body, tissue, block, skeleton.positions[skeleton.index("foot_r")])
         grown = ndimage.distance_transform_edt(~tissue) * h <= r
         tissue |= grown & (ndimage.distance_transform_edt(grown) * h > r)
+        if kind == "hand":
+            fingers = (block, _fingers(body, block, skeleton.positions[skeleton.index("hand_r")]))
         out.append((kind, block, distance, np.clip(1 - distance / BLEND, 0, 1)))
-    return out
+    return out, fingers
 
 
-def _fingertips(body, tissue, block, wrist):
-    """Fill out each last phalanx of the hand in `tissue` (the lattice in `block`) to a capsule as wide as its base
-    that ends round at the bone's tip: the bones taper, so the fingers ended in points."""
+def _phalanges(body, block, bones, root):
+    """{part key: (base, tip, half-width at the base, at the tip)} of the phalanges of `bones` (hand_bones or
+    foot_bones) in `block`, the base being the end nearer `root`; a half-width is the TIP_PERCENTILE of the
+    voxels' distances from the bone's axis over that half of it."""
     h, g, part = body.grid.h, body.sub(block), body.part[block]
+    out = {}
     for k, (sid, key) in enumerate(body.parts, start=1):
-        if sid != "hand_bones" or not key.startswith("DP"):
+        if sid != bones or key[:2] not in ("PP", "MP", "DP"):
             continue
         P = g.world(np.argwhere(part == k))
         c = P.mean(axis=0)
         a = np.linalg.svd(P - c, full_matrices=False)[2][0]  # along the bone
         t = (P - c) @ a
-        if np.linalg.norm(c + a * t.max() - wrist) < np.linalg.norm(c + a * t.min() - wrist):
+        if np.linalg.norm(c + a * t.max() - root) < np.linalg.norm(c + a * t.min() - root):
             a, t = -a, -t
         across = np.linalg.norm(P - c - t[:, None] * a, axis=1)
-        r = np.percentile(across[t < np.median(t)], TIP_PERCENTILE) + h / 2
-        start, end = c + a * t.min(), c + a * (t.max() - r)  # the round end reaches the tip
-        lo = np.maximum(np.floor(g.index(P.min(axis=0) - r - h)).astype(int), 0)
-        hi = np.minimum(np.ceil(g.index(P.max(axis=0) + r + h)).astype(int) + 1, tissue.shape)
-        window = tuple(slice(i, j) for i, j in zip(lo, hi))
-        X = g.world(np.stack(np.meshgrid(*[np.arange(i, j) for i, j in zip(lo, hi)], indexing="ij"), axis=-1))
-        s = np.clip((X - start) @ (end - start) / max((end - start) @ (end - start), 1e-12), 0, 1)
-        tissue[window] |= np.linalg.norm(X - start - s[..., None] * (end - start), axis=-1) <= r
+        near = t < np.median(t)
+        widths = [np.percentile(across[sel], TIP_PERCENTILE) + h / 2 for sel in (near, ~near)]
+        out[key] = (c + a * t.min(), c + a * t.max(), *widths)
+    return out
+
+
+def _round_cone(g, shape, start, end, r0, r1):
+    """(window, mask) in a block of grid `g` and `shape`: the spheres swept from `start` with radius r0 to `end`
+    with radius r1."""
+    reach = max(r0, r1) + g.h
+    lo = np.maximum(np.floor(g.index(np.minimum(start, end) - reach)).astype(int), 0)
+    hi = np.minimum(np.ceil(g.index(np.maximum(start, end) + reach)).astype(int) + 1, shape)
+    window = tuple(slice(i, j) for i, j in zip(lo, hi))
+    X = g.world(np.stack(np.meshgrid(*[np.arange(i, j) for i, j in zip(lo, hi)], indexing="ij"), axis=-1))
+    d = end - start
+    s = np.clip((X - start) @ d / max(d @ d, 1e-12), 0, 1)
+    return window, np.linalg.norm(X - start - s[..., None] * d, axis=-1) <= r0 + (r1 - r0) * s
+
+
+def _fingers(body, block, wrist):
+    """Mask of the fingers and the thumb in `block`, from their first phalanx on: round cones from joint to joint,
+    each as wide as the base of its bone and FINGER_SOFT more, the last ending round at the bone's tip.
+
+    The structures alone made fingers of bone and tendon, half as thick as the palm and forearm ask for; closed
+    up with them, the fingers would join.
+    """
+    g = body.sub(block)
+    bones = _phalanges(body, block, "hand_bones", wrist)
+    out = np.zeros(body.part[block].shape, bool)
+    for digit in sorted({key[2] for key in bones}):
+        chain = [bones[key + digit] for key in ("PP", "MP", "DP") if key + digit in bones]
+        pieces = [(a[0], b[0], a[2] + FINGER_SOFT, b[2] + FINGER_SOFT) for a, b in zip(chain, chain[1:])]
+        base, tip, r, _ = chain[-1]
+        r += FINGER_SOFT
+        pieces.append((base, tip - r * (tip - base) / np.linalg.norm(tip - base), r, r))  # round at the tip
+        for start, end, r0, r1 in pieces:
+            window, inside = _round_cone(g, out.shape, start, end, r0, r1)
+            out[window] |= inside
+    return out
+
+
+def _toe_box(body, tissue, block, ankle):
+    """Replace the toes in `tissue` (the lattice in `block`) by the front of a foot without toes: the convex hull of
+    the toes, each phalanx as wide as its bone and TOE_SOFT more, the last ending round at its tip, drawn together
+    towards the big toe and flattened below to the lowest tissue beneath them.
+
+    From above it narrows to a round front, from the side it tapers down to the tips; the structures alone made
+    webbed, splayed toes.
+    """
+    g, h = body.sub(block), body.grid.h
+    bones = _phalanges(body, block, "foot_bones", ankle)
+    first = bones["PP1"][0]
+    ahead = (bones["DP1"][1] - first) * [1, 0, 1]  # along the big toe, level
+    length = np.linalg.norm(ahead)
+    ahead /= length
+    side = np.cross([0.0, 1.0, 0.0], ahead)
+    spheres, moved = [], []
+    for key, (base, tip, r0, r1) in bones.items():
+        r0, r1 = r0 + TOE_SOFT, r1 + TOE_SOFT
+        a = (tip - base) / np.linalg.norm(tip - base)
+        own = bones["PP" + key[2]][0]
+        for c, r in ((base, r0), (tip - r1 * a if key.startswith("DP") else tip, r1)):
+            spheres.append((c, r))
+            # drawn towards the line of the big toe, the further ahead of their base the more
+            share = TOES_TOGETHER * np.clip((c - own) @ ahead / length, 0, 1)
+            moved.append((c - side * ((c - first) @ side) * share, r))
+    reach = np.concatenate([c + r * _directions(200) for c, r in spheres])
+    lo = np.maximum(np.floor(g.index(reach.min(axis=0) - TOE_ROUND)).astype(int), 0)
+    hi = np.minimum(np.ceil(g.index(reach.max(axis=0) + TOE_ROUND)).astype(int) + 1, tissue.shape)
+    window = tuple(slice(i, j) for i, j in zip(lo, hi))
+    X = g.world(np.stack(np.meshgrid(*[np.arange(i, j) for i, j in zip(lo, hi)], indexing="ij"), axis=-1))
+    # the lower half of every sphere squashed down to the lowest tissue beneath it: a flat underside with round
+    # edges, where the toes rest on the floor
+    T = X[tissue[window]]
+    floors = [T[np.hypot(T[:, 0] - c[0], T[:, 2] - c[2]) < r, 1].min(initial=c[1]) for c, r in spheres]
+    points = np.concatenate([c + r * _directions(200) for c, r in moved])
+    centres = np.repeat([c for c, _ in moved], 200, axis=0)
+    below = points[:, 1] < centres[:, 1]
+    depth = np.repeat([max(c[1] - floor, 0.0) / r for (c, r), floor in zip(moved, floors)], 200)
+    points[below, 1] = centres[below, 1] + (points[below, 1] - centres[below, 1]) * np.minimum(depth[below], 1)
+    hull = ConvexHull(points)
+    inside = (X @ hull.equations[:, :3].T + hull.equations[:, 3] <= 0).all(axis=-1)
+    core = ndimage.distance_transform_edt(inside) * h > TOE_ROUND
+    inside = ndimage.distance_transform_edt(~core) * h <= TOE_ROUND  # opened: the edges rounded
+    # the toes' own tissue goes: everything ahead of the bases of their first phalanges
+    across = bones["PP5"][0] - first
+    front = np.cross(across, [0.0, 1.0, 0.0])
+    front *= np.sign(front @ ahead)
+    region = tissue[window]
+    region &= (X - first) @ front <= 0
+    region |= inside
 
 
 def _closed(occ, radius, h):
@@ -308,9 +402,10 @@ def solid(body, skeleton, structure_limb, log=print):
     """The body's solid on the lattice (right half) and the blocks that are smoothed more strongly."""
     occ = body.label > 0
     head_block, head_weight = _head(body, occ)
-    extremities = _extremities(body, occ, skeleton, structure_limb)
+    extremities, (block, fingers) = _extremities(body, occ, skeleton, structure_limb)
     # a crevice between two muscles would fold the decimated surface into a notch; the cell border draws the line
     occ = _closed(occ, CREVICE, body.grid.h)
+    occ[block] |= fingers
     cavity, carve = _cavities_and_contacts(body, occ, skeleton, structure_limb, log)
     occ |= cavity
     occ &= ~carve
@@ -700,6 +795,8 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
     W = np.zeros((len(V), len(skeleton.names)))
     fixed = np.zeros(len(V), bool)  # bone: rigid, and holds its place while the rest is evened out
     parts = _bone_parts(body, V[right], N[right])
+    feet = [i for i, (sid, _) in enumerate(body.parts, start=1) if sid == "foot_bones"]
+    toes = [i for i in feet if body.parts[i - 1][1][:2] in ("PP", "MP", "DP")]
     for k in np.unique(number[right]):
         mine = number[right] == k
         sel, s = right[mine], structure(k)
@@ -715,6 +812,14 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
             W[sel] = skin.ease(W[sel], skeleton, others)
             continue
         w = field_.sample(V[sel], skeleton.mirror, limb)
+        if s.id == "foot":
+            # the front of the foot turns with the toes as one, held there while the rest is evened out: its large
+            # triangles would carry the foot's weights far ahead
+            bone = np.isin(body.part, feet)
+            nearest = body.part[bone][cKDTree(body.grid.world(np.argwhere(bone))).query(V[sel])[1]]
+            ahead = np.isin(nearest, toes)
+            w[ahead] = [bone_weights[body.parts[i - 1]] for i in nearest[ahead]]
+            fixed[sel[ahead]] = True
         if s.joints:
             w = skin.restrict(w, allowed(s), V[sel])
         W[sel] = skin.ease(skin.twist(w, V[sel], skeleton), skeleton, others)
