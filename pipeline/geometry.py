@@ -261,6 +261,8 @@ def run(log=print):
     with parallel.shared(label=body.label, depth=body.depth) as folder:
         surfaces = parallel.imap(_surface, soft, _share, (folder, extra))
         for s in structures:  # Blender simplifies here while the workers mesh the next structures
+            if "full" not in s.variants:  # made on the lighter model only
+                continue
             if s.layer == "bones":
                 out[s.id] = [(p.key or s.id, *bone_mesh(s, p)) for p in s.parts]
             elif s.id not in body.index:
@@ -283,6 +285,11 @@ def save(body, meshes):
             arrays[f"{sid}|{key}|V"] = V
             arrays[f"{sid}|{key}|F"] = F
     np.savez(BUILD / "meshes.npz", **arrays)
+    solids = {}  # each solid in the block around it, which the lighter model unites with the rest
+    for sid, (grid, mask) in body.solid.items():
+        lo, hi = _bbox(mask)
+        solids[f"solid|{sid}|lo"] = np.add(grid.lo, lo)
+        solids[f"solid|{sid}|mask"] = mask[tuple(slice(a, b) for a, b in zip(lo, hi))]
     np.savez_compressed(
         BUILD / "body.npz",
         label=body.label,
@@ -292,6 +299,7 @@ def save(body, meshes):
         lo=np.array(body.grid.lo),
         h=H,
         ids=np.array(sorted(body.index, key=body.index.get)),
+        **solids,
     )
 
 
@@ -301,6 +309,20 @@ def load_body():
     grid = voxel.Grid(tuple(int(v) for v in data["lo"]), data["label"].shape, float(data["h"]))
     parts = [tuple(p.split("|")) for p in data["parts"]]
     return grid, data["label"], data["inside"], data["part"], parts, list(data["ids"])
+
+
+def load_solids():
+    """Structures meshed whole on the saved lattice (the head): {structure id: (grid of its block, mask)}."""
+    data = np.load(BUILD / "body.npz")
+    h = float(data["h"])
+    return {
+        name.split("|")[1]: (
+            voxel.Grid(tuple(int(v) for v in data[name]), data[name[:-2] + "mask"].shape, h),
+            data[name[:-2] + "mask"],
+        )
+        for name in data.files
+        if name.startswith("solid|") and name.endswith("|lo")
+    }
 
 
 def load_meshes():

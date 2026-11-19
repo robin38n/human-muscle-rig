@@ -20,6 +20,8 @@
 #          evenly to `end`. Left out of the evening out. For a muscle beside a ball joint (tensor fasciae latae).
 # surface  connective structures that light up together with this one in the normal view, because it lies
 #          directly beneath them and would not show otherwise (a muscle under its aponeurosis).
+# variants  the models the structure has surface of its own on: full, lite (default both). A structure only on
+#          the lighter model needs neither parts nor a generator: its surface is made there (hands and feet).
 
 structures:
   # ---------------------------------------------------------------- bones
@@ -1376,3 +1378,17 @@ structures:
     names: {la: Caput, en: Head, de: Kopf}
     generate: head
     smooth: 4.5
+  - id: hand
+    cell: 485
+    layer: shell
+    side: paired
+    group: hand_muscles
+    names: {la: Manus, en: Hand, de: Hand}
+    variants: [lite]
+  - id: foot
+    cell: 487
+    layer: shell
+    side: paired
+    group: foot_muscles
+    names: {la: Pes, en: Foot, de: Fuß}
+    variants: [lite]

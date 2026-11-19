@@ -10,6 +10,7 @@ LAYERS = ("muscles", "bones", "connective", "shell")
 CELL_RANGES = {"bones": (0, 128), "muscles": (128, 384), "connective": (384, 480), "shell": (480, 496)}
 PALETTE_CELLS = 512
 LANGUAGES = ("la", "en", "de")
+VARIANTS = ("full", "lite")
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,7 @@ class Structure:
     joints: tuple = ()  # joints this structure may follow (empty = any)
     along: tuple = ()  # (start, end): handed from the first of two joints to the second along its length
     surface: tuple = ()  # connective structures that light up with it in the normal view
+    variants: tuple = VARIANTS  # the models it has surface of its own on
     extra: dict = field(default_factory=dict)
 
     @property
@@ -66,6 +68,7 @@ def load(path=CATALOG / "structures.yaml"):
             joints=tuple(entry.pop("joints", ())),
             along=tuple(entry.pop("along", ())),
             surface=tuple(entry.pop("surface", ())),
+            variants=tuple(entry.pop("variants", VARIANTS)),
             extra=entry,
         )
         if s.extra:
@@ -84,7 +87,9 @@ def load(path=CATALOG / "structures.yaml"):
             seen_cells[cell] = instance
         if set(s.names) != set(LANGUAGES) or not all(s.names.values()):
             raise ValueError(f"{s.id}: names must cover {LANGUAGES}")
-        if not s.parts and not s.generate:
+        if not s.variants or set(s.variants) - set(VARIANTS):
+            raise ValueError(f"{s.id}: variants must be some of {VARIANTS}")
+        if not s.parts and not s.generate and "full" in s.variants:
             raise ValueError(f"{s.id}: needs parts or a generator")
         if s.along and not (len(s.along) == 2 and 0 <= s.along[0] < 1 and 0 < s.along[1] <= 1 and len(s.joints) == 2):
             raise ValueError(f"{s.id}: along needs [start, end] within 0-1 and two joints, the parent first")
