@@ -4,7 +4,7 @@ import json
 
 import numpy as np
 
-from . import build, cache, fixtures, model, pose
+from . import build, cache, catalog, fixtures, model, pose
 from .paths import BUILD, ROOT
 
 SOFT = ("muscles", "connective", "shell")
@@ -18,10 +18,15 @@ def shot_layers(release, motion, shot, spec, variant="full", patches=()):
     m = release.model(variant)
     q, root = fixtures.shot_pose(release.rigged, release.clips, motion, shot)
     matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q, root))
-    cell_of = {i.id: i.cell for i in release.rigged.instances + release.lite.instances}
+    instances = release.rigged.instances + release.lite.instances
+    cell_of = {i.id: i.cell for i in instances}
     cells = set(fixtures.painted(shot["highlightCells"], patches, cell_of, shot["mode"]))
     solid_only = shot["mode"] in ("isolate", "xray")  # soft tissue: only highlighted structures are drawn solid
-    colors = {c: tuple(spec["highlightColor"]) for c in cells}
+    colors = {}
+    if shot.get("roles"):  # normal view only: the fasciae over a structure take its role too
+        surfaces = catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values()))
+        colors = fixtures.role_paint(shot["roles"], spec["roleColors"], patches, cell_of, surfaces)
+    colors |= {c: tuple(spec["highlightColor"]) for c in cells}
     palette = model.palette_image(colors, sorted(cells) if solid_only else ())
     out = []
     for name, layer in m.layers.items():

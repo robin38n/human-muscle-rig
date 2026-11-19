@@ -2,10 +2,47 @@
 import CoreGraphics
 
 enum PaletteBuilder {
-    /// A role shown in a colour of its own (viewer/src/engine/roles.ts): the cells that have it.
+    /// A role shown in a colour of its own (viewer/src/engine/roles.ts): the cells that have it, each with an
+    /// intensity from 0 to 1, shown from the `light` colour at 0 to the full `color` at 1.
     struct Role {
         let color: [Int]
-        let cells: Set<Int>
+        let light: [Int]
+        let cells: [Int: Double]
+
+        init(color: [Int], light: [Int], cells: [Int: Double]) {
+            self.color = color
+            self.light = light
+            self.cells = cells
+        }
+
+        /// Every cell at intensity 1.
+        init(color: [Int], cells: Set<Int>) {
+            self.init(color: color, light: color, cells: Dictionary(uniqueKeysWithValues: cells.map { ($0, 1.0) }))
+        }
+
+        /// The colour at an intensity, rounded half up as the viewer does.
+        func color(at intensity: Double) -> [Int] {
+            zip(light, color).map { Int((Double($0) + Double($1 - $0) * intensity + 0.5).rounded(.down)) }
+        }
+    }
+
+    /// A shot's roles (structure ids with their intensity, by role name) in the order drives, assists, holds,
+    /// stretched, each in its colours from `ramps`. In the normal view the fasciae a structure lies under take its
+    /// role too, at the highest intensity among the structures beneath.
+    static func roles(_ meta: Metadata, _ given: [String: [String: Double]]?, ramps: [String: Shots.Ramp],
+                      normal: Bool) -> [Role] {
+        guard let given else { return [] }
+        let byId = Dictionary(meta.structures.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return ["drives", "assists", "holds", "stretched"].compactMap { name in
+            guard let ids = given[name], let ramp = ramps[name] else { return nil }
+            var cells: [Int: Double] = [:]
+            for (id, intensity) in ids {
+                guard let s = byId[id] else { continue }
+                let covers = normal ? (s.surface ?? []).compactMap { byId[$0]?.cell } : []
+                for cell in [s.cell] + covers { cells[cell] = max(cells[cell] ?? 0, intensity) }
+            }
+            return Role(color: ramp.full, light: ramp.light, cells: cells)
+        }
     }
 
     private struct Paint {
@@ -14,18 +51,21 @@ enum PaletteBuilder {
     }
 
     /// `highlight` cells take `highlightColor`, cells with a role the colour of the first role that has them
-    /// (`roles`, strongest first); every other cell keeps its layer's default colour.
+    /// (`roles`, strongest first) at the cell's intensity; every other cell keeps its layer's default colour.
     /// With `isolate`, those cells use the brighter shade ramp: their baked occlusion came from
     /// neighbours that are hidden in that mode.
     ///
     /// Patch cells (`meta.patches`) follow docs/INTEGRATION.md "Patches". Normal view: the highlight of the covering
-    /// or of a deep structure, else the strongest role among them, else what the covering structure's cell shows.
-    /// With `isolate` (also x-ray): what the covering cell shows. Opacity masks follow the same rule, see `withPatches`.
+    /// or of a deep structure, else the strongest role among them at the highest intensity among those that have
+    /// it, else what the covering structure's cell shows. With `isolate` (also x-ray): what the covering cell shows.
+    /// Opacity masks follow the same rule, see `withPatches`.
     static func image(_ meta: Metadata, highlight: Set<Int>, highlightColor: [Int], roles: [Role] = [],
                       isolate: Bool = false) -> CGImage {
         let p = meta.palette
         func own(_ cell: Int) -> [Int]? {
-            highlight.contains(cell) ? highlightColor : roles.first { $0.cells.contains(cell) }?.color
+            if highlight.contains(cell) { return highlightColor }
+            guard let role = roles.first(where: { $0.cells[cell] != nil }) else { return nil }
+            return role.color(at: role.cells[cell]!)
         }
         var paints = (0..<p.cells).map { cell -> Paint in
             let color = own(cell)
@@ -39,8 +79,9 @@ enum PaletteBuilder {
             let cells = [cover] + patch.deep.compactMap { meta.cell(ofStructure: $0) }
             if cells.contains(where: highlight.contains) {
                 paints[patch.cell] = Paint(base: highlightColor, floor: p.shadeMin)
-            } else if let role = roles.first(where: { !$0.cells.isDisjoint(with: cells) }) {
-                paints[patch.cell] = Paint(base: role.color, floor: p.shadeMin)
+            } else if let role = roles.first(where: { r in cells.contains { r.cells[$0] != nil } }) {
+                let intensity = cells.compactMap { role.cells[$0] }.max()!
+                paints[patch.cell] = Paint(base: role.color(at: intensity), floor: p.shadeMin)
             }
         }
         var px = [UInt8](repeating: 0, count: p.width * p.height * 4)

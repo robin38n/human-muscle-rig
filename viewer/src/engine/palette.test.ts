@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Meta } from "./meta";
 import { HIGHLIGHT, createPaletteTexture, paintPalette } from "./palette";
-import { ROLE_COLORS, roleColors } from "./roles";
+import { ROLE_COLORS, roleColor, roleColors } from "./roles";
 
 const meta = {
   palette: { cells: 4, cellPixels: 2, rows: 3, width: 8, height: 3, shadeMin: 0.5, isolateShadeMin: 0.75 },
@@ -113,6 +113,25 @@ describe("patches in the normal view", () => {
     expect(drives(PATCH)).toEqual([...ROLE_COLORS.drives, 255]);
     expect(drives(COVER)).toEqual([...ROLE_COLORS.holds, 255]); // the covering cell keeps its own
     expect(painted(roles({ stretched: [5] }))(PATCH)).toEqual([...MUSCLE, 255]);
+  });
+
+  it("take the role before the intensity, and of that role the highest intensity among them", () => {
+    const given = {
+      drives: new Map([[3, 0.2]]),
+      assists: new Map([
+        [COVER, 1],
+        [4, 0.9],
+      ]),
+    };
+    expect(painted(roles(given))(PATCH)).toEqual([...roleColor("drives", 0.2), 255]);
+    const assists = {
+      assists: new Map([
+        [COVER, 0.3],
+        [4, 0.9],
+      ]),
+    };
+    expect(painted(roles(assists))(PATCH)).toEqual([...roleColor("assists", 0.9), 255]);
+    expect(painted(roles(assists))(COVER)).toEqual([...roleColor("assists", 0.3), 255]);
   });
 
   it("show the covering structure's role when only it has one, and the colour the app chose", () => {

@@ -16,7 +16,7 @@ The poses and clips in the files are examples of what the rig can do. An app mak
 | `human-muscle-rig.lite.glb`, `.lite.meshopt.glb`, `.lite.usdz` | The lighter model in the same three formats: one closed surface in one part, normal view only. See The lighter model and patches. |
 | `clips/<clip>.usdz` | One example clip each (skeleton, animation, one invisible triangle). Play it on the main figure, full or lighter. |
 | `setups/<setup>.glb`, `.usdz` | The props of one setup (equipment) as static meshes in the figure's world. See Equipment. |
-| `human-muscle-rig.json` | Structures, groups, joints, clips, poses, equipment, palette layout, the lighter model's variant and the patches. One file for both models. |
+| `human-muscle-rig.json` | Structures, groups, joints, clips and poses (with the muscles the examples use), equipment, palette layout, the lighter model's variant and the patches. One file for both models. |
 | `palette.png` | The default palette, for reference. Serves both models. |
 | `NOTICE.md` | Attribution you must show. |
 
@@ -258,16 +258,38 @@ Holds that the whole figure cannot meet by turning and moving stay unmet: the po
 
 An exercise shows muscles and tendons in roles, several at once, each in its own colour: `drives` (moves the load), `assists` (helps), `holds` (keeps a joint or the trunk still) and `stretched`. Which muscles work is the app's own data: a pose cannot tell. Which ones a pose stretches, the metadata lets you compute (below).
 
-Paint a role like a highlight: its colour into the structure's palette cell, and in the normal view into the cells of its `surface` as well. A structure shows one role; the viewer takes the first of drives, assists, holds, stretched. Suggested colours, apart from each other, from the highlight red and from the muscle grey with full colour vision and both kinds of red-green colour blindness (`viewer/src/engine/roles.ts`):
+Paint a role like a highlight: its colour into the structure's palette cell, and in the normal view into the cells of its `surface` as well. A structure shows one role; the viewer takes the first of drives, assists, holds, stretched.
 
-| Role | sRGB |
-|---|---|
-| `drives` | 232, 120, 10 |
-| `assists` | 245, 176, 65 |
-| `holds` | 234, 230, 124 |
-| `stretched` | 44, 114, 194 |
+**Intensity.** A role may come with an intensity from 0 (barely) to 1 (at its hardest, or stretched far); without one it is 1. The colour runs from the role's light colour at 0 to its full colour at 1, so the darker, the harder used or the further stretched:
 
-The app decides: other colours, one role at a time, or the stretch as a degree instead of a role.
+```
+colour = round(light + (full - light) * intensity)   per channel, sRGB
+```
+
+Suggested colours (`viewer/src/engine/roles.ts`). At full intensity they stay apart from each other, from the highlight red and from the muscle grey with full colour vision and both kinds of red-green colour blindness; every colour between light and full stays apart from the highlight, the muscle grey and the bone and tendon colours. The three activation roles share their light colour, so at the same intensity a stronger role is darker and a muscle barely in use looks the same whatever its role. A fascia lit through `surface` takes the highest intensity among the structures beneath it.
+
+| Role | light (intensity 0) | full (intensity 1) |
+|---|---|---|
+| `drives` | 255, 252, 135 | 232, 120, 10 |
+| `assists` | 255, 252, 135 | 245, 176, 65 |
+| `holds` | 255, 252, 135 | 234, 230, 124 |
+| `stretched` | 125, 180, 250 | 44, 114, 194 |
+
+The app decides: other colours, one role at a time, or the stretch as a degree instead of a role. In the web viewer, `hmr.setRoles` takes structure ids by role, as a list (each at intensity 1) or with intensities, and `paintPalette` cells the same way (a set, or a map from cell to intensity):
+
+```js
+hmr.setRoles({ drives: { latissimus_dorsi_r: 1, biceps_brachii_long_r: 0.87 }, holds: ["erector_spinae_r"] });
+```
+
+**Example data.** Poses and clips the base has literature for carry `use`: the muscles they use, by role, each with its side and an intensity. It shows the feature with the example movements; your exercises bring their own, in the same form. The sources, the rule for the intensity and a confidence per entry are in `rig/usage.yaml` and docs/DESIGN.md §11; most intensities are derived from the role (drives 0.8, assists 0.5, holds 0.3), measured ones exist for the chin-up only.
+
+`use` of the pose `plank`, shortened:
+
+```json
+"use": {"drives": {"rectus_abdominis_r": 0.45, "rectus_abdominis_l": 0.45, "external_oblique_r": 0.45},
+        "assists": {"gluteus_maximus_r": 0.28, "gluteus_maximus_l": 0.28},
+        "holds": {"erector_spinae_r": 0.17, "erector_spinae_l": 0.17}}
+```
 
 ### The stretch of a pose (checked against the pipeline)
 
@@ -286,6 +308,8 @@ segment  = |point - previous point|, plus for each of the point's wraps:
            add the length round a sphere of wrap.radius at c on that side, minus the straight length
 length   = sum of the segments; the rest length is the same with every rotation the identity
 ```
+
+The intensity of a stretch is how far it lies beyond the threshold: (ratio − `stretch.threshold`) / (`stretch.full` − `stretch.threshold`), at most 1, with `stretch.full` = 1.2 (20 % longer than at rest).
 
 A wrap only lengthens a path on the outside of a bend: on the inside, and before the bend opens on its side, the path is straight. `viewer/src/engine/stretch.ts` is the reference (`wrapped` holds the sphere); the viewer's tests hold it to the pipeline's values for every pose. The root translation does not matter. Paths are lines: a fan-shaped muscle is one line from the far end of its origin, and a long one stretches less as a whole than in its most stretched part (the erector spinae, sacrum to skull). A ratio compares a structure with itself; between two structures it says nothing about which stretch is felt more.
 
@@ -315,7 +339,7 @@ A structure may carry `variants`, the models on which it has surface of its own:
 A patch cell lies in the cell range of its covering structure's layer, so an app that ignores `patches` paints it in that layer's default colour and the figure looks as before. Its highlights do not: a highlighted covering structure leaves its patch spots in the default colour. Apps that highlight adopt this rule when they paint the palette, on both models. In the normal view a patch cell takes the first that applies:
 
 1. the highlight, if the covering structure's cell or the cell of any `deep` structure is highlighted;
-2. the strongest role among the covering and the `deep` structures, in the order drives, assists, holds, stretched (the stronger role wins; see Roles);
+2. the strongest role among the covering and the `deep` structures, in the order drives, assists, holds, stretched (the stronger role wins; see Roles), at the highest intensity of that role among them;
 3. otherwise the covering structure's own paint, colour and alpha.
 
 In isolate and x-ray (full model only) it copies the covering cell: it shows whatever the covering cell shows, so the deep structure shows itself there. `surface` stays as it is. With the patch above, highlighting `iliacus_r` paints its own cell and cell 334; highlighting `sartorius_r` paints its cell and cell 334; with `iliacus_r` driving and `psoas_major_r` holding, cell 334 takes the colour of `drives`; with nothing chosen it is the sartorius's colour.
@@ -327,7 +351,7 @@ for (const patch of meta.patches ?? []) {
   const cover = paint[cells[0]]; // colour and alpha of the covering cell
   if (mode !== "normal") paint[patch.cell] = cover; // isolate, x-ray
   else if (cells.some((c) => highlighted.has(c))) paint[patch.cell] = highlight;
-  else paint[patch.cell] = strongestRole(cells) ?? cover; // the colour of the strongest of drives, assists, holds, stretched
+  else paint[patch.cell] = strongestRole(cells) ?? cover; // the strongest of drives, assists, holds, stretched, at its highest intensity
 }
 ```
 

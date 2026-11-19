@@ -10,12 +10,21 @@
 #            soft tissue shown). In the normal view a highlighted muscle also lights the fascia it lies under.
 #            Patches follow the rule of docs/INTEGRATION.md: in the normal view those of a highlighted covering
 #            or deep structure light up, in isolate and x-ray those of a highlighted covering.
+# use        true: the muscles the pose or clip uses (`use` in the metadata, rig/usage.yaml), each in its role's
+#            colour at its intensity. Normal view only; the highlight wins over a role.
+# stretched  true: also what the pose stretches, in the stretched colour at how far beyond the threshold.
 #
 # A pose or clip that names a `setup` is shown with its equipment, solid in `prop_color` in every mode, and
 # the picture is framed round figure and equipment together.
 
 size: [640, 760]
 highlight_color: [214, 48, 38]
+# each role from its light colour at intensity 0 to its full one at 1, as viewer/src/engine/roles.ts suggests
+role_colors:
+  drives: {light: [255, 252, 135], full: [232, 120, 10]}
+  assists: {light: [255, 252, 135], full: [245, 176, 65]}
+  holds: {light: [255, 252, 135], full: [234, 230, 124]}
+  stretched: {light: [125, 180, 250], full: [44, 114, 194]}
 xray_opacity: 0.22
 prop_color: [72, 76, 84]
 shots:
@@ -90,6 +99,10 @@ shots:
   - {name: handstand_push_up_half_side, clip: handstand_push_up, time: 1.4, view: [75, 5], highlight: {groups: [triceps]}}
   - {name: handstand_push_up_bottom_side, clip: handstand_push_up, time: 2.55, view: [75, 5], highlight: {groups: [triceps]}}
   - {name: handstand_push_up_bottom_back_q, clip: handstand_push_up, time: 2.55, view: [120, 20], mode: xray, highlight: {groups: [triceps]}}
+  # ---- in use: the muscles the pose or clip uses, by role and intensity; the deep lunge with its stretch
+  - {name: push_up_bottom_use_q, clip: push_up, time: 2.0, view: [35, 12], use: true}
+  - {name: handstand_push_up_bottom_use_side, clip: handstand_push_up, time: 2.55, view: [75, 5], use: true}
+  - {name: deep_lunge_use_side, pose: deep_lunge, view: [70, 8], use: true, stretched: true}
 
 # The lighter model (DESIGN §13): normal view only, framed round its own surface, placed as the full model.
 lite:
@@ -99,3 +112,4 @@ lite:
   - {name: lite_iliopsoas_front_q, view: [20, 8], highlight: {structures: [iliacus_r, iliacus_l, psoas_major_r, psoas_major_l]}}
   - {name: lite_pancake_back_q, pose: pancake, view: [150, 30], highlight: {groups: [lower_back, hip_rotators]}}
   - {name: lite_chin_up_hang_q, pose: chin_up_hang, view: [35, 8], highlight: {groups: [lats, forearm_flexors, shoulders]}}
+  - {name: lite_push_up_bottom_use_q, clip: push_up, time: 2.0, view: [35, 12], use: true}

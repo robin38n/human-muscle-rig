@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ABOUT, type DebugState } from "./debug";
 import { STAGE, THEMES } from "./engine/backdrop";
-import { ROLE_COLORS } from "./engine/roles";
+import { ROLE_COLORS, ROLE_LIGHT } from "./engine/roles";
 import { REFERENCE, remember, resolveTheme, startScene, startTheme, stateLook } from "./look";
 
 function storage(entries: Record<string, string> = {}) {
@@ -160,6 +160,22 @@ describe.each(THEMES)("%s theme", (theme) => {
       expect(contrast(rgb(color.stretched), rgb(color[ground])), `--stretched on --${ground}`).toBeGreaterThanOrEqual(
         3,
       );
+    }
+  });
+
+  // the legend under the switches: each role from none to full, the colours of the figure in both themes
+  it("draws the legend's ramps and the switches' dots in the figure's colours, framed apart from the panel", () => {
+    for (const role of ["drives", "assists", "holds", "stretched"] as const) {
+      expect(rgb(color[role]), `--${role}`).toEqual(ROLE_COLORS[role]);
+    }
+    expect(rgb(color["use-light"])).toEqual(ROLE_LIGHT.drives);
+    expect(ROLE_LIGHT.assists).toEqual(ROLE_LIGHT.drives);
+    expect(ROLE_LIGHT.holds).toEqual(ROLE_LIGHT.drives);
+    expect(rgb(color["stretched-light"])).toEqual(ROLE_LIGHT.stretched);
+    // the lightest of them is close to the light surface, the darkest to the dark one: a hairline frames each
+    for (const ground of ["surface", "fill"]) {
+      const line = rgb(color["ramp-line"], rgb(color[ground]));
+      expect(contrast(line, rgb(color[ground])), `--ramp-line on --${ground}`).toBeGreaterThanOrEqual(3);
     }
   });
 

@@ -15,6 +15,12 @@ export interface Mark {
   rest: Vec3; // that vertex in the rest pose
 }
 
+/** A pose or clip of the metadata, by name. */
+export interface UseSource {
+  kind: "pose" | "clip";
+  name: string;
+}
+
 export interface DebugState {
   about: string;
   model: { name: string; version: string; file: string };
@@ -30,7 +36,9 @@ export interface DebugState {
   layers: Record<string, boolean>;
   highlight: string[]; // structure ids
   stretched?: boolean; // the stretched structures shown; states copied before it was recorded lack it
-  roles?: Partial<Record<Role, string[]>>; // structure ids by role, as set through hmr.setRoles
+  use?: boolean; // the muscles in use shown (In use); states copied before it was recorded lack it
+  useFrom?: UseSource | null; // an own pose: the pose or clip whose muscles in use it shows
+  roles?: Partial<Record<Role, string[] | Record<string, number>>>; // structure ids (with intensity) by role, hmr.setRoles
   pose: string | null; // a pose of the metadata …
   clip: { name: string; time: number } | null; // … or a clip at a time
   setup?: string | null; // the equipment on stage; states copied before it was recorded lack it

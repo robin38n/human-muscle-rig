@@ -88,6 +88,14 @@
         {t(lang, "nothing")}
       {/if}
     </dd>
+    {#if snapshot.use}
+      <dt>{t(lang, "inUse")}</dt>
+      <dd>
+        {viewer.use
+          ? t(lang, "structures", { n: Object.values(viewer.use).reduce((n, ids) => n + Object.keys(ids).length, 0) })
+          : t(lang, "noUseShort")}
+      </dd>
+    {/if}
     {#if snapshot.stretched}
       <dt>{t(lang, "stretched")}</dt>
       <dd>{t(lang, "structures", { n: viewer.stretched.size })}</dd>

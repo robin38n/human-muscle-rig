@@ -1,0 +1,169 @@
+# What the example poses and clips use: the muscles that work in them, each with its role and an intensity from
+# 0 to 1, exported as `use` of the pose or clip (docs/DESIGN.md §11). Example data that shows the feature; an app
+# supplies its own for its exercises.
+#
+# Compiled by this project from the literature under `sources`, in its own words and structure; no text, table,
+# image or database of the cited works was copied. The open datasets D1 and D2 were compared with it to find gaps
+# and disagreements; no data were taken from them. Roles simplify electromyography studies, which measure
+# amplitudes, not force; `confidence` low means inferred from joint actions and body position, without a
+# measurement. Not medical or training advice; the cited authors did not review it.
+#
+# roles      the table's Prime -> drives (moves the load, or in a held pose carries it), Syn -> assists,
+#            Stab -> holds. Each lists names, or names with an intensity.
+# names      a group of catalog/groups.yaml (its structures and its `also`), a structure id (both sides), or either
+#            with _r or _l for one side. A structure takes one role in an entry.
+# intensity  a number: measured, the %MVIC a source gives over 100 (the middle of a range, at most 1), where one
+#            study measured several muscles of the exercise on one scale. Without a number: from the role
+#            (`derived`), the middle of the band the literature's convention puts such a muscle in (very high
+#            above 61 % MVIC, high 41-60, moderate 21-40; Youdas 2016, Ekstrom 2007); in an entry with `bound`
+#            scaled so that drives sits at it.
+# bound      a source keeps every muscle of the exercise below this share of MVIC.
+
+derived: {drives: 0.8, assists: 0.5, holds: 0.3}
+
+sources:
+  P1: Marcolin et al. 2015, J Athl Train 50(11):1126, PMC4732391
+  P2: Cogley et al. 2005, J Strength Cond Res 19:628
+  P3: Calatayud et al. 2015, J Strength Cond Res, PMID 24983847
+  P4: Kowalski et al. 2022, Shoulder Elbow, PMC9121296
+  P5: Ludewig et al. 2004, Am J Sports Med, PMID 14977678
+  P6: Lear and Gross 1998, J Orthop Sports Phys Ther, PMID 9742471
+  P7: Lehman et al. 2006, Dyn Med, PMID 16762080
+  P8: Youdas et al. 2010, J Strength Cond Res, PMID 21068680
+  P9: Dickie et al. 2017, J Electromyogr Kinesiol, PMID 28011412
+  P10: Snarr et al. 2017, J Hum Kinet, PMID 28828073
+  P11: Urbanczyk et al. 2020, Scand J Med Sci Sports, PMID 32715526
+  P12: Boccia et al. 2015, J Hum Kinet, PMID 26557188
+  P16: Escamilla et al. 2006, Phys Ther, PMID 16649890
+  P18: Youdas et al. 2008, J Strength Cond Res, PMID 18978615
+  P19: Ekstrom et al. 2007, J Orthop Sports Phys Ther, PMID 18560185
+  P20: Youdas et al. 2014, Sports Health, PMID 25177418
+  P21: Schoenfeld et al. 2014, Sports Biomech, PMID 25325773; Calatayud et al. 2017, PMID 28171779
+  P22: Boudreau et al. 2009, J Sport Rehabil, PMID 19321909
+  P24: Muyor et al. 2020, PLoS One, PMID 32236133
+  P25: Farrokhi et al. 2008, J Orthop Sports Phys Ther, PMID 18591759
+  P26: Caterisano et al. 2002, PMID 12173958; Contreras et al. 2015, J Appl Biomech, PMID 26214739
+  P29: Kochanowicz et al. 2018, Hum Mov Sci, PMID 29471194; 2019, J Strength Cond Res, PMID 28700510
+  P30: Rosaci et al. 2025, J Strength Cond Res, PMC12097699
+  P32: Oliva-Lozano and Muyor 2020, PMID 32560185; Martuscello et al. 2013, PMID 23542879
+  D1: free-exercise-db (Unlicense), https://github.com/yuhonas/free-exercise-db, cross-checked only
+  D2: wger exercise data (CC BY-SA 3.0/4.0 or CC0 per entry), https://wger.de, cross-checked only
+
+clips:
+  push_up:
+    confidence: high for the prime movers and serratus; medium for the trunk; low for the cuff and forearm
+    sources: [P1, P2, P3, P4, P5, P6, P7, D1, D2]
+    drives: [pectoralis_major_clavicular, pectoralis_major_sternocostal, deltoid_anterior, triceps_long,
+             triceps_lateral, triceps_medial]
+    assists: [serratus_anterior, pectoralis_minor, coracobrachialis, anconeus]
+    holds: [rectus_abdominis, external_oblique, erector_spinae, transversus_abdominis, gluteus_maximus, quads, traps,
+            latissimus_dorsi, rotator_cuff, forearm_flexors, forearm_extensors, hand_muscles]
+  chin_up:                          # palms towards the face
+    confidence: high for the prime movers, lower trapezius, pectoralis and infraspinatus; medium for the rest
+    sources: [P8, P9, P10, P11, P12, D1, D2]
+    drives:
+      latissimus_dorsi: 1.0         # P8: 117-130 % MVIC
+      biceps_brachii_long: 0.87     # P8: 78-96
+      biceps_brachii_short: 0.87
+      brachialis:
+      brachioradialis:
+    assists:
+      teres_major:
+      pectoralis_major_sternocostal: 0.5  # P8: 44-57
+      pectoralis_major_abdominal: 0.5
+      trapezius_lower: 0.5          # P8: 45-56
+      trapezius_middle:
+      rhomboids:
+      deltoid_posterior:
+      infraspinatus: 0.75           # P8: 71-79
+    holds:
+      forearm_flexors:              # the grip
+      triceps_long:
+      serratus_anterior:
+      teres_minor:
+      supraspinatus:
+      subscapularis:
+      rectus_abdominis:
+      external_oblique: 0.33        # P8: 31-35
+      erector_spinae: 0.4           # P8: 39-41
+  crunch: &crunch
+    confidence: high for rectus abdominis and the obliques; medium to low for the rest
+    sources: [P16, P18, D1, D2]
+    drives: [rectus_abdominis]
+    assists: [external_oblique, internal_oblique]
+    holds: [transversus_abdominis, iliacus, psoas_major, rectus_femoris, serratus_anterior]
+  handstand_push_up:
+    confidence: medium for the prime movers (no EMG; mechanics and two databases agree); low for the rest
+    sources: [P29, D1, D2]
+    drives: [deltoid_anterior, deltoid_lateral, triceps]
+    assists: [trapezius_upper, serratus_anterior, pectoralis_major_clavicular, trapezius_lower]
+    holds: [forearm_flexors, rotator_cuff, rectus_abdominis, erector_spinae, gluteus_maximus]
+  jumping_jack:                     # the abduction and its way back; the jump and landing assist
+    confidence: low (joint actions)
+    sources: [D2]
+    drives: [deltoid_lateral, supraspinatus, gluteus_medius, gluteus_minimus, tensor_fasciae_latae, sartorius,
+             latissimus_dorsi, pectoralis_major_clavicular, pectoralis_major_sternocostal, pectoralis_major_abdominal,
+             adductors]
+    assists: [calves, quads, trapezius_upper, serratus_anterior]
+    holds: [rectus_abdominis, external_oblique, erector_spinae]
+
+poses:
+  crunch_top: *crunch
+  chin_up_hang:                     # a dead hang: the shoulder girdle passive, the grip carries the body
+    confidence: low to medium (joint actions; no EMG of a hang)
+    sources: [P29]
+    drives: [flexor_digitorum_superficialis, flexor_digitorum_profundus, flexor_pollicis_longus, hand_muscles]
+    holds: [latissimus_dorsi, teres_major, rotator_cuff, pectoralis_minor, trapezius_upper]
+  plank:                            # held: P19 measured the prone bridge below 45 % MVIC
+    confidence: high for the abdominals; medium for the holding muscles; medium to low for the assisting ones
+    sources: [P19, P21, P32, D2]
+    bound: 0.45
+    drives: [rectus_abdominis, external_oblique, internal_oblique]
+    assists: [transversus_abdominis, gluteus_maximus, quads, iliacus, psoas_major]
+    holds: [erector_spinae, deep_spinal_muscles, serratus_anterior, pectoralis_major_clavicular,
+            pectoralis_major_sternocostal, pectoralis_major_abdominal, deltoid_anterior, triceps, rotator_cuff,
+            pectoralis_minor]
+  glute_bridge:                     # both feet down; P19 measured bridges below 45 % MVIC
+    confidence: high for gluteus maximus; medium for the rest
+    sources: [P19, P26, D1, D2]
+    bound: 0.45
+    drives: [gluteus_maximus]
+    assists: [hamstrings, adductor_magnus, quads]
+    holds: [erector_spinae, deep_spinal_muscles, rectus_abdominis, external_oblique]
+  wall_sit:
+    confidence: low to medium (no EMG; databases and mechanics)
+    sources: [D2]
+    drives: [quads]
+    assists: [gluteus_maximus, adductor_magnus, soleus]
+    holds: [rectus_abdominis, erector_spinae, gastrocnemius_medial, gastrocnemius_lateral]
+  deep_lunge:                       # right leg in front; the back leg's hip flexors are stretched, not in use
+    confidence: high for the front leg's prime movers; medium for the assisting ones; low for the trunk
+    sources: [P19, P22, P24, P25]
+    drives: [quads_r, gluteus_maximus_r]
+    assists: [hamstrings_r, adductor_magnus_r, gluteus_medius_r, calves_r]
+    holds: [tensor_fasciae_latae_r, erector_spinae, external_oblique, internal_oblique]
+  handstand:
+    confidence: medium to high for the prime movers; medium to low for the rest
+    sources: [P29]
+    drives: [forearm_flexors, trapezius_upper, deltoid_anterior, triceps]
+    assists: [serratus_anterior, trapezius_lower, trapezius_middle, pectoralis_major_clavicular,
+              pectoralis_major_sternocostal, pectoralis_major_abdominal, biceps_brachii_long, biceps_brachii_short]
+    holds: [rectus_abdominis, erector_spinae, gluteus_maximus, rectus_femoris]
+  planche:                          # the full planche: the tuck's muscles on a longer lever
+    confidence: medium for the prime movers; medium to low for the rest
+    sources: [P30, D2]
+    drives: [deltoid_anterior, biceps_brachii_long, biceps_brachii_short, serratus_anterior,
+             pectoralis_major_clavicular]
+    assists: [rotator_cuff, trapezius_middle, rectus_abdominis, external_oblique, iliacus, psoas_major,
+              gluteus_maximus, quads]
+    holds: [triceps, latissimus_dorsi, flexor_carpi_radialis, flexor_carpi_ulnaris, flexor_digitorum_superficialis,
+            forearm_extensors]
+  human_flag:                       # right hand above, pulling; left hand below, pushing; the right side up
+    confidence: low (joint actions; side bridge studies as the nearest measured pattern)
+    sources: [P19, P20]
+    drives: [latissimus_dorsi_r, teres_major_r, pectoralis_major_clavicular_r, pectoralis_major_sternocostal_r,
+             pectoralis_major_abdominal_r, deltoid_lateral_l, triceps_l, serratus_anterior_l, external_oblique_r,
+             internal_oblique_r, quadratus_lumborum_r]
+    assists: [gluteus_medius_r, tensor_fasciae_latae_r, adductors_l, erector_spinae_r, deep_spinal_muscles_r,
+              trapezius_upper, trapezius_lower, rotator_cuff]
+    holds: [forearm_flexors, transversus_abdominis]

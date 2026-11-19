@@ -5,15 +5,17 @@ independent implementations are held to the pipeline's own reference.
 """
 
 import json
+import math
 
 import numpy as np
 import yaml
 
-from . import anchors, catalog, pose
+from . import anchors, catalog, metadata, pose, stretch
 from .paths import BUILD, RIG
 
 VERTICES_PER_LAYER = 400
 TOLERANCE = 0.0005  # metres
+ROLES = (*metadata.ROLES, "stretched")  # in order of precedence: a structure with several shows the first
 
 
 def sample_times(clip):
@@ -83,6 +85,41 @@ def painted(cells, patches, cell_of, mode):
     return sorted(out)
 
 
+def role_color(ramps, role, intensity=1.0):
+    """sRGB of a role at an intensity, from its `light` colour at 0 to its `full` one at 1 (docs/INTEGRATION.md
+    "Roles"), rounded half up as the viewer does."""
+    light, full = ramps[role]["light"], ramps[role]["full"]
+    return tuple(math.floor(a + (b - a) * intensity + 0.5) for a, b in zip(light, full))
+
+
+def role_paint(roles, ramps, patches, cell_of, surfaces):
+    """{cell: sRGB} of a shot's roles in the normal view (docs/INTEGRATION.md "Roles" and "Patches").
+
+    A structure shows its first role at its intensity, and the fasciae over it (`surfaces`, {id: [(cover, cell)]})
+    with it; a patch cell the strongest role among its covering and deep structures, at the highest intensity
+    there. roles: {role: {structure id: intensity}}; patches: [{cell, covering, deep}]; cell_of: {id: cell}.
+    """
+    by_role = []
+    for role in ROLES:
+        cells = {}
+        for sid, intensity in (roles.get(role) or {}).items():
+            for cell in (cell_of[sid], *(c for _, c in surfaces.get(sid, ()))):
+                cells[cell] = max(intensity, cells.get(cell, 0.0))
+        by_role.append((role, cells))
+    colors = {}
+    for role, cells in by_role:
+        for cell, intensity in cells.items():
+            colors.setdefault(cell, role_color(ramps, role, intensity))
+    for p in patches:
+        own = [cell_of.get(sid) for sid in (p["covering"], *p["deep"])]
+        for role, cells in by_role:
+            found = [cells[c] for c in own if c in cells]
+            if found:
+                colors[p["cell"]] = role_color(ramps, role, max(found))
+                break
+    return colors
+
+
 def shots(release):
     """Every shot of rig/shots.yaml: `shots` on the full model, `lite` on the lighter one (normal view only)."""
     m, clips = release.rigged, release.clips
@@ -91,6 +128,8 @@ def shots(release):
     width, height = spec["size"]
     names = {i.id for i in m.instances}
     instances = m.instances + [i for i in release.lite.instances if i.id not in names]  # hands and feet
+    use = metadata.usage(instances, motion)
+    paths = {}  # the stretch paths, worked out for the first shot that shows the stretch
     out = {"shots": [], "lite": []}
     for variant, shown in (("shots", m), ("lite", release.lite)):
         for shot in spec.get(variant, ()):
@@ -100,14 +139,38 @@ def shots(release):
                 raise ValueError(f"shot {shot['name']}: pose {shot['pose']} is not public")
             if variant == "lite" and shot.get("mode", "normal") != "normal":
                 raise ValueError(f"shot {shot['name']}: the lighter model has the normal view only")
-            out[variant].append(_shot(shot, shown, instances, m, clips, motion, width, height))
+            if (shot.get("use") or shot.get("stretched")) and shot.get("mode", "normal") != "normal":
+                raise ValueError(f"shot {shot['name']}: roles are shown in the normal view only")
+            if shot.get("stretched") and not paths:
+                paths.update(stretch.attachments(m))
+            roles = _roles(shot, use, paths, m, clips, motion)
+            out[variant].append({**_shot(shot, shown, instances, m, clips, motion, width, height), **roles})
     return {
         "size": spec["size"],
         "highlightColor": spec["highlight_color"],
+        "roleColors": spec["role_colors"],
         "xrayOpacity": spec["xray_opacity"],
         "propColor": spec["prop_color"],
         **out,
     }
+
+
+def _roles(shot, use, paths, m, clips, motion):
+    """{"roles": {role: {structure id: intensity}}} of a shot, or {}: what its pose or clip uses (`use`, as the
+    metadata exports it), and with `stretched` what the pose stretches, at how far beyond the threshold."""
+    roles = {}
+    if shot.get("use"):
+        name = shot.get("pose") or shot.get("clip")
+        roles = dict(use[0 if shot.get("pose") else 1].get(name, {}))
+        if not roles:
+            raise ValueError(f"shot {shot['name']}: {name} has no `use` in rig/usage.yaml")
+    if shot.get("stretched"):
+        q, _ = shot_pose(m, clips, motion, shot)
+        ratios = stretch.ratios(m.skeleton, paths, q)
+        order = {i.id: n for n, i in enumerate(m.instances)}
+        found = sorted((sid for sid, r in ratios.items() if r >= stretch.STRETCHED), key=order.get)
+        roles["stretched"] = {sid: round(stretch.intensity(ratios[sid]), 4) for sid in found}
+    return {"roles": roles} if roles else {}
 
 
 def _shot(shot, shown, instances, m, clips, motion, width, height):

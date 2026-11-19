@@ -5,11 +5,13 @@ import re
 
 import jsonschema
 import numpy as np
+import yaml
 
 from . import anchors, bp3d, catalog, export_glb, export_usd, limits, model, pose, props, stretch
-from .paths import ROOT
+from .paths import RIG, ROOT
 
 SIDE = {"r": "right", "l": "left", "m": "midline"}
+ROLES = ("drives", "assists", "holds")  # the roles `use` gives; `stretched` comes from the pose
 
 
 def _fma(structure, side):
@@ -48,6 +50,61 @@ def _lite_variant(info, lite):
         "modes": ["normal"],
         "doubleSided": True,
     }
+
+
+def _named(instances, name, groups):
+    """Ids of the instances a name of rig/usage.yaml stands for: an id, a structure, a group, or one with _r or _l."""
+    for side in (None, "r", "l"):
+        if side and not name.endswith(f"_{side}"):
+            continue
+        base = name[:-2] if side else name
+        group = groups.get(base, {})
+        found = [i for i in instances if i.id == base] or [i for i in instances if i.structure.id == base]
+        found = found or [i for i in instances if i.structure.group == base or i.structure.id in group.get("also", ())]
+        found = [i for i in found if side in (None, i.side)]
+        if found:
+            return found
+    raise ValueError(f"rig/usage.yaml: {name!r} is no structure or group")
+
+
+def usage(instances, motion, path=RIG / "usage.yaml"):
+    """`use` of the poses and clips rig/usage.yaml lists: ({pose: use}, {clip: use}).
+
+    use: {role: {structure id: intensity}} in the roles drives, assists, holds, ids in catalog order. An intensity
+    the file does not give comes from the role (`derived`), scaled so that drives sits at the entry's `bound`.
+    """
+    spec = yaml.safe_load(open(path, encoding="utf-8"))
+    groups = {g["id"]: g for g in catalog.groups()}
+    order = {i.id: n for n, i in enumerate(instances)}
+    out = ({}, {})
+    for kind, known, into in (("poses", set(motion.public), out[0]), ("clips", set(motion.clips), out[1])):
+        for name, entry in (spec.get(kind) or {}).items():
+            if name not in known:
+                raise ValueError(f"rig/usage.yaml: {kind} {name!r} is not a shipped {kind[:-1]}")
+            unknown = set(entry) - {*ROLES, "sources", "confidence", "bound"}
+            if unknown:
+                raise ValueError(f"rig/usage.yaml: {name}: unknown keys {sorted(unknown)}")
+            scale = entry.get("bound", spec["derived"]["drives"]) / spec["derived"]["drives"]
+            use, seen = {}, set()
+            for role in ROLES:
+                given = entry.get(role) or {}
+                given = given if isinstance(given, dict) else dict.fromkeys(given)
+                found = {}
+                for key, value in given.items():
+                    intensity = spec["derived"][role] * scale if value is None else value
+                    if not 0 <= intensity <= 1:
+                        raise ValueError(f"rig/usage.yaml: {name}: intensity {intensity} of {key} is not within 0-1")
+                    for inst in _named(instances, key, groups):
+                        if inst.structure.layer not in ("muscles", "shell"):  # shell: the lighter model's hands
+                            raise ValueError(f"rig/usage.yaml: {name}: {inst.id} ({key}) is not a muscle")
+                        if inst.id in seen:
+                            raise ValueError(f"rig/usage.yaml: {name}: {inst.id} ({key}) has two roles or entries")
+                        seen.add(inst.id)
+                        found[inst.id] = round(float(intensity), 2)
+                if found:
+                    use[role] = dict(sorted(found.items(), key=lambda item: order[item[0]]))
+            into[name] = use
+    return out
 
 
 def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=()):
@@ -100,6 +157,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
         for joint, between in sk.eases.items()
         for step, helper in enumerate(between, start=1)
     }
+    pose_use, clip_use = usage(instances, motion)
     poses = {}
     for name in motion.public:
         q, root = anchors.place_pose(m, motion, name)
@@ -110,6 +168,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
             "rotations": moved,
             **({"setup": setup} if setup else {}),
             **({"hold": hold} if hold else {}),
+            **({"use": pose_use[name]} if name in pose_use else {}),
         }
     width = catalog.PALETTE_CELLS * model.CELL_PX
     data = {
@@ -182,6 +241,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
                 "usdFile": f"clips/{clip['name']}.usdz",
                 **({"setup": clip["setup"]} if clip.get("setup") else {}),
                 **({"holds": clip["holds"]} if clip.get("holds") else {}),
+                **({"use": clip_use[clip["name"]]} if clip["name"] in clip_use else {}),
             }
             for clip, start in zip(clips, starts)
         ],
@@ -191,7 +251,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
             for name, setup in motion.setups.items()
         },
         "anchors": anchors.describe(sk, motion.anchors),
-        "stretch": {"threshold": stretch.STRETCHED},
+        "stretch": {"threshold": stretch.STRETCHED, "full": stretch.FULL},
     }
     if lite:
         data["variants"] = {"lite": _lite_variant(info, lite)}
@@ -211,6 +271,10 @@ def validate(data):
     for s in data["structures"]:
         if "mirror" in s and s["mirror"] not in ids:
             raise ValueError(f"{s['id']}: mirror {s['mirror']} does not exist")
+    for name, entry in [*data["poses"].items(), *((c["name"], c) for c in data["clips"])]:
+        named = [sid for role in entry.get("use", {}).values() for sid in role]
+        if not set(named) <= ids or len(named) != len(set(named)):
+            raise ValueError(f"{name}: `use` names unknown structures or one twice")
     _validate_variants(data, ids)
 
 

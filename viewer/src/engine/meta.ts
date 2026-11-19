@@ -60,6 +60,8 @@ export interface Clip {
   setup?: string;
   /** What keeps it in place, each from `time` (seconds) until the next (engine/holds.ts). */
   holds?: { time: number; hold: Hold }[];
+  /** Example data: the muscles it uses (rig/usage.yaml). */
+  use?: Use;
 }
 
 /** Rotations by joint name, and a translation added to the root joint's rest position. */
@@ -68,7 +70,12 @@ export interface Pose {
   rootTranslation: Vec3;
   setup?: string;
   hold?: Hold;
+  /** Example data: the muscles it uses (rig/usage.yaml). */
+  use?: Use;
 }
+
+/** Structure ids with an intensity from 0 to 1, by activation role. */
+export type Use = Partial<Record<"drives" | "assists" | "holds", Record<string, number>>>;
 
 /**
  * A place on the body: with `joint`, a point `offset` from it at rest; `region`, the surface bound mostly to these
@@ -159,8 +166,8 @@ export interface Meta {
   poses: Record<string, Pose>;
   setups: Record<string, Setup>;
   anchors: Record<string, Anchor>;
-  /** Default for "stretched": the path at least `threshold` times its rest length. */
-  stretch?: { threshold: number };
+  /** Default for "stretched": the path at least `threshold` times its rest length; at `full` its colour is full. */
+  stretch?: { threshold: number; full?: number };
 }
 
 /** Orthographic camera of a verification shot: azimuth 0 looks at the front, angles in degrees. */

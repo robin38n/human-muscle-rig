@@ -1,7 +1,16 @@
 import * as THREE from "three";
-import { ABOUT, type DebugState, type Mark, type SetupProps, formatState, poseSpec, tidyAngles } from "./debug";
+import {
+  ABOUT,
+  type DebugState,
+  type Mark,
+  type SetupProps,
+  type UseSource,
+  formatState,
+  poseSpec,
+  tidyAngles,
+} from "./debug";
 import { FLOOR, type Held, type Skin, Holds, nearPlane, toTarget, turned } from "./engine/holds";
-import type { Lang, Meta, Mode, Patch, Pose, Variant, Vec3, ViewSpec } from "./engine/meta";
+import type { Lang, Meta, Mode, Patch, Pose, Use, Variant, Vec3, ViewSpec } from "./engine/meta";
 import * as model from "./engine/model";
 import { type Pane } from "./engine/panes";
 import { createPaletteTexture, paintPalette } from "./engine/palette";
@@ -77,10 +86,14 @@ export class Viewer {
   highlight = $state.raw<ReadonlySet<number>>(new Set());
   /** Show the structures the pose stretches, in the stretched colour (engine/roles.ts). */
   stretchShown = $state(false);
-  /** Cells the pose shown stretches, while `stretchShown`. */
-  stretched = $state.raw<ReadonlySet<number>>(new Set());
-  /** Roles set through `hmr.setRoles`: structure ids by role. */
-  roles = $state.raw<Partial<Record<Role, string[]>>>({});
+  /** Cells the pose shown stretches, while `stretchShown`, each with how far beyond the threshold (0 to 1). */
+  stretched = $state.raw<ReadonlyMap<number, number>>(new Map());
+  /** Show the muscles the pose or clip uses, by role and intensity (`use` of the metadata, engine/roles.ts). */
+  useShown = $state(false);
+  /** The pose or clip whose muscles in use are shown: the one shown, or the one an own pose was taken over from. */
+  useFrom = $state.raw<UseSource | null>(null);
+  /** Roles set through `hmr.setRoles`: structure ids with their intensity, by role. */
+  roles = $state.raw<Partial<Record<Role, Record<string, number>>>>({});
   layers = $state<Record<string, boolean>>({});
   lang = $state<Lang>(startLang());
   theme = $state<look.ThemeChoice>(look.startTheme());
@@ -351,9 +364,29 @@ export class Viewer {
     this.#restretch();
   }
 
-  /** Roles of the app's movement, by structure id; a structure with several shows the first of ROLES. */
-  setRoles(roles: Partial<Record<Role, string[]>>) {
-    this.roles = Object.fromEntries(ROLES.filter((r) => roles[r]?.length).map((r) => [r, [...roles[r]!]]));
+  setUseShown(on: boolean) {
+    this.useShown = on;
+    this.#repaint();
+  }
+
+  /** The example data of `useFrom`; null where the metadata has none. */
+  get use(): Use | null {
+    const from = this.useFrom;
+    if (!from) return null;
+    const found = from.kind === "clip" ? this.meta.clips.find((c) => c.name === from.name) : this.meta.poses[from.name];
+    return found?.use ?? null;
+  }
+
+  /**
+   * Roles of the app's movement: structure ids by role, as a list (each at intensity 1) or each with its intensity
+   * from 0 to 1. A structure with several shows the first of ROLES.
+   */
+  setRoles(roles: Partial<Record<Role, string[] | Record<string, number>>>) {
+    const given = (r: Role) => {
+      const ids = roles[r] ?? [];
+      return Array.isArray(ids) ? Object.fromEntries(ids.map((id) => [id, 1])) : { ...ids };
+    };
+    this.roles = Object.fromEntries(ROLES.map((r) => [r, given(r)]).filter(([, ids]) => Object.keys(ids).length));
     this.#repaint();
   }
 
@@ -621,11 +654,13 @@ export class Viewer {
       layers: { ...this.layers },
       highlight: ids,
       stretched: this.stretchShown,
+      use: this.useShown,
       roles: this.roles,
       pose: this.pose,
       clip: this.clip ? { name: this.clip, time: this.time } : null,
       setup: this.setup,
       ...(this.angles && this.holds?.length && { hold: this.placer.describe(this.holds) }),
+      ...(this.angles && { useFrom: this.useFrom }),
       angles: tidyAngles(this.angles ?? this.#currentAngles()),
       rootTranslation: this.angles ? this.rootTranslation : model.currentPose(this.#figure).rootTranslation,
       marks: this.marks,
@@ -649,9 +684,11 @@ export class Viewer {
     }
     if (s.roles) this.setRoles(s.roles);
     if (s.stretched !== undefined) this.stretchShown = s.stretched;
+    if (s.use !== undefined) this.useShown = s.use;
     if (s.clip) this.setPose({ clip: s.clip.name, time: s.clip.time });
     else if (s.pose) this.setPose({ pose: s.pose });
     else if (s.angles) {
+      this.useFrom = s.useFrom ?? null; // the pose or clip the own pose was taken over from
       const held = s.hold ? (this.placer.targets(s.hold).filter((h) => h.target !== "pin") as Held[]) : [];
       this.holds = held.length ? held : null;
       this.#applyCustom(s.angles, s.rootTranslation ?? [0, 0, 0]);
@@ -665,6 +702,7 @@ export class Viewer {
     this.#applyLook();
     if (s.marks) this.marks = s.marks;
     this.#restretch();
+    this.#repaint();
     this.#view.state.dirty = true;
   }
 
@@ -728,6 +766,7 @@ export class Viewer {
     );
     this.#view.state.dirty = true;
     this.#restretch();
+    this.#showUse(clip ? { kind: "clip", name: clip } : this.pose ? { kind: "pose", name: this.pose } : null);
     if (this.editing) this.#takeOver(); // the Joints tab only ever shows an own pose
   }
 
@@ -856,24 +895,42 @@ export class Viewer {
     this.#view.setLook({ theme, ...this.scene });
   }
 
-  // The stretched structures of what is shown; repaints only when they change.
+  // The stretched structures of what is shown; repaints only when they change by more than a colour step.
   #restretch() {
     const cells = this.stretchShown
       ? this.stretch.stretchedCells(fromRotations(this.rig, model.currentPose(this.#figure).rotations))
-      : new Set<number>();
-    if (cells.size === this.stretched.size && [...cells].every((c) => this.stretched.has(c))) return;
+      : new Map<number, number>();
+    const same = (c: number, t: number) => Math.abs((this.stretched.get(c) ?? -1) - t) < 0.004;
+    if (cells.size === this.stretched.size && [...cells].every(([c, t]) => same(c, t))) return;
     this.stretched = cells;
     this.#repaint();
+  }
+
+  // The muscles in use of a pose or clip; repaints only when it is another one and they are shown.
+  #showUse(from: UseSource | null) {
+    if (from?.kind === this.useFrom?.kind && from?.name === this.useFrom?.name) return;
+    this.useFrom = from;
+    if (this.useShown) this.#repaint();
   }
 
   #repaint() {
     const highlight = paintedCells(this.highlight, this.mode, this.#surfaceOf);
     const cellOf = this.#cellOf;
+    const use = this.useShown ? this.use : null;
     const roles: Roles = Object.fromEntries(
       ROLES.map((role) => {
-        const cells = new Set((this.roles[role] ?? []).map((id) => cellOf.get(id)).filter((c) => c !== undefined));
-        if (role === "stretched") for (const c of this.stretched) cells.add(c);
-        return [role, paintedCells(cells, this.mode, this.#surfaceOf)]; // a covered muscle lights its cover too
+        const cells = new Map<number, number>();
+        // a covered muscle lights its cover too, at the highest intensity among those beneath it
+        const add = (cell: number | undefined, t: number) => {
+          if (cell === undefined) return;
+          for (const c of paintedCells(new Set([cell]), this.mode, this.#surfaceOf)) {
+            cells.set(c, Math.max(t, cells.get(c) ?? 0));
+          }
+        };
+        for (const [id, t] of Object.entries(this.roles[role] ?? {})) add(cellOf.get(id), t);
+        if (role === "stretched") for (const [c, t] of this.stretched) add(c, t);
+        else for (const [id, t] of Object.entries(use?.[role] ?? {})) add(cellOf.get(id), t);
+        return [role, cells];
       }),
     );
     const colored = roleColors(roles);

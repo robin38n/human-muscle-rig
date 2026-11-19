@@ -34,6 +34,10 @@ INSET = 0.9
 # supinator with the forearm turned in `stand`) and the least the known stretches need (1.050, psoas of
 # the back leg in `deep_lunge`).
 STRETCHED = 1.045
+# From this ratio on the stretched colour is at its full strength: the hamstrings of the front leg in `front_split`
+# (1.25 to 1.28) and the latissimus in `arms_overhead` reach it, the psoas of the back leg in `deep_lunge` barely
+# passes the threshold.
+FULL = 1.2
 LAYERS = ("muscles", "connective")
 NOT_SPANNING = {"larynx"}
 # Bones a structure lies on without attaching to them, which the contact test cannot tell apart: the
@@ -410,10 +414,17 @@ def stretched(by_id, threshold=STRETCHED):
     return sorted(sid for sid, ratio in by_id.items() if ratio >= threshold)
 
 
+def intensity(ratio, threshold=STRETCHED, full=FULL):
+    """How far a stretch lies beyond the threshold: 0 there, 1 from `full` on; None below the threshold."""
+    if ratio < threshold:
+        return None
+    return min((ratio - threshold) / (full - threshold), 1.0)
+
+
 def write_fixture(path, skeleton, paths, motion):
     """The stretch of every shipped pose, from the paths as the metadata lists them, for the viewer's tests."""
     poses = {}
     for name in motion.public:
         by_id = ratios(skeleton, paths, motion.local(name)[0])
         poses[name] = {sid: round(ratio, 6) for sid, ratio in sorted(by_id.items())}
-    path.write_text(json.dumps({"threshold": STRETCHED, "poses": poses}, indent=1) + "\n")
+    path.write_text(json.dumps({"threshold": STRETCHED, "full": FULL, "poses": poses}, indent=1) + "\n")

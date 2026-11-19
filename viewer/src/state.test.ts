@@ -7,7 +7,7 @@ import type { Model } from "./engine/model";
 import { panesOf } from "./engine/panes";
 import { createPaletteTexture } from "./engine/palette";
 import type { Picker } from "./engine/pick";
-import { ROLE_COLORS } from "./engine/roles";
+import { ROLE_COLORS, roleColor } from "./engine/roles";
 import type { View } from "./engine/view";
 import { Viewer } from "./state.svelte";
 
@@ -291,6 +291,68 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
       click(null);
       expect([...v.highlight]).toEqual([]);
     });
+  });
+});
+
+describe.skipIf(!meta)("muscles in use and stretched, with their intensity", () => {
+  const m = meta!;
+  const [abs, erector] = [cellOf(m, "rectus_abdominis_r"), cellOf(m, "erector_spinae_r")];
+  const plank = m.poses.plank.use!;
+
+  it("paints the muscles the pose uses at their intensity while In use is on", () => {
+    const { v, palette } = viewer(m);
+    v.selectPose("plank");
+    const plain = colour(m, palette, abs);
+    v.setUseShown(true);
+    expect(colour(m, palette, abs)).toEqual(roleColor("drives", plank.drives!.rectus_abdominis_r));
+    expect(colour(m, palette, erector)).toEqual(roleColor("holds", plank.holds!.erector_spinae_r));
+    v.selectPose("front_split"); // no data: nothing in use
+    expect(v.use).toBeNull();
+    expect(colour(m, palette, abs)).toEqual(plain);
+    v.selectPose("plank");
+    v.setUseShown(false);
+    expect(colour(m, palette, abs)).toEqual(plain);
+  });
+
+  it("keeps the data of the pose an own pose was taken over from, and records it", () => {
+    const { v, palette } = viewer(m);
+    v.selectPose("plank");
+    v.setUseShown(true);
+    v.setTab("joints"); // an own pose now
+    expect(v.pose).toBeNull();
+    expect(v.useFrom).toEqual({ kind: "pose", name: "plank" });
+    expect(colour(m, palette, abs)).toEqual(roleColor("drives", plank.drives!.rectus_abdominis_r));
+    const state = v.state();
+    expect(state.use).toBe(true);
+    expect(state.useFrom).toEqual({ kind: "pose", name: "plank" });
+
+    const other = viewer(m);
+    other.v.setState(JSON.parse(JSON.stringify(state)) as DebugState);
+    expect(other.v.useFrom).toEqual({ kind: "pose", name: "plank" });
+    expect(colour(m, other.palette, abs)).toEqual(roleColor("drives", plank.drives!.rectus_abdominis_r));
+  });
+
+  it("takes roles from the app as lists or with intensities, the muscles in use beside them", () => {
+    const { v, palette } = viewer(m);
+    v.setRoles({ holds: { rectus_abdominis_r: 0.5 } });
+    expect(colour(m, palette, abs)).toEqual(roleColor("holds", 0.5));
+    v.setRoles({ holds: ["rectus_abdominis_r"] });
+    expect(colour(m, palette, abs)).toEqual(ROLE_COLORS.holds);
+    v.selectPose("plank");
+    v.setUseShown(true); // drives comes before the app's holds
+    expect(colour(m, palette, abs)).toEqual(roleColor("drives", plank.drives!.rectus_abdominis_r));
+  });
+
+  it("paints the stretch by how far it goes beyond the threshold", () => {
+    const { v, palette } = viewer(m);
+    v.selectPose("front_split");
+    v.setStretchShown(true);
+    const hamstring = cellOf(m, "semitendinosus_r");
+    expect(v.stretched.get(hamstring)).toBe(1);
+    expect(colour(m, palette, hamstring)).toEqual(ROLE_COLORS.stretched);
+    const psoas = cellOf(m, "psoas_major_l");
+    expect(colour(m, palette, psoas)).toEqual(roleColor("stretched", v.stretched.get(psoas)));
+    expect(v.stretched.get(psoas)).toBeLessThan(0.5);
   });
 });
 

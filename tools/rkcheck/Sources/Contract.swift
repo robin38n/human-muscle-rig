@@ -17,6 +17,7 @@ struct Metadata: Decodable {
     struct Structure: Decodable {
         let id: String
         let cell: Int
+        let surface: [String]?  // the fasciae it lies under, which take its highlight or role in the normal view
     }
     /// Where `deep` structures show through the surface of the `covering` one, in the cell `cell`
     /// (docs/INTEGRATION.md "Patches").
@@ -102,9 +103,13 @@ struct Shots: Decodable {
         let highlightCells: [Int]
         let frame: Frame
         let setup: String?  // the equipment the shot shows
+        let roles: [String: [String: Double]]?  // structure ids with their intensity, by role (normal view)
     }
+    /// A role's colour at intensity 0 and at 1.
+    struct Ramp: Decodable { let light, full: [Int] }
     let size: [Int]
     let highlightColor: [Int]
+    let roleColors: [String: Ramp]
     let xrayOpacity: Float
     let shots: [Shot]
 }

@@ -15,6 +15,7 @@
   // `height`: how tall the bar is, which the model names in the comparison sit below
   let { viewer, height = $bindable(0) }: { viewer: Viewer; height?: number } = $props();
   const MODES: Mode[] = ["normal", "xray", "isolate"];
+  const ACTIVATION = ["drives", "assists", "holds"] as const;
   const lang = $derived(viewer.lang);
   // what the lighter model lacks: view modes and layers, in the comparison as well
   const lite = $derived(viewer.solidOnly);
@@ -146,16 +147,53 @@
     {/if}
   </div>
   <SceneMenu {viewer} />
-  <label class="bar-button float stretch" title={t(lang, "stretchedNote", { percent })}>
-    <span class="swatch" aria-hidden="true"></span>
-    <span class="label">{t(lang, "stretched")}</span>
-    <input
-      class="switch"
-      type="checkbox"
-      checked={viewer.stretchShown}
-      onchange={(e) => viewer.setStretchShown(e.currentTarget.checked)}
-    />
-  </label>
+  <!-- what the figure does: the muscles in use and the stretched ones, and under them how to read their colours -->
+  <div class="roles">
+    <div class="switches">
+      <label class="bar-button float use" title={t(lang, "inUseNote")}>
+        <span class="swatch" aria-hidden="true"></span>
+        <span class="label">{t(lang, "inUse")}</span>
+        <input
+          class="switch"
+          type="checkbox"
+          checked={viewer.useShown}
+          onchange={(e) => viewer.setUseShown(e.currentTarget.checked)}
+        />
+      </label>
+      <label class="bar-button float stretch" title={t(lang, "stretchedNote", { percent })}>
+        <span class="swatch" aria-hidden="true"></span>
+        <span class="label">{t(lang, "stretched")}</span>
+        <input
+          class="switch"
+          type="checkbox"
+          checked={viewer.stretchShown}
+          onchange={(e) => viewer.setStretchShown(e.currentTarget.checked)}
+        />
+      </label>
+    </div>
+    {#if viewer.useShown || viewer.stretchShown}
+      <div class="legend float" role="group" aria-label={t(lang, "legend")}>
+        {#if viewer.useShown && !viewer.use}
+          <p class="none">{t(lang, "noUse")}</p>
+        {:else if viewer.useShown}
+          {#each ACTIVATION.filter((r) => viewer.use?.[r]) as role (role)}
+            <span class="ramp {role}" aria-hidden="true"></span><span>{t(lang, role)}</span>
+          {/each}
+        {/if}
+        {#if viewer.stretchShown}
+          <span class="ramp stretched" aria-hidden="true"></span><span>{t(lang, "stretched")}</span>
+        {/if}
+        {#if (viewer.useShown && viewer.use) || viewer.stretchShown}
+          <p class="ends">
+            {t(
+              lang,
+              !viewer.stretchShown ? "lightDark" : viewer.useShown && viewer.use ? "lightDarkBoth" : "lightDarkFar",
+            )}
+          </p>
+        {/if}
+      </div>
+    {/if}
+  </div>
   <button class="bar-button float reset" title={t(lang, "resetView")} onclick={() => viewer.resetView()}>
     <RotateCcw size={16} strokeWidth={1.75} />
     <span class="label">{t(lang, "resetView")}</span>

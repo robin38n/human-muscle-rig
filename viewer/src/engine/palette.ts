@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Meta, Palette, Rgb } from "./meta";
-import { ROLES, ROLE_COLORS, type Roles } from "./roles";
+import { ROLES, type Roles, intensities, roleColor } from "./roles";
 
 /** Highlight colour; the UI accent (--accent in app.css) is the same red. */
 export const HIGHLIGHT: Rgb = [214, 48, 38];
@@ -37,7 +37,7 @@ export interface PaintOptions {
   color?: Rgb;
   /** Cells in colours of their own (engine/roles.ts), shown like highlighted ones; the highlight wins. */
   colored?: ReadonlyMap<number, Rgb>;
-  /** The cells behind `colored`, by role: a patch takes the strongest role among its structures. */
+  /** The cells behind `colored`, by role: a patch takes the strongest role among its structures, then intensity. */
   roles?: Roles;
   /** Patch cells copy their covering cell: isolate and x-ray, the veil of x-ray too. Default: with `solidOnly`. */
   copyPatches?: boolean;
@@ -56,7 +56,7 @@ function paintPatches(paints: Paint[], meta: Meta, options: PaintOptions) {
   if (!meta.patches?.length) return;
   const { highlight, color = HIGHLIGHT, colored, roles, solidOnly, copyPatches = solidOnly } = options;
   const cellOf = new Map(meta.structures.map((s) => [s.id, s.cell]));
-  const byRole = ROLES.map((role) => new Set(roles?.[role]));
+  const byRole = ROLES.map((role) => intensities(roles?.[role]));
   const shown = { alpha: 255, floor: meta.palette.shadeMin };
   for (const patch of meta.patches) {
     const cover = cellOf.get(patch.covering);
@@ -69,9 +69,11 @@ function paintPatches(paints: Paint[], meta: Meta, options: PaintOptions) {
       continue;
     }
     for (const [i, role] of ROLES.entries()) {
-      const cell = cells.find((c) => byRole[i].has(c));
-      if (cell === undefined) continue;
-      paints[patch.cell] = { ...shown, base: colored?.get(cell) ?? ROLE_COLORS[role] };
+      // the strongest role among them, at its highest intensity there
+      const found = cells.filter((c) => byRole[i].has(c));
+      if (!found.length) continue;
+      const cell = found.reduce((a, b) => (byRole[i].get(b)! > byRole[i].get(a)! ? b : a));
+      paints[patch.cell] = { ...shown, base: colored?.get(cell) ?? roleColor(role, byRole[i].get(cell)) };
       break;
     }
   }

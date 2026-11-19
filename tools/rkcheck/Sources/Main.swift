@@ -45,7 +45,8 @@ struct LiteShots: Decodable { let lite: [Shots.Shot]? }
                                cells: [0, meta.palette.cells - 1])
             }
             doubleSided = variant.doubleSided
-            shots = Shots(size: shots.size, highlightColor: shots.highlightColor, xrayOpacity: shots.xrayOpacity,
+            shots = Shots(size: shots.size, highlightColor: shots.highlightColor, roleColors: shots.roleColors,
+                          xrayOpacity: shots.xrayOpacity,
                           shots: try loadJSON(LiteShots.self, fixtures + "/shots.json").lite ?? [])
         }
         try FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)

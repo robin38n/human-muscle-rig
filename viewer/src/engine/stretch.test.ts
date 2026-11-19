@@ -11,7 +11,7 @@ const read = (file: string) => {
   return existsSync(url) ? JSON.parse(readFileSync(url, "utf8")) : null;
 };
 const meta: Meta | null = read("../../../dist/human-muscle-rig.json");
-const reference: { threshold: number; poses: Record<string, Record<string, number>> } | null = read(
+const reference: { threshold: number; full: number; poses: Record<string, Record<string, number>> } | null = read(
   "../../../build/verify/stretch.json",
 );
 
@@ -60,5 +60,21 @@ describe.skipIf(!meta || !reference)("stretch on the built model", () => {
     }
     expect(cells.has(cellOf.get("iliacus_r")!)).toBe(false);
     expect(stretch.stretchedCells(fromRotations(rig, meta!.poses.stand.rotations)).size).toBe(0);
+  });
+
+  it("gives each stretched structure how far beyond the threshold it is, as the pipeline's ratios say", () => {
+    expect(stretch.full).toBe(reference!.full);
+    const { threshold, full } = reference!;
+    const cellOf = new Map(meta!.structures.map((s) => [s.id, s.cell]));
+    for (const pose of ["front_split", "deep_lunge", "arms_overhead"]) {
+      const cells = stretch.stretchedCells(fromRotations(rig, meta!.poses[pose].rotations));
+      for (const [id, ratio] of Object.entries(reference!.poses[pose])) {
+        if (ratio < threshold + 1e-4) continue; // at the threshold the rounding of the rotations decides
+        const expected = Math.min((ratio - threshold) / (full - threshold), 1);
+        expect(cells.get(cellOf.get(id)!)!, `${pose} ${id}`).toBeCloseTo(expected, 2);
+      }
+    }
+    const split = stretch.stretchedCells(fromRotations(rig, meta!.poses.front_split.rotations));
+    expect(split.get(cellOf.get("semitendinosus_r")!)).toBe(1); // the hamstrings of the front leg: full
   });
 });

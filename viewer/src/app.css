@@ -48,6 +48,13 @@
   --accent-soft-hover: #f9e2df;
   --on-accent: #fff;
   --stretched: #2c72c2; /* the stretched colour on the figure (engine/roles.ts) */
+  /* the role colours on the figure at full intensity and at none (engine/roles.ts), for the legend */
+  --drives: #e8780a;
+  --assists: #f5b041;
+  --holds: #eae67c;
+  --use-light: #fffc87;
+  --stretched-light: #7db4fa;
+  --ramp-line: rgb(28 33 38 / 0.5); /* round a colour of the figure, which can be as light as the surface */
   --panel: 360px;
   --radius: 6px;
   --lift: 0 0 0 1px rgb(28 33 38 / 0.07), 0 1px 2px rgb(28 33 38 / 0.06), 0 4px 12px rgb(28 33 38 / 0.07);
@@ -87,6 +94,7 @@
   --accent-soft-hover: #3d1f1d;
   --lift: 0 0 0 1px rgb(255 255 255 / 0.07), 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 12px rgb(0 0 0 / 0.3);
   --shade: rgb(0 0 0 / 0.5);
+  --ramp-line: rgb(230 232 235 / 0.5);
   --tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23121416' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 6.2 2.4 2.4 4.6-5'/%3E%3C/svg%3E");
 }
 
@@ -616,6 +624,15 @@ html.bare #view {
   border-radius: var(--radius);
 }
 /* on or off: a switch, with the colour it paints the figure in */
+.toolbar .roles {
+  display: grid;
+  gap: 8px;
+}
+.toolbar .switches {
+  display: flex;
+  gap: 8px;
+}
+.toolbar .use,
 .toolbar .stretch {
   gap: 8px;
   padding-right: 10px;
@@ -627,20 +644,63 @@ html.bare #view {
 .bar-button:disabled:hover {
   background: none;
 }
-.toolbar .stretch .swatch {
+.toolbar .roles .swatch {
   width: 10px;
   height: 10px;
   border-radius: 50%;
   background: var(--stretched);
+  box-shadow: inset 0 0 0 1px var(--ramp-line);
+}
+.toolbar .use .swatch {
+  background: var(--drives);
+}
+/* under the switches while one is on, as wide as they are: each colour from none (light) to full (dark) */
+.toolbar .legend {
+  display: grid;
+  grid-template-columns: minmax(36px, 96px) auto;
+  justify-content: start;
+  align-items: center;
+  gap: 5px 8px;
+  width: 0;
+  min-width: 100%;
+  padding: 9px 12px 8px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.toolbar .legend .ramp {
+  height: 8px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--ramp-line);
+}
+.toolbar .legend .drives {
+  background: linear-gradient(to right, var(--use-light), var(--drives));
+}
+.toolbar .legend .assists {
+  background: linear-gradient(to right, var(--use-light), var(--assists));
+}
+.toolbar .legend .holds {
+  background: linear-gradient(to right, var(--use-light), var(--holds));
+}
+.toolbar .legend .stretched {
+  background: linear-gradient(to right, var(--stretched-light), var(--stretched));
+}
+.toolbar .legend .ends,
+.toolbar .legend .none {
+  grid-column: 1 / -1;
+  line-height: 1.45;
+}
+.toolbar .legend .ends {
+  margin-top: 1px;
+  color: var(--ink-3);
 }
 .toolbar .reset {
   flex: none;
   margin-left: auto;
 }
-/* Where the bar is tight it gives up, in this order: the label of Reset view, of Stretched, the chevrons and
-   labels of the menus, the names of the models (icons, with their tooltips), the room between the buttons. The
-   widths leave room for the German labels, which are longer. Below about 540px it breaks into two rows. */
-@container (max-width: 990px) {
+/* Where the bar is tight it gives up, in this order: the label of Reset view, of In use and Stretched, the chevrons
+   and labels of the menus, the names of the models (icons, with their tooltips), the room between the buttons.
+   The widths leave room for the German labels, which are longer. Below about 615px it breaks into two rows. */
+@container (max-width: 1145px) {
   .toolbar .reset {
     padding: 0 11px;
   }
@@ -648,22 +708,22 @@ html.bare #view {
     display: none;
   }
 }
-@container (max-width: 855px) {
-  .toolbar .stretch .label {
+@container (max-width: 1010px) {
+  .toolbar .roles .label {
     display: none;
   }
 }
-@container (max-width: 795px) {
+@container (max-width: 870px) {
   .toolbar .menu .lucide-chevron-down {
     display: none;
   }
 }
-@container (max-width: 755px) {
+@container (max-width: 830px) {
   .toolbar .menu .label {
     display: none;
   }
 }
-@container (max-width: 660px) {
+@container (max-width: 740px) {
   .toolbar .models .name {
     display: none;
   }
@@ -674,7 +734,7 @@ html.bare #view {
     padding: 0 9px;
   }
 }
-@container (max-width: 590px) {
+@container (max-width: 670px) {
   .toolbar {
     gap: 6px;
   }

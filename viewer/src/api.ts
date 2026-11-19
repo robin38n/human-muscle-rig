@@ -14,10 +14,15 @@ export interface Hmr {
   /** Both models side by side, in one pose and one view; off: the full model alone. */
   setCompare(on: boolean): void;
   setHighlight(cells: number[]): void;
-  /** Structure ids by role, each role in its colour (engine/roles.ts); the pose's own stretch adds to `stretched`. */
-  setRoles(roles: Partial<Record<Role, string[]>>): void;
+  /**
+   * Structure ids by role, each role in its colour (engine/roles.ts): a list, or each id with an intensity from 0 to
+   * 1. The pose's own stretch adds to `stretched`, the muscles in use of the pose or clip to the others.
+   */
+  setRoles(roles: Partial<Record<Role, string[] | Record<string, number>>>): void;
   /** Show the structures the pose stretches. */
   setStretchShown(on: boolean): void;
+  /** Show the muscles the pose or clip uses (`use` of the metadata). */
+  setUseShown(on: boolean): void;
   setLayers(flags: Record<string, boolean>): void;
   setPose(request: PoseRequest): void;
   setView(spec: ViewSpec): void;
@@ -44,6 +49,7 @@ export function createApi(viewer: Viewer): Omit<Hmr, "ready"> {
     setHighlight: (cells) => viewer.setHighlight(cells),
     setRoles: (roles) => viewer.setRoles(roles),
     setStretchShown: (on) => viewer.setStretchShown(on),
+    setUseShown: (on) => viewer.setUseShown(on),
     setLayers: (flags) => viewer.setLayers(flags),
     setPose: (request) => viewer.setPose(request),
     setView: (spec) => viewer.setView(spec),

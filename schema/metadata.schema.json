@@ -144,7 +144,8 @@
                        "holds": {"description": "What keeps the figure in place, in order of time: each hold applies from `time` (seconds, the time of a key) until the next begins. Without it every frame rests on the floor with its lowest point. The clip's root translation, and its root rotation where the holds turned the figure, already contain the result.",
                                  "type": "array", "minItems": 1,
                                  "items": {"type": "object", "additionalProperties": false, "required": ["time", "hold"],
-                                           "properties": {"time": {"type": "number", "minimum": 0}, "hold": {"$ref": "#/$defs/hold"}}}}}
+                                           "properties": {"time": {"type": "number", "minimum": 0}, "hold": {"$ref": "#/$defs/hold"}}}},
+                       "use": {"$ref": "#/$defs/use"}}
       }
     },
     "poses": {
@@ -154,7 +155,8 @@
         "properties": {"rootTranslation": {"$ref": "#/$defs/vec3"},
                        "rotations": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}},
                        "setup": {"description": "The equipment the pose is shown on: a key of `setups`.", "$ref": "#/$defs/id"},
-                       "hold": {"description": "What keeps the figure in place; `rootTranslation`, and the rotation of `root` where the hold turned the figure, already contain the result. Without it the lowest point rests on the floor.", "$ref": "#/$defs/hold"}}
+                       "hold": {"description": "What keeps the figure in place; `rootTranslation`, and the rotation of `root` where the hold turned the figure, already contain the result. Without it the lowest point rests on the floor.", "$ref": "#/$defs/hold"},
+                       "use": {"$ref": "#/$defs/use"}}
       }
     },
     "setups": {
@@ -183,9 +185,9 @@
       }
     },
     "stretch": {
-      "description": "`threshold`: the default for a structure shown as stretched, its path at least this many times its length at rest. An app may choose its own.",
+      "description": "`threshold`: the default for a structure shown as stretched, its path at least this many times its length at rest. An app may choose its own. `full`: the ratio from which the stretched colour is at its full strength; the intensity is (ratio - threshold) / (full - threshold), at most 1.",
       "type": "object", "additionalProperties": false, "required": ["threshold"],
-      "properties": {"threshold": {"type": "number", "exclusiveMinimum": 1}}
+      "properties": {"threshold": {"type": "number", "exclusiveMinimum": 1}, "full": {"type": "number", "exclusiveMinimum": 1}}
     }
   },
   "$defs": {
@@ -194,6 +196,13 @@
     "vec3": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
     "range": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
     "rgb": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3},
+    "use": {
+      "description": "Example data: the muscles the pose or clip uses, by role (drives, assists, holds), each structure id (with its side) with an intensity from 0 (barely) to 1 (at its hardest). A structure takes one role.",
+      "type": "object", "additionalProperties": false, "minProperties": 1,
+      "properties": {"drives": {"$ref": "#/$defs/intensities"}, "assists": {"$ref": "#/$defs/intensities"}, "holds": {"$ref": "#/$defs/intensities"}}
+    },
+    "intensities": {"type": "object", "minProperties": 1, "propertyNames": {"$ref": "#/$defs/id"},
+                    "additionalProperties": {"type": "number", "minimum": 0, "maximum": 1}},
     "prop": {
       "description": "A box (`size` along x, y, z) or a cylinder (along the model axis `axis`), centred at `at`.",
       "oneOf": [

@@ -74,12 +74,15 @@ export function wrapped(
 export class Stretch {
   /** Default for "stretched": the path at least this many times its rest length (`stretch.threshold`). */
   readonly threshold: number;
+  /** From this ratio on the stretched colour is full (`stretch.full`). */
+  readonly full: number;
   readonly #rig: Rig;
   readonly #paths: Path[];
 
   constructor(meta: Meta, rig: Rig) {
     this.#rig = rig;
     this.threshold = meta.stretch?.threshold ?? Infinity;
+    this.full = meta.stretch?.full ?? this.threshold;
     const index = (name: string) => rig.index.get(name)!;
     this.#paths = meta.structures
       .filter((s) => s.attachments)
@@ -109,10 +112,19 @@ export class Stretch {
     return new Map(this.#paths.map((path, i) => [path.id, lengths[i] / path.rest]));
   }
 
-  /** Palette cells of the structures that the pose lengthens to at least `threshold` times their rest length. */
-  stretchedCells(q: THREE.Quaternion[], threshold = this.threshold): Set<number> {
+  /**
+   * Palette cells of the structures that the pose lengthens to at least `threshold` times their rest length, each
+   * with how far beyond: 0 at the threshold, 1 from `full` on (`stretch.full`; without it 1 throughout).
+   */
+  stretchedCells(q: THREE.Quaternion[], threshold = this.threshold): Map<number, number> {
     const lengths = this.#lengths(q);
-    return new Set(this.#paths.filter((path, i) => lengths[i] >= threshold * path.rest).map((path) => path.cell));
+    const out = new Map<number, number>();
+    this.#paths.forEach((path, i) => {
+      const ratio = lengths[i] / path.rest;
+      if (ratio < threshold) return;
+      out.set(path.cell, this.full > threshold ? Math.min((ratio - threshold) / (this.full - threshold), 1) : 1);
+    });
+    return out;
   }
 
   #lengths(q: THREE.Quaternion[]): number[] {

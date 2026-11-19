@@ -5,6 +5,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 ## Unreleased
 
 ### Added: roles and stretch
+- Muscles in use with an intensity: example poses and clips carry `use`, the muscles they use by role, each from 0 to 1 (`rig/usage.yaml`, compiled from the literature); a role's colour runs from a light colour at intensity 0 to its own at 1, and the stretch takes the intensity of how far it goes beyond the threshold (`stretch.full`); the viewer has the switch In use beside Stretched, with a legend, and the verification shots show both in three renderers (`docs/DESIGN.md` §11).
 - Muscles and tendons as activated (`drives`, `assists`, `holds`) or `stretched`, with suggested colours; every muscle and spanning tendon lists `attachments`, a path through where it lies on bone, whose length posed over at rest is its stretch (default threshold under `stretch`), computed in the pipeline and at runtime (`viewer/src/engine/stretch.ts`); the viewer's switch Stretched shows it for any pose (`docs/DESIGN.md` §11).
 
 ### Added

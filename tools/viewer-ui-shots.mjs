@@ -25,6 +25,9 @@ const sceneOption = (page, line, second) =>
 // A button of the model switch (0 full, 1 lite, 2 compare).
 const model = (page, i) => page.locator(".toolbar .models button").nth(i);
 
+// A pose of the Poses tab by its name, in either language.
+const pose = (page, name) => page.locator(".choice").filter({ hasText: name });
+
 // Each scene continues from the one before it.
 const SCENES = [
   ["anatomy", async () => {}],
@@ -85,8 +88,21 @@ const SCENES = [
     },
   ],
   [
+    "in-use",
+    async (page) => {
+      await page.locator("#tab-poses").click();
+      await pose(page, /Deep lunge|Tiefer Ausfallschritt/).click();
+      await page.locator(".toolbar .use input").check(); // the muscles the pose uses, and the legend
+      await page.locator(".toolbar .reset").click();
+    },
+  ],
+  ["in-use-stretched", async (page) => page.locator(".toolbar .stretch input").check()], // both, and both ramps
+  ["in-use-no-data", async (page) => pose(page, /^\s*(Front split|Spagat)\s*$/).click()], // says so, the stretch stays
+  [
     "moves",
     async (page) => {
+      await page.locator(".toolbar .use input").uncheck();
+      await page.locator(".toolbar .stretch input").uncheck();
       await page.locator("#tab-moves").click();
       await page.locator(".choice").nth(2).click();
       await page.locator(".toolbar .reset").click();
@@ -173,6 +189,13 @@ const SCENES = [
       await page.locator(".choice").nth(15).click(); // a pose that stretches muscles
       await page.locator(".toolbar .stretch input").check(); // blue in both
       await page.locator(".toolbar .reset").click();
+    },
+  ],
+  [
+    "compare-in-use",
+    async (page) => {
+      await pose(page, /Deep lunge|Tiefer Ausfallschritt/).click();
+      await page.locator(".toolbar .use input").check(); // the same colours in both halves
     },
   ],
   [
