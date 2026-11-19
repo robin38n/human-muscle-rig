@@ -1,10 +1,39 @@
-# human-muscle-rig
+<p align="center">
+  <img src="docs/img/banner.jpg" alt="The figure standing, with the back muscles highlighted, in a push-up with the working muscles coloured by role, in a handstand, in a front split with the stretched muscles in blue, and in x-ray with the bones showing" width="100%">
+</p>
 
-An open, stylised, rigged 3D muscle figure with the script pipeline that builds it. It is the base for an app that shows exercises: the model and its functions are here, and the app makes its own exercises, routines and movements with them. Any muscle or muscle group can be highlighted at runtime, bones and tendons show through an x-ray mode, and the same model ships as glTF (web, Android) and USDZ (RealityKit).
+<h1 align="center">human-muscle-rig</h1>
 
-![Relaxed stance, highlighted back, deep lunge, handstand, x-ray](docs/img/figure.jpg)
+<p align="center">
+  An open, rigged 3D muscle figure for apps that show exercises,<br>
+  built entirely by script from the BodyParts3D anatomy database.
+</p>
 
-**Status: full body, not released.** 257 highlightable structures on 56 joints: muscles down to the small ones of hand and foot, bones, tendons and fasciae. Six example clips (crunch, side bend, jumping jack, a chin-up on a bar, a push-up and a freestanding handstand push-up) and 24 example poses, up to handstand, planche, the splits and holds on the knee, the back and a wall, show what the rig can do; an app poses and animates the figure itself, and the viewer keeps a pose's holds while it is adjusted. Muscles and tendons show as activated or stretched, with the stretch of any pose computed. Equipment such as the bar and the wall ships as a small GLB and USDZ of its own, which the viewer, the RealityKit check and the reference renders all draw. All exports and checks pass. Testing on a physical phone happens in the app.
+<p align="center">
+  <a href="LICENSE"><img alt="Code: MIT" src="https://img.shields.io/badge/code-MIT-3d7cc9"></a>
+  <a href="LICENSES/CC-BY-4.0.txt"><img alt="Assets: CC BY 4.0" src="https://img.shields.io/badge/assets-CC%20BY%204.0-ef9421"></a>
+  <img alt="Status: not released" src="https://img.shields.io/badge/status-not%20released-8a8f98">
+  <br>
+  <img alt="glTF 2.0" src="https://img.shields.io/badge/glTF-2.0-87c540">
+  <img alt="USDZ for RealityKit" src="https://img.shields.io/badge/USDZ-RealityKit-000000?logo=apple&logoColor=white">
+  <a href="https://www.python.org"><img alt="Python" src="https://img.shields.io/badge/Python-3776ab?logo=python&logoColor=white"></a>
+  <a href="https://www.blender.org"><img alt="Blender" src="https://img.shields.io/badge/Blender-e87d0d?logo=blender&logoColor=white"></a>
+  <a href="https://openusd.org"><img alt="OpenUSD" src="https://img.shields.io/badge/OpenUSD-1f2937"></a>
+  <a href="https://threejs.org"><img alt="three.js" src="https://img.shields.io/badge/three.js-000000?logo=threedotjs&logoColor=white"></a>
+  <a href="https://svelte.dev"><img alt="Svelte" src="https://img.shields.io/badge/Svelte-ff3e00?logo=svelte&logoColor=white"></a>
+</p>
+
+## What it is
+
+A grey, stylised écorché figure: real, separately modelled muscles, bones, tendons and fasciae, down to the small muscles of the hands and feet, on a full skeleton rig. It is the base for an app that shows exercises. The model and what it can do live here; the app builds its own exercises, routines and movements with it.
+
+- **Highlight** any muscle or muscle group at runtime by rewriting a few texels of one palette texture; no custom shaders.
+- **Activation and stretch:** show muscles and tendons as driving, assisting or holding a movement, or as stretched, each in its own colour. The stretch of any pose is computed.
+- **Pose and animate** it through a rig with joint limits, a shoulder blade that glides on the rib cage, and holds that keep hands, feet, knees or back on the floor, a wall or a bar.
+- **X-ray** shows chosen structures solid behind a translucent veil of the rest.
+- **One model, three runtimes:** GLB for the web and Android, USDZ for RealityKit, and JSON metadata with structures, groups, joints, poses and clips. Example poses and clips (push-up, handstand push-up, chin-up, splits, …) show what the rig can do.
+
+Status: the full body is built and every export and check passes; nothing is released yet.
 
 ## Run it
 
@@ -36,7 +65,7 @@ Results in `build/` made from unchanged inputs are reused: the geometry, the ski
 
 ## Use the model
 
-[docs/INTEGRATION.md](docs/INTEGRATION.md) describes the files, the palette highlighting, the recipes for three.js and RealityKit, and how an app poses the figure and makes its own clips.
+[docs/INTEGRATION.md](docs/INTEGRATION.md) describes the files, the palette highlighting, the recipes for three.js and RealityKit, and how an app poses the figure and makes its own clips. The metadata is the contract ([schema](schema/metadata.schema.json)); releases follow SemVer on it.
 
 ## How it is built
 
@@ -45,8 +74,19 @@ Results in `build/` made from unchanged inputs are reused: the geometry, the ski
 - [`pipeline/`](pipeline) turns that into the model: bones are simplified, soft tissue is partitioned on a voxel lattice and re-meshed, muscles missing from the source are generated, skin weights are solved as a field through the body, poses are baked with a few rules of their own (arms hang, the shoulder blade glides on the ribs), and GLB and USDZ are written from one model.
 - [`tools/`](tools) and [`viewer/`](viewer) hold the runtime checks and the web viewer (Svelte and three.js, built with Vite).
 
-Design and decisions: [docs/DESIGN.md](docs/DESIGN.md); the viewer's interface: [viewer/DESIGN.md](viewer/DESIGN.md). Licence verification: [docs/sources.md](docs/sources.md).
+Design and decisions: [docs/DESIGN.md](docs/DESIGN.md); the viewer's interface: [viewer/DESIGN.md](viewer/DESIGN.md); changes: [CHANGELOG.md](CHANGELOG.md).
 
-## Licence
+## Licence and attribution
 
-Code: [MIT](LICENSE). Model assets: [CC BY 4.0](LICENSES/CC-BY-4.0.txt), adapted from BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International. The credit to show in your app is in [NOTICE.md](NOTICE.md).
+Code is [MIT](LICENSE). The model assets (the generated GLB, USDZ, palette and metadata files, and the images in `docs/img`) are [CC BY 4.0](LICENSES/CC-BY-4.0.txt) and adapted from BodyParts3D. If you ship them or anything made from them, show this credit where your app lists its licences:
+
+> human-muscle-rig © 2026 Robin Neubauer, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Adapted from BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International (https://dbarchive.biosciencedbc.jp/en/bodyparts3d/).
+
+The files carry the same text in their metadata. Details, the modifications made and the licence verification record: [NOTICE.md](NOTICE.md) and [docs/sources.md](docs/sources.md).
+
+## References
+
+- **BodyParts3D**, release 4.0, Database Center for Life Science (DBCLS), distributed by the NBDC Life Science Database Archive. [doi:10.18908/lsdba.nbdc00837-000](https://doi.org/10.18908/lsdba.nbdc00837-000). The only third-party data in the model.
+- Mitsuhashi N, Fujieda K, Tamura T, Kawamoto S, Takagi T, Okubo K. *BodyParts3D: 3D structure database for anatomical concepts.* Nucleic Acids Research 37 (Database issue): D782–D785, 2009. [doi:10.1093/nar/gkn613](https://doi.org/10.1093/nar/gkn613)
+- **Terminologia Anatomica**, 2nd edition (FIPAT): the Latin names of the structures.
+- Built with [Blender](https://www.blender.org) (`bpy`), [OpenUSD](https://openusd.org) (`usd-core`), NumPy and SciPy for the pipeline; [three.js](https://threejs.org), [Svelte](https://svelte.dev) and [Vite](https://vite.dev) for the viewer; [glTF-Validator](https://github.com/KhronosGroup/glTF-Validator) and [glTF-Transform](https://gltf-transform.dev) for checks and compression.
