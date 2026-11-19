@@ -1,0 +1,84 @@
+# Show-through patches (DESIGN §13.3, §13.5): where a deep structure lies under the surface of another, the
+# covering faces take a cell of their own, so that the deep structure's highlight or role shows there.
+#
+# deep      structures shown through the coverings, highlighted or with a role.
+# depth_mm  how far below a covering face a ray along its inward normal may reach them, before any bone.
+# variants  models the entry is cut into: full, lite.
+# covering  structures whose faces carry the patch, each with its cell and, where it differs from the entry's, its
+#           own variants. Cells are append-only like the structure cells: never renumber or reuse. The right side
+#           takes cell, the left cell + 1, in the covering structure's layer range (free at the start: muscles
+#           334-383, connective 398-479).
+#
+# Order decides where two entries reach the same face: the first wins. A pair the rays find but this file does
+# not list is not drawn; patches.unlisted names it.
+
+patches:
+  - deep: [iliacus, psoas_major]
+    depth_mm: 90
+    variants: [full, lite]
+    covering:
+      - {structure: external_oblique, cell: 334}
+      - {structure: sartorius, cell: 336}
+      - {structure: rectus_femoris, cell: 338}
+  - deep: [vastus_intermedius]
+    depth_mm: 40
+    variants: [full, lite]
+    covering:
+      - {structure: rectus_femoris, cell: 340}
+      - {structure: vastus_lateralis, cell: 342}
+      - {structure: vastus_medialis, cell: 344}
+      - {structure: iliotibial_tract, cell: 398}
+  - deep: [gluteus_minimus]
+    depth_mm: 40
+    variants: [full, lite]
+    covering:
+      - {structure: gluteus_medius, cell: 346}
+      - {structure: gluteus_maximus, cell: 348, variants: [lite]}  # the full model has no such face
+      - {structure: iliotibial_tract, cell: 400}
+  - deep: [piriformis, deep_hip_rotators]
+    depth_mm: 60
+    variants: [full, lite]
+    covering:
+      - {structure: gluteus_maximus, cell: 350}
+  - deep: [adductor_brevis]
+    depth_mm: 40
+    variants: [full, lite]
+    covering:
+      - {structure: adductor_longus, cell: 352}
+      - {structure: pectineus, cell: 354}
+  - deep: [rhomboids]
+    depth_mm: 40
+    variants: [full, lite]
+    covering:
+      - {structure: trapezius_middle, cell: 356}
+      - {structure: trapezius_lower, cell: 358}
+  - deep: [supraspinatus]
+    depth_mm: 40
+    variants: [full, lite]
+    covering:
+      - {structure: trapezius_middle, cell: 360}
+      - {structure: trapezius_lower, cell: 362}
+  - deep: [pectoralis_minor]
+    depth_mm: 40
+    variants: [full, lite]
+    covering:
+      - {structure: pectoralis_major_sternocostal, cell: 364}
+      - {structure: pectoralis_major_clavicular, cell: 366}
+  - deep: [internal_oblique, transversus_abdominis]
+    depth_mm: 40
+    variants: [full, lite]
+    covering:
+      - {structure: external_oblique, cell: 368}
+  - deep: [splenius, semispinalis_capitis]
+    depth_mm: 40
+    variants: [full, lite]
+    covering:
+      - {structure: trapezius_upper, cell: 370}
+  - deep: [erector_spinae, deep_spinal_muscles]
+    depth_mm: 40
+    variants: [full, lite]
+    covering:
+      - {structure: latissimus_dorsi, cell: 372}
+      - {structure: trapezius_lower, cell: 374}
+      - {structure: trapezius_upper, cell: 376}
+      - {structure: thoracolumbar_fascia, cell: 402}

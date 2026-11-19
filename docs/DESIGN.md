@@ -366,25 +366,25 @@ Judging over the range of motion instead of the examples costs 6,370 triangles (
 ### 13.3 Catalog
 
 - **No keep, merge or drop decision.** Every structure keeps its cell wherever it lies on the surface; merging is what one surface does anyway, and a structure under others drops out by itself. The research's drop list cost triangles, here it costs nothing: the iliotibial tract, linea alba and superficial bone (shin, kneecap, collarbone, breastbone) keep their colours as on the full model.
-- **`catalog/patches.yaml`** (new, append-only like the cells): an ordered list of entries `{deep: [iliacus, psoas_major], depth_mm: 90, variants: [full, lite], covering: [{structure: sartorius, cell: 334}, ...]}`; the right side takes `cell`, the left `cell + 1`. Order decides where two entries reach the same face. A pair the pipeline finds but the file does not list is not drawn; the check names it, so it can be added with its cell. Cells are written down, never computed, so a mesh fix cannot renumber them.
+- **`catalog/patches.yaml`** (append-only like the cells): an ordered list of entries `{deep: [iliacus, psoas_major], depth_mm: 90, variants: [full, lite], covering: [{structure: external_oblique, cell: 334}, ...]}`; the right side takes `cell`, the left `cell + 1`; a covering may name its own `variants` within the entry's. Order decides where two entries reach the same face: the first wins. A pair the pipeline finds but the file does not list is not drawn; `patches.unlisted` names it, so it can be added with its cell. Cells are written down, never computed, so a mesh fix cannot renumber them.
 - **`catalog/structures.yaml`**: `hand` (485) and `foot` (487), layer `shell`, paired, with a new field `variants: [lite]` (default: both). 481 to 484 stay unused.
-- **Cell budget (the real limit):** free are 334–383 in the muscles range (50 cells, 25 pairs a side), 398–479 in the connective range (82), 489–495 in the shell range. The research's 26 deep structures found 61 pairs with at least 20 faces a side on either model (measured): 106 cells over muscles, twice what is free. So the list is curated, and muscles that lie and train together share an entry. First list, 22 pairs over muscles (44 cells) and 3 over connective tissue (6 cells):
+- **Cell budget (the real limit):** free are 334–383 in the muscles range (50 cells, 25 pairs a side), 398–479 in the connective range (82), 489–495 in the shell range. The research's 26 deep structures found 61 pairs with at least 20 faces a side on either model (measured): 106 cells over muscles, twice what is free. So the list is curated, and muscles that lie and train together share an entry. First list (built, in the file's order), 22 pairs over muscles (cells 334–377) and 3 over connective tissue (398–403); free after it: 378–383 and 404–479:
 
-| Entry (deep) | Depth | Covering |
+| Entry (deep) | Depth | Covering (right cell) |
 |---|---|---|
-| iliacus, psoas major | 90 mm | external oblique, sartorius, rectus femoris |
-| vastus intermedius | 40 mm | rectus femoris, vastus lateralis, vastus medialis, iliotibial tract |
-| gluteus minimus | 40 mm | gluteus medius, gluteus maximus, iliotibial tract |
-| piriformis, deep hip rotators | 60 mm | gluteus maximus |
-| adductor brevis | 40 mm | adductor longus, pectineus |
-| erector spinae, deep spinal muscles | 40 mm | latissimus dorsi, trapezius lower, trapezius upper, thoracolumbar fascia |
-| rhomboids | 40 mm | trapezius middle, trapezius lower |
-| supraspinatus | 40 mm | trapezius middle, trapezius lower |
-| pectoralis minor | 40 mm | pectoralis major sternocostal and clavicular |
-| internal oblique, transversus abdominis | 40 mm | external oblique |
-| splenius, semispinalis capitis | 40 mm | trapezius upper |
+| iliacus, psoas major | 90 mm | external oblique 334, sartorius 336, rectus femoris 338 |
+| vastus intermedius | 40 mm | rectus femoris 340, vastus lateralis 342, vastus medialis 344, iliotibial tract 398 |
+| gluteus minimus | 40 mm | gluteus medius 346, gluteus maximus 348 (lighter model only), iliotibial tract 400 |
+| piriformis, deep hip rotators | 60 mm | gluteus maximus 350 |
+| adductor brevis | 40 mm | adductor longus 352, pectineus 354 |
+| rhomboids | 40 mm | trapezius middle 356, trapezius lower 358 |
+| supraspinatus | 40 mm | trapezius middle 360, trapezius lower 362 |
+| pectoralis minor | 40 mm | pectoralis major sternocostal 364 and clavicular 366 |
+| internal oblique, transversus abdominis | 40 mm | external oblique 368 |
+| splenius, semispinalis capitis | 40 mm | trapezius upper 370 |
+| erector spinae, deep spinal muscles | 40 mm | latissimus dorsi 372, trapezius lower 374, trapezius upper 376, thoracolumbar fascia 402 |
 
-The depths other than the iliopsoas's are first values: at 40 mm the piriformis reached no face under the thick gluteus maximus, hence 60 mm there.
+The depths other than the iliopsoas's are first values: at 40 mm the piriformis reached no face under the thick gluteus maximus, hence 60 mm there. Order (measured): entries reach the same faces in three places, the iliopsoas and the internal oblique on the external oblique (270 faces, the iliopsoas first as decided), the erector spinae and the rhomboids on the trapezius lower (250) and the erector spinae and the splenius on the trapezius upper (110). The rhomboids and the splenius lie on the erector spinae, so it comes last and each face shows the nearer muscle. The gluteus maximus reaches the gluteus minimus on no face of the full model, also at 60 mm, so that covering is the lighter model's only.
 
 Left out: subscapularis (it lies against the ribs, so from outside it would show through the deltoid off its place), the deep forearm muscles (their groups light up through the superficial ones), coracobrachialis, scalenes and levator scapulae (on the surface anyway), quadratus lumborum (under the erector spinae), popliteus.
 
@@ -403,12 +403,34 @@ Left out: subscapularis (it lies against the ribs, so from outside it would show
 
 ### 13.5 Patches on both models
 
-| Topic | Design |
+Built in `pipeline/patches.py` (2026-11-19), not yet wired into the build (E1). Renders: `.cache/agents/2.2-P1/` (not tracked).
+
+| Topic | Design or outcome |
 |---|---|
-| Region | A covering face shows an entry's deep structures when a ray along its smoothed inward normal (averaged over its neighbours, about 1–2 cm) reaches one of them within `depth_mm`, sampled every millimetre on the lattice, before any bone. On the lighter model every face counts; on the full model the faces on the outside of the solid (within 2 mm of the lighter surface). Two rounds of a majority filter over edge neighbours remove specks and pinholes. |
-| Cut | Along mesh edges, as the cell split above: no new triangles, border vertices duplicated. Outlines are jagged at the triangle size, about 1 cm (`patch_iliopsoas_90mm.png`); cutting faces along the outline can come later. |
+| Region | A covering face shows an entry's deep structures when a ray along its smoothed inward normal (vertex normals averaged over 4 rings of neighbours, about 1–2 cm; vertices merged by position, so the lighter model's cell borders do not stop it) reaches one of them within `depth_mm`, sampled every millimetre from 2 mm on the lattice, before any bone. Two rounds of a majority filter over edge neighbours remove specks and pinholes, per entry; a face then takes the first entry in the file that reaches it and lists its structure. On the lighter model every face counts. |
+| Full model region | The faces within 2 mm of the free space around the body's solid, taken from the lattice, so the lighter surface is not needed: free voxels joined to the outside, body cavities closed. A cavity is skin interior deeper than 25 mm with no skin in sight, neither on the straight way to the nearest skin nor straight to the front, back, up, down or outward (on a 2.5 mm lattice). Depth alone, the lighter model's rule (§13.4), also closes the fat over muscles where it is thicker than 25 mm (groin, lower trapezius): 2,200 more faces seen at rest are lost, the iliopsoas's groin strip with them. A flood from outside alone counts the inner face of the trunk wall, since the cavities open to the outside at the groin and neck: 78k instead of 45k muscle and connective faces, and four times the unlisted pairs. |
+| Cut | Along mesh edges, as the cell split: no new triangles, positions unchanged; a vertex whose faces take two cells gets a copy per extra cell, sharing all but the cell and `u`; unchanged vertices keep their index and the copies follow. Full model: muscles 59,464 → 61,226 vertices, connective 4,526 → 4,854; lighter prototype 27,474 → 28,708. Outlines are jagged at the triangle size, about 1 cm; cutting faces along the outline can come later. |
 | Full model | The same list. It shows what x-ray shows, in the normal view, where the deep muscle lies under the surface; where it is seen itself it keeps its own cell. |
-| Iliopsoas (measured) | Full model: 596 faces of its own are seen; patches add 94 faces at 40 mm (the groin, on sartorius, rectus femoris and internal oblique) and 640 at 90 mm (also the lower abdominal wall, external oblique 274; the 100 on the thoracolumbar fascia from behind are a pair the list leaves out). Lighter model: 194 faces at 40 mm, 840 at 90 mm. Proposed: 90 mm, the band from the lower abdomen to the inner thigh; 40 mm shows the groin only (`patch_iliopsoas_40mm.png`). |
+| Interface | `patches.apply(model, variant)` cuts the cells into any `model.Model` whose faces carry cells, in place, and returns `[{cell, covering, deep, variants, faces}]` for every listed pair of the variant, ids with their side, faces on that variant. `patches.unlisted(model, variant)` names the pairs found but not listed, from 20 faces a side, before or after `apply`. Both take `lattice=patches.Lattice.load()`, which keeps the exterior: 3 s for it, then 1.3 s on the full model, 0.5 s on the lighter prototype. |
+| Iliopsoas (measured) | Full model: 174 faces a side, the band over the lower abdomen (external oblique 141) and a strip in the groin beside its own faces (sartorius 25, rectus femoris 8). The prototype's 640 counted pairs the list leaves out (here thoracolumbar fascia 52 a side, internal oblique 23, tensor fasciae latae 23). Lighter prototype: 244 and 251 a side, from the lower abdomen to the inner thigh. Renders `full_iliopsoas.png`, `lite_iliopsoas.png`. |
+| Unlisted (measured) | From 20 faces a side, full model: thoracolumbar fascia over the iliopsoas 52, the head over splenius and semispinalis 33–35, scalenes over the erector spinae 29, deltoid lateral over the supraspinatus 25, internal oblique and tensor fasciae latae over the iliopsoas 23 each, gracilis over the adductor brevis 23. Lighter prototype also: gluteus maximus over the erector spinae 68–75, tensor fasciae latae over the internal oblique 38–48, trapezius middle and sternocleidomastoid over the erector spinae 22–26, deltoid anterior over the pectoralis minor 24. None is drawn; the thoracolumbar fascia shows the erector spinae there instead. |
+
+Faces a side, every listed pair (full model / lighter prototype right and left; the full model's sides are mirror images):
+
+| Entry | Covering: full / lighter |
+|---|---|
+| iliacus, psoas major | external oblique 141 / 138, 140; sartorius 25 / 80, 86; rectus femoris 8 / 26, 25 |
+| vastus intermedius | rectus femoris 322 / 266, 278; vastus lateralis 391 / 160, 169; vastus medialis 27 / 40, 41; iliotibial tract 108 / 209, 212 |
+| gluteus minimus | gluteus medius 171 / 40, 44; gluteus maximus (lighter only) – / 28, 24; iliotibial tract 96 / 204, 202 |
+| piriformis, deep hip rotators | gluteus maximus 299 / 250, 218 |
+| adductor brevis | adductor longus 52 / 50, 48; pectineus 10 / 16, 16 |
+| rhomboids | trapezius middle 42 / 34, 32; trapezius lower 141 / 120, 118 |
+| supraspinatus | trapezius middle 29 / 31, 33; trapezius lower 36 / 31, 37 |
+| pectoralis minor | sternocostal 100 / 82, 81; clavicular 24 / 37, 33 |
+| internal oblique, transversus abdominis | external oblique 356 / 216, 222 |
+| splenius, semispinalis capitis | trapezius upper 126 / 96, 93 |
+| erector spinae, deep spinal muscles | latissimus dorsi 117 / 118, 130; trapezius lower 140 / 158, 168; trapezius upper 37 / 39, 40; thoracolumbar fascia 262 / 284, 289 |
+| All | 6,120 faces of 130,418 soft-tissue faces / 5,532 of 40,234 |
 
 ### 13.6 Skin weights
 

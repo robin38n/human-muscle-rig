@@ -1,0 +1,261 @@
+import pickle
+
+import numpy as np
+import pytest
+
+from pipeline import catalog, meshops, model, patches, voxel
+from pipeline.paths import BUILD
+from tests.shapes import chain_skeleton
+
+H = 0.0025
+COVER = ((-0.13, -0.03, 0.0), (-0.01, 0.13, 0.02))  # a slab, its front at z = 20 mm, tiled in 5 mm squares
+DEEP = ((-0.08, 0.03, -0.02), (-0.06, 0.07, 0.0))  # beneath it, under 4 x 8 of the squares
+DEEP_MESH = ((-0.079, 0.031, -0.019), (-0.061, 0.069, -0.001))  # its surface, apart from the slab's
+
+
+def structure(sid, cell, layer="muscles"):
+    return catalog.Structure(sid, cell, layer, "paired", "g", {"la": sid, "en": sid, "de": sid}, generate="x")
+
+
+STRUCTURES = [structure("cover", 128), structure("other", 130), structure("deep", 132), structure("deeper", 134),
+              structure("bone", 0, "bones")]  # fmt: skip
+CELL = {s.id: s.cell for s in STRUCTURES}
+
+
+def tiled_box(lo, hi, tile=0.005):
+    """Closed, outward-oriented box whose sides are tiled in squares of `tile`, two triangles each."""
+    lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+    Vs, Fs, offset = [], [], 0
+    for axis in range(3):
+        u, v = [a for a in range(3) if a != axis]
+        tu = np.linspace(lo[u], hi[u], round((hi[u] - lo[u]) / tile) + 1)
+        tv = np.linspace(lo[v], hi[v], round((hi[v] - lo[v]) / tile) + 1)
+        for side in (lo, hi):
+            P = np.zeros((len(tu), len(tv), 3))
+            P[..., axis], P[..., u], P[..., v] = side[axis], tu[:, None], tv[None, :]
+            idx = offset + np.arange(P.shape[0] * P.shape[1]).reshape(P.shape[:2])
+            a, b, c, d = idx[:-1, :-1], idx[1:, :-1], idx[1:, 1:], idx[:-1, 1:]
+            F = np.concatenate([np.stack([a, b, c], -1).reshape(-1, 3), np.stack([a, c, d], -1).reshape(-1, 3)])
+            outward = 1 if side is hi else -1
+            if np.cross(np.eye(3)[u], np.eye(3)[v])[axis] != outward:
+                F = F[:, ::-1]
+            Vs.append(P.reshape(-1, 3))
+            Fs.append(F)
+            offset += len(Vs[-1])
+    return meshops.weld(np.concatenate(Vs), np.concatenate(Fs))
+
+
+def scene(name="body"):
+    """Both sides of the slab and the deep box as one layer, and the right half of the lattice beneath them."""
+    parts = [(tiled_box(*COVER), "cover"), (tiled_box(*DEEP_MESH, tile=0.006), "deep")]
+    Vs, Fs, cells, offset = [], [], [], 0
+    for (V, F), sid in parts:
+        for left in (False, True):
+            W, G = meshops.mirror_x(V, F) if left else (V, F)
+            Vs.append(W)
+            Fs.append(G + offset)
+            cells.append(np.full(len(W), CELL[sid] + left, np.uint16))
+            offset += len(W)
+    V, F, cell = np.concatenate(Vs), np.concatenate(Fs), np.concatenate(cells)
+    n = len(V)
+    occlusion = np.full(n, 0.5, np.float32)
+    layer = model.Layer(name, V.astype(np.float32), meshops.vertex_normals(V, F).astype(np.float32),
+                        model.uv_for(cell, occlusion), np.zeros((n, 4), np.uint16),
+                        np.tile(np.float32([1, 0, 0, 0]), (n, 1)), F.astype(np.uint32), cell, occlusion)  # fmt: skip
+    instances = [model.Instance(i, s, c, side) for s in STRUCTURES for i, c, side in s.instances]
+    m = model.Model(chain_skeleton(), {name: layer}, instances)
+    grid = voxel.Grid((-56, -16, -24), (56, 72, 40), H)  # x from -0.14 to the midline
+    label = np.zeros(grid.shape, np.uint16)
+    lattice = patches.Lattice(grid, label, np.zeros(grid.shape, bool), ["cover", "other", "deep", "deeper", "bone"])
+    fill(lattice, COVER, 1)
+    fill(lattice, DEEP, 3)
+    return m, lattice
+
+
+def fill(lattice, box, value):
+    lo, hi = (np.round(np.asarray(b) / H).astype(int) - lattice.grid.lo for b in box)
+    lattice.label[lo[0] : hi[0], lo[1] : hi[1], lo[2] : hi[2]] = value
+
+
+def entry(deep, covering, depth=30, variants=("full", "lite")):
+    return patches.Entry(tuple(deep), depth, tuple(variants),
+                         tuple(patches.Covering(s, c, tuple(variants)) for s, c in covering))  # fmt: skip
+
+
+def faces_by_cell(layer):
+    cells, counts = np.unique(layer.cell[layer.F[:, 0]], return_counts=True)
+    return dict(zip(cells.tolist(), counts.tolist()))
+
+
+def test_a_slab_over_a_deep_box_shows_it_on_the_faces_above_it_and_copies_only_their_border_vertices():
+    m, lattice = scene()
+    before = m.layers["body"]
+    found = patches.apply(m, "lite", [entry(["deep"], [("cover", 334)])], lattice)
+    assert found == [
+        {"cell": 334, "covering": "cover_r", "deep": ["deep_r"], "variants": ["full", "lite"], "faces": 64},
+        {"cell": 335, "covering": "cover_l", "deep": ["deep_l"], "variants": ["full", "lite"], "faces": 64},
+    ]
+    after = m.layers["body"]
+    assert np.array_equal(after.V[after.F], before.V[before.F])  # no new triangles, nothing moved
+    old, new = before.cell[before.F[:, 0]], after.cell[after.F[:, 0]]
+    patched = new != old
+    assert set(new[patched]) == {334, 335} and set(old[patched]) == {CELL["cover"], CELL["cover"] + 1}
+    centre = after.V[after.F[patched]].mean(1)
+    assert np.allclose(centre[:, 2], 0.02)  # the front of the slab, over the deep box
+    assert ((np.abs(centre[:, 0]) > 0.06) & (np.abs(centre[:, 0]) < 0.08)).all()
+    assert ((centre[:, 1] > 0.03) & (centre[:, 1] < 0.07)).all()
+    # a 4 x 8 patch has 45 vertices, 24 on its border: those are copied, on each side
+    assert len(after.V) == len(before.V) + 48
+    assert np.array_equal(after.V[: len(before.V)], before.V)
+    assert np.array_equal(after.cell[after.F], np.repeat(new[:, None], 3, axis=1))  # a face is one cell
+    assert np.allclose(after.UV[:, 0], (after.cell + 0.5) / catalog.PALETTE_CELLS)
+    assert np.array_equal(after.UV[after.F, 1], before.UV[before.F, 1])
+    assert np.array_equal(after.weights[after.F], before.weights[before.F])
+    assert after.F.dtype == before.F.dtype and after.cell.dtype == before.cell.dtype
+
+
+def test_applying_twice_changes_nothing_more():
+    m, lattice = scene()
+    entries = [entry(["deep"], [("cover", 334)])]
+    patches.apply(m, "lite", entries, lattice)
+    first = m.layers["body"]
+    assert [p["faces"] for p in patches.apply(m, "lite", entries, lattice)] == [64, 64]
+    assert np.array_equal(m.layers["body"].F, first.F) and np.array_equal(m.layers["body"].cell, first.cell)
+
+
+def test_bone_between_them_blocks_the_patch_and_too_little_depth_does_not_reach():
+    m, lattice = scene()
+    assert [p["faces"] for p in patches.apply(m, "lite", [entry(["deep"], [("cover", 334)], depth=15)], lattice)] == [
+        0, 0]  # fmt: skip
+    m, lattice = scene()
+    fill(lattice, ((-0.08, 0.03, -0.0025), (-0.06, 0.07, 0.0)), 5)
+    assert [p["faces"] for p in patches.apply(m, "lite", [entry(["deep"], [("cover", 334)])], lattice)] == [0, 0]
+
+
+def test_the_full_model_counts_only_faces_on_the_outside_of_the_solid():
+    m, lattice = scene("muscles")
+    fill(lattice, ((-0.13, -0.03, 0.02), (-0.01, 0.13, 0.025)), 2)  # 5 mm of other tissue over the slab
+    entries = [entry(["deep"], [("cover", 334)])]
+    assert [p["faces"] for p in patches.apply(m, "full", entries, lattice)] == [0, 0]
+    m, lattice = scene("muscles")
+    assert [p["faces"] for p in patches.apply(m, "full", entries, lattice)] == [64, 64]
+
+
+def test_the_first_entry_wins_where_two_reach_the_same_face():
+    m, lattice = scene()
+    fill(lattice, ((-0.08, 0.03, -0.04), (-0.06, 0.07, -0.02)), 4)
+    found = patches.apply(m, "lite", [entry(["deeper"], [("cover", 334)], depth=45),
+                                       entry(["deep"], [("cover", 336)], depth=45)], lattice)  # fmt: skip
+    assert [(p["cell"], p["faces"]) for p in found] == [(334, 64), (335, 64), (336, 0), (337, 0)]
+
+
+def test_a_pair_the_list_leaves_out_is_named_and_not_drawn():
+    m, lattice = scene()
+    entries = [entry(["deep"], [("other", 334)])]
+    assert patches.unlisted(m, "lite", entries, lattice, min_faces=10) == [
+        {"covering": "cover_r", "deep": ["deep_r"], "faces": 64},
+        {"covering": "cover_l", "deep": ["deep_l"], "faces": 64},
+    ]
+    assert patches.unlisted(m, "lite", entries, lattice, min_faces=65) == []
+    cells = m.layers["body"].cell.copy()
+    assert [p["faces"] for p in patches.apply(m, "lite", entries, lattice)] == [0, 0]
+    assert np.array_equal(m.layers["body"].cell, cells)
+
+
+def test_an_entry_or_covering_of_another_variant_is_not_cut():
+    m, lattice = scene()
+    assert patches.apply(m, "full", [entry(["deep"], [("cover", 334)], variants=["lite"])], lattice) == []
+    e = patches.Entry(("deep",), 30, ("full", "lite"), (patches.Covering("cover", 334, ("lite",)),))
+    assert patches.apply(m, "full", [e], lattice) == []
+    assert [p["faces"] for p in patches.apply(m, "lite", [e], lattice)] == [64, 64]
+
+
+# ---------------------------------------------------------------- the list
+
+
+def test_the_shipped_list_is_valid_its_cells_in_their_layers_ranges_and_free():
+    structures = catalog.load()
+    entries = patches.load()
+    layer = {s.id: s.layer for s in structures}
+    used = {cell for s in structures for _, cell, _ in s.instances}
+    cells = [c.cell + k for e in entries for c in e.covering for k in (0, 1)]
+    assert len(cells) == len(set(cells)) and not set(cells) & used
+    for e in entries:
+        for c in e.covering:
+            lo, hi = catalog.CELL_RANGES[layer[c.structure]]
+            assert lo <= c.cell and c.cell + 1 < hi  # right and left in the covering structure's range
+    assert entries[0].deep == ("iliacus", "psoas_major") and entries[0].depth_mm == 90
+
+
+LIST = """
+patches:
+  - deep: [deep]
+    depth_mm: 40
+    variants: [full, lite]
+    covering:
+      - {{structure: cover, cell: {cell}}}
+"""
+
+
+@pytest.mark.parametrize(
+    "cell, message",
+    [(128, "already used by cover_r"), (129, "already used by cover_l"), (383, "outside its layer's range"),
+     (10, "outside its layer's range")],
+)  # fmt: skip
+def test_a_patch_cell_must_be_free_and_both_sides_in_the_range(tmp_path, cell, message):
+    path = tmp_path / "patches.yaml"
+    path.write_text(LIST.format(cell=cell))
+    with pytest.raises(ValueError, match=message):
+        patches.load(path, STRUCTURES)
+
+
+@pytest.mark.parametrize(
+    "text, message",
+    [("structure: bone", "no soft-tissue structure"), ("structure: deep", "among the deep ones"),
+     ("variants: [lite, phone]", "among the entry's"), ("colour: red", "unknown keys")],
+)  # fmt: skip
+def test_a_covering_must_be_soft_tissue_not_deep_itself_and_well_formed(tmp_path, text, message):
+    path = tmp_path / "patches.yaml"
+    key = text.split(":")[0]
+    body = LIST.format(cell=334)
+    body = body.replace("structure: cover", text) if key == "structure" else body.replace("334}", f"334, {text}}}")
+    path.write_text(body)
+    with pytest.raises(ValueError, match=message):
+        patches.load(path, STRUCTURES)
+
+
+def test_two_coverings_cannot_share_a_cell(tmp_path):
+    path = tmp_path / "patches.yaml"
+    path.write_text(LIST.format(cell=334) + "      - {structure: other, cell: 335}\n")
+    with pytest.raises(ValueError, match="already used by patch deep on cover"):
+        patches.load(path, STRUCTURES)
+
+
+# ---------------------------------------------------------------- the full model
+
+built = pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
+
+
+@built
+def test_on_the_full_model_every_listed_pair_is_found_and_every_other_face_keeps_its_cell():
+    m = pickle.loads((BUILD / "model.pkl").read_bytes())
+    before = dict(m.layers)
+    entries = patches.load()
+    found = patches.apply(m, "full", entries)
+    cell_of = {i.id: i.cell for i in m.instances}
+    owner = {}
+    for e in entries:
+        for c in e.covering:
+            owner[c.cell], owner[c.cell + 1] = cell_of[f"{c.structure}_r"], cell_of[f"{c.structure}_l"]
+    for name, layer in m.layers.items():
+        old = before[name]
+        assert np.array_equal(layer.V[layer.F], old.V[old.F])
+        was, now = old.cell[old.F[:, 0]], layer.cell[layer.F[:, 0]]
+        moved = was != now
+        assert all(owner[c] == w for c, w in zip(now[moved].tolist(), was[moved].tolist()))
+        # one copy per extra cell a vertex's faces take, nothing more
+        pairs = np.unique(np.c_[old.F.ravel(), np.repeat(now, 3)], axis=0)
+        assert len(layer.V) - len(old.V) == len(pairs) - len(np.unique(pairs[:, 0]))
+    assert len(found) == 2 * sum(1 for e in entries for c in e.covering if "full" in c.variants)
+    for right, left in zip(found[::2], found[1::2]):
+        assert right["faces"] > 0 and left["faces"] == right["faces"], right  # the left mirrors the right
