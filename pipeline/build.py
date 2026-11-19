@@ -12,8 +12,9 @@ from .paths import DIST, ROOT
 NAME = "human-muscle-rig"
 COPYRIGHT = "© 2026 Robin Neubauer"
 ATTRIBUTION = (
-    "human-muscle-rig © 2026 Robin Neubauer, licensed under CC BY 4.0. Adapted from BodyParts3D, "
-    "© The Database Center for Life Science licensed under CC Attribution 4.0 International."
+    "human-muscle-rig © 2026 Robin Neubauer, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). "
+    "Adapted from BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 "
+    "International (https://dbarchive.biosciencedbc.jp/en/bodyparts3d/)."
 )
 
 

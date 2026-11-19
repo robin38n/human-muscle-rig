@@ -67,3 +67,6 @@ After the owner's look at the handstand (2026-11-19):
 
 After the owner's look at the deep hip bends (2026-11-19):
 - Tensor fasciae latae no longer stands out behind the hip in the front split, deep lunge, half kneel and wall sit: its origin stays on the pelvis and the belly is handed to the thigh along its length (`along` in the catalog), so it shortens in front of the hip. The props check now measures every vertex; it saw the muscle 9.2 mm into the wall of the wall sit.
+
+Attribution (2026-11-19):
+- The credit in the metadata, the GLB and the USDZ links the CC BY 4.0 licence and the BodyParts3D archive, so a file passed on alone still carries the full attribution; NOTICE.md gives the same text and the database DOI.
