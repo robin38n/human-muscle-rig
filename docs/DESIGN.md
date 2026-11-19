@@ -443,11 +443,6 @@ Left out: subscapularis (it lies against the ribs, so from outside it would show
 
 Between the wave-1 packages: `lite.build()` returns a `model.Model` with one layer `body` and its instances with their face counts; `patches.apply(model, variant)` cuts the patches and returns them with their faces per variant; `metadata.build` takes both. Each package works against stubs of the others until E1 joins them.
 
-### 13.9 For the owner
+### 13.9 Decided (2026-11-19)
 
-- The recipe: one closed surface instead of culled meshes with a core (§13.1); the creases between touching muscles become drawn lines, as on the full model.
-- Double-sided drawing of the lighter model, which turns creases in deep bends into folds instead of holes, and deformation limits of its own (§13.6).
-- The depth of the iliopsoas patch: 90 mm (groin and lower abdomen) or 40 mm (groin only).
-- The first patch list within the 50 free muscle cells (§13.3), and whether superficial bone keeps its bone colour on the lighter model.
-- Hands and feet as smooth forms like the head (the full model's are bone and tendon).
-- Patches change which faces carry a covering muscle's cell on the full model too: an app that highlights must adopt the patch rule with this release (§13.2).
+By the owner: one closed surface (§13.1); the lighter model drawn double-sided, with deformation limits of its own set from its first build (§13.6); the iliopsoas patch at 90 mm; superficial bone keeps its bone colour on the lighter model. Taken as proposed: the first patch list (§13.3), hands and feet as smooth forms with separate fingers, and apps that highlight adopting the patch rule with this release (§13.2).
