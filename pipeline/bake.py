@@ -186,8 +186,8 @@ def run(path, out=None, blender=False, log=print):
             "clips": [baked_clip(sk, clip) for clip in release.clips],
             "setups": resolved["setups"],
         }
-    except ValueError as problem:
-        raise SystemExit(str(problem)) from None
+    except (ValueError, KeyError, OSError) as problem:  # a file that cannot be meant: say why, without a traceback
+        raise SystemExit(problem.args[0] if isinstance(problem, KeyError) else str(problem)) from None
     out.mkdir(parents=True, exist_ok=True)
     (out / "baked.json").write_text(examples.dumps(baked), encoding="utf-8")
     (out / "motion.json").write_text(examples.dumps(resolved), encoding="utf-8")

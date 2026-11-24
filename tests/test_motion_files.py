@@ -51,6 +51,13 @@ def test_a_file_outside_the_format_is_refused_with_its_name(tmp_path, text, wher
         pose.load(path, strict=True)
 
 
+def test_an_unknown_joint_is_named_with_its_pose(tmp_path):
+    path = tmp_path / "mine.json"
+    path.write_text('{"poses": {"typo": {"j7": {"flexion": 10}}}}')
+    with pytest.raises(ValueError, match="pose typo: no joint or chain called 'j7'"):
+        pose.Motion(chain_skeleton(), path).local("typo")
+
+
 def test_a_later_path_replaces_a_name(tmp_path):
     (tmp_path / "base.yaml").write_text(
         "poses:\n  bent: {j1: {flexion: 40}}\n  deeper: {base: bent, j2: {flexion: 10}}\n"

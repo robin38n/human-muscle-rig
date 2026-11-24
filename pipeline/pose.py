@@ -244,7 +244,10 @@ class Motion:
         for target, rotations in spec.items():
             if target in NOT_ANGLES:
                 continue
-            joints = sk.joints(target)
+            try:
+                joints = sk.joints(target)
+            except KeyError as problem:
+                raise ValueError(f"{label}: {problem.args[0]}") from None
             for name, value in rotations.items():
                 values = [value] * len(joints) if np.isscalar(value) else value
                 if len(values) != len(joints):
