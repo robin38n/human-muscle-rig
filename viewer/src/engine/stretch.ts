@@ -63,7 +63,7 @@ export function wrapped(
   const straight = p.distanceTo(q);
   const a = p.distanceTo(c);
   const b = q.distanceTo(c);
-  if (Math.min(a, b) < radius * (1 - 1e-9)) return straight;
+  radius = Math.min(radius, a, b); // a point nearer to c than the sphere shrinks it: no jump to the straight length
   const { angle, long } = roundSide(p, q, c, side);
   if (angle <= restAngle || (!long && clearance(p, q, c) >= radius)) return straight;
   const arc = angle - Math.acos(Math.min(radius / a, 1)) - Math.acos(Math.min(radius / b, 1));

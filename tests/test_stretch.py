@@ -30,6 +30,19 @@ def test_a_bend_away_from_the_path_wraps_it_round_the_joint_and_a_bend_towards_i
     assert stretch.wrapped(p, q2, c, r, side, rest) == pytest.approx(np.linalg.norm(q2 - p))
 
 
+def test_a_point_nearer_to_the_joint_than_the_sphere_shrinks_it_and_the_length_does_not_jump():
+    c, side, r = np.zeros(3), np.array([0.0, 0.0, 1.0]), 0.02
+    p = np.array([0.0, 0.2, 0.0])
+    beyond = np.array([0.0, np.cos(np.radians(200)), np.sin(np.radians(200))])  # 200 degrees round the front from p
+
+    def length(distance):
+        return stretch.wrapped(p, beyond * distance, c, r, side, np.pi / 2)
+
+    outside, inside = length(r * (1 + 1e-7)), length(r * (1 - 1e-7))
+    assert inside == pytest.approx(outside, abs=1e-6) and outside > np.linalg.norm(beyond * r - p) + 0.01
+    assert length(r / 2) > np.linalg.norm(beyond * r / 2 - p)  # still round the joint, not straight
+
+
 def test_crossed_joints_are_those_the_path_turns_about():
     parents = [-1, 0, 1, 1, 3]  # 0 - 1 - 2, and 1 - 3 - 4
     assert stretch.crossed(parents, 2, 4) == [2, 3, 4]

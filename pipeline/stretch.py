@@ -373,11 +373,11 @@ def listed(skeleton, structures):
 
 def wrapped(p, q, c, radius, side, rest_angle):
     """Length from p to q round a sphere at c on `side` of it, once the bend has opened on that side beyond
-    `rest_angle`; straight on the inside of a bend and where the segment clears the sphere on that side."""
+    `rest_angle`; straight on the inside of a bend and where the segment clears the sphere on that side. A point
+    nearer to c than `radius` shrinks the sphere to itself, so the length does not jump to the straight one."""
     straight = float(np.linalg.norm(q - p))
     a, b = float(np.linalg.norm(p - c)), float(np.linalg.norm(q - c))
-    if min(a, b) < radius * (1 - 1e-9):
-        return straight
+    radius = min(radius, a, b)
     angle, long = _round_side(p, q, c, side)
     if angle <= rest_angle or (not long and np.linalg.norm(_closest(c, p, q) - c) >= radius):
         return straight

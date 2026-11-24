@@ -92,5 +92,6 @@ After the owner's second look at the lighter model's feet (2026-11-24):
 - The lighter model's feet hint at the toes: five toes where the bones lie, a shallow groove between two of them, a scalloped front and a flat sole; the round front without toes looked like a shoe. Hands and feet take 5,000 of the model's triangles instead of 4,400; the total is unchanged.
 
 ### Fixed
+- The stretch no longer jumps where a point of a path comes nearer to a joint than the sphere it wraps round: the sphere shrinks to that point instead of the path going straight. Brachioradialis in `handstand`, `plank` and `glute_bridge` measures 1.038 instead of 1.033. The runtime (`viewer/src/engine/stretch.ts`) and the rule in `docs/INTEGRATION.md` follow.
 - The grip on the bar: the fingers lie side by side round it instead of winding along it or floating beside the hand, each closed against the bar at its own joints, and the thumb closes round its underside instead of standing up beside the index finger.
 - Through the chin-up the hands keep their place on the bar and only turn about it; halfway up they slid 5 cm outward and the little fingers went 8 mm into the bar.

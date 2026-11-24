@@ -375,8 +375,9 @@ segment  = |point - previous point|, plus for each of the point's wraps:
   side   = R[parent of wrap.joint] * slerp(identity, q[wrap.joint], 0.5) * wrap.side
   angle  = angle between previous point and point, seen from c and measured round side
            (2π minus it where the short way lies opposite side: the long way round)
-  if angle > wrap.angle and (the long way round or the segment passes c closer than wrap.radius):
-           add the length round a sphere of wrap.radius at c on that side, minus the straight length
+  radius = the smallest of wrap.radius and the distances of the two points from c
+  if angle > wrap.angle and (the long way round or the segment passes c closer than radius):
+           add the length round a sphere of that radius at c on that side, minus the straight length
 length   = sum of the segments; the rest length is the same with every rotation the identity
 ```
 
