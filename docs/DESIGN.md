@@ -515,39 +515,46 @@ What follows for the open work:
 
 ### Open work, in order
 
+Numbers stay as first given, so that notes elsewhere keep pointing at the same item; what is done is listed below the table.
+
 | # | Work | Today | Size |
 |---|---|---|---|
 | | **Posing by parameters** | | |
-| 1 | The pipeline bakes, checks and renders a pose or clip file from outside the repo, on both models, with the checks of the examples (deformation, limits, anchors and props, see-through), without adding it to the model. | `pose.Motion` takes a path; the command line and `build` read only `rig/motion/`. | small |
-| 2 | One documented format for poses and clips: named angles, chains, `hold` and `setup`; a clip as timed keys, `pass` included; a JSON Schema beside the metadata's. The examples ship in it as well, their angles and keys beside the baked rotations, so each is a template. A minor version of the contract. | The format is the YAML of `rig/motion/`, described in comments there. The metadata holds baked rotations. The viewer copies angles to the clipboard. | medium; the owner's go |
-| 3 | The viewer opens and saves pose files, and sets holds in the Joints tab. | Clipboard only; an own pose keeps the holds it started with (§10). | medium |
-| 4 | Reference data for ports of the pose rules in the release: angles and holds in, joint rotations and root placement out, as `rig.ts` and `holds.ts` are held to the pipeline today. | The fixtures stay in `build/verify/`. | small |
-| 5 | Arms that hang by gravity and keys with `pass` in the reference runtime, or stated as authoring-only in INTEGRATION. | Pipeline only. | small |
+| 3 | The viewer opens and saves motion files (§15), and sets holds in the Joints tab. | Clipboard only; an own pose keeps the holds it started with (§10). | medium |
+| 4 | Reference data for ports of the pose rules in the release: angles and holds in, joint rotations and root placement out, as `rig.ts` and `holds.ts` are held to the pipeline today. | The fixtures stay in `build/verify/` (`holds.json`, and `motion.json` since §15). | small |
+| 5 | A sampler of clip keys in the reference runtime, `pass` included, so that the viewer and a port play a clip from its keys. | The pipeline samples (`Motion.sample`); INTEGRATION says so, and that `hang` is the pipeline's alone (§15). | small |
+| 17 | `pipeline motion` checks the stretch of a user's file as well; `verify.check_anchors` takes poses and clips instead of reading `dist/`, which removes its copy in `bake.py` (§15). | The command runs ten checks without the stretch. | small |
 | | **The surface over the range** | | |
-| 6 | Measure the pose space: combined rotations per limb within `easy` and within `limit`, on both models, against the limits for poses. The result is a map of where the surface fails, which orders 8. | Every rotation at its limit is checked for deformation round its joint (`limits hold`). The 46 combined sweeps of §13.1 are measured for see-through and seen cells, not for deformation. | medium |
+| 6 | Measure the pose space: combined rotations per limb within `easy` and within `limit`, on both models, against the limits for poses. The result is a map of where the surface fails, which orders 8. | Every rotation at its limit is checked for deformation round its joint (`limits hold`). The 46 combined sweeps of §13.1 are measured for see-through, seen cells and the stretch, not for deformation. A first file through `pipeline motion`, a squat with the hips at 105° and the knees at 120°, is within every joint's limit and fails the limits for clips: 1.01 % flipped (0.8 %), 2.37 % of the facing points crossing (2 %), on the lighter model 1.62 % flipped (1.2 %). | medium |
 | 7 | The known limits in INTEGRATION, from 6; combined limits in the metadata if a posing interface can use them. | The bounds are spread over §9, §10 and §12. | small |
 | 8 | Fixes in the order 6 gives. Known candidates: elbows bent past 120° with the arms overhead (§9, the swing and twist split), folds behind the knee and in the armpit, ribs under the shoulder blade (§9), pronator teres at a neutral grip with the elbow bent (§10), the gap between thumb and palm on a bar, toes tucked under a kneeling leg (§12). | Parked. | hard, one at a time |
-| 9 | A check of the stretch in `verify.py`: it is computed for any pose a user sets (§11). | Unit tests only. | small |
+| 18 | A continuous rule for the side a path wraps round its joint. | The wrap flips to the long way at once, at hinges as at twisted ball joints, and the stretch jumps: 30 times in the frames of the shipped clips, up to 18.6 % (the wrist flexor in `handstand_push_up`; in `push_up` it shows as stretched only at the top), 162 times in the range sweeps, up to 56 %. Counted and named by the check "stretch", not judged (§11). | medium; the owner's call: it changes the ratios of most bent poses, and the runtime with them |
 | | **Two models** | | |
-| 10 | Contact sheets with the lighter model's shots. | Full model only (`pipeline/contact.py`). | small |
-| 11 | A check that the role colours show in the shots. | None. | small |
 | 12 | Patch outlines, jagged at about 1 cm; the unlisted pairs (§13.5). | As measured. | medium; the pairs are the owner's call |
-| 13 | Viewer: entering Compare fits the camera to both figures. | Wide poses are cut until Reset view. | small |
 | | **Open source** | | |
-| 14 | README and INTEGRATION lead with posing by parameters: from the Joints tab to a pose file to three.js and RealityKit. After 1 to 3. | They lead with apps that show exercises. | small |
+| 14 | README and INTEGRATION lead with posing by parameters: from the Joints tab to a motion file to three.js and RealityKit. After 3. | They lead with apps that show exercises; motion files and `pipeline motion` are described (§15). | small |
 | 15 | Release: repository, hosted viewer (then phone viewports), package names (§1). | Waits for the owner. | |
 | 16 | The Android recipe run once. | Written from the documentation (INTEGRATION). | small, optional |
+
+### Done
+
+2026-11-24, verified together on `main` (`pipeline all --blender` with 38 checks, pytest, ruff, `pnpm check`, the viewer's tests):
+
+- 1 and 2: poses and clips as data (§15): the motion-file format with its schema, the examples as `motion.json` in the release, and `pipeline motion` for files from outside the repo.
+- 9 and 11: the checks "stretch" and "roles visible" (§11), and with them a fix of the stretch where a path's point comes nearer to a joint than the sphere it wraps round.
+- 10: the contact sheets show the lighter model's shots.
+- 13: entering Compare backs the camera off for a figure that was whole in view and keeps a close-up (viewer/DESIGN.md).
 
 ### Not pursued
 
 - More example poses, clips and props from a catalogue of movements, the next step named before. Which movements an app shows is the app's.
 - Data per exercise: usage intensities by difficulty and the like. `rig/usage.yaml` stays example data for the roles.
-- `hop` and `lift` together with holds, and clips that travel (§10), unless the clip format of 2 needs them.
+- `hop` and `lift` together with holds, and clips that travel (§10), unless a user's motion files turn out to need them (§15, Open).
 
 ### For the owner
 
-- The go for 2: it adds to the contract.
 - Whether the rule that poses adjusted by hand may do odd things (CLAUDE.md) still stands, now that such poses are the use. Proposed: a pose within the limits is clean wherever 6 measures it clean, the rest is documented by 7, and single odd results of dragging get no effort.
+- The side a path wraps round (18): keep the flips as a named limit, or change the rule and with it most stretch ratios.
 - The unlisted patch pairs (12), and the look of the tensor fasciae latae in front of the hip (§9).
 - Whether the reference runtime (`viewer/src/engine/`) ships as a package of its own.
 - Publishing (15).
