@@ -119,6 +119,14 @@ def check_anchors(m, motion, poses, clips, shown=None):
     return not problems, "; ".join(problems + [detail])
 
 
+def check_stance(m, motion, poses, clips, shown=None):
+    """verify.stance on these poses ({name: (rotations, root translation)}) and sampled clips: feet held flat on the
+    floor stay flat and in place with the knees over them, feet standing unheld do not slide."""
+    placed = [(f"pose {name}", q, root, anchors.pose_hold(motion, name)[1]) for name, (q, root) in poses.items()]
+    baked = [(c["name"], c["rotations"], c["root_translation"], c["holds"]) for c in clips]
+    return verify.stance_detail(*verify.stance(m, motion.anchors, placed, baked, shown))
+
+
 def rays_from_outside(models, frames):
     """{variant: {frame: (rays met from behind, rays)}}: rays.measured, without its store in build/verify/."""
     sk = next(iter(models.values())).skeleton
@@ -222,9 +230,11 @@ def run(path, out=None, blender=False, log=print):
         ("structures stay apart", lambda: verify.check_contacts(rigged, clips, motion)),
         ("limbs out of the trunk", lambda: verify.check_limbs(rigged, clips, motion)),
         ("anchors and props", lambda: check_anchors(rigged, motion, placed, clips)),
+        ("stance", lambda: check_stance(rigged, motion, placed, clips)),
         ("see-through", lambda: see_through("full")),
         ("deformation, lite", lambda: verify.check_deformation(light, clips, motion, verify.LITE_LIMITS)),
         ("anchors and props, lite", lambda: check_anchors(rigged, motion, placed, clips, light)),
+        ("stance, lite", lambda: check_stance(rigged, motion, placed, clips, light)),
         ("see-through, lite", lambda: see_through("lite")),
         ("lite follows the full", lambda: verify.check_follows(rigged, light, clips, motion)),
     ]

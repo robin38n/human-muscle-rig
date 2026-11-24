@@ -757,9 +757,8 @@ def reach(skeleton, layers, local_q, root, legs, ranges):
     it was when the hold began. Each angle stays within its limit, the shin's rotation within that share of its
     limit that the knee's flexion is of KNEE_LOCK (none at a straight knee), and the knee does not straighten
     past 0 or the frame's own flexion if that is less (near straight both ways would shorten the leg). Steps: the
-    least-squares step that
-    meets the targets to first order, plus the way towards the frame's own angles that leaves them met; an angle
-    the step would take past its bound stays at the bound and the rest step again.
+    least-squares step that meets the targets to first order, plus the way towards the frame's own angles that
+    leaves them met; an angle the step would take past its bound stays at the bound and the rest step again.
     """
     q = np.array(local_q, float)
     for leg in legs:

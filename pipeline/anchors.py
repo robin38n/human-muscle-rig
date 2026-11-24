@@ -349,8 +349,10 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None):
     where it was at that first frame: where the hold before had put it or, in the first hold, where the other
     targets put it (the floor, if there are none). In directions that the holds leave free, each frame keeps the
     turn and translation of the frame before. The legs that reach are bent to their held feet in every frame
-    (`pose.reach`, within `ranges`), a sole held on points keeping its turn of the hold's first frame. Without a
-    timeline every frame is set on the floor by itself, `lift[f]` metres above it.
+    (`pose.reach`, within `ranges`), a sole held on points keeping its turn of the hold's first frame; their heel
+    and ball, held on a plane or a line, are pinned on it where they are in that frame, so that they do not slide
+    and the root follows them. Without a timeline every frame is set on the floor by itself, `lift[f]` metres
+    above it.
     """
     if not timeline:
         return rotations, np.array([pose.placement(skeleton, layers, q, h)[1] for q, h in zip(rotations, lift)])
@@ -363,13 +365,17 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None):
             before = fixed if f else [(anchor, target) for anchor, target in hold.items() if target is not PIN]
             was, root = pose.placement(skeleton, layers, q, held=before, near=near, turn=turn)
             placed = pose.turned(q, was)
+            if not f:  # the first hold: its feet come down as the legs that reach put them on its targets
+                bent = legs(skeleton, reach, before, pose.world_matrices(skeleton, placed, root))
             if bent:  # the legs reach as in the hold before, so that its feet are where the pins take them
                 placed = pose.reach(skeleton, layers, placed, root, bent, ranges)
             world = pose.world_matrices(skeleton, placed, root)
+            names = {f"{part}{skeleton.names[j][-2:]}" for j in reach for part in ("heel", "ball")}
+            feet = {a for a, t in hold.items() if a.name in names and (t is PIN or t.kind != "point")}
             pins = {
                 anchor: pins.get(anchor) or props.Target("point", anchor.at(skeleton, layers, world))
                 for anchor, target in hold.items()
-                if target is PIN
+                if target is PIN or anchor in feet
             }
             fixed = [(anchor, pins.get(anchor, target)) for anchor, target in hold.items()]
             bent = legs(skeleton, reach, fixed, world)

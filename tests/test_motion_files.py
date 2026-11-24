@@ -276,7 +276,13 @@ def passing(tmp_path_factory):
 def test_a_new_pose_within_the_limits_passes(passing):
     results, out = passing
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
-    assert {r["name"] for r in results} >= {"range of motion", "deformation, lite", "see-through", "anchors and props"}
+    assert {r["name"] for r in results} >= {
+        "range of motion",
+        "deformation, lite",
+        "see-through",
+        "anchors and props",
+        "stance",
+    }
     baked = json.loads((out / "baked.json").read_text())
     schema = json.loads((ROOT / "schema" / "metadata.schema.json").read_text())
     for entry in baked["poses"].values():  # in the metadata's form of a pose

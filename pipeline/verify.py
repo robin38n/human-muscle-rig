@@ -60,6 +60,17 @@ BENT = {"shin": {"rotation": ("flexion", 90)}}
 # or the floor (`sunk`), deeper where it is held, because soft tissue gives way (`pressed`); a looping clip
 # ends this near to where it began (`loop`)
 HOLD_LIMITS = {"miss": 0.005, "gap": 0.005, "sunk": 0.008, "pressed": 0.015, "loop": 0.001}
+# the stance (DESIGN §17), metres and degrees. A foot is held flat on the floor where its heel and ball are held, each
+# on the floor or by a pin that lies within `off` of it. Then heel and ball stay within `off` of the floor (the heel by
+# its underside, as it rests) and within `slide` of where they were when the foot was first held so, the sole is
+# turned at most `roll` off level about its length, and the knee lies at most `inside` from the line through heel and
+# ball towards the body's middle and `outside` away from it. A foot that stands on the floor unheld (its lowest point
+# within TOUCH) keeps heel and ball within `slide` of where they came down. `off` and `slide` are the 5 mm an anchor
+# may miss its target; `roll` lifts an edge of a sole 9 cm wide by as much; the knees of a squat to thighs level on
+# feet 30 degrees out lie 80 mm inside the feet's lines, of the examples' 70 mm, where the knees fallen together lay
+# 179 mm; `outside`, half a foot's width, puts the knee beyond the foot's outer edge
+STANCE_LIMITS = {"off": 0.005, "slide": 0.005, "roll": 3.0, "inside": 0.10, "outside": 0.05}
+TOUCH = 0.01
 HIGHLIGHT_MIN = 0.002  # share of an image that must show the highlight colour when a shot highlights something
 # roles in the shots (DESIGN §11): the pixels in a role's hue over those the shot's geometry expects it to cover,
 # seen, in every render. Measured 0.89 to 1.11 in the first build (Blender's clipped light turns some amber yellow);
@@ -798,6 +809,169 @@ def check_anchors(m, variant="full", shown=None):
     return not problems, "; ".join(problems + [detail])
 
 
+class Feet:
+    """Both feet of a posed figure against the floor: heel and ball, the sole's roll, the knee beside the foot's line,
+    the heel's underside and the lowest point of the foot.
+
+    The points come from the anchors (`heel_r`, `ball_r` and the left twins); the heel's underside and the foot's
+    surface from the model `shown`, every vertex of the part.
+    """
+
+    SIDES = ("_r", "_l")
+
+    def __init__(self, m, named, shown=None):
+        sk = m.skeleton
+        self.sk = sk
+        self.pelvis = sk.index("pelvis")
+        self.sides = {}
+        for side in self.SIDES:
+            heel, ball = named["heel" + side], named["ball" + side]
+            foot = [sk.index(f"foot{side}"), sk.index(f"toes{side}")]
+            point = sk.positions[heel.joint] + np.asarray(heel.offset)
+            under, sole = [], []
+            for layer in (shown or m).layers.values():
+                for picks, own in ((under, anchors.bound_to(layer, heel.region) &
+                                    (np.linalg.norm(layer.V - point, axis=1) < heel.within)),
+                                   (sole, anchors.bound_to(layer, foot))):  # fmt: skip
+                    picks.append((layer.V[own].astype(np.float64), layer.joints[own], layer.weights[own]))
+            self.sides[side] = {
+                "heel": heel, "ball": ball, "shin": sk.index(f"shin{side}"), "foot": foot[0],
+                "across": pose.across(sk, heel, ball),
+                "under": [np.concatenate(p) for p in zip(*under)], "sole": [np.concatenate(p) for p in zip(*sole)],
+            }  # fmt: skip
+
+    def measure(self, q, root, side):
+        """{heel, ball: points (3,); low: heights of the heel's underside and of the ball; roll: degrees the sole
+        is turned off level about its length; knee: metres the knee lies from the foot's line towards the body's
+        middle (negative: away from it); touch: height of the lowest point of the foot}"""
+        s, sk = self.sides[side], self.sk
+        world = pose.world_matrices(sk, q, root)
+        matrices = pose.skin_matrices(sk, world)
+        heel, ball = (
+            world[a.joint, :3, :3] @ np.asarray(a.offset) + world[a.joint, :3, 3] for a in (s["heel"], s["ball"])
+        )
+        across = world[s["foot"], :3, :3] @ s["across"]
+        along = (ball - heel) * [1.0, 0.0, 1.0]
+        normal = np.cross([0.0, 1.0, 0.0], along / np.linalg.norm(along))
+        inward = world[self.pelvis, :3, 0] * (1.0 if side == "_r" else -1.0)  # the pelvis's x points to the body's left
+        normal *= 1.0 if normal @ inward >= 0 else -1.0
+        return {
+            "heel": heel,
+            "ball": ball,
+            "low": (pose.skin(*s["under"], matrices)[:, 1].min(), ball[1]),
+            "roll": float(np.degrees(np.arcsin(min(1.0, abs(across[1]))))),
+            "knee": float((world[s["shin"], :3, 3] - heel) @ normal),
+            "touch": float(pose.skin(*s["sole"], matrices)[:, 1].min()),
+        }
+
+
+def flat_on_floor(entries, side):
+    """Whether the heel and ball of a side are held flat on the floor: each on the floor, or by a pin that lies within
+    STANCE_LIMITS["off"] of it. entries: {anchor name: (Target, prop id or None for a pin)}."""
+    for part in ("heel", "ball"):
+        target, prop = entries.get(part + side, (None, None))
+        if target is None:
+            return False
+        on_floor = target.kind == "plane" and prop == props.FLOOR
+        pinned = prop is None and target.kind == "point" and abs(target.point[1]) <= STANCE_LIMITS["off"]
+        if not (on_floor or pinned):
+            return False
+    return True
+
+
+def stance(m, named, poses, clips, shown=None):
+    """The worst of each measure of STANCE_LIMITS as {measure: (value, where)}, and how many feet it judged.
+
+    poses: [(where, q, root, hold)], holds in the metadata's form; clips: [(name, rotations, root, holds)] with the
+    clip's `holds`. The anchors are those of `m`, which places the figure; the surface is that of `shown`.
+    """
+    feet = Feet(m, named, shown)
+    worst = dict.fromkeys(STANCE_LIMITS, (0.0, ""))
+    judged = 0
+
+    def note(measure, value, where):
+        if value > worst[measure][0]:
+            worst[measure] = (float(value), where)
+
+    def slide(got, start):
+        return max(np.linalg.norm((got[p] - start[p]) * [1.0, 0.0, 1.0]) for p in ("heel", "ball"))
+
+    def judge(where, got, start=None):
+        nonlocal judged
+        judged += 1
+        note("off", max(abs(v) for v in got["low"]), where)
+        note("roll", got["roll"], where)
+        note("inside", got["knee"], where)
+        note("outside", -got["knee"], where)
+        if start is not None:
+            note("slide", slide(got, start), where)
+
+    for where, q, root, hold in poses:
+        targets = anchors.held({a: h for a, h in (hold or {}).items() if h["kind"] != anchors.PIN}, named)
+        entries = {a.name: (t, hold[a.name].get("prop")) for a, t in targets.items()}
+        for side in Feet.SIDES:
+            if flat_on_floor(entries, side):
+                judge(f"{where}, {side[1:]} foot", feet.measure(q, root, side))
+    for name, rotations, root, holds in clips:
+        frames = anchors.held_frames(m.skeleton, m.layers, rotations, root, holds, named)
+        for side in Feet.SIDES:
+            start = free = None  # where the foot was when it was first held flat, or came down unheld
+            for f in range(len(rotations)):
+                entries = {a.name: (t, prop) for a, t, prop in frames[f]}
+                got = feet.measure(rotations[f], root[f], side)
+                where = f"{name} frame {f}, {side[1:]} foot"
+                if flat_on_floor(entries, side):
+                    start, free = start or got, None
+                    judge(where, got, start)
+                    continue
+                start = None
+                foot_held = any(a.endswith(side) and a.startswith(("heel", "ball", "toes")) for a in entries)
+                if foot_held or got["touch"] > TOUCH:
+                    free = None
+                    continue
+                free = free or got
+                note("slide", slide(got, free), where)
+    return worst, judged
+
+
+def stance_detail(worst, judged):
+    """(ok, detail) of `stance`'s result."""
+
+    def show(measure, value):
+        return f"{value:.1f} degrees" if measure == "roll" else f"{value * 1000:.1f} mm"
+
+    problems = [
+        f"{worst[k][1]}: {k} {show(k, worst[k][0])} (limit {show(k, limit)})"
+        for k, limit in STANCE_LIMITS.items()
+        if worst[k][0] > limit
+    ]
+    detail = f"{judged} feet held flat on the floor in poses and frames; " + ", ".join(
+        f"{k} {show(k, worst[k][0])}" + (f" ({worst[k][1]})" if worst[k][1] else "") for k in STANCE_LIMITS
+    )
+    return not problems, "; ".join(problems + [detail])
+
+
+def check_stance(m, variant="full", shown=None):
+    """Feet held flat on the floor stay flat and in place, the knees over them; feet standing unheld do not slide.
+
+    Judged from what was written to dist/, as `check_anchors` reads it: the anchors are those of `m`, the full model;
+    the surface (the heel's underside, what touches the floor) that of `shown`, whose GLB of `variant` gives the clips.
+    """
+    meta = _metadata()
+    sk = m.skeleton
+    named = anchors.listed(sk, meta["anchors"])
+    index = {name: j for j, name in enumerate(sk.names)}
+    poses = []
+    for name, entry in meta["poses"].items():
+        q = np.tile(pose.IDENTITY, (len(sk.names), 1))
+        for joint, rotation in entry["rotations"].items():
+            q[index[joint]] = rotation
+        poses.append((f"pose {name}", q, np.array(entry["rootTranslation"]), entry.get("hold")))
+    baked = glb_clips(DIST / FILES[variant]["glb"])
+    clips = [(c["name"], *baked[c["name"]], c.get("holds", ())) for c in meta["clips"]]
+    return stance_detail(*stance(m, named, poses, clips, shown))
+
+
 def check_symmetry(m, patches=()):
     """Every left structure is the exact mirror image of its right twin: positions and weights. So is every
     patch (`patches` of the metadata) on a left structure."""
@@ -1294,6 +1468,7 @@ def run(release=None, log=print, blender=True):
         ("limbs out of the trunk", lambda: check_limbs(rigged, clips, motion)),
         ("limits hold", lambda: check_limits(rigged, motion)),
         ("anchors and props", lambda: check_anchors(full)),
+        ("stance", lambda: check_stance(full)),
         ("left/right symmetry", lambda: check_symmetry(full, listed)),
         ("see-through", lambda: see_through("full")),
         ("cells and patches seen", lambda: seen("full")),
@@ -1306,6 +1481,7 @@ def run(release=None, log=print, blender=True):
         ("deformation, lite", lambda: check_deformation(light, clips, motion, LITE_LIMITS)),
         ("limits hold, lite", lambda: check_limits(light, motion, LITE_JOINT_LIMITS)),
         ("anchors and props, lite", lambda: check_anchors(full, "lite", light)),
+        ("stance, lite", lambda: check_stance(full, "lite", light)),
         ("left/right symmetry, lite", lambda: check_symmetry(light, listed)),
         ("closed 2-manifold, lite", lambda: check_closed(light)),
         ("see-through, lite", lambda: see_through("lite")),

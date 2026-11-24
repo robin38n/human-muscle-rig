@@ -247,7 +247,9 @@ export class Holds {
    * frame: where the hold before had put it or, in the first hold, where the other targets put it. In
    * directions the holds leave free, each frame keeps the turn and translation of the frame before. The legs of
    * `reach` are bent to their held feet in every frame, a sole held on points keeping its turn of the hold's first
-   * frame. Without holds every frame rests on the floor by itself, `lift[f]` metres above it.
+   * frame; their heel and ball, held on a plane or a line, are pinned on it where they are in that frame, so that
+   * they do not slide and the root follows them. Without holds every frame rests on the floor by itself, `lift[f]`
+   * metres above it.
    */
   clip(
     frames: THREE.Quaternion[][],
@@ -277,15 +279,21 @@ export class Holds {
         const before = f ? fixed : hold.filter((h): h is Held => h.target !== "pin");
         const was = this.placement(q, before, { lift: lift[f], near, turn });
         let posed = turned(q, was.turn);
+        // the first hold: its feet come down as the legs that reach put them on its targets
+        if (!f) legs = this.legs(begin.reach, before, this.#rig.world(posed, was.root));
         // the legs reach as in the hold before, so that its feet are where the pins take them
         if (legs.length) posed = this.reach(posed, was.root, legs);
         const world = this.#rig.world(posed, was.root);
+        // heel and ball of a leg that reaches are pinned where they are, on a plane or line too: they do not slide
+        const feet = new Set(begin.reach.flatMap((thigh) => ["heel", "ball"].map((part) => part + thigh.slice(-2))));
+        const pinned = (h: Targets[number]) =>
+          h.target === "pin" || (feet.has(h.anchor.name) && h.target.kind !== "point");
         pins = new Map(
           hold
-            .filter((h) => h.target === "pin")
+            .filter(pinned)
             .map(({ anchor }) => [anchor, pins.get(anchor) ?? toTarget("point", this.at(anchor, world))]),
         );
-        fixed = hold.map(({ anchor, target }) => ({ anchor, target: target === "pin" ? pins.get(anchor)! : target }));
+        fixed = hold.map(({ anchor, target }) => ({ anchor, target: pins.get(anchor) ?? (target as Target) }));
         legs = this.legs(begin.reach, fixed, world);
       }
       const placed = this.placement(q, fixed, { lift: lift[f], near, turn });
