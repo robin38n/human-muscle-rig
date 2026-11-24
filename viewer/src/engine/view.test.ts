@@ -207,6 +207,25 @@ describe("fitting the camera to the panes", () => {
     expect(view.camera()).toEqual(before);
   });
 
+  it("leaves a close-up, which the visitor chose to cut", () => {
+    const view = start(1000, 800, WIDE);
+    view.setCamera({ type: "perspective", position: [0.4, 0.3, 1.5], target: [0, 0.2, 0], fov: 35 }); // the feet
+    expect(extent(view, WIDE)).toBeGreaterThan(1); // cut before Compare already
+    const closeUp = view.camera();
+    view.split(true);
+    view.fitBack();
+    expect(view.camera()).toEqual(closeUp);
+    // and in the stacked panes of a narrow stage
+    const element = canvas(300, 400);
+    const narrow = createView(element, new THREE.Scene());
+    narrow.setBounds(() => WIDE);
+    narrow.setCamera({ type: "perspective", position: [0.4, 0.3, 1.5], target: [0, 0.2, 0], fov: 35 });
+    narrow.split(true);
+    Object.assign(element, { clientWidth: 330, width: 330 });
+    narrow.resize(); // side by side
+    expect(narrow.camera()).toEqual(closeUp);
+  });
+
   it("backs off again where the panes change from stacked to side by side, and not on other resizes", () => {
     const element = canvas(300, 400);
     const view = createView(element, new THREE.Scene());

@@ -222,6 +222,20 @@ const SCENES = [
       await model(page, 2).click(); // no reset after it
     },
   ]),
+  [
+    "compare-close-up", // zoomed to the feet in one model: Compare keeps the detail at the same scale
+    async (page) => {
+      await model(page, 0).click();
+      await pose(page, /^\s*(Standing|Stehen)\s*$/).click();
+      await page.locator(".toolbar .reset").click();
+      await page.evaluate(() =>
+        window.hmr.setState({
+          camera: { type: "perspective", position: [0.5, 0.35, 1.6], target: [0, 0.12, 0], fov: 35 },
+        }),
+      );
+      await model(page, 2).click();
+    },
+  ],
 ];
 
 mkdirSync(outDir, { recursive: true });
