@@ -103,6 +103,9 @@ shots:
   - {name: push_up_bottom_use_q, clip: push_up, time: 2.0, view: [35, 12], use: true}
   - {name: handstand_push_up_bottom_use_side, clip: handstand_push_up, time: 2.55, view: [75, 5], use: true}
   - {name: deep_lunge_use_side, pose: deep_lunge, view: [70, 8], use: true, stretched: true}
+  # ---- the squat: feet planted turned out, knees over the feet
+  - {name: squat_bottom_side, pose: squat_bottom, view: [90, 5], highlight: {groups: [quads, glutes]}}
+  - {name: squat_bottom_front, pose: squat_bottom, view: [0, 5]}
 
 # The lighter model (DESIGN §13): normal view only, framed round its own surface, placed as the full model.
 lite:
@@ -113,3 +116,5 @@ lite:
   - {name: lite_pancake_back_q, pose: pancake, view: [150, 30], highlight: {groups: [lower_back, hip_rotators]}}
   - {name: lite_chin_up_hang_q, pose: chin_up_hang, view: [35, 8], highlight: {groups: [lats, forearm_flexors, shoulders]}}
   - {name: lite_push_up_bottom_use_q, clip: push_up, time: 2.0, view: [35, 12], use: true}
+  - {name: lite_squat_bottom_side, pose: squat_bottom, view: [90, 5]}
+  - {name: lite_squat_bottom_front, pose: squat_bottom, view: [0, 5]}

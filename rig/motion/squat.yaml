@@ -1,0 +1,82 @@
+# The squat (docs/DESIGN.md §17; see poses.yaml and clips.yaml for how poses and clips are written): the feet at
+# shoulder width, turned a little out and flat, the knees over the feet, the back straight and leaning forward, the
+# arms level in front, the head up.
+#
+# The feet stand where `squat_top` puts them: heels 28 cm apart, each foot turned 30 degrees out. Every key is fitted
+# so that the heels stay there, the feet keep their direction and lie flat, the shin turns with the bend, and the
+# weight stays over the feet: the centre of mass 24 mm ahead of the heels standing, 40 mm at the bottom. The angles
+# with decimals are fitted to that, the arms level in each key. At the bottom the hips are 19 cm above the knees,
+# the knees bent 90 degrees and 54 mm past the balls of the feet, 352 mm apart over ankles 293 mm apart, the shins
+# 28 degrees and the trunk 27 degrees forward: deeper, the arms raised in front fold the shoulder too far for a clip
+# (docs/DESIGN.md §17).
+
+poses:
+  squat_top:                        # standing in the stance, the arms level in front
+    thigh: {abduction: 5.33, rotation: 4.65}
+    foot: {inversion: 4.25}
+    upper_arm: {flexion: 80.6}
+    forearm: {flexion: 6}
+    radius: {supination: -160}      # palms down
+  squat_stand:
+    public: true
+    base: squat_top
+    hold: {heel: floor, ball: floor}
+  squat_low:                        # the bottom
+    base: squat_top
+    thigh: {flexion: 87.62, abduction: 13.88, rotation: 10.53}
+    shin: {flexion: 89.89, rotation: -23.12}
+    foot: {dorsiflexion: 32.86, inversion: 9.67}
+    upper_arm: {flexion: 107.3}
+    neck: {flexion: -6.3}
+  squat_bottom:
+    public: true
+    base: squat_low
+    hold: {heel: floor, ball: floor}
+  # passed on the way down and up, an eighth, a quarter, half and three quarters of the way: the hips go back first
+  squat_12:
+    base: squat_top
+    thigh: {flexion: 40.73, abduction: 5.96, rotation: 7.88}
+    shin: {flexion: 23.1, rotation: -5.94}
+    foot: {dorsiflexion: 4.18, inversion: 5.63}
+    upper_arm: {flexion: 101.7}
+    neck: {flexion: -5}
+  squat_25:
+    base: squat_top
+    thigh: {flexion: 55.74, abduction: 6.84, rotation: 9.1}
+    shin: {flexion: 35.55, rotation: -9.14}
+    foot: {dorsiflexion: 8.35, inversion: 6.69}
+    upper_arm: {flexion: 107.8}
+    neck: {flexion: -6.4}
+  squat_50:
+    base: squat_top
+    thigh: {flexion: 72.79, abduction: 8.95, rotation: 10.5}
+    shin: {flexion: 55.71, rotation: -14.33}
+    foot: {dorsiflexion: 16.62, inversion: 8.24}
+    upper_arm: {flexion: 111.9}
+    neck: {flexion: -7.4}
+  squat_75:
+    base: squat_top
+    thigh: {flexion: 82.11, abduction: 11.36, rotation: 10.97}
+    shin: {flexion: 73.39, rotation: -18.88}
+    foot: {dorsiflexion: 24.81, inversion: 9.19}
+    upper_arm: {flexion: 110.9}
+    neck: {flexion: -7.2}
+
+clips:
+  squat:                            # set down on flat feet, then heels and balls stay where they are
+    loop: true
+    check_at: [1.0, 1.8]
+    keys:
+      - [0.0, squat_stand]
+      - [0.2, squat_top, {hold: {heel: pin, ball: pin}}]
+      - [0.4, squat_12, {pass: true}]
+      - [0.6, squat_25, {pass: true}]
+      - [1.0, squat_50, {pass: true}]
+      - [1.4, squat_75, {pass: true}]
+      - [1.8, squat_low]
+      - [2.1, squat_low]
+      - [2.425, squat_75, {pass: true}]
+      - [2.75, squat_50, {pass: true}]
+      - [3.075, squat_25, {pass: true}]
+      - [3.2375, squat_12, {pass: true}]
+      - [3.4, squat_top]

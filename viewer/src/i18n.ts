@@ -274,6 +274,8 @@ const POSES: Texts = {
   half_kneeling_stretch: ["Half-kneeling hip flexor stretch", "Hüftbeugerdehnung im Halbknien"],
   wall_sit: ["Wall sit", "Wandsitzen"],
   glute_bridge: ["Glute bridge", "Hüftheben"],
+  squat_stand: ["Squat, standing", "Kniebeuge, Stand"],
+  squat_bottom: ["Squat, bottom", "Kniebeuge, unten"],
 };
 
 const CLIPS: Texts = {
@@ -283,6 +285,7 @@ const CLIPS: Texts = {
   chin_up: ["Chin-up", "Klimmzug"],
   push_up: ["Push-up", "Liegestütz"],
   handstand_push_up: ["Handstand push-up", "Handstand-Liegestütz"],
+  squat: ["Squat", "Kniebeuge"],
 };
 
 const PARTS: Texts = {
