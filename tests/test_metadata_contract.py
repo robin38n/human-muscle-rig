@@ -98,11 +98,12 @@ def test_a_contract_violation_is_refused(change, message):
 
 
 def test_the_examples_as_motion_data_are_named_in_files():
-    assert build.info()["files"]["motion"] == "motion.json"
+    # named after the model, so that it keeps its name beside other resources in an app bundle, which Xcode copies flat
+    assert build.info()["files"]["motion"] == "human-muscle-rig.motion.json"
     data = stub()
-    data["files"]["motion"] = "motion.json"
+    data["files"]["motion"] = "stub.motion.json"
     metadata.validate(data)
-    data["files"]["motion"] = {"path": "motion.json"}
+    data["files"]["motion"] = {"path": "stub.motion.json"}
     with pytest.raises(Exception, match="is not of type 'string'"):
         metadata.validate(data)
 

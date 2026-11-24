@@ -1,8 +1,8 @@
 """Poses and clips from rig/motion/: anatomical angles -> joint rotations -> skinned positions.
 
 Quaternions are (x, y, z, w). The named rotations of a joint compose in the order joints.yaml lists
-them, the first being the outermost. Motion files are YAML or JSON in the public format of
-schema/motion.schema.json.
+them, the first being the outermost. Motion files are JSON in the public form of schema/motion.schema.json,
+or YAML in that form or in the short form of rig/motion/ (`public_form`); the pipeline works on the short form.
 """
 
 import copy
@@ -23,6 +23,7 @@ FPS = 30
 IDENTITY = np.array([0.0, 0.0, 0.0, 1.0])
 SECTIONS = ("poses", "clips", "setups")
 NOT_ANGLES = ("lift", "hang", "public", "setup", "hold")  # entries of a pose that are not rotations of a joint
+KEYWORDS = ("base", "setup", "hold", "lift", "hang")  # entries of a pose in either form that are not angles
 SUFFIXES = (".yaml", ".yml", ".json")  # motion files
 SCHEMA = ROOT / "schema" / "motion.schema.json"
 DIGITS = 4  # decimals of the angles the pipeline works out for a resolved pose (hanging limbs)
@@ -134,8 +135,9 @@ def check(data, where):
 
 
 def read(file, strict=False):
-    """One motion file, YAML or JSON, with an empty section or entry as {}; `strict`: checked against the format first
-    (the pipeline's own checks of poses and clips come later, when they are used)."""
+    """One motion file in the short form, with an empty section or entry as {}; `strict`: checked against the format
+    first, a JSON file as it is and a YAML file in the public form (the pipeline's own checks of poses and clips come
+    later, when they are used)."""
     file = Path(file)
     with open(file, encoding="utf-8") as f:
         data = (json.load(f) if file.suffix == ".json" else yaml.safe_load(f)) or {}
@@ -145,10 +147,10 @@ def read(file, strict=False):
                 entries = data[section] or {}
                 data[section] = {n: e or {} for n, e in entries.items()} if isinstance(entries, dict) else entries
     if strict:
-        check(data, file.name)
+        check(data if file.suffix == ".json" else public_form(data), file.name)
     elif unknown := set(data) - {*SECTIONS, "$schema"}:
         raise ValueError(f"{file.name}: unknown section {sorted(unknown)[0]!r}")
-    return data
+    return short_form(data)
 
 
 def load(path, strict=False):
@@ -163,6 +165,106 @@ def load(path, strict=False):
                     raise ValueError(f"{file.name}: {section} already has {name!r}")
                 merged[section][name] = entry
     return merged
+
+
+def _entries(data, pose, clip):
+    """`data` with each pose and clip passed through `pose(name, spec)` and `clip(spec)`; what does not have the shape
+    of a motion file is left as it is, for the schema to name."""
+    if not isinstance(data, dict):
+        return data
+    out = dict(data)
+    for section, change in (("poses", pose), ("clips", clip)):
+        if isinstance(data.get(section), dict):
+            out[section] = {n: change(n, e) if isinstance(e, dict) else e for n, e in data[section].items()}
+    return out
+
+
+def _hold(hold, target):
+    return {anchor: target(t) for anchor, t in hold.items()} if isinstance(hold, dict) else hold
+
+
+def public_form(data):
+    """A motion file in the public form (schema/motion.schema.json), from one in the short form of rig/motion/ or in
+    the public form already, which stays as it is. The short form writes a pose's angles beside its keywords (a list
+    on a chain among them), a key as [time, pose] or [time, pose, options], a target as a string (a prop's id, `floor`
+    or `pin`) and `check_at` for `checkAt`; `public`, the repo's mark for a pose that ships in the metadata, is left
+    out."""
+
+    def target(written):
+        if isinstance(written, str):
+            return {"pin": True} if written == "pin" else {"prop": written}
+        return written
+
+    def pose(name, spec):
+        out = {}
+        for entry, value in spec.items():
+            if entry == "public":
+                continue
+            if entry == "hold":
+                out[entry] = _hold(value, target)
+            elif entry in ("angles", "chains") and isinstance(value, dict):
+                for joint, rotations in value.items():
+                    out.setdefault(entry, {})[joint] = dict(rotations) if isinstance(rotations, dict) else rotations
+            elif entry in KEYWORDS or not isinstance(value, dict):
+                out[entry] = value
+            else:  # the angles of a joint, of twins or of a chain
+                for rotation, v in value.items():
+                    section = out.setdefault("chains" if isinstance(v, list) else "angles", {})
+                    section.setdefault(entry, {})[rotation] = v
+        return out
+
+    def key(written):
+        options = written[2] if isinstance(written, list) and len(written) == 3 else {}
+        if isinstance(written, list) and len(written) in (2, 3) and isinstance(options, dict):
+            written = {"time": written[0], "pose": written[1], **options}
+        if isinstance(written, dict) and "hold" in written:
+            written = {**written, "hold": _hold(written["hold"], target)}
+        return written
+
+    def clip(name, spec):
+        out = {("checkAt" if entry == "check_at" else entry): value for entry, value in spec.items()}
+        if isinstance(out.get("keys"), list):
+            out["keys"] = [key(k) for k in out["keys"]]
+        return out
+
+    return _entries(data, pose, clip)
+
+
+def short_form(data):
+    """A motion file in the short form that the pipeline works on, from one in the public form or in the short form
+    already, which stays as it is: `public_form` undone, `public` kept."""
+
+    def target(written):
+        return "pin" if written == {"pin": True} else written
+
+    def pose(name, spec):
+        out = {}
+        for entry, value in spec.items():
+            if entry in ("angles", "chains") and isinstance(value, dict):
+                for joint, rotations in value.items():
+                    given = out.get(joint, {})
+                    if twice := sorted(set(given) & set(rotations)):
+                        raise ValueError(f"pose {name}: {joint}.{twice[0]} is given in both angles and chains")
+                    out[joint] = {**given, **rotations}
+            else:
+                out[entry] = _hold(value, target) if entry == "hold" else value
+        return out
+
+    def key(written):
+        if isinstance(written, dict):
+            options = {o: v for o, v in written.items() if o not in ("time", "pose")}
+            written = [written.get("time"), written.get("pose"), *([options] if options else [])]
+        if isinstance(written, list) and len(written) == 3 and isinstance(written[2], dict) and "hold" in written[2]:
+            written = [*written[:2], {**written[2], "hold": _hold(written[2]["hold"], target)}]
+        return written
+
+    def clip(name, spec):
+        out = {("check_at" if entry == "checkAt" else entry): value for entry, value in spec.items()}
+        if isinstance(out.get("keys"), list):
+            out["keys"] = [key(k) for k in out["keys"]]
+        return out
+
+    return _entries(data, pose, clip)
 
 
 def based(poses, name, above=()):
@@ -220,9 +322,10 @@ class Motion:
         return out
 
     def resolved(self, name):
-        """A pose as an entry of a motion file that needs nothing else: no `base`, every joint by its own name (chains
-        and twins spelled out, in the order of the skeleton) and, in place of `hang`, the angles the pipeline found for
-        the hanging limbs. `Rig.solve` in viewer/src/engine/rig.ts takes it as it is and gives the same rotations."""
+        """A pose as an entry of a motion file (short form) that needs nothing else: no `base`, every joint by its own
+        name (chains and twins spelled out, in the order of the skeleton) and, in place of `hang`, the angles the
+        pipeline found for the hanging limbs. `Rig.solve` in viewer/src/engine/rig.ts takes it as it is and gives the
+        same rotations."""
         sk = self.skeleton
         spec = self.poses[name]
         angles, q, hung = self._given(spec, f"pose {name}")

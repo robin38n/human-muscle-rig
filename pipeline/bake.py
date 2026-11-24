@@ -52,6 +52,16 @@ def baked_clip(skeleton, clip):
     }
 
 
+def baked(m, motion, poses, clips, setups):
+    """What baked.json holds: these poses in the form of the metadata's poses, the sampled clips with their frames
+    (`baked_clip`) and the setups (as a motion file writes them)."""
+    return {
+        "poses": {name: metadata.baked_pose(m, motion, name) for name in poses},
+        "clips": [baked_clip(m.skeleton, clip) for clip in clips],
+        "setups": setups,
+    }
+
+
 def check_range(motion):
     """Every angle the poses give, and the poses the clips' keys name, lies within the range of motion."""
     outside = verify.outside_limits(motion, limits.load(motion.skeleton))
@@ -181,21 +191,17 @@ def run(path, out=None, blender=False, log=print):
         release = build.Release(rigged, rigged, light, build.sample_clips(rigged, motion), {})
         placed = {name: anchors.place_pose(rigged, motion, name) for name in own["poses"]}
         resolved = examples.examples(motion, list(own["poses"]), list(own["clips"]))
-        baked = {
-            "poses": {name: metadata.baked_pose(rigged, motion, name) for name in own["poses"]},
-            "clips": [baked_clip(sk, clip) for clip in release.clips],
-            "setups": resolved["setups"],
-        }
+        result = baked(rigged, motion, own["poses"], release.clips, resolved["setups"])
     except (ValueError, KeyError, OSError) as problem:  # a file that cannot be meant: say why, without a traceback
         raise SystemExit(problem.args[0] if isinstance(problem, KeyError) else str(problem)) from None
     out.mkdir(parents=True, exist_ok=True)
-    (out / "baked.json").write_text(examples.dumps(baked), encoding="utf-8")
+    (out / "baked.json").write_text(examples.dumps(result), encoding="utf-8")
     (out / "motion.json").write_text(examples.dumps(resolved), encoding="utf-8")
     for old in (out / "clips").glob("*.usdz"):
         old.unlink()
     if release.clips:
         build.write_clip_files(rigged, release.clips, build.info(), out)
-    log(f"{len(baked['poses'])} poses and {len(baked['clips'])} clips baked into {out}")
+    log(f"{len(result['poses'])} poses and {len(result['clips'])} clips baked into {out}")
 
     clips = release.clips
     frames = {f"pose {name}": motion.local(name)[0] for name in motion.poses}

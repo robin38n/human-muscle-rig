@@ -33,7 +33,7 @@ def info():
             "usdz": f"{NAME}.usdz",
             "palette": "palette.png",
             "notice": "NOTICE.md",
-            "motion": "motion.json",
+            "motion": f"{NAME}.motion.json",
         },
     }
 
@@ -178,5 +178,11 @@ def run(log=print):
     out = fixtures.write(release)
     stretch.write_fixture(out / "stretch.json", m.skeleton, stretch.listed(m.skeleton, data["structures"]), motion)
     fixtures.write_holds(out / "holds.json", m, motion, clips)
-    examples.write_fixture(out / "motion.json", m, motion, clips, examples.examples(motion))
+    shown = examples.examples(motion)
+    examples.write_fixture(out / "motion.json", m, motion, clips, shown)
+    from . import bake  # it imports this module
+
+    # what `pipeline motion` bakes from the examples: the RealityKit check reads it with the Swift recipe's types
+    baked = bake.baked(m, motion, shown["poses"], clips, shown["setups"])
+    (out / "baked.json").write_text(examples.dumps(baked), encoding="utf-8")
     return release

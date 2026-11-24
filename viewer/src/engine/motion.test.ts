@@ -5,7 +5,7 @@ import { type Skin, Holds, turned } from "./holds";
 import type { Hold, HoldSpec, HoldTarget, Meta, MotionFile, PoseSpec, PropSpec, Quat, TargetSpec, Vec3 } from "./meta";
 import { type Angles, Rig, fromRotations } from "./rig";
 
-// The examples as motion data (dist/motion.json) give the metadata's poses and the clips' keys through Rig.solve and
+// The examples as motion data (dist/human-muscle-rig.motion.json) give the metadata's poses and the clips' keys through Rig.solve and
 // Holds, as the pipeline solves them (build/verify/motion.json). The tests skip without the built files.
 const read = (file: string) => {
   const url = new URL(file, import.meta.url);
@@ -25,7 +25,6 @@ const reference: {
 
 const METRES = 1e-4; // as holds.test.ts
 const DEGREES = 0.01;
-const KEYWORDS = new Set(["base", "public", "setup", "hold", "lift", "hang"]);
 const FACES: Record<string, [number, number]> = {
   top: [1, 1],
   bottom: [1, -1],
@@ -38,14 +37,14 @@ const quats = (rotations: Quat[]) => rotations.map((q) => new THREE.Quaternion(.
 const degrees = (a: THREE.Quaternion, b: THREE.Quaternion) => THREE.MathUtils.radToDeg(a.angleTo(b));
 const metres = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
-/** The angles of a pose of a motion file: every entry but the keywords. */
-const anglesOf = (spec: PoseSpec) =>
-  Object.fromEntries(Object.entries(spec).filter(([k]) => !KEYWORDS.has(k))) as Angles;
+/** The angles of a pose of a motion file that needs nothing else: every joint by its own name. */
+const anglesOf = (spec: PoseSpec): Angles => spec.angles ?? {};
 
 /** Where a target of a motion file holds its anchor, in the form of the metadata (docs/INTEGRATION.md). */
 function targetOf(written: TargetSpec, props: PropSpec[]): HoldTarget {
-  const { prop, at, face } = typeof written === "string" ? { prop: written, at: undefined, face: undefined } : written;
-  if (prop === "pin") return { kind: "pin" };
+  if (written.pin) return { kind: "pin" };
+  const { at, face } = written;
+  const prop = written.prop!;
   if (prop === "floor") return { kind: "plane", prop, point: [0, 0, 0], normal: [0, 1, 0] };
   const p = props.find((candidate) => candidate.id === prop)!;
   const unit = (i: number, sign = 1) => [0, 1, 2].map((k) => (k === i ? sign : 0)) as Vec3;
@@ -81,11 +80,12 @@ describe.skipIf(!meta || !examples || !reference)("the examples as motion data",
   });
 
   it("holds every pose of the metadata and every key's pose, each needing nothing else", () => {
-    const keyed = Object.values(examples!.clips!).flatMap((clip) => clip.keys.map((key) => key[1]));
+    const keyed = Object.values(examples!.clips!).flatMap((clip) => clip.keys.map((key) => key.pose));
     for (const name of [...Object.keys(meta!.poses), ...keyed]) expect(poses[name], name).toBeDefined();
     for (const [name, spec] of Object.entries(poses)) {
       expect(spec.base, name).toBeUndefined();
       expect(spec.hang, name).toBeUndefined();
+      expect(spec.chains, name).toBeUndefined();
       if (spec.setup) expect(examples!.setups![spec.setup], name).toBeDefined();
       for (const [joint, angles] of Object.entries(anglesOf(spec))) {
         const j = rig.index.get(joint);

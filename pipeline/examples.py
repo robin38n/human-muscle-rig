@@ -1,6 +1,7 @@
-"""The example poses and clips as motion data (dist/motion.json), and the fixture that holds the viewer's rig to them.
+"""The example poses and clips as motion data (dist/human-muscle-rig.motion.json), and the fixture that holds the
+viewer's rig to them.
 
-The examples are written in the public format (schema/motion.schema.json), each pose resolved so that it needs
+The examples are written in the public form (schema/motion.schema.json), each pose resolved so that it needs
 nothing else (`pose.Motion.resolved`): a template to copy, and the angles from which `Rig.solve` and `Holds` in
 viewer/src/engine/ give the baked poses of the metadata.
 """
@@ -13,8 +14,8 @@ from . import anchors, fixtures, pose
 
 
 def examples(motion, poses=None, clips=None):
-    """A motion file with these poses and clips (default: every public pose and every clip), the poses the clips'
-    keys name and the setups they use, every pose resolved."""
+    """A motion file in the public form with these poses and clips (default: every public pose and every clip), the
+    poses the clips' keys name and the setups they use, every pose resolved."""
     poses = motion.public if poses is None else poses
     clips = list(motion.clips) if clips is None else clips
     wanted = {*poses, *(key[1] for name in clips for key in motion.clips[name]["keys"])}
@@ -28,6 +29,7 @@ def examples(motion, poses=None, clips=None):
         for name, setup in motion.setups.items()
         if name in used
     }
+    out = pose.public_form(out)
     pose.check(out, "examples")
     return out
 

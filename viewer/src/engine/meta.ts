@@ -149,33 +149,43 @@ export interface Patch {
   variants: Variant[];
 }
 
-/** Where a motion file holds an anchor: a prop id, `floor` or `pin`, or a prop with `at` (cylinder) or `face` (box). */
-export type TargetSpec = string | { prop: string; at?: number; face?: string };
+/** Where a motion file holds an anchor: on a prop or `floor`, with `at` (cylinder) or `face` (box), or `pin`. */
+export interface TargetSpec {
+  prop?: string;
+  at?: number;
+  face?: string;
+  pin?: boolean;
+}
 
 /** A hold as a motion file writes it: by anchor, without `_r` or `_l` for both twins. */
 export type HoldSpec = Record<string, TargetSpec>;
 
-/** Degrees by rotation name; on a chain a list gives one per joint. */
-export type AnglesSpec = Record<string, number | number[]>;
-
-/** A pose of a motion file (schema/motion.schema.json): the keywords below, every other entry a joint, twins or chain. */
+/** A pose of a motion file (schema/motion.schema.json). */
 export interface PoseSpec {
+  /** Degrees by rotation name, by joint, twins or chain. */
+  angles?: Record<string, Record<string, number>>;
+  /** Degrees for each joint of a chain, bottom to top, by rotation name. */
+  chains?: Record<string, Record<string, number[]>>;
   base?: string;
-  public?: boolean;
   setup?: string;
   hold?: HoldSpec;
   lift?: number;
   hang?: string[];
-  [joint: string]: AnglesSpec | HoldSpec | string | string[] | number | boolean | undefined;
 }
 
 /** A key of a clip: time in seconds, pose name and options. */
-export type KeySpec = [number, string] | [number, string, { hold?: HoldSpec; pass?: boolean; hop?: number }];
+export interface KeySpec {
+  time: number;
+  pose: string;
+  hold?: HoldSpec;
+  pass?: boolean;
+  hop?: number;
+}
 
 export interface ClipSpec {
   setup?: string;
   loop?: boolean;
-  check_at?: number[];
+  checkAt?: number[];
   keys: KeySpec[];
 }
 

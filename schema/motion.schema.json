@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "human-muscle-rig poses and clips",
-  "description": "A motion file: poses as named joint angles, clips as timed keys of poses, and the equipment they are performed on. The release ships its examples in this form (`motion.json`); the repo writes the same in YAML (`rig/motion/`). Names of joints, chains, rotations and anchors are those of the metadata (`joints[].dof`, `chains`, `anchors`). docs/INTEGRATION.md, \"Your own poses and clips\", gives the rules.",
+  "description": "A motion file: poses as named joint angles, clips as timed keys of poses, and the equipment they are performed on. The release ships its examples in this form (`human-muscle-rig.motion.json`). Every object has fixed keys and every value one type, so that plain Swift `Codable` types read it (docs/INTEGRATION.md, \"Motion files\"); a reader ignores keys it does not know. Names of joints, chains, rotations and anchors are those of the metadata (`joints[].dof`, `chains`, `anchors`). The repo writes its own files in YAML in a short form that the pipeline turns into this one (`rig/motion/`).",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -16,12 +16,19 @@
   "$defs": {
     "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
     "pose": {
-      "description": "Every other entry names a joint (`upper_arm_r`), both twins of a paired joint (`upper_arm`) or a chain (`spine`), with angles in degrees by rotation name. `root` turns the whole figure. Without `hold` the figure is set down with its lowest point on the floor.",
+      "description": "Without `hold` the figure is set down with its lowest point on the floor.",
       "type": "object",
-      "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": false,
       "properties": {
-        "base": {"description": "Another pose to start from: its entries apply where this pose does not set the same entry itself.", "$ref": "#/$defs/name"},
-        "public": {"description": "The repo's own flag: the pose ships in the metadata. Not taken over from `base`.", "type": "boolean"},
+        "angles": {
+          "description": "Degrees by rotation name (`dof` of the joint), by joint (`upper_arm_r`), both twins of a paired joint (`upper_arm`) or chain (`spine`: the angle applies to each of its joints). `root` turns the whole figure. A joint given twice, by its own name and as a twin or chain, adds the angles.",
+          "type": "object", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/angles"}
+        },
+        "chains": {
+          "description": "Degrees by rotation name, one for each joint of a chain, bottom to top, by chain (`spine`). Adds to `angles` like any joint given twice; a chain may not give the same rotation in both.",
+          "type": "object", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/spread"}
+        },
+        "base": {"description": "Another pose to start from: each of its entries applies unless this pose has one of the same name, a keyword or a joint, twins or chain in `angles` or `chains`, which replaces every rotation the base gives that name.", "$ref": "#/$defs/name"},
         "setup": {"description": "The equipment the pose is shown on: a setup of this file or of the examples.", "$ref": "#/$defs/name"},
         "hold": {"$ref": "#/$defs/hold"},
         "lift": {"description": "Metres above the floor at which the lowest point rests. Not with `hold`.", "type": "number", "minimum": 0},
@@ -29,13 +36,15 @@
           "description": "Joints whose limb hangs: straight down from the joint, swung out until it rests against the body. Angles given for such a joint apply on top. Computed by the pipeline only; the examples carry its result as angles.",
           "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/name"}
         }
-      },
-      "additionalProperties": {"$ref": "#/$defs/angles"}
+      }
     },
     "angles": {
-      "description": "Degrees by rotation name (`dof` of the joint). On a chain, one angle for every joint or a list of one per joint, bottom to top.",
       "type": "object", "minProperties": 1, "propertyNames": {"$ref": "#/$defs/name"},
-      "additionalProperties": {"oneOf": [{"type": "number"}, {"type": "array", "minItems": 1, "items": {"type": "number"}}]}
+      "additionalProperties": {"type": "number"}
+    },
+    "spread": {
+      "type": "object", "minProperties": 1, "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": {"type": "array", "minItems": 1, "items": {"type": "number"}}
     },
     "hold": {
       "description": "What keeps the figure in place instead of the floor under its lowest point, by anchor (`anchors` of the metadata; without `_r` or `_l` both twins). Only the root moves to meet it.",
@@ -43,23 +52,23 @@
       "additionalProperties": {"$ref": "#/$defs/target"}
     },
     "target": {
-      "description": "A prop of the setup (a cylinder holds the anchor on its axis, free to slide along it; a box on the plane of its top), `floor`, `pin` (where the anchor was when the hold began, in a clip), or a prop with `at` (metres from the middle of a cylinder, along its axis) or `face` (of a box).",
+      "description": "Where an anchor is held: `prop`, a prop of the setup (a cylinder holds the anchor on its axis, free to slide along it; a box on the plane of its top) or `floor`, with `at` (metres from the middle of a cylinder, along its axis) or `face` (of a box); or `pin`: where the anchor was when the hold began, in a clip.",
       "oneOf": [
-        {"$ref": "#/$defs/name"},
-        {"type": "object", "additionalProperties": false, "required": ["prop", "at"],
-         "properties": {"prop": {"$ref": "#/$defs/name"}, "at": {"type": "number"}}},
+        {"type": "object", "additionalProperties": false, "required": ["prop"],
+         "properties": {"prop": {"$ref": "#/$defs/prop_name"}, "at": {"type": "number"}}},
         {"type": "object", "additionalProperties": false, "required": ["prop", "face"],
-         "properties": {"prop": {"$ref": "#/$defs/name"}, "face": {"enum": ["top", "bottom", "left", "right", "front", "back"]}}},
-        {"type": "object", "additionalProperties": false, "required": ["prop"], "properties": {"prop": {"$ref": "#/$defs/name"}}}
+         "properties": {"prop": {"$ref": "#/$defs/prop_name"}, "face": {"enum": ["top", "bottom", "left", "right", "front", "back"]}}},
+        {"type": "object", "additionalProperties": false, "required": ["pin"], "properties": {"pin": {"const": true}}}
       ]
     },
+    "prop_name": {"allOf": [{"$ref": "#/$defs/name"}, {"not": {"const": "pin"}}]},
     "clip": {
       "type": "object", "additionalProperties": false, "required": ["keys"],
       "properties": {
         "setup": {"description": "The equipment the clip is performed on.", "$ref": "#/$defs/name"},
         "loop": {"description": "The clip ends in the pose it starts in and can repeat.", "type": "boolean"},
-        "check_at": {"description": "Times in seconds worth a close look: the repo's skinning checks compare every runtime there, and `pipeline motion` renders the clip there (without it: at its keys).",
-                     "type": "array", "minItems": 1, "items": {"type": "number", "minimum": 0}},
+        "checkAt": {"description": "Times in seconds worth a close look: the repo's skinning checks compare every runtime there, and `pipeline motion` renders the clip there (without it: at its keys).",
+                    "type": "array", "minItems": 1, "items": {"type": "number", "minimum": 0}},
         "keys": {
           "description": "In order of time, the first at 0 s. From key to key every joint turns with a smooth ease in and out (slerp, u = s²(3 − 2s)), so the motion stops at each key.",
           "type": "array", "minItems": 2, "items": {"$ref": "#/$defs/key"}
@@ -67,14 +76,14 @@
       }
     },
     "key": {
-      "description": "[time in seconds, pose name] or [time, pose name, options]. `hold` applies from this key on (else the pose's, else the one of the key before). `pass`: the motion goes through this key without stopping (not on the first or last key). `hop`: the figure jumps on the way to this key and peaks that many metres high halfway (not with holds).",
-      "type": "array", "minItems": 2, "maxItems": 3,
-      "prefixItems": [
-        {"type": "number", "minimum": 0},
-        {"$ref": "#/$defs/name"},
-        {"type": "object", "additionalProperties": false, "minProperties": 1,
-         "properties": {"hold": {"$ref": "#/$defs/hold"}, "pass": {"type": "boolean"}, "hop": {"type": "number", "exclusiveMinimum": 0}}}
-      ]
+      "type": "object", "additionalProperties": false, "required": ["time", "pose"],
+      "properties": {
+        "time": {"description": "Seconds from the start of the clip.", "type": "number", "minimum": 0},
+        "pose": {"description": "A pose of this file or of the examples.", "$ref": "#/$defs/name"},
+        "hold": {"description": "Applies from this key on; without it the key takes its pose's hold, else the one of the key before.", "$ref": "#/$defs/hold"},
+        "pass": {"description": "The motion goes through this key without stopping (not on the first or last key).", "type": "boolean"},
+        "hop": {"description": "The figure jumps on the way to this key and peaks that many metres high halfway (not with holds).", "type": "number", "exclusiveMinimum": 0}
+      }
     },
     "setup": {
       "type": "object", "additionalProperties": false, "required": ["props"],

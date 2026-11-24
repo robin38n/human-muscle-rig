@@ -17,9 +17,11 @@ The poses and clips in the files are examples of what the rig can do. An app mak
 | `clips/<clip>.usdz` | One example clip each (skeleton, animation, one invisible triangle). Play it on the main figure, full or lighter. |
 | `setups/<setup>.glb`, `.usdz` | The props of one setup (equipment) as static meshes in the figure's world. See Equipment. |
 | `human-muscle-rig.json` | Structures, groups, joints, clips and poses (with the muscles the examples use), equipment, palette layout, the lighter model's variant and the patches. One file for both models. |
-| `motion.json` | The example poses and clips as data: named angles, holds and keys, each a template for your own. See Motion files. |
+| `human-muscle-rig.motion.json` | The example poses and clips as data: named angles, holds and keys, each a template for your own. See Motion files. |
 | `palette.png` | The default palette, for reference. Serves both models. |
 | `NOTICE.md` | Attribution you must show. |
+
+Paths in the metadata are relative to it. In Xcode, add the files to the app target as a folder reference, so that `clips/` and `setups/` keep those paths: a group copies every file to the top of the app bundle.
 
 Metres, +Y up, +Z is the figure's front, +X its left. The rest pose is the anatomical position (upright, palms forward); joint rest rotations are the identity, so joint axes are the model axes. For a natural stance show the pose `stand`: arms hanging, palms to the body.
 
@@ -222,58 +224,197 @@ Four things the pipeline does for its own poses and clips, which you have to do 
 
 **Your own clips:** a clip is a list of keyed poses. Pose the keys with the rules above, interpolate each joint's rotation between them (the pipeline uses slerp with a smooth ease in and out, `u = s²(3 − 2s)`), and set the result every frame (`quaternion` of the bones in three.js, `jointTransforms` in RealityKit), with that frame's root translation. On equipment and on hands and feet, the holds of the next section give that translation, and the root's rotation where the figure has to turn.
 
-A key that the motion should go through without stopping (the hands keep their place on a bar through a chin-up, where a key halfway must not make them slide) is an option of motion files that the pipeline bakes: a key written with `{"pass": true}` joins the keys before and after it under one ease, and the joints follow a smooth curve through them. The baked clip in the files has no such key; an app interpolating its own keys does the same by easing over the run of keys instead of at each (`Motion.sample` in `pipeline/pose.py`: Catmull-Rom built from slerps).
+A key that the motion should go through without stopping (the hands keep their place on a bar through a chin-up, where a key halfway must not make them slide) is an option of motion files that the pipeline bakes: a key written with `"pass": true` joins the keys before and after it under one ease, and the joints follow a smooth curve through them. The baked clip in the files has no such key; an app interpolating its own keys does the same by easing over the run of keys instead of at each (`Motion.sample` in `pipeline/pose.py`: Catmull-Rom built from slerps).
 
 ### Motion files
 
-Poses and clips can be kept as data: a motion file, in JSON (the repo writes the same in YAML, `rig/motion/`), checked by [`schema/motion.schema.json`](../schema/motion.schema.json). It has up to three sections, `poses`, `clips` and `setups`, each by name (lowercase letters, digits and `_`):
+Poses and clips can be kept as data: a motion file, in JSON, checked by [`schema/motion.schema.json`](../schema/motion.schema.json). Each of its objects has fixed keys and each value one type, so that plain `Codable` types read it in Swift (below); a reader ignores keys it does not know. It has up to three sections, `poses`, `clips` and `setups`, each by name (lowercase letters, digits and `_`):
 
 ```json
 {
   "poses": {
-    "reach": {"upper_arm_r": {"flexion": 120}, "forearm_r": {"flexion": 20}, "spine": {"rotation": 3}},
-    "low_hang": {"base": "chin_up_hang", "forearm": {"flexion": 30}}
+    "reach": {"angles": {"upper_arm_r": {"flexion": 120}, "forearm_r": {"flexion": 20}, "spine": {"rotation": 3}}},
+    "low_hang": {"base": "chin_up_hang", "angles": {"forearm": {"flexion": 30}}}
   },
   "clips": {
     "slow_push_up": {"loop": true, "keys": [
-      [0.0, "plank"],
-      [0.3, "push_up_top", {"hold": {"flat_palm": "pin", "ball": "pin"}}],
-      [2.5, "push_up_bottom"],
-      [4.0, "push_up_top"]
+      {"time": 0.0, "pose": "plank"},
+      {"time": 0.3, "pose": "push_up_top", "hold": {"flat_palm": {"pin": true}, "ball": {"pin": true}}},
+      {"time": 2.5, "pose": "push_up_bottom"},
+      {"time": 4.0, "pose": "push_up_top"}
     ]}
   }
 }
 ```
 
-**A pose** gives angles in degrees by rotation name (`dof` of `joints[]`) to a joint (`upper_arm_r`), to both twins of a paired joint at once (`upper_arm`), or to a chain of `chains` (`spine`: one angle for each joint, or a list of one per joint, bottom to top). A joint given twice, by its own name and as a twin, adds the angles. `root` turns the whole figure. Beside the joints a pose may have:
+**A pose** gives `angles`: degrees by rotation name (`dof` of `joints[]`) for a joint (`upper_arm_r`), for both twins of a paired joint at once (`upper_arm`), or for each joint of a chain of `chains` (`spine`). `chains` gives a chain one angle per joint instead, bottom to top: `{"spine": {"flexion": [3, 7, 11, 10, 8]}}` (not for a rotation that `angles` gives the same chain). A joint given twice, by its own name and as a twin or in a chain, adds the angles. `root` turns the whole figure. A pose may also have:
 
 | Entry | Meaning |
 |---|---|
-| `base` | another pose to start from: its entries apply where this pose does not set the same entry |
+| `base` | another pose to start from: each of its entries applies unless this pose has one of the same name; a joint, twins or chain in `angles` or `chains` replaces every rotation the base gives that name |
 | `setup` | the equipment it is shown on (Equipment) |
-| `hold` | what keeps it in place instead of the floor under its lowest point, `{anchor: target}` (below) |
+| `hold` | what keeps it in place instead of the floor under its lowest point, by anchor (below) |
 | `lift` | metres above the floor at which the lowest point rests; not with `hold` |
 | `hang` | joints whose limb hangs by gravity: straight down from the joint, swung out until it rests against the body; angles given for such a joint apply on top. Computed by the pipeline only. |
-| `public` | the repo's mark for a pose that ships in the metadata |
 
 **A hold** names anchors of `anchors` (without `_r` or `_l`: both twins) and where each is held. In the form of the metadata (Equipment) the targets are:
 
 | Written | In the metadata |
 |---|---|
-| `"floor"` | `{"kind": "plane", "prop": "floor", "point": [0, 0, 0], "normal": [0, 1, 0]}` |
-| `"pin"` | `{"kind": "pin"}`: where the anchor was when the hold began; a pose shown by itself ignores it |
-| the id of a cylinder | `line` through its `at` along its `axis` |
-| `{"prop": id, "at": d}` | on a cylinder, `point` at `at + d · axis` |
-| the id of a box, or `{"prop": id, "face": f}` | `plane` of its top, or of the face `f` (`top`, `bottom`, `left`, `right`, `front`, `back`, as the figure sees them): `normal` out of the box, `point` the middle of the face |
+| `{"prop": "floor"}` | `{"kind": "plane", "prop": "floor", "point": [0, 0, 0], "normal": [0, 1, 0]}` |
+| `{"pin": true}` | `{"kind": "pin"}`: where the anchor was when the hold began; a pose shown by itself ignores it |
+| `{"prop": id}` of a cylinder | `line` through its `at` along its `axis` |
+| `{"prop": id, "at": d}` of a cylinder | `point` at `at + d · axis` |
+| `{"prop": id}` or `{"prop": id, "face": f}` of a box | `plane` of its top, or of the face `f` (`top`, `bottom`, `left`, `right`, `front`, `back`, as the figure sees them): `normal` out of the box, `point` the middle of the face |
 
-**A clip** has `keys`, each `[time, pose]` or `[time, pose, options]`, from 0 s on in order of time; `loop` if it ends in the pose it begins in; `setup` for its equipment. Options of a key: `hold`, which applies from this key on (without it the key takes its pose's hold, else the one before; a clip has holds from its first key on or none); `pass` (above); `hop`, the height in metres of a jump on the way to this key (not with holds). `check_at` lists times worth a close look.
+**A clip** has `keys`, each `{"time": seconds, "pose": name}` with options, from 0 s on in order of time; `loop` if it ends in the pose it begins in; `setup` for its equipment. Options of a key: `hold`, which applies from this key on (without it the key takes its pose's hold, else the one before; a clip has holds from its first key on or none); `pass` (above); `hop`, the height in metres of a jump on the way to this key (not with holds). `checkAt` lists times worth a close look.
 
 **A setup** lists its props as `setups` in the metadata does: `{"props": [{"id": "bar", "kind": "cylinder", "at": [0, 2.3, 0], "axis": "x", "radius": 0.014, "length": 1.2}]}`.
 
-**The examples (verified)** ship as `motion.json`, named in `files.motion` of the metadata: every pose of `poses`, every clip with the poses its keys name, and the setups they use. Each pose there needs nothing else: no `base`, and every joint by its own name, so `Rig.solve` takes its angles as they are, and with `Holds.pose` for its `hold` (converted as above) and its `lift` gives the pose's `rotations` and `rootTranslation`, within 0.01° and 0.1 mm (`viewer/src/engine/motion.test.ts`). A key of a clip that stops on a frame gives that baked frame the same way; where the clip has holds, `Holds.clip` places its frames one after the other. Copy one and change it.
+**The repo's short form.** `rig/motion/` writes its files in YAML and shorter: a pose's angles beside its other entries (`upper_arm: {flexion: 168.4}`, a list on a chain), a key as `[time, pose]` or `[time, pose, options]`, a target as a string (`floor`, `pin` or a prop's id), `check_at`, and `public`, the repo's mark for a pose that ships in the metadata. The pipeline reads YAML in either form and JSON in the public form only, so that every JSON file it takes is one that Swift reads; what it writes is in the public form.
+
+**The examples (verified)** ship as `human-muscle-rig.motion.json`, named in `files.motion` of the metadata: every pose of `poses`, every clip with the poses its keys name, and the setups they use. Each pose there needs nothing else: no `base`, `chains` or `hang`, and every joint by its own name, so `Rig.solve` takes its `angles` as they are, and with `Holds.pose` for its `hold` (converted as above) and its `lift` gives the pose's `rotations` and `rootTranslation`, within 0.01° and 0.1 mm (`viewer/src/engine/motion.test.ts`). A key of a clip that stops on a frame gives that baked frame the same way; where the clip has holds, `Holds.clip` places its frames one after the other. Copy one and change it.
 
 - `hang`: in the examples the angles of an arm that hangs (in `stand`, the poses built on it, `doorway_stretch` and `overhead_triceps_stretch`) are those the pipeline found, so any runtime reproduces the pose. Bend the trunk and such an arm keeps its angles instead of hanging anew; write `hang` and bake the file (below) to let it hang again.
 - `pass` stays on the keys as written; the baked clip holds its result.
+
+**In Swift (verified on macOS 27).** These types read any motion file, the examples among them, and the `baked.json` that `pipeline motion` writes (below), with a plain `JSONDecoder`: their decoding is the one Swift synthesizes, without a key strategy. Angles and times are `Double`; rotations and translations are `Float`, as `simd_quatf` and `Transform` take them; `fps` and `frames` are integers. The RealityKit check compiles this code and runs it on every build: it reads the examples and the baked file of them, holds what they say to the metadata (every pose and clip it names, their joints, rotations, setups and holds, keys that name poses in order of time, a rotation for each frame), and sets each baked pose and the frame of each key of a baked clip on the figure, which then stands as the metadata's pose and the file's own animation at that time show it.
+
+```swift
+/// A motion file: the examples (`files.motion` of the metadata) or a file of your own.
+struct MotionFile: Codable {
+    var poses: [String: PoseSpec]?
+    var clips: [String: ClipSpec]?
+    var setups: [String: SetupSpec]?
+}
+
+struct PoseSpec: Codable {
+    var angles: [String: [String: Double]]?    // degrees by rotation name, by joint, twins or chain
+    var chains: [String: [String: [Double]]]?  // degrees for each joint of a chain, bottom to top
+    var base: String?
+    var setup: String?
+    var hold: [String: TargetSpec]?            // by anchor
+    var lift: Double?
+    var hang: [String]?
+}
+
+struct TargetSpec: Codable {
+    var prop: String?  // a prop of the setup, or "floor"
+    var at: Double?    // on a cylinder: metres from its middle along its axis
+    var face: String?  // of a box: top, bottom, left, right, front or back
+    var pin: Bool?     // true: where the anchor was when the hold began
+}
+
+struct ClipSpec: Codable {
+    var keys: [KeySpec]
+    var setup: String?
+    var loop: Bool?
+    var checkAt: [Double]?
+}
+
+struct KeySpec: Codable {
+    var time: Double
+    var pose: String
+    var hold: [String: TargetSpec]?
+    var pass: Bool?
+    var hop: Double?
+}
+
+struct SetupSpec: Codable {
+    var props: [PropSpec]
+}
+
+struct PropSpec: Codable {
+    var id: String
+    var kind: String     // box or cylinder
+    var at: [Double]
+    var size: [Double]?  // a box: along x, y and z
+    var axis: String?    // a cylinder: x, y or z
+    var radius: Double?
+    var length: Double?
+}
+
+/// What `pipeline motion` bakes (baked.json): joint rotations, for an app without a solver.
+struct BakedFile: Codable {
+    var poses: [String: BakedPose]
+    var clips: [BakedClip]
+    var setups: [String: SetupSpec]
+}
+
+struct BakedPose: Codable {           // as `poses` of the metadata
+    var rotations: [String: [Float]]  // x, y, z, w by joint; a joint not listed stays at rest
+    var rootTranslation: [Float]
+    var setup: String?
+    var hold: [String: HoldTarget]?
+}
+
+struct HoldTarget: Codable {          // as in the metadata
+    var kind: String                  // plane, line, point or pin
+    var prop: String?
+    var point: [Float]?
+    var axis: [Float]?                // a line
+    var normal: [Float]?              // a plane
+}
+
+struct BakedClip: Codable {           // as `clips` of the metadata, with its frames
+    var name: String
+    var duration: Double
+    var fps: Int
+    var frames: Int
+    var loop: Bool
+    var usdFile: String
+    var setup: String?
+    var holds: [TimedHold]?
+    var rotations: [String: [[Float]]]  // by joint, x, y, z, w of each frame; a joint not listed stays at rest
+    var rootTranslation: [[Float]]      // of each frame
+}
+
+struct TimedHold: Codable {
+    var time: Double
+    var hold: [String: HoldTarget]
+}
+
+/// The joint transforms of a baked pose. `joints`: the names of `joints[]` in the metadata, in their order;
+/// `rest`: `rig.jointTransforms` before anything played.
+func jointTransforms(of pose: BakedPose, joints: [String], rest: [Transform]) -> [Transform] {
+    var transforms = rest
+    for (i, joint) in joints.enumerated() {
+        if let q = pose.rotations[joint] { transforms[i].rotation = simd_quatf(ix: q[0], iy: q[1], iz: q[2], r: q[3]) }
+    }
+    transforms[0].translation += SIMD3<Float>(pose.rootTranslation)
+    return transforms
+}
+
+/// The joint transforms of one frame of a baked clip.
+func jointTransforms(of clip: BakedClip, frame: Int, joints: [String], rest: [Transform]) -> [Transform] {
+    var transforms = rest
+    for (i, joint) in joints.enumerated() {
+        if let q = clip.rotations[joint]?[frame] { transforms[i].rotation = simd_quatf(ix: q[0], iy: q[1], iz: q[2], r: q[3]) }
+    }
+    transforms[0].translation += SIMD3<Float>(clip.rootTranslation[frame])
+    return transforms
+}
+```
+
+Loading and posing, with `meta` the metadata decoded by your own types (`files.motion` and `joints[].name` are all this needs), `folder` the folder that holds it, `rig` the figure's `ModelEntity` and `bakedURL` your baked file:
+
+```swift
+let decoder = JSONDecoder()
+let examples = try decoder.decode(MotionFile.self, from: Data(contentsOf: folder.appending(path: meta.files.motion)))
+let baked = try decoder.decode(BakedFile.self, from: Data(contentsOf: bakedURL))
+let restTransforms = rig.jointTransforms                        // before anything played
+let joints = meta.joints.map(\.name)                            // in the order of rig.jointNames
+
+let pose = baked.poses[name]!                                   // a pose by its name
+rig.jointTransforms = jointTransforms(of: pose, joints: joints, rest: restTransforms)
+
+// a clip of baked.clips: on every update, the frame its clock has reached (elapsed in seconds; wrap it by
+// clip.duration for a loop)
+let frame = min(Int((elapsed * Double(clip.fps)).rounded()), clip.frames - 1)
+rig.jointTransforms = jointTransforms(of: clip, frame: frame, joints: joints, rest: restTransforms)
+```
+
+A clip of the metadata plays from its USDZ as well (Animation); the baked frames are for clips of your own, which have no USDZ in the app, or for an app that sets every frame itself. Turning the named angles of a motion file into joint rotations in Swift is the app's to write: the rules are those of Your own poses and clips and of Equipment, with `Rig.solve`, `Holds` and `Motion.sample` (`pipeline/pose.py`) as the references. A port tests itself as `viewer/src/engine/motion.test.ts` tests the reference runtime: every pose of the examples gives the metadata's `rotations` and `rootTranslation`, and the keys of every clip its baked frames (`build/verify/motion.json` and `holds.json` of a built checkout hold the pipeline's values).
 
 **Your own files.** In a checkout of this repository with the model built (`pipeline all`):
 
@@ -286,10 +427,10 @@ reads the files on top of the examples as `rig/motion/` writes them, so a pose m
 
 | File | Content |
 |---|---|
-| `baked.json` | your poses in the form of the metadata's `poses`; your clips in the form of its `clips` with their frames, `rotations` per joint (a quaternion for each frame) and `rootTranslation` per frame; the setups they use. For an app without a solver. |
+| `baked.json` | your poses in the form of the metadata's `poses`; your clips in the form of its `clips` with their frames, `rotations` per joint (a quaternion for each frame) and `rootTranslation` per frame; the setups they use. For an app without a solver (`BakedFile` in Swift). |
 | `motion.json` | your poses and clips resolved as the examples are |
 | `clips/<clip>.usdz` | each clip as one file, as in `clips/` of the release |
-| `renders/` | with `--blender`: each pose, and each clip at its `check_at` times or else at its keys, on both models |
+| `renders/` | with `--blender`: each pose, and each clip at its `checkAt` times or else at its keys, on both models |
 | `report.json` | the checks |
 
 Not yet possible in a file of your own: anchors of its own (they come from `rig/anchors.yaml`), props other than boxes and cylinders, `hop` or `lift` with holds, a limb that bends to meet a hold (only the root moves), and clips that travel. `hang` and `pass` are computed by the pipeline only, and the files of a new setup are not written.
@@ -441,4 +582,4 @@ Show the credit from `NOTICE.md` where your app lists its licences. The same tex
 
 ## Versions
 
-The release version follows SemVer on this contract. Major: a structure ID, joint name, the rest pose or the palette layout changed. Minor: structures, joints, clips, poses, equipment, files or metadata fields were added. The lighter model, `variants`, `patches`, the hands and feet and `motion.json` (`files.motion`) came this way, and apps that highlight adopt the patch rule with that release (The lighter model and patches). While the version is below 1.0 a breaking change goes into the minor: 0.2.0 replaced the finger joints `fingers_01_r` and the rest by one joint per finger bone (76 joints), and patch cells take faces from their covering structures. Patch: mesh, weights or shading improved. Palette cells are never renumbered. Pin a version and check the files against `SHA256SUMS`.
+The release version follows SemVer on this contract. Major: a structure ID, joint name, the rest pose or the palette layout changed. Minor: structures, joints, clips, poses, equipment, files or metadata fields were added. The lighter model, `variants`, `patches`, the hands and feet and the motion file (`files.motion`) came this way, and apps that highlight adopt the patch rule with that release (The lighter model and patches). While the version is below 1.0 a breaking change goes into the minor: 0.2.0 replaced the finger joints `fingers_01_r` and the rest by one joint per finger bone (76 joints), and patch cells take faces from their covering structures. Patch: mesh, weights or shading improved. Palette cells are never renumbered. Pin a version and check the files against `SHA256SUMS`.

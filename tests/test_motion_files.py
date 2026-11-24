@@ -2,12 +2,14 @@
 files from outside the repo."""
 
 import json
+import re
 
 import jsonschema
 import numpy as np
 import pytest
+import yaml
 
-from pipeline import bake, examples, pose
+from pipeline import bake, build, examples, pose
 from pipeline.paths import BUILD, DIST, RIG, ROOT
 from tests.shapes import armed_model, chain_skeleton
 
@@ -19,16 +21,18 @@ def test_the_repo_motion_files_are_in_the_public_format():
     assert data["poses"] and data["clips"] and data["setups"]
 
 
-def test_json_and_yaml_read_the_same(tmp_path):
+def test_json_and_yaml_in_either_form_read_the_same(tmp_path):
     spec = {
-        "poses": {"rest": {}, "bent": {"j1": {"flexion": 40}}},
-        "clips": {"nod": {"keys": [[0, "rest"], [1, "bent"]]}},
+        "poses": {"rest": {}, "bent": {"angles": {"j1": {"flexion": 40}}}},
+        "clips": {"nod": {"keys": [{"time": 0, "pose": "rest"}, {"time": 1, "pose": "bent"}]}},
     }
     (tmp_path / "a.json").write_text(json.dumps(spec))
     (tmp_path / "b.yaml").write_text(
         "poses:\n  rest:\n  bent: {j1: {flexion: 40}}\nclips:\n  nod: {keys: [[0, rest], [1, bent]]}\n"
     )
-    assert pose.load(tmp_path / "a.json") == pose.load(tmp_path / "b.yaml")
+    (tmp_path / "c.yaml").write_text(yaml.safe_dump(spec))
+    read = [pose.load(tmp_path / name, strict=True) for name in ("a.json", "b.yaml", "c.yaml")]
+    assert read[0] == read[1] == read[2]
     both = pose.Motion(chain_skeleton(), tmp_path / "a.json")
     assert np.allclose(both.sample("nod")[1][-1, 1], pose.quat((1, 0, 0), 40))
 
@@ -36,12 +40,20 @@ def test_json_and_yaml_read_the_same(tmp_path):
 @pytest.mark.parametrize(
     "text, where",
     [
-        ('{"poses": {"a": {"j1": {"flexion": "far"}}}}', "poses/a/j1/flexion"),
+        ('{"poses": {"a": {"angles": {"j1": {"flexion": "far"}}}}}', "poses/a/angles/j1/flexion"),
+        ('{"poses": {"a": {"chains": {"all": {"flexion": 3}}}}}', "poses/a/chains/all/flexion"),
         ('{"poses": {"a": {"hold": {"palm": {"prop": "bar", "face": "inside"}}}}}', "poses/a/hold/palm"),
+        ('{"poses": {"a": {"hold": {"palm": {"prop": "pin"}}}}}', "poses/a/hold/palm"),
         ('{"poses": {"a": {"lift": -0.1}}}', "poses/a/lift"),
-        ('{"clips": {"c": {"keys": [[0, "a"]]}}}', "clips/c/keys"),
-        ('{"clips": {"c": {"keys": [[0, "a"], [1, "a", {"pause": true}]]}}}', "clips/c/keys/1"),
+        ('{"clips": {"c": {"keys": [{"time": 0, "pose": "a"}]}}}', "clips/c/keys"),
+        ('{"clips": {"c": {"keys": [{"time": 0, "pose": "a"}, {"time": 1, "pose": "a", "pause": 1}]}}}', "keys/1"),
         ('{"moves": {}}', "moves"),
+        # the short form of rig/motion/ is for YAML: every JSON file the pipeline takes is one that Swift reads
+        ('{"poses": {"a": {"j1": {"flexion": 10}}}}', "poses/a"),
+        ('{"poses": {"a": {"public": true}}}', "poses/a"),
+        ('{"poses": {"a": {"hold": {"palm": "bar"}}}}', "poses/a/hold/palm"),
+        ('{"clips": {"c": {"keys": [[0, "a"], [1, "a"]]}}}', "clips/c/keys/.*not of type 'object'"),
+        ('{"clips": {"c": {"check_at": [1], "keys": [{"time": 0, "pose": "a"}, {"time": 1, "pose": "a"}]}}}', "c"),
     ],
 )
 def test_a_file_outside_the_format_is_refused_with_its_name(tmp_path, text, where):
@@ -51,9 +63,44 @@ def test_a_file_outside_the_format_is_refused_with_its_name(tmp_path, text, wher
         pose.load(path, strict=True)
 
 
+def test_the_short_form_turns_into_the_public_one_and_back():
+    short = {
+        "poses": {
+            "deeper": {"public": True, "base": "bent", "all": {"flexion": [1, 2, 3], "rotation": 4}, "j1": {"x": 2}},
+            "held": {
+                "hold": {"palm": "bar", "heel": "floor", "ball": "pin", "back": {"prop": "wall", "face": "front"}}
+            },
+        },
+        "clips": {
+            "c": {"check_at": [0.5], "keys": [[0, "held"], [1, "deeper", {"pass": True, "hold": {"ball": "pin"}}]]}
+        },
+    }
+    public = {
+        "poses": {
+            "deeper": {"base": "bent", "chains": {"all": {"flexion": [1, 2, 3]}},
+                       "angles": {"all": {"rotation": 4}, "j1": {"x": 2}}},
+            "held": {"hold": {"palm": {"prop": "bar"}, "heel": {"prop": "floor"}, "ball": {"pin": True},
+                              "back": {"prop": "wall", "face": "front"}}},
+        },
+        "clips": {"c": {"checkAt": [0.5], "keys": [
+            {"time": 0, "pose": "held"},
+            {"time": 1, "pose": "deeper", "pass": True, "hold": {"ball": {"pin": True}}},
+        ]}},
+    }  # fmt: skip
+    assert pose.public_form(short) == public and pose.public_form(public) == public
+    back = pose.short_form(public)  # as written but for `public`, and a target named by a string, now an object
+    assert back["clips"] == short["clips"] and pose.short_form(back) == back
+    assert back["poses"]["deeper"] == {"base": "bent", "all": {"flexion": [1, 2, 3], "rotation": 4}, "j1": {"x": 2}}
+    assert back["poses"]["held"]["hold"] == {**public["poses"]["held"]["hold"], "ball": "pin"}
+    with pytest.raises(ValueError, match="pose p: all.flexion is given in both angles and chains"):
+        pose.short_form(
+            {"poses": {"p": {"angles": {"all": {"flexion": 1}}, "chains": {"all": {"flexion": [1, 2, 3]}}}}}
+        )
+
+
 def test_an_unknown_joint_is_named_with_its_pose(tmp_path):
     path = tmp_path / "mine.json"
-    path.write_text('{"poses": {"typo": {"j7": {"flexion": 10}}}}')
+    path.write_text('{"poses": {"typo": {"angles": {"j7": {"flexion": 10}}}}}')
     with pytest.raises(ValueError, match="pose typo: no joint or chain called 'j7'"):
         pose.Motion(chain_skeleton(), path).local("typo")
 
@@ -62,7 +109,7 @@ def test_a_later_path_replaces_a_name(tmp_path):
     (tmp_path / "base.yaml").write_text(
         "poses:\n  bent: {j1: {flexion: 40}}\n  deeper: {base: bent, j2: {flexion: 10}}\n"
     )
-    (tmp_path / "mine.json").write_text('{"poses": {"bent": {"j1": {"flexion": 20}}}}')
+    (tmp_path / "mine.json").write_text('{"poses": {"bent": {"angles": {"j1": {"flexion": 20}}}}}')
     m = pose.Motion(chain_skeleton(), [tmp_path / "base.yaml", tmp_path / "mine.json"])
     assert np.allclose(m.local("deeper")[0][1], pose.quat((1, 0, 0), 20))  # its base is the bent of the later file
 
@@ -89,7 +136,7 @@ def test_a_resolved_pose_needs_nothing_else_and_solves_the_same(tmp_path):
     m = pose.Motion(sk, path)
     out = m.resolved("deeper")
     assert out == {"public": True, "lift": 0.1, "j0": {"flexion": 1}, "j1": {"flexion": 42}, "j2": {"flexion": 3}}
-    (tmp_path / "out.json").write_text(json.dumps({"poses": {"deeper": out}}))
+    (tmp_path / "out.json").write_text(json.dumps(pose.public_form({"poses": {"deeper": out}})))
     assert np.allclose(pose.Motion(sk, tmp_path / "out.json").local("deeper")[0], m.local("deeper")[0])
 
 
@@ -100,7 +147,7 @@ def test_a_hanging_arm_resolves_into_the_angles_the_pipeline_found(tmp_path):
     motion = pose.Motion(m.skeleton, path, body=pose.Body(m, step=1))
     out = motion.resolved("stand")
     assert "hang" not in out and out["arm_r"]["abduction"] > 5  # swung out, away from the body
-    (tmp_path / "out.json").write_text(json.dumps({"poses": {"stand": out}}))
+    (tmp_path / "out.json").write_text(json.dumps(pose.public_form({"poses": {"stand": out}})))
     again = pose.Motion(m.skeleton, tmp_path / "out.json").local("stand")[0]  # no body: nothing left to hang
     assert np.abs(np.sum(again * motion.local("stand")[0], axis=1)).min() > 1 - 1e-12
 
@@ -118,16 +165,50 @@ def test_decompose_reads_back_composed_angles_with_the_fourth_rotation_left_out(
 
 # ---- the examples in the release
 
-built = pytest.mark.skipif(not (DIST / "motion.json").exists(), reason="build the model first")
+built = pytest.mark.skipif(not (DIST / build.info()["files"]["motion"]).exists(), reason="build the model first")
 
 
 @built
 def test_the_examples_ship_beside_the_metadata_in_the_format():
     meta = json.loads((DIST / "human-muscle-rig.json").read_text())
     data = json.loads((DIST / meta["files"]["motion"]).read_text())
-    pose.check(data, "motion.json")
+    pose.check(data, meta["files"]["motion"])
     assert set(meta["poses"]) <= set(data["poses"]) and set(data["clips"]) == {c["name"] for c in meta["clips"]}
-    assert all("base" not in spec and "hang" not in spec for spec in data["poses"].values())
+    assert all(not {"base", "hang", "chains"} & set(spec) for spec in data["poses"].values())
+
+
+@built
+def test_the_build_bakes_the_examples_as_pipeline_motion_does_for_the_swift_check():
+    meta = json.loads((DIST / "human-muscle-rig.json").read_text())
+    baked = json.loads((BUILD / "verify" / "baked.json").read_text())
+    shipped = json.loads((DIST / meta["files"]["motion"]).read_text())
+    assert set(baked["poses"]) == set(shipped["poses"]) and set(baked["setups"]) == set(shipped["setups"])
+    assert all(baked["poses"][name] == {k: v for k, v in p.items() if k != "use"} for name, p in meta["poses"].items())
+    for clip, frames in zip(meta["clips"], baked["clips"], strict=True):
+        assert {k: v for k, v in frames.items() if k not in ("rotations", "rootTranslation")} == {
+            k: v for k, v in clip.items() if k not in ("usdStart", "usdEnd", "use")
+        }
+        assert len(frames["rootTranslation"]) == clip["frames"]
+        assert all(len(q) == clip["frames"] for q in frames["rotations"].values())
+
+
+def test_the_swift_of_the_integration_document_is_what_the_realitykit_check_compiles():
+    """Every line of Swift under "Motion files" in docs/INTEGRATION.md, in its order, is in tools/rkcheck's
+    Motion.swift (comments aside), which the RealityKit check builds and runs."""
+    text = (ROOT / "docs" / "INTEGRATION.md").read_text(encoding="utf-8")
+    section = text.split("\n### Motion files\n", 1)[1].split("\n## ", 1)[0]
+    blocks = re.findall(r"```swift\n(.*?)```", section, re.S)
+
+    def code(lines):
+        return [c for c in (line.split("//")[0].strip() for line in lines) if c]
+
+    source = code((ROOT / "tools" / "rkcheck" / "Sources" / "Motion.swift").read_text(encoding="utf-8").splitlines())
+    assert blocks
+    for block in blocks:
+        at = 0
+        for line in code(block.splitlines()):
+            assert line in source[at:], f"not in Motion.swift (or not in this order): {line}"
+            at = source.index(line, at) + 1
 
 
 pickled = pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
@@ -158,12 +239,14 @@ def mine(folder, files):
     return folder
 
 
-PINNED = {"flat_palm": "pin", "ball": "pin"}
+PINNED = {"flat_palm": {"pin": True}, "ball": {"pin": True}}
 PASSING = {
     "poses.json": {
         "poses": {
-            "reach": {"upper_arm_r": {"flexion": 120}, "forearm_r": {"flexion": 20}, "spine": {"rotation": 3}},
-            "low_hang": {"base": "chin_up_hang", "forearm": {"flexion": 30}},
+            "reach": {
+                "angles": {"upper_arm_r": {"flexion": 120}, "forearm_r": {"flexion": 20}, "spine": {"rotation": 3}}
+            },
+            "low_hang": {"base": "chin_up_hang", "angles": {"forearm": {"flexion": 30}}},
         }
     },
     "clips.json": {
@@ -171,10 +254,10 @@ PASSING = {
             "slow_push_up": {
                 "loop": True,
                 "keys": [
-                    [0, "plank"],
-                    [0.3, "push_up_top", {"hold": PINNED}],
-                    [2.5, "push_up_bottom"],
-                    [4.0, "push_up_top"],
+                    {"time": 0, "pose": "plank"},
+                    {"time": 0.3, "pose": "push_up_top", "hold": PINNED},
+                    {"time": 2.5, "pose": "push_up_bottom"},
+                    {"time": 4.0, "pose": "push_up_top"},
                 ],
             }
         }
@@ -204,7 +287,7 @@ def test_a_new_pose_within_the_limits_passes(passing):
 
 @pickled
 def test_a_pose_beyond_a_limit_fails_the_range_of_motion(tmp_path):
-    folder = mine(tmp_path / "mine", {"far.json": {"poses": {"too_far": {"forearm_r": {"flexion": 155}}}}})
+    folder = mine(tmp_path / "mine", {"far.json": {"poses": {"too_far": {"angles": {"forearm_r": {"flexion": 155}}}}}})
     with pytest.raises(SystemExit, match=r"check\(s\) failed"):
         bake.run(folder, tmp_path / "out", log=lambda *_: None)
     report = {r["name"]: r for r in json.loads((tmp_path / "out" / "report.json").read_text())}
@@ -234,7 +317,8 @@ def test_a_clip_that_pins_hands_and_feet_is_placed(passing):
 def test_a_pose_built_on_an_example_by_base_resolves(passing):
     _, out = passing
     pose_ = json.loads((out / "motion.json").read_text())["poses"]["low_hang"]
-    assert "base" not in pose_ and pose_["setup"] == "pullup_bar" and pose_["hold"] == {"palm": "bar"}
-    assert pose_["forearm_r"] == {"flexion": 30} and pose_["middle_02_r"] == {"flexion": 95}  # the example's grip
+    assert "base" not in pose_ and pose_["setup"] == "pullup_bar" and pose_["hold"] == {"palm": {"prop": "bar"}}
+    angles = pose_["angles"]
+    assert angles["forearm_r"] == {"flexion": 30} and angles["middle_02_r"] == {"flexion": 95}  # the example's grip
     baked = json.loads((out / "baked.json").read_text())
     assert baked["poses"]["low_hang"]["hold"]["palm_r"]["kind"] == "line" and "pullup_bar" in baked["setups"]

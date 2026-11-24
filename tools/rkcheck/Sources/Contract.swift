@@ -41,19 +41,30 @@ struct Metadata: Decodable {
         let doubleSided: Bool
     }
     struct Variants: Decodable { let lite: Lite? }
-    struct Joint: Decodable { let name, path: String }
+    /// `motion`: the examples as a motion file, beside the metadata.
+    struct Files: Decodable { let motion: String }
+    struct Joint: Decodable {
+        let name, path: String
+        let dof: [String: [Float]]  // the axis of each named rotation
+    }
     struct Clip: Decodable {
         let name: String
         let duration: Double
-        let fps: Int
+        let fps, frames: Int
+        let loop: Bool
         let usdStart, usdEnd: Double
         let usdFile: String
+        let setup: String?
+        let holds: [TimedHold]?
     }
     /// A static pose: rotations (x, y, z, w) of the joints that leave the rest pose, by joint name.
     struct Pose: Decodable {
         let rootTranslation: [Float]
         let rotations: [String: [Float]]
+        let setup: String?
+        let hold: [String: HoldTarget]?
     }
+    struct Anchor: Decodable { let joint: String? }
     /// Equipment: the props as a USDZ (path relative to the metadata) and as the pipeline describes them.
     struct Setup: Decodable {
         struct Files: Decodable { let usdz: String }
@@ -75,6 +86,7 @@ struct Metadata: Decodable {
         let files: Files
         let props: [Prop]
     }
+    let files: Files
     let palette: Palette
     let layers: [Layer]
     let structures: [Structure]
@@ -84,6 +96,7 @@ struct Metadata: Decodable {
     let clips: [Clip]
     let poses: [String: Pose]
     let setups: [String: Setup]
+    let anchors: [String: Anchor]
 
     func clip(named name: String) -> Clip? { clips.first { $0.name == name } }
     func layer(ofCell cell: Int) -> Layer? { layers.first { $0.cells[0] <= cell && cell <= $0.cells[1] } }

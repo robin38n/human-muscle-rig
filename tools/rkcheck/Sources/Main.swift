@@ -62,6 +62,13 @@ struct LiteShots: Decodable { let lite: [Shots.Shot]? }
         checks.append(checker.paletteSwap())
         checks.append(try checker.clipFiles(directory: (usdz as NSString).deletingLastPathComponent))
         checks.append(checker.setupFiles())
+        // the examples beside the metadata and the baked file of them that the build leaves among the fixtures
+        let motion = Result {
+            try MotionInput(meta: meta, folder: URL(fileURLWithPath: metadataPath).deletingLastPathComponent(),
+                            bakedURL: URL(fileURLWithPath: fixtures + "/baked.json"))
+        }
+        checks.append(checker.motionFiles(motion))
+        checks.append(try checker.motionPlayback(motion))
 
         let originals = model.materials
         var shotInfos: [Report.ShotInfo] = []
