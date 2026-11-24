@@ -8,7 +8,7 @@ A rigged muscle figure built by script from BodyParts3D 4.0, exported as GLB, US
 - Commits: conventional subject line only (`fix: ...`), then the Co-Authored-By trailer; no description body.
 - Scope: the model, the rig and its features, generic exports, a few example poses and clips. Users pose it by setting joint parameters; the examples show and test the rig and are not a catalogue of movements. Exercises, routines, sets/reps, per-exercise muscle data, Swift packages, app UI and device support policy belong in the consuming app, as does testing on physical phones.
 - Source data is BodyParts3D 4.0 only; release 3.0 stays out (DESIGN D1).
-- Authored poses and every frame of authored clips must be clean. Poses adjusted by hand in the viewer may do odd things; spend no effort on their edge cases.
+- Authored poses and every frame of authored clips must be clean. A pose a user sets within the joint limits is the model's use: fix what a measurement over the range shows to fail broadly, in its order, and document what stays as a known limit (DESIGN §14). Single odd results of dragging in the viewer get no effort.
 - Look at renders yourself before showing them to the owner.
 - Record decisions and findings in DESIGN, user-visible changes in [CHANGELOG.md](CHANGELOG.md).
 

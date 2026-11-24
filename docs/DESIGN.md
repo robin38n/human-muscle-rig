@@ -500,7 +500,7 @@ In three waves on 2026-11-19, by agents with disjoint files: the lighter mesh, t
 
 By the owner: one closed surface (§13.1); the lighter model drawn double-sided, with deformation limits of its own set from its first build (§13.6); the iliopsoas patch at 90 mm; superficial bone keeps its bone colour on the lighter model. Taken as proposed: the first patch list (§13.3), hands and feet as smooth forms with separate fingers, and apps that highlight adopting the patch rule with this release (§13.2).
 
-By the owner on 2026-11-24: the feet's round front without toes looked like a shoe, so the front of the foot hints at the toes (§13.4).
+By the owner on 2026-11-24: the feet's round front without toes looked like a shoe, so the front of the foot hints at the toes (§13.4); seen with the hints: "Lite looks good now."
 
 ## 14. Goal and open work (2026-11-24)
 
@@ -525,14 +525,15 @@ Numbers stay as first given, so that notes elsewhere keep pointing at the same i
 | 4 | Reference data for ports of the pose rules in the release: angles and holds in, joint rotations and root placement out, as `rig.ts` and `holds.ts` are held to the pipeline today. | The fixtures stay in `build/verify/` (`holds.json`, and `motion.json` since §15). | small |
 | 5 | A sampler of clip keys in the reference runtime, `pass` included, so that the viewer and a port play a clip from its keys. | The pipeline samples (`Motion.sample`); INTEGRATION says so, and that `hang` is the pipeline's alone (§15). | small |
 | 17 | `pipeline motion` checks the stretch of a user's file as well; `verify.check_anchors` takes poses and clips instead of reading `dist/`, which removes its copy in `bake.py` (§15). | The command runs ten checks without the stretch. | small |
-| 19 | A stance that holds in squat-like movements (owner, 2026-11-24): a rotation of the shin about its own length at the bent knee, about 20°; the legs solved to their held feet in every frame, in the pipeline and in the reference runtime; a check that held feet lie flat and stay, and that the knee keeps to the foot's line within a limit; a squat as the example and fixture of it. | Feet are held by moving the root only. A squat's knees fall 18 cm inside planted feet, or its feet turn out and slide when nothing holds them (§12). | hard; the owner's go: it adds a rotation to the shin and an example |
+| 20 | Motion files valid for Xcode and Swift (owner, 2026-11-24): a Swift check on every build decodes the examples and a baked file with plain `Codable` types, INTEGRATION gives the recipe, and the public form changes where Swift needs it. | The form is flat, with a pose's keywords beside its joints and a clip's keys as mixed lists: valid JSON, but only custom decoding reads it in Swift (§15). | small to medium |
+| 19 | A stance that holds in squat-like movements (owner, 2026-11-24): a rotation of the shin about its own length at the bent knee, about 20°; the legs solved to their held feet in every frame, in the pipeline and in the reference runtime; a check that held feet lie flat and stay, and that the knee keeps to the foot's line within a limit; a squat as the example and fixture of it. | Feet are held by moving the root only. A squat's knees fall 18 cm inside planted feet, or its feet turn out and slide when nothing holds them (§12). | hard; the owner's go given 2026-11-24 |
 | | **The surface over the range** | | |
 | 6 | Measure the pose space: combined rotations per limb within `easy` and within `limit`, on both models, against the limits for poses. The result is a map of where the surface fails, which orders 8. | Every rotation at its limit is checked for deformation round its joint (`limits hold`). The 46 combined sweeps of §13.1 are measured for see-through, seen cells and the stretch, not for deformation. Two squats through `pipeline motion` are within every joint's limit and fail the limits at the bottom (§12): 1.0 to 1.2 % flipped (0.8 % for clips), 2.4 % of the facing points crossing (2 %), on the lighter model 1.6 to 1.9 % flipped (1.2 %). | medium |
 | 7 | The known limits in INTEGRATION, from 6; combined limits in the metadata if a posing interface can use them. | The bounds are spread over §9, §10 and §12. | small |
 | 8 | Fixes in the order 6 gives. Known candidates: elbows bent past 120° with the arms overhead (§9, the swing and twist split), folds behind the knee and in the armpit, ribs under the shoulder blade (§9), pronator teres at a neutral grip with the elbow bent (§10), the gap between thumb and palm on a bar, toes tucked under a kneeling leg (§12). | Parked. | hard, one at a time |
-| 18 | A continuous rule for the side a path wraps round its joint. | The wrap flips to the long way at once, at hinges as at twisted ball joints, and the stretch jumps: 30 times in the frames of the shipped clips, up to 18.6 % (the wrist flexor in `handstand_push_up`; in `push_up` it shows as stretched only at the top), 162 times in the range sweeps, up to 56 %. Counted and named by the check "stretch", not judged (§11). | medium; the owner's call: it changes the ratios of most bent poses, and the runtime with them |
+| 18 | A continuous rule for the side a path wraps round its joint. | The wrap flips to the long way at once, at hinges as at twisted ball joints, and the stretch jumps: 30 times in the frames of the shipped clips, up to 18.6 % (the wrist flexor in `handstand_push_up`; in `push_up` it shows as stretched only at the top), 162 times in the range sweeps, up to 56 %. Counted and named by the check "stretch", not judged (§11). | medium; decided 2026-11-24: the rule changes, before a release fixes the ratios |
 | | **Two models** | | |
-| 12 | Patch outlines, jagged at about 1 cm; the unlisted pairs (§13.5). | As measured. | medium; the pairs are the owner's call |
+| 12 | Patch outlines, jagged at about 1 cm (§13.5). | As measured. | medium |
 | | **Open source** | | |
 | 14 | README and INTEGRATION lead with posing by parameters: from the Joints tab to a motion file to three.js and RealityKit. After 3. | They lead with apps that show exercises; motion files and `pipeline motion` are described (§15). | small |
 | 15 | Release: repository, hosted viewer (then phone viewports), package names (§1). | Waits for the owner. | |
@@ -553,14 +554,16 @@ Numbers stay as first given, so that notes elsewhere keep pointing at the same i
 - Data per exercise: usage intensities by difficulty and the like. `rig/usage.yaml` stays example data for the roles.
 - `hop` and `lift` together with holds, and clips that travel (§10), unless a user's motion files turn out to need them (§15, Open).
 
-### For the owner
+### Decided
 
-- Whether the rule that poses adjusted by hand may do odd things (CLAUDE.md) still stands, now that such poses are the use. Proposed: a pose within the limits is clean wherever 6 measures it clean, the rest is documented by 7, and single odd results of dragging get no effort.
-- The side a path wraps round (18): keep the flips as a named limit, or change the rule and with it most stretch ratios.
-- The go for 19: a stance that holds needs a rotation the shin does not have, and a squat among the examples.
-- The unlisted patch pairs (12), and the look of the tensor fasciae latae in front of the hip (§9).
-- Whether the reference runtime (`viewer/src/engine/`) ships as a package of its own.
-- Publishing (15).
+The owner, 2026-11-24: the go for 19; the lighter model's feet with their hints of toes look good (§13.4); motion files have to be valid for Xcode and Swift (20). The owner left the rest to the orchestrator's judgement:
+
+- **Poses set by hand.** They are the model's use now, so the rule in CLAUDE.md changes: what a measurement over the range shows to fail broadly is fixed in its order or documented as a known limit (6, 7); single odd results of dragging in the viewer still get no effort.
+- **The side a path wraps round (18)** changes to a continuous rule. The flips show in the shipped clips (a wrist flexor that counts as stretched only at the top of a push-up), and no release has fixed the ratios yet.
+- **The unlisted patch pairs** (§13.5) stay undrawn: each covers 20 to 75 faces, several pair structures that only lie near each other (the head over the neck's deep muscles, the scalenes over the erector spinae), and every patch adds cells to the contract. The check keeps naming them, so one can be listed when an app asks for it.
+- **Tensor fasciae latae in front of the hip** (§9): accepted. In deep flexion it folds into the crease of the hip, as the muscle does, and no longer stands out behind it.
+- **The reference runtime as a package of its own:** not now. It is the tested reference inside the viewer; a package is a question for the release.
+- **Publishing (15):** not yet, since the contract still moves (19, 20). The release itself stays the owner's word (CLAUDE.md).
 
 ## 15. Poses and clips as data (2026-11-24)
 
