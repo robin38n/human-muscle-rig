@@ -85,6 +85,9 @@ Attribution (2026-11-19):
 After the owner's look at the lighter model's hands and feet (2026-11-19):
 - On the lighter model the fingers are thicker, in proportion to palm and forearm and still apart, and the feet end in one round front without toes that narrows and tapers like a foot's; the webbed, splayed toes looked like a duck's foot. The front of the foot still bends at the ball.
 
+After the owner's second look at the lighter model's feet (2026-11-24):
+- The lighter model's feet hint at the toes: five toes where the bones lie, a shallow groove between two of them, a scalloped front and a flat sole; the round front without toes looked like a shoe. Hands and feet take 5,000 of the model's triangles instead of 4,400; the total is unchanged.
+
 ### Fixed
 - The grip on the bar: the fingers lie side by side round it instead of winding along it or floating beside the hand, each closed against the bar at its own joints, and the thumb closes round its underside instead of standing up beside the index finger.
 - Through the chin-up the hands keep their place on the bar and only turn about it; halfway up they slid 5 cm outward and the little fingers went 8 mm into the bar.

@@ -2,6 +2,7 @@ import pickle
 
 import numpy as np
 import pytest
+from scipy.signal import find_peaks
 from scipy.spatial import cKDTree
 
 from pipeline import catalog, lite, meshops, verify
@@ -148,29 +149,40 @@ def test_a_finger_is_as_wide_as_its_bones_and_more_and_ends_round_at_the_tip_of_
     assert radius(0.0645) < radius(0.055) / 2  # and ends round
 
 
-def test_the_foot_ends_in_one_round_front_without_toes_on_the_sole_and_drawn_together():
+def test_the_front_of_the_foot_hints_at_the_toes_above_a_flat_sole():
     h = 0.001
     toes = {i: -0.01 - 0.018 * i for i in range(1, 6)}  # x of each toe, the big toe innermost; toes along z
+    ends = {i: 0.045 if i == 1 else 0.038 for i in toes}
 
     def bones(key, x, y, z):
         r = (0.007 if key[2] == "1" else 0.004) if key.startswith("PP") else 0.003
-        start, end = (0.0, 0.025) if key.startswith("PP") else (0.027, 0.045 if key[2] == "1" else 0.038)
+        start, end = (0.0, 0.025) if key.startswith("PP") else (0.027, ends[int(key[2])])
         return (z > start) & (z < end) & (np.hypot(x - toes[int(key[2])], y - 0.012) <= r)
 
     parts = [("foot_bones", f"{b}{i}") for i in range(1, 6) for b in ("PP", "DP")]
     body, (x, y, z) = _lattice(h, (-120, -10, -40), (130, 50, 110), parts, bones)
     tissue = body.part > 0
     tissue |= (z < 0) & (z > -0.03) & (x < -0.01) & (x > -0.11) & (y > 0.003) & (y < 0.02)  # the ball and beyond
-    toe_bones = tissue & (z > 0.001)
     lite._toe_box(body, tissue, tuple(slice(0, n) for n in tissue.shape), np.array([-0.05, 0.01, -0.2]))
     xs, ys, zs = (c.ravel() for c in (x, y, z))
     i, j = np.argmin(np.abs(ys - 0.012)), np.argmin(np.abs(zs - 0.012))
-    assert tissue[(xs < toes[1]) & (xs > toes[4]), i, j].all()  # no web between the toes: one solid
+    assert tissue[(xs < toes[1]) & (xs > toes[5]), i, j].all()  # no gap between the toes: one solid
     assert not tissue[:, ys < 0.003].any()  # nothing below the sole
-    assert (toe_bones & ~tissue).any()  # the toes' own tissue is cut off where the front narrows
-    front = tissue[:, :, np.argmin(np.abs(zs - 0.035))]
-    assert xs[front.any(axis=1)].min() > toes[5]  # narrower than the toes splayed out
-    assert xs[front.any(axis=1)].max() > toes[1]  # and the big toe in line
+    # five toes show from above: between two of them the top lies TOE_GROOVE under the lower one
+    solid = tissue[:, :, j]
+    top = ys[solid.shape[1] - 1 - np.argmax(solid[:, ::-1], axis=1)][solid.any(axis=1)]
+    ridges = find_peaks(top, prominence=h)[0]
+    assert len(ridges) == 5
+    for a, b in zip(ridges, ridges[1:]):
+        assert abs(min(top[a], top[b]) - top[a:b].min() - lite.TOE_GROOVE) < 1.5 * h
+    # and from the front: five tips, each where its last bone ends, the front between two of them behind both
+    seen = tissue.any(axis=1)
+    ahead = zs[seen.shape[1] - 1 - np.argmax(seen[:, ::-1], axis=1)][seen.any(axis=1)]
+    tips = find_peaks(ahead, prominence=lite.TOE_NOTCH / 2)[0]
+    assert np.allclose(ahead[tips], [ends[i] for i in (5, 4, 3, 2, 1)], atol=1.5 * h)
+    # the sole has no groove: between two toes it does not rise
+    sole = ys[np.argmax(solid, axis=1)][(xs < toes[1]) & (xs > toes[5])]
+    assert not len(find_peaks(sole, prominence=1.5 * h)[0])
 
 
 def test_a_face_no_ray_reaches_shows_the_cell_of_the_nearest_face_one_does():

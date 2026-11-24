@@ -2,9 +2,9 @@
 
 The surface is the boundary of the body's solid on the geometry stage's lattice (DESIGN §13.4): the voxels of
 every structure, the head, and the body cavities. Hands and feet are their own structures closed up, with fingers
-of flesh and a front of the foot without toes, the head is set back where it meets the neck, and a limb parts from
-what it only touches. The skin weights follow the full model's chain (§13.6). `uv run python -m pipeline.lite`
-builds it and writes renders.
+of flesh and a front of the foot that hints at the toes, the head is set back where it meets the neck, and a limb
+parts from what it only touches. The skin weights follow the full model's chain (§13.6).
+`uv run python -m pipeline.lite` builds it and writes renders.
 """
 
 import pickle
@@ -18,7 +18,7 @@ from . import cache, catalog, geometry, meshops, model, rig, shade, skin, voxel
 from .paths import BUILD, CATALOG, RIG, ROOT
 
 TRIANGLES = 38_000  # the whole surface after decimation
-EXTREMITY_TRIANGLES = 4_400  # of them in both hands and feet
+EXTREMITY_TRIANGLES = 5_000  # of them in both hands and feet
 COARSE = 2  # cavities and limb contacts are worked out on a lattice this many times coarser
 CAVITY = 0.025  # free space this far under the skin and nearly out of its sight is a body cavity, filled
 SIGHT_RAYS, SIGHT_STEPS = 64, 40  # lines that look for the skin from there, and their length in 5 mm steps
@@ -29,9 +29,10 @@ LIMB = {"hand": "upper_arm", "foot": "thigh"}  # the limbs of joints.yaml they b
 BLEND = 0.025  # metres up forearm and shin over which that closing fades out
 TIP_PERCENTILE = 90  # a phalanx is as wide as this percentile of its half-widths, near its base or its tip
 FINGER_SOFT = 0.002  # fingers are as wide as their bones and this much more all round
-TOE_SOFT = 0.004  # so are the toes that the front of the foot is shaped round
-TOES_TOGETHER = 0.5  # drawn towards the big toe by this share of their distance from it, a big toe's length ahead
-TOE_ROUND = 0.006  # edges of the front of the foot rounded to this radius
+TOE_SOFT = 0.004  # so are the toes that the front of the foot hints at
+TOE_GROOVE = 0.004  # the front of the foot between two toes lies this far under their tops
+TOE_NOTCH = 0.008  # and ends up to this far behind their tips
+TOE_ROUND = 0.004  # edges of the front of the foot rounded to this radius
 NECK = 0.3  # near the neck the head stands out from the muscles by at most this share of its height above them
 NECK_LAYER = 0.015  # the outer layer of the head that may be set back
 CREVICE = 0.0035  # gaps between structures up to twice this wide are filled
@@ -142,7 +143,7 @@ def _head(body, occ):
 
 def _extremities(body, occ, skeleton, structure_limb):
     """Close the gaps between the structures of hands and feet, fading out up forearm and shin; the front of the
-    foot is a toe box instead of toes.
+    foot hints at the toes instead of having them.
 
     Returns [(kind, block, distance from its region, smoothing weight)], the region being where the nearest bone
     is one of the hand or foot and the nearest structure belongs to its limb (not the thigh beside the hand), and
@@ -230,53 +231,66 @@ def _fingers(body, block, wrist):
     return out
 
 
-def _toe_box(body, tissue, block, ankle):
-    """Replace the toes in `tissue` (the lattice in `block`) by the front of a foot without toes: the convex hull of
-    the toes, each phalanx as wide as its bone and TOE_SOFT more, the last ending round at its tip, drawn together
-    towards the big toe and flattened below to the lowest tissue beneath them.
+def _in_hull(X, points):
+    """Which of the points `X` (any shape, their coordinates last) lie in the convex hull of `points`."""
+    inside = ((X >= points.min(axis=0)) & (X <= points.max(axis=0))).all(axis=-1)
+    planes = ConvexHull(points).equations
+    inside[inside] = (X[inside] @ planes[:, :3].T + planes[:, 3] <= 0).all(axis=1)
+    return inside
 
-    From above it narrows to a round front, from the side it tapers down to the tips; the structures alone made
-    webbed, splayed toes.
+
+def _toe_box(body, tissue, block, ankle):
+    """Replace the toes in `tissue` (the lattice in `block`) by the front of a foot that hints at them: a toe is
+    the convex hull of its phalanges, each as wide as its bone and TOE_SOFT more, the last ending round at its
+    tip, flattened below to the lowest tissue beneath it; two neighbours are joined by the hull of both,
+    TOE_GROOVE lower and their tips TOE_NOTCH further back.
+
+    From above a shallow groove runs between two toes and the front is scalloped, the sole is flat; the structures
+    alone made webbed, splayed toes, and one hull of all of them the front of a shoe.
     """
     g, h = body.sub(block), body.grid.h
     bones = _phalanges(body, block, "foot_bones", ankle)
-    first = bones["PP1"][0]
-    ahead = (bones["DP1"][1] - first) * [1, 0, 1]  # along the big toe, level
-    length = np.linalg.norm(ahead)
-    ahead /= length
-    side = np.cross([0.0, 1.0, 0.0], ahead)
-    spheres, moved = [], []
+    spheres = []  # (toe, centre, radius, the way back from a tip)
     for key, (base, tip, r0, r1) in bones.items():
         r0, r1 = r0 + TOE_SOFT, r1 + TOE_SOFT
         a = (tip - base) / np.linalg.norm(tip - base)
-        own = bones["PP" + key[2]][0]
-        for c, r in ((base, r0), (tip - r1 * a if key.startswith("DP") else tip, r1)):
-            spheres.append((c, r))
-            # drawn towards the line of the big toe, the further ahead of their base the more
-            share = TOES_TOGETHER * np.clip((c - own) @ ahead / length, 0, 1)
-            moved.append((c - side * ((c - first) @ side) * share, r))
-    reach = np.concatenate([c + r * _directions(200) for c, r in spheres])
+        back = -a * [1, 0, 1] / np.hypot(a[0], a[2])
+        last = key.startswith("DP")
+        spheres += [(key[2], base, r0, 0 * back), (key[2], tip - r1 * a if last else tip, r1, back * last)]
+    D = _directions(200)
+    reach = np.concatenate([c + r * D for _, c, r, _ in spheres])
     lo = np.maximum(np.floor(g.index(reach.min(axis=0) - TOE_ROUND)).astype(int), 0)
     hi = np.minimum(np.ceil(g.index(reach.max(axis=0) + TOE_ROUND)).astype(int) + 1, tissue.shape)
     window = tuple(slice(i, j) for i, j in zip(lo, hi))
     X = g.world(np.stack(np.meshgrid(*[np.arange(i, j) for i, j in zip(lo, hi)], indexing="ij"), axis=-1))
-    # the lower half of every sphere squashed down to the lowest tissue beneath it: a flat underside with round
-    # edges, where the toes rest on the floor
     T = X[tissue[window]]
-    floors = [T[np.hypot(T[:, 0] - c[0], T[:, 2] - c[2]) < r, 1].min(initial=c[1]) for c, r in spheres]
-    points = np.concatenate([c + r * _directions(200) for c, r in moved])
-    centres = np.repeat([c for c, _ in moved], 200, axis=0)
-    below = points[:, 1] < centres[:, 1]
-    depth = np.repeat([max(c[1] - floor, 0.0) / r for (c, r), floor in zip(moved, floors)], 200)
-    points[below, 1] = centres[below, 1] + (points[below, 1] - centres[below, 1]) * np.minimum(depth[below], 1)
-    hull = ConvexHull(points)
-    inside = (X @ hull.equations[:, :3].T + hull.equations[:, 3] <= 0).all(axis=-1)
+    floors = [T[np.hypot(T[:, 0] - c[0], T[:, 2] - c[2]) < r, 1].min(initial=c[1]) for _, c, r, _ in spheres]
+
+    def toe(digit, lower=0.0, shorter=0.0):
+        """Points round a toe, `lower` taken off its top and sides and `shorter` off its tip."""
+        out = []
+        for (d, c, r, back), floor in zip(spheres, floors):
+            if d != digit:
+                continue
+            p = c + shorter * back + (r - lower) * D
+            # the lower half of every sphere squashed down to the lowest tissue beneath it: a flat underside with
+            # round edges, where the toes rest on the floor
+            p[D[:, 1] < 0, 1] = c[1] + r * D[D[:, 1] < 0, 1] * min(max(c[1] - floor, 0.0) / r, 1)
+            out.append(p)
+        return np.concatenate(out)
+
+    digits = sorted({d for d, *_ in spheres})
+    inside = np.zeros(X.shape[:3], bool)
+    for d in digits:
+        inside |= _in_hull(X, toe(d))
+    for d, e in zip(digits, digits[1:]):
+        inside |= _in_hull(X, np.concatenate([toe(d, TOE_GROOVE, TOE_NOTCH), toe(e, TOE_GROOVE, TOE_NOTCH)]))
     core = ndimage.distance_transform_edt(inside) * h > TOE_ROUND
     inside = ndimage.distance_transform_edt(~core) * h <= TOE_ROUND  # opened: the edges rounded
     # the toes' own tissue goes: everything ahead of the bases of their first phalanges
-    across = bones["PP5"][0] - first
-    front = np.cross(across, [0.0, 1.0, 0.0])
-    front *= np.sign(front @ ahead)
+    first = bones["PP1"][0]
+    front = np.cross(bones["PP5"][0] - first, [0.0, 1.0, 0.0])
+    front *= np.sign(front @ (bones["DP1"][1] - first))
     region = tissue[window]
     region &= (X - first) @ front <= 0
     region |= inside
