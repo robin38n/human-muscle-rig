@@ -56,6 +56,7 @@ Viewer work: `pnpm check` (formatting, types), `pnpm test` (unit tests), `pnpm v
 | `dist/human-muscle-rig.glb`, `.meshopt.glb`, `.usdz`, `.json` | the full model and the metadata of both |
 | `dist/human-muscle-rig.lite.glb`, `.lite.meshopt.glb`, `.lite.usdz` | the lighter model |
 | `dist/clips/*.usdz` | one small USDZ per clip, for either model |
+| `dist/motion.json` | the example poses and clips as motion data |
 | `dist/setups/*.glb`, `*.usdz` | the equipment of each setup (props as static meshes in the figure's world) |
 | `build/renders/contact/` | every test shot rendered by three.js and RealityKit side by side, and by Blender after a `--blender` run |
 | `build/verify/report.json` | results of all checks |
@@ -67,6 +68,8 @@ Results in `build/` made from unchanged inputs are reused: the geometry, the ski
 ## Use the model
 
 [docs/INTEGRATION.md](docs/INTEGRATION.md) describes the files, the palette highlighting, the recipes for three.js and RealityKit, and how an app poses the figure and makes its own clips. The metadata is the contract ([schema](schema/metadata.schema.json)); releases follow SemVer on it.
+
+Poses and clips are data too: named joint angles, holds and timed keys in a motion file ([schema](schema/motion.schema.json)); the examples ship that way as `dist/motion.json`, templates to copy. `uv run python -m pipeline motion my-poses.json [--blender]` bakes such a file on the built model, checks it on both models and renders it into `build/motion/`.
 
 ## How it is built
 

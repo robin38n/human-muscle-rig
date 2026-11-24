@@ -17,6 +17,7 @@ The poses and clips in the files are examples of what the rig can do. An app mak
 | `clips/<clip>.usdz` | One example clip each (skeleton, animation, one invisible triangle). Play it on the main figure, full or lighter. |
 | `setups/<setup>.glb`, `.usdz` | The props of one setup (equipment) as static meshes in the figure's world. See Equipment. |
 | `human-muscle-rig.json` | Structures, groups, joints, clips and poses (with the muscles the examples use), equipment, palette layout, the lighter model's variant and the patches. One file for both models. |
+| `motion.json` | The example poses and clips as data: named angles, holds and keys, each a template for your own. See Motion files. |
 | `palette.png` | The default palette, for reference. Serves both models. |
 | `NOTICE.md` | Attribution you must show. |
 
@@ -211,7 +212,7 @@ Four things the pipeline does for its own poses and clips, which you have to do 
 - **Collarbone.** The shoulder blade's joint lies inside the chest, so that the blade glides over the ribs when it turns. The collarbone has no rotations of its own. Each entry of `drivers.follow` names a `joint` that follows another (`of`): `point` is where the two meet in the rest pose (right side; mirror x for the left). Rotate `point` with the shoulder blade about the blade's joint, then turn the collarbone by the shortest arc from its rest direction to that point.
 - **Floor contact.** Rotating `root` turns the whole figure; nothing moves it back onto the floor. Either take `rootTranslation` from a pose, or lower the figure by the smallest y of your posed vertices.
 
-`pipeline/pose.py` is the reference for all of these (about 100 lines). The poses in the metadata already contain their results, including arms that hang by gravity and rest against the body (`hang` in `rig/motion/`), which only the pipeline computes.
+`pipeline/pose.py` is the reference for all of these (about 100 lines). The poses in the metadata already contain their results, including arms that hang by gravity and rest against the body (`hang`, see Motion files), which only the pipeline computes.
 
 **Fingers.** The figure has 76 joints. Each finger bends at three joints of its own, square to its bones: `index_01`, `index_02`, `index_03`, and likewise `middle_`, `ring_` and `little_`, each with `_r` or `_l`; the thumb has `thumb_01` to `thumb_03`. They replace the earlier row joints `fingers_01_r` and the rest, which are gone: a pose or clip that set them sets the chains below instead.
 
@@ -219,7 +220,77 @@ Four things the pipeline does for its own poses and clips, which you have to do 
 
 **Your own clips:** a clip is a list of keyed poses. Pose the keys with the rules above, interpolate each joint's rotation between them (the pipeline uses slerp with a smooth ease in and out, `u = s²(3 − 2s)`), and set the result every frame (`quaternion` of the bones in three.js, `jointTransforms` in RealityKit), with that frame's root translation. On equipment and on hands and feet, the holds of the next section give that translation, and the root's rotation where the figure has to turn.
 
-A key that the motion should go through without stopping (the hands keep their place on a bar through a chin-up, where a key halfway must not make them slide) is an authoring option of the pipeline: in `rig/motion/clips.yaml` a key written `{pass: true}` joins the keys before and after it under one ease, and the joints follow a smooth curve through them. The baked clip in the files has no such key; an app interpolating its own keys does the same by easing over the run of keys instead of at each.
+A key that the motion should go through without stopping (the hands keep their place on a bar through a chin-up, where a key halfway must not make them slide) is an option of motion files that the pipeline bakes: a key written with `{"pass": true}` joins the keys before and after it under one ease, and the joints follow a smooth curve through them. The baked clip in the files has no such key; an app interpolating its own keys does the same by easing over the run of keys instead of at each (`Motion.sample` in `pipeline/pose.py`: Catmull-Rom built from slerps).
+
+### Motion files
+
+Poses and clips can be kept as data: a motion file, in JSON (the repo writes the same in YAML, `rig/motion/`), checked by [`schema/motion.schema.json`](../schema/motion.schema.json). It has up to three sections, `poses`, `clips` and `setups`, each by name (lowercase letters, digits and `_`):
+
+```json
+{
+  "poses": {
+    "reach": {"upper_arm_r": {"flexion": 120}, "forearm_r": {"flexion": 20}, "spine": {"rotation": 3}},
+    "low_hang": {"base": "chin_up_hang", "forearm": {"flexion": 30}}
+  },
+  "clips": {
+    "slow_push_up": {"loop": true, "keys": [
+      [0.0, "plank"],
+      [0.3, "push_up_top", {"hold": {"flat_palm": "pin", "ball": "pin"}}],
+      [2.5, "push_up_bottom"],
+      [4.0, "push_up_top"]
+    ]}
+  }
+}
+```
+
+**A pose** gives angles in degrees by rotation name (`dof` of `joints[]`) to a joint (`upper_arm_r`), to both twins of a paired joint at once (`upper_arm`), or to a chain of `chains` (`spine`: one angle for each joint, or a list of one per joint, bottom to top). A joint given twice, by its own name and as a twin, adds the angles. `root` turns the whole figure. Beside the joints a pose may have:
+
+| Entry | Meaning |
+|---|---|
+| `base` | another pose to start from: its entries apply where this pose does not set the same entry |
+| `setup` | the equipment it is shown on (Equipment) |
+| `hold` | what keeps it in place instead of the floor under its lowest point, `{anchor: target}` (below) |
+| `lift` | metres above the floor at which the lowest point rests; not with `hold` |
+| `hang` | joints whose limb hangs by gravity: straight down from the joint, swung out until it rests against the body; angles given for such a joint apply on top. Computed by the pipeline only. |
+| `public` | the repo's mark for a pose that ships in the metadata |
+
+**A hold** names anchors of `anchors` (without `_r` or `_l`: both twins) and where each is held. In the form of the metadata (Equipment) the targets are:
+
+| Written | In the metadata |
+|---|---|
+| `"floor"` | `{"kind": "plane", "prop": "floor", "point": [0, 0, 0], "normal": [0, 1, 0]}` |
+| `"pin"` | `{"kind": "pin"}`: where the anchor was when the hold began; a pose shown by itself ignores it |
+| the id of a cylinder | `line` through its `at` along its `axis` |
+| `{"prop": id, "at": d}` | on a cylinder, `point` at `at + d · axis` |
+| the id of a box, or `{"prop": id, "face": f}` | `plane` of its top, or of the face `f` (`top`, `bottom`, `left`, `right`, `front`, `back`, as the figure sees them): `normal` out of the box, `point` the middle of the face |
+
+**A clip** has `keys`, each `[time, pose]` or `[time, pose, options]`, from 0 s on in order of time; `loop` if it ends in the pose it begins in; `setup` for its equipment. Options of a key: `hold`, which applies from this key on (without it the key takes its pose's hold, else the one before; a clip has holds from its first key on or none); `pass` (above); `hop`, the height in metres of a jump on the way to this key (not with holds). `check_at` lists times worth a close look.
+
+**A setup** lists its props as `setups` in the metadata does: `{"props": [{"id": "bar", "kind": "cylinder", "at": [0, 2.3, 0], "axis": "x", "radius": 0.014, "length": 1.2}]}`.
+
+**The examples (verified)** ship as `motion.json`, named in `files.motion` of the metadata: every pose of `poses`, every clip with the poses its keys name, and the setups they use. Each pose there needs nothing else: no `base`, and every joint by its own name, so `Rig.solve` takes its angles as they are, and with `Holds.pose` for its `hold` (converted as above) and its `lift` gives the pose's `rotations` and `rootTranslation`, within 0.01° and 0.1 mm (`viewer/src/engine/motion.test.ts`). A key of a clip that stops on a frame gives that baked frame the same way; where the clip has holds, `Holds.clip` places its frames one after the other. Copy one and change it.
+
+- `hang`: in the examples the angles of an arm that hangs (in `stand`, the poses built on it, `doorway_stretch` and `overhead_triceps_stretch`) are those the pipeline found, so any runtime reproduces the pose. Bend the trunk and such an arm keeps its angles instead of hanging anew; write `hang` and bake the file (below) to let it hang again.
+- `pass` stays on the keys as written; the baked clip holds its result.
+
+**Your own files.** In a checkout of this repository with the model built (`pipeline all`):
+
+```sh
+uv run python -m pipeline motion my-poses.json             # a motion file, or a folder of them
+uv run python -m pipeline motion my-poses.json --blender   # with renders
+```
+
+reads the files on top of the examples as `rig/motion/` writes them, so a pose may start from an example by `base` and a clip may name one in its keys; a name in your files replaces the example's. It bakes your poses and clips on the built model and runs the checks that apply to them, on both models: range of motion, deformation, structures stay apart, limbs out of the trunk, anchors and props, see-through, and the lighter surface following the full one. It prints PASS or FAIL for each and exits non-zero on a failure. `dist/` does not change; the results go to `build/motion/<name of the file or folder>/` (`--out` names another folder):
+
+| File | Content |
+|---|---|
+| `baked.json` | your poses in the form of the metadata's `poses`; your clips in the form of its `clips` with their frames, `rotations` per joint (a quaternion for each frame) and `rootTranslation` per frame; the setups they use. For an app without a solver. |
+| `motion.json` | your poses and clips resolved as the examples are |
+| `clips/<clip>.usdz` | each clip as one file, as in `clips/` of the release |
+| `renders/` | with `--blender`: each pose, and each clip at its `check_at` times or else at its keys, on both models |
+| `report.json` | the checks |
+
+Not yet possible in a file of your own: anchors of its own (they come from `rig/anchors.yaml`), props other than boxes and cylinders, `hop` or `lift` with holds, a limb that bends to meet a hold (only the root moves), and clips that travel. `hang` and `pass` are computed by the pipeline only, and the files of a new setup are not written.
 
 ## Equipment
 
@@ -367,4 +438,4 @@ Show the credit from `NOTICE.md` where your app lists its licences. The same tex
 
 ## Versions
 
-The release version follows SemVer on this contract. Major: a structure ID, joint name, the rest pose or the palette layout changed. Minor: structures, joints, clips, poses, equipment, files or metadata fields were added. The lighter model, `variants`, `patches` and the hands and feet came this way, and apps that highlight adopt the patch rule with that release (The lighter model and patches). While the version is below 1.0 a breaking change goes into the minor: 0.2.0 replaced the finger joints `fingers_01_r` and the rest by one joint per finger bone (76 joints), and patch cells take faces from their covering structures. Patch: mesh, weights or shading improved. Palette cells are never renumbered. Pin a version and check the files against `SHA256SUMS`.
+The release version follows SemVer on this contract. Major: a structure ID, joint name, the rest pose or the palette layout changed. Minor: structures, joints, clips, poses, equipment, files or metadata fields were added. The lighter model, `variants`, `patches`, the hands and feet and `motion.json` (`files.motion`) came this way, and apps that highlight adopt the patch rule with that release (The lighter model and patches). While the version is below 1.0 a breaking change goes into the minor: 0.2.0 replaced the finger joints `fingers_01_r` and the rest by one joint per finger bone (76 joints), and patch cells take faces from their covering structures. Patch: mesh, weights or shading improved. Palette cells are never renumbered. Pin a version and check the files against `SHA256SUMS`.
