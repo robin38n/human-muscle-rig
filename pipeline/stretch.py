@@ -4,10 +4,11 @@ A structure attaches where it lies on bone in the rest pose: its vertices within
 grouped by the joint that bone follows. Its path runs through those groups in the order of the skeleton,
 from the group at one end of the structure to the group at the other. On each bone the path enters where
 the structure comes from the bone before and leaves where it goes on to the next. Between two points it
-wraps round every joint it crosses once that joint bends away from it, on the side it passes the joint at
-rest and at least as far from it; on the inside of a bend it goes straight. The stretch of a pose is the
-length of the path, posed, over its length at rest. `viewer/src/engine/stretch.ts` computes the same at
-runtime from the metadata.
+passes every joint it crosses at least as far from it as at rest, on the side it passes it at rest, which
+turns with half the joint's rotation: the short way while that side lies towards the short way, round the
+side once it has turned behind, blended in between, so the length changes continuously with the pose. The
+stretch of a pose is the length of the path, posed, over its length at rest. `viewer/src/engine/stretch.ts`
+computes the same at runtime from the metadata.
 """
 
 import json
@@ -30,6 +31,9 @@ MIN_WRAP = 0.005  # a path that passes a joint closer than this at rest goes str
 # A path wraps round a joint at no more than this share of its points' distance from it: one that passes
 # the joint at its own end then clears the sphere at rest and lengthens smoothly as the bend opens.
 INSET = 0.9
+# Where the side lies within this cosine of square to the middle of the short way, the path passes between the
+# short way and the way round the side, so that it turns from one to the other without a jump (DESIGN §11)
+BLEND = 0.1
 # Default for "stretched": halfway between the most a structure lengthens in the neutral poses (1.039,
 # supinator with the forearm turned in `stand`) and the least the known stretches need (1.050, psoas of
 # the back leg in `deep_lunge`).
@@ -58,14 +62,12 @@ NOT_ATTACHED = {
 
 @dataclass(frozen=True)
 class Wrap:
-    """A joint the path turns round between two points, keeping at least `radius` from it. At rest it passes
-    the joint in the unit direction `side`, and the two points lie `angle` radians apart seen from the
-    joint, round that side."""
+    """A joint the path passes between two points, keeping at least `radius` from it, on the side `side`: the
+    unit direction halfway between the two points seen from the joint at rest."""
 
     joint: int
     radius: float
     side: np.ndarray
-    angle: float
 
 
 @dataclass(frozen=True)
@@ -242,20 +244,25 @@ def _closest(c, p, q):
     return p + np.clip((c - p) @ d / max(d @ d, 1e-12), 0, 1) * d
 
 
+def _between(x, y):
+    return float(np.arccos(np.clip(x @ y, -1.0, 1.0)))
+
+
 def _round_side(p, q, c, side):
-    """Angle between p and q seen from c, measured round `side`, and whether that is the long way round."""
+    """Angle from p to q seen from c along the way the path takes: the short way while `side` lies towards it, from
+    p via the side to q once the side has turned behind it, and in between, where the side lies square to the middle
+    of the short way within BLEND, a linear blend of the two."""
     u, v = (p - c) / np.linalg.norm(p - c), (q - c) / np.linalg.norm(q - c)
-    angle = float(np.arccos(np.clip(u @ v, -1, 1)))
-    long = bool((u + v) @ side < 0)
-    return (2 * np.pi - angle if long else angle), long
-
-
-def _angle(p, q, c, side):
-    return _round_side(p, q, c, side)[0]
+    short = _between(u, v)
+    via = _between(u, side) + _between(side, v)
+    middle = float(np.linalg.norm(u + v))
+    towards = float((u + v) @ side) / middle if middle > 1e-12 else 0.0  # opposite points: every way is half a turn
+    held = min(max((BLEND - towards) / (2 * BLEND), 0.0), 1.0)
+    return short + held * (via - short)
 
 
 def _with_wraps(skeleton, points):
-    """Points of a path from (joint, rest point), with the joints each segment turns round.
+    """Points of a path from (joint, rest point), with the joints each segment passes.
 
     A joint that only turns about its own bone (the radius) has nothing to wrap round.
     """
@@ -272,8 +279,8 @@ def _with_wraps(skeleton, points):
                 passing = float(np.linalg.norm(away))
                 radius = min(passing, INSET * np.linalg.norm(o - c), INSET * np.linalg.norm(p - c))
                 if radius >= MIN_WRAP:
-                    side = away / passing
-                    wraps.append(Wrap(joint, float(radius), side, _angle(o, p, c, side)))
+                    halfway = (o - c) / np.linalg.norm(o - c) + (p - c) / np.linalg.norm(p - c)
+                    wraps.append(Wrap(joint, float(radius), halfway / np.linalg.norm(halfway)))
         out.append(Point(j, p - skeleton.positions[j], tuple(wraps)))
     return out
 
@@ -312,7 +319,7 @@ def attachments(m):
                 Point(
                     int(sk.mirror[p.joint]),
                     p.offset * MIRROR_POINT,
-                    tuple(Wrap(int(sk.mirror[w.joint]), w.radius, w.side * MIRROR_POINT, w.angle) for w in p.wraps),
+                    tuple(Wrap(int(sk.mirror[w.joint]), w.radius, w.side * MIRROR_POINT) for w in p.wraps),
                 )
                 for p in out[inst.id]
             ]
@@ -335,12 +342,7 @@ def describe(skeleton, paths):
             entry = {"joint": skeleton.names[p.joint], "offset": _round(p.offset)}
             if p.wraps:
                 entry["wraps"] = [
-                    {
-                        "joint": skeleton.names[w.joint],
-                        "radius": round(w.radius, 6),
-                        "side": _round(w.side),
-                        "angle": round(w.angle, 6),
-                    }
+                    {"joint": skeleton.names[w.joint], "radius": round(w.radius, 6), "side": _round(w.side)}
                     for w in p.wraps
                 ]
             entries.append(entry)
@@ -356,10 +358,7 @@ def listed(skeleton, structures):
             Point(
                 index[a["joint"]],
                 np.array(a["offset"], float),
-                tuple(
-                    Wrap(index[w["joint"]], w["radius"], np.array(w["side"], float), w["angle"])
-                    for w in a.get("wraps", ())
-                ),
+                tuple(Wrap(index[w["joint"]], w["radius"], np.array(w["side"], float)) for w in a.get("wraps", ())),
             )
             for a in s["attachments"]
         ]
@@ -371,19 +370,21 @@ def listed(skeleton, structures):
 # ---- stretch of a pose
 
 
-def wrapped(p, q, c, radius, side, rest_angle):
-    """Length from p to q round a sphere at c on `side` of it, once the bend has opened on that side beyond
-    `rest_angle`; straight on the inside of a bend and where the segment clears the sphere on that side. A point
-    nearer to c than `radius` shrinks the sphere to itself, so the length does not jump to the straight one."""
-    straight = float(np.linalg.norm(q - p))
+def wrapped(p, q, c, radius, side):
+    """Length from p to q past a sphere at c on `side` of it: the two points `_round_side` apart round c, the
+    straight line between them while it clears the sphere, else the tangents and the arc between them. On the short
+    way that is the segment, straight or round the sphere where it cuts it; held to the side, the path bends at the
+    side. A point nearer to c than `radius` shrinks the sphere to itself, so the length does not jump."""
     a, b = float(np.linalg.norm(p - c)), float(np.linalg.norm(q - c))
+    if min(a, b) < 1e-9:
+        return float(np.linalg.norm(q - p))
     radius = min(radius, a, b)
-    angle, long = _round_side(p, q, c, side)
-    if angle <= rest_angle or (not long and np.linalg.norm(_closest(c, p, q) - c) >= radius):
-        return straight
-    arc = angle - np.arccos(min(radius / a, 1.0)) - np.arccos(min(radius / b, 1.0))
+    angle = _round_side(p, q, c, side)
+    touching = np.arccos(min(radius / a, 1.0)) + np.arccos(min(radius / b, 1.0))
+    if angle <= touching:
+        return float(np.sqrt(max(a * a + b * b - 2 * a * b * np.cos(angle), 0.0)))
     tangents = np.sqrt(max(a * a - radius * radius, 0.0)) + np.sqrt(max(b * b - radius * radius, 0.0))
-    return max(straight, float(tangents + radius * arc))
+    return float(tangents + radius * (angle - touching))
 
 
 def length(skeleton, points, local_q=None):
@@ -400,7 +401,7 @@ def length(skeleton, points, local_q=None):
             # the side turns with the joint by half its rotation, as the tissue round it does
             half = pose.qmat(pose.slerp(pose.IDENTITY, local_q[w.joint], 0.5))
             side = world[skeleton.parents[w.joint], :3, :3] @ half @ w.side
-            total += wrapped(before, here, world[w.joint, :3, 3], w.radius, side, w.angle) - straight
+            total += wrapped(before, here, world[w.joint, :3, 3], w.radius, side) - straight
     return total
 
 

@@ -40,7 +40,7 @@ export interface Structure {
 export interface Attachment {
   joint: string;
   offset: Vec3;
-  wraps?: { joint: string; radius: number; side: Vec3; angle: number }[];
+  wraps?: { joint: string; radius: number; side: Vec3 }[];
 }
 
 export type Region = "upper_body" | "core" | "lower_body" | "whole_body";

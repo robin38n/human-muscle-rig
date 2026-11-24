@@ -10,24 +10,25 @@ from tests.shapes import box, chain_skeleton
 # ---- the method, on shapes
 
 
+def turn(v, degrees):
+    """v turned about the x axis (a hinge); positive takes the lower point of the shapes below back."""
+    t = np.radians(degrees)
+    return np.array([v[0], v[1] * np.cos(t) - v[2] * np.sin(t), v[1] * np.sin(t) + v[2] * np.cos(t)])
+
+
 def test_a_bend_away_from_the_path_wraps_it_round_the_joint_and_a_bend_towards_it_does_not():
     c, side, r = np.zeros(3), np.array([0.0, 0.0, 1.0]), 0.02
     p, q = np.array([0.0, 0.2, r]), np.array([0.0, -0.2, r])  # straight down the front of a hinge
-    rest = stretch._angle(p, q, c, side)
-    assert stretch.wrapped(p, q, c, r, side, rest) == pytest.approx(0.4)
-
-    def bent(degrees):  # the lower point turned about the hinge; positive takes it back
-        t = np.radians(degrees)
-        return np.array([0.0, q[1] * np.cos(t) - q[2] * np.sin(t), q[1] * np.sin(t) + q[2] * np.cos(t)])
-
-    # bent back by 90 degrees, the front opens: two tangents and the arc between them
+    rest = np.pi - 2 * np.arctan2(r, 0.2)
+    assert stretch.wrapped(p, q, c, r, side) == pytest.approx(0.4)
+    # bent back by 90 degrees, the front opens: two tangents and the arc between them (the side turns half as far)
     a = np.hypot(0.2, r)
     tangents = 2 * np.sqrt(a * a - r * r)
     arc = rest + np.pi / 2 - 2 * np.arccos(r / a)
-    assert stretch.wrapped(p, bent(90), c, r, side, rest) == pytest.approx(tangents + r * arc)
+    assert stretch.wrapped(p, turn(q, 90), c, r, turn(side, 45)) == pytest.approx(tangents + r * arc)
     # bent forward, the path is on the inside of the bend and goes straight
-    q2 = bent(-90)
-    assert stretch.wrapped(p, q2, c, r, side, rest) == pytest.approx(np.linalg.norm(q2 - p))
+    q2 = turn(q, -90)
+    assert stretch.wrapped(p, q2, c, r, turn(side, -45)) == pytest.approx(np.linalg.norm(q2 - p))
 
 
 def test_a_point_nearer_to_the_joint_than_the_sphere_shrinks_it_and_the_length_does_not_jump():
@@ -36,11 +37,27 @@ def test_a_point_nearer_to_the_joint_than_the_sphere_shrinks_it_and_the_length_d
     beyond = np.array([0.0, np.cos(np.radians(200)), np.sin(np.radians(200))])  # 200 degrees round the front from p
 
     def length(distance):
-        return stretch.wrapped(p, beyond * distance, c, r, side, np.pi / 2)
+        return stretch.wrapped(p, beyond * distance, c, r, side)
 
     outside, inside = length(r * (1 + 1e-7)), length(r * (1 - 1e-7))
     assert inside == pytest.approx(outside, abs=1e-6) and outside > np.linalg.norm(beyond * r - p) + 0.01
     assert length(r / 2) > np.linalg.norm(beyond * r / 2 - p)  # still round the joint, not straight
+
+
+def test_the_path_turns_from_the_short_way_to_round_its_side_without_a_jump_as_the_side_turns_behind():
+    c, r = np.zeros(3), 0.02
+    p, q = np.array([0.0, 0.2, 0.0]), 0.2 * turn(np.array([0.0, 1.0, 0.0]), 100)  # 100 degrees apart, both 0.2 away
+    middle, normal = (p + q) / np.linalg.norm(p + q), np.array([1.0, 0.0, 0.0])
+    sides = np.radians(np.arange(0, 180.01, 0.25))  # from the middle of the short way, square to it, to behind it
+    lengths = np.array([stretch.wrapped(p, q, c, r, np.cos(t) * middle + np.sin(t) * normal) for t in sides])
+    touching = 2 * np.arccos(r / 0.2)
+    assert lengths[0] == pytest.approx(np.linalg.norm(q - p))  # the side towards the short way: straight
+    assert lengths[-1] == pytest.approx(2 * np.sqrt(0.04 - r * r) + r * (np.radians(260) - touching))  # the long way
+    assert np.all(np.diff(lengths) >= -1e-12)  # longer the further the side turns behind
+    assert np.abs(np.diff(lengths)).max() < 0.05 * (lengths[-1] - lengths[0])  # in small steps, no jump
+    # square to the short way, halfway between it (100 degrees) and the way via the side (180): 140 apart, straight
+    square = lengths[np.abs(sides - np.pi / 2).argmin()]
+    assert square == pytest.approx(0.4 * np.sin(np.radians(70)))
 
 
 def test_crossed_joints_are_those_the_path_turns_about():

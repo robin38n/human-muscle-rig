@@ -9,8 +9,7 @@ interface Wrap {
   joint: number;
   parent: number;
   radius: number;
-  side: THREE.Vector3;
-  angle: number; // radians between the two points at rest, seen from the joint, round `side`
+  side: THREE.Vector3; // halfway between the two points at rest, seen from the joint
 }
 
 interface Point {
@@ -26,31 +25,35 @@ interface Path {
   rest: number;
 }
 
+/** Within this cosine of square to the middle of the short way, the side blends the short way into the way round it. */
+const BLEND = 0.1;
 const IDENTITY = new THREE.Quaternion();
 const _u = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 
-/** Angle between p and q seen from c, measured round `side`, and whether that is the long way round. */
-function roundSide(p: THREE.Vector3, q: THREE.Vector3, c: THREE.Vector3, side: THREE.Vector3) {
+const between = (x: THREE.Vector3, y: THREE.Vector3) => Math.acos(THREE.MathUtils.clamp(x.dot(y), -1, 1));
+
+/**
+ * Angle from p to q seen from c along the way the path takes: the short way while `side` lies towards it, from p via
+ * the side to q once the side has turned behind it, and a linear blend of the two where it lies square to the middle
+ * of the short way within BLEND.
+ */
+function roundSide(p: THREE.Vector3, q: THREE.Vector3, c: THREE.Vector3, side: THREE.Vector3): number {
   _u.subVectors(p, c).normalize();
   _v.subVectors(q, c).normalize();
-  const angle = Math.acos(THREE.MathUtils.clamp(_u.dot(_v), -1, 1));
-  const long = _u.add(_v).dot(side) < 0;
-  return { angle: long ? 2 * Math.PI - angle : angle, long };
-}
-
-/** Distance from c to the segment p-q. */
-function clearance(p: THREE.Vector3, q: THREE.Vector3, c: THREE.Vector3): number {
-  const d = _u.subVectors(q, p);
-  const t = THREE.MathUtils.clamp(_v.subVectors(c, p).dot(d) / Math.max(d.lengthSq(), 1e-24), 0, 1);
-  return _v.copy(p).addScaledVector(d, t).distanceTo(c);
+  const short = between(_u, _v);
+  const via = between(_u, side) + between(side, _v);
+  const middle = _u.add(_v).length();
+  const towards = middle > 1e-12 ? _u.dot(side) / middle : 0; // opposite points: every way is half a turn
+  const held = THREE.MathUtils.clamp((BLEND - towards) / (2 * BLEND), 0, 1);
+  return short + held * (via - short);
 }
 
 /**
- * Length from p to q round a sphere at c on `side` of it, once the bend has opened on that side beyond
- * `restAngle`; straight on the inside of a bend and where the segment clears the sphere on that side.
+ * Length from p to q past a sphere at c on `side` of it: the two points `roundSide` apart round c, the straight line
+ * between them while it clears the sphere, else the tangents and the arc between them.
  */
 export function wrapped(
   p: THREE.Vector3,
@@ -58,17 +61,16 @@ export function wrapped(
   c: THREE.Vector3,
   radius: number,
   side: THREE.Vector3,
-  restAngle: number,
 ): number {
-  const straight = p.distanceTo(q);
   const a = p.distanceTo(c);
   const b = q.distanceTo(c);
-  radius = Math.min(radius, a, b); // a point nearer to c than the sphere shrinks it: no jump to the straight length
-  const { angle, long } = roundSide(p, q, c, side);
-  if (angle <= restAngle || (!long && clearance(p, q, c) >= radius)) return straight;
-  const arc = angle - Math.acos(Math.min(radius / a, 1)) - Math.acos(Math.min(radius / b, 1));
+  if (Math.min(a, b) < 1e-9) return p.distanceTo(q);
+  radius = Math.min(radius, a, b); // a point nearer to c than the sphere shrinks it: no jump
+  const angle = roundSide(p, q, c, side);
+  const touching = Math.acos(Math.min(radius / a, 1)) + Math.acos(Math.min(radius / b, 1));
+  if (angle <= touching) return Math.sqrt(Math.max(a * a + b * b - 2 * a * b * Math.cos(angle), 0));
   const tangents = Math.sqrt(Math.max(a * a - radius * radius, 0)) + Math.sqrt(Math.max(b * b - radius * radius, 0));
-  return Math.max(straight, tangents + radius * arc);
+  return tangents + radius * (angle - touching);
 }
 
 export class Stretch {
@@ -98,7 +100,6 @@ export class Stretch {
             parent: rig.joints[index(w.joint)].parent,
             radius: w.radius,
             side: new THREE.Vector3(...w.side),
-            angle: w.angle,
           })),
         })),
       }));
@@ -139,7 +140,7 @@ export class Stretch {
           // the side turns with the joint by half its rotation, as the tissue round it does
           _q.slerpQuaternions(IDENTITY, q[w.joint], 0.5).premultiply(rotation[w.parent]);
           const side = _d.copy(w.side).applyQuaternion(_q);
-          total += wrapped(posed[i - 1], posed[i], position[w.joint], w.radius, side, w.angle) - straight;
+          total += wrapped(posed[i - 1], posed[i], position[w.joint], w.radius, side) - straight;
         }
       }
       return total;

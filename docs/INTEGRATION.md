@@ -507,26 +507,32 @@ hmr.setRoles({ drives: { latissimus_dorsi_r: 1, biceps_brachii_long_r: 0.87 }, h
 
 ### The stretch of a pose (checked against the pipeline)
 
-Every muscle and tendon that spans a joint lists `attachments`: a path from where it attaches at one end to where it attaches at the other, through where it lies on the bones between. A point is `offset` metres from its `joint` in the rest pose and moves with it. On its way to a point the path turns round the joints its `wraps` name. The stretch is the length of the path in the pose over its length at rest; from `stretch.threshold` (1.045) on, the structure counts as stretched. Choose your own threshold if your exercises need it.
+Every muscle and tendon that spans a joint lists `attachments`: a path from where it attaches at one end to where it attaches at the other, through where it lies on the bones between. A point is `offset` metres from its `joint` in the rest pose and moves with it. On its way to a point the path passes the joints its `wraps` name, on the side `side` of each. The stretch is the length of the path in the pose over its length at rest; from `stretch.threshold` (1.045) on, the structure counts as stretched. Choose your own threshold if your exercises need it.
 
-With R and t the world rotation and position of every joint and q its local rotation:
+With R and t the world rotation and position of every joint, q its local rotation, and angle(x, y) = acos(x · y) for unit vectors:
 
 ```
 point    = t[joint] + R[joint] * offset
 segment  = |point - previous point|, plus for each of the point's wraps:
   c      = t[wrap.joint]
   side   = R[parent of wrap.joint] * slerp(identity, q[wrap.joint], 0.5) * wrap.side
-  angle  = angle between previous point and point, seen from c and measured round side
-           (2π minus it where the short way lies opposite side: the long way round)
-  radius = the smallest of wrap.radius and the distances of the two points from c
-  if angle > wrap.angle and (the long way round or the segment passes c closer than radius):
-           add the length round a sphere of that radius at c on that side, minus the straight length
+  a, b   = distances of the previous point and the point from c; u, v the unit directions to them
+  short  = angle(u, v)
+  via    = angle(u, side) + angle(side, v)
+  f      = (u + v) · side / |u + v|            (0 where u + v is 0)
+  w      = clamp((0.1 - f) / 0.2, 0, 1)
+  angle  = short + w * (via - short)
+  radius = the smallest of wrap.radius, a and b
+  touch  = acos(radius / a) + acos(radius / b)
+  length = sqrt(a² + b² - 2ab cos(angle))                           if angle <= touch
+           sqrt(a² - radius²) + sqrt(b² - radius²) + radius * (angle - touch)   otherwise
+  add length minus |point - previous point|
 length   = sum of the segments; the rest length is the same with every rotation the identity
 ```
 
 The intensity of a stretch is how far it lies beyond the threshold: (ratio − `stretch.threshold`) / (`stretch.full` − `stretch.threshold`), at most 1, with `stretch.full` = 1.2 (20 % longer than at rest).
 
-A wrap only lengthens a path on the outside of a bend: on the inside, and before the bend opens on its side, the path is straight. `viewer/src/engine/stretch.ts` is the reference (`wrapped` holds the sphere); the viewer's tests hold it to the pipeline's values for every pose. The root translation does not matter. Paths are lines: a fan-shaped muscle is one line from the far end of its origin, and a long one stretches less as a whole than in its most stretched part (the erector spinae, sacrum to skull). A ratio compares a structure with itself; between two structures it says nothing about which stretch is felt more.
+`wrap.side` is the direction halfway between the two points seen from the joint at rest, and turns with half the joint's rotation, as the tissue round it does. While it lies towards the short way between the two points (f at least 0.1), the path takes the short way: straight, or round the sphere where the straight line would cut it. Once it has turned behind (f at most −0.1), the path goes from one point via the side to the other, round the outside of the bend. In between the angle blends linearly, so the length changes continuously with the pose (short of a joint turned half round from rest, where its half rotation has two answers). `viewer/src/engine/stretch.ts` is the reference (`wrapped` holds the sphere); the viewer's tests hold it to the pipeline's values for every pose. The root translation does not matter. Paths are lines: a fan-shaped muscle is one line from the far end of its origin, and a long one stretches less as a whole than in its most stretched part (the erector spinae, sacrum to skull). A ratio compares a structure with itself; between two structures it says nothing about which stretch is felt more.
 
 ## The lighter model and patches
 

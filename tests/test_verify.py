@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from pipeline import anchors, export_glb, pose, props, verify
 from pipeline.anchors import Anchor
@@ -96,7 +97,8 @@ def test_the_view_of_a_shot_counts_the_pixels_a_role_covers_and_what_hides_it():
 
 def bent_path():
     """On the chain of tiny_model: a path from below the middle joint to a point beside it, near the axis it bends
-    about, so that bending it turns the wrap round the joint to the long way at once (a side flip, DESIGN §11)."""
+    about, where the side the path passes on turns square to its plane as the joint bends: the old rule flipped the
+    wrap to the long way round at once there, 50 % longer (DESIGN §11)."""
     from pipeline import stretch
 
     sk = chain_skeleton()
@@ -109,23 +111,40 @@ def bent(degrees):
     return q
 
 
-def test_a_side_flip_is_found_where_it_happens_and_a_smooth_change_is_no_jump():
+def test_a_bend_that_turns_the_side_square_to_the_path_lengthens_it_without_a_jump():
     from pipeline import stretch
 
     sk, points = bent_path()
     rest = stretch.length(sk, points)
     ratio = {d: stretch.length(sk, points, bent(d)) / rest for d in range(-150, 151, 5)}
-    k = max(range(0, 150, 5), key=lambda d: abs(ratio[d + 5] - ratio[d]))
-    t, size, joint = verify.jump(sk, points, rest, bent(k), bent(k + 5), ratio[k], ratio[k + 5])
-    assert joint == "j1" and size > 0.4  # 50 % longer at once, round the far side
-    exact = k + 5 * t
-    assert stretch.length(sk, points, bent(exact + 0.01)) - stretch.length(sk, points, bent(exact - 0.01)) > 0.4 * rest
-    steps = [(d, d - 5) for d in range(0, -150, -5)]  # bent the other way: smooth, if steep
-    assert max(abs(ratio[a] - ratio[b]) for a, b in steps) > verify.JUMP
+    steps = [(d, d + 5) for d in range(-150, 150, 5)]
     assert all(verify.jump(sk, points, rest, bent(a), bent(b), ratio[a], ratio[b]) is None for a, b in steps)
+    assert max(abs(ratio[b] - ratio[a]) for a, b in steps) > verify.JUMP  # steep in places, but smooth
+    fine = [stretch.length(sk, points, bent(d)) / rest for d in np.arange(0, 150.01, 0.25)]
+    assert np.abs(np.diff(fine)).max() < 0.01 and ratio[150] > 1.1  # round the far side in the end
 
 
-def test_the_stretch_check_names_side_flips_and_fails_a_neutral_pose_that_stretches(tmp_path, monkeypatch):
+def test_a_jump_is_found_where_it_happens_and_a_steep_smooth_change_is_none(monkeypatch):
+    from pipeline import stretch
+
+    sk, points = bent_path()
+    rest = stretch.length(sk, points)
+    smooth = stretch.length
+
+    def stepped(skeleton, path, local_q=None):  # 30 % longer at once past 40 degrees of bend
+        degrees = 0.0 if local_q is None else np.degrees(2 * np.arctan2(local_q[1][0], local_q[1][3]))
+        return smooth(skeleton, path, local_q) + (0.3 * rest if degrees > 40 else 0.0)
+
+    monkeypatch.setattr(stretch, "length", stepped)
+    ratio = {d: stretch.length(sk, points, bent(d)) / rest for d in (35, 45)}
+    t, size = verify.jump(sk, points, rest, bent(35), bent(45), ratio[35], ratio[45])
+    assert 35 + 10 * t == pytest.approx(40, abs=1e-3) and size == pytest.approx(0.3, abs=1e-3)
+    monkeypatch.setattr(stretch, "length", smooth)
+    a, b = smooth(sk, points, bent(0)) / rest, smooth(sk, points, bent(-150)) / rest  # all of it in one step
+    assert abs(b - a) > 0.15 and verify.jump(sk, points, rest, bent(0), bent(-150), a, b) is None
+
+
+def test_the_stretch_check_fails_a_jump_in_a_clip_or_a_sweep_and_a_neutral_pose_that_stretches(tmp_path, monkeypatch):
     from pipeline import stretch
 
     sk, points = bent_path()
@@ -142,10 +161,19 @@ def test_the_stretch_check_names_side_flips_and_fails_a_neutral_pose_that_stretc
         return verify.check_stretch(tiny_model(), [clip], pose.Motion(sk, path), log=lambda *_: None)
 
     ok, detail = check("{public: true}")
-    assert ok and "clip frames: 0 jumps, 1 side flips (the largest m +0.497 at bend frame 29.18 round j1)" in detail
-    assert "sweeps, not judged: 0 side flips, 0 other jumps" in detail
+    assert ok and "jumps: 0 in clip frames, 0 in sweeps" in detail, detail
     ok, detail = check("{j1: {flexion: 150}}")
     assert not ok and detail.startswith("pose stand stretches m;")
+    smooth = stretch.length
+
+    def stepped(skeleton, path, local_q=None):  # 30 % longer at once past 100 degrees of bend either way
+        degrees = 0.0 if local_q is None else np.degrees(2 * np.arctan2(abs(local_q[1][0]), local_q[1][3]))
+        return smooth(skeleton, path, local_q) * (1.3 if degrees > 100 else 1.0)
+
+    monkeypatch.setattr(stretch, "length", stepped)
+    ok, detail = check("{public: true}")
+    assert not ok and detail.startswith("jump: m +0.")
+    assert "jumps: 1 in clip frames, 1 in sweeps" in detail and "at bend frame 20.00" in detail, detail
 
 
 def test_contacts_notice_a_structure_that_sinks_into_its_neighbour():

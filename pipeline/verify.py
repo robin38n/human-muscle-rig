@@ -1102,22 +1102,9 @@ def mirrored(skeleton, local_q):
     return out
 
 
-def wrap_sides(skeleton, points, local_q):
-    """[(joint, whether the path runs the long way round it)] per wrap of a path, placed as stretch.length places it."""
-    world = pose.world_matrices(skeleton, local_q)
-    P = [world[p.joint, :3, :3] @ p.offset + world[p.joint, :3, 3] for p in points]
-    out = []
-    for before, here, point in zip(P, P[1:], points[1:]):
-        for w in point.wraps:
-            half = pose.qmat(pose.slerp(pose.IDENTITY, local_q[w.joint], 0.5))
-            side = world[skeleton.parents[w.joint], :3, :3] @ half @ w.side
-            out.append((skeleton.names[w.joint], stretch._round_side(before, here, world[w.joint, :3, 3], side)[1]))
-    return out
-
-
 def jump(skeleton, points, rest, qa, qb, ra, rb):
     """Where the ratio of a path jumps between rotations qa and qb (ratios ra and rb), or None where it changes
-    smoothly: (share of the way, size, joint whose wrap turns to the other way round it or None)."""
+    smoothly: (share of the way, size)."""
     lo, hi = 0.0, 1.0
     for _ in range(STRETCH_HALVINGS):
         if abs(rb - ra) < JUMP:
@@ -1130,9 +1117,7 @@ def jump(skeleton, points, rest, qa, qb, ra, rb):
             lo, ra = mid, rm
     if abs(rb - ra) < JUMP:
         return None
-    before, after = (wrap_sides(skeleton, points, pose.slerp(qa, qb, t)) for t in (lo, hi))
-    flipped = next((joint for (joint, a), (_, b) in zip(before, after) if a != b), None)
-    return (lo + hi) / 2, rb - ra, flipped
+    return (lo + hi) / 2, rb - ra
 
 
 _stretch = {}
@@ -1172,8 +1157,7 @@ def check_stretch(m, clips, motion, log=print):
     """The stretch of the paths the metadata lists (§11), judged without anatomy per pose, in every authored pose and
     clip frame and along every range sweep, from rest to its end in SWEEP_STEPS:
     - bounds: every ratio within STRETCH_BOUNDS;
-    - jumps: none between neighbouring clip frames. A side flip, a wrap that turns to the other way round its joint,
-      is the method's limit (§11): counted and named, not judged. The jumps of the range sweeps are reported only;
+    - jumps: none between neighbouring clip frames or sweep steps;
     - symmetry: a pose and its mirror image give mirrored ratios, to 1e-5 (the metadata rounds the paths to 1e-6);
     - neutral: rest gives 1 and NEUTRAL stretch nothing.
     """
@@ -1202,17 +1186,17 @@ def check_stretch(m, clips, motion, log=print):
             high = (float(ratios[n, s]), f"{ids[s]} in {name}" + (f" step {n}" if name in sweeps else ""))
     problems += [f"{where} {r:.2f} outside {STRETCH_BOUNDS}" for r, where in (low, high)
                  if not STRETCH_BOUNDS[0] <= r <= STRETCH_BOUNDS[1]]  # fmt: skip
-    # jumps: per kind, side flips and others, as (size, where)
-    jumps = {"clip frame": ([], []), "sweep": ([], [])}
+    # jumps, per kind as (size, where)
+    jumps = {"clip frame": [], "sweep": []}
     for name, Q in [(c["name"], c["rotations"]) for c in clips] + [(name, sweeps[name]) for name in sweeps]:
         ratios, kind = R[name], "sweep" if name in sweeps else "clip frame"
         for n, s in zip(*np.nonzero(np.abs(np.diff(ratios, axis=0)) >= JUMP)):
             found = jump(sk, paths[ids[s]], rest[s], Q[n], Q[n + 1], ratios[n, s], ratios[n + 1, s])
             if found is not None:
-                t, size, joint = found
+                t, size = found
                 where = f"{ids[s]} {size:+.3f} at {name} {'frame' if kind == 'clip frame' else 'step'} {n + t:.2f}"
-                jumps[kind][joint is None].append((abs(size), where + (f" round {joint}" if joint else "")))
-    problems += [f"jump: {what}" for _, what in sorted(jumps["clip frame"][1], reverse=True)[:5]]
+                jumps[kind].append((abs(size), where))
+    problems += [f"jump: {what}" for _, what in sorted(jumps["clip frame"] + jumps["sweep"], reverse=True)[:5]]
     # symmetry
     twin = {sid: f"{sid[:-2]}{'_l' if sid.endswith('_r') else '_r'}" for sid in ids if sid[-2:] in ("_r", "_l")}
     order = [ids.index(twin[sid]) if sid in twin else None for sid in ids]
@@ -1230,17 +1214,14 @@ def check_stretch(m, clips, motion, log=print):
         problems += [f"pose {name} stretches {', '.join(over)}"] if over else []
     neutral = max(float(R[f"pose {name}"].max()) for name in NEUTRAL)
 
-    def listed(found, what):
-        return f"{len(found)} {what}" + (f" (the largest {max(found)[1]})" if found else "")
-
     counts = {"pose": len(motion.poses), "clip frame": sum(len(c["rotations"]) for c in clips),
               "sweep step": len(sweeps) * (SWEEP_STEPS + 1)}  # fmt: skip
+    steepest = max((float(np.abs(np.diff(R[c["name"]], axis=0)).max(initial=0.0)) for c in clips), default=0.0)
     detail = (
         f"{', '.join(f'{n} {kind}s' for kind, n in counts.items())}, {len(ids)} paths; ratios {low[0]:.2f} ({low[1]}) "
         f"to {high[0]:.2f} ({high[1]}), limit {STRETCH_BOUNDS[0]:g} to {STRETCH_BOUNDS[1]:g}; mirror images agree to "
-        f"{worst:.0e}; neutral poses at most {neutral:.3f}; clip frames: {len(jumps['clip frame'][1])} jumps, "
-        f"{listed(jumps['clip frame'][0], 'side flips')} not judged (§11); sweeps, not judged: "
-        f"{listed(jumps['sweep'][0], 'side flips')}, {listed(jumps['sweep'][1], 'other jumps')}"
+        f"{worst:.0e}; neutral poses at most {neutral:.3f}; jumps: {len(jumps['clip frame'])} in clip frames, "
+        f"{len(jumps['sweep'])} in sweeps (largest change between clip frames {steepest:.3f})"
     )
     return not problems, "; ".join(problems + [detail])
 

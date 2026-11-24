@@ -21,19 +21,44 @@ describe("wrapped", () => {
   const p = new THREE.Vector3(0, 0.2, 0.02);
   const q = new THREE.Vector3(0, -0.2, 0.02);
   const restAngle = Math.PI - 2 * Math.atan2(0.02, 0.2);
-  const turned = (degrees: number) =>
-    q.clone().applyAxisAngle(new THREE.Vector3(1, 0, 0), THREE.MathUtils.degToRad(degrees));
+  // the lower point turned about the hinge, and the side with it by half (positive takes the point back)
+  const turned = (v: THREE.Vector3, degrees: number) =>
+    v.clone().applyAxisAngle(new THREE.Vector3(1, 0, 0), THREE.MathUtils.degToRad(degrees));
 
   it("goes straight at rest and on the inside of a bend", () => {
-    expect(wrapped(p, q, c, 0.02, side, restAngle)).toBeCloseTo(0.4, 9);
-    const forward = turned(-90);
-    expect(wrapped(p, forward, c, 0.02, side, restAngle)).toBeCloseTo(p.distanceTo(forward), 9);
+    expect(wrapped(p, q, c, 0.02, side)).toBeCloseTo(0.4, 9);
+    const forward = turned(q, -90);
+    expect(wrapped(p, forward, c, 0.02, turned(side, -45))).toBeCloseTo(p.distanceTo(forward), 9);
   });
 
   it("runs round the joint on the outside of a bend", () => {
     const a = Math.hypot(0.2, 0.02);
     const expected = 2 * Math.sqrt(a * a - 0.0004) + 0.02 * (restAngle + Math.PI / 2 - 2 * Math.acos(0.02 / a));
-    expect(wrapped(p, turned(90), c, 0.02, side, restAngle)).toBeCloseTo(expected, 9);
+    expect(wrapped(p, turned(q, 90), c, 0.02, turned(side, 45))).toBeCloseTo(expected, 9);
+  });
+
+  it("turns from the short way to round its side without a jump as the side turns behind", () => {
+    const far = new THREE.Vector3(0, 0.2, 0);
+    const other = turned(far, 100); // 100 degrees apart seen from the joint
+    const middle = far.clone().add(other).normalize();
+    const lengths = Array.from({ length: 721 }, (_, i) => {
+      const t = THREE.MathUtils.degToRad(i / 4); // from the middle of the short way, square to it, to behind it
+      const s = middle
+        .clone()
+        .multiplyScalar(Math.cos(t))
+        .add(new THREE.Vector3(Math.sin(t), 0, 0));
+      return wrapped(far, other, c, 0.02, s);
+    });
+    const touching = 2 * Math.acos(0.1);
+    expect(lengths[0]).toBeCloseTo(far.distanceTo(other), 9);
+    expect(lengths[720]).toBeCloseTo(
+      2 * Math.sqrt(0.04 - 0.0004) + 0.02 * (THREE.MathUtils.degToRad(260) - touching),
+      9,
+    );
+    expect(lengths[360]).toBeCloseTo(0.4 * Math.sin(THREE.MathUtils.degToRad(70)), 9); // square: 140 apart, straight
+    const steps = lengths.slice(1).map((l, i) => l - lengths[i]);
+    expect(Math.min(...steps)).toBeGreaterThan(-1e-12);
+    expect(Math.max(...steps)).toBeLessThan(0.05 * (lengths[720] - lengths[0]));
   });
 });
 

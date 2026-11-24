@@ -44,6 +44,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 - Design document, licence verification record and integration notes.
 
 ### Changed (breaking)
+- The wraps of a stretch path (`structures[].attachments[].wraps`) lose `angle`, and `side` is now the direction halfway between the two points seen from the joint at rest. The path takes the short way past a joint while that side lies towards it, goes round the side once the side has turned behind, and blends the two in between (`docs/INTEGRATION.md`, "The stretch of a pose"); ports of the stretch follow `viewer/src/engine/stretch.ts`.
 - The finger joints `fingers_01_r` and the rest are gone: each finger bends at three joints of its own and the thumb at three, 76 joints in all. `fingers_01` to `fingers_03` are now chains that set the same joint of all four fingers; a pose or clip that set the old joints sets the chains or the new joints instead.
 - Patch cells take faces from their covering structures, on both models: an app that ignores `patches` still paints them in the covering layer's default colour, but its highlights leave those spots grey. Apps that highlight adopt the patch rule (`docs/INTEGRATION.md`).
 
@@ -93,6 +94,7 @@ After the owner's second look at the lighter model's feet (2026-11-24):
 - The lighter model's feet hint at the toes: five toes where the bones lie, a shallow groove between two of them, a scalloped front and a flat sole; the round front without toes looked like a shoe. Hands and feet take 5,000 of the model's triangles instead of 4,400; the total is unchanged.
 
 ### Fixed
+- The stretch no longer jumps along a movement where a wrap turned to the other way round its joint: the 30 jumps in the frames of the shipped clips (up to 18.6 %) and the 166 in the range sweeps are gone, and the check "stretch" judges the sweeps too. Flexor carpi radialis no longer counts as stretched in `handstand`, `planche`, `plank`, `push_up` and `handstand_push_up` (1.10 at the top of a push-up, 0.93 below it before; at most 1.02 now), nor flexor digitorum profundus in `handstand_push_up`; flexor digitorum superficialis now does in part of it. Biceps femoris in `pancake` measures 1.28 instead of 1.47, the back leg's sartorius 1.08 instead of 1.10 in `front_split` and `deep_lunge` (`docs/DESIGN.md` §11).
 - The stretch no longer jumps where a point of a path comes nearer to a joint than the sphere it wraps round: the sphere shrinks to that point instead of the path going straight. Brachioradialis in `handstand`, `plank` and `glute_bridge` measures 1.038 instead of 1.033. The runtime (`viewer/src/engine/stretch.ts`) and the rule in `docs/INTEGRATION.md` follow.
 - The grip on the bar: the fingers lie side by side round it instead of winding along it or floating beside the hand, each closed against the bar at its own joints, and the thumb closes round its underside instead of standing up beside the index finger.
 - Through the chin-up the hands keep their place on the bar and only turn about it; halfway up they slid 5 cm outward and the little fingers went 8 mm into the bar.
