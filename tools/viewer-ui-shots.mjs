@@ -206,6 +206,22 @@ const SCENES = [
       await sceneOption(page, 1, true).click();
     },
   ],
+  // Wide poses framed for the whole stage in one model, then Compare: the camera backs off, so both figures stay whole.
+  ...[
+    ["compare-wide-t-pose", /^\s*(T-pose|T-Pose)\s*$/],
+    ["compare-wide-side-split", /^\s*(Side split|Seitspagat)\s*$/],
+    ["compare-wide-equipment", /Chin-up, hanging|Klimmzug, hängend/], // the bar is kept in view too
+  ].map(([name, label]) => [
+    name,
+    async (page) => {
+      await page.keyboard.press("Escape");
+      await model(page, 0).click();
+      await page.locator("#tab-poses").click();
+      await pose(page, label).click();
+      await page.locator(".toolbar .reset").click();
+      await model(page, 2).click(); // no reset after it
+    },
+  ]),
 ];
 
 mkdirSync(outDir, { recursive: true });

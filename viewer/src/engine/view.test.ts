@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createView } from "./view";
+import { type CameraState, createView } from "./view";
 
 // What the renderer is asked to draw; there is no GPU here.
 const draws: { camera: THREE.Camera; position: number[]; aspect: number; viewport: number[]; scissor: boolean }[] = [];
@@ -150,5 +150,111 @@ describe("the view with two panes", () => {
     expect(draws).toHaveLength(1);
     expect(draws[0].aspect).toBeCloseTo(1000 / 800);
     expect(view.panes()).toHaveLength(1);
+  });
+});
+
+// How far out the box reaches in a pane as the camera shows it: the largest |ndc| of its corners (1 = the edge).
+function extent(view: ReturnType<typeof createView>, box: THREE.Box3) {
+  const [pane] = view.panes();
+  let most = 0;
+  for (let i = 0; i < 8; i++) {
+    const corner = new THREE.Vector3(
+      i & 1 ? box.max.x : box.min.x,
+      i & 2 ? box.max.y : box.min.y,
+      i & 4 ? box.max.z : box.min.z,
+    );
+    const [x, y] = view.project([corner])[0];
+    most = Math.max(most, Math.abs(x / (pane.width / 2) - 1), Math.abs(y / (pane.height / 2) - 1));
+  }
+  return most;
+}
+
+const WIDE = new THREE.Box3(new THREE.Vector3(-1, 0, -0.2), new THREE.Vector3(1, 1.8, 0.2)); // arms out
+const NARROW = new THREE.Box3(new THREE.Vector3(-0.3, 0, -0.2), new THREE.Vector3(0.3, 1.8, 0.2));
+const distance = (c: { position: number[]; target: number[] }) =>
+  new THREE.Vector3(...c.position).distanceTo(new THREE.Vector3(...c.target));
+
+describe("fitting the camera to the panes", () => {
+  const start = (width: number, height: number, box: THREE.Box3) => {
+    const view = createView(canvas(width, height), new THREE.Scene());
+    view.setBounds(() => box);
+    view.reset(box); // framed for the whole stage, as the visitor finds it
+    return view;
+  };
+
+  it("backs a wide figure off along the view direction until it lies inside each pane", () => {
+    const view = start(1000, 800, WIDE);
+    const before = view.camera();
+    expect(extent(view, WIDE)).toBeLessThan(1);
+    view.split(true);
+    expect(extent(view, WIDE)).toBeGreaterThan(1); // cut at the sides of a half
+    view.fitBack();
+    const after = view.camera();
+    expect(extent(view, WIDE)).toBeCloseTo(1 / 1.05, 2); // just far enough
+    expect(after.target).toEqual(before.target);
+    const direction = (c: typeof before) =>
+      new THREE.Vector3(...c.position).sub(new THREE.Vector3(...c.target)).normalize();
+    expect(direction(after).distanceTo(direction(before))).toBeLessThan(1e-9);
+    expect(distance(after)).toBeGreaterThan(distance(before));
+  });
+
+  it("leaves a figure that fits, and never moves closer", () => {
+    const view = start(1000, 800, NARROW);
+    view.split(true);
+    const before = view.camera();
+    expect(extent(view, NARROW)).toBeLessThan(1 / 1.05);
+    view.fitBack();
+    expect(view.camera()).toEqual(before);
+  });
+
+  it("backs off again where the panes change from stacked to side by side, and not on other resizes", () => {
+    const element = canvas(300, 400);
+    const view = createView(element, new THREE.Scene());
+    view.setBounds(() => WIDE);
+    view.reset(WIDE);
+    view.split(true);
+    view.fitBack();
+    const stacked = view.camera();
+    expect(extent(view, WIDE)).toBeLessThanOrEqual(1);
+    const resize = (width: number) => {
+      Object.assign(element, { clientWidth: width, width });
+      view.resize();
+    };
+    resize(310); // still stacked
+    expect(view.camera()).toEqual(stacked);
+    resize(330); // side by side: each pane is half as wide, which cuts a wide figure
+    expect(extent(view, WIDE)).toBeLessThanOrEqual(1);
+    const side = view.camera();
+    expect(distance(side)).toBeGreaterThan(distance(stacked));
+    resize(300); // stacked again: it fits, the camera stays
+    expect(view.camera()).toEqual(side);
+  });
+
+  it("shows more by a larger height with an orthographic camera", () => {
+    const view = createView(canvas(1000, 800), new THREE.Scene());
+    view.setBounds(() => WIDE);
+    view.setView({ azimuth: 0, elevation: 0, center: [0, 0.9, 0], height: 2.2 });
+    view.split(true);
+    view.fitBack();
+    expect(view.camera().height).toBeGreaterThan(2.2);
+    expect(extent(view, WIDE)).toBeCloseTo(1 / 1.05, 2);
+  });
+
+  it("keeps the camera of a state exactly, also in two panes", () => {
+    const view = start(1000, 800, WIDE);
+    view.split(true);
+    const state: CameraState = { type: "perspective", position: [3, 1.5, 4], target: [0, 0.9, 0], fov: 35 };
+    view.setCamera(state);
+    view.render();
+    const { position, target } = view.camera();
+    position.forEach((c, i) => expect(c).toBeCloseTo(state.position[i], 9)); // the controls round the last digit
+    expect(target).toEqual(state.target);
+  });
+
+  it("does nothing without bounds", () => {
+    const view = createView(canvas(1000, 800), new THREE.Scene());
+    const before = view.camera();
+    view.fitBack();
+    expect(view.camera()).toEqual(before);
   });
 });

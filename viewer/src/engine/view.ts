@@ -5,6 +5,7 @@ import type { Vec3, ViewSpec } from "./meta";
 import { type Pane, paneAt as paneIn, panesOf } from "./panes";
 
 const DISTANCE = 6; // metres; orthographic framing does not depend on it
+const FIT_MARGIN = 1.05; // a figure that fits keeps this much room to the edge of its pane
 const HOME = { position: new THREE.Vector3(1.0, 1.25, 3.5), target: new THREE.Vector3(0, 0.88, 0) };
 
 /** The orbit camera as plain numbers, for the debug state. */
@@ -23,6 +24,10 @@ export interface View {
   split(on: boolean): void;
   /** The panes as laid out now. */
   panes(): Pane[];
+  /** What a split view keeps whole: a pane changing its layout calls it (the figure with its equipment). */
+  setBounds(bounds: () => THREE.Box3): void;
+  /** Move the camera back along its view direction, just far enough that the bounds fit a pane; never closer. */
+  fitBack(): void;
   /** The pane under a pointer position (client coordinates). */
   paneAt(clientX: number, clientY: number): number;
   setView(spec: ViewSpec): void;
@@ -80,7 +85,10 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
   attachLight(persp);
 
   let splitOn = false;
+  let bounds: (() => THREE.Box3) | null = null;
   const panes = () => panesOf(canvas.clientWidth || 1, canvas.clientHeight || 1, splitOn);
+  const stacked = () => splitOn && panes()[1].y > 0;
+  let wasStacked = false;
 
   const size = new THREE.Vector2();
   function resize(force = false) {
@@ -89,6 +97,10 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
     if (!force && renderer.getSize(size).equals({ x: w, y: h })) return; // setting the size clears the canvas
     renderer.setSize(w, h, false);
     fit();
+    if (stacked() !== wasStacked) {
+      wasStacked = stacked();
+      if (splitOn) fitBack(); // the panes changed their shape: what was whole may be cut now
+    }
     state.dirty = true;
   }
 
@@ -102,7 +114,46 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
 
   function split(on: boolean) {
     splitOn = on;
+    wasStacked = stacked();
     fit();
+    state.dirty = true;
+  }
+
+  function fitBack() {
+    if (!bounds) return;
+    const box = bounds();
+    if (box.isEmpty()) return;
+    const camera = state.camera;
+    camera.updateMatrixWorld();
+    const [pane] = panes();
+    const aspect = pane.width / pane.height;
+    const corner = new THREE.Vector3();
+    const at = (i: number) =>
+      corner
+        .set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z)
+        .applyMatrix4(camera.matrixWorldInverse);
+    if (camera instanceof THREE.PerspectiveCamera) {
+      const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      let back = 0;
+      for (let i = 0; i < 8; i++) {
+        const { x, y, z } = at(i);
+        back = Math.max(back, (FIT_MARGIN * Math.max(Math.abs(x) / aspect, Math.abs(y))) / tan + z); // z = -depth
+      }
+      if (back <= 0) return;
+      camera.position.addScaledVector(camera.getWorldDirection(corner), -back);
+      controls.update();
+    } else {
+      // an orthographic camera shows more by a larger height, not by distance
+      const shown = camera.userData.height / camera.zoom;
+      let needed = shown;
+      for (let i = 0; i < 8; i++) {
+        const { x, y } = at(i);
+        needed = Math.max(needed, 2 * FIT_MARGIN * Math.max(Math.abs(x) / aspect, Math.abs(y)));
+      }
+      if (needed === shown) return;
+      camera.zoom = camera.userData.height / needed;
+      camera.updateProjectionMatrix();
+    }
     state.dirty = true;
   }
 
@@ -263,6 +314,8 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
     render,
     split,
     panes,
+    setBounds: (b) => (bounds = b),
+    fitBack,
     paneAt,
     setView,
     reset,

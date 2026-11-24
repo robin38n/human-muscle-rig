@@ -56,11 +56,18 @@ function figure(meta: Meta, layers: string[]): Model {
 }
 
 // A view that records what it is asked to draw: for each pane, the camera and which figures were on.
-function viewer(meta: Meta, start: Variant = "full") {
+function viewer(meta: Meta, start: Variant = "full", setups = new Map<string, THREE.Group>()) {
   const figures = { full: figure(meta, ["muscles", "bones"]), lite: figure(meta, ["body"]) };
   const on = () => (["full", "lite"] as const).filter((v) => figures[v].scene.visible);
   let split = false;
-  const touched = { pane: 0, rays: [] as (number | undefined)[], picks: [] as Variant[][], drawn: [] as Drawn[] };
+  const touched = {
+    pane: 0,
+    rays: [] as (number | undefined)[],
+    picks: [] as Variant[][],
+    drawn: [] as Drawn[],
+    fits: [] as THREE.Box3[],
+  };
+  let bounds = () => new THREE.Box3();
   const camera = new THREE.PerspectiveCamera();
   const view = {
     state: { dirty: false, camera },
@@ -68,6 +75,8 @@ function viewer(meta: Meta, start: Variant = "full") {
     camera: () => ({ type: "perspective", position: camera.position.toArray(), target: [0, 1, 0], fov: 35 }),
     shotView: () => ({ azimuth: 0, elevation: 0, center: [0, 1, 0], height: 2 }),
     split: (on: boolean) => (split = on),
+    setBounds: (b: () => THREE.Box3) => (bounds = b),
+    fitBack: () => touched.fits.push(bounds()), // what the view would keep whole
     panes: () => panesOf(100, 100, split),
     paneAt: () => touched.pane,
     pixel: () => ({ x: 0, y: 0, width: 1, height: 1 }),
@@ -99,7 +108,7 @@ function viewer(meta: Meta, start: Variant = "full") {
     files: { full: "full.glb", lite: "lite.glb" },
     canvas: { clientWidth: 100, clientHeight: 100 } as HTMLCanvasElement,
     figures,
-    setups: new Map(),
+    setups,
     view,
     palette,
     veilPalette,
@@ -504,6 +513,44 @@ describe.skipIf(!meta)("the comparison of both models", () => {
     expect(v.shown).toEqual(["full"]);
     v.setVariant("lite");
     expect(v.shown).toEqual(["lite"]);
+  });
+
+  describe("the camera", () => {
+    const withBar = () => {
+      const bar = new THREE.Group();
+      bar.add(new THREE.Mesh(new THREE.BoxGeometry(2, 0.1, 0.1)));
+      bar.position.set(0, 2.2, 0.5);
+      return viewer(m, "full", new Map([["pullup_bar", bar]]));
+    };
+
+    it("is backed off once on entering, for the figure and the equipment of its setup", () => {
+      const { v, touched } = withBar();
+      v.setPose({ pose: "chin_up_hang" });
+      v.setCompare(true);
+      v.setCompare(true); // no change
+      expect(touched.fits).toHaveLength(1);
+      expect(touched.fits[0].min.x).toBeCloseTo(-1); // the ends of the bar
+      expect(touched.fits[0].max.y).toBeCloseTo(2.25);
+    });
+
+    it("is left alone on leaving, on switching models and where no equipment is in the way", () => {
+      const { v, touched } = withBar();
+      v.setVariant("lite");
+      v.setCompare(true); // from the lighter model: entering all the same
+      v.setCompare(false);
+      v.setVariant("full");
+      expect(touched.fits).toHaveLength(1);
+      expect(touched.fits[0].max.x).toBeLessThan(0.5); // no setup shown: the figure only
+    });
+
+    it("is the one a state records, also in the comparison", () => {
+      const { v, touched } = withBar();
+      v.setState({ compare: true, camera: { type: "perspective", position: [1, 2, 3], target: [0, 1, 0], fov: 35 } });
+      expect([v.compare, touched.fits.length]).toEqual([true, 0]);
+      v.setCompare(false);
+      v.setState({ compare: true }); // a state without a camera enters like the button
+      expect(touched.fits).toHaveLength(1);
+    });
   });
 
   describe("the debug state", () => {

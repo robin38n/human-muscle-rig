@@ -213,6 +213,7 @@ export class Viewer {
     this.#only(null);
     this.#setups = parts.setups;
     this.#view = parts.view;
+    this.#view.setBounds(() => this.#bounds());
     this.#palette = parts.palette;
     this.#veilPalette = parts.veilPalette;
     this.#pickers = parts.pickers;
@@ -333,11 +334,13 @@ export class Viewer {
   }
 
   // One model, or both: the full one is the reference of the pose then (grounding, taking over, holds).
-  #show(variant: Variant, compare: boolean) {
+  // Entering the comparison backs the camera off when a half would cut the figure, unless the caller sets the camera.
+  #show(variant: Variant, compare: boolean, keepCamera = false) {
     const figure = this.#figures[variant];
     if (!figure) throw new Error(`no ${variant} model`);
     if (compare && !this.#figures.lite) throw new Error("no lighter model to compare with");
     if (variant === this.variant && compare === this.compare) return;
+    const entering = compare && !this.compare;
     this.variant = variant;
     this.compare = compare;
     this.#figure = figure;
@@ -348,6 +351,7 @@ export class Viewer {
     else this.#setPose(this.clip, this.time, this.pose ? this.meta.poses[this.pose] : null);
     if (!this.modes.includes(this.mode)) this.setMode("normal");
     else this.#repaint(); // the pickers follow the palette
+    if (entering && !keepCamera) this.#view.fitBack();
   }
 
   setHighlight(cells: Iterable<number>) {
@@ -411,6 +415,13 @@ export class Viewer {
     Object.assign(this.scene, scene);
     this.#applyLook();
     this.#view.resize();
+  }
+
+  // What the comparison keeps whole: the figure as posed and the equipment of its setup.
+  #bounds(): THREE.Box3 {
+    const box = model.figureBox(this.#figure);
+    const props = this.setup ? this.#setups.get(this.setup) : null;
+    return props ? box.union(new THREE.Box3().setFromObject(props)) : box;
   }
 
   /** Look at the figure as it is posed now, from the starting direction. */
@@ -673,7 +684,8 @@ export class Viewer {
 
   /** Rebuild a state copied from the debug tab; missing parts stay as they are. */
   setState(s: Partial<DebugState>) {
-    if (s.compare && this.hasLite) this.setCompare(true);
+    if (s.compare && this.hasLite)
+      this.#show("full", true, !!s.camera); // the camera it records is set below
     else if (s.variant && this.#figures[s.variant]) this.setVariant(s.variant);
     else if (s.compare === false && this.compare) this.setCompare(false);
     if (s.layers) this.setLayers(s.layers);
