@@ -150,7 +150,7 @@ extension Checker {
         var failures: [String] = []
 
         for (pose, spec) in poses.sorted(by: { $0.key < $1.key }) {
-            if spec.base != nil || spec.hang != nil || spec.chains != nil { failures.append("\(pose): needs another pose") }
+            if spec.base != nil || spec.hang != nil || spec.chains != nil { failures.append("\(pose): base, hang or chains") }
             for (joint, angles) in spec.angles ?? [:] {
                 guard let names = dof[joint] else { failures.append("\(pose): no joint \(joint)"); continue }
                 for rotation in angles.keys where !names.contains(rotation) { failures.append("\(pose): \(joint).\(rotation)") }
@@ -191,7 +191,7 @@ extension Checker {
     }
 
     /// Check 14: a baked pose set on the joints with the recipe gives the metadata's pose, and a baked clip's frame
-    /// what the file's own animation shows at that time, at each key of the clip that stops on a frame.
+    /// what the file's own animation shows at that time, at each key of the clip that falls on a frame.
     func motionPlayback(_ input: Result<MotionInput, Error>) throws -> CheckResult {
         let name = "14 baked poses and clip frames set on jointTransforms (rotation 1e-3, root translation 1e-4)"
         guard let motion = try? input.get() else { return .init(name: name, ok: false, detail: "motion files not read") }
