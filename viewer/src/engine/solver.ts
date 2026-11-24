@@ -98,7 +98,7 @@ export function handles(rig: Rig): Handle[] {
         side,
         joint: s("shin"),
         drag: refs([s("thigh")], ["flexion", "abduction"]),
-        box: refs([s("shin")], ["flexion"]),
+        box: refs([s("shin")], ["flexion", "rotation"]), // no drag turns the shin about its length: only its slider
       },
       {
         id: s("ankle"),

@@ -45,6 +45,23 @@ def test_glide_puts_the_joint_behind_the_part_of_a_flat_bone_that_lies_on_the_ot
     assert -0.045 < joint[0] < -0.02  # behind the part near the drum, not behind the middle of the plate (-0.05)
 
 
+def test_a_joint_that_bends_about_one_axis_is_a_hinge_whatever_it_turns_about_its_own_bone():
+    def leg(**axes):
+        # hip above a knee with one in-between joint, and the ankle below
+        names, parents = ["hip", "knee", "knee_ease1", "ankle"], [-1, 0, 0, 1]
+        positions = np.array([[0.0, 1.0, 0.0], [0.0, 0.5, 0.0], [0.0, 0.5, 0.0], [0.0, 0.0, 0.0]])
+        joints = {"hip": {}, "knee": axes, "knee_ease1": {}, "ankle": {}}
+        return rig.Skeleton(names, parents, positions, joints, {}, np.arange(4), {}, {1: [2]})
+
+    flexion, across = np.array([1.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0])
+    assert leg(flexion=flexion).hinges == [1]
+    assert leg(flexion=flexion, rotation=np.array([0.0, -1.0, 0.0])).hinges == [1]
+    assert leg(flexion=flexion, abduction=across).hinges == []
+    twisting = leg(flexion=flexion)
+    twisting.twists[1] = (0.1, 0.7)
+    assert twisting.hinges == []
+
+
 def test_limits_spell_out_twins_and_reject_ranges_that_do_not_nest(tmp_path):
     import pytest
 

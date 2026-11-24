@@ -171,6 +171,8 @@ joints:
       flexion: {axis: [1, 0, 0], positive: [0, 0, 1]}        # leg forward and up
       abduction: {axis: [0, 0, 1], positive: [-1, 0, 0]}     # leg out to the side
       rotation: {axis: bone}                                 # outward rotation
+  # A bent knee also turns the shin about its own length: a foot planted turned out needs it for the knee to bend
+  # over the foot. A straight knee is locked (rig/limits.yaml).
   - name: shin
     side: paired
     parent: thigh
@@ -178,6 +180,7 @@ joints:
     ease: 1
     dof:
       flexion: {axis: {across: [femur]}, positive: [0, 0, -1]}
+      rotation: {axis: bone}                                 # the foot turns outward under the knee
   - name: foot
     side: paired
     parent: shin

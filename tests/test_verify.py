@@ -234,6 +234,25 @@ def test_a_key_pose_outside_the_range_of_motion_is_found_public_or_not(tmp_path)
     assert verify.outside_limits(pose.Motion(sk, path), ranges) == ["pose far: j1.flexion 70 outside -10..60"]
 
 
+def test_limits_hold_poses_the_ends_of_a_rotation_of_a_bent_joint_with_the_joint_bent_as_well(tmp_path, monkeypatch):
+    from pipeline import limits
+
+    m = tiny_model()
+    m.skeleton.axes["j1"]["rotation"] = np.array([0.0, 1.0, 0.0])  # about its own bone, after the bend
+    ranges = {"j1": {"flexion": {"limit": [-10, 120], "easy": [0, 90]},
+                     "rotation": {"limit": [-30, 40], "easy": [-25, 30]}}}  # fmt: skip
+    monkeypatch.setattr(limits, "load", lambda skeleton: ranges)
+    path = tmp_path / "motion.yaml"
+    path.write_text("poses:\n  rest: {public: true}\n")
+    motion = pose.Motion(m.skeleton, path)
+    posed, solve = [], motion.solve
+    monkeypatch.setattr(motion, "solve", lambda spec, label="pose": posed.append(label) or solve(spec, label))
+    verify.check_limits(m, motion, bent={"j1": {"rotation": ("flexion", 90)}})
+    assert posed == ["j1.flexion -10", "j1.flexion 120",
+                     "j1.rotation -30", "j1.rotation -30 flexion 90", "j1.rotation -30 flexion 120",
+                     "j1.rotation 40", "j1.rotation 40 flexion 90", "j1.rotation 40 flexion 120"]  # fmt: skip
+
+
 # The column of tiny_model hangs by its top from a bar: joints at y = 0, 0.3 and 0.6, 0.1 wide.
 REST = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
 HAND = Anchor("hand", joint=2, offset=(0.0, 0.3, 0.0), region=(2,))

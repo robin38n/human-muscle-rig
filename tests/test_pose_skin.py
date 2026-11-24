@@ -162,6 +162,18 @@ def test_a_paired_joint_name_poses_both_sides_as_mirror_images(tmp_path):
     assert np.allclose(left, right * [-1, 1, 1], atol=1e-9)
 
 
+def test_a_turn_about_the_bone_listed_after_a_bend_turns_about_the_bent_bone_and_reads_back(tmp_path):
+    sk = chain_skeleton()
+    sk.axes["j1"]["rotation"] = np.array([0.0, 1.0, 0.0])  # the bone from j1 to j2, in the rest pose
+    q, _ = motion(tmp_path, sk, "{p: {j1: {flexion: 90, rotation: 30}}}").local("p")
+    world = pose.world_matrices(sk, q)
+    bone = world[2, :3, 3] - world[1, :3, 3]
+    assert np.allclose(world[1, :3, :3] @ [0.0, 1.0, 0.0], bone / np.linalg.norm(bone))  # the axis went with the bend
+    assert np.allclose(bone, pose.qrotate(pose.quat((1, 0, 0), 90), [0.0, 0.3, 0.0]), atol=1e-12)  # no joint moved
+    found = pose.decompose(sk.axes["j1"], q[1])
+    assert np.isclose(found["flexion"], 90) and np.isclose(found["rotation"], 30)
+
+
 def test_rotations_compose_in_listed_order_first_outermost(tmp_path):
     sk = armed_skeleton()
     q, _ = motion(tmp_path, sk, "{p: {arm_r: {flexion: 90, abduction: 90}}}").local("p")

@@ -31,10 +31,10 @@ limits:
     elevation: {limit: [-10, 25], easy: [-5, 15]}
     upward: {limit: [-10, 60], easy: [-5, 55]}
   upper_arm:
-    # From the arm held out to the side: 45 back (AAOS), 30 to 40 (Kapandji). Across the chest 135 (AAOS),
-    # 130 (Magee), 140 (Kapandji), but an arm brought round from the side comes a quarter turn twisted, and
-    # past 90 the front of the deltoid loses its volume (0.24 left at 135); across the chest from flexion
-    # (flexion 80, horizontal 45) it keeps 0.66. On a hanging arm `horizontal` twists it like `rotation`.
+    # From the arm held out to the side: 30 to 45 back. Across the chest 130 to 140, but an arm brought round from
+    # the side comes a quarter turn twisted, and past 90 the front of the deltoid loses its volume (0.24 left at
+    # 135); across the chest from flexion (flexion 80, horizontal 45) it keeps 0.66. On a hanging arm `horizontal`
+    # twists it like `rotation`.
     horizontal: {limit: [-45, 90], easy: [-30, 60]}
     flexion: {limit: [-60, 180], easy: [-40, 150]}
     abduction: {limit: [-40, 180], easy: [-20, 150]}
@@ -69,6 +69,11 @@ limits:
     rotation: {limit: [-45, 60], easy: [-30, 40]}
   shin:
     flexion: {limit: [-5, 160], easy: [0, 140]}
+    # About its own length, as a bent knee turns: at 90 degrees 20 to 30 inward and 30 to 40 outward, and bending
+    # further the shin turns inward by itself, about 20 by 110. A straight knee is locked: the range is the bent
+    # knee's, a pose keeps the rotation near 0 where the knee is straight, and "limits hold" checks its ends with the
+    # knee bent as well.
+    rotation: {limit: [-30, 40], easy: [-25, 30]}
   foot:
     dorsiflexion: {limit: [-60, 35], easy: [-45, 20]}
     inversion: {limit: [-25, 35], easy: [-15, 25]}

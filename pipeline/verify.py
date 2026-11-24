@@ -52,6 +52,9 @@ JOINT_LIMITS = {"distorted": 0.20, "flipped": 0.22}
 # the lighter model, from its first build with a quarter in hand (owner, 2026-11-19): with the arm
 # straight overhead the one surface stretches over the armpit, 29 % of the triangles round the shoulder distorted
 LITE_JOINT_LIMITS = {"distorted": 0.36, "flipped": 0.22}
+# rotations whose range is that of a bent joint (rig/limits.yaml): their ends are also posed with the joint bent, by
+# the given angle of another of its rotations and at the far end of that one's limit
+BENT = {"shin": {"rotation": ("flexion", 90)}}
 # metres, for the figure on its equipment and the floor: an anchor may be this far off its target (`miss`) and
 # the tissue round it this far from the prop it is held on (`gap`); the body may sink this deep into a prop
 # or the floor (`sunk`), deeper where it is held, because soft tissue gives way (`pressed`); a looping clip
@@ -618,10 +621,11 @@ def outside_limits(motion, ranges):
     return outside
 
 
-def check_limits(m, motion, joint_limits=JOINT_LIMITS):
+def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT):
     """Every pose stays inside the range of motion, and the tissue round each joint holds at both ends of it.
 
-    A clip only ever passes through its key poses, so the keys count as poses here, public or not.
+    A clip only ever passes through its key poses, so the keys count as poses here, public or not. A rotation of
+    `bent` is posed at its ends alone and with its joint bent as well.
     """
     from . import limits
 
@@ -639,15 +643,21 @@ def check_limits(m, motion, joint_limits=JOINT_LIMITS):
             if parent in limb:
                 limb.add(k)
         for rotation, r in rotations.items():
+            bends = [{}]
+            if (bend := bent.get(joint[:-2] if joint.endswith("_r") else joint, {}).get(rotation)) is not None:
+                other, angle = bend
+                bends += [{other: angle}, {other: max(rotations[other]["limit"], key=abs)}]
             for angle in r["limit"]:
                 if not angle:
                     continue
-                where = f"{joint}.{rotation} {angle:g}"
-                distorted, flipped, _ = deformation(m, motion.solve({joint: {rotation: angle}}, where), sorted(limb))
-                if distorted > worst["distorted"][0]:
-                    worst["distorted"] = (distorted, where)
-                if flipped > worst["flipped"][0]:
-                    worst["flipped"] = (flipped, where)
+                for bend in bends:
+                    where = f"{joint}.{rotation} {angle:g}" + "".join(f" {k} {v:g}" for k, v in bend.items())
+                    q = motion.solve({joint: {rotation: angle, **bend}}, where)
+                    distorted, flipped, _ = deformation(m, q, sorted(limb))
+                    if distorted > worst["distorted"][0]:
+                        worst["distorted"] = (distorted, where)
+                    if flipped > worst["flipped"][0]:
+                        worst["flipped"] = (flipped, where)
     broken = [key for key in worst if worst[key][0] > joint_limits[key]]
     detail = (
         f"{len(motion.poses)} poses, {len(used)} of them keys of clips; {sum(len(r) for r in ranges.values())} "

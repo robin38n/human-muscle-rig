@@ -37,6 +37,21 @@ class Skeleton:
         parent_pos = np.where(np.array(self.parents)[:, None] >= 0, self.positions[np.maximum(self.parents, 0)], 0.0)
         return self.positions - parent_pos
 
+    @property
+    def hinges(self):
+        """Joints with in-between joints that bend about one axis (elbow, knee); a turn about their own bone does not
+        count. Not those that hand their tissue along the bone (`twists`)."""
+        helpers = {h for between in self.eases.values() for h in between}
+        out = []
+        for joint in self.eases:
+            child = next(j for j, p in enumerate(self.parents) if p == joint and j not in helpers)
+            bone = self.positions[child] - self.positions[joint]
+            bone /= np.linalg.norm(bone)
+            bends = [axis for axis in self.axes[self.names[joint]].values() if abs(axis @ bone) < 1 - 1e-9]
+            if joint not in self.twists and len(bends) == 1:
+                out.append(joint)
+        return out
+
     def joints(self, target):
         """Joint names a pose entry addresses: a chain, one joint, or both twins of a paired joint."""
         if target in self.chains:

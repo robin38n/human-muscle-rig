@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { Meta } from "./meta";
-import { Rig } from "./rig";
+import { type Angles, Rig } from "./rig";
 import { copyAngles, differs, drag, gripOf, handlePoint, handles, restore, setGrip } from "./solver";
 
 // The reference of every reset in the Joints tab: the angles the editing started from.
@@ -87,6 +87,31 @@ describe.skipIf(!meta)("the shoulder's `horizontal` slider", () => {
     const next = drag(rig, angles, [0, 0, 0], handle, point.add(new THREE.Vector3(0, 0.1, 0.05)));
     expect(next.upper_arm_r.abduction).not.toBe(80); // the drag did move the arm
     expect(next.upper_arm_r.horizontal).toBe(-30);
+  });
+});
+
+describe.skipIf(!meta)("the shin's `rotation` slider", () => {
+  const rig = new Rig(meta!);
+
+  it("is in the knee box of both sides, bounded by the limits of the metadata", () => {
+    for (const side of ["r", "l"]) {
+      const knee = handles(rig).find((h) => h.id === `knee_${side}`)!;
+      expect(knee.box.map((r) => `${r.joint}.${r.dof}`)).toEqual([`shin_${side}.flexion`, `shin_${side}.rotation`]);
+      expect(rig.limit(rig.index.get(`shin_${side}`)!, "rotation")).toEqual([-30, 40]);
+    }
+  });
+
+  it("is turned by no drag: knee, ankle and toes keep the shin's rotation as it was", () => {
+    const starts: Angles[] = [{}, { thigh_r: { flexion: 100 }, shin_r: { flexion: 110, rotation: -20 } }];
+    for (const id of ["knee_r", "ankle_r", "toes_r"]) {
+      const handle = handles(rig).find((h) => h.id === id)!;
+      expect(handle.drag.some((d) => d.joint === "shin_r" && d.dof === "rotation")).toBe(false);
+      for (const start of starts) {
+        const point = handlePoint(rig, rig.world(rig.solve(start)), handle);
+        const next = drag(rig, start, [0, 0, 0], handle, point.add(new THREE.Vector3(0.08, 0.1, 0.05)));
+        expect(next.shin_r?.rotation ?? 0, id).toBe(start.shin_r?.rotation ?? 0);
+      }
+    }
   });
 });
 

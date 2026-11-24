@@ -134,7 +134,7 @@ def _assemble(log):
     # Hinges (elbow, knee) hand their tissue to the in-between joints after that: evened out in stages, a
     # vertex at the elbow would follow upper arm, in-between joint and forearm at once and be drawn towards
     # the axis in a deep bend. Other joints before it, where the mixed stages distort less.
-    hinges = [j for j in skeleton.eases if j not in skeleton.twists and len(skeleton.axes[skeleton.names[j]]) == 1]
+    hinges = skeleton.hinges
     others = [j for j in skeleton.eases if j not in hinges]
     soft, bones, keys, along = [], [], [], {}
     holding = set(skeleton.config["binding"].get("hold", ()))  # bones that hold the tissue lying on them

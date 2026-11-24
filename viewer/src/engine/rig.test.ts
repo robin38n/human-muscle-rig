@@ -89,6 +89,43 @@ describe.skipIf(!meta)("rig on the built model", () => {
     expect(misfit(rig.compose(arm, turned), inward)).toBeLessThan(1e-12);
   });
 
+  it("turns the shin about its own length: positive turns the foot outward on either side, the ankle stays", () => {
+    const at = (side: string, angles: Record<string, number>) => {
+      const p = rig.world(rig.solve({ [`shin_${side}`]: angles })).position;
+      return { ankle: p[rig.index.get(`foot_${side}`)!], toes: p[rig.index.get(`toes_${side}`)!] };
+    };
+    for (const [side, out] of [
+      ["r", -1],
+      ["l", 1],
+    ] as const) {
+      for (const flexion of [0, 110]) {
+        const plain = at(side, { flexion });
+        const turned = at(side, { flexion, rotation: 20 });
+        expect(turned.ankle.distanceTo(plain.ankle)).toBeLessThan(1e-6); // the axes are exported rounded
+        if (!flexion) expect((turned.toes.x - plain.toes.x) * out).toBeGreaterThan(0.02);
+      }
+    }
+    const right = at("r", { flexion: 110, rotation: -20 }).toes;
+    expect(at("l", { flexion: 110, rotation: -20 }).toes.distanceTo(right.clone().setX(-right.x))).toBeLessThan(1e-6);
+    // the in-between joint at the knee takes half of the whole turn
+    const q = rig.solve({ shin_r: { flexion: 110, rotation: -20 } });
+    const shin = q[rig.index.get("shin_r")!];
+    expect(q[rig.index.get("shin_ease1_r")!].angleTo(new THREE.Quaternion())).toBeCloseTo(
+      shin.angleTo(new THREE.Quaternion()) / 2,
+      9,
+    );
+  });
+
+  it("reads a shin back as its two angles, the rotation 0 where the knee only bends", () => {
+    const shin = rig.index.get("shin_l")!;
+    const read = rig.decompose(shin, rig.compose(shin, { flexion: 111, rotation: -20.2 }));
+    expect(read.flexion).toBeCloseTo(111, 6);
+    expect(read.rotation).toBeCloseTo(-20.2, 6);
+    const bent = rig.decompose(shin, rig.compose(shin, { flexion: 90 }));
+    expect(bent.flexion).toBeCloseTo(90, 6);
+    expect(Math.abs(bent.rotation)).toBeLessThan(1e-6);
+  });
+
   it("finds joint positions that match the rest pose", () => {
     const world = rig.world(rig.solve({}));
     for (const j of rig.joints) expect(world.position[j.index].distanceTo(j.position)).toBeLessThan(1e-9);
