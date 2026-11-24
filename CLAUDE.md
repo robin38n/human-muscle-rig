@@ -1,12 +1,12 @@
 # human-muscle-rig
 
-A rigged muscle figure built by script from BodyParts3D 4.0, exported as GLB, USDZ and JSON metadata for apps that show exercises. How to run: [README.md](README.md). Decisions, outcomes and open items per area: [docs/DESIGN.md](docs/DESIGN.md). Release contract: [docs/INTEGRATION.md](docs/INTEGRATION.md). Licence evidence: [docs/sources.md](docs/sources.md).
+A rigged muscle figure built by script from BodyParts3D 4.0, exported as GLB, USDZ and JSON metadata for apps that show exercises. How to run: [README.md](README.md). Decisions, outcomes and open items per area: [docs/DESIGN.md](docs/DESIGN.md); the goal and the open work in order: its §14. Release contract: [docs/INTEGRATION.md](docs/INTEGRATION.md). Licence evidence: [docs/sources.md](docs/sources.md).
 
 ## Rules
 
 - Git stays local: no remote, push, GitHub Pages or release until the owner approves publishing.
 - Commits: conventional subject line only (`fix: ...`), then the Co-Authored-By trailer; no description body.
-- Scope: the model, the rig and its features, generic exports, a few example poses and clips. Exercises, routines, sets/reps, per-exercise muscle data, Swift packages, app UI and device support policy belong in the consuming app, as does testing on physical phones.
+- Scope: the model, the rig and its features, generic exports, a few example poses and clips. Users pose it by setting joint parameters; the examples show and test the rig and are not a catalogue of movements. Exercises, routines, sets/reps, per-exercise muscle data, Swift packages, app UI and device support policy belong in the consuming app, as does testing on physical phones.
 - Source data is BodyParts3D 4.0 only; release 3.0 stays out (DESIGN D1).
 - Authored poses and every frame of authored clips must be clean. Poses adjusted by hand in the viewer may do odd things; spend no effort on their edge cases.
 - Look at renders yourself before showing them to the owner.

@@ -1,6 +1,6 @@
 # human-muscle-rig — design
 
-Status: **approved 2026-11-12** (decisions in §2); the vertical slice of §7, the full body and the lighter model with the show-through patches are built, their outcomes are in §8, §9 and §13. Where the build departed from the proposal, §4 states what was built. Nothing is published; git is local only.
+Status: **approved 2026-11-12** (decisions in §2); the vertical slice of §7, the full body and the lighter model with the show-through patches are built, their outcomes are in §8, §9 and §13. Where the build departed from the proposal, §4 states what was built. The goal as the owner restated it and the open work in order are in §14. Nothing is published; git is local only.
 Evidence for licence statements is in [sources.md](sources.md). "Verified" below means I ran or read it myself in this session; everything else is marked as documented, reported by a research agent, or untested.
 
 ## 1. Proposal in brief
@@ -485,3 +485,54 @@ In three waves on 2026-11-19, by agents with disjoint files: the lighter mesh, t
 By the owner: one closed surface (§13.1); the lighter model drawn double-sided, with deformation limits of its own set from its first build (§13.6); the iliopsoas patch at 90 mm; superficial bone keeps its bone colour on the lighter model. Taken as proposed: the first patch list (§13.3), hands and feet as smooth forms with separate fingers, and apps that highlight adopting the patch rule with this release (§13.2).
 
 By the owner on 2026-11-24: the feet's round front without toes looked like a shoe, so the front of the foot hints at the toes (§13.4).
+
+## 14. Goal and open work (2026-11-24)
+
+The owner's goal, restated on 2026-11-24: an open-source, fully riggable body model in two styles, the detailed model and the lighter one, ready for an app or any other application to model movements and poses with. The model does not come with every pose. It is riggable: a user defines the poses they want by setting its parameters.
+
+What follows for the open work:
+
+- **The parameters are the interface.** Named joint rotations within their limits, holds and equipment are what a user works with. How they are set, stored, exchanged and checked counts for more than any pose in the files.
+- **Examples are demonstrations and fixtures.** A pose or clip is added where a function of the rig has none to show or test it. A catalogue of movements is not a goal (§1).
+- **What a user can set has to hold.** The surface counts over the ranges the limits allow, not only in the authored examples.
+- **Both models stay in step:** every function and every check on either.
+- **Open source:** a stranger can use the model from the release files and the docs alone. Publishing waits for the owner.
+
+### Open work, in order
+
+| # | Work | Today | Size |
+|---|---|---|---|
+| | **Posing by parameters** | | |
+| 1 | The pipeline bakes, checks and renders a pose or clip file from outside the repo, on both models, with the checks of the examples (deformation, limits, anchors and props, see-through), without adding it to the model. | `pose.Motion` takes a path; the command line and `build` read only `rig/motion/`. | small |
+| 2 | One documented format for poses and clips: named angles, chains, `hold` and `setup`; a clip as timed keys, `pass` included; a JSON Schema beside the metadata's. The examples ship in it as well, their angles and keys beside the baked rotations, so each is a template. A minor version of the contract. | The format is the YAML of `rig/motion/`, described in comments there. The metadata holds baked rotations. The viewer copies angles to the clipboard. | medium; the owner's go |
+| 3 | The viewer opens and saves pose files, and sets holds in the Joints tab. | Clipboard only; an own pose keeps the holds it started with (§10). | medium |
+| 4 | Reference data for ports of the pose rules in the release: angles and holds in, joint rotations and root placement out, as `rig.ts` and `holds.ts` are held to the pipeline today. | The fixtures stay in `build/verify/`. | small |
+| 5 | Arms that hang by gravity and keys with `pass` in the reference runtime, or stated as authoring-only in INTEGRATION. | Pipeline only. | small |
+| | **The surface over the range** | | |
+| 6 | Measure the pose space: combined rotations per limb within `easy` and within `limit`, on both models, against the limits for poses. The result is a map of where the surface fails, which orders 8. | Every rotation at its limit is checked for deformation round its joint (`limits hold`). The 46 combined sweeps of §13.1 are measured for see-through and seen cells, not for deformation. | medium |
+| 7 | The known limits in INTEGRATION, from 6; combined limits in the metadata if a posing interface can use them. | The bounds are spread over §9, §10 and §12. | small |
+| 8 | Fixes in the order 6 gives. Known candidates: elbows bent past 120° with the arms overhead (§9, the swing and twist split), folds behind the knee and in the armpit, ribs under the shoulder blade (§9), pronator teres at a neutral grip with the elbow bent (§10), the gap between thumb and palm on a bar, toes tucked under a kneeling leg (§12). | Parked. | hard, one at a time |
+| 9 | A check of the stretch in `verify.py`: it is computed for any pose a user sets (§11). | Unit tests only. | small |
+| | **Two models** | | |
+| 10 | Contact sheets with the lighter model's shots. | Full model only (`pipeline/contact.py`). | small |
+| 11 | A check that the role colours show in the shots. | None. | small |
+| 12 | Patch outlines, jagged at about 1 cm; the unlisted pairs (§13.5). | As measured. | medium; the pairs are the owner's call |
+| 13 | Viewer: entering Compare fits the camera to both figures. | Wide poses are cut until Reset view. | small |
+| | **Open source** | | |
+| 14 | README and INTEGRATION lead with posing by parameters: from the Joints tab to a pose file to three.js and RealityKit. After 1 to 3. | They lead with apps that show exercises. | small |
+| 15 | Release: repository, hosted viewer (then phone viewports), package names (§1). | Waits for the owner. | |
+| 16 | The Android recipe run once. | Written from the documentation (INTEGRATION). | small, optional |
+
+### Not pursued
+
+- More example poses, clips and props from a catalogue of movements, the next step named before. Which movements an app shows is the app's.
+- Data per exercise: usage intensities by difficulty and the like. `rig/usage.yaml` stays example data for the roles.
+- `hop` and `lift` together with holds, and clips that travel (§10), unless the clip format of 2 needs them.
+
+### For the owner
+
+- The go for 2: it adds to the contract.
+- Whether the rule that poses adjusted by hand may do odd things (CLAUDE.md) still stands, now that such poses are the use. Proposed: a pose within the limits is clean wherever 6 measures it clean, the rest is documented by 7, and single odd results of dragging get no effort.
+- The unlisted patch pairs (12), and the look of the tensor fasciae latae in front of the hip (§9).
+- Whether the reference runtime (`viewer/src/engine/`) ships as a package of its own.
+- Publishing (15).
