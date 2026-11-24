@@ -149,11 +149,60 @@ export interface Patch {
   variants: Variant[];
 }
 
+/** Where a motion file holds an anchor: a prop id, `floor` or `pin`, or a prop with `at` (cylinder) or `face` (box). */
+export type TargetSpec = string | { prop: string; at?: number; face?: string };
+
+/** A hold as a motion file writes it: by anchor, without `_r` or `_l` for both twins. */
+export type HoldSpec = Record<string, TargetSpec>;
+
+/** Degrees by rotation name; on a chain a list gives one per joint. */
+export type AnglesSpec = Record<string, number | number[]>;
+
+/** A pose of a motion file (schema/motion.schema.json): the keywords below, every other entry a joint, twins or chain. */
+export interface PoseSpec {
+  base?: string;
+  public?: boolean;
+  setup?: string;
+  hold?: HoldSpec;
+  lift?: number;
+  hang?: string[];
+  [joint: string]: AnglesSpec | HoldSpec | string | string[] | number | boolean | undefined;
+}
+
+/** A key of a clip: time in seconds, pose name and options. */
+export type KeySpec = [number, string] | [number, string, { hold?: HoldSpec; pass?: boolean; hop?: number }];
+
+export interface ClipSpec {
+  setup?: string;
+  loop?: boolean;
+  check_at?: number[];
+  keys: KeySpec[];
+}
+
+/** A prop as a motion file and the metadata's setups describe it. */
+export interface PropSpec {
+  id: string;
+  kind: "box" | "cylinder";
+  at: Vec3;
+  size?: Vec3;
+  axis?: "x" | "y" | "z";
+  radius?: number;
+  length?: number;
+}
+
+/** Poses, clips and equipment as data: the examples (`Meta.files.motion`) and files of one's own. */
+export interface MotionFile {
+  poses?: Record<string, PoseSpec>;
+  clips?: Record<string, ClipSpec>;
+  setups?: Record<string, { props: PropSpec[] }>;
+}
+
 export interface Meta {
   name: string;
   version: string;
   attribution: string;
-  files: { glb: string; glbMeshopt: string };
+  /** `motion`: the examples as a motion file. */
+  files: { glb: string; glbMeshopt: string; motion?: string };
   palette: Palette;
   layers: Layer[];
   variants?: { lite?: LiteVariant };

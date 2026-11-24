@@ -107,6 +107,20 @@ def usage(instances, motion, path=RIG / "usage.yaml"):
     return out
 
 
+def baked_pose(m, motion, name):
+    """A pose in the form of the metadata: the rotation of every joint that leaves the rest pose, the root translation
+    where its holds or the floor put it, and its setup and hold."""
+    sk = m.skeleton
+    q, root = anchors.place_pose(m, motion, name)
+    setup, hold = anchors.pose_hold(motion, name)
+    return {
+        "rootTranslation": _round(root),
+        "rotations": {sk.names[j]: _round(q[j]) for j in range(len(sk.names)) if abs(q[j][3]) < 1 - 1e-9},
+        **({"setup": setup} if setup else {}),
+        **({"hold": hold} if hold else {}),
+    }
+
+
 def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=()):
     """The metadata; `attachments` are the paths of stretch.describe, by structure id.
 
@@ -158,18 +172,10 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
         for step, helper in enumerate(between, start=1)
     }
     pose_use, clip_use = usage(instances, motion)
-    poses = {}
-    for name in motion.public:
-        q, root = anchors.place_pose(m, motion, name)
-        moved = {sk.names[j]: _round(q[j]) for j in range(len(sk.names)) if abs(q[j][3]) < 1 - 1e-9}
-        setup, hold = anchors.pose_hold(motion, name)
-        poses[name] = {
-            "rootTranslation": _round(root),
-            "rotations": moved,
-            **({"setup": setup} if setup else {}),
-            **({"hold": hold} if hold else {}),
-            **({"use": pose_use[name]} if name in pose_use else {}),
-        }
+    poses = {
+        name: {**baked_pose(m, motion, name), **({"use": pose_use[name]} if name in pose_use else {})}
+        for name in motion.public
+    }
     width = catalog.PALETTE_CELLS * model.CELL_PX
     data = {
         "name": info["name"],

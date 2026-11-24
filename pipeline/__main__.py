@@ -7,7 +7,9 @@ import time
 
 def main():
     parser = argparse.ArgumentParser(prog="pipeline")
-    parser.add_argument("stage", choices=["fetch", "geometry", "preview", "render", "build", "verify", "all"])
+    parser.add_argument("stage", choices=["fetch", "geometry", "preview", "render", "build", "verify", "all", "motion"])
+    parser.add_argument("path", nargs="?", help="motion: a pose and clip file (JSON or YAML) or a folder of them")
+    parser.add_argument("--out", help="motion: folder for what it writes (default build/motion/<name of the path>)")
     parser.add_argument(
         "--only", help="preview: comma-separated structure ids to show on the bones; render: shot name prefix"
     )
@@ -18,9 +20,11 @@ def main():
     parser.add_argument(
         "--blender",
         action="store_true",
-        help="all, verify: also run the Blender checks (reference renders, glTF import)",
+        help="all, verify: also run the Blender checks (reference renders, glTF import); motion: render",
     )
     args = parser.parse_args()
+    if (args.stage == "motion") != (args.path is not None):
+        parser.error("a path goes with the stage motion, and only with it")
     if args.jobs:
         os.environ["PIPELINE_JOBS"] = str(args.jobs)  # the workers read it too
     if args.fresh:
@@ -74,6 +78,10 @@ def _run(args):
         runtime.realitykit()
         contact.run()
         verify.run(release, blender=args.blender)
+    elif args.stage == "motion":
+        from . import bake
+
+        bake.run(args.path, args.out, blender=args.blender)
 
 
 if __name__ == "__main__":

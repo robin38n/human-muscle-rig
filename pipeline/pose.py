@@ -1,22 +1,31 @@
 """Poses and clips from rig/motion/: anatomical angles -> joint rotations -> skinned positions.
 
 Quaternions are (x, y, z, w). The named rotations of a joint compose in the order joints.yaml lists
-them, the first being the outermost.
+them, the first being the outermost. Motion files are YAML or JSON in the public format of
+schema/motion.schema.json.
 """
 
+import copy
+import functools
+import itertools
+import json
 from pathlib import Path
 
+import jsonschema
 import numpy as np
 import yaml
 from scipy.spatial import cKDTree
 
 from . import props
-from .paths import RIG
+from .paths import RIG, ROOT
 
 FPS = 30
 IDENTITY = np.array([0.0, 0.0, 0.0, 1.0])
 SECTIONS = ("poses", "clips", "setups")
 NOT_ANGLES = ("lift", "hang", "public", "setup", "hold")  # entries of a pose that are not rotations of a joint
+SUFFIXES = (".yaml", ".yml", ".json")  # motion files
+SCHEMA = ROOT / "schema" / "motion.schema.json"
+DIGITS = 4  # decimals of the angles the pipeline works out for a resolved pose (hanging limbs)
 
 
 def quat(axis, degrees):
@@ -111,18 +120,48 @@ def _through(poses, times, k, first, last, t):
     return slerp(b1, b2, (t - t1) / (t2 - t1))
 
 
-def load(path):
-    """{section: {name: entry}} of one motion file, or of every *.yaml in a folder taken together."""
+@functools.cache
+def _validator():
+    return jsonschema.Draft202012Validator(json.loads(SCHEMA.read_text(encoding="utf-8")))
+
+
+def check(data, where):
+    """Raise a ValueError naming `where` if `data` is not a motion file in the public format."""
+    error = jsonschema.exceptions.best_match(_validator().iter_errors(data))
+    if error is not None:
+        at = "/".join(str(part) for part in error.absolute_path)
+        raise ValueError(f"{where}: {at + ': ' if at else ''}{error.message}")
+
+
+def read(file, strict=False):
+    """One motion file, YAML or JSON, with an empty section or entry as {}; `strict`: checked against the format first
+    (the pipeline's own checks of poses and clips come later, when they are used)."""
+    file = Path(file)
+    with open(file, encoding="utf-8") as f:
+        data = (json.load(f) if file.suffix == ".json" else yaml.safe_load(f)) or {}
+    if isinstance(data, dict):
+        for section in SECTIONS:
+            if section in data:
+                entries = data[section] or {}
+                data[section] = {n: e or {} for n, e in entries.items()} if isinstance(entries, dict) else entries
+    if strict:
+        check(data, file.name)
+    elif unknown := set(data) - {*SECTIONS, "$schema"}:
+        raise ValueError(f"{file.name}: unknown section {sorted(unknown)[0]!r}")
+    return data
+
+
+def load(path, strict=False):
+    """{section: {name: entry}} of one motion file, or of every motion file in a folder taken together."""
     path = Path(path)
     merged = {section: {} for section in SECTIONS}
-    for file in sorted(path.glob("*.yaml")) if path.is_dir() else [path]:
-        for section, entries in (yaml.safe_load(open(file, encoding="utf-8")) or {}).items():
-            if section not in merged:
-                raise ValueError(f"{file.name}: unknown section {section!r}")
-            for name, entry in (entries or {}).items():
+    for file in sorted(p for p in path.iterdir() if p.suffix in SUFFIXES) if path.is_dir() else [path]:
+        data = read(file, strict)
+        for section in SECTIONS:
+            for name, entry in data.get(section, {}).items():
                 if name in merged[section]:
                     raise ValueError(f"{file.name}: {section} already has {name!r}")
-                merged[section][name] = entry or {}
+                merged[section][name] = entry
     return merged
 
 
@@ -141,13 +180,20 @@ def based(poses, name, above=()):
 
 
 class Motion:
-    """Poses, clips and equipment setups for one skeleton."""
+    """Poses, clips and equipment setups for one skeleton.
+
+    path: a motion file or a folder of them, or a list of such; a name in a later one replaces the same name in
+    those before it (files of one folder may use a name once).
+    """
 
     def __init__(self, skeleton, path=RIG / "motion", body=None, anchors=None):
         self.skeleton = skeleton
         self.body = body  # with a body, hanging limbs rest against it instead of passing through
         self.anchors = anchors or {}  # {name: anchors.Anchor}: what the holds of poses and clips may name
-        data = load(path)
+        data = {section: {} for section in SECTIONS}
+        for part in map(load, path if isinstance(path, (list, tuple)) else [path]):
+            for section in SECTIONS:
+                data[section].update(part[section])
         self.poses = {name: based(data["poses"], name) for name in data["poses"]}
         self.clips = data["clips"]
         self.setups = props.load(data["setups"])
@@ -164,6 +210,32 @@ class Motion:
         from . import anchors  # it needs this module
 
         return cls(m.skeleton, body=Body(m), anchors=anchors.load(m.skeleton))
+
+    def only(self, poses=(), clips=()):
+        """The same motion with only these poses and clips and the poses that the clips' keys name."""
+        out = copy.copy(self)
+        keyed = {key[1] for name in clips for key in self.clips[name]["keys"]}
+        out.poses = {name: spec for name, spec in self.poses.items() if name in {*poses, *keyed}}
+        out.clips = {name: spec for name, spec in self.clips.items() if name in set(clips)}
+        return out
+
+    def resolved(self, name):
+        """A pose as an entry of a motion file that needs nothing else: no `base`, every joint by its own name (chains
+        and twins spelled out, in the order of the skeleton) and, in place of `hang`, the angles the pipeline found for
+        the hanging limbs. `Rig.solve` in viewer/src/engine/rig.ts takes it as it is and gives the same rotations."""
+        sk = self.skeleton
+        spec = self.poses[name]
+        angles, q, hung = self._given(spec, f"pose {name}")
+        for j in hung:
+            angles[sk.names[j]] = decompose(sk.axes[sk.names[j]], q[j])
+        out = {key: spec[key] for key in ("public", "setup", "hold", "lift") if key in spec}
+        for joint in sk.names:
+            if joint in angles:
+                out[joint] = {rotation: _tidy(v) for rotation, v in angles[joint].items()}
+        alike = np.abs(np.sum(self.solve(out) * self.local(name)[0], axis=1))
+        if (worst := float(np.degrees(2 * np.arccos(np.clip(alike.min(), 0, 1))))) > 1e-3:
+            raise ValueError(f"pose {name}: resolved, a joint turns {worst:.4f} degrees off")
+        return out
 
     def angles(self, spec, label="pose"):
         """{joint: {rotation name: degrees}} as written in a pose, with chains and twins spelled out."""
@@ -285,13 +357,19 @@ class Motion:
                         inside, tilt = (middle, tilt) if touches(middle) else (inside, middle)
             q[joint] = swung(tilt)
 
-    def solve(self, spec, label="pose"):
-        """Local joint rotations (J, 4) of a pose given as in rig/motion/, with everything the sampler adds."""
+    def _given(self, spec, label):
+        """Named angles of a pose, the joint rotations they give with the hanging limbs let down, and those joints."""
         sk = self.skeleton
         angles = self.angles(spec, label)
         q = np.array([self._compose(joint, angles.get(joint, {})) for joint in sk.names])
-        if spec.get("hang"):
-            self._hang(q, [sk.index(j) for target in spec["hang"] for j in sk.joints(target)])
+        hung = [sk.index(j) for target in spec.get("hang", ()) for j in sk.joints(target)]
+        if hung:
+            self._hang(q, hung)
+        return angles, q, hung
+
+    def solve(self, spec, label="pose"):
+        """Local joint rotations (J, 4) of a pose given as in rig/motion/, with everything the sampler adds."""
+        angles, q, _ = self._given(spec, label)
         self._shoulder_rhythm(angles, q)
         self._follow(q)
         return self._ease(q)
@@ -313,12 +391,16 @@ class Motion:
         The figure is in a passed key's pose where that shared, eased clock shows the key's time.
         """
         keys = self.clips[clip_name]["keys"]
+        key_times = np.array([key[0] for key in keys], float)
+        if key_times[0] != 0 or (np.diff(key_times) <= 0).any():
+            raise ValueError(f"clip {clip_name}: the keys begin at 0 s and follow each other in time")
+        if missing := [f"{key[1]!r} at {key[0]} s" for key in keys if key[1] not in self.poses]:
+            raise ValueError(f"clip {clip_name}: no pose {', '.join(missing)}")
         duration = keys[-1][0]
         times = np.arange(int(round(duration * FPS)) + 1) / FPS
         poses = [self.local(key[1]) for key in keys]
         more = [key[2] if len(key) > 2 else {} for key in keys]
         hops = [entry.get("hop", 0.0) for entry in more]
-        key_times = np.array([key[0] for key in keys], float)
         stops = [k for k, entry in enumerate(more) if not entry.get("pass")]
         if stops[0] != 0 or stops[-1] != len(keys) - 1:
             raise ValueError(f"clip {clip_name}: the motion stops at its first and last key; they cannot pass")
@@ -382,6 +464,46 @@ class Body:
         pick = pick[:: max(1, len(pick) // self.probes)]
         near = obstacle.query(self._posed(q, pick), distance_upper_bound=self.MARGIN)[0]
         return int((near < self.MARGIN).sum()) >= self.TOUCHING
+
+
+def _tidy(value):
+    value = round(float(value), DIGITS) + 0.0  # + 0.0: no -0.0
+    return int(value) if value.is_integer() else value
+
+
+def decompose(axes, q):
+    """Named angles in degrees whose rotations, composed in order, give the rotation q: the exact solution nearest to
+    the rest pose that a fit from there or from a coarse grid finds, else the closest found.
+
+    axes: {name: unit axis}, the first outermost. With four rotations for three degrees of freedom (the upper arm's
+    `horizontal`) the first is left out, at 0, where the other three give q, as `Rig.decompose` in the viewer reads an
+    arm.
+    """
+    from scipy.optimize import least_squares
+
+    q = np.asarray(q, float)
+
+    def compose(names, theta):
+        out = IDENTITY
+        for name, angle in zip(names, theta):
+            out = qmul(out, quat(axes[name], angle))
+        return out
+
+    def residual(theta, names):
+        c = compose(names, theta)
+        return c - np.sign(c @ q or 1.0) * q
+
+    best = None
+    for names in [list(axes)[1:], list(axes)] if len(axes) > 3 else [list(axes)]:
+        for seed in itertools.product((0.0, -90.0, 90.0), repeat=len(names)):
+            theta = least_squares(residual, seed, args=(names,), xtol=1e-15, ftol=1e-15, gtol=1e-15).x
+            theta = (theta + 180.0) % 360.0 - 180.0
+            error = float(np.linalg.norm(residual(theta, names)))
+            if best is None or error < best[0]:
+                best = (error, dict(zip(names, theta.tolist())))  # a rotation left out stays 0
+            if error < 1e-10:
+                return best[1]
+    return best[1]
 
 
 def world_matrices(skeleton, local_q, root_translation=(0.0, 0.0, 0.0)):

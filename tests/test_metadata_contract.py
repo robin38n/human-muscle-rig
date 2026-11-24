@@ -97,6 +97,16 @@ def test_a_contract_violation_is_refused(change, message):
     assert message is not None or "ValidationError" in type(raised.value).__name__
 
 
+def test_the_examples_as_motion_data_are_named_in_files():
+    assert build.info()["files"]["motion"] == "motion.json"
+    data = stub()
+    data["files"]["motion"] = "motion.json"
+    metadata.validate(data)
+    data["files"]["motion"] = {"path": "motion.json"}
+    with pytest.raises(Exception, match="is not of type 'string'"):
+        metadata.validate(data)
+
+
 def test_the_lighter_files_sit_beside_the_full_ones():
     assert metadata.lite_files("human-muscle-rig") == {
         "glb": "human-muscle-rig.lite.glb",

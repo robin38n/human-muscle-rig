@@ -1,0 +1,91 @@
+"""The example poses and clips as motion data (dist/motion.json), and the fixture that holds the viewer's rig to them.
+
+The examples are written in the public format (schema/motion.schema.json), each pose resolved so that it needs
+nothing else (`pose.Motion.resolved`): a template to copy, and the angles from which `Rig.solve` and `Holds` in
+viewer/src/engine/ give the baked poses of the metadata.
+"""
+
+import json
+
+import numpy as np
+
+from . import anchors, fixtures, pose
+
+
+def examples(motion, poses=None, clips=None):
+    """A motion file with these poses and clips (default: every public pose and every clip), the poses the clips'
+    keys name and the setups they use, every pose resolved."""
+    poses = motion.public if poses is None else poses
+    clips = list(motion.clips) if clips is None else clips
+    wanted = {*poses, *(key[1] for name in clips for key in motion.clips[name]["keys"])}
+    out = {
+        "poses": {name: motion.resolved(name) for name in motion.poses if name in wanted},
+        "clips": {name: motion.clips[name] for name in motion.clips if name in clips},
+    }
+    used = {entry["setup"] for section in out.values() for entry in section.values() if "setup" in entry}
+    out["setups"] = {
+        name: {"props": [prop.describe() for prop in setup.values()]}
+        for name, setup in motion.setups.items()
+        if name in used
+    }
+    pose.check(out, "examples")
+    return out
+
+
+def dumps(data, width=100):
+    """JSON indented by one per level, with every object or list that fits in `width` characters on one line."""
+
+    def one(value):
+        return json.dumps(value, ensure_ascii=False)
+
+    def out(value, depth, prefix=0):
+        flat = one(value)
+        if not isinstance(value, (dict, list)) or depth + prefix + len(flat) <= width:
+            return flat
+        pad = " " * (depth + 1)
+        if isinstance(value, dict):
+            items = [f"{pad}{one(k)}: {out(v, depth + 1, len(one(k)) + 2)}" for k, v in value.items()]
+        else:
+            items = [f"{pad}{out(v, depth + 1)}" for v in value]
+        brackets = "{}" if isinstance(value, dict) else "[]"
+        return f"{brackets[0]}\n" + ",\n".join(items) + f"\n{' ' * depth}{brackets[1]}"
+
+    return out(data, 0) + "\n"
+
+
+def write(path, motion):
+    path.write_text(dumps(examples(motion)), encoding="utf-8")
+
+
+def write_fixture(path, m, motion, clips, data):
+    """What the viewer's test of the examples compares with: the pipeline's local rotations of every pose of the
+    examples `data` before placement, the frames of the baked clips (build.sample_clips) at their keys that stop on a
+    frame, and the surface points the poses rest with: those of the floor rule (`floor`) and those of every anchor
+    held on a plane with its surface (as in fixtures.write_holds)."""
+    solved = {name: np.round(motion.local(name)[0], 7).tolist() for name in data["poses"]}
+    resting = set()
+    for name in data["poses"]:
+        for anchor, entry in (anchors.pose_hold(motion, name)[1] or {}).items():
+            held = motion.anchors[anchor]
+            if held.joint is None or (held.within and entry["kind"] == "plane"):
+                resting.add(anchor)
+    surfaces = {name: fixtures._surface(m.skeleton, m.layers, motion.anchors[name]) for name in sorted(resting)}
+    surfaces[fixtures.FLOOR] = fixtures._surface(m.skeleton, m.layers)
+    frames = {}
+    for clip in clips:
+        keys = []
+        for time, name, *more in motion.clips[clip["name"]]["keys"]:
+            frame = time * pose.FPS
+            if (more and more[0].get("pass")) or abs(frame - round(frame)) > 1e-9:
+                continue
+            keys.append(
+                {
+                    "time": time,
+                    "pose": name,
+                    "rotations": np.round(clip["rotations"][round(frame)], 7).tolist(),
+                    "rootTranslation": np.round(clip["root_translation"][round(frame)], 7).tolist(),
+                }
+            )
+        frames[clip["name"]] = {"held": bool(clip["holds"]), "keys": keys}
+    fixture = {"jointNames": m.skeleton.names, "solved": solved, "frames": frames, "surfaces": surfaces}
+    path.write_text(json.dumps(fixture) + "\n")

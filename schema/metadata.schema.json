@@ -13,7 +13,9 @@
     "units": {"const": "metres"},
     "axes": {"type": "object", "required": ["up", "front", "left"], "additionalProperties": false,
              "properties": {"up": {"const": "+Y"}, "front": {"const": "+Z"}, "left": {"const": "+X"}}},
-    "files": {"type": "object", "additionalProperties": {"type": "string"}},
+    "files": {"description": "Paths relative to this file: the full model's files and those both models share.",
+              "type": "object", "additionalProperties": {"type": "string"},
+              "properties": {"motion": {"description": "The example poses and clips as motion data (schema/motion.schema.json): named angles, holds and keys from which `poses` and the clips were baked, each a template for one's own.", "type": "string"}}},
     "palette": {
       "type": "object", "additionalProperties": false,
       "required": ["cells", "cellPixels", "rows", "width", "height", "shadeMin", "isolateShadeMin", "uv"],

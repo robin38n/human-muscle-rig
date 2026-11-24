@@ -8,8 +8,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import anchors, export_glb, export_usd, fixtures, lite, metadata, model, patches, pose, props, stretch
-from .paths import DIST, ROOT
+from . import anchors, examples, export_glb, export_usd, fixtures, lite, metadata, model, patches, pose, props, stretch
+from .paths import DIST, RIG, ROOT
 
 NAME = "human-muscle-rig"
 COPYRIGHT = "© 2026 Robin Neubauer"
@@ -33,6 +33,7 @@ def info():
             "usdz": f"{NAME}.usdz",
             "palette": "palette.png",
             "notice": "NOTICE.md",
+            "motion": "motion.json",
         },
     }
 
@@ -68,8 +69,8 @@ def compress(source, target):
     subprocess.run([str(tool), "meshopt", str(source), str(target), *options], check=True, capture_output=True)
 
 
-def write_clip_files(m, clips, meta):
-    """One small USDZ per clip: the skeleton, the clip from time 0 and a single triangle.
+def write_clip_files(m, clips, meta, out=DIST):
+    """One small USDZ per clip in `out`/clips/: the skeleton, the clip from time 0 and a single triangle.
 
     RealityKit plays the animation of such a file on the main figure (the skeletons are identical),
     so an app can ship or download clips separately. The triangle only exists because RealityKit
@@ -88,9 +89,9 @@ def write_clip_files(m, clips, meta):
         first.occlusion[:3],
     )
     carrier = model.Model(m.skeleton, {first.name: stub}, [])
-    (DIST / "clips").mkdir(exist_ok=True)
+    (out / "clips").mkdir(parents=True, exist_ok=True)
     for clip in clips:
-        export_usd.write(str(DIST / clip_file(clip["name"])), carrier, [clip], meta, rest_frame=False)
+        export_usd.write(str(out / clip_file(clip["name"])), carrier, [clip], meta, rest_frame=False)
 
 
 def write_setup_files(motion, meta):
@@ -162,6 +163,8 @@ def run(log=print):
     attached = stretch.describe(m.skeleton, stretch.attachments(m))
     data = metadata.build(m, clips, starts, meta, motion, attached, lite=light, patches=listed_patches(release.patches))
     metadata.write(DIST / f"{NAME}.json", data)
+    pose.load(RIG / "motion", strict=True)  # the repo's own motion files are in the public format too
+    examples.write(DIST / meta["files"]["motion"], motion)
     shutil.copy(ROOT / "NOTICE.md", DIST / "NOTICE.md")
     names = sorted(str(p.relative_to(DIST)) for p in DIST.rglob("*") if p.is_file() and p.name != "SHA256SUMS")
     sums = [f"{hashlib.sha256((DIST / n).read_bytes()).hexdigest()}  {n}" for n in names]
@@ -175,4 +178,5 @@ def run(log=print):
     out = fixtures.write(release)
     stretch.write_fixture(out / "stretch.json", m.skeleton, stretch.listed(m.skeleton, data["structures"]), motion)
     fixtures.write_holds(out / "holds.json", m, motion, clips)
+    examples.write_fixture(out / "motion.json", m, motion, clips, examples.examples(motion))
     return release
