@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import numpy as np
 import yaml
 
-from . import pose, props
+from . import limits, pose, props
 from .paths import RIG
 from .rig import MIRROR_POINT
 
@@ -238,9 +238,80 @@ def clip_holds(motion, name):
     return setup, timeline
 
 
+def _below(skeleton, joint):
+    """A joint and every joint that hangs on it."""
+    out = {joint}
+    for j, parent in enumerate(skeleton.parents):  # parents come before their children
+        if parent in out:
+            out.add(j)
+    return out
+
+
+def _reaching(motion, written, hold, where):
+    """Joint indices of the legs that `reach` names; with a hold, each needs its heel and ball in it."""
+    sk = motion.skeleton
+    held_names = {a for name in hold or {} for a in ([name] if name in motion.anchors else [f"{name}_r", f"{name}_l"])}
+    out = []
+    for name in written or ():
+        try:
+            joints = sk.joints(name)
+        except KeyError:
+            raise ValueError(f"{where}: reach names no joint {name!r}") from None
+        for joint in joints:
+            side = joint[-2:]
+            feet = [motion.anchors.get(f"{part}{side}") for part in ("heel", "ball")]
+            if None in feet or not all(a.joint in _below(sk, sk.index(joint)) for a in feet):
+                raise ValueError(f"{where}: reach takes legs, and {joint} has no heel and ball below it")
+            if hold is not None and not {f"heel{side}", f"ball{side}"} <= held_names:
+                raise ValueError(f"{where}: {joint} reaches, so heel{side} and ball{side} need a hold")
+            out.append(sk.index(joint))
+    return out
+
+
+def pose_reach(motion, name):
+    """Joint indices of the legs a pose bends to its held feet (`reach`). Without a hold, as a key of clips that
+    hold its feet, it bends none by itself."""
+    spec = motion.poses[name]
+    return _reaching(motion, spec.get("reach"), spec.get("hold"), f"pose {name}")
+
+
+def clip_reach(motion, name):
+    """[{"time": seconds, "reach": [joint indices]}] of a clip, or [] where no key reaches: a key takes the `reach`
+    written with it, else its pose's, else the one before; each applies from its key on."""
+    timeline, now, hold = [], [], None
+    for time, pose_name, *more in motion.clips[name]["keys"]:
+        options, key_pose = (more[0] if more else {}), motion.poses[pose_name]
+        hold = options.get("hold", key_pose.get("hold", hold))
+        written = options.get("reach", key_pose.get("reach"))
+        if written is not None:
+            now = _reaching(motion, written, hold or {}, f"clip {name} at {time} s")
+        if not timeline or now != timeline[-1]["reach"]:
+            timeline.append({"time": float(time), "reach": now})
+    return timeline if any(entry["reach"] for entry in timeline) else []
+
+
+def legs(skeleton, reach, fixed, world):
+    """pose.Leg of each leg of `reach` (joint indices) for the targets `fixed` ([(Anchor, Target)]), `world` placing
+    the joints as they are where the hold begins. A leg whose heel or ball holds nothing (a pin in a pose shown by
+    itself) is left as it is."""
+    by_name = {anchor.name: (anchor, target) for anchor, target in fixed}
+    out = []
+    for thigh in reach:
+        side = skeleton.names[thigh][-2:]
+        heel, ball = by_name.get(f"heel{side}"), by_name.get(f"ball{side}")
+        if heel is None or ball is None:
+            continue
+        joints = pose.leg_joints(skeleton, thigh)
+        sole = pose.across(skeleton, heel[0], ball[0])
+        on_points = all(target.kind != "plane" for _, target in (heel, ball))
+        out.append(pose.Leg(joints, (heel, ball), sole, world[joints[2], :3, :3] @ sole if on_points else None))
+    return out
+
+
 def place_pose(m, motion, name):
     """Local rotations (J, 4) and root translation (3,) of a pose shown by itself: where its holds put it, else
-    on the floor. The root's rotation is turned only where a translation alone does not meet the holds.
+    on the floor. The root's rotation is turned only where a translation alone does not meet the holds, and the legs
+    that reach are bent to their held feet.
 
     A pin holds nothing here: there is no key before the pose that could have left the anchor anywhere.
     """
@@ -248,46 +319,64 @@ def place_pose(m, motion, name):
     hold = pose_hold(motion, name)[1] or {}
     fixed = [(anchor, target) for anchor, target in held(hold, motion.anchors).items() if target is not PIN]
     turn, root = pose.placement(m.skeleton, m.layers, q, lift, fixed)
-    return pose.turned(q, turn), root
+    q = pose.turned(q, turn)
+    if reach := pose_reach(motion, name):
+        bent = legs(m.skeleton, reach, fixed, pose.world_matrices(m.skeleton, q, root))
+        q = pose.reach(m.skeleton, m.layers, q, root, bent, limits.load(m.skeleton))
+    return q, root
 
 
 def place_clip(m, motion, name, rotations, lift):
-    """Local rotations (F, J, 4) and root translation (F, 3) of the frames of a sampled clip, placed by its holds."""
-    timeline = [
-        (int(round(h["time"] * pose.FPS)), held(h["hold"], motion.anchors)) for h in clip_holds(motion, name)[1]
-    ]
-    return roots(m.skeleton, m.layers, rotations, lift, timeline)
+    """Local rotations (F, J, 4) and root translation (F, 3) of the frames of a sampled clip, placed by its holds and
+    with the legs that reach bent to their held feet."""
+    holds = [(h["time"], held(h["hold"], motion.anchors)) for h in clip_holds(motion, name)[1]]
+    reach = [(r["time"], r["reach"]) for r in clip_reach(motion, name)]
+    timeline = []
+    for time in sorted({t for t, _ in holds} | {t for t, _ in reach}):
+        hold = next(h for t, h in reversed(holds) if t <= time)
+        legs_now = next((r for t, r in reversed(reach) if t <= time), [])
+        timeline.append((int(round(time * pose.FPS)), hold, legs_now))
+    ranges = limits.load(m.skeleton) if reach else None
+    return roots(m.skeleton, m.layers, rotations, lift, timeline, ranges)
 
 
-def roots(skeleton, layers, rotations, lift, timeline=()):
+def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None):
     """Local rotations (F, J, 4), the root's turned where the holds need it, and root translation (F, 3) of
     every frame of a clip.
 
-    timeline: [(first frame, {Anchor: Target or PIN})], the holds of the clip in order of time; each lasts
-    until the next begins. A pin keeps its anchor where it was at that first frame: where the hold before
-    had put it or, in the first hold, where the other targets put it (the floor, if there are none).
-    In directions that the holds leave free, each frame keeps the turn and translation of the frame before.
-    Without a timeline every frame is set on the floor by itself, `lift[f]` metres above it.
+    timeline: [(first frame, {Anchor: Target or PIN}, legs)], the holds of the clip in order of time, each with
+    the joint indices of the legs that reach (optional); each lasts until the next begins. A pin keeps its anchor
+    where it was at that first frame: where the hold before had put it or, in the first hold, where the other
+    targets put it (the floor, if there are none). In directions that the holds leave free, each frame keeps the
+    turn and translation of the frame before. The legs that reach are bent to their held feet in every frame
+    (`pose.reach`, within `ranges`), a sole held on points keeping its turn of the hold's first frame. Without a
+    timeline every frame is set on the floor by itself, `lift[f]` metres above it.
     """
     if not timeline:
         return rotations, np.array([pose.placement(skeleton, layers, q, h)[1] for q, h in zip(rotations, lift)])
-    begins = dict(timeline)
+    begins = {entry[0]: (entry[1], entry[2] if len(entry) > 2 else []) for entry in timeline}
     out_q, out = rotations.copy(), np.empty((len(rotations), 3))
-    fixed, pins, near, turn = [], {}, np.zeros(3), pose.IDENTITY
+    fixed, pins, near, turn, bent = [], {}, np.zeros(3), pose.IDENTITY, []
     for f, q in enumerate(rotations):
         if f in begins:
-            hold = begins[f]
+            hold, reach = begins[f]
             before = fixed if f else [(anchor, target) for anchor, target in hold.items() if target is not PIN]
             was, root = pose.placement(skeleton, layers, q, held=before, near=near, turn=turn)
-            world = pose.world_matrices(skeleton, pose.turned(q, was), root)
+            placed = pose.turned(q, was)
+            if bent:  # the legs reach as in the hold before, so that its feet are where the pins take them
+                placed = pose.reach(skeleton, layers, placed, root, bent, ranges)
+            world = pose.world_matrices(skeleton, placed, root)
             pins = {
                 anchor: pins.get(anchor) or props.Target("point", anchor.at(skeleton, layers, world))
                 for anchor, target in hold.items()
                 if target is PIN
             }
             fixed = [(anchor, pins.get(anchor, target)) for anchor, target in hold.items()]
+            bent = legs(skeleton, reach, fixed, world)
         turn, out[f] = pose.placement(skeleton, layers, q, held=fixed, near=near, turn=turn)
         out_q[f], near = pose.turned(q, turn), out[f]
+        if bent:
+            out_q[f] = pose.reach(skeleton, layers, out_q[f], out[f], bent, ranges)
     return out_q, out
 
 

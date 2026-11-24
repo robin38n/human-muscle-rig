@@ -256,6 +256,7 @@ Poses and clips can be kept as data: a motion file, in JSON, checked by [`schema
 | `hold` | what keeps it in place instead of the floor under its lowest point, by anchor (below) |
 | `lift` | metres above the floor at which the lowest point rests; not with `hold` |
 | `hang` | joints whose limb hangs by gravity: straight down from the joint, swung out until it rests against the body; angles given for such a joint apply on top. Computed by the pipeline only. |
+| `reach` | legs, by their thigh (`thigh` for both), that bend to their held feet: thigh, shin and foot turn as little as they must for that leg's `heel` and `ball` to be on their targets with the sole flat (Equipment, Legs that reach). Shown by itself, a pose bends a leg only where both are held. |
 
 **A hold** names anchors of `anchors` (without `_r` or `_l`: both twins) and where each is held. In the form of the metadata (Equipment) the targets are:
 
@@ -267,7 +268,7 @@ Poses and clips can be kept as data: a motion file, in JSON, checked by [`schema
 | `{"prop": id, "at": d}` of a cylinder | `point` at `at + d · axis` |
 | `{"prop": id}` or `{"prop": id, "face": f}` of a box | `plane` of its top, or of the face `f` (`top`, `bottom`, `left`, `right`, `front`, `back`, as the figure sees them): `normal` out of the box, `point` the middle of the face |
 
-**A clip** has `keys`, each `{"time": seconds, "pose": name}` with options, from 0 s on in order of time; `loop` if it ends in the pose it begins in; `setup` for its equipment. Options of a key: `hold`, which applies from this key on (without it the key takes its pose's hold, else the one before; a clip has holds from its first key on or none); `pass` (above); `hop`, the height in metres of a jump on the way to this key (not with holds). `checkAt` lists times worth a close look.
+**A clip** has `keys`, each `{"time": seconds, "pose": name}` with options, from 0 s on in order of time; `loop` if it ends in the pose it begins in; `setup` for its equipment. Options of a key: `hold`, which applies from this key on (without it the key takes its pose's hold, else the one before; a clip has holds from its first key on or none); `reach`, by the same rule (`[]` ends it; the heel and ball of each leg it names need a hold); `pass` (above); `hop`, the height in metres of a jump on the way to this key (not with holds). `checkAt` lists times worth a close look.
 
 **A setup** lists its props as `setups` in the metadata does: `{"props": [{"id": "bar", "kind": "cylinder", "at": [0, 2.3, 0], "axis": "x", "radius": 0.014, "length": 1.2}]}`.
 
@@ -294,6 +295,7 @@ struct PoseSpec: Codable {
     var base: String?
     var setup: String?
     var hold: [String: TargetSpec]?            // by anchor
+    var reach: [String]?                       // legs, by thigh, that bend to their held feet
     var lift: Double?
     var hang: [String]?
 }
@@ -316,6 +318,7 @@ struct KeySpec: Codable {
     var time: Double
     var pose: String
     var hold: [String: TargetSpec]?
+    var reach: [String]?
     var pass: Bool?
     var hop: Double?
 }
@@ -433,11 +436,11 @@ reads the files on top of the examples as `rig/motion/` writes them, so a pose m
 | `renders/` | with `--blender`: each pose, and each clip at its `checkAt` times or else at its keys, on both models |
 | `report.json` | the checks |
 
-Not yet possible in a file of your own: anchors of its own (they come from `rig/anchors.yaml`), props other than boxes and cylinders, `hop` or `lift` with holds, a limb that bends to meet a hold (only the root moves), and clips that travel. `hang` and `pass` are computed by the pipeline only, and the files of a new setup are not written.
+Not yet possible in a file of your own: anchors of its own (they come from `rig/anchors.yaml`), props other than boxes and cylinders, `hop` or `lift` with holds, an arm that bends to meet a hold (legs do, with `reach`), and clips that travel. `hang` and `pass` are computed by the pipeline only, and the files of a new setup are not written.
 
 ## Equipment
 
-A clip or a pose can be performed on equipment, or held on the floor by more than its lowest point. The shipped examples are a pull-up bar, a push-up, a wall sit, a glute bridge and a half-kneeling stretch; boxes and cylinders also describe parallettes or a box. It then names a `setup`, and `setups` lists its props and the files that hold them:
+A clip or a pose can be performed on equipment, or held on the floor by more than its lowest point. The shipped examples are a pull-up bar, a push-up, a wall sit, a glute bridge, a half-kneeling stretch and a squat on planted feet; boxes and cylinders also describe parallettes or a box. It then names a `setup`, and `setups` lists its props and the files that hold them:
 
 ```json
 "setups": {"pullup_bar": {
@@ -466,7 +469,16 @@ To keep a figure on its holds while you change its joints, move the root, and tu
 2. Translation: `A = Σ M`, `T = T_prev + A⁺ (Σ M (c - p) - A·T_prev)`, with `A⁺` the pseudo-inverse, so that directions no hold fixes keep the previous frame's value.
 3. If every residual `r = M (p + T - c)` is under 1 µm, done. Otherwise turn the figure about the root joint `o`: let `C` be the matrix of `w ↦ w × (p - o)` for each anchor, `F = A⁺ Σ M·C` and `J = M (C - F)`; stack `J` and `r` over the anchors, take the least-squares step `w = -J⁺ r`, pre-multiply the root's rotation by the rotation vector `w` (world axes), recompute `p` and `T`, and repeat until every residual is under 1 µm or `|w|` under 10⁻¹² (50 steps at most). Start every frame from the previous frame's turn.
 
-Holds that the whole figure cannot meet by turning and moving stay unmet: the pose has to fit them. Hands and feet pinned at once, for instance, hold only while the pose keeps the distance from hands to feet, and between two keys interpolated joint by joint it drifts (in `push_up` by up to 1.8 mm at each pin). For contacts exact in every frame, bend a limb as well (IK).
+Holds that the whole figure cannot meet by turning and moving stay unmet: the pose has to fit them. Hands and feet pinned at once, for instance, hold only while the pose keeps the distance from hands to feet, and between two keys interpolated joint by joint it drifts (in `push_up` by up to 1.8 mm at each pin). Feet meet their holds exactly where the legs reach.
+
+**Legs that reach.** A pose or a key of a motion file may name legs in `reach` (Motion files). After the placement above, with the root where it put it, each such leg bends to its held foot: thigh, shin and foot take the angles nearest to the frame's own at which that leg's `heel` and `ball` are on their targets and the sole lies flat. The pipeline bakes the result into the clip's and pose's rotations, so the metadata lists the holds but not `reach`, which the examples' motion file (`files.motion`) gives; `reach` in `pipeline/pose.py` is the reference, `Holds.reach` in `viewer/src/engine/holds.ts` does the same (`Holds.pose` and `Holds.clip` take the legs) and a test holds it to the pipeline. Per frame and leg:
+
+1. The angles `θ₀` of thigh, shin and foot, read back from the frame's rotations (`Rig.decompose`: the exact solution, or the nearest, from the rest pose). Bounds: each angle's `limit`, the shin's `rotation` times `min(1, max(0, flexion) / 90)` (a straight knee does not turn), and the knee's flexion at least `min(0, θ₀)` (nearly straight, bending either way would shorten the leg).
+2. Targets: heel and ball as in step 1 above (on a plane the heel rests with its underside). The sole: with `s` the unit direction across it at rest, `Y × (ball − heel)` with the rest points' heights dropped, `R s` (`R` the foot's world rotation) lies in the plane where the heel or ball is held on one (`n · R s = 0`); held on points (pins), `R s` keeps the direction it had in the frame the hold began.
+3. From `θ = θ₀` clamped to its bounds, at most 30 times: the residuals `r` (`M (p − c)` of heel and ball, the sole's), and their derivatives `J` by the angles in radians: rotation `k` of joint `j` turns about `ω = R_parent(j) · (the rotations of j before k) · axis_k` through the joint's world position `o`, moving a point by `ω × (p − o)` and `R s` by `ω × R s`. With `d = θ₀ − θ` in radians, the step is `d + J⁺ (−r − J d)`, `J⁺` the least-squares solution of smallest norm (singular values under 10⁻⁹ of the largest dropped): it meets the targets to first order and goes the rest of the way towards `θ₀`. An angle the step would take past a bound is set to the bound and the others solved again. Stop once no angle moves by 10⁻¹⁰ rad.
+4. Set the leg's rotations from `θ`, and its in-between joints from them.
+
+In a clip a pin is taken where the anchor is once the legs that reached in the hold before have bent, so that heel and ball begin where the previous hold had them. Heel and ball then stay to the micrometre and the sole flat to 10⁻⁴ degrees in every frame (in `squat` to 0.02 mm where the root leaves a straight knee a hair too high for its pins). A leg too short for its holds stays as near as its bounds allow, and the check "stance" reports it.
 
 ## Roles: activated and stretched
 

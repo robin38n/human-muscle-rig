@@ -31,6 +31,7 @@
         "base": {"description": "Another pose to start from: each of its entries applies unless this pose has one of the same name, a keyword or a joint, twins or chain in `angles` or `chains`, which replaces every rotation the base gives that name.", "$ref": "#/$defs/name"},
         "setup": {"description": "The equipment the pose is shown on: a setup of this file or of the examples.", "$ref": "#/$defs/name"},
         "hold": {"$ref": "#/$defs/hold"},
+        "reach": {"$ref": "#/$defs/reach"},
         "lift": {"description": "Metres above the floor at which the lowest point rests. Not with `hold`.", "type": "number", "minimum": 0},
         "hang": {
           "description": "Joints whose limb hangs: straight down from the joint, swung out until it rests against the body. Angles given for such a joint apply on top. Computed by the pipeline only; the examples carry its result as angles.",
@@ -47,9 +48,13 @@
       "additionalProperties": {"type": "array", "minItems": 1, "items": {"type": "number"}}
     },
     "hold": {
-      "description": "What keeps the figure in place instead of the floor under its lowest point, by anchor (`anchors` of the metadata; without `_r` or `_l` both twins). Only the root moves to meet it.",
+      "description": "What keeps the figure in place instead of the floor under its lowest point, by anchor (`anchors` of the metadata; without `_r` or `_l` both twins). The root moves to meet it, and the legs of `reach` bend.",
       "type": "object", "minProperties": 1, "propertyNames": {"$ref": "#/$defs/name"},
       "additionalProperties": {"$ref": "#/$defs/target"}
+    },
+    "reach": {
+      "description": "Legs, by their thigh (`thigh`: both twins), that bend to their held feet: thigh, shin and foot take the angles nearest to the pose's own at which `heel` and `ball` of that leg are on their targets and the sole lies flat (docs/INTEGRATION.md, \"Equipment\"). Both need a hold. On a key, from that key on; `[]` ends it.",
+      "type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/name"}
     },
     "target": {
       "description": "Where an anchor is held: `prop`, a prop of the setup (a cylinder holds the anchor on its axis, free to slide along it; a box on the plane of its top) or `floor`, with `at` (metres from the middle of a cylinder, along its axis) or `face` (of a box); or `pin`: where the anchor was when the hold began, in a clip.",
@@ -81,6 +86,7 @@
         "time": {"description": "Seconds from the start of the clip.", "type": "number", "minimum": 0},
         "pose": {"description": "A pose of this file or of the examples.", "$ref": "#/$defs/name"},
         "hold": {"description": "Applies from this key on; without it the key takes its pose's hold, else the one of the key before.", "$ref": "#/$defs/hold"},
+        "reach": {"description": "Applies from this key on; without it the key takes its pose's `reach`, else the one of the key before.", "$ref": "#/$defs/reach"},
         "pass": {"description": "The motion goes through this key without stopping (not on the first or last key).", "type": "boolean"},
         "hop": {"description": "The figure jumps on the way to this key and peaks that many metres high halfway (not with holds).", "type": "number", "exclusiveMinimum": 0}
       }

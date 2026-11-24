@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { type Held, type Skin, type Target, Holds, lstsq, pinvSym, toTarget, turned } from "./holds";
+import { type Held, type Reach, type Skin, type Target, Holds, lstsq, pinvSym, toTarget, turned } from "./holds";
 import type { Hold, HoldTarget, Meta, Quat, Vec3 } from "./meta";
 import { type Angles, Rig, fromRotations } from "./rig";
 import { drag, handlePoint, handles } from "./solver";
@@ -18,6 +18,8 @@ interface Placed {
   hold: Hold;
   turn: Quat;
   rootTranslation: Vec3;
+  reach?: string[];
+  placed?: Quat[]; // with legs that reach: the rotations the placement and the bent legs give
 }
 interface PlacedClip {
   fps: number;
@@ -26,6 +28,8 @@ interface PlacedClip {
   rotations: Quat[][];
   turns: Quat[];
   rootTranslation: Vec3[];
+  reach?: Reach;
+  placed?: Quat[][];
 }
 const reference: {
   jointNames: string[];
@@ -191,13 +195,18 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     expect(rig.joints.map((j) => j.name)).toEqual(reference!.jointNames);
   });
 
-  it("places every held pose", () => {
+  const worst = (a: THREE.Quaternion[], b: Quat[]) => Math.max(...quats(b).map((r, j) => degrees(a[j], r)));
+
+  it("places every held pose, and bends the legs that reach", () => {
     expect(Object.keys(reference!.poses).length).toBeGreaterThan(0);
+    expect(Object.values(reference!.poses).some((pose) => pose.reach)).toBe(true);
     for (const [name, pose] of Object.entries(reference!.poses)) {
       const q = quats(pose.rotations);
-      const { turn, root } = holds.pose(q, pose.hold, pose.lift);
+      const { turn, root, rotations } = holds.pose(q, pose.hold, pose.lift, pose.reach);
       expect(metres(root, pose.rootTranslation), name).toBeLessThan(METRES);
       expect(degrees(turn, new THREE.Quaternion(...pose.turn).normalize()), name).toBeLessThan(DEGREES);
+      expect(rotations === undefined, name).toBe(pose.placed === undefined);
+      if (rotations) expect(worst(rotations, pose.placed!), name).toBeLessThan(DEGREES);
     }
   });
 
@@ -210,15 +219,17 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     }
   });
 
-  it("places every frame of every held clip", () => {
+  it("places every frame of every held clip, and bends the legs that reach", () => {
     expect(Object.keys(reference!.clips).length).toBeGreaterThan(0);
+    expect(Object.values(reference!.clips).some((clip) => clip.reach)).toBe(true);
     for (const [name, clip] of Object.entries(reference!.clips)) {
       const frames = clip.rotations.map(quats);
-      const placed = holds.clip(frames, clip.holds, clip.lift, clip.fps);
-      placed.forEach(({ turn, root }, f) => {
+      const placed = holds.clip(frames, clip.holds, clip.lift, clip.fps, clip.reach);
+      placed.forEach(({ turn, root, rotations }, f) => {
         expect(metres(root, clip.rootTranslation[f]), `${name} frame ${f}`).toBeLessThan(METRES);
         const expected = new THREE.Quaternion(...clip.turns[f]).normalize();
         expect(degrees(turn, expected), `${name} frame ${f}`).toBeLessThan(DEGREES);
+        if (clip.placed) expect(worst(rotations!, clip.placed[f]), `${name} frame ${f}`).toBeLessThan(DEGREES);
       });
     }
   });

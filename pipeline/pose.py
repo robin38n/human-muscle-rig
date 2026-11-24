@@ -10,6 +10,7 @@ import functools
 import itertools
 import json
 from pathlib import Path
+from typing import NamedTuple
 
 import jsonschema
 import numpy as np
@@ -22,8 +23,8 @@ from .paths import RIG, ROOT
 FPS = 30
 IDENTITY = np.array([0.0, 0.0, 0.0, 1.0])
 SECTIONS = ("poses", "clips", "setups")
-NOT_ANGLES = ("lift", "hang", "public", "setup", "hold")  # entries of a pose that are not rotations of a joint
-KEYWORDS = ("base", "setup", "hold", "lift", "hang")  # entries of a pose in either form that are not angles
+NOT_ANGLES = ("lift", "hang", "public", "setup", "hold", "reach")  # entries of a pose that are not rotations of a joint
+KEYWORDS = ("base", "setup", "hold", "lift", "hang", "reach")  # entries of a pose in either form that are not angles
 SUFFIXES = (".yaml", ".yml", ".json")  # motion files
 SCHEMA = ROOT / "schema" / "motion.schema.json"
 DIGITS = 4  # decimals of the angles the pipeline works out for a resolved pose (hanging limbs)
@@ -331,7 +332,7 @@ class Motion:
         angles, q, hung = self._given(spec, f"pose {name}")
         for j in hung:
             angles[sk.names[j]] = decompose(sk.axes[sk.names[j]], q[j])
-        out = {key: spec[key] for key in ("public", "setup", "hold", "lift") if key in spec}
+        out = {key: spec[key] for key in ("public", "setup", "hold", "reach", "lift") if key in spec}
         for joint in sk.names:
             if joint in angles:
                 out[joint] = {rotation: _tidy(v) for rotation, v in angles[joint].items()}
@@ -715,3 +716,142 @@ def placement(skeleton, layers, local_q, lift=0.0, held=(), near=(0.0, 0.0, 0.0)
         turn = turn / np.linalg.norm(turn)
         root, P, A, pivot = _translation(skeleton, layers, turned(local_q, turn), held, near)
     return turn, root
+
+
+REACH_STEPS = 30  # steps of a leg's solve at most; ends sooner on a step under REACH_STILL
+REACH_STILL = 1e-10  # radians
+KNEE_LOCK = 90.0  # degrees of knee flexion from which the shin turns its full range; a straight knee does not turn
+
+
+class Leg(NamedTuple):
+    """A leg that bends to its held foot: its joints, where its heel and ball are held, and how its sole lies."""
+
+    joints: tuple  # thigh, shin and foot
+    held: tuple  # ((Anchor, Target), (Anchor, Target)): the heel and the ball
+    across: np.ndarray  # unit direction across the sole at rest: level and square to the line from heel to ball
+    keep: np.ndarray | None = None  # where neither is held on a plane: the across direction the sole keeps
+
+
+def leg_joints(skeleton, thigh):
+    """Thigh, shin and foot of a leg: each the first child of the one before that is not an in-between joint."""
+    helpers = {h for between in skeleton.eases.values() for h in between}
+    out = [thigh]
+    for _ in range(2):
+        out.append(next(j for j, p in enumerate(skeleton.parents) if p == out[-1] and j not in helpers))
+    return tuple(out)
+
+
+def across(skeleton, heel, ball):
+    """Unit direction across the sole at rest: level and square to the line from the heel to the ball."""
+    along = (skeleton.positions[ball.joint] + ball.offset) - (skeleton.positions[heel.joint] + heel.offset)
+    out = np.cross([0.0, 1.0, 0.0], along * [1.0, 0.0, 1.0])
+    return out / np.linalg.norm(out)
+
+
+def reach(skeleton, layers, local_q, root, legs, ranges):
+    """Local rotations with every leg of `legs` bent to its held foot; the root stays where it is.
+
+    Thigh, shin and foot take the angles nearest to those the frame gives them (read back by `decompose`, all
+    rotations alike in radians) at which the heel and the ball are on their targets and the sole lies flat: its
+    across direction square to the normal of the plane the heel or ball is held on, or, held on points (pins), as
+    it was when the hold began. Each angle stays within its limit, the shin's rotation within that share of its
+    limit that the knee's flexion is of KNEE_LOCK (none at a straight knee), and the knee does not straighten
+    past 0 or the frame's own flexion if that is less (near straight both ways would shorten the leg). Steps: the
+    least-squares step that
+    meets the targets to first order, plus the way towards the frame's own angles that leaves them met; an angle
+    the step would take past its bound stays at the bound and the rest step again.
+    """
+    q = np.array(local_q, float)
+    for leg in legs:
+        q = _reach(skeleton, layers, q, root, leg, ranges)
+    return q
+
+
+def _reach(skeleton, layers, q, root, leg, ranges):
+    sk = skeleton
+    names = [(j, name) for j in leg.joints for name in sk.axes[sk.names[j]]]
+    given = {j: decompose(sk.axes[sk.names[j]], q[j]) for j in leg.joints}
+    authored = np.array([given[j].get(name, 0.0) for j, name in names])
+    limit = [ranges.get(sk.names[j], {}).get(name, {}).get("limit", (-np.inf, np.inf)) for j, name in names]
+    low, high = np.array([lo for lo, _ in limit], float), np.array([hi for _, hi in limit], float)
+    knee = [k for k, (j, name) in enumerate(names) if j == leg.joints[1]]
+    bend, turn = (next(k for k in knee if names[k][1] == n) for n in ("flexion", "rotation"))
+
+    low[bend] = max(low[bend], min(0.0, authored[bend]))  # the knee bends to the foot, not back past the frame's own
+
+    def bounds(theta):
+        lo, hi = low.copy(), high.copy()
+        share = min(1.0, max(0.0, theta[bend]) / KNEE_LOCK)
+        lo[turn], hi[turn] = low[turn] * share, high[turn] * share
+        return lo, hi
+
+    def posed(theta):
+        out = q.copy()
+        for j in leg.joints:
+            out[j] = IDENTITY
+            for (k, name), angle in zip(names, theta):
+                if k == j and angle:
+                    out[j] = qmul(out[j], quat(sk.axes[sk.names[j]][name], angle))
+        return out
+
+    theta = np.clip(authored, *bounds(authored))
+    for _ in range(REACH_STEPS):
+        world = world_matrices(sk, posed(theta), root)
+        residual, jacobian = _reach_rows(sk, layers, world, leg, names, theta)
+        lo, hi = bounds(theta)
+        step = _bounded_step(
+            jacobian, residual, np.radians(authored - theta), np.radians(lo - theta), np.radians(hi - theta)
+        )
+        theta = theta + np.degrees(step)
+        if np.abs(step).max() < REACH_STILL:
+            break
+    out = posed(theta)
+    for j in leg.joints:  # in-between joints take their shares, as `Motion._ease` gives them
+        for k, helper in enumerate(sk.eases.get(j, ()), start=1):
+            out[helper] = slerp(IDENTITY, out[j], k / (len(sk.eases[j]) + 1))
+    return out
+
+
+def _reach_rows(skeleton, layers, world, leg, names, theta):
+    """Residuals of a leg's targets and flat sole, and their derivatives by its angles in radians."""
+    sk = skeleton
+    turns = []  # per angle: its axis in the world and the joint it turns about
+    for j in leg.joints:
+        parent, done = world[sk.parents[j], :3, :3], IDENTITY
+        for (k, name), angle in zip(names, theta):
+            if k == j:
+                axis = sk.axes[sk.names[j]][name]
+                turns.append((parent @ qrotate(done, axis), world[j, :3, 3]))
+                done = qmul(done, quat(axis, angle))
+    rows, derivatives = [], []
+    for anchor, target in leg.held:
+        p = anchor.at(sk, layers, world, target)
+        rows.append(target.fixes @ (p - target.point))
+        derivatives.append(np.stack([target.fixes @ np.cross(w, p - o) for w, o in turns], axis=1))
+    sole = world[leg.joints[2], :3, :3] @ leg.across
+    plane = next((target.direction for _, target in leg.held if target.kind == "plane"), None)
+    if plane is not None:
+        rows.append([plane @ sole])
+        derivatives.append(np.array([[plane @ np.cross(w, sole) for w, _ in turns]]))
+    else:
+        rows.append(sole - leg.keep)
+        derivatives.append(np.stack([np.cross(w, sole) for w, _ in turns], axis=1))
+    return np.concatenate(rows), np.concatenate(derivatives)
+
+
+def _bounded_step(J, r, toward, low, high):
+    """The step that meets J step = -r by least squares and goes the rest of the way `toward`, within low..high.
+
+    An angle the step would take past a bound is set to it and the others step again.
+    """
+    free = np.ones(len(toward), bool)
+    step = np.zeros(len(toward))
+    while True:
+        if free.any():
+            rhs = -r - J[:, ~free] @ step[~free] - J[:, free] @ toward[free]
+            step[free] = np.linalg.lstsq(J[:, free], rhs, rcond=1e-9)[0] + toward[free]
+        out = free & ((step < low - 1e-12) | (step > high + 1e-12))
+        if not out.any():
+            return step
+        step[out] = np.clip(step[out], low[out], high[out])
+        free &= ~out

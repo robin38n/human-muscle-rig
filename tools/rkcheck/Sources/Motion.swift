@@ -20,6 +20,7 @@ struct PoseSpec: Codable {
     var base: String?
     var setup: String?
     var hold: [String: TargetSpec]?            // by anchor
+    var reach: [String]?                       // legs, by thigh, that bend to their held feet
     var lift: Double?
     var hang: [String]?
 }
@@ -42,6 +43,7 @@ struct KeySpec: Codable {
     var time: Double
     var pose: String
     var hold: [String: TargetSpec]?
+    var reach: [String]?
     var pass: Bool?
     var hop: Double?
 }

@@ -40,6 +40,10 @@ const metres = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] -
 /** The angles of a pose of a motion file that needs nothing else: every joint by its own name. */
 const anglesOf = (spec: PoseSpec): Angles => spec.angles ?? {};
 
+/** The legs a pose or key bends to its held feet, by thigh joint: a twin stands for both. */
+const reachOf = (written: string[] | undefined, rig: Rig) =>
+  (written ?? []).flatMap((name) => (rig.index.has(name) ? [name] : [`${name}_r`, `${name}_l`]));
+
 /** Where a target of a motion file holds its anchor, in the form of the metadata (docs/INTEGRATION.md). */
 function targetOf(written: TargetSpec, props: PropSpec[]): HoldTarget {
   if (written.pin) return { kind: "pin" };
@@ -129,8 +133,9 @@ describe.skipIf(!meta || !examples || !reference)("the examples as motion data",
           .forEach((v, k) => expect(ours[k], `${name}: ${anchor}`).toBeCloseTo(v, 6));
       }
       const q = rig.solve(anglesOf(spec));
-      const { turn, root } = holds.pose(q, hold, spec.lift ?? 0);
-      const placed = turned(q, turn);
+      const reach = reachOf((spec as PoseSpec & { reach?: string[] }).reach, rig);
+      const { turn, root, rotations } = holds.pose(q, hold, spec.lift ?? 0, reach);
+      const placed = rotations ?? turned(q, turn);
       const expected = fromRotations(rig, baked.rotations);
       const worst = Math.max(...rig.joints.map((j) => degrees(placed[j.index], expected[j.index])));
       expect(worst, name).toBeLessThan(DEGREES);
@@ -142,6 +147,14 @@ describe.skipIf(!meta || !examples || !reference)("the examples as motion data",
     expect(Object.keys(reference!.frames).sort()).toEqual(Object.keys(examples!.clips!).sort());
     for (const [clip, { held, keys }] of Object.entries(reference!.frames)) {
       expect(keys.length, clip).toBeGreaterThan(1);
+      // legs that reach bend to the held feet frame by frame (holds.test.ts holds them to the pipeline)
+      const written = examples!.clips![clip].keys.flatMap((key) => [
+        ...((key as { reach?: string[] }).reach ?? []),
+        ...((poses[key.pose] as { reach?: string[] }).reach ?? []),
+      ]);
+      const legs = reachOf(written, rig).map((thigh) => rig.index.get(thigh)!);
+      const bent = (j: number): boolean => legs.includes(j) || (j > 0 && bent(rig.joints[j].parent));
+      const easing = (j: number) => bent(j) || (rig.joints[j].ease !== undefined && bent(rig.joints[j].ease!.of));
       for (const key of keys) {
         const where = `${clip} at ${key.time} s`;
         const spec = poses[key.pose];
@@ -149,7 +162,9 @@ describe.skipIf(!meta || !examples || !reference)("the examples as motion data",
         const frame = quats(key.rotations);
         // held clips: the holds may turn the root, and place each frame after the one before (pins)
         const worst = Math.max(
-          ...rig.joints.filter((j) => !held || j.index).map((j) => degrees(q[j.index], frame[j.index])),
+          ...rig.joints
+            .filter((j) => (!held || j.index) && !easing(j.index))
+            .map((j) => degrees(q[j.index], frame[j.index])),
         );
         expect(worst, where).toBeLessThan(DEGREES);
         if (held) continue;

@@ -269,7 +269,8 @@ def write_holds(path, m, motion, clips):
     """Where the holds put every held pose and clip frame, for the viewer's port of the placement.
 
     Each entry has the rotations before placement (the root not yet turned), what holds it, and the result:
-    the turn on top of the root's rotation and the root translation. Anchors that rest on a plane with their
+    the turn on top of the root's rotation and the root translation; where legs reach (`reach`, joint names), the
+    rotations that the placement and the bent legs give as well (`placed`). Anchors that rest on a plane with their
     surface, and `floor` where a placement falls back on the floor rule, come with the points they rest with.
     """
     entries, regions = {"poses": {}, "clips": {}}, set()
@@ -291,18 +292,24 @@ def write_holds(path, m, motion, clips):
         needs([hold])
         q, lift = motion.local(name)
         placed, root = anchors.place_pose(m, motion, name)
+        reach = [m.skeleton.names[j] for j in anchors.pose_reach(motion, name)]
         entries["poses"][name] = {
             "rotations": np.round(q, 7).tolist(),
             "lift": lift,
             "hold": hold,
             "turn": np.round(_turns(placed[None], q[None])[0], 9).tolist(),
             "rootTranslation": np.round(root, 7).tolist(),
+            **({"reach": reach, "placed": np.round(placed, 7).tolist()} if reach else {}),
         }
     for clip in clips:
         if not clip.get("holds"):
             continue
         needs([entry["hold"] for entry in clip["holds"]])
         _, q, lift = motion.sample(clip["name"])
+        reach = [
+            {"time": r["time"], "reach": [m.skeleton.names[j] for j in r["reach"]]}
+            for r in anchors.clip_reach(motion, clip["name"])
+        ]
         entries["clips"][clip["name"]] = {
             "fps": pose.FPS,
             "holds": clip["holds"],
@@ -310,6 +317,7 @@ def write_holds(path, m, motion, clips):
             "rotations": np.round(q, 7).tolist(),
             "turns": np.round(_turns(clip["rotations"], q), 9).tolist(),
             "rootTranslation": np.round(clip["root_translation"], 7).tolist(),
+            **({"reach": reach, "placed": np.round(clip["rotations"], 7).tolist()} if reach else {}),
         }
     surfaces = {name: _surface(m.skeleton, m.layers, motion.anchors.get(name)) for name in sorted(regions)}
     path.write_text(json.dumps({"jointNames": m.skeleton.names, **entries, "surfaces": surfaces}) + "\n")

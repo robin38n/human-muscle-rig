@@ -12,6 +12,8 @@
 # Holds (see poses.yaml) keep the figure on its equipment. A key takes the hold written with it
 # ([time, pose, {hold: {...}}]), else the hold of its pose, else the one of the key before, and a hold
 # applies from its key on. A clip has holds from its first key on or none at all, and with holds no `hop`.
+# `reach` (see poses.yaml) follows the same rule: written with the key, else its pose's, else the one before;
+# `{reach: []}` ends it.
 
 clips:
   crunch:

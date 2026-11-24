@@ -27,9 +27,12 @@
 #            floor                    on the floor
 #            pin                      where the anchor was when the hold began (in a clip; in a pose shown
 #                                     by itself a pin holds nothing)
-#          Only the root moves to meet a hold: it is translated, and turned as well where a translation
+#          The root moves to meet a hold: it is translated, and turned as well where a translation
 #          alone does not meet it (hands and feet on the floor). Whatever the pose itself does not meet is
 #          left over, and the check "anchors and props" reports it. `lift` cannot be combined with a hold.
+# reach    legs, by their thigh (`thigh` for both), that bend to their held feet: thigh, shin and foot turn
+#          as little as they must for `heel` and `ball` to be on their targets with the sole flat. Both need
+#          a hold (rig/motion/squat.yaml; docs/INTEGRATION.md "Equipment").
 
 poses:
   rest: {public: true}

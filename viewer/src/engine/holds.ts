@@ -1,6 +1,7 @@
 // Where holds put the figure: the root translation that brings the held anchors onto their targets by least
-// squares, and the root's turn where a translation alone leaves a hold off. The same as `placement` in
-// pipeline/pose.py and `roots` in pipeline/anchors.py, checked against them (build/verify/holds.json).
+// squares, the root's turn where a translation alone leaves a hold off, and legs that reach bent to their held
+// feet. The same as `placement` and `reach` in pipeline/pose.py and `roots` in pipeline/anchors.py, checked against
+// them (build/verify/holds.json).
 import * as THREE from "three";
 import type { Hold, Meta, Vec3 } from "./meta";
 import type { Rig } from "./rig";
@@ -64,11 +65,30 @@ export type Surface = (anchor: string) => Skin;
 /** In place of an anchor's name: the surface of the floor rule (the pipeline takes every third vertex). */
 export const FLOOR = "floor";
 
-/** A turn on top of the root's rotation (`turned`) and the root translation. */
+/**
+ * A turn on top of the root's rotation (`turned`) and the root translation; where legs reach, the local rotations
+ * with the root turned and those legs bent to their held feet.
+ */
 export interface Placement {
   turn: THREE.Quaternion;
   root: Vec3;
+  rotations?: THREE.Quaternion[];
 }
+
+/** A leg that bends to its held foot: thigh, shin and foot, where heel and ball are held, how its sole lies. */
+export interface Leg {
+  joints: [number, number, number];
+  held: [Held, Held]; // the heel and the ball
+  across: THREE.Vector3; // across the sole at rest: level and square to the line from heel to ball
+  keep: THREE.Vector3 | null; // where neither is held on a plane: the across direction the sole keeps
+}
+
+/** A clip's legs that reach, by their thigh joints, each from `time` (seconds) until the next. */
+export type Reach = { time: number; reach: string[] }[];
+
+export const REACH_STEPS = 30; // steps of a leg's solve at most
+const REACH_STILL = 1e-10; // radians: a smaller step ends it
+const KNEE_LOCK = 90; // degrees of knee flexion from which the shin turns its full range; straight it does not turn
 
 const IDENTITY = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
@@ -209,43 +229,193 @@ export class Holds {
     return { turn: r, root: root.toArray() as Vec3 };
   }
 
-  /** A pose shown by itself: where its holds put it, else on the floor. A pin holds nothing here. */
-  pose(q: THREE.Quaternion[], hold: Hold, lift = 0): Placement {
+  /**
+   * A pose shown by itself: where its holds put it, else on the floor, with the legs of `reach` (thigh joints)
+   * bent to their held feet. A pin holds nothing here.
+   */
+  pose(q: THREE.Quaternion[], hold: Hold, lift = 0, reach: string[] = []): Placement {
     const fixed = this.targets(hold).filter((h): h is Held => h.target !== "pin");
-    return this.placement(q, fixed, { lift });
+    const placed = this.placement(q, fixed, { lift });
+    const legs = this.legs(reach, fixed, this.#rig.world(turned(q, placed.turn), placed.root));
+    if (legs.length) placed.rotations = this.reach(turned(q, placed.turn), placed.root, legs);
+    return placed;
   }
 
   /**
    * Every frame of a clip, placed by its holds (`holds` of a clip in the metadata, in order of time), each
    * from the frame nearest its time until the next begins. A pin keeps its anchor where it was in that first
    * frame: where the hold before had put it or, in the first hold, where the other targets put it. In
-   * directions the holds leave free, each frame keeps the turn and translation of the frame before. Without
-   * holds every frame rests on the floor by itself, `lift[f]` metres above it.
+   * directions the holds leave free, each frame keeps the turn and translation of the frame before. The legs of
+   * `reach` are bent to their held feet in every frame, a sole held on points keeping its turn of the hold's first
+   * frame. Without holds every frame rests on the floor by itself, `lift[f]` metres above it.
    */
-  clip(frames: THREE.Quaternion[][], holds: { time: number; hold: Hold }[], lift: number[], fps = 30): Placement[] {
+  clip(
+    frames: THREE.Quaternion[][],
+    holds: { time: number; hold: Hold }[],
+    lift: number[],
+    fps = 30,
+    reach: Reach = [],
+  ): Placement[] {
     if (!holds.length) return frames.map((q, f) => this.placement(q, [], { lift: lift[f] }));
-    const begins = new Map(holds.map(({ time, hold }) => [Math.round(time * fps), this.targets(hold)]));
+    const times = [...new Set([...holds, ...reach].map((h) => h.time))].sort((a, b) => a - b);
+    const latest = <T extends { time: number }>(list: T[], time: number) => list.filter((h) => h.time <= time).at(-1);
+    const begins = new Map(
+      times.map((time) => [
+        Math.round(time * fps),
+        { hold: this.targets(latest(holds, time)!.hold), reach: latest(reach, time)?.reach ?? [] },
+      ]),
+    );
     let fixed: Held[] = [];
     let pins = new Map<Anchor, Target>();
     let near: Vec3 = [0, 0, 0];
     let turn = new THREE.Quaternion();
+    let legs: Leg[] = [];
     return frames.map((q, f) => {
-      const hold = begins.get(f);
-      if (hold) {
+      const begin = begins.get(f);
+      if (begin) {
+        const { hold } = begin;
         const before = f ? fixed : hold.filter((h): h is Held => h.target !== "pin");
         const was = this.placement(q, before, { lift: lift[f], near, turn });
-        const world = this.#rig.world(turned(q, was.turn), was.root);
+        let posed = turned(q, was.turn);
+        // the legs reach as in the hold before, so that its feet are where the pins take them
+        if (legs.length) posed = this.reach(posed, was.root, legs);
+        const world = this.#rig.world(posed, was.root);
         pins = new Map(
           hold
             .filter((h) => h.target === "pin")
             .map(({ anchor }) => [anchor, pins.get(anchor) ?? toTarget("point", this.at(anchor, world))]),
         );
         fixed = hold.map(({ anchor, target }) => ({ anchor, target: target === "pin" ? pins.get(anchor)! : target }));
+        legs = this.legs(begin.reach, fixed, world);
       }
       const placed = this.placement(q, fixed, { lift: lift[f], near, turn });
       [near, turn] = [placed.root, placed.turn];
+      if (legs.length) placed.rotations = this.reach(turned(q, placed.turn), placed.root, legs);
       return placed;
     });
+  }
+
+  /**
+   * The legs of `reach` (thigh joints) for the targets `fixed`, `world` placing the joints as they are where the
+   * hold begins. A leg whose heel or ball holds nothing (a pin in a pose shown by itself) is left out.
+   */
+  legs(reach: string[], fixed: Held[], world: World): Leg[] {
+    const rig = this.#rig;
+    return reach.flatMap((name) => {
+      const side = name.slice(-2);
+      const heel = fixed.find((h) => h.anchor.name === `heel${side}`);
+      const ball = fixed.find((h) => h.anchor.name === `ball${side}`);
+      if (!heel || !ball) return [];
+      const child = (j: number) => rig.joints.findIndex((k) => k.parent === j && !k.ease);
+      const thigh = rig.index.get(name)!;
+      const joints: [number, number, number] = [thigh, child(thigh), child(child(thigh))];
+      const at = ({ anchor }: Held) => anchor.offset.clone().add(rig.joints[anchor.joint!].position);
+      const along = at(ball).sub(at(heel)).setY(0);
+      const across = new THREE.Vector3(0, 1, 0).cross(along).normalize();
+      const onPoints = heel.target.kind !== "plane" && ball.target.kind !== "plane";
+      const keep = onPoints ? across.clone().applyQuaternion(world.rotation[joints[2]]) : null;
+      return [{ joints, held: [heel, ball], across, keep }];
+    });
+  }
+
+  /**
+   * Local rotations with every leg of `legs` bent to its held foot; the root stays where it is. Thigh, shin and
+   * foot take the angles nearest to those `Rig.decompose` reads from the rotations they have (all rotations alike,
+   * in radians) at which heel and ball are on their targets and the sole lies flat: its across direction square to
+   * the normal of the plane the heel or ball is held on, or as `keep`. Each angle stays within its limit, the
+   * shin's rotation within that share of it that the knee's flexion is of KNEE_LOCK, and the knee does not
+   * straighten past 0 or the given flexion if that is less. Each step meets the targets
+   * to first order by least squares and goes the rest of the way towards the given angles; an angle it would take
+   * past a bound stays at the bound and the others step again (`pose.reach` in the pipeline).
+   */
+  reach(q: THREE.Quaternion[], root: Vec3, legs: Leg[]): THREE.Quaternion[] {
+    const rig = this.#rig;
+    let out = q.map((r) => r.clone());
+    for (const leg of legs) {
+      const names = leg.joints.flatMap((j) => rig.joints[j].dof.map(([name]) => [j, name] as [number, string]));
+      const given = new Map(leg.joints.map((j) => [j, rig.decompose(j, out[j])]));
+      const authored = names.map(([j, name]) => given.get(j)![name] ?? 0);
+      const [low, high] = [0, 1].map((k) => names.map(([j, name]) => rig.limit(j, name)[k]));
+      const bend = names.findIndex(([j, name]) => j === leg.joints[1] && name === "flexion");
+      const twist = names.findIndex(([j, name]) => j === leg.joints[1] && name === "rotation");
+      low[bend] = Math.max(low[bend], Math.min(0, authored[bend])); // the knee bends to the foot, not back past the frame's own
+      const bounds = (theta: number[]) => {
+        const share = Math.min(1, Math.max(0, theta[bend]) / KNEE_LOCK);
+        const lo = low.map((v, k) => (k === twist ? v * share : v));
+        const hi = high.map((v, k) => (k === twist ? v * share : v));
+        return [lo, hi];
+      };
+      const posed = (theta: number[]) => {
+        const p = out.map((r) => r.clone());
+        for (const j of leg.joints) {
+          p[j] = rig.compose(
+            j,
+            Object.fromEntries(names.flatMap(([k, name], i) => (k === j ? [[name, theta[i]]] : []))),
+          );
+        }
+        return p;
+      };
+      let theta = authored.map((a, k) => THREE.MathUtils.clamp(a, bounds(authored)[0][k], bounds(authored)[1][k]));
+      for (let s = 0; s < REACH_STEPS; s++) {
+        const world = rig.world(posed(theta), root);
+        const { residual, jacobian } = this.#reachRows(world, leg, names, theta);
+        const [lo, hi] = bounds(theta);
+        const rad = THREE.MathUtils.degToRad;
+        const step = boundedStep(
+          jacobian,
+          residual,
+          authored.map((a, k) => rad(a - theta[k])),
+          lo.map((v, k) => rad(v - theta[k])),
+          hi.map((v, k) => rad(v - theta[k])),
+        );
+        theta = theta.map((v, k) => v + THREE.MathUtils.radToDeg(step[k]));
+        if (Math.max(...step.map(Math.abs)) < REACH_STILL) break;
+      }
+      out = posed(theta);
+      // in-between joints take their shares
+      for (const j of rig.joints) {
+        if (j.ease && leg.joints.includes(j.ease.of))
+          out[j.index].slerpQuaternions(IDENTITY, out[j.ease.of], j.ease.share);
+      }
+    }
+    return out;
+  }
+
+  // Residuals of a leg's targets and flat sole, and their derivatives by its angles in radians.
+  #reachRows(world: World, leg: Leg, names: [number, string][], theta: number[]) {
+    const rig = this.#rig;
+    const turns: { axis: THREE.Vector3; origin: THREE.Vector3 }[] = []; // per angle: world axis, joint turned about
+    for (const j of leg.joints) {
+      const done = new THREE.Quaternion();
+      names.forEach(([k, name], i) => {
+        if (k !== j) return;
+        const axis = rig.joints[j].dof.find(([n]) => n === name)![1];
+        turns.push({
+          axis: axis.clone().applyQuaternion(done).applyQuaternion(world.rotation[rig.joints[j].parent]),
+          origin: world.position[j],
+        });
+        done.multiply(new THREE.Quaternion().setFromAxisAngle(axis, THREE.MathUtils.degToRad(theta[i])));
+      });
+    }
+    const residual: number[] = [];
+    const jacobian: number[][] = [];
+    for (const { anchor, target } of leg.held) {
+      const p = this.at(anchor, world, target);
+      residual.push(...apply(target.fixes, p.clone().sub(target.point)).toArray());
+      const columns = turns.map(({ axis, origin }) => apply(target.fixes, axis.clone().cross(p.clone().sub(origin))));
+      for (const c of ["x", "y", "z"] as const) jacobian.push(columns.map((v) => v[c]));
+    }
+    const sole = leg.across.clone().applyQuaternion(world.rotation[leg.joints[2]]);
+    const plane = leg.held.find(({ target }) => target.kind === "plane")?.target.direction;
+    if (plane) {
+      residual.push(plane.dot(sole));
+      jacobian.push(turns.map(({ axis }) => plane.dot(axis.clone().cross(sole))));
+    } else {
+      residual.push(...sole.clone().sub(leg.keep!).toArray());
+      const columns = turns.map(({ axis }) => axis.clone().cross(sole));
+      for (const c of ["x", "y", "z"] as const) jacobian.push(columns.map((v) => v[c]));
+    }
+    return { residual, jacobian };
   }
 
   // Least-squares root translation for the holds, with the held points before it and the root joint.
@@ -410,24 +580,46 @@ function eigenSym(m: M3) {
 }
 
 /**
- * Least-squares solution of J x = r with the smallest norm, J given as rows of three: singular values under
- * RCOND times the largest count as zero (one-sided Jacobi, accurate for the small ones).
+ * The step that meets J step = -r by least squares and goes the rest of the way `toward`, within low..high: an
+ * angle the step would take past a bound is set to it and the others step again.
  */
-export function lstsq(J: number[][], r: number[]): number[] {
-  const cols = [0, 1, 2].map((c) => J.map((row) => row[c]));
-  const v = [
-    [1, 0, 0],
-    [0, 1, 0],
-    [0, 0, 1],
-  ]; // v[k]: column k of V
+function boundedStep(J: number[][], r: number[], toward: number[], low: number[], high: number[]): number[] {
+  const n = toward.length;
+  const free = new Array(n).fill(true);
+  const step = new Array(n).fill(0);
+  for (;;) {
+    const columns = [...Array(n).keys()].filter((k) => free[k]);
+    if (columns.length) {
+      const rhs = r.map((v, i) => -v - J[i].reduce((s, x, k) => s + x * (free[k] ? toward[k] : step[k]), 0));
+      const y = lstsq(
+        J.map((row) => columns.map((k) => row[k])),
+        rhs,
+        columns.length,
+      );
+      columns.forEach((k, c) => (step[k] = y[c] + toward[k]));
+    }
+    const out = columns.filter((k) => step[k] < low[k] - 1e-12 || step[k] > high[k] + 1e-12);
+    if (!out.length) return step;
+    for (const k of out) {
+      step[k] = THREE.MathUtils.clamp(step[k], low[k], high[k]);
+      free[k] = false;
+    }
+  }
+}
+
+/**
+ * Least-squares solution of J x = r with the smallest norm, J given as rows of `n` (default 3): singular values
+ * under RCOND times the largest count as zero (one-sided Jacobi, accurate for the small ones).
+ */
+export function lstsq(J: number[][], r: number[], n = 3): number[] {
+  const index = [...Array(n).keys()];
+  const cols = index.map((c) => J.map((row) => row[c]));
+  const v = index.map((k) => index.map((i) => (i === k ? 1 : 0))); // v[k]: column k of V
+  const pairs = index.flatMap((p) => index.slice(p + 1).map((q) => [p, q]));
   const dot = (a: number[], b: number[]) => a.reduce((s, x, i) => s + x * b[i], 0);
   for (let sweep = 0; sweep < 60; sweep++) {
     let rotated = false;
-    for (const [p, q] of [
-      [0, 1],
-      [0, 2],
-      [1, 2],
-    ]) {
+    for (const [p, q] of pairs) {
       const [alpha, beta, gamma] = [dot(cols[p], cols[p]), dot(cols[q], cols[q]), dot(cols[p], cols[q])];
       if (Math.abs(gamma) <= 1e-13 * Math.sqrt(alpha * beta)) continue;
       rotated = true;
@@ -445,11 +637,11 @@ export function lstsq(J: number[][], r: number[]): number[] {
   }
   const sizes = cols.map((c) => dot(c, c));
   const cut = RCOND * Math.sqrt(Math.max(...sizes));
-  const x = [0, 0, 0];
+  const x = new Array(n).fill(0);
   cols.forEach((c, k) => {
     if (Math.sqrt(sizes[k]) <= cut) return;
     const share = dot(c, r) / sizes[k];
-    for (let i = 0; i < 3; i++) x[i] += v[k][i] * share;
+    for (let i = 0; i < n; i++) x[i] += v[k][i] * share;
   });
   return x;
 }

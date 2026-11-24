@@ -4,9 +4,9 @@ import jsonschema
 import numpy as np
 import pytest
 
-from pipeline import anchors, pose, rig, verify
+from pipeline import anchors, limits, pose, props, rig, verify
 from pipeline.anchors import PIN, Anchor
-from pipeline.paths import DIST, ROOT
+from pipeline.paths import BUILD, DIST, ROOT
 from pipeline.props import Target
 from pipeline.rig import MIRROR_POINT
 from tests.shapes import armed_model, armed_skeleton, tiny_model
@@ -603,3 +603,108 @@ def test_the_thumb_closes_beneath_the_bar_and_comes_up_its_far_side(shipped):
             joint = world[last, :3, 3] - bar["at"]
             assert joint[1] < 0 and joint[2] < 0  # the last joint beneath the bar, on the side away from the palm
             assert at[1] < bar["radius"] - 0.002 and at[2] < -bar["radius"]  # the tip below its top, beyond it
+
+
+def test_reach_takes_legs_whose_heel_and_ball_are_held(tmp_path):
+    motion = written(tmp_path, armed_skeleton(), "{bad: {setup: rack, hold: {grip: bar}, reach: [arm]}}")
+    with pytest.raises(ValueError, match="reach takes legs, and arm_r has no heel and ball below it"):
+        anchors.pose_reach(motion, "bad")
+    motion = written(tmp_path, armed_skeleton(), "{bad: {reach: [wing]}}")
+    with pytest.raises(ValueError, match="reach names no joint 'wing'"):
+        anchors.pose_reach(motion, "bad")
+
+
+# ---- the built model: legs that reach their held feet
+
+pickled = pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
+# a squat of two poses on the example's stance, its bottom written in round angles that do not fit the feet
+TWO = """
+poses:
+  low: {base: squat_low, thigh: {flexion: 90, abduction: 12, rotation: 8}, shin: {flexion: 92, rotation: -20},
+        foot: {dorsiflexion: 30, inversion: 10}}
+  low_held: {base: low, hold: {heel: floor, ball: floor}}
+  low_stiff: {base: low_held, reach: []}
+clips:
+  two:
+    keys:
+      - [0.0, squat_stand]
+      - [0.2, squat_top, {hold: {heel: pin, ball: pin}}]
+      - [1.8, low]
+      - [3.0, squat_top]
+"""
+
+
+@pytest.fixture(scope="module")
+def squat(tmp_path_factory):
+    from pipeline import model
+
+    m = model.build(lambda *_: None)
+    path = tmp_path_factory.mktemp("squat") / "two.yaml"
+    path.write_text(TWO)
+    return m, pose.Motion(m.skeleton, [ROOT / "rig" / "motion", path], anchors=anchors.load(m.skeleton))
+
+
+def feet(m, motion, q, root):
+    """Heel and ball points of both feet (4, 3) and how far each sole is rolled off level (2,), in degrees."""
+    sk, A = m.skeleton, motion.anchors
+    world = pose.world_matrices(sk, q, root)
+    points = [
+        world[A[a].joint, :3, :3] @ A[a].offset + world[A[a].joint, :3, 3]
+        for a in ("heel_r", "ball_r", "heel_l", "ball_l")
+    ]
+    rolls = []
+    for side in ("_r", "_l"):
+        across = pose.across(sk, A["heel" + side], A["ball" + side])
+        rolls.append(np.degrees(np.arcsin(abs((world[sk.index("foot" + side), :3, :3] @ across)[1]))))
+    return np.array(points), np.array(rolls)
+
+
+@pickled
+def test_legs_that_reach_keep_heels_and_balls_on_their_pins_and_the_soles_flat(squat):
+    m, motion = squat
+    sk = m.skeleton
+    assert [r["reach"] for r in anchors.clip_reach(motion, "two")] == [[sk.index("thigh_r"), sk.index("thigh_l")]]
+    _, rotations, lift = motion.sample("two")
+    q, root = anchors.place_clip(m, motion, "two", rotations, lift)
+    placed = [feet(m, motion, a, b) for a, b in zip(q, root)]
+    pinned = placed[6][0]
+    # to the micrometre; a straight knee that the root leaves a hair too high for the pins stays straight (0.01 mm)
+    assert max(np.abs(p - pinned).max() for p, _ in placed[6:]) < 2e-5
+    assert max(r.max() for _, r in placed) < 1e-4
+    # within the limits, the shin turning only as far as the knee is bent
+    ranges = limits.load(sk)
+    for frame in q:
+        for joint in ("thigh_r", "shin_r", "foot_r", "thigh_l", "shin_l", "foot_l"):
+            angles = pose.decompose(sk.axes[joint], frame[sk.index(joint)])
+            for name, angle in angles.items():
+                low, high = ranges[joint][name]["limit"]
+                if joint.startswith("shin") and name == "rotation":
+                    share = min(1.0, max(0.0, angles["flexion"]) / pose.KNEE_LOCK)
+                    low, high = low * share, high * share
+                assert low - 1e-6 <= angle <= high + 1e-6, (joint, name, angle)
+    # moved by the root alone the feet leave their pins between the keys and at the bottom
+    timeline = [
+        (round(h["time"] * pose.FPS), anchors.held(h["hold"], motion.anchors))
+        for h in anchors.clip_holds(motion, "two")[1]
+    ]
+    stiff = anchors.roots(sk, m.layers, rotations, lift, timeline)
+    assert max(np.abs(feet(m, motion, a, b)[0] - pinned).max() for a, b in zip(*stiff)) > 0.01
+
+
+@pytest.mark.parametrize("name", ["low_held", "squat_bottom"])
+@pickled
+def test_a_pose_that_reaches_stands_on_flat_feet_however_its_legs_are_written(squat, name):
+    m, motion = squat
+    q, root = anchors.place_pose(m, motion, name)
+    world = pose.world_matrices(m.skeleton, q, root)
+    floor = props.floor()
+    for anchor in ("heel_r", "ball_r", "heel_l", "ball_l"):
+        assert abs(motion.anchors[anchor].at(m.skeleton, m.layers, world, floor)[1]) < 1e-6, anchor
+    assert feet(m, motion, q, root)[1].max() < 1e-4
+
+
+@pickled
+def test_without_reach_the_same_pose_rolls_its_feet(squat):
+    m, motion = squat
+    q, root = anchors.place_pose(m, motion, "low_stiff")
+    assert feet(m, motion, q, root)[1].max() > 0.5  # degrees: 0.7, the turn of the root meets heels and balls
