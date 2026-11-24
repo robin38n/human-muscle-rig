@@ -14,6 +14,140 @@ def test_highlight_fraction_counts_red_also_under_the_xray_veil():
     assert verify.highlight_fraction(image) == 0.5
 
 
+RAMPS = {"drives": {"light": [255, 252, 135], "full": [240, 100, 0]},
+         "assists": {"light": [255, 252, 135], "full": [250, 180, 80]},
+         "holds": {"light": [255, 252, 135], "full": [250, 245, 40]},
+         "stretched": {"light": [125, 180, 250], "full": [44, 114, 194]}}  # fmt: skip
+RED = (214, 48, 38)
+
+
+def role_picture(paint):
+    """A 100 x 100 render on the background: per role, a 30 x 30 square in its colour (or another, by `paint`), lit
+    from bright to occluded across it, whitened by a highlight in one corner; bone and muscle grey beside them."""
+    image = np.full((100, 100, 3), (242.0, 242.0, 244.0))
+    image[90:, :] = (232, 226, 205)  # bone: the hue of the holds yellow, but pale
+    image[:, 90:] = (150, 152, 158)  # muscle grey
+    corners = {"drives": (0, 0), "assists": (0, 45), "holds": (45, 0), "stretched": (45, 45)}
+    for role, color in paint.items():
+        y, x = corners[role]
+        shade = np.linspace(1.0, 0.42 * 0.6, 30)[None, :, None]  # baked occlusion and a light from one side
+        square = np.asarray(color, float) * shade * np.ones((30, 1, 1))
+        square[:6, :6] = square[:6, :6] * 0.6 + 255 * 0.4  # a highlight
+        image[y : y + 30, x : x + 30] = square
+    return image.round().astype(np.uint8)
+
+
+def shares(paint, intensity):
+    from pipeline import fixtures
+
+    colors = {role: [fixtures.role_color(RAMPS, role, i)] for role, i in intensity.items()}
+    return verify.role_shares(role_picture(paint), colors, dict.fromkeys(intensity, 900), RED)
+
+
+def test_each_role_shows_in_its_hue_however_its_colour_is_lit():
+    from pipeline import fixtures
+
+    intensity = {"drives": 0.8, "assists": 0.5, "holds": 0.3, "stretched": 0.1}
+    paint = {role: fixtures.role_color(RAMPS, role, i) for role, i in intensity.items()}
+    got = shares(paint, intensity)
+    assert set(got) == {("drives",), ("assists",), ("holds",), ("stretched",)}
+    for shown, wanted in got.values():
+        assert wanted == 900 and 0.95 <= shown / wanted <= 1.0
+
+
+def test_a_picture_without_a_role_or_with_a_role_in_another_colour_fails():
+    from pipeline import fixtures
+
+    intensity = {"drives": 0.8, "assists": 0.5, "holds": 0.3, "stretched": 0.4}
+    right = {role: fixtures.role_color(RAMPS, role, i) for role, i in intensity.items()}
+    low, high = verify.ROLE_SHARE
+
+    def judged(paint):
+        return {roles[0]: shown / wanted for roles, (shown, wanted) in shares(paint, intensity).items()}
+
+    without_stretch = judged({**right, "stretched": (150, 152, 158)})  # in use shown, stretched left grey
+    assert without_stretch["stretched"] < 0.1 < low and low <= without_stretch["drives"] <= high
+    swapped = judged({**right, "drives": right["assists"]})  # drives painted in the colour of assists
+    assert swapped["drives"] < 0.1 and swapped["assists"] > high
+    assert all(share < 0.1 for share in judged({}).values())  # nothing painted
+
+
+def test_roles_that_meet_in_their_light_colour_count_together():
+    from pipeline import fixtures
+
+    faint = fixtures.role_color(RAMPS, "holds", 0.05)
+    got = shares({"drives": faint, "holds": faint}, {"drives": 0.0, "holds": 0.05})
+    assert list(got) == [("drives", "holds")]
+    shown, wanted = got[("drives", "holds")]
+    assert wanted == 1800 and 0.95 <= shown / wanted <= 1.0
+
+
+def test_the_view_of_a_shot_counts_the_pixels_a_role_covers_and_what_hides_it():
+    m = tiny_model()  # a column 0.1 wide and 0.9 tall, 1 cm pixels: 10 x 90 of them, set off by half a pixel
+    shot = {"view": {"azimuth": 0, "elevation": 0}, "frame": {"center": [0.0, 0.45, 0.0], "height": 1.0}}
+    half = np.array([0.005, 0.005, 0.0])
+    assert verify.role_view(m, REST, half, {128: "drives"}, shot, (100, 100)) == {"drives": 900}
+    assert verify.role_view(m, REST, half, {}, shot, (100, 100)) == {}
+    board = Prop("board", "box", (0.0, 0.2025, 0.1), size=(0.3, 0.405, 0.02))  # in front of its lower 40 rows
+    assert verify.role_view(m, REST, half, {128: "drives"}, shot, (100, 100), [board]) == {"drives": 500}
+    shot["view"]["azimuth"] = 180  # from behind, the board hides nothing
+    assert verify.role_view(m, REST, half, {128: "drives"}, shot, (100, 100), [board]) == {"drives": 900}
+
+
+def bent_path():
+    """On the chain of tiny_model: a path from below the middle joint to a point beside it, near the axis it bends
+    about, so that bending it turns the wrap round the joint to the long way at once (a side flip, DESIGN §11)."""
+    from pipeline import stretch
+
+    sk = chain_skeleton()
+    return sk, stretch._with_wraps(sk, [(0, np.array([0.0, 0.1, -0.02])), (1, np.array([0.03, 0.32, -0.015]))])
+
+
+def bent(degrees):
+    q = REST.copy()
+    q[1] = pose.quat((1, 0, 0), degrees)
+    return q
+
+
+def test_a_side_flip_is_found_where_it_happens_and_a_smooth_change_is_no_jump():
+    from pipeline import stretch
+
+    sk, points = bent_path()
+    rest = stretch.length(sk, points)
+    ratio = {d: stretch.length(sk, points, bent(d)) / rest for d in range(-150, 151, 5)}
+    k = max(range(0, 150, 5), key=lambda d: abs(ratio[d + 5] - ratio[d]))
+    t, size, joint = verify.jump(sk, points, rest, bent(k), bent(k + 5), ratio[k], ratio[k + 5])
+    assert joint == "j1" and size > 0.4  # 50 % longer at once, round the far side
+    exact = k + 5 * t
+    assert stretch.length(sk, points, bent(exact + 0.01)) - stretch.length(sk, points, bent(exact - 0.01)) > 0.4 * rest
+    steps = [(d, d - 5) for d in range(0, -150, -5)]  # bent the other way: smooth, if steep
+    assert max(abs(ratio[a] - ratio[b]) for a, b in steps) > verify.JUMP
+    assert all(verify.jump(sk, points, rest, bent(a), bent(b), ratio[a], ratio[b]) is None for a, b in steps)
+
+
+def test_the_stretch_check_names_side_flips_and_fails_a_neutral_pose_that_stretches(tmp_path, monkeypatch):
+    from pipeline import stretch
+
+    sk, points = bent_path()
+    meta = {"structures": [{"id": "m", "attachments": stretch.describe(sk, {"m": points})["m"]}]}
+    monkeypatch.setattr(verify, "_metadata", lambda: meta)
+    monkeypatch.setattr(verify, "BUILD", tmp_path)
+    monkeypatch.setattr(verify.rays, "sweeps", lambda motion: {"j1.flexion -150": bent(-150)})
+    monkeypatch.setenv("PIPELINE_JOBS", "1")
+    clip = {"name": "bend", "rotations": np.array([bent(d) for d in range(0, 151, 5)])}
+    path = tmp_path / "motion.yaml"
+
+    def check(stand):
+        path.write_text(f"poses:\n  rest: {{public: true}}\n  stand: {stand}\n")
+        return verify.check_stretch(tiny_model(), [clip], pose.Motion(sk, path), log=lambda *_: None)
+
+    ok, detail = check("{public: true}")
+    assert ok and "clip frames: 0 jumps, 1 side flips (the largest m +0.497 at bend frame 29.18 round j1)" in detail
+    assert "sweeps, not judged: 0 side flips, 0 other jumps" in detail
+    ok, detail = check("{j1: {flexion: 150}}")
+    assert not ok and detail.startswith("pose stand stretches m;")
+
+
 def test_contacts_notice_a_structure_that_sinks_into_its_neighbour():
     import numpy as np
 

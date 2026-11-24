@@ -13,7 +13,7 @@ import subprocess
 import numpy as np
 from PIL import Image
 
-from . import anchors, catalog, contact, export_glb, fixtures, metadata, pose, props, rays
+from . import anchors, cache, catalog, contact, export_glb, fixtures, metadata, parallel, pose, props, rays, stretch
 from .build import NAME
 from .paths import BUILD, DIST, ROOT
 
@@ -58,6 +58,24 @@ LITE_JOINT_LIMITS = {"distorted": 0.36, "flipped": 0.22}
 # ends this near to where it began (`loop`)
 HOLD_LIMITS = {"miss": 0.005, "gap": 0.005, "sunk": 0.008, "pressed": 0.015, "loop": 0.001}
 HIGHLIGHT_MIN = 0.002  # share of an image that must show the highlight colour when a shot highlights something
+# roles in the shots (DESIGN §11): the pixels in a role's hue over those the shot's geometry expects it to cover,
+# seen, in every render. Measured 0.89 to 1.11 in the first build (Blender's clipped light turns some amber yellow);
+# a role left unpainted or painted in another's colour keeps only the blends at its borders, under 0.1
+ROLE_SHARE = (2 / 3, 1.5)
+ROLE_SATURATION = 0.25  # the role colours lie at 0.47 and above, the plain layers at 0.14 and below (bone 0.12)
+ROLE_VALUE = 32  # of 255: darker pixels have no hue to tell
+ROLE_APART = 10.0  # degrees of hue, twice the most a renderer shifts one (RealityKit's blue): closer roles count as one
+ROLE_SEEN = 0.001  # share of the image a role must cover, seen, to be judged; less is hidden from the shot's view
+# the stretch (DESIGN §11): every ratio lies within STRETCH_BOUNDS in every pose, clip frame and range sweep. A line
+# path shortens to 0.34 (pronator quadratus, the forearm turned in) and lengthens to 2.06 (pectoralis major's
+# abdominal part, the arm overhead) in the first build; a path looping round a joint or on a wrong bone goes further
+STRETCH_BOUNDS = (0.25, 2.5)
+# between neighbouring clip frames and sweep steps a ratio changes smoothly: a change that halving the step
+# STRETCH_HALVINGS times leaves at JUMP or more is a jump (smooth changes shrink below 1e-5 by then)
+JUMP = 0.005
+STRETCH_HALVINGS = 16
+SWEEP_STEPS = 12  # from rest to the end of each range sweep
+NEUTRAL = ("rest", "stand")  # poses that stretch nothing (stretch.STRETCHED)
 COMPONENT = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
@@ -799,15 +817,11 @@ def highlight_fraction(pixels):
     return float(((r > 90) & (r * 10 > g * 17) & (r * 10 > b * 17)).mean())
 
 
-LITE_SOURCES = (contact.SOURCES[0], ("lighter USDZ in RealityKit", BUILD / "verify" / "realitykit-lite"))
-
-
 def check_highlights():
-    """A shot that highlights something must show it, in every renderer and every mode; the lighter model's shots
-    in Blender and RealityKit."""
+    """A shot that highlights something must show it, in every renderer and every mode, on both models."""
     spec = json.load(open(BUILD / "verify" / "shots.json"))
     seen, missing = 0, []
-    for sources, shots in ((contact.SOURCES, spec["shots"]), (LITE_SOURCES, spec.get("lite", ()))):
+    for sources, shots in ((contact.SOURCES, spec["shots"]), (contact.LITE_SOURCES, spec.get("lite", ()))):
         for (title, folder), shot in ((source, shot) for source in sources for shot in shots):
             path = folder / f"{shot['name']}.png"
             if not shot["highlightCells"] or not path.exists():
@@ -818,6 +832,123 @@ def check_highlights():
     if not seen:
         return None, "no renders found"
     return not missing, f"missing in {', '.join(missing)}" if missing else f"shown in all {seen} highlighted renders"
+
+
+def hues(pixels):
+    """Hue (degrees), saturation and value (0-255) of sRGB pixels (..., 3). Shading that darkens a colour keeps its
+    hue and saturation; a light that whitens it keeps its hue."""
+    c = np.asarray(pixels, float)
+    high, low = c.max(-1), c.min(-1)
+    span = np.maximum(high - low, 1e-9)
+    r, g, b = np.moveaxis(c, -1, 0)
+    hue = np.select([high == r, high == g], [(g - b) / span % 6, (b - r) / span + 2], (r - g) / span + 4) * 60
+    return hue, (high - low) / np.maximum(high, 1e-9), high
+
+
+def _hue_apart(a, b):
+    return np.abs((np.asarray(a) - b + 180) % 360 - 180)
+
+
+def role_shares(pixels, colors, expected, highlight):
+    """{roles: (pixels shown in their colours, pixels expected)} of one render.
+
+    A pixel counts for the role whose colour lies nearest to it in hue, where it is saturated enough to have one
+    (ROLE_SATURATION) and not dark (ROLE_VALUE); the highlight colour competes. Roles with colours within ROLE_APART
+    of each other cannot be told apart and count together: the activation roles meet in their light colour.
+    colors: {role: [sRGB its structures are painted in]}; expected: {role: pixels}; highlight: sRGB.
+    """
+    refs = [(role, hue) for role, rgb in colors.items() for hue in hues(rgb)[0]]
+    group = {role: {role} for role in colors}
+    for a, hue_a in refs:
+        for b, hue_b in refs:
+            if group[a] is not group[b] and _hue_apart(hue_a, hue_b) < ROLE_APART:
+                joined = group[a] | group[b]
+                group.update(dict.fromkeys(joined, joined))
+    hue, saturation, value = (x.ravel() for x in hues(pixels))
+    nearest = _hue_apart(hue[:, None], np.array([h for _, h in refs] + [hues(highlight)[0]])).argmin(1)
+    counts = np.bincount(nearest[(saturation >= ROLE_SATURATION) & (value >= ROLE_VALUE)], minlength=len(refs) + 1)
+    out = {}
+    groups = {tuple(r for r in fixtures.ROLES if r in g) for g in group.values()}
+    for roles in sorted(groups, key=lambda g: fixtures.ROLES.index(g[0])):
+        shown = sum(int(counts[k]) for k, (role, _) in enumerate(refs) if role in roles)
+        out[roles] = (shown, sum(expected.get(role, 0) for role in roles))
+    return out
+
+
+def role_view(m, q, root, role_of_cell, shot, size, setup=()):
+    """{role: pixels it covers, seen} in a shot: rays one pixel apart along the shot's view through the posed model
+    and the props of `setup` (which hide, but have no role); the first face a ray meets from the front gives the role
+    of its cell. role_of_cell: {cell: role}; size: (width, height) of the picture in pixels."""
+    sk = m.skeleton
+    V, J, W, F = rays.joined(m)
+    cell = np.concatenate([layer.cell[layer.F[:, 0]] for layer in m.layers.values()]).astype(int)
+    P = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
+    for prop in setup:
+        prop_V, prop_F = prop.mesh()
+        P, F = np.concatenate([P, prop_V]), np.concatenate([F, prop_F + len(P)])
+        cell = np.concatenate([cell, np.full(len(prop_F), -1)])
+    az, el = np.radians(shot["view"]["azimuth"]), np.radians(shot["view"]["elevation"])
+    view = -np.array([np.sin(az) * np.cos(el), np.sin(el), np.cos(az) * np.cos(el)])
+    face, behind = rays.first_hits(P, F, view, shot["frame"]["height"] / size[1])
+    seen, count = np.unique(cell[face[~behind]], return_counts=True)
+    out = {}
+    for c, n in zip(seen.tolist(), count.tolist()):
+        if c in role_of_cell:
+            out[role_of_cell[c]] = out.get(role_of_cell[c], 0) + n
+    return out
+
+
+def check_roles(release, motion, patches):
+    """A shot that shows roles (`use`, `stretched`) shows each in its colour, in every renderer, on both models: in
+    each render the pixels in a role's hue are ROLE_SHARE of those the shot's geometry expects it to cover, seen.
+    A role that covers less than ROLE_SEEN of the picture is hidden from the shot's view and named, not judged.
+
+    patches: the metadata's, which take roles by their rule as they do in the renders.
+    """
+    spec = json.load(open(BUILD / "verify" / "shots.json"))
+    instances = release.rigged.instances + release.lite.instances
+    cell_of = {i.id: i.cell for i in instances}
+    surfaces = catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values()))
+    # each role's ramp one constant colour, its index: role_paint then tells which role a cell shows
+    index = {role: {"light": (k,) * 3, "full": (k,) * 3} for k, role in enumerate(fixtures.ROLES)}
+    width, height = spec["size"]
+    shares, hidden, problems, shots, renders = [], {}, [], 0, 0
+    models = (("full", contact.SOURCES, spec["shots"]), ("lite", contact.LITE_SOURCES, spec["lite"]))
+    for variant, sources, listed in models:
+        for shot in listed:
+            if not shot.get("roles"):
+                continue
+            lit = fixtures.painted(shot["highlightCells"], patches, cell_of, shot["mode"])  # the highlight wins
+            painted = fixtures.role_paint(shot["roles"], index, patches, cell_of, surfaces)
+            role_of_cell = {c: fixtures.ROLES[k[0]] for c, k in painted.items() if c not in lit}
+            q, root = fixtures.shot_pose(release.rigged, release.clips, motion, shot)
+            setup = motion.setups.get(shot.get("setup"), {}).values()
+            expected = role_view(release.model(variant), q, root, role_of_cell, shot, (width, height), setup)
+            colors = {role: [fixtures.role_color(spec["roleColors"], role, i) for i in sorted(set(by_id.values()))]
+                      for role, by_id in shot["roles"].items()}  # fmt: skip
+            shots += 1
+            for title, folder in sources:
+                path = folder / f"{shot['name']}.png"
+                if not path.exists():
+                    continue
+                renders += 1
+                pixels = np.asarray(Image.open(path).convert("RGB"))
+                for roles, (shown, wanted) in role_shares(pixels, colors, expected, spec["highlightColor"]).items():
+                    what = "+".join(roles)
+                    if wanted < ROLE_SEEN * width * height:
+                        hidden[f"{what} in {shot['name']}"] = wanted
+                        continue
+                    shares.append(shown / wanted)
+                    if not ROLE_SHARE[0] <= shares[-1] <= ROLE_SHARE[1]:
+                        problems.append(f"{shot['name']} in {title}: {what} {shares[-1]:.2f} of the pixels expected")
+    if not renders:
+        return None, "no renders found"
+    detail = (
+        f"{renders} renders of {shots} shots, {len(shares)} roles judged, each in {min(shares, default=0):.2f} to "
+        f"{max(shares, default=0):.2f} of the pixels expected (limit {ROLE_SHARE[0]:.2f} to {ROLE_SHARE[1]:.2f}); "
+        f"hidden from the view: {', '.join(f'{what} ({n} px)' for what, n in hidden.items()) or 'none'}"
+    )
+    return not problems, "; ".join(problems + [detail])
 
 
 def closed_manifold(V, F):
@@ -954,6 +1085,156 @@ def check_follows(full, lite, clips, motion):
     )
 
 
+def mirrored(skeleton, local_q):
+    """The mirror image of local joint rotations (J, 4) across the body's midplane (x = 0)."""
+    out = np.empty_like(local_q)
+    out[skeleton.mirror] = local_q * [1.0, -1.0, -1.0, 1.0]
+    return out
+
+
+def wrap_sides(skeleton, points, local_q):
+    """[(joint, whether the path runs the long way round it)] per wrap of a path, placed as stretch.length places it."""
+    world = pose.world_matrices(skeleton, local_q)
+    P = [world[p.joint, :3, :3] @ p.offset + world[p.joint, :3, 3] for p in points]
+    out = []
+    for before, here, point in zip(P, P[1:], points[1:]):
+        for w in point.wraps:
+            half = pose.qmat(pose.slerp(pose.IDENTITY, local_q[w.joint], 0.5))
+            side = world[skeleton.parents[w.joint], :3, :3] @ half @ w.side
+            out.append((skeleton.names[w.joint], stretch._round_side(before, here, world[w.joint, :3, 3], side)[1]))
+    return out
+
+
+def jump(skeleton, points, rest, qa, qb, ra, rb):
+    """Where the ratio of a path jumps between rotations qa and qb (ratios ra and rb), or None where it changes
+    smoothly: (share of the way, size, joint whose wrap turns to the other way round it or None)."""
+    lo, hi = 0.0, 1.0
+    for _ in range(STRETCH_HALVINGS):
+        if abs(rb - ra) < JUMP:
+            return None
+        mid = (lo + hi) / 2
+        rm = stretch.length(skeleton, points, pose.slerp(qa, qb, mid)) / rest
+        if abs(rm - ra) >= abs(rb - rm):
+            hi, rb = mid, rm
+        else:
+            lo, ra = mid, rm
+    if abs(rb - ra) < JUMP:
+        return None
+    before, after = (wrap_sides(skeleton, points, pose.slerp(qa, qb, t)) for t in (lo, hi))
+    flipped = next((joint for (joint, a), (_, b) in zip(before, after) if a != b), None)
+    return (lo + hi) / 2, rb - ra, flipped
+
+
+_stretch = {}
+
+
+def _stretch_setup(skeleton, paths):
+    _stretch.update(skeleton=skeleton, paths=paths, rest=[stretch.length(skeleton, p) for p in paths.values()])
+
+
+def _stretch_ratios(qs):
+    sk, paths, rest = _stretch["skeleton"], _stretch["paths"], _stretch["rest"]
+    return np.array([[stretch.length(sk, p, q) / r for p, r in zip(paths.values(), rest)] for q in qs])
+
+
+def stretch_ratios(skeleton, paths, series, log=print):
+    """{name: ratios (n, structures)} of every series {name: local rotations (n, J, 4)}, in the order of `paths`.
+    Reused from build/verify/ while paths, rotations and the stretch code are unchanged."""
+    names = list(series)
+    Q = np.concatenate([series[name] for name in names])
+    described = stretch.describe(skeleton, paths)
+    key = cache.key(*cache.sources("stretch"), described, skeleton.positions, skeleton.parents, names, Q)
+    stored, stamp = BUILD / "verify" / "stretch-ratios.npy", BUILD / "verify" / "stretch-ratios.key"
+    if cache.valid(stamp, key, stored):
+        R = np.load(stored)
+    else:
+        chunks = [Q[i : i + 24] for i in range(0, len(Q), 24)]
+        R = np.concatenate(list(parallel.imap(_stretch_ratios, chunks, _stretch_setup, (skeleton, paths))))
+        stored.parent.mkdir(parents=True, exist_ok=True)
+        np.save(stored, R)
+        stamp.write_text(key)
+        log(f"stretch measured in {len(Q)} poses, clip frames and sweep steps")
+    ends = np.cumsum([len(series[name]) for name in names])
+    return dict(zip(names, np.split(R, ends[:-1])))
+
+
+def check_stretch(m, clips, motion, log=print):
+    """The stretch of the paths the metadata lists (§11), judged without anatomy per pose, in every authored pose and
+    clip frame and along every range sweep, from rest to its end in SWEEP_STEPS:
+    - bounds: every ratio within STRETCH_BOUNDS;
+    - jumps: none between neighbouring clip frames. A side flip, a wrap that turns to the other way round its joint,
+      is the method's limit (§11): counted and named, not judged. The jumps of the range sweeps are reported only;
+    - symmetry: a pose and its mirror image give mirrored ratios, to 1e-5 (the metadata rounds the paths to 1e-6);
+    - neutral: rest gives 1 and NEUTRAL stretch nothing.
+    """
+    sk = m.skeleton
+    paths = stretch.listed(sk, _metadata()["structures"])
+    ids = list(paths)
+    rest = [stretch.length(sk, p) for p in paths.values()]
+    identity = np.tile(pose.IDENTITY, (len(sk.names), 1))
+    steps = np.linspace(0.0, 1.0, SWEEP_STEPS + 1)[:, None, None]
+    series = {f"pose {name}": motion.local(name)[0][None] for name in motion.poses}
+    series |= {f"mirrored {name}": mirrored(sk, motion.local(name)[0])[None] for name in motion.poses}
+    series |= {clip["name"]: clip["rotations"] for clip in clips}
+    sweeps = {f"sweep {name}": pose.slerp(identity, q, steps) for name, q in rays.sweeps(motion).items()}
+    R = stretch_ratios(sk, paths, series | sweeps, log)
+    problems = []
+    # bounds
+    low, high = (1.0, ""), (1.0, "")
+    for name, ratios in R.items():
+        if name.startswith("mirrored"):
+            continue
+        n, s = np.unravel_index(ratios.argmin(), ratios.shape)
+        if ratios[n, s] < low[0]:
+            low = (float(ratios[n, s]), f"{ids[s]} in {name}" + (f" step {n}" if name in sweeps else ""))
+        n, s = np.unravel_index(ratios.argmax(), ratios.shape)
+        if ratios[n, s] > high[0]:
+            high = (float(ratios[n, s]), f"{ids[s]} in {name}" + (f" step {n}" if name in sweeps else ""))
+    problems += [f"{where} {r:.2f} outside {STRETCH_BOUNDS}" for r, where in (low, high)
+                 if not STRETCH_BOUNDS[0] <= r <= STRETCH_BOUNDS[1]]  # fmt: skip
+    # jumps: per kind, side flips and others, as (size, where)
+    jumps = {"clip frame": ([], []), "sweep": ([], [])}
+    for name, Q in [(c["name"], c["rotations"]) for c in clips] + [(name, sweeps[name]) for name in sweeps]:
+        ratios, kind = R[name], "sweep" if name in sweeps else "clip frame"
+        for n, s in zip(*np.nonzero(np.abs(np.diff(ratios, axis=0)) >= JUMP)):
+            found = jump(sk, paths[ids[s]], rest[s], Q[n], Q[n + 1], ratios[n, s], ratios[n + 1, s])
+            if found is not None:
+                t, size, joint = found
+                where = f"{ids[s]} {size:+.3f} at {name} {'frame' if kind == 'clip frame' else 'step'} {n + t:.2f}"
+                jumps[kind][joint is None].append((abs(size), where + (f" round {joint}" if joint else "")))
+    problems += [f"jump: {what}" for _, what in sorted(jumps["clip frame"][1], reverse=True)[:5]]
+    # symmetry
+    twin = {sid: f"{sid[:-2]}{'_l' if sid.endswith('_r') else '_r'}" for sid in ids if sid[-2:] in ("_r", "_l")}
+    order = [ids.index(twin[sid]) if sid in twin else None for sid in ids]
+    paired = [s for s, o in enumerate(order) if o is not None]
+    twins = [order[s] for s in paired]
+    worst = max(float(np.abs(R[f"mirrored {name}"][0][twins] - R[f"pose {name}"][0][paired]).max(initial=0.0))
+                for name in motion.poses)  # fmt: skip
+    if worst > 1e-5:
+        problems.append(f"a pose and its mirror image differ by {worst:.1e}")
+    # neutral
+    if np.abs(R["pose rest"] - 1).max() > 1e-9:
+        problems.append("rest does not give 1")
+    for name in NEUTRAL:
+        over = [ids[s] for s in np.flatnonzero(R[f"pose {name}"][0] >= stretch.STRETCHED)]
+        problems += [f"pose {name} stretches {', '.join(over)}"] if over else []
+    neutral = max(float(R[f"pose {name}"].max()) for name in NEUTRAL)
+
+    def listed(found, what):
+        return f"{len(found)} {what}" + (f" (the largest {max(found)[1]})" if found else "")
+
+    counts = {"pose": len(motion.poses), "clip frame": sum(len(c["rotations"]) for c in clips),
+              "sweep step": len(sweeps) * (SWEEP_STEPS + 1)}  # fmt: skip
+    detail = (
+        f"{', '.join(f'{n} {kind}s' for kind, n in counts.items())}, {len(ids)} paths; ratios {low[0]:.2f} ({low[1]}) "
+        f"to {high[0]:.2f} ({high[1]}), limit {STRETCH_BOUNDS[0]:g} to {STRETCH_BOUNDS[1]:g}; mirror images agree to "
+        f"{worst:.0e}; neutral poses at most {neutral:.3f}; clip frames: {len(jumps['clip frame'][1])} jumps, "
+        f"{listed(jumps['clip frame'][0], 'side flips')} not judged (§11); sweeps, not judged: "
+        f"{listed(jumps['sweep'][0], 'side flips')}, {listed(jumps['sweep'][1], 'other jumps')}"
+    )
+    return not problems, "; ".join(problems + [detail])
+
+
 def check_external(name, path, summary):
     """Result of a runtime check that another tool wrote to build/verify/."""
     if not path.exists():
@@ -1039,7 +1320,9 @@ def run(release=None, log=print, blender=True):
         ("see-through, lite", lambda: see_through("lite")),
         ("cells and patches seen, lite", lambda: seen("lite")),
         ("lite follows the full", lambda: check_follows(full, light, clips, motion)),
+        ("stretch", lambda: check_stretch(rigged, clips, motion, log)),
         ("highlights visible", check_highlights),
+        ("roles visible", lambda: check_roles(release, motion, listed)),
         ("three.js skinning", lambda: web("web-skin-check.json")),
         ("three.js skinning, meshopt", lambda: web("web-skin-check-meshopt.json")),
         ("three.js skinning, lite", lambda: web("web-skin-check-lite.json")),
