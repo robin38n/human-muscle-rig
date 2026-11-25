@@ -111,13 +111,29 @@ def test_the_ends_of_the_head_and_the_foot_are_where_the_lighter_model_has_them(
 
 
 @pickled
+def test_the_poses_that_stand_are_judged_held_or_not_and_the_lunge_stands_on_both_feet(models):
+    m, light = models
+    named, _, poses, _ = verify.written(m)
+    judged = {}
+    for p in poses:
+        least, _, counts = balance.judge(m, named, [p], [], light)
+        if counts["judged"]:
+            judged[p[0].removeprefix("pose ")] = least
+    assert {"stand", "t_pose", "arms_overhead", "side_bend_left", "doorway_stretch", "deep_lunge"} <= set(judged)
+    assert "handstand" not in judged and "wall_sit" not in judged  # held by hands, the back
+    assert all(least > 0.02 for least in judged.values()), judged
+    lunge = next(p for p in poses if p[0] == "pose deep_lunge")
+    assert set(lunge[4]) == {"heel_r", "ball_r", "ball_l", "toes_l"}  # both feet, the back one on its ball
+
+
+@pickled
 def test_the_examples_pass_with_room_and_the_frames_left_out_are_counted(models):
     m, light = models
     least, where, counts = balance.judge(m, *verify.written(m)[:1], *verify.written(m)[2:], light)
-    assert least > 0.025, where  # the least is the squat's, 28.9 mm
-    assert counts["judged"] > 240
+    assert least > 0.02, where  # the least is the deep lunge's, 22.9 mm
+    assert counts["judged"] > 250
     assert counts["in the air"] >= 20  # jumping_jack
-    assert counts["held by more than the feet"] > 0 and counts["a pose without holds"] > 0
+    assert counts["held by more than the feet"] > 0 and counts["another part of the body on the floor"] > 0
     ok, detail = balance.check(m, *verify.written(m), light)
     assert ok and detail.startswith(f"{counts['judged']} poses and frames judged; not judged: "), detail
 
@@ -160,6 +176,7 @@ poses:
     pelvis: {flexion: -20}
     spine: {flexion: [-8, -8, -6, -6, -4]}
 """
+LEANING_UNHELD = LEANING.replace("    hold: {heel: floor, ball: floor}\n", "").replace("leaning_back", "leaning_free")
 UPRIGHT = "poses: {upright: {base: stand, hold: {heel: floor, ball: floor}}}"
 
 
@@ -185,6 +202,7 @@ def squats(models, tmp_path_factory):
     (folder / "with.yaml").write_text(TWO % HALFWAY)
     (folder / "leaning.yaml").write_text(LEANING)
     (folder / "upright.yaml").write_text(UPRIGHT)
+    (folder / "free.yaml").write_text(LEANING_UNHELD)
     return folder
 
 
@@ -207,9 +225,11 @@ def test_the_same_squat_with_a_key_passed_halfway_down_like_the_examples_passes_
 
 
 @pickled
-def test_a_pose_leaning_far_back_on_held_feet_fails_and_an_upright_one_passes(models, squats):
+def test_a_pose_leaning_far_back_on_its_feet_held_or_not_fails_and_an_upright_one_passes(models, squats):
     m, light = models
     least, where, counts = balance_of(m, light, squats / "leaning.yaml")
     assert counts["judged"] == 1 and least < -0.03 and where == "pose leaning_back"
+    least, where, counts = balance_of(m, light, squats / "free.yaml")  # set down by the floor rule: judged all the same
+    assert counts["judged"] == 1 and least < -0.03 and where == "pose leaning_free"
     least, _, counts = balance_of(m, light, squats / "upright.yaml")  # the rest pose's flat soles tilt it back a little
     assert counts["judged"] == 1 and balance.MARGIN <= least < 0.02

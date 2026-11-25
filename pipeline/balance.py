@@ -128,16 +128,12 @@ def judge(m, named, poses, clips, shown):
             "in the air",
             "held by more than the feet",
             "another part of the body on the floor",
-            "a pose without holds",
         ),
         0,
     )
 
-    def one(where, q, root, entries, unheld=False):
+    def one(where, q, root, entries):
         nonlocal least, where_least
-        if unheld and not entries:  # a pose is placed by the floor rule, not stood: nothing says its feet are
-            counts["a pose without holds"] += 1
-            return
         if not on_feet(entries):
             counts["held by more than the feet"] += 1
             return
@@ -156,7 +152,7 @@ def judge(m, named, poses, clips, shown):
     for where, q, root, _, hold in poses:
         hold = {a: h for a, h in (hold or {}).items() if h["kind"] != anchors.PIN}
         targets = anchors.held(hold, named)
-        one(where, q, root, {a.name: (t, hold[a.name].get("prop")) for a, t in targets.items()}, unheld=True)
+        one(where, q, root, {a.name: (t, hold[a.name].get("prop")) for a, t in targets.items()})
     for name, rotations, root, holds, _, _ in clips:
         frames = anchors.held_frames(m.skeleton, m.layers, rotations, root, holds, named)
         for f in range(len(rotations)):
