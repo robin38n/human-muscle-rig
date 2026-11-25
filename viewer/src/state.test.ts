@@ -784,7 +784,8 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
 
   // A squat made from own poses: standing with the knees a little bent, held on the floor with the legs reaching; the
   // bottom with the arms raised and the feet pinned, held there; a frame of the clip as it plays then, taken as it is
-  // and passed; standing again. (Knees that reach within a degree of straight are DESIGN §26's known limit.)
+  // and passed on the way down and up, as the examples' squat passes its half squat; standing again. (Knees that reach
+  // within a degree of straight are DESIGN §26's known limit.)
   function squat(v: Viewer) {
     v.selectPose("squat_stand");
     v.makeClip();
@@ -808,6 +809,9 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     v.addKey(2.2); // unchanged: the same pose
     v.goToKey(0);
     v.addKey(3.2);
+    v.goToKey(1);
+    v.addKey(2.7);
+    v.setKeyPass(4, true);
     v.setClipLoop(true);
   }
 
@@ -821,11 +825,12 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
       [0.8, "my_clip_3", true],
       [1.6, "my_clip_2", false],
       [2.2, "my_clip_2", false],
+      [2.7, "my_clip_3", true],
       [3.2, "my_clip_1", false],
     ]);
     const floor = { heel: { prop: "floor" }, ball: { prop: "floor" } };
     const pins = { heel: { pin: true }, ball: { pin: true } };
-    expect(made.clip.keys.map((k) => k.hold)).toEqual([floor, floor, pins, pins, floor]);
+    expect(made.clip.keys.map((k) => k.hold)).toEqual([floor, floor, pins, pins, floor, floor]);
     expect(made.clip.keys.every((k) => JSON.stringify(k.reach) === '["thigh"]')).toBe(true);
     expect(Object.keys(made.poses).sort()).toEqual(["my_clip_1", "my_clip_2", "my_clip_3"]);
     expect(made.poses.my_clip_2.angles!.upper_arm_r.flexion).toBe(100);
@@ -894,7 +899,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     squat(v);
     v.goToKey(3);
     v.setKeyTime(3, 2.5);
-    expect(v.making!.clip.keys.map((k) => k.time)).toEqual([0, 0.8, 1.6, 2.5, 3.2]);
+    expect(v.making!.clip.keys.map((k) => k.time)).toEqual([0, 0.8, 1.6, 2.5, 2.7, 3.2]);
     v.setKeyTime(3, 1.6); // another key is there
     expect(v.making!.clip.keys[3].time).toBe(2.5);
     v.setKeyTime(1, 2.8); // past two others: in its place in time
@@ -902,6 +907,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
       [0, "my_clip_1"],
       [1.6, "my_clip_2"],
       [2.5, "my_clip_2"],
+      [2.7, "my_clip_3"],
       [2.8, "my_clip_3"],
       [3.2, "my_clip_1"],
     ]);

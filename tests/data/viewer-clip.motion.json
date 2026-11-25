@@ -100,6 +100,16 @@
           "reach": ["thigh"]
         },
         {
+          "time": 2.7,
+          "pose": "my_clip_3",
+          "hold": {
+            "heel": {"prop": "floor"},
+            "ball": {"prop": "floor"}
+          },
+          "reach": ["thigh"],
+          "pass": true
+        },
+        {
           "time": 3.2,
           "pose": "my_clip_1",
           "hold": {

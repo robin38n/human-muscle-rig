@@ -60,10 +60,11 @@ def test_a_saved_clip_is_in_the_public_format_and_read_back():
         [0.8, "my_clip_3"],
         [1.6, "my_clip_2"],
         [2.2, "my_clip_2"],
+        [2.7, "my_clip_3"],
         [3.2, "my_clip_1"],
     ]
     assert keys[0][2] == {"hold": {"heel": {"prop": "floor"}, "ball": {"prop": "floor"}}, "reach": ["thigh"]}
-    assert keys[1][2]["pass"] is True
+    assert keys[1][2]["pass"] is True and keys[4][2]["pass"] is True
     assert keys[2][2]["hold"] == {"heel": "pin", "ball": "pin"}
 
 
@@ -81,7 +82,7 @@ def test_pipeline_motion_bakes_a_saved_clip_and_writes_what_the_viewer_plays_it_
     clips = build.sample_clips(m, motion)
     baked = [bake.baked_clip(sk, clip) for clip in clips]
     assert [(c["name"], c["frames"], c["loop"]) for c in baked] == [("my_clip", 97, True)]
-    assert [entry["time"] for entry in baked[0]["holds"]] == [0, 1.6, 3.2]
+    assert [entry["time"] for entry in baked[0]["holds"]] == [0, 1.6, 2.7]
     resting = {
         name
         for clip in clips
