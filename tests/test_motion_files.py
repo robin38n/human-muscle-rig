@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import yaml
 
-from pipeline import bake, build, examples, pose
+from pipeline import bake, build, compact, examples, pose
 from pipeline.paths import BUILD, DIST, RIG, ROOT
 from tests.shapes import armed_model, chain_skeleton
 
@@ -342,6 +342,7 @@ def test_a_clip_that_pins_hands_and_feet_is_placed(passing):
     results, out = passing
     clip = json.loads((out / "baked.json").read_text())["clips"][0]
     assert clip["name"] == "slow_push_up" and clip["frames"] == 121 and (out / clip["usdFile"]).exists()
+    assert compact.unpack((out / clip["dataFile"]).read_bytes())["frames"] == 121  # the compact file beside it
     assert [h["time"] for h in clip["holds"]] == [0, 0.3]
     assert {a: h["kind"] for a, h in clip["holds"][1]["hold"].items()} == dict.fromkeys(
         ["flat_palm_r", "flat_palm_l", "ball_r", "ball_l"], "pin"
