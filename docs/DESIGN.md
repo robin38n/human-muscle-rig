@@ -731,3 +731,67 @@ Item 3 of §14: the viewer opens and saves motion files (§15), sets holds in th
 **Measured.** Along the squat, an own pose taken over at its first frame and given the angles of each frame in turn meets `Holds.clip` on the same frames to 0.0002° and 3 µm, its four feet on their pins to 0.5 µm; an edit takes 6 ms (Node). Taken over at the bottom of the squat, both knees bent 10° further lower the hips 16 cm over feet that stay. Opening the examples as a file gives every pose of the metadata to 0.01° and 0.1 mm and every clip as it ships; in the browser it takes 1.7 s (25 poses and 7 clips placed, the floor surface every vertex of the loaded model), a file of six poses and a clip 0.4 s. `wall_sit`, held on the wall's face, saved and opened again: 0.006°, the root unchanged.
 
 **Open.** Arms that reach a held hand (§14 item 22). A clip made in the viewer, from own poses as keys. A pin on a pose shown by itself holds nothing (§15): a saved pose whose feet were pinned is set down by its other holds when it is opened again, and pins only where it is a key of a clip.
+
+## 22. The pose space (2026-11-25)
+
+Item 6 of §14: where the surface fails over the rotations a user can set, per limb and on both models; the map orders item 8 and names the candidates for item 7. `pipeline space` measures it (`pipeline/space.py`); the numbers are from its run on the build of 2026-11-25.
+
+| Topic | Decision or outcome |
+|---|---|
+| Limbs | The arm (shoulder blade, upper arm, forearm, radius, hand: 11 rotations; the fingers left out), the leg (thigh, shin, foot, toes: 8) and the trunk with the neck (pelvis, spine, neck: 9; a chain takes one angle for each of its joints, as `rig/limits.yaml` gives it). The left side, which the renders' view shows; the right is its mirror image. The rest of the body stays at rest, without holds or hanging limbs. |
+| Poses | At `easy` and at `limit` the ranges of a limb span a box: each rotation alone at its ends, each pair at the four corners of its ranges, every corner of the box (2,048, 256 and 512) and 256 random poses inside it (`--samples`), each pose once. They are posed by `pose.Motion` as a user's pose is: the shoulder rhythm turns the blade with a raised arm and the blade's own angles add to it, the collarbone follows, the in-between joints take their shares. |
+| Measures | The release's, with the limits for poses: deformation of the whole body (2 % distorted, 1.2 % flipped; lighter model 3.5 and 2 %) and round each joint of the limb as "limits hold" counts it (20 and 22 %; lighter 36 and 22 %), the volume of each structure (0.3 to 2.6), structures crossing (3.5 % of the facing points), limbs in the trunk (20 mm for upper arm and thigh, 10 mm from elbow and knee down), see-through (0.15 %, lighter 0.4 %) and the bounds of the stretch (0.25 to 2.5). Volume, crossings and limbs on the full model only, as in the release. The deformation is counted face by face once per pose and model, over the whole body and round each joint at once; a test holds it to `verify.deformation`. |
+| The map | Per limb, level and measure: the share of the random poses that fail it (how much of the box), of the corners, and of the corners that fail without a single rotation or pair that fails alone. Its rows: each rotation at an end that fails a measure, and each pair at a corner that fails it where neither rotation does alone, with the value, where it fails (the joint, the structure, the pair that crosses, the path), the share of the random poses turned towards it that fail (`space`: each of its rotations at least halfway to its end) and the share of the corners that contain it and fail (`corners`). Ordered by `space`, then `corners`. In `build/space/map.md` (25 rows per limb and level) and `map.json`; with `--blender`, close-ups 0.7 m high of the first row of each measure per limb and level on both models, the structure it names highlighted (in x-ray where it loses its volume) and seen from the side it faces, in `build/space/renders/`. |
+| Cost | 8,176 poses in 41 minutes in 4 worker processes, beside another run of four: the arm 25 minutes, the leg 6, the trunk 9. A pose takes about 0.9 s of a core, 0.6 s of it the see-through rays on both models. The measurements are kept in `build/space/` while the models, the limits and the code that measures are unchanged, so the map is written again in seconds and its 24 renders in 2 minutes. Not part of `pipeline all`; it takes no turn in the run lock, reads `build/model.pkl` and `build/lite.pkl` and writes only `build/space/`. |
+| What a share means | One limb moves. Shares of the whole body (deformation, crossings, see-through) add up in a pose that moves several: the worst corner of a leg flips 0.60 % of the triangles at `easy` (0.93 % at `limit`), of the arm 0.99 % (1.14 %), so two arms and two legs at such corners fail the 1.2 % of a pose although each passes alone, as the squat does (§17). Round a joint, per structure and in the trunk the measures stay the limb's own. |
+
+**The map.** The share of the random poses in each box that fail, by kind: the surface (deformation, volume, crossings, see-through, stretch) and limbs in the trunk, which are collisions:
+
+| Limb, level | Poses | Full model, any | The surface | Limbs in the trunk | Lighter model |
+|---|---|---|---|---|---|
+| arm, `easy` | 2,505 | 21 % | 9.8 % | 13 % | 5.9 % |
+| arm, `limit` | 2,546 | 48 % | 34 % | 27 % | 10 % |
+| leg, `easy` | 625 | 2.0 % | 2.0 % | 0 | 0 |
+| leg, `limit` | 640 | 6.6 % | 6.6 % | 0 (27 % of the corners) | 0 |
+| trunk, `easy` | 930 | 13 % | 0 | 13 % | 0 |
+| trunk, `limit` | 930 | 19 % | 0 | 19 % | 0 |
+
+Nowhere do crossings fail (at most 1.34 % of the facing points, ribs through intercostals with the arm overhead), nor the stretch in a random pose (2.55 for `pectoralis_major_abdominal` in 1 % of the arm's corners at `limit`), the whole body's deformation (at most 0.85 % distorted and 1.14 % flipped, lighter 1.65 and 1.63 %), distortion round a joint on the full model (19.4 %) or a structure's growth (2.04). The trunk's own surface holds throughout: round the spine at most 6.3 % distorted and 1.5 % flipped. In the arm's corners some failures need three rotations or more: 9 % of them flip round the shoulder and 6 % see through at `limit` without a single rotation or pair that does.
+
+The first rows over all limbs and levels, by `space`, mirror images left out:
+
+| # | Limb, level | Combination | Fails | Value (limit) | Space | Corners | A body reaches it |
+|---|---|---|---|---|---|---|---|
+| 1 | trunk, `limit` | spine.side_bend 9 (45° over the chain) | limbs in the trunk: the hand | 29.5 mm (10) | 10 % | 25 % | Yes, with the hand on the thigh; the arm at rest goes along with the chest into the hip |
+| 2 | arm, `limit` | scapula.upward 60 | limbs in the trunk: the forearm | 10.5 mm (10) | 9.4 % | 55 % | No: the blade turns up only with a raised arm. The rig keeps the arm's direction, so under a blade turned up it slides 6 cm in against the flank |
+| 3 | arm, `limit` | upper_arm.horizontal 90 | limbs in the trunk: the forearm | 12.5 mm (10) | 8.6 % | 45 % | Yes, as a hanging arm turned in, the hand on the front of the hip |
+| 4 | arm, `limit` | scapula.upward 60 + upper_arm.flexion 180 | volume: trapezius middle | 0.19 (0.3) | 8.2 % | 91 % | No: with the rhythm's 54° the blade turns 114°, and acromion and collarbone come through the shoulder |
+| 5 | arm, `limit` | scapula.upward 60 | limbs in the trunk: the upper arm | 20.5 mm (20) | 8.2 % | 21 % | No, as 2 |
+| 6 | arm, `limit` | upper_arm.flexion 180 + upper_arm.abduction 180 | volume: teres minor | −0.12, inside out (0.3) | 7.8 % | 75 % | No: together they make a hanging arm turned half a turn about the vertical |
+| 7 | arm, `limit` | scapula.upward 60 | flipped round the shoulder, lighter model | 22.5 % (22) | 7.8 % | 45 % | No, as 2 |
+| 8 | arm, `limit` | forearm.flexion 150 + radius.supination −170 | limbs in the trunk: the thumb | 10.3 mm (10) | 7.4 % | 76 % | Yes, the hand against the shoulder |
+| 9 | arm, `limit` | scapula.upward 60 + upper_arm.rotation 90 | volume: posterior deltoid | 0.20 (0.3) | 6.6 % | 94 % | No, as 4 |
+| 10 | leg, `limit` | thigh.flexion 150 | volume: pectineus | 0.26 (0.3) | 6.6 % | 38 % | Yes, knee to chest |
+| 11 | arm, `easy` | upper_arm.flexion 150 + upper_arm.rotation 60 | volume: teres minor | 0.17 (0.3) | 5.9 % | 66 % | Yes, the arm raised in front and turned out |
+| 12 | arm, `limit` | upper_arm.abduction 180 | limbs in the trunk: the upper arm in the head | 51.1 mm (20) | 4.7 % | 15 % | Yes, as the arm against the head; the rest pose holds the arm 10.7° out, so 180 points it 10.7° past the vertical, and the blade's turn takes the shoulder 6 cm in. Vertical at 170; clear at 160 (3.8 mm) |
+| 13 | leg, `easy` | thigh.flexion 120 + thigh.abduction −20 | volume: pectineus | 0.23 (0.3) | 2.0 % | 50 % | Yes, the knee drawn to the other shoulder |
+
+All 63 rows are in `map.json`; at `easy` the arm's rows begin as at `limit` (the blade turned up 55° with the arm hanging, 6.6 %), the trunk's with the side bend of 30° (7.4 %).
+
+**The order for item 8.** Surface failures in the part of the box a body reaches, without the first two combined limits below (measured with `.cache/devtools/space-reach.py`), by how much of it they take:
+
+1. The shoulder's deep muscles lose their volume with the arm raised and turned: teres minor (0.17 raised 150° in front and turned 60° out), coracobrachialis, the anterior and posterior deltoid, teres major. 6.2 % of that part of the arm's box at `easy`, 21 % at `limit`: the broadest failure of the surface. It is the twist of a raised arm that §9 measured for the elbows overhead (the swing and twist split).
+2. The crease of the hip: pectineus below 0.3 of its volume with the hip bent past 90° and turned or drawn in (0.19 at flexion 120 with rotation 40, 0.26 at 150 alone, inside out at 150 with rotation 60). 2.0 % of the leg's box at `easy` (9 % of the poses with the hip bent past 90°, 18 % past 110°), 6.6 % at `limit` (22 to 50 % past 90 to 140°). It is the fold that stops the squat (§17).
+3. The lighter model's shoulder: past 22 % of the triangles round it flip with the blade turned up, the arm swung across or drawn in; 2.8 % of that part of the arm's box at `easy`, 8.4 % at `limit`.
+4. Abduction at its end (row 12): one rotation, which "limits hold" does not see, since it judges the deformation alone; the remedy is the limit's end, not the surface.
+
+The rest passes per limb at the limits for poses: the folds behind the knee and in the armpit, the ribs under the shoulder blade, see-through and the stretch fail where limbs combine (the squat, §17), where the blade turns further than a body's does, or in single corners. A measure of whole poses would sample all limbs at once; the map per limb bounds it from below.
+
+**Candidates for combined limits (item 7).**
+
+1. The shoulder blade's upward turn. The angle a user sets adds to the rhythm's (up to 54° with the arm overhead), and under a hanging arm the rig keeps the arm's direction, so the arm slides in against the flank (rows 2, 5, 7). A body turns the blade up as the arm rises, at most about 60° in all: bound the sum of the own angle and the rhythm's by `upward`'s range, or range the own angle by the arm's elevation. 21 % of the arm's box at `easy` and 27 % at `limit` turn the blade further; those poses hold every see-through of the full model, a quarter (`easy`) and over a third (`limit`) of the volume failures (trapezius middle and the deltoid, rows 4 and 9) and about half of the lighter model's failures.
+2. Flexion and abduction of the upper arm both past 90°: the arm passes overhead and comes down turned about itself (row 6). 10 % and 14 % of the box. The general form is a bound on the twist the two make together (§9, the swing and twist split); the pair is its simplest bound.
+3. Limbs in the trunk, the broadest failure of all: 13 % and 27 % of the arm's box, 13 % and 19 % of the trunk's, 27 % of the leg's corners at `limit` (the heel in the buttock with the knee bent 160° and the hip stretched or turned). A body stops there by contact, so the surface has nothing to fix: the arm drawn in (`abduction` below 0) or swung across (`horizontal`) while it hangs, the elbow fully bent with the forearm turned in or the wrist bent (the hand in the chest), the trunk bent sideways past 30° with the arms at rest (they follow the chest into the hip; `hang` lets them rest on the flank), the knee fully bent. Pairs bound some of them; a posing interface needs contact, as `hang` has it.
+4. Known before and not failing here: the shin's rotation with the knee straight (§16) passes every measure at the limits for poses.
+
+**Open.** The fingers and the thumb. Whole poses of several limbs, whose shares of the whole body add (above). The stricter limits for clips. The lighter surface following the full one. A rule in the tool for what a body reaches: the two bounds above are measured beside it.

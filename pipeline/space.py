@@ -455,7 +455,7 @@ def renders(rigged, light, charts, log=print):
 
 
 def run(limbs=tuple(LIMBS), levels=LEVELS, samples=SAMPLES, blender=False, log=print):
-    """Measure the pose space of these limbs at these levels and write the map; with `blender` render its worst."""
+    """Measure the pose space of these limbs at these levels and write the map; with `blender` render its first rows."""
     rigged, light = load()
     paths = bake.stretch_paths(rigged)  # those of the metadata, from the model
     wanted = [(limb, level) for limb in limbs for level in levels]
