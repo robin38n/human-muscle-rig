@@ -27,14 +27,15 @@ patches:
       - {structure: rectus_femoris, cell: 340}
       - {structure: vastus_lateralis, cell: 342}
       - {structure: vastus_medialis, cell: 344}
-      - {structure: iliotibial_tract, cell: 398}
+      # not the iliotibial tract (its cell 398 retired, 2026-11-25): a fascia without a role of its own, it showed the
+      # deep muscle's role as islands in its band (DESIGN §13.5)
   - deep: [gluteus_minimus]
     depth_mm: 40
     variants: [full, lite]
     covering:
       - {structure: gluteus_medius, cell: 346}
       - {structure: gluteus_maximus, cell: 348, variants: [lite]}  # the full model has no such face
-      - {structure: iliotibial_tract, cell: 400}
+      # not the iliotibial tract (its cell 400 retired, 2026-11-25), as for vastus intermedius above
   - deep: [piriformis, deep_hip_rotators]
     depth_mm: 60
     variants: [full, lite]

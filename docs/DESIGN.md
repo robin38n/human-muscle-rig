@@ -425,8 +425,8 @@ As built; the schema, the metadata and `docs/INTEGRATION.md` follow it.
 | Entry (deep) | Depth | Covering (right cell) |
 |---|---|---|
 | iliacus, psoas major | 90 mm | external oblique 334, sartorius 336, rectus femoris 338 (full model only: on the lighter one its faces lie in the gap at the hip, unseen, 2026-11-19) |
-| vastus intermedius | 40 mm | rectus femoris 340, vastus lateralis 342, vastus medialis 344, iliotibial tract 398 |
-| gluteus minimus | 40 mm | gluteus medius 346, gluteus maximus 348 (lighter model only), iliotibial tract 400 |
+| vastus intermedius | 40 mm | rectus femoris 340, vastus lateralis 342, vastus medialis 344; iliotibial tract 398 until 2026-11-25 (below) |
+| gluteus minimus | 40 mm | gluteus medius 346, gluteus maximus 348 (lighter model only); iliotibial tract 400 until 2026-11-25 (below) |
 | piriformis, deep hip rotators | 60 mm | gluteus maximus 350 |
 | adductor brevis | 40 mm | adductor longus 352, pectineus 354 |
 | rhomboids | 40 mm | trapezius middle 356, trapezius lower 358 |
@@ -437,6 +437,8 @@ As built; the schema, the metadata and `docs/INTEGRATION.md` follow it.
 | erector spinae, deep spinal muscles | 40 mm | latissimus dorsi 372, trapezius lower 374, trapezius upper 376, thoracolumbar fascia 402 |
 
 The depths other than the iliopsoas's are first values: at 40 mm the piriformis reached no face under the thick gluteus maximus, hence 60 mm there. Order (measured): entries reach the same faces in three places, the iliopsoas and the internal oblique on the external oblique (270 faces, the iliopsoas first as decided), the erector spinae and the rhomboids on the trapezius lower (250) and the erector spinae and the splenius on the trapezius upper (110). The rhomboids and the splenius lie on the erector spinae, so it comes last and each face shows the nearer muscle. The gluteus maximus reaches the gluteus minimus on no face of the full model, also at 60 mm, so that covering is the lighter model's only.
+
+**The iliotibial tract carries no patches (2026-11-25).** In the Stretched and In use views a patch takes the deep muscle's role while the fascia around it, which has no role of its own, stays white: at the bottom of the squat the stretched vastus intermedius and gluteus minimus showed as blue islands with jagged edges in the tract's white band, on both models (owner: "patchy highlighting"). Cells 398 and 400 are retired, not reused; both muscles still show through the muscles over them, and the tract is one band in every view. The thoracolumbar fascia keeps its patch: the erector spinae lights it by `surface`, so its patch shows the same role. Since then 44 patch cells on each model, and the pairs the tract covers are named as unlisted.
 
 Left out: subscapularis (it lies against the ribs, so from outside it would show through the deltoid off its place), the deep forearm muscles (their groups light up through the superficial ones), coracobrachialis, scalenes and levator scapulae (on the surface anyway), quadratus lumborum (under the erector spinae), popliteus.
 

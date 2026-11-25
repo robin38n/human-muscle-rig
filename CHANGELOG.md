@@ -55,6 +55,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 - Patch cells take faces from their covering structures, on both models: an app that ignores `patches` still paints them in the covering layer's default colour, but its highlights leave those spots grey. Apps that highlight adopt the patch rule (`docs/INTEGRATION.md`).
 
 ### Changed
+- The iliotibial tract carries no show-through patches (cells 398 and 400 retired): in the Stretched and In use views a deep muscle's role showed as islands in its band; vastus intermedius and gluteus minimus still show through the muscles over them (`catalog/patches.yaml`, `docs/DESIGN.md` §13.3).
 After the review of the trunk slice (2026-11-12):
 - X-ray shows highlighted structures solid behind a translucent veil of the remaining soft tissue; before, a highlighted deep muscle was hidden. In RealityKit this takes a second instance of the figure (`docs/INTEGRATION.md`).
 - Internal oblique and transversus abdominis are generated as continuous layers; the first version tore them.
