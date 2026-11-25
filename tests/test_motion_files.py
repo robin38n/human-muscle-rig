@@ -282,6 +282,7 @@ def test_a_new_pose_within_the_limits_passes(passing):
         "see-through",
         "anchors and props",
         "stance",
+        "balance",
         "stretch",
     }
     baked = json.loads((out / "baked.json").read_text())
