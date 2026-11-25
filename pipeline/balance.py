@@ -1,0 +1,181 @@
+"""Balance (docs/DESIGN.md §20): the centre of mass of a posed figure against the support of its feet.
+
+The centre of mass is the mean of the centres of ten body segments (sixteen with the sides), weighted by the masses
+of rig/balance.yaml; each centre is carried by a joint of the skeleton. The support is the convex hull, on the floor,
+of the points of the soles within TOUCH of it. `check` judges every pose and clip frame in which the figure stands on
+its feet alone.
+"""
+
+import numpy as np
+import yaml
+from scipy.spatial import ConvexHull, QhullError
+
+from . import anchors, pose, props
+from .paths import RIG
+
+TOUCH = 0.01  # a point of the body this near the floor touches it, as in the check "stance"
+STAND = 0.005  # a foot with a point this near the floor stands on it: the 5 mm an anchor may miss it by (stance)
+MARGIN = 0.01  # metres the centre of mass lies inside the support at least (DESIGN §20)
+FEET = ("heel", "ball", "toes")  # the anchors of the feet
+SIDES = ("_r", "_l")
+
+
+class Mass:
+    """The segments of a table (rig/balance.yaml) on a skeleton: for each its mass, its joint and its centre in that
+    joint's frame at rest."""
+
+    def __init__(self, skeleton, path=RIG / "balance.yaml"):
+        data = yaml.safe_load(open(path, encoding="utf-8"))
+        sk = skeleton
+        names = set(sk.names)
+
+        def joint(name, side):
+            return name if name in names else name + side
+
+        def point(name, side):
+            spec = data["points"].get(name)
+            if spec is None:
+                return np.array(sk.positions[sk.index(joint(name, side))], float)
+            if "joint" in spec:
+                x, y, z = spec["at"]
+                return sk.positions[sk.index(joint(spec["joint"], side))] + [-x if side == "_l" else x, y, z]
+            if "mean" in spec:
+                return np.mean([point(n, side) for n in spec["mean"]], axis=0)
+            a, b, t = spec["line"]
+            return point(a, side) + t * (point(b, side) - point(a, side))
+
+        mass, carrier, offset = [], [], []
+        for seg in data["segments"].values():
+            for side in SIDES if seg["joint"] not in names else ("",):
+                j = sk.index(joint(seg["joint"], side))
+                a, b = (point(e, side or "_r") for e in seg["ends"])
+                mass.append(seg["mass"])
+                carrier.append(j)
+                offset.append(a + seg["com"] / 100 * (b - a) - sk.positions[j])  # joints rest unrotated
+        self.mass = np.array(mass) / sum(mass)
+        self.joint = np.array(carrier)
+        self.offset = np.array(offset)
+        self.segments = [
+            f"{n}{s}" for n, seg in data["segments"].items() for s in (SIDES if seg["joint"] not in names else ("",))
+        ]
+
+    def centre(self, world):
+        """The centre of mass (3,) of a posed figure; world: pose.world_matrices."""
+        W = world[self.joint]
+        return self.mass @ (np.einsum("nij,nj->ni", W[:, :3, :3], self.offset) + W[:, :3, 3])
+
+
+def hull(points):
+    """Corners of the convex hull of 2-D points, counterclockwise; none when the points have no area."""
+    try:
+        return points[ConvexHull(points).vertices]
+    except (QhullError, ValueError):
+        return points[:0]
+
+
+def inside(corners, p):
+    """How far point p lies inside the polygon (metres; negative: outside it by that much, to its nearest edge line);
+    -inf when the polygon has no area."""
+    if len(corners) < 3:
+        return -np.inf
+    edge = np.roll(corners, -1, axis=0) - corners
+    side = edge[:, 0] * (p[1] - corners[:, 1]) - edge[:, 1] * (p[0] - corners[:, 0])
+    return float((side / np.linalg.norm(edge, axis=1)).min())
+
+
+class Support:
+    """The surface of a model near the floor, split into the feet and the rest of the body, for any pose."""
+
+    def __init__(self, shown, skeleton):
+        layers = list(shown.layers.values())
+        self.V = np.concatenate([la.V for la in layers]).astype(np.float64)
+        self.joints = np.concatenate([la.joints for la in layers])
+        self.weights = np.concatenate([la.weights for la in layers]).astype(np.float64)
+        feet = [skeleton.index(f"{part}{side}") for part in ("foot", "toes") for side in SIDES]
+        self.foot = np.isin(self.joints[np.arange(len(self.V)), self.weights.argmax(axis=1)], feet)
+
+    def near_floor(self, matrices):
+        """(points of the feet within TOUCH of the floor, whether a foot has a point within STAND of it, the number
+        of the body's other points within TOUCH). A foot nearer than TOUCH but not than STAND leaves or lands."""
+        V = pose.skin(self.V, self.joints, self.weights, matrices)
+        low = V[:, 1] < TOUCH
+        sole, standing = V[low & self.foot][:, [0, 2]], bool((V[self.foot][:, 1] < STAND).any())
+        return sole, standing, int((low & ~self.foot).sum())
+
+
+def on_feet(entries):
+    """Whether the holds of a pose or frame leave the figure on its feet: nothing is held but heels, balls and toes,
+    on the floor or on a pin. entries: {anchor name: (Target, prop id or None for a pin)}."""
+    return all(
+        name.startswith(FEET) and name.endswith(SIDES) and prop in (props.FLOOR, None)
+        for name, (_, prop) in entries.items()
+    )
+
+
+def judge(m, named, poses, clips, shown):
+    """How far inside the support the centre of mass lies in every pose and clip frame that stands on the feet alone.
+
+    m: the model whose skeleton and anchors place the figure; poses: [(where, q, root, setup name, hold)] and clips:
+    [(name, rotations, root, holds, setup, loops)] as verify.check_anchors takes them; shown: the model whose surface
+    is the sole. Returns (inside, where, counts): the least distance (metres) and its frame, and how many frames were
+    judged and how many left out, by reason.
+    """
+    mass, support = Mass(m.skeleton), Support(shown, m.skeleton)
+    least, where_least = np.inf, ""
+    counts = dict.fromkeys(
+        (
+            "judged",
+            "in the air",
+            "held by more than the feet",
+            "another part of the body on the floor",
+            "a pose without holds",
+        ),
+        0,
+    )
+
+    def one(where, q, root, entries, unheld=False):
+        nonlocal least, where_least
+        if unheld and not entries:  # a pose is placed by the floor rule, not stood: nothing says its feet are
+            counts["a pose without holds"] += 1
+            return
+        if not on_feet(entries):
+            counts["held by more than the feet"] += 1
+            return
+        world = pose.world_matrices(m.skeleton, q, root)
+        sole, standing, others = support.near_floor(pose.skin_matrices(m.skeleton, world))
+        if others:
+            counts["another part of the body on the floor"] += 1
+        elif not standing:
+            counts["in the air"] += 1
+        else:
+            counts["judged"] += 1
+            d = inside(hull(sole), mass.centre(world)[[0, 2]])
+            if d < least:
+                least, where_least = d, where
+
+    for where, q, root, _, hold in poses:
+        hold = {a: h for a, h in (hold or {}).items() if h["kind"] != anchors.PIN}
+        targets = anchors.held(hold, named)
+        one(where, q, root, {a.name: (t, hold[a.name].get("prop")) for a, t in targets.items()}, unheld=True)
+    for name, rotations, root, holds, _, _ in clips:
+        frames = anchors.held_frames(m.skeleton, m.layers, rotations, root, holds, named)
+        for f in range(len(rotations)):
+            one(f"{name} frame {f}", rotations[f], root[f], {a.name: (t, prop) for a, t, prop in frames[f]})
+    return least, where_least, counts
+
+
+def check(m, named, setups, poses, clips, shown):
+    """(ok, detail): in every pose and frame on the feet alone the centre of mass lies inside the support of the feet
+    by MARGIN. Frames in the air, held by anything but the feet or touching the floor with another part are not
+    judged."""
+    least, where, counts = judge(m, named, poses, clips, shown)
+    left = ", ".join(f"{n} {k}" for k, n in counts.items() if k != "judged" and n)
+    detail = f"{counts['judged']} poses and frames judged" + (f"; not judged: {left}" if left else "")
+    if counts["judged"]:
+        detail += f"; centre of mass at least {least * 1000:.1f} mm inside the support ({where})"
+    if least < MARGIN:
+        return (
+            False,
+            f"{where}: centre of mass {least * 1000:.1f} mm inside the support (at least {MARGIN * 1000:g}); {detail}",
+        )
+    return True, detail

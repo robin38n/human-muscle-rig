@@ -1,0 +1,45 @@
+# Where the weight of a figure acts (docs/DESIGN.md §20): the centre of mass as the mass-weighted mean of the centres
+# of ten body segments, each carried by a joint of the rig. A port computes it from the rest positions of the joints
+# alone.
+#
+# Numbers: de Leva 1996, J Biomech 29(9):1223-1230 (doi 10.1016/0021-9290(95)00178-6), Tables 4 and 5, males: segment
+# mass in percent of the body's, the centre of mass in percent of the segment's length from its proximal end (the
+# top of the head and the heel for those two), and the lengths of the three parts of the trunk (170.7, 215.5 and
+# 145.7 mm, from the shoulders down) that divide the line from the hips to the shoulders. They adjust the values of
+# Zatsiorsky and Seluyanov. Written down here as numbers; no text or table of the work was copied.
+#
+# points    named places at rest, all in model axes:
+#             joint + at         the joint's rest position and this offset (the x of an offset is mirrored on the left)
+#             mean: [a, b]      the middle of two points or joints
+#             line: [a, b, t]   the point t of the way from a to b
+#           A name that is not a joint of the skeleton but has an `_r` twin stands for the one on the side of the
+#           segment that uses it.
+# segments  mass      percent of the body's mass; the table's sum is 100
+#           com       percent of the way from the first end to the second
+#           ends      two points or joints
+#           joint     the joint that carries the segment's centre (paired: one segment on each side)
+#
+# head_top is the highest point of the skin, foot_rear and foot_tip the ends of the foot's skin along the line from
+# the heel to the ball, at the height half way between the sole and the ankle; measured on the lighter model at rest
+# (a test holds them to 2 mm of it). The de Leva head is the head with the neck down to the chin's level.
+
+points:
+  hips: {mean: [thigh_r, thigh_l]}
+  shoulders: {mean: [upper_arm_r, upper_arm_l]}
+  waist: {line: [hips, shoulders, 0.2739]}
+  chest: {line: [hips, shoulders, 0.6790]}
+  head_top: {joint: head, at: [0.0, 0.1631, 0.0100]}
+  foot_rear: {joint: foot, at: [0.0164, -0.032, -0.0472]}
+  foot_tip: {joint: foot, at: [-0.0787, -0.032, 0.1537]}
+
+segments:
+  head: {mass: 6.94, com: 50.02, ends: [head_top, neck_02], joint: head}
+  upper_trunk: {mass: 15.96, com: 50.66, ends: [shoulders, chest], joint: spine_05}
+  middle_trunk: {mass: 16.33, com: 45.02, ends: [chest, waist], joint: spine_03}
+  lower_trunk: {mass: 11.17, com: 61.15, ends: [waist, hips], joint: pelvis}
+  upper_arm: {mass: 2.71, com: 57.72, ends: [upper_arm, forearm], joint: upper_arm}
+  forearm: {mass: 1.62, com: 45.74, ends: [forearm, hand], joint: forearm}
+  hand: {mass: 0.61, com: 79.00, ends: [hand, middle_01], joint: hand}
+  thigh: {mass: 14.16, com: 40.95, ends: [thigh, shin], joint: thigh}
+  shank: {mass: 4.33, com: 43.95, ends: [shin, foot], joint: shin}
+  foot: {mass: 1.37, com: 44.15, ends: [foot_rear, foot_tip], joint: foot}

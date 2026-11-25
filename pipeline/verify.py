@@ -1435,7 +1435,7 @@ def run(release=None, log=print, blender=True):
     """Every check, on both models where it applies (DESIGN §13.7); `release` is build.Release."""
     from functools import cache
 
-    from . import build, patches
+    from . import balance, build, patches
 
     release = release or build.models(lambda *_: None)
     rigged, full, light, clips = release.rigged, release.full, release.lite, release.clips
@@ -1492,6 +1492,7 @@ def run(release=None, log=print, blender=True):
         ("limits hold", lambda: check_limits(rigged, motion)),
         ("anchors and props", lambda: check_anchors(full, *written(full))),
         ("stance", lambda: check_stance(full)),
+        ("balance", lambda: balance.check(full, *written(full), light)),
         ("left/right symmetry", lambda: check_symmetry(full, listed)),
         ("see-through", lambda: see_through("full")),
         ("cells and patches seen", lambda: seen("full")),
