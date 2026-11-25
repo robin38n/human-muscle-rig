@@ -31,6 +31,9 @@ const quat = (q: Quat) => new THREE.Quaternion(...q).normalize();
 const degrees = (a: THREE.Quaternion, b: THREE.Quaternion) => THREE.MathUtils.radToDeg(a.angleTo(b));
 const metres = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const worst = (a: THREE.Quaternion[], b: THREE.Quaternion[]) => Math.max(...a.map((q, j) => degrees(q, b[j])));
+/** Numbers to 6 decimals, as the metadata writes them. */
+const rounded = <T>(value: T): T =>
+  JSON.parse(JSON.stringify(value), (_, v) => (typeof v === "number" ? +v.toFixed(6) : v));
 
 /** Positions, joints and weights of the vertices of each primitive of a GLB's mesh, in the order of its primitives. */
 function vertices(data: Buffer) {
@@ -195,9 +198,7 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
       const hold = spec.hold ? holdOf(spec.hold, spec.setup) : undefined;
       expect(hold === undefined, name).toBe(pose.hold === undefined);
       for (const [anchor, target] of Object.entries(pose.hold ?? {})) {
-        expect(
-          JSON.parse(JSON.stringify(hold![anchor]), (_, v) => (typeof v === "number" ? +v.toFixed(6) : v)),
-        ).toEqual(target);
+        expect(rounded(hold![anchor]), `${name}: ${anchor}`).toEqual(target);
       }
     }
   });
@@ -242,10 +243,7 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
         if (legs) now = reachOf(legs);
         if (!reach.length || now.join() !== reach.at(-1)!.reach.join()) reach.push({ time: key.time, reach: now });
       }
-      expect(
-        timeline.map((h) => [h.time, Object.keys(h.hold).sort()]),
-        name,
-      ).toEqual((clip.holds ?? []).map((h) => [h.time, Object.keys(h.hold).sort()]));
+      expect(rounded(timeline), name).toEqual(clip.holds ?? []);
       expect(reach.some((r) => r.reach.length) ? reach : [], name).toEqual(clip.reach ?? []);
     }
   });

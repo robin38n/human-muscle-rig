@@ -111,12 +111,13 @@ def cases(motion):
                 {"time": 0.6, "pose": "based", "hop": 0.1},
             ]
         },
-        # held on the floor, then pinned where hands and feet are: the bent elbows turn the figure about its root
+        # pinned from the first frame, where the floor rule sets the figure down: the bent elbows turn it about its
+        # root; then the palms held on the floor, the balls keeping their pins
         "pinned": {
             "keys": [
-                {"time": 0.0, "pose": "plank"},
-                {"time": 0.1, "pose": "plank", "hold": PINS},
-                {"time": 0.5, "pose": "plank_bent", "hold": PINS},
+                {"time": 0.0, "pose": "plank", "hold": PINS},
+                {"time": 0.3, "pose": "plank_bent", "hold": PINS},
+                {"time": 0.5, "pose": "plank_bent", "hold": {"flat_palm": {"prop": "floor"}, "ball": {"pin": True}}},
             ]
         },
         "legs_reach": {"keys": [{"time": 0.0, "pose": "squat_stand"}, {"time": 0.5, "pose": "squat_bottom"}]},
