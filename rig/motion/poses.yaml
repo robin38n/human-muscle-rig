@@ -123,18 +123,24 @@ poses:
     spine: {flexion: [9, 9, 8, 6, 4]}
     thigh: {flexion: 142, abduction: 58}
     upper_arm: {flexion: 150}
+  # Low lunge on both feet, right leg in front: the front foot flat under a shin that leans a little forward, the thigh
+  # level, the back leg long behind with the knee 21 cm off the floor, the back foot on its ball with the toes flat on the
+  # floor (the toes near their limit), the trunk upright, the feet a hip's width apart. The hip flexors of the
+  # back leg are stretched (docs/DESIGN.md §11); the centre of mass lies over the feet (§20). The angles with decimals
+  # are fitted to the holds.
   deep_lunge:
     public: true
     base: stand
-    pelvis: {flexion: 12}
-    spine: {flexion: [-3, -3, -3, -2, -1]}
-    thigh_r: {flexion: 98}
-    shin_r: {flexion: 112}
-    foot_r: {dorsiflexion: 22}
-    thigh_l: {flexion: -52}
-    shin_l: {flexion: 18}
-    foot_l: {dorsiflexion: -25}
-    toes_l: {extension: 55}
+    hold: {heel_r: floor, ball_r: floor, ball_l: floor, toes_l: floor}
+    pelvis: {flexion: -0.21}
+    spine: {flexion: [0.56, 0.56, 0.56, 0.38, 0.18]}
+    thigh_r: {flexion: 92.57, abduction: -3.56, rotation: 8.34}
+    shin_r: {flexion: 95.92, rotation: -11.32}
+    foot_r: {dorsiflexion: 6.062, inversion: 0.11}
+    thigh_l: {flexion: -56.5, abduction: -4.78, rotation: -10.92}
+    shin_l: {flexion: 24.222, rotation: -14.1}
+    foot_l: {dorsiflexion: 30.325, inversion: 15.23}
+    toes_l: {extension: 77}
   # Chest stretch in a doorway: the right forearm upright on the frame, the arm swung back behind the body,
   # the left arm hanging. The frame is not a prop.
   doorway_stretch:
