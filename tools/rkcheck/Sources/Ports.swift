@@ -1,0 +1,128 @@
+// Reference data for ports in Swift: the types of docs/INTEGRATION.md ("Testing a port") that read
+// human-muscle-rig.ports.json with a plain JSONDecoder, and check 15, which reads the file with them. Every line of the
+// document's Swift there is in this file (tests/test_ports.py). MotionFile, HoldTarget and TimedHold are Motion.swift's.
+import Foundation
+import simd
+
+// MARK: the recipe
+
+/// Reference data for ports of the pose rules (`files.ports` of the metadata): a motion file and what the pipeline
+/// makes of it, step by step.
+struct PortsFile: Codable {
+    var motion: MotionFile         // the input: poses and clips that use every rule
+    var surfaces: PortSurfaces
+    var poses: [String: PortPose]  // by pose of `motion`
+    var clips: [String: PortClip]  // by clip of `motion`
+}
+
+struct PortSurfaces: Codable {
+    var vertices: [String: Int]  // by layer: its first vertices in the GLB, those before the patches' copies
+    var floorStep: Int           // the floor rule takes every floorStep-th of them, from the first
+    var points: [String: Int]    // how many points the floor rule ("floor") and each anchor resting with a surface take
+}
+
+struct PortPose: Codable {
+    var angles: [String: [String: Double]]  // by joint: twins, chains and base spelled out
+    var solved: [String: [Float]]           // local rotations after the solve; a joint not listed stays at rest
+    var turn: [Float]                       // the placement's turn, on top of the root's rotation
+    var rotations: [String: [Float]]        // the result, as `poses` of the metadata: turned, the legs that reach bent
+    var rootTranslation: [Float]
+    var setup: String?
+    var hold: [String: HoldTarget]?         // as in the metadata
+}
+
+struct PortClip: Codable {
+    var fps: Int
+    var frames: Int
+    var lift: [Double]                  // metres above the floor, of each frame (lift and hop)
+    var sampled: [String: [[Float]]]    // by joint, each frame as sampled from the keys
+    var setup: String?
+    var holds: [TimedHold]?
+    var reach: [TimedReach]?
+    var turns: [[Float]]                // of each frame
+    var rotations: [String: [[Float]]]  // by joint, each frame placed
+    var rootTranslation: [[Float]]      // of each frame
+}
+
+struct TimedReach: Codable {
+    var time: Double
+    var reach: [String]  // thigh joints of the legs that reach, from `time` on
+}
+
+// MARK: check 15
+
+/// `files.ports` of the metadata, which Contract.swift's types leave out.
+struct PortsMetadata: Decodable {
+    struct Files: Decodable { let ports: String }
+    let files: Files
+}
+
+/// The reference data, read as the recipe reads it; `folder` holds the metadata.
+struct PortsInput {
+    let ports: PortsFile
+
+    init(folder: URL, metadataPath: String) throws {
+        let meta = try loadJSON(PortsMetadata.self, metadataPath)
+        let ports = try JSONDecoder().decode(PortsFile.self, from: Data(contentsOf: folder.appending(path: meta.files.ports)))
+        self.ports = ports
+    }
+}
+
+extension Checker {
+    /// Check 15: the reference data for ports decodes with the recipe's types and names what the metadata has: a case
+    /// for every pose and clip of its motion file, joints and rotations of `joints[].dof`, unit rotations, a value for
+    /// every frame, the metadata's anchors and layers.
+    func portsFile(_ input: Result<PortsInput, Error>) -> CheckResult {
+        let name = "15 reference data for ports decodes with Codable and names the metadata's joints"
+        let ports: PortsFile
+        do { ports = try input.get().ports } catch { return .init(name: name, ok: false, detail: "\(error)") }
+        let dof = Dictionary(uniqueKeysWithValues: meta.joints.map { ($0.name, Set($0.dof.keys)) })
+        var failures: [String] = []
+
+        func rotations(_ listed: [String: [Float]], _ label: String) {
+            for (joint, q) in listed where dof[joint] == nil || q.count != 4 || abs(simd_length(SIMD4<Float>(q)) - 1) > 1e-5 {
+                failures.append("\(label): \(joint)")
+            }
+        }
+        func anchors(_ hold: [String: HoldTarget]?, _ label: String) {
+            for anchor in (hold ?? [:]).keys where meta.anchors[anchor] == nil { failures.append("\(label): no anchor \(anchor)") }
+        }
+
+        if Set(ports.poses.keys) != Set((ports.motion.poses ?? [:]).keys) { failures.append("poses \(ports.poses.keys.sorted())") }
+        for (pose, values) in ports.poses.sorted(by: { $0.key < $1.key }) {
+            for (joint, angles) in values.angles where !Set(angles.keys).isSubset(of: dof[joint] ?? []) {
+                failures.append("\(pose): angles of \(joint)")
+            }
+            rotations(values.solved, "\(pose) solved")
+            rotations(values.rotations, "\(pose) rotations")
+            rotations(["root": values.turn], "\(pose) turn")
+            if values.rootTranslation.count != 3 { failures.append("\(pose): root translation") }
+            anchors(values.hold, pose)
+        }
+        let keyed = ports.motion.clips ?? [:]
+        if Set(ports.clips.keys) != Set(keyed.keys) { failures.append("clips \(ports.clips.keys.sorted())") }
+        for (clip, values) in ports.clips.sorted(by: { $0.key < $1.key }) {
+            let duration = keyed[clip]?.keys.last?.time ?? 0
+            if values.frames != Int((duration * Double(values.fps)).rounded()) + 1 { failures.append("\(clip): \(values.frames) frames") }
+            let counts = [values.lift.count, values.turns.count, values.rootTranslation.count]
+                + values.sampled.values.map(\.count) + values.rotations.values.map(\.count)
+            if counts.contains(where: { $0 != values.frames }) { failures.append("\(clip): not a value for every frame") }
+            for f in 0..<values.frames {
+                rotations(values.sampled.compactMapValues { $0.indices.contains(f) ? $0[f] : nil }, "\(clip) frame \(f) sampled")
+                rotations(values.rotations.compactMapValues { $0.indices.contains(f) ? $0[f] : nil }, "\(clip) frame \(f)")
+                if values.turns.indices.contains(f) { rotations(["root": values.turns[f]], "\(clip) frame \(f) turn") }
+            }
+            for hold in values.holds ?? [] { anchors(hold.hold, clip) }
+            for entry in values.reach ?? [] where entry.reach.contains(where: { dof[$0] == nil }) { failures.append("\(clip): reach") }
+        }
+        if Set(ports.surfaces.vertices.keys) != Set(meta.layers.map(\.id)) { failures.append("surfaces: layers") }
+        for anchor in ports.surfaces.points.keys where anchor != "floor" && meta.anchors[anchor] == nil {
+            failures.append("surfaces: no anchor \(anchor)")
+        }
+        let frames = ports.clips.values.reduce(0) { $0 + $1.frames }
+        let detail = "\(ports.poses.count) poses, \(ports.clips.count) clips of \(frames) frames, "
+            + "\(ports.surfaces.points.count) surfaces"
+        return .init(name: name, ok: failures.isEmpty,
+                     detail: failures.isEmpty ? detail : detail + "; FAIL " + failures.prefix(8).joined(separator: "; "))
+    }
+}

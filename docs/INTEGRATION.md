@@ -18,6 +18,7 @@ The poses and clips in the files are examples of what the rig can do. An app mak
 | `setups/<setup>.glb`, `.usdz` | The props of one setup (equipment) as static meshes in the figure's world. See Equipment. |
 | `human-muscle-rig.json` | Structures, groups, joints, clips and poses (with the muscles the examples use), equipment, palette layout, the lighter model's variant and the patches. One file for both models. |
 | `human-muscle-rig.motion.json` | The example poses and clips as data: named angles, holds and keys, each a template for your own. See Motion files. |
+| `human-muscle-rig.ports.json` | Reference data for a port of the pose rules to another language: poses and clips that use every rule, and the pipeline's result of each step. See Testing a port. |
 | `palette.png` | The default palette, for reference. Serves both models. |
 | `NOTICE.md` | Attribution you must show. |
 
@@ -216,7 +217,7 @@ Four things the pipeline does for its own poses and clips, which you have to do 
 - **Collarbone.** The shoulder blade's joint lies inside the chest, so that the blade glides over the ribs when it turns. The collarbone has no rotations of its own. Each entry of `drivers.follow` names a `joint` that follows another (`of`): `point` is where the two meet in the rest pose (right side; mirror x for the left). Rotate `point` with the shoulder blade about the blade's joint, then turn the collarbone by the shortest arc from its rest direction to that point.
 - **Floor contact.** Rotating `root` turns the whole figure; nothing moves it back onto the floor. Either take `rootTranslation` from a pose, or lower the figure by the smallest y of your posed vertices.
 
-`pipeline/pose.py` is the reference for all of these (about 100 lines). The poses in the metadata already contain their results, including arms that hang by gravity and rest against the body (`hang`, see Motion files), which only the pipeline computes.
+`pipeline/pose.py` is the reference for all of these (about 100 lines). The poses in the metadata already contain their results, including arms that hang by gravity and rest against the body (`hang`, see Motion files), which only the pipeline computes. A port of these rules tests itself against `human-muscle-rig.ports.json` (Testing a port), as `viewer/src/engine/port.test.ts` tests the reference runtime.
 
 **Fingers.** The figure has 76 joints. Each finger bends at three joints of its own, square to its bones: `index_01`, `index_02`, `index_03`, and likewise `middle_`, `ring_` and `little_`, each with `_r` or `_l`; the thumb has `thumb_01` to `thumb_03`. They replace the earlier row joints `fingers_01_r` and the rest, which are gone: a pose or clip that set them sets the chains below instead.
 
@@ -417,7 +418,7 @@ let frame = min(Int((elapsed * Double(clip.fps)).rounded()), clip.frames - 1)
 rig.jointTransforms = jointTransforms(of: clip, frame: frame, joints: joints, rest: restTransforms)
 ```
 
-A clip of the metadata plays from its USDZ as well (Animation); the baked frames are for clips of your own, which have no USDZ in the app, or for an app that sets every frame itself. Turning the named angles of a motion file into joint rotations in Swift is the app's to write: the rules are those of Your own poses and clips and of Equipment, with `Rig.solve`, `Holds` and `Motion.sample` (`pipeline/pose.py`; `sample` and `playClip` in `viewer/src/engine/keys.ts` in the reference runtime) as the references. A port tests itself as `viewer/src/engine/motion.test.ts` and `keys.test.ts` test the reference runtime: every pose of the examples gives the metadata's `rotations` and `rootTranslation`, and the keys of every clip its baked frames, each frame of them sampled and placed (`build/verify/motion.json` and `holds.json` of a built checkout hold the pipeline's values).
+A clip of the metadata plays from its USDZ as well (Animation); the baked frames are for clips of your own, which have no USDZ in the app, or for an app that sets every frame itself. Turning the named angles of a motion file into joint rotations in Swift is the app's to write: the rules are those of Your own poses and clips and of Equipment, with `Rig.solve`, `Holds` and `Motion.sample` (`pipeline/pose.py`; `sample` and `playClip` in `viewer/src/engine/keys.ts` in the reference runtime) as the references. A port tests itself against `human-muscle-rig.ports.json` step by step, as `viewer/src/engine/port.test.ts` tests the reference runtime (Testing a port), and as `viewer/src/engine/motion.test.ts` and `keys.test.ts` do with the examples: every pose gives the metadata's `rotations` and `rootTranslation`, and the keys of every clip its baked frames, each frame of them sampled and placed.
 
 **Your own files.** In a checkout of this repository with the model built (`pipeline all`):
 
@@ -481,6 +482,74 @@ Holds that the whole figure cannot meet by turning and moving stay unmet: the po
 In a clip, in the frame a hold begins, the legs first bend as in the hold before (in the first hold, to its own targets), and then pins are taken where the anchors are: those the hold pins, and also the heel and ball of every leg that reaches where they are held on a plane or a line. So feet held on the floor stay where they come down instead of sliding along it, and the placement moves the root after them; their soles keep the turn they have there. Heel and ball then stay to the micrometre and the sole flat to 10⁻⁴ degrees in every frame (in `squat` to 0.02 mm where the root leaves a straight knee a hair too high for its pins). A leg too short for its holds stays as near as its bounds allow, and the check "stance" reports it.
 
 **The stance (checked).** The build and `pipeline motion` judge every pose and clip frame on both models. A foot is held flat on the floor where its heel and ball are held, each on the floor or by a pin within 5 mm of it. Then heel and ball stay within 5 mm of the floor (the heel by its underside) and within 5 mm of where they were when the foot was first held so, the sole turns at most 3° off level about its length, and the knee lies at most 100 mm from the line through heel and ball towards the body's middle and 50 mm away from it. A foot that stands on the floor unheld (some part of it within 1 cm) keeps heel and ball within 5 mm of where it came down. The knees of a squat to thighs level on feet turned 30° out lie 80 mm inside the feet's lines; the knees of a squat whose knees fell together lay 179 mm inside them.
+
+## Testing a port
+
+`human-muscle-rig.ports.json` (`files.ports` of the metadata) is what a port of the pose rules to another language tests itself against without the pipeline: a motion file whose poses and clips use every rule, and the pipeline's result of each step for each of them, so that a difference names the rule it lies in. `viewer/src/engine/port.test.ts` holds the reference runtime to it within 0.01° and 0.1 mm.
+
+| Key | Content |
+|---|---|
+| `motion` | The input, a motion file in the public form (Motion files): the examples that show a rule as they are, resolved (`plank` turns on hands and feet, `chin_up_hang` hangs on a line, `wall_sit` rests a region on the face of a box, `half_kneeling_stretch` a knee by `within`, `human_flag` has `lift`, the squat's poses reach), and poses and clips made up for the rest: every rotation of every joint at an end of `easy`, by joint and as twins; chains by one angle and by one for each joint; `base`; an arm below the shoulder rhythm's start, raised, at its limits and behind the trunk; a hand held at a point; pins, which a pose shown by itself ignores, and a leg that therefore does not bend; a leg that has to bend to reach; a clip with a key passed, `lift` and a hop, one held on the floor and then pinned, one whose legs reach. No `hang`: the pipeline alone computes it. |
+| `poses` | By pose of `motion`: `angles`, the angles of every joint with twins, chains and `base` spelled out; `solved`, the local rotations of the solve, before placement; `turn`, what the placement turns the root by, on top of its rotation; `rotations` and `rootTranslation`, the result as the metadata's `poses` have it, turned and with the legs that reach bent; `setup` and `hold`, in the metadata's form. |
+| `clips` | By clip of `motion`: `fps` and `frames`; `lift` and `sampled`, each frame's height above the floor and local rotations as sampled from the keys; `holds` and `reach`, the timelines of its holds (in the metadata's form) and of the legs that reach, from its keys; `turns`, `rotations` and `rootTranslation` of each frame, placed. |
+| `surfaces` | The rule for the surface points (below): `vertices` by layer and `floorStep`, and `points`, how many points the floor rule (`floor`) and each anchor that rests on a plane with its surface take. |
+
+Rotations are `[x, y, z, w]`; a joint not listed stays at rest. Feed each step the file's value of the step before: spell out a pose of `motion` and meet `angles` (Motion files); solve `angles` and meet `solved` (Your own poses and clips); place `solved` by `hold`, or on the floor `lift` above it, bend the legs of its `reach` and meet `turn`, `rootTranslation` and `rotations` (Equipment). For a clip, sample its keys from the key poses' `solved` and `lift` and meet `lift` and `sampled`; place `sampled` by `holds` and `reach`, or on the floor by `lift`, and meet `turns`, `rootTranslation` and `rotations`.
+**Surface points.** The floor rule and an anchor that rests on a plane with its surface (a region without a point, or a point with `within`) take the lowest of a set of surface points, which the file gives by a rule on the GLB instead of listing them. In the primitive of each layer of `human-muscle-rig.glb` (`layers[].index`), take the first `surfaces.vertices[layer]` vertices (the patches' copies follow them), with their `POSITION`, `JOINTS_0` and `WEIGHTS_0`:
+
+- the floor rule: every `floorStep`-th of them, from the first;
+- an anchor: those whose weights on the joints of its `region` add up to more than 0.5, and with `within`, of those the ones nearer than `within` metres to its point at rest (`position` of its joint plus `offset`).
+
+Their numbers are `surfaces.points`. In a pose of your own, take the same points.
+
+**In Swift**, these types read the file with a plain `JSONDecoder` (`MotionFile`, `HoldTarget` and `TimedHold` are those of Motion files). The RealityKit check decodes it with them on every build and holds the joints, rotations, anchors and frames it names to the metadata.
+
+```swift
+/// Reference data for ports of the pose rules (`files.ports` of the metadata): a motion file and what the pipeline
+/// makes of it, step by step.
+struct PortsFile: Codable {
+    var motion: MotionFile         // the input: poses and clips that use every rule
+    var surfaces: PortSurfaces
+    var poses: [String: PortPose]  // by pose of `motion`
+    var clips: [String: PortClip]  // by clip of `motion`
+}
+
+struct PortSurfaces: Codable {
+    var vertices: [String: Int]  // by layer: its first vertices in the GLB, those before the patches' copies
+    var floorStep: Int           // the floor rule takes every floorStep-th of them, from the first
+    var points: [String: Int]    // how many points the floor rule ("floor") and each anchor resting with a surface take
+}
+
+struct PortPose: Codable {
+    var angles: [String: [String: Double]]  // by joint: twins, chains and base spelled out
+    var solved: [String: [Float]]           // local rotations after the solve; a joint not listed stays at rest
+    var turn: [Float]                       // the placement's turn, on top of the root's rotation
+    var rotations: [String: [Float]]        // the result, as `poses` of the metadata: turned, the legs that reach bent
+    var rootTranslation: [Float]
+    var setup: String?
+    var hold: [String: HoldTarget]?         // as in the metadata
+}
+
+struct PortClip: Codable {
+    var fps: Int
+    var frames: Int
+    var lift: [Double]                  // metres above the floor, of each frame (lift and hop)
+    var sampled: [String: [[Float]]]    // by joint, each frame as sampled from the keys
+    var setup: String?
+    var holds: [TimedHold]?
+    var reach: [TimedReach]?
+    var turns: [[Float]]                // of each frame
+    var rotations: [String: [[Float]]]  // by joint, each frame placed
+    var rootTranslation: [[Float]]      // of each frame
+}
+
+struct TimedReach: Codable {
+    var time: Double
+    var reach: [String]  // thigh joints of the legs that reach, from `time` on
+}
+
+let ports = try JSONDecoder().decode(PortsFile.self, from: Data(contentsOf: folder.appending(path: meta.files.ports)))
+```
 
 ## Roles: activated and stretched
 

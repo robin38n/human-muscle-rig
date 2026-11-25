@@ -210,12 +210,57 @@ export interface MotionFile {
   setups?: Record<string, { props: PropSpec[] }>;
 }
 
+/** A pose of the reference data for ports: each step of the pipeline's way from its angles to its place. */
+export interface PortPose {
+  /** The angles of every joint, twins, chains and `base` spelled out. */
+  angles: Record<string, Record<string, number>>;
+  /** Local rotations after the solve, before placement; a joint not listed stays at rest. */
+  solved: Record<string, Quat>;
+  /** The turn the placement puts on top of the root's rotation. */
+  turn: Quat;
+  /** The result, as `Meta.poses` has it: with the turn and the legs that reach. */
+  rotations: Record<string, Quat>;
+  rootTranslation: Vec3;
+  setup?: string;
+  hold?: Hold;
+}
+
+/** A clip of the reference data for ports: its frames sampled from the keys, and placed. */
+export interface PortClip {
+  fps: number;
+  frames: number;
+  /** Metres above the floor of each frame without holds (`lift`, `hop`). */
+  lift: number[];
+  /** Local rotations of each frame as sampled, by joint; a joint not listed stays at rest. */
+  sampled: Record<string, Quat[]>;
+  setup?: string;
+  holds?: { time: number; hold: Hold }[];
+  /** The legs that reach, by thigh joint, each from `time` until the next. */
+  reach?: { time: number; reach: string[] }[];
+  turns: Quat[];
+  /** Local rotations of each frame placed: with its turn and the legs that reach. */
+  rotations: Record<string, Quat[]>;
+  rootTranslation: Vec3[];
+}
+
+/**
+ * Reference data for ports of the pose rules (`Meta.files.ports`): a motion file and what the pipeline makes of
+ * it. `surfaces` gives the rule for the surface points of the floor rule and of the holds on a plane: in each
+ * layer of the GLB its first `vertices`, of those every `floorStep`-th for the floor; `points` counts them.
+ */
+export interface PortsFile {
+  motion: MotionFile;
+  surfaces: { vertices: Record<string, number>; floorStep: number; points: Record<string, number> };
+  poses: Record<string, PortPose>;
+  clips: Record<string, PortClip>;
+}
+
 export interface Meta {
   name: string;
   version: string;
   attribution: string;
-  /** `motion`: the examples as a motion file. */
-  files: { glb: string; glbMeshopt: string; motion?: string };
+  /** `motion`: the examples as a motion file; `ports`: reference data for ports of the pose rules. */
+  files: { glb: string; glbMeshopt: string; motion?: string; ports?: string };
   palette: Palette;
   layers: Layer[];
   variants?: { lite?: LiteVariant };
@@ -223,6 +268,8 @@ export interface Meta {
   structures: Structure[];
   groups: Group[];
   joints: Joint[];
+  /** Runs of joints that one entry of a pose sets, bottom to top. */
+  chains?: Record<string, string[]>;
   drivers?: Drivers;
   clips: Clip[];
   poses: Record<string, Pose>;

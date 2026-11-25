@@ -108,6 +108,16 @@ def test_the_examples_as_motion_data_are_named_in_files():
         metadata.validate(data)
 
 
+def test_the_reference_data_for_ports_is_named_in_files():
+    assert build.info()["files"]["ports"] == "human-muscle-rig.ports.json"  # a name of its own in a flat app bundle
+    data = stub()
+    data["files"]["ports"] = "stub.ports.json"
+    metadata.validate(data)
+    data["files"]["ports"] = 1
+    with pytest.raises(Exception, match="is not of type 'string'"):
+        metadata.validate(data)
+
+
 def test_the_lighter_files_sit_beside_the_full_ones():
     assert metadata.lite_files("human-muscle-rig") == {
         "glb": "human-muscle-rig.lite.glb",

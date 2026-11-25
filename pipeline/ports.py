@@ -1,0 +1,222 @@
+"""Reference data for ports of the pose rules (dist/human-muscle-rig.ports.json, DESIGN §18).
+
+A motion file in the public form whose poses and clips use every rule of posing at least once, and what the pipeline
+makes of it step by step: the angles each pose spells out (twins, chains, `base`), the local rotations of the solve,
+the turn and root translation of the placement, the rotations with the legs that reach, and for a clip the frames
+sampled from its keys before and after placement. A port of `Rig.solve`, `Holds` and `Motion.sample` meets these
+values without the pipeline, step by step, so that a difference names the rule it lies in. The surface points that
+the floor rule and the holds on a plane rest with are a rule on the GLB's vertices (`surfaces`), not a list.
+"""
+
+import numpy as np
+
+from . import anchors, examples, fixtures, limits, pose, props
+
+# examples that show a rule as they are
+EXAMPLES = (
+    "plank",  # palms and balls on the floor: the root turned on hands and feet
+    "chin_up_hang",  # hands on a line, the bar
+    "wall_sit",  # a region (`back`) on the face of a box, heels by `within` on the floor
+    "half_kneeling_stretch",  # the knee by `within` and the region `toes` on the floor
+    "human_flag",  # `lift`
+    "squat_stand",  # legs that reach
+    "squat_bottom",
+)
+PINS = {"flat_palm": {"pin": True}, "ball": {"pin": True}}
+FLOOR_STEP = 3  # the floor rule takes every third vertex of each layer (pose.floor_offset)
+DIGITS = 6  # decimals of angles, rotations and translations, as in the metadata
+
+
+def cases(motion):
+    """The motion file of the reference data, in the public form: the poses of EXAMPLES as the release has them, and
+    poses and clips made up for the rules those leave out, with angles taken from the limits and the shoulder rhythm
+    where a rule turns on them."""
+    sk = motion.skeleton
+    ranges = limits.load(sk)
+    rhythm = sk.config["drivers"]["shoulder_rhythm"]
+    arm = ranges[rhythm["arm"] + "_r"]
+    data = examples.examples(motion, poses=EXAMPLES, clips=())
+
+    def easy(end, twins):
+        """Every rotation at one end of its `easy` range (the root, which has none, turned), paired joints as twins."""
+        out = {"root": {name: (1 if end else -1) * degrees for name, degrees in zip(sk.axes["root"], (15, 10, 30))}}
+        for joint in sk.names:
+            angles = {name: r["easy"][end] for name, r in ranges.get(joint, {}).items() if r["easy"][end]}
+            side, base = joint[-2:], joint[:-2]
+            if not angles or (twins and side == "_l" and ranges.get(base + "_r") == ranges[joint]):
+                continue
+            out[base if twins and side == "_r" and ranges.get(base + "_l") == ranges[joint] else joint] = angles
+        return {"angles": out}
+
+    data["poses"].update(
+        {
+            "easy_low": easy(0, twins=False),
+            "easy_high": easy(1, twins=True),
+            # each joint of a chain once by one angle, once by a list; a joint and twins given twice add up
+            "chains": {
+                "angles": {
+                    "spine": {"flexion": 4},
+                    "spine_03": {"flexion": 2},
+                    "neck": {"rotation": 10},
+                    "fingers_01": {"flexion": 30},
+                    "thigh": {"flexion": 20},
+                    "thigh_r": {"flexion": 10},
+                },
+                "chains": {
+                    "spine": {"side_bend": [k + 1 for k in range(len(sk.chains["spine"]))]},
+                    "fingers_02": {"flexion": [10 * (k + 1) for k in range(len(sk.chains["fingers_02"]))]},
+                },
+                "lift": 0.1,
+            },
+            # a name replaces all the base gives it (spine, thigh), others stay (spine_03, thigh_r), so does `lift`
+            "based": {
+                "base": "chains",
+                "angles": {"spine": {"rotation": 3}, "thigh": {"abduction": 15}, "forearm": {"flexion": 30}},
+            },
+            # the shoulder rhythm and the collarbone: an arm below the rhythm's start, raised, at its limits, behind
+            "shoulder_low": {
+                "angles": {"upper_arm_r": {"flexion": round(rhythm["from"] * 2 / 3)}, "upper_arm_l": {"abduction": 90}}
+            },
+            "shoulder_high": {
+                "angles": {
+                    "upper_arm_r": {"flexion": arm["flexion"]["limit"][1]},
+                    "upper_arm_l": {"abduction": arm["abduction"]["limit"][1], "rotation": arm["rotation"]["easy"][0]},
+                }
+            },
+            "shoulder_back": {
+                "angles": {
+                    "upper_arm_r": {"flexion": arm["flexion"]["limit"][0]},
+                    "upper_arm_l": {"abduction": 90, "horizontal": arm["horizontal"]["easy"][0]},
+                }
+            },
+            "point_hang": {
+                "base": "chin_up_hang",
+                "hold": {"palm_r": {"prop": "bar", "at": -0.1}, "palm_l": {"prop": "bar"}},
+            },
+            # shown by itself a pose ignores its pins, and bends no leg whose heel or ball only a pin holds
+            "pinned_plank": {"base": "plank", "hold": {"flat_palm": {"prop": "floor"}, "ball": {"pin": True}}},
+            "half_reach": {"base": "squat_bottom", "hold": {"heel": {"prop": "floor"}, "ball": {"pin": True}}},
+            # a leg that reaches and has to bend: the right foot turned off the floor (its name replaces the base's)
+            "reached": {"base": "squat_bottom", "angles": {"foot_r": {"dorsiflexion": 20}}},
+            "plank_bent": {"base": "plank", "angles": {"forearm": {"flexion": 20}}},
+        }
+    )
+    data["clips"] = {
+        # eased between keys that stop, a key passed, `lift` between keys and a hop
+        "pass_and_hop": {
+            "keys": [
+                {"time": 0.0, "pose": "shoulder_low"},
+                {"time": 0.2, "pose": "shoulder_high", "pass": True},
+                {"time": 0.4, "pose": "shoulder_back"},
+                {"time": 0.6, "pose": "based", "hop": 0.1},
+            ]
+        },
+        # held on the floor, then pinned where hands and feet are: the bent elbows turn the figure about its root
+        "pinned": {
+            "keys": [
+                {"time": 0.0, "pose": "plank"},
+                {"time": 0.1, "pose": "plank", "hold": PINS},
+                {"time": 0.5, "pose": "plank_bent", "hold": PINS},
+            ]
+        },
+        "legs_reach": {"keys": [{"time": 0.0, "pose": "squat_stand"}, {"time": 0.5, "pose": "squat_bottom"}]},
+    }
+    pose.check(data, "ports")
+    return data
+
+
+def _round(values):
+    return (np.round(np.asarray(values, float), DIGITS) + 0.0).tolist()  # + 0.0: no -0.0
+
+
+def _tidy(value):
+    value = round(float(value), DIGITS) + 0.0
+    return int(value) if value.is_integer() else value
+
+
+def _rotations(skeleton, q):
+    """Rotations of a pose in the metadata's form: every joint that leaves the rest pose, by name."""
+    return {skeleton.names[j]: _round(q[j]) for j in range(len(q)) if abs(q[j][3]) < 1 - 1e-9}
+
+
+def _frames(skeleton, q):
+    """Rotations of a clip's frames as baked.json has them: every joint that leaves the rest pose in some frame."""
+    return {name: _round(q[:, j]) for j, name in enumerate(skeleton.names) if (np.abs(q[:, j, 3]) < 1 - 1e-9).any()}
+
+
+def _motion(skeleton, data):
+    """A pose.Motion of the motion file `data` (public form) alone, read as `pose.load` reads a file; nothing hangs."""
+    short = pose.short_form(data)
+    motion = pose.Motion(skeleton, path=[], anchors=anchors.load(skeleton))
+    motion.poses = {name: pose.based(short["poses"], name) for name in short["poses"]}
+    motion.clips = short["clips"]
+    motion.setups = props.load(short["setups"])
+    return motion
+
+
+def _resting(motion, holds):
+    """Anchors of these holds (the metadata's form) that rest on a plane with their surface."""
+    return {
+        name
+        for hold in holds
+        for name, entry in hold.items()
+        if entry["kind"] == "plane" and (motion.anchors[name].joint is None or motion.anchors[name].within)
+    }
+
+
+def reference(m, data):
+    """The reference data of the motion file `data` (public form) on the rigged model `m`: `data` and what the
+    pipeline makes of each of its poses and clips, from `data` alone."""
+    sk = m.skeleton
+    motion = _motion(sk, data)
+    resting, poses, clips = set(), {}, {}
+    for name, spec in motion.poses.items():
+        q, _ = motion.local(name)
+        placed, root = anchors.place_pose(m, motion, name)
+        setup, hold = anchors.pose_hold(motion, name)
+        resting |= _resting(motion, [hold or {}])
+        angles = motion.angles(spec, f"pose {name}")
+        poses[name] = {
+            "angles": {
+                joint: {
+                    rotation: _tidy(angles[joint][rotation]) for rotation in sk.axes[joint] if rotation in angles[joint]
+                }
+                for joint in sk.names
+                if joint in angles
+            },
+            "solved": _rotations(sk, q),
+            "turn": _round(fixtures._turns(placed[None], q[None])[0]),
+            "rotations": _rotations(sk, placed),
+            "rootTranslation": _round(root),
+            **({"setup": setup} if setup else {}),
+            **({"hold": hold} if hold else {}),
+        }
+    for name in motion.clips:
+        times, q, lift = motion.sample(name)
+        setup, holds = anchors.clip_holds(motion, name)
+        reach = [
+            {"time": r["time"], "reach": [sk.names[j] for j in r["reach"]]} for r in anchors.clip_reach(motion, name)
+        ]
+        placed, root = anchors.place_clip(m, motion, name, q, lift)
+        resting |= _resting(motion, [entry["hold"] for entry in holds])
+        clips[name] = {
+            "fps": pose.FPS,
+            "frames": len(times),
+            "lift": _round(lift),
+            "sampled": _frames(sk, q),
+            **({"setup": setup} if setup else {}),
+            **({"holds": holds} if holds else {}),
+            **({"reach": reach} if reach else {}),
+            "turns": _round(fixtures._turns(placed, q)),
+            "rotations": _frames(sk, placed),
+            "rootTranslation": _round(root),
+        }
+    surface = {name: fixtures._surface(sk, m.layers, motion.anchors[name]) for name in sorted(resting)}
+    points = {fixtures.FLOOR: sum(len(range(0, len(layer.V), FLOOR_STEP)) for layer in m.layers.values())}
+    points.update({name: len(s["weights"]) // 4 for name, s in surface.items()})
+    surfaces = {"vertices": {name: len(layer.V) for name, layer in m.layers.items()}, "floorStep": FLOOR_STEP}
+    return {"motion": data, "surfaces": {**surfaces, "points": points}, "poses": poses, "clips": clips}
+
+
+def write(path, m, motion):
+    path.write_text(examples.dumps(reference(m, cases(motion))), encoding="utf-8")

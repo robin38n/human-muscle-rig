@@ -69,6 +69,10 @@ struct LiteShots: Decodable { let lite: [Shots.Shot]? }
         }
         checks.append(checker.motionFiles(motion))
         checks.append(try checker.motionPlayback(motion))
+        let ports = Result {
+            try PortsInput(folder: URL(fileURLWithPath: metadataPath).deletingLastPathComponent(), metadataPath: metadataPath)
+        }
+        checks.append(checker.portsFile(ports))
 
         let originals = model.materials
         var shotInfos: [Report.ShotInfo] = []

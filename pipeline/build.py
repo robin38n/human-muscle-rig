@@ -8,7 +8,21 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import anchors, examples, export_glb, export_usd, fixtures, lite, metadata, model, patches, pose, props, stretch
+from . import (
+    anchors,
+    examples,
+    export_glb,
+    export_usd,
+    fixtures,
+    lite,
+    metadata,
+    model,
+    patches,
+    ports,
+    pose,
+    props,
+    stretch,
+)
 from .paths import DIST, RIG, ROOT
 
 NAME = "human-muscle-rig"
@@ -34,6 +48,7 @@ def info():
             "palette": "palette.png",
             "notice": "NOTICE.md",
             "motion": f"{NAME}.motion.json",
+            "ports": f"{NAME}.ports.json",
         },
     }
 
@@ -165,6 +180,7 @@ def run(log=print):
     metadata.write(DIST / f"{NAME}.json", data)
     pose.load(RIG / "motion", strict=True)  # the repo's own motion files are in the public format too
     examples.write(DIST / meta["files"]["motion"], motion)
+    ports.write(DIST / meta["files"]["ports"], m, motion)
     shutil.copy(ROOT / "NOTICE.md", DIST / "NOTICE.md")
     names = sorted(str(p.relative_to(DIST)) for p in DIST.rglob("*") if p.is_file() and p.name != "SHA256SUMS")
     sums = [f"{hashlib.sha256((DIST / n).read_bytes()).hexdigest()}  {n}" for n in names]
