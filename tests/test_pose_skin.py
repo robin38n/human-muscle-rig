@@ -332,6 +332,20 @@ def test_along_hands_a_structure_from_the_parent_to_the_joint_by_its_place_along
     assert np.allclose(skin.along(points[::-1], sk, 1, 0.2, 0.6), W[::-1])  # t follows the bone, not the order
 
 
+def test_outward_hands_a_structure_to_the_joint_by_its_distance_from_it():
+    sk = eased_skeleton(1)  # trunk, limb at y = 1, limb_ease1, tip at y = 2
+    r = np.array([0.1, 0.2, 0.3, 0.4, 0.5])
+    points = np.stack([r, np.ones(5), np.zeros(5)], axis=1)  # beside the joint: t = 0, 0.25, 0.5, 0.75, 1
+    # what the field gave: shared out, all on the joint's side, all on the parent, mixed, and the parent alone
+    W = np.array([[0.5, 0.3, 0, 0.2], [0, 0.6, 0, 0.4], [1, 0, 0, 0], [0.2, 0.8, 0, 0], [1, 0, 0, 0]])
+    handed = skin.outward(W, points, sk, 1, 0.0, 0.5)
+    assert np.allclose(handed.sum(axis=1), 1)
+    assert np.allclose(handed[:, [1, 3]].sum(axis=1), [0, 0.5, 1, 1, 1])  # none at the nearest point, all from 0.5
+    assert np.allclose(handed[1], [0.5, 0.3, 0, 0.2])  # the joint's side keeps its proportions, the trunk the rest
+    assert np.allclose(handed[2], [0, 1, 0, 0])  # nothing hung on the joint there: the joint takes it
+    assert np.allclose(skin.outward(W[::-1], points[::-1], sk, 1, 0.0, 0.5), handed[::-1])  # by distance, not order
+
+
 def test_in_between_joints_take_equal_shares_of_the_rotation(tmp_path):
     sk = eased_skeleton(2)
     q, _ = motion(tmp_path, sk, "{bent: {limb: {flexion: 90}}}").local("bent")

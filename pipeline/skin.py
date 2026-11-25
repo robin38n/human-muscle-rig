@@ -487,6 +487,37 @@ def along(points, skeleton, joint, start, end):
     return W
 
 
+def outward(W, points, skeleton, joint, start, end):
+    """Hand weights from a joint's parent side to the joint by a point's distance from the joint.
+
+    t runs from 0 at the structure's point nearest the joint to 1 at its farthest. The joint and everything hanging on
+    it take nothing up to `start` and all from `end`, evenly between; the other joints share the rest as the field gave
+    it. A turn about the joint moves every point square to its distance from the joint, so tissue handed over outward
+    is sheared and keeps its volume. Handed over along the path of a deep bend, as in front of the hip, it is driven
+    into itself.
+    """
+    W = np.array(W, dtype=np.float64)
+    children = {}
+    for j, p in enumerate(skeleton.parents):
+        children.setdefault(p, []).append(j)
+    below, queue = [], [joint]
+    for j in queue:
+        below.append(j)
+        queue += children.get(j, [])
+    r = np.linalg.norm(np.asarray(points, np.float64) - skeleton.positions[joint], axis=1)
+    t = (r - r.min()) / max(r.max() - r.min(), 1e-12)
+    share = np.clip((t - start) / (end - start), 0.0, 1.0)
+    below = np.array(below)
+    rest = np.setdiff1d(np.arange(W.shape[1]), below)
+    for columns, own, fallback in ((below, share, joint), (rest, 1 - share, skeleton.parents[joint])):
+        part = W[:, columns]
+        total = part.sum(axis=1, keepdims=True)
+        part = np.divide(part, total, out=np.zeros_like(part), where=total > 1e-9)
+        part[total[:, 0] <= 1e-9] = columns == fallback  # none there: the joint, or its parent, takes it all
+        W[:, columns] = own[:, None] * part
+    return W
+
+
 def ease(W, skeleton, joints=None):
     """Hand weights from a joint's parent side to the joint through its in-between joints.
 

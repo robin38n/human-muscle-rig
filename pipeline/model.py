@@ -140,6 +140,12 @@ def _assemble(log):
     holding = set(skeleton.config["binding"].get("hold", ()))  # bones that hold the tissue lying on them
     if unknown := holding - {s.id for s in structures if s.layer == "bones"}:
         raise ValueError(f"binding.hold names no bone: {sorted(unknown)}")
+    outward = {  # structures handed to a joint by their distance from it (the meshes are right sides)
+        sid: (skeleton.index(skeleton.joints(spec["joint"])[0]), spec["span"])
+        for sid, spec in skeleton.config["binding"].get("outward", {}).items()
+    }
+    if unknown := set(outward) - {s.id for s in structures if s.layer != "bones" and not s.along}:
+        raise ValueError(f"binding.outward names no soft structure handed over by the field: {sorted(unknown)}")
     for s in structures:
         for key, V, F in meshes.get(s.id, ()):
             if s.layer == "bones":
@@ -152,6 +158,8 @@ def _assemble(log):
             W = field_.sample(V, skeleton.mirror, limb)
             if s.joints:
                 W = skin.restrict(W, allowed(s), V)
+            if s.id in outward:
+                W = skin.outward(W, V, skeleton, outward[s.id][0], *outward[s.id][1])
             staged = skin.ease(skin.twist(W, V, skeleton), skeleton, others)
             soft.append((V, F, staged, limb, field_.joined(V), s.paired))
             keys.append((s.id, key))

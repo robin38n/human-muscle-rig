@@ -290,8 +290,16 @@ binding:
   # bones that hold the tissue lying on them: within 2 mm of the bone it takes the bone's weights and keeps
   # them while the weights are evened out, fading out to 6 mm, unless another bone is nearer. Evened out
   # like the rest, the tendons round the head of the humerus kept only part of its weights, and with the arm
-  # raised the head came through them.
-  hold: [humerus]
+  # raised the head came through them; with the hip bent the hip bone came through rectus femoris and the
+  # deep rotators.
+  hold: [humerus, hip_bone]
+  # soft structures handed from a joint's parent to the joint by their distance from the joint instead of the
+  # field: the joint's share grows evenly from 0 to 1 over `span`, as fractions of the way from the structure's
+  # point nearest the joint to its farthest. A turn about the joint moves tissue square to that distance, so it
+  # shears instead of folding. Pectineus lies in front of the hip, where a deep bend moves its tissue along the
+  # field's hand-over: it kept 0.19 of its volume at flexion 120 with rotation 40, though its length hardly changes.
+  outward:
+    pectineus: {joint: thigh, span: [0, 0.9]}
 
 # Movements the pose sampler adds by itself.
 drivers:
