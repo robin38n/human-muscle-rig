@@ -112,13 +112,14 @@ def on_feet(entries):
     )
 
 
-def judge(m, named, poses, clips, shown):
+def judge(m, named, poses, clips, shown, keys=frozenset()):
     """How far inside the support the centre of mass lies in every pose and clip frame that stands on the feet alone.
 
     m: the model whose skeleton and anchors place the figure; poses: [(where, q, root, setup name, hold)] and clips:
     [(name, rotations, root, holds, setup, loops)] as verify.check_anchors takes them; shown: the model whose surface
-    is the sole. Returns (inside, where, counts): the least distance (metres) and its frame, and how many frames were
-    judged and how many left out, by reason.
+    is the sole; keys: the poses (by where) that are keys of clips, of which one without a hold of its own is judged in
+    its clips' frames, where their holds place it, and not alone. Returns (inside, where, counts): the least distance
+    (metres) and its frame, and how many frames were judged and how many left out, by reason.
     """
     mass, support = Mass(m.skeleton), Support(shown, m.skeleton)
     least, where_least = np.inf, ""
@@ -128,6 +129,7 @@ def judge(m, named, poses, clips, shown):
             "in the air",
             "held by more than the feet",
             "another part of the body on the floor",
+            "keys of clips without a hold of their own",
         ),
         0,
     )
@@ -150,6 +152,9 @@ def judge(m, named, poses, clips, shown):
                 least, where_least = d, where
 
     for where, q, root, _, hold in poses:
+        if where in keys and not hold:  # alone, the floor rule sets it down anyhow: push_up_top stood on its toes
+            counts["keys of clips without a hold of their own"] += 1
+            continue
         hold = {a: h for a, h in (hold or {}).items() if h["kind"] != anchors.PIN}
         targets = anchors.held(hold, named)
         one(where, q, root, {a.name: (t, hold[a.name].get("prop")) for a, t in targets.items()})
@@ -160,11 +165,16 @@ def judge(m, named, poses, clips, shown):
     return least, where_least, counts
 
 
-def check(m, named, setups, poses, clips, shown):
+def keyed(motion, clips):
+    """The poses that the clips (names) of motion take as keys, by where: "pose <name>"."""
+    return {f"pose {key[1]}" for name in clips for key in motion.clips[name]["keys"]}
+
+
+def check(m, named, setups, poses, clips, shown, keys=frozenset()):
     """(ok, detail): in every pose and frame on the feet alone the centre of mass lies inside the support of the feet
     by MARGIN. Frames in the air, held by anything but the feet or touching the floor with another part are not
     judged."""
-    least, where, counts = judge(m, named, poses, clips, shown)
+    least, where, counts = judge(m, named, poses, clips, shown, keys)
     left = ", ".join(f"{n} {k}" for k, n in counts.items() if k != "judged" and n)
     detail = f"{counts['judged']} poses and frames judged" + (f"; not judged: {left}" if left else "")
     if counts["judged"]:

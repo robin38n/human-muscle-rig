@@ -233,3 +233,24 @@ def test_a_pose_leaning_far_back_on_its_feet_held_or_not_fails_and_an_upright_on
     assert counts["judged"] == 1 and least < -0.03 and where == "pose leaning_free"
     least, _, counts = balance_of(m, light, squats / "upright.yaml")  # the rest pose's flat soles tilt it back a little
     assert counts["judged"] == 1 and balance.MARGIN <= least < 0.02
+
+
+@pickled
+def test_a_key_of_a_clip_without_a_hold_of_its_own_is_judged_in_its_clip_so_the_examples_file_passes_the_command(
+    models,
+):
+    m, light = models
+    path = DIST / "human-muscle-rig.motion.json"
+    own = pose.load(path, strict=True)
+    every = pose.Motion(m.skeleton, [RIG / "motion", path], body=pose.Body(m), anchors=anchors.load(m.skeleton))
+    motion = every.only(own["poses"], own["clips"])
+    poses = [(f"pose {n}", *anchors.place_pose(m, motion, n), *anchors.pose_hold(motion, n)) for n in own["poses"]]
+    top = [p for p in poses if p[0] == "pose push_up_top"]  # a key of push_up, held there by its pins
+    least, _, counts = balance.judge(m, motion.anchors, top, [], light)
+    assert counts["judged"] == 1 and least < balance.MARGIN  # alone, set down by the floor rule: on its toes
+    keys = balance.keyed(motion, own["clips"])
+    assert "pose push_up_top" in keys and "pose plank" in keys
+    least, where, counts = balance.judge(m, motion.anchors, poses, [], light, keys)
+    assert least > balance.MARGIN, where
+    assert counts["keys of clips without a hold of their own"] > 0  # push_up_top, jack_out, side_bend_left, …
+    assert counts["judged"] >= 10  # rest, stand, t_pose, the overhead poses, the squat poses, deep_lunge, …

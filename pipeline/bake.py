@@ -193,7 +193,12 @@ def run(path, out=None, blender=False, log=print):
         ("limbs out of the trunk", lambda: verify.check_limbs(rigged, clips, motion)),
         ("anchors and props", lambda: verify.check_anchors(rigged, motion.anchors, motion.setups, *held)),
         ("stance", lambda: check_stance(rigged, motion, placed, clips)),
-        ("balance", lambda: balance.check(rigged, motion.anchors, motion.setups, *held, light)),
+        (
+            "balance",
+            lambda: balance.check(
+                rigged, motion.anchors, motion.setups, *held, light, balance.keyed(motion, own["clips"])
+            ),
+        ),
         ("see-through", lambda: see_through("full")),
         ("deformation, lite", lambda: verify.check_deformation(light, clips, motion, verify.LITE_LIMITS)),
         ("anchors and props, lite", lambda: verify.check_anchors(rigged, motion.anchors, motion.setups, *held, light)),
