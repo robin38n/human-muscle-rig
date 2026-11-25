@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { FLOOR, type Held, type Skin, Holds, turned } from "./holds";
+import { sample } from "./keys";
 import type { Hold, HoldSpec, HoldTarget, Meta, PortsFile, PoseSpec, PropSpec, Quat, TargetSpec, Vec3 } from "./meta";
 import { type Angles, Rig, fromRotations } from "./rig";
 
@@ -259,6 +260,25 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
         );
         expect(clip.lift[Math.round(f)], where).toBeCloseTo(based(key.pose, written).lift ?? 0, 6);
       }
+    }
+  });
+
+  it("samples every frame of every clip from its keys and their poses' solved rotations", () => {
+    for (const [name, clip] of Object.entries(clips)) {
+      const keys = motion.clips![name].keys;
+      const keyPoses = Object.fromEntries(
+        keys.map((key) => [
+          key.pose,
+          { rotations: rotations(poses[key.pose].solved), lift: based(key.pose, written).lift ?? 0 },
+        ]),
+      );
+      const sampled = sample(keys, keyPoses, clip.fps, `clip ${name}`);
+      expect(sampled.rotations.length, name).toBe(clip.frames);
+      sampled.rotations.forEach((q, f) => {
+        const where = `${name} frame ${f}`;
+        expect(worst(q, frame(clip.sampled, f)), where).toBeLessThan(DEGREES);
+        expect(sampled.lift[f], where).toBeCloseTo(clip.lift[f], 6);
+      });
     }
   });
 
