@@ -1314,46 +1314,56 @@ def _stretch_ratios(qs):
     return np.array([[stretch.length(sk, p, q) / r for p, r in zip(paths.values(), rest)] for q in qs])
 
 
-def stretch_ratios(skeleton, paths, series, log=print):
+def stretch_ratios(skeleton, paths, series, log=print, store=True):
     """{name: ratios (n, structures)} of every series {name: local rotations (n, J, 4)}, in the order of `paths`.
-    Reused from build/verify/ while paths, rotations and the stretch code are unchanged."""
+    Reused from build/verify/ while paths, rotations and the stretch code are unchanged; `store` False neither
+    reads nor writes it (the build's series are not those of a motion file)."""
     names = list(series)
     Q = np.concatenate([series[name] for name in names])
     described = stretch.describe(skeleton, paths)
     key = cache.key(*cache.sources("stretch"), described, skeleton.positions, skeleton.parents, names, Q)
     stored, stamp = BUILD / "verify" / "stretch-ratios.npy", BUILD / "verify" / "stretch-ratios.key"
-    if cache.valid(stamp, key, stored):
+    if store and cache.valid(stamp, key, stored):
         R = np.load(stored)
     else:
         chunks = [Q[i : i + 24] for i in range(0, len(Q), 24)]
         R = np.concatenate(list(parallel.imap(_stretch_ratios, chunks, _stretch_setup, (skeleton, paths))))
-        stored.parent.mkdir(parents=True, exist_ok=True)
-        np.save(stored, R)
-        stamp.write_text(key)
-        log(f"stretch measured in {len(Q)} poses, clip frames and sweep steps")
+        if store:
+            stored.parent.mkdir(parents=True, exist_ok=True)
+            np.save(stored, R)
+            stamp.write_text(key)
+            log(f"stretch measured in {len(Q)} poses, clip frames and sweep steps")
     ends = np.cumsum([len(series[name]) for name in names])
     return dict(zip(names, np.split(R, ends[:-1])))
 
 
-def check_stretch(m, clips, motion, log=print):
+def check_stretch(m, clips, motion, log=print, paths=None, poses=None):
     """The stretch of the paths the metadata lists (§11), judged without anatomy per pose, in every authored pose and
     clip frame and along every range sweep, from rest to its end in SWEEP_STEPS:
     - bounds: every ratio within STRETCH_BOUNDS;
     - jumps: none between neighbouring clip frames or sweep steps;
     - symmetry: a pose and its mirror image give mirrored ratios, to 1e-5 (the metadata rounds the paths to 1e-6);
     - neutral: rest gives 1 and NEUTRAL stretch nothing.
+    For a motion file (`pipeline motion`) give `paths` ({id: [Point]}, as stretch.listed reads them from the metadata)
+    and `poses`, the names of its poses: then only those poses, their mirror images and `clips` are judged, by the
+    bounds, the jumps and the symmetry; the sweeps and the neutral poses are the model's, and the build judges them.
     """
     sk = m.skeleton
-    paths = stretch.listed(sk, _metadata()["structures"])
+    own = poses is not None
+    if paths is None:
+        paths = stretch.listed(sk, _metadata()["structures"])
+    poses = list(poses if own else motion.poses)
     ids = list(paths)
     rest = [stretch.length(sk, p) for p in paths.values()]
     identity = np.tile(pose.IDENTITY, (len(sk.names), 1))
     steps = np.linspace(0.0, 1.0, SWEEP_STEPS + 1)[:, None, None]
-    series = {f"pose {name}": motion.local(name)[0][None] for name in motion.poses}
-    series |= {f"mirrored {name}": mirrored(sk, motion.local(name)[0])[None] for name in motion.poses}
+    series = {f"pose {name}": motion.local(name)[0][None] for name in poses}
+    series |= {f"mirrored {name}": mirrored(sk, motion.local(name)[0])[None] for name in poses}
     series |= {clip["name"]: clip["rotations"] for clip in clips}
-    sweeps = {f"sweep {name}": pose.slerp(identity, q, steps) for name, q in rays.sweeps(motion).items()}
-    R = stretch_ratios(sk, paths, series | sweeps, log)
+    sweeps = {}
+    if not own:
+        sweeps = {f"sweep {name}": pose.slerp(identity, q, steps) for name, q in rays.sweeps(motion).items()}
+    R = stretch_ratios(sk, paths, series | sweeps, log, store=not own)
     problems = []
     # bounds
     low, high = (1.0, ""), (1.0, "")
@@ -1385,25 +1395,30 @@ def check_stretch(m, clips, motion, log=print):
     paired = [s for s, o in enumerate(order) if o is not None]
     twins = [order[s] for s in paired]
     worst = max(float(np.abs(R[f"mirrored {name}"][0][twins] - R[f"pose {name}"][0][paired]).max(initial=0.0))
-                for name in motion.poses)  # fmt: skip
+                for name in poses)  # fmt: skip
     if worst > 1e-5:
         problems.append(f"a pose and its mirror image differ by {worst:.1e}")
     # neutral
-    if np.abs(R["pose rest"] - 1).max() > 1e-9:
-        problems.append("rest does not give 1")
-    for name in NEUTRAL:
-        over = [ids[s] for s in np.flatnonzero(R[f"pose {name}"][0] >= stretch.STRETCHED)]
-        problems += [f"pose {name} stretches {', '.join(over)}"] if over else []
-    neutral = max(float(R[f"pose {name}"].max()) for name in NEUTRAL)
+    if not own:
+        if np.abs(R["pose rest"] - 1).max() > 1e-9:
+            problems.append("rest does not give 1")
+        for name in NEUTRAL:
+            over = [ids[s] for s in np.flatnonzero(R[f"pose {name}"][0] >= stretch.STRETCHED)]
+            problems += [f"pose {name} stretches {', '.join(over)}"] if over else []
+        neutral = max(float(R[f"pose {name}"].max()) for name in NEUTRAL)
 
-    counts = {"pose": len(motion.poses), "clip frame": sum(len(c["rotations"]) for c in clips),
-              "sweep step": len(sweeps) * (SWEEP_STEPS + 1)}  # fmt: skip
+    counts = {"pose": len(poses), "clip frame": sum(len(c["rotations"]) for c in clips)}
+    if not own:
+        counts["sweep step"] = len(sweeps) * (SWEEP_STEPS + 1)
     steepest = max((float(np.abs(np.diff(R[c["name"]], axis=0)).max(initial=0.0)) for c in clips), default=0.0)
     detail = (
         f"{', '.join(f'{n} {kind}s' for kind, n in counts.items())}, {len(ids)} paths; ratios {low[0]:.2f} ({low[1]}) "
         f"to {high[0]:.2f} ({high[1]}), limit {STRETCH_BOUNDS[0]:g} to {STRETCH_BOUNDS[1]:g}; mirror images agree to "
-        f"{worst:.0e}; neutral poses at most {neutral:.3f}; jumps: {len(jumps['clip frame'])} in clip frames, "
-        f"{len(jumps['sweep'])} in sweeps (largest change between clip frames {steepest:.3f})"
+        f"{worst:.0e}; "
+        + ("" if own else f"neutral poses at most {neutral:.3f}; ")
+        + f"jumps: {len(jumps['clip frame'])} in clip frames"
+        + ("" if own else f", {len(jumps['sweep'])} in sweeps")
+        + f" (largest change between clip frames {steepest:.3f})"
     )
     return not problems, "; ".join(problems + [detail])
 

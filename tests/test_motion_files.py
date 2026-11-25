@@ -282,6 +282,7 @@ def test_a_new_pose_within_the_limits_passes(passing):
         "see-through",
         "anchors and props",
         "stance",
+        "stretch",
     }
     baked = json.loads((out / "baked.json").read_text())
     schema = json.loads((ROOT / "schema" / "metadata.schema.json").read_text())
@@ -299,6 +300,40 @@ def test_a_pose_beyond_a_limit_fails_the_range_of_motion(tmp_path):
     report = {r["name"]: r for r in json.loads((tmp_path / "out" / "report.json").read_text())}
     assert not report["range of motion"]["ok"]
     assert report["range of motion"]["detail"].startswith("pose too_far: forearm_r.flexion 155 outside -8..150")
+
+
+@pickled
+def test_the_stretch_of_the_new_poses_and_clips_is_judged_by_the_builds_bounds(passing):
+    results, _ = passing
+    stretch = next(r for r in results if r["name"] == "stretch")
+    assert stretch["ok"] and stretch["detail"].startswith("2 poses, 121 clip frames, 207 paths; ratios ")
+    assert "neutral" not in stretch["detail"] and "sweeps" not in stretch["detail"]  # the model's, judged by the build
+
+
+@pickled
+def test_a_pose_that_stretches_a_muscle_past_the_bounds_within_the_limits_fails_the_stretch(tmp_path):
+    arm = {
+        "upper_arm": {"horizontal": -45, "flexion": 100, "abduction": 180},
+        "scapula": {"protraction": -20, "upward": 60},
+    }
+    folder = mine(tmp_path / "mine", {"far.json": {"poses": {"overhead": {"angles": arm}}}})
+    with pytest.raises(SystemExit, match=r"check\(s\) failed"):
+        bake.run(folder, tmp_path / "out", log=lambda *_: None)
+    report = {r["name"]: r for r in json.loads((tmp_path / "out" / "report.json").read_text())}
+    assert report["range of motion"]["ok"] and not report["stretch"]["ok"]
+    assert re.match(r"\w+ in pose overhead 2\.\d\d outside \(0\.25, 2\.5\);", report["stretch"]["detail"])
+
+
+@pickled
+def test_the_command_takes_the_stretch_paths_from_the_model_as_the_build_writes_them_to_the_metadata():
+    from pipeline import model, stretch
+
+    path = DIST / "human-muscle-rig.json"
+    if not path.exists():
+        pytest.skip("build the model first")
+    listed = {s["id"]: s["attachments"] for s in json.loads(path.read_text())["structures"] if "attachments" in s}
+    m = model.build(lambda *_: None)
+    assert stretch.describe(m.skeleton, bake.stretch_paths(m)) == listed
 
 
 @pickled

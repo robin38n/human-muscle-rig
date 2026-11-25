@@ -26,6 +26,7 @@ from . import (
     pose,
     rays,
     render,
+    stretch,
     verify,
 )
 from .paths import BUILD, DIST, RIG, ROOT
@@ -67,6 +68,12 @@ def check_range(motion):
     outside = verify.outside_limits(motion, limits.load(motion.skeleton))
     more = f"; and {len(outside) - 5} more" if len(outside) > 5 else ""
     return not outside, "; ".join(outside[:5]) + more if outside else f"{len(motion.poses)} poses within their limits"
+
+
+def stretch_paths(m):
+    """{structure id: [Point]} as the build writes them to the metadata (build.py), so the command needs no dist/."""
+    described = stretch.describe(m.skeleton, stretch.attachments(m))
+    return stretch.listed(m.skeleton, [{"id": sid, "attachments": path} for sid, path in described.items()])
 
 
 def check_stance(m, motion, poses, clips, shown=None):
@@ -191,6 +198,7 @@ def run(path, out=None, blender=False, log=print):
         ("stance, lite", lambda: check_stance(rigged, motion, placed, clips, light)),
         ("see-through, lite", lambda: see_through("lite")),
         ("lite follows the full", lambda: verify.check_follows(rigged, light, clips, motion)),
+        ("stretch", lambda: verify.check_stretch(rigged, clips, motion, paths=stretch_paths(rigged), poses=placed)),
     ]
     results, failed = [], 0
     for name, check in checks:
