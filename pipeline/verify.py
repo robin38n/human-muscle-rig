@@ -83,6 +83,12 @@ ROLE_SEEN = 0.001  # share of the image a role must cover, seen, to be judged; l
 # colours that read clean (DESIGN §19): per structure, colouring and frame, the seen faces that stick out of their
 # region (patches.Regions.judge) may cover at most this much; islands none
 CLEAN_OUT = 1e-4
+# outlines inside a structure at the closest view (DESIGN §23): the share of their length that strays from the outline
+# averaged along itself (patches.outlines) by more than 3 mm, a step, and by more than 5 mm, a spike. Measured: the full
+# model cut along its borders 8.9 % and 0.55 %, along its edges as before 18 % and 3.8 %; the lighter model, along its
+# edges, 17 % and 3.4 %
+OUTLINE_STRAY = {"steps": 0.003, "spikes": 0.005}
+OUTLINE_LIMITS = {"full": {"steps": 0.10, "spikes": 0.01}, "lite": {"steps": 0.20, "spikes": 0.04}}
 # the stretch (DESIGN §11): every ratio lies within STRETCH_BOUNDS in every pose, clip frame and range sweep. A line
 # path shortens to 0.34 (pronator quadratus, the forearm turned in) and lengthens to 2.06 (pectoralis major's
 # abdominal part, the arm overhead) in the first build; a path looping round a joint or on a wrong bone goes further
@@ -1232,6 +1238,28 @@ def check_clean(regions, colourings, fronts):
     return not bad, "; ".join(problems + [detail])
 
 
+def check_outlines(m, variant, lattice):
+    """Outlines inside a structure read smooth at the closest view (DESIGN §23): of the borders between its cells on the
+    outside, at most OUTLINE_LIMITS of the length strays by more than OUTLINE_STRAY from the border averaged along
+    itself (`patches.outlines`)."""
+    from . import patches
+
+    found = patches.outlines(m, variant, lattice)
+    stray = np.concatenate([s for s, _ in found.values()]) if found else np.zeros(0)
+    shares = {kind: float((stray > d).mean()) if len(stray) else 0.0 for kind, d in OUTLINE_STRAY.items()}
+    limits = OUTLINE_LIMITS[variant]
+    worst = max(found, key=lambda s: (found[s][0] > OUTLINE_STRAY["spikes"]).sum(), default="none")
+    kinds = ", ".join(
+        f"{kind} (over {OUTLINE_STRAY[kind] * 1000:g} mm) {shares[kind]:.2%} (limit {limits[kind]:.0%})"
+        for kind in OUTLINE_STRAY
+    )
+    detail = (
+        f"{len(stray) / 1000:.1f} m of outline in {len(found)} structures; {kinds}; most strays "
+        f"{stray.max(initial=0) * 1000:.1f} mm, most spikes on {worst}"
+    )
+    return all(shares[k] <= limits[k] for k in limits), detail
+
+
 def closed_manifold(V, F):
     """Problems that keep a mesh, its vertices merged by position, from being one closed 2-manifold turned
     outwards, the welded vertex count and the volume."""
@@ -1594,6 +1622,7 @@ def run(release=None, log=print, blender=True):
         ("see-through", lambda: see_through("full")),
         ("cells and patches seen", lambda: seen("full")),
         ("colours read clean", lambda: clean("full")),
+        ("outlines smooth", lambda: check_outlines(full, "full", lattice())),
         ("glTF validator, lite", lambda: check_gltf_validator("lite")),
         ("GLB structure, lite", lambda: check_glb_structure("lite")),
         ("budgets, lite", lambda: check_budgets("lite")),
@@ -1609,6 +1638,7 @@ def run(release=None, log=print, blender=True):
         ("see-through, lite", lambda: see_through("lite")),
         ("cells and patches seen, lite", lambda: seen("lite")),
         ("colours read clean, lite", lambda: clean("lite")),
+        ("outlines smooth, lite", lambda: check_outlines(light, "lite", lattice())),
         ("lite follows the full", lambda: check_follows(full, light, clips, motion)),
         ("stretch", lambda: check_stretch(rigged, clips, motion, log)),
         ("highlights visible", check_highlights),

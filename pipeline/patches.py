@@ -4,8 +4,9 @@ faces take a cell of their own, so that the deep structure's highlight or role c
 The patch list is `catalog/patches.yaml`. A ray along a covering face's smoothed inward normal reaches an entry
 when it meets one of the entry's deep structures within its depth, before any bone, sampled on the geometry stage's
 lattice. The entry's region is where that reach, averaged over the covering's faces, is at least half: whole regions
-with outlines smooth at the scale of SMOOTH (DESIGN §19). The cut runs along mesh edges: no new triangles, only the
-vertices on a patch border are copied.
+with outlines smooth at the scale of SMOOTH (DESIGN §19). On the full model the faces a border crosses are cut along
+it, so that an outline is a smooth line (DESIGN §23); on the lighter one the border runs along mesh edges, without new
+triangles. Either way the vertices on a patch border are copied.
 """
 
 from dataclasses import dataclass, field, fields
@@ -34,6 +35,7 @@ ISLAND = 4e-4  # square metres: a region of one colour in a structure smaller th
 OUTLINE = 0.01  # metres: the scale an outline is judged at, a Gaussian this wide
 OUTLINE_SHARE = 0.35  # a face whose colour covers less than this of its structure around it sticks out of its region
 ALIKE = 0.02  # colours less than this apart in OKLab read as one
+STRAY = 0.01  # metres: an outline is judged against itself averaged along its length with a Gaussian this wide
 
 
 @dataclass(frozen=True)
@@ -328,7 +330,7 @@ def _classify(model_, variant, entries, lattice, structures=None):
                 for f in np.flatnonzero(hit & ~listed):
                     key = (k, sid[f], side[f])
                     unlisted[key] = unlisted.get(key, 0) + 1
-        out[name] = (shows, side, sid)
+        out[name] = (shows, side, sid, soft)
     return entries, out, unlisted
 
 
@@ -465,14 +467,15 @@ def apply(model_, variant, entries=None, lattice=None, structures=None):
     [{cell, covering, deep, variants, faces}], ids with their side, in the order of the patch list.
 
     On the "full" variant only faces within OUTSIDE of the free space around the body count (its separate
-    structures lie inside one another); on the lighter one, a closed surface, every face does. `structures`
-    (default: the catalog) name the structures the model has no instance of.
+    structures lie inside one another), and their faces are cut along the borders between the cells (`_along`); on
+    the lighter one, a closed surface, every face counts and the borders follow its edges (its files have no room for
+    more vertices). `structures` (default: the catalog) name the structures the model has no instance of.
     """
     entries = load() if entries is None else entries
     lattice = Lattice.load() if lattice is None else lattice
     entries, classes, _ = _classify(model_, variant, entries, lattice, structures)
     by_id = _structures(model_, structures)
-    patches, faces = [], {}
+    patches, cells = [], {}
     for k, entry in enumerate(entries):
         for c in entry.covering:
             if variant not in c.variants:
@@ -481,15 +484,21 @@ def apply(model_, variant, entries=None, lattice=None, structures=None):
                 patches.append({"cell": cell, "covering": _ids([c.structure], side, by_id)[0],
                                 "deep": _ids(entry.deep, side, by_id),
                                 "variants": list(c.variants), "faces": 0})  # fmt: skip
-                faces[(k, c.structure, side)] = len(patches) - 1
-    for name, (shows, side, sid) in classes.items():
+                cells[(k, c.structure, side)] = cell
+    coverings = sorted({c.structure for e in entries for c in e.covering if variant in c.variants})
+    for name, (shows, side, sid, outside) in classes.items():
         layer = model_.layers[name]
         fcell = layer.cell[layer.F[:, 0]].astype(int)
         for f in np.flatnonzero(shows >= 0):
-            patch = patches[faces[(shows[f], sid[f], side[f])]]
-            fcell[f] = patch["cell"]
-            patch["faces"] += 1
+            fcell[f] = cells[(shows[f], sid[f], side[f])]
+        if variant == "full":
+            groups = [(np.flatnonzero(outside & (sid == s) & (side == "r")),
+                       np.flatnonzero(outside & (sid == s) & (side == "l"))) for s in coverings]  # fmt: skip
+            layer, fcell = _along(layer, fcell, [g for g in groups if len(g[0])], lattice)
         model_.layers[name] = cut(layer, fcell)
+        count = np.bincount(fcell, minlength=catalog.PALETTE_CELLS)
+        for patch in patches:
+            patch["faces"] += int(count[patch["cell"]])
     return patches
 
 
@@ -622,6 +631,258 @@ def _alike(lab):
                 klass = [new if k == old else k for k in klass]
     first = {}
     return tuple(first.setdefault(k, len(first)) for k in klass)
+
+
+def _along(layer, face_cell, groups, lattice):
+    """`layer` and its face cells with the faces of each group cut along the borders between their cells, so that an
+    outline is a smooth line across the faces rather than a path along their edges (DESIGN §19).
+
+    groups: [(right faces, left faces)] of each paired covering on the outside, the left side the mirror image of the
+    right. Each corner of a right face takes the cell that covers most round it (the faces' shares averaged with a
+    Gaussian of SMOOTH along the surface, then over the faces at the corner); a face whose corners lie in two cells is
+    cut in three where those two cover alike (interpolated along its edges), a face with its corners in one cell takes
+    it, where three meet the one that covers most at its centre. A face across a cut edge is cut into a fan there. New
+    vertices interpolate every per-vertex array along their edge, the weights of both corners' joints the four largest;
+    the left side gets the mirror image of every cut, its new vertices in the order of the right's. Then the clean-up of
+    `_regions` again, on the outside as `Regions` takes it."""
+    F, V = layer.F.astype(np.int64), layer.V.astype(np.float64)
+    U, W = _weld(V, F)
+    C = V[F].mean(1)
+    area = 0.5 * np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1)
+    pairs = _neighbours(W)
+    n, cell = len(V), np.asarray(face_cell).copy()
+    edges, order, pieces, group_cells = {}, [], {}, []
+
+    def point(i, j, t):
+        """The new vertex on the edge from vertex i to j, t of the way from i."""
+        key, t = ((i, j), t) if i < j else ((j, i), 1 - t)
+        if key not in edges:
+            edges[key] = n + len(order)
+            order.append((*key, t))
+        return edges[key]
+
+    for right, left in groups:
+        cells = np.unique(cell[right])
+        if len(cells) < 2:
+            continue
+        group_cells.append(cells)
+        pos = np.full(len(F), -1)
+        pos[right] = np.arange(len(right))
+        a, b = pos[pairs[0]], pos[pairs[1]]
+        a, b = a[(a >= 0) & (b >= 0)], b[(a >= 0) & (b >= 0)]
+        i, j, w = _kernel(C[right], area[right], SMOOTH, a, b)
+        share = np.array([np.bincount(i, weights=w * (cell[right][j] == c), minlength=len(right)) for c in cells])
+        share /= share.sum(0)
+        at, count = np.zeros((len(cells), len(U))), np.zeros(len(U))
+        for k in range(3):
+            np.add.at(at.T, W[right, k], share.T)
+            np.add.at(count, W[right, k], 1)
+        at /= np.maximum(count, 1)
+        best = at.argmax(0)
+        d, k = cKDTree(C[left]).query(C[right] * [-1, 1, 1])
+        twin_face = dict(zip(right.tolist(), np.where(d < 1e-6, left[k], -1).tolist()))
+        rv, lv = np.unique(F[right]), np.unique(F[left])
+        d, k = cKDTree(V[lv]).query(V[rv] * [-1, 1, 1])
+        twin = dict(zip(rv.tolist(), np.where(d < 1e-6, lv[k], -1).tolist()))
+        for f in right.tolist():
+            corner, lf = best[W[f]], twin_face[f]
+            if len(set(corner.tolist())) != 2:
+                cell[f] = cells[corner[0] if (corner == corner[0]).all() else at[:, W[f]].mean(1).argmax()]
+                if lf >= 0:
+                    cell[lf] = cell[f] + 1
+                continue
+            lone = next(s for s in range(3) if (corner == corner[s]).sum() == 1)
+            x, y, z = (int(F[f][(lone + s) % 3]) for s in range(3))
+            wx, wy, wz = (int(W[f][(lone + s) % 3]) for s in range(3))
+            gap = at[corner[lone]] - at[corner[(lone + 1) % 3]]  # >= 0 at the lone corner
+            txy = float(np.clip(gap[wx] / (gap[wx] - gap[wy]), 0.02, 0.98))
+            txz = float(np.clip(gap[wx] / (gap[wx] - gap[wz]), 0.02, 0.98))
+            p, q = int(cells[corner[lone]]), int(cells[corner[(lone + 1) % 3]])
+            for face, (vx, vy, vz), side in ((f, (x, y, z), 0), (lf, (twin[x], twin[y], twin[z]), 1)):
+                if face >= 0 and min(vx, vy, vz) >= 0:
+                    mxy, mxz = point(vx, vy, txy), point(vx, vz, txz)
+                    pieces[face] = [((vx, mxy, mxz), p + side), ((mxy, vy, vz), q + side), ((mxy, vz, mxz), q + side)]
+    for f in range(len(F)) if edges else ():  # across a cut edge: a fan over the corners and the new vertices
+        if f not in pieces:
+            ring = []
+            for s in range(3):
+                u, v = int(F[f][s]), int(F[f][(s + 1) % 3])
+                ring += [u] + ([edges[min(u, v), max(u, v)]] if (min(u, v), max(u, v)) in edges else [])
+            if len(ring) > 3:
+                pieces[f] = [((ring[0], ring[s], ring[s + 1]), int(cell[f])) for s in range(1, len(ring) - 1)]
+    if not pieces:
+        return layer, cell
+    arrays = {f.name: getattr(layer, f.name) for f in fields(layer)}
+    per_vertex = [k for k, v in arrays.items() if k != "F" and isinstance(v, np.ndarray) and len(v) == n]
+    first, second, T = (np.array(c) for c in zip(*order))
+    first, second = first.astype(np.int64), second.astype(np.int64)
+    out = {}
+    for k in per_vertex:
+        src = arrays[k]
+        if k in ("joints", "weights") or not np.issubdtype(src.dtype, np.floating):
+            out[k] = src[first].copy()  # cell and the like: the first corner's; joints and weights below
+            continue
+        t = T.reshape((-1,) + (1,) * (src.ndim - 1))
+        out[k] = ((1 - t) * src[first] + t * src[second]).astype(src.dtype)
+    if "N" in out:
+        out["N"] = (out["N"] / np.maximum(np.linalg.norm(out["N"], axis=1, keepdims=True), 1e-12)).astype(layer.N.dtype)
+    for row, (i, j, t) in enumerate(order):
+        w = {}
+        for jt, x in [*zip(arrays["joints"][i].tolist(), ((1 - t) * arrays["weights"][i]).tolist()),
+                      *zip(arrays["joints"][j].tolist(), (t * arrays["weights"][j]).tolist())]:  # fmt: skip
+            w[jt] = w.get(jt, 0.0) + x
+        top = sorted(w, key=lambda jt: -w[jt])[:4]  # equal weights in the order the joints come: mirrored alike
+        out["joints"][row] = top + [top[-1]] * (4 - len(top))
+        out["weights"][row] = [w[jt] / sum(w[x] for x in top) for jt in top] + [0.0] * (4 - len(top))
+    result = {**arrays, **{k: np.concatenate([arrays[k], out[k]]) for k in per_vertex}}
+    allV = result["V"].astype(np.float64)
+    newF, extra, extra_cell = F.copy(), [], []
+    for f, parts in pieces.items():
+        normal = np.cross(V[F[f, 1]] - V[F[f, 0]], V[F[f, 2]] - V[F[f, 0]])
+        parts = [(list(t) if np.dot(np.cross(allV[t[1]] - allV[t[0]], allV[t[2]] - allV[t[0]]), normal) > 0
+                  else [t[0], t[2], t[1]], c) for t, c in parts]  # fmt: skip
+        (newF[f], cell[f]), rest = parts[0], parts[1:]
+        extra += [t for t, _ in rest]
+        extra_cell += [c for _, c in rest]
+    result["F"] = np.concatenate([newF, np.array(extra, np.int64).reshape(-1, 3)]).astype(layer.F.dtype)
+    layer, cell = type(layer)(**result), np.concatenate([cell, np.array(extra_cell, int)])
+    # the clean-up of _regions on the cut faces, on the outside as Regions takes it; the left by mirror image
+    F, V = layer.F.astype(np.int64), layer.V.astype(np.float64)
+    C = V[F].mean(1)
+    area = 0.5 * np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1)
+    pairs = _neighbours(_weld(V, F)[1])
+    for cells in group_cells:
+        mine = np.flatnonzero(np.isin(cell, cells))
+        faces = mine[_near(lattice, lattice.exterior(), C[mine])]
+        pos = np.full(len(F), -1)
+        pos[faces] = np.arange(len(faces))
+        a, b = pos[pairs[0]], pos[pairs[1]]
+        a, b = a[(a >= 0) & (b >= 0)], b[(a >= 0) & (b >= 0)]
+        label = cell[faces]
+        for _ in range(10):
+            before = label
+            label = _merge_small(faces, _open(label, C[faces], area[faces], a, b), area, pairs)
+            if (label == before).all():
+                break
+        cell[faces] = label
+        theirs = np.flatnonzero(np.isin(cell, cells + 1))
+        d, k = cKDTree(C[theirs]).query(C[mine] * [-1, 1, 1])
+        cell[theirs[k[d < 1e-6]]] = cell[mine[d < 1e-6]] + 1
+    return layer, cell
+
+
+def outlines(model_, variant, lattice=None, entries=None):
+    """How far the outlines inside each structure stray from a smooth line (DESIGN §23): every border between two
+    cells of one structure on the outside (as `Regions` takes it: a patch and its covering, or two patches) as paths
+    through its vertices, split where three cells meet, sampled every millimetre. A sample strays by its distance from
+    its path averaged along itself with a Gaussian of STRAY (`_stray`); within STRAY of a junction, where an outline
+    turns, it is not judged. Returns {structure id: (strays (m), samples)};
+    a millimetre of outline per sample. Steps of the triangles a border follows stray by about half their height, a
+    spike by most of its length, a smooth bend of radius r by about STRAY² / 2r."""
+    entries = load() if entries is None else entries
+    by_id = _structures(model_)
+    owner = {i.cell: i.id for i in model_.instances if i.structure.layer != "bones"}
+    for entry in entries:
+        for c in entry.covering:
+            for side, cell in (("r", c.cell), ("l", c.cell + 1)):
+                owner[cell] = _ids([c.structure], side, by_id)[0]
+    names = sorted(set(owner.values()))
+    structure_of = np.full(catalog.PALETTE_CELLS, -1)
+    for cell, name in owner.items():
+        structure_of[cell] = names.index(name)
+    found = {}
+    for layer in model_.layers.values():
+        F, V = layer.F.astype(np.int64), layer.V.astype(np.float64)
+        cell = layer.cell[F[:, 0]].astype(int)
+        structure = structure_of[cell]
+        U, W = _weld(V, F)
+        a, b = _neighbours(W)
+        border = (structure[a] >= 0) & (structure[a] == structure[b]) & (cell[a] != cell[b])
+        if variant == "full" and border.any():
+            lattice = Lattice.load() if lattice is None else lattice
+            ends = np.unique(np.r_[a[border], b[border]])
+            outside = np.zeros(len(F), bool)
+            outside[ends] = _near(lattice, lattice.exterior(), V[F[ends]].mean(1))
+            border &= outside[a] & outside[b]
+        a, b = a[border], b[border]
+        shared = [np.intersect1d(W[x], W[y]) for x, y in zip(a, b)]
+        edges = np.array([e for e in shared if len(e) == 2], np.int64).reshape(-1, 2)
+        owners = structure[a][[len(e) == 2 for e in shared]]
+        for s in np.unique(owners):
+            for path, closed, junctions in _paths(edges[owners == s]):
+                samples, stray = _stray(U[path], closed)
+                # where three cells meet an outline turns: the STRAY next to such a junction is not judged
+                along = np.arange(len(samples)) * 0.001
+                keep = ~((junctions[0] & (along < STRAY)) | (junctions[1] & (along[-1] - along < STRAY)))
+                old = found.get(names[s], (np.zeros(0), np.zeros((0, 3))))
+                found[names[s]] = (np.r_[old[0], stray[keep]], np.r_[old[1], samples[keep]])
+    return found
+
+
+def _paths(edges):
+    """[(vertices, closed, ends)] of the paths the edges (pairs of vertices) make, split at vertices with other than
+    two; `ends` tells for the first and the last vertex whether it is a junction (three edges or more)."""
+    graph = {}
+    for x, y in edges.tolist():
+        graph.setdefault(x, []).append(y)
+        graph.setdefault(y, []).append(x)
+    used, out = set(), []
+
+    def walk(start, nxt):
+        path = [start]
+        while True:
+            used.add(frozenset((path[-1], nxt)))
+            path.append(nxt)
+            if len(graph[nxt]) != 2 or nxt == start:
+                return path
+            nxt = next((v for v in graph[nxt] if frozenset((nxt, v)) not in used), None)
+            if nxt is None:
+                return path
+
+    for v in graph:
+        if len(graph[v]) != 2:
+            for w in graph[v]:
+                if frozenset((v, w)) not in used:
+                    out.append(walk(v, w))
+    for v in graph:  # what is left are loops
+        for w in graph[v]:
+            if frozenset((v, w)) not in used:
+                out.append(walk(v, w))
+    return [(p[:-1], True, (False, False)) if p[-1] == p[0] and len(graph[p[0]]) == 2
+            else (p, False, (len(graph[p[0]]) > 2, len(graph[p[-1]]) > 2)) for p in out]  # fmt: skip
+
+
+def _stray(P, closed, step=0.001):
+    """The path resampled every `step` and how far each sample lies from the path averaged along itself with a
+    Gaussian of STRAY (ends point-mirrored, so that a straight path stays itself): (samples, strays)."""
+    ring = np.r_[P, P[:1]] if closed else P
+    s = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(ring, axis=0), axis=1))]
+    if s[-1] < step:
+        return ring[:1], np.zeros(1)
+    t = np.arange(0.0, s[-1], step) if closed else np.linspace(0.0, s[-1], max(2, round(s[-1] / step) + 1))
+    Q = np.stack([np.interp(t, s, ring[:, k]) for k in range(3)], axis=1)
+    half = int(3 * STRAY / step)
+    kernel = np.exp(-0.5 * (np.arange(-half, half + 1) * step / STRAY) ** 2)
+    kernel /= kernel.sum()
+    n, pad = len(Q), min(half, len(Q) - 1)
+    if closed:
+        R = np.concatenate([Q[-half:] if half <= n else np.tile(Q, (half // n + 1, 1))[-half:], Q,
+                            np.tile(Q, (half // n + 1, 1))[:half]])  # fmt: skip
+    else:
+        R = np.r_[2 * Q[0] - Q[pad:0:-1], Q, 2 * Q[-1] - Q[-2 : -pad - 2 : -1]]
+        R = np.r_[np.repeat(R[:1], half - pad, 0), R, np.repeat(R[-1:], half - pad, 0)]
+    S = np.stack([np.convolve(R[:, k], kernel, mode="valid") for k in range(3)], axis=1)
+    # distance of every sample from the averaged polyline, over its segments within the kernel's reach
+    A, B = (S, np.roll(S, -1, axis=0)) if closed else (S[:-1], S[1:])
+    best = np.full(n, np.inf)
+    for k in range(-half, half + 1):
+        j = np.arange(n) + k
+        ok = np.ones(n, bool) if closed else (j >= 0) & (j < len(A))
+        j = j % len(A)
+        a, d = A[j], B[j] - A[j]
+        u = np.clip(((Q - a) * d).sum(1) / np.maximum((d * d).sum(1), 1e-18), 0, 1)
+        best = np.where(ok, np.minimum(best, np.linalg.norm(Q - a - u[:, None] * d, axis=1)), best)
+    return Q, best
 
 
 def cut(layer, face_cell):

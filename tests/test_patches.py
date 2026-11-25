@@ -138,6 +138,11 @@ def test_a_slab_over_a_deep_box_shows_it_on_the_faces_above_it_and_copies_only_t
     assert after.F.dtype == before.F.dtype and after.cell.dtype == before.cell.dtype
 
 
+def area(layer):
+    V = layer.V[layer.F].astype(np.float64)
+    return 0.5 * np.linalg.norm(np.cross(V[:, 1] - V[:, 0], V[:, 2] - V[:, 0]), axis=1).sum()
+
+
 def test_applying_twice_changes_nothing_more(exact):
     m, lattice = scene()
     entries = [entry(["deep"], [("cover", 334)])]
@@ -177,7 +182,14 @@ def test_the_full_model_counts_only_faces_on_the_outside_of_the_solid(exact):
     entries = [entry(["deep"], [("cover", 334)])]
     assert [p["faces"] for p in patches.apply(m, "full", entries, lattice)] == [0, 0]
     m, lattice = scene("muscles")
-    assert [p["faces"] for p in patches.apply(m, "full", entries, lattice)] == [64, 64]
+    assert [p["faces"] for p in patches.apply(m, "full", entries, lattice)] == [78, 78]  # its border faces cut
+    layer = m.layers["muscles"]
+    for cell in (334, 335):  # 4 x 8 squares of 25 mm², the cut a little inside their border
+        faces = layer.F[layer.cell[layer.F[:, 0]] == cell]
+        V = layer.V[faces].astype(np.float64)
+        area = 0.5 * np.linalg.norm(np.cross(V[:, 1] - V[:, 0], V[:, 2] - V[:, 0]), axis=1).sum()
+        assert 0.9 * 32 * 25e-6 < area <= 32 * 25e-6 + 1e-9
+        assert np.allclose(V[..., 2], 0.02)
 
 
 def test_the_first_entry_wins_where_two_reach_the_same_face(exact):
@@ -335,13 +347,94 @@ def test_on_the_full_model_every_listed_pair_is_found_and_every_other_face_keeps
             owner[c.cell], owner[c.cell + 1] = cell_of[f"{c.structure}_r"], cell_of[f"{c.structure}_l"]
     for name, layer in m.layers.items():
         old = before[name]
-        assert np.array_equal(layer.V[layer.F], old.V[old.F])
-        was, now = old.cell[old.F[:, 0]], layer.cell[layer.F[:, 0]]
+        assert np.array_equal(layer.V[: len(old.V)], old.V)  # the cut adds vertices on edges, moves none
+        assert area(layer) == pytest.approx(area(old), rel=1e-5)
+        assert len(old.F) <= len(layer.F) < 1.04 * len(old.F)
+        was, now = old.cell, layer.cell[: len(old.V)]
         moved = was != now
         assert all(owner[c] == w for c, w in zip(now[moved].tolist(), was[moved].tolist()))
-        # one copy per extra cell a vertex's faces take, nothing more
-        pairs = np.unique(np.c_[old.F.ravel(), np.repeat(now, 3)], axis=0)
-        assert len(layer.V) - len(old.V) == len(pairs) - len(np.unique(pairs[:, 0]))
     assert len(found) == 2 * sum(1 for e in entries for c in e.covering if "full" in c.variants)
     for right, left in zip(found[::2], found[1::2]):
         assert right["faces"] > 0 and left["faces"] == right["faces"], right  # the left mirrors the right
+
+
+# ---------------------------------------------------------------- outlines (DESIGN §23)
+
+
+def sloped(lattice, slope=0.4):
+    """The deep structure under the slab beyond a line at `slope` across its tiles, so that the border of its region is
+    a sloped line, which mesh edges can only follow in steps."""
+    lattice.label[:] = 0
+    fill(lattice, COVER, 1)
+    g = lattice.grid
+    p = (np.indices(lattice.label.shape).transpose(1, 2, 3, 0) + np.array(g.lo) + 0.5) * g.h
+    lattice.label[(p[..., 2] > -0.02) & (p[..., 2] < 0) & (p[..., 1] - 0.05 > slope * (p[..., 0] + 0.07))] = 3
+
+
+def inner(found):
+    """Strays of the outline away from the slab's edges, where only the sloped line runs."""
+    stray, at = (np.concatenate([v[i] for v in found.values()]) for i in (0, 1))
+    pick = (np.abs(at[:, 0]) > 0.03) & (np.abs(at[:, 0]) < 0.11) & (at[:, 1] > 0) & (at[:, 1] < 0.1)
+    return stray[pick]
+
+
+def test_on_the_full_model_the_border_is_cut_across_the_faces_as_a_smooth_line():
+    entries = [entry(["deep"], [("cover", 334)])]
+    strays = {}
+    for variant in ("lite", "full"):
+        m, lattice = scene("muscles")
+        sloped(lattice)
+        before = m.layers["muscles"]
+        patches.apply(m, variant, entries, lattice)
+        after = m.layers["muscles"]
+        assert area(after) == pytest.approx(area(before), rel=1e-6) and np.array_equal(
+            after.V[: len(before.V)], before.V
+        )
+        assert (len(after.F) > len(before.F)) == (variant == "full")  # the lighter model's border runs along its edges
+        right, left = after.cell == 334, after.cell == 335  # the left side is the mirror image of the right
+        assert np.allclose(after.V[left] * [-1, 1, 1], after.V[right]) and np.allclose(
+            after.weights[left], after.weights[right]
+        )
+        strays[variant] = inner(patches.outlines(m, variant, lattice, entries))
+    assert strays["lite"].max() > 1.5e-3 and strays["full"].max() < 1.5e-3  # steps of the 5 mm tiles; a line
+    assert strays["full"].mean() < strays["lite"].mean() / 2
+
+
+def test_a_straight_outline_does_not_stray_steps_and_spikes_do():
+    t = np.linspace(0, 0.1, 21)
+    line = np.c_[t, 0.3 * t, 0 * t]
+    assert patches._stray(line, False)[1].max() < 1e-9
+    steps = np.c_[t, 0.004 * (np.arange(21) % 2), 0 * t]  # zigzag over triangles 1 cm wide, 4 mm high
+    assert patches._stray(steps, False)[1].max() > 0.002
+    spike = np.r_[np.c_[np.linspace(0, 0.05, 6), np.zeros((6, 2))], [[0.051, 0.015, 0]],
+                  np.c_[np.linspace(0.052, 0.1, 6), np.zeros((6, 2))]]  # fmt: skip
+    assert patches._stray(spike, False)[1].max() > 0.005
+    a = np.linspace(0, 2 * np.pi, 60, endpoint=False)
+    samples, stray = patches._stray(0.05 * np.c_[np.cos(a), np.sin(a), 0 * a], True)
+    assert stray.max() < patches.STRAY**2 / (2 * 0.05) + 3e-4 and len(samples) == pytest.approx(314, abs=2)
+
+
+def test_outlines_split_into_paths_where_three_cells_meet():
+    # a Y: three arms from vertex 0, and a separate loop
+    edges = np.array([[0, 1], [1, 2], [0, 3], [3, 4], [0, 5], [10, 11], [11, 12], [12, 10]])
+    found = patches._paths(edges)
+    open_ = sorted((p, ends) for p, closed, ends in found if not closed)
+    assert open_ == [([0, 1, 2], (True, False)), ([0, 3, 4], (True, False)), ([0, 5], (True, False))]
+    assert [sorted(p) for p, closed, _ in found if closed] == [[10, 11, 12]]
+
+
+@built
+def test_the_full_models_outlines_are_smooth_along_its_cut_and_stepped_along_its_edges():
+    from pipeline import verify
+
+    lattice = patches.Lattice.load()
+    m = pickle.loads((BUILD / "model.pkl").read_bytes())
+    edges = pickle.loads((BUILD / "model.pkl").read_bytes())
+    patches.apply(m, "full", lattice=lattice)
+    cut, patches._along = patches._along, lambda layer, cell, groups, lattice: (layer, cell)  # as before the cut
+    try:
+        patches.apply(edges, "full", lattice=lattice)
+    finally:
+        patches._along = cut
+    assert verify.check_outlines(m, "full", lattice)[0]
+    assert not verify.check_outlines(edges, "full", lattice)[0]

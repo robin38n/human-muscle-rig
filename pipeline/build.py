@@ -183,6 +183,8 @@ def run(log=print):
     (DIST / meta["files"]["palette"]).write_bytes(export_glb.palette_png(model.palette_image()))
     attached = stretch.describe(m.skeleton, stretch.attachments(m))
     data = metadata.build(m, clips, starts, meta, motion, attached, lite=light, patches=listed_patches(release.patches))
+    for layer in data["layers"]:  # the files hold the full model with its patches cut in, which adds triangles
+        layer["triangles"] = len(release.full.layers[layer["id"]].F)
     metadata.write(DIST / f"{NAME}.json", data)
     pose.load(RIG / "motion", strict=True)  # the repo's own motion files are in the public format too
     examples.write(DIST / meta["files"]["motion"], motion)
