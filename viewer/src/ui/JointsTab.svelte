@@ -1,6 +1,6 @@
 <script lang="ts" module>
   // which groups of the joint panel are open: kept for every joint, and over a visit to another tab
-  const open = $state({ rotations: true, position: true });
+  const open = $state({ rotations: true, position: true, holds: false });
 </script>
 
 <script lang="ts">
@@ -12,6 +12,7 @@
   import type { Viewer } from "../state.svelte";
   import CopyButton from "./CopyButton.svelte";
   import JointGlyph from "./JointGlyph.svelte";
+  import JointHolds from "./JointHolds.svelte";
   import JointPosition from "./JointPosition.svelte";
   import JointSliders from "./JointSliders.svelte";
   import { handleColor, isPivot, jointRows } from "./joints";
@@ -84,6 +85,15 @@
     {/each}
   </ul>
   <p class="hint">{t(lang, "pivotNote")}</p>
+
+  <button class="section-head holds-head" aria-expanded={open.holds} onclick={() => (open.holds = !open.holds)}>
+    <span class="twirl"><ChevronRight size={14} /></span>
+    {t(lang, "holdsGroup")}
+    {#if viewer.holds}<span class="count num">{viewer.holds.length}</span>{/if}
+  </button>
+  {#if open.holds}
+    <JointHolds {viewer} />
+  {/if}
 
   {#if fallback}
     <p class="hint">{t(lang, "copyFailed")}</p>

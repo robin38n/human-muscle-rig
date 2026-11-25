@@ -151,8 +151,18 @@ export function reachOf(written: string[] | undefined, rig: Rig): string[] {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** The legs `reach` names, checked as the pipeline's `_reaching` does: legs whose heel and ball `hold` holds. */
-function reaching(rig: Rig, meta: Meta, written: string[], hold: Hold | undefined, where: string): string[] {
+/**
+ * The legs `reach` names, checked as the pipeline's `_reaching` does: legs whose heel and ball `hold` holds. A pose
+ * shown by itself (`held` false) bends only the legs whose feet are held, and needs no hold for the others.
+ */
+export function reaching(
+  rig: Rig,
+  meta: Meta,
+  written: string[],
+  hold: Hold | undefined,
+  where: string,
+  held = true,
+): string[] {
   const out: string[] = [];
   for (const name of written) {
     const joints = reachOf([name], rig);
@@ -165,7 +175,7 @@ function reaching(rig: Rig, meta: Meta, written: string[], hold: Hold | undefine
       if (feet.some((foot) => foot === undefined || !below.has(rig.index.get(foot)!))) {
         throw new Error(`${where}: reach takes legs, and ${joint} has no heel and ball below it`);
       }
-      if (!hold || !(`heel${side}` in hold && `ball${side}` in hold)) {
+      if (held && (!hold || !(`heel${side}` in hold && `ball${side}` in hold))) {
         throw new Error(`${where}: ${joint} reaches, so heel${side} and ball${side} need a hold`);
       }
       out.push(joint);
@@ -187,6 +197,10 @@ export interface Played {
   /** Local rotations of every frame, the root's turned and the legs that reach bent where the clip has holds. */
   rotations: THREE.Quaternion[][];
   rootTranslation: Vec3[];
+  /** What keeps the frames in place, each from `time`, in the form of the metadata's clips; empty on the floor. */
+  holds: { time: number; hold: Hold }[];
+  /** The legs that reach, by thigh joint, each from `time`; empty where none does. */
+  reach: { time: number; reach: string[] }[];
 }
 
 /**
@@ -234,5 +248,7 @@ export function playClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
     times,
     rotations: placed.map(({ turn, rotations: bent }, f) => bent ?? turned(rotations[f], turn)),
     rootTranslation: placed.map(({ root }) => root),
+    holds: timeline,
+    reach: legs,
   };
 }

@@ -4,7 +4,7 @@
 // them (build/verify/holds.json).
 import * as THREE from "three";
 import type { Hold, Meta, Vec3 } from "./meta";
-import type { Rig } from "./rig";
+import type { Angles, Rig } from "./rig";
 
 type World = ReturnType<Rig["world"]>;
 type M3 = number[]; // 3×3, row by row
@@ -301,6 +301,39 @@ export class Holds {
       if (legs.length) placed.rotations = this.reach(turned(q, placed.turn), placed.root, legs);
       return placed;
     });
+  }
+
+  /**
+   * The targets an own pose posed by hand is kept by: `held`, with the heel and ball of each leg of `reach` pinned
+   * where they are in `world`, on a plane or a line too, so that its foot stays while the figure moves above it, as
+   * in a clip.
+   */
+  pinned(held: Held[], reach: string[], world: World): Held[] {
+    const feet = new Set(reach.flatMap((thigh) => ["heel", "ball"].map((part) => part + thigh.slice(-2))));
+    return held.map(({ anchor, target }) =>
+      feet.has(anchor.name) && target.kind !== "point"
+        ? { anchor, target: toTarget("point", this.at(anchor, world)) }
+        : { anchor, target },
+    );
+  }
+
+  /**
+   * An own pose posed by hand: its named angles placed by `held` (from `pinned`) near `near`, with the `legs` that
+   * reach bent to their feet. The root's turn and the bent legs go into the angles, so that they describe what is
+   * shown. `steps` caps the turn's steps, as in `placement`.
+   */
+  keep(angles: Angles, held: Held[], legs: Leg[], near: Vec3, steps?: number): { angles: Angles; root: Vec3 } {
+    const rig = this.#rig;
+    const solved = rig.solve(angles);
+    const { turn, root } = this.placement(solved, held, { near, steps });
+    const q = turned(solved, turn);
+    const out = { ...angles };
+    if (q !== solved) out[rig.joints[0].name] = rig.decompose(0, q[0]);
+    if (legs.length) {
+      const bent = this.reach(q, root, legs);
+      for (const j of legs.flatMap((leg) => leg.joints)) out[rig.joints[j].name] = rig.decompose(j, bent[j]);
+    }
+    return { angles: out, root };
   }
 
   /**

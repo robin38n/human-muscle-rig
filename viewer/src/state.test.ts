@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DebugState } from "./debug";
-import type { Meta, Variant } from "./engine/meta";
+import type { Skin, Surface } from "./engine/holds";
+import type { Meta, MotionFile, Variant } from "./engine/meta";
 import type { Model } from "./engine/model";
 import { panesOf } from "./engine/panes";
 import { createPaletteTexture } from "./engine/palette";
@@ -56,7 +57,12 @@ function figure(meta: Meta, layers: string[]): Model {
 }
 
 // A view that records what it is asked to draw: for each pane, the camera and which figures were on.
-function viewer(meta: Meta, start: Variant = "full", setups = new Map<string, THREE.Group>()) {
+function viewer(
+  meta: Meta,
+  start: Variant = "full",
+  setups = new Map<string, THREE.Group>(),
+  more: { motion?: MotionFile; surface?: Surface } = {},
+) {
   const figures = { full: figure(meta, ["muscles", "bones"]), lite: figure(meta, ["body"]) };
   const on = () => (["full", "lite"] as const).filter((v) => figures[v].scene.visible);
   let split = false;
@@ -114,6 +120,7 @@ function viewer(meta: Meta, start: Variant = "full", setups = new Map<string, TH
     veilPalette,
     pickers,
     start,
+    ...more,
   });
   return {
     v,
@@ -590,3 +597,177 @@ describe.skipIf(!meta)("the comparison of both models", () => {
     });
   });
 });
+
+// ---- motion files and holds of the own pose, placed on the surfaces the pipeline rests the figure with
+
+const built = (file: string) => {
+  const url = new URL(file, import.meta.url);
+  return existsSync(url) ? JSON.parse(readFileSync(url, "utf8")) : null;
+};
+const examples: MotionFile | null = meta?.files.motion ? built(`../../dist/${meta.files.motion}`) : null;
+const surfaces: Record<string, Skin> | null = (() => {
+  const [held, floor] = [built("../../build/verify/holds.json"), built("../../build/verify/motion.json")];
+  return held && floor ? { ...floor.surfaces, ...held.surfaces } : null;
+})();
+
+describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", () => {
+  const m = meta!;
+  const posed = () => viewer(m, "full", new Map(), { motion: examples!, surface: (name) => surfaces![name] });
+  const FILE: MotionFile = {
+    poses: {
+      stand: { angles: { root: { rotation: 30 } } }, // replaces the example
+      low: { base: "squat_bottom", angles: { spine: { flexion: 3 } } },
+      boxed: { setup: "step", hold: { heel: { prop: "top" }, ball: { prop: "top" } }, reach: ["thigh"] },
+    },
+    clips: {
+      sink: {
+        loop: true,
+        keys: [
+          { time: 0, pose: "squat_stand" },
+          { time: 1, pose: "low" },
+        ],
+      },
+    },
+    setups: { step: { props: [{ id: "top", kind: "box", at: [0, 0.1, 0], size: [1, 0.2, 1] }] } },
+  };
+  const text = JSON.stringify(FILE);
+  const world = (v: Viewer) => v.rig.world(v.rig.solve(v.angles!), v.rootTranslation);
+  const at = (v: Viewer, anchor: string) => v.placer.at(v.placer.anchors.get(anchor)!, world(v));
+  const metres = (a: THREE.Vector3, b: THREE.Vector3) => a.distanceTo(b);
+
+  it("shows the poses and clips of a file opened beside the examples, a name in it in place of the example's", () => {
+    const { v, figures } = posed();
+    v.openFile(text, "mine.json");
+    expect(v.opened!.name).toBe("mine.json");
+    expect(Object.keys(v.poses)).toEqual(Object.keys(m.poses).concat(["low", "boxed"]));
+    expect(v.poses.stand).toBe(v.opened!.poses.stand);
+    expect(v.clips.map((c) => c.name)).toEqual(["sink", ...m.clips.map((c) => c.name)]);
+    expect([...figures.full.clips.keys(), ...figures.lite.clips.keys()]).toContain("sink");
+    expect(v.pose).toBe("stand"); // shown anew from the file
+    expect(figures.full.root.quaternion.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.4);
+    v.selectClip("sink");
+    v.scrub(1);
+    expect(v.time).toBe(1);
+    expect(figures.lite.clips.get("sink")!.duration).toBe(1); // on both models
+    expect(bone(figures.full, "shin_r").angleTo(new THREE.Quaternion())).toBeGreaterThan(1.5);
+    v.selectPose("boxed");
+    expect(v.setup).toBe("step");
+    v.closeFile();
+    expect([v.opened, v.pose, v.setup]).toEqual([null, "stand", null]);
+    expect(v.poses.stand).toBe(m.poses.stand);
+    expect(figures.full.clips.has("sink")).toBe(false);
+  });
+
+  it("keeps what it shows where a file cannot be opened, and says why", () => {
+    const { v } = posed();
+    v.selectPose("plank");
+    expect(() => v.openFile("{poses: 1}", "a.json")).toThrow(/not JSON/);
+    expect(() => v.openFile('{"poses": {"a": {"angels": {}}}}', "a.json")).toThrow(/poses\/a: unknown entry 'angels'/);
+    expect(() => v.openFile('{"poses": {"a": {"base": "b"}}}', "a.json")).toThrow(/pose a: base 'b' does not exist/);
+    expect([v.opened, v.pose]).toEqual([null, "plank"]);
+  });
+
+  it("saves the own pose into the file, in the place of the file's pose it was taken from, else as a new one", () => {
+    const { v } = posed();
+    v.openFile(text, "mine.json");
+    v.selectPose("low");
+    v.setTab("joints");
+    v.setAngle("spine_02", "flexion", 9);
+    const first = v.saveFile();
+    expect(first.name).toBe("mine.json");
+    const saved = JSON.parse(first.text) as MotionFile;
+    expect(Object.keys(saved.poses!)).toEqual(Object.keys(FILE.poses!));
+    expect(saved.poses!.low.angles!.spine_02.flexion).toBe(9);
+    expect(saved.poses!.low.reach).toEqual(["thigh"]);
+    expect(saved.poses!.low.hold).toEqual({ heel: { prop: "floor" }, ball: { prop: "floor" } });
+    expect(saved.clips).toEqual(FILE.clips);
+    expect(v.opened!.file).toEqual(saved); // open with the pose in it
+    expect(v.angles).not.toBeNull(); // still editing
+    v.setAngle("spine_02", "flexion", 12);
+    expect(Object.keys(JSON.parse(v.saveFile().text).poses)).toEqual(Object.keys(FILE.poses!)); // replaced again
+    v.selectPose("plank"); // an example: saved as a pose of its own
+    v.setTab("anatomy");
+    v.setTab("joints");
+    const third = JSON.parse(v.saveFile().text) as MotionFile;
+    expect(third.poses!.my_pose.hold).toEqual({ flat_palm: { prop: "floor" }, ball: { prop: "floor" } });
+  });
+
+  it("saves an own pose without a file as a file of its own", () => {
+    const { v } = posed();
+    v.setAngles({ upper_arm_r: { flexion: 40 } });
+    const { name, text: saved } = v.saveFile();
+    expect(name).toBe("my-poses.json");
+    expect(JSON.parse(saved)).toEqual({ poses: { my_pose: { angles: { upper_arm_r: { flexion: 40 } } } } });
+    expect(v.opened!.name).toBe("my-poses.json");
+  });
+
+  it("holds an anchor on what is chosen, bends the legs to their held feet and keeps them there", () => {
+    const { v } = posed();
+    v.selectPose("squat_bottom");
+    v.setTab("joints"); // taken over with its holds and its legs that reach
+    expect(v.holds!.map((h) => h.anchor.name)).toEqual(["heel_r", "heel_l", "ball_r", "ball_l"]);
+    expect(v.reach).toEqual(["thigh_r", "thigh_l"]);
+    expect(["heel_r", "ball_l"].map((a) => v.heldOn(a))).toEqual(["floor", "floor"]);
+    const feet = ["heel_r", "ball_r", "heel_l", "ball_l"].map((a) => at(v, a));
+    const hips = v.rootTranslation[1];
+    v.setAngle("shin_r", "flexion", v.angles!.shin_r.flexion + 6);
+    v.setAngle("shin_l", "flexion", v.angles!.shin_l.flexion + 6);
+    expect(v.rootTranslation[1]).toBeLessThan(hips - 0.01); // sinks
+    ["heel_r", "ball_r", "heel_l", "ball_l"].forEach((a, k) => expect(metres(at(v, a), feet[k]), a).toBeLessThan(1e-4));
+    // a heel let go: that leg no longer reaches
+    v.setHold("heel_r", null);
+    expect([v.heldOn("heel_r"), v.canReach("thigh_r"), v.reach]).toEqual([null, false, ["thigh_l"]]);
+    v.setReach("thigh_r", true); // refused
+    expect(v.reach).toEqual(["thigh_l"]);
+    v.setHold("heel_r", "pin");
+    v.setReach("thigh_r", true);
+    expect(v.reach).toEqual(["thigh_l", "thigh_r"]);
+    expect(v.edited).toBe(true);
+    v.resetPose();
+    expect([v.heldOn("heel_r"), v.reach, v.edited]).toEqual(["floor", ["thigh_r", "thigh_l"], false]);
+    v.letGo();
+    expect([v.holds, v.reach]).toEqual([null, []]);
+  });
+
+  it("offers the floor, a pin where there is a point and the props of the setup, a box by its nearest face", () => {
+    const { v } = posed();
+    v.openFile(text, "mine.json");
+    v.selectPose("boxed");
+    v.setTab("joints");
+    expect(v.holdChoices("palm_r")).toEqual(["floor", "pin", "top"]);
+    expect(v.holdChoices("back")).toEqual(["floor", "top"]); // a region rests on a plane only
+    expect(v.heldOn("heel_r")).toBe("top");
+    v.setHold("flat_palm_r", "pin");
+    const pin = v.holds!.find((h) => h.anchor.name === "flat_palm_r")!.target;
+    expect([pin.kind, pin.prop]).toEqual(["point", undefined]);
+    v.setHold("knee_l", "top");
+    const face = v.holds!.find((h) => h.anchor.name === "knee_l")!.target;
+    expect([face.kind, face.prop, face.direction!.toArray()]).toEqual(["plane", "top", [0, 1, 0]]);
+    expect(() => v.setHold("back", "pin")).toThrow(/back cannot be held on pin/);
+  });
+
+  it("records the file, the holds and the legs that reach, and a state rebuilds them", () => {
+    const { v } = posed();
+    v.openFile(text, "mine.json");
+    v.selectPose("low");
+    v.setTab("joints");
+    v.setAngle("spine_02", "flexion", 9);
+    const state = JSON.parse(v.stateText()) as DebugState;
+    expect(state.file).toEqual({ name: "mine.json", motion: FILE });
+    expect(state.reach).toEqual(["thigh_r", "thigh_l"]);
+    expect(Object.keys(state.hold!)).toEqual(["heel_r", "heel_l", "ball_r", "ball_l"]);
+
+    const other = posed().v;
+    other.setState(state);
+    expect(other.opened!.file).toEqual(FILE);
+    expect(other.reach).toEqual(["thigh_r", "thigh_l"]);
+    expect(JSON.parse(other.stateText())).toEqual(state);
+    const feet = ["heel_r", "ball_l"].map((a) => at(other, a));
+    other.setAngle("shin_r", "flexion", other.angles!.shin_r.flexion + 4); // the legs keep reaching
+    ["heel_r", "ball_l"].forEach((a, k) => expect(metres(at(other, a), feet[k]), a).toBeLessThan(1e-4));
+    other.setState({ pose: "plank" }); // a part of a state: the file stays open
+    expect(other.opened).not.toBeNull();
+  });
+});
+
+const bone = (figure: Model, name: string) => figure.boneByName.get(name)!.quaternion;

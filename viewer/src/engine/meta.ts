@@ -98,9 +98,10 @@ export type HoldTarget =
 /** By anchor name: where it is held. */
 export type Hold = Record<string, HoldTarget>;
 
-/** Equipment: its props as a GLB (paths relative to the metadata), in the figure's world. */
+/** Equipment: its props as a GLB (paths relative to the metadata), in the figure's world, and as data. */
 export interface Setup {
   files: { glb: string };
+  props?: PropSpec[];
 }
 
 export interface Joint {

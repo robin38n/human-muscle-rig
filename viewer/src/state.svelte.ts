@@ -9,9 +9,36 @@ import {
   poseSpec,
   tidyAngles,
 } from "./debug";
-import { FLOOR, type Held, type Skin, Holds, nearPlane, toTarget, turned } from "./engine/holds";
-import type { Lang, Meta, Mode, Patch, Pose, Use, Variant, Vec3, ViewSpec } from "./engine/meta";
+import {
+  FLOOR,
+  type Anchor,
+  type Held,
+  type Leg,
+  type Skin,
+  type Surface,
+  type Target,
+  Holds,
+  nearPlane,
+  toTarget,
+  turned,
+} from "./engine/holds";
+import { reachOf } from "./engine/keys";
+import type {
+  Clip,
+  Lang,
+  Meta,
+  Mode,
+  MotionFile,
+  Patch,
+  Pose,
+  PropSpec,
+  Use,
+  Variant,
+  Vec3,
+  ViewSpec,
+} from "./engine/meta";
 import * as model from "./engine/model";
+import { type Opened, formatFile, freeName, open, withPose } from "./engine/motionfile";
 import { type Pane } from "./engine/panes";
 import { createPaletteTexture, paintPalette } from "./engine/palette";
 import { type Picker, createPicker, surfaceAt } from "./engine/pick";
@@ -115,8 +142,12 @@ export class Viewer {
   rootTranslation = $state.raw<Vec3>([0, 0, 0]);
   /** What keeps the own pose in place (engine/holds.ts), pins where they hold; without, it stands on the floor. */
   holds = $state.raw<Held[] | null>(null);
+  /** The legs of the own pose that bend to their held feet, by thigh joint. */
+  reach = $state.raw<string[]>([]);
   /** The own pose as it was when it was taken over; "Reset pose" returns to it. */
-  base = $state.raw<{ angles: Angles; rootTranslation: Vec3; holds: Held[] | null } | null>(null);
+  base = $state.raw<{ angles: Angles; rootTranslation: Vec3; holds: Held[] | null; reach: string[] } | null>(null);
+  /** The motion file opened on top of the examples: its poses and clips are shown with them. */
+  opened = $state.raw<Opened | null>(null);
   handle = $state<string | null>(null);
   /** A handle is being moved on the figure. */
   dragging = $state(false);
@@ -158,6 +189,13 @@ export class Viewer {
   #drag: { handle: Handle; plane: THREE.Plane; pane: number } | null = null;
   #shows = false; // the last `screen` held handles or marks
   #skins = new Map<string, Skin>();
+  #examples: MotionFile; // the examples as a motion file: what an opened file builds on
+  #exampleReach: { poses: Record<string, string[]>; clips: Record<string, { time: number; reach: string[] }[]> };
+  #shipped: Partial<Record<Variant, Map<string, THREE.AnimationClip>>>; // each figure's clips from its GLB
+  #fixed: Held[] = []; // the own pose's holds with the feet of the legs that reach pinned (Holds.pinned)
+  #legs: Leg[] = [];
+  #origin: string | null = null; // the pose of the opened file the own pose was taken over from
+  #loadedSetups: Map<string, THREE.Group>; // the examples' equipment, from its GLBs
 
   /**
    * Load metadata and both models from `base`; ?glb=<file name> in the page URL picks another GLB from there for the
@@ -178,9 +216,14 @@ export class Viewer {
       files[start] = requested;
     }
     const variants = (Object.keys(files) as Variant[]).filter((v) => files[v]);
-    const [loaded, setups] = await Promise.all([
+    const examples = async (): Promise<MotionFile> => {
+      const found = meta.files.motion && (await fetch(base + meta.files.motion));
+      return found && found.ok ? found.json() : {};
+    };
+    const [loaded, setups, motion] = await Promise.all([
       Promise.all(variants.map((v) => model.loadModel(base + files[v], meta, palette, veilPalette, v))),
       model.loadSetups(base, meta),
+      examples(),
     ]);
     const figures: Partial<Record<Variant, model.Model>> = Object.fromEntries(variants.map((v, i) => [v, loaded[i]]));
     const scene = new THREE.Scene();
@@ -189,7 +232,7 @@ export class Viewer {
     const pickers: Partial<Record<Variant, Picker>> = Object.fromEntries(
       variants.map((v, i) => [v, createPicker(view.renderer, scene, loaded[i], meta)]),
     );
-    return new Viewer({ meta, files, canvas, figures, setups, view, palette, veilPalette, pickers, start });
+    return new Viewer({ meta, files, canvas, figures, setups, view, palette, veilPalette, pickers, start, motion });
   }
 
   constructor(parts: {
@@ -203,6 +246,10 @@ export class Viewer {
     veilPalette: THREE.DataTexture;
     pickers: Partial<Record<Variant, Picker>>;
     start: Variant;
+    /** The examples as a motion file (`meta.files.motion`). */
+    motion?: MotionFile;
+    /** The surface points the figure rests with on a plane; without, those of the full model as loaded. */
+    surface?: Surface;
   }) {
     this.meta = parts.meta;
     this.canvas = parts.canvas;
@@ -212,6 +259,7 @@ export class Viewer {
     this.#figure = parts.figures[parts.start]!;
     this.#only(null);
     this.#setups = parts.setups;
+    this.#loadedSetups = new Map(parts.setups);
     this.#view = parts.view;
     this.#view.setBounds(() => this.#bounds());
     this.#palette = parts.palette;
@@ -219,8 +267,11 @@ export class Viewer {
     this.#pickers = parts.pickers;
     this.rig = new Rig(this.meta);
     this.stretch = new Stretch(this.meta, this.rig);
-    this.placer = new Holds(this.meta, this.rig, (anchor) => this.#skin(anchor));
+    this.placer = new Holds(this.meta, this.rig, parts.surface ?? ((anchor) => this.#skin(anchor)));
     this.handles = handles(this.rig);
+    this.#examples = parts.motion ?? {};
+    this.#exampleReach = reachOfExamples(this.rig, this.#examples);
+    this.#shipped = Object.fromEntries(Object.entries(parts.figures).map(([v, f]) => [v, new Map(f.clips)]));
     this.#surfaceOf = surfaceCells(this.meta);
     this.#structureOf = new Map(this.meta.structures.map((s) => [s.cell, s.id]));
     this.#patchOf = new Map((this.meta.patches ?? []).map((p) => [p.cell, p]));
@@ -258,6 +309,18 @@ export class Viewer {
     return this.compare ? PANES : [this.variant];
   }
 
+  /** The poses shown: the metadata's, and those of the opened file in place of any of the same name. */
+  get poses(): Record<string, Pose> {
+    return this.opened ? { ...this.meta.poses, ...this.opened.poses } : this.meta.poses;
+  }
+
+  /** The clips: the opened file's first, then the metadata's it does not replace. */
+  get clips(): Clip[] {
+    if (!this.opened) return this.meta.clips;
+    const mine = this.opened.clips;
+    return [...mine, ...this.meta.clips.filter((c) => !mine.some((m) => m.name === c.name))];
+  }
+
   /** Posing by hand belongs to the Joints tab: the handles show while it is open. */
   get editing() {
     return this.tab === "joints";
@@ -266,7 +329,9 @@ export class Viewer {
   /** Whether the own pose differs from where it started. */
   get edited() {
     return (
-      this.angles !== null && this.base !== null && (this.angles !== this.base.angles || this.holds !== this.base.holds)
+      this.angles !== null &&
+      this.base !== null &&
+      (this.angles !== this.base.angles || this.holds !== this.base.holds || this.reach !== this.base.reach)
     );
   }
 
@@ -274,7 +339,13 @@ export class Viewer {
     this.tab = tab;
     if (tab !== "joints") this.handle = null;
     else if (!this.angles) this.#takeOver();
-    else this.base ??= { angles: this.angles, rootTranslation: this.rootTranslation, holds: this.holds };
+    else
+      this.base ??= {
+        angles: this.angles,
+        rootTranslation: this.rootTranslation,
+        holds: this.holds,
+        reach: this.reach,
+      };
     this.#view.state.dirty = true; // redraw, which places or removes the handles
   }
 
@@ -348,7 +419,7 @@ export class Viewer {
     this.#view.split(compare);
     this.#applyLayers();
     if (this.angles) this.#applyCustom(this.angles, this.rootTranslation);
-    else this.#setPose(this.clip, this.time, this.pose ? this.meta.poses[this.pose] : null);
+    else this.#setPose(this.clip, this.time, this.pose ? this.poses[this.pose] : null);
     if (!this.modes.includes(this.mode)) this.setMode("normal");
     else this.#repaint(); // the pickers follow the palette
     if (entering && !keepCamera) this.#view.fitBack();
@@ -377,7 +448,7 @@ export class Viewer {
   get use(): Use | null {
     const from = this.useFrom;
     if (!from) return null;
-    const found = from.kind === "clip" ? this.meta.clips.find((c) => c.name === from.name) : this.meta.poses[from.name];
+    const found = from.kind === "clip" ? this.clips.find((c) => c.name === from.name) : this.poses[from.name];
     return found?.use ?? null;
   }
 
@@ -445,7 +516,7 @@ export class Viewer {
 
   selectClip(clip: string | null) {
     this.playing = clip !== null;
-    this.loop = this.meta.clips.find((c) => c.name === clip)?.loop ?? true;
+    this.loop = this.clips.find((c) => c.name === clip)?.loop ?? true;
     this.#applyPose(clip, 0);
   }
 
@@ -482,22 +553,77 @@ export class Viewer {
   /** An own pose: named angles, standing on the floor unless `rootTranslation` says otherwise. */
   setAngles(angles: Angles, rootTranslation?: Vec3) {
     this.holds = null;
+    this.reach = [];
+    this.#origin = null;
     this.#applyCustom(angles, rootTranslation ?? this.rootTranslation);
     if (!rootTranslation) this.ground();
-    this.base = { angles, rootTranslation: this.rootTranslation, holds: null };
+    this.base = { angles, rootTranslation: this.rootTranslation, holds: null, reach: [] };
   }
 
   /** Back to the pose the editing started from, with its holds. */
   resetPose() {
     if (!this.base) return;
     this.holds = this.base.holds;
+    this.reach = this.base.reach;
     this.#applyCustom(this.base.angles, this.base.rootTranslation);
+    this.#keepHolds();
   }
 
   /** Give up the holds and set the figure down on the floor. */
   letGo() {
     this.holds = null;
+    this.reach = [];
+    this.#keepHolds();
     this.ground();
+  }
+
+  /**
+   * What an anchor of the own pose is held on: `floor`, `pin` (where it is now), a prop of the setup on stage by its
+   * id (along a cylinder, or on the face of a box nearest the anchor), or nothing. The figure is placed anew by its
+   * holds at once; letting the last one go sets it down on the floor.
+   */
+  setHold(name: string, on: string | null) {
+    if (!this.angles) return;
+    const anchor = this.placer.anchors.get(name);
+    if (!anchor) throw new Error(`no anchor ${name}`);
+    if (on !== null && !this.holdChoices(name).includes(on)) throw new Error(`${name} cannot be held on ${on}`);
+    const was = this.holds ?? [];
+    const now = on === null ? null : { anchor, target: this.#target(anchor, on) };
+    const held = was.some((h) => h.anchor === anchor)
+      ? was.flatMap((h) => (h.anchor !== anchor ? [h] : now ? [now] : []))
+      : [...was, ...(now ? [now] : [])];
+    this.holds = held.length ? held : null;
+    this.reach = this.reach.filter((thigh) => this.canReach(thigh));
+    this.#keepHolds();
+    if (this.holds) this.#edit(this.angles);
+    else this.ground();
+  }
+
+  /** Bend the leg of `thigh` to its held foot (its heel and ball both held), or leave it as it is. */
+  setReach(thigh: string, on: boolean) {
+    if (!this.angles || (on && !this.canReach(thigh))) return;
+    this.reach = on ? [...new Set([...this.reach, thigh])] : this.reach.filter((t) => t !== thigh);
+    this.#keepHolds();
+    this.#edit(this.angles);
+  }
+
+  /** Whether the leg of `thigh` can bend to its foot: both its heel and its ball are held. */
+  canReach(thigh: string): boolean {
+    const side = thigh.slice(-2);
+    return ["heel", "ball"].every((part) => this.heldOn(part + side) !== null);
+  }
+
+  /** What an anchor of the own pose is held on, as `setHold` takes it; null where it is free. */
+  heldOn(name: string): string | null {
+    const target = this.holds?.find((h) => h.anchor.name === name)?.target;
+    return target ? (target.prop ?? "pin") : null;
+  }
+
+  /** What an anchor can be held on: the floor, a pin where it has a point, and the props of the setup on stage. */
+  holdChoices(name: string): string[] {
+    const point = this.placer.anchors.get(name)?.joint !== null;
+    const props = this.#props().filter((p) => point || p.kind === "box");
+    return ["floor", ...(point ? ["pin"] : []), ...props.map((p) => p.id)];
   }
 
   setAngle(joint: string, dof: string, value: number) {
@@ -595,9 +721,52 @@ export class Viewer {
       this.holds?.length && {
         setup: this.setup,
         hold: this.placer.describe(this.holds),
-        props: (this.setup && (this.meta.setups[this.setup] as { props?: SetupProps }).props) || [],
+        props: this.#props() as SetupProps,
+        reach: this.reach,
       };
     return poseSpec(name, this.angles ?? this.#currentAngles(), kept || undefined);
+  }
+
+  // ---- motion files
+
+  /**
+   * Open a motion file (JSON in the public form) on top of the examples, in place of the one open before: its poses
+   * and clips are shown with them, a name in it replacing the example's. Throws, and changes nothing, where the file
+   * or what it asks for cannot be shown.
+   */
+  openFile(text: string, name: string) {
+    let data: unknown;
+    try {
+      data = JSON.parse(text);
+    } catch (problem) {
+      throw new Error(`not JSON: ${(problem as Error).message}`);
+    }
+    this.#open(open(this.rig, this.placer, this.meta, this.#examples, data, name));
+  }
+
+  /** Close the opened file: the examples it replaced come back. */
+  closeFile() {
+    this.#origin = null;
+    this.#open(null);
+  }
+
+  /**
+   * The opened file with the own pose in it, in the public form: in the place of the file's pose it was taken over
+   * from, else as `my_pose` (`my_pose_2`, …). The file stays open with the pose in it, so that saving again replaces
+   * it. Without an own pose, the file as it is.
+   */
+  saveFile(): { name: string; text: string } {
+    const file = this.opened?.file ?? null;
+    let saved: MotionFile = file ?? {};
+    if (this.angles) {
+      const name = this.#origin ?? freeName(file);
+      const hold = this.holds && this.placer.describe(this.holds);
+      saved = withPose(file, name, { angles: this.angles, setup: this.setup, hold, reach: this.reach }, this.#props());
+      this.#origin = name;
+    }
+    const out = { name: this.opened?.name ?? "my-poses.json", text: formatFile(saved) };
+    this.openFile(out.text, out.name);
+    return out;
   }
 
   // ---- the figure under the pointer
@@ -671,10 +840,12 @@ export class Viewer {
       clip: this.clip ? { name: this.clip, time: this.time } : null,
       setup: this.setup,
       ...(this.angles && this.holds?.length && { hold: this.placer.describe(this.holds) }),
+      ...(this.angles && this.reach.length && { reach: this.reach }),
       ...(this.angles && { useFrom: this.useFrom }),
       angles: tidyAngles(this.angles ?? this.#currentAngles()),
       rootTranslation: this.angles ? this.rootTranslation : model.currentPose(this.#figure).rootTranslation,
       marks: this.marks,
+      ...(this.opened && { file: { name: this.opened.name, motion: this.opened.file } }),
     };
   }
 
@@ -684,6 +855,13 @@ export class Viewer {
 
   /** Rebuild a state copied from the debug tab; missing parts stay as they are. */
   setState(s: Partial<DebugState>) {
+    const file = s.file;
+    if (
+      file &&
+      (file.name !== this.opened?.name || JSON.stringify(file.motion) !== JSON.stringify(this.opened?.file))
+    ) {
+      this.openFile(JSON.stringify(file.motion), file.name); // first: the pose or clip shown may be the file's
+    }
     if (s.compare && this.hasLite)
       this.#show("full", true, !!s.camera); // the camera it records is set below
     else if (s.variant && this.#figures[s.variant]) this.setVariant(s.variant);
@@ -703,8 +881,11 @@ export class Viewer {
       this.useFrom = s.useFrom ?? null; // the pose or clip the own pose was taken over from
       const held = s.hold ? (this.placer.targets(s.hold).filter((h) => h.target !== "pin") as Held[]) : [];
       this.holds = held.length ? held : null;
+      this.reach = this.holds ? (s.reach ?? []) : [];
+      this.#origin = null;
       this.#applyCustom(s.angles, s.rootTranslation ?? [0, 0, 0]);
-      this.base = { angles: s.angles, rootTranslation: this.rootTranslation, holds: this.holds };
+      this.#keepHolds();
+      this.base = { angles: s.angles, rootTranslation: this.rootTranslation, holds: this.holds, reach: this.reach };
       if (s.setup !== undefined) this.#showSetup(s.setup); // an own pose keeps the equipment it was made on
     }
     if (s.camera) this.#view.setCamera(s.camera);
@@ -765,16 +946,16 @@ export class Viewer {
   }
 
   #applyPose(clip: string | null, time: number, pose: string | null = null) {
-    if (pose && !this.meta.poses[pose]) throw new Error(`unknown pose ${pose}`);
+    if (pose && !this.poses[pose]) throw new Error(`unknown pose ${pose}`);
     this.clip = clip;
     this.time = time;
     this.pose = clip ? null : pose;
     this.angles = null;
     this.holds = null;
-    this.#setPose(clip, time, this.pose ? this.meta.poses[this.pose] : null);
+    this.reach = [];
+    this.#setPose(clip, time, this.pose ? this.poses[this.pose] : null);
     this.#showSetup(
-      (clip ? this.meta.clips.find((c) => c.name === clip)?.setup : this.pose && this.meta.poses[this.pose].setup) ??
-        null,
+      (clip ? this.clips.find((c) => c.name === clip)?.setup : this.pose && this.poses[this.pose].setup) ?? null,
     );
     this.#view.state.dirty = true;
     this.#restretch();
@@ -800,28 +981,71 @@ export class Viewer {
     this.#restretch();
   }
 
-  // An edit of the own pose: placed by its holds, else with the root where it is (set down on the floor after).
+  // An edit of the own pose: placed by its holds, with the legs that reach bent to their feet (the turn and the bent
+  // legs go into the angles, so that they describe what is shown), else with the root where it is (set down on the
+  // floor after).
   #edit(angles: Angles) {
     if (!this.holds) return this.#applyCustom(angles, this.rootTranslation);
-    const { q, turn, root } = this.#placed(angles);
-    // the turn goes into the root's angles, so that they describe what is shown
-    const root0 = this.rig.joints[0].name;
-    this.#applyCustom(turn ? { ...angles, [root0]: this.rig.decompose(0, q[0]) } : angles, root);
+    const kept = this.placer.keep(angles, this.#fixed, this.#legs, this.rootTranslation);
+    this.#applyCustom(kept.angles, kept.root);
   }
 
-  // Local rotations and root translation where the holds put the figure for these angles; whether it turned.
+  // Local rotations and root translation where the holds put the figure for these angles (legs as they are).
   #placed(angles: Angles, placer = this.placer, steps?: number) {
     const solved = this.rig.solve(angles);
-    const { turn, root } = placer.placement(solved, this.holds!, { near: this.rootTranslation, steps });
-    const q = turned(solved, turn);
-    return { q, root, turn: q !== solved };
+    const { turn, root } = placer.placement(solved, this.#fixed, { near: this.rootTranslation, steps });
+    return { q: turned(solved, turn), root };
+  }
+
+  // What keeps the own pose: its holds with the feet of the legs that reach pinned where they are now.
+  #keepHolds() {
+    if (!this.holds || !this.angles) {
+      [this.#fixed, this.#legs] = [[], []];
+      return;
+    }
+    const world = this.rig.world(this.rig.solve(this.angles), this.rootTranslation);
+    this.#fixed = this.placer.pinned(this.holds, this.reach, world);
+    this.#legs = this.placer.legs(this.reach, this.#fixed, world);
+  }
+
+  // A target of `setHold` for an anchor, from where the figure is now.
+  #target(anchor: Anchor, on: string): Target {
+    const world = this.rig.world(this.rig.solve(this.angles!), this.rootTranslation);
+    if (on === "floor") return toTarget("plane", new THREE.Vector3(), new THREE.Vector3(0, 1, 0), "floor");
+    if (on === "pin") return toTarget("point", this.placer.at(anchor, world));
+    const prop = this.#props().find((p) => p.id === on)!;
+    const at = new THREE.Vector3(...prop.at);
+    if (prop.kind === "cylinder") {
+      const axis = new THREE.Vector3().setComponent("xyz".indexOf(prop.axis!), 1);
+      return toTarget("line", at, axis, prop.id);
+    }
+    // the face of the box the anchor is nearest, measured by the box's own size: the point of the anchor, or the
+    // middle of the joints of its region
+    const joints = anchor.joint !== null ? [] : anchor.region.map((j) => world.position[j]);
+    const near =
+      anchor.joint !== null
+        ? this.placer.at(anchor, world)
+        : joints.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(joints.length);
+    const away = near
+      .sub(at)
+      .toArray()
+      .map((d, i) => d / prop.size![i]);
+    const i = away.map(Math.abs).indexOf(Math.max(...away.map(Math.abs)));
+    const normal = new THREE.Vector3().setComponent(i, Math.sign(away[i]) || 1);
+    return toTarget("plane", at.addScaledVector(normal, prop.size![i] / 2), normal, prop.id);
+  }
+
+  // The props of the setup on stage: the opened file's, else the examples'.
+  #props(): PropSpec[] {
+    if (!this.setup) return [];
+    return this.opened?.setups[this.setup] ?? this.meta.setups[this.setup]?.props ?? [];
   }
 
   // A drag tries many poses: a placer that scans only the surface lying within 3 cm of its plane now.
   #lookAhead(): Holds {
     const world = this.rig.world(this.rig.solve(this.angles!), this.rootTranslation);
     const near = new Map<string, Skin>();
-    for (const { anchor, target } of this.holds!) {
+    for (const { anchor, target } of this.#fixed) {
       if (target.kind !== "plane" || (anchor.joint !== null && !anchor.within)) continue;
       near.set(anchor.name, nearPlane(this.#skin(anchor.name), this.rig, world, target.direction!, 0.03));
     }
@@ -862,24 +1086,87 @@ export class Viewer {
     return this.rig.anglesOf(fromRotations(this.rig, model.currentPose(this.#figure).rotations));
   }
 
-  // Continue from what is shown as an own pose, with its holds.
+  // Continue from what is shown as an own pose, with its holds and the legs that reach.
   #takeOver() {
     const shown = model.currentPose(this.#figure);
     const angles = tidyAngles(this.#currentAngles());
     const holds = this.#heldNow(shown);
+    const reach = holds ? this.#reachNow() : [];
+    this.#origin = this.pose && this.opened?.poses[this.pose] ? this.pose : null;
     this.#applyCustom(angles, shown.rootTranslation);
     this.holds = holds;
-    this.base = { angles, rootTranslation: shown.rootTranslation, holds };
+    this.reach = reach.filter((thigh) => this.canReach(thigh));
+    this.#keepHolds();
+    this.base = { angles, rootTranslation: shown.rootTranslation, holds, reach: this.reach };
+  }
+
+  // The legs of the pose or clip frame shown that bend to their held feet.
+  #reachNow(): string[] {
+    if (this.clip) {
+      const mine = this.opened?.clips.find((c) => c.name === this.clip);
+      const timeline = mine ? mine.frames.reach : (this.#exampleReach.clips[this.clip] ?? []);
+      return timeline.filter((r) => r.time <= this.time + 1e-6).at(-1)?.reach ?? [];
+    }
+    if (!this.pose) return [];
+    return this.opened?.poses[this.pose] ? this.opened.reach[this.pose] : (this.#exampleReach.poses[this.pose] ?? []);
+  }
+
+  // A file opened, or none: its clips go on the figures, its setups on stage, and what is shown is shown anew.
+  #open(opened: Opened | null) {
+    for (const [v, figure] of Object.entries(this.#figures) as [Variant, model.Model][]) {
+      figure.clips = new Map(this.#shipped[v]);
+      for (const clip of opened?.clips ?? []) {
+        figure.clips.set(
+          clip.name,
+          model.framesClip(
+            figure,
+            clip.name,
+            this.rig.joints.map((j) => j.name),
+            clip.frames,
+          ),
+        );
+      }
+    }
+    const stage = this.#figure.scene.parent;
+    for (const name of Object.keys(this.opened?.setups ?? {})) {
+      const group = this.#setups.get(name);
+      group?.removeFromParent();
+      this.#setups.delete(name);
+    }
+    model.showSetup(this.#loadedSetups, null); // one the file replaces stays hidden
+    for (const [name, group] of this.#loadedSetups) this.#setups.set(name, group); // the examples' back
+    for (const [name, props] of Object.entries(opened?.setups ?? {})) {
+      const group = model.propsOf(name, props);
+      stage?.add(group);
+      this.#setups.set(name, group);
+    }
+    this.opened = opened;
+    this.#reshow();
+  }
+
+  // What was shown, as the files now give it: a pose or clip by its name, or the pose the viewer starts in where it
+  // is gone. An own pose stays, without the equipment and holds of a setup that is gone.
+  #reshow() {
+    if (this.angles) {
+      const gone = this.setup && !this.#setups.has(this.setup);
+      this.#showSetup(gone ? null : this.setup);
+      if (gone) this.letGo();
+      return;
+    }
+    const clip = this.clip && this.clips.find((c) => c.name === this.clip);
+    if (clip) this.#applyPose(clip.name, Math.min(this.time, this.#duration()));
+    else if (this.clip) this.closeClip();
+    else this.#applyPose(null, 0, this.pose && this.poses[this.pose] ? this.pose : this.poses.stand ? "stand" : "rest");
   }
 
   // The holds of the pose or clip frame shown, pins at the places their anchors have in it; null without.
   #heldNow(shown: Pose): Held[] | null {
     const hold = this.clip
-      ? this.meta.clips
+      ? this.clips
           .find((c) => c.name === this.clip)
           ?.holds?.filter((h) => h.time <= this.time + 1e-6)
           .at(-1)?.hold
-      : this.pose && this.meta.poses[this.pose].hold;
+      : this.pose && this.poses[this.pose].hold;
     if (!hold) return null;
     const world = this.rig.world(fromRotations(this.rig, shown.rotations), shown.rootTranslation);
     return this.placer.targets(hold).map(({ anchor, target }) => ({
@@ -981,4 +1268,25 @@ export class Viewer {
       down = null;
     });
   }
+}
+
+// The legs of the examples that reach: by pose, and by clip as a timeline (a key's own, else its pose's, else the
+// one before), as `playClip` reads them.
+function reachOfExamples(rig: Rig, motion: MotionFile) {
+  const poses = Object.fromEntries(
+    Object.entries(motion.poses ?? {}).map(([name, spec]) => [name, reachOf(spec.reach, rig)]),
+  );
+  const clips = Object.fromEntries(
+    Object.entries(motion.clips ?? {}).map(([name, clip]) => {
+      const timeline: { time: number; reach: string[] }[] = [];
+      let now: string[] = [];
+      for (const key of clip.keys) {
+        const legs = key.reach ?? motion.poses?.[key.pose]?.reach;
+        if (legs) now = reachOf(legs, rig);
+        if (timeline.at(-1)?.reach.join() !== now.join()) timeline.push({ time: key.time, reach: now });
+      }
+      return [name, timeline];
+    }),
+  );
+  return { poses, clips };
 }

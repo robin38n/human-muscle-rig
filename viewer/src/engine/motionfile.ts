@@ -1,0 +1,344 @@
+// Motion files in the viewer: one opened on top of the examples, as `pipeline motion` reads it (a name in the file
+// replaces the example's, `base` may name an example), its poses placed and its clips played by the reference runtime
+// (`Holds.pose`, `playClip`); and the own pose saved into it, in the public form (schema/motion.schema.json).
+import { type Holds, type SavedHold, turned } from "./holds";
+import { type Played, holdOf, playClip, reaching } from "./keys";
+import type { Clip, HoldSpec, Meta, MotionFile, Pose, PoseSpec, PropSpec, TargetSpec } from "./meta";
+import { type Angles, type Rig, toRotations } from "./rig";
+
+/** A motion file opened in the viewer, and what the runtime makes of it. */
+export interface Opened {
+  name: string; // of the file
+  file: MotionFile; // as it was read; saving writes it back with the own pose
+  /** The file's poses, placed, in the form of the metadata's. */
+  poses: Record<string, Pose>;
+  /** The legs of each of its poses that bend to their held feet, by thigh joint. */
+  reach: Record<string, string[]>;
+  /** The file's clips, with their frames placed (`playClip`). */
+  clips: (Clip & { frames: Played })[];
+  /** The props of the file's own setups. */
+  setups: Record<string, PropSpec[]>;
+  /** Poses whose limbs hang in the pipeline (`hang`), which the viewer shows by the angles written. */
+  hung: Record<string, string[]>;
+}
+
+// ---- reading
+
+const NAME = /^[a-z][a-z0-9_]*$/;
+const FACES = ["top", "bottom", "left", "right", "front", "back"];
+type Check = (value: unknown, at: string) => void;
+
+const fail = (at: string, message: string): never => {
+  throw new Error(`${at}: ${message}`);
+};
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+function object(known: Record<string, Check>, required: string[] = []): Check {
+  return (value, at) => {
+    if (!isObject(value)) return fail(at, "must be an object");
+    for (const key of Object.keys(value)) if (!(key in known)) fail(at, `unknown entry '${key}'`);
+    for (const key of required) if (!(key in value)) fail(at, `needs '${key}'`);
+    for (const [key, check] of Object.entries(known)) if (key in value) check(value[key], `${at}/${key}`);
+  };
+}
+const byName =
+  (each: Check, least = 0): Check =>
+  (value, at) => {
+    if (!isObject(value)) return fail(at, "must be an object");
+    if (Object.keys(value).length < least) fail(at, "is empty");
+    for (const [key, v] of Object.entries(value)) {
+      if (!NAME.test(key)) fail(at, `'${key}' is no name (lowercase letters, digits and _)`);
+      each(v, `${at}/${key}`);
+    }
+  };
+const list =
+  (each: Check, least = 0): Check =>
+  (value, at) => {
+    if (!Array.isArray(value)) return fail(at, "must be a list");
+    if (value.length < least) fail(at, `needs at least ${least}`);
+    value.forEach((v, i) => each(v, `${at}/${i}`));
+  };
+const number =
+  (above = -Infinity, orEqual = true): Check =>
+  (v, at) => {
+    if (typeof v !== "number" || !Number.isFinite(v)) fail(at, "must be a number");
+    if ((v as number) < above || (!orEqual && v === above))
+      fail(at, `must be ${orEqual ? "at least" : "above"} ${above}`);
+  };
+const name: Check = (v, at) => (typeof v === "string" && NAME.test(v)) || fail(at, "must be a name");
+const flag: Check = (v, at) => typeof v === "boolean" || fail(at, "must be true or false");
+const names: Check = (v, at) => {
+  list(name)(v, at);
+  if (new Set(v as string[]).size !== (v as string[]).length) fail(at, "names one twice");
+};
+
+const target: Check = (v, at) => {
+  object({
+    prop: name,
+    at: number(),
+    face: (f, where) => FACES.includes(f as string) || fail(where, `must be one of ${FACES.join(", ")}`),
+    pin: (p, where) => p === true || fail(where, "must be true"),
+  })(v, at);
+  const t = v as TargetSpec;
+  if (t.pin ? Object.keys(t).length > 1 : t.prop === undefined) fail(at, "is a prop (with `at` or `face`) or a pin");
+  if (t.prop === "pin" || (t.at !== undefined && t.face !== undefined))
+    fail(at, "is a prop (with `at` or `face`) or a pin");
+};
+const hold = byName(target, 1);
+const pose = object({
+  angles: byName(byName(number(), 1)),
+  chains: byName(byName(list(number(), 1), 1)),
+  base: name,
+  setup: name,
+  hold,
+  reach: names,
+  lift: number(0),
+  hang: (v, at) => (list(name, 1)(v, at), names(v, at)),
+});
+const key = object({ time: number(0), pose: name, hold, reach: names, pass: flag, hop: number(0, false) }, [
+  "time",
+  "pose",
+]);
+const clip = object({ setup: name, loop: flag, checkAt: list(number(0), 1), keys: list(key, 2) }, ["keys"]);
+const vec3: Check = (v, at) => (list(number())(v, at), (v as number[]).length === 3 || fail(at, "needs 3 numbers"));
+const prop: Check = (v, at) => {
+  const kind = isObject(v) && v.kind;
+  const id: Check = (i, where) => (name(i, where), i !== "floor" || fail(where, "'floor' is taken"));
+  if (kind === "box") {
+    const size: Check = (s, where) => (vec3(s, where), list(number(0, false))(s, where));
+    return object({ id, kind: () => {}, at: vec3, size }, ["id", "at", "size"])(v, at);
+  }
+  if (kind === "cylinder") {
+    const axis: Check = (a, where) => ["x", "y", "z"].includes(a as string) || fail(where, "must be x, y or z");
+    const known = { id, kind: () => {}, at: vec3, axis, radius: number(0, false), length: number(0, false) };
+    return object(known, ["id", "at", "axis", "radius", "length"])(v, at);
+  }
+  fail(at, "must be a box or a cylinder");
+};
+const setup = object({ props: list(prop, 1) }, ["props"]);
+const motionFile = object({
+  $schema: (v, at) => typeof v === "string" || fail(at, "must be text"),
+  poses: byName(pose),
+  clips: byName(clip),
+  setups: byName(setup),
+});
+
+/**
+ * A motion file in the public form, checked for what the schema asks (entries, names and types); a mistake is named
+ * with its place in the file. Poses and clips are checked further when they are used.
+ */
+export function checked(data: unknown): MotionFile {
+  motionFile(data, "file");
+  return data as MotionFile;
+}
+
+/** A pose with the entries of its `base` filled in, as `pose.based` in the pipeline. */
+export function based(poses: Record<string, PoseSpec>, pose: string, above: string[] = []): PoseSpec {
+  const spec = poses[pose];
+  if (!spec.base) return spec;
+  if (!poses[spec.base]) throw new Error(`pose ${pose}: base '${spec.base}' does not exist`);
+  if ([pose, ...above].includes(spec.base)) throw new Error(`pose ${pose}: its base leads back to itself`);
+  const { base: _, ...own } = spec;
+  const from = based(poses, spec.base, [pose, ...above]);
+  // a joint, twins or chain the pose names replaces every rotation the base gives that name, in either section
+  const named = new Set([...Object.keys(spec.angles ?? {}), ...Object.keys(spec.chains ?? {})]);
+  const kept = <T>(section?: Record<string, T>) =>
+    Object.fromEntries(Object.entries(section ?? {}).filter(([target]) => !named.has(target)));
+  const angles = { ...kept(from.angles), ...spec.angles };
+  const chains = { ...kept(from.chains), ...spec.chains };
+  const out: PoseSpec = { ...from, ...own };
+  delete out.angles;
+  delete out.chains;
+  return { ...out, ...(Object.keys(angles).length && { angles }), ...(Object.keys(chains).length && { chains }) };
+}
+
+/** The angles of a pose by each joint's own name: twins and chains spelled out, a joint given twice added up. */
+export function spelled(rig: Rig, meta: Meta, spec: PoseSpec, label = "pose"): Angles {
+  const joints = (target: string) => {
+    if (meta.chains?.[target]) return meta.chains[target];
+    if (rig.index.has(target)) return [target];
+    const twins = [`${target}_r`, `${target}_l`];
+    if (twins.every((twin) => rig.index.has(twin))) return twins;
+    throw new Error(`${label}: no joint or chain called '${target}'`);
+  };
+  const out: Angles = {};
+  for (const section of [spec.angles ?? {}, spec.chains ?? {}]) {
+    for (const [target, rotations] of Object.entries(section)) {
+      const of = joints(target);
+      for (const [rotation, value] of Object.entries(rotations)) {
+        if (section === spec.chains && spec.angles?.[target]?.[rotation] !== undefined) {
+          throw new Error(`${label}: ${target}.${rotation} is given in both angles and chains`);
+        }
+        const values = Array.isArray(value) ? value : of.map(() => value);
+        if (values.length !== of.length) throw new Error(`${label}: ${target}.${rotation} needs ${of.length} angles`);
+        of.forEach((joint, i) => {
+          if (!rig.joints[rig.index.get(joint)!].dof.some(([dof]) => dof === rotation)) {
+            throw new Error(`${label}: ${joint} has no rotation '${rotation}'`);
+          }
+          (out[joint] ??= {})[rotation] = (out[joint][rotation] ?? 0) + values[i];
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * A motion file (`data`, parsed JSON) opened on top of `examples`: its poses placed by their holds, `lift` and
+ * `reach` (`Holds.pose`), its clips played (`playClip`). `hang` is the pipeline's: such a limb keeps the angles
+ * written (`hung`). Throws, naming the place, where the file or what it asks for cannot be shown.
+ */
+export function open(rig: Rig, holds: Holds, meta: Meta, examples: MotionFile, data: unknown, name: string): Opened {
+  const file = checked(data);
+  const poses = { ...examples.poses, ...file.poses };
+  const setups = { ...examples.setups, ...file.setups };
+  const keyed = Object.values(file.clips ?? {}).flatMap((c) => c.keys.map((k) => k.pose));
+  const hung: Record<string, string[]> = {};
+  const resolved: Record<string, PoseSpec> = {};
+  for (const pose of new Set([...Object.keys(file.poses ?? {}), ...keyed])) {
+    if (!poses[pose]) continue; // a key names it with its time when the clip is played
+    const spec = based(poses, pose);
+    if (spec.setup && !setups[spec.setup]) throw new Error(`pose ${pose}: no setup '${spec.setup}'`);
+    if (spec.hang && file.poses?.[pose]) hung[pose] = spec.hang;
+    const { setup, hold, reach, lift } = spec;
+    resolved[pose] = { setup, hold, reach, lift, angles: spelled(rig, meta, spec, `pose ${pose}`) };
+  }
+  const motion: MotionFile = { poses: resolved, clips: file.clips, setups };
+
+  const placed: Record<string, Pose> = {};
+  const reach: Record<string, string[]> = {};
+  for (const pose of Object.keys(file.poses ?? {})) {
+    const spec = resolved[pose];
+    const where = `pose ${pose}`;
+    const shown = spec.hold && holdOf(spec.hold, spec.setup ? setups[spec.setup].props : [], meta.anchors);
+    if (shown && spec.lift)
+      throw new Error(`${where}: \`lift\` belongs to the floor rule; with \`hold\` it means nothing`);
+    const legs = spec.reach ? reaching(rig, meta, spec.reach, shown, where, false) : [];
+    const q = rig.solve(spec.angles ?? {});
+    const at = holds.pose(q, shown ?? {}, spec.lift ?? 0, legs);
+    placed[pose] = {
+      rotations: toRotations(rig, at.rotations ?? turned(q, at.turn)),
+      rootTranslation: at.root,
+      ...(spec.setup && { setup: spec.setup }),
+      ...(shown && { hold: shown }),
+    };
+    reach[pose] = legs;
+  }
+
+  const clips = Object.entries(file.clips ?? {}).map(([clip, spec]) => {
+    if (spec.setup && !setups[spec.setup]) throw new Error(`clip ${clip}: no setup '${spec.setup}'`);
+    const frames = playClip(rig, holds, meta, motion, clip);
+    return {
+      name: clip,
+      duration: spec.keys.at(-1)!.time,
+      loop: spec.loop ?? false,
+      ...(spec.setup && { setup: spec.setup }),
+      ...(frames.holds.length && { holds: frames.holds }),
+      frames,
+    };
+  });
+  const own = Object.fromEntries(Object.entries(file.setups ?? {}).map(([setup, { props }]) => [setup, props]));
+  return { name, file, poses: placed, reach, clips, setups: own, hung };
+}
+
+// ---- saving
+
+/** What the viewer saves of the own pose. `hold` as the debug state keeps it, `reach` by thigh joint. */
+export interface Own {
+  angles: Angles;
+  setup: string | null;
+  hold: SavedHold | null;
+  reach: string[];
+}
+
+const BOX_FACES = [
+  ["right", "left"],
+  ["bottom", "top"],
+  ["back", "front"],
+]; // by axis, then by the sign of the normal
+
+const round = (v: number, step: number) => Math.round(v / step) * step;
+
+// A held place as a motion file writes it; a point without a prop is a pin, kept where the anchor was.
+function targetSpec(entry: SavedHold[string], props: PropSpec[]): TargetSpec {
+  if (!entry.prop) return { pin: true };
+  if (entry.prop === "floor") return { prop: "floor" };
+  const prop = props.find((p) => p.id === entry.prop);
+  if (!prop) throw new Error(`no prop ${entry.prop} on stage`);
+  if (prop.kind === "cylinder") {
+    const i = "xyz".indexOf(prop.axis!);
+    return entry.kind === "line" ? { prop: prop.id } : { prop: prop.id, at: round(entry.point[i] - prop.at[i], 1e-4) };
+  }
+  const normal = entry.normal!;
+  const axis = normal.map(Math.abs).indexOf(Math.max(...normal.map(Math.abs)));
+  const face = BOX_FACES[axis][normal[axis] > 0 ? 1 : 0];
+  return face === "top" ? { prop: prop.id } : { prop: prop.id, face };
+}
+
+/** A hold as a motion file writes it: by anchor, twins held alike as one entry without `_r` or `_l`. */
+export function holdSpec(hold: SavedHold, props: PropSpec[]): HoldSpec {
+  const written = Object.fromEntries(Object.entries(hold).map(([anchor, entry]) => [anchor, targetSpec(entry, props)]));
+  const out: HoldSpec = {};
+  for (const [anchor, spec] of Object.entries(written)) {
+    const pair = anchor.match(/^(.*)_([rl])$/);
+    const twin = pair && written[`${pair[1]}_${pair[2] === "r" ? "l" : "r"}`];
+    if (!pair || !twin || JSON.stringify(twin) !== JSON.stringify(spec)) out[anchor] = spec;
+    else if (pair[2] === "r") out[pair[1]] = spec;
+  }
+  return out;
+}
+
+/** Thigh joints as a motion file writes them: both twins as one. */
+function legsSpec(reach: string[]): string[] {
+  const out: string[] = [];
+  for (const thigh of reach) {
+    const pair = thigh.match(/^(.*)_([rl])$/);
+    const both = pair && reach.includes(`${pair[1]}_${pair[2] === "r" ? "l" : "r"}`);
+    if (!both) out.push(thigh);
+    else if (!out.includes(pair[1])) out.push(pair[1]);
+  }
+  return out;
+}
+
+/** A name for a new pose in `file`: `stem`, else `stem_2`, `stem_3`, … */
+export function freeName(file: MotionFile | null, stem = "my_pose"): string {
+  const taken = (n: string) => !!file?.poses?.[n];
+  let k = 1;
+  while (taken(k === 1 ? stem : `${stem}_${k}`)) k++;
+  return k === 1 ? stem : `${stem}_${k}`;
+}
+
+/**
+ * `file` with the own pose in it as `name` (a pose of that name is replaced in its place): every joint by its own
+ * name, angles to 0.01°, and the setup, hold and legs that reach it keeps. `props` are those of its setup.
+ */
+export function withPose(file: MotionFile | null, name: string, own: Own, props: PropSpec[]): MotionFile {
+  const angles: Angles = {};
+  for (const [joint, a] of Object.entries(own.angles)) {
+    const kept = Object.entries(a)
+      .map(([dof, v]) => [dof, round(v, 0.01)] as const)
+      .filter(([, v]) => v !== 0)
+      .map(([dof, v]) => [dof, Number(v.toFixed(2))]);
+    if (kept.length) angles[joint] = Object.fromEntries(kept);
+  }
+  const hold = own.hold && holdSpec(own.hold, props);
+  const pose: PoseSpec = {
+    ...(own.setup && { setup: own.setup }),
+    ...(hold && Object.keys(hold).length && { hold }),
+    ...(own.reach.length && { reach: legsSpec(own.reach) }),
+    ...(Object.keys(angles).length && { angles }),
+  };
+  return { ...file, poses: { ...file?.poses, [name]: pose } };
+}
+
+/** JSON with two spaces, an object or list that holds no other on one line. */
+export function formatFile(file: MotionFile): string {
+  return (
+    JSON.stringify(file, null, 2).replace(/[[{][^[\]{}]*[\]}]/g, (inner) =>
+      inner
+        .replace(/\s*\n\s*/g, " ")
+        .replace(/^([[{]) /, "$1")
+        .replace(/ ([\]}])$/, "$1"),
+    ) + "\n"
+  );
+}

@@ -121,6 +121,23 @@ const UI = {
   custom: ["Own pose", "Eigene Pose"],
   editInJoints: ["Edit", "Bearbeiten"],
   toJoints: ["Adjust this pose by hand", "Diese Pose von Hand anpassen"],
+  openFile: ["Open file", "Datei öffnen"],
+  openFileHint: [
+    "Opens a motion file (JSON): its poses and moves join the examples, a name in it in place of the example's",
+    "Öffnet eine Bewegungsdatei (JSON): Ihre Posen und Bewegungen kommen zu den Beispielen, ein Name darin ersetzt das Beispiel",
+  ],
+  saveFile: ["Save file", "Datei speichern"],
+  saveFileHint: [
+    "Saves the own pose into the open file, or into a new one, as a motion file (JSON)",
+    "Speichert die eigene Pose in die geöffnete Datei oder in eine neue, als Bewegungsdatei (JSON)",
+  ],
+  closeFile: ["Close file", "Datei schließen"],
+  examples: ["Examples", "Beispiele"],
+  openFailed: ["Could not open {name}: {reason}", "{name} ließ sich nicht öffnen: {reason}"],
+  hangNote: [
+    "{poses}: limbs that hang (hang) are worked out by the pipeline; here they keep the angles written.",
+    "{poses}: Hängende Gliedmaßen (hang) berechnet die Pipeline; hier behalten sie die geschriebenen Winkel.",
+  ],
 
   // joints
   editHint: [
@@ -135,6 +152,23 @@ const UI = {
   letGoHint: [
     "Give up the holds and set the figure down on the floor",
     "Den Halt aufgeben und die Figur auf den Boden stellen",
+  ],
+  holdsGroup: ["Holds", "Halt"],
+  right: ["Right", "Rechts"],
+  left: ["Left", "Links"],
+  notHeld: ["–", "–"],
+  notHeldName: ["Not held", "Kein Halt"],
+  pinned: ["Pinned", "Fixiert"],
+  heldOn: ["{anchor}: held on", "{anchor}: gehalten an"],
+  reachLegs: ["Leg bends to the foot", "Bein beugt sich zum Fuß"],
+  reachOn: [
+    "{leg}: bends to its held foot, so that heel and ball stay where they stand",
+    "{leg}: beugt sich zum gehaltenen Fuß, sodass Ferse und Ballen stehen bleiben",
+  ],
+  reachOff: ["{leg}: hold its heel and ball first", "{leg}: zuerst Ferse und Ballen halten"],
+  holdsHint: [
+    "On the floor or a prop a hold may slide along it; pinned, it stays where it is.",
+    "Am Boden oder an einem Gerät darf ein Halt gleiten; fixiert bleibt er, wo er ist.",
   ],
   pivotNote: [
     "A ring stays in place: that joint only turns.",
@@ -198,6 +232,8 @@ const UI = {
   stateCamera: ["Camera", "Kamera"],
   stateCanvas: ["Canvas", "Bildfläche"],
   stateAngles: ["Edited angles", "Geänderte Winkel"],
+  stateFile: ["Motion file", "Bewegungsdatei"],
+  fileCounts: ["{poses} poses, {clips} moves", "{poses} Posen, {clips} Bewegungen"],
   allShown: ["all shown", "alle sichtbar"],
   hiddenLayers: ["hidden: {list}", "ausgeblendet: {list}"],
   nothing: ["nothing", "nichts"],
@@ -320,6 +356,18 @@ const DOFS: Texts = {
 
 const SIDES: Texts = { r: ["right", "rechts"], l: ["left", "links"] };
 
+const ANCHORS: Texts = {
+  body: ["Whole body", "Ganzer Körper"],
+  palm: ["Palm, gripping", "Hand, greifend"],
+  flat_palm: ["Palm, flat", "Hand, flach"],
+  ball: ["Ball of the foot", "Fußballen"],
+  knee: ["Knee", "Knie"],
+  heel: ["Heel", "Ferse"],
+  toes: ["Toes", "Zehen"],
+  upper_back: ["Upper back", "Oberer Rücken"],
+  back: ["Back", "Rücken"],
+};
+
 /** `side_bend_left` → `Side bend left`, for names no table knows yet. */
 export const fallback = (id: string) => id.charAt(0).toUpperCase() + id.slice(1).replaceAll("_", " ");
 
@@ -330,6 +378,8 @@ export const regionName = from(REGIONS);
 export const poseName = from(POSES);
 export const clipName = from(CLIPS);
 export const dofName = from(DOFS);
+/** A place on the body that holds (`anchors` of the metadata), by its name without the side. */
+export const anchorName = from(ANCHORS);
 
 export function partName(lang: Lang, part: string, side?: string) {
   const name = from(PARTS)(lang, part);
@@ -337,4 +387,4 @@ export function partName(lang: Lang, part: string, side?: string) {
 }
 
 /** Every table, for the completeness test. */
-export const TABLES = { UI, LAYERS, REGIONS, POSES, CLIPS, PARTS, DOFS, SIDES };
+export const TABLES = { UI, LAYERS, REGIONS, POSES, CLIPS, PARTS, DOFS, SIDES, ANCHORS };

@@ -9,6 +9,8 @@ const files = ["human-muscle-rig.glb", "human-muscle-rig.meshopt.glb", "human-mu
 // the lighter model, when the metadata has one (its USDZ is not for the web)
 const lite = meta.variants?.lite?.files;
 if (lite) files.push(lite.glb, lite.glbMeshopt);
+// the examples as a motion file: what a file opened in the viewer builds on, and the legs of the examples that reach
+if (meta.files.motion) files.push(meta.files.motion);
 
 const target = join(root, "viewer", "public", "model");
 mkdirSync(target, { recursive: true });

@@ -100,6 +100,17 @@
       <dt>{t(lang, "stretched")}</dt>
       <dd>{t(lang, "structures", { n: viewer.stretched.size })}</dd>
     {/if}
+    {#if snapshot.file}
+      <dt>{t(lang, "stateFile")}</dt>
+      <dd>
+        {snapshot.file.name}<small>
+          {t(lang, "fileCounts", {
+            poses: Object.keys(snapshot.file.motion.poses ?? {}).length,
+            clips: Object.keys(snapshot.file.motion.clips ?? {}).length,
+          })}
+        </small>
+      </dd>
+    {/if}
     <dt>{t(lang, "stateFigure")}</dt>
     <dd>
       {#if snapshot.clip}

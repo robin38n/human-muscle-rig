@@ -1329,6 +1329,41 @@ section:not(.loose) > .group {
 .choices + .hint {
   margin-top: 14px;
 }
+/* the opened file's entries under its name, then the examples */
+.list-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  margin-top: 8px;
+  padding: 0 2px 0 10px;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.list-head:first-child {
+  margin-top: 0;
+}
+.list-head .file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list-head .icon-btn {
+  margin-left: auto;
+}
+.list-note {
+  padding: 2px 10px 4px;
+}
+.file-problem {
+  margin-bottom: 12px;
+}
+/* the file, then the way to the joints below */
+.tab-foot.rows {
+  flex-wrap: wrap;
+}
+.tab-foot .btn.wide {
+  flex-basis: 100%;
+}
 
 /* joints */
 .legend {
@@ -1440,6 +1475,78 @@ section:not(.loose) > .group {
 }
 .inspector .slider + .hint {
   margin-top: 10px;
+}
+/* what holds, right and left, below the list of joints */
+.holds-head {
+  width: calc(100% + 16px);
+  margin: 12px -8px 0;
+}
+.holds-head .count {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+.holds {
+  display: grid;
+  grid-template-columns: 1fr 92px 92px;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 4px 0 10px;
+}
+.holds .col {
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+}
+.holds .name {
+  min-width: 0;
+  color: var(--ink-2);
+}
+/* a choice of many: the native list, shown in the look of the panel; held is ink, as what is chosen */
+.pick {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 6px 0 8px;
+  border-radius: var(--radius);
+  background: var(--fill);
+  color: var(--ink-3);
+  font-size: 12px;
+  cursor: pointer;
+}
+.pick:hover {
+  background: var(--fill-hover);
+  color: var(--ink);
+}
+.pick.on {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.pick.both {
+  grid-column: 2 / 4;
+}
+.pick select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.pick:has(select:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.pick .shown {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.holds .side:disabled {
+  opacity: 0.45;
 }
 textarea.code {
   display: block;

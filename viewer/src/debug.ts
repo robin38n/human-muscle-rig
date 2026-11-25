@@ -1,7 +1,7 @@
 // The debug state: everything needed to rebuild what the viewer shows, as text to paste into a chat.
 import type { Theme } from "./engine/backdrop";
 import type { SavedHold } from "./engine/holds";
-import type { Mode, Variant, Vec3, ViewSpec } from "./engine/meta";
+import type { Mode, MotionFile, Variant, Vec3, ViewSpec } from "./engine/meta";
 import type { Angles } from "./engine/rig";
 import type { Role } from "./engine/roles";
 import type { CameraState } from "./engine/view";
@@ -43,9 +43,11 @@ export interface DebugState {
   clip: { name: string; time: number } | null; // … or a clip at a time
   setup?: string | null; // the equipment on stage; states copied before it was recorded lack it
   hold?: SavedHold; // what keeps an own pose in place, if it keeps something; pins are points at their places
+  reach?: string[]; // the legs of an own pose that bend to their held feet, by thigh joint
   angles: Angles; // named angles of what is shown, as in rig/motion.yaml; zero angles left out
   rootTranslation: Vec3;
   marks: Mark[];
+  file?: { name: string; motion: MotionFile }; // the motion file opened, whose poses and clips are shown too
 }
 
 export const ABOUT = "human-muscle-rig viewer state: hmr.setState(state) or tools/viewer-state.mjs rebuilds this view";
@@ -141,14 +143,20 @@ export function holdSpec(hold: SavedHold, props: SetupProps): string | null {
   return entries.length ? `{${entries.join(", ")}}` : null;
 }
 
-/** A pose for rig/motion.yaml: `name:`, the `setup:` and `hold:` of an own pose that keeps holds, one line per joint. */
+/**
+ * A pose for rig/motion.yaml: `name:`, the `setup:`, `hold:` and `reach:` of an own pose that keeps holds, one line
+ * per joint.
+ */
 export function poseSpec(
   name: string,
   angles: Angles,
-  kept?: { setup: string | null; hold: SavedHold; props: SetupProps },
+  kept?: { setup: string | null; hold: SavedHold; props: SetupProps; reach?: string[] },
 ): string {
   const hold = kept && holdSpec(kept.hold, kept.props);
-  const keeps = [kept?.setup && `    setup: ${kept.setup}`, hold && `    hold: ${hold}`].filter(Boolean);
+  const legs = kept?.reach ?? [];
+  const both = legs.length === 2 && legs.every((thigh) => thigh.startsWith("thigh_"));
+  const reach = legs.length && `    reach: [${both ? "thigh" : legs.join(", ")}]`;
+  const keeps = [kept?.setup && `    setup: ${kept.setup}`, hold && `    hold: ${hold}`, reach].filter(Boolean);
   const lines = Object.entries(tidyAngles(angles)).map(
     ([joint, a]) =>
       `    ${joint}: {${Object.entries(a)

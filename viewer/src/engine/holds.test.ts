@@ -219,6 +219,62 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     }
   });
 
+  it("keeps an own pose taken over from the squat's first frame as the clip places the frames after it", () => {
+    // Each frame of the squat as named angles (the pipeline's frames slerp a knee off what its two rotations reach,
+    // so they are read back first), placed by Holds.clip; and an own pose taken over at the first frame, given the
+    // angles of each frame in turn with the turn it has, as a hand moving its joints would. Heel and ball are pinned
+    // where they stand, the legs reach.
+    const clip = reference!.clips.squat;
+    const frames = clip.rotations.map((r) => rig.solve(rig.anglesOf(quats(r))));
+    const placed = holds.clip(frames, clip.holds, clip.lift, clip.fps, clip.reach);
+    const pose = (f: number) => placed[f].rotations!;
+    const start = rig.world(pose(0), placed[0].root);
+    const reach = clip.reach![0].reach;
+    const fixed = holds.pinned(holds.targets(clip.holds[0].hold) as Held[], reach, start);
+    expect(fixed.map((h) => h.target.kind)).toEqual(["point", "point", "point", "point"]);
+    const legs = holds.legs(reach, fixed, start);
+    let near = placed[0].root;
+    let turn = new THREE.Quaternion();
+    frames.forEach((q, f) => {
+      const angles = rig.anglesOf(q);
+      angles.root = rig.decompose(0, turn.clone().multiply(q[0])); // the turn it has kept so far
+      const kept = holds.keep(angles, fixed, legs, near);
+      const now = rig.solve(kept.angles);
+      [near, turn] = [kept.root, now[0].clone().multiply(q[0].clone().invert())];
+      expect(metres(kept.root, placed[f].root), `frame ${f}`).toBeLessThan(METRES);
+      expect(Math.max(...now.map((r, j) => degrees(r, pose(f)[j]))), `frame ${f}`).toBeLessThan(DEGREES);
+    });
+    // and those frames are near the pipeline's: they differ by what the slerp takes the knee off its two rotations
+    const off = Math.max(...placed.map((p, f) => metres(p.root, clip.rootTranslation[f])));
+    expect(off).toBeLessThan(0.01);
+  });
+
+  it("keeps the feet of an own pose where they stand while its knees bend, the soles flat", () => {
+    const pose = reference!.poses.squat_bottom;
+    const world = rig.world(quats(pose.placed!), pose.rootTranslation);
+    const fixed = holds.pinned(holds.targets(pose.hold) as Held[], pose.reach!, world);
+    const legs = holds.legs(pose.reach!, fixed, world);
+    const angles = rig.anglesOf(quats(pose.placed!));
+    // taken over, it stays as it is
+    const kept = holds.keep(angles, fixed, legs, pose.rootTranslation);
+    expect(metres(kept.root, pose.rootTranslation)).toBeLessThan(1e-6);
+    expect(worst(rig.solve(kept.angles), pose.placed!)).toBeLessThan(DEGREES);
+    // the knees bent 6° further and the trunk forward: the figure sinks, heel and ball stay on their pins
+    const bent: Angles = { ...kept.angles, spine_03: { flexion: 10 } };
+    for (const side of ["_r", "_l"])
+      bent[`shin${side}`] = { ...bent[`shin${side}`], flexion: bent[`shin${side}`].flexion + 6 };
+    const after = holds.keep(bent, fixed, legs, kept.root);
+    expect(after.root[1]).toBeLessThan(kept.root[1] - 0.01);
+    const moved = rig.world(rig.solve(after.angles), after.root);
+    for (const { anchor, target } of fixed) {
+      expect(holds.at(anchor, moved).distanceTo(target.point), anchor.name).toBeLessThan(1e-5);
+    }
+    for (const leg of legs) {
+      const sole = leg.across.clone().applyQuaternion(moved.rotation[leg.joints[2]]);
+      expect(Math.abs(sole.dot(leg.keep!.clone().normalize()) - 1)).toBeLessThan(1e-8);
+    }
+  });
+
   it("places every frame of every held clip, and bends the legs that reach", () => {
     expect(Object.keys(reference!.clips).length).toBeGreaterThan(0);
     expect(Object.values(reference!.clips).some((clip) => clip.reach)).toBe(true);

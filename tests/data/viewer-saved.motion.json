@@ -1,0 +1,91 @@
+{
+  "poses": {
+    "low": {
+      "base": "squat_bottom",
+      "angles": {
+        "shin_r": {"flexion": 102},
+        "shin_l": {"flexion": 102},
+        "spine": {"flexion": 4}
+      },
+      "chains": {
+        "neck": {
+          "rotation": [0, 2, 4]
+        }
+      }
+    },
+    "reached": {
+      "base": "squat_stand",
+      "angles": {
+        "root": {"flexion": 8}
+      },
+      "reach": ["thigh"]
+    },
+    "on_box": {
+      "setup": "box_step",
+      "angles": {
+        "thigh_r": {"flexion": 60},
+        "shin_r": {"flexion": 70}
+      },
+      "hold": {
+        "heel_r": {"prop": "step"},
+        "ball_l": {"prop": "floor"},
+        "heel_l": {"prop": "floor"}
+      }
+    },
+    "hop_up": {
+      "angles": {
+        "upper_arm": {"flexion": 60}
+      },
+      "lift": 0.1,
+      "hang": ["upper_arm"]
+    },
+    "stand_again": {"base": "stand"},
+    "my_pose": {
+      "setup": "box_step",
+      "hold": {
+        "heel_r": {"prop": "step"},
+        "ball_r": {"prop": "step"},
+        "heel_l": {"prop": "floor"},
+        "ball_l": {"prop": "floor"},
+        "flat_palm_r": {"pin": true}
+      },
+      "reach": ["thigh"],
+      "angles": {
+        "root": {"flexion": 3.5},
+        "thigh_r": {"flexion": 61.23, "abduction": -2},
+        "shin_r": {"flexion": 70}
+      }
+    }
+  },
+  "clips": {
+    "sink": {
+      "loop": true,
+      "checkAt": [0.5],
+      "keys": [
+        {"time": 0, "pose": "squat_stand"},
+        {"time": 0.5, "pose": "squat_50", "pass": true},
+        {
+          "time": 1,
+          "pose": "low",
+          "hold": {
+            "heel": {"pin": true},
+            "ball": {"pin": true}
+          }
+        },
+        {"time": 1.6, "pose": "squat_stand"}
+      ]
+    }
+  },
+  "setups": {
+    "box_step": {
+      "props": [
+        {
+          "id": "step",
+          "kind": "box",
+          "at": [0.1, 0.1, 0.3],
+          "size": [0.4, 0.2, 0.3]
+        }
+      ]
+    }
+  }
+}

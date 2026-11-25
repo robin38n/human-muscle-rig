@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import type { Meta, Mode, Pose, Quat, Variant, Vec3 } from "./meta";
+import type { Meta, Mode, Pose, PropSpec, Quat, Variant, Vec3 } from "./meta";
 
 const SOFT_LAYERS = new Set(["muscles", "connective", "shell"]);
 const _v = new THREE.Vector3();
@@ -93,6 +93,28 @@ export async function loadSetups(base: string, meta: Meta): Promise<Map<string, 
   return new Map(loaded);
 }
 
+/** The props of a setup of a motion file, drawn as the setup files draw theirs (rig/shots.yaml `prop_color`). */
+export function propsOf(name: string, props: PropSpec[]): THREE.Group {
+  const group = new THREE.Group();
+  group.name = name;
+  group.visible = false;
+  const color = new THREE.Color().setRGB(72 / 255, 76 / 255, 84 / 255, THREE.SRGBColorSpace);
+  const material = new THREE.MeshStandardMaterial({ color, roughness: 0.8, metalness: 0 });
+  for (const prop of props) {
+    const geometry =
+      prop.kind === "box"
+        ? new THREE.BoxGeometry(...prop.size!)
+        : new THREE.CylinderGeometry(prop.radius, prop.radius, prop.length, 32);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = prop.id;
+    mesh.position.fromArray(prop.at);
+    if (prop.axis === "x") mesh.rotation.z = Math.PI / 2; // three.js builds a cylinder along y
+    if (prop.axis === "z") mesh.rotation.x = Math.PI / 2;
+    group.add(mesh);
+  }
+  return group;
+}
+
 /** Show the props of one setup, or none when `name` is null. */
 export function showSetup(setups: Map<string, THREE.Group>, name: string | null) {
   for (const [id, group] of setups) group.visible = id === name;
@@ -174,7 +196,8 @@ export function setPose(model: Model, clip: string | null, time: number, pose: P
   if (clip) {
     const clipData = model.clips.get(clip);
     if (!clipData) throw new Error(`unknown clip ${clip}`);
-    model.mixer.clipAction(clipData).play();
+    // once, so that a clip that does not loop shows its last frame at its end; the viewer loops by itself
+    model.mixer.clipAction(clipData).setLoop(THREE.LoopOnce, 1).play().clampWhenFinished = true;
     model.mixer.setTime(time);
   } else if (pose) {
     for (const [name, q] of Object.entries(pose.rotations)) model.boneByName.get(name)!.quaternion.fromArray(q);
@@ -182,6 +205,31 @@ export function setPose(model: Model, clip: string | null, time: number, pose: P
   }
   model.scene.updateMatrixWorld(true);
   for (const l of Object.values(model.layers)) l.mesh.skeleton.update();
+}
+
+/**
+ * A clip from frames placed by the runtime (`playClip`): the local rotation of every joint (in the order of
+ * `joints`) and the root translation of each frame, played as the GLB's clips are, linearly between frames.
+ */
+export function framesClip(
+  model: Model,
+  name: string,
+  joints: string[],
+  frames: { times: number[]; rotations: THREE.Quaternion[][]; rootTranslation: Vec3[] },
+): THREE.AnimationClip {
+  const { times, rotations, rootTranslation } = frames;
+  const tracks: THREE.KeyframeTrack[] = joints.map(
+    (joint, j) =>
+      new THREE.QuaternionKeyframeTrack(
+        `${joint}.quaternion`,
+        times,
+        rotations.flatMap((frame) => frame[j].toArray()),
+      ),
+  );
+  const rest = model.rest[model.bones.indexOf(model.root)].p;
+  const at = rootTranslation.flatMap((t) => [rest.x + t[0], rest.y + t[1], rest.z + t[2]]);
+  tracks.push(new THREE.VectorKeyframeTrack(`${model.root.name}.position`, times, at));
+  return new THREE.AnimationClip(name, times.at(-1), tracks);
 }
 
 // World positions of the given vertices of a layer after skinning; all vertices when `indices` is omitted.

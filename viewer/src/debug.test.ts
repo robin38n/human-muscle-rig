@@ -74,6 +74,10 @@ describe("debug state", () => {
     expect(poseSpec("on_floor", {}, { setup: null, hold: { heel_r: floor, heel_l: floor }, props: [] })).toBe(
       "  on_floor:\n    hold: {heel: floor}\n",
     );
+    const feet = { heel_r: floor, ball_r: floor, heel_l: floor, ball_l: floor };
+    const legs = (reach: string[]) => poseSpec("squat", {}, { setup: null, hold: feet, props: [], reach });
+    expect(legs(["thigh_r", "thigh_l"])).toBe("  squat:\n    hold: {heel: floor, ball: floor}\n    reach: [thigh]\n");
+    expect(legs(["thigh_l"])).toContain("    reach: [thigh_l]\n");
   });
 
   it("sums up a state for the preview", () => {

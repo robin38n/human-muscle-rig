@@ -1,0 +1,345 @@
+import { existsSync, readFileSync } from "node:fs";
+import * as THREE from "three";
+import { describe, expect, it } from "vitest";
+import { type Skin, Holds } from "./holds";
+import { playClip } from "./keys";
+import type { Meta, MotionFile, PortsFile, Quat, Vec3 } from "./meta";
+import { type Own, based, checked, formatFile, freeName, holdSpec, open, spelled, withPose } from "./motionfile";
+import { Rig, fromRotations } from "./rig";
+
+// Motion files in the viewer: read as the pipeline reads them, opened on top of the examples, and the own pose saved
+// into them. The tests on the built model skip without it (dist/, build/verify/).
+const read = (file: string) => {
+  const url = new URL(file, import.meta.url);
+  return existsSync(url) ? JSON.parse(readFileSync(url, "utf8")) : null;
+};
+const meta: Meta | null = read("../../../dist/human-muscle-rig.json");
+const examples: MotionFile | null = meta?.files.motion ? read(`../../../dist/${meta.files.motion}`) : null;
+const held: { surfaces: Record<string, Skin> } | null = read("../../../build/verify/holds.json");
+const floor: { surfaces: Record<string, Skin> } | null = read("../../../build/verify/motion.json");
+const ports: PortsFile | null = meta?.files.ports ? read(`../../../dist/${meta.files.ports}`) : null;
+
+const DEGREES = 0.01; // as motion.test.ts
+const METRES = 1e-4;
+const quat = (q: Quat) => new THREE.Quaternion(...q).normalize();
+const degrees = (a: Quat, b: Quat) => THREE.MathUtils.radToDeg(quat(a).angleTo(quat(b)));
+const metres = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+// A file that uses every entry of the format: a base from the examples, twins, chains, holds on props, pins, `reach`,
+// `lift`, `hang`, a setup of its own, and a clip with holds, a key passed and legs that reach.
+const MINE: MotionFile = {
+  poses: {
+    low: {
+      base: "squat_bottom",
+      angles: { shin_r: { flexion: 102 }, shin_l: { flexion: 102 }, spine: { flexion: 4 } },
+      chains: { neck: { rotation: [0, 2, 4] } },
+    },
+    reached: { base: "squat_stand", angles: { root: { flexion: 8 } }, reach: ["thigh"] },
+    on_box: {
+      setup: "box_step",
+      angles: { thigh_r: { flexion: 60 }, shin_r: { flexion: 70 } },
+      hold: { heel_r: { prop: "step" }, ball_l: { prop: "floor" }, heel_l: { prop: "floor" } },
+    },
+    hop_up: { angles: { upper_arm: { flexion: 60 } }, lift: 0.1, hang: ["upper_arm"] },
+    stand_again: { base: "stand" },
+  },
+  clips: {
+    sink: {
+      loop: true,
+      checkAt: [0.5],
+      keys: [
+        { time: 0, pose: "squat_stand" },
+        { time: 0.5, pose: "squat_50", pass: true },
+        { time: 1, pose: "low", hold: { heel: { pin: true }, ball: { pin: true } } },
+        { time: 1.6, pose: "squat_stand" },
+      ],
+    },
+  },
+  setups: { box_step: { props: [{ id: "step", kind: "box", at: [0.1, 0.1, 0.3], size: [0.4, 0.2, 0.3] }] } },
+};
+
+describe("reading a motion file", () => {
+  // the refusals of tests/test_motion_files.py, with the place named
+  it.each([
+    ['{"poses": {"a": {"angles": {"j1": {"flexion": "far"}}}}}', "poses/a/angles/j1/flexion"],
+    ['{"poses": {"a": {"chains": {"all": {"flexion": 3}}}}}', "poses/a/chains/all/flexion"],
+    ['{"poses": {"a": {"hold": {"palm": {"prop": "bar", "face": "inside"}}}}}', "poses/a/hold/palm"],
+    ['{"poses": {"a": {"hold": {"palm": {"prop": "pin"}}}}}', "poses/a/hold/palm"],
+    ['{"poses": {"a": {"lift": -0.1}}}', "poses/a/lift"],
+    ['{"clips": {"c": {"keys": [{"time": 0, "pose": "a"}]}}}', "clips/c/keys"],
+    ['{"clips": {"c": {"keys": [{"time": 0, "pose": "a"}, {"time": 1, "pose": "a", "pause": 1}]}}}', "keys/1"],
+    ['{"moves": {}}', "moves"],
+    ['{"poses": {"a": {"j1": {"flexion": 10}}}}', "poses/a: unknown entry 'j1'"],
+    ['{"poses": {"a": {"public": true}}}', "poses/a: unknown entry 'public'"],
+    ['{"poses": {"a": {"hold": {"palm": "bar"}}}}', "poses/a/hold/palm"],
+    ['{"clips": {"c": {"keys": [[0, "a"], [1, "a"]]}}}', "clips/c/keys/0"],
+    ['{"clips": {"c": {"check_at": [1], "keys": [{"time": 0, "pose": "a"}, {"time": 1, "pose": "a"}]}}}', "c"],
+    ['{"poses": {"Big": {}}}', "'Big' is no name"],
+    ['{"setups": {"s": {"props": [{"id": "floor", "kind": "box", "at": [0, 0, 0], "size": [1, 1, 1]}]}}}', "id"],
+    ['{"setups": {"s": {"props": [{"id": "c", "kind": "cylinder", "at": [0, 0, 0], "axis": "w"}]}}}', "props/0"],
+    ["[1, 2]", "file: must be an object"],
+  ])("refuses %s", (text, where) => {
+    expect(() => checked(JSON.parse(text))).toThrow(new RegExp(where.replace(/[[\]{}]/g, "\\$&")));
+  });
+
+  it("takes what the schema allows", () => {
+    expect(checked(MINE)).toBe(MINE);
+    expect(checked({ $schema: "x", poses: { rest: {} } })).toBeDefined();
+    if (examples) expect(checked(examples)).toBe(examples);
+  });
+
+  it("fills in a base as the pipeline does: a name the pose gives replaces it, in angles and chains", () => {
+    const poses = {
+      a: {
+        angles: { arm: { flexion: 10, abduction: 5 }, leg: { flexion: 3 } },
+        chains: { spine: { flexion: [1, 2] } },
+        lift: 0.1,
+      },
+      b: { base: "a", angles: { spine: { rotation: 4 } }, chains: { arm: { flexion: [7, 8] } } },
+      c: { base: "b", hold: {} },
+    };
+    expect(based(poses, "b")).toEqual({
+      angles: { leg: { flexion: 3 }, spine: { rotation: 4 } },
+      chains: { arm: { flexion: [7, 8] } },
+      lift: 0.1,
+    });
+    expect(based(poses, "c").hold).toEqual({});
+    expect(() => based({ a: { base: "x" } }, "a")).toThrow(/pose a: base 'x' does not exist/);
+    expect(() => based({ a: { base: "b" }, b: { base: "a" } }, "a")).toThrow(/leads back to itself/);
+  });
+});
+
+describe.skipIf(!meta || !examples || !held || !floor)("motion files on the built model", () => {
+  const rig = new Rig(meta!);
+  const holds = new Holds(meta!, rig, (name) => ({ ...floor!.surfaces, ...held!.surfaces })[name]);
+  const opened = (file: unknown, name = "mine.json") => open(rig, holds, meta!, examples!, file, name);
+
+  it("spells out twins and chains, and adds a joint given twice", () => {
+    const angles = spelled(rig, meta!, {
+      angles: { upper_arm: { flexion: 10 }, upper_arm_r: { flexion: 5 }, spine: { flexion: 2 } },
+      chains: { neck: { rotation: [1, 2, 3] } },
+    });
+    expect(angles.upper_arm_r).toEqual({ flexion: 15 });
+    expect(angles.upper_arm_l).toEqual({ flexion: 10 });
+    expect(Object.keys(angles).filter((j) => j.startsWith("spine_"))).toHaveLength(5);
+    expect([angles.neck_01, angles.neck_02, angles.head]).toEqual([{ rotation: 1 }, { rotation: 2 }, { rotation: 3 }]);
+    const fails = (spec: object, message: RegExp) => expect(() => spelled(rig, meta!, spec, "pose x")).toThrow(message);
+    fails({ angles: { tail: { flexion: 1 } } }, /pose x: no joint or chain called 'tail'/);
+    fails({ angles: { shin_r: { twist: 1 } } }, /pose x: shin_r has no rotation 'twist'/);
+    fails({ chains: { neck: { rotation: [1, 2] } } }, /pose x: neck.rotation needs 3 angles/);
+    fails({ angles: { neck: { rotation: 1 } }, chains: { neck: { rotation: [1, 2, 3] } } }, /given in both/);
+  });
+
+  it.skipIf(!ports)("spells out base, twins and chains as the pipeline does in the reference data for ports", () => {
+    const { motion, poses } = ports!;
+    for (const [name, pose] of Object.entries(poses)) {
+      expect(spelled(rig, meta!, based(motion.poses!, name)), name).toEqual(pose.angles);
+    }
+  });
+
+  it("opens the examples as a file: every pose as the metadata places it, every clip as it ships", () => {
+    const file = opened(examples, "human-muscle-rig.motion.json");
+    for (const [name, pose] of Object.entries(meta!.poses)) {
+      const mine = file.poses[name];
+      const worst = Math.max(
+        ...rig.joints.map((j) => degrees(mine.rotations[j.name], pose.rotations[j.name] ?? [0, 0, 0, 1])),
+      );
+      expect(worst, name).toBeLessThan(DEGREES);
+      expect(metres(mine.rootTranslation, pose.rootTranslation), name).toBeLessThan(METRES);
+      expect(mine.setup, name).toBe(pose.setup);
+    }
+    expect(file.clips.map((c) => c.name)).toEqual(meta!.clips.map((c) => c.name));
+    for (const clip of file.clips) {
+      const shipped = meta!.clips.find((c) => c.name === clip.name)!;
+      expect([clip.duration, clip.loop, clip.setup], clip.name).toEqual([
+        shipped.duration,
+        shipped.loop,
+        shipped.setup,
+      ]);
+      expect(clip.holds ?? [], clip.name).toEqual(shipped.holds ?? []);
+    }
+    expect(file.reach.squat_bottom).toEqual(["thigh_r", "thigh_l"]);
+    expect(file.hung).toEqual({});
+  });
+
+  it("opens a file of its own on top of the examples, as pipeline motion reads it", () => {
+    const file = opened(MINE);
+    expect(Object.keys(file.poses)).toEqual(Object.keys(MINE.poses!));
+    // a base from the examples, a twin over the joints it names by themselves and a chain spelled out
+    const low = fromRotations(rig, file.poses.low.rotations);
+    const shin = rig.decompose(rig.index.get("shin_r")!, low[rig.index.get("shin_r")!]);
+    expect(Math.abs(shin.flexion - 102)).toBeGreaterThan(0.1); // the legs reach their feet on the floor …
+    expect(Math.abs(shin.flexion - 102)).toBeLessThan(5); // … near the angles written
+    expect(file.poses.low.hold).toEqual(meta!.poses.squat_bottom.hold);
+    expect(file.reach.low).toEqual(["thigh_r", "thigh_l"]);
+    // a hold on a box of its own setup, the heel on its top
+    const step = file.poses.on_box;
+    expect(step.setup).toBe("box_step");
+    expect(step.hold!.heel_r).toEqual({ kind: "plane", prop: "step", point: [0.1, 0.2, 0.3], normal: [0, 1, 0] });
+    expect(file.setups).toEqual({ box_step: MINE.setups!.box_step.props });
+    // lift and hang: the lowest point 10 cm up, the arms by the angles written
+    expect(file.hung).toEqual({ hop_up: ["upper_arm"] });
+    expect(file.poses.hop_up.rootTranslation[1]).toBeGreaterThan(file.poses.stand_again.rootTranslation[1] + 0.05);
+    // the clip: played as playClip plays it, with its timelines
+    const [sink] = file.clips;
+    expect([sink.name, sink.duration, sink.loop, sink.frames.times.length]).toEqual(["sink", 1.6, true, 49]);
+    expect(sink.holds!.map((h) => h.time)).toEqual([0, 1, 1.6]); // the pins at 1 s, the pose's own hold after
+    expect(sink.frames.reach).toEqual([{ time: 0, reach: ["thigh_r", "thigh_l"] }]);
+  });
+
+  it("names what it cannot show, and the place", () => {
+    const fails = (file: object, message: RegExp) => expect(() => opened(file)).toThrow(message);
+    fails({ poses: { a: { base: "nowhere" } } }, /pose a: base 'nowhere' does not exist/);
+    fails({ poses: { a: { setup: "gym" } } }, /pose a: no setup 'gym'/);
+    fails({ poses: { a: { angles: { knee: { flexion: 1 } } } } }, /pose a: no joint or chain called 'knee'/);
+    fails(
+      { poses: { a: { hold: { heel: { prop: "floor" } }, lift: 0.1 } } },
+      /pose a: `lift` belongs to the floor rule/,
+    );
+    fails({ poses: { a: { reach: ["upper_arm"] } } }, /pose a: reach takes legs/);
+    fails(
+      {
+        clips: {
+          c: {
+            keys: [
+              { time: 0, pose: "stand" },
+              { time: 1, pose: "x" },
+            ],
+          },
+        },
+      },
+      /clip c: no pose 'x' at 1 s/,
+    );
+    fails(
+      {
+        clips: {
+          c: {
+            setup: "gym",
+            keys: [
+              { time: 0, pose: "stand" },
+              { time: 1, pose: "stand" },
+            ],
+          },
+        },
+      },
+      /no setup/,
+    );
+  });
+
+  it("saves the own pose into the file and opens it again with every pose and clip as before", () => {
+    const first = opened(MINE);
+    const props = MINE.setups!.box_step.props;
+    const own: Own = {
+      angles: rig.anglesOf(fromRotations(rig, first.poses.on_box.rotations)),
+      setup: "box_step",
+      hold: holds.describe(holds.targets(first.poses.on_box.hold!).filter((h) => h.target !== "pin") as never),
+      reach: [],
+    };
+    const name = freeName(MINE, "on_box");
+    expect(name).toBe("on_box_2");
+    const text = formatFile(withPose(MINE, name, own, props));
+    const again = opened(JSON.parse(text));
+    expect(again.file.poses![name].hold).toEqual(MINE.poses!.on_box.hold);
+    for (const pose of Object.keys(MINE.poses!)) expect(again.poses[pose], pose).toEqual(first.poses[pose]);
+    expect(again.clips).toEqual(first.clips);
+    const worst = Math.max(
+      ...rig.joints.map((j) => degrees(again.poses[name].rotations[j.name], first.poses.on_box.rotations[j.name])),
+    );
+    expect(worst).toBeLessThan(0.02); // the angles saved to 0.01°
+    expect(metres(again.poses[name].rootTranslation, first.poses.on_box.rootTranslation)).toBeLessThan(0.001);
+  });
+
+  it("plays a clip of the file as playClip does with the poses resolved", () => {
+    const file = opened(MINE);
+    const resolved: MotionFile = {
+      poses: Object.fromEntries(
+        ["squat_stand", "squat_50", "low"].map((p) => {
+          const spec = based({ ...examples!.poses, ...MINE.poses }, p);
+          return [p, { hold: spec.hold, reach: spec.reach, angles: spelled(rig, meta!, spec) }];
+        }),
+      ),
+      clips: MINE.clips,
+    };
+    const played = playClip(rig, holds, meta!, resolved, "sink");
+    expect(file.clips[0].frames.rootTranslation).toEqual(played.rootTranslation);
+  });
+});
+
+describe("saving the own pose", () => {
+  const props = MINE.setups!.box_step.props;
+  const bar = {
+    id: "bar",
+    kind: "cylinder" as const,
+    at: [0, 2.3, 0] as Vec3,
+    axis: "x" as const,
+    radius: 0.014,
+    length: 1.2,
+  };
+
+  it("writes holds as a motion file does: floor, props by face or place, pins, and twins as one", () => {
+    const plane = (prop: string, point: Vec3, normal: Vec3) => ({ kind: "plane" as const, prop, point, normal });
+    expect(
+      holdSpec(
+        {
+          heel_r: plane("floor", [0, 0, 0], [0, 1, 0]),
+          heel_l: plane("floor", [0, 0, 0], [0, 1, 0]),
+          ball_r: plane("step", [0.1, 0.2, 0.3], [0, 1, 0]),
+          ball_l: plane("step", [0.1, 0.1, 0.45], [0, 0, 1]),
+          palm_r: { kind: "line", prop: "bar", point: [0, 2.3, 0], axis: [1, 0, 0] },
+          palm_l: { kind: "point", prop: "bar", point: [0.25004, 2.3, 0] },
+          back: { kind: "point", point: [0, 1, -0.2] },
+        },
+        [...props, bar],
+      ),
+    ).toEqual({
+      heel: { prop: "floor" },
+      ball_r: { prop: "step" },
+      ball_l: { prop: "step", face: "front" },
+      palm_r: { prop: "bar" },
+      palm_l: { prop: "bar", at: 0.25 },
+      back: { pin: true },
+    });
+  });
+
+  it("adds the own pose by a name of its own, or in the place of the pose it was taken from", () => {
+    const own: Own = {
+      angles: { root: { flexion: 0.004 }, shin_r: { flexion: 12.3456 } },
+      setup: null,
+      hold: null,
+      reach: [],
+    };
+    const saved = withPose(MINE, "low", own, []);
+    expect(Object.keys(saved.poses!)).toEqual(Object.keys(MINE.poses!));
+    expect(saved.poses!.low).toEqual({ angles: { shin_r: { flexion: 12.35 } } });
+    expect(saved.clips).toBe(MINE.clips);
+    expect(withPose(null, freeName(null), own, []).poses).toEqual({
+      my_pose: { angles: { shin_r: { flexion: 12.35 } } },
+    });
+    const reach = withPose(null, "a", { ...own, reach: ["thigh_r", "thigh_l"] }, []).poses!.a.reach;
+    expect(reach).toEqual(["thigh"]);
+    expect(withPose(null, "a", { ...own, reach: ["thigh_l"] }, []).poses!.a.reach).toEqual(["thigh_l"]);
+  });
+
+  it("writes a file the pipeline reads (tests/test_viewer_files.py reads this one)", async () => {
+    const own: Own = {
+      angles: {
+        root: { flexion: 3.5 },
+        thigh: { flexion: 0 },
+        thigh_r: { flexion: 61.234, abduction: -2 },
+        shin_r: { flexion: 70 },
+      },
+      setup: "box_step",
+      hold: {
+        heel_r: { kind: "plane", prop: "step", point: [0.1, 0.2, 0.3], normal: [0, 1, 0] },
+        ball_r: { kind: "plane", prop: "step", point: [0.1, 0.2, 0.3], normal: [0, 1, 0] },
+        heel_l: { kind: "plane", prop: "floor", point: [0, 0, 0], normal: [0, 1, 0] },
+        ball_l: { kind: "plane", prop: "floor", point: [0, 0, 0], normal: [0, 1, 0] },
+        flat_palm_r: { kind: "point", point: [0.3, 0.9, 0.2] },
+      },
+      reach: ["thigh_r", "thigh_l"],
+    };
+    const text = formatFile(withPose(MINE, freeName(MINE), own, props));
+    expect(checked(JSON.parse(text))).toBeDefined();
+    await expect(text).toMatchFileSnapshot("../../../tests/data/viewer-saved.motion.json");
+  });
+});
