@@ -1,7 +1,7 @@
 // The debug state: everything needed to rebuild what the viewer shows, as text to paste into a chat.
 import type { Theme } from "./engine/backdrop";
 import type { SavedHold } from "./engine/holds";
-import type { Mode, MotionFile, Variant, Vec3, ViewSpec } from "./engine/meta";
+import type { ClipSpec, Mode, MotionFile, PoseSpec, Variant, Vec3, ViewSpec } from "./engine/meta";
 import type { Angles } from "./engine/rig";
 import type { Role } from "./engine/roles";
 import type { CameraState } from "./engine/view";
@@ -48,6 +48,15 @@ export interface DebugState {
   rootTranslation: Vec3;
   marks: Mark[];
   file?: { name: string; motion: MotionFile }; // the motion file opened, whose poses and clips are shown too
+  making?: Made | null; // the clip being made in the viewer
+}
+
+/** A clip being made: as a motion file writes it, the poses made for its keys, and the chosen key by index. */
+export interface Made {
+  name: string;
+  clip: ClipSpec;
+  poses: Record<string, PoseSpec>;
+  key: number | null;
 }
 
 export const ABOUT = "human-muscle-rig viewer state: hmr.setState(state) or tools/viewer-state.mjs rebuilds this view";

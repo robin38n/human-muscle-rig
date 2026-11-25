@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DebugState } from "./debug";
 import type { Skin, Surface } from "./engine/holds";
-import type { Meta, MotionFile, Variant } from "./engine/meta";
+import type { Meta, MotionFile, Variant, Vec3 } from "./engine/meta";
 import type { Model } from "./engine/model";
 import { panesOf } from "./engine/panes";
 import { createPaletteTexture } from "./engine/palette";
@@ -767,6 +767,247 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", () =>
     ["heel_r", "ball_l"].forEach((a, k) => expect(metres(at(other, a), feet[k]), a).toBeLessThan(1e-4));
     other.setState({ pose: "plank" }); // a part of a state: the file stays open
     expect(other.opened).not.toBeNull();
+  });
+});
+
+// ---- clips made in the viewer, from own poses as keys
+
+// each clip is played anew after every change: under load these take seconds
+describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { timeout: 30000 }, () => {
+  const m = meta!;
+  const setups = () => new Map(Object.keys(m.setups).map((name) => [name, new THREE.Group()]));
+  const posed = () => viewer(m, "full", setups(), { motion: examples!, surface: (name) => surfaces![name] });
+  const FEET = ["heel_r", "heel_l", "ball_r", "ball_l"];
+  const anchorAt = (v: Viewer, anchor: string, q: THREE.Quaternion[], root: Vec3) =>
+    v.placer.at(v.placer.anchors.get(anchor)!, v.rig.world(q, root));
+  const degrees = (a: THREE.Quaternion, b: THREE.Quaternion) => THREE.MathUtils.radToDeg(a.angleTo(b));
+
+  // A squat made from own poses: standing with the knees a little bent, held on the floor with the legs reaching; the
+  // bottom with the arms raised and the feet pinned, held there; a frame of the clip as it plays then, taken as it is
+  // and passed; standing again. (Knees that reach within a degree of straight are DESIGN §26's known limit.)
+  function squat(v: Viewer) {
+    v.selectPose("squat_stand");
+    v.makeClip();
+    v.setTab("joints");
+    v.setAngle("shin_r", "flexion", 6);
+    v.setAngle("shin_l", "flexion", 6);
+    v.setTab("moves");
+    v.addKey(0);
+    v.selectPose("squat_bottom");
+    v.setTab("joints");
+    v.setAngle("upper_arm_r", "flexion", 100);
+    v.setAngle("upper_arm_l", "flexion", 100);
+    for (const anchor of FEET) v.setHold(anchor, "pin");
+    v.setTab("moves");
+    v.addKey(1.6);
+    v.selectClip("my_clip");
+    v.scrub(0.8);
+    v.addKey(0.8);
+    v.setKeyPass(1, true);
+    v.goToKey(2);
+    v.addKey(2.2); // unchanged: the same pose
+    v.goToKey(0);
+    v.addKey(3.2);
+    v.setClipLoop(true);
+  }
+
+  it("makes a clip of own poses as keys, with their holds, pins and legs that reach, and plays it", () => {
+    const { v, figures } = posed();
+    squat(v);
+    const made = v.making!;
+    expect(made.name).toBe("my_clip");
+    expect(made.clip.keys.map((k) => [k.time, k.pose, !!k.pass])).toEqual([
+      [0, "my_clip_1", false],
+      [0.8, "my_clip_3", true],
+      [1.6, "my_clip_2", false],
+      [2.2, "my_clip_2", false],
+      [3.2, "my_clip_1", false],
+    ]);
+    const floor = { heel: { prop: "floor" }, ball: { prop: "floor" } };
+    const pins = { heel: { pin: true }, ball: { pin: true } };
+    expect(made.clip.keys.map((k) => k.hold)).toEqual([floor, floor, pins, pins, floor]);
+    expect(made.clip.keys.every((k) => JSON.stringify(k.reach) === '["thigh"]')).toBe(true);
+    expect(Object.keys(made.poses).sort()).toEqual(["my_clip_1", "my_clip_2", "my_clip_3"]);
+    expect(made.poses.my_clip_2.angles!.upper_arm_r.flexion).toBe(100);
+    expect(made.clip.loop).toBe(true);
+
+    expect(v.madeProblem).toBe("");
+    const clip = v.made!;
+    expect([clip.name, clip.duration, clip.loop, clip.frames.times.length]).toEqual(["my_clip", 3.2, true, 97]);
+    expect(v.clips[0]).toBe(clip);
+    expect(figures.lite.clips.get("my_clip")!.duration).toBeCloseTo(3.2, 6); // on both models
+    // the feet stay where they stand in every frame
+    const { rotations, rootTranslation } = clip.frames;
+    for (const anchor of ["ball_r", "ball_l"]) {
+      const first = anchorAt(v, anchor, rotations[0], rootTranslation[0]);
+      const off = Math.max(...rotations.map((q, f) => anchorAt(v, anchor, q, rootTranslation[f]).distanceTo(first)));
+      expect(off, anchor).toBeLessThan(1e-3);
+    }
+    v.selectClip("my_clip");
+    v.scrub(1.6);
+    expect(bone(figures.full, "shin_r").angleTo(new THREE.Quaternion())).toBeGreaterThan(1.5);
+  });
+
+  it("goes to a key: its pose as the own pose, kept by its holds where the clip has them, and puts it back", () => {
+    const { v } = posed();
+    squat(v);
+    v.goToKey(2);
+    expect(v.key).toBe(2);
+    expect(v.angles!.upper_arm_r.flexion).toBe(100);
+    expect(v.holds!.map((h) => [h.anchor.name, h.target.kind, h.target.prop])).toEqual(
+      FEET.map((anchor) => [anchor, "point", undefined]),
+    );
+    expect(v.reach).toEqual(["thigh_r", "thigh_l"]);
+    // the key stops on a frame: the own pose is that frame
+    const frame = Math.round(1.6 * 30);
+    const shown = v.rig.solve(v.angles!);
+    const [q, root] = [v.made!.frames.rotations[frame], v.made!.frames.rootTranslation[frame]];
+    expect(Math.max(...v.rig.joints.map((j) => degrees(shown[j.index], q[j.index])))).toBeLessThan(0.02);
+    expect(Math.hypot(...v.rootTranslation.map((x, i) => x - root[i]))).toBeLessThan(1e-3);
+
+    const feet = FEET.map((anchor) => anchorAt(v, anchor, shown, v.rootTranslation));
+    v.setTab("joints");
+    v.setAngle("upper_arm_r", "flexion", 60);
+    v.putBack();
+    expect(v.making!.poses.my_clip_2.angles!.upper_arm_r.flexion).toBe(60); // both keys that name it
+    expect(v.making!.clip.keys[2].hold).toEqual({ heel: { pin: true }, ball: { pin: true } });
+    const after = v.rig.solve(v.making!.poses.my_clip_2.angles!);
+    expect(degrees(after[v.rig.index.get("upper_arm_r")!], shown[v.rig.index.get("upper_arm_r")!])).toBeGreaterThan(30);
+    // the feet stayed on their pins, and the clip has them there
+    const now = v.made!.frames;
+    FEET.forEach((anchor, i) =>
+      expect(anchorAt(v, anchor, now.rotations[frame], now.rootTranslation[frame]).distanceTo(feet[i])).toBeLessThan(
+        1e-3,
+      ),
+    );
+    // a pose of the examples is never changed: the key gets a pose made for it
+    v.makeClip("squat");
+    v.goToKey(2);
+    v.setAngle("spine_02", "flexion", 12);
+    v.putBack();
+    expect(v.making!.clip.keys[2].pose).toBe("squat_1");
+    expect(v.making!.clip.keys[3].pose).toBe("squat_bottom");
+  });
+
+  it("changes a key's time, moves and removes keys, and says why a clip cannot be played", () => {
+    const { v } = posed();
+    squat(v);
+    v.goToKey(3);
+    v.setKeyTime(3, 2.5);
+    expect(v.making!.clip.keys.map((k) => k.time)).toEqual([0, 0.8, 1.6, 2.5, 3.2]);
+    v.setKeyTime(3, 1.6); // another key is there
+    expect(v.making!.clip.keys[3].time).toBe(2.5);
+    v.setKeyTime(1, 2.8); // past two others: in its place in time
+    expect(v.making!.clip.keys.map((k) => [k.time, k.pose])).toEqual([
+      [0, "my_clip_1"],
+      [1.6, "my_clip_2"],
+      [2.5, "my_clip_2"],
+      [2.8, "my_clip_3"],
+      [3.2, "my_clip_1"],
+    ]);
+    expect(v.key).toBe(2); // the chosen key followed
+    v.moveKey(2, -1);
+    expect([v.making!.clip.keys[1].time, v.key]).toEqual([1.6, 1]);
+    v.removeKey(0);
+    expect(v.made).toBeNull();
+    expect(v.madeProblem).toMatch(/the keys begin at 0 s/);
+    expect(v.savable).toBe(false);
+    expect(v.clips.map((c) => c.name)).not.toContain("my_clip");
+
+    v.makeClip();
+    v.setAngles({ upper_arm_r: { flexion: 40 } });
+    v.addKey(0);
+    v.selectPose("plank");
+    v.addKey(1);
+    expect(v.madeProblem).toMatch(/a clip with holds needs one from its first key on/);
+  });
+
+  it("puts the clip and its poses on a setup, and the first key on the equipment on stage", () => {
+    const { v } = posed();
+    v.selectPose("chin_up_hang");
+    v.makeClip();
+    v.addKey(0);
+    expect([v.making!.clip.setup, v.making!.poses.my_clip_1.setup]).toEqual(["pullup_bar", "pullup_bar"]);
+    expect(v.making!.clip.keys[0].hold).toEqual({ palm: { prop: "bar" } });
+    v.addKey(1);
+    expect(v.made!.setup).toBe("pullup_bar");
+    v.setClipSetup(null);
+    expect([v.making!.clip.setup, v.making!.poses.my_clip_1.setup]).toEqual([undefined, undefined]);
+    expect(v.madeProblem).toMatch(/no prop bar/);
+    expect(v.setup).toBeNull();
+    expect(v.holds).toBeNull(); // the own pose let go of the bar, which is gone
+  });
+
+  it("saves the clip and its poses into the file, which opens again with the same clip", async () => {
+    const { v } = posed();
+    squat(v);
+    const saved = v.saveFile();
+    expect(saved.name).toBe("my_clip.motion.json");
+    const file = JSON.parse(saved.text) as MotionFile;
+    expect(Object.keys(file.poses!)).toEqual(Object.keys(v.making!.poses));
+    expect(file.clips!.my_clip).toEqual(v.making!.clip);
+    expect(v.opened!.name).toBe("my_clip.motion.json");
+    expect(v.opened!.clips[0].frames.rootTranslation).toEqual(v.made!.frames.rootTranslation);
+    expect(v.making).not.toBeNull(); // still making it
+    await expect(saved.text).toMatchFileSnapshot("../../tests/data/viewer-clip.motion.json");
+
+    const other = posed().v;
+    other.openFile(saved.text, saved.name);
+    const again = other.opened!.clips.find((c) => c.name === "my_clip")!;
+    expect(again.frames.rotations).toEqual(v.made!.frames.rotations);
+    expect(again.holds).toEqual(v.made!.holds);
+    // an own pose is not saved while a clip is made, and a file of its own takes the clip's name
+    v.goToKey(1);
+    v.setAngle("spine_02", "flexion", 5);
+    expect(Object.keys(JSON.parse(v.saveFile().text).poses)).toEqual(Object.keys(file.poses!));
+  });
+
+  it("goes on with a clip of the file or the examples, and gives way to it again when it ends", () => {
+    const { v, figures } = posed();
+    v.makeClip("squat");
+    expect(v.making!.clip).toBe(examples!.clips!.squat);
+    expect(v.clips.filter((c) => c.name === "squat")).toEqual([v.made]);
+    expect(v.made!.holds).toEqual(m.clips.find((c) => c.name === "squat")!.holds);
+    const sink = {
+      poses: { low: { base: "squat_bottom", angles: { spine: { flexion: 3 } } } },
+      clips: {
+        sink: {
+          keys: [
+            { time: 0, pose: "squat_stand" },
+            { time: 1, pose: "low" },
+          ],
+        },
+      },
+    };
+    v.openFile(JSON.stringify(sink), "mine.json");
+    v.selectClip("sink");
+    v.makeClip("sink");
+    expect(v.clip).toBe("sink"); // shown on, as made
+    v.setKeyTime(1, 1.5);
+    expect(v.clips.filter((c) => c.name === "sink").map((c) => c.duration)).toEqual([1.5]);
+    expect(figures.full.clips.get("sink")!.duration).toBeCloseTo(1.5, 6);
+    v.endClip();
+    expect([v.making, v.made, v.key]).toEqual([null, null, null]);
+    expect(v.clips.map((c) => c.name)).toEqual(["sink", ...m.clips.map((c) => c.name)]);
+    expect(figures.full.clips.get("sink")!.duration).toBeCloseTo(1, 6); // the file's again
+    expect(v.clip).toBe("sink");
+  });
+
+  it("records the clip being made, and a state rebuilds it", () => {
+    const { v } = posed();
+    squat(v);
+    v.goToKey(2);
+    const state = JSON.parse(v.stateText()) as DebugState;
+    expect(state.making).toEqual({ ...v.making, key: 2 });
+
+    const other = posed().v;
+    other.setState(state);
+    expect(other.making).toEqual(v.making);
+    expect(other.key).toBe(2);
+    expect(other.made!.frames.rootTranslation).toEqual(v.made!.frames.rootTranslation);
+    expect(JSON.parse(other.stateText())).toEqual(state);
+    other.setState({ ...state, making: null, clip: null, pose: "stand" });
+    expect(other.making).toBeNull();
   });
 });
 

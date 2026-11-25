@@ -1,15 +1,28 @@
 <script lang="ts">
   import Pause from "@lucide/svelte/icons/pause";
+  import PencilLine from "@lucide/svelte/icons/pencil-line";
   import Play from "@lucide/svelte/icons/play";
+  import Plus from "@lucide/svelte/icons/plus";
+  import Save from "@lucide/svelte/icons/save";
   import type { Clip } from "../engine/meta";
   import { clipName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
+  import ClipMaker from "./ClipMaker.svelte";
+  import { download } from "./download";
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  // the opened file's clips first, then the examples it leaves as they are
-  const mine = $derived(viewer.opened?.clips ?? []);
-  const clips = $derived(viewer.meta.clips.filter((c) => !mine.some((m) => m.name === c.name)));
+  // the clip being made on top, then the opened file's clips, then the examples they leave as they are
+  const making = $derived(viewer.making?.name);
+  const mine = $derived((viewer.opened?.clips ?? []).filter((c) => c.name !== making));
+  const clips = $derived(
+    viewer.meta.clips.filter((c) => c.name !== making && !viewer.opened?.clips.some((m) => m.name === c.name)),
+  );
+
+  function save() {
+    const { name, text } = viewer.saveFile();
+    download(name, text);
+  }
 </script>
 
 {#snippet choice(clip: Clip)}
@@ -27,8 +40,11 @@
 {/snippet}
 
 <div class="scroll">
+  {#if viewer.making}
+    <ClipMaker {viewer} />
+  {/if}
   <div class="choices">
-    {#if viewer.opened}
+    {#if viewer.opened && mine.length}
       <div class="list-head"><span class="file-name" title={viewer.opened.name}>{viewer.opened.name}</span></div>
       {#each mine as clip (clip.name)}
         {@render choice(clip)}
@@ -40,4 +56,20 @@
     {/each}
   </div>
   <p class="hint">{t(lang, "movesHint")}</p>
+</div>
+<div class="tab-foot rows">
+  <button class="btn" title={t(lang, "newMoveHint")} onclick={() => viewer.makeClip()}>
+    <Plus size={15} strokeWidth={1.75} />{t(lang, "newMove")}
+  </button>
+  <button
+    class="btn"
+    title={t(lang, "editMoveHint")}
+    disabled={!viewer.clip || viewer.clip === making}
+    onclick={() => viewer.makeClip(viewer.clip)}
+  >
+    <PencilLine size={15} strokeWidth={1.75} />{t(lang, "editMove")}
+  </button>
+  <button class="btn wide" title={t(lang, "saveFileHint")} disabled={!viewer.savable} onclick={save}>
+    <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
+  </button>
 </div>

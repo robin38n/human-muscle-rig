@@ -188,27 +188,71 @@ export function spelled(rig: Rig, meta: Meta, spec: PoseSpec, label = "pose"): A
  * `reach` (`Holds.pose`), its clips played (`playClip`). `hang` is the pipeline's: such a limb keeps the angles
  * written (`hung`). Throws, naming the place, where the file or what it asks for cannot be shown.
  */
+/**
+ * The poses `names` of `poses` as `playClip` takes them: `base` filled in, twins and chains spelled out. A name
+ * that is not there is left out: a key names it with its time when the clip is played.
+ */
+export function resolved(
+  rig: Rig,
+  meta: Meta,
+  poses: Record<string, PoseSpec>,
+  setups: Record<string, { props: PropSpec[] }>,
+  names: Iterable<string>,
+): Record<string, PoseSpec> {
+  const out: Record<string, PoseSpec> = {};
+  for (const pose of new Set(names)) {
+    if (!poses[pose]) continue;
+    const spec = based(poses, pose);
+    if (spec.setup && !setups[spec.setup]) throw new Error(`pose ${pose}: no setup '${spec.setup}'`);
+    const { setup, hold, reach, lift } = spec;
+    out[pose] = { setup, hold, reach, lift, angles: spelled(rig, meta, spec, `pose ${pose}`) };
+  }
+  return out;
+}
+
+/** A clip of `motion` (its poses resolved) played by `playClip`, in the form of the metadata's clips. */
+export function played(
+  rig: Rig,
+  holds: Holds,
+  meta: Meta,
+  motion: MotionFile,
+  clip: string,
+): Clip & { frames: Played } {
+  const spec = motion.clips![clip];
+  if (spec.setup && !motion.setups?.[spec.setup]) throw new Error(`clip ${clip}: no setup '${spec.setup}'`);
+  const frames = playClip(rig, holds, meta, motion, clip);
+  return {
+    name: clip,
+    duration: spec.keys.at(-1)!.time,
+    loop: spec.loop ?? false,
+    ...(spec.setup && { setup: spec.setup }),
+    ...(frames.holds.length && { holds: frames.holds }),
+    frames,
+  };
+}
+
 export function open(rig: Rig, holds: Holds, meta: Meta, examples: MotionFile, data: unknown, name: string): Opened {
   const file = checked(data);
   const poses = { ...examples.poses, ...file.poses };
   const setups = { ...examples.setups, ...file.setups };
   const keyed = Object.values(file.clips ?? {}).flatMap((c) => c.keys.map((k) => k.pose));
+  const mine = Object.keys(file.poses ?? {});
+  const motion: MotionFile = {
+    poses: resolved(rig, meta, poses, setups, [...mine, ...keyed]),
+    clips: file.clips,
+    setups,
+  };
   const hung: Record<string, string[]> = {};
-  const resolved: Record<string, PoseSpec> = {};
-  for (const pose of new Set([...Object.keys(file.poses ?? {}), ...keyed])) {
-    if (!poses[pose]) continue; // a key names it with its time when the clip is played
-    const spec = based(poses, pose);
-    if (spec.setup && !setups[spec.setup]) throw new Error(`pose ${pose}: no setup '${spec.setup}'`);
-    if (spec.hang && file.poses?.[pose]) hung[pose] = spec.hang;
-    const { setup, hold, reach, lift } = spec;
-    resolved[pose] = { setup, hold, reach, lift, angles: spelled(rig, meta, spec, `pose ${pose}`) };
+  for (const pose of mine) {
+    const { hang } = based(poses, pose);
+    if (hang) hung[pose] = hang;
   }
-  const motion: MotionFile = { poses: resolved, clips: file.clips, setups };
+  const resolvedPoses = motion.poses!;
 
   const placed: Record<string, Pose> = {};
   const reach: Record<string, string[]> = {};
-  for (const pose of Object.keys(file.poses ?? {})) {
-    const spec = resolved[pose];
+  for (const pose of mine) {
+    const spec = resolvedPoses[pose];
     const where = `pose ${pose}`;
     const shown = spec.hold && holdOf(spec.hold, spec.setup ? setups[spec.setup].props : [], meta.anchors);
     if (shown && spec.lift)
@@ -225,18 +269,7 @@ export function open(rig: Rig, holds: Holds, meta: Meta, examples: MotionFile, d
     reach[pose] = legs;
   }
 
-  const clips = Object.entries(file.clips ?? {}).map(([clip, spec]) => {
-    if (spec.setup && !setups[spec.setup]) throw new Error(`clip ${clip}: no setup '${spec.setup}'`);
-    const frames = playClip(rig, holds, meta, motion, clip);
-    return {
-      name: clip,
-      duration: spec.keys.at(-1)!.time,
-      loop: spec.loop ?? false,
-      ...(spec.setup && { setup: spec.setup }),
-      ...(frames.holds.length && { holds: frames.holds }),
-      frames,
-    };
-  });
+  const clips = Object.keys(file.clips ?? {}).map((clip) => played(rig, holds, meta, motion, clip));
   const own = Object.fromEntries(Object.entries(file.setups ?? {}).map(([setup, { props }]) => [setup, props]));
   return { name, file, poses: placed, reach, clips, setups: own, hung };
 }
@@ -289,7 +322,7 @@ export function holdSpec(hold: SavedHold, props: PropSpec[]): HoldSpec {
 }
 
 /** Thigh joints as a motion file writes them: both twins as one. */
-function legsSpec(reach: string[]): string[] {
+export function legsSpec(reach: string[]): string[] {
   const out: string[] = [];
   for (const thigh of reach) {
     const pair = thigh.match(/^(.*)_([rl])$/);
@@ -313,6 +346,11 @@ export function freeName(file: MotionFile | null, stem = "my_pose"): string {
  * name, angles to 0.01°, and the setup, hold and legs that reach it keeps. `props` are those of its setup.
  */
 export function withPose(file: MotionFile | null, name: string, own: Own, props: PropSpec[]): MotionFile {
+  return { ...file, poses: { ...file?.poses, [name]: poseOf(own, props) } };
+}
+
+/** The own pose as a motion file writes it (`withPose`). */
+export function poseOf(own: Own, props: PropSpec[]): PoseSpec {
   const angles: Angles = {};
   for (const [joint, a] of Object.entries(own.angles)) {
     const kept = Object.entries(a)
@@ -328,7 +366,7 @@ export function withPose(file: MotionFile | null, name: string, own: Own, props:
     ...(own.reach.length && { reach: legsSpec(own.reach) }),
     ...(Object.keys(angles).length && { angles }),
   };
-  return { ...file, poses: { ...file?.poses, [name]: pose } };
+  return pose;
 }
 
 /** JSON with two spaces, an object or list that holds no other on one line. */

@@ -111,6 +111,17 @@
         </small>
       </dd>
     {/if}
+    {#if snapshot.making}
+      <dt>{t(lang, "stateMaking")}</dt>
+      <dd>
+        {snapshot.making.name}<small>
+          {t(lang, "makingCounts", {
+            keys: snapshot.making.clip.keys.length,
+            key: snapshot.making.key === null ? "–" : snapshot.making.key + 1,
+          })}
+        </small>
+      </dd>
+    {/if}
     <dt>{t(lang, "stateFigure")}</dt>
     <dd>
       {#if snapshot.clip}

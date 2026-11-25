@@ -1364,6 +1364,126 @@ section:not(.loose) > .group {
 .tab-foot .btn.wide {
   flex-basis: 100%;
 }
+/* the clip being made, above the list of moves: its name, its keys, the chosen key, what it loops and stands on */
+.maker {
+  margin-bottom: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.maker-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 -6px;
+}
+.maker-head .field {
+  flex: 1;
+  min-width: 0;
+}
+.maker .meta,
+.maker .unit {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.maker .list-head {
+  padding-left: 2px;
+}
+.maker .icon-btn:disabled {
+  background: none;
+  color: var(--ink-3);
+  opacity: 0.35;
+  cursor: default;
+}
+/* a name or a number typed in: a quiet fill, as the search */
+.field {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--fill);
+  color: var(--ink);
+  appearance: none;
+}
+.field:hover {
+  background: var(--fill-hover);
+}
+.field:focus-visible {
+  outline-offset: 0;
+  background: var(--surface);
+}
+.field.num {
+  width: 60px;
+  text-align: right;
+}
+.keys li {
+  display: grid;
+}
+.keys .choice {
+  min-height: 30px;
+}
+.keys .at {
+  flex: none;
+  width: 48px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+.keys .choice[aria-pressed="true"] .at {
+  color: var(--on-ink-2);
+}
+.keys .pose-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.key-tools,
+.key-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 6px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.check-label:has(:disabled) {
+  opacity: 0.45;
+  cursor: default;
+}
+.key-tools .tools {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+.key-add .btn {
+  padding: 0 10px;
+}
+.key-add .btn + .btn {
+  margin-left: auto;
+}
+.maker .switch-row {
+  margin: 12px 0 6px;
+  color: var(--ink-2);
+}
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ink-2);
+}
+.setting-row .pick {
+  width: 140px;
+}
+.maker .hint {
+  margin-top: 10px;
+}
 
 /* joints */
 .legend {

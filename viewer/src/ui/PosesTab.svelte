@@ -89,7 +89,7 @@
   <button class="btn" title={t(lang, "openFileHint")} onclick={() => input?.click()}>
     <FolderOpen size={15} strokeWidth={1.75} />{t(lang, "openFile")}
   </button>
-  <button class="btn" title={t(lang, "saveFileHint")} disabled={!viewer.angles && !viewer.opened} onclick={save}>
+  <button class="btn" title={t(lang, "saveFileHint")} disabled={!viewer.savable} onclick={save}>
     <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
   </button>
   <button class="btn wide" onclick={() => viewer.setTab("joints")}>
