@@ -80,6 +80,9 @@ ROLE_SATURATION = 0.25  # the role colours lie at 0.47 and above, the plain laye
 ROLE_VALUE = 32  # of 255: darker pixels have no hue to tell
 ROLE_APART = 10.0  # degrees of hue, twice the most a renderer shifts one (RealityKit's blue): closer roles count as one
 ROLE_SEEN = 0.001  # share of the image a role must cover, seen, to be judged; less is hidden from the shot's view
+# colours that read clean (DESIGN §19): per structure, colouring and frame, the seen faces that stick out of their
+# region (patches.Regions.judge) may cover at most this much; islands none
+CLEAN_OUT = 1e-4
 # the stretch (DESIGN §11): every ratio lies within STRETCH_BOUNDS in every pose, clip frame and range sweep. A line
 # path shortens to 0.34 (pronator quadratus, the forearm turned in) and lengthens to 2.06 (pectoralis major's
 # abdominal part, the arm overhead) in the first build; a path looping round a joint or on a wrong bone goes further
@@ -1143,6 +1146,92 @@ def check_roles(release, motion, patches):
     return not problems, "; ".join(problems + [detail])
 
 
+def clean_colourings(release, motion, log=print):
+    """[(frame, colouring, sRGB of every palette cell)] the viewer shows (DESIGN §19): in every authored pose and clip
+    frame In use with its example data, Stretched with its own stretch and both together, and the highlights of the
+    shots in the normal view (colouring `highlight of <shot>`, the lighter model's shots `lite`). Frames named as in
+    `see_through_frames`."""
+    meta, spec = _metadata(), json.load(open(BUILD / "verify" / "shots.json"))
+    sk = release.rigged.skeleton
+    names = {i.id for i in release.rigged.instances}
+    instances = release.rigged.instances + [i for i in release.lite.instances if i.id not in names]  # hands and feet
+    cell_of = {i.id: i.cell for i in instances}
+    surfaces = catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values()))
+    listed, ramps = meta.get("patches", ()), spec["roleColors"]
+    plain = np.full((catalog.PALETTE_CELLS, 3), 200.0)
+    for layer in meta["layers"]:
+        plain[layer["cells"][0] : layer["cells"][1] + 1] = layer["defaultColor"]
+
+    def painted(colors):
+        out = plain.copy()
+        for cell, rgb in colors.items():
+            out[cell] = rgb
+        return out
+
+    poses, clips = metadata.usage(instances, motion)
+    frames = [(f"pose {name}", poses.get(name)) for name in motion.poses]
+    frames += [
+        (f"{c['name']} frame {f}", clips.get(c["name"])) for c in release.clips for f in range(len(c["rotations"]))
+    ]
+    paths = stretch.listed(sk, meta["structures"])
+    series = {"poses": np.array([anchors.place_pose(release.rigged, motion, name)[0] for name in motion.poses])}
+    series |= {c["name"]: c["rotations"] for c in release.clips}
+    ratios = np.concatenate(list(stretch_ratios(sk, paths, series, log, file="stretch-ratios-clean").values()))
+    order = {i.id: n for n, i in enumerate(release.rigged.instances)}
+    out = []
+    for (frame, use), by_path in zip(frames, ratios):
+        ratio = dict(zip(paths, by_path))
+        shown = sorted((sid for sid, r in ratio.items() if r >= stretch.STRETCHED), key=order.get)
+        stretched = {"stretched": {sid: round(stretch.intensity(ratio[sid]), 4) for sid in shown}} if shown else {}
+        both = {**use, **stretched} if use and stretched else {}
+        for colouring, roles in (("in use", use), ("stretched", stretched), ("in use and stretched", both)):
+            if roles:
+                out.append((frame, colouring, painted(fixtures.role_paint(roles, ramps, listed, cell_of, surfaces))))
+    for variant in ("shots", "lite"):
+        for shot in spec[variant]:
+            if shot["mode"] == "normal" and shot["highlightCells"]:
+                frame = (f"pose {shot['pose']}" if shot["pose"] else f"{shot['clip']} frame "
+                         f"{round(shot['time'] * pose.FPS)}" if shot["clip"] else "pose rest")  # fmt: skip
+                lit = fixtures.painted(shot["highlightCells"], listed, cell_of, shot["mode"])
+                out.append((frame, f"highlight of {shot['name']}", painted(dict.fromkeys(lit, spec["highlightColor"]))))
+    return out
+
+
+def clean_findings(regions, colourings, fronts):
+    """[(structure id, frame, colouring, areas of its islands seen, area of its faces seen that stick out)] where a
+    structure shows more than one colour on the outside (`patches.Regions`) in one of the colourings. Seen: met first
+    from the front by the see-through rays of the frame (fronts: {frame: packed bits})."""
+    found = []
+    for frame, colouring, colours in colourings:
+        seen = np.unpackbits(fronts[frame], count=len(regions.cell)).astype(bool)
+        found += [(name, frame, colouring, [a for a, faces in islands if seen[faces].any()],
+                   float(regions.area[out[seen[out]]].sum()))
+                  for name, (islands, out) in regions.judge(colours).items()]  # fmt: skip
+    return found
+
+
+def check_clean(regions, colourings, fronts):
+    """Colours read clean (DESIGN §19): wherever a structure shows more than one colour on the outside, seen in an
+    authored pose or clip frame as the viewer paints it (`clean_colourings`, `clean_findings`), it shows no island
+    and its faces that stick out of their region cover at most CLEAN_OUT. Worst first."""
+    from . import patches
+
+    found = clean_findings(regions, colourings, fronts)
+    bad = sorted((f for f in found if f[3] or f[4] > CLEAN_OUT), key=lambda f: (-len(f[3]), -f[4]))
+    problems = [f"{name} in {frame}, {colouring}: " + ", ".join(
+        ([f"{len(islands)} islands of {min(islands) * 1e4:.1f} to {max(islands) * 1e4:.1f} cm²"] if islands else [])
+        + ([f"{out * 1e4:.1f} cm² sticking out"] if out > CLEAN_OUT else [])) for name, frame, colouring, islands, out
+        in bad[:6]]  # fmt: skip
+    worst = max(found, key=lambda f: f[4], default=("none", "", "", [], 0.0))
+    detail = (
+        f"{len({(f[1], f[2]) for f in found})} colourings show more than one colour in a structure, "
+        f"{len({f[0] for f in found})} structures; {len(bad)} of {len(found)} judgements fail; most sticking out "
+        f"{worst[4] * 1e4:.2f} cm² ({worst[0]} in {worst[1]}, {worst[2]}), limit {CLEAN_OUT * 1e4:g} cm²; islands "
+        f"under {patches.ISLAND * 1e4:g} cm² none"
+    )
+    return not bad, "; ".join(problems + [detail])
+
+
 def closed_manifold(V, F):
     """Problems that keep a mesh, its vertices merged by position, from being one closed 2-manifold turned
     outwards, the welded vertex count and the volume."""
@@ -1314,15 +1403,15 @@ def _stretch_ratios(qs):
     return np.array([[stretch.length(sk, p, q) / r for p, r in zip(paths.values(), rest)] for q in qs])
 
 
-def stretch_ratios(skeleton, paths, series, log=print, store=True):
+def stretch_ratios(skeleton, paths, series, log=print, store=True, file="stretch-ratios"):
     """{name: ratios (n, structures)} of every series {name: local rotations (n, J, 4)}, in the order of `paths`.
-    Reused from build/verify/ while paths, rotations and the stretch code are unchanged; `store` False neither
-    reads nor writes it (the build's series are not those of a motion file)."""
+    Reused from build/verify/`file` while paths, rotations and the stretch code are unchanged; `store` False
+    neither reads nor writes it (the build's series are not those of a motion file)."""
     names = list(series)
     Q = np.concatenate([series[name] for name in names])
     described = stretch.describe(skeleton, paths)
     key = cache.key(*cache.sources("stretch"), described, skeleton.positions, skeleton.parents, names, Q)
-    stored, stamp = BUILD / "verify" / "stretch-ratios.npy", BUILD / "verify" / "stretch-ratios.key"
+    stored, stamp = BUILD / "verify" / f"{file}.npy", BUILD / "verify" / f"{file}.key"
     if store and cache.valid(stamp, key, stored):
         R = np.load(stored)
     else:
@@ -1450,15 +1539,23 @@ def run(release=None, log=print, blender=True):
     def rays_from_outside():
         kinds = see_through_frames(release, motion)
         frames = {name: q for group in kinds.values() for name, q in group.items()}
-        counts, seen = rays.measured({"full": full, "lite": light}, frames, log)
-        return counts, {kind: list(group) for kind, group in kinds.items()}, seen
+        counts, seen, fronts = rays.measured({"full": full, "lite": light}, frames, log)
+        return counts, {kind: list(group) for kind, group in kinds.items()}, seen, fronts
 
     def see_through(variant):
-        counts, kinds, _ = rays_from_outside()
+        counts, kinds = rays_from_outside()[:2]
         return check_see_through(counts[variant], kinds, variant)
 
     def seen(variant):
         return check_seen(release, variant, motion, lattice(), rays_from_outside()[2][variant])
+
+    @cache
+    def colourings():
+        return clean_colourings(release, motion, log)
+
+    def clean(variant):
+        regions = patches.Regions(release.model(variant), variant, lattice())
+        return check_clean(regions, colourings(), rays_from_outside()[3][variant])
 
     def blender_import(variant):
         if not blender:
@@ -1496,6 +1593,7 @@ def run(release=None, log=print, blender=True):
         ("left/right symmetry", lambda: check_symmetry(full, listed)),
         ("see-through", lambda: see_through("full")),
         ("cells and patches seen", lambda: seen("full")),
+        ("colours read clean", lambda: clean("full")),
         ("glTF validator, lite", lambda: check_gltf_validator("lite")),
         ("GLB structure, lite", lambda: check_glb_structure("lite")),
         ("budgets, lite", lambda: check_budgets("lite")),
@@ -1510,6 +1608,7 @@ def run(release=None, log=print, blender=True):
         ("closed 2-manifold, lite", lambda: check_closed(light)),
         ("see-through, lite", lambda: see_through("lite")),
         ("cells and patches seen, lite", lambda: seen("lite")),
+        ("colours read clean, lite", lambda: clean("lite")),
         ("lite follows the full", lambda: check_follows(full, light, clips, motion)),
         ("stretch", lambda: check_stretch(rigged, clips, motion, log)),
         ("highlights visible", check_highlights),

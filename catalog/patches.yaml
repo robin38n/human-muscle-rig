@@ -9,17 +9,21 @@
 #           takes cell, the left cell + 1, in the covering structure's layer range (free at the start: muscles
 #           334-383, connective 398-479).
 #
-# Order decides where two entries reach the same face: the first wins. A pair the rays find but this file does
-# not list is not drawn; patches.unlisted names it.
+# An entry's region on a covering is where its reach, averaged over the covering's faces (patches.SMOOTH), is at
+# least half; spots under patches.MIN_AREA take the cell around them (DESIGN §19). Where the regions of two entries
+# meet on a covering, its faces take a shared cell if an entry `joins` the two there (named by their first deep
+# structure; deep, depth and variants are theirs), else the first entry in the file. A pair the rays find but this
+# file does not list is not drawn; patches.unlisted names it.
 
 patches:
   - deep: [iliacus, psoas_major]
     depth_mm: 90
     variants: [full, lite]
     covering:
-      - {structure: external_oblique, cell: 334}
+      - {structure: external_oblique, cell: 334, variants: [lite]}  # the full model: all of it shared (cell 378)
       - {structure: sartorius, cell: 336}
-      - {structure: rectus_femoris, cell: 338, variants: [full]}  # the lighter model: only in the gap at the hip, unseen
+      # not the rectus femoris (its cell 338 retired, 2026-11-25): 4 cm² in two spots on the full model, under the
+      # size of a region (DESIGN §19)
   - deep: [vastus_intermedius]
     depth_mm: 40
     variants: [full, lite]
@@ -46,13 +50,13 @@ patches:
     variants: [full, lite]
     covering:
       - {structure: adductor_longus, cell: 352}
-      - {structure: pectineus, cell: 354}
+      - {structure: pectineus, cell: 354, variants: [lite]}  # the full model: 5 cm², under the size of a region
   - deep: [rhomboids]
     depth_mm: 40
     variants: [full, lite]
     covering:
       - {structure: trapezius_middle, cell: 356}
-      - {structure: trapezius_lower, cell: 358}
+      # trapezius lower: all of it shared with the erector spinae (cell 380; its own cell 358 retired, 2026-11-25)
   - deep: [supraspinatus]
     depth_mm: 40
     variants: [full, lite]
@@ -83,3 +87,13 @@ patches:
       - {structure: trapezius_lower, cell: 374}
       - {structure: trapezius_upper, cell: 376}
       - {structure: thoracolumbar_fascia, cell: 402}
+  # shared cells (2026-11-25): with the first entry alone winning, the deep muscle of the second showed a hole there
+  - joins: [iliacus, internal_oblique]
+    covering:
+      - {structure: external_oblique, cell: 378}
+  - joins: [rhomboids, erector_spinae]
+    covering:
+      - {structure: trapezius_lower, cell: 380}
+  - joins: [splenius, erector_spinae]
+    covering:
+      - {structure: trapezius_upper, cell: 382}

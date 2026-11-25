@@ -1,16 +1,20 @@
 """Show-through patches (DESIGN §13.5): where a deep structure lies under the surface of another, the covering
 faces take a cell of their own, so that the deep structure's highlight or role can show there.
 
-The patch list is `catalog/patches.yaml`. A covering face shows an entry when a ray along its smoothed inward
-normal reaches one of the entry's deep structures within its depth, before any bone, sampled on the geometry
-stage's lattice. The cut runs along mesh edges: no new triangles, only the vertices on a patch border are copied.
+The patch list is `catalog/patches.yaml`. A ray along a covering face's smoothed inward normal reaches an entry
+when it meets one of the entry's deep structures within its depth, before any bone, sampled on the geometry stage's
+lattice. The entry's region is where that reach, averaged over the covering's faces, is at least half: whole regions
+with outlines smooth at the scale of SMOOTH (DESIGN §19). The cut runs along mesh edges: no new triangles, only the
+vertices on a patch border are copied.
 """
 
 from dataclasses import dataclass, field, fields
 
 import numpy as np
 import yaml
-from scipy import ndimage
+from scipy import ndimage, sparse
+from scipy.sparse import csgraph
+from scipy.spatial import cKDTree
 
 from . import catalog, geometry, meshops, model, voxel
 from .paths import CATALOG
@@ -19,10 +23,17 @@ VARIANTS = ("full", "lite")
 START = 0.002  # first sample below the face
 STEP = 0.001  # ray samples every millimetre
 NORMAL_ROUNDS = 4  # averaging the projection direction over mesh neighbours: about 1-2 cm
-TIDY_ROUNDS = 2  # majority filter over edge neighbours: drops specks, fills pinholes
+TIDY_ROUNDS = 2  # majority filter over edge neighbours (unlisted pairs): drops specks, fills pinholes
+SMOOTH = 0.01  # metres: a region is where the reach, averaged over its covering with a Gaussian this wide, is half
+MIN_AREA = 4e-4  # square metres: a spot of one cell smaller than this on a covering joins its neighbour
 OUTSIDE = 0.002  # full model: faces this close to the outside of the body's solid count
 CAVITY = 0.025  # full model: skin interior this deep with no skin in sight is a body cavity (solid)
 MIN_FACES = 20  # an unlisted pair is named from this many faces on one side
+# colours that read clean (DESIGN §19)
+ISLAND = 4e-4  # square metres: a region of one colour in a structure smaller than this is an island
+OUTLINE = 0.01  # metres: the scale an outline is judged at, a Gaussian this wide
+OUTLINE_SHARE = 0.35  # a face whose colour covers less than this of its structure around it sticks out of its region
+ALIKE = 0.02  # colours less than this apart in OKLab read as one
 
 
 @dataclass(frozen=True)
@@ -38,6 +49,7 @@ class Entry:
     depth_mm: float
     variants: tuple[str, ...]
     covering: tuple[Covering, ...]
+    joins: tuple[tuple[str, ...], ...] = ()  # a shared cell: the `deep` of the two entries whose regions it takes
 
 
 def load(path=CATALOG / "patches.yaml", structures=None):
@@ -48,13 +60,19 @@ def load(path=CATALOG / "patches.yaml", structures=None):
     for raw in yaml.safe_load(open(path, encoding="utf-8"))["patches"]:
         raw, covering = dict(raw), []
         try:
-            variants = tuple(raw.pop("variants"))
+            joined = _joined(entries, raw.pop("joins")) if "joins" in raw else []
+            variants = (tuple(raw.pop("variants")) if "variants" in raw or not joined
+                        else tuple(v for v in VARIANTS if all(v in e.variants for e in joined)))  # fmt: skip
             for c in raw.pop("covering"):
                 c = dict(c)
                 covering.append(Covering(c.pop("structure"), int(c.pop("cell")), tuple(c.pop("variants", variants))))
                 if c:
                     raise ValueError(f"unknown keys {sorted(c)}")
-            entry = Entry(tuple(raw.pop("deep")), float(raw.pop("depth_mm")), variants, tuple(covering))
+            if joined:
+                entry = Entry(joined[0].deep + joined[1].deep, max(e.depth_mm for e in joined), variants,
+                              tuple(covering), tuple(e.deep for e in joined))  # fmt: skip
+            else:
+                entry = Entry(tuple(raw.pop("deep")), float(raw.pop("depth_mm")), variants, tuple(covering))
         except (KeyError, TypeError, ValueError) as error:
             raise ValueError(f"patch entry {raw}: {error}") from error
         name = "+".join(entry.deep)
@@ -83,6 +101,14 @@ def load(path=CATALOG / "patches.yaml", structures=None):
                 seen[cell] = f"patch {name} on {c.structure}"
         entries.append(entry)
     return entries
+
+
+def _joined(entries, names):
+    """The two earlier entries a shared cell joins, named by their first deep structure."""
+    found = [e for n in names for e in entries if not e.joins and e.deep[0] == n]
+    if len(names) != 2 or len(found) != 2 or found[0] is found[1]:
+        raise ValueError(f"joins {names}: name two earlier entries by their first deep structure")
+    return found
 
 
 @dataclass
@@ -244,7 +270,9 @@ def _structures(model_, structures=None):
 
 
 def _classify(model_, variant, entries, lattice, structures=None):
-    """Per layer: the entry each face shows (-1 none), its owner side, and the unlisted pairs' face counts."""
+    """Per layer: the entry each face shows (-1 none), its owner side and structure, and the unlisted pairs' face
+    counts. The regions are those of `_regions`; an unlisted pair counts the faces its reach covers, tidied face by
+    face, that no listed entry before it takes."""
     owners = _owners(model_, entries)
     entries = [e for e in entries if variant in e.variants]
     by_id = _structures(model_, structures)
@@ -254,7 +282,8 @@ def _classify(model_, variant, entries, lattice, structures=None):
         bone[k] = sid in by_id and by_id[sid].layer == "bones"
     deep = np.zeros((len(entries), len(lattice.ids) + 1), bool)
     for k, entry in enumerate(entries):
-        deep[k, [number[sid] for sid in entry.deep if sid in number]] = True
+        if not entry.joins:  # a shared cell takes the regions of the entries it joins
+            deep[k, [number[sid] for sid in entry.deep if sid in number]] = True
     depth = np.array([e.depth_mm / 1000 for e in entries])
     exterior = lattice.exterior() if variant == "full" else None
     out, unlisted = {}, {}
@@ -269,11 +298,13 @@ def _classify(model_, variant, entries, lattice, structures=None):
         cell = layer.cell[F[:, 0]].astype(int)
         sid, soft = sid_of[cell], soft_of[cell]
         C = V[F].mean(1)
+        area = 0.5 * np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1)
         side = np.where(side_of[cell] == "m", np.where(C[:, 0] > 0, "l", "r"), side_of[cell])
         if exterior is not None:
             soft[soft] = _near(lattice, exterior, C[soft])
         cand = np.flatnonzero(soft)
         reach = np.zeros((len(entries), len(F)), bool)
+        shows = np.full(len(F), -1)
         if len(cand) and len(entries):
             U, welded = _weld(V, F)
             n = _inward(U, welded)[cand]
@@ -285,17 +316,143 @@ def _classify(model_, variant, entries, lattice, structures=None):
                 hit |= deep[:, lab] & ~blocked & (d <= depth[:, None] + 1e-9)
             reach[:, cand] = hit
             pairs = _neighbours(welded)
-            reach = np.array([_tidy(r, pairs) for r in reach]).reshape(len(entries), len(F))
-        shows = np.full(len(F), -1)
-        for k, entry in enumerate(entries):
-            hit = reach[k] & soft & ~np.isin(sid, entry.deep) & (shows < 0)
-            listed = np.isin(sid, [c.structure for c in entry.covering if variant in c.variants])
-            shows[hit & listed] = k
-            for f in np.flatnonzero(hit & ~listed):
-                key = (k, sid[f], side[f])
-                unlisted[key] = unlisted.get(key, 0) + 1
+            shows = _regions(entries, variant, reach, soft, sid, side, C, area, pairs)
+            tidy = np.array([_tidy(r, pairs) for r in reach]).reshape(len(entries), len(F))
+            taken = np.zeros(len(F), bool)
+            for k, entry in enumerate(entries):
+                hit = tidy[k] & soft & ~np.isin(sid, entry.deep) & ~taken
+                # listed: by the entry (also where only the other model draws it) or by a shared cell that joins it
+                covers = [c.structure for e in entries if e is entry or entry.deep in e.joins for c in e.covering]
+                listed = np.isin(sid, covers)
+                taken |= hit & listed
+                for f in np.flatnonzero(hit & ~listed):
+                    key = (k, sid[f], side[f])
+                    unlisted[key] = unlisted.get(key, 0) + 1
         out[name] = (shows, side, sid)
     return entries, out, unlisted
+
+
+def _regions(entries, variant, reach, soft, sid, side, C, area, pairs):
+    """The entry each face shows (-1 none), as whole regions with smooth outlines (DESIGN §19).
+
+    On each covering an entry's region is where its reach, averaged over the covering's faces with a Gaussian of
+    SMOOTH, is at least half. Where the regions of two entries meet, a face takes the entry that joins them there
+    (`joins`), else the first in the list; then a spot of one cell under MIN_AREA takes the cell around it. Worked out
+    on the right side and mirrored, so that both sides match exactly.
+    """
+    shows = np.full(len(C), -1)
+    index = {e.deep: k for k, e in enumerate(entries) if not e.joins}
+    coverings = dict.fromkeys(c.structure for e in entries for c in e.covering if variant in c.variants)
+    for structure in coverings:
+        faces = np.flatnonzero(soft & (sid == structure) & (side == "r"))
+        if not len(faces):
+            continue
+        drawn = [k for k, e in enumerate(entries) if any(c.structure == structure and variant in c.variants
+                                                         for c in e.covering)]  # fmt: skip
+        # the regions of the entries that list this covering (also where only the other model draws it) or that a
+        # shared cell on it joins
+        needed = {k for k, e in enumerate(entries) if not e.joins and any(c.structure == structure for c in e.covering)}
+        needed |= {index[d] for k in drawn for d in entries[k].joins if d in index}
+        pos = np.full(len(C), -1)
+        pos[faces] = np.arange(len(faces))
+        a, b = pos[pairs[0]], pos[pairs[1]]
+        a, b = a[(a >= 0) & (b >= 0)], b[(a >= 0) & (b >= 0)]
+        region = {k: _smooth(C[faces], area[faces], reach[k, faces], a, b) >= 0.5 for k in sorted(needed)}
+        label = np.full(len(faces), -1)
+        for k in drawn:  # shared cells first: the faces both their entries reach
+            first, second = (index.get(d) for d in entries[k].joins) if entries[k].joins else (None, None)
+            if first in region and second in region:
+                label[(label < 0) & region[first] & region[second]] = k
+        for k in drawn:
+            if k in region:
+                label[(label < 0) & region[k]] = k
+        for _ in range(10):  # until no spot is small and no face sticks out, as `Regions.judge` asks
+            before = label
+            label = _merge_small(faces, _open(label, C[faces], area[faces], a, b), area, pairs)
+            if (label == before).all():
+                break
+        shows[faces] = label
+    twin = _twins(C, side)
+    left = np.flatnonzero(twin >= 0)
+    shows[left] = shows[twin[left]]
+    return shows
+
+
+def _kernel(C, area, sigma, a, b):
+    """Pairs (i, j) of faces at most 2.5 sigma apart along the surface, from centre to centre across the edges they
+    share (pairs a, b), each face with itself too, and the weight of j for i: a Gaussian of sigma of that way times j's
+    area. Along the surface, so that the back of a thin part or another piece of surface nearby does not count."""
+    graph = sparse.coo_matrix((np.linalg.norm(C[a] - C[b], axis=1), (a, b)), (len(C),) * 2).tocsr()
+    i, j, d = [], [], []
+    for start in range(0, len(C), 512):
+        way = csgraph.dijkstra(graph, directed=False, indices=np.arange(start, min(start + 512, len(C))),
+                               limit=2.5 * sigma)  # fmt: skip
+        rows, cols = np.nonzero(np.isfinite(way))
+        i.append(rows + start)
+        j.append(cols)
+        d.append(way[rows, cols])
+    i, j, d = np.concatenate(i), np.concatenate(j), np.concatenate(d)
+    return i, j, np.exp(-0.5 * (d / sigma) ** 2) * area[j]
+
+
+def _smooth(C, area, x, a, b):
+    """x of faces averaged over the faces around them with a Gaussian of SMOOTH (`_kernel`), weighted by area."""
+    i, j, w = _kernel(C, area, SMOOTH, a, b)
+    return np.bincount(i, weights=w * x[j], minlength=len(C)) / np.bincount(i, weights=w, minlength=len(C))
+
+
+def _open(label, C, area, a, b):
+    """`label` of faces where none sticks out: a face whose label covers less than OUTLINE_SHARE of the faces around it
+    (Gaussian of OUTLINE, `_kernel`) takes, of the labels of the faces it shares an edge with (pairs a, b), the one
+    that covers most, a few rounds."""
+    i, j, w = _kernel(C, area, OUTLINE, a, b)
+    labels, label = np.unique(label), label.copy()
+    for _ in range(10):
+        share = np.array([np.bincount(i, weights=w * (label[j] == k), minlength=len(C)) for k in labels])
+        out = share[np.searchsorted(labels, label), np.arange(len(C))] < OUTLINE_SHARE * share.sum(0)
+        if not out.any():
+            break
+        touch = np.zeros(share.shape, bool)
+        touch[np.searchsorted(labels, label[b]), a] = touch[np.searchsorted(labels, label[a]), b] = True
+        label[out] = labels[np.where(touch, share, -1)[:, out].argmax(0)]
+    return label
+
+
+def _merge_small(faces, label, area, pairs):
+    """`label` of `faces` where every spot (faces of one label joined across edges) under MIN_AREA has taken the label
+    of most of its neighbouring faces, smallest first; a spot without neighbours among `faces` keeps its own."""
+    pos = np.full(len(area), -1)
+    pos[faces] = np.arange(len(faces))
+    a, b = pos[pairs[0]], pos[pairs[1]]
+    a, b = a[(a >= 0) & (b >= 0)], b[(a >= 0) & (b >= 0)]
+    label, kept = label.copy(), set()
+    while True:
+        same = label[a] == label[b]
+        graph = sparse.coo_matrix((np.ones(same.sum()), (a[same], b[same])), (len(faces),) * 2)
+        n, part = csgraph.connected_components(graph, directed=False)
+        size = np.bincount(part, weights=area[faces], minlength=n)
+        first = np.full(n, len(faces))
+        np.minimum.at(first, part, np.arange(len(faces)))
+        small = [p for p in np.argsort(size, kind="stable") if size[p] < MIN_AREA and first[p] not in kept]
+        if not small:
+            return label
+        inside = part == small[0]
+        around = np.r_[label[b[inside[a] & ~inside[b]]], label[a[inside[b] & ~inside[a]]]]
+        if not len(around):
+            kept.add(first[small[0]])
+            continue
+        values, counts = np.unique(around, return_counts=True)
+        label[inside] = values[np.argmax(counts)]
+
+
+def _twins(C, side):
+    """For each face on the left the face on the right whose centre is its mirror image, else -1."""
+    twin = np.full(len(C), -1)
+    right, left = np.flatnonzero(side == "r"), np.flatnonzero(side == "l")
+    if len(right) and len(left):
+        d, j = cKDTree(C[right]).query(C[left] * np.array([-1, 1, 1]))
+        twin[left[d < 1e-7]] = right[j[d < 1e-7]]
+    return twin
 
 
 def _ids(sids, side, by_id):
@@ -348,6 +505,123 @@ def unlisted(model_, variant, entries=None, lattice=None, min_faces=MIN_FACES, s
         if n >= min_faces
     ]
     return sorted(out, key=lambda p: -p["faces"])
+
+
+def oklab(rgb):
+    """OKLab of sRGB colours (..., 3), 0 to 255."""
+    c = np.asarray(rgb, np.float64) / 255
+    linear = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    lms = linear @ np.array([[0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566],
+                             [0.0883024619, 0.2817188376, 0.6299787005]]).T  # fmt: skip
+    return np.cbrt(lms) @ np.array([[0.2104542553, 0.7936177850, -0.0040720468],
+                                    [1.9779984951, -2.4285922050, 0.4505937099],
+                                    [0.0259040371, 0.7827717662, -0.8086757660]]).T  # fmt: skip
+
+
+class Regions:
+    """The colours a palette paints on a model's outside, judged structure by structure (DESIGN §19).
+
+    A structure's faces are those of its cell and of its patches; the outside is, on the full model, the faces
+    within OUTSIDE of the free space around the body's solid, as the patches take them, on the lighter one every face.
+    Faces of one structure on the outside, joined across an edge and alike in colour (ALIKE), form a region. Faces in
+    the order of `rays.joined`.
+    """
+
+    def __init__(self, model_, variant, lattice=None, entries=None):
+        entries = load() if entries is None else entries
+        by_id = _structures(model_)
+        owner = {i.cell: i.id for i in model_.instances if i.structure.layer != "bones"}
+        for entry in entries:
+            for c in entry.covering:
+                for side, cell in (("r", c.cell), ("l", c.cell + 1)):
+                    owner[cell] = _ids([c.structure], side, by_id)[0]
+        self.names = sorted(set(owner.values()))
+        number = {name: k for k, name in enumerate(self.names)}
+        structure_of = np.full(catalog.PALETTE_CELLS, -1)
+        for cell, name in owner.items():
+            structure_of[cell] = number[name]
+        cells, structures, centres, areas, pairs, offset = [], [], [], [], [], 0
+        for layer in model_.layers.values():
+            F, V = layer.F.astype(np.int64), layer.V.astype(np.float64)
+            cell = layer.cell[F[:, 0]].astype(int)
+            structure = structure_of[cell]
+            counts = np.bincount(np.unique(np.c_[structure, cell][structure >= 0], axis=0)[:, 0],
+                                 minlength=len(self.names))  # fmt: skip
+            several = (structure >= 0) & (counts[np.maximum(structure, 0)] > 1)  # with patches here: judged
+            C = V[F].mean(1)
+            if variant == "full" and several.any():
+                lattice = Lattice.load() if lattice is None else lattice
+                several[several] = _near(lattice, lattice.exterior(), C[several])
+            structure = np.where(several, structure, -1)
+            U, welded = _weld(V, F)
+            a, b = _neighbours(welded)
+            keep = (structure[a] >= 0) & (structure[a] == structure[b])
+            pairs.append(np.c_[a[keep], b[keep]] + offset)
+            cells.append(cell)
+            structures.append(structure)
+            centres.append(C)
+            areas.append(0.5 * np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1))
+            offset += len(F)
+        self.cell, self.structure = np.concatenate(cells), np.concatenate(structures)
+        self.centre, self.area = np.concatenate(centres), np.concatenate(areas)
+        pairs = np.concatenate(pairs)
+        self.faces, self.pairs, self.cells = {}, {}, {}
+        for s in np.unique(self.structure[self.structure >= 0]):
+            faces = np.flatnonzero(self.structure == s)
+            local = np.searchsorted(faces, pairs[self.structure[pairs[:, 0]] == s])
+            self.faces[s], self.pairs[s], self.cells[s] = faces, local, np.unique(self.cell[faces])
+        self.kernels, self.judged = {}, {}
+
+    def judge(self, colours):
+        """{structure id: (islands [(area, faces)], faces that stick out)} of the structures whose outside shows
+        more than one colour; colours: sRGB of every palette cell (cells, 3).
+
+        An island is a region under ISLAND that borders another colour of its structure. A face sticks out when its
+        colour covers less than OUTLINE_SHARE of its structure around it, weighted by a Gaussian of OUTLINE on the
+        faces' centres: the tip of a tooth or a spot narrower than about twice OUTLINE.
+        """
+        lab = oklab(colours)
+        out = {}
+        for s, cells in self.cells.items():
+            klass = _alike(lab[cells])
+            if len(set(klass)) > 1:
+                key = (s, klass)
+                if key not in self.judged:
+                    self.judged[key] = self._judge(s, dict(zip(cells.tolist(), klass)))
+                out[self.names[s]] = self.judged[key]
+        return out
+
+    def _judge(self, s, klass_of):
+        faces, (a, b) = self.faces[s], self.pairs[s].T
+        klass = np.array([klass_of[c] for c in self.cell[faces].tolist()])
+        area = self.area[faces]
+        same = klass[a] == klass[b]
+        graph = sparse.coo_matrix((np.ones(same.sum()), (a[same], b[same])), (len(faces),) * 2)
+        n, part = csgraph.connected_components(graph, directed=False)
+        size = np.bincount(part, weights=area, minlength=n)
+        bordered = np.unique(np.r_[part[a[~same]], part[b[~same]]])
+        islands = [(float(size[p]), faces[part == p]) for p in bordered if size[p] < ISLAND]
+        if s not in self.kernels:
+            i, j, w = _kernel(self.centre[faces], area, OUTLINE, a, b)
+            self.kernels[s] = i, j, w, np.bincount(i, weights=w, minlength=len(faces))
+        i, j, w, total = self.kernels[s]
+        out = np.zeros(len(faces), bool)
+        for k in np.unique(klass):
+            mine = klass == k
+            out |= mine & (np.bincount(i, weights=w * mine[j], minlength=len(faces)) < OUTLINE_SHARE * total)
+        return islands, faces[out]
+
+
+def _alike(lab):
+    """A class per colour, colours less than ALIKE apart (and those alike to them) in one, numbered as they come."""
+    klass = list(range(len(lab)))
+    for x in range(len(lab)):
+        for y in range(x):
+            if np.linalg.norm(lab[x] - lab[y]) < ALIKE:
+                old, new = klass[x], klass[y]
+                klass = [new if k == old else k for k in klass]
+    first = {}
+    return tuple(first.setdefault(k, len(first)) for k in klass)
 
 
 def cut(layer, face_cell):

@@ -179,8 +179,8 @@ def _measure(item):
 
 def measured(models, frames, log=print):
     """For models {variant: model.Model} in frames {name: local rotations}: {variant: {frame: (rays met from
-    behind, rays)}}, and {variant: faces met first from the front in any frame}. Reused from build/verify/ while
-    models, frames and this code are unchanged."""
+    behind, rays)}}, {variant: faces met first from the front in any frame} and {variant: {frame: those faces in the
+    frame, packed bits}}. Reused from build/verify/ while models, frames and this code are unchanged."""
     sk = next(iter(models.values())).skeleton
     meshes = {variant: joined(m) for variant, m in models.items()}
     matrices = {name: pose.skin_matrices(sk, pose.world_matrices(sk, q)) for name, q in frames.items()}
@@ -190,18 +190,22 @@ def measured(models, frames, log=print):
     if cache.valid(stamp, key, stored):
         data = np.load(stored)
         counts = {v: dict(zip(frames, map(tuple, data[v].tolist()))) for v in models}
-        return counts, {v: np.unpackbits(data[f"{v}_seen"], count=faces[v]).astype(bool) for v in models}
+        fronts = {v: dict(zip(frames, data[f"{v}_fronts"])) for v in models}
+        return counts, {v: np.unpackbits(data[f"{v}_seen"], count=faces[v]).astype(bool) for v in models}, fronts
     arrays = {f"{v}_{k}": a for v, mesh in meshes.items() for k, a in zip("VJWF", mesh)}
     items = [(v, M) for v in models for M in matrices.values()]
     counts, seen = {v: {} for v in models}, {v: np.zeros(n, bool) for v, n in faces.items()}
+    fronts = {v: {} for v in models}
     with parallel.shared(**arrays) as folder:
         results = parallel.imap(_measure, items, _attach, (folder,))
         for (variant, _), name, (back, hit, front) in zip(items, [*frames] * len(models), results):
             counts[variant][name] = (back, hit)
+            fronts[variant][name] = front
             seen[variant] |= np.unpackbits(front, count=faces[variant]).astype(bool)
     stored.parent.mkdir(parents=True, exist_ok=True)
     np.savez(stored, **{v: np.array([counts[v][f] for f in frames]) for v in models},
-             **{f"{v}_seen": np.packbits(seen[v]) for v in models})  # fmt: skip
+             **{f"{v}_seen": np.packbits(seen[v]) for v in models},
+             **{f"{v}_fronts": np.array([fronts[v][f] for f in frames]) for v in models})  # fmt: skip
     stamp.write_text(key)
     log(f"see-through rays measured in {len(items)} frames")
-    return counts, seen
+    return counts, seen, fronts

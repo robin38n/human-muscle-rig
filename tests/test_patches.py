@@ -87,7 +87,31 @@ def faces_by_cell(layer):
     return dict(zip(cells.tolist(), counts.tolist()))
 
 
-def test_a_slab_over_a_deep_box_shows_it_on_the_faces_above_it_and_copies_only_their_border_vertices():
+@pytest.fixture
+def exact(monkeypatch):
+    """Regions as the rays reach them, face by face: no averaging and nothing that sticks out (the cut itself)."""
+    monkeypatch.setattr(patches, "SMOOTH", 1e-4)
+    monkeypatch.setattr(patches, "OUTLINE", 1e-4)
+
+
+def centres(layer, cell):
+    """Centres of the faces of a cell."""
+    return layer.V[layer.F[layer.cell[layer.F[:, 0]] == cell]].mean(1)
+
+
+def pieces(layer, cell):
+    """Number of pieces the faces of a cell make, joined across edges."""
+    from scipy import sparse
+    from scipy.sparse import csgraph
+
+    faces = np.flatnonzero(layer.cell[layer.F[:, 0]] == cell)
+    _, welded = patches._weld(layer.V.astype(np.float64), layer.F.astype(np.int64))
+    a, b = patches._neighbours(welded[faces])
+    graph = sparse.coo_matrix((np.ones(len(a)), (a, b)), (len(faces),) * 2)
+    return csgraph.connected_components(graph, directed=False)[0]
+
+
+def test_a_slab_over_a_deep_box_shows_it_on_the_faces_above_it_and_copies_only_their_border_vertices(exact):
     m, lattice = scene()
     before = m.layers["body"]
     found = patches.apply(m, "lite", [entry(["deep"], [("cover", 334)])], lattice)
@@ -114,7 +138,7 @@ def test_a_slab_over_a_deep_box_shows_it_on_the_faces_above_it_and_copies_only_t
     assert after.F.dtype == before.F.dtype and after.cell.dtype == before.cell.dtype
 
 
-def test_applying_twice_changes_nothing_more():
+def test_applying_twice_changes_nothing_more(exact):
     m, lattice = scene()
     entries = [entry(["deep"], [("cover", 334)])]
     patches.apply(m, "lite", entries, lattice)
@@ -123,7 +147,7 @@ def test_applying_twice_changes_nothing_more():
     assert np.array_equal(m.layers["body"].F, first.F) and np.array_equal(m.layers["body"].cell, first.cell)
 
 
-def test_bone_between_them_blocks_the_patch_and_too_little_depth_does_not_reach():
+def test_bone_between_them_blocks_the_patch_and_too_little_depth_does_not_reach(exact):
     m, lattice = scene()
     assert [p["faces"] for p in patches.apply(m, "lite", [entry(["deep"], [("cover", 334)], depth=15)], lattice)] == [
         0, 0]  # fmt: skip
@@ -132,7 +156,7 @@ def test_bone_between_them_blocks_the_patch_and_too_little_depth_does_not_reach(
     assert [p["faces"] for p in patches.apply(m, "lite", [entry(["deep"], [("cover", 334)])], lattice)] == [0, 0]
 
 
-def test_a_model_without_the_deep_structure_or_the_bone_gets_the_same_patches_and_the_bone_still_blocks():
+def test_a_model_without_the_deep_structure_or_the_bone_gets_the_same_patches_and_the_bone_still_blocks(exact):
     # the lighter model has no instance of what lies beneath its surface
     def without(m):
         m.instances = [i for i in m.instances if i.structure.id not in ("deep", "bone")]
@@ -147,7 +171,7 @@ def test_a_model_without_the_deep_structure_or_the_bone_gets_the_same_patches_an
     assert [p["faces"] for p in found] == [0, 0]
 
 
-def test_the_full_model_counts_only_faces_on_the_outside_of_the_solid():
+def test_the_full_model_counts_only_faces_on_the_outside_of_the_solid(exact):
     m, lattice = scene("muscles")
     fill(lattice, ((-0.13, -0.03, 0.02), (-0.01, 0.13, 0.025)), 2)  # 5 mm of other tissue over the slab
     entries = [entry(["deep"], [("cover", 334)])]
@@ -156,7 +180,7 @@ def test_the_full_model_counts_only_faces_on_the_outside_of_the_solid():
     assert [p["faces"] for p in patches.apply(m, "full", entries, lattice)] == [64, 64]
 
 
-def test_the_first_entry_wins_where_two_reach_the_same_face():
+def test_the_first_entry_wins_where_two_reach_the_same_face(exact):
     m, lattice = scene()
     fill(lattice, ((-0.08, 0.03, -0.04), (-0.06, 0.07, -0.02)), 4)
     found = patches.apply(m, "lite", [entry(["deeper"], [("cover", 334)], depth=45),
@@ -177,12 +201,46 @@ def test_a_pair_the_list_leaves_out_is_named_and_not_drawn():
     assert np.array_equal(m.layers["body"].cell, cells)
 
 
-def test_an_entry_or_covering_of_another_variant_is_not_cut():
+def test_an_entry_or_covering_of_another_variant_is_not_cut(exact):
     m, lattice = scene()
     assert patches.apply(m, "full", [entry(["deep"], [("cover", 334)], variants=["lite"])], lattice) == []
     e = patches.Entry(("deep",), 30, ("full", "lite"), (patches.Covering("cover", 334, ("lite",)),))
     assert patches.apply(m, "full", [e], lattice) == []
     assert [p["faces"] for p in patches.apply(m, "lite", [e], lattice)] == [64, 64]
+
+
+def test_a_region_is_whole_and_smooth_without_specks_or_pinholes():
+    m, lattice = scene()
+    fill(lattice, ((-0.10, 0.02, -0.02), (-0.06, 0.08, 0.0)), 3)  # the deep box, 40 x 60 mm under the slab
+    fill(lattice, ((-0.085, 0.045, -0.02), (-0.08, 0.05, 0.0)), 0)  # with a pinhole under one square
+    fill(lattice, ((-0.03, 0.10, -0.02), (-0.025, 0.105, 0.0)), 3)  # and a speck under another, apart from it
+    patches.apply(m, "lite", [entry(["deep"], [("cover", 334)])], lattice)
+    layer = m.layers["body"]
+    C = centres(layer, 334)
+    assert pieces(layer, 334) == 1
+    assert ((C[:, 0] > -0.105) & (C[:, 0] < -0.055) & (C[:, 1] > 0.015) & (C[:, 1] < 0.085)).all()  # no speck
+    hole = (C[:, 0] > -0.085) & (C[:, 0] < -0.08) & (C[:, 1] > 0.045) & (C[:, 1] < 0.05)
+    assert hole.sum() == 2  # the pinhole's square is filled
+    assert 0.8 * 192 < len(C) < 192  # the 8 x 12 squares of two faces, their corners rounded off
+    mirrored = centres(layer, 335).astype(np.float64) * [-1, 1, 1]
+    assert sorted(map(tuple, mirrored.round(6).tolist())) == sorted(map(tuple, C.astype(np.float64).round(6).tolist()))
+
+
+def test_where_the_regions_of_two_entries_meet_their_shared_cell_shows_both():
+    m, lattice = scene()
+    fill(lattice, ((-0.10, 0.02, -0.02), (-0.06, 0.08, 0.0)), 3)  # deep
+    fill(lattice, ((-0.08, 0.02, -0.04), (-0.04, 0.08, -0.02)), 4)  # deeper, half under it
+    both = patches.Entry(("deep", "deeper"), 45, ("full", "lite"),
+                         (patches.Covering("cover", 338, ("full", "lite")),), (("deep",), ("deeper",)))  # fmt: skip
+    entries = [entry(["deep"], [("cover", 334)], depth=45), entry(["deeper"], [("cover", 336)], depth=45), both]
+    found = patches.apply(m, "lite", entries, lattice)
+    assert [p["cell"] for p in found] == [334, 335, 336, 337, 338, 339]
+    assert found[4]["deep"] == ["deep_r", "deeper_r"]
+    layer = m.layers["body"]
+    x = [centres(layer, cell)[:, 0] for cell in (334, 338, 336)]
+    assert all(len(c) for c in x)
+    assert x[0].max() < x[1].mean() < x[2].min()  # deep alone, both, deeper alone, from left to right
+    assert abs(x[1].mean() + 0.07) < 0.005  # both: where the boxes overlap
 
 
 # ---------------------------------------------------------------- the list
@@ -221,6 +279,19 @@ def test_a_patch_cell_must_be_free_and_both_sides_in_the_range(tmp_path, cell, m
     path = tmp_path / "patches.yaml"
     path.write_text(LIST.format(cell=cell))
     with pytest.raises(ValueError, match=message):
+        patches.load(path, STRUCTURES)
+
+
+def test_a_shared_cell_joins_two_earlier_entries_and_takes_their_structures(tmp_path):
+    path = tmp_path / "patches.yaml"
+    deeper = "  - deep: [deeper]\n    depth_mm: 60\n    variants: [lite]\n    covering:\n"
+    body = LIST.format(cell=334) + deeper + "      - {structure: cover, cell: 336}\n"
+    path.write_text(body + "  - joins: [deep, deeper]\n    covering:\n      - {structure: cover, cell: 338}\n")
+    joined = patches.load(path, STRUCTURES)[2]
+    assert (joined.deep, joined.depth_mm, joined.variants) == (("deep", "deeper"), 60, ("lite",))
+    assert joined.joins == (("deep",), ("deeper",))
+    path.write_text(body + "  - joins: [deep, other]\n    covering:\n      - {structure: cover, cell: 338}\n")
+    with pytest.raises(ValueError, match="name two earlier entries"):
         patches.load(path, STRUCTURES)
 
 

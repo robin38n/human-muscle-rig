@@ -642,8 +642,10 @@ A structure may carry `variants`, the models on which it has surface of its own:
 **Patches.** A deep structure under others never shows in the normal view. A patch gives it a place: a cell of its own on the faces of a covering structure, where the deep one lies close beneath. `patches[]` lists `{cell, covering, deep, variants}` (ids with their side). Where the sartorius covers the iliacus and the psoas major:
 
 ```json
-"patches": [{"cell": 334, "covering": "sartorius_r", "deep": ["iliacus_r", "psoas_major_r"], "variants": ["full", "lite"]}]
+"patches": [{"cell": 336, "covering": "sartorius_r", "deep": ["iliacus_r", "psoas_major_r"], "variants": ["full", "lite"]}]
 ```
+
+Where several deep structures lie beneath, a patch lists them all: cell 378 on the external oblique covers the iliopsoas and the internal oblique and transversus abdominis together. A patch is a whole region with a smooth outline, cut along the mesh's edges (docs/DESIGN.md §19).
 
 A patch cell lies in the cell range of its covering structure's layer, so an app that ignores `patches` paints it in that layer's default colour and the figure looks as before. Its highlights do not: a highlighted covering structure leaves its patch spots in the default colour. Apps that highlight adopt this rule when they paint the palette, on both models. In the normal view a patch cell takes the first that applies:
 
@@ -651,7 +653,7 @@ A patch cell lies in the cell range of its covering structure's layer, so an app
 2. the strongest role among the covering and the `deep` structures, in the order drives, assists, holds, stretched (the stronger role wins; see Roles), at the highest intensity of that role among them;
 3. otherwise the covering structure's own paint, colour and alpha.
 
-In isolate and x-ray (full model only) it copies the covering cell: it shows whatever the covering cell shows, so the deep structure shows itself there. `surface` stays as it is. With the patch above, highlighting `iliacus_r` paints its own cell and cell 334; highlighting `sartorius_r` paints its cell and cell 334; with `iliacus_r` driving and `psoas_major_r` holding, cell 334 takes the colour of `drives`; with nothing chosen it is the sartorius's colour.
+In isolate and x-ray (full model only) it copies the covering cell: it shows whatever the covering cell shows, so the deep structure shows itself there. `surface` stays as it is. With the patch above, highlighting `iliacus_r` paints its own cell and cell 336; highlighting `sartorius_r` paints its cell and cell 336; with `iliacus_r` driving and `psoas_major_r` holding, cell 336 takes the colour of `drives`; with nothing chosen it is the sartorius's colour.
 
 ```js
 const cellOf = new Map(meta.structures.map((s) => [s.id, s.cell]));

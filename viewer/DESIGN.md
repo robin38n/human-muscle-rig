@@ -70,7 +70,7 @@ The third choice of the model switch splits the stage in two: the full model on 
 
 ## Patches
 
-- The palette paints patch cells by the rule of the contract (`src/engine/palette.ts`, docs/INTEGRATION.md "The lighter model and patches") on both models: in Solid the highlight of the covering or of a deep structure, then the strongest role of them (`hmr.setRoles`, In use and the stretch) at its highest intensity among them, then the covering structure's own paint; in X-ray and Isolate a patch copies its covering cell, on the veil too, so that the deep structure shows itself there and nothing bleeds into the veil.
+- The palette paints patch cells by the rule of the contract (`src/engine/palette.ts`, docs/INTEGRATION.md "The lighter model and patches") on both models: in Solid the highlight of the covering or of a deep structure, then the strongest role of them (`hmr.setRoles`, In use and the stretch) at its highest intensity among them, then the covering structure's own paint; in X-ray and Isolate a patch copies its covering cell, on the veil too, so that the deep structure shows itself there and nothing bleeds into the veil. A patch shared by the deep structures of two entries (docs/DESIGN.md §19) takes the same rule over all of them.
 
 ## In use and Stretched
 
