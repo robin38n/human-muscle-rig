@@ -56,12 +56,12 @@ def test_a_saved_clip_is_in_the_public_format_and_read_back():
     assert clip["loop"] is True
     keys = clip["keys"]
     assert [key[:2] for key in keys] == [
-        [0, "my_clip_1"],
-        [0.8, "my_clip_3"],
-        [1.6, "my_clip_2"],
-        [2.2, "my_clip_2"],
-        [2.7, "my_clip_3"],
-        [3.2, "my_clip_1"],
+        [0, "my_clip_2"],
+        [0.8, "my_clip_1"],
+        [1.6, "my_clip_3"],
+        [2.2, "my_clip_3"],
+        [2.7, "my_clip_1"],
+        [3.2, "my_clip_2"],
     ]
     assert keys[0][2] == {"hold": {"heel": {"prop": "floor"}, "ball": {"prop": "floor"}}, "reach": ["thigh"]}
     assert keys[1][2]["pass"] is True and keys[4][2]["pass"] is True

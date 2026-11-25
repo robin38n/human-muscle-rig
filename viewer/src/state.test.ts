@@ -783,12 +783,15 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
   const degrees = (a: THREE.Quaternion, b: THREE.Quaternion) => THREE.MathUtils.radToDeg(a.angleTo(b));
 
   // A squat made from own poses: standing with the knees a little bent, held on the floor with the legs reaching; the
-  // bottom with the arms raised and the feet pinned, held there; a frame of the clip as it plays then, taken as it is
-  // and passed on the way down and up, as the examples' squat passes its half squat; standing again. (Knees that reach
-  // within a degree of straight are DESIGN §26's known limit.)
+  // examples' half squat passed on the way down and up, as their squat passes it to stay over the feet; the bottom with
+  // the arms raised and the feet pinned, held there; standing again. (Knees that reach within a degree of straight are
+  // DESIGN §26's known limit.)
   function squat(v: Viewer) {
-    v.selectPose("squat_stand");
+    v.makeClip("squat");
+    v.goToKey(1); // the examples' half squat as the own pose
     v.makeClip();
+    v.addKey(0.8);
+    v.selectPose("squat_stand");
     v.setTab("joints");
     v.setAngle("shin_r", "flexion", 6);
     v.setAngle("shin_l", "flexion", 6);
@@ -801,9 +804,6 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     for (const anchor of FEET) v.setHold(anchor, "pin");
     v.setTab("moves");
     v.addKey(1.6);
-    v.selectClip("my_clip");
-    v.scrub(0.8);
-    v.addKey(0.8);
     v.setKeyPass(1, true);
     v.goToKey(2);
     v.addKey(2.2); // unchanged: the same pose
@@ -821,19 +821,19 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     const made = v.making!;
     expect(made.name).toBe("my_clip");
     expect(made.clip.keys.map((k) => [k.time, k.pose, !!k.pass])).toEqual([
-      [0, "my_clip_1", false],
-      [0.8, "my_clip_3", true],
-      [1.6, "my_clip_2", false],
-      [2.2, "my_clip_2", false],
-      [2.7, "my_clip_3", true],
-      [3.2, "my_clip_1", false],
+      [0, "my_clip_2", false],
+      [0.8, "my_clip_1", true],
+      [1.6, "my_clip_3", false],
+      [2.2, "my_clip_3", false],
+      [2.7, "my_clip_1", true],
+      [3.2, "my_clip_2", false],
     ]);
     const floor = { heel: { prop: "floor" }, ball: { prop: "floor" } };
     const pins = { heel: { pin: true }, ball: { pin: true } };
     expect(made.clip.keys.map((k) => k.hold)).toEqual([floor, floor, pins, pins, floor, floor]);
     expect(made.clip.keys.every((k) => JSON.stringify(k.reach) === '["thigh"]')).toBe(true);
     expect(Object.keys(made.poses).sort()).toEqual(["my_clip_1", "my_clip_2", "my_clip_3"]);
-    expect(made.poses.my_clip_2.angles!.upper_arm_r.flexion).toBe(100);
+    expect(made.poses.my_clip_3.angles!.upper_arm_r.flexion).toBe(100);
     expect(made.clip.loop).toBe(true);
 
     expect(v.madeProblem).toBe("");
@@ -851,6 +851,15 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     v.selectClip("my_clip");
     v.scrub(1.6);
     expect(bone(figures.full, "shin_r").angleTo(new THREE.Quaternion())).toBeGreaterThan(1.5);
+    // the frame shown, taken over as a key with the hold the clip has then
+    v.scrub(1.3);
+    v.addKey(1.3);
+    expect(v.making!.clip.keys[2]).toEqual({
+      time: 1.3,
+      pose: "my_clip_4",
+      hold: { heel: { prop: "floor" }, ball: { prop: "floor" } },
+      reach: ["thigh"],
+    });
   });
 
   it("goes to a key: its pose as the own pose, kept by its holds where the clip has them, and puts it back", () => {
@@ -874,9 +883,9 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     v.setTab("joints");
     v.setAngle("upper_arm_r", "flexion", 60);
     v.putBack();
-    expect(v.making!.poses.my_clip_2.angles!.upper_arm_r.flexion).toBe(60); // both keys that name it
+    expect(v.making!.poses.my_clip_3.angles!.upper_arm_r.flexion).toBe(60); // both keys that name it
     expect(v.making!.clip.keys[2].hold).toEqual({ heel: { pin: true }, ball: { pin: true } });
-    const after = v.rig.solve(v.making!.poses.my_clip_2.angles!);
+    const after = v.rig.solve(v.making!.poses.my_clip_3.angles!);
     expect(degrees(after[v.rig.index.get("upper_arm_r")!], shown[v.rig.index.get("upper_arm_r")!])).toBeGreaterThan(30);
     // the feet stayed on their pins, and the clip has them there
     const now = v.made!.frames;
@@ -904,12 +913,12 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(v.making!.clip.keys[3].time).toBe(2.5);
     v.setKeyTime(1, 2.8); // past two others: in its place in time
     expect(v.making!.clip.keys.map((k) => [k.time, k.pose])).toEqual([
-      [0, "my_clip_1"],
-      [1.6, "my_clip_2"],
-      [2.5, "my_clip_2"],
-      [2.7, "my_clip_3"],
-      [2.8, "my_clip_3"],
-      [3.2, "my_clip_1"],
+      [0, "my_clip_2"],
+      [1.6, "my_clip_3"],
+      [2.5, "my_clip_3"],
+      [2.7, "my_clip_1"],
+      [2.8, "my_clip_1"],
+      [3.2, "my_clip_2"],
     ]);
     expect(v.key).toBe(2); // the chosen key followed
     v.moveKey(2, -1);

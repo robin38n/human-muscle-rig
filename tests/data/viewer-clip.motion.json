@@ -2,6 +2,26 @@
   "poses": {
     "my_clip_1": {
       "angles": {
+        "neck_01": {"flexion": -8.01},
+        "neck_02": {"flexion": -8.01},
+        "head": {"flexion": -8.01},
+        "upper_arm_r": {"flexion": 109.85, "rotation": -15},
+        "upper_arm_l": {"flexion": 109.85, "rotation": -15},
+        "forearm_r": {"flexion": 6},
+        "forearm_l": {"flexion": 6},
+        "radius_r": {"supination": -145},
+        "radius_l": {"supination": -145},
+        "thigh_r": {"flexion": 80.19, "abduction": 8.53, "rotation": 8.57},
+        "thigh_l": {"flexion": 80.19, "abduction": 8.53, "rotation": 8.57},
+        "shin_r": {"flexion": 62.41, "rotation": -13.34},
+        "shin_l": {"flexion": 62.41, "rotation": -13.34},
+        "foot_r": {"dorsiflexion": 18.86, "inversion": 9.73},
+        "foot_l": {"dorsiflexion": 18.86, "inversion": 9.73},
+        "root": {"flexion": 32.09}
+      }
+    },
+    "my_clip_2": {
+      "angles": {
         "root": {"flexion": -3.85, "side_bend": 0.41, "rotation": 9.07},
         "forearm_r": {"flexion": 6},
         "forearm_l": {"flexion": 6},
@@ -16,7 +36,7 @@
         "shin_l": {"flexion": 7.58, "rotation": -2.53}
       }
     },
-    "my_clip_2": {
+    "my_clip_3": {
       "angles": {
         "root": {"flexion": 25.75},
         "neck_01": {"flexion": -6.5},
@@ -35,28 +55,6 @@
         "upper_arm_r": {"flexion": 100, "rotation": -30},
         "upper_arm_l": {"flexion": 100, "rotation": -30}
       }
-    },
-    "my_clip_3": {
-      "angles": {
-        "root": {"flexion": 10.33, "side_bend": 2.77, "rotation": 3.73},
-        "neck_01": {"flexion": -3.25},
-        "neck_02": {"flexion": -3.25},
-        "head": {"flexion": -3.25},
-        "forearm_r": {"flexion": 6},
-        "forearm_l": {"flexion": 6},
-        "radius_r": {"supination": -145},
-        "radius_l": {"supination": -145},
-        "thigh_r": {"flexion": 46.86, "abduction": 9.87, "rotation": 14.25},
-        "thigh_l": {"flexion": 49.71, "abduction": 6.53, "rotation": 5.89},
-        "shin_r": {"flexion": 50.11, "rotation": -13.42},
-        "shin_l": {"flexion": 51.7, "rotation": -13.33},
-        "foot_r": {"dorsiflexion": 17.32, "inversion": 10.23},
-        "foot_l": {"dorsiflexion": 17.12, "inversion": 8.28},
-        "upper_arm_r": {"flexion": 90.24, "abduction": 1.17, "rotation": -15.08},
-        "scapula_r": {"upward": 0.09},
-        "upper_arm_l": {"flexion": 90.24, "abduction": 1.17, "rotation": -15.08},
-        "scapula_l": {"upward": 0.09}
-      }
     }
   },
   "clips": {
@@ -64,7 +62,7 @@
       "keys": [
         {
           "time": 0,
-          "pose": "my_clip_1",
+          "pose": "my_clip_2",
           "hold": {
             "heel": {"prop": "floor"},
             "ball": {"prop": "floor"}
@@ -73,7 +71,7 @@
         },
         {
           "time": 0.8,
-          "pose": "my_clip_3",
+          "pose": "my_clip_1",
           "hold": {
             "heel": {"prop": "floor"},
             "ball": {"prop": "floor"}
@@ -83,7 +81,7 @@
         },
         {
           "time": 1.6,
-          "pose": "my_clip_2",
+          "pose": "my_clip_3",
           "hold": {
             "heel": {"pin": true},
             "ball": {"pin": true}
@@ -92,7 +90,7 @@
         },
         {
           "time": 2.2,
-          "pose": "my_clip_2",
+          "pose": "my_clip_3",
           "hold": {
             "heel": {"pin": true},
             "ball": {"pin": true}
@@ -101,7 +99,7 @@
         },
         {
           "time": 2.7,
-          "pose": "my_clip_3",
+          "pose": "my_clip_1",
           "hold": {
             "heel": {"prop": "floor"},
             "ball": {"prop": "floor"}
@@ -111,7 +109,7 @@
         },
         {
           "time": 3.2,
-          "pose": "my_clip_1",
+          "pose": "my_clip_2",
           "hold": {
             "heel": {"prop": "floor"},
             "ball": {"prop": "floor"}
