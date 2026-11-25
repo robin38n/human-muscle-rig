@@ -15,6 +15,7 @@ import pickle
 import time
 
 import numpy as np
+import yaml
 
 from . import bake, build, cache, limits, meshops, parallel, pose, rays, stretch, verify
 from .paths import BUILD, RIG
@@ -31,7 +32,8 @@ LIMBS = {
 LEVELS = ("easy", "limit")
 SAMPLES = 256  # random poses inside each box
 CHUNK = 8  # poses a worker measures at a time
-RENDERS = 2  # rows of the map per limb and level whose pose is rendered on both models, with --blender
+RENDERS = 3  # rows of the map per limb and level whose pose is rendered on both models, with --blender
+CLOSE = 0.7  # metres the renders show from top to bottom
 # the limit for poses each measure is judged by: deformation of the whole body and round the joints of the limb (as
 # "limits hold" counts round a joint), the smallest and largest volume of a structure, the share of the facing points
 # that cross, how deep (m) an upper arm or thigh and a limb from elbow or knee down reach into the trunk, the share of
@@ -387,22 +389,69 @@ def written(charts, log=print):
                          f"| {r['space']:.0%} | {r['corners']:.0%} |")  # fmt: skip
         if len(c["rows"]) > 25:
             lines.append(f"| and {len(c['rows']) - 25} more in map.json | | | | | |")
+        drawn = [f"{r['render']} ({r['combination']}, {r['measure']})" for r in c["rows"] if "render" in r]
+        lines += ["", f"Renders, both models (`_lite`): {'; '.join(drawn)}."] if drawn else []
         lines.append("")
     (OUT / "map.md").write_text("\n".join(lines))
     log(f"map in {OUT / 'map.md'}")
 
 
+def close_up(m, q, root, where, fallback):
+    """Centre and view (azimuth, elevation) of a close-up of a row: on the structure it names, from the side it faces
+    (a limb all round, from the side it lies on, seen from the pelvis), or on the joint it names (else `fallback`) in
+    bake.VIEW."""
+    sk = m.skeleton
+    matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q, root))
+    cell = {i.id: i.cell for i in m.instances}.get(where)
+    if cell is None:
+        return pose.world_matrices(sk, q, root)[sk.index(where if where in sk.names else fallback), :3, 3], bake.VIEW
+    P, N = [], []
+    for layer in m.layers.values():
+        V = pose.skin(layer.V.astype(np.float64), layer.joints, layer.weights, matrices)
+        mine = layer.cell == cell
+        if mine.any():
+            P.append(V[mine])
+            N.append(meshops.vertex_normals(V, layer.F.astype(np.int64))[mine])
+    centre, n = np.concatenate(P).mean(axis=0), np.concatenate(N).mean(axis=0)
+    if np.hypot(n[0], n[2]) < 0.2:
+        n = centre - pose.world_matrices(sk, q, root)[sk.index("pelvis"), :3, 3]
+    return centre, (np.degrees(np.arctan2(n[0], n[2])), bake.VIEW[1])
+
+
 def renders(rigged, light, charts, log=print):
-    """Blender renders of the first RENDERS rows of each limb and level, on both models, in build/space/renders/."""
+    """Blender close-ups, CLOSE metres high, of the first row of each measure in the map of each limb and level (at most
+    RENDERS of them), on both models, the structure the row names highlighted (in x-ray where it loses its volume), in
+    build/space/renders/."""
+    from . import blender_ops, fixtures, render
+
+    shots = yaml.safe_load(open(RIG / "shots.yaml", encoding="utf-8"))
+    look = {"highlightColor": shots["highlight_color"], "roleColors": shots["role_colors"],
+            "xrayOpacity": shots["xray_opacity"], "propColor": shots["prop_color"]}  # fmt: skip
+    release = build.Release(rigged, rigged, light, [], {})
     motion = pose.Motion(rigged.skeleton, [])
-    names = []
+    folder = OUT / "renders"
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob("*.png"):
+        old.unlink()
     for (limb, level), c in charts.items():
-        for rank, row in enumerate(c["rows"][:RENDERS], start=1):
-            name = f"{limb}_{level}_{rank}"
+        drawn = set()
+        for row in c["rows"]:
+            if row["measure"] in drawn or len(drawn) == RENDERS:
+                continue
+            drawn.add(row["measure"])
+            name = f"{limb}_{level}_{len(drawn)}"
             motion.poses[name] = spec(c["rotations"], row["angles"])
-            row["render"] = f"renders/pose_{name}.png"
-            names.append(name)
-    bake.renders(build.Release(rigged, rigged, light, [], {}), motion, names, OUT, log)
+            q, root = fixtures.shot_pose(rigged, [], motion, {"pose": name})
+            centre, view = close_up(rigged, q, root, row["where"], LIMBS[limb][0])
+            mode = "xray" if row["measure"].startswith("volume") else "normal"  # a structure that collapses lies deep
+            cells = fixtures.highlight_cells(rigged.instances, {"structures": [row["where"]]}, mode)
+            shot = {"name": name, "pose": name, "mode": mode, "highlightCells": cells}
+            for variant in ("full", "lite"):
+                path = folder / f"{name}{'' if variant == 'full' else '_lite'}.png"
+                layers = render.shot_layers(release, motion, shot, look, variant)
+                blender_ops.render(layers, path, *view, tuple(centre), CLOSE, tuple(shots["size"]))
+            row["render"] = f"renders/{name}.png"
+    log(f"renders in {folder}")
 
 
 def run(limbs=tuple(LIMBS), levels=LEVELS, samples=SAMPLES, blender=False, log=print):
