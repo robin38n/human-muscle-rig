@@ -1,6 +1,7 @@
 // Rebuild a view copied from the viewer's Debug tab and save it as an image.
 // Usage: node tools/viewer-state.mjs state.json [--out build/renders/state.png] [--ui]
-//   --ui  keep the interface (panel, marked points, handles); the canvas keeps the copied size
+//   --ui  keep the interface (panel, marked points, handles; the Moves tab for a clip being made); the canvas keeps the
+//         copied size
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { openViewer, root } from "./viewer-session.mjs";
@@ -42,6 +43,7 @@ try {
     },
     { state, ui },
   );
+  if (ui && state.making) await page.locator("#tab-moves").click(); // the clip being made is edited there
   await page.waitForTimeout(100); // let the overlay follow the camera
   await (ui ? page : page.locator("canvas")).screenshot({ path: out });
 } finally {

@@ -829,19 +829,23 @@ export class Viewer {
     const spec = from === null ? { keys: [] } : (this.opened?.file.clips?.[from] ?? this.#examples.clips?.[from]);
     if (!spec) throw new Error(`no clip ${from} in the file or the examples`);
     const taken = (name: string) => this.clips.some((c) => c.name === name) || !!this.opened?.file.clips?.[name];
-    this.key = null;
+    [this.key, this.#keyPose] = [null, null];
     this.#remake({ name: from ?? unused(taken, "my_clip"), clip: spec, poses: {} });
   }
 
   /** Stop making the clip: what was not saved is gone, and a clip of its name in the file or the examples is back. */
   endClip() {
-    this.key = null;
+    [this.key, this.#keyPose] = [null, null];
     this.#remake(null);
   }
 
-  /** The clip being made under another name: lowercase letters, digits and _, from a letter on. */
+  /**
+   * The clip being made under another name: lowercase letters, digits and _, from a letter on; not that of another
+   * clip of the open file, which saving would replace.
+   */
   renameClip(name: string) {
     if (!this.making || !/^[a-z][a-z0-9_]*$/.test(name)) return;
+    if (name !== this.making.name && this.opened?.file.clips?.[name]) return;
     this.#remake({ ...this.making, name });
   }
 
@@ -855,7 +859,8 @@ export class Viewer {
     const m = this.making;
     if (!m || !Number.isFinite(time)) return;
     if (!this.angles) this.#takeOver();
-    const same = this.#keyPose && this.angles === this.#keyPose.angles ? this.#keyPose.pose : null;
+    const kept = this.#keyPose;
+    const same = kept && this.angles === kept.angles && this.#poseSpecs(m)[kept.pose] ? kept.pose : null;
     const name = same ?? this.#poseName(m);
     const key = keyOf(keyTime(time), name, this.#savedHold(), this.reach, this.#props());
     let next = withKey(m, key, same ? undefined : { name, spec: this.#posed() });
@@ -904,7 +909,7 @@ export class Viewer {
     const m = this.making;
     const key = m?.clip.keys[k];
     if (!m || !key) return;
-    const poses = { ...this.#examples.poses, ...this.opened?.file.poses, ...m.poses };
+    const poses = this.#poseSpecs(m);
     let angles: Angles;
     try {
       angles = spelled(this.rig, this.meta, based(poses, key.pose), `pose ${key.pose}`);
@@ -913,7 +918,7 @@ export class Viewer {
     }
     this.key = k;
     this.playing = false;
-    this.#showSetup(m.clip.setup ?? null);
+    this.#showSetup(m.clip.setup && this.#setups.has(m.clip.setup) ? m.clip.setup : null);
     const made = this.made;
     if (made) {
       const f = Math.min(Math.round(key.time * FPS), made.frames.times.length - 1);
@@ -1072,7 +1077,7 @@ export class Viewer {
     if (s.making !== undefined) {
       // before the clip or own pose shown, which may be the one being made
       const { key = null, ...making } = s.making ?? {};
-      this.key = key;
+      [this.key, this.#keyPose] = [key, null];
       this.#remake(s.making ? (making as Making) : null, false);
     }
     if (s.compare && this.hasLite)
@@ -1151,7 +1156,7 @@ export class Viewer {
     this.madeProblem = "";
     if (next && next.clip.keys.length >= 2) {
       try {
-        const poses = { ...this.#examples.poses, ...this.opened?.file.poses, ...next.poses };
+        const poses = this.#poseSpecs(next);
         const setups = { ...this.#examples.setups, ...this.opened?.file.setups };
         const named = resolved(
           this.rig,
@@ -1221,6 +1226,11 @@ export class Viewer {
       anchor,
       target: target === "pin" ? toTarget("point", this.placer.at(anchor, world)) : target,
     }));
+  }
+
+  // The poses a key of the clip being made may name: the examples', the open file's and those made for it.
+  #poseSpecs(m: Making): Record<string, PoseSpec> {
+    return { ...this.#examples.poses, ...this.opened?.file.poses, ...m.poses };
   }
 
   // The own pose's hold as the debug state keeps it, null without.

@@ -993,6 +993,23 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(v.clip).toBe("sink");
   });
 
+  it("makes a new clip's poses its own, and keeps the name of another clip of the file", () => {
+    const { v } = posed();
+    squat(v);
+    v.saveFile();
+    v.goToKey(0);
+    v.makeClip(); // the pose of my_clip's key is not this clip's
+    v.addKey(0);
+    expect(v.making!.name).toBe("my_clip_2");
+    expect(v.making!.clip.keys[0].pose).toBe("my_clip_2_1");
+    expect(Object.keys(v.making!.poses)).toEqual(["my_clip_2_1"]);
+    v.renameClip("my_clip"); // the file's other clip
+    v.renameClip("Not a name");
+    expect(v.making!.name).toBe("my_clip_2");
+    v.renameClip("stretch");
+    expect(v.making!.name).toBe("stretch");
+  });
+
   it("records the clip being made, and a state rebuilds it", () => {
     const { v } = posed();
     squat(v);
