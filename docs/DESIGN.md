@@ -609,7 +609,7 @@ Items 1 and 2 of §14 (with the owner's go), and the part of 5 that concerns the
 
 **Measured.** Runtime against the metadata, worst over all poses: 0.0011° and 0.003 mm (`wall_sit`, the turn of its holds); over the keys 0.00008°. The command on a file of three poses and a clip of 61 frames: 17 s without renders (8 s of it loading the model); two poses and a clip of 121 frames with `--blender`: 63 s, 22 s of it for 12 renders. A pose at a joint's limit plus 5° fails "range of motion"; a clip whose key changes the distance from hands to pinned feet fails "anchors and props" (18 mm off a pin), as INTEGRATION says a pose has to fit its holds. The stretch adds 6.5 s to the command (0.9 s for the paths, the rest the ratios of a pose, its mirror image and 121 clip frames); a pose within the limits (upper arm 100° flexion, 180° abduction, -45° horizontal, shoulder blade protracted -20° and up 60°) stretches `pectoralis_major_abdominal_r` to 2.61, past the bound of 2.5, and fails it. 10 of 400 random poses at or between the ends of every range do the same, the worst 2.77: the bound is the build's, and the open work on the surface at the ends of the ranges (§14 item 6) is where it would move.
 
-**Open.** Anchors of a user's own, props other than boxes and cylinders, a limb that bends to meet a hold (IK), `hop` or `lift` with holds and clips that travel are not possible in a file (§10). The files of a new setup are not written by the command. `hang` stays in the pipeline (rest of §14 item 5). The viewer opens and saves no motion files yet (§14 item 3).
+**Open.** Anchors of a user's own, props other than boxes and cylinders, a limb that bends to meet a hold (IK), `hop` or `lift` with holds and clips that travel are not possible in a file (§10). The files of a new setup are not written by the command. `hang` stays in the pipeline (rest of §14 item 5). The viewer opens and saves motion files since 2026-11-25 (§21).
 
 ### Valid for Xcode and Swift (2026-11-24)
 
@@ -680,7 +680,7 @@ The rest of §14 item 19, after the shin's rotation (§16): a squat as the examp
 
 **Verification shots.** New: `squat_bottom_side` (quadriceps and glutes highlighted), `squat_bottom_front`, `lite_squat_bottom_side`, `lite_squat_bottom_front`. No other shot changed: every other pose and clip is placed as before, bit for bit (a timeline without `reach` takes the old path). The deeper squat of 2026-11-25 changed these four and no other.
 
-**Open.** A further 5 cm of depth (above). A balance rule: nothing keeps the weight over the feet but the keys, so a user's squat of two poses passes behind the heels halfway (a check of the centre of mass over the feet, as the handstand push-up was fitted to, would judge it). Arms that reach a held hand. The viewer's Joints tab bends no legs: an own pose taken from `squat_bottom` keeps its holds by the root alone (§14 item 3). The metadata does not list `reach`; an app that poses by hand reads it from the motion file.
+**Open.** A further 5 cm of depth (above). Arms that reach a held hand. Since 2026-11-25 the check "balance" judges a squat of two poses that passes behind the heels (§20), and the viewer's Joints tab bends the legs that reach (§21). The metadata does not list `reach`; an app that poses by hand reads it from the motion file.
 
 ## 18. Reference data for ports (2026-11-25)
 
