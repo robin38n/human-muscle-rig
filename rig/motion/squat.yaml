@@ -5,11 +5,12 @@
 # The feet stand where `squat_stand` puts them: heels 28 cm apart, each foot turned 30 degrees out. The legs reach
 # (`reach`): thigh, shin and foot bend so that heel and ball stay where they stand and the soles flat, in every frame,
 # so two poses make the squat. The poses are fitted so that they need no bending, with the weight over the feet: the
-# centre of mass 24 mm ahead of the heels standing, 40 mm at the bottom; the key passed halfway keeps it there on the
-# way (with the two poses alone it passes 1 mm behind the heels). The angles with decimals are fitted to that, the
-# arms level in each. At the bottom the hips are 19 cm above the knees, the knees bent 90 degrees and 54 mm past the
-# balls of the feet, 352 mm apart over ankles 293 mm apart, the shins 28 degrees and the trunk 27 degrees forward:
-# deeper, the arms raised in front fold the shoulder too far for a clip (docs/DESIGN.md §17).
+# centre of mass 24 mm ahead of the heels standing, 21 mm halfway down, 18 mm at the bottom; the key passed halfway
+# keeps it ahead of them on the way. The angles with decimals are fitted to that. At the bottom the hips are 14 cm
+# above the knees, the knees bent 99 degrees and 65 mm past the balls of the feet, 362 mm apart over ankles 293 mm
+# apart, the shins 29.5 degrees and the trunk 27 degrees forward. From halfway down the arms are 5 degrees below
+# level, the upper arms turned 30 degrees in and the forearms 30 degrees less, so the palms stay down: so turned, the
+# lighter model's shoulder folds less (docs/DESIGN.md §17).
 
 poses:
   squat_stand:                      # standing in the stance, the arms level in front
@@ -24,19 +25,21 @@ poses:
   squat_bottom:
     public: true
     base: squat_stand
-    thigh: {flexion: 87.62, abduction: 13.88, rotation: 10.53}
-    shin: {flexion: 89.89, rotation: -23.12}
-    foot: {dorsiflexion: 32.86, inversion: 9.67}
-    upper_arm: {flexion: 107.3}
-    neck: {flexion: -6.3}
+    thigh: {flexion: 95.98, abduction: 14.61, rotation: 9.23}
+    shin: {flexion: 98.89, rotation: -23.9}
+    foot: {dorsiflexion: 34.58, inversion: 9.5}
+    upper_arm: {flexion: 104.6, rotation: -30}
+    radius: {supination: -130}      # palms down, as -160 with the upper arm unturned
+    neck: {flexion: -6.5}
   # passed halfway down and up, without stopping: the hips go back first and the weight stays over the feet
   squat_50:
     base: squat_stand
-    thigh: {flexion: 72.79, abduction: 8.95, rotation: 10.5}
-    shin: {flexion: 55.71, rotation: -14.33}
-    foot: {dorsiflexion: 16.62, inversion: 8.24}
-    upper_arm: {flexion: 111.9}
-    neck: {flexion: -7.4}
+    thigh: {flexion: 80.19, abduction: 8.53, rotation: 8.57}
+    shin: {flexion: 62.41, rotation: -13.34}
+    foot: {dorsiflexion: 18.86, inversion: 9.73}
+    upper_arm: {flexion: 109.85, rotation: -15}
+    radius: {supination: -145}
+    neck: {flexion: -8.01}
 
 clips:
   squat:                            # heels and balls stay where they stand
