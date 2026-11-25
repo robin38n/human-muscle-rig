@@ -495,6 +495,7 @@ In a clip, in the frame a hold begins, the legs first bend as in the hold before
 | `surfaces` | The rule for the surface points (below): `vertices` by layer and `floorStep`, and `points`, how many points the floor rule (`floor`) and each anchor that rests on a plane with its surface take. |
 
 Rotations are `[x, y, z, w]`; a joint not listed stays at rest. Feed each step the file's value of the step before: spell out a pose of `motion` and meet `angles` (Motion files); solve `angles` and meet `solved` (Your own poses and clips); place `solved` by `hold`, or on the floor `lift` above it, bend the legs of its `reach` and meet `turn`, `rootTranslation` and `rotations` (Equipment). For a clip, sample its keys from the key poses' `solved` and `lift` and meet `lift` and `sampled`; place `sampled` by `holds` and `reach`, or on the floor by `lift`, and meet `turns`, `rootTranslation` and `rotations`.
+
 **Surface points.** The floor rule and an anchor that rests on a plane with its surface (a region without a point, or a point with `within`) take the lowest of a set of surface points, which the file gives by a rule on the GLB instead of listing them. In the primitive of each layer of `human-muscle-rig.glb` (`layers[].index`), take the first `surfaces.vertices[layer]` vertices (the patches' copies follow them), with their `POSITION`, `JOINTS_0` and `WEIGHTS_0`:
 
 - the floor rule: every `floorStep`-th of them, from the first;
