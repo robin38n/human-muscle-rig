@@ -1,7 +1,7 @@
 // Where holds put the figure: the root translation that brings the held anchors onto their targets by least
-// squares, the root's turn where a translation alone leaves a hold off, and legs that reach bent to their held
-// feet. The same as `placement` and `reach` in pipeline/pose.py and `roots` in pipeline/anchors.py, checked against
-// them (build/verify/holds.json).
+// squares, the root's turn where a translation alone leaves a hold off, and legs and arms that reach bent to their
+// held feet and hands. The same as `placement`, `reach` and `settle` in pipeline/pose.py and `roots` in
+// pipeline/anchors.py, checked against them (build/verify/holds.json).
 import * as THREE from "three";
 import type { Anchor as Place, AnchorSpec, Hold, Meta, Vec3 } from "./meta";
 import type { Angles, Rig } from "./rig";
@@ -77,19 +77,46 @@ export interface Placement {
 }
 
 /** A leg that bends to its held foot: thigh, shin and foot, where heel and ball are held, how its sole lies. */
-export interface Leg {
+export interface LegLimb {
   joints: [number, number, number];
   held: [Held, Held]; // the heel and the ball
   across: THREE.Vector3; // across the sole at rest: level and square to the line from heel to ball
   keep: THREE.Vector3 | null; // where neither is held on a plane: the across direction the sole keeps
 }
 
-/** A clip's legs that reach, by their thigh joints, each from `time` (seconds) until the next. */
+/**
+ * An arm that bends to its held hand: upper arm, forearm, its twist and hand, where the hand's anchor is held, and the
+ * directions the hand keeps, each in the hand's own frame and in the world. `girdle`: the joints whose turn the upper
+ * arm's own rotation takes back (the shoulder rhythm's).
+ */
+export interface ArmLimb {
+  arm: true;
+  joints: number[];
+  held: [Held];
+  keep: [THREE.Vector3, THREE.Vector3][];
+  girdle: number[];
+}
+
+/** A limb that reaches: a leg or an arm (the name is from when only legs reached). */
+export type Leg = LegLimb | ArmLimb;
+
+/** A clip's legs and arms that reach, by their thigh and upper arm joints, each from `time` (seconds) until the next. */
 export type Reach = { time: number; reach: string[] }[];
 
-export const REACH_STEPS = 30; // steps of a leg's solve at most
+export const REACH_STEPS = 30; // steps of a limb's solve at most
 const REACH_STILL = 1e-10; // radians: a smaller step ends it
+const REACH_LONGEST = 0.2; // radians: a step that turns an angle further is shortened to this
+const REACH_SLACK = 1e-3; // a step that leaves the targets further off than this and than before is halved
+const REACH_HALVINGS = 12; // halvings of a step at most: a share of 1/4096 that comes no closer ends the solve
+export const REACH_MISS = 0.005; // metres: a limb whose held anchor ends further off its target cannot reach it
+export const REACH_TURN = 3; // degrees: nor one whose sole or hand ends further off the turn it keeps
+const SETTLE = 1e-4; // metres: a limb further off its target than this has root and limbs solved together
 const KNEE_LOCK = 90; // degrees of knee flexion from which the shin turns its full range; straight it does not turn
+
+/** How far a limb's solve ends off: the worst held place, in metres, and the turn it keeps, in degrees. */
+type Off = { metres: number; anchor: string; degrees: number };
+type Rows = { residual: number[]; jacobian: number[][] };
+type Turn = { axis: THREE.Vector3; origin: THREE.Vector3 };
 
 const IDENTITY = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
@@ -117,11 +144,16 @@ export class Holds {
   readonly anchors: Map<string, Anchor>;
   readonly #rig: Rig;
   readonly #surface?: Surface;
+  readonly #arm: string | null; // the upper arm, by which `reach` names an arm: the joint the shoulder rhythm drives
+  readonly #girdle: string[]; // the joints the rhythm turns with it
 
   /** `surface` is needed only for anchors that rest with their surface, and for the floor rule. */
   constructor(meta: Meta, rig: Rig, surface?: Surface) {
     this.#rig = rig;
     this.#surface = surface;
+    const rule = meta.drivers?.shoulder_rhythm;
+    this.#arm = rule?.arm ?? null;
+    this.#girdle = Object.keys(rule?.split ?? {}).map((target) => target.split(".")[0]);
     this.anchors = new Map();
     this.define(meta.anchors);
   }
@@ -239,26 +271,29 @@ export class Holds {
   }
 
   /**
-   * A pose shown by itself: where its holds put it, else on the floor, with the legs of `reach` (thigh joints)
-   * bent to their held feet. A pin holds nothing here.
+   * A pose shown by itself: where its holds put it, else on the floor, with the legs and arms of `reach` (thigh and
+   * upper arm joints) bent to their held feet and hands (`settle` in the pipeline). A pin holds nothing here. Throws
+   * where a limb cannot reach.
    */
   pose(q: THREE.Quaternion[], hold: Hold, lift = 0, reach: string[] = []): Placement {
     const fixed = this.targets(hold).filter((h): h is Held => h.target !== "pin");
     const placed = this.placement(q, fixed, { lift });
-    const legs = this.legs(reach, fixed, this.#rig.world(turned(q, placed.turn), placed.root));
-    if (legs.length) placed.rotations = this.reach(turned(q, placed.turn), placed.root, legs);
-    return placed;
+    const legs = this.legs(reach, fixed, this.#rig.world(turned(q, placed.turn), placed.root), fixed);
+    if (!legs.length) return placed;
+    const { turn, root, rotations } = this.#settled(q, placed.turn, placed.root, fixed, legs);
+    return { turn, root, rotations };
   }
 
   /**
    * Every frame of a clip, placed by its holds (`holds` of a clip in the metadata, in order of time), each
    * from the frame nearest its time until the next begins. A pin keeps its anchor where it was in that first
    * frame: where the hold before had put it or, in the first hold, where the other targets put it. In
-   * directions the holds leave free, each frame keeps the turn and translation of the frame before. The legs of
-   * `reach` are bent to their held feet in every frame, a sole held on points keeping its turn of the hold's first
-   * frame; their heel and ball, held on a plane or a line, are pinned on it where they are in that frame, so that
-   * they do not slide and the root follows them. Without holds every frame rests on the floor by itself, `lift[f]`
-   * metres above it.
+   * directions the holds leave free, each frame keeps the turn and translation of the frame before. The legs and arms
+   * of `reach` are bent to their held feet and hands in every frame, a sole held on points keeping its turn of the hold's
+   * first frame, a hand what `legs` says; heel and ball of a leg and the anchor of an arm, held on a plane or a line, are
+   * pinned on it where they are in that frame, so that they do not slide and the root follows them. Without holds
+   * every frame rests on the floor by itself, `lift[f]` metres above it. Throws, naming the frame, where a limb cannot
+   * reach.
    */
   clip(
     frames: THREE.Quaternion[][],
@@ -282,45 +317,50 @@ export class Holds {
     let turn = new THREE.Quaternion();
     let legs: Leg[] = [];
     return frames.map((q, f) => {
-      const begin = begins.get(f);
-      if (begin) {
-        const { hold } = begin;
-        const before = f ? fixed : hold.filter((h): h is Held => h.target !== "pin");
-        const was = this.placement(q, before, { lift: lift[f], near, turn });
-        let posed = turned(q, was.turn);
-        // the first hold: its feet come down as the legs that reach put them on its targets
-        if (!f) legs = this.legs(begin.reach, before, this.#rig.world(posed, was.root));
-        // the legs reach as in the hold before, so that its feet are where the pins take them
-        if (legs.length) posed = this.reach(posed, was.root, legs);
-        const world = this.#rig.world(posed, was.root);
-        // heel and ball of a leg that reaches are pinned where they are, on a plane or line too: they do not slide
-        const feet = new Set(begin.reach.flatMap((thigh) => ["heel", "ball"].map((part) => part + thigh.slice(-2))));
-        const pinned = (h: Targets[number]) =>
-          h.target === "pin" || (feet.has(h.anchor.name) && h.target.kind !== "point");
-        pins = new Map(
-          hold
-            .filter(pinned)
-            .map(({ anchor }) => [anchor, pins.get(anchor) ?? toTarget("point", this.at(anchor, world))]),
-        );
-        fixed = hold.map(({ anchor, target }) => ({ anchor, target: pins.get(anchor) ?? (target as Target) }));
-        legs = this.legs(begin.reach, fixed, world);
+      try {
+        const begin = begins.get(f);
+        if (begin) {
+          const { hold } = begin;
+          const before = f ? fixed : hold.filter((h): h is Held => h.target !== "pin");
+          let { turn: was, root } = this.placement(q, before, { lift: lift[f], near, turn });
+          let posed = turned(q, was);
+          // the first hold: feet and hands come down as the limbs that reach put them on its targets
+          if (!f) legs = this.legs(begin.reach, before, this.#rig.world(posed, root), hold);
+          // the limbs reach as in the hold before, so that feet and hands are where the pins take them
+          if (legs.length) ({ turn: was, root, rotations: posed } = this.#settled(q, was, root, before, legs));
+          const world = this.#rig.world(posed, root);
+          // heel and ball of a leg and the anchor of an arm that reaches are pinned where they are, on a plane or a
+          // line too: they do not slide
+          const own = this.#heldBy(begin.reach, hold);
+          const pinned = (h: Targets[number]) =>
+            h.target === "pin" || (own.has(h.anchor.name) && h.target.kind !== "point");
+          pins = new Map(
+            hold
+              .filter(pinned)
+              .map(({ anchor }) => [anchor, pins.get(anchor) ?? toTarget("point", this.at(anchor, world))]),
+          );
+          fixed = hold.map(({ anchor, target }) => ({ anchor, target: pins.get(anchor) ?? (target as Target) }));
+          legs = this.legs(begin.reach, fixed, world, hold);
+        }
+        const placed: Placement = this.placement(q, fixed, { lift: lift[f], near, turn });
+        if (legs.length) Object.assign(placed, this.#settled(q, placed.turn, placed.root, fixed, legs));
+        [near, turn] = [placed.root, placed.turn];
+        return { turn: placed.turn, root: placed.root, ...(placed.rotations && { rotations: placed.rotations }) };
+      } catch (problem) {
+        throw new Error(`at ${(f / fps).toFixed(2)} s (frame ${f}): ${(problem as Error).message}`);
       }
-      const placed = this.placement(q, fixed, { lift: lift[f], near, turn });
-      [near, turn] = [placed.root, placed.turn];
-      if (legs.length) placed.rotations = this.reach(turned(q, placed.turn), placed.root, legs);
-      return placed;
     });
   }
 
   /**
-   * The targets an own pose posed by hand is kept by: `held`, with the heel and ball of each leg of `reach` pinned
-   * where they are in `world`, on a plane or a line too, so that its foot stays while the figure moves above it, as
-   * in a clip.
+   * The targets an own pose posed by hand is kept by: `held`, with the heel and ball of each leg of `reach` and the
+   * anchor of each arm pinned where they are in `world`, on a plane or a line too, so that its feet and hands stay while
+   * the figure moves above them, as in a clip.
    */
   pinned(held: Held[], reach: string[], world: World): Held[] {
-    const feet = new Set(reach.flatMap((thigh) => ["heel", "ball"].map((part) => part + thigh.slice(-2))));
+    const own = this.#heldBy(reach, held);
     return held.map(({ anchor, target }) =>
-      feet.has(anchor.name) && target.kind !== "point"
+      own.has(anchor.name) && target.kind !== "point"
         ? { anchor, target: toTarget("point", this.at(anchor, world)) }
         : { anchor, target },
     );
@@ -328,8 +368,9 @@ export class Holds {
 
   /**
    * An own pose posed by hand: its named angles placed by `held` (from `pinned`) near `near`, with the `legs` that
-   * reach bent to their feet. The root's turn and the bent legs go into the angles, so that they describe what is
-   * shown. `steps` caps the turn's steps, as in `placement`.
+   * reach bent to their feet and hands. The root's turn and the bent limbs go into the angles, so that they describe
+   * what is shown (an arm's with its shoulder blade's, as `Rig.anglesOf` reads them). `steps` caps the turn's steps, as in
+   * `placement`.
    */
   keep(angles: Angles, held: Held[], legs: Leg[], near: Vec3, steps?: number): { angles: Angles; root: Vec3 } {
     const rig = this.#rig;
@@ -340,19 +381,31 @@ export class Holds {
     if (q !== solved) out[rig.joints[0].name] = rig.decompose(0, q[0]);
     if (legs.length) {
       const bent = this.reach(q, root, legs);
-      for (const j of legs.flatMap((leg) => leg.joints)) out[rig.joints[j].name] = rig.decompose(j, bent[j]);
+      const named = legs.some((leg) => "arm" in leg) ? rig.anglesOf(bent) : null;
+      for (const leg of legs) {
+        if ("arm" in leg)
+          for (const j of [...leg.joints, ...leg.girdle]) out[rig.joints[j].name] = named![rig.joints[j].name];
+        else for (const j of leg.joints) out[rig.joints[j].name] = rig.decompose(j, bent[j]);
+      }
     }
     return { angles: out, root };
   }
 
   /**
-   * The legs of `reach` (thigh joints) for the targets `fixed`, `world` placing the joints as they are where the
-   * hold begins. A leg whose heel or ball holds nothing (a pin in a pose shown by itself) is left out.
+   * The legs and arms of `reach` (thigh and upper arm joints) for the targets `fixed`, `world` placing the joints as they
+   * are where the hold begins. A leg whose heel or ball holds nothing (a pin in a pose shown by itself), or an arm whose
+   * hand holds nothing, is left out. `written`: the hold as written, where `fixed` pins what it holds on a plane or a line
+   * (in a clip). An arm's hand keeps, of its turn in `world`: on a line, its angle to the line, free to roll about it;
+   * on a plane it is not pinned to, its tilt to the plane, free to turn about its normal; else all of it.
    */
-  legs(reach: string[], fixed: Held[], world: World): Leg[] {
+  legs(reach: string[], fixed: Held[], world: World, written: Targets = fixed): Leg[] {
     const rig = this.#rig;
-    return reach.flatMap((name) => {
+    return reach.flatMap((name): Leg[] => {
       const side = name.slice(-2);
+      if (this.#arm && name === this.#arm + side) {
+        const hand = this.#hand(name, fixed, world, written);
+        return hand ? [hand] : [];
+      }
       const heel = fixed.find((h) => h.anchor.name === `heel${side}`);
       const ball = fixed.find((h) => h.anchor.name === `ball${side}`);
       if (!heel || !ball) return [];
@@ -369,84 +422,220 @@ export class Holds {
   }
 
   /**
-   * Local rotations with every leg of `legs` bent to its held foot; the root stays where it is. Thigh, shin and
-   * foot take the angles nearest to those `Rig.decompose` reads from the rotations they have (all rotations alike,
-   * in radians) at which heel and ball are on their targets and the sole lies flat: its across direction square to
-   * the normal of the plane the heel or ball is held on, or as `keep`. Each angle stays within its limit, the
-   * shin's rotation within that share of it that the knee's flexion is of KNEE_LOCK, and the knee does not
-   * straighten past 0 or the given flexion if that is less. Each step meets the targets
+   * Local rotations with every limb of `legs` bent to its held places; the root stays where it is. A leg: thigh, shin and
+   * foot take the angles nearest to those `Rig.decompose` reads from the rotations they have (all rotations alike, in
+   * radians) at which heel and ball are on their targets and the sole lies flat: its across direction square to the
+   * normal of the plane the heel or ball is held on, or as `keep`. Each angle stays within its limit, the shin's rotation
+   * within that share of it that the knee's flexion is of KNEE_LOCK, and the knee does not straighten past 0 or the
+   * given flexion if that is less. An arm: upper arm, forearm, its twist and hand take the angles nearest to the
+   * given ones (the upper arm's read together with the shoulder blade's turn, which stays) at which the hand's anchor
+   * is on its target and the hand keeps the directions of `keep`, each within its limit. Each step meets the targets
    * to first order by least squares and goes the rest of the way towards the given angles; an angle it would take
-   * past a bound stays at the bound and the others step again (`pose.reach` in the pipeline).
+   * past a bound stays at the bound and the others step again. Where that step turns an angle by more than
+   * REACH_LONGEST, or leaves the targets further off than before (and than REACH_SLACK), the step towards half the
+   * targets and half the way is taken instead, and so on (`pose.reach` in the pipeline). It does not throw:
+   * `pose` and `clip` do where a limb cannot reach.
    */
   reach(q: THREE.Quaternion[], root: Vec3, legs: Leg[]): THREE.Quaternion[] {
-    const rig = this.#rig;
-    let out = q.map((r) => r.clone());
+    return this.#bend(q, root, legs).rotations;
+  }
+
+  // Local rotations with the limbs bent, and per limb how far it ends off.
+  #bend(q: THREE.Quaternion[], root: Vec3, legs: Leg[]) {
+    let rotations = q.map((r) => r.clone());
+    const missed: [Leg, Off][] = [];
     for (const leg of legs) {
-      const names = leg.joints.flatMap((j) => rig.joints[j].dof.map(([name]) => [j, name] as [number, string]));
-      const given = new Map(leg.joints.map((j) => [j, rig.decompose(j, out[j])]));
-      const authored = names.map(([j, name]) => given.get(j)![name] ?? 0);
-      const [low, high] = [0, 1].map((k) => names.map(([j, name]) => rig.limit(j, name)[k]));
+      const limb = this.#limb(rotations, leg);
+      const base = rotations;
+      const rows = (theta: number[]) => limb.rows(this.#rig.world(limb.posed(base, theta), root), theta);
+      const toward = (theta: number[]) => limb.authored.map((a, k) => rad(a - theta[k]));
+      const [lo, hi] = limb.bounds(limb.authored);
+      const start = limb.authored.map((a, k) => THREE.MathUtils.clamp(a, lo[k], hi[k]));
+      const { theta, residual } = steps(rows, start, toward, limb.bounds);
+      rotations = limb.eased(limb.posed(base, theta));
+      missed.push([leg, offOf(leg, residual)]);
+    }
+    return { rotations, missed };
+  }
+
+  // The frame placed with its limbs bent, as `settle` in the pipeline; throws where a limb cannot reach.
+  #settled(q: THREE.Quaternion[], turn: THREE.Quaternion, root: Vec3, held: Held[], legs: Leg[]) {
+    const bent = this.#bend(turned(q, turn), root, legs);
+    const settled =
+      Math.max(...bent.missed.map(([, off]) => off.metres)) > SETTLE
+        ? this.#whole(q, turn, root, held, legs)
+        : { turn, root, ...bent };
+    const problem = trouble(this.#rig, settled.missed);
+    if (problem) throw new Error(problem);
+    return { turn: settled.turn, root: settled.root, rotations: settled.rotations };
+  }
+
+  // Root and limbs solved together (`_whole` in the pipeline): a turn of the root on top of `turn` about the root
+  // joint (a rotation vector, its derivatives taken as at none) and a translation from `root`, both towards none, and
+  // the limbs' angles towards the frame's own, a metre of the translation counting as a radian. Holds no limb reaches
+  // are met as well.
+  #whole(q: THREE.Quaternion[], turn: THREE.Quaternion, root: Vec3, held: Held[], legs: Leg[]) {
+    const rig = this.#rig;
+    const limbs = legs.map((leg) => this.#limb(turned(q, turn), leg));
+    const cuts = [0, 6];
+    for (const limb of limbs) cuts.push(cuts.at(-1)! + limb.authored.length);
+    const width = cuts.at(-1)!;
+    const own = new Set(legs.flatMap((leg) => leg.held.map(({ anchor }) => anchor.name)));
+    const free = held.filter(({ anchor }) => !own.has(anchor.name)); // held by no limb that reaches
+    const below = limbs.map((limb) => limb.names.map(([j]) => subtree(rig, j)));
+    const eye = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
+    const angles = (x: number[]) => limbs.map((_, k) => x.slice(cuts[k + 1], cuts[k + 2]));
+    const posed = (x: number[]) => {
+      const rotation = new THREE.Vector3(rad(x[0]), rad(x[1]), rad(x[2]));
+      const size = rotation.length();
+      const now = size
+        ? new THREE.Quaternion().setFromAxisAngle(rotation.divideScalar(size), size).multiply(turn)
+        : turn;
+      let p = turned(q, now);
+      limbs.forEach((limb, k) => (p = limb.posed(p, angles(x)[k])));
+      const there: Vec3 = [root[0] + rad(x[3]), root[1] + rad(x[4]), root[2] + rad(x[5])];
+      return { now, there, p };
+    };
+    const rows = (x: number[]): Rows => {
+      const { there, p } = posed(x);
+      const world = rig.world(p, there);
+      const pivot = world.position[0];
+      const spins = eye.map((axis) => ({ axis, origin: pivot })); // the root's turn about the root joint
+      const residual: number[] = [];
+      const jacobian: number[][] = [];
+      limbs.forEach((limb, k) => {
+        const theta = angles(x)[k];
+        const own = limb.rows(world, theta, spins);
+        own.jacobian.forEach((row, i) => {
+          const full = new Array(width).fill(0);
+          for (let c = 0; c < theta.length; c++) full[cuts[k + 1] + c] = row[c];
+          for (let c = 0; c < 3; c++) full[c] = row[theta.length + c];
+          const place = Math.floor(i / 3);
+          if (place < limb.leg.held.length) {
+            // held places move with the root's translation
+            const fixes = limb.leg.held[place].target.fixes;
+            for (let c = 0; c < 3; c++) full[3 + c] = fixes[3 * (i % 3) + c];
+          }
+          jacobian.push(full);
+        });
+        residual.push(...own.residual);
+      });
+      for (const { anchor, target } of free) {
+        const point = this.at(anchor, world, target);
+        const moving = anchor.joint !== null ? [anchor.joint] : anchor.region;
+        const columns: THREE.Vector3[] = new Array(width).fill(null).map(() => new THREE.Vector3());
+        eye.forEach((axis, c) => columns[c].copy(apply(target.fixes, axis.clone().cross(point.clone().sub(pivot)))));
+        limbs.forEach((limb, k) => {
+          this.#turns(world, limb.leg, limb.names, angles(x)[k], limb.carried).forEach(({ axis, origin }, i) => {
+            if (moving.every((j) => below[k][i].has(j)))
+              columns[cuts[k + 1] + i].copy(apply(target.fixes, axis.clone().cross(point.clone().sub(origin))));
+          });
+        });
+        for (let r = 0; r < 3; r++) {
+          const full = columns.map((v) => v.getComponent(r));
+          for (let c = 0; c < 3; c++) full[3 + c] = target.fixes[3 * r + c];
+          jacobian.push(full);
+        }
+        residual.push(...apply(target.fixes, point.clone().sub(target.point)).toArray());
+      }
+      return { residual, jacobian };
+    };
+    const toward = (x: number[]) =>
+      [
+        ...x.slice(0, 6).map((v) => -v),
+        ...limbs.flatMap((limb, k) => limb.authored.map((a, i) => a - angles(x)[k][i])),
+      ].map(rad);
+    const bounds = (x: number[]) => {
+      const parts = limbs.map((limb, k) => limb.bounds(angles(x)[k]));
+      const far = new Array(6).fill(Infinity);
+      return [
+        [...far.map((v) => -v), ...parts.flatMap(([lo]) => lo)],
+        [...far, ...parts.flatMap(([, hi]) => hi)],
+      ];
+    };
+    const start = [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      ...limbs.flatMap((limb) => {
+        const [lo, hi] = limb.bounds(limb.authored);
+        return limb.authored.map((a, k) => THREE.MathUtils.clamp(a, lo[k], hi[k]));
+      }),
+    ];
+    const { theta: x, residual } = steps(rows, start, toward, bounds);
+    const { now, there, p } = posed(x);
+    let rotations = p;
+    const missed: [Leg, Off][] = [];
+    let at = 0;
+    for (const limb of limbs) {
+      rotations = limb.eased(rotations);
+      missed.push([limb.leg, offOf(limb.leg, residual.slice(at, at + limb.size))]);
+      at += limb.size;
+    }
+    return { turn: now, root: there, rotations, missed };
+  }
+
+  // A limb of `reach` set up on the local rotations `q` of a frame: its angles, their bounds and the frame's own.
+  #limb(q: THREE.Quaternion[], leg: Leg) {
+    const rig = this.#rig;
+    const arm = "arm" in leg;
+    const first = leg.joints[0];
+    const carried = arm ? leg.girdle.reduce((c, g) => c.multiply(q[g]), new THREE.Quaternion()) : null;
+    const names = leg.joints.flatMap((j) => rig.joints[j].dof.map(([name]) => [j, name] as [number, string]));
+    // an arm's own rotation with its blade's turn, as the pose writes it
+    const given = new Map(
+      leg.joints.map((j) => [j, rig.decompose(j, carried && j === first ? carried.clone().multiply(q[j]) : q[j])]),
+    );
+    const authored = names.map(([j, name]) => given.get(j)![name] ?? 0);
+    const [low, high] = [0, 1].map((k) => names.map(([j, name]) => rig.limit(j, name)[k]));
+    let bounds: (theta: number[]) => number[][] = () => [low, high];
+    if (!arm) {
       const bend = names.findIndex(([j, name]) => j === leg.joints[1] && name === "flexion");
       const twist = names.findIndex(([j, name]) => j === leg.joints[1] && name === "rotation");
       low[bend] = Math.max(low[bend], Math.min(0, authored[bend])); // the knee bends to the foot, not back past the frame's own
-      const bounds = (theta: number[]) => {
+      bounds = (theta: number[]) => {
         const share = Math.min(1, Math.max(0, theta[bend]) / KNEE_LOCK);
         const lo = low.map((v, k) => (k === twist ? v * share : v));
         const hi = high.map((v, k) => (k === twist ? v * share : v));
         return [lo, hi];
       };
-      const posed = (theta: number[]) => {
-        const p = out.map((r) => r.clone());
-        for (const j of leg.joints) {
-          p[j] = rig.compose(
-            j,
-            Object.fromEntries(names.flatMap(([k, name], i) => (k === j ? [[name, theta[i]]] : []))),
-          );
-        }
-        return p;
-      };
-      let theta = authored.map((a, k) => THREE.MathUtils.clamp(a, bounds(authored)[0][k], bounds(authored)[1][k]));
-      for (let s = 0; s < REACH_STEPS; s++) {
-        const world = rig.world(posed(theta), root);
-        const { residual, jacobian } = this.#reachRows(world, leg, names, theta);
-        const [lo, hi] = bounds(theta);
-        const rad = THREE.MathUtils.degToRad;
-        const step = boundedStep(
-          jacobian,
-          residual,
-          authored.map((a, k) => rad(a - theta[k])),
-          lo.map((v, k) => rad(v - theta[k])),
-          hi.map((v, k) => rad(v - theta[k])),
-        );
-        theta = theta.map((v, k) => v + THREE.MathUtils.radToDeg(step[k]));
-        if (Math.max(...step.map(Math.abs)) < REACH_STILL) break;
+    }
+    const posed = (base: THREE.Quaternion[], theta: number[]) => {
+      const p = base.map((r) => r.clone());
+      for (const j of leg.joints) {
+        p[j] = rig.compose(j, Object.fromEntries(names.flatMap(([k, name], i) => (k === j ? [[name, theta[i]]] : []))));
       }
-      out = posed(theta);
-      // in-between joints take their shares
+      if (carried) p[first].premultiply(carried.clone().invert());
+      return p;
+    };
+    // in-between joints take their shares
+    const eased = (out: THREE.Quaternion[]) => {
       for (const j of rig.joints) {
         if (j.ease && leg.joints.includes(j.ease.of))
           out[j.index].slerpQuaternions(IDENTITY, out[j.ease.of], j.ease.share);
       }
-    }
-    return out;
+      return out;
+    };
+    const rows = (world: World, theta: number[], extra: Turn[] = []) =>
+      this.#reachRows(world, leg, names, theta, carried, extra);
+    const size = arm ? 3 * leg.held.length + 3 * leg.keep.length : 6 + (leg.keep ? 3 : 1);
+    return { names, authored, bounds, posed, eased, rows, size, carried, leg };
   }
 
-  // Residuals of a leg's targets and flat sole, and their derivatives by its angles in radians.
-  #reachRows(world: World, leg: Leg, names: [number, string][], theta: number[]) {
-    const rig = this.#rig;
-    const turns: { axis: THREE.Vector3; origin: THREE.Vector3 }[] = []; // per angle: world axis, joint turned about
-    for (const j of leg.joints) {
-      const done = new THREE.Quaternion();
-      names.forEach(([k, name], i) => {
-        if (k !== j) return;
-        const axis = rig.joints[j].dof.find(([n]) => n === name)![1];
-        turns.push({
-          axis: axis.clone().applyQuaternion(done).applyQuaternion(world.rotation[rig.joints[j].parent]),
-          origin: world.position[j],
-        });
-        done.multiply(new THREE.Quaternion().setFromAxisAngle(axis, THREE.MathUtils.degToRad(theta[i])));
-      });
-    }
+  // Residuals of a limb's held places and of the turn it keeps (a leg's flat sole, an arm's hand), and their
+  // derivatives by its angles in radians, then by the turns `extra`.
+  #reachRows(
+    world: World,
+    leg: Leg,
+    names: [number, string][],
+    theta: number[],
+    carried: THREE.Quaternion | null,
+    extra: Turn[],
+  ): Rows {
+    const turns = [...this.#turns(world, leg, names, theta, carried), ...extra];
     const residual: number[] = [];
     const jacobian: number[][] = [];
     for (const { anchor, target } of leg.held) {
@@ -455,17 +644,88 @@ export class Holds {
       const columns = turns.map(({ axis, origin }) => apply(target.fixes, axis.clone().cross(p.clone().sub(origin))));
       for (const c of ["x", "y", "z"] as const) jacobian.push(columns.map((v) => v[c]));
     }
+    const kept = (now: THREE.Vector3, keep: THREE.Vector3) => {
+      residual.push(...now.clone().sub(keep).toArray());
+      const columns = turns.map(({ axis }) => axis.clone().cross(now));
+      for (const c of ["x", "y", "z"] as const) jacobian.push(columns.map((v) => v[c]));
+    };
+    if ("arm" in leg) {
+      const hand = world.rotation[leg.joints.at(-1)!];
+      for (const [local, keep] of leg.keep) kept(local.clone().applyQuaternion(hand), keep);
+      return { residual, jacobian };
+    }
     const sole = leg.across.clone().applyQuaternion(world.rotation[leg.joints[2]]);
     const plane = leg.held.find(({ target }) => target.kind === "plane")?.target.direction;
     if (plane) {
       residual.push(plane.dot(sole));
       jacobian.push(turns.map(({ axis }) => plane.dot(axis.clone().cross(sole))));
-    } else {
-      residual.push(...sole.clone().sub(leg.keep!).toArray());
-      const columns = turns.map(({ axis }) => axis.clone().cross(sole));
-      for (const c of ["x", "y", "z"] as const) jacobian.push(columns.map((v) => v[c]));
-    }
+    } else kept(sole, leg.keep!);
     return { residual, jacobian };
+  }
+
+  // Per angle of a limb: its axis in the world and the joint it turns about; an arm's first joint composes its angles
+  // in its parent's frame turned back by `carried`.
+  #turns(world: World, leg: Leg, names: [number, string][], theta: number[], carried: THREE.Quaternion | null): Turn[] {
+    const rig = this.#rig;
+    const turns: Turn[] = [];
+    for (const j of leg.joints) {
+      const done = new THREE.Quaternion();
+      const parent = world.rotation[rig.joints[j].parent].clone();
+      if (carried && j === leg.joints[0]) parent.multiply(carried.clone().invert());
+      names.forEach(([k, name], i) => {
+        if (k !== j) return;
+        const axis = rig.joints[j].dof.find(([n]) => n === name)![1];
+        turns.push({ axis: axis.clone().applyQuaternion(done).applyQuaternion(parent), origin: world.position[j] });
+        done.multiply(new THREE.Quaternion().setFromAxisAngle(axis, THREE.MathUtils.degToRad(theta[i])));
+      });
+    }
+    return turns;
+  }
+
+  // An arm limb for the upper arm `name` whose hand holds one of `fixed`, else null.
+  #hand(name: string, fixed: Held[], world: World, written: Targets): ArmLimb | null {
+    const rig = this.#rig;
+    const limb = rig.index.get(name)!;
+    const below = subtree(rig, limb);
+    const held = fixed.filter(({ anchor }) => anchor.joint !== null && below.has(anchor.joint));
+    if (held.length !== 1) return null;
+    const [{ anchor, target }] = held;
+    const joints = [anchor.joint!];
+    while (joints.at(-1) !== limb) joints.push(rig.joints[joints.at(-1)!].parent);
+    joints.reverse();
+    const turn = world.rotation[anchor.joint!];
+    const back = turn.clone().invert();
+    const source = written.find((h) => h.anchor === anchor)?.target ?? target;
+    const kind = source === "pin" ? "pin" : source.kind;
+    const along = (direction: THREE.Vector3): [THREE.Vector3, THREE.Vector3][] => [
+      [direction.clone().applyQuaternion(back), direction.clone()],
+    ];
+    const keep =
+      kind === "line"
+        ? along((source as Target).direction!)
+        : kind === "plane" && target.kind === "plane"
+          ? along(target.direction!)
+          : [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)].map((v): [THREE.Vector3, THREE.Vector3] => [
+              v,
+              v.clone().applyQuaternion(turn),
+            ]);
+    const side = name.slice(-2);
+    const girdle = this.#girdle.map((g) => rig.index.get(g + side)!).sort((a, b) => a - b);
+    return { arm: true, joints, held: [{ anchor, target }], keep, girdle };
+  }
+
+  // Names of the anchors of `hold` that the limbs of `reach` hold: heel and ball of a leg, the hand's of an arm.
+  #heldBy(reach: string[], hold: Targets): Set<string> {
+    const rig = this.#rig;
+    const out = new Set<string>();
+    for (const name of reach) {
+      const side = name.slice(-2);
+      if (this.#arm && name === this.#arm + side) {
+        const below = subtree(rig, rig.index.get(name)!);
+        for (const { anchor } of hold) if (anchor.joint !== null && below.has(anchor.joint)) out.add(anchor.name);
+      } else for (const part of ["heel", "ball"]) out.add(part + side);
+    }
+    return out;
   }
 
   // Least-squares root translation for the holds, with the held points before it and the root joint.
@@ -600,6 +860,91 @@ function posed(skin: Skin, rig: Rig, world: World, visit: (i: number, x: number,
     }
     visit(i, x, y, z);
   }
+}
+
+// ---- the steps of a limb's solve
+
+const rad = THREE.MathUtils.degToRad;
+const deg = THREE.MathUtils.radToDeg;
+const norm = (v: number[]) => Math.sqrt(v.reduce((s, x) => s + x * x, 0));
+
+/**
+ * Steps from `theta` (degrees) towards the targets that `rows(theta)` gives (residuals, derivatives by radians), and
+ * the rest of the way `toward(theta)` (radians), within `bounds(theta)` (low, high in degrees), as `Holds.reach` takes
+ * them (`_steps` in pipeline/pose.py). The last `theta` and its residuals.
+ */
+function steps(
+  rows: (theta: number[]) => Rows,
+  theta: number[],
+  toward: (theta: number[]) => number[],
+  bounds: (theta: number[]) => number[][],
+) {
+  let { residual, jacobian } = rows(theta);
+  for (let s = 0; s < REACH_STEPS; s++) {
+    const [lo, hi] = bounds(theta);
+    const before = Math.max(norm(residual), REACH_SLACK);
+    let share = 1;
+    let found: { step: number[]; after: Rows; longest: number } | null = null;
+    // the whole step, else one towards a share of the targets and of the way
+    for (let h = 0; h < REACH_HALVINGS && !found; h++, share /= 2) {
+      const step = boundedStep(
+        jacobian,
+        residual.map((v) => share * v),
+        toward(theta).map((v) => share * v),
+        lo.map((v, k) => rad(v - theta[k])),
+        hi.map((v, k) => rad(v - theta[k])),
+      );
+      const longest = Math.max(...step.map(Math.abs));
+      if (longest > REACH_LONGEST) continue;
+      const after = rows(theta.map((v, k) => v + deg(step[k])));
+      if (norm(after.residual) <= before || longest < REACH_STILL) found = { step, after, longest };
+    }
+    if (!found) break; // no step leaves the targets closer: they are as near as they come
+    theta = theta.map((v, k) => v + deg(found.step[k]));
+    ({ residual, jacobian } = found.after);
+    if (found.longest < REACH_STILL) break;
+  }
+  return { theta, residual };
+}
+
+/** How far a limb's solve ends off, from its rows as `Holds.reach` gives them. */
+function offOf(leg: Leg, residual: number[]): Off {
+  let metres = -1;
+  let anchor = "";
+  leg.held.forEach((h, k) => {
+    const off = norm(residual.slice(3 * k, 3 * k + 3));
+    if (off > metres) [metres, anchor] = [off, h.anchor.name];
+  });
+  const rest = residual.slice(3 * leg.held.length);
+  let degrees = 0;
+  if (rest.length === 1)
+    degrees = deg(Math.asin(Math.min(1, Math.abs(rest[0])))); // a sole held on a plane
+  else
+    for (let k = 0; k < rest.length; k += 3)
+      degrees = Math.max(degrees, deg(2 * Math.asin(Math.min(1, norm(rest.slice(k, k + 3)) / 2))));
+  return { metres, anchor, degrees };
+}
+
+/** What a limb that cannot reach misses, or null (`_problem` in pipeline/pose.py). */
+function trouble(rig: Rig, missed: [Leg, Off][]): string | null {
+  for (const [leg, { metres, anchor, degrees }] of missed) {
+    const limb = rig.joints[leg.joints[0]].name;
+    if (metres > REACH_MISS) {
+      return `${limb} cannot reach: ${anchor} ends ${(metres * 1000).toFixed(1)} mm off its target within the limits`;
+    }
+    if (degrees > REACH_TURN) {
+      const part = "arm" in leg ? "the hand" : "the sole";
+      return `${limb} cannot reach: ${part} ends ${degrees.toFixed(1)} degrees off the turn its hold asks for`;
+    }
+  }
+  return null;
+}
+
+/** A joint and every joint that hangs on it. */
+function subtree(rig: Rig, joint: number): Set<number> {
+  const out = new Set([joint]);
+  for (const j of rig.joints) if (out.has(j.parent)) out.add(j.index); // parents come before their children
+  return out;
 }
 
 // ---- small dense algebra

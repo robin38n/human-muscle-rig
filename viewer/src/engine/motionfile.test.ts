@@ -31,7 +31,12 @@ const MINE: MotionFile = {
   poses: {
     low: {
       base: "squat_bottom",
-      angles: { shin_r: { flexion: 102 }, shin_l: { flexion: 102 }, spine: { flexion: 4 } },
+      // the knees deeper than the example's, turned as it turns them: the legs reach their pinned feet in every frame
+      angles: {
+        shin_r: { flexion: 102, rotation: -23.9 },
+        shin_l: { flexion: 102, rotation: -23.9 },
+        spine: { flexion: 4 },
+      },
       chains: { neck: { rotation: [0, 2, 4] } },
     },
     reached: { base: "squat_stand", angles: { root: { flexion: 8 } }, reach: ["thigh"] },
@@ -234,7 +239,7 @@ describe.skipIf(!meta || !examples || !held || !floor)("motion files on the buil
       { poses: { a: { hold: { heel: { prop: "floor" } }, lift: 0.1 } } },
       /pose a: `lift` belongs to the floor rule/,
     );
-    fails({ poses: { a: { reach: ["upper_arm"] } } }, /pose a: reach takes legs/);
+    fails({ poses: { a: { reach: ["forearm"] } } }, /pose a: reach takes legs and arms/);
     fails(
       {
         clips: {

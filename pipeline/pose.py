@@ -727,8 +727,15 @@ def placement(skeleton, layers, local_q, lift=0.0, held=(), near=(0.0, 0.0, 0.0)
     return turn, root
 
 
-REACH_STEPS = 30  # steps of a leg's solve at most; ends sooner on a step under REACH_STILL
+REACH_STEPS = 30  # steps of a limb's solve at most; ends sooner on a step under REACH_STILL
 REACH_STILL = 1e-10  # radians
+REACH_LONGEST = 0.2  # radians: a step that turns an angle further is shortened to this
+REACH_SLACK = 1e-3  # a step that leaves the targets further off than this and than before is halved
+REACH_HALVINGS = 12  # halvings of a step at most: a share of 1/4096 that comes no closer ends the solve
+REACH_MISS = 0.005  # metres: a limb whose held anchor ends further off its target cannot reach it (as the check)
+REACH_TURN = 3.0  # degrees: nor one whose sole or hand ends further off the turn it keeps (as the stance's roll)
+SETTLE = 1e-4  # metres: a limb further off its target than this has the root placed again with the limbs bent
+SETTLE_ROUNDS = 50  # rounds of placing the root and bending the limbs at most; ends sooner on a round no closer
 KNEE_LOCK = 90.0  # degrees of knee flexion from which the shin turns its full range; a straight knee does not turn
 
 
@@ -739,6 +746,15 @@ class Leg(NamedTuple):
     held: tuple  # ((Anchor, Target), (Anchor, Target)): the heel and the ball
     across: np.ndarray  # unit direction across the sole at rest: level and square to the line from heel to ball
     keep: np.ndarray | None = None  # where neither is held on a plane: the across direction the sole keeps
+
+
+class Arm(NamedTuple):
+    """An arm that bends to its held hand: its joints, where the hand's anchor is held, and how the hand turns."""
+
+    joints: tuple  # upper arm, forearm, the forearm's twist and hand: down to the joint the anchor moves with
+    held: tuple  # ((Anchor, Target),)
+    keep: tuple  # ((direction in the hand's frame, the world direction it keeps), ...)
+    girdle: tuple = ()  # joints whose turn the upper arm's own rotation takes back (the shoulder rhythm's)
 
 
 def leg_joints(skeleton, thigh):
@@ -758,92 +774,344 @@ def across(skeleton, heel, ball):
 
 
 def reach(skeleton, layers, local_q, root, legs, ranges):
-    """Local rotations with every leg of `legs` bent to its held foot; the root stays where it is.
+    """Local rotations with every limb of `legs` bent to its held places; the root stays where it is.
 
-    Thigh, shin and foot take the angles nearest to those the frame gives them (read back by `decompose`, all
+    A leg: thigh, shin and foot take the angles nearest to those the frame gives them (read back by `decompose`, all
     rotations alike in radians) at which the heel and the ball are on their targets and the sole lies flat: its
     across direction square to the normal of the plane the heel or ball is held on, or, held on points (pins), as
     it was when the hold began. Each angle stays within its limit, the shin's rotation within that share of its
     limit that the knee's flexion is of KNEE_LOCK (none at a straight knee), and the knee does not straighten
-    past 0 or the frame's own flexion if that is less (near straight both ways would shorten the leg). Steps: the
-    least-squares step that meets the targets to first order, plus the way towards the frame's own angles that
-    leaves them met; an angle the step would take past its bound stays at the bound and the rest step again.
+    past 0 or the frame's own flexion if that is less (near straight both ways would shorten the leg).
+    An arm: upper arm, forearm, its twist and hand take the angles nearest to the frame's (the upper arm's read
+    together with the shoulder blade's turn, which stays as the frame has it) at which the hand's anchor is on its
+    target and the hand keeps the directions of `Arm.keep`, each angle within its limit.
+    Steps: the least-squares step that meets the targets to first order, plus the way towards the frame's own angles
+    that leaves them met; an angle the step would take past its bound stays at the bound and the rest step again.
+    Where that step turns an angle by more than REACH_LONGEST, or leaves the targets further off than before (and
+    than REACH_SLACK), the step towards half the targets and half the way is taken instead, and so on, so that a
+    target far off or out of reach is approached instead of jumped past. A limb that ends more than REACH_MISS off
+    its target, or REACH_TURN off the turn it keeps, raises a ValueError that says so.
     """
-    q = np.array(local_q, float)
-    for leg in legs:
-        q = _reach(skeleton, layers, q, root, leg, ranges)
+    q, missed, _ = _bend(skeleton, layers, local_q, root, legs, ranges)
+    if problem := _problem(skeleton, missed):
+        raise ValueError(problem)
     return q
 
 
-def _reach(skeleton, layers, q, root, leg, ranges):
-    sk = skeleton
-    names = [(j, name) for j in leg.joints for name in sk.axes[sk.names[j]]]
-    given = {j: decompose(sk.axes[sk.names[j]], q[j]) for j in leg.joints}
-    authored = np.array([given[j].get(name, 0.0) for j, name in names])
-    limit = [ranges.get(sk.names[j], {}).get(name, {}).get("limit", (-np.inf, np.inf)) for j, name in names]
-    low, high = np.array([lo for lo, _ in limit], float), np.array([hi for _, hi in limit], float)
-    knee = [k for k, (j, name) in enumerate(names) if j == leg.joints[1]]
-    bend, turn = (next(k for k in knee if names[k][1] == n) for n in ("flexion", "rotation"))
+def _bend(skeleton, layers, local_q, root, legs, ranges):
+    """Local rotations with the limbs bent (`reach`), per limb how far it ends off (metres, anchor, degrees), and
+    the angles each ends at."""
+    q, missed, angles = np.array(local_q, float), [], []
+    for leg in legs:
+        q, off, theta = _reach(skeleton, layers, q, root, leg, ranges)
+        missed.append((leg, off))
+        angles.append(theta)
+    return q, missed, angles
 
-    low[bend] = max(low[bend], min(0.0, authored[bend]))  # the knee bends to the foot, not back past the frame's own
 
-    def bounds(theta):
-        lo, hi = low.copy(), high.copy()
-        share = min(1.0, max(0.0, theta[bend]) / KNEE_LOCK)
-        lo[turn], hi[turn] = low[turn] * share, high[turn] * share
+def _problem(skeleton, missed):
+    """What a limb of `_bend` that cannot reach misses, or None."""
+    for leg, (metres, anchor, degrees) in missed:
+        limb = skeleton.names[leg.joints[0]]
+        if metres > REACH_MISS:
+            return f"{limb} cannot reach: {anchor} ends {metres * 1000:.1f} mm off its target within the limits"
+        if degrees > REACH_TURN:
+            part = "the sole" if isinstance(leg, Leg) else "the hand"
+            return f"{limb} cannot reach: {part} ends {degrees:.1f} degrees off the turn its hold asks for"
+    return None
+
+
+def settle(skeleton, layers, local_q, turn, root, held, legs, ranges):
+    """Turn, root translation and local rotations of a frame placed by `held` (`placement` gave `turn` and `root`)
+    with the limbs of `legs` bent to their targets (`reach`).
+
+    The placement takes the limbs as the frame gives them. Where a limb then ends more than SETTLE off its target (a
+    straight leg that the root was left too far from its foot), the root and the limbs are solved together: the turn
+    and translation of the root and the angles of the limbs nearest to the placement's and the frame's own at which
+    every hold of `held` is met and every limb keeps what it keeps (`_whole`). A limb that still cannot reach raises
+    a ValueError that says so.
+    """
+    q, missed, angles = _bend(skeleton, layers, turned(local_q, turn), root, legs, ranges)
+    if max(off[0] for _, off in missed) > SETTLE:
+        turn, root, q, missed = _whole(skeleton, layers, local_q, turn, root, held, legs, ranges, angles)
+    if problem := _problem(skeleton, missed):
+        raise ValueError(problem)
+    return turn, root, q
+
+
+class _Limb:
+    """A limb of `reach` set up on the local rotations `q` of a frame: its angles, their bounds and the frame's own."""
+
+    def __init__(self, skeleton, q, leg, ranges):
+        sk = self.sk = skeleton
+        self.leg, self.arm, self.first = leg, isinstance(leg, Arm), leg.joints[0]
+        self.carried = _carried(q, leg) if self.arm else None
+        names = self.names = [(j, name) for j in leg.joints for name in sk.axes[sk.names[j]]]
+        # an arm's own rotation with its blade's turn, as the pose writes it
+        own = {j: qmul(self.carried, q[j]) if self.arm and j == self.first else q[j] for j in leg.joints}
+        given = {j: decompose(sk.axes[sk.names[j]], own[j]) for j in leg.joints}
+        self.authored = np.array([given[j].get(name, 0.0) for j, name in names])
+        limit = [ranges.get(sk.names[j], {}).get(name, {}).get("limit", (-np.inf, np.inf)) for j, name in names]
+        self.low, self.high = np.array([lo for lo, _ in limit], float), np.array([hi for _, hi in limit], float)
+        if not self.arm:
+            knee = [k for k, (j, name) in enumerate(names) if j == leg.joints[1]]
+            self.bend, self.turn = (next(k for k in knee if names[k][1] == n) for n in ("flexion", "rotation"))
+            # the knee bends to the foot, not back past the frame's own
+            self.low[self.bend] = max(self.low[self.bend], min(0.0, self.authored[self.bend]))
+
+    def bounds(self, theta):
+        if self.arm:
+            return self.low, self.high
+        lo, hi = self.low.copy(), self.high.copy()
+        share = min(1.0, max(0.0, theta[self.bend]) / KNEE_LOCK)
+        lo[self.turn], hi[self.turn] = self.low[self.turn] * share, self.high[self.turn] * share
         return lo, hi
 
-    def posed(theta):
-        out = q.copy()
-        for j in leg.joints:
+    def posed(self, q, theta):
+        """`q` with the limb's joints at the angles `theta`."""
+        sk, out = self.sk, q.copy()
+        for j in self.leg.joints:
             out[j] = IDENTITY
-            for (k, name), angle in zip(names, theta):
+            for (k, name), angle in zip(self.names, theta):
                 if k == j and angle:
                     out[j] = qmul(out[j], quat(sk.axes[sk.names[j]][name], angle))
+        if self.arm:
+            out[self.first] = qmul(qconj(self.carried), out[self.first])
         return out
 
-    theta = np.clip(authored, *bounds(authored))
-    for _ in range(REACH_STEPS):
-        world = world_matrices(sk, posed(theta), root)
-        residual, jacobian = _reach_rows(sk, layers, world, leg, names, theta)
-        lo, hi = bounds(theta)
-        step = _bounded_step(
-            jacobian, residual, np.radians(authored - theta), np.radians(lo - theta), np.radians(hi - theta)
-        )
-        theta = theta + np.degrees(step)
-        if np.abs(step).max() < REACH_STILL:
-            break
-    out = posed(theta)
-    for j in leg.joints:  # in-between joints take their shares, as `Motion._ease` gives them
-        for k, helper in enumerate(sk.eases.get(j, ()), start=1):
-            out[helper] = slerp(IDENTITY, out[j], k / (len(sk.eases[j]) + 1))
+    def rows(self, layers, world, theta, extra=()):
+        """Residuals and their derivatives by the limb's angles, then by the turns `extra` ([(axis, origin)])."""
+        if self.arm:
+            return _arm_rows(self.sk, layers, world, self.leg, self.names, theta, self.carried, extra)
+        return _reach_rows(self.sk, layers, world, self.leg, self.names, theta, extra)
+
+    def size(self):
+        """How many residuals `rows` gives."""
+        if self.arm:
+            return 3 * len(self.leg.held) + 3 * len(self.leg.keep)
+        return 6 + (3 if self.leg.keep is not None else 1)
+
+    def eased(self, out):
+        """`out` with the in-between joints of the limb at their shares, as `Motion._ease` gives them."""
+        sk = self.sk
+        for j in self.leg.joints:
+            for k, helper in enumerate(sk.eases.get(j, ()), start=1):
+                out[helper] = slerp(IDENTITY, out[j], k / (len(sk.eases[j]) + 1))
+        return out
+
+
+def _carried(q, limb):
+    """Rotation of the shoulder girdle that an arm's own rotation takes back (identity for a leg)."""
+    out = IDENTITY
+    for joint in getattr(limb, "girdle", ()):
+        out = qmul(out, q[joint])
     return out
 
 
-def _reach_rows(skeleton, layers, world, leg, names, theta):
-    """Residuals of a leg's targets and flat sole, and their derivatives by its angles in radians."""
+def _steps(rows, theta, toward, bounds):
+    """Steps from `theta` (degrees) towards the targets that `rows(theta)` gives (residuals, derivatives by radians),
+    and the rest of the way `toward(theta)` (radians), within `bounds(theta)` (low, high in degrees): as `reach` takes
+    them. The last `theta` and its residuals."""
+    residual, jacobian = rows(theta)
+    for _ in range(REACH_STEPS):
+        lo, hi = bounds(theta)
+        before, share = max(np.linalg.norm(residual), REACH_SLACK), 1.0
+        for _ in range(REACH_HALVINGS):  # the whole step, else one towards a share of the targets and of the way
+            step = _bounded_step(
+                jacobian, share * residual, share * toward(theta), np.radians(lo - theta), np.radians(hi - theta)
+            )
+            if (longest := np.abs(step).max()) <= REACH_LONGEST:
+                after = rows(theta + np.degrees(step))
+                if np.linalg.norm(after[0]) <= before or longest < REACH_STILL:
+                    break
+            share /= 2
+        else:
+            break  # no step leaves the targets closer: they are as near as they come
+        theta, (residual, jacobian) = theta + np.degrees(step), after
+        if longest < REACH_STILL:
+            break
+    return theta, residual
+
+
+def _reach(skeleton, layers, q, root, leg, ranges):
+    limb = _Limb(skeleton, q, leg, ranges)
+
+    def rows(theta):
+        return limb.rows(layers, world_matrices(skeleton, limb.posed(q, theta), root), theta)
+
+    def toward(theta):
+        return np.radians(limb.authored - theta)
+
+    theta, residual = _steps(rows, np.clip(limb.authored, *limb.bounds(limb.authored)), toward, limb.bounds)
+    return limb.eased(limb.posed(q, theta)), _off(leg, residual), theta
+
+
+def _whole(skeleton, layers, local_q, turn, root, held, legs, ranges, bent):
+    """Turn, root translation, local rotations and misses (as `_bend` gives them) of a frame whose root and limbs
+    are solved together (`settle`). Unknowns: a turn of the root on top of `turn` about the root joint (a rotation
+    vector, its derivatives taken as at none) and a translation from `root`, both towards none, and the limbs'
+    angles, towards the frame's own; steps as `reach` takes them, from the angles `bent` where the limbs alone ended,
+    a metre of the root's translation counting as a radian. Holds that no limb reaches are met as well."""
     sk = skeleton
-    turns = []  # per angle: its axis in the world and the joint it turns about
+    limbs = [_Limb(sk, turned(local_q, turn), leg, ranges) for leg in legs]
+    cuts = np.cumsum([0, 6, *(len(limb.authored) for limb in limbs)])
+    own = {anchor.name for leg in legs for anchor, _ in leg.held}
+    free = [(anchor, target) for anchor, target in held if anchor.name not in own]  # held by no limb that reaches
+    below = [[_subtree(sk, j) for j, _ in limb.names] for limb in limbs]
+    eye = np.eye(3)
+
+    def angles(x):
+        return [x[a:b] for a, b in zip(cuts[1:-1], cuts[2:])]
+
+    def posed(x):
+        rotation = np.radians(x[:3])
+        size = np.linalg.norm(rotation)
+        now = qmul(quat(rotation / size, np.degrees(size)), turn) if size else turn
+        q = turned(local_q, now)
+        for limb, theta in zip(limbs, angles(x)):
+            q = limb.posed(q, theta)
+        return now, root + np.radians(x[3:6]), q
+
+    def rows(x):
+        _, there, q = posed(x)
+        world = world_matrices(sk, q, there)
+        pivot = world[0, :3, 3]
+        spins = [(axis, pivot) for axis in eye]  # the root's turn about the root joint
+        out, columns = [], []
+        for k, (limb, theta) in enumerate(zip(limbs, angles(x))):
+            r, J = limb.rows(layers, world, theta, spins)
+            block = np.zeros((len(r), cuts[-1]))
+            block[:, cuts[k + 1] : cuts[k + 2]], block[:, :3] = J[:, : len(theta)], J[:, len(theta) :]
+            for i, (_, target) in enumerate(limb.leg.held):  # held places move with the root's translation
+                block[3 * i : 3 * i + 3, 3:6] = target.fixes
+            out.append(r)
+            columns.append(block)
+        for anchor, target in free:
+            p = anchor.at(sk, layers, world, target)
+            block = np.zeros((3, cuts[-1]))
+            block[:, :3] = np.stack([target.fixes @ np.cross(axis, p - pivot) for axis in eye], axis=1)
+            block[:, 3:6] = target.fixes
+            moving = (anchor.joint,) if anchor.joint is not None else anchor.region
+            for k, (limb, theta) in enumerate(zip(limbs, angles(x))):
+                turns = _turns(sk, world, limb.leg, limb.names, theta, limb.carried)
+                for i, (axis, origin) in enumerate(turns):
+                    if all(j in below[k][i] for j in moving):
+                        block[:, cuts[k + 1] + i] = target.fixes @ np.cross(axis, p - origin)
+            out.append(target.fixes @ (p - target.point))
+            columns.append(block)
+        return np.concatenate(out), np.concatenate(columns)
+
+    def toward(x):
+        rest = [limb.authored - theta for limb, theta in zip(limbs, angles(x))]
+        return np.radians(np.concatenate([-x[:6], *rest]))
+
+    def bounds(x):
+        parts = [limb.bounds(theta) for limb, theta in zip(limbs, angles(x))]
+        far = np.full(6, np.inf)
+        return np.concatenate([-far, *(lo for lo, _ in parts)]), np.concatenate([far, *(hi for _, hi in parts)])
+
+    x, residual = _steps(rows, np.concatenate([np.zeros(6), *bent]), toward, bounds)
+    now, there, q = posed(x)
+    missed, at = [], 0
+    for limb in limbs:
+        q = limb.eased(q)
+        size = limb.size()
+        missed.append((limb.leg, _off(limb.leg, residual[at : at + size])))
+        at += size
+    return now, there, q, missed
+
+
+def _subtree(skeleton, joint):
+    """A joint and every joint that hangs on it."""
+    out = {joint}
+    for j, parent in enumerate(skeleton.parents):  # parents come before their children
+        if parent in out:
+            out.add(j)
+    return out
+
+
+def _off(leg, residual):
+    """(metres, anchor name, degrees): how far a limb's solve ends off its targets and off the turn it keeps, from its
+    rows as `_reach_rows` and `_arm_rows` give them."""
+    places = len(leg.held)
+    worst, anchor = max(
+        (float(np.linalg.norm(residual[3 * k : 3 * k + 3])), a.name) for k, (a, _) in enumerate(leg.held)
+    )
+    rest = residual[3 * places :]
+    if len(rest) == 1:  # a sole held on a plane: how far its across direction leaves the plane
+        degrees = np.degrees(np.arcsin(min(1.0, abs(rest[0]))))
+    else:  # directions kept: the angle each chord stands for
+        degrees = max(np.degrees(2 * np.arcsin(min(1.0, np.linalg.norm(c) / 2))) for c in rest.reshape(-1, 3))
+    return worst, anchor, float(degrees)
+
+
+def _turns(skeleton, world, leg, names, theta, carried=None):
+    """Per angle of a limb: its axis in the world and the joint it turns about; an arm's first joint composes its
+    angles in its parent's frame turned back by `carried`."""
+    sk = skeleton
+    turns = []
     for j in leg.joints:
         parent, done = world[sk.parents[j], :3, :3], IDENTITY
+        if carried is not None and j == leg.joints[0]:
+            parent = parent @ qmat(qconj(carried))
         for (k, name), angle in zip(names, theta):
             if k == j:
                 axis = sk.axes[sk.names[j]][name]
                 turns.append((parent @ qrotate(done, axis), world[j, :3, 3]))
                 done = qmul(done, quat(axis, angle))
+    return turns
+
+
+def _cross(a, b):
+    """Cross products of the rows of `a` with `b` (as np.cross, without its overhead for small arrays)."""
+    a, b = np.asarray(a), np.asarray(b)
+    return np.stack(
+        [
+            a[..., 1] * b[..., 2] - a[..., 2] * b[..., 1],
+            a[..., 2] * b[..., 0] - a[..., 0] * b[..., 2],
+            a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0],
+        ],
+        axis=-1,
+    )
+
+
+def _reach_rows(skeleton, layers, world, leg, names, theta, extra=()):
+    """Residuals of a leg's targets and flat sole, and their derivatives by its angles in radians, then by `extra`."""
+    sk = skeleton
+    turns = _turns(sk, world, leg, names, theta) + list(extra)
+    axes, origins = np.array([w for w, _ in turns]), np.array([o for _, o in turns])
     rows, derivatives = [], []
     for anchor, target in leg.held:
         p = anchor.at(sk, layers, world, target)
         rows.append(target.fixes @ (p - target.point))
-        derivatives.append(np.stack([target.fixes @ np.cross(w, p - o) for w, o in turns], axis=1))
+        derivatives.append(np.stack([target.fixes @ c for c in _cross(axes, p - origins)], axis=1))
     sole = world[leg.joints[2], :3, :3] @ leg.across
     plane = next((target.direction for _, target in leg.held if target.kind == "plane"), None)
     if plane is not None:
         rows.append([plane @ sole])
-        derivatives.append(np.array([[plane @ np.cross(w, sole) for w, _ in turns]]))
+        derivatives.append(np.array([[plane @ c for c in _cross(axes, sole)]]))
     else:
         rows.append(sole - leg.keep)
-        derivatives.append(np.stack([np.cross(w, sole) for w, _ in turns], axis=1))
+        derivatives.append(_cross(axes, sole).T)
+    return np.concatenate(rows), np.concatenate(derivatives)
+
+
+def _arm_rows(skeleton, layers, world, arm, names, theta, carried, extra=()):
+    """Residuals of an arm's held anchor and of the directions its hand keeps, and their derivatives by its angles,
+    then by `extra`."""
+    sk = skeleton
+    turns = _turns(sk, world, arm, names, theta, carried) + list(extra)
+    axes, origins = np.array([w for w, _ in turns]), np.array([o for _, o in turns])
+    rows, derivatives = [], []
+    for anchor, target in arm.held:
+        p = anchor.at(sk, layers, world, target)
+        rows.append(target.fixes @ (p - target.point))
+        derivatives.append(np.stack([target.fixes @ c for c in _cross(axes, p - origins)], axis=1))
+    hand = world[arm.joints[-1], :3, :3]
+    for local, kept in arm.keep:
+        now = hand @ local
+        rows.append(now - kept)
+        derivatives.append(_cross(axes, now).T)
     return np.concatenate(rows), np.concatenate(derivatives)
 
 

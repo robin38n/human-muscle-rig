@@ -1,7 +1,18 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { type Held, type Reach, type Skin, type Target, Holds, lstsq, pinvSym, toTarget, turned } from "./holds";
+import {
+  type Held,
+  type LegLimb,
+  type Reach,
+  type Skin,
+  type Target,
+  Holds,
+  lstsq,
+  pinvSym,
+  toTarget,
+  turned,
+} from "./holds";
 import type { Hold, HoldTarget, Meta, Quat, Vec3 } from "./meta";
 import { type Angles, Rig, fromRotations } from "./rig";
 import { drag, handlePoint, handles } from "./solver";
@@ -269,7 +280,7 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     for (const { anchor, target } of fixed) {
       expect(holds.at(anchor, moved).distanceTo(target.point), anchor.name).toBeLessThan(1e-5);
     }
-    for (const leg of legs) {
+    for (const leg of legs as LegLimb[]) {
       const sole = leg.across.clone().applyQuaternion(moved.rotation[leg.joints[2]]);
       expect(Math.abs(sole.dot(leg.keep!.clone().normalize()) - 1)).toBeLessThan(1e-8);
     }

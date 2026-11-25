@@ -310,10 +310,17 @@ def _below(skeleton, joint):
     return out
 
 
+def _arm(skeleton):
+    """Name of the upper arm, the joint the shoulder rhythm drives: `reach` takes arms by it; None without a rhythm."""
+    return skeleton.config.get("drivers", {}).get("shoulder_rhythm", {}).get("arm")
+
+
 def _reaching(motion, written, hold, where):
-    """Joint indices of the legs that `reach` names; with a hold, each needs its heel and ball in it."""
+    """Joint indices of the legs and arms that `reach` names. With a hold, each leg needs its heel and ball in it, and
+    each arm one point anchor of its own (on the hand)."""
     sk = motion.skeleton
     held_names = {a for name in hold or {} for a in ([name] if name in motion.anchors else [f"{name}_r", f"{name}_l"])}
+    arm = _arm(sk)
     out = []
     for name in written or ():
         try:
@@ -322,9 +329,18 @@ def _reaching(motion, written, hold, where):
             raise ValueError(f"{where}: reach names no joint {name!r}") from None
         for joint in joints:
             side = joint[-2:]
+            if arm and joint == arm + side:
+                below = _below(sk, sk.index(joint))
+                own = sorted(a for a in held_names if motion.anchors[a].joint in below)
+                if hold is not None and len(own) != 1:
+                    raise ValueError(f"{where}: {joint} reaches, so one anchor of its hand needs a hold, not {own}")
+                out.append(sk.index(joint))
+                continue
             feet = [motion.anchors.get(f"{part}{side}") for part in ("heel", "ball")]
             if None in feet or not all(a.joint in _below(sk, sk.index(joint)) for a in feet):
-                raise ValueError(f"{where}: reach takes legs, and {joint} has no heel and ball below it")
+                raise ValueError(
+                    f"{where}: reach takes legs and arms ({arm or 'none'}), and {joint} has no heel and ball below it"
+                )
             if hold is not None and not {f"heel{side}", f"ball{side}"} <= held_names:
                 raise ValueError(f"{where}: {joint} reaches, so heel{side} and ball{side} need a hold")
             out.append(sk.index(joint))
@@ -332,8 +348,8 @@ def _reaching(motion, written, hold, where):
 
 
 def pose_reach(motion, name):
-    """Joint indices of the legs a pose bends to its held feet (`reach`). Without a hold, as a key of clips that
-    hold its feet, it bends none by itself."""
+    """Joint indices of the legs and arms a pose bends to its held feet and hands (`reach`). Without a hold, as a key
+    of clips that hold them, it bends none by itself."""
     spec = motion.poses[name]
     return _reaching(motion, spec.get("reach"), spec.get("hold"), f"pose {name}")
 
@@ -353,28 +369,64 @@ def clip_reach(motion, name):
     return timeline if any(entry["reach"] for entry in timeline) else []
 
 
-def legs(skeleton, reach, fixed, world):
-    """pose.Leg of each leg of `reach` (joint indices) for the targets `fixed` ([(Anchor, Target)]), `world` placing
-    the joints as they are where the hold begins. A leg whose heel or ball holds nothing (a pin in a pose shown by
-    itself) is left as it is."""
+def legs(skeleton, reach, fixed, world, written=None):
+    """pose.Leg or pose.Arm of each leg or arm of `reach` (joint indices) for the targets `fixed` ([(Anchor, Target)]),
+    `world` placing the joints as they are where the hold begins. A leg whose heel or ball holds nothing (a pin in a
+    pose shown by itself), or an arm whose hand holds nothing, is left as it is.
+
+    written: {Anchor: Target or PIN}, the hold as written, where `fixed` pins what it holds on a plane or a line (in a
+    clip). An arm's hand keeps, of its turn in `world`: on a line, its angle to the line, free to roll about it; on a
+    plane it is not pinned to, its tilt to the plane, free to turn about its normal; else all of it.
+    """
     by_name = {anchor.name: (anchor, target) for anchor, target in fixed}
+    arm = _arm(skeleton)
     out = []
-    for thigh in reach:
-        side = skeleton.names[thigh][-2:]
+    for limb in reach:
+        side = skeleton.names[limb][-2:]
+        if arm and skeleton.names[limb] == arm + side:
+            if hand := _hand(skeleton, limb, fixed, written or {}, world):
+                out.append(hand)
+            continue
         heel, ball = by_name.get(f"heel{side}"), by_name.get(f"ball{side}")
         if heel is None or ball is None:
             continue
-        joints = pose.leg_joints(skeleton, thigh)
+        joints = pose.leg_joints(skeleton, limb)
         sole = pose.across(skeleton, heel[0], ball[0])
         on_points = all(target.kind != "plane" for _, target in (heel, ball))
         out.append(pose.Leg(joints, (heel, ball), sole, world[joints[2], :3, :3] @ sole if on_points else None))
     return out
 
 
+def _hand(skeleton, limb, fixed, written, world):
+    """pose.Arm of an upper arm `limb` whose hand holds one of `fixed`, else None."""
+    below = _below(skeleton, limb)
+    held = [(anchor, target) for anchor, target in fixed if anchor.joint in below]
+    if len(held) != 1:
+        return None
+    anchor, target = held[0]
+    joints = [anchor.joint]
+    while joints[-1] != limb:
+        joints.append(skeleton.parents[joints[-1]])
+    joints = tuple(reversed(joints))
+    turn = world[anchor.joint, :3, :3]
+    source = written.get(anchor, target)
+    kind = "pin" if source is PIN else source.kind
+    if kind == "line":
+        keep = ((turn.T @ source.direction, source.direction),)
+    elif kind == "plane" and target.kind == "plane":
+        keep = ((turn.T @ target.direction, target.direction),)
+    else:
+        keep = ((np.array([1.0, 0.0, 0.0]), turn[:, 0].copy()), (np.array([0.0, 1.0, 0.0]), turn[:, 1].copy()))
+    rule = skeleton.config.get("drivers", {}).get("shoulder_rhythm", {})
+    side = skeleton.names[limb][-2:]
+    girdle = tuple(sorted(skeleton.index(target.split(".")[0] + side) for target in rule.get("split", {})))
+    return pose.Arm(joints, ((anchor, target),), keep, girdle)
+
+
 def place_pose(m, motion, name):
     """Local rotations (J, 4) and root translation (3,) of a pose shown by itself: where its holds put it, else
     on the floor. The root's rotation is turned only where a translation alone does not meet the holds, and the legs
-    that reach are bent to their held feet.
+    and arms that reach are bent to their held feet and hands.
 
     A pin holds nothing here: there is no key before the pose that could have left the anchor anywhere.
     """
@@ -382,16 +434,20 @@ def place_pose(m, motion, name):
     hold = pose_hold(motion, name)[1] or {}
     fixed = [(anchor, target) for anchor, target in held(hold, motion.anchors).items() if target is not PIN]
     turn, root = pose.placement(m.skeleton, m.layers, q, lift, fixed)
-    q = pose.turned(q, turn)
-    if reach := pose_reach(motion, name):
-        bent = legs(m.skeleton, reach, fixed, pose.world_matrices(m.skeleton, q, root))
-        q = pose.reach(m.skeleton, m.layers, q, root, bent, limits.load(m.skeleton))
+    reach = pose_reach(motion, name)
+    bent = legs(m.skeleton, reach, fixed, pose.world_matrices(m.skeleton, pose.turned(q, turn), root), dict(fixed))
+    if not bent:
+        return pose.turned(q, turn), root
+    try:
+        _, root, q = pose.settle(m.skeleton, m.layers, q, turn, root, fixed, bent, limits.load(m.skeleton))
+    except ValueError as problem:
+        raise ValueError(f"pose {name}: {problem}") from None
     return q, root
 
 
 def place_clip(m, motion, name, rotations, lift):
     """Local rotations (F, J, 4) and root translation (F, 3) of the frames of a sampled clip, placed by its holds and
-    with the legs that reach bent to their held feet."""
+    with the legs and arms that reach bent to their held feet and hands."""
     holds = [(h["time"], held(h["hold"], motion.anchors)) for h in clip_holds(motion, name)[1]]
     reach = [(r["time"], r["reach"]) for r in clip_reach(motion, name)]
     timeline = []
@@ -400,22 +456,26 @@ def place_clip(m, motion, name, rotations, lift):
         legs_now = next((r for t, r in reversed(reach) if t <= time), [])
         timeline.append((int(round(time * pose.FPS)), hold, legs_now))
     ranges = limits.load(m.skeleton) if reach else None
-    return roots(m.skeleton, m.layers, rotations, lift, timeline, ranges)
+    try:
+        return roots(m.skeleton, m.layers, rotations, lift, timeline, ranges)
+    except ValueError as problem:
+        raise ValueError(f"clip {name} {problem}") from None
 
 
 def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None):
     """Local rotations (F, J, 4), the root's turned where the holds need it, and root translation (F, 3) of
     every frame of a clip.
 
-    timeline: [(first frame, {Anchor: Target or PIN}, legs)], the holds of the clip in order of time, each with
-    the joint indices of the legs that reach (optional); each lasts until the next begins. A pin keeps its anchor
-    where it was at that first frame: where the hold before had put it or, in the first hold, where the other
+    timeline: [(first frame, {Anchor: Target or PIN}, limbs)], the holds of the clip in order of time, each with
+    the joint indices of the legs and arms that reach (optional); each lasts until the next begins. A pin keeps its
+    anchor where it was at that first frame: where the hold before had put it or, in the first hold, where the other
     targets put it (the floor, if there are none). In directions that the holds leave free, each frame keeps the
-    turn and translation of the frame before. The legs that reach are bent to their held feet in every frame
-    (`pose.reach`, within `ranges`), a sole held on points keeping its turn of the hold's first frame; their heel
-    and ball, held on a plane or a line, are pinned on it where they are in that frame, so that they do not slide
-    and the root follows them. Without a timeline every frame is set on the floor by itself, `lift[f]` metres
-    above it.
+    turn and translation of the frame before. The limbs that reach are bent to their held feet and hands in every
+    frame (`pose.reach`, within `ranges`), a sole held on points keeping its turn of the hold's first frame, a hand
+    what `legs` says; heel and ball of a leg and the anchor of an arm, held on a plane or a line, are pinned on it
+    where they are in that frame, so that they do not slide and the root follows them. Without a timeline every
+    frame is set on the floor by itself, `lift[f]` metres above it. A limb that cannot reach raises a ValueError
+    that names the frame.
     """
     if not timeline:
         return rotations, np.array([pose.placement(skeleton, layers, q, h)[1] for q, h in zip(rotations, lift)])
@@ -423,30 +483,48 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None):
     out_q, out = rotations.copy(), np.empty((len(rotations), 3))
     fixed, pins, near, turn, bent = [], {}, np.zeros(3), pose.IDENTITY, []
     for f, q in enumerate(rotations):
-        if f in begins:
-            hold, reach = begins[f]
-            before = fixed if f else [(anchor, target) for anchor, target in hold.items() if target is not PIN]
-            was, root = pose.placement(skeleton, layers, q, held=before, near=near, turn=turn)
-            placed = pose.turned(q, was)
-            if not f:  # the first hold: its feet come down as the legs that reach put them on its targets
-                bent = legs(skeleton, reach, before, pose.world_matrices(skeleton, placed, root))
-            if bent:  # the legs reach as in the hold before, so that its feet are where the pins take them
-                placed = pose.reach(skeleton, layers, placed, root, bent, ranges)
-            world = pose.world_matrices(skeleton, placed, root)
-            names = {f"{part}{skeleton.names[j][-2:]}" for j in reach for part in ("heel", "ball")}
-            feet = {a for a, t in hold.items() if a.name in names and (t is PIN or t.kind != "point")}
-            pins = {
-                anchor: pins.get(anchor) or props.Target("point", anchor.at(skeleton, layers, world))
-                for anchor, target in hold.items()
-                if target is PIN or anchor in feet
-            }
-            fixed = [(anchor, pins.get(anchor, target)) for anchor, target in hold.items()]
-            bent = legs(skeleton, reach, fixed, world)
-        turn, out[f] = pose.placement(skeleton, layers, q, held=fixed, near=near, turn=turn)
-        out_q[f], near = pose.turned(q, turn), out[f]
-        if bent:
-            out_q[f] = pose.reach(skeleton, layers, out_q[f], out[f], bent, ranges)
+        try:
+            if f in begins:
+                hold, reach = begins[f]
+                before = fixed if f else [(anchor, target) for anchor, target in hold.items() if target is not PIN]
+                was, root = pose.placement(skeleton, layers, q, held=before, near=near, turn=turn)
+                placed = pose.turned(q, was)
+                if not f:  # the first hold: feet and hands come down as the limbs that reach put them on its targets
+                    bent = legs(skeleton, reach, before, pose.world_matrices(skeleton, placed, root), hold)
+                if bent:  # the limbs reach as in the hold before, so that feet and hands are where the pins take them
+                    was, root, placed = pose.settle(skeleton, layers, q, was, root, before, bent, ranges)
+                world = pose.world_matrices(skeleton, placed, root)
+                names = _held_by(skeleton, reach, hold)
+                feet = {a for a, t in hold.items() if a.name in names and (t is PIN or t.kind != "point")}
+                pins = {
+                    anchor: pins.get(anchor) or props.Target("point", anchor.at(skeleton, layers, world))
+                    for anchor, target in hold.items()
+                    if target is PIN or anchor in feet
+                }
+                fixed = [(anchor, pins.get(anchor, target)) for anchor, target in hold.items()]
+                bent = legs(skeleton, reach, fixed, world, hold)
+            turn, out[f] = pose.placement(skeleton, layers, q, held=fixed, near=near, turn=turn)
+            out_q[f] = pose.turned(q, turn)
+            if bent:
+                turn, out[f], out_q[f] = pose.settle(skeleton, layers, q, turn, out[f], fixed, bent, ranges)
+            near = out[f]
+        except ValueError as problem:
+            raise ValueError(f"at {f / pose.FPS:.2f} s (frame {f}): {problem}") from None
     return out_q, out
+
+
+def _held_by(skeleton, reach, hold):
+    """Names of the anchors of `hold` that the limbs of `reach` hold: heel and ball of a leg, the hand's of an arm."""
+    arm = _arm(skeleton)
+    out = set()
+    for limb in reach:
+        side = skeleton.names[limb][-2:]
+        if arm and skeleton.names[limb] == arm + side:
+            below = _below(skeleton, limb)
+            out |= {anchor.name for anchor in hold if anchor.joint in below}
+        else:
+            out |= {f"heel{side}", f"ball{side}"}
+    return out
 
 
 def held_frames(skeleton, layers, rotations, root, holds, anchors):

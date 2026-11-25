@@ -3,8 +3,8 @@
     "low": {
       "base": "squat_bottom",
       "angles": {
-        "shin_r": {"flexion": 102},
-        "shin_l": {"flexion": 102},
+        "shin_r": {"flexion": 102, "rotation": -23.9},
+        "shin_l": {"flexion": 102, "rotation": -23.9},
         "spine": {"flexion": 4}
       },
       "chains": {

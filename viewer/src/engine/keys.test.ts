@@ -99,7 +99,12 @@ describe.skipIf(!meta || !examples || !baked || !held || !floor)("the sampler on
       );
     const floor: HoldSpec = { heel: { prop: "floor" }, ball: { prop: "floor" } };
     expect(() => play(["thigh"])).toThrow(/clip c at 0 s: thigh_r reaches, so heel_r and ball_r need a hold/);
-    expect(() => play(["upper_arm"], floor)).toThrow(/reach takes legs, and upper_arm_r has no heel and ball/);
+    expect(() => play(["upper_arm"], floor)).toThrow(
+      /upper_arm_r reaches, so one anchor of its hand needs a hold, not \[\]/,
+    );
+    expect(() => play(["forearm"], floor)).toThrow(
+      /reach takes legs and arms \(upper_arm\), and forearm_r has no heel and/,
+    );
     expect(() => play(["foo"], floor)).toThrow(/reach names no joint 'foo'/);
     expect(() => play(["thigh"], floor)).not.toThrow();
   });

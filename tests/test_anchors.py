@@ -686,9 +686,20 @@ def test_the_thumb_closes_beneath_the_bar_and_comes_up_its_far_side(shipped):
             assert at[1] < bar["radius"] - 0.002 and at[2] < -bar["radius"]  # the tip below its top, beyond it
 
 
-def test_reach_takes_legs_whose_heel_and_ball_are_held(tmp_path):
+def test_reach_takes_legs_whose_heel_and_ball_are_held_and_arms_whose_hand_is(tmp_path):
     motion = written(tmp_path, armed_skeleton(), "{bad: {setup: rack, hold: {grip: bar}, reach: [arm]}}")
-    with pytest.raises(ValueError, match="reach takes legs, and arm_r has no heel and ball below it"):
+    with pytest.raises(
+        ValueError, match=r"reach takes legs and arms \(none\), and arm_r has no heel and ball below it"
+    ):
+        anchors.pose_reach(motion, "bad")  # without a shoulder rhythm the skeleton names no upper arm
+    rhythm = {"shoulder_rhythm": {"arm": "arm", "from": 30, "share": 0.36, "limit": 55, "split": {"girdle.upward": 1}}}
+    sk = armed_skeleton(rhythm)
+    poses = (
+        "{good: {setup: rack, hold: {grip: bar}, reach: [arm]}, bad: {setup: rack, hold: {chest: bar}, reach: [arm]}}"
+    )
+    motion = written(tmp_path, sk, poses)
+    assert anchors.pose_reach(motion, "good") == [sk.index("arm_r"), sk.index("arm_l")]
+    with pytest.raises(ValueError, match=r"arm_r reaches, so one anchor of its hand needs a hold, not \[\]"):
         anchors.pose_reach(motion, "bad")
     motion = written(tmp_path, armed_skeleton(), "{bad: {reach: [wing]}}")
     with pytest.raises(ValueError, match="reach names no joint 'wing'"):
@@ -787,6 +798,112 @@ def test_without_reach_the_same_pose_rolls_its_feet(squat):
     m, motion = squat
     q, root = anchors.place_pose(m, motion, "low_stiff")
     assert feet(m, motion, q, root)[1].max() > 0.5  # degrees: 0.7, the turn of the root meets heels and balls
+
+
+# ---- the built model: arms that reach their held hands
+
+ARMS = """
+poses:
+  plank_reach: {base: plank, reach: [upper_arm], upper_arm_r: {flexion: 6}}
+  bar_far: {base: stand, setup: pullup_bar, hold: {palm: bar, heel: floor, ball: floor}, reach: [upper_arm]}
+  legs_far: {base: stand, setup: pullup_bar, hold: {palm: bar, heel: floor, ball: floor}, reach: [thigh]}
+clips:
+  push_reach:
+    keys:
+      - [0.0, push_up_top, {hold: {flat_palm: floor, ball: floor}, reach: [upper_arm]}]
+      - [1.0, push_up_bottom]
+      - [2.0, push_up_top]
+  chin_reach:
+    setup: pullup_bar
+    keys:
+      - [0.0, chin_up_hang, {reach: [upper_arm]}]
+      - [0.6, chin_up_mid, {pass: true}]
+      - [1.2, chin_up_top]
+"""
+
+
+@pytest.fixture(scope="module")
+def armed(tmp_path_factory):
+    from pipeline import model
+
+    m = model.build(lambda *_: None)
+    path = tmp_path_factory.mktemp("arms") / "arms.yaml"
+    path.write_text(ARMS)
+    return m, pose.Motion(
+        m.skeleton, [ROOT / "rig" / "motion", path], body=pose.Body(m), anchors=anchors.load(m.skeleton)
+    )
+
+
+def turned_by(a, b):
+    """Degrees between two rotation matrices."""
+    return float(np.degrees(np.arccos(np.clip((np.trace(a.T @ b) - 1) / 2, -1, 1))))
+
+
+@pickled
+def test_an_arm_that_reaches_lays_its_palm_on_the_floor_and_keeps_its_tilt(armed):
+    m, motion = armed
+    sk, A = m.skeleton, motion.anchors
+    assert anchors.pose_reach(motion, "plank_reach") == [sk.index("upper_arm_r"), sk.index("upper_arm_l")]
+    q, lift = motion.local("plank_reach")
+    fixed = list(anchors.held(anchors.pose_hold(motion, "plank_reach")[1], A).items())
+    turn, root = pose.placement(sk, m.layers, q, lift, fixed)
+    rigid = pose.world_matrices(sk, pose.turned(q, turn), root)
+    placed, at = anchors.place_pose(m, motion, "plank_reach")
+    assert np.array_equal(at, root)  # the arms bend; the root stays where the placement put it
+    world = pose.world_matrices(sk, placed, at)
+    for side in ("_r", "_l"):
+        palm, hand = A["flat_palm" + side], sk.index("hand" + side)
+        assert abs(palm.at(sk, m.layers, rigid)[1]) > 2e-4  # the right arm raised: the figure alone leaves them off
+        assert abs(palm.at(sk, m.layers, world)[1]) < 1e-9
+        assert np.allclose(world[hand, :3, :3].T @ Y, rigid[hand, :3, :3].T @ Y, atol=1e-9)  # as tilted as it was
+
+
+@pickled
+def test_hands_that_reach_stay_where_they_came_down_on_the_floor_with_their_whole_turn(armed):
+    m, motion = armed
+    sk = m.skeleton
+    _, rotations, lift = motion.sample("push_reach")
+    q, root = anchors.place_clip(m, motion, "push_reach", rotations, lift)
+    for side in ("_r", "_l"):
+        palm, hand = motion.anchors["flat_palm" + side], sk.index("hand" + side)
+        first = pose.world_matrices(sk, q[0], root[0])
+        for f in range(len(q)):
+            world = pose.world_matrices(sk, q[f], root[f])
+            assert np.linalg.norm(palm.at(sk, m.layers, world) - palm.at(sk, m.layers, first)) < 1e-6, f
+            assert turned_by(world[hand, :3, :3], first[hand, :3, :3]) < 1e-4, f
+
+
+@pickled
+def test_a_hand_that_reaches_a_bar_stays_where_it_came_down_and_only_rolls_about_the_bar(armed):
+    m, motion = armed
+    sk = m.skeleton
+    _, rotations, lift = motion.sample("chin_reach")
+    q, root = anchors.place_clip(m, motion, "chin_reach", rotations, lift)
+    for side in ("_r", "_l"):
+        palm, hand = motion.anchors["palm" + side], sk.index("hand" + side)
+        first = pose.world_matrices(sk, q[0], root[0])
+        along = first[hand, :3, :3].T @ X  # the bar's axis in the hand at the start
+        rolled = 0.0
+        for f in range(len(q)):
+            world = pose.world_matrices(sk, q[f], root[f])
+            assert np.linalg.norm(palm.at(sk, m.layers, world) - palm.at(sk, m.layers, first)) < 1e-6, f
+            assert np.allclose(world[hand, :3, :3] @ along, X, atol=1e-8), f
+            rolled = max(rolled, turned_by(world[hand, :3, :3], first[hand, :3, :3]))
+        assert rolled > 20  # degrees: from the hang to the top the hand turns about the bar
+
+
+@pickled
+@pytest.mark.parametrize(
+    "name, problem",
+    [
+        ("bar_far", r"pose bar_far: upper_arm_r cannot reach: palm_r ends \d+\.\d mm off its target within the limits"),
+        ("legs_far", r"pose legs_far: thigh_r cannot reach: (heel|ball)_r ends \d+\.\d mm off its target"),
+    ],
+)
+def test_a_limb_that_cannot_reach_says_so_instead_of_bending_anywhere(armed, name, problem):
+    m, motion = armed
+    with pytest.raises(ValueError, match=problem):
+        anchors.place_pose(m, motion, name)
 
 
 # ---- the built model: the stance check on squats

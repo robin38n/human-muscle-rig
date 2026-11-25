@@ -163,8 +163,9 @@ export function reachOf(written: string[] | undefined, rig: Rig): string[] {
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * The legs `reach` names, checked as the pipeline's `_reaching` does: legs whose heel and ball `hold` holds. A pose
- * shown by itself (`held` false) bends only the legs whose feet are held, and needs no hold for the others.
+ * The legs and arms `reach` names, checked as the pipeline's `_reaching` does: legs whose heel and ball `hold` holds,
+ * and arms (by the upper arm, the joint the shoulder rhythm drives) with one held anchor on the hand. A pose shown by
+ * itself (`held` false) bends only the limbs whose places are held, and needs no hold for the others.
  */
 export function reaching(
   rig: Rig,
@@ -174,6 +175,7 @@ export function reaching(
   where: string,
   held = true,
 ): string[] {
+  const arm = meta.drivers?.shoulder_rhythm?.arm;
   const out: string[] = [];
   for (const name of written) {
     const joints = reachOf([name], rig);
@@ -182,9 +184,26 @@ export function reaching(
       const side = joint.slice(-2);
       const below = new Set([rig.index.get(joint)!]);
       for (const j of rig.joints) if (below.has(j.parent)) below.add(j.index); // parents come before their children
+      if (arm && joint === arm + side) {
+        const own = Object.keys(hold ?? {})
+          .filter((anchor) => {
+            const on = meta.anchors[anchor]?.joint;
+            return on !== undefined && below.has(rig.index.get(on)!);
+          })
+          .sort();
+        if (held && own.length !== 1) {
+          throw new Error(
+            `${where}: ${joint} reaches, so one anchor of its hand needs a hold, not [${own.join(", ")}]`,
+          );
+        }
+        out.push(joint);
+        continue;
+      }
       const feet = ["heel", "ball"].map((part) => meta.anchors[`${part}${side}`]?.joint);
       if (feet.some((foot) => foot === undefined || !below.has(rig.index.get(foot)!))) {
-        throw new Error(`${where}: reach takes legs, and ${joint} has no heel and ball below it`);
+        throw new Error(
+          `${where}: reach takes legs and arms (${arm ?? "none"}), and ${joint} has no heel and ball below it`,
+        );
       }
       if (held && (!hold || !(`heel${side}` in hold && `ball${side}` in hold))) {
         throw new Error(`${where}: ${joint} reaches, so heel${side} and ball${side} need a hold`);
