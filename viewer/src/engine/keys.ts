@@ -151,6 +151,29 @@ export function reachOf(written: string[] | undefined, rig: Rig): string[] {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** The legs `reach` names, checked as the pipeline's `_reaching` does: legs whose heel and ball `hold` holds. */
+function reaching(rig: Rig, meta: Meta, written: string[], hold: Hold | undefined, where: string): string[] {
+  const out: string[] = [];
+  for (const name of written) {
+    const joints = reachOf([name], rig);
+    if (!joints.every((joint) => rig.index.has(joint))) throw new Error(`${where}: reach names no joint '${name}'`);
+    for (const joint of joints) {
+      const side = joint.slice(-2);
+      const below = new Set([rig.index.get(joint)!]);
+      for (const j of rig.joints) if (below.has(j.parent)) below.add(j.index); // parents come before their children
+      const feet = ["heel", "ball"].map((part) => meta.anchors[`${part}${side}`]?.joint);
+      if (feet.some((foot) => foot === undefined || !below.has(rig.index.get(foot)!))) {
+        throw new Error(`${where}: reach takes legs, and ${joint} has no heel and ball below it`);
+      }
+      if (!hold || !(`heel${side}` in hold && `ball${side}` in hold)) {
+        throw new Error(`${where}: ${joint} reaches, so heel${side} and ball${side} need a hold`);
+      }
+      out.push(joint);
+    }
+  }
+  return out;
+}
+
 /** The rotations of a pose of a motion file, from its angles: it must need nothing else (no `base`, `chains`). */
 export function solvePose(rig: Rig, motion: MotionFile, name: string): KeyPose {
   const spec = motion.poses?.[name];
@@ -196,7 +219,7 @@ export function playClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
       if (!timeline.length || !same(hold, timeline.at(-1)!.hold)) timeline.push({ time: key.time, hold });
     }
     const legs = key.reach ?? pose.reach;
-    if (legs) now = reachOf(legs, rig);
+    if (legs) now = reaching(rig, meta, legs, timeline.at(-1)?.hold, `${label} at ${key.time} s`);
     if (!reach.length || !same(now, reach.at(-1)!.reach)) reach.push({ time: key.time, reach: now });
   }
   if (timeline.length) {

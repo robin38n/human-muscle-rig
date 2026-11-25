@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { type Skin, Holds } from "./holds";
 import { type KeyPose, playClip, sample, solvePose } from "./keys";
-import type { KeySpec, Meta, MotionFile, Quat, Vec3 } from "./meta";
+import type { HoldSpec, KeySpec, Meta, MotionFile, Quat, Vec3 } from "./meta";
 import { Rig } from "./rig";
 
 // The sampler and the placement of a clip's frames from the examples' keys (dist/human-muscle-rig.motion.json), held
@@ -75,6 +75,33 @@ describe.skipIf(!meta || !examples || !baked || !held || !floor)("the sampler on
     });
     expect(off, name).toBeLessThan(DEGREES);
     expect(away, name).toBeLessThan(METRES);
+  });
+
+  it("refuses legs that reach without their feet held, as the pipeline does", () => {
+    const stand = examples!.poses!.squat_stand;
+    const play = (reach: string[], hold?: HoldSpec) =>
+      playClip(
+        rig,
+        holds,
+        meta!,
+        {
+          poses: { s: { angles: stand.angles, reach, hold } },
+          clips: {
+            c: {
+              keys: [
+                { time: 0, pose: "s" },
+                { time: 1, pose: "s" },
+              ],
+            },
+          },
+        },
+        "c",
+      );
+    const floor: HoldSpec = { heel: { prop: "floor" }, ball: { prop: "floor" } };
+    expect(() => play(["thigh"])).toThrow(/clip c at 0 s: thigh_r reaches, so heel_r and ball_r need a hold/);
+    expect(() => play(["upper_arm"], floor)).toThrow(/reach takes legs, and upper_arm_r has no heel and ball/);
+    expect(() => play(["foo"], floor)).toThrow(/reach names no joint 'foo'/);
+    expect(() => play(["thigh"], floor)).not.toThrow();
   });
 });
 
