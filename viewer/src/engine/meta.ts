@@ -171,6 +171,8 @@ export interface PoseSpec {
   hold?: HoldSpec;
   lift?: number;
   hang?: string[];
+  /** Legs, by thigh (`thigh` for both), that bend to their held feet. */
+  reach?: string[];
 }
 
 /** A key of a clip: time in seconds, pose name and options. */
@@ -178,6 +180,7 @@ export interface KeySpec {
   time: number;
   pose: string;
   hold?: HoldSpec;
+  reach?: string[];
   pass?: boolean;
   hop?: number;
 }
