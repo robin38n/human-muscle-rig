@@ -369,7 +369,7 @@ def held(points, bones, mirror, full=0.002, reach=0.006):
     return hold, W
 
 
-def smooth_together(soft, bones, mirror, rounds, reach=0.006):
+def smooth_together(soft, bones, mirror, rounds, reach=0.006, unheld=()):
     """Even out the weights over the surfaces of all soft structures at once.
 
     soft:  [(V, F, W, limb, joined, paired)] per mesh of the right side or the midline: weights (n, J), the
@@ -382,7 +382,7 @@ def smooth_together(soft, bones, mirror, rounds, reach=0.006):
     evening out every structure by itself gives neighbours different weights where they touch, so that
     one sinks into the other. Bones keep their weights and pull the tissue lying on them. A bone that
     holds its tissue (see `held`) gives it its own weights first, and the more firmly a vertex is held
-    the less it moves.
+    the less it moves; not that of the soft meshes listed in `unheld` (by index).
     Limbs that merely touch stay apart, as in the field. Returns the new weights per soft mesh.
     """
     P, W, owner, limb, joined, movable, source = [], [], [], [], [], [], []
@@ -403,7 +403,7 @@ def smooth_together(soft, bones, mirror, rounds, reach=0.006):
         e = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]) + start
         edges.append(np.unique(np.sort(e, axis=1), axis=0))
         spans.append((start, len(V)))
-        h = hold[first : first + len(V), None]
+        h = hold[first : first + len(V), None] * (k not in unheld)
         weights = (1 - h) * np.asarray(weights, np.float64) + h * on_bone[first : first + len(V)]
         first += len(V)
         start += add(V, weights, k + 1, lim, zone, 1 - h[:, 0], paired, start)
@@ -487,14 +487,14 @@ def along(points, skeleton, joint, start, end):
     return W
 
 
-def outward(W, points, skeleton, joint, start, end):
+def outward(W, points, skeleton, joint, start, end, blend=1.0):
     """Hand weights from a joint's parent side to the joint by a point's distance from the joint.
 
-    t runs from 0 at the structure's point nearest the joint to 1 at its farthest. The joint and everything hanging on
-    it take nothing up to `start` and all from `end`, evenly between; the other joints share the rest as the field gave
-    it. A turn about the joint moves every point square to its distance from the joint, so tissue handed over outward
-    is sheared and keeps its volume. Handed over along the path of a deep bend, as in front of the hip, it is driven
-    into itself.
+    t runs from 0 at the structure's point nearest the joint to 1 at its farthest. By distance, the joint and everything
+    hanging on it take nothing up to `start` and all from `end`, evenly between; their share moves `blend` of the way
+    from the field's to that one, and the other joints share the rest as the field gave it. A turn about the joint moves
+    every point square to its distance from the joint, so tissue handed over outward is sheared and keeps its volume.
+    Handed over along the path of a deep bend, as in front of the hip, it is driven into itself.
     """
     W = np.array(W, dtype=np.float64)
     children = {}
@@ -506,8 +506,9 @@ def outward(W, points, skeleton, joint, start, end):
         queue += children.get(j, [])
     r = np.linalg.norm(np.asarray(points, np.float64) - skeleton.positions[joint], axis=1)
     t = (r - r.min()) / max(r.max() - r.min(), 1e-12)
-    share = np.clip((t - start) / (end - start), 0.0, 1.0)
     below = np.array(below)
+    share = W[:, below].sum(axis=1)
+    share += blend * (np.clip((t - start) / (end - start), 0.0, 1.0) - share)
     rest = np.setdiff1d(np.arange(W.shape[1]), below)
     for columns, own, fallback in ((below, share, joint), (rest, 1 - share, skeleton.parents[joint])):
         part = W[:, columns]

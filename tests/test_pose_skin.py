@@ -344,6 +344,8 @@ def test_outward_hands_a_structure_to_the_joint_by_its_distance_from_it():
     assert np.allclose(handed[1], [0.5, 0.3, 0, 0.2])  # the joint's side keeps its proportions, the trunk the rest
     assert np.allclose(handed[2], [0, 1, 0, 0])  # nothing hung on the joint there: the joint takes it
     assert np.allclose(skin.outward(W[::-1], points[::-1], sk, 1, 0.0, 0.5), handed[::-1])  # by distance, not order
+    half = skin.outward(W, points, sk, 1, 0.0, 0.5, blend=0.5)  # half way from the field's share to that
+    assert np.allclose(half[:, [1, 3]].sum(axis=1), (W[:, [1, 3]].sum(axis=1) + [0, 0.5, 1, 1, 1]) / 2)
 
 
 def test_in_between_joints_take_equal_shares_of_the_rotation(tmp_path):
@@ -395,6 +397,9 @@ def test_smoothing_together_makes_neighbours_agree_and_bones_hold_their_weights(
     (kept,) = skin.smooth_together([(V, F, one, 0, zone, False)], [(on_it, F, bone, False, True)], mirror, 3)
     assert np.allclose(kept[facing], bone)  # a bone that holds its tissue gives it its own weights for good
     assert (kept[~facing, 0] > 0.3).all()  # the far side is only evened out against it
+    holding = [(on_it, F, bone, False, True)]
+    (free,) = skin.smooth_together([(V, F, one, 0, zone, False)], holding, mirror, 3, unheld=[0])
+    assert (free[facing, 1] > 0.1).all() and (free[facing, 1] < 0.99).all()  # unheld: only evened out against it
 
 
 def test_surface_points_leave_no_gap_wider_than_their_spacing():

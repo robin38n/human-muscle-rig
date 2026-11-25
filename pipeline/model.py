@@ -141,7 +141,7 @@ def _assemble(log):
     if unknown := holding - {s.id for s in structures if s.layer == "bones"}:
         raise ValueError(f"binding.hold names no bone: {sorted(unknown)}")
     outward = {  # structures handed to a joint by their distance from it (the meshes are right sides)
-        sid: (skeleton.index(skeleton.joints(spec["joint"])[0]), spec["span"])
+        sid: (skeleton.index(skeleton.joints(spec["joint"])[0]), *spec["span"], spec.get("blend", 1.0))
         for sid, spec in skeleton.config["binding"].get("outward", {}).items()
     }
     if unknown := set(outward) - {s.id for s in structures if s.layer != "bones" and not s.along}:
@@ -159,11 +159,13 @@ def _assemble(log):
             if s.joints:
                 W = skin.restrict(W, allowed(s), V)
             if s.id in outward:
-                W = skin.outward(W, V, skeleton, outward[s.id][0], *outward[s.id][1])
+                W = skin.outward(W, V, skeleton, *outward[s.id])
             staged = skin.ease(skin.twist(W, V, skeleton), skeleton, others)
             soft.append((V, F, staged, limb, field_.joined(V), s.paired))
             keys.append((s.id, key))
-    evened = dict(zip(keys, skin.smooth_together(soft, bones, skeleton.mirror, WEIGHT_SMOOTHING)))
+    # held at its origin while the rest turns outward, a structure handed over by distance tore into spikes there
+    unheld = [k for k, (sid, _) in enumerate(keys) if sid in outward]
+    evened = dict(zip(keys, skin.smooth_together(soft, bones, skeleton.mirror, WEIGHT_SMOOTHING, unheld=unheld)))
 
     model = Model(skeleton)
     buckets = {name: [] for name in LAYER_ORDER}
