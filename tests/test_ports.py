@@ -32,7 +32,7 @@ def rigged():
 def test_the_file_is_small_and_summed_with_the_release():
     meta, _ = shipped()
     assert (DIST / meta["files"]["ports"]).stat().st_size < 1_000_000
-    assert f"  {meta['files']['ports']}\n" in (DIST / "SHA256SUMS").read_text()
+    assert f"  {meta['files']['ports']}\n" in (DIST / f"{build.NAME}.SHA256SUMS").read_text()
 
 
 @built

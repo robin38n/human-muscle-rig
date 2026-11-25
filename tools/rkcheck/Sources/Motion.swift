@@ -91,6 +91,7 @@ struct BakedClip: Codable {           // as `clips` of the metadata, with its fr
     var frames: Int
     var loop: Bool
     var usdFile: String
+    var dataFile: String
     var setup: String?
     var holds: [TimedHold]?
     var rotations: [String: [[Float]]]  // by joint, x, y, z, w of each frame; a joint not listed stays at rest
@@ -282,7 +283,7 @@ extension Checker {
     private func differences(_ clip: BakedClip, _ shipped: Metadata.Clip, joints: Set<String>) -> [String] {
         var out: [String] = []
         if abs(clip.duration - shipped.duration) > 1e-6 || clip.fps != shipped.fps || clip.frames != shipped.frames
-            || clip.loop != shipped.loop || clip.usdFile != shipped.usdFile || clip.setup != shipped.setup {
+            || clip.loop != shipped.loop || clip.usdFile != shipped.usdFile || clip.dataFile != shipped.dataFile || clip.setup != shipped.setup {
             out.append("not the metadata's clip")
         }
         if clip.frames != Int((clip.duration * Double(clip.fps)).rounded()) + 1 { out.append("\(clip.frames) frames for \(clip.duration) s") }

@@ -55,9 +55,10 @@ Viewer work: `pnpm check` (formatting, types), `pnpm test` (unit tests), `pnpm v
 |---|---|
 | `dist/human-muscle-rig.glb`, `.meshopt.glb`, `.usdz`, `.json` | the full model and the metadata of both |
 | `dist/human-muscle-rig.lite.glb`, `.lite.meshopt.glb`, `.lite.usdz` | the lighter model |
-| `dist/clips/*.usdz` | one small USDZ per clip, for either model |
+| `dist/human-muscle-rig.clip.*.usdz`, `.json.deflate` | per clip a small USDZ and its frames as compact data (raw DEFLATE of JSON), for either model |
 | `dist/human-muscle-rig.motion.json` | the example poses and clips as motion data |
-| `dist/setups/*.glb`, `*.usdz` | the equipment of each setup (props as static meshes in the figure's world) |
+| `dist/human-muscle-rig.setup.*.glb`, `.usdz` | the equipment of each setup (props as static meshes in the figure's world) |
+| `dist/human-muscle-rig.palette.png`, `.NOTICE.md`, `.SHA256SUMS` | the default palette, the attribution to show, the checksums of the others; every file of `dist/` is named after the model, so that a flat app bundle holds them |
 | `build/renders/contact/` | every test shot rendered by three.js and RealityKit side by side, and by Blender after a `--blender` run |
 | `build/verify/report.json` | results of all checks |
 

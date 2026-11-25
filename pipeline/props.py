@@ -1,8 +1,8 @@
 """Equipment: named setups of simple props in the world the figure stands in.
 
 A prop is a box, or a cylinder along one of the model axes. Positions are in metres, y up, the floor at
-y = 0. The figure's GLB and USDZ do not hold them: each setup is a small file of its own (dist/setups/), and the
-metadata lists the props and names the files.
+y = 0. The figure's GLB and USDZ do not hold them: each setup is a small file of its own
+(dist/human-muscle-rig.setup.<setup>.glb and .usdz), and the metadata lists the props and names the files.
 """
 
 from dataclasses import dataclass
@@ -12,7 +12,7 @@ import numpy as np
 import yaml
 
 from . import meshops
-from .paths import RIG
+from .paths import NAME, RIG
 
 FLOOR = "floor"  # held like a prop and there in every setup: the plane y = 0
 AXES = "xyz"
@@ -162,7 +162,7 @@ def _cylinder(radius, length, segments):
 
 def files(setup):
     """Paths in dist/ of the files of a setup."""
-    return {"glb": f"setups/{setup}.glb", "usdz": f"setups/{setup}.usdz"}
+    return {"glb": f"{NAME}.setup.{setup}.glb", "usdz": f"{NAME}.setup.{setup}.usdz"}
 
 
 def color():

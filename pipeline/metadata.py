@@ -35,6 +35,12 @@ def lite_files(name):
     return {"glb": f"{name}.lite.glb", "glbMeshopt": f"{name}.lite.meshopt.glb", "usdz": f"{name}.lite.usdz"}
 
 
+def clip_files(name, clip):
+    """A clip's USDZ and its compact file (compact.py), in a flat folder: `clip` in the name keeps a clip from meeting
+    another file of the release."""
+    return {"usdz": f"{name}.clip.{clip}.usdz", "data": f"{name}.clip.{clip}.json.deflate"}
+
+
 def _lite_variant(info, lite):
     return {
         "files": lite_files(info["name"]),
@@ -244,7 +250,8 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
                 "loop": bool(clip["loop"]),
                 "usdStart": round(start / export_usd.FPS, 6),
                 "usdEnd": round((start + len(clip["times"]) - 1) / export_usd.FPS, 6),
-                "usdFile": f"clips/{clip['name']}.usdz",
+                "usdFile": clip_files(info["name"], clip["name"])["usdz"],
+                "dataFile": clip_files(info["name"], clip["name"])["data"],
                 **({"setup": clip["setup"]} if clip.get("setup") else {}),
                 **({"holds": clip["holds"]} if clip.get("holds") else {}),
                 **({"use": clip_use[clip["name"]]} if clip["name"] in clip_use else {}),

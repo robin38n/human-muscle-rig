@@ -14,15 +14,17 @@ The poses and clips in the files are examples of what the rig can do. An app mak
 | `human-muscle-rig.meshopt.glb` | Same model, quantised and meshopt-compressed (needs `EXT_meshopt_compression` and `KHR_mesh_quantization`). Web and Android. |
 | `human-muscle-rig.usdz` | RealityKit and AR Quick Look. All clips on one timeline. |
 | `human-muscle-rig.lite.glb`, `.lite.meshopt.glb`, `.lite.usdz` | The lighter model in the same three formats: one closed surface in one part, normal view only. See The lighter model and patches. |
-| `clips/<clip>.usdz` | One example clip each (skeleton, animation, one invisible triangle). Play it on the main figure, full or lighter. |
-| `setups/<setup>.glb`, `.usdz` | The props of one setup (equipment) as static meshes in the figure's world. See Equipment. |
+| `human-muscle-rig.clip.<clip>.usdz` | One example clip each (skeleton, animation, one invisible triangle). Play it on the main figure, full or lighter. |
+| `human-muscle-rig.clip.<clip>.json.deflate` | The same clip as data: every frame's joint rotations and the root translation, compact (about 4.5 kB per second of motion). See Compact clip files. |
+| `human-muscle-rig.setup.<setup>.glb`, `.usdz` | The props of one setup (equipment) as static meshes in the figure's world. See Equipment. |
 | `human-muscle-rig.json` | Structures, groups, joints, clips and poses (with the muscles the examples use), equipment, palette layout, the lighter model's variant and the patches. One file for both models. |
 | `human-muscle-rig.motion.json` | The example poses and clips as data: named angles, holds and keys, each a template for your own. See Motion files. |
 | `human-muscle-rig.ports.json` | Reference data for a port of the pose rules to another language: poses and clips that use every rule, and the pipeline's result of each step. See Testing a port. |
-| `palette.png` | The default palette, for reference. Serves both models. |
-| `NOTICE.md` | Attribution you must show. |
+| `human-muscle-rig.palette.png` | The default palette, for reference. Serves both models. |
+| `human-muscle-rig.NOTICE.md` | Attribution you must show. |
+| `human-muscle-rig.SHA256SUMS` | The SHA-256 of every other file. |
 
-Paths in the metadata are relative to it. In Xcode, add the files to the app target as a folder reference, so that `clips/` and `setups/` keep those paths: a group copies every file to the top of the app bundle.
+The release is one flat folder, and every file in it is named after the model (`<clip>` and `<setup>` are the names in the metadata; `clip` and `setup` in a name keep a clip called `lite` from meeting the lighter model). So an app can add the files to its target as a group, which copies every file to the top of the app bundle, with no name meeting a name of the app's own and each file saying whose it is. Paths in the metadata are relative to it and are plain file names: take them from `files`, `clips[].usdFile`, `clips[].dataFile` and `setups.<setup>.files`, never build them.
 
 Metres, +Y up, +Z is the figure's front, +X its left. The rest pose is the anatomical position (upright, palms forward); joint rest rotations are the identity, so joint axes are the model axes. For a natural stance show the pose `stand`: arms hanging, palms to the body.
 
@@ -155,7 +157,7 @@ The example clips are listed in `clips[]`. Every clip keys every joint, so playi
 **RealityKit, per-clip files (verified):**
 
 ```swift
-let carrier = try await Entity(contentsOf: clipURL)            // clips/crunch.usdz
+let carrier = try await Entity(contentsOf: clipURL)            // human-muscle-rig.clip.crunch.usdz
 let source = carrier.findEntity(named: "Rig")!
 let clip = source.availableAnimations.first { $0.definition is SampledAnimation<JointTransforms> }!
 rig.playAnimation(clip.repeat(), transitionDuration: 0.3)
@@ -175,6 +177,48 @@ Two things to know, both found by the checker:
 
 - Play animations on the `Rig` entity. The "global scene animation" that the file's root entity exposes did not move the joints in the offscreen renderer.
 - After `stop()`, the pose is released only on the next update; set a rest pose after that, not before.
+
+### Compact clip files
+
+A clip as USDZ plays by itself, but an app that stops it, scrubs it or runs it at another speed sets the time itself, and a clip as data does that without RealityKit's clock. Each example clip ships as `dataFile` (`human-muscle-rig.clip.<clip>.json.deflate`): JSON in the form of `BakedClip` (Motion files; the same fields as the clip in `clips` of the metadata, with `rotations` per joint that leaves the rest pose, a quaternion for each frame, and `rootTranslation` for each frame), quaternions to 5 decimals and translations to 0.1 mm, compressed with raw DEFLATE (RFC 1951, no header, no checksum). That is what `NSData.decompressed(using: .zlib)` and `COMPRESSION_ZLIB` read; in Python `zlib.decompress(data, -15)`. It holds the baked frames within 0.01° and 0.1 mm (a test), and is about 1/12 of the USDZ and of `baked.json` (the examples: 21.8 s of seven clips, 99 kB; as USDZ 1.18 MB, as `baked.json` 1.15 MB). `pipeline motion` writes the same file beside the USDZ of each clip of your own.
+
+```swift
+/// A compact clip file (`dataFile` of a clip): raw DEFLATE (RFC 1951) of JSON in the form of `BakedClip`.
+func loadClip(at url: URL) throws -> BakedClip {
+    let json = try (Data(contentsOf: url) as NSData).decompressed(using: .zlib) as Data
+    return try JSONDecoder().decode(BakedClip.self, from: json)
+}
+
+/// The joint transforms of a baked clip at `time` seconds, between two frames by slerp.
+func jointTransforms(of clip: BakedClip, at time: Double, joints: [String], rest: [Transform]) -> [Transform] {
+    let position = min(max(time, 0), clip.duration) * Double(clip.fps)
+    let frame = min(Int(position), clip.frames - 1), next = min(frame + 1, clip.frames - 1)
+    let t = Float(position - Double(frame))
+    var transforms = rest
+    for (i, joint) in joints.enumerated() {
+        guard let q = clip.rotations[joint] else { continue }
+        let a = simd_quatf(ix: q[frame][0], iy: q[frame][1], iz: q[frame][2], r: q[frame][3])
+        let b = simd_quatf(ix: q[next][0], iy: q[next][1], iz: q[next][2], r: q[next][3])
+        transforms[i].rotation = simd_slerp(a, b, t)
+    }
+    let from = SIMD3<Float>(clip.rootTranslation[frame]), to = SIMD3<Float>(clip.rootTranslation[next])
+    transforms[0].translation += from + (to - from) * t
+    return transforms
+}
+```
+
+Playing it, with `meta` the metadata decoded by your own types, `info` the clip's entry in its `clips`, `folder` the folder that holds the release, `rig` the figure's `ModelEntity` and `clock` the time the app has reached in seconds (it sets the clock to play, to stop or to scrub, and wraps it by `clip.duration` for a loop):
+
+```swift
+let restTransforms = rig.jointTransforms                          // before anything played
+let joints = meta.joints.map(\.name)                              // in the order of rig.jointNames
+let clip = try loadClip(at: folder.appending(path: info.dataFile))
+
+// on every update, with the clock the app keeps: it sets it to play, pause or scrub (wrap it by clip.duration for a loop)
+rig.jointTransforms = jointTransforms(of: clip, at: clock, joints: joints, rest: restTransforms)
+```
+
+The RealityKit check compiles this code and runs it on every build: each compact file decodes, and set on the figure at every frame of its clip and half way between two it gives what the clip's USDZ animation shows there, and the pipeline's reference samples.
 
 ## Your own poses and clips
 
@@ -367,6 +411,7 @@ struct BakedClip: Codable {           // as `clips` of the metadata, with its fr
     var frames: Int
     var loop: Bool
     var usdFile: String
+    var dataFile: String
     var setup: String?
     var holds: [TimedHold]?
     var rotations: [String: [[Float]]]  // by joint, x, y, z, w of each frame; a joint not listed stays at rest
@@ -418,7 +463,7 @@ let frame = min(Int((elapsed * Double(clip.fps)).rounded()), clip.frames - 1)
 rig.jointTransforms = jointTransforms(of: clip, frame: frame, joints: joints, rest: restTransforms)
 ```
 
-A clip of the metadata plays from its USDZ as well (Animation); the baked frames are for clips of your own, which have no USDZ in the app, or for an app that sets every frame itself. Turning the named angles of a motion file into joint rotations in Swift is the app's to write: the rules are those of Your own poses and clips and of Equipment, with `Rig.solve`, `Holds` and `Motion.sample` (`pipeline/pose.py`; `sample` and `playClip` in `viewer/src/engine/keys.ts` in the reference runtime) as the references. A port tests itself against `human-muscle-rig.ports.json` step by step, as `viewer/src/engine/port.test.ts` tests the reference runtime (Testing a port), and as `viewer/src/engine/motion.test.ts` and `keys.test.ts` do with the examples: every pose gives the metadata's `rotations` and `rootTranslation`, and the keys of every clip its baked frames, each frame of them sampled and placed.
+A clip of the metadata plays from its USDZ as well (Animation) and ships its frames as a compact file (Compact clip files); the baked frames are for clips of your own, which have no USDZ in the app, or for an app that sets every frame itself. Turning the named angles of a motion file into joint rotations in Swift is the app's to write: the rules are those of Your own poses and clips and of Equipment, with `Rig.solve`, `Holds` and `Motion.sample` (`pipeline/pose.py`; `sample` and `playClip` in `viewer/src/engine/keys.ts` in the reference runtime) as the references. A port tests itself against `human-muscle-rig.ports.json` step by step, as `viewer/src/engine/port.test.ts` tests the reference runtime (Testing a port), and as `viewer/src/engine/motion.test.ts` and `keys.test.ts` do with the examples: every pose gives the metadata's `rotations` and `rootTranslation`, and the keys of every clip its baked frames, each frame of them sampled and placed.
 
 **From the viewer.** The viewer (`pnpm viewer` in a clone) poses the figure by hand. Its Joints tab sets the named angles within their limits, chooses what each anchor is held on (the floor, a pin where the anchor is, a prop of the setup on stage) and which legs bend to their held feet (`reach`), and places the figure by them as the pipeline places a frame, the feet of a leg that reaches pinned where they stand. "Save file" in its Poses tab writes the pose into a motion file in the public form, into the file opened there if there is one: every joint by its own name to 0.01°, with its `setup`, `hold` and `reach`. "Open file" shows the poses and clips of a motion file beside the examples, placed and played by the reference runtime (`viewer/src/engine/motionfile.ts`). There `base` builds on the examples as they ship, every joint by its own name, so a twin or chain written over a joint the example sets adds to it: name the joint itself (`shin_r`) to replace it. `pipeline motion` builds on `rig/motion/` as written, where some examples set twins. `hang` is the pipeline's; the viewer shows such a limb by the angles written. A saved file is one `pipeline motion` takes as it is, to bake and check.
 
@@ -435,7 +480,7 @@ reads the files on top of the examples as `rig/motion/` writes them, so a pose m
 |---|---|
 | `baked.json` | your poses in the form of the metadata's `poses`; your clips in the form of its `clips` with their frames, `rotations` per joint (a quaternion for each frame) and `rootTranslation` per frame; the setups they use. For an app without a solver (`BakedFile` in Swift). |
 | `motion.json` | your poses and clips resolved as the examples are |
-| `clips/<clip>.usdz` | each clip as one file, as in `clips/` of the release |
+| `human-muscle-rig.clip.<clip>.usdz`, `.json.deflate` | each clip as a USDZ and as a compact file, as in the release |
 | `renders/` | with `--blender`: each pose, and each clip at its `checkAt` times or else at its keys, on both models |
 | `report.json` | the checks |
 
@@ -447,7 +492,7 @@ A clip or a pose can be performed on equipment, or held on the floor by more tha
 
 ```json
 "setups": {"pullup_bar": {
-  "files": {"glb": "setups/pullup_bar.glb", "usdz": "setups/pullup_bar.usdz"},
+  "files": {"glb": "human-muscle-rig.setup.pullup_bar.glb", "usdz": "human-muscle-rig.setup.pullup_bar.usdz"},
   "props": [
     {"id": "bar", "kind": "cylinder", "at": [0.0, 2.3, 0.0], "axis": "x", "radius": 0.014, "length": 1.2},
     {"id": "post_r", "kind": "box", "at": [-0.64, 1.17, 0.0], "size": [0.08, 2.34, 0.08]},
@@ -626,7 +671,7 @@ The intensity of a stretch is how far it lies beyond the threshold: (ratio − `
 
 A second model beside the full one, for devices that draw the full one slowly: the outer surface of the body as one closed surface in one part (a fraction of the full model's triangles, one draw call), each face carrying the cell of the structure beneath it, so highlighting works as before. Skeleton, joints, rest pose, clips, poses, groups, setups, palette layout and cells are the full model's, so skinning, posing, holds, roles and the stretch run unchanged on either. A spot that a pose opens shows the structure in front of it, never a plain core colour or a hole.
 
-**Files and metadata.** `human-muscle-rig.lite.glb`, `.lite.meshopt.glb` and `.lite.usdz` sit beside the full files and embed the same clips. `clips/<clip>.usdz` (skeleton only), `palette.png`, `setups/` and `NOTICE.md` serve both models. In `human-muscle-rig.json`, top-level `files` and `layers` stay the full model's; `variants.lite` describes the other:
+**Files and metadata.** `human-muscle-rig.lite.glb`, `.lite.meshopt.glb` and `.lite.usdz` sit beside the full files and embed the same clips. The clip files (skeleton only, and the compact files), the palette image, the setup files and the notice serve both models. In `human-muscle-rig.json`, top-level `files` and `layers` stay the full model's; `variants.lite` describes the other:
 
 ```json
 "variants": {"lite": {
@@ -674,8 +719,8 @@ From the Filament documentation, not yet run: `gltfio` loads both GLB files (mes
 
 ## Attribution
 
-Show the credit from `NOTICE.md` where your app lists its licences. The same text is in `asset.extras.attribution` of the GLB and in the USD layer metadata.
+Show the credit from `human-muscle-rig.NOTICE.md` (`files.notice`) where your app lists its licences. The same text is in `asset.extras.attribution` of the GLB and in the USD layer metadata.
 
 ## Versions
 
-The release version follows SemVer on this contract. Major: a structure ID, joint name, the rest pose or the palette layout changed. Minor: structures, joints, clips, poses, equipment, files or metadata fields were added. The lighter model, `variants`, `patches`, the hands and feet and the motion file (`files.motion`) came this way, and apps that highlight adopt the patch rule with that release (The lighter model and patches). While the version is below 1.0 a breaking change goes into the minor: 0.2.0 replaced the finger joints `fingers_01_r` and the rest by one joint per finger bone (76 joints), and patch cells take faces from their covering structures. Patch: mesh, weights or shading improved. Palette cells are never renumbered. Pin a version and check the files against `SHA256SUMS`.
+The release version follows SemVer on this contract. Major: a structure ID, joint name, the rest pose or the palette layout changed. Minor: structures, joints, clips, poses, equipment, files or metadata fields were added. The lighter model, `variants`, `patches`, the hands and feet and the motion file (`files.motion`) came this way, and apps that highlight adopt the patch rule with that release (The lighter model and patches). While the version is below 1.0 a breaking change goes into the minor: 0.2.0 replaced the finger joints `fingers_01_r` and the rest by one joint per finger bone (76 joints), and patch cells take faces from their covering structures. The release after 0.2.0-alpha.1 renamed its files so that they sit in one flat folder without meeting an app's own: `clips/<clip>.usdz` is `human-muscle-rig.clip.<clip>.usdz`, `setups/<setup>.glb` and `.usdz` are `human-muscle-rig.setup.<setup>.glb` and `.usdz`, `palette.png` is `human-muscle-rig.palette.png`, `NOTICE.md` is `human-muscle-rig.NOTICE.md` and `SHA256SUMS` is `human-muscle-rig.SHA256SUMS`; the metadata gives every path (`files`, `usdFile`, `setups.<setup>.files`), so an app that reads them from it needs no change. Each clip also names a compact `dataFile`. Patch: mesh, weights or shading improved. Palette cells are never renumbered. Pin a version and check the files against `human-muscle-rig.SHA256SUMS`.

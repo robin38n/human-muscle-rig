@@ -54,6 +54,7 @@ struct Metadata: Decodable {
         let loop: Bool
         let usdStart, usdEnd: Double
         let usdFile: String
+        let dataFile: String
         let setup: String?
         let holds: [TimedHold]?
     }

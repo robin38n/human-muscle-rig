@@ -46,7 +46,8 @@ def baked_clip(skeleton, clip):
         "fps": pose.FPS,
         "frames": len(clip["times"]),
         "loop": bool(clip["loop"]),
-        "usdFile": build.clip_file(clip["name"]),
+        "usdFile": metadata.clip_files(build.NAME, clip["name"])["usdz"],
+        "dataFile": metadata.clip_files(build.NAME, clip["name"])["data"],
         **({"setup": clip["setup"]} if clip["setup"] else {}),
         **({"holds": clip["holds"]} if clip["holds"] else {}),
         "rotations": {skeleton.names[j]: np.round(q[:, j], 6).tolist() for j in moving},
@@ -163,7 +164,7 @@ def run(path, out=None, blender=False, log=print):
     out.mkdir(parents=True, exist_ok=True)
     (out / "baked.json").write_text(examples.dumps(result), encoding="utf-8")
     (out / "motion.json").write_text(examples.dumps(resolved), encoding="utf-8")
-    for old in (out / "clips").glob("*.usdz"):
+    for old in out.glob(f"{build.NAME}.clip.*"):
         old.unlink()
     if release.clips:
         build.write_clip_files(rigged, release.clips, build.info(), out)

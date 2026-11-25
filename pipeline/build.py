@@ -10,6 +10,7 @@ import numpy as np
 
 from . import (
     anchors,
+    compact,
     examples,
     export_glb,
     export_usd,
@@ -23,9 +24,8 @@ from . import (
     props,
     stretch,
 )
-from .paths import DIST, RIG, ROOT
+from .paths import DIST, NAME, RIG, ROOT
 
-NAME = "human-muscle-rig"
 COPYRIGHT = "© 2026 Robin Neubauer"
 ATTRIBUTION = (
     "human-muscle-rig © 2026 Robin Neubauer, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). "
@@ -45,8 +45,8 @@ def info():
             "glb": f"{NAME}.glb",
             "glbMeshopt": f"{NAME}.meshopt.glb",
             "usdz": f"{NAME}.usdz",
-            "palette": "palette.png",
-            "notice": "NOTICE.md",
+            "palette": f"{NAME}.palette.png",
+            "notice": f"{NAME}.NOTICE.md",
             "motion": f"{NAME}.motion.json",
             "ports": f"{NAME}.ports.json",
         },
@@ -85,12 +85,15 @@ def compress(source, target):
 
 
 def write_clip_files(m, clips, meta, out=DIST):
-    """One small USDZ per clip in `out`/clips/: the skeleton, the clip from time 0 and a single triangle.
+    """Two small files per clip in `out`: a USDZ with the skeleton, the clip from time 0 and a single triangle, and
+    the compact file with its frames (compact.py).
 
-    RealityKit plays the animation of such a file on the main figure (the skeletons are identical),
+    RealityKit plays the animation of such a USDZ on the main figure (the skeletons are identical),
     so an app can ship or download clips separately. The triangle only exists because RealityKit
-    needs a mesh to bind the skeleton to.
+    needs a mesh to bind the skeleton to. The compact file is for an app that sets every frame itself.
     """
+    from . import bake  # it imports this module
+
     first = next(iter(m.layers.values()))
     stub = model.Layer(
         first.name,
@@ -104,24 +107,21 @@ def write_clip_files(m, clips, meta, out=DIST):
         first.occlusion[:3],
     )
     carrier = model.Model(m.skeleton, {first.name: stub}, [])
-    (out / "clips").mkdir(parents=True, exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     for clip in clips:
-        export_usd.write(str(out / clip_file(clip["name"])), carrier, [clip], meta, rest_frame=False)
+        files = metadata.clip_files(meta["name"], clip["name"])
+        export_usd.write(str(out / files["usdz"]), carrier, [clip], meta, rest_frame=False)
+        (out / files["data"]).write_bytes(compact.pack(bake.baked_clip(m.skeleton, clip)))
 
 
 def write_setup_files(motion, meta):
     """A GLB and a USDZ of the props of every setup: static meshes in the figure's world, in the prop colour."""
-    (DIST / "setups").mkdir(exist_ok=True)
     color = props.color()
     for name, setup in motion.setups.items():
         meshes = props.static_meshes(setup)
         files = props.files(name)
         export_glb.write_static(DIST / files["glb"], name, meshes, color, meta)
         export_usd.write_static(str(DIST / files["usdz"]), name, meshes, color, meta)
-
-
-def clip_file(name):
-    return f"clips/{name}.usdz"
 
 
 @dataclass
@@ -136,6 +136,12 @@ class Release:
 
     def model(self, variant):
         return self.full if variant == "full" else self.lite
+
+
+def clear(folder):
+    """An empty folder: files of earlier builds under other names do not stay among the release's."""
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
 
 
 def models(log=print):
@@ -165,7 +171,7 @@ def run(log=print):
     motion = pose.Motion.of(m)
     meta = info()
     lighter = metadata.lite_files(NAME)
-    DIST.mkdir(exist_ok=True)
+    clear(DIST)
     glb_bytes = export_glb.write(DIST / meta["files"]["glb"], release.full, clips, meta)
     usdz_bytes, starts = export_usd.write(str(DIST / meta["files"]["usdz"]), release.full, clips, meta)
     compress(DIST / meta["files"]["glb"], DIST / meta["files"]["glbMeshopt"])
@@ -181,10 +187,10 @@ def run(log=print):
     pose.load(RIG / "motion", strict=True)  # the repo's own motion files are in the public format too
     examples.write(DIST / meta["files"]["motion"], motion)
     ports.write(DIST / meta["files"]["ports"], m, motion)
-    shutil.copy(ROOT / "NOTICE.md", DIST / "NOTICE.md")
-    names = sorted(str(p.relative_to(DIST)) for p in DIST.rglob("*") if p.is_file() and p.name != "SHA256SUMS")
+    shutil.copy(ROOT / "NOTICE.md", DIST / meta["files"]["notice"])
+    names = sorted(str(p.relative_to(DIST)) for p in DIST.rglob("*") if p.is_file() and p.name != f"{NAME}.SHA256SUMS")
     sums = [f"{hashlib.sha256((DIST / n).read_bytes()).hexdigest()}  {n}" for n in names]
-    (DIST / "SHA256SUMS").write_text("\n".join(sums) + "\n")
+    (DIST / f"{NAME}.SHA256SUMS").write_text("\n".join(sums) + "\n")
     log(f"{m.triangles} triangles, {len(m.skeleton.names)} joints, {len(m.instances)} structures, {len(clips)} clips")
     small = (DIST / meta["files"]["glbMeshopt"]).stat().st_size
     log(f"glb {glb_bytes / 1e6:.2f} MB, meshopt glb {small / 1e6:.2f} MB, usdz {usdz_bytes / 1e6:.2f} MB")

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const meta = JSON.parse(readFileSync(join(root, "dist", "human-muscle-rig.json"), "utf8"));
-const files = ["human-muscle-rig.glb", "human-muscle-rig.meshopt.glb", "human-muscle-rig.json", "NOTICE.md"];
+const files = ["human-muscle-rig.glb", "human-muscle-rig.meshopt.glb", "human-muscle-rig.json", meta.files.notice];
 // the lighter model, when the metadata has one (its USDZ is not for the web)
 const lite = meta.variants?.lite?.files;
 if (lite) files.push(lite.glb, lite.glbMeshopt);
@@ -22,7 +22,7 @@ for (const f of files) {
   }
   cpSync(from, join(target, f));
 }
-// the equipment: one GLB per setup, at the paths the metadata gives
+// the equipment: one GLB per setup, at the names the metadata gives
 for (const { files: setup } of Object.values(meta.setups)) {
   mkdirSync(dirname(join(target, setup.glb)), { recursive: true });
   cpSync(join(root, "dist", setup.glb), join(target, setup.glb));
