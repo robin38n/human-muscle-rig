@@ -25,7 +25,7 @@
     (anchor.endsWith("_r") ? ` (${t(lang, "right")})` : anchor.endsWith("_l") ? ` (${t(lang, "left")})` : "");
 </script>
 
-<div class="holds">
+<div class="anchors">
   <span></span>
   <span class="col">{t(lang, "right")}</span>
   <span class="col">{t(lang, "left")}</span>
@@ -33,7 +33,7 @@
     <span class="name">{anchorName(lang, row.name)}</span>
     {#each row.anchors as anchor (anchor)}
       {@const on = viewer.heldOn(anchor)}
-      <label class="pick" class:on={on !== null} class:both={row.anchors.length === 1}>
+      <label class="select" class:on={on !== null} class:both={row.anchors.length === 1}>
         <select
           aria-label={t(lang, "heldOn", { anchor: sideName(anchor, row.name) })}
           title={t(lang, "heldOn", { anchor: sideName(anchor, row.name) })}

@@ -1478,7 +1478,7 @@ section:not(.loose) > .group {
   gap: 12px;
   color: var(--ink-2);
 }
-.setting-row .pick {
+.setting-row .select {
   width: 140px;
 }
 .maker .hint {
@@ -1607,24 +1607,24 @@ section:not(.loose) > .group {
   font-size: 12px;
   font-weight: 400;
 }
-.holds {
+.anchors {
   display: grid;
   grid-template-columns: 1fr 92px 92px;
   align-items: center;
   gap: 4px 6px;
   margin: 4px 0 10px;
 }
-.holds .col {
+.anchors .col {
   color: var(--ink-3);
   font-size: 11px;
   font-weight: 600;
 }
-.holds .name {
+.anchors .name {
   min-width: 0;
   color: var(--ink-2);
 }
 /* a choice of many: the native list, shown in the look of the panel; held is ink, as what is chosen */
-.pick {
+.select {
   position: relative;
   display: flex;
   align-items: center;
@@ -1637,35 +1637,35 @@ section:not(.loose) > .group {
   font-size: 12px;
   cursor: pointer;
 }
-.pick:hover {
+.select:hover {
   background: var(--fill-hover);
   color: var(--ink);
 }
-.pick.on {
+.select.on {
   background: var(--ink);
   color: var(--on-ink);
 }
-.pick.both {
+.select.both {
   grid-column: 2 / 4;
 }
-.pick select {
+.select select {
   position: absolute;
   inset: 0;
   width: 100%;
   opacity: 0;
   cursor: pointer;
 }
-.pick:has(select:focus-visible) {
+.select:has(select:focus-visible) {
   outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
-.pick .shown {
+.select .shown {
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.holds .side:disabled {
+.anchors .side:disabled {
   opacity: 0.45;
 }
 textarea.code {

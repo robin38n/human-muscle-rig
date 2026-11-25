@@ -192,7 +192,7 @@
   </label>
   <div class="setting-row">
     <span>{t(lang, "equipment")}</span>
-    <label class="pick" class:on={!!making.clip.setup}>
+    <label class="select" class:on={!!making.clip.setup}>
       <select
         aria-label={t(lang, "equipment")}
         value={making.clip.setup ?? ""}
