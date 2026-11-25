@@ -86,6 +86,15 @@ clips:
       rectus_abdominis:
       external_oblique: 0.33        # P8: 31-35
       erector_spinae: 0.4           # P8: 39-41
+  squat: &squat                     # bodyweight, the arms held level in front; gluteus maximus works more the deeper
+    confidence: high for the quadriceps and gluteus maximus; medium for the assisting ones; low to medium for adductor
+      magnus and the trunk; low for the arms (joint actions)
+    sources: [P22, P24, P26, P32, D1, D2]
+    drives: [quads, gluteus_maximus, adductor_magnus]
+    assists: [hamstrings, soleus, gastrocnemius_medial, gastrocnemius_lateral, adductor_longus, adductor_brevis,
+              gluteus_medius]
+    holds: [erector_spinae, deep_spinal_muscles, rectus_abdominis, transversus_abdominis, tibialis_anterior,
+            deltoid_anterior, serratus_anterior, trapezius_upper]
   crunch: &crunch
     confidence: high for rectus abdominis and the obliques; medium to low for the rest
     sources: [P16, P18, D1, D2]
@@ -109,6 +118,7 @@ clips:
 
 poses:
   crunch_top: *crunch
+  squat_bottom: *squat              # the bottom held
   chin_up_hang:                     # a dead hang: the shoulder girdle passive, the grip carries the body
     confidence: low to medium (joint actions; no EMG of a hang)
     sources: [P29]
