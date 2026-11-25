@@ -7,7 +7,8 @@ import time
 
 def main():
     parser = argparse.ArgumentParser(prog="pipeline")
-    parser.add_argument("stage", choices=["fetch", "geometry", "preview", "render", "build", "verify", "all", "motion"])
+    stages = ["fetch", "geometry", "preview", "render", "build", "verify", "all", "motion", "space"]
+    parser.add_argument("stage", choices=stages)
     parser.add_argument("path", nargs="?", help="motion: a pose and clip file (JSON or YAML) or a folder of them")
     parser.add_argument("--out", help="motion: folder for what it writes (default build/motion/<name of the path>)")
     parser.add_argument(
@@ -17,10 +18,13 @@ def main():
     parser.add_argument("--keep-geometry", action="store_true", help="all: reuse the geometry in build/")
     parser.add_argument("--fresh", action="store_true", help="ignore results in build/ kept for unchanged inputs")
     parser.add_argument("--jobs", type=int, help="worker processes (default: PIPELINE_JOBS, or half the cores)")
+    parser.add_argument("--limb", action="append", choices=["arm", "leg", "trunk"], help="space: a limb (default all)")
+    parser.add_argument("--level", choices=["easy", "limit"], help="space: one level of the limits (default both)")
+    parser.add_argument("--samples", type=int, help="space: random poses inside each limb's box (default 256)")
     parser.add_argument(
         "--blender",
         action="store_true",
-        help="all, verify: also run the Blender checks (reference renders, glTF import); motion: render",
+        help="all, verify: also run the Blender checks (reference renders, glTF import); motion, space: render",
     )
     args = parser.parse_args()
     if (args.stage == "motion") != (args.path is not None):
@@ -31,6 +35,15 @@ def main():
         from . import cache
 
         cache.enabled = False
+    if args.stage == "space":  # reads the built models and writes only build/space/: it takes no turn in the lock
+        from . import space
+
+        start = time.time()
+        levels = [args.level] if args.level else space.LEVELS
+        samples = space.SAMPLES if args.samples is None else args.samples
+        space.run(args.limb or list(space.LIMBS), levels, samples, blender=args.blender)
+        print(f"space done in {time.time() - start:.1f}s")
+        return
     from . import parallel
     from .paths import CACHE, ROOT
 

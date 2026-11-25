@@ -1,0 +1,96 @@
+"""The pose space (DESIGN §22): the poses measured, the map, and the measures against the release's checks."""
+
+import numpy as np
+import pytest
+
+from pipeline import pose, space, verify
+from pipeline.paths import BUILD
+
+ROTS = [("a", "x", -10.0, 20.0), ("b", "y", -5.0, 5.0), ("c", "z", 0.0, 30.0)]
+
+
+def test_each_rotation_alone_each_pair_and_every_corner_are_posed_once_then_random_poses_inside_the_box():
+    angles = space.poses(ROTS, 4, seed=1)
+    fixed = angles[:-4]
+    assert (
+        len({tuple(row) for row in fixed}) == len(fixed) == 5 + 8 + 4
+    )  # c has no end at 0; corners with c 0 are pairs
+    assert [list(row) for row in fixed[:5]] == [[-10, 0, 0], [20, 0, 0], [0, -5, 0], [0, 5, 0], [0, 0, 30]]
+    corners = {tuple(row) for row in fixed if all(a in (lo, hi) for a, (*_, lo, hi) in zip(row, ROTS))}
+    assert len(corners) == 8
+    low, high = np.array([(lo, hi) for *_, lo, hi in ROTS]).T
+    assert ((angles[-4:] >= low) & (angles[-4:] <= high)).all()
+    assert space.spec(ROTS, [20, 0, 30]) == {"a": {"x": 20.0}, "c": {"z": 30.0}}
+    assert space.label(ROTS, [20, 0, 30]) == "a.x 20 + c.z 30"
+
+
+def _values(angles, rule):
+    """Values that pass every limit, with those `rule(row)` names ({measure: value}) set."""
+    values = np.array([[1.0 if m in space.LOW else 0.0 for m in space.MEASURES]] * len(angles))
+    for p, row in enumerate(angles):
+        for measure, value in rule(row).items():
+            values[p, space.MEASURES.index(measure)] = value
+    return values
+
+
+def test_the_map_names_a_pair_where_neither_rotation_fails_alone_and_a_rotation_that_fails_alone_without_its_pairs():
+    angles = space.poses(ROTS, 40, seed=2)
+
+    def rule(row):
+        a, b, c = row
+        return {"flipped round": 0.5 if (a, b) == (20, 5) else 0.0, "crossing": 0.1 if c >= 15 else 0.0}
+
+    summary, rows = space.charted(
+        ROTS, angles, _values(angles, rule), np.full((len(angles), len(space.MEASURES)), ""), 40
+    )
+    named = {(r["measure"], r["combination"]): r for r in rows}
+    assert set(named) == {("flipped round", "a.x 20 + b.y 5"), ("crossing", "c.z 30")}
+    assert named[("flipped round", "a.x 20 + b.y 5")]["corners"] == 1.0  # both corners with a 20 and b 5 fail
+    assert named[("flipped round", "a.x 20 + b.y 5")]["space"] == 0.0  # no random pose lands on the pair's corner
+    turned = (angles[-40:, 2] >= 15).mean()
+    assert named[("crossing", "c.z 30")]["space"] == pytest.approx(turned) and turned > 0
+    by = {s["measure"]: s for s in summary}
+    assert by["flipped round"]["corners"] == 2 / 8 and by["flipped round"]["beyond"] == 0.0
+    assert by["crossing"]["corners"] == 4 / 8 and by["crossing"]["space"] == pytest.approx(turned)
+    assert by["stretch low"]["corners"] == 0.0  # lower bounds pass at 1
+    assert rows[0]["measure"] == "crossing"  # the broader failure first
+
+
+pickled = pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
+
+
+@pickled
+def test_the_faces_are_judged_as_the_deformation_check_judges_them_on_both_models():
+    rigged, light = space.load()
+    sk = rigged.skeleton
+    q = pose.Motion(sk, []).solve({"upper_arm_l": {"flexion": 160, "rotation": -40}, "forearm_l": {"flexion": 130}})
+    matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q))
+    for m in (rigged, light):
+        counted, distorted, flipped, volume = space.faces(m, matrices)
+        d, f, vol = verify.deformation(m, q)
+        assert (distorted.sum() / counted.sum(), flipped.sum() / counted.sum()) == pytest.approx((d, f), abs=1e-12)
+        assert volume == pytest.approx(vol)
+        for joint in ("upper_arm_l", "forearm_l"):
+            region = space.regions(m, [joint])[joint]
+            d, f, _ = verify.deformation(m, q, space.below(sk, joint))
+            shares = (distorted[region].sum() / counted[region].sum(), flipped[region].sum() / counted[region].sum())
+            assert shares == pytest.approx((d, f), abs=1e-12) and f > 0
+
+
+@pickled
+def test_the_command_measures_a_limb_on_both_models_writes_the_map_and_reuses_what_it_measured(tmp_path, monkeypatch):
+    monkeypatch.setattr(space, "LIMBS", {"toes": ("toes_l",)})
+    monkeypatch.setattr(space, "OUT", tmp_path)
+    monkeypatch.setenv("PIPELINE_JOBS", "1")
+    logs = []
+    charts = space.run(["toes"], ["easy"], 2, log=logs.append)
+    chart = charts[("toes", "easy")]
+    assert chart["poses"] == 4 and chart["corners"] == 2  # the ends are the corners, then two random poses
+    assert [s["measure"] for s in chart["summary"]] == space.MEASURES
+    assert not chart["rows"]  # the toes alone fail nothing
+    assert (tmp_path / "toes-easy.npz").exists() and "## toes, easy" in (tmp_path / "map.md").read_text()
+    monkeypatch.setitem(space.LIMIT, "stretch high", 1.0)  # any lengthening fails: judged again, not measured
+    logs.clear()
+    chart = space.run(["toes"], ["easy"], 2, log=logs.append)[("toes", "easy")]
+    assert any("unchanged" in line for line in logs) and not any("measuring" in line for line in logs)
+    assert {r["combination"] for r in chart["rows"] if r["measure"] == "stretch high"} >= {"toes.extension 60"}
