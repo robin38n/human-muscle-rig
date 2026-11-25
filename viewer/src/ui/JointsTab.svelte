@@ -4,18 +4,22 @@
 </script>
 
 <script lang="ts">
+  import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
+  import FolderOpen from "@lucide/svelte/icons/folder-open";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
+  import Save from "@lucide/svelte/icons/save";
   import X from "@lucide/svelte/icons/x";
   import type { Handle } from "../engine/solver";
-  import { partName, t } from "../i18n";
+  import { clipName, partName, poseName, startName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import CopyButton from "./CopyButton.svelte";
+  import { download } from "./download";
   import JointGlyph from "./JointGlyph.svelte";
   import JointHolds from "./JointHolds.svelte";
   import JointPosition from "./JointPosition.svelte";
   import JointSliders from "./JointSliders.svelte";
-  import { handleColor, isPivot, jointRows } from "./joints";
+  import { STARTS, handleColor, isPivot, jointRows } from "./joints";
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
@@ -24,6 +28,40 @@
   let fallback = $state("");
 
   const toggle = (h: Handle) => (viewer.handle = viewer.handle === h.id ? null : h.id);
+
+  // where the own pose starts: the starting points, then the open file's poses, the library's and the examples
+  const starts = $derived(STARTS.filter((name) => viewer.poses[name]));
+  const mine = $derived(Object.keys(viewer.opened?.poses ?? {}));
+  const shelves = $derived(viewer.shelves.filter((s) => s.poses.length));
+  const examples = $derived(Object.keys(viewer.meta.poses).filter((name) => !viewer.opened?.poses[name]));
+  const from = $derived(viewer.useFrom);
+  const started = $derived(
+    from?.kind === "pose"
+      ? startName(lang, from.name)
+      : from
+        ? t(lang, "startFrame", { name: clipName(lang, from.name) })
+        : t(lang, "startNone"),
+  );
+
+  let input: HTMLInputElement | undefined = $state();
+  let problem = $state(""); // why the last file chosen could not be opened
+
+  async function choose() {
+    const file = input?.files?.[0];
+    if (!file) return;
+    input!.value = ""; // the same file can be chosen again
+    try {
+      viewer.openFile(await file.text(), file.name);
+      problem = "";
+    } catch (error) {
+      problem = t(lang, "openFailed", { name: file.name, reason: (error as Error).message });
+    }
+  }
+
+  function save() {
+    const { name, text } = viewer.saveFile();
+    download(name, text);
+  }
 
   // A joint moved on the figure is about where it goes, so its position comes into view; another joint
   // starts at the top of its panel.
@@ -40,6 +78,72 @@
 </script>
 
 <div class="scroll fit">
+  <!-- where the pose comes from and goes to: a pose to start from, the motion file -->
+  <section class="source">
+    <div class="setting-row">
+      <span>{t(lang, "startFrom")}</span>
+      <label class="select" title={t(lang, "startFromHint")}>
+        <select
+          aria-label={t(lang, "startFrom")}
+          value={from?.kind === "pose" ? from.name : ""}
+          onchange={(e) => viewer.startFrom(e.currentTarget.value)}
+        >
+          <option value="" disabled hidden>{t(lang, "startNone")}</option>
+          <optgroup label={t(lang, "starts")}>
+            {#each starts as name (name)}
+              <option value={name}>{startName(lang, name)}</option>
+            {/each}
+          </optgroup>
+          {#if viewer.opened && mine.length}
+            <optgroup label={viewer.opened.name}>
+              {#each mine as name (name)}
+                <option value={name}>{poseName(lang, name)}</option>
+              {/each}
+            </optgroup>
+          {/if}
+          {#each shelves as shelf (shelf.name)}
+            <optgroup label={shelf.name}>
+              {#each shelf.poses as name (name)}
+                <option value={name}>{poseName(lang, name)}</option>
+              {/each}
+            </optgroup>
+          {/each}
+          <optgroup label={t(lang, "examples")}>
+            {#each examples as name (name)}
+              <option value={name}>{poseName(lang, name)}</option>
+            {/each}
+          </optgroup>
+        </select>
+        <span class="shown">{started}</span>
+        <ChevronDown size={12} />
+      </label>
+    </div>
+    {#if problem}
+      <p class="hint file-problem">{problem}</p>
+    {/if}
+    {#if viewer.opened}
+      <div class="list-head">
+        <span class="file-name" title={viewer.opened.name}>{viewer.opened.name}</span>
+        <button
+          class="icon-btn"
+          aria-label={t(lang, "closeFile")}
+          title={t(lang, "closeFile")}
+          onclick={() => viewer.closeFile()}
+        >
+          <X size={14} />
+        </button>
+      </div>
+    {/if}
+    <div class="file-actions">
+      <input type="file" accept=".json,application/json" hidden bind:this={input} onchange={choose} />
+      <button class="btn" title={t(lang, "openFileHint")} onclick={() => input?.click()}>
+        <FolderOpen size={15} strokeWidth={1.75} />{t(lang, "openFile")}
+      </button>
+      <button class="btn" title={t(lang, "saveFileHint")} disabled={!viewer.savable} onclick={save}>
+        <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
+      </button>
+    </div>
+  </section>
   <p class="hint">{t(lang, "editHint")}</p>
   {#if viewer.holds}
     <div class="held">

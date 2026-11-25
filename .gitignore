@@ -12,3 +12,4 @@ spikes/usd-realitykit/rkcheck
 .ruff_cache/
 .pytest_cache/
 viewer/public/model/
+viewer/public/library/

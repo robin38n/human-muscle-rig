@@ -27,9 +27,7 @@
     shown && !viewer.playing ? keyTime(viewer.time) : keys.length ? keyTime(keys[last].time + 1) : 0,
   );
   let typed = $state<number | null>(null); // a time typed for the next key
-  const setups = $derived([
-    ...new Set([...Object.keys(viewer.meta.setups), ...Object.keys(viewer.opened?.setups ?? {})]),
-  ]);
+  const setups = $derived(viewer.setupNames);
   // seconds as typed, with a point or a comma; NaN for anything else
   const seconds = (text: string) => (/^\s*\d*[.,]?\d+\s*$/.test(text) ? Number(text.replace(",", ".")) : NaN);
   const name = (input: string) =>

@@ -119,8 +119,6 @@ const UI = {
 
   // poses
   custom: ["Own pose", "Eigene Pose"],
-  editInJoints: ["Edit", "Bearbeiten"],
-  toJoints: ["Adjust this pose by hand", "Diese Pose von Hand anpassen"],
   openFile: ["Open file", "Datei öffnen"],
   openFileHint: [
     "Opens a motion file (JSON): its poses and moves join the examples, a name in it in place of the example's",
@@ -133,6 +131,11 @@ const UI = {
   ],
   closeFile: ["Close file", "Datei schließen"],
   examples: ["Examples", "Beispiele"],
+  cannotShow: ["Cannot be shown: {reason}", "Lässt sich nicht zeigen: {reason}"],
+  hiddenNames: [
+    "Not listed, as an example or a file above has the name: {names}",
+    "Nicht aufgeführt, da ein Beispiel oder eine Datei darüber den Namen trägt: {names}",
+  ],
   newMove: ["New move", "Neue Bewegung"],
   newMoveHint: [
     "Starts a move of your own: poses as keys at their times",
@@ -186,6 +189,14 @@ const UI = {
   ],
 
   // joints
+  startFrom: ["Start from", "Ausgangspose"],
+  startFromHint: [
+    "Takes a pose over to edit by hand, with what holds it: the starting points first, then the poses of the open file, the library and the examples",
+    "Übernimmt eine Pose zum Bearbeiten von Hand, mit ihrem Halt: zuerst die Ausgangslagen, dann die Posen der geöffneten Datei, der Bibliothek und die Beispiele",
+  ],
+  starts: ["Starting points", "Ausgangslagen"],
+  startFrame: ["A frame of {name}", "Ein Bild aus {name}"],
+  startNone: ["–", "–"],
   editHint: [
     "Drag a handle on the figure to move its joint. Select a joint to set its rotations.",
     "Einen Punkt an der Figur ziehen, um das Gelenk zu bewegen. Ein Gelenk auswählen, um seine Drehungen einzustellen.",
@@ -362,6 +373,17 @@ const POSES: Texts = {
   squat_bottom: ["Squat, bottom", "Kniebeuge, unten"],
 };
 
+/** Poses to start an own pose from (`ui/joints.ts`), by how the figure stands, lies or hangs. */
+const STARTS: Texts = {
+  stand: ["Standing", "Stehend"],
+  squat_stand: ["Standing, feet held", "Stehend, Füße gehalten"],
+  supine_rest: ["Lying on the back", "Auf dem Rücken liegend"],
+  plank: ["On hands and feet", "Auf Händen und Füßen"],
+  half_kneeling_stretch: ["Kneeling on one knee", "Auf einem Knie"],
+  chin_up_hang: ["Hanging from the bar", "An der Stange hängend"],
+  wall_sit: ["Sitting against the wall", "An der Wand sitzend"],
+};
+
 const CLIPS: Texts = {
   crunch: ["Crunch", "Crunch"],
   side_bend: ["Side bend", "Seitneigung"],
@@ -424,6 +446,8 @@ const from = (table: Texts) => (lang: Lang, id: string) => table[id]?.[lang === 
 export const layerName = from(LAYERS);
 export const regionName = from(REGIONS);
 export const poseName = from(POSES);
+/** A pose as a starting point of an own pose, else by its name. */
+export const startName = (lang: Lang, id: string) => (STARTS[id] ? from(STARTS)(lang, id) : poseName(lang, id));
 export const clipName = from(CLIPS);
 export const dofName = from(DOFS);
 /** A place on the body that holds (`anchors` of the metadata), by its name without the side. */
@@ -435,4 +459,4 @@ export function partName(lang: Lang, part: string, side?: string) {
 }
 
 /** Every table, for the completeness test. */
-export const TABLES = { UI, LAYERS, REGIONS, POSES, CLIPS, PARTS, DOFS, SIDES, ANCHORS };
+export const TABLES = { UI, LAYERS, REGIONS, POSES, STARTS, CLIPS, PARTS, DOFS, SIDES, ANCHORS };

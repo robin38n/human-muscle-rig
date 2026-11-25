@@ -25,7 +25,7 @@ const sceneOption = (page, line, second) =>
 // A button of the model switch (0 full, 1 lite, 2 compare).
 const model = (page, i) => page.locator(".toolbar .models button").nth(i);
 
-// A pose of the Poses tab by its name, in either language.
+// A pose of the Poses tab or a move of the Moves tab by its name, in either language (a library may come first).
 const pose = (page, name) => page.locator(".choice").filter({ hasText: name });
 
 // Each scene continues from the one before it.
@@ -64,7 +64,7 @@ const SCENES = [
       await page.locator(".toolbar .seg button").nth(0).click();
       await page.locator(".group-head .row-main").nth(22).click();
       await page.locator("#tab-poses").click();
-      await page.locator(".choice").nth(15).click();
+      await pose(page, /Deep lunge|Tiefer Ausfallschritt/).click();
       await page.locator(".toolbar .reset").click();
     },
   ],
@@ -104,7 +104,7 @@ const SCENES = [
       await page.locator(".toolbar .use input").uncheck();
       await page.locator(".toolbar .stretch input").uncheck();
       await page.locator("#tab-moves").click();
-      await page.locator(".choice").nth(2).click();
+      await pose(page, /^\s*(Jumping jack|Hampelmann)/).click();
       await page.locator(".toolbar .reset").click();
       await page.waitForTimeout(400);
     },
@@ -176,7 +176,7 @@ const SCENES = [
     "compare-moves",
     async (page) => {
       await page.locator("#tab-moves").click();
-      await page.locator(".choice").nth(2).click();
+      await pose(page, /^\s*(Jumping jack|Hampelmann)/).click();
       await page.locator(".toolbar .reset").click();
       await page.waitForTimeout(400);
       await page.locator(".transport .play").click(); // paused on a frame of the move
@@ -186,7 +186,7 @@ const SCENES = [
     "compare-stretched",
     async (page) => {
       await page.locator("#tab-poses").click();
-      await page.locator(".choice").nth(15).click(); // a pose that stretches muscles
+      await pose(page, /Deep lunge|Tiefer Ausfallschritt/).click(); // a pose that stretches muscles
       await page.locator(".toolbar .stretch input").check(); // blue in both
       await page.locator(".toolbar .reset").click();
     },
@@ -226,7 +226,7 @@ const SCENES = [
     "compare-close-up", // zoomed to the feet in one model: Compare keeps the detail at the same scale
     async (page) => {
       await model(page, 0).click();
-      await pose(page, /^\s*(Standing|Stehen)\s*$/).click();
+      await pose(page, /^\s*(Standing|Stand)\s*$/).click();
       await page.locator(".toolbar .reset").click();
       await page.evaluate(() =>
         window.hmr.setState({

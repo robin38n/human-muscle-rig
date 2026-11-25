@@ -1485,7 +1485,32 @@ section:not(.loose) > .group {
   margin-top: 10px;
 }
 
-/* joints */
+/* joints: where the pose starts and the motion file, closed off by a hairline above the list of joints */
+.source {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.source .select {
+  width: 214px;
+  color: var(--ink-2);
+}
+.source .list-head {
+  margin-top: 0;
+  padding-left: 0;
+}
+.source .file-problem {
+  margin: 0;
+}
+.file-actions {
+  display: flex;
+  gap: 8px;
+}
+.file-actions .btn {
+  flex: 1;
+}
 .legend {
   margin: 10px -8px 6px;
 }

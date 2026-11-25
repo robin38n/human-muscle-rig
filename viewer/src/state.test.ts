@@ -61,7 +61,7 @@ function viewer(
   meta: Meta,
   start: Variant = "full",
   setups = new Map<string, THREE.Group>(),
-  more: { motion?: MotionFile; surface?: Surface } = {},
+  more: { motion?: MotionFile; surface?: Surface; library?: { name: string; text: string }[] } = {},
 ) {
   const figures = { full: figure(meta, ["muscles", "bones"]), lite: figure(meta, ["body"]) };
   const on = () => (["full", "lite"] as const).filter((v) => figures[v].scene.visible);
@@ -1044,3 +1044,111 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
 });
 
 const bone = (figure: Model, name: string) => figure.boneByName.get(name)!.quaternion;
+
+// ---- the own pose's start, and the library: motion files shown beside the examples
+
+describe.skipIf(!meta || !examples || !surfaces)("starting points and the library", { timeout: 30000 }, () => {
+  const m = meta!;
+  const SHELF: MotionFile = {
+    poses: {
+      reach_up: { base: "stand", angles: { upper_arm: { flexion: 150 } } },
+      stand: { angles: { root: { rotation: 30 } } }, // an example's name: the example stays
+      boxed: { setup: "crate", hold: { heel: { prop: "top" }, ball: { prop: "top" } }, reach: ["thigh"] },
+    },
+    clips: {
+      reach: {
+        loop: true,
+        keys: [
+          { time: 0, pose: "stand" },
+          { time: 1, pose: "reach_up" },
+        ],
+      },
+    },
+    setups: { crate: { props: [{ id: "top", kind: "box", at: [0, 0.1, 0], size: [1, 0.2, 1] }] } },
+  };
+  const library = [
+    { name: "shelf.json", text: JSON.stringify(SHELF) },
+    { name: "broken.json", text: "{poses" },
+  ];
+  const posed = () => viewer(m, "full", new Map(), { motion: examples!, surface: (name) => surfaces![name] });
+  const shelved = () =>
+    viewer(m, "full", new Map(), { motion: examples!, surface: (name) => surfaces![name], library });
+
+  it("takes a pose over as the own pose to edit, with its holds, from any tab", () => {
+    const { v } = shelved();
+    v.startFrom("plank");
+    expect(v.tab).toBe("anatomy");
+    expect([v.pose, v.useFrom]).toEqual([null, { kind: "pose", name: "plank" }]);
+    expect(v.holds!.map((h) => h.anchor.name)).toEqual(["flat_palm_r", "flat_palm_l", "ball_r", "ball_l"]);
+    v.setTab("joints");
+    v.startFrom("squat_stand"); // the legs that reach come along
+    expect(v.reach).toEqual(["thigh_r", "thigh_l"]);
+    expect(v.edited).toBe(false); // its start, for Reset pose
+  });
+
+  it("lists a library file's poses and clips, an example's name staying the example's, and one that cannot be shown", () => {
+    const { v, figures } = shelved();
+    expect(v.shelves).toEqual([
+      {
+        name: "shelf.json",
+        problem: "",
+        poses: ["reach_up", "boxed"],
+        clips: [expect.objectContaining({ name: "reach", duration: 1, loop: true })],
+        hung: [],
+        hiddenPoses: ["stand"],
+        hiddenClips: [],
+      },
+      {
+        name: "broken.json",
+        problem: expect.stringMatching(/^not JSON/),
+        poses: [],
+        clips: [],
+        hung: [],
+        hiddenPoses: [],
+        hiddenClips: [],
+      },
+    ]);
+    expect(v.poses.stand).toBe(m.poses.stand);
+    expect(v.clips.map((c) => c.name)).toEqual(["reach", ...m.clips.map((c) => c.name)]);
+    expect(figures.full.clips.has("reach") && figures.lite.clips.has("reach")).toBe(true);
+    expect(v.setupNames).toEqual([...Object.keys(m.setups), "crate"]);
+    v.selectPose("boxed");
+    expect(v.setup).toBe("crate");
+    v.selectClip("reach");
+    v.scrub(1);
+    expect(bone(figures.full, "upper_arm_r").angleTo(new THREE.Quaternion())).toBeGreaterThan(2);
+    // the open file comes first: a name in it leaves the library's out of the lists
+    v.openFile(JSON.stringify({ poses: { boxed: { angles: { spine: { flexion: 10 } } } } }), "mine.json");
+    expect(v.shelves[0].poses).toEqual(["reach_up"]);
+    expect(v.poses.boxed).toBe(v.opened!.poses.boxed);
+    v.closeFile();
+    expect(v.poses.boxed.setup).toBe("crate");
+  });
+
+  it("takes a library pose over and saves it with the setup it stands on", () => {
+    const { v } = shelved();
+    v.setTab("joints");
+    v.startFrom("boxed");
+    expect(v.reach).toEqual(["thigh_r", "thigh_l"]);
+    const saved = JSON.parse(v.saveFile().text) as MotionFile;
+    expect(saved.poses!.my_pose).toMatchObject({ setup: "crate", reach: ["thigh"] });
+    expect(saved.setups).toEqual({ crate: SHELF.setups!.crate });
+  });
+
+  it("goes on with a library clip, its poses taken along, and saves a file that plays it", () => {
+    const { v } = shelved();
+    v.makeClip("reach");
+    expect(v.making!.clip).toEqual(SHELF.clips!.reach);
+    expect(Object.keys(v.making!.poses)).toEqual(["stand", "reach_up"]); // the file's own stand, as it plays them
+    const apart = (a: THREE.Quaternion[][], b: THREE.Quaternion[][]) =>
+      Math.max(...a.flatMap((frame, f) => frame.map((q, j) => q.angleTo(b[f][j]))));
+    expect(apart(v.made!.frames.rotations, v.shelves[0].clips[0].frames.rotations)).toBeLessThan(1e-6);
+    const saved = v.saveFile();
+    const file = JSON.parse(saved.text) as MotionFile;
+    expect(file.poses!.reach_up.angles!.upper_arm_r.flexion).toBe(150);
+    expect(file.poses!.reach_up.base).toBeUndefined(); // every joint by its own name
+    const other = posed().v;
+    other.openFile(saved.text, saved.name);
+    expect(apart(other.opened!.clips[0].frames.rotations, v.made!.frames.rotations)).toBeLessThan(1e-6);
+  });
+});

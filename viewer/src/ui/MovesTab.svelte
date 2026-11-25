@@ -12,9 +12,14 @@
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  // the clip being made on top, then the opened file's clips, then the examples they leave as they are
+  // the clip being made on top, then the opened file's clips, the library's and the examples they leave as they are
   const making = $derived(viewer.making?.name);
   const mine = $derived((viewer.opened?.clips ?? []).filter((c) => c.name !== making));
+  const shelves = $derived(
+    viewer.shelves
+      .map((s) => ({ ...s, clips: s.clips.filter((c) => c.name !== making) }))
+      .filter((s) => s.clips.length || s.hiddenClips.length || s.problem),
+  );
   const clips = $derived(
     viewer.meta.clips.filter((c) => c.name !== making && !viewer.opened?.clips.some((m) => m.name === c.name)),
   );
@@ -49,6 +54,20 @@
       {#each mine as clip (clip.name)}
         {@render choice(clip)}
       {/each}
+    {/if}
+    {#each shelves as shelf (shelf.name)}
+      <div class="list-head"><span class="file-name" title={shelf.name}>{shelf.name}</span></div>
+      {#if shelf.problem}
+        <p class="hint list-note">{t(lang, "cannotShow", { reason: shelf.problem })}</p>
+      {/if}
+      {#each shelf.clips as clip (clip.name)}
+        {@render choice(clip)}
+      {/each}
+      {#if shelf.hiddenClips.length}
+        <p class="hint list-note">{t(lang, "hiddenNames", { names: shelf.hiddenClips.join(", ") })}</p>
+      {/if}
+    {/each}
+    {#if (viewer.opened && mine.length) || shelves.length}
       <div class="list-head"><span>{t(lang, "examples")}</span></div>
     {/if}
     {#each clips as clip (clip.name)}

@@ -1,7 +1,9 @@
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Handle } from "../engine/solver";
 import { VISION, distance } from "../vision";
-import { HANDLE_COLORS, cmRange, handleColor, jointRows, moved, placeText, toCm } from "./joints";
+import { TABLES } from "../i18n";
+import { HANDLE_COLORS, STARTS, cmRange, handleColor, jointRows, moved, placeText, toCm } from "./joints";
 
 describe("handle colours", () => {
   const ACCENT = "#d63026"; // --accent in app.css: the highlight on the figure
@@ -79,5 +81,18 @@ describe("jointRows", () => {
     expect(rows.map((r) => r.part)).toEqual(["head", "hip"]);
     expect(rows[0]).toMatchObject({ pivot: false, mid: { id: "head" } });
     expect(rows[1]).toMatchObject({ pivot: true, right: { id: "hip_r" }, left: { id: "hip_l" } });
+  });
+});
+
+describe("the starting points", () => {
+  const built = new URL("../../../dist/human-muscle-rig.json", import.meta.url);
+  const shipped = existsSync(built) ? JSON.parse(readFileSync(built, "utf8")) : null;
+
+  it("are named in both languages, in the order of the list", () => {
+    expect(Object.keys(TABLES.STARTS)).toEqual(STARTS);
+  });
+
+  it.skipIf(!shipped)("are poses of the metadata", () => {
+    expect(STARTS.filter((pose) => !shipped.poses[pose])).toEqual([]);
   });
 });

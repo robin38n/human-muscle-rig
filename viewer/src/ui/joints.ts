@@ -53,6 +53,21 @@ export function placeText(lang: Lang, axis: Axis, metres: number): string {
   return t(lang, towards, { n: Math.abs(cm) });
 }
 
+/**
+ * The first choices to start an own pose from: one way each of standing, lying, kneeling, supporting oneself and
+ * hanging, with the holds and the equipment that come with it, so that a pose begun there stays on its feet, hands,
+ * knee, back or bar while it is bent.
+ */
+export const STARTS = [
+  "stand",
+  "squat_stand",
+  "supine_rest",
+  "plank",
+  "half_kneeling_stretch",
+  "chin_up_hang",
+  "wall_sit",
+];
+
 export interface JointRow {
   part: string;
   color: string;

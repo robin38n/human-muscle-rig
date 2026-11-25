@@ -93,7 +93,7 @@ const MODES: Mode[] = ["normal", "xray", "isolate"];
 /** The model of each pane of the comparison: the full one on the left (or on top), the lighter one beside it. */
 const PANES: Variant[] = ["full", "lite"];
 
-export const TABS = ["anatomy", "poses", "joints", "moves", "debug"] as const;
+export const TABS = ["anatomy", "poses", "moves", "joints", "debug"] as const;
 export type Tab = (typeof TABS)[number];
 
 const LANG_KEY = "hmr.lang";
@@ -117,6 +117,24 @@ function startXrayPick(): boolean {
   } catch {
     return false; // storage blocked
   }
+}
+
+/** A motion file of the library (tools/viewer-assets.mjs), opened like the examples, or why it cannot be shown. */
+export interface Shelf {
+  name: string;
+  opened: Opened | null;
+  problem: string;
+}
+
+/** A file of the library as the lists show it: its poses and clips that no example or file above names. */
+export interface Shelved {
+  name: string;
+  problem: string;
+  poses: string[];
+  clips: (Clip & { frames: Played })[];
+  hung: string[]; // its poses whose limbs hang in the pipeline
+  hiddenPoses: string[]; // not listed, for a name an example or a file above has
+  hiddenClips: string[];
 }
 
 export interface PoseRequest {
@@ -176,6 +194,8 @@ export class Viewer {
   base = $state.raw<{ angles: Angles; rootTranslation: Vec3; holds: Held[] | null; reach: string[] } | null>(null);
   /** The motion file opened on top of the examples: its poses and clips are shown with them. */
   opened = $state.raw<Opened | null>(null);
+  /** The library: motion files shown beside the examples, each under its name; an example's name stays the example's. */
+  readonly library: Shelf[];
   /** The clip being made (engine/making.ts), saved into the open file; a clip of its name gives way to it. */
   making = $state.raw<Making | null>(null);
   /** The clip being made as `playClip` plays it; null where it has fewer than two keys or cannot be played. */
@@ -232,6 +252,14 @@ export class Viewer {
   #legs: Leg[] = [];
   #origin: string | null = null; // the pose of the opened file the own pose was taken over from
   #fileClips: Partial<Record<Variant, Map<string, THREE.AnimationClip>>> = {}; // the open file's clips on each figure
+  // what the library adds to the examples: the first file's where two share a name
+  #shelved: {
+    poses: Record<string, Pose>;
+    reach: Record<string, string[]>;
+    clips: (Clip & { frames: Played })[];
+    setups: Record<string, PropSpec[]>;
+  } = { poses: {}, reach: {}, clips: [], setups: {} };
+  #shelvedClips: Partial<Record<Variant, Map<string, THREE.AnimationClip>>> = {}; // the library's clips on each figure
   #madeClips: Partial<Record<Variant, THREE.AnimationClip>> = {}; // the clip being made on each figure
   #keyPose: { pose: string; angles: Angles } | null = null; // the own pose as a key's pose was taken over
   #loadedSetups: Map<string, THREE.Group>; // the examples' equipment, from its GLBs
@@ -240,7 +268,7 @@ export class Viewer {
    * Load metadata and both models from `base`; ?glb=<file name> in the page URL picks another GLB from there for the
    * model it belongs to, and starts on that model.
    */
-  static async load(canvas: HTMLCanvasElement, base: string): Promise<Viewer> {
+  static async load(canvas: HTMLCanvasElement, base: string, shelf = "./library/"): Promise<Viewer> {
     const res = await fetch(`${base}human-muscle-rig.json`);
     if (!res.ok) throw new Error(`metadata not found (${res.status})`);
     const meta: Meta = await res.json();
@@ -259,10 +287,23 @@ export class Viewer {
       const found = meta.files.motion && (await fetch(base + meta.files.motion));
       return found && found.ok ? found.json() : {};
     };
-    const [loaded, setups, motion] = await Promise.all([
+    // the library's files as text, each read when the viewer starts; none where there is no index
+    const library = async (): Promise<{ name: string; text: string }[]> => {
+      try {
+        const index = await fetch(`${shelf}index.json`);
+        const { files: names } = (index.ok ? await index.json() : { files: [] }) as { files: string[] };
+        return Promise.all(
+          names.map(async (name) => ({ name, text: await (await fetch(shelf + encodeURIComponent(name))).text() })),
+        );
+      } catch {
+        return [];
+      }
+    };
+    const [loaded, setups, motion, shelved] = await Promise.all([
       Promise.all(variants.map((v) => model.loadModel(base + files[v], meta, palette, veilPalette, v))),
       model.loadSetups(base, meta),
       examples(),
+      library(),
     ]);
     const figures: Partial<Record<Variant, model.Model>> = Object.fromEntries(variants.map((v, i) => [v, loaded[i]]));
     const scene = new THREE.Scene();
@@ -271,7 +312,20 @@ export class Viewer {
     const pickers: Partial<Record<Variant, Picker>> = Object.fromEntries(
       variants.map((v, i) => [v, createPicker(view.renderer, scene, loaded[i], meta)]),
     );
-    return new Viewer({ meta, files, canvas, figures, setups, view, palette, veilPalette, pickers, start, motion });
+    return new Viewer({
+      meta,
+      files,
+      canvas,
+      figures,
+      setups,
+      view,
+      palette,
+      veilPalette,
+      pickers,
+      start,
+      motion,
+      library: shelved,
+    });
   }
 
   constructor(parts: {
@@ -289,6 +343,8 @@ export class Viewer {
     motion?: MotionFile;
     /** The surface points the figure rests with on a plane; without, those of the full model as loaded. */
     surface?: Surface;
+    /** The library's motion files, by name, as text. */
+    library?: { name: string; text: string }[];
   }) {
     this.meta = parts.meta;
     this.canvas = parts.canvas;
@@ -311,6 +367,8 @@ export class Viewer {
     this.#examples = parts.motion ?? {};
     this.#exampleReach = reachOfExamples(this.rig, this.#examples);
     this.#shipped = Object.fromEntries(Object.entries(parts.figures).map(([v, f]) => [v, new Map(f.clips)]));
+    this.library = (parts.library ?? []).map(({ name, text }) => this.#shelve(name, text));
+    this.#setClips();
     this.#surfaceOf = surfaceCells(this.meta);
     this.#structureOf = new Map(this.meta.structures.map((s) => [s.cell, s.id]));
     this.#patchOf = new Map((this.meta.patches ?? []).map((p) => [p.cell, p]));
@@ -348,17 +406,43 @@ export class Viewer {
     return this.compare ? PANES : [this.variant];
   }
 
-  /** The poses shown: the metadata's, and those of the opened file in place of any of the same name. */
+  /** The poses shown: the metadata's, the library's, and those of the opened file in place of any of the same name. */
   get poses(): Record<string, Pose> {
-    return this.opened ? { ...this.meta.poses, ...this.opened.poses } : this.meta.poses;
+    return this.opened || this.library.length
+      ? { ...this.meta.poses, ...this.#shelved.poses, ...this.opened?.poses }
+      : this.meta.poses;
   }
 
-  /** The clips: the one being made and the opened file's first, then the metadata's they do not replace. */
+  /** The clips: the one being made and the opened file's first, then the library's and the metadata's they leave. */
   get clips(): Clip[] {
     const making = this.making?.name;
-    if (!this.opened && !making) return this.meta.clips;
+    const shelved = this.#shelved.clips;
+    if (!this.opened && !making && !shelved.length) return this.meta.clips;
     const mine = [...(this.made ? [this.made] : []), ...(this.opened?.clips ?? []).filter((c) => c.name !== making)];
-    return [...mine, ...this.meta.clips.filter((c) => c.name !== making && !mine.some((m) => m.name === c.name))];
+    const left = (c: Clip) => c.name !== making && !mine.some((m) => m.name === c.name);
+    return [...mine, ...shelved.filter(left), ...this.meta.clips.filter(left)];
+  }
+
+  /** The library as the lists show it: each file's poses and clips that no example or file above names. */
+  get shelves(): Shelved[] {
+    const { poses: placed, clips: played } = this.#shelved;
+    return this.library.map(({ name, problem, opened }) => {
+      const all = Object.keys(opened?.poses ?? {});
+      const poses = all.filter((p) => placed[p] === opened!.poses[p] && !this.opened?.poses[p]);
+      const clips = (opened?.clips ?? []).filter(
+        (c) => played.includes(c) && !this.opened?.clips.some((m) => m.name === c.name),
+      );
+      const hiddenPoses = all.filter((p) => !poses.includes(p));
+      const hiddenClips = (opened?.clips ?? []).filter((c) => !clips.includes(c)).map((c) => c.name);
+      const hung = Object.keys(opened?.hung ?? {}).filter((p) => poses.includes(p));
+      return { name, problem, poses, clips, hung, hiddenPoses, hiddenClips };
+    });
+  }
+
+  /** The setups a clip can be put on: the examples', the library's and the open file's. */
+  get setupNames(): string[] {
+    const names = [this.meta.setups, this.#shelved.setups, this.opened?.setups ?? {}].flatMap(Object.keys);
+    return [...new Set(names)];
   }
 
   /** Posing by hand belongs to the Joints tab: the handles show while it is open. */
@@ -570,6 +654,12 @@ export class Viewer {
     this.#applyPose(null, 0, pose);
   }
 
+  /** An own pose to edit, started from a pose of the examples, the library or the open file, with its holds. */
+  startFrom(pose: string) {
+    this.selectPose(pose); // taken over at once where the Joints tab is open
+    if (!this.angles) this.#takeOver();
+  }
+
   togglePlay() {
     if (!this.clip) return;
     const duration = this.#duration();
@@ -775,13 +865,7 @@ export class Viewer {
    * or what it asks for cannot be shown.
    */
   openFile(text: string, name: string) {
-    let data: unknown;
-    try {
-      data = JSON.parse(text);
-    } catch (problem) {
-      throw new Error(`not JSON: ${(problem as Error).message}`);
-    }
-    this.#open(open(this.rig, this.placer, this.meta, this.#examples, data, name));
+    this.#open(open(this.rig, this.placer, this.meta, this.#examples, parsed(text), name));
   }
 
   /** Close the opened file: the examples it replaced come back. */
@@ -809,7 +893,7 @@ export class Viewer {
       this.#origin = name;
     }
     const fresh = this.making ? `${this.making.name}.motion.json` : "my-poses.json";
-    const out = { name: this.opened?.name ?? fresh, text: formatFile(saved) };
+    const out = { name: this.opened?.name ?? fresh, text: formatFile(this.#withShelfSetups(saved)) };
     this.openFile(out.text, out.name);
     return out;
   }
@@ -826,11 +910,24 @@ export class Viewer {
    * file or the examples, with its keys. The one made before is dropped.
    */
   makeClip(from: string | null = null) {
-    const spec = from === null ? { keys: [] } : (this.opened?.file.clips?.[from] ?? this.#examples.clips?.[from]);
-    if (!spec) throw new Error(`no clip ${from} in the file or the examples`);
+    const shelf =
+      from === null
+        ? undefined
+        : this.library.find((f) => this.#shelved.clips.some((c) => c.name === from && f.opened?.clips.includes(c)));
+    const own = from === null ? { keys: [] } : (this.opened?.file.clips?.[from] ?? this.#examples.clips?.[from]);
+    const spec = own ?? (from === null ? undefined : shelf?.opened?.file.clips?.[from]);
+    if (!spec) throw new Error(`no clip ${from} in the file, the library or the examples`);
     const taken = (name: string) => this.clips.some((c) => c.name === name) || !!this.opened?.file.clips?.[name];
+    // a clip of the library takes its poses along: the file it is saved into does not have them
+    const poses =
+      !own && shelf
+        ? this.#takenAlong(
+            shelf.opened!.file,
+            spec.keys.map((k) => k.pose),
+          )
+        : {};
     [this.key, this.#keyPose] = [null, null];
-    this.#remake({ name: from ?? unused(taken, "my_clip"), clip: spec, poses: {} });
+    this.#remake({ name: from ?? unused(taken, "my_clip"), clip: spec, poses });
   }
 
   /** Stop making the clip: what was not saved is gone, and a clip of its name in the file or the examples is back. */
@@ -1157,7 +1254,7 @@ export class Viewer {
     if (next && next.clip.keys.length >= 2) {
       try {
         const poses = this.#poseSpecs(next);
-        const setups = { ...this.#examples.setups, ...this.opened?.file.setups };
+        const setups = { ...this.#shelfSetups, ...this.#examples.setups, ...this.opened?.file.setups };
         const named = resolved(
           this.rig,
           this.meta,
@@ -1193,7 +1290,7 @@ export class Viewer {
     for (const [v, figure] of Object.entries(this.#figures) as [Variant, model.Model][]) {
       const before = this.#madeClips[v];
       if (before) figure.mixer.uncacheClip(before);
-      figure.clips = new Map([...this.#shipped[v]!, ...(this.#fileClips[v] ?? [])]);
+      figure.clips = new Map([...this.#shipped[v]!, ...(this.#shelvedClips[v] ?? []), ...(this.#fileClips[v] ?? [])]);
       if (this.making) figure.clips.delete(this.making.name);
       const made = this.made ? model.framesClip(figure, this.made.name, joints, this.made.frames) : undefined;
       if (made) figure.clips.set(made.name, made);
@@ -1246,7 +1343,13 @@ export class Viewer {
   // A name for a pose made for the clip: `<clip>_1`, … that no pose of the examples, the file or the clip has.
   #poseName(m: Making): string {
     const taken = (name: string) =>
-      !!(m.poses[name] ?? this.opened?.file.poses?.[name] ?? this.#examples.poses?.[name] ?? this.meta.poses[name]);
+      !!(
+        m.poses[name] ??
+        this.opened?.file.poses?.[name] ??
+        this.#examples.poses?.[name] ??
+        this.meta.poses[name] ??
+        this.#shelved.poses[name]
+      );
     return unused(taken, m.name, true);
   }
 
@@ -1369,7 +1472,9 @@ export class Viewer {
   // The props of the setup on stage: the opened file's, else the examples'.
   #props(): PropSpec[] {
     if (!this.setup) return [];
-    return this.opened?.setups[this.setup] ?? this.meta.setups[this.setup]?.props ?? [];
+    return (
+      this.opened?.setups[this.setup] ?? this.meta.setups[this.setup]?.props ?? this.#shelved.setups[this.setup] ?? []
+    );
   }
 
   // A drag tries many poses: a placer that scans only the surface lying within 3 cm of its plane now.
@@ -1434,12 +1539,75 @@ export class Viewer {
   // The legs of the pose or clip frame shown that bend to their held feet.
   #reachNow(): string[] {
     if (this.clip) {
-      const mine = this.made?.name === this.clip ? this.made : this.opened?.clips.find((c) => c.name === this.clip);
+      const mine =
+        this.made?.name === this.clip
+          ? this.made
+          : (this.opened?.clips.find((c) => c.name === this.clip) ??
+            this.#shelved.clips.find((c) => c.name === this.clip));
       const timeline = mine ? mine.frames.reach : (this.#exampleReach.clips[this.clip] ?? []);
       return timeline.filter((r) => r.time <= this.time + 1e-6).at(-1)?.reach ?? [];
     }
     if (!this.pose) return [];
-    return this.opened?.poses[this.pose] ? this.opened.reach[this.pose] : (this.#exampleReach.poses[this.pose] ?? []);
+    if (this.opened?.poses[this.pose]) return this.opened.reach[this.pose];
+    return this.#shelved.reach[this.pose] ?? this.#exampleReach.poses[this.pose] ?? [];
+  }
+
+  // A file of the library opened on top of the examples, or why it cannot be shown. What it adds to the examples and
+  // the files before it joins them: its poses and clips on the figures, its setups on stage.
+  #shelve(name: string, text: string): Shelf {
+    let opened: Opened;
+    try {
+      opened = open(this.rig, this.placer, this.meta, this.#examples, parsed(text), name);
+    } catch (problem) {
+      return { name, opened: null, problem: (problem as Error).message };
+    }
+    const s = this.#shelved;
+    for (const [pose, placed] of Object.entries(opened.poses)) {
+      if (this.meta.poses[pose] || s.poses[pose]) continue;
+      [s.poses[pose], s.reach[pose]] = [placed, opened.reach[pose]];
+    }
+    const joints = this.rig.joints.map((j) => j.name);
+    for (const clip of opened.clips) {
+      if ([...this.meta.clips, ...s.clips].some((c) => c.name === clip.name)) continue;
+      s.clips.push(clip);
+      for (const [v, figure] of Object.entries(this.#figures) as [Variant, model.Model][]) {
+        (this.#shelvedClips[v] ??= new Map()).set(clip.name, model.framesClip(figure, clip.name, joints, clip.frames));
+      }
+    }
+    const stage = this.#figure.scene.parent;
+    for (const [setup, props] of Object.entries(opened.setups)) {
+      if (this.#loadedSetups.has(setup)) continue;
+      s.setups[setup] = props;
+      const group = model.propsOf(setup, props);
+      stage?.add(group);
+      this.#loadedSetups.set(setup, group);
+      this.#setups.set(setup, group);
+    }
+    return { name, opened, problem: "" };
+  }
+
+  // The library's setups as a motion file writes them.
+  get #shelfSetups(): Record<string, { props: PropSpec[] }> {
+    return Object.fromEntries(Object.entries(this.#shelved.setups).map(([name, props]) => [name, { props }]));
+  }
+
+  // The poses `names` of a file of the library, as a clip made from one of its clips takes them along: `base`
+  // filled in, every joint by its own name. Those it does not have are the examples'.
+  #takenAlong(file: MotionFile, names: string[]): Record<string, PoseSpec> {
+    const own = names.filter((name) => file.poses?.[name]); // the file's, where it names an example's too
+    const setups = { ...this.#shelfSetups, ...this.#examples.setups, ...file.setups };
+    return resolved(this.rig, this.meta, { ...this.#examples.poses, ...file.poses }, setups, own);
+  }
+
+  // `file` with the library's setups its poses and clips stand on, which a file saved would otherwise only name.
+  #withShelfSetups(file: MotionFile): MotionFile {
+    const named = [...Object.values(file.poses ?? {}), ...Object.values(file.clips ?? {})].map((e) => e.setup);
+    const missing = [...new Set(named)].filter(
+      (s): s is string => !!s && !file.setups?.[s] && !this.#examples.setups?.[s] && !!this.#shelved.setups[s],
+    );
+    if (!missing.length) return file;
+    const added = Object.fromEntries(missing.map((s) => [s, { props: this.#shelved.setups[s] }]));
+    return { ...file, setups: { ...file.setups, ...added } };
   }
 
   // A file opened, or none: its clips go on the figures, its setups on stage, the clip being made is played on top
@@ -1589,6 +1757,15 @@ export class Viewer {
       if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) this.click(e.clientX, e.clientY);
       down = null;
     });
+  }
+}
+
+// A motion file's text as JSON, or what keeps it from being read.
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (problem) {
+    throw new Error(`not JSON: ${(problem as Error).message}`);
   }
 }
 
