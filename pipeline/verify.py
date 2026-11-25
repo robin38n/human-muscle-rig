@@ -744,18 +744,32 @@ def against_props(m, body, q, root, setup, held):
     return worst, beyond
 
 
-def check_anchors(m, variant="full", shown=None):
-    """Held anchors stay on their targets, and the body stays out of the equipment and the floor.
-
-    Judged from what was written to dist/: every frame of the GLB's clips and every pose of the metadata,
-    against the holds, anchors and setups the metadata lists. The anchors are those of `m`, the full model,
-    which places the figure; the surface against props and floor is that of `shown` (default `m`), whose GLB
-    of `variant` gives the clips.
-    """
+def written(m, variant="full"):
+    """What `check_anchors` judges, read from dist/: (anchors by name, setups by name, poses, clips) of the metadata
+    and the GLB of `variant`. The clips' rotations are those of the written animations."""
     meta = _metadata()
     sk = m.skeleton
-    named = anchors.listed(sk, meta["anchors"])
-    setups = props.load(meta["setups"])
+    index = {name: j for j, name in enumerate(sk.names)}
+    poses = []
+    for name, entry in meta["poses"].items():
+        q = np.tile(pose.IDENTITY, (len(sk.names), 1))
+        for joint, rotation in entry["rotations"].items():
+            q[index[joint]] = rotation
+        poses.append((f"pose {name}", q, np.array(entry["rootTranslation"]), entry.get("setup"), entry.get("hold")))
+    baked = glb_clips(DIST / FILES[variant]["glb"])
+    clips = [(c["name"], *baked[c["name"]], c.get("holds", ()), c.get("setup"), c["loop"]) for c in meta["clips"]]
+    return anchors.listed(sk, meta["anchors"]), props.load(meta["setups"]), poses, clips
+
+
+def check_anchors(m, named, setups, poses, clips, shown=None):
+    """Held anchors stay on their targets, and the body stays out of the equipment and the floor.
+
+    named: {name: Anchor}, those of `m`, the full model, which places the figure; setups: {name: {id: Prop}};
+    poses: [(where, q, root, setup name, hold)], holds in the metadata's form; clips: [(name, rotations, root, holds,
+    setup name, loops)] with the clip's `holds`. The surface against props and floor is that of `shown` (default
+    `m`). `written` reads all of it from dist/.
+    """
+    sk = m.skeleton
     body = Surface(shown or m)
     worst = dict.fromkeys(HOLD_LIMITS, (0.0, ""))
     beyond, frames, with_holds = [], 0, 0
@@ -773,26 +787,20 @@ def check_anchors(m, variant="full", shown=None):
     def posed(q, root):
         return body.posed(pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
 
-    index = {name: j for j, name in enumerate(sk.names)}
-    for name, entry in meta["poses"].items():
-        q = np.tile(pose.IDENTITY, (len(sk.names), 1))
-        for joint, rotation in entry["rotations"].items():
-            q[index[joint]] = rotation
-        hold = entry.get("hold", {})
-        targets = anchors.held({a: h for a, h in hold.items() if h["kind"] != anchors.PIN}, named)
+    for where, q, root, setup, hold in poses:
+        hold = {a: h for a, h in (hold or {}).items() if h["kind"] != anchors.PIN}
+        targets = anchors.held(hold, named)
         held = [(anchor, target, hold[anchor.name]["prop"]) for anchor, target in targets.items()]
-        judge(f"pose {name}", q, np.array(entry["rootTranslation"]), entry.get("setup"), held)
-    baked = glb_clips(DIST / FILES[variant]["glb"])
-    for clip in meta["clips"]:
-        rotations, root = baked[clip["name"]]
-        held = anchors.held_frames(sk, m.layers, rotations, root, clip.get("holds", ()), named)
+        judge(where, q, root, setup, held)
+    for name, rotations, root, holds, setup, loops in clips:
+        held = anchors.held_frames(sk, m.layers, rotations, root, holds, named)
         for f in range(len(rotations)):
-            judge(f"{clip['name']} frame {f}", rotations[f], root[f], clip.get("setup"), held[f])
+            judge(f"{name} frame {f}", rotations[f], root[f], setup, held[f])
         # where the body is, not only the root: holds may turn the root as well
         apart = float(np.linalg.norm(posed(rotations[-1], root[-1]) - posed(rotations[0], root[0]), axis=1).max())
-        apart = apart if clip["loop"] else 0.0
+        apart = apart if loops else 0.0
         if apart > worst["loop"][0]:
-            worst["loop"] = (apart, f"{clip['name']} ends away from where it began")
+            worst["loop"] = (apart, f"{name} ends away from where it began")
     problems = beyond[:5] + [
         f"{worst[measure][1]} by {worst[measure][0] * 1000:.1f} mm (limit {limit * 1000:g})"
         for measure, limit in HOLD_LIMITS.items()
@@ -1467,7 +1475,7 @@ def run(release=None, log=print, blender=True):
         ("structures stay apart", lambda: check_contacts(rigged, clips, motion)),
         ("limbs out of the trunk", lambda: check_limbs(rigged, clips, motion)),
         ("limits hold", lambda: check_limits(rigged, motion)),
-        ("anchors and props", lambda: check_anchors(full)),
+        ("anchors and props", lambda: check_anchors(full, *written(full))),
         ("stance", lambda: check_stance(full)),
         ("left/right symmetry", lambda: check_symmetry(full, listed)),
         ("see-through", lambda: see_through("full")),
@@ -1480,7 +1488,7 @@ def run(release=None, log=print, blender=True):
         ("Blender import skinning, lite", lambda: blender_import("lite")),
         ("deformation, lite", lambda: check_deformation(light, clips, motion, LITE_LIMITS)),
         ("limits hold, lite", lambda: check_limits(light, motion, LITE_JOINT_LIMITS)),
-        ("anchors and props, lite", lambda: check_anchors(full, "lite", light)),
+        ("anchors and props, lite", lambda: check_anchors(full, *written(full, "lite"), light)),
         ("stance, lite", lambda: check_stance(full, "lite", light)),
         ("left/right symmetry, lite", lambda: check_symmetry(light, listed)),
         ("closed 2-manifold, lite", lambda: check_closed(light)),

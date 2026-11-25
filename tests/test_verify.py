@@ -357,7 +357,7 @@ def built(tmp_path, monkeypatch, bar=BAR, more=(), last_turned=0.0):
     }
     monkeypatch.setattr(verify, "DIST", tmp_path)
     monkeypatch.setattr(verify, "_metadata", lambda: meta)
-    return verify.check_anchors(m)
+    return verify.check_anchors(m, *verify.written(m))
 
 
 def test_the_check_reads_the_written_clips_and_holds_and_passes_a_figure_on_its_bar(tmp_path, monkeypatch):

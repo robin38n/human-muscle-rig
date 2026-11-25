@@ -69,56 +69,6 @@ def check_range(motion):
     return not outside, "; ".join(outside[:5]) + more if outside else f"{len(motion.poses)} poses within their limits"
 
 
-def check_anchors(m, motion, poses, clips, shown=None):
-    """verify.check_anchors on these poses ({name: (rotations, root translation)}) and sampled clips, instead of on
-    what dist/ holds: held anchors on their targets, the body (that of `shown`, default `m`) out of props and floor."""
-    sk = m.skeleton
-    body = verify.Surface(shown or m)
-    worst = dict.fromkeys(verify.HOLD_LIMITS, (0.0, ""))
-    beyond, frames, with_holds = [], 0, 0
-
-    def judge(where, q, root, setup, held):
-        nonlocal frames, with_holds
-        found, off = verify.against_props(m, body, q, root, motion.setups.get(setup, {}), held)
-        for measure, (metres, what) in found.items():
-            if metres > worst[measure][0]:
-                worst[measure] = (metres, f"{where}: {what}")
-        beyond.extend(f"{where}: {what}" for what in off)
-        frames += 1
-        with_holds += bool(held)
-
-    for name, (q, root) in poses.items():
-        setup, hold = anchors.pose_hold(motion, name)
-        hold = {a: h for a, h in (hold or {}).items() if h["kind"] != anchors.PIN}
-        targets = anchors.held(hold, motion.anchors)
-        held = [(anchor, target, hold[anchor.name]["prop"]) for anchor, target in targets.items()]
-        judge(f"pose {name}", q, root, setup, held)
-    for clip in clips:
-        rotations, root = clip["rotations"], clip["root_translation"]
-        held = anchors.held_frames(sk, m.layers, rotations, root, clip["holds"], motion.anchors)
-        for f in range(len(rotations)):
-            judge(f"{clip['name']} frame {f}", rotations[f], root[f], clip["setup"], held[f])
-        if clip["loop"]:
-            ends = [body.posed(pose.skin_matrices(sk, pose.world_matrices(sk, rotations[f], root[f]))) for f in (0, -1)]
-            apart = float(np.linalg.norm(ends[1] - ends[0], axis=1).max())
-            if apart > worst["loop"][0]:
-                worst["loop"] = (apart, f"{clip['name']} ends away from where it began")
-    problems = beyond[:5] + [
-        f"{worst[measure][1]} by {worst[measure][0] * 1000:.1f} mm (limit {limit * 1000:g})"
-        for measure, limit in verify.HOLD_LIMITS.items()
-        if worst[measure][0] > limit
-    ]
-
-    def mm(measure):
-        return f"{worst[measure][0] * 1000:.1f} mm" + (f" ({worst[measure][1]})" if worst[measure][0] >= 5e-5 else "")
-
-    detail = f"{with_holds} of {frames} poses and frames held"
-    if with_holds:
-        detail += f"; anchors at most {mm('miss')} off, held tissue {mm('gap')} away and {mm('pressed')} pressed in"
-    detail += f"; body at most {mm('sunk')} into a prop or the floor; loops close to {mm('loop')}"
-    return not problems, "; ".join(problems + [detail])
-
-
 def check_stance(m, motion, poses, clips, shown=None):
     """verify.stance on these poses ({name: (rotations, root translation)}) and sampled clips: feet held flat on the
     floor stay flat and in place with the knees over them, feet standing unheld do not slide."""
@@ -217,6 +167,10 @@ def run(path, out=None, blender=False, log=print):
     for clip in clips:
         kinds.setdefault("clip frame", []).extend(f"{clip['name']} frame {f}" for f in range(len(clip["times"])))
         frames.update({f"{clip['name']} frame {f}": q for f, q in enumerate(clip["rotations"])})
+    held = (  # what verify.check_anchors judges: the poses and the sampled clips with their holds and setups
+        [(f"pose {name}", q, root, *anchors.pose_hold(motion, name)) for name, (q, root) in placed.items()],
+        [(c["name"], c["rotations"], c["root_translation"], c["holds"], c["setup"], c["loop"]) for c in clips],
+    )
     counts = {}
 
     def see_through(variant):
@@ -229,11 +183,11 @@ def run(path, out=None, blender=False, log=print):
         ("deformation", lambda: verify.check_deformation(rigged, clips, motion)),
         ("structures stay apart", lambda: verify.check_contacts(rigged, clips, motion)),
         ("limbs out of the trunk", lambda: verify.check_limbs(rigged, clips, motion)),
-        ("anchors and props", lambda: check_anchors(rigged, motion, placed, clips)),
+        ("anchors and props", lambda: verify.check_anchors(rigged, motion.anchors, motion.setups, *held)),
         ("stance", lambda: check_stance(rigged, motion, placed, clips)),
         ("see-through", lambda: see_through("full")),
         ("deformation, lite", lambda: verify.check_deformation(light, clips, motion, verify.LITE_LIMITS)),
-        ("anchors and props, lite", lambda: check_anchors(rigged, motion, placed, clips, light)),
+        ("anchors and props, lite", lambda: verify.check_anchors(rigged, motion.anchors, motion.setups, *held, light)),
         ("stance, lite", lambda: check_stance(rigged, motion, placed, clips, light)),
         ("see-through, lite", lambda: see_through("lite")),
         ("lite follows the full", lambda: verify.check_follows(rigged, light, clips, motion)),
