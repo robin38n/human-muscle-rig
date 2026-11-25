@@ -120,7 +120,14 @@ def cases(motion):
                 {"time": 0.5, "pose": "plank_bent", "hold": {"flat_palm": {"prop": "floor"}, "ball": {"pin": True}}},
             ]
         },
-        "legs_reach": {"keys": [{"time": 0.0, "pose": "squat_stand"}, {"time": 0.5, "pose": "squat_bottom"}]},
+        # legs that reach, until a key's own `reach` ends it
+        "legs_reach": {
+            "keys": [
+                {"time": 0.0, "pose": "squat_stand"},
+                {"time": 0.5, "pose": "squat_bottom"},
+                {"time": 0.6, "pose": "squat_bottom", "reach": []},
+            ]
+        },
     }
     pose.check(data, "ports")
     return data
