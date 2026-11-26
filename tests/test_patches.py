@@ -94,6 +94,12 @@ def exact(monkeypatch):
     monkeypatch.setattr(patches, "OUTLINE", 1e-4)
 
 
+@pytest.fixture
+def uncut(monkeypatch):
+    """The faces keep their edges: a region's faces counted as the rays reach them, before the cut."""
+    monkeypatch.setattr(patches, "_along", lambda layer, cell, *_, **__: (layer, cell))
+
+
 def centres(layer, cell):
     """Centres of the faces of a cell."""
     return layer.V[layer.F[layer.cell[layer.F[:, 0]] == cell]].mean(1)
@@ -111,7 +117,7 @@ def pieces(layer, cell):
     return csgraph.connected_components(graph, directed=False)[0]
 
 
-def test_a_slab_over_a_deep_box_shows_it_on_the_faces_above_it_and_copies_only_their_border_vertices(exact):
+def test_a_slab_over_a_deep_box_shows_it_on_the_faces_above_it_and_copies_only_their_border_vertices(exact, uncut):
     m, lattice = scene()
     before = m.layers["body"]
     found = patches.apply(m, "lite", [entry(["deep"], [("cover", 334)])], lattice)
@@ -143,7 +149,7 @@ def area(layer):
     return 0.5 * np.linalg.norm(np.cross(V[:, 1] - V[:, 0], V[:, 2] - V[:, 0]), axis=1).sum()
 
 
-def test_applying_twice_changes_nothing_more(exact):
+def test_applying_twice_changes_nothing_more(exact, uncut):
     m, lattice = scene()
     entries = [entry(["deep"], [("cover", 334)])]
     patches.apply(m, "lite", entries, lattice)
@@ -161,7 +167,7 @@ def test_bone_between_them_blocks_the_patch_and_too_little_depth_does_not_reach(
     assert [p["faces"] for p in patches.apply(m, "lite", [entry(["deep"], [("cover", 334)])], lattice)] == [0, 0]
 
 
-def test_a_model_without_the_deep_structure_or_the_bone_gets_the_same_patches_and_the_bone_still_blocks(exact):
+def test_a_model_without_the_deep_structure_or_the_bone_gets_the_same_patches_and_the_bone_still_blocks(exact, uncut):
     # the lighter model has no instance of what lies beneath its surface
     def without(m):
         m.instances = [i for i in m.instances if i.structure.id not in ("deep", "bone")]
@@ -192,7 +198,7 @@ def test_the_full_model_counts_only_faces_on_the_outside_of_the_solid(exact):
         assert np.allclose(V[..., 2], 0.02)
 
 
-def test_the_first_entry_wins_where_two_reach_the_same_face(exact):
+def test_the_first_entry_wins_where_two_reach_the_same_face(exact, uncut):
     m, lattice = scene()
     fill(lattice, ((-0.08, 0.03, -0.04), (-0.06, 0.07, -0.02)), 4)
     found = patches.apply(m, "lite", [entry(["deeper"], [("cover", 334)], depth=45),
@@ -213,7 +219,7 @@ def test_a_pair_the_list_leaves_out_is_named_and_not_drawn():
     assert np.array_equal(m.layers["body"].cell, cells)
 
 
-def test_an_entry_or_covering_of_another_variant_is_not_cut(exact):
+def test_an_entry_or_covering_of_another_variant_is_not_cut(exact, uncut):
     m, lattice = scene()
     assert patches.apply(m, "full", [entry(["deep"], [("cover", 334)], variants=["lite"])], lattice) == []
     e = patches.Entry(("deep",), 30, ("full", "lite"), (patches.Covering("cover", 334, ("lite",)),))
@@ -221,7 +227,7 @@ def test_an_entry_or_covering_of_another_variant_is_not_cut(exact):
     assert [p["faces"] for p in patches.apply(m, "lite", [e], lattice)] == [64, 64]
 
 
-def test_a_region_is_whole_and_smooth_without_specks_or_pinholes():
+def test_a_region_is_whole_and_smooth_without_specks_or_pinholes(uncut):
     m, lattice = scene()
     fill(lattice, ((-0.10, 0.02, -0.02), (-0.06, 0.08, 0.0)), 3)  # the deep box, 40 x 60 mm under the slab
     fill(lattice, ((-0.085, 0.045, -0.02), (-0.08, 0.05, 0.0)), 0)  # with a pinhole under one square
@@ -378,7 +384,7 @@ def inner(found):
     return stray[pick]
 
 
-def test_on_the_full_model_the_border_is_cut_across_the_faces_as_a_smooth_line():
+def test_on_both_models_the_border_is_cut_across_the_faces_as_a_smooth_line():
     entries = [entry(["deep"], [("cover", 334)])]
     strays = {}
     for variant in ("lite", "full"):
@@ -390,14 +396,13 @@ def test_on_the_full_model_the_border_is_cut_across_the_faces_as_a_smooth_line()
         assert area(after) == pytest.approx(area(before), rel=1e-6) and np.array_equal(
             after.V[: len(before.V)], before.V
         )
-        assert (len(after.F) > len(before.F)) == (variant == "full")  # the lighter model's border runs along its edges
+        assert len(after.F) > len(before.F)
         right, left = after.cell == 334, after.cell == 335  # the left side is the mirror image of the right
         assert np.allclose(after.V[left] * [-1, 1, 1], after.V[right]) and np.allclose(
             after.weights[left], after.weights[right]
         )
         strays[variant] = inner(patches.outlines(m, variant, lattice, entries))
-    assert strays["lite"].max() > 1.5e-3 and strays["full"].max() < 1.5e-3  # steps of the 5 mm tiles; a line
-    assert strays["full"].mean() < strays["lite"].mean() / 2
+    assert strays["lite"].max() < 1.5e-3 and strays["full"].max() < 1.5e-3  # a line, not the steps of the 5 mm tiles
 
 
 def test_a_straight_outline_does_not_stray_steps_and_spikes_do():
@@ -424,17 +429,21 @@ def test_outlines_split_into_paths_where_three_cells_meet():
 
 
 @built
-def test_the_full_models_outlines_are_smooth_along_its_cut_and_stepped_along_its_edges():
+@pytest.mark.parametrize("variant,stored", [("full", "model.pkl"), ("lite", "lite.pkl")])
+def test_the_outlines_are_smooth_along_the_cut_and_stepped_along_the_edges(variant, stored):
     from pipeline import verify
 
     lattice = patches.Lattice.load()
-    m = pickle.loads((BUILD / "model.pkl").read_bytes())
-    edges = pickle.loads((BUILD / "model.pkl").read_bytes())
-    patches.apply(m, "full", lattice=lattice)
-    cut, patches._along = patches._along, lambda layer, cell, groups, lattice: (layer, cell)  # as before the cut
+    m = pickle.loads((BUILD / stored).read_bytes())
+    edges = pickle.loads((BUILD / stored).read_bytes())
+    patches.apply(m, variant, lattice=lattice)
+    cut, patches._along = patches._along, lambda layer, cell, *_, **__: (layer, cell)  # as before the cut
     try:
-        patches.apply(edges, "full", lattice=lattice)
+        patches.apply(edges, variant, lattice=lattice)
     finally:
         patches._along = cut
-    assert verify.check_outlines(m, "full", lattice)[0]
-    assert not verify.check_outlines(edges, "full", lattice)[0]
+    assert verify.check_outlines(m, variant, lattice)[0]
+    assert not verify.check_outlines(edges, variant, lattice)[0]
+    if variant == "lite":  # a cut edge cuts the faces across a seam too: the one surface stays closed
+        layer = m.layers["body"]
+        assert verify.closed_manifold(layer.V, layer.F)[0] == []

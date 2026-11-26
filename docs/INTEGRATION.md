@@ -117,7 +117,7 @@ Any azimuth; elevations from −15° (from below) to +60° (from above). The dis
 
 - At 60° the closest distance lies within the figure's reach: an outstretched hand or a lying figure comes within a few millimetres of the camera, or passes behind it. Keep the camera outside the posed figure's bounds (its distance from the point it orbits at least the bounds' radius round that point and the near plane), or narrow the field of view (at 35° the same view keeps the camera 1.43 m away).
 - With a floor, keep the camera above it: aimed low at a lying figure, −15° puts it under the floor.
-- A view closer than 0.9 m shows the triangles: outlines between colours are smooth lines on the full model and steps of about 1 cm on the lighter one, and the full model's hands and feet are bones and tendons.
+- A view closer than 0.9 m shows the triangles: outlines between colours are smooth lines on both models, and the full model's hands and feet are bones and tendons.
 
 ## Display modes
 
@@ -706,7 +706,7 @@ A structure may carry `variants`, the models on which it has surface of its own:
 "patches": [{"cell": 336, "covering": "sartorius_r", "deep": ["iliacus_r", "psoas_major_r"], "variants": ["full", "lite"]}]
 ```
 
-Where several deep structures lie beneath, a patch lists them all: cell 378 on the external oblique covers the iliopsoas and the internal oblique and transversus abdominis together. A patch is a whole region with a smooth outline (docs/DESIGN.md §19): on the full model its faces are cut along it, on the lighter model it follows the mesh's edges (§23).
+Where several deep structures lie beneath, a patch lists them all: cell 378 on the external oblique covers the iliopsoas and the internal oblique and transversus abdominis together. A patch is a whole region with a smooth outline (docs/DESIGN.md §19): on both models its faces are cut along it (§23).
 
 A patch cell lies in the cell range of its covering structure's layer, so an app that ignores `patches` paints it in that layer's default colour and the figure looks as before. Its highlights do not: a highlighted covering structure leaves its patch spots in the default colour. Apps that highlight adopt this rule when they paint the palette, on both models. In the normal view a patch cell takes the first that applies:
 

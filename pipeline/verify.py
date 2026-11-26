@@ -21,9 +21,9 @@ FILES = {"full": {"glb": f"{NAME}.glb", "glbMeshopt": f"{NAME}.meshopt.glb", "us
          "lite": metadata.lite_files(NAME)}  # fmt: skip
 # limits for a release build
 BUDGET = {"triangles": 180_000, "joints": 254, "influences": 4, "draw_calls": 4, "glb_mb": 16.0, "usdz_mb": 16.0}
-# the lighter model (DESIGN D5)
+# the lighter model (DESIGN D5); GLB and USDZ 2.6 MB by the owner, 2026-11-25, for the cut outlines (§23)
 LITE_BUDGET = {"triangles": 45_000, "joints": 76, "influences": 4, "draw_calls": 1,
-               "glb_mb": 2.5, "glb_meshopt_mb": 0.6, "usdz_mb": 2.5}  # fmt: skip
+               "glb_mb": 2.6, "glb_meshopt_mb": 0.6, "usdz_mb": 2.6}  # fmt: skip
 STRETCH_LIMIT = (0.35, 2.8)  # a triangle whose area changes beyond this range counts as distorted
 # per frame: share of triangles that may be distorted or flipped, range of per-structure volume change
 LIMITS = {
@@ -85,10 +85,10 @@ ROLE_SEEN = 0.001  # share of the image a role must cover, seen, to be judged; l
 CLEAN_OUT = 1e-4
 # outlines inside a structure at the closest view (DESIGN §23): the share of their length that strays from the outline
 # averaged along itself (patches.outlines) by more than 3 mm, a step, and by more than 5 mm, a spike. Measured: the full
-# model cut along its borders 8.9 % and 0.55 %, along its edges as before 18 % and 3.8 %; the lighter model, along its
-# edges, 17 % and 3.4 %
+# model cut along its borders 7.8 % and 0.31 %, along its edges as before 18 % and 3.8 %; the lighter model cut
+# 6.1 % and 0.40 %, along its edges 17 % and 3.4 %
 OUTLINE_STRAY = {"steps": 0.003, "spikes": 0.005}
-OUTLINE_LIMITS = {"full": {"steps": 0.10, "spikes": 0.01}, "lite": {"steps": 0.20, "spikes": 0.04}}
+OUTLINE_LIMITS = {"full": {"steps": 0.09, "spikes": 0.005}, "lite": {"steps": 0.07, "spikes": 0.006}}
 # the stretch (DESIGN §11): every ratio lies within STRETCH_BOUNDS in every pose, clip frame and range sweep. A line
 # path shortens to 0.34 (pronator quadratus, the forearm turned in) and lengthens to 2.06 (pectoralis major's
 # abdominal part, the arm overhead) in the first build; a path looping round a joint or on a wrong bone goes further
@@ -1250,7 +1250,7 @@ def check_outlines(m, variant, lattice):
     limits = OUTLINE_LIMITS[variant]
     worst = max(found, key=lambda s: (found[s][0] > OUTLINE_STRAY["spikes"]).sum(), default="none")
     kinds = ", ".join(
-        f"{kind} (over {OUTLINE_STRAY[kind] * 1000:g} mm) {shares[kind]:.2%} (limit {limits[kind]:.0%})"
+        f"{kind} (over {OUTLINE_STRAY[kind] * 1000:g} mm) {shares[kind]:.2%} (limit {limits[kind] * 100:g}%)"
         for kind in OUTLINE_STRAY
     )
     detail = (

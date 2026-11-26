@@ -5,8 +5,8 @@ The patch list is `catalog/patches.yaml`. A ray along a covering face's smoothed
 when it meets one of the entry's deep structures within its depth, before any bone, sampled on the geometry stage's
 lattice. The entry's region is where that reach, averaged over the covering's faces, is at least half: whole regions
 with outlines smooth at the scale of SMOOTH (DESIGN §19). On the full model the faces a border crosses are cut along
-it, so that an outline is a smooth line (DESIGN §23); on the lighter one the border runs along mesh edges, without new
-triangles. Either way the vertices on a patch border are copied.
+it, so that an outline is a smooth line (DESIGN §23), on the lighter model too. The vertices on a patch border are
+copied.
 """
 
 from dataclasses import dataclass, field, fields
@@ -467,9 +467,9 @@ def apply(model_, variant, entries=None, lattice=None, structures=None):
     [{cell, covering, deep, variants, faces}], ids with their side, in the order of the patch list.
 
     On the "full" variant only faces within OUTSIDE of the free space around the body count (its separate
-    structures lie inside one another), and their faces are cut along the borders between the cells (`_along`); on
-    the lighter one, a closed surface, every face counts and the borders follow its edges (its files have no room for
-    more vertices). `structures` (default: the catalog) name the structures the model has no instance of.
+    structures lie inside one another); on the lighter one, a closed surface, every face counts. The faces are cut
+    along the borders between the cells (`_along`). `structures` (default: the catalog) name the structures the model
+    has no instance of.
     """
     entries = load() if entries is None else entries
     lattice = Lattice.load() if lattice is None else lattice
@@ -491,10 +491,9 @@ def apply(model_, variant, entries=None, lattice=None, structures=None):
         fcell = layer.cell[layer.F[:, 0]].astype(int)
         for f in np.flatnonzero(shows >= 0):
             fcell[f] = cells[(shows[f], sid[f], side[f])]
-        if variant == "full":
-            groups = [(np.flatnonzero(outside & (sid == s) & (side == "r")),
-                       np.flatnonzero(outside & (sid == s) & (side == "l"))) for s in coverings]  # fmt: skip
-            layer, fcell = _along(layer, fcell, [g for g in groups if len(g[0])], lattice)
+        groups = [(np.flatnonzero(outside & (sid == s) & (side == "r")),
+                   np.flatnonzero(outside & (sid == s) & (side == "l"))) for s in coverings]  # fmt: skip
+        layer, fcell = _along(layer, fcell, [g for g in groups if len(g[0])], lattice, seams=variant == "lite")
         model_.layers[name] = cut(layer, fcell)
         count = np.bincount(fcell, minlength=catalog.PALETTE_CELLS)
         for patch in patches:
@@ -633,7 +632,7 @@ def _alike(lab):
     return tuple(first.setdefault(k, len(first)) for k in klass)
 
 
-def _along(layer, face_cell, groups, lattice):
+def _along(layer, face_cell, groups, lattice, seams=False):
     """`layer` and its face cells with the faces of each group cut along the borders between their cells, so that an
     outline is a smooth line across the faces rather than a path along their edges (DESIGN §19).
 
@@ -644,7 +643,8 @@ def _along(layer, face_cell, groups, lattice):
     it, where three meet the one that covers most at its centre. A face across a cut edge is cut into a fan there. New
     vertices interpolate every per-vertex array along their edge, the weights of both corners' joints the four largest;
     the left side gets the mirror image of every cut, its new vertices in the order of the right's. Then the clean-up of
-    `_regions` again, on the outside as `Regions` takes it."""
+    `_regions` again, on the outside as `Regions` takes it. With `seams` (a closed surface) a cut edge also cuts the
+    faces across a seam, where the vertices are copied (a cell's border), so that the surface stays closed."""
     F, V = layer.F.astype(np.int64), layer.V.astype(np.float64)
     U, W = _weld(V, F)
     C = V[F].mean(1)
@@ -653,8 +653,31 @@ def _along(layer, face_cell, groups, lattice):
     n, cell = len(V), np.asarray(face_cell).copy()
     edges, order, pieces, group_cells = {}, [], {}, []
 
+    copies = {}  # the faces' edges by the welded edge they lie on, as pairs of vertices, in both directions
+    if seams:
+        for face, welded in zip(F.tolist(), W.tolist()):
+            for s in range(3):
+                p, q = face[s], face[(s + 1) % 3]
+                copies.setdefault((welded[s], welded[(s + 1) % 3]), set()).add((p, q))
+                copies.setdefault((welded[(s + 1) % 3], welded[s]), set()).add((q, p))
+
+    def spot(v):
+        """The position of vertex v, a new one on its edge."""
+        if v < n:
+            return V[v]
+        i, j, t = order[v - n]
+        return (1 - t) * V[i] + t * V[j]
+
+    wid = np.zeros(n, np.int64)
+    wid[F.ravel()] = W.ravel()
+
     def point(i, j, t):
-        """The new vertex on the edge from vertex i to j, t of the way from i."""
+        """The new vertex on the edge from vertex i to j, t of the way from i; also on its copies across seams."""
+        for a, b in copies.get((wid[i], wid[j]), ()):
+            point1(a, b, t)
+        return point1(i, j, t)
+
+    def point1(i, j, t):
         key, t = ((i, j), t) if i < j else ((j, i), 1 - t)
         if key not in edges:
             edges[key] = n + len(order)
@@ -703,13 +726,21 @@ def _along(layer, face_cell, groups, lattice):
                     mxy, mxz = point(vx, vy, txy), point(vx, vz, txz)
                     pieces[face] = [((vx, mxy, mxz), p + side), ((mxy, vy, vz), q + side), ((mxy, vz, mxz), q + side)]
     for f in range(len(F)) if edges else ():  # across a cut edge: a fan over the corners and the new vertices
-        if f not in pieces:
+        fans, changed = [], False
+        for tri, c in pieces.get(f, [(tuple(F[f].tolist()), int(cell[f]))]):
             ring = []
             for s in range(3):
-                u, v = int(F[f][s]), int(F[f][(s + 1) % 3])
+                u, v = tri[s], tri[(s + 1) % 3]
                 ring += [u] + ([edges[min(u, v), max(u, v)]] if (min(u, v), max(u, v)) in edges else [])
-            if len(ring) > 3:
-                pieces[f] = [((ring[0], ring[s], ring[s + 1]), int(cell[f])) for s in range(1, len(ring) - 1)]
+            changed |= len(ring) > 3
+            if len(ring) > 3:  # from a new vertex (a corner would leave a piece along its cut edge without area), the
+                # same on both sides: the one that lies first by |x|, y, z
+                new = [s for s, v in enumerate(ring) if v >= n]
+                k = min(new, key=lambda s: (round(abs(spot(ring[s])[0]), 7), *np.round(spot(ring[s])[1:], 7)))
+                ring = ring[k:] + ring[:k]
+            fans += [((ring[0], ring[s], ring[s + 1]), c) for s in range(1, len(ring) - 1)]
+        if changed:
+            pieces[f] = fans
     if not pieces:
         return layer, cell
     arrays = {f.name: getattr(layer, f.name) for f in fields(layer)}
