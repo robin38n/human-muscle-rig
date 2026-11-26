@@ -294,6 +294,83 @@ def test_within_is_read_listed_and_needs_a_point_and_a_region(tmp_path):
             anchors.load(sk, path)
 
 
+FACING = """
+anchors:
+  grip:
+    joint: forearm
+    at: [-0.03, -0.15, 0.0]
+    facing: [-2.0, 0.0, 0.0]
+    region: [forearm]
+    within: 0.05
+  side:
+    joint: trunk
+    at: [-0.35, -0.45, 0.0]
+    facing: [-1.0, 0.0, 0.0]
+    region: [trunk]
+    within: 0.05
+"""
+
+
+def test_a_facing_is_a_unit_direction_mirrored_for_the_left_twin_and_a_point_off_the_middle_has_twins(tmp_path):
+    sk = armed_skeleton()
+    path = tmp_path / "anchors.yaml"
+    path.write_text(FACING)
+    found = anchors.load(sk, path)
+    assert found["grip_r"].facing == (-1.0, 0.0, 0.0) and found["grip_l"].facing == (1.0, 0.0, 0.0)
+    # the trunk has no twins, but a point off its middle does (the sit bones on the pelvis)
+    assert found["side_r"].joint == found["side_l"].joint == sk.index("trunk")
+    assert found["side_l"].offset == (0.35, -0.45, 0.0) and found["side_l"].facing == (1.0, 0.0, 0.0)
+    listed = anchors.describe(sk, found)
+    assert listed["grip_r"]["facing"] == [-1.0, 0.0, 0.0] and "facing" not in listed["body"]
+    assert anchors.listed(sk, listed) == found
+    for spec in ("{region: [forearm], facing: [1, 0, 0]}", "{joint: forearm, facing: [0, 0, 0]}"):
+        path.write_text(f"anchors:\n  bad: {spec}\n")
+        with pytest.raises(ValueError, match="`facing` takes a point and a direction"):
+            anchors.load(sk, path)
+
+
+def test_a_place_held_on_another_of_the_body_moves_nothing_and_the_check_measures_how_far_off_it_is(tmp_path):
+    m = armed_model()
+    sk = m.skeleton
+    (tmp_path / "anchors.yaml").write_text(FACING)
+    (tmp_path / "motion.yaml").write_text("poses: {free: {}, touching: {hold: {grip: {anchor: side}}}}\n")
+    motion = pose.Motion(sk, tmp_path / "motion.yaml", anchors=anchors.load(sk, tmp_path / "anchors.yaml"))
+    hold = anchors.pose_hold(motion, "touching")[1]
+    assert hold == {"grip_r": {"kind": "body", "anchor": "side_r"}, "grip_l": {"kind": "body", "anchor": "side_l"}}
+    assert anchors.held(hold, motion.anchors) == {}  # the root does not move for it
+    assert anchors.touches(hold, motion.anchors) == [(motion.anchors["grip_r"], motion.anchors["side_r"])] + [
+        (motion.anchors["grip_l"], motion.anchors["side_l"])
+    ]
+    q, root = anchors.place_pose(m, motion, "touching")
+    assert np.allclose(root, anchors.place_pose(m, motion, "free")[1])
+    world = pose.world_matrices(sk, q, root)
+    grip, side = motion.anchors["grip_r"], motion.anchors["side_r"]
+    off = np.linalg.norm(side.surface(sk, m.layers, world) - grip.at(sk, m.layers, world), axis=1).min()
+    ok, detail = verify.check_anchors(m, motion.anchors, {}, [("pose touching", q, root, None, hold)], [])
+    assert not ok and f"grip_r off side_r by {off * 1000:.1f} mm (limit 5)" in detail
+    assert "grip_r faces away from side_r" in detail  # both face the body's right
+
+
+def test_the_rigs_places_lie_on_the_skin_and_face_out_of_it():
+    from pipeline import model
+
+    m = model.build(lambda *_: None)
+    found = anchors.load(m.skeleton)
+    for name in ("seat", "forearm", "foot_edge", "shin", "instep", "ankle", "hand_back", "fist"):
+        assert {f"{name}_r", f"{name}_l"} <= set(found), name
+    assert found["seat_r"].joint == found["seat_l"].joint == m.skeleton.index("pelvis")
+    assert "forehead" in found and "hips_front" in found and found["hips_front"].joint is None
+    rest = pose.world_matrices(m.skeleton, np.tile(pose.IDENTITY, (len(m.skeleton.names), 1)))
+    for name in ("forearm_r", "foot_edge_l", "shin_r", "instep_l", "ankle_r", "forehead", "hand_back_r", "fist_r"):
+        anchor = found[name]
+        point, skin = anchor.at(m.skeleton, m.layers, rest), anchor.surface(m.skeleton, m.layers, rest)
+        nearest = skin[np.argmin(np.linalg.norm(skin - point, axis=1))]
+        assert np.linalg.norm(nearest - point) < 0.004, name  # on the skin
+        assert np.isclose(np.linalg.norm(anchor.facing), 1.0)
+        middle = skin.mean(axis=0)  # the facing points out: from the middle of the region's part near it to the point
+        assert (point - middle) @ np.asarray(anchor.facing) > 0, name
+
+
 def test_a_region_takes_the_in_between_joints_of_its_joints_along():
     from tests.test_pose_skin import eased_skeleton
 
@@ -343,6 +420,10 @@ def test_a_hold_names_anchors_and_where_the_setup_holds_them(tmp_path):
         ("{setup: rack, hold: {grip: {prop: box, face: lid}}}", "no face 'lid'"),
         ("{setup: rack, hold: {grip: {prop: bar, near: 1}}}", "unknown entries"),
         ("{setup: rack, lift: 0.1, hold: {grip: bar}}", "`lift` belongs to the floor rule"),
+        ("{hold: {grip: {anchor: grip}}}", "a point on the point of another anchor"),
+        ("{hold: {grip: {anchor: arms}}}", "a point on the point of another anchor"),
+        ("{hold: {chest: {anchor: grip}}}", "no anchor 'grip' to hold it on"),
+        ("{hold: {grip: {anchor: chest, prop: floor}}}", "takes `anchor` alone"),
     ],
 )
 def test_a_hold_that_cannot_be_meant_is_an_error(tmp_path, spec, problem):

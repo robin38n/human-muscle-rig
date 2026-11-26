@@ -1,7 +1,7 @@
 // Motion files in the viewer: one opened on top of the examples, as `pipeline motion` reads it (a name in the file
 // replaces the example's, `base` may name an example), its poses placed and its clips played by the reference runtime
 // (`Holds.pose`, `playClip`); and the own pose saved into it, in the public form (schema/motion.schema.json).
-import { type Holds, type SavedHold, turned } from "./holds";
+import { type Holds, type SavedHold, placesOf, turned } from "./holds";
 import { type Played, holdOf, playClip, reaching } from "./keys";
 import type { Clip, HoldSpec, Meta, MotionFile, Pose, PoseSpec, PropSpec, TargetSpec } from "./meta";
 import { type Angles, type Rig, toRotations } from "./rig";
@@ -78,11 +78,14 @@ const target: Check = (v, at) => {
     at: number(),
     face: (f, where) => FACES.includes(f as string) || fail(where, `must be one of ${FACES.join(", ")}`),
     pin: (p, where) => p === true || fail(where, "must be true"),
+    anchor: name,
   })(v, at);
   const t = v as TargetSpec;
-  if (t.pin ? Object.keys(t).length > 1 : t.prop === undefined) fail(at, "is a prop (with `at` or `face`) or a pin");
+  const alone = t.pin || t.anchor !== undefined;
+  if (alone ? Object.keys(t).length > 1 : t.prop === undefined)
+    fail(at, "is a prop (with `at` or `face`), a pin or another anchor");
   if (t.prop === "pin" || (t.at !== undefined && t.face !== undefined))
-    fail(at, "is a prop (with `at` or `face`) or a pin");
+    fail(at, "is a prop (with `at` or `face`), a pin or another anchor");
 };
 const hold = byName(target, 1);
 const pose = object({
@@ -93,7 +96,7 @@ const pose = object({
   hold,
   reach: names,
   lift: number(0),
-  hang: (v, at) => (list(name, 1)(v, at), names(v, at)),
+  hang: names,
 });
 const key = object({ time: number(0), pose: name, hold, reach: names, pass: flag, hop: number(0, false) }, [
   "time",
@@ -116,11 +119,21 @@ const prop: Check = (v, at) => {
   fail(at, "must be a box or a cylinder");
 };
 const setup = object({ props: list(prop, 1) }, ["props"]);
+const place: Check = (v, at) => {
+  object({ joint: name, at: vec3, facing: vec3, region: list(name, 1), within: number(0, false) })(v, at);
+  const a = v as Record<string, unknown>;
+  if (a.joint === undefined && a.region === undefined) fail(at, "needs a joint or a region");
+  if ((a.at !== undefined || a.facing !== undefined) && a.joint === undefined)
+    fail(at, "`at` and `facing` need a joint");
+  if (a.within !== undefined && (a.joint === undefined || a.region === undefined))
+    fail(at, "`within` needs a joint and a region");
+};
 const motionFile = object({
   $schema: (v, at) => typeof v === "string" || fail(at, "must be text"),
   poses: byName(pose),
   clips: byName(clip),
   setups: byName(setup),
+  anchors: byName(place),
 });
 
 /**
@@ -241,7 +254,11 @@ export function open(rig: Rig, holds: Holds, meta: Meta, examples: MotionFile, d
     poses: resolved(rig, meta, poses, setups, [...mine, ...keyed]),
     clips: file.clips,
     setups,
+    ...(file.anchors && { anchors: file.anchors }),
   };
+  const places = placesOf(rig, meta, file.anchors);
+  holds.define(places);
+  const anchors = { ...meta.anchors, ...places };
   const hung: Record<string, string[]> = {};
   for (const pose of mine) {
     const { hang } = based(poses, pose);
@@ -254,7 +271,7 @@ export function open(rig: Rig, holds: Holds, meta: Meta, examples: MotionFile, d
   for (const pose of mine) {
     const spec = resolvedPoses[pose];
     const where = `pose ${pose}`;
-    const shown = spec.hold && holdOf(spec.hold, spec.setup ? setups[spec.setup].props : [], meta.anchors);
+    const shown = spec.hold && holdOf(spec.hold, spec.setup ? setups[spec.setup].props : [], anchors);
     if (shown && spec.lift)
       throw new Error(`${where}: \`lift\` belongs to the floor rule; with \`hold\` it means nothing`);
     const legs = spec.reach ? reaching(rig, meta, spec.reach, shown, where, false) : [];

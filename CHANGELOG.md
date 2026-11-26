@@ -4,6 +4,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Added: more anchors (2026-11-26)
+- Places a figure sits, kneels or lies on, in `anchors`: `seat_r`/`seat_l` (the sit bones), `forearm`, `foot_edge` (the outer edge of the foot), `shin` (its front), `instep`, `ankle` (the outer ankle), `forehead`, `hand_back`, `fist` (the knuckles) and `hips_front`. Each point lies on the skin and carries `facing`, a new entry of an anchor: the direction the skin faces out of the body there. A seated pose held by `seat` and `heel` is turned until both rest on the floor (`docs/DESIGN.md` §28).
+- A hold on another place of the same body: `{anchor: name}` in a motion file (`{"kind": "body", "anchor": ...}` in the metadata), a hand on a foot or an ankle on a knee. It moves nothing; "anchors and props" judges that the held point lies on the other place (5 mm), presses in at most 15 mm along its facing, and that the two face each other.
+- Places of your own in a motion file: a section `anchors` in the form of `rig/anchors.yaml`, read by the pipeline, the schema, the reference runtime (`placesOf`, `Holds.define`) and the Swift types of `docs/INTEGRATION.md` ("Motion files"); `pipeline motion` writes them into `motion.json` and, in the metadata's form, into `baked.json`.
+
+### Changed
+- The balance check judges every pose and frame that rests on the floor alone on all that touches it (until now only figures on their feet, on their soles): a figure that sits, kneels or is on its hands is judged as well; one lying on its trunk, held by a prop or in the air is not. The standing examples keep their numbers. The `planche` (4.3 mm inside its hands), the `front_split` (resting on its finger tips) and the `pancake` (on the inner thighs) failed it and are fitted anew: the planche 2° further forward, the front split's arms 10° forward and 20° out so that finger tips, crotch and back toes rest on the floor, the pancake held by its seat and heels and folded less (`docs/DESIGN.md` §28).
+- `hang: []` is allowed in a motion file: no limb hangs where the `base` lets one.
+
 ### Added: roles and stretch
 - Muscles in use with an intensity: example poses and clips carry `use`, the muscles they use by role, each from 0 to 1 (`rig/usage.yaml`, compiled from the literature); a role's colour runs from a light colour at intensity 0 to its own at 1, and the stretch takes the intensity of how far it goes beyond the threshold (`stretch.full`); the viewer has the switch In use beside Stretched, with a legend at the bottom right, and the verification shots show both in three renderers (`docs/DESIGN.md` §11).
 - Muscles and tendons as activated (`drives`, `assists`, `holds`) or `stretched`, with suggested colours; every muscle and spanning tendon lists `attachments`, a path through where it lies on bone, whose length posed over at rest is its stretch (default threshold under `stretch`), computed in the pipeline and at runtime (`viewer/src/engine/stretch.ts`); the viewer's switch Stretched shows it for any pose (`docs/DESIGN.md` §11).

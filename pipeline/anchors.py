@@ -16,6 +16,8 @@ from .paths import RIG
 from .rig import MIRROR_POINT
 
 PIN = "pin"  # in place of a target: the anchor stays where it was when its hold began
+BODY = "body"  # the kind of a hold on another place of the same body: it holds nothing of the root (DESIGN §28)
+ENTRIES = ("joint", "at", "facing", "region", "within")  # of an anchor, in rig/anchors.yaml and in a motion file
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,7 @@ class Anchor:
     offset: tuple = (0.0, 0.0, 0.0)  # metres from that joint in the rest pose
     region: tuple = ()  # joints: the region is what is bound mostly to them
     within: float = 0.0  # metres from the point, in the rest pose: the part of the region that rests on a plane
+    facing: tuple | None = None  # unit direction out of the body at the point, in the rest pose
 
     def surface(self, skeleton, layers, world):
         """Posed positions (n, 3) of every vertex of the region, or of its part `within` of the point.
@@ -78,27 +81,49 @@ def _region(skeleton, names, side):
 
 
 def load(skeleton, path=RIG / "anchors.yaml"):
-    """{name: Anchor} of rig/anchors.yaml, and `body` for the whole surface.
-
-    An anchor on a paired joint exists twice, `<name>_r` as written and `<name>_l` mirrored. So does a
-    region of paired joints only.
-    """
+    """{name: Anchor} of rig/anchors.yaml, and `body` for the whole surface."""
     out = {"body": Anchor("body", region=tuple(range(len(skeleton.names))))}
-    for name, spec in yaml.safe_load(open(path, encoding="utf-8"))["anchors"].items():
-        if unknown := set(spec) - {"joint", "at", "region", "within"}:
-            raise ValueError(f"anchor {name}: unknown entries {sorted(unknown)}")
+    out.update(parse(skeleton, yaml.safe_load(open(path, encoding="utf-8"))["anchors"]))
+    return out
+
+
+def parse(skeleton, specs, where="anchor"):
+    """{name: Anchor} of anchors as rig/anchors.yaml and the `anchors` of a motion file write them.
+
+    An anchor on a paired joint exists twice, `<name>_r` as written and `<name>_l` mirrored. So does one whose point
+    lies off the body's middle on another joint (the sit bones on the pelvis), and a region of paired joints only.
+    """
+    out = {}
+    for name, spec in specs.items():
+        if unknown := set(spec) - set(ENTRIES):
+            raise ValueError(f"{where} {name}: unknown entries {sorted(unknown)}")
         if "joint" not in spec and not spec.get("region"):
-            raise ValueError(f"anchor {name} needs a joint or a region")
+            raise ValueError(f"{where} {name} needs a joint or a region")
         if "within" in spec and not ("joint" in spec and spec.get("region") and spec["within"] > 0):
-            raise ValueError(f"anchor {name}: `within` takes a point, a region and a distance")
+            raise ValueError(f"{where} {name}: `within` takes a point, a region and a distance")
+        facing = None if spec.get("facing") is None else np.array(spec["facing"], float)
+        if facing is not None and ("joint" not in spec or facing.shape != (3,) or not np.linalg.norm(facing)):
+            raise ValueError(f"{where} {name}: `facing` takes a point and a direction")
         on = [spec["joint"]] if "joint" in spec else spec["region"]
-        paired = all(f"{joint}_r" in skeleton.names for joint in on)
+        middle = "joint" in spec and spec["joint"] in skeleton.names and not spec["joint"].endswith(("_r", "_l"))
+        off_middle = middle and spec.get("at", (0.0,))[0] != 0
+        paired = all(f"{joint}_r" in skeleton.names for joint in on) or off_middle
         for side in ("_r", "_l") if paired else ("",):
-            joint = skeleton.index(spec["joint"] + side) if "joint" in spec else None
-            offset = np.array(spec.get("at", (0.0, 0.0, 0.0)), float) * (MIRROR_POINT if side == "_l" else 1.0)
-            region = _region(skeleton, spec.get("region", ()), side)
+            flip = MIRROR_POINT if side == "_l" else 1.0
+            joint = None
+            if "joint" in spec:
+                joint_name = spec["joint"] if off_middle else spec["joint"] + side
+                if joint_name not in skeleton.names:
+                    raise ValueError(f"{where} {name}: no joint {spec['joint']!r}")
+                joint = skeleton.index(joint_name)
+            offset = np.array(spec.get("at", (0.0, 0.0, 0.0)), float) * flip
+            try:
+                region = _region(skeleton, spec.get("region", ()), side)
+            except (KeyError, ValueError):
+                raise ValueError(f"{where} {name}: its region names a joint the skeleton lacks") from None
             within = float(spec.get("within", 0.0))
-            out[name + side] = Anchor(name + side, joint, tuple(float(v) for v in offset), region, within)
+            turned = None if facing is None else tuple(_round(facing / np.linalg.norm(facing) * flip))
+            out[name + side] = Anchor(name + side, joint, tuple(float(v) for v in offset), region, within, turned)
     return out
 
 
@@ -112,7 +137,8 @@ def describe(skeleton, anchors):
     for name, anchor in anchors.items():
         point = {} if anchor.joint is None else {"joint": skeleton.names[anchor.joint], "offset": _round(anchor.offset)}
         within = {"within": anchor.within} if anchor.within else {}
-        out[name] = {**point, "region": [skeleton.names[j] for j in anchor.region], **within}
+        facing = {"facing": list(anchor.facing)} if anchor.facing else {}
+        out[name] = {**point, "region": [skeleton.names[j] for j in anchor.region], **within, **facing}
     return out
 
 
@@ -125,6 +151,7 @@ def listed(skeleton, description):
             tuple(entry.get("offset", (0.0, 0.0, 0.0))),
             tuple(skeleton.index(joint) for joint in entry["region"]),
             entry.get("within", 0.0),
+            tuple(entry["facing"]) if "facing" in entry else None,
         )
         for name, entry in description.items()
     }
@@ -157,12 +184,27 @@ def _target(anchor, written, setup, where):
     }
 
 
+def _on(anchors, name, written, where):
+    """A hold of one place on another of the same body, in the form of the metadata: {kind: body, anchor}. A target
+    named without its side is the twin on the held anchor's side."""
+    if set(written) != {"anchor"} or not isinstance(written["anchor"], str):
+        raise ValueError(f"{where}: a hold on the body takes `anchor` alone")
+    side = name[-2:] if name.endswith(("_r", "_l")) else ""
+    target = written["anchor"] if written["anchor"] in anchors else written["anchor"] + side
+    if target not in anchors:
+        raise ValueError(f"{where}: no anchor {written['anchor']!r} to hold it on")
+    if target == name or anchors[name].joint is None or anchors[target].joint is None:
+        raise ValueError(f"{where}: a hold on the body holds a point on the point of another anchor")
+    return {"kind": BODY, "anchor": target}
+
+
 def described(hold, anchors, setup, where):
     """A hold as rig/motion/ writes it, in the form of the metadata: {anchor name: {kind, prop, point, ...}}.
 
-    hold: {anchor: target}. A target is the id of a prop of the setup, `floor`, `pin`, or {prop: id} with
+    hold: {anchor: target}. A target is the id of a prop of the setup, `floor`, `pin`, {prop: id} with
     `at` (metres from the middle of a cylinder: a point of its axis instead of the whole line) or `face` (of
-    a box, instead of its top). An anchor named without its side stands for both twins.
+    a box, instead of its top), or {anchor: name}: another place of the same body. An anchor named without its side
+    stands for both twins.
     """
     out = {}
     for name, written in hold.items():
@@ -172,14 +214,35 @@ def described(hold, anchors, setup, where):
                 raise ValueError(f"{where}: no anchor {name!r}")
             if anchor in out:
                 raise ValueError(f"{where}: {anchor} is held twice")
-            out[anchor] = _target(anchors[anchor], written, setup, f"{where}: {anchor}")
+            if isinstance(written, dict) and "anchor" in written:
+                out[anchor] = _on(anchors, anchor, written, f"{where}: {anchor}")
+            else:
+                out[anchor] = _target(anchors[anchor], written, setup, f"{where}: {anchor}")
+    return out
+
+
+def touches(description, anchors):
+    """[(Anchor, Anchor it is held on)] of a hold in the form of the metadata: the places held on the same body. They
+    hold nothing of the root: the pose meets them by its angles, and the check "anchors and props" judges it."""
+    return [(anchors[name], anchors[e["anchor"]]) for name, e in description.items() if e["kind"] == BODY]
+
+
+def touch_frames(holds, anchors, frames):
+    """Per frame of a baked clip of `frames` frames, the touches of the hold it is in: [(Anchor, Anchor)]."""
+    out = [[] for _ in range(frames)]
+    first = [int(round(entry["time"] * pose.FPS)) for entry in holds] + [frames]
+    for k, entry in enumerate(holds):
+        for f in range(first[k], first[k + 1]):
+            out[f] = touches(entry["hold"], anchors)
     return out
 
 
 def held(description, anchors):
-    """{Anchor: Target or PIN} for a hold in the form of the metadata."""
+    """{Anchor: Target or PIN} for a hold in the form of the metadata; places held on the body are left out."""
     out = {}
     for name, entry in description.items():
+        if entry["kind"] == BODY:
+            continue
         direction = entry.get("axis", entry.get("normal"))
         out[anchors[name]] = (
             PIN

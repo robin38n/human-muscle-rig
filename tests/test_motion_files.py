@@ -54,6 +54,9 @@ def test_json_and_yaml_in_either_form_read_the_same(tmp_path):
         ('{"poses": {"a": {"hold": {"palm": "bar"}}}}', "poses/a/hold/palm"),
         ('{"clips": {"c": {"keys": [[0, "a"], [1, "a"]]}}}', "clips/c/keys/.*not of type 'object'"),
         ('{"clips": {"c": {"check_at": [1], "keys": [{"time": 0, "pose": "a"}, {"time": 1, "pose": "a"}]}}}', "c"),
+        ('{"anchors": {"a": {"at": [0, 0, 0]}}}', "anchors/a"),
+        ('{"anchors": {"a": {"joint": "j1", "within": 0.1}}}', "anchors/a"),
+        ('{"poses": {"a": {"hold": {"palm": {"anchor": "knee", "prop": "floor"}}}}}', "poses/a/hold/palm"),
     ],
 )
 def test_a_file_outside_the_format_is_refused_with_its_name(tmp_path, text, where):
@@ -96,6 +99,29 @@ def test_the_short_form_turns_into_the_public_one_and_back():
         pose.short_form(
             {"poses": {"p": {"angles": {"all": {"flexion": 1}}, "chains": {"all": {"flexion": [1, 2, 3]}}}}}
         )
+
+
+def test_a_file_adds_places_of_its_own_beside_the_rigs_and_hang_may_be_unset(tmp_path):
+    from pipeline import anchors
+
+    m = armed_model()
+    path = tmp_path / "mine.yaml"
+    path.write_text(
+        "anchors:\n  knuckle: {joint: forearm, at: [-0.03, -0.3, 0.0], facing: [0, -1, 0], region: [forearm]}\n"
+        "poses:\n  on_knuckles: {hold: {knuckle: floor}}\n  hung: {hang: [arm]}\n  unhung: {base: hung, hang: []}\n"
+    )
+    data = pose.load(path, strict=True)
+    assert data["anchors"]["knuckle"]["joint"] == "forearm"
+    rig = {"body": anchors.Anchor("body", region=tuple(range(len(m.skeleton.names))))}  # as anchors.load gives it
+    motion = pose.Motion(m.skeleton, path, body=pose.Body(m), anchors=rig)
+    assert motion.anchors["knuckle_l"].offset == (0.03, -0.3, 0.0) and motion.anchors["knuckle_l"].facing == (0, -1, 0)
+    q, root = anchors.place_pose(m, motion, "on_knuckles")
+    tip = motion.anchors["knuckle_r"].at(m.skeleton, m.layers, pose.world_matrices(m.skeleton, q, root))
+    assert abs(tip[1]) < 1e-9  # held on the floor
+    assert motion.poses["unhung"]["hang"] == []
+    path.write_text("anchors:\n  body: {region: [trunk]}\n")
+    with pytest.raises(ValueError, match="anchor 'body' is the rig's"):
+        pose.Motion(m.skeleton, path, anchors=rig)
 
 
 def test_an_unknown_joint_is_named_with_its_pose(tmp_path):

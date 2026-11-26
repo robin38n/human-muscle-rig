@@ -12,6 +12,7 @@ struct MotionFile: Codable {
     var poses: [String: PoseSpec]?
     var clips: [String: ClipSpec]?
     var setups: [String: SetupSpec]?
+    var anchors: [String: AnchorSpec]?         // places of the file's own, beside the metadata's
 }
 
 struct PoseSpec: Codable {
@@ -26,10 +27,19 @@ struct PoseSpec: Codable {
 }
 
 struct TargetSpec: Codable {
-    var prop: String?  // a prop of the setup, or "floor"
-    var at: Double?    // on a cylinder: metres from its middle along its axis
-    var face: String?  // of a box: top, bottom, left, right, front or back
-    var pin: Bool?     // true: where the anchor was when the hold began
+    var prop: String?    // a prop of the setup, or "floor"
+    var at: Double?      // on a cylinder: metres from its middle along its axis
+    var face: String?    // of a box: top, bottom, left, right, front or back
+    var pin: Bool?       // true: where the anchor was when the hold began
+    var anchor: String?  // another place of the same body
+}
+
+struct AnchorSpec: Codable {  // as rig/anchors.yaml writes a place: right side for twins, model axes at rest
+    var joint: String?
+    var at: [Double]?
+    var facing: [Double]?
+    var region: [String]?
+    var within: Double?
 }
 
 struct ClipSpec: Codable {
@@ -67,6 +77,15 @@ struct BakedFile: Codable {
     var poses: [String: BakedPose]
     var clips: [BakedClip]
     var setups: [String: SetupSpec]
+    var anchors: [String: Place]?     // the file's own places, as the metadata lists anchors
+}
+
+struct Place: Codable {               // as `anchors` of the metadata
+    var joint: String?
+    var offset: [Float]?
+    var region: [String]
+    var within: Float?
+    var facing: [Float]?
 }
 
 struct BakedPose: Codable {           // as `poses` of the metadata
@@ -77,7 +96,8 @@ struct BakedPose: Codable {           // as `poses` of the metadata
 }
 
 struct HoldTarget: Codable {          // as in the metadata
-    var kind: String                  // plane, line, point or pin
+    var kind: String                  // plane, line, point, pin or body
+    var anchor: String?               // body: the place of the same body it is held on
     var prop: String?
     var point: [Float]?
     var axis: [Float]?                // a line

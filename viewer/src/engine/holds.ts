@@ -3,7 +3,7 @@
 // feet. The same as `placement` and `reach` in pipeline/pose.py and `roots` in pipeline/anchors.py, checked against
 // them (build/verify/holds.json).
 import * as THREE from "three";
-import type { Hold, Meta, Vec3 } from "./meta";
+import type { Anchor as Place, AnchorSpec, Hold, Meta, Vec3 } from "./meta";
 import type { Angles, Rig } from "./rig";
 
 type World = ReturnType<Rig["world"]>;
@@ -24,6 +24,7 @@ export interface Anchor {
   offset: THREE.Vector3;
   region: number[];
   within: number; // metres, 0 for none
+  facing: THREE.Vector3 | null; // out of the body at the point, at rest
 }
 
 /** Where an anchor is held: on a point, on a line it may slide along, or on a plane. */
@@ -121,35 +122,43 @@ export class Holds {
   constructor(meta: Meta, rig: Rig, surface?: Surface) {
     this.#rig = rig;
     this.#surface = surface;
+    this.anchors = new Map();
+    this.define(meta.anchors);
+  }
+
+  /** Adds places in the metadata's form: those of a motion file (`placesOf`) beside the metadata's own. */
+  define(places: Record<string, Place>): void {
     const index = (joint: string) => {
-      const j = rig.index.get(joint);
+      const j = this.#rig.index.get(joint);
       if (j === undefined) throw new Error(`no joint ${joint}`);
       return j;
     };
-    this.anchors = new Map(
-      Object.entries(meta.anchors).map(([name, a]) => [
+    for (const [name, a] of Object.entries(places)) {
+      this.anchors.set(name, {
         name,
-        {
-          name,
-          joint: a.joint === undefined ? null : index(a.joint),
-          offset: new THREE.Vector3(...(a.offset ?? [0, 0, 0])),
-          region: a.region.map(index),
-          within: a.within ?? 0,
-        },
-      ]),
-    );
+        joint: a.joint === undefined ? null : index(a.joint),
+        offset: new THREE.Vector3(...(a.offset ?? [0, 0, 0])),
+        region: a.region.map(index),
+        within: a.within ?? 0,
+        facing: a.facing ? new THREE.Vector3(...a.facing) : null,
+      });
+    }
   }
 
-  /** The anchors and targets of a hold as the metadata gives it (or as the debug state keeps one). */
+  /**
+   * The anchors and targets of a hold as the metadata gives it (or as the debug state keeps one). A place held on
+   * another of the same body (`body`) moves nothing and is left out.
+   */
   targets(hold: Hold | SavedHold): Targets {
-    return Object.entries(hold).map(([name, entry]) => {
+    return Object.entries(hold).flatMap(([name, entry]): Targets => {
       const anchor = this.anchors.get(name);
       if (!anchor) throw new Error(`no anchor ${name}`);
-      if (entry.kind === "pin") return { anchor, target: "pin" };
+      if (entry.kind === "body") return [];
+      if (entry.kind === "pin") return [{ anchor, target: "pin" }];
       const direction = entry.kind === "line" ? entry.axis : entry.kind === "plane" ? entry.normal : null;
       const point = new THREE.Vector3(...entry.point);
       const target = toTarget(entry.kind, point, direction && new THREE.Vector3(...direction), entry.prop);
-      return { anchor, target };
+      return [{ anchor, target }];
     });
   }
 
@@ -490,6 +499,55 @@ export class Holds {
     });
     return best;
   }
+}
+
+/**
+ * The places a motion file adds (its `anchors`, as rig/anchors.yaml writes them), in the metadata's form: on a paired
+ * joint, or with a point off the body's middle on another joint, `<name>_r` as written and `<name>_l` mirrored; a
+ * region by joint, twins (the anchor's side) or chain, with the in-between joints of its joints. As `anchors.parse`
+ * in the pipeline. A name of the metadata's is refused.
+ */
+export function placesOf(rig: Rig, meta: Meta, specs: Record<string, AnchorSpec> = {}): Record<string, Place> {
+  const joints = (name: string, side: string): string[] => {
+    if (meta.chains?.[name]) return meta.chains[name];
+    if (rig.index.has(name)) return [name];
+    if (rig.index.has(`${name}_r`) && rig.index.has(`${name}_l`))
+      return side ? [name + side] : [`${name}_r`, `${name}_l`];
+    throw new Error(`no joint or chain called '${name}'`);
+  };
+  const out: Record<string, Place> = {};
+  for (const [name, spec] of Object.entries(specs)) {
+    const where = `anchor ${name}`;
+    if (name in meta.anchors || `${name}_r` in meta.anchors)
+      throw new Error(`${where} is the rig's: a place of a file needs a name of its own`);
+    if (spec.joint === undefined && !spec.region?.length) throw new Error(`${where} needs a joint or a region`);
+    const middle = spec.joint !== undefined && rig.index.has(spec.joint) && !/_[rl]$/.test(spec.joint);
+    const offMiddle = middle && (spec.at?.[0] ?? 0) !== 0;
+    const on = spec.joint !== undefined ? [spec.joint] : spec.region!;
+    const paired = on.every((joint) => rig.index.has(`${joint}_r`)) || offMiddle;
+    for (const side of paired ? ["_r", "_l"] : [""]) {
+      const flip = side === "_l" ? -1 : 1;
+      const joint = spec.joint === undefined ? undefined : offMiddle ? spec.joint : spec.joint + side;
+      if (joint !== undefined && !rig.index.has(joint)) throw new Error(`${where}: no joint '${spec.joint}'`);
+      const region = new Set<number>();
+      for (const part of spec.region ?? []) {
+        for (const j of joints(part, side).map((n) => rig.index.get(n)!)) {
+          region.add(j);
+          for (const k of rig.joints) if (k.ease?.of === j) region.add(k.index);
+        }
+      }
+      const at = spec.at ?? [0, 0, 0];
+      const facing =
+        spec.facing && new THREE.Vector3(flip * spec.facing[0], spec.facing[1], spec.facing[2]).normalize();
+      out[name + side] = {
+        ...(joint !== undefined && { joint, offset: [flip * at[0] + 0, at[1], at[2]] as Vec3 }),
+        region: [...region].sort((a, b) => a - b).map((j) => rig.joints[j].name),
+        ...(spec.within && { within: spec.within }),
+        ...(facing && { facing: facing.toArray().map((v) => v + 0) as Vec3 }),
+      };
+    }
+  }
+  return out;
 }
 
 /**

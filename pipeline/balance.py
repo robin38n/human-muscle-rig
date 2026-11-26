@@ -1,9 +1,9 @@
-"""Balance (docs/DESIGN.md §20): the centre of mass of a posed figure against the support of its feet.
+"""Balance (docs/DESIGN.md §20, §28): the centre of mass of a posed figure against the support of what it rests on.
 
 The centre of mass is the mean of the centres of ten body segments (sixteen with the sides), weighted by the masses
 of rig/balance.yaml; each centre is carried by a joint of the skeleton. The support is the convex hull, on the floor,
-of the points of the soles within TOUCH of it. `check` judges every pose and clip frame in which the figure stands on
-its feet alone.
+of the points of the body within TOUCH of it: the soles of a standing figure, and the seat, knees, shins, hands, back
+or side of one that sits, kneels or lies. `check` judges every pose and clip frame that rests on the floor alone.
 """
 
 import numpy as np
@@ -14,10 +14,10 @@ from . import anchors, pose, props
 from .paths import RIG
 
 TOUCH = 0.01  # a point of the body this near the floor touches it, as in the check "stance"
-STAND = 0.005  # a foot with a point this near the floor stands on it: the 5 mm an anchor may miss it by (stance)
+STAND = 0.005  # a body with a point this near the floor rests on it: the 5 mm an anchor may miss it by (stance)
 MARGIN = 0.01  # metres the centre of mass lies inside the support at least (DESIGN §20)
-FEET = ("heel", "ball", "toes")  # the anchors of the feet
 SIDES = ("_r", "_l")
+LYING = ("pelvis", "spine", "scapula", "clavicle")  # a figure with this part of its trunk on the floor lies on it
 
 
 class Mass:
@@ -84,70 +84,59 @@ def inside(corners, p):
 
 
 class Support:
-    """The surface of a model near the floor, split into the feet and the rest of the body, for any pose."""
+    """The surface of a model near the floor, for any pose, and which of it is the trunk below the neck."""
 
     def __init__(self, shown, skeleton):
         layers = list(shown.layers.values())
         self.V = np.concatenate([la.V for la in layers]).astype(np.float64)
         self.joints = np.concatenate([la.joints for la in layers])
         self.weights = np.concatenate([la.weights for la in layers]).astype(np.float64)
-        feet = [skeleton.index(f"{part}{side}") for part in ("foot", "toes") for side in SIDES]
-        self.foot = np.isin(self.joints[np.arange(len(self.V)), self.weights.argmax(axis=1)], feet)
+        trunk = [j for j, name in enumerate(skeleton.names) if name.startswith(LYING)]
+        self.trunk = np.isin(self.joints[np.arange(len(self.V)), self.weights.argmax(axis=1)], trunk)
 
     def near_floor(self, matrices):
-        """(points of the feet within TOUCH of the floor, whether a foot has a point within STAND of it, the number
-        of the body's other points within TOUCH). A foot nearer than TOUCH but not than STAND leaves or lands."""
+        """(points of the body within TOUCH of the floor, on it (x, z), whether one lies within STAND of it, whether
+        the trunk lies within TOUCH of it). A body nearer than TOUCH but not than STAND leaves or comes down."""
         V = pose.skin(self.V, self.joints, self.weights, matrices)
         low = V[:, 1] < TOUCH
-        sole, standing = V[low & self.foot][:, [0, 2]], bool((V[self.foot][:, 1] < STAND).any())
-        return sole, standing, int((low & ~self.foot).sum())
+        return V[low][:, [0, 2]], bool(V[:, 1].min() < STAND), bool((low & self.trunk).any())
 
 
-def on_feet(entries):
-    """Whether the holds of a pose or frame leave the figure on its feet: nothing is held but heels, balls and toes,
-    on the floor or on a pin. entries: {anchor name: (Target, prop id or None for a pin)}."""
-    return all(
-        name.startswith(FEET) and name.endswith(SIDES) and prop in (props.FLOOR, None)
-        for name, (_, prop) in entries.items()
-    )
+def on_floor(entries):
+    """Whether the holds of a pose or frame leave the figure resting on the floor alone: whatever is held is held on
+    the floor or by a pin. entries: {anchor name: (Target, prop id or None for a pin)}."""
+    return all(prop in (props.FLOOR, None) for _, prop in entries.values())
 
 
 def judge(m, named, poses, clips, shown, keys=frozenset()):
-    """How far inside the support the centre of mass lies in every pose and clip frame that stands on the feet alone.
+    """How far inside the support the centre of mass lies in every pose and clip frame that rests on the floor alone.
 
     m: the model whose skeleton and anchors place the figure; poses: [(where, q, root, setup name, hold)] and clips:
     [(name, rotations, root, holds, setup, loops)] as verify.check_anchors takes them; shown: the model whose surface
-    is the sole; keys: the poses (by where) that are keys of clips, of which one without a hold of its own is judged in
-    its clips' frames, where their holds place it, and not alone. Returns (inside, where, counts): the least distance
-    (metres) and its frame, and how many frames were judged and how many left out, by reason.
+    gives the support; keys: the poses (by where) that are keys of clips, of which one without a hold of its own is
+    judged in its clips' frames, where their holds place it, and not alone. Returns (inside, where, counts): the least
+    distance (metres) and its frame, and how many frames were judged and how many left out, by reason.
     """
     mass, support = Mass(m.skeleton), Support(shown, m.skeleton)
     least, where_least = np.inf, ""
     counts = dict.fromkeys(
-        (
-            "judged",
-            "in the air",
-            "held by more than the feet",
-            "another part of the body on the floor",
-            "keys of clips without a hold of their own",
-        ),
-        0,
+        ("judged", "in the air", "held by a prop", "lying on the trunk", "keys of clips without a hold of their own"), 0
     )
 
     def one(where, q, root, entries):
         nonlocal least, where_least
-        if not on_feet(entries):
-            counts["held by more than the feet"] += 1
+        if not on_floor(entries):
+            counts["held by a prop"] += 1
             return
         world = pose.world_matrices(m.skeleton, q, root)
-        sole, standing, others = support.near_floor(pose.skin_matrices(m.skeleton, world))
-        if others:
-            counts["another part of the body on the floor"] += 1
-        elif not standing:
+        touching, resting, lying = support.near_floor(pose.skin_matrices(m.skeleton, world))
+        if not resting:
             counts["in the air"] += 1
+        elif lying:
+            counts["lying on the trunk"] += 1
         else:
             counts["judged"] += 1
-            d = inside(hull(sole), mass.centre(world)[[0, 2]])
+            d = inside(hull(touching), mass.centre(world)[[0, 2]])
             if d < least:
                 least, where_least = d, where
 
@@ -171,9 +160,8 @@ def keyed(motion, clips):
 
 
 def check(m, named, setups, poses, clips, shown, keys=frozenset()):
-    """(ok, detail): in every pose and frame on the feet alone the centre of mass lies inside the support of the feet
-    by MARGIN. Frames in the air, held by anything but the feet or touching the floor with another part are not
-    judged."""
+    """(ok, detail): in every pose and frame that rests on the floor alone the centre of mass lies inside the support of
+    what touches the floor by MARGIN. Frames in the air, held by a prop or lying on the trunk are not judged."""
     least, where, counts = judge(m, named, poses, clips, shown, keys)
     left = ", ".join(f"{n} {k}" for k, n in counts.items() if k != "judged" and n)
     detail = f"{counts['judged']} poses and frames judged" + (f"; not judged: {left}" if left else "")

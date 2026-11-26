@@ -87,11 +87,11 @@ poses:
     public: true
     base: flat_hand
     hold: {flat_palm: floor}
-    root: {flexion: 90}
+    root: {flexion: 92}           # the weight 2 cm inside the hands (DESIGN §28)
     upper_arm: {flexion: 52}
     scapula: {protraction: 18}
     radius: {supination: -8}
-    hand: {flexion: -68}
+    hand: {flexion: -66}
     neck: {flexion: [-12, -12, -10]}
     foot: {dorsiflexion: -45}
   human_flag:
@@ -110,6 +110,7 @@ poses:
     base: stand
     pelvis: {flexion: 28}
     spine: {flexion: [-9, -9, -6, -4, 0]}
+    upper_arm: {flexion: 10, abduction: 20}   # the finger tips on the floor beside the legs, which carry the weight with them
     thigh_r: {flexion: 118}
     thigh_l: {flexion: -62}
     foot: {dorsiflexion: -40}
@@ -119,9 +120,10 @@ poses:
     upper_arm: {abduction: 70}
   pancake:
     public: true
-    pelvis: {flexion: 52}
+    hold: {seat: floor, heel: floor}      # on the sit bones and the backs of the heels
+    pelvis: {flexion: 34.24}
     spine: {flexion: [9, 9, 8, 6, 4]}
-    thigh: {flexion: 142, abduction: 58}
+    thigh: {flexion: 137.68, abduction: 58}
     upper_arm: {flexion: 150}
   # Low lunge on both feet, right leg in front: the front foot flat under a shin that leans a little forward, the thigh
   # level, the back leg long behind with the knee 21 cm off the floor, the back foot on its ball with the toes flat on the

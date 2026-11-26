@@ -121,8 +121,9 @@ describe.skipIf(!meta || !examples || !reference)("the examples as motion data",
         const shipped = baked.hold![anchor];
         expect(target.kind, `${name}: ${anchor}`).toBe(shipped.kind);
         if (target.kind === "pin" || shipped.kind === "pin") continue;
+        if (target.kind === "body" || shipped.kind === "body") continue; // the examples hold no place on the body
         expect(target.prop).toBe(shipped.prop);
-        const vectors = (t: Exclude<HoldTarget, { kind: "pin" }>) => [
+        const vectors = (t: Exclude<HoldTarget, { kind: "pin" | "body" }>) => [
           t.point,
           ...("axis" in t ? [t.axis] : []),
           ...("normal" in t ? [t.normal] : []),

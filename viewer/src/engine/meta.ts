@@ -79,18 +79,24 @@ export type Use = Partial<Record<"drives" | "assists" | "holds", Record<string, 
 
 /**
  * A place on the body: with `joint`, a point `offset` from it at rest; `region`, the surface bound mostly to these
- * joints; `within` (metres), the part of the region that close to the point rests on a plane instead of it.
+ * joints; `within` (metres), the part of the region that close to the point rests on a plane instead of it; `facing`,
+ * the unit direction at rest in which the skin at the point faces out of the body.
  */
 export interface Anchor {
   joint?: string;
   offset?: Vec3;
   region: string[];
   within?: number;
+  facing?: Vec3;
 }
 
-/** Where a hold keeps an anchor; a pin keeps it where it was when the hold began. */
+/**
+ * Where a hold keeps an anchor; a pin keeps it where it was when the hold began; `body` on another anchor of the same
+ * body, which moves nothing: the pose meets it by its angles.
+ */
 export type HoldTarget =
   | { kind: "pin" }
+  | { kind: "body"; anchor: string }
   | { kind: "point"; prop: string; point: Vec3 }
   | { kind: "line"; prop: string; point: Vec3; axis: Vec3 }
   | { kind: "plane"; prop: string; point: Vec3; normal: Vec3 };
@@ -150,12 +156,25 @@ export interface Patch {
   variants: Variant[];
 }
 
-/** Where a motion file holds an anchor: on a prop or `floor`, with `at` (cylinder) or `face` (box), or `pin`. */
+/**
+ * Where a motion file holds an anchor: on a prop or `floor`, with `at` (cylinder) or `face` (box), `pin`, or on
+ * another `anchor` of the same body.
+ */
 export interface TargetSpec {
   prop?: string;
   at?: number;
   face?: string;
   pin?: boolean;
+  anchor?: string;
+}
+
+/** A place of a motion file's own, as rig/anchors.yaml writes one (right side for twins). */
+export interface AnchorSpec {
+  joint?: string;
+  at?: Vec3;
+  facing?: Vec3;
+  region?: string[];
+  within?: number;
 }
 
 /** A hold as a motion file writes it: by anchor, without `_r` or `_l` for both twins. */
@@ -209,6 +228,8 @@ export interface MotionFile {
   poses?: Record<string, PoseSpec>;
   clips?: Record<string, ClipSpec>;
   setups?: Record<string, { props: PropSpec[] }>;
+  /** Places of the file's own, beside the metadata's anchors (`placesOf` in engine/holds.ts). */
+  anchors?: Record<string, AnchorSpec>;
 }
 
 /** A pose of the reference data for ports: each step of the pipeline's way from its angles to its place. */

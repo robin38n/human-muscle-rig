@@ -22,7 +22,7 @@ from .paths import RIG, ROOT
 
 FPS = 30
 IDENTITY = np.array([0.0, 0.0, 0.0, 1.0])
-SECTIONS = ("poses", "clips", "setups")
+SECTIONS = ("poses", "clips", "setups", "anchors")
 NOT_ANGLES = ("lift", "hang", "public", "setup", "hold", "reach")  # entries of a pose that are not rotations of a joint
 KEYWORDS = ("base", "setup", "hold", "lift", "hang", "reach")  # entries of a pose in either form that are not angles
 SUFFIXES = (".yaml", ".yml", ".json")  # motion files
@@ -300,6 +300,15 @@ class Motion:
         self.poses = {name: based(data["poses"], name) for name in data["poses"]}
         self.clips = data["clips"]
         self.setups = props.load(data["setups"])
+        self.own_anchors = data["anchors"]  # as the files write them; their places join `anchors` (DESIGN §28)
+        if self.own_anchors:
+            from . import anchors as places  # it needs this module
+
+            if taken := sorted(set(places.parse(skeleton, self.own_anchors)) & set(self.anchors)):
+                raise ValueError(
+                    f"anchor {taken[0]!r} is the rig's: an anchor of a motion file needs a name of its own"
+                )
+            self.anchors = {**self.anchors, **places.parse(skeleton, self.own_anchors)}
         self._solved = {}
 
     @property

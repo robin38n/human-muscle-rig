@@ -178,14 +178,15 @@
       }
     },
     "anchors": {
-      "description": "Places on the body that a hold names. With `joint` it is a point: `offset` metres from that joint in the rest pose, moving with it. `region` lists joints: the surface bound mostly to them is what lies against the prop, or, without a point, what rests on a plane with its furthest part. `within` (metres): on a plane, the vertices of the region that lie this close to the point in the rest pose rest on it with their furthest one, instead of the point; on a point, a line or as a pin the point is held.",
+      "description": "Places on the body that a hold names. With `joint` it is a point: `offset` metres from that joint in the rest pose, moving with it. `region` lists joints: the surface bound mostly to them is what lies against the prop, or, without a point, what rests on a plane with its furthest part. `within` (metres): on a plane, the vertices of the region that lie this close to the point in the rest pose rest on it with their furthest one, instead of the point; on a point, a line or as a pin the point is held. `facing`: the unit direction, in the rest pose, in which the skin at the point faces out of the body: the side that rests on the floor or on another place of the body.",
       "type": "object",
       "propertyNames": {"$ref": "#/$defs/id"},
       "additionalProperties": {
-        "type": "object", "additionalProperties": false, "required": ["region"], "dependentRequired": {"joint": ["offset"], "offset": ["joint"], "within": ["joint"]},
+        "type": "object", "additionalProperties": false, "required": ["region"], "dependentRequired": {"joint": ["offset"], "offset": ["joint"], "within": ["joint"], "facing": ["joint"]},
         "properties": {"joint": {"type": "string"}, "offset": {"$ref": "#/$defs/vec3"},
                        "region": {"type": "array", "items": {"type": "string"}},
-                       "within": {"type": "number", "exclusiveMinimum": 0}}
+                       "within": {"type": "number", "exclusiveMinimum": 0},
+                       "facing": {"$ref": "#/$defs/vec3"}}
       }
     },
     "stretch": {
@@ -220,12 +221,14 @@
       ]
     },
     "hold": {
-      "description": "By anchor (a key of `anchors`): where it is held. `point`: at that point. `line`: on the line through `point` along `axis`, free to slide along it. `plane`: on the plane through `point` with the unit `normal`; a region rests on it with its furthest part. `pin`: where it was when the hold began. `prop` names the prop of the setup that the target lies on, or `floor`.",
+      "description": "By anchor (a key of `anchors`): where it is held. `point`: at that point. `line`: on the line through `point` along `axis`, free to slide along it. `plane`: on the plane through `point` with the unit `normal`; a region rests on it with its furthest part. `pin`: where it was when the hold began. `body`: on `anchor`, another place of the same body; it moves nothing, the pose meets it by its angles. `prop` names the prop of the setup that the target lies on, or `floor`.",
       "type": "object",
       "propertyNames": {"$ref": "#/$defs/id"},
       "additionalProperties": {
         "oneOf": [
           {"type": "object", "additionalProperties": false, "required": ["kind"], "properties": {"kind": {"const": "pin"}}},
+          {"type": "object", "additionalProperties": false, "required": ["kind", "anchor"],
+           "properties": {"kind": {"const": "body"}, "anchor": {"$ref": "#/$defs/id"}}},
           {"type": "object", "additionalProperties": false, "required": ["kind", "prop", "point"],
            "properties": {"kind": {"const": "point"}, "prop": {"$ref": "#/$defs/id"}, "point": {"$ref": "#/$defs/vec3"}}},
           {"type": "object", "additionalProperties": false, "required": ["kind", "prop", "point", "axis"],

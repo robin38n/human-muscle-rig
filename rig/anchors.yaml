@@ -11,9 +11,13 @@
 # within   with a point and a region: on a plane, the part of the region this many metres from the point (in
 #          the rest pose) that reaches furthest rests there instead of the point. On a point, a line or as a
 #          pin the point itself is held.
+# facing   with a point: the direction (rest pose, model axes) in which the surface there faces out of the body,
+#          the side that rests on the floor or on another part of the body. A hold of one place on another of
+#          the same body ({anchor: ...}) is judged against it (docs/DESIGN.md §28).
 #
-# Anchors on paired joints are given for the right side and exist as `<name>_r` and `<name>_l`; a hold
-# may name both at once without the ending. `body`, the whole surface, always exists.
+# Anchors on paired joints, or with a point off the body's middle on another joint (`seat` on the pelvis), are
+# given for the right side and exist as `<name>_r` and `<name>_l`; a hold may name both at once without the
+# ending. `body`, the whole surface, always exists. A motion file may add anchors of its own in this form.
 
 anchors:
   # The middle of a bar that the closed hand holds: in the hollow between the palm and the bent fingers.
@@ -67,3 +71,81 @@ anchors:
   # against a wall.
   back:
     region: [pelvis, spine, scapula]
+
+  # Places a seated, kneeling, lying or side-lying figure rests on (2026-11-26). Each point lies on the skin and
+  # moves with its joint; on a plane the part of its region within `within` of it that reaches furthest rests
+  # there, so that the contact holds as the part tilts; on a point, a line, a pin or another place of the body the
+  # point itself is held.
+
+  # The sit bones: the skin under the ischial tuberosity when seated (the buttock bound to the thigh lies 2 to 3 cm
+  # under the bone), moving with the pelvis; on a plane the buttock and thigh within 6 cm of it.
+  seat:
+    joint: pelvis
+    at: [-0.040, -0.133, 0.018]
+    facing: [0.0, -1.0, 0.0]
+    region: [pelvis, thigh]
+    within: 0.06
+  # The forearm: its ulnar border 40 % of the way from elbow to wrist, which a forearm plank, a side plank on the
+  # forearm and a figure lying on its side rest on; on a plane the forearm within 5 cm of it.
+  forearm:
+    joint: forearm
+    at: [0.0291, -0.0773, 0.0144]
+    facing: [0.986, -0.166, -0.024]
+    region: [forearm, radius]
+    within: 0.05
+  # The outer edge of the foot: the skin beside the fifth metatarsal, which a foot lying on its side rests on; on a
+  # plane the foot within 7 cm of it, from the side of the heel to the little toe.
+  foot_edge:
+    joint: foot
+    at: [-0.0609, -0.0564, 0.0425]
+    facing: [-0.707, -0.707, 0.0]
+    region: [foot, toes]
+    within: 0.07
+  # The front of the shin halfway down (tibialis anterior over the tibia), which a kneeling figure sitting back
+  # rests on; on a plane the shin within 10 cm of it.
+  shin:
+    joint: shin
+    at: [-0.0167, -0.1413, 0.0327]
+    facing: [0.0, 0.0, 1.0]
+    region: [shin]
+    within: 0.10
+  # The instep: the top of the foot over the midfoot, which a pointed foot rests on when kneeling and which a hand
+  # holds in a standing quadriceps stretch; on a plane the foot within 5 cm of it.
+  instep:
+    joint: foot
+    at: [-0.0081, 0.0137, 0.0353]
+    facing: [0.0, 0.8, 0.6]
+    region: [foot, toes]
+    within: 0.05
+  # The outer ankle: the skin over the end of the fibula, which rests on the other knee in a figure four.
+  ankle:
+    joint: shin
+    at: [-0.0322, -0.3972, -0.0178]
+    facing: [-1.0, 0.0, 0.0]
+    region: [shin, foot]
+    within: 0.03
+  # The forehead: what a child's pose or a prone figure rests its head on; on a plane the head within 4 cm of it.
+  forehead:
+    joint: head
+    at: [0.0, 0.0958, 0.1049]
+    facing: [0.0, 0.34, 0.94]
+    region: [head]
+    within: 0.04
+  # The back of the hand over the metacarpals, for wrist stretches and push-ups on the backs of the hands.
+  hand_back:
+    joint: hand
+    at: [-0.0299, -0.054, -0.0016]
+    facing: [-0.162, -0.26, -0.952]
+    region: [hand]
+    within: 0.04
+  # The knuckles of the index and middle finger, which a closed fist rests on (fist push-ups); on a plane the hand
+  # and the first finger bones within 3 cm of them.
+  fist:
+    joint: hand
+    at: [-0.0328, -0.0896, 0.0149]
+    facing: [-0.19, -0.95, 0.24]
+    region: [hand, index_01, middle_01, ring_01, little_01]
+    within: 0.03
+  # The front of the hips and thighs: whatever part of them reaches furthest rests on the floor in a prone pose.
+  hips_front:
+    region: [pelvis, thigh]

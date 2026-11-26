@@ -2,7 +2,7 @@
 // placed on their holds or the floor as `place_clip` in pipeline/anchors.py does (`playClip`). Checked against
 // them (keys.test.ts).
 import * as THREE from "three";
-import { type Holds, turned } from "./holds";
+import { type Holds, placesOf, turned } from "./holds";
 import type { Hold, HoldSpec, HoldTarget, KeySpec, Meta, MotionFile, PropSpec, TargetSpec, Vec3 } from "./meta";
 import type { Rig } from "./rig";
 
@@ -135,11 +135,22 @@ function targetOf(written: TargetSpec, props: PropSpec[]): HoldTarget {
   return { kind: "plane", prop, point: along(normal, p.size![i] / 2), normal };
 }
 
-/** A hold of a motion file in the form of the metadata: an anchor named without its side stands for both twins. */
+/**
+ * A hold of a motion file in the form of the metadata: an anchor named without its side stands for both twins, and so
+ * does a place of the body it is held on (`anchor`), each twin on the side of the anchor held on it.
+ */
 export function holdOf(spec: HoldSpec, props: PropSpec[], anchors: Meta["anchors"]): Hold {
   const out: Hold = {};
   for (const [name, written] of Object.entries(spec)) {
-    for (const anchor of name in anchors ? [name] : [`${name}_r`, `${name}_l`]) out[anchor] = targetOf(written, props);
+    for (const anchor of name in anchors ? [name] : [`${name}_r`, `${name}_l`]) {
+      if (written.anchor === undefined) {
+        out[anchor] = targetOf(written, props);
+        continue;
+      }
+      const on = written.anchor in anchors ? written.anchor : written.anchor + (anchor.match(/_[rl]$/)?.[0] ?? "");
+      if (!(on in anchors)) throw new Error(`no anchor ${written.anchor} to hold ${anchor} on`);
+      out[anchor] = { kind: "body", anchor: on };
+    }
   }
   return out;
 }
@@ -219,6 +230,9 @@ export function playClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
   );
   const { times, rotations, lift } = sample(clip.keys, poses, fps, label);
   const props = clip.setup ? motion.setups![clip.setup].props : [];
+  const places = placesOf(rig, meta, motion.anchors);
+  holds.define(places);
+  const anchors = { ...meta.anchors, ...places };
   const timeline: { time: number; hold: Hold }[] = [];
   const reach: { time: number; reach: string[] }[] = [];
   let now: string[] = [];
@@ -229,7 +243,7 @@ export function playClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
     }
     const written = key.hold ?? pose.hold ?? undefined;
     if (written) {
-      const hold = holdOf(written, props, meta.anchors);
+      const hold = holdOf(written, props, anchors);
       if (!timeline.length || !same(hold, timeline.at(-1)!.hold)) timeline.push({ time: key.time, hold });
     }
     const legs = key.reach ?? pose.reach;

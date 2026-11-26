@@ -289,7 +289,7 @@ A key that the motion should go through without stopping (the hands keep their p
 
 ### Motion files
 
-Poses and clips can be kept as data: a motion file, in JSON, checked by [`schema/motion.schema.json`](../schema/motion.schema.json). Each of its objects has fixed keys and each value one type, so that plain `Codable` types read it in Swift (below); a reader ignores keys it does not know. It has up to three sections, `poses`, `clips` and `setups`, each by name (lowercase letters, digits and `_`):
+Poses and clips can be kept as data: a motion file, in JSON, checked by [`schema/motion.schema.json`](../schema/motion.schema.json). Each of its objects has fixed keys and each value one type, so that plain `Codable` types read it in Swift (below); a reader ignores keys it does not know. It has up to four sections, `poses`, `clips`, `setups` and `anchors`, each by name (lowercase letters, digits and `_`):
 
 ```json
 {
@@ -316,7 +316,7 @@ Poses and clips can be kept as data: a motion file, in JSON, checked by [`schema
 | `setup` | the equipment it is shown on (Equipment) |
 | `hold` | what keeps it in place instead of the floor under its lowest point, by anchor (below) |
 | `lift` | metres above the floor at which the lowest point rests; not with `hold` |
-| `hang` | joints whose limb hangs by gravity: straight down from the joint, swung out until it rests against the body; angles given for such a joint apply on top. Computed by the pipeline only. |
+| `hang` | joints whose limb hangs by gravity: straight down from the joint, swung out until it rests against the body; angles given for such a joint apply on top. Computed by the pipeline only. `[]` lets none hang where the `base` does. |
 | `reach` | legs, by their thigh (`thigh` for both), that bend to their held feet: thigh, shin and foot turn as little as they must for that leg's `heel` and `ball` to be on their targets with the sole flat (Equipment, Legs that reach). Shown by itself, a pose bends a leg only where both are held. |
 
 **A hold** names anchors of `anchors` (without `_r` or `_l`: both twins) and where each is held. In the form of the metadata (Equipment) the targets are:
@@ -328,10 +328,13 @@ Poses and clips can be kept as data: a motion file, in JSON, checked by [`schema
 | `{"prop": id}` of a cylinder | `line` through its `at` along its `axis` |
 | `{"prop": id, "at": d}` of a cylinder | `point` at `at + d · axis` |
 | `{"prop": id}` or `{"prop": id, "face": f}` of a box | `plane` of its top, or of the face `f` (`top`, `bottom`, `left`, `right`, `front`, `back`, as the figure sees them): `normal` out of the box, `point` the middle of the face |
+| `{"anchor": name}` | `{"kind": "body", "anchor": name}`: on another place of the same body; without `_r` or `_l`, the twin on the held anchor's side (`{"flat_palm": {"anchor": "instep"}}` holds each hand on the foot of its side). It moves nothing (Equipment). |
 
 **A clip** has `keys`, each `{"time": seconds, "pose": name}` with options, from 0 s on in order of time; `loop` if it ends in the pose it begins in; `setup` for its equipment. Options of a key: `hold`, which applies from this key on (without it the key takes its pose's hold, else the one before; a clip has holds from its first key on or none); `reach`, by the same rule (`[]` ends it; the heel and ball of each leg it names need a hold); `pass` (above); `hop`, the height in metres of a jump on the way to this key (not with holds). `checkAt` lists times worth a close look.
 
 **A setup** lists its props as `setups` in the metadata does: `{"props": [{"id": "bar", "kind": "cylinder", "at": [0, 2.3, 0], "axis": "x", "radius": 0.014, "length": 1.2}]}`.
+
+**Places of your own** (`anchors`) add to the metadata's anchors, in the form `rig/anchors.yaml` writes them, in the rest pose's model axes (+X the body's left, +Y up, +Z front, metres): `joint` and `at`, a point on the skin that moves with the joint; `facing`, the direction the skin faces out of the body there; `region`, joints (by name, twins or chain) whose surface lies against what holds the place; `within`, the part of the region that close to the point that rests on a plane. On a paired joint (`"joint": "hand"`), or with a point off the body's middle on another joint, the place exists for both sides, `<name>_r` as written and `<name>_l` mirrored. A name may not be one of the metadata's. `{"anchors": {"hip_point": {"joint": "pelvis", "at": [-0.09, 0.05, 0.12], "facing": [0, 0, 1], "region": ["pelvis"], "within": 0.03}}}` with `{"hold": {"flat_palm": {"anchor": "hip_point"}}}` puts each hand on its hip. `placesOf` in `viewer/src/engine/holds.ts` turns them into the metadata's form for the runtime (`Holds.define` adds them; `open` and `playClip` do both), as `anchors.parse` does in the pipeline.
 
 **The repo's short form.** `rig/motion/` writes its files in YAML and shorter: a pose's angles beside its other entries (`upper_arm: {flexion: 168.4}`, a list on a chain), a key as `[time, pose]` or `[time, pose, options]`, a target as a string (`floor`, `pin` or a prop's id), `check_at`, and `public`, the repo's mark for a pose that ships in the metadata. The pipeline reads YAML in either form and JSON in the public form only, so that every JSON file it takes is one that Swift reads; what it writes is in the public form.
 
@@ -348,6 +351,7 @@ struct MotionFile: Codable {
     var poses: [String: PoseSpec]?
     var clips: [String: ClipSpec]?
     var setups: [String: SetupSpec]?
+    var anchors: [String: AnchorSpec]?         // places of the file's own, beside the metadata's
 }
 
 struct PoseSpec: Codable {
@@ -362,10 +366,19 @@ struct PoseSpec: Codable {
 }
 
 struct TargetSpec: Codable {
-    var prop: String?  // a prop of the setup, or "floor"
-    var at: Double?    // on a cylinder: metres from its middle along its axis
-    var face: String?  // of a box: top, bottom, left, right, front or back
-    var pin: Bool?     // true: where the anchor was when the hold began
+    var prop: String?    // a prop of the setup, or "floor"
+    var at: Double?      // on a cylinder: metres from its middle along its axis
+    var face: String?    // of a box: top, bottom, left, right, front or back
+    var pin: Bool?       // true: where the anchor was when the hold began
+    var anchor: String?  // another place of the same body
+}
+
+struct AnchorSpec: Codable {  // as rig/anchors.yaml writes a place: right side for twins, model axes at rest
+    var joint: String?
+    var at: [Double]?
+    var facing: [Double]?
+    var region: [String]?
+    var within: Double?
 }
 
 struct ClipSpec: Codable {
@@ -403,6 +416,15 @@ struct BakedFile: Codable {
     var poses: [String: BakedPose]
     var clips: [BakedClip]
     var setups: [String: SetupSpec]
+    var anchors: [String: Place]?     // the file's own places, as the metadata lists anchors
+}
+
+struct Place: Codable {               // as `anchors` of the metadata
+    var joint: String?
+    var offset: [Float]?
+    var region: [String]
+    var within: Float?
+    var facing: [Float]?
 }
 
 struct BakedPose: Codable {           // as `poses` of the metadata
@@ -413,7 +435,8 @@ struct BakedPose: Codable {           // as `poses` of the metadata
 }
 
 struct HoldTarget: Codable {          // as in the metadata
-    var kind: String                  // plane, line, point or pin
+    var kind: String                  // plane, line, point, pin or body
+    var anchor: String?               // body: the place of the same body it is held on
     var prop: String?
     var point: [Float]?
     var axis: [Float]?                // a line
@@ -494,13 +517,13 @@ reads the files on top of the examples as `rig/motion/` writes them, so a pose m
 
 | File | Content |
 |---|---|
-| `baked.json` | your poses in the form of the metadata's `poses`; your clips in the form of its `clips` with their frames, `rotations` per joint (a quaternion for each frame) and `rootTranslation` per frame; the setups they use. For an app without a solver (`BakedFile` in Swift). |
-| `motion.json` | your poses and clips resolved as the examples are |
+| `baked.json` | your poses in the form of the metadata's `poses`; your clips in the form of its `clips` with their frames, `rotations` per joint (a quaternion for each frame) and `rootTranslation` per frame; the setups they use; your places (`anchors`) in the form of the metadata's anchors. For an app without a solver (`BakedFile` in Swift). |
+| `motion.json` | your poses and clips resolved as the examples are, with your places as written |
 | `human-muscle-rig.clip.<clip>.usdz`, `.json.deflate` | each clip as a USDZ and as a compact file, as in the release |
 | `renders/` | with `--blender`: each pose, and each clip at its `checkAt` times or else at its keys, on both models |
 | `report.json` | the checks |
 
-Not yet possible in a file of your own: anchors of its own (they come from `rig/anchors.yaml`), props other than boxes and cylinders, `hop` or `lift` with holds, an arm that bends to meet a hold (legs do, with `reach`), and clips that travel. `hang` is computed by the pipeline only (the runtime's `sample` plays `pass`), and the files of a new setup are not written.
+Not yet possible in a file of your own: props other than boxes and cylinders (rings; a flat palm on a parallette bar, which as a cylinder holds the palm on a line), `hop` or `lift` with holds, an arm that bends to meet a hold (legs do, with `reach`; a hand held on the body is met by the pose's angles), and clips that travel. `hang` is computed by the pipeline only (the runtime's `sample` plays `pass`), and the files of a new setup are not written. Places of your own (`anchors`) are possible since 2026-11-26.
 
 ## Equipment
 
@@ -524,8 +547,9 @@ A prop is a `box` (`size` along x, y and z) or a `cylinder` (`radius`, `length`,
 
 The root translation of such a clip or pose, and the root's rotation where the holds turned the figure, already put it where it belongs, so playing it needs nothing new. What they were solved from is listed as well, for apps that pose by hand:
 
-- `anchors` names places on the body. With `joint` and `offset` an anchor is a point that moves with that joint: `offset` metres from it in the rest pose (`palm_r`: the middle of a bar in the closed right hand; `flat_palm_r`: the middle of the open hand on the floor; `ball_r`: the ball of the foot; `knee_r`: the front of the knee; `heel_r`: the underside of the heel). `region` lists joints; the surface bound mostly to them is what lies against the prop. An anchor with a region and no point rests on a plane with whatever part of the region reaches furthest (`toes_r`, `upper_back`, `back`). With `within` as well, it is the part of the region within that many metres of the point in the rest pose that rests on a plane, so that `heel_r` stands on the floor with its underside and leans on a wall with its back; on a point, a line or as a pin the point is held. A foot is flat on the floor when `heel` and `ball` both are.
-- `hold` on a pose, and `holds` on a clip (a list of `{time, hold}`, each applying from its time on), say by anchor where it is held: `{"kind": "line", "prop": "bar", "point": [...], "axis": [...]}` keeps it on the line through `point` along `axis`, free to slide along it; `point` at that point; `plane` on the plane through `point` with `normal` (a region rests on it with its furthest part); `pin` where it was when the hold began. `prop` is the prop the target lies on, or `floor`.
+- `anchors` names places on the body. With `joint` and `offset` an anchor is a point that moves with that joint: `offset` metres from it in the rest pose (`palm_r`: the middle of a bar in the closed right hand; `flat_palm_r`: the middle of the open hand on the floor; `ball_r`: the ball of the foot; `knee_r`: the front of the knee; `heel_r`: the underside of the heel). `region` lists joints; the surface bound mostly to them is what lies against the prop. An anchor with a region and no point rests on a plane with whatever part of the region reaches furthest (`toes_r`, `upper_back`, `back`, `hips_front`). With `within` as well, it is the part of the region within that many metres of the point in the rest pose that rests on a plane, so that `heel_r` stands on the floor with its underside and leans on a wall with its back; on a point, a line or as a pin the point is held. A foot is flat on the floor when `heel` and `ball` both are.
+- Places a figure sits, kneels or lies on (2026-11-26), each a point on the skin with `within` and a `facing`, the unit direction in the rest pose in which the skin there faces out of the body: `seat_r` and `seat_l`, the sit bones (on `pelvis`, a twin for each side); `forearm_r`, the ulnar border of the forearm; `foot_edge_r`, the outer edge of the foot; `shin_r`, the front of the shin; `instep_r`, the top of the foot; `ankle_r`, the outer ankle; `forehead`; `hand_back_r`, the back of the hand; `fist_r`, the knuckles of a closed fist. Hold a seated figure by its seat and heels, a kneeling one by its knees, shins or insteps, one on its side by the edge of its foot and its forearm: the placement turns the figure until they all rest on the floor.
+- `hold` on a pose, and `holds` on a clip (a list of `{time, hold}`, each applying from its time on), say by anchor where it is held: `{"kind": "line", "prop": "bar", "point": [...], "axis": [...]}` keeps it on the line through `point` along `axis`, free to slide along it; `point` at that point; `plane` on the plane through `point` with `normal` (a region rests on it with its furthest part); `pin` where it was when the hold began; `{"kind": "body", "anchor": "knee_l"}` on another place of the same body (a hand on a foot, an ankle on a knee). `prop` is the prop the target lies on, or `floor`. A hold on the body moves nothing: placement leaves it out, and the pose meets it by its angles (the build and `pipeline motion` report how far off it is: the held point at most 5 mm from the surface of the place it is held on, the held tissue at most 15 mm under that surface along the place's `facing`, and the two places facing each other).
 
 To keep a figure on its holds while you change its joints, move the root, and turn it where a translation is not enough, so that the anchors return to their targets. `placement` in `pipeline/pose.py` is the reference; `viewer/src/engine/holds.ts` does the same at runtime (`Holds.placement` for a frame, `Holds.clip` for a clip with its pins) and a test holds it to the pipeline, so you can port it as it is. Per frame, with your joint rotations and the root at zero translation:
 
@@ -546,7 +570,7 @@ In a clip, in the frame a hold begins, the legs first bend as in the hold before
 
 **The stance (checked).** The build and `pipeline motion` judge every pose and clip frame on both models. A foot is held flat on the floor where its heel and ball are held, each on the floor or by a pin within 5 mm of it. Then heel and ball stay within 5 mm of the floor (the heel by its underside) and within 5 mm of where they were when the foot was first held so, the sole turns at most 3° off level about its length, and the knee lies at most 100 mm from the line through heel and ball towards the body's middle and 50 mm away from it. A foot that stands on the floor unheld (some part of it within 1 cm) keeps heel and ball within 5 mm of where it came down. The knees of a squat to thighs level on feet turned 30° out lie 80 mm inside the feet's lines; the knees of a squat whose knees fell together lay 179 mm inside them.
 
-**The balance (checked).** The build and `pipeline motion` judge every pose and clip frame in which the figure stands on its feet alone, once (the lighter model's skin gives the soles). The centre of mass is the mean of the centres of ten body segments weighted by their masses, from the table of de Leva 1996 for men in `rig/balance.yaml`, each segment's centre carried by a joint, so a port computes it from the rest positions of the joints in the metadata. The support is the convex hull on the floor of the sole's points within 1 cm of it. The centre of mass projected on the floor must lie inside it by at least 10 mm. Not judged: frames in the air (no foot within 5 mm of the floor), figures held by anything but heels, balls and toes on the floor (hands, a knee, the back, a wall, a prop), and frames in which another part of the body is within 1 cm of the floor. A pose without `hold` is placed on the floor by its rule and judged where that leaves it on its feet alone; a pose that a clip of the file takes as a key and that has no hold of its own is judged in the clip's frames instead, where the clip's holds place it. A squat of two poses needs a key passed halfway down and up (`pass`, as `squat_50` in the example), with the hips back and the trunk forward: the joints interpolate one by one, and between two poses of round angles the centre of mass passes behind the heels (24 mm at the example's depth). The poses `rest` and `stand` held by heel and ball stand 11.5 mm inside the support: flat soles tilt the rest pose back by 2°, and a pose that leans back further fails.
+**The balance (checked).** The build and `pipeline motion` judge every pose and clip frame that rests on the floor alone, once (the lighter model's skin gives what touches it). The centre of mass is the mean of the centres of ten body segments weighted by their masses, from the table of de Leva 1996 for men in `rig/balance.yaml`, each segment's centre carried by a joint, so a port computes it from the rest positions of the joints in the metadata. The support is the convex hull on the floor of the skin's points within 1 cm of it: the soles of a figure that stands, and the hands, knees, shins, feet and seat of one that kneels, sits or leans on its hands. The centre of mass projected on the floor must lie inside it by at least 10 mm. Not judged: frames in the air (no point within 5 mm of the floor), figures held by a prop (a bar, a wall, a box; holds on the floor, pins and holds on the body do not count), and figures lying on the trunk (skin bound mostly to the pelvis, the spine, the shoulder blades or the collarbones within 1 cm of the floor), which settle on it by rolling where the placement sets them down on their lowest point. A pose without `hold` is placed on the floor by its rule and judged on what that leaves touching it; a pose that a clip of the file takes as a key and that has no hold of its own is judged in the clip's frames instead, where the clip's holds place it. A squat of two poses needs a key passed halfway down and up (`pass`, as `squat_50` in the example), with the hips back and the trunk forward: the joints interpolate one by one, and between two poses of round angles the centre of mass passes behind the heels (24 mm at the example's depth). The poses `rest` and `stand` held by heel and ball stand 11.5 mm inside the support: flat soles tilt the rest pose back by 2°, and a pose that leans back further fails.
 
 ## Testing a port
 

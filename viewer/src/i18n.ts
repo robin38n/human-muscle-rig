@@ -436,6 +436,16 @@ const ANCHORS: Texts = {
   toes: ["Toes", "Zehen"],
   upper_back: ["Upper back", "Oberer Rücken"],
   back: ["Back", "Rücken"],
+  seat: ["Sit bones", "Sitzbeinhöcker"],
+  forearm: ["Forearm", "Unterarm"],
+  foot_edge: ["Outer edge of the foot", "Fußaußenkante"],
+  shin: ["Front of the shin", "Schienbein"],
+  instep: ["Instep", "Spann"],
+  ankle: ["Outer ankle", "Außenknöchel"],
+  forehead: ["Forehead", "Stirn"],
+  hand_back: ["Back of the hand", "Handrücken"],
+  fist: ["Fist, knuckles", "Faust, Knöchel"],
+  hips_front: ["Front of the hips", "Hüfte vorn"],
 };
 
 /** `side_bend_left` → `Side bend left`, for names no table knows yet. */

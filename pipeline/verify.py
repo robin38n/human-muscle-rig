@@ -753,6 +753,36 @@ def against_props(m, body, q, root, setup, held):
     return worst, beyond
 
 
+def against_body(m, layers, world, touches):
+    """Places held on the same body in one posed frame: {measure: (metres, what)} for "miss" (a held point from the
+    surface its target rests with, or from the target's point) and "pressed" (how far the held part's tissue lies
+    under the target's surface, along the target's facing), and the touches whose places face away from each other.
+
+    layers: of the model judged; world: pose.world_matrices; touches: [(Anchor, Anchor it is held on)].
+    """
+    sk = m.skeleton
+    worst, away = dict.fromkeys(("miss", "pressed"), (0.0, "")), []
+    for held, on in touches:
+        at = held.at(sk, layers, world)
+        contact = on.surface(sk, layers, world) if on.region else on.at(sk, layers, world)[None]
+        gap = np.linalg.norm(contact - at, axis=1)
+        if gap.min() > worst["miss"][0]:
+            worst["miss"] = (float(gap.min()), f"{held.name} off {on.name}")
+        if on.facing is None:
+            continue
+        normal = world[on.joint, :3, :3] @ np.asarray(on.facing)
+        if held.facing is not None and normal @ (world[held.joint, :3, :3] @ np.asarray(held.facing)) > 0:
+            away.append(f"{held.name} faces away from {on.name}")
+        if held.region:
+            c = contact[np.argmin(gap)]
+            tissue = held.surface(sk, layers, world)
+            tissue = tissue[np.linalg.norm(tissue - c, axis=1) < 0.03]
+            depth = float(np.max(-(tissue - c) @ normal, initial=0.0))
+            if depth > worst["pressed"][0]:
+                worst["pressed"] = (depth, f"{held.name} into {on.name}")
+    return worst, away
+
+
 def written(m, variant="full"):
     """What `check_anchors` judges, read from dist/: (anchors by name, setups by name, poses, clips) of the metadata
     and the GLB of `variant`. The clips' rotations are those of the written animations."""
@@ -783,15 +813,19 @@ def check_anchors(m, named, setups, poses, clips, shown=None):
     worst = dict.fromkeys(HOLD_LIMITS, (0.0, ""))
     beyond, frames, with_holds = [], 0, 0
 
-    def judge(where, q, root, setup, held):
+    def judge(where, q, root, setup, held, touches=()):
         nonlocal frames, with_holds
         found, off = against_props(m, body, q, root, setups.get(setup, {}), held)
+        if touches:
+            on_body, away = against_body(m, (shown or m).layers, pose.world_matrices(sk, q, root), touches)
+            found = {k: max(v, on_body.get(k, (0.0, "")), key=lambda e: e[0]) for k, v in found.items()}
+            off = [*off, *away]
         for measure, (metres, what) in found.items():
             if metres > worst[measure][0]:
                 worst[measure] = (metres, f"{where}: {what}")
         beyond.extend(f"{where}: {what}" for what in off)
         frames += 1
-        with_holds += bool(held)
+        with_holds += bool(held or touches)
 
     def posed(q, root):
         return body.posed(pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
@@ -800,11 +834,12 @@ def check_anchors(m, named, setups, poses, clips, shown=None):
         hold = {a: h for a, h in (hold or {}).items() if h["kind"] != anchors.PIN}
         targets = anchors.held(hold, named)
         held = [(anchor, target, hold[anchor.name]["prop"]) for anchor, target in targets.items()]
-        judge(where, q, root, setup, held)
+        judge(where, q, root, setup, held, anchors.touches(hold, named))
     for name, rotations, root, holds, setup, loops in clips:
         held = anchors.held_frames(sk, m.layers, rotations, root, holds, named)
+        touching = anchors.touch_frames(holds, named, len(rotations))
         for f in range(len(rotations)):
-            judge(f"{name} frame {f}", rotations[f], root[f], setup, held[f])
+            judge(f"{name} frame {f}", rotations[f], root[f], setup, held[f], touching[f])
         # where the body is, not only the root: holds may turn the root as well
         apart = float(np.linalg.norm(posed(rotations[-1], root[-1]) - posed(rotations[0], root[0]), axis=1).max())
         apart = apart if loops else 0.0

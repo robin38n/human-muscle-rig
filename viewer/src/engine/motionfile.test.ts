@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { type Skin, Holds } from "./holds";
+import { type Skin, Holds, placesOf } from "./holds";
 import { playClip } from "./keys";
 import type { Meta, MotionFile, PortsFile, Quat, Vec3 } from "./meta";
 import { type Own, based, checked, formatFile, freeName, holdSpec, open, spelled, withPose } from "./motionfile";
@@ -78,6 +78,9 @@ describe("reading a motion file", () => {
     ['{"setups": {"s": {"props": [{"id": "floor", "kind": "box", "at": [0, 0, 0], "size": [1, 1, 1]}]}}}', "id"],
     ['{"setups": {"s": {"props": [{"id": "c", "kind": "cylinder", "at": [0, 0, 0], "axis": "w"}]}}}', "props/0"],
     ["[1, 2]", "file: must be an object"],
+    ['{"anchors": {"a": {"within": 0.1}}}', "anchors/a: needs a joint or a region"],
+    ['{"anchors": {"a": {"region": ["hand"], "facing": [0, 0, 1]}}}', "anchors/a: `at` and `facing` need a joint"],
+    ['{"poses": {"a": {"hold": {"palm": {"anchor": "knee", "prop": "floor"}}}}}', "poses/a/hold/palm"],
   ])("refuses %s", (text, where) => {
     expect(() => checked(JSON.parse(text))).toThrow(new RegExp(where.replace(/[[\]{}]/g, "\\$&")));
   });
@@ -113,6 +116,41 @@ describe.skipIf(!meta || !examples || !held || !floor)("motion files on the buil
   const rig = new Rig(meta!);
   const holds = new Holds(meta!, rig, (name) => ({ ...floor!.surfaces, ...held!.surfaces })[name]);
   const opened = (file: unknown, name = "mine.json") => open(rig, holds, meta!, examples!, file, name);
+
+  it("adds a file's own places beside the metadata's, mirrored for twins, and holds one on another place", () => {
+    // as tests/test_motion_files.py: the places of a file and a hold on the body
+    const file: MotionFile = {
+      anchors: {
+        hip_point: { joint: "pelvis", at: [-0.09, 0.05, 0.12], facing: [0, 0, 2], region: ["pelvis"], within: 0.03 },
+        knuckles: { joint: "hand", at: [-0.03, -0.09, 0.01], region: ["index_01", "hand"] },
+      },
+      poses: {
+        hands_on_hips: {
+          base: "stand",
+          hold: { heel: { prop: "floor" }, ball: { prop: "floor" }, flat_palm: { anchor: "hip_point" } },
+          hang: [],
+        },
+      },
+    };
+    const places = placesOf(rig, meta!, file.anchors);
+    expect(places.hip_point_l).toEqual({
+      joint: "pelvis",
+      offset: [0.09, 0.05, 0.12],
+      region: ["pelvis"],
+      within: 0.03,
+      facing: [0, 0, 1],
+    });
+    expect(places.knuckles_l.region).toEqual(["hand_l", "index_01_l"]); // twins on its side, in the skeleton's order
+    const mine = opened(file);
+    expect(mine.poses.hands_on_hips.hold!.flat_palm_r).toEqual({ kind: "body", anchor: "hip_point_r" });
+    expect(holds.anchors.get("hip_point_r")!.facing!.toArray()).toEqual([0, 0, 1]);
+    // the place on the body moves nothing: the figure stands on its feet as `stand` does
+    const stand = opened({
+      poses: { on_feet: { base: "stand", hold: { heel: { prop: "floor" }, ball: { prop: "floor" } } } },
+    });
+    expect(metres(mine.poses.hands_on_hips.rootTranslation, stand.poses.on_feet.rootTranslation)).toBeLessThan(1e-9);
+    expect(() => placesOf(rig, meta!, { heel: { joint: "foot" } })).toThrow(/anchor heel is the rig's/);
+  });
 
   it("spells out twins and chains, and adds a joint given twice", () => {
     const angles = spelled(rig, meta!, {
