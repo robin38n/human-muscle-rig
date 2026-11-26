@@ -214,6 +214,34 @@ def test_the_stretch_check_of_a_motion_file_judges_its_poses_clips_and_mirror_im
     assert "jumps: 1 in clip frames (" in detail
 
 
+def test_the_stretch_check_of_a_motion_file_of_clips_alone_judges_its_clips(tmp_path, monkeypatch):
+    # the comparison of a pose with its mirror image took the largest of none and stopped `pipeline motion`
+    from pipeline import stretch
+
+    sk, points = bent_path()
+    monkeypatch.setattr(verify, "BUILD", tmp_path)
+    monkeypatch.setenv("PIPELINE_JOBS", "1")
+    clip = {"name": "bend", "rotations": np.array([bent(d) for d in range(0, 151, 5)])}
+    path = tmp_path / "motion.yaml"
+    path.write_text("poses:\n  stand: {j1: {flexion: 150}}\n")
+    motion = pose.Motion(sk, path)
+
+    def check():
+        return verify.check_stretch(tiny_model(), [clip], motion, lambda *_: None, {"m": points}, [])
+
+    ok, detail = check()
+    assert ok and detail.startswith("0 poses, 31 clip frames, 1 paths;"), detail
+    smooth = stretch.length
+
+    def stepped(skeleton, path, local_q=None):  # 30 % longer at once past 100 degrees of bend either way
+        degrees = 0.0 if local_q is None else np.degrees(2 * np.arctan2(abs(local_q[1][0]), local_q[1][3]))
+        return smooth(skeleton, path, local_q) * (1.3 if degrees > 100 else 1.0)
+
+    monkeypatch.setattr(verify.stretch, "length", stepped)
+    ok, detail = check()
+    assert not ok and detail.startswith("jump: m +0.") and "at bend frame 20.00" in detail, detail
+
+
 def test_contacts_notice_a_structure_that_sinks_into_its_neighbour():
     import numpy as np
 

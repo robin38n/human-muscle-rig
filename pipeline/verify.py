@@ -1567,8 +1567,9 @@ def check_stretch(m, clips, motion, log=print, paths=None, poses=None):
     order = [ids.index(twin[sid]) if sid in twin else None for sid in ids]
     paired = [s for s, o in enumerate(order) if o is not None]
     twins = [order[s] for s in paired]
-    worst = max(float(np.abs(R[f"mirrored {name}"][0][twins] - R[f"pose {name}"][0][paired]).max(initial=0.0))
-                for name in poses)  # fmt: skip
+    # a file of clips alone has no pose to mirror
+    worst = max((float(np.abs(R[f"mirrored {name}"][0][twins] - R[f"pose {name}"][0][paired]).max(initial=0.0))
+                 for name in poses), default=0.0)  # fmt: skip
     if worst > 1e-5:
         problems.append(f"a pose and its mirror image differ by {worst:.1e}")
     # neutral
