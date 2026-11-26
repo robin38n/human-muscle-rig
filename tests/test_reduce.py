@@ -1,4 +1,4 @@
-"""The animations of the release keep the keys their frames need and no more (DESIGN 34)."""
+"""The animations of the release keep the keys their frames need and no more (DESIGN 32)."""
 
 import json
 

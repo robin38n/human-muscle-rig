@@ -1,4 +1,4 @@
-"""The keys of a clip that its frames need (DESIGN 34): the clip is baked at every frame, and a joint whose rotation
+"""The keys of a clip that its frames need (DESIGN 32): the clip is baked at every frame, and a joint whose rotation
 (or the root's translation) the neighbouring keys give back within a bound gets no key there. Rotations are
 interpolated by slerp as glTF does, translations linearly."""
 
