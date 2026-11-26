@@ -308,6 +308,20 @@ binding:
     pectineus: {joint: thigh, span: [0, 0.9], blend: 0.5}
     teres_minor: {joint: upper_arm, span: [0.5, 0], evened: false}
     teres_major: {joint: upper_arm, span: [0.5, 0], evened: false}
+  # soft structures handed from a hinge's parent to its joint by their place along the joint's bone, in metres from the
+  # joint: on the parent's side up to the first, on the joint's beyond the second. The calf muscles lie on the shin and
+  # reach above the joint line only with their heads and the tendon of popliteus; blended by the field there, popliteus
+  # was crushed between femur and tibia in a deep bend (0.30 of its volume with the knee bent 160).
+  cut:
+    popliteus: {joint: shin, span: [-0.01, 0.015]}
+    soleus: {joint: shin, span: [-0.01, 0.03]}             # with plantaris, which rises above the lateral condyle
+    gastrocnemius_medial: {joint: shin, span: [-0.02, 0.02]}
+    gastrocnemius_lateral: {joint: shin, span: [-0.02, 0.02]}
+  # the lighter model's skin round a hinge (lite.py): on the inner side of the bend the joint's share runs with the
+  # angle round the axis within `near` metres of the joint, back to the field's by `far` (skin.folded). Handed over
+  # by the field, the skin behind the knee was driven over itself and folded in a deep bend.
+  fold:
+    shin: {near: 0.06, far: 0.12}
 
 # Movements the pose sampler adds by itself.
 drivers:

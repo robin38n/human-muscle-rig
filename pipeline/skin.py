@@ -520,6 +520,70 @@ def outward(W, points, skeleton, joint, start, end, blend=1.0):
     return W
 
 
+def _hand(W, skeleton, joint, share):
+    """W with the share of a joint and everything hanging on it set to `share` (n,), each side split as before."""
+    below = np.array(_below(skeleton, joint))
+    rest = np.setdiff1d(np.arange(W.shape[1]), below)
+    for columns, own, fallback in ((below, share, joint), (rest, 1 - share, skeleton.parents[joint])):
+        part = W[:, columns]
+        total = part.sum(axis=1, keepdims=True)
+        part = np.divide(part, total, out=np.zeros_like(part), where=total > 1e-9)
+        part[total[:, 0] <= 1e-9] = columns == fallback  # none there: the joint, or its parent, takes it all
+        W[:, columns] = own[:, None] * part
+    return W
+
+
+def _below(skeleton, joint):
+    """A joint and every joint hanging on it, not its in-between joints."""
+    out = [joint]
+    for j, p in enumerate(skeleton.parents):  # parents come before their children
+        if p in out:
+            out.append(j)
+    return out
+
+
+def _bone(skeleton, joint):
+    """Unit vector from a joint to its first child that is not an in-between joint."""
+    helpers = {h for between in skeleton.eases.values() for h in between}
+    child = next(j for j, p in enumerate(skeleton.parents) if p == joint and j not in helpers)
+    bone = skeleton.positions[child] - skeleton.positions[joint]
+    return bone / np.linalg.norm(bone)
+
+
+def cut(W, points, skeleton, joint, start, end):
+    """Hand weights to a hinge's joint by a point's place along the joint's bone, in metres from the joint: all on the
+    parent's side up to `start`, all on the joint's beyond `end`, evenly between.
+
+    For a structure that lies on the joint's bone and reaches across the joint only with its attachment, as the calf
+    muscles at the knee: blended by the field near the joint, its body is crushed between the bones in a deep bend.
+    """
+    W = np.array(W, dtype=np.float64)
+    place = (np.asarray(points, np.float64) - skeleton.positions[joint]) @ _bone(skeleton, joint)
+    return _hand(W, skeleton, joint, np.clip((place - start) / (end - start), 0.0, 1.0))
+
+
+def folded(W, points, skeleton, joint, near, far):
+    """Hand weights to a hinge's joint by the angle round its axis on the inner side of the bend.
+
+    A point the share t of a bend θ carries round the axis moves along the circle about it; where t changes faster than
+    1/θ per radian of that circle the surface is driven over itself and folds (the 1 − θ r ∂t/∂s of DESIGN §25, with s
+    along the circle). On the inner side the joint's share therefore runs evenly with the angle, from 1 along the
+    joint's bone to 0 along the parent's, which folds no bend short of a half turn. It holds within `near` metres of
+    the joint and fades back to the given weights by `far`; the outer side keeps them.
+    """
+    W = np.array(W, dtype=np.float64)
+    axis = next(iter(skeleton.axes[skeleton.names[joint]].values()))
+    bone = _bone(skeleton, joint)
+    bone -= (bone @ axis) * axis
+    bone /= np.linalg.norm(bone)
+    inner = np.cross(axis, bone)  # where the joint's bone goes as the bend starts
+    v = np.asarray(points, np.float64) - skeleton.positions[joint]
+    angle = np.arctan2(v @ inner, v @ bone)
+    share = W[:, _below(skeleton, joint)].sum(axis=1)
+    reach = np.clip((far - np.linalg.norm(v, axis=1)) / (far - near), 0.0, 1.0) * (angle > 0)
+    return _hand(W, skeleton, joint, share + reach * (np.clip(1 - angle / np.pi, 0.0, 1.0) - share))
+
+
 def ease(W, skeleton, joints=None):
     """Hand weights from a joint's parent side to the joint through its in-between joints.
 

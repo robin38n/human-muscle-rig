@@ -147,6 +147,12 @@ def _assemble(log):
     }
     if unknown := set(outward) - {s.id for s in structures if s.layer != "bones" and not s.along}:
         raise ValueError(f"binding.outward names no soft structure handed over by the field: {sorted(unknown)}")
+    cuts = {  # structures handed to a hinge's joint by their place along its bone (the meshes are right sides)
+        sid: (skeleton.index(skeleton.joints(spec["joint"])[0]), *spec["span"])
+        for sid, spec in skeleton.config["binding"].get("cut", {}).items()
+    }
+    if unknown := set(cuts) - {s.id for s in structures if s.layer != "bones" and not s.along}:
+        raise ValueError(f"binding.cut names no soft structure handed over by the field: {sorted(unknown)}")
     for s in structures:
         for key, V, F in meshes.get(s.id, ()):
             if s.layer == "bones":
@@ -159,6 +165,8 @@ def _assemble(log):
             W = field_.sample(V, skeleton.mirror, limb)
             if s.joints:
                 W = skin.restrict(W, allowed(s), V)
+            if s.id in cuts:
+                W = skin.cut(W, V, skeleton, *cuts[s.id])
             if s.id in outward:
                 W = skin.outward(W, V, skeleton, *outward[s.id])
             staged = skin.ease(skin.twist(W, V, skeleton), skeleton, others)

@@ -73,6 +73,29 @@ def test_the_shoulders_deep_muscles_keep_their_volume_with_the_arm_raised_and_tu
 
 
 @pickled
+def test_the_calf_keeps_its_volume_and_its_place_with_the_knee_fully_bent_and_the_skin_behind_it_folds_less():
+    rigged, light = space.load()
+    sk = rigged.skeleton
+    cell = {i.id: i.cell for i in rigged.instances}
+    for bent in ({"shin": {"flexion": 160}}, {"thigh": {"flexion": 125}, "shin": {"flexion": 145}}):
+        q = pose.Motion(sk, []).solve(bent)
+        matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q))
+        *_, volume = space.faces(rigged, matrices)
+        for structure in ("popliteus_l", "soleus_l", "gastrocnemius_medial_l", "gastrocnemius_lateral_l"):
+            assert volume[cell[structure]] > 0.6, (bent, structure)  # popliteus kept 0.30 at the first (DESIGN 31)
+        muscles = rigged.layers["muscles"]
+        calf = np.isin(muscles.cell, [cell["popliteus_l"], cell["soleus_l"]])
+        posed = pose.skin(muscles.V[calf].astype(np.float64), muscles.joints[calf], muscles.weights[calf], matrices)
+        shin = sk.index("shin_l")
+        rigid = muscles.V[calf] @ matrices[shin, :3, :3].T + matrices[shin, :3, 3]
+        below = (muscles.V[calf] - sk.positions[shin]) @ [0, -1, 0] > 0.03  # below the joint line
+        assert np.percentile(np.linalg.norm(posed - rigid, axis=1)[below], 90) < 0.005  # it stays on the shin
+    q = pose.Motion(sk, []).solve({"shin": {"flexion": 145}})
+    counted, _, flipped, _ = space.faces(light, pose.skin_matrices(sk, pose.world_matrices(sk, q)))
+    assert flipped.sum() / counted.sum() < 0.005  # 0.74 % of the lighter model's triangles before (DESIGN 31)
+
+
+@pickled
 def test_the_faces_are_judged_as_the_deformation_check_judges_them_on_both_models():
     rigged, light = space.load()
     sk = rigged.skeleton

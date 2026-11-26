@@ -805,6 +805,8 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
         return kinds[-k - 1] if k < 0 else body.structures[body.ids[k]]
 
     number = _vertex_structures(F, found, len(V))
+    folds = {skeleton.index(skeleton.joints(n)[0]): s for n, s in skeleton.config["binding"].get("fold", {}).items()}
+    limb_of = skin._limbs(skeleton)
     right = np.flatnonzero(V[:, 0] <= 0)  # the left side is their mirror image
     W = np.zeros((len(V), len(skeleton.names)))
     fixed = np.zeros(len(V), bool)  # bone: rigid, and holds its place while the rest is evened out
@@ -836,6 +838,9 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
             fixed[sel[ahead]] = True
         if s.joints:
             w = skin.restrict(w, allowed(s), V[sel])
+        for joint, spec in folds.items():  # the skin round a hinge, on the inner side of its bend
+            if limb == limb_of[joint]:
+                w = skin.folded(w, V[sel], skeleton, joint, spec["near"], spec["far"])
         W[sel] = skin.ease(skin.twist(w, V[sel], skeleton), skeleton, others)
     left = np.flatnonzero(V[:, 0] > 0)
     midline = np.flatnonzero(mirror == np.arange(len(V)))

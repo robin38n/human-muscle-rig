@@ -350,6 +350,29 @@ def test_outward_hands_a_structure_to_the_joint_by_its_distance_from_it():
     assert np.allclose(inward[:, [1, 3]].sum(axis=1), [1, 1, 1, 0.5, 0])
 
 
+def test_cut_hands_a_structure_to_the_joint_by_its_place_along_the_joints_bone():
+    sk = eased_skeleton(1)  # trunk, limb at y = 1, limb_ease1, tip at y = 2: the limb's bone points up
+    points = np.array([[0.3, y, 0.0] for y in (0.9, 1.0, 1.05, 1.1, 1.3)])  # beside the bone: only y counts
+    W = np.array([[1, 0, 0, 0], [0.5, 0.3, 0, 0.2], [1, 0, 0, 0], [0.2, 0.8, 0, 0], [0.9, 0.1, 0, 0]])
+    handed = skin.cut(W, points, sk, 1, 0.0, 0.1)
+    assert np.allclose(handed.sum(axis=1), 1)
+    assert np.allclose(handed[:, [1, 3]].sum(axis=1), [0, 0, 0.5, 1, 1])  # the parent's up to 0, the joint's from 0.1
+    assert np.allclose(handed[3], [0, 1, 0, 0]) and np.allclose(handed[4], [0, 1, 0, 0])  # the joint takes it there
+
+
+def test_folded_runs_the_joints_share_with_the_angle_round_the_axis_on_the_inner_side():
+    sk = eased_skeleton(1)  # the limb's bone points up and bends about x: its inner side is +z
+    at = np.radians([18, 45, 90, 135, 180, -90])  # from beside the joint's bone over the inner side, and the outer side
+    points = np.stack([np.zeros(6), 1 + 0.05 * np.cos(at), 0.05 * np.sin(at)], axis=1)
+    W = np.tile([0.5, 0.3, 0, 0.2], (6, 1))
+    folded = skin.folded(W, points, sk, 1, 0.1, 0.2)
+    assert np.allclose(folded.sum(axis=1), 1)
+    assert np.allclose(folded[:, [1, 3]].sum(axis=1), [0.9, 0.75, 0.5, 0.25, 0, 0.5])  # outside: the field's
+    assert np.allclose(folded[1, [1, 3]], [0.45, 0.3])  # the joint's side keeps its proportions
+    beyond = np.array([[0.0, 1.0, 0.25]])  # on the inner side, beyond `far`
+    assert np.allclose(skin.folded(W[:1], beyond, sk, 1, 0.1, 0.2), W[:1])
+
+
 def test_in_between_joints_take_equal_shares_of_the_rotation(tmp_path):
     sk = eased_skeleton(2)
     q, _ = motion(tmp_path, sk, "{bent: {limb: {flexion: 90}}}").local("bent")
