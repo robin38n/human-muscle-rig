@@ -371,6 +371,38 @@ def test_the_rigs_places_lie_on_the_skin_and_face_out_of_it():
         assert (point - middle) @ np.asarray(anchor.facing) > 0, name
 
 
+@pytest.mark.parametrize(
+    "name, flexion", [("palm_heel", 0), ("palm_heel", -35), ("palm_heel", -60), ("false_grip", 45), ("false_grip", 55)]
+)
+def test_a_bar_through_a_hand_on_top_of_it_lies_against_the_heel_of_the_hand(name, flexion, tmp_path):
+    # `palm` is the middle of a bar in the hollow of the closed fingers; on top of a bar and in the false grip the bar
+    # lies against the heel of the hand: one of 14 mm radius through the anchor, across the hand, touches hand and
+    # forearm there and enters them by at most 1.3 mm, as `palm` enters the closed hand
+    from pipeline import model
+    from pipeline.paths import RIG
+
+    m = model.build(lambda *_: None)
+    sk = m.skeleton
+    anchor = anchors.load(sk)[name + "_r"]
+    path = tmp_path / "hand.yaml"
+    path.write_text(f"poses:\n  held: {{base: bar_grip, hand: {{flexion: {flexion}}}}}\n")
+    world = pose.world_matrices(sk, pose.Motion(sk, [RIG / "motion", path]).local("held")[0])
+    hand = sk.index("hand_r")
+    along = sk.positions[sk.index("middle_01_r")] - sk.positions[hand]
+    out = np.asarray(anchor.facing) - (np.asarray(anchor.facing) @ along) * along / (along @ along)
+    across = world[hand, :3, :3] @ np.cross(along, out) / np.linalg.norm(np.cross(along, out))
+    parts = ("hand", "forearm", "radius")
+    near = [j for j, joint in enumerate(sk.names) if joint.endswith("_r") and joint.startswith(parts)]
+    matrices, deepest = pose.skin_matrices(sk, world), -1.0
+    for layer in m.layers.values():
+        own = anchors.bound_to(layer, near)
+        P = pose.skin(layer.V[own].astype(np.float64), layer.joints[own], layer.weights[own], matrices)
+        P -= anchor.at(sk, m.layers, world)
+        P -= np.outer(P @ across, across)
+        deepest = max(deepest, 0.014 - np.linalg.norm(P, axis=1).min(initial=1.0))
+    assert 0.0003 < deepest < 0.0013, deepest
+
+
 def test_a_region_takes_the_in_between_joints_of_its_joints_along():
     from tests.test_pose_skin import eased_skeleton
 
@@ -928,6 +960,33 @@ def test_the_pike_push_up_passes_every_check_of_pipeline_motion_its_palms_kept_o
             assert turned_by(world[hand, :3, :3], first[hand, :3, :3]) < 1e-4, f
             # the legs do not reach: the root keeps the balls as near as the keys keep the distance between them
             assert np.linalg.norm(ball.at(sk, m.layers, world) - ball.at(sk, m.layers, first)) < 2e-3, f
+
+
+@pickled
+def test_the_muscle_up_passes_every_check_of_pipeline_motion_its_hands_rolling_over_the_bar_in_the_false_grip(
+    armed, tmp_path
+):
+    from pipeline import bake
+
+    path = ROOT / "tests" / "data" / "muscle_up.yaml"  # a fixture, not an example (DESIGN 30)
+    results = bake.run(path, tmp_path, log=lambda *_: None)
+    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
+    m, _ = armed
+    sk = m.skeleton
+    motion = pose.Motion(sk, [ROOT / "rig" / "motion", path], body=pose.Body(m), anchors=anchors.load(sk))
+    _, rotations, lift = motion.sample("muscle_up")
+    q, root = anchors.place_clip(m, motion, "muscle_up", rotations, lift)
+    for side in ("_r", "_l"):
+        grip, hand = motion.anchors["false_grip" + side], sk.index("hand" + side)
+        first = pose.world_matrices(sk, q[0], root[0])
+        along = first[hand, :3, :3].T @ X  # the bar's axis in the hand at the hang
+        rolled = 0.0
+        for f in range(len(q)):
+            world = pose.world_matrices(sk, q[f], root[f])
+            assert np.linalg.norm(grip.at(sk, m.layers, world) - grip.at(sk, m.layers, first)) < 1e-6, f
+            assert np.allclose(world[hand, :3, :3] @ along, X, atol=1e-5), f
+            rolled = max(rolled, turned_by(world[hand, :3, :3], first[hand, :3, :3]))
+        assert rolled > 90  # degrees: from the hang to the support the hand rolls over the bar
 
 
 @pickled

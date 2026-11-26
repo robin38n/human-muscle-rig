@@ -38,6 +38,26 @@ anchors:
     at: [-0.0015, -0.0361, 0.0323]
     region: [hand, index_01, index_02, index_03, middle_01, middle_02, middle_03, ring_01, ring_02, ring_03,
              little_01, little_02, little_03, thumb_01, thumb_02, thumb_03]
+  # The middle of a bar under the heel of the palm: a hand on top of a bar, pressing down on it (the support of a
+  # muscle-up, straight bar dips). Fitted for a bar of 14 mm radius: it touches the most prominent part of the heel of
+  # the palm, 33 mm from the wrist towards the fingers, and enters it by 1 mm, whether the wrist is straight or bent
+  # back 60. Held on a bar, the hand keeps its angle to it and may roll about it (docs/DESIGN.md §30).
+  palm_heel:
+    joint: hand
+    at: [-0.0007, -0.0239, 0.043]
+    facing: [0.162, 0.26, 0.952]
+    region: [hand, index_01, index_02, index_03, middle_01, middle_02, middle_03, ring_01, ring_02, ring_03,
+             little_01, little_02, little_03, thumb_01, thumb_02, thumb_03]
+  # The middle of a bar in the false grip: across the heel of the hand at the crease of the wrist, the wrist flexed
+  # over it. Fitted for a bar of 14 mm radius with the wrist flexed 55: the bar lies in the crease against the heel of
+  # the hand and the forearm and enters them by 1 mm; less flexion opens the crease, more closes it on the bar (the
+  # forearm 15 mm in at 65). Held on a bar, the hand rolls about it from the hang over to the support.
+  false_grip:
+    joint: hand
+    at: [0.002, -0.0077, 0.0341]
+    facing: [0.162, 0.26, 0.952]
+    region: [radius, hand, index_01, index_02, index_03, middle_01, middle_02, middle_03, ring_01, ring_02, ring_03,
+             little_01, little_02, little_03, thumb_01, thumb_02, thumb_03]
   # The ball of the foot: the skin under the joints of the toes, moving with the toes. With the toes flat on
   # the floor and the heel raised (push-up, plank) the foot turns about it.
   ball:

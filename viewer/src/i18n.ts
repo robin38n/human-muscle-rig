@@ -431,6 +431,8 @@ const ANCHORS: Texts = {
   body: ["Whole body", "Ganzer Körper"],
   palm: ["Palm, gripping", "Hand, greifend"],
   flat_palm: ["Palm, flat", "Hand, flach"],
+  palm_heel: ["Heel of the palm, on top of a bar", "Handballen, auf der Stange"],
+  false_grip: ["False grip", "Falscher Griff"],
   ball: ["Ball of the foot", "Fußballen"],
   knee: ["Knee", "Knie"],
   heel: ["Heel", "Ferse"],

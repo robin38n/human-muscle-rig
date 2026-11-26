@@ -1,0 +1,58 @@
+# The muscle-up on the pull-up bar in the false grip (docs/DESIGN.md §30): `pipeline motion` bakes and checks it as a file of
+# one's own (tests/test_anchors.py does). A fixture, not an example: the chin-up already shows a hand on a bar.
+#
+# The hands hold the bar with `false_grip` from the hang to the support and the arms reach (`reach`): each anchor stays
+# where it came down and the hand keeps its angle to the bar, rolling over it. The arms of pull, transition and support
+# are fitted to that angle, the bar lying 1.5 to 2 mm off the body. The support shown by itself rests on `palm_heel`.
+
+poses:
+  mu_false_grip_hang:               # the wrist flexed 55 over the bar, as `false_grip` is fitted
+    base: bar_grip
+    public: false
+    setup: pullup_bar
+    hold: {false_grip: bar}
+    upper_arm: {abduction: 160, flexion: 10}
+    radius: {supination: -5}
+    hand: {flexion: 55, deviation: -15}
+    foot: {dorsiflexion: -20}
+  mu_pull:                          # leaning back 25, the bar at the top of the belly
+    base: mu_false_grip_hang
+    root: {flexion: -25}
+    scapula: {elevation: -9}
+    upper_arm: {flexion: -15.1, abduction: 11.9, rotation: -7.6, horizontal: 5.5}
+    forearm: {flexion: 101}
+    radius: {supination: -134}
+    hand: {flexion: 32.4, deviation: 25.8}
+    neck: {flexion: [-10, -10, -10]}
+    thigh: {flexion: 10}
+    shin: {flexion: 20}
+  mu_transition:                    # leaning forward 25, the chest coming over the bar, the bar at the belly
+    base: mu_false_grip_hang
+    root: {flexion: 25}
+    upper_arm: {flexion: -8.8, abduction: 19.3, rotation: -28.5, horizontal: -11.6}
+    forearm: {flexion: 99.2}
+    radius: {supination: -134.5}
+    hand: {flexion: 24.2, deviation: 26.5}
+    thigh: {flexion: 20}
+    shin: {flexion: 45}
+  mu_support:                       # the arms straight, the heel of the palm on top of the bar at the hip crease
+    base: mu_false_grip_hang
+    hold: {palm_heel: bar}
+    root: {flexion: 12}
+    scapula: {elevation: -10}
+    upper_arm: {flexion: 10.1, abduction: -0.4, rotation: -61.3, horizontal: 4.2}
+    forearm: {flexion: -2.4}
+    radius: {supination: -114.2}
+    hand: {flexion: -32.3, deviation: 8.8}
+    thigh: {flexion: 0}
+    shin: {flexion: 25}
+
+clips:
+  muscle_up:
+    setup: pullup_bar
+    check_at: [0.8, 1.4, 2.0]
+    keys:
+      - [0.0, mu_false_grip_hang, {reach: [upper_arm]}]
+      - [0.9, mu_pull]
+      - [1.5, mu_transition]
+      - [2.2, mu_support, {hold: {false_grip: bar}}]
