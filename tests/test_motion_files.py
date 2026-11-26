@@ -265,6 +265,42 @@ def mine(folder, files):
     return folder
 
 
+OWN = {
+    "anchors": {
+        "hip_point": {
+            "joint": "pelvis",
+            "at": [-0.09, 0.05, 0.12],
+            "facing": [0, 0, 1],
+            "region": ["pelvis"],
+            "within": 0.03,
+        }
+    },
+    "poses": {
+        "hand_on_hip": {
+            "base": "stand",
+            "hold": {"heel": {"prop": "floor"}, "ball": {"prop": "floor"}, "flat_palm": {"anchor": "hip_point"}},
+        }
+    },
+}
+
+
+@pickled
+def test_the_command_bakes_a_files_own_places_and_fails_a_hand_held_on_one_it_does_not_reach(tmp_path):
+    folder = mine(tmp_path / "mine", {"own.json": OWN})
+    with pytest.raises(SystemExit, match=r"check\(s\) failed"):
+        bake.run(folder, tmp_path / "out", log=lambda *_: None)
+    report = {r["name"]: r for r in json.loads((tmp_path / "out" / "report.json").read_text())}
+    assert [n for n, r in report.items() if not r["ok"]] == ["anchors and props", "anchors and props, lite"]
+    assert re.search(r"flat_palm_(r|l) off hip_point_\1 by", report["anchors and props"]["detail"])  # the arms hang
+    baked = json.loads((tmp_path / "out" / "baked.json").read_text())
+    place = {"joint": "pelvis", "offset": [0.09, 0.05, 0.12], "region": ["pelvis"], "within": 0.03, "facing": [0, 0, 1]}
+    assert baked["anchors"]["hip_point_l"] == place  # mirrored, in the metadata's form
+    assert baked["poses"]["hand_on_hip"]["hold"]["flat_palm_l"] == {"kind": "body", "anchor": "hip_point_l"}
+    resolved = json.loads((tmp_path / "out" / "motion.json").read_text())
+    assert resolved["anchors"] == OWN["anchors"]
+    pose.check(resolved, "motion.json")
+
+
 PINNED = {"flat_palm": {"pin": True}, "ball": {"pin": True}}
 PASSING = {
     "poses.json": {
