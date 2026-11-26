@@ -36,8 +36,8 @@ limits:
     # 135); across the chest from flexion (flexion 80, horizontal 45) it keeps 0.66. On a hanging arm `horizontal`
     # twists it like `rotation`.
     horizontal: {limit: [-45, 90], easy: [-30, 60]}
-    flexion: {limit: [-60, 180], easy: [-40, 150]}
-    abduction: {limit: [-40, 180], easy: [-20, 150]}
+    flexion: {limit: [-90, 180], easy: [-40, 150]}
+    abduction: {limit: [-40, 170], easy: [-20, 150]}
     rotation: {limit: [-90, 90], easy: [-60, 60]}
   forearm:
     flexion: {limit: [-8, 150], easy: [0, 140]}

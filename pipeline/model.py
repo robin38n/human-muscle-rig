@@ -136,13 +136,14 @@ def _assemble(log):
     # the axis in a deep bend. Other joints before it, where the mixed stages distort less.
     hinges = skeleton.hinges
     others = [j for j in skeleton.eases if j not in hinges]
-    soft, bones, keys, along = [], [], [], {}
+    soft, bones, keys, along, apart = [], [], [], {}, {}
     holding = set(skeleton.config["binding"].get("hold", ()))  # bones that hold the tissue lying on them
     if unknown := holding - {s.id for s in structures if s.layer == "bones"}:
         raise ValueError(f"binding.hold names no bone: {sorted(unknown)}")
+    spans = skeleton.config["binding"].get("outward", {})
     outward = {  # structures handed to a joint by their distance from it (the meshes are right sides)
         sid: (skeleton.index(skeleton.joints(spec["joint"])[0]), *spec["span"], spec.get("blend", 1.0))
-        for sid, spec in skeleton.config["binding"].get("outward", {}).items()
+        for sid, spec in spans.items()
     }
     if unknown := set(outward) - {s.id for s in structures if s.layer != "bones" and not s.along}:
         raise ValueError(f"binding.outward names no soft structure handed over by the field: {sorted(unknown)}")
@@ -161,11 +162,15 @@ def _assemble(log):
             if s.id in outward:
                 W = skin.outward(W, V, skeleton, *outward[s.id])
             staged = skin.ease(skin.twist(W, V, skeleton), skeleton, others)
+            if not spans.get(s.id, {}).get("evened", True):  # left out of the evening out, as `along`
+                apart[(s.id, key)] = staged
+                continue
             soft.append((V, F, staged, limb, field_.joined(V), s.paired))
             keys.append((s.id, key))
     # held at its origin while the rest turns outward, a structure handed over by distance tore into spikes there
     unheld = [k for k, (sid, _) in enumerate(keys) if sid in outward]
     evened = dict(zip(keys, skin.smooth_together(soft, bones, skeleton.mirror, WEIGHT_SMOOTHING, unheld=unheld)))
+    evened |= apart
 
     model = Model(skeleton)
     buckets = {name: [] for name in LAYER_ORDER}

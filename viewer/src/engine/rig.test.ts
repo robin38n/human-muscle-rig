@@ -81,8 +81,8 @@ describe.skipIf(!meta)("rig on the built model", () => {
     expect(read.horizontal).toBe(0);
     expect(inside(read)).toBe(true);
     expect(misfit(rig.compose(arm, read), back)).toBeLessThan(1e-12);
-    // 45 back with the arm turned inward: within their limits the three cannot
-    const inward = rig.compose(arm, { abduction: 80, horizontal: -45, rotation: -60 });
+    // level, 45 back and turned fully inward: within their limits the three cannot
+    const inward = rig.compose(arm, { abduction: 90, horizontal: -45, rotation: -90 });
     const turned = rig.decompose(arm, inward);
     expect(Math.abs(turned.horizontal)).toBeGreaterThan(1);
     expect(inside(turned)).toBe(true);

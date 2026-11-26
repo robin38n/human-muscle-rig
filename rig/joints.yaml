@@ -294,14 +294,20 @@ binding:
   # deep rotators.
   hold: [humerus, hip_bone]
   # soft structures handed from a joint's parent to the joint by their distance from the joint: by distance the
-  # joint's share grows evenly from 0 to 1 over `span`, as fractions of the way from the structure's point nearest
-  # the joint to its farthest, and the share moves `blend` of the way from the field's to that. A turn about the joint
-  # moves tissue square to its distance, so it shears instead of folding. Pectineus lies in front of the hip, where
-  # a deep bend moves its tissue along the field's hand-over: it kept 0.19 of its volume at flexion 120 with
-  # rotation 40, though its length hardly changes. Handed over by distance alone it twists into a ribbon. Such a
-  # structure is not held by the bones (`hold`).
+  # joint's share runs evenly from 0 to 1 over `span`, as fractions of the way from the structure's point nearest
+  # the joint to its farthest (from 1 down to 0 where the structure runs from far out on the parent to the joint),
+  # and the share moves `blend` of the way from the field's to that. A turn about the joint moves tissue square to
+  # its distance, so it shears instead of folding. Pectineus lies in front of the hip, where a deep bend moves its
+  # tissue along the field's hand-over: it kept 0.19 of its volume at flexion 120 with rotation 40, though its length
+  # hardly changes. Handed over by distance alone it twists into a ribbon. Such a structure is not held by the bones
+  # (`hold`). `evened: false` leaves the structure out of the evening out, and its neighbours are evened out without
+  # it (as `along`): evened out with them, teres minor took back the field's hand-over and kept 0.17 of its volume with
+  # the arm raised 150 in front and turned 60 out. The two teres run from far out on the shoulder blade in to the
+  # humerus: the half of each nearest the joint is handed over, the far half stays on the blade with its origin.
   outward:
     pectineus: {joint: thigh, span: [0, 0.9], blend: 0.5}
+    teres_minor: {joint: upper_arm, span: [0.5, 0], evened: false}
+    teres_major: {joint: upper_arm, span: [0.5, 0], evened: false}
 
 # Movements the pose sampler adds by itself.
 drivers:

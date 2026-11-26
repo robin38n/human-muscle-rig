@@ -346,6 +346,8 @@ def test_outward_hands_a_structure_to_the_joint_by_its_distance_from_it():
     assert np.allclose(skin.outward(W[::-1], points[::-1], sk, 1, 0.0, 0.5), handed[::-1])  # by distance, not order
     half = skin.outward(W, points, sk, 1, 0.0, 0.5, blend=0.5)  # half way from the field's share to that
     assert np.allclose(half[:, [1, 3]].sum(axis=1), (W[:, [1, 3]].sum(axis=1) + [0, 0.5, 1, 1, 1]) / 2)
+    inward = skin.outward(W, points, sk, 1, 1.0, 0.5)  # a structure from far out on the parent in to the joint
+    assert np.allclose(inward[:, [1, 3]].sum(axis=1), [1, 1, 1, 0.5, 0])
 
 
 def test_in_between_joints_take_equal_shares_of_the_rotation(tmp_path):

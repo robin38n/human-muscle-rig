@@ -491,8 +491,9 @@ def outward(W, points, skeleton, joint, start, end, blend=1.0):
     """Hand weights from a joint's parent side to the joint by a point's distance from the joint.
 
     t runs from 0 at the structure's point nearest the joint to 1 at its farthest. By distance, the joint and everything
-    hanging on it take nothing up to `start` and all from `end`, evenly between; their share moves `blend` of the way
-    from the field's to that one, and the other joints share the rest as the field gave it. A turn about the joint moves
+    hanging on it take nothing at `start` and all at `end`, evenly between and constant beyond (all near the joint where
+    `end` < `start`); their share moves `blend` of the way from the field's to that one, and the other joints share the
+    rest as the field gave it. A turn about the joint moves
     every point square to its distance from the joint, so tissue handed over outward is sheared and keeps its volume.
     Handed over along the path of a deep bend, as in front of the hip, it is driven into itself.
     """

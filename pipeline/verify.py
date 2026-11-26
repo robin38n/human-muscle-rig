@@ -641,8 +641,10 @@ def outside_limits(motion, ranges):
     return outside
 
 
-def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT):
-    """Every pose stays inside the range of motion, and the tissue round each joint holds at both ends of it.
+def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT, trunk=False):
+    """Every pose stays inside the range of motion, and the tissue round each joint holds at both ends of it. With
+    `trunk`, the rotations of a limb's own joints also keep its upper arm or thigh out of the trunk there (the upper
+    arm lay 51 mm in the head at abduction 180).
 
     A clip only ever passes through its key poses, so the keys count as poses here, public or not. A rotation of
     `bent` is posed at its ends alone and with its joint bent as well.
@@ -653,7 +655,13 @@ def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT):
     ranges = limits.load(sk)
     outside = outside_limits(motion, ranges)
     used = {key[1] for clip in motion.clips.values() for key in clip["keys"]}
-    worst = {"distorted": (0.0, ""), "flipped": (0.0, "")}
+    worst = {"distorted": (0.0, ""), "flipped": (0.0, ""), "trunk": (0.0, "")}
+    limbs, moved = (Limbs(m) if trunk else None), set()
+    for name in sk.config.get("limbs") or {}:  # an arm from the upper arm down, a leg from the thigh
+        moved |= {sk.index(joint) for joint in sk.joints(name)}
+    for k, parent in enumerate(sk.parents):  # parents come before their children
+        if parent in moved:
+            moved.add(k)
     for joint, rotations in ranges.items():
         if joint.endswith("_l"):  # the mirror image of the right side
             continue
@@ -678,13 +686,26 @@ def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT):
                         worst["distorted"] = (distorted, where)
                     if flipped > worst["flipped"][0]:
                         worst["flipped"] = (flipped, where)
-    broken = [key for key in worst if worst[key][0] > joint_limits[key]]
+                    if limbs is not None and j in moved:
+                        depth = float(np.max(np.where(limbs.lower, 0.0, limbs.depth(q))))
+                        if depth > worst["trunk"][0]:
+                            worst["trunk"] = (depth, where)
+    broken = [key for key in joint_limits if worst[key][0] > joint_limits[key]]
     detail = (
         f"{len(motion.poses)} poses, {len(used)} of them keys of clips; {sum(len(r) for r in ranges.values())} "
         f"rotations; round the joint at most {worst['distorted'][0]:.1%} "
         f"distorted ({worst['distorted'][1]}) and {worst['flipped'][0]:.1%} flipped ({worst['flipped'][1]})"
     )
-    problems = outside + [f"too many {key} triangles at {worst[key][1]}" for key in broken]
+    if limbs is not None:
+        detail += f"; upper arm and thigh at most {worst['trunk'][0] * 1000:.1f} mm in the trunk ({worst['trunk'][1]})"
+        if worst["trunk"][0] > LIMB_LIMITS["upper"]:
+            broken.append("trunk")
+    problems = outside + [
+        f"upper arm or thigh {worst[key][0] * 1000:.1f} mm in the trunk at {worst[key][1]}"
+        if key == "trunk"
+        else f"too many {key} triangles at {worst[key][1]}"
+        for key in broken
+    ]
     return not problems, "; ".join(problems + [detail])
 
 
@@ -1649,7 +1670,7 @@ def run(release=None, log=print, blender=True):
         ("deformation", lambda: check_deformation(rigged, clips, motion)),
         ("structures stay apart", lambda: check_contacts(rigged, clips, motion)),
         ("limbs out of the trunk", lambda: check_limbs(rigged, clips, motion)),
-        ("limits hold", lambda: check_limits(rigged, motion)),
+        ("limits hold", lambda: check_limits(rigged, motion, trunk=True)),
         ("anchors and props", lambda: check_anchors(full, *written(full))),
         ("stance", lambda: check_stance(full)),
         ("balance", lambda: balance.check(full, *written(full), light)),

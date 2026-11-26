@@ -289,6 +289,20 @@ def test_a_forearm_swung_into_the_trunk_is_measured_and_fails_the_check(tmp_path
     assert not ok and detail.startswith("pose reach, a limb 6") and "mm in the trunk (limit 10)" in detail
 
 
+def test_limits_hold_keeps_an_upper_arm_out_of_the_trunk_at_the_ends_of_its_own_rotations(tmp_path, monkeypatch):
+    from pipeline import limits
+
+    m = armed_trunk()
+    m.skeleton.axes["arm"]["abduction"] = np.array([0.0, 0.0, 1.0])  # negative swings the hanging arm in
+    monkeypatch.setattr(limits, "load", lambda skeleton: {"arm": {"abduction": {"limit": [-40, 10], "easy": [-20, 5]}}})
+    path = tmp_path / "motion.yaml"
+    path.write_text("poses:\n  rest: {public: true}\n")
+    motion = pose.Motion(m.skeleton, path)
+    assert verify.check_limits(m, motion)[0]  # the arm is rigid: nothing round the joint deforms
+    ok, detail = verify.check_limits(m, motion, trunk=True)
+    assert not ok and detail.startswith("upper arm or thigh ") and "mm in the trunk at arm.abduction -40;" in detail
+
+
 def test_a_key_pose_outside_the_range_of_motion_is_found_public_or_not(tmp_path):
     sk = chain_skeleton()
     path = tmp_path / "motion.yaml"

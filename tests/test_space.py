@@ -60,6 +60,19 @@ pickled = pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build t
 
 
 @pickled
+def test_the_shoulders_deep_muscles_keep_their_volume_with_the_arm_raised_and_turned():
+    rigged, _ = space.load()
+    sk = rigged.skeleton
+    cell = {i.id: i.cell for i in rigged.instances}
+    raised = ({"flexion": 150, "rotation": 60}, {"flexion": 150, "abduction": 150}, {"flexion": 150, "horizontal": 60})
+    for arm in raised:
+        q = pose.Motion(sk, []).solve({"upper_arm_l": arm})
+        *_, volume = space.faces(rigged, pose.skin_matrices(sk, pose.world_matrices(sk, q)))
+        for structure in ("teres_minor_l", "teres_major_l"):  # teres minor kept 0.17 at the first (DESIGN 29)
+            assert volume[cell[structure]] > 0.8, (arm, structure)
+
+
+@pickled
 def test_the_faces_are_judged_as_the_deformation_check_judges_them_on_both_models():
     rigged, light = space.load()
     sk = rigged.skeleton

@@ -376,7 +376,7 @@ def test_the_stretch_of_the_new_poses_and_clips_is_judged_by_the_builds_bounds(p
 @pickled
 def test_a_pose_that_stretches_a_muscle_past_the_bounds_within_the_limits_fails_the_stretch(tmp_path):
     arm = {
-        "upper_arm": {"horizontal": -45, "flexion": 100, "abduction": 180},
+        "upper_arm": {"horizontal": -45, "flexion": 80, "abduction": 170, "rotation": 30},
         "scapula": {"protraction": -20, "upward": 60},
     }
     folder = mine(tmp_path / "mine", {"far.json": {"poses": {"overhead": {"angles": arm}}}})
