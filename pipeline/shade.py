@@ -2,10 +2,17 @@
 
 import numpy as np
 from scipy import ndimage
+from scipy.spatial import cKDTree
 
 DISTANCES = np.array([0.003, 0.006, 0.010, 0.015, 0.021, 0.028])  # sample distances along each ray (m)
 RAYS = 24
 START = 0.0015  # lift off the surface so a vertex does not shadow itself
+OUTSIDE = 0.006  # metres out along a vertex's normal within which another structure's face in front hides it
+INSIDE = 0.02  # and within which one seen from behind does: the vertex lies inside that structure
+SKY = np.arange(0.012, 0.15, 0.005)  # metres along the rays that find whether a vertex sees out of the body
+OPEN = 0.1  # share of those rays a vertex on the outside sees out along: not in a cavity or a cleft
+NEAR = (0.004, 0.007)  # metres from another structure's outside: a border darkens in full, and not at all
+SAMPLE = 0.002  # metres between the points taken on the faces on the outside
 
 
 def _hemisphere(n):
@@ -62,3 +69,126 @@ def borders(points, field, grid):
     p = np.array(points, np.float64)
     p[:, 0] = -np.abs(p[:, 0])
     return np.clip(ndimage.map_coordinates(field, grid.index(p).T, order=1, mode="nearest") * 1.6, 0, 1)
+
+
+def _cells(lo, hi, size):
+    """(box, cell) for every cell of a lattice of this size that each box [lo, hi] overlaps."""
+    i0, i1 = np.floor(lo / size).astype(np.int64), np.floor(hi / size).astype(np.int64)
+    span = i1 - i0 + 1
+    count = span.prod(1)
+    box = np.repeat(np.arange(len(lo)), count)
+    k = np.arange(len(box)) - np.repeat(np.cumsum(count) - count, count)
+    s = span[box]
+    return box, i0[box] + np.stack([k % s[:, 0], (k // s[:, 0]) % s[:, 1], k // (s[:, 0] * s[:, 1])], axis=1)
+
+
+def hidden(points, normals, code, V, F, face_code, size=0.01):
+    """Whether another structure (another code) lies over each point: the first of its faces along the point's
+    normal is one in front within OUTSIDE, or one seen from behind within INSIDE (the meshes overlap)."""
+    A, B, C = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
+    fi, fc = _cells(np.minimum(np.minimum(A, B), C), np.maximum(np.maximum(A, B), C), size)
+    end = points + normals * INSIDE
+    qi, qc = _cells(np.minimum(points, end), np.maximum(points, end), size)
+    lo = np.minimum(fc.min(0), qc.min(0))
+    dims = np.maximum(fc.max(0), qc.max(0)) - lo + 1
+    fk, qk = ((c - lo) @ np.array([dims[1] * dims[2], dims[2], 1]) for c in (fc, qc))
+    order = np.argsort(fk, kind="stable")
+    fk, fi = fk[order], fi[order]
+    start, stop = np.searchsorted(fk, qk), np.searchsorted(fk, qk, "right")
+    count = stop - start
+    q = np.repeat(qi, count)
+    f = fi[np.repeat(start - np.cumsum(count) + count, count) + np.arange(count.sum())]
+    q, f = q[face_code[f] != code[q]], f[face_code[f] != code[q]]
+    hits, signed = [np.zeros(0, np.int64)], [np.zeros(0)]  # distance to each face met, negative leaving it
+    for s in range(0, len(q), 1_000_000):  # Möller-Trumbore, in chunks
+        qq, ff = q[s : s + 1_000_000], f[s : s + 1_000_000]
+        d, e1, e2 = normals[qq], B[ff] - A[ff], C[ff] - A[ff]
+        p = np.cross(d, e2)
+        det = (e1 * p).sum(1)
+        inv = 1 / np.where(np.abs(det) > 1e-14, det, np.inf)
+        t = points[qq] - A[ff]
+        u, r = (t * p).sum(1) * inv, np.cross(t, e1)
+        w, along = (d * r).sum(1) * inv, (e2 * r).sum(1) * inv
+        hit = (u >= 0) & (w >= 0) & (u + w <= 1) & (along > 0) & (along <= INSIDE)
+        hits.append(qq[hit])
+        signed.append(np.where(det[hit] < 0, -along[hit], along[hit]))
+    hits, signed = np.concatenate(hits), np.concatenate(signed)
+    order = np.lexsort((np.abs(signed), hits))
+    hits, signed = hits[order], signed[order]
+    first = np.r_[True, hits[1:] != hits[:-1]][: len(hits)]
+    out = np.zeros(len(points), bool)
+    out[hits[first]] = (signed[first] < 0) | (signed[first] <= OUTSIDE)
+    return out
+
+
+def _samples(V, F, step=SAMPLE):
+    """Points on the faces at most about `step` apart: (points, the face of each, its weights of the face's corners)."""
+    edge = np.linalg.norm(V[F] - V[np.roll(F, 1, axis=1)], axis=2).max(1)
+    rows = np.maximum(np.ceil(edge / step).astype(np.int64), 1)
+    points, faces, weights = [], [], []
+    for n in np.unique(rows):
+        f = np.flatnonzero(rows == n)
+        i, j = np.array([(i, j) for i in range(n + 1) for j in range(n + 1 - i)]).T / n
+        w = np.stack([1 - i - j, i, j], axis=1)
+        points.append(np.einsum("pk,fkd->fpd", w, V[F[f]]).reshape(-1, 3))
+        faces.append(np.repeat(f, len(w)))
+        weights.append(np.tile(w, (len(f), 1)))
+    return np.concatenate(points), np.concatenate(faces), np.concatenate(weights)
+
+
+def open_sky(points, normals, density, grid):
+    """Share of RAYS directions around each normal along which the body's solid is not met within SKY."""
+    p = np.array(points, np.float64)
+    n = np.array(normals, np.float64)
+    helper = np.where(np.abs(n[:, :1]) < 0.9, [[1.0, 0.0, 0.0]], [[0.0, 1.0, 0.0]])
+    t = np.cross(n, helper)
+    t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
+    b = np.cross(n, t)
+    free = np.zeros(len(p))
+    for d in _hemisphere(RAYS):
+        direction = d[0] * t + d[1] * b + d[2] * n
+        blocked = np.zeros(len(p), bool)
+        for dist in SKY:
+            q = p + n * START + direction * dist
+            q[:, 0] = -np.abs(q[:, 0])  # the lattice holds the right half
+            blocked |= ndimage.map_coordinates(density, grid.index(q).T, order=1, mode="nearest") > 0.5
+        free += ~blocked
+    return free / RAYS
+
+
+def outside(V, N, F, code, density, grid):
+    """Vertices on the outside: no other structure lies over them (`hidden`) and they see out of the body
+    (`open_sky` on the lattice's `density`). `code` names each vertex's structure."""
+    out = ~hidden(V, N, code, V, F, code[F[:, 0]])
+    out[out] = open_sky(V[out], N[out], density, grid) >= OPEN
+    return out
+
+
+def seen_lines(V, N, F, code, line, soft, density, grid):
+    """The border shade `line` of each vertex, kept on the outside only near another structure's outside.
+
+    The lattice's borders reach through a structure thinner than their reach, and where a sheet's smoothed surface
+    covers voxels the lattice gave to the muscle beneath: they mottled the iliotibial tract and the thoracolumbar
+    fascia. A vertex on the `outside` keeps its line in full within NEAR[0] of another soft structure's outside,
+    fading to none at NEAR[1]. `code` names each vertex's structure (both sides alike), `soft` the vertices that
+    take a line.
+    """
+    out = outside(V, N, F, code, density, grid)
+    faces = F[soft[F[:, 0]] & out[F].any(1)]
+    points, face, weights = _samples(V, faces)
+    keep = (weights * out[faces[face]]).sum(1) >= 0.5  # the part of a face nearer its corners on the outside
+    points, owner = points[keep], code[faces[face[keep], 0]]
+    trees = {}
+    for c in np.unique(owner):
+        mine = points[owner == c]
+        trees[c] = (cKDTree(mine), mine.min(0) - NEAR[1], mine.max(0) + NEAR[1])
+    ask = np.flatnonzero(out & soft & (line > 0))
+    distance = np.full(len(V), np.inf)
+    for c in np.unique(code[ask]):
+        q = ask[code[ask] == c]
+        lo, hi = V[q].min(0), V[q].max(0)
+        for other, (tree, tlo, thi) in trees.items():
+            if other != c and (hi >= tlo).all() and (lo <= thi).all():
+                distance[q] = np.minimum(distance[q], tree.query(V[q], distance_upper_bound=NEAR[1])[0])
+    near = np.clip((NEAR[1] - distance) / (NEAR[1] - NEAR[0]), 0, 1)
+    return np.where(out & soft, np.minimum(line, near), line)

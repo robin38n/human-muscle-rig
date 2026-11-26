@@ -194,13 +194,30 @@ def _assemble(log):
                     joints = np.where(weights > 0, skeleton.mirror[joints], 0).astype(np.uint16)
                 N = meshops.vertex_normals(V, F)
                 if s.layer == "bones":
-                    ao = shade.occlusion(V, N, density_bone, grid) ** AO_GAMMA
+                    ao, line = shade.occlusion(V, N, density_bone, grid) ** AO_GAMMA, np.zeros(len(V))
                 else:
-                    ao = shade.occlusion(V, N, density_all, grid) ** AO_GAMMA
-                    ao *= 1 - BORDER_STRENGTH * shade.borders(V, border, grid)
-                buckets[s.layer].append((V, N, F, joints, weights, np.full(len(V), cell, np.uint16), ao))
+                    ao, line = shade.occlusion(V, N, density_all, grid) ** AO_GAMMA, shade.borders(V, border, grid)
+                cells = np.full(len(V), cell, np.uint16)
+                buckets[s.layer].append((V, N, F, joints, weights, cells, ao, line, s.id))
                 instance.triangles += len(F)
             model.instances.append(instance)
+    # the lines between structures, on the outside only near another structure's outside (DESIGN §23)
+    listed = [item for name in LAYER_ORDER for item in buckets[name]]
+    offsets = np.cumsum([0] + [len(item[0]) for item in listed[:-1]])
+    code = {sid: k for k, sid in enumerate(dict.fromkeys(item[8] for item in listed))}
+    line = shade.seen_lines(
+        np.concatenate([item[0] for item in listed]).astype(np.float64),
+        np.concatenate([item[1] for item in listed]).astype(np.float64),
+        np.concatenate([item[2] + off for item, off in zip(listed, offsets)]).astype(np.int64),
+        np.concatenate([np.full(len(item[0]), code[item[8]]) for item in listed]),
+        np.concatenate([item[7] for item in listed]),
+        np.concatenate([np.full(len(item[0]), name != "bones") for name in LAYER_ORDER for item in buckets[name]]),
+        density_all,
+        grid,
+    )
+    for item, off in zip(listed, offsets):
+        ao = item[6]
+        ao *= 1 - BORDER_STRENGTH * line[off : off + len(ao)]
     for name, items in buckets.items():
         if not items:
             continue
