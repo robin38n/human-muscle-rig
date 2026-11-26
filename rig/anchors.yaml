@@ -50,8 +50,8 @@ anchors:
              little_01, little_02, little_03, thumb_01, thumb_02, thumb_03]
   # The middle of a bar in the false grip: across the heel of the hand at the crease of the wrist, the wrist flexed
   # over it. Fitted for a bar of 14 mm radius with the wrist flexed 55: the bar lies in the crease against the heel of
-  # the hand and the forearm and enters them by 1 mm; less flexion opens the crease, more closes it on the bar (the
-  # forearm 15 mm in at 65). Held on a bar, the hand rolls about it from the hang over to the support.
+  # the hand and the forearm and enters them by 1 mm; less flexion opens the crease (the forearm 3 mm off at 45), more
+  # closes it on the bar (4 mm in at 65). Held on a bar, the hand rolls about it from the hang over to the support.
   false_grip:
     joint: hand
     at: [0.002, -0.0077, 0.0341]
