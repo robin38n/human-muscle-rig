@@ -168,7 +168,7 @@ veil.jointTransforms = rig.jointTransforms
 
 The example clips are listed in `clips[]`. Every clip keys every joint, so playing one never depends on what ran before. Clips of your own: see Your own poses and clips.
 
-**glTF runtimes:** one animation per clip, named like the clip, 30 fps, linear.
+**glTF runtimes:** one animation per clip, named like the clip, 30 fps, linear. A channel has keys only at the frames its values need: the interpolation (slerp for rotations, linear for the root's translation) gives every baked frame back within 0.002° and 0.01 mm, and a joint that stays where it is has one key at time 0. Channels may share samplers and arrays, and keys need not fall on every frame, so read a channel by interpolating, not by taking the n-th key as frame n.
 
 **RealityKit, per-clip files (verified):**
 
@@ -179,7 +179,7 @@ let clip = source.availableAnimations.first { $0.definition is SampledAnimation<
 rig.playAnimation(clip.repeat(), transitionDuration: 0.3)
 ```
 
-**RealityKit, single file (verified):** the main USDZ holds all clips on one timeline; frame 0 is the rest pose. Slice with the clip's `usdStart` and `usdEnd`:
+**RealityKit, single file (verified):** the main USDZ holds all clips on one timeline; frame 0 is the rest pose. Slice with the clip's `usdStart` and `usdEnd`. The animation has samples only at the frames where some joint or the root needs one (frames between two samples are interpolated; every frame of a clip is within 0.002° and 0.01 mm of the baked one):
 
 ```swift
 let timeline = rig.availableAnimations.first { $0.definition is SampledAnimation<JointTransforms> }!

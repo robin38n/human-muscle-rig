@@ -19,7 +19,10 @@ DEGREES, METRES = reduce.ROTATION_BOUND + 0.001, reduce.TRANSLATION_BOUND + 2e-6
 
 
 def degrees_between(a, b):
-    return np.degrees(2 * np.arccos(np.abs((a * b).sum(-1)).clip(0, 1)))
+    """Degrees between rotations (rows of quaternions, written to a few digits, so normalised first)."""
+    a, b = (x / np.linalg.norm(x, axis=-1, keepdims=True) for x in (a, b))
+    sign = np.where((a * b).sum(-1, keepdims=True) < 0, -1.0, 1.0)
+    return np.degrees(4 * np.arcsin(np.linalg.norm(a - sign * b, axis=-1) / 2))
 
 
 def eased(frames=61):
@@ -101,7 +104,7 @@ def test_every_clip_of_the_files_holds_the_baked_frames_within_the_bounds():
     names = [j["name"] for j in meta["joints"]]
     for paths in (meta["files"], meta["variants"]["lite"]["files"]):
         read = verify.glb_clips(DIST / paths["glb"])
-        starts = {c["name"]: c["usdStart"] for c in meta["clips"]}
+        starts = {c["name"]: round(c["usdStart"] * 30) for c in meta["clips"]}  # seconds in the metadata
         times, q, root = usd_samples(DIST / paths["usdz"])
         for clip in meta["clips"]:
             want = baked[clip["name"]]

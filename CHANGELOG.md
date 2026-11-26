@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Changed: compact animations (2026-11-26)
+- The animations of the GLB and USDZ keep the keys their frames need and no more: every frame of every clip stays within 0.002° and 0.01 mm of the baked one (a test), and a joint that stays at rest has one key. The lighter model: GLB 2.576 → 1.913 MB, meshopt GLB 598 → 592 kB, USDZ 2.511 → 2.501 MB; the full model's GLB 6.52 → 5.86 MB. Read a GLB channel by interpolating it, not by taking the n-th key as frame n (`docs/INTEGRATION.md`, "Animation"). The pike push-up clip stays out of the release: with it the lighter model's meshopt GLB is 17 kB and its USDZ about 100 kB over their budgets (`docs/DESIGN.md` §34).
+
 ### Added: hands on a bar (2026-11-26)
 - Two anchors for a hand on a bar of 14 mm radius, in `anchors`: `palm_heel_r`/`palm_heel_l`, the bar under the heel of the palm, a hand on top of it (the support of a muscle-up, straight bar dips), and `false_grip_r`/`false_grip_l`, the bar in the crease of the wrist flexed over it (fitted at 55°). Held on a bar they turn as `palm` does: in a clip with arms that reach the hand stays where it came down and rolls about the bar at its angle to it (`docs/DESIGN.md` §30).
 - The muscle-up in the false grip as a motion file, `tests/data/muscle_up.yaml` (hang, pull, transition, support and the clip `muscle_up`), which `pipeline motion` passes on every check; not an example.
