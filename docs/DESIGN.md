@@ -589,7 +589,7 @@ Numbers stay as first given, so that notes elsewhere keep pointing at the same i
 - 7: the known limits of a pose in INTEGRATION, as text with their numbers (§14 row 7 had asked for metadata where a posing interface can use them; each depends on more than the two angles it names).
 - 14: README and INTEGRATION lead with posing by parameters.
 - 23: one rule for `base`: the viewer builds on the examples as written, as `pipeline motion` does (§18, §21).
-- The view an app gives: close views over the app's zoom range, judged by `pipeline closeups` (§23); the full model's mottled fascia, its border lines kept to a structure's outside (§23).
+- The view an app gives: close views over the app's zoom range, judged by `pipeline closeups` (§23); the full model's iliotibial tract without its grey blotches, its border lines kept to a structure's outside; the thoracolumbar fascia's grey is mostly ambient occlusion in the hollow beside the spine and stays (§23).
 - Places the body rests on: the seat, the forearm, the outer edge of the foot, the shin and instep, the forehead, the back of the hand, the fist and the front of the hips; holds on the body; anchors of a motion file's own; balance on everything that touches the floor (§28).
 - The viewer: clips made in the Moves tab (§26); the panel's tabs, the Joints tab with its starting poses and files, a library of motion files, and the switches for arms and legs that reach (§21).
 
