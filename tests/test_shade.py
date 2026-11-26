@@ -11,7 +11,7 @@ from tests.shapes import box
 # share of a sheet's faces seen at rest and more than AWAY from another structure seen that its border line darkens
 # by more than DARK (DESIGN §23); with the lattice's lines through the sheet, before the lines were kept to the outside,
 # 17.8 % and 4.5 %
-SHEETS = {"iliotibial_tract": 1.0, "thoracolumbar_fascia": 1.0}
+SHEETS = {"iliotibial_tract": 0.06, "thoracolumbar_fascia": 0.055}
 AWAY = 0.01
 DARK = 0.25
 
