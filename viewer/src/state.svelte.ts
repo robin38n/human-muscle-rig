@@ -203,6 +203,10 @@ export class Viewer {
   made = $state.raw<(Clip & { frames: Played }) | null>(null);
   /** Why the clip being made cannot be played (the runtime's message); empty where it can. */
   madeProblem = $state("");
+  /** A clip of the library or the open file whose frames are being placed, and the share done (0 to 1). */
+  loading = $state.raw<{ clip: string; done: number } | null>(null);
+  /** Poses and clips of the library or the open file that cannot be placed, with the runtime's message, by name. */
+  failed = $state.raw<{ poses: Record<string, string>; clips: Record<string, string> }>({ poses: {}, clips: {} });
   /** The chosen key of the clip being made, by index: "Put back" puts the own pose into it. */
   key = $state<number | null>(null);
   handle = $state<string | null>(null);
@@ -255,11 +259,14 @@ export class Viewer {
   #fileClips: Partial<Record<Variant, Map<string, THREE.AnimationClip>>> = {}; // the open file's clips on each figure
   // what the library adds to the examples: the first file's where two share a name
   #shelved: {
-    poses: Record<string, Pose>;
+    poses: Record<string, Pose>; // each placed when first read
+    owner: Record<string, Opened>; // the file each of those poses is from
     reach: Record<string, string[]>;
-    clips: (Clip & { frames: Played })[];
+    clips: (Clip & { frames: Played })[]; // the frames of each placed when it is first played
     setups: Record<string, PropSpec[]>;
-  } = { poses: {}, reach: {}, clips: [], setups: {} };
+  } = { poses: {}, owner: {}, reach: {}, clips: [], setups: {} };
+  #loader: AbortController | null = null; // the placing of a clip's frames under way
+  #pending: { clip: string; then: () => void; done: Promise<void> } | null = null; // what follows it
   #shelvedClips: Partial<Record<Variant, Map<string, THREE.AnimationClip>>> = {}; // the library's clips on each figure
   #madeClips: Partial<Record<Variant, THREE.AnimationClip>> = {}; // the clip being made on each figure
   #keyPose: { pose: string; angles: Angles } | null = null; // the own pose as a key's pose was taken over
@@ -409,8 +416,9 @@ export class Viewer {
 
   /** The poses shown: the metadata's, the library's, and those of the opened file in place of any of the same name. */
   get poses(): Record<string, Pose> {
-    return this.opened || this.library.length
-      ? { ...this.meta.poses, ...this.#shelved.poses, ...this.opened?.poses }
+    const opened = this.opened; // read here, so that what reads the poses follows the open file
+    return opened || this.library.length
+      ? layered(this.meta.poses, this.#shelved.poses, opened?.poses)
       : this.meta.poses;
   }
 
@@ -426,10 +434,10 @@ export class Viewer {
 
   /** The library as the lists show it: each file's poses and clips that no example or file above names. */
   get shelves(): Shelved[] {
-    const { poses: placed, clips: played } = this.#shelved;
+    const { owner, clips: played } = this.#shelved;
     return this.library.map(({ name, problem, opened }) => {
       const all = Object.keys(opened?.poses ?? {});
-      const poses = all.filter((p) => placed[p] === opened!.poses[p] && !this.opened?.poses[p]);
+      const poses = all.filter((p) => owner[p] === opened && !this.#inFile(p));
       const clips = (opened?.clips ?? []).filter(
         (c) => played.includes(c) && !this.opened?.clips.some((m) => m.name === c.name),
       );
@@ -639,10 +647,13 @@ export class Viewer {
 
   // ---- poses and clips
 
-  selectClip(clip: string | null) {
-    this.playing = clip !== null;
-    this.loop = this.clips.find((c) => c.name === clip)?.loop ?? true;
-    this.#applyPose(clip, 0);
+  /** Play a clip from its start; one of the library or the open file first has its frames placed (`loading`). */
+  selectClip(clip: string | null): Promise<void> {
+    return this.#whenPlaced(clip, () => {
+      this.playing = clip !== null;
+      this.loop = this.clips.find((c) => c.name === clip)?.loop ?? true;
+      this.#applyPose(clip, 0);
+    });
   }
 
   /** Leave the clip for the pose the viewer starts in. */
@@ -650,15 +661,22 @@ export class Viewer {
     this.selectPose(this.meta.poses.stand ? "stand" : "rest");
   }
 
+  /** Show a pose; one of the library or the open file that cannot be placed stays out and is named in `failed`. */
   selectPose(pose: string) {
+    this.#drop();
     this.playing = false;
-    this.#applyPose(null, 0, pose);
+    if (this.#placeable(pose)) this.#applyPose(null, 0, pose);
   }
 
   /** An own pose to edit, started from a pose of the examples, the library or the open file, with its holds. */
   startFrom(pose: string) {
     this.selectPose(pose); // taken over at once where the Joints tab is open
-    if (!this.angles) this.#takeOver();
+    if (!this.angles && this.pose === pose) this.#takeOver();
+  }
+
+  /** Stop placing the frames of a clip; what is shown stays. */
+  cancelLoad() {
+    this.#drop();
   }
 
   togglePlay() {
@@ -673,10 +691,13 @@ export class Viewer {
     this.#applyPose(this.clip, time);
   }
 
-  /** A clip at a time, a static pose by name, or the rest pose when neither is given. */
-  setPose({ clip = null, time = 0, pose = null }: PoseRequest) {
+  /**
+   * A clip at a time, a static pose by name, or the rest pose when neither is given. Resolves once shown: a clip of
+   * the library or the open file first has its frames placed (`loading`).
+   */
+  setPose({ clip = null, time = 0, pose = null }: PoseRequest): Promise<void> {
     this.playing = false;
-    this.#applyPose(clip, time ?? 0, pose);
+    return this.#whenPlaced(clip, () => this.#applyPose(clip, time ?? 0, pose));
   }
 
   // ---- posing by hand
@@ -1235,8 +1256,11 @@ export class Viewer {
     return formatState(this.state());
   }
 
-  /** Rebuild a state copied from the debug tab; missing parts stay as they are. */
-  setState(s: Partial<DebugState>) {
+  /**
+   * Rebuild a state copied from the debug tab; missing parts stay as they are. Resolves once shown: a clip of the
+   * library or the open file first has its frames placed.
+   */
+  setState(s: Partial<DebugState>): Promise<void> {
     const file = s.file;
     if (
       file &&
@@ -1263,8 +1287,14 @@ export class Viewer {
     if (s.roles) this.setRoles(s.roles);
     if (s.stretched !== undefined) this.stretchShown = s.stretched;
     if (s.use !== undefined) this.useShown = s.use;
-    if (s.clip) this.setPose({ clip: s.clip.name, time: s.clip.time });
-    else if (s.pose) this.setPose({ pose: s.pose });
+    return this.#whenPlaced(s.clip?.name ?? null, () => this.#setRest(s));
+  }
+
+  // The part of a state from the pose or clip shown on, once a clip's frames are placed.
+  #setRest(s: Partial<DebugState>) {
+    if (s.clip || s.pose) this.playing = false;
+    if (s.clip) this.#applyPose(s.clip.name, s.clip.time);
+    else if (s.pose) this.#applyPose(null, 0, s.pose);
     else if (s.angles) {
       this.useFrom = s.useFrom ?? null; // the pose or clip the own pose was taken over from
       const held = s.hold ? (this.placer.targets(s.hold).filter((h) => h.target !== "pin") as Held[]) : [];
@@ -1421,7 +1451,7 @@ export class Viewer {
         this.opened?.file.poses?.[name] ??
         this.#examples.poses?.[name] ??
         this.meta.poses[name] ??
-        this.#shelved.poses[name]
+        (name in this.#shelved.poses || undefined)
       );
     return unused(taken, m.name, true);
   }
@@ -1450,6 +1480,89 @@ export class Viewer {
 
   #duration() {
     return this.#figure.clips.get(this.clip!)!.duration;
+  }
+
+  // `then` once the clip `name` can play: at once, else when its frames are placed, `loading` showing how far.
+  // A pick meanwhile drops the placing; a clip whose frames cannot be placed is named in `failed`.
+  #whenPlaced(name: string | null, then: () => void): Promise<void> {
+    if (this.#pending && this.#pending.clip === name) {
+      this.#pending.then = then; // asked for again: the placing goes on, and this follows it
+      return this.#pending.done;
+    }
+    this.#drop();
+    const unplaced = this.#unplaced(name);
+    if (!unplaced) {
+      then();
+      return Promise.resolve();
+    }
+    const { file, clip } = unplaced;
+    const loader = (this.#loader = new AbortController());
+    this.loading = { clip: clip.name, done: 0 };
+    const progress = (done: number) => {
+      if (!loader.signal.aborted) this.loading = { clip: clip.name, done };
+    };
+    const ended = () => {
+      if (loader.signal.aborted) return false;
+      [this.#loader, this.loading, this.#pending] = [null, null, null];
+      return true;
+    };
+    const pending = { clip: clip.name, then, done: Promise.resolve() };
+    pending.done = file.load(clip.name, progress, loader.signal).then(
+      () => {
+        if (!ended()) return;
+        this.#onFigures(file, clip);
+        pending.then();
+      },
+      (problem: unknown) => {
+        if (!ended()) return;
+        this.failed = { ...this.failed, clips: { ...this.failed.clips, [clip.name]: (problem as Error).message } };
+      },
+    );
+    this.#pending = pending;
+    return pending.done;
+  }
+
+  // The clip of that name shown in the lists, where it is the open file's or the library's and not yet placed.
+  #unplaced(name: string | null): { file: Opened; clip: Clip & { frames: Played } } | null {
+    const clip = name === null ? undefined : this.clips.find((c) => c.name === name);
+    if (!clip || clip === this.made) return null;
+    const placedIn = (file: Opened | null | undefined) =>
+      !!file && file.clips.includes(clip as Clip & { frames: Played });
+    const file = placedIn(this.opened) ? this.opened : this.library.find((f) => placedIn(f.opened))?.opened;
+    return file && !file.loaded(name!) ? { file, clip: clip as Clip & { frames: Played } } : null;
+  }
+
+  // A clip of the open file or the library, its frames placed, on both figures.
+  #onFigures(file: Opened, clip: Clip & { frames: Played }) {
+    const joints = this.rig.joints.map((j) => j.name);
+    const into = file === this.opened ? this.#fileClips : this.#shelvedClips;
+    for (const [v, figure] of Object.entries(this.#figures) as [Variant, model.Model][]) {
+      (into[v] ??= new Map()).set(clip.name, model.framesClip(figure, clip.name, joints, clip.frames));
+    }
+    this.#setClips();
+  }
+
+  // The placing under way stopped.
+  #drop() {
+    this.#loader?.abort();
+    [this.#loader, this.loading, this.#pending] = [null, null, null];
+  }
+
+  // Whether a pose can be placed: one of the library or the open file is placed when first read, and why it cannot
+  // goes into `failed`. An unknown name passes, for `#applyPose` to refuse.
+  #placeable(pose: string): boolean {
+    try {
+      void this.poses[pose];
+      return true;
+    } catch (problem) {
+      this.failed = { ...this.failed, poses: { ...this.failed.poses, [pose]: (problem as Error).message } };
+      return false;
+    }
+  }
+
+  // Whether a pose is the open file's.
+  #inFile(pose: string): boolean {
+    return !!this.opened && pose in this.opened.poses;
   }
 
   #applyPose(clip: string | null, time: number, pose: string | null = null) {
@@ -1601,7 +1714,7 @@ export class Viewer {
     const angles = tidyAngles(this.#currentAngles());
     const holds = this.#heldNow(shown);
     const reach = holds ? this.#reachNow() : [];
-    this.#origin = this.pose && this.opened?.poses[this.pose] ? this.pose : null;
+    this.#origin = this.pose && this.#inFile(this.pose) ? this.pose : null;
     this.#applyCustom(angles, shown.rootTranslation);
     this.holds = holds;
     this.reach = reach.filter((thigh) => this.canReach(thigh));
@@ -1621,7 +1734,7 @@ export class Viewer {
       return timeline.filter((r) => r.time <= this.time + 1e-6).at(-1)?.reach ?? [];
     }
     if (!this.pose) return [];
-    if (this.opened?.poses[this.pose]) return this.opened.reach[this.pose];
+    if (this.#inFile(this.pose)) return this.opened!.reach[this.pose];
     return this.#shelved.reach[this.pose] ?? this.#exampleReach.poses[this.pose] ?? [];
   }
 
@@ -1635,17 +1748,14 @@ export class Viewer {
       return { name, opened: null, problem: (problem as Error).message };
     }
     const s = this.#shelved;
-    for (const [pose, placed] of Object.entries(opened.poses)) {
-      if (this.meta.poses[pose] || s.poses[pose]) continue;
-      [s.poses[pose], s.reach[pose]] = [placed, opened.reach[pose]];
+    for (const pose of Object.keys(opened.poses)) {
+      if (this.meta.poses[pose] || pose in s.poses) continue;
+      Object.defineProperty(s.poses, pose, { enumerable: true, get: () => opened.poses[pose] }); // placed when read
+      [s.owner[pose], s.reach[pose]] = [opened, opened.reach[pose]];
     }
-    const joints = this.rig.joints.map((j) => j.name);
     for (const clip of opened.clips) {
       if ([...this.meta.clips, ...s.clips].some((c) => c.name === clip.name)) continue;
-      s.clips.push(clip);
-      for (const [v, figure] of Object.entries(this.#figures) as [Variant, model.Model][]) {
-        (this.#shelvedClips[v] ??= new Map()).set(clip.name, model.framesClip(figure, clip.name, joints, clip.frames));
-      }
+      s.clips.push(clip); // on the figures once its frames are placed (#whenPlaced)
     }
     const stage = this.#figure.scene.parent;
     for (const [setup, props] of Object.entries(opened.setups)) {
@@ -1686,11 +1796,13 @@ export class Viewer {
   // A file opened, or none: its clips go on the figures, its setups on stage, the clip being made is played on top
   // of it, and what is shown is shown anew.
   #open(opened: Opened | null) {
+    this.#drop();
+    this.failed = { poses: {}, clips: {} }; // a file opened anew is tried anew
     for (const [v, figure] of Object.entries(this.#figures) as [Variant, model.Model][]) {
       const joints = this.rig.joints.map((j) => j.name);
-      const clips = (opened?.clips ?? []).map(
-        (c) => [c.name, model.framesClip(figure, c.name, joints, c.frames)] as const,
-      );
+      const clips = (opened?.clips ?? [])
+        .filter((c) => opened!.loaded(c.name)) // the others once their frames are placed (#whenPlaced)
+        .map((c) => [c.name, model.framesClip(figure, c.name, joints, c.frames)] as const);
       this.#fileClips[v] = new Map(clips);
     }
     const stage = this.#figure.scene.parent;
@@ -1721,8 +1833,12 @@ export class Viewer {
       return;
     }
     const clip = this.clip && this.clips.find((c) => c.name === this.clip);
-    if (clip) this.#applyPose(clip.name, Math.min(this.time, this.#duration()));
-    else if (this.clip) this.closeClip();
+    if (clip) {
+      // a clip of the file opened anew has its frames placed anew; the figure stays as it was meanwhile
+      const time = Math.min(this.time, clip.duration);
+      if (this.#unplaced(clip.name)) [this.clip, this.playing] = [null, false];
+      void this.#whenPlaced(clip.name, () => this.#applyPose(clip.name, time));
+    } else if (this.clip) this.closeClip();
     else this.#applyPose(null, 0, this.pose && this.poses[this.pose] ? this.pose : this.poses.stand ? "stand" : "rest");
   }
 
@@ -1861,4 +1977,23 @@ function reachOfExamples(rig: Rig, motion: MotionFile) {
     }),
   );
   return { poses, clips };
+}
+
+// Records read as one, a later one's name in place of an earlier one's, reading only what is asked for: the poses of
+// the library and the open file are placed when first read.
+function layered<T>(...records: (Record<string, T> | undefined)[]): Record<string, T> {
+  const holder = (name: string | symbol) => {
+    if (typeof name !== "string") return undefined;
+    for (let i = records.length - 1; i >= 0; i--) if (records[i] && Object.hasOwn(records[i]!, name)) return records[i];
+    return undefined;
+  };
+  return new Proxy({} as Record<string, T>, {
+    get: (_, name) => holder(name)?.[name as string],
+    has: (_, name) => holder(name) !== undefined,
+    ownKeys: () => [...new Set(records.flatMap((r) => (r ? Object.keys(r) : [])))],
+    getOwnPropertyDescriptor: (_, name) => {
+      const r = holder(name);
+      return r && { enumerable: true, configurable: true, get: () => r[name as string] };
+    },
+  });
 }

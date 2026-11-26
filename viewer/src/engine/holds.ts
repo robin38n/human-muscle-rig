@@ -315,7 +315,21 @@ export class Holds {
     fps = 30,
     reach: Reach = [],
   ): Placement[] {
-    if (!holds.length) return frames.map((q, f) => this.placement(q, [], { lift: lift[f] }));
+    return [...this.clipFrames(frames, holds, lift, fps, reach)];
+  }
+
+  /** `clip` a frame at a time, for a caller that shares the work out (the viewer, between the page's frames). */
+  *clipFrames(
+    frames: THREE.Quaternion[][],
+    holds: { time: number; hold: Hold }[],
+    lift: number[],
+    fps = 30,
+    reach: Reach = [],
+  ): Generator<Placement, void, undefined> {
+    if (!holds.length) {
+      for (const [f, q] of frames.entries()) yield this.placement(q, [], { lift: lift[f] });
+      return;
+    }
     const times = [...new Set([...holds, ...reach].map((h) => h.time))].sort((a, b) => a - b);
     const latest = <T extends { time: number }>(list: T[], time: number) => list.filter((h) => h.time <= time).at(-1);
     const begins = new Map(
@@ -330,7 +344,8 @@ export class Holds {
     let turn = new THREE.Quaternion();
     let legs: Leg[] = [];
     let soft = new Set<string>();
-    return frames.map((q, f) => {
+    for (const [f, q] of frames.entries()) {
+      let out: Placement;
       try {
         const begin = begins.get(f);
         if (begin) {
@@ -361,11 +376,12 @@ export class Holds {
         const placed: Placement = this.placement(q, fixed, { lift: lift[f], near, turn, soft });
         if (legs.length) Object.assign(placed, this.#settled(q, placed.turn, placed.root, fixed, legs));
         [near, turn] = [placed.root, placed.turn];
-        return { turn: placed.turn, root: placed.root, ...(placed.rotations && { rotations: placed.rotations }) };
+        out = { turn: placed.turn, root: placed.root, ...(placed.rotations && { rotations: placed.rotations }) };
       } catch (problem) {
         throw new Error(`at ${(f / fps).toFixed(2)} s (frame ${f}): ${(problem as Error).message}`);
       }
-    });
+      yield out;
+    }
   }
 
   /**
@@ -903,6 +919,7 @@ function steps(
   for (let s = 0; s < REACH_STEPS; s++) {
     const [lo, hi] = bounds(theta);
     const before = Math.max(norm(residual), REACH_SLACK);
+    const svd = new Map<string, Decomposition>(); // the jacobian's, for every halving of this step
     let share = 1;
     let found: { step: number[]; after: Rows; longest: number } | null = null;
     // the whole step, else one towards a share of the targets and of the way
@@ -913,6 +930,7 @@ function steps(
         toward(theta).map((v) => share * v),
         lo.map((v, k) => rad(v - theta[k])),
         hi.map((v, k) => rad(v - theta[k])),
+        svd,
       );
       const longest = Math.max(...step.map(Math.abs));
       if (longest > REACH_LONGEST) continue;
@@ -1045,9 +1063,17 @@ function eigenSym(m: M3) {
 
 /**
  * The step that meets J step = -r by least squares and goes the rest of the way `toward`, within low..high: an
- * angle the step would take past a bound is set to it and the others step again.
+ * angle the step would take past a bound is set to it and the others step again. `svd` keeps the decompositions of
+ * J's columns for the halvings of one step, which change only the right-hand side.
  */
-function boundedStep(J: number[][], r: number[], toward: number[], low: number[], high: number[]): number[] {
+function boundedStep(
+  J: number[][],
+  r: number[],
+  toward: number[],
+  low: number[],
+  high: number[],
+  svd = new Map<string, Decomposition>(),
+): number[] {
   const n = toward.length;
   const free = new Array(n).fill(true);
   const step = new Array(n).fill(0);
@@ -1055,11 +1081,17 @@ function boundedStep(J: number[][], r: number[], toward: number[], low: number[]
     const columns = [...Array(n).keys()].filter((k) => free[k]);
     if (columns.length) {
       const rhs = r.map((v, i) => -v - J[i].reduce((s, x, k) => s + x * (free[k] ? toward[k] : step[k]), 0));
-      const y = lstsq(
-        J.map((row) => columns.map((k) => row[k])),
-        rhs,
-        columns.length,
-      );
+      const key = columns.join();
+      let parts = svd.get(key);
+      if (!parts)
+        svd.set(
+          key,
+          (parts = decompose(
+            J.map((row) => columns.map((k) => row[k])),
+            columns.length,
+          )),
+        );
+      const y = solved(parts, rhs);
       columns.forEach((k, c) => (step[k] = y[c] + toward[k]));
     }
     const out = columns.filter((k) => step[k] < low[k] - 1e-12 || step[k] > high[k] + 1e-12);
@@ -1076,38 +1108,80 @@ function boundedStep(J: number[][], r: number[], toward: number[], low: number[]
  * under RCOND times the largest count as zero (one-sided Jacobi, accurate for the small ones).
  */
 export function lstsq(J: number[][], r: number[], n = 3): number[] {
-  const index = [...Array(n).keys()];
-  const cols = index.map((c) => J.map((row) => row[c]));
-  const v = index.map((k) => index.map((i) => (i === k ? 1 : 0))); // v[k]: column k of V
-  const pairs = index.flatMap((p) => index.slice(p + 1).map((q) => [p, q]));
-  const dot = (a: number[], b: number[]) => a.reduce((s, x, i) => s + x * b[i], 0);
+  return solved(decompose(J, n), r);
+}
+
+/** J's columns turned orthogonal (one-sided Jacobi) with the turns, which `solved` takes for any right-hand side. */
+interface Decomposition {
+  cols: Float64Array[];
+  v: Float64Array[]; // v[k]: column k of V
+  sizes: number[];
+}
+
+function decompose(J: number[][], n: number): Decomposition {
+  const m = J.length;
+  const cols = Array.from({ length: n }, (_, c) => Float64Array.from(J, (row) => row[c]));
+  const v = Array.from({ length: n }, (_, k) => {
+    const column = new Float64Array(n);
+    column[k] = 1;
+    return column;
+  });
+  // a column this much smaller than the whole is noise (squares near underflow): its pairs never meet the test
+  // below, turning it changes no other column, and the cut drops it at the end
+  const negligible = cols.reduce((s, c) => s + dotOf(c, c), 0) * 1e-200;
   for (let sweep = 0; sweep < 60; sweep++) {
     let rotated = false;
-    for (const [p, q] of pairs) {
-      const [alpha, beta, gamma] = [dot(cols[p], cols[p]), dot(cols[q], cols[q]), dot(cols[p], cols[q])];
-      if (Math.abs(gamma) <= 1e-13 * Math.sqrt(alpha * beta)) continue;
-      rotated = true;
-      const zeta = (beta - alpha) / (2 * gamma);
-      const t = Math.sign(zeta || 1) / (Math.abs(zeta) + Math.sqrt(1 + zeta * zeta));
-      const c = 1 / Math.sqrt(1 + t * t);
-      const s = c * t;
-      for (const m of [cols, v]) {
-        const [mp, mq] = [m[p], m[q]];
-        for (let i = 0; i < mp.length; i++) {
-          const [x, y] = [mp[i], mq[i]];
-          mp[i] = c * x - s * y;
-          mq[i] = s * x + c * y;
+    for (let p = 0; p < n; p++) {
+      for (let q = p + 1; q < n; q++) {
+        const cp = cols[p];
+        const cq = cols[q];
+        let alpha = 0;
+        let beta = 0;
+        let gamma = 0;
+        for (let i = 0; i < m; i++) {
+          alpha += cp[i] * cp[i];
+          beta += cq[i] * cq[i];
+          gamma += cp[i] * cq[i];
         }
+        if (Math.min(alpha, beta) <= negligible || Math.abs(gamma) <= 1e-13 * Math.sqrt(alpha * beta)) continue;
+        rotated = true;
+        const zeta = (beta - alpha) / (2 * gamma);
+        const t = Math.sign(zeta || 1) / (Math.abs(zeta) + Math.sqrt(1 + zeta * zeta));
+        const c = 1 / Math.sqrt(1 + t * t);
+        const s = c * t;
+        rotatePair(cp, cq, c, s);
+        rotatePair(v[p], v[q], c, s);
       }
     }
     if (!rotated) break;
   }
-  const sizes = cols.map((c) => dot(c, c));
+  const sizes = cols.map((c) => dotOf(c, c));
+  return { cols, v, sizes };
+}
+
+// columns a and b turned by the angle of cosine c and sine s
+function rotatePair(a: Float64Array, b: Float64Array, c: number, s: number) {
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    a[i] = c * x - s * y;
+    b[i] = s * x + c * y;
+  }
+}
+
+function dotOf(a: ArrayLike<number>, b: ArrayLike<number>) {
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += a[i] * b[i];
+  return s;
+}
+
+function solved({ cols, v, sizes }: Decomposition, r: number[]): number[] {
+  const n = cols.length;
   const cut = RCOND * Math.sqrt(Math.max(...sizes));
   const x = new Array(n).fill(0);
   cols.forEach((c, k) => {
     if (Math.sqrt(sizes[k]) <= cut) return;
-    const share = dot(c, r) / sizes[k];
+    const share = dotOf(c, r) / sizes[k];
     for (let i = 0; i < n; i++) x[i] += v[k][i] * share;
   });
   return x;

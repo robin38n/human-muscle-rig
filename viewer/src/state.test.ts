@@ -635,17 +635,18 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", () =>
   const at = (v: Viewer, anchor: string) => v.placer.at(v.placer.anchors.get(anchor)!, world(v));
   const metres = (a: THREE.Vector3, b: THREE.Vector3) => a.distanceTo(b);
 
-  it("shows the poses and clips of a file opened beside the examples, a name in it in place of the example's", () => {
+  it("shows the poses and clips of a file opened beside the examples, a name in it in place of the example's", async () => {
     const { v, figures } = posed();
     v.openFile(text, "mine.json");
     expect(v.opened!.name).toBe("mine.json");
     expect(Object.keys(v.poses)).toEqual(Object.keys(m.poses).concat(["low", "boxed"]));
     expect(v.poses.stand).toBe(v.opened!.poses.stand);
     expect(v.clips.map((c) => c.name)).toEqual(["sink", ...m.clips.map((c) => c.name)]);
-    expect([...figures.full.clips.keys(), ...figures.lite.clips.keys()]).toContain("sink");
+    expect([...figures.full.clips.keys(), ...figures.lite.clips.keys()]).not.toContain("sink"); // placed when played
     expect(v.pose).toBe("stand"); // shown anew from the file
     expect(figures.full.root.quaternion.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.4);
-    v.selectClip("sink");
+    await v.selectClip("sink");
+    expect(v.opened!.loaded("sink")).toBe(true);
     v.scrub(1);
     expect(v.time).toBe(1);
     expect(figures.lite.clips.get("sink")!.duration).toBe(1); // on both models
@@ -1124,7 +1125,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(again.frames.reach).toEqual(v.made!.frames.reach);
   });
 
-  it("goes on with a clip of the file or the examples, and gives way to it again when it ends", () => {
+  it("goes on with a clip of the file or the examples, and gives way to it again when it ends", async () => {
     const { v, figures } = posed();
     v.makeClip("squat");
     expect(v.making!.clip).toBe(examples!.clips!.squat);
@@ -1142,7 +1143,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
       },
     };
     v.openFile(JSON.stringify(sink), "mine.json");
-    v.selectClip("sink");
+    await v.selectClip("sink");
     v.makeClip("sink");
     expect(v.clip).toBe("sink"); // shown on, as made
     v.setKeyTime(1, 1.5);
@@ -1233,7 +1234,7 @@ describe.skipIf(!meta || !examples || !surfaces)("starting points and the librar
     expect(v.edited).toBe(false); // its start, for Reset pose
   });
 
-  it("lists a library file's poses and clips, an example's name staying the example's, and one that cannot be shown", () => {
+  it("lists a library file's poses and clips, an example's name staying the example's, and one that cannot be shown", async () => {
     const { v, figures } = shelved();
     expect(v.shelves).toEqual([
       {
@@ -1257,11 +1258,12 @@ describe.skipIf(!meta || !examples || !surfaces)("starting points and the librar
     ]);
     expect(v.poses.stand).toBe(m.poses.stand);
     expect(v.clips.map((c) => c.name)).toEqual(["reach", ...m.clips.map((c) => c.name)]);
-    expect(figures.full.clips.has("reach") && figures.lite.clips.has("reach")).toBe(true);
+    expect(figures.full.clips.has("reach") || figures.lite.clips.has("reach")).toBe(false); // placed when played
     expect(v.setupNames).toEqual([...Object.keys(m.setups), "crate"]);
     v.selectPose("boxed");
     expect(v.setup).toBe("crate");
-    v.selectClip("reach");
+    await v.selectClip("reach");
+    expect(figures.full.clips.has("reach") && figures.lite.clips.has("reach")).toBe(true);
     v.scrub(1);
     expect(bone(figures.full, "upper_arm_r").angleTo(new THREE.Quaternion())).toBeGreaterThan(2);
     // the open file comes first: a name in it leaves the library's out of the lists
@@ -1270,6 +1272,64 @@ describe.skipIf(!meta || !examples || !surfaces)("starting points and the librar
     expect(v.poses.boxed).toBe(v.opened!.poses.boxed);
     v.closeFile();
     expect(v.poses.boxed.setup).toBe("crate");
+  });
+
+  it("places a library clip's frames when it is first played, and at once when played again", async () => {
+    const { v } = shelved();
+    const shelf = v.library[0].opened!;
+    expect([v.loading, shelf.loaded("reach")]).toEqual([null, false]);
+    const played = v.selectClip("reach");
+    expect(v.loading).toMatchObject({ clip: "reach" });
+    expect(v.clip).toBeNull(); // shown once placed
+    await played;
+    expect([v.loading, v.clip, v.playing, shelf.loaded("reach")]).toEqual([null, "reach", true, true]);
+    v.closeClip();
+    const again = v.selectClip("reach");
+    expect([v.loading, v.clip]).toEqual([null, "reach"]);
+    await again;
+  });
+
+  it("drops the placing of a clip's frames for a pick meanwhile", async () => {
+    const { v } = shelved();
+    const played = v.selectClip("reach");
+    v.selectPose("boxed");
+    await played;
+    expect([v.loading, v.clip, v.pose]).toEqual([null, null, "boxed"]);
+  });
+
+  it("lists a library pose or clip without placing it, and names one that cannot be placed", async () => {
+    const hanging: MotionFile = {
+      poses: {
+        feet_down: {
+          base: "chin_up_hang",
+          setup: "pullup_bar",
+          hold: { palm: { prop: "bar" }, ball: { prop: "floor" } },
+          reach: ["upper_arm"],
+        },
+      },
+      clips: {
+        down: {
+          setup: "pullup_bar",
+          keys: [
+            { time: 0, pose: "feet_down" },
+            { time: 0.1, pose: "feet_down" },
+          ],
+        },
+      },
+    };
+    const { v } = viewer(m, "full", new Map(), {
+      motion: examples!,
+      surface: (name) => surfaces![name],
+      library: [{ name: "hanging.json", text: JSON.stringify(hanging) }],
+    });
+    expect(v.shelves[0]).toMatchObject({ problem: "", poses: ["feet_down"], clips: [{ name: "down" }] });
+    v.selectPose("plank");
+    v.selectPose("feet_down");
+    expect(v.pose).toBe("plank"); // kept
+    expect(v.failed.poses.feet_down).toMatch(/upper_arm_r cannot reach/);
+    await v.selectClip("down");
+    expect([v.clip, v.loading]).toEqual([null, null]);
+    expect(v.failed.clips.down).toMatch(/frame 0\): upper_arm_r cannot reach/);
   });
 
   it("takes a library pose over and saves it with the setup it stands on", () => {

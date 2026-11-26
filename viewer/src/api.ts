@@ -24,15 +24,16 @@ export interface Hmr {
   /** Show the muscles the pose or clip uses (`use` of the metadata). */
   setUseShown(on: boolean): void;
   setLayers(flags: Record<string, boolean>): void;
-  setPose(request: PoseRequest): void;
+  /** Resolves once shown: a clip of the library or the open file first has its frames placed. */
+  setPose(request: PoseRequest): Promise<void>;
   setView(spec: ViewSpec): void;
   render(): void;
   skinnedPositions(layer: string, indices?: number[] | null): number[][];
   setUiVisible(on: boolean): void;
   /** What the debug tab copies. */
   state(): DebugState;
-  /** Rebuild a state copied from the debug tab. */
-  setState(state: Partial<DebugState>): void;
+  /** Rebuild a state copied from the debug tab; resolves once shown and laid out. */
+  setState(state: Partial<DebugState>): Promise<void>;
 }
 
 declare global {
@@ -59,6 +60,10 @@ export function createApi(viewer: Viewer): Omit<Hmr, "ready"> {
       flushSync(() => viewer.setUiVisible(on)); // laid out before the caller's next screenshot
     },
     state: () => viewer.state(),
-    setState: (state) => flushSync(() => viewer.setState(state)),
+    setState(state) {
+      let shown = Promise.resolve();
+      flushSync(() => (shown = viewer.setState(state)));
+      return shown.then(() => flushSync()); // a clip's frames placed meanwhile are laid out too
+    },
   };
 }

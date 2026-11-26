@@ -36,9 +36,9 @@ try {
     await page.setViewportSize({ width: width + panel, height });
   }
   await page.evaluate(
-    ({ state, ui }) => {
+    async ({ state, ui }) => {
       window.hmr.setUiVisible(ui);
-      window.hmr.setState(state);
+      await window.hmr.setState(state); // a clip of the library or a file is placed first
       window.hmr.render();
     },
     { state, ui },

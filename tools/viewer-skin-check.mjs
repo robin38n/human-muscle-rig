@@ -52,8 +52,8 @@ let vertices = 0;
 try {
   for (const s of ref.vertexSamples) {
     const got = await page.evaluate(
-      ({ clip, time, layer, indices }) => {
-        window.hmr.setPose({ clip, time });
+      async ({ clip, time, layer, indices }) => {
+        await window.hmr.setPose({ clip, time });
         return window.hmr.skinnedPositions(layer, indices);
       },
       { ...s, indices: meshopt ? null : s.indices },

@@ -80,6 +80,8 @@ const UI = {
   loop: ["Loop", "Schleife"],
   speed: ["Speed", "Tempo"],
   close: ["Close player", "Player schließen"],
+  loadingClip: ["Loading {name}", "{name} wird geladen"],
+  cancelLoad: ["Stop loading", "Laden abbrechen"],
   seconds: ["s", "s"],
 
   // panel
@@ -132,6 +134,7 @@ const UI = {
   closeFile: ["Close file", "Datei schließen"],
   examples: ["Examples", "Beispiele"],
   cannotShow: ["Cannot be shown: {reason}", "Lässt sich nicht zeigen: {reason}"],
+  cannotPlace: ["{name} cannot be shown: {reason}", "{name} lässt sich nicht zeigen: {reason}"],
   hiddenNames: [
     "Not listed, as an example or a file above has the name: {names}",
     "Nicht aufgeführt, da ein Beispiel oder eine Datei darüber den Namen trägt: {names}",

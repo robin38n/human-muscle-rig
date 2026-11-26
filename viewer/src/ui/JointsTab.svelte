@@ -33,7 +33,9 @@
   const starts = $derived(STARTS.filter((name) => viewer.poses[name]));
   const mine = $derived(Object.keys(viewer.opened?.poses ?? {}));
   const shelves = $derived(viewer.shelves.filter((s) => s.poses.length));
-  const examples = $derived(Object.keys(viewer.meta.poses).filter((name) => !viewer.opened?.poses[name]));
+  const examples = $derived(
+    Object.keys(viewer.meta.poses).filter((name) => !(viewer.opened && name in viewer.opened.poses)),
+  );
   const from = $derived(viewer.useFrom);
   const started = $derived(
     from?.kind === "pose"
@@ -44,7 +46,14 @@
   );
 
   let input: HTMLInputElement | undefined = $state();
-  let problem = $state(""); // why the last file chosen could not be opened
+  let problem = $state(""); // why the last file chosen could not be opened, or the last start placed
+
+  // a pose to start from: one of the library or the open file that cannot be placed says why
+  function start(name: string) {
+    viewer.startFrom(name);
+    const why = viewer.failed.poses[name];
+    problem = why ? t(lang, "cannotPlace", { name: poseName(lang, name), reason: why }) : "";
+  }
 
   async function choose() {
     const file = input?.files?.[0];
@@ -86,7 +95,7 @@
         <select
           aria-label={t(lang, "startFrom")}
           value={from?.kind === "pose" ? from.name : ""}
-          onchange={(e) => viewer.startFrom(e.currentTarget.value)}
+          onchange={(e) => start(e.currentTarget.value)}
         >
           <option value="" disabled hidden>{t(lang, "startNone")}</option>
           <optgroup label={t(lang, "starts")}>

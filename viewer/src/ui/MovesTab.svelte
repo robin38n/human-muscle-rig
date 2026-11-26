@@ -44,6 +44,14 @@
   </button>
 {/snippet}
 
+{#snippet failures(clips: Clip[])}
+  {#each clips.filter((c) => viewer.failed.clips[c.name]) as clip (clip.name)}
+    <p class="hint list-note">
+      {t(lang, "cannotPlace", { name: clipName(lang, clip.name), reason: viewer.failed.clips[clip.name] })}
+    </p>
+  {/each}
+{/snippet}
+
 <div class="scroll">
   {#if viewer.making}
     <ClipMaker {viewer} />
@@ -54,6 +62,7 @@
       {#each mine as clip (clip.name)}
         {@render choice(clip)}
       {/each}
+      {@render failures(mine)}
     {/if}
     {#each shelves as shelf (shelf.name)}
       <div class="list-head"><span class="file-name" title={shelf.name}>{shelf.name}</span></div>
@@ -63,6 +72,7 @@
       {#each shelf.clips as clip (clip.name)}
         {@render choice(clip)}
       {/each}
+      {@render failures(shelf.clips)}
       {#if shelf.hiddenClips.length}
         <p class="hint list-note">{t(lang, "hiddenNames", { names: shelf.hiddenClips.join(", ") })}</p>
       {/if}

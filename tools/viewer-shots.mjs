@@ -22,13 +22,13 @@ try {
   for (const [variant, shots] of groups) {
     for (const shot of shots) {
       await page.evaluate(
-        ({ shot, variant, opacity }) => {
+        async ({ shot, variant, opacity }) => {
           const { hmr } = window;
           hmr.setVariant(variant);
           hmr.setMode(shot.mode, opacity);
           hmr.setHighlight(shot.highlightCells);
           hmr.setRoles(shot.roles ?? {}); // structure ids with their intensity, by role
-          hmr.setPose({ clip: shot.clip, time: shot.time, pose: shot.pose });
+          await hmr.setPose({ clip: shot.clip, time: shot.time, pose: shot.pose });
           hmr.setView({ ...shot.view, center: shot.frame.center, height: shot.frame.height });
           hmr.render();
         },

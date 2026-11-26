@@ -240,6 +240,26 @@ export interface Played {
  * `hang` is not solved here: a pose that writes it is taken by its angles.
  */
 export function playClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile, name: string, fps = FPS): Played {
+  const steps = placeClip(holds, planClip(rig, holds, meta, motion, name, fps));
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** What `playClip` works out and checks before it places a frame: the frames sampled, with their holds and legs. */
+export interface ClipPlan {
+  times: number[];
+  rotations: THREE.Quaternion[][];
+  lift: number[];
+  holds: { time: number; hold: Hold }[];
+  reach: { time: number; reach: string[] }[];
+  places: ReturnType<typeof placesOf>; // the file's own anchors
+  fps: number;
+}
+
+/** A clip of a motion file up to placing its frames (`playClip`); throws where the file does not hold together. */
+export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile, name: string, fps = FPS): ClipPlan {
   const clip = motion.clips?.[name];
   if (!clip) throw new Error(`no clip ${name}`);
   const label = `clip ${name}`;
@@ -276,12 +296,26 @@ export function playClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
     }
   }
   const legs = reach.some((entry) => entry.reach.length) ? reach : [];
-  const placed = holds.clip(rotations, timeline, lift, fps, legs);
+  return { times, rotations, lift, holds: timeline, reach: legs, places, fps };
+}
+
+/**
+ * The frames of a plan placed one at a time (`Holds.clipFrames`), for a caller that shares the work out: yields how
+ * many are placed, and returns them as `playClip` does.
+ */
+export function* placeClip(holds: Holds, plan: ClipPlan): Generator<number, Played, undefined> {
+  const placed: ReturnType<Holds["clip"]> = [];
+  holds.define(plan.places);
+  for (const frame of holds.clipFrames(plan.rotations, plan.holds, plan.lift, plan.fps, plan.reach)) {
+    placed.push(frame);
+    yield placed.length;
+    holds.define(plan.places); // another file's anchors may have been defined meanwhile
+  }
   return {
-    times,
-    rotations: placed.map(({ turn, rotations: bent }, f) => bent ?? turned(rotations[f], turn)),
+    times: plan.times,
+    rotations: placed.map(({ turn, rotations: bent }, f) => bent ?? turned(plan.rotations[f], turn)),
     rootTranslation: placed.map(({ root }) => root),
-    holds: timeline,
-    reach: legs,
+    holds: plan.holds,
+    reach: plan.reach,
   };
 }

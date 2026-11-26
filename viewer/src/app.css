@@ -1,6 +1,7 @@
 /*
  * Quiet by design: neutral greys around the figure, dark ink for what is selected in the interface, and
- * one accent that means "highlighted on the figure" and nothing else. Nothing animates.
+ * one accent that means "highlighted on the figure" and nothing else. Nothing animates but the ribs of a bar that
+ * shows a wait (ui/progress.ts).
  */
 
 @font-face {
@@ -815,6 +816,52 @@ html.bare #view {
   .transport .time {
     display: none;
   }
+}
+
+/* a wait for a clip's frames (ui/progress.ts): ink fills as the work goes, ribs run back in it */
+.loadbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(100%, 380px);
+  padding: 6px 6px 6px 14px;
+  border-radius: 22px;
+}
+.loadbar .load-name {
+  color: var(--ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.loadbar .load-track {
+  flex: 1;
+  min-width: 80px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--fill);
+  overflow: hidden;
+}
+.loadbar .load-fill {
+  position: relative;
+  height: 100%;
+  min-width: 6px; /* under way from the first moment */
+  border-radius: 3px;
+  background: var(--ink);
+  overflow: hidden;
+}
+.loadbar .load-ribs {
+  position: absolute;
+  inset: 0;
+  color: var(--on-ink);
+  opacity: 0.22;
+  background-image: linear-gradient(
+    135deg,
+    currentColor 25%,
+    transparent 25% 50%,
+    currentColor 50% 75%,
+    transparent 75%
+  );
 }
 
 .overlay {

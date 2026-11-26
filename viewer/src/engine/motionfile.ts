@@ -2,7 +2,7 @@
 // replaces the example's, `base` may name an example), its poses placed and its clips played by the reference runtime
 // (`Holds.pose`, `playClip`); and the own pose saved into it, in the public form (schema/motion.schema.json).
 import { type Holds, type SavedHold, placesOf, turned } from "./holds";
-import { type Played, holdOf, playClip, reaching } from "./keys";
+import { type Played, holdOf, placeClip, planClip, playClip, reaching } from "./keys";
 import type { Clip, HoldSpec, Meta, MotionFile, Pose, PoseSpec, PropSpec, TargetSpec } from "./meta";
 import { type Angles, type Rig, toRotations } from "./rig";
 
@@ -10,16 +10,23 @@ import { type Angles, type Rig, toRotations } from "./rig";
 export interface Opened {
   name: string; // of the file
   file: MotionFile; // as it was read; saving writes it back with the own pose
-  /** The file's poses, placed, in the form of the metadata's. */
+  /** The file's poses in the form of the metadata's, each placed when first read. */
   poses: Record<string, Pose>;
   /** The legs of each of its poses that bend to their held feet, by thigh joint. */
   reach: Record<string, string[]>;
-  /** The file's clips, with their frames placed (`playClip`). */
+  /** The file's clips; the frames of each are placed (`playClip`) when first read, or by `load`. */
   clips: (Clip & { frames: Played })[];
   /** The props of the file's own setups. */
   setups: Record<string, PropSpec[]>;
   /** Poses whose limbs hang in the pipeline (`hang`), which the viewer shows by the angles written. */
   hung: Record<string, string[]>;
+  /** Whether a clip's frames are placed. */
+  loaded(clip: string): boolean;
+  /**
+   * Places a clip's frames a share at a time, the page drawn and answering between: `progress` hears the share done
+   * (0 to 1). Rejects where a frame cannot be placed (kept for the next time), or when `signal` aborts (not kept).
+   */
+  load(clip: string, progress?: (done: number) => void, signal?: AbortSignal): Promise<void>;
 }
 
 // ---- reading
@@ -328,6 +335,7 @@ export function open(rig: Rig, holds: Holds, meta: Meta, examples: MotionFile, d
   }
   const resolvedPoses = motion.poses!;
 
+  // what a pose holds and which limbs reach are checked at once; where it is placed, when it is first read
   const placed: Record<string, Pose> = {};
   const reach: Record<string, string[]> = {};
   for (const pose of mine) {
@@ -337,20 +345,124 @@ export function open(rig: Rig, holds: Holds, meta: Meta, examples: MotionFile, d
     if (shown && spec.lift)
       throw new Error(`${where}: \`lift\` belongs to the floor rule; with \`hold\` it means nothing`);
     const legs = spec.reach ? reaching(rig, meta, spec.reach, shown, where, false) : [];
-    const q = rig.solve(spec.angles ?? {});
-    const at = holds.pose(q, shown ?? {}, spec.lift ?? 0, legs);
-    placed[pose] = {
-      rotations: toRotations(rig, at.rotations ?? turned(q, at.turn)),
-      rootTranslation: at.root,
-      ...(spec.setup && { setup: spec.setup }),
-      ...(shown && { hold: shown }),
-    };
     reach[pose] = legs;
+    lazily(placed, pose, () => {
+      holds.define(places);
+      const q = rig.solve(spec.angles ?? {});
+      const at = holds.pose(q, shown ?? {}, spec.lift ?? 0, legs);
+      return {
+        rotations: toRotations(rig, at.rotations ?? turned(q, at.turn)),
+        rootTranslation: at.root,
+        ...(spec.setup && { setup: spec.setup }),
+        ...(shown && { hold: shown }),
+      };
+    });
   }
 
-  const clips = Object.keys(file.clips ?? {}).map((clip) => played(rig, holds, meta, motion, clip));
+  // a clip is checked at once and its frames placed when it is first played: `load` shares the work out
+  const loads = new Map<string, (progress?: (done: number) => void, signal?: AbortSignal) => Promise<void>>();
+  const done = new Set<string>();
+  const clips = Object.keys(file.clips ?? {}).map((clip) => {
+    const spec = file.clips![clip];
+    if (spec.setup && !motion.setups?.[spec.setup]) throw new Error(`clip ${clip}: no setup '${spec.setup}'`);
+    const plan = planClip(rig, holds, meta, motion, clip);
+    const out = {
+      name: clip,
+      duration: spec.keys.at(-1)!.time,
+      loop: spec.loop ?? false,
+      ...(spec.setup && { setup: spec.setup }),
+      ...(plan.holds.length && { holds: plan.holds }),
+    } as Clip & { frames: Played };
+    let frames: Played | undefined;
+    let failed: { problem: unknown } | undefined;
+    const keep = (made: Played) => {
+      frames = made;
+      done.add(clip);
+      return made;
+    };
+    Object.defineProperty(out, "frames", {
+      enumerable: true,
+      get() {
+        if (failed) throw failed.problem;
+        if (frames) return frames;
+        try {
+          const steps = placeClip(holds, plan);
+          for (;;) {
+            const step = steps.next();
+            if (step.done) return keep(step.value);
+          }
+        } catch (problem) {
+          failed = { problem };
+          throw problem;
+        }
+      },
+    });
+    loads.set(clip, async (progress, signal) => {
+      if (failed) throw failed.problem;
+      if (frames) return;
+      const steps = placeClip(holds, plan);
+      const total = plan.times.length;
+      let slice = performance.now();
+      try {
+        for (;;) {
+          const step = steps.next();
+          if (step.done) {
+            keep(step.value);
+            break;
+          }
+          if (performance.now() - slice >= SLICE) {
+            progress?.(step.value / total);
+            await new Promise((resolve) => setTimeout(resolve, 0)); // the page draws and takes input
+            signal?.throwIfAborted();
+            slice = performance.now();
+          }
+        }
+      } catch (problem) {
+        if (!signal?.aborted) failed = { problem };
+        throw problem;
+      }
+      progress?.(1);
+    });
+    return out;
+  });
   const own = Object.fromEntries(Object.entries(file.setups ?? {}).map(([setup, { props }]) => [setup, props]));
-  return { name, file, poses: placed, reach, clips, setups: own, hung };
+  return {
+    name,
+    file,
+    poses: placed,
+    reach,
+    clips,
+    setups: own,
+    hung,
+    loaded: (clip) => done.has(clip),
+    load: (clip, progress, signal) => {
+      const load = loads.get(clip);
+      if (!load) throw new Error(`no clip ${clip} in ${name}`);
+      return load(progress, signal);
+    },
+  };
+}
+
+const SLICE = 40; // ms of placing frames between two of the page's turns: input stays answered within a tenth of a second
+
+// `record[name]` made when first read and kept; a failure is kept too, and thrown at every read
+function lazily<T>(record: Record<string, T>, name: string, make: () => T) {
+  let made: { value: T } | { problem: unknown } | undefined;
+  Object.defineProperty(record, name, {
+    enumerable: true,
+    configurable: true,
+    get() {
+      if (!made) {
+        try {
+          made = { value: make() };
+        } catch (problem) {
+          made = { problem };
+        }
+      }
+      if ("problem" in made) throw made.problem;
+      return made.value;
+    },
+  });
 }
 
 // ---- saving

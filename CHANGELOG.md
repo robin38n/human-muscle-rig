@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Changed: the viewer places poses and clips when first shown (2026-11-26)
+- The viewer's library and a file opened by hand are listed at once; a pose is placed when first shown and a clip's frames when it is first played, a share at a time with the page drawing in between. A wait of more than a second shows a bar above the player that fills faster towards its end, with ribs that run back in it and a cross that stops it; a pose or clip that cannot be placed is named under its file. A library of 225 poses and 42 clips starts in half a second, where it took over ten minutes (`viewer/DESIGN.md`, "A wait", "Library").
+- The reference runtime's least squares is 11 times faster, every pose and frame the same to the bit (`docs/DESIGN.md` §27).
+- `window.hmr.setPose` and `setState` return a promise that resolves once shown; the tools in `tools/` await it.
+
 ### Changed: compact animations (2026-11-26)
 - The animations of the GLB and USDZ keep the keys their frames need and no more: every frame of every clip stays within 0.002° and 0.01 mm of the baked one (a test), and a joint that stays at rest has one key. The lighter model: GLB 2.576 → 1.913 MB, meshopt GLB 598 → 592 kB, USDZ 2.511 → 2.501 MB; the full model's GLB 6.52 → 5.86 MB. Read a GLB channel by interpolating it, not by taking the n-th key as frame n (`docs/INTEGRATION.md`, "Animation"). The pike push-up clip stays out of the release: with it the lighter model's meshopt GLB is 17 kB and its USDZ about 100 kB over their budgets (`docs/DESIGN.md` §32).
 
