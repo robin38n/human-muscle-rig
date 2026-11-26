@@ -123,6 +123,84 @@ describe.skipIf(!meta)("holds on the built model", () => {
     expect(placed.turn.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.01);
   });
 
+  it("rests the heel of the palm on top of a bar and rolls a hand in the false grip over it at its angle to the bar", () => {
+    // the poses of tests/data/muscle_up.yaml without legs and head (DESIGN 30)
+    const bar: HoldTarget = { kind: "line", prop: "bar", point: [0, 2.3, 0], axis: [1, 0, 0] };
+    const sides = (angles: Angles): Angles =>
+      Object.fromEntries(
+        Object.entries(angles).flatMap(([j, a]) =>
+          j === "root"
+            ? [[j, a]]
+            : [
+                [`${j}_r`, a],
+                [`${j}_l`, a],
+              ],
+        ),
+      );
+    const written: Angles[] = [
+      { upper_arm: { abduction: 160, flexion: 10 }, radius: { supination: -5 }, hand: { flexion: 55, deviation: -15 } },
+      {
+        root: { flexion: -25 },
+        scapula: { elevation: -9 },
+        upper_arm: { flexion: -15.1, abduction: 11.9, rotation: -7.6, horizontal: 5.5 },
+        forearm: { flexion: 101 },
+        radius: { supination: -134 },
+        hand: { flexion: 32.4, deviation: 25.8 },
+      },
+      {
+        root: { flexion: 25 },
+        upper_arm: { flexion: -8.8, abduction: 19.3, rotation: -28.5, horizontal: -11.6 },
+        forearm: { flexion: 99.2 },
+        radius: { supination: -134.5 },
+        hand: { flexion: 24.2, deviation: 26.5 },
+      },
+      {
+        root: { flexion: 12 },
+        scapula: { elevation: -10 },
+        upper_arm: { flexion: 10.1, abduction: -0.4, rotation: -61.3, horizontal: 4.2 },
+        forearm: { flexion: -2.4 },
+        radius: { supination: -114.2 },
+        hand: { flexion: -32.3, deviation: 8.8 },
+      },
+    ];
+    const keys = written.map((angles) => rig.solve(sides(angles)));
+    const offBar = (p: THREE.Vector3) => Math.hypot(p.y - 2.3, p.z);
+    const support = holds.pose(keys[3], { palm_heel_r: bar, palm_heel_l: bar });
+    const onTop = rig.world(turned(keys[3], support.turn), support.root);
+    for (const side of ["_r", "_l"]) {
+      const heel = holds.anchors.get(`palm_heel${side}`)!;
+      expect(offBar(holds.at(heel, onTop)), side).toBeLessThan(1e-9);
+      // on top: the wrist above the bar, the palm facing down onto it
+      expect(onTop.position[heel.joint!].y, side).toBeGreaterThan(2.3 + 0.014);
+      expect(heel.facing!.clone().applyQuaternion(onTop.rotation[heel.joint!]).y, side).toBeLessThan(0);
+    }
+    const frames = keys
+      .slice(1)
+      .flatMap((key, k) => [0, 1, 2, 3, 4, 5].map((f) => keys[k].map((q, j) => q.clone().slerp(key[j], f / 6))));
+    const grip = { false_grip_r: bar, false_grip_l: bar };
+    const reach: Reach = [{ time: 0, reach: ["upper_arm_r", "upper_arm_l"] }];
+    const placed = holds.clip(
+      frames,
+      [{ time: 0, hold: grip }],
+      frames.map(() => 0),
+      30,
+      reach,
+    );
+    const world = placed.map(({ rotations, root }) => rig.world(rotations!, root));
+    for (const side of ["_r", "_l"]) {
+      const anchor = holds.anchors.get(`false_grip${side}`)!;
+      const hand = anchor.joint!;
+      const along = new THREE.Vector3(1, 0, 0).applyQuaternion(world[0].rotation[hand].clone().invert());
+      let rolled = 0;
+      world.forEach((w, f) => {
+        expect(holds.at(anchor, w).distanceTo(holds.at(anchor, world[0])), `${side} frame ${f}`).toBeLessThan(1e-6);
+        expect(along.clone().applyQuaternion(w.rotation[hand]).x, `${side} frame ${f}`).toBeGreaterThan(1 - 1e-9);
+        rolled = Math.max(rolled, degrees(w.rotation[hand], world[0].rotation[hand]));
+      });
+      expect(rolled, side).toBeGreaterThan(60);
+    }
+  }, 20000);
+
   it("describes the holds of an own pose for the saved state and takes them back, props and pins as they are", () => {
     for (const name of ["wall_sit", "chin_up_hang", "plank"]) {
       const held = holds.targets(meta!.poses[name].hold!) as Held[];
