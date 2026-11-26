@@ -5,7 +5,7 @@
 <h1 align="center">human-muscle-rig</h1>
 
 <p align="center">
-  An open, rigged 3D muscle figure for apps that show exercises,<br>
+  An open, rigged 3D muscle figure that you pose by setting joint parameters,<br>
   built entirely by script from the BodyParts3D anatomy database.
 </p>
 
@@ -25,11 +25,12 @@
 
 ## What it is
 
-A grey, stylised écorché figure: real, separately modelled muscles, bones, tendons and fasciae, down to the small muscles of the hands and feet, on a full skeleton rig. It is the base for an app that shows exercises. The model and what it can do live here; the app builds its own exercises, routines and movements with it.
+A grey, stylised écorché figure: real, separately modelled muscles, bones, tendons and fasciae, down to the small muscles of the hands and feet, on a full skeleton rig. You pose it by setting joint parameters, and an app makes its own movements the same way. The model and the rig live here; exercises, routines and movements belong to the app that uses it.
 
+- **Pose by parameters:** set the rotation of each joint within its limits, in the viewer's Joints tab or in a motion file; holds keep hands, feet, knees or back on the floor, a wall or a bar. The same file plays in three.js and RealityKit.
 - **Highlight** any muscle or muscle group at runtime by rewriting a few texels of one palette texture; no custom shaders.
 - **Activation and stretch:** show muscles and tendons as driving, assisting or holding a movement, or as stretched, each in its own colour. The stretch of any pose is computed.
-- **Pose and animate** it through a rig with joint limits, a shoulder blade that glides on the rib cage, and holds that keep hands, feet, knees or back on the floor, a wall or a bar.
+- **Rig:** joint limits, a shoulder blade that glides on the rib cage, a collarbone that follows it, arms and legs that reach their holds.
 - **X-ray** shows chosen structures solid behind a translucent veil of the rest.
 - **Two models, three runtimes:** the full model and a lighter one for devices that draw the full one slowly (one closed surface on the same skeleton and palette; deep muscles show through patches of the surface above them). GLB for the web and Android, USDZ for RealityKit, and JSON metadata with structures, groups, joints, poses and clips. Example poses and clips (push-up, handstand push-up, chin-up, splits, …) show what the rig can do.
 
@@ -66,12 +67,19 @@ Single stages: `geometry`, `build`, `render`, `verify`; `preview --only <ids>` r
 
 Results in `build/` made from unchanged inputs are reused: the geometry, the skin weights and every reference render whose scene did not change. `--fresh` redoes everything. Blender's checks (the reference renders and its glTF import) run only with `--blender`: run `pipeline all --blender` now and then, and before calling a change done. Worker processes use half the cores at low priority; `--jobs N` (or `PIPELINE_JOBS`) changes that. Runs take turns: a second `pipeline` command, also one from a worktree that links the same `.cache`, waits until the first is done.
 
+## Pose it
+
+Set the joint angles in the viewer's Joints tab (`pnpm viewer`), save the pose as a motion file, check it, and play it:
+
+```sh
+uv run python -m pipeline motion my-poses.json [--blender]   # bakes and checks it on both models, writes build/motion/my-poses/
+```
+
+A motion file is named joint angles, holds and timed keys ([schema](schema/motion.schema.json)). `build/motion/<name>/` holds the baked poses and clips as JSON, and per clip a USDZ and a compact file, which three.js and RealityKit play as they play the examples ([docs/INTEGRATION.md](docs/INTEGRATION.md): Your own poses and clips, Compact clip files). The examples ship as `dist/human-muscle-rig.motion.json`, templates to copy.
+
 ## Use the model
 
-[docs/INTEGRATION.md](docs/INTEGRATION.md) describes the files, the palette highlighting, the recipes for three.js and RealityKit, and how an app poses the figure and makes its own clips. The metadata is the contract ([schema](schema/metadata.schema.json)); releases follow SemVer on it.
-
-Poses and clips are data too: named joint angles, holds and timed keys in a motion file ([schema](schema/motion.schema.json)); the examples ship that way as `dist/human-muscle-rig.motion.json`, templates to copy, which plain Swift `Codable` types read. `uv run python -m pipeline motion my-poses.json [--blender]` bakes such a file on the built model, checks it on both models and renders it into `build/motion/`.
-
+[docs/INTEGRATION.md](docs/INTEGRATION.md) describes the files, the palette highlighting, the recipes for three.js and RealityKit, and how to pose the figure and make clips (plain Swift `Codable` types read the motion files). The metadata is the contract ([schema](schema/metadata.schema.json)); releases follow SemVer on it.
 ## How it is built
 
 - [`catalog/`](catalog) lists every structure: ID, names, group, palette cell and its BodyParts3D source parts.

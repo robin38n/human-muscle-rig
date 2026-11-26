@@ -20,6 +20,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ### Changed
 - `base` in the viewer builds on the examples as written in `rig/motion/`, as `pipeline motion` does (it built on the shipped, resolved ones): a twin over the twin the base writes replaces it, over a joint the base writes by name adds to it, a pose inherits its base's `hang`, and a base may be an example that is not shipped. The same angles in both (`tests/data/base-rule.*`).
+- README and INTEGRATION lead with posing by parameters (the Joints tab, a motion file, `pipeline motion`, three.js and RealityKit); INTEGRATION gathers the known limits of a pose in one section, "Known limits of a pose", each with its numbers and its DESIGN section.
 - The balance check judges every pose and frame that rests on the floor alone on all that touches it (until now only figures on their feet, on their soles): a figure that sits, kneels or is on its hands is judged as well; one lying on its trunk, held by a prop or in the air is not. The standing examples keep their numbers. The `planche` (4.3 mm inside its hands), the `front_split` (resting on its finger tips) and the `pancake` (on the inner thighs) failed it and are fitted anew: the planche 2° further forward, the front split's arms 10° forward and 20° out so that finger tips, crotch and back toes rest on the floor, the pancake held by its seat and heels and folded less (`docs/DESIGN.md` §28).
 - `hang: []` is allowed in a motion file: no limb hangs where the `base` lets one.
 
