@@ -15,7 +15,7 @@ import zipfile
 import numpy as np
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, UsdSkel, UsdUtils, Vt
 
-from . import export_glb
+from . import export_glb, reduce
 from . import model as model_module
 
 LAYER_PRIM = export_glb.LAYER_PRIM
@@ -43,6 +43,15 @@ def timeline(clips, rest_frame=True):
         starts.append(frame)
         frame += len(clip["times"]) + GAP
     return starts, frame - GAP - 1 if clips else 0
+
+
+def frames_needed(clip):
+    """The frames of a clip that get a sample, every joint at once: those where the root's translation or the
+    rotation of some joint needs a key (reduce.py); a clip's first and last frame always do."""
+    keys = set(reduce.translation_keys(clip["root_translation"]))
+    for j in range(clip["rotations"].shape[1]):
+        keys.update(reduce.rotation_keys(clip["rotations"][:, j]))
+    return sorted(keys | {0, len(clip["times"]) - 1})
 
 
 def _translate(v):
@@ -125,7 +134,7 @@ def write(path, m, clips, info, rest_frame=True, double_sided=False):
             translations.Set(_vec3(sk.offsets), 0)
         for clip, start in zip(clips, starts):
             offsets = sk.offsets.copy()
-            for f in range(len(clip["times"])):
+            for f in frames_needed(clip):
                 offsets[0] = sk.offsets[0] + clip["root_translation"][f]
                 rotations.Set(_quats(clip["rotations"][f]), start + f)
                 translations.Set(_vec3(offsets), start + f)

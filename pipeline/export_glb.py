@@ -12,6 +12,7 @@ import numpy as np
 from PIL import Image
 
 from . import model as model_module
+from . import reduce
 
 FLOAT, UBYTE, USHORT, UINT = 5126, 5121, 5123, 5125
 ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER = 34962, 34963
@@ -25,6 +26,9 @@ class _Buffer:
         self.data = bytearray()
         self.views = []
         self.accessors = []
+        self.pool = bytearray()  # the animations' arrays, one buffer view (`pooled`)
+        self.pooled_accessors = []
+        self.made = {}  # accessors written once for arrays that repeat: (bytes, type) -> accessor
 
     def view(self, raw, target=None):
         while len(self.data) % 4:
@@ -52,6 +56,59 @@ class _Buffer:
             accessor["max"] = [float(v) for v in flat.max(0)]
         self.accessors.append(accessor)
         return len(self.accessors) - 1
+
+    def pooled(self, array, component, kind, bounds=False):
+        """An accessor into one buffer view shared by all of them (`flush` writes it): many small arrays cost no
+        buffer view each."""
+        array = np.ascontiguousarray(array)
+        accessor = {"bufferView": None, "byteOffset": len(self.pool), "componentType": component, "count": len(array),
+                    "type": kind}  # fmt: skip
+        self.pool += array.tobytes()
+        if bounds:
+            flat = array.reshape(len(array), -1)
+            accessor["min"] = [float(v) for v in flat.min(0)]
+            accessor["max"] = [float(v) for v in flat.max(0)]
+        self.accessors.append(accessor)
+        self.pooled_accessors.append(accessor)
+        return len(self.accessors) - 1
+
+    def flush(self):
+        if self.pool:
+            view = self.view(bytes(self.pool))
+            for accessor in self.pooled_accessors:
+                accessor["bufferView"] = view
+
+
+def _animation(buf, sk, clip):
+    """One animation: every joint is keyed, so playing a clip never depends on what was played before, but only
+    at the frames its rotation needs (reduce.py): a joint that stays where it is has one key. Arrays that repeat
+    (the times of channels with the same keys, the rotation of every joint at rest) are written once, and a sampler
+    that repeats serves all its channels."""
+    times, samplers, channels, found = clip["times"], [], [], {}
+
+    def sampler(key_times, values, kind):
+        arrays = []
+        for array, component, bounds in (
+            (key_times.astype("<f4"), "SCALAR", True),
+            (values.astype("<f4"), kind, False),
+        ):
+            key = (array.tobytes(), component)
+            if key not in buf.made:
+                buf.made[key] = buf.pooled(array, FLOAT, component, bounds)
+            arrays.append(buf.made[key])
+        if tuple(arrays) not in found:
+            samplers.append({"input": arrays[0], "output": arrays[1], "interpolation": "LINEAR"})
+            found[tuple(arrays)] = len(samplers) - 1
+        return found[tuple(arrays)]
+
+    for j in range(len(sk.names)):
+        keys = reduce.rotation_keys(clip["rotations"][:, j])
+        index = sampler(times[keys], reduce.continuous(clip["rotations"][keys, j]), "VEC4")
+        channels.append({"sampler": index, "target": {"node": j, "path": "rotation"}})
+    keys = reduce.translation_keys(clip["root_translation"])
+    index = sampler(times[keys], sk.offsets[0] + clip["root_translation"][keys], "VEC3")
+    channels.append({"sampler": index, "target": {"node": 0, "path": "translation"}})
+    return {"name": clip["name"], "samplers": samplers, "channels": channels}
 
 
 def palette_png(image):
@@ -123,22 +180,8 @@ def write(path, m, clips, info, double_sided=False):
         "inverseBindMatrices": buf.accessor(inverse_bind, FLOAT, "MAT4"),
     }
 
-    animations = []
-    for clip in clips:
-        times = buf.accessor(clip["times"].astype("<f4"), FLOAT, "SCALAR", bounds=True)
-        samplers, channels = [], []
-
-        def add(node, target_path, values, kind, times=times, samplers=samplers, channels=channels):
-            samplers.append(
-                {"input": times, "output": buf.accessor(values.astype("<f4"), FLOAT, kind), "interpolation": "LINEAR"}
-            )
-            channels.append({"sampler": len(samplers) - 1, "target": {"node": node, "path": target_path}})
-
-        # every clip keys every joint, so playing it never depends on what was played before
-        for j in range(n_joints):
-            add(j, "rotation", clip["rotations"][:, j], "VEC4")
-        add(0, "translation", sk.offsets[0] + clip["root_translation"], "VEC3")
-        animations.append({"name": clip["name"], "samplers": samplers, "channels": channels})
+    animations = [_animation(buf, sk, clip) for clip in clips]
+    buf.flush()
 
     image_view = buf.view(palette_png(model_module.palette_image()))
     gltf = {

@@ -13,7 +13,21 @@ import subprocess
 import numpy as np
 from PIL import Image
 
-from . import anchors, cache, catalog, contact, export_glb, fixtures, metadata, parallel, pose, props, rays, stretch
+from . import (
+    anchors,
+    cache,
+    catalog,
+    contact,
+    export_glb,
+    fixtures,
+    metadata,
+    parallel,
+    pose,
+    props,
+    rays,
+    reduce,
+    stretch,
+)
 from .build import NAME
 from .paths import BUILD, DIST, ROOT
 
@@ -125,20 +139,26 @@ def read_glb(path):
 
 
 def glb_clips(path):
-    """{clip name: (local rotations (F, J, 4), root translation (F, 3))} as the animations of a GLB hold them."""
+    """{clip name: (local rotations (F, J, 4), root translation (F, 3))} as the animations of a GLB hold them, at
+    every frame of the clip (30 fps): a channel has keys where the frames need them (reduce.py) and is read back
+    by the interpolation a player uses."""
     gltf, accessor = read_glb(path)
     joints = gltf["skins"][0]["joints"]
     rest = np.array(gltf["nodes"][joints[0]].get("translation", (0.0, 0.0, 0.0)))
     clips = {}
     for animation in gltf.get("animations", ()):
-        rotations, root = [None] * len(joints), None
+        found = {}
         for channel in animation["channels"]:
-            values = accessor(animation["samplers"][channel["sampler"]]["output"]).astype(np.float64)
-            if channel["target"]["path"] == "rotation":
-                rotations[joints.index(channel["target"]["node"])] = values
-            elif channel["target"]["path"] == "translation" and channel["target"]["node"] == joints[0]:
-                root = values - rest
-        clips[animation["name"]] = (np.stack(rotations, axis=1), root)
+            sampler = animation["samplers"][channel["sampler"]]
+            found[(channel["target"]["node"], channel["target"]["path"])] = (
+                accessor(sampler["input"]).astype(np.float64),
+                accessor(sampler["output"]).astype(np.float64),
+            )
+        end = max(times[-1] for times, _ in found.values())
+        at = np.arange(round(end * pose.FPS) + 1) / pose.FPS
+        rotations = [reduce.sample_rotations(*found[(j, "rotation")], at) for j in joints]
+        times, values = found[(joints[0], "translation")]
+        clips[animation["name"]] = (np.stack(rotations, axis=1), reduce.sample_translations(times, values, at) - rest)
     return clips
 
 
