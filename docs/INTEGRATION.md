@@ -312,7 +312,7 @@ Poses and clips can be kept as data: a motion file, in JSON, checked by [`schema
 
 | Entry | Meaning |
 |---|---|
-| `base` | another pose to start from: each of its entries applies unless this pose has one of the same name; a joint, twins or chain in `angles` or `chains` replaces every rotation the base gives that name |
+| `base` | another pose to start from: each of its entries applies unless this pose has one of the same name; a joint, twins or chain in `angles` or `chains` replaces every rotation the base gives that name. The examples count as written in `rig/motion/`, not as shipped (which spell every joint out): over a twin the base writes, write the same twin (`forearm` over `forearm`) to replace it; a joint written by its own name (`forearm_r`) adds to the twin. `pipeline motion` and the viewer agree on it; a port of the rules reads the names of the file it is given. |
 | `setup` | the equipment it is shown on (Equipment) |
 | `hold` | what keeps it in place instead of the floor under its lowest point, by anchor (below) |
 | `lift` | metres above the floor at which the lowest point rests; not with `hold` |

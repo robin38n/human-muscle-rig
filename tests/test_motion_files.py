@@ -427,3 +427,28 @@ def test_a_pose_built_on_an_example_by_base_resolves(passing):
     assert angles["forearm_r"] == {"flexion": 30} and angles["middle_02_r"] == {"flexion": 95}  # the example's grip
     baked = json.loads((out / "baked.json").read_text())
     assert baked["poses"]["low_hang"]["hold"]["palm_r"]["kind"] == "line" and "pullup_bar" in baked["setups"]
+
+
+# ---- `base`: one rule in both runtimes (DESIGN 18, 21)
+
+BASE_RULE = ROOT / "tests" / "data" / "base-rule.motion.json"  # the viewer's test reads the same file and angles
+
+
+@pickled
+def test_a_base_is_the_example_as_written_and_the_viewer_gives_the_same_angles():
+    from pipeline import model
+
+    m = model.build(lambda *_: None)
+    repo = pose.Motion.of(m)
+    mine = pose.Motion(m.skeleton, [RIG / "motion", BASE_RULE], body=repo.body, anchors=repo.anchors)
+    expected = json.loads(BASE_RULE.with_name("base-rule.angles.json").read_text())
+    for name, joints in expected.items():
+        got = {joint: angles for joint, angles in mine.resolved(name).items() if joint in m.skeleton.names}
+        assert got.keys() == joints.keys(), name
+        for joint, angles in joints.items():
+            assert got[joint] == pytest.approx(angles, abs=1e-3), f"{name}: {joint}"
+    # a twin over the twin the base wrote replaces it, over a joint it wrote by name adds to it
+    assert expected["stand_bent"]["forearm_r"] == {"flexion": 30}
+    assert expected["stand_right"]["forearm_r"] == {"flexion": 38}
+    assert expected["stand_right"]["forearm_l"] == {"flexion": 8}
+    assert "upper_arm_r" not in {j for j, a in expected["stand_loose"].items() if a.get("abduction")}  # `hang: []`

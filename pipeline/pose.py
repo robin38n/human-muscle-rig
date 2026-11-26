@@ -297,6 +297,7 @@ class Motion:
         for part in map(load, path if isinstance(path, (list, tuple)) else [path]):
             for section in SECTIONS:
                 data[section].update(part[section])
+        self.written = data["poses"]  # as the files write them, before `base` is filled in
         self.poses = {name: based(data["poses"], name) for name in data["poses"]}
         self.clips = data["clips"]
         self.setups = props.load(data["setups"])

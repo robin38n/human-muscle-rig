@@ -145,24 +145,86 @@ export function checked(data: unknown): MotionFile {
   return data as MotionFile;
 }
 
-/** A pose with the entries of its `base` filled in, as `pose.based` in the pipeline. */
-export function based(poses: Record<string, PoseSpec>, pose: string, above: string[] = []): PoseSpec {
-  const spec = poses[pose];
-  if (!spec.base) return spec;
-  if (!poses[spec.base]) throw new Error(`pose ${pose}: base '${spec.base}' does not exist`);
+/** An example as written, to build on by `base` (`examples.written` in the pipeline). */
+export interface Written {
+  pose: PoseSpec;
+  /** The pose as the examples ship it, to know it again among the poses. */
+  shipped?: PoseSpec;
+  /** What the example's hanging limbs add to its written angles, by hang target and joint. */
+  hung?: Record<string, Angles>;
+}
+
+// `pipeline motion` builds on the examples as written (rig/motion/), the examples ship resolved: this is the data that
+// lets a base be filled in the pipeline's way. Without it (no pipeline run yet) a base is the shipped example.
+const WRITTEN: Record<string, Written> =
+  Object.values(
+    import.meta.glob<Record<string, Written>>("../../../build/verify/written.json", { eager: true, import: "default" }),
+  )[0] ?? {};
+
+const unchanged = new WeakMap<object, boolean>();
+/** What `base: name` gives: the example as written where `name` is the example as shipped (not replaced by a file). */
+function under(known: Record<string, Written>, poses: Record<string, PoseSpec>, name: string) {
+  const example = known[name];
+  const mine = poses[name];
+  if (!example || (mine && !(example.shipped && same(mine, example)))) return mine && { spec: mine };
+  return { spec: example.pose, example };
+}
+function same(spec: PoseSpec, example: Written) {
+  if (!unchanged.has(spec)) unchanged.set(spec, JSON.stringify(spec) === JSON.stringify(example.shipped));
+  return unchanged.get(spec)!;
+}
+
+type Hung = Record<string, Angles>;
+function filled(
+  known: Record<string, Written>,
+  poses: Record<string, PoseSpec>,
+  pose: string,
+  spec: PoseSpec,
+  above: string[],
+): { spec: PoseSpec; hung: Hung } {
+  if (!spec.base) return { spec, hung: {} };
+  const parent = under(known, poses, spec.base);
+  if (!parent) throw new Error(`pose ${pose}: base '${spec.base}' does not exist`);
   if ([pose, ...above].includes(spec.base)) throw new Error(`pose ${pose}: its base leads back to itself`);
   const { base: _, ...own } = spec;
-  const from = based(poses, spec.base, [pose, ...above]);
+  const from = filled(known, poses, spec.base, parent.spec, [pose, ...above]);
   // a joint, twins or chain the pose names replaces every rotation the base gives that name, in either section
   const named = new Set([...Object.keys(spec.angles ?? {}), ...Object.keys(spec.chains ?? {})]);
   const kept = <T>(section?: Record<string, T>) =>
     Object.fromEntries(Object.entries(section ?? {}).filter(([target]) => !named.has(target)));
-  const angles = { ...kept(from.angles), ...spec.angles };
-  const chains = { ...kept(from.chains), ...spec.chains };
-  const out: PoseSpec = { ...from, ...own };
+  const angles = { ...kept(from.spec.angles), ...spec.angles };
+  const chains = { ...kept(from.spec.chains), ...spec.chains };
+  const out: PoseSpec = { ...from.spec, ...own };
   delete out.angles;
   delete out.chains;
-  return { ...out, ...(Object.keys(angles).length && { angles }), ...(Object.keys(chains).length && { chains }) };
+  return {
+    spec: { ...out, ...(Object.keys(angles).length && { angles }), ...(Object.keys(chains).length && { chains }) },
+    hung: parent.example ? (parent.example.hung ?? {}) : from.hung, // an example's is relative to all it builds on
+  };
+}
+
+/**
+ * A pose with the entries of its `base` filled in, as `pose.based` in the pipeline: on the examples as written, with
+ * the angles their hanging limbs add where the pose keeps the `hang`. `known` are the examples as written.
+ */
+export function based(
+  poses: Record<string, PoseSpec>,
+  pose: string,
+  above: string[] = [],
+  known: Record<string, Written> = WRITTEN,
+): PoseSpec {
+  const { spec, hung } = filled(known, poses, pose, poses[pose], above);
+  const hanging = (spec.hang ?? []).filter((target) => hung[target]);
+  if (!hanging.length) return spec;
+  const angles = { ...spec.angles };
+  for (const target of hanging) {
+    for (const [joint, rotations] of Object.entries(hung[target])) {
+      const given = { ...angles[joint] };
+      for (const [rotation, value] of Object.entries(rotations)) given[rotation] = (given[rotation] ?? 0) + value;
+      angles[joint] = given;
+    }
+  }
+  return { ...spec, angles };
 }
 
 /** The angles of a pose by each joint's own name: twins and chains spelled out, a joint given twice added up. */

@@ -5,7 +5,7 @@ import { type Skin, Holds, placesOf } from "./holds";
 import { playClip } from "./keys";
 import type { Meta, MotionFile, PortsFile, Quat, Vec3 } from "./meta";
 import { type Own, based, checked, formatFile, freeName, holdSpec, open, spelled, withPose } from "./motionfile";
-import { Rig, fromRotations } from "./rig";
+import { type Angles, Rig, fromRotations } from "./rig";
 
 // Motion files in the viewer: read as the pipeline reads them, opened on top of the examples, and the own pose saved
 // into them. The tests on the built model skip without it (dist/, build/verify/).
@@ -18,6 +18,12 @@ const examples: MotionFile | null = meta?.files.motion ? read(`../../../dist/${m
 const held: { surfaces: Record<string, Skin> } | null = read("../../../build/verify/holds.json");
 const floor: { surfaces: Record<string, Skin> } | null = read("../../../build/verify/motion.json");
 const ports: PortsFile | null = meta?.files.ports ? read(`../../../dist/${meta.files.ports}`) : null;
+
+const base: { file: MotionFile; angles: Record<string, Angles> } | null = examples &&
+  read("../../../build/verify/written.json") && {
+    file: read("../../../tests/data/base-rule.motion.json"),
+    angles: read("../../../tests/data/base-rule.angles.json"),
+  };
 
 const DEGREES = 0.01; // as motion.test.ts
 const METRES = 1e-4;
@@ -32,11 +38,7 @@ const MINE: MotionFile = {
     low: {
       base: "squat_bottom",
       // the knees deeper than the example's, turned as it turns them: the legs reach their pinned feet in every frame
-      angles: {
-        shin_r: { flexion: 102, rotation: -23.9 },
-        shin_l: { flexion: 102, rotation: -23.9 },
-        spine: { flexion: 4 },
-      },
+      angles: { shin: { flexion: 102, rotation: -23.9 }, spine: { flexion: 4 } },
       chains: { neck: { rotation: [0, 2, 4] } },
     },
     reached: { base: "squat_stand", angles: { root: { flexion: 8 } }, reach: ["thigh"] },
@@ -176,9 +178,32 @@ describe.skipIf(!meta || !examples || !held || !floor)("motion files on the buil
   it.skipIf(!ports)("spells out base, twins and chains as the pipeline does in the reference data for ports", () => {
     const { motion, poses } = ports!;
     for (const [name, pose] of Object.entries(poses)) {
-      expect(spelled(rig, meta!, based(motion.poses!, name)), name).toEqual(pose.angles);
+      // the file's own poses: the examples in it are resolved already, and a base is one of them as it is
+      expect(spelled(rig, meta!, based(motion.poses!, name, [], {})), name).toEqual(pose.angles);
     }
   });
+
+  it.skipIf(!base)(
+    "builds a base on the examples as written: the angles the pipeline gives (tests/data/base-rule)",
+    () => {
+      const poses = { ...examples!.poses, ...base!.file.poses };
+      for (const [name, expected] of Object.entries(base!.angles)) {
+        const spec = based(poses, name);
+        const got = spelled(rig, meta!, spec, name);
+        // the arms that hang are the pipeline's: they rest against what the pose does, which the viewer does not know
+        const hung = new Set((spec.hang ?? []).flatMap((t) => [`${t}_r`, `${t}_l`]));
+        for (const joint of new Set([...Object.keys(expected), ...Object.keys(got)])) {
+          if (hung.has(joint)) continue;
+          expect(Object.keys(got[joint] ?? {}).sort(), `${name}: ${joint}`).toEqual(
+            Object.keys(expected[joint] ?? {}).sort(),
+          );
+          for (const [rotation, angle] of Object.entries(expected[joint] ?? {})) {
+            expect(got[joint][rotation], `${name}: ${joint}.${rotation}`).toBeCloseTo(angle, 3);
+          }
+        }
+      }
+    },
+  );
 
   it("opens the examples as a file: every pose as the metadata places it, every clip as it ships", () => {
     const file = opened(examples, "human-muscle-rig.motion.json");
@@ -208,7 +233,7 @@ describe.skipIf(!meta || !examples || !held || !floor)("motion files on the buil
   it("opens a file of its own on top of the examples, as pipeline motion reads it", () => {
     const file = opened(MINE);
     expect(Object.keys(file.poses)).toEqual(Object.keys(MINE.poses!));
-    // a base from the examples, a twin over the joints it names by themselves and a chain spelled out
+    // a base from the examples, a twin over the twin it writes and a chain spelled out
     const low = fromRotations(rig, file.poses.low.rotations);
     const shin = rig.decompose(rig.index.get("shin_r")!, low[rig.index.get("shin_r")!]);
     expect(Math.abs(shin.flexion - 102)).toBeGreaterThan(0.1); // the legs reach their feet on the floor …
@@ -221,7 +246,7 @@ describe.skipIf(!meta || !examples || !held || !floor)("motion files on the buil
     expect(step.hold!.heel_r).toEqual({ kind: "plane", prop: "step", point: [0.1, 0.2, 0.3], normal: [0, 1, 0] });
     expect(file.setups).toEqual({ box_step: MINE.setups!.box_step.props });
     // lift and hang: the lowest point 10 cm up, the arms by the angles written
-    expect(file.hung).toEqual({ hop_up: ["upper_arm"] });
+    expect(file.hung).toEqual({ hop_up: ["upper_arm"], stand_again: ["upper_arm"] }); // the latter by its base
     expect(file.poses.hop_up.rootTranslation[1]).toBeGreaterThan(file.poses.stand_again.rootTranslation[1] + 0.05);
     // the clip: played as playClip plays it, with its timelines
     const [sink] = file.clips;

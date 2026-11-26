@@ -1,0 +1,13 @@
+{
+  "poses": {
+    "stand_bent": { "base": "stand", "angles": { "forearm": { "flexion": 30 } } },
+    "stand_right": { "base": "stand", "angles": { "forearm_r": { "flexion": 30 } } },
+    "stand_loose": { "base": "stand", "hang": [], "angles": { "upper_arm": { "flexion": 20 } } },
+    "split_wide": {
+      "base": "front_split",
+      "angles": { "thigh": { "abduction": 10 } },
+      "chains": { "spine": { "flexion": [1, 1, 1, 1, 1] } }
+    },
+    "split_own": { "base": "front_split", "angles": { "thigh_r": { "flexion": 100 } } }
+  }
+}

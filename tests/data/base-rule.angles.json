@@ -1,0 +1,62 @@
+{
+ "stand_bent": {
+  "upper_arm_r": {"flexion": 2.1088, "abduction": -10.3734, "rotation": 0.188},
+  "upper_arm_l": {"flexion": 2.1088, "abduction": -10.0919, "rotation": 0.1724},
+  "forearm_r": {"flexion": 30},
+  "forearm_l": {"flexion": 30},
+  "radius_r": {"supination": -75},
+  "radius_l": {"supination": -75}
+ },
+ "stand_right": {
+  "upper_arm_r": {"flexion": 2.1088, "abduction": -10.3734, "rotation": 0.188},
+  "upper_arm_l": {"flexion": 2.11, "abduction": -8.4971, "rotation": 0.0842},
+  "forearm_r": {"flexion": 38},
+  "forearm_l": {"flexion": 8},
+  "radius_r": {"supination": -75},
+  "radius_l": {"supination": -75}
+ },
+ "stand_loose": {
+  "upper_arm_r": {"flexion": 20},
+  "upper_arm_l": {"flexion": 20},
+  "forearm_r": {"flexion": 8},
+  "forearm_l": {"flexion": 8},
+  "radius_r": {"supination": -75},
+  "radius_l": {"supination": -75}
+ },
+ "split_wide": {
+  "pelvis": {"flexion": 28},
+  "spine_01": {"flexion": 1},
+  "spine_02": {"flexion": 1},
+  "spine_03": {"flexion": 1},
+  "spine_04": {"flexion": 1},
+  "spine_05": {"flexion": 1},
+  "upper_arm_r": {"flexion": 45.3185, "abduction": 9.1198, "rotation": -1.1258},
+  "upper_arm_l": {"flexion": 45.3185, "abduction": 9.1198, "rotation": -1.1258},
+  "forearm_r": {"flexion": 8},
+  "forearm_l": {"flexion": 8},
+  "radius_r": {"supination": -75},
+  "radius_l": {"supination": -75},
+  "thigh_r": {"flexion": 118, "abduction": 10},
+  "thigh_l": {"flexion": -62, "abduction": 10},
+  "foot_r": {"dorsiflexion": -40},
+  "foot_l": {"dorsiflexion": -40}
+ },
+ "split_own": {
+  "pelvis": {"flexion": 28},
+  "spine_01": {"flexion": -9},
+  "spine_02": {"flexion": -9},
+  "spine_03": {"flexion": -6},
+  "spine_04": {"flexion": -4},
+  "spine_05": {"flexion": 0},
+  "upper_arm_r": {"flexion": 11.2142, "abduction": 9.6373, "rotation": 2.1284},
+  "upper_arm_l": {"flexion": 11.2142, "abduction": 9.6373, "rotation": 2.1284},
+  "forearm_r": {"flexion": 8},
+  "forearm_l": {"flexion": 8},
+  "radius_r": {"supination": -75},
+  "radius_l": {"supination": -75},
+  "thigh_r": {"flexion": 100},
+  "thigh_l": {"flexion": -62},
+  "foot_r": {"dorsiflexion": -40},
+  "foot_l": {"dorsiflexion": -40}
+ }
+}

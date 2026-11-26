@@ -59,6 +59,32 @@ def write(path, motion):
     path.write_text(dumps(examples(motion)), encoding="utf-8")
 
 
+def written(motion, shown):
+    """What the viewer needs to build a pose of a file on an example by `base` as `pipeline motion` does, on the
+    examples as written: every pose as written (public form, with its `base`); for those that ship (`shown`), the pose
+    as shipped, to know it again, and the angles its hanging limbs add to the written ones, by hang target."""
+    out = {}
+    for name, spec in motion.written.items():
+        entry = {"pose": pose.public_form({"poses": {name: spec}})["poses"][name]}
+        if name in shown["poses"]:
+            entry["shipped"] = shown["poses"][name]
+            joints = shown["poses"][name].get("angles", {})
+            given = motion.angles(motion.poses[name], f"pose {name}")
+            hung = {}
+            for target in motion.poses[name].get("hang", ()):
+                for joint in motion.skeleton.joints(target):
+                    delta = {
+                        rotation: round(value - given.get(joint, {}).get(rotation, 0.0), 4)
+                        for rotation, value in joints.get(joint, {}).items()
+                    }
+                    if delta := {rotation: value for rotation, value in delta.items() if value}:
+                        hung.setdefault(target, {})[joint] = delta
+            if hung:
+                entry["hung"] = hung
+        out[name] = entry
+    return out
+
+
 def write_fixture(path, m, motion, clips, data):
     """What the viewer's test of the examples compares with: the pipeline's local rotations of every pose of the
     examples `data` before placement, the frames of the baked clips (build.sample_clips) at their keys that stop on a
@@ -91,3 +117,4 @@ def write_fixture(path, m, motion, clips, data):
         frames[clip["name"]] = {"held": bool(clip["holds"]), "keys": keys}
     fixture = {"jointNames": m.skeleton.names, "solved": solved, "frames": frames, "surfaces": surfaces}
     path.write_text(json.dumps(fixture) + "\n")
+    path.with_name("written.json").write_text(json.dumps(written(motion, data)) + "\n")  # the viewer's `base`
