@@ -66,7 +66,9 @@ limits:
   thigh:
     flexion: {limit: [-65, 150], easy: [-20, 120]}       # the front split takes the rear leg to -62
     abduction: {limit: [-30, 90], easy: [-20, 45]}
-    rotation: {limit: [-45, 60], easy: [-30, 40]}
+    # Inward to 60 for a back leg at 90/90 (bent 80 and 70 out: its shin lies on the floor from about 60 in, 50 mm in it
+    # at 50). Bent 150 and turned 60 in, tensor fasciae latae keeps 0.28 of its volume (DESIGN 31).
+    rotation: {limit: [-60, 60], easy: [-30, 40]}
   shin:
     flexion: {limit: [-5, 160], easy: [0, 140]}
     # About its own length, as a bent knee turns: at 90 degrees 20 to 30 inward and 30 to 40 outward, and bending

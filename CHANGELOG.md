@@ -7,8 +7,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 ### Changed: compact animations (2026-11-26)
 - The animations of the GLB and USDZ keep the keys their frames need and no more: every frame of every clip stays within 0.002° and 0.01 mm of the baked one (a test), and a joint that stays at rest has one key. The lighter model: GLB 2.576 → 1.913 MB, meshopt GLB 598 → 592 kB, USDZ 2.511 → 2.501 MB; the full model's GLB 6.52 → 5.86 MB. Read a GLB channel by interpolating it, not by taking the n-th key as frame n (`docs/INTEGRATION.md`, "Animation"). The pike push-up clip stays out of the release: with it the lighter model's meshopt GLB is 17 kB and its USDZ about 100 kB over their budgets (`docs/DESIGN.md` §34).
 
-### Changed: the knee's fold (2026-11-26)
+### Changed: the knee's fold and the hip's inward turn (2026-11-26)
 - The calf follows the shin in a deep bend: popliteus, soleus and both heads of gastrocnemius are handed from thigh to shin at the knee's joint line on the full model, so popliteus keeps its volume (0.30 → 0.84 with the knee bent 160°) and the calf no longer lags behind the shin; the lighter model's skin behind the knee is handed over by the angle round the knee's axis and folds less (0.74 → 0.36 % of its triangles flipped with both knees bent 145°). Skin weights of both models change (`docs/DESIGN.md` §31).
+- `thigh.rotation` reaches −60 inward at `limit` (was −45), which a back leg at 90/90 needs; `easy` stays −30. INTEGRATION's known limits of a pose name the hip bent deep and turned in, and the crease of the hip that still stops the squat to thighs level as a clip (`docs/DESIGN.md` §31).
 
 ### Added: hands on a bar (2026-11-26)
 - Two anchors for a hand on a bar of 14 mm radius, in `anchors`: `palm_heel_r`/`palm_heel_l`, the bar under the heel of the palm, a hand on top of it (the support of a muscle-up, straight bar dips), and `false_grip_r`/`false_grip_l`, the bar in the crease of the wrist flexed over it (fitted at 55°). Held on a bar they turn as `palm` does: in a clip with arms that reach the hand stays where it came down and rolls about the bar at its angle to it (`docs/DESIGN.md` §30).
