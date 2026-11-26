@@ -729,6 +729,58 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", () =>
     expect([v.holds, v.reach]).toEqual([null, []]);
   });
 
+  it("bends an arm to its held hand where its switch is on, and keeps the hand there", () => {
+    const { v } = posed();
+    v.selectPose("pike");
+    v.setTab("joints"); // taken over with its holds and its arms that reach
+    expect(v.arms).toEqual(["upper_arm_r", "upper_arm_l"]);
+    expect(v.reach).toEqual(["upper_arm_r", "upper_arm_l"]);
+    // a hand holds with one anchor; the legs need heel and ball, and only the balls are held
+    expect(["upper_arm_r", "upper_arm_l", "thigh_r"].map((joint) => v.canReach(joint))).toEqual([true, true, false]);
+    const palms = ["flat_palm_r", "flat_palm_l"].map((a) => at(v, a));
+    const before = v.angles!.forearm_r?.flexion ?? 0;
+    v.setAngle("forearm_r", "flexion", before + 2);
+    v.setAngle("forearm_l", "flexion", (v.angles!.forearm_l?.flexion ?? 0) + 2);
+    ["flat_palm_r", "flat_palm_l"].forEach((a, k) => expect(metres(at(v, a), palms[k]), a).toBeLessThan(1e-4));
+    expect(v.angles!.forearm_r?.flexion ?? 0).not.toBe(before + 2); // the elbow is bent by what the hand needs
+
+    // switched off, the arm stays as it is set and the hand goes with it
+    v.setReach("upper_arm_r", false);
+    expect(v.reach).toEqual(["upper_arm_l"]);
+    v.setAngle("forearm_r", "flexion", (v.angles!.forearm_r?.flexion ?? 0) - 4);
+    expect(metres(at(v, "flat_palm_r"), palms[0])).toBeGreaterThan(1e-3);
+    v.setReach("upper_arm_r", true);
+    expect(v.reach).toEqual(["upper_arm_l", "upper_arm_r"]);
+
+    // a hand holds nothing, or two places: the switch is shut, and a hold let go ends the reach
+    v.setHold("palm_r", "floor");
+    expect([v.canReach("upper_arm_r"), v.reach]).toEqual([false, ["upper_arm_l"]]);
+    v.setHold("palm_r", null);
+    v.setHold("flat_palm_l", null);
+    expect([v.canReach("upper_arm_l"), v.reach]).toEqual([false, []]);
+    v.setReach("upper_arm_l", true); // refused
+    expect(v.reach).toEqual([]);
+  });
+
+  it("saves the arms that reach as upper_arm, and a state rebuilds them", () => {
+    const { v } = posed();
+    v.selectPose("pike");
+    v.setTab("joints");
+    v.setAngle("forearm_l", "flexion", (v.angles!.forearm_l?.flexion ?? 0) + 2);
+    expect(JSON.parse(v.saveFile().text).poses.my_pose.reach).toEqual(["upper_arm"]);
+    v.setReach("upper_arm_l", false);
+    expect(JSON.parse(v.saveFile().text).poses.my_pose.reach).toEqual(["upper_arm_r"]);
+    v.setReach("upper_arm_l", true);
+    const state = v.state();
+    expect(state.reach).toEqual(["upper_arm_r", "upper_arm_l"]);
+    const other = posed().v;
+    other.setState(state);
+    expect(other.reach).toEqual(["upper_arm_r", "upper_arm_l"]);
+    const palm = at(other, "flat_palm_l");
+    other.setAngle("forearm_l", "flexion", (other.angles!.forearm_l?.flexion ?? 0) + 2);
+    expect(metres(at(other, "flat_palm_l"), palm)).toBeLessThan(1e-4);
+  });
+
   it("offers the floor, a pin where there is a point and the props of the setup, a box by its nearest face", () => {
     const { v } = posed();
     v.openFile(text, "mine.json");
@@ -862,6 +914,80 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     });
   });
 
+  // A pike push-up made from own poses: the pike with both arms reaching, the elbows bent a little, the pike again.
+  function pike(v: Viewer) {
+    v.selectPose("pike");
+    v.makeClip();
+    v.addKey(0);
+    v.setTab("joints");
+    for (const side of ["_r", "_l"])
+      v.setAngle("forearm" + side, "flexion", (v.angles!["forearm" + side]?.flexion ?? 0) + 2);
+    v.setTab("moves");
+    v.addKey(1.2);
+    v.goToKey(0);
+    v.addKey(2.4);
+    v.setClipLoop(true);
+  }
+
+  it("switches the limbs that reach of a key, open where the clip holds their places there", () => {
+    const { v } = posed();
+    pike(v);
+    expect(v.making!.clip.keys.map((k) => k.reach)).toEqual([["upper_arm"], ["upper_arm"], ["upper_arm"]]);
+    expect(v.madeProblem).toBe("");
+    v.goToKey(1);
+    expect([0, 1, 2].map((k) => v.keyReach(k))).toEqual(Array(3).fill(["upper_arm_r", "upper_arm_l"]));
+    // the arms' hands are held (one anchor each), the legs' heels are not
+    expect(["upper_arm_r", "upper_arm_l", "thigh_r", "thigh_l"].map((joint) => v.canKeyReach(1, joint))).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+    v.setKeyReach(1, "thigh_r", true); // refused
+    expect(v.making!.clip.keys[1].reach).toEqual(["upper_arm"]);
+
+    v.setKeyReach(1, "upper_arm_r", false); // this key's right arm lets go; the key after keeps its arms
+    expect(v.making!.clip.keys.map((k) => k.reach)).toEqual([["upper_arm"], ["upper_arm_l"], ["upper_arm"]]);
+    expect(v.keyReach(1)).toEqual(["upper_arm_l"]);
+    expect(v.reach).toEqual(["upper_arm_l"]); // the key's own pose follows
+    expect(v.madeProblem).toBe("");
+    const palm = (f: number) => {
+      const { rotations, rootTranslation } = v.made!.frames;
+      return anchorAt(v, "flat_palm_l", rotations[f], rootTranslation[f]);
+    };
+    expect(palm(36).distanceTo(palm(0))).toBeLessThan(1e-3); // the left hand stays on its pin through the key
+    v.setKeyReach(1, "upper_arm_l", false);
+    expect(v.making!.clip.keys[1].reach).toEqual([]);
+    v.setKeyReach(1, "upper_arm_l", true);
+    v.setKeyReach(1, "upper_arm_r", true);
+    expect(v.making!.clip.keys[1].reach).toEqual(["upper_arm"]);
+  });
+
+  it("keeps the key after as it was where it wrote no reach of its own", () => {
+    const { v } = posed();
+    const file = {
+      poses: { pressed: { base: "pike", angles: { forearm: { flexion: 2 } } } },
+      clips: {
+        press: {
+          keys: [
+            { time: 0, pose: "pike" },
+            { time: 1, pose: "pressed" },
+            { time: 2, pose: "pike" },
+          ],
+        },
+      },
+    };
+    v.openFile(JSON.stringify(file), "press.json");
+    v.makeClip("press"); // its keys take their poses' reach
+    v.goToKey(0);
+    expect(v.keyReach(0)).toEqual(["upper_arm_r", "upper_arm_l"]);
+    v.setKeyReach(0, "upper_arm_r", false);
+    // the first key's reach applies from there on: the key after is written as it was, the one after that follows it
+    expect(v.making!.clip.keys.map((k) => k.reach)).toEqual([["upper_arm_l"], ["upper_arm"], undefined]);
+    expect(v.madeProblem).toBe("");
+    expect(v.keyReach(2)).toEqual(["upper_arm_r", "upper_arm_l"]);
+  });
+
   it("goes to a key: its pose as the own pose, kept by its holds where the clip has them, and puts it back", () => {
     const { v } = posed();
     squat(v);
@@ -975,6 +1101,27 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     v.goToKey(1);
     v.setAngle("spine_02", "flexion", 5);
     expect(Object.keys(JSON.parse(v.saveFile().text).poses)).toEqual(Object.keys(file.poses!));
+  });
+
+  it("saves a clip whose arms reach, one key with the right arm let go, which opens again with the same clip", async () => {
+    const { v } = posed();
+    pike(v);
+    v.goToKey(1);
+    v.setKeyReach(1, "upper_arm_r", false);
+    const saved = v.saveFile();
+    expect(saved.name).toBe("my_clip.motion.json");
+    expect(JSON.parse(saved.text).clips.my_clip.keys.map((k: { reach: string[] }) => k.reach)).toEqual([
+      ["upper_arm"],
+      ["upper_arm_l"],
+      ["upper_arm"],
+    ]);
+    await expect(saved.text).toMatchFileSnapshot("../../tests/data/viewer-arms.motion.json");
+    const other = posed().v;
+    other.openFile(saved.text, saved.name);
+    const again = other.opened!.clips.find((c) => c.name === "my_clip")!;
+    expect(again.frames.rotations).toEqual(v.made!.frames.rotations);
+    expect(again.holds).toEqual(v.made!.holds);
+    expect(again.frames.reach).toEqual(v.made!.frames.reach);
   });
 
   it("goes on with a clip of the file or the examples, and gives way to it again when it ends", () => {

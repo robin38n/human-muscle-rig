@@ -164,8 +164,8 @@ const UI = {
   removeKey: ["Remove this key", "Diese Schlüsselpose entfernen"],
   putBack: ["Put back", "Einsetzen"],
   putBackHint: [
-    "Puts the own pose, with what it is held on and its legs that reach, into the chosen key",
-    "Setzt die eigene Pose mit ihrem Halt und den Beinen, die zum Fuß reichen, in die gewählte Schlüsselpose ein",
+    "Puts the own pose, with what it is held on and its legs and arms that reach, into the chosen key",
+    "Setzt die eigene Pose mit ihrem Halt und den Beinen und Armen, die zum Ziel reichen, in die gewählte Schlüsselpose ein",
   ],
   addKey: ["Add key", "Hinzufügen"],
   addKeyHint: [
@@ -223,6 +223,12 @@ const UI = {
     "{leg}: beugt sich zum gehaltenen Fuß, sodass Ferse und Ballen stehen bleiben",
   ],
   reachOff: ["{leg}: hold its heel and ball first", "{leg}: zuerst Ferse und Ballen halten"],
+  reachArms: ["Arm bends to the hand", "Arm beugt sich zur Hand"],
+  reachArmOn: [
+    "{arm}: bends to its held hand, so that the hand stays where it holds",
+    "{arm}: beugt sich zur gehaltenen Hand, sodass die Hand bleibt, wo sie hält",
+  ],
+  reachArmOff: ["{arm}: hold one place of its hand first", "{arm}: zuerst eine Stelle der Hand halten"],
   holdsHint: [
     "On the floor or a prop a hold may slide along it; pinned, it stays where it is.",
     "Am Boden oder an einem Gerät darf ein Halt gleiten; fixiert bleibt er, wo er ist.",

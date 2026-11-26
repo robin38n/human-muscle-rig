@@ -11,9 +11,10 @@
   import { keyTime } from "../engine/making";
   import { fallback, poseName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
+  import ReachRows from "./ReachRows.svelte";
 
-  // The clip being made: its name, its keys (each goes to its pose), the chosen key's time and place, the own pose put
-  // back into it or added as a key, and whether the clip loops and on what equipment.
+  // The clip being made: its name, its keys (each goes to its pose), the chosen key's time, place and the limbs that reach
+  // there, the own pose put back into it or added as a key, and whether the clip loops and on what equipment.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const making = $derived(viewer.making!);
@@ -149,6 +150,19 @@
           <Trash size={15} strokeWidth={1.75} />
         </button>
       </span>
+    </div>
+  {/if}
+
+  {#if k !== null}
+    <div class="anchors key-reach">
+      <ReachRows
+        {lang}
+        legs={viewer.legs}
+        arms={viewer.arms}
+        reaching={viewer.keyReach(k)}
+        can={(joint) => viewer.canKeyReach(k, joint)}
+        set={(joint, on) => viewer.setKeyReach(k, joint, on)}
+      />
     </div>
   {/if}
 

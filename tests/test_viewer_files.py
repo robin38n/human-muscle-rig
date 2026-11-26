@@ -1,7 +1,8 @@
 """Motion files as the viewer saves them (DESIGN 21, 26): in the public format, read by the pipeline on top of the
 examples. The viewer's tests write tests/data/viewer-saved.motion.json (an own pose, engine/motionfile.test.ts) and
-tests/data/viewer-clip.motion.json (a clip made in the viewer, state.test.ts) and hold them to what the viewer saves;
-the clip's bake here is what viewer/src/engine/making.test.ts holds the viewer's playback to."""
+tests/data/viewer-clip.motion.json (a clip made in the viewer, state.test.ts) and tests/data/viewer-arms.motion.json
+(one whose arms reach, the switch of a key used) and hold them to what the viewer saves; the clips' bake here is what
+viewer/src/engine/making.test.ts holds the viewer's playback to."""
 
 import json
 
@@ -13,6 +14,7 @@ from pipeline.paths import BUILD, RIG, ROOT
 
 SAVED = ROOT / "tests" / "data" / "viewer-saved.motion.json"
 CLIP = ROOT / "tests" / "data" / "viewer-clip.motion.json"
+ARMS = ROOT / "tests" / "data" / "viewer-arms.motion.json"
 
 
 def test_a_saved_file_is_in_the_public_format_and_read_back():
@@ -68,21 +70,35 @@ def test_a_saved_clip_is_in_the_public_format_and_read_back():
     assert keys[2][2]["hold"] == {"heel": "pin", "ball": "pin"}
 
 
+def test_a_saved_clip_of_arms_that_reach_is_read_back_with_the_reach_of_each_key():
+    pose.check(json.loads(ARMS.read_text(encoding="utf-8")), ARMS.name)
+    clip = pose.load(ARMS, strict=True)["clips"]["my_clip"]
+    assert clip["loop"] is True
+    assert [key[2]["reach"] for key in clip["keys"]] == [["upper_arm"], ["upper_arm_l"], ["upper_arm"]]
+    assert clip["keys"][0][2]["hold"] == {"flat_palm": {"prop": "floor"}, "ball": {"prop": "floor"}}
+
+
 @pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
-def test_pipeline_motion_bakes_a_saved_clip_and_writes_what_the_viewer_plays_it_against():
-    """Baked as `pipeline motion` bakes it (bake.run), into build/verify/viewer-clip.json with the surfaces its holds
-    rest with, for viewer/src/engine/making.test.ts."""
+@pytest.mark.parametrize(
+    ("path", "frames", "held"),
+    [(CLIP, 97, [0, 1.6, 2.7]), (ARMS, 73, None)],
+    ids=lambda value: value.name if hasattr(value, "name") else None,
+)
+def test_pipeline_motion_bakes_a_saved_clip_and_writes_what_the_viewer_plays_it_against(path, frames, held):
+    """Baked as `pipeline motion` bakes it (bake.run), into build/verify/<file>.json with the surfaces its holds rest
+    with, for viewer/src/engine/making.test.ts."""
     from pipeline import anchors, bake, build, fixtures, model
 
     m = model.build(lambda *_: None)
     sk = m.skeleton
-    own = pose.load(CLIP, strict=True)
-    every = pose.Motion(sk, [RIG / "motion", CLIP], body=pose.Body(m), anchors=anchors.load(sk))
+    own = pose.load(path, strict=True)
+    every = pose.Motion(sk, [RIG / "motion", path], body=pose.Body(m), anchors=anchors.load(sk))
     motion = every.only(own["poses"], own["clips"])
     clips = build.sample_clips(m, motion)
     baked = [bake.baked_clip(sk, clip) for clip in clips]
-    assert [(c["name"], c["frames"], c["loop"]) for c in baked] == [("my_clip", 97, True)]
-    assert [entry["time"] for entry in baked[0]["holds"]] == [0, 1.6, 2.7]
+    assert [(c["name"], c["frames"], c["loop"]) for c in baked] == [("my_clip", frames, True)]
+    if held:
+        assert [entry["time"] for entry in baked[0]["holds"]] == held
     resting = {
         name
         for clip in clips
@@ -93,11 +109,13 @@ def test_pipeline_motion_bakes_a_saved_clip_and_writes_what_the_viewer_plays_it_
     surfaces = {name: fixtures._surface(sk, m.layers, motion.anchors[name]) for name in sorted(resting)}
     surfaces[fixtures.FLOOR] = fixtures._surface(sk, m.layers)
     fixture = {
-        "name": CLIP.name,
-        "motion": json.loads(CLIP.read_text(encoding="utf-8")),
+        "name": path.name,
+        "motion": json.loads(path.read_text(encoding="utf-8")),
         "jointNames": sk.names,
         "clips": baked,
         "surfaces": surfaces,
     }
     (BUILD / "verify").mkdir(parents=True, exist_ok=True)
-    (BUILD / "verify" / "viewer-clip.json").write_text(json.dumps(fixture) + "\n", encoding="utf-8")
+    (BUILD / "verify" / f"{path.name.removesuffix('.motion.json')}.json").write_text(
+        json.dumps(fixture) + "\n", encoding="utf-8"
+    )

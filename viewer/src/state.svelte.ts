@@ -22,7 +22,7 @@ import {
   toTarget,
   turned,
 } from "./engine/holds";
-import { FPS, type Played, reachOf } from "./engine/keys";
+import { FPS, type Played, reachOf, reaching } from "./engine/keys";
 import {
   type Making,
   keyOf,
@@ -60,6 +60,7 @@ import {
   based,
   formatFile,
   freeName,
+  legsSpec,
   open,
   played,
   poseOf,
@@ -729,18 +730,44 @@ export class Viewer {
     else this.ground();
   }
 
-  /** Bend the leg of `thigh` to its held foot (its heel and ball both held), or leave it as it is. */
-  setReach(thigh: string, on: boolean) {
-    if (!this.angles || (on && !this.canReach(thigh))) return;
-    this.reach = on ? [...new Set([...this.reach, thigh])] : this.reach.filter((t) => t !== thigh);
+  /** Bend the limb of `joint` (a thigh or an upper arm) to its held foot or hand, or leave it as it is. */
+  setReach(joint: string, on: boolean) {
+    if (!this.angles || (on && !this.canReach(joint))) return;
+    this.reach = on ? [...new Set([...this.reach, joint])] : this.reach.filter((t) => t !== joint);
     this.#keepHolds();
     this.#edit(this.angles);
   }
 
-  /** Whether the leg of `thigh` can bend to its foot: both its heel and its ball are held. */
-  canReach(thigh: string): boolean {
-    const side = thigh.slice(-2);
+  /**
+   * Whether the limb of `joint` can bend to its place: a leg when both its heel and its ball are held, an arm when
+   * one anchor of its hand is.
+   */
+  canReach(joint: string): boolean {
+    if (this.#isArm(joint)) return this.#handHolds(joint) === 1;
+    const side = joint.slice(-2);
     return ["heel", "ball"].every((part) => this.heldOn(part + side) !== null);
+  }
+
+  /** The thighs, by which `reach` names the legs, right then left. */
+  get legs(): string[] {
+    return ["thigh_r", "thigh_l"].filter((joint) => this.rig.index.has(joint));
+  }
+
+  /** The upper arms, by which `reach` names the arms, right then left; none where the rig has no shoulder rhythm. */
+  get arms(): string[] {
+    const arm = this.meta.drivers?.shoulder_rhythm?.arm;
+    return arm ? ["_r", "_l"].map((side) => arm + side).filter((joint) => this.rig.index.has(joint)) : [];
+  }
+
+  #isArm(joint: string): boolean {
+    return this.arms.includes(joint);
+  }
+
+  // The anchors of the own pose that are held on the hand of an upper arm (an arm reaches with exactly one).
+  #handHolds(arm: string): number {
+    const below = new Set([this.rig.index.get(arm)!]);
+    for (const j of this.rig.joints) if (below.has(j.parent)) below.add(j.index); // parents come before children
+    return (this.holds ?? []).filter(({ anchor }) => anchor.joint !== null && below.has(anchor.joint)).length;
   }
 
   /** What an anchor of the own pose is held on, as `setHold` takes it; null where it is free. */
@@ -1045,6 +1072,52 @@ export class Viewer {
     const key = keyOf(0, name, this.#savedHold(), this.reach, this.#props());
     this.#keyPose = { pose: name, angles: this.angles };
     this.#remake(putBack(m, k, name, this.#posed(), key));
+  }
+
+  /** The limbs that reach at key `k` of the clip being made (thigh and upper arm joints), as the clip has them there. */
+  keyReach(k: number): string[] {
+    const key = this.making?.clip.keys[k];
+    if (!key) return [];
+    if (!this.made) return reachOf(key.reach, this.rig);
+    return this.#at(this.made.frames.reach, key.time)?.reach ?? [];
+  }
+
+  /** Whether the limb of `joint` can reach at key `k`: the clip holds its place there (one anchor of a hand, heel and ball). */
+  canKeyReach(k: number, joint: string): boolean {
+    const key = this.making?.clip.keys[k];
+    if (!key || !this.made) return false;
+    try {
+      reaching(this.rig, this.meta, [joint], this.#at(this.made.frames.holds, key.time)?.hold, "");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Key `k` with the limb of `joint` reaching or not, as its own `reach` (it applies from the key on: the next key
+   * keeps what it had where it would otherwise take the change). The own pose follows where the key is chosen.
+   */
+  setKeyReach(k: number, joint: string, on: boolean) {
+    const m = this.making;
+    if (!m?.clip.keys[k] || (on && !this.canKeyReach(k, joint))) return;
+    const was = this.keyReach(k);
+    const now = (on ? [...new Set([...was, joint])] : was.filter((j) => j !== joint)).sort(
+      (a, b) => this.rig.index.get(a)! - this.rig.index.get(b)!,
+    );
+    if (now.join() === was.join()) return;
+    const keys = m.clip.keys.map((key, i) => {
+      if (i === k) return { ...key, reach: legsSpec(now) };
+      const after = i === k + 1 && key.reach === undefined ? this.keyReach(i) : null;
+      return after && after.join() !== now.join() ? { ...key, reach: legsSpec(after) } : key;
+    });
+    this.#remake({ ...m, clip: { ...m.clip, keys } });
+    if (this.key === k) this.goToKey(k);
+  }
+
+  // The last of a timeline (`holds`, `reach`) that has begun by `time`.
+  #at<T extends { time: number }>(list: T[], time: number): T | undefined {
+    return list.filter((h) => h.time <= time + 1e-6).at(-1);
   }
 
   /** Whether the clip being made loops; its frames stay as they are. */

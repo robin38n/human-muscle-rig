@@ -1,9 +1,10 @@
 <script lang="ts">
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
-  import { anchorName, fallback, partName, t } from "../i18n";
+  import { anchorName, fallback, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
+  import ReachRows from "./ReachRows.svelte";
 
-  // What each place on the body is held on, right and left, and the legs that bend to their held feet.
+  // What each place on the body is held on, right and left, and the legs and arms that bend to their held places.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   // the anchors of the metadata by their name without the side, the right one first
@@ -17,7 +18,6 @@
     }
     return out; // the metadata lists the right one of a pair first
   });
-  const legs = $derived(["thigh_r", "thigh_l"].filter((thigh) => viewer.rig.index.has(thigh)));
   const choiceName = (on: string) =>
     on === "floor" ? t(lang, "floor") : on === "pin" ? t(lang, "pinned") : fallback(on);
   const sideName = (anchor: string, name: string) =>
@@ -50,18 +50,13 @@
       </label>
     {/each}
   {/each}
-  <span class="name">{t(lang, "reachLegs")}</span>
-  {#each legs as thigh (thigh)}
-    {@const leg = partName(lang, "hip", thigh.slice(-1))}
-    <button
-      class="side"
-      aria-pressed={viewer.reach.includes(thigh)}
-      disabled={!viewer.canReach(thigh)}
-      title={t(lang, viewer.canReach(thigh) ? "reachOn" : "reachOff", { leg })}
-      onclick={() => viewer.setReach(thigh, !viewer.reach.includes(thigh))}
-    >
-      {thigh.endsWith("_r") ? "R" : "L"}
-    </button>
-  {/each}
+  <ReachRows
+    {lang}
+    legs={viewer.legs}
+    arms={viewer.arms}
+    reaching={viewer.reach}
+    can={(joint) => viewer.canReach(joint)}
+    set={(joint, on) => viewer.setReach(joint, on)}
+  />
 </div>
 <p class="hint">{t(lang, "holdsHint")}</p>

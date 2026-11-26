@@ -4,6 +4,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, delimiter, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMotion } from "./library.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const meta = JSON.parse(readFileSync(join(root, "dist", "human-muscle-rig.json"), "utf8"));
@@ -35,19 +36,6 @@ const shelf = join(root, "viewer", "public", "library");
 rmSync(shelf, { recursive: true, force: true }); // none left from a library before
 mkdirSync(shelf, { recursive: true });
 const folders = (process.env.VIEWER_LIBRARY ?? join(root, "build", "library")).split(delimiter).filter(Boolean);
-// a motion file in the public form, not the baked one `pipeline motion --out` writes beside it; one that is no JSON
-// is taken, and the viewer says why it cannot show it
-const MOTION = new Set(["$schema", "poses", "clips", "setups"]);
-function isMotion(path) {
-  let data;
-  try {
-    data = JSON.parse(readFileSync(path, "utf8"));
-  } catch {
-    return true;
-  }
-  const poses = Object.values(data?.poses ?? {});
-  return !!data && Object.keys(data).every((key) => MOTION.has(key)) && !poses.some((p) => p?.rotations);
-}
 const shelved = [];
 for (const folder of folders.map((f) => resolve(root, f))) {
   if (!existsSync(folder)) continue;

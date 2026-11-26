@@ -30,13 +30,15 @@ const read = (file: string) => {
 };
 const meta: Meta | null = read("../../../dist/human-muscle-rig.json");
 const examples: MotionFile | null = meta?.files.motion ? read(`../../../dist/${meta.files.motion}`) : null;
-const baked: {
+type Baked = {
   name: string;
   motion: MotionFile;
   jointNames: string[];
   clips: { name: string; frames: number; rotations: Record<string, Quat[]>; rootTranslation: Vec3[] }[];
   surfaces: Record<string, Skin>;
-} | null = read("../../../build/verify/viewer-clip.json");
+};
+// the clips the viewer's tests save: a squat with the legs reaching, a pike push-up with the arms
+const FIXTURES = ["viewer-clip", "viewer-arms"];
 
 const DEGREES = 0.01; // as motion.test.ts
 const METRES = 1e-4;
@@ -153,18 +155,20 @@ describe("a clip being made", () => {
   });
 });
 
-describe.skipIf(!meta || !examples || !baked)("a clip saved by the viewer, as the pipeline bakes it", () => {
-  const rig = new Rig(meta!);
-  const holds = new Holds(meta!, rig, (name) => baked!.surfaces[name]);
-  const saved = read("../../../tests/data/viewer-clip.motion.json");
+describe.each(FIXTURES)("%s saved by the viewer, as the pipeline bakes it", (fixture) => {
+  const baked: Baked | null = read(`../../../build/verify/${fixture}.json`);
+  const rig = meta && new Rig(meta);
+  const holds = meta && baked && new Holds(meta, rig!, (name) => baked.surfaces[name]);
+  const saved = read(`../../../tests/data/${fixture}.motion.json`);
+  const skip = !meta || !examples || !baked || !saved; // without the built files, or before the test that saves it ran
 
-  it("is the file the pipeline baked", () => {
+  it.skipIf(skip)("is the file the pipeline baked", () => {
     expect(baked!.motion).toEqual(saved);
-    expect(rig.joints.map((j) => j.name)).toEqual(baked!.jointNames);
+    expect(rig!.joints.map((j) => j.name)).toEqual(baked!.jointNames);
   });
 
-  it("plays every clip of it as the pipeline bakes it", () => {
-    const file = open(rig, holds, meta!, examples!, saved, baked!.name);
+  it.skipIf(skip)("plays every clip of it as the pipeline bakes it", () => {
+    const file = open(rig!, holds!, meta!, examples!, saved, baked!.name);
     expect(file.clips.map((c) => c.name)).toEqual(baked!.clips.map((c) => c.name));
     for (const clip of file.clips) {
       const reference = baked!.clips.find((c) => c.name === clip.name)!;
@@ -172,7 +176,7 @@ describe.skipIf(!meta || !examples || !baked)("a clip saved by the viewer, as th
       let [off, away] = [0, 0];
       clip.frames.rotations.forEach((frame, f) => {
         frame.forEach((q, j) => {
-          const given = reference.rotations[rig.joints[j].name];
+          const given = reference.rotations[rig!.joints[j].name];
           const expected = given ? new THREE.Quaternion(...given[f]).normalize() : new THREE.Quaternion();
           off = Math.max(off, THREE.MathUtils.radToDeg(q.angleTo(expected)));
         });
