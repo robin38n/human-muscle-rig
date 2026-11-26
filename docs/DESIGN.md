@@ -538,16 +538,17 @@ Numbers stay as first given, so that notes elsewhere keep pointing at the same i
 | # | Work | Today | Size |
 |---|---|---|---|
 | | **Posing by parameters** | | |
-| 22 | Arms that reach a held hand, as legs reach their held feet. | Legs only: a hand on a bar is held at one point of a line and needs a rule for what it keeps (§17). The push-up's keys are fitted to their pins and drift up to 1.8 mm between them (§10). | hard |
-| 23 | One rule for `base` in both forms: a twin written over a joint that the base example sets adds to it in the viewer, which builds on the examples as they ship, and replaces it in `pipeline motion`, which builds on the YAML as written (§18, §21). | Both are documented; INTEGRATION advises naming the joint itself. | small |
+| 24 | Clips that travel: a hand or foot lifted and set down elsewhere within a clip (a kick-up, a bail-out, walking the hands). | Holds are fixed for a clip, or pinned where a limb came down (§10, §27). Motion files outside the repo now need it: their kick-ups and bail-outs wait as still poses. | medium |
+| 25 | A body lying on its front or on its side, set to rest on its trunk. | Not judged for balance: the placement would have to let it roll to rest (§28, Open). In motion files from outside the repo, a figure lying on its front floated. | medium |
+| 26 | Rings and a band as props. | Props are boxes and cylinders (§10): rings are a torus, and they swing; a band stretches. | medium, if wanted |
 | | **The surface over the range** | | |
-| 7 | The known limits in INTEGRATION, from 6; combined limits in the metadata if a posing interface can use them. Candidates from the map (§22): the shoulder blade's upward turn, its own angle and the rhythm's together within about 60°; flexion and abduction of the upper arm not both past 90°; limbs in the trunk, which a body stops by contact, so they need contact rather than pairs (as `hang` has it); the shin's rotation, whose range grows with the knee's bend (§16). | The bounds are spread over §9, §10, §12 and §22; the two of the shoulder were measured beside `pipeline space`, not by it. Only `reach` scales the shin's rotation by the bend (§17). | small |
-| 8 | Fixes in the order 6 gives (§22): the shoulder's deep muscles, which lose their volume with the arm raised and turned (teres minor, coracobrachialis, the anterior and posterior deltoid, teres major; 6.2 % of the part of the arm's box a body reaches at `easy`, 21 % at `limit`; §9, the swing and twist split); the crease of the hip, pectineus with the hip bent past 90° and turned or drawn in (2.0 and 6.6 % of the leg's box), which with the fold behind the knee also stops the example squat with the hips 14 cm above the knees (§17); the lighter model's shoulder (2.8 and 8.4 %); abduction at its end, where the upper arm lies 51 mm in the head (vertical at 170°, clear at 160°), which "limits hold" does not judge. Known before, failing where limbs combine or in single cases: elbows bent past 120° with the arms overhead (§9), folds behind the knee and in the armpit, ribs under the shoulder blade (§9), pronator teres at a neutral grip with the elbow bent (§10), the gap between thumb and palm on a bar, toes tucked under a kneeling leg (§12), the kneecap shifting sideways as the shin turns (§16), flexor carpi radialis with the wrist bent back (§11). | Ordered; none started. | hard, one at a time |
+| 8 | Fixes in the order 6 gives (§22), what is left of them: coracobrachialis and the deltoid at the far corners of the arm's box (§29: the arm's map 2.3 % at `easy`, 18.3 % at `limit`); adductor brevis with the hip bent 150° and turned 60° out (§25); the folds behind the knee and in the crease of the hip that stop the squat with the thighs level (§25); the lighter model's shoulder; the blade tipping forward (§29). Known before, failing where limbs combine or in single cases: elbows bent past 120° with the arms overhead (§9), folds in the armpit, ribs under the shoulder blade (§9), pronator teres at a neutral grip with the elbow bent (§10), the gap between thumb and palm on a bar, toes tucked under a kneeling leg (§12), the kneecap shifting sideways as the shin turns (§16), flexor carpi radialis with the wrist bent back (§11). | Done in run 3.5: the crease of the hip (§25: the leg's map 2.0 → 0 % at `easy`, 6.6 → 1.2 % at `limit`), the two teres (§29: the arm's map 6.2 → 2.3 % at `easy`), abduction's end at 170°, and limbs in the trunk judged by "limits hold" (§29). | hard, one at a time |
+| 27 | The hip's inward turn past −45°, for a back leg sitting at 90/90. | The limit stops it (§16); not measured past it. | small |
+| 28 | Clips with pinned hands and feet that loop back to their start. | In motion files from outside the repo, a cat-cow, a thread-the-needle and hip windshield wipers fail to close their loop or sink into the floor; not examined in the rig. | to examine |
 | | **Two models** | | |
-| 12 | Patch outlines, jagged at about 1 cm (§13.5). | Patches are whole regions and pass the check "colours read clean" on both models (§19), but their outlines still follow the mesh's edges: steps of a triangle, and on the full model spikes of 1 to 2 cm where long thin triangles straddle the border (the plank from behind). A cut along the averaged contour, tried on the full model, draws them as smooth lines for 3,088 more triangles (GLB 6.52 MB); it needs the metadata's layer triangles and the budget check to count the cut model (`build.py`). The lighter model has no room for it (GLB 2.47 of 2.5 MB). | small (the full model) |
+| 29 | Clips in the lighter model's budget. | The pike push-up clip is held out of the release: after the outline cut the lighter model has 24 kB (GLB), 89 kB (USDZ) and 2 kB (meshopt) left (§27). The owner's decision: a larger budget, more compact animations, or example clips only in their own files (compact clip files, §24). | small, once decided |
 | | **Open source** | | |
-| 14 | README and INTEGRATION lead with posing by parameters: from the Joints tab to a motion file to three.js and RealityKit. After 3. | They lead with apps that show exercises; motion files and `pipeline motion` are described (§15). | small |
-| 15 | Release: repository, hosted viewer (then phone viewports), package names (§1), and file names that cannot meet others' in a flat app bundle (`palette.png`, `NOTICE.md`; §15). | Waits for the owner. Adding the files to Xcode as a folder reference is INTEGRATION's advice and has not been tried in a project. | |
+| 15 | Release: repository, hosted viewer (then phone viewports), package names (§1). | File names for a flat app bundle are done (§24: every file prefixed, `dist/` flat). The rest waits for the owner. Adding the files to Xcode as a folder reference has not been tried in a project. | |
 | 16 | The Android recipe run once. | Written from the documentation (INTEGRATION). | small, optional |
 
 ### Done
@@ -579,11 +580,24 @@ Numbers stay as first given, so that notes elsewhere keep pointing at the same i
 - 21: the check "balance": the centre of mass of de Leva's segments at least 10 mm inside the support of the soles, in the build and in `pipeline motion`, in every pose and clip frame that stands on its feet alone, held or not; `deep_lunge` redone to stand on both feet (§20).
 - At the owner's report of patchy colours on the torso: the check "colours read clean" on both models, and patches as whole regions with shared cells where two meet (§19); the iliotibial tract's patches retired before it (§13.3).
 
+2026-11-26, run 3.5, verified together on `main` (`pipeline all --blender` with 45 checks, pytest, ruff, `pnpm check`, the viewer's tests):
+
+- 22: arms that reach their held hands, as legs reach their feet, and a placement held by hands and feet that no longer diverges (§27); the heel of the palm on top of a bar and the false grip (§30).
+- 12: patch outlines cut along their averaged contour on both models, judged by the check "outlines smooth"; the lighter model's budget 2.6 MB (§23, D5).
+- 8, in part: the crease of the hip (§25); the two teres, abduction's end and extension to 90° for the back lever (§29).
+- 15, in part: files for an app bundle: compact clip files, and every release file prefixed in a flat `dist/` (§24).
+- 7: the known limits of a pose in INTEGRATION, as text with their numbers (§14 row 7 had asked for metadata where a posing interface can use them; each depends on more than the two angles it names).
+- 14: README and INTEGRATION lead with posing by parameters.
+- 23: one rule for `base`: the viewer builds on the examples as written, as `pipeline motion` does (§18, §21).
+- The view an app gives: close views over the app's zoom range, judged by `pipeline closeups` (§23); the full model's mottled fascia, its border lines kept to a structure's outside (§23).
+- Places the body rests on: the seat, the forearm, the outer edge of the foot, the shin and instep, the forehead, the back of the hand, the fist and the front of the hips; holds on the body; anchors of a motion file's own; balance on everything that touches the floor (§28).
+- The viewer: clips made in the Moves tab (§26); the panel's tabs, the Joints tab with its starting poses and files, a library of motion files, and the switches for arms and legs that reach (§21).
+
 ### Not pursued
 
 - More example poses, clips and props from a catalogue of movements, the next step named before. Which movements an app shows is the app's.
 - Data per exercise: usage intensities by difficulty and the like. `rig/usage.yaml` stays example data for the roles.
-- `hop` and `lift` together with holds, and clips that travel (§10), unless a user's motion files turn out to need them (§15, Open).
+- `hop` and `lift` together with holds (§10). Clips that travel are wanted now (24).
 
 ### Decided
 
@@ -597,6 +611,7 @@ The owner, 2026-11-24: the go for 19; the lighter model's feet with their hints 
 - **Publishing (15):** not before 18, 19 and 20, which changed the contract and are done since. The release itself stays the owner's word (CLAUDE.md).
 - **Deep muscles in In use (2026-11-25):** a deep muscle with a role keeps showing through the muscles over it by its patches, on both models. The owner, on smoothed patches still showing a working muscle under a resting one: "the current fix should stay". The patches' shape changed, not the rule (§19).
 - **The squat's depth (19):** the example stopped with the hips 19 cm above the knees; the owner, 2026-11-25: "The depth could be a bit deeper, like 5cm closer to the bottom". It stops at 14 cm now, the upper arms turned in so that the shoulder folds less (§17); the thighs level wait for the folds named in 8.
+- **The lighter model's budget (2026-11-25):** its GLB and USDZ may take 2.6 MB. The owner: "raise the light model budget to 2.6 MB" (D5, §13.7). The outline cut needed it (§23).
 
 ## 15. Poses and clips as data (2026-11-24)
 
