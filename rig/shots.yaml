@@ -106,6 +106,9 @@ shots:
   # ---- the squat: feet planted turned out, knees over the feet
   - {name: squat_bottom_side, pose: squat_bottom, view: [90, 5], highlight: {groups: [quads, glutes]}}
   - {name: squat_bottom_front, pose: squat_bottom, view: [0, 5]}
+  # ---- the pike: palms and balls of the feet on the floor, the arms reaching the palms
+  - {name: pike_side, pose: pike, view: [90, 5], highlight: {groups: [shoulders, triceps]}}
+  - {name: pike_front_q, pose: pike, view: [20, 10]}
 
 # The lighter model (DESIGN §13): normal view only, framed round its own surface, placed as the full model.
 lite:
@@ -118,3 +121,4 @@ lite:
   - {name: lite_push_up_bottom_use_q, clip: push_up, time: 2.0, view: [35, 12], use: true}
   - {name: lite_squat_bottom_side, pose: squat_bottom, view: [90, 5]}
   - {name: lite_squat_bottom_front, pose: squat_bottom, view: [0, 5]}
+  - {name: lite_pike_side, pose: pike, view: [90, 5]}

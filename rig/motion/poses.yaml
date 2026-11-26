@@ -30,9 +30,11 @@
 #          The root moves to meet a hold: it is translated, and turned as well where a translation
 #          alone does not meet it (hands and feet on the floor). Whatever the pose itself does not meet is
 #          left over, and the check "anchors and props" reports it. `lift` cannot be combined with a hold.
-# reach    legs, by their thigh (`thigh` for both), that bend to their held feet: thigh, shin and foot turn
-#          as little as they must for `heel` and `ball` to be on their targets with the sole flat. Both need
-#          a hold (rig/motion/squat.yaml; docs/INTEGRATION.md "Equipment").
+# reach    legs, by their thigh, and arms, by their upper arm (`thigh`, `upper_arm` for both), that bend to
+#          their held feet and hands: thigh, shin and foot turn as little as they must for `heel` and `ball` to be
+#          on their targets with the sole flat (rig/motion/squat.yaml), upper arm, forearm and hand for the hand's
+#          held anchor to be, the hand keeping its turn as the hold asks (rig/motion/pike.yaml). Heel and ball, or
+#          one anchor of the hand, need a hold (docs/INTEGRATION.md "Equipment").
 
 poses:
   rest: {public: true}

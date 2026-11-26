@@ -293,5 +293,5 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
         expect(worst(bent ?? turned(frames[f], turn), frame(clip.rotations, f)), where).toBeLessThan(DEGREES);
       });
     }
-  });
+  }, 30000);
 });

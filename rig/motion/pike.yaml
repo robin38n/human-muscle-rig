@@ -1,0 +1,38 @@
+# The pike push-up (docs/DESIGN.md §27; see poses.yaml and clips.yaml for how poses and clips are written): on the
+# hands and the balls of the feet with the hips high, the arms straight and in line with the trunk; the elbows bend
+# back until the head comes down in front of the hands, 9 cm above the floor, and the arms push up again.
+#
+# `pike` holds palms and balls on the floor, and the arms reach (`reach`): upper arm, forearm and hand bend so that
+# each palm lies on the floor with its tilt. The clip of the keys below, held by pins from 0.2 s, is
+# tests/data/pike_push_up.yaml: not in the release while the lighter model's file budget has no room for a clip
+# (DESIGN §27). The keys are fitted to the same pins, so that the arms bend little between them; the angles with
+# decimals are fitted to that, and the palms of the top to lie flat.
+
+poses:
+  pike:                             # set down on the hands and the balls of the feet
+    public: true
+    base: pike_top
+    hold: {flat_palm: floor, ball: floor}
+    reach: [upper_arm]              # the arms bend to the held palms
+  pike_top:                         # the hips high, the arms straight, the heels raised
+    base: flat_hand
+    root: {flexion: 125}
+    scapula: {protraction: 5}
+    upper_arm: {flexion: 150, abduction: 5.4, rotation: -32.3}
+    radius: {supination: -140.71}
+    hand: {flexion: -68.93, deviation: 3.19}
+    thigh: {flexion: 100, rotation: -10}
+    foot: {dorsiflexion: -20}
+    toes: {extension: 50}
+  pike_bottom:                      # the elbows bent back, the head in front of the hands
+    base: pike_top
+    root: {flexion: 150}
+    scapula: {protraction: -5}
+    upper_arm: {flexion: 123.58, abduction: 10, rotation: -3.77}
+    forearm: {flexion: 76}
+    radius: {supination: -150.74}
+    hand: {flexion: -28.75, deviation: 10.15}
+    thigh: {flexion: 102.63, rotation: -10}
+    foot: {dorsiflexion: -22.13}
+    toes: {extension: 60.7}         # the toes stay flat as the feet turn about their balls
+    neck: {flexion: -5}

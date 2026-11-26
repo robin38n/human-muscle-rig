@@ -21,7 +21,7 @@ struct PoseSpec: Codable {
     var base: String?
     var setup: String?
     var hold: [String: TargetSpec]?            // by anchor
-    var reach: [String]?                       // legs, by thigh, that bend to their held feet
+    var reach: [String]?                       // legs and arms, by thigh and upper arm, that bend to their holds
     var lift: Double?
     var hang: [String]?
 }

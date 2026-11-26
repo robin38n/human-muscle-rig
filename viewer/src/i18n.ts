@@ -371,6 +371,7 @@ const POSES: Texts = {
   glute_bridge: ["Glute bridge", "Hüftheben"],
   squat_stand: ["Squat, standing", "Kniebeuge, Stand"],
   squat_bottom: ["Squat, bottom", "Kniebeuge, unten"],
+  pike: ["Pike push-up, top", "Pike-Liegestütz, oben"],
 };
 
 /** Poses to start an own pose from (`ui/joints.ts`), by how the figure stands, lies or hangs. */

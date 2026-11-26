@@ -111,6 +111,7 @@ const REACH_HALVINGS = 12; // halvings of a step at most: a share of 1/4096 that
 export const REACH_MISS = 0.005; // metres: a limb whose held anchor ends further off its target cannot reach it
 export const REACH_TURN = 3; // degrees: nor one whose sole or hand ends further off the turn it keeps
 const SETTLE = 1e-4; // metres: a limb further off its target than this has root and limbs solved together
+const SOFT = 1e-3; // what a hold of a limb that reaches counts in the placement, beside holds no limb reaches
 const KNEE_LOCK = 90; // degrees of knee flexion from which the shin turns its full range; straight it does not turn
 
 /** How far a limb's solve ends off: the worst held place, in metres, and the turn it keeps, in degrees. */
@@ -231,32 +232,44 @@ export class Holds {
       near = [0, 0, 0] as Vec3,
       turn = IDENTITY,
       steps = TURNS,
-    }: { lift?: number; near?: Vec3; turn?: THREE.Quaternion; steps?: number } = {},
+      soft = new Set<string>(),
+    }: { lift?: number; near?: Vec3; turn?: THREE.Quaternion; steps?: number; soft?: Set<string> } = {},
   ): Placement {
     if (!held.length) return { turn: new THREE.Quaternion(), root: [0, lift - this.#floor(q), 0] };
     const start = new THREE.Vector3(...near);
-    const A = held.reduce((s, { target }) => add(s, target.fixes), ZERO);
+    // the anchors that limbs reach count SOFT beside holds no limb reaches; alike where all or none are soft
+    let weights = held.map(({ anchor }) => (soft.has(anchor.name) ? SOFT : 1));
+    if (Math.min(...weights) === SOFT && Math.max(...weights) === SOFT) weights = held.map(() => 1);
+    const fixes = held.map(({ target }, k) => target.fixes.map((v) => weights[k] * weights[k] * v));
+    const A = fixes.reduce((s, m) => add(s, m), ZERO);
     const inverse = pinvSym(A);
     let r = turn.clone();
-    let { root, points, pivot } = this.#translation(turned(q, r), held, start, A, inverse);
-    let last = { worst: Infinity, turn: r, root };
+    let { root, points, pivot } = this.#translation(turned(q, r), held, fixes, start, A, inverse);
+    let last = { off: Infinity, turn: r, root };
+    const alike = Math.min(...weights) === Math.max(...weights);
     for (let step = 0; step < steps; step++) {
-      const residual = held.map(({ target }, k) => apply(target.fixes, points[k].clone().add(root).sub(target.point)));
+      const residual = held.map(({ target }, k) =>
+        apply(target.fixes, points[k].clone().add(root).sub(target.point)).multiplyScalar(weights[k]),
+      );
       const worst = Math.max(...residual.map((v) => v.length()));
-      if (worst < MET) break;
-      if (worst >= last.worst) {
+      if (worst < MET * Math.min(...weights)) break; // a soft hold too is met to MET where the turn can meet it
+      // how far off: the worst hold, or with soft holds all of them, which the soft ones barely move
+      const off = alike ? worst : Math.sqrt(residual.reduce((s, v) => s + v.lengthSq(), 0));
+      if (off >= last.off) {
         // no closer: a point that flips between two vertices, or the limit of what the turn can do
         ({ turn: r, root } = last);
         break;
       }
-      last = { worst, turn: r, root };
+      last = { off, turn: r, root };
       // a small turn w about the root moves a held point p by w × (p - pivot), and the translation follows
       const moves = points.map((p) => crossing(p.clone().sub(pivot)));
       const follow = mul(
         inverse,
-        held.reduce((s, { target }, k) => add(s, mul(target.fixes, moves[k])), ZERO),
+        held.reduce((s, _, k) => add(s, mul(fixes[k], moves[k])), ZERO),
       );
-      const J = held.flatMap(({ target }, k) => rows(mul(target.fixes, sub(moves[k], follow))));
+      const J = held.flatMap(({ target }, k) =>
+        rows(mul(target.fixes, sub(moves[k], follow)).map((v) => weights[k] * v)),
+      );
       const w = lstsq(
         J,
         residual.flatMap((v) => [v.x, v.y, v.z]),
@@ -265,7 +278,7 @@ export class Holds {
       if (angle < STILL) break;
       const axis = new THREE.Vector3(w[0] / angle, w[1] / angle, w[2] / angle);
       r = new THREE.Quaternion().setFromAxisAngle(axis, angle).multiply(r).normalize();
-      ({ root, points, pivot } = this.#translation(turned(q, r), held, start, A, inverse));
+      ({ root, points, pivot } = this.#translation(turned(q, r), held, fixes, start, A, inverse));
     }
     return { turn: r, root: root.toArray() as Vec3 };
   }
@@ -277,7 +290,7 @@ export class Holds {
    */
   pose(q: THREE.Quaternion[], hold: Hold, lift = 0, reach: string[] = []): Placement {
     const fixed = this.targets(hold).filter((h): h is Held => h.target !== "pin");
-    const placed = this.placement(q, fixed, { lift });
+    const placed = this.placement(q, fixed, { lift, soft: this.#heldBy(reach, fixed) });
     const legs = this.legs(reach, fixed, this.#rig.world(turned(q, placed.turn), placed.root), fixed);
     if (!legs.length) return placed;
     const { turn, root, rotations } = this.#settled(q, placed.turn, placed.root, fixed, legs);
@@ -316,13 +329,15 @@ export class Holds {
     let near: Vec3 = [0, 0, 0];
     let turn = new THREE.Quaternion();
     let legs: Leg[] = [];
+    let soft = new Set<string>();
     return frames.map((q, f) => {
       try {
         const begin = begins.get(f);
         if (begin) {
           const { hold } = begin;
           const before = f ? fixed : hold.filter((h): h is Held => h.target !== "pin");
-          let { turn: was, root } = this.placement(q, before, { lift: lift[f], near, turn });
+          if (!f) soft = this.#heldBy(begin.reach, hold);
+          let { turn: was, root } = this.placement(q, before, { lift: lift[f], near, turn, soft });
           let posed = turned(q, was);
           // the first hold: feet and hands come down as the limbs that reach put them on its targets
           if (!f) legs = this.legs(begin.reach, before, this.#rig.world(posed, root), hold);
@@ -341,8 +356,9 @@ export class Holds {
           );
           fixed = hold.map(({ anchor, target }) => ({ anchor, target: pins.get(anchor) ?? (target as Target) }));
           legs = this.legs(begin.reach, fixed, world, hold);
+          soft = new Set(legs.flatMap((leg) => leg.held.map(({ anchor }) => anchor.name)));
         }
-        const placed: Placement = this.placement(q, fixed, { lift: lift[f], near, turn });
+        const placed: Placement = this.placement(q, fixed, { lift: lift[f], near, turn, soft });
         if (legs.length) Object.assign(placed, this.#settled(q, placed.turn, placed.root, fixed, legs));
         [near, turn] = [placed.root, placed.turn];
         return { turn: placed.turn, root: placed.root, ...(placed.rotations && { rotations: placed.rotations }) };
@@ -375,7 +391,8 @@ export class Holds {
   keep(angles: Angles, held: Held[], legs: Leg[], near: Vec3, steps?: number): { angles: Angles; root: Vec3 } {
     const rig = this.#rig;
     const solved = rig.solve(angles);
-    const { turn, root } = this.placement(solved, held, { near, steps });
+    const soft = new Set(legs.flatMap((leg) => leg.held.map(({ anchor }) => anchor.name)));
+    const { turn, root } = this.placement(solved, held, { near, steps, soft });
     const q = turned(solved, turn);
     const out = { ...angles };
     if (q !== solved) out[rig.joints[0].name] = rig.decompose(0, q[0]);
@@ -503,9 +520,10 @@ export class Holds {
       const spins = eye.map((axis) => ({ axis, origin: pivot })); // the root's turn about the root joint
       const residual: number[] = [];
       const jacobian: number[][] = [];
+      const turnsOf = limbs.map((limb, k) => this.#turns(world, limb.leg, limb.names, angles(x)[k], limb.carried));
       limbs.forEach((limb, k) => {
         const theta = angles(x)[k];
-        const own = limb.rows(world, theta, spins);
+        const own = limb.rows(world, theta, spins, turnsOf[k]);
         own.jacobian.forEach((row, i) => {
           const full = new Array(width).fill(0);
           for (let c = 0; c < theta.length; c++) full[cuts[k + 1] + c] = row[c];
@@ -525,8 +543,8 @@ export class Holds {
         const moving = anchor.joint !== null ? [anchor.joint] : anchor.region;
         const columns: THREE.Vector3[] = new Array(width).fill(null).map(() => new THREE.Vector3());
         eye.forEach((axis, c) => columns[c].copy(apply(target.fixes, axis.clone().cross(point.clone().sub(pivot)))));
-        limbs.forEach((limb, k) => {
-          this.#turns(world, limb.leg, limb.names, angles(x)[k], limb.carried).forEach(({ axis, origin }, i) => {
+        turnsOf.forEach((turns, k) => {
+          turns.forEach(({ axis, origin }, i) => {
             if (moving.every((j) => below[k][i].has(j)))
               columns[cuts[k + 1] + i].copy(apply(target.fixes, axis.clone().cross(point.clone().sub(origin))));
           });
@@ -619,8 +637,8 @@ export class Holds {
       }
       return out;
     };
-    const rows = (world: World, theta: number[], extra: Turn[] = []) =>
-      this.#reachRows(world, leg, names, theta, carried, extra);
+    const rows = (world: World, theta: number[], extra: Turn[] = [], own?: Turn[]) =>
+      this.#reachRows(world, leg, names, theta, carried, extra, own);
     const size = arm ? 3 * leg.held.length + 3 * leg.keep.length : 6 + (leg.keep ? 3 : 1);
     return { names, authored, bounds, posed, eased, rows, size, carried, leg };
   }
@@ -634,8 +652,9 @@ export class Holds {
     theta: number[],
     carried: THREE.Quaternion | null,
     extra: Turn[],
+    own = this.#turns(world, leg, names, theta, carried),
   ): Rows {
-    const turns = [...this.#turns(world, leg, names, theta, carried), ...extra];
+    const turns = [...own, ...extra];
     const residual: number[] = [];
     const jacobian: number[][] = [];
     for (const { anchor, target } of leg.held) {
@@ -728,12 +747,13 @@ export class Holds {
     return out;
   }
 
-  // Least-squares root translation for the holds, with the held points before it and the root joint.
-  #translation(q: THREE.Quaternion[], held: Held[], near: THREE.Vector3, A: M3, inverse: M3) {
+  // Least-squares root translation for the holds (`fixes`: their projectors, weighted), with the held points before it
+  // and the root joint.
+  #translation(q: THREE.Quaternion[], held: Held[], fixes: M3[], near: THREE.Vector3, A: M3, inverse: M3) {
     const world = this.#rig.world(q);
     const points = held.map(({ anchor, target }) => this.at(anchor, world, target));
     const b = held.reduce(
-      (s, { target }, k) => s.add(apply(target.fixes, target.point.clone().sub(points[k]))),
+      (s, { target }, k) => s.add(apply(fixes[k], target.point.clone().sub(points[k]))),
       new THREE.Vector3(),
     );
     const root = apply(inverse, b.sub(apply(A, near.clone()))).add(near);
@@ -1073,8 +1093,11 @@ export function lstsq(J: number[][], r: number[], n = 3): number[] {
       const s = c * t;
       for (const m of [cols, v]) {
         const [mp, mq] = [m[p], m[q]];
-        m[p] = mp.map((x, i) => c * x - s * mq[i]);
-        m[q] = mp.map((x, i) => s * x + c * mq[i]);
+        for (let i = 0; i < mp.length; i++) {
+          const [x, y] = [mp[i], mq[i]];
+          mp[i] = c * x - s * y;
+          mq[i] = s * x + c * y;
+        }
       }
     }
     if (!rotated) break;

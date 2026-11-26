@@ -25,7 +25,7 @@ struct PortPose: Codable {
     var angles: [String: [String: Double]]  // by joint: twins, chains and base spelled out
     var solved: [String: [Float]]           // local rotations after the solve; a joint not listed stays at rest
     var turn: [Float]                       // the placement's turn, on top of the root's rotation
-    var rotations: [String: [Float]]        // the result, as `poses` of the metadata: turned, the legs that reach bent
+    var rotations: [String: [Float]]        // the result, as `poses` of the metadata: turned, the limbs that reach bent
     var rootTranslation: [Float]
     var setup: String?
     var hold: [String: HoldTarget]?         // as in the metadata
@@ -46,7 +46,7 @@ struct PortClip: Codable {
 
 struct TimedReach: Codable {
     var time: Double
-    var reach: [String]  // thigh joints of the legs that reach, from `time` on
+    var reach: [String]  // thigh and upper arm joints of the limbs that reach, from `time` on
 }
 
 // MARK: check 15

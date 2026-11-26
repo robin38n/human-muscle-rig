@@ -676,18 +676,22 @@ def turned(local_q, turn):
     return out
 
 
-def _translation(skeleton, layers, local_q, held, near):
-    """Least-squares root translation for the holds, the held points without it, and the system's matrix."""
+def _translation(skeleton, layers, local_q, held, near, weights):
+    """Least-squares root translation for the holds (each counted by its weight), the held points without it, and the
+    system's matrix."""
     world = world_matrices(skeleton, local_q)
     A, b, points = np.zeros((3, 3)), np.zeros(3), []
-    for anchor, target in held:
+    for (anchor, target), w in zip(held, weights):
         points.append(anchor.at(skeleton, layers, world, target))
-        A += target.fixes
-        b += target.fixes @ (target.point - points[-1])
+        A += w * w * target.fixes
+        b += w * w * target.fixes @ (target.point - points[-1])
     return near + np.linalg.pinv(A, rcond=1e-9, hermitian=True) @ (b - A @ near), np.array(points), A, world[0, :3, 3]
 
 
-def placement(skeleton, layers, local_q, lift=0.0, held=(), near=(0.0, 0.0, 0.0), turn=IDENTITY):
+SOFT = 1e-3  # what a hold of a limb that reaches counts in the placement, beside holds that no limb reaches
+
+
+def placement(skeleton, layers, local_q, lift=0.0, held=(), near=(0.0, 0.0, 0.0), turn=IDENTITY, soft=()):
     """Turn (quaternion) of the root and root translation (3,) that put the posed figure in its place.
 
     held: [(anchor, target)], places on the body (anchors.py) and where each is held (props.Target). The
@@ -697,33 +701,44 @@ def placement(skeleton, layers, local_q, lift=0.0, held=(), near=(0.0, 0.0, 0.0)
     each). Bending the figure is up to the pose. In directions that no target fixes, such as along a bar,
     the root stays at `near` and turned by `turn`; the turn applies on top of the root's own rotation
     (`turned`). Without holds the lowest point of the figure rests `lift` metres above the floor.
+
+    soft: names of the anchors that limbs reach (`reach`). Beside holds that no limb reaches they count SOFT as much,
+    so that the root meets those first and the limbs make up the rest; all alike where every hold or none is soft.
     """
     if not held:
         return IDENTITY, floor_offset(skeleton, layers, local_q, lift)
     near = np.asarray(near, float)
     fixes = [target.fixes for _, target in held]
-    root, P, A, pivot = _translation(skeleton, layers, turned(local_q, turn), held, near)
+    weights = [SOFT if anchor.name in soft else 1.0 for anchor, _ in held]
+    if min(weights) == SOFT == max(weights):
+        weights = [1.0] * len(held)
+    root, P, A, pivot = _translation(skeleton, layers, turned(local_q, turn), held, near, weights)
     last = (np.inf, turn, root)
+    alike = min(weights) == max(weights)
     for _ in range(TURNS):
-        residual = [M @ (p + root - target.point) for M, p, (_, target) in zip(fixes, P, held)]
+        residual = [w * M @ (p + root - target.point) for w, M, p, (_, target) in zip(weights, fixes, P, held)]
         worst = max(np.linalg.norm(r) for r in residual)
-        if worst < MET:
+        if worst < MET * min(weights):  # a soft hold too is met to MET where the turn can meet it
             break
-        if worst >= last[0]:  # no closer: a point that flips between two vertices, or the limit of what the turn can do
+        # how far off: the worst hold, or with soft holds all of them, which the soft ones barely move
+        off = worst if alike else float(np.sqrt(sum(r @ r for r in residual)))
+        if off >= last[0]:  # no closer: a point that flips between two vertices, or the limit of what the turn can do
             _, turn, root = last
             break
-        last = (worst, turn, root)
+        last = (off, turn, root)
         # a small turn w about the root moves a held point p by w x (p - pivot), and the translation follows
         moves = [np.cross(np.eye(3), p - pivot).T for p in P]  # moves[i] @ w = w x (p_i - pivot)
-        follow = np.linalg.pinv(A, rcond=1e-9, hermitian=True) @ sum(M @ C for M, C in zip(fixes, moves))
-        J = np.concatenate([M @ (C - follow) for M, C in zip(fixes, moves)])
+        follow = np.linalg.pinv(A, rcond=1e-9, hermitian=True) @ sum(
+            w * w * M @ C for w, M, C in zip(weights, fixes, moves)
+        )
+        J = np.concatenate([w * M @ (C - follow) for w, M, C in zip(weights, fixes, moves)])
         step = -np.linalg.lstsq(J, np.concatenate(residual), rcond=1e-9)[0]
         angle = float(np.linalg.norm(step))
         if angle < 1e-12:
             break
         turn = qmul(quat(step / angle, np.degrees(angle)), turn)
         turn = turn / np.linalg.norm(turn)
-        root, P, A, pivot = _translation(skeleton, layers, turned(local_q, turn), held, near)
+        root, P, A, pivot = _translation(skeleton, layers, turned(local_q, turn), held, near, weights)
     return turn, root
 
 
@@ -734,8 +749,7 @@ REACH_SLACK = 1e-3  # a step that leaves the targets further off than this and t
 REACH_HALVINGS = 12  # halvings of a step at most: a share of 1/4096 that comes no closer ends the solve
 REACH_MISS = 0.005  # metres: a limb whose held anchor ends further off its target cannot reach it (as the check)
 REACH_TURN = 3.0  # degrees: nor one whose sole or hand ends further off the turn it keeps (as the stance's roll)
-SETTLE = 1e-4  # metres: a limb further off its target than this has the root placed again with the limbs bent
-SETTLE_ROUNDS = 50  # rounds of placing the root and bending the limbs at most; ends sooner on a round no closer
+SETTLE = 1e-4  # metres: a limb further off its target than this has root and limbs solved together
 KNEE_LOCK = 90.0  # degrees of knee flexion from which the shin turns its full range; a straight knee does not turn
 
 

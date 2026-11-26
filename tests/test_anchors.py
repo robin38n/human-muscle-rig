@@ -813,6 +813,16 @@ clips:
       - [0.0, push_up_top, {hold: {flat_palm: floor, ball: floor}, reach: [upper_arm]}]
       - [1.0, push_up_bottom]
       - [2.0, push_up_top]
+  push_pins:                        # the push-up's keys, hands and balls pinned, the arms reaching
+    keys:
+      - [0.0, plank, {reach: [upper_arm]}]
+      - [0.2, push_up_top, {hold: {flat_palm: pin, ball: pin}}]
+      - [1.2, push_up_bottom]
+  push_stiff:
+    keys:
+      - [0.0, plank]
+      - [0.2, push_up_top, {hold: {flat_palm: pin, ball: pin}}]
+      - [1.2, push_up_bottom]
   chin_reach:
     setup: pullup_bar
     keys:
@@ -846,7 +856,8 @@ def test_an_arm_that_reaches_lays_its_palm_on_the_floor_and_keeps_its_tilt(armed
     assert anchors.pose_reach(motion, "plank_reach") == [sk.index("upper_arm_r"), sk.index("upper_arm_l")]
     q, lift = motion.local("plank_reach")
     fixed = list(anchors.held(anchors.pose_hold(motion, "plank_reach")[1], A).items())
-    turn, root = pose.placement(sk, m.layers, q, lift, fixed)
+    soft = {"flat_palm_r", "flat_palm_l"}  # the root meets the balls first, which no limb reaches
+    turn, root = pose.placement(sk, m.layers, q, lift, fixed, soft=soft)
     rigid = pose.world_matrices(sk, pose.turned(q, turn), root)
     placed, at = anchors.place_pose(m, motion, "plank_reach")
     assert np.array_equal(at, root)  # the arms bend; the root stays where the placement put it
@@ -856,6 +867,28 @@ def test_an_arm_that_reaches_lays_its_palm_on_the_floor_and_keeps_its_tilt(armed
         assert abs(palm.at(sk, m.layers, rigid)[1]) > 2e-4  # the right arm raised: the figure alone leaves them off
         assert abs(palm.at(sk, m.layers, world)[1]) < 1e-9
         assert np.allclose(world[hand, :3, :3].T @ Y, rigid[hand, :3, :3].T @ Y, atol=1e-9)  # as tilted as it was
+
+
+@pickled
+def test_the_root_meets_the_holds_no_limb_reaches_and_the_arms_make_up_the_rest(armed):
+    m, motion = armed
+    sk = m.skeleton
+    worst = {}
+    for name in ("push_pins", "push_stiff"):
+        _, rotations, lift = motion.sample(name)
+        q, root = anchors.place_clip(m, motion, name, rotations, lift)
+        frames = anchors.held_frames(sk, m.layers, q, root, anchors.clip_holds(motion, name)[1], motion.anchors)
+        for f, items in enumerate(frames):
+            world = pose.world_matrices(sk, q[f], root[f])
+            for anchor, target, _ in items:
+                off = np.linalg.norm(target.fixes @ (anchor.at(sk, m.layers, world, target) - target.point))
+                key = (name, anchor.name[:-2])
+                worst[key] = max(worst.get(key, 0.0), off)
+    # moved and turned alone, the figure leaves the palms a millimetre off their pins between the keys
+    assert worst["push_stiff", "flat_palm"] > 1e-3
+    # the arms bend to the palms; the root keeps the balls, as near as the keys keep the distance between them
+    assert worst["push_pins", "flat_palm"] < 1e-6
+    assert worst["push_pins", "ball"] < 0.5 * worst["push_stiff", "flat_palm"]
 
 
 @pickled
@@ -871,6 +904,30 @@ def test_hands_that_reach_stay_where_they_came_down_on_the_floor_with_their_whol
             world = pose.world_matrices(sk, q[f], root[f])
             assert np.linalg.norm(palm.at(sk, m.layers, world) - palm.at(sk, m.layers, first)) < 1e-6, f
             assert turned_by(world[hand, :3, :3], first[hand, :3, :3]) < 1e-4, f
+
+
+@pickled
+def test_the_pike_push_up_passes_every_check_of_pipeline_motion_its_palms_kept_on_their_pins(armed, tmp_path):
+    from pipeline import bake
+
+    path = ROOT / "tests" / "data" / "pike_push_up.yaml"  # not in the release (DESIGN 27)
+    results = bake.run(path, tmp_path, log=lambda *_: None)
+    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
+    m, _ = armed
+    sk = m.skeleton
+    motion = pose.Motion(sk, [ROOT / "rig" / "motion", path], body=pose.Body(m), anchors=anchors.load(sk))
+    _, rotations, lift = motion.sample("pike_push_up")
+    q, root = anchors.place_clip(m, motion, "pike_push_up", rotations, lift)
+    pinned = 6  # from 0.2 s
+    first = pose.world_matrices(sk, q[pinned], root[pinned])
+    for side in ("_r", "_l"):
+        palm, ball, hand = motion.anchors["flat_palm" + side], motion.anchors["ball" + side], sk.index("hand" + side)
+        for f in range(pinned, len(q)):
+            world = pose.world_matrices(sk, q[f], root[f])
+            assert np.linalg.norm(palm.at(sk, m.layers, world) - palm.at(sk, m.layers, first)) < 1e-6, f
+            assert turned_by(world[hand, :3, :3], first[hand, :3, :3]) < 1e-4, f
+            # the legs do not reach: the root keeps the balls as near as the keys keep the distance between them
+            assert np.linalg.norm(ball.at(sk, m.layers, world) - ball.at(sk, m.layers, first)) < 2e-3, f
 
 
 @pickled

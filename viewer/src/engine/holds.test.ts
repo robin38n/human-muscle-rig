@@ -13,7 +13,7 @@ import {
   toTarget,
   turned,
 } from "./holds";
-import type { Hold, HoldTarget, Meta, Quat, Vec3 } from "./meta";
+import type { Hold, HoldTarget, Meta, PortsFile, Quat, Vec3 } from "./meta";
 import { type Angles, Rig, fromRotations } from "./rig";
 import { drag, handlePoint, handles } from "./solver";
 
@@ -23,6 +23,7 @@ const read = (file: string) => {
   return existsSync(url) ? JSON.parse(readFileSync(url, "utf8")) : null;
 };
 const meta: Meta | null = read("../../../dist/human-muscle-rig.json");
+const ports: PortsFile | null = meta?.files.ports ? read(`../../../dist/${meta.files.ports}`) : null;
 interface Placed {
   rotations: Quat[];
   lift: number;
@@ -285,6 +286,59 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
       expect(Math.abs(sole.dot(leg.keep!.clone().normalize()) - 1)).toBeLessThan(1e-8);
     }
   });
+
+  it("keeps the palms of arms that reach where they came down, each with its whole turn", () => {
+    const clip = ports!.clips.arms_reach; // the port reference's clip whose arms reach the floor (pipeline/ports.py)
+    expect(clip.reach).toEqual([{ time: 0, reach: ["upper_arm_r", "upper_arm_l"] }]);
+    const frames = [...Array(clip.frames).keys()].map((f) =>
+      rig.joints.map((j) => (clip.sampled[j.name] ? quats([clip.sampled[j.name][f]])[0] : new THREE.Quaternion())),
+    );
+    const placed = holds.clip(frames, clip.holds!, clip.lift, clip.fps, clip.reach);
+    const first = rig.world(placed[0].rotations!, placed[0].root);
+    for (const name of ["flat_palm_r", "flat_palm_l"]) {
+      const palm = holds.anchors.get(name)!;
+      placed.forEach(({ rotations, root }, f) => {
+        const world = rig.world(rotations!, root);
+        expect(holds.at(palm, world).distanceTo(holds.at(palm, first)), `${name} frame ${f}`).toBeLessThan(1e-6);
+        const turned = degrees(world.rotation[palm.joint!], first.rotation[palm.joint!]);
+        expect(turned, `${name} frame ${f}`).toBeLessThan(1e-4);
+      });
+    }
+  });
+
+  it("keeps the palms of an own pose where they lie while its elbows bend, its angles describing what is shown", () => {
+    const pose = reference!.poses.pike;
+    const world = rig.world(quats(pose.placed!), pose.rootTranslation);
+    const fixed = holds.pinned(holds.targets(pose.hold) as Held[], pose.reach!, world);
+    expect(fixed.map((h) => [h.anchor.name, h.target.kind])).toEqual([
+      ["flat_palm_r", "point"],
+      ["flat_palm_l", "point"],
+      ["ball_r", "plane"],
+      ["ball_l", "plane"],
+    ]);
+    const legs = holds.legs(pose.reach!, fixed, world);
+    expect(legs.map((leg) => "arm" in leg)).toEqual([true, true]);
+    const kept = holds.keep(rig.anglesOf(quats(pose.placed!)), fixed, legs, pose.rootTranslation);
+    const bent: Angles = { ...kept.angles };
+    for (const side of ["_r", "_l"]) bent[`forearm${side}`] = { flexion: (bent[`forearm${side}`]?.flexion ?? 0) + 10 };
+    const after = holds.keep(bent, fixed, legs, kept.root);
+    const moved = rig.world(rig.solve(after.angles), after.root);
+    for (const { anchor, target } of fixed.slice(0, 2)) {
+      expect(holds.at(anchor, moved).distanceTo(target.point), anchor.name).toBeLessThan(1e-5);
+      const hand = anchor.joint!;
+      expect(degrees(moved.rotation[hand], world.rotation[hand]), anchor.name).toBeLessThan(1e-3);
+    }
+    expect(after.angles.forearm_r.flexion).toBeGreaterThan((kept.angles.forearm_r?.flexion ?? 0) + 5);
+  });
+
+  it("says which limb cannot reach its held place instead of bending it anywhere", () => {
+    // hanging from the bar with the balls of the feet on the floor: the root keeps the feet, the arms cannot reach
+    const hang = reference!.poses.chin_up_hang;
+    const hold: Hold = { ...hang.hold, ball_r: plane(0), ball_l: plane(0) };
+    expect(() => holds.pose(quats(hang.rotations), hold, 0, ["upper_arm_r", "upper_arm_l"])).toThrow(
+      /upper_arm_r cannot reach: palm_r ends \d+\.\d mm off its target within the limits/,
+    );
+  }, 20000);
 
   it("places every frame of every held clip, and bends the legs that reach", () => {
     expect(Object.keys(reference!.clips).length).toBeGreaterThan(0);

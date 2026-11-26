@@ -257,7 +257,7 @@ export interface PortClip {
   sampled: Record<string, Quat[]>;
   setup?: string;
   holds?: { time: number; hold: Hold }[];
-  /** The legs that reach, by thigh joint, each from `time` until the next. */
+  /** The limbs that reach, by thigh and upper arm joint, each from `time` until the next. */
   reach?: { time: number; reach: string[] }[];
   turns: Quat[];
   /** Local rotations of each frame placed: with its turn and the legs that reach. */

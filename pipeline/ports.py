@@ -21,6 +21,7 @@ EXAMPLES = (
     "human_flag",  # `lift`
     "squat_stand",  # legs that reach
     "squat_bottom",
+    "pike",  # arms that reach
 )
 PINS = {"flat_palm": {"pin": True}, "ball": {"pin": True}}
 FLOOR_STEP = 3  # the floor rule takes every third vertex of each layer (pose.floor_offset)
@@ -99,6 +100,24 @@ def cases(motion):
             # a leg that reaches and has to bend: the right foot turned off the floor (its name replaces the base's)
             "reached": {"base": "squat_bottom", "angles": {"foot_r": {"dorsiflexion": 20}}},
             "plank_bent": {"base": "plank", "angles": {"forearm": {"flexion": 20}}},
+            # an arm that reaches and has to bend: the right hand lower than the left on the bar
+            "bar_reach": {
+                "base": "chin_up_hang",
+                "angles": {"upper_arm_r": {"flexion": 165, "abduction": -5.3}},
+                "reach": ["upper_arm"],
+            },
+            "pike_bent": {"base": "pike", "angles": {"forearm_r": {"flexion": 30}, "forearm_l": {"flexion": 30}}},
+            # flat feet whose straight legs reach, and arms that reach: the root and the limbs solved together
+            "flat_pike": {
+                "base": "pike",
+                "hold": {"flat_palm": {"prop": "floor"}, "heel": {"prop": "floor"}, "ball": {"prop": "floor"}},
+                "reach": ["thigh", "upper_arm"],
+                "angles": {"foot_r": {"dorsiflexion": 25}, "foot_l": {"dorsiflexion": 25}},
+            },
+            "flat_pike_low": {
+                "base": "flat_pike",
+                "angles": {"forearm_r": {"flexion": 30}, "forearm_l": {"flexion": 30}},
+            },
         }
     )
     data["clips"] = {
@@ -128,6 +147,18 @@ def cases(motion):
                 {"time": 0.6, "pose": "squat_bottom", "reach": []},
             ]
         },
+        # arms that reach: palms pinned where they come down on the floor, with their whole turn
+        "arms_reach": {"keys": [{"time": 0.0, "pose": "pike"}, {"time": 0.3, "pose": "pike_bent"}]},
+        # a hand that reaches a bar: pinned where it comes down along it, free to roll about it
+        "bar_reach": {
+            "setup": "pullup_bar",
+            "keys": [
+                {"time": 0.0, "pose": "chin_up_hang", "reach": ["upper_arm"]},
+                {"time": 0.3, "pose": "bar_reach"},
+            ],
+        },
+        # straight legs pinned: the root and the limbs solved together
+        "settle": {"keys": [{"time": 0.0, "pose": "flat_pike"}, {"time": 0.3, "pose": "flat_pike_low"}]},
     }
     pose.check(data, "ports")
     return data

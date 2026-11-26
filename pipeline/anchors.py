@@ -433,8 +433,8 @@ def place_pose(m, motion, name):
     q, lift = motion.local(name)
     hold = pose_hold(motion, name)[1] or {}
     fixed = [(anchor, target) for anchor, target in held(hold, motion.anchors).items() if target is not PIN]
-    turn, root = pose.placement(m.skeleton, m.layers, q, lift, fixed)
     reach = pose_reach(motion, name)
+    turn, root = pose.placement(m.skeleton, m.layers, q, lift, fixed, soft=_held_by(m.skeleton, reach, dict(fixed)))
     bent = legs(m.skeleton, reach, fixed, pose.world_matrices(m.skeleton, pose.turned(q, turn), root), dict(fixed))
     if not bent:
         return pose.turned(q, turn), root
@@ -481,13 +481,15 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None):
         return rotations, np.array([pose.placement(skeleton, layers, q, h)[1] for q, h in zip(rotations, lift)])
     begins = {entry[0]: (entry[1], entry[2] if len(entry) > 2 else []) for entry in timeline}
     out_q, out = rotations.copy(), np.empty((len(rotations), 3))
-    fixed, pins, near, turn, bent = [], {}, np.zeros(3), pose.IDENTITY, []
+    fixed, pins, near, turn, bent, soft = [], {}, np.zeros(3), pose.IDENTITY, [], set()
     for f, q in enumerate(rotations):
         try:
             if f in begins:
                 hold, reach = begins[f]
                 before = fixed if f else [(anchor, target) for anchor, target in hold.items() if target is not PIN]
-                was, root = pose.placement(skeleton, layers, q, held=before, near=near, turn=turn)
+                if not f:
+                    soft = _held_by(skeleton, reach, hold)
+                was, root = pose.placement(skeleton, layers, q, held=before, near=near, turn=turn, soft=soft)
                 placed = pose.turned(q, was)
                 if not f:  # the first hold: feet and hands come down as the limbs that reach put them on its targets
                     bent = legs(skeleton, reach, before, pose.world_matrices(skeleton, placed, root), hold)
@@ -503,7 +505,8 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None):
                 }
                 fixed = [(anchor, pins.get(anchor, target)) for anchor, target in hold.items()]
                 bent = legs(skeleton, reach, fixed, world, hold)
-            turn, out[f] = pose.placement(skeleton, layers, q, held=fixed, near=near, turn=turn)
+                soft = {anchor.name for leg in bent for anchor, _ in leg.held}
+            turn, out[f] = pose.placement(skeleton, layers, q, held=fixed, near=near, turn=turn, soft=soft)
             out_q[f] = pose.turned(q, turn)
             if bent:
                 turn, out[f], out_q[f] = pose.settle(skeleton, layers, q, turn, out[f], fixed, bent, ranges)
