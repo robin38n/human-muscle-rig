@@ -4,22 +4,19 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
-### Changed: the viewer's tools in a rail beside the figure, and full screen (2026-11-27)
+### Changed: the viewer's tools in a rail beside the figure, full screen, the credit at the panel's foot (2026-11-27)
 - The tools over the figure left the top edge for a narrow rail at the stage's left: one button per group (view mode, model, layers, scene, View, Reset view, In use, Stretched), each showing its state, its name beside it when pointed at or focused, and a small panel beside the rail for the groups with choices. Tab reaches it as one stop; Up and Down move along it.
-- The rail folds into one button and unfolds again; the viewer remembers which. It no longer hides by itself when the pointer rests.
+- The rail folds into one button and unfolds again; the viewer remembers which.
 - A button in the stage's bottom right corner shows the viewer full screen, without the panel and the browser's bars, and leaves it again (Escape too); the rail starts folded there. Where the browser offers no full screen, the stage fills the window instead (`viewer/DESIGN.md`, Layout).
-
-### Changed: the viewer's bar comes and goes, its credit moves to the panel, held keys keep turning (2026-11-27)
-- The bar over the figure shows when the pointer moves over the stage and goes a few seconds after it rests, so the figure has the whole height; it stays while pointed at, while one of its menus is open and while keyboard focus is in it, and Escape takes it away. Tab still reaches it.
 - The licence and copyright line left the stage's foot, which now ends with the player: one short line at the panel's foot opens the credit in full with its links and the model's notice.
 - Holding Shift or Option with an arrow, + or −, or an arrow or zoom button of the View menu keeps the view moving at a steady speed until let go; a tap still steps once.
-- The View menu closes when focus leaves it, as the other menus do; with a filter, a file's row counts the poses or moves it keeps (`viewer/DESIGN.md`, Layout, "Camera").
+- A menu or flyout closes when focus leaves it; with a filter, a file's row counts the poses or moves it keeps (`viewer/DESIGN.md`, Layout, "Camera").
 
 ### Added: the viewer's camera by keys, trackpad and a View menu (2026-11-27)
 - With the figure focused (a click or Tab), Shift + arrows orbit, Option/Alt + arrows pan, + and − zoom, 1 to 6 show the six views, 0 resets and F fits the highlighted part; a two-finger scroll orbits (Shift pans, a pinch or Ctrl/Cmd + wheel zooms towards the pointer, a mouse wheel zooms), which "Two-finger scroll: Turn | Zoom" in the new View menu changes; the menu has every step and view as a button. A zoom stays between 0.25 and 12 m. Screen readers get the figure as one named control and hear changes of view (`viewer/DESIGN.md`, "Camera").
 ### Added: the viewer by keyboard and for assistive technology (2026-11-27)
 - The lists of Poses, Moves and Anatomy take the arrow keys as a tree: one stop of Tab each, Up and Down, Right and Left to open and close a file, section or group, Home, End, PageUp, PageDown and typed letters. In Poses the pose shown follows the keys; a library pose waits until the stepping pauses, so a held key places only the last. Poses and Moves have a filter (`/`).
-- With the figure focused, the arrows step through the poses or moves of the list shown, PageUp and PageDown by file, Home and End to its ends, Space plays and pauses, `,` and `.` step a frame, and `?` opens a list of every key (also behind the keyboard button beside the theme). A first visit gets a hint that names the keys.
+- With the figure focused, the arrows step through the poses or moves of the list shown, PageUp and PageDown by file, Home and End to its ends, Space plays and pauses, `,` and `.` step a frame, and `?` opens a list of every key; while the Joints tab is open the arrows, PageUp, PageDown, Home and End do nothing on the figure, where a step would replace the pose being shaped (also behind the keyboard button beside the theme). A first visit gets a hint that names the keys.
 - ⌘Z or Ctrl+Z undoes edits of the own pose and of the clip being made; Shift with it redoes.
 - A status region says what changed for screen readers; a skip link, landmarks and a heading; the page's language follows EN and DE; the menus give focus back on Escape; In use and Stretched keep their names at narrow widths; a contrast theme (forced colours) keeps every state visible; the edges of unchecked boxes and off switches are darker (3:1); at 200 % zoom the page scrolls instead of squeezing the figure and the panel. The tab and the open rows are remembered (`viewer/DESIGN.md`, "Keyboard, help and assistive technology").
 
