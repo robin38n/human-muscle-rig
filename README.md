@@ -15,7 +15,7 @@
   <img alt="Status: not released" src="https://img.shields.io/badge/status-not%20released-8a8f98">
 </p>
 
-A grey figure without skin: muscles, bones, tendons and fasciae as separate structures on a full skeleton rig. You pose it by setting joint angles, and an app makes its movements the same way. This repository holds the model and the rig; exercises and routines belong to the app that uses them. Nothing is released yet.
+A realistic human body model, fully riggable: muscles, bones, tendons and fasciae are separate structures on a full skeleton. You pose it by setting joint angles, and an app makes its movements the same way. This repository holds the model and the rig; exercises and routines belong to the app that uses them. Nothing is released yet.
 
 - A pose is a set of joint rotations within their limits, set in the viewer or in a motion file. Holds keep hands, feet, knees or the back on the floor, a wall or a bar.
 - The rig has joint limits, a shoulder blade that glides on the rib cage, and arms and legs that reach their holds.
