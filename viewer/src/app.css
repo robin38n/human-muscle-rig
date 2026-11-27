@@ -496,7 +496,7 @@ html.bare #view {
 .stage {
   position: fixed;
   inset: 0 var(--panel) 0 0;
-  container-type: inline-size;
+  container-type: size;
   pointer-events: none;
 }
 .float {
@@ -506,112 +506,7 @@ html.bare #view {
   pointer-events: auto;
 }
 
-.toolbar {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  right: 12px;
-  display: flex;
-  flex-wrap: wrap; /* a narrow stage breaks the bar into a second row */
-  align-items: flex-start;
-  gap: 8px;
-}
-/* out of sight while the pointer rests (Stage.svelte), at once; still in the Tab order, where focus brings it back.
-   The note that Isolate shows nothing yet stays: it tells what the figure is doing. */
-.toolbar.idle .float:not(.note) {
-  opacity: 0;
-}
-.toolbar .mode {
-  display: grid;
-  gap: 8px;
-}
-.toolbar .seg {
-  padding: 4px;
-  border-radius: 10px;
-  background: var(--surface);
-}
-.toolbar .seg button {
-  min-height: 30px;
-  padding: 0 12px;
-  border-radius: 7px;
-}
-/* the model: names, or icons where the bar is tight */
-.toolbar .models button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.toolbar .models .glyph {
-  display: none;
-}
-/* as wide as the mode switch above it, whatever it holds */
-.toolbar .mode > :not(.seg) {
-  width: 0;
-  min-width: 100%;
-}
-.toolbar .xray {
-  padding: 8px 12px 12px;
-}
-.toolbar .slider {
-  margin: 0;
-}
-.toolbar .pick {
-  display: grid;
-  gap: 5px;
-  margin-top: 10px;
-}
-.toolbar .pick .label {
-  color: var(--ink-2);
-}
-.toolbar .pick .seg {
-  display: flex;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--fill);
-}
-.toolbar .pick .seg button {
-  flex: 1;
-  min-height: 24px;
-  padding: 0 8px;
-  border-radius: var(--radius);
-  font-size: 12px;
-}
-.toolbar .note {
-  padding: 10px 12px;
-  color: var(--ink-2);
-  font-size: 12px;
-  line-height: 1.45;
-}
-.toolbar .menu {
-  position: relative;
-}
-.bar-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 38px;
-  padding: 0 12px 0 10px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.bar-button:hover,
-.bar-button[aria-expanded="true"] {
-  background: var(--fill);
-}
-.bar-button:active {
-  background: var(--fill-hover);
-}
-.bar-button .tally {
-  padding: 0 6px;
-  border-radius: 9px;
-  background: var(--ink);
-  color: var(--on-ink);
-  font-size: 11px;
-  line-height: 18px;
-}
-.bar-button .lucide-chevron-down {
-  color: var(--ink-3);
-}
+/* a menu that a button opens: under it (the theme's), or beside the rail */
 .popover {
   position: absolute;
   top: calc(100% + 10px);
@@ -619,11 +514,6 @@ html.bare #view {
   z-index: 2;
   min-width: 200px;
   padding: 6px;
-}
-/* where it would pass the edge of the stage (ui/inside.ts) */
-.popover.flip {
-  left: auto;
-  right: 0;
 }
 .popover .option {
   display: flex;
@@ -648,104 +538,252 @@ html.bare #view {
   padding: 0 4px 0 10px;
   white-space: nowrap;
 }
-.toolbar .popover .seg {
+
+/* The rail of tools at the stage's left edge (ui/Toolbar.svelte): 36 px buttons, one per group, each showing its
+   state; a label beside each while pointed at or focused from the keyboard; a flyout beside the rail for the groups
+   with choices. On a short stage the tools stand in two columns. */
+.rail {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: grid;
+  padding: 4px;
+}
+.rail .tools {
+  display: grid;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.rail-rule {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--line);
+}
+.rail-item {
+  position: relative;
+}
+.rail-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 7px;
+  color: var(--ink);
+}
+.rail-button:hover,
+.rail-button[aria-expanded="true"]:not(.fold) {
+  background: var(--fill);
+}
+.rail-button:active {
+  background: var(--fill-hover);
+}
+.rail-button:focus-visible {
+  outline-offset: 0;
+}
+/* on: ink, as what is chosen */
+.rail-button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.rail-button[aria-pressed="true"]:hover {
+  background: var(--ink-hover);
+}
+.rail-button[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+.rail-button[aria-disabled="true"]:hover {
+  background: none;
+}
+/* how many layers of all are shown, where some are hidden */
+.rail-button .tally {
+  position: absolute;
+  right: -3px;
+  bottom: -1px;
+  padding: 0 4px;
+  border-radius: 7px;
+  background: var(--ink);
+  box-shadow: 0 0 0 1.5px var(--surface);
+  color: var(--on-ink);
+  font-size: 11px;
+  line-height: 14px;
+}
+/* the colour In use and Stretched paint the figure in */
+.rail .swatch {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--stretched);
+  box-shadow: 0 0 0 1.5px var(--surface);
+}
+.rail .use .swatch {
+  background: var(--drives);
+}
+.rail [aria-pressed="true"] .swatch {
+  box-shadow: 0 0 0 1.5px var(--ink);
+}
+/* An item's name and state beside it, shown at once while it is pointed at or has focus from the keyboard, but not
+   with its flyout open or after Escape (Stage.svelte); the pointer can move onto it (WCAG 1.4.13). */
+.rail-label {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--edge, 100%) + 8px);
+  z-index: 3;
+  display: none;
+  padding: 5px 9px;
+  translate: 0 -50%;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.rail-label::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 100%;
+  bottom: 0;
+  width: 14px;
+}
+.rail-label small {
+  display: block;
+  width: 240px;
+  margin: 2px 0 1px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  white-space: normal;
+}
+.rail-item:hover > .rail-label,
+.corner:hover > .rail-label,
+.rail-button:focus-visible + .rail-label {
+  display: block;
+}
+.stage.quiet .rail-label,
+.rail-item:has(> [aria-expanded="true"]:not(.fold)) > .rail-label {
+  display: none;
+}
+/* a flyout beside the rail (ui/beside.ts places it): the menus' look */
+.rail .popover {
+  top: -4px;
+  left: calc(var(--edge, 100%) + 8px);
+}
+.rail .popover .seg {
   padding: 2px;
   border-radius: 8px;
   background: var(--fill);
 }
-.toolbar .popover .seg button {
+.rail .popover .seg button {
   min-height: 26px;
   padding: 0 10px;
   border-radius: var(--radius);
 }
-/* on or off: a switch, with the colour it paints the figure in */
-.toolbar .roles {
+.rail-item.view-menu .popover {
+  padding: 0;
+}
+/* the view mode: the three, why some are not offered, and the options of X-ray */
+.rail .mode .popover {
+  display: grid;
+  gap: 10px;
+  padding: 8px;
+}
+.rail .mode .popover > .seg {
   display: flex;
-  gap: 8px;
 }
-.toolbar .use,
-.toolbar .stretch {
-  gap: 8px;
-  padding-right: 10px;
-  cursor: pointer;
+.rail .mode .popover > .seg button {
+  flex: 1;
 }
-.bar-button:disabled {
-  opacity: 0.45;
+.rail .reason {
+  max-width: 260px;
+  padding: 0 4px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.45;
 }
-.bar-button:disabled:hover {
-  background: none;
+.rail .slider {
+  margin: 0;
+  padding: 0 4px;
 }
-.toolbar .roles .swatch {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--stretched);
-  box-shadow: inset 0 0 0 1px var(--ramp-line);
+.rail .pick {
+  display: grid;
+  gap: 5px;
+  padding: 0 4px 4px;
 }
-.toolbar .use .swatch {
-  background: var(--drives);
+.rail .pick .label {
+  color: var(--ink-2);
 }
-.toolbar .reset {
-  flex: none;
-  margin-left: auto;
+.rail .pick .seg {
+  display: flex;
 }
-/* Where the bar is tight it gives up, in this order: the label of View (ui/ViewMenu.svelte) and of Reset view, of In
-   use and Stretched, the chevrons and labels of the menus, the names of the models (icons, with their tooltips), the
-   room between the buttons. The widths leave room for the German labels, which are longer. Below about 655px it
-   breaks into two rows. */
-@container (max-width: 1200px) {
-  .toolbar .reset {
-    padding: 0 11px;
+.rail .pick .seg button {
+  flex: 1;
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.rail .models .seg {
+  display: flex;
+}
+.rail .models .seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px 0 9px;
+}
+/* the note that Isolate shows nothing yet: at the top in the middle, clear of the rail and its flyouts' first lines */
+.stage-note {
+  position: absolute;
+  top: 12px;
+  left: 64px;
+  right: 64px;
+  display: flex;
+  justify-content: center;
+}
+.stage-note p {
+  max-width: 420px;
+  padding: 10px 12px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+@container (max-height: 439px) {
+  .rail .tools {
+    grid-auto-flow: column;
+    grid-template-rows: repeat(4, auto);
   }
-  .toolbar .reset .label {
+  .rail-rule {
     display: none;
   }
-}
-@container (max-width: 1070px) {
-  /* out of sight only: the switches keep their names for assistive technology */
-  .toolbar .roles .label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+  .stage-note {
+    left: 100px;
+    right: 100px;
   }
 }
-@container (max-width: 935px) {
-  .toolbar .menu .lucide-chevron-down {
-    display: none;
-  }
+/* the button for full screen, in the bottom right corner; its label to its left */
+.corner {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  padding: 4px;
 }
-@container (max-width: 870px) {
-  .toolbar .menu .label {
-    display: none;
-  }
+.corner .rail-label {
+  right: calc(100% + 8px);
+  left: auto;
 }
-@container (max-width: 785px) {
-  .toolbar .models .name {
-    display: none;
-  }
-  .toolbar .models .glyph {
-    display: block;
-  }
-  .toolbar .models button {
-    padding: 0 9px;
-  }
-}
-@container (max-width: 715px) {
-  .toolbar {
-    gap: 6px;
-  }
-  .toolbar .seg button {
-    padding: 0 7px;
-  }
-  .toolbar .models button {
-    padding: 0 8px;
-  }
-  .toolbar .menu .bar-button {
-    padding: 0 9px;
-  }
+.corner .rail-label::before {
+  right: auto;
+  left: 100%;
 }
 
 .stage-foot {
@@ -766,7 +804,7 @@ html.bare #view {
   align-items: center;
   gap: 5px 8px;
   width: min(256px, 100%);
-  margin: 0; /* not the Joints tab's legend */
+  margin: 0 52px 0 0; /* clear of the corner; not the Joints tab's legend's */
   padding: 9px 12px 8px;
   color: var(--ink-2);
   font-size: 12px;
@@ -856,14 +894,37 @@ html.bare #view {
   padding: 0 8px;
   font-size: 12px;
 }
+/* clear of the corner where the player would reach it, and of the rail where it reaches the foot */
+@container (max-width: 827px) {
+  .stage-foot {
+    right: 64px;
+  }
+  .stage-foot .legend {
+    margin-right: 0;
+  }
+}
+@container (max-height: 299px) {
+  .stage-foot {
+    left: 100px;
+  }
+}
 @container (max-width: 600px) {
   .transport .clip-name {
     display: none;
   }
 }
 @container (max-width: 430px) {
+  .transport {
+    gap: 6px;
+  }
   .transport .time {
     display: none;
+  }
+  .transport .range {
+    min-width: 40px;
+  }
+  .transport .seg button {
+    padding: 0 5px;
   }
 }
 
@@ -2142,6 +2203,30 @@ pre.code {
   }
 }
 
+/* Full screen (Stage.svelte, ui/fullscreen.ts): the stage alone, in the browser's full screen or filling the window */
+html.full,
+html.full body {
+  height: 100%;
+  overflow: hidden;
+}
+html.full #view {
+  position: fixed;
+  width: 100%;
+  height: 100%;
+}
+html.full .stage {
+  position: fixed;
+  inset: 0;
+  height: auto;
+}
+html.full #panel,
+html.full .skip-link {
+  display: none;
+}
+main:fullscreen {
+  background: var(--stage);
+}
+
 /* Forced colours (a contrast theme): the browser draws every colour from the system's few, and drops shadows and
    fills. What is chosen, on, held or highlighted is drawn in the system's highlight, controls drawn by hand go back to
    the native ones or get an edge, and the colours that mean something on the figure keep their own. */
@@ -2149,6 +2234,7 @@ pre.code {
   .keys-help,
   .about,
   .float,
+  .rail-label,
   .tag,
   .btn,
   .search input,
@@ -2164,7 +2250,8 @@ pre.code {
   .choice[aria-selected="true"],
   .select.on,
   .tag.selected,
-  .bar-button .tally {
+  .rail-button[aria-pressed="true"],
+  .rail-button .tally {
     forced-color-adjust: none;
     background: Highlight;
     color: HighlightText;
@@ -2173,7 +2260,8 @@ pre.code {
   .choice[aria-pressed="true"] .meta {
     color: HighlightText;
   }
-  .seg button:disabled {
+  .seg button:disabled,
+  .rail-button[aria-disabled="true"] {
     color: GrayText;
   }
   .tabs button[aria-selected="true"]::after,
@@ -2223,7 +2311,7 @@ pre.code {
   }
   /* colours that mean something on the figure: the handles, the swatches and ramps of In use and Stretched */
   .overlay,
-  .toolbar .roles .swatch,
+  .rail .swatch,
   .stage-foot .legend .ramp {
     forced-color-adjust: none;
   }

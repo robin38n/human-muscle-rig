@@ -3,7 +3,6 @@
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
-  import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import Minus from "@lucide/svelte/icons/minus";
   import Plus from "@lucide/svelte/icons/plus";
   import Rotate3d from "@lucide/svelte/icons/rotate-3d";
@@ -20,17 +19,15 @@
   } from "../engine/navigate";
   import { type Key, clipName, poseName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
-  import { disclosure } from "./disclosure";
-  import { inside } from "./inside";
+  import RailMenu from "./RailMenu.svelte";
 
   // The camera without dragging or gestures: orbit, pan and zoom by steps (held, they move on), the six views, fit and
-  // reset, each naming its key on the stage, and what a two-finger scroll does. A disclosure like Layers and Scene, not
-  // a menu: it holds a setting too. It also keeps the stage's name, its help and its live region current (index.html,
-  // by the canvas).
+  // reset, each naming its key on the stage, and what a two-finger scroll does. An item of the rail like Layers and
+  // Scene, a disclosure, not a menu: it holds a setting too. It also keeps the stage's name, its help and its live
+  // region current (index.html, by the canvas).
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-  let open = $state(false);
 
   const row = (id: string) => CAMERA_KEYS.find((k) => k.id === id)!;
   const keysOf = (k: CameraKey) => k.keys.map((c) => keyText(c, mac)).join(" ");
@@ -113,7 +110,7 @@
     if (help) help.textContent = t(lang, "stageHelp");
   });
   // a change of view by key or here is read once, the last of quick presses, about 400 ms after it; not one made
-  // before the bar was shown
+  // before the rail was shown
   const before = untrack(() => viewer.viewNote?.n);
   $effect(() => {
     const note = viewer.viewNote;
@@ -129,89 +126,78 @@
   });
 </script>
 
-<div class="menu view-menu" use:disclosure={() => (open = false)}>
-  <button
-    class="bar-button float"
-    title={t(lang, "viewMenuNote")}
-    aria-label={t(lang, "viewMenu")}
-    aria-expanded={open}
-    aria-controls="view-menu"
-    onclick={() => (open = !open)}
-  >
+<RailMenu id="view-menu" kind="view-menu" name={t(lang, "viewMenu")} note={t(lang, "viewMenuNote")}>
+  {#snippet icon()}
     <Rotate3d size={16} strokeWidth={1.75} />
-    <span class="label">{t(lang, "viewMenu")}</span>
-    <ChevronDown size={14} />
-  </button>
-  {#if open}
-    <div id="view-menu" class="popover float" role="group" aria-label={t(lang, "viewMenu")} use:inside>
-      {#each STEPS as step (step.id)}
-        <span class="name" id="view-{step.id}">{t(lang, step.label)}</span>
-        <div class="seg" role="group" aria-labelledby="view-{step.id}">
-          {#each ARROWS as arrow (arrow.dir)}
-            {@const k = row(`${step.id}-${arrow.dir}`)}
-            <button
-              aria-label={t(lang, k.label)}
-              title="{t(lang, k.label)} ({keysOf(k)})"
-              aria-keyshortcuts={ariaKeys(k.keys)}
-              use:holdable={k.action}
-            >
-              <arrow.icon size={14} strokeWidth={2} />
-            </button>
-          {/each}
-        </div>
-        <kbd>{t(lang, "withArrows", { key: keyText(step.modifier, mac) })}</kbd>
-      {/each}
-      <span class="name" id="view-zoom">{t(lang, "viewZoom")}</span>
-      <div class="seg" role="group" aria-labelledby="view-zoom">
-        {#each ZOOMS as zoom (zoom.id)}
-          {@const k = row(zoom.id)}
+  {/snippet}
+  <div class="view-grid">
+    {#each STEPS as step (step.id)}
+      <span class="name" id="view-{step.id}">{t(lang, step.label)}</span>
+      <div class="seg" role="group" aria-labelledby="view-{step.id}">
+        {#each ARROWS as arrow (arrow.dir)}
+          {@const k = row(`${step.id}-${arrow.dir}`)}
           <button
             aria-label={t(lang, k.label)}
             title="{t(lang, k.label)} ({keysOf(k)})"
             aria-keyshortcuts={ariaKeys(k.keys)}
             use:holdable={k.action}
           >
-            <zoom.icon size={14} strokeWidth={2} />
+            <arrow.icon size={14} strokeWidth={2} />
           </button>
         {/each}
       </div>
-      <kbd>{keysOf(row("zoom-out"))} {keyText("+", mac)}</kbd>
-      <div class="seg views">
-        {#each VIEWS as id (id)}
-          {@const k = row(id)}
+      <kbd>{t(lang, "withArrows", { key: keyText(step.modifier, mac) })}</kbd>
+    {/each}
+    <span class="name" id="view-zoom">{t(lang, "viewZoom")}</span>
+    <div class="seg" role="group" aria-labelledby="view-zoom">
+      {#each ZOOMS as zoom (zoom.id)}
+        {@const k = row(zoom.id)}
+        <button
+          aria-label={t(lang, k.label)}
+          title="{t(lang, k.label)} ({keysOf(k)})"
+          aria-keyshortcuts={ariaKeys(k.keys)}
+          use:holdable={k.action}
+        >
+          <zoom.icon size={14} strokeWidth={2} />
+        </button>
+      {/each}
+    </div>
+    <kbd>{keysOf(row("zoom-out"))} {keyText("+", mac)}</kbd>
+    <div class="seg views">
+      {#each VIEWS as id (id)}
+        {@const k = row(id)}
+        <!-- named by its word; the key hidden from assistive technology, which hears aria-keyshortcuts -->
+        <button
+          title={id === "frame" || id === "reset" ? t(lang, k.label) : undefined}
+          aria-keyshortcuts={ariaKeys(k.keys)}
+          onclick={() => viewer.navigate(k.action)}
+        >
+          <span>{t(lang, id === "frame" ? "fit" : id === "reset" ? "resetShort" : k.label)}</span>
+          <kbd aria-hidden="true">{keysOf(k)}</kbd>
+        </button>
+      {/each}
+    </div>
+    <div class="rule"></div>
+    <div class="scroll-use">
+      <span class="name" id="view-scroll" title={t(lang, "scrollNote")}>{t(lang, "scrollUse")}</span>
+      <div class="seg" role="group" aria-labelledby="view-scroll">
+        {#each SCROLL as s (s.use)}
           <button
-            aria-label={t(lang, k.label)}
-            title={id === "frame" || id === "reset" ? t(lang, k.label) : undefined}
-            aria-keyshortcuts={ariaKeys(k.keys)}
-            onclick={() => viewer.navigate(k.action)}
+            aria-pressed={viewer.scrollUse === s.use}
+            title={t(lang, "scrollNote")}
+            onclick={() => viewer.setScrollUse(s.use)}
           >
-            <span>{t(lang, id === "frame" ? "fit" : id === "reset" ? "resetShort" : k.label)}</span>
-            <kbd aria-hidden="true">{keysOf(k)}</kbd>
+            {t(lang, s.label)}
           </button>
         {/each}
-      </div>
-      <div class="rule"></div>
-      <div class="scroll-use">
-        <span class="name" id="view-scroll" title={t(lang, "scrollNote")}>{t(lang, "scrollUse")}</span>
-        <div class="seg" role="group" aria-labelledby="view-scroll">
-          {#each SCROLL as s (s.use)}
-            <button
-              aria-pressed={viewer.scrollUse === s.use}
-              title={t(lang, "scrollNote")}
-              onclick={() => viewer.setScrollUse(s.use)}
-            >
-              {t(lang, s.label)}
-            </button>
-          {/each}
-        </div>
       </div>
     </div>
-  {/if}
-</div>
+  </div>
+</RailMenu>
 
 <style>
   /* name, buttons and key per line; the views two by two across, closed off by a hairline from the setting */
-  .popover {
+  .view-grid {
     display: grid;
     grid-template-columns: auto auto auto;
     align-items: center;
@@ -249,12 +235,6 @@
     justify-content: space-between;
     gap: 12px;
     padding: 0 10px;
-  }
-  /* the first label the bar gives up (app.css, "Where the bar is tight"); its chevron goes with the menus' */
-  @container (max-width: 1250px) {
-    .label {
-      display: none;
-    }
   }
   .rule {
     grid-column: 1 / -1;

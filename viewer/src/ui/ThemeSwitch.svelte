@@ -8,7 +8,7 @@
   import { disclosure } from "./disclosure";
 
   // One button that shows the theme in use and opens the three to choose from: the panel head has no
-  // room for more. The menu behaves like the ones in the toolbar.
+  // room for more. The menu behaves like the flyouts of the rail over the figure.
   let { viewer }: { viewer: Viewer } = $props();
   const ICONS = { light: Sun, dark: Moon, system: Monitor };
   const lang = $derived(viewer.lang);

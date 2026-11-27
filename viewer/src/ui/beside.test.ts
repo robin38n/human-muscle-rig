@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { placeBeside } from "./beside";
+
+// a rail at the stage's top left: its button 36 px square, 4 px inside the rail
+const stage = { left: 0, top: 0, right: 1080, bottom: 900 };
+const rail = { left: 12, top: 12, right: 56, bottom: 371 };
+const button = (top: number) => ({ left: 16, top, right: 52, bottom: top + 36 });
+
+describe("a flyout beside the rail", () => {
+  it("opens to the right of the rail, its top in line with its button", () => {
+    expect(placeBeside(button(61), rail, stage, { width: 240, height: 120 })).toEqual({ left: 48, top: -4 });
+  });
+
+  it("moves up where it would pass the stage's foot, and no higher than its top", () => {
+    // 300 px tall at a button 600 px down: its foot 12 px above the stage's
+    expect(placeBeside(button(600), rail, stage, { width: 240, height: 300 })).toEqual({ left: 48, top: -12 });
+    const short = { ...stage, bottom: 240 };
+    expect(placeBeside(button(150), rail, short, { width: 240, height: 300 })).toEqual({ left: 48, top: -138 });
+  });
+
+  it("moves over the rail where it would pass the stage's right edge, and no further than its left", () => {
+    const narrow = { ...stage, right: 360 };
+    expect(placeBeside(button(61), rail, narrow, { width: 320, height: 120 })).toEqual({ left: 12, top: -4 });
+    const tiny = { ...stage, right: 300 };
+    expect(placeBeside(button(61), rail, tiny, { width: 320, height: 120 }).left).toBe(-4);
+  });
+});

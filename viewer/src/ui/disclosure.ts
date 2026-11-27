@@ -3,7 +3,7 @@ import type { Action } from "svelte/action";
 /**
  * Svelte action for a menu that a button opens (the disclosure pattern: the button's `aria-expanded` says whether it is
  * open), on the element that holds both: a press outside it and focus that leaves it close the menu; Escape closes it
- * and gives focus back to the button where focus was in it.
+ * and gives focus back to the button where focus was in it, and is no one else's (`defaultPrevented`).
  */
 export const disclosure: Action<HTMLElement, () => void> = (node, initial) => {
   let close = initial;
@@ -16,6 +16,7 @@ export const disclosure: Action<HTMLElement, () => void> = (node, initial) => {
   const key = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || !open()) return;
     const inside = node.contains(document.activeElement);
+    e.preventDefault();
     close();
     if (inside) {
       e.stopPropagation(); // the Escape is this menu's

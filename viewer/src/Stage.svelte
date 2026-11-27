@@ -1,73 +1,94 @@
 <script lang="ts">
+  import Maximize from "@lucide/svelte/icons/maximize";
+  import Minimize from "@lucide/svelte/icons/minimize";
+  import { untrack } from "svelte";
   import { t } from "./i18n";
   import type { Viewer } from "./state.svelte";
+  import { Fold } from "./ui/fold";
+  import { FullScreen } from "./ui/fullscreen";
   import KeysHint from "./ui/KeysHint.svelte";
   import Legend from "./ui/Legend.svelte";
   import LoadBar from "./ui/LoadBar.svelte";
   import Overlay from "./ui/Overlay.svelte";
-  import { Reveal } from "./ui/reveal";
+  import { railShown, rememberRail } from "./ui/shared.svelte";
   import Toolbar from "./ui/Toolbar.svelte";
   import Transport from "./ui/Transport.svelte";
 
-  // What is drawn over the figure, in the page's main landmark beside the canvas (index.html).
+  // What is drawn over the figure, in the page's main landmark beside the canvas (index.html): the rail of tools at the
+  // top left, the note that Isolate shows nothing yet, the foot, and the button for full screen in the bottom right
+  // corner.
   let { viewer }: { viewer: Viewer } = $props();
-  let bar = $state(0); // height of the toolbar
-  let toolbar: HTMLElement | undefined = $state();
-  let shown = $state(true);
+  const lang = $derived(viewer.lang);
+  let rail = $state(0); // how wide the rail is
+  let stage: HTMLElement | undefined = $state();
+  // the rail: unfolded at the first visit and as the window left it, folded at each entry into full screen (ui/fold.ts)
+  const fold = new Fold(railShown(), rememberRail);
+  let open = $state(fold.open);
+  // Escape hides the labels beside the rail and the corner until the pointer moves onto something or focus moves (WCAG
+  // 1.4.13)
+  let quiet = $state(false);
 
-  // The bar is in sight while the pointer moves over the stage and a while after, while it is pointed at, used from
-  // the keyboard or a menu of it is open; Escape takes it away (ui/reveal.ts). A page driven by a tool (webdriver)
-  // keeps it, so that the shots of the interface show it.
+  // Full screen: the browser's for <main>, else the window filled (ui/fullscreen.ts); the panel goes either way
+  // (html.full in app.css). Said in the stage's live region.
+  let full = $state(false);
+  const screen = new FullScreen(
+    untrack(() => viewer.canvas.parentElement!),
+    (on) => {
+      full = on;
+      fold.fullScreen(on);
+      open = fold.open;
+      document.documentElement.classList.toggle("full", on);
+      const status = document.getElementById("stage-status");
+      if (!status) return;
+      status.textContent = "";
+      setTimeout(() => (status.textContent = t(viewer.lang, on ? "sayFullScreen" : "sayFullScreenLeft")), 100);
+    },
+  );
+  const fullLabel = $derived(t(lang, full ? "fullScreenExit" : "fullScreen"));
+
   $effect(() => {
-    const node = toolbar;
-    shown = true;
-    if (!node || navigator.webdriver) return;
-    const reveal = new Reveal((on) => (shown = on));
-    const stage = viewer.canvas.parentElement!;
-    const skip = document.getElementById("skip");
-    // focus from the keyboard holds the bar; a click that leaves a button focused does not
-    const keyboard = (e: Event) => e.target instanceof Element && e.target.matches(":focus-visible");
-    const ours = (target: EventTarget | null) =>
-      target instanceof Node && (node.contains(target) || !!skip?.contains(target));
-    const listen: [EventTarget, string, (e: Event) => void][] = [
-      [stage, "pointermove", () => reveal.moved()],
-      [node, "pointerenter", () => reveal.over(true)],
-      [node, "pointerleave", () => reveal.over(false)],
-      [node, "focusin", (e) => reveal.focus(keyboard(e))],
-      [node, "focusout", (e) => !ours((e as FocusEvent).relatedTarget) && reveal.focus(false)],
-      ...(skip
-        ? ([
-            [skip, "focusin", (e) => reveal.focus(keyboard(e))],
-            [skip, "focusout", (e) => !ours((e as FocusEvent).relatedTarget) && reveal.focus(false)],
-          ] as [EventTarget, string, (e: Event) => void][])
-        : []),
-      [
-        window,
-        "keydown",
-        (e) => {
-          const key = e as KeyboardEvent;
-          if (key.key === "Escape" && !key.defaultPrevented && !document.querySelector("dialog[open]"))
-            reveal.dismiss();
-        },
-      ],
+    const node = stage;
+    if (!node) return;
+    const changed = () => screen.changed();
+    const wake = () => (quiet = false);
+    // Escape leaves the window's full screen once no flyout or dialog takes it (the browser's own leaves its own)
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      quiet = true;
+      if (e.defaultPrevented || screen.way !== "window") return;
+      if (document.querySelector("dialog[open]") || node.querySelector(".popover")) return;
+      void screen.leave();
+    };
+    const listen: [EventTarget, string, EventListener][] = [
+      [document, "fullscreenchange", changed],
+      [window, "keydown", key as EventListener],
+      [node, "pointerover", wake],
+      [node, "focusin", wake],
     ];
     for (const [target, type, run] of listen) target.addEventListener(type, run);
-    // a menu of the bar is open: its button says so
-    const menus = new MutationObserver(() => reveal.menu(!!node.querySelector('[aria-expanded="true"]')));
-    menus.observe(node, { subtree: true, attributes: true, attributeFilter: ["aria-expanded"] });
     return () => {
-      reveal.stop();
-      menus.disconnect();
       for (const [target, type, run] of listen) target.removeEventListener(type, run);
     };
   });
 </script>
 
 {#if viewer.uiVisible}
-  <div class="stage">
-    <h1 class="sr-only">{t(viewer.lang, "pageTitle", { name: viewer.meta.name })}</h1>
-    <Overlay {viewer} below={bar + 12} />
-    <Toolbar {viewer} idle={!shown} bind:height={bar} bind:node={toolbar} />
+  <div class="stage" class:quiet bind:this={stage}>
+    <h1 class="sr-only">{t(lang, "pageTitle", { name: viewer.meta.name })}</h1>
+    <Overlay {viewer} clear={12 + rail} />
+    <!-- what the figure is doing, at the top in the middle, in sight with the rail folded too -->
+    {#if viewer.mode === "isolate" && !viewer.highlight.size}
+      <div class="stage-note"><p class="float">{t(lang, "isolateEmpty")}</p></div>
+    {/if}
+    <Toolbar
+      {viewer}
+      {open}
+      onfold={() => {
+        fold.toggle();
+        open = fold.open;
+      }}
+      bind:width={rail}
+    />
     <div class="stage-foot">
       <KeysHint {viewer} />
       <Legend {viewer} />
@@ -75,6 +96,16 @@
       {#if viewer.clip}
         <Transport {viewer} />
       {/if}
+    </div>
+    <div class="corner float">
+      <button class="rail-button" aria-label={fullLabel} onclick={() => screen.toggle()}>
+        {#if full}
+          <Minimize size={16} strokeWidth={1.75} />
+        {:else}
+          <Maximize size={16} strokeWidth={1.75} />
+        {/if}
+      </button>
+      <span class="rail-label" aria-hidden="true">{fullLabel}</span>
     </div>
   </div>
 {/if}

@@ -1,28 +1,37 @@
 <script lang="ts">
-  import ChevronDown from "@lucide/svelte/icons/chevron-down";
+  import Activity from "@lucide/svelte/icons/activity";
+  import Circle from "@lucide/svelte/icons/circle";
   import Columns2 from "@lucide/svelte/icons/columns-2";
+  import Contrast from "@lucide/svelte/icons/contrast";
   import Feather from "@lucide/svelte/icons/feather";
+  import Focus from "@lucide/svelte/icons/focus";
   import Layers from "@lucide/svelte/icons/layers";
+  import MoveHorizontal from "@lucide/svelte/icons/move-horizontal";
+  import PanelLeftClose from "@lucide/svelte/icons/panel-left-close";
+  import PanelLeftOpen from "@lucide/svelte/icons/panel-left-open";
   import PersonStanding from "@lucide/svelte/icons/person-standing";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import type { Mode } from "../engine/meta";
   import { layerName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
-  import { disclosure } from "./disclosure";
-  import { inside } from "./inside";
+  import RailMenu from "./RailMenu.svelte";
   import Range from "./Range.svelte";
+  import { roving } from "./roving";
   import SceneMenu from "./SceneMenu.svelte";
   import ViewMenu from "./ViewMenu.svelte";
 
-  // `height`: how tall the bar is, which the model names in the comparison sit below; `idle`: out of sight while the
-  // pointer rests (Stage.svelte); `node`: its element
+  // The tools over the figure: a rail at the stage's left edge, one stop of Tab with the arrows along it (ui/roving.ts),
+  // that folds into its first button (`open`, kept by Stage.svelte). Each item shows its state; the groups with
+  // choices open a flyout beside it (ui/RailMenu.svelte). `width`: how wide the rail is, which the names of the models
+  // in the comparison keep clear of.
   let {
     viewer,
-    height = $bindable(0),
-    idle = false,
-    node = $bindable(),
-  }: { viewer: Viewer; height?: number; idle?: boolean; node?: HTMLElement } = $props();
+    open,
+    onfold,
+    width = $bindable(0),
+  }: { viewer: Viewer; open: boolean; onfold: () => void; width?: number } = $props();
   const MODES: Mode[] = ["normal", "xray", "isolate"];
+  const MODE_ICONS = { normal: Circle, xray: Contrast, isolate: Focus };
   const lang = $derived(viewer.lang);
   // what the lighter model lacks: view modes and layers, in the comparison as well
   const lite = $derived(viewer.solidOnly);
@@ -32,11 +41,12 @@
     { id: "lite", icon: Feather, label: "modelLite", note: "modelLiteNote" },
     { id: "compare", icon: Columns2, label: "modelCompare", note: "modelCompareNote" },
   ] as const;
-  const model = $derived(viewer.compare ? "compare" : viewer.variant);
+  const model = $derived(MODELS.find((m) => m.id === (viewer.compare ? "compare" : viewer.variant)) ?? MODELS[0]);
   function choose(id: (typeof MODELS)[number]["id"]) {
     if (id === "compare") viewer.setCompare(true);
     else viewer.setVariant(id);
   }
+  const ModeIcon = $derived(MODE_ICONS[viewer.mode]);
   const total = $derived(viewer.meta.layers.length);
   const shown = $derived(viewer.meta.layers.filter((l) => viewer.layers[l.id]).length);
   // how much longer than at rest counts as stretched, in the language's number format
@@ -45,26 +55,76 @@
       maximumFractionDigits: 1,
     }),
   );
-  let open = $state(false);
+
+  // how far each item's label and flyout go to clear the rail, which is two columns on a short stage
+  function edges(rail: HTMLElement) {
+    const measure = () => {
+      const right = rail.getBoundingClientRect().right;
+      for (const item of rail.querySelectorAll<HTMLElement>(".rail-item"))
+        item.style.setProperty("--edge", `${right - item.getBoundingClientRect().left}px`);
+    };
+    const sized = new ResizeObserver(measure);
+    sized.observe(rail);
+    return { destroy: () => sized.disconnect() };
+  }
 </script>
 
-<div class="toolbar" class:idle bind:this={node} bind:clientHeight={height}>
-  <!-- the view mode, and under it what belongs to the chosen one -->
-  <div class="mode">
-    <div class="seg float" role="group" aria-label={t(lang, "viewMode")}>
-      {#each MODES as mode (mode)}
-        <button
-          aria-pressed={viewer.mode === mode}
-          disabled={!viewer.modes.includes(mode)}
-          title={viewer.modes.includes(mode) ? undefined : why}
-          onclick={() => viewer.setMode(mode)}
-        >
-          {t(lang, mode)}
-        </button>
-      {/each}
-    </div>
-    {#if viewer.mode === "xray"}
-      <div class="xray float">
+<div class="rail float" bind:clientWidth={width} use:edges>
+  <div class="rail-item">
+    <button
+      class="rail-button fold"
+      aria-label={t(lang, "tools")}
+      aria-expanded={open}
+      aria-controls="rail-tools"
+      onclick={onfold}
+    >
+      {#if open}
+        <PanelLeftClose size={16} strokeWidth={1.75} />
+      {:else}
+        <PanelLeftOpen size={16} strokeWidth={1.75} />
+      {/if}
+    </button>
+    <span class="rail-label" aria-hidden="true">{t(lang, "tools")}</span>
+  </div>
+  <div
+    class="tools"
+    id="rail-tools"
+    role="toolbar"
+    aria-orientation="vertical"
+    aria-label={t(lang, "tools")}
+    hidden={!open}
+    use:roving
+  >
+    <!-- what is drawn: the view mode with its options, the model, the layers, the scene -->
+    <RailMenu
+      id="mode-menu"
+      kind="mode"
+      name={t(lang, "viewMode")}
+      label="{t(lang, 'viewMode')}: {t(lang, viewer.mode)}"
+    >
+      {#snippet icon()}
+        {#if viewer.mode === "normal"}
+          <Circle size={14} strokeWidth={1.75} fill="currentColor" />
+        {:else}
+          <ModeIcon size={16} strokeWidth={1.75} />
+        {/if}
+      {/snippet}
+      <div class="seg">
+        {#each MODES as mode (mode)}
+          <button
+            aria-pressed={viewer.mode === mode}
+            disabled={!viewer.modes.includes(mode)}
+            title={viewer.modes.includes(mode) ? undefined : why}
+            onclick={() => viewer.setMode(mode)}
+          >
+            {t(lang, mode)}
+          </button>
+        {/each}
+      </div>
+      {#if viewer.modes.length < MODES.length}
+        <p class="reason">{why}</p>
+      {/if}
+      {#if viewer.mode === "xray"}
         <label class="slider">
           <span class="label">{t(lang, "opacity")}</span>
           <span class="value num">{Math.round(viewer.opacity * 100)} %</span>
@@ -89,90 +149,99 @@
             </button>
           </div>
         </div>
-      </div>
-    {:else if viewer.mode === "isolate" && !viewer.highlight.size}
-      <p class="note float">{t(lang, "isolateEmpty")}</p>
-    {/if}
-  </div>
-  {#if viewer.hasLite}
-    <!-- the model drawn: names at a wide stage, icons at a narrow one -->
-    <div class="seg float models" role="group" aria-label={t(lang, "model")}>
-      {#each MODELS as m (m.id)}
-        <button
-          aria-pressed={model === m.id}
-          aria-label={t(lang, m.label)}
-          title={t(lang, m.note)}
-          onclick={() => choose(m.id)}
-        >
-          <m.icon class="glyph" size={16} strokeWidth={1.75} />
-          <span class="name">{t(lang, m.label)}</span>
-        </button>
-      {/each}
-    </div>
-  {/if}
-  <div class="menu" use:disclosure={() => (open = false)}>
-    <button
-      class="bar-button float"
-      title={lite ? why : t(lang, "layers")}
-      disabled={lite}
-      aria-expanded={open && !lite}
-      aria-controls="layers-menu"
-      onclick={() => (open = !open)}
-    >
-      <Layers size={16} strokeWidth={1.75} />
-      <span class="label">{t(lang, "layers")}</span>
-      {#if shown < total && !lite}
-        <span class="tally num">{shown}/{total}</span>
       {/if}
-      <ChevronDown size={14} />
-    </button>
-    {#if open && !lite}
-      <div class="popover float" id="layers-menu" role="group" aria-label={t(lang, "layers")} use:inside>
-        {#each viewer.meta.layers as l (l.id)}
-          <label class="option">
-            <input
-              class="check"
-              type="checkbox"
-              checked={viewer.layers[l.id]}
-              onchange={(e) => viewer.setLayers({ [l.id]: e.currentTarget.checked })}
-            />
-            {layerName(lang, l.id)}
-          </label>
-        {/each}
-      </div>
+    </RailMenu>
+    {#if viewer.hasLite}
+      <RailMenu
+        id="model-menu"
+        kind="models"
+        name={t(lang, "model")}
+        label="{t(lang, 'model')}: {t(lang, model.label)}"
+      >
+        {#snippet icon()}
+          <model.icon size={16} strokeWidth={1.75} />
+        {/snippet}
+        <div class="seg">
+          {#each MODELS as m (m.id)}
+            <button aria-pressed={model.id === m.id} title={t(lang, m.note)} onclick={() => choose(m.id)}>
+              <m.icon size={15} strokeWidth={1.75} />
+              {t(lang, m.label)}
+            </button>
+          {/each}
+        </div>
+      </RailMenu>
     {/if}
+    <RailMenu
+      id="layers-menu"
+      kind="layers"
+      name={t(lang, "layers")}
+      label={shown < total ? `${t(lang, "layers")}: ${t(lang, "layersShown", { shown, total })}` : t(lang, "layers")}
+      reason={lite ? why : null}
+      badge={shown < total ? `${shown}/${total}` : null}
+    >
+      {#snippet icon()}
+        <Layers size={16} strokeWidth={1.75} />
+      {/snippet}
+      {#each viewer.meta.layers as l (l.id)}
+        <label class="option">
+          <input
+            class="check"
+            type="checkbox"
+            checked={viewer.layers[l.id]}
+            onchange={(e) => viewer.setLayers({ [l.id]: e.currentTarget.checked })}
+          />
+          {layerName(lang, l.id)}
+        </label>
+      {/each}
+    </RailMenu>
+    <SceneMenu {viewer} />
+    <!-- how it is looked at -->
+    <div class="rail-rule" role="separator"></div>
+    <ViewMenu {viewer} />
+    <div class="rail-item reset">
+      <button
+        class="rail-button"
+        aria-label={t(lang, "withKey", { label: t(lang, "resetView"), key: "0" })}
+        onclick={() => viewer.resetView()}
+      >
+        <RotateCcw size={16} strokeWidth={1.75} />
+      </button>
+      <span class="rail-label" aria-hidden="true">
+        {t(lang, "withKey", { label: t(lang, "resetView"), key: "0" })}
+      </span>
+    </div>
+    <!-- what the figure does: the muscles in use and the stretched ones, each in its colour; their legend is at the
+           bottom right -->
+    <div class="rail-rule" role="separator"></div>
+    <div class="rail-item use">
+      <button
+        class="rail-button"
+        aria-label={t(lang, "inUse")}
+        aria-describedby="use-note"
+        aria-pressed={viewer.useShown}
+        onclick={() => viewer.setUseShown(!viewer.useShown)}
+      >
+        <Activity size={16} strokeWidth={1.75} />
+        <span class="swatch" aria-hidden="true"></span>
+      </button>
+      <span class="rail-label" aria-hidden="true">
+        {t(lang, "inUse")}<small id="use-note">{t(lang, "inUseNote")}</small>
+      </span>
+    </div>
+    <div class="rail-item stretch">
+      <button
+        class="rail-button"
+        aria-label={t(lang, "stretched")}
+        aria-describedby="stretch-note"
+        aria-pressed={viewer.stretchShown}
+        onclick={() => viewer.setStretchShown(!viewer.stretchShown)}
+      >
+        <MoveHorizontal size={16} strokeWidth={1.75} />
+        <span class="swatch" aria-hidden="true"></span>
+      </button>
+      <span class="rail-label" aria-hidden="true">
+        {t(lang, "stretched")}<small id="stretch-note">{t(lang, "stretchedNote", { percent })}</small>
+      </span>
+    </div>
   </div>
-  <SceneMenu {viewer} />
-  <ViewMenu {viewer} />
-  <!-- what the figure does: the muscles in use and the stretched ones; their legend is at the bottom right -->
-  <div class="roles">
-    <label class="bar-button float use" title={t(lang, "inUseNote")}>
-      <span class="swatch" aria-hidden="true"></span>
-      <span class="label">{t(lang, "inUse")}</span>
-      <input
-        class="switch"
-        type="checkbox"
-        checked={viewer.useShown}
-        onchange={(e) => viewer.setUseShown(e.currentTarget.checked)}
-      />
-    </label>
-    <label class="bar-button float stretch" title={t(lang, "stretchedNote", { percent })}>
-      <span class="swatch" aria-hidden="true"></span>
-      <span class="label">{t(lang, "stretched")}</span>
-      <input
-        class="switch"
-        type="checkbox"
-        checked={viewer.stretchShown}
-        onchange={(e) => viewer.setStretchShown(e.currentTarget.checked)}
-      />
-    </label>
-  </div>
-  <button
-    class="bar-button float reset"
-    title={t(lang, "withKey", { label: t(lang, "resetView"), key: "0" })}
-    onclick={() => viewer.resetView()}
-  >
-    <RotateCcw size={16} strokeWidth={1.75} />
-    <span class="label">{t(lang, "resetView")}</span>
-  </button>
 </div>

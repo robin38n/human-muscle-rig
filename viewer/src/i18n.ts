@@ -5,7 +5,12 @@ import type { Lang } from "./engine/meta";
 type Texts = Record<string, readonly [en: string, de: string]>;
 
 const UI = {
-  // over the figure
+  // over the figure: the rail of tools, full screen
+  tools: ["Tools", "Werkzeuge"],
+  fullScreen: ["Full screen", "Vollbild"],
+  fullScreenExit: ["Exit full screen", "Vollbild beenden"],
+  sayFullScreen: ["Full screen on", "Vollbild an"],
+  sayFullScreenLeft: ["Full screen off", "Vollbild aus"],
   viewMode: ["View mode", "Darstellung"],
   normal: ["Solid", "Deckend"],
   xray: ["X-ray", "Röntgen"],
@@ -23,6 +28,7 @@ const UI = {
     "Klicks wählen die vorderste Struktur, auch Muskeln und Sehnen.",
   ],
   layers: ["Layers", "Ebenen"],
+  layersShown: ["{shown} of {total}", "{shown} von {total}"],
   model: ["Model", "Modell"],
   modelFull: ["Full", "Voll"],
   modelLite: ["Lite", "Lite"],

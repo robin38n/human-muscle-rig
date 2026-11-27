@@ -14,16 +14,34 @@ const sizes = arg("size", "1440x900,900x700,640x800").split(",");
 const langs = arg("lang", "en").split(",");
 const themes = arg("theme", "light,dark").split(",");
 
-// The second option of a line of the scene menu (0 the floor, 1 the background), or the first.
+// An item of the rail over the figure by its kind (mode, models, layers, scene, view-menu, reset, use, stretch).
+const rail = (page, kind) => page.locator(`.rail .${kind} > .rail-button`);
+
+// The pointer off the stage and the panel, where it would leave a hover or a label beside the rail.
+const away = (page) => page.mouse.move(0, 0);
+
+// Click an item of the rail, then move the pointer away.
+async function press(page, kind) {
+  await rail(page, kind).click();
+  await away(page);
+}
+
+// A choice of a flyout of the rail (the view mode: 0 solid, 1 X-ray, 2 isolate; the model: 0 full, 1 lite, 2 compare),
+// the flyout closed again by its button.
+async function choose(page, kind, i) {
+  await rail(page, kind).click();
+  await page.locator(`.rail .${kind} .popover > .seg button`).nth(i).click();
+  await press(page, kind);
+}
+const model = (page, i) => choose(page, "models", i);
+
+// The second option of a line of the scene flyout (0 the floor, 1 the background), or the first.
 const sceneOption = (page, line, second) =>
   page
-    .locator(".menu.scene .setting")
+    .locator(".rail .scene .setting")
     .nth(line)
     .locator("button")
     .nth(second ? 1 : 0);
-
-// A button of the model switch (0 full, 1 lite, 2 compare).
-const model = (page, i) => page.locator(".toolbar .models button").nth(i);
 
 // A pose of the Poses tab or a move of the Moves tab by its name, in either language (a library may come first).
 const pose = (page, name) => page.locator(".choice").filter({ hasText: name });
@@ -41,31 +59,39 @@ const SCENES = [
   ],
   ["anatomy-search", async (page) => page.locator(".search input").fill("bi")],
   [
-    "xray-layers",
+    "xray",
     async (page) => {
       await page.locator(".search input").fill("");
-      await page.locator(".toolbar .seg button").nth(1).click();
-      await page.locator(".menu .bar-button").first().click(); // layers
+      await rail(page, "mode").click();
+      await page.locator(".rail .mode .popover > .seg button").nth(1).click(); // its options in the flyout
+      await away(page);
+    },
+  ],
+  [
+    "xray-layers",
+    async (page) => {
+      await rail(page, "layers").click();
       await page.locator(".popover .check").last().uncheck();
+      await away(page);
     },
   ],
   [
     "isolate",
     async (page) => {
       await page.locator(".popover .check").last().check();
-      await page.keyboard.press("Escape");
-      await page.locator(".toolbar .seg button").nth(2).click();
+      await press(page, "layers");
+      await choose(page, "mode", 2);
     },
   ],
   ["isolate-empty", async (page) => page.locator(".tray .link").click()],
   [
     "poses",
     async (page) => {
-      await page.locator(".toolbar .seg button").nth(0).click();
+      await choose(page, "mode", 0);
       await page.locator(".group-head .row-main").nth(22).click();
       await page.locator("#tab-poses").click();
       await pose(page, /Deep lunge|Tiefer Ausfallschritt/).click();
-      await page.locator(".toolbar .reset").click();
+      await press(page, "reset");
     },
   ],
   ["joints", async (page) => page.locator("#tab-joints").click()],
@@ -92,20 +118,20 @@ const SCENES = [
     async (page) => {
       await page.locator("#tab-poses").click();
       await pose(page, /Deep lunge|Tiefer Ausfallschritt/).click();
-      await page.locator(".toolbar .use input").check(); // the muscles the pose uses, and the legend
-      await page.locator(".toolbar .reset").click();
+      await press(page, "use"); // the muscles the pose uses, and the legend
+      await press(page, "reset");
     },
   ],
-  ["in-use-stretched", async (page) => page.locator(".toolbar .stretch input").check()], // both, and both ramps
+  ["in-use-stretched", async (page) => press(page, "stretch")], // both, and both ramps
   ["in-use-no-data", async (page) => pose(page, /^\s*(Front split|Spagat)\s*$/).click()], // says so, the stretch stays
   [
     "moves",
     async (page) => {
-      await page.locator(".toolbar .use input").uncheck();
-      await page.locator(".toolbar .stretch input").uncheck();
+      await press(page, "use");
+      await press(page, "stretch");
       await page.locator("#tab-moves").click();
       await pose(page, /^\s*(Jumping jack|Hampelmann)/).click();
-      await page.locator(".toolbar .reset").click();
+      await press(page, "reset");
       await page.waitForTimeout(400);
     },
   ],
@@ -122,8 +148,9 @@ const SCENES = [
   [
     "scene-horizon",
     async (page) => {
-      await page.locator(".menu.scene .bar-button").click();
+      await rail(page, "scene").click();
       await sceneOption(page, 1, true).click();
+      await away(page);
     },
   ],
   [
@@ -131,6 +158,7 @@ const SCENES = [
     async (page) => {
       await sceneOption(page, 1, false).click();
       await sceneOption(page, 0, false).click();
+      await away(page);
     },
   ],
   [
@@ -145,7 +173,7 @@ const SCENES = [
     async (page) => {
       await page.keyboard.press("Escape");
       await page.locator("#tab-anatomy").click();
-      await model(page, 1).click(); // the lighter model: solid only, no layers
+      await model(page, 1); // the lighter model: solid only, no layers
     },
   ],
   ["lite-search", async (page) => page.locator(".search input").fill("iliac")], // a deep muscle that shows through a patch
@@ -153,8 +181,8 @@ const SCENES = [
     "compare",
     async (page) => {
       await page.locator(".search input").fill("");
-      await model(page, 2).click(); // both, side by side, in one pose and one view
-      await page.locator(".toolbar .reset").click();
+      await model(page, 2); // both, side by side, in one pose and one view
+      await press(page, "reset");
       await page.locator(".group-head .row-main").nth(1).click(); // a whole group, lit in both
     },
   ],
@@ -177,7 +205,7 @@ const SCENES = [
     async (page) => {
       await page.locator("#tab-moves").click();
       await pose(page, /^\s*(Jumping jack|Hampelmann)/).click();
-      await page.locator(".toolbar .reset").click();
+      await press(page, "reset");
       await page.waitForTimeout(400);
       await page.locator(".transport .play").click(); // paused on a frame of the move
     },
@@ -187,23 +215,24 @@ const SCENES = [
     async (page) => {
       await page.locator("#tab-poses").click();
       await pose(page, /Deep lunge|Tiefer Ausfallschritt/).click(); // a pose that stretches muscles
-      await page.locator(".toolbar .stretch input").check(); // blue in both
-      await page.locator(".toolbar .reset").click();
+      await press(page, "stretch"); // blue in both
+      await press(page, "reset");
     },
   ],
   [
     "compare-in-use",
     async (page) => {
       await pose(page, /Deep lunge|Tiefer Ausfallschritt/).click();
-      await page.locator(".toolbar .use input").check(); // the same colours in both halves
+      await press(page, "use"); // the same colours in both halves
     },
   ],
   [
     "compare-horizon",
     async (page) => {
-      await page.locator(".menu.scene .bar-button").click();
+      await rail(page, "scene").click();
       await sceneOption(page, 0, true).click(); // the grid and the horizon, once for each half
       await sceneOption(page, 1, true).click();
+      await away(page);
     },
   ],
   // Wide poses framed for the whole stage in one model, then Compare: the camera backs off, so both figures stay whole.
@@ -215,25 +244,52 @@ const SCENES = [
     name,
     async (page) => {
       await page.keyboard.press("Escape");
-      await model(page, 0).click();
+      await model(page, 0);
       await page.locator("#tab-poses").click();
       await pose(page, label).click();
-      await page.locator(".toolbar .reset").click();
-      await model(page, 2).click(); // no reset after it
+      await press(page, "reset");
+      await model(page, 2); // no reset after it
     },
   ]),
   [
     "compare-close-up", // zoomed to the feet in one model: Compare keeps the detail at the same scale
     async (page) => {
-      await model(page, 0).click();
+      await model(page, 0);
       await pose(page, /^\s*(Standing|Stand)\s*$/).click();
-      await page.locator(".toolbar .reset").click();
+      await press(page, "reset");
       await page.evaluate(() =>
         window.hmr.setState({
           camera: { type: "perspective", position: [0.5, 0.35, 1.6], target: [0, 0.12, 0], fov: 35 },
         }),
       );
-      await model(page, 2).click();
+      await model(page, 2);
+    },
+  ],
+  // The rail folded into its button, then full screen (the browser's, or the window filled), where it starts folded.
+  [
+    "rail-folded",
+    async (page) => {
+      await model(page, 0);
+      await press(page, "reset");
+      await page.locator(".rail .fold").click();
+      await away(page);
+    },
+  ],
+  [
+    "full-screen",
+    async (page) => {
+      await page.locator(".rail .fold").click(); // unfolded again in the window
+      await page.locator(".corner .rail-button").click();
+      await page.waitForFunction(() => document.fullscreenElement || !document.fullscreenEnabled);
+      await away(page);
+    },
+  ],
+  [
+    "full-screen-rail",
+    async (page) => {
+      await page.locator(".rail .fold").click();
+      await rail(page, "view-menu").click();
+      await away(page);
     },
   ],
 ];

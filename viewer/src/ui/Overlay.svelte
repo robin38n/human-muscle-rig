@@ -4,8 +4,8 @@
   import type { Viewer } from "../state.svelte";
   import { handleColor, isPivot } from "./joints";
 
-  // `below`: the lower edge of the bar over the figure
-  let { viewer, below }: { viewer: Viewer; below: number } = $props();
+  // `clear`: the right edge of the rail of tools at the stage's left
+  let { viewer, clear }: { viewer: Viewer; clear: number } = $props();
   let dragging = false;
   // the handle under the pointer, in the pane it is in: the comparison draws every handle twice
   let hover: { id: string; pane: number } | null = $state(null);
@@ -39,8 +39,10 @@
     return x < middle - 4;
   }
 
-  // The name of a model sits at the corner of its pane, below the bar over the figure.
-  const labelTop = (y: number) => (y === 0 ? below + 8 : y + 10);
+  // The name of a model sits at the top left corner of its pane, beside the rail where the pane starts at the stage's
+  // left edge, in line with the rail's first button.
+  const labelLeft = (x: number) => (x === 0 ? clear + 12 : x + 14);
+  const labelTop = (y: number) => (y === 0 ? 26 : y + 10);
 
   function down(e: PointerEvent, id: string, pane: number) {
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
@@ -106,7 +108,7 @@
 </svg>
 {#if split}
   {#each panes as p, i (i)}
-    <span class="pane-label" style="left: {p.x + 14}px; top: {labelTop(p.y)}px" aria-hidden="true">
+    <span class="pane-label" style="left: {labelLeft(p.x)}px; top: {labelTop(p.y)}px" aria-hidden="true">
       {t(viewer.lang, i === 0 ? "modelFull" : "modelLite")}
     </span>
   {/each}

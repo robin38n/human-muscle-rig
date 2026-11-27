@@ -3,6 +3,7 @@
 
 const FOLDS_KEY = "hmr.folds";
 const HINT_KEY = "hmr.keysHint";
+const RAIL_KEY = "hmr.rail";
 
 function stored<T>(key: string, fallback: T): T {
   try {
@@ -46,6 +47,11 @@ export function hintSeen() {
   hint.seen = true;
   store(HINT_KEY, true);
 }
+
+/** Whether the rail of tools over the figure was left unfolded in a normal window; unfolded at the first visit. */
+export const railShown = () => stored<boolean>(RAIL_KEY, true) !== false;
+
+export const rememberRail = (open: boolean) => store(RAIL_KEY, open);
 
 /** A message for the status region that no change of the viewer's state says: copied, a file opened or not. */
 export const said = $state({ text: "", n: 0 });
