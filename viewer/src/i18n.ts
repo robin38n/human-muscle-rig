@@ -173,7 +173,6 @@ const UI = {
   highlighted: ["Highlighted", "Hervorgehoben"],
   clear: ["Clear all", "Alle entfernen"],
   remove: ["Remove", "Entfernen"],
-  showStructures: ["Show structures", "Strukturen zeigen"],
   liteListNote: [
     "The lighter model lists what it shows: its own surface and the deep muscles that show through it.",
     "Das leichtere Modell listet, was es zeigt: seine eigene Oberfläche und die tiefen Muskeln, die hindurchscheinen.",
@@ -397,7 +396,6 @@ const UI = {
 
   // the panel's keys, the help, the status region, the lists' filters (3.8-V8a)
   pageTitle: ["{name} viewer", "{name} – Betrachter"],
-  figure: ["Figure", "Figur"],
   panel: ["Panel", "Bedienfeld"],
   skipToPanel: ["Skip to the panel", "Zum Bedienfeld springen"],
   withKey: ["{label} ({key})", "{label} ({key})"],
@@ -473,10 +471,8 @@ const UI = {
   ],
   sayPose: ["Pose: {name}", "Pose: {name}"],
   sayClip: ["Move: {name}", "Bewegung: {name}"],
-  sayOwn: ["Own pose", "Eigene Pose"],
   sayPlaying: ["Playing", "Läuft"],
   sayPaused: ["Paused", "Angehalten"],
-  sayLoaded: ["{name} loaded", "{name} geladen"],
   sayHighlight: ["{n} highlighted", "{n} hervorgehoben"],
   sayHighlightNone: ["Nothing highlighted", "Nichts hervorgehoben"],
   sayOpened: ["Opened {name}", "{name} geöffnet"],
