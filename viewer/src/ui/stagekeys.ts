@@ -19,13 +19,14 @@ interface KeyLike {
 /**
  * The action of a key pressed while the stage has focus, or null for one that is not the lists' (left to the view's
  * keys and the browser): the arrows step through the list shown, PageUp and PageDown by file, Home and End to its
- * ends, Space plays or pauses, "," and "." step a frame, "?" opens the help.
+ * ends, Space plays or pauses, "," and "." step a frame, "?" opens the help. Without `steps` (the Joints tab is
+ * open) the keys that step do nothing: they would replace the pose being shaped.
  */
-export function stageKey(e: KeyLike): StageAction | null {
+export function stageKey(e: KeyLike, steps = true): StageAction | null {
   if (e.ctrlKey || e.metaKey || e.altKey) return null;
   if (e.key === "?") return { help: true };
   if (e.shiftKey) return null; // Shift and an arrow turn the view
-  const steps: Record<string, Step> = {
+  const to: Record<string, Step> = {
     ArrowLeft: { by: -1 },
     ArrowUp: { by: -1 },
     ArrowRight: { by: 1 },
@@ -35,7 +36,7 @@ export function stageKey(e: KeyLike): StageAction | null {
     Home: { to: "first" },
     End: { to: "last" },
   };
-  if (e.key in steps) return { step: steps[e.key] };
+  if (e.key in to) return steps ? { step: to[e.key] } : null;
   if (e.key === " ") return { play: true };
   if (e.key === "," || e.key === ".") return { frame: e.key === "," ? -1 : 1 };
   return null;

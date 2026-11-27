@@ -17,7 +17,7 @@
   const kind = () => (viewer.tab === "moves" || (viewer.tab !== "poses" && viewer.clip) ? "clips" : "poses");
 
   function stageKeys(e: KeyboardEvent) {
-    const action = stageKey(e);
+    const action = stageKey(e, viewer.tab !== "joints");
     if (!action || e.defaultPrevented || !viewer.uiVisible) return;
     e.preventDefault();
     const lang = viewer.lang;

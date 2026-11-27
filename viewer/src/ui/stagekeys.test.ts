@@ -23,6 +23,14 @@ describe("the keys on the stage", () => {
     expect(stageKey(key("End"))).toEqual({ step: { to: "last" } });
   });
 
+  it("do not step while the Joints tab is open, where a step would replace the pose being shaped", () => {
+    for (const k of ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "PageDown", "PageUp", "Home", "End"]) {
+      expect(stageKey(key(k), false)).toBeNull();
+    }
+    expect(stageKey(key(" "), false)).toEqual({ play: true });
+    expect(stageKey(key("?", { shiftKey: true }), false)).toEqual({ help: true });
+  });
+
   it("drive the player and open the help", () => {
     expect(stageKey(key(" "))).toEqual({ play: true });
     expect(stageKey(key(","))).toEqual({ frame: -1 });

@@ -109,8 +109,8 @@ const UI = {
   stageLabel: ["Figure: {name}", "Figur: {name}"],
   stageRole: ["figure viewer", "Figurenansicht"],
   stageHelp: [
-    "Arrow keys step through the poses or moves of the list, Page Up and Page Down by file, Home and End to its ends; Space plays or pauses, comma and period step a frame, question mark lists every key. Shift and arrow keys orbit, Option or Alt and arrow keys pan, plus and minus zoom, on while held. 1 to 6: front, back, left side, right side, top, bottom. 0 resets the view, F fits the highlighted part. Tab leaves the figure.",
-    "Pfeiltasten wechseln Pose oder Bewegung der Liste, Bild auf und Bild ab je Datei, Pos1 und Ende zu ihren Enden; Leertaste spielt oder hält an, Komma und Punkt gehen ein Bild weiter, Fragezeichen listet alle Tasten. Umschalt und Pfeiltasten kreisen, Wahl- oder Alt-Taste und Pfeiltasten verschieben, Plus und Minus zoomen, gehalten weiter. 1 bis 6: vorn, hinten, linke Seite, rechte Seite, oben, unten. 0 setzt die Ansicht zurück, F passt Hervorgehobenes ein. Tab verlässt die Figur.",
+    "Arrow keys step through the poses or moves of the list, Page Up and Page Down by file, Home and End to its ends, none of them while Joints is open; Space plays or pauses, comma and period step a frame, question mark lists every key. Shift and arrow keys orbit, Option or Alt and arrow keys pan, plus and minus zoom, on while held. 1 to 6: front, back, left side, right side, top, bottom. 0 resets the view, F fits the highlighted part. Tab leaves the figure.",
+    "Pfeiltasten wechseln Pose oder Bewegung der Liste, Bild auf und Bild ab je Datei, Pos1 und Ende zu ihren Enden, alle nicht, solange Gelenke offen ist; Leertaste spielt oder hält an, Komma und Punkt gehen ein Bild weiter, Fragezeichen listet alle Tasten. Umschalt und Pfeiltasten kreisen, Wahl- oder Alt-Taste und Pfeiltasten verschieben, Plus und Minus zoomen, gehalten weiter. 1 bis 6: vorn, hinten, linke Seite, rechte Seite, oben, unten. 0 setzt die Ansicht zurück, F passt Hervorgehobenes ein. Tab verlässt die Figur.",
   ],
   viewFrom: ["View from {side}{height}", "Ansicht von {side}{height}"],
   viewFromAbove: ["View from above", "Ansicht von oben"],
@@ -415,8 +415,8 @@ const UI = {
   helpLists: ["In a list", "In einer Liste"],
   helpStage: ["On the figure", "Auf der Figur"],
   helpStageNote: [
-    "Click the figure or move to it with Tab first.",
-    "Zuerst die Figur anklicken oder mit Tab ansteuern.",
+    "Click the figure or move to it with Tab first. While Joints is open, the keys that change the pose do nothing.",
+    "Zuerst die Figur anklicken oder mit Tab ansteuern. Solange Gelenke offen ist, tun die Tasten, die die Pose wechseln, nichts.",
   ],
   helpView: ["The view", "Die Ansicht"],
   helpEdit: ["Editing", "Bearbeiten"],
