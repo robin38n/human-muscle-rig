@@ -633,6 +633,7 @@ The owner, 2026-11-24: the go for 19; the lighter model's feet with their hints 
 - **Deep muscles in In use (2026-11-25):** a deep muscle with a role keeps showing through the muscles over it by its patches, on both models. The owner, on smoothed patches still showing a working muscle under a resting one: "the current fix should stay". The patches' shape changed, not the rule (§19).
 - **The squat's depth (19):** the example stopped with the hips 19 cm above the knees; the owner, 2026-11-25: "The depth could be a bit deeper, like 5cm closer to the bottom". It stops at 14 cm now, the upper arms turned in so that the shoulder folds less (§17); the thighs level wait for the folds named in 8.
 - **The lighter model's budget (2026-11-25):** its GLB and USDZ may take 2.6 MB. The owner: "raise the light model budget to 2.6 MB" (D5, §13.7). The outline cut needed it (§23).
+- **The package manager (2026-11-27):** pnpm stays. The owner, asked whether npm would ease adoption: "keep pnpm since this change would not bring any benefits". Nothing in the repo needs a feature only pnpm has; its installs are linked across worktrees, and a stranger installs it by hand, as Node 25 and later ship no corepack.
 
 ## 15. Poses and clips as data (2026-11-24)
 
