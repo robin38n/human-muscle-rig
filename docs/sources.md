@@ -2,7 +2,7 @@
 
 Record of what was checked at the primary source on 2026-11-12. This becomes the basis for `NOTICE.md`. Rows marked † were read at the source by a research agent and not re-read by me.
 
-## BodyParts3D (DBCLS) — the model's only third-party data source
+## BodyParts3D (DBCLS) — the model's only third-party geometry
 
 | | |
 |---|---|
@@ -45,9 +45,10 @@ The NBDC terms of service (prepared 2025-10-27) prohibit "acts placing excessive
 
 | Source | Use | Terms |
 |---|---|---|
-| Terminologia Anatomica, 2nd ed. (FIPAT) | Latin names of individual structures | "The individual terms in this terminology are within the public domain." The publication as a whole is CC BY-ND 4.0, so the list is not copied wholesale. [Front matter](https://cdn.dal.ca/content/dam/dalhousie/pdf/library/FIPAT/TA2/FIPAT-TA2-Front-Matter.pdf) |
+| Terminologia Anatomica, 2nd ed. (FIPAT) | Latin names of individual structures | "The individual terms in this terminology are within the public domain." The publication as a whole is CC BY-ND 4.0, so the list is not copied wholesale. Its front matter asks that statements about terms being part of the standard cite: "FIPAT. Terminologia Anatomica. 2nd ed. FIPAT.library.dal.ca. Federative International Programme for Anatomical Terminology, 2019." (README carries it.) [Front matter](https://cdn.dal.ca/content/dam/dalhousie/pdf/library/FIPAT/TA2/FIPAT-TA2-Front-Matter.pdf), read 2026-11-27 |
+| BodyParts3D element IDs and concept names | `catalog/structures.yaml`: for each structure, the element IDs (e.g. `FJ3152`) and concept names (e.g. `right hip bone`) of the parts it is made from | Part of the database, CC BY 4.0, covered by the credit; the file is MIT otherwise |
 | Wikidata † | cross-check of English and Latin names, FMA and TA98 identifiers | CC0 |
-| Foundational Model of Anatomy † | FMA numbers as cross-reference keys only | no clear current licence statement found, so names and definitions are not copied |
+| Foundational Model of Anatomy † | FMA numbers as cross-reference keys only (`fma` in the metadata, taken from BodyParts3D's own tables, `pipeline/metadata.py`) | no clear current licence statement found at the source (a registry lists CC BY 4.0, not read at the source), so names and definitions are not copied |
 
 ## Considered and not used
 
@@ -60,4 +61,8 @@ The NBDC terms of service (prepared 2025-10-27) prohibit "acts placing excessive
 
 ## Tools (not redistributed with the assets)
 
-Blender (GPL) via the `bpy` module, OpenUSD (`usd-core`), three.js and Svelte (MIT, bundled into the viewer build, their notices in its `licenses.md`), glTF-Validator, glTF-Transform. Tool licences do not affect the licence of the generated assets.
+Blender (GPL) via the `bpy` module, OpenUSD (`usd-core`), glTF-Validator, glTF-Transform. Tool licences do not affect the licence of the generated assets.
+
+## The viewer's build
+
+The one thing redistributed that is not the model: three.js, Svelte, clsx and the icons (MIT, ISC, Feather MIT) with their notices in its `licenses.md`; the typeface IBM Plex Sans (SIL OFL 1.1) with `assets/IBM-Plex-Sans-LICENSE.txt`; and meshoptimizer's decoder, which three bundles (MIT, Copyright 2016-2026 Arseny Kapoulkine), with `assets/meshoptimizer-LICENSE.txt` (commit 5dce204).

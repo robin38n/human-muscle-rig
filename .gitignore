@@ -11,3 +11,5 @@ dist/
 .pytest_cache/
 viewer/public/model/
 viewer/public/library/
+.claude/settings.local.json
+.claude/worktrees/
