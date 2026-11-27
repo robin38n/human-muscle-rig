@@ -1,15 +1,5 @@
 import * as THREE from "three";
-import {
-  ABOUT,
-  type DebugState,
-  type Mark,
-  type SetupProps,
-  type UseSource,
-  formatState,
-  nameOf,
-  poseSpec,
-  tidyAngles,
-} from "./debug";
+import { type DebugState, type Mark, type SetupProps, type UseSource, nameOf, poseSpec, tidyAngles } from "./debug";
 import {
   FLOOR,
   type Anchor,
@@ -23,22 +13,8 @@ import {
   toTarget,
   turned,
 } from "./engine/holds";
-import { FPS, type Played, reachOf, reaching } from "./engine/keys";
-import {
-  type Making,
-  keyOf,
-  keyTime,
-  movedKey,
-  passedKey,
-  putBack,
-  timedKey,
-  unused,
-  withClip,
-  withKey,
-  withLoop,
-  withSetup,
-  withoutKey,
-} from "./engine/making";
+import { FPS, type Played, reachOf } from "./engine/keys";
+import type { Making } from "./engine/making";
 import type {
   Clip,
   Hold,
@@ -48,7 +24,6 @@ import type {
   MotionFile,
   Patch,
   Pose,
-  PoseSpec,
   PropSpec,
   Use,
   Variant,
@@ -56,19 +31,7 @@ import type {
   ViewSpec,
 } from "./engine/meta";
 import * as model from "./engine/model";
-import {
-  type Opened,
-  based,
-  formatFile,
-  freeName,
-  legsSpec,
-  open,
-  played,
-  poseOf,
-  resolved,
-  spelled,
-  withPose,
-} from "./engine/motionfile";
+import type { Opened } from "./engine/motionfile";
 import {
   type CameraAction,
   PAN_STEP,
@@ -100,16 +63,18 @@ import { Stretch } from "./engine/stretch";
 import { createView, type View } from "./engine/view";
 import * as look from "./look";
 import { paintedCells, patchPick, surfaceCells, toggleCells } from "./selection";
+import { DebugStates } from "./state/debug";
+import { MotionFiles, type Origin, type Shelf } from "./state/files";
+import { ClipMaker } from "./state/making.svelte";
+import { FILE, LIBRARY } from "./state/names";
+import type { Side } from "./state/side";
+import { History, type Snapshot } from "./state/undo";
+
+export type { Origin, Shelf };
 
 const MODES: Mode[] = ["normal", "xray", "isolate"];
 /** The model of each pane of the comparison: the full one on the left (or on top), the lighter one beside it. */
 const PANES: Variant[] = ["full", "lite"];
-
-// What the key of a pose or clip starts with where it is not an example's (debug.ts `nameOf`).
-const FILE = "file/";
-const LIBRARY = "library/";
-const MAKING = "making/";
-const EXAMPLE = "examples/"; // an example in a state, where its name alone would mean another
 
 export const TABS = ["anatomy", "poses", "moves", "joints", "debug"] as const;
 export type Tab = (typeof TABS)[number];
@@ -158,42 +123,6 @@ function startScrollUse(): ScrollUse {
     return "turn"; // storage blocked
   }
 }
-
-/** A motion file of the library (tools/viewer-assets.mjs), opened like the examples, or why it cannot be shown. */
-export interface Shelf {
-  name: string;
-  opened: Opened | null;
-  problem: string;
-}
-
-/** A group of the lists of poses and clips: the open file, a file of the library or the examples, by key. */
-export interface Origin {
-  id: string; // "file", "library/<file>" or "examples"
-  name: string; // of the file; empty for the examples
-  problem: string; // why the file cannot be shown
-  poses: string[];
-  clips: string[]; // the open file's without the one of the clip being made's name, which saving replaces
-  hung: string[]; // its poses whose limbs hang in the pipeline
-}
-
-// What an edit of the own pose or the clip being made changes, as undo gives it back.
-interface Snapshot {
-  angles: Angles | null;
-  rootTranslation: Vec3;
-  holds: Held[] | null;
-  reach: string[];
-  base: Viewer["base"];
-  setup: string | null;
-  fixed: Held[];
-  legs: Leg[];
-  origin: string | null;
-  making: Making | null;
-  key: number | null;
-  keyPose: { pose: string; angles: Angles } | null;
-  from: string | null;
-}
-
-const EDIT_RUN = 1000; // ms within which edits of one kind (a slider's steps) make one step of undo
 
 export interface PoseRequest {
   clip?: string | null;
@@ -258,20 +187,10 @@ export class Viewer {
   base = $state.raw<{ angles: Angles; rootTranslation: Vec3; holds: Held[] | null; reach: string[] } | null>(null);
   /** The motion file opened on top of the examples: its poses and clips are shown with them. */
   opened = $state.raw<Opened | null>(null);
-  /** The library: motion files shown beside the examples, each under its name. */
-  readonly library: Shelf[];
-  /** The clip being made (engine/making.ts), saved into the open file; the file's clip of its name gives way to it. */
-  making = $state.raw<Making | null>(null);
-  /** The clip being made as `playClip` plays it; null where it has fewer than two keys or cannot be played. */
-  made = $state.raw<(Clip & { frames: Played }) | null>(null);
-  /** Why the clip being made cannot be played (the runtime's message); empty where it can. */
-  madeProblem = $state("");
   /** A clip of the library or the open file whose frames are being placed, and the share done (0 to 1). */
   loading = $state.raw<{ clip: string; done: number } | null>(null);
   /** Poses and clips of the library or the open file that cannot be placed, with the runtime's message, by key. */
   failed = $state.raw<{ poses: Record<string, string>; clips: Record<string, string> }>({ poses: {}, clips: {} });
-  /** The chosen key of the clip being made, by index: "Put back" puts the own pose into it. */
-  key = $state<number | null>(null);
   handle = $state<string | null>(null);
   /** A handle is being moved on the figure. */
   dragging = $state(false);
@@ -313,31 +232,23 @@ export class Viewer {
   #drag: { handle: Handle; plane: THREE.Plane; pane: number } | null = null;
   #shows = false; // the last `screen` held handles or marks
   #skins = new Map<string, Skin>();
-  #examples: MotionFile; // the examples as a motion file: what an opened file builds on
   #exampleReach: { poses: Record<string, string[]>; clips: Record<string, { time: number; reach: string[] }[]> };
   #shipped: Partial<Record<Variant, Map<string, THREE.AnimationClip>>>; // each figure's clips from its GLB
   #fixed: Held[] = []; // the own pose's holds with the feet of the legs that reach pinned (Holds.pinned)
   #legs: Leg[] = [];
   #origin: string | null = null; // the pose of the opened file the own pose was taken over from
-  #from: string | null = null; // the clip the clip being made was started from, by key
   #fileClips: Partial<Record<Variant, Map<string, THREE.AnimationClip>>> = {}; // the open file's clips on each figure
-  // what the library adds to the examples, by key; a setup by its name, the first file's where two share one
-  #shelved: {
-    poses: Record<string, Pose>; // each placed when first read
-    clips: Record<string, Clip & { frames: Played }>; // the frames of each placed when it is first played
-    setups: Record<string, PropSpec[]>;
-  } = { poses: {}, clips: {}, setups: {} };
   #loader: AbortController | null = null; // the placing of a clip's frames under way
   #pending: { clip: string; then: () => void; done: Promise<void> } | null = null; // what follows it
   #shelvedClips: Partial<Record<Variant, Map<string, THREE.AnimationClip>>> = {}; // the library's clips on each figure
   #madeClips: Partial<Record<Variant, THREE.AnimationClip>> = {}; // the clip being made on each figure
-  #keyPose: { pose: string; angles: Angles } | null = null; // the own pose as a key's pose was taken over
   #pick: ReturnType<typeof setTimeout> | undefined; // a pose stepped to that waits for the stepping to pause
   #seen = new Set<string>(); // poses of the library or the open file placed once, which show at once from then on
-  #past: Snapshot[] = []; // the own pose and the clip being made before each edit, the last last (undo)
-  #future: Snapshot[] = []; // and after each edit undone (redo)
-  #lastEdit = { kind: null as string | null, at: 0 }; // a run of one kind of edit is one step (a slider dragged)
   #loadedSetups: Map<string, THREE.Group>; // the examples' equipment, from its GLBs
+  #history: History; // undo (state/undo.ts)
+  #motion: MotionFiles; // the library and the open file (state/files.ts)
+  #maker: ClipMaker; // the clip being made (state/making.svelte.ts)
+  #debug: DebugStates; // the debug state (state/debug.ts)
 
   /**
    * Load metadata and both models from `base`; ?glb=<file name> in the page URL picks another GLB from there for the
@@ -439,10 +350,13 @@ export class Viewer {
     this.stretch = new Stretch(this.meta, this.rig);
     this.placer = new Holds(this.meta, this.rig, parts.surface ?? ((anchor) => this.#skin(anchor)));
     this.handles = handles(this.rig);
-    this.#examples = parts.motion ?? {};
-    this.#exampleReach = reachOfExamples(this.rig, this.#examples);
+    const side = this.#side(parts.motion ?? {});
+    this.#exampleReach = reachOfExamples(this.rig, side.examples);
     this.#shipped = Object.fromEntries(Object.entries(parts.figures).map(([v, f]) => [v, new Map(f.clips)]));
-    this.library = (parts.library ?? []).map(({ name, text }) => this.#shelve(name, text));
+    this.#history = new History({ snapshot: () => this.#snapshot(), restore: (s) => this.#restore(s) });
+    this.#motion = new MotionFiles(this, side, parts.library ?? []);
+    this.#maker = new ClipMaker(this, side);
+    this.#debug = new DebugStates(this, side);
     this.#setClips();
     this.#surfaceOf = surfaceCells(this.meta);
     this.#structureOf = new Map(this.meta.structures.map((s) => [s.cell, s.id]));
@@ -484,53 +398,46 @@ export class Viewer {
     return this.compare ? PANES : [this.variant];
   }
 
-  /** The poses by key (debug.ts): the metadata's, the library's and the open file's. */
+  // the motion files and the clip being made: state/files.ts and state/making.svelte.ts
+
+  get library(): Shelf[] {
+    return this.#motion.library;
+  }
+
   get poses(): Record<string, Pose> {
-    const opened = this.opened; // read here, so that what reads the poses follows the open file
-    return opened || this.library.length
-      ? layered(this.meta.poses, this.#shelved.poses, opened ? prefixed(FILE, opened.poses) : undefined)
-      : this.meta.poses;
+    return this.#motion.poses;
   }
 
-  /** The clips by key: the one being made, the open file's, the library's and the metadata's. */
   get clips(): Record<string, Clip> {
-    const made = this.made ? { [MAKING + this.made.name]: this.made } : {};
-    const mine = Object.fromEntries((this.opened?.clips ?? []).map((c) => [FILE + c.name, c]));
-    return { ...made, ...mine, ...this.#shelved.clips, ...Object.fromEntries(this.meta.clips.map((c) => [c.name, c])) };
+    return this.#motion.clips;
   }
 
-  /** The key of the clip being made. */
-  get madeKey(): string | null {
-    return this.making && MAKING + this.making.name;
-  }
-
-  /** The lists of poses and clips: the open file's, each library file's and the examples, each by key. */
   get origins(): Origin[] {
-    const listed = (id: string, name: string, problem: string, file: Opened | null, at: string): Origin => ({
-      id,
-      name,
-      problem,
-      poses: Object.keys(file?.poses ?? {}).map((pose) => at + pose),
-      clips: (file?.clips ?? []).map((clip) => at + clip.name),
-      hung: Object.keys(file?.hung ?? {}).map((pose) => at + pose),
-    });
-    const opened = this.opened && listed("file", this.opened.name, "", this.opened, FILE);
-    const made = this.madeKey && FILE + this.making!.name;
-    return [
-      ...(opened ? [{ ...opened, clips: opened.clips.filter((clip) => clip !== made) }] : []),
-      ...this.library.map((s) => listed(LIBRARY + s.name, s.name, s.problem, s.opened, `${LIBRARY}${s.name}/`)),
-      {
-        ...listed("examples", "", "", null, ""),
-        poses: Object.keys(this.meta.poses),
-        clips: this.meta.clips.map((c) => c.name),
-      },
-    ];
+    return this.#motion.origins;
   }
 
-  /** The setups a clip can be put on: the examples', the library's and the open file's. */
   get setupNames(): string[] {
-    const names = [this.meta.setups, this.#shelved.setups, this.opened?.setups ?? {}].flatMap(Object.keys);
-    return [...new Set(names)];
+    return this.#motion.setupNames;
+  }
+
+  get making(): Making | null {
+    return this.#maker.making;
+  }
+
+  get made(): (Clip & { frames: Played }) | null {
+    return this.#maker.made;
+  }
+
+  get madeProblem(): string {
+    return this.#maker.madeProblem;
+  }
+
+  get key(): number | null {
+    return this.#maker.key;
+  }
+
+  get madeKey(): string | null {
+    return this.#maker.madeKey;
   }
 
   /** Posing by hand belongs to the Joints tab: the handles show while it is open. */
@@ -802,7 +709,7 @@ export class Viewer {
     this.#drop();
     this.playing = false;
     if (!this.#placeable(pose)) return;
-    if (this.editing && this.angles) this.#record(); // the own pose it takes the place of comes back with undo
+    if (this.editing && this.angles) this.#history.record(); // the own pose it takes the place of comes back with undo
     this.#seen.add(pose);
     this.#applyPose(null, 0, pose);
   }
@@ -856,8 +763,8 @@ export class Viewer {
    */
   setPose({ clip = null, time = 0, pose = null }: PoseRequest): Promise<void> {
     this.playing = false;
-    const key = clip && this.#keyOf("clip", clip);
-    return this.#whenPlaced(key, () => this.#applyPose(key, time ?? 0, pose && this.#keyOf("pose", pose)));
+    const key = clip && this.#motion.keyOf("clip", clip);
+    return this.#whenPlaced(key, () => this.#applyPose(key, time ?? 0, pose && this.#motion.keyOf("pose", pose)));
   }
 
   // ---- posing by hand
@@ -875,7 +782,7 @@ export class Viewer {
   /** Back to the pose the editing started from, with its holds. */
   resetPose() {
     if (!this.base) return;
-    this.#record();
+    this.#history.record();
     this.holds = this.base.holds;
     this.reach = this.base.reach;
     this.#applyCustom(this.base.angles, this.base.rootTranslation);
@@ -884,7 +791,7 @@ export class Viewer {
 
   /** Give up the holds and set the figure down on the floor. */
   letGo() {
-    this.#record();
+    this.#history.record();
     this.holds = null;
     this.reach = [];
     this.#keepHolds();
@@ -901,7 +808,7 @@ export class Viewer {
     const anchor = this.placer.anchors.get(name);
     if (!anchor) throw new Error(`no anchor ${name}`);
     if (on !== null && !this.holdChoices(name).includes(on)) throw new Error(`${name} cannot be held on ${on}`);
-    this.#record();
+    this.#history.record();
     const was = this.holds ?? [];
     const now = on === null ? null : { anchor, target: this.#target(anchor, on) };
     const held = was.some((h) => h.anchor === anchor)
@@ -917,7 +824,7 @@ export class Viewer {
   /** Bend the limb of `joint` (a thigh or an upper arm) to its held foot or hand, or leave it as it is. */
   setReach(joint: string, on: boolean) {
     if (!this.angles || (on && !this.canReach(joint))) return;
-    this.#record();
+    this.#history.record();
     this.reach = on ? [...new Set([...this.reach, joint])] : this.reach.filter((t) => t !== joint);
     this.#keepHolds();
     this.#edit(this.angles);
@@ -969,7 +876,7 @@ export class Viewer {
   }
 
   setAngle(joint: string, dof: string, value: number) {
-    this.#record(`angle ${joint} ${dof}`);
+    this.#history.record(`angle ${joint} ${dof}`);
     const next = copyAngles(this.angles ?? {});
     (next[joint] ??= {})[dof] = value;
     this.#edit(next);
@@ -980,14 +887,14 @@ export class Viewer {
   }
 
   setGrip(handle: Handle, value: number) {
-    this.#record(`grip ${handle.id}`);
+    this.#history.record(`grip ${handle.id}`);
     this.#edit(setGrip(this.rig, this.angles ?? {}, handle.grip, value));
   }
 
   /** Rotations back to what they were when the editing started. */
   resetAngles(rotations: DofRef[]) {
     if (!this.angles || !this.base) return;
-    this.#record();
+    this.#history.record();
     this.#edit(restore(this.angles, this.base.angles, rotations));
     this.ground();
   }
@@ -998,7 +905,7 @@ export class Viewer {
    */
   moveHandle(handle: Handle, from: Place, axis: Axis, value: number) {
     if (!this.angles || this.holds) return;
-    this.#record(`move ${handle.id} ${axis}`);
+    this.#history.record(`move ${handle.id} ${axis}`);
     this.#applyCustom(
       moveAxis(this.rig, this.angles, this.rootTranslation, handle, from, axis, value),
       this.rootTranslation,
@@ -1008,7 +915,7 @@ export class Viewer {
   /** One axis of a handle's place back to where it was when the editing started. */
   resetPlace(handle: Handle, axis: Axis) {
     if (!this.angles || !this.base || this.holds) return;
-    this.#record();
+    this.#history.record();
     this.#applyCustom(
       moveBack(this.rig, this.angles, this.rootTranslation, handle, axis, this.base),
       this.rootTranslation,
@@ -1030,7 +937,7 @@ export class Viewer {
     if (!handle || !this.angles) return;
     this.handle = id;
     if (!handle.drag.length) return; // this one only opens its rotations
-    this.#record();
+    this.#history.record();
     const world = this.rig.world(this.rig.solve(this.angles), this.rootTranslation);
     const point = handlePoint(this.rig, world, handle);
     const normal = this.#view.state.camera.getWorldDirection(new THREE.Vector3());
@@ -1075,41 +982,17 @@ export class Viewer {
     return poseSpec(name, this.angles ?? this.#currentAngles(), kept || undefined);
   }
 
-  // ---- undo
+  // ---- undo (state/undo.ts)
 
-  /**
-   * Undo the last edit of the own pose or the clip being made: the own pose as it was (with its holds and limbs that
-   * reach), the clip being made and its chosen key. A run of one kind of edit (a slider dragged, its steps by key) is
-   * one step. False where there is nothing to undo.
-   */
   undo(): boolean {
-    const was = this.#past.pop();
-    if (!was) return false;
-    this.#future.push(this.#snapshot());
-    this.#restore(was);
-    return true;
+    return this.#history.undo();
   }
 
-  /** Redo the last edit undone; false where there is none. */
   redo(): boolean {
-    const next = this.#future.pop();
-    if (!next) return false;
-    this.#past.push(this.#snapshot());
-    this.#restore(next);
-    return true;
+    return this.#history.redo();
   }
 
-  // Keep what an edit is about to change, for undo; an edit of the kind and soon after the last one is the same step.
-  #record(kind: string | null = null) {
-    const now = performance.now();
-    const same = kind !== null && kind === this.#lastEdit.kind && now - this.#lastEdit.at < EDIT_RUN;
-    this.#lastEdit = { kind, at: now };
-    if (same) return;
-    this.#past.push(this.#snapshot());
-    if (this.#past.length > 200) this.#past.shift();
-    this.#future = [];
-  }
-
+  // What an edit is about to change: the own pose, and the clip being made as the clip maker keeps it.
   #snapshot(): Snapshot {
     return {
       angles: this.angles,
@@ -1121,18 +1004,13 @@ export class Viewer {
       fixed: this.#fixed,
       legs: this.#legs,
       origin: this.#origin,
-      making: this.making,
-      key: this.key,
-      keyPose: this.#keyPose,
-      from: this.#from,
+      ...this.#maker.snapshot(),
     };
   }
 
   // Back to a snapshot: the clip being made, then the own pose where there was one (what was shown otherwise stays).
   #restore(s: Snapshot) {
-    this.#lastEdit = { kind: null, at: 0 };
-    [this.key, this.#keyPose, this.#from] = [s.key, s.keyPose, s.from];
-    if (s.making !== this.making) this.#remake(s.making, !s.angles);
+    this.#maker.restore(s, !s.angles);
     if (!s.angles) return;
     this.#drop();
     this.holds = s.holds;
@@ -1144,290 +1022,84 @@ export class Viewer {
     this.base = s.base;
   }
 
-  // ---- motion files
+  // ---- motion files (state/files.ts)
 
-  /**
-   * Open a motion file (JSON in the public form) on top of the examples, in place of the one open before: its poses
-   * and clips are shown with them, a name in it replacing the example's. Throws, and changes nothing, where the file
-   * or what it asks for cannot be shown.
-   */
   openFile(text: string, name: string) {
-    this.#open(open(this.rig, this.placer, this.meta, this.#examples, parsed(text), name));
+    this.#motion.openFile(text, name);
   }
 
-  /** Close the opened file: the examples it replaced come back. */
   closeFile() {
-    this.#origin = null;
-    this.#open(null);
+    this.#motion.closeFile();
   }
 
-  /**
-   * The opened file with the clip being made and its poses in it, else with the own pose, in the public form: in the
-   * place of the file's pose it was taken over from, else as `my_pose` (`my_pose_2`, …). The file stays open with
-   * them, so that saving again replaces them. Without either, the file as it is. A clip being made that cannot be
-   * played is not saved (`savable`).
-   */
   saveFile(): { name: string; text: string } {
-    const file = this.opened?.file ?? null;
-    let saved: MotionFile = file ?? {};
-    if (this.making) {
-      if (!this.made) throw new Error(`clip ${this.making.name} cannot be played, so it is not saved`);
-      saved = withClip(file, this.making);
-    } else if (this.angles) {
-      const name = this.#origin ?? freeName(file);
-      const hold = this.holds && this.placer.describe(this.holds);
-      saved = withPose(file, name, { angles: this.angles, setup: this.setup, hold, reach: this.reach }, this.#props());
-      this.#origin = name;
-    }
-    const fresh = this.making ? `${this.making.name}.motion.json` : "my-poses.json";
-    const out = { name: this.opened?.name ?? fresh, text: formatFile(this.#withShelfSetups(saved)) };
-    this.openFile(out.text, out.name);
-    return out;
+    return this.#motion.saveFile();
   }
 
-  /** Whether "Save file" writes something: the clip being made where it can be played, else an own pose or a file. */
   get savable(): boolean {
-    return this.making ? this.made !== null : this.angles !== null || this.opened !== null;
+    return this.#motion.savable;
   }
 
-  // ---- clips made in the viewer
+  // ---- clips made in the viewer (state/making.svelte.ts)
 
-  /**
-   * Start making a clip: a new one (`my_clip`, `my_clip_2`, …) without keys, or a clip of the open file, the library
-   * or the examples by key, with its keys, shown on as made where it was shown. The one made before is dropped.
-   */
   makeClip(from: string | null = null) {
-    const at = from === null ? null : this.#fileOf(from);
-    const example = from === null || from.includes("/") ? undefined : this.#examples.clips?.[from];
-    const spec = from === null ? { keys: [] } : at ? at.file.file.clips?.[at.name] : example;
-    if (!spec) throw new Error(`no clip ${from} in the file, the library or the examples`);
-    const names = new Set(Object.values(this.clips).map((c) => c.name));
-    const taken = (name: string) => names.has(name) || !!this.opened?.file.clips?.[name];
-    // a clip of the library takes its poses along: the file it is saved into does not have them
-    const poses =
-      at && at.file !== this.opened
-        ? this.#takenAlong(
-            at.file.file,
-            spec.keys.map((k) => k.pose),
-          )
-        : {};
-    const shown = from !== null && this.clip === from;
-    this.#record();
-    [this.key, this.#keyPose, this.#from] = [null, null, from];
-    this.#remake({ name: from === null ? unused(taken, "my_clip") : nameOf(from), clip: spec, poses });
-    if (shown && this.made) this.#applyPose(this.madeKey, Math.min(this.time, this.made.duration));
+    this.#maker.makeClip(from);
   }
 
-  /**
-   * Stop making the clip: what was not saved is gone; where it was shown, the open file's clip of its name is, else
-   * the clip it was started from.
-   */
   endClip() {
-    if (this.making) this.#record(); // what was not saved comes back with undo
-    [this.key, this.#keyPose] = [null, null];
-    this.#remake(null);
+    this.#maker.endClip();
   }
 
-  /**
-   * The clip being made under another name: lowercase letters, digits and _, from a letter on; not that of another
-   * clip of the open file, which saving would replace.
-   */
   renameClip(name: string) {
-    if (!this.making || !/^[a-z][a-z0-9_]*$/.test(name)) return;
-    if (name !== this.making.name && this.opened?.file.clips?.[name]) return;
-    this.#record();
-    this.#remake({ ...this.making, name });
+    this.#maker.renameClip(name);
   }
 
-  /**
-   * Add the own pose, or else what is shown taken over as one, to the clip being made as a key at `time` (to 0.01 s;
-   * a key at that time is replaced), with the hold it keeps (pins included) and its legs that reach. Its pose is made
-   * for the clip and named after it (`<clip>_1`, …); one taken over from a key and not changed keeps that key's.
-   * The first key puts the clip on the equipment on stage.
-   */
   addKey(time: number) {
-    const m = this.making;
-    if (!m || !Number.isFinite(time)) return;
-    this.#record();
-    if (!this.angles) this.#takeOver();
-    const kept = this.#keyPose;
-    const same = kept && this.angles === kept.angles && this.#poseSpecs(m)[kept.pose] ? kept.pose : null;
-    const name = same ?? this.#poseName(m);
-    const key = keyOf(keyTime(time), name, this.#savedHold(), this.reach, this.#props());
-    let next = withKey(m, key, same ? undefined : { name, spec: this.#posed() });
-    if (!m.clip.keys.length) next = withSetup(next, this.setup);
-    this.#keyPose = { pose: name, angles: this.angles! };
-    this.key = next.clip.keys.indexOf(key);
-    this.#remake(next);
+    this.#maker.addKey(time);
   }
 
-  /** Remove key `k` of the clip being made, and the pose made for it where no other key names it. */
   removeKey(k: number) {
-    const m = this.making;
-    if (!m?.clip.keys[k]) return;
-    this.#record();
-    this.#keepKey(m, withoutKey(m, k));
+    this.#maker.removeKey(k);
   }
 
-  /** Move key `k` one place earlier (-1) or later (1): it changes places with its neighbour, the times stay. */
   moveKey(k: number, by: -1 | 1) {
-    const m = this.making;
-    if (!m?.clip.keys[k] || !m.clip.keys[k + by]) return;
-    this.#record();
-    this.key = this.key === k ? k + by : this.key === k + by ? k : this.key;
-    this.#remake(movedKey(m, k, by));
+    this.#maker.moveKey(k, by);
   }
 
-  /** Key `k` at another time (to 0.01 s), in its place in time; refused where another key is at that time. */
   setKeyTime(k: number, time: number) {
-    const m = this.making;
-    const moved = m?.clip.keys[k] && Number.isFinite(time) ? timedKey(m, k, time) : null;
-    if (!m || !moved) return;
-    this.#record();
-    this.#keepKey(m, moved.making, this.key === k ? moved.index : undefined);
+    this.#maker.setKeyTime(k, time);
   }
 
-  /** Key `k` passed: the motion flows through it instead of stopping (not the first or last key). */
   setKeyPass(k: number, on: boolean) {
-    const m = this.making;
-    if (!m?.clip.keys[k]) return;
-    this.#record();
-    this.#remake(passedKey(m, k, on));
+    this.#maker.setKeyPass(k, on);
   }
 
-  /**
-   * Go to key `k` of the clip being made: its pose as the own pose, as written, kept by the key's hold and legs that
-   * reach where the clip has them at its time (pins and the feet of the legs where they are in its frame). Where the
-   * clip cannot be played, the pose stands on the floor.
-   */
   goToKey(k: number) {
-    if (this.angles && this.making?.clip.keys[k]) this.#record(); // the own pose it takes the place of
-    this.#goToKey(k);
+    this.#maker.goToKey(k);
   }
 
-  #goToKey(k: number) {
-    const m = this.making;
-    const key = m?.clip.keys[k];
-    if (!m || !key) return;
-    const poses = this.#poseSpecs(m);
-    let angles: Angles;
-    try {
-      angles = spelled(this.rig, this.meta, based(poses, key.pose), `pose ${key.pose}`);
-    } catch {
-      return; // the problem line names it
-    }
-    this.key = k;
-    this.playing = false;
-    this.#showSetup(m.clip.setup && this.#setups.has(m.clip.setup) ? m.clip.setup : null);
-    const made = this.made;
-    if (made) {
-      const f = Math.min(Math.round(key.time * FPS), made.frames.times.length - 1);
-      const now = <T extends { time: number }>(list: T[]) => list.filter((h) => h.time <= key.time + 1e-6).at(-1);
-      const [q, root] = [made.frames.rotations[f], made.frames.rootTranslation[f]];
-      this.#keep(angles, now(made.frames.holds)?.hold ?? null, now(made.frames.reach)?.reach ?? [], q, root);
-    } else {
-      this.#keep(angles, null, [], null, [0, 0, 0]);
-    }
-    this.#origin = null;
-    this.base = { angles: this.angles!, rootTranslation: this.rootTranslation, holds: this.holds, reach: this.reach };
-    this.#showUse({ kind: "clip", name: this.madeKey! });
-    this.#keyPose = { pose: key.pose, angles: this.angles! };
-  }
-
-  /**
-   * Put the own pose into the chosen key, with the hold it keeps and its legs that reach; its time and pass stay. The
-   * key's pose is changed where it is the clip's own (made for it, or the file's and named by no other clip), for
-   * every key that names it; else the key gets a pose made for it.
-   */
   putBack() {
-    const m = this.making;
-    const k = this.key;
-    if (!m || k === null || !m.clip.keys[k] || !this.angles) return;
-    this.#record();
-    const was = m.clip.keys[k].pose;
-    const name = this.#madeFor(m, was) ? was : this.#poseName(m);
-    const key = keyOf(0, name, this.#savedHold(), this.reach, this.#props());
-    this.#keyPose = { pose: name, angles: this.angles };
-    this.#remake(putBack(m, k, name, this.#posed(), key));
+    this.#maker.putBack();
   }
 
-  /** The limbs that reach at key `k` of the clip being made (thigh and upper arm joints), as the clip has them there. */
   keyReach(k: number): string[] {
-    const key = this.making?.clip.keys[k];
-    if (!key) return [];
-    if (!this.made) return reachOf(key.reach, this.rig);
-    return this.#at(this.made.frames.reach, key.time)?.reach ?? [];
+    return this.#maker.keyReach(k);
   }
 
-  /** Whether the limb of `joint` can reach at key `k`: the clip holds its place there (one anchor of a hand, heel and ball). */
   canKeyReach(k: number, joint: string): boolean {
-    const key = this.making?.clip.keys[k];
-    if (!key || !this.made) return false;
-    try {
-      reaching(this.rig, this.meta, [joint], this.#at(this.made.frames.holds, key.time)?.hold, "");
-      return true;
-    } catch {
-      return false;
-    }
+    return this.#maker.canKeyReach(k, joint);
   }
 
-  /**
-   * Key `k` with the limb of `joint` reaching or not, as its own `reach` (it applies from the key on: the next key
-   * keeps what it had where it would otherwise take the change). The own pose follows where the key is chosen.
-   */
   setKeyReach(k: number, joint: string, on: boolean) {
-    const m = this.making;
-    if (!m?.clip.keys[k] || (on && !this.canKeyReach(k, joint))) return;
-    const was = this.keyReach(k);
-    const now = (on ? [...new Set([...was, joint])] : was.filter((j) => j !== joint)).sort(
-      (a, b) => this.rig.index.get(a)! - this.rig.index.get(b)!,
-    );
-    if (now.join() === was.join()) return;
-    this.#record();
-    const keys = m.clip.keys.map((key, i) => {
-      if (i === k) return { ...key, reach: legsSpec(now) };
-      const after = i === k + 1 && key.reach === undefined ? this.keyReach(i) : null;
-      return after && after.join() !== now.join() ? { ...key, reach: legsSpec(after) } : key;
-    });
-    this.#remake({ ...m, clip: { ...m.clip, keys } });
-    if (this.key === k) this.#goToKey(k);
+    this.#maker.setKeyReach(k, joint, on);
   }
 
-  // The last of a timeline (`holds`, `reach`) that has begun by `time`.
-  #at<T extends { time: number }>(list: T[], time: number): T | undefined {
-    return list.filter((h) => h.time <= time + 1e-6).at(-1);
-  }
-
-  /** Whether the clip being made loops; its frames stay as they are. */
   setClipLoop(on: boolean) {
-    if (!this.making) return;
-    this.#record();
-    this.making = withLoop(this.making, on);
-    if (this.made) this.made = { ...this.made, loop: on };
+    this.#maker.setClipLoop(on);
   }
 
-  /**
-   * The clip being made, and the poses made for it, on the equipment of a setup or none (null). An own pose goes
-   * with it and lets go of what it held on props that are gone.
-   */
   setClipSetup(setup: string | null) {
-    const m = this.making;
-    if (!m) return;
-    if (setup !== null && !this.#setups.has(setup)) throw new Error(`unknown setup ${setup}`);
-    this.#record();
-    if (this.angles) {
-      this.#showSetup(setup);
-      const props = new Set(this.#props().map((p) => p.id));
-      const kept = (this.holds ?? []).filter(({ target: { prop } }) => !prop || prop === "floor" || props.has(prop));
-      if (kept.length !== (this.holds ?? []).length) {
-        this.holds = kept.length ? kept : null;
-        this.reach = this.reach.filter((thigh) => this.canReach(thigh));
-        this.#keepHolds();
-        if (this.holds) this.#edit(this.angles);
-        else this.ground();
-      }
-    }
-    this.#remake(withSetup(m, setup));
+    this.#maker.setClipSetup(setup);
   }
 
   // ---- the figure under the pointer
@@ -1476,109 +1148,18 @@ export class Viewer {
     this.#view.state.dirty = true;
   }
 
-  // ---- debug state
+  // ---- debug state (state/debug.ts)
 
   state(): DebugState {
-    const ids = this.meta.structures.filter((s) => this.highlight.has(s.cell)).map((s) => s.id);
-    return {
-      about: ABOUT,
-      model: { name: this.meta.name, version: this.meta.version, file: this.file },
-      variant: this.variant,
-      compare: this.compare,
-      viewport: [this.canvas.clientWidth, this.canvas.clientHeight],
-      camera: this.#view.camera(),
-      view: this.#view.shotView(),
-      mode: this.mode,
-      opacity: this.opacity,
-      theme: look.resolveTheme(this.theme),
-      scene: { ...this.scene },
-      layers: { ...this.layers },
-      highlight: ids,
-      stretched: this.stretchShown,
-      use: this.useShown,
-      roles: this.roles,
-      pose: this.pose && this.#refOf("pose", this.pose),
-      clip: this.clip ? { name: this.#refOf("clip", this.clip), time: this.time } : null,
-      setup: this.setup,
-      ...(this.angles && this.holds?.length && { hold: this.placer.describe(this.holds) }),
-      ...(this.angles && this.reach.length && { reach: this.reach }),
-      ...(this.angles && {
-        useFrom: this.useFrom && { ...this.useFrom, name: this.#refOf(this.useFrom.kind, this.useFrom.name) },
-      }),
-      angles: tidyAngles(this.angles ?? this.#currentAngles()),
-      rootTranslation: this.angles ? this.rootTranslation : model.currentPose(this.#figure).rootTranslation,
-      marks: this.marks,
-      ...(this.opened && { file: { name: this.opened.name, motion: this.opened.file } }),
-      ...(this.making && { making: { ...this.making, key: this.key } }),
-    };
+    return this.#debug.state();
   }
 
   stateText(): string {
-    return formatState(this.state());
+    return this.#debug.stateText();
   }
 
-  /**
-   * Rebuild a state copied from the debug tab; missing parts stay as they are. Resolves once shown: a clip of the
-   * library or the open file first has its frames placed.
-   */
   setState(s: Partial<DebugState>): Promise<void> {
-    [this.#past, this.#future] = [[], []]; // a view rebuilt starts a history of its own
-    const file = s.file;
-    if (
-      file &&
-      (file.name !== this.opened?.name || JSON.stringify(file.motion) !== JSON.stringify(this.opened?.file))
-    ) {
-      this.openFile(JSON.stringify(file.motion), file.name); // first: the pose or clip shown may be the file's
-    }
-    if (s.making !== undefined) {
-      // before the clip or own pose shown, which may be the one being made
-      const { key = null, ...making } = s.making ?? {};
-      [this.key, this.#keyPose, this.#from] = [key, null, null];
-      this.#remake(s.making ? (making as Making) : null, false);
-    }
-    if (s.compare && this.hasLite)
-      this.#show("full", true, !!s.camera); // the camera it records is set below
-    else if (s.variant && this.#figures[s.variant]) this.setVariant(s.variant);
-    else if (s.compare === false && this.compare) this.setCompare(false);
-    if (s.layers) this.setLayers(s.layers);
-    if (s.mode && this.modes.includes(s.mode)) this.setMode(s.mode, s.opacity ?? this.opacity);
-    if (s.highlight) {
-      const cellOf = new Map(this.meta.structures.map((x) => [x.id, x.cell]));
-      this.setHighlight(s.highlight.map((id) => cellOf.get(id)).filter((c) => c !== undefined));
-    }
-    if (s.roles) this.setRoles(s.roles);
-    if (s.stretched !== undefined) this.stretchShown = s.stretched;
-    if (s.use !== undefined) this.useShown = s.use;
-    const clip = s.clip ? this.#keyOf("clip", s.clip.name) : null; // once the file and the clip being made are there
-    return this.#whenPlaced(clip, () => this.#setRest(s, clip));
-  }
-
-  // The part of a state from the pose or clip shown on, once a clip's frames are placed.
-  #setRest(s: Partial<DebugState>, clip: string | null) {
-    if (s.clip || s.pose) this.playing = false;
-    if (s.clip) this.#applyPose(clip, s.clip.time);
-    else if (s.pose) this.#applyPose(null, 0, this.#keyOf("pose", s.pose));
-    else if (s.angles) {
-      // the pose or clip the own pose was taken over from
-      this.useFrom = s.useFrom ? { ...s.useFrom, name: this.#keyOf(s.useFrom.kind, s.useFrom.name) } : null;
-      const held = s.hold ? (this.placer.targets(s.hold).filter((h) => h.target !== "pin") as Held[]) : [];
-      this.holds = held.length ? held : null;
-      this.reach = this.holds ? (s.reach ?? []) : [];
-      this.#origin = null;
-      this.#applyCustom(s.angles, s.rootTranslation ?? [0, 0, 0]);
-      this.#keepHolds();
-      this.base = { angles: s.angles, rootTranslation: this.rootTranslation, holds: this.holds, reach: this.reach };
-      if (s.setup !== undefined) this.#showSetup(s.setup); // an own pose keeps the equipment it was made on
-    }
-    if (s.camera) this.#view.setCamera(s.camera);
-    const { theme, ...scene } = look.stateLook(s); // shown, not remembered
-    if (theme) this.theme = theme;
-    Object.assign(this.scene, scene);
-    this.#applyLook();
-    if (s.marks) this.marks = s.marks;
-    this.#restretch();
-    this.#repaint();
-    this.#view.state.dirty = true;
+    return this.#debug.setState(s);
   }
 
   // ---- checks
@@ -1611,46 +1192,43 @@ export class Viewer {
 
   // ---- internals
 
-  // The clip being made set to `next` and played anew (`made`, or why not: `madeProblem`), on both figures; shown
-  // anew where it was shown (with `reshow`).
-  #remake(next: Making | null, reshow = true) {
-    const shown = this.clip !== null && this.clip === this.madeKey;
-    const was = this.making?.name;
-    this.making = next;
-    this.made = null;
-    this.madeProblem = "";
-    if (next && next.clip.keys.length >= 2) {
-      try {
-        const poses = this.#poseSpecs(next);
-        const setups = { ...this.#shelfSetups, ...this.#examples.setups, ...this.opened?.file.setups };
-        const named = resolved(
-          this.rig,
-          this.meta,
-          poses,
-          setups,
-          next.clip.keys.map((key) => key.pose),
-        );
-        const motion: MotionFile = { poses: named, clips: { [next.name]: next.clip }, setups };
-        this.made = played(this.rig, this.placer, this.meta, motion, next.name);
-      } catch (problem) {
-        this.madeProblem = (problem as Error).message;
-      }
-    }
-    this.#setClips();
-    if (!reshow || !shown) return;
-    // the clip made, else the open file's of its name, else the one it was started from
-    const clips = this.clips;
-    const key = [this.madeKey, FILE + was, this.#from].find((k) => k !== null && k in clips);
-    if (key) void this.#whenPlaced(key, () => this.#applyPose(key, Math.min(this.time, clips[key].duration)));
-    else this.closeClip();
-  }
-
-  // `next` for the clip being made, the chosen key followed to its place (`index`, else the same key), or none.
-  #keepKey(m: Making, next: Making, index?: number) {
-    const chosen = this.key === null ? undefined : m.clip.keys[this.key];
-    const at = index ?? (chosen ? next.clip.keys.indexOf(chosen) : -1);
-    this.key = at >= 0 ? at : null;
-    this.#remake(next);
+  // The figure's side as the parts in state/ call it (state/side.ts).
+  #side(examples: MotionFile): Side {
+    return {
+      examples,
+      view: this.#view,
+      record: (kind) => this.#history.record(kind),
+      clearHistory: () => this.#history.clear(),
+      origin: () => this.#origin,
+      setOrigin: (name) => (this.#origin = name),
+      takeOver: () => this.#takeOver(),
+      applyCustom: (angles, rootTranslation) => this.#applyCustom(angles, rootTranslation),
+      keep: (...args) => this.#keep(...args),
+      keepHolds: () => this.#keepHolds(),
+      putOn: (setup) => this.#putOn(setup),
+      applyPose: (...args) => this.#applyPose(...args),
+      whenPlaced: (key, then) => this.#whenPlaced(key, then),
+      showSetup: (name) => this.#showSetup(name),
+      hasSetup: (name) => this.#setups.has(name),
+      showUse: (from) => this.#showUse(from),
+      setClips: () => this.#setClips(),
+      open: (opened) => this.#open(opened),
+      addSetup: (name, props) => this.#addSetup(name, props),
+      show: (...args) => this.#show(...args),
+      hasModel: (variant) => !!this.#figures[variant],
+      currentAngles: () => this.#currentAngles(),
+      currentPose: () => model.currentPose(this.#figure),
+      applyLook: () => this.#applyLook(),
+      restretch: () => this.#restretch(),
+      repaint: () => this.#repaint(),
+      fileOf: (key) => this.#motion.fileOf(key),
+      keyOf: (kind, ref) => this.#motion.keyOf(kind, ref),
+      refOf: (kind, key) => this.#motion.refOf(kind, key),
+      takenAlong: (file, names) => this.#motion.takenAlong(file, names),
+      shelfSetups: () => this.#motion.shelfSetups,
+      props: () => this.#props(),
+      rebuildMaking: (making, key) => this.#maker.rebuild(making, key),
+    };
   }
 
   // Each figure's clips by key: its GLB's, the library's and the open file's placed so far, and the clip being made.
@@ -1691,44 +1269,6 @@ export class Viewer {
       anchor,
       target: target === "pin" ? toTarget("point", this.placer.at(anchor, world)) : target,
     }));
-  }
-
-  // The poses a key of the clip being made may name: the examples', the open file's and those made for it.
-  #poseSpecs(m: Making): Record<string, PoseSpec> {
-    return { ...this.#examples.poses, ...this.opened?.file.poses, ...m.poses };
-  }
-
-  // The own pose's hold as the debug state keeps it, null without.
-  #savedHold() {
-    return this.holds && this.placer.describe(this.holds);
-  }
-
-  // The own pose as a pose made for a clip: its angles on its setup; its hold and legs that reach go on the key.
-  #posed(): PoseSpec {
-    return poseOf({ angles: this.angles!, setup: this.setup, hold: null, reach: [] }, []);
-  }
-
-  // A name for a pose made for the clip: `<clip>_1`, … that no pose of the examples, the file or the clip has.
-  #poseName(m: Making): string {
-    const taken = (name: string) =>
-      !!(
-        m.poses[name] ??
-        this.opened?.file.poses?.[name] ??
-        this.#examples.poses?.[name] ??
-        this.meta.poses[name] ??
-        (this.library.some((s) => !!s.opened && name in s.opened.poses) || undefined)
-      );
-    return unused(taken, m.name, true);
-  }
-
-  // Whether a pose of the clip being made is its own to change: made for it, or the file's, no example's and named by
-  // no other clip of the file.
-  #madeFor(m: Making, pose: string): boolean {
-    if (m.poses[pose]) return true;
-    const file = this.opened?.file;
-    if (!file?.poses?.[pose] || this.#examples.poses?.[pose] || this.meta.poses[pose]) return false;
-    const clips = Object.entries(file.clips ?? {}).filter(([name]) => name !== m.name);
-    return !clips.some(([, clip]) => clip.keys.some((key) => key.pose === pose));
   }
 
   // The pose goes to every figure drawn: in the comparison both.
@@ -1789,7 +1329,7 @@ export class Viewer {
 
   // The clip of a key, where it is the open file's or the library's and not yet placed.
   #unplaced(key: string): { file: Opened; clip: Clip & { frames: Played } } | null {
-    const at = this.#fileOf(key);
+    const at = this.#motion.fileOf(key);
     const clip = at?.file.clips.find((c) => c.name === at.name);
     return at && clip && !at.file.loaded(at.name) ? { file: at.file, clip } : null;
   }
@@ -1822,32 +1362,6 @@ export class Viewer {
       this.failed = { ...this.failed, poses: { ...this.failed.poses, [pose]: (problem as Error).message } };
       return false;
     }
-  }
-
-  // The file a key's pose or clip comes from, the open one or one of the library, and its name there; null for an
-  // example or the clip being made.
-  #fileOf(key: string): { file: Opened; name: string } | null {
-    if (key.startsWith(FILE)) return this.opened && { file: this.opened, name: key.slice(FILE.length) };
-    if (!key.startsWith(LIBRARY)) return null;
-    const cut = key.lastIndexOf("/");
-    const file = this.library.find((s) => s.name === key.slice(LIBRARY.length, cut))?.opened;
-    return file ? { file, name: key.slice(cut + 1) } : null;
-  }
-
-  // The key of a pose or clip as a state or `hmr.setPose` names it: a key, `examples/<name>`, or a name alone as
-  // before keys, the clip being made's, else the open file's, the example's or the first library file's. One that
-  // names none is given back, for the caller to refuse.
-  #keyOf(kind: "pose" | "clip", ref: string): string {
-    if (ref.startsWith(EXAMPLE)) return ref.slice(EXAMPLE.length);
-    if (ref.includes("/")) return ref;
-    const known: Record<string, unknown> = kind === "pose" ? this.poses : this.clips;
-    const shelves = this.library.map((s) => `${LIBRARY}${s.name}/${ref}`);
-    return [...(kind === "clip" ? [MAKING + ref] : []), FILE + ref, ref, ...shelves].find((key) => key in known) ?? ref;
-  }
-
-  // A key as a state writes it: an example as `examples/<name>` where its name alone would mean another.
-  #refOf(kind: "pose" | "clip", key: string): string {
-    return key.includes("/") || this.#keyOf(kind, key) === key ? key : EXAMPLE + key;
   }
 
   // A clip at a time, else a pose, else the rest pose, each by key.
@@ -1912,6 +1426,22 @@ export class Viewer {
     this.#legs = this.placer.legs(this.reach, this.#fixed, world);
   }
 
+  // The own pose on the equipment of `setup`, or none, letting go of what it held on props that are gone (a clip being
+  // made put on other equipment); nothing without an own pose.
+  #putOn(setup: string | null) {
+    if (!this.angles) return;
+    this.#showSetup(setup);
+    const props = new Set(this.#props().map((p) => p.id));
+    const kept = (this.holds ?? []).filter(({ target: { prop } }) => !prop || prop === "floor" || props.has(prop));
+    if (kept.length !== (this.holds ?? []).length) {
+      this.holds = kept.length ? kept : null;
+      this.reach = this.reach.filter((thigh) => this.canReach(thigh));
+      this.#keepHolds();
+      if (this.holds) this.#edit(this.angles);
+      else this.ground();
+    }
+  }
+
   // A target of `setHold` for an anchor, from where the figure is now.
   #target(anchor: Anchor, on: string): Target {
     const world = this.rig.world(this.rig.solve(this.angles!), this.rootTranslation);
@@ -1939,12 +1469,9 @@ export class Viewer {
     return toTarget("plane", at.addScaledVector(normal, prop.size![i] / 2), normal, prop.id);
   }
 
-  // The props of the setup on stage: the opened file's, else the examples'.
+  // The props of the setup on stage (state/files.ts).
   #props(): PropSpec[] {
-    if (!this.setup) return [];
-    return (
-      this.opened?.setups[this.setup] ?? this.meta.setups[this.setup]?.props ?? this.#shelved.setups[this.setup] ?? []
-    );
+    return this.#motion.props();
   }
 
   // A drag tries many poses: a placer that scans only the surface lying within 3 cm of its plane now.
@@ -2009,66 +1536,24 @@ export class Viewer {
   // The legs of the pose or clip frame shown that bend to their held feet.
   #reachNow(): string[] {
     if (this.clip) {
-      const at = this.#fileOf(this.clip);
+      const at = this.#motion.fileOf(this.clip);
       const mine = this.clip === this.madeKey ? this.made : at?.file.clips.find((c) => c.name === at.name);
       const timeline = mine ? mine.frames.reach : (this.#exampleReach.clips[this.clip] ?? []);
       return timeline.filter((r) => r.time <= this.time + 1e-6).at(-1)?.reach ?? [];
     }
     if (!this.pose) return [];
-    const at = this.#fileOf(this.pose);
+    const at = this.#motion.fileOf(this.pose);
     return (at ? at.file.reach[at.name] : this.#exampleReach.poses[this.pose]) ?? [];
   }
 
-  // A file of the library opened on top of the examples, or why it cannot be shown. Its poses and clips join the
-  // examples under their keys (on the figures once placed), its setups the stage where no example or file before it
-  // has one of their names.
-  #shelve(name: string, text: string): Shelf {
-    let opened: Opened;
-    try {
-      opened = open(this.rig, this.placer, this.meta, this.#examples, parsed(text), name);
-    } catch (problem) {
-      return { name, opened: null, problem: (problem as Error).message };
-    }
-    const s = this.#shelved;
-    const at = `${LIBRARY}${name}/`;
-    for (const pose of Object.keys(opened.poses)) {
-      Object.defineProperty(s.poses, at + pose, { enumerable: true, get: () => opened.poses[pose] }); // placed when read
-    }
-    for (const clip of opened.clips) s.clips[at + clip.name] = clip; // its frames placed when first played
-    const stage = this.#figure.scene.parent;
-    for (const [setup, props] of Object.entries(opened.setups)) {
-      if (this.#loadedSetups.has(setup)) continue;
-      s.setups[setup] = props;
-      const group = model.propsOf(setup, props);
-      stage?.add(group);
-      this.#loadedSetups.set(setup, group);
-      this.#setups.set(setup, group);
-    }
-    return { name, opened, problem: "" };
-  }
-
-  // The library's setups as a motion file writes them.
-  get #shelfSetups(): Record<string, { props: PropSpec[] }> {
-    return Object.fromEntries(Object.entries(this.#shelved.setups).map(([name, props]) => [name, { props }]));
-  }
-
-  // The poses `names` of a file of the library, as a clip made from one of its clips takes them along: `base`
-  // filled in, every joint by its own name. Those it does not have are the examples'.
-  #takenAlong(file: MotionFile, names: string[]): Record<string, PoseSpec> {
-    const own = names.filter((name) => file.poses?.[name]); // the file's, where it names an example's too
-    const setups = { ...this.#shelfSetups, ...this.#examples.setups, ...file.setups };
-    return resolved(this.rig, this.meta, { ...this.#examples.poses, ...file.poses }, setups, own);
-  }
-
-  // `file` with the library's setups its poses and clips stand on, which a file saved would otherwise only name.
-  #withShelfSetups(file: MotionFile): MotionFile {
-    const named = [...Object.values(file.poses ?? {}), ...Object.values(file.clips ?? {})].map((e) => e.setup);
-    const missing = [...new Set(named)].filter(
-      (s): s is string => !!s && !file.setups?.[s] && !this.#examples.setups?.[s] && !!this.#shelved.setups[s],
-    );
-    if (!missing.length) return file;
-    const added = Object.fromEntries(missing.map((s) => [s, { props: this.#shelved.setups[s] }]));
-    return { ...file, setups: { ...file.setups, ...added } };
+  // A setup of a library file on stage, where no example or file before it has its name; false where one has.
+  #addSetup(name: string, props: PropSpec[]): boolean {
+    if (this.#loadedSetups.has(name)) return false;
+    const group = model.propsOf(name, props);
+    this.#figure.scene.parent?.add(group);
+    this.#loadedSetups.set(name, group);
+    this.#setups.set(name, group);
+    return true;
   }
 
   // A file opened, or none: its clips go on the figures, its setups on stage, the clip being made is played on top
@@ -2098,7 +1583,7 @@ export class Viewer {
       this.#setups.set(name, group);
     }
     this.opened = opened;
-    this.#remake(this.making, false);
+    this.#maker.replay();
     this.#reshow();
   }
 
@@ -2231,15 +1716,6 @@ export class Viewer {
   }
 }
 
-// A motion file's text as JSON, or what keeps it from being read.
-function parsed(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch (problem) {
-    throw new Error(`not JSON: ${(problem as Error).message}`);
-  }
-}
-
 // The legs of the examples that reach: by pose, and by clip as a timeline (a key's own, else its pose's, else the
 // one before), as `playClip` reads them.
 function reachOfExamples(rig: Rig, motion: MotionFile) {
@@ -2259,43 +1735,4 @@ function reachOfExamples(rig: Rig, motion: MotionFile) {
     }),
   );
   return { poses, clips };
-}
-
-// A record under keys with `prefix` before each name, reading only what is asked for.
-function prefixed<T>(prefix: string, record: Record<string, T>): Record<string, T> {
-  const name = (key: string | symbol) =>
-    typeof key === "string" && key.startsWith(prefix) && Object.hasOwn(record, key.slice(prefix.length))
-      ? key.slice(prefix.length)
-      : null;
-  return new Proxy({} as Record<string, T>, {
-    get: (_, key) => {
-      const n = name(key);
-      return n === null ? undefined : record[n];
-    },
-    has: (_, key) => name(key) !== null,
-    ownKeys: () => Object.keys(record).map((n) => prefix + n),
-    getOwnPropertyDescriptor: (_, key) => {
-      const n = name(key);
-      return n === null ? undefined : { enumerable: true, configurable: true, get: () => record[n] };
-    },
-  });
-}
-
-// Records read as one, a later one's name in place of an earlier one's, reading only what is asked for: the poses of
-// the library and the open file are placed when first read.
-function layered<T>(...records: (Record<string, T> | undefined)[]): Record<string, T> {
-  const holder = (name: string | symbol) => {
-    if (typeof name !== "string") return undefined;
-    for (let i = records.length - 1; i >= 0; i--) if (records[i] && Object.hasOwn(records[i]!, name)) return records[i];
-    return undefined;
-  };
-  return new Proxy({} as Record<string, T>, {
-    get: (_, name) => holder(name)?.[name as string],
-    has: (_, name) => holder(name) !== undefined,
-    ownKeys: () => [...new Set(records.flatMap((r) => (r ? Object.keys(r) : [])))],
-    getOwnPropertyDescriptor: (_, name) => {
-      const r = holder(name);
-      return r && { enumerable: true, configurable: true, get: () => r[name as string] };
-    },
-  });
 }
