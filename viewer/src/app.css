@@ -756,6 +756,7 @@ html.bare #view {
   color: var(--ink-2);
   font-size: 12px;
   line-height: 1.45;
+  text-wrap: pretty;
 }
 @container (max-height: 439px) {
   .rail .tools {

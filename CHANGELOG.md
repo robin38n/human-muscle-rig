@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Changed: the viewer's tools in a rail beside the figure, and full screen (2026-11-27)
+- The tools over the figure left the top edge for a narrow rail at the stage's left: one button per group (view mode, model, layers, scene, View, Reset view, In use, Stretched), each showing its state, its name beside it when pointed at or focused, and a small panel beside the rail for the groups with choices. Tab reaches it as one stop; Up and Down move along it.
+- The rail folds into one button and unfolds again; the viewer remembers which. It no longer hides by itself when the pointer rests.
+- A button in the stage's bottom right corner shows the viewer full screen, without the panel and the browser's bars, and leaves it again (Escape too); the rail starts folded there. Where the browser offers no full screen, the stage fills the window instead (`viewer/DESIGN.md`, Layout).
+
 ### Changed: the viewer's bar comes and goes, its credit moves to the panel, held keys keep turning (2026-11-27)
 - The bar over the figure shows when the pointer moves over the stage and goes a few seconds after it rests, so the figure has the whole height; it stays while pointed at, while one of its menus is open and while keyboard focus is in it, and Escape takes it away. Tab still reaches it.
 - The licence and copyright line left the stage's foot, which now ends with the player: one short line at the panel's foot opens the credit in full with its links and the model's notice.

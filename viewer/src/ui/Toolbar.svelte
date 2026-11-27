@@ -67,12 +67,20 @@
     sized.observe(rail);
     return { destroy: () => sized.disconnect() };
   }
+
+  // folded with focus in it (the window's choice back as full screen ends): focus goes to the fold button
+  let fold: HTMLButtonElement | undefined = $state();
+  let tools: HTMLElement | undefined = $state();
+  $effect(() => {
+    if (!open && tools?.contains(document.activeElement)) fold?.focus();
+  });
 </script>
 
 <div class="rail float" bind:clientWidth={width} use:edges>
   <div class="rail-item">
     <button
       class="rail-button fold"
+      bind:this={fold}
       aria-label={t(lang, "tools")}
       aria-expanded={open}
       aria-controls="rail-tools"
@@ -93,6 +101,7 @@
     aria-orientation="vertical"
     aria-label={t(lang, "tools")}
     hidden={!open}
+    bind:this={tools}
     use:roving
   >
     <!-- what is drawn: the view mode with its options, the model, the layers, the scene -->
