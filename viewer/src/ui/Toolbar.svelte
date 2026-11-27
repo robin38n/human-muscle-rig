@@ -31,7 +31,7 @@
     width = $bindable(0),
   }: { viewer: Viewer; open: boolean; onfold: () => void; width?: number } = $props();
   const MODES: Mode[] = ["normal", "xray", "isolate"];
-  const MODE_ICONS = { normal: Circle, xray: Contrast, isolate: Focus };
+  const MODE_ICONS = { normal: Circle, xray: Contrast, isolate: Focus }; // a disc, a half disc, a focus
   const lang = $derived(viewer.lang);
   // what the lighter model lacks: view modes and layers, in the comparison as well
   const lite = $derived(viewer.solidOnly);
@@ -112,11 +112,8 @@
       label="{t(lang, 'viewMode')}: {t(lang, viewer.mode)}"
     >
       {#snippet icon()}
-        {#if viewer.mode === "normal"}
-          <Circle size={14} strokeWidth={1.75} fill="currentColor" />
-        {:else}
-          <ModeIcon size={16} strokeWidth={1.75} />
-        {/if}
+        {@const solid = viewer.mode === "normal"}
+        <ModeIcon size={solid ? 14 : 16} strokeWidth={1.75} fill={solid ? "currentColor" : "none"} />
       {/snippet}
       <div class="seg">
         {#each MODES as mode (mode)}
