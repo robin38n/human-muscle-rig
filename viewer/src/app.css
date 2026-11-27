@@ -597,6 +597,10 @@ html.bare #view {
 .rail-button[aria-disabled="true"]:hover {
   background: none;
 }
+/* the two that can both be on keep apart */
+.rail-item.use + .rail-item.stretch {
+  margin-top: 2px;
+}
 /* how many layers of all are shown, where some are hidden */
 .rail-button .tally {
   position: absolute;
@@ -894,6 +898,19 @@ html.bare #view {
   min-height: 24px;
   padding: 0 8px;
   font-size: 12px;
+}
+/* the loop in a frame like the speeds' beside it: as high, and as high a chip when on */
+.transport .icon-btn[aria-pressed] {
+  border: 2px solid var(--fill);
+  border-radius: 8px;
+}
+.transport .icon-btn[aria-pressed="false"] {
+  background: var(--fill);
+  color: var(--ink-2);
+}
+.transport .icon-btn[aria-pressed="false"]:hover {
+  background: var(--fill-hover);
+  color: var(--ink);
 }
 /* clear of the corner where the player would reach it, and of the rail where it reaches the foot */
 @container (max-width: 827px) {
