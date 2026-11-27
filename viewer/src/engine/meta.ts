@@ -281,8 +281,8 @@ export interface Meta {
   name: string;
   version: string;
   attribution: string;
-  /** `motion`: the examples as a motion file; `ports`: reference data for ports of the pose rules. */
-  files: { glb: string; glbMeshopt: string; motion?: string; ports?: string };
+  /** `motion`: the examples as a motion file; `ports`: reference data for ports of the pose rules; `notice`: the credit. */
+  files: { glb: string; glbMeshopt: string; motion?: string; ports?: string; notice?: string };
   palette: Palette;
   layers: Layer[];
   variants?: { lite?: LiteVariant };

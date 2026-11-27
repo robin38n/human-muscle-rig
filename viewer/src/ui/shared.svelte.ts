@@ -36,6 +36,9 @@ export const filters = $state({ poses: "", clips: "" });
 /** The keyboard help dialog. */
 export const help = $state({ open: false });
 
+/** The dialog with the model's credit and licence, opened from the panel's foot. */
+export const about = $state({ open: false });
+
 /** The first-visit hint that names the keys: whether it was closed (or the help opened) once. */
 export const hint = $state({ seen: stored(HINT_KEY, false) });
 

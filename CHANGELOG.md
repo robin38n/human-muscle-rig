@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Changed: the viewer's bar comes and goes, its credit moves to the panel, held keys keep turning (2026-11-27)
+- The bar over the figure shows when the pointer moves over the stage and goes a few seconds after it rests, so the figure has the whole height; it stays while pointed at, while one of its menus is open and while keyboard focus is in it, and Escape takes it away. Tab still reaches it.
+- The licence and copyright line left the stage's foot, which now ends with the player: one short line at the panel's foot opens the credit in full with its links and the model's notice.
+- Holding Shift or Option with an arrow, + or −, or an arrow or zoom button of the View menu keeps the view moving at a steady speed until let go; a tap still steps once.
+- The View menu closes when focus leaves it, as the other menus do; with a filter, a file's row counts the poses or moves it keeps (`viewer/DESIGN.md`, Layout, "Camera").
+
 ### Added: the viewer's camera by keys, trackpad and a View menu (2026-11-27)
 - With the figure focused (a click or Tab), Shift + arrows orbit, Option/Alt + arrows pan, + and − zoom, 1 to 6 show the six views, 0 resets and F fits the highlighted part; a two-finger scroll orbits (Shift pans, a pinch or Ctrl/Cmd + wheel zooms towards the pointer, a mouse wheel zooms), which "Two-finger scroll: Turn | Zoom" in the new View menu changes; the menu has every step and view as a button. A zoom stays between 0.25 and 12 m. Screen readers get the figure as one named control and hear changes of view (`viewer/DESIGN.md`, "Camera").
 ### Added: the viewer by keyboard and for assistive technology (2026-11-27)

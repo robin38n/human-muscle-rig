@@ -13,7 +13,7 @@
   import JointsTab from "./JointsTab.svelte";
   import MovesTab from "./MovesTab.svelte";
   import PosesTab from "./PosesTab.svelte";
-  import { help } from "./shared.svelte";
+  import { about, help } from "./shared.svelte";
   import ThemeSwitch from "./ThemeSwitch.svelte";
 
   let { viewer }: { viewer: Viewer } = $props();
@@ -91,4 +91,8 @@
       </div>
     {/if}
   </div>
+  <!-- the model's credit, short; the dialog it opens has it in full (ui/About.svelte) -->
+  <footer class="panel-foot">
+    <button class="link" aria-haspopup="dialog" onclick={() => (about.open = true)}>{t(lang, "creditShort")}</button>
+  </footer>
 </aside>

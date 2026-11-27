@@ -91,7 +91,7 @@ export function keyRows(mac: boolean): { title: Key; note?: Key; rows: KeyRow[] 
         { keys: ["?"], label: "keyHelp" },
       ],
     },
-    { title: "helpView", rows: viewRows(mac) },
+    { title: "helpView", note: "helpViewNote", rows: viewRows(mac) },
     {
       title: "helpEdit",
       rows: [

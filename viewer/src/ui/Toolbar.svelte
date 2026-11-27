@@ -14,8 +14,14 @@
   import SceneMenu from "./SceneMenu.svelte";
   import ViewMenu from "./ViewMenu.svelte";
 
-  // `height`: how tall the bar is, which the model names in the comparison sit below
-  let { viewer, height = $bindable(0) }: { viewer: Viewer; height?: number } = $props();
+  // `height`: how tall the bar is, which the model names in the comparison sit below; `idle`: out of sight while the
+  // pointer rests (Stage.svelte); `node`: its element
+  let {
+    viewer,
+    height = $bindable(0),
+    idle = false,
+    node = $bindable(),
+  }: { viewer: Viewer; height?: number; idle?: boolean; node?: HTMLElement } = $props();
   const MODES: Mode[] = ["normal", "xray", "isolate"];
   const lang = $derived(viewer.lang);
   // what the lighter model lacks: view modes and layers, in the comparison as well
@@ -42,7 +48,7 @@
   let open = $state(false);
 </script>
 
-<div class="toolbar" bind:clientHeight={height}>
+<div class="toolbar" class:idle bind:this={node} bind:clientHeight={height}>
   <!-- the view mode, and under it what belongs to the chosen one -->
   <div class="mode">
     <div class="seg float" role="group" aria-label={t(lang, "viewMode")}>

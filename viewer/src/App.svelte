@@ -1,6 +1,7 @@
 <script lang="ts">
   import { clipName, poseName, t } from "./i18n";
   import type { Viewer } from "./state.svelte";
+  import About from "./ui/About.svelte";
   import KeysHelp from "./ui/KeysHelp.svelte";
   import { type Step, listed, stepTo } from "./ui/lists";
   import Panel from "./ui/Panel.svelte";
@@ -8,7 +9,7 @@
   import { onMac, stageKey } from "./ui/stagekeys";
   import Status from "./ui/Status.svelte";
 
-  // The panel, the status region, the keyboard help, and the keys on the stage that step through the lists and drive
+  // The panel, the status region, the keyboard help and the credit, and the keys on the stage that step through the lists and drive
   // the player. The stage's view keys are the view's (3.8-V8b); each handler leaves the other's keys alone.
   let { viewer }: { viewer: Viewer } = $props();
 
@@ -64,4 +65,5 @@
   <Panel {viewer} />
   <Status {viewer} />
   <KeysHelp {viewer} />
+  <About {viewer} />
 {/if}

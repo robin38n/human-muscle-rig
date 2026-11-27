@@ -73,10 +73,10 @@
     {#if query.trim()}
       {#if found.groups.length}
         <div class="found" role="group" aria-labelledby="found-groups">
-          <h3 class="found-head" id="found-groups">
+          <div class="found-head" id="found-groups" aria-hidden="true">
             {t(lang, "foundGroups")}
             <span class="count num">{found.groups.length}</span>
-          </h3>
+          </div>
           {#each found.groups as view (view.group.id)}
             <GroupItem {viewer} {view} level={1} />
           {/each}
@@ -84,10 +84,10 @@
       {/if}
       {#if found.rows.length}
         <div class="found" role="group" aria-labelledby="found-rows">
-          <h3 class="found-head" id="found-rows">
+          <div class="found-head" id="found-rows" aria-hidden="true">
             {t(lang, "foundStructures")}
             <span class="count num">{found.rows.length}</span>
-          </h3>
+          </div>
           {#each found.rows as row (row.key)}
             <StructureRow {viewer} {row} group={owners.get(row.first.id)} level={1} />
           {/each}

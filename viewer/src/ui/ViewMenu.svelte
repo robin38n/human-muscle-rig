@@ -8,20 +8,29 @@
   import Plus from "@lucide/svelte/icons/plus";
   import Rotate3d from "@lucide/svelte/icons/rotate-3d";
   import { untrack } from "svelte";
-  import { CAMERA_KEYS, type CameraKey, type ScrollUse, ariaKeys, keyText } from "../engine/navigate";
+  import type { Action } from "svelte/action";
+  import { Hold } from "../engine/hold";
+  import {
+    CAMERA_KEYS,
+    type CameraAction,
+    type CameraKey,
+    type ScrollUse,
+    ariaKeys,
+    keyText,
+  } from "../engine/navigate";
   import { type Key, clipName, poseName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
+  import { disclosure } from "./disclosure";
   import { inside } from "./inside";
 
-  // The camera without dragging or gestures: orbit, pan and zoom by steps, the six views, fit and reset, each naming
-  // its key on the stage, and what a two-finger scroll does. A disclosure like Layers and Scene, not a menu: it holds
-  // a setting too. It also keeps the stage's name, its help and its live region current (index.html, by the canvas).
+  // The camera without dragging or gestures: orbit, pan and zoom by steps (held, they move on), the six views, fit and
+  // reset, each naming its key on the stage, and what a two-finger scroll does. A disclosure like Layers and Scene, not
+  // a menu: it holds a setting too. It also keeps the stage's name, its help and its live region current (index.html,
+  // by the canvas).
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   let open = $state(false);
-  let menu: HTMLElement | undefined = $state();
-  let button: HTMLButtonElement | undefined = $state();
 
   const row = (id: string) => CAMERA_KEYS.find((k) => k.id === id)!;
   const keysOf = (k: CameraKey) => k.keys.map((c) => keyText(c, mac)).join(" ");
@@ -45,15 +54,47 @@
     { use: "zoom", label: "scrollZoom" },
   ];
 
-  function outside(e: PointerEvent) {
-    if (open && !menu?.contains(e.target as Node)) open = false;
-  }
-  // Escape closes it, and focus that was in it goes back to its button
-  function key(e: KeyboardEvent) {
-    if (e.key !== "Escape" || !open) return;
-    open = false;
-    if (menu?.contains(document.activeElement)) button?.focus();
-  }
+  // A button of orbit, pan or zoom: a click or a press of Enter or Space steps once, held it moves on (engine/hold.ts)
+  // until let go, the pointer leaves, focus leaves or the window loses it. The click that ends a press steps no more;
+  // a click alone (assistive technology) steps once.
+  const hold = new Hold((action) => viewer.navigate(action));
+  const holdable: Action<HTMLButtonElement, CameraAction> = (node, initial) => {
+    let action = initial;
+    let pressed = false;
+    const press = () => ((pressed = true), hold.press(action));
+    const letGo = () => {
+      hold.release();
+      setTimeout(() => (pressed = false)); // after the click that ends the press
+    };
+    const down = (e: PointerEvent) => e.button === 0 && press();
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      if (!e.repeat) press();
+    };
+    const keyUp = (e: KeyboardEvent) => (e.key === "Enter" || e.key === " ") && letGo();
+    const click = () => (pressed ? undefined : viewer.navigate(action));
+    const on: [string, EventListener][] = [
+      ["pointerdown", down as EventListener],
+      ["pointerup", letGo],
+      ["pointercancel", letGo],
+      ["pointerleave", letGo],
+      ["keydown", key as EventListener],
+      ["keyup", keyUp as EventListener],
+      ["blur", letGo],
+      ["click", click],
+    ];
+    for (const [type, run] of on) node.addEventListener(type, run);
+    window.addEventListener("blur", letGo);
+    return {
+      update: (next) => (action = next),
+      destroy() {
+        hold.release();
+        for (const [type, run] of on) node.removeEventListener(type, run);
+        window.removeEventListener("blur", letGo);
+      },
+    };
+  };
 
   // the stage's name says what it shows
   const shown = $derived(
@@ -88,11 +129,8 @@
   });
 </script>
 
-<svelte:window onpointerdown={outside} onkeydown={key} />
-
-<div class="menu view-menu" bind:this={menu}>
+<div class="menu view-menu" use:disclosure={() => (open = false)}>
   <button
-    bind:this={button}
     class="bar-button float"
     title={t(lang, "viewMenuNote")}
     aria-label={t(lang, "viewMenu")}
@@ -115,7 +153,7 @@
               aria-label={t(lang, k.label)}
               title="{t(lang, k.label)} ({keysOf(k)})"
               aria-keyshortcuts={ariaKeys(k.keys)}
-              onclick={() => viewer.navigate(k.action)}
+              use:holdable={k.action}
             >
               <arrow.icon size={14} strokeWidth={2} />
             </button>
@@ -131,7 +169,7 @@
             aria-label={t(lang, k.label)}
             title="{t(lang, k.label)} ({keysOf(k)})"
             aria-keyshortcuts={ariaKeys(k.keys)}
-            onclick={() => viewer.navigate(k.action)}
+            use:holdable={k.action}
           >
             <zoom.icon size={14} strokeWidth={2} />
           </button>

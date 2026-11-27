@@ -103,8 +103,8 @@ const UI = {
   stageLabel: ["Figure: {name}", "Figur: {name}"],
   stageRole: ["figure viewer", "Figurenansicht"],
   stageHelp: [
-    "Arrow keys step through the poses or moves of the list, Page Up and Page Down by file, Home and End to its ends; Space plays or pauses, comma and period step a frame, question mark lists every key. Shift and arrow keys orbit, Option or Alt and arrow keys pan, plus and minus zoom. 1 to 6: front, back, left side, right side, top, bottom. 0 resets the view, F fits the highlighted part. Tab leaves the figure.",
-    "Pfeiltasten wechseln Pose oder Bewegung der Liste, Bild auf und Bild ab je Datei, Pos1 und Ende zu ihren Enden; Leertaste spielt oder hält an, Komma und Punkt gehen ein Bild weiter, Fragezeichen listet alle Tasten. Umschalt und Pfeiltasten kreisen, Wahl- oder Alt-Taste und Pfeiltasten verschieben, Plus und Minus zoomen. 1 bis 6: vorn, hinten, linke Seite, rechte Seite, oben, unten. 0 setzt die Ansicht zurück, F passt Hervorgehobenes ein. Tab verlässt die Figur.",
+    "Arrow keys step through the poses or moves of the list, Page Up and Page Down by file, Home and End to its ends; Space plays or pauses, comma and period step a frame, question mark lists every key. Shift and arrow keys orbit, Option or Alt and arrow keys pan, plus and minus zoom, on while held. 1 to 6: front, back, left side, right side, top, bottom. 0 resets the view, F fits the highlighted part. Tab leaves the figure.",
+    "Pfeiltasten wechseln Pose oder Bewegung der Liste, Bild auf und Bild ab je Datei, Pos1 und Ende zu ihren Enden; Leertaste spielt oder hält an, Komma und Punkt gehen ein Bild weiter, Fragezeichen listet alle Tasten. Umschalt und Pfeiltasten kreisen, Wahl- oder Alt-Taste und Pfeiltasten verschieben, Plus und Minus zoomen, gehalten weiter. 1 bis 6: vorn, hinten, linke Seite, rechte Seite, oben, unten. 0 setzt die Ansicht zurück, F passt Hervorgehobenes ein. Tab verlässt die Figur.",
   ],
   viewFrom: ["View from {side}{height}", "Ansicht von {side}{height}"],
   viewFromAbove: ["View from above", "Ansicht von oben"],
@@ -454,6 +454,17 @@ const UI = {
   ],
   keysHintMore: ["All keys", "Alle Tasten"],
   closeHint: ["Close the hint", "Hinweis schließen"],
+  creditShort: ["CC BY 4.0 · adapted from BodyParts3D, © DBCLS", "CC BY 4.0 · nach BodyParts3D, © DBCLS"],
+  aboutCredit: ["Credit and licence", "Quelle und Lizenz"],
+  aboutNotice: ["The notice that ships with the model", "Der Hinweis, der mit dem Modell kommt"],
+  aboutSoftware: [
+    "The viewer's build lists the software and the typeface it bundles, with their licences, in licenses.md.",
+    "Der gebaute Betrachter führt die Software und die Schrift, die er mitbringt, mit ihren Lizenzen in licenses.md auf.",
+  ],
+  helpViewNote: [
+    "Held, a key or a button of the View menu keeps moving.",
+    "Gehalten bewegen eine Taste oder ein Knopf im Menü Ansicht weiter.",
+  ],
   sayPose: ["Pose: {name}", "Pose: {name}"],
   sayClip: ["Move: {name}", "Bewegung: {name}"],
   sayOwn: ["Own pose", "Eigene Pose"],

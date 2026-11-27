@@ -108,7 +108,7 @@
       <div role="group" aria-label={t(lang, "library")}>
         <div class="list-head" aria-hidden="true"><span>{t(lang, "library")}</span></div>
         {#each shelves as shelf (shelf.id)}
-          {@const n = shelf.poses.length}
+          {@const n = keysOf(shelf).length}
           <Shelf
             id="poses {shelf.id}"
             name={shelf.name}

@@ -516,6 +516,10 @@ html.bare #view {
   align-items: flex-start;
   gap: 8px;
 }
+/* out of sight while the pointer rests (Stage.svelte), at once; still in the Tab order, where focus brings it back */
+.toolbar.idle {
+  opacity: 0;
+}
 .toolbar .mode {
   display: grid;
   gap: 8px;
@@ -808,14 +812,6 @@ html.bare #view {
   flex: none;
   font-size: 12px;
 }
-.credit {
-  justify-self: start;
-  color: var(--ink-2);
-  font-size: 11px;
-  line-height: 1.4;
-  text-wrap: balance;
-}
-
 .transport {
   display: flex;
   align-items: center;
@@ -1182,6 +1178,16 @@ html.bare #view {
 }
 .tab-foot .btn {
   flex: 1;
+}
+/* the model's credit, short, under every tab; it opens the dialog that has it in full */
+.panel-foot {
+  padding: 3px 16px 4px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.panel-foot .link {
+  min-height: 24px;
 }
 .tab-pane h2 {
   font-weight: 600;
@@ -1976,7 +1982,8 @@ pre.code {
 }
 
 /* the keyboard help (ui/KeysHelp.svelte): a dialog in the surface colour, as the menus */
-.keys-help {
+.keys-help,
+.about {
   width: min(760px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
   padding: 0;
@@ -1986,20 +1993,25 @@ pre.code {
   color: var(--ink);
   box-shadow: var(--lift);
 }
-.keys-help::backdrop {
+.keys-help::backdrop,
+.about::backdrop {
   background: rgb(28 33 38 / 0.24);
 }
-:root[data-theme="dark"] .keys-help::backdrop {
+:root[data-theme="dark"] .keys-help::backdrop,
+:root[data-theme="dark"] .about::backdrop {
   background: rgb(0 0 0 / 0.5);
 }
-.keys-help header {
+.keys-help header,
+.about header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 14px 14px 4px 20px;
 }
 .keys-help h2,
-.keys-help h3 {
+.keys-help h3,
+.about h2,
+.about h3 {
   font-weight: 600;
 }
 .keys-help .key-sections {
@@ -2044,6 +2056,36 @@ pre.code {
 }
 .keys-help > .hint {
   padding: 14px 20px 18px;
+}
+
+/* the model's credit and licence in full (ui/About.svelte), built as the keyboard help */
+.about {
+  width: min(520px, calc(100vw - 32px));
+}
+.about h2 .version {
+  margin-left: 4px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+.about-body {
+  display: grid;
+  gap: 10px;
+  padding: 10px 20px 20px;
+  line-height: 1.5;
+}
+.about-body h3 {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.about-body a {
+  color: var(--ink);
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.about-body a:hover {
+  text-decoration-color: currentColor;
 }
 
 #hint {
@@ -2103,6 +2145,8 @@ pre.code {
    fills. What is chosen, on, held or highlighted is drawn in the system's highlight, controls drawn by hand go back to
    the native ones or get an edge, and the colours that mean something on the figure keep their own. */
 @media (forced-colors: active) {
+  .keys-help,
+  .about,
   .float,
   .tag,
   .btn,
