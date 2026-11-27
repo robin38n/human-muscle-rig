@@ -6,7 +6,7 @@ import type { Step } from "./lists";
 // stage's other keys turn and move the view (3.8-V8b): Shift or Option/Alt with the arrows, + and -, 1 to 6, 0 and F.
 
 /** What a key on the stage asks of the lists and the player. */
-export type StageAction = { step: Step } | { play: true } | { frame: -1 | 1 } | { help: true };
+type StageAction = { step: Step } | { play: true } | { frame: -1 | 1 } | { help: true };
 
 interface KeyLike {
   key: string;
@@ -43,7 +43,7 @@ export function stageKey(e: KeyLike, steps = true): StageAction | null {
 }
 
 /** A row of the keyboard help: the keys, each shown as a key cap, and what they do. */
-export interface KeyRow {
+interface KeyRow {
   keys: string[];
   label: Key;
 }

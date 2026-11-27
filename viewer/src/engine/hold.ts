@@ -27,7 +27,7 @@ export function share(action: Held, f: number): Held {
 }
 
 /** Time and frames, the browser's unless a test gives its own. */
-export interface Clock {
+interface Clock {
   now(): number;
   frame(run: () => void): number;
   cancel(id: number): void;

@@ -3,7 +3,7 @@ import type { Origin } from "../state.svelte";
 
 // The lists of poses and moves as the panel shows them and the keys on the stage step through them.
 
-export type Kind = "poses" | "clips";
+type Kind = "poses" | "clips";
 
 /** Whether names match what is typed into a list's filter: every word of it, in any case, "_" read as a space. */
 export function matches(filter: string, ...names: string[]): boolean {

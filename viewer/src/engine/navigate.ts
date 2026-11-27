@@ -9,7 +9,7 @@ export const PAN_STEP = 0.05; // of the figure's size, at most of the height in 
 export const NEAREST = 0.25; // metres from the camera to what it turns about
 export const FARTHEST = 12;
 
-export type Preset = "front" | "back" | "left" | "right" | "top" | "bottom";
+type Preset = "front" | "back" | "left" | "right" | "top" | "bottom";
 export type ScrollUse = "turn" | "zoom";
 
 /**
@@ -157,7 +157,7 @@ const TURN_MOST = 100;
 const clamp = (v: number, most: number) => Math.max(-most, Math.min(most, v));
 
 /** Wheel deltas in pixels, whatever unit the event gives them in. */
-export function wheelPixels(e: WheelLike, pageHeight: number): { x: number; y: number } {
+function wheelPixels(e: WheelLike, pageHeight: number): { x: number; y: number } {
   const unit = e.deltaMode === 1 ? LINE : e.deltaMode === 2 ? pageHeight : 1;
   return { x: e.deltaX * unit, y: e.deltaY * unit };
 }

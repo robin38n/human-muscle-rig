@@ -13,7 +13,7 @@ export interface Screen {
   exit(): Promise<void>;
 }
 
-export const documentScreen: Screen = {
+const documentScreen: Screen = {
   enabled: () => !!document.fullscreenEnabled && typeof Element.prototype.requestFullscreen === "function",
   element: () => document.fullscreenElement,
   request: (target) => target.requestFullscreen(),
@@ -21,7 +21,7 @@ export const documentScreen: Screen = {
 };
 
 /** The browser's full screen, or the window filled. */
-export type Way = "browser" | "window";
+type Way = "browser" | "window";
 
 export class FullScreen {
   #way: Way | null = null;

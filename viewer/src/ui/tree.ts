@@ -16,7 +16,7 @@ export interface Row {
 /** What a key asks for: focus on a row, a row opened or closed, a row's action; null for nothing. */
 export type Move = { focus: number } | { fold: number; open: boolean } | { activate: number } | null;
 
-export const PAGE = 10;
+const PAGE = 10;
 
 /** The move a key asks for in `rows` (the rows that show, in order) from row `at`. */
 export function treeMove(rows: Row[], at: number, key: string): Move {
@@ -67,7 +67,7 @@ export function typeAhead(rows: Row[], at: number, typed: string): number | null
   return null;
 }
 
-export interface TreeOptions {
+interface TreeOptions {
   /** Focus moved to a row by a key: `id` is its `data-id`. */
   onfocus?: (id: string, row: HTMLElement) => void;
   /** Enter or Space on a row whose action that is, or a click on it. */

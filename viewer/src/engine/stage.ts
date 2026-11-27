@@ -2,7 +2,7 @@ import { Hold, KeyHold } from "./hold";
 import { type CameraAction, type ScrollUse, keyAction, wheelAction, wheelSense } from "./navigate";
 
 /** What the stage's keys and wheel ask of the viewer. */
-export interface StageInput {
+interface StageInput {
   /** Move the camera; `byKey` for a key (the live region tells it), else the pointer. */
   act(action: CameraAction, byKey: boolean): void;
   scrollUse(): ScrollUse;

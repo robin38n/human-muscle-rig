@@ -16,7 +16,7 @@ export interface Seen {
 }
 
 /** A message by what it is about: a later one of the same kind takes the place of one not yet said. */
-export type News = [kind: "shown" | "play" | "load" | "fail" | "highlight" | "file", text: string];
+type News = [kind: "shown" | "play" | "load" | "fail" | "highlight" | "file", text: string];
 
 /** What changed from `was` to `now`, in words. */
 export function news(lang: Lang, was: Seen, now: Seen): News[] {
