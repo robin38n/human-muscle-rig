@@ -94,7 +94,7 @@ docs/      design, integration, sources
 
 Standards: glTF validator, `usdchecker --arkit`, JSON Schema. Runtime truth: `tools/rkcheck` (joints, clip ranges, parts, the Swift recipes, offscreen renders) and the viewer in headless Chromium. Skinning: a numpy reference against UsdSkel, Blender's glTF import and three.js, to 0.5 mm. Contact sheets of every shot from Blender, three.js and RealityKit, looked at before the owner sees them. Two builds give identical hashes.
 
-The checks (`verify.py`) judge every authored pose and clip frame, on both models where they apply:
+The checks (`pipeline/checks/`, a module per area, run by `verify.py`) judge every authored pose and clip frame, on both models where they apply:
 
 | Check | Limit, full / lighter model | § |
 |---|---|---|
