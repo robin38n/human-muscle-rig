@@ -1,0 +1,218 @@
+/* joints: where the pose starts and the motion file, closed off by a hairline above the list of joints */
+.source {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.source .select {
+  width: 214px;
+  color: var(--ink-2);
+}
+.source .list-head {
+  margin-top: 0;
+  padding-left: 0;
+}
+.source .file-problem {
+  margin: 0;
+}
+.file-actions {
+  display: flex;
+  gap: 8px;
+}
+.file-actions .btn {
+  flex: 1;
+}
+.legend {
+  margin: 10px -8px 6px;
+}
+.held {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 6px;
+  border-radius: var(--radius);
+}
+.legend .row-main {
+  gap: 10px;
+}
+.legend li.on {
+  background: var(--fill);
+  font-weight: 600;
+}
+.legend li.on .row-main:hover {
+  background: var(--fill-hover);
+}
+.inspector {
+  flex: none;
+  max-height: 58%;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--line);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scroll-padding-top: 44px; /* what scrolls into view stops below the name */
+}
+.inspector header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 2px;
+  /* the name stays in view while the groups below it scroll, over the padding of the panel */
+  position: sticky;
+  top: -12px;
+  z-index: 1;
+  margin-top: -12px;
+  padding-top: 12px;
+  background: var(--surface);
+}
+.inspector header.over {
+  box-shadow: 0 1px 0 var(--line);
+}
+.inspector h2 {
+  flex: 1;
+  font-size: 15px;
+}
+.slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 1px 8px;
+  margin-top: 10px;
+}
+.slider .label {
+  color: var(--ink-2);
+}
+.slider .range {
+  grid-column: 1 / -1;
+}
+.slider-group {
+  margin-top: 18px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+/* the groups of the joint panel fold away; their heads reach as far out as the rows of the legend */
+.inspector .section-head {
+  width: calc(100% + 16px);
+  margin: 6px -8px 0;
+}
+.inspector .section-head + .slider {
+  margin-top: 4px;
+}
+/* in the joint panel the first line of a slider ends with the way back to where the editing started */
+.inspector .slider {
+  grid-template-columns: 1fr auto 24px;
+  align-items: center;
+}
+.slider .undo {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -3px 0;
+  border-radius: var(--radius);
+  color: var(--ink-2);
+}
+.slider .undo:hover {
+  background: var(--fill-hover);
+  color: var(--ink);
+}
+.slider .undo:active {
+  background: var(--line);
+}
+.slider .undo:disabled {
+  background: none;
+  color: var(--ink-3);
+  opacity: 0.35;
+}
+.inspector .slider + .hint {
+  margin-top: 10px;
+}
+/* what holds, right and left, below the list of joints */
+.holds-head {
+  width: calc(100% + 16px);
+  margin: 12px -8px 0;
+}
+.holds-head .count {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+.anchors {
+  display: grid;
+  grid-template-columns: 1fr 92px 92px;
+  align-items: center;
+  gap: 4px 6px;
+  margin: 4px 0 10px;
+}
+.anchors .col {
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+}
+.anchors .name {
+  min-width: 0;
+  color: var(--ink-2);
+}
+/* a choice of many: the native list, shown in the look of the panel; held is ink, as what is chosen */
+.select {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 6px 0 8px;
+  border-radius: var(--radius);
+  background: var(--fill);
+  color: var(--ink-3);
+  font-size: 12px;
+  cursor: pointer;
+}
+.select:hover {
+  background: var(--fill-hover);
+  color: var(--ink);
+}
+.select.on {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.select.both {
+  grid-column: 2 / 4;
+}
+.select select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.select:has(select:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.select .shown {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.anchors .side:disabled {
+  opacity: 0.45;
+}
+textarea.code {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--fill);
+  resize: vertical;
+}

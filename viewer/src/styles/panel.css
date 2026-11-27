@@ -1,0 +1,191 @@
+/* ---- panel */
+
+#panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--panel);
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  box-shadow: -1px 0 0 var(--line);
+}
+.panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 12px 6px 16px;
+}
+.product {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.product .version {
+  margin-left: 4px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+.panel-head > .seg {
+  margin-left: 5px;
+}
+.panel-head .seg button {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+}
+/* the theme: a button beside the language, which opens the three to choose from */
+.panel-head .menu {
+  position: relative;
+  margin-left: auto;
+}
+/* the keyboard help and the theme: two buttons in one pill, as the language beside them */
+.panel-head .head-tools {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--fill);
+}
+.panel-head .head-tools .icon-btn {
+  width: 24px;
+  height: 24px;
+  color: var(--ink-2);
+}
+.panel-head .head-tools .icon-btn:hover,
+.panel-head .head-tools .icon-btn[aria-expanded="true"] {
+  background: var(--fill-hover);
+  color: var(--ink);
+}
+.panel-head .popover {
+  top: calc(100% + 6px);
+  left: auto;
+  right: 0;
+  min-width: 148px;
+}
+.panel-head .popover .choice {
+  width: 100%;
+  min-height: 32px;
+}
+
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+.tabs button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 0 9px;
+  border-radius: var(--radius) var(--radius) 0 0;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 14px;
+}
+.tabs button:hover {
+  background: var(--fill);
+  color: var(--ink);
+}
+.tabs button[aria-selected="true"] {
+  color: var(--ink);
+}
+.tabs button[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink);
+}
+.tabs button:focus-visible {
+  outline-offset: -2px;
+}
+.tab-icon {
+  position: relative;
+  display: grid;
+}
+.tab-icon .badge {
+  position: absolute;
+  top: -2px;
+  right: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1.5px var(--surface);
+}
+
+.tab-body,
+.tab-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 14px 16px 16px;
+  scroll-padding-block: 6px; /* a row the keys bring into view shows its focus ring whole */
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+/* as tall as its content while there is room: what follows sits right below it */
+.scroll.fit {
+  flex: 0 1 auto;
+}
+.tab-foot {
+  display: flex;
+  gap: 8px;
+  margin-top: auto;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--line);
+}
+.tab-foot .btn {
+  flex: 1;
+}
+/* the model's credit, short, under every tab; it opens the dialog that has it in full */
+.panel-foot {
+  padding: 3px 16px 4px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.panel-foot .link {
+  min-height: 24px;
+}
+.tab-pane h2 {
+  font-weight: 600;
+}
+
+/* rows that are buttons: quiet until hovered */
+.row-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+}
+.row-main:hover,
+.section-head:hover,
+.twirl:hover {
+  background: var(--fill);
+}

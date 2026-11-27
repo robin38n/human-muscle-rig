@@ -85,8 +85,8 @@ describe("look of a debug state", () => {
   });
 });
 
-// The colours of both themes as app.css defines them: the dark block only names what differs.
-const css = readFileSync(new URL("./app.css", import.meta.url), "utf8");
+// The colours of both themes as styles/base.css defines them: the dark block only names what differs.
+const css = readFileSync(new URL("./styles/base.css", import.meta.url), "utf8");
 function variables(selector: string): Record<string, string> {
   const block = css.slice(css.indexOf(`\n${selector} {`)).split("\n}")[0];
   return Object.fromEntries([...block.matchAll(/^ {2}--([\w-]+): ([^;]+);/gm)].map((m) => [m[1], m[2]]));

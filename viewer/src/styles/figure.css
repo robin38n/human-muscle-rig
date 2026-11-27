@@ -1,0 +1,297 @@
+/* at the bottom right while a switch is on, above the player: each colour from none (light) to full (dark) */
+.stage-foot .legend {
+  justify-self: end;
+  display: grid;
+  grid-template-columns: minmax(36px, 96px) auto;
+  justify-content: start;
+  align-items: center;
+  gap: 5px 8px;
+  width: min(256px, 100%);
+  margin: 0 52px 0 0; /* clear of the corner; not the Joints tab's legend's */
+  padding: 9px 12px 8px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.stage-foot .legend .ramp {
+  height: 8px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--ramp-line);
+}
+.stage-foot .legend .drives {
+  background: linear-gradient(to right, var(--use-light), var(--drives));
+}
+.stage-foot .legend .assists {
+  background: linear-gradient(to right, var(--use-light), var(--assists));
+}
+.stage-foot .legend .holds {
+  background: linear-gradient(to right, var(--use-light), var(--holds));
+}
+.stage-foot .legend .stretched {
+  background: linear-gradient(to right, var(--stretched-light), var(--stretched));
+}
+.stage-foot .legend .ends,
+.stage-foot .legend .none {
+  grid-column: 1 / -1;
+  line-height: 1.45;
+}
+.stage-foot .legend .ends {
+  margin-top: 1px;
+  color: var(--ink-3);
+}
+/* at the first visit: how the keys work on the figure */
+.keys-hint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(100%, 640px);
+  padding: 6px 6px 6px 14px;
+  border-radius: 22px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.keys-hint .link {
+  flex: none;
+  font-size: 12px;
+}
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 700px);
+  padding: 6px 8px 6px 6px;
+  border-radius: 22px;
+}
+.transport .play {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.transport .play:hover {
+  background: var(--ink-hover);
+}
+.transport .play:active {
+  background: var(--ink-press);
+}
+.transport .clip-name {
+  margin: 0 2px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.transport .range {
+  flex: 1;
+  min-width: 60px;
+}
+.transport .time {
+  color: var(--ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.transport .seg button {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+/* the loop in a frame like the speeds' beside it: as high, and as high a chip when on */
+.transport .icon-btn[aria-pressed] {
+  border: 2px solid var(--fill);
+  border-radius: 8px;
+}
+.transport .icon-btn[aria-pressed="false"] {
+  background: var(--fill);
+  color: var(--ink-2);
+}
+.transport .icon-btn[aria-pressed="false"]:hover {
+  background: var(--fill-hover);
+  color: var(--ink);
+}
+/* clear of the corner where the player would reach it, and of the rail where it reaches the foot */
+@container (max-width: 827px) {
+  .stage-foot {
+    right: 64px;
+  }
+  .stage-foot .legend {
+    margin-right: 0;
+  }
+}
+@container (max-height: 299px) {
+  .stage-foot {
+    left: 100px;
+  }
+}
+@container (max-width: 600px) {
+  .transport .clip-name {
+    display: none;
+  }
+}
+@container (max-width: 430px) {
+  .transport {
+    gap: 6px;
+  }
+  .transport .time {
+    display: none;
+  }
+  .transport .range {
+    min-width: 40px;
+  }
+  .transport .seg button {
+    padding: 0 5px;
+  }
+}
+
+/* a wait for a clip's frames (ui/progress.ts): ink fills as the work goes, ribs run back in it */
+.loadbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(100%, 380px);
+  padding: 6px 6px 6px 14px;
+  border-radius: 22px;
+}
+.loadbar .load-name {
+  color: var(--ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.loadbar .load-track {
+  flex: 1;
+  min-width: 80px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--fill);
+  overflow: hidden;
+}
+.loadbar .load-fill {
+  position: relative;
+  height: 100%;
+  min-width: 6px; /* under way from the first moment */
+  border-radius: 3px;
+  background: var(--ink);
+  overflow: hidden;
+}
+.loadbar .load-ribs {
+  position: absolute;
+  inset: 0;
+  color: var(--on-ink);
+  opacity: 0.22;
+  background-image: linear-gradient(
+    135deg,
+    currentColor 25%,
+    transparent 25% 50%,
+    currentColor 50% 75%,
+    transparent 75%
+  );
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+/* a joint: a white disc that reads on muscle, bone and background, with the colour of its kind inside */
+.handle {
+  pointer-events: auto;
+  cursor: grab;
+}
+.handle:active {
+  cursor: grabbing;
+}
+.handle:focus {
+  outline: none;
+}
+.handle .hit {
+  fill: transparent;
+}
+.handle .rim,
+.joint-glyph .rim {
+  fill: var(--handle);
+  stroke: var(--handle-line);
+  stroke-width: 1;
+}
+.handle .dot,
+.joint-glyph .dot {
+  fill: var(--c);
+  stroke: var(--handle-dot-line);
+  stroke-width: 0.75;
+}
+/* stays in place and only turns: a ring */
+.handle.pivot,
+.handle.pivot:active {
+  cursor: pointer;
+}
+.handle.pivot .dot,
+.joint-glyph.pivot .dot {
+  r: 4.25px;
+  fill: var(--handle);
+  stroke: var(--c);
+  stroke-width: 3;
+}
+.handle:hover .rim {
+  r: 9.5px;
+}
+.handle:hover .dot {
+  r: 6.75px;
+}
+.handle.pivot:hover .dot {
+  r: 5.25px;
+}
+.overlay .selection,
+.overlay .mark .ring {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+  filter: drop-shadow(0 0 1px var(--on-ink)) drop-shadow(0 0 1px var(--on-ink));
+}
+.overlay .mark .index {
+  fill: var(--ink);
+  stroke: var(--on-ink);
+  stroke-width: 1.5;
+}
+.overlay .mark text {
+  fill: var(--on-ink);
+  font-size: 11px;
+  font-weight: 600;
+  text-anchor: middle;
+}
+/* the name of a model at the corner of its pane in the comparison, and the line between the panes */
+.pane-label {
+  position: absolute;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  pointer-events: none;
+}
+.overlay .split {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.tag {
+  position: absolute;
+  padding: 2px 7px;
+  translate: 18px -50%;
+  border-radius: 4px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.tag.left {
+  translate: calc(-100% - 18px) -50%;
+}
+.tag.selected {
+  background: var(--ink);
+  box-shadow: none;
+  color: var(--on-ink);
+}

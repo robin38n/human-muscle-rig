@@ -1,0 +1,162 @@
+/* A narrow window (and a laptop's at 200 % zoom): the figure on top, the panel below it, each kept tall enough to
+   use; where both do not fit, the page scrolls (WCAG 1.4.4, 1.4.10). */
+@media (max-width: 719px) {
+  :root {
+    --panel: 0px;
+    --split: max(min(52vh, 100vh - 360px), 240px); /* the figure gives way first, down to 240 px */
+    --rest: max(100vh - var(--split), 360px);
+  }
+  html,
+  body {
+    height: auto;
+    overflow: visible;
+  }
+  #view {
+    position: absolute;
+    height: var(--split);
+  }
+  .stage {
+    position: absolute;
+    bottom: auto;
+    height: var(--split);
+  }
+  #panel {
+    position: absolute;
+    top: var(--split);
+    bottom: auto;
+    width: 100%;
+    height: var(--rest);
+    box-shadow: 0 -1px 0 var(--line);
+  }
+  html.bare #view {
+    height: 100vh;
+  }
+}
+
+/* Full screen (Stage.svelte, ui/fullscreen.ts): the stage alone, in the browser's full screen or filling the window */
+html.full,
+html.full body {
+  height: 100%;
+  overflow: hidden;
+}
+html.full #view {
+  position: fixed;
+  width: 100%;
+  height: 100%;
+}
+html.full .stage {
+  position: fixed;
+  inset: 0;
+  height: auto;
+}
+html.full #panel,
+html.full .skip-link {
+  display: none;
+}
+main:fullscreen {
+  background: var(--stage);
+}
+
+/* Forced colours (a contrast theme): the browser draws every colour from the system's few, and drops shadows and
+   fills. What is chosen, on, held or highlighted is drawn in the system's highlight, controls drawn by hand go back to
+   the native ones or get an edge, and the colours that mean something on the figure keep their own. */
+@media (forced-colors: active) {
+  .keys-help,
+  .about,
+  .float,
+  .rail-label,
+  .tag,
+  .btn,
+  .search input,
+  .field,
+  .select {
+    border: 1px solid CanvasText;
+  }
+  .seg button[aria-pressed="true"],
+  .icon-btn[aria-pressed="true"],
+  .side[aria-pressed="true"],
+  .side.lit,
+  .choice[aria-pressed="true"],
+  .choice[aria-selected="true"],
+  .select.on,
+  .tag.selected,
+  .rail-button[aria-pressed="true"],
+  .rail-button .tally {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .choice[aria-selected="true"] .meta,
+  .choice[aria-pressed="true"] .meta {
+    color: HighlightText;
+  }
+  .seg button:disabled,
+  .rail-button[aria-disabled="true"] {
+    color: GrayText;
+  }
+  .tabs button[aria-selected="true"]::after,
+  .loadbar .load-fill,
+  .tab-icon .badge {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+  .check,
+  .switch {
+    appearance: auto;
+    width: 16px;
+    height: 16px;
+  }
+  .range::-webkit-slider-runnable-track {
+    border: 1px solid CanvasText;
+  }
+  .range::-moz-range-track {
+    border: 1px solid CanvasText;
+  }
+  .range::-webkit-slider-thumb {
+    forced-color-adjust: none;
+    border: 2px solid CanvasText;
+    background: Canvas;
+  }
+  .range::-moz-range-thumb {
+    forced-color-adjust: none;
+    border: 2px solid CanvasText;
+    background: Canvas;
+  }
+  .lamp {
+    forced-color-adjust: none;
+    border: 1.5px solid CanvasText;
+    box-shadow: none;
+  }
+  .lamp.some {
+    border-color: Highlight;
+    background: radial-gradient(circle, Highlight 0 2px, transparent 2.5px);
+  }
+  .lamp.all {
+    border-color: Highlight;
+    background: Highlight;
+  }
+  .legend li.on .row-main {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  /* colours that mean something on the figure: the handles, the swatches and ramps of In use and Stretched */
+  .overlay,
+  .rail .swatch,
+  .stage-foot .legend .ramp {
+    forced-color-adjust: none;
+  }
+}
+
+/* ---- the stage as one control (3.8-V8b): its ring inside its edge, its help and live region read but not shown */
+#view:focus-visible {
+  outline-offset: -2px;
+}
+#stage-help,
+#stage-status {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

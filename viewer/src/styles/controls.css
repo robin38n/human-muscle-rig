@@ -1,0 +1,284 @@
+/* ---- controls */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  background: var(--fill);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.btn:hover {
+  background: var(--fill-hover);
+}
+.btn:active {
+  background: var(--line);
+}
+.btn:disabled {
+  background: var(--fill);
+  color: var(--ink-3);
+  opacity: 0.6;
+}
+.btn.primary {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.btn.primary:hover {
+  background: var(--ink-hover);
+}
+.btn.primary:active {
+  background: var(--ink-press);
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius);
+  color: var(--ink-3);
+}
+.icon-btn:hover {
+  background: var(--fill-hover);
+  color: var(--ink);
+}
+.icon-btn:active {
+  background: var(--line);
+}
+.icon-btn[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.link {
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.link:hover {
+  color: var(--ink);
+  text-decoration-color: currentColor;
+}
+
+/* one of a few: the chosen one in ink */
+.seg {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--fill);
+}
+.seg button {
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+  font-weight: 500;
+  color: var(--ink-2);
+  text-align: center;
+  white-space: nowrap;
+}
+.seg button:hover {
+  background: var(--fill-hover);
+  color: var(--ink);
+}
+.seg button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+/* not offered: still readable, with its reason as the tooltip */
+.seg button:disabled,
+.seg button:disabled:hover {
+  background: none;
+  color: var(--ink-2);
+  opacity: 0.45;
+}
+
+/* slider: the track is filled between --from and --to (shares of its length) */
+.range {
+  --thumb: 14px;
+  --at-from: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--from));
+  --at-to: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--to));
+  --track: linear-gradient(
+    to right,
+    var(--line-strong) var(--at-from),
+    var(--ink) var(--at-from) var(--at-to),
+    var(--line-strong) var(--at-to)
+  );
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+}
+.range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track);
+}
+.range::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track);
+}
+.range::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1.5px var(--ink),
+    0 1px 3px var(--shade);
+}
+.range::-moz-range-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1.5px var(--ink),
+    0 1px 3px var(--shade);
+}
+.range:hover::-webkit-slider-thumb,
+.range:active::-webkit-slider-thumb {
+  background: var(--ink);
+}
+.range:hover::-moz-range-thumb,
+.range:active::-moz-range-thumb {
+  background: var(--ink);
+}
+.range:focus-visible {
+  outline: none;
+}
+.range:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.range:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.check {
+  appearance: none;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border-radius: 4px;
+  background: var(--surface) center / 12px no-repeat;
+  box-shadow: inset 0 0 0 1.5px var(--line-control);
+  cursor: pointer;
+}
+.check:hover {
+  box-shadow: inset 0 0 0 1.5px var(--ink-3);
+}
+.check:checked {
+  background-color: var(--ink);
+  background-image: var(--tick);
+  box-shadow: none;
+}
+
+.switch {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 18px;
+  margin: 0;
+  border-radius: 9px;
+  background: var(--line-control);
+  cursor: pointer;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 1px 2px var(--shade);
+}
+.switch:hover {
+  background: var(--ink-3);
+}
+.switch:checked {
+  background: var(--ink);
+}
+.switch:checked::after {
+  left: 14px;
+}
+
+.hint {
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.hint strong {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+.code {
+  font: 11px/1.5 var(--mono);
+  color: var(--ink-2);
+}
+
+/* highlighted on the figure, or not: the one use of the accent */
+.lamp {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--line-control);
+}
+.lamp.some {
+  background: radial-gradient(circle, var(--accent) 0 2.5px, transparent 3px);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.lamp.all {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+/* right or left of a pair */
+.side {
+  flex: none;
+  width: 26px;
+  height: 24px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+.side:hover {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+}
+.side[aria-pressed="true"] {
+  background: var(--ink);
+  box-shadow: none;
+  color: var(--on-ink);
+}
+.side.lit {
+  background: var(--accent);
+  color: var(--on-accent);
+}

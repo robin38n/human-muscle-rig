@@ -1,0 +1,309 @@
+/* ---- over the figure */
+
+.stage {
+  position: fixed;
+  inset: 0 var(--panel) 0 0;
+  container-type: size;
+  pointer-events: none;
+}
+.float {
+  background: var(--surface);
+  border-radius: 10px;
+  box-shadow: var(--lift);
+  pointer-events: auto;
+}
+
+/* a menu that a button opens: under it (the theme's), or beside the rail */
+.popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  z-index: 2;
+  min-width: 200px;
+  padding: 6px;
+}
+.popover .option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.popover .option:hover {
+  background: var(--fill);
+}
+/* a choice per line: its name, then what there is to choose from */
+.popover .setting {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  height: 36px;
+  padding: 0 4px 0 10px;
+  white-space: nowrap;
+}
+
+/* The rail of tools at the stage's left edge (ui/Toolbar.svelte): 36 px buttons, one per group, each showing its
+   state; a label beside each while pointed at or focused from the keyboard; a flyout beside the rail for the groups
+   with choices. On a short stage the tools stand in two columns. */
+.rail {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: grid;
+  padding: 4px;
+}
+.rail .tools {
+  display: grid;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.rail-rule {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--line);
+}
+.rail-item {
+  position: relative;
+}
+.rail-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 7px;
+  color: var(--ink);
+}
+.rail-button:hover,
+.rail-button[aria-expanded="true"]:not(.fold) {
+  background: var(--fill);
+}
+.rail-button:active {
+  background: var(--fill-hover);
+}
+.rail-button:focus-visible {
+  outline-offset: 0;
+}
+/* on: ink, as what is chosen */
+.rail-button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.rail-button[aria-pressed="true"]:hover {
+  background: var(--ink-hover);
+}
+.rail-button[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+.rail-button[aria-disabled="true"]:hover {
+  background: none;
+}
+/* the two that can both be on keep apart */
+.rail-item.use + .rail-item.stretch {
+  margin-top: 2px;
+}
+/* how many layers of all are shown, where some are hidden */
+.rail-button .tally {
+  position: absolute;
+  right: -3px;
+  bottom: -1px;
+  padding: 0 4px;
+  border-radius: 7px;
+  background: var(--ink);
+  box-shadow: 0 0 0 1.5px var(--surface);
+  color: var(--on-ink);
+  font-size: 11px;
+  line-height: 14px;
+}
+/* the colour In use and Stretched paint the figure in */
+.rail .swatch {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--stretched);
+  box-shadow: 0 0 0 1.5px var(--surface);
+}
+.rail .use .swatch {
+  background: var(--drives);
+}
+.rail [aria-pressed="true"] .swatch {
+  box-shadow: 0 0 0 1.5px var(--ink);
+}
+/* An item's name and state beside it, shown at once while it is pointed at or has focus from the keyboard, but not
+   with its flyout open or after Escape (Stage.svelte); the pointer can move onto it (WCAG 1.4.13). */
+.rail-label {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--edge, 100%) + 8px);
+  z-index: 3;
+  display: none;
+  padding: 5px 9px;
+  translate: 0 -50%;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.rail-label::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 100%;
+  bottom: 0;
+  width: 14px;
+}
+.rail-label small {
+  display: block;
+  width: 240px;
+  margin: 2px 0 1px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  white-space: normal;
+}
+.rail-item:hover > .rail-label,
+.corner:hover > .rail-label,
+.rail-button:focus-visible + .rail-label {
+  display: block;
+}
+.stage.quiet .rail-label,
+.rail-item:has(> [aria-expanded="true"]:not(.fold)) > .rail-label {
+  display: none;
+}
+/* a flyout beside the rail (ui/beside.ts places it): the menus' look */
+.rail .popover {
+  top: -4px;
+  left: calc(var(--edge, 100%) + 8px);
+}
+.rail .popover .seg {
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--fill);
+}
+.rail .popover .seg button {
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+}
+.rail-item.view-menu .popover {
+  padding: 0;
+}
+/* the view mode: the three, why some are not offered, and the options of X-ray */
+.rail .mode .popover {
+  display: grid;
+  gap: 10px;
+  padding: 8px;
+}
+.rail .mode .popover > .seg {
+  display: flex;
+}
+.rail .mode .popover > .seg button {
+  flex: 1;
+}
+.rail .reason {
+  max-width: 260px;
+  padding: 0 4px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.rail .slider {
+  margin: 0;
+  padding: 0 4px;
+}
+.rail .pick {
+  display: grid;
+  gap: 5px;
+  padding: 0 4px 4px;
+}
+.rail .pick .label {
+  color: var(--ink-2);
+}
+.rail .pick .seg {
+  display: flex;
+}
+.rail .pick .seg button {
+  flex: 1;
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.rail .models .seg {
+  display: flex;
+}
+.rail .models .seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px 0 9px;
+}
+/* the note that Isolate shows nothing yet: at the top in the middle, clear of the rail and its flyouts' first lines */
+.stage-note {
+  position: absolute;
+  top: 12px;
+  left: 64px;
+  right: 64px;
+  display: flex;
+  justify-content: center;
+}
+.stage-note p {
+  max-width: 420px;
+  padding: 10px 12px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+@container (max-height: 439px) {
+  .rail .tools {
+    grid-auto-flow: column;
+    grid-template-rows: repeat(4, auto);
+  }
+  .rail-rule {
+    display: none;
+  }
+  .stage-note {
+    left: 100px;
+    right: 100px;
+  }
+}
+/* the button for full screen, in the bottom right corner; its label to its left */
+.corner {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  padding: 4px;
+}
+.corner .rail-label {
+  right: calc(100% + 8px);
+  left: auto;
+}
+.corner .rail-label::before {
+  right: auto;
+  left: 100%;
+}
+
+.stage-foot {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 10px;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
