@@ -38,9 +38,10 @@ Status: the full body and the lighter model are built and every export and check
 
 ## Run it
 
-Needs [uv](https://docs.astral.sh/uv/), Node 22+ and [pnpm](https://pnpm.io). The RealityKit check also needs macOS with Xcode; it is skipped elsewhere.
+Needs [uv](https://docs.astral.sh/uv/), Node 22.12+ and [pnpm](https://pnpm.io). The RealityKit check also needs macOS with Xcode; it is skipped elsewhere.
 
 ```sh
+npm install -g pnpm                 # once; Node 25 and later ship no corepack
 uv sync && pnpm install && pnpm exec playwright install chromium
 uv run python -m pipeline fetch     # 143 MB of BodyParts3D source data, checksummed; the server is slow
 uv run python -m pipeline all       # geometry, build, renders, all checks
@@ -59,6 +60,7 @@ Viewer work: `pnpm check` (formatting, types), `pnpm test` (unit tests), `pnpm v
 | `dist/human-muscle-rig.clip.*.usdz`, `.json.deflate` | per clip a small USDZ and its frames as compact data (raw DEFLATE of JSON), for either model |
 | `dist/human-muscle-rig.motion.json` | the example poses and clips as motion data |
 | `dist/human-muscle-rig.setup.*.glb`, `.usdz` | the equipment of each setup (props as static meshes in the figure's world) |
+| `dist/human-muscle-rig.ports.json` | reference data for porting the pose rules to another language |
 | `dist/human-muscle-rig.palette.png`, `.NOTICE.md`, `.SHA256SUMS` | the default palette, the attribution to show, the checksums of the others; every file of `dist/` is named after the model, so that a flat app bundle holds them |
 | `build/renders/contact/` | every test shot rendered by three.js and RealityKit side by side, and by Blender after a `--blender` run |
 | `build/verify/report.json` | results of all checks |
@@ -80,12 +82,94 @@ A motion file is named joint angles, holds and timed keys ([schema](schema/motio
 ## Use the model
 
 [docs/INTEGRATION.md](docs/INTEGRATION.md) describes the files, the palette highlighting, the recipes for three.js and RealityKit, and how to pose the figure and make clips (plain Swift `Codable` types read the motion files). The metadata is the contract ([schema](schema/metadata.schema.json)); releases follow SemVer on it.
+
 ## How it is built
 
 - [`catalog/`](catalog) lists every structure: ID, names, group, palette cell and its BodyParts3D source parts.
 - [`rig/`](rig) defines joints, their range of motion, the example poses and clips, the equipment they are performed on and the verification shots as text.
 - [`pipeline/`](pipeline) turns that into the model: bones are simplified, soft tissue is partitioned on a voxel lattice and re-meshed, muscles missing from the source are generated, skin weights are solved as a field through the body, poses are baked with a few rules of their own (arms hang, the shoulder blade glides on the ribs), and GLB and USDZ are written from one model.
 - [`tools/`](tools) and [`viewer/`](viewer) hold the runtime checks and the web viewer (Svelte and three.js, built with Vite).
+
+### Pipeline
+
+```mermaid
+flowchart LR
+    bp3d["BodyParts3D"]
+    catalog["catalog/"]
+    rig["rig/"]
+    fetch["fetch"]
+    sources[".cache/sources/"]
+    geometry["geometry"]
+    meshes["build/meshes.npz"]
+    build["build"]
+    model["build/model.pkl"]
+    dist["dist/"]
+    fixtures["build/verify/"]
+    render["render"]
+    runtime["runtime"]
+    renders["build/renders/"]
+    contact["contact"]
+    verify["verify"]
+    report["build/verify/report.json"]
+    bp3d --> fetch
+    fetch --> sources
+    sources --> geometry
+    catalog --> geometry
+    geometry --> meshes
+    meshes --> build
+    catalog --> build
+    rig --> build
+    build --> model
+    build --> dist
+    build --> fixtures
+    model --> render
+    fixtures --> render
+    dist --> runtime
+    fixtures --> runtime
+    render --> renders
+    runtime --> renders
+    renders --> contact
+    dist --> verify
+    renders --> verify
+    verify --> report
+```
+
+### Renders and checks
+
+```mermaid
+flowchart LR
+    model["build/model.pkl"]
+    glb["dist/*.glb"]
+    usdz["dist/*.usdz"]
+    fixtures["build/verify/"]
+    cycles["Blender Cycles"]
+    import["Blender glTF import"]
+    three["three.js viewer"]
+    chromium["headless Chromium"]
+    validator["glTF-Validator"]
+    rkcheck["tools/rkcheck"]
+    usdchecker["usdchecker"]
+    usdskel["UsdSkel bake"]
+    numpy["numpy reference"]
+    sheet["contact sheet"]
+    model --> cycles
+    glb --> import
+    glb --> three
+    three --> chromium
+    glb --> validator
+    usdz --> rkcheck
+    usdz --> usdchecker
+    usdz --> usdskel
+    fixtures --> cycles
+    fixtures --> three
+    fixtures --> rkcheck
+    three --> numpy
+    usdskel --> numpy
+    import --> numpy
+    cycles --> sheet
+    chromium --> sheet
+    rkcheck --> sheet
+```
 
 Design and decisions: [docs/DESIGN.md](docs/DESIGN.md); the viewer's interface: [viewer/DESIGN.md](viewer/DESIGN.md); changes: [CHANGELOG.md](CHANGELOG.md).
 

@@ -1,0 +1,75 @@
+"""The two Mermaid diagrams of the README stay true to the code: every stage of `pipeline all` is a node of the
+first, every label that is a path exists, and each block keeps to the plain subset (node and edge lines only)."""
+
+import ast
+import re
+
+import pytest
+
+from pipeline.paths import ROOT
+
+README = (ROOT / "README.md").read_text(encoding="utf-8")
+BLOCKS = re.findall(r"```mermaid\n(.*?)```", README, re.S)
+NODE = re.compile(r'(\w+)\["([^"]+)"\]')
+EDGE = re.compile(r"(\w+) --> (\w+)")
+
+
+def parse(block):
+    """Labels by node id and the edges of one block; anything but the header, nodes and edges is an error."""
+    lines = [line.strip() for line in block.splitlines() if line.strip()]
+    assert re.fullmatch(r"flowchart (LR|TD)", lines[0]), lines[0]
+    nodes, edges = {}, []
+    for line in lines[1:]:
+        if node := NODE.fullmatch(line):
+            assert node[1] not in nodes, f"node {node[1]} defined twice"
+            nodes[node[1]] = node[2]
+        elif edge := EDGE.fullmatch(line):
+            edges.append((edge[1], edge[2]))
+        else:
+            pytest.fail(f"not a node or an edge line: {line}")
+    return nodes, edges
+
+
+def all_stages():
+    """The modules `python -m pipeline all` runs: the imports in the branch of stage "all" of __main__.py."""
+    tree = ast.parse((ROOT / "pipeline" / "__main__.py").read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.If) and "'all'" in ast.unparse(node.test).replace('"', "'"):
+            return {
+                a.name
+                for stmt in node.body
+                for sub in ast.walk(stmt)
+                if isinstance(sub, ast.ImportFrom)
+                for a in sub.names
+            }
+    pytest.fail("no branch for the stage all in pipeline/__main__.py")
+
+
+def test_there_are_two_diagrams():
+    assert len(BLOCKS) == 2
+
+
+@pytest.mark.parametrize("block", BLOCKS)
+def test_a_block_is_nodes_and_edges_only(block):
+    nodes, edges = parse(block)
+    assert nodes and edges
+    for a, b in edges:
+        assert a in nodes and b in nodes, f"edge {a} --> {b} names a node that is not defined"
+    linked = {x for edge in edges for x in edge}
+    assert set(nodes) <= linked, f"nodes without an edge: {set(nodes) - linked}"
+    for label in nodes.values():
+        assert len(label.split()) <= 3, f"label of more than three words: {label}"
+
+
+def test_every_stage_of_all_is_a_node_of_the_pipeline_diagram():
+    nodes, _ = parse(BLOCKS[0])
+    missing = all_stages() - set(nodes.values())
+    assert not missing, f"stages of pipeline all missing from diagram 1: {sorted(missing)}"
+
+
+@pytest.mark.parametrize("block", BLOCKS)
+def test_every_path_label_exists(block):
+    nodes, _ = parse(block)
+    for label in nodes.values():
+        if "/" in label or label.endswith((".pkl", ".npz", ".json")):
+            assert list(ROOT.glob(label)), f"{label} is not in the checkout or after a build"
