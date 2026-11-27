@@ -274,7 +274,7 @@ The owner's goal: an open-source, fully riggable body model in two styles, the d
 - **Examples are demonstrations and fixtures,** added where a function has none to show or test it; a catalogue of movements is not a goal.
 - **What a user can set has to hold** over the ranges the limits allow. What a measurement over the range shows to fail broadly is fixed in its order or documented as a known limit (INTEGRATION "Known limits of a pose").
 - **Both models stay in step,** with every function and check on either.
-- **Open source:** a stranger can use the model from the release files and docs alone. Publishing waits for the owner.
+- **Open source:** a stranger can use the model from the release files and docs alone. The repository is public; a release waits for the owner.
 
 ### Open work, in order
 
@@ -295,7 +295,7 @@ Item numbers stay as first given. Done, and where: 1, 2, 5, 17, 20 §15; 3, 23 �
 | | **Two models** | | |
 | 29 | Clips in the lighter model's budget. | The pike push-up clip is held out of the release (§27): even with compact animations (§32) it is 17 kB (meshopt GLB) and about 100 kB (USDZ) over; at a bound of 0.05° it fits, joints off by up to 1.7 mm. The owner's decision: a coarser bound, a larger budget, or example clips only in their own files (§24). | small, once decided |
 | | **Open source** | | |
-| 15 | Release: repository, hosted viewer (then phone viewports), package names (§1). | File names for a flat app bundle are done (§24); the files as an Xcode folder reference are untried in a project. The rest waits for the owner. | |
+| 15 | Release: hosted viewer (then phone viewports), package names (§1). | The repository is public (2026-11-28). File names for a flat app bundle are done (§24); the files as an Xcode folder reference are untried in a project; the release copy of NOTICE.md needs links that work outside the repository. A hosted viewer and the first release wait for the owner. | |
 | 16 | The Android recipe run once. | Written from the documentation (INTEGRATION). | small, optional |
 
 ### Not pursued
@@ -312,7 +312,7 @@ Item numbers stay as first given. Done, and where: 1, 2, 5, 17, 20 §15; 3, 23 �
 - **Unlisted patch pairs** stay undrawn: each covers 20–75 faces, several pair structures that only lie near each other, and every patch adds cells to the contract; the check names them, so one can be listed when an app asks.
 - **Tensor fasciae latae** in front of the hip is accepted (§12).
 - **The reference runtime** stays in the viewer, not a package, until the release.
-- **Publishing** (15) waited for the contract changes 18, 19 and 20, which are done; the release is the owner's word.
+- **Publishing** (15): the repository is public since 2026-11-28, with its whole history; a release and a hosted viewer are the owner's word.
 - **Deep muscles in In use** keep showing through the muscles over them by patches, on both models (owner, 2026-11-25: "the current fix should stay"; §19).
 - **The squat's depth:** 5 cm deeper at the owner's word, the hips 14 cm above the knees (§17); thighs level wait for 8.
 - **The lighter model's budget:** GLB and USDZ 2.6 MB (owner, 2026-11-25; D5).
