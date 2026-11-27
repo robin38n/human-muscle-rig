@@ -5,8 +5,8 @@
 <h1 align="center">human-muscle-rig</h1>
 
 <p align="center">
-  A rigged 3D muscle figure, posed by joint parameters<br>
-  and built by script from the BodyParts3D anatomy database.
+  A realistic human body model, fully riggable,<br>
+  built by script from the BodyParts3D anatomy database.
 </p>
 
 <p align="center">
@@ -15,15 +15,20 @@
   <img alt="Status: not released" src="https://img.shields.io/badge/status-not%20released-8a8f98">
 </p>
 
-A realistic human body model, fully riggable: muscles, bones, tendons and fasciae are separate structures on a full skeleton. You pose it by setting joint angles, and an app makes its movements the same way. This repository holds the model and the rig; exercises and routines belong to the app that uses them. Nothing is released yet.
+261 structures (muscles, bones, tendons and fasciae) on a skeleton of 76 joints. Bend a joint and they follow; pick a muscle and it lights up. You pose the figure by setting joint angles, and an app makes its movements the same way. Exercises and routines belong to the app that uses the model. Nothing is released yet.
 
-- A pose is a set of joint rotations within their limits, set in the viewer or in a motion file. Holds keep hands, feet, knees or the back on the floor, a wall or a bar.
-- The rig has joint limits, a shoulder blade that glides on the rib cage, and arms and legs that reach their holds.
-- Any muscle or group is highlighted at runtime by rewriting texels of one palette texture, without custom shaders.
-- Muscles and tendons can be coloured by their role in a movement (driving, assisting, holding) or as stretched. The stretch of a pose is computed.
-- X-ray shows chosen structures solid behind the translucent rest.
-- A lighter model for slower devices shares the skeleton and the palette with the full one.
-- Exports: GLB for the web and Android, USDZ for RealityKit, JSON metadata. A few example poses and clips show what the rig does.
+The picture, from left to right:
+
+| Figure | What it shows |
+|---|---|
+| **Anatomy** | Each muscle, bone, tendon and fascia is a structure of its own. |
+| **Highlight** | Any structure or group changes colour at runtime: repaint its cell of one palette texture. The mesh stays untouched and no shader is needed. |
+| **Activation** | The muscles a movement uses, coloured by role: driving, assisting, holding. |
+| **Poses** | A pose is a set of joint angles within their limits. Holds keep hands, feet, knees or the back on the floor, a wall or a bar. |
+| **Stretch** | Which muscles a pose lengthens, and how far, is computed from the pose. |
+| **X-ray** | Chosen structures stay solid behind the translucent rest. |
+
+The model comes in two versions, the full one and a lighter one for slower devices, as GLB (web, Android) and USDZ (RealityKit) with JSON metadata.
 
 ## Run it
 
@@ -40,21 +45,36 @@ uv run pytest
 
 `pipeline all` writes the release files to `dist/` ([what each file is](docs/INTEGRATION.md#the-files)), the test shots side by side to `build/renders/contact/` and the results of the checks to `build/verify/report.json`.
 
+<details>
+<summary>More commands</summary>
+
 - Unchanged stages are reused; `--fresh` redoes everything.
 - Blender's reference renders and its import check run only with `--blender`.
 - Single stages: `geometry`, `build`, `render`, `verify`. `preview --only <ids>` renders chosen structures on the bones.
 - `--jobs N` sets the number of workers. A second run waits for the first.
 - Viewer: `pnpm check`, `pnpm test`, `pnpm viewer:build`. In the viewer, `?` on the figure lists every key.
 
+</details>
+
 ## Pose it
 
-Set the joint angles in the viewer's Joints tab, save the pose as a motion file, then bake and check it on both models:
+A pose is a few joint angles in a motion file:
 
-```sh
-uv run python -m pipeline motion my-poses.json [--blender]   # writes build/motion/my-poses/
+```json
+{
+  "poses": {
+    "reach": { "angles": { "upper_arm_r": { "flexion": 120 }, "forearm_r": { "flexion": 20 } } }
+  }
+}
 ```
 
-A motion file holds named joint angles, holds and timed keys ([schema](schema/motion.schema.json)). The baked poses and clips play in three.js and RealityKit as the examples do, which ship as `dist/human-muscle-rig.motion.json` ([docs/INTEGRATION.md](docs/INTEGRATION.md), "Your own poses and clips").
+The right arm raised by 120°, the elbow bent by 20°. Write the file by hand or with the sliders of the viewer's Joints tab, then bake and check it on both models:
+
+```sh
+uv run python -m pipeline motion my-poses.json   # writes build/motion/my-poses/
+```
+
+The baked poses and clips play in three.js and RealityKit as the examples do ([schema](schema/motion.schema.json); [docs/INTEGRATION.md](docs/INTEGRATION.md), "Your own poses and clips").
 
 ## Use the model
 

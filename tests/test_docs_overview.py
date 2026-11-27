@@ -1,11 +1,14 @@
-"""The two Mermaid diagrams of the README stay true to the code: every stage of `pipeline all` is a node of the
-first, every label that is a path exists, and each block keeps to the plain subset (node and edge lines only)."""
+"""The README stays true to the code. Its two Mermaid diagrams: every stage of `pipeline all` is a node of the
+first, every label that is a path exists, and each block keeps to the plain subset (node and edge lines only). Its
+counts are the model's, and the pose it shows is a motion file the loader takes."""
 
 import ast
+import json
 import re
 
 import pytest
 
+from pipeline import pose
 from pipeline.paths import ROOT
 
 README = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -73,3 +76,19 @@ def test_every_path_label_exists(block):
     for label in nodes.values():
         if "/" in label or label.endswith((".pkl", ".npz", ".json")):
             assert list(ROOT.glob(label)), f"{label} is not in the checkout or after a build"
+
+
+def test_the_counts_named_are_the_models():
+    meta = json.loads((ROOT / "dist" / "human-muscle-rig.json").read_text(encoding="utf-8"))
+    for word in ("structures", "joints"):
+        named = re.search(rf"(\d+) {word}", README)
+        assert named, f"the README names no number of {word}"
+        assert int(named[1]) == len(meta[word]), f"the README names {named[1]} {word}, the model has {len(meta[word])}"
+
+
+def test_the_pose_shown_is_a_motion_file(tmp_path):
+    blocks = re.findall(r"```json\n(.*?)```", README, re.S)
+    assert len(blocks) == 1
+    path = tmp_path / "readme.json"
+    path.write_text(blocks[0], encoding="utf-8")
+    assert "reach" in pose.load(path, strict=True)["poses"]
