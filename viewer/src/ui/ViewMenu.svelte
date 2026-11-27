@@ -71,11 +71,13 @@
     const help = document.getElementById("stage-help");
     if (help) help.textContent = t(lang, "stageHelp");
   });
-  // a change of view by key or here is read once, the last of quick presses, about 400 ms after it
+  // a change of view by key or here is read once, the last of quick presses, about 400 ms after it; not one made
+  // before the bar was shown
+  const before = untrack(() => viewer.viewNote?.n);
   $effect(() => {
     const note = viewer.viewNote;
     const status = document.getElementById("stage-status");
-    if (!note || !status) return;
+    if (!note || note.n === before || !status) return;
     const text = untrack(() => {
       const word = (k?: Key) => (k ? t(viewer.lang, k) : "");
       return t(viewer.lang, note.text, { side: word(note.side), height: word(note.height) });
