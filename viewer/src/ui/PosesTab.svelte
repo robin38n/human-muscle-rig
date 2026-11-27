@@ -6,7 +6,7 @@
   import { listed } from "./lists";
   import { filters, setFold } from "./shared.svelte";
   import Shelf from "./Shelf.svelte";
-  import { focusTree, tree } from "./tree";
+  import { domId, focusTree, tree } from "./tree";
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
@@ -41,25 +41,26 @@
   }
 </script>
 
-{#snippet entries(origin: Origin)}
+{#snippet entries(origin: Origin, level = 1)}
   {#each keysOf(origin) as key (key)}
     {@const why = viewer.failed.poses[key]}
     <div
       class="choice"
       role="treeitem"
+      aria-level={level}
       data-id={key}
       data-kind="pose"
       data-name={poseName(lang, key)}
       aria-selected={shown === key}
       aria-busy={viewer.placing === key}
-      aria-describedby={why ? `why-${key}` : undefined}
+      aria-describedby={why ? domId(`why ${key}`) : undefined}
     >
       {poseName(lang, key)}
       {#if viewer.placing === key}<span class="meta">{t(lang, "placing")}</span>{/if}
     </div>
   {/each}
   {#each keysOf(origin).filter((key) => viewer.failed.poses[key]) as key (key)}
-    <p class="hint list-note" id="why-{key}">
+    <p class="hint list-note" id={domId(`why ${key}`)}>
       {t(lang, "cannotPlace", { name: poseName(lang, key), reason: viewer.failed.poses[key] })}
     </p>
   {/each}
@@ -118,7 +119,7 @@
             filtered={!!filter}
             {lang}
           >
-            {@render entries(shelf)}
+            {@render entries(shelf, 2)}
           </Shelf>
         {/each}
       </div>

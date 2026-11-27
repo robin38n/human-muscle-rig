@@ -13,7 +13,7 @@
   import { listed } from "./lists";
   import { filters, say, setFold } from "./shared.svelte";
   import Shelf from "./Shelf.svelte";
-  import { focusTree, tree } from "./tree";
+  import { domId, focusTree, tree } from "./tree";
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
@@ -55,7 +55,7 @@
   }
 </script>
 
-{#snippet entries(origin: Origin)}
+{#snippet entries(origin: Origin, level = 1)}
   {#each keysOf(origin) as key (key)}
     {@const on = viewer.clip === key}
     {@const why = viewer.failed.clips[key]}
@@ -63,11 +63,12 @@
     <div
       class="choice"
       role="treeitem"
+      aria-level={level}
       data-id={key}
       data-kind="clip"
       data-name={clipName(lang, key)}
       aria-selected={on}
-      aria-describedby={why ? `why-${key}` : undefined}
+      aria-describedby={why ? domId(`why ${key}`) : undefined}
     >
       {#if on && viewer.playing}
         <Pause size={14} fill="currentColor" strokeWidth={0} />
@@ -79,7 +80,7 @@
     </div>
   {/each}
   {#each keysOf(origin).filter((key) => viewer.failed.clips[key]) as key (key)}
-    <p class="hint list-note" id="why-{key}">
+    <p class="hint list-note" id={domId(`why ${key}`)}>
       {t(lang, "cannotPlace", { name: clipName(lang, key), reason: viewer.failed.clips[key] })}
     </p>
   {/each}
@@ -136,7 +137,7 @@
             filtered={!!filter}
             {lang}
           >
-            {@render entries(shelf)}
+            {@render entries(shelf, 2)}
           </Shelf>
         {/each}
       </div>

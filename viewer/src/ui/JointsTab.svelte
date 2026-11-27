@@ -170,14 +170,15 @@
             {partName(lang, row.part)}
           </button>
           {#each sides as h (h.id)}
+            {@const letter = h.side === "r" ? "R" : "L"}
             <button
               class="side"
               aria-pressed={viewer.handle === h.id}
-              aria-label={partName(lang, h.part, h.side)}
+              aria-label="{letter}, {partName(lang, h.part, h.side)}"
               title={partName(lang, h.part, h.side)}
               onclick={() => toggle(h)}
             >
-              {h.side === "r" ? "R" : "L"}
+              {letter}
             </button>
           {/each}
         {/if}

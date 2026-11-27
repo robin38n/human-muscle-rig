@@ -17,7 +17,7 @@
 
   function stageKeys(e: KeyboardEvent) {
     const action = stageKey(e);
-    if (!action || !viewer.uiVisible) return;
+    if (!action || e.defaultPrevented || !viewer.uiVisible) return;
     e.preventDefault();
     const lang = viewer.lang;
     if ("help" in action) help.open = true;

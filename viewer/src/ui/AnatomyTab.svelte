@@ -8,7 +8,7 @@
   import GroupItem from "./GroupItem.svelte";
   import { folds, setFold } from "./shared.svelte";
   import StructureRow from "./StructureRow.svelte";
-  import { focusTree, tree } from "./tree";
+  import { domId, focusTree, tree } from "./tree";
 
   let { viewer }: { viewer: Viewer } = $props();
   let query = $state("");
@@ -78,7 +78,7 @@
             <span class="count num">{found.groups.length}</span>
           </h3>
           {#each found.groups as view (view.group.id)}
-            <GroupItem {viewer} {view} />
+            <GroupItem {viewer} {view} level={1} />
           {/each}
         </div>
       {/if}
@@ -89,28 +89,30 @@
             <span class="count num">{found.rows.length}</span>
           </h3>
           {#each found.rows as row (row.key)}
-            <StructureRow {viewer} {row} group={owners.get(row.first.id)} />
+            <StructureRow {viewer} {row} group={owners.get(row.first.id)} level={1} />
           {/each}
         </div>
       {/if}
     {:else}
       {#each nested as section (section.key)}
         {@const name = section.kind === "region" ? regionName(lang, section.key) : layerName(lang, section.key)}
-        <div
-          class="anatomy-section"
-          role="treeitem"
-          data-id="section {section.key}"
-          data-name={name}
-          aria-label={name}
-          aria-expanded={isOpen(section.key)}
-          aria-selected="false"
-        >
-          <div class="section-head">
+        <div class="anatomy-section">
+          <div
+            class="section-head"
+            role="treeitem"
+            data-id="section {section.key}"
+            data-name={name}
+            aria-level={1}
+            aria-label={name}
+            aria-expanded={isOpen(section.key)}
+            aria-owns={isOpen(section.key) ? domId(`section ${section.key}`) : undefined}
+            aria-selected="false"
+          >
             <span class="twirl"><ChevronRight size={14} /></span>
             {name}
           </div>
           {#if isOpen(section.key)}
-            <div class="section-rows" role="group">
+            <div class="section-rows" role="group" id={domId(`section ${section.key}`)}>
               {#each section.groups as view (view.group.id)}
                 <GroupItem {viewer} {view} />
               {/each}
@@ -121,7 +123,7 @@
       {#if single.length}
         <div class="loose">
           {#each single as view (view.group.id)}
-            <GroupItem {viewer} {view} />
+            <GroupItem {viewer} {view} level={1} />
           {/each}
         </div>
       {/if}

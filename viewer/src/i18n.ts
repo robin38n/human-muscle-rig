@@ -103,8 +103,8 @@ const UI = {
   stageLabel: ["Figure: {name}", "Figur: {name}"],
   stageRole: ["figure viewer", "Figurenansicht"],
   stageHelp: [
-    "Shift and arrow keys orbit, Option or Alt and arrow keys pan, plus and minus zoom. 1 to 6: front, back, left side, right side, top, bottom. 0 resets the view, F fits the highlighted part. Tab leaves the figure.",
-    "Umschalt und Pfeiltasten kreisen, Wahl- oder Alt-Taste und Pfeiltasten verschieben, Plus und Minus zoomen. 1 bis 6: vorn, hinten, linke Seite, rechte Seite, oben, unten. 0 setzt die Ansicht zurück, F passt Hervorgehobenes ein. Tab verlässt die Figur.",
+    "Arrow keys step through the poses or moves of the list, Page Up and Page Down by file, Home and End to its ends; Space plays or pauses, comma and period step a frame, question mark lists every key. Shift and arrow keys orbit, Option or Alt and arrow keys pan, plus and minus zoom. 1 to 6: front, back, left side, right side, top, bottom. 0 resets the view, F fits the highlighted part. Tab leaves the figure.",
+    "Pfeiltasten wechseln Pose oder Bewegung der Liste, Bild auf und Bild ab je Datei, Pos1 und Ende zu ihren Enden; Leertaste spielt oder hält an, Komma und Punkt gehen ein Bild weiter, Fragezeichen listet alle Tasten. Umschalt und Pfeiltasten kreisen, Wahl- oder Alt-Taste und Pfeiltasten verschieben, Plus und Minus zoomen. 1 bis 6: vorn, hinten, linke Seite, rechte Seite, oben, unten. 0 setzt die Ansicht zurück, F passt Hervorgehobenes ein. Tab verlässt die Figur.",
   ],
   viewFrom: ["View from {side}{height}", "Ansicht von {side}{height}"],
   viewFromAbove: ["View from above", "Ansicht von oben"],
@@ -448,11 +448,6 @@ const UI = {
     "Änderung der eigenen Pose oder der Bewegung in Arbeit rückgängig machen",
   ],
   keyRedo: ["Redo", "Wiederholen"],
-  camOrbit: ["Turn the view by 15°", "Ansicht um 15° drehen"],
-  camPan: ["Move the view", "Ansicht verschieben"],
-  camZoom: ["Zoom in or out", "Vergrößern oder verkleinern"],
-  camViews: ["Front, back, left, right, top, bottom", "Vorn, hinten, links, rechts, oben, unten"],
-  camFrame: ["Frame the picked part, else the figure", "Gewählten Teil einpassen, sonst die Figur"],
   keysHint: [
     "Click the figure, then: the arrow keys step through the poses or moves, Shift and the arrows turn it.",
     "Figur anklicken, dann: Die Pfeiltasten wechseln Pose oder Bewegung, Umschalt und Pfeiltasten drehen sie.",

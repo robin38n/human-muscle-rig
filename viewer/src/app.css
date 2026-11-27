@@ -1275,19 +1275,11 @@ html.bare #view {
 }
 [aria-expanded="true"] > .twirl .lucide,
 .twirl[aria-expanded="true"] .lucide,
-.anatomy-section[aria-expanded="true"] > .section-head .twirl .lucide,
-.group[aria-expanded="true"] > .group-head .twirl .lucide {
+.section-head[aria-expanded="true"] .twirl .lucide,
+.group-head[aria-expanded="true"] .twirl .lucide {
   rotate: 90deg;
 }
-/* the focus ring of a row that holds others goes round its head, not round the rows it holds */
-.anatomy-section:focus-visible,
-.group:focus-visible {
-  outline: none;
-}
-.anatomy-section:focus-visible > .section-head,
-.group:focus-visible > .group-head {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
+.group-head:focus-visible {
   border-radius: var(--radius);
 }
 .group-head {
@@ -1530,16 +1522,8 @@ html.bare #view {
 .shelf-head:not(.flat):hover {
   background: var(--fill);
 }
-.shelf[aria-expanded="true"] > .shelf-head .twirl .lucide {
+.shelf-head[aria-expanded="true"] .twirl .lucide {
   rotate: 90deg;
-}
-/* the focus ring of a file's row goes round its head, not round the rows it holds */
-.shelf:focus-visible {
-  outline: none;
-}
-.shelf:focus-visible > .shelf-head {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
 }
 .shelf-head .name {
   flex: 1;

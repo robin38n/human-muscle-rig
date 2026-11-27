@@ -1,3 +1,4 @@
+import { CAMERA_KEYS, keyText } from "../engine/navigate";
 import type { Key } from "../i18n";
 import type { Step } from "./lists";
 
@@ -57,8 +58,6 @@ export function caps(mac: boolean) {
     end: mac ? "fn →" : "End",
     pageUp: mac ? "fn ↑" : "Page Up",
     pageDown: mac ? "fn ↓" : "Page Down",
-    shift: mac ? "⇧" : "Shift",
-    alt: mac ? "⌥" : "Alt",
     undo: mac ? "⌘ Z" : "Ctrl Z",
     redo: mac ? "⇧ ⌘ Z" : "Ctrl Shift Z",
   };
@@ -92,18 +91,7 @@ export function keyRows(mac: boolean): { title: Key; note?: Key; rows: KeyRow[] 
         { keys: ["?"], label: "keyHelp" },
       ],
     },
-    {
-      // the view's keys of 3.8-V8b (its CAMERA_KEYS take this section's place once both are merged)
-      title: "helpView",
-      rows: [
-        { keys: [`${k.shift} ← → ↑ ↓`], label: "camOrbit" },
-        { keys: [`${k.alt} ← → ↑ ↓`], label: "camPan" },
-        { keys: ["+", "−"], label: "camZoom" },
-        { keys: ["1–6"], label: "camViews" },
-        { keys: ["0"], label: "resetView" },
-        { keys: ["F"], label: "camFrame" },
-      ],
-    },
+    { title: "helpView", rows: viewRows(mac) },
     {
       title: "helpEdit",
       rows: [
@@ -112,6 +100,20 @@ export function keyRows(mac: boolean): { title: Key; note?: Key; rows: KeyRow[] 
       ],
     },
   ];
+}
+
+// The view's keys (engine/navigate.ts), the four ways of orbiting and of panning and the two of zooming one row each.
+function viewRows(mac: boolean): KeyRow[] {
+  const together: Record<string, Key> = { orbit: "viewOrbit", pan: "viewPan", zoom: "viewZoom" };
+  const rows: (KeyRow & { group: string })[] = [];
+  for (const k of CAMERA_KEYS) {
+    const group = k.id.split("-")[0];
+    const keys = k.keys.map((combo) => keyText(combo, mac));
+    const row = group in together ? rows.find((r) => r.group === group) : undefined;
+    if (row) row.keys.push(...keys);
+    else rows.push({ group, keys, label: together[group] ?? k.label });
+  }
+  return rows.map(({ keys, label }) => ({ keys, label }));
 }
 
 /** Whether the page runs on a Mac (or an iPad), where the Command key does what Ctrl does elsewhere. */

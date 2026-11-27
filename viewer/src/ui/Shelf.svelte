@@ -4,10 +4,12 @@
   import type { Lang } from "../engine/meta";
   import { t } from "../i18n";
   import { folds, setFold } from "./shared.svelte";
+  import { domId } from "./tree";
 
   // A file of the library in a list of poses or moves, a row of the list's tree (ui/tree.ts): its name and how many it
-  // has, folded until opened, and open while the list's filter leaves some of it (`filtered`). One that cannot be shown
-  // says why. Which are open is kept over a visit to another tab and a reload (./shared.svelte.ts).
+  // has, folded until opened, and open while the list's filter leaves some of it (`filtered`). Its rows follow it, owned
+  // by it for assistive technology. One that cannot be shown says why. Which are open is kept over a visit to another
+  // tab and a reload (./shared.svelte.ts).
   let {
     id,
     name,
@@ -35,33 +37,45 @@
     if (shows) setFold(id, true);
   });
   const open = $derived(filtered || !!folds[id]);
+  const rows = $derived(domId(id));
 </script>
 
-{#if problem}
-  {@const why = t(lang, "cannotShow", { reason: problem })}
-  <div class="shelf" role="treeitem" data-id={id} data-name={name} aria-selected="false" aria-label="{name}: {why}">
-    <div class="shelf-head flat"><span class="name" title={name}>{name}</span></div>
+<div class="shelf">
+  {#if problem}
+    {@const why = t(lang, "cannotShow", { reason: problem })}
+    <div
+      class="shelf-head flat"
+      role="treeitem"
+      data-id={id}
+      data-name={name}
+      aria-level={1}
+      aria-selected="false"
+      aria-label="{name}: {why}"
+    >
+      <span class="name" title={name}>{name}</span>
+    </div>
     <p class="hint list-note">{why}</p>
-  </div>
-{:else}
-  <div
-    class="shelf"
-    role="treeitem"
-    data-id={id}
-    data-name={name}
-    aria-selected="false"
-    aria-expanded={open}
-    aria-label="{name}, {label}"
-  >
-    <div class="shelf-head" title={name}>
+  {:else}
+    <div
+      class="shelf-head"
+      role="treeitem"
+      title={name}
+      data-id={id}
+      data-name={name}
+      aria-level={1}
+      aria-selected="false"
+      aria-expanded={open}
+      aria-owns={open ? rows : undefined}
+      aria-label="{name}, {label}"
+    >
       <span class="twirl"><ChevronRight size={14} /></span>
       <span class="name">{name}</span>
       <span class="count num">{count}</span>
     </div>
     {#if open}
-      <div class="shelf-rows" role="group">
+      <div class="shelf-rows" role="group" id={rows}>
         {@render children()}
       </div>
     {/if}
-  </div>
-{/if}
+  {/if}
+</div>

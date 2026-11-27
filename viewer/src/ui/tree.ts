@@ -81,9 +81,9 @@ export interface TreeOptions {
 const TYPED_FOR = 600; // ms a typed letter waits for the next one of the same name
 
 /**
- * Svelte action for a `role="tree"` element whose rows are `role="treeitem"` elements with a `data-id`; a row that
- * holds others carries `aria-expanded` (and `data-acts` where Enter does its action), a click on its `data-fold`
- * part opens or closes it, and buttons in it marked `data-cell` are reached with Right. The action keeps one row in
+ * Svelte action for a `role="tree"` element whose rows are `role="treeitem"` elements with a `data-id` and an
+ * `aria-level` (else their nesting gives it); a row that holds others carries `aria-expanded` (and `data-acts` where Enter does its action), a click on its `data-fold`
+ * part opens or closes it, and buttons beside it whose `data-cell` is its `data-id` are reached with Right. The action keeps one row in
  * the Tab order: the one last focused while focus is in the tree, else the selected one, else the first.
  */
 export const tree: Action<HTMLElement, TreeOptions> = (node, initial) => {
@@ -97,6 +97,8 @@ export const tree: Action<HTMLElement, TreeOptions> = (node, initial) => {
   const rowOf = (el: EventTarget | null) =>
     el instanceof Element ? el.closest<HTMLElement>('[role="treeitem"]') : null;
   const level = (el: HTMLElement) => {
+    const given = Number(el.getAttribute("aria-level"));
+    if (given) return given;
     let n = 0;
     for (
       let at: HTMLElement | null = el;
@@ -116,7 +118,10 @@ export const tree: Action<HTMLElement, TreeOptions> = (node, initial) => {
     };
   };
   const cells = (row: HTMLElement) =>
-    [...row.querySelectorAll<HTMLElement>("[data-cell]")].filter((c) => rowOf(c) === row && !c.matches(":disabled"));
+    [...node.querySelectorAll<HTMLElement>("[data-cell]")].filter(
+      (c) => c.dataset.cell === row.dataset.id && !c.matches(":disabled"),
+    );
+  const rowOfCell = (cell: HTMLElement) => rows().find((r) => r.dataset.id === cell.dataset.cell) ?? null;
 
   // exactly one row takes Tab
   function settle() {
@@ -136,8 +141,8 @@ export const tree: Action<HTMLElement, TreeOptions> = (node, initial) => {
       if (c.getAttribute("tabindex") !== "-1") c.setAttribute("tabindex", "-1");
   }
 
-  function focus(el: HTMLElement) {
-    current = rowOf(el) ?? el;
+  function focus(el: HTMLElement, row: HTMLElement = el) {
+    current = row;
     settle();
     el.focus({ preventScroll: true });
     el.scrollIntoView({ block: "nearest" });
@@ -145,10 +150,10 @@ export const tree: Action<HTMLElement, TreeOptions> = (node, initial) => {
 
   function keydown(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const row = rowOf(e.target);
-    if (!row || !node.contains(row)) return;
     // in a row's buttons: Left and Right go along them and out, Up and Down to the row above or below
-    const cell = e.target !== row ? (e.target as HTMLElement).closest<HTMLElement>("[data-cell]") : null;
+    const cell = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>("[data-cell]") : null;
+    const row = cell ? rowOfCell(cell) : rowOf(e.target);
+    if (!row || !node.contains(row)) return;
     const all = rows();
     const at = all.indexOf(row);
     if (cell) {
@@ -166,7 +171,7 @@ export const tree: Action<HTMLElement, TreeOptions> = (node, initial) => {
                 : undefined;
       if (e.key === "ArrowRight" || e.key === "ArrowLeft" || e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
-        if (to) focus(to);
+        if (to) focus(to, list.includes(to) ? row : to);
       }
       return;
     }
@@ -194,7 +199,7 @@ export const tree: Action<HTMLElement, TreeOptions> = (node, initial) => {
       const first = cells(row)[0];
       if (first) {
         e.preventDefault();
-        focus(first);
+        focus(first, row);
       }
       return;
     }
@@ -258,6 +263,9 @@ export const tree: Action<HTMLElement, TreeOptions> = (node, initial) => {
     },
   };
 };
+
+/** An id for the DOM from any key: what `aria-owns` and `aria-describedby` can name. */
+export const domId = (key: string) => "t-" + key.replace(/[^\w-]/g, "-");
 
 /** Focus the row of a tree that takes Tab. */
 export function focusTree(node: HTMLElement | null | undefined) {
