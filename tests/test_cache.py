@@ -1,4 +1,5 @@
 import modulefinder
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -52,6 +53,17 @@ def test_every_module_a_stage_imports_is_in_its_key():
         finder.import_hook(f"{cache.PACKAGE.name}.{name}")
         imported = {Path(m.__file__) for m in finder.modules.values()} - {cache.PACKAGE / "__init__.py"}
         assert imported - set(cache.sources(name)) == set(), name
+
+
+def test_an_edit_to_any_check_changes_the_key_of_what_the_verify_code_made(tmp_path, monkeypatch):
+    copy = tmp_path / "pipeline"
+    shutil.copytree(cache.PACKAGE, copy, ignore=shutil.ignore_patterns("__pycache__"))
+    monkeypatch.setattr(cache, "PACKAGE", copy)
+    key = cache.key(*cache.sources("verify"))
+    for path in sorted((copy / "checks").glob("*.py")):
+        path.write_text(path.read_text() + "# touched\n")
+        assert cache.key(*cache.sources("verify")) != key, path.name
+        key = cache.key(*cache.sources("verify"))
 
 
 def test_key_changes_with_every_kind_of_input(tmp_path):

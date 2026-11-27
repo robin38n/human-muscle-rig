@@ -1,0 +1,150 @@
+"""Checks on the surfaces as seen: the lighter one closed, neither seen through, every cell and patch seen, and the
+lighter surface following the full one."""
+
+import json
+
+import numpy as np
+
+from .. import fixtures, pose, rays
+from ..paths import BUILD
+from .files import _metadata
+
+# share of the rays from outside that meet a face from behind first, in any authored pose or clip frame (§13.7)
+SEE_THROUGH = {"full": 0.0015, "lite": 0.004}
+# the lighter surface follows the full one: in any pose or clip frame at most FOLLOW_SHARE of its vertices move
+# more than FOLLOW metres towards or away from the full model's nearest vertex, against the rest pose
+FOLLOW, FOLLOW_SHARE = 0.01, 0.01  # from the first build: 0.7 % (t_pose); owner, 2026-11-19
+
+
+def closed_manifold(V, F):
+    """Problems that keep a mesh, its vertices merged by position, from being one closed 2-manifold turned
+    outwards, the welded vertex count and the volume."""
+    from scipy import sparse
+    from scipy.sparse import csgraph
+
+    from .. import meshops
+
+    V, F = meshops.weld(np.asarray(V, np.float64), np.asarray(F, np.int64))
+    problems = []
+    boundary, non_manifold = meshops.edge_stats(F)
+    if boundary or non_manifold:
+        problems.append(f"{boundary} open and {non_manifold} non-manifold edges")
+    directed = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+    if len(np.unique(directed, axis=0)) < len(directed):
+        problems.append("faces turned against their neighbours")
+    # round every vertex its faces make one fan: the edges across from it join up into one ring
+    n, corner = len(V), F.ravel()
+    ends = np.concatenate([corner * n + np.roll(F, -1, axis=1).ravel(), corner * n + np.roll(F, -2, axis=1).ravel()])
+    nodes, index = np.unique(ends, return_inverse=True)
+    ring = sparse.coo_matrix((np.ones(len(corner)), (index[: len(corner)], index[len(corner) :])), (len(nodes),) * 2)
+    fans, used = csgraph.connected_components(ring, directed=False)[0], len(np.unique(F))
+    if fans != used:
+        problems.append(f"{fans - used} vertices where the faces meet in more than one fan")
+    if (pieces := len(np.unique(meshops.components(F, n)))) != 1:
+        problems.append(f"{pieces} separate pieces")
+    if (volume := meshops.volume(V, F)) <= 0:
+        problems.append("turned inwards")
+    return problems, n, volume
+
+
+def check_closed(m):
+    """The lighter model is one closed 2-manifold, its copies at cell and patch borders merged."""
+    V, _, _, F = rays.joined(m)
+    problems, n, volume = closed_manifold(V, F)
+    return not problems, "; ".join(problems) or (
+        f"{len(F)} triangles on {n} vertices merged by position: one closed surface, {volume * 1000:.1f} litres"
+    )
+
+
+def see_through_frames(release, motion):
+    """{kind: {name: local rotations}}: authored poses, every clip frame and the range sweeps."""
+    return {
+        "pose": {f"pose {name}": motion.local(name)[0] for name in motion.poses},
+        "clip frame": {f"{c['name']} frame {f}": q for c in release.clips for f, q in enumerate(c["rotations"])},
+        "range sweep": {f"sweep {name}": q for name, q in rays.sweeps(motion).items()},
+    }
+
+
+def check_see_through(counts, kinds, variant):
+    """Rays from outside on a grid of rays.STEP from 14 directions whose first face is met from behind (§13.7): at
+    most SEE_THROUGH[variant] of them in any authored pose or clip frame; the range sweeps are reported only.
+
+    counts: {frame: (met from behind, rays)}; kinds: {kind: [frame names]}.
+    """
+    limit, problems, parts = SEE_THROUGH[variant], [], []
+    for kind, names in kinds.items():
+        share = {name: counts[name][0] / max(counts[name][1], 1) for name in names}
+        worst = max(share, key=share.get)
+        total = sum(counts[name][0] for name in names) / max(sum(counts[name][1] for name in names), 1)
+        if kind != "range sweep" and share[worst] > limit:
+            problems.append(f"{worst}: {share[worst]:.3%} of the rays (limit {limit:.2%})")
+        parts.append(f"{len(names)} {kind}s at most {share[worst]:.3%} ({worst}), {total:.3%} of all rays")
+    return not problems, "; ".join(problems + parts) + " (sweeps not limited)"
+
+
+def check_seen(release, variant, motion, lattice, moving=None):
+    """Every cell of the lighter model and every listed patch of the variant has faces seen: met first from the
+    front by rays from 14 directions at rest, or along the view of a shot in its pose (all shots, both models'),
+    on a grid of rays.SEEN_STEP; or among `moving`, the faces the see-through rays met from the front in the
+    authored poses, clip frames and range sweeps ("never seen" is judged over the range of motion, §13).
+    The pairs the patch list leaves out are named, as a note."""
+    from .. import patches
+
+    meta, shots = _metadata(), json.load(open(BUILD / "verify" / "shots.json"))
+    m = release.model(variant)
+    sk = m.skeleton
+    V, J, W, F = rays.joined(m)
+    cell = np.concatenate([layer.cell[layer.F[:, 0]] for layer in m.layers.values()]).astype(int)
+    seen = rays.seen(V, F)
+    shown = shots["shots"] + shots.get("lite", [])
+    for shot in shown:
+        q, root = fixtures.shot_pose(release.rigged, release.clips, motion, shot)
+        P = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
+        az, el = np.radians(shot["view"]["azimuth"]), np.radians(shot["view"]["elevation"])
+        seen |= rays.seen(P, F, [-np.array([np.sin(az) * np.cos(el), np.sin(el), np.cos(az) * np.cos(el)])])
+    listed = {p["cell"]: f"{p['covering']} over {'+'.join(p['deep'])}" for p in meta.get("patches", ())
+              if variant in p["variants"]}  # fmt: skip
+    wanted = set(listed) | (set(np.unique(cell).tolist()) if variant == "lite" else set())
+    name = {s["cell"]: s["id"] for s in meta["structures"]} | listed
+    shot_seen = set(np.unique(cell[seen]).tolist())
+    if moving is not None:
+        seen |= moving
+    unseen = [name.get(c, f"cell {c}") for c in sorted(wanted - set(np.unique(cell[seen]).tolist()))]
+    later = len(wanted - shot_seen) - len(unseen)
+    found = patches.unlisted(m, variant, lattice=lattice)
+    note = ", ".join(f"{p['covering'][:-2]} over {'+'.join(d[:-2] for d in p['deep'])} {p['faces']}"
+                     for p in found if p["covering"].endswith("_r"))  # fmt: skip
+    what = f"{len(wanted) - len(unseen)} of {len(wanted)} {'cells' if variant == 'lite' else 'listed patches'}"
+    detail = (f"{what} seen at rest or in {len(shown)} shots, {later} of them only in poses, clip frames or range "
+              f"sweeps; unlisted pairs, not drawn (right side): {note or 'none'}")  # fmt: skip
+    return not unseen, (f"never seen: {', '.join(unseen)}; " if unseen else "") + detail
+
+
+def check_follows(full, lite, clips, motion):
+    """The lighter surface follows the full model's: each lighter vertex keeps its distance from the nearest
+    vertex of the full model, posed as at rest (sampled clip frames and every pose)."""
+    from scipy.spatial import cKDTree
+
+    sk = full.skeleton
+    Vf, Jf, Wf, _ = rays.joined(full)
+    Vl, Jl, Wl, _ = rays.joined(lite)
+    cell = np.concatenate([layer.cell for layer in lite.layers.values()])
+    name = {i.cell: i.id for i in lite.instances}
+    rest = cKDTree(Vf).query(Vl)[0]
+    frames = [(f"{c['name']} frame {f}", c["rotations"][f]) for c in clips for f in range(0, len(c["times"]), 6)]
+    frames += [(f"pose {pose_name}", motion.local(pose_name)[0]) for pose_name in motion.poses]
+    share, most = (0.0, ""), (0.0, "")
+    for where, q in frames:
+        M = pose.skin_matrices(sk, pose.world_matrices(sk, q))
+        change = np.abs(cKDTree(pose.skin(Vf, Jf, Wf, M)).query(pose.skin(Vl, Jl, Wl, M))[0] - rest)
+        if (off := float((change > FOLLOW).mean())) > share[0]:
+            share = (off, where)
+        k = int(change.argmax())
+        if change[k] > most[0]:
+            most = (float(change[k]), f"{name.get(int(cell[k]), 'a patch')} in {where}")
+    ok = share[0] <= FOLLOW_SHARE
+    return ok, (
+        f"{len(frames)} poses and frames; at most {share[0]:.2%} of the vertices move over {FOLLOW * 1000:g} mm "
+        f"towards or away from the full model ({share[1]}; limit {FOLLOW_SHARE:.1%}), "
+        f"the most {most[0] * 1000:.1f} mm ({most[1]})"
+    )

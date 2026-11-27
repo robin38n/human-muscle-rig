@@ -1,0 +1,360 @@
+"""Checks on the figure on its equipment and the floor, read from dist/: anchors and props, and the stance."""
+
+import numpy as np
+
+from .. import anchors, pose, props
+from ..paths import DIST
+from .files import FILES, _metadata, glb_clips
+
+# metres, for the figure on its equipment and the floor: an anchor may be this far off its target (`miss`) and
+# the tissue round it this far from the prop it is held on (`gap`); the body may sink this deep into a prop
+# or the floor (`sunk`), deeper where it is held, because soft tissue gives way (`pressed`); a looping clip
+# ends this near to where it began (`loop`)
+HOLD_LIMITS = {"miss": 0.005, "gap": 0.005, "sunk": 0.008, "pressed": 0.015, "loop": 0.001}
+# the stance (DESIGN §17), metres and degrees. A foot is held flat on the floor where its heel and ball are held, each
+# on the floor or by a pin that lies within `off` of it. Then heel and ball stay within `off` of the floor (the heel by
+# its underside, as it rests) and within `slide` of where they were when the foot was first held so, the sole is
+# turned at most `roll` off level about its length, and the knee lies at most `inside` from the line through heel and
+# ball towards the body's middle and `outside` away from it. A foot that stands on the floor unheld (its lowest point
+# within TOUCH) keeps heel and ball within `slide` of where they came down. `off` and `slide` are the 5 mm an anchor
+# may miss its target; `roll` lifts an edge of a sole 9 cm wide by as much; the knees of a squat to thighs level on
+# feet 30 degrees out lie 80 mm inside the feet's lines, of the examples' 70 mm, where the knees fallen together lay
+# 179 mm; `outside`, half a foot's width, puts the knee beyond the foot's outer edge
+STANCE_LIMITS = {"off": 0.005, "slide": 0.005, "roll": 3.0, "inside": 0.10, "outside": 0.05}
+TOUCH = 0.01
+
+
+class Surface:
+    """Every vertex of a model, for the figure against its equipment and the floor.
+
+    A sample of every third vertex saw 3 mm of a muscle that stood 9 mm into a wall. All vertices are posed
+    as one sparse product per frame: their weighted rest positions times the stacked skin matrices.
+    """
+
+    def __init__(self, m):
+        from scipy import sparse
+
+        layers = list(m.layers.values())
+        self.joints = np.concatenate([la.joints for la in layers])
+        self.weights = np.concatenate([la.weights for la in layers]).astype(np.float64)
+        n, k = self.joints.shape
+        homogeneous = np.concatenate([np.concatenate([la.V for la in layers]), np.ones((n, 1))], axis=1)
+        columns = self.joints[:, :, None].astype(np.int64) * 4 + np.arange(4)
+        values = self.weights[:, :, None] * homogeneous[:, None, :]
+        shape = (n, 4 * len(m.skeleton.names))
+        self.blend = sparse.csr_matrix((values.ravel(), columns.ravel(), np.arange(n + 1) * 4 * k), shape=shape)
+
+    def posed(self, matrices):
+        """Positions (n, 3) for skin matrices (J, 4, 4)."""
+        return self.blend @ matrices[:, :3, :].transpose(0, 2, 1).reshape(-1, 3)
+
+
+def against_props(m, body, q, root, setup, held):
+    """One placed frame against its equipment and the floor.
+
+    body: a Surface; setup: {id: Prop}; held: [(Anchor, Target, id of the prop it is held on, `floor`, or None
+    for a pin)]. Returns the worst of each measure of HOLD_LIMITS as {measure: (metres, what)}, and the anchors
+    that are held beyond the end of their prop.
+    """
+    sk = m.skeleton
+    world = pose.world_matrices(sk, q, root)
+    P = body.posed(pose.skin_matrices(sk, world))
+    worst = dict.fromkeys(("miss", "gap", "sunk", "pressed"), (0.0, ""))
+    beyond, soft = [], {}  # soft: per prop, the surface points of what is held on it
+
+    def note(measure, metres, what):
+        if metres > worst[measure][0]:
+            worst[measure] = (float(metres), what)
+
+    def depth(on):
+        return -P[:, 1] if on == props.FLOOR else -setup[on].distance(P)
+
+    for anchor, target, on in held:
+        at = anchor.at(sk, m.layers, world, target)
+        note("miss", target.miss(at), f"{anchor.name} off {on or 'its pin'}")
+        if on is None:
+            continue
+        region = (body.weights * np.isin(body.joints, anchor.region)).sum(axis=1) > 0.5
+        soft[on] = soft.get(on, False) | region
+        if on != props.FLOOR and not setup[on].carries(target, at):
+            beyond.append(f"{anchor.name} beyond the end of {on}")
+        if anchor.joint is not None and region.any():  # a region by itself rests on its plane: that is its miss
+            note("gap", -depth(on)[region].max(), f"{anchor.name} from {on}")
+    for on in (props.FLOOR, *setup):
+        held_here = soft.get(on, np.zeros(len(P), bool))
+        if not held_here.all():
+            note("sunk", depth(on)[~held_here].max(), f"into {on}")
+        if held_here.any():
+            note("pressed", depth(on)[held_here].max(), f"into {on} where it holds")
+    return worst, beyond
+
+
+def against_body(m, layers, world, touches):
+    """Places held on the same body in one posed frame: {measure: (metres, what)} for "miss" (a held point from the
+    surface its target rests with, or from the target's point) and "pressed" (how far the held part's tissue lies
+    under the target's surface, along the target's facing), and the touches whose places face away from each other.
+
+    layers: of the model judged; world: pose.world_matrices; touches: [(Anchor, Anchor it is held on)].
+    """
+    sk = m.skeleton
+    worst, away = dict.fromkeys(("miss", "pressed"), (0.0, "")), []
+    for held, on in touches:
+        at = held.at(sk, layers, world)
+        contact = on.surface(sk, layers, world) if on.region else on.at(sk, layers, world)[None]
+        gap = np.linalg.norm(contact - at, axis=1)
+        if gap.min() > worst["miss"][0]:
+            worst["miss"] = (float(gap.min()), f"{held.name} off {on.name}")
+        if on.facing is None:
+            continue
+        normal = world[on.joint, :3, :3] @ np.asarray(on.facing)
+        if held.facing is not None and normal @ (world[held.joint, :3, :3] @ np.asarray(held.facing)) > 0:
+            away.append(f"{held.name} faces away from {on.name}")
+        if held.region:
+            c = contact[np.argmin(gap)]
+            tissue = held.surface(sk, layers, world)
+            tissue = tissue[np.linalg.norm(tissue - c, axis=1) < 0.03]
+            depth = float(np.max(-(tissue - c) @ normal, initial=0.0))
+            if depth > worst["pressed"][0]:
+                worst["pressed"] = (depth, f"{held.name} into {on.name}")
+    return worst, away
+
+
+def written(m, variant="full"):
+    """What `check_anchors` judges, read from dist/: (anchors by name, setups by name, poses, clips) of the metadata
+    and the GLB of `variant`. The clips' rotations are those of the written animations."""
+    meta = _metadata()
+    sk = m.skeleton
+    index = {name: j for j, name in enumerate(sk.names)}
+    poses = []
+    for name, entry in meta["poses"].items():
+        q = np.tile(pose.IDENTITY, (len(sk.names), 1))
+        for joint, rotation in entry["rotations"].items():
+            q[index[joint]] = rotation
+        poses.append((f"pose {name}", q, np.array(entry["rootTranslation"]), entry.get("setup"), entry.get("hold")))
+    baked = glb_clips(DIST / FILES[variant]["glb"])
+    clips = [(c["name"], *baked[c["name"]], c.get("holds", ()), c.get("setup"), c["loop"]) for c in meta["clips"]]
+    return anchors.listed(sk, meta["anchors"]), props.load(meta["setups"]), poses, clips
+
+
+def check_anchors(m, named, setups, poses, clips, shown=None):
+    """Held anchors stay on their targets, and the body stays out of the equipment and the floor.
+
+    named: {name: Anchor}, those of `m`, the full model, which places the figure; setups: {name: {id: Prop}};
+    poses: [(where, q, root, setup name, hold)], holds in the metadata's form; clips: [(name, rotations, root, holds,
+    setup name, loops)] with the clip's `holds`. The surface against props and floor is that of `shown` (default
+    `m`). `written` reads all of it from dist/.
+    """
+    sk = m.skeleton
+    body = Surface(shown or m)
+    worst = dict.fromkeys(HOLD_LIMITS, (0.0, ""))
+    beyond, frames, with_holds = [], 0, 0
+
+    def judge(where, q, root, setup, held, touches=()):
+        nonlocal frames, with_holds
+        found, off = against_props(m, body, q, root, setups.get(setup, {}), held)
+        if touches:
+            on_body, away = against_body(m, (shown or m).layers, pose.world_matrices(sk, q, root), touches)
+            found = {k: max(v, on_body.get(k, (0.0, "")), key=lambda e: e[0]) for k, v in found.items()}
+            off = [*off, *away]
+        for measure, (metres, what) in found.items():
+            if metres > worst[measure][0]:
+                worst[measure] = (metres, f"{where}: {what}")
+        beyond.extend(f"{where}: {what}" for what in off)
+        frames += 1
+        with_holds += bool(held or touches)
+
+    def posed(q, root):
+        return body.posed(pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
+
+    for where, q, root, setup, hold in poses:
+        hold = {a: h for a, h in (hold or {}).items() if h["kind"] != anchors.PIN}
+        targets = anchors.held(hold, named)
+        held = [(anchor, target, hold[anchor.name]["prop"]) for anchor, target in targets.items()]
+        judge(where, q, root, setup, held, anchors.touches(hold, named))
+    for name, rotations, root, holds, setup, loops in clips:
+        held = anchors.held_frames(sk, m.layers, rotations, root, holds, named)
+        touching = anchors.touch_frames(holds, named, len(rotations))
+        for f in range(len(rotations)):
+            judge(f"{name} frame {f}", rotations[f], root[f], setup, held[f], touching[f])
+        # where the body is, not only the root: holds may turn the root as well
+        apart = float(np.linalg.norm(posed(rotations[-1], root[-1]) - posed(rotations[0], root[0]), axis=1).max())
+        apart = apart if loops else 0.0
+        if apart > worst["loop"][0]:
+            worst["loop"] = (apart, f"{name} ends away from where it began")
+    problems = beyond[:5] + [
+        f"{worst[measure][1]} by {worst[measure][0] * 1000:.1f} mm (limit {limit * 1000:g})"
+        for measure, limit in HOLD_LIMITS.items()
+        if worst[measure][0] > limit
+    ]
+
+    def mm(measure):
+        return f"{worst[measure][0] * 1000:.1f} mm" + (f" ({worst[measure][1]})" if worst[measure][0] >= 5e-5 else "")
+
+    detail = f"{with_holds} of {frames} poses and frames held"
+    if with_holds:
+        detail += f"; anchors at most {mm('miss')} off, held tissue {mm('gap')} away and {mm('pressed')} pressed in"
+    detail += f"; body at most {mm('sunk')} into a prop or the floor; loops close to {mm('loop')}"
+    return not problems, "; ".join(problems + [detail])
+
+
+class Feet:
+    """Both feet of a posed figure against the floor: heel and ball, the sole's roll, the knee beside the foot's line,
+    the heel's underside and the lowest point of the foot.
+
+    The points come from the anchors (`heel_r`, `ball_r` and the left twins); the heel's underside and the foot's
+    surface from the model `shown`, every vertex of the part.
+    """
+
+    SIDES = ("_r", "_l")
+
+    def __init__(self, m, named, shown=None):
+        sk = m.skeleton
+        self.sk = sk
+        self.pelvis = sk.index("pelvis")
+        self.sides = {}
+        for side in self.SIDES:
+            heel, ball = named["heel" + side], named["ball" + side]
+            foot = [sk.index(f"foot{side}"), sk.index(f"toes{side}")]
+            point = sk.positions[heel.joint] + np.asarray(heel.offset)
+            under, sole = [], []
+            for layer in (shown or m).layers.values():
+                for picks, own in ((under, anchors.bound_to(layer, heel.region) &
+                                    (np.linalg.norm(layer.V - point, axis=1) < heel.within)),
+                                   (sole, anchors.bound_to(layer, foot))):  # fmt: skip
+                    picks.append((layer.V[own].astype(np.float64), layer.joints[own], layer.weights[own]))
+            self.sides[side] = {
+                "heel": heel, "ball": ball, "shin": sk.index(f"shin{side}"), "foot": foot[0],
+                "across": pose.across(sk, heel, ball),
+                "under": [np.concatenate(p) for p in zip(*under)], "sole": [np.concatenate(p) for p in zip(*sole)],
+            }  # fmt: skip
+
+    def measure(self, q, root, side):
+        """{heel, ball: points (3,); low: heights of the heel's underside and of the ball; roll: degrees the sole
+        is turned off level about its length; knee: metres the knee lies from the foot's line towards the body's
+        middle (negative: away from it); touch: height of the lowest point of the foot}"""
+        s, sk = self.sides[side], self.sk
+        world = pose.world_matrices(sk, q, root)
+        matrices = pose.skin_matrices(sk, world)
+        heel, ball = (
+            world[a.joint, :3, :3] @ np.asarray(a.offset) + world[a.joint, :3, 3] for a in (s["heel"], s["ball"])
+        )
+        across = world[s["foot"], :3, :3] @ s["across"]
+        along = (ball - heel) * [1.0, 0.0, 1.0]
+        normal = np.cross([0.0, 1.0, 0.0], along / np.linalg.norm(along))
+        inward = world[self.pelvis, :3, 0] * (1.0 if side == "_r" else -1.0)  # the pelvis's x points to the body's left
+        normal *= 1.0 if normal @ inward >= 0 else -1.0
+        return {
+            "heel": heel,
+            "ball": ball,
+            "low": (pose.skin(*s["under"], matrices)[:, 1].min(), ball[1]),
+            "roll": float(np.degrees(np.arcsin(min(1.0, abs(across[1]))))),
+            "knee": float((world[s["shin"], :3, 3] - heel) @ normal),
+            "touch": float(pose.skin(*s["sole"], matrices)[:, 1].min()),
+        }
+
+
+def flat_on_floor(entries, side):
+    """Whether the heel and ball of a side are held flat on the floor: each on the floor, or by a pin that lies within
+    STANCE_LIMITS["off"] of it. entries: {anchor name: (Target, prop id or None for a pin)}."""
+    for part in ("heel", "ball"):
+        target, prop = entries.get(part + side, (None, None))
+        if target is None:
+            return False
+        on_floor = target.kind == "plane" and prop == props.FLOOR
+        pinned = prop is None and target.kind == "point" and abs(target.point[1]) <= STANCE_LIMITS["off"]
+        if not (on_floor or pinned):
+            return False
+    return True
+
+
+def stance(m, named, poses, clips, shown=None):
+    """The worst of each measure of STANCE_LIMITS as {measure: (value, where)}, and how many feet it judged.
+
+    poses: [(where, q, root, hold)], holds in the metadata's form; clips: [(name, rotations, root, holds)] with the
+    clip's `holds`. The anchors are those of `m`, which places the figure; the surface is that of `shown`.
+    """
+    feet = Feet(m, named, shown)
+    worst = dict.fromkeys(STANCE_LIMITS, (0.0, ""))
+    judged = 0
+
+    def note(measure, value, where):
+        if value > worst[measure][0]:
+            worst[measure] = (float(value), where)
+
+    def slide(got, start):
+        return max(np.linalg.norm((got[p] - start[p]) * [1.0, 0.0, 1.0]) for p in ("heel", "ball"))
+
+    def judge(where, got, start=None):
+        nonlocal judged
+        judged += 1
+        note("off", max(abs(v) for v in got["low"]), where)
+        note("roll", got["roll"], where)
+        note("inside", got["knee"], where)
+        note("outside", -got["knee"], where)
+        if start is not None:
+            note("slide", slide(got, start), where)
+
+    for where, q, root, hold in poses:
+        targets = anchors.held({a: h for a, h in (hold or {}).items() if h["kind"] != anchors.PIN}, named)
+        entries = {a.name: (t, hold[a.name].get("prop")) for a, t in targets.items()}
+        for side in Feet.SIDES:
+            if flat_on_floor(entries, side):
+                judge(f"{where}, {side[1:]} foot", feet.measure(q, root, side))
+    for name, rotations, root, holds in clips:
+        frames = anchors.held_frames(m.skeleton, m.layers, rotations, root, holds, named)
+        for side in Feet.SIDES:
+            start = free = None  # where the foot was when it was first held flat, or came down unheld
+            for f in range(len(rotations)):
+                entries = {a.name: (t, prop) for a, t, prop in frames[f]}
+                got = feet.measure(rotations[f], root[f], side)
+                where = f"{name} frame {f}, {side[1:]} foot"
+                if flat_on_floor(entries, side):
+                    start, free = start or got, None
+                    judge(where, got, start)
+                    continue
+                start = None
+                foot_held = any(a.endswith(side) and a.startswith(("heel", "ball", "toes")) for a in entries)
+                if foot_held or got["touch"] > TOUCH:
+                    free = None
+                    continue
+                free = free or got
+                note("slide", slide(got, free), where)
+    return worst, judged
+
+
+def stance_detail(worst, judged):
+    """(ok, detail) of `stance`'s result."""
+
+    def show(measure, value):
+        return f"{value:.1f} degrees" if measure == "roll" else f"{value * 1000:.1f} mm"
+
+    problems = [
+        f"{worst[k][1]}: {k} {show(k, worst[k][0])} (limit {show(k, limit)})"
+        for k, limit in STANCE_LIMITS.items()
+        if worst[k][0] > limit
+    ]
+    detail = f"{judged} feet held flat on the floor in poses and frames; " + ", ".join(
+        f"{k} {show(k, worst[k][0])}" + (f" ({worst[k][1]})" if worst[k][1] else "") for k in STANCE_LIMITS
+    )
+    return not problems, "; ".join(problems + [detail])
+
+
+def check_stance(m, variant="full", shown=None):
+    """Feet held flat on the floor stay flat and in place, the knees over them; feet standing unheld do not slide.
+
+    Judged from what was written to dist/, as `check_anchors` reads it: the anchors are those of `m`, the full model;
+    the surface (the heel's underside, what touches the floor) that of `shown`, whose GLB of `variant` gives the clips.
+    """
+    meta = _metadata()
+    sk = m.skeleton
+    named = anchors.listed(sk, meta["anchors"])
+    index = {name: j for j, name in enumerate(sk.names)}
+    poses = []
+    for name, entry in meta["poses"].items():
+        q = np.tile(pose.IDENTITY, (len(sk.names), 1))
+        for joint, rotation in entry["rotations"].items():
+            q[index[joint]] = rotation
+        poses.append((f"pose {name}", q, np.array(entry["rootTranslation"]), entry.get("hold")))
+    baked = glb_clips(DIST / FILES[variant]["glb"])
+    clips = [(c["name"], *baked[c["name"]], c.get("holds", ())) for c in meta["clips"]]
+    return stance_detail(*stance(m, named, poses, clips, shown))

@@ -3,6 +3,7 @@ import pytest
 
 from pipeline import anchors, export_glb, pose, props, verify
 from pipeline.anchors import Anchor
+from pipeline.checks import holds, lengths
 from pipeline.props import Prop
 from tests.shapes import INFO, box, chain_skeleton, tiny_model
 
@@ -149,8 +150,8 @@ def test_the_stretch_check_fails_a_jump_in_a_clip_or_a_sweep_and_a_neutral_pose_
 
     sk, points = bent_path()
     meta = {"structures": [{"id": "m", "attachments": stretch.describe(sk, {"m": points})["m"]}]}
-    monkeypatch.setattr(verify, "_metadata", lambda: meta)
-    monkeypatch.setattr(verify, "BUILD", tmp_path)
+    monkeypatch.setattr(lengths, "_metadata", lambda: meta)
+    monkeypatch.setattr(lengths, "BUILD", tmp_path)
     monkeypatch.setattr(verify.rays, "sweeps", lambda motion: {"j1.flexion -150": bent(-150)})
     monkeypatch.setenv("PIPELINE_JOBS", "1")
     clip = {"name": "bend", "rotations": np.array([bent(d) for d in range(0, 151, 5)])}
@@ -182,7 +183,7 @@ def test_the_stretch_check_of_a_motion_file_judges_its_poses_clips_and_mirror_im
     from pipeline import stretch
 
     sk, points = bent_path()
-    monkeypatch.setattr(verify, "BUILD", tmp_path)
+    monkeypatch.setattr(lengths, "BUILD", tmp_path)
     monkeypatch.setattr(verify.rays, "sweeps", lambda motion: pytest.fail("the sweeps are the model's"))
     monkeypatch.setenv("PIPELINE_JOBS", "1")
     clip = {"name": "bend", "rotations": np.array([bent(d) for d in range(0, 151, 5)])}
@@ -196,7 +197,7 @@ def test_the_stretch_check_of_a_motion_file_judges_its_poses_clips_and_mirror_im
     ok, detail = check()
     assert ok and detail.startswith("1 poses, 31 clip frames, 1 paths;"), detail
     assert "neutral" not in detail and "sweeps" not in detail and not (tmp_path / "verify").exists()
-    monkeypatch.setattr(verify, "STRETCH_BOUNDS", (0.9, 1.05))
+    monkeypatch.setattr(lengths, "STRETCH_BOUNDS", (0.9, 1.05))
     ok, detail = check()
     assert not ok and detail.startswith("m in pose stand 1.") and "outside (0.9, 1.05)" in detail
     monkeypatch.undo()
@@ -206,8 +207,8 @@ def test_the_stretch_check_of_a_motion_file_judges_its_poses_clips_and_mirror_im
         degrees = 0.0 if local_q is None else np.degrees(2 * np.arctan2(abs(local_q[1][0]), local_q[1][3]))
         return smooth(skeleton, path, local_q) * (1.3 if degrees > 100 else 1.0)
 
-    monkeypatch.setattr(verify.stretch, "length", stepped)
-    monkeypatch.setattr(verify, "BUILD", tmp_path)
+    monkeypatch.setattr(stretch, "length", stepped)
+    monkeypatch.setattr(lengths, "BUILD", tmp_path)
     monkeypatch.setenv("PIPELINE_JOBS", "1")
     ok, detail = check()
     assert not ok and detail.startswith("jump: m +0.") and "at bend frame 20.00" in detail, detail
@@ -219,7 +220,7 @@ def test_the_stretch_check_of_a_motion_file_of_clips_alone_judges_its_clips(tmp_
     from pipeline import stretch
 
     sk, points = bent_path()
-    monkeypatch.setattr(verify, "BUILD", tmp_path)
+    monkeypatch.setattr(lengths, "BUILD", tmp_path)
     monkeypatch.setenv("PIPELINE_JOBS", "1")
     clip = {"name": "bend", "rotations": np.array([bent(d) for d in range(0, 151, 5)])}
     path = tmp_path / "motion.yaml"
@@ -237,7 +238,7 @@ def test_the_stretch_check_of_a_motion_file_of_clips_alone_judges_its_clips(tmp_
         degrees = 0.0 if local_q is None else np.degrees(2 * np.arctan2(abs(local_q[1][0]), local_q[1][3]))
         return smooth(skeleton, path, local_q) * (1.3 if degrees > 100 else 1.0)
 
-    monkeypatch.setattr(verify.stretch, "length", stepped)
+    monkeypatch.setattr(stretch, "length", stepped)
     ok, detail = check()
     assert not ok and detail.startswith("jump: m +0.") and "at bend frame 20.00" in detail, detail
 
@@ -435,8 +436,8 @@ def built(tmp_path, monkeypatch, bar=BAR, more=(), last_turned=0.0):
             "hang": {"rootTranslation": [0.0, 1.1, 0.0], "rotations": {}, "setup": "rack", "hold": {"hand": line}}
         },
     }
-    monkeypatch.setattr(verify, "DIST", tmp_path)
-    monkeypatch.setattr(verify, "_metadata", lambda: meta)
+    monkeypatch.setattr(holds, "DIST", tmp_path)
+    monkeypatch.setattr(holds, "_metadata", lambda: meta)
     return verify.check_anchors(m, *verify.written(m))
 
 
