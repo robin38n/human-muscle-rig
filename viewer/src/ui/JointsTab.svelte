@@ -15,6 +15,7 @@
   import type { Viewer } from "../state.svelte";
   import CopyButton from "./CopyButton.svelte";
   import { download } from "./download";
+  import { say } from "./shared.svelte";
   import JointGlyph from "./JointGlyph.svelte";
   import JointHolds from "./JointHolds.svelte";
   import JointPosition from "./JointPosition.svelte";
@@ -51,7 +52,6 @@
     const why = viewer.failed.poses[key];
     problem = why ? t(lang, "cannotPlace", { name: poseName(lang, key), reason: why }) : "";
   }
-
   async function choose() {
     const file = input?.files?.[0];
     if (!file) return;
@@ -61,12 +61,14 @@
       problem = "";
     } catch (error) {
       problem = t(lang, "openFailed", { name: file.name, reason: (error as Error).message });
+      say(problem);
     }
   }
 
   function save() {
     const { name, text } = viewer.saveFile();
     download(name, text);
+    say(t(lang, "saySaved", { name }));
   }
 
   // A joint moved on the figure is about where it goes, so its position comes into view; another joint

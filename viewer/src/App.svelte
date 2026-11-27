@@ -5,7 +5,7 @@
   import { type Step, listed, stepTo } from "./ui/lists";
   import Panel from "./ui/Panel.svelte";
   import { filters, help, say } from "./ui/shared.svelte";
-  import { stageKey } from "./ui/stagekeys";
+  import { onMac, stageKey } from "./ui/stagekeys";
   import Status from "./ui/Status.svelte";
 
   // The panel, the status region, the keyboard help, and the keys on the stage that step through the lists and drive
@@ -36,12 +36,29 @@
   }
   const back = (step: Step) => ("by" in step ? step.by < 0 : "group" in step ? step.group < 0 : step.to === "first");
 
+  // Cmd+Z (Ctrl+Z) undoes an edit of the own pose or the clip being made, Shift with it (or Ctrl+Y) redoes it; a text
+  // field keeps its own undo.
+  const mac = onMac();
+  function undoKeys(e: KeyboardEvent) {
+    if (!(mac ? e.metaKey : e.ctrlKey) || e.altKey || !viewer.uiVisible) return;
+    const key = e.key.toLowerCase();
+    const again = (key === "z" && e.shiftKey) || (!mac && key === "y" && !e.shiftKey);
+    if (key !== "z" && !again) return;
+    const typing = 'input:not([type="range"], [type="checkbox"]), textarea, select, [contenteditable]';
+    if (e.target instanceof Element && e.target.closest(typing)) return;
+    e.preventDefault();
+    const done = again ? viewer.redo() : viewer.undo();
+    say(t(viewer.lang, again ? (done ? "sayRedone" : "sayNoRedo") : done ? "sayUndone" : "sayNoUndo"));
+  }
+
   $effect(() => {
     const canvas = viewer.canvas;
     canvas.addEventListener("keydown", stageKeys);
     return () => canvas.removeEventListener("keydown", stageKeys);
   });
 </script>
+
+<svelte:window onkeydown={undoKeys} />
 
 {#if viewer.uiVisible}
   <Panel {viewer} />

@@ -176,6 +176,25 @@ export interface Origin {
   hung: string[]; // its poses whose limbs hang in the pipeline
 }
 
+// What an edit of the own pose or the clip being made changes, as undo gives it back.
+interface Snapshot {
+  angles: Angles | null;
+  rootTranslation: Vec3;
+  holds: Held[] | null;
+  reach: string[];
+  base: Viewer["base"];
+  setup: string | null;
+  fixed: Held[];
+  legs: Leg[];
+  origin: string | null;
+  making: Making | null;
+  key: number | null;
+  keyPose: { pose: string; angles: Angles } | null;
+  from: string | null;
+}
+
+const EDIT_RUN = 1000; // ms within which edits of one kind (a slider's steps) make one step of undo
+
 export interface PoseRequest {
   clip?: string | null;
   time?: number | null;
@@ -315,6 +334,9 @@ export class Viewer {
   #keyPose: { pose: string; angles: Angles } | null = null; // the own pose as a key's pose was taken over
   #pick: ReturnType<typeof setTimeout> | undefined; // a pose stepped to that waits for the stepping to pause
   #seen = new Set<string>(); // poses of the library or the open file placed once, which show at once from then on
+  #past: Snapshot[] = []; // the own pose and the clip being made before each edit, the last last (undo)
+  #future: Snapshot[] = []; // and after each edit undone (redo)
+  #lastEdit = { kind: null as string | null, at: 0 }; // a run of one kind of edit is one step (a slider dragged)
   #loadedSetups: Map<string, THREE.Group>; // the examples' equipment, from its GLBs
 
   /**
@@ -780,6 +802,7 @@ export class Viewer {
     this.#drop();
     this.playing = false;
     if (!this.#placeable(pose)) return;
+    if (this.editing && this.angles) this.#record(); // the own pose it takes the place of comes back with undo
     this.#seen.add(pose);
     this.#applyPose(null, 0, pose);
   }
@@ -852,6 +875,7 @@ export class Viewer {
   /** Back to the pose the editing started from, with its holds. */
   resetPose() {
     if (!this.base) return;
+    this.#record();
     this.holds = this.base.holds;
     this.reach = this.base.reach;
     this.#applyCustom(this.base.angles, this.base.rootTranslation);
@@ -860,6 +884,7 @@ export class Viewer {
 
   /** Give up the holds and set the figure down on the floor. */
   letGo() {
+    this.#record();
     this.holds = null;
     this.reach = [];
     this.#keepHolds();
@@ -876,6 +901,7 @@ export class Viewer {
     const anchor = this.placer.anchors.get(name);
     if (!anchor) throw new Error(`no anchor ${name}`);
     if (on !== null && !this.holdChoices(name).includes(on)) throw new Error(`${name} cannot be held on ${on}`);
+    this.#record();
     const was = this.holds ?? [];
     const now = on === null ? null : { anchor, target: this.#target(anchor, on) };
     const held = was.some((h) => h.anchor === anchor)
@@ -891,6 +917,7 @@ export class Viewer {
   /** Bend the limb of `joint` (a thigh or an upper arm) to its held foot or hand, or leave it as it is. */
   setReach(joint: string, on: boolean) {
     if (!this.angles || (on && !this.canReach(joint))) return;
+    this.#record();
     this.reach = on ? [...new Set([...this.reach, joint])] : this.reach.filter((t) => t !== joint);
     this.#keepHolds();
     this.#edit(this.angles);
@@ -942,6 +969,7 @@ export class Viewer {
   }
 
   setAngle(joint: string, dof: string, value: number) {
+    this.#record(`angle ${joint} ${dof}`);
     const next = copyAngles(this.angles ?? {});
     (next[joint] ??= {})[dof] = value;
     this.#edit(next);
@@ -952,12 +980,14 @@ export class Viewer {
   }
 
   setGrip(handle: Handle, value: number) {
+    this.#record(`grip ${handle.id}`);
     this.#edit(setGrip(this.rig, this.angles ?? {}, handle.grip, value));
   }
 
   /** Rotations back to what they were when the editing started. */
   resetAngles(rotations: DofRef[]) {
     if (!this.angles || !this.base) return;
+    this.#record();
     this.#edit(restore(this.angles, this.base.angles, rotations));
     this.ground();
   }
@@ -968,6 +998,7 @@ export class Viewer {
    */
   moveHandle(handle: Handle, from: Place, axis: Axis, value: number) {
     if (!this.angles || this.holds) return;
+    this.#record(`move ${handle.id} ${axis}`);
     this.#applyCustom(
       moveAxis(this.rig, this.angles, this.rootTranslation, handle, from, axis, value),
       this.rootTranslation,
@@ -977,6 +1008,7 @@ export class Viewer {
   /** One axis of a handle's place back to where it was when the editing started. */
   resetPlace(handle: Handle, axis: Axis) {
     if (!this.angles || !this.base || this.holds) return;
+    this.#record();
     this.#applyCustom(
       moveBack(this.rig, this.angles, this.rootTranslation, handle, axis, this.base),
       this.rootTranslation,
@@ -998,6 +1030,7 @@ export class Viewer {
     if (!handle || !this.angles) return;
     this.handle = id;
     if (!handle.drag.length) return; // this one only opens its rotations
+    this.#record();
     const world = this.rig.world(this.rig.solve(this.angles), this.rootTranslation);
     const point = handlePoint(this.rig, world, handle);
     const normal = this.#view.state.camera.getWorldDirection(new THREE.Vector3());
@@ -1040,6 +1073,75 @@ export class Viewer {
         reach: this.reach,
       };
     return poseSpec(name, this.angles ?? this.#currentAngles(), kept || undefined);
+  }
+
+  // ---- undo
+
+  /**
+   * Undo the last edit of the own pose or the clip being made: the own pose as it was (with its holds and limbs that
+   * reach), the clip being made and its chosen key. A run of one kind of edit (a slider dragged, its steps by key) is
+   * one step. False where there is nothing to undo.
+   */
+  undo(): boolean {
+    const was = this.#past.pop();
+    if (!was) return false;
+    this.#future.push(this.#snapshot());
+    this.#restore(was);
+    return true;
+  }
+
+  /** Redo the last edit undone; false where there is none. */
+  redo(): boolean {
+    const next = this.#future.pop();
+    if (!next) return false;
+    this.#past.push(this.#snapshot());
+    this.#restore(next);
+    return true;
+  }
+
+  // Keep what an edit is about to change, for undo; an edit of the kind and soon after the last one is the same step.
+  #record(kind: string | null = null) {
+    const now = performance.now();
+    const same = kind !== null && kind === this.#lastEdit.kind && now - this.#lastEdit.at < EDIT_RUN;
+    this.#lastEdit = { kind, at: now };
+    if (same) return;
+    this.#past.push(this.#snapshot());
+    if (this.#past.length > 200) this.#past.shift();
+    this.#future = [];
+  }
+
+  #snapshot(): Snapshot {
+    return {
+      angles: this.angles,
+      rootTranslation: this.rootTranslation,
+      holds: this.holds,
+      reach: this.reach,
+      base: this.base,
+      setup: this.setup,
+      fixed: this.#fixed,
+      legs: this.#legs,
+      origin: this.#origin,
+      making: this.making,
+      key: this.key,
+      keyPose: this.#keyPose,
+      from: this.#from,
+    };
+  }
+
+  // Back to a snapshot: the clip being made, then the own pose where there was one (what was shown otherwise stays).
+  #restore(s: Snapshot) {
+    this.#lastEdit = { kind: null, at: 0 };
+    [this.key, this.#keyPose, this.#from] = [s.key, s.keyPose, s.from];
+    if (s.making !== this.making) this.#remake(s.making, !s.angles);
+    if (!s.angles) return;
+    this.#drop();
+    this.holds = s.holds;
+    this.reach = s.reach;
+    this.#origin = s.origin;
+    if (s.setup !== this.setup) this.#showSetup(s.setup && this.#setups.has(s.setup) ? s.setup : null);
+    this.#applyCustom(s.angles, s.rootTranslation);
+    [this.#fixed, this.#legs] = [s.fixed, s.legs];
+    this.base = s.base;
   }
 
   // ---- motion files
@@ -1110,6 +1212,7 @@ export class Viewer {
           )
         : {};
     const shown = from !== null && this.clip === from;
+    this.#record();
     [this.key, this.#keyPose, this.#from] = [null, null, from];
     this.#remake({ name: from === null ? unused(taken, "my_clip") : nameOf(from), clip: spec, poses });
     if (shown && this.made) this.#applyPose(this.madeKey, Math.min(this.time, this.made.duration));
@@ -1120,6 +1223,7 @@ export class Viewer {
    * the clip it was started from.
    */
   endClip() {
+    if (this.making) this.#record(); // what was not saved comes back with undo
     [this.key, this.#keyPose] = [null, null];
     this.#remake(null);
   }
@@ -1131,6 +1235,7 @@ export class Viewer {
   renameClip(name: string) {
     if (!this.making || !/^[a-z][a-z0-9_]*$/.test(name)) return;
     if (name !== this.making.name && this.opened?.file.clips?.[name]) return;
+    this.#record();
     this.#remake({ ...this.making, name });
   }
 
@@ -1143,6 +1248,7 @@ export class Viewer {
   addKey(time: number) {
     const m = this.making;
     if (!m || !Number.isFinite(time)) return;
+    this.#record();
     if (!this.angles) this.#takeOver();
     const kept = this.#keyPose;
     const same = kept && this.angles === kept.angles && this.#poseSpecs(m)[kept.pose] ? kept.pose : null;
@@ -1159,6 +1265,7 @@ export class Viewer {
   removeKey(k: number) {
     const m = this.making;
     if (!m?.clip.keys[k]) return;
+    this.#record();
     this.#keepKey(m, withoutKey(m, k));
   }
 
@@ -1166,6 +1273,7 @@ export class Viewer {
   moveKey(k: number, by: -1 | 1) {
     const m = this.making;
     if (!m?.clip.keys[k] || !m.clip.keys[k + by]) return;
+    this.#record();
     this.key = this.key === k ? k + by : this.key === k + by ? k : this.key;
     this.#remake(movedKey(m, k, by));
   }
@@ -1175,6 +1283,7 @@ export class Viewer {
     const m = this.making;
     const moved = m?.clip.keys[k] && Number.isFinite(time) ? timedKey(m, k, time) : null;
     if (!m || !moved) return;
+    this.#record();
     this.#keepKey(m, moved.making, this.key === k ? moved.index : undefined);
   }
 
@@ -1182,6 +1291,7 @@ export class Viewer {
   setKeyPass(k: number, on: boolean) {
     const m = this.making;
     if (!m?.clip.keys[k]) return;
+    this.#record();
     this.#remake(passedKey(m, k, on));
   }
 
@@ -1191,6 +1301,11 @@ export class Viewer {
    * clip cannot be played, the pose stands on the floor.
    */
   goToKey(k: number) {
+    if (this.angles && this.making?.clip.keys[k]) this.#record(); // the own pose it takes the place of
+    this.#goToKey(k);
+  }
+
+  #goToKey(k: number) {
     const m = this.making;
     const key = m?.clip.keys[k];
     if (!m || !key) return;
@@ -1228,6 +1343,7 @@ export class Viewer {
     const m = this.making;
     const k = this.key;
     if (!m || k === null || !m.clip.keys[k] || !this.angles) return;
+    this.#record();
     const was = m.clip.keys[k].pose;
     const name = this.#madeFor(m, was) ? was : this.#poseName(m);
     const key = keyOf(0, name, this.#savedHold(), this.reach, this.#props());
@@ -1267,13 +1383,14 @@ export class Viewer {
       (a, b) => this.rig.index.get(a)! - this.rig.index.get(b)!,
     );
     if (now.join() === was.join()) return;
+    this.#record();
     const keys = m.clip.keys.map((key, i) => {
       if (i === k) return { ...key, reach: legsSpec(now) };
       const after = i === k + 1 && key.reach === undefined ? this.keyReach(i) : null;
       return after && after.join() !== now.join() ? { ...key, reach: legsSpec(after) } : key;
     });
     this.#remake({ ...m, clip: { ...m.clip, keys } });
-    if (this.key === k) this.goToKey(k);
+    if (this.key === k) this.#goToKey(k);
   }
 
   // The last of a timeline (`holds`, `reach`) that has begun by `time`.
@@ -1284,6 +1401,7 @@ export class Viewer {
   /** Whether the clip being made loops; its frames stay as they are. */
   setClipLoop(on: boolean) {
     if (!this.making) return;
+    this.#record();
     this.making = withLoop(this.making, on);
     if (this.made) this.made = { ...this.made, loop: on };
   }
@@ -1296,6 +1414,7 @@ export class Viewer {
     const m = this.making;
     if (!m) return;
     if (setup !== null && !this.#setups.has(setup)) throw new Error(`unknown setup ${setup}`);
+    this.#record();
     if (this.angles) {
       this.#showSetup(setup);
       const props = new Set(this.#props().map((p) => p.id));
@@ -1403,6 +1522,7 @@ export class Viewer {
    * library or the open file first has its frames placed.
    */
   setState(s: Partial<DebugState>): Promise<void> {
+    [this.#past, this.#future] = [[], []]; // a view rebuilt starts a history of its own
     const file = s.file;
     if (
       file &&

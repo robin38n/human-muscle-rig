@@ -395,6 +395,7 @@ const UI = {
   panel: ["Panel", "Bedienfeld"],
   skipToPanel: ["Skip to the panel", "Zum Bedienfeld springen"],
   withKey: ["{label} ({key})", "{label} ({key})"],
+  spaceKey: ["Space on the figure", "Leertaste auf der Figur"],
   placing: ["Loading…", "Lädt …"],
   poseCount: ["{n} poses", "{n} Posen"],
   poseCountOne: ["1 pose", "1 Pose"],

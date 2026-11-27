@@ -48,7 +48,7 @@ pnpm viewer                         # http://localhost:8080
 uv run pytest
 ```
 
-Viewer work: `pnpm check` (formatting, types), `pnpm test` (unit tests), `pnpm viewer:build` (static site in `viewer/dist/`). A state copied from the viewer's Debug tab renders with `node tools/viewer-state.mjs state.json`.
+Viewer work: `pnpm check` (formatting, types), `pnpm test` (unit tests), `pnpm viewer:build` (static site in `viewer/dist/`). A state copied from the viewer's Debug tab renders with `node tools/viewer-state.mjs state.json`. In the viewer, `?` on the figure (or the keyboard button in the panel) lists every key.
 
 `pipeline all` writes the release files to `dist/` and review material to `build/`:
 

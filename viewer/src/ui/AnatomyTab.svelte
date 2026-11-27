@@ -6,7 +6,9 @@
   import { chipLabels, groupNames, groupViews, searchResults, sections, shownOn } from "../selection";
   import type { Viewer } from "../state.svelte";
   import GroupItem from "./GroupItem.svelte";
+  import { folds, setFold } from "./shared.svelte";
   import StructureRow from "./StructureRow.svelte";
+  import { focusTree, tree } from "./tree";
 
   let { viewer }: { viewer: Viewer } = $props();
   let query = $state("");
@@ -21,13 +23,40 @@
   const found = $derived(searchResults(viewer.meta, views, query, shown));
   const owners = $derived(groupNames(views, lang));
   const selection = $derived(chipLabels(viewer.meta, views, viewer.highlight, lang));
-  // body regions start open, the bones closed
-  let closed: Record<string, boolean> = $state({ bones: true });
+  // body regions start open, the bones closed; what is opened and closed is kept (./shared.svelte.ts)
+  const isOpen = (key: string) => folds[`section ${key}`] ?? key !== "bones";
+  let treeNode: HTMLElement | undefined = $state();
+  let search: HTMLInputElement | undefined = $state();
+
+  // a row of the tree (ui/tree.ts) highlights what it stands for: a group, a structure, or a pair's two sides
+  const options = {
+    onactivate: (_: string, row: HTMLElement) => {
+      const cells = row.dataset.cells?.split(",").map(Number);
+      if (cells?.length) viewer.toggleHighlight(cells);
+    },
+    onfold: (id: string, open: boolean) => setFold(id, open),
+    onfilter: () => search?.focus(),
+  };
+
+  function searchKeys(e: KeyboardEvent) {
+    if (e.key === "ArrowDown" || (e.key === "Escape" && !query)) {
+      e.preventDefault();
+      focusTree(treeNode);
+    }
+  }
 </script>
 
 <div class="search">
   <Search size={15} strokeWidth={1.75} />
-  <input type="search" placeholder={t(lang, "search")} aria-label={t(lang, "search")} bind:value={query} />
+  <input
+    type="search"
+    placeholder={t(lang, "search")}
+    aria-label={t(lang, "search")}
+    aria-keyshortcuts="/"
+    bind:this={search}
+    bind:value={query}
+    onkeydown={searchKeys}
+  />
   {#if query}
     <button
       class="icon-btn"
@@ -41,65 +70,73 @@
 </div>
 
 <div class="scroll structure-list">
-  {#if query.trim()}
-    {#if found.groups.length}
-      <section>
-        <h3 class="found-head">
-          {t(lang, "foundGroups")}
-          <span class="count num">{found.groups.length}</span>
-        </h3>
-        {#each found.groups as view (view.group.id)}
-          <GroupItem {viewer} {view} />
-        {/each}
-      </section>
-    {/if}
-    {#if found.rows.length}
-      <section>
-        <h3 class="found-head">
-          {t(lang, "foundStructures")}
-          <span class="count num">{found.rows.length}</span>
-        </h3>
-        {#each found.rows as row (row.key)}
-          <StructureRow {viewer} {row} group={owners.get(row.first.id)} />
-        {/each}
-      </section>
-    {/if}
-    {#if !found.groups.length && !found.rows.length}
-      <div class="empty">
-        <p>{t(lang, "noMatches", { query: query.trim() })}</p>
-        <button class="btn" onclick={() => (query = "")}>{t(lang, "clearSearch")}</button>
-      </div>
-    {/if}
-  {:else}
-    {#each nested as section (section.key)}
-      <section>
-        <button
-          class="section-head"
-          aria-expanded={!closed[section.key]}
-          onclick={() => (closed[section.key] = !closed[section.key])}
-        >
-          <span class="twirl"><ChevronRight size={14} /></span>
-          {section.kind === "region" ? regionName(lang, section.key) : layerName(lang, section.key)}
-        </button>
-        {#if !closed[section.key]}
-          {#each section.groups as view (view.group.id)}
+  <div class="anatomy-tree" role="tree" aria-label={t(lang, "anatomy")} bind:this={treeNode} use:tree={options}>
+    {#if query.trim()}
+      {#if found.groups.length}
+        <div class="found" role="group" aria-labelledby="found-groups">
+          <h3 class="found-head" id="found-groups">
+            {t(lang, "foundGroups")}
+            <span class="count num">{found.groups.length}</span>
+          </h3>
+          {#each found.groups as view (view.group.id)}
             <GroupItem {viewer} {view} />
           {/each}
-        {/if}
-      </section>
-    {/each}
-    {#if single.length}
-      <section class="loose">
-        {#each single as view (view.group.id)}
-          <GroupItem {viewer} {view} />
-        {/each}
-      </section>
+        </div>
+      {/if}
+      {#if found.rows.length}
+        <div class="found" role="group" aria-labelledby="found-rows">
+          <h3 class="found-head" id="found-rows">
+            {t(lang, "foundStructures")}
+            <span class="count num">{found.rows.length}</span>
+          </h3>
+          {#each found.rows as row (row.key)}
+            <StructureRow {viewer} {row} group={owners.get(row.first.id)} />
+          {/each}
+        </div>
+      {/if}
+    {:else}
+      {#each nested as section (section.key)}
+        {@const name = section.kind === "region" ? regionName(lang, section.key) : layerName(lang, section.key)}
+        <div
+          class="anatomy-section"
+          role="treeitem"
+          data-id="section {section.key}"
+          data-name={name}
+          aria-label={name}
+          aria-expanded={isOpen(section.key)}
+          aria-selected="false"
+        >
+          <div class="section-head">
+            <span class="twirl"><ChevronRight size={14} /></span>
+            {name}
+          </div>
+          {#if isOpen(section.key)}
+            <div class="section-rows" role="group">
+              {#each section.groups as view (view.group.id)}
+                <GroupItem {viewer} {view} />
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {/each}
+      {#if single.length}
+        <div class="loose">
+          {#each single as view (view.group.id)}
+            <GroupItem {viewer} {view} />
+          {/each}
+        </div>
+      {/if}
     {/if}
-    {#if viewer.compare}
-      <p class="hint">{t(lang, "compareListNote")}</p>
-    {:else if viewer.variant === "lite"}
-      <p class="hint">{t(lang, "liteListNote")}</p>
-    {/if}
+  </div>
+  {#if query.trim() && !found.groups.length && !found.rows.length}
+    <div class="empty">
+      <p>{t(lang, "noMatches", { query: query.trim() })}</p>
+      <button class="btn" onclick={() => (query = "")}>{t(lang, "clearSearch")}</button>
+    </div>
+  {:else if !query.trim() && viewer.compare}
+    <p class="hint">{t(lang, "compareListNote")}</p>
+  {:else if !query.trim() && viewer.variant === "lite"}
+    <p class="hint">{t(lang, "liteListNote")}</p>
   {/if}
 </div>
 

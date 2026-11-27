@@ -4,6 +4,7 @@
   import type { Lang } from "../engine/meta";
   import { t } from "../i18n";
   import { copyText } from "./copy";
+  import { say } from "./shared.svelte";
 
   let {
     lang,
@@ -31,6 +32,7 @@
     clearTimeout(timer);
     copied = ok;
     if (ok) timer = setTimeout(() => (copied = false), 2000);
+    say(t(lang, ok ? "copied" : "copyFailed"));
     ondone?.(ok, value);
   }
 </script>

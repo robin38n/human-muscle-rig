@@ -12,10 +12,16 @@
   const lang = $derived(viewer.lang);
   const duration = $derived(viewer.clips[viewer.clip ?? ""]?.duration ?? 1);
   const playLabel = $derived(t(lang, viewer.playing ? "pause" : "play"));
+  const seconds = $derived(t(lang, "seconds"));
 </script>
 
 <div class="transport float">
-  <button class="play" aria-label={playLabel} title={playLabel} onclick={() => viewer.togglePlay()}>
+  <button
+    class="play"
+    aria-label={playLabel}
+    title={t(lang, "withKey", { label: playLabel, key: t(lang, "spaceKey") })}
+    onclick={() => viewer.togglePlay()}
+  >
     {#if viewer.playing}
       <Pause size={15} fill="currentColor" strokeWidth={0} />
     {:else}
@@ -29,6 +35,7 @@
     step={0.01}
     value={viewer.time}
     label={t(lang, "time")}
+    valuetext="{viewer.time.toFixed(2)} / {duration.toFixed(2)} {seconds}"
     oninput={(v) => viewer.scrub(v)}
   />
   <span class="time num">{viewer.time.toFixed(2)} / {duration.toFixed(2)} {t(lang, "seconds")}</span>

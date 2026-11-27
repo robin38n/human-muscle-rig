@@ -8,6 +8,7 @@
     value,
     zero = min,
     label,
+    valuetext,
     oninput,
     onchange,
   }: {
@@ -17,6 +18,7 @@
     value: number;
     zero?: number;
     label?: string;
+    valuetext?: string; // the value as words read it: with its unit
     oninput: (value: number) => void;
     onchange?: () => void;
   } = $props();
@@ -42,6 +44,7 @@
   {step}
   {value}
   aria-label={label}
+  aria-valuetext={valuetext}
   style="--from: {from}; --to: {to}{ends}"
   oninput={(e) => input(e.currentTarget)}
   onchange={() => onchange?.()}

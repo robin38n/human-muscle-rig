@@ -1465,6 +1465,29 @@ describe.skipIf(!meta || !examples || !surfaces)("starting points and the librar
     expect(apart(other.opened!.clips[0].frames.rotations, v.made!.frames.rotations)).toBeLessThan(1e-6);
   });
 
+  it("undoes the making of a clip step by step, and brings back one ended unsaved", () => {
+    const { v } = shelved();
+    v.setTab("joints");
+    v.makeClip();
+    v.addKey(0);
+    v.setAngle("spine_02", "flexion", 20);
+    v.addKey(1);
+    expect(v.making!.clip.keys).toHaveLength(2);
+    v.endClip();
+    expect(v.making).toBeNull();
+    expect(v.undo()).toBe(true);
+    expect(v.making!.clip.keys).toHaveLength(2);
+    v.undo(); // the second key
+    expect(v.making!.clip.keys).toHaveLength(1);
+    v.undo(); // the bend
+    expect(v.angles!.spine_02?.flexion ?? 0).not.toBe(20);
+    v.undo(); // the first key
+    v.undo(); // the new clip
+    expect(v.making).toBeNull();
+    v.redo();
+    expect(v.making!.clip.keys).toHaveLength(0);
+  });
+
   it("shows a pose the keys step to: an example at once, a library pose once the stepping pauses, only the last", () => {
     vi.useFakeTimers();
     try {
@@ -1513,6 +1536,27 @@ describe.skipIf(!meta)("what the panel and the keys ask of the viewer", () => {
     v.closeClip();
     v.stepFrame(1); // no clip: nothing
     expect(v.clip).toBeNull();
+  });
+
+  it("undoes and redoes edits of the own pose, a slider's run of steps as one", () => {
+    const { v } = viewer(m);
+    v.setTab("joints");
+    const start = v.angles;
+    const elbow = start!.forearm_r?.flexion;
+    expect(v.undo()).toBe(false);
+    v.setAngle("upper_arm_r", "flexion", 10);
+    v.setAngle("upper_arm_r", "flexion", 20); // the same slider at once: one step
+    v.setAngle("forearm_r", "flexion", 30);
+    expect(v.angles!.forearm_r.flexion).toBe(30);
+    expect(v.undo()).toBe(true);
+    expect([v.angles!.upper_arm_r.flexion, v.angles!.forearm_r?.flexion]).toEqual([20, elbow]);
+    expect(v.undo()).toBe(true);
+    expect(v.angles).toBe(start);
+    expect(v.undo()).toBe(false);
+    expect(v.redo()).toBe(true);
+    expect(v.angles!.upper_arm_r.flexion).toBe(20);
+    v.setAngle("spine_02", "flexion", 5); // an edit drops what could be redone
+    expect(v.redo()).toBe(false);
   });
 
   it("reads the page in the language chosen, and remembers the tab", () => {

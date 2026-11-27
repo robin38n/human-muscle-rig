@@ -37,6 +37,7 @@
   --fill-hover: #e4e7eb;
   --line: #dde0e5;
   --line-strong: #bcc2ca;
+  --line-control: #878f99; /* the edge of an unchecked box and an off switch: 3:1 on the surface (WCAG 1.4.11) */
   --ink: #1c2126;
   --ink-hover: #363d46;
   --ink-2: #4a525c;
@@ -84,6 +85,7 @@
   --fill-hover: #2e3238;
   --line: #353a41;
   --line-strong: #59616b;
+  --line-control: #737b86;
   --ink: #e6e8eb;
   --ink-hover: #cdd1d6;
   --ink-2: #b6bcc4;
@@ -384,7 +386,7 @@ html.bare #view {
   margin: 0;
   border-radius: 4px;
   background: var(--surface) center / 12px no-repeat;
-  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+  box-shadow: inset 0 0 0 1.5px var(--line-control);
   cursor: pointer;
 }
 .check:hover {
@@ -404,7 +406,7 @@ html.bare #view {
   height: 18px;
   margin: 0;
   border-radius: 9px;
-  background: var(--line-strong);
+  background: var(--line-control);
   cursor: pointer;
 }
 .switch::after {
@@ -451,7 +453,7 @@ html.bare #view {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+  box-shadow: inset 0 0 0 1.5px var(--line-control);
 }
 .lamp.some {
   background: radial-gradient(circle, var(--accent) 0 2.5px, transparent 3px);
@@ -1162,6 +1164,7 @@ html.bare #view {
   flex: 1;
   min-height: 0;
   padding: 14px 16px 16px;
+  scroll-padding-block: 6px; /* a row the keys bring into view shows its focus ring whole */
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
@@ -1248,7 +1251,7 @@ html.bare #view {
 .structure-list {
   padding: 4px 8px 12px;
 }
-.structure-list section + section {
+.anatomy-tree > * + * {
   margin-top: 10px;
 }
 .section-head {
@@ -1271,14 +1274,27 @@ html.bare #view {
   color: var(--ink-3);
 }
 [aria-expanded="true"] > .twirl .lucide,
-.twirl[aria-expanded="true"] .lucide {
+.twirl[aria-expanded="true"] .lucide,
+.anatomy-section[aria-expanded="true"] > .section-head .twirl .lucide,
+.group[aria-expanded="true"] > .group-head .twirl .lucide {
   rotate: 90deg;
+}
+/* the focus ring of a row that holds others goes round its head, not round the rows it holds */
+.anatomy-section:focus-visible,
+.group:focus-visible {
+  outline: none;
+}
+.anatomy-section:focus-visible > .section-head,
+.group:focus-visible > .group-head {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: var(--radius);
 }
 .group-head {
   display: flex;
   align-items: center;
 }
-section:not(.loose) > .group {
+.section-rows > .group {
   margin-left: 14px;
 }
 .loose .group-head .name {
@@ -1321,7 +1337,7 @@ section:not(.loose) > .group {
   font-size: 12px;
   font-style: italic;
 }
-.structure-list > section > .structure {
+.found > .structure {
   margin-left: 38px; /* search results: in line with the names of the groups above */
 }
 .found-head {
@@ -2064,22 +2080,123 @@ pre.code {
   font: 12px var(--mono);
 }
 
-/* A narrow window: the figure on top, the panel below it. */
+/* A narrow window (and a laptop's at 200 % zoom): the figure on top, the panel below it, each kept tall enough to
+   use; where both do not fit, the page scrolls (WCAG 1.4.4, 1.4.10). */
 @media (max-width: 719px) {
   :root {
     --panel: 0px;
-    --split: 52%;
+    --split: max(52vh, 240px);
+    --rest: max(100vh - var(--split), 400px);
+  }
+  html,
+  body {
+    height: auto;
+    overflow: visible;
   }
   #view {
+    position: absolute;
     height: var(--split);
   }
   .stage {
-    bottom: calc(100% - var(--split));
+    position: absolute;
+    bottom: auto;
+    height: var(--split);
   }
   #panel {
+    position: absolute;
     top: var(--split);
+    bottom: auto;
     width: 100%;
+    height: var(--rest);
     box-shadow: 0 -1px 0 var(--line);
+  }
+  html.bare #view {
+    height: 100vh;
+  }
+}
+
+/* Forced colours (a contrast theme): the browser draws every colour from the system's few, and drops shadows and
+   fills. What is chosen, on, held or highlighted is drawn in the system's highlight, controls drawn by hand go back to
+   the native ones or get an edge, and the colours that mean something on the figure keep their own. */
+@media (forced-colors: active) {
+  .float,
+  .tag,
+  .btn,
+  .search input,
+  .field,
+  .select {
+    border: 1px solid CanvasText;
+  }
+  .seg button[aria-pressed="true"],
+  .icon-btn[aria-pressed="true"],
+  .side[aria-pressed="true"],
+  .side.lit,
+  .choice[aria-pressed="true"],
+  .choice[aria-selected="true"],
+  .select.on,
+  .tag.selected,
+  .bar-button .tally {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .choice[aria-selected="true"] .meta,
+  .choice[aria-pressed="true"] .meta {
+    color: HighlightText;
+  }
+  .seg button:disabled {
+    color: GrayText;
+  }
+  .tabs button[aria-selected="true"]::after,
+  .loadbar .load-fill,
+  .tab-icon .badge {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+  .check,
+  .switch {
+    appearance: auto;
+    width: 16px;
+    height: 16px;
+  }
+  .range::-webkit-slider-runnable-track {
+    border: 1px solid CanvasText;
+  }
+  .range::-moz-range-track {
+    border: 1px solid CanvasText;
+  }
+  .range::-webkit-slider-thumb {
+    forced-color-adjust: none;
+    border: 2px solid CanvasText;
+    background: Canvas;
+  }
+  .range::-moz-range-thumb {
+    forced-color-adjust: none;
+    border: 2px solid CanvasText;
+    background: Canvas;
+  }
+  .lamp {
+    forced-color-adjust: none;
+    border: 1.5px solid CanvasText;
+    box-shadow: none;
+  }
+  .lamp.some {
+    border-color: Highlight;
+    background: radial-gradient(circle, Highlight 0 2px, transparent 2.5px);
+  }
+  .lamp.all {
+    border-color: Highlight;
+    background: Highlight;
+  }
+  .legend li.on .row-main {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  /* colours that mean something on the figure: the handles, the swatches and ramps of In use and Stretched */
+  .overlay,
+  .toolbar .roles .swatch,
+  .stage-foot .legend .ramp {
+    forced-color-adjust: none;
   }
 }
 

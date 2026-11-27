@@ -42,5 +42,5 @@
   <button class="undo" disabled={!changed} aria-label={back} title={back} onclick={onreset}>
     <RotateCcw size={13} strokeWidth={1.75} />
   </button>
-  <Range label={name} {min} {max} {step} {value} {zero} {oninput} {onchange} />
+  <Range label={name} valuetext={text} {min} {max} {step} {value} {zero} {oninput} {onchange} />
 </div>
