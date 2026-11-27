@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/img/banner.jpg" alt="The figure standing; with the chest highlighted; at the bottom of a squat, seen from behind, with the working muscles coloured by role; in a handstand; in a side split with the stretched muscles in blue; and in x-ray with the bones and the deep muscles of the back solid" width="100%">
+  <img src="docs/img/banner.jpg" alt="The figure standing; from behind, with the muscles of the back highlighted; in a planche, with the working muscles coloured by role and the stretched ones in blue; in a handstand; in a standing forward fold, with the stretched muscles in blue; and in x-ray, with the deep muscles of the back behind the translucent rest" width="100%">
 </p>
 
 <h1 align="center">human-muscle-rig</h1>

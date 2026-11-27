@@ -5,17 +5,33 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { openViewer, root } from "./viewer-session.mjs";
 
-// The banner's figures, left to right, all at one scale. pose, or clip and time in seconds; view: azimuth and
-// elevation in degrees, as in rig/shots.yaml; highlight: groups or structure ids, an id without _r or _l for both
-// sides; mode and the veil's opacity; use: the muscles the pose or clip uses, coloured by role; stretched: what the
-// pose stretches.
+// The banner's figures, left to right, all at one scale. pose, or clip and time in seconds, or angles (an own pose,
+// named as in a motion file, with root: where its root goes, since only a known pose is set on the floor); view: azimuth and elevation in degrees, as in rig/shots.yaml; highlight: groups or
+// structure ids, an id without _r or _l for both sides; mode and the veil's opacity; use: the muscles the pose or
+// clip uses, coloured by role; stretched: what the pose stretches.
+const FOLD = {
+  root: { flexion: 100 },
+  thigh_r: { flexion: 100 },
+  thigh_l: { flexion: 100 },
+  spine_01: { flexion: 14 },
+  spine_02: { flexion: 14 },
+  spine_03: { flexion: 12 },
+  spine_04: { flexion: 10 },
+  spine_05: { flexion: 8 },
+  neck_01: { flexion: 6 },
+  neck_02: { flexion: 6 },
+  upper_arm_r: { flexion: 160 },
+  upper_arm_l: { flexion: 160 },
+  forearm_r: { flexion: 8 },
+  forearm_l: { flexion: 8 },
+};
 const FIGURES = [
   { word: "Anatomy", view: [20, 5] },
-  { word: "Highlight", view: [340, 5], highlight: ["chest"] },
-  { word: "Activation", pose: "squat_bottom", view: [180, 10], use: true },
+  { word: "Highlight", view: [205, 5], highlight: ["traps", "lats", "upper_back", "lower_back"] },
+  { word: "Activation", pose: "planche", view: [55, 18], use: true, stretched: true },
   { word: "Poses", pose: "handstand", view: [30, 8] },
-  { word: "Stretch", pose: "side_split", view: [20, 15], stretched: true },
-  { word: "X-ray", view: [195, 5], mode: "xray", opacity: 0.22, highlight: ["lower_back"] },
+  { word: "Stretch", angles: FOLD, root: [0, 1, -0.95], view: [205, 10], stretched: true },
+  { word: "X-ray", view: [195, 5], mode: "xray", opacity: 0.55, highlight: ["lower_back"] },
 ];
 
 // The banner: its width, the scale of the figures, the margin round them, the words' size and colour (the viewer's
@@ -59,11 +75,12 @@ try {
     await page.evaluate(
       async ({ f, highlight, height, center }) => {
         const { hmr } = window;
+        if (f.angles) await hmr.setState({ pose: null, clip: null, angles: f.angles, rootTranslation: f.root });
+        else await hmr.setPose({ clip: f.clip ?? null, time: f.time ?? 0, pose: f.pose ?? null });
         hmr.setMode(f.mode ?? "normal", f.opacity ?? 0.22);
         hmr.setHighlight(highlight);
         hmr.setUseShown(!!f.use);
         hmr.setStretchShown(!!f.stretched);
-        await hmr.setPose({ clip: f.clip ?? null, time: f.time ?? 0, pose: f.pose ?? null });
         hmr.setView({ azimuth: f.view[0], elevation: f.view[1], center, height });
         hmr.render();
       },
