@@ -516,8 +516,9 @@ html.bare #view {
   align-items: flex-start;
   gap: 8px;
 }
-/* out of sight while the pointer rests (Stage.svelte), at once; still in the Tab order, where focus brings it back */
-.toolbar.idle {
+/* out of sight while the pointer rests (Stage.svelte), at once; still in the Tab order, where focus brings it back.
+   The note that Isolate shows nothing yet stays: it tells what the figure is doing. */
+.toolbar.idle .float:not(.note) {
   opacity: 0;
 }
 .toolbar .mode {
