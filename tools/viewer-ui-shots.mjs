@@ -290,6 +290,11 @@ const SCENES = [
       await page.locator(".rail .fold").click();
       await rail(page, "view-menu").click();
       await away(page);
+      // left after the picture, so that the next window size can be set
+      return async () => {
+        await page.locator(".corner .rail-button").click();
+        await page.waitForFunction(() => !document.fullscreenElement);
+      };
     },
   ],
 ];
