@@ -2085,8 +2085,8 @@ pre.code {
 @media (max-width: 719px) {
   :root {
     --panel: 0px;
-    --split: max(52vh, 240px);
-    --rest: max(100vh - var(--split), 400px);
+    --split: max(min(52vh, 100vh - 360px), 240px); /* the figure gives way first, down to 240 px */
+    --rest: max(100vh - var(--split), 360px);
   }
   html,
   body {

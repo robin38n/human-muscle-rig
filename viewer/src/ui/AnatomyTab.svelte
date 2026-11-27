@@ -52,7 +52,6 @@
     type="search"
     placeholder={t(lang, "search")}
     aria-label={t(lang, "search")}
-    aria-keyshortcuts="/"
     bind:this={search}
     bind:value={query}
     onkeydown={searchKeys}

@@ -92,7 +92,6 @@
       type="search"
       placeholder={t(lang, "filterMoves")}
       aria-label={t(lang, "filterMoves")}
-      aria-keyshortcuts="/"
       bind:this={search}
       bind:value={filters.clips}
       onkeydown={filterKeys}

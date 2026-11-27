@@ -77,7 +77,6 @@
       type="search"
       placeholder={t(lang, "filterPoses")}
       aria-label={t(lang, "filterPoses")}
-      aria-keyshortcuts="/"
       bind:this={search}
       bind:value={filters.poses}
       onkeydown={filterKeys}
