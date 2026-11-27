@@ -18,11 +18,14 @@
     </script>
   </head>
   <body>
-    <canvas id="view" tabindex="0" role="application" aria-describedby="stage-help"></canvas>
-    <!-- the stage's key help and its live region for changes of view (ui/ViewMenu.svelte fills them) -->
-    <p id="stage-help"></p>
-    <p id="stage-status" role="status"></p>
-    <p id="boot">Loading the figure…</p>
+    <div id="skip"></div>
+    <main>
+      <canvas id="view" tabindex="0" role="application" aria-describedby="stage-help"></canvas>
+      <!-- the stage's key help and its live region for changes of view (ui/ViewMenu.svelte fills them) -->
+      <p id="stage-help"></p>
+      <p id="stage-status" role="status"></p>
+      <p id="boot">Loading the figure…</p>
+    </main>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

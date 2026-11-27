@@ -1,0 +1,118 @@
+import type { Key } from "../i18n";
+import type { Step } from "./lists";
+
+// The keys on the stage that belong to the panel's lists and the player, and the rows of the keyboard help. The
+// stage's other keys turn and move the view (3.8-V8b): Shift or Option/Alt with the arrows, + and -, 1 to 6, 0 and F.
+
+/** What a key on the stage asks of the lists and the player. */
+export type StageAction = { step: Step } | { play: true } | { frame: -1 | 1 } | { help: true };
+
+interface KeyLike {
+  key: string;
+  shiftKey: boolean;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+}
+
+/**
+ * The action of a key pressed while the stage has focus, or null for one that is not the lists' (left to the view's
+ * keys and the browser): the arrows step through the list shown, PageUp and PageDown by file, Home and End to its
+ * ends, Space plays or pauses, "," and "." step a frame, "?" opens the help.
+ */
+export function stageKey(e: KeyLike): StageAction | null {
+  if (e.ctrlKey || e.metaKey || e.altKey) return null;
+  if (e.key === "?") return { help: true };
+  if (e.shiftKey) return null; // Shift and an arrow turn the view
+  const steps: Record<string, Step> = {
+    ArrowLeft: { by: -1 },
+    ArrowUp: { by: -1 },
+    ArrowRight: { by: 1 },
+    ArrowDown: { by: 1 },
+    PageUp: { group: -1 },
+    PageDown: { group: 1 },
+    Home: { to: "first" },
+    End: { to: "last" },
+  };
+  if (e.key in steps) return { step: steps[e.key] };
+  if (e.key === " ") return { play: true };
+  if (e.key === "," || e.key === ".") return { frame: e.key === "," ? -1 : 1 };
+  return null;
+}
+
+/** A row of the keyboard help: the keys, each shown as a key cap, and what they do. */
+export interface KeyRow {
+  keys: string[];
+  label: Key;
+}
+
+/** Key caps as a Mac or another computer names them; a Mac laptop reaches Home, End, PageUp and PageDown with fn. */
+export function caps(mac: boolean) {
+  return {
+    up: "↑",
+    down: "↓",
+    left: "←",
+    right: "→",
+    home: mac ? "fn ←" : "Home",
+    end: mac ? "fn →" : "End",
+    pageUp: mac ? "fn ↑" : "Page Up",
+    pageDown: mac ? "fn ↓" : "Page Down",
+    shift: mac ? "⇧" : "Shift",
+    alt: mac ? "⌥" : "Alt",
+    undo: mac ? "⌘ Z" : "Ctrl Z",
+    redo: mac ? "⇧ ⌘ Z" : "Ctrl Shift Z",
+  };
+}
+
+/** The keyboard help's sections: the lists, the stage, the view, editing. */
+export function keyRows(mac: boolean): { title: Key; note?: Key; rows: KeyRow[] }[] {
+  const k = caps(mac);
+  return [
+    {
+      title: "helpLists",
+      rows: [
+        { keys: [k.up, k.down], label: "keyUpDown" },
+        { keys: [k.left, k.right], label: "keyLeftRight" },
+        { keys: [k.home, k.end], label: "keyHomeEnd" },
+        { keys: [k.pageUp, k.pageDown], label: "keyPage" },
+        { keys: ["Enter", "Space"], label: "keyEnter" },
+        { keys: ["a–z"], label: "keyLetters" },
+        { keys: ["/"], label: "keySlash" },
+      ],
+    },
+    {
+      title: "helpStage",
+      note: "helpStageNote",
+      rows: [
+        { keys: [k.left, k.right, k.up, k.down], label: "keyStep" },
+        { keys: [k.pageUp, k.pageDown], label: "keyGroup" },
+        { keys: [k.home, k.end], label: "keyEnds" },
+        { keys: ["Space"], label: "keyPlay" },
+        { keys: [",", "."], label: "keyFrame" },
+        { keys: ["?"], label: "keyHelp" },
+      ],
+    },
+    {
+      // the view's keys of 3.8-V8b (its CAMERA_KEYS take this section's place once both are merged)
+      title: "helpView",
+      rows: [
+        { keys: [`${k.shift} ← → ↑ ↓`], label: "camOrbit" },
+        { keys: [`${k.alt} ← → ↑ ↓`], label: "camPan" },
+        { keys: ["+", "−"], label: "camZoom" },
+        { keys: ["1–6"], label: "camViews" },
+        { keys: ["0"], label: "resetView" },
+        { keys: ["F"], label: "camFrame" },
+      ],
+    },
+    {
+      title: "helpEdit",
+      rows: [
+        { keys: [k.undo], label: "keyUndo" },
+        { keys: [k.redo], label: "keyRedo" },
+      ],
+    },
+  ];
+}
+
+/** Whether the page runs on a Mac (or an iPad), where the Command key does what Ctrl does elsewhere. */
+export const onMac = () => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);

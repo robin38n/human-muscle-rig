@@ -1,13 +1,16 @@
 import { mount } from "svelte";
 import { createApi } from "./api";
 import App from "./App.svelte";
+import Stage from "./Stage.svelte";
 import { Viewer } from "./state.svelte";
 import Hint from "./ui/Hint.svelte";
+import Skip from "./ui/Skip.svelte";
 import "./app.css";
 
 const MODEL = "./model/"; // filled by tools/viewer-assets.mjs
 const canvas = document.querySelector<HTMLCanvasElement>("#view")!;
-const target = document.querySelector<HTMLElement>("#app")!;
+const target = document.querySelector<HTMLElement>("#app")!; // the panel
+const stage = canvas.parentElement!; // <main>: the figure and what is drawn over it
 
 // The interface appears in its own typeface at once: fetch it while the model loads, but never wait long.
 const FACES = ["400", "500", "600", "italic 400"].map((face) => `${face} 13px "IBM Plex Sans"`);
@@ -22,6 +25,8 @@ async function init() {
   const [viewer] = await Promise.all([Viewer.load(canvas, MODEL), fonts]);
   viewer.start();
   loaded();
+  mount(Skip, { target: document.querySelector<HTMLElement>("#skip")!, props: { viewer } });
+  mount(Stage, { target: stage, props: { viewer } });
   mount(App, { target, props: { viewer } });
   Object.assign(window.hmr, createApi(viewer));
 }

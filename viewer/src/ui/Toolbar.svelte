@@ -8,6 +8,7 @@
   import type { Mode } from "../engine/meta";
   import { layerName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
+  import { disclosure } from "./disclosure";
   import { inside } from "./inside";
   import Range from "./Range.svelte";
   import SceneMenu from "./SceneMenu.svelte";
@@ -39,18 +40,7 @@
     }),
   );
   let open = $state(false);
-  let menu: HTMLElement | undefined = $state();
-
-  // the layers menu closes on a click outside it and on Escape
-  function outside(e: MouseEvent) {
-    if (open && !menu?.contains(e.target as Node)) open = false;
-  }
-  function key(e: KeyboardEvent) {
-    if (e.key === "Escape") open = false;
-  }
 </script>
-
-<svelte:window onpointerdown={outside} onkeydown={key} />
 
 <div class="toolbar" bind:clientHeight={height}>
   <!-- the view mode, and under it what belongs to the chosen one -->
@@ -114,13 +104,13 @@
       {/each}
     </div>
   {/if}
-  <div class="menu" bind:this={menu}>
+  <div class="menu" use:disclosure={() => (open = false)}>
     <button
       class="bar-button float"
       title={lite ? why : t(lang, "layers")}
       disabled={lite}
       aria-expanded={open && !lite}
-      aria-haspopup="true"
+      aria-controls="layers-menu"
       onclick={() => (open = !open)}
     >
       <Layers size={16} strokeWidth={1.75} />
@@ -131,7 +121,7 @@
       <ChevronDown size={14} />
     </button>
     {#if open && !lite}
-      <div class="popover float" role="group" aria-label={t(lang, "layers")} use:inside>
+      <div class="popover float" id="layers-menu" role="group" aria-label={t(lang, "layers")} use:inside>
         {#each viewer.meta.layers as l (l.id)}
           <label class="option">
             <input
@@ -171,7 +161,11 @@
       />
     </label>
   </div>
-  <button class="bar-button float reset" title={t(lang, "resetView")} onclick={() => viewer.resetView()}>
+  <button
+    class="bar-button float reset"
+    title={t(lang, "withKey", { label: t(lang, "resetView"), key: "0" })}
+    onclick={() => viewer.resetView()}
+  >
     <RotateCcw size={16} strokeWidth={1.75} />
     <span class="label">{t(lang, "resetView")}</span>
   </button>

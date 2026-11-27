@@ -10,6 +10,7 @@ import { createPaletteTexture } from "./engine/palette";
 import type { Picker } from "./engine/pick";
 import { ROLE_COLORS, roleColor } from "./engine/roles";
 import type { View } from "./engine/view";
+import { FPS } from "./engine/keys";
 import { Viewer } from "./state.svelte";
 
 // The built model's metadata (run the pipeline first); these tests skip without it. The viewer runs here
@@ -1462,5 +1463,69 @@ describe.skipIf(!meta || !examples || !surfaces)("starting points and the librar
     const other = posed().v;
     other.openFile(saved.text, saved.name);
     expect(apart(other.opened!.clips[0].frames.rotations, v.made!.frames.rotations)).toBeLessThan(1e-6);
+  });
+
+  it("shows a pose the keys step to: an example at once, a library pose once the stepping pauses, only the last", () => {
+    vi.useFakeTimers();
+    try {
+      const { v } = shelved();
+      const STAND = "library/shelf.json/stand";
+      v.pickPose("plank");
+      expect([v.pose, v.placing]).toEqual(["plank", null]);
+      v.pickPose(BOXED); // held down: each step takes the place of the one before
+      v.pickPose(STAND);
+      expect([v.pose, v.placing]).toEqual(["plank", STAND]);
+      vi.advanceTimersByTime(200);
+      expect([v.pose, v.placing, v.setup]).toEqual([STAND, null, null]); // BOXED, on its crate, was never placed
+      v.pickPose(BOXED);
+      vi.advanceTimersByTime(200);
+      v.pickPose(STAND); // placed before: at once
+      expect([v.pose, v.placing]).toEqual([STAND, null]);
+      v.pickPose("library/shelf.json/reach_up");
+      v.selectPose("plank"); // any other pick drops the pose that waits
+      vi.advanceTimersByTime(200);
+      expect([v.pose, v.placing]).toEqual(["plank", null]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe.skipIf(!meta)("what the panel and the keys ask of the viewer", () => {
+  const m = meta!;
+
+  it("steps a frame of the clip shown, paused, and stops at its ends", () => {
+    const { v } = viewer(m);
+    void v.selectClip("turn");
+    v.scrub(1);
+    v.togglePlay();
+    v.stepFrame(1);
+    expect([Math.round(v.time * FPS), v.playing]).toEqual([31, false]);
+    v.stepFrame(-1);
+    v.stepFrame(-1);
+    expect(Math.round(v.time * FPS)).toBe(29);
+    v.scrub(2);
+    v.stepFrame(1);
+    expect(v.time).toBe(2);
+    v.scrub(0);
+    v.stepFrame(-1);
+    expect(v.time).toBe(0);
+    v.closeClip();
+    v.stepFrame(1); // no clip: nothing
+    expect(v.clip).toBeNull();
+  });
+
+  it("reads the page in the language chosen, and remembers the tab", () => {
+    const stored: Record<string, string> = {};
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored[key] ?? null,
+      setItem: (key: string, value: string) => (stored[key] = value),
+    });
+    const { v } = viewer(m);
+    v.setLang("de");
+    expect(document.documentElement.lang).toBe("de");
+    v.setTab("moves");
+    expect(stored["hmr.tab"]).toBe("moves");
+    expect(viewer(m).v.tab).toBe("moves");
   });
 });

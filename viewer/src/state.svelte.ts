@@ -117,6 +117,8 @@ export type Tab = (typeof TABS)[number];
 const LANG_KEY = "hmr.lang";
 const XRAY_PICK_KEY = "hmr.xrayPick";
 const SCROLL_KEY = "hmr.scroll";
+const TAB_KEY = "hmr.tab";
+const STEP_PAUSE = 150; // ms without another step before a pose that takes long to place is placed (pickPose)
 
 // The language chosen last time, else the browser's.
 function startLang(): Lang {
@@ -127,6 +129,16 @@ function startLang(): Lang {
     // storage blocked
   }
   return navigator.language.toLowerCase().startsWith("de") ? "de" : "en";
+}
+
+// The tab open last time, else Anatomy.
+function startTab(): Tab {
+  try {
+    const saved = localStorage.getItem(TAB_KEY);
+    return TABS.find((tab) => tab === saved) ?? "anatomy";
+  } catch {
+    return "anatomy"; // storage blocked
+  }
 }
 
 // Whether clicks in X-ray select soft tissue, as chosen last time.
@@ -211,6 +223,8 @@ export class Viewer {
   speed = $state(1);
   loop = $state(true);
   pose = $state<string | null>(null);
+  /** A pose the keys stepped to that is placed once the stepping pauses (`pickPose`); null while none waits. */
+  placing = $state<string | null>(null);
   /** The equipment on stage: that of the clip or pose shown, and still there once the pose is taken over. */
   setup = $state<string | null>(null);
 
@@ -299,6 +313,8 @@ export class Viewer {
   #shelvedClips: Partial<Record<Variant, Map<string, THREE.AnimationClip>>> = {}; // the library's clips on each figure
   #madeClips: Partial<Record<Variant, THREE.AnimationClip>> = {}; // the clip being made on each figure
   #keyPose: { pose: string; angles: Angles } | null = null; // the own pose as a key's pose was taken over
+  #pick: ReturnType<typeof setTimeout> | undefined; // a pose stepped to that waits for the stepping to pause
+  #seen = new Set<string>(); // poses of the library or the open file placed once, which show at once from then on
   #loadedSetups: Map<string, THREE.Group>; // the examples' equipment, from its GLBs
 
   /**
@@ -414,6 +430,9 @@ export class Viewer {
     look.watchSystemTheme(() => this.#applyLook());
     this.setMode("normal");
     this.#applyPose(null, 0, this.meta.poses.stand ? "stand" : null); // relaxed stance; `rest` is the anatomical position
+    document.documentElement.lang = this.lang;
+    const tab = startTab();
+    if (tab !== this.tab) this.setTab(tab);
   }
 
   // ---- interface
@@ -506,8 +525,14 @@ export class Viewer {
     );
   }
 
+  /** Open a tab; remembered. */
   setTab(tab: Tab) {
     this.tab = tab;
+    try {
+      localStorage.setItem(TAB_KEY, tab);
+    } catch {
+      // storage blocked: the tab is the first one at the next visit
+    }
     if (tab !== "joints") this.handle = null;
     else if (!this.angles) this.#takeOver();
     else
@@ -522,6 +547,7 @@ export class Viewer {
 
   setLang(lang: Lang) {
     this.lang = lang;
+    document.documentElement.lang = lang; // read with the language's rules
     try {
       localStorage.setItem(LANG_KEY, lang);
     } catch {
@@ -753,7 +779,22 @@ export class Viewer {
   selectPose(pose: string) {
     this.#drop();
     this.playing = false;
-    if (this.#placeable(pose)) this.#applyPose(null, 0, pose);
+    if (!this.#placeable(pose)) return;
+    this.#seen.add(pose);
+    this.#applyPose(null, 0, pose);
+  }
+
+  /**
+   * Show a pose the keys step to: at once where it is quick, an example or one placed before; one of the library or
+   * the open file shown for the first time once the stepping pauses (`placing` names it meanwhile), so that holding a
+   * key places only the pose it stops at. Any other pick drops it.
+   */
+  pickPose(pose: string) {
+    const slow = (pose.startsWith(FILE) || pose.startsWith(LIBRARY)) && !this.#seen.has(pose);
+    if (!slow) return this.selectPose(pose);
+    this.#drop();
+    this.placing = pose;
+    this.#pick = setTimeout(() => this.selectPose(pose), STEP_PAUSE);
   }
 
   /** An own pose to edit, started from a pose of the examples, the library or the open file, with its holds. */
@@ -777,6 +818,13 @@ export class Viewer {
   scrub(time: number) {
     this.playing = false;
     this.#applyPose(this.clip, time);
+  }
+
+  /** One frame of the clip back (-1) or on (1), from the frame shown; paused. */
+  stepFrame(by: -1 | 1) {
+    if (!this.clip) return;
+    const last = Math.floor(this.#duration() * FPS + 1e-6);
+    this.scrub(Math.min(last, Math.max(0, Math.round(this.time * FPS) + by)) / FPS);
   }
 
   /**
@@ -1636,8 +1684,10 @@ export class Viewer {
     this.#setClips();
   }
 
-  // The placing under way stopped.
+  // The placing under way stopped, and a pose stepped to that waits.
   #drop() {
+    clearTimeout(this.#pick);
+    this.placing = null;
     this.#loader?.abort();
     [this.#loader, this.loading, this.#pending] = [null, null, null];
   }
@@ -1906,6 +1956,7 @@ export class Viewer {
   #open(opened: Opened | null) {
     this.#drop();
     this.failed = { poses: {}, clips: {} }; // a file opened anew is tried anew
+    for (const pose of this.#seen) if (pose.startsWith(FILE)) this.#seen.delete(pose); // placed anew when shown
     for (const [v, figure] of Object.entries(this.#figures) as [Variant, model.Model][]) {
       const joints = this.rig.joints.map((j) => j.name);
       const clips = (opened?.clips ?? [])

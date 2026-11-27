@@ -2,16 +2,18 @@
   import BicepsFlexed from "@lucide/svelte/icons/biceps-flexed";
   import Bug from "@lucide/svelte/icons/bug";
   import CirclePlay from "@lucide/svelte/icons/circle-play";
+  import Keyboard from "@lucide/svelte/icons/keyboard";
   import PersonStanding from "@lucide/svelte/icons/person-standing";
   import Waypoints from "@lucide/svelte/icons/waypoints";
   import type { Lang } from "../engine/meta";
   import { t } from "../i18n";
-  import { TABS, type Viewer } from "../state.svelte";
+  import { TABS, type Tab, type Viewer } from "../state.svelte";
   import AnatomyTab from "./AnatomyTab.svelte";
   import DebugTab from "./DebugTab.svelte";
   import JointsTab from "./JointsTab.svelte";
   import MovesTab from "./MovesTab.svelte";
   import PosesTab from "./PosesTab.svelte";
+  import { help } from "./shared.svelte";
   import ThemeSwitch from "./ThemeSwitch.svelte";
 
   let { viewer }: { viewer: Viewer } = $props();
@@ -19,20 +21,27 @@
   const ICONS = { anatomy: BicepsFlexed, poses: PersonStanding, joints: Waypoints, moves: CirclePlay, debug: Bug };
   const lang = $derived(viewer.lang);
 
-  // the arrow keys move from tab to tab
-  function arrows(e: KeyboardEvent) {
-    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-    if (!step) return;
-    const next = TABS[(TABS.indexOf(viewer.tab) + step + TABS.length) % TABS.length];
-    viewer.setTab(next);
-    document.getElementById(`tab-${next}`)?.focus();
+  // The arrow keys, Home and End move focus from tab to tab; Enter or Space opens the one focused, as entering Joints
+  // takes the pose over.
+  function arrows(e: KeyboardEvent, tab: Tab) {
+    const at = TABS.indexOf(tab);
+    const keys: Record<string, number> = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: TABS.length - 1 };
+    if (!(e.key in keys)) return;
+    e.preventDefault();
+    document.getElementById(`tab-${TABS[(keys[e.key] + TABS.length) % TABS.length]}`)?.focus();
   }
+  const helpLabel = $derived(t(lang, "withKey", { label: t(lang, "keysHelp"), key: "?" }));
 </script>
 
-<aside id="panel">
+<aside id="panel" aria-label={t(lang, "panel")}>
   <header class="panel-head">
     <p class="product">{viewer.meta.name} <span class="version">{viewer.meta.version}</span></p>
-    <ThemeSwitch {viewer} />
+    <div class="head-tools">
+      <button class="icon-btn" aria-label={t(lang, "keysHelp")} title={helpLabel} onclick={() => (help.open = true)}>
+        <Keyboard size={15} strokeWidth={1.75} />
+      </button>
+      <ThemeSwitch {viewer} />
+    </div>
     <div class="seg" role="group" aria-label={t(lang, "language")}>
       {#each LANGS as code (code)}
         <button aria-pressed={lang === code} lang={code} onclick={() => viewer.setLang(code)}>
@@ -51,7 +60,7 @@
         aria-controls="tab-body"
         tabindex={viewer.tab === tab ? 0 : -1}
         onclick={() => viewer.setTab(tab)}
-        onkeydown={arrows}
+        onkeydown={(e) => arrows(e, tab)}
       >
         <span class="tab-icon">
           <Icon size={18} strokeWidth={1.75} />

@@ -5,30 +5,21 @@
   import { t } from "../i18n";
   import { BACKGROUND_TEXT, FLOOR_TEXT } from "../look";
   import type { Viewer } from "../state.svelte";
+  import { disclosure } from "./disclosure";
   import { inside } from "./inside";
 
   // What surrounds the figure: the floor and the background. Built like the layers menu beside it.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   let open = $state(false);
-  let menu: HTMLElement | undefined = $state();
-
-  function outside(e: MouseEvent) {
-    if (open && !menu?.contains(e.target as Node)) open = false;
-  }
-  function key(e: KeyboardEvent) {
-    if (e.key === "Escape") open = false;
-  }
 </script>
 
-<svelte:window onpointerdown={outside} onkeydown={key} />
-
-<div class="menu scene" bind:this={menu}>
+<div class="menu scene" use:disclosure={() => (open = false)}>
   <button
     class="bar-button float"
     title={t(lang, "scene")}
     aria-expanded={open}
-    aria-haspopup="true"
+    aria-controls="scene-menu"
     onclick={() => (open = !open)}
   >
     <Box size={16} strokeWidth={1.75} />
@@ -36,7 +27,7 @@
     <ChevronDown size={14} />
   </button>
   {#if open}
-    <div class="popover float" role="group" aria-label={t(lang, "scene")} use:inside>
+    <div class="popover float" id="scene-menu" role="group" aria-label={t(lang, "scene")} use:inside>
       <div class="setting">
         <span id="scene-floor">{t(lang, "floor")}</span>
         <div class="seg" role="group" aria-labelledby="scene-floor">

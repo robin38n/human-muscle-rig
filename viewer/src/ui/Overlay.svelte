@@ -57,8 +57,9 @@
   }
 </script>
 
-<!-- The handles keep their order while one is dragged: moving its element would end the pointer capture. -->
-<svg class="overlay" aria-hidden={!viewer.editing}>
+<!-- The handles keep their order while one is dragged: moving its element would end the pointer capture. They are for
+     the pointer only: the list of joints and its sliders are the way for the keyboard and assistive technology. -->
+<svg class="overlay" aria-hidden="true">
   {#if split}
     <line
       class="split"
@@ -76,9 +77,7 @@
         class:pivot={isPivot(h)}
         transform="translate({x} {y})"
         style="--c: {handleColor(h.part)}"
-        role="button"
-        tabindex="-1"
-        aria-label={name(h)}
+        role="presentation"
         onpointerdown={(e) => down(e, h.id, pane)}
         onpointermove={move}
         onpointerup={up}

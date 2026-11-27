@@ -4,33 +4,71 @@
   import Play from "@lucide/svelte/icons/play";
   import Plus from "@lucide/svelte/icons/plus";
   import Save from "@lucide/svelte/icons/save";
+  import Search from "@lucide/svelte/icons/search";
+  import X from "@lucide/svelte/icons/x";
   import { clipName, t } from "../i18n";
   import type { Origin, Viewer } from "../state.svelte";
   import ClipMaker from "./ClipMaker.svelte";
   import { download } from "./download";
+  import { listed } from "./lists";
+  import { filters, say, setFold } from "./shared.svelte";
   import Shelf from "./Shelf.svelte";
+  import { focusTree, tree } from "./tree";
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
+  const name = (key: string) => clipName(lang, key);
   // the clip being made on top, then every clip under where it comes from: the open file, each file of the library,
-  // the examples
+  // the examples; those the filter leaves
   const clips = $derived(viewer.clips);
   const origins = $derived(viewer.origins.filter((o) => o.clips.length || o.problem));
-  const file = $derived(origins.find((o) => o.id === "file"));
-  const shelves = $derived(origins.filter((o) => o.id !== "file" && o.id !== "examples"));
-  const examples = $derived(origins.find((o) => o.id === "examples"));
+  const filter = $derived(filters.clips.trim());
+  const kept = $derived(new Map(listed(origins, "clips", filter, name).map((g) => [g.id, g.keys])));
+  const shownOrigins = $derived(filter ? origins.filter((o) => kept.has(o.id)) : origins);
+  const file = $derived(shownOrigins.find((o) => o.id === "file"));
+  const shelves = $derived(shownOrigins.filter((o) => o.id !== "file" && o.id !== "examples"));
+  const examples = $derived(shownOrigins.find((o) => o.id === "examples"));
+  const total = $derived(origins.reduce((n, o) => n + o.clips.length, 0));
+  const keysOf = (origin: Origin) => (filter ? (kept.get(origin.id) ?? []) : origin.clips);
+  let list: HTMLElement | undefined = $state();
+  let search: HTMLInputElement | undefined = $state();
+
+  // the arrow keys only move; Enter, Space and a click play the move, or pause and play the one chosen
+  const play = (key: string) => (viewer.clip === key ? viewer.togglePlay() : viewer.selectClip(key));
+  const options = {
+    onactivate: (id: string, row: HTMLElement) => row.dataset.kind === "clip" && play(id),
+    onfold: (id: string, open: boolean) => setFold(id, open),
+    onfilter: () => search?.focus(),
+  };
+
+  function filterKeys(e: KeyboardEvent) {
+    if (e.key === "Escape" || e.key === "ArrowDown") {
+      e.preventDefault();
+      focusTree(list);
+    }
+  }
 
   function save() {
     const { name, text } = viewer.saveFile();
     download(name, text);
+    say(t(lang, "saySaved", { name }));
   }
 </script>
 
 {#snippet entries(origin: Origin)}
-  {#each origin.clips as key (key)}
+  {#each keysOf(origin) as key (key)}
     {@const on = viewer.clip === key}
+    {@const why = viewer.failed.clips[key]}
     <!-- the chosen move plays and pauses here as well as in the player -->
-    <button class="choice" aria-pressed={on} onclick={() => (on ? viewer.togglePlay() : viewer.selectClip(key))}>
+    <div
+      class="choice"
+      role="treeitem"
+      data-id={key}
+      data-kind="clip"
+      data-name={clipName(lang, key)}
+      aria-selected={on}
+      aria-describedby={why ? `why-${key}` : undefined}
+    >
       {#if on && viewer.playing}
         <Pause size={14} fill="currentColor" strokeWidth={0} />
       {:else}
@@ -38,46 +76,87 @@
       {/if}
       {clipName(lang, key)}
       <span class="meta num">{clips[key].duration.toFixed(1)} {t(lang, "seconds")}</span>
-    </button>
+    </div>
   {/each}
-  {#each origin.clips.filter((key) => viewer.failed.clips[key]) as key (key)}
-    <p class="hint list-note">
+  {#each keysOf(origin).filter((key) => viewer.failed.clips[key]) as key (key)}
+    <p class="hint list-note" id="why-{key}">
       {t(lang, "cannotPlace", { name: clipName(lang, key), reason: viewer.failed.clips[key] })}
     </p>
   {/each}
 {/snippet}
 
+{#if total > 10}
+  <div class="search filter">
+    <Search size={15} strokeWidth={1.75} />
+    <input
+      type="search"
+      placeholder={t(lang, "filterMoves")}
+      aria-label={t(lang, "filterMoves")}
+      aria-keyshortcuts="/"
+      bind:this={search}
+      bind:value={filters.clips}
+      onkeydown={filterKeys}
+    />
+    {#if filters.clips}
+      <button
+        class="icon-btn"
+        aria-label={t(lang, "clearFilter")}
+        title={t(lang, "clearFilter")}
+        onclick={() => ((filters.clips = ""), search?.focus())}
+      >
+        <X size={14} />
+      </button>
+    {:else}
+      <kbd class="key-hint" aria-hidden="true">/</kbd>
+    {/if}
+  </div>
+{/if}
 <div class="scroll">
   {#if viewer.making}
     <ClipMaker {viewer} />
   {/if}
-  <div class="choices">
+  <div class="choices" role="tree" aria-label={t(lang, "moves")} bind:this={list} use:tree={options}>
     {#if file}
-      <div class="list-head"><span class="file-name" title={file.name}>{file.name}</span></div>
-      {@render entries(file)}
+      <div role="group" aria-label={file.name}>
+        <div class="list-head" aria-hidden="true"><span class="file-name" title={file.name}>{file.name}</span></div>
+        {@render entries(file)}
+      </div>
     {/if}
     {#if shelves.length}
-      <div class="list-head"><span>{t(lang, "library")}</span></div>
-      {#each shelves as shelf (shelf.id)}
-        <Shelf
-          id="moves {shelf.id}"
-          name={shelf.name}
-          count={shelf.clips.length}
-          problem={shelf.problem}
-          shows={viewer.clip !== null && shelf.clips.includes(viewer.clip)}
-          {lang}
-        >
-          {@render entries(shelf)}
-        </Shelf>
-      {/each}
+      <div role="group" aria-label={t(lang, "library")}>
+        <div class="list-head" aria-hidden="true"><span>{t(lang, "library")}</span></div>
+        {#each shelves as shelf (shelf.id)}
+          {@const n = shelf.clips.length}
+          <Shelf
+            id="moves {shelf.id}"
+            name={shelf.name}
+            count={n}
+            label={n === 1 ? t(lang, "moveCountOne") : t(lang, "moveCount", { n })}
+            problem={shelf.problem}
+            shows={viewer.clip !== null && shelf.clips.includes(viewer.clip)}
+            filtered={!!filter}
+            {lang}
+          >
+            {@render entries(shelf)}
+          </Shelf>
+        {/each}
+      </div>
     {/if}
     {#if examples}
-      {#if file || shelves.length}
-        <div class="list-head"><span>{t(lang, "examples")}</span></div>
-      {/if}
-      {@render entries(examples)}
+      <div role="group" aria-label={t(lang, "examples")}>
+        {#if file || shelves.length}
+          <div class="list-head" aria-hidden="true"><span>{t(lang, "examples")}</span></div>
+        {/if}
+        {@render entries(examples)}
+      </div>
     {/if}
   </div>
+  {#if filter && !shownOrigins.length}
+    <div class="empty">
+      <p>{t(lang, "noMatches", { query: filter })}</p>
+      <button class="btn" onclick={() => ((filters.clips = ""), search?.focus())}>{t(lang, "clearFilter")}</button>
+    </div>
+  {/if}
   <p class="hint">{t(lang, "movesHint")}</p>
 </div>
 <div class="tab-foot rows">

@@ -1,28 +1,50 @@
 <script lang="ts">
+  import { clipName, poseName, t } from "./i18n";
   import type { Viewer } from "./state.svelte";
-  import Legend from "./ui/Legend.svelte";
-  import LoadBar from "./ui/LoadBar.svelte";
-  import Overlay from "./ui/Overlay.svelte";
+  import KeysHelp from "./ui/KeysHelp.svelte";
+  import { type Step, listed, stepTo } from "./ui/lists";
   import Panel from "./ui/Panel.svelte";
-  import Toolbar from "./ui/Toolbar.svelte";
-  import Transport from "./ui/Transport.svelte";
+  import { filters, help, say } from "./ui/shared.svelte";
+  import { stageKey } from "./ui/stagekeys";
+  import Status from "./ui/Status.svelte";
 
+  // The panel, the status region, the keyboard help, and the keys on the stage that step through the lists and drive
+  // the player. The stage's view keys are the view's (3.8-V8b); each handler leaves the other's keys alone.
   let { viewer }: { viewer: Viewer } = $props();
-  let bar = $state(0); // height of the toolbar
+
+  // The list the stage steps through: the open tab's, else the moves while one is chosen, else the poses.
+  const kind = () => (viewer.tab === "moves" || (viewer.tab !== "poses" && viewer.clip) ? "clips" : "poses");
+
+  function stageKeys(e: KeyboardEvent) {
+    const action = stageKey(e);
+    if (!action || !viewer.uiVisible) return;
+    e.preventDefault();
+    const lang = viewer.lang;
+    if ("help" in action) help.open = true;
+    else if ("play" in action) viewer.togglePlay();
+    else if ("frame" in action) viewer.stepFrame(action.frame);
+    else {
+      const list = kind();
+      const name = (key: string) => (list === "poses" ? poseName(lang, key) : clipName(lang, key));
+      const groups = listed(viewer.origins, list, filters[list], name);
+      const at = list === "poses" ? (viewer.placing ?? (viewer.clip ? null : viewer.pose)) : viewer.clip;
+      const to = stepTo(groups, at, action.step);
+      if (to === null) say(t(lang, back(action.step) ? "sayListStart" : "sayListEnd"));
+      else if (list === "poses") viewer.pickPose(to);
+      else void viewer.selectClip(to);
+    }
+  }
+  const back = (step: Step) => ("by" in step ? step.by < 0 : "group" in step ? step.group < 0 : step.to === "first");
+
+  $effect(() => {
+    const canvas = viewer.canvas;
+    canvas.addEventListener("keydown", stageKeys);
+    return () => canvas.removeEventListener("keydown", stageKeys);
+  });
 </script>
 
 {#if viewer.uiVisible}
-  <div class="stage">
-    <Overlay {viewer} below={bar + 12} />
-    <Toolbar {viewer} bind:height={bar} />
-    <div class="stage-foot">
-      <Legend {viewer} />
-      <LoadBar {viewer} />
-      {#if viewer.clip}
-        <Transport {viewer} />
-      {/if}
-      <p class="credit">{viewer.meta.attribution}</p>
-    </div>
-  </div>
   <Panel {viewer} />
+  <Status {viewer} />
+  <KeysHelp {viewer} />
 {/if}

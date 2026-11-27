@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+import { keyRows, stageKey } from "./stagekeys";
+import { TABLES } from "../i18n";
+
+const key = (key: string, mods: Partial<Record<"shiftKey" | "altKey" | "ctrlKey" | "metaKey", boolean>> = {}) => ({
+  key,
+  shiftKey: false,
+  altKey: false,
+  ctrlKey: false,
+  metaKey: false,
+  ...mods,
+});
+
+describe("the keys on the stage", () => {
+  it("step through the list with the plain arrows, by file with PageUp and PageDown, to the ends with Home and End", () => {
+    expect(stageKey(key("ArrowRight"))).toEqual({ step: { by: 1 } });
+    expect(stageKey(key("ArrowDown"))).toEqual({ step: { by: 1 } });
+    expect(stageKey(key("ArrowLeft"))).toEqual({ step: { by: -1 } });
+    expect(stageKey(key("ArrowUp"))).toEqual({ step: { by: -1 } });
+    expect(stageKey(key("PageDown"))).toEqual({ step: { group: 1 } });
+    expect(stageKey(key("PageUp"))).toEqual({ step: { group: -1 } });
+    expect(stageKey(key("Home"))).toEqual({ step: { to: "first" } });
+    expect(stageKey(key("End"))).toEqual({ step: { to: "last" } });
+  });
+
+  it("drive the player and open the help", () => {
+    expect(stageKey(key(" "))).toEqual({ play: true });
+    expect(stageKey(key(","))).toEqual({ frame: -1 });
+    expect(stageKey(key("."))).toEqual({ frame: 1 });
+    expect(stageKey(key("?", { shiftKey: true }))).toEqual({ help: true });
+  });
+
+  it("leave the view's keys and the browser's alone: Shift, Option, Ctrl and Cmd with a key, digits, + and F", () => {
+    for (const mods of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+      expect(stageKey(key("ArrowLeft", mods))).toBeNull();
+    }
+    for (const k of ["1", "0", "+", "-", "=", "f", "F", "Tab", "Escape", "Enter"]) expect(stageKey(key(k))).toBeNull();
+  });
+
+  it("are all named in the help, in both languages", () => {
+    for (const mac of [true, false]) {
+      for (const section of keyRows(mac)) {
+        expect(TABLES.UI[section.title]).toBeDefined();
+        for (const row of section.rows) {
+          expect(row.keys.length).toBeGreaterThan(0);
+          expect(TABLES.UI[row.label]).toHaveLength(2);
+        }
+      }
+    }
+  });
+});
