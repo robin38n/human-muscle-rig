@@ -1,6 +1,8 @@
 """The stretch check (§11): the line paths' lengths over their rest lengths in poses, clip frames and range sweeps,
 within bounds and without jumps."""
 
+import inspect
+
 import numpy as np
 
 from .. import cache, parallel, pose, rays, stretch
@@ -63,7 +65,8 @@ def stretch_ratios(skeleton, paths, series, log=print, store=True, file="stretch
     names = list(series)
     Q = np.concatenate([series[name] for name in names])
     described = stretch.describe(skeleton, paths)
-    key = cache.key(*cache.sources("stretch"), described, skeleton.positions, skeleton.parents, names, Q)
+    own = map(inspect.getsource, (_stretch_setup, _stretch_ratios))  # the code here that makes the ratios counts too
+    key = cache.key(*cache.sources("stretch"), *own, described, skeleton.positions, skeleton.parents, names, Q)
     stored, stamp = BUILD / "verify" / f"{file}.npy", BUILD / "verify" / f"{file}.key"
     if store and cache.valid(stamp, key, stored):
         R = np.load(stored)
