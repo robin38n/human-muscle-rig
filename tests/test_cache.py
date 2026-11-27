@@ -1,3 +1,6 @@
+import modulefinder
+from pathlib import Path
+
 import numpy as np
 
 from pipeline import cache
@@ -7,6 +10,48 @@ def test_sources_follow_imports_also_inside_functions():
     names = {path.stem for path in cache.sources("geometry")}
     assert {"geometry", "voxel", "lattice", "generate", "meshops", "parallel", "blender_ops"} <= names
     assert "verify" not in names
+
+
+def test_sources_follow_subpackages_and_imports_from_levels_up(tmp_path, monkeypatch):
+    files = {
+        "stage.py": "from .sub import inner\nfrom . import flat\n",
+        "flat.py": "from .sub.deeper import leaf\n",
+        "sub/__init__.py": "",
+        "sub/inner.py": "def f():\n    from .. import far\n    from .sibling import VALUE\n",
+        "sub/sibling.py": "VALUE = 1\n",
+        "sub/deeper/__init__.py": "",
+        "sub/deeper/leaf.py": "from ...far import THING\n",
+        "far.py": "THING = 2\n",
+        "unused.py": "",
+        "sub/unused.py": "",
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    monkeypatch.setattr(cache, "PACKAGE", tmp_path)
+    found = {path.relative_to(tmp_path).as_posix() for path in cache.sources("stage")}
+    assert found == set(files) - {"unused.py", "sub/unused.py"}
+
+
+class _WithinPipeline(modulefinder.ModuleFinder):
+    """Python's own reading of the imports in compiled code, inside functions too, kept to the pipeline."""
+
+    def find_module(self, name, path, parent=None):
+        if path is None and name != cache.PACKAGE.name:  # a top-level module other than the pipeline
+            raise ImportError(name)
+        return super().find_module(name, path, parent)
+
+
+def test_every_module_a_stage_imports_is_in_its_key():
+    for path in sorted(cache.PACKAGE.rglob("*.py")):
+        parts = path.relative_to(cache.PACKAGE).with_suffix("").parts
+        name = ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+        if not name:
+            continue
+        finder = _WithinPipeline(path=[str(cache.PACKAGE.parent)])
+        finder.import_hook(f"{cache.PACKAGE.name}.{name}")
+        imported = {Path(m.__file__) for m in finder.modules.values()} - {cache.PACKAGE / "__init__.py"}
+        assert imported - set(cache.sources(name)) == set(), name
 
 
 def test_key_changes_with_every_kind_of_input(tmp_path):

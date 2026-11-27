@@ -14,18 +14,30 @@ PACKAGE = Path(__file__).resolve().parent
 enabled = True
 
 
+def _file(name):
+    """Source of a pipeline module by its dotted name ("pose", "checks.body"): the file, or a package's __init__."""
+    path = PACKAGE.joinpath(*name.split("."))
+    return path / "__init__.py" if path.is_dir() else path.with_suffix(".py")
+
+
 def sources(*modules):
-    """Source files of these pipeline modules and of every pipeline module they import."""
+    """Source files of these pipeline modules and of every pipeline module they import, in subpackages too."""
     todo, seen = list(modules), set()
     while todo:
         name = todo.pop()
         if name in seen:
             continue
         seen.add(name)
-        for node in ast.walk(ast.parse((PACKAGE / f"{name}.py").read_text())):
-            if isinstance(node, ast.ImportFrom) and node.level == 1:  # imports inside functions count too
-                todo += [node.module.split(".")[0]] if node.module else [alias.name for alias in node.names]
-    return [PACKAGE / f"{name}.py" for name in sorted(seen)]
+        parts, path = name.split("."), _file(name)
+        todo += [".".join(parts[:i]) for i in range(1, len(parts))]  # importing a submodule runs its packages
+        package = parts if path.name == "__init__.py" else parts[:-1]
+        for node in ast.walk(ast.parse(path.read_text())):
+            if isinstance(node, ast.ImportFrom) and node.level:  # imports inside functions count too
+                base = package[: len(package) + 1 - node.level] + (node.module.split(".") if node.module else [])
+                todo += [".".join(base[: i + 1]) for i in range(len(base))]
+                # `from x import y`: y counts where it is a module
+                todo += [m for m in (".".join([*base, alias.name]) for alias in node.names) if _file(m).exists()]
+    return [_file(name) for name in sorted(seen)]
 
 
 def key(*inputs):
