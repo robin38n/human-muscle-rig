@@ -15,11 +15,20 @@ export interface Mark {
   rest: Vec3; // that vertex in the rest pose
 }
 
-/** A pose or clip of the metadata, by name. */
+/** A pose or clip, by its key. */
 export interface UseSource {
   kind: "pose" | "clip";
   name: string;
 }
+
+/**
+ * Poses and clips go by keys that say where they come from: an example by its name, the open file's as
+ * `file/<name>`, a library file's as `library/<file>/<name>`, the clip being made as `making/<name>`. A state
+ * writes an example as `examples/<name>` where its name alone would mean the file's or the clip being made's, and
+ * reads a name alone as it did before keys: the clip being made's, the open file's, the example's, else the first
+ * library file's.
+ */
+export const nameOf = (key: string) => key.slice(key.lastIndexOf("/") + 1);
 
 export interface DebugState {
   about: string;
@@ -37,9 +46,9 @@ export interface DebugState {
   highlight: string[]; // structure ids
   stretched?: boolean; // the stretched structures shown; states copied before it was recorded lack it
   use?: boolean; // the muscles in use shown (In use); states copied before it was recorded lack it
-  useFrom?: UseSource | null; // an own pose: the pose or clip whose muscles in use it shows
+  useFrom?: UseSource | null; // an own pose: the pose or clip it was taken over from, whose muscles in use it shows
   roles?: Partial<Record<Role, string[] | Record<string, number>>>; // structure ids (with intensity) by role, hmr.setRoles
-  pose: string | null; // a pose of the metadata …
+  pose: string | null; // a pose by its key (nameOf) …
   clip: { name: string; time: number } | null; // … or a clip at a time
   setup?: string | null; // the equipment on stage; states copied before it was recorded lack it
   hold?: SavedHold; // what keeps an own pose in place, if it keeps something; pins are points at their places

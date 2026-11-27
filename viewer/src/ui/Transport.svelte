@@ -10,7 +10,7 @@
   let { viewer }: { viewer: Viewer } = $props();
   const SPEEDS = [0.25, 0.5, 1];
   const lang = $derived(viewer.lang);
-  const duration = $derived(viewer.clips.find((c) => c.name === viewer.clip)?.duration ?? 1);
+  const duration = $derived(viewer.clips[viewer.clip ?? ""]?.duration ?? 1);
   const playLabel = $derived(t(lang, viewer.playing ? "pause" : "play"));
 </script>
 

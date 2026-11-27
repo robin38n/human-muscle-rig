@@ -1,20 +1,23 @@
 // Rebuild a view copied from the viewer's Debug tab and save it as an image.
-// Usage: node tools/viewer-state.mjs state.json [--out build/renders/state.png] [--ui]
-//   --ui  keep the interface (panel, marked points, handles; the Moves tab for a clip being made, the Holds of the
-//         Joints tab for limbs that reach); the canvas keeps the copied size
+// Usage: node tools/viewer-state.mjs state.json [--out build/renders/state.png] [--ui [--tab poses]]
+//   --ui   keep the interface (panel, marked points, handles; the Moves tab for a clip being made, the Holds of the
+//          Joints tab for limbs that reach); the canvas keeps the copied size
+//   --tab  with --ui, the tab of the panel shown instead: anatomy, poses, moves, joints or debug
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { openViewer, root } from "./viewer-session.mjs";
 
 const file = process.argv[2];
 if (!file || file.startsWith("--")) {
-  console.error("usage: node tools/viewer-state.mjs state.json [--out file.png] [--ui]");
+  console.error("usage: node tools/viewer-state.mjs state.json [--out file.png] [--ui [--tab poses]]");
   process.exit(64);
 }
 const state = JSON.parse(readFileSync(file, "utf8"));
 const outArg = process.argv.indexOf("--out");
 const out = resolve(outArg > 0 ? process.argv[outArg + 1] : join(root, "build/renders/state.png"));
 const ui = process.argv.includes("--ui");
+const tabArg = process.argv.indexOf("--tab");
+const tab = tabArg > 0 ? process.argv[tabArg + 1] : null;
 const [width, height] = state.viewport ?? [1100, 900];
 const meta = JSON.parse(readFileSync(join(root, "dist/human-muscle-rig.json"), "utf8"));
 if (state.model?.version && state.model.version !== meta.version) {
@@ -43,7 +46,8 @@ try {
     },
     { state, ui },
   );
-  if (ui && state.making)
+  if (ui && tab) await page.locator(`#tab-${tab}`).click();
+  else if (ui && state.making)
     await page.locator("#tab-moves").click(); // the clip being made is edited there
   else if (ui && state.reach?.length) {
     // limbs that reach are switched in the Holds of the Joints tab

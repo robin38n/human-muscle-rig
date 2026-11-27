@@ -1,69 +1,62 @@
 <script lang="ts">
   import { poseName, t } from "../i18n";
-  import type { Viewer } from "../state.svelte";
+  import type { Origin, Viewer } from "../state.svelte";
+  import Shelf from "./Shelf.svelte";
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  // the opened file's poses first, then the library's, then the examples they leave as they are
-  const mine = $derived(Object.keys(viewer.opened?.poses ?? {}));
-  const shelves = $derived(viewer.shelves.filter((s) => s.poses.length || s.hiddenPoses.length || s.problem));
-  const poses = $derived(
-    Object.keys(viewer.meta.poses).filter((name) => !(viewer.opened && name in viewer.opened.poses)),
-  );
-  const hung = $derived(Object.keys(viewer.opened?.hung ?? {}));
+  // every pose under where it comes from: the open file, each file of the library, the examples
+  const origins = $derived(viewer.origins.filter((o) => o.poses.length || o.problem));
+  const file = $derived(origins.find((o) => o.id === "file"));
+  const shelves = $derived(origins.filter((o) => o.id !== "file" && o.id !== "examples"));
+  const examples = $derived(origins.find((o) => o.id === "examples"));
+  const shown = $derived(viewer.clip ? null : viewer.pose);
 </script>
 
-{#snippet choice(name: string)}
-  <button class="choice" aria-pressed={viewer.pose === name && !viewer.clip} onclick={() => viewer.selectPose(name)}>
-    {poseName(lang, name)}
-  </button>
-{/snippet}
-
-{#snippet failures(names: string[])}
-  {#each names.filter((name) => viewer.failed.poses[name]) as name (name)}
+{#snippet entries(origin: Origin)}
+  {#each origin.poses as key (key)}
+    <button class="choice" aria-pressed={shown === key} onclick={() => viewer.selectPose(key)}>
+      {poseName(lang, key)}
+    </button>
+  {/each}
+  {#each origin.poses.filter((key) => viewer.failed.poses[key]) as key (key)}
     <p class="hint list-note">
-      {t(lang, "cannotPlace", { name: poseName(lang, name), reason: viewer.failed.poses[name] })}
+      {t(lang, "cannotPlace", { name: poseName(lang, key), reason: viewer.failed.poses[key] })}
     </p>
   {/each}
-{/snippet}
-
-{#snippet hangNote(names: string[])}
-  {#if names.length}
+  {#if origin.hung.length}
     <p class="hint list-note">
-      {t(lang, "hangNote", { poses: names.map((name) => poseName(lang, name)).join(", ") })}
+      {t(lang, "hangNote", { poses: origin.hung.map((key) => poseName(lang, key)).join(", ") })}
     </p>
   {/if}
 {/snippet}
 
 <div class="scroll">
   <div class="choices">
-    {#if viewer.opened}
-      <div class="list-head"><span class="file-name" title={viewer.opened.name}>{viewer.opened.name}</span></div>
-      {#each mine as name (name)}
-        {@render choice(name)}
-      {/each}
-      {@render failures(mine)}
-      {@render hangNote(hung)}
+    {#if file}
+      <div class="list-head"><span class="file-name" title={file.name}>{file.name}</span></div>
+      {@render entries(file)}
     {/if}
-    {#each shelves as shelf (shelf.name)}
-      <div class="list-head"><span class="file-name" title={shelf.name}>{shelf.name}</span></div>
-      {#if shelf.problem}
-        <p class="hint list-note">{t(lang, "cannotShow", { reason: shelf.problem })}</p>
-      {/if}
-      {#each shelf.poses as name (name)}
-        {@render choice(name)}
+    {#if shelves.length}
+      <div class="list-head"><span>{t(lang, "library")}</span></div>
+      {#each shelves as shelf (shelf.id)}
+        <Shelf
+          id="poses {shelf.id}"
+          name={shelf.name}
+          count={shelf.poses.length}
+          problem={shelf.problem}
+          shows={shown !== null && shelf.poses.includes(shown)}
+          {lang}
+        >
+          {@render entries(shelf)}
+        </Shelf>
       {/each}
-      {@render failures(shelf.poses)}
-      {@render hangNote(shelf.hung)}
-      {#if shelf.hiddenPoses.length}
-        <p class="hint list-note">{t(lang, "hiddenNames", { names: shelf.hiddenPoses.join(", ") })}</p>
-      {/if}
-    {/each}
-    {#if viewer.opened || shelves.length}
-      <div class="list-head"><span>{t(lang, "examples")}</span></div>
     {/if}
-    {#each poses as name (name)}
-      {@render choice(name)}
-    {/each}
+    {#if examples}
+      {#if file || shelves.length}
+        <div class="list-head"><span>{t(lang, "examples")}</span></div>
+      {/if}
+      {@render entries(examples)}
+    {/if}
   </div>
 </div>

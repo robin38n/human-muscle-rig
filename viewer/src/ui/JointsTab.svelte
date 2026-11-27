@@ -29,13 +29,10 @@
 
   const toggle = (h: Handle) => (viewer.handle = viewer.handle === h.id ? null : h.id);
 
-  // where the own pose starts: the starting points, then the open file's poses, the library's and the examples
+  // where the own pose starts: the starting points, then every pose under where it comes from (the open file, each
+  // file of the library, the examples)
   const starts = $derived(STARTS.filter((name) => viewer.poses[name]));
-  const mine = $derived(Object.keys(viewer.opened?.poses ?? {}));
-  const shelves = $derived(viewer.shelves.filter((s) => s.poses.length));
-  const examples = $derived(
-    Object.keys(viewer.meta.poses).filter((name) => !(viewer.opened && name in viewer.opened.poses)),
-  );
+  const origins = $derived(viewer.origins.filter((o) => o.poses.length));
   const from = $derived(viewer.useFrom);
   const started = $derived(
     from?.kind === "pose"
@@ -48,11 +45,11 @@
   let input: HTMLInputElement | undefined = $state();
   let problem = $state(""); // why the last file chosen could not be opened, or the last start placed
 
-  // a pose to start from: one of the library or the open file that cannot be placed says why
-  function start(name: string) {
-    viewer.startFrom(name);
-    const why = viewer.failed.poses[name];
-    problem = why ? t(lang, "cannotPlace", { name: poseName(lang, name), reason: why }) : "";
+  // a pose to start from, by key: one of the library or the open file that cannot be placed says why
+  function start(key: string) {
+    viewer.startFrom(key);
+    const why = viewer.failed.poses[key];
+    problem = why ? t(lang, "cannotPlace", { name: poseName(lang, key), reason: why }) : "";
   }
 
   async function choose() {
@@ -103,25 +100,13 @@
               <option value={name}>{startName(lang, name)}</option>
             {/each}
           </optgroup>
-          {#if viewer.opened && mine.length}
-            <optgroup label={viewer.opened.name}>
-              {#each mine as name (name)}
-                <option value={name}>{poseName(lang, name)}</option>
-              {/each}
-            </optgroup>
-          {/if}
-          {#each shelves as shelf (shelf.name)}
-            <optgroup label={shelf.name}>
-              {#each shelf.poses as name (name)}
-                <option value={name}>{poseName(lang, name)}</option>
+          {#each origins as origin (origin.id)}
+            <optgroup label={origin.id === "examples" ? t(lang, "examples") : origin.name}>
+              {#each origin.poses as key (key)}
+                <option value={key}>{poseName(lang, key)}</option>
               {/each}
             </optgroup>
           {/each}
-          <optgroup label={t(lang, "examples")}>
-            {#each examples as name (name)}
-              <option value={name}>{poseName(lang, name)}</option>
-            {/each}
-          </optgroup>
         </select>
         <span class="shown">{started}</span>
         <ChevronDown size={12} />

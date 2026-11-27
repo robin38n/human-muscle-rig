@@ -6,6 +6,7 @@ import {
   type SetupProps,
   type UseSource,
   formatState,
+  nameOf,
   poseSpec,
   tidyAngles,
 } from "./debug";
@@ -94,6 +95,12 @@ const MODES: Mode[] = ["normal", "xray", "isolate"];
 /** The model of each pane of the comparison: the full one on the left (or on top), the lighter one beside it. */
 const PANES: Variant[] = ["full", "lite"];
 
+// What the key of a pose or clip starts with where it is not an example's (debug.ts `nameOf`).
+const FILE = "file/";
+const LIBRARY = "library/";
+const MAKING = "making/";
+const EXAMPLE = "examples/"; // an example in a state, where its name alone would mean another
+
 export const TABS = ["anatomy", "poses", "moves", "joints", "debug"] as const;
 export type Tab = (typeof TABS)[number];
 
@@ -127,15 +134,14 @@ export interface Shelf {
   problem: string;
 }
 
-/** A file of the library as the lists show it: its poses and clips that no example or file above names. */
-export interface Shelved {
-  name: string;
-  problem: string;
+/** A group of the lists of poses and clips: the open file, a file of the library or the examples, by key. */
+export interface Origin {
+  id: string; // "file", "library/<file>" or "examples"
+  name: string; // of the file; empty for the examples
+  problem: string; // why the file cannot be shown
   poses: string[];
-  clips: (Clip & { frames: Played })[];
+  clips: string[]; // the open file's without the one of the clip being made's name, which saving replaces
   hung: string[]; // its poses whose limbs hang in the pipeline
-  hiddenPoses: string[]; // not listed, for a name an example or a file above has
-  hiddenClips: string[];
 }
 
 export interface PoseRequest {
@@ -195,9 +201,9 @@ export class Viewer {
   base = $state.raw<{ angles: Angles; rootTranslation: Vec3; holds: Held[] | null; reach: string[] } | null>(null);
   /** The motion file opened on top of the examples: its poses and clips are shown with them. */
   opened = $state.raw<Opened | null>(null);
-  /** The library: motion files shown beside the examples, each under its name; an example's name stays the example's. */
+  /** The library: motion files shown beside the examples, each under its name. */
   readonly library: Shelf[];
-  /** The clip being made (engine/making.ts), saved into the open file; a clip of its name gives way to it. */
+  /** The clip being made (engine/making.ts), saved into the open file; the file's clip of its name gives way to it. */
   making = $state.raw<Making | null>(null);
   /** The clip being made as `playClip` plays it; null where it has fewer than two keys or cannot be played. */
   made = $state.raw<(Clip & { frames: Played }) | null>(null);
@@ -205,7 +211,7 @@ export class Viewer {
   madeProblem = $state("");
   /** A clip of the library or the open file whose frames are being placed, and the share done (0 to 1). */
   loading = $state.raw<{ clip: string; done: number } | null>(null);
-  /** Poses and clips of the library or the open file that cannot be placed, with the runtime's message, by name. */
+  /** Poses and clips of the library or the open file that cannot be placed, with the runtime's message, by key. */
   failed = $state.raw<{ poses: Record<string, string>; clips: Record<string, string> }>({ poses: {}, clips: {} });
   /** The chosen key of the clip being made, by index: "Put back" puts the own pose into it. */
   key = $state<number | null>(null);
@@ -256,15 +262,14 @@ export class Viewer {
   #fixed: Held[] = []; // the own pose's holds with the feet of the legs that reach pinned (Holds.pinned)
   #legs: Leg[] = [];
   #origin: string | null = null; // the pose of the opened file the own pose was taken over from
+  #from: string | null = null; // the clip the clip being made was started from, by key
   #fileClips: Partial<Record<Variant, Map<string, THREE.AnimationClip>>> = {}; // the open file's clips on each figure
-  // what the library adds to the examples: the first file's where two share a name
+  // what the library adds to the examples, by key; a setup by its name, the first file's where two share one
   #shelved: {
     poses: Record<string, Pose>; // each placed when first read
-    owner: Record<string, Opened>; // the file each of those poses is from
-    reach: Record<string, string[]>;
-    clips: (Clip & { frames: Played })[]; // the frames of each placed when it is first played
+    clips: Record<string, Clip & { frames: Played }>; // the frames of each placed when it is first played
     setups: Record<string, PropSpec[]>;
-  } = { poses: {}, owner: {}, reach: {}, clips: [], setups: {} };
+  } = { poses: {}, clips: {}, setups: {} };
   #loader: AbortController | null = null; // the placing of a clip's frames under way
   #pending: { clip: string; then: () => void; done: Promise<void> } | null = null; // what follows it
   #shelvedClips: Partial<Record<Variant, Map<string, THREE.AnimationClip>>> = {}; // the library's clips on each figure
@@ -414,38 +419,47 @@ export class Viewer {
     return this.compare ? PANES : [this.variant];
   }
 
-  /** The poses shown: the metadata's, the library's, and those of the opened file in place of any of the same name. */
+  /** The poses by key (debug.ts): the metadata's, the library's and the open file's. */
   get poses(): Record<string, Pose> {
     const opened = this.opened; // read here, so that what reads the poses follows the open file
     return opened || this.library.length
-      ? layered(this.meta.poses, this.#shelved.poses, opened?.poses)
+      ? layered(this.meta.poses, this.#shelved.poses, opened ? prefixed(FILE, opened.poses) : undefined)
       : this.meta.poses;
   }
 
-  /** The clips: the one being made and the opened file's first, then the library's and the metadata's they leave. */
-  get clips(): Clip[] {
-    const making = this.making?.name;
-    const shelved = this.#shelved.clips;
-    if (!this.opened && !making && !shelved.length) return this.meta.clips;
-    const mine = [...(this.made ? [this.made] : []), ...(this.opened?.clips ?? []).filter((c) => c.name !== making)];
-    const left = (c: Clip) => c.name !== making && !mine.some((m) => m.name === c.name);
-    return [...mine, ...shelved.filter(left), ...this.meta.clips.filter(left)];
+  /** The clips by key: the one being made, the open file's, the library's and the metadata's. */
+  get clips(): Record<string, Clip> {
+    const made = this.made ? { [MAKING + this.made.name]: this.made } : {};
+    const mine = Object.fromEntries((this.opened?.clips ?? []).map((c) => [FILE + c.name, c]));
+    return { ...made, ...mine, ...this.#shelved.clips, ...Object.fromEntries(this.meta.clips.map((c) => [c.name, c])) };
   }
 
-  /** The library as the lists show it: each file's poses and clips that no example or file above names. */
-  get shelves(): Shelved[] {
-    const { owner, clips: played } = this.#shelved;
-    return this.library.map(({ name, problem, opened }) => {
-      const all = Object.keys(opened?.poses ?? {});
-      const poses = all.filter((p) => owner[p] === opened && !this.#inFile(p));
-      const clips = (opened?.clips ?? []).filter(
-        (c) => played.includes(c) && !this.opened?.clips.some((m) => m.name === c.name),
-      );
-      const hiddenPoses = all.filter((p) => !poses.includes(p));
-      const hiddenClips = (opened?.clips ?? []).filter((c) => !clips.includes(c)).map((c) => c.name);
-      const hung = Object.keys(opened?.hung ?? {}).filter((p) => poses.includes(p));
-      return { name, problem, poses, clips, hung, hiddenPoses, hiddenClips };
+  /** The key of the clip being made. */
+  get madeKey(): string | null {
+    return this.making && MAKING + this.making.name;
+  }
+
+  /** The lists of poses and clips: the open file's, each library file's and the examples, each by key. */
+  get origins(): Origin[] {
+    const listed = (id: string, name: string, problem: string, file: Opened | null, at: string): Origin => ({
+      id,
+      name,
+      problem,
+      poses: Object.keys(file?.poses ?? {}).map((pose) => at + pose),
+      clips: (file?.clips ?? []).map((clip) => at + clip.name),
+      hung: Object.keys(file?.hung ?? {}).map((pose) => at + pose),
     });
+    const opened = this.opened && listed("file", this.opened.name, "", this.opened, FILE);
+    const made = this.madeKey && FILE + this.making!.name;
+    return [
+      ...(opened ? [{ ...opened, clips: opened.clips.filter((clip) => clip !== made) }] : []),
+      ...this.library.map((s) => listed(LIBRARY + s.name, s.name, s.problem, s.opened, `${LIBRARY}${s.name}/`)),
+      {
+        ...listed("examples", "", "", null, ""),
+        poses: Object.keys(this.meta.poses),
+        clips: this.meta.clips.map((c) => c.name),
+      },
+    ];
   }
 
   /** The setups a clip can be put on: the examples', the library's and the open file's. */
@@ -581,7 +595,7 @@ export class Viewer {
   get use(): Use | null {
     const from = this.useFrom;
     if (!from) return null;
-    const found = from.kind === "clip" ? this.clips.find((c) => c.name === from.name) : this.poses[from.name];
+    const found = from.kind === "clip" ? this.clips[from.name] : this.poses[from.name];
     return found?.use ?? null;
   }
 
@@ -647,11 +661,11 @@ export class Viewer {
 
   // ---- poses and clips
 
-  /** Play a clip from its start; one of the library or the open file first has its frames placed (`loading`). */
+  /** Play a clip, by key, from its start; one of the library or the open file first has its frames placed (`loading`). */
   selectClip(clip: string | null): Promise<void> {
     return this.#whenPlaced(clip, () => {
       this.playing = clip !== null;
-      this.loop = this.clips.find((c) => c.name === clip)?.loop ?? true;
+      this.loop = (clip === null ? undefined : this.clips[clip]?.loop) ?? true;
       this.#applyPose(clip, 0);
     });
   }
@@ -661,7 +675,7 @@ export class Viewer {
     this.selectPose(this.meta.poses.stand ? "stand" : "rest");
   }
 
-  /** Show a pose; one of the library or the open file that cannot be placed stays out and is named in `failed`. */
+  /** Show a pose by key; one of the library or the open file that cannot be placed stays out and is named in `failed`. */
   selectPose(pose: string) {
     this.#drop();
     this.playing = false;
@@ -692,12 +706,13 @@ export class Viewer {
   }
 
   /**
-   * A clip at a time, a static pose by name, or the rest pose when neither is given. Resolves once shown: a clip of
-   * the library or the open file first has its frames placed (`loading`).
+   * A clip at a time, a static pose, or the rest pose when neither is given; each by key, or by name as a state names
+   * it. Resolves once shown: a clip of the library or the open file first has its frames placed (`loading`).
    */
   setPose({ clip = null, time = 0, pose = null }: PoseRequest): Promise<void> {
     this.playing = false;
-    return this.#whenPlaced(clip, () => this.#applyPose(clip, time ?? 0, pose));
+    const key = clip && this.#keyOf("clip", clip);
+    return this.#whenPlaced(key, () => this.#applyPose(key, time ?? 0, pose && this.#keyOf("pose", pose)));
   }
 
   // ---- posing by hand
@@ -954,31 +969,34 @@ export class Viewer {
   // ---- clips made in the viewer
 
   /**
-   * Start making a clip: a new one (`my_clip`, `my_clip_2`, …) without keys, or the clip of that name of the open
-   * file or the examples, with its keys. The one made before is dropped.
+   * Start making a clip: a new one (`my_clip`, `my_clip_2`, …) without keys, or a clip of the open file, the library
+   * or the examples by key, with its keys, shown on as made where it was shown. The one made before is dropped.
    */
   makeClip(from: string | null = null) {
-    const shelf =
-      from === null
-        ? undefined
-        : this.library.find((f) => this.#shelved.clips.some((c) => c.name === from && f.opened?.clips.includes(c)));
-    const own = from === null ? { keys: [] } : (this.opened?.file.clips?.[from] ?? this.#examples.clips?.[from]);
-    const spec = own ?? (from === null ? undefined : shelf?.opened?.file.clips?.[from]);
+    const at = from === null ? null : this.#fileOf(from);
+    const example = from === null || from.includes("/") ? undefined : this.#examples.clips?.[from];
+    const spec = from === null ? { keys: [] } : at ? at.file.file.clips?.[at.name] : example;
     if (!spec) throw new Error(`no clip ${from} in the file, the library or the examples`);
-    const taken = (name: string) => this.clips.some((c) => c.name === name) || !!this.opened?.file.clips?.[name];
+    const names = new Set(Object.values(this.clips).map((c) => c.name));
+    const taken = (name: string) => names.has(name) || !!this.opened?.file.clips?.[name];
     // a clip of the library takes its poses along: the file it is saved into does not have them
     const poses =
-      !own && shelf
+      at && at.file !== this.opened
         ? this.#takenAlong(
-            shelf.opened!.file,
+            at.file.file,
             spec.keys.map((k) => k.pose),
           )
         : {};
-    [this.key, this.#keyPose] = [null, null];
-    this.#remake({ name: from ?? unused(taken, "my_clip"), clip: spec, poses });
+    const shown = from !== null && this.clip === from;
+    [this.key, this.#keyPose, this.#from] = [null, null, from];
+    this.#remake({ name: from === null ? unused(taken, "my_clip") : nameOf(from), clip: spec, poses });
+    if (shown && this.made) this.#applyPose(this.madeKey, Math.min(this.time, this.made.duration));
   }
 
-  /** Stop making the clip: what was not saved is gone, and a clip of its name in the file or the examples is back. */
+  /**
+   * Stop making the clip: what was not saved is gone; where it was shown, the open file's clip of its name is, else
+   * the clip it was started from.
+   */
   endClip() {
     [this.key, this.#keyPose] = [null, null];
     this.#remake(null);
@@ -1075,7 +1093,7 @@ export class Viewer {
     }
     this.#origin = null;
     this.base = { angles: this.angles!, rootTranslation: this.rootTranslation, holds: this.holds, reach: this.reach };
-    this.#showUse({ kind: "clip", name: m.name });
+    this.#showUse({ kind: "clip", name: this.madeKey! });
     this.#keyPose = { pose: key.pose, angles: this.angles! };
   }
 
@@ -1238,12 +1256,14 @@ export class Viewer {
       stretched: this.stretchShown,
       use: this.useShown,
       roles: this.roles,
-      pose: this.pose,
-      clip: this.clip ? { name: this.clip, time: this.time } : null,
+      pose: this.pose && this.#refOf("pose", this.pose),
+      clip: this.clip ? { name: this.#refOf("clip", this.clip), time: this.time } : null,
       setup: this.setup,
       ...(this.angles && this.holds?.length && { hold: this.placer.describe(this.holds) }),
       ...(this.angles && this.reach.length && { reach: this.reach }),
-      ...(this.angles && { useFrom: this.useFrom }),
+      ...(this.angles && {
+        useFrom: this.useFrom && { ...this.useFrom, name: this.#refOf(this.useFrom.kind, this.useFrom.name) },
+      }),
       angles: tidyAngles(this.angles ?? this.#currentAngles()),
       rootTranslation: this.angles ? this.rootTranslation : model.currentPose(this.#figure).rootTranslation,
       marks: this.marks,
@@ -1271,7 +1291,7 @@ export class Viewer {
     if (s.making !== undefined) {
       // before the clip or own pose shown, which may be the one being made
       const { key = null, ...making } = s.making ?? {};
-      [this.key, this.#keyPose] = [key, null];
+      [this.key, this.#keyPose, this.#from] = [key, null, null];
       this.#remake(s.making ? (making as Making) : null, false);
     }
     if (s.compare && this.hasLite)
@@ -1287,16 +1307,18 @@ export class Viewer {
     if (s.roles) this.setRoles(s.roles);
     if (s.stretched !== undefined) this.stretchShown = s.stretched;
     if (s.use !== undefined) this.useShown = s.use;
-    return this.#whenPlaced(s.clip?.name ?? null, () => this.#setRest(s));
+    const clip = s.clip ? this.#keyOf("clip", s.clip.name) : null; // once the file and the clip being made are there
+    return this.#whenPlaced(clip, () => this.#setRest(s, clip));
   }
 
   // The part of a state from the pose or clip shown on, once a clip's frames are placed.
-  #setRest(s: Partial<DebugState>) {
+  #setRest(s: Partial<DebugState>, clip: string | null) {
     if (s.clip || s.pose) this.playing = false;
-    if (s.clip) this.#applyPose(s.clip.name, s.clip.time);
-    else if (s.pose) this.#applyPose(null, 0, s.pose);
+    if (s.clip) this.#applyPose(clip, s.clip.time);
+    else if (s.pose) this.#applyPose(null, 0, this.#keyOf("pose", s.pose));
     else if (s.angles) {
-      this.useFrom = s.useFrom ?? null; // the pose or clip the own pose was taken over from
+      // the pose or clip the own pose was taken over from
+      this.useFrom = s.useFrom ? { ...s.useFrom, name: this.#keyOf(s.useFrom.kind, s.useFrom.name) } : null;
       const held = s.hold ? (this.placer.targets(s.hold).filter((h) => h.target !== "pin") as Held[]) : [];
       this.holds = held.length ? held : null;
       this.reach = this.holds ? (s.reach ?? []) : [];
@@ -1347,10 +1369,11 @@ export class Viewer {
 
   // ---- internals
 
-  // The clip being made set to `next` and played anew (`made`, or why not: `madeProblem`), on both figures in place
-  // of a clip of its name; shown anew where it was shown (with `reshow`).
+  // The clip being made set to `next` and played anew (`made`, or why not: `madeProblem`), on both figures; shown
+  // anew where it was shown (with `reshow`).
   #remake(next: Making | null, reshow = true) {
-    const shown = this.clip !== null && this.clip === this.making?.name;
+    const shown = this.clip !== null && this.clip === this.madeKey;
+    const was = this.making?.name;
     this.making = next;
     this.made = null;
     this.madeProblem = "";
@@ -1373,9 +1396,10 @@ export class Viewer {
     }
     this.#setClips();
     if (!reshow || !shown) return;
-    // the clip made, else the one of its name it gave way to
-    const clip = this.clips.find((c) => c.name === (this.made?.name ?? this.clip));
-    if (clip) this.#applyPose(clip.name, Math.min(this.time, clip.duration));
+    // the clip made, else the open file's of its name, else the one it was started from
+    const clips = this.clips;
+    const key = [this.madeKey, FILE + was, this.#from].find((k) => k !== null && k in clips);
+    if (key) void this.#whenPlaced(key, () => this.#applyPose(key, Math.min(this.time, clips[key].duration)));
     else this.closeClip();
   }
 
@@ -1387,15 +1411,14 @@ export class Viewer {
     this.#remake(next);
   }
 
-  // Each figure's clips: its GLB's, the open file's and the clip being made, each in place of those of its name.
+  // Each figure's clips by key: its GLB's, the library's and the open file's placed so far, and the clip being made.
   #setClips() {
     const joints = this.rig.joints.map((j) => j.name);
     for (const [v, figure] of Object.entries(this.#figures) as [Variant, model.Model][]) {
       const before = this.#madeClips[v];
       if (before) figure.mixer.uncacheClip(before);
       figure.clips = new Map([...this.#shipped[v]!, ...(this.#shelvedClips[v] ?? []), ...(this.#fileClips[v] ?? [])]);
-      if (this.making) figure.clips.delete(this.making.name);
-      const made = this.made ? model.framesClip(figure, this.made.name, joints, this.made.frames) : undefined;
+      const made = this.made ? model.framesClip(figure, this.madeKey!, joints, this.made.frames) : undefined;
       if (made) figure.clips.set(made.name, made);
       this.#madeClips[v] = made;
     }
@@ -1451,7 +1474,7 @@ export class Viewer {
         this.opened?.file.poses?.[name] ??
         this.#examples.poses?.[name] ??
         this.meta.poses[name] ??
-        (name in this.#shelved.poses || undefined)
+        (this.library.some((s) => !!s.opened && name in s.opened.poses) || undefined)
       );
     return unused(taken, m.name, true);
   }
@@ -1482,62 +1505,59 @@ export class Viewer {
     return this.#figure.clips.get(this.clip!)!.duration;
   }
 
-  // `then` once the clip `name` can play: at once, else when its frames are placed, `loading` showing how far.
+  // `then` once the clip of `key` can play: at once, else when its frames are placed, `loading` showing how far.
   // A pick meanwhile drops the placing; a clip whose frames cannot be placed is named in `failed`.
-  #whenPlaced(name: string | null, then: () => void): Promise<void> {
-    if (this.#pending && this.#pending.clip === name) {
+  #whenPlaced(key: string | null, then: () => void): Promise<void> {
+    if (this.#pending && this.#pending.clip === key) {
       this.#pending.then = then; // asked for again: the placing goes on, and this follows it
       return this.#pending.done;
     }
     this.#drop();
-    const unplaced = this.#unplaced(name);
+    const unplaced = key === null ? null : this.#unplaced(key);
     if (!unplaced) {
       then();
       return Promise.resolve();
     }
     const { file, clip } = unplaced;
     const loader = (this.#loader = new AbortController());
-    this.loading = { clip: clip.name, done: 0 };
+    this.loading = { clip: key!, done: 0 };
     const progress = (done: number) => {
-      if (!loader.signal.aborted) this.loading = { clip: clip.name, done };
+      if (!loader.signal.aborted) this.loading = { clip: key!, done };
     };
     const ended = () => {
       if (loader.signal.aborted) return false;
       [this.#loader, this.loading, this.#pending] = [null, null, null];
       return true;
     };
-    const pending = { clip: clip.name, then, done: Promise.resolve() };
+    const pending = { clip: key!, then, done: Promise.resolve() };
     pending.done = file.load(clip.name, progress, loader.signal).then(
       () => {
         if (!ended()) return;
-        this.#onFigures(file, clip);
+        this.#onFigures(file, clip, key!);
         pending.then();
       },
       (problem: unknown) => {
         if (!ended()) return;
-        this.failed = { ...this.failed, clips: { ...this.failed.clips, [clip.name]: (problem as Error).message } };
+        this.failed = { ...this.failed, clips: { ...this.failed.clips, [key!]: (problem as Error).message } };
       },
     );
     this.#pending = pending;
     return pending.done;
   }
 
-  // The clip of that name shown in the lists, where it is the open file's or the library's and not yet placed.
-  #unplaced(name: string | null): { file: Opened; clip: Clip & { frames: Played } } | null {
-    const clip = name === null ? undefined : this.clips.find((c) => c.name === name);
-    if (!clip || clip === this.made) return null;
-    const placedIn = (file: Opened | null | undefined) =>
-      !!file && file.clips.includes(clip as Clip & { frames: Played });
-    const file = placedIn(this.opened) ? this.opened : this.library.find((f) => placedIn(f.opened))?.opened;
-    return file && !file.loaded(name!) ? { file, clip: clip as Clip & { frames: Played } } : null;
+  // The clip of a key, where it is the open file's or the library's and not yet placed.
+  #unplaced(key: string): { file: Opened; clip: Clip & { frames: Played } } | null {
+    const at = this.#fileOf(key);
+    const clip = at?.file.clips.find((c) => c.name === at.name);
+    return at && clip && !at.file.loaded(at.name) ? { file: at.file, clip } : null;
   }
 
-  // A clip of the open file or the library, its frames placed, on both figures.
-  #onFigures(file: Opened, clip: Clip & { frames: Played }) {
+  // A clip of the open file or the library, its frames placed, on both figures under its key.
+  #onFigures(file: Opened, clip: Clip & { frames: Played }, key: string) {
     const joints = this.rig.joints.map((j) => j.name);
     const into = file === this.opened ? this.#fileClips : this.#shelvedClips;
     for (const [v, figure] of Object.entries(this.#figures) as [Variant, model.Model][]) {
-      (into[v] ??= new Map()).set(clip.name, model.framesClip(figure, clip.name, joints, clip.frames));
+      (into[v] ??= new Map()).set(key, model.framesClip(figure, key, joints, clip.frames));
     }
     this.#setClips();
   }
@@ -1549,7 +1569,7 @@ export class Viewer {
   }
 
   // Whether a pose can be placed: one of the library or the open file is placed when first read, and why it cannot
-  // goes into `failed`. An unknown name passes, for `#applyPose` to refuse.
+  // goes into `failed`. An unknown key passes, for `#applyPose` to refuse.
   #placeable(pose: string): boolean {
     try {
       void this.poses[pose];
@@ -1560,11 +1580,33 @@ export class Viewer {
     }
   }
 
-  // Whether a pose is the open file's.
-  #inFile(pose: string): boolean {
-    return !!this.opened && pose in this.opened.poses;
+  // The file a key's pose or clip comes from, the open one or one of the library, and its name there; null for an
+  // example or the clip being made.
+  #fileOf(key: string): { file: Opened; name: string } | null {
+    if (key.startsWith(FILE)) return this.opened && { file: this.opened, name: key.slice(FILE.length) };
+    if (!key.startsWith(LIBRARY)) return null;
+    const cut = key.lastIndexOf("/");
+    const file = this.library.find((s) => s.name === key.slice(LIBRARY.length, cut))?.opened;
+    return file ? { file, name: key.slice(cut + 1) } : null;
   }
 
+  // The key of a pose or clip as a state or `hmr.setPose` names it: a key, `examples/<name>`, or a name alone as
+  // before keys, the clip being made's, else the open file's, the example's or the first library file's. One that
+  // names none is given back, for the caller to refuse.
+  #keyOf(kind: "pose" | "clip", ref: string): string {
+    if (ref.startsWith(EXAMPLE)) return ref.slice(EXAMPLE.length);
+    if (ref.includes("/")) return ref;
+    const known: Record<string, unknown> = kind === "pose" ? this.poses : this.clips;
+    const shelves = this.library.map((s) => `${LIBRARY}${s.name}/${ref}`);
+    return [...(kind === "clip" ? [MAKING + ref] : []), FILE + ref, ref, ...shelves].find((key) => key in known) ?? ref;
+  }
+
+  // A key as a state writes it: an example as `examples/<name>` where its name alone would mean another.
+  #refOf(kind: "pose" | "clip", key: string): string {
+    return key.includes("/") || this.#keyOf(kind, key) === key ? key : EXAMPLE + key;
+  }
+
+  // A clip at a time, else a pose, else the rest pose, each by key.
   #applyPose(clip: string | null, time: number, pose: string | null = null) {
     if (pose && !this.poses[pose]) throw new Error(`unknown pose ${pose}`);
     this.clip = clip;
@@ -1574,9 +1616,7 @@ export class Viewer {
     this.holds = null;
     this.reach = [];
     this.#setPose(clip, time, this.pose ? this.poses[this.pose] : null);
-    this.#showSetup(
-      (clip ? this.clips.find((c) => c.name === clip)?.setup : this.pose && this.poses[this.pose].setup) ?? null,
-    );
+    this.#showSetup((clip ? this.clips[clip]?.setup : this.pose && this.poses[this.pose].setup) ?? null);
     this.#view.state.dirty = true;
     this.#restretch();
     this.#showUse(clip ? { kind: "clip", name: clip } : this.pose ? { kind: "pose", name: this.pose } : null);
@@ -1714,7 +1754,7 @@ export class Viewer {
     const angles = tidyAngles(this.#currentAngles());
     const holds = this.#heldNow(shown);
     const reach = holds ? this.#reachNow() : [];
-    this.#origin = this.pose && this.#inFile(this.pose) ? this.pose : null;
+    this.#origin = this.pose?.startsWith(FILE) ? nameOf(this.pose) : null;
     this.#applyCustom(angles, shown.rootTranslation);
     this.holds = holds;
     this.reach = reach.filter((thigh) => this.canReach(thigh));
@@ -1725,21 +1765,19 @@ export class Viewer {
   // The legs of the pose or clip frame shown that bend to their held feet.
   #reachNow(): string[] {
     if (this.clip) {
-      const mine =
-        this.made?.name === this.clip
-          ? this.made
-          : (this.opened?.clips.find((c) => c.name === this.clip) ??
-            this.#shelved.clips.find((c) => c.name === this.clip));
+      const at = this.#fileOf(this.clip);
+      const mine = this.clip === this.madeKey ? this.made : at?.file.clips.find((c) => c.name === at.name);
       const timeline = mine ? mine.frames.reach : (this.#exampleReach.clips[this.clip] ?? []);
       return timeline.filter((r) => r.time <= this.time + 1e-6).at(-1)?.reach ?? [];
     }
     if (!this.pose) return [];
-    if (this.#inFile(this.pose)) return this.opened!.reach[this.pose];
-    return this.#shelved.reach[this.pose] ?? this.#exampleReach.poses[this.pose] ?? [];
+    const at = this.#fileOf(this.pose);
+    return (at ? at.file.reach[at.name] : this.#exampleReach.poses[this.pose]) ?? [];
   }
 
-  // A file of the library opened on top of the examples, or why it cannot be shown. What it adds to the examples and
-  // the files before it joins them: its poses and clips on the figures, its setups on stage.
+  // A file of the library opened on top of the examples, or why it cannot be shown. Its poses and clips join the
+  // examples under their keys (on the figures once placed), its setups the stage where no example or file before it
+  // has one of their names.
   #shelve(name: string, text: string): Shelf {
     let opened: Opened;
     try {
@@ -1748,15 +1786,11 @@ export class Viewer {
       return { name, opened: null, problem: (problem as Error).message };
     }
     const s = this.#shelved;
+    const at = `${LIBRARY}${name}/`;
     for (const pose of Object.keys(opened.poses)) {
-      if (this.meta.poses[pose] || pose in s.poses) continue;
-      Object.defineProperty(s.poses, pose, { enumerable: true, get: () => opened.poses[pose] }); // placed when read
-      [s.owner[pose], s.reach[pose]] = [opened, opened.reach[pose]];
+      Object.defineProperty(s.poses, at + pose, { enumerable: true, get: () => opened.poses[pose] }); // placed when read
     }
-    for (const clip of opened.clips) {
-      if ([...this.meta.clips, ...s.clips].some((c) => c.name === clip.name)) continue;
-      s.clips.push(clip); // on the figures once its frames are placed (#whenPlaced)
-    }
+    for (const clip of opened.clips) s.clips[at + clip.name] = clip; // its frames placed when first played
     const stage = this.#figure.scene.parent;
     for (const [setup, props] of Object.entries(opened.setups)) {
       if (this.#loadedSetups.has(setup)) continue;
@@ -1802,7 +1836,7 @@ export class Viewer {
       const joints = this.rig.joints.map((j) => j.name);
       const clips = (opened?.clips ?? [])
         .filter((c) => opened!.loaded(c.name)) // the others once their frames are placed (#whenPlaced)
-        .map((c) => [c.name, model.framesClip(figure, c.name, joints, c.frames)] as const);
+        .map((c) => [FILE + c.name, model.framesClip(figure, FILE + c.name, joints, c.frames)] as const);
       this.#fileClips[v] = new Map(clips);
     }
     const stage = this.#figure.scene.parent;
@@ -1823,7 +1857,7 @@ export class Viewer {
     this.#reshow();
   }
 
-  // What was shown, as the files now give it: a pose or clip by its name, or the pose the viewer starts in where it
+  // What was shown, as the files now give it: a pose or clip by its key, or the pose the viewer starts in where it
   // is gone. An own pose stays, without the equipment and holds of a setup that is gone.
   #reshow() {
     if (this.angles) {
@@ -1832,12 +1866,13 @@ export class Viewer {
       if (gone) this.letGo();
       return;
     }
-    const clip = this.clip && this.clips.find((c) => c.name === this.clip);
-    if (clip) {
+    const key = this.clip;
+    const clip = key && this.clips[key];
+    if (key && clip) {
       // a clip of the file opened anew has its frames placed anew; the figure stays as it was meanwhile
       const time = Math.min(this.time, clip.duration);
-      if (this.#unplaced(clip.name)) [this.clip, this.playing] = [null, false];
-      void this.#whenPlaced(clip.name, () => this.#applyPose(clip.name, time));
+      if (this.#unplaced(key)) [this.clip, this.playing] = [null, false];
+      void this.#whenPlaced(key, () => this.#applyPose(key, time));
     } else if (this.clip) this.closeClip();
     else this.#applyPose(null, 0, this.pose && this.poses[this.pose] ? this.pose : this.poses.stand ? "stand" : "rest");
   }
@@ -1845,10 +1880,7 @@ export class Viewer {
   // The holds of the pose or clip frame shown, pins at the places their anchors have in it; null without.
   #heldNow(shown: Pose): Held[] | null {
     const hold = this.clip
-      ? this.clips
-          .find((c) => c.name === this.clip)
-          ?.holds?.filter((h) => h.time <= this.time + 1e-6)
-          .at(-1)?.hold
+      ? this.clips[this.clip]?.holds?.filter((h) => h.time <= this.time + 1e-6).at(-1)?.hold
       : this.pose && this.poses[this.pose].hold;
     if (!hold) return null;
     return this.#heldIn(hold, this.rig.world(fromRotations(this.rig, shown.rotations), shown.rootTranslation));
@@ -1977,6 +2009,26 @@ function reachOfExamples(rig: Rig, motion: MotionFile) {
     }),
   );
   return { poses, clips };
+}
+
+// A record under keys with `prefix` before each name, reading only what is asked for.
+function prefixed<T>(prefix: string, record: Record<string, T>): Record<string, T> {
+  const name = (key: string | symbol) =>
+    typeof key === "string" && key.startsWith(prefix) && Object.hasOwn(record, key.slice(prefix.length))
+      ? key.slice(prefix.length)
+      : null;
+  return new Proxy({} as Record<string, T>, {
+    get: (_, key) => {
+      const n = name(key);
+      return n === null ? undefined : record[n];
+    },
+    has: (_, key) => name(key) !== null,
+    ownKeys: () => Object.keys(record).map((n) => prefix + n),
+    getOwnPropertyDescriptor: (_, key) => {
+      const n = name(key);
+      return n === null ? undefined : { enumerable: true, configurable: true, get: () => record[n] };
+    },
+  });
 }
 
 // Records read as one, a later one's name in place of an earlier one's, reading only what is asked for: the poses of

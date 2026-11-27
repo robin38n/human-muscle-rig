@@ -21,7 +21,7 @@
   const keys = $derived(making.clip.keys);
   const k = $derived(viewer.key !== null && keys[viewer.key] ? viewer.key : null);
   const last = $derived(keys.length - 1);
-  const shown = $derived(viewer.clip !== null && viewer.clip === making.name);
+  const shown = $derived(viewer.clip !== null && viewer.clip === viewer.madeKey);
   const playLabel = $derived(t(lang, shown && viewer.playing ? "pause" : "play"));
   // the next key: where the clip shown stands, else a second after the last key
   const next = $derived(
@@ -39,7 +39,7 @@
 
   function play() {
     if (shown) viewer.togglePlay();
-    else viewer.selectClip(making.name);
+    else viewer.selectClip(viewer.madeKey);
   }
   function add() {
     viewer.addKey(typed ?? next);

@@ -6,13 +6,14 @@ import {
   type SetupProps,
   formatState,
   holdSpec,
+  nameOf,
   poseSpec,
   summarize,
   tidyAngles,
 } from "./debug";
 import type { SavedHold } from "./engine/holds";
 import type { Vec3 } from "./engine/meta";
-import { TABLES, t } from "./i18n";
+import { TABLES, clipName, poseName, t } from "./i18n";
 
 describe("debug state", () => {
   it("keeps angles to 0.01° and drops zero ones", () => {
@@ -109,6 +110,14 @@ describe("debug state", () => {
 });
 
 describe("texts", () => {
+  it("names a pose or clip by its key as by its name, wherever it comes from", () => {
+    expect(["plank", "file/plank", "library/a-2.json/plank", "examples/plank"].map(nameOf)).toEqual(
+      Array(4).fill("plank"),
+    );
+    expect(poseName("de", "library/a.json/plank")).toBe(poseName("de", "plank"));
+    expect(clipName("en", "making/push_up")).toBe(clipName("en", "push_up"));
+  });
+
   it("fills in the named values and leaves unknown ones as they are", () => {
     expect(t("en", "andMore", { n: 3 })).toBe("and 3 more");
     expect(t("de", "andMore", {})).toBe("und {n} weitere");

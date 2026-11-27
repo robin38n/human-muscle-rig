@@ -1,4 +1,5 @@
 // Interface texts in English and German. Names of structures and groups come from the metadata.
+import { nameOf } from "./debug";
 import type { Lang } from "./engine/meta";
 
 type Texts = Record<string, readonly [en: string, de: string]>;
@@ -123,8 +124,8 @@ const UI = {
   custom: ["Own pose", "Eigene Pose"],
   openFile: ["Open file", "Datei öffnen"],
   openFileHint: [
-    "Opens a motion file (JSON): its poses and moves join the examples, a name in it in place of the example's",
-    "Öffnet eine Bewegungsdatei (JSON): Ihre Posen und Bewegungen kommen zu den Beispielen, ein Name darin ersetzt das Beispiel",
+    "Opens a motion file (JSON): its poses and moves are listed under its name, above the library and the examples",
+    "Öffnet eine Bewegungsdatei (JSON): Ihre Posen und Bewegungen stehen unter ihrem Namen, über der Bibliothek und den Beispielen",
   ],
   saveFile: ["Save file", "Datei speichern"],
   saveFileHint: [
@@ -133,12 +134,9 @@ const UI = {
   ],
   closeFile: ["Close file", "Datei schließen"],
   examples: ["Examples", "Beispiele"],
+  library: ["Library", "Bibliothek"],
   cannotShow: ["Cannot be shown: {reason}", "Lässt sich nicht zeigen: {reason}"],
   cannotPlace: ["{name} cannot be shown: {reason}", "{name} lässt sich nicht zeigen: {reason}"],
-  hiddenNames: [
-    "Not listed, as an example or a file above has the name: {names}",
-    "Nicht aufgeführt, da ein Beispiel oder eine Datei darüber den Namen trägt: {names}",
-  ],
   newMove: ["New move", "Neue Bewegung"],
   newMoveHint: [
     "Starts a move of your own: poses as keys at their times",
@@ -467,10 +465,11 @@ const from = (table: Texts) => (lang: Lang, id: string) => table[id]?.[lang === 
 
 export const layerName = from(LAYERS);
 export const regionName = from(REGIONS);
-export const poseName = from(POSES);
+/** A pose by its key (`library/<file>/<name>`, debug.ts): by its name, wherever it comes from. */
+export const poseName = (lang: Lang, key: string) => from(POSES)(lang, nameOf(key));
 /** A pose as a starting point of an own pose, else by its name. */
-export const startName = (lang: Lang, id: string) => (STARTS[id] ? from(STARTS)(lang, id) : poseName(lang, id));
-export const clipName = from(CLIPS);
+export const startName = (lang: Lang, key: string) => (STARTS[key] ? from(STARTS)(lang, key) : poseName(lang, key));
+export const clipName = (lang: Lang, key: string) => from(CLIPS)(lang, nameOf(key));
 export const dofName = from(DOFS);
 /** A place on the body that holds (`anchors` of the metadata), by its name without the side. */
 export const anchorName = from(ANCHORS);

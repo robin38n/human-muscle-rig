@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Changed: the viewer's lists by origin (2026-11-27)
+- The Poses and Moves tabs and "Start from" list every pose and clip under where it comes from: the open file, "Library" with each of its files as a row that folds (closed at first; the file of what is shown opens), and "Examples". A name an example, another file or the open file has too is listed under each; the line "Not listed, as an example or a file above has the name" is gone.
+- Poses and clips go by keys that carry their origin (an example by its name, `file/<name>`, `library/<file>/<name>`, `making/<name>`) through choosing, playing, "Start from", "Edit move", saving and the debug state, so that the one chosen is the one shown and saved. A state copied before reads a name alone as it did; `hmr.setPose` takes a key or a name (`viewer/DESIGN.md`, "Keys").
+- A clip being made gives way only to the open file's clip of its name; closing the file shows the stand where one of its poses was shown.
+- `tools/viewer-state.mjs --ui --tab poses` shows that tab of the panel.
+
 ### Changed: the viewer places poses and clips when first shown (2026-11-26)
 - The viewer's library and a file opened by hand are listed at once; a pose is placed when first shown and a clip's frames when it is first played, a share at a time with the page drawing in between. A wait of more than a second shows a bar above the player that fills faster towards its end, with ribs that run back in it and a cross that stops it; a pose or clip that cannot be placed is named under its file. A library of 225 poses and 42 clips starts in half a second, where it took over ten minutes (`viewer/DESIGN.md`, "A wait", "Library").
 - The reference runtime's least squares is 11 times faster, every pose and frame the same to the bit (`docs/DESIGN.md` §27).

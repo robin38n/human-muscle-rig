@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DebugState } from "./debug";
+import { type DebugState, nameOf } from "./debug";
 import type { Skin, Surface } from "./engine/holds";
 import type { Meta, MotionFile, Variant, Vec3 } from "./engine/meta";
 import type { Model } from "./engine/model";
@@ -635,28 +635,35 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", () =>
   const at = (v: Viewer, anchor: string) => v.placer.at(v.placer.anchors.get(anchor)!, world(v));
   const metres = (a: THREE.Vector3, b: THREE.Vector3) => a.distanceTo(b);
 
-  it("shows the poses and clips of a file opened beside the examples, a name in it in place of the example's", async () => {
+  it("shows the poses and clips of a file opened beside the examples, each by a key that names the file", async () => {
     const { v, figures } = posed();
     v.openFile(text, "mine.json");
     expect(v.opened!.name).toBe("mine.json");
-    expect(Object.keys(v.poses)).toEqual(Object.keys(m.poses).concat(["low", "boxed"]));
-    expect(v.poses.stand).toBe(v.opened!.poses.stand);
-    expect(v.clips.map((c) => c.name)).toEqual(["sink", ...m.clips.map((c) => c.name)]);
-    expect([...figures.full.clips.keys(), ...figures.lite.clips.keys()]).not.toContain("sink"); // placed when played
-    expect(v.pose).toBe("stand"); // shown anew from the file
+    const mine = ["file/stand", "file/low", "file/boxed"];
+    expect(Object.keys(v.poses)).toEqual(Object.keys(m.poses).concat(mine));
+    expect(v.poses["file/stand"]).toBe(v.opened!.poses.stand);
+    expect(v.poses.stand).toBe(m.poses.stand); // the example's name stays the example's
+    expect(v.origins.map((o) => [o.id, o.name, o.poses])).toEqual([
+      ["file", "mine.json", mine],
+      ["examples", "", Object.keys(m.poses)],
+    ]);
+    expect(Object.keys(v.clips)).toEqual(["file/sink", ...m.clips.map((c) => c.name)]);
+    expect([...figures.full.clips.keys(), ...figures.lite.clips.keys()]).not.toContain("file/sink"); // placed when played
+    expect(v.pose).toBe("stand"); // the example shown stays
+    v.selectPose("file/stand");
     expect(figures.full.root.quaternion.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.4);
-    await v.selectClip("sink");
+    await v.selectClip("file/sink");
     expect(v.opened!.loaded("sink")).toBe(true);
     v.scrub(1);
     expect(v.time).toBe(1);
-    expect(figures.lite.clips.get("sink")!.duration).toBe(1); // on both models
+    expect(figures.lite.clips.get("file/sink")!.duration).toBe(1); // on both models
     expect(bone(figures.full, "shin_r").angleTo(new THREE.Quaternion())).toBeGreaterThan(1.5);
-    v.selectPose("boxed");
+    v.selectPose("file/boxed");
     expect(v.setup).toBe("step");
-    v.closeFile();
+    v.closeFile(); // the pose shown is gone with the file
     expect([v.opened, v.pose, v.setup]).toEqual([null, "stand", null]);
-    expect(v.poses.stand).toBe(m.poses.stand);
-    expect(figures.full.clips.has("sink")).toBe(false);
+    expect(Object.keys(v.poses)).toEqual(Object.keys(m.poses));
+    expect(figures.full.clips.has("file/sink")).toBe(false);
   });
 
   it("keeps what it shows where a file cannot be opened, and says why", () => {
@@ -671,7 +678,7 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", () =>
   it("saves the own pose into the file, in the place of the file's pose it was taken from, else as a new one", () => {
     const { v } = posed();
     v.openFile(text, "mine.json");
-    v.selectPose("low");
+    v.selectPose("file/low");
     v.setTab("joints");
     v.setAngle("spine_02", "flexion", 9);
     const first = v.saveFile();
@@ -785,7 +792,7 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", () =>
   it("offers the floor, a pin where there is a point and the props of the setup, a box by its nearest face", () => {
     const { v } = posed();
     v.openFile(text, "mine.json");
-    v.selectPose("boxed");
+    v.selectPose("file/boxed");
     v.setTab("joints");
     expect(v.holdChoices("palm_r")).toEqual(["floor", "pin", "top"]);
     expect(v.holdChoices("back")).toEqual(["floor", "top"]); // a region rests on a plane only
@@ -802,11 +809,12 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", () =>
   it("records the file, the holds and the legs that reach, and a state rebuilds them", () => {
     const { v } = posed();
     v.openFile(text, "mine.json");
-    v.selectPose("low");
+    v.selectPose("file/low");
     v.setTab("joints");
     v.setAngle("spine_02", "flexion", 9);
     const state = JSON.parse(v.stateText()) as DebugState;
     expect(state.file).toEqual({ name: "mine.json", motion: FILE });
+    expect(state.useFrom).toEqual({ kind: "pose", name: "file/low" });
     expect(state.reach).toEqual(["thigh_r", "thigh_l"]);
     expect(Object.keys(state.hold!)).toEqual(["heel_r", "heel_l", "ball_r", "ball_l"]);
 
@@ -892,8 +900,9 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(v.madeProblem).toBe("");
     const clip = v.made!;
     expect([clip.name, clip.duration, clip.loop, clip.frames.times.length]).toEqual(["my_clip", 3.2, true, 97]);
-    expect(v.clips[0]).toBe(clip);
-    expect(figures.lite.clips.get("my_clip")!.duration).toBeCloseTo(3.2, 6); // on both models
+    expect([v.madeKey, Object.keys(v.clips)[0]]).toEqual(["making/my_clip", "making/my_clip"]);
+    expect(v.clips["making/my_clip"]).toBe(clip);
+    expect(figures.lite.clips.get("making/my_clip")!.duration).toBeCloseTo(3.2, 6); // on both models
     // the feet stay where they stand in every frame
     const { rotations, rootTranslation } = clip.frames;
     for (const anchor of ["ball_r", "ball_l"]) {
@@ -901,7 +910,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
       const off = Math.max(...rotations.map((q, f) => anchorAt(v, anchor, q, rootTranslation[f]).distanceTo(first)));
       expect(off, anchor).toBeLessThan(1e-3);
     }
-    v.selectClip("my_clip");
+    v.selectClip("making/my_clip");
     v.scrub(1.6);
     expect(bone(figures.full, "shin_r").angleTo(new THREE.Quaternion())).toBeGreaterThan(1.5);
     // the frame shown, taken over as a key with the hold the clip has then
@@ -979,7 +988,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
       },
     };
     v.openFile(JSON.stringify(file), "press.json");
-    v.makeClip("press"); // its keys take their poses' reach
+    v.makeClip("file/press"); // its keys take their poses' reach
     v.goToKey(0);
     expect(v.keyReach(0)).toEqual(["upper_arm_r", "upper_arm_l"]);
     v.setKeyReach(0, "upper_arm_r", false);
@@ -1054,7 +1063,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(v.made).toBeNull();
     expect(v.madeProblem).toMatch(/the keys begin at 0 s/);
     expect(v.savable).toBe(false);
-    expect(v.clips.map((c) => c.name)).not.toContain("my_clip");
+    expect(Object.keys(v.clips)).not.toContain("making/my_clip");
 
     v.makeClip();
     v.setAngles({ upper_arm_r: { flexion: 40 } });
@@ -1125,11 +1134,12 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(again.frames.reach).toEqual(v.made!.frames.reach);
   });
 
-  it("goes on with a clip of the file or the examples, and gives way to it again when it ends", async () => {
+  it("goes on with a clip of the file or the examples, shown on as made, and back to the file's when it ends", async () => {
     const { v, figures } = posed();
     v.makeClip("squat");
     expect(v.making!.clip).toBe(examples!.clips!.squat);
-    expect(v.clips.filter((c) => c.name === "squat")).toEqual([v.made]);
+    expect(v.clips["making/squat"]).toBe(v.made);
+    expect(v.clips.squat).toBe(m.clips.find((c) => c.name === "squat")); // the example stays in its list
     expect(v.made!.holds).toEqual(m.clips.find((c) => c.name === "squat")!.holds);
     const sink = {
       poses: { low: { base: "squat_bottom", angles: { spine: { flexion: 3 } } } },
@@ -1143,17 +1153,18 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
       },
     };
     v.openFile(JSON.stringify(sink), "mine.json");
-    await v.selectClip("sink");
-    v.makeClip("sink");
-    expect(v.clip).toBe("sink"); // shown on, as made
+    await v.selectClip("file/sink");
+    v.makeClip("file/sink");
+    expect(v.clip).toBe("making/sink"); // shown on, as made
+    expect(v.origins[0].clips).toEqual([]); // the file's gives way in its list: saving replaces it
     v.setKeyTime(1, 1.5);
-    expect(v.clips.filter((c) => c.name === "sink").map((c) => c.duration)).toEqual([1.5]);
-    expect(figures.full.clips.get("sink")!.duration).toBeCloseTo(1.5, 6);
+    expect(v.clips["making/sink"].duration).toBe(1.5);
+    expect(figures.full.clips.get("making/sink")!.duration).toBeCloseTo(1.5, 6);
     v.endClip();
     expect([v.making, v.made, v.key]).toEqual([null, null, null]);
-    expect(v.clips.map((c) => c.name)).toEqual(["sink", ...m.clips.map((c) => c.name)]);
-    expect(figures.full.clips.get("sink")!.duration).toBeCloseTo(1, 6); // the file's again
-    expect(v.clip).toBe("sink");
+    expect(Object.keys(v.clips)).toEqual(["file/sink", ...m.clips.map((c) => c.name)]);
+    expect(figures.full.clips.get("file/sink")!.duration).toBeCloseTo(1, 6); // the file's as it was
+    expect(v.clip).toBe("file/sink");
   });
 
   it("makes a new clip's poses its own, and keeps the name of another clip of the file", () => {
@@ -1234,67 +1245,160 @@ describe.skipIf(!meta || !examples || !surfaces)("starting points and the librar
     expect(v.edited).toBe(false); // its start, for Reset pose
   });
 
-  it("lists a library file's poses and clips, an example's name staying the example's, and one that cannot be shown", async () => {
+  const REACH = "library/shelf.json/reach";
+  const BOXED = "library/shelf.json/boxed";
+  const MINE = { poses: { stand: { angles: { root: { rotation: -40 } } } } }; // an example's and the library's name
+
+  it("lists every pose and clip of a library file by a key that names the file, and one that cannot be shown", async () => {
     const { v, figures } = shelved();
-    expect(v.shelves).toEqual([
+    expect(v.origins).toEqual([
       {
+        id: "library/shelf.json",
         name: "shelf.json",
         problem: "",
-        poses: ["reach_up", "boxed"],
-        clips: [expect.objectContaining({ name: "reach", duration: 1, loop: true })],
+        poses: ["reach_up", "stand", "boxed"].map((pose) => "library/shelf.json/" + pose),
+        clips: [REACH],
         hung: [],
-        hiddenPoses: ["stand"],
-        hiddenClips: [],
       },
       {
+        id: "library/broken.json",
         name: "broken.json",
         problem: expect.stringMatching(/^not JSON/),
         poses: [],
         clips: [],
         hung: [],
-        hiddenPoses: [],
-        hiddenClips: [],
+      },
+      {
+        id: "examples",
+        name: "",
+        problem: "",
+        poses: Object.keys(m.poses),
+        clips: m.clips.map((c) => c.name),
+        hung: [],
       },
     ]);
     expect(v.poses.stand).toBe(m.poses.stand);
-    expect(v.clips.map((c) => c.name)).toEqual(["reach", ...m.clips.map((c) => c.name)]);
-    expect(figures.full.clips.has("reach") || figures.lite.clips.has("reach")).toBe(false); // placed when played
+    expect(Object.keys(v.clips)).toEqual([REACH, ...m.clips.map((c) => c.name)]);
+    expect(v.clips[REACH]).toMatchObject({ name: "reach", duration: 1, loop: true });
+    expect(figures.full.clips.has(REACH) || figures.lite.clips.has(REACH)).toBe(false); // placed when played
     expect(v.setupNames).toEqual([...Object.keys(m.setups), "crate"]);
-    v.selectPose("boxed");
+    v.selectPose(BOXED);
     expect(v.setup).toBe("crate");
-    await v.selectClip("reach");
-    expect(figures.full.clips.has("reach") && figures.lite.clips.has("reach")).toBe(true);
+    await v.selectClip(REACH);
+    expect(figures.full.clips.has(REACH) && figures.lite.clips.has(REACH)).toBe(true);
     v.scrub(1);
     expect(bone(figures.full, "upper_arm_r").angleTo(new THREE.Quaternion())).toBeGreaterThan(2);
-    // the open file comes first: a name in it leaves the library's out of the lists
+    // the open file's list comes first; a name in it and in the library stays in both
     v.openFile(JSON.stringify({ poses: { boxed: { angles: { spine: { flexion: 10 } } } } }), "mine.json");
-    expect(v.shelves[0].poses).toEqual(["reach_up"]);
-    expect(v.poses.boxed).toBe(v.opened!.poses.boxed);
+    expect(v.origins.map((o) => o.poses.filter((key) => key.endsWith("/boxed")))).toEqual([
+      ["file/boxed"],
+      [BOXED],
+      [],
+      [],
+    ]);
+    expect(v.poses["file/boxed"]).toBe(v.opened!.poses.boxed);
+    expect(v.poses[BOXED].setup).toBe("crate");
+  });
+
+  it("shows the pose chosen where an example, a library file and the open file have its name, and saves that one", () => {
+    const { v, figures } = shelved();
+    v.openFile(JSON.stringify(MINE), "mine.json");
+    const stands = v.origins.map((o) => o.poses.filter((key) => nameOf(key) === "stand"));
+    expect(stands).toEqual([["file/stand"], ["library/shelf.json/stand"], [], ["stand"]]);
+    const turn = (key: string) => {
+      v.selectPose(key);
+      expect(v.pose).toBe(key);
+      return Math.round(THREE.MathUtils.radToDeg(figures.full.root.quaternion.angleTo(new THREE.Quaternion())));
+    };
+    expect(["file/stand", "library/shelf.json/stand", "stand"].map(turn)).toEqual([40, 30, 0]);
+    // the library's taken over and saved: its angles, as a pose of the open file's own beside the file's stand
+    v.setTab("joints");
+    v.startFrom("library/shelf.json/stand");
+    expect(v.useFrom).toEqual({ kind: "pose", name: "library/shelf.json/stand" });
+    let saved = JSON.parse(v.saveFile().text) as MotionFile;
+    expect([saved.poses!.stand.angles, saved.poses!.my_pose.angles]).toEqual([
+      { root: { rotation: -40 } },
+      { root: { rotation: 30 } },
+    ]);
+    // the file's taken over and saved in its place
+    v.startFrom("file/stand");
+    v.setAngle("spine_02", "flexion", 5);
+    saved = JSON.parse(v.saveFile().text) as MotionFile;
+    expect(saved.poses!.stand.angles).toEqual({ root: { rotation: -40 }, spine_02: { flexion: 5 } });
+    expect(saved.poses!.my_pose.angles).toEqual({ root: { rotation: 30 } });
+  });
+
+  it("makes a clip from the one chosen where the library and the examples have its name, and saves that one", () => {
+    const squat = { ...SHELF, clips: { squat: SHELF.clips!.reach } }; // an example's name
+    const { v } = viewer(m, "full", new Map(), {
+      motion: examples!,
+      surface: (name) => surfaces![name],
+      library: [{ name: "shelf.json", text: JSON.stringify(squat) }],
+    });
+    expect(v.origins.map((o) => o.clips.filter((key) => nameOf(key) === "squat"))).toEqual([
+      ["library/shelf.json/squat"],
+      ["squat"],
+    ]);
+    v.makeClip("library/shelf.json/squat");
+    expect([v.making!.name, v.making!.clip]).toEqual(["squat", SHELF.clips!.reach]);
+    expect(JSON.parse(v.saveFile().text).clips.squat).toEqual(SHELF.clips!.reach);
+    v.endClip();
     v.closeFile();
-    expect(v.poses.boxed.setup).toBe("crate");
+    v.makeClip("squat");
+    expect(v.making!.clip).toBe(examples!.clips!.squat);
+    expect(JSON.parse(v.saveFile().text).clips.squat).toEqual(examples!.clips!.squat);
+  });
+
+  it("records where the pose or clip shown comes from, and reads a name alone as before", async () => {
+    const { v } = shelved();
+    v.selectPose("library/shelf.json/stand");
+    expect(v.state().pose).toBe("library/shelf.json/stand");
+    const other = shelved().v;
+    await other.setState(v.state());
+    expect(other.pose).toBe("library/shelf.json/stand");
+    // an example the open file has the name of is written as the example's
+    v.openFile(JSON.stringify(MINE), "mine.json");
+    v.selectPose("stand");
+    const state = JSON.parse(v.stateText()) as DebugState;
+    expect(state.pose).toBe("examples/stand");
+    await other.setState(state);
+    expect([other.opened?.name, other.pose]).toEqual(["mine.json", "stand"]);
+    expect(JSON.parse(other.stateText())).toEqual(state);
+    // a state copied before keys: a name alone is the open file's, else the example's, else the first library file's
+    await other.setState({ pose: "stand" });
+    expect(other.pose).toBe("file/stand");
+    await other.setState({ pose: "reach_up" });
+    expect(other.pose).toBe("library/shelf.json/reach_up");
+    await other.setState({ clip: { name: "reach", time: 0.5 } });
+    expect([other.clip, other.time]).toEqual([REACH, 0.5]);
+    await other.setState({ clip: null, pose: "squat_stand" });
+    expect(other.pose).toBe("squat_stand");
+    other.closeFile();
+    await other.setPose({ pose: "stand" });
+    expect(other.pose).toBe("stand");
   });
 
   it("places a library clip's frames when it is first played, and at once when played again", async () => {
     const { v } = shelved();
     const shelf = v.library[0].opened!;
     expect([v.loading, shelf.loaded("reach")]).toEqual([null, false]);
-    const played = v.selectClip("reach");
-    expect(v.loading).toMatchObject({ clip: "reach" });
+    const played = v.selectClip(REACH);
+    expect(v.loading).toMatchObject({ clip: REACH });
     expect(v.clip).toBeNull(); // shown once placed
     await played;
-    expect([v.loading, v.clip, v.playing, shelf.loaded("reach")]).toEqual([null, "reach", true, true]);
+    expect([v.loading, v.clip, v.playing, shelf.loaded("reach")]).toEqual([null, REACH, true, true]);
     v.closeClip();
-    const again = v.selectClip("reach");
-    expect([v.loading, v.clip]).toEqual([null, "reach"]);
+    const again = v.selectClip(REACH);
+    expect([v.loading, v.clip]).toEqual([null, REACH]);
     await again;
   });
 
   it("drops the placing of a clip's frames for a pick meanwhile", async () => {
     const { v } = shelved();
-    const played = v.selectClip("reach");
-    v.selectPose("boxed");
+    const played = v.selectClip(REACH);
+    v.selectPose(BOXED);
     await played;
-    expect([v.loading, v.clip, v.pose]).toEqual([null, null, "boxed"]);
+    expect([v.loading, v.clip, v.pose]).toEqual([null, null, BOXED]);
   });
 
   it("lists a library pose or clip without placing it, and names one that cannot be placed", async () => {
@@ -1322,20 +1426,21 @@ describe.skipIf(!meta || !examples || !surfaces)("starting points and the librar
       surface: (name) => surfaces![name],
       library: [{ name: "hanging.json", text: JSON.stringify(hanging) }],
     });
-    expect(v.shelves[0]).toMatchObject({ problem: "", poses: ["feet_down"], clips: [{ name: "down" }] });
+    const [pose, clip] = ["library/hanging.json/feet_down", "library/hanging.json/down"];
+    expect(v.origins[0]).toMatchObject({ problem: "", poses: [pose], clips: [clip] });
     v.selectPose("plank");
-    v.selectPose("feet_down");
+    v.selectPose(pose);
     expect(v.pose).toBe("plank"); // kept
-    expect(v.failed.poses.feet_down).toMatch(/upper_arm_r cannot reach/);
-    await v.selectClip("down");
+    expect(v.failed.poses[pose]).toMatch(/upper_arm_r cannot reach/);
+    await v.selectClip(clip);
     expect([v.clip, v.loading]).toEqual([null, null]);
-    expect(v.failed.clips.down).toMatch(/frame 0\): upper_arm_r cannot reach/);
+    expect(v.failed.clips[clip]).toMatch(/frame 0\): upper_arm_r cannot reach/);
   });
 
   it("takes a library pose over and saves it with the setup it stands on", () => {
     const { v } = shelved();
     v.setTab("joints");
-    v.startFrom("boxed");
+    v.startFrom(BOXED);
     expect(v.reach).toEqual(["thigh_r", "thigh_l"]);
     const saved = JSON.parse(v.saveFile().text) as MotionFile;
     expect(saved.poses!.my_pose).toMatchObject({ setup: "crate", reach: ["thigh"] });
@@ -1344,12 +1449,12 @@ describe.skipIf(!meta || !examples || !surfaces)("starting points and the librar
 
   it("goes on with a library clip, its poses taken along, and saves a file that plays it", () => {
     const { v } = shelved();
-    v.makeClip("reach");
+    v.makeClip(REACH);
     expect(v.making!.clip).toEqual(SHELF.clips!.reach);
     expect(Object.keys(v.making!.poses)).toEqual(["stand", "reach_up"]); // the file's own stand, as it plays them
     const apart = (a: THREE.Quaternion[][], b: THREE.Quaternion[][]) =>
       Math.max(...a.flatMap((frame, f) => frame.map((q, j) => q.angleTo(b[f][j]))));
-    expect(apart(v.made!.frames.rotations, v.shelves[0].clips[0].frames.rotations)).toBeLessThan(1e-6);
+    expect(apart(v.made!.frames.rotations, v.library[0].opened!.clips[0].frames.rotations)).toBeLessThan(1e-6);
     const saved = v.saveFile();
     const file = JSON.parse(saved.text) as MotionFile;
     expect(file.poses!.reach_up.angles!.upper_arm_r.flexion).toBe(150);
