@@ -69,6 +69,15 @@ import {
   spelled,
   withPose,
 } from "./engine/motionfile";
+import {
+  type CameraAction,
+  PAN_STEP,
+  PRESETS,
+  type ScrollUse,
+  type ViewNote,
+  cellsBox,
+  noteOf,
+} from "./engine/navigate";
 import { type Pane } from "./engine/panes";
 import { createPaletteTexture, paintPalette } from "./engine/palette";
 import { type Picker, createPicker, surfaceAt } from "./engine/pick";
@@ -86,6 +95,7 @@ import {
   setGrip,
 } from "./engine/solver";
 import { type Role, type Roles, ROLES, roleColors } from "./engine/roles";
+import { wireStage } from "./engine/stage";
 import { Stretch } from "./engine/stretch";
 import { createView, type View } from "./engine/view";
 import * as look from "./look";
@@ -106,6 +116,7 @@ export type Tab = (typeof TABS)[number];
 
 const LANG_KEY = "hmr.lang";
 const XRAY_PICK_KEY = "hmr.xrayPick";
+const SCROLL_KEY = "hmr.scroll";
 
 // The language chosen last time, else the browser's.
 function startLang(): Lang {
@@ -124,6 +135,15 @@ function startXrayPick(): boolean {
     return localStorage.getItem(XRAY_PICK_KEY) === "1";
   } catch {
     return false; // storage blocked
+  }
+}
+
+// What a two-finger scroll on the stage does, as chosen last time: it turns the figure unless zoom was chosen.
+function startScrollUse(): ScrollUse {
+  try {
+    return localStorage.getItem(SCROLL_KEY) === "zoom" ? "zoom" : "turn";
+  } catch {
+    return "turn"; // storage blocked
   }
 }
 
@@ -163,6 +183,10 @@ export class Viewer {
   opacity = $state(0.22);
   /** In X-ray a click selects the frontmost structure, soft tissue included; off: only what is drawn solid. */
   xrayPick = $state(startXrayPick());
+  /** What a two-finger scroll on the stage does; a mouse wheel's notch zooms either way (engine/navigate.ts). */
+  scrollUse = $state<ScrollUse>(startScrollUse());
+  /** The last change of view by a stage key or the View menu, for the stage's live region; `n` counts them. */
+  viewNote = $state.raw<(ViewNote & { n: number }) | null>(null);
   highlight = $state.raw<ReadonlySet<number>>(new Set());
   /** Show the structures the pose stretches, in the stretched colour (engine/roles.ts). */
   stretchShown = $state(false);
@@ -649,6 +673,56 @@ export class Viewer {
 
   setView(spec: ViewSpec) {
     this.#view.setView(spec);
+  }
+
+  setScrollUse(use: ScrollUse) {
+    this.scrollUse = use;
+    try {
+      localStorage.setItem(SCROLL_KEY, use);
+    } catch {
+      // storage blocked
+    }
+  }
+
+  /**
+   * Move the camera (stage keys, View menu, wheel). Presets fit the figure as posed, framing the highlighted part
+   * or else the figure; a zoom stays by the figure. With `say` the live region tells where the view ends.
+   */
+  navigate(action: CameraAction, say = true) {
+    const view = this.#view;
+    const figure = () => model.figureBox(this.#figure);
+    let part = false;
+    switch (action.kind) {
+      case "orbit":
+        view.orbit(action.left, action.up);
+        break;
+      case "pan": {
+        // a key's step: a share of the figure, at most of the height in view, so that a close-up keeps its place
+        const size = figure().getSize(new THREE.Vector3());
+        const shown = view.perPixel() * view.panes()[0].height;
+        const step =
+          action.unit === "pixel" ? view.perPixel() : PAN_STEP * Math.min(Math.max(size.x, size.y, size.z), shown);
+        view.pan(action.right * step, action.up * step);
+        break;
+      }
+      case "zoom":
+        view.zoom(action.factor, action.at, this.#bounds());
+        break;
+      case "preset":
+        view.look(PRESETS[action.preset], figure());
+        break;
+      case "reset":
+        this.resetView();
+        break;
+      case "frame": {
+        const cells = new Set([...this.highlight].flatMap((c) => [c, ...(this.#surfaceOf.get(c) ?? [])]));
+        const box = cellsBox(this.#figure, cells, this.meta.palette.cells);
+        part = !box.isEmpty();
+        view.frame(part ? box : figure());
+        break;
+      }
+    }
+    if (say) this.viewNote = { ...noteOf(action, view.shotView(), part), n: (this.viewNote?.n ?? 0) + 1 };
   }
 
   render() {
@@ -1977,6 +2051,11 @@ export class Viewer {
     this.canvas.addEventListener("pointerup", (e) => {
       if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) this.click(e.clientX, e.clientY);
       down = null;
+    });
+    wireStage(this.canvas, {
+      act: (action, byKey) => this.navigate(action, byKey),
+      scrollUse: () => this.scrollUse,
+      free: () => this.#drag === null,
     });
   }
 }

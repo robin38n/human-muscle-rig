@@ -11,6 +11,7 @@
   import { inside } from "./inside";
   import Range from "./Range.svelte";
   import SceneMenu from "./SceneMenu.svelte";
+  import ViewMenu from "./ViewMenu.svelte";
 
   // `height`: how tall the bar is, which the model names in the comparison sit below
   let { viewer, height = $bindable(0) }: { viewer: Viewer; height?: number } = $props();
@@ -146,6 +147,7 @@
     {/if}
   </div>
   <SceneMenu {viewer} />
+  <ViewMenu {viewer} />
   <!-- what the figure does: the muscles in use and the stretched ones; their legend is at the bottom right -->
   <div class="roles">
     <label class="bar-button float use" title={t(lang, "inUseNote")}>

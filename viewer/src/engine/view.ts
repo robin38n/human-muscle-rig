@@ -2,11 +2,14 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { BACKDROP_LAYER, type Look, createBackdrop } from "./backdrop";
 import type { Vec3, ViewSpec } from "./meta";
+import { FARTHEST, NEAREST } from "./navigate";
 import { type Pane, paneAt as paneIn, panesOf } from "./panes";
 
 const DISTANCE = 6; // metres; orthographic framing does not depend on it
 const FIT_MARGIN = 1.05; // a figure that fits keeps this much room to the edge of its pane
 const HOME = { position: new THREE.Vector3(1.0, 1.25, 3.5), target: new THREE.Vector3(0, 0.88, 0) };
+const FRAME_MARGIN = 1.15; // a preset or a framing leaves this much room around the box, as reset does
+const POLE = 1e-3; // radians an orbit stays off straight up or down, where turning about the vertical is lost
 
 /** The orbit camera as plain numbers, for the debug state. */
 export interface CameraState {
@@ -48,6 +51,21 @@ export interface View {
   setCamera(state: CameraState): void;
   /** Theme, floor and background of the picture. */
   setLook(look: Look): void;
+  /** Take the camera round what it looks at: `left` and `up` in radians, as navigate.ts `CameraAction`. */
+  orbit(left: number, up: number): void;
+  /** Move the camera and what it looks at in the picture's plane, in metres. */
+  pan(right: number, up: number): void;
+  /** Metres a pixel of a pane spans at the depth the camera looks at. */
+  perPixel(): number;
+  /**
+   * Come `factor` times closer (below 1: farther), within NEAREST and FARTHEST, towards the point under `at` (client
+   * coordinates) where given. What the camera looks at stays within `within`, or comes no farther from it.
+   */
+  zoom(factor: number, at?: { x: number; y: number }, within?: THREE.Box3): void;
+  /** Look at `box` from a direction (azimuth and elevation in degrees, as `setView`), just far enough that it fits. */
+  look(from: { azimuth: number; elevation: number }, box: THREE.Box3): void;
+  /** Fit `box` from the direction the camera looks from now. */
+  frame(box: THREE.Box3): void;
   /** The current view as the camera of a verification shot (orthographic, by azimuth and elevation). */
   shotView(): ViewSpec;
   state: { camera: THREE.PerspectiveCamera | THREE.OrthographicCamera; dirty: boolean };
@@ -75,6 +93,10 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
   const state: View["state"] = { camera: persp, dirty: true };
   const controls = new OrbitControls<THREE.Camera>(persp, canvas);
   controls.enableDamping = false;
+  controls.minDistance = NEAREST;
+  controls.maxDistance = FARTHEST;
+  // the stage's own wheel handling (engine/stage.ts) turns, pans and zooms; the controls keep dragging
+  canvas.removeEventListener("wheel", (controls as unknown as { _onMouseWheel: EventListener })._onMouseWheel);
   controls.addEventListener("change", () => (state.dirty = true));
 
   persp.position.copy(HOME.position);
@@ -319,6 +341,118 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
     };
   }
 
+  const _a = new THREE.Vector3(),
+    _b = new THREE.Vector3();
+  const _spherical = new THREE.Spherical();
+
+  function orbit(left: number, up: number) {
+    const camera = state.camera;
+    _spherical.setFromVector3(_a.copy(camera.position).sub(controls.target));
+    _spherical.theta -= left;
+    const low = Math.max(POLE, controls.minPolarAngle),
+      high = Math.min(Math.PI - POLE, controls.maxPolarAngle);
+    _spherical.phi = THREE.MathUtils.clamp(_spherical.phi - up, low, high);
+    camera.position.copy(controls.target).add(_a.setFromSpherical(_spherical));
+    controls.update();
+    state.dirty = true;
+  }
+
+  function pan(right: number, up: number) {
+    const camera = state.camera;
+    camera.updateMatrix();
+    const by = _a.setFromMatrixColumn(camera.matrix, 0).multiplyScalar(right);
+    by.addScaledVector(_b.setFromMatrixColumn(camera.matrix, 1), up);
+    camera.position.add(by);
+    controls.target.add(by);
+    controls.update();
+    state.dirty = true;
+  }
+
+  // The height a pane shows at the depth of the target, in metres.
+  function shownHeight(): number {
+    const c = state.camera;
+    return c instanceof THREE.PerspectiveCamera
+      ? 2 * c.position.distanceTo(controls.target) * Math.tan(THREE.MathUtils.degToRad(c.fov / 2))
+      : c.userData.height / c.zoom;
+  }
+
+  function perPixel(): number {
+    return shownHeight() / panes()[0].height;
+  }
+
+  function zoom(factor: number, at?: { x: number; y: number }, within?: THREE.Box3) {
+    const camera = state.camera;
+    const target = controls.target;
+    const tan = Math.tan(THREE.MathUtils.degToRad(persp.fov / 2));
+    const shown = shownHeight();
+    // an orthographic view keeps the heights the perspective one shows at the nearest and farthest distance
+    const next = THREE.MathUtils.clamp(shown / factor, 2 * NEAREST * tan, 2 * FARTHEST * tan);
+    const f = shown / next;
+    if (!Number.isFinite(f) || Math.abs(f - 1) < 1e-9) return;
+    // the point under the pointer, on the plane through the target facing the camera, stays where it is
+    const normal = camera.getWorldDirection(_a);
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, target);
+    const fixed = (at && ray(at.x, at.y).intersectPlane(plane, new THREE.Vector3())) || target.clone();
+    const room = within?.clone().expandByPoint(target);
+    const moved = target.clone().sub(fixed).divideScalar(f).add(fixed);
+    if (camera instanceof THREE.PerspectiveCamera) camera.position.sub(fixed).divideScalar(f).add(fixed);
+    else {
+      camera.position.add(_b.copy(moved).sub(target));
+      camera.zoom = camera.userData.height / next;
+      camera.updateProjectionMatrix();
+    }
+    if (room) {
+      const kept = room.clampPoint(moved, new THREE.Vector3());
+      camera.position.add(_b.copy(kept).sub(moved));
+      moved.copy(kept);
+    }
+    target.copy(moved);
+    controls.update();
+    state.dirty = true;
+  }
+
+  // The camera along `direction` (a unit vector from the box towards it) from the box's centre, just far enough that
+  // the box fits a pane; an orthographic camera stays at its distance and shows the box's height instead.
+  function lookAlong(direction: THREE.Vector3, box: THREE.Box3) {
+    const camera = state.camera;
+    const center = box.getCenter(new THREE.Vector3());
+    const axes = new THREE.Matrix4().lookAt(direction, new THREE.Vector3(), camera.up);
+    const right = new THREE.Vector3().setFromMatrixColumn(axes, 0),
+      up = new THREE.Vector3().setFromMatrixColumn(axes, 1),
+      back = new THREE.Vector3().setFromMatrixColumn(axes, 2);
+    const aspect = panes()[0].width / panes()[0].height;
+    const tan = Math.tan(THREE.MathUtils.degToRad(persp.fov / 2));
+    let distance = 0,
+      half = 0;
+    for (let i = 0; i < 8; i++) {
+      _a.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(center);
+      const reach = FRAME_MARGIN * Math.max(Math.abs(_a.dot(right)) / aspect, Math.abs(_a.dot(up)));
+      distance = Math.max(distance, _a.dot(back) + reach / tan);
+      half = Math.max(half, reach);
+    }
+    if (camera instanceof THREE.PerspectiveCamera) {
+      distance = THREE.MathUtils.clamp(distance, NEAREST, FARTHEST);
+      camera.position.copy(center).addScaledVector(direction, distance);
+    } else {
+      camera.position.copy(center).addScaledVector(direction, DISTANCE);
+      camera.zoom = camera.userData.height / THREE.MathUtils.clamp(2 * half, 2 * NEAREST * tan, 2 * FARTHEST * tan);
+      camera.updateProjectionMatrix();
+    }
+    controls.target.copy(center);
+    controls.update();
+    state.dirty = true;
+  }
+
+  function look({ azimuth, elevation }: { azimuth: number; elevation: number }, box: THREE.Box3) {
+    const az = THREE.MathUtils.degToRad(azimuth),
+      el = THREE.MathUtils.degToRad(elevation);
+    lookAlong(new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)), box);
+  }
+
+  function frame(box: THREE.Box3) {
+    lookAlong(state.camera.position.clone().sub(controls.target).normalize(), box);
+  }
+
   new ResizeObserver(() => resize()).observe(canvas);
   resize(true);
   return {
@@ -337,6 +471,12 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
     camera,
     setCamera,
     setLook,
+    orbit,
+    pan,
+    perPixel,
+    zoom,
+    look,
+    frame,
     shotView,
     state,
     renderer,

@@ -655,10 +655,11 @@ html.bare #view {
   flex: none;
   margin-left: auto;
 }
-/* Where the bar is tight it gives up, in this order: the label of Reset view, of In use and Stretched, the chevrons
-   and labels of the menus, the names of the models (icons, with their tooltips), the room between the buttons.
-   The widths leave room for the German labels, which are longer. Below about 615px it breaks into two rows. */
-@container (max-width: 1145px) {
+/* Where the bar is tight it gives up, in this order: the label of View (ui/ViewMenu.svelte) and of Reset view, of In
+   use and Stretched, the chevrons and labels of the menus, the names of the models (icons, with their tooltips), the
+   room between the buttons. The widths leave room for the German labels, which are longer. Below about 655px it
+   breaks into two rows. */
+@container (max-width: 1200px) {
   .toolbar .reset {
     padding: 0 11px;
   }
@@ -666,22 +667,22 @@ html.bare #view {
     display: none;
   }
 }
-@container (max-width: 1010px) {
+@container (max-width: 1070px) {
   .toolbar .roles .label {
     display: none;
   }
 }
-@container (max-width: 870px) {
+@container (max-width: 935px) {
   .toolbar .menu .lucide-chevron-down {
     display: none;
   }
 }
-@container (max-width: 830px) {
+@container (max-width: 870px) {
   .toolbar .menu .label {
     display: none;
   }
 }
-@container (max-width: 740px) {
+@container (max-width: 785px) {
   .toolbar .models .name {
     display: none;
   }
@@ -692,7 +693,7 @@ html.bare #view {
     padding: 0 9px;
   }
 }
-@container (max-width: 670px) {
+@container (max-width: 715px) {
   .toolbar {
     gap: 6px;
   }
@@ -1902,4 +1903,18 @@ pre.code {
     width: 100%;
     box-shadow: 0 -1px 0 var(--line);
   }
+}
+
+/* ---- the stage as one control (3.8-V8b): its ring inside its edge, its help and live region read but not shown */
+#view:focus-visible {
+  outline-offset: -2px;
+}
+#stage-help,
+#stage-status {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

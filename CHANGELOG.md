@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Added: the viewer's camera by keys, trackpad and a View menu (2026-11-27)
+- With the figure focused (a click or Tab), Shift + arrows orbit, Option/Alt + arrows pan, + and − zoom, 1 to 6 show the six views, 0 resets and F fits the highlighted part; a two-finger scroll orbits (Shift pans, a pinch or Ctrl/Cmd + wheel zooms towards the pointer, a mouse wheel zooms), which "Two-finger scroll: Turn | Zoom" in the new View menu changes; the menu has every step and view as a button. A zoom stays between 0.25 and 12 m. Screen readers get the figure as one named control and hear changes of view (`viewer/DESIGN.md`, "Camera").
+
 ### Changed: the viewer's lists by origin (2026-11-27)
 - The Poses and Moves tabs and "Start from" list every pose and clip under where it comes from: the open file, "Library" with each of its files as a row that folds (closed at first; the file of what is shown opens), and "Examples". A name an example, another file or the open file has too is listed under each; the line "Not listed, as an example or a file above has the name" is gone.
 - Poses and clips go by keys that carry their origin (an example by its name, `file/<name>`, `library/<file>/<name>`, `making/<name>`) through choosing, playing, "Start from", "Edit move", saving and the debug state, so that the one chosen is the one shown and saved. A state copied before reads a name alone as it did; `hmr.setPose` takes a key or a name (`viewer/DESIGN.md`, "Keys").

@@ -277,3 +277,114 @@ describe("fitting the camera to the panes", () => {
     expect(view.camera()).toEqual(before);
   });
 });
+
+describe("moving the camera by steps", () => {
+  const box = new THREE.Box3(new THREE.Vector3(-0.3, 0, -0.2), new THREE.Vector3(0.3, 1.8, 0.2)); // a figure standing
+
+  it("orbits round the target: left takes the camera to its left, up higher, at the same distance", () => {
+    const view = createView(canvas(1000, 800), new THREE.Scene());
+    view.setCamera({ type: "perspective", position: [0, 0.88, 3], target: [0, 0.88, 0], fov: 35 });
+    view.orbit(Math.PI / 2, 0);
+    const c = view.camera();
+    expect(c.position[0]).toBeCloseTo(-3); // the camera's left when it looked from the front (+Z)
+    expect(c.position[2]).toBeCloseTo(0);
+    view.orbit(0, Math.PI / 6);
+    const after = view.camera();
+    const d = new THREE.Vector3(...after.position).sub(TARGET);
+    expect(d.length()).toBeCloseTo(3);
+    expect(THREE.MathUtils.radToDeg(Math.asin(d.y / d.length()))).toBeCloseTo(30);
+    view.orbit(0, Math.PI); // never over the top
+    expect(new THREE.Vector3(...view.camera().position).sub(TARGET).normalize().y).toBeLessThan(1);
+  });
+
+  it("pans the camera and its target together, in the picture's plane", () => {
+    const view = createView(canvas(1000, 800), new THREE.Scene());
+    view.setCamera({ type: "perspective", position: [0, 0.88, 3], target: [0, 0.88, 0], fov: 35 });
+    view.pan(0.1, -0.2);
+    expect(view.camera().position).toEqual([expect.closeTo(0.1), expect.closeTo(0.68), expect.closeTo(3)]);
+    expect(view.camera().target).toEqual([expect.closeTo(0.1), expect.closeTo(0.68), expect.closeTo(0)]);
+  });
+
+  it("knows how many metres a pixel spans where it looks", () => {
+    const view = createView(canvas(1000, 800), new THREE.Scene());
+    view.setCamera({ type: "perspective", position: [0, 0.88, 3], target: [0, 0.88, 0], fov: 35 });
+    expect(view.perPixel()).toBeCloseTo((2 * 3 * Math.tan(THREE.MathUtils.degToRad(17.5))) / 800);
+  });
+
+  it("zooms by a factor, between the nearest and farthest distance", () => {
+    const view = createView(canvas(1000, 800), new THREE.Scene());
+    view.setCamera({ type: "perspective", position: [0, 0.88, 3], target: [0, 0.88, 0], fov: 35 });
+    const distance = () =>
+      new THREE.Vector3(...view.camera().position).distanceTo(new THREE.Vector3(...view.camera().target));
+    view.zoom(1.5);
+    expect(distance()).toBeCloseTo(2);
+    view.zoom(100);
+    expect(distance()).toBeCloseTo(0.25);
+    view.zoom(0.001);
+    expect(distance()).toBeCloseTo(12);
+    expect(view.controls.minDistance).toBe(0.25);
+    expect(view.controls.maxDistance).toBe(12);
+  });
+
+  it("keeps the point under the pointer in place, and the target within the figure's box", () => {
+    const view = createView(canvas(1000, 800), new THREE.Scene());
+    view.setCamera({ type: "perspective", position: [0, 0.88, 3], target: [0, 0.88, 0], fov: 35 });
+    view.render(); // the camera's matrices as drawn
+    const at = { x: 600, y: 200 };
+    const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0); // through the target, facing the camera
+    const point = view.ray(at.x, at.y).intersectPlane(plane, new THREE.Vector3())!;
+    view.zoom(2, at, box);
+    const [[x, y]] = view.project([point]);
+    expect(x).toBeCloseTo(600, 3);
+    expect(y).toBeCloseTo(200, 3);
+    // far off to the side: the target stops at the edge of the box, and goes no farther out than it was
+    for (let i = 0; i < 10; i++) view.zoom(1.3, { x: 990, y: 400 }, box);
+    expect(view.camera().target[0]).toBeLessThanOrEqual(0.3 + 1e-9);
+  });
+
+  it("zooms an orthographic view by the height it shows, towards the pointer too", () => {
+    const view = createView(canvas(1000, 800), new THREE.Scene());
+    view.setView({ azimuth: 0, elevation: 0, center: [0, 0.9, 0], height: 2 });
+    view.render();
+    const point = view
+      .ray(700, 300)
+      .intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), new THREE.Vector3())!;
+    view.zoom(2, { x: 700, y: 300 });
+    expect(view.camera().height).toBeCloseTo(1);
+    const [[x, y]] = view.project([point]);
+    expect(x).toBeCloseTo(700, 3);
+    expect(y).toBeCloseTo(300, 3);
+  });
+
+  it("looks from a preset's direction at the box's centre, just far enough that it fits", () => {
+    const view = createView(canvas(1000, 800), new THREE.Scene());
+    view.look({ azimuth: 90, elevation: 0 }, box); // from the figure's left (+X)
+    const c = view.camera();
+    expect(c.target).toEqual([expect.closeTo(0), expect.closeTo(0.9), expect.closeTo(0)]);
+    expect(c.position[1]).toBeCloseTo(0.9);
+    expect(c.position[2]).toBeCloseTo(0);
+    expect(c.position[0]).toBeGreaterThan(2);
+    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(
+      (i) => new THREE.Vector3(i & 1 ? 0.3 : -0.3, i & 2 ? 1.8 : 0, i & 4 ? 0.2 : -0.2),
+    );
+    const points = view.project(corners);
+    expect(Math.min(...points.map(([, y]) => y))).toBeGreaterThan(0); // the head is in
+    expect(Math.max(...points.map(([, y]) => y))).toBeLessThan(800); // and the feet
+    expect(Math.min(...points.map(([, y]) => y))).toBeLessThan(80); // with no more room than the margin
+    view.look({ azimuth: 0, elevation: 90 }, box); // from the top: the front at the bottom of the picture
+    const [[, front], [, back]] = view.project([new THREE.Vector3(0, 0.9, 0.2), new THREE.Vector3(0, 0.9, -0.2)]);
+    expect(front).toBeGreaterThan(back);
+  });
+
+  it("frames a box from the direction it looks from now", () => {
+    const view = createView(canvas(1000, 800), new THREE.Scene());
+    view.setCamera({ type: "perspective", position: [3, 0.88, 3], target: [0, 0.88, 0], fov: 35 });
+    const hand = new THREE.Box3(new THREE.Vector3(0.5, 0.8, -0.05), new THREE.Vector3(0.7, 1, 0.05));
+    view.frame(hand);
+    const c = view.camera();
+    expect(c.target).toEqual([expect.closeTo(0.6), expect.closeTo(0.9), expect.closeTo(0)]);
+    const d = new THREE.Vector3(...c.position).sub(new THREE.Vector3(...c.target));
+    expect(d.x).toBeCloseTo(d.z); // still from the front left
+    expect(d.length()).toBeLessThan(1);
+  });
+});
