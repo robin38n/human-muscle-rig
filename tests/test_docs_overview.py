@@ -1,6 +1,6 @@
 """The README stays true to the code. Its two Mermaid diagrams: every stage of `pipeline all` is a node of the
 first, every label that is a path exists, and each block keeps to the plain subset (node and edge lines only). Its
-counts are the model's, and the pose it shows is a motion file the loader takes."""
+counts are the model's, the pose it shows is a motion file the loader takes, and the pictures it shows are there."""
 
 import ast
 import json
@@ -92,3 +92,10 @@ def test_the_pose_shown_is_a_motion_file(tmp_path):
     path = tmp_path / "readme.json"
     path.write_text(blocks[0], encoding="utf-8")
     assert "reach" in pose.load(path, strict=True)["poses"]
+
+
+def test_the_pictures_shown_are_there():
+    pictures = re.findall(r'<img src="([^"]+)"', README)
+    assert pictures, "the README shows no picture"
+    for picture in pictures:
+        assert (ROOT / picture).is_file(), f"{picture} is not in the checkout"

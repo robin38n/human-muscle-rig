@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/img/banner.jpg" alt="The figure standing, with the back muscles highlighted, in a push-up with the working muscles coloured by role, in a handstand, in a front split with the stretched muscles in blue, and in x-ray with the bones showing" width="100%">
+  <img src="docs/img/banner.jpg" alt="The figure standing; with the chest highlighted; at the bottom of a squat, seen from behind, with the working muscles coloured by role; in a handstand; in a side split with the stretched muscles in blue; and in x-ray with the bones and the deep muscles of the back solid" width="100%">
 </p>
 
 <h1 align="center">human-muscle-rig</h1>
@@ -15,6 +15,16 @@
   <img alt="Status: not released" src="https://img.shields.io/badge/status-not%20released-8a8f98">
 </p>
 
+<p align="center">
+  <img alt="glTF 2.0" src="https://img.shields.io/badge/glTF-2.0-1f7a8c">
+  <img alt="USDZ for RealityKit" src="https://img.shields.io/badge/USDZ-RealityKit-1f7a8c">
+  <a href="https://www.python.org"><img alt="Python" src="https://img.shields.io/badge/Python-5c5f9e"></a>
+  <a href="https://www.blender.org"><img alt="Blender" src="https://img.shields.io/badge/Blender-5c5f9e"></a>
+  <a href="https://openusd.org"><img alt="OpenUSD" src="https://img.shields.io/badge/OpenUSD-5c5f9e"></a>
+  <a href="https://threejs.org"><img alt="three.js" src="https://img.shields.io/badge/three.js-c75a2a"></a>
+  <a href="https://svelte.dev"><img alt="Svelte" src="https://img.shields.io/badge/Svelte-c75a2a"></a>
+</p>
+
 261 structures (muscles, bones, tendons and fasciae) on a skeleton of 76 joints. Bend a joint and they follow; pick a muscle and it lights up. You pose the figure by setting joint angles, and an app makes its movements the same way. Exercises and routines belong to the app that uses the model. Nothing is released yet.
 
 The picture, from left to right:
@@ -26,7 +36,7 @@ The picture, from left to right:
 | **Activation** | The muscles a movement uses, coloured by role: driving, assisting, holding. |
 | **Poses** | A pose is a set of joint angles within their limits. Holds keep hands, feet, knees or the back on the floor, a wall or a bar. |
 | **Stretch** | Which muscles a pose lengthens, and how far, is computed from the pose. |
-| **X-ray** | Chosen structures stay solid behind the translucent rest. |
+| **X-ray** | The bones and chosen structures stay solid behind the translucent rest. |
 
 The model comes in two versions, the full one and a lighter one for slower devices, as GLB (web, Android) and USDZ (RealityKit) with JSON metadata.
 
@@ -45,6 +55,12 @@ uv run pytest
 
 `pipeline all` writes the release files to `dist/` ([what each file is](docs/INTEGRATION.md#the-files)), the test shots side by side to `build/renders/contact/` and the results of the checks to `build/verify/report.json`.
 
+`pnpm viewer` opens the viewer: choose structures, poses and clips, show the muscles they use or stretch, and set joint angles in the Joints tab.
+
+<p align="center">
+  <img src="docs/img/viewer.jpg" alt="The viewer in the light theme: the rail of view tools on the left, the figure in a plank with the muscles in use coloured by role and their legend, the list of poses on the right" width="100%">
+</p>
+
 <details>
 <summary>More commands</summary>
 
@@ -53,6 +69,7 @@ uv run pytest
 - Single stages: `geometry`, `build`, `render`, `verify`. `preview --only <ids>` renders chosen structures on the bones.
 - `--jobs N` sets the number of workers. A second run waits for the first.
 - Viewer: `pnpm check`, `pnpm test`, `pnpm viewer:build`. In the viewer, `?` on the figure lists every key.
+- The README's pictures: `pnpm readme:pictures` makes them again from the built model.
 
 </details>
 
