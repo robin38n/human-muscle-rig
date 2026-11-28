@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Added: a body lying on its back, front or side rests on what touches the floor (2026-11-28)
+- A pose or clip held by `body` alone on the floor rolls, from the tilt its angles give it, onto what touches the floor until its centre of mass lies over that, in the pipeline and in the viewer's runtime alike (`docs/INTEGRATION.md`, Equipment, "Lying on the floor"). Before, it was set down on its lowest point and could rest on a knee or a hand with the chest in the air. Every frame rests from its own tilt, so a looping clip closes. Other holds place a figure as before.
+- The balance check judges a figure lying on its trunk too, on all that touches the floor; before, it was left out.
+- `supine_rest`, `crunch_top` and the clip `crunch` are held by `body` and rest on their backs; on the floor rule the crunch's centre of mass lay 34 mm outside what touched at its top, now 86 mm inside.
+- The metadata lists the body's mass by segment as `masses` (share, joint and offset of each segment's centre; in the schema), from which a port computes the centre of mass.
+
 ### Changed: the viewer's hints reach the keyboard; the time field says why; About in full screen (2026-11-28)
 - Every hint of the panel, the player and the menus shows when the keyboard reaches its control as when the pointer does, in the look of the labels beside the rail, stays while the pointer is on it and goes with Escape; screen readers hear it as the control's description. Hints that only repeated a name went, and file names that were cut short wrap whole.
 - A time the clip maker refuses (not a number, or another key's time) says why under its field and to screen readers.

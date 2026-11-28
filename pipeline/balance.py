@@ -2,8 +2,8 @@
 
 The centre of mass is the mean of the centres of ten body segments (sixteen with the sides), weighted by the masses
 of rig/balance.yaml; each centre is carried by a joint of the skeleton. The support is the convex hull, on the floor,
-of the points of the body within TOUCH of it: the soles of a standing figure, and the seat, knees, shins, hands, back
-or side of one that sits, kneels or lies. `check` judges every pose and clip frame that rests on the floor alone.
+of the points of the body within TOUCH of it: the soles of a standing figure, and the seat, knees, shins, hands, back,
+front or side of one that sits, kneels or lies. `check` judges every pose and clip frame that rests on the floor alone.
 """
 
 import numpy as np
@@ -17,7 +17,6 @@ TOUCH = 0.01  # a point of the body this near the floor touches it, as in the ch
 STAND = 0.005  # a body with a point this near the floor rests on it: the 5 mm an anchor may miss it by (stance)
 MARGIN = 0.01  # metres the centre of mass lies inside the support at least (DESIGN §20)
 SIDES = ("_r", "_l")
-LYING = ("pelvis", "spine", "scapula", "clavicle")  # a figure with this part of its trunk on the floor lies on it
 
 
 class Mass:
@@ -65,6 +64,18 @@ class Mass:
         return self.mass @ (np.einsum("nij,nj->ni", W[:, :3, :3], self.offset) + W[:, :3, 3])
 
 
+def describe(skeleton, path=RIG / "balance.yaml"):
+    """The segments of the table on a skeleton as the metadata lists them (`masses`): each one's share of the body's
+    mass, the joint that carries its centre, and that centre's offset from the joint in the rest pose, so that a
+    runtime finds the centre of mass as `Mass.centre` does."""
+    mass = Mass(skeleton, path)
+    return [
+        {"segment": name, "joint": skeleton.names[j], "share": round(float(s), 6),
+         "offset": [round(float(v), 6) + 0.0 for v in offset]}
+        for name, j, s, offset in zip(mass.segments, mass.joint, mass.mass, mass.offset)
+    ]  # fmt: skip
+
+
 def hull(points):
     """Corners of the convex hull of 2-D points, counterclockwise; none when the points have no area."""
     try:
@@ -84,22 +95,19 @@ def inside(corners, p):
 
 
 class Support:
-    """The surface of a model near the floor, for any pose, and which of it is the trunk below the neck."""
+    """The surface of a model near the floor, for any pose."""
 
-    def __init__(self, shown, skeleton):
+    def __init__(self, shown):
         layers = list(shown.layers.values())
         self.V = np.concatenate([la.V for la in layers]).astype(np.float64)
         self.joints = np.concatenate([la.joints for la in layers])
         self.weights = np.concatenate([la.weights for la in layers]).astype(np.float64)
-        trunk = [j for j, name in enumerate(skeleton.names) if name.startswith(LYING)]
-        self.trunk = np.isin(self.joints[np.arange(len(self.V)), self.weights.argmax(axis=1)], trunk)
 
     def near_floor(self, matrices):
-        """(points of the body within TOUCH of the floor, on it (x, z), whether one lies within STAND of it, whether
-        the trunk lies within TOUCH of it). A body nearer than TOUCH but not than STAND leaves or comes down."""
+        """(points of the body within TOUCH of the floor, on it (x, z), whether one lies within STAND of it). A body
+        nearer than TOUCH but not than STAND leaves or comes down."""
         V = pose.skin(self.V, self.joints, self.weights, matrices)
-        low = V[:, 1] < TOUCH
-        return V[low][:, [0, 2]], bool(V[:, 1].min() < STAND), bool((low & self.trunk).any())
+        return V[V[:, 1] < TOUCH][:, [0, 2]], bool(V[:, 1].min() < STAND)
 
 
 def on_floor(entries):
@@ -117,11 +125,9 @@ def judge(m, named, poses, clips, shown, keys=frozenset()):
     judged in its clips' frames, where their holds place it, and not alone. Returns (inside, where, counts): the least
     distance (metres) and its frame, and how many frames were judged and how many left out, by reason.
     """
-    mass, support = Mass(m.skeleton), Support(shown, m.skeleton)
+    mass, support = Mass(m.skeleton), Support(shown)
     least, where_least = np.inf, ""
-    counts = dict.fromkeys(
-        ("judged", "in the air", "held by a prop", "lying on the trunk", "keys of clips without a hold of their own"), 0
-    )
+    counts = dict.fromkeys(("judged", "in the air", "held by a prop", "keys of clips without a hold of their own"), 0)
 
     def one(where, q, root, entries):
         nonlocal least, where_least
@@ -129,11 +135,9 @@ def judge(m, named, poses, clips, shown, keys=frozenset()):
             counts["held by a prop"] += 1
             return
         world = pose.world_matrices(m.skeleton, q, root)
-        touching, resting, lying = support.near_floor(pose.skin_matrices(m.skeleton, world))
+        touching, resting = support.near_floor(pose.skin_matrices(m.skeleton, world))
         if not resting:
             counts["in the air"] += 1
-        elif lying:
-            counts["lying on the trunk"] += 1
         else:
             counts["judged"] += 1
             d = inside(hull(touching), mass.centre(world)[[0, 2]])
@@ -161,7 +165,7 @@ def keyed(motion, clips):
 
 def check(m, named, setups, poses, clips, shown, keys=frozenset()):
     """(ok, detail): in every pose and frame that rests on the floor alone the centre of mass lies inside the support of
-    what touches the floor by MARGIN. Frames in the air, held by a prop or lying on the trunk are not judged."""
+    what touches the floor by MARGIN, lying on the trunk too. Frames in the air or held by a prop are not judged."""
     least, where, counts = judge(m, named, poses, clips, shown, keys)
     left = ", ".join(f"{n} {k}" for k, n in counts.items() if k != "judged" and n)
     detail = f"{counts['judged']} poses and frames judged" + (f"; not judged: {left}" if left else "")

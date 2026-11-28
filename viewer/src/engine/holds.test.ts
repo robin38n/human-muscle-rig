@@ -8,8 +8,10 @@ import {
   type Skin,
   type Target,
   Holds,
+  hull2,
   lstsq,
   pinvSym,
+  tipOver,
   toTarget,
   turned,
 } from "./holds";
@@ -78,6 +80,41 @@ describe("algebra", () => {
     expect(x[0]).toBeCloseTo(2, 12);
     expect(x[1]).toBeCloseTo(2, 12);
     expect(x[2]).toBe(0);
+  });
+});
+
+describe("what a lying figure rests on", () => {
+  it("finds the hull of what touches and where a figure tips over it, as the pipeline does", () => {
+    const corners = hull2([
+      [1, 1],
+      [0, 0],
+      [1, 0],
+      [0, 1],
+      [0.5, 0.5],
+      [0, 0],
+    ]);
+    expect(corners).toEqual([
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 1],
+    ]); // counterclockwise
+    expect(tipOver(corners, [0.5, 0.5])).toBeNull();
+    const edge = tipOver(corners, [0.5, -1])!; // beyond an edge: over the edge
+    expect(edge.at).toEqual([0.5, 0]);
+    expect(Math.abs(edge.along![0])).toBe(1);
+    expect(tipOver(corners, [2, -1])).toEqual({ at: [1, 0], along: null }); // beyond a corner: over the corner
+    const line = hull2([
+      [0, 0],
+      [2, 0],
+      [1, 0],
+    ]);
+    expect(line).toEqual([
+      [0, 0],
+      [2, 0],
+    ]);
+    expect(tipOver(line, [1.5, 1])!.at).toEqual([1.5, 0]);
+    expect(tipOver(hull2([[0.3, 0.4]]), [1, 1])).toEqual({ at: [0.3, 0.4], along: null });
   });
 });
 
@@ -297,6 +334,23 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
       expect(degrees(turn, new THREE.Quaternion(...pose.turn).normalize()), name).toBeLessThan(DEGREES);
       expect(rotations === undefined, name).toBe(pose.placed === undefined);
       if (rotations) expect(worst(rotations, pose.placed!), name).toBeLessThan(DEGREES);
+    }
+  });
+
+  it("rests a figure held by its whole surface where its centre of mass lies over what touches, given the masses", () => {
+    const lying = Object.entries(reference!.poses).filter(([, p]) => Object.keys(p.hold).join() === "body");
+    expect(lying.map(([name]) => name)).toContain("supine_rest");
+    const unweighed = new Holds({ ...meta!, masses: undefined }, rig, (name) => surfaces[name]);
+    for (const [name, pose] of lying) {
+      const q = quats(pose.rotations);
+      const held = holds.targets(pose.hold) as Held[];
+      expect(holds.lying(held), name).toBe(true);
+      expect(unweighed.lying(held), name).toBe(false); // without the metadata's masses: on its lowest point
+      // at rest: rested again from where it lies, it does not turn
+      const { turn, root } = holds.pose(q, pose.hold);
+      const again = holds.rest(turned(q, turn), held[0], root);
+      expect(degrees(again.turn, new THREE.Quaternion()), name).toBeLessThan(1e-3);
+      expect(metres(again.root, root), name).toBeLessThan(1e-6);
     }
   });
 

@@ -1,5 +1,5 @@
-"""Balance (DESIGN 20, 28): the centre of mass of a table of segments, the support of what touches the floor, and the
-check on the examples, on squats of two poses and on figures that sit or lie."""
+"""Balance (DESIGN 20, 28, 34): the centre of mass of a table of segments, the support of what touches the floor, and
+the check on the examples, on squats of two poses and on figures that sit or lie."""
 
 import json
 
@@ -123,7 +123,7 @@ STANDING = {
 
 
 @pickled
-def test_the_poses_on_the_floor_are_judged_on_all_that_touches_it_and_not_those_lying_on_the_trunk(models):
+def test_the_poses_on_the_floor_are_judged_on_all_that_touches_it_those_lying_on_the_trunk_too(models):
     m, light = models
     named, _, poses, _ = verify.written(m)
     judged, left_out = {}, {}
@@ -142,8 +142,9 @@ def test_the_poses_on_the_floor_are_judged_on_all_that_touches_it_and_not_those_
     )
     assert all(least > 0.015 for least in judged.values()), judged  # the planche's 19.6 mm the least
     assert left_out["wall_sit"] == left_out["chin_up_hang"] == "held by a prop"
-    assert left_out["supine_rest"] == left_out["glute_bridge"] == "lying on the trunk"
     assert left_out["human_flag"] == "in the air"
+    # on the back since §34: supine_rest and crunch_top rest where they roll to, the bridge on its upper back and feet
+    assert all(judged[name] > 0.08 for name in ("supine_rest", "crunch_top", "glute_bridge")), judged
     lunge = next(p for p in poses if p[0] == "pose deep_lunge")
     assert set(lunge[4]) == {"heel_r", "ball_r", "ball_l", "toes_l"}  # both feet, the back one on its ball
 
@@ -153,9 +154,9 @@ def test_the_examples_pass_with_room_and_the_frames_left_out_are_counted(models)
     m, light = models
     least, where, counts = balance.judge(m, *verify.written(m)[:1], *verify.written(m)[2:], light)
     assert least > 0.015, where  # the least is the planche's, 19.6 mm
-    assert counts["judged"] > 450  # the push-ups and the handstand push-up as well since §28
+    assert counts["judged"] > 520  # the push-ups and the handstand push-up as well since §28, the crunch since §34
     assert counts["in the air"] >= 20  # jumping_jack
-    assert counts["held by a prop"] > 0 and counts["lying on the trunk"] > 0  # chin_up; crunch
+    assert counts["held by a prop"] > 0  # chin_up
     ok, detail = balance.check(m, *verify.written(m), light)
     assert ok and detail.startswith(f"{counts['judged']} poses and frames judged; not judged: "), detail
 
@@ -279,26 +280,29 @@ def test_a_pose_leaning_far_back_on_its_feet_held_or_not_fails_and_an_upright_on
 
 
 @pickled
-def test_a_figure_resting_on_a_foot_is_judged_on_it_held_or_not_and_one_seated_on_its_seat_and_heels_passes(
-    models, squats
-):
+def test_a_figure_on_a_foot_fails_one_held_by_its_body_rolls_onto_its_side_and_one_seated_passes(models, squats):
     m, light = models
     sk = m.skeleton
     motion = pose.Motion(sk, [RIG / "motion", squats / "floor.yaml"], body=pose.Body(m), anchors=anchors.load(sk))
-    for name in ("on_its_side", "on_its_side_held"):  # until §28 not judged, or judged as if it stood
+    least = {}
+    for name in ("on_its_side", "on_its_side_held"):
         q, root = anchors.place_pose(m, motion, name)
-        least, _, counts = balance.judge(
+        least[name], _, counts = balance.judge(
             m, motion.anchors, [(name, q, root, *anchors.pose_hold(motion, name))], [], light
         )
-        assert counts["judged"] == 1 and least < -0.3, name  # 698 mm outside the foot it rests on
+        assert counts["judged"] == 1, name
+    assert least["on_its_side"] < -0.3  # set down by the floor rule: 698 mm outside the foot it rests on
+    assert least["on_its_side_held"] > 0.03  # held by its body it rolls onto its side (§34): 42 mm inside
     q, root = anchors.place_pose(m, motion, "seated")
     least, _, counts = balance.judge(
         m, motion.anchors, [("seated", q, root, *anchors.pose_hold(motion, "seated"))], [], light
     )
     assert counts["judged"] == 1 and least > 0.05  # over the seat and the legs
     q, root = anchors.place_pose(m, motion, "supine_rest")
-    _, _, counts = balance.judge(m, motion.anchors, [("supine_rest", q, root, None, None)], [], light)
-    assert counts["lying on the trunk"] == 1
+    least, _, counts = balance.judge(
+        m, motion.anchors, [("supine_rest", q, root, *anchors.pose_hold(motion, "supine_rest"))], [], light
+    )
+    assert counts["judged"] == 1 and least > 0.08  # on its back, rested by its hold (§34)
 
 
 @pickled

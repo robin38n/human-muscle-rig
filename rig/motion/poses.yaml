@@ -30,6 +30,8 @@
 #          The root moves to meet a hold: it is translated, and turned as well where a translation
 #          alone does not meet it (hands and feet on the floor). Whatever the pose itself does not meet is
 #          left over, and the check "anchors and props" reports it. `lift` cannot be combined with a hold.
+#          `{body: floor}` alone lays the figure down to rest (on its back, front or side): from the tilt its
+#          angles give it, it rolls over what touches the floor until its centre of mass lies over that.
 # reach    legs, by their thigh, and arms, by their upper arm (`thigh`, `upper_arm` for both), that bend to
 #          their held feet and hands: thigh, shin and foot turn as little as they must for `heel` and `ball` to be
 #          on their targets with the sole flat (rig/motion/squat.yaml), upper arm, forearm and hand for the hand's
@@ -45,6 +47,7 @@ poses:
     radius: {supination: -75}
   supine_rest:
     public: true
+    hold: {body: floor}
     root: {flexion: -90}
     thigh: {flexion: 50}
     shin: {flexion: 112}

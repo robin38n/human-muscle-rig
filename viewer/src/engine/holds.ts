@@ -113,6 +113,8 @@ export const REACH_TURN = 3; // degrees: nor one whose sole or hand ends further
 const SETTLE = 1e-4; // metres: a limb further off its target than this has root and limbs solved together
 const SOFT = 1e-3; // what a hold of a limb that reaches counts in the placement, beside holds no limb reaches
 const KNEE_LOCK = 90; // degrees of knee flexion from which the shin turns its full range; straight it does not turn
+export const REST_TOUCH = 1e-6; // metres: a vertex this near the plane touches it while a lying figure rolls
+const REST_STEPS = 100; // rolls at most; each brings one more vertex down
 
 /** How far a limb's solve ends off: the worst held place, in metres, and the turn it keeps, in degrees. */
 type Off = { metres: number; anchor: string; degrees: number };
@@ -147,6 +149,7 @@ export class Holds {
   readonly #surface?: Surface;
   readonly #arm: string | null; // the upper arm, by which `reach` names an arm: the joint the shoulder rhythm drives
   readonly #girdle: string[]; // the joints the rhythm turns with it
+  readonly #masses: { joint: number; share: number; offset: THREE.Vector3 }[]; // the metadata's `masses`, if any
 
   /** `surface` is needed only for anchors that rest with their surface, and for the floor rule. */
   constructor(meta: Meta, rig: Rig, surface?: Surface) {
@@ -155,6 +158,11 @@ export class Holds {
     const rule = meta.drivers?.shoulder_rhythm;
     this.#arm = rule?.arm ?? null;
     this.#girdle = Object.keys(rule?.split ?? {}).map((target) => target.split(".")[0]);
+    this.#masses = (meta.masses ?? []).map((m) => ({
+      joint: rig.index.get(m.joint)!,
+      share: m.share,
+      offset: new THREE.Vector3(...m.offset),
+    }));
     this.anchors = new Map();
     this.define(meta.anchors);
   }
@@ -221,8 +229,9 @@ export class Holds {
    * held anchors onto their targets by least squares, and where that leaves one off by more than `MET`, the
    * root's rotation is solved with it (Gauss-Newton on a small turn about the root joint, the translation
    * solved anew for every step). In directions no target fixes the root stays at `near` and turned by
-   * `turn`. Without holds the lowest point rests `lift` metres above the floor. `steps` caps the turn's steps
-   * below the pipeline's rule, for a quick look ahead (a drag tries many poses).
+   * `turn`. Without holds the lowest point rests `lift` metres above the floor. A figure held by its whole surface
+   * alone on a level plane comes to rest on what touches it instead (`rest`), where the metadata lists `masses`.
+   * `steps` caps the turn's steps below the pipeline's rule, for a quick look ahead (a drag tries many poses).
    */
   placement(
     q: THREE.Quaternion[],
@@ -236,6 +245,7 @@ export class Holds {
     }: { lift?: number; near?: Vec3; turn?: THREE.Quaternion; steps?: number; soft?: Set<string> } = {},
   ): Placement {
     if (!held.length) return { turn: new THREE.Quaternion(), root: [0, lift - this.#floor(q), 0] };
+    if (this.lying(held)) return this.rest(q, held[0], near);
     const start = new THREE.Vector3(...near);
     // the anchors that limbs reach count SOFT beside holds no limb reaches; alike where all or none are soft
     let weights = held.map(({ anchor }) => (soft.has(anchor.name) ? SOFT : 1));
@@ -281,6 +291,95 @@ export class Holds {
       ({ root, points, pivot } = this.#translation(turned(q, r), held, fixes, start, A, inverse));
     }
     return { turn: r, root: root.toArray() as Vec3 };
+  }
+
+  /**
+   * Whether `held` lays the figure on a level plane by its whole surface and nothing else (`body` on the floor), so
+   * that it comes to rest on what touches the plane (`rest`); never without the metadata's `masses`.
+   */
+  lying(held: Held[]): boolean {
+    if (held.length !== 1 || !this.#masses.length) return false;
+    const { anchor, target } = held[0];
+    const whole = anchor.joint === null && anchor.region.length === this.#rig.joints.length;
+    return whole && target.kind === "plane" && target.direction!.y > 1 - 1e-9;
+  }
+
+  /**
+   * Where a figure lying on the level plane of `target` with the surface of `anchor` comes to rest, as a body settles
+   * (`rest` in pipeline/pose.py). Set down on its lowest point in the tilt its own angles give it, the figure rolls
+   * about the point of what touches the plane that lies nearest its centre of mass seen from above, or about the edge
+   * of it on which that point lies, the way that lowers the centre of mass, until one more vertex comes down; and so
+   * on until the centre of mass lies within the convex hull of what touches (every vertex within REST_TOUCH of the
+   * plane) seen from above. The root stays above `near`, at the height that keeps the lowest vertex on the plane.
+   * Worked out from the frame's own tilt, never from the frame before, so a pose rests alike in every frame.
+   */
+  rest(q: THREE.Quaternion[], { anchor, target }: Held, near: Vec3 = [0, 0, 0]): Placement {
+    if (!this.#surface) throw new Error(`anchor ${anchor.name} rests with its surface, and no surface was given`);
+    const world = this.#rig.world(q, near);
+    const flat: number[] = [];
+    posed(this.#surface(anchor.name), this.#rig, world, (_, x, y, z) => flat.push(x, y, z));
+    const P = Float64Array.from(flat);
+    const n = P.length / 3;
+    const c = new THREE.Vector3();
+    let total = 0;
+    for (const { joint, share, offset } of this.#masses) {
+      c.addScaledVector(offset.clone().applyQuaternion(world.rotation[joint]).add(world.position[joint]), share);
+      total += share;
+    }
+    c.divideScalar(total);
+    const height = target.point.y;
+    const R = new THREE.Matrix3(); // the figure's move so far: x -> R x + T
+    const T = new THREE.Vector3();
+    const lower = () => {
+      let low = Infinity;
+      for (let i = 1; i < P.length; i += 3) low = Math.min(low, P[i]);
+      const down = height - low;
+      for (let i = 1; i < P.length; i += 3) P[i] += down;
+      c.y += down;
+      T.y += down;
+    };
+    lower();
+    const touching = new Uint8Array(n);
+    for (let s = 0; s < REST_STEPS; s++) {
+      const touched: [number, number][] = [];
+      for (let i = 0; i < n; i++) {
+        touching[i] = P[3 * i + 1] < height + REST_TOUCH ? 1 : 0;
+        if (touching[i]) touched.push([P[3 * i], P[3 * i + 2]]);
+      }
+      const tip = tipOver(hull2(touched), [c.x, c.z]);
+      if (!tip) break;
+      const p = new THREE.Vector3(tip.at[0], height, tip.at[1]);
+      const out = new THREE.Vector3(c.x - p.x, 0, c.z - p.z); // level, from the pivot towards the centre of mass
+      if (tip.along) {
+        const along = new THREE.Vector3(tip.along[0], 0, tip.along[1]);
+        out.addScaledVector(along, -out.dot(along));
+      }
+      out.normalize();
+      let angle = Infinity; // the turn that brings the first vertex beyond the pivot down
+      for (let i = 0; i < n; i++) {
+        const u = (P[3 * i] - p.x) * out.x + (P[3 * i + 2] - p.z) * out.z;
+        if (u > 1e-12 && !touching[i]) angle = Math.min(angle, Math.atan2(P[3 * i + 1] - height, u));
+      }
+      if (angle === Infinity) break;
+      const axis = new THREE.Vector3(0, 1, 0).cross(out);
+      const step = new THREE.Matrix3().setFromMatrix4(_m.makeRotationAxis(axis, angle));
+      const v = new THREE.Vector3();
+      for (let i = 0; i < n; i++) {
+        v.set(P[3 * i], P[3 * i + 1], P[3 * i + 2])
+          .sub(p)
+          .applyMatrix3(step)
+          .add(p);
+        P.set([v.x, v.y, v.z], 3 * i);
+      }
+      c.sub(p).applyMatrix3(step).add(p);
+      R.premultiply(step);
+      T.sub(p).applyMatrix3(step).add(p);
+      lower();
+    }
+    const o = world.position[0]; // the root joint where the figure was set down
+    const moved = o.clone().applyMatrix3(R).add(T).sub(o);
+    const turn = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().setFromMatrix3(R));
+    return { turn, root: [near[0], near[1] + moved.y, near[2]] };
   }
 
   /**
@@ -864,6 +963,55 @@ export function nearPlane(skin: Skin, rig: Rig, world: World, direction: THREE.V
     for (let k = 0; k < 4; k++) (out.joints.push(skin.joints[4 * i + k]), out.weights.push(skin.weights[4 * i + k]));
   });
   return out;
+}
+
+/**
+ * Corners of the convex hull of 2-D points, counterclockwise; the two ends where they lie on a line, or the one
+ * (`_hull` in pipeline/pose.py).
+ */
+export function hull2(points: [number, number][]): [number, number][] {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const unique = sorted.filter((p, i) => !i || p[0] !== sorted[i - 1][0] || p[1] !== sorted[i - 1][1]);
+  if (unique.length < 3) return unique;
+  const chain = (seq: [number, number][]) => {
+    const out: [number, number][] = [];
+    for (const p of seq) {
+      while (out.length >= 2) {
+        const [a, b] = [out.at(-2)!, out.at(-1)!];
+        if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0) break;
+        out.pop();
+      }
+      out.push(p);
+    }
+    return out.slice(0, -1);
+  };
+  return [...chain(unique), ...chain([...unique].reverse())];
+}
+
+/**
+ * Where a figure that rests on `corners` (`hull2`) tips over with its centre of mass above `g`: null where `g` lies
+ * within them; else the point of them nearest `g` and, where that lies within an edge, the edge's unit direction
+ * (`_tip` in pipeline/pose.py).
+ */
+export function tipOver(
+  corners: [number, number][],
+  g: [number, number],
+): { at: [number, number]; along: [number, number] | null } | null {
+  const n = corners.length;
+  const next = (k: number) => corners[(k + 1) % n];
+  if (n >= 3 && corners.every((a, k) => (next(k)[0] - a[0]) * (g[1] - a[1]) - (next(k)[1] - a[1]) * (g[0] - a[0]) >= 0))
+    return null;
+  let best = { dist: Infinity, at: corners[0], along: null as [number, number] | null };
+  for (let k = 0; k < (n >= 3 ? n : n - 1); k++) {
+    const a = corners[k];
+    const d = [next(k)[0] - a[0], next(k)[1] - a[1]];
+    const length = Math.hypot(d[0], d[1]);
+    const t = Math.min(1, Math.max(0, ((g[0] - a[0]) * d[0] + (g[1] - a[1]) * d[1]) / (length * length)));
+    const at: [number, number] = [a[0] + t * d[0], a[1] + t * d[1]];
+    const dist = Math.hypot(g[0] - at[0], g[1] - at[1]);
+    if (dist < best.dist) best = { dist, at, along: t > 0 && t < 1 ? [d[0] / length, d[1] / length] : null };
+  }
+  return { at: best.at, along: best.along };
 }
 
 // Every point of a surface posed by linear blend skinning, without allocations per point.

@@ -701,13 +701,16 @@ def placement(skeleton, layers, local_q, lift=0.0, held=(), near=(0.0, 0.0, 0.0)
     is solved together with the translation (Gauss-Newton on the turn, the translation solved anew for
     each). Bending the figure is up to the pose. In directions that no target fixes, such as along a bar,
     the root stays at `near` and turned by `turn`; the turn applies on top of the root's own rotation
-    (`turned`). Without holds the lowest point of the figure rests `lift` metres above the floor.
+    (`turned`). Without holds the lowest point of the figure rests `lift` metres above the floor. A figure held by its
+    whole surface alone on a level plane (`lying`) comes to rest on what touches it instead (`rest`).
 
     soft: names of the anchors that limbs reach (`reach`). Beside holds that no limb reaches they count SOFT as much,
     so that the root meets those first and the limbs make up the rest; all alike where every hold or none is soft.
     """
     if not held:
         return IDENTITY, floor_offset(skeleton, layers, local_q, lift)
+    if lying(skeleton, held):
+        return rest(skeleton, layers, local_q, *held[0], near)
     near = np.asarray(near, float)
     fixes = [target.fixes for _, target in held]
     weights = [SOFT if anchor.name in soft else 1.0 for anchor, _ in held]
@@ -741,6 +744,105 @@ def placement(skeleton, layers, local_q, lift=0.0, held=(), near=(0.0, 0.0, 0.0)
         turn = turn / np.linalg.norm(turn)
         root, P, A, pivot = _translation(skeleton, layers, turned(local_q, turn), held, near, weights)
     return turn, root
+
+
+REST_TOUCH = 1e-6  # metres: a vertex this near the plane touches it while a lying figure rolls
+REST_STEPS = 100  # rolls at most; each brings one more vertex down, and a figure lying on its trunk rests within ten
+
+
+def lying(skeleton, held):
+    """Whether `held` lays the figure on a level plane by its whole surface and nothing else (`body` on the floor), so
+    that it comes to rest on what touches the plane (`rest`)."""
+    if len(held) != 1:
+        return False
+    anchor, target = held[0]
+    whole = anchor.joint is None and len(anchor.region) == len(skeleton.names)
+    return whole and target.kind == "plane" and target.direction[1] > 1 - 1e-9
+
+
+def rest(skeleton, layers, local_q, anchor, target, near=(0.0, 0.0, 0.0)):
+    """Turn (quaternion) of the root and root translation (3,) of a figure lying on the level plane of `target` with
+    the surface of `anchor` (every vertex of its region): where it comes to rest, as a body settles.
+
+    Set down on its lowest point in the tilt its own angles give it, the figure rolls about the point of what touches
+    the plane that lies nearest its centre of mass seen from above, or about the edge of it on which that point lies,
+    the way that lowers the centre of mass, until one more vertex comes down; and so on until the centre of mass lies
+    within the convex hull of what touches (every vertex within REST_TOUCH of the plane) seen from above. The root
+    stays above `near`, at the height that keeps the lowest vertex on the plane. Worked out from the frame's own
+    tilt, never from the frame before, a pose rests the same way in every frame of a clip, and a loop closes.
+    """
+    from . import balance  # the centre of mass; balance places figures by this module
+
+    near = np.asarray(near, float)
+    world = world_matrices(skeleton, local_q, near)
+    P = anchor.surface(skeleton, layers, world)
+    c = balance.Mass(skeleton).centre(world)
+    height = float(target.point[1])
+    R, T = np.eye(3), np.array([0.0, height - P[:, 1].min(), 0.0])  # the figure's move so far: x -> R x + T
+    P, c = P + T, c + T
+    for _ in range(REST_STEPS):
+        touching = P[:, 1] < height + REST_TOUCH
+        tip = _tip(_hull(P[touching][:, [0, 2]]), c[[0, 2]])
+        if tip is None:
+            break
+        p = np.array([tip[0][0], height, tip[0][1]])
+        out = (c - p) * [1.0, 0.0, 1.0]  # level, from the pivot towards the centre of mass
+        if tip[1] is not None:
+            along = np.array([tip[1][0], 0.0, tip[1][1]])
+            out -= (out @ along) * along
+        out /= np.linalg.norm(out)
+        u, w = (P - p) @ out, P[:, 1] - height
+        beyond = (u > 1e-12) & ~touching
+        if not beyond.any():
+            break
+        angle = float(np.arctan2(w[beyond], u[beyond]).min())  # the turn that brings the first of them down
+        step = qmat(quat(np.cross([0.0, 1.0, 0.0], out), np.degrees(angle)))
+        P, c, R, T = (P - p) @ step.T + p, step @ (c - p) + p, step @ R, step @ (T - p) + p
+        down = height - P[:, 1].min()
+        P[:, 1] += down
+        c[1] += down
+        T[1] += down
+    o = skeleton.offsets[0] + near  # the root joint where the figure was set down
+    root = near + R @ o + T - o
+    root[[0, 2]] = near[[0, 2]]
+    return mat_quat(R), root
+
+
+def _hull(points):
+    """Corners of the convex hull of 2-D points, counterclockwise; the two ends where they lie on a line, or the one."""
+    points = np.unique(points, axis=0)  # sorted by the first coordinate, then the second
+    if len(points) < 3:
+        return points
+
+    def chain(seq):
+        out = []
+        for p in seq:
+            while len(out) >= 2 and (
+                (out[-1][0] - out[-2][0]) * (p[1] - out[-2][1]) - (out[-1][1] - out[-2][1]) * (p[0] - out[-2][0]) <= 0
+            ):
+                out.pop()
+            out.append(p)
+        return out[:-1]
+
+    return np.array(chain(points) + chain(points[::-1]))
+
+
+def _tip(corners, g):
+    """Where a figure that rests on `corners` (`_hull`) tips over with its centre of mass above g: None where g lies
+    within them; else the point of them nearest g and, where that lies within an edge, the edge's unit direction."""
+    n = len(corners)
+    if n >= 3:
+        edge = np.roll(corners, -1, axis=0) - corners
+        if (edge[:, 0] * (g[1] - corners[:, 1]) - edge[:, 1] * (g[0] - corners[:, 0]) >= 0).all():
+            return None
+    best = (np.inf, corners[0], None)
+    for k in range(n if n >= 3 else n - 1):  # a segment has one edge, a point none
+        a, d = corners[k], corners[(k + 1) % n] - corners[k]
+        t = float(np.clip((g - a) @ d / (d @ d), 0.0, 1.0))
+        dist = float(np.linalg.norm(g - a - t * d))
+        if dist < best[0]:
+            best = (dist, a + t * d, d / np.linalg.norm(d) if 0.0 < t < 1.0 else None)
+    return best[1], best[2]
 
 
 REACH_STEPS = 30  # steps of a limb's solve at most; ends sooner on a step under REACH_STILL

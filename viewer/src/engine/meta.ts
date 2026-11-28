@@ -297,6 +297,8 @@ export interface Meta {
   poses: Record<string, Pose>;
   setups: Record<string, Setup>;
   anchors: Record<string, Anchor>;
+  /** The body's mass by segment: each one's share, the joint carrying its centre, the centre's offset from it at rest. */
+  masses?: { segment: string; joint: string; share: number; offset: Vec3 }[];
   /** Default for "stretched": the path at least `threshold` times its rest length; at `full` its colour is full. */
   stretch?: { threshold: number; full?: number };
 }

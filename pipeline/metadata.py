@@ -7,7 +7,7 @@ import jsonschema
 import numpy as np
 import yaml
 
-from . import anchors, bp3d, catalog, export_glb, export_usd, limits, model, pose, props, stretch
+from . import anchors, balance, bp3d, catalog, export_glb, export_usd, limits, model, pose, props, stretch
 from .paths import RIG, ROOT
 
 SIDE = {"r": "right", "l": "left", "m": "midline"}
@@ -264,6 +264,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
             for name, setup in motion.setups.items()
         },
         "anchors": anchors.describe(sk, motion.anchors),
+        "masses": balance.describe(sk),
         "stretch": {"threshold": stretch.STRETCHED, "full": stretch.FULL},
     }
     if lite:

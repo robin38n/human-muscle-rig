@@ -1,0 +1,27 @@
+# A fixture, not an example (docs/DESIGN.md §34): a body lying on its front and on its side, each held by its whole
+# surface on the floor, so that it rolls from the tilt its angles give it onto what touches until its centre of mass
+# lies over that; and a clip on the side that lifts the top leg and lowers it again. Checked by tests/test_anchors.py.
+poses:
+  front_rest:                       # on its front, the arms at its sides, the left knee bent
+    hold: {body: floor}
+    root: {flexion: 90}
+    shin_l: {flexion: 90}
+    foot: {dorsiflexion: -40}
+  side_rest:                        # on its right side, hips and knees bent, the arms forward
+    hold: {body: floor}
+    root: {side_bend: -90}
+    thigh: {flexion: 45}
+    shin: {flexion: 80}
+    upper_arm: {flexion: 70}
+    forearm: {flexion: 20}
+  side_leg_up:                      # the top leg lifted
+    base: side_rest
+    thigh_l: {flexion: 45, abduction: 30}
+clips:
+  side_leg_lift:
+    loop: true
+    check_at: [1.0]
+    keys:
+      - [0.0, side_rest]
+      - [1.0, side_leg_up]
+      - [2.0, side_rest]

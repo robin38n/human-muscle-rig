@@ -189,6 +189,15 @@
                        "facing": {"$ref": "#/$defs/vec3"}}
       }
     },
+    "masses": {
+      "description": "The body's mass by segment, for the centre of mass: each segment's `share` of the whole (the shares sum to 1), the `joint` that carries its centre, and the centre's `offset` in metres from that joint in the rest pose, moving with it. The centre of mass of a posed figure is the sum over the segments of `share` times the posed centre. A figure held by `body` alone on the floor rolls until it lies over what touches it (docs/INTEGRATION.md, Equipment).",
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["segment", "joint", "share", "offset"],
+        "properties": {"segment": {"type": "string"}, "joint": {"type": "string"},
+                       "share": {"type": "number", "exclusiveMinimum": 0}, "offset": {"$ref": "#/$defs/vec3"}}
+      }
+    },
     "stretch": {
       "description": "`threshold`: the default for a structure shown as stretched, its path at least this many times its length at rest. An app may choose its own. `full`: the ratio from which the stretched colour is at its full strength; the intensity is (ratio - threshold) / (full - threshold), at most 1.",
       "type": "object", "additionalProperties": false, "required": ["threshold"],

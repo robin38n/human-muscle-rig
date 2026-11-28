@@ -1095,3 +1095,59 @@ def test_the_stance_check_fails_the_squats_the_owner_rejected(squat, tmp_path, d
     worst, judged = stance_of(m, tmp_path / "rejected.json")
     ok, detail = verify.stance_detail(worst, judged)
     assert not ok and worst[fails][0] > 1.5 * verify.STANCE_LIMITS[fails], detail
+
+
+# ---- a body lying on its trunk (DESIGN 34)
+
+
+def test_the_hull_of_what_touches_and_where_a_figure_tips_over_it():
+    square = np.array([[1.0, 1.0], [0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.5, 0.5], [0.0, 0.0]])
+    corners = pose._hull(square)
+    assert [tuple(c) for c in corners] == [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]  # counterclockwise
+    assert pose._tip(corners, np.array([0.5, 0.5])) is None
+    at, along = pose._tip(corners, np.array([0.5, -1.0]))  # beyond an edge: over the edge
+    assert np.allclose(at, [0.5, 0.0]) and np.allclose(np.abs(along), [1.0, 0.0])
+    at, along = pose._tip(corners, np.array([2.0, -1.0]))  # beyond a corner: over the corner
+    assert np.allclose(at, [1.0, 0.0]) and along is None
+    line = pose._hull(np.array([[0.0, 0.0], [2.0, 0.0], [1.0, 0.0]]))
+    assert [tuple(c) for c in line] == [(0.0, 0.0), (2.0, 0.0)]
+    assert np.allclose(pose._tip(line, np.array([1.5, 1.0]))[0], [1.5, 0.0])
+    assert pose._tip(pose._hull(np.array([[0.3, 0.4]])), np.array([1.0, 1.0]))[1] is None
+
+
+def test_only_the_whole_surface_alone_on_a_level_plane_lies():
+    sk = armed_skeleton()
+    whole = Anchor("body", region=tuple(range(len(sk.names))))
+    floor, wall = props.floor(), Target("plane", np.zeros(3), np.array([0.0, 0.0, 1.0]))
+    assert pose.lying(sk, [(whole, floor)])
+    assert not pose.lying(sk, [(whole, wall)]) and not pose.lying(sk, [(BASE, floor)])
+    assert not pose.lying(sk, [(whole, floor), (HAND, floor)])
+
+
+@pickled
+def test_a_body_held_by_its_whole_surface_rolls_to_rest_on_its_front_and_side_and_its_clip_passes_every_check(
+    armed, tmp_path
+):
+    from pipeline import bake, balance
+
+    path = ROOT / "tests" / "data" / "lying.yaml"  # a fixture, not an example (DESIGN 34)
+    results = bake.run(path, tmp_path, log=lambda *_: None)
+    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
+    m, _ = armed
+    sk = m.skeleton
+    motion = pose.Motion(sk, [ROOT / "rig" / "motion", path], body=pose.Body(m), anchors=anchors.load(sk))
+    mass, body = balance.Mass(sk), motion.anchors["body"]
+    for name in ("front_rest", "side_rest"):
+        q, root = anchors.place_pose(m, motion, name)
+        world = pose.world_matrices(sk, q, root)
+        P = body.surface(sk, m.layers, world)
+        assert abs(P[:, 1].min()) < 1e-9, name  # on the floor and not in it
+        touching = P[P[:, 1] < pose.REST_TOUCH][:, [0, 2]]
+        assert len(touching) >= 3 and pose._tip(pose._hull(touching), mass.centre(world)[[0, 2]]) is None, name
+        assert np.allclose(root[[0, 2]], 0.0), name  # the root stays above where it was set down
+    # every frame rests from its own tilt: the clip's first frame is the pose alone, and the loop closes
+    _, rotations, lift = motion.sample("side_leg_lift")
+    q, root = anchors.place_clip(m, motion, "side_leg_lift", rotations, lift)
+    alone, root_alone = anchors.place_pose(m, motion, "side_rest")
+    assert np.allclose(root[0], root_alone, atol=1e-9) and np.allclose(q[0], alone, atol=1e-9)
+    assert np.allclose(root[-1], root[0], atol=1e-9) and np.allclose(q[-1], q[0], atol=1e-9)
