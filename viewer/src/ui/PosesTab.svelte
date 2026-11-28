@@ -6,6 +6,7 @@
   import { listed } from "./lists";
   import { filters, setFold } from "./shared.svelte";
   import Shelf from "./Shelf.svelte";
+  import { tip } from "./tip";
   import { domId, focusTree, tree } from "./tree";
 
   let { viewer }: { viewer: Viewer } = $props();
@@ -86,8 +87,8 @@
       <button
         class="icon-btn"
         aria-label={t(lang, "clearFilter")}
-        title={t(lang, "clearFilter")}
         onclick={() => ((filters.poses = ""), search?.focus())}
+        use:tip={t(lang, "clearFilter")}
       >
         <X size={14} />
       </button>
@@ -100,7 +101,7 @@
   <div class="choices" role="tree" aria-label={t(lang, "poses")} bind:this={list} use:tree={options}>
     {#if file}
       <div role="group" aria-label={file.name}>
-        <div class="list-head" aria-hidden="true"><span class="file-name" title={file.name}>{file.name}</span></div>
+        <div class="list-head" aria-hidden="true"><span class="file-name">{file.name}</span></div>
         {@render entries(file)}
       </div>
     {/if}

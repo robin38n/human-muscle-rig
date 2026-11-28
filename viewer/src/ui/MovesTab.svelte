@@ -13,6 +13,7 @@
   import { listed } from "./lists";
   import { filters, say, setFold } from "./shared.svelte";
   import Shelf from "./Shelf.svelte";
+  import { tip } from "./tip";
   import { domId, focusTree, tree } from "./tree";
 
   let { viewer }: { viewer: Viewer } = $props();
@@ -101,8 +102,8 @@
       <button
         class="icon-btn"
         aria-label={t(lang, "clearFilter")}
-        title={t(lang, "clearFilter")}
         onclick={() => ((filters.clips = ""), search?.focus())}
+        use:tip={t(lang, "clearFilter")}
       >
         <X size={14} />
       </button>
@@ -118,7 +119,7 @@
   <div class="choices" role="tree" aria-label={t(lang, "moves")} bind:this={list} use:tree={options}>
     {#if file}
       <div role="group" aria-label={file.name}>
-        <div class="list-head" aria-hidden="true"><span class="file-name" title={file.name}>{file.name}</span></div>
+        <div class="list-head" aria-hidden="true"><span class="file-name">{file.name}</span></div>
         {@render entries(file)}
       </div>
     {/if}
@@ -160,18 +161,18 @@
   <p class="hint">{t(lang, "movesHint")}</p>
 </div>
 <div class="tab-foot rows">
-  <button class="btn" title={t(lang, "newMoveHint")} onclick={() => viewer.makeClip()}>
+  <button class="btn" onclick={() => viewer.makeClip()} use:tip={{ note: t(lang, "newMoveHint") }}>
     <Plus size={15} strokeWidth={1.75} />{t(lang, "newMove")}
   </button>
   <button
     class="btn"
-    title={t(lang, "editMoveHint")}
     disabled={!viewer.clip || viewer.clip === viewer.madeKey}
     onclick={() => viewer.makeClip(viewer.clip)}
+    use:tip={{ note: t(lang, "editMoveHint") }}
   >
     <PencilLine size={15} strokeWidth={1.75} />{t(lang, "editMove")}
   </button>
-  <button class="btn wide" title={t(lang, "saveFileHint")} disabled={!viewer.savable} onclick={save}>
+  <button class="btn wide" disabled={!viewer.savable} onclick={save} use:tip={{ note: t(lang, "saveFileHint") }}>
     <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
   </button>
 </div>

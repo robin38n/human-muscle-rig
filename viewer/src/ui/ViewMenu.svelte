@@ -20,6 +20,7 @@
   import { type Key, clipName, poseName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import RailMenu from "./RailMenu.svelte";
+  import { tip } from "./tip";
 
   // The camera without dragging or gestures: orbit, pan and zoom by steps (held, they move on), the six views, fit and
   // reset, each naming its key on the stage, and what a two-finger scroll does. An item of the rail like Layers and
@@ -138,9 +139,9 @@
           {@const k = row(`${step.id}-${arrow.dir}`)}
           <button
             aria-label={t(lang, k.label)}
-            title="{t(lang, k.label)} ({keysOf(k)})"
             aria-keyshortcuts={ariaKeys(k.keys)}
             use:holdable={k.action}
+            use:tip={`${t(lang, k.label)} (${keysOf(k)})`}
           >
             <arrow.icon size={14} strokeWidth={2} />
           </button>
@@ -154,9 +155,9 @@
         {@const k = row(zoom.id)}
         <button
           aria-label={t(lang, k.label)}
-          title="{t(lang, k.label)} ({keysOf(k)})"
           aria-keyshortcuts={ariaKeys(k.keys)}
           use:holdable={k.action}
+          use:tip={`${t(lang, k.label)} (${keysOf(k)})`}
         >
           <zoom.icon size={14} strokeWidth={2} />
         </button>
@@ -166,11 +167,12 @@
     <div class="seg views">
       {#each VIEWS as id (id)}
         {@const k = row(id)}
-        <!-- named by its word; the key hidden from assistive technology, which hears aria-keyshortcuts -->
+        <!-- named by its word; the key hidden from assistive technology, which hears aria-keyshortcuts; Fit says what
+             it fits -->
         <button
-          title={id === "frame" || id === "reset" ? t(lang, k.label) : undefined}
           aria-keyshortcuts={ariaKeys(k.keys)}
           onclick={() => viewer.navigate(k.action)}
+          use:tip={id === "frame" ? { note: t(lang, k.label) } : null}
         >
           <span>{t(lang, id === "frame" ? "fit" : id === "reset" ? "resetShort" : k.label)}</span>
           <kbd aria-hidden="true">{keysOf(k)}</kbd>
@@ -179,13 +181,13 @@
     </div>
     <div class="rule"></div>
     <div class="scroll-use">
-      <span class="name" id="view-scroll" title={t(lang, "scrollNote")}>{t(lang, "scrollUse")}</span>
+      <span class="name" id="view-scroll">{t(lang, "scrollUse")}</span>
       <div class="seg" role="group" aria-labelledby="view-scroll">
         {#each SCROLL as s (s.use)}
           <button
             aria-pressed={viewer.scrollUse === s.use}
-            title={t(lang, "scrollNote")}
             onclick={() => viewer.setScrollUse(s.use)}
+            use:tip={{ note: t(lang, "scrollNote") }}
           >
             {t(lang, s.label)}
           </button>

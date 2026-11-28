@@ -1,10 +1,12 @@
 <script lang="ts">
   import { litState, plainName, type Row, structureName } from "../selection";
   import type { Viewer } from "../state.svelte";
+  import { tip } from "./tip";
 
   // A structure, or a pair with a button for each side, as a row of Anatomy's tree (ui/tree.ts) at `level`: the name
   // (and Enter) takes both sides, Right goes on to the side buttons. Its name for assistive technology is what it shows.
-  // `group` names the group it belongs to, for rows listed outside their group (search results).
+  // `group` names the group it belongs to, for rows listed outside their group (search results). Its name in the other
+  // language is its hint.
   let { viewer, row, group, level = 3 }: { viewer: Viewer; row: Row; group?: string; level?: number } = $props();
   const lang = $derived(viewer.lang);
   const name = $derived(plainName(row.first, lang));
@@ -25,8 +27,9 @@
   aria-level={level}
   aria-checked={lit === "all" ? "true" : lit === "some" ? "mixed" : "false"}
   aria-selected="false"
+  use:tip={{ note: other }}
 >
-  <span class="row-main" title={other}>
+  <span class="row-main">
     <span class="names">
       <span class="name">{name}</span>
       {#if group}
@@ -51,7 +54,6 @@
       tabindex="-1"
       aria-pressed={on}
       aria-label="{letter}, {label}"
-      title={label}
       onclick={() => viewer.toggleHighlight([s.cell])}
     >
       {letter}

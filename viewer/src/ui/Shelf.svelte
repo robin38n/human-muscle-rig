@@ -52,14 +52,13 @@
       aria-selected="false"
       aria-label="{name}: {why}"
     >
-      <span class="name" title={name}>{name}</span>
+      <span class="name">{name}</span>
     </div>
     <p class="hint list-note">{why}</p>
   {:else}
     <div
       class="shelf-head"
       role="treeitem"
-      title={name}
       data-id={id}
       data-name={name}
       aria-level={1}

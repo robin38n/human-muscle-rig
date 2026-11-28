@@ -3,6 +3,7 @@
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import { about } from "./shared.svelte";
+  import { tip } from "./tip";
 
   // The model's credit and licence in full, as the metadata words it (docs/INTEGRATION.md "Attribution"), opened by
   // the credit at the panel's foot: a modal dialog like the keyboard help, which gives focus back where it was.
@@ -39,8 +40,8 @@
     <button
       class="icon-btn"
       aria-label={t(lang, "closeDialog")}
-      title={t(lang, "closeDialog")}
       onclick={() => (about.open = false)}
+      use:tip={t(lang, "closeDialog")}
     >
       <X size={16} strokeWidth={1.75} />
     </button>

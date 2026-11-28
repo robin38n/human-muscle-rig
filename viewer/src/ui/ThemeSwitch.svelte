@@ -6,6 +6,7 @@
   import { THEME_CHOICES, THEME_TEXT } from "../look";
   import type { Viewer } from "../state.svelte";
   import { disclosure } from "./disclosure";
+  import { tip } from "./tip";
 
   // One button that shows the theme in use and opens the three to choose from: the panel head has no
   // room for more. The menu behaves like the flyouts of the rail over the figure.
@@ -21,10 +22,10 @@
   <button
     class="icon-btn"
     aria-label={label}
-    title={label}
     aria-expanded={open}
     aria-controls="theme-menu"
     onclick={() => (open = !open)}
+    use:tip={label}
   >
     <Current size={15} strokeWidth={1.75} />
   </button>

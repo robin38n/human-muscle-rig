@@ -1,9 +1,10 @@
 <script lang="ts">
   import { type Key, partName, t } from "../i18n";
   import type { Lang } from "../engine/meta";
+  import { tip } from "./tip";
 
   // Two rows of a three-column grid: the legs that bend to their held feet and the arms that bend to their held hands,
-  // each limb a switch R or L, open where its place is held (`can`).
+  // each limb a switch R or L, open where its place is held (`can`); one that is not stays in the order and says why.
   let {
     lang,
     legs,
@@ -31,14 +32,16 @@
     <span class="name">{t(lang, row.label)}</span>
     {#each row.joints as joint (joint)}
       {@const limb = partName(lang, row.part, joint.slice(-1))}
+      {@const letter = joint.endsWith("_r") ? "R" : "L"}
       <button
         class="side"
+        aria-label="{letter}, {limb}"
         aria-pressed={reaching.includes(joint)}
-        disabled={!can(joint)}
-        title={t(lang, can(joint) ? row.on : row.off, { [row.name]: limb })}
-        onclick={() => set(joint, !reaching.includes(joint))}
+        aria-disabled={!can(joint) || undefined}
+        onclick={() => can(joint) && set(joint, !reaching.includes(joint))}
+        use:tip={{ note: t(lang, can(joint) ? row.on : row.off, { [row.name]: limb }) }}
       >
-        {joint.endsWith("_r") ? "R" : "L"}
+        {letter}
       </button>
     {/each}
   {/if}

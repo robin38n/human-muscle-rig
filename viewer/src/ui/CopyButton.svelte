@@ -5,20 +5,22 @@
   import { t } from "../i18n";
   import { copyText } from "./copy";
   import { say } from "./shared.svelte";
+  import { tip } from "./tip";
 
   let {
     lang,
     label,
     text,
     primary = false,
-    title,
+    hint,
     ondone,
   }: {
     lang: Lang;
     label: string;
     text: () => string;
     primary?: boolean;
-    title?: string;
+    hint?: string; // what copying gives, as its note
+
     /** Called with whether the clipboard took the text. */
     ondone?: (ok: boolean, text: string) => void;
   } = $props();
@@ -37,7 +39,7 @@
   }
 </script>
 
-<button class="btn" class:primary {title} onclick={copy}>
+<button class="btn" class:primary onclick={copy} use:tip={{ note: hint }}>
   {#if copied}
     <Check size={15} />{t(lang, "copied")}
   {:else}

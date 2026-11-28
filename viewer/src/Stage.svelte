@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Info from "@lucide/svelte/icons/info";
   import Maximize from "@lucide/svelte/icons/maximize";
   import Minimize from "@lucide/svelte/icons/minimize";
   import { untrack } from "svelte";
@@ -10,13 +11,13 @@
   import Legend from "./ui/Legend.svelte";
   import LoadBar from "./ui/LoadBar.svelte";
   import Overlay from "./ui/Overlay.svelte";
-  import { railShown, rememberRail } from "./ui/shared.svelte";
+  import { about, railShown, rememberRail } from "./ui/shared.svelte";
   import Toolbar from "./ui/Toolbar.svelte";
   import Transport from "./ui/Transport.svelte";
 
   // What is drawn over the figure, in the page's main landmark beside the canvas (index.html): the rail of tools at the
   // top left, the note that Isolate shows nothing yet, the foot, and the button for full screen in the bottom right
-  // corner.
+  // corner, with the way to the model's credit above it in full screen, where the panel and its credit are gone.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   let rail = $state(0); // how wide the rail is
@@ -98,14 +99,29 @@
       {/if}
     </div>
     <div class="corner float">
-      <button class="rail-button" aria-label={fullLabel} onclick={() => screen.toggle()}>
-        {#if full}
-          <Minimize size={16} strokeWidth={1.75} />
-        {:else}
-          <Maximize size={16} strokeWidth={1.75} />
-        {/if}
-      </button>
-      <span class="rail-label" aria-hidden="true">{fullLabel}</span>
+      {#if full}
+        <div class="rail-item">
+          <button
+            class="rail-button"
+            aria-label={t(lang, "about")}
+            aria-haspopup="dialog"
+            onclick={() => (about.open = true)}
+          >
+            <Info size={16} strokeWidth={1.75} />
+          </button>
+          <span class="rail-label" aria-hidden="true">{t(lang, "about")}</span>
+        </div>
+      {/if}
+      <div class="rail-item">
+        <button class="rail-button" aria-label={fullLabel} onclick={() => screen.toggle()}>
+          {#if full}
+            <Minimize size={16} strokeWidth={1.75} />
+          {:else}
+            <Maximize size={16} strokeWidth={1.75} />
+          {/if}
+        </button>
+        <span class="rail-label" aria-hidden="true">{fullLabel}</span>
+      </div>
     </div>
   </div>
 {/if}

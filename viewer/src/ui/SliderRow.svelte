@@ -3,6 +3,7 @@
   import type { Lang } from "../engine/meta";
   import { t } from "../i18n";
   import Range from "./Range.svelte";
+  import { tip } from "./tip";
 
   // A slider of the joint panel: its name, its value in words and the way back to where the editing started.
   let {
@@ -39,7 +40,7 @@
 <div class="slider">
   <span class="label">{name}</span>
   <span class="value num">{text}</span>
-  <button class="undo" disabled={!changed} aria-label={back} title={back} onclick={onreset}>
+  <button class="undo" disabled={!changed} aria-label={back} onclick={onreset} use:tip={back}>
     <RotateCcw size={13} strokeWidth={1.75} />
   </button>
   <Range label={name} valuetext={text} {min} {max} {step} {value} {zero} {oninput} {onchange} />

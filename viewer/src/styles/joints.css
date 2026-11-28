@@ -203,8 +203,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.anchors .side:disabled {
+.anchors .side[aria-disabled="true"] {
   opacity: 0.45;
+  cursor: default;
 }
 textarea.code {
   display: block;

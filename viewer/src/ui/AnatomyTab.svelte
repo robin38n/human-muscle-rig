@@ -8,6 +8,7 @@
   import GroupItem from "./GroupItem.svelte";
   import { folds, setFold } from "./shared.svelte";
   import StructureRow from "./StructureRow.svelte";
+  import { tip } from "./tip";
   import { domId, focusTree, tree } from "./tree";
 
   let { viewer }: { viewer: Viewer } = $props();
@@ -60,8 +61,8 @@
     <button
       class="icon-btn"
       aria-label={t(lang, "clearSearch")}
-      title={t(lang, "clearSearch")}
       onclick={() => (query = "")}
+      use:tip={t(lang, "clearSearch")}
     >
       <X size={14} />
     </button>
@@ -153,8 +154,8 @@
         <button
           class="chip"
           aria-label="{t(lang, 'remove')}: {chip.name}"
-          title={t(lang, "remove")}
           onclick={() => viewer.toggleHighlight(chip.cells)}
+          use:tip={t(lang, "remove")}
         >
           <i class="lamp all"></i>{chip.name}<X size={12} />
         </button>

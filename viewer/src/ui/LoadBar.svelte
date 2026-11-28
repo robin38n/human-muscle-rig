@@ -3,6 +3,7 @@
   import { clipName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import { RIB, RIB_SPEED, SHOW_AFTER, SHOW_AT_LEAST, ribRate, shownShare } from "./progress";
+  import { tip } from "./tip";
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
@@ -60,8 +61,8 @@
     <button
       class="icon-btn"
       aria-label={t(lang, "cancelLoad")}
-      title={t(lang, "cancelLoad")}
       onclick={() => viewer.cancelLoad()}
+      use:tip={t(lang, "cancelLoad")}
     >
       <X size={16} strokeWidth={1.75} />
     </button>

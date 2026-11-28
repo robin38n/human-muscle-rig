@@ -6,6 +6,7 @@
   import { clipName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import Range from "./Range.svelte";
+  import { tip } from "./tip";
 
   let { viewer }: { viewer: Viewer } = $props();
   const SPEEDS = [0.25, 0.5, 1];
@@ -19,8 +20,9 @@
   <button
     class="play"
     aria-label={playLabel}
-    title={t(lang, "withKey", { label: playLabel, key: t(lang, "spaceKey") })}
+    aria-keyshortcuts="Space"
     onclick={() => viewer.togglePlay()}
+    use:tip={t(lang, "withKey", { label: playLabel, key: t(lang, "spaceKey") })}
   >
     {#if viewer.playing}
       <Pause size={15} fill="currentColor" strokeWidth={0} />
@@ -48,12 +50,12 @@
     class="icon-btn"
     aria-pressed={viewer.loop}
     aria-label={t(lang, "loop")}
-    title={t(lang, "loop")}
     onclick={() => (viewer.loop = !viewer.loop)}
+    use:tip={t(lang, "loop")}
   >
     <Repeat size={16} strokeWidth={1.75} />
   </button>
-  <button class="icon-btn" aria-label={t(lang, "close")} title={t(lang, "close")} onclick={() => viewer.closeClip()}>
+  <button class="icon-btn" aria-label={t(lang, "close")} onclick={() => viewer.closeClip()} use:tip={t(lang, "close")}>
     <X size={16} strokeWidth={1.75} />
   </button>
 </div>

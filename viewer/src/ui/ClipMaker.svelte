@@ -8,10 +8,14 @@
   import Play from "@lucide/svelte/icons/play";
   import Trash from "@lucide/svelte/icons/trash";
   import X from "@lucide/svelte/icons/x";
+  import { untrack } from "svelte";
   import { keyTime } from "../engine/making";
   import { fallback, poseName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import ReachRows from "./ReachRows.svelte";
+  import { say } from "./shared.svelte";
+  import { tip } from "./tip";
+  import { refusal, seconds } from "./times";
 
   // The clip being made: its name, its keys (each goes to its pose), the chosen key's time, place and the limbs that reach
   // there, the own pose put back into it or added as a key, and whether the clip loops and on what equipment.
@@ -29,8 +33,6 @@
   );
   let typed = $state<number | null>(null); // a time typed for the next key
   const setups = $derived(viewer.setupNames);
-  // seconds as typed, with a point or a comma; NaN for anything else
-  const seconds = (text: string) => (/^\s*\d*[.,]?\d+\s*$/.test(text) ? Number(text.replace(",", ".")) : NaN);
   const name = (input: string) =>
     input
       .trim()
@@ -44,12 +46,35 @@
   function add() {
     viewer.addKey(typed ?? next);
     typed = null;
+    if (refused?.field === "add") refused = null;
+  }
+
+  // A time refused says why under its field and in the status region, until a time is taken or another key chosen;
+  // one taken says nothing.
+  let refused = $state<{ field: "key" | "add"; why: NonNullable<ReturnType<typeof refusal>> } | null>(null);
+  const why = (field: "key" | "add") =>
+    refused?.field === field ? t(lang, refused.why.text, { time: refused.why.time ?? "" }) : "";
+  function judge(field: "key" | "add", time: number, after?: number) {
+    const no = refusal(time, after);
+    refused = no && { field, why: no };
+    if (no) say(why(field));
+  }
+  $effect(() => {
+    void k;
+    untrack(() => refused?.field === "key" && (refused = null));
+  });
+  function retime(input: HTMLInputElement, at: number) {
+    const time = seconds(input.value);
+    viewer.setKeyTime(at, time);
+    const key = viewer.making!.clip.keys[viewer.key ?? at];
+    judge("key", time, key?.time);
+    input.value = (key ?? keys[at]).time.toFixed(2);
   }
 </script>
 
 <section class="maker">
   <div class="maker-head">
-    <button class="icon-btn" aria-label={playLabel} title={playLabel} disabled={!viewer.made} onclick={play}>
+    <button class="icon-btn" aria-label={playLabel} disabled={!viewer.made} onclick={play} use:tip={playLabel}>
       {#if shown && viewer.playing}
         <Pause size={14} fill="currentColor" strokeWidth={0} />
       {:else}
@@ -61,7 +86,7 @@
       value={making.name}
       spellcheck="false"
       aria-label={t(lang, "moveName")}
-      title={t(lang, "moveName")}
+      use:tip={{ name: t(lang, "moveName"), note: t(lang, "moveNameNote") }}
       onchange={(e) => {
         viewer.renameClip(name(e.currentTarget.value));
         e.currentTarget.value = viewer.making!.name;
@@ -73,8 +98,8 @@
     <button
       class="icon-btn"
       aria-label={t(lang, "endMove")}
-      title={t(lang, "endMove")}
       onclick={() => viewer.endClip()}
+      use:tip={{ name: t(lang, "endMove"), note: t(lang, "endMoveNote") }}
     >
       <X size={14} />
     </button>
@@ -105,14 +130,12 @@
         inputmode="decimal"
         value={key.time.toFixed(2)}
         aria-label={t(lang, "keyTime")}
-        title={t(lang, "keyTime")}
-        onchange={(e) => {
-          viewer.setKeyTime(k, seconds(e.currentTarget.value));
-          e.currentTarget.value = (viewer.making!.clip.keys[viewer.key ?? k]?.time ?? key.time).toFixed(2);
-        }}
+        aria-describedby={why("key") ? "key-time-why" : undefined}
+        onchange={(e) => retime(e.currentTarget, k)}
+        use:tip={t(lang, "keyTime")}
       />
       <span class="unit">{t(lang, "seconds")}</span>
-      <label class="check-label" title={t(lang, "passesHint")}>
+      <label class="check-label" use:tip={{ note: t(lang, "passesHint") }}>
         <input
           class="check"
           type="checkbox"
@@ -126,31 +149,34 @@
         <button
           class="icon-btn"
           aria-label={t(lang, "earlier")}
-          title={t(lang, "earlier")}
           disabled={k === 0}
           onclick={() => viewer.moveKey(k, -1)}
+          use:tip={{ name: t(lang, "earlier"), note: t(lang, "earlierNote") }}
         >
           <ArrowUp size={15} strokeWidth={1.75} />
         </button>
         <button
           class="icon-btn"
           aria-label={t(lang, "later")}
-          title={t(lang, "later")}
           disabled={k === last}
           onclick={() => viewer.moveKey(k, 1)}
+          use:tip={{ name: t(lang, "later"), note: t(lang, "laterNote") }}
         >
           <ArrowDown size={15} strokeWidth={1.75} />
         </button>
         <button
           class="icon-btn"
           aria-label={t(lang, "removeKey")}
-          title={t(lang, "removeKey")}
           onclick={() => viewer.removeKey(k)}
+          use:tip={t(lang, "removeKey")}
         >
           <Trash size={15} strokeWidth={1.75} />
         </button>
       </span>
     </div>
+    {#if why("key")}
+      <p class="hint file-problem" id="key-time-why">{why("key")}</p>
+    {/if}
   {/if}
 
   {#if k !== null}
@@ -169,13 +195,13 @@
   <div class="key-add">
     <button
       class="btn"
-      title={t(lang, "putBackHint")}
       disabled={k === null || !viewer.angles}
       onclick={() => viewer.putBack()}
+      use:tip={{ note: t(lang, "putBackHint") }}
     >
       <Import size={15} strokeWidth={1.75} />{t(lang, "putBack")}
     </button>
-    <button class="btn" title={t(lang, "addKeyHint")} onclick={add}>
+    <button class="btn" onclick={add} use:tip={{ note: t(lang, "addKeyHint") }}>
       <ListPlus size={15} strokeWidth={1.75} />{t(lang, "addKey")}
     </button>
     <input
@@ -183,15 +209,20 @@
       inputmode="decimal"
       value={(typed ?? next).toFixed(2)}
       aria-label={t(lang, "addAt")}
-      title={t(lang, "addAt")}
+      aria-describedby={why("add") ? "add-time-why" : undefined}
       onchange={(e) => {
         const at = seconds(e.currentTarget.value);
         typed = Number.isFinite(at) ? keyTime(at) : null;
+        judge("add", at, typed ?? undefined);
         e.currentTarget.value = (typed ?? next).toFixed(2);
       }}
+      use:tip={t(lang, "addAt")}
     />
     <span class="unit">{t(lang, "seconds")}</span>
   </div>
+  {#if why("add")}
+    <p class="hint file-problem" id="add-time-why">{why("add")}</p>
+  {/if}
 
   <label class="switch-row">
     {t(lang, "loops")}

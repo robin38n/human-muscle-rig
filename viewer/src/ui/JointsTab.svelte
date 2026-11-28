@@ -21,6 +21,7 @@
   import JointPosition from "./JointPosition.svelte";
   import JointSliders from "./JointSliders.svelte";
   import { STARTS, handleColor, isPivot, jointRows } from "./joints";
+  import { tip } from "./tip";
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
@@ -90,7 +91,7 @@
   <section class="source">
     <div class="setting-row">
       <span>{t(lang, "startFrom")}</span>
-      <label class="select" title={t(lang, "startFromHint")}>
+      <label class="select" use:tip={{ note: t(lang, "startFromHint") }}>
         <select
           aria-label={t(lang, "startFrom")}
           value={from?.kind === "pose" ? from.name : ""}
@@ -119,12 +120,12 @@
     {/if}
     {#if viewer.opened}
       <div class="list-head">
-        <span class="file-name" title={viewer.opened.name}>{viewer.opened.name}</span>
+        <span class="file-name">{viewer.opened.name}</span>
         <button
           class="icon-btn"
           aria-label={t(lang, "closeFile")}
-          title={t(lang, "closeFile")}
           onclick={() => viewer.closeFile()}
+          use:tip={t(lang, "closeFile")}
         >
           <X size={14} />
         </button>
@@ -132,10 +133,10 @@
     {/if}
     <div class="file-actions">
       <input type="file" accept=".json,application/json" hidden bind:this={input} onchange={choose} />
-      <button class="btn" title={t(lang, "openFileHint")} onclick={() => input?.click()}>
+      <button class="btn" onclick={() => input?.click()} use:tip={{ note: t(lang, "openFileHint") }}>
         <FolderOpen size={15} strokeWidth={1.75} />{t(lang, "openFile")}
       </button>
-      <button class="btn" title={t(lang, "saveFileHint")} disabled={!viewer.savable} onclick={save}>
+      <button class="btn" disabled={!viewer.savable} onclick={save} use:tip={{ note: t(lang, "saveFileHint") }}>
         <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
       </button>
     </div>
@@ -144,7 +145,9 @@
   {#if viewer.holds}
     <div class="held">
       <p class="hint">{t(lang, "holdsNote")}</p>
-      <button class="btn" title={t(lang, "letGoHint")} onclick={() => viewer.letGo()}>{t(lang, "letGo")}</button>
+      <button class="btn" onclick={() => viewer.letGo()} use:tip={{ note: t(lang, "letGoHint") }}>
+        {t(lang, "letGo")}
+      </button>
     </div>
   {/if}
 
@@ -175,7 +178,6 @@
               class="side"
               aria-pressed={viewer.handle === h.id}
               aria-label="{letter}, {partName(lang, h.part, h.side)}"
-              title={partName(lang, h.part, h.side)}
               onclick={() => toggle(h)}
             >
               {letter}
@@ -210,8 +212,8 @@
       <button
         class="icon-btn"
         aria-label={t(lang, "deselect")}
-        title={t(lang, "deselect")}
         onclick={() => (viewer.handle = null)}
+        use:tip={t(lang, "deselect")}
       >
         <X size={16} strokeWidth={1.75} />
       </button>
@@ -237,13 +239,18 @@
   {/if}
 </section>
 <div class="tab-foot">
-  <button class="btn" disabled={!viewer.edited} title={t(lang, "resetPoseHint")} onclick={() => viewer.resetPose()}>
+  <button
+    class="btn"
+    disabled={!viewer.edited}
+    onclick={() => viewer.resetPose()}
+    use:tip={{ note: t(lang, "resetPoseHint") }}
+  >
     <RotateCcw size={15} strokeWidth={1.75} />{t(lang, "resetPose")}
   </button>
   <CopyButton
     {lang}
     label={t(lang, "copyAngles")}
-    title={t(lang, "copyAnglesHint")}
+    hint={t(lang, "copyAnglesHint")}
     text={() => viewer.poseText()}
     ondone={(ok, text) => (fallback = ok ? "" : text)}
   />

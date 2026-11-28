@@ -18,6 +18,7 @@
   import Range from "./Range.svelte";
   import { roving } from "./roving";
   import SceneMenu from "./SceneMenu.svelte";
+  import { tip } from "./tip";
   import ViewMenu from "./ViewMenu.svelte";
 
   // The tools over the figure: a rail at the stage's left edge, one stop of Tab with the arrows along it (ui/roving.ts),
@@ -120,7 +121,6 @@
           <button
             aria-pressed={viewer.mode === mode}
             disabled={!viewer.modes.includes(mode)}
-            title={viewer.modes.includes(mode) ? undefined : why}
             onclick={() => viewer.setMode(mode)}
           >
             {t(lang, mode)}
@@ -141,15 +141,15 @@
           <div class="seg" role="group" aria-labelledby="xray-pick">
             <button
               aria-pressed={!viewer.xrayPick}
-              title={t(lang, "pickSolidNote")}
               onclick={() => viewer.setXrayPick(false)}
+              use:tip={{ note: t(lang, "pickSolidNote") }}
             >
               {t(lang, "pickBones")}
             </button>
             <button
               aria-pressed={viewer.xrayPick}
-              title={t(lang, "pickSoftNote")}
               onclick={() => viewer.setXrayPick(true)}
+              use:tip={{ note: t(lang, "pickSoftNote") }}
             >
               {t(lang, "pickAll")}
             </button>
@@ -169,7 +169,7 @@
         {/snippet}
         <div class="seg">
           {#each MODELS as m (m.id)}
-            <button aria-pressed={model.id === m.id} title={t(lang, m.note)} onclick={() => choose(m.id)}>
+            <button aria-pressed={model.id === m.id} onclick={() => choose(m.id)} use:tip={{ note: t(lang, m.note) }}>
               <m.icon size={15} strokeWidth={1.75} />
               {t(lang, m.label)}
             </button>

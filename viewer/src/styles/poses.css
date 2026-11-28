@@ -81,9 +81,8 @@
   margin-top: 0;
 }
 .list-head .file-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .list-head .icon-btn {
   margin-left: auto;
@@ -113,9 +112,7 @@
 .shelf-head .name {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .shelf-head .count {
   color: var(--ink-3);

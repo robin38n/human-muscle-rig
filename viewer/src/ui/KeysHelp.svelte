@@ -4,6 +4,7 @@
   import type { Viewer } from "../state.svelte";
   import { help, hintSeen } from "./shared.svelte";
   import { keyRows, onMac } from "./stagekeys";
+  import { tip } from "./tip";
 
   // Every key of the lists, the stage, the view and editing, opened by "?" on the stage and by the keyboard button in
   // the panel's head: a modal dialog, which Escape closes and which gives focus back to where it was.
@@ -35,8 +36,8 @@
     <button
       class="icon-btn"
       aria-label={t(lang, "closeDialog")}
-      title={t(lang, "closeDialog")}
       onclick={() => (help.open = false)}
+      use:tip={t(lang, "closeDialog")}
     >
       <X size={16} strokeWidth={1.75} />
     </button>

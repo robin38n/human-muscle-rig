@@ -36,7 +36,6 @@
       <label class="select" class:on={on !== null} class:both={row.anchors.length === 1}>
         <select
           aria-label={t(lang, "heldOn", { anchor: sideName(anchor, row.name) })}
-          title={t(lang, "heldOn", { anchor: sideName(anchor, row.name) })}
           value={on ?? ""}
           onchange={(e) => viewer.setHold(anchor, e.currentTarget.value || null)}
         >

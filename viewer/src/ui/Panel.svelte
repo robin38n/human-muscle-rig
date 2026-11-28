@@ -15,6 +15,7 @@
   import PosesTab from "./PosesTab.svelte";
   import { about, help } from "./shared.svelte";
   import ThemeSwitch from "./ThemeSwitch.svelte";
+  import { tip } from "./tip";
 
   let { viewer }: { viewer: Viewer } = $props();
   const LANGS: Lang[] = ["en", "de"];
@@ -37,7 +38,13 @@
   <header class="panel-head">
     <p class="product">{viewer.meta.name} <span class="version">{viewer.meta.version}</span></p>
     <div class="head-tools">
-      <button class="icon-btn" aria-label={t(lang, "keysHelp")} title={helpLabel} onclick={() => (help.open = true)}>
+      <button
+        class="icon-btn"
+        aria-label={t(lang, "keysHelp")}
+        aria-keyshortcuts="?"
+        onclick={() => (help.open = true)}
+        use:tip={helpLabel}
+      >
         <Keyboard size={15} strokeWidth={1.75} />
       </button>
       <ThemeSwitch {viewer} />

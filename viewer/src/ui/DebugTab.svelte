@@ -6,6 +6,7 @@
   import { chipLabels, groupViews, shownOn } from "../selection";
   import type { Viewer } from "../state.svelte";
   import CopyButton from "./CopyButton.svelte";
+  import { tip } from "./tip";
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
@@ -166,8 +167,8 @@
             <button
               class="icon-btn"
               aria-label={t(lang, "remove")}
-              title={t(lang, "remove")}
               onclick={() => viewer.removeMark(i)}
+              use:tip={t(lang, "remove")}
             >
               <X size={14} />
             </button>
