@@ -1,5 +1,6 @@
 // The README's pictures, made from the built model through the viewer: the banner, one figure for each feature with
-// its word under it, and the viewer with its interface. Run after `pipeline all`, when the model has changed.
+// its word under it, and the viewer with its interface; and the banner's row again at 2:1, the repository's social
+// preview. Run after `pipeline all`, when the model has changed.
 // Usage: node tools/readme-pictures.mjs [--out docs/img]
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -37,6 +38,10 @@ const FIGURES = [
 // The banner: its width, the scale of the figures, the margin round them, the words' size and colour (the viewer's
 // typeface, --ink-2), and the most bytes of the JPEG.
 const BANNER = { file: "banner.jpg", width: 2000, pxPerMetre: 270, margin: 64, word: 28, ink: "#4a525c", bytes: 300e3 };
+
+// The repository's social preview, set by hand in its settings on GitHub (1280 x 640): the banner's row, smaller, in
+// the middle of a fixed height.
+const SOCIAL = { ...BANNER, file: "social-preview.jpg", width: 1280, height: 640, pxPerMetre: 210, word: 22 };
 
 // The viewer as a first visit sees it in the light theme: a pose chosen in the Poses tab, framed by "Reset view" and
 // the camera turned round it by `turn` degrees, In use on and its legend.
@@ -89,9 +94,8 @@ try {
     shots.push((await page.locator("canvas").screenshot()).toString("base64"));
   }
   const sheet = await page.context().browser().newPage();
-  const scale = BANNER.pxPerMetre / (RENDER / RENDER_METRES);
-  const banner = await sheet.evaluate(
-    async ({ shots, words, font, scale, b }) => {
+  const rows = await sheet.evaluate(
+    async ({ shots, words, font, perMetre, specs }) => {
       const face = new FontFace("Plex", `url(data:font/woff2;base64,${font})`, { weight: "500" });
       document.fonts.add(await face.load());
       const images = await Promise.all(
@@ -128,42 +132,56 @@ try {
           throw new Error(`${words[i]}: the figure is cut at the edge of its render`);
         return { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
       });
-      // the figures on one floor line, the gaps between them equal, the words under them
-      const widths = boxes.map((box) => box.w * scale);
-      const gap = (b.width - 2 * b.margin - widths.reduce((a, w) => a + w, 0)) / (images.length - 1);
-      if (gap < b.margin / 2) throw new Error(`the figures do not fit: ${Math.round(gap)} px between them`);
-      const tall = Math.max(...boxes.map((box) => box.h * scale));
-      const floor = b.margin + tall;
-      const canvas = document.createElement("canvas");
-      canvas.width = b.width;
-      canvas.height = Math.round(floor + b.word * 2.6 + b.margin * 0.6);
-      const c = canvas.getContext("2d");
-      c.fillStyle = `rgb(${stage.join(",")})`;
-      c.fillRect(0, 0, canvas.width, canvas.height);
-      c.imageSmoothingQuality = "high";
-      c.font = `500 ${b.word}px Plex`;
-      c.fillStyle = b.ink;
-      c.textAlign = "center";
-      let x = b.margin;
-      images.forEach((img, i) => {
-        const box = boxes[i];
-        const [w, h] = [box.w * scale, box.h * scale];
-        c.drawImage(img, box.x, box.y, box.w, box.h, x, floor - h, w, h);
-        c.fillText(words[i], x + w / 2, floor + b.word * 1.9);
-        x += w + gap;
+      // each picture: the figures on one floor line, the gaps between them equal, the words under them
+      return specs.map((b) => {
+        const scale = b.pxPerMetre / perMetre;
+        const widths = boxes.map((box) => box.w * scale);
+        const gap = (b.width - 2 * b.margin - widths.reduce((a, w) => a + w, 0)) / (images.length - 1);
+        if (gap < b.margin / 2)
+          throw new Error(`${b.file}: the figures do not fit: ${Math.round(gap)} px between them`);
+        const tall = Math.max(...boxes.map((box) => box.h * scale));
+        const own = Math.round(b.margin + tall + b.word * 2.6 + b.margin * 0.6);
+        if (b.height < own) throw new Error(`${b.file}: the row is ${own - b.height} px too tall`);
+        const canvas = document.createElement("canvas");
+        canvas.width = b.width;
+        canvas.height = b.height ?? own;
+        const floor = b.margin + tall + Math.round((canvas.height - own) / 2); // a set height: the row in its middle
+        const c = canvas.getContext("2d");
+        c.fillStyle = `rgb(${stage.join(",")})`;
+        c.fillRect(0, 0, canvas.width, canvas.height);
+        c.imageSmoothingQuality = "high";
+        c.font = `500 ${b.word}px Plex`;
+        c.fillStyle = b.ink;
+        c.textAlign = "center";
+        let x = b.margin;
+        images.forEach((img, i) => {
+          const box = boxes[i];
+          const [w, h] = [box.w * scale, box.h * scale];
+          c.drawImage(img, box.x, box.y, box.w, box.h, x, floor - h, w, h);
+          c.fillText(words[i], x + w / 2, floor + b.word * 1.9);
+          x += w + gap;
+        });
+        // the best JPEG within the bytes allowed
+        for (let q = 0.95; q > 0.5; q -= 0.01) {
+          const url = canvas.toDataURL("image/jpeg", q);
+          if ((url.length - 23) * 0.75 <= b.bytes) return { file: b.file, url, q, size: [canvas.width, canvas.height] };
+        }
+        throw new Error(`${b.file} does not fit its bytes`);
       });
-      // the best JPEG within the bytes allowed
-      for (let q = 0.95; q > 0.5; q -= 0.01) {
-        const url = canvas.toDataURL("image/jpeg", q);
-        if ((url.length - 23) * 0.75 <= b.bytes) return { url, q, size: [canvas.width, canvas.height] };
-      }
-      throw new Error("the banner does not fit its bytes");
     },
-    { shots, words: FIGURES.map((f) => f.word), font: font(500), scale, b: BANNER },
+    {
+      shots,
+      words: FIGURES.map((f) => f.word),
+      font: font(500),
+      perMetre: RENDER / RENDER_METRES,
+      specs: [BANNER, SOCIAL],
+    },
   );
-  const bannerFile = join(out, BANNER.file);
-  writeFileSync(bannerFile, Buffer.from(banner.url.split(",")[1], "base64"));
-  console.log(`${bannerFile}: ${banner.size.join("x")}, quality ${banner.q.toFixed(2)}`);
+  for (const row of rows) {
+    const made = join(out, row.file);
+    writeFileSync(made, Buffer.from(row.url.split(",")[1], "base64"));
+    console.log(`${made}: ${row.size.join("x")}, quality ${row.q.toFixed(2)}`);
+  }
 
   // ---- the viewer
   const [width, height] = VIEWER.window;

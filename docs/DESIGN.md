@@ -312,7 +312,7 @@ Item numbers stay as first given. Done, and where: 1, 2, 5, 17, 20 §15; 3, 23 �
 - **Unlisted patch pairs** stay undrawn: each covers 20–75 faces, several pair structures that only lie near each other, and every patch adds cells to the contract; the check names them, so one can be listed when an app asks.
 - **Tensor fasciae latae** in front of the hip is accepted (§12).
 - **The reference runtime** stays in the viewer, not a package, until the release.
-- **Publishing** (15): the repository is public since 2026-11-28, with its whole history; a release and a hosted viewer are the owner's word.
+- **Publishing** (15): the repository is public since 2026-11-28, with its whole history; a release and a hosted viewer are the owner's word. On GitHub it has no wiki and no project board (owner, 2026-11-28: a wiki is "unnecessary maintenance work"); its social preview is `docs/img/social-preview.jpg`, the banner's figures at 2:1, set by hand in the settings.
 - **Deep muscles in In use** keep showing through the muscles over them by patches, on both models (owner, 2026-11-25: "the current fix should stay"; §19).
 - **The squat's depth:** 5 cm deeper at the owner's word, the hips 14 cm above the knees (§17); thighs level wait for 8.
 - **The lighter model's budget:** GLB and USDZ 2.6 MB (owner, 2026-11-25; D5).

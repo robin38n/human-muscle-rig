@@ -69,7 +69,7 @@ uv run pytest
 - Single stages: `geometry`, `build`, `render`, `verify`. `preview --only <ids>` renders chosen structures on the bones.
 - `--jobs N` sets the number of workers. A second run waits for the first.
 - Viewer: `pnpm check`, `pnpm test`, `pnpm viewer:build`. In the viewer, `?` on the figure lists every key.
-- The README's pictures: `pnpm readme:pictures` makes them again from the built model.
+- The README's pictures and the repository's social preview (`docs/img/social-preview.jpg`): `pnpm readme:pictures` makes them again from the built model.
 
 </details>
 
