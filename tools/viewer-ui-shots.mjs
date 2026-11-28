@@ -279,7 +279,7 @@ const SCENES = [
     "full-screen",
     async (page) => {
       await page.locator(".rail .fold").click(); // unfolded again in the window
-      await page.locator(".corner .rail-button").click();
+      await page.locator(".corner .rail-item:last-child > .rail-button").click();
       await page.waitForFunction(() => document.fullscreenElement || !document.fullscreenEnabled);
       await away(page);
     },
@@ -292,7 +292,7 @@ const SCENES = [
       await away(page);
       // left after the picture, so that the next window size can be set
       return async () => {
-        await page.locator(".corner .rail-button").click();
+        await page.locator(".corner .rail-item:last-child > .rail-button").click();
         await page.waitForFunction(() => !document.fullscreenElement);
       };
     },
