@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Added: hands and feet that leave their place within a clip; pins that last (2026-11-29)
+- A key of a clip lets go of anchors it holds with `letGo` (`let_go` in the repo's short form): from that key on the rest stays held, and a later key's hold takes them again where they come down, in the pipeline and in the viewer's runtime alike (`docs/INTEGRATION.md`, Motion files). Before, a hold changed only at a key, so a lifted foot stayed held until the key where it was already up. The checks judge every frame by its holds, and the anchor let go at its key by the hold before. In a clip's `holds` two entries can share a time, where a key lets go of what it begins to hold.
+- A key that takes its pose's hold keeps the pins of the hold before; a hold written on the key ends them. Before, the pose's floor holds replaced pins set at an earlier key, and a clip pinned on hands and knees did not close its loop.
+- The reference data for ports has a clip `let_go`; the example clips bake as before.
+
 ### Added: a body lying on its back, front or side rests on what touches the floor (2026-11-28)
 - A pose or clip held by `body` alone on the floor rolls, from the tilt its angles give it, onto what touches the floor until its centre of mass lies over that, in the pipeline and in the viewer's runtime alike (`docs/INTEGRATION.md`, Equipment, "Lying on the floor"). Before, it was set down on its lowest point and could rest on a knee or a hand with the chest in the air. Every frame rests from its own tilt, so a looping clip closes. Other holds place a figure as before.
 - The balance check judges a figure lying on its trunk too, on all that touches the floor; before, it was left out.
