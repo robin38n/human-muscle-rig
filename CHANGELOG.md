@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Changed: the viewer's hints reach the keyboard; the time field says why; About in full screen (2026-11-28)
+- Every hint of the panel, the player and the menus shows when the keyboard reaches its control as when the pointer does, in the look of the labels beside the rail, stays while the pointer is on it and goes with Escape; screen readers hear it as the control's description. Hints that only repeated a name went, and file names that were cut short wrap whole.
+- A time the clip maker refuses (not a number, or another key's time) says why under its field and to screen readers.
+- In full screen, a button above the one for full screen opens the model's credit.
+- A leg or arm that cannot reach yet stays in the Tab order and says why (`viewer/DESIGN.md`, "Hints").
+
 ### Added: a check of how a hand holds a bar (2026-11-28)
 - "Grip on a bar" judges every pose and clip frame that holds a bar by `palm`, `false_grip` or `palm_heel`, in `pipeline all` and in `pipeline motion`, on both models: the bar must lie within 30° of the line of the hand it is meant to lie along (the knuckles for `palm`, across the wrist for the other two), and a hand held on the bar's line may slide at most 5 mm along it. A failure names the pose or clip, the frame, the hand and the angle or slide. Before, only the held point was judged, which stays on the bar however the hand is turned. The metadata does not change.
 
