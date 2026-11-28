@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Changed: the known limits of the shoulder's far corners (2026-11-29)
+- `docs/INTEGRATION.md`, "Known limits of a pose": the arm's surface fails in 0.6 % of the poses a body reaches at `easy` and 14 % at `limit` where the limbs also stay out of the trunk (2.3 % and 18.3 % without that), and coracobrachialis and the deltoid at the far corners of the arm's range stay a known limit, with why (DESIGN §35). The model does not change.
+
 ### Added: hands and feet that leave their place within a clip; pins that last (2026-11-29)
 - A key of a clip lets go of anchors it holds with `letGo` (`let_go` in the repo's short form): from that key on the rest stays held, and a later key's hold takes them again where they come down, in the pipeline and in the viewer's runtime alike (`docs/INTEGRATION.md`, Motion files). Before, a hold changed only at a key, so a lifted foot stayed held until the key where it was already up. The checks judge every frame by its holds, and the anchor let go at its key by the hold before. In a clip's `holds` two entries can share a time, where a key lets go of what it begins to hold.
 - A key that takes its pose's hold keeps the pins of the hold before; a hold written on the key ends them. Before, the pose's floor holds replaced pins set at an earlier key, and a clip pinned on hands and knees did not close its loop.
