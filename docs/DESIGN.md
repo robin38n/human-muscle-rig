@@ -279,7 +279,7 @@ The owner's goal: an open-source, fully riggable body model in two styles, the d
 
 ### Open work, in order
 
-Item numbers stay as first given. Done, and where: 1, 2, 5, 17, 20 §15; 3, 23 §21; 4 §18; 6 §22; 7 INTEGRATION "Known limits of a pose"; 9, 11, 18 §11; 10 the contact sheets; 12 §23; 13 viewer/DESIGN.md; 14 README; 19 §16, §17; 21 §20; 22 §27, §30; 27 §31.
+Item numbers stay as first given. Done, and where: 1, 2, 5, 17, 20 §15; 3, 23 §21; 4 §18; 6 §22; 7 INTEGRATION "Known limits of a pose"; 9, 11, 18 §11; 10 the contact sheets; 12 §23; 13 viewer/DESIGN.md; 14 README; 19 §16, §17; 21 §20; 22 §27, §30; 27 §31; 30 §30.
 
 | # | Work | Today | Size |
 |---|---|---|---|
@@ -287,7 +287,6 @@ Item numbers stay as first given. Done, and where: 1, 2, 5, 17, 20 §15; 3, 23 �
 | 24 | Clips that travel: a hand or foot lifted and set down elsewhere within a clip (a kick-up, a bail-out, walking the hands). | Holds are fixed for a clip or pinned where a limb came down (§10, §27); motion files outside the repo keep such moves as still poses. Cause (read, not fixed): a key's hold counts from that key on, so a lifted foot stays held until the key where it is already up; it should let go where the clip leaves the last key that holds it. | medium |
 | 25 | A body lying on its front or side, set to rest on its trunk. | Not judged for balance (§20). A hold on the floor lowers the body to its lowest point and never turns it, so a body on its front rests on a knee or a hand with the chest in the air (measured, not fixed). A way: let it turn to where its centre of mass sits lowest, then judge it on everything within 1 cm of the floor. | medium |
 | 26 | Rings and a band as props. | Props are boxes and cylinders (§10); rings are a torus and swing, a band stretches. | medium, if wanted |
-| 30 | A check of how a hand holds a bar: across the fist, not along the fingers. | "Anchors and props" judges only the held point, always on the bar, so a hand turned about the bar passes; files outside the repo had 28 of 99 bar holds 40–90° off `chin_up_hang`'s grip, or hands sliding along the bar. A way: the angle between the bar and the hand's grip axis per anchor (`palm`, `false_grip`, `palm_heel`), limited by what the examples hold. | small |
 | | **The viewer** | | |
 | 31 | The viewer's last gaps in access. | Keys, help, announcements, forced colours and full screen are in (§21, viewer/DESIGN.md). Left: about 50 hints only in hover tooltips, which keyboard users never see; the clip maker's time field puts back a refused value silently; About cannot be opened in full screen (its link is in the hidden panel); Safari's pinch, VoiceOver and the browser's own Esc in full screen untried. | small |
 | | **The surface over the range** | | |
@@ -296,7 +295,7 @@ Item numbers stay as first given. Done, and where: 1, 2, 5, 17, 20 §15; 3, 23 �
 | | **Two models** | | |
 | 29 | Clips in the lighter model's budget. | The pike push-up clip is held out of the release (§27): even with compact animations (§32) it is 17 kB (meshopt GLB) and about 100 kB (USDZ) over; at a bound of 0.05° it fits, joints off by up to 1.7 mm. The owner's decision: a coarser bound, a larger budget, or example clips only in their own files (§24). | small, once decided |
 | | **Open source** | | |
-| 15 | Release: hosted viewer (then phone viewports), package names (§1). | The repository is public (2026-11-28). File names for a flat app bundle are done (§24); the files as an Xcode folder reference are untried in a project; the release copy of NOTICE.md needs links that work outside the repository. A hosted viewer and the first release wait for the owner. | |
+| 15 | Release: hosted viewer (then phone viewports), package names (§1). | The repository is public (2026-11-28). File names for a flat app bundle are done (§24); the files as an Xcode folder reference are untried in a project; the release copy of NOTICE.md links into the repository by its address (§24). A hosted viewer and the first release wait for the owner. | |
 | 16 | The Android recipe run once. | Written from the documentation (INTEGRATION). | small, optional |
 
 ### Not pursued
@@ -450,7 +449,7 @@ The owner: an app's user stops an exercise and spins the figure, "just 360 view 
 - **Fixture:** the muscle-up in `tests/data/muscle_up.yaml` (the chin-up is the example of a hand on a bar), its arms fitted so the hand keeps the hang's angle to the bar 1.5–2 mm off the body. On `palm` the drafted pull kept the forearm supinated and put the hands in the chest.
 - **Not reached:** the transition with the elbows above the bar and the upper arms 40–55° behind the trunk: no arm within the limits reaches it with the hand at the hang's angle.
 - **Grip check** ("grip on a bar", `pipeline/checks/holds.py`, in `pipeline all` and `pipeline motion`, both models): "anchors and props" judges only the held point, which a hold on the bar's line keeps on the bar for any turn of the hand, so this one measures, for every pose and clip frame that holds a bar (a cylinder) by `palm`, `false_grip` or `palm_heel`, the angle between the bar and the line of the hand it lies along: the knuckles (the rest positions of `index_01` and `little_01`) for `palm`, across the wrist (the hand joint's own x axis) for the other two; no new field in the metadata. In a clip it also measures how far a hand held on the bar's line slides along it (the range of the anchor's place along the bar between the frames it is held without a break). Limits from the examples: 30° and 5 mm. The chin-up is 1.2° off and slides 2.7 mm at most, the muscle-up fixture 12.1° (`false_grip`, `palm_heel`); 30° is 17.9° above that, and the knuckles stand 24° off square to the forearm, so a straight wrist on a bar square to the forearm (a hold the hand makes) is inside it; 5 mm is the miss an anchor may have. Fixture `tests/data/bar_along_fingers.yaml` (the wrist bent 40° off the chin-up's) fails it. Motion files from outside the repo that had 28 of their 79 poses and clips on a bar turned 30–90° or sliding 16–190 mm fail it; the same files today fail in 3 (one pose 77° off, two clips with the hand 189 mm along the bar).
-- **Open:** the fingers keep `bar_grip's bend (the palm is one bone and cannot wrap the bar); another bar needs its own fit; rings.
+- **Open:** the fingers keep `bar_grip`'s bend (the palm is one bone and cannot wrap the bar); another bar needs its own fit; rings.
 
 ## 31. The knee's fold, the hip's crease and inward turn (2026-11-26)
 
