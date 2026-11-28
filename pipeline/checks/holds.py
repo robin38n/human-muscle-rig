@@ -358,3 +358,107 @@ def check_stance(m, variant="full", shown=None):
     baked = glb_clips(DIST / FILES[variant]["glb"])
     clips = [(c["name"], *baked[c["name"]], c.get("holds", ())) for c in meta["clips"]]
     return stance_detail(*stance(m, named, poses, clips, shown))
+
+
+# a hand on a bar (DESIGN §30): the angle between the bar and the line of the hand that a bar lies along, per anchor a
+# bar is held by (degrees), and how far a hold on the bar's line slides along it (metres). The worst of the examples:
+# the palm 1.2 degrees and the slide 2.7 mm (the chin-up), the false grip and the heel of the palm 12.1 degrees (a
+# muscle-up in tests/data); the limits lie 17.9 degrees and 2.3 mm above them: the knuckles stand 24 degrees off
+# square to the forearm, so a straight wrist on a bar square to it is a hold the hand makes, and 5 mm along is the miss
+# an anchor may have
+GRIP_LIMITS = {"palm": 30.0, "false_grip": 30.0, "palm_heel": 30.0, "slide": 0.005}
+GRIPS = {"palm": "knuckles", "false_grip": "wrist", "palm_heel": "wrist"}  # the line of the hand a bar lies along
+
+
+def grip_name(anchor):
+    """The name of an anchor a bar is held by (`palm` for `palm_r`) or None."""
+    name = anchor.name[:-2] if anchor.name.endswith(("_r", "_l")) else anchor.name
+    return name if name in GRIPS else None
+
+
+def grip_axis(sk, anchor):
+    """The line of the hand that a bar lies along when `anchor` holds it, a unit vector in the rest pose: along the
+    knuckles, from the index finger's first joint to the little finger's (as in a fist), or across the wrist, the hand
+    joint's own x axis (the crease the false grip lies in)."""
+    if GRIPS[grip_name(anchor)] == "wrist":
+        return np.array([1.0, 0.0, 0.0])
+    side = sk.names[anchor.joint][len("hand") :]
+    across = sk.positions[sk.index("little_01" + side)] - sk.positions[sk.index("index_01" + side)]
+    return across / np.linalg.norm(across)
+
+
+def on_bars(sk, world, held, setup):
+    """Where each hand that holds a bar is on it in one posed frame: {anchor name: (degrees between the bar and the line
+    of the hand it lies along, metres of the anchor from the bar's middle along it, whether it is held on the bar's
+    line)}.
+
+    world: pose.world_matrices; held: [(Anchor, Target, id of the prop it is held on or None)]; setup: {id: Prop}. A
+    bar is a cylinder; the anchors are those of GRIPS, on a hand joint.
+    """
+    out = {}
+    for anchor, target, on in held:
+        bar = setup.get(on)
+        if bar is None or bar.kind != "cylinder" or grip_name(anchor) is None or anchor.joint is None:
+            continue
+        across = world[anchor.joint, :3, :3] @ grip_axis(sk, anchor)
+        turn = float(np.degrees(np.arccos(min(1.0, abs(across @ bar.direction)))))
+        at = world[anchor.joint, :3, :3] @ np.asarray(anchor.offset, float) + world[anchor.joint, :3, 3]
+        out[anchor.name] = (turn, float((at - bar.at) @ bar.direction), target.kind == "line")
+    return out
+
+
+def grip(m, named, setups, poses, clips):
+    """The worst of each measure of GRIP_LIMITS as {measure: (value, where)}, and how many holds on bars it judged.
+
+    Arguments as check_anchors takes them. A slide is the range of an anchor's place along the bar over the frames of a
+    clip that hold it on the bar's line without a break.
+    """
+    sk = m.skeleton
+    worst = dict.fromkeys(GRIP_LIMITS, (0.0, ""))
+    judged = 0
+
+    def note(measure, value, where):
+        if value > worst[measure][0]:
+            worst[measure] = (float(value), where)
+
+    for where, q, root, setup, hold in poses:
+        hold = {a: h for a, h in (hold or {}).items() if h["kind"] != anchors.PIN}
+        held = [(a, t, hold[a.name]["prop"]) for a, t in anchors.held(hold, named).items()]
+        for name, (turn, _, _) in on_bars(sk, pose.world_matrices(sk, q, root), held, setups.get(setup, {})).items():
+            judged += 1
+            note(grip_name(named[name]), turn, f"{where}: {name}")
+    for name, rotations, root, holds, setup, _ in clips:
+        frames = anchors.held_frames(sk, m.layers, rotations, root, holds, named)
+        running = {}  # anchor: (lowest, highest) place along the bar since it was held
+        for f in range(len(rotations)):
+            seen = on_bars(sk, pose.world_matrices(sk, rotations[f], root[f]), frames[f], setups.get(setup, {}))
+            for hand, (turn, along, on_line) in seen.items():
+                judged += 1
+                note(grip_name(named[hand]), turn, f"{name} frame {f}: {hand}")
+                if on_line:
+                    low, high = running.get(hand, (along, along))
+                    running[hand] = (min(low, along), max(high, along))
+                    note("slide", running[hand][1] - running[hand][0], f"{name} frame {f}: {hand}")
+            running = {hand: r for hand, r in running.items() if hand in seen and seen[hand][2]}
+    return worst, judged
+
+
+def check_grip(m, named, setups, poses, clips):
+    """A hand that holds a bar holds it as a fist does: the bar along the line of the hand, not sliding along it.
+
+    Arguments as check_anchors takes them (`written` reads them from dist/). Anchors and props judges the held point,
+    which a hold on the bar's line keeps on the bar for any turn of the hand and any slide along it.
+    """
+    worst, judged = grip(m, named, setups, poses, clips)
+    problems = [
+        f"{worst[k][1]}: slid {worst[k][0] * 1000:.1f} mm along the bar (limit {limit * 1000:g})"
+        if k == "slide"
+        else f"{worst[k][1]}: the bar {worst[k][0]:.1f} degrees off the hand's line (limit {limit:g})"
+        for k, limit in GRIP_LIMITS.items()
+        if worst[k][0] > limit
+    ]
+    turned = ", ".join(f"{k} {worst[k][0]:.1f} degrees" for k in GRIPS if worst[k][1])
+    detail = f"{judged} holds on a bar in poses and frames; " + (
+        f"the bar off the hand's line by at most {turned}; " if turned else ""
+    )
+    return not problems, "; ".join(problems + [detail + f"slid at most {worst['slide'][0] * 1000:.1f} mm"])

@@ -103,6 +103,7 @@ The checks (`pipeline/checks/`, a module per area, run by `verify.py`) judge eve
 | structures stay apart (full) | facing points crossing by more than 2 mm: clips 2 %, poses 3.5 % | 9 |
 | limbs out of the trunk (full) | upper arm and thigh 20 mm, from elbow and knee down 10 mm | 10 |
 | anchors and props | anchor 5 mm off its target, tissue 5 mm from the prop; the body 8 mm into a prop or floor, 15 mm where held; loops close to 1 mm | 10, 28 |
+| grip on a bar | the bar 30° off the line of the hand it lies along (§30); a held hand sliding 5 mm along it | 30 |
 | stance | heel and ball 5 mm off the floor and from where held; sole 3° off level; knee 100 mm inside, 50 mm outside the foot's line | 17 |
 | balance | centre of mass at least 10 mm inside the support | 20 |
 | see-through | 0.15 % / 0.4 % of rays meet a face from behind first | 13.7 |
@@ -448,7 +449,8 @@ The owner: an app's user stops an exercise and spins the figure, "just 360 view 
 - **On the bar** they turn by §27's rule; a clip changing from one to the other jumps by their 18 mm, so the muscle-up keeps `false_grip` through its support.
 - **Fixture:** the muscle-up in `tests/data/muscle_up.yaml` (the chin-up is the example of a hand on a bar), its arms fitted so the hand keeps the hang's angle to the bar 1.5–2 mm off the body. On `palm` the drafted pull kept the forearm supinated and put the hands in the chest.
 - **Not reached:** the transition with the elbows above the bar and the upper arms 40–55° behind the trunk: no arm within the limits reaches it with the hand at the hang's angle.
-- **Open:** the fingers keep `bar_grip`'s bend (the palm is one bone and cannot wrap the bar); another bar needs its own fit; rings.
+- **Grip check** ("grip on a bar", `pipeline/checks/holds.py`, in `pipeline all` and `pipeline motion`, both models): "anchors and props" judges only the held point, which a hold on the bar's line keeps on the bar for any turn of the hand, so this one measures, for every pose and clip frame that holds a bar (a cylinder) by `palm`, `false_grip` or `palm_heel`, the angle between the bar and the line of the hand it lies along: the knuckles (the rest positions of `index_01` and `little_01`) for `palm`, across the wrist (the hand joint's own x axis) for the other two; no new field in the metadata. In a clip it also measures how far a hand held on the bar's line slides along it (the range of the anchor's place along the bar between the frames it is held without a break). Limits from the examples: 30° and 5 mm. The chin-up is 1.2° off and slides 2.7 mm at most, the muscle-up fixture 12.1° (`false_grip`, `palm_heel`); 30° is 17.9° above that, and the knuckles stand 24° off square to the forearm, so a straight wrist on a bar square to the forearm (a hold the hand makes) is inside it; 5 mm is the miss an anchor may have. Fixture `tests/data/bar_along_fingers.yaml` (the wrist bent 40° off the chin-up's) fails it. Motion files from outside the repo that had 28 of their 79 poses and clips on a bar turned 30–90° or sliding 16–190 mm fail it; the same files today fail in 3 (one pose 77° off, two clips with the hand 189 mm along the bar).
+- **Open:** the fingers keep `bar_grip's bend (the palm is one bone and cannot wrap the bar); another bar needs its own fit; rings.
 
 ## 31. The knee's fold, the hip's crease and inward turn (2026-11-26)
 

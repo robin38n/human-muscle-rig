@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Added: a check of how a hand holds a bar (2026-11-28)
+- "Grip on a bar" judges every pose and clip frame that holds a bar by `palm`, `false_grip` or `palm_heel`, in `pipeline all` and in `pipeline motion`, on both models: the bar must lie within 30° of the line of the hand it is meant to lie along (the knuckles for `palm`, across the wrist for the other two), and a hand held on the bar's line may slide at most 5 mm along it. A failure names the pose or clip, the frame, the hand and the angle or slide. Before, only the held point was judged, which stays on the bar however the hand is turned. The metadata does not change.
+
 ### Fixed: the links of the release copy of the notice (2026-11-28)
 - `human-muscle-rig.NOTICE.md` in the release links to `LICENSE`, `LICENSES/CC-BY-4.0.txt` and `docs/sources.md` by their address on GitHub, where before the relative links led nowhere outside the repository. `NOTICE.md` in the repository is unchanged.
 

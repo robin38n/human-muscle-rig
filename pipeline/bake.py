@@ -196,6 +196,7 @@ def run(path, out=None, blender=False, log=print):
         ("structures stay apart", lambda: verify.check_contacts(rigged, clips, motion)),
         ("limbs out of the trunk", lambda: verify.check_limbs(rigged, clips, motion)),
         ("anchors and props", lambda: verify.check_anchors(rigged, motion.anchors, motion.setups, *held)),
+        ("grip on a bar", lambda: verify.check_grip(rigged, motion.anchors, motion.setups, *held)),
         ("stance", lambda: check_stance(rigged, motion, placed, clips)),
         (
             "balance",

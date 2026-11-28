@@ -343,6 +343,7 @@ def test_a_new_pose_within_the_limits_passes(passing):
         "deformation, lite",
         "see-through",
         "anchors and props",
+        "grip on a bar",
         "stance",
         "balance",
         "stretch",
