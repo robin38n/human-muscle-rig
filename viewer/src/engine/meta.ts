@@ -203,6 +203,8 @@ export interface KeySpec {
   reach?: string[];
   pass?: boolean;
   hop?: number;
+  /** Anchors held at this key that are let go from the frame after it, named as in `hold`. */
+  letGo?: string[];
 }
 
 export interface ClipSpec {

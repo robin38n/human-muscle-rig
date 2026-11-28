@@ -102,10 +102,11 @@
       "properties": {
         "time": {"description": "Seconds from the start of the clip.", "type": "number", "minimum": 0},
         "pose": {"description": "A pose of this file or of the examples.", "$ref": "#/$defs/name"},
-        "hold": {"description": "Applies from this key on; without it the key takes its pose's hold, else the one of the key before.", "$ref": "#/$defs/hold"},
+        "hold": {"description": "Applies from this key on; without it the key takes its pose's hold, else the one of the key before, and anchors the hold before pins stay pinned.", "$ref": "#/$defs/hold"},
         "reach": {"description": "Applies from this key on; without it the key takes its pose's `reach`, else the one of the key before.", "$ref": "#/$defs/reach"},
         "pass": {"description": "The motion goes through this key without stopping (not on the first or last key).", "type": "boolean"},
-        "hop": {"description": "The figure jumps on the way to this key and peaks that many metres high halfway (not with holds).", "type": "number", "exclusiveMinimum": 0}
+        "hop": {"description": "The figure jumps on the way to this key and peaks that many metres high halfway (not with holds).", "type": "number", "exclusiveMinimum": 0},
+        "letGo": {"description": "Anchors held at this key (named as in `hold`) that are let go from the frame after it, so that a hand or foot can leave its place; the rest stays held, and a later key takes them again by its hold. Not on the last key, nor of all a key holds.", "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/name"}}
       }
     },
     "setup": {

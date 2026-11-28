@@ -491,6 +491,7 @@ def test_a_clip_takes_its_holds_from_its_keys_their_poses_or_the_key_before(tmp_
     setup, holds = anchors.clip_holds(motion, "pull")
     assert setup == "rack" and [h["time"] for h in holds] == [0.0, 0.2, 0.3]
     assert list(holds[0]["hold"]) == ["grip_r", "grip_l"] and holds[1]["hold"] == {"grip_r": {"kind": "pin"}}
+    assert holds[2]["hold"]["grip_r"] == {"kind": "pin"}  # the pose's hold at 0.3 s keeps the pin before it
     _, rotations, lift = motion.sample("pull")
     turned, got = anchors.place_clip(m, motion, "pull", rotations, lift)
     grip = motion.anchors["grip_r"]
@@ -515,6 +516,75 @@ def test_a_clip_has_holds_from_its_first_key_on_and_then_no_hop(tmp_path):
         holds("[[0, hang], [1, hang, {hop: 0.1}]]")
     with pytest.raises(ValueError, match="belongs to the setup 'gym'"):
         holds("[[0, hang], [1, other]]")
+
+
+LET_GO = """
+  swing:
+    setup: rack
+    keys:
+      - [0.0, hang, {let_go: [grip_r]}]
+      - [0.5, bent, {hold: {grip_l: bar}}]
+      - [1.0, hang]
+"""
+
+
+def test_a_key_lets_go_of_anchors_from_the_frame_after_it_and_a_later_key_takes_them_again(tmp_path):
+    m = armed_model()
+    sk = m.skeleton
+    poses = "{hang: {setup: rack, hold: {grip: bar}}, bent: {arm_r: {abduction: 40}}}"
+    motion = written(tmp_path, sk, poses, LET_GO)
+    _, holds = anchors.clip_holds(motion, "swing")
+    assert [h["time"] for h in holds] == [0.0, 0.0, 1.0]  # held at the first key, let go at it; 0.5 s holds the rest
+    assert list(holds[1]["hold"]) == ["grip_l"] and holds[2]["hold"] == holds[0]["hold"]
+    _, rotations, lift = motion.sample("swing")
+    q, root = anchors.place_clip(m, motion, "swing", rotations, lift)
+    grip_r, grip_l = motion.anchors["grip_r"], motion.anchors["grip_l"]
+    world = [pose.world_matrices(sk, a, b) for a, b in zip(q, root)]
+    right = np.array([grip_r.at(sk, m.layers, w) for w in world])
+    left = np.array([grip_l.at(sk, m.layers, w) for w in world])
+    off = np.linalg.norm(right[:, 1:] - [2.0, 0.1], axis=1)
+    assert off[0] < 1e-9 and off[30] < 1e-9 and off[15] > 0.05  # on the bar, off it, on it again
+    assert np.allclose(left[:, 1:], [2.0, 0.1])  # the other hand holds on throughout
+    steps = np.linalg.norm(np.diff(right, axis=0), axis=1)
+    assert steps.max() < 3 * np.median(steps[steps > 1e-9])  # no jump where the hand lets go or comes down
+    held = anchors.held_frames(sk, m.layers, q, root, holds, motion.anchors)
+    names = [{a.name for a, _, _ in frame} for frame in held]
+    assert (
+        "grip_r" in names[0] and "grip_r" not in names[1] and "grip_r" in names[30]
+    )  # judged by the hold of each frame
+
+
+def test_a_key_lets_go_only_of_what_it_holds_and_never_of_all_or_on_the_last_key(tmp_path):
+    sk = armed_skeleton()
+    poses = "{hang: {setup: rack, hold: {grip: bar}}, one: {setup: rack, hold: {grip_r: bar}}}"
+
+    def holds(keys):
+        return anchors.clip_holds(written(tmp_path, sk, poses, f"{{c: {{setup: rack, keys: {keys}}}}}"), "c")[1]
+
+    assert [h["time"] for h in holds("[[0, hang], [1, hang, {let_go: [grip_l]}], [2, one], [3, hang]]")] == [0, 1, 3]
+    with pytest.raises(ValueError, match="lets go of grip_l, which it does not hold"):
+        holds("[[0, one, {let_go: [grip_l]}], [1, hang]]")
+    with pytest.raises(ValueError, match="a later key has to follow"):
+        holds("[[0, hang], [1, hang, {let_go: [grip_l]}]]")
+    with pytest.raises(ValueError, match="lets go of all it holds"):
+        holds("[[0, hang, {let_go: [grip]}], [1, hang]]")
+    short = {"clips": {"c": {"keys": [[0, "hang", {"let_go": ["grip_l"]}], [1, "hang"]]}}}
+    public = pose.public_form(short)
+    assert public["clips"]["c"]["keys"][0] == {"time": 0, "pose": "hang", "letGo": ["grip_l"]}
+    assert pose.short_form(public) == short
+
+
+def test_pins_go_on_where_a_key_takes_its_poses_hold_and_end_where_a_key_writes_one(tmp_path):
+    sk = armed_skeleton()
+    poses = "{hang: {setup: rack, hold: {grip: bar}}, bent: {arm: {abduction: 40}}}"
+
+    def holds(keys):
+        return anchors.clip_holds(written(tmp_path, sk, poses, f"{{c: {{setup: rack, keys: {keys}}}}}"), "c")[1]
+
+    pinned = {"grip_r": {"kind": "pin"}, "grip_l": {"kind": "pin"}}
+    assert holds("[[0, hang, {hold: {grip: pin}}], [0.2, bent], [0.4, hang]]") == [{"time": 0.0, "hold": pinned}]
+    written_hold = holds("[[0, hang, {hold: {grip: pin}}], [0.2, bent], [0.4, hang, {hold: {grip: bar}}]]")
+    assert [h["time"] for h in written_hold] == [0.0, 0.4] and written_hold[1]["hold"]["grip_r"]["kind"] == "line"
 
 
 def test_holds_and_anchors_are_listed_in_the_form_the_metadata_schema_asks_for(tmp_path):
@@ -960,6 +1030,30 @@ def test_the_pike_push_up_passes_every_check_of_pipeline_motion_its_palms_kept_o
             assert turned_by(world[hand, :3, :3], first[hand, :3, :3]) < 1e-4, f
             # the legs do not reach: the root keeps the balls as near as the keys keep the distance between them
             assert np.linalg.norm(ball.at(sk, m.layers, world) - ball.at(sk, m.layers, first)) < 2e-3, f
+
+
+@pickled
+def test_a_foot_let_go_in_a_plank_steps_out_and_back_and_passes_every_check_of_pipeline_motion(armed, tmp_path):
+    from pipeline import bake
+
+    path = ROOT / "tests" / "data" / "plank_step_out.yaml"  # a fixture, not an example (DESIGN 33)
+    results = bake.run(path, tmp_path, log=lambda *_: None)
+    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
+    m, _ = armed
+    sk = m.skeleton
+    motion = pose.Motion(sk, [ROOT / "rig" / "motion", path], body=pose.Body(m), anchors=anchors.load(sk))
+    _, rotations, lift = motion.sample("plank_step_out")
+    q, root = anchors.place_clip(m, motion, "plank_step_out", rotations, lift)
+    world = [pose.world_matrices(sk, a, b) for a, b in zip(q, root)]
+    ball, *still = (
+        np.array([motion.anchors[name].at(sk, m.layers, w) for w in world])
+        for name in ("ball_r", "flat_palm_r", "flat_palm_l", "ball_l")
+    )
+    assert ball[18, 1] > 0.15 and abs(ball[54, 1]) < 1e-3  # up behind at 0.6 s, on the floor again at 1.8 s
+    assert np.linalg.norm(ball[54] - ball[0]) > 0.2 and np.linalg.norm(ball[-1] - ball[0]) < 1e-3  # a step out, back
+    assert all(np.abs(s - s[0]).max() < 1e-3 for s in still)  # the palms and the left ball stay where they are
+    steps = np.linalg.norm(np.diff(ball, axis=0), axis=1)
+    assert steps[[0, 53, 54, 72, 125]].max() < 2e-3  # no jump where the foot is let go or taken
 
 
 @pickled

@@ -1,0 +1,29 @@
+# A fixture, not an example (DESIGN 33): in a plank the right foot is let go, lifted behind, carried a step out to the
+# side, set down there and taken by the floor, then lifted and set back where it was. The flexion with a decimal is
+# fitted so that the ball comes down on the floor; the stance check judges the unheld foot as it comes down.
+poses:
+  plank_foot_up:                   # the right leg lifted behind, held on the palms and the left ball
+    base: plank
+    hold: {flat_palm: floor, ball_l: floor}
+    thigh_r: {flexion: -12}
+    foot_r: {dorsiflexion: 15}     # the ankles of the lifted poses bent so that the foot comes down without sliding
+  plank_foot_over:                 # the right foot a step out to the side, above the floor
+    base: plank_foot_up
+    thigh_r: {flexion: -10, abduction: 15}
+    foot_r: {dorsiflexion: 30}
+  plank_foot_out:                  # the right foot a step out to the side, its ball on the floor
+    base: plank
+    thigh_r: {flexion: 0.6, abduction: 15}
+clips:
+  plank_step_out:
+    loop: true
+    check_at: [0.6, 1.8, 3.6]
+    keys:
+      - [0.0, plank, {let_go: [ball_r]}]
+      - [0.6, plank_foot_up]
+      - [1.2, plank_foot_over]
+      - [1.8, plank_foot_out]
+      - [2.4, plank_foot_out, {let_go: [ball_r]}]
+      - [3.0, plank_foot_over]
+      - [3.6, plank_foot_up]
+      - [4.2, plank]

@@ -100,6 +100,12 @@ def cases(motion):
             # a leg that reaches and has to bend: the right foot turned off the floor (its name replaces the base's)
             "reached": {"base": "squat_bottom", "angles": {"foot_r": {"dorsiflexion": 20}}},
             "plank_bent": {"base": "plank", "angles": {"forearm": {"flexion": 20}}},
+            # the right foot lifted behind, held on the palms and the left ball alone
+            "plank_leg": {
+                "base": "plank",
+                "hold": {"flat_palm": {"prop": "floor"}, "ball_l": {"prop": "floor"}},
+                "angles": {"thigh_r": {"flexion": -15}},
+            },
             # an arm that reaches and has to bend: the right hand lower than the left on the bar
             "bar_reach": {
                 "base": "chin_up_hang",
@@ -137,6 +143,15 @@ def cases(motion):
                 {"time": 0.0, "pose": "plank", "hold": PINS},
                 {"time": 0.3, "pose": "plank_bent", "hold": PINS},
                 {"time": 0.5, "pose": "plank_bent", "hold": {"flat_palm": {"prop": "floor"}, "ball": {"pin": True}}},
+            ]
+        },
+        # the right ball let go after the first key and lifted; at the last the plank's hold takes it on the floor and
+        # keeps the pins of the others
+        "let_go": {
+            "keys": [
+                {"time": 0.0, "pose": "plank", "hold": PINS, "letGo": ["ball_r"]},
+                {"time": 0.3, "pose": "plank_leg"},
+                {"time": 0.6, "pose": "plank"},
             ]
         },
         # legs that reach, until a key's own `reach` ends it

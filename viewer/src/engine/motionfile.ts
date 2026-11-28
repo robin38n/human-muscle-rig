@@ -105,10 +105,10 @@ const pose = object({
   lift: number(0),
   hang: names,
 });
-const key = object({ time: number(0), pose: name, hold, reach: names, pass: flag, hop: number(0, false) }, [
-  "time",
-  "pose",
-]);
+const key = object(
+  { time: number(0), pose: name, hold, reach: names, pass: flag, hop: number(0, false), letGo: names },
+  ["time", "pose"],
+);
 const clip = object({ setup: name, loop: flag, checkAt: list(number(0), 1), keys: list(key, 2) }, ["keys"]);
 const vec3: Check = (v, at) => (list(number())(v, at), (v as number[]).length === 3 || fail(at, "needs 3 numbers"));
 const prop: Check = (v, at) => {

@@ -233,16 +233,33 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
       const spec = motion.clips![name];
       const timeline: { time: number; hold: Hold }[] = [];
       const reach: { time: number; reach: string[] }[] = [];
-      let last = "";
+      let held: Hold = {};
       let now: string[] = [];
       for (const key of spec.keys) {
         const pose = based(key.pose, written);
         const hold = key.hold ?? pose.hold;
-        if (hold && JSON.stringify(hold) !== last) timeline.push({ time: key.time, hold: holdOf(hold, spec.setup) });
-        last = hold ? JSON.stringify(hold) : last;
+        if (hold) {
+          let next = holdOf(hold, spec.setup);
+          // a key that takes its pose's hold keeps the pins of the hold before
+          if (!key.hold) {
+            const kept = ([a, t]: [string, HoldTarget]): [string, HoldTarget] => [
+              a,
+              t.kind !== "body" && held[a]?.kind === "pin" ? held[a] : t,
+            ];
+            next = Object.fromEntries(Object.entries(next).map(kept));
+          }
+          if (JSON.stringify(next) !== JSON.stringify(held)) timeline.push({ time: key.time, hold: next });
+          held = next;
+        }
         const legs = key.reach ?? pose.reach;
         if (legs) now = reachOf(legs);
         if (!reach.length || now.join() !== reach.at(-1)!.reach.join()) reach.push({ time: key.time, reach: now });
+        if (key.letGo) {
+          // let go from the key on
+          const names = key.letGo.flatMap((n) => (n in held ? [n] : [`${n}_r`, `${n}_l`]));
+          held = Object.fromEntries(Object.entries(held).filter(([a]) => !names.includes(a)));
+          timeline.push({ time: key.time, hold: held });
+        }
       }
       expect(rounded(timeline), name).toEqual(clip.holds ?? []);
       expect(reach.some((r) => r.reach.length) ? reach : [], name).toEqual(clip.reach ?? []);

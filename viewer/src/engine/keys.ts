@@ -275,19 +275,32 @@ export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
   const timeline: { time: number; hold: Hold }[] = [];
   const reach: { time: number; reach: string[] }[] = [];
   let now: string[] = [];
-  for (const key of clip.keys) {
+  let atKey: Hold | undefined; // the hold at the latest key, before what it lets go of
+  for (const [k, key] of clip.keys.entries()) {
     const pose = motion.poses![key.pose];
     if (pose.setup !== undefined && pose.setup !== clip.setup) {
       throw new Error(`${label}: pose ${key.pose} belongs to the setup '${pose.setup}'`);
     }
+    const where = `${label} at ${key.time} s`;
     const written = key.hold ?? pose.hold ?? undefined;
     if (written) {
-      const hold = holdOf(written, props, anchors);
+      let hold = holdOf(written, props, anchors);
+      const before = timeline.at(-1)?.hold;
+      // a key that takes its pose's hold keeps the pins of the hold before
+      if (!key.hold && before) {
+        const kept = ([a, t]: [string, HoldTarget]): [string, HoldTarget] => [
+          a,
+          t.kind !== "body" && before[a]?.kind === "pin" ? before[a] : t,
+        ];
+        hold = Object.fromEntries(Object.entries(hold).map(kept));
+      }
       if (!timeline.length || !same(hold, timeline.at(-1)!.hold)) timeline.push({ time: key.time, hold });
+      atKey = hold;
     }
     const legs = key.reach ?? pose.reach;
-    if (legs) now = reaching(rig, meta, legs, timeline.at(-1)?.hold, `${label} at ${key.time} s`);
+    if (legs) now = reaching(rig, meta, legs, atKey, where);
     if (!reach.length || !same(now, reach.at(-1)!.reach)) reach.push({ time: key.time, reach: now });
+    if (key.letGo) timeline.push(letGo(key, k === clip.keys.length - 1, timeline.at(-1)?.hold ?? {}, anchors, where));
   }
   if (timeline.length) {
     if (timeline[0].time !== 0) throw new Error(`${label}: a clip with holds needs one from its first key on`);
@@ -297,6 +310,19 @@ export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
   }
   const legs = reach.some((entry) => entry.reach.length) ? reach : [];
   return { times, rotations, lift, holds: timeline, reach: legs, places, fps };
+}
+
+/** The hold of a clip from `key` on: `held` without the anchors the key lets go of; `last`: whether it is the last key. */
+function letGo(key: KeySpec, last: boolean, held: Hold, anchors: Meta["anchors"], where: string) {
+  const names = key.letGo!.flatMap((n) => (n in anchors ? [n] : [`${n}_r`, `${n}_l`]));
+  const missing = names.find((a) => !(a in held));
+  if (missing) throw new Error(`${where}: lets go of ${missing}, which it does not hold`);
+  if (last) throw new Error(`${where}: lets go at the last key; a later key has to follow`);
+  const hold = Object.fromEntries(Object.entries(held).filter(([a]) => !names.includes(a)));
+  if (Object.values(hold).every((t) => t.kind === "body")) {
+    throw new Error(`${where}: lets go of all it holds; a clip with holds keeps one in every frame`);
+  }
+  return { time: key.time, hold };
 }
 
 /**

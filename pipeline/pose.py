@@ -188,8 +188,8 @@ def public_form(data):
     """A motion file in the public form (schema/motion.schema.json), from one in the short form of rig/motion/ or in
     the public form already, which stays as it is. The short form writes a pose's angles beside its keywords (a list
     on a chain among them), a key as [time, pose] or [time, pose, options], a target as a string (a prop's id, `floor`
-    or `pin`) and `check_at` for `checkAt`; `public`, the repo's mark for a pose that ships in the metadata, is left
-    out."""
+    or `pin`), `check_at` for `checkAt` and `let_go` for `letGo`; `public`, the repo's mark for a pose that ships in
+    the metadata, is left out."""
 
     def target(written):
         if isinstance(written, str):
@@ -220,6 +220,8 @@ def public_form(data):
             written = {"time": written[0], "pose": written[1], **options}
         if isinstance(written, dict) and "hold" in written:
             written = {**written, "hold": _hold(written["hold"], target)}
+        if isinstance(written, dict) and "let_go" in written:
+            written = {("letGo" if o == "let_go" else o): v for o, v in written.items()}
         return written
 
     def clip(name, spec):
@@ -253,7 +255,7 @@ def short_form(data):
 
     def key(written):
         if isinstance(written, dict):
-            options = {o: v for o, v in written.items() if o not in ("time", "pose")}
+            options = {("let_go" if o == "letGo" else o): v for o, v in written.items() if o not in ("time", "pose")}
             written = [written.get("time"), written.get("pose"), *([options] if options else [])]
         if isinstance(written, list) and len(written) == 3 and isinstance(written[2], dict) and "hold" in written[2]:
             written = [*written[:2], {**written[2], "hold": _hold(written[2]["hold"], target)}]

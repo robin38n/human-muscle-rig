@@ -395,6 +395,7 @@ struct KeySpec: Codable {
     var reach: [String]?
     var pass: Bool?
     var hop: Double?
+    var letGo: [String]?
 }
 
 struct SetupSpec: Codable {

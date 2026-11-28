@@ -277,28 +277,52 @@ def pose_hold(motion, name):
 def clip_holds(motion, name):
     """(setup name, [{"time": seconds, "hold": {...}}]) of a clip: every hold with the time of the key that begins it.
 
-    A key takes the hold written with it ([time, pose, {hold: ...}]), else its pose's, else the one before.
+    A key takes the hold written with it ([time, pose, {hold: ...}]), else its pose's, else the one before; where it
+    takes its pose's, the anchors that the hold before pins stay pinned. `let_go` (anchors named as in a hold) lets
+    go of anchors held at the key from the key's own frame on, the rest held on: a hold without them begins there,
+    after the key's own where the key begins one, so that two can share a time.
     A clip has holds from its first key on or none at all, and then no `hop` or `lift`.
     """
     spec = motion.clips[name]
     setup, props_ = _setup(motion, spec, f"clip {name}")
     timeline = []
-    for time, pose_name, *more in spec["keys"]:
-        key_pose = motion.poses[pose_name]
+    for k, (time, pose_name, *more) in enumerate(spec["keys"]):
+        key_pose, options = motion.poses[pose_name], (more[0] if more else {})
         if key_pose.get("setup") not in (None, setup):
             raise ValueError(f"clip {name}: pose {pose_name} belongs to the setup {key_pose['setup']!r}")
-        written = (more[0] if more else {}).get("hold", key_pose.get("hold"))
-        if written is None:
-            continue
-        hold = described(written, motion.anchors, props_, f"clip {name} at {time} s")
-        if not timeline or hold != timeline[-1]["hold"]:
-            timeline.append({"time": float(time), "hold": hold})
+        where = f"clip {name} at {time} s"
+        written = options.get("hold", key_pose.get("hold"))
+        if written is not None:
+            hold = described(written, motion.anchors, props_, where)
+            if "hold" not in options and timeline:
+                before = timeline[-1]["hold"]
+                pinned = {a for a, e in hold.items() if e["kind"] != BODY and before.get(a, {}).get("kind") == PIN}
+                hold = {a: before[a] if a in pinned else e for a, e in hold.items()}
+            if not timeline or hold != timeline[-1]["hold"]:
+                timeline.append({"time": float(time), "hold": hold})
+        if "let_go" in options:
+            timeline.append(_let_go(motion, spec["keys"], k, timeline, where))
     if timeline:
         if timeline[0]["time"] != spec["keys"][0][0]:
             raise ValueError(f"clip {name}: a clip with holds needs one from its first key on")
         if any((more and more[0].get("hop")) or motion.poses[key].get("lift") for _, key, *more in spec["keys"]):
             raise ValueError(f"clip {name}: `hop` and `lift` belong to the floor rule; with holds they mean nothing")
     return setup, timeline
+
+
+def _let_go(motion, keys, k, timeline, where):
+    """The entry of a clip's holds that begins at key `k`: the hold at the key without the anchors its `let_go` names.
+    The frame of the key is placed by it and judged by the hold before as well (`held_frames`)."""
+    names = [a for n in keys[k][2]["let_go"] for a in ([n] if n in motion.anchors else [f"{n}_r", f"{n}_l"])]
+    hold = timeline[-1]["hold"] if timeline else {}
+    if missing := [a for a in names if a not in hold]:
+        raise ValueError(f"{where}: lets go of {missing[0]}, which it does not hold")
+    if k == len(keys) - 1:
+        raise ValueError(f"{where}: lets go at the last key; a later key has to follow")
+    rest = {a: e for a, e in hold.items() if a not in names}
+    if all(e["kind"] == BODY for e in rest.values()):
+        raise ValueError(f"{where}: lets go of all it holds; a clip with holds keeps one in every frame")
+    return {"time": float(keys[k][0]), "hold": rest}
 
 
 def _below(skeleton, joint):

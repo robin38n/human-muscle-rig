@@ -80,11 +80,11 @@ export function passedKey(m: Making, k: number, pass: boolean): Making {
 }
 
 /**
- * Key `k` with another pose (`name`, made for the clip) and the hold and legs that reach of `key`; its time and
- * whether it passes stay.
+ * Key `k` with another pose (`name`, made for the clip) and the hold and legs that reach of `key`; its time, whether
+ * it passes, its hop and what it lets go of stay.
  */
 export function putBack(m: Making, k: number, name: string, spec: PoseSpec, key: KeySpec): Making {
-  const { time, pass, hop } = m.clip.keys[k];
+  const { time, pass, hop, letGo } = m.clip.keys[k];
   const { hold, reach } = key;
   const keys = [...m.clip.keys];
   keys[k] = {
@@ -94,6 +94,7 @@ export function putBack(m: Making, k: number, name: string, spec: PoseSpec, key:
     ...(reach && { reach }),
     ...(pass && { pass }),
     ...(hop && { hop }),
+    ...(letGo && { letGo }),
   };
   return withKeys({ ...m, poses: { ...m.poses, [name]: spec } }, keys);
 }

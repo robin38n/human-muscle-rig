@@ -251,13 +251,38 @@ describe.skipIf(!meta || !examples || !held || !floor)("motion files on the buil
     // the clip: played as playClip plays it, with its timelines
     const [sink] = file.clips;
     expect([sink.name, sink.duration, sink.loop, sink.frames.times.length]).toEqual(["sink", 1.6, true, 49]);
-    expect(sink.holds!.map((h) => h.time)).toEqual([0, 1, 1.6]); // the pins at 1 s, the pose's own hold after
+    expect(sink.holds!.map((h) => h.time)).toEqual([0, 1]); // the pins at 1 s, kept where the pose's own hold follows
     expect(sink.frames.reach).toEqual([{ time: 0, reach: ["thigh_r", "thigh_l"] }]);
   });
 
   it("names what it cannot show, and the place", () => {
     const fails = (file: object, message: RegExp) => expect(() => opened(file)).toThrow(message);
     fails({ poses: { a: { base: "nowhere" } } }, /pose a: base 'nowhere' does not exist/);
+    const letting = (letGo: string[]) => ({
+      poses: { a: { base: "squat_stand" } },
+      clips: {
+        c: {
+          keys: [
+            { time: 0, pose: "a", letGo },
+            { time: 1, pose: "a" },
+          ],
+        },
+      },
+    });
+    fails(letting(["flat_palm"]), /clip c at 0 s: lets go of flat_palm_r, which it does not hold/);
+    fails(letting(["heel", "ball"]), /clip c at 0 s: lets go of all it holds/);
+    const late = {
+      ...letting([]),
+      clips: {
+        c: {
+          keys: [
+            { time: 0, pose: "a" },
+            { time: 1, pose: "a", letGo: ["heel_r"] },
+          ],
+        },
+      },
+    };
+    fails(late, /clip c at 1 s: lets go at the last key; a later key has to follow/);
     fails({ poses: { a: { setup: "gym" } } }, /pose a: no setup 'gym'/);
     fails({ poses: { a: { angles: { knee: { flexion: 1 } } } } }, /pose a: no joint or chain called 'knee'/);
     fails(
