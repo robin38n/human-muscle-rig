@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Fixed: the links of the release copy of the notice (2026-11-28)
+- `human-muscle-rig.NOTICE.md` in the release links to `LICENSE`, `LICENSES/CC-BY-4.0.txt` and `docs/sources.md` by their address on GitHub, where before the relative links led nowhere outside the repository. `NOTICE.md` in the repository is unchanged.
+
 ### Changed: the viewer's tools in a rail beside the figure, full screen, the credit at the panel's foot (2026-11-27)
 - The tools over the figure left the top edge for a narrow rail at the stage's left: one button per group (view mode, model, layers, scene, View, Reset view, In use, Stretched), each showing its state, its name beside it when pointed at or focused, and a small panel beside the rail for the groups with choices. Tab reaches it as one stop; Up and Down move along it.
 - The rail folds into one button and unfolds again; the viewer remembers which.

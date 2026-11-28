@@ -2,6 +2,7 @@
 
 import copy
 import hashlib
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -26,6 +27,7 @@ from . import (
 )
 from .paths import DIST, NAME, RIG, ROOT
 
+REPOSITORY = "https://github.com/robin38n/human-muscle-rig/blob/main"  # where the release copy of NOTICE.md links
 COPYRIGHT = "© 2026 Robin Neubauer"
 ATTRIBUTION = (
     "human-muscle-rig © 2026 Robin Neubauer, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). "
@@ -165,6 +167,11 @@ def listed_patches(found):
     return [by_cell[cell] for cell in order if cell in by_cell]
 
 
+def release_notice(text):
+    """NOTICE.md for the release: each relative link points into the repository on GitHub (the copy lies outside it)."""
+    return re.sub(r"\]\((?![a-z]+:|#)([^)\s]+)\)", lambda link: f"]({REPOSITORY}/{link[1]})", text)
+
+
 def run(log=print):
     release = models(log)
     m, light, clips = release.rigged, release.lite, release.clips
@@ -189,7 +196,7 @@ def run(log=print):
     pose.load(RIG / "motion", strict=True)  # the repo's own motion files are in the public format too
     examples.write(DIST / meta["files"]["motion"], motion)
     ports.write(DIST / meta["files"]["ports"], m, motion)
-    shutil.copy(ROOT / "NOTICE.md", DIST / meta["files"]["notice"])
+    (DIST / meta["files"]["notice"]).write_text(release_notice((ROOT / "NOTICE.md").read_text(encoding="utf-8")))
     names = sorted(str(p.relative_to(DIST)) for p in DIST.rglob("*") if p.is_file() and p.name != f"{NAME}.SHA256SUMS")
     sums = [f"{hashlib.sha256((DIST / n).read_bytes()).hexdigest()}  {n}" for n in names]
     (DIST / f"{NAME}.SHA256SUMS").write_text("\n".join(sums) + "\n")
