@@ -16,7 +16,7 @@ A rigged muscle figure built by script from BodyParts3D 4.0, exported as GLB, US
 
 - Iterate with `uv run python -m pipeline all`: it reuses unchanged stages and skips Blender.
 - Before calling a change done: `uv run python -m pipeline all --blender`, then `uv run pytest` (tests read `build/` and `dist/`), `uv run ruff check . && uv run ruff format --check .`, and `pnpm check && pnpm test`.
-- Never relax a check limit or a test to pass; fix the cause or report it.
+- Never relax a check limit or a test to pass; fix the cause or report it. A limit moves only when it fails what looks right: on a measurement and renders looked at, recorded in DESIGN.
 - Pipeline runs take turns through a lock in `.cache/`; a waiting run should be left to wait. GPU rendering was measured and rejected.
 - Interface-only viewer changes must leave the verification shots pixel-identical.
 
