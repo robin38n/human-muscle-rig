@@ -136,13 +136,20 @@ def cases(motion):
                 {"time": 0.6, "pose": "based", "hop": 0.1},
             ]
         },
-        # pinned from the first frame, where the floor rule sets the figure down: the bent elbows turn it about its
-        # root; then the palms held on the floor, the balls keeping their pins
+        # pinned from the first frame, where the plank's own hold sets the figure down: the bent elbows turn it about
+        # its root; then the palms held on the floor, the balls keeping their pins
         "pinned": {
             "keys": [
                 {"time": 0.0, "pose": "plank", "hold": PINS},
                 {"time": 0.3, "pose": "plank_bent", "hold": PINS},
                 {"time": 0.5, "pose": "plank_bent", "hold": {"flat_palm": {"prop": "floor"}, "ball": {"pin": True}}},
+            ]
+        },
+        # pinned from the first frame where the floor rule sets it down: its pose has no hold of its own
+        "pinned_on_the_floor_rule": {
+            "keys": [
+                {"time": 0.0, "pose": "shoulder_low", "hold": {"ball": {"pin": True}}},
+                {"time": 0.2, "pose": "shoulder_high"},
             ]
         },
         # the right ball let go after the first key and lifted; at the last the plank's hold takes it on the floor and
@@ -152,6 +159,28 @@ def cases(motion):
                 {"time": 0.0, "pose": "plank", "hold": PINS, "letGo": ["ball_r"]},
                 {"time": 0.3, "pose": "plank_leg"},
                 {"time": 0.6, "pose": "plank"},
+            ]
+        },
+        # the bent right arm, which reaches, let go: it keeps its bend in that frame and eases it out by the next key, and
+        # the root eases out the shift the palm gave it; the last key takes the palm again where it comes down
+        "let_go_reaching": {
+            "keys": [
+                {"time": 0.0, "pose": "pike_bent"},
+                {"time": 0.2, "pose": "pike_bent", "letGo": ["flat_palm_r"]},
+                {
+                    "time": 0.4,
+                    "pose": "pike_bent",
+                    "hold": {"flat_palm_l": {"prop": "floor"}, "ball": {"prop": "floor"}},
+                    "reach": ["upper_arm_l"],
+                },
+                {"time": 0.6, "pose": "pike"},
+            ]
+        },
+        # all let go: the figure flies from the first frame and lands where the squat's hold takes the feet again
+        "flight": {
+            "keys": [
+                {"time": 0.0, "pose": "squat_stand", "letGo": ["heel", "ball"]},
+                {"time": 0.3, "pose": "squat_stand"},
             ]
         },
         # legs that reach, until a key's own `reach` ends it

@@ -554,9 +554,9 @@ def test_a_key_lets_go_of_anchors_from_the_frame_after_it_and_a_later_key_takes_
     )  # judged by the hold of each frame
 
 
-def test_a_key_lets_go_only_of_what_it_holds_and_never_of_all_or_on_the_last_key(tmp_path):
+def test_a_key_lets_go_only_of_what_it_holds_and_not_at_the_last_key_and_a_clip_that_lets_go_of_all_lands(tmp_path):
     sk = armed_skeleton()
-    poses = "{hang: {setup: rack, hold: {grip: bar}}, one: {setup: rack, hold: {grip_r: bar}}}"
+    poses = "{hang: {setup: rack, hold: {grip: bar}}, one: {setup: rack, hold: {grip_r: bar}}, free: {}}"
 
     def holds(keys):
         return anchors.clip_holds(written(tmp_path, sk, poses, f"{{c: {{setup: rack, keys: {keys}}}}}"), "c")[1]
@@ -566,8 +566,13 @@ def test_a_key_lets_go_only_of_what_it_holds_and_never_of_all_or_on_the_last_key
         holds("[[0, one, {let_go: [grip_l]}], [1, hang]]")
     with pytest.raises(ValueError, match="a later key has to follow"):
         holds("[[0, hang], [1, hang, {let_go: [grip_l]}]]")
-    with pytest.raises(ValueError, match="lets go of all it holds"):
-        holds("[[0, hang, {let_go: [grip]}], [1, hang]]")
+    flight = holds("[[0, hang, {let_go: [grip]}], [0.5, free], [1, hang, {hold: {grip: pin}}]]")
+    assert [h["time"] for h in flight] == [0, 0, 1, 1] and flight[1]["hold"] == {}  # flies from the first key's frame
+    assert flight[2]["hold"] == flight[0]["hold"]  # and lands as a clip begins: the pose's hold places the pins
+    with pytest.raises(ValueError, match="flies to its end"):
+        holds("[[0, hang, {let_go: [grip]}], [1, free]]")
+    with pytest.raises(ValueError, match="comes down on pins alone"):
+        holds("[[0, hang, {let_go: [grip]}], [1, free, {hold: {grip: pin}}]]")
     short = {"clips": {"c": {"keys": [[0, "hang", {"let_go": ["grip_l"]}], [1, "hang"]]}}}
     public = pose.public_form(short)
     assert public["clips"]["c"]["keys"][0] == {"time": 0, "pose": "hang", "letGo": ["grip_l"]}
@@ -582,9 +587,11 @@ def test_pins_go_on_where_a_key_takes_its_poses_hold_and_end_where_a_key_writes_
         return anchors.clip_holds(written(tmp_path, sk, poses, f"{{c: {{setup: rack, keys: {keys}}}}}"), "c")[1]
 
     pinned = {"grip_r": {"kind": "pin"}, "grip_l": {"kind": "pin"}}
-    assert holds("[[0, hang, {hold: {grip: pin}}], [0.2, bent], [0.4, hang]]") == [{"time": 0.0, "hold": pinned}]
+    kept = holds("[[0, hang, {hold: {grip: pin}}], [0.2, bent], [0.4, hang]]")
+    assert kept[1:] == [{"time": 0.0, "hold": pinned}]  # after the first key's pose's hold, which places the frame
+    assert kept[0]["time"] == 0.0 and kept[0]["hold"]["grip_r"]["kind"] == "line"
     written_hold = holds("[[0, hang, {hold: {grip: pin}}], [0.2, bent], [0.4, hang, {hold: {grip: bar}}]]")
-    assert [h["time"] for h in written_hold] == [0.0, 0.4] and written_hold[1]["hold"]["grip_r"]["kind"] == "line"
+    assert [h["time"] for h in written_hold] == [0.0, 0.0, 0.4] and written_hold[2]["hold"]["grip_r"]["kind"] == "line"
 
 
 def test_holds_and_anchors_are_listed_in_the_form_the_metadata_schema_asks_for(tmp_path):
@@ -1054,6 +1061,116 @@ def test_a_foot_let_go_in_a_plank_steps_out_and_back_and_passes_every_check_of_p
     assert all(np.abs(s - s[0]).max() < 1e-3 for s in still)  # the palms and the left ball stay where they are
     steps = np.linalg.norm(np.diff(ball, axis=0), axis=1)
     assert steps[[0, 53, 54, 72, 125]].max() < 2e-3  # no jump where the foot is let go or taken
+
+
+def _degrees(a, b):
+    """Degrees between quaternions, joint by joint."""
+    return np.degrees(2 * np.arccos(np.clip(np.abs(np.sum(a * b, axis=-1)), 0, 1)))
+
+
+def _fixture(m, path, clip):
+    sk = m.skeleton
+    motion = pose.Motion(sk, [ROOT / "rig" / "motion", path], body=pose.Body(m), anchors=anchors.load(sk))
+    _, rotations, lift = motion.sample(clip)
+    return motion, rotations, *anchors.place_clip(m, motion, clip, rotations, lift)
+
+
+@pickled
+def test_a_clip_pinned_from_its_first_key_starts_where_its_poses_hold_puts_it_and_passes_every_check(armed, tmp_path):
+    from pipeline import bake
+
+    path = ROOT / "tests" / "data" / "push_up_pinned.yaml"  # a fixture, not an example (DESIGN 37)
+    results = bake.run(path, tmp_path, log=lambda *_: None)
+    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
+    m, _ = armed
+    motion, _, q, root = _fixture(m, path, "push_up_pinned")
+    _, holds = anchors.clip_holds(motion, "push_up_pinned")
+    assert [h["time"] for h in holds] == [0.0, 0.0] and holds[0]["hold"] == anchors.pose_hold(motion, "plank")[1]
+    assert {e["kind"] for e in holds[1]["hold"].values()} == {PIN}
+    alone, at = anchors.place_pose(m, motion, "plank")  # the first frame is the plank as it is shown by itself
+    assert np.abs(root[0] - at).max() < 1e-5 and _degrees(q[0], alone).max() < 1e-3
+    # before, the floor rule set it down on its lowest point: 822 mm off balance in the first frame
+    assert "least 223" in next(r["detail"] for r in results if r["name"] == "balance")
+
+
+@pickled
+def test_an_arm_let_go_reaches_in_that_frame_and_lets_its_bend_go_by_the_next_key(armed, tmp_path):
+    from pipeline import bake
+
+    path = ROOT / "tests" / "data" / "pike_hand_lift.yaml"  # a fixture, not an example (DESIGN 37)
+    results = bake.run(path, tmp_path, log=lambda *_: None)
+    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
+    m, _ = armed
+    sk = m.skeleton
+    motion, rotations, q, root = _fixture(m, path, "pike_hand_lift")
+    arm = [sk.index(j) for j in ("upper_arm_r", "forearm_r", "hand_r")]
+    bent = _degrees(q[:, arm], rotations[:, arm])  # each joint off the frame's own rotation
+    turn = _degrees(q[1:, arm], q[:-1, arm]) - _degrees(rotations[1:, arm], rotations[:-1, arm])
+    assert bent[24].max() > 3  # let go at 0.8 s (frame 24) with the hand bent 3.7 degrees
+    assert turn.max() < 0.5  # which it dropped in that frame before
+    assert bent[42].max() < 1e-6  # and let go of by the next key, at 1.4 s
+    _, holds = anchors.clip_holds(motion, "pike_hand_lift")
+    held = anchors.held_frames(sk, m.layers, q, root, holds, motion.anchors)
+    palm = [(a, t) for a, t, _ in held[24] if a.name == "flat_palm_r"]  # judged by the hold before in that frame
+    world = pose.world_matrices(sk, q[24], root[24])
+    assert palm and all(t.miss(a.at(sk, m.layers, world, t)) < 1e-4 for a, t in palm)
+
+
+BENT_ELBOWS = """
+poses:
+  pike_bent_elbows:                 # the frame's own arms put the palms 48 mm closer together than their pins
+    base: pike_folded
+    forearm: {flexion: 20}
+  pike_bent_elbows_hand_up:
+    base: pike_folded_hand_up
+    forearm_l: {flexion: 20}
+    forearm_r: {flexion: 40}
+clips:
+  bent_hand_lift:
+    keys:
+      - [0.0, pike_wide]
+      - [0.8, pike_bent_elbows, {let_go: [flat_palm_r]}]
+      - [1.4, pike_bent_elbows_hand_up]
+"""
+
+
+@pickled
+def test_the_root_eases_out_the_shift_an_anchor_let_go_gave_it(armed, tmp_path):
+    m, _ = armed
+    sk = m.skeleton
+    own = tmp_path / "bent.yaml"
+    own.write_text(BENT_ELBOWS)
+    paths = [ROOT / "rig" / "motion", ROOT / "tests" / "data" / "pike_hand_lift.yaml", own]
+    motion = pose.Motion(sk, paths, body=pose.Body(m), anchors=anchors.load(sk))
+    _, rotations, lift = motion.sample("bent_hand_lift")
+    _, root = anchors.place_clip(m, motion, "bent_hand_lift", rotations, lift)
+    # with both palms the root's side lies between where each palm alone would put it; the left alone puts it 48 mm
+    # over, which the root reaches by the next key instead of in the frame the right is let go
+    step = np.linalg.norm(np.diff(root, axis=0), axis=1)
+    assert abs(root[42, 0] - root[24, 0]) > 0.04 and step[23] < 0.002 and step.max() < 0.005
+
+
+@pickled
+def test_a_hop_flies_on_a_throw_under_gravity_and_lands_where_it_left_passing_every_check(armed, tmp_path):
+    from pipeline import bake, balance
+
+    path = ROOT / "tests" / "data" / "hop.yaml"  # a fixture, not an example (DESIGN 37)
+    results = bake.run(path, tmp_path, log=lambda *_: None)
+    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
+    assert "8 in flight" in next(r["detail"] for r in results if r["name"] == "balance")
+    m, _ = armed
+    sk = m.skeleton
+    motion, _, q, root = _fixture(m, path, "hop")
+    _, holds = anchors.clip_holds(motion, "hop")
+    assert [h["time"] for h in holds] == [0.0, 0.8, 1.1] and holds[1]["hold"] == {}
+    up, down = 24, 33  # the last frame on the floor and the first again, at 0.8 and 1.1 s
+    assert anchors.flying(holds, len(q)) == [up < f < down for f in range(len(q))]
+    mass = balance.Mass(sk)
+    centre = np.array([mass.centre(pose.world_matrices(sk, a, b)) for a, b in zip(q, root)])
+    pulled = np.diff(centre[up : down + 1], 2, axis=0) * pose.FPS**2
+    assert np.abs(pulled - anchors.GRAVITY).max() < 1e-6  # in the air gravity alone moves the centre of mass
+    assert np.abs(root[down] - root[up]).max() < 1e-4  # it comes down where it left
+    assert 0.105 < centre[up:down, 1].max() - centre[up, 1] < 0.115  # g (0.3 s)^2 / 8 = 110 mm up
 
 
 @pickled

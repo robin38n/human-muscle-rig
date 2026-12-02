@@ -103,6 +103,52 @@ export type Leg = LegLimb | ArmLimb;
 /** A clip's legs and arms that reach, by their thigh and upper arm joints, each from `time` (seconds) until the next. */
 export type Reach = { time: number; reach: string[] }[];
 
+/** A limb let go in frame `start`: until `end` (the next key's time) it keeps a share of the turn on its joints. */
+type Fade = { leg: Leg; start: number; end: number; turns: Map<number, THREE.Quaternion> };
+
+const GRAVITY = new THREE.Vector3(0, -9.81, 0); // metres per second squared: what carries a body that nothing holds
+
+/** The time of the first key after frame `f`, or of the frame itself where none follows. */
+const nextKey = (keys: number[], f: number, fps: number) => keys.find((t) => Math.round(t * fps) > f) ?? f / fps;
+
+/** What frame `f` keeps of something let go in frame `start`: 1 - u, the keys' ease u of the share of time to `end`. */
+function keep(f: number, start: number, end: number, fps: number): number {
+  const span = end - start / fps;
+  const s = span > 0 ? Math.min(1, (f - start) / fps / span) : 1;
+  return 1 - s * s * (3 - 2 * s);
+}
+
+/** Whether the targets `now` only let go of some of `before`: every anchor they hold was held there the same. */
+function released(before: Held[], now: Held[]): boolean {
+  const same = (a: Target, b: Target) =>
+    a === b ||
+    (a.kind === b.kind &&
+      a.point.equals(b.point) &&
+      (a.direction && b.direction ? a.direction.equals(b.direction) : a.direction === b.direction));
+  return (
+    now.length < before.length &&
+    now.every(({ anchor, target }) => {
+      const was = before.find((h) => h.anchor === anchor);
+      return was !== undefined && same(was.target, target);
+    })
+  );
+}
+
+/** Projector onto the directions of the root's translation that `held` fixes, weighed as `placement` weighs them. */
+function fixedBy(held: Held[], soft: Set<string>): M3 {
+  let weights = held.map(({ anchor }) => (soft.has(anchor.name) ? SOFT : 1));
+  if (Math.min(...weights) === SOFT && Math.max(...weights) === SOFT) weights = held.map(() => 1);
+  const A = held.reduce(
+    (s, { target }, k) =>
+      add(
+        s,
+        target.fixes.map((v) => weights[k] * weights[k] * v),
+      ),
+    ZERO,
+  );
+  return mul(pinvSym(A), A);
+}
+
 export const REACH_STEPS = 30; // steps of a limb's solve at most
 const REACH_STILL = 1e-10; // radians: a smaller step ends it
 const REACH_LONGEST = 0.2; // radians: a step that turns an angle further is shortened to this
@@ -398,14 +444,22 @@ export class Holds {
 
   /**
    * Every frame of a clip, placed by its holds (`holds` of a clip in the metadata, in order of time), each
-   * from the frame nearest its time until the next begins. A pin keeps its anchor where it was in that first
-   * frame: where the hold before had put it or, in the first hold, where the other targets put it. In
-   * directions the holds leave free, each frame keeps the turn and translation of the frame before. The legs and arms
-   * of `reach` are bent to their held feet and hands in every frame, a sole held on points keeping its turn of the hold's
-   * first frame, a hand what `legs` says; heel and ball of a leg and the anchor of an arm, held on a plane or a line, are
-   * pinned on it where they are in that frame, so that they do not slide and the root follows them. Without holds
-   * every frame rests on the floor by itself, `lift[f]` metres above it. Throws, naming the frame, where a limb cannot
-   * reach.
+   * from the frame nearest its time until the next begins; holds that begin in the same frame begin there in turn. A
+   * pin keeps its anchor where it was in that first frame: where the hold before had put it or, in the first hold,
+   * where the other targets put it. In directions the holds leave free, each frame keeps the turn and translation of
+   * the frame before. The legs and arms of `reach` are bent to their held feet and hands in every frame, a sole held
+   * on points keeping its turn of the hold's first frame, a hand what `legs` says; heel and ball of a leg and the
+   * anchor of an arm, held on a plane or a line, are pinned on it where they are in that frame, so that they do not
+   * slide and the root follows them. Without holds every frame rests on the floor by itself, `lift[f]` metres above
+   * it. Throws, naming the frame, where a limb cannot reach.
+   *
+   * `keys`: the times of the clip's keys. A limb that still reaches but whose hand or foot a hold lets go of reaches
+   * in that frame as in the hold before; after it, it keeps the turn it had there on top of the frame's own, let go by
+   * the ease of the keys up to the next key. A hold that holds nothing lets go of everything: its frame is the last on
+   * the ground, placed by the hold before, and the next hold begins as the first of a clip, near where the figure
+   * took off; in the frames between, the centre of mass (the metadata's `masses`) flies from where it took off to
+   * where it lands in the time between under gravity alone, and the turn on the root goes from the one to the other at
+   * a steady rate (`roots` in pipeline/anchors.py).
    */
   clip(
     frames: THREE.Quaternion[][],
@@ -413,8 +467,9 @@ export class Holds {
     lift: number[],
     fps = 30,
     reach: Reach = [],
+    keys: number[] = [],
   ): Placement[] {
-    return [...this.clipFrames(frames, holds, lift, fps, reach)];
+    return [...this.clipFrames(frames, holds, lift, fps, reach, keys)];
   }
 
   /** `clip` a frame at a time, for a caller that shares the work out (the viewer, between the page's frames). */
@@ -424,6 +479,7 @@ export class Holds {
     lift: number[],
     fps = 30,
     reach: Reach = [],
+    keys: number[] = [],
   ): Generator<Placement, void, undefined> {
     if (!holds.length) {
       for (const [f, q] of frames.entries()) yield this.placement(q, [], { lift: lift[f] });
@@ -431,33 +487,66 @@ export class Holds {
     }
     const times = [...new Set([...holds, ...reach].map((h) => h.time))].sort((a, b) => a - b);
     const latest = <T extends { time: number }>(list: T[], time: number) => list.filter((h) => h.time <= time).at(-1);
-    const begins = new Map(
-      times.map((time) => [
-        Math.round(time * fps),
-        { hold: this.targets(latest(holds, time)!.hold), reach: latest(reach, time)?.reach ?? [] },
-      ]),
-    );
+    // holds that begin in the same frame begin there in turn
+    const begins = new Map<number, { hold: Targets; reach: string[] }[]>();
+    for (const time of times) {
+      const now = latest(reach, time)?.reach ?? [];
+      const at = holds.filter((h) => h.time === time);
+      for (const { hold } of at.length ? at : [latest(holds, time)!]) {
+        const f = Math.round(time * fps);
+        begins.set(f, [...(begins.get(f) ?? []), { hold: this.targets(hold), reach: now }]);
+      }
+    }
+    const rig = this.#rig;
+    let started = false;
     let fixed: Held[] = [];
     let pins = new Map<Anchor, Target>();
     let near: Vec3 = [0, 0, 0];
     let turn = new THREE.Quaternion();
     let legs: Leg[] = [];
     let soft = new Set<string>();
+    let fading: Fade[] = [];
+    let shifts: { start: number; end: number; shift: THREE.Vector3 }[] = [];
+    let takeoff: { frame: number; turn: THREE.Quaternion; out: Placement } | null = null;
+    let air: THREE.Quaternion[][] = []; // the rotations of the frames in the air, placed once the landing is
     for (const [f, q] of frames.entries()) {
       let out: Placement;
       try {
-        const begin = begins.get(f);
-        if (begin) {
+        if (takeoff && !begins.has(f)) {
+          air.push(
+            this.#fade(
+              q.map((r) => r.clone()),
+              f,
+              fps,
+              fading,
+            ),
+          );
+          continue;
+        }
+        // the landing begins as a clip's first hold, where the figure took off
+        if (takeoff) [near, turn, pins, started] = [takeoff.out.root, takeoff.turn, new Map(), false];
+        const reached = new Map(legs.map((leg) => [leg.joints[0], leg])); // the limbs that reach in this frame
+        const [start, startSoft] = [fixed, soft];
+        let now: string[] | null = null;
+        let flies = false;
+        for (const begin of begins.get(f) ?? []) {
           const { hold } = begin;
-          const before = f ? fixed : hold.filter((h): h is Held => h.target !== "pin");
-          if (!f) soft = this.#heldBy(begin.reach, hold);
+          if (!hold.length) {
+            flies = true;
+            continue;
+          }
+          now = begin.reach;
+          const first = !started;
+          started = true;
+          const before = first ? hold.filter((h): h is Held => h.target !== "pin") : fixed;
+          if (first) soft = this.#heldBy(begin.reach, hold);
           let { turn: was, root } = this.placement(q, before, { lift: lift[f], near, turn, soft });
           let posed = turned(q, was);
           // the first hold: feet and hands come down as the limbs that reach put them on its targets
-          if (!f) legs = this.legs(begin.reach, before, this.#rig.world(posed, root), hold);
+          if (first) legs = this.legs(begin.reach, before, rig.world(posed, root), hold);
           // the limbs reach as in the hold before, so that feet and hands are where the pins take them
           if (legs.length) ({ turn: was, root, rotations: posed } = this.#settled(q, was, root, before, legs));
-          const world = this.#rig.world(posed, root);
+          const world = rig.world(posed, root);
           // heel and ball of a leg and the anchor of an arm that reaches are pinned where they are, on a plane or a
           // line too: they do not slide
           const own = this.#heldBy(begin.reach, hold);
@@ -471,16 +560,111 @@ export class Holds {
           fixed = hold.map(({ anchor, target }) => ({ anchor, target: pins.get(anchor) ?? (target as Target) }));
           legs = this.legs(begin.reach, fixed, world, hold);
           soft = new Set(legs.flatMap((leg) => leg.held.map(({ anchor }) => anchor.name)));
+          for (const leg of legs) reached.set(leg.joints[0], leg);
         }
+        // limbs that still reach but whose hands or feet are let go reach as in the hold before, in this frame
+        const reaching = new Set(legs.map((leg) => leg.joints[0]));
+        const gone = [...reached.values()].filter(
+          (leg) => now?.includes(rig.joints[leg.joints[0]].name) && !reaching.has(leg.joints[0]),
+        );
         const placed: Placement = this.placement(q, fixed, { lift: lift[f], near, turn, soft });
-        if (legs.length) Object.assign(placed, this.#settled(q, placed.turn, placed.root, fixed, legs));
+        // where the anchors let go had put the root, eased out by the next key
+        if (!flies && !takeoff && released(start, fixed)) {
+          const kept = this.placement(q, start, { lift: lift[f], near, turn, soft: startSoft });
+          const shift = new THREE.Vector3(...kept.root).sub(new THREE.Vector3(...placed.root));
+          shifts.push({ start: f, end: nextKey(keys, f, fps), shift: apply(fixedBy(fixed, soft), shift) });
+        }
+        const root = new THREE.Vector3(...placed.root);
+        for (const { start, end, shift } of shifts) root.addScaledVector(shift, keep(f, start, end, fps));
+        placed.root = root.toArray() as Vec3;
+        shifts = shifts.filter(({ end }) => f / fps < end);
+        if (legs.length || gone.length) {
+          Object.assign(placed, this.#settled(q, placed.turn, placed.root, fixed, [...legs, ...gone]));
+        }
         [near, turn] = [placed.root, placed.turn];
-        out = { turn: placed.turn, root: placed.root, ...(placed.rotations && { rotations: placed.rotations }) };
+        const ending = [...gone, ...(flies ? legs : [])];
+        const firsts = new Set([...reaching, ...ending.map((leg) => leg.joints[0])]);
+        fading = fading.filter(({ leg }) => !firsts.has(leg.joints[0]));
+        for (const leg of ending) {
+          const end = nextKey(keys, f, fps);
+          const turns = new Map(
+            leg.joints.map((j) => [j, placed.rotations![j].clone().multiply(q[j].clone().invert())]),
+          );
+          fading.push({ leg, start: f, end, turns });
+        }
+        const rotations = fading.some(({ start }) => start < f)
+          ? this.#fade(placed.rotations ?? turned(q, placed.turn).map((r) => r.clone()), f, fps, fading)
+          : (this.#fade([], f, fps, fading), placed.rotations);
+        out = { turn: placed.turn, root: placed.root, ...(rotations && { rotations }) };
+        if (takeoff) {
+          yield* this.#flight(frames, air, takeoff, f, out, fps);
+          [takeoff, air] = [null, []];
+        }
+        if (flies) [takeoff, legs, soft, shifts] = [{ frame: f, turn: placed.turn, out }, [], new Set(), []];
       } catch (problem) {
         throw new Error(`at ${(f / fps).toFixed(2)} s (frame ${f}): ${(problem as Error).message}`);
       }
       yield out;
     }
+  }
+
+  // `rotations` (frame `f`, changed) with each limb of `fading` let go before it turned on top of its own rotations by
+  // its turn, eased out as the keys ease; the in-between joints take their shares. Fades that have ended are dropped.
+  #fade(rotations: THREE.Quaternion[], f: number, fps: number, fading: Fade[]): THREE.Quaternion[] {
+    for (const { start, end, turns } of fading) {
+      if (start >= f) continue;
+      const share = keep(f, start, end, fps);
+      for (const [j, d] of turns) {
+        rotations[j] = new THREE.Quaternion().slerpQuaternions(IDENTITY, d, share).multiply(rotations[j]);
+        for (const joint of this.#rig.joints) {
+          if (joint.ease?.of === j) rotations[joint.index].slerpQuaternions(IDENTITY, rotations[j], joint.ease.share);
+        }
+      }
+    }
+    fading.splice(0, fading.length, ...fading.filter(({ end }) => f / fps < end));
+    return rotations;
+  }
+
+  // The frames in the air between the takeoff and the landing frame (`landing`, placed as `out`): the centre of mass
+  // on the throw from where it was at the takeoff to where it is at the landing in the time between under gravity
+  // alone, and the turn on the root going from the one to the other at a steady rate.
+  *#flight(
+    frames: THREE.Quaternion[][],
+    air: THREE.Quaternion[][],
+    takeoff: { frame: number; turn: THREE.Quaternion; out: Placement },
+    landing: number,
+    out: Placement,
+    fps: number,
+  ): Generator<Placement, void, undefined> {
+    if (!this.#masses.length) throw new Error("a clip that flies needs the metadata's masses");
+    const rig = this.#rig;
+    const start = takeoff.frame;
+    const posed = (f: number, p: Placement) => p.rotations ?? turned(frames[f], p.turn);
+    const a = this.#centre(rig.world(posed(start, takeoff.out), takeoff.out.root));
+    const b = this.#centre(rig.world(posed(landing, out), out.root));
+    const span = (landing - start) / fps;
+    for (const [k, own] of air.entries()) {
+      const t = (k + 1) / fps;
+      const turn = new THREE.Quaternion().slerpQuaternions(takeoff.turn, out.turn, t / span);
+      const rotations = turned(own, turn);
+      const centre = a
+        .clone()
+        .addScaledVector(b.clone().sub(a), t / span)
+        .addScaledVector(GRAVITY, 0.5 * t * (t - span));
+      const root = centre.sub(this.#centre(rig.world(rotations, [0, 0, 0])));
+      yield { turn, root: root.toArray() as Vec3, rotations };
+    }
+  }
+
+  // The centre of mass of a posed figure: the metadata's `masses`, each segment's centre carried by its joint.
+  #centre(world: World): THREE.Vector3 {
+    const c = new THREE.Vector3();
+    let total = 0;
+    for (const { joint, share, offset } of this.#masses) {
+      c.addScaledVector(offset.clone().applyQuaternion(world.rotation[joint]).add(world.position[joint]), share);
+      total += share;
+    }
+    return c.divideScalar(total);
   }
 
   /**

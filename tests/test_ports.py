@@ -60,6 +60,14 @@ def turned(q):
     return abs(q[3]) < 1 - 1e-9
 
 
+PIN_KIND = "pin"
+
+
+def kinds(entry):
+    """The kinds of the targets of a clip's hold."""
+    return {t["kind"] for t in entry["hold"].values()}
+
+
 @built
 def test_the_cases_use_every_rule():
     meta, data = shipped()
@@ -103,6 +111,14 @@ def test_the_cases_use_every_rule():
     keys = [k for c in data["motion"]["clips"].values() for k in c["keys"]]
     assert any(k.get("pass") for k in keys) and any(k.get("hop") for k in keys)
     assert any(len(c.get("holds", ())) > 1 for c in clips.values()) and any(c.get("reach") for c in clips.values())
+    # pins from the first key: where its pose's own hold puts the figure, and where the floor rule does
+    firsts = [c["holds"][:2] for c in clips.values() if c.get("holds")]
+    assert any(len(h) > 1 and h[1]["time"] == 0 and PIN_KIND in kinds(h[1]) - kinds(h[0]) for h in firsts)
+    assert any(kinds(h[0]) == {PIN_KIND} for h in firsts)
+    # a limb that reaches let go, and a flight: a hold that holds nothing
+    motion_clips = data["motion"]["clips"]
+    assert any(c.get("reach") and any(k.get("letGo") for k in motion_clips[n]["keys"]) for n, c in clips.items())
+    assert any(not h["hold"] for c in clips.values() for h in c.get("holds", ()))
 
 
 @built

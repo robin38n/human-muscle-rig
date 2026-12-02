@@ -56,7 +56,7 @@ struct KeySpec: Codable {
     var reach: [String]?
     var pass: Bool?
     var hop: Double?
-    var letGo: [String]?
+    var letGo: [String]?  // let go from this key on; all it holds: the figure flies until a later key holds
 }
 
 struct SetupSpec: Codable {

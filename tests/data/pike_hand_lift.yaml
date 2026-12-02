@@ -1,0 +1,28 @@
+# A fixture, not an example (DESIGN 37): on hands and the balls of the feet with the arms reaching (`reach`, from
+# the pose `pike`), the hips fold further, so that the arms bend to keep the palms on the floor; there the right palm
+# is let go, the hand lifted and set down again, and the figure goes back. In the frame the palm is let go the right
+# arm still reaches to it; from there it keeps the turn it had on top of the frame's own and lets it go as the keys
+# ease, by the next key. The feet stand wide, so that the palm and the balls left on the floor carry the figure.
+
+poses:
+  pike_wide:                        # the feet set wide apart
+    base: pike
+    thigh: {flexion: 100, abduction: 20, rotation: -10}
+  pike_folded:                      # the hips folded further: the arms bend to keep the palms where they are
+    base: pike_wide
+    thigh: {flexion: 105, abduction: 20, rotation: -10}
+  pike_folded_hand_up:              # the right hand off the floor
+    base: pike_folded
+    hold: {flat_palm_l: floor, ball: floor}
+    reach: [upper_arm_l]
+    forearm_r: {flexion: 20}
+
+clips:
+  pike_hand_lift:
+    check_at: [0.8, 1.4, 2.0]
+    keys:
+      - [0.0, pike_wide]
+      - [0.8, pike_folded, {let_go: [flat_palm_r]}]
+      - [1.4, pike_folded_hand_up]
+      - [2.0, pike_folded]
+      - [2.8, pike_wide]

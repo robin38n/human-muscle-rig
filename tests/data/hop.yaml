@@ -1,0 +1,17 @@
+# A fixture, not an example (DESIGN 37): a hop on the spot. Down into the squat halfway, up again, and at the top the
+# heels and balls are let go: nothing holds the figure, so it flies until the next key takes the stance's hold again.
+# In the air the centre of mass goes on the throw from where it took off to where it lands in the 0.3 s the keys give
+# it, under gravity alone: 110 mm up and down again. The landing's directions that the floor leaves free are those of
+# the takeoff, so it comes down where it left.
+
+clips:
+  hop:
+    loop: true
+    check_at: [0.5, 0.95, 1.4]
+    keys:
+      - [0.0, squat_stand]
+      - [0.5, squat_50]
+      - [0.8, squat_stand, {let_go: [heel, ball]}]
+      - [1.1, squat_stand]
+      - [1.4, squat_50]
+      - [1.9, squat_stand]

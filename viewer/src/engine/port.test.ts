@@ -248,6 +248,13 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
             ];
             next = Object.fromEntries(Object.entries(next).map(kept));
           }
+          // a key's own hold that pins and begins holding (the first key's, or the first after a flight) begins after
+          // its pose's, which places the frame
+          const holding = Object.values(held).some((t) => t.kind !== "body");
+          if (!holding && key.hold && pose.hold && Object.values(next).some((t) => t.kind === "pin")) {
+            const own = holdOf(pose.hold, spec.setup);
+            if (JSON.stringify(own) !== JSON.stringify(next)) timeline.push({ time: key.time, hold: own });
+          }
           if (JSON.stringify(next) !== JSON.stringify(held)) timeline.push({ time: key.time, hold: next });
           held = next;
         }
@@ -255,7 +262,7 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
         if (legs) now = reachOf(legs);
         if (!reach.length || now.join() !== reach.at(-1)!.reach.join()) reach.push({ time: key.time, reach: now });
         if (key.letGo) {
-          // let go from the key on
+          // let go from the key on; all of it, and the figure flies until a later key takes a hold
           const names = key.letGo.flatMap((n) => (n in held ? [n] : [`${n}_r`, `${n}_l`]));
           held = Object.fromEntries(Object.entries(held).filter(([a]) => !names.includes(a)));
           timeline.push({ time: key.time, hold: held });
@@ -302,7 +309,8 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
   it("places every frame of every clip from its sampled frames", () => {
     for (const [name, clip] of Object.entries(clips)) {
       const frames = [...Array(clip.frames).keys()].map((f) => frame(clip.sampled, f));
-      const placed = holds.clip(frames, clip.holds ?? [], clip.lift, clip.fps, clip.reach ?? []);
+      const keys = motion.clips![name].keys.map((key) => key.time);
+      const placed = holds.clip(frames, clip.holds ?? [], clip.lift, clip.fps, clip.reach ?? [], keys);
       placed.forEach(({ turn, root, rotations: bent }, f) => {
         const where = `${name} frame ${f}`;
         expect(degrees(turn, quat(clip.turns[f])), where).toBeLessThan(DEGREES);

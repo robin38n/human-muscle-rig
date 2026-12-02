@@ -127,7 +127,9 @@ def judge(m, named, poses, clips, shown, keys=frozenset()):
     """
     mass, support = Mass(m.skeleton), Support(shown)
     least, where_least = np.inf, ""
-    counts = dict.fromkeys(("judged", "in the air", "held by a prop", "keys of clips without a hold of their own"), 0)
+    counts = dict.fromkeys(
+        ("judged", "in the air", "in flight", "held by a prop", "keys of clips without a hold of their own"), 0
+    )
 
     def one(where, q, root, entries):
         nonlocal least, where_least
@@ -153,7 +155,10 @@ def judge(m, named, poses, clips, shown, keys=frozenset()):
         one(where, q, root, {a.name: (t, hold[a.name].get("prop")) for a, t in targets.items()})
     for name, rotations, root, holds, _, _ in clips:
         frames = anchors.held_frames(m.skeleton, m.layers, rotations, root, holds, named)
-        for f in range(len(rotations)):
+        for f, air in enumerate(anchors.flying(holds, len(rotations))):
+            if air:  # nothing holds it, not even the floor: no support to judge
+                counts["in flight"] += 1
+                continue
             one(f"{name} frame {f}", rotations[f], root[f], {a.name: (t, prop) for a, t, prop in frames[f]})
     return least, where_least, counts
 
@@ -165,7 +170,8 @@ def keyed(motion, clips):
 
 def check(m, named, setups, poses, clips, shown, keys=frozenset()):
     """(ok, detail): in every pose and frame that rests on the floor alone the centre of mass lies inside the support of
-    what touches the floor by MARGIN, lying on the trunk too. Frames in the air or held by a prop are not judged."""
+    what touches the floor by MARGIN, lying on the trunk too. Frames in the air, in a clip's flight (`anchors.flying`)
+    or held by a prop are not judged."""
     least, where, counts = judge(m, named, poses, clips, shown, keys)
     left = ", ".join(f"{n} {k}" for k, n in counts.items() if k != "judged" and n)
     detail = f"{counts['judged']} poses and frames judged" + (f"; not judged: {left}" if left else "")

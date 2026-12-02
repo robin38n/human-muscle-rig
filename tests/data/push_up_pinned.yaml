@@ -1,0 +1,14 @@
+# A fixture, not an example (DESIGN 37): the push-up pinned from its first key. The plank's own hold (palms and balls
+# on the floor) places the first frame, and the pins lie where it puts them; the keys after it take their poses' holds
+# or none and keep the pins. The example push_up takes the plank's hold at its first key and pins from 0.2 s on, as a
+# file had to before.
+
+clips:
+  push_up_pinned:
+    loop: true
+    check_at: [1.0, 1.8, 2.6]
+    keys:
+      - [0.0, plank, {hold: {flat_palm: pin, ball: pin}}]
+      - [1.8, push_up_bottom]
+      - [2.1, push_up_bottom]
+      - [3.1, plank]

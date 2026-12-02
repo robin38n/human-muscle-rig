@@ -302,9 +302,13 @@ def stance(m, named, poses, clips, shown=None):
                 judge(f"{where}, {side[1:]} foot", feet.measure(q, root, side))
     for name, rotations, root, holds in clips:
         frames = anchors.held_frames(m.skeleton, m.layers, rotations, root, holds, named)
+        air = anchors.flying(holds, len(rotations))
         for side in Feet.SIDES:
             start = free = None  # where the foot was when it was first held flat, or came down unheld
             for f in range(len(rotations)):
+                if air[f]:  # in a clip's flight no foot stands, near the floor or not
+                    start = free = None
+                    continue
                 entries = {a.name: (t, prop) for a, t, prop in frames[f]}
                 got = feet.measure(rotations[f], root[f], side)
                 where = f"{name} frame {f}, {side[1:]} foot"

@@ -280,7 +280,11 @@ def clip_holds(motion, name):
     A key takes the hold written with it ([time, pose, {hold: ...}]), else its pose's, else the one before; where it
     takes its pose's, the anchors that the hold before pins stay pinned. `let_go` (anchors named as in a hold) lets
     go of anchors held at the key from the key's own frame on, the rest held on: a hold without them begins there,
-    after the key's own where the key begins one, so that two can share a time.
+    after the key's own where the key begins one, so that two can share a time. A key that lets go of all it holds
+    lets the figure fly (a hold that holds nothing, {}) until a later key takes a hold: one that begins as a clip's
+    first does. A key's own hold that pins and begins holding (the first key's, or the first after a flight) begins
+    after its pose's hold at the same time, so that the pose's hold places the frame and the pins lie where it puts
+    them; one that comes down on pins alone has nothing to place it and is refused.
     A clip has holds from its first key on or none at all, and then no `hop` or `lift`.
     """
     spec = motion.clips[name]
@@ -298,10 +302,21 @@ def clip_holds(motion, name):
                 before = timeline[-1]["hold"]
                 pinned = {a for a, e in hold.items() if e["kind"] != BODY and before.get(a, {}).get("kind") == PIN}
                 hold = {a: before[a] if a in pinned else e for a, e in hold.items()}
+            landing = not timeline or not holding(timeline[-1]["hold"])
+            flown = landing and bool(timeline)
+            if landing and "hold" in options and key_pose.get("hold") is not None:
+                own = described(key_pose["hold"], motion.anchors, props_, f"pose {pose_name}")
+                if own != hold and any(e["kind"] == PIN for e in hold.values()):
+                    timeline.append({"time": float(time), "hold": own})
             if not timeline or hold != timeline[-1]["hold"]:
                 timeline.append({"time": float(time), "hold": hold})
+            placing = [e for h in timeline if h["time"] == time for e in h["hold"].values()]
+            if flown and holding(hold) and all(e["kind"] in (PIN, BODY) for e in placing):
+                raise ValueError(f"{where}: comes down on pins alone, which nothing places; hold on a target")
         if "let_go" in options:
             timeline.append(_let_go(motion, spec["keys"], k, timeline, where))
+    if timeline and not holding(timeline[-1]["hold"]):
+        raise ValueError(f"clip {name}: flies to its end; a later key has to take a hold")
     if timeline:
         if timeline[0]["time"] != spec["keys"][0][0]:
             raise ValueError(f"clip {name}: a clip with holds needs one from its first key on")
@@ -312,17 +327,32 @@ def clip_holds(motion, name):
 
 def _let_go(motion, keys, k, timeline, where):
     """The entry of a clip's holds that begins at key `k`: the hold at the key without the anchors its `let_go` names.
-    The frame of the key is placed by it and judged by the hold before as well (`held_frames`)."""
+    The frame of the key is placed by it and judged by the hold before as well (`held_frames`); where it holds
+    nothing, the frame is placed by the hold before and the figure flies from there (`roots`)."""
     names = [a for n in keys[k][2]["let_go"] for a in ([n] if n in motion.anchors else [f"{n}_r", f"{n}_l"])]
     hold = timeline[-1]["hold"] if timeline else {}
     if missing := [a for a in names if a not in hold]:
         raise ValueError(f"{where}: lets go of {missing[0]}, which it does not hold")
     if k == len(keys) - 1:
         raise ValueError(f"{where}: lets go at the last key; a later key has to follow")
-    rest = {a: e for a, e in hold.items() if a not in names}
-    if all(e["kind"] == BODY for e in rest.values()):
-        raise ValueError(f"{where}: lets go of all it holds; a clip with holds keeps one in every frame")
-    return {"time": float(keys[k][0]), "hold": rest}
+    return {"time": float(keys[k][0]), "hold": {a: e for a, e in hold.items() if a not in names}}
+
+
+def holding(hold):
+    """Whether a hold in the form of the metadata holds the figure: an anchor on a target or a pin, not only places of
+    the body on each other. A clip's hold that does not lets it fly."""
+    return any(e["kind"] != BODY for e in hold.values())
+
+
+def flying(holds, frames):
+    """Per frame of a baked clip of `frames` frames, whether the figure is in the air: after the frame that begins a
+    hold that holds nothing (the last on the ground) and before the next hold begins."""
+    out = [False] * frames
+    first = [int(round(entry["time"] * pose.FPS)) for entry in holds] + [frames]
+    for k, entry in enumerate(holds):
+        if not holding(entry["hold"]):
+            out[first[k] + 1 : first[k + 1]] = [True] * max(0, first[k + 1] - first[k] - 1)
+    return out
 
 
 def _below(skeleton, joint):
@@ -476,49 +506,72 @@ def place_clip(m, motion, name, rotations, lift):
     reach = [(r["time"], r["reach"]) for r in clip_reach(motion, name)]
     timeline = []
     for time in sorted({t for t, _ in holds} | {t for t, _ in reach}):
-        hold = next(h for t, h in reversed(holds) if t <= time)
         legs_now = next((r for t, r in reversed(reach) if t <= time), [])
-        timeline.append((int(round(time * pose.FPS)), hold, legs_now))
+        for hold in [h for t, h in holds if t == time] or [next(h for t, h in reversed(holds) if t <= time)]:
+            timeline.append((int(round(time * pose.FPS)), hold, legs_now))
     ranges = limits.load(m.skeleton) if reach else None
     try:
-        return roots(m.skeleton, m.layers, rotations, lift, timeline, ranges)
+        keys = [key[0] for key in motion.clips[name]["keys"]]
+        return roots(m.skeleton, m.layers, rotations, lift, timeline, ranges, keys)
     except ValueError as problem:
         raise ValueError(f"clip {name} {problem}") from None
 
 
-def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None):
+GRAVITY = np.array([0.0, -9.81, 0.0])  # metres per second squared: what carries a body that nothing holds
+
+
+def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=()):
     """Local rotations (F, J, 4), the root's turned where the holds need it, and root translation (F, 3) of
     every frame of a clip.
 
     timeline: [(first frame, {Anchor: Target or PIN}, limbs)], the holds of the clip in order of time, each with
-    the joint indices of the legs and arms that reach (optional); each lasts until the next begins. A pin keeps its
-    anchor where it was at that first frame: where the hold before had put it or, in the first hold, where the other
-    targets put it (the floor, if there are none). In directions that the holds leave free, each frame keeps the
-    turn and translation of the frame before. The limbs that reach are bent to their held feet and hands in every
-    frame (`pose.reach`, within `ranges`), a sole held on points keeping its turn of the hold's first frame, a hand
-    what `legs` says; heel and ball of a leg and the anchor of an arm, held on a plane or a line, are pinned on it
-    where they are in that frame, so that they do not slide and the root follows them. Without a timeline every
-    frame is set on the floor by itself, `lift[f]` metres above it. A limb that cannot reach raises a ValueError
-    that names the frame.
+    the joint indices of the legs and arms that reach (optional); each lasts until the next begins, and holds that
+    begin in the same frame begin there in turn. A pin keeps its anchor where it was at that first frame: where the
+    hold before had put it or, in the first hold, where the other targets put it (the floor, if there are none). In
+    directions that the holds leave free, each frame keeps the turn and translation of the frame before. The limbs
+    that reach are bent to their held feet and hands in every frame (`pose.reach`, within `ranges`), a sole held on
+    points keeping its turn of the hold's first frame, a hand what `legs` says; heel and ball of a leg and the anchor
+    of an arm, held on a plane or a line, are pinned on it where they are in that frame, so that they do not slide and
+    the root follows them. Without a timeline every frame is set on the floor by itself, `lift[f]` metres above it. A
+    limb that cannot reach raises a ValueError that names the frame.
+
+    keys: the times of the clip's keys (seconds). A limb that still reaches but whose hand or foot a hold lets go of
+    reaches in that frame as in the hold before; after it, it keeps the turn it had there on top of the frame's own,
+    let go by the ease of the keys up to the next key (`_fade`). A hold that holds nothing ({}) lets go of everything:
+    its frame is the last on the ground, placed by the hold before, and the next hold begins as the first of a clip,
+    near where the figure took off; in the frames between, the figure flies (`_flight`).
     """
     if not timeline:
         return rotations, np.array([pose.placement(skeleton, layers, q, h)[1] for q, h in zip(rotations, lift)])
-    begins = {entry[0]: (entry[1], entry[2] if len(entry) > 2 else []) for entry in timeline}
+    begins = {}
+    for entry in timeline:
+        begins.setdefault(entry[0], []).append((entry[1], entry[2] if len(entry) > 2 else []))
     out_q, out = rotations.copy(), np.empty((len(rotations), 3))
-    fixed, pins, near, turn, bent, soft = [], {}, np.zeros(3), pose.IDENTITY, [], set()
+    fixed, pins, near, turn, bent, soft, started = [], {}, np.zeros(3), pose.IDENTITY, [], set(), False
+    fading, shifts, takeoff = [], [], None  # takeoff: (frame, turn) of the last frame on the ground
     for f, q in enumerate(rotations):
         try:
-            if f in begins:
-                hold, reach = begins[f]
-                before = fixed if f else [(anchor, target) for anchor, target in hold.items() if target is not PIN]
-                if not f:
+            if takeoff is not None and f not in begins:  # in the air: placed once the landing is
+                _fade(skeleton, out_q, f, fading)
+                continue
+            if takeoff is not None:  # the landing begins as a clip's first hold, where the figure took off
+                near, turn, pins, started = out[takeoff[0]], takeoff[1], {}, False
+            reached, now, flies = {leg.joints[0]: leg for leg in bent}, None, False  # the limbs reaching in the frame
+            start, start_soft = fixed, soft
+            for hold, reach in begins.get(f, ()):
+                if not hold:
+                    flies = True
+                    continue
+                first, started, now = not started, True, reach
+                before = [(anchor, target) for anchor, target in hold.items() if target is not PIN] if first else fixed
+                if first:
                     soft = _held_by(skeleton, reach, hold)
-                was, root = pose.placement(skeleton, layers, q, held=before, near=near, turn=turn, soft=soft)
-                placed = pose.turned(q, was)
-                if not f:  # the first hold: feet and hands come down as the limbs that reach put them on its targets
+                was_turn, root = pose.placement(skeleton, layers, q, held=before, near=near, turn=turn, soft=soft)
+                placed = pose.turned(q, was_turn)
+                if first:  # the first hold: feet and hands come down as the limbs that reach put them on its targets
                     bent = legs(skeleton, reach, before, pose.world_matrices(skeleton, placed, root), hold)
                 if bent:  # the limbs reach as in the hold before, so that feet and hands are where the pins take them
-                    was, root, placed = pose.settle(skeleton, layers, q, was, root, before, bent, ranges)
+                    was_turn, root, placed = pose.settle(skeleton, layers, q, was_turn, root, before, bent, ranges)
                 world = pose.world_matrices(skeleton, placed, root)
                 names = _held_by(skeleton, reach, hold)
                 feet = {a for a, t in hold.items() if a.name in names and (t is PIN or t.kind != "point")}
@@ -530,14 +583,112 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None):
                 fixed = [(anchor, pins.get(anchor, target)) for anchor, target in hold.items()]
                 bent = legs(skeleton, reach, fixed, world, hold)
                 soft = {anchor.name for leg in bent for anchor, _ in leg.held}
+                reached.update({leg.joints[0]: leg for leg in bent})
+            reaching = {leg.joints[0] for leg in bent}
+            gone = [leg for j, leg in reached.items() if now and j in now and j not in reaching]
+            before = near, turn
             turn, out[f] = pose.placement(skeleton, layers, q, held=fixed, near=near, turn=turn, soft=soft)
+            if (
+                not flies and takeoff is None and _released(start, fixed)
+            ):  # where the anchors let go had put the root, eased out
+                _, kept = pose.placement(
+                    skeleton, layers, q, held=start, near=before[0], turn=before[1], soft=start_soft
+                )
+                shifts.append((f, _next_key(keys, f), _fixed_by(fixed, soft) @ (kept - out[f])))
+            out[f] = out[f] + sum((_keep(f, s, end) * shift for s, end, shift in shifts), np.zeros(3))
+            shifts[:] = [s for s in shifts if f / pose.FPS < s[1]]
             out_q[f] = pose.turned(q, turn)
-            if bent:
-                turn, out[f], out_q[f] = pose.settle(skeleton, layers, q, turn, out[f], fixed, bent, ranges)
+            if bent or gone:
+                turn, out[f], out_q[f] = pose.settle(skeleton, layers, q, turn, out[f], fixed, bent + gone, ranges)
             near = out[f]
+            ending = gone + (bent if flies else [])
+            fading[:] = [e for e in fading if e[0].joints[0] not in reaching | {leg.joints[0] for leg in ending}]
+            fading += [_fading(skeleton, leg, f, keys, out_q[f], q) for leg in ending]
+            _fade(skeleton, out_q, f, fading)
+            if takeoff is not None:
+                _flight(skeleton, out_q, out, rotations, takeoff, f, turn)
+                takeoff = None
+            if flies:
+                takeoff, bent, soft = (f, turn), [], set()
+                shifts.clear()
         except ValueError as problem:
             raise ValueError(f"at {f / pose.FPS:.2f} s (frame {f}): {problem}") from None
     return out_q, out
+
+
+def _next_key(keys, f):
+    """The time of the first key after frame `f` (seconds), or of the frame itself where none follows."""
+    return next((t for t in keys if int(round(t * pose.FPS)) > f), f / pose.FPS)
+
+
+def _keep(f, start, end):
+    """What frame `f` keeps of something let go in frame `start`, eased out as the keys ease (u = s² (3 - 2s), s the
+    share of the time from `start` to `end`, the next key's time, gone)."""
+    span = end - start / pose.FPS
+    s = min(1.0, (f - start) / pose.FPS / span) if span > 0 else 1.0
+    return 1 - s * s * (3 - 2 * s)
+
+
+def _released(before, now):
+    """Whether the targets `now` only let go of some of `before`: every anchor they hold was held there the same."""
+    was = dict(before)
+
+    def same(a, b):
+        return a is b or (
+            a.kind == b.kind and np.array_equal(a.point, b.point) and np.array_equal(a.direction, b.direction)
+        )
+
+    return len(now) < len(was) and all(anchor in was and same(was[anchor], t) for anchor, t in now)
+
+
+def _fixed_by(held, soft):
+    """(3, 3) projector onto the directions of the root's translation that the targets `held` fix, weighed as
+    `pose.placement` weighs them."""
+    weights = [pose.SOFT if anchor.name in soft else 1.0 for anchor, _ in held]
+    if min(weights, default=1.0) == pose.SOFT == max(weights):
+        weights = [1.0] * len(held)
+    A = sum((w * w * target.fixes for w, (_, target) in zip(weights, held)), np.zeros((3, 3)))
+    return np.linalg.pinv(A, rcond=1e-9, hermitian=True) @ A
+
+
+def _fading(skeleton, leg, f, keys, placed, own):
+    """(limb, frame, time of the next key, {joint: turn}): a limb let go in frame `f`, and the turn on top of the
+    frame's `own` local rotations that bends each of its joints as in `placed`."""
+    return leg, f, _next_key(keys, f), {j: pose.qmul(placed[j], pose.qconj(own[j])) for j in leg.joints}
+
+
+def _fade(skeleton, q, f, fading):
+    """Frame `f` of the local rotations `q` with each limb of `fading` let go before it turned on top of its own
+    rotations by its turn, eased out as the keys ease (u = s² (3 - 2s), s the share of the time to the next key gone);
+    the in-between joints take their shares. Fades that have ended are dropped."""
+    for _, start, end, turns in fading:
+        if start >= f:
+            continue
+        keep = _keep(f, start, end)
+        for j, d in turns.items():
+            q[f, j] = pose.qmul(pose.slerp(pose.IDENTITY, d, keep), q[f, j])
+            for k, helper in enumerate(skeleton.eases.get(j, ()), start=1):
+                q[f, helper] = pose.slerp(pose.IDENTITY, q[f, j], k / (len(skeleton.eases[j]) + 1))
+    fading[:] = [e for e in fading if f / pose.FPS < e[2]]
+
+
+def _flight(skeleton, q, root, rotations, takeoff, landing, turn):
+    """The frames between `takeoff` (frame, turn) and `landing` (a frame, turned by `turn`), both placed, in the air:
+    the centre of mass on the throw that leaves where it was at the takeoff and comes to where it is at the landing in
+    the time between under gravity alone, and the turn on the root going from the one to the other at a steady rate.
+    The rotations (`q`, F x J x 4) of those frames are their own, the root's turned; the root translation follows from
+    the centre of mass."""
+    from .balance import Mass  # it imports this module
+
+    mass, start = Mass(skeleton), takeoff[0]
+    a = mass.centre(pose.world_matrices(skeleton, q[start], root[start]))
+    b = mass.centre(pose.world_matrices(skeleton, q[landing], root[landing]))
+    span = (landing - start) / pose.FPS
+    for f in range(start + 1, landing):
+        t = (f - start) / pose.FPS
+        q[f, 0] = pose.qmul(pose.slerp(takeoff[1], turn, t / span), rotations[f, 0])
+        centre = a + (b - a) * t / span + 0.5 * GRAVITY * t * (t - span)
+        root[f] = centre - mass.centre(pose.world_matrices(skeleton, q[f]))
 
 
 def _held_by(skeleton, reach, hold):

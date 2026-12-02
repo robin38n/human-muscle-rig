@@ -256,6 +256,7 @@ export interface ClipPlan {
   reach: { time: number; reach: string[] }[];
   places: ReturnType<typeof placesOf>; // the file's own anchors
   fps: number;
+  keys: number[]; // the times of the keys: a limb let go eases out its bend up to the next
 }
 
 /** A clip of a motion file up to placing its frames (`playClip`); throws where the file does not hold together. */
@@ -294,13 +295,28 @@ export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
         ];
         hold = Object.fromEntries(Object.entries(hold).map(kept));
       }
+      // a key's own hold that pins and begins holding (the first key's, or the first after a flight) begins after its
+      // pose's, which places the frame
+      const landing = !holding(timeline.at(-1)?.hold);
+      const flown = landing && timeline.length > 0;
+      if (landing && key.hold && pose.hold && Object.values(hold).some((t) => t.kind === "pin")) {
+        const own = holdOf(pose.hold, props, anchors);
+        if (!same(own, hold)) timeline.push({ time: key.time, hold: own });
+      }
       if (!timeline.length || !same(hold, timeline.at(-1)!.hold)) timeline.push({ time: key.time, hold });
+      const placing = timeline.filter((h) => h.time === key.time).flatMap((h) => Object.values(h.hold));
+      if (flown && holding(hold) && placing.every((t) => t.kind === "pin" || t.kind === "body")) {
+        throw new Error(`${where}: comes down on pins alone, which nothing places; hold on a target`);
+      }
       atKey = hold;
     }
     const legs = key.reach ?? pose.reach;
     if (legs) now = reaching(rig, meta, legs, atKey, where);
     if (!reach.length || !same(now, reach.at(-1)!.reach)) reach.push({ time: key.time, reach: now });
     if (key.letGo) timeline.push(letGo(key, k === clip.keys.length - 1, timeline.at(-1)?.hold ?? {}, anchors, where));
+  }
+  if (timeline.length && !holding(timeline.at(-1)!.hold)) {
+    throw new Error(`${label}: flies to its end; a later key has to take a hold`);
   }
   if (timeline.length) {
     if (timeline[0].time !== 0) throw new Error(`${label}: a clip with holds needs one from its first key on`);
@@ -309,20 +325,23 @@ export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
     }
   }
   const legs = reach.some((entry) => entry.reach.length) ? reach : [];
-  return { times, rotations, lift, holds: timeline, reach: legs, places, fps };
+  const keys = clip.keys.map((key) => key.time);
+  return { times, rotations, lift, holds: timeline, reach: legs, places, fps, keys };
 }
 
-/** The hold of a clip from `key` on: `held` without the anchors the key lets go of; `last`: whether it is the last key. */
+/** Whether a hold holds the figure: an anchor on a target or a pin, not only places of the body on each other. */
+const holding = (hold?: Hold) => !!hold && Object.values(hold).some((t) => t.kind !== "body");
+
+/**
+ * The hold of a clip from `key` on: `held` without the anchors the key lets go of; `last`: whether it is the last key.
+ * Where it holds nothing, the figure flies from the key's frame until a later key takes a hold.
+ */
 function letGo(key: KeySpec, last: boolean, held: Hold, anchors: Meta["anchors"], where: string) {
   const names = key.letGo!.flatMap((n) => (n in anchors ? [n] : [`${n}_r`, `${n}_l`]));
   const missing = names.find((a) => !(a in held));
   if (missing) throw new Error(`${where}: lets go of ${missing}, which it does not hold`);
   if (last) throw new Error(`${where}: lets go at the last key; a later key has to follow`);
-  const hold = Object.fromEntries(Object.entries(held).filter(([a]) => !names.includes(a)));
-  if (Object.values(hold).every((t) => t.kind === "body")) {
-    throw new Error(`${where}: lets go of all it holds; a clip with holds keeps one in every frame`);
-  }
-  return { time: key.time, hold };
+  return { time: key.time, hold: Object.fromEntries(Object.entries(held).filter(([a]) => !names.includes(a))) };
 }
 
 /**
@@ -332,7 +351,7 @@ function letGo(key: KeySpec, last: boolean, held: Hold, anchors: Meta["anchors"]
 export function* placeClip(holds: Holds, plan: ClipPlan): Generator<number, Played, undefined> {
   const placed: ReturnType<Holds["clip"]> = [];
   holds.define(plan.places);
-  for (const frame of holds.clipFrames(plan.rotations, plan.holds, plan.lift, plan.fps, plan.reach)) {
+  for (const frame of holds.clipFrames(plan.rotations, plan.holds, plan.lift, plan.fps, plan.reach, plan.keys)) {
     placed.push(frame);
     yield placed.length;
     holds.define(plan.places); // another file's anchors may have been defined meanwhile
