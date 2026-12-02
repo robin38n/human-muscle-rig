@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Changed: limits by what shows, and a record of the examples' values (2026-12-02)
+- A frame of a clip is judged as a pose is, by the same limits: before, the clips had tighter ones, so the same body passed as a pose and failed as a frame (a hanging knee raise's top). Flipped triangles may now be 2 % of a pose or frame (before 1.2 % for poses, 0.8 % for clips), on the lighter model 2.4 % (2 %, 1.2 %) and distorted 4.1 % (3.5 %, 2.5 %); crossing facing points 3.5 % (clips 2 %); a structure keeps 0.3 of its volume (clips 0.4). Each moved where poses that look right failed and no further than what looks wrong (`docs/DESIGN.md` §36).
+- See-through counts the rays from the views an app gives, from 15° below to 60° above, and no longer those from straight above, straight below and from 35° below; the full model's limit moves from 0.15 to 0.16 % of the rays, the lighter model's stays 0.4 %.
+- A failure of the deformation, the crossings or the see-through names its value, the limit, the pose or clip frame and the structure with the most of it, in `pipeline all` and in `pipeline motion`.
+- Every run of the checks writes every value they measure in every example pose and clip, on both models, to `build/verify/values.json`; `tests/data/record.json` holds them, and a test fails where an example measures worse than recorded beyond the run-to-run noise or is missing on either side. `uv run python -m pipeline record` records them on purpose.
+
 ### Added: clips that start pinned, let go cleanly and fly (2026-12-02)
 - A key's own hold that pins, at a clip's first key, comes after the key's pose's own hold: the pose's hold places the first frame and the pins lie where it puts it, in the pipeline and in the viewer's runtime alike (`docs/INTEGRATION.md`, Motion files). Before, the floor rule set that frame down on its lowest point, and a clip pinned on hands and feet from its first key stood 822 mm off balance there; now 224 mm inside.
 - A leg or arm that reaches and lets go of its hand or foot keeps its bend in that frame and lets it go by the next key, and the root likewise the shift the anchor gave it. Before, the limb dropped its bend in one frame (an arm 15° on hands and knees) and the root could jump (47.8 mm in a pike with bent elbows).

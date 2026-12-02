@@ -10,8 +10,10 @@ from ..paths import BUILD
 from .files import _metadata
 
 # share of the rays from outside that meet a face from behind first, in any authored pose or clip frame (§13.7), from
-# the directions an app views from (rays.VIEWED, DESIGN §36)
-SEE_THROUGH = {"full": 0.0015, "lite": 0.004}
+# the directions an app views from (rays.VIEWED, DESIGN §36). Full: a hang going over upside down looks right at 0.157 %
+# in one frame (its neighbours 0.07 to 0.11 %: a few rays along faces' edges), the shoulder blades turned up past their
+# combined limit look wrong at 0.185 %
+SEE_THROUGH = {"full": 0.0016, "lite": 0.004}
 # the lighter surface follows the full one: in any pose or clip frame at most FOLLOW_SHARE of its vertices move
 # more than FOLLOW metres towards or away from the full model's nearest vertex, against the rest pose
 FOLLOW, FOLLOW_SHARE = 0.01, 0.01  # from the first build: 0.7 % (t_pose); owner, 2026-11-19

@@ -57,4 +57,4 @@ def test_poses_and_clips_that_look_right_pass_and_a_pose_that_looks_wrong_fails(
     results = {r["name"]: r for r in json.loads((tmp_path / "wrong" / "report.json").read_text())}
     detail = results["see-through"]["detail"]
     assert not results["see-through"]["ok"] and detail.startswith("pose arms_up_blades_turned: "), detail
-    assert "of the rays (limit 0.15%), most on " in detail, detail
+    assert "of the rays (limit 0.16%), most on " in detail, detail

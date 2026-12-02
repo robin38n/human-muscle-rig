@@ -68,7 +68,7 @@ def test_see_through_is_limited_in_poses_and_clip_frames_and_only_reported_in_th
     counts["c frame 1"] = (20, 10_000)
     assert verify.check_see_through(counts, kinds, "lite")[0]
     ok, detail = verify.check_see_through(counts, kinds, "full")
-    assert not ok and detail.startswith("c frame 1: 0.200% of the rays (limit 0.15%)")
+    assert not ok and detail.startswith("c frame 1: 0.200% of the rays (limit 0.16%)")
 
 
 def test_a_patch_takes_the_highlight_of_its_covering_or_deep_structure_in_the_normal_view_only_the_coverings_else():
