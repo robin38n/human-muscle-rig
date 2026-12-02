@@ -1,0 +1,48 @@
+# Poses and clips that look right where the checks' limits were once below them (docs/DESIGN.md §36): `pipeline motion`
+# bakes and checks this file as a file of one's own, and every check passes (tests/test_record.py does it). Each is
+# described by its numbers; none is an example of the release.
+
+poses:
+  hang_knees_raised:                # hanging from the bar, hips and knees bent 110: a clip's top that once failed
+    base: chin_up_hang
+    thigh: {flexion: 110}
+    shin: {flexion: 110}
+  hang_tuck:                        # hanging, hips 125, knees 145: flipped 1.5 %, over a pose's 1.2 % then
+    base: chin_up_hang
+    thigh: {flexion: 125}
+    shin: {flexion: 145}
+  hang_lean_back:                   # hanging leant back 45, the arms at 135, hips and knees at 90: a clip's top crossed 2.2 %
+    base: chin_up_hang
+    root: {flexion: -45}
+    upper_arm: {flexion: 135, abduction: -5.3}
+    thigh: {flexion: 90}
+    shin: {flexion: 90}
+  seated_soles_together:            # seated, the soles together, hips bent 114, 51 out and turned 53 out, knees at 137
+    hold: {seat: floor, foot_edge: floor}
+    pelvis: {flexion: 55}
+    thigh: {flexion: 114, abduction: 51, rotation: 53}
+    shin: {flexion: 137}
+    foot: {inversion: 23}
+    upper_arm: {flexion: 30}
+    forearm: {flexion: 10}
+  arm_open:                         # an arm out at 80 and 45 behind, both forward at 90, the chest turned 45
+    spine: {rotation: [-9, -9, -9, -9, -9]}
+    upper_arm: {flexion: 90}
+    upper_arm_r: {abduction: 80, horizontal: -45}
+    forearm: {flexion: 10}
+
+clips:
+  knee_raise:                       # its top flipped 0.95 % of the triangles, over a clip's 0.8 % then; as a pose it passed
+    setup: pullup_bar
+    loop: true
+    keys:
+      - [0.0, chin_up_hang]
+      - [1.0, hang_knees_raised]
+      - [1.5, hang_knees_raised]
+      - [2.5, chin_up_hang]
+  open_arm:                         # the lateral deltoid keeps 0.39 of its volume, under a clip's 0.4 then
+    loop: true
+    keys:
+      - [0.0, rest]
+      - [1.5, arm_open]
+      - [3.0, rest]

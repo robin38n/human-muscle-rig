@@ -8,6 +8,7 @@ import time
 def main():
     parser = argparse.ArgumentParser(prog="pipeline")
     stages = ["fetch", "geometry", "preview", "render", "build", "verify", "all", "motion", "space", "closeups"]
+    stages.append("record")
     parser.add_argument("stage", choices=stages)
     parser.add_argument("path", nargs="?", help="motion: a pose and clip file (JSON or YAML) or a folder of them")
     parser.add_argument("--out", help="motion: folder for what it writes (default build/motion/<name of the path>)")
@@ -43,6 +44,11 @@ def main():
         samples = space.SAMPLES if args.samples is None else args.samples
         space.run(args.limb or list(space.LIMBS), levels, samples, blender=args.blender)
         print(f"space done in {time.monotonic() - start:.1f}s")
+        return
+    if args.stage == "record":  # the values of the last run become tests/data/record.json: no turn in the lock
+        from . import record
+
+        record.record()
         return
     if args.stage == "closeups":  # reads dist/ and the built model, writes only build/closeups/: no turn in the lock
         from . import closeups

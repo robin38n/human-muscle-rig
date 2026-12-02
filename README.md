@@ -53,7 +53,7 @@ pnpm viewer                         # http://localhost:8080
 uv run pytest
 ```
 
-`pipeline all` writes the release files to `dist/` ([what each file is](docs/INTEGRATION.md#the-files)), the test shots side by side to `build/renders/contact/` and the results of the checks to `build/verify/report.json`.
+`pipeline all` writes the release files to `dist/` ([what each file is](docs/INTEGRATION.md#the-files)), the test shots side by side to `build/renders/contact/` and the results of the checks to `build/verify/report.json`, with every value they measure in each example to `build/verify/values.json`, which `uv run pytest` holds to the record in `tests/data/record.json`.
 
 `pnpm viewer` opens the viewer: choose structures, poses and clips, show the muscles they use or stretch, and set joint angles in the Joints tab.
 
@@ -68,6 +68,7 @@ uv run pytest
 - Blender's reference renders and its import check run only with `--blender`.
 - Single stages: `geometry`, `build`, `render`, `verify`. `preview --only <ids>` renders chosen structures on the bones.
 - `--jobs N` sets the number of workers. A second run waits for the first.
+- `record` makes the values of the last run the record, after a change that moves them on purpose ([DESIGN §36](docs/DESIGN.md#36-limits-by-what-shows-2026-12-02)).
 - Viewer: `pnpm check`, `pnpm test`, `pnpm viewer:build`. In the viewer, `?` on the figure lists every key.
 - The README's pictures and the repository's social preview (`docs/img/social-preview.jpg`): `pnpm readme:pictures` makes them again from the built model.
 

@@ -203,6 +203,11 @@ def run(release=None, log=print, blender=True):
         log(f"{'PASS' if ok else 'SKIP' if ok is None else 'FAIL'}  {name:31s} {detail}")
     (BUILD / "verify").mkdir(parents=True, exist_ok=True)
     json.dump(results, open(BUILD / "verify" / "report.json", "w"), indent=1)
+    from . import record  # every value of every example, for the record (DESIGN §36)
+
+    values = record.measure(release, motion, rays_from_outside()[0], log)
+    record.write(values)
+    log(f"values of {len(values)} examples on both models in {record.VALUES.relative_to(BUILD.parent)}")
     if failed:
         raise SystemExit(f"{failed} check(s) failed")
     return results
