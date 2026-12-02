@@ -17,8 +17,12 @@ const themes = arg("theme", "light,dark").split(",");
 // An item of the rail over the figure by its kind (mode, models, layers, scene, view-menu, reset, use, stretch).
 const rail = (page, kind) => page.locator(`.rail .${kind} > .rail-button`);
 
-// The pointer off the stage and the panel, where it would leave a hover or a label beside the rail.
+// The pointer parked in the stage's corner, where it touches no row, button or handle: it would leave a hover or a label
+// beside the rail.
 const away = (page) => page.mouse.move(0, 0);
+
+// The scenes that show the pointer at work: a handle's tag where it is pointed at, and a handle held by the drag.
+const POINTER = new Set(["joints-selected", "joints-drag", "compare-joints-drag"]);
 
 // Click an item of the rail, then move the pointer away.
 async function press(page, kind) {
@@ -317,6 +321,7 @@ try {
         await page.mouse.move(0, 0); // off the panel, where it would leave a hover
         for (const [i, [name, act]] of SCENES.entries()) {
           const after = await act(page);
+          if (!POINTER.has(name)) await away(page); // the interface at rest: no row or button drawn pointed at
           await page.waitForTimeout(150); // a frame, so the overlay follows the figure
           const file = join(outDir, `${size}-${lang}-${theme}-${String(i + 1).padStart(2, "0")}-${name}.png`);
           await page.screenshot({ path: file });

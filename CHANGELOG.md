@@ -19,6 +19,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 - Once a slider of the joint panel was moved, the track below its row lay over 1.9 px of its reset button, so that only 24 by 22.1 px of it was its own and axe's target-size rule failed (WCAG 2.2, 2.5.8). The button lies above the track now; the row looks as before.
 - `tools/viewer-access.mjs` runs axe-core on the tabs, on a clip being made whose key lets go, and on the joint panel with its sliders moved, in both themes and languages (a copy of axe-core is named in `AXE_CORE`; the repo carries none) and exits 1 on a violation.
 
+### Changed: the interface shots show the interface at rest (2026-12-02)
+- `tools/viewer-ui-shots.mjs` parks the pointer in the stage's corner before each shot. Before, a row, a tab, the play button or a hint was drawn as pointed at in 36 of its 210 shots: the list after a search, the tray after it is cleared, the Joints tab, Compare's highlighted group, its Joints tab and its player, each at the three window widths in both themes.
+
 ### Added: a key of a clip made in the viewer lets go of what it holds (2026-12-02)
 - The clip maker's chosen key has the rows "Lets go": a switch for each hand or foot (each place) the key holds, which writes the key's `letGo`; a key that lets go keeps it through undo, saving, opening and the debug state. The last key, and a letting go that the clip cannot be played with, are refused in a line under the rows (`viewer/DESIGN.md`, "Clips made in the viewer"). The own pose a key goes to now holds everything the key holds, so that putting it back keeps the key valid.
 
