@@ -1,0 +1,133 @@
+{
+  "poses": {
+    "my_clip_1": {
+      "angles": {
+        "root": {"flexion": 131.05},
+        "radius_r": {"supination": -140.71},
+        "radius_l": {"supination": -140.71},
+        "hand_r": {"flexion": -68.93, "deviation": 3.19},
+        "hand_l": {"flexion": -68.93, "deviation": 3.19},
+        "index_01_r": {"flexion": -12},
+        "index_01_l": {"flexion": -12},
+        "middle_01_r": {"flexion": -12},
+        "middle_01_l": {"flexion": -12},
+        "ring_01_r": {"flexion": -12},
+        "ring_01_l": {"flexion": -12},
+        "little_01_r": {"flexion": -12},
+        "little_01_l": {"flexion": -12},
+        "thigh_r": {"flexion": 100, "rotation": -10},
+        "thigh_l": {"flexion": 100, "rotation": -10},
+        "foot_r": {"dorsiflexion": -20},
+        "foot_l": {"dorsiflexion": -20},
+        "toes_r": {"extension": 50},
+        "toes_l": {"extension": 50},
+        "upper_arm_r": {"flexion": 150, "abduction": 5.4, "rotation": -32.3},
+        "scapula_r": {"protraction": 5},
+        "upper_arm_l": {"flexion": 150, "abduction": 5.4, "rotation": -32.3},
+        "scapula_l": {"protraction": 5}
+      }
+    },
+    "my_clip_2": {
+      "angles": {
+        "root": {"flexion": 131.31, "side_bend": -0.01, "rotation": 0.01},
+        "radius_r": {"supination": -143.08},
+        "radius_l": {"supination": -143.14},
+        "hand_r": {"flexion": -67.51, "deviation": 5.43},
+        "hand_l": {"flexion": -67.51, "deviation": 5.55},
+        "index_01_r": {"flexion": -12},
+        "index_01_l": {"flexion": -12},
+        "middle_01_r": {"flexion": -12},
+        "middle_01_l": {"flexion": -12},
+        "ring_01_r": {"flexion": -12},
+        "ring_01_l": {"flexion": -12},
+        "little_01_r": {"flexion": -12},
+        "little_01_l": {"flexion": -12},
+        "thigh_r": {"flexion": 100, "rotation": -10},
+        "thigh_l": {"flexion": 100, "rotation": -10},
+        "foot_r": {"dorsiflexion": -20},
+        "foot_l": {"dorsiflexion": -20},
+        "toes_r": {"extension": 50},
+        "toes_l": {"extension": 50},
+        "upper_arm_r": {"flexion": 149.97, "abduction": 5.81, "rotation": -31.64},
+        "scapula_r": {"protraction": 5, "upward": 0.1},
+        "upper_arm_l": {"flexion": 149.93, "abduction": 5.83, "rotation": -31.66},
+        "scapula_l": {"protraction": 5, "upward": 0.12},
+        "forearm_r": {"flexion": 2.2},
+        "forearm_l": {"flexion": 2.25}
+      }
+    },
+    "my_clip_3": {
+      "angles": {
+        "root": {"flexion": 131.31, "side_bend": -0.02, "rotation": 0.01},
+        "radius_r": {"supination": -143.05},
+        "radius_l": {"supination": -143.17},
+        "hand_r": {"flexion": -67.51, "deviation": 5.39},
+        "hand_l": {"flexion": -67.52, "deviation": 5.58},
+        "index_01_r": {"flexion": -12},
+        "index_01_l": {"flexion": -12},
+        "middle_01_r": {"flexion": -12},
+        "middle_01_l": {"flexion": -12},
+        "ring_01_r": {"flexion": -12},
+        "ring_01_l": {"flexion": -12},
+        "little_01_r": {"flexion": -12},
+        "little_01_l": {"flexion": -12},
+        "thigh_r": {"flexion": 100, "rotation": -10},
+        "thigh_l": {"flexion": 100, "rotation": -10},
+        "foot_r": {"dorsiflexion": -20},
+        "foot_l": {"dorsiflexion": -20},
+        "toes_r": {"extension": 50},
+        "toes_l": {"extension": 50},
+        "upper_arm_r": {"flexion": 149.98, "abduction": 5.81, "rotation": -31.65},
+        "scapula_r": {"protraction": 5, "upward": 0.1},
+        "upper_arm_l": {"flexion": 149.92, "abduction": 5.83, "rotation": -31.66},
+        "scapula_l": {"protraction": 5, "upward": 0.12},
+        "forearm_r": {"flexion": 40},
+        "forearm_l": {"flexion": 2.27}
+      }
+    }
+  },
+  "clips": {
+    "my_clip": {
+      "keys": [
+        {
+          "time": 0,
+          "pose": "my_clip_1",
+          "hold": {
+            "flat_palm": {"prop": "floor"},
+            "ball": {"prop": "floor"}
+          },
+          "reach": ["upper_arm"]
+        },
+        {
+          "time": 1.2,
+          "pose": "my_clip_2",
+          "hold": {
+            "flat_palm": {"prop": "floor"},
+            "ball": {"prop": "floor"}
+          },
+          "reach": ["upper_arm"],
+          "letGo": ["flat_palm_r"]
+        },
+        {
+          "time": 1.8,
+          "pose": "my_clip_3",
+          "hold": {
+            "flat_palm_l": {"prop": "floor"},
+            "ball": {"prop": "floor"}
+          },
+          "reach": ["upper_arm_l"]
+        },
+        {
+          "time": 2.4,
+          "pose": "my_clip_1",
+          "hold": {
+            "flat_palm": {"prop": "floor"},
+            "ball": {"prop": "floor"}
+          },
+          "reach": ["upper_arm"]
+        }
+      ],
+      "loop": true
+    }
+  }
+}

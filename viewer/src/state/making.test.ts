@@ -450,6 +450,51 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(again.frames.reach).toEqual(v.made!.frames.reach);
   });
 
+  it("saves a clip whose right hand is let go at a key, lifted and set down again, which opens again with the same clip", async () => {
+    const { v } = posed();
+    pike(v);
+    v.goToKey(1);
+    expect(v.setKeyLetGo(1, "flat_palm_r", true)).toBeNull(); // from the frame of the key at 1.2 s on
+    // the hand comes off the floor: the own pose at that key holds all the key holds; it lets go of the right palm
+    // and bends the elbow, and goes in as a key at 1.8 s; the key at 2.4 s holds the palm on the floor again
+    v.setHold("flat_palm_r", null);
+    v.setTab("joints");
+    v.setAngle("forearm_r", "flexion", 40);
+    v.setTab("moves");
+    v.addKey(1.8);
+    expect(v.madeProblem).toBe("");
+    expect(v.making!.clip.keys.map((k) => [k.time, k.letGo])).toEqual([
+      [0, undefined],
+      [1.2, ["flat_palm_r"]],
+      [1.8, undefined],
+      [2.4, undefined],
+    ]);
+    expect(v.making!.clip.keys[2].hold).toEqual({ flat_palm_l: { prop: "floor" }, ball: { prop: "floor" } });
+    const height = (time: number) => {
+      const { rotations, rootTranslation } = v.made!.frames;
+      const f = Math.round(time * 30);
+      return anchorAt(v, "flat_palm_r", rotations[f], rootTranslation[f]).y;
+    };
+    expect(height(1.8)).toBeGreaterThan(0.1); // the hand is up
+    expect(Math.abs(height(0)) + Math.abs(height(2.4))).toBeLessThan(1e-3); // and on the floor where the clip begins and ends
+
+    const saved = v.saveFile();
+    expect(saved.name).toBe("my_clip.motion.json");
+    expect(JSON.parse(saved.text).clips.my_clip.keys.map((k: { letGo?: string[] }) => k.letGo)).toEqual([
+      undefined,
+      ["flat_palm_r"],
+      undefined,
+      undefined,
+    ]);
+    await expect(saved.text).toMatchFileSnapshot("../../../tests/data/viewer-letgo.motion.json");
+    const other = posed().v;
+    other.openFile(saved.text, saved.name);
+    const again = other.opened!.clips.find((c) => c.name === "my_clip")!;
+    expect(again.frames.rotations).toEqual(v.made!.frames.rotations);
+    expect(again.holds).toEqual(v.made!.holds);
+    expect(again.frames.reach).toEqual(v.made!.frames.reach);
+  });
+
   it("goes on with a clip of the file or the examples, shown on as made, and back to the file's when it ends", async () => {
     const { v, figures } = posed();
     v.makeClip("squat");

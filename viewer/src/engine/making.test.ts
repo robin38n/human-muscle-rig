@@ -37,11 +37,18 @@ type Baked = {
   name: string;
   motion: MotionFile;
   jointNames: string[];
-  clips: { name: string; frames: number; rotations: Record<string, Quat[]>; rootTranslation: Vec3[] }[];
+  clips: {
+    name: string;
+    frames: number;
+    holds: { time: number; hold: Record<string, unknown> }[];
+    rotations: Record<string, Quat[]>;
+    rootTranslation: Vec3[];
+  }[];
   surfaces: Record<string, Skin>;
 };
-// the clips the viewer's tests save: a squat with the legs reaching, a pike push-up with the arms
-const FIXTURES = ["viewer-clip", "viewer-arms"];
+// the clips the viewer's tests save: a squat with the legs reaching, a pike push-up with the arms, a pike with the right
+// hand let go at a key, lifted and set down again
+const FIXTURES = ["viewer-clip", "viewer-arms", "viewer-letgo"];
 
 const DEGREES = 0.01; // as motion.test.ts
 const METRES = 1e-4;
@@ -204,6 +211,10 @@ describe.each(FIXTURES)("%s saved by the viewer, as the pipeline bakes it", (fix
     for (const clip of file.clips) {
       const reference = baked!.clips.find((c) => c.name === clip.name)!;
       expect(clip.frames.rotations.length, clip.name).toBe(reference.frames);
+      // what holds from which time, the anchors let go of among them
+      const timeline = (entries: { time: number; hold: Record<string, unknown> }[]) =>
+        entries.map(({ time, hold }) => [time, Object.keys(hold).sort()]);
+      expect(timeline(clip.holds ?? []), clip.name).toEqual(timeline(reference.holds ?? []));
       let [off, away] = [0, 0];
       clip.frames.rotations.forEach((frame, f) => {
         frame.forEach((q, j) => {
