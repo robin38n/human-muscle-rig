@@ -161,8 +161,8 @@ def cases(motion):
                 {"time": 0.6, "pose": "plank"},
             ]
         },
-        # the bent right arm, which reaches, let go: it keeps its bend in that frame and eases it out by the next key, and
-        # the root eases out the shift the palm gave it; the last key takes the palm again where it comes down
+        # the bent right arm, which reaches, let go: it keeps its bend in that frame and eases it out by the next key,
+        # and the root the shift the palm gave it; the last key takes the palm again where it comes down
         "let_go_reaching": {
             "keys": [
                 {"time": 0.0, "pose": "pike_bent"},

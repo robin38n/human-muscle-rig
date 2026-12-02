@@ -270,7 +270,20 @@ describe.skipIf(!meta || !examples || !held || !floor)("motion files on the buil
       },
     });
     fails(letting(["flat_palm"]), /clip c at 0 s: lets go of flat_palm_r, which it does not hold/);
-    fails(letting(["heel", "ball"]), /clip c at 0 s: lets go of all it holds/);
+    expect(() => opened(letting(["heel", "ball"]))).not.toThrow(); // it flies and lands at 1 s on the squat's hold
+    const flying = (landing: object) => ({
+      ...letting([]),
+      clips: {
+        c: {
+          keys: [
+            { time: 0, pose: "a", letGo: ["heel", "ball"] },
+            { time: 1, pose: "stand", ...landing },
+          ],
+        },
+      },
+    });
+    fails(flying({}), /clip c: flies to its end; a later key has to take a hold/);
+    fails(flying({ hold: { heel: { pin: true } } }), /clip c at 1 s: comes down on pins alone/);
     const late = {
       ...letting([]),
       clips: {
