@@ -114,23 +114,28 @@ const nextKey = (keys: number[], f: number, fps: number) => keys.find((t) => Mat
 /** What frame `f` keeps of something let go in frame `start`: 1 - u, the keys' ease u of the share of time to `end`. */
 function keep(f: number, start: number, end: number, fps: number): number {
   const span = end - start / fps;
-  const s = span > 0 ? Math.min(1, (f - start) / fps / span) : 1;
+  const s = span > 0 ? Math.min(1, (f - start) / fps / span) : Number(f > start);
   return 1 - s * s * (3 - 2 * s);
 }
 
-/** Whether the targets `now` only let go of some of `before`: every anchor they hold was held there the same. */
-function released(before: Held[], now: Held[]): boolean {
+/**
+ * Whether the targets `now` of a frame differ from `before` only by anchors let go and by anchors taken again on pins
+ * this frame set where they came down (`made`): every anchor held in both is held the same.
+ */
+function eased(before: Held[], now: Held[], made: Set<Anchor>): boolean {
   const same = (a: Target, b: Target) =>
     a === b ||
     (a.kind === b.kind &&
       a.point.equals(b.point) &&
       (a.direction && b.direction ? a.direction.equals(b.direction) : a.direction === b.direction));
+  const was = (anchor: Anchor) => before.find((h) => h.anchor === anchor);
+  const taken = now.filter(({ anchor }) => !was(anchor));
+  const changed = taken.length > 0 || before.length > now.length - taken.length;
   return (
-    now.length < before.length &&
-    now.every(({ anchor, target }) => {
-      const was = before.find((h) => h.anchor === anchor);
-      return was !== undefined && same(was.target, target);
-    })
+    before.length > 0 &&
+    changed &&
+    taken.every(({ anchor }) => made.has(anchor)) &&
+    now.every(({ anchor, target }) => !was(anchor) || same(was(anchor)!.target, target))
   );
 }
 
@@ -526,7 +531,7 @@ export class Holds {
         // the landing begins as a clip's first hold, where the figure took off
         if (takeoff) [near, turn, pins, started] = [takeoff.out.root, takeoff.turn, new Map(), false];
         const reached = new Map(legs.map((leg) => [leg.joints[0], leg])); // the limbs that reach in this frame
-        const [start, startSoft] = [fixed, soft];
+        const [start, startSoft, made] = [fixed, soft, new Set<Anchor>()]; // made: the pins this frame sets
         let now: string[] | null = null;
         let flies = false;
         for (const begin of begins.get(f) ?? []) {
@@ -552,6 +557,7 @@ export class Holds {
           const own = this.#heldBy(begin.reach, hold);
           const pinned = (h: Targets[number]) =>
             h.target === "pin" || (own.has(h.anchor.name) && h.target.kind !== "point");
+          for (const { anchor } of hold.filter(pinned)) if (!pins.has(anchor)) made.add(anchor);
           pins = new Map(
             hold
               .filter(pinned)
@@ -568,8 +574,8 @@ export class Holds {
           (leg) => now?.includes(rig.joints[leg.joints[0]].name) && !reaching.has(leg.joints[0]),
         );
         const placed: Placement = this.placement(q, fixed, { lift: lift[f], near, turn, soft });
-        // where the anchors let go had put the root, eased out by the next key
-        if (!flies && !takeoff && released(start, fixed)) {
+        // where the hold before had put the root, eased out by the next key where anchors are let go or taken on pins
+        if (!flies && !takeoff && eased(start, fixed, made)) {
           const kept = this.placement(q, start, { lift: lift[f], near, turn, soft: startSoft });
           const shift = new THREE.Vector3(...kept.root).sub(new THREE.Vector3(...placed.root));
           shifts.push({ start: f, end: nextKey(keys, f, fps), shift: apply(fixedBy(fixed, soft), shift) });

@@ -557,7 +557,7 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=()):
             if takeoff is not None:  # the landing begins as a clip's first hold, where the figure took off
                 near, turn, pins, started = out[takeoff[0]], takeoff[1], {}, False
             reached, now, flies = {leg.joints[0]: leg for leg in bent}, None, False  # the limbs reaching in the frame
-            start, start_soft = fixed, soft
+            start, start_soft, made = fixed, soft, set()  # made: the pins this frame sets
             for hold, reach in begins.get(f, ()):
                 if not hold:
                     flies = True
@@ -575,6 +575,11 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=()):
                 world = pose.world_matrices(skeleton, placed, root)
                 names = _held_by(skeleton, reach, hold)
                 feet = {a for a, t in hold.items() if a.name in names and (t is PIN or t.kind != "point")}
+                made |= {
+                    anchor
+                    for anchor, target in hold.items()
+                    if (target is PIN or anchor in feet) and anchor not in pins
+                }
                 pins = {
                     anchor: pins.get(anchor) or props.Target("point", anchor.at(skeleton, layers, world))
                     for anchor, target in hold.items()
@@ -588,9 +593,8 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=()):
             gone = [leg for j, leg in reached.items() if now and j in now and j not in reaching]
             before = near, turn
             turn, out[f] = pose.placement(skeleton, layers, q, held=fixed, near=near, turn=turn, soft=soft)
-            if (
-                not flies and takeoff is None and _released(start, fixed)
-            ):  # where the anchors let go had put the root, eased out
+            # where the hold before had put the root, eased out where anchors are let go or taken on pins
+            if not flies and takeoff is None and _eased(start, fixed, made):
                 _, kept = pose.placement(
                     skeleton, layers, q, held=start, near=before[0], turn=before[1], soft=start_soft
                 )
@@ -625,20 +629,25 @@ def _keep(f, start, end):
     """What frame `f` keeps of something let go in frame `start`, eased out as the keys ease (u = s² (3 - 2s), s the
     share of the time from `start` to `end`, the next key's time, gone)."""
     span = end - start / pose.FPS
-    s = min(1.0, (f - start) / pose.FPS / span) if span > 0 else 1.0
+    s = min(1.0, (f - start) / pose.FPS / span) if span > 0 else float(f > start)
     return 1 - s * s * (3 - 2 * s)
 
 
-def _released(before, now):
-    """Whether the targets `now` only let go of some of `before`: every anchor they hold was held there the same."""
-    was = dict(before)
+def _eased(before, now, made):
+    """Whether the targets `now` of a frame differ from `before` only by anchors let go and by anchors taken again on
+    pins this frame set where they came down (`made`): every anchor held in both is held the same."""
+    was, held = dict(before), dict(now)
 
     def same(a, b):
         return a is b or (
             a.kind == b.kind and np.array_equal(a.point, b.point) and np.array_equal(a.direction, b.direction)
         )
 
-    return len(now) < len(was) and all(anchor in was and same(was[anchor], t) for anchor, t in now)
+    taken = [anchor for anchor in held if anchor not in was]
+    changed = bool(taken) or len(was) > len(held) - len(taken)
+    return (
+        bool(was) and changed and all(a in made for a in taken) and all(same(was[a], held[a]) for a in held if a in was)
+    )
 
 
 def _fixed_by(held, soft):
