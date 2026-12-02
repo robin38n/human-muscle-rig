@@ -305,7 +305,7 @@ Item numbers stay as first given. Done, and where: 1, 2, 5, 17, 20 §15; 3, 23 �
 ### Decided
 
 - **Poses set by hand** are the model's use: what a measurement over the range shows to fail broadly is fixed in order or documented; single odd results of dragging get no effort (CLAUDE.md).
-- **Limits** (owner, 2026-12-02): a move that works and looks right is not to fail on a limit set too tight, and a later run must be able to tell that nothing broke. A limit moves only on a measurement and renders looked at (§36); the examples' measured values are recorded, and a test fails when one gets worse.
+- **Limits** (owner, 2026-12-02): a move that works and looks right is not to fail on a limit set too tight, and a later run must be able to tell that nothing broke. A limit moves only on a measurement and renders looked at (§36); the examples' measured values are recorded, and a test fails when one gets worse. The see-through check judges from the directions an app's camera reaches, 15° below to 60° above the horizon (§36): accepted (owner, 2026-12-02).
 - **Motion files** must be valid for Xcode and Swift (owner, 2026-11-24; §15).
 - **The wrap** became continuous before any release fixed the ratios (§11).
 - **Unlisted patch pairs** stay undrawn: each covers 20–75 faces, several pair structures that only lie near each other, and every patch adds cells to the contract; the check names them, so one can be listed when an app asks.
