@@ -190,7 +190,9 @@ def run(path, out=None, blender=False, log=print):
     def see_through(variant):
         if not counts:
             counts.update(rays_from_outside({"full": rigged, "lite": light}, frames))
-        return verify.check_see_through(counts[variant], kinds, variant)
+        shown = {"full": rigged, "lite": light}[variant]
+        place = lambda f: verify.see_through_place(shown, frames[f])  # noqa: E731
+        return verify.check_see_through(counts[variant], kinds, variant, place)
 
     checks = [
         ("range of motion", lambda: check_range(motion)),

@@ -9,7 +9,8 @@ from .. import fixtures, pose, rays
 from ..paths import BUILD
 from .files import _metadata
 
-# share of the rays from outside that meet a face from behind first, in any authored pose or clip frame (§13.7)
+# share of the rays from outside that meet a face from behind first, in any authored pose or clip frame (§13.7), from
+# the directions an app views from (rays.VIEWED, DESIGN §36)
 SEE_THROUGH = {"full": 0.0015, "lite": 0.004}
 # the lighter surface follows the full one: in any pose or clip frame at most FOLLOW_SHARE of its vertices move
 # more than FOLLOW metres towards or away from the full model's nearest vertex, against the rest pose
@@ -65,11 +66,29 @@ def see_through_frames(release, motion):
     }
 
 
-def check_see_through(counts, kinds, variant):
-    """Rays from outside on a grid of rays.STEP from 14 directions whose first face is met from behind (§13.7): at
-    most SEE_THROUGH[variant] of them in any authored pose or clip frame; the range sweeps are reported only.
+def see_through_place(m, q):
+    """The structure whose faces the rays from outside (rays.VIEWED) meet from behind most often in one frame."""
+    sk = m.skeleton
+    V, J, W, F = rays.joined(m)
+    P = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q)))
+    cell = np.concatenate([layer.cell[layer.F[:, 0]] for layer in m.layers.values()]).astype(int)
+    met = [face[behind] for d, viewed in zip(rays.DIRECTIONS, rays.VIEWED) if viewed
+           for face, behind in [rays.first_hits(P, F, d, rays.STEP)]]  # fmt: skip
+    cells = cell[np.concatenate(met)]
+    if not len(cells):
+        return "nowhere"
+    names = {i.cell: i.id for i in m.instances}
+    most = int(np.bincount(cells).argmax())
+    return names.get(most, f"cell {most}")
 
-    counts: {frame: (met from behind, rays)}; kinds: {kind: [frame names]}.
+
+def check_see_through(counts, kinds, variant, place=None):
+    """Rays from outside on a grid of rays.STEP from the directions an app views from (rays.VIEWED) whose first face
+    is met from behind (§13.7, §36): at most SEE_THROUGH[variant] of them in any authored pose or clip frame; the range
+    sweeps are reported only.
+
+    counts: {frame: (met from behind, rays)}; kinds: {kind: [frame names]}; place: frame name -> the structure most
+    met from behind there (see_through_place), named with a failure.
     """
     limit, problems, parts = SEE_THROUGH[variant], [], []
     for kind, names in kinds.items():
@@ -77,7 +96,8 @@ def check_see_through(counts, kinds, variant):
         worst = max(share, key=share.get)
         total = sum(counts[name][0] for name in names) / max(sum(counts[name][1] for name in names), 1)
         if kind != "range sweep" and share[worst] > limit:
-            problems.append(f"{worst}: {share[worst]:.3%} of the rays (limit {limit:.2%})")
+            at = f", most on {place(worst)}" if place else ""
+            problems.append(f"{worst}: {share[worst]:.3%} of the rays (limit {limit:.2%}){at}")
         parts.append(f"{len(names)} {kind}s at most {share[worst]:.3%} ({worst}), {total:.3%} of all rays")
     return not problems, "; ".join(problems + parts) + " (sweeps not limited)"
 

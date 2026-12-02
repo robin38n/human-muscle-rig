@@ -3,7 +3,8 @@
 Rays run parallel, one every few millimetres across the figure, from 14 directions. The first face a ray meets
 is found by projecting the faces onto the plane across the rays: a ray through a face's triangle there meets it
 at the depth between its corners, and the nearest such face is the one seen. A ray that meets that face from
-behind looks into the figure, which back-face culling leaves empty.
+behind looks into the figure, which back-face culling leaves empty. See-through counts only the directions of the
+views an app gives (DESIGN §23, §36): a camera from 15 degrees below to 60 degrees above the orbit point.
 """
 
 import numpy as np
@@ -20,6 +21,9 @@ DIRECTIONS = np.array(
     float,
 )
 DIRECTIONS /= np.linalg.norm(DIRECTIONS, axis=1, keepdims=True)
+# rays travelling along d come from a camera at the elevation asin(-d.y): the level ones and those from 35 degrees
+# above are an app's views; from straight above or below and from 35 degrees below no app looks
+VIEWED = (np.degrees(np.arcsin(-DIRECTIONS[:, 1])) >= -15) & (np.degrees(np.arcsin(-DIRECTIONS[:, 1])) <= 60)
 FIST = {"fingers_01": {"flexion": 90}, "fingers_02": {"flexion": 110}, "fingers_03": {"flexion": 80},
         "thumb_01": {"flexion": 50}, "thumb_02": {"flexion": 80}}  # fmt: skip
 # the combined sweeps of DESIGN §13.1, beside each single rotation at both ends of its range and halfway
@@ -117,13 +121,14 @@ def first_hits(V, F, direction, step):
 
 
 def see_through(V, F, step=STEP):
-    """(rays whose first face is met from behind, rays that meet the figure, faces met first from the front) over
-    all directions."""
+    """(rays whose first face is met from behind, rays that meet the figure, both over the directions an app views
+    from (VIEWED), and faces met first from the front over all directions)."""
     back = hit = 0
     front = np.zeros(len(F), bool)
-    for d in DIRECTIONS:
+    for d, viewed in zip(DIRECTIONS, VIEWED):
         face, behind = first_hits(V, F, d, step)
-        back, hit = back + int(behind.sum()), hit + len(behind)
+        if viewed:
+            back, hit = back + int(behind.sum()), hit + len(behind)
         front[face[~behind]] = True
     return back, hit, front
 

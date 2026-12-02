@@ -6,17 +6,20 @@ import numpy as np
 from .. import catalog, pose
 
 STRETCH_LIMIT = (0.35, 2.8)  # a triangle whose area changes beyond this range counts as distorted
-# per frame: share of triangles that may be distorted or flipped, range of per-structure volume change
-LIMITS = {
-    "clip": {"distorted": 0.015, "flipped": 0.008, "volume": (0.4, 2.6)},
-    "pose": {"distorted": 0.02, "flipped": 0.012, "volume": (0.3, 2.6)},
-}
-# the lighter model, set with the owner from its first build (DESIGN §13.6): one surface stretches over armpit
-# and groin where the full model's muscles pass through each other; a cell is a patch of that surface, not a
-# closed solid, so there is no volume to keep
-LITE_LIMITS = {"clip": {"distorted": 0.025, "flipped": 0.012}, "pose": {"distorted": 0.035, "flipped": 0.02}}
+# per pose or clip frame: share of triangles that may be distorted or flipped, range of per-structure volume change.
+# A frame of a clip is a pose and is judged as one (DESIGN §36). The shares count folds no view shows (of the 1574
+# triangles a hanging knee raise flips, 188 are seen); what shows of a fold is what "see-through" counts. Flipped: a
+# hang with hips and knees bent to the ends of their ranges looks right at 1.90 %, while a blade turned up past the
+# combined limit looks wrong at 0.94 % and fails see-through
+LIMITS = dict.fromkeys(("clip", "pose"), {"distorted": 0.02, "flipped": 0.02, "volume": (0.3, 2.6)})
+# the lighter model (DESIGN §13.6, §36): one surface stretches over armpit and groin where the full model's muscles
+# pass through each other; a cell is a patch of that surface, not a closed solid, so there is no volume to keep. A
+# hang with hips and knees bent 140 and 150 looks right at 2.34 % flipped, to the ends of their ranges at 4.07 %
+# distorted; arms overhead with the blade turned up 60 look wrong at 2.67 % flipped and pass see-through
+LITE_LIMITS = dict.fromkeys(("clip", "pose"), {"distorted": 0.041, "flipped": 0.024})
 CROSSING = 0.002  # metres a structure may sink into its neighbour before it counts
-CONTACT_LIMITS = {"clip": 0.02, "pose": 0.035}  # share of the facing surface points that may cross in a frame
+# share of the facing surface points that may cross in a pose or clip frame, most of them ribs under the intercostals
+CONTACT_LIMITS = dict.fromkeys(("clip", "pose"), 0.035)
 # metres a limb may reach into the trunk in a pose or clip frame. Upper arm and thigh rest against the body and
 # both give way: the hanging upper arm reaches 17 mm into the stretched flank of the side bend. From elbow and
 # knee down a limb only touches it: 9 mm where the forearm rests on that flank. Forearms that went into the
@@ -33,11 +36,12 @@ LITE_JOINT_LIMITS = {"distorted": 0.36, "flipped": 0.22}
 BENT = {"shin": {"rotation": ("flexion", 90)}}
 
 
-def deformation(m, q, around=None):
+def deformation(m, q, around=None, cells=None):
     """One posed frame: shares of distorted and flipped triangles, and the volume change of every structure.
 
     With `around` (joint indices) only the tissue between those joints and the rest of the body counts:
-    triangles that neither follow them fully nor not at all.
+    triangles that neither follow them fully nor not at all. A dict `cells` gets, per measure, the count of
+    distorted and flipped triangles of each cell.
     """
     from .. import meshops
 
@@ -54,17 +58,24 @@ def deformation(m, q, around=None):
             share = (layer.weights * np.isin(layer.joints, around)).sum(axis=1)[F]
             ok &= (share.max(axis=1) > 0.05) & (share.min(axis=1) < 0.95)
         ratio = a1[ok] / a0[ok]
-        distorted += int(((ratio < STRETCH_LIMIT[0]) | (ratio > STRETCH_LIMIT[1])).sum())
+        stretched = (ratio < STRETCH_LIMIT[0]) | (ratio > STRETCH_LIMIT[1])
+        distorted += int(stretched.sum())
         total += int(ok.sum())
         # a triangle that turns against its rest normal (rotated with its dominant joint) has flipped
         n0 = np.cross(V0[F[:, 1]] - V0[F[:, 0]], V0[F[:, 2]] - V0[F[:, 0]])
         n1 = np.cross(V1[F[:, 1]] - V1[F[:, 0]], V1[F[:, 2]] - V1[F[:, 0]])
         R = matrices[layer.joints[F[:, 0], 0], :3, :3]
-        flipped += int((np.einsum("ij,ij->i", np.einsum("nij,nj->ni", R, n0), n1)[ok] < 0).sum())
+        turned = np.einsum("ij,ij->i", np.einsum("nij,nj->ni", R, n0), n1)[ok] < 0
+        flipped += int(turned.sum())
+        if cells is not None:
+            for measure, bad in (("distorted", stretched), ("flipped", turned)):
+                count = cells.setdefault(measure, {})
+                for cell, n in zip(*np.unique(layer.cell[F[ok][bad, 0]], return_counts=True)):
+                    count[int(cell)] = count.get(int(cell), 0) + int(n)
         # volume per structure (all meshes are closed, so the signed volume is meaningful)
-        cells = layer.cell[F[:, 0]]
-        vol0 = np.bincount(cells, np.einsum("ij,ij->i", V0[F[:, 0]], np.cross(V0[F[:, 1]], V0[F[:, 2]])))
-        vol1 = np.bincount(cells, np.einsum("ij,ij->i", V1[F[:, 0]], np.cross(V1[F[:, 1]], V1[F[:, 2]])))
+        cells_of = layer.cell[F[:, 0]]
+        vol0 = np.bincount(cells_of, np.einsum("ij,ij->i", V0[F[:, 0]], np.cross(V0[F[:, 1]], V0[F[:, 2]])))
+        vol1 = np.bincount(cells_of, np.einsum("ij,ij->i", V1[F[:, 0]], np.cross(V1[F[:, 1]], V1[F[:, 2]])))
         for cell in np.flatnonzero(vol0):
             volume[int(cell)] = float(vol1[cell] / vol0[cell])
     return distorted / max(total, 1), flipped / max(total, 1), volume
@@ -75,8 +86,8 @@ def check_deformation(m, clips, motion, limits=LIMITS):
 
     Linear blend skinning always folds a little tissue on the inside of a bend, so the limits are
     fractions of all triangles rather than zero; a weighting bug exceeds them by orders of magnitude.
-    The poses go to the end of the range of motion and get wider limits than the clips. Limits without
-    `volume` (the lighter model's) leave the volume out.
+    A frame of a clip is judged as a pose is. Limits without `volume` (the lighter model's) leave the volume out.
+    A failure names its value, the limit, the frame and the structure with the most of it.
     """
     cell_name = {i.cell: i.id for i in m.instances}
     frames = [
@@ -85,26 +96,32 @@ def check_deformation(m, clips, motion, limits=LIMITS):
         for frame in range(0, len(clip["times"]), 6)
     ]
     frames += [("pose", f"pose {name}", motion.local(name)[0]) for name in motion.poses]
-    worst = {kind: {"distorted": (0.0, ""), "flipped": (0.0, ""), "volume": (1.0, "")} for kind in limits}
+    start = {"distorted": (0.0, "", None), "flipped": (0.0, "", None), "volume": (1.0, "", None)}  # value, where, q
+    worst = {kind: dict(start) for kind in limits}
     for kind, where, q in frames:
         distorted, flipped, volume = deformation(m, q)
         w = worst[kind]
         if distorted > w["distorted"][0]:
-            w["distorted"] = (distorted, where)
+            w["distorted"] = (distorted, where, q)
         if flipped > w["flipped"][0]:
-            w["flipped"] = (flipped, where)
+            w["flipped"] = (flipped, where, q)
         cell = max(volume, key=lambda c: abs(np.log(max(volume[c], 1e-9))))
         if abs(np.log(max(volume[cell], 1e-9))) > abs(np.log(w["volume"][0])):
-            w["volume"] = (volume[cell], f"{cell_name.get(cell, f'cell {cell}')} in {where}")
+            w["volume"] = (volume[cell], f"{cell_name.get(cell, f'cell {cell}')} in {where}", q)
     problems, details = [], []
     for kind, limit in limits.items():
         w = worst[kind]
-        if w["distorted"][0] > limit["distorted"]:
-            problems.append(f"{kind}s: too many distorted triangles")
-        if w["flipped"][0] > limit["flipped"]:
-            problems.append(f"{kind}s: too many flipped triangles")
+        for measure in ("distorted", "flipped"):
+            value, where, q = w[measure]
+            if value > limit[measure]:
+                counted = {}
+                deformation(m, q, cells=counted)
+                cell = max(counted[measure], key=counted[measure].get)
+                problems.append(f"{kind}s: {value:.2%} of the triangles {measure} (limit {limit[measure]:.1%}) in "
+                                f"{where}, most on {cell_name.get(cell, f'cell {cell}')}")  # fmt: skip
         if "volume" in limit and not limit["volume"][0] <= w["volume"][0] <= limit["volume"][1]:
-            problems.append(f"{kind}s: volume change out of range")
+            low, high = limit["volume"]
+            problems.append(f"{kind}s: volume x{w['volume'][0]:.2f} (limit {low:g} to {high:g}) of {w['volume'][1]}")
         volume = f", worst volume x{w['volume'][0]:.2f} ({w['volume'][1]})" if "volume" in limit else ""
         details.append(
             f"{kind}s: distorted {w['distorted'][0]:.2%} ({w['distorted'][1]}), flipped {w['flipped'][0]:.2%} "
@@ -169,7 +186,7 @@ def check_contacts(m, clips, motion):
         for frame in range(0, len(clip["times"]), 6)
     ]
     frames += [("pose", f"pose {pose_name}", motion.local(pose_name)[0]) for pose_name in motion.poses]
-    worst = {kind: (0.0, "", "") for kind in CONTACT_LIMITS}
+    worst = {kind: (0.0, "", "") for kind in CONTACT_LIMITS}  # share, frame, the pair with the most
     for kind, where, q in frames:
         depth = contacts.crossed(q)
         bad = depth > CROSSING
@@ -179,7 +196,8 @@ def check_contacts(m, clips, motion):
                 pairs[(a, b)] = pairs.get((a, b), 0) + 1
             a, b = max(pairs, key=pairs.get)
             worst[kind] = (float(bad.mean()), where, f"mostly {name[int(a)]} through {name[int(b)]}")
-    problems = [f"{kind}s: too many crossings" for kind, limit in CONTACT_LIMITS.items() if worst[kind][0] > limit]
+    problems = [f"{kind}s: {worst[kind][0]:.2%} of the facing points cross (limit {limit:.1%}) in {worst[kind][1]}, "
+                f"{worst[kind][2]}" for kind, limit in CONTACT_LIMITS.items() if worst[kind][0] > limit]  # fmt: skip
     detail = "; ".join(f"{kind}s: {worst[kind][0]:.2%} of the facing points cross ({worst[kind][1]}, {worst[kind][2]})"
                        for kind in CONTACT_LIMITS)  # fmt: skip
     return not problems, "; ".join(problems + [f"{len(contacts.a)} facing points; {detail}"])

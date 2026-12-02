@@ -85,6 +85,7 @@ from .checks.surface import (  # noqa: F401
     check_seen,
     closed_manifold,
     see_through_frames,
+    see_through_place,
 )
 from .paths import BUILD
 
@@ -109,11 +110,12 @@ def run(release=None, log=print, blender=True):
         kinds = see_through_frames(release, motion)
         frames = {name: q for group in kinds.values() for name, q in group.items()}
         counts, seen, fronts = rays.measured({"full": full, "lite": light}, frames, log)
-        return counts, {kind: list(group) for kind, group in kinds.items()}, seen, fronts
+        return counts, {kind: list(group) for kind, group in kinds.items()}, seen, fronts, frames
 
     def see_through(variant):
-        counts, kinds = rays_from_outside()[:2]
-        return check_see_through(counts[variant], kinds, variant)
+        counts, kinds, _, _, frames = rays_from_outside()
+        shown = {"full": full, "lite": light}[variant]
+        return check_see_through(counts[variant], kinds, variant, lambda name: see_through_place(shown, frames[name]))
 
     def seen(variant):
         return check_seen(release, variant, motion, lattice(), rays_from_outside()[2][variant])
