@@ -3,10 +3,10 @@
 # back until the head comes down in front of the hands, 9 cm above the floor, and the arms push up again.
 #
 # `pike` holds palms and balls on the floor, and the arms reach (`reach`): upper arm, forearm and hand bend so that
-# each palm lies on the floor with its tilt. The clip of the keys below, held by pins from 0.2 s, is
-# tests/data/pike_push_up.yaml: not in the release while the lighter model's file budget has no room for a clip
-# (DESIGN §27). The keys are fitted to the same pins, so that the arms bend little between them; the angles with
-# decimals are fitted to that, and the palms of the top to lie flat.
+# each palm lies on the floor with its tilt. The clip `pike_push_up` below starts on that pose, with the palms and the
+# balls pinned where it puts them (DESIGN §37), and the arms reach the pins in every frame. The keys are fitted to the
+# same pins, so that the arms bend little between them; the angles with decimals are fitted to that, and the palms of
+# the top to lie flat.
 
 poses:
   pike:                             # set down on the hands and the balls of the feet
@@ -36,3 +36,13 @@ poses:
     foot: {dorsiflexion: -22.13}
     toes: {extension: 60.7}         # the toes stay flat as the feet turn about their balls
     neck: {flexion: -5}
+
+clips:
+  pike_push_up:
+    loop: true
+    check_at: [1.1, 2.0, 3.0]
+    keys:
+      - [0.0, pike, {hold: {flat_palm: pin, ball: pin}}]
+      - [2.0, pike_bottom]
+      - [2.3, pike_bottom]
+      - [3.8, pike_top]

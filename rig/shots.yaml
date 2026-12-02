@@ -109,6 +109,10 @@ shots:
   # ---- the pike: palms and balls of the feet on the floor, the arms reaching the palms
   - {name: pike_side, pose: pike, view: [90, 5], highlight: {groups: [shoulders, triceps]}}
   - {name: pike_front_q, pose: pike, view: [20, 10]}
+  # ---- the pike push-up: the palms and the balls pinned, the head down between the hands
+  - {name: pike_push_up_bottom_side, clip: pike_push_up, time: 2.0, view: [90, 5], highlight: {groups: [shoulders, triceps]}}
+  - {name: pike_push_up_half_q, clip: pike_push_up, time: 1.1, view: [35, 12], highlight: {groups: [shoulders, triceps]}}
+  - {name: pike_push_up_bottom_back_q, clip: pike_push_up, time: 2.0, view: [150, 20], highlight: {groups: [triceps, upper_back]}}
 
 # The lighter model (DESIGN §13): normal view only, framed round its own surface, placed as the full model.
 lite:
@@ -122,3 +126,4 @@ lite:
   - {name: lite_squat_bottom_side, pose: squat_bottom, view: [90, 5]}
   - {name: lite_squat_bottom_front, pose: squat_bottom, view: [0, 5]}
   - {name: lite_pike_side, pose: pike, view: [90, 5]}
+  - {name: lite_pike_push_up_bottom_side, clip: pike_push_up, time: 2.0, view: [90, 5]}

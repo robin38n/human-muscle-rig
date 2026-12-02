@@ -16,9 +16,10 @@ FILES = {"full": {"glb": f"{NAME}.glb", "glbMeshopt": f"{NAME}.meshopt.glb", "us
          "lite": metadata.lite_files(NAME)}  # fmt: skip
 # limits for a release build
 BUDGET = {"triangles": 180_000, "joints": 254, "influences": 4, "draw_calls": 4, "glb_mb": 16.0, "usdz_mb": 16.0}
-# the lighter model (DESIGN D5); GLB and USDZ 2.6 MB by the owner, 2026-11-25, for the cut outlines (§23)
+# the lighter model (DESIGN D5); GLB and USDZ 2.6 MB by the owner, 2026-11-25, for the cut outlines (§23); meshopt GLB
+# 0.65 and USDZ 3.0 MB, 2026-12-02, for the pike push-up clip (§32)
 LITE_BUDGET = {"triangles": 45_000, "joints": 76, "influences": 4, "draw_calls": 1,
-               "glb_mb": 2.6, "glb_meshopt_mb": 0.6, "usdz_mb": 2.6}  # fmt: skip
+               "glb_mb": 2.6, "glb_meshopt_mb": 0.65, "usdz_mb": 3.0}  # fmt: skip
 COMPONENT = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 

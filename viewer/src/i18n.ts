@@ -585,6 +585,7 @@ const CLIPS: Texts = {
   push_up: ["Push-up", "Liegestütz"],
   handstand_push_up: ["Handstand push-up", "Handstand-Liegestütz"],
   squat: ["Squat", "Kniebeuge"],
+  pike_push_up: ["Pike push-up", "Pike-Liegestütz"],
 };
 
 const PARTS: Texts = {

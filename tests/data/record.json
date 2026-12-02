@@ -134,6 +134,39 @@
     "sunk": 0.002501
    }
   },
+  "clip pike_push_up": {
+   "full": {
+    "balance": 0.18882,
+    "crossing": 0.019705,
+    "distorted": 0.008377,
+    "flipped": 0.006966,
+    "gap": 0.0,
+    "limbs_lower": 0.0,
+    "limbs_upper": 0.006294,
+    "loop": 0.0,
+    "miss": 0.001478,
+    "pressed": 0.003473,
+    "see_through": 0.000151,
+    "stretch_high": 1.562383,
+    "stretch_low": 0.353362,
+    "stretch_step": 0.007422,
+    "sunk": 0.00476,
+    "volume_high": 1.457236,
+    "volume_low": 0.551461
+   },
+   "lite": {
+    "balance": 0.193348,
+    "distorted": 0.022708,
+    "flipped": 0.011354,
+    "follow": 0.000151,
+    "gap": 0.0,
+    "loop": 0.0,
+    "miss": 0.001478,
+    "pressed": 0.004136,
+    "see_through": 0.001795,
+    "sunk": 0.005617
+   }
+  },
   "clip push_up": {
    "full": {
     "balance": 0.22172,

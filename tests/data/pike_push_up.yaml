@@ -1,24 +1,9 @@
-# The pike push-up as a clip (docs/DESIGN.md §27), on the poses of rig/motion/pike.yaml: `pipeline motion` bakes and
-# checks it as a file of one's own (tests/test_anchors.py does). Not in the release while the lighter model's file
-# budget has no room for another clip: to ship it, move the clip into rig/motion/pike.yaml.
-#
-# Set down on the hands and the balls of the feet, then from 0.2 s the palms and the balls are pinned where they are,
-# and the arms reach (`reach`, from the pose `pike`): upper arm, forearm and hand bend so that each palm stays on its
-# pin with its whole turn, in every frame, while the root keeps the balls on theirs.
+# The bottom of the pike push-up (docs/DESIGN.md §27) as a pose by itself, on the poses of rig/motion/pike.yaml: the
+# palms and the balls on the floor, the arms reaching (a hand on a plane keeps its tilt, not its whole turn as a pinned
+# one does in the clip). `pipeline motion` bakes and checks it as a file of one's own (tests/test_anchors.py does).
 
 poses:
-  pike_push_up_bottom:              # the bottom shown by itself: palms and balls on the floor, the arms reaching
+  pike_push_up_bottom:              # palms and balls on the floor, the arms reaching
     base: pike_bottom
     hold: {flat_palm: floor, ball: floor}
     reach: [upper_arm]
-
-clips:
-  pike_push_up:
-    loop: true
-    check_at: [1.1, 2.0, 3.0]
-    keys:
-      - [0.0, pike]
-      - [0.2, pike_top, {hold: {flat_palm: pin, ball: pin}}]
-      - [2.0, pike_bottom]
-      - [2.3, pike_bottom]
-      - [3.8, pike_top]

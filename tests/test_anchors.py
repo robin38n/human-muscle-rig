@@ -1035,24 +1035,31 @@ def test_hands_that_reach_stay_where_they_came_down_on_the_floor_with_their_whol
 def test_the_pike_push_up_passes_every_check_of_pipeline_motion_its_palms_kept_on_their_pins(armed, tmp_path):
     from pipeline import bake
 
-    path = ROOT / "tests" / "data" / "pike_push_up.yaml"  # not in the release (DESIGN 27)
-    results = bake.run(path, tmp_path, log=lambda *_: None)
+    results = bake.run(ROOT / "rig" / "motion" / "pike.yaml", tmp_path, log=lambda *_: None)  # an example (DESIGN 27)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
     m, _ = armed
     sk = m.skeleton
-    motion = pose.Motion(sk, [ROOT / "rig" / "motion", path], body=pose.Body(m), anchors=anchors.load(sk))
+    motion = pose.Motion(sk, [ROOT / "rig" / "motion"], body=pose.Body(m), anchors=anchors.load(sk))
     _, rotations, lift = motion.sample("pike_push_up")
     q, root = anchors.place_clip(m, motion, "pike_push_up", rotations, lift)
-    pinned = 6  # from 0.2 s
-    first = pose.world_matrices(sk, q[pinned], root[pinned])
+    first = pose.world_matrices(sk, q[0], root[0])  # pinned from the first frame (DESIGN 37)
     for side in ("_r", "_l"):
         palm, ball, hand = motion.anchors["flat_palm" + side], motion.anchors["ball" + side], sk.index("hand" + side)
-        for f in range(pinned, len(q)):
+        for f in range(len(q)):
             world = pose.world_matrices(sk, q[f], root[f])
             assert np.linalg.norm(palm.at(sk, m.layers, world) - palm.at(sk, m.layers, first)) < 1e-6, f
             assert turned_by(world[hand, :3, :3], first[hand, :3, :3]) < 1e-4, f
             # the legs do not reach: the root keeps the balls as near as the keys keep the distance between them
             assert np.linalg.norm(ball.at(sk, m.layers, world) - ball.at(sk, m.layers, first)) < 2e-3, f
+
+
+@pickled
+def test_the_bottom_of_the_pike_push_up_as_a_pose_passes_every_check_of_pipeline_motion(armed, tmp_path):
+    from pipeline import bake
+
+    path = ROOT / "tests" / "data" / "pike_push_up.yaml"  # a fixture, not an example: a hand on a plane, not pinned
+    results = bake.run(path, tmp_path, log=lambda *_: None)
+    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
 
 
 @pickled
