@@ -15,6 +15,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 - The durations `pipeline` prints leave out the time a laptop sleeps (`time.monotonic()`): a clip once seemed to take 2 h 06 min that took 3 min and a closed lid.
 - Tests count the posings and the ray measurements per frame, so that the cost per frame cannot grow unseen.
 
+### Added: a key of a clip made in the viewer lets go of what it holds (2026-12-02)
+- The clip maker's chosen key has the rows "Lets go": a switch for each hand or foot (each place) the key holds, which writes the key's `letGo`; a key that lets go keeps it through undo, saving, opening and the debug state. The last key, and a letting go that the clip cannot be played with, are refused in a line under the rows (`viewer/DESIGN.md`, "Clips made in the viewer"). The own pose a key goes to now holds everything the key holds, so that putting it back keeps the key valid.
+
 ### Changed: the known limits of the shoulder's far corners (2026-11-29)
 - `docs/INTEGRATION.md`, "Known limits of a pose": the arm's surface fails in 0.6 % of the poses a body reaches at `easy` and 14 % at `limit` where the limbs also stay out of the trunk (2.3 % and 18.3 % without that), and coracobrachialis and the deltoid at the far corners of the arm's range stay a known limit, with why (DESIGN §35). The model does not change.
 

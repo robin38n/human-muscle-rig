@@ -207,6 +207,13 @@
   opacity: 0.45;
   cursor: default;
 }
+/* a place without a side, in the lets-go rows of a key: one switch across both columns, in words */
+.anchors .side.wide {
+  grid-column: 2 / 4;
+  justify-self: start;
+  width: auto;
+  padding: 0 8px;
+}
 textarea.code {
   display: block;
   width: 100%;

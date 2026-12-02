@@ -1,7 +1,7 @@
 // A clip made in the viewer (DESIGN §26): own poses as keys at their times, played as the reference runtime plays a
 // clip of a motion file (`playClip`), and saved with the poses made for it into a motion file in the public form.
 import type { SavedHold } from "./holds";
-import type { ClipSpec, KeySpec, MotionFile, PoseSpec, PropSpec } from "./meta";
+import type { ClipSpec, Hold, KeySpec, MotionFile, PoseSpec, PropSpec } from "./meta";
 import { holdSpec, legsSpec } from "./motionfile";
 
 /** A clip being made: as a motion file writes it, with the poses made for its keys. */
@@ -97,6 +97,50 @@ export function putBack(m: Making, k: number, name: string, spec: PoseSpec, key:
     ...(letGo && { letGo }),
   };
   return withKeys({ ...m, poses: { ...m.poses, [name]: spec } }, keys);
+}
+
+/** The anchors a key lets go of, each by its own name: a name without a side stands for both twins (`keys.ts`). */
+export function lettingGo(key: KeySpec, anchors: { has(name: string): boolean }): string[] {
+  const names = (key.letGo ?? []).flatMap((n) => (anchors.has(n) ? [n] : [`${n}_r`, `${n}_l`]));
+  return [...new Set(names)];
+}
+
+/**
+ * Key `k` letting go of `names` (anchors by their own name, in the order of `order`; twins are written as one name;
+ * none leaves no `letGo`). The key's pose and hold stay.
+ */
+export function withLetGo(m: Making, k: number, names: string[], order: string[]): Making {
+  const sorted = [...names].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  const keys = m.clip.keys.map((key, i) => {
+    if (i !== k) return key;
+    const { letGo: _, ...rest } = key;
+    return sorted.length ? { ...rest, letGo: legsSpec(sorted) } : rest;
+  });
+  return withKeys(m, keys);
+}
+
+/**
+ * Why a key cannot let go of an anchor: it is the last key, the clip is not played so what it holds is not known, the
+ * key does not hold it, or the clip cannot be played with it let go (`reason`: the runtime's message).
+ */
+export type LetGoNo = "last" | "unknown" | "notHeld" | "cannot";
+
+/** A refusal of a key's letting go: why, and where the clip cannot be played, the runtime's reason. */
+export interface LetGoRefused {
+  no: LetGoNo;
+  reason?: string;
+}
+
+/**
+ * Why key `k` cannot let go of an anchor before the clip is played with it let go, or null: the last key (a later key
+ * has to follow), a clip not played so that `held`, the hold at the key before it lets go, is not known, and an anchor
+ * the key does not hold. These are the format's errors that the key alone decides (keys.ts); the rest (a clip that
+ * flies to its end, or comes down on pins alone, DESIGN §37) the playing says.
+ */
+export function letGoNo(held: Hold | undefined, last: boolean, anchor: string): Exclude<LetGoNo, "cannot"> | null {
+  if (last) return "last";
+  if (!held) return "unknown";
+  return anchor in held ? null : "notHeld";
 }
 
 /** The clip on the equipment of `setup` (none: null), with the poses made for it. */

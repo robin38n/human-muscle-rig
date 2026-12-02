@@ -6,6 +6,8 @@ import {
   type Making,
   keyOf,
   keyTime,
+  letGoNo,
+  lettingGo,
   movedKey,
   passedKey,
   putBack,
@@ -13,6 +15,7 @@ import {
   unused,
   withClip,
   withKey,
+  withLetGo,
   withLoop,
   withSetup,
   withoutKey,
@@ -108,6 +111,34 @@ describe("a clip being made", () => {
     m = putBack(m, 1, "n", { angles: { root: { flexion: 3 } } }, { time: 0, pose: "n", reach: ["thigh"] });
     expect(m.clip.keys[1]).toEqual({ time: 1, pose: "n", reach: ["thigh"], pass: true });
     expect(Object.keys(m.poses)).toEqual(["a", "n"]);
+  });
+
+  it("lets a key go of anchors, twins written as one name, and keeps what it lets go of when another pose goes in", () => {
+    const order = ["palm_r", "palm_l", "ball_r", "ball_l", "back"];
+    const anchors = new Set(order);
+    const m = made([0, "a"], [1, "b"], [2, "a"]);
+    const one = withLetGo(m, 1, ["ball_l", "palm_r"], order);
+    expect(one.clip.keys[1].letGo).toEqual(["palm_r", "ball_l"]); // in the order of the anchors
+    expect(one.clip.keys[0]).not.toHaveProperty("letGo");
+    const both = withLetGo(one, 1, ["ball_l", "ball_r", "back"], order);
+    expect(both.clip.keys[1].letGo).toEqual(["ball", "back"]);
+    expect(lettingGo(both.clip.keys[1], anchors)).toEqual(["ball_r", "ball_l", "back"]); // a name without a side: both
+    expect(lettingGo({ time: 0, pose: "a" }, anchors)).toEqual([]);
+    expect(withLetGo(both, 1, [], order).clip.keys[1]).toEqual({ time: 1, pose: "b" }); // none: no `letGo`
+    const back = putBack(both, 1, "n", { angles: {} }, { time: 0, pose: "n" });
+    expect(back.clip.keys[1].letGo).toEqual(["ball", "back"]);
+  });
+
+  it("says why a key cannot let go of an anchor: the errors of the format that the key decides, and a clip not played", () => {
+    const floor = { kind: "plane" as const, prop: "floor", point: [0, 0, 0] as Vec3, normal: [0, 1, 0] as Vec3 };
+    const held = { ball_r: floor, ball_l: floor, back: { kind: "body" as const, anchor: "ball_r" } };
+    expect(letGoNo(held, false, "ball_r")).toBeNull();
+    expect(letGoNo(held, true, "ball_r")).toBe("last");
+    expect(letGoNo(undefined, false, "ball_r")).toBe("unknown");
+    expect(letGoNo(undefined, true, "ball_r")).toBe("last"); // a key with none after it: that first
+    expect(letGoNo(held, false, "heel_r")).toBe("notHeld");
+    expect(letGoNo({}, false, "ball_r")).toBe("notHeld"); // a clip that holds nothing there
+    expect(letGoNo({ ball_r: floor }, false, "ball_r")).toBeNull(); // all it holds: the figure flies (DESIGN §37)
   });
 
   it("writes a key's hold with pins and its legs that reach as a motion file does", () => {

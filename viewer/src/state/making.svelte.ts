@@ -1,20 +1,24 @@
 import { nameOf } from "../debug";
 import { FPS, type Played, reachOf, reaching } from "../engine/keys";
 import {
+  type LetGoRefused,
   type Making,
   keyOf,
   keyTime,
+  letGoNo,
+  lettingGo,
   movedKey,
   passedKey,
   putBack,
   timedKey,
   unused,
   withKey,
+  withLetGo,
   withLoop,
   withSetup,
   withoutKey,
 } from "../engine/making";
-import type { Clip, MotionFile, PoseSpec } from "../engine/meta";
+import type { Clip, Hold, MotionFile, PoseSpec } from "../engine/meta";
 import { based, legsSpec, played, poseOf, resolved, spelled } from "../engine/motionfile";
 import type { Angles } from "../engine/rig";
 import type { Viewer } from "../state.svelte";
@@ -220,9 +224,8 @@ export class ClipMaker {
     const made = this.made;
     if (made) {
       const f = Math.min(Math.round(key.time * FPS), made.frames.times.length - 1);
-      const now = <T extends { time: number }>(list: T[]) => list.filter((h) => h.time <= key.time + 1e-6).at(-1);
       const [q, root] = [made.frames.rotations[f], made.frames.rootTranslation[f]];
-      this.#side.keep(angles, now(made.frames.holds)?.hold ?? null, now(made.frames.reach)?.reach ?? [], q, root);
+      this.#side.keep(angles, this.#heldAt(k) ?? null, this.#at(made.frames.reach, key.time)?.reach ?? [], q, root);
     } else {
       this.#side.keep(angles, null, [], null, [0, 0, 0]);
     }
@@ -267,7 +270,7 @@ export class ClipMaker {
     const key = this.making?.clip.keys[k];
     if (!key || !this.made) return false;
     try {
-      reaching(this.#viewer.rig, this.#viewer.meta, [joint], this.#at(this.made.frames.holds, key.time)?.hold, "");
+      reaching(this.#viewer.rig, this.#viewer.meta, [joint], this.#heldAt(k), "");
       return true;
     } catch {
       return false;
@@ -294,6 +297,65 @@ export class ClipMaker {
     });
     this.#remake({ ...m, clip: { ...m.clip, keys } });
     if (this.key === k) this.#goToKey(k);
+  }
+
+  /** The anchors key `k` of the clip being made lets go of, each by its own name, in the order of the metadata. */
+  keyLetGo(k: number): string[] {
+    const key = this.making?.clip.keys[k];
+    return key ? this.#inOrder(lettingGo(key, this.#viewer.placer.anchors)) : [];
+  }
+
+  /**
+   * The anchors key `k` holds on something before it lets go of any (the place of the body that a hold names moves
+   * nothing and is left out), in the order of the metadata; null where the clip cannot be played, so the hold is not known.
+   */
+  keyHeld(k: number): string[] | null {
+    const held = this.#heldOf(k);
+    return held ? this.#inOrder(Object.keys(held).filter((a) => held[a].kind !== "body")) : null;
+  }
+
+  /**
+   * Key `k` of the clip being made letting go of `anchor` or not; it applies from the key's frame on. Where the key
+   * cannot let go of it (`letGoNo`), or the clip that played before cannot be played with it let go (the runtime's
+   * reason is given), that is answered and nothing changes. The own pose follows where the key is chosen.
+   */
+  setKeyLetGo(k: number, anchor: string, on: boolean): LetGoRefused | null {
+    const m = this.making;
+    if (!m?.clip.keys[k]) return null;
+    const letting = this.keyLetGo(k);
+    if (on === letting.includes(anchor)) return null;
+    const no = on ? letGoNo(this.#heldOf(k), k === m.clip.keys.length - 1, anchor) : null;
+    if (no) return { no };
+    const now = on ? [...letting, anchor] : letting.filter((a) => a !== anchor);
+    const next = withLetGo(m, k, now, [...this.#viewer.placer.anchors.keys()]);
+    const tried = this.#play(next);
+    if (on && tried.problem && !this.madeProblem) return { no: "cannot", reason: tried.problem };
+    this.#side.record();
+    this.#remake(next, true, tried);
+    if (this.key === k) this.#goToKey(k);
+    return null;
+  }
+
+  // What key `k` holds before it lets go of anything: none (an empty hold) where the clip holds nothing there, undefined
+  // where the clip is not played.
+  #heldOf(k: number): Hold | undefined {
+    return this.made ? (this.#heldAt(k) ?? {}) : undefined;
+  }
+
+  // The hold at key `k` before the key lets go of anything (undefined where the clip is not played or has none): the
+  // last entry of the clip's holds at the key's time, but the key's own letting go, which comes after.
+  #heldAt(k: number): Hold | undefined {
+    const key = this.making?.clip.keys[k];
+    if (!key || !this.made) return undefined;
+    const begun = this.made.frames.holds.filter((h) => h.time <= key.time + 1e-6);
+    if (key.letGo) begun.pop();
+    return begun.at(-1)?.hold;
+  }
+
+  // `names` in the order of the metadata's anchors.
+  #inOrder(names: string[]): string[] {
+    const order = [...this.#viewer.placer.anchors.keys()];
+    return [...names].sort((a, b) => order.indexOf(a) - order.indexOf(b));
   }
 
   // The last of a timeline (`holds`, `reach`) that has begun by `time`.
@@ -344,35 +406,37 @@ export class ClipMaker {
     this.#remake(this.making, false);
   }
 
+  // `next` played as the runtime plays a clip: its frames, or why it cannot be (empty where it has fewer than two keys).
+  #play(next: Making | null): { made: (Clip & { frames: Played }) | null; problem: string } {
+    if (!next || next.clip.keys.length < 2) return { made: null, problem: "" };
+    try {
+      const poses = this.#poseSpecs(next);
+      const setups = {
+        ...this.#side.shelfSetups(),
+        ...this.#side.examples.setups,
+        ...this.#viewer.opened?.file.setups,
+      };
+      const named = resolved(
+        this.#viewer.rig,
+        this.#viewer.meta,
+        poses,
+        setups,
+        next.clip.keys.map((key) => key.pose),
+      );
+      const motion: MotionFile = { poses: named, clips: { [next.name]: next.clip }, setups };
+      return { made: played(this.#viewer.rig, this.#viewer.placer, this.#viewer.meta, motion, next.name), problem: "" };
+    } catch (problem) {
+      return { made: null, problem: (problem as Error).message };
+    }
+  }
+
   // The clip being made set to `next` and played anew (`made`, or why not: `madeProblem`), on both figures; shown
   // anew where it was shown (with `reshow`).
-  #remake(next: Making | null, reshow = true) {
+  #remake(next: Making | null, reshow = true, tried = this.#play(next)) {
     const shown = this.#viewer.clip !== null && this.#viewer.clip === this.madeKey;
     const was = this.making?.name;
     this.making = next;
-    this.made = null;
-    this.madeProblem = "";
-    if (next && next.clip.keys.length >= 2) {
-      try {
-        const poses = this.#poseSpecs(next);
-        const setups = {
-          ...this.#side.shelfSetups(),
-          ...this.#side.examples.setups,
-          ...this.#viewer.opened?.file.setups,
-        };
-        const named = resolved(
-          this.#viewer.rig,
-          this.#viewer.meta,
-          poses,
-          setups,
-          next.clip.keys.map((key) => key.pose),
-        );
-        const motion: MotionFile = { poses: named, clips: { [next.name]: next.clip }, setups };
-        this.made = played(this.#viewer.rig, this.#viewer.placer, this.#viewer.meta, motion, next.name);
-      } catch (problem) {
-        this.madeProblem = (problem as Error).message;
-      }
-    }
+    [this.made, this.madeProblem] = [tried.made, tried.problem];
     this.#side.setClips();
     if (!reshow || !shown) return;
     // the clip made, else the open file's of its name, else the one it was started from

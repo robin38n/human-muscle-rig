@@ -14,7 +14,7 @@ import {
   turned,
 } from "./engine/holds";
 import { FPS, type Played, reachOf } from "./engine/keys";
-import type { Making } from "./engine/making";
+import type { LetGoRefused, Making } from "./engine/making";
 import type {
   Clip,
   Hold,
@@ -1092,6 +1092,18 @@ export class Viewer {
 
   setKeyReach(k: number, joint: string, on: boolean) {
     this.#maker.setKeyReach(k, joint, on);
+  }
+
+  keyHeld(k: number): string[] | null {
+    return this.#maker.keyHeld(k);
+  }
+
+  keyLetGo(k: number): string[] {
+    return this.#maker.keyLetGo(k);
+  }
+
+  setKeyLetGo(k: number, anchor: string, on: boolean): LetGoRefused | null {
+    return this.#maker.setKeyLetGo(k, anchor, on);
   }
 
   setClipLoop(on: boolean) {

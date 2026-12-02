@@ -149,6 +149,146 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(v.making!.clip.keys[1].reach).toEqual(["upper_arm"]);
   });
 
+  // The pike held on both palms and both balls; the key at 1.2 s lets go of some of them.
+  const HELD = ["flat_palm_r", "flat_palm_l", "ball_r", "ball_l"];
+  const holding = (v: Viewer) => v.made!.frames.holds.map((h) => [h.time, Object.keys(h.hold)]);
+
+  it("lets a key go of what it holds, and says why it cannot let go of the rest", () => {
+    const { v } = posed();
+    pike(v);
+    expect([0, 1, 2].map((k) => v.keyHeld(k))).toEqual(Array(3).fill(HELD));
+    expect(v.keyLetGo(1)).toEqual([]);
+    // the format's errors, said before the clip fails
+    expect(v.setKeyLetGo(2, "ball_r", true)).toEqual({ no: "last" });
+    expect(v.setKeyLetGo(1, "heel_r", true)).toEqual({ no: "notHeld" });
+    expect(v.making!.clip.keys[1]).not.toHaveProperty("letGo");
+    expect(v.madeProblem).toBe("");
+    // a clip that holds nothing: known, so nothing is offered and nothing can be let go
+    const free = posed().v;
+    free.selectPose("stand");
+    free.makeClip();
+    free.addKey(0);
+    free.addKey(1);
+    expect([free.keyHeld(0), free.keyHeld(1)]).toEqual([[], []]);
+    expect(free.setKeyLetGo(0, "ball_r", true)).toEqual({ no: "notHeld" });
+
+    expect(v.setKeyLetGo(1, "ball_r", true)).toBeNull();
+    expect(v.making!.clip.keys[1].letGo).toEqual(["ball_r"]);
+    expect(v.keyLetGo(1)).toEqual(["ball_r"]);
+    expect(v.madeProblem).toBe("");
+    // the key's frame is placed without it and the hold goes on without it; the key after takes it again
+    expect(holding(v)).toEqual([
+      [0, HELD],
+      [1.2, ["flat_palm_r", "flat_palm_l", "ball_l"]],
+      [2.4, HELD],
+    ]);
+    expect(v.keyHeld(1)).toEqual(HELD); // what the key holds is still offered, to take back
+    expect(v.setKeyLetGo(1, "ball_r", true)).toBeNull(); // already so: nothing changes
+
+    // both feet are one name, and a palm
+    expect(v.setKeyLetGo(1, "ball_l", true)).toBeNull();
+    expect(v.making!.clip.keys[1].letGo).toEqual(["ball"]);
+    expect(v.keyLetGo(1)).toEqual(["ball_r", "ball_l"]);
+    expect(v.setKeyLetGo(1, "flat_palm_r", true)).toBeNull();
+    expect(v.making!.clip.keys[1].letGo).toEqual(["flat_palm_r", "ball"]);
+    expect(holding(v)[1]).toEqual([1.2, ["flat_palm_l"]]);
+    // all it holds: the figure flies from the key's frame until the key after takes a hold (DESIGN §37)
+    expect(v.setKeyLetGo(1, "flat_palm_l", true)).toBeNull();
+    expect(v.making!.clip.keys[1].letGo).toEqual(["flat_palm", "ball"]);
+    expect(v.madeProblem).toBe("");
+    expect(holding(v)[1]).toEqual([1.2, []]);
+    // the first key may let go too
+    expect(v.setKeyLetGo(0, "ball_r", true)).toBeNull();
+    expect(v.making!.clip.keys[0].letGo).toEqual(["ball_r"]);
+    expect(holding(v)[0]).toEqual([0, HELD]);
+    expect(v.setKeyLetGo(0, "ball_r", false)).toBeNull();
+
+    // held again: the last one leaves no `letGo` at the key
+    for (const anchor of ["flat_palm_r", "flat_palm_l", "ball_l", "ball_r"])
+      expect(v.setKeyLetGo(1, anchor, false)).toBeNull();
+    expect(v.making!.clip.keys[1]).not.toHaveProperty("letGo");
+    expect(v.madeProblem).toBe("");
+    expect(holding(v)).toEqual([[0, HELD]]); // the same hold from the first key to the last
+  });
+
+  it("refuses a letting go that the clip cannot be played with, as the runtime says", () => {
+    const { v } = posed();
+    pike(v);
+    const state = JSON.parse(v.stateText()) as DebugState;
+    // the last key comes down on pins alone: nothing places a figure that flies there (DESIGN §37)
+    state.making!.clip.keys[2].hold = { flat_palm: { pin: true }, ball: { pin: true } };
+    const other = posed().v;
+    other.setState(state);
+    expect(other.madeProblem).toBe("");
+    for (const anchor of ["flat_palm_r", "flat_palm_l", "ball_r"])
+      expect(other.setKeyLetGo(1, anchor, true)).toBeNull();
+    const refused = other.setKeyLetGo(1, "ball_l", true);
+    expect(refused?.no).toBe("cannot");
+    expect(refused?.reason).toMatch(/comes down on pins alone/);
+    expect(other.making!.clip.keys[1].letGo).toEqual(["flat_palm", "ball_r"]); // as it was
+    expect(other.madeProblem).toBe("");
+  });
+
+  it("keeps what a key lets go of through undo, a pose put back, saving, opening and a state", () => {
+    const { v } = posed();
+    pike(v);
+    v.goToKey(1);
+    v.setKeyLetGo(1, "ball_r", true);
+    // the own pose at the key holds all the key holds, so that putting it back keeps the key valid
+    expect(v.holds!.map((h) => h.anchor.name).sort()).toEqual([...HELD].sort());
+    v.putBack();
+    expect(v.making!.clip.keys[1].letGo).toEqual(["ball_r"]);
+    expect(v.making!.clip.keys[1].hold).toEqual({ flat_palm: { prop: "floor" }, ball: { prop: "floor" } });
+    expect(v.madeProblem).toBe("");
+
+    const saved = v.saveFile();
+    expect(JSON.parse(saved.text).clips.my_clip.keys.map((k: { letGo?: string[] }) => k.letGo)).toEqual([
+      undefined,
+      ["ball_r"],
+      undefined,
+    ]);
+    const other = posed().v;
+    other.openFile(saved.text, saved.name);
+    const again = other.opened!.clips.find((c) => c.name === "my_clip")!;
+    expect(again.frames.rotations).toEqual(v.made!.frames.rotations);
+    expect(again.holds).toEqual(v.made!.holds);
+    other.makeClip("file/my_clip");
+    expect(other.keyLetGo(1)).toEqual(["ball_r"]);
+    expect(other.keyHeld(1)).toEqual(HELD);
+
+    const state = JSON.parse(v.stateText()) as DebugState;
+    const third = posed().v;
+    third.setState(state);
+    expect(third.keyLetGo(1)).toEqual(["ball_r"]);
+    expect(third.made!.frames.holds).toEqual(v.made!.frames.holds);
+
+    expect(v.undo()).toBe(true); // the pose put back
+    expect(v.making!.clip.keys[1].letGo).toEqual(["ball_r"]);
+    expect(v.undo()).toBe(true); // letting go
+    expect(v.making!.clip.keys[1]).not.toHaveProperty("letGo");
+    expect(v.keyLetGo(1)).toEqual([]);
+    expect(v.redo()).toBe(true);
+    expect(v.making!.clip.keys[1].letGo).toEqual(["ball_r"]);
+    expect(v.keyLetGo(1)).toEqual(["ball_r"]);
+  });
+
+  it("does not know what a key holds while the clip cannot be played, and still lets what is let go be held again", () => {
+    const { v } = posed();
+    pike(v);
+    const state = JSON.parse(v.stateText()) as DebugState;
+    state.making!.clip.keys[0].letGo = ["heel"]; // the pike holds no heel
+    const other = posed().v;
+    other.setState(state);
+    expect(other.madeProblem).toMatch(/lets go of heel_r, which it does not hold/);
+    expect([other.keyHeld(0), other.keyLetGo(0)]).toEqual([null, ["heel_r", "heel_l"]]);
+    expect(other.setKeyLetGo(0, "ball_r", true)).toEqual({ no: "unknown" });
+    expect(other.setKeyLetGo(0, "heel_r", false)).toBeNull();
+    expect(other.making!.clip.keys[0].letGo).toEqual(["heel_l"]);
+    expect(other.setKeyLetGo(0, "heel_l", false)).toBeNull();
+    expect(other.madeProblem).toBe("");
+    expect(other.keyHeld(0)).toEqual(HELD);
+  });
+
   it("keeps the key after as it was where it wrote no reach of its own", () => {
     const { v } = posed();
     const file = {

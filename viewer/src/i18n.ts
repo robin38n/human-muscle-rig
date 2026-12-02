@@ -243,6 +243,30 @@ const UI = {
   addAt: ["Time of the new key in seconds", "Zeit der neuen Schlüsselpose in Sekunden"],
   notATime: ["Not a time: type seconds, such as 1.5", "Keine Zeit: Sekunden eingeben, etwa 1,5"],
   timeTaken: ["Another key is at {time} s", "Bei {time} s liegt schon eine Schlüsselpose"],
+  letsGo: ["Lets go", "Lässt los"],
+  letsGoRow: ["{anchor}: lets go", "{anchor}: lässt los"],
+  letsGoOn: [
+    "{anchor}: held at this key; press to let go of it from this key's frame on",
+    "{anchor}: bei dieser Schlüsselpose gehalten; drücken, um ab dem Bild dieser Schlüsselpose loszulassen",
+  ],
+  letsGoOff: [
+    "{anchor}: let go from this key's frame on; press to keep holding it",
+    "{anchor}: ab dem Bild dieser Schlüsselpose losgelassen; drücken, um weiter zu halten",
+  ],
+  letGoNothing: ["Nothing is held at this key.", "Diese Schlüsselpose hält nichts."],
+  letGoUnknown: [
+    "What this key holds shows once the move can be played.",
+    "Was diese Schlüsselpose hält, zeigt sich, sobald sich die Bewegung abspielen lässt.",
+  ],
+  letGoLast: [
+    "The last key cannot let go: a later key has to follow.",
+    "Die letzte Schlüsselpose kann nichts loslassen: Es muss eine spätere folgen.",
+  ],
+  letGoCannot: [
+    "With {anchor} let go, the move cannot be played: {reason}",
+    "Wird {anchor} losgelassen, lässt sich die Bewegung nicht abspielen: {reason}",
+  ],
+  letGoNotHeld: ["{anchor} is not held at this key.", "{anchor} wird bei dieser Schlüsselpose nicht gehalten."],
   loops: ["Loops", "Wiederholt sich"],
   equipment: ["Equipment", "Geräte"],
   noEquipment: ["None", "Keine"],
@@ -634,6 +658,11 @@ export const clipName = (lang: Lang, key: string) => from(CLIPS)(lang, nameOf(ke
 export const dofName = from(DOFS);
 /** A place on the body that holds (`anchors` of the metadata), by its name without the side. */
 export const anchorName = from(ANCHORS);
+/** An anchor by its own name (`ball_r`) in words: its place, then its side where it has one. */
+export function anchorLabel(lang: Lang, anchor: string): string {
+  const pair = anchor.match(/^(.*)_([rl])$/);
+  return pair ? `${anchorName(lang, pair[1])} (${from(SIDES)(lang, pair[2])})` : anchorName(lang, anchor);
+}
 
 export function partName(lang: Lang, part: string, side?: string) {
   const name = from(PARTS)(lang, part);

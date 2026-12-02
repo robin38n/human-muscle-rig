@@ -9,16 +9,18 @@
   import Trash from "@lucide/svelte/icons/trash";
   import X from "@lucide/svelte/icons/x";
   import { untrack } from "svelte";
-  import { keyTime } from "../engine/making";
-  import { fallback, poseName, t } from "../i18n";
+  import { type LetGoNo, type LetGoRefused, keyTime } from "../engine/making";
+  import { type Key, anchorLabel, fallback, poseName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
+  import LetGoRows from "./LetGoRows.svelte";
   import ReachRows from "./ReachRows.svelte";
   import { say } from "./shared.svelte";
   import { tip } from "./tip";
   import { refusal, seconds } from "./times";
 
-  // The clip being made: its name, its keys (each goes to its pose), the chosen key's time, place and the limbs that reach
-  // there, the own pose put back into it or added as a key, and whether the clip loops and on what equipment.
+  // The clip being made: its name, its keys (each goes to its pose), the chosen key's time, place, the limbs that reach
+  // and the places it lets go of there, the own pose put back into it or added as a key, and whether the clip loops and
+  // on what equipment.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const making = $derived(viewer.making!);
@@ -62,6 +64,37 @@
   $effect(() => {
     void k;
     untrack(() => refused?.field === "key" && (refused = null));
+  });
+  // The places the chosen key holds and those it lets go of, in the metadata's order; what it cannot let go of says why
+  // under the rows and in the status region, until it lets go of something or another key is chosen.
+  const held = $derived(k === null ? null : viewer.keyHeld(k));
+  const letting = $derived(k === null ? [] : viewer.keyLetGo(k));
+  const places = $derived.by(() => {
+    const order = [...viewer.placer.anchors.keys()];
+    return [...new Set([...(held ?? []), ...letting])].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  });
+  const NO: Record<LetGoNo, Key> = {
+    unknown: "letGoUnknown",
+    last: "letGoLast",
+    notHeld: "letGoNotHeld",
+    cannot: "letGoCannot",
+  };
+  let stays = $state<{ refused: LetGoRefused; anchor: string } | null>(null);
+  const stayWhy = () =>
+    stays
+      ? t(lang, NO[stays.refused.no], {
+          anchor: anchorLabel(lang, stays.anchor),
+          reason: stays.refused.reason ?? "",
+        })
+      : "";
+  function letGo(anchor: string, on: boolean) {
+    const refused = viewer.setKeyLetGo(k!, anchor, on);
+    stays = refused && { refused, anchor };
+    if (refused) say(stayWhy());
+  }
+  $effect(() => {
+    void k;
+    untrack(() => (stays = null));
   });
   function retime(input: HTMLInputElement, at: number) {
     const time = seconds(input.value);
@@ -190,6 +223,23 @@
         set={(joint, on) => viewer.setKeyReach(k, joint, on)}
       />
     </div>
+    {#if keys.length > 1}
+      {#if places.length}
+        <div
+          class="anchors key-letgo"
+          role="group"
+          aria-label={t(lang, "letsGo")}
+          aria-describedby={stays ? "key-letgo-why" : undefined}
+        >
+          <LetGoRows {lang} anchors={places} {letting} set={letGo} />
+        </div>
+      {:else}
+        <p class="hint">{t(lang, held ? "letGoNothing" : "letGoUnknown")}</p>
+      {/if}
+      {#if stays}
+        <p class="hint file-problem" id="key-letgo-why">{stayWhy()}</p>
+      {/if}
+    {/if}
   {/if}
 
   <div class="key-add">
