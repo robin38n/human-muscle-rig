@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Changed: the stance judges the knees of feet that bear weight (2026-12-02)
+- The knee over its foot (at most 100 mm inside the line through heel and ball, 50 mm outside it) is judged where feet held flat bear weight, and no longer where the other places held on the floor carry the body without them: its centre of mass at least 10 mm inside their support (`docs/DESIGN.md` §17). Seated on the floor leaning back on the hands with both knees let fall to one side, the knees lie 131 mm inside one foot and 105 mm outside the other and failed; now they pass (`tests/data/seated_knees_aside.yaml`). Standing, squatting, lunging, stepping, kneeling on one knee, the glute bridge and figures held by a prop are judged as before, and heel, ball and roll of every foot held flat.
+- The stance's detail counts the feet held flat that bear no weight.
+
 ### Changed: limits by what shows, and a record of the examples' values (2026-12-02)
 - A frame of a clip is judged as a pose is, by the same limits: before, the clips had tighter ones, so the same body passed as a pose and failed as a frame (a hanging knee raise's top). Flipped triangles may now be 2 % of a pose or frame (before 1.2 % for poses, 0.8 % for clips), on the lighter model 2.4 % (2 %, 1.2 %) and distorted 4.1 % (3.5 %, 2.5 %); crossing facing points 3.5 % (clips 2 %); a structure keeps 0.3 of its volume (clips 0.4). Each moved where poses that look right failed and no further than what looks wrong (`docs/DESIGN.md` §36).
 - See-through counts the rays from the views an app gives, from 15° below to 60° above, and no longer those from straight above, straight below and from 35° below; the full model's limit moves from 0.15 to 0.16 % of the rays, the lighter model's stays 0.4 %.
