@@ -2,11 +2,13 @@
 lighter surface following the full one."""
 
 import json
+from functools import partial
 
 import numpy as np
 
 from .. import fixtures, pose, rays
 from ..paths import BUILD
+from .body import once
 from .files import _metadata
 
 # share of the rays from outside that meet a face from behind first, in any authored pose or clip frame (§13.7), from
@@ -142,28 +144,41 @@ def check_seen(release, variant, motion, lattice, moving=None):
     return not unseen, (f"never seen: {', '.join(unseen)}; " if unseen else "") + detail
 
 
-def check_follows(full, lite, clips, motion):
-    """The lighter surface follows the full model's: each lighter vertex keeps its distance from the nearest
-    vertex of the full model, posed as at rest (sampled clip frames and every pose)."""
+def follower(full, lite):
+    """A function of local rotations in a pose: the share of the lighter vertices that moved more than FOLLOW towards
+    or away from the full model's nearest vertex against the rest pose, the index of the vertex that moved most and
+    how much."""
     from scipy.spatial import cKDTree
 
     sk = full.skeleton
     Vf, Jf, Wf, _ = rays.joined(full)
     Vl, Jl, Wl, _ = rays.joined(lite)
+    rest = cKDTree(Vf).query(Vl)[0]
+
+    def follows(q):
+        M = pose.skin_matrices(sk, pose.world_matrices(sk, q))
+        change = np.abs(cKDTree(pose.skin(Vf, Jf, Wf, M)).query(pose.skin(Vl, Jl, Wl, M))[0] - rest)
+        k = int(change.argmax())
+        return float((change > FOLLOW).mean()), k, float(change[k])
+
+    return follows
+
+
+def check_follows(full, lite, clips, motion, memo=None):
+    """The lighter surface follows the full model's: each lighter vertex keeps its distance from the nearest
+    vertex of the full model, posed as at rest (sampled clip frames and every pose)."""
     cell = np.concatenate([layer.cell for layer in lite.layers.values()])
     name = {i.cell: i.id for i in lite.instances}
-    rest = cKDTree(Vf).query(Vl)[0]
+    follows = follower(full, lite)
     frames = [(f"{c['name']} frame {f}", c["rotations"][f]) for c in clips for f in range(0, len(c["times"]), 6)]
     frames += [(f"pose {pose_name}", motion.local(pose_name)[0]) for pose_name in motion.poses]
     share, most = (0.0, ""), (0.0, "")
     for where, q in frames:
-        M = pose.skin_matrices(sk, pose.world_matrices(sk, q))
-        change = np.abs(cKDTree(pose.skin(Vf, Jf, Wf, M)).query(pose.skin(Vl, Jl, Wl, M))[0] - rest)
-        if (off := float((change > FOLLOW).mean())) > share[0]:
+        off, k, change = once(memo, "follow", "lite", q, partial(follows, q))
+        if off > share[0]:
             share = (off, where)
-        k = int(change.argmax())
-        if change[k] > most[0]:
-            most = (float(change[k]), f"{name.get(int(cell[k]), 'a patch')} in {where}")
+        if change > most[0]:
+            most = (change, f"{name.get(int(cell[k]), 'a patch')} in {where}")
     ok = share[0] <= FOLLOW_SHARE
     return ok, (
         f"{len(frames)} poses and frames; at most {share[0]:.2%} of the vertices move over {FOLLOW * 1000:g} mm "

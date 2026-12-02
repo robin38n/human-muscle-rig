@@ -23,7 +23,6 @@ from . import (
     lite,
     metadata,
     model,
-    parallel,
     pose,
     rays,
     render,
@@ -92,13 +91,9 @@ def rays_from_outside(models, frames):
     sk = next(iter(models.values())).skeleton
     arrays = {f"{v}_{k}": a for v, m in models.items() for k, a in zip("VJWF", rays.joined(m))}
     items = [(v, pose.skin_matrices(sk, pose.world_matrices(sk, q))) for v in models for q in frames.values()]
-    posed = {(v, M.tobytes()): (v, M) for v, M in items}  # frames that pose the body alike (a hold) are measured once
     counts = {v: {} for v in models}
-    with parallel.shared(**arrays) as folder:
-        measured = parallel.imap(rays._measure, posed.values(), rays._attach, (folder,))
-        found = {key: (back, hit) for key, (back, hit, _) in zip(posed, measured)}
-    for (variant, M), name in zip(items, [*frames] * len(models)):
-        counts[variant][name] = found[variant, M.tobytes()]
+    for (variant, _), name, (back, hit, _) in zip(items, [*frames] * len(models), rays.measure_postings(arrays, items)):
+        counts[variant][name] = (back, hit)
     return counts
 
 

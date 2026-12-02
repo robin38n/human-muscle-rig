@@ -1,6 +1,8 @@
 """Checks on the body in every authored pose and clip frame: deformation, structures kept apart, limbs out of the
 trunk, the ends of the joint limits, and left/right symmetry."""
 
+from functools import partial
+
 import numpy as np
 
 from .. import catalog, pose
@@ -34,6 +36,18 @@ LITE_JOINT_LIMITS = {"distorted": 0.36, "flipped": 0.22}
 # rotations whose range is that of a bent joint (rig/limits.yaml): their ends are also posed with the joint bent, by
 # the given angle of another of its rotations and at the far end of that one's limit
 BENT = {"shin": {"rotation": ("flexion", 90)}}
+
+
+def once(memo, measure, variant, q, compute):
+    """`compute()` for the frame with local rotations `q`, once for everyone who asks: `memo`, a dict one verification
+    shares among the checks and the record of the examples (record.py), keeps it by measure, model variant and
+    rotations. Without a memo nothing is kept."""
+    if memo is None:
+        return compute()
+    key = (measure, variant, q.tobytes())
+    if key not in memo:
+        memo[key] = compute()
+    return memo[key]
 
 
 def deformation(m, q, around=None, cells=None):
@@ -81,7 +95,7 @@ def deformation(m, q, around=None, cells=None):
     return distorted / max(total, 1), flipped / max(total, 1), volume
 
 
-def check_deformation(m, clips, motion, limits=LIMITS):
+def check_deformation(m, clips, motion, limits=LIMITS, memo=None, variant="full"):
     """Triangle distortion, flips and per-structure volume change in sampled clip frames and in every pose.
 
     Linear blend skinning always folds a little tissue on the inside of a bend, so the limits are
@@ -99,7 +113,7 @@ def check_deformation(m, clips, motion, limits=LIMITS):
     start = {"distorted": (0.0, "", None), "flipped": (0.0, "", None), "volume": (1.0, "", None)}  # value, where, q
     worst = {kind: dict(start) for kind in limits}
     for kind, where, q in frames:
-        distorted, flipped, volume = deformation(m, q)
+        distorted, flipped, volume = once(memo, "deformation", variant, q, partial(deformation, m, q))
         w = worst[kind]
         if distorted > w["distorted"][0]:
             w["distorted"] = (distorted, where, q)
@@ -176,7 +190,12 @@ class Contacts:
         return np.where(still_facing, np.maximum(-gap, 0.0), 0.0)
 
 
-def check_contacts(m, clips, motion):
+def crossing_share(contacts, q):
+    """The share of the facing points that cross in a frame."""
+    return float((contacts.crossed(q) > CROSSING).mean())
+
+
+def check_contacts(m, clips, motion, memo=None):
     """Neighbouring structures keep their order in every pose and clip: none sinks into the next."""
     contacts = Contacts(m)
     name = {i.cell: i.id for i in m.instances}
@@ -188,9 +207,8 @@ def check_contacts(m, clips, motion):
     frames += [("pose", f"pose {pose_name}", motion.local(pose_name)[0]) for pose_name in motion.poses]
     worst = {kind: (0.0, "", "") for kind in CONTACT_LIMITS}  # share, frame, the pair with the most
     for kind, where, q in frames:
-        depth = contacts.crossed(q)
-        bad = depth > CROSSING
-        if bad.mean() > worst[kind][0]:
+        if once(memo, "crossing", "full", q, partial(crossing_share, contacts, q)) > worst[kind][0]:
+            bad = contacts.crossed(q) > CROSSING
             pairs = {}
             for a, b in zip(contacts.cell[contacts.a[bad]], contacts.cell[contacts.b[bad]]):
                 pairs[(a, b)] = pairs.get((a, b), 0) + 1
@@ -281,7 +299,19 @@ class Limbs:
         return out
 
 
-def check_limbs(m, clips, motion):
+def deepest(limbs, q):
+    """In a frame, per part of the limbs (upper arm and thigh; from elbow and knee down): the limb point that lies
+    deepest in the trunk by its index among `limbs.points`, its depth, and the greatest depth of the part (metres)."""
+    depth = limbs.depth(q)
+    found = []
+    for own in (~limbs.lower, limbs.lower):
+        reach = np.where(own, depth, 0.0)
+        k = int(np.argmax(reach))
+        found.append((k, float(depth[k]), float(reach.max())))
+    return found
+
+
+def check_limbs(m, clips, motion, memo=None):
     """No limb reaches into the trunk, in any frame of a clip or any pose: an arm may rest on the body, not enter it."""
     limbs = Limbs(m)
     name = {i.cell: i.id for i in m.instances}
@@ -289,11 +319,9 @@ def check_limbs(m, clips, motion):
     frames += [(f"pose {pose_name}", motion.local(pose_name)[0]) for pose_name in motion.poses]
     worst = dict.fromkeys(LIMB_LIMITS, (0.0, ""))
     for where, q in frames:
-        depth = limbs.depth(q)
-        for part, own in (("upper", ~limbs.lower), ("lower", limbs.lower)):
-            k = int(np.argmax(np.where(own, depth, 0.0)))
-            if depth[k] > worst[part][0]:
-                worst[part] = (float(depth[k]), f"{where}, {name.get(int(limbs.cell[limbs.points[k]]), 'a limb')}")
+        for part, (k, depth, _) in zip(("upper", "lower"), once(memo, "limbs", "full", q, partial(deepest, limbs, q))):
+            if depth > worst[part][0]:
+                worst[part] = (depth, f"{where}, {name.get(int(limbs.cell[limbs.points[k]]), 'a limb')}")
     problems = [
         f"{worst[part][1]} {worst[part][0] * 1000:.1f} mm in the trunk (limit {limit * 1000:g})"
         for part, limit in LIMB_LIMITS.items()

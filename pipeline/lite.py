@@ -7,6 +7,7 @@ parts from what it only touches. The skin weights follow the full model's chain 
 `uv run python -m pipeline.lite` builds it and writes renders.
 """
 
+import inspect
 import pickle
 
 import numpy as np
@@ -52,11 +53,14 @@ PAD = 16  # mirrored slices beyond the midline, so the smoothing sees the left s
 def build(log=print):
     """The lighter model; reused from build/ while lattice, catalog, joints, code and dependencies are unchanged."""
     # the modules the model is made with: `check` and `deformation` import the build and its checks, which do not
-    # change the model (keep in step with the imports of this file); of rays only its own code, first_hits
+    # change the model (keep in step with the imports of this file); of rays only first_hits, which reads nothing
+    # else in rays.py
+    from . import rays
+
     made_with = ("blender_ops", "catalog", "geometry", "meshops", "model", "rig", "shade", "skin", "voxel")
     key = cache.key(
         cache.PACKAGE / "lite.py",
-        cache.PACKAGE / "rays.py",
+        inspect.getsource(rays.first_hits),
         *cache.sources(*made_with),
         CATALOG / "structures.yaml",
         RIG / "joints.yaml",

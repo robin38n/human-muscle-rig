@@ -120,6 +120,8 @@ def run(release=None, log=print, blender=True):
     def seen(variant):
         return check_seen(release, variant, motion, lattice(), rays_from_outside()[2][variant])
 
+    memo = {}  # what the checks measure on each frame; the record of the examples reads it too
+
     @cache
     def colourings():
         return clean_colourings(release, motion, log)
@@ -154,9 +156,9 @@ def run(release=None, log=print, blender=True):
         ("OpenUSD skinning", check_usd_skinning),
         ("setup files", check_setup_files),
         ("Blender import skinning", lambda: blender_import("full")),
-        ("deformation", lambda: check_deformation(rigged, clips, motion)),
-        ("structures stay apart", lambda: check_contacts(rigged, clips, motion)),
-        ("limbs out of the trunk", lambda: check_limbs(rigged, clips, motion)),
+        ("deformation", lambda: check_deformation(rigged, clips, motion, memo=memo)),
+        ("structures stay apart", lambda: check_contacts(rigged, clips, motion, memo)),
+        ("limbs out of the trunk", lambda: check_limbs(rigged, clips, motion, memo)),
         ("limits hold", lambda: check_limits(rigged, motion, trunk=True)),
         ("anchors and props", lambda: check_anchors(full, *written(full))),
         ("grip on a bar", lambda: check_grip(full, *written(full))),
@@ -173,7 +175,7 @@ def run(release=None, log=print, blender=True):
         ("usdchecker --arkit, lite", lambda: check_usd_checker("lite")),
         ("OpenUSD skinning, lite", lambda: check_usd_skinning("lite")),
         ("Blender import skinning, lite", lambda: blender_import("lite")),
-        ("deformation, lite", lambda: check_deformation(light, clips, motion, LITE_LIMITS)),
+        ("deformation, lite", lambda: check_deformation(light, clips, motion, LITE_LIMITS, memo, "lite")),
         ("limits hold, lite", lambda: check_limits(light, motion, LITE_JOINT_LIMITS)),
         ("anchors and props, lite", lambda: check_anchors(full, *written(full, "lite"), light)),
         ("grip on a bar, lite", lambda: check_grip(full, *written(full, "lite"))),
@@ -184,7 +186,7 @@ def run(release=None, log=print, blender=True):
         ("cells and patches seen, lite", lambda: seen("lite")),
         ("colours read clean, lite", lambda: clean("lite")),
         ("outlines smooth, lite", lambda: check_outlines(light, "lite", lattice())),
-        ("lite follows the full", lambda: check_follows(full, light, clips, motion)),
+        ("lite follows the full", lambda: check_follows(full, light, clips, motion, memo)),
         ("stretch", lambda: check_stretch(rigged, clips, motion, log)),
         ("highlights visible", check_highlights),
         ("roles visible", lambda: check_roles(release, motion, listed)),
@@ -205,7 +207,7 @@ def run(release=None, log=print, blender=True):
     json.dump(results, open(BUILD / "verify" / "report.json", "w"), indent=1)
     from . import record  # every value of every example, for the record (DESIGN §36)
 
-    values = record.measure(release, motion, rays_from_outside()[0], log)
+    values = record.measure(release, motion, rays_from_outside()[0], log, memo)
     record.write(values)
     log(f"values of {len(values)} examples on both models in {record.VALUES.relative_to(BUILD.parent)}")
     if failed:

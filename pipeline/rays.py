@@ -94,30 +94,44 @@ def first_hits(V, F, direction, step):
     d = np.asarray(direction, float) / np.linalg.norm(direction)
     t = np.cross(d, (1.0, 0.0, 0.0) if abs(d[0]) < 0.9 else (0.0, 1.0, 0.0))
     t /= np.linalg.norm(t)
-    T = (np.asarray(V, float) @ np.stack([t / step, np.cross(d, t) / step, d], axis=1))[F]  # ray units across
-    u, w, z = T[..., 0], T[..., 1], T[..., 2]
-    i0, j0 = np.ceil(u.min(1)).astype(np.int64), np.ceil(w.min(1)).astype(np.int64)
-    ni = np.maximum(np.floor(u.max(1)).astype(np.int64) - i0 + 1, 0)
-    nj = np.maximum(np.floor(w.max(1)).astype(np.int64) - j0 + 1, 0)
-    e0u, e0w, e1u, e1w = u[:, 1] - u[:, 0], w[:, 1] - w[:, 0], u[:, 2] - u[:, 0], w[:, 2] - w[:, 0]
+    P = np.asarray(V, float) @ np.stack([t / step, np.cross(d, t) / step, d], axis=1)  # ray units across
+    c0, c1, c2 = F[:, 0], F[:, 1], F[:, 2]
+    # one coordinate of the corners at a time: the minima and maxima run along flat arrays, not over three corners
+    u, w, z = (np.ascontiguousarray(P[:, axis]) for axis in range(3))
+    u0, u1, u2, w0, w1, w2 = u[c0], u[c1], u[c2], w[c0], w[c1], w[c2]
+    i0 = np.ceil(np.minimum(np.minimum(u0, u1), u2)).astype(np.int64)
+    j0 = np.ceil(np.minimum(np.minimum(w0, w1), w2)).astype(np.int64)
+    ni = np.maximum(np.floor(np.maximum(np.maximum(u0, u1), u2)).astype(np.int64) - i0 + 1, 0)
+    nj = np.maximum(np.floor(np.maximum(np.maximum(w0, w1), w2)).astype(np.int64) - j0 + 1, 0)
+    e0u, e0w, e1u, e1w = u1 - u0, w1 - w0, u2 - u0, w2 - w0
     area = e0u * e1w - e0w * e1u  # > 0: the face turns its back on the rays
     count = np.where(np.abs(area) > 1e-12, ni * nj, 0)  # rays through the face's box; edge-on faces meet none
     face = np.repeat(np.arange(len(F)), count)
     k = np.arange(len(face)) - np.repeat(np.cumsum(count) - count, count)
-    i, j = i0[face] + k % ni[face], j0[face] + k // ni[face]
-    qu, qw, a = i - u[face, 0], j - w[face, 0], area[face]
+    row, column = np.divmod(k, ni[face])
+    i, j = i0[face] + column, j0[face] + row
+    qu, qw, a = i - u0[face], j - w0[face], area[face]
     b1 = (qu * e1w[face] - qw * e1u[face]) / a
     b2 = (e0u[face] * qw - e0w[face] * qu) / a
     inside = (b1 >= -1e-9) & (b2 >= -1e-9) & (b1 + b2 <= 1 + 1e-9)
     face, i, j, b1, b2 = face[inside], i[inside], j[inside], b1[inside], b2[inside]
     if not len(face):
         return face, np.zeros(0, bool)
-    depth = z[face, 0] + b1 * (z[face, 1] - z[face, 0]) + b2 * (z[face, 2] - z[face, 0])
+    z0 = z[c0[face]]
+    depth = z0 + b1 * (z[c1[face]] - z0) + b2 * (z[c2[face]] - z0)
     ray = (i - i.min()) * (j.max() - j.min() + 1) + (j - j.min())
-    # a ray along the rim of the figure meets a front and a back face at one depth: the front one is seen
-    order = np.lexsort((area[face] > 0, np.round(depth, 7), ray))
+    behind = area[face] > 0
+    # a ray along the rim of the figure meets a front and a back face at one depth: the front one is seen. The order
+    # is that of (ray, depth rounded to 1e-7, front first), ties by position: as one integer key, np.round(depth, 7)
+    # being rint(depth * 1e7) / 1e7
+    micro = np.rint(depth * 1e7)
+    low, span = micro.min(), micro.max() - micro.min() + 1
+    if np.isfinite(span) and (int(ray.max()) + 1) * int(span) * 2 < 1 << 62:
+        order = np.argsort((ray * int(span) + (micro - low).astype(np.int64)) * 2 + behind, kind="stable")
+    else:
+        order = np.lexsort((behind, np.round(depth, 7), ray))
     first = order[np.r_[True, ray[order][1:] != ray[order][:-1]]]
-    return face[first], area[face[first]] > 0
+    return face[first], behind[first]
 
 
 def see_through(V, F, step=STEP):
@@ -182,6 +196,16 @@ def _measure(item):
     return back, hit, np.packbits(front)
 
 
+def measure_postings(arrays, items):
+    """[(rays met from behind, rays, faces met from the front as packed bits)] of items [(variant, skin matrices)] in
+    order, over the meshes `arrays` (`joined` of each variant, by `variant_V` and so on). Items that pose the body
+    alike (a hold in a clip) are measured once."""
+    posed = {(variant, M.tobytes()): (variant, M) for variant, M in items}
+    with parallel.shared(**arrays) as folder:
+        found = dict(zip(posed, parallel.imap(_measure, posed.values(), _attach, (folder,))))
+    return [found[variant, M.tobytes()] for variant, M in items]
+
+
 def measured(models, frames, log=print):
     """For models {variant: model.Model} in frames {name: local rotations}: {variant: {frame: (rays met from
     behind, rays)}}, {variant: faces met first from the front in any frame} and {variant: {frame: those faces in the
@@ -201,12 +225,10 @@ def measured(models, frames, log=print):
     items = [(v, M) for v in models for M in matrices.values()]
     counts, seen = {v: {} for v in models}, {v: np.zeros(n, bool) for v, n in faces.items()}
     fronts = {v: {} for v in models}
-    with parallel.shared(**arrays) as folder:
-        results = parallel.imap(_measure, items, _attach, (folder,))
-        for (variant, _), name, (back, hit, front) in zip(items, [*frames] * len(models), results):
-            counts[variant][name] = (back, hit)
-            fronts[variant][name] = front
-            seen[variant] |= np.unpackbits(front, count=faces[variant]).astype(bool)
+    for (variant, _), name, (back, hit, front) in zip(items, [*frames] * len(models), measure_postings(arrays, items)):
+        counts[variant][name] = (back, hit)
+        fronts[variant][name] = front
+        seen[variant] |= np.unpackbits(front, count=faces[variant]).astype(bool)
     stored.parent.mkdir(parents=True, exist_ok=True)
     np.savez(stored, **{v: np.array([counts[v][f] for f in frames]) for v in models},
              **{f"{v}_seen": np.packbits(seen[v]) for v in models},

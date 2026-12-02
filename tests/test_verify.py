@@ -243,6 +243,28 @@ def test_the_stretch_check_of_a_motion_file_of_clips_alone_judges_its_clips(tmp_
     assert not ok and detail.startswith("jump: m +0.") and "at bend frame 20.00" in detail, detail
 
 
+def test_a_frame_is_measured_once_per_measure_model_and_rotations_when_the_checks_share_a_memo():
+    from pipeline.checks import body
+
+    made, memo = [], {}
+    q, other = np.zeros((3, 4)), np.ones((3, 4))
+
+    def make():
+        made.append(1)
+        return len(made)
+
+    first = body.once(memo, "deformation", "full", q, make)
+    assert body.once(memo, "deformation", "full", q.copy(), make) == first == 1
+    for measure, variant, rotations in [
+        ("limbs", "full", q),
+        ("deformation", "lite", q),
+        ("deformation", "full", other),
+    ]:
+        body.once(memo, measure, variant, rotations, make)
+    assert len(made) == 4  # each of them apart from the first
+    assert [body.once(None, "deformation", "full", q, make) for _ in range(2)] == [5, 6]  # without a memo, always
+
+
 def test_contacts_notice_a_structure_that_sinks_into_its_neighbour():
     import numpy as np
 

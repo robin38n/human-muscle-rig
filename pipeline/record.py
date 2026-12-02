@@ -11,6 +11,7 @@ angles degrees, volume and stretch ratios.
 """
 
 import json
+from functools import cache, partial
 
 import numpy as np
 
@@ -110,42 +111,55 @@ def _grip(out, m, named, setups, poses, clips, variant, example):
         _worst(out, example, variant, "grip_slide", worst["slide"][0])
 
 
-def measure(release, motion, counts, log=print):
-    """{example: {variant: {measure: value}}} of every example pose ("pose <name>") and clip ("clip <name>").
-
-    release: build.Release; counts: {variant: {frame: (rays met from behind, rays)}} of the see-through check."""
-    from scipy.spatial import cKDTree
-
-    from . import rays
-
+def _frames(out, release, motion, counts, memo):
+    """Deformation, contacts, follow, limbs and see-through per example, each as its check measures a frame: the
+    frames in `memo` (body.once) are not measured again."""
     rigged, full, light, clips = release.rigged, release.full, release.lite, release.clips
-    out = {}
     frames = _examples(motion, clips)
     sampled = [(e, w, q) for e, w, q in frames if e.startswith("pose ") or int(w.rsplit(" ", 1)[1]) % 6 == 0]
-    contacts, limbs = body.Contacts(rigged), body.Limbs(rigged)
-    Vf, Jf, Wf, _ = rays.joined(full)
-    Vl, Jl, Wl, _ = rays.joined(light)
-    rest = cKDTree(Vf).query(Vl)[0]
-    sk = rigged.skeleton
+    # made when a frame is not in the memo
+    contacts, limbs = cache(lambda: body.Contacts(rigged)), cache(lambda: body.Limbs(rigged))
+    follows = cache(lambda: surface.follower(full, light))
+
+    def crossing(q):
+        return body.crossing_share(contacts(), q)
+
+    def follow(q):
+        return follows()(q)
+
+    def reach(q):
+        return body.deepest(limbs(), q)
+
     for example, _, q in sampled:  # as the deformation, contacts and follow checks sample clips
         for variant, m in (("full", rigged), ("lite", light)):
-            distorted, flipped, volume = body.deformation(m, q)
+            distorted, flipped, volume = body.once(memo, "deformation", variant, q, partial(body.deformation, m, q))
             _worst(out, example, variant, "distorted", distorted)
             _worst(out, example, variant, "flipped", flipped)
             if variant == "full":
                 _worst(out, example, variant, "volume_low", min(volume.values()))
                 _worst(out, example, variant, "volume_high", max(volume.values()))
-        _worst(out, example, "full", "crossing", float((contacts.crossed(q) > body.CROSSING).mean()))
-        M = pose.skin_matrices(sk, pose.world_matrices(sk, q))
-        change = np.abs(cKDTree(pose.skin(Vf, Jf, Wf, M)).query(pose.skin(Vl, Jl, Wl, M))[0] - rest)
-        _worst(out, example, "lite", "follow", float((change > surface.FOLLOW).mean()))
+        _worst(out, example, "full", "crossing", body.once(memo, "crossing", "full", q, partial(crossing, q)))
+        _worst(out, example, "lite", "follow", body.once(memo, "follow", "lite", q, partial(follow, q))[0])
     for example, where, q in frames:  # every frame, as the checks of limbs and see-through
-        depth = limbs.depth(q)
-        _worst(out, example, "full", "limbs_upper", float(np.max(np.where(limbs.lower, 0.0, depth))))
-        _worst(out, example, "full", "limbs_lower", float(np.max(np.where(limbs.lower, depth, 0.0))))
+        upper, lower = body.once(memo, "limbs", "full", q, partial(reach, q))
+        _worst(out, example, "full", "limbs_upper", upper[2])
+        _worst(out, example, "full", "limbs_lower", lower[2])
         for variant in ("full", "lite"):
             back, hit = counts[variant][where]
             _worst(out, example, variant, "see_through", back / max(hit, 1))
+
+
+def measure(release, motion, counts, log=print, memo=None):
+    """{example: {variant: {measure: value}}} of every example pose ("pose <name>") and clip ("clip <name>").
+
+    release: build.Release; counts: {variant: {frame: (rays met from behind, rays)}} of the see-through check; memo:
+    what the checks of this run measured on each frame (body.once), which is not measured again."""
+    from . import rays
+
+    rigged, full, light, clips = release.rigged, release.full, release.lite, release.clips
+    out = {}
+    _frames(out, release, motion, counts, memo)
+    sk = rigged.skeleton
     # the stretch, read from the store the stretch check made
     paths = stretch.listed(sk, _metadata()["structures"])
     identity = np.tile(pose.IDENTITY, (len(sk.names), 1))

@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from pipeline import bake, build, fixtures, patches, pose, rays, verify
 from tests.shapes import armed_model, box, sphere
@@ -23,6 +24,79 @@ def test_a_face_inside_another_is_never_seen_and_shows_as_see_through_where_the_
     capped = E[S[E].mean(axis=1)[:, 2] < 0.15]  # a cap cut off the front of the sphere
     back, hit, _ = rays.see_through(V, np.concatenate([capped, G + len(S)]))
     assert 0 < back < hit  # through the hole: the sphere's inside, from behind
+
+
+def _first_hits_by_lexsort(V, F, direction, step):
+    """rays.first_hits as it was before its sort became one integer key: the three keys to np.lexsort."""
+    d = np.asarray(direction, float) / np.linalg.norm(direction)
+    t = np.cross(d, (1.0, 0.0, 0.0) if abs(d[0]) < 0.9 else (0.0, 1.0, 0.0))
+    t /= np.linalg.norm(t)
+    T = (np.asarray(V, float) @ np.stack([t / step, np.cross(d, t) / step, d], axis=1))[F]
+    u, w, z = T[..., 0], T[..., 1], T[..., 2]
+    i0, j0 = np.ceil(u.min(1)).astype(np.int64), np.ceil(w.min(1)).astype(np.int64)
+    ni = np.maximum(np.floor(u.max(1)).astype(np.int64) - i0 + 1, 0)
+    nj = np.maximum(np.floor(w.max(1)).astype(np.int64) - j0 + 1, 0)
+    e0u, e0w, e1u, e1w = u[:, 1] - u[:, 0], w[:, 1] - w[:, 0], u[:, 2] - u[:, 0], w[:, 2] - w[:, 0]
+    area = e0u * e1w - e0w * e1u
+    count = np.where(np.abs(area) > 1e-12, ni * nj, 0)
+    face = np.repeat(np.arange(len(F)), count)
+    k = np.arange(len(face)) - np.repeat(np.cumsum(count) - count, count)
+    i, j = i0[face] + k % ni[face], j0[face] + k // ni[face]
+    qu, qw, a = i - u[face, 0], j - w[face, 0], area[face]
+    b1 = (qu * e1w[face] - qw * e1u[face]) / a
+    b2 = (e0u[face] * qw - e0w[face] * qu) / a
+    inside = (b1 >= -1e-9) & (b2 >= -1e-9) & (b1 + b2 <= 1 + 1e-9)
+    face, i, j, b1, b2 = face[inside], i[inside], j[inside], b1[inside], b2[inside]
+    depth = z[face, 0] + b1 * (z[face, 1] - z[face, 0]) + b2 * (z[face, 2] - z[face, 0])
+    ray = (i - i.min()) * (j.max() - j.min() + 1) + (j - j.min())
+    order = np.lexsort((area[face] > 0, np.round(depth, 7), ray))
+    first = order[np.r_[True, ray[order][1:] != ray[order][:-1]]]
+    return face[first], area[face[first]] > 0
+
+
+def test_the_first_hits_are_those_of_the_search_by_three_keys_and_come_from_one_integer_sort(monkeypatch):
+    S, E = sphere(0.2)
+    W, G = box((-0.05, -0.05, -0.05), (0.05, 0.05, 0.05))  # inside the sphere, which has a hole in front
+    V, F = np.concatenate([S, W]), np.concatenate([E[S[E].mean(axis=1)[:, 2] < 0.15], G + len(S)])
+    B, H = box((0.3, -0.1, -0.1), (0.5, 0.1, 0.1))  # rays along its edges meet a front and a back face at one depth
+    V, F = np.concatenate([V, B]), np.concatenate([F, H + len(V)])
+    expected = {
+        (tuple(d), step): _first_hits_by_lexsort(V, F, d, step)
+        for d in (*rays.DIRECTIONS, (0.2, -0.7, 0.4)) for step in (0.01, 0.02, 0.1)
+    }  # fmt: skip
+    monkeypatch.setattr(np, "lexsort", lambda *_: pytest.fail("sorted by three keys"))
+    for (d, step), (face, behind) in expected.items():
+        got = rays.first_hits(V, F, d, step)
+        assert np.array_equal(got[0], face) and np.array_equal(got[1], behind), (d, step)
+    kinds = np.concatenate([behind for _, behind in expected.values()])
+    assert kinds.any() and not kinds.all()  # a body with a hole in its surface: both kinds of first hit
+
+
+def test_the_build_measures_each_posing_of_the_body_once_however_many_frames_hold_it(monkeypatch, tmp_path):
+    m = armed_model()
+    sk = m.skeleton
+
+    def reach(degrees):
+        q = np.tile(pose.IDENTITY, (len(sk.names), 1))
+        q[sk.index("arm_r")] = pose.quat((1, 0, 0), degrees)
+        return q
+
+    frames = {"start": reach(0), "top": reach(60), "hold 1": reach(60), "hold 2": reach(60), "back": reach(0)}
+    measured, measure = [], rays._measure
+    monkeypatch.setenv("PIPELINE_JOBS", "1")  # the calls are counted in this process
+    monkeypatch.setattr(rays, "_measure", lambda item: measured.append(1) or measure(item))
+    monkeypatch.setattr(rays, "BUILD", tmp_path)  # not the store of the build
+    counts, seen, fronts = rays.measured({"full": m, "lite": m}, frames, log=lambda *_: None)
+    assert len(measured) == 2 * 2  # both models, the two postures
+    V, J, W, F = rays.joined(m)
+    for variant in counts:
+        for name, q in frames.items():
+            posed = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q)))
+            back, hit, front = rays.see_through(posed, F)
+            assert counts[variant][name] == (back, hit)
+            assert np.array_equal(np.unpackbits(fronts[variant][name], count=len(F)).astype(bool), front)
+    rays.measured({"full": m, "lite": m}, frames, log=lambda *_: None)
+    assert len(measured) == 2 * 2  # and a second time they are read from the store
 
 
 def test_a_motion_file_measures_the_rays_of_each_posing_of_the_body_once_however_many_frames_hold_it(monkeypatch):
