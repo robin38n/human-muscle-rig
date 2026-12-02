@@ -641,6 +641,8 @@ const ANCHORS: Texts = {
   hand_back: ["Back of the hand", "Handrücken"],
   fist: ["Fist, knuckles", "Faust, Knöchel"],
   hips_front: ["Front of the hips", "Hüfte vorn"],
+  crown: ["Crown of the head", "Scheitel"],
+  upper_arm_back: ["Back of the upper arm", "Oberarm hinten"],
 };
 
 /** `side_bend_left` → `Side bend left`, for names no table knows yet. */

@@ -169,3 +169,21 @@ anchors:
   # The front of the hips and thighs: whatever part of them reaches furthest rests on the floor in a prone pose.
   hips_front:
     region: [pelvis, thigh]
+
+  # The crown: the top of the head on the midline, which a headstand rests on; on a plane the head within 4 cm of it.
+  crown:
+    joint: head
+    at: [0.0, 0.1632, 0.0096]
+    facing: [0.0, 1.0, 0.0]
+    region: [head]
+    within: 0.04
+  # The back of the upper arm (triceps), 60 % of the way from the shoulder to the elbow: the shelf a knee or shin
+  # rests on in a tripod headstand, the arm level in front of the trunk and the elbow bent 90 (the skin there lies 2.4 mm
+  # off the point with the elbow at 90, as it bulges with the bend). Held on by another place of the body, the part of
+  # the arm within 10 cm of the point (from the middle of the arm to just short of the elbow) is what it rests on.
+  upper_arm_back:
+    joint: upper_arm
+    at: [-0.0314, -0.1513, -0.0564]
+    facing: [0.0, 0.04, -1.0]
+    region: [upper_arm]
+    within: 0.10

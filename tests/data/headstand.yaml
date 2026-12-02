@@ -1,0 +1,22 @@
+# A fixture, not an example (docs/DESIGN.md §28): the crown of the head and the backs of the upper arms. A headstand
+# on the crown and both palms with the legs straight up, and the tripod: the same arms with the knees folded onto the
+# backs of the upper arms (`knee` held on `upper_arm_back`, which moves nothing: the angles meet it, and the knee's
+# place is about 6 degrees wide in the thigh's abduction). Checked by tests/test_anchors.py and `pipeline motion`.
+poses:
+  headstand:                        # the elbows bent 90 with the upper arms level, the forearms upright, the palms flat
+    base: flat_hand
+    hold: {crown: floor, flat_palm: floor}
+    root: {side_bend: 180, flexion: 17.3}
+    spine: {flexion: 6}
+    scapula: {protraction: -6.7}
+    upper_arm: {flexion: 104.5, abduction: -15.8, rotation: 5.8, horizontal: -12.4}
+    forearm: {flexion: 82}
+    radius: {supination: -148}
+    hand: {flexion: -80.9, deviation: -10.8}
+    foot: {dorsiflexion: -45}
+  tripod:                           # the thighs folded 124, the knees on the arms, the trunk leaning a little more
+    base: headstand
+    hold: {crown: floor, flat_palm: floor, knee: {anchor: upper_arm_back}}
+    spine: {flexion: 12}
+    thigh: {flexion: 124, abduction: 6}
+    shin: {flexion: 78}

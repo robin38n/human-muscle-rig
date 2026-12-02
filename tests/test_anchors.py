@@ -357,12 +357,15 @@ def test_the_rigs_places_lie_on_the_skin_and_face_out_of_it():
 
     m = model.build(lambda *_: None)
     found = anchors.load(m.skeleton)
-    for name in ("seat", "forearm", "foot_edge", "shin", "instep", "ankle", "hand_back", "fist"):
+    for name in ("seat", "forearm", "foot_edge", "shin", "instep", "ankle", "hand_back", "fist", "upper_arm_back"):
         assert {f"{name}_r", f"{name}_l"} <= set(found), name
     assert found["seat_r"].joint == found["seat_l"].joint == m.skeleton.index("pelvis")
-    assert "forehead" in found and "hips_front" in found and found["hips_front"].joint is None
+    assert "forehead" in found and "crown" in found and "hips_front" in found and found["hips_front"].joint is None
     rest = pose.world_matrices(m.skeleton, np.tile(pose.IDENTITY, (len(m.skeleton.names), 1)))
-    for name in ("forearm_r", "foot_edge_l", "shin_r", "instep_l", "ankle_r", "forehead", "hand_back_r", "fist_r"):
+    for name in (
+        *("forearm_r", "foot_edge_l", "shin_r", "instep_l", "ankle_r", "forehead", "hand_back_r", "fist_r"),
+        *("crown", "upper_arm_back_r", "upper_arm_back_l"),
+    ):
         anchor = found[name]
         point, skin = anchor.at(m.skeleton, m.layers, rest), anchor.surface(m.skeleton, m.layers, rest)
         nearest = skin[np.argmin(np.linalg.norm(skin - point, axis=1))]
@@ -370,6 +373,18 @@ def test_the_rigs_places_lie_on_the_skin_and_face_out_of_it():
         assert np.isclose(np.linalg.norm(anchor.facing), 1.0)
         middle = skin.mean(axis=0)  # the facing points out: from the middle of the region's part near it to the point
         assert (point - middle) @ np.asarray(anchor.facing) > 0, name
+
+
+def test_the_back_of_the_upper_arm_stays_on_the_skin_with_the_elbow_bent_to_90():
+    from pipeline import model
+
+    m = model.build(lambda *_: None)
+    sk, back = m.skeleton, anchors.load(m.skeleton)["upper_arm_back_r"]
+    moves = pose.Motion(sk, path=[])
+    for degrees in (0, 90):  # the triceps bulges with the bend: 2.4 mm off the point at 90
+        world = pose.world_matrices(sk, moves.solve({"forearm": {"flexion": degrees}}))
+        skin = back.surface(sk, m.layers, world)
+        assert np.linalg.norm(skin - back.at(sk, m.layers, world), axis=1).min() < 0.003, degrees
 
 
 @pytest.mark.parametrize(
@@ -1402,3 +1417,36 @@ def test_a_body_held_by_its_whole_surface_rolls_to_rest_on_its_front_and_side_an
     alone, root_alone = anchors.place_pose(m, motion, "side_rest")
     assert np.allclose(root[0], root_alone, atol=1e-9) and np.allclose(q[0], alone, atol=1e-9)
     assert np.allclose(root[-1], root[0], atol=1e-9) and np.allclose(q[-1], q[0], atol=1e-9)
+
+
+@pickled
+def test_a_headstand_on_the_crown_and_a_tripod_with_the_knees_on_the_upper_arms_pass_every_check_of_pipeline_motion(
+    armed, tmp_path
+):
+    from pipeline import bake, lite
+    from pipeline.checks import holds
+
+    path = ROOT / "tests" / "data" / "headstand.yaml"  # a fixture, not an example (DESIGN 28)
+    results = bake.run(path, tmp_path, log=lambda *_: None)
+    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
+    m, _ = armed
+    sk = m.skeleton
+    motion = pose.Motion(sk, [ROOT / "rig" / "motion", path], body=pose.Body(m), anchors=anchors.load(sk))
+    crown, floor = motion.anchors["crown"], props.floor()
+    for name in ("headstand", "tripod"):
+        q, root = anchors.place_pose(m, motion, name)
+        world = pose.world_matrices(sk, q, root)
+        assert abs(crown.at(sk, m.layers, world, floor)[1]) < 1e-6, name  # the head rests on the floor ...
+        assert world[sk.index("pelvis"), 1, 3] > 0.7 > world[sk.index("head"), 1, 3], name  # ... upside down
+        assert anchors.touches(anchors.pose_hold(motion, name)[1], motion.anchors) == (
+            [(motion.anchors[f"knee{s}"], motion.anchors[f"upper_arm_back{s}"]) for s in ("_r", "_l")]
+            if name == "tripod"
+            else []
+        )
+    # the knees lie on the backs of the arms in both models: the point within 5 mm of the arm's surface
+    q, root = anchors.place_pose(m, motion, "tripod")
+    world = pose.world_matrices(sk, q, root)
+    touches = anchors.touches(anchors.pose_hold(motion, "tripod")[1], motion.anchors)
+    for layers in (m.layers, lite.build(lambda *_: None).layers):
+        worst, away = holds.against_body(m, layers, world, touches)
+        assert worst["miss"][0] < holds.HOLD_LIMITS["miss"] and not away, worst
