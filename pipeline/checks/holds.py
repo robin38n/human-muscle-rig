@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from .. import anchors, pose, props
+from .. import anchors, balance, pose, props
 from ..paths import DIST
 from .files import FILES, _metadata, glb_clips
 
@@ -14,12 +14,13 @@ HOLD_LIMITS = {"miss": 0.005, "gap": 0.005, "sunk": 0.008, "pressed": 0.015, "lo
 # the stance (DESIGN §17), metres and degrees. A foot is held flat on the floor where its heel and ball are held, each
 # on the floor or by a pin that lies within `off` of it. Then heel and ball stay within `off` of the floor (the heel by
 # its underside, as it rests) and within `slide` of where they were when the foot was first held so, the sole is
-# turned at most `roll` off level about its length, and the knee lies at most `inside` from the line through heel and
-# ball towards the body's middle and `outside` away from it. A foot that stands on the floor unheld (its lowest point
-# within TOUCH) keeps heel and ball within `slide` of where they came down. `off` and `slide` are the 5 mm an anchor
-# may miss its target; `roll` lifts an edge of a sole 9 cm wide by as much; the knees of a squat to thighs level on
-# feet 30 degrees out lie 80 mm inside the feet's lines, of the examples' 70 mm, where the knees fallen together lay
-# 179 mm; `outside`, half a foot's width, puts the knee beyond the foot's outer edge
+# turned at most `roll` off level about its length, and, where the feet bear weight (`Feet.bears`: not where the
+# body rests on the other places held on the floor, seated leaning back on the hands), the knee lies at most `inside`
+# from the line through heel and ball towards the body's middle and `outside` away from it. A foot that stands on the
+# floor unheld (its lowest point within TOUCH) keeps heel and ball within `slide` of where they came down. `off` and
+# `slide` are the 5 mm an anchor may miss its target; `roll` lifts an edge of a sole 9 cm wide by as much; the knees
+# of a squat to thighs level on feet 30 degrees out lie 80 mm inside the feet's lines, of the examples' 70 mm, where
+# the knees fallen together lay 179 mm; `outside`, half a foot's width, puts the knee beyond the foot's outer edge
 STANCE_LIMITS = {"off": 0.005, "slide": 0.005, "roll": 3.0, "inside": 0.10, "outside": 0.05}
 TOUCH = 0.01
 
@@ -199,7 +200,7 @@ def check_anchors(m, named, setups, poses, clips, shown=None):
 
 class Feet:
     """Both feet of a posed figure against the floor: heel and ball, the sole's roll, the knee beside the foot's line,
-    the heel's underside and the lowest point of the foot.
+    the heel's underside and the lowest point of the foot; and whether feet held flat bear weight.
 
     The points come from the anchors (`heel_r`, `ball_r` and the left twins); the heel's underside and the foot's
     surface from the model `shown`, every vertex of the part.
@@ -227,6 +228,33 @@ class Feet:
                 "across": pose.across(sk, heel, ball),
                 "under": [np.concatenate(p) for p in zip(*under)], "sole": [np.concatenate(p) for p in zip(*sole)],
             }  # fmt: skip
+        self.named, self.mass = named, balance.Mass(sk)
+        layers = list((shown or m).layers.values())
+        self.surface = [np.concatenate([la.V for la in layers]).astype(np.float64),
+                        np.concatenate([la.joints for la in layers]),
+                        np.concatenate([la.weights for la in layers]).astype(np.float64)]  # fmt: skip
+        self.resting = {}  # (other places held, flat feet): the vertices those places rest on, without the feet
+
+    def bears(self, q, root, entries, sides):
+        """Whether the feet of `sides`, held flat on the floor, bear weight: unless the figure rests on the floor alone
+        and its centre of mass lies balance.MARGIN inside the support of the other places held there, the points of
+        their regions within TOUCH of the floor. entries: {anchor name: (Target, prop id or None for a pin)}."""
+        flat = {part + side for part in ("heel", "ball") for side in sides}
+        others = tuple(sorted(name for name in entries if name not in flat))
+        if not others or not balance.on_floor(entries):
+            return True
+        V, J, W = self.surface
+        key = (others, tuple(sides))
+        if key not in self.resting:
+            places = [j for name in others for j in self.named[name].region]
+            feet = [self.sk.index(part + side) for side in sides for part in ("foot", "toes")]
+            on = (W * np.isin(J, places)).sum(axis=1) > 0.5
+            self.resting[key] = on & ((W * np.isin(J, feet)).sum(axis=1) <= 0.5)
+        own = self.resting[key]
+        world = pose.world_matrices(self.sk, q, root)
+        P = pose.skin(V[own], J[own], W[own], pose.skin_matrices(self.sk, world))
+        support = balance.hull(P[P[:, 1] < TOUCH][:, [0, 2]])
+        return balance.inside(support, self.mass.centre(world)[[0, 2]]) < balance.MARGIN
 
     def measure(self, q, root, side):
         """{heel, ball: points (3,); low: heights of the heel's underside and of the ball; roll: degrees the sole
@@ -267,11 +295,12 @@ def flat_on_floor(entries, side):
     return True
 
 
-def stance(m, named, poses, clips, shown=None):
+def stance(m, named, poses, clips, shown=None, not_bearing=None):
     """The worst of each measure of STANCE_LIMITS as {measure: (value, where)}, and how many feet it judged.
 
     poses: [(where, q, root, hold)], holds in the metadata's form; clips: [(name, rotations, root, holds)] with the
-    clip's `holds`. The anchors are those of `m`, which places the figure; the surface is that of `shown`.
+    clip's `holds`. The anchors are those of `m`, which places the figure; the surface is that of `shown`. The knee is
+    judged where the feet bear weight (`Feet.bears`); `not_bearing`, a list, takes where each foot is that does not.
     """
     feet = Feet(m, named, shown)
     worst = dict.fromkeys(STANCE_LIMITS, (0.0, ""))
@@ -284,25 +313,30 @@ def stance(m, named, poses, clips, shown=None):
     def slide(got, start):
         return max(np.linalg.norm((got[p] - start[p]) * [1.0, 0.0, 1.0]) for p in ("heel", "ball"))
 
-    def judge(where, got, start=None):
+    def judge(where, got, start=None, bears=True):
         nonlocal judged
         judged += 1
         note("off", max(abs(v) for v in got["low"]), where)
         note("roll", got["roll"], where)
-        note("inside", got["knee"], where)
-        note("outside", -got["knee"], where)
+        if bears:
+            note("inside", got["knee"], where)
+            note("outside", -got["knee"], where)
+        elif not_bearing is not None:
+            not_bearing.append(where)
         if start is not None:
             note("slide", slide(got, start), where)
 
     for where, q, root, hold in poses:
         targets = anchors.held({a: h for a, h in (hold or {}).items() if h["kind"] != anchors.PIN}, named)
         entries = {a.name: (t, hold[a.name].get("prop")) for a, t in targets.items()}
-        for side in Feet.SIDES:
-            if flat_on_floor(entries, side):
-                judge(f"{where}, {side[1:]} foot", feet.measure(q, root, side))
+        sides = [side for side in Feet.SIDES if flat_on_floor(entries, side)]
+        bears = bool(sides) and feet.bears(q, root, entries, sides)
+        for side in sides:
+            judge(f"{where}, {side[1:]} foot", feet.measure(q, root, side), bears=bears)
     for name, rotations, root, holds in clips:
         frames = anchors.held_frames(m.skeleton, m.layers, rotations, root, holds, named)
         air = anchors.flying(holds, len(rotations))
+        bearing = {}  # frame: whether its feet held flat bear weight
         for side in Feet.SIDES:
             start = free = None  # where the foot was when it was first held flat, or came down unheld
             for f in range(len(rotations)):
@@ -313,8 +347,11 @@ def stance(m, named, poses, clips, shown=None):
                 got = feet.measure(rotations[f], root[f], side)
                 where = f"{name} frame {f}, {side[1:]} foot"
                 if flat_on_floor(entries, side):
+                    if f not in bearing:
+                        flat = [s for s in Feet.SIDES if flat_on_floor(entries, s)]
+                        bearing[f] = feet.bears(rotations[f], root[f], entries, flat)
                     start, free = start or got, None
-                    judge(where, got, start)
+                    judge(where, got, start, bearing[f])
                     continue
                 start = None
                 foot_held = any(a.endswith(side) and a.startswith(("heel", "ball", "toes")) for a in entries)
@@ -326,7 +363,7 @@ def stance(m, named, poses, clips, shown=None):
     return worst, judged
 
 
-def stance_detail(worst, judged):
+def stance_detail(worst, judged, not_bearing=()):
     """(ok, detail) of `stance`'s result."""
 
     def show(measure, value):
@@ -337,7 +374,8 @@ def stance_detail(worst, judged):
         for k, limit in STANCE_LIMITS.items()
         if worst[k][0] > limit
     ]
-    detail = f"{judged} feet held flat on the floor in poses and frames; " + ", ".join(
+    free = f", {len(not_bearing)} of them bearing no weight (knee not judged)" if not_bearing else ""
+    detail = f"{judged} feet held flat on the floor in poses and frames{free}; " + ", ".join(
         f"{k} {show(k, worst[k][0])}" + (f" ({worst[k][1]})" if worst[k][1] else "") for k in STANCE_LIMITS
     )
     return not problems, "; ".join(problems + [detail])
@@ -361,7 +399,8 @@ def check_stance(m, variant="full", shown=None):
         poses.append((f"pose {name}", q, np.array(entry["rootTranslation"]), entry.get("hold")))
     baked = glb_clips(DIST / FILES[variant]["glb"])
     clips = [(c["name"], *baked[c["name"]], c.get("holds", ())) for c in meta["clips"]]
-    return stance_detail(*stance(m, named, poses, clips, shown))
+    not_bearing = []
+    return stance_detail(*stance(m, named, poses, clips, shown, not_bearing), not_bearing)
 
 
 # a hand on a bar (DESIGN §30): the angle between the bar and the line of the hand that a bar lies along, per anchor a

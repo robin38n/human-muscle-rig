@@ -1,0 +1,19 @@
+# A fixture, not an example (DESIGN 17): seated on the floor, leaning back on the flat hands behind the hips, the soles
+# flat and the knees bent, both knees let fall to the right as a hip stretch: the right thigh 50 out and turned 55 out,
+# the left 15 in and turned 30 in. The left knee lies 131 mm inside its foot's line and the right 105 mm outside its
+# own, past the stance's 100 and 50 mm, but the seat and the hands carry the body, its centre of mass 79 mm inside
+# them: the feet bear no weight and their knees are not judged. The far sit bone is held; the legs reach to keep the
+# soles flat.
+poses:
+  seated_knees_aside:
+    hold: {seat_l: floor, heel: floor, ball: floor, flat_palm: floor}
+    reach: [thigh]
+    spine: {flexion: [-2, -2, -2, -2, -2]}
+    neck: {flexion: [8, 8, 8]}
+    upper_arm: {flexion: -30, abduction: 12, rotation: -32.3}
+    forearm: {flexion: 5}
+    radius: {supination: -146}
+    hand: {flexion: -80}           # the palms flat behind the hips, the trunk leaning back on them
+    thigh_r: {flexion: 70, abduction: 50, rotation: 55}
+    thigh_l: {flexion: 70, abduction: -15, rotation: -30}
+    shin: {flexion: 105}

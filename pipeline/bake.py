@@ -83,7 +83,8 @@ def check_stance(m, motion, poses, clips, shown=None):
     floor stay flat and in place with the knees over them, feet standing unheld do not slide."""
     placed = [(f"pose {name}", q, root, anchors.pose_hold(motion, name)[1]) for name, (q, root) in poses.items()]
     baked = [(c["name"], c["rotations"], c["root_translation"], c["holds"]) for c in clips]
-    return verify.stance_detail(*verify.stance(m, motion.anchors, placed, baked, shown))
+    not_bearing = []
+    return verify.stance_detail(*verify.stance(m, motion.anchors, placed, baked, shown, not_bearing), not_bearing)
 
 
 def rays_from_outside(models, frames):

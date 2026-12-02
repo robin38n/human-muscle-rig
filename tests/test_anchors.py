@@ -6,6 +6,7 @@ import pytest
 
 from pipeline import anchors, limits, pose, props, rig, verify
 from pipeline.anchors import PIN, Anchor
+from pipeline.checks import holds
 from pipeline.paths import BUILD, DIST, ROOT
 from pipeline.props import Target
 from pipeline.rig import MIRROR_POINT
@@ -1273,7 +1274,7 @@ PLANTED_FEET = {
 }  # fmt: skip
 
 
-def stance_of(m, path):
+def stance_of(m, path, not_bearing=None):
     """verify.stance of the poses and clips of a motion file, read on top of the examples and placed."""
     from pipeline import build
 
@@ -1286,7 +1287,7 @@ def stance_of(m, path):
         q, root = anchors.place_pose(m, motion, name)
         poses.append((f"pose {name}", q, root, anchors.pose_hold(motion, name)[1]))
     clips = [(c["name"], c["rotations"], c["root_translation"], c["holds"]) for c in build.sample_clips(m, motion)]
-    return verify.stance(m, motion.anchors, poses, clips)
+    return verify.stance(m, motion.anchors, poses, clips, not_bearing=not_bearing)
 
 
 @pickled
@@ -1306,6 +1307,45 @@ def test_the_stance_check_fails_the_squats_the_owner_rejected(squat, tmp_path, d
     worst, judged = stance_of(m, tmp_path / "rejected.json")
     ok, detail = verify.stance_detail(worst, judged)
     assert not ok and worst[fails][0] > 1.5 * verify.STANCE_LIMITS[fails], detail
+
+
+SEATED = ROOT / "tests" / "data" / "seated_knees_aside.yaml"
+
+
+@pytest.fixture(scope="module")
+def seated(squat):
+    m, _ = squat
+    sk = m.skeleton
+    motion = pose.Motion(sk, [ROOT / "rig" / "motion", SEATED], body=pose.Body(m), anchors=anchors.load(sk))
+    return m, motion, holds.Feet(m, motion.anchors)
+
+
+@pickled
+def test_the_stance_check_leaves_out_the_knees_of_feet_that_the_seat_and_hands_carry(seated):
+    m, motion, feet = seated
+    not_bearing = []
+    worst, judged = stance_of(m, SEATED, not_bearing)
+    ok, detail = verify.stance_detail(worst, judged, not_bearing)
+    assert ok and judged == 2 and len(not_bearing) == 2 and "2 of them bearing no weight" in detail, detail
+    q, root = anchors.place_pose(m, motion, "seated_knees_aside")
+    right, left = (feet.measure(q, root, side)["knee"] for side in holds.Feet.SIDES)
+    assert -right > verify.STANCE_LIMITS["outside"] and left > verify.STANCE_LIMITS["inside"]  # judged, they would fail
+
+
+@pytest.mark.parametrize(
+    "name, bears",
+    [("squat_bottom", True), ("deep_lunge", True), ("half_kneeling_stretch", True), ("glute_bridge", True),
+     ("seated_knees_aside", False)],
+)  # fmt: skip
+@pickled
+def test_feet_held_flat_bear_weight_unless_the_other_places_held_on_the_floor_carry_the_body(seated, name, bears):
+    m, motion, feet = seated
+    q, root = anchors.place_pose(m, motion, name)
+    hold = anchors.pose_hold(motion, name)[1]
+    targets = anchors.held({a: h for a, h in hold.items() if h["kind"] != PIN}, motion.anchors)
+    entries = {a.name: (t, hold[a.name].get("prop")) for a, t in targets.items()}
+    sides = [side for side in holds.Feet.SIDES if holds.flat_on_floor(entries, side)]
+    assert sides and feet.bears(q, root, entries, sides) == bears
 
 
 # ---- a body lying on its trunk (DESIGN 34)
