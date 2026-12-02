@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from pipeline import catalog, model, pose, rig, stretch
+from pipeline.checks import lengths
 from pipeline.paths import DIST
 from tests.shapes import box, chain_skeleton
 
@@ -126,6 +127,25 @@ def test_a_muscle_on_two_bones_attaches_to_both_and_lengthens_on_the_outside_of_
     assert 1.04 < longer < 1.09
     assert shorter < 0.98
     assert stretch.stretched({"front": longer}) == ["front"]
+
+
+def test_the_stretch_check_poses_each_frame_once_for_all_its_paths_and_measures_what_a_path_alone_does(monkeypatch):
+    sk = chain_skeleton()
+    paths = {
+        f"m{i}": [
+            stretch.Point(0, np.array([0.01 * i, 0.05, 0.02])),
+            stretch.Point(2, np.array([0.0, 0.1, 0.03 + 0.001 * i])),
+        ]
+        for i in range(40)
+    }
+    frames = np.stack([bend(sk, degrees) for degrees in (-40, 0, 25, 70)])
+    lengths._stretch_setup(sk, paths)
+    posed, world_matrices = [], pose.world_matrices
+    monkeypatch.setattr(pose, "world_matrices", lambda *args: posed.append(1) or world_matrices(*args))
+    got = lengths._stretch_ratios(frames)
+    assert len(posed) == len(frames)  # the work of a frame does not grow with the paths
+    alone = [[stretch.length(sk, p, q) / r for p, r in zip(paths.values(), lengths._stretch["rest"])] for q in frames]
+    assert np.array_equal(got, alone)
 
 
 def test_the_metadata_lists_the_paths_as_the_pipeline_measures_them():

@@ -38,27 +38,27 @@ def main():
     if args.stage == "space":  # reads the built models and writes only build/space/: it takes no turn in the lock
         from . import space
 
-        start = time.time()
+        start = time.monotonic()
         levels = [args.level] if args.level else space.LEVELS
         samples = space.SAMPLES if args.samples is None else args.samples
         space.run(args.limb or list(space.LIMBS), levels, samples, blender=args.blender)
-        print(f"space done in {time.time() - start:.1f}s")
+        print(f"space done in {time.monotonic() - start:.1f}s")
         return
     if args.stage == "closeups":  # reads dist/ and the built model, writes only build/closeups/: no turn in the lock
         from . import closeups
 
-        start = time.time()
+        start = time.monotonic()
         closeups.run()
-        print(f"closeups done in {time.time() - start:.1f}s")
+        print(f"closeups done in {time.monotonic() - start:.1f}s")
         return
     from . import parallel
     from .paths import CACHE, ROOT
 
     # one run at a time on this machine: worktrees link the same .cache, so their runs wait here too
     with parallel.one_run_at_a_time(CACHE.resolve() / "pipeline.lock", f"pid {os.getpid()}: {args.stage} in {ROOT}"):
-        start = time.time()
+        start = time.monotonic()
         _run(args)
-        print(f"{args.stage} done in {time.time() - start:.1f}s")
+        print(f"{args.stage} done in {time.monotonic() - start:.1f}s")
 
 
 def _run(args):

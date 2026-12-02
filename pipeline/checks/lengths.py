@@ -55,7 +55,11 @@ def _stretch_setup(skeleton, paths):
 
 def _stretch_ratios(qs):
     sk, paths, rest = _stretch["skeleton"], _stretch["paths"], _stretch["rest"]
-    return np.array([[stretch.length(sk, p, q) / r for p, r in zip(paths.values(), rest)] for q in qs])
+    out = []
+    for q in qs:
+        world = pose.world_matrices(sk, q)  # the frame is posed once for all paths
+        out.append([stretch.length(sk, p, q, world) / r for p, r in zip(paths.values(), rest)])
+    return np.array(out)
 
 
 def stretch_ratios(skeleton, paths, series, log=print, store=True, file="stretch-ratios"):

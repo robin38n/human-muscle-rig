@@ -167,9 +167,9 @@ def test_the_stretch_check_fails_a_jump_in_a_clip_or_a_sweep_and_a_neutral_pose_
     assert not ok and detail.startswith("pose stand stretches m;")
     smooth = stretch.length
 
-    def stepped(skeleton, path, local_q=None):  # 30 % longer at once past 100 degrees of bend either way
+    def stepped(skeleton, path, local_q=None, world=None):  # 30 % longer at once past 100 degrees of bend either way
         degrees = 0.0 if local_q is None else np.degrees(2 * np.arctan2(abs(local_q[1][0]), local_q[1][3]))
-        return smooth(skeleton, path, local_q) * (1.3 if degrees > 100 else 1.0)
+        return smooth(skeleton, path, local_q, world) * (1.3 if degrees > 100 else 1.0)
 
     monkeypatch.setattr(stretch, "length", stepped)
     ok, detail = check("{public: true}")
@@ -203,9 +203,9 @@ def test_the_stretch_check_of_a_motion_file_judges_its_poses_clips_and_mirror_im
     monkeypatch.undo()
     smooth = stretch.length
 
-    def stepped(skeleton, path, local_q=None):  # 30 % longer at once past 100 degrees of bend either way
+    def stepped(skeleton, path, local_q=None, world=None):  # 30 % longer at once past 100 degrees of bend either way
         degrees = 0.0 if local_q is None else np.degrees(2 * np.arctan2(abs(local_q[1][0]), local_q[1][3]))
-        return smooth(skeleton, path, local_q) * (1.3 if degrees > 100 else 1.0)
+        return smooth(skeleton, path, local_q, world) * (1.3 if degrees > 100 else 1.0)
 
     monkeypatch.setattr(stretch, "length", stepped)
     monkeypatch.setattr(lengths, "BUILD", tmp_path)
@@ -234,9 +234,9 @@ def test_the_stretch_check_of_a_motion_file_of_clips_alone_judges_its_clips(tmp_
     assert ok and detail.startswith("0 poses, 31 clip frames, 1 paths;"), detail
     smooth = stretch.length
 
-    def stepped(skeleton, path, local_q=None):  # 30 % longer at once past 100 degrees of bend either way
+    def stepped(skeleton, path, local_q=None, world=None):  # 30 % longer at once past 100 degrees of bend either way
         degrees = 0.0 if local_q is None else np.degrees(2 * np.arctan2(abs(local_q[1][0]), local_q[1][3]))
-        return smooth(skeleton, path, local_q) * (1.3 if degrees > 100 else 1.0)
+        return smooth(skeleton, path, local_q, world) * (1.3 if degrees > 100 else 1.0)
 
     monkeypatch.setattr(stretch, "length", stepped)
     ok, detail = check()

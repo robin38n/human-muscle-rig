@@ -387,11 +387,13 @@ def wrapped(p, q, c, radius, side):
     return float(tangents + radius * (angle - touching))
 
 
-def length(skeleton, points, local_q=None):
-    """Length of a path for local joint rotations (J, 4); at rest without them."""
+def length(skeleton, points, local_q=None, world=None):
+    """Length of a path for local joint rotations (J, 4); at rest without them. `world` (pose.world_matrices of the
+    rotations) lets many paths share one posing of the frame."""
     if local_q is None:
         local_q = np.tile(pose.IDENTITY, (len(skeleton.names), 1))
-    world = pose.world_matrices(skeleton, local_q)
+    if world is None:
+        world = pose.world_matrices(skeleton, local_q)
     P = [world[p.joint, :3, :3] @ p.offset + world[p.joint, :3, 3] for p in points]
     total = 0.0
     for before, here, point in zip(P, P[1:], points[1:]):

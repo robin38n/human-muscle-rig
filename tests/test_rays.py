@@ -1,7 +1,7 @@
 import numpy as np
 
-from pipeline import build, fixtures, patches, rays, verify
-from tests.shapes import box, sphere
+from pipeline import bake, build, fixtures, patches, pose, rays, verify
+from tests.shapes import armed_model, box, sphere
 
 
 def test_rays_from_outside_meet_a_closed_surface_from_the_front_and_an_inward_one_from_behind():
@@ -23,6 +23,28 @@ def test_a_face_inside_another_is_never_seen_and_shows_as_see_through_where_the_
     capped = E[S[E].mean(axis=1)[:, 2] < 0.15]  # a cap cut off the front of the sphere
     back, hit, _ = rays.see_through(V, np.concatenate([capped, G + len(S)]))
     assert 0 < back < hit  # through the hole: the sphere's inside, from behind
+
+
+def test_a_motion_file_measures_the_rays_of_each_posing_of_the_body_once_however_many_frames_hold_it(monkeypatch):
+    m = armed_model()
+    sk = m.skeleton
+
+    def reach(degrees):
+        q = np.tile(pose.IDENTITY, (len(sk.names), 1))
+        q[sk.index("arm_r")] = pose.quat((1, 0, 0), degrees)
+        return q
+
+    frames = {"start": reach(0), "top": reach(60), "hold 1": reach(60), "hold 2": reach(60), "back": reach(0)}
+    measured, measure = [], rays._measure
+    monkeypatch.setenv("PIPELINE_JOBS", "1")  # the calls are counted in this process
+    monkeypatch.setattr(rays, "_measure", lambda item: measured.append(1) or measure(item))
+    counts = bake.rays_from_outside({"full": m, "lite": m}, frames)
+    assert len(measured) == 2 * 2  # both models, the two postures
+    V, J, W, F = rays.joined(m)
+    for variant in counts:
+        for name, q in frames.items():
+            posed = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q)))
+            assert counts[variant][name] == rays.see_through(posed, F)[:2]
 
 
 def test_a_closed_surface_passes_and_a_hole_a_pinch_or_a_turned_face_are_named():

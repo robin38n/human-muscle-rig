@@ -10,6 +10,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 - Letting go of all a key holds makes the figure fly until a later key takes a hold: its centre of mass follows the throw under gravity from where it took off to where it lands, in the time the keys give. A clip's `holds` has an empty hold for the flight; balance and stance do not judge its frames. Before, letting go of all was refused.
 - The reference data for ports has the clips `pinned_on_the_floor_rule`, `let_go_reaching` and `flight`; its clips `pinned` and `let_go` start where the plank's hold puts them. The example clips bake as before.
 
+### Changed: `pipeline motion` judges a long clip with a fifth less work, and the durations leave out sleep (2026-12-02)
+- The stretch check poses each frame once for all the paths of the muscles instead of once for each, and the see-through check measures frames that pose the body alike (a hold) once. A clip of 631 frames takes 486 core-seconds in place of 605 (the work is linear in the frames, 0.8 s a frame); every check, number and written file is as before.
+- The durations `pipeline` prints leave out the time a laptop sleeps (`time.monotonic()`): a clip once seemed to take 2 h 06 min that took 3 min and a closed lid.
+- Tests count the posings and the ray measurements per frame, so that the cost per frame cannot grow unseen.
+
 ### Changed: the known limits of the shoulder's far corners (2026-11-29)
 - `docs/INTEGRATION.md`, "Known limits of a pose": the arm's surface fails in 0.6 % of the poses a body reaches at `easy` and 14 % at `limit` where the limbs also stay out of the trunk (2.3 % and 18.3 % without that), and coracobrachialis and the deltoid at the far corners of the arm's range stay a known limit, with why (DESIGN §35). The model does not change.
 
