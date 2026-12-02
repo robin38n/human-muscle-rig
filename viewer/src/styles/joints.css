@@ -111,6 +111,7 @@
   align-items: center;
 }
 .slider .undo {
+  position: relative; /* above the track under its lower edge, so that the whole 24 px is its own target */
   display: grid;
   place-items: center;
   width: 24px;
