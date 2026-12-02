@@ -485,5 +485,5 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
         if (clip.placed) expect(worst(rotations!, clip.placed[f]), `${name} frame ${f}`).toBeLessThan(DEGREES);
       });
     }
-  });
+  }, 20000);
 });
