@@ -22,7 +22,7 @@ def structure(i, cell, layer="muscles", **extra):
 
 def stub():
     """The smallest metadata that validates, with the lighter model and two patches."""
-    return {
+    data = {
         "name": "stub", "version": "0.1.0", "license": "CC-BY-4.0", "copyright": "c", "attribution": "a",
         "units": "metres", "axes": {"up": "+Y", "front": "+Z", "left": "+X"},
         "files": {"glb": "stub.glb"},
@@ -52,6 +52,8 @@ def stub():
         "groups": [], "joints": [], "chains": {}, "drivers": {}, "clips": [], "poses": {}, "setups": {},
         "anchors": {}, "stretch": {"threshold": 1.045},
     }  # fmt: skip
+    data["compatibility"] = {"skeletonSha256": metadata.skeleton_key(data)}
+    return data
 
 
 def test_a_stub_with_the_lighter_model_and_patches_validates():
@@ -145,6 +147,127 @@ def test_the_shipped_metadata_validates_and_so_does_a_copy_with_the_stubs_fields
     metadata.validate(data)
 
 
+# ---- the key of the skeleton (docs/INTEGRATION.md, Versions)
+
+
+def skeleton(**extra):
+    """The smallest metadata the key reads: two joints, two structures and an anchor, with what the key leaves out."""
+    return {
+        "name": "human-muscle-rig", "version": "0.0.0-test",
+        "joints": [
+            {"name": "root", "path": "root", "parent": None, "position": [0.0, 0.0, 0.0], "mirror": "root", "dof": {}},
+            {"name": "pelvis", "path": "root/pelvis", "parent": "root", "position": [0.0, 0.9, 0.01],
+             "mirror": "pelvis", "dof": {"flexion": [1.0, 0.0, 0.0]},
+             "limits": {"flexion": {"limit": [-30.0, 90.0], "easy": [-10.0, 60.0]}}},
+        ],
+        "structures": [{"id": "biceps_r", "cell": 1, "names": {"en": "a"}}, {"id": "biceps_l", "cell": 2}],
+        "anchors": {"body": {"region": ["root", "pelvis"]}},
+        "poses": {"stand": {"rotations": {}}}, "clips": [], "masses": [], "palette": {"cells": 512},
+        **extra,
+    }  # fmt: skip
+
+
+def test_the_key_of_a_file_with_every_kind_of_value_is_what_the_definition_gives():
+    """0 and 0.0 and -0.0, exponents, escapes, non-ASCII text, keys out of order, null, booleans and a number past 64
+    bits: the value was worked out from the definition in INTEGRATION (Python's json.dumps, sorted keys, no spaces, no
+    ASCII escapes) and is what a consumer's own implementation reads from the same text."""
+    hard = {
+        "joints": [
+            {"name": "root", "path": "root", "parent": None, "position": [0, 0.0, -0.0]},
+            {"name": "späte\"q\\\n\t\r\x08\x0c\x01", "path": "root/sp", "parent": "root", "position": [1, 100, 1e-5]},
+            {"name": "c", "path": "root/c", "parent": "root", "position": [8.4e-05, 123456789.123, 1e22]},
+        ],
+        "structures": [{"id": "z"}, {"id": "a"}, {"id": "Ä"}, {"id": "B"}],
+        "anchors": {"b": [1, 2.5, True, False, None], "a": {"é": "ü", "\x01": "\x7f"}, "n": 3,
+                    "big": 12345678901234567890},
+    }  # fmt: skip
+    key = metadata.skeleton_key(hard)
+    assert key == "f7b3af4fdf5b3fab8fed8209ade586d0aae18a0c3532f1f9a3b5e3950d0a9290"
+    assert metadata.skeleton_key(json.loads(json.dumps(hard))) == key  # as written to the file and read back
+
+
+def test_the_key_leaves_what_motion_does_not_depend_on_alone():
+    key = metadata.skeleton_key(skeleton())
+    assert len(key) == 64 and key == key.lower() and int(key, 16) >= 0
+    changed = skeleton(version="9.9.9", clips=[{"name": "swing"}], masses=[{"segment": "head"}], palette={"cells": 1})
+    changed["poses"]["extra"] = {"rotations": {"pelvis": [0.0, 0.0, 0.0, 1.0]}}  # a new pose
+    changed["joints"][1]["limits"]["flexion"]["limit"] = [-1.0, 1.0]  # a moved limit
+    changed["joints"][1]["dof"] = {"flexion": [0.0, 1.0, 0.0]}
+    changed["joints"][1]["mirror"] = "root"
+    changed["structures"][0].update(cell=7, names={"en": "b", "de": "c"})
+    changed["structures"].reverse()  # the ids are sorted
+    assert metadata.skeleton_key(changed) == key
+
+
+@pytest.mark.parametrize(
+    "what, edit",
+    [
+        ("a joint 1 mm from its rest position", lambda d: d["joints"][1].update(position=[0.0, 0.901, 0.01])),
+        ("a joint renamed", lambda d: d["joints"][1].update(name="pelvis2")),
+        ("a joint's path", lambda d: d["joints"][1].update(path="root/pelvis2")),
+        ("a joint's parent", lambda d: d["joints"][1].update(parent="pelvis")),
+        ("the joints in another order", lambda d: d["joints"].reverse()),
+        ("a joint removed", lambda d: d["joints"].pop()),
+        ("a joint added", lambda d: d["joints"].append({**d["joints"][1], "name": "x", "path": "root/pelvis/x"})),
+        ("a structure removed", lambda d: d["structures"].pop()),
+        ("a structure renamed", lambda d: d["structures"][1].update(id="biceps_l2")),
+        ("a structure added", lambda d: d["structures"].append({"id": "triceps_r", "cell": 3})),
+        ("an anchor changed", lambda d: d["anchors"]["body"].update(region=["root"])),
+        ("an anchor added", lambda d: d["anchors"].update(hand={"point": [0.0, 1.0, 0.0]})),
+        ("the anchors removed", lambda d: d.pop("anchors")),
+    ],
+)
+def test_the_skeleton_the_structure_ids_and_the_anchors_move_the_key(what, edit):
+    data = skeleton()
+    edit(data)
+    assert metadata.skeleton_key(data) != metadata.skeleton_key(skeleton()), what
+
+
+def test_a_metadata_whose_key_is_not_its_own_is_refused():
+    data = stub()
+    data["compatibility"]["skeletonSha256"] = "0" * 64
+    with pytest.raises(ValueError, match="is not the key"):
+        metadata.validate(data)
+    for bad in ("0" * 63, "A" * 64, 5):
+        data["compatibility"]["skeletonSha256"] = bad
+        with pytest.raises(Exception, match="does not match|is not of type"):
+            metadata.validate(data)
+    data["compatibility"] = {"skeletonSha256": "0" * 64, "extra": 1}
+    with pytest.raises(Exception, match="Additional properties"):
+        metadata.validate(data)
+    del data["compatibility"]
+    with pytest.raises(Exception, match="'compatibility' is a required property"):
+        metadata.validate(data)
+
+
+@built
+def test_the_shipped_key_is_the_key_of_the_shipped_file():
+    data = json.loads(META.read_text())
+    key = data["compatibility"]["skeletonSha256"]
+    assert key == metadata.skeleton_key(data) and len(key) == 64
+
+
+@built
+def test_on_the_shipped_file_poses_and_limits_leave_the_key_and_a_joint_or_an_anchor_moves_it():
+    data = json.loads(META.read_text())
+    key = metadata.skeleton_key(data)
+    same = copy.deepcopy(data)
+    same["poses"]["another"] = copy.deepcopy(same["poses"]["stand"])  # a new pose
+    same["clips"] = same["clips"][:1]
+    same["masses"] = []
+    for joint in same["joints"]:  # a moved limit
+        for limit in joint.get("limits", {}).values():
+            limit["limit"] = [limit["limit"][0] - 1.0, limit["limit"][1] + 1.0]
+    assert metadata.skeleton_key(same) == key
+    moved = copy.deepcopy(data)
+    moved["joints"][5]["position"][1] += 0.001  # a joint's rest position, 1 mm
+    assert metadata.skeleton_key(moved) != key
+    moved = copy.deepcopy(data)
+    point = next(a for a in moved["anchors"].values() if "offset" in a)
+    point["offset"][0] += 0.001
+    assert metadata.skeleton_key(moved) != key
+
+
 # ---- metadata.build with and without the lighter model
 
 pickled = pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
@@ -193,8 +316,9 @@ def test_the_new_fields_appear_only_when_given(full):
 
     for s in data["structures"]:  # nothing else changed
         s.pop("variants")
-    rest = {k: v for k, v in data.items() if k not in ("variants", "patches")}
+    rest = {k: v for k, v in data.items() if k not in ("variants", "patches", "compatibility")}
     rest["structures"] = [s for s in rest["structures"] if s["base"] != "stub_hand"]
     rest["groups"] = plain["groups"]
-    assert rest == plain
+    assert rest == {k: v for k, v in plain.items() if k != "compatibility"}
+    assert data["compatibility"] != plain["compatibility"]  # the hands are structure ids, which the key reads
     metadata.validate(metadata.build(m, [], [], build.info(), motion, lite=lite, patches=[patch]))

@@ -1,5 +1,6 @@
 """Machine-readable description of the model: structures, groups, joints, clips, poses."""
 
+import hashlib
 import json
 import re
 
@@ -39,6 +40,17 @@ def clip_files(name, clip):
     """A clip's USDZ and its compact file (compact.py), in a flat folder: `clip` in the name keeps a clip from meeting
     another file of the release."""
     return {"usdz": f"{name}.clip.{clip}.usdz", "data": f"{name}.clip.{clip}.json.deflate"}
+
+
+def skeleton_key(data):
+    """The compatibility key of a metadata dict (docs/INTEGRATION.md, Versions): the SHA-256 of the canonical JSON of
+    [joints as [name, path, parent, position], structure ids sorted, anchors]. A consumer computes it the same way
+    from the file; it takes in what baked motion and an app's own muscle lists depend on, and nothing else."""
+    joints = [[j["name"], j["path"], j.get("parent"), j["position"]] for j in data["joints"]]
+    ids = sorted(s["id"] for s in data["structures"])
+    value = [joints, ids, data.get("anchors")]
+    canonical = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _lite_variant(info, lite):
@@ -267,6 +279,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
         "masses": balance.describe(sk),
         "stretch": {"threshold": stretch.STRETCHED, "full": stretch.FULL},
     }
+    data["compatibility"] = {"skeletonSha256": skeleton_key(data)}
     if lite:
         data["variants"] = {"lite": _lite_variant(info, lite)}
     if patches:
@@ -290,6 +303,8 @@ def validate(data):
         if not set(named) <= ids or len(named) != len(set(named)):
             raise ValueError(f"{name}: `use` names unknown structures or one twice")
     _validate_variants(data, ids)
+    if data["compatibility"]["skeletonSha256"] != skeleton_key(data):
+        raise ValueError("compatibility.skeletonSha256 is not the key of the joints, structures and anchors")
 
 
 def _validate_variants(data, ids):

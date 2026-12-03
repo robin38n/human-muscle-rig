@@ -17,7 +17,7 @@ You pose the figure by setting joint parameters: an angle for each rotation of e
 | `human-muscle-rig.clip.<clip>.usdz` | One example clip each (skeleton, animation, one invisible triangle). Play it on the main figure, full or lighter. |
 | `human-muscle-rig.clip.<clip>.json.deflate` | The same clip as data: every frame's joint rotations and the root translation, compact (about 4.5 kB per second of motion). See Compact clip files. |
 | `human-muscle-rig.setup.<setup>.glb`, `.usdz` | The props of one setup (equipment) as static meshes in the figure's world. See Equipment. |
-| `human-muscle-rig.json` | Structures, groups, joints, clips and poses (with the muscles the examples use), equipment, palette layout, the lighter model's variant and the patches. One file for both models. |
+| `human-muscle-rig.json` | Structures, groups, joints, clips and poses (with the muscles the examples use), equipment, palette layout, the lighter model's variant, the patches and the key of the skeleton (`compatibility`, see Versions). One file for both models. |
 | `human-muscle-rig.motion.json` | The example poses and clips as data: named angles, holds and keys, each a template for your own. See Motion files. |
 | `human-muscle-rig.ports.json` | Reference data for a port of the pose rules to another language: poses and clips that use every rule, and the pipeline's result of each step. See Testing a port. |
 | `human-muscle-rig.palette.png` | The default palette, for reference. Serves both models. |
@@ -877,4 +877,26 @@ Show the credit from `human-muscle-rig.NOTICE.md` (`files.notice`) where your ap
 
 ## Versions
 
-The release version follows SemVer on this contract. Major: a structure ID, joint name, the rest pose or the palette layout changed. Minor: structures, joints, clips, poses, equipment, files or metadata fields were added. The lighter model, `variants`, `patches`, the hands and feet and the motion file (`files.motion`) came this way, and apps that highlight adopt the patch rule with that release (The lighter model and patches). While the version is below 1.0 a breaking change goes into the minor: 0.2.0 replaced the finger joints `fingers_01_r` and the rest by one joint per finger bone (76 joints), and patch cells take faces from their covering structures. The release after 0.2.0-alpha.1 renamed its files so that they sit in one flat folder without meeting an app's own: `clips/<clip>.usdz` is `human-muscle-rig.clip.<clip>.usdz`, `setups/<setup>.glb` and `.usdz` are `human-muscle-rig.setup.<setup>.glb` and `.usdz`, `palette.png` is `human-muscle-rig.palette.png`, `NOTICE.md` is `human-muscle-rig.NOTICE.md` and `SHA256SUMS` is `human-muscle-rig.SHA256SUMS`; the metadata gives every path (`files`, `usdFile`, `setups.<setup>.files`), so an app that reads them from it needs no change. Each clip also names a compact `dataFile`. Patch: mesh, weights or shading improved. Palette cells are never renumbered. Pin a version and check the files against `human-muscle-rig.SHA256SUMS`.
+The release version follows SemVer on this contract. Major: a structure ID, joint name, the rest pose or the palette layout changed. Minor: structures, joints, clips, poses, equipment, files or metadata fields were added. The lighter model, `variants`, `patches`, the hands and feet and the motion file (`files.motion`) came this way, and apps that highlight adopt the patch rule with that release (The lighter model and patches). While the version is below 1.0 a breaking change goes into the minor: 0.2.0 replaced the finger joints `fingers_01_r` and the rest by one joint per finger bone (76 joints), and patch cells take faces from their covering structures. The release after 0.2.0-alpha.1 renamed its files so that they sit in one flat folder without meeting an app's own: `clips/<clip>.usdz` is `human-muscle-rig.clip.<clip>.usdz`, `setups/<setup>.glb` and `.usdz` are `human-muscle-rig.setup.<setup>.glb` and `.usdz`, `palette.png` is `human-muscle-rig.palette.png`, `NOTICE.md` is `human-muscle-rig.NOTICE.md` and `SHA256SUMS` is `human-muscle-rig.SHA256SUMS`; the metadata gives every path (`files`, `usdFile`, `setups.<setup>.files`), so an app that reads them from it needs no change. Each clip also names a compact `dataFile`. The key of the skeleton (`compatibility`) is a metadata field added since, a minor change; a change to how it is computed is a major one. Patch: mesh, weights or shading improved. Palette cells are never renumbered. Pin a version and check the files against `human-muscle-rig.SHA256SUMS`.
+
+### The key of the skeleton
+
+`compatibility.skeletonSha256` in `human-muscle-rig.json` tells an app whether motion baked against one build of the model fits another: the baked frames, the compact clip files and the muscle lists an app keeps depend on the joints and their rest positions, on the ids of the structures and on the anchors that place a body on equipment, and on nothing else. Two builds with the same key take the same baked motion; with another key it has to be checked or baked again.
+
+The key is the SHA-256, as 64 lowercase hex digits, of the UTF-8 bytes of the canonical JSON of the array `[joints, structureIds, anchors]`, taken from the same file:
+
+- `joints`: the metadata's `joints` in their order, each `[name, path, parent, position]` (`parent` is null for the root, `position` the three numbers as written);
+- `structureIds`: the `id` of every entry of `structures`, sorted by their UTF-8 bytes;
+- `anchors`: the top-level `anchors` value as it is, null when there is none.
+
+Canonical JSON is what Python's `json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)` writes: no whitespace; object keys sorted by UTF-8 bytes; in strings `\"`, `\\`, `\b \f \n \r \t` and `\u00xx` with lowercase hex for any other character below U+0020, everything else as it is; an integer as its digits, a float by Python's `repr` (the shortest digits that read back the same: `0.0`, `-0.0`, `8.4e-05`, `1e+22`); a number is an integer or a float as its text in the source says (`0` and `0.0` differ). The whole definition in Python (`pipeline/metadata.py`, `skeleton_key`):
+
+```python
+joints = [[j["name"], j["path"], j.get("parent"), j["position"]] for j in meta["joints"]]
+ids = sorted(s["id"] for s in meta["structures"])
+value = [joints, ids, meta.get("anchors")]
+text = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+key = hashlib.sha256(text.encode("utf-8")).hexdigest()
+```
+
+What moves the key: a joint's name, path, parent or position, the joints' order, a joint added or removed, a structure id added, removed or renamed, any change in the anchors. What does not: poses and clips (the examples), limits, degrees of freedom, masses, groups, names and texts, the palette, the lighter model's description, the file list, the version. An app that computes the key itself reads numbers as the file writes them and writes floats as Python does; `tests/test_metadata_contract.py` pins the key of a file with every kind of value (integers and floats, `-0.0`, exponents, escapes, non-ASCII text, a number past 64 bits) for a port to hold itself to.

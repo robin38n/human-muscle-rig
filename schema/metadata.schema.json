@@ -3,7 +3,7 @@
   "title": "human-muscle-rig metadata",
   "type": "object",
   "additionalProperties": false,
-  "required": ["name", "version", "license", "copyright", "attribution", "units", "axes", "files", "palette", "layers", "structures", "groups", "joints", "chains", "drivers", "clips", "poses", "setups", "anchors", "stretch"],
+  "required": ["name", "version", "license", "copyright", "attribution", "units", "axes", "files", "palette", "layers", "structures", "groups", "joints", "chains", "drivers", "clips", "poses", "setups", "anchors", "stretch", "compatibility"],
   "properties": {
     "name": {"type": "string"},
     "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$"},
@@ -11,6 +11,11 @@
     "copyright": {"type": "string"},
     "attribution": {"type": "string"},
     "units": {"const": "metres"},
+    "compatibility": {
+      "description": "What a consumer compares to tell whether motion baked against one build of the model fits another. `skeletonSha256` is the SHA-256 (64 lowercase hex digits) of the UTF-8 canonical JSON, as Python's `json.dumps(value, sort_keys=True, separators=(',', ':'), ensure_ascii=False)` writes it, of the array [joints, structure ids, anchors]: `joints` is every entry of `joints` in order as [name, path, parent, position]; the structure ids are the `id` of every entry of `structures`, sorted by their UTF-8 bytes; `anchors` is the top-level `anchors` value as it is. It moves with a joint (its name, path, parent, position or place in the order), a structure id added, removed or renamed, and any change in the anchors; not with poses, clips, limits, degrees of freedom, masses, groups, texts, the palette or the version (docs/INTEGRATION.md, Versions).",
+      "type": "object", "additionalProperties": false, "required": ["skeletonSha256"],
+      "properties": {"skeletonSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+    },
     "axes": {"type": "object", "required": ["up", "front", "left"], "additionalProperties": false,
              "properties": {"up": {"const": "+Y"}, "front": {"const": "+Z"}, "left": {"const": "+X"}}},
     "files": {"description": "Paths relative to this file: the full model's files and those both models share.",
