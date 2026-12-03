@@ -23,6 +23,7 @@ You pose the figure by setting joint parameters: an angle for each rotation of e
 | `human-muscle-rig.ports.json` | Reference data for a port of the pose rules to another language: poses and clips that use every rule, and the pipeline's result of each step. See Testing a port. |
 | `human-muscle-rig.palette.png` | The default palette, for reference. Serves both models. |
 | `human-muscle-rig.NOTICE.md` | Attribution you must show. |
+| `human-muscle-rig.build.json` | The build record: the commit the files were built from, whether the tree had changes, when, the version and the hashes of the metadata and of the skeleton. See Versions. |
 | `human-muscle-rig.SHA256SUMS` | The SHA-256 of every other file. |
 
 The release is one flat folder, and every file in it is named after the model (`<clip>` and `<setup>` are the names in the metadata; `clip` and `setup` in a name keep a clip called `lite` from meeting the lighter model). So an app can add the files to its target as a group, which copies every file to the top of the app bundle, with no name meeting a name of the app's own and each file saying whose it is. Paths in the metadata are relative to it and are plain file names: take them from `files`, `clips[].usdFile`, `clips[].dataFile` and `setups.<setup>.files`, never build them.
@@ -881,7 +882,7 @@ Show the credit from `human-muscle-rig.NOTICE.md` (`files.notice`) where your ap
 
 ## Versions
 
-The release version follows SemVer on this contract. Major: a structure ID, joint name, the rest pose or the palette layout changed. Minor: structures, joints, clips, poses, equipment, files or metadata fields were added. The lighter model, `variants`, `patches`, the hands and feet and the motion file (`files.motion`) came this way, and apps that highlight adopt the patch rule with that release (The lighter model and patches). While the version is below 1.0 a breaking change goes into the minor: 0.2.0 replaced the finger joints `fingers_01_r` and the rest by one joint per finger bone (76 joints), and patch cells take faces from their covering structures. The release after 0.2.0-alpha.1 renamed its files so that they sit in one flat folder without meeting an app's own: `clips/<clip>.usdz` is `human-muscle-rig.clip.<clip>.usdz`, `setups/<setup>.glb` and `.usdz` are `human-muscle-rig.setup.<setup>.glb` and `.usdz`, `palette.png` is `human-muscle-rig.palette.png`, `NOTICE.md` is `human-muscle-rig.NOTICE.md` and `SHA256SUMS` is `human-muscle-rig.SHA256SUMS`; the metadata gives every path (`files`, `usdFile`, `setups.<setup>.files`), so an app that reads them from it needs no change. Each clip also names a compact `dataFile`. The key of the skeleton (`compatibility`) and the lighter USDZ without the timeline (`variants.lite.files.usdzNoClips`) were added since, minor changes; a change to how the key is computed is a major one. Patch: mesh, weights or shading improved. Palette cells are never renumbered. Pin a version and check the files against `human-muscle-rig.SHA256SUMS`.
+The release version follows SemVer on this contract. Major: a structure ID, joint name, the rest pose or the palette layout changed. Minor: structures, joints, clips, poses, equipment, files or metadata fields were added. The lighter model, `variants`, `patches`, the hands and feet and the motion file (`files.motion`) came this way, and apps that highlight adopt the patch rule with that release (The lighter model and patches). While the version is below 1.0 a breaking change goes into the minor: 0.2.0 replaced the finger joints `fingers_01_r` and the rest by one joint per finger bone (76 joints), and patch cells take faces from their covering structures. The release after 0.2.0-alpha.1 renamed its files so that they sit in one flat folder without meeting an app's own: `clips/<clip>.usdz` is `human-muscle-rig.clip.<clip>.usdz`, `setups/<setup>.glb` and `.usdz` are `human-muscle-rig.setup.<setup>.glb` and `.usdz`, `palette.png` is `human-muscle-rig.palette.png`, `NOTICE.md` is `human-muscle-rig.NOTICE.md` and `SHA256SUMS` is `human-muscle-rig.SHA256SUMS`; the metadata gives every path (`files`, `usdFile`, `setups.<setup>.files`), so an app that reads them from it needs no change. Each clip also names a compact `dataFile`. The key of the skeleton (`compatibility`), the lighter USDZ without the timeline (`variants.lite.files.usdzNoClips`) and the build record (`files.build`) were added since, minor changes; a change to how the key is computed is a major one. Patch: mesh, weights or shading improved. Palette cells are never renumbered. Pin a version and check the files against `human-muscle-rig.SHA256SUMS`.
 
 ### The key of the skeleton
 
@@ -904,3 +905,21 @@ key = hashlib.sha256(text.encode("utf-8")).hexdigest()
 ```
 
 What moves the key: a joint's name, path, parent or position, the joints' order, a joint added or removed, a structure id added, removed or renamed, any change in the anchors. What does not: poses and clips (the examples), limits, degrees of freedom, masses, groups, names and texts, the palette, the lighter model's description, the file list, the version. An app that computes the key itself reads numbers as the file writes them and writes floats as Python does; `tests/test_metadata_contract.py` pins the key of a file with every kind of value (integers and floats, `-0.0`, exponents, escapes, non-ASCII text, a number past 64 bits) for a port to hold itself to.
+
+### The build record
+
+`human-muscle-rig.build.json` (`files.build`) says what an app copied when it took the release:
+
+```json
+{
+ "name": "human-muscle-rig",
+ "version": "0.2.0-alpha.1",
+ "commit": "0123456789abcdef0123456789abcdef01234567",
+ "modified": false,
+ "builtAt": "2026-12-03T21:30:00Z",
+ "metadataSha256": "…",
+ "skeletonSha256": "…"
+}
+```
+
+`commit` is the repository's HEAD when the files were built and `modified` whether `git status` showed changes then (untracked files count, ignored ones do not), so a release built from uncommitted work says so; both are null outside a git checkout. `builtAt` is UTC. `metadataSha256` is the hash of `human-muscle-rig.json` as shipped and `skeletonSha256` its `compatibility` key. The record is the one file of the release that differs between two builds of the same sources (its time), and no other file holds or reads it, so `human-muscle-rig.SHA256SUMS` lists it like the rest while every other line stays the same. Compare builds by the metadata's hash and the skeleton key, not by the record's own.

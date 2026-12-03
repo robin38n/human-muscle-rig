@@ -20,7 +20,8 @@
              "properties": {"up": {"const": "+Y"}, "front": {"const": "+Z"}, "left": {"const": "+X"}}},
     "files": {"description": "Paths relative to this file: the full model's files and those both models share.",
               "type": "object", "additionalProperties": {"type": "string"},
-              "properties": {"motion": {"description": "The example poses and clips as motion data (schema/motion.schema.json): named angles, holds and keys from which `poses` and the clips were baked, each a template for one's own.", "type": "string"},
+              "properties": {"build": {"description": "The build record: the commit the files were built from (null outside a git checkout), whether the working tree had changes, the time (UTC), the version and the SHA-256 of the metadata file and of the skeleton key. It differs on every build; nothing else does for the same sources, and no other file refers to its contents (docs/INTEGRATION.md, The build record).", "type": "string"},
+                             "motion": {"description": "The example poses and clips as motion data (schema/motion.schema.json): named angles, holds and keys from which `poses` and the clips were baked, each a template for one's own.", "type": "string"},
                              "ports": {"description": "Reference data for ports of the pose rules: a motion file whose poses and clips use every rule, and what the pipeline makes of them step by step (spelled-out angles, solved rotations, the placement's turn and root translation, the legs that reach, sampled and placed frames), with the rule that takes the surface points from the GLB (docs/INTEGRATION.md, \"Testing a port\").", "type": "string"}}},
     "palette": {
       "type": "object", "additionalProperties": false,

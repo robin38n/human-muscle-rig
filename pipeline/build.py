@@ -2,10 +2,12 @@
 
 import copy
 import hashlib
+import json
 import re
 import shutil
 import subprocess
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import numpy as np
 
@@ -51,8 +53,40 @@ def info():
             "notice": f"{NAME}.NOTICE.md",
             "motion": f"{NAME}.motion.json",
             "ports": f"{NAME}.ports.json",
+            "build": f"{NAME}.build.json",
         },
     }
+
+
+def source_state(root=ROOT):
+    """(commit, modified) of the checkout the release is built from: its HEAD and whether `git status` shows changes
+    (untracked files included, ignored ones not); (None, None) outside a git checkout."""
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True).stdout
+
+    try:
+        return git("rev-parse", "HEAD").strip(), bool(git("status", "--porcelain").strip())
+    except (OSError, subprocess.CalledProcessError):
+        return None, None
+
+
+def write_record(path, meta, data, now=None):
+    """The build record (`files.build`): the commit the files were built from, whether the tree had changes, when, and
+    what the build is (version, hashes of the metadata and of the skeleton). The one file that differs between two
+    builds of the same sources; no other file refers to it, and it is written last, so the sums list it."""
+    commit, modified = source_state()
+    record = {
+        "name": meta["name"],
+        "version": meta["version"],
+        "commit": commit,
+        "modified": modified,
+        "builtAt": (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "metadataSha256": hashlib.sha256((path.parent / f"{NAME}.json").read_bytes()).hexdigest(),
+        "skeletonSha256": data["compatibility"]["skeletonSha256"],
+    }
+    path.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
+    return record
 
 
 def sample_clips(m, motion):
@@ -200,6 +234,7 @@ def run(log=print):
     examples.write(DIST / meta["files"]["motion"], motion)
     ports.write(DIST / meta["files"]["ports"], m, motion)
     (DIST / meta["files"]["notice"]).write_text(release_notice((ROOT / "NOTICE.md").read_text(encoding="utf-8")))
+    write_record(DIST / meta["files"]["build"], meta, data)
     names = sorted(str(p.relative_to(DIST)) for p in DIST.rglob("*") if p.is_file() and p.name != f"{NAME}.SHA256SUMS")
     sums = [f"{hashlib.sha256((DIST / n).read_bytes()).hexdigest()}  {n}" for n in names]
     (DIST / f"{NAME}.SHA256SUMS").write_text("\n".join(sums) + "\n")
