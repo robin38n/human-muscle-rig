@@ -3,11 +3,14 @@
 //   node tools/viewer-skin-check.mjs                      master GLB, vertices compared by index
 //   node tools/viewer-skin-check.mjs --meshopt            compressed GLB: its vertices are reordered and
 //                                                         quantised, so each reference point is matched to
-//                                                         the nearest skinned vertex instead
+//                                                         the nearest skinned vertex instead, and the rigid shift
+//                                                         of the figure is judged apart from the deviation left
+//                                                         (tools/skin-deviation.mjs)
 //   node tools/viewer-skin-check.mjs --lite [--meshopt]   the lighter model's GLBs, against reference-lite.json,
 //                                                         shown by the viewer's own switch
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { measure, passes, SHIFT_LIMIT } from "./skin-deviation.mjs";
 import { openViewer, root } from "./viewer-session.mjs";
 
 const meshopt = process.argv.includes("--meshopt");
@@ -18,34 +21,6 @@ const files = lite ? meta.variants.lite.files : meta.files;
 const file = meshopt ? files.glbMeshopt : files.glb;
 // ?glb= starts the viewer on the model the file belongs to, the lighter one for its files
 const { page, errors, close } = await openViewer({ query: `?glb=${file}` });
-
-// Distance from a target to the nearest of `points`, found through a uniform grid instead of a full scan.
-function nearestFinder(points, cell = 0.005) {
-  const grid = new Map();
-  const key = (i, j, k) => `${i},${j},${k}`;
-  for (const p of points) {
-    const k = key(Math.floor(p[0] / cell), Math.floor(p[1] / cell), Math.floor(p[2] / cell));
-    const list = grid.get(k);
-    if (list) list.push(p);
-    else grid.set(k, [p]);
-  }
-  return (target) => {
-    const [ci, cj, ck] = target.map((v) => Math.floor(v / cell));
-    let best = Infinity;
-    for (let r = 0; r <= 200; r++) {
-      // the shell of cells r away; any point beyond it is at least r cells from the target
-      for (let i = -r; i <= r; i++)
-        for (let j = -r; j <= r; j++)
-          for (let k = -r; k <= r; k++) {
-            if (Math.max(Math.abs(i), Math.abs(j), Math.abs(k)) !== r) continue;
-            for (const p of grid.get(key(ci + i, cj + j, ck + k)) ?? [])
-              best = Math.min(best, Math.hypot(p[0] - target[0], p[1] - target[1], p[2] - target[2]));
-          }
-      if (best <= r * cell) break;
-    }
-    return best;
-  };
-}
 
 const samples = [];
 let vertices = 0;
@@ -58,29 +33,45 @@ try {
       },
       { ...s, indices: meshopt ? null : s.indices },
     );
-    const deviations = meshopt
-      ? s.positions.map(nearestFinder(got))
-      : got.map((p, i) => Math.hypot(...p.map((v, k) => v - s.positions[i][k])));
-    const dev = Math.max(...deviations);
+    const m = measure(s.positions, got, meshopt);
     vertices += s.positions.length;
-    samples.push({ clip: s.clip, time: s.time, layer: s.layer, vertices: s.positions.length, maxDeviation: dev });
+    samples.push({
+      clip: s.clip,
+      time: s.time,
+      layer: s.layer,
+      vertices: s.positions.length,
+      maxDeviation: m.max,
+      shift: m.shift,
+      left: m.left,
+    });
+    const mm = (v) => (v * 1000).toFixed(4);
     console.log(
-      `${s.clip.padEnd(10)} t=${String(s.time).padEnd(4)} ${s.layer.padEnd(11)} max ${(dev * 1000).toFixed(4)} mm`,
+      `${s.clip.padEnd(10)} t=${String(s.time).padEnd(4)} ${s.layer.padEnd(11)} max ${mm(m.max)} mm${meshopt ? `, shift ${mm(m.shift)} mm, left ${mm(m.left)} mm` : ""}`,
     );
   }
 } finally {
   await close();
 }
 
-const maxDeviation = Math.max(...samples.map((s) => s.maxDeviation));
-const ok = maxDeviation <= ref.tolerance && errors.length === 0;
+const worst = (key) => Math.max(...samples.map((s) => s[key]));
+const [maxDeviation, shift, left] = ["maxDeviation", "shift", "left"].map(worst);
+const ok = passes({ max: maxDeviation, shift, left }, ref.tolerance, meshopt) && errors.length === 0;
+const mm = (v) => (v * 1000).toFixed(4);
+// a compressed file keeps the root's translation to 12 bits, which a root far from the origin outgrows
+const note =
+  meshopt && shift > SHIFT_LIMIT
+    ? `rigid shift ${mm(shift)} mm exceeds ${SHIFT_LIMIT * 1000} mm: a root further than 2 m from the origin exceeds what 12 bits hold; \`--level medium\` of glTF-Transform's meshopt (pipeline/build.py) stores the animation exactly`
+    : undefined;
 const report = `build/verify/web-skin-check${lite ? "-lite" : ""}${meshopt ? "-meshopt" : ""}.json`;
-writeFileSync(
-  join(root, report),
-  JSON.stringify({ file, maxDeviation, tolerance: ref.tolerance, ok, samples }, null, 2) + "\n",
-);
+const result = { file, maxDeviation, tolerance: ref.tolerance, ok, samples };
+if (meshopt) Object.assign(result, { shift, shiftLimit: SHIFT_LIMIT, left, note });
+writeFileSync(join(root, report), JSON.stringify(result, null, 2) + "\n");
 console.log(
-  `${file}: max deviation ${(maxDeviation * 1000).toFixed(4)} mm over ${vertices} vertices (tolerance ${ref.tolerance * 1000} mm)`,
+  `${file}: max deviation ${mm(maxDeviation)} mm over ${vertices} vertices (tolerance ${ref.tolerance * 1000} mm)` +
+    (meshopt
+      ? `; shift ${mm(shift)} mm (limit ${SHIFT_LIMIT * 1000} mm), left ${mm(left)} mm (limit ${ref.tolerance * 1000} mm)`
+      : ""),
 );
+if (note) console.error(note);
 if (errors.length) console.error(errors.join("\n"));
 process.exit(ok ? 0 : 1);

@@ -137,7 +137,14 @@ def run(release=None, log=print, blender=True):
 
     def web(file):
         def deviation(d):
-            return f"max deviation {d['maxDeviation'] * 1000:.4f} mm"
+            if "shift" not in d:  # an uncompressed file: one deviation against the skin's own limit
+                return f"max deviation {d['maxDeviation'] * 1000:.4f} mm"
+            # a compressed file: the rigid shift of the figure apart from the deviation left (DESIGN §36)
+            line = (
+                f"shift {d['shift'] * 1000:.4f} mm (limit {d['shiftLimit'] * 1000:g}), "
+                f"left {d['left'] * 1000:.4f} mm (limit {d['tolerance'] * 1000:g})"
+            )
+            return f"{line}: {d['note']}" if d.get("note") else line
 
         return check_external("web", BUILD / "verify" / file, deviation)
 
