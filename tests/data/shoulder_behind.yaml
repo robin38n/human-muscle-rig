@@ -1,7 +1,8 @@
 # The shoulder behind the body (docs/DESIGN.md §38): `pipeline motion` bakes and checks this file as a file of one's own, and
 # every check passes on both models (tests/test_record.py does it). A fixture, not an example; each case is described by its
 # numbers. The German hang holds the arms at the end of their range behind the body. Each pose is turned about the bar so
-# that the centre of mass hangs under it (§41).
+# that the centre of mass hangs under it (§41). The hands, turned over the bar, take the thumb 5 degrees further out of the
+# palm than `bar_grip` does: at its angles there the thumb lay 2.2 mm across the bar's axis (§42).
 
 poses:
   back_lever_pike:                  # face down, turned 19 from level, the arms 90 behind the trunk, the hips bent 90
@@ -13,6 +14,7 @@ poses:
     upper_arm: {flexion: -90, abduction: 8}
     radius: {supination: -170}
     hand: {flexion: 0, deviation: -15}
+    thumb_01: {flexion: -13, abduction: 20, rotation: 11}
     thigh: {flexion: 90}
     foot: {dorsiflexion: -40}
   hang_behind:                      # turned on past the back lever: the arms 130 behind the trunk

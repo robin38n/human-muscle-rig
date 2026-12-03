@@ -45,25 +45,30 @@ class Surface:
         values = self.weights[:, :, None] * homogeneous[:, None, :]
         shape = (n, 4 * len(m.skeleton.names))
         self.blend = sparse.csr_matrix((values.ravel(), columns.ravel(), np.arange(n + 1) * 4 * k), shape=shape)
+        starts = np.cumsum([0] + [len(la.V) for la in layers[:-1]])
+        self.faces = np.concatenate([la.F.astype(np.int64) + s for la, s in zip(layers, starts)])
 
     def posed(self, matrices):
         """Positions (n, 3) for skin matrices (J, 4, 4)."""
         return self.blend @ matrices[:, :3, :].transpose(0, 2, 1).reshape(-1, 3)
 
 
-def against_props(m, body, q, root, setup, held):
+def against_props(m, body, q, root, setup, held, closed=None):
     """One placed frame against its equipment and the floor.
 
     body: a Surface; setup: {id: Prop}; held: [(Anchor, Target, id of the prop it is held on, `floor`, or None
-    for a pin)]. Returns the worst of each measure of HOLD_LIMITS as {measure: (metres, what)} (`strap` where a ring
-    is held), and the anchors that are held beyond the end of their prop. A ring and its strap are where the hand that
-    holds it puts them, else hanging (anchors.rings).
+    for a pin)]; closed: the Surface of a closed model (the lighter one, which stands for the body's solid of both),
+    to find the props' solid inside the body as well (`through`), or None for the body's points alone. Returns the
+    worst of each measure of HOLD_LIMITS as {measure: (metres, what)} (`strap` where a ring is held), and the anchors
+    that are held beyond the end of their prop. A ring and its strap are where the hand that holds it puts them, else
+    hanging (anchors.rings).
     """
     sk = m.skeleton
     world = pose.world_matrices(sk, q, root)
-    P = body.posed(pose.skin_matrices(sk, world))
+    matrices = pose.skin_matrices(sk, world)
+    P = body.posed(matrices)
     worst = dict.fromkeys(("miss", "gap", "sunk", "pressed"), (0.0, ""))
-    beyond, soft = [], {}  # soft: per prop, the surface points of what is held on it
+    beyond, soft, soft_closed = [], {}, {}  # per prop, the surface points of what is held on it (of `closed` too)
     shapes = {**setup, **anchors.rings(setup, held, world)}
 
     def note(measure, metres, what):
@@ -84,6 +89,10 @@ def against_props(m, body, q, root, setup, held):
             note("strap", abs(off), f"{on}'s strap {'longer' if off > 0 else 'shorter'} than it is: it would {would}")
         region = (body.weights * np.isin(body.joints, anchor.region)).sum(axis=1) > 0.5
         soft[on] = soft.get(on, False) | region
+        if closed is not None:
+            soft_closed[on] = soft_closed.get(on, False) | (
+                (closed.weights * np.isin(closed.joints, anchor.region)).sum(axis=1) > 0.5
+            )
         if on != props.FLOOR and not setup[on].carries(target, at):
             beyond.append(f"{anchor.name} beyond the end of {on}")
         if anchor.joint is not None and region.any():  # a region by itself rests on its plane: that is its miss
@@ -94,6 +103,19 @@ def against_props(m, body, q, root, setup, held):
             note("sunk", depth(on)[~held_here].max(), f"into {on}")
         if held_here.any():
             note("pressed", depth(on)[held_here].max(), f"into {on} where it holds")
+    if closed is not None:  # the prop's solid inside the body, which a prop thinner than the gaps hides
+        box = P.min(axis=0), P.max(axis=0)
+        near = {on: shape.cores() for on, shape in shapes.items()}  # props within 5 cm of the shown surface
+        near = {on: c for on, c in near.items() if any(meets(p.min(axis=0), p.max(axis=0), box, 0.05) for p, _ in c)}
+        solid = Solid(P if closed is body else closed.posed(matrices), closed.faces) if near else None
+        for on, cores in near.items():
+            held_here = soft_closed.get(on, np.zeros(len(solid.V), bool))
+            for metres, v in through(solid, cores):
+                part = sk.names[closed.joints[v, np.argmax(closed.weights[v])]]
+                if held_here[v]:
+                    note("pressed", metres, f"{on} into {part} where it holds")
+                else:
+                    note("sunk", metres, f"{on} into {part}")
     return worst, beyond
 
 
@@ -144,22 +166,24 @@ def written(m, variant="full"):
     return anchors.listed(sk, meta["anchors"]), props.load(meta["setups"]), poses, clips
 
 
-def check_anchors(m, named, setups, poses, clips, shown=None):
+def check_anchors(m, named, setups, poses, clips, shown=None, closed=None):
     """Held anchors stay on their targets, and the body stays out of the equipment and the floor.
 
     named: {name: Anchor}, those of `m`, the full model, which places the figure; setups: {name: {id: Prop}};
     poses: [(where, q, root, setup name, hold)], holds in the metadata's form; clips: [(name, rotations, root, holds,
     setup name, loops)] with the clip's `holds`. The surface against props and floor is that of `shown` (default
-    `m`). `written` reads all of it from dist/.
+    `m`); `closed`, the lighter model, gives the body's closed surface, inside which the props' solid is sought as
+    well (`through`). `written` reads all of it from dist/.
     """
     sk = m.skeleton
     body = Surface(shown or m)
+    enclosing = None if closed is None else body if closed is (shown or m) else Surface(closed)
     worst = dict.fromkeys(HOLD_LIMITS, (0.0, ""))
     beyond, frames, with_holds = [], 0, 0
 
     def judge(where, q, root, setup, held, touches=()):
         nonlocal frames, with_holds
-        found, off = against_props(m, body, q, root, setups.get(setup, {}), held)
+        found, off = against_props(m, body, q, root, setups.get(setup, {}), held, enclosing)
         if touches:
             on_body, away = against_body(m, (shown or m).layers, pose.world_matrices(sk, q, root), touches)
             found = {k: max(v, on_body.get(k, (0.0, "")), key=lambda e: e[0]) for k, v in found.items()}
@@ -542,6 +566,108 @@ def crossings(P0, P1, V, F):
     v = (q @ d) * inv
     t = np.einsum("ij,ij->i", e2, q) * inv
     return np.sort(t[ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t >= 0) & (t <= 1)])
+
+
+# metres between the points judged along a line of a prop's solid where it lies inside the body (DESIGN §42)
+THROUGH_STEP = 0.002
+
+
+class Solid:
+    """A closed surface posed in one frame, to find the parts of lines that lie inside it: by the parity of the line's
+    crossings with it, counted from a point whose own side a ray straight up from it gives."""
+
+    def __init__(self, V, F):
+        self.V, self.F = V, F
+        self.box = V.min(axis=0), V.max(axis=0)
+        self._bounds = self._tree = None
+
+    def near(self, low, high, faces=None):
+        """The faces (of `faces`, indices into F) whose bounding boxes meet the box low-high."""
+        if self._bounds is None:
+            a, b, c = (self.V[self.F[:, k]] for k in range(3))
+            self._bounds = np.minimum(np.minimum(a, b), c), np.maximum(np.maximum(a, b), c)
+        faces = np.arange(len(self.F)) if faces is None else faces
+        below, above = self._bounds[0][faces], self._bounds[1][faces]
+        return faces[np.all(above >= low, axis=1) & np.all(below <= high, axis=1)]
+
+    def inside(self, p, faces=None):
+        """Whether the point p lies inside; `faces`: those a ray straight up from it may meet, if known."""
+        if np.any(p < self.box[0]) or np.any(p > self.box[1]):
+            return False
+        top = p + [0.0, self.box[1][1] - p[1] + 1.0, 0.0]
+        return len(crossings(p + NUDGE, top + NUDGE, self.V, self.F[self.near(p, top, faces)])) % 2 == 1
+
+    def depth(self, X):
+        """(metres to the surface, nearest vertex) of points X (k, 3)."""
+        if self._tree is None:
+            from scipy.spatial import cKDTree
+
+            self._tree = cKDTree(self.V)
+        reach, nearest = self._tree.query(X)
+        F = self.F[self.near(X.min(axis=0) - reach.max(), X.max(axis=0) + reach.max())]
+        A, B, C = (self.V[F[:, k]] for k in range(3))
+        chunk = max(1, 100_000 // len(F))  # points at a time, to keep the arrays of point and triangle small
+        metres = np.concatenate([_to_triangles(X[i : i + chunk], A, B, C).min(axis=1) for i in range(0, len(X), chunk)])
+        return metres, nearest
+
+
+def meets(low, high, box, margin=0.0):
+    """Whether the box low-high comes within `margin` of `box` (low, high)."""
+    return bool(np.all(high >= box[0] - margin) and np.all(low <= box[1] + margin))
+
+
+def through(solid, cores, step=THROUGH_STEP):
+    """Where the lines of a prop's solid (props.Prop.cores) lie inside the closed surface of `solid` (a Solid):
+    [(metres, nearest vertex)] of points along them `step` apart, each the line's radius and the point's distance to
+    the surface: how far the prop would have to move to leave the body there, its radius where a line just enters."""
+    cores = [(points, radius) for points, radius in cores if meets(points.min(axis=0), points.max(axis=0), solid.box)]
+    if not cores:
+        return []
+    low = np.min([points.min(axis=0) for points, _ in cores], axis=0) - 1e-6
+    high = np.max([points.max(axis=0) for points, _ in cores], axis=0) + 1e-6
+    column = solid.near(low, [high[0], solid.box[1][1] + 1.0, high[2]])  # what a ray up from the prop may meet
+    found = []
+    for points, radius in cores:
+        inside = solid.inside(points[0], column)
+        for a, b in zip(points, points[1:]):
+            near = solid.F[solid.near(np.minimum(a, b) - 1e-6, np.maximum(a, b) + 1e-6, column)]
+            t = crossings(a + NUDGE, b + NUDGE, solid.V, near)
+            cuts = np.concatenate([[0.0], t, [1.0]])
+            for k in range(len(t) + 1):
+                if (k % 2 == 0) != inside:
+                    continue
+                n = max(2, int(np.ceil((cuts[k + 1] - cuts[k]) * np.linalg.norm(b - a) / step)) + 1)
+                s = np.linspace(cuts[k], cuts[k + 1], n)
+                metres, nearest = solid.depth(a + np.outer(s, b - a))
+                deepest = int(np.argmax(metres))  # on a ridge of the distance, between two points: looked at closer
+                closer = np.linspace(s[max(deepest - 1, 0)], s[min(deepest + 1, n - 1)], 21)
+                more, also = solid.depth(a + np.outer(closer, b - a))
+                found.extend(zip(radius + np.append(metres, more), np.append(nearest, also)))
+            inside ^= len(t) % 2 == 1
+    return found
+
+
+def _to_segments(X, A, B):
+    """(k, m) metres from points X (k, 3) to segments A-B (m, 3)."""
+    d = B - A
+    t = np.clip(np.einsum("kmi,mi->km", X[:, None] - A, d) / np.maximum(np.einsum("mi,mi->m", d, d), 1e-30), 0, 1)
+    return np.linalg.norm(X[:, None] - (A + t[..., None] * d), axis=2)
+
+
+def _to_triangles(X, A, B, C):
+    """(k, m) metres from points X (k, 3) to triangles ABC (m, 3): to the plane where the point lies over the
+    triangle, else to its nearest edge."""
+    e1, e2 = B - A, C - A
+    n = np.cross(e1, e2)
+    nn = np.einsum("mi,mi->m", n, n)
+    W = X[:, None] - A
+    # barycentric coordinates of the point's projection onto the triangle's plane
+    v = np.einsum("kmi,mi->km", np.cross(W, e2), n) / np.maximum(nn, 1e-30)
+    w = np.einsum("kmi,mi->km", np.cross(e1, W), n) / np.maximum(nn, 1e-30)
+    over = (v >= 0) & (w >= 0) & (v + w <= 1) & (nn > 1e-30)
+    plane = np.abs(np.einsum("kmi,mi->km", W, n)) / np.sqrt(np.maximum(nn, 1e-30))
+    edges = np.minimum(np.minimum(_to_segments(X, A, B), _to_segments(X, B, C)), _to_segments(X, C, A))
+    return np.where(over, plane, edges)
 
 
 def band_inside(band, V, F, tree):

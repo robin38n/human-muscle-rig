@@ -1,5 +1,7 @@
 # A hang with the bar along the fingers: the wrist bent to the other side of the one that `chin_up_hang` is fitted with, so the
 # line of the knuckles turns 40 degrees off the bar. A fixture: the check "grip on a bar" must fail it (docs/DESIGN.md §30).
+# The bar so turned runs through the thumb, 21.6 mm into it where the hand's points read 11.8: "anchors and props" fails it
+# as well (§42).
 
 poses:
   hang_along_fingers:

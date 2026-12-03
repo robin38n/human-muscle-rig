@@ -439,6 +439,35 @@ def test_a_body_inside_a_prop_or_the_floor_shows_as_sunk_and_as_pressed_where_it
     assert np.isclose(worst["pressed"][0], 0.01) and worst["sunk"][0] == 0
 
 
+def through(root, setup, held=()):
+    """against_props on the column with its own closed surface, inside which the props' solid is sought too."""
+    m = tiny_model()
+    body = verify.Surface(m)
+    return verify.against_props(m, body, REST, np.array(root), {p.id: p for p in setup}, list(held), body)[0]
+
+
+def test_a_bar_through_the_column_between_its_points_shows_from_the_bar():
+    # 28 mm thick, through the middle of the column 0.3 m above its foot: no point of the column lies in it
+    thin = Prop("bar", "cylinder", (0.0, 0.3, 0.0), axis="x", radius=0.014, length=0.3)
+    assert against([0, 0, 0], [thin], [])[0]["sunk"][0] == 0
+    worst = through([0, 0, 0], [thin])
+    assert np.isclose(worst["sunk"][0], 0.064) and worst["sunk"][1] == "bar into j0"  # its radius and 5 cm of column
+    beside = Prop("bar", "cylinder", (0.0, 0.3, 0.062), axis="x", radius=0.014, length=0.3)  # 2 mm into its face
+    assert through([0, 0, 0], [beside])["sunk"][0] == 0  # its axis outside: the points judge it, as before
+    # the edge of a box 2 cm into the column's corner, between its points
+    post = Prop("post", "box", (0.13, 0.25, 0.13), size=(0.2, 0.2, 0.2))
+    assert against([0, 0, 0], [post], [])[0]["sunk"][0] == 0
+    worst = through([0, 0, 0], [post])
+    assert np.isclose(worst["sunk"][0], 0.02) and worst["sunk"][1] == "post into j0"
+
+
+def test_a_bar_through_a_held_part_counts_as_pressed_in():
+    thin = Prop("bar", "cylinder", (0.0, 0.7, 0.0), axis="x", radius=0.014, length=0.3)  # through the part held
+    worst = through([0, 0, 0], [thin], [(HAND, thin.target(), "bar")])
+    assert np.isclose(worst["pressed"][0], 0.064) and worst["pressed"][1] == "bar into j2 where it holds"
+    assert worst["sunk"][0] == 0
+
+
 def built(tmp_path, monkeypatch, bar=BAR, more=(), last_turned=0.0):
     """check_anchors on a GLB and metadata written for the column swinging on the bar."""
     m = tiny_model()

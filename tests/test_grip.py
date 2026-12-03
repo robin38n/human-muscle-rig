@@ -93,7 +93,14 @@ def test_a_hang_with_the_bar_along_the_fingers_fails_and_the_chin_up_passes(tmp_
         and grip["detail"].startswith("pose hang_along_fingers: palm_")
         and "degrees off" in grip["detail"]
     )
-    assert all(r["ok"] for name, r in results.items() if name != "grip on a bar"), results
+    # so turned, the bar runs through the thumb, which the hand's points alone read 11.8 mm into it (DESIGN 42)
+    held = ("anchors and props", "anchors and props, lite")
+    for name in held:
+        detail = results[name]["detail"]
+        assert detail.startswith("pose hang_along_fingers: bar into thumb_02") and "where it holds by 21." in detail, (
+            detail
+        )
+    assert all(r["ok"] for name, r in results.items() if name not in ("grip on a bar", *held)), results
 
 
 @pickled

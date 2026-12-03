@@ -99,6 +99,19 @@ class Prop:
             out = np.stack([across - self.radius, along - self.length / 2], axis=1)
         return np.linalg.norm(np.maximum(out, 0), axis=1) + np.minimum(out.max(axis=1), 0)
 
+    def cores(self):
+        """The solid as lines: [(points (k, 3) of a line through it, metres of solid round it)], so that a prop thinner
+        than the gaps between the body's points is seen where it passes through the body (DESIGN §42). A cylinder its
+        axis and radius, a box its twelve edges, a ring as it hangs (`RingPose.cores`); a band none, as the check
+        "bands" judges it."""
+        if self.kind == "ring":
+            return self.hanging().cores()
+        if self.kind == "band":
+            return []
+        if self.kind == "cylinder":
+            return [(np.array(self.at) + np.outer([-0.5, 0.5], self.length * self.direction), float(self.radius))]
+        return _edges(np.array(self.at, float), np.eye(3), self.half)
+
     def target(self, face=None, at=None, swing=None, tilt=None):
         """Where the prop holds a place on the body.
 
@@ -246,6 +259,19 @@ class RingPose:
         strap = np.linalg.norm(np.maximum(out, 0), axis=1) + np.minimum(out.max(axis=1), 0)
         return np.minimum(ring, strap)
 
+    def cores(self, around=64):
+        """The solid as lines (`Prop.cores`): the middle of the ring's tube, `around` straight pieces, with the tube's
+        radius, and the strap's edges."""
+        a = 2 * np.pi * np.arange(around + 1) / around
+        circle = self.centre + self.ring.radius * (
+            np.outer(np.cos(a), self.turn[:, 1]) + np.outer(np.sin(a), self.turn[:, 2])
+        )
+        half = np.array([STRAP[1], self.length, STRAP[0]]) / 2
+        return [
+            (circle, float(self.ring.tube)),
+            *_edges(self.top - self.strap[:, 1] * self.length / 2, self.strap, half),
+        ]
+
     def parts(self):
         """[(name, translation from `top`, turn, scale along y)] of the ring and the strap, as a runtime sets the
         nodes `ring` and `strap` of the setup files."""
@@ -309,6 +335,19 @@ def _ring_meshes(ring, around=48, across=16):
     ).reshape(-1, 3)
     strap_V, strap_F = _box(np.array([STRAP[1], ring.strap, STRAP[0]]) / 2)
     return [(V, F), (strap_V - [0.0, ring.strap / 2, 0.0], strap_F)]
+
+
+def _edges(centre, axes, half):
+    """The twelve edges of a box, its centre, axes (columns) and half its extent along them, as [(ends (2, 3), 0.0)]."""
+    out = []
+    for k in range(3):
+        u, v = (k + 1) % 3, (k + 2) % 3
+        for su in (-1.0, 1.0):
+            for sv in (-1.0, 1.0):
+                local = np.zeros((2, 3))
+                local[:, k], local[:, u], local[:, v] = [-half[k], half[k]], su * half[u], sv * half[v]
+                out.append((centre + local @ np.asarray(axes, float).T, 0.0))
+    return out
 
 
 def _numbers(values):

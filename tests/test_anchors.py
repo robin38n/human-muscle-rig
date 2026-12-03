@@ -1591,3 +1591,43 @@ def test_bands_that_are_slack_overstretched_or_run_through_the_body_or_a_prop_fa
     ):
         assert problem in detail, detail
     assert all(r["ok"] for name, r in results.items() if name != "bands"), [r for r in results.values() if not r["ok"]]
+
+
+@pickled
+def test_a_bar_through_a_limb_or_a_thumb_fails_where_the_body_s_points_read_it_clear(tmp_path):
+    import json
+
+    from pipeline import bake, lite, model
+    from pipeline.paths import RIG
+
+    data = ROOT / "tests" / "data"
+    results = bake.run(data / "against_the_body.yaml", tmp_path / "against", log=lambda *_: None)
+    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
+    with pytest.raises(SystemExit, match=r"check\(s\) failed"):
+        bake.run(data / "through_the_body.yaml", tmp_path / "through", log=lambda *_: None)
+    report = {r["name"]: r for r in json.loads((tmp_path / "through" / "report.json").read_text())}
+    assert [name for name, r in report.items() if not r["ok"]] == ["anchors and props", "anchors and props, lite"]
+    for name in ("anchors and props", "anchors and props, lite"):
+        detail = report[name]["detail"]
+        assert detail.startswith("pose thigh_through_bar: bar into thigh_r by 56."), detail
+        assert "pose thumb_through_bar: bar into thumb_03" in detail and "where it holds by 19." in detail, detail
+    # each by itself, on both models: the body's points alone read it clear, as the check did before (DESIGN 42)
+    m, light = model.build(lambda *_: None), lite.build(lambda *_: None)
+    sk = m.skeleton
+    motion = pose.Motion(
+        sk, [RIG / "motion", data / "through_the_body.yaml"], body=pose.Body(m), anchors=anchors.load(sk)
+    )
+    closed = verify.Surface(light)
+    for name, measure in (
+        ("forearms_through_bar", "sunk"),
+        ("thigh_through_bar", "sunk"),
+        ("thumb_through_bar", "pressed"),
+    ):
+        setup, hold = anchors.pose_hold(motion, name)
+        q, root = anchors.place_pose(m, motion, name)
+        held = [(a, t, hold[a.name]["prop"]) for a, t in anchors.held(hold, motion.anchors).items()]
+        for shown in (m, light):
+            body = verify.Surface(shown)
+            before = verify.against_props(m, body, q, root, motion.setups[setup], held)[0][measure][0]
+            after = verify.against_props(m, body, q, root, motion.setups[setup], held, closed)[0][measure][0]
+            assert before < holds.HOLD_LIMITS[measure] < after, (name, before, after)

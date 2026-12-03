@@ -157,6 +157,27 @@ def test_a_ring_holds_a_hand_where_its_strap_is_taut_and_turns_with_the_hand():
     assert np.isclose(RING.held(point - [0, 0.005, 0], along, back).length, 0.505)
 
 
+def test_the_lines_of_a_prop_s_solid_run_through_its_middle_and_along_its_edges():
+    ((axis, radius),) = BAR.cores()
+    inner = np.linspace(*axis, 5)[1:-1]  # its ends lie on its caps
+    assert radius == 0.02 and np.allclose(BAR.distance(inner), -0.02) and np.allclose(np.ptp(axis, axis=0), [1, 0, 0])
+    edges = BOX.cores()
+    ends = np.concatenate([e for e, _ in edges])
+    assert len(edges) == 12 and {r for _, r in edges} == {0.0} and np.allclose(BOX.distance(ends), 0)
+    assert len(np.unique(ends.round(9), axis=0)) == 8
+    lengths = sorted(round(float(np.linalg.norm(e[1] - e[0])), 9) for e, _ in edges)
+    assert lengths == [0.4] * 4 + [0.5] * 4 + [0.6] * 4
+    along, back = np.array([0.0, 0.0, 1.0]), np.array([-1.0, 0.0, 0.0])
+    for ring in (RING.hanging(), RING.held(RING.grip((0.04, 0.0), 20), along, back, 20)):
+        (circle, tube), *strap = ring.cores()
+        # the middle of the tube, closed, and the strap's edges, as long as the strap is drawn
+        assert tube == 0.014 and np.allclose(ring.distance(circle), -0.014) and np.allclose(circle[0], circle[-1])
+        assert len(strap) == 12 and ring.distance(np.concatenate([e for e, _ in strap])).max() < 1e-9
+        assert np.isclose(max(np.linalg.norm(e[1] - e[0]) for e, _ in strap), ring.length)
+    band = Prop("band", "band", (0.0, 2.3, 0.0), anchor="instep_r", length=1.0, longest=2.5, radius=0.006)
+    assert band.cores() == []
+
+
 @pytest.mark.parametrize(
     "options, problem",
     [

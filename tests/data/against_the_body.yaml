@@ -1,0 +1,27 @@
+# Props against the body (docs/DESIGN.md §42): `pipeline motion` passes every check of this file on both models
+# (tests/test_anchors.py does it). The twin of through_the_body.yaml: the same limbs touching the bar from outside, and a
+# hand closed round a bar, read as they read before the check measured from the prop's side. A fixture, not an example;
+# each case is described by its numbers.
+#
+# forearms_on_bar: standing, the arms level in front, the forearms on a bar 12 mm thick that runs across under them:
+#   2.7 mm in it (2.0 mm on the lighter model), its axis outside the body.
+# thigh_beside_bar: standing, the same bar from front to back against the outside of the right thigh: 2.0 mm (2.3 mm).
+# hand_round_bar: the chin-up hang, the hands closed round the bar of 28 mm: 3.4 mm (2.7 mm) where they hold.
+
+setups:
+  bar_under_forearms:
+    props:
+      - {id: bar, kind: cylinder, axis: x, radius: 0.006, length: 0.8, at: [0.0, 1.3437, 0.412]}
+  bar_beside_thigh:
+    props:
+      - {id: bar, kind: cylinder, axis: z, radius: 0.006, length: 0.6, at: [-0.1854, 0.6688, 0.0607]}
+
+poses:
+  forearms_on_bar:
+    base: squat_stand
+    setup: bar_under_forearms
+  thigh_beside_bar:
+    base: squat_stand
+    setup: bar_beside_thigh
+  hand_round_bar:
+    base: chin_up_hang
