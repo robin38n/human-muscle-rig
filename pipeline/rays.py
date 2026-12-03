@@ -72,9 +72,9 @@ COMBINED = {
     "elbow_straight_pron": {"forearm": {"flexion": -8}, "radius": {"supination": -170}},
     # wrist with fingers, ankle with toes, neck with spine
     "fist_flexed": {"hand": {"flexion": 90}, **FIST},
-    "fist_extended": {"hand": {"flexion": -100}, **FIST},
+    "fist_extended": {"hand": {"flexion": -115}, **FIST},  # the wrist's limit (rig/limits.yaml)
     "open_extended": {
-        "hand": {"flexion": -100, "deviation": 40},
+        "hand": {"flexion": -115, "deviation": 40},
         "fingers_01": {"flexion": -30},
         "thumb_01": {"flexion": -20},
     },
