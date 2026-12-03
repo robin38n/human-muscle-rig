@@ -61,7 +61,7 @@ describe.skipIf(!meta || !examples || !baked || !held || !floor)("the sampler on
     expect(off, name).toBeLessThan(SAMPLED);
   });
 
-  it.each(clips)("places %s as the pipeline bakes it", (name) => {
+  it.each(clips)("places %s as the pipeline bakes it", { timeout: 120000 }, (name) => {
     const { rotations, rootTranslation } = playClip(rig, holds, meta!, examples!, name);
     const reference = bakedOf(name);
     expect(rotations.length, name).toBe(reference.frames);

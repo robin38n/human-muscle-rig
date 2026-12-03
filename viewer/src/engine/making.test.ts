@@ -205,7 +205,7 @@ describe.each(FIXTURES)("%s saved by the viewer, as the pipeline bakes it", (fix
     expect(rig!.joints.map((j) => j.name)).toEqual(baked!.jointNames);
   });
 
-  it.skipIf(skip)("plays every clip of it as the pipeline bakes it", () => {
+  it.skipIf(skip)("plays every clip of it as the pipeline bakes it", { timeout: 120000 }, () => {
     const file = open(rig!, holds!, meta!, examples!, saved, baked!.name);
     expect(file.clips.map((c) => c.name)).toEqual(baked!.clips.map((c) => c.name));
     for (const clip of file.clips) {

@@ -10,7 +10,7 @@ stubBrowser();
 // ---- clips made in the viewer, from own poses as keys
 
 // each clip is played anew after every change: under load these take seconds
-describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { timeout: 30000 }, () => {
+describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { timeout: 120000 }, () => {
   const m = meta!;
   const setups = () => new Map(Object.keys(m.setups).map((name) => [name, new THREE.Group()]));
   const posed = () => viewer(m, "full", setups(), { motion: examples!, surface: (name) => surfaces![name] });

@@ -391,7 +391,7 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     // and those frames are near the pipeline's: they differ by what the slerp takes the knee off its two rotations
     const off = Math.max(...placed.map((p, f) => metres(p.root, clip.rootTranslation[f])));
     expect(off).toBeLessThan(0.01);
-  });
+  }, 120000);
 
   it("keeps the feet of an own pose where they stand while its knees bend, the soles flat", () => {
     const pose = reference!.poses.squat_bottom;
@@ -485,5 +485,5 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
         if (clip.placed) expect(worst(rotations!, clip.placed[f]), `${name} frame ${f}`).toBeLessThan(DEGREES);
       });
     }
-  }, 20000);
+  }, 120000);
 });

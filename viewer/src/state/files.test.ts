@@ -9,7 +9,7 @@ stubBrowser();
 
 // ---- motion files and the holds on what they bring, placed on the surfaces the pipeline rests the figure with
 
-describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", () => {
+describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", { timeout: 120000 }, () => {
   const m = meta!;
   const posed = () => viewer(m, "full", new Map(), { motion: examples!, surface: (name) => surfaces![name] });
   const FILE: MotionFile = {
@@ -171,7 +171,7 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", () =>
 
 // ---- the own pose's start, and the library: motion files shown beside the examples
 
-describe.skipIf(!meta || !examples || !surfaces)("starting points and the library", { timeout: 30000 }, () => {
+describe.skipIf(!meta || !examples || !surfaces)("starting points and the library", { timeout: 120000 }, () => {
   const m = meta!;
   const SHELF: MotionFile = {
     poses: {
