@@ -126,6 +126,32 @@ def cases(motion):
                 "base": "flat_pike",
                 "angles": {"forearm_r": {"flexion": 30}, "forearm_l": {"flexion": 30}},
             },
+            # the arms at the end of their range behind the body, hanging from a bar, and on the way into it
+            "hang_behind": {
+                "base": "chin_up_hang",
+                "angles": {
+                    "root": {"flexion": 42.4},
+                    **{
+                        joint + side: angles
+                        for side in ("_r", "_l")
+                        for joint, angles in {
+                            "scapula": {"elevation": -5},
+                            "upper_arm": {"flexion": arm["flexion"]["limit"][0], "abduction": 8},
+                            "radius": {"supination": -170},
+                            "hand": {"flexion": 0, "deviation": -15},
+                            "thigh": {"flexion": 90},
+                            "foot": {"dorsiflexion": -40},
+                        }.items()
+                    },
+                },
+            },
+            "into_hang_behind": {
+                "base": "hang_behind",
+                "angles": {
+                    "root": {"flexion": 55},
+                    **{"upper_arm" + side: {"flexion": -115, "abduction": 8} for side in ("_r", "_l")},
+                },
+            },
         }
     )
     data["clips"] = {
@@ -205,6 +231,16 @@ def cases(motion):
         },
         # straight legs pinned: the root and the limbs solved together
         "settle": {"keys": [{"time": 0.0, "pose": "flat_pike"}, {"time": 0.3, "pose": "flat_pike_low"}]},
+        # arms that reach the end of their range, the hands pinned on a bar they roll about: the root and the arms
+        # solved together, the root turned about the bar's line; still where the keys stop
+        "held_on_a_bar": {
+            "setup": "pullup_bar",
+            "keys": [
+                {"time": 0.0, "pose": "into_hang_behind", "reach": ["upper_arm"]},
+                {"time": 0.2, "pose": "hang_behind"},
+                {"time": 0.4, "pose": "hang_behind"},
+            ],
+        },
     }
     pose.check(data, "ports")
     return data

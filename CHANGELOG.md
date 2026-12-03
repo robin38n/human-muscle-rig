@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Fixed: a figure held on a bar by arms that reach stays where the keys stop (2026-12-03)
+- Where the arms that reach could not meet their pinned hands from where the placement put the root, the root and the arms were solved together turning about the root joint, and a figure on a bar turned on about it in every frame of a pause, about 3 mm a frame without end: a hang behind the body crept 91 mm off the bar in a held second. The solve now turns the figure about the axis the holds leave it free to turn about, the line through two hands pinned on a bar, where it keeps the frame before's turn: a frame that no key moves stays where it lay (`docs/DESIGN.md` §37).
+- `tests/data/shoulder_behind.yaml` holds the hang behind the body a second again, and a test holds root and centre of mass within a micrometre in that second. The reference data for ports adds the clip `held_on_a_bar`; `docs/INTEGRATION.md` ("Limbs that reach", step 5) says what a port does. The examples bake as before: of the release only the reference data for ports and, with it, `human-muscle-rig.SHA256SUMS` differ.
+
 ### Added: the viewer marks the centre of mass (2026-12-03)
 - The Scene flyout of the viewer has a third line, "Centre of mass" (Off | On, off at first, remembered): a mark at the body's centre of mass and a plumb line through it from the floor to above the figure, drawn over the body in ink with a halo of paper in both themes, so that one reads at a glance whether the weight hangs under a bar or stands over the feet (`viewer/DESIGN.md`, Theme and scene). The point is the one the balance check uses (`masses` of the metadata, `docs/INTEGRATION.md` "The balance"), in whatever the figure shows: a pose, a clip as it plays or is scrubbed, an own pose, and each figure of Compare. It judges nothing, and costs nothing while off.
 - The debug state records it as `scene.centre`, so `tools/viewer-state.mjs` rebuilds a view with it on; a state copied before reads as off. Of the release nothing changes, and the verification shots are pixel-identical.

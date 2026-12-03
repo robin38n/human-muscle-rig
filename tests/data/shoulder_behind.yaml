@@ -38,7 +38,8 @@ poses:
 
 clips:
   into_hang_behind:                 # from the back lever's line the hips sink and the shoulders open from 90 to 130; held
-    setup: pullup_bar               # a second at the end, the arms that reach let the figure creep 91 mm off the bar (§41)
+    setup: pullup_bar               # a second at the end, where the figure stays still (§41)
     keys:
       - [0.0, back_lever_pike, {reach: [upper_arm]}]
       - [2.0, hang_behind]
+      - [3.0, hang_behind]

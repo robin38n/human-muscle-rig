@@ -1067,10 +1067,15 @@ def _reach(skeleton, layers, q, root, leg, ranges):
 
 def _whole(skeleton, layers, local_q, turn, root, held, legs, ranges, bent):
     """Turn, root translation, local rotations and misses (as `_bend` gives them) of a frame whose root and limbs
-    are solved together (`settle`). Unknowns: a turn of the root on top of `turn` about the root joint (a rotation
-    vector, its derivatives taken as at none) and a translation from `root`, both towards none, and the limbs'
-    angles, towards the frame's own; steps as `reach` takes them, from the angles `bent` where the limbs alone ended,
-    a metre of the root's translation counting as a radian. Holds that no limb reaches are met as well."""
+    are solved together (`settle`). Unknowns: a turn of the figure on top of `turn` (a rotation vector, its
+    derivatives taken as at none) and a translation from `root`, both towards none, and the limbs' angles, towards
+    the frame's own; steps as `reach` takes them, from the angles `bent` where the limbs alone ended, a metre of the
+    translation counting as a radian. Holds that no limb reaches are met as well.
+
+    The turn is about the root joint, or where the holds leave the figure a turn free (`_free_axis`: two hands
+    pinned on a bar roll about it) about a point on its axis. That turn then moves nothing that the translation
+    counts, so the figure keeps the placement's turn about it, which is the frame before's; turned about the root
+    joint, it turned on every frame of a hold towards where the placement put the root with the frame's own limbs."""
     sk = skeleton
     limbs = [_Limb(sk, turned(local_q, turn), leg, ranges) for leg in legs]
     cuts = np.cumsum([0, 6, *(len(limb.authored) for limb in limbs)])
@@ -1078,6 +1083,9 @@ def _whole(skeleton, layers, local_q, turn, root, held, legs, ranges, bent):
     free = [(anchor, target) for anchor, target in held if anchor.name not in own]  # held by no limb that reaches
     below = [[_subtree(sk, j) for j, _ in limb.names] for limb in limbs]
     eye = np.eye(3)
+    world = world_matrices(sk, turned(local_q, turn), root)
+    centre = _free_axis(sk, layers, world, legs, free)
+    arm = None if centre is None else world[0, :3, 3] - centre  # from the centre to the root joint
 
     def angles(x):
         return [x[a:b] for a, b in zip(cuts[1:-1], cuts[2:])]
@@ -1085,17 +1093,21 @@ def _whole(skeleton, layers, local_q, turn, root, held, legs, ranges, bent):
     def posed(x):
         rotation = np.radians(x[:3])
         size = np.linalg.norm(rotation)
-        now = qmul(quat(rotation / size, np.degrees(size)), turn) if size else turn
+        spin = quat(rotation / size, np.degrees(size)) if size else IDENTITY
+        now = qmul(spin, turn) if size else turn
         q = turned(local_q, now)
         for limb, theta in zip(limbs, angles(x)):
             q = limb.posed(q, theta)
-        return now, root + np.radians(x[3:6]), q
+        there = root + np.radians(x[3:6])
+        if size and centre is not None:  # turned about the centre, not the root joint
+            there = there + qrotate(spin, arm) - arm
+        return now, there, q
 
     def rows(x):
         _, there, q = posed(x)
         world = world_matrices(sk, q, there)
-        pivot = world[0, :3, 3]
-        spins = [(axis, pivot) for axis in eye]  # the root's turn about the root joint
+        pivot = world[0, :3, 3] if centre is None else centre + np.radians(x[3:6])
+        spins = [(axis, pivot) for axis in eye]  # the root's turn about the root joint, or the centre
         out, columns = [], []
         for k, (limb, theta) in enumerate(zip(limbs, angles(x))):
             r, J = limb.rows(layers, world, theta, spins)
@@ -1138,6 +1150,41 @@ def _whole(skeleton, layers, local_q, turn, root, held, legs, ranges, bent):
         missed.append((limb.leg, _off(limb.leg, residual[at : at + size])))
         at += size
     return now, there, q, missed
+
+
+def _free_axis(skeleton, layers, world, legs, free):
+    """A point on the axis of a turn of the whole figure that keeps every place of the limbs `legs` and of the holds
+    `free` on its target, and every direction a limb keeps, the limbs as they are in `world` (the line through two
+    hands pinned on a bar, about which they roll): where every move that the holds leave free turns the figure. None
+    where none is free or a translation is free too (a figure held on lines or planes alone)."""
+    pivot = world[0, :3, 3]
+    blocks = []
+    for anchor, target in [*(place for leg in legs for place in leg.held), *free]:
+        p = anchor.at(skeleton, layers, world, target)
+        p = p - target.fixes @ (p - target.point)  # on the target
+        blocks.append(target.fixes @ np.hstack([-_skew(p - pivot), np.eye(3)]))  # how a turn and translation move it
+    for leg in legs:
+        plane = next((target.direction for _, target in leg.held if target.kind == "plane"), None)
+        if isinstance(leg, Arm):
+            kept = [direction for _, direction in leg.keep]
+        elif plane is not None:  # a sole on a plane keeps lying in it
+            blocks.append(np.append(np.cross(world[leg.joints[2], :3, :3] @ leg.across, plane), np.zeros(3))[None])
+            kept = []
+        else:
+            kept = [leg.keep]
+        blocks += [np.hstack([-_skew(direction), np.zeros((3, 3))]) for direction in kept]
+    _, sizes, vt = np.linalg.svd(np.vstack(blocks))
+    free_moves = vt[int(np.sum(sizes > 1e-9 * sizes[0])) :]  # turns (about the root joint) and translations
+    if not len(free_moves) or np.linalg.matrix_rank(free_moves[:, :3], tol=1e-6) < len(free_moves):
+        return None
+    # the point that no free move moves: w x (c - pivot) + v = 0 for each
+    A = np.concatenate([_skew(move[:3]) for move in free_moves])
+    return pivot + np.linalg.lstsq(A, -free_moves[:, 3:].reshape(-1), rcond=1e-9)[0]
+
+
+def _skew(v):
+    """The matrix S with S w = v x w."""
+    return np.array([[0.0, -v[2], v[1]], [v[2], 0.0, -v[0]], [-v[1], v[0], 0.0]])
 
 
 def _subtree(skeleton, joint):

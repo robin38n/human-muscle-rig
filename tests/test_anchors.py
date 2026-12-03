@@ -5,7 +5,7 @@ import jsonschema
 import numpy as np
 import pytest
 
-from pipeline import anchors, limits, pose, props, rig, verify
+from pipeline import anchors, balance, limits, pose, props, rig, verify
 from pipeline.anchors import PIN, Anchor
 from pipeline.checks import holds
 from pipeline.paths import BUILD, DIST, ROOT
@@ -1241,6 +1241,28 @@ def test_a_hand_that_reaches_a_bar_stays_where_it_came_down_and_only_rolls_about
             assert np.allclose(world[hand, :3, :3] @ along, X, atol=1e-8), f
             rolled = max(rolled, turned_by(world[hand, :3, :3], first[hand, :3, :3]))
         assert rolled > 20  # degrees: from the hang to the top the hand turns about the bar
+
+
+@pickled
+def test_arms_that_reach_the_end_of_their_range_on_a_bar_hold_the_figure_still_where_the_keys_stop(armed, monkeypatch):
+    # the fixture's turn into the hang behind the body, held a second (DESIGN 41): the root and the arms are solved
+    # together in every frame of that second; turned about the root joint, the figure crept 91 mm off the bar in it
+    m, motion = armed
+    sk = m.skeleton
+    path = ROOT / "tests" / "data" / "shoulder_behind.yaml"
+    behind = pose.Motion(sk, [ROOT / "rig" / "motion", path], body=pose.Body(m), anchors=motion.anchors)
+    solves, whole = [], pose._whole
+    monkeypatch.setattr(pose, "_whole", lambda *a: solves.append(1) or whole(*a))
+    _, rotations, lift = behind.sample("into_hang_behind")
+    q, root = anchors.place_clip(m, behind, "into_hang_behind", rotations, lift)
+    keys = [key[0] for key in behind.clips["into_hang_behind"]["keys"]]
+    held = round(keys[-2] * pose.FPS)
+    assert len(q) - held == 31 and len(solves) > 31
+    mass = balance.Mass(sk)
+    centre = np.array([mass.centre(pose.world_matrices(sk, q[f], root[f])) for f in range(held, len(q))])
+    # a micrometre: each frame of the hold solves to where the one before lay (it crept 91 mm in that second before)
+    assert np.linalg.norm(root[held:] - root[held], axis=1).max() < 1e-6
+    assert np.linalg.norm(centre - centre[0], axis=1).max() < 1e-6
 
 
 @pickled

@@ -795,10 +795,11 @@ export class Holds {
     return { turn: settled.turn, root: settled.root, rotations: settled.rotations };
   }
 
-  // Root and limbs solved together (`_whole` in the pipeline): a turn of the root on top of `turn` about the root
-  // joint (a rotation vector, its derivatives taken as at none) and a translation from `root`, both towards none, and
-  // the limbs' angles towards the frame's own, a metre of the translation counting as a radian. Holds no limb reaches
-  // are met as well.
+  // Root and limbs solved together (`_whole` in the pipeline): a turn of the figure on top of `turn` (a rotation
+  // vector, its derivatives taken as at none) and a translation from `root`, both towards none, and the limbs' angles
+  // towards the frame's own, a metre of the translation counting as a radian. Holds no limb reaches are met as well.
+  // The turn is about the root joint, or where the holds leave the figure a turn free (`#freeAxis`) about a point on
+  // its axis, so that the figure keeps there the placement's turn, the frame before's.
   #whole(q: THREE.Quaternion[], turn: THREE.Quaternion, root: Vec3, held: Held[], legs: Leg[]) {
     const rig = this.#rig;
     const limbs = legs.map((leg) => this.#limb(turned(q, turn), leg));
@@ -809,23 +810,30 @@ export class Holds {
     const free = held.filter(({ anchor }) => !own.has(anchor.name)); // held by no limb that reaches
     const below = limbs.map((limb) => limb.names.map(([j]) => subtree(rig, j)));
     const eye = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
+    const placed = rig.world(turned(q, turn), root);
+    const centre = this.#freeAxis(placed, legs, free);
+    const arm = centre && placed.position[0].clone().sub(centre); // from the centre to the root joint
     const angles = (x: number[]) => limbs.map((_, k) => x.slice(cuts[k + 1], cuts[k + 2]));
     const posed = (x: number[]) => {
       const rotation = new THREE.Vector3(rad(x[0]), rad(x[1]), rad(x[2]));
       const size = rotation.length();
-      const now = size
-        ? new THREE.Quaternion().setFromAxisAngle(rotation.divideScalar(size), size).multiply(turn)
-        : turn;
+      const spin = size ? new THREE.Quaternion().setFromAxisAngle(rotation.divideScalar(size), size) : null;
+      const now = spin ? spin.clone().multiply(turn) : turn;
       let p = turned(q, now);
       limbs.forEach((limb, k) => (p = limb.posed(p, angles(x)[k])));
       const there: Vec3 = [root[0] + rad(x[3]), root[1] + rad(x[4]), root[2] + rad(x[5])];
+      if (spin && arm) {
+        // turned about the centre, not the root joint
+        const shift = arm.clone().applyQuaternion(spin).sub(arm);
+        there.forEach((v, i) => (there[i] = v + shift.getComponent(i)));
+      }
       return { now, there, p };
     };
     const rows = (x: number[]): Rows => {
       const { there, p } = posed(x);
       const world = rig.world(p, there);
-      const pivot = world.position[0];
-      const spins = eye.map((axis) => ({ axis, origin: pivot })); // the root's turn about the root joint
+      const pivot = centre ? centre.clone().add(new THREE.Vector3(rad(x[3]), rad(x[4]), rad(x[5]))) : world.position[0];
+      const spins = eye.map((axis) => ({ axis, origin: pivot })); // the root's turn about the root joint, or the centre
       const residual: number[] = [];
       const jacobian: number[][] = [];
       const turnsOf = limbs.map((limb, k) => this.#turns(world, limb.leg, limb.names, angles(x)[k], limb.carried));
@@ -902,6 +910,50 @@ export class Holds {
       at += limb.size;
     }
     return { turn: now, root: there, rotations, missed };
+  }
+
+  // A point on the axis of a turn of the whole figure that keeps every place of the limbs `legs` and of the holds
+  // `free` on its target, and every direction a limb keeps, the limbs as they are in `world` (the line through two
+  // hands pinned on a bar, about which they roll): where every move the holds leave free turns the figure; null where
+  // none is free or a translation is free too (`_free_axis` in the pipeline).
+  #freeAxis(world: World, legs: Leg[], free: Held[]): THREE.Vector3 | null {
+    const pivot = world.position[0];
+    const J: number[][] = [];
+    const block = (turning: M3, moving: M3) => {
+      for (let r = 0; r < 3; r++) J.push([...turning.slice(3 * r, 3 * r + 3), ...moving.slice(3 * r, 3 * r + 3)]);
+    };
+    for (const { anchor, target } of [...legs.flatMap((leg) => leg.held), ...free]) {
+      const p = this.at(anchor, world, target);
+      p.sub(apply(target.fixes, p.clone().sub(target.point))); // on the target
+      block(mul(target.fixes, crossing(p.sub(pivot))), target.fixes); // how a turn and translation move it
+    }
+    for (const leg of legs) {
+      const plane = leg.held.find(({ target }) => target.kind === "plane")?.target.direction;
+      if ("arm" in leg) for (const [, kept] of leg.keep) block(crossing(kept), ZERO);
+      else if (plane) {
+        // a sole on a plane keeps lying in it
+        const sole = leg.across.clone().applyQuaternion(world.rotation[leg.joints[2]]);
+        J.push([...sole.cross(plane).toArray(), 0, 0, 0]);
+      } else block(crossing(leg.keep!), ZERO);
+    }
+    const { v, sizes } = decompose(J, 6);
+    const cut = RCOND * Math.sqrt(Math.max(...sizes));
+    const moves = v.filter((_, k) => Math.sqrt(sizes[k]) <= cut); // turns (about the root joint) and translations
+    if (!moves.length) return null;
+    const turning = decompose(
+      moves.map((move) => [move[0], move[1], move[2]]),
+      3,
+    ).sizes.filter((size) => Math.sqrt(size) > 1e-6);
+    if (turning.length < moves.length) return null;
+    // the point that no free move moves: w × (c - pivot) + v = 0 for each
+    const A: number[][] = [];
+    const b: number[] = [];
+    for (const move of moves) {
+      const w = new THREE.Vector3(move[0], move[1], move[2]);
+      A.push(...rows(crossing(w)).map((row) => row.map((value) => -value)));
+      b.push(-move[3], -move[4], -move[5]);
+    }
+    return new THREE.Vector3(...lstsq(A, b)).add(pivot);
   }
 
   // A limb of `reach` set up on the local rotations `q` of a frame: its angles, their bounds and the frame's own.
