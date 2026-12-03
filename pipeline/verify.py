@@ -52,6 +52,7 @@ from .checks.files import (  # noqa: F401
     check_setup_files,
     check_usd_checker,
     check_usd_skinning,
+    check_usd_without_timeline,
     glb_clips,
     read_glb,
 )
@@ -183,6 +184,7 @@ def run(release=None, log=print, blender=True):
         ("budgets, lite", lambda: check_budgets("lite")),
         ("usdchecker --arkit, lite", lambda: check_usd_checker("lite")),
         ("OpenUSD skinning, lite", lambda: check_usd_skinning("lite")),
+        ("lite USDZ without the timeline", check_usd_without_timeline),
         ("Blender import skinning, lite", lambda: blender_import("lite")),
         ("deformation, lite", lambda: check_deformation(light, clips, motion, LITE_LIMITS, memo, "lite")),
         ("limits hold, lite", lambda: check_limits(light, motion, LITE_JOINT_LIMITS)),

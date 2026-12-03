@@ -77,6 +77,7 @@ def test_a_stub_without_them_validates_as_before():
         (lambda d: d["variants"]["lite"]["layers"].append(d["variants"]["lite"]["layers"][0]), None),
         (lambda d: d["variants"]["lite"]["layers"][0].update(id="muscles"), None),
         (lambda d: d["variants"]["lite"]["files"].pop("usdz"), None),
+        (lambda d: d["variants"]["lite"]["files"].pop("usdzNoClips"), None),
         (lambda d: d["structures"][0].update(variants=[]), None),
         (lambda d: d["structures"][0].update(variants=["full", "tiny"]), None),
         (lambda d: d["patches"][0].update(deep=[]), None),
@@ -125,6 +126,7 @@ def test_the_lighter_files_sit_beside_the_full_ones():
         "glb": "human-muscle-rig.lite.glb",
         "glbMeshopt": "human-muscle-rig.lite.meshopt.glb",
         "usdz": "human-muscle-rig.lite.usdz",
+        "usdzNoClips": "human-muscle-rig.lite.noclips.usdz",
     }
 
 

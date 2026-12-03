@@ -184,6 +184,9 @@ def run(log=print):
     compress(DIST / meta["files"]["glb"], DIST / meta["files"]["glbMeshopt"])
     lite_glb = export_glb.write(DIST / lighter["glb"], light, clips, meta, double_sided=True)
     lite_usdz, _ = export_usd.write(str(DIST / lighter["usdz"]), light, clips, meta, double_sided=True)
+    bare_usdz, _ = export_usd.write(
+        str(DIST / lighter["usdzNoClips"]), light, [], meta, double_sided=True, animated=False
+    )
     compress(DIST / lighter["glb"], DIST / lighter["glbMeshopt"])
     write_clip_files(m, clips, meta)
     write_setup_files(motion, meta)
@@ -205,7 +208,7 @@ def run(log=print):
     log(f"glb {glb_bytes / 1e6:.2f} MB, meshopt glb {small / 1e6:.2f} MB, usdz {usdz_bytes / 1e6:.2f} MB")
     small = (DIST / lighter["glbMeshopt"]).stat().st_size
     log(f"lighter model: {light.triangles} triangles; glb {lite_glb / 1e6:.2f} MB, meshopt glb {small / 1e6:.2f} MB, "
-        f"usdz {lite_usdz / 1e6:.2f} MB")  # fmt: skip
+        f"usdz {lite_usdz / 1e6:.2f} MB, without the timeline {bare_usdz / 1e6:.2f} MB")  # fmt: skip
     out = fixtures.write(release)
     stretch.write_fixture(out / "stretch.json", m.skeleton, stretch.listed(m.skeleton, data["structures"]), motion)
     fixtures.write_holds(out / "holds.json", m, motion, clips)

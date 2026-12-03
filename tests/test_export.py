@@ -1,11 +1,15 @@
 import dataclasses
+import json
 import struct
 import zipfile
 
 import numpy as np
+import pytest
 from pxr import Usd, UsdGeom, UsdSkel
 
 from pipeline import export_glb, export_usd, model, props, verify
+from pipeline.checks import files as release_files
+from pipeline.paths import DIST
 from tests.shapes import INFO, tiny_clip, tiny_model
 
 
@@ -149,3 +153,67 @@ def test_setup_usdz_has_a_mesh_for_each_prop_and_is_reproducible(tmp_path):
         assert np.allclose(low, np.array(prop.at) - prop.half) and np.allclose(high, np.array(prop.at) + prop.half)
     with zipfile.ZipFile(tmp_path / "a.usdz") as archive:
         assert all(e.compress_type == zipfile.ZIP_STORED for e in archive.infolist())
+
+
+def test_a_usdz_without_animation_is_the_one_with_it_less_its_timeline(tmp_path):
+    m = tiny_model()
+    with_timeline, without = tmp_path / "with.usdz", tmp_path / "without.usdz"
+    export_usd.write(str(with_timeline), m, [tiny_clip(m)], INFO, double_sided=True)
+    export_usd.write(str(without), m, [], INFO, double_sided=True, animated=False)
+    problems, prims, attributes = release_files.usd_differences(with_timeline, without)
+    assert problems == [] and prims >= 8 and attributes >= 25
+    stage = Usd.Stage.Open(str(without))
+    assert not [p for p in stage.TraverseAll() if p.IsA(UsdSkel.Animation)]
+    skeleton = UsdSkel.Skeleton(stage.GetPrimAtPath("/Figure/Rig/Skel"))
+    assert len(skeleton.GetRestTransformsAttr().Get()) == 3  # the rest pose is the skeleton's own
+    assert stage.GetStartTimeCode() == stage.GetEndTimeCode() == 0
+    assert (tmp_path / "without.usdz").stat().st_size < (tmp_path / "with.usdz").stat().st_size
+
+
+def test_a_usdz_without_animation_does_not_change_when_a_clip_does(tmp_path):
+    m = tiny_model()
+    clip = tiny_clip(m)
+    other = {**clip, "rotations": clip["rotations"][::-1].copy(), "root_translation": clip["root_translation"] + 0.1}
+    for name, clips in (("none.usdz", []), ("one.usdz", [clip]), ("other.usdz", [other, clip])):
+        export_usd.write(str(tmp_path / name), m, clips, INFO, animated=False)
+    assert (tmp_path / "none.usdz").read_bytes() == (tmp_path / "one.usdz").read_bytes()
+    assert (tmp_path / "none.usdz").read_bytes() == (tmp_path / "other.usdz").read_bytes()
+    export_usd.write(str(tmp_path / "a.usdz"), m, [clip], INFO)  # with the timeline, a clip does show
+    export_usd.write(str(tmp_path / "b.usdz"), m, [other], INFO)
+    assert (tmp_path / "a.usdz").read_bytes() != (tmp_path / "b.usdz").read_bytes()
+
+
+def test_the_comparison_of_the_two_usdz_files_finds_what_differs_besides_the_timeline(tmp_path):
+    m = tiny_model()
+    export_usd.write(str(tmp_path / "with.usdz"), m, [tiny_clip(m)], INFO)
+    layer = m.layers["muscles"]
+    moved = dataclasses.replace(layer, V=layer.V + np.float32(0.001))
+    repainted = dataclasses.replace(layer, UV=layer.UV + np.float32(0.01))
+    for name, kwargs, changed in (
+        ("points.usdz", {}, model.Model(m.skeleton, {"muscles": moved}, [])),
+        ("uv.usdz", {}, model.Model(m.skeleton, {"muscles": repainted}, [])),
+        ("sided.usdz", {"double_sided": True}, m),
+        ("name.usdz", {"info": {**INFO, "version": "9.9.9"}}, m),
+    ):
+        kwargs = {"info": INFO, **kwargs}
+        export_usd.write(str(tmp_path / name), changed, [], animated=False, **kwargs)
+        problems, _, _ = release_files.usd_differences(tmp_path / "with.usdz", tmp_path / name)
+        assert problems, name
+    export_usd.write(str(tmp_path / "animated.usdz"), m, [tiny_clip(m)], INFO)
+    problems, _, _ = release_files.usd_differences(tmp_path / "with.usdz", tmp_path / "animated.usdz")
+    assert any("animation" in p for p in problems)  # a file that still holds the timeline is not one without it
+
+
+built = pytest.mark.skipif(not (DIST / "human-muscle-rig.json").exists(), reason="build the model first")
+
+
+@built
+def test_the_shipped_lighter_usdz_without_the_timeline_is_the_lighter_usdz_less_its_animation():
+    ok, detail = release_files.check_usd_without_timeline()
+    assert ok, detail
+    files = json.loads((DIST / "human-muscle-rig.json").read_text())["variants"]["lite"]["files"]
+    bare, full = DIST / files["usdzNoClips"], DIST / files["usdz"]
+    assert bare.stat().st_size < full.stat().st_size
+    assert bare.stat().st_size / 1e6 <= release_files.LITE_BUDGET["usdz_noclips_mb"]
+    stage = Usd.Stage.Open(str(bare))
+    assert not [p for p in stage.TraverseAll() if p.IsA(UsdSkel.Animation)]

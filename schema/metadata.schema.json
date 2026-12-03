@@ -54,8 +54,10 @@
           "type": "object", "additionalProperties": false, "required": ["files", "layers", "modes", "doubleSided"],
           "properties": {
             "files": {"description": "Paths relative to this file. The clip files serve both models (the skeleton is the same).",
-                      "type": "object", "additionalProperties": false, "required": ["glb", "glbMeshopt", "usdz"],
-                      "properties": {"glb": {"type": "string"}, "glbMeshopt": {"type": "string"}, "usdz": {"type": "string"}}},
+                      "type": "object", "additionalProperties": false, "required": ["glb", "glbMeshopt", "usdz", "usdzNoClips"],
+                      "properties": {"glb": {"type": "string"}, "glbMeshopt": {"type": "string"},
+                                     "usdz": {"description": "With every example clip on one timeline.", "type": "string"},
+                                     "usdzNoClips": {"description": "The same model and rest pose without the examples' timeline: no animation, the joints set by the app's own motion (the compact clip files, a motion file, its own keys). It does not change when an example clip does.", "type": "string"}}},
             "layers": {"type": "array", "minItems": 1, "maxItems": 1,
                        "items": {"type": "object", "additionalProperties": false, "required": ["id", "index", "usdPrim", "triangles"],
                                  "properties": {"id": {"const": "body"}, "index": {"const": 0}, "usdPrim": {"type": "string"}, "triangles": {"type": "integer"}}}},

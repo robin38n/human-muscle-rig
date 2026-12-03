@@ -18,8 +18,9 @@ FILES = {"full": {"glb": f"{NAME}.glb", "glbMeshopt": f"{NAME}.meshopt.glb", "us
 BUDGET = {"triangles": 180_000, "joints": 254, "influences": 4, "draw_calls": 4, "glb_mb": 16.0, "usdz_mb": 16.0}
 # the lighter model (DESIGN D5); GLB and USDZ 2.6 MB by the owner, 2026-11-25, for the cut outlines (§23); meshopt GLB
 # 0.65 and USDZ 3.0 MB, 2026-12-02, for the pike push-up clip (§32)
+# the USDZ without the timeline has the USDZ's 3.0 MB
 LITE_BUDGET = {"triangles": 45_000, "joints": 76, "influences": 4, "draw_calls": 1,
-               "glb_mb": 2.6, "glb_meshopt_mb": 0.65, "usdz_mb": 3.0}  # fmt: skip
+               "glb_mb": 2.6, "glb_meshopt_mb": 0.65, "usdz_mb": 3.0, "usdz_noclips_mb": 3.0}  # fmt: skip
 COMPONENT = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
@@ -174,6 +175,7 @@ def check_budgets(variant="full"):
         "glb_mb": (DIST / files["glb"]).stat().st_size / 1e6,
         "glb_meshopt_mb": (DIST / files["glbMeshopt"]).stat().st_size / 1e6,
         "usdz_mb": (DIST / files["usdz"]).stat().st_size / 1e6,
+        **({"usdz_noclips_mb": (DIST / files["usdzNoClips"]).stat().st_size / 1e6} if "usdzNoClips" in files else {}),
     }
     over = [f"{k} {values[k]:.4g} > {budget[k]}" for k in budget if values[k] > budget[k]]
     return not over, "; ".join(over) or ", ".join(f"{k} {values[k]:.4g}/{budget[k]}" for k in budget)
@@ -183,12 +185,14 @@ def check_usd_checker(variant="full"):
     tool = shutil.which("usdchecker")
     if not tool:
         return None, "usdchecker not installed (macOS only)"
-    paths = [DIST / FILES[variant]["usdz"], *(setup_paths("usdz").values() if variant == "full" else ())]
+    figures = [DIST / path for key, path in FILES[variant].items() if key.startswith("usdz")]  # the lighter has two
+    setups = list(setup_paths("usdz").values()) if variant == "full" else []
+    paths = [*figures, *setups]
     results = [subprocess.run([tool, "--arkit", str(path)], capture_output=True, text=True) for path in paths]
     bad = [str(p.relative_to(DIST)) for p, r in zip(paths, results) if r.returncode != 0 or "Success" not in r.stdout]
     last = (results[0].stdout + results[0].stderr).strip().splitlines()[-1]
-    setups = f" {len(paths) - 1} setups" if variant == "full" else ""
-    return not bad, f"{last}{setups}" + (f"; failed: {', '.join(bad)}" if bad else "")
+    listed = f" {len(setups)} setups" if variant == "full" else ""
+    return not bad, f"{last}{listed}" + (f"; failed: {', '.join(bad)}" if bad else "")
 
 
 def _corners(gltf, accessor, node, at):
@@ -274,6 +278,107 @@ def check_usd_skinning(variant="full"):
         got = np.array(points)[sample["indices"]]
         worst = max(worst, float(np.linalg.norm(got - np.array(sample["positions"]), axis=1).max()))
     return worst <= ref["tolerance"], f"max deviation {worst * 1000:.4f} mm over {len(ref['vertexSamples'])} samples"
+
+
+TIMELINE_PRIM = "/Figure/Rig/Skel/Clips"
+BINDS_TIMELINE = ("/Figure/Rig/Skel", "skel:animationSource")  # the relationship that points the skeleton at it
+
+
+def _equal(a, b):
+    if hasattr(a, "resolvedPath"):  # an asset path: the package resolves it to where each file has it
+        return hasattr(b, "resolvedPath") and a.path == b.path
+    try:
+        return bool(np.array_equal(np.asarray(a), np.asarray(b)))
+    except (TypeError, ValueError):
+        return a == b
+
+
+def usd_differences(with_timeline, without):
+    """(what differs, prims and attributes compared) between a USDZ and the one written without its animation: the
+    animation prim and what points the skeleton at it, and nothing else. Every other prim has the same type, kind,
+    attributes with their values, relationships and applied schemas; the layers have the same metadata but the end
+    time; the package has the same other files, byte for byte."""
+    import zipfile
+
+    from pxr import Usd, UsdGeom, UsdSkel
+
+    a, b = Usd.Stage.Open(str(with_timeline)), Usd.Stage.Open(str(without))
+    found, kept = {str(p.GetPath()): p for p in a.TraverseAll()}, {str(p.GetPath()): p for p in b.TraverseAll()}
+    problems, attributes = [], 0
+    if [p for p in a.TraverseAll() if p.IsA(UsdSkel.Animation)] != [found.get(TIMELINE_PRIM)]:
+        problems.append(f"the file with the timeline has no animation prim {TIMELINE_PRIM}, or more than one")
+    if any(p.IsA(UsdSkel.Animation) for p in b.TraverseAll()):
+        problems.append("the file without the timeline holds an animation")
+    only_first, only_second = sorted(set(found) - set(kept)), sorted(set(kept) - set(found))
+    if only_first != [TIMELINE_PRIM] or only_second:
+        problems.append(f"prims differ: only in the first {only_first}, only in the second {only_second}")
+    for path in sorted(set(found) & set(kept)):
+        x, y = found[path], kept[path]
+        if x.GetTypeName() != y.GetTypeName() or Usd.ModelAPI(x).GetKind() != Usd.ModelAPI(y).GetKind():
+            problems.append(f"{path}: type or kind")
+        if path != BINDS_TIMELINE[0] and x.GetAppliedSchemas() != y.GetAppliedSchemas():
+            problems.append(f"{path}: applied schemas")
+        names = [x.GetAuthoredAttributes(), y.GetAuthoredAttributes()]
+        if [t.GetName() for t in names[0]] != [t.GetName() for t in names[1]]:
+            problems.append(f"{path}: attributes")
+            continue
+        for u, v in zip(*names):
+            attributes += 1
+            if not _equal(u.Get(), v.Get()) or u.GetNumTimeSamples() != v.GetNumTimeSamples():
+                problems.append(f"{path}.{u.GetName()}: value")
+        targets = [{r.GetName(): r.GetTargets() for r in p.GetAuthoredRelationships()} for p in (x, y)]
+        if path == BINDS_TIMELINE[0]:
+            targets[0].pop(BINDS_TIMELINE[1], None)
+        if targets[0] != targets[1]:
+            problems.append(f"{path}: relationships")
+    for what, get in (
+        ("custom layer data", lambda s: s.GetRootLayer().customLayerData),
+        ("comment", lambda s: s.GetRootLayer().comment),
+        ("up axis", UsdGeom.GetStageUpAxis),
+        ("metres per unit", UsdGeom.GetStageMetersPerUnit),
+        ("time codes per second", lambda s: s.GetTimeCodesPerSecond()),
+        ("frames per second", lambda s: s.GetFramesPerSecond()),
+        ("start time", lambda s: s.GetStartTimeCode()),
+        ("default prim", lambda s: s.GetDefaultPrim().GetPath()),
+    ):
+        if get(a) != get(b):
+            problems.append(f"the layers' {what}")
+    with zipfile.ZipFile(with_timeline) as first, zipfile.ZipFile(without) as second:
+        others = [n for n in first.namelist() if not n.endswith((".usdc", ".usda", ".usd"))]
+        if others != [n for n in second.namelist() if not n.endswith((".usdc", ".usda", ".usd"))]:
+            problems.append("the package holds other files")
+        problems += [f"{n}: bytes" for n in others if n in second.namelist() and first.read(n) != second.read(n)]
+    return problems, len(found) - 1, attributes
+
+
+def check_usd_without_timeline(variant="lite"):
+    """The lighter USDZ without the examples' timeline is the lighter USDZ without its animation: the same prims,
+    values, layer metadata and palette image (usd_differences), and OpenUSD skins both to the same points at rest."""
+    from pxr import Usd, UsdGeom, UsdSkel
+
+    meta = _metadata()
+    files = _variant(meta, variant)["files"]
+    full, bare = DIST / files["usdz"], DIST / files["usdzNoClips"]
+    problems, prims, attributes = usd_differences(full, bare)
+    skinned = []
+    for path, time in ((full, 0), (bare, 0)):  # frame 0 of the timeline is the rest pose
+        stage = Usd.Stage.Open(str(path))
+        cache = UsdSkel.Cache()
+        cache.Populate(UsdSkel.Root(stage.GetPrimAtPath("/Figure/Rig")), Usd.PrimDefaultPredicate)
+        query = cache.GetSkelQuery(UsdSkel.Skeleton(stage.GetPrimAtPath("/Figure/Rig/Skel")))
+        transforms = query.ComputeSkinningTransforms(time)
+        points = []
+        for layer in _variant(meta, variant)["layers"]:
+            prim = stage.GetPrimAtPath(layer["usdPrim"])
+            moved = UsdGeom.Mesh(prim).GetPointsAttr().Get()
+            cache.GetSkinningQuery(prim).ComputeSkinnedPoints(transforms, moved, time)
+            points.append(np.array(moved))
+        skinned.append(np.concatenate(points))
+    worst = float(np.abs(skinned[0] - skinned[1]).max())
+    if worst > 1e-6:
+        problems.append(f"skinned at rest the files differ by {worst} m")
+    detail = f"{prims} prims and {attributes} attributes equal, skinned at rest within {worst:.1e} m"
+    return not problems, "; ".join(problems[:6]) or detail
 
 
 def check_blender_import(variant="full"):

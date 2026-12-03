@@ -74,6 +74,10 @@ struct LiteShots: Decodable { let lite: [Shots.Shot]? }
         }
         checks.append(checker.portsFile(ports))
         checks.append(try checker.compactClips(folder: URL(fileURLWithPath: usdz).deletingLastPathComponent()))
+        if lite {
+            checks.append(try checker.lightWithoutTimeline(directory: (usdz as NSString).deletingLastPathComponent,
+                                                           shots: shots.shots))
+        }
 
         let originals = model.materials
         var shotInfos: [Report.ShotInfo] = []

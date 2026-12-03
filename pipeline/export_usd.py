@@ -20,6 +20,7 @@ from . import model as model_module
 
 LAYER_PRIM = export_glb.LAYER_PRIM
 FPS = 30
+TIMELINE = "/Figure/Rig/Skel/Clips"  # the skeleton's animation: every clip on one timeline
 GAP = 1  # empty frames between clips, so trimming one clip never blends into the next
 
 
@@ -88,9 +89,10 @@ def _repack(source, target):
             dst.writestr(entry, src.read(name))
 
 
-def write(path, m, clips, info, rest_frame=True, double_sided=False):
+def write(path, m, clips, info, rest_frame=True, double_sided=False, animated=True):
     """Write a USDZ. With `rest_frame=False` the single clip starts at time 0 (clip-only files); `double_sided`
-    marks the meshes double-sided (the lighter model)."""
+    marks the meshes double-sided (the lighter model); with `animated=False` the file has no animation, so no clip can
+    change its bytes (`clips` is not read, pass none) and a player sets the joints itself."""
     sk = m.skeleton
     work = tempfile.mkdtemp(prefix="usd-")
     try:
@@ -100,7 +102,7 @@ def write(path, m, clips, info, rest_frame=True, double_sided=False):
         stage = Usd.Stage.CreateNew(export)
         UsdGeom.SetStageUpAxis(stage, UsdGeom.Tokens.y)
         UsdGeom.SetStageMetersPerUnit(stage, 1.0)
-        starts, last = timeline(clips, rest_frame)
+        starts, last = timeline(clips, rest_frame) if animated else ([], 0)
         stage.SetTimeCodesPerSecond(FPS)
         stage.SetFramesPerSecond(FPS)
         stage.SetStartTimeCode(0)
@@ -124,21 +126,22 @@ def write(path, m, clips, info, rest_frame=True, double_sided=False):
         skel.CreateBindTransformsAttr(Vt.Matrix4dArray([_translate(p) for p in sk.positions]))
         skel.CreateRestTransformsAttr(Vt.Matrix4dArray([_translate(o) for o in sk.offsets]))
 
-        anim = UsdSkel.Animation.Define(stage, "/Figure/Rig/Skel/Clips")
-        anim.CreateJointsAttr(joints)
-        anim.CreateScalesAttr(Vt.Vec3hArray([Gf.Vec3h(1, 1, 1)] * len(joints)))
-        rotations, translations = anim.CreateRotationsAttr(), anim.CreateTranslationsAttr()
-        identity = np.tile([0.0, 0.0, 0.0, 1.0], (len(joints), 1))
-        if rest_frame:
-            rotations.Set(_quats(identity), 0)
-            translations.Set(_vec3(sk.offsets), 0)
-        for clip, start in zip(clips, starts):
-            offsets = sk.offsets.copy()
-            for f in frames_needed(clip):
-                offsets[0] = sk.offsets[0] + clip["root_translation"][f]
-                rotations.Set(_quats(clip["rotations"][f]), start + f)
-                translations.Set(_vec3(offsets), start + f)
-        UsdSkel.BindingAPI.Apply(skel.GetPrim()).CreateAnimationSourceRel().SetTargets([anim.GetPath()])
+        if animated:
+            anim = UsdSkel.Animation.Define(stage, TIMELINE)
+            anim.CreateJointsAttr(joints)
+            anim.CreateScalesAttr(Vt.Vec3hArray([Gf.Vec3h(1, 1, 1)] * len(joints)))
+            rotations, translations = anim.CreateRotationsAttr(), anim.CreateTranslationsAttr()
+            identity = np.tile([0.0, 0.0, 0.0, 1.0], (len(joints), 1))
+            if rest_frame:
+                rotations.Set(_quats(identity), 0)
+                translations.Set(_vec3(sk.offsets), 0)
+            for clip, start in zip(clips, starts):
+                offsets = sk.offsets.copy()
+                for f in frames_needed(clip):
+                    offsets[0] = sk.offsets[0] + clip["root_translation"][f]
+                    rotations.Set(_quats(clip["rotations"][f]), start + f)
+                    translations.Set(_vec3(offsets), start + f)
+            UsdSkel.BindingAPI.Apply(skel.GetPrim()).CreateAnimationSourceRel().SetTargets([anim.GetPath()])
 
         for name, layer in m.layers.items():
             prim = f"/Figure/Rig/{LAYER_PRIM[name]}"

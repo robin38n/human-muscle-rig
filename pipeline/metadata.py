@@ -32,8 +32,13 @@ def _round(values, digits=6):
 
 
 def lite_files(name):
-    """The lighter model's files, beside the full ones."""
-    return {"glb": f"{name}.lite.glb", "glbMeshopt": f"{name}.lite.meshopt.glb", "usdz": f"{name}.lite.usdz"}
+    """The lighter model's files, beside the full ones: `usdzNoClips` is the USDZ without the examples' timeline."""
+    return {
+        "glb": f"{name}.lite.glb",
+        "glbMeshopt": f"{name}.lite.meshopt.glb",
+        "usdz": f"{name}.lite.usdz",
+        "usdzNoClips": f"{name}.lite.noclips.usdz",
+    }
 
 
 def clip_files(name, clip):

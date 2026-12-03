@@ -29,7 +29,10 @@ struct Metadata: Decodable {
     }
     /// The lighter model: one part, double-sided, normal view only.
     struct Lite: Decodable {
-        struct Files: Decodable { let glb, glbMeshopt, usdz: String }
+        struct Files: Decodable {
+            let glb, glbMeshopt, usdz: String
+            let usdzNoClips: String?  // the same without the examples' timeline
+        }
         struct Layer: Decodable {
             let id: String
             let index: Int
