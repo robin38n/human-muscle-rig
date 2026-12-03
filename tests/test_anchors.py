@@ -1174,6 +1174,56 @@ def test_the_root_eases_out_the_shift_an_anchor_let_go_gave_it(armed, tmp_path):
     assert abs(root[42, 0] - root[24, 0]) > 0.04 and step[23] < 0.002 and step.max() < 0.005
 
 
+REACH_ENDS = """
+clips:
+  reach_ends:                       # the arms bent by their reach as the hips fold, until a key ends their reach
+    keys:
+      - [0.0, pike_wide]
+      - [0.8, pike_folded]
+      - [1.4, pike_folded, {reach: []}]
+      - [2.0, pike_wide]
+"""
+
+
+@pickled
+def test_an_arm_whose_reach_a_key_ends_keeps_its_bend_in_that_frame_and_lets_it_go_by_the_next_key(armed, tmp_path):
+    m, _ = armed
+    sk = m.skeleton
+    own = tmp_path / "ends.yaml"
+    own.write_text(REACH_ENDS)
+    paths = [ROOT / "rig" / "motion", ROOT / "tests" / "data" / "pike_hand_lift.yaml", own]
+    motion = pose.Motion(sk, paths, body=pose.Body(m), anchors=anchors.load(sk))
+    _, rotations, lift = motion.sample("reach_ends")
+    q, _ = anchors.place_clip(m, motion, "reach_ends", rotations, lift)
+    arm = [sk.index(j) for j in ("upper_arm_r", "forearm_r", "radius_r", "hand_r")]
+    bent = _degrees(q[:, arm], rotations[:, arm])  # each joint off the frame's own rotation
+    turn = _degrees(q[1:, arm], q[:-1, arm]) - _degrees(rotations[1:, arm], rotations[:-1, arm])
+    assert bent[42].max() > 3  # the reach ends at 1.4 s (frame 42) with the hand bent 3.7 degrees
+    assert turn.max() < 0.5  # which it dropped in that frame before
+    assert bent[60].max() < 1e-6  # and let go of by the next key, at 2.0 s
+
+
+@pickled
+def test_a_hand_taken_again_by_an_arm_that_reaches_comes_down_on_its_target_and_a_pause_after_stays(armed):
+    from pipeline import ports
+
+    m, _ = armed
+    sk = m.skeleton
+    data = ports.cases(pose.Motion.of(m))
+    keys = data["clips"]["let_go_reaching"]["keys"]  # the right palm let go at 0.2 s and taken again at 0.6 s
+    last = keys[-1]
+    keys += [{"time": last["time"] + 0.2, "pose": last["pose"]}, {"time": last["time"] + 1.2, "pose": last["pose"]}]
+    motion = ports._motion(sk, data)
+    _, rotations, lift = motion.sample("let_go_reaching")
+    q, root = anchors.place_clip(m, motion, "let_go_reaching", rotations, lift)
+    taken, still = round(last["time"] * pose.FPS), round((last["time"] + 0.2) * pose.FPS)
+    palm = motion.anchors["flat_palm_r"]
+    heights = [palm.at(sk, m.layers, pose.world_matrices(sk, q[f], root[f]))[1] for f in range(taken, len(q))]
+    assert np.abs(heights).max() < 1e-6  # on the floor from where it is taken again: pinned 53.9 mm above it before
+    # the second held once the root has eased out the shift of the hand taken again: it crept 8.7 mm before
+    assert np.linalg.norm(root[still:] - root[still], axis=1).max() < 1e-6
+
+
 @pickled
 def test_a_hop_flies_on_a_throw_under_gravity_and_lands_where_it_left_passing_every_check(armed, tmp_path):
     from pipeline import bake, balance
@@ -1195,6 +1245,39 @@ def test_a_hop_flies_on_a_throw_under_gravity_and_lands_where_it_left_passing_ev
     assert np.abs(pulled - anchors.GRAVITY).max() < 1e-6  # in the air gravity alone moves the centre of mass
     assert np.abs(root[down] - root[up]).max() < 1e-4  # it comes down where it left
     assert 0.105 < centre[up:down, 1].max() - centre[up, 1] < 0.115  # g (0.3 s)^2 / 8 = 110 mm up
+
+
+LOW_LANDING = """
+clips:
+  low_landing:                      # a hop off the straight legs that lands with the knees bent halfway
+    keys:
+      - [0.0, squat_stand]
+      - [0.4, squat_50]
+      - [0.6, squat_stand, {let_go: [heel, ball]}]
+      - [0.9, squat_50]
+      - [1.3, squat_stand]
+"""
+
+
+@pickled
+def test_a_hop_comes_down_with_its_centre_of_mass_where_it_left_whatever_pose_it_lands_in(armed, tmp_path):
+    from pipeline import balance
+
+    m, _ = armed
+    sk = m.skeleton
+    own = tmp_path / "low.yaml"
+    own.write_text(LOW_LANDING)
+    motion = pose.Motion(sk, [ROOT / "rig" / "motion", own], body=pose.Body(m), anchors=anchors.load(sk))
+    _, rotations, lift = motion.sample("low_landing")
+    q, root = anchors.place_clip(m, motion, "low_landing", rotations, lift)
+    up, down = 18, 27  # the last frame on the floor and the first again, at 0.6 and 0.9 s
+    mass = balance.Mass(sk)
+    centre = [mass.centre(pose.world_matrices(sk, q[f], root[f])) for f in (up, down)]
+    # the root kept its place before, and the bent knees put the feet and the centre of mass 623 mm further on
+    assert np.linalg.norm((centre[1] - centre[0])[[0, 2]]) < 1e-4
+    heel = motion.anchors["heel_r"]
+    feet = [heel.at(sk, m.layers, pose.world_matrices(sk, q[f], root[f])) for f in (up, down)]
+    assert np.linalg.norm((feet[1] - feet[0])[[0, 2]]) < 0.02
 
 
 @pickled

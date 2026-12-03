@@ -461,11 +461,13 @@ export class Holds {
    * slide and the root follows them. Without holds every frame rests on the floor by itself, `lift[f]` metres above
    * it. Throws, naming the frame, where a limb cannot reach.
    *
-   * `keys`: the times of the clip's keys. A limb that still reaches but whose hand or foot a hold lets go of reaches
-   * in that frame as in the hold before; after it, it keeps the turn it had there on top of the frame's own, let go by
-   * the ease of the keys up to the next key. A hold that holds nothing lets go of everything: its frame is the last on
-   * the ground, placed by the hold before, and the next hold begins as the first of a clip, near where the figure
-   * took off; in the frames between, the centre of mass (the metadata's `masses`) flies from where it took off to
+   * `keys`: the times of the clip's keys. A limb whose hand or foot a hold lets go of, or whose reach a key ends,
+   * reaches in that frame as in the hold before; after it, it keeps the turn it had there on top of the frame's own, let
+   * go by the ease of the keys up to the next key. A hand or foot that a later hold takes again, of a limb that reaches,
+   * is bent onto its target in that frame and pinned there. A hold that holds nothing lets go of everything: its frame
+   * is the last on the ground, placed by the hold before, and the next hold begins as the first of a clip, from where
+   * the figure took off, moved in the directions its targets leave free so that the centre of mass lies where it was at
+   * the takeoff; in the frames between, the centre of mass (the metadata's `masses`) flies from where it took off to
    * where it lands in the time between under gravity alone, and the turn on the root goes from the one to the other at
    * a steady rate (`roots` in pipeline/anchors.py).
    */
@@ -554,10 +556,35 @@ export class Holds {
           if (first) legs = this.legs(begin.reach, before, rig.world(posed, root), hold);
           // the limbs reach as in the hold before, so that feet and hands are where the pins take them
           if (legs.length) ({ turn: was, root, rotations: posed } = this.#settled(q, was, root, before, legs));
-          const world = rig.world(posed, root);
+          if (first && takeoff) {
+            // the centre of mass lands above where it took off, in the directions the landing's targets leave free
+            const took = takeoff.out;
+            const off = this.#centre(rig.world(took.rotations ?? turned(frames[takeoff.frame], took.turn), took.root));
+            off.sub(this.#centre(rig.world(posed, root)));
+            const free = apply(sub(EYE, fixedBy(before, soft)), off);
+            root = [root[0] + free.x, root[1] + free.y, root[2] + free.z];
+          }
+          let world = rig.world(posed, root);
+          const own = this.#heldBy(begin.reach, hold);
+          if (!first) {
+            // a hand or foot taken again by a limb that reaches comes down on its target
+            const taken = hold.filter(
+              (h): h is Held =>
+                h.target !== "pin" && own.has(h.anchor.name) && !before.some(({ anchor }) => anchor === h.anchor),
+            );
+            const coming = this.legs(begin.reach, [...before, ...taken], world, hold).filter((leg) =>
+              leg.held.some(({ anchor }) => taken.some((h) => h.anchor === anchor)),
+            );
+            if (coming.length) {
+              const bent = this.#bend(posed, root, coming);
+              const problem = trouble(rig, bent.missed);
+              if (problem) throw new Error(problem);
+              posed = bent.rotations;
+              world = rig.world(posed, root);
+            }
+          }
           // heel and ball of a leg and the anchor of an arm that reaches are pinned where they are, on a plane or a
           // line too: they do not slide
-          const own = this.#heldBy(begin.reach, hold);
           const pinned = (h: Targets[number]) =>
             h.target === "pin" || (own.has(h.anchor.name) && h.target.kind !== "point");
           for (const { anchor } of hold.filter(pinned)) if (!pins.has(anchor)) made.add(anchor);
@@ -571,11 +598,9 @@ export class Holds {
           soft = new Set(legs.flatMap((leg) => leg.held.map(({ anchor }) => anchor.name)));
           for (const leg of legs) reached.set(leg.joints[0], leg);
         }
-        // limbs that still reach but whose hands or feet are let go reach as in the hold before, in this frame
+        // limbs whose hands or feet are let go, or whose reach a key ends, reach as in the hold before, in this frame
         const reaching = new Set(legs.map((leg) => leg.joints[0]));
-        const gone = [...reached.values()].filter(
-          (leg) => now?.includes(rig.joints[leg.joints[0]].name) && !reaching.has(leg.joints[0]),
-        );
+        const gone = [...reached.values()].filter((leg) => now !== null && !reaching.has(leg.joints[0]));
         const placed: Placement = this.placement(q, fixed, { lift: lift[f], near, turn, soft });
         // where the hold before had put the root, eased out by the next key where anchors are let go or taken on pins
         if (!flies && !takeoff && eased(start, fixed, made)) {

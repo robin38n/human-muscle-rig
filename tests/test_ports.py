@@ -115,10 +115,20 @@ def test_the_cases_use_every_rule():
     firsts = [c["holds"][:2] for c in clips.values() if c.get("holds")]
     assert any(len(h) > 1 and h[1]["time"] == 0 and PIN_KIND in kinds(h[1]) - kinds(h[0]) for h in firsts)
     assert any(kinds(h[0]) == {PIN_KIND} for h in firsts)
-    # a limb that reaches let go, and a flight: a hold that holds nothing
+    # a limb that reaches let go, a reach a key ends before the last, and a flight (a hold that holds nothing) that lands
+    # in another pose than it left
     motion_clips = data["motion"]["clips"]
     assert any(c.get("reach") and any(k.get("letGo") for k in motion_clips[n]["keys"]) for n, c in clips.items())
+    assert any(
+        not r["reach"] and r["time"] < motion_clips[n]["keys"][-1]["time"]
+        for n, c in clips.items()
+        for r in c.get("reach", ())
+    )
     assert any(not h["hold"] for c in clips.values() for h in c.get("holds", ()))
+    assert any(
+        len({k["pose"] for k in motion_clips[n]["keys"]}) > 1 and any(not h["hold"] for h in c.get("holds", ()))
+        for n, c in clips.items()
+    )
     # a ring held swung and leaning, drawn where the hand holds it, and a band drawn between its ends (DESIGN 40)
     on_rings = [t for hold in holds for t in hold.values() if t.get("tilt")]
     assert on_rings and any(p.get("rings") for p in poses.values()) and any(p.get("bands") for p in poses.values())

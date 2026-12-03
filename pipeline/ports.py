@@ -190,7 +190,7 @@ def cases(motion):
             ]
         },
         # the bent right arm, which reaches, let go: it keeps its bend in that frame and eases it out by the next key,
-        # and the root the shift the palm gave it; the last key takes the palm again where it comes down
+        # and the root the shift the palm gave it; the last key takes the palm again, the arm bent onto the floor
         "let_go_reaching": {
             "keys": [
                 {"time": 0.0, "pose": "pike_bent"},
@@ -204,11 +204,12 @@ def cases(motion):
                 {"time": 0.6, "pose": "pike"},
             ]
         },
-        # all let go: the figure flies from the first frame and lands where the squat's hold takes the feet again
+        # all let go: the figure flies from the first frame and lands in the squat, whose hold takes the feet again,
+        # its centre of mass above where it left
         "flight": {
             "keys": [
                 {"time": 0.0, "pose": "squat_stand", "letGo": ["heel", "ball"]},
-                {"time": 0.3, "pose": "squat_stand"},
+                {"time": 0.3, "pose": "squat_bottom"},
             ]
         },
         # legs that reach, until a key's own `reach` ends it
@@ -221,6 +222,15 @@ def cases(motion):
         },
         # arms that reach: palms pinned where they come down on the floor, with their whole turn
         "arms_reach": {"keys": [{"time": 0.0, "pose": "pike"}, {"time": 0.3, "pose": "pike_bent"}]},
+        # the arms bent by their reach until a key ends it: they keep their bend in its frame and let it go by the next
+        "reach_ends": {
+            "keys": [
+                {"time": 0.0, "pose": "pike"},
+                {"time": 0.2, "pose": "pike_bent"},
+                {"time": 0.4, "pose": "pike_bent", "reach": []},
+                {"time": 0.6, "pose": "pike", "reach": []},
+            ]
+        },
         # a hand that reaches a bar: pinned where it comes down along it, free to roll about it
         "bar_reach": {
             "setup": "pullup_bar",

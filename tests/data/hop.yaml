@@ -1,8 +1,8 @@
 # A fixture, not an example (DESIGN 37): a hop on the spot. Down into the squat halfway, up again, and at the top the
 # heels and balls are let go: nothing holds the figure, so it flies until the next key takes the stance's hold again.
 # In the air the centre of mass goes on the throw from where it took off to where it lands in the 0.3 s the keys give
-# it, under gravity alone: 110 mm up and down again. The landing's directions that the floor leaves free are those of
-# the takeoff, so it comes down where it left.
+# it, under gravity alone: 110 mm up and down again. In the directions the floor leaves free the centre of mass comes
+# down where it left, so a hop on the spot lands on it whatever pose it lands in.
 
 clips:
   hop:

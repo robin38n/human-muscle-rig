@@ -619,11 +619,14 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=()):
     the root follows them. Without a timeline every frame is set on the floor by itself, `lift[f]` metres above it. A
     limb that cannot reach raises a ValueError that names the frame.
 
-    keys: the times of the clip's keys (seconds). A limb that still reaches but whose hand or foot a hold lets go of
-    reaches in that frame as in the hold before; after it, it keeps the turn it had there on top of the frame's own,
-    let go by the ease of the keys up to the next key (`_fade`). A hold that holds nothing ({}) lets go of everything:
-    its frame is the last on the ground, placed by the hold before, and the next hold begins as the first of a clip,
-    near where the figure took off; in the frames between, the figure flies (`_flight`).
+    keys: the times of the clip's keys (seconds). A limb whose hand or foot a hold lets go of, or whose reach a key
+    ends, reaches in that frame as in the hold before; after it, it keeps the turn it had there on top of the frame's
+    own, let go by the ease of the keys up to the next key (`_fade`). A hand or foot that a later hold takes again, of
+    a limb that reaches, is bent onto its target in that frame and pinned there. A hold that holds nothing ({}) lets go
+    of everything: its frame is the last on the ground, placed by the hold before, and the next hold begins as the
+    first of a clip, from where the figure took off, its root moved in the directions its targets leave free so that
+    the centre of mass lies where it was at the takeoff (`_landing`); in the frames between, the figure flies
+    (`_flight`).
     """
     if not timeline:
         return rotations, np.array([pose.placement(skeleton, layers, q, h)[1] for q, h in zip(rotations, lift)])
@@ -656,8 +659,21 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=()):
                     bent = legs(skeleton, reach, before, pose.world_matrices(skeleton, placed, root), hold)
                 if bent:  # the limbs reach as in the hold before, so that feet and hands are where the pins take them
                     was_turn, root, placed = pose.settle(skeleton, layers, q, was_turn, root, before, bent, ranges)
+                if first and takeoff is not None:  # the centre of mass lands above where it took off, where it is free
+                    root = root + _landing(skeleton, placed, root, out_q[takeoff[0]], out[takeoff[0]], before, soft)
                 world = pose.world_matrices(skeleton, placed, root)
                 names = _held_by(skeleton, reach, hold)
+                if not first:  # a hand or foot taken again by a limb that reaches comes down on its target
+                    was = dict(before)
+                    taken = {a: t for a, t in hold.items() if a.name in names and a not in was and t is not PIN}
+                    coming = [
+                        leg
+                        for leg in legs(skeleton, reach, before + list(taken.items()), world, hold)
+                        if any(anchor in taken for anchor, _ in leg.held)
+                    ]
+                    if coming:
+                        placed = pose.reach(skeleton, layers, placed, root, coming, ranges)
+                        world = pose.world_matrices(skeleton, placed, root)
                 feet = {a for a, t in hold.items() if a.name in names and (t is PIN or t.kind != "point")}
                 made |= {
                     anchor
@@ -674,7 +690,7 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=()):
                 soft = {anchor.name for leg in bent for anchor, _ in leg.held}
                 reached.update({leg.joints[0]: leg for leg in bent})
             reaching = {leg.joints[0] for leg in bent}
-            gone = [leg for j, leg in reached.items() if now and j in now and j not in reaching]
+            gone = [leg for j, leg in reached.items() if now is not None and j not in reaching]
             before = near, turn
             turn, out[f] = pose.placement(skeleton, layers, q, held=fixed, near=near, turn=turn, soft=soft)
             # where the hold before had put the root, eased out where anchors are let go or taken on pins
@@ -763,6 +779,18 @@ def _fade(skeleton, q, f, fading):
             for k, helper in enumerate(skeleton.eases.get(j, ()), start=1):
                 q[f, helper] = pose.slerp(pose.IDENTITY, q[f, j], k / (len(skeleton.eases[j]) + 1))
     fading[:] = [e for e in fading if f / pose.FPS < e[2]]
+
+
+def _landing(skeleton, q, root, took, there, held, soft):
+    """The shift of the root translation `root` of a placed landing frame (rotations `q`) that puts its centre of mass
+    where it was in the takeoff frame (rotations `took`, root translation `there`), in the directions the landing's
+    targets `held` leave free: a body that nothing pushes sideways in the air comes down above where it left, whatever
+    the landing pose."""
+    from .balance import Mass  # it imports this module
+
+    mass = Mass(skeleton)
+    off = mass.centre(pose.world_matrices(skeleton, took, there)) - mass.centre(pose.world_matrices(skeleton, q, root))
+    return (np.eye(3) - _fixed_by(held, soft)) @ off
 
 
 def _flight(skeleton, q, root, rotations, takeoff, landing, turn):
