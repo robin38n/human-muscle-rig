@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Changed: the shoulder reaches 130° behind the body (2026-12-03)
+- `upper_arm.flexion` reaches -130 (before -90): a German hang, the arms vertical behind a trunk turned 50° from level, looks right and passes every check on both models; a turn into -140 comes within the see-through's noise of its limit, and -150 shows holes at the back of the shoulder (`docs/DESIGN.md` §38). `easy` stays -40. Of the release only `human-muscle-rig.json` (the joint's `limits`), the reference data for ports `human-muscle-rig.ports.json` (its pose `shoulder_back` holds the arm at the new end, where the rhythm turns the blade back up) and, with them, `human-muscle-rig.SHA256SUMS` differ.
+- `tests/data/shoulder_behind.yaml` is a fixture: the German hang at the end of the range, a turn into it from the back lever's line with the arms reaching the bar, and a muscle-up's transition with the elbows at the shoulders' height in a wide closed grip; it passes every check of `pipeline motion`.
+- The elbows above a bar need no more range of the shoulder: in the false grip and on the heel of the palm the wrist's `deviation` ends first. The arms over the head and behind with a wide grip stay a known limit (`docs/INTEGRATION.md`, Known limits of a pose).
+
 ### Added: a band (2026-12-03)
 - A prop of kind `band`: one round strand from a point on a box, a cylinder or the floor (`at`) to a point anchor of the body (`anchor`), `length` long at rest, stretched at most to `longest`, `radius` thick; the example setup `pullup_bar_band` and pose `band_hang` have one from the bar to the right instep (`docs/DESIGN.md` §40).
 - It holds nothing: the figure is placed and judged as without it. A setup file holds an empty node for it; `docs/INTEGRATION.md` (Equipment, A band) gives how to draw it each frame, in Swift too. An app that does not know bands shows the figure the same, without the band; the metadata's props have a kind of their own to leave out.

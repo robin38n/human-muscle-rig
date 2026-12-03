@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import yaml
 
 from pipeline import bake, pose, record, verify
 from pipeline.checks import body, surface
@@ -51,6 +52,16 @@ def test_worse_counts_what_got_worse_beyond_the_noise_and_what_is_on_one_side():
     ]
     lines = record.worse({**was, "pose c": {}, "pose a": {"full": {"flipped": 0.01}, "lite": {}}}, was)
     assert lines == ["pose a, full: balance not measured in this run", "pose c: not recorded"]
+
+
+@pickled
+def test_the_shoulder_behind_the_body_passes_at_the_end_of_its_range_and_with_the_elbows_above_a_bar(tmp_path):
+    path = ROOT / "tests" / "data" / "shoulder_behind.yaml"  # a fixture, not an example (DESIGN 38)
+    results = bake.run(path, tmp_path, log=lambda *_: None)
+    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
+    spec = yaml.safe_load(path.read_text())["poses"]["hang_behind"]
+    end = yaml.safe_load((ROOT / "rig" / "limits.yaml").read_text())["limits"]["upper_arm"]["flexion"]["limit"][0]
+    assert spec["upper_arm"]["flexion"] == end  # the hang stays at the end of the range
 
 
 @pickled
