@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Changed: the see-through rays take 46 % less work, and the checks measure each frame once (2026-12-03)
+- The see-through check's rays from outside need 12.2 core-seconds per 64 frames in place of 22.7, and the deformation, crossings, limbs and the record of the examples' values share what they measure in a frame instead of measuring it again. `pipeline motion` on a file of 8 clips and 25 poses (2568 frames) takes 1076 core-seconds in place of 1867 (the rays 640 of them, before 1410); the record takes 42 s in place of 69 and the test suite 822 s of CPU in place of 1104. Every check, number and written file is as before; the lighter model is rebuilt once on the first run (`docs/DESIGN.md` §4.5, §15).
+
 ### Changed: the stance judges the knees of feet that bear weight (2026-12-02)
 - The knee over its foot (at most 100 mm inside the line through heel and ball, 50 mm outside it) is judged where feet held flat bear weight, and no longer where the other places held on the floor carry the body without them: its centre of mass at least 10 mm inside their support (`docs/DESIGN.md` §17). Seated on the floor leaning back on the hands with both knees let fall to one side, the knees lie 131 mm inside one foot and 105 mm outside the other and failed; now they pass (`tests/data/seated_knees_aside.yaml`). Standing, squatting, lunging, stepping, kneeling on one knee, the glute bridge and figures held by a prop are judged as before, and heel, ball and roll of every foot held flat.
 - The stance's detail counts the feet held flat that bear no weight.
