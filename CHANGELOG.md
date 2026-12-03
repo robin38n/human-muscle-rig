@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Changed: the wrist bends back to 115° (2026-12-03)
+- `hand.flexion` reaches -115 (before -100): a lean on flat palms with the shoulders 20 cm ahead of the wrists bends them about 110° back, where at -100 the heels of the palms pressed 29 mm into the floor; bent back to -125 the wrist looks right on both models, and a real one stops at about -115 (`docs/DESIGN.md` §39). `easy` stays -60. Of the release only `human-muscle-rig.json` (the joint's `limits`) and, with it, `human-muscle-rig.SHA256SUMS` differ.
+- `tests/data/wrist_back.yaml` is a fixture: the lean with the wrists at -115, the feet on a box; it passes every check of `pipeline motion`.
+- Three ranges motion files asked for need no change: a back leg held by the knee lies flat at hip extension -54 under a pelvis tipped forward (more extension sinks the thigh into the floor), a back leg of a 90/90 lifts off the floor turned 60 in, and the elbows come to the shoulders' height above a bar in the false grip or on the heel of the palm with the palms 56 cm apart and `deviation` within 40.
+
 ### Changed: the shoulder reaches 130° behind the body (2026-12-03)
 - `upper_arm.flexion` reaches -130 (before -90): a German hang, the arms vertical behind a trunk turned 50° from level, looks right and passes every check on both models; a turn into -140 comes within the see-through's noise of its limit, and -150 shows holes at the back of the shoulder (`docs/DESIGN.md` §38). `easy` stays -40. Of the release only `human-muscle-rig.json` (the joint's `limits`), the reference data for ports `human-muscle-rig.ports.json` (its pose `shoulder_back` holds the arm at the new end, where the rhythm turns the blade back up) and, with them, `human-muscle-rig.SHA256SUMS` differ.
 - `tests/data/shoulder_behind.yaml` is a fixture: the German hang at the end of the range, a turn into it from the back lever's line with the arms reaching the bar, and a muscle-up's transition with the elbows at the shoulders' height in a wide closed grip; it passes every check of `pipeline motion`.

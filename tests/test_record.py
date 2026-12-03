@@ -65,6 +65,16 @@ def test_the_shoulder_behind_the_body_passes_at_the_end_of_its_range_and_with_th
 
 
 @pickled
+def test_the_wrist_bent_back_to_the_end_of_its_range_passes_in_a_lean_on_flat_palms(tmp_path):
+    path = ROOT / "tests" / "data" / "wrist_back.yaml"  # a fixture, not an example (DESIGN 39)
+    results = bake.run(path, tmp_path, log=lambda *_: None)
+    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
+    spec = yaml.safe_load(path.read_text())["poses"]["lean_on_box"]
+    end = yaml.safe_load((ROOT / "rig" / "limits.yaml").read_text())["limits"]["hand"]["flexion"]["limit"][0]
+    assert spec["hand"]["flexion"] == end  # the lean stays at the end of the range
+
+
+@pickled
 def test_poses_and_clips_that_look_right_pass_and_a_pose_that_looks_wrong_fails(tmp_path):
     results = bake.run(ROOT / "tests" / "data" / "limits_look_right.yaml", tmp_path / "right", log=lambda *_: None)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]

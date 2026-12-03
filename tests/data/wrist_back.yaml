@@ -1,0 +1,19 @@
+# The wrist bent back to the end of its range (docs/DESIGN.md §39): `pipeline motion` bakes and checks this file as a file of
+# one's own, and every check passes on both models (tests/test_record.py does it). A fixture, not an example; the case is
+# described by its numbers. A lean on flat palms with the body level and the shoulders far ahead of the hands bends the
+# wrists back past the 100 of the range before; there the heels of the palms pressed into the floor.
+
+setups:
+  box_40:                           # a box 40 cm high under the balls of the feet
+    props:
+      - {id: box, kind: box, size: [0.6, 0.4, 0.5], at: [0.0, 0.2, -0.1]}
+
+poses:
+  lean_on_box:                      # the body level on the palms and on the balls of the feet on the box, the wrists at -115
+    base: plank
+    setup: box_40
+    hold: {flat_palm: floor, ball: {prop: box, face: top}}
+    root: {flexion: 86}
+    upper_arm: {flexion: 65, abduction: 5.4, rotation: -32.3}
+    toes: {extension: 80}
+    hand: {flexion: -115}
