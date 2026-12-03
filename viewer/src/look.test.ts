@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ABOUT, type DebugState } from "./debug";
 import { STAGE, THEMES } from "./engine/backdrop";
+import { INK, PAPER } from "./engine/mass";
 import { ROLE_COLORS, ROLE_LIGHT } from "./engine/roles";
 import { REFERENCE, remember, resolveTheme, startScene, startTheme, stateLook } from "./look";
 
@@ -17,29 +18,30 @@ function storage(entries: Record<string, string> = {}) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("remembered look", () => {
-  it("starts a first visit with the system's theme, a grid floor and a plain background", () => {
+  it("starts a first visit with the system's theme, a grid floor, a plain background and no centre of mass", () => {
     storage();
     expect(startTheme()).toBe("system");
-    expect(startScene()).toEqual({ floor: "grid", background: "plain" });
+    expect(startScene()).toEqual({ floor: "grid", background: "plain", centre: "off" });
   });
 
   it("returns what was chosen last time", () => {
     const map = storage();
     remember({ theme: "dark" });
-    remember({ floor: "off", background: "horizon" });
+    remember({ floor: "off", background: "horizon", centre: "on" });
     expect(Object.fromEntries(map)).toEqual({
       "hmr.theme": "dark",
       "hmr.floor": "off",
       "hmr.background": "horizon",
+      "hmr.centre": "on",
     });
     expect(startTheme()).toBe("dark");
-    expect(startScene()).toEqual({ floor: "off", background: "horizon" });
+    expect(startScene()).toEqual({ floor: "off", background: "horizon", centre: "on" });
   });
 
   it("ignores saved values it does not know", () => {
-    storage({ "hmr.theme": "sepia", "hmr.floor": "marble", "hmr.background": "horizon" });
+    storage({ "hmr.theme": "sepia", "hmr.floor": "marble", "hmr.background": "horizon", "hmr.centre": "maybe" });
     expect(startTheme()).toBe("system");
-    expect(startScene()).toEqual({ floor: "grid", background: "horizon" });
+    expect(startScene()).toEqual({ floor: "grid", background: "horizon", centre: "off" });
   });
 
   it("works without storage", () => {
@@ -65,20 +67,31 @@ describe("look of a debug state", () => {
   it("is what the state names, and the reference picture for one copied before theme and scene existed", () => {
     const old: Partial<DebugState> = { about: ABOUT, mode: "normal" };
     expect(stateLook(old)).toEqual(REFERENCE);
-    expect(REFERENCE).toEqual({ theme: "light", floor: "off", background: "plain" });
-    expect(stateLook({ ...old, theme: "dark", scene: { floor: "grid", background: "horizon" } })).toEqual({
+    expect(REFERENCE).toEqual({ theme: "light", floor: "off", background: "plain", centre: "off" });
+    const scene = { floor: "grid", background: "horizon", centre: "on" } as const;
+    expect(stateLook({ ...old, theme: "dark", scene })).toEqual({ theme: "dark", ...scene });
+    // a state copied before the centre of mass was recorded has none marked
+    const { centre, ...before } = scene;
+    expect(stateLook({ ...old, theme: "dark", scene: before as DebugState["scene"] })).toEqual({
       theme: "dark",
-      floor: "grid",
-      background: "horizon",
+      ...before,
+      centre: "off",
     });
     // values of a later version it does not know
-    expect(stateLook({ ...old, theme: "sepia", scene: { floor: "marble" } } as never)).toEqual(REFERENCE);
+    expect(stateLook({ ...old, theme: "sepia", scene: { floor: "marble", centre: "maybe" } } as never)).toEqual(
+      REFERENCE,
+    );
   });
 
   it("leaves alone what a few parts of a state do not name", () => {
     expect(stateLook({ mode: "xray" })).toEqual({});
     expect(stateLook({ theme: "dark" })).toEqual({ theme: "dark" });
-    expect(stateLook({ scene: { floor: "off", background: "horizon" } })).toEqual({
+    expect(stateLook({ scene: { floor: "off", background: "horizon", centre: "on" } })).toEqual({
+      floor: "off",
+      background: "horizon",
+      centre: "on",
+    });
+    expect(stateLook({ scene: { floor: "off", background: "horizon" } as DebugState["scene"] })).toEqual({
       floor: "off",
       background: "horizon",
     });
@@ -181,5 +194,17 @@ describe.each(THEMES)("%s theme", (theme) => {
 
   it("paints the stage in the colour the page has around it", () => {
     expect(parseInt(color.stage.slice(1), 16)).toBe(STAGE[theme]);
+  });
+
+  // the centre of mass's guide (engine/mass.ts): ink with a halo of paper, which show on the stage and on each other
+  it("draws the centre of mass in the ink of the theme, haloed in paper", () => {
+    const hex = (name: string) => rgb(color[name]).reduce((n, c) => n * 256 + c, 0); // also of "#fff"
+    expect(INK[theme]).toBe(hex("ink"));
+    expect(PAPER[theme]).toBe(hex(theme === "light" ? "surface" : "stage"));
+    expect(contrast(rgb(color.ink), rgb(color.stage)), "ink on the stage").toBeGreaterThanOrEqual(7);
+    expect(
+      contrast(rgb(color.ink), rgb(color[theme === "light" ? "surface" : "stage"])),
+      "ink on paper",
+    ).toBeGreaterThanOrEqual(7);
   });
 });

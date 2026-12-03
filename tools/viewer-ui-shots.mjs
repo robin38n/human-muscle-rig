@@ -39,7 +39,7 @@ async function choose(page, kind, i) {
 }
 const model = (page, i) => choose(page, "models", i);
 
-// The second option of a line of the scene flyout (0 the floor, 1 the background), or the first.
+// The second option of a line of the scene flyout (0 the floor, 1 the background, 2 the centre of mass), or the first.
 const sceneOption = (page, line, second) =>
   page
     .locator(".rail .scene .setting")
@@ -166,8 +166,16 @@ const SCENES = [
     },
   ],
   [
+    "scene-centre", // the centre of mass marked, with its plumb line
+    async (page) => {
+      await sceneOption(page, 2, true).click();
+      await away(page);
+    },
+  ],
+  [
     "theme-menu",
     async (page) => {
+      await sceneOption(page, 2, false).click(); // not marked in the shots that follow
       await page.keyboard.press("Escape");
       await page.locator(".menu.theme > button").click();
     },

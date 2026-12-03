@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { BACKDROP_LAYER, type Look, createBackdrop } from "./backdrop";
+import { GUIDE_LAYER } from "./mass";
 import type { Vec3, ViewSpec } from "./meta";
 import { FARTHEST, NEAREST } from "./navigate";
 import { type Pane, paneAt as paneIn, panesOf } from "./panes";
@@ -247,7 +248,8 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
 
   function render(each?: (pane: number) => void) {
     scene.updateMatrixWorld(true);
-    state.camera.layers.enable(BACKDROP_LAYER); // floor and sky show in this pass only
+    state.camera.layers.enable(BACKDROP_LAYER); // floor and sky show in this pass only, the centre of mass's guide too
+    state.camera.layers.enable(GUIDE_LAYER);
     if (splitOn) {
       const height = canvas.clientHeight;
       renderer.setScissorTest(true);
@@ -263,6 +265,7 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
       renderer.render(scene, state.camera);
     }
     state.camera.layers.disable(BACKDROP_LAYER);
+    state.camera.layers.disable(GUIDE_LAYER);
     state.dirty = false;
   }
 

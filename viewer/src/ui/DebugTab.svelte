@@ -2,7 +2,7 @@
   import X from "@lucide/svelte/icons/x";
   import { formatState, summarize } from "../debug";
   import { clipName, layerName, poseName, t } from "../i18n";
-  import { BACKGROUND_TEXT, FLOOR_TEXT, THEME_TEXT } from "../look";
+  import { BACKGROUND_TEXT, CENTRE_TEXT, FLOOR_TEXT, THEME_TEXT } from "../look";
   import { chipLabels, groupViews, shownOn } from "../selection";
   import type { Viewer } from "../state.svelte";
   import CopyButton from "./CopyButton.svelte";
@@ -70,7 +70,8 @@
         {t(lang, THEME_TEXT[snapshot.theme])}
         <small>
           {t(lang, "floor")}: {t(lang, FLOOR_TEXT[snapshot.scene.floor])}, {t(lang, "background")}:
-          {t(lang, BACKGROUND_TEXT[snapshot.scene.background])}
+          {t(lang, BACKGROUND_TEXT[snapshot.scene.background])}, {t(lang, "centre")}:
+          {t(lang, CENTRE_TEXT[snapshot.scene.centre])}
         </small>
       </dd>
     {/if}

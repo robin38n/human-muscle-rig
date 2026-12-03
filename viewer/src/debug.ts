@@ -41,7 +41,7 @@ export interface DebugState {
   mode: Mode;
   opacity: number;
   theme?: Theme; // as shown, with "system" resolved
-  scene?: SceneOptions; // states copied before theme and scene were recorded lack both
+  scene?: SceneOptions; // states copied before theme and scene were recorded lack both, before the centre of mass lack that
   layers: Record<string, boolean>;
   highlight: string[]; // structure ids
   stretched?: boolean; // the stretched structures shown; states copied before it was recorded lack it

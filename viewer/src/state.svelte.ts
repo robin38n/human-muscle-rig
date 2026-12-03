@@ -32,7 +32,9 @@ import type {
 } from "./engine/meta";
 import * as model from "./engine/model";
 import type { Opened } from "./engine/motionfile";
+import type { Theme } from "./engine/backdrop";
 import { bandsOf, placeBands } from "./engine/bands";
+import { type Guide, type Segment, centreOfMass, createGuide, guideTop, segmentsOf } from "./engine/mass";
 import { placeRings, ringGrip, ringsOf } from "./engine/rings";
 import {
   type CameraAction,
@@ -222,6 +224,8 @@ export class Viewer {
   #files: Partial<Record<Variant, string>>;
   #figures: Partial<Record<Variant, model.Model>>;
   #figure: model.Model;
+  #segments: Segment[]; // the metadata's `masses`, for the centre of mass
+  #guides = new Map<Variant, Guide>(); // the mark and plumb line on each figure, while the option is on
   #setups: Map<string, THREE.Group>;
   #view: View;
   #palette: THREE.DataTexture;
@@ -349,6 +353,7 @@ export class Viewer {
     this.#veilPalette = parts.veilPalette;
     this.#pickers = parts.pickers;
     this.rig = new Rig(this.meta);
+    this.#segments = segmentsOf(this.meta, this.rig);
     this.stretch = new Stretch(this.meta, this.rig);
     this.placer = new Holds(this.meta, this.rig, parts.surface ?? ((anchor) => this.#skin(anchor)));
     this.handles = handles(this.rig);
@@ -502,7 +507,7 @@ export class Viewer {
     this.#applyLook();
   }
 
-  /** Floor and background of the stage; remembered. */
+  /** Floor, background and centre of mass of the stage; remembered. */
   setScene(options: Partial<look.SceneOptions>) {
     Object.assign(this.scene, options);
     look.remember(options);
@@ -684,6 +689,7 @@ export class Viewer {
 
   render() {
     this.#placeEquipment();
+    this.#placeGuides();
     // in the comparison each pane draws its own figure, from the one camera
     this.#view.render(this.compare ? (pane) => this.#only(PANES[pane]) : undefined);
     if (this.compare) this.#only(null);
@@ -1670,7 +1676,37 @@ export class Viewer {
   #applyLook() {
     const theme = look.resolveTheme(this.theme);
     document.documentElement.dataset.theme = theme;
-    this.#view.setLook({ theme, ...this.scene });
+    const { centre, ...scene } = this.scene;
+    this.#view.setLook({ theme, ...scene });
+    this.#applyCentre(centre === "on" && this.#segments.length > 0, theme);
+  }
+
+  // The guide of the centre of mass (engine/mass.ts) is on each figure while the option is on, and in the scene only
+  // then.
+  #applyCentre(on: boolean, theme: Theme) {
+    for (const [variant, figure] of Object.entries(this.#figures) as [Variant, model.Model][]) {
+      const guide = this.#guides.get(variant);
+      if (on && !guide) {
+        const made = createGuide();
+        figure.scene.add(made.group);
+        this.#guides.set(variant, made);
+      } else if (!on && guide) {
+        figure.scene.remove(guide.group);
+        guide.dispose();
+        this.#guides.delete(variant);
+      }
+      this.#guides.get(variant)?.setTheme(theme);
+    }
+  }
+
+  // The guide at the centre of mass of what is shown: the poses of the figures are one, so it is found once.
+  #placeGuides() {
+    if (!this.#guides.size) return;
+    const { rotations, rootTranslation } = model.currentPose(this.#figure);
+    const world = this.rig.world(fromRotations(this.rig, rotations), rootTranslation);
+    const centre = centreOfMass(this.#segments, world);
+    const top = guideTop(world);
+    for (const guide of this.#guides.values()) guide.place(centre, top);
   }
 
   // The stretched structures of what is shown; repaints only when they change by more than a colour step.
