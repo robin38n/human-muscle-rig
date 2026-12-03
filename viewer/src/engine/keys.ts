@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { type Holds, placesOf, turned } from "./holds";
 import type { Hold, HoldSpec, HoldTarget, KeySpec, Meta, MotionFile, PropSpec, TargetSpec, Vec3 } from "./meta";
 import type { Rig } from "./rig";
+import { ringGrip } from "./rings";
 
 export const FPS = 30; // frames per second of a baked clip
 
@@ -122,6 +123,14 @@ function targetOf(written: TargetSpec, props: PropSpec[]): HoldTarget {
   if (prop === "floor") return { kind: "plane", prop, point: [0, 0, 0], normal: [0, 1, 0] };
   const p = props.find((candidate) => candidate.id === prop);
   if (!p) throw new Error(`no prop ${prop}`);
+  if (p.kind === "band") throw new Error(`${prop} is a band: it holds nothing, and its end is its own \`anchor\``);
+  if (p.kind === "ring") {
+    if (at !== undefined || face !== undefined)
+      throw new Error(`${prop} is a ring: a hold on it takes \`swing\` and \`tilt\``);
+    return { kind: "point", prop, point: ringGrip(p, written.swing, written.tilt), tilt: written.tilt ?? 0 };
+  }
+  if (written.swing !== undefined || written.tilt !== undefined)
+    throw new Error(`${prop} is a ${p.kind}: \`swing\` and \`tilt\` belong to a ring`);
   const unit = (i: number, sign = 1) => [0, 1, 2].map((k) => (k === i ? sign : 0)) as Vec3;
   const along = (d: Vec3, s: number) => p.at.map((v, k) => v + s * d[k]) as Vec3;
   if (p.kind === "cylinder") {
@@ -151,6 +160,13 @@ export function holdOf(spec: HoldSpec, props: PropSpec[], anchors: Meta["anchors
       if (!(on in anchors)) throw new Error(`no anchor ${written.anchor} to hold ${anchor} on`);
       out[anchor] = { kind: "body", anchor: on };
     }
+  }
+  const onRings = Object.entries(out).filter(([, t]) => t.kind === "point" && t.tilt !== undefined);
+  for (const [anchor, target] of onRings) {
+    if (!anchors[anchor]?.along)
+      throw new Error(`${anchor}: a ring is held by a hand, by palm, false_grip or palm_heel`);
+    const twice = onRings.filter(([, t]) => (t as { prop: string }).prop === (target as { prop: string }).prop);
+    if (twice.length > 1) throw new Error(`a ring holds one hand, not ${twice.map(([a]) => a).join(" and ")}`);
   }
   return out;
 }
@@ -317,6 +333,14 @@ export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
   }
   if (timeline.length && !holding(timeline.at(-1)!.hold)) {
     throw new Error(`${label}: flies to its end; a later key has to take a hold`);
+  }
+  const onRings = (hold: Hold) =>
+    Object.fromEntries(Object.entries(hold).filter(([, t]) => t.kind === "point" && t.tilt !== undefined));
+  const changed = timeline.find((h) => !same(onRings(h.hold), onRings(timeline[0].hold)));
+  if (changed) {
+    throw new Error(
+      `${label} at ${changed.time} s: a ring is held from the first key to the last, by one hand at one place; letting it go, taking it or moving it would make it swing`,
+    );
   }
   if (timeline.length) {
     if (timeline[0].time !== 0) throw new Error(`${label}: a clip with holds needs one from its first key on`);

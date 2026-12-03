@@ -65,7 +65,11 @@ struct Metadata: Decodable {
         let setup: String?
         let hold: [String: HoldTarget]?
     }
-    struct Anchor: Decodable { let joint: String? }
+    struct Anchor: Decodable {
+        let joint: String?
+        let offset: [Float]?
+        let along, back: [Float]?  // a hand's place on a bar or a ring (Rings.swift)
+    }
     /// Equipment: the props as a USDZ (path relative to the metadata) and as the pipeline describes them.
     struct Setup: Decodable {
         struct Files: Decodable { let usdz: String }
@@ -75,6 +79,9 @@ struct Metadata: Decodable {
             let size: [Float]?  // a box
             let axis: String?  // a cylinder
             let radius, length: Float?
+            let strap, tube: Float?  // a ring, hanging from `at`
+            let anchor: String?  // a band, from `at` to this anchor's point
+            let longest: Float?
 
             /// Half the extent along x, y and z.
             var half: SIMD3<Float> {
@@ -82,6 +89,14 @@ struct Metadata: Decodable {
                 var h = SIMD3<Float>(repeating: radius ?? 0)
                 h[["x": 0, "y": 1, "z": 2][axis ?? "x"] ?? 0] = (length ?? 0) / 2
                 return h
+            }
+            /// The corners of the box round it; a ring's as it hangs, its strap `Ring.strapWidth` wide; a band's at `at`.
+            var bounds: (low: SIMD3<Float>, high: SIMD3<Float>) {
+                let at = SIMD3<Float>(self.at)
+                if kind == "band" { return (at, at) }
+                guard kind == "ring", let strap, let radius, let tube else { return (at - half, at + half) }
+                let x = max(tube, Ring.strapThickness / 2), z = max(radius + tube, Ring.strapWidth / 2)
+                return (at + [-x, -(strap + 2 * radius + tube), -z], at + [x, 0, z])
             }
         }
         let files: Files

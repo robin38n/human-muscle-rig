@@ -22,6 +22,8 @@ EXAMPLES = (
     "squat_stand",  # legs that reach
     "squat_bottom",
     "pike",  # arms that reach
+    "ring_support",  # hands on rings, swung and leaning: where the rings and their straps are drawn
+    "band_hang",  # a band from the bar to an instep: where it is drawn
 )
 PINS = {"flat_palm": {"pin": True}, "ball": {"pin": True}}
 FLOOR_STEP = 3  # the floor rule takes every third vertex of each layer (pose.floor_offset)
@@ -237,6 +239,30 @@ def _motion(skeleton, data):
     return motion
 
 
+def _rings(skeleton, motion, setup, hold, q, root):
+    """{"rings": {ring id: {"ring": {translation, rotation}, "strap": {rotation, stretch}}}, "bands": {band id: {from,
+    to, radius}}} of the rings and bands of a pose's setup as drawn (DESIGN §40): the nodes `ring` and `strap` under
+    each ring's node, which stands at the ring's `at`; a band's ends and radius."""
+    rings = motion.setups.get(setup, {})
+    world = pose.world_matrices(skeleton, q, root)
+    bands = {
+        name: {"from": _round(band.start), "to": _round(band.end), "radius": _tidy(band.radius)}
+        for name, band in anchors.bands(rings, motion.anchors, world).items()
+    }
+    if not any(prop.kind == "ring" for prop in rings.values()):
+        return {"bands": bands} if bands else {}
+    hold = {name: entry for name, entry in (hold or {}).items() if entry["kind"] not in (anchors.PIN, anchors.BODY)}
+    held = [(a, t, hold[a.name]["prop"]) for a, t in anchors.held(hold, motion.anchors).items()]
+    out = {}
+    for name, drawn in anchors.rings(rings, held, pose.world_matrices(skeleton, q, root)).items():
+        (_, at, turn, _), (_, _, strap, stretch) = drawn.parts()
+        out[name] = {
+            "ring": {"translation": _round(at), "rotation": _round(pose.mat_quat(turn))},
+            "strap": {"rotation": _round(pose.mat_quat(strap)), "stretch": _tidy(stretch)},
+        }
+    return {"rings": out, **({"bands": bands} if bands else {})}
+
+
 def _resting(motion, holds):
     """Anchors of these holds (the metadata's form) that rest on a plane with their surface."""
     return {
@@ -273,6 +299,7 @@ def reference(m, data):
             "rootTranslation": _round(root),
             **({"setup": setup} if setup else {}),
             **({"hold": hold} if hold else {}),
+            **_rings(sk, motion, setup, hold, placed, root),
         }
     for name in motion.clips:
         times, q, lift = motion.sample(name)

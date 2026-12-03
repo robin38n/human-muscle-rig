@@ -96,13 +96,18 @@ struct LiteShots: Decodable { let lite: [Shots.Shot]? }
                             detail: missingHighlight.isEmpty ? "all highlighted shots contain highlight-coloured pixels"
                                 : "no highlight visible in: \(missingHighlight.joined(separator: ", "))"))
 
-        // equipment: a shot with a setup covers more of the picture with it than without
+        // equipment: a shot with a setup covers more of the picture with it than without, by half a percent: thin rings
+        // on long straps add 0.87 % in ring_hang_q, one ring of the pair half that, no props nothing (DESIGN §40)
         var bare: [String] = []
         for shot in shots.shots where shot.setup != nil {
             let px = try render(shot, scene: scene, originals: originals, layers: layers, mapping: mapping, meta: meta,
                                 shots: shots, doubleSided: doubleSided, equipment: false)
             let with = shotInfos.first { $0.name == shot.name }?.coverage ?? 0
-            if with < Checker.coverage(px) + 0.01 { bare.append(shot.name) }
+            let without = Checker.coverage(px)
+            if with < without + 0.005 {
+                bare.append("\(shot.name) (\(String(format: "%.2f", with * 100))% of the picture with it, "
+                            + "\(String(format: "%.2f", without * 100))% without)")
+            }
         }
         let equipped = shots.shots.filter { $0.setup != nil }.count
         checks.append(.init(name: "11 shots with a setup show its props", ok: bare.isEmpty && equipped > 0,
@@ -137,6 +142,7 @@ struct LiteShots: Decodable { let lite: [Shots.Shot]? }
         scene.placeCamera(shot)
         if let name = shot.pose {
             try scene.pose(named: name)
+            scene.placeEquipment(setup: shot.setup, hold: meta.poses[name]?.hold)  // rings and bands (Rings.swift)
         } else {
             try scene.pose(clip: shot.clip.flatMap { meta.clip(named: $0) }, time: shot.time)
         }

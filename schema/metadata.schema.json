@@ -178,15 +178,16 @@
       }
     },
     "anchors": {
-      "description": "Places on the body that a hold names. With `joint` it is a point: `offset` metres from that joint in the rest pose, moving with it. `region` lists joints: the surface bound mostly to them is what lies against the prop, or, without a point, what rests on a plane with its furthest part. `within` (metres): on a plane, the vertices of the region that lie this close to the point in the rest pose rest on it with their furthest one, instead of the point; on a point, a line or as a pin the point is held. `facing`: the unit direction, in the rest pose, in which the skin at the point faces out of the body: the side that rests on the floor or on another place of the body.",
+      "description": "Places on the body that a hold names. With `joint` it is a point: `offset` metres from that joint in the rest pose, moving with it. `region` lists joints: the surface bound mostly to them is what lies against the prop, or, without a point, what rests on a plane with its furthest part. `within` (metres): on a plane, the vertices of the region that lie this close to the point in the rest pose rest on it with their furthest one, instead of the point; on a point, a line or as a pin the point is held. `facing`: the unit direction, in the rest pose, in which the skin at the point faces out of the body: the side that rests on the floor or on another place of the body. `along` and `back`, on the places a hand holds a bar or a ring by: the line of the hand the bar or the ring's tube lies along, and the direction out of the back of the hand, unit vectors in the rest pose that turn with the joint (docs/INTEGRATION.md, \"Equipment\").",
       "type": "object",
       "propertyNames": {"$ref": "#/$defs/id"},
       "additionalProperties": {
-        "type": "object", "additionalProperties": false, "required": ["region"], "dependentRequired": {"joint": ["offset"], "offset": ["joint"], "within": ["joint"], "facing": ["joint"]},
+        "type": "object", "additionalProperties": false, "required": ["region"], "dependentRequired": {"joint": ["offset"], "offset": ["joint"], "within": ["joint"], "facing": ["joint"], "along": ["joint", "back"], "back": ["along"]},
         "properties": {"joint": {"type": "string"}, "offset": {"$ref": "#/$defs/vec3"},
                        "region": {"type": "array", "items": {"type": "string"}},
                        "within": {"type": "number", "exclusiveMinimum": 0},
-                       "facing": {"$ref": "#/$defs/vec3"}}
+                       "facing": {"$ref": "#/$defs/vec3"},
+                       "along": {"$ref": "#/$defs/vec3"}, "back": {"$ref": "#/$defs/vec3"}}
       }
     },
     "masses": {
@@ -218,7 +219,7 @@
     "intensities": {"type": "object", "minProperties": 1, "propertyNames": {"$ref": "#/$defs/id"},
                     "additionalProperties": {"type": "number", "minimum": 0, "maximum": 1}},
     "prop": {
-      "description": "A box (`size` along x, y, z) or a cylinder (along the model axis `axis`), centred at `at`.",
+      "description": "A box (`size` along x, y, z) or a cylinder (along the model axis `axis`), centred at `at`, a ring that hangs on a strap of `strap` metres from `at`, `radius` to the middle of its tube, which has the radius `tube` (docs/INTEGRATION.md, \"Equipment\": a ring moves with the hand that holds it), or a band: a round strand from `at` to the point of `anchor`, `length` long at rest and at most `longest`, of `radius` at rest, drawn only when taut. An app that does not know a kind can leave the prop out: the figure is placed without it.",
       "oneOf": [
         {"type": "object", "additionalProperties": false, "required": ["id", "kind", "at", "size"],
          "properties": {"id": {"$ref": "#/$defs/id"}, "kind": {"const": "box"}, "at": {"$ref": "#/$defs/vec3"},
@@ -226,11 +227,19 @@
         {"type": "object", "additionalProperties": false, "required": ["id", "kind", "at", "axis", "radius", "length"],
          "properties": {"id": {"$ref": "#/$defs/id"}, "kind": {"const": "cylinder"}, "at": {"$ref": "#/$defs/vec3"},
                         "axis": {"enum": ["x", "y", "z"]}, "radius": {"type": "number", "exclusiveMinimum": 0},
-                        "length": {"type": "number", "exclusiveMinimum": 0}}}
+                        "length": {"type": "number", "exclusiveMinimum": 0}}},
+        {"type": "object", "additionalProperties": false, "required": ["id", "kind", "at", "strap", "radius", "tube"],
+         "properties": {"id": {"$ref": "#/$defs/id"}, "kind": {"const": "ring"}, "at": {"$ref": "#/$defs/vec3"},
+                        "strap": {"type": "number", "exclusiveMinimum": 0}, "radius": {"type": "number", "exclusiveMinimum": 0},
+                        "tube": {"type": "number", "exclusiveMinimum": 0}}},
+        {"type": "object", "additionalProperties": false, "required": ["id", "kind", "at", "anchor", "length", "longest", "radius"],
+         "properties": {"id": {"$ref": "#/$defs/id"}, "kind": {"const": "band"}, "at": {"$ref": "#/$defs/vec3"},
+                        "anchor": {"$ref": "#/$defs/id"}, "length": {"type": "number", "exclusiveMinimum": 0},
+                        "longest": {"type": "number", "exclusiveMinimum": 0}, "radius": {"type": "number", "exclusiveMinimum": 0}}}
       ]
     },
     "hold": {
-      "description": "By anchor (a key of `anchors`): where it is held. `point`: at that point. `line`: on the line through `point` along `axis`, free to slide along it. `plane`: on the plane through `point` with the unit `normal`; a region rests on it with its furthest part. `pin`: where it was when the hold began. `body`: on `anchor`, another place of the same body; it moves nothing, the pose meets it by its angles. `prop` names the prop of the setup that the target lies on, or `floor`.",
+      "description": "By anchor (a key of `anchors`): where it is held. `point`: at that point. `line`: on the line through `point` along `axis`, free to slide along it. `plane`: on the plane through `point` with the unit `normal`; a region rests on it with its furthest part. `pin`: where it was when the hold began. `body`: on `anchor`, another place of the same body; it moves nothing, the pose meets it by its angles. `prop` names the prop of the setup that the target lies on, or `floor`. On a ring, `tilt` is how many degrees the ring leans off its strap towards the back of the hand (docs/INTEGRATION.md, \"Equipment\").",
       "type": "object",
       "propertyNames": {"$ref": "#/$defs/id"},
       "additionalProperties": {
@@ -239,7 +248,8 @@
           {"type": "object", "additionalProperties": false, "required": ["kind", "anchor"],
            "properties": {"kind": {"const": "body"}, "anchor": {"$ref": "#/$defs/id"}}},
           {"type": "object", "additionalProperties": false, "required": ["kind", "prop", "point"],
-           "properties": {"kind": {"const": "point"}, "prop": {"$ref": "#/$defs/id"}, "point": {"$ref": "#/$defs/vec3"}}},
+           "properties": {"kind": {"const": "point"}, "prop": {"$ref": "#/$defs/id"}, "point": {"$ref": "#/$defs/vec3"},
+                          "tilt": {"type": "number", "exclusiveMinimum": -90, "exclusiveMaximum": 90}}},
           {"type": "object", "additionalProperties": false, "required": ["kind", "prop", "point", "axis"],
            "properties": {"kind": {"const": "line"}, "prop": {"$ref": "#/$defs/id"}, "point": {"$ref": "#/$defs/vec3"}, "axis": {"$ref": "#/$defs/vec3"}}},
           {"type": "object", "additionalProperties": false, "required": ["kind", "prop", "point", "normal"],

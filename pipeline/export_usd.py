@@ -201,7 +201,8 @@ def write(path, m, clips, info, rest_frame=True, double_sided=False):
 def write_static(path, name, meshes, srgb, info):
     """Write static meshes as a USDZ: /Setup (Xform, default prim) with one Mesh per mesh, all of one plain colour.
 
-    meshes: [{"name", "at" (its translation), "V", "F", "N"}]; srgb: the colour, 0-255.
+    meshes: [{"name", "at" (its translation), "V", "F", "N"}], or in place of V, F and N `children`: an Xform with
+    meshes of the same form under it; srgb: the colour, 0-255.
     """
     work = tempfile.mkdtemp(prefix="usd-")
     try:
@@ -230,8 +231,14 @@ def write_static(path, name, meshes, srgb, info):
         surface.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(0.0)
         material.CreateSurfaceOutput().ConnectToSource(surface.ConnectableAPI(), "surface")
 
-        for item in meshes:
-            mesh = UsdGeom.Mesh.Define(stage, f"/Setup/{item['name']}")
+        def add(item, parent):
+            if "children" in item:
+                group = UsdGeom.Xform.Define(stage, f"{parent}/{item['name']}")
+                group.AddTranslateOp().Set(Gf.Vec3d(*(float(v) for v in item["at"])))
+                for child in item["children"]:
+                    add(child, f"{parent}/{item['name']}")
+                return
+            mesh = UsdGeom.Mesh.Define(stage, f"{parent}/{item['name']}")
             mesh.AddTranslateOp().Set(Gf.Vec3d(*(float(v) for v in item["at"])))
             mesh.CreatePointsAttr(_vec3(item["V"]))
             mesh.CreateFaceVertexCountsAttr(Vt.IntArray.FromNumpy(np.full(len(item["F"]), 3, np.int32)))
@@ -242,6 +249,9 @@ def write_static(path, name, meshes, srgb, info):
             mesh.CreateDoubleSidedAttr(False)
             mesh.CreateExtentAttr(_vec3(np.stack([item["V"].min(0), item["V"].max(0)])))
             UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(material)
+
+        for item in meshes:
+            add(item, "/Setup")
 
         stage.GetRootLayer().Save()
         packed = os.path.join(work, "setup.usdz")

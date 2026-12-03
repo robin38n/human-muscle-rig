@@ -34,6 +34,7 @@ export interface Target {
   direction: THREE.Vector3 | null; // unit axis of a line, unit normal of a plane
   fixes: M3; // projector onto the directions in which the target holds a point
   prop?: string; // the prop of the setup (or `floor`) it comes from; none for a pin kept at its place
+  tilt?: number; // on a ring: degrees it leans off its strap (engine/rings.ts)
 }
 
 export interface Held {
@@ -44,7 +45,7 @@ export interface Held {
 /** A hold as the debug state keeps it: the metadata's form, but a pin kept at its place is a point without a prop. */
 export type SavedHold = Record<
   string,
-  { kind: Target["kind"]; prop?: string; point: Vec3; axis?: Vec3; normal?: Vec3 }
+  { kind: Target["kind"]; prop?: string; point: Vec3; axis?: Vec3; normal?: Vec3; tilt?: number }
 >;
 
 /** A hold of the metadata with its anchors looked up; a pin keeps its anchor where it was when the hold began. */
@@ -250,6 +251,7 @@ export class Holds {
       const direction = entry.kind === "line" ? entry.axis : entry.kind === "plane" ? entry.normal : null;
       const point = new THREE.Vector3(...entry.point);
       const target = toTarget(entry.kind, point, direction && new THREE.Vector3(...direction), entry.prop);
+      if (entry.kind === "point" && entry.tilt !== undefined) target.tilt = entry.tilt;
       return [{ anchor, target }];
     });
   }
@@ -257,10 +259,11 @@ export class Holds {
   /** Held places as the debug state keeps them; `targets` takes them back. */
   describe(held: Held[]): SavedHold {
     return Object.fromEntries(
-      held.map(({ anchor, target: { kind, prop, point, direction } }) => {
+      held.map(({ anchor, target: { kind, prop, point, direction, tilt } }) => {
         const d = direction?.toArray() as Vec3 | undefined;
         const along = d && (kind === "line" ? { axis: d } : { normal: d });
-        return [anchor.name, { kind, ...(prop && { prop }), point: point.toArray() as Vec3, ...along }];
+        const ring = tilt !== undefined && { tilt };
+        return [anchor.name, { kind, ...(prop && { prop }), point: point.toArray() as Vec3, ...along, ...ring }];
       }),
     );
   }

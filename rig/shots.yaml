@@ -113,6 +113,11 @@ shots:
   - {name: pike_push_up_bottom_side, clip: pike_push_up, time: 2.0, view: [90, 5], highlight: {groups: [shoulders, triceps]}}
   - {name: pike_push_up_half_q, clip: pike_push_up, time: 1.1, view: [35, 12], highlight: {groups: [shoulders, triceps]}}
   - {name: pike_push_up_bottom_back_q, clip: pike_push_up, time: 2.0, view: [150, 20], highlight: {groups: [triceps, upper_back]}}
+  # ---- on the rings: hanging, and supported with the rings leaning off their straps beside the forearms
+  - {name: ring_hang_q, pose: ring_hang, view: [35, 8], highlight: {groups: [lats, forearm_flexors, shoulders]}}
+  - {name: ring_support_q, pose: ring_support, view: [35, 8], highlight: {groups: [chest, shoulders]}}
+  # ---- a band from the bar to the right instep, the legs held out in front
+  - {name: band_hang_q, pose: band_hang, view: [60, 8], highlight: {groups: [hip_flexors, abs]}}
 
 # The lighter model (DESIGN §13): normal view only, framed round its own surface, placed as the full model.
 lite:
@@ -127,3 +132,4 @@ lite:
   - {name: lite_squat_bottom_front, pose: squat_bottom, view: [0, 5]}
   - {name: lite_pike_side, pose: pike, view: [90, 5]}
   - {name: lite_pike_push_up_bottom_side, clip: pike_push_up, time: 2.0, view: [90, 5]}
+  - {name: lite_ring_support_q, pose: ring_support, view: [35, 8]}

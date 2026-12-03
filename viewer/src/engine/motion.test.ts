@@ -53,6 +53,14 @@ function targetOf(written: TargetSpec, props: PropSpec[]): HoldTarget {
   const p = props.find((candidate) => candidate.id === prop)!;
   const unit = (i: number, sign = 1) => [0, 1, 2].map((k) => (k === i ? sign : 0)) as Vec3;
   const along = (d: Vec3, s: number) => p.at.map((v, k) => v + s * d[k]) as Vec3;
+  if (p.kind === "ring") {
+    // as docs/INTEGRATION.md "Equipment": as far below `at` as the taut strap and the leaning ring reach
+    const [x, z] = written.swing ?? [0, 0];
+    const phi = ((written.tilt ?? 0) * Math.PI) / 180;
+    const reach = 2 * p.radius! * Math.cos(phi) + Math.sqrt(p.strap! ** 2 - (2 * p.radius! * Math.sin(phi)) ** 2);
+    const point: Vec3 = [p.at[0] + x, p.at[1] - Math.sqrt(reach ** 2 - x * x - z * z), p.at[2] + z];
+    return { kind: "point", prop, point, tilt: written.tilt ?? 0 };
+  }
   if (p.kind === "cylinder") {
     const axis = unit("xyz".indexOf(p.axis!));
     return at === undefined

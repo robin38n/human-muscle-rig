@@ -6,7 +6,7 @@ the hold, the root's rotation with it (`pose.placement`). Only the root moves: a
 not meet by turning and moving the whole figure is left over, and the check "anchors and props" reports it.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import yaml
@@ -36,6 +36,8 @@ class Anchor:
     region: tuple = ()  # joints: the region is what is bound mostly to them
     within: float = 0.0  # metres from the point, in the rest pose: the part of the region that rests on a plane
     facing: tuple | None = None  # unit direction out of the body at the point, in the rest pose
+    along: tuple | None = None  # a hand's on a bar or ring: the line of the hand its tube lies along, in the rest pose
+    back: tuple | None = None  # and the direction out of the back of the hand (DESIGN §40)
 
     def surface(self, skeleton, layers, world):
         """Posed positions (n, 3) of every vertex of the region, or of its part `within` of the point.
@@ -84,6 +86,9 @@ def load(skeleton, path=RIG / "anchors.yaml"):
     """{name: Anchor} of rig/anchors.yaml, and `body` for the whole surface."""
     out = {"body": Anchor("body", region=tuple(range(len(skeleton.names))))}
     out.update(parse(skeleton, yaml.safe_load(open(path, encoding="utf-8"))["anchors"]))
+    for name in list(out):
+        if hand := ring_hand(skeleton, out, name):
+            out[name] = replace(out[name], along=tuple(_round(hand[0])), back=tuple(_round(hand[1])))
     return out
 
 
@@ -138,7 +143,8 @@ def describe(skeleton, anchors):
         point = {} if anchor.joint is None else {"joint": skeleton.names[anchor.joint], "offset": _round(anchor.offset)}
         within = {"within": anchor.within} if anchor.within else {}
         facing = {"facing": list(anchor.facing)} if anchor.facing else {}
-        out[name] = {**point, "region": [skeleton.names[j] for j in anchor.region], **within, **facing}
+        hand = {"along": list(anchor.along), "back": list(anchor.back)} if anchor.along else {}
+        out[name] = {**point, "region": [skeleton.names[j] for j in anchor.region], **within, **facing, **hand}
     return out
 
 
@@ -152,6 +158,8 @@ def listed(skeleton, description):
             tuple(skeleton.index(joint) for joint in entry["region"]),
             entry.get("within", 0.0),
             tuple(entry["facing"]) if "facing" in entry else None,
+            tuple(entry["along"]) if "along" in entry else None,
+            tuple(entry["back"]) if "back" in entry else None,
         )
         for name, entry in description.items()
     }
@@ -167,8 +175,11 @@ def _target(anchor, written, setup, where):
         return {"kind": PIN}
     if on != props.FLOOR and on not in setup:
         raise ValueError(f"{where}: no prop {on!r} in the setup")
-    if unknown := set(options) - ({"at", "face"} if on != props.FLOOR else set()):
+    if unknown := set(options) - ({"at", "face", "swing", "tilt"} if on != props.FLOOR else set()):
         raise ValueError(f"{where}: unknown entries {sorted(unknown)}")
+    ring = on != props.FLOOR and setup[on].kind == "ring"
+    if ring and anchor.along is None:
+        raise ValueError(f"{where}: a ring is held by a hand, by {', '.join(props.RING_GRIPS)}")
     try:
         target = props.floor() if on == props.FLOOR else setup[on].target(**options)
     except ValueError as problem:
@@ -181,7 +192,34 @@ def _target(anchor, written, setup, where):
         "prop": on,
         "point": _round(target.point),
         **({direction: _round(target.direction)} if direction else {}),
+        **({"tilt": float(options.get("tilt", 0.0)) + 0.0} if ring else {}),
     }
+
+
+def grip_line(skeleton, anchor):
+    """The line of the hand that a bar or a ring's tube lies along when `anchor` (of props.RING_GRIPS) holds it, a unit
+    vector in the rest pose: along the knuckles, from the index finger's first joint to the little finger's (as in a
+    fist), for `palm`; across the wrist, the hand joint's own x axis (the crease the false grip lies in), else, mirrored
+    on the left."""
+    side = skeleton.names[anchor.joint][len("hand") :]
+    if anchor.name.startswith(("false_grip", "palm_heel")):
+        return np.array([-1.0 if side == "_l" else 1.0, 0.0, 0.0])
+    at = skeleton.positions
+    across = at[skeleton.index("little_01" + side)] - at[skeleton.index("index_01" + side)]
+    return across / np.linalg.norm(across)
+
+
+def ring_hand(skeleton, anchors, name):
+    """(along, back) of the hand that holds a ring by the anchor `name`, or None where it is not one of
+    props.RING_GRIPS on a hand: the line of the hand the ring's tube lies along (`grip_line`) and the direction out of
+    the back of the hand (`hand_back`'s facing), unit vectors in the rest pose."""
+    base, side = (name[:-2], name[-2:]) if name.endswith(("_r", "_l")) else (name, "")
+    anchor, back = anchors.get(name), anchors.get("hand_back" + side)
+    if base not in props.RING_GRIPS or anchor is None or anchor.joint is None or back is None or back.facing is None:
+        return None
+    if skeleton.names[anchor.joint] != "hand" + side:
+        return None
+    return grip_line(skeleton, anchor), np.array(back.facing, float)
 
 
 def _on(anchors, name, written, where):
@@ -202,9 +240,9 @@ def described(hold, anchors, setup, where):
     """A hold as rig/motion/ writes it, in the form of the metadata: {anchor name: {kind, prop, point, ...}}.
 
     hold: {anchor: target}. A target is the id of a prop of the setup, `floor`, `pin`, {prop: id} with
-    `at` (metres from the middle of a cylinder: a point of its axis instead of the whole line) or `face` (of
-    a box, instead of its top), or {anchor: name}: another place of the same body. An anchor named without its side
-    stands for both twins.
+    `at` (metres from the middle of a cylinder: a point of its axis instead of the whole line), `face` (of
+    a box, instead of its top) or `swing` and `tilt` (of a ring, DESIGN §40), or {anchor: name}: another place of the
+    same body. An anchor named without its side stands for both twins. A ring holds one hand.
     """
     out = {}
     for name, written in hold.items():
@@ -218,6 +256,12 @@ def described(hold, anchors, setup, where):
                 out[anchor] = _on(anchors, anchor, written, f"{where}: {anchor}")
             else:
                 out[anchor] = _target(anchors[anchor], written, setup, f"{where}: {anchor}")
+    on_rings = {}
+    for anchor, entry in out.items():
+        if "tilt" in entry:
+            on_rings.setdefault(entry["prop"], []).append(anchor)
+    if twice := next((names for names in on_rings.values() if len(names) > 1), None):
+        raise ValueError(f"{where}: a ring holds one hand, not {' and '.join(twice)}")
     return out
 
 
@@ -251,15 +295,49 @@ def held(description, anchors):
                 entry["kind"],
                 np.array(entry["point"], float),
                 None if direction is None else np.array(direction, float),
+                entry.get("tilt"),
             )
         )
     return out
+
+
+def rings(setup, held, world):
+    """{id: props.RingPose} of every ring of a setup in one posed frame: held by the hand of `held` ([(Anchor, Target,
+    prop id)]) that holds it, else hanging (DESIGN §40)."""
+    out = {name: prop.hanging() for name, prop in setup.items() if prop.kind == "ring"}
+    for anchor, target, on in held:
+        if on in out and target is not PIN and target.tilt is not None:
+            turn = world[anchor.joint, :3, :3]
+            grip = turn @ np.asarray(anchor.offset, float) + world[anchor.joint, :3, 3]
+            out[on] = setup[on].held(grip, turn @ np.array(anchor.along), turn @ np.array(anchor.back), target.tilt)
+    return out
+
+
+def bands(setup, anchors, world):
+    """{id: props.BandPose} of every band of a setup in one posed frame: from its `at` to its anchor's point."""
+    out = {}
+    for name, prop in setup.items():
+        if prop.kind == "band":
+            anchor = anchors[prop.anchor]
+            end = world[anchor.joint, :3, :3] @ np.asarray(anchor.offset, float) + world[anchor.joint, :3, 3]
+            out[name] = prop.stretched(end)
+    return out
+
+
+def hold_in(holds, frame):
+    """The hold of a clip (`holds` as the metadata lists them) in force at a frame: the last that began by then."""
+    begun = [entry["hold"] for entry in holds if int(round(entry["time"] * pose.FPS)) <= frame]
+    return begun[-1] if begun else {}
 
 
 def _setup(motion, spec, where):
     name = spec.get("setup")
     if name is not None and name not in motion.setups:
         raise ValueError(f"{where}: no setup {name!r}")
+    for band in (p for p in motion.setups.get(name, {}).values() if p.kind == "band"):
+        anchor = motion.anchors.get(band.anchor)
+        if anchor is None or anchor.joint is None:
+            raise ValueError(f"setup {name}: band {band.id} ends at a point anchor with its side, not {band.anchor!r}")
     return name, motion.setups.get(name, {})
 
 
@@ -317,6 +395,12 @@ def clip_holds(motion, name):
             timeline.append(_let_go(motion, spec["keys"], k, timeline, where))
     if timeline and not holding(timeline[-1]["hold"]):
         raise ValueError(f"clip {name}: flies to its end; a later key has to take a hold")
+    on_rings = [{a: e for a, e in entry["hold"].items() if "tilt" in e} for entry in timeline]
+    if changed := next((k for k, held in enumerate(on_rings) if held != on_rings[0]), None):
+        raise ValueError(
+            f"clip {name} at {timeline[changed]['time']} s: a ring is held from the first key to the last, by one hand "
+            "at one place; letting it go, taking it or moving it would make it swing"
+        )
     if timeline:
         if timeline[0]["time"] != spec["keys"][0][0]:
             raise ValueError(f"clip {name}: a clip with holds needs one from its first key on")

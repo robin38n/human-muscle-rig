@@ -73,12 +73,15 @@
       "type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/name"}
     },
     "target": {
-      "description": "Where an anchor is held: `prop`, a prop of the setup (a cylinder holds the anchor on its axis, free to slide along it; a box on the plane of its top) or `floor`, with `at` (metres from the middle of a cylinder, along its axis) or `face` (of a box); `pin`: where the anchor was when the hold began, in a clip; or `anchor`: another place of the same body (an anchor with a point; without `_r` or `_l` the one on the held anchor's side). A hold on the body moves nothing: the pose meets it by its angles, and the checks judge how far off it is.",
+      "description": "Where an anchor is held: `prop`, a prop of the setup (a cylinder holds the anchor on its axis, free to slide along it; a box on the plane of its top; a ring at the point where its tube lies when its strap is taut, held by `palm`, `false_grip` or `palm_heel` of one hand) or `floor`, with `at` (metres from the middle of a cylinder, along its axis), `face` (of a box) or `swing` and `tilt` (of a ring: metres along x and z from straight below where it hangs from, and degrees it leans off its strap towards the back of the hand); `pin`: where the anchor was when the hold began, in a clip; or `anchor`: another place of the same body (an anchor with a point; without `_r` or `_l` the one on the held anchor's side). A hold on the body moves nothing: the pose meets it by its angles, and the checks judge how far off it is.",
       "oneOf": [
         {"type": "object", "additionalProperties": false, "required": ["prop"],
          "properties": {"prop": {"$ref": "#/$defs/prop_name"}, "at": {"type": "number"}}},
         {"type": "object", "additionalProperties": false, "required": ["prop", "face"],
          "properties": {"prop": {"$ref": "#/$defs/prop_name"}, "face": {"enum": ["top", "bottom", "left", "right", "front", "back"]}}},
+        {"type": "object", "additionalProperties": false, "required": ["prop"], "minProperties": 2,
+         "properties": {"prop": {"$ref": "#/$defs/prop_name"}, "swing": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                        "tilt": {"type": "number", "exclusiveMinimum": -90, "exclusiveMaximum": 90}}},
         {"type": "object", "additionalProperties": false, "required": ["pin"], "properties": {"pin": {"const": true}}},
         {"type": "object", "additionalProperties": false, "required": ["anchor"], "properties": {"anchor": {"$ref": "#/$defs/name"}}}
       ]
@@ -114,7 +117,7 @@
       "properties": {"props": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/prop"}}}
     },
     "prop": {
-      "description": "A box (`size` along x, y, z) or a cylinder (along the model axis `axis`), centred at `at`. `floor` cannot be an id.",
+      "description": "A box (`size` along x, y, z) or a cylinder (along the model axis `axis`), centred at `at`, a ring that hangs on a strap of `strap` metres from `at`, `radius` to the middle of its tube, which has the radius `tube`, or a band: a round strand tied at `at` (on a box, a cylinder or the floor of the setup) to the point anchor `anchor` of the body (with its side), `length` long at rest, stretched at most to `longest`, of `radius` at rest; it holds nothing and must be taut (docs/INTEGRATION.md, \"Equipment\"). `floor` cannot be an id.",
       "oneOf": [
         {"type": "object", "additionalProperties": false, "required": ["id", "kind", "at", "size"],
          "properties": {"id": {"$ref": "#/$defs/name"}, "kind": {"const": "box"}, "at": {"$ref": "#/$defs/vec3"},
@@ -122,7 +125,15 @@
         {"type": "object", "additionalProperties": false, "required": ["id", "kind", "at", "axis", "radius", "length"],
          "properties": {"id": {"$ref": "#/$defs/name"}, "kind": {"const": "cylinder"}, "at": {"$ref": "#/$defs/vec3"},
                         "axis": {"enum": ["x", "y", "z"]}, "radius": {"type": "number", "exclusiveMinimum": 0},
-                        "length": {"type": "number", "exclusiveMinimum": 0}}}
+                        "length": {"type": "number", "exclusiveMinimum": 0}}},
+        {"type": "object", "additionalProperties": false, "required": ["id", "kind", "at", "strap", "radius", "tube"],
+         "properties": {"id": {"$ref": "#/$defs/name"}, "kind": {"const": "ring"}, "at": {"$ref": "#/$defs/vec3"},
+                        "strap": {"type": "number", "exclusiveMinimum": 0}, "radius": {"type": "number", "exclusiveMinimum": 0},
+                        "tube": {"type": "number", "exclusiveMinimum": 0}}},
+        {"type": "object", "additionalProperties": false, "required": ["id", "kind", "at", "anchor", "length", "longest", "radius"],
+         "properties": {"id": {"$ref": "#/$defs/name"}, "kind": {"const": "band"}, "at": {"$ref": "#/$defs/vec3"},
+                        "anchor": {"$ref": "#/$defs/name"}, "length": {"type": "number", "exclusiveMinimum": 0},
+                        "longest": {"type": "number", "exclusiveMinimum": 0}, "radius": {"type": "number", "exclusiveMinimum": 0}}}
       ]
     },
     "vec3": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}

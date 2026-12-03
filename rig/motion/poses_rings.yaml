@@ -1,0 +1,24 @@
+# Poses on the rings (see poses.yaml for how a pose is written, docs/DESIGN.md §40 for the rings).
+#
+# A ring is held at a point: where its tube lies in the hand when its strap is taut, straight below where it hangs
+# from unless `swing` moves it (metres along x and z), leaning `tilt` degrees off its strap's line towards the back of
+# the hand. The ring turns with the hand: its tube lies along the line of the hand that a bar would.
+
+poses:
+  ring_hang:                        # hanging from the rings, the hands as on the bar, the arms out to the rings
+    public: true
+    base: chin_up_hang
+    setup: rings
+    hold: {palm_r: ring_r, palm_l: ring_l}
+    upper_arm: {flexion: 168.4, abduction: 1.3}
+  # Supported on straight arms, the hands beside the hips with the palms in, closed round the rings. A ring that hung
+  # straight from its strap would run through the wrist and forearm above the hand; leaning 20 degrees out it lies
+  # beside them, and the straps run up outside the arms.
+  ring_support:
+    public: true
+    base: bar_grip
+    setup: rings
+    hold: {palm_r: {prop: ring_r, swing: [0.04, 0.0], tilt: 20}, palm_l: {prop: ring_l, swing: [-0.04, 0.0], tilt: 20}}
+    upper_arm: {flexion: -12, abduction: -2.3}
+    radius: {supination: -80}
+    hand: {flexion: 0, deviation: -15}

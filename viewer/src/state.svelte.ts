@@ -32,6 +32,8 @@ import type {
 } from "./engine/meta";
 import * as model from "./engine/model";
 import type { Opened } from "./engine/motionfile";
+import { bandsOf, placeBands } from "./engine/bands";
+import { placeRings, ringGrip, ringsOf } from "./engine/rings";
 import {
   type CameraAction,
   PAN_STEP,
@@ -681,6 +683,7 @@ export class Viewer {
   }
 
   render() {
+    this.#placeEquipment();
     // in the comparison each pane draws its own figure, from the one camera
     this.#view.render(this.compare ? (pane) => this.#only(PANES[pane]) : undefined);
     if (this.compare) this.#only(null);
@@ -871,7 +874,10 @@ export class Viewer {
   /** What an anchor can be held on: the floor, a pin where it has a point, and the props of the setup on stage. */
   holdChoices(name: string): string[] {
     const point = this.placer.anchors.get(name)?.joint !== null;
-    const props = this.#props().filter((p) => point || p.kind === "box");
+    const hand = !!this.meta.anchors[name]?.along; // a ring holds a hand's place on a bar (engine/rings.ts)
+    const props = this.#props().filter((p) =>
+      p.kind === "band" ? false : p.kind === "ring" ? hand : point || p.kind === "box",
+    ); // a band holds nothing (engine/bands.ts)
     return ["floor", ...(point ? ["pin"] : []), ...props.map((p) => p.id)];
   }
 
@@ -1399,6 +1405,24 @@ export class Viewer {
     model.showSetup(this.#setups, name);
   }
 
+  // The rings of the setup on stage where the hands that hold them put them, else hanging (engine/rings.ts): the hold
+  // of the clip at its time, of the pose, or of the own pose.
+  #placeEquipment() {
+    const group = this.setup ? this.#setups.get(this.setup) : null;
+    const props = group ? this.#props() : [];
+    if (!group || !props.some((p) => p.kind === "ring" || p.kind === "band")) return;
+    const bones = this.#figure.boneByName;
+    const world = (joint: string) => bones.get(joint)!.matrixWorld;
+    placeBands(group, bandsOf(props, this.meta.anchors, world));
+    const clip = this.clip ? this.clips[this.clip] : null;
+    const hold = clip
+      ? clip.holds?.filter((h) => h.time <= this.time + 1e-6).at(-1)?.hold
+      : this.pose
+        ? this.poses[this.pose].hold
+        : this.holds && (this.placer.describe(this.holds) as Hold);
+    placeRings(group, ringsOf(props, hold, this.meta.anchors, world));
+  }
+
   #applyCustom(angles: Angles, rootTranslation: Vec3) {
     const rotations = toRotations(this.rig, this.rig.solve(angles));
     this.clip = null;
@@ -1461,6 +1485,8 @@ export class Viewer {
     if (on === "pin") return toTarget("point", this.placer.at(anchor, world));
     const prop = this.#props().find((p) => p.id === on)!;
     const at = new THREE.Vector3(...prop.at);
+    if (prop.kind === "ring")
+      return { ...toTarget("point", new THREE.Vector3(...ringGrip(prop)), null, prop.id), tilt: 0 };
     if (prop.kind === "cylinder") {
       const axis = new THREE.Vector3().setComponent("xyz".indexOf(prop.axis!), 1);
       return toTarget("line", at, axis, prop.id);

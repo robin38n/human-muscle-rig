@@ -103,6 +103,7 @@ struct HoldTarget: Codable {          // as in the metadata
     var point: [Float]?
     var axis: [Float]?                // a line
     var normal: [Float]?              // a plane
+    var tilt: Float?                  // on a ring: degrees it leans off its strap (docs/INTEGRATION.md, "Equipment")
 }
 
 struct BakedClip: Codable {           // as `clips` of the metadata, with its frames

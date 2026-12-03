@@ -1,0 +1,36 @@
+# Holds on rings that must fail (docs/DESIGN.md §40): `pipeline motion` on this file fails "anchors and props" and
+# "grip on a bar".
+#
+# rings_too_high: standing with the feet on the floor, the arms overhead, the rings hang 3 cm above the hands: held
+#   there, the straps would have to stretch (the hands 21.6 mm below where the taut straps hold the rings).
+# rings_too_low: the same, the rings 8 cm lower than the hands: the straps would have to push, which a strap cannot.
+# ring_across_hand: the right arm out to the side, its knuckles upright, holds a ring that hangs beside it: the ring's
+#   tube runs through the closed hand across the fingers instead of along them.
+
+setups:
+  rings_overhead:
+    props:
+      - {id: ring_r, kind: ring, at: [-0.219, 2.752, 0.017], strap: 0.5, radius: 0.104, tube: 0.014}
+      - {id: ring_l, kind: ring, at: [0.219, 2.752, 0.017], strap: 0.5, radius: 0.104, tube: 0.014}
+  rings_low:
+    props:
+      - {id: ring_r, kind: ring, at: [-0.219, 2.632, 0.017], strap: 0.5, radius: 0.104, tube: 0.014}
+      - {id: ring_l, kind: ring, at: [0.219, 2.632, 0.017], strap: 0.5, radius: 0.104, tube: 0.014}
+  ring_beside:
+    props:
+      - {id: ring_r, kind: ring, at: [-0.7103, 2.2343, 0.0887], strap: 0.5, radius: 0.104, tube: 0.014}
+
+poses:
+  rings_too_high:
+    base: bar_grip
+    setup: rings_overhead
+    hold: {palm_r: ring_r, palm_l: ring_l, heel: floor, ball: floor}
+    upper_arm: {flexion: 175}
+  rings_too_low:
+    base: rings_too_high
+    setup: rings_low
+  ring_across_hand:
+    base: bar_grip
+    setup: ring_beside
+    hold: {palm_r: ring_r, heel: floor, ball: floor}
+    upper_arm_r: {abduction: 90}

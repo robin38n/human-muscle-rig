@@ -119,6 +119,10 @@ def test_the_cases_use_every_rule():
     motion_clips = data["motion"]["clips"]
     assert any(c.get("reach") and any(k.get("letGo") for k in motion_clips[n]["keys"]) for n, c in clips.items())
     assert any(not h["hold"] for c in clips.values() for h in c.get("holds", ()))
+    # a ring held swung and leaning, drawn where the hand holds it, and a band drawn between its ends (DESIGN 40)
+    on_rings = [t for hold in holds for t in hold.values() if t.get("tilt")]
+    assert on_rings and any(p.get("rings") for p in poses.values()) and any(p.get("bands") for p in poses.values())
+    assert any("swing" in t for spec in written.values() for t in spec.get("hold", {}).values() if isinstance(t, dict))
 
 
 @built

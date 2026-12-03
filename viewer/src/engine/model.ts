@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import type { Meta, Mode, Pose, PropSpec, Quat, Variant, Vec3 } from "./meta";
+import { STRAP } from "./rings";
 
 const SOFT_LAYERS = new Set(["muscles", "connective", "shell"]);
 const _v = new THREE.Vector3();
@@ -79,18 +80,35 @@ export async function loadModel(
   return { scene: gltf.scene, layers, bones, rest, boneByName, root, mixer, clips };
 }
 
-/** The props of every setup, loaded from their GLBs and hidden; `showSetup` picks the one on stage. */
+/**
+ * The props of every setup, loaded from their GLBs and hidden; `showSetup` picks the one on stage. A band's node is
+ * empty in the files: its strand is added here, to be drawn between its ends each frame (engine/bands.ts).
+ */
 export async function loadSetups(base: string, meta: Meta): Promise<Map<string, THREE.Group>> {
   const loader = new GLTFLoader();
   const loaded = await Promise.all(
     Object.entries(meta.setups).map(async ([name, setup]) => {
       const { scene } = await loader.loadAsync(base + setup.files.glb);
+      for (const prop of setup.props ?? []) if (prop.kind === "band") scene.getObjectByName(prop.id)?.add(strand(prop));
       scene.name = name;
       scene.visible = false;
       return [name, scene] as const;
     }),
   );
   return new Map(loaded);
+}
+
+/** A band's strand, hidden until placed: a cylinder along y of height 1 and the band's radius (engine/bands.ts). */
+function strand(prop: PropSpec, material?: THREE.Material): THREE.Mesh {
+  material ??= new THREE.MeshStandardMaterial({
+    color: new THREE.Color().setRGB(72 / 255, 76 / 255, 84 / 255, THREE.SRGBColorSpace),
+    roughness: 0.8,
+    metalness: 0,
+  });
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(prop.radius, prop.radius, 1, 16), material);
+  mesh.name = "band";
+  mesh.visible = false;
+  return mesh;
 }
 
 /** The props of a setup of a motion file, drawn as the setup files draw theirs (rig/shots.yaml `prop_color`). */
@@ -101,6 +119,33 @@ export function propsOf(name: string, props: PropSpec[]): THREE.Group {
   const color = new THREE.Color().setRGB(72 / 255, 76 / 255, 84 / 255, THREE.SRGBColorSpace);
   const material = new THREE.MeshStandardMaterial({ color, roughness: 0.8, metalness: 0 });
   for (const prop of props) {
+    if (prop.kind === "ring") {
+      // a node at `at` holding the ring and its strap as they hang, as the setup files hold them (engine/rings.ts)
+      const node = new THREE.Group();
+      node.name = prop.id;
+      node.position.fromArray(prop.at);
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(prop.radius, prop.tube, 16, 48).rotateY(Math.PI / 2),
+        material,
+      );
+      ring.name = "ring";
+      ring.position.set(0, -(prop.strap! + prop.radius!), 0);
+      const band = new THREE.BoxGeometry(STRAP.thickness, prop.strap, STRAP.width).translate(0, -prop.strap! / 2, 0);
+      const strap = new THREE.Mesh(band, material);
+      strap.name = "strap";
+      node.add(ring, strap);
+      group.add(node);
+      continue;
+    }
+    if (prop.kind === "band") {
+      // an empty node at `at`, as the setup files hold it; the strand, drawn between its ends (engine/bands.ts)
+      const node = new THREE.Group();
+      node.name = prop.id;
+      node.position.fromArray(prop.at);
+      node.add(strand(prop, material));
+      group.add(node);
+      continue;
+    }
     const geometry =
       prop.kind === "box"
         ? new THREE.BoxGeometry(...prop.size!)

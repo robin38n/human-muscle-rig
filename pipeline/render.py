@@ -4,7 +4,7 @@ import json
 
 import numpy as np
 
-from . import build, cache, catalog, fixtures, model, pose
+from . import anchors, build, cache, catalog, fixtures, model, pose
 from .paths import BUILD, ROOT
 
 SOFT = ("muscles", "connective", "shell")
@@ -40,14 +40,37 @@ def shot_layers(release, motion, shot, spec, variant="full", patches=()):
                 out.append({"V": V, "F": layer.F[~lit], "color": color, "alpha": spec["xrayOpacity"]})
         else:
             out.append({"V": V, "F": layer.F, "color": color, "alpha": 1.0})
-    return out + prop_layers(motion.setups.get(shot.get("setup"), {}), spec["propColor"])
+    setup = motion.setups.get(shot.get("setup"), {})
+    world = pose.world_matrices(m.skeleton, q, root)
+    drawn = {
+        **anchors.rings(setup, shot_held(release.clips, motion, shot), world),
+        **anchors.bands(setup, motion.anchors, world),
+    }
+    return out + prop_layers(setup, spec["propColor"], drawn)
 
 
-def prop_layers(setup, color):
-    """The props of a setup, {id: Prop}, as solid layers of one colour (sRGB 0-255)."""
+def shot_held(clips, motion, shot):
+    """[(Anchor, Target, prop id)] of what holds the figure in a shot: its pose's hold, or its clip's at its frame."""
+    if shot.get("pose"):
+        hold = anchors.pose_hold(motion, shot["pose"])[1] or {}
+    elif shot.get("clip"):
+        clip = next(c for c in clips if c["name"] == shot["clip"])
+        hold = anchors.hold_in(clip.get("holds") or (), int(round(shot.get("time", 0.0) * pose.FPS)))
+    else:
+        hold = {}
+    hold = {name: entry for name, entry in hold.items() if entry["kind"] not in (anchors.PIN, anchors.BODY)}
+    targets = anchors.held(hold, motion.anchors)
+    return [(anchor, target, hold[anchor.name]["prop"]) for anchor, target in targets.items()]
+
+
+def prop_layers(setup, color, drawn=None):
+    """The props of a setup, {id: Prop}, as solid layers of one colour (sRGB 0-255); its rings and bands where `drawn`
+    ({id: props.RingPose or props.BandPose}) puts them, else a ring hanging and no band."""
     out = []
-    for prop in setup.values():
-        V, F = prop.mesh()
+    for name, prop in setup.items():
+        V, F = (drawn or {}).get(name, prop).mesh()
+        if not len(F):
+            continue
         out.append({"V": V, "F": F, "color": np.tile(np.array(color) / 255.0, (len(V), 1)), "alpha": 1.0})
     return out
 

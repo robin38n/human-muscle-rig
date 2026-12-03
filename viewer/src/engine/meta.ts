@@ -88,6 +88,10 @@ export interface Anchor {
   region: string[];
   within?: number;
   facing?: Vec3;
+  /** A hand's place on a bar or a ring: the line of the hand its tube lies along, at rest. */
+  along?: Vec3;
+  /** And the direction out of the back of the hand, at rest. */
+  back?: Vec3;
 }
 
 /**
@@ -97,7 +101,7 @@ export interface Anchor {
 export type HoldTarget =
   | { kind: "pin" }
   | { kind: "body"; anchor: string }
-  | { kind: "point"; prop: string; point: Vec3 }
+  | { kind: "point"; prop: string; point: Vec3; tilt?: number } // `tilt` on a ring: degrees it leans off its strap
   | { kind: "line"; prop: string; point: Vec3; axis: Vec3 }
   | { kind: "plane"; prop: string; point: Vec3; normal: Vec3 };
 
@@ -157,13 +161,15 @@ export interface Patch {
 }
 
 /**
- * Where a motion file holds an anchor: on a prop or `floor`, with `at` (cylinder) or `face` (box), `pin`, or on
- * another `anchor` of the same body.
+ * Where a motion file holds an anchor: on a prop or `floor`, with `at` (cylinder), `face` (box) or `swing` and `tilt`
+ * (ring), `pin`, or on another `anchor` of the same body.
  */
 export interface TargetSpec {
   prop?: string;
   at?: number;
   face?: string;
+  swing?: [number, number];
+  tilt?: number;
   pin?: boolean;
   anchor?: string;
 }
@@ -217,12 +223,19 @@ export interface ClipSpec {
 /** A prop as a motion file and the metadata's setups describe it. */
 export interface PropSpec {
   id: string;
-  kind: "box" | "cylinder";
+  kind: "box" | "cylinder" | "ring" | "band";
   at: Vec3;
   size?: Vec3;
   axis?: "x" | "y" | "z";
   radius?: number;
   length?: number;
+  /** A ring: the strap's length from `at` down to the ring, and the radius of its tube (`radius`: to its middle). */
+  strap?: number;
+  tube?: number;
+  /** A band: the anchor its other end is tied to (`at`: its fixed end), and the most it may be stretched to
+   * (`length`, `radius`: at rest). */
+  anchor?: string;
+  longest?: number;
 }
 
 /** Poses, clips and equipment as data: the examples (`Meta.files.motion`) and files of one's own. */
@@ -247,6 +260,10 @@ export interface PortPose {
   rootTranslation: Vec3;
   setup?: string;
   hold?: Hold;
+  /** By ring of the setup: its nodes `ring` and `strap` as drawn (engine/rings.ts), under the ring's node at `at`. */
+  rings?: Record<string, { ring: { translation: Vec3; rotation: Quat }; strap: { rotation: Quat; stretch: number } }>;
+  /** By band of the setup: its ends (world) and its radius as drawn (engine/bands.ts). */
+  bands?: Record<string, { from: Vec3; to: Vec3; radius: number }>;
 }
 
 /** A clip of the reference data for ports: its frames sampled from the keys, and placed. */

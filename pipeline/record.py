@@ -33,7 +33,7 @@ NOISE = {
     "volume_low": 1e-4, "volume_high": 1e-4, "stretch_low": 1e-4, "stretch_high": 1e-4, "stretch_step": 1e-4,
     "limbs_upper": 1e-4, "limbs_lower": 1e-4, "miss": 1e-4, "gap": 1e-4, "sunk": 1e-4, "pressed": 1e-4, "loop": 1e-4,
     "off": 1e-4, "slide": 1e-4, "roll": 0.05, "inside": 1e-4, "outside": 1e-4, "grip": 0.05, "grip_slide": 1e-4,
-    "balance": 1e-4,
+    "balance": 1e-4, "strap": 1e-4, "band_short": 1e-4, "band_over": 1e-4, "band_body": 1e-4, "band_props": 1e-4,
 }  # fmt: skip
 DIGITS = 6
 
@@ -81,6 +81,21 @@ def _holds(out, m, named, setups, poses, clips, shown, variant):
             posed = [surface_of.posed(pose.skin_matrices(sk, pose.world_matrices(sk, rotations[f], root[f])))
                      for f in (0, -1)]  # fmt: skip
             _worst(out, f"clip {name}", variant, "loop", float(np.linalg.norm(posed[1] - posed[0], axis=1).max()))
+
+
+def _bands(out, m, named, setups, poses, clips, light):
+    """The bands per example, as holds.check_bands measures them (on the lighter model's surface, once)."""
+
+    def judge(example, q, root, setup):
+        for found in holds.against_bands(m, light, q, root, setups.get(setup, {}), named).values():
+            for key in ("short", "over", "body", "props"):
+                _worst(out, example, "full", f"band_{key}", found[key])
+
+    for where, q, root, setup, _ in poses:
+        judge(where, q, root, setup)
+    for name, rotations, root, _, setup, _ in clips:
+        for f in range(len(rotations)):
+            judge(f"clip {name}", rotations[f], root[f], setup)
 
 
 def _per_example(out, m, named, setups, poses, clips, shown, variant):
@@ -182,6 +197,8 @@ def measure(release, motion, counts, log=print, memo=None):
         named, setups, poses, written_clips = holds.written(full, variant)
         _holds(out, full, named, setups, poses, written_clips, shown, variant)
         _per_example(out, full, named, setups, poses, written_clips, shown, variant)
+        if variant == "full":
+            _bands(out, full, named, setups, poses, written_clips, light)
     return {e: {v: {k: round(x, DIGITS) for k, x in sorted(vals.items())} for v, vals in sorted(by.items())}
             for e, by in sorted(out.items())}  # fmt: skip
 

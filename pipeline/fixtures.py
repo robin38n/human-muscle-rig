@@ -54,7 +54,8 @@ def extent(P, setup):
     """Corners (low, high) of the box round posed points (n, 3) and the props of a setup, {id: Prop}."""
     lo, hi = P.min(0), P.max(0)
     for prop in setup.values():
-        lo, hi = np.minimum(lo, prop.at - prop.half), np.maximum(hi, prop.at + prop.half)
+        low, high = prop.bounds()
+        lo, hi = np.minimum(lo, low), np.maximum(hi, high)
     return lo, hi
 
 

@@ -1,7 +1,9 @@
+import re
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import yaml
 
 from pipeline import bake, rig, verify
 from pipeline.anchors import Anchor
@@ -92,3 +94,28 @@ def test_a_hang_with_the_bar_along_the_fingers_fails_and_the_chin_up_passes(tmp_
         and "degrees off" in grip["detail"]
     )
     assert all(r["ok"] for name, r in results.items() if name != "grip on a bar"), results
+
+
+@pickled
+def test_holds_on_rings_that_a_strap_cannot_give_fail_by_name_and_the_dip_on_the_rings_passes(tmp_path):
+    import json
+
+    with pytest.raises(SystemExit, match=r"check\(s\) failed"):
+        bake.run(ROOT / "tests" / "data" / "rings_wrong.yaml", tmp_path, log=lambda *_: None)
+    results = {r["name"]: r for r in json.loads((tmp_path / "report.json").read_text())}
+    held = results["anchors and props"]["detail"]  # the worst strap: 8 cm too short
+    assert "pose rings_too_low: ring_r's strap shorter than it is: it would push (a strap sags) by 58.4 mm" in held
+    assert not results["anchors and props"]["ok"] and not results["anchors and props, lite"]["ok"]
+    grip = results["grip on a bar"]  # the ring's tube across the fingers of the hand that holds it
+    assert not grip["ok"] and grip["detail"].startswith("pose ring_across_hand: palm_r: the bar or ring 75.")
+    # stretching: the rings 3 cm above the hands, by itself
+    data = yaml.safe_load((ROOT / "tests" / "data" / "rings_wrong.yaml").read_text())
+    data["poses"] = {"rings_too_high": data["poses"]["rings_too_high"]}
+    (tmp_path / "high.yaml").write_text(yaml.safe_dump(data))
+    with pytest.raises(SystemExit):
+        bake.run(tmp_path / "high.yaml", tmp_path / "high", log=lambda *_: None)
+    high = {r["name"]: r for r in json.loads((tmp_path / "high" / "report.json").read_text())}
+    stretched = r"pose rings_too_high: ring_[rl]'s strap longer than it is: it would stretch by 21\.6 mm \(limit 5\)"
+    assert re.search(stretched, high["anchors and props"]["detail"])
+    results = bake.run(ROOT / "tests" / "data" / "ring_dip.yaml", tmp_path / "dip", log=lambda *_: None)
+    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]

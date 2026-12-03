@@ -1,0 +1,21 @@
+# A dip on the rings (docs/DESIGN.md §40): supported on straight arms, down until the elbows are bent near a right angle,
+# leaning forward, and back. The arms reach the rings, which stay where their straps hold them, and the rings turn with
+# the hands. A fixture, not an example: `pipeline motion` on it passes every check on both models.
+
+poses:
+  ring_dip_bottom:
+    base: ring_support
+    reach: [upper_arm]
+    root: {flexion: 30}
+    upper_arm: {flexion: -70, abduction: -2.3}
+    forearm: {flexion: 85}
+    hand: {flexion: -30, deviation: -15}
+
+clips:
+  ring_dip:
+    setup: rings
+    loop: true
+    keys:
+      - [0.0, ring_support, {reach: [upper_arm]}]
+      - [1.2, ring_dip_bottom]
+      - [2.4, ring_support]

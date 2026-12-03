@@ -9,8 +9,9 @@ from .files import FILES, _metadata, glb_clips
 # metres, for the figure on its equipment and the floor: an anchor may be this far off its target (`miss`) and
 # the tissue round it this far from the prop it is held on (`gap`); the body may sink this deep into a prop
 # or the floor (`sunk`), deeper where it is held, because soft tissue gives way (`pressed`); a looping clip
-# ends this near to where it began (`loop`)
-HOLD_LIMITS = {"miss": 0.005, "gap": 0.005, "sunk": 0.008, "pressed": 0.015, "loop": 0.001}
+# ends this near to where it began (`loop`); the strap of a held ring, drawn from its top to the ring, is this much
+# longer or shorter than it is (`strap`: the miss an anchor may have, DESIGN §40)
+HOLD_LIMITS = {"miss": 0.005, "gap": 0.005, "sunk": 0.008, "pressed": 0.015, "loop": 0.001, "strap": 0.005}
 # the stance (DESIGN §17), metres and degrees. A foot is held flat on the floor where its heel and ball are held, each
 # on the floor or by a pin that lies within `off` of it. Then heel and ball stay within `off` of the floor (the heel by
 # its underside, as it rests) and within `slide` of where they were when the foot was first held so, the sole is
@@ -54,27 +55,33 @@ def against_props(m, body, q, root, setup, held):
     """One placed frame against its equipment and the floor.
 
     body: a Surface; setup: {id: Prop}; held: [(Anchor, Target, id of the prop it is held on, `floor`, or None
-    for a pin)]. Returns the worst of each measure of HOLD_LIMITS as {measure: (metres, what)}, and the anchors
-    that are held beyond the end of their prop.
+    for a pin)]. Returns the worst of each measure of HOLD_LIMITS as {measure: (metres, what)} (`strap` where a ring
+    is held), and the anchors that are held beyond the end of their prop. A ring and its strap are where the hand that
+    holds it puts them, else hanging (anchors.rings).
     """
     sk = m.skeleton
     world = pose.world_matrices(sk, q, root)
     P = body.posed(pose.skin_matrices(sk, world))
     worst = dict.fromkeys(("miss", "gap", "sunk", "pressed"), (0.0, ""))
     beyond, soft = [], {}  # soft: per prop, the surface points of what is held on it
+    shapes = {**setup, **anchors.rings(setup, held, world)}
 
     def note(measure, metres, what):
-        if metres > worst[measure][0]:
+        if metres > worst.get(measure, (-1.0,))[0]:
             worst[measure] = (float(metres), what)
 
     def depth(on):
-        return -P[:, 1] if on == props.FLOOR else -setup[on].distance(P)
+        return -P[:, 1] if on == props.FLOOR else -shapes[on].distance(P)
 
     for anchor, target, on in held:
         at = anchor.at(sk, m.layers, world, target)
         note("miss", target.miss(at), f"{anchor.name} off {on or 'its pin'}")
         if on is None:
             continue
+        if target.tilt is not None:
+            off = shapes[on].length - setup[on].strap
+            would = "stretch" if off > 0 else "push (a strap sags)"
+            note("strap", abs(off), f"{on}'s strap {'longer' if off > 0 else 'shorter'} than it is: it would {would}")
         region = (body.weights * np.isin(body.joints, anchor.region)).sum(axis=1) > 0.5
         soft[on] = soft.get(on, False) | region
         if on != props.FLOOR and not setup[on].carries(target, at):
@@ -194,6 +201,8 @@ def check_anchors(m, named, setups, poses, clips, shown=None):
     detail = f"{with_holds} of {frames} poses and frames held"
     if with_holds:
         detail += f"; anchors at most {mm('miss')} off, held tissue {mm('gap')} away and {mm('pressed')} pressed in"
+    if worst["strap"][1]:
+        detail += f"; straps of held rings at most {mm('strap')} off their length"
     detail += f"; body at most {mm('sunk')} into a prop or the floor; loops close to {mm('loop')}"
     return not problems, "; ".join(problems + [detail])
 
@@ -423,11 +432,7 @@ def grip_axis(sk, anchor):
     """The line of the hand that a bar lies along when `anchor` holds it, a unit vector in the rest pose: along the
     knuckles, from the index finger's first joint to the little finger's (as in a fist), or across the wrist, the hand
     joint's own x axis (the crease the false grip lies in)."""
-    if GRIPS[grip_name(anchor)] == "wrist":
-        return np.array([1.0, 0.0, 0.0])
-    side = sk.names[anchor.joint][len("hand") :]
-    across = sk.positions[sk.index("little_01" + side)] - sk.positions[sk.index("index_01" + side)]
-    return across / np.linalg.norm(across)
+    return anchors.grip_line(sk, anchor)
 
 
 def on_bars(sk, world, held, setup):
@@ -436,16 +441,22 @@ def on_bars(sk, world, held, setup):
     line)}.
 
     world: pose.world_matrices; held: [(Anchor, Target, id of the prop it is held on or None)]; setup: {id: Prop}. A
-    bar is a cylinder; the anchors are those of GRIPS, on a hand joint.
+    bar is a cylinder; the anchors are those of GRIPS, on a hand joint. A ring's tube lies along the hand's line made
+    square to the line to the strap's top (props.Prop.held), so on a ring the angle is how far the hand's line is off
+    square to that line, and nothing slides (DESIGN §40).
     """
     out = {}
     for anchor, target, on in held:
         bar = setup.get(on)
-        if bar is None or bar.kind != "cylinder" or grip_name(anchor) is None or anchor.joint is None:
+        if bar is None or bar.kind not in ("cylinder", "ring") or grip_name(anchor) is None or anchor.joint is None:
             continue
         across = world[anchor.joint, :3, :3] @ grip_axis(sk, anchor)
-        turn = float(np.degrees(np.arccos(min(1.0, abs(across @ bar.direction)))))
         at = world[anchor.joint, :3, :3] @ np.asarray(anchor.offset, float) + world[anchor.joint, :3, 3]
+        if bar.kind == "ring":
+            to_top = (np.array(bar.at) - at) / np.linalg.norm(np.array(bar.at) - at)
+            out[anchor.name] = (float(np.degrees(np.arcsin(min(1.0, abs(across @ to_top))))), 0.0, False)
+            continue
+        turn = float(np.degrees(np.arccos(min(1.0, abs(across @ bar.direction)))))
         out[anchor.name] = (turn, float((at - bar.at) @ bar.direction), target.kind == "line")
     return out
 
@@ -496,12 +507,123 @@ def check_grip(m, named, setups, poses, clips):
     problems = [
         f"{worst[k][1]}: slid {worst[k][0] * 1000:.1f} mm along the bar (limit {limit * 1000:g})"
         if k == "slide"
-        else f"{worst[k][1]}: the bar {worst[k][0]:.1f} degrees off the hand's line (limit {limit:g})"
+        else f"{worst[k][1]}: the bar or ring {worst[k][0]:.1f} degrees off the hand's line (limit {limit:g})"
         for k, limit in GRIP_LIMITS.items()
         if worst[k][0] > limit
     ]
     turned = ", ".join(f"{k} {worst[k][0]:.1f} degrees" for k in GRIPS if worst[k][1])
-    detail = f"{judged} holds on a bar in poses and frames; " + (
+    detail = f"{judged} holds on a bar or ring in poses and frames; " + (
         f"the bar off the hand's line by at most {turned}; " if turned else ""
     )
     return not problems, "; ".join(problems + [detail + f"slid at most {worst['slide'][0] * 1000:.1f} mm"])
+
+
+# a band (DESIGN §40): metres its straight line may lie inside the body (the lighter model's closed surface, which
+# stands for both), a prop or the floor, as the body may sink into a prop (`sunk`), the last `END` at the body's end
+# left out (it lies on the full model's skin; the lighter surface lies a few mm off there); it may be neither slack
+# nor stretched past its `longest`, and is judged every `STEP` along it
+BAND_LIMITS = {"sunk": 0.008}
+BAND_END, BAND_STEP = 0.02, 0.005
+NUDGE = np.array([1.234e-7, 2.345e-7, 3.456e-7])  # off the mirror plane, whose edges a line in it would cross twice
+
+
+def crossings(P0, P1, V, F):
+    """Parameters t in [0, 1] where the segment P0-P1 crosses the triangles (V, F) (Moller and Trumbore)."""
+    d = P1 - P0
+    a = V[F[:, 0]]
+    e1, e2 = V[F[:, 1]] - a, V[F[:, 2]] - a
+    h = np.cross(d, e2)
+    det = np.einsum("ij,ij->i", e1, h)
+    ok = np.abs(det) > 1e-12
+    inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+    s = P0 - a
+    u = np.einsum("ij,ij->i", s, h) * inv
+    q = np.cross(s, e1)
+    v = (q @ d) * inv
+    t = np.einsum("ij,ij->i", e2, q) * inv
+    return np.sort(t[ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t >= 0) & (t <= 1)])
+
+
+def band_inside(band, V, F, tree):
+    """(metres, metres from its fixed end) of the deepest point of a band inside the closed surface (V, F), whose
+    vertices `tree` (a cKDTree) holds; its fixed end lies outside, the last BAND_END at the body's end is left out."""
+    t = crossings(band.start + NUDGE, band.end + NUDGE, V, F)
+    n = max(2, int(np.ceil(band.length / BAND_STEP)) + 1)
+    s = np.linspace(0.0, 1.0, n)
+    inside = (np.searchsorted(t, s, side="right") % 2 == 1) & (s * band.length <= band.length - BAND_END)
+    if not inside.any():
+        return 0.0, 0.0
+    depth, _ = tree.query(band.start + np.outer(s[inside], band.end - band.start))
+    k = int(np.argmax(depth))
+    return float(depth[k]), float(s[inside][k] * band.length)
+
+
+def against_bands(m, light, q, root, setup, named):
+    """One posed frame's bands: {band id: {"short": metres it is shorter than at rest, "over": metres beyond its
+    longest, "body": metres into the body, "props": metres into a prop or the floor, "where": what for "props"}}."""
+    world = pose.world_matrices(m.skeleton, q, root)
+    drawn = anchors.bands(setup, named, world)
+    if not drawn:
+        return {}
+    from scipy.spatial import cKDTree
+
+    layer = next(iter(light.layers.values()))
+    V = pose.skin(layer.V.astype(np.float64), layer.joints, layer.weights, pose.skin_matrices(m.skeleton, world))
+    F, tree = layer.F.astype(np.int64), cKDTree(V)
+    out = {}
+    for name, band in drawn.items():
+        body, _ = band_inside(band, V, F, tree)
+        n = max(2, int(np.ceil(band.length / BAND_STEP)) + 1)
+        P = band.start + np.outer(np.linspace(0.0, 1.0, n), band.end - band.start)
+        near = np.linalg.norm(P - band.start, axis=1) > BAND_END  # leaving what it is tied to
+        into = {props.FLOOR: float(np.max(-P[:, 1], initial=0.0))}
+        for other, prop in setup.items():
+            if prop.kind in ("box", "cylinder", "ring"):
+                into[other] = float(np.max(-prop.distance(P[near]), initial=0.0))
+        where = max(into, key=into.get)
+        out[name] = {"short": band.band.length - band.length, "over": band.length - band.band.longest, "body": body,
+                     "props": into[where], "where": where}  # fmt: skip
+    return out
+
+
+def check_bands(m, named, setups, poses, clips, light):
+    """A band is taut, no longer than its longest, and its straight line runs outside the body, the props and the floor.
+
+    Arguments as check_anchors takes them; `light`, the lighter model, gives the body's closed surface.
+    """
+    worst = {key: (-np.inf, "") for key in ("short", "over", "body", "props")}
+    judged = 0
+
+    def judge(where, q, root, setup):
+        nonlocal judged
+        for name, found in against_bands(m, light, q, root, setups.get(setup, {}), named).items():
+            judged += 1
+            for key in worst:
+                if found[key] > worst[key][0]:
+                    worst[key] = (
+                        found[key],
+                        f"{where}: {name}" + (f" into {found['where']}" if key == "props" else ""),
+                    )
+
+    for where, q, root, setup, _ in poses:
+        judge(where, q, root, setup)
+    for name, rotations, root, _, setup, _ in clips:
+        for f in range(len(rotations)):
+            judge(f"{name} frame {f}", rotations[f], root[f], setup)
+    if not judged:
+        return True, "no bands"
+    problems = []
+    if worst["short"][0] > 0:
+        problems.append(f"{worst['short'][1]} slack by {worst['short'][0] * 1000:.1f} mm: a band is drawn taut only")
+    if worst["over"][0] > 0:
+        problems.append(f"{worst['over'][1]} stretched {worst['over'][0] * 1000:.1f} mm past its longest")
+    for key, what in (("body", "through the body"), ("props", "through")):
+        if worst[key][0] > BAND_LIMITS["sunk"]:
+            text = worst[key][1] if key == "body" else worst[key][1].replace(" into ", f" {what} ")
+            problems.append(f"{text}{' ' + what if key == 'body' else ''} by {worst[key][0] * 1000:.1f} mm (limit 8)")
+    detail = (
+        f"{judged} bands in poses and frames; at least {-worst['short'][0] * 1000:.0f} mm longer than at rest and "
+        f"{-worst['over'][0] * 1000:.0f} mm short of their longest; into the body "
+        f"{max(worst['body'][0], 0) * 1000:.1f} mm, into a prop or the floor {max(worst['props'][0], 0) * 1000:.1f} mm"
+    )
+    return not problems, "; ".join(problems + [detail])

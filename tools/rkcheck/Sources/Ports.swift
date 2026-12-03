@@ -29,6 +29,24 @@ struct PortPose: Codable {
     var rootTranslation: [Float]
     var setup: String?
     var hold: [String: HoldTarget]?         // as in the metadata
+    var rings: [String: PortRing]?          // by ring of the setup: its nodes as drawn ("Equipment")
+    var bands: [String: PortBand]?          // by band of the setup: its ends and radius as drawn ("Equipment")
+}
+
+struct PortRing: Codable {
+    struct Part: Codable {
+        var translation: [Float]?  // from the ring's node, at the prop's `at`; the strap's is none
+        var rotation: [Float]      // x, y, z, w
+        var stretch: Double?       // the strap's along its length
+    }
+    var ring: Part
+    var strap: Part
+}
+
+struct PortBand: Codable {
+    var from: [Float]    // its `at`
+    var to: [Float]      // its anchor's point
+    var radius: Float    // thinned as it stretches
 }
 
 struct PortClip: Codable {
@@ -50,6 +68,50 @@ struct TimedReach: Codable {
 }
 
 // MARK: check 15
+
+extension Checker {
+    /// The rings of a case drawn by Rings.swift from the case's rotations, against the reference (1e-4).
+    func ringsMet(_ rings: [String: PortRing], setup: String, case values: PortPose, label: String) -> [String] {
+        var local = scene.restTransforms
+        for (j, joint) in meta.joints.enumerated() {
+            if let q = values.rotations[joint.name] { local[j].rotation = simd_quatf(ix: q[0], iy: q[1], iz: q[2], r: q[3]) }
+        }
+        local[0].translation += SIMD3<Float>(values.rootTranslation)
+        let drawn = ringParts(meta, setup: setup, hold: values.hold, world: jointWorld(meta, local))
+        var failures: [String] = []
+        for (id, reference) in rings {
+            guard let parts = drawn[id] else { failures.append("\(label): no ring \(id)"); continue }
+            let turned = { (q: simd_quatf, r: [Float]) in 2 * acos(min(1, abs(simd_dot(q.vector, SIMD4<Float>(r))))) / 2 }
+            let off = [simd_length(parts.ring.translation - SIMD3<Float>(reference.ring.translation ?? [0, 0, 0])),
+                       turned(parts.ring.rotation, reference.ring.rotation), turned(parts.strap.rotation, reference.strap.rotation),
+                       abs(parts.strap.scale.y - Float(reference.strap.stretch ?? 1))]
+            if off.contains(where: { $0 > 1e-4 }) { failures.append("\(label): \(id) drawn \(off.max()!) off") }
+        }
+        return failures
+    }
+}
+
+extension Checker {
+    /// The bands of a case drawn by Rings.swift from the case's rotations, against the reference (1e-4).
+    func bandsMet(_ bands: [String: PortBand], setup: String, case values: PortPose, label: String) -> [String] {
+        var local = scene.restTransforms
+        for (j, joint) in meta.joints.enumerated() {
+            if let q = values.rotations[joint.name] { local[j].rotation = simd_quatf(ix: q[0], iy: q[1], iz: q[2], r: q[3]) }
+        }
+        local[0].translation += SIMD3<Float>(values.rootTranslation)
+        let drawn = bandParts(meta, setup: setup, world: jointWorld(meta, local))
+        var failures: [String] = []
+        for (id, reference) in bands {
+            guard let parts = drawn[id], let prop = meta.setups[setup]?.props.first(where: { $0.id == id }),
+                  let strand = parts.strand, let radius = prop.radius else { failures.append("\(label): no band \(id) drawn"); continue }
+            let off = [simd_length(parts.end - SIMD3<Float>(reference.to)), simd_length(SIMD3<Float>(prop.at) - SIMD3<Float>(reference.from)),
+                       abs(radius * strand.scale.x - reference.radius),
+                       simd_length(SIMD3<Float>(prop.at) + strand.translation * 2 - parts.end)]
+            if off.contains(where: { $0 > 1e-4 }) { failures.append("\(label): \(id) drawn \(off.max()!) off") }
+        }
+        return failures
+    }
+}
 
 /// `files.ports` of the metadata, which Contract.swift's types leave out.
 struct PortsMetadata: Decodable {
@@ -98,6 +160,8 @@ extension Checker {
             rotations(["root": values.turn], "\(pose) turn")
             if values.rootTranslation.count != 3 { failures.append("\(pose): root translation") }
             anchors(values.hold, pose)
+            if let rings = values.rings, let setup = values.setup { failures += ringsMet(rings, setup: setup, case: values, label: pose) }
+            if let bands = values.bands, let setup = values.setup { failures += bandsMet(bands, setup: setup, case: values, label: pose) }
         }
         let keyed = ports.motion.clips ?? [:]
         if Set(ports.clips.keys) != Set(keyed.keys) { failures.append("clips \(ports.clips.keys.sorted())") }

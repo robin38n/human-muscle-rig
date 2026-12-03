@@ -5,6 +5,8 @@ import { FLOOR, type Held, type Skin, Holds, turned } from "./holds";
 import { sample } from "./keys";
 import type { Hold, HoldSpec, HoldTarget, Meta, PortsFile, PoseSpec, PropSpec, Quat, TargetSpec, Vec3 } from "./meta";
 import { type Angles, Rig, fromRotations } from "./rig";
+import { bandsOf } from "./bands";
+import { ringsOf } from "./rings";
 
 // The reference data for ports (dist/human-muscle-rig.ports.json) met as a port meets it: from the release alone, each
 // step fed with the file's value of the step before, so that a difference names the rule it lies in. The tests skip
@@ -109,6 +111,14 @@ function targetOf(written: TargetSpec, props: PropSpec[]): HoldTarget {
   const p = props.find((candidate) => candidate.id === prop)!;
   const unit = (i: number, sign = 1) => [0, 1, 2].map((k) => (k === i ? sign : 0)) as Vec3;
   const along = (d: Vec3, s: number) => p.at.map((v, k) => v + s * d[k]) as Vec3;
+  if (p.kind === "ring") {
+    // as far below `at` as the taut strap and the leaning ring reach (docs/INTEGRATION.md "Equipment")
+    const [x, z] = written.swing ?? [0, 0];
+    const phi = ((written.tilt ?? 0) * Math.PI) / 180;
+    const reach = 2 * p.radius! * Math.cos(phi) + Math.sqrt(p.strap! ** 2 - (2 * p.radius! * Math.sin(phi)) ** 2);
+    const point: Vec3 = [p.at[0] + x, p.at[1] - Math.sqrt(reach ** 2 - x * x - z * z), p.at[2] + z];
+    return { kind: "point", prop, point, tilt: written.tilt ?? 0 };
+  }
   if (p.kind === "cylinder") {
     const axis = unit("xyz".indexOf(p.axis!));
     return written.at === undefined
@@ -200,6 +210,47 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
       expect(hold === undefined, name).toBe(pose.hold === undefined);
       for (const [anchor, target] of Object.entries(pose.hold ?? {})) {
         expect(rounded(hold![anchor]), `${name}: ${anchor}`).toEqual(target);
+      }
+    }
+  });
+
+  it("draws the rings of a pose where its hands hold them, from its rotations (engine/rings.ts)", () => {
+    const cases = Object.entries(poses).filter(([, pose]) => pose.rings);
+    expect(cases.length).toBeGreaterThan(0);
+    for (const [name, pose] of cases) {
+      const world = rig.world(rotations(pose.rotations), pose.rootTranslation);
+      const joint = (j: string) => {
+        const i = rig.index.get(j)!;
+        return new THREE.Matrix4().compose(world.position[i], world.rotation[i], new THREE.Vector3(1, 1, 1));
+      };
+      const drawn = ringsOf(props(pose.setup), pose.hold, meta!.anchors, joint);
+      for (const [id, ref] of Object.entries(pose.rings!)) {
+        const parts = drawn.get(id)!;
+        expect(metres(parts.ring.position.toArray(), ref.ring.translation), `${name}: ${id}`).toBeLessThan(METRES);
+        expect(degrees(parts.ring.quaternion, quat(ref.ring.rotation)), `${name}: ${id}`).toBeLessThan(DEGREES);
+        expect(degrees(parts.strap.quaternion, quat(ref.strap.rotation)), `${name}: ${id}`).toBeLessThan(DEGREES);
+        expect(parts.strap.stretch, `${name}: ${id}`).toBeCloseTo(ref.strap.stretch, 5);
+      }
+    }
+  });
+
+  it("draws the bands of a pose between their ends, from its rotations (engine/bands.ts)", () => {
+    const cases = Object.entries(poses).filter(([, pose]) => pose.bands);
+    expect(cases.length).toBeGreaterThan(0);
+    for (const [name, pose] of cases) {
+      const world = rig.world(rotations(pose.rotations), pose.rootTranslation);
+      const joint = (j: string) => {
+        const i = rig.index.get(j)!;
+        return new THREE.Matrix4().compose(world.position[i], world.rotation[i], new THREE.Vector3(1, 1, 1));
+      };
+      const drawn = bandsOf(props(pose.setup), meta!.anchors, joint);
+      for (const [id, ref] of Object.entries(pose.bands!)) {
+        const parts = drawn.get(id)!;
+        expect(parts.taut, `${name}: ${id}`).toBe(true);
+        expect(metres(parts.end.toArray(), ref.to), `${name}: ${id}`).toBeLessThan(METRES);
+        const from = props(pose.setup).find((p) => p.id === id)!.at;
+        expect(metres(from, ref.from), `${name}: ${id}`).toBeLessThan(METRES);
+        expect(parts.radius, `${name}: ${id}`).toBeCloseTo(ref.radius, 6);
       }
     }
   });

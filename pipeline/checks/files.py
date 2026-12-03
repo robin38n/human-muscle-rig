@@ -191,6 +191,18 @@ def check_usd_checker(variant="full"):
     return not bad, f"{last}{setups}" + (f"; failed: {', '.join(bad)}" if bad else "")
 
 
+def _corners(gltf, accessor, node, at):
+    """[(low, high)] of the meshes of a GLB node and the nodes under it, moved by `at` and their own translations."""
+    at = at + np.array(node.get("translation", (0.0, 0.0, 0.0)))
+    found = []
+    if "mesh" in node:
+        V = accessor(gltf["meshes"][node["mesh"]]["primitives"][0]["attributes"]["POSITION"])
+        found.append((at + V.min(0), at + V.max(0)))
+    for child in node.get("children", ()):
+        found += _corners(gltf, accessor, gltf["nodes"][child], at)
+    return found
+
+
 def check_setup_files():
     """Every setup file holds the props of the metadata, each at its place and of its size, in both formats."""
     from pxr import Usd, UsdGeom
@@ -201,16 +213,22 @@ def check_setup_files():
         gltf, accessor = read_glb(DIST / setup["files"]["glb"])
         nodes = {n["name"]: n for n in gltf["nodes"]}
         stage = Usd.Stage.Open(str(DIST / setup["files"]["usdz"]))
+        loaded = props.load({name: {"props": setup["props"]}})[name]
         for spec in setup["props"]:
-            prop = props.load({name: {"props": [spec]}})[name][spec["id"]]
-            low, high = np.array(prop.at) - prop.half, np.array(prop.at) + prop.half
+            prop = loaded[spec["id"]]
+            low, high = prop.bounds()
             node = nodes.get(spec["id"])
-            if node is None or "mesh" not in node:
+            if prop.kind == "band":  # an empty node at its fixed end
+                at = np.array(node.get("translation", (0.0, 0.0, 0.0))) if node is not None else None
+                if at is None or abs(at - low).max() > tolerance or not stage.GetPrimAtPath(f"/Setup/{spec['id']}"):
+                    problems.append(f"{name}: {spec['id']} is not where the metadata puts it")
+                continue
+            found = _corners(gltf, accessor, node, np.zeros(3)) if node is not None else []
+            if not found:
                 problems.append(f"{name}: {spec['id']} missing in the GLB")
             else:
-                V = accessor(gltf["meshes"][node["mesh"]]["primitives"][0]["attributes"]["POSITION"])
-                at = np.array(node["translation"])
-                if abs(at + V.min(0) - low).max() > tolerance or abs(at + V.max(0) - high).max() > tolerance:
+                lo, hi = np.min([f[0] for f in found], axis=0), np.max([f[1] for f in found], axis=0)
+                if abs(lo - low).max() > tolerance or abs(hi - high).max() > tolerance:
                     problems.append(f"{name}: {spec['id']} is not where the metadata puts it in the GLB")
             prim = stage.GetPrimAtPath(f"/Setup/{spec['id']}")
             if not prim:

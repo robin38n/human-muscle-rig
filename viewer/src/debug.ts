@@ -134,6 +134,15 @@ function targetSpec(entry: SavedHold[string], props: SetupProps): string | null 
   const prop = props.find((p) => p.id === entry.prop);
   if (!prop) return null;
   if (entry.kind === "line") return prop.id;
+  if (prop.kind === "ring") {
+    const r = (v: number) => Math.round(v * 1e4) / 1e4;
+    const swing = [r(entry.point[0] - prop.at[0]), r(entry.point[2] - prop.at[2])];
+    const options = [
+      swing[0] || swing[1] ? `swing: [${swing.join(", ")}]` : "",
+      entry.tilt ? `tilt: ${entry.tilt}` : "",
+    ];
+    return options.some(Boolean) ? `{prop: ${prop.id}, ${options.filter(Boolean).join(", ")}}` : prop.id;
+  }
   if (entry.kind === "point") {
     const i = "xyz".indexOf(prop.axis ?? "x");
     const at = entry.point[i] - prop.at[i];

@@ -306,6 +306,42 @@
     "sunk": 0.0
    }
   },
+  "pose band_hang": {
+   "full": {
+    "band_body": 0.0,
+    "band_over": -1.147143,
+    "band_props": 0.0,
+    "band_short": -0.352857,
+    "crossing": 0.018494,
+    "distorted": 0.008485,
+    "flipped": 0.008883,
+    "gap": 0.0,
+    "grip": 0.347896,
+    "grip_slide": 0.0,
+    "limbs_lower": 0.0,
+    "limbs_upper": 0.0086,
+    "miss": 1e-06,
+    "pressed": 0.003378,
+    "see_through": 0.000146,
+    "stretch_high": 1.661994,
+    "stretch_low": 0.725382,
+    "sunk": 0.0,
+    "volume_high": 1.350173,
+    "volume_low": 0.619216
+   },
+   "lite": {
+    "distorted": 0.021951,
+    "flipped": 0.012414,
+    "follow": 0.0,
+    "gap": 0.0,
+    "grip": 0.347896,
+    "grip_slide": 0.0,
+    "miss": 1e-06,
+    "pressed": 0.002684,
+    "see_through": 0.00051,
+    "sunk": 0.0
+   }
+  },
   "pose bar_grip": {
    "full": {
     "crossing": 0.000559,
@@ -1043,6 +1079,74 @@
     "miss": 0.0,
     "pressed": 0.0,
     "see_through": 4.3e-05,
+    "sunk": 0.0
+   }
+  },
+  "pose ring_hang": {
+   "full": {
+    "crossing": 0.012065,
+    "distorted": 0.005412,
+    "flipped": 0.006725,
+    "gap": 0.0,
+    "grip": 6.837407,
+    "grip_slide": 0.0,
+    "limbs_lower": 0.0,
+    "limbs_upper": 0.008927,
+    "miss": 0.000307,
+    "pressed": 0.007287,
+    "see_through": 0.000126,
+    "strap": 0.0,
+    "stretch_high": 1.638661,
+    "stretch_low": 0.73769,
+    "sunk": 0.0,
+    "volume_high": 1.293662,
+    "volume_low": 0.66208
+   },
+   "lite": {
+    "distorted": 0.018015,
+    "flipped": 0.008578,
+    "follow": 0.0,
+    "gap": 0.0,
+    "grip": 6.837407,
+    "grip_slide": 0.0,
+    "miss": 0.000307,
+    "pressed": 0.007921,
+    "see_through": 0.000358,
+    "strap": 0.0,
+    "sunk": 0.0
+   }
+  },
+  "pose ring_support": {
+   "full": {
+    "crossing": 0.004751,
+    "distorted": 0.000157,
+    "flipped": 3.6e-05,
+    "gap": 0.0,
+    "grip": 1.623959,
+    "grip_slide": 0.0,
+    "limbs_lower": 0.0,
+    "limbs_upper": 0.004,
+    "miss": 0.000428,
+    "pressed": 0.003882,
+    "see_through": 4.4e-05,
+    "strap": 2.4e-05,
+    "stretch_high": 1.036806,
+    "stretch_low": 0.733804,
+    "sunk": 0.0,
+    "volume_high": 1.045946,
+    "volume_low": 0.795574
+   },
+   "lite": {
+    "distorted": 0.000706,
+    "flipped": 0.000757,
+    "follow": 0.0,
+    "gap": 0.0,
+    "grip": 1.623959,
+    "grip_slide": 0.0,
+    "miss": 0.000428,
+    "pressed": 0.004948,
+    "see_through": 0.0,
+    "strap": 2.4e-05,
     "sunk": 0.0
    }
   },

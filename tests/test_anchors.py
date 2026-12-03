@@ -1,4 +1,5 @@
 import json
+import re
 
 import jsonschema
 import numpy as np
@@ -1457,3 +1458,114 @@ def test_a_headstand_on_the_crown_and_a_tripod_with_the_knees_on_the_upper_arms_
     for layers in (m.layers, lite.build(lambda *_: None).layers):
         worst, away = holds.against_body(m, layers, world, touches)
         assert worst["miss"][0] < holds.HOLD_LIMITS["miss"] and not away, worst
+
+
+# ---- rings (DESIGN 40)
+
+RINGS = """
+poses:
+  both_on_one: {base: ring_hang, hold: {palm: ring_r}}
+  flat_on_ring: {base: ring_hang, hold: {flat_palm_r: ring_r, palm_l: ring_l}}
+clips:
+  let_go_of_a_ring:
+    setup: rings
+    keys:
+      - [0.0, ring_support]
+      - [0.5, ring_support, {let_go: [palm_l]}]
+      - [1.0, ring_support]
+  ring_moved:
+    setup: rings
+    keys:
+      - [0.0, ring_support]
+      - [0.5, ring_support, {hold: {palm_r: {prop: ring_r, tilt: 10},
+                                    palm_l: {prop: ring_l, swing: [-0.04, 0], tilt: 20}}}]
+"""
+
+
+@pickled
+@pytest.mark.parametrize(
+    "kind, name, problem",
+    [
+        ("pose", "both_on_one", "a ring holds one hand, not palm_r and palm_l"),
+        ("pose", "flat_on_ring", "a ring is held by a hand, by palm, false_grip, palm_heel"),
+        ("clip", "let_go_of_a_ring", "clip let_go_of_a_ring at 0.5 s: a ring is held from the first key to the last"),
+        ("clip", "ring_moved", "clip ring_moved at 0.5 s: a ring is held from the first key to the last"),
+    ],
+)
+def test_a_ring_holds_one_hand_by_a_grip_and_in_a_clip_from_the_first_key_to_the_last(tmp_path, kind, name, problem):
+    from pipeline import model
+
+    m = model.build(lambda *_: None)
+    path = tmp_path / "rings.yaml"
+    path.write_text(RINGS)
+    motion = pose.Motion(m.skeleton, [ROOT / "rig" / "motion", path], anchors=anchors.load(m.skeleton))
+    with pytest.raises(ValueError, match=re.escape(problem)):
+        (anchors.pose_hold if kind == "pose" else anchors.clip_holds)(motion, name)
+
+
+@pickled
+def test_a_ring_hold_is_a_point_with_its_tilt_and_the_hands_lines_are_in_the_anchors(tmp_path):
+    from pipeline import model
+
+    m = model.build(lambda *_: None)
+    motion = pose.Motion.of(m)
+    setup, hold = anchors.pose_hold(motion, "ring_support")
+    assert setup == "rings" and hold["palm_r"] == {"kind": "point", "prop": "ring_r", "point": hold["palm_r"]["point"],
+                                                   "tilt": 20.0}  # fmt: skip
+    assert np.allclose(hold["palm_r"]["point"], motion.setups["rings"]["ring_r"].grip((0.04, 0.0), 20), atol=1e-6)
+    listed = anchors.describe(m.skeleton, motion.anchors)
+    assert set(a for a, e in listed.items() if "along" in e) == {
+        f"{g}{s}" for g in ("palm", "false_grip", "palm_heel") for s in ("_r", "_l")
+    }
+    assert listed["false_grip_l"]["along"] == [-1.0, 0.0, 0.0]
+    assert listed["palm_r"]["back"] == [-0.161988, -0.259981, -0.95193]
+    q, root = anchors.place_pose(m, motion, "ring_support")
+    targets = anchors.held(hold, anchors.listed(m.skeleton, listed))
+    held = [(a, t, hold[a.name]["prop"]) for a, t in targets.items()]
+    drawn = anchors.rings(motion.setups["rings"], held, pose.world_matrices(m.skeleton, q, root))
+    assert set(drawn) == {"ring_r", "ring_l"} and all(abs(d.length - 0.5) < 1e-3 for d in drawn.values())
+
+
+# ---- a band (DESIGN 40)
+
+
+@pickled
+@pytest.mark.parametrize("anchor", ["upper_back", "instep", "no_such_place"])
+def test_a_band_ends_at_a_point_anchor_of_the_body_with_its_side(tmp_path, anchor):
+    from pipeline import model
+
+    m = model.build(lambda *_: None)
+    path = tmp_path / "band.yaml"
+    path.write_text(f"""
+setups:
+  tied:
+    props:
+      - {{id: bar, kind: cylinder, axis: x, radius: 0.014, length: 1.2, at: [0.0, 2.3, 0.0]}}
+      - {{id: band, kind: band, at: [-0.08, 2.29, 0.01], anchor: {anchor}, length: 1.0, longest: 2.5, radius: 0.006}}
+poses:
+  tied_hang: {{base: chin_up_hang, setup: tied}}
+""")
+    motion = pose.Motion(m.skeleton, [ROOT / "rig" / "motion", path], anchors=anchors.load(m.skeleton))
+    with pytest.raises(ValueError, match=re.escape(f"band band ends at a point anchor with its side, not {anchor!r}")):
+        anchors.pose_hold(motion, "tied_hang")
+
+
+@pickled
+def test_bands_that_are_slack_overstretched_or_run_through_the_body_or_a_prop_fail_by_name(tmp_path):
+    import json
+
+    from pipeline import bake
+
+    with pytest.raises(SystemExit, match=r"check\(s\) failed"):
+        bake.run(ROOT / "tests" / "data" / "bands_wrong.yaml", tmp_path, log=lambda *_: None)
+    results = {r["name"]: r for r in json.loads((tmp_path / "report.json").read_text())}
+    detail = results["bands"]["detail"]
+    assert not results["bands"]["ok"]
+    for problem in (
+        "pose band_slack: band slack by 147.1 mm: a band is drawn taut only",
+        "pose band_too_short: band stretched 152.9 mm past its longest",
+        "pose band_through_body: band through the body by 103.",
+        "pose band_through_post: band through post_r by 28.",
+    ):
+        assert problem in detail, detail
+    assert all(r["ok"] for name, r in results.items() if name != "bands"), [r for r in results.values() if not r["ok"]]

@@ -233,12 +233,22 @@ def linear(srgb):
 def write_static(path, name, meshes, srgb, info):
     """Write static meshes as a GLB: a node `name` holding one node per mesh, all of one plain colour.
 
-    meshes: [{"name", "at" (translation of its node), "V", "F", "N"}]; srgb: the colour, 0-255.
+    meshes: [{"name", "at" (translation of its node), "V", "F", "N"}], or in place of V, F and N `children`, meshes
+    of the same form whose nodes hang under that node; srgb: the colour, 0-255.
     """
     buf = _Buffer()
-    nodes = [{"name": name, **({"children": list(range(1, len(meshes) + 1))} if meshes else {})}]
+    nodes = [{"name": name}]
     gltf_meshes = []
-    for i, mesh in enumerate(meshes):
+
+    def add(mesh, parent):
+        node = {"name": mesh["name"], "translation": [float(v) for v in mesh["at"]]}
+        nodes[parent].setdefault("children", []).append(len(nodes))
+        nodes.append(node)
+        if "children" in mesh:
+            here = len(nodes) - 1
+            for child in mesh["children"]:
+                add(child, here)
+            return
         attributes = {
             "POSITION": buf.accessor(mesh["V"].astype("<f4"), FLOAT, "VEC3", ARRAY_BUFFER, bounds=True),
             "NORMAL": buf.accessor(mesh["N"].astype("<f4"), FLOAT, "VEC3", ARRAY_BUFFER),
@@ -247,7 +257,10 @@ def write_static(path, name, meshes, srgb, info):
         gltf_meshes.append(
             {"name": mesh["name"], "primitives": [{"attributes": attributes, "indices": indices, "material": 0}]}
         )
-        nodes.append({"name": mesh["name"], "mesh": i, "translation": [float(v) for v in mesh["at"]]})
+        node["mesh"] = len(gltf_meshes) - 1
+
+    for mesh in meshes:
+        add(mesh, 0)
     gltf = {
         "asset": {
             "version": "2.0",

@@ -3,7 +3,7 @@
 // (`Holds.pose`, `playClip`); and the own pose saved into it, in the public form (schema/motion.schema.json).
 import { type Holds, type SavedHold, placesOf, turned } from "./holds";
 import { type Played, holdOf, placeClip, planClip, playClip, reaching } from "./keys";
-import type { Clip, HoldSpec, Meta, MotionFile, Pose, PoseSpec, PropSpec, TargetSpec } from "./meta";
+import type { Clip, HoldSpec, Meta, MotionFile, Pose, PoseSpec, PropSpec, TargetSpec, Vec3 } from "./meta";
 import { type Angles, type Rig, toRotations } from "./rig";
 
 /** A motion file opened in the viewer, and what the runtime makes of it. */
@@ -80,19 +80,26 @@ const names: Check = (v, at) => {
 };
 
 const target: Check = (v, at) => {
+  const pair: Check = (s, where) => (
+    list(number())(s, where),
+    (s as number[]).length === 2 || fail(where, "needs 2 numbers")
+  );
   object({
     prop: name,
     at: number(),
     face: (f, where) => FACES.includes(f as string) || fail(where, `must be one of ${FACES.join(", ")}`),
+    swing: pair,
+    tilt: (d, where) => (number()(d, where), Math.abs(d as number) < 90 || fail(where, "must lie between -90 and 90")),
     pin: (p, where) => p === true || fail(where, "must be true"),
     anchor: name,
   })(v, at);
   const t = v as TargetSpec;
   const alone = t.pin || t.anchor !== undefined;
+  const options = [t.at !== undefined, t.face !== undefined, t.swing !== undefined || t.tilt !== undefined];
   if (alone ? Object.keys(t).length > 1 : t.prop === undefined)
-    fail(at, "is a prop (with `at` or `face`), a pin or another anchor");
-  if (t.prop === "pin" || (t.at !== undefined && t.face !== undefined))
-    fail(at, "is a prop (with `at` or `face`), a pin or another anchor");
+    fail(at, "is a prop (with `at`, `face` or `swing` and `tilt`), a pin or another anchor");
+  if (t.prop === "pin" || options.filter(Boolean).length > 1)
+    fail(at, "is a prop (with `at`, `face` or `swing` and `tilt`), a pin or another anchor");
 };
 const hold = byName(target, 1);
 const pose = object({
@@ -123,9 +130,54 @@ const prop: Check = (v, at) => {
     const known = { id, kind: () => {}, at: vec3, axis, radius: number(0, false), length: number(0, false) };
     return object(known, ["id", "at", "axis", "radius", "length"])(v, at);
   }
-  fail(at, "must be a box or a cylinder");
+  if (kind === "ring") {
+    const known = {
+      id,
+      kind: () => {},
+      at: vec3,
+      strap: number(0, false),
+      radius: number(0, false),
+      tube: number(0, false),
+    };
+    object(known, ["id", "at", "strap", "radius", "tube"])(v, at);
+    const r = v as unknown as PropSpec;
+    return r.tube! < r.radius! || fail(at, "a ring's tube is thinner than the ring is wide (tube < radius)");
+  }
+  if (kind === "band") {
+    const known = {
+      id,
+      kind: () => {},
+      at: vec3,
+      anchor: name,
+      length: number(0, false),
+      longest: number(0, false),
+      radius: number(0, false),
+    };
+    object(known, ["id", "at", "anchor", "length", "longest", "radius"])(v, at);
+    const b = v as unknown as PropSpec;
+    return b.longest! > b.length! || fail(at, "a band stretches (longest > length)");
+  }
+  fail(at, "must be a box, a cylinder, a ring or a band");
 };
-const setup = object({ props: list(prop, 1) }, ["props"]);
+/** Metres from a point to a box or cylinder; negative inside (pipeline/props.py `Prop.distance`). */
+const outside = (p: PropSpec, point: Vec3) => {
+  const local = point.map((v, k) => Math.abs(v - p.at[k]));
+  let out = local.map((v, k) => v - (p.size?.[k] ?? 0) / 2);
+  if (p.kind === "cylinder") {
+    const i = "xyz".indexOf(p.axis!);
+    out = [Math.hypot(...local.filter((_, k) => k !== i)) - p.radius!, local[i] - p.length! / 2];
+  }
+  return Math.hypot(...out.map((v) => Math.max(v, 0))) + Math.min(Math.max(...out), 0);
+};
+const setup: Check = (v, at) => {
+  object({ props: list(prop, 1) }, ["props"])(v, at);
+  const props = (v as { props: PropSpec[] }).props;
+  const solid = props.filter((p) => p.kind === "box" || p.kind === "cylinder");
+  for (const band of props.filter((p) => p.kind === "band")) {
+    if (Math.abs(band.at[1]) > 0.01 && !solid.some((p) => outside(p, band.at) <= 0.01))
+      fail(at, `band ${band.id} is tied to a box, a cylinder or the floor: \`at\` on one`);
+  }
+};
 const place: Check = (v, at) => {
   object({ joint: name, at: vec3, facing: vec3, region: list(name, 1), within: number(0, false) })(v, at);
   const a = v as Record<string, unknown>;
@@ -489,6 +541,17 @@ function targetSpec(entry: SavedHold[string], props: PropSpec[]): TargetSpec {
   if (entry.prop === "floor") return { prop: "floor" };
   const prop = props.find((p) => p.id === entry.prop);
   if (!prop) throw new Error(`no prop ${entry.prop} on stage`);
+  if (prop.kind === "ring") {
+    const swing: [number, number] = [
+      round(entry.point[0] - prop.at[0], 1e-4),
+      round(entry.point[2] - prop.at[2], 1e-4),
+    ];
+    return {
+      prop: prop.id,
+      ...((swing[0] || swing[1]) && { swing }),
+      ...(entry.tilt && { tilt: entry.tilt }),
+    };
+  }
   if (prop.kind === "cylinder") {
     const i = "xyz".indexOf(prop.axis!);
     return entry.kind === "line" ? { prop: prop.id } : { prop: prop.id, at: round(entry.point[i] - prop.at[i], 1e-4) };

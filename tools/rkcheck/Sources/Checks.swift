@@ -89,10 +89,16 @@ struct CheckResult: Encodable {
                 guard let part = FigureScene.collect(entity).first(where: { $0.name == prop.id }) else {
                     failures.append("\(setup): no \(prop.id)"); continue
                 }
+                let (low, high) = prop.bounds
+                if prop.kind == "band" {  // an empty node at its fixed end, the strand drawn by Rings.swift
+                    let deviation = simd_reduce_max(simd_abs(part.position(relativeTo: nil) - low))
+                    worst = max(worst, deviation)
+                    if deviation > 1e-4 { failures.append("\(setup).\(prop.id): \(deviation) m off") }
+                    continue
+                }
                 let bounds = part.visualBounds(relativeTo: nil)
-                let at = SIMD3<Float>(prop.at)
-                let deviation = max(simd_reduce_max(simd_abs(bounds.min - (at - prop.half))),
-                                    simd_reduce_max(simd_abs(bounds.max - (at + prop.half))))
+                let deviation = max(simd_reduce_max(simd_abs(bounds.min - low)),
+                                    simd_reduce_max(simd_abs(bounds.max - high)))
                 worst = max(worst, deviation)
                 if deviation > 1e-4 { failures.append("\(setup).\(prop.id): \(deviation) m off") }
             }
