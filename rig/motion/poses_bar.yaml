@@ -61,9 +61,12 @@ poses:
     hand: {flexion: 5.7, deviation: -16.8}
     neck: {flexion: -12.4}              # the head further back than at the top: the face passes behind the bar
   # Hanging with the legs held out level in front, a band from the bar to the right instep (setup pullup_bar_band): the
-  # band runs in front of the face and chest, clear of them, stretched to 1.35 m.
+  # band runs in front of the face and chest, clear of them. The body is turned 8.3 degrees about the bar, the hips behind
+  # it, and the thighs bent 98.3, so that the legs are level and the centre of mass hangs under the bar (docs/DESIGN.md
+  # §41).
   band_hang:
     public: true
     base: chin_up_hang
     setup: pullup_bar_band
-    thigh: {flexion: 90}
+    root: {flexion: 8.3}
+    thigh: {flexion: 98.3}

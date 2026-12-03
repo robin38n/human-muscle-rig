@@ -1,19 +1,22 @@
 # Poses and clips that look right where the checks' limits were once below them (docs/DESIGN.md §36): `pipeline motion`
 # bakes and checks this file as a file of one's own, and every check passes (tests/test_record.py does it). Each is
-# described by its numbers; none is an example of the release.
+# described by its numbers; none is an example of the release. The hangs are turned about the bar so that the centre of
+# mass hangs under it (§41); the angles of the joints are as measured.
 
 poses:
   hang_knees_raised:                # hanging from the bar, hips and knees bent 110: a clip's top that once failed
     base: chin_up_hang
+    root: {flexion: 6.2}
     thigh: {flexion: 110}
     shin: {flexion: 110}
   hang_tuck:                        # hanging, hips 125, knees 145: flipped 1.5 %, over a pose's 1.2 % then
     base: chin_up_hang
+    root: {flexion: 5}
     thigh: {flexion: 125}
     shin: {flexion: 145}
-  hang_lean_back:                   # hanging leant back 45, the arms at 135, hips and knees at 90: a clip's top crossed 2.2 %
-    base: chin_up_hang
-    root: {flexion: -45}
+  hang_lean_back:                   # hanging, the arms at 135, hips and knees at 90: a clip's top crossed 2.2 % (leant back
+    base: chin_up_hang              # 45 there, 14 here)
+    root: {flexion: -14.2}
     upper_arm: {flexion: 135, abduction: -5.3}
     thigh: {flexion: 90}
     shin: {flexion: 90}

@@ -1,6 +1,8 @@
-"""Balance (DESIGN 20, 28, 34): the centre of mass of a table of segments, the support of what touches the floor, and
-the check on the examples, on squats of two poses and on figures that sit or lie."""
+"""Balance (DESIGN 20, 28, 34, 41): the centre of mass of a table of segments, the support of what holds the figure, and
+the check on the examples, on squats of two poses, on figures that sit or lie, and on figures a bar holds, at rest and
+moving."""
 
+import copy
 import json
 
 import numpy as np
@@ -8,7 +10,7 @@ import pytest
 import yaml
 
 from pipeline import anchors, bake, balance, build, lite, model, pose, verify
-from pipeline.paths import BUILD, DIST, RIG
+from pipeline.paths import BUILD, DIST, RIG, ROOT
 
 pickled = pytest.mark.skipif(
     not ((BUILD / "model.pkl").exists() and (DIST / "human-muscle-rig.json").exists()), reason="build the model first"
@@ -38,6 +40,47 @@ def test_a_point_lies_inside_a_polygon_by_its_distance_to_the_nearest_edge_line(
 def test_points_without_area_have_no_support():
     line = np.array([[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]])
     assert len(balance.hull(line)) == 0 and balance.inside(balance.hull(line), np.array([1.0, 0.0])) == -np.inf
+
+
+# ---- what holds the figure (DESIGN 41)
+
+BAR = np.array([[-0.2, 0.0], [0.2, 0.0]])  # two hands on a bar along x, seen from above
+
+
+@pytest.mark.parametrize(
+    "point, inside, way",
+    [
+        ((0.5, 0.7), 0.3, (0.0, 1.0)),  # a support with area as before, and the way out nearest the point
+        ((1.5, 0.5), -0.5, (1.0, 0.0)),
+        ((0.9, 0.2), 0.1, (1.0, 0.0)),
+    ],
+)
+def test_a_support_with_area_says_how_far_inside_and_the_way_out(point, inside, way):
+    d, out = balance.within(SQUARE, np.array(point))
+    assert d == pytest.approx(inside) and np.allclose(out, way)
+
+
+def test_two_hands_on_a_bar_carry_on_the_line_between_them_and_one_hand_at_its_point():
+    d, out = balance.within(BAR, np.array([0.05, -0.312]))
+    assert d == pytest.approx(-0.312) and np.allclose(out, (0.0, -1.0))  # 312 mm off the bar's upright plane
+    assert balance.within(BAR, np.array([0.0, 0.0]))[0] == pytest.approx(0.0)  # on it: nothing inside a line
+    d, _ = balance.within(BAR, np.array([0.5, 0.0]))
+    assert d == pytest.approx(-0.3)  # beyond a hand along the bar: off its end
+    d, _ = balance.within(BAR[:1], np.array([-0.2, 0.04]))
+    assert d == pytest.approx(-0.04)  # one hand: the plumb line through it
+
+
+def test_hands_on_bars_at_different_heights_hold_a_turn_in_the_directions_they_span():
+    level = [(np.array([-0.2, 2.3, 0.0]), 2.3), (np.array([0.2, 2.3, 0.0]), 2.3)]
+    assert balance.spans(level) == []  # one level bar: no turn
+    pole = [(np.array([0.0, 1.9, 0.0]), 1.9), (np.array([0.0, 1.2, 0.0]), 1.2)]
+    assert len(balance.spans(pole)) == 2  # one hand over the other on a pole: a flag is answered anywhere
+    assert balance.within(BAR, np.array([3.0, -2.0]), balance.spans(pole))[0] == np.inf
+    apart = [(np.array([0.0, 2.3, 0.0]), 2.3), (np.array([0.0, 1.5, 0.4]), 1.5)]  # a high bar and a low one
+    (across,) = balance.spans(apart)
+    assert np.allclose(np.abs(across), (0.0, 1.0))  # a turn along the line between them, not across it
+    d, _ = balance.within(np.array([[0.0, 0.0], [0.0, 0.4]]), np.array([0.1, 3.0]), [across])
+    assert d == pytest.approx(-0.1)
 
 
 # ---- the table and the centre of mass
@@ -125,13 +168,15 @@ STANDING = {
 @pickled
 def test_the_poses_on_the_floor_are_judged_on_all_that_touches_it_those_lying_on_the_trunk_too(models):
     m, light = models
-    named, _, poses, _ = verify.written(m)
-    judged, left_out = {}, {}
+    named, setups, poses, _ = verify.written(m)
+    judged, held, left_out = {}, {}, {}
     for p in poses:
-        least, _, counts = balance.judge(m, named, [p], [], light)
+        least, counts = balance.judge(m, named, [p], [], light, setups=setups)
         name = p[0].removeprefix("pose ")
-        if counts["judged"]:
-            judged[name] = least
+        if counts[balance.KINDS[1]]:
+            held[name] = least[balance.KINDS[1]][0]
+        elif counts["judged"]:
+            judged[name] = least[balance.KINDS[0]][0]
         else:
             left_out[name] = next(reason for reason, n in counts.items() if n)
     assert STANDING <= set(judged)
@@ -141,7 +186,9 @@ def test_the_poses_on_the_floor_are_judged_on_all_that_touches_it_those_lying_on
         judged
     )
     assert all(least > 0.015 for least in judged.values()), judged  # the planche's 19.6 mm the least
-    assert left_out["wall_sit"] == left_out["chin_up_hang"] == "held by a prop"
+    assert judged["wall_sit"] > 0.1  # on the floor and against the wall since §41: between feet and back
+    assert {"chin_up_hang", "ring_hang", "ring_support", "band_hang"} <= set(held)  # since §41
+    assert all(d > -balance.HELD for d in held.values()), held  # ring_support's 26.1 mm off the most
     assert left_out["human_flag"] == "in the air"
     # on the back since §34: supine_rest and crunch_top rest where they roll to, the bridge on its upper back and feet
     assert all(judged[name] > 0.08 for name in ("supine_rest", "crunch_top", "glute_bridge")), judged
@@ -152,13 +199,17 @@ def test_the_poses_on_the_floor_are_judged_on_all_that_touches_it_those_lying_on
 @pickled
 def test_the_examples_pass_with_room_and_the_frames_left_out_are_counted(models):
     m, light = models
-    least, where, counts = balance.judge(m, *verify.written(m)[:1], *verify.written(m)[2:], light)
-    assert least > 0.015, where  # the least is the planche's, 19.6 mm
+    named, setups, poses, clips = verify.written(m)
+    least, counts = balance.judge(m, named, poses, clips, light, setups=setups)
+    d, where, _ = least[balance.KINDS[0]]
+    assert d > 0.015, where  # the least is the planche's, 19.6 mm
     assert counts["judged"] > 520  # the push-ups and the handstand push-up as well since §28, the crunch since §34
     assert counts["in the air"] >= 20  # jumping_jack
-    assert counts["held by a prop"] > 0  # chin_up
-    ok, detail = balance.check(m, *verify.written(m), light)
-    assert ok and detail.startswith(f"{counts['judged']} poses and frames judged; not judged: "), detail
+    assert counts[balance.KINDS[1]] > 85  # the chin-up's frames and the poses on the bar and the rings since §41
+    d, where, _ = least[balance.KINDS[1]]
+    assert d > -balance.HELD, where
+    ok, detail = balance.check(m, named, setups, poses, clips, light)
+    assert ok and detail.startswith(f"{counts['judged']} poses and frames judged, "), detail
 
 
 # ---- squats of two poses and a pose leaning back, from files
@@ -235,7 +286,8 @@ def balance_of(m, light, path):
         poses.append((f"pose {name}", q, root, *anchors.pose_hold(motion, name)))
     clips = [(c["name"], c["rotations"], c["root_translation"], c["holds"], c["setup"], c["loop"])
              for c in build.sample_clips(m, motion)]  # fmt: skip
-    return balance.judge(m, motion.anchors, poses, clips, light)
+    least, counts = balance.judge(m, motion.anchors, poses, clips, light, setups=motion.setups)
+    return {kind: entry[:2] for kind, entry in least.items()}, counts
 
 
 @pytest.fixture(scope="module")
@@ -265,18 +317,20 @@ def test_the_same_squat_with_a_key_passed_halfway_down_like_the_examples_passes_
     results = bake.run(squats / "with.yaml", squats / "out_with", log=lambda *_: None)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
     balance_result = next(r for r in results if r["name"] == "balance")
-    assert balance_result["detail"].startswith("99 poses and frames judged; centre of mass at least ")
+    assert balance_result["detail"].startswith("99 poses and frames judged; on surfaces: centre of mass at least ")
 
 
 @pickled
 def test_a_pose_leaning_far_back_on_its_feet_held_or_not_fails_and_an_upright_one_passes(models, squats):
     m, light = models
-    least, where, counts = balance_of(m, light, squats / "leaning.yaml")
-    assert counts["judged"] == 1 and least < -0.03 and where == "pose leaning_back"
-    least, where, counts = balance_of(m, light, squats / "free.yaml")  # set down by the floor rule: judged all the same
-    assert counts["judged"] == 1 and least < -0.03 and where == "pose leaning_free"
-    least, _, counts = balance_of(m, light, squats / "upright.yaml")  # the rest pose's flat soles tilt it back a little
-    assert counts["judged"] == 1 and balance.MARGIN <= least < 0.02
+    least, counts = balance_of(m, light, squats / "leaning.yaml")
+    d, where = least[balance.KINDS[0]]
+    assert counts["judged"] == 1 and d < -0.03 and where == "pose leaning_back"
+    least, counts = balance_of(m, light, squats / "free.yaml")  # set down by the floor rule: judged all the same
+    d, where = least[balance.KINDS[0]]
+    assert counts["judged"] == 1 and d < -0.03 and where == "pose leaning_free"
+    least, counts = balance_of(m, light, squats / "upright.yaml")  # the rest pose's flat soles tilt it back a little
+    assert counts["judged"] == 1 and balance.MARGIN <= least[balance.KINDS[0]][0] < 0.02
 
 
 @pickled
@@ -287,22 +341,20 @@ def test_a_figure_on_a_foot_fails_one_held_by_its_body_rolls_onto_its_side_and_o
     least = {}
     for name in ("on_its_side", "on_its_side_held"):
         q, root = anchors.place_pose(m, motion, name)
-        least[name], _, counts = balance.judge(
-            m, motion.anchors, [(name, q, root, *anchors.pose_hold(motion, name))], [], light
-        )
+        found, counts = balance.judge(m, motion.anchors, [(name, q, root, *anchors.pose_hold(motion, name))], [], light)
+        least[name] = found[balance.KINDS[0]][0]
         assert counts["judged"] == 1, name
     assert least["on_its_side"] < -0.3  # set down by the floor rule: 698 mm outside the foot it rests on
     assert least["on_its_side_held"] > 0.03  # held by its body it rolls onto its side (§34): 42 mm inside
     q, root = anchors.place_pose(m, motion, "seated")
-    least, _, counts = balance.judge(
-        m, motion.anchors, [("seated", q, root, *anchors.pose_hold(motion, "seated"))], [], light
-    )
-    assert counts["judged"] == 1 and least > 0.05  # over the seat and the legs
+    seated = [("seated", q, root, *anchors.pose_hold(motion, "seated"))]
+    found, counts = balance.judge(m, motion.anchors, seated, [], light)
+    assert counts["judged"] == 1 and found[balance.KINDS[0]][0] > 0.05  # over the seat and the legs
     q, root = anchors.place_pose(m, motion, "supine_rest")
-    least, _, counts = balance.judge(
+    found, counts = balance.judge(
         m, motion.anchors, [("supine_rest", q, root, *anchors.pose_hold(motion, "supine_rest"))], [], light
     )
-    assert counts["judged"] == 1 and least > 0.08  # on its back, rested by its hold (§34)
+    assert counts["judged"] == 1 and found[balance.KINDS[0]][0] > 0.08  # on its back, rested by its hold (§34)
 
 
 @pickled
@@ -316,11 +368,113 @@ def test_a_key_of_a_clip_without_a_hold_of_its_own_is_judged_in_its_clip_so_the_
     motion = every.only(own["poses"], own["clips"])
     poses = [(f"pose {n}", *anchors.place_pose(m, motion, n), *anchors.pose_hold(motion, n)) for n in own["poses"]]
     top = [p for p in poses if p[0] == "pose push_up_top"]  # a key of push_up, held there by its pins
-    least, _, counts = balance.judge(m, motion.anchors, top, [], light)
-    assert counts["judged"] == 1 and least < balance.MARGIN  # alone, set down by the floor rule: on its toes
+    least, counts = balance.judge(m, motion.anchors, top, [], light)
+    assert counts["judged"] == 1 and least[balance.KINDS[0]][0] < balance.MARGIN  # alone, set down by the floor rule
     keys = balance.keyed(motion, own["clips"])
     assert "pose push_up_top" in keys and "pose plank" in keys
-    least, where, counts = balance.judge(m, motion.anchors, poses, [], light, keys)
-    assert least > balance.MARGIN, where
+    least, counts = balance.judge(m, motion.anchors, poses, [], light, keys, motion.setups)
+    for kind, limit in zip(balance.KINDS, (balance.MARGIN, -balance.HELD)):
+        assert least[kind][0] > limit, least[kind]
     assert counts["keys of clips without a hold of their own"] > 0  # push_up_top, jack_out, side_bend_left, …
     assert counts["judged"] >= 10  # rest, stand, t_pose, the overhead poses, the squat poses, deep_lunge, …
+
+
+# ---- held by a bar, at rest and moving (DESIGN 41)
+
+DATA = ROOT / "tests" / "data"
+
+
+def about_bar(turn, bar):
+    """The world matrix that turns a figure by `turn` radians about a bar along x through `bar`."""
+    c, s = np.cos(turn), np.sin(turn)
+    out = np.eye(4)
+    out[1:3, 1:3] = [[c, -s], [s, c]]
+    out[1:3, 3] = bar[1:] - out[1:3, 1:3] @ bar[1:]
+    return out
+
+
+@pickled
+def test_a_body_that_swings_under_a_bar_as_gravity_swings_it_holds_by_its_movement(models):
+    """The chin-up's hang turned about the bar as a rigid pendulum (its turn speeding up by g z / I, z the centre of
+    mass off the bar's plane, I the table's segments as thin rods about the bar): at rest its frames fail by up to 470
+    mm, with the movement the point where the hands push stays within a few millimetres of the bar."""
+    m, _ = models
+    sk = m.skeleton
+    q, root = anchors.place_pose(m, pose.Motion(sk, body=pose.Body(m), anchors=anchors.load(sk)), "chin_up_hang")
+    world, mass, bar = pose.world_matrices(sk, q, root), balance.Mass(sk), np.array([0.0, 2.3, 0.0])
+    r = mass.spread(world) - bar
+    inertia = float(np.concatenate([mass.mass, mass.mass]) / 2 @ (r[:, 1] ** 2 + r[:, 2] ** 2))
+    c = mass.centre(world) - bar
+    turns, angle, speed, dt = [], 0.5, 0.0, 1e-4
+    for _ in range(80):
+        turns.append(angle)
+        for _ in range(round(1 / pose.FPS / dt)):
+            speed += 9.81 * (np.sin(angle) * c[1] + np.cos(angle) * c[2]) / inertia * dt
+            angle += speed * dt
+    worlds = [about_bar(t, bar) @ world for t in turns]
+    accel, turning = balance.moving(mass, worlds, False)
+    hands = np.array([[-0.2, 0.0], [0.2, 0.0]])
+    still, swinging = [], []
+    for f in range(balance.SMOOTH + 1, len(worlds) - balance.SMOOTH - 1):  # the clip rests before and after its ends
+        centre = mass.centre(worlds[f])
+        still.append(balance.pushed(centre, balance.STILL, balance.STILL, 2.3, 2.3, hands, [])[0])
+        swinging.append(balance.pushed(centre, accel[f], turning[f], 2.3, 2.3, hands, [])[0])
+    assert min(still) < -0.45 and min(swinging) > -0.008, (min(still), min(swinging))
+
+
+def held_of(m, light, path, poses=(), clips=(), still=False):
+    """{name: (inside, way)} of poses and clips of a motion file read on top of the examples, each judged by itself."""
+    sk = m.skeleton
+    motion = pose.Motion(sk, [RIG / "motion", path], body=pose.Body(m), anchors=anchors.load(sk))
+    motion = motion.only(poses, clips)
+    out = {}
+    for name in poses:
+        entry = (f"pose {name}", *anchors.place_pose(m, motion, name), *anchors.pose_hold(motion, name))
+        least, _ = balance.judge(m, motion.anchors, [entry], [], light, setups=motion.setups)
+        out[name] = least[balance.KINDS[1]][::2]
+    for c in build.sample_clips(m, motion):
+        entry = (c["name"], c["rotations"], c["root_translation"], c["holds"], c["setup"], c["loop"])
+        least, _ = balance.judge(m, motion.anchors, [], [entry], light, setups=motion.setups, still=still)
+        out[c["name"]] = least[balance.KINDS[1]][::2]
+    return out
+
+
+@pickled
+def test_figures_a_bar_holds_pass_where_it_carries_them_and_fail_by_name_where_they_float(models, tmp_path):
+    results = bake.run(DATA / "held.yaml", tmp_path / "held", log=lambda *_: None)
+    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
+    with pytest.raises(SystemExit, match=r"check\(s\) failed"):
+        bake.run(DATA / "held_wrong.yaml", tmp_path / "wrong", log=lambda *_: None)
+    report = {r["name"]: r for r in json.loads((tmp_path / "wrong" / "report.json").read_text())}
+    assert [n for n, r in report.items() if not r["ok"]] == ["balance"]
+    detail = report["balance"]["detail"]
+    assert detail.startswith("pose tuck_beside_bar: centre of mass 701.")
+    assert "(at most 75 off), towards the feet" in detail
+    m, light = models
+    poses = ("level_hang_arms_square", "support_behind_bar")
+    wrong = held_of(m, light, DATA / "held_wrong.yaml", poses, ("swing_slow",))
+    assert wrong["level_hang_arms_square"][1] == "towards the feet" and wrong["level_hang_arms_square"][0] < -0.35
+    assert wrong["support_behind_bar"][1] == "behind" and wrong["support_behind_bar"][0] < -0.19
+    assert wrong["swing_slow"][0] < -0.15  # slower than gravity swings a body: it floats at the ends
+    right = held_of(m, light, DATA / "held.yaml", ("level_hang_arms_open", "support_over_bar"), ("swing",))
+    assert all(d > -0.005 for name, (d, _) in right.items() if name != "swing"), right
+    assert right["swing"][0] > -balance.HELD  # 59 mm at most as it moves, 347 mm at rest
+    assert held_of(m, light, DATA / "held.yaml", clips=("swing",), still=True)["swing"][0] < -0.3
+
+
+@pickled
+def test_a_pull_over_the_bar_holds_as_it_passes_quickly_and_fails_where_it_pauses_half_way(models, tmp_path):
+    m, light = models
+    data = yaml.safe_load((DATA / "muscle_up.yaml").read_text())
+    keys = data["clips"]["muscle_up"]["keys"]
+    assert keys[2] == [1.3, "mu_transition", {"pass": True}]
+    quick = held_of(m, light, DATA / "muscle_up.yaml", clips=("muscle_up",))["muscle_up"][0]
+    at_rest = held_of(m, light, DATA / "muscle_up.yaml", clips=("muscle_up",), still=True)["muscle_up"][0]
+    assert quick > -balance.HELD > at_rest  # 63 mm off as it moves, 86 mm at rest
+    paused = copy.deepcopy(data)
+    paused["clips"]["muscle_up"]["keys"][2:] = [
+        [1.3, "mu_transition"], [1.9, "mu_transition"], [2.4, "mu_support", {"hold": {"false_grip": "bar"}}]
+    ]  # fmt: skip
+    (tmp_path / "paused.yaml").write_text(yaml.safe_dump(paused))
+    d, way = held_of(m, light, tmp_path / "paused.yaml", clips=("muscle_up",))["muscle_up"]
+    assert d < -balance.HELD and way == "behind"

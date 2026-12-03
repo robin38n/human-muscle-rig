@@ -1,0 +1,51 @@
+# Balance on a bar (docs/DESIGN.md §41): `pipeline motion` fails this file by the balance alone, every other check
+# passing (tests/test_balance.py does it). A fixture, not an example; each case is described by its numbers. Its twin
+# held.yaml passes.
+
+poses:
+  level_hang_arms_square:           # the body level and face down under the bar, the arms vertical, 90 behind the trunk:
+    base: bar_grip                  # the hands over the shoulders
+    setup: pullup_bar
+    hold: {palm: bar}
+    root: {flexion: 90}
+    upper_arm: {flexion: -90}
+    radius: {supination: -170}
+    hand: {flexion: 0, deviation: -15}
+    foot: {dorsiflexion: -40}
+  tuck_beside_bar:                  # the trunk level and face down, the spine rounded 5 x 15, the hips bent 125, the knees
+    base: level_hang_arms_square    # 145, the arms 96.6 behind the trunk: the body level with the bar and beside it
+    spine: {flexion: [15, 15, 15, 15, 15]}
+    upper_arm: {flexion: -96.6}
+    thigh: {flexion: 125}
+    shin: {flexion: 145}
+  support_behind_bar:               # the arms straight, the heels of the palms on top of the bar, the arms 26 forward of
+    base: bar_grip                  # the trunk: the shoulders behind the bar
+    setup: pullup_bar
+    hold: {palm_heel: bar}
+    root: {flexion: 12}
+    scapula: {elevation: -10}
+    upper_arm: {flexion: 26, abduction: -0.4, rotation: -61.3, horizontal: 4.2}
+    forearm: {flexion: -2.4}
+    radius: {supination: -114.2}
+    hand: {flexion: -32.3, deviation: 8.8}
+    shin: {flexion: 25}
+    foot: {dorsiflexion: -20}
+  swing_back:                       # hanging as chin_up_hang, the body turned 20 about the bar; no hold of its own: a key
+    base: bar_grip                  # of the swing, which holds it, and judged there
+    upper_arm: {flexion: 168.4, abduction: -5.3}
+    radius: {supination: -3.3}
+    hand: {flexion: 2.9, deviation: -18.8}
+    foot: {dorsiflexion: -20}
+    root: {flexion: 20}
+  swing_front:
+    base: swing_back
+    root: {flexion: -20}
+
+clips:
+  swing_slow:                       # from end to end in 1.6 s: slower than gravity lets a body swing
+    setup: pullup_bar
+    loop: true
+    keys:
+      - [0.0, swing_back, {hold: {palm: bar}}]
+      - [1.6, swing_front]
+      - [3.2, swing_back]

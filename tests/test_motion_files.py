@@ -308,7 +308,8 @@ PASSING = {
             "reach": {
                 "angles": {"upper_arm_r": {"flexion": 120}, "forearm_r": {"flexion": 20}, "spine": {"rotation": 3}}
             },
-            "low_hang": {"base": "chin_up_hang", "angles": {"forearm": {"flexion": 30}}},
+            # turned about the bar to hang under it with the elbows bent (DESIGN §41)
+            "low_hang": {"base": "chin_up_hang", "angles": {"forearm": {"flexion": 30}, "root": {"flexion": 9.1}}},
         }
     },
     "clips.json": {

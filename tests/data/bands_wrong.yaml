@@ -2,7 +2,7 @@
 # naming each. The figure hangs from the bar as in the example band_hang; only the band differs.
 
 setups:
-  band_slack:  # 1.5 m at rest, its ends 1.35 m apart: it would sag
+  band_slack:  # 1.5 m at rest, its ends 1.25 m apart: it would sag
     props:
       - {id: bar, kind: cylinder, axis: x, radius: 0.014, length: 1.2, at: [0.0, 2.3, 0.0]}
       - {id: band, kind: band, at: [-0.08, 2.29, 0.01], anchor: instep_r, length: 1.5, longest: 3.0, radius: 0.006}

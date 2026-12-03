@@ -1,30 +1,32 @@
 # The shoulder behind the body (docs/DESIGN.md §38): `pipeline motion` bakes and checks this file as a file of one's own, and
 # every check passes on both models (tests/test_record.py does it). A fixture, not an example; each case is described by its
-# numbers. The German hang holds the arms at the end of their range behind the body.
+# numbers. The German hang holds the arms at the end of their range behind the body. Each pose is turned about the bar so
+# that the centre of mass hangs under it (§41).
 
 poses:
-  back_lever_pike:                  # the body level and face down, the arms vertical behind it to the bar, the hips bent 90
+  back_lever_pike:                  # face down, turned 19 from level, the arms 90 behind the trunk, the hips bent 90
     base: bar_grip
     setup: pullup_bar
     hold: {palm: bar}
-    root: {flexion: 90}
+    root: {flexion: 70.6}
     scapula: {elevation: -5}
     upper_arm: {flexion: -90, abduction: 8}
     radius: {supination: -170}
     hand: {flexion: 0, deviation: -15}
     thigh: {flexion: 90}
     foot: {dorsiflexion: -40}
-  hang_behind:                      # turned on past the back lever: the arms still vertical, 130 behind the trunk
+  hang_behind:                      # turned on past the back lever: the arms 130 behind the trunk
     base: back_lever_pike
-    root: {flexion: 50}
+    root: {flexion: 42.4}
     upper_arm: {flexion: -130, abduction: 8}
-  # the chest over the bar with the elbows above it: the closed hand at the angle to the bar of a wide overhand hang (the
-  # palms 56 cm apart), the bar 2 mm before the chest 15 cm below the shoulders, the elbows at the shoulders' height
+  # the chest at the bar with the elbows above it: the closed hand at the angle to the bar of a wide overhand hang (the
+  # palms 56 cm apart), the bar 2 mm before the chest 15 cm below the shoulders, the elbows at the shoulders' height; turned
+  # back 26 about the bar, the centre of mass under it (leaning forward 25, the chest over the bar, it holds only in passing)
   transition_elbows_above:
     base: bar_grip
     setup: pullup_bar
     hold: {palm: bar}
-    root: {flexion: 25}
+    root: {flexion: -26.1}
     scapula: {elevation: -8, protraction: -5}
     upper_arm: {flexion: -24.4, abduction: 65.7, rotation: -11.1, horizontal: -19.0}
     forearm: {flexion: 117.0}
@@ -35,9 +37,8 @@ poses:
     foot: {dorsiflexion: -20}
 
 clips:
-  into_hang_behind:                 # from the back lever's line the hips sink and the shoulders open from 90 to 130
-    setup: pullup_bar
+  into_hang_behind:                 # from the back lever's line the hips sink and the shoulders open from 90 to 130; held
+    setup: pullup_bar               # a second at the end, the arms that reach let the figure creep 91 mm off the bar (§41)
     keys:
       - [0.0, back_lever_pike, {reach: [upper_arm]}]
       - [2.0, hang_behind]
-      - [3.0, hang_behind]

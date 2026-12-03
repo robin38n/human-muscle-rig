@@ -22,7 +22,7 @@ from .paths import BUILD, ROOT
 
 VALUES = BUILD / "verify" / "values.json"
 RECORD = ROOT / "tests" / "data" / "record.json"
-LOWER_WORSE = {"volume_low", "stretch_low", "balance"}  # the others are worse when higher
+LOWER_WORSE = {"volume_low", "stretch_low", "balance", "balance_held"}  # the others are worse when higher
 # how much a value may come out worse than recorded without counting: the run-to-run noise. Two runs on this machine
 # give the same values. Every rest position moved by one float32 step at random, as another machine's arithmetic may
 # move it, changed the shares of distorted and flipped triangles by up to 2.5e-5 (a triangle of the lighter model),
@@ -33,7 +33,8 @@ NOISE = {
     "volume_low": 1e-4, "volume_high": 1e-4, "stretch_low": 1e-4, "stretch_high": 1e-4, "stretch_step": 1e-4,
     "limbs_upper": 1e-4, "limbs_lower": 1e-4, "miss": 1e-4, "gap": 1e-4, "sunk": 1e-4, "pressed": 1e-4, "loop": 1e-4,
     "off": 1e-4, "slide": 1e-4, "roll": 0.05, "inside": 1e-4, "outside": 1e-4, "grip": 0.05, "grip_slide": 1e-4,
-    "balance": 1e-4, "strap": 1e-4, "band_short": 1e-4, "band_over": 1e-4, "band_body": 1e-4, "band_props": 1e-4,
+    "balance": 1e-4, "balance_held": 1e-4, "strap": 1e-4, "band_short": 1e-4, "band_over": 1e-4, "band_body": 1e-4,
+    "band_props": 1e-4,
 }  # fmt: skip
 DIGITS = 6
 
@@ -104,12 +105,18 @@ def _per_example(out, m, named, setups, poses, clips, shown, variant):
         example = f"pose {entry[0][5:]}"
         _stance(out, m, named, [entry[:3] + entry[4:]], [], shown, variant, example)
         _grip(out, m, named, setups, [entry], [], variant, example)
-        _worst(out, example, variant, "balance", balance.judge(m, named, [entry], [], shown)[0])
+        _balance(out, balance.judge(m, named, [entry], [], shown, setups=setups)[0], variant, example)
     for entry in clips:
         example = f"clip {entry[0]}"
         _stance(out, m, named, [], [entry[:4]], shown, variant, example)
         _grip(out, m, named, setups, [], [entry], variant, example)
-        _worst(out, example, variant, "balance", balance.judge(m, named, [], [entry], shown)[0])
+        _balance(out, balance.judge(m, named, [], [entry], shown, setups=setups)[0], variant, example)
+
+
+def _balance(out, least, variant, example):
+    """The balance on surfaces alone and on a bar or ring (DESIGN §41), each the least over the example's frames."""
+    for kind, measure in zip(balance.KINDS, ("balance", "balance_held")):
+        _worst(out, example, variant, measure, least[kind][0])
 
 
 def _stance(out, m, named, poses, clips, shown, variant, example):
