@@ -329,6 +329,8 @@ Poses and clips can be kept as data: a motion file, in JSON, checked by [`schema
 | `{"prop": id, "at": d}` of a cylinder | `point` at `at + d · axis` |
 | `{"prop": id}` or `{"prop": id, "face": f}` of a box | `plane` of its top, or of the face `f` (`top`, `bottom`, `left`, `right`, `front`, `back`, as the figure sees them): `normal` out of the box, `point` the middle of the face |
 | `{"anchor": name}` | `{"kind": "body", "anchor": name}`: on another place of the same body; without `_r` or `_l`, the twin on the held anchor's side (`{"flat_palm": {"anchor": "instep"}}` holds each hand on the foot of its side). It moves nothing (Equipment). |
+| `{"prop": id}` or `{"prop": id, "swing": [x, z], "tilt": t}` of a ring | `point` where the ring's tube lies when its strap is taut, with `"tilt": t` (0 without): `x` and `z` metres from straight below its `at`, as far from `at` as `2 r cos t + √(L² − 4 r² sin² t)` (`L` its `strap`, `r` its `radius`): `at + (x, −√(reach² − x² − z²), z)`. Held by `palm`, `false_grip` or `palm_heel` of one hand, one hand per ring, `|t| < 90`, and below `at` (Equipment, Rings). |
+| `{"prop": id}` of a band | refused: a band holds nothing; its end is its own `anchor` (Equipment, A band) |
 
 **A clip** has `keys`, each `{"time": seconds, "pose": name}` with options, from 0 s on in order of time; `loop` if it ends in the pose it begins in; `setup` for its equipment. Options of a key: `hold`, which applies from this key on (without it the key takes its pose's hold, else the one before, and an anchor the hold before pins stays pinned; a clip has holds from its first key on or none; one that pins where the clip begins holding, at its first key or the first after a flight, comes after its pose's own hold, which places that frame, so a clip pinned from its first key starts where its pose's hold puts it; coming down after a flight on pins alone is refused); `letGo`, anchors held at this key (named as in `hold`) that are let go from this key on while the rest stays held, so that a hand or foot leaves its place and a later key's hold takes it again where it comes down (not at the last key; in the clip's `holds` the rest begins at the key's time, after the key's own hold where it begins one, so two entries can share a time); a limb that reaches to one still reaches to it in the key's frame and lets its bend go by the next key, and the root likewise the shift the anchor gave it; letting go of all a key holds makes the figure fly (an entry `{}` in `holds`) until a later key takes a hold, which one has to: in the air its centre of mass follows the throw under gravity from where it took off to where it lands, in the time the keys give (Equipment, "Letting go and flying"; a long flight throws high, `g T²/8` above the line between, and a jump onto a bar needs the time short enough that the body still rises at the catch); `reach`, by the same rule (`[]` ends it; the heel and ball of each leg it names need a hold, and each arm one anchor of its hand); `pass` (above); `hop`, the height in metres of a jump on the way to this key (not with holds). `checkAt` lists times worth a close look.
 
@@ -442,6 +444,7 @@ struct HoldTarget: Codable {          // as in the metadata
     var point: [Float]?
     var axis: [Float]?                // a line
     var normal: [Float]?              // a plane
+    var tilt: Float?                  // on a ring: degrees it leans off its strap (docs/INTEGRATION.md, "Equipment")
 }
 
 struct BakedClip: Codable {           // as `clips` of the metadata, with its frames
@@ -547,7 +550,7 @@ Which of the combined limits a posing interface can use: the first two are pairs
 
 ## Equipment
 
-A clip or a pose can be performed on equipment, or held on the floor by more than its lowest point. The shipped examples are a pull-up bar, a push-up, a wall sit, a glute bridge, a half-kneeling stretch and a squat on planted feet; boxes and cylinders also describe parallettes or a box. It then names a `setup`, and `setups` lists its props and the files that hold them:
+A clip or a pose can be performed on equipment, or held on the floor by more than its lowest point. The shipped examples are a pull-up bar, a push-up, a wall sit, a glute bridge, a half-kneeling stretch, a squat on planted feet, a hang and a support on rings, and a hang with a band to a foot; boxes and cylinders also describe parallettes or a box. It then names a `setup`, and `setups` lists its props and the files that hold them:
 
 ```json
 "setups": {"pullup_bar": {
@@ -559,15 +562,15 @@ A clip or a pose can be performed on equipment, or held on the floor by more tha
   ]}}
 ```
 
-Each setup is a small static file next to the model (paths relative to the metadata): load it instead of writing drawing code. A GLB holds a node named after the setup with one child per prop, named by its `id`; a USDZ holds `/Setup` with one mesh per prop, also named by `id`. Both are in the figure's world (metres, +Y up, +Z front, the floor at y = 0), in plain grey (the `prop_color` of `rig/shots.yaml`), with normals, no texture and no animation. Each prop's mesh is centred on its own origin and placed by a translation (`at`), so you can also pick a prop by its id and move it alone.
+Each setup is a small static file next to the model (paths relative to the metadata): load it instead of writing drawing code. A GLB holds a node named after the setup with one child per prop, named by its `id`; a USDZ holds `/Setup` with one mesh per prop, also named by `id`. Both are in the figure's world (metres, +Y up, +Z front, the floor at y = 0), in plain grey (the `prop_color` of `rig/shots.yaml`), with normals, no texture and no animation. Each prop's mesh is centred on its own origin and placed by a translation (`at`), so you can also pick a prop by its id and move it alone. A ring's node stands at its `at` and holds two meshes, `ring` and `strap`, as the ring hangs when nothing holds it; where a hand holds it, set their transforms each frame (Rings, below). A band's node stands at its `at` and is empty: draw the strand each frame (A band, below), or nothing shows.
 
 To place a setup, add it as a sibling of the figure (a GLB scene, a USDZ entity) under the node that carries the figure, with no transform: the root translation of a clip or pose already puts the figure where the props are. When you move the figure as a whole, move the setup with it. Show the setup that the playing clip or shown pose names and hide the others; a clip or pose without `setup` needs only the floor.
 
-A prop is a `box` (`size` along x, y and z) or a `cylinder` (`radius`, `length`, lying along the model axis `axis`), centred at `at`. The metadata describes the same shapes as the files do, for apps that need the numbers: for collisions, or for anchors that sit on a prop (a hold names it by `id`).
+A prop is a `box` (`size` along x, y and z) or a `cylinder` (`radius`, `length`, lying along the model axis `axis`), centred at `at`, or a `ring` that hangs on a strap of `strap` metres from the point `at`, `radius` to the middle of its tube, whose own radius is `tube`, or a `band`, a round strand from the point `at` to the point of the anchor `anchor`, `length` long at rest, stretched at most to `longest`, `radius` thick at rest. A kind your app does not know can be left out: the figure is placed without it, as the root translation is baked. The metadata describes the same shapes as the files do, for apps that need the numbers: for collisions, or for anchors that sit on a prop (a hold names it by `id`).
 
 The root translation of such a clip or pose, and the root's rotation where the holds turned the figure, already put it where it belongs, so playing it needs nothing new. What they were solved from is listed as well, for apps that pose by hand:
 
-- `anchors` names places on the body. With `joint` and `offset` an anchor is a point that moves with that joint: `offset` metres from it in the rest pose (`palm_r`: the middle of a bar in the closed right hand; `palm_heel_r`: the middle of a bar under the heel of the palm, a hand on top of it; `false_grip_r`: the middle of a bar in the crease of the wrist flexed over it; `flat_palm_r`: the middle of the open hand on the floor; `ball_r`: the ball of the foot; `knee_r`: the front of the knee; `heel_r`: the underside of the heel). `region` lists joints; the surface bound mostly to them is what lies against the prop. An anchor with a region and no point rests on a plane with whatever part of the region reaches furthest (`toes_r`, `upper_back`, `back`, `hips_front`). With `within` as well, it is the part of the region within that many metres of the point in the rest pose that rests on a plane, so that `heel_r` stands on the floor with its underside and leans on a wall with its back; on a point, a line or as a pin the point is held. A foot is flat on the floor when `heel` and `ball` both are.
+- `anchors` names places on the body. With `joint` and `offset` an anchor is a point that moves with that joint: `offset` metres from it in the rest pose (`palm_r`: the middle of a bar in the closed right hand; `palm_heel_r`: the middle of a bar under the heel of the palm, a hand on top of it; `false_grip_r`: the middle of a bar in the crease of the wrist flexed over it; `flat_palm_r`: the middle of the open hand on the floor; `palm`, `palm_heel` and `false_grip` also have `along`, the line of the hand a bar or a ring's tube lies along, and `back`, the direction out of the back of the hand, unit vectors in the rest pose that turn with the joint; `ball_r`: the ball of the foot; `knee_r`: the front of the knee; `heel_r`: the underside of the heel). `region` lists joints; the surface bound mostly to them is what lies against the prop. An anchor with a region and no point rests on a plane with whatever part of the region reaches furthest (`toes_r`, `upper_back`, `back`, `hips_front`). With `within` as well, it is the part of the region within that many metres of the point in the rest pose that rests on a plane, so that `heel_r` stands on the floor with its underside and leans on a wall with its back; on a point, a line or as a pin the point is held. A foot is flat on the floor when `heel` and `ball` both are.
 - Places a figure sits, kneels or lies on (2026-11-26), each a point on the skin with `within` and a `facing`, the unit direction in the rest pose in which the skin there faces out of the body: `seat_r` and `seat_l`, the sit bones (on `pelvis`, a twin for each side); `forearm_r`, the ulnar border of the forearm; `foot_edge_r`, the outer edge of the foot; `shin_r`, the front of the shin; `instep_r`, the top of the foot; `ankle_r`, the outer ankle; `forehead`; `hand_back_r`, the back of the hand; `fist_r`, the knuckles of a closed fist. Hold a seated figure by its seat and heels, a kneeling one by its knees, shins or insteps, one on its side by the edge of its foot and its forearm: the placement turns the figure until they all rest on the floor.
 - `crown` (2026-12-02), the top of the head on the midline, which a headstand rests on, held on the floor with the palms; and `upper_arm_back_r` and `upper_arm_back_l`, the back of the upper arm 60 % of the way to the elbow, which a knee rests on in a tripod headstand: `{"kind": "body", "anchor": "upper_arm_back_r"}` for `knee_r`.
 - `hold` on a pose, and `holds` on a clip (a list of `{time, hold}`, each applying from its time on), say by anchor where it is held: `{"kind": "line", "prop": "bar", "point": [...], "axis": [...]}` keeps it on the line through `point` along `axis`, free to slide along it; `point` at that point; `plane` on the plane through `point` with `normal` (a region rests on it with its furthest part); `pin` where it was when the hold began; `{"kind": "body", "anchor": "knee_l"}` on another place of the same body (a hand on a foot, an ankle on a knee). `prop` is the prop the target lies on, or `floor`. A hold on the body moves nothing: placement leaves it out, and the pose meets it by its angles (the build and `pipeline motion` report how far off it is: the held point at most 5 mm from the surface of the place it is held on, the held tissue at most 15 mm under that surface along the place's `facing`, and the two places facing each other).
@@ -606,18 +609,73 @@ In a clip, in the frame a hold begins, the limbs first bend as in the hold befor
 
 **The balance (checked).** The build and `pipeline motion` judge every pose and clip frame that rests on the floor alone, once (the lighter model's skin gives what touches it). The centre of mass is the mean of the centres of ten body segments weighted by their masses, from the table of de Leva 1996 for men in `rig/balance.yaml`, each segment's centre carried by a joint, and the metadata lists them as `masses` (each segment's `share` of the body's mass, the shares summing to 1, the `joint` that carries its centre, and the centre's `offset` from that joint in the rest pose), so a port computes it from them. The support is the convex hull on the floor of the skin's points within 1 cm of it: the soles of a figure that stands, and the hands, knees, shins, feet and seat of one that kneels, sits or leans on its hands, and the back, front or side of one that lies. The centre of mass projected on the floor must lie inside it by at least 10 mm. Not judged: frames in the air (no point within 5 mm of the floor) or in a clip's flight, and figures held by a prop (a bar, a wall, a box; holds on the floor, pins and holds on the body do not count). A figure lying on its back, front or side is judged like the others (before 2026-11-28 it was left out); held by `body` alone it has rolled to rest first (above). A pose without `hold` is placed on the floor by its rule and judged on what that leaves touching it; a pose that a clip of the file takes as a key and that has no hold of its own is judged in the clip's frames instead, where the clip's holds place it. A squat of two poses needs a key passed halfway down and up (`pass`, as `squat_50` in the example), with the hips back and the trunk forward: the joints interpolate one by one, and between two poses of round angles the centre of mass passes behind the heels (24 mm at the example's depth). The poses `rest` and `stand` held by heel and ball stand 11.5 mm inside the support: flat soles tilt the rest pose back by 2°, and a pose that leans back further fails.
 
+### Rings
+
+A pair of rings is two props of kind `ring` (the example setup `rings`: 0.5 m apart, 180 mm across inside and 28 mm thick, on straps of 0.5 m from a beam at 3 m). A hold on a ring is a `point`: where the ring's tube lies in the hand when its strap is taut, straight below `at` or swung (Motion files), with `tilt`, the degrees the ring leans off its strap towards the back of the hand. The figure is placed on that point as on any; a strap cannot push, so a held ring is always at its strap's length. Held by `palm`, `false_grip` or `palm_heel`, one hand per ring; in a clip a ring is held from the first key to the last, by one hand at one place (letting it go would make it swing, which is not modelled). Figures on rings are not judged for balance, as on a bar.
+
+Each frame, for each ring of the setup on show: take the entry of the hold in force that names it (`prop`, with `tilt`), its anchor's world point `g` (`offset` turned and moved by the anchor's joint) and the anchor's `along` and `back` turned by that joint (`t`, `b`). Let `s` be the unit direction from `g` to `at`; the ring's tube at `g` lies along `τ`, `t` made square to `s`; `k = s × τ`, negated where it points away from `b`; `u = cos(tilt) s + sin(tilt) k` runs from `g` to the ring's middle `g + radius · u`. The strap runs from `at` to `e = g + 2 · radius · u`, its width along `τ`. Set the node `ring` (under the ring's node at `at`) to the rotation whose columns are `u × τ`, `u`, `τ` and the translation `g + radius · u − at`, and `strap` to the rotation whose columns are `d × τ`, `d`, `τ` with `d` the unit direction from `e` to `at`, stretched along y by `|at − e| / strap` (1 within 1 % where the hand is on its target). A ring that nothing holds keeps the file's transforms. The pipeline's `Prop.grip` and `Prop.held` (`pipeline/props.py`) are the reference, `viewer/src/engine/rings.ts` and the RealityKit check (`tools/rkcheck/Sources/Rings.swift`) do the same, and the reference data for ports has the rings of `ring_support` drawn (`rings`, Testing a port). In Swift:
+
+```swift
+enum Ring {
+    static func grip(top: SIMD3<Float>, strap: Float, radius: Float, swing: SIMD2<Float> = .zero, tilt: Float = 0) -> SIMD3<Float> {
+        let phi = tilt * .pi / 180
+        let reach = 2 * radius * cos(phi) + (strap * strap - pow(2 * radius * sin(phi), 2)).squareRoot()
+        let down = (reach * reach - swing.x * swing.x - swing.y * swing.y).squareRoot()
+        return top + SIMD3<Float>(swing.x, -down, swing.y)
+    }
+
+    static func held(top: SIMD3<Float>, strap: Float, radius: Float, grip: SIMD3<Float>, along: SIMD3<Float>,
+                     back: SIMD3<Float>, tilt: Float) -> (ring: Transform, strap: Transform) {
+        let s = normalize(top - grip)
+        let tangent = normalize(along - dot(along, s) * s)
+        var k = cross(s, tangent)
+        if dot(k, back) < 0 { k = -k }
+        let phi = tilt * .pi / 180
+        let up = cos(phi) * s + sin(phi) * k
+        let end = grip + 2 * radius * up
+        let alongStrap = normalize(top - end)
+        let ringTurn = simd_quatf(simd_float3x3(cross(up, tangent), up, tangent))
+        let strapTurn = simd_quatf(simd_float3x3(cross(alongStrap, tangent), alongStrap, tangent))
+        return (Transform(scale: .one, rotation: ringTurn, translation: grip + radius * up - top),
+                Transform(scale: [1, length(top - end) / strap, 1], rotation: strapTurn, translation: .zero))
+    }
+}
+```
+
+**Checked** ("anchors and props" and "grip on a bar", both models, the build and `pipeline motion`): the body against each ring and strap where the hands put them (into it at most 8 mm, 15 mm where it holds), the strap as drawn within 5 mm of its length (longer: it would stretch; shorter: it would have to push), and the hand's line at most 30° off square to the line to the strap's top (its tube along the hand, as on a bar).
+
+### A band
+
+A band is one round strand, taut, from its `at` (on a box or a cylinder of its setup, or on the floor) to the point of a point anchor of the body, named with its side (`instep_r`); the example setup `pullup_bar_band` has one from the bar to the right instep, 1 m at rest and 12 mm thick, stretching to 2.5 m, which the example pose `band_hang` shows. It holds nothing: the figure is placed, held and judged as without it, so an app that does not know bands shows the same figure without the band. It belongs to the setup, the same in every frame of a clip.
+
+Each frame, for each band of the setup on show: its free end `e` is the anchor's point (`offset` turned and moved by the anchor's joint); `d = e − at`, its length now `|d|`. Draw it only where `length ≤ |d| ≤ longest` (slack it would sag, beyond `longest` tear; a pose the checks pass is neither): a cylinder of height 1 along y and radius `radius`, centred on its origin, under the band's node, turned from y to `d`, moved by `d / 2` and scaled by `√(length / |d|)` across and `|d|` along (rubber keeps its volume, so it thins as it stretches). `Prop.stretched` (`pipeline/props.py`) is the reference, `viewer/src/engine/bands.ts` and `Rings.swift` do the same, and the reference data for ports has the band of `band_hang` drawn (`bands`). In Swift:
+
+```swift
+enum Band {
+    static func drawn(top: SIMD3<Float>, end: SIMD3<Float>, length: Float, longest: Float) -> Transform? {
+        let d = end - top
+        let now = simd_length(d)
+        guard now >= length, now <= longest else { return nil }
+        let thin = (length / now).squareRoot()
+        return Transform(scale: [thin, now, thin], rotation: simd_quatf(from: [0, 1, 0], to: d / now), translation: d / 2)
+    }
+}
+```
+
+**Checked** ("bands", the build and `pipeline motion`), every pose and clip frame: not slack and not stretched past `longest`; its straight line at most 8 mm inside the body (the lighter model's closed surface, which stands for both; the last 2 cm at the body's end left out, where the lighter surface lies a few mm off the full one's) and at most 8 mm inside a prop or under the floor (the first 2 cm at `at` left out). Refused when the file is read: `longest` not above `length`, `at` off a box, a cylinder and the floor (by more than 1 cm), an anchor that is not a point anchor with its side, a hold on a band. Not modelled: a slack band, loops, a band round something on its way, both ends on the body, an end that slides, the band's pull.
+
 ## Testing a port
 
 `human-muscle-rig.ports.json` (`files.ports` of the metadata) is what a port of the pose rules to another language tests itself against without the pipeline: a motion file whose poses and clips use every rule, and the pipeline's result of each step for each of them, so that a difference names the rule it lies in. `viewer/src/engine/port.test.ts` holds the reference runtime to it within 0.01° and 0.1 mm.
 
 | Key | Content |
 |---|---|
-| `motion` | The input, a motion file in the public form (Motion files): the examples that show a rule as they are, resolved (`plank` turns on hands and feet, `chin_up_hang` hangs on a line, `wall_sit` rests a region on the face of a box, `half_kneeling_stretch` a knee by `within`, `human_flag` has `lift`, the squat's legs reach, in `pike` the arms reach), and poses and clips made up for the rest: every rotation of every joint at an end of `easy`, by joint and as twins; chains by one angle and by one for each joint; `base`; an arm below the shoulder rhythm's start, raised, at its limits and behind the trunk; a hand held at a point; pins, which a pose shown by itself ignores, and a leg that therefore does not bend; a leg that has to bend to reach, and an arm on a bar; a clip with a key passed, `lift` and a hop, one pinned from its first frame whose palms then rest on the floor, one whose legs reach until a key's `reach: []` ends it, one whose arms reach the floor, one whose hands reach a bar, and one whose straight legs leave root and limbs to be solved together. No `hang`: the pipeline alone computes it. |
-| `poses` | By pose of `motion`: `angles`, the angles of every joint with twins, chains and `base` spelled out; `solved`, the local rotations of the solve, before placement; `turn`, what the placement turns the root by, on top of its rotation; `rotations` and `rootTranslation`, the result as the metadata's `poses` have it, turned and with the limbs that reach bent; `setup` and `hold`, in the metadata's form. |
+| `motion` | The input, a motion file in the public form (Motion files): the examples that show a rule as they are, resolved (`plank` turns on hands and feet, `chin_up_hang` hangs on a line, `wall_sit` rests a region on the face of a box, `half_kneeling_stretch` a knee by `within`, `human_flag` has `lift`, the squat's legs reach, in `pike` the arms reach, `ring_support` holds rings swung and leaning, `band_hang` has a band), and poses and clips made up for the rest: every rotation of every joint at an end of `easy`, by joint and as twins; chains by one angle and by one for each joint; `base`; an arm below the shoulder rhythm's start, raised, at its limits and behind the trunk; a hand held at a point; pins, which a pose shown by itself ignores, and a leg that therefore does not bend; a leg that has to bend to reach, and an arm on a bar; a clip with a key passed, `lift` and a hop, one pinned from its first frame whose palms then rest on the floor, one whose legs reach until a key's `reach: []` ends it, one whose arms reach the floor, one whose hands reach a bar, and one whose straight legs leave root and limbs to be solved together. No `hang`: the pipeline alone computes it. |
+| `poses` | By pose of `motion`: `angles`, the angles of every joint with twins, chains and `base` spelled out; `solved`, the local rotations of the solve, before placement; `turn`, what the placement turns the root by, on top of its rotation; `rotations` and `rootTranslation`, the result as the metadata's `poses` have it, turned and with the limbs that reach bent; `setup` and `hold`, in the metadata's form; `rings`, by ring of the setup, its nodes `ring` (`translation`, `rotation`) and `strap` (`rotation`, `stretch`) as drawn, and `bands`, by band, its ends `from` and `to` and its `radius` as drawn (Equipment). |
 | `clips` | By clip of `motion`: `fps` and `frames`; `lift` and `sampled`, each frame's height above the floor and local rotations as sampled from the keys; `holds` and `reach`, the timelines of its holds (in the metadata's form) and of the limbs that reach, from its keys; `turns`, `rotations` and `rootTranslation` of each frame, placed. |
 | `surfaces` | The rule for the surface points (below): `vertices` by layer and `floorStep`, and `points`, how many points the floor rule (`floor`) and each anchor that rests on a plane with its surface take. |
 
-Rotations are `[x, y, z, w]`; a joint not listed stays at rest. Feed each step the file's value of the step before: spell out a pose of `motion` and meet `angles` (Motion files); solve `angles` and meet `solved` (Your own poses and clips); place `solved` by `hold`, or on the floor `lift` above it, bend the limbs of its `reach` and meet `turn`, `rootTranslation` and `rotations` (Equipment). For a clip, sample its keys from the key poses' `solved` and `lift` and meet `lift` and `sampled`; place `sampled` by `holds` and `reach`, or on the floor by `lift`, and meet `turns`, `rootTranslation` and `rotations`.
+Rotations are `[x, y, z, w]`; a joint not listed stays at rest. Feed each step the file's value of the step before: spell out a pose of `motion` and meet `angles` (Motion files); solve `angles` and meet `solved` (Your own poses and clips); place `solved` by `hold`, or on the floor `lift` above it, bend the limbs of its `reach` and meet `turn`, `rootTranslation` and `rotations` (Equipment); draw the rings and bands of its setup from `rotations`, `rootTranslation` and `hold` and meet `rings` and `bands` (Equipment, Rings and A band). For a clip, sample its keys from the key poses' `solved` and `lift` and meet `lift` and `sampled`; place `sampled` by `holds` and `reach`, or on the floor by `lift`, and meet `turns`, `rootTranslation` and `rotations`.
 
 **Surface points.** The floor rule and an anchor that rests on a plane with its surface (a region without a point, or a point with `within`) take the lowest of a set of surface points, which the file gives by a rule on the GLB instead of listing them. In the primitive of each layer of `human-muscle-rig.glb` (`layers[].index`), take the first `surfaces.vertices[layer]` vertices (the patches' copies follow them), with their `POSITION`, `JOINTS_0` and `WEIGHTS_0`:
 
@@ -652,6 +710,24 @@ struct PortPose: Codable {
     var rootTranslation: [Float]
     var setup: String?
     var hold: [String: HoldTarget]?         // as in the metadata
+    var rings: [String: PortRing]?          // by ring of the setup: its nodes as drawn ("Equipment")
+    var bands: [String: PortBand]?          // by band of the setup: its ends and radius as drawn ("Equipment")
+}
+
+struct PortRing: Codable {
+    struct Part: Codable {
+        var translation: [Float]?  // from the ring's node, at the prop's `at`; the strap's is none
+        var rotation: [Float]      // x, y, z, w
+        var stretch: Double?       // the strap's along its length
+    }
+    var ring: Part
+    var strap: Part
+}
+
+struct PortBand: Codable {
+    var from: [Float]    // its `at`
+    var to: [Float]      // its anchor's point
+    var radius: Float    // thinned as it stretches
 }
 
 struct PortClip: Codable {

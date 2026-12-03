@@ -4,6 +4,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Added: a band (2026-12-03)
+- A prop of kind `band`: one round strand from a point on a box, a cylinder or the floor (`at`) to a point anchor of the body (`anchor`), `length` long at rest, stretched at most to `longest`, `radius` thick; the example setup `pullup_bar_band` and pose `band_hang` have one from the bar to the right instep (`docs/DESIGN.md` §40).
+- It holds nothing: the figure is placed and judged as without it. A setup file holds an empty node for it; `docs/INTEGRATION.md` (Equipment, A band) gives how to draw it each frame, in Swift too. An app that does not know bands shows the figure the same, without the band; the metadata's props have a kind of their own to leave out.
+- A new check "bands" refuses a band that is slack, stretched past `longest`, or whose line runs through the body, a prop or the floor; a file is refused where `at` is off every prop and the floor, `longest` not above `length`, or the anchor not a point anchor with its side. The viewer and the RealityKit check draw it.
+
+### Added: rings (2026-12-03)
+- A prop of kind `ring` hangs on a strap from a point overhead (`at`, `strap`, `radius`, `tube`), and the example setup `rings` has a pair, with the example poses `ring_hang` and `ring_support` (`docs/DESIGN.md` §40).
+- A hold on a ring (`palm`, `false_grip` or `palm_heel`, one hand per ring) is a `point` where the ring's tube lies when its strap is taut, straight below or `swing` from there, with `tilt`, the degrees the ring leans off its strap; the metadata's hold entry carries `tilt`, and the anchors `palm`, `false_grip` and `palm_heel` carry `along` and `back`. In a clip a ring is held from the first key to the last.
+- The ring turns with the hand: a setup file holds each ring's node with the meshes `ring` and `strap` as it hangs, and `docs/INTEGRATION.md` (Equipment, Rings) gives what to set each frame from the hand's joint, in Swift too. An app that does not know rings places the figure the same (the root translation is baked) and shows the rings hanging; the metadata's props have a kind of their own to leave out.
+- "Anchors and props" judges the body against each ring and strap where the hands put them, and the strap within 5 mm of its length; "grip on a bar" judges the hand's line on a ring. The viewer and the RealityKit check draw the rings where the hands hold them. The RealityKit check's shots with a setup need their equipment to add half a percent of the picture, not 1 %: the rings of `ring_hang_q` on their long straps add 0.87 %.
+
 ### Changed: the see-through rays take 46 % less work, and the checks measure each frame once (2026-12-03)
 - The see-through check's rays from outside need 12.2 core-seconds per 64 frames in place of 22.7, and the deformation, crossings, limbs and the record of the examples' values share what they measure in a frame instead of measuring it again. `pipeline motion` on a file of 8 clips and 25 poses (2568 frames) takes 1076 core-seconds in place of 1867 (the rays 640 of them, before 1410); the record takes 42 s in place of 69 and the test suite 822 s of CPU in place of 1104. Every check, number and written file is as before; the lighter model is rebuilt once on the first run (`docs/DESIGN.md` §4.5, §15).
 
