@@ -17,7 +17,9 @@ def test_the_release_copy_of_the_notice_links_into_the_repository_and_is_otherwi
     assert copy.replace(build.REPOSITORY + "/", "") == text
 
 
-def test_the_sources_record_names_the_pinned_files_and_their_checksums():
+def test_the_sources_record_names_the_pinned_files_and_their_checksums_and_the_readme_the_files():
     text = (ROOT / "docs" / "sources.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
     for source in sources.SOURCES.values():
         assert source["file"] in text and source["sha256"] in text
+        assert source["file"] in readme
