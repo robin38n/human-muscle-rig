@@ -2,12 +2,12 @@
 
 ## Licences
 
-- **Code** (everything except generated model assets): MIT, see [LICENSE](LICENSE).
-- **Model assets** (the generated `.glb`, `.usdz`, palette and metadata files, and the images in `docs/img`): Creative Commons Attribution 4.0 International, see [LICENSES/CC-BY-4.0.txt](LICENSES/CC-BY-4.0.txt).
+- **The repository** (pipeline, rig definitions, catalog, schemas, viewer, tools, tests, docs): MIT, see [LICENSE](LICENSE).
+- **The release**, every file the pipeline generates (models, clips, setups, palette, metadata, motion and reference data), **and the images in `docs/img`**: Creative Commons Attribution 4.0 International, see [LICENSES/CC-BY-4.0.txt](LICENSES/CC-BY-4.0.txt).
 
 ## Attribution to reproduce
 
-If you ship the model assets or anything adapted from them, show this credit where your app lists its licences:
+If you ship the release files or anything adapted from them, show this credit where your app lists its licences:
 
 > human-muscle-rig © 2026 Robin Neubauer, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Adapted from BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International (https://dbarchive.biosciencedbc.jp/en/bodyparts3d/).
 

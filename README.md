@@ -153,7 +153,13 @@ Design and decisions: [docs/DESIGN.md](docs/DESIGN.md); the viewer's interface: 
 
 ## Licence and attribution
 
-Code is [MIT](LICENSE). The model assets (the generated GLB, USDZ, palette and metadata files, and the images in `docs/img`) are [CC BY 4.0](LICENSES/CC-BY-4.0.txt) and adapted from BodyParts3D. If you ship them or anything made from them, show this credit where your app lists its licences:
+| What | Licence |
+|---|---|
+| The repository: pipeline, rig definitions, catalog, schemas, viewer, tools, tests and docs | [MIT](LICENSE) |
+| The release, every file the pipeline generates (models, clips, setups, palette, metadata, motion and reference data), and the pictures in `docs/img` | [CC BY 4.0](LICENSES/CC-BY-4.0.txt) |
+| BodyParts3D release 4.0: the source meshes the build downloads and the release is adapted from, and its element IDs and concept names in `catalog/structures.yaml` | CC BY 4.0, © The Database Center for Life Science |
+
+If you ship the release files or anything made from them, show this credit where your app lists its licences:
 
 > human-muscle-rig © 2026 Robin Neubauer, licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Adapted from BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International (https://dbarchive.biosciencedbc.jp/en/bodyparts3d/).
 
