@@ -10,6 +10,7 @@ The model's only third-party geometry.
 |---|---|
 | Publisher | Database Center for Life Science (DBCLS), distributed by the NBDC Life Science Database Archive |
 | Data used | Release 4.0, "Polygon mesh data (Polygon reduction rate = 99% IS-A Tree)", DOI [10.18908/lsdba.nbdc00837-007](https://doi.org/10.18908/lsdba.nbdc00837-007), from the [download page](https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html) |
+| Pinned files | `isa_BP3D_4.0_obj_99.zip` (SHA-256 `40665852c49f218326590e204db91064a1ecfc3c6f8cbd7bbbcaac62c7cd409e`) and `isa_element_parts.txt` (SHA-256 `a3de74423f943b0d724ae8f59b3a817f87c423a544f8db98113b1980817cbeaf`). The build takes exactly these: `pipeline/sources.py` holds the checksums and stops if a downloaded file differs, so a file the archive replaced would not be used unnoticed. |
 | Licence | CC BY 4.0, by the archive's [licence page](https://dbarchive.biosciencedbc.jp/en/bodyparts3d/lic.html) ("Last updated : 2025/02/27"; read again 2026-12-04, unchanged) |
 
 The licence page, verbatim:

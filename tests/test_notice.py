@@ -1,6 +1,6 @@
 import re
 
-from pipeline import build
+from pipeline import build, sources
 from pipeline.paths import ROOT
 
 LINK = re.compile(r"\]\(([^)\s]+)\)")
@@ -15,3 +15,9 @@ def test_the_release_copy_of_the_notice_links_into_the_repository_and_is_otherwi
     assert all(re.match(r"[a-z]+:", t) for t in LINK.findall(copy))
     assert all(f"]({build.REPOSITORY}/{path})" in copy for path in relative)
     assert copy.replace(build.REPOSITORY + "/", "") == text
+
+
+def test_the_sources_record_names_the_pinned_files_and_their_checksums():
+    text = (ROOT / "docs" / "sources.md").read_text(encoding="utf-8")
+    for source in sources.SOURCES.values():
+        assert source["file"] in text and source["sha256"] in text
