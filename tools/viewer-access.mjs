@@ -1,5 +1,5 @@
 // Runs axe-core on the viewer, in each theme and language: every tab, the Scene flyout of the rail with the centre of
-// mass marked by its switch, the Motion tab with a clip being made whose chosen
+// mass marked by its switch, the Clips tab with a clip being made whose chosen
 // key lets go (and its refusal showing), and the Joints tab with a joint selected and every slider moved (the reset
 // button of a slider is disabled until it is moved, and axe leaves a disabled control out).
 // axe-core is no dependency of the repo and none is kept in it: AXE_CORE names the axe.min.js of a copy.

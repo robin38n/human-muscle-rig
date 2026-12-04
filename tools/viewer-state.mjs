@@ -1,6 +1,6 @@
 // Rebuild a view copied from the viewer's Debug tab and save it as an image.
 // Usage: node tools/viewer-state.mjs state.json [--out build/renders/state.png] [--ui [--tab poses]]
-//   --ui   keep the interface (panel, marked points, handles; the Motion tab for a clip being made, the Holds of the
+//   --ui   keep the interface (panel, marked points, handles; the Clips tab for a clip being made, the Holds of the
 //          Joints tab for limbs that reach); the canvas keeps the copied size
 //   --tab  with --ui, the tab of the panel shown instead: anatomy, poses, moves, joints or debug
 import { mkdirSync, readFileSync } from "node:fs";
