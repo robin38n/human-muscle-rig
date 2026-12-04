@@ -35,7 +35,7 @@ import type { Opened } from "./engine/motionfile";
 import type { Theme } from "./engine/backdrop";
 import { bandsOf, placeBands } from "./engine/bands";
 import { type Guide, type Segment, centreOfMass, createGuide, guideTop, segmentsOf } from "./engine/mass";
-import { placeRings, ringGrip, ringsOf } from "./engine/rings";
+import { placeRings, ringGrip, ringHold, ringsOf } from "./engine/rings";
 import {
   type CameraAction,
   PAN_STEP,
@@ -1422,7 +1422,7 @@ export class Viewer {
     placeBands(group, bandsOf(props, this.meta.anchors, world));
     const clip = this.clip ? this.clips[this.clip] : null;
     const hold = clip
-      ? clip.holds?.filter((h) => h.time <= this.time + 1e-6).at(-1)?.hold
+      ? ringHold(clip.holds ?? [], props, this.time)
       : this.pose
         ? this.poses[this.pose].hold
         : this.holds && (this.placer.describe(this.holds) as Hold);

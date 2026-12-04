@@ -330,6 +330,39 @@ def hold_in(holds, frame):
     return begun[-1] if begun else {}
 
 
+def ring_targets(holds, setup, frame):
+    """{anchor name: entry in the form of the metadata} of the rings that move in a frame of a clip (DESIGN §40).
+
+    A ring's entry with `from` (seconds) moves the ring from where the hold before it held it, from that time to the
+    hold's own: its swing (where its point lies from straight below `at`) and its tilt go from the one to the other as
+    the keys ease (u = s² (3 - 2s), s the share of the time gone), and the point is where the strap holds the ring taut
+    (`props.Prop.grip`). The frame a hold begins in has its rings there, as the hold before still counts in it.
+    """
+    t, out = frame / pose.FPS, {}
+    for k, entry in enumerate(holds[1:], start=1):
+        for name, e in entry["hold"].items():
+            if "from" not in e or not e["from"] - 1e-9 <= t <= entry["time"] + 1e-9:
+                continue
+            ring, was = setup[e["prop"]], holds[k - 1]["hold"][name]
+            s = min(1.0, max(0.0, (t - e["from"]) / (entry["time"] - e["from"])))
+            u = s * s * (3 - 2 * s)
+            swing = [(1 - u) * (a - c) + u * (b - c) for a, b, c in zip(was["point"], e["point"], ring.at)]
+            tilt = (1 - u) * was["tilt"] + u * e["tilt"]
+            point = ring.grip((swing[0], swing[2]), tilt)
+            out[name] = {"kind": "point", "prop": e["prop"], "point": [float(v) for v in point], "tilt": float(tilt)}
+    return out
+
+
+def ring_hold(holds, setup, frame):
+    """The hold of a clip in force at a frame (`hold_in`), each ring that moves then where it is (`ring_targets`)."""
+    return {**hold_in(holds, frame), **ring_targets(holds, setup, frame)}
+
+
+def _settled(hold):
+    """A hold in the form of the metadata without its rings' `from`: where it holds them once they have moved."""
+    return {a: {k: v for k, v in e.items() if k != "from"} for a, e in hold.items()}
+
+
 def _setup(motion, spec, where):
     name = spec.get("setup")
     if name is not None and name not in motion.setups:
@@ -363,6 +396,8 @@ def clip_holds(motion, name):
     first does. A key's own hold that pins and begins holding (the first key's, or the first after a flight) begins
     after its pose's hold at the same time, so that the pose's hold places the frame and the pins lie where it puts
     them; one that comes down on pins alone has nothing to place it and is refused.
+    A ring that a key holds by the same anchor at another place or tilt than the key before moves there from that key
+    (`from` on its entry, `ring_targets`).
     A clip has holds from its first key on or none at all, and then no `hop` or `lift`.
     """
     spec = motion.clips[name]
@@ -386,8 +421,11 @@ def clip_holds(motion, name):
                 own = described(key_pose["hold"], motion.anchors, props_, f"pose {pose_name}")
                 if own != hold and any(e["kind"] == PIN for e in hold.values()):
                     timeline.append({"time": float(time), "hold": own})
-            if not timeline or hold != timeline[-1]["hold"]:
-                timeline.append({"time": float(time), "hold": hold})
+            if not timeline or hold != _settled(timeline[-1]["hold"]):
+                since = spec["keys"][k - 1][0] if k else time
+                timeline.append(
+                    {"time": float(time), "hold": _moved(hold, timeline[-1]["hold"] if timeline else {}, since)}
+                )
             placing = [e for h in timeline if h["time"] == time for e in h["hold"].values()]
             if flown and holding(hold) and all(e["kind"] in (PIN, BODY) for e in placing):
                 raise ValueError(f"{where}: comes down on pins alone, which nothing places; hold on a target")
@@ -395,11 +433,11 @@ def clip_holds(motion, name):
             timeline.append(_let_go(motion, spec["keys"], k, timeline, where))
     if timeline and not holding(timeline[-1]["hold"]):
         raise ValueError(f"clip {name}: flies to its end; a later key has to take a hold")
-    on_rings = [{a: e for a, e in entry["hold"].items() if "tilt" in e} for entry in timeline]
+    on_rings = [{a: e["prop"] for a, e in entry["hold"].items() if "tilt" in e} for entry in timeline]
     if changed := next((k for k, held in enumerate(on_rings) if held != on_rings[0]), None):
         raise ValueError(
-            f"clip {name} at {timeline[changed]['time']} s: a ring is held from the first key to the last, by one hand "
-            "at one place; letting it go, taking it or moving it would make it swing"
+            f"clip {name} at {timeline[changed]['time']} s: a ring is held from the first key to the last, by one "
+            "hand; letting it go or taking it would leave it to swing"
         )
     if timeline:
         if timeline[0]["time"] != spec["keys"][0][0]:
@@ -419,7 +457,19 @@ def _let_go(motion, keys, k, timeline, where):
         raise ValueError(f"{where}: lets go of {missing[0]}, which it does not hold")
     if k == len(keys) - 1:
         raise ValueError(f"{where}: lets go at the last key; a later key has to follow")
-    return {"time": float(keys[k][0]), "hold": {a: e for a, e in hold.items() if a not in names}}
+    return {"time": float(keys[k][0]), "hold": {a: e for a, e in _settled(hold).items() if a not in names}}
+
+
+def _moved(hold, before, since):
+    """`hold` with `from` (seconds: `since`, the key before) on the entries of the rings that the same anchor holds in
+    the hold `before` at another place or tilt: the ring moves from there to here between the keys (`ring_targets`)."""
+    out = {}
+    for anchor, entry in hold.items():
+        was = before.get(anchor, {})
+        moves = "tilt" in entry and "tilt" in was and was["prop"] == entry["prop"]
+        moves = moves and (was["point"], was["tilt"]) != (entry["point"], entry["tilt"])
+        out[anchor] = {**entry, "from": float(since)} if moves else entry
+    return out
 
 
 def holding(hold):
@@ -566,6 +616,8 @@ def _hand(skeleton, limb, fixed, written, world):
     kind = "pin" if source is PIN else source.kind
     if kind == "line":
         keep = ((turn.T @ source.direction, source.direction),)
+    elif source is not PIN and source.tilt is not None:  # on a ring, which turns with the hand: none (DESIGN §40)
+        keep = ()
     elif kind == "plane" and target.kind == "plane":
         keep = ((turn.T @ target.direction, target.direction),)
     else:
@@ -604,9 +656,12 @@ def place_pose(m, motion, name):
 
 def place_clip(m, motion, name, rotations, lift):
     """Local rotations (F, J, 4) and root translation (F, 3) of the frames of a sampled clip, placed by its holds and
-    with the legs and arms that reach bent to their held feet and hands, and turned where gravity places its keys
-    (`clip_plumb`)."""
-    holds = [(h["time"], held(h["hold"], motion.anchors)) for h in clip_holds(motion, name)[1]]
+    with the legs and arms that reach bent to their held feet and hands, the hands on rings that move where the rings
+    are in each frame (`ring_targets`), and turned where gravity places its keys (`clip_plumb`)."""
+    setup, written = clip_holds(motion, name)
+    holds = [(h["time"], held(h["hold"], motion.anchors)) for h in written]
+    setup = motion.setups.get(setup, {})
+    moves = [held(ring_targets(written, setup, f), motion.anchors) for f in range(len(rotations))]
     reach = [(r["time"], r["reach"]) for r in clip_reach(motion, name)]
     timeline = []
     for time in sorted({t for t, _ in holds} | {t for t, _ in reach}):
@@ -619,7 +674,7 @@ def place_clip(m, motion, name, rotations, lift):
         raise ValueError(f"clip {name}: plumb needs a hold: it turns the figure about the axis its holds leave free")
     try:
         keys = [key[0] for key in motion.clips[name]["keys"]]
-        return roots(m.skeleton, m.layers, rotations, lift, timeline, ranges, keys, plumbed)
+        return roots(m.skeleton, m.layers, rotations, lift, timeline, ranges, keys, plumbed, moves)
     except ValueError as problem:
         raise ValueError(f"clip {name} {problem}") from None
 
@@ -627,7 +682,7 @@ def place_clip(m, motion, name, rotations, lift):
 GRAVITY = np.array([0.0, -9.81, 0.0])  # metres per second squared: what carries a body that nothing holds
 
 
-def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=(), plumb=()):
+def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=(), plumb=(), moves=None):
     """Local rotations (F, J, 4), the root's turned where the holds need it, and root translation (F, 3) of
     every frame of a clip.
 
@@ -653,6 +708,8 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=(), 
 
     plumb: the keys that stop, [{"time": seconds, "plumb": bool}] (`clip_plumb`), where some are placed by gravity:
     the frames are then turned about the axis their holds leave free (`_plumbed`).
+    moves: per frame, {Anchor: Target} of the anchors on rings that move between keys (`ring_targets`), held there in
+    that frame in place of their hold's target, by the placement and the limbs that reach.
     """
     if not timeline:
         return rotations, np.array([pose.placement(skeleton, layers, q, h)[1] for q, h in zip(rotations, lift)])
@@ -716,6 +773,9 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=(), 
                 bent = legs(skeleton, reach, fixed, world, hold)
                 soft = {anchor.name for leg in bent for anchor, _ in leg.held}
                 reached.update({leg.joints[0]: leg for leg in bent})
+            if moves and moves[f]:  # the hands on rings that move between keys, where the rings are now
+                fixed = [(anchor, moves[f].get(anchor, target)) for anchor, target in fixed]
+                bent = [leg._replace(held=tuple((a, moves[f].get(a, t)) for a, t in leg.held)) for leg in bent]
             reaching = {leg.joints[0] for leg in bent}
             gone = [leg for j, leg in reached.items() if now is not None and j not in reaching]
             before = near, turn
@@ -890,12 +950,14 @@ def _held_by(skeleton, reach, hold):
     return out
 
 
-def held_frames(skeleton, layers, rotations, root, holds, anchors):
+def held_frames(skeleton, layers, rotations, root, holds, anchors, setup=None):
     """What every frame of a baked clip has to meet: per frame [(Anchor, Target, prop id)].
 
     holds: the clip's `holds` as the metadata lists them. A pin becomes the point at which the baked clip
     has its anchor in the frame that begins the hold (a pin that goes on keeps its point; it has no prop).
     In that frame the hold before still counts as well: the figure must not jump from one to the next.
+    setup: {id: Prop} of the clip's setup, where rings move between keys: a hand on one is held where it is in each
+    frame (`ring_targets`).
     """
     out = [[] for _ in rotations]
     first = [int(round(entry["time"] * pose.FPS)) for entry in holds] + [len(rotations)]
@@ -916,4 +978,7 @@ def held_frames(skeleton, layers, rotations, root, holds, anchors):
         for f in range(first[k], first[k + 1]):
             out[f] += now
         before = now
+    for f in range(len(out)) if setup else ():
+        if moved := held(ring_targets(holds, setup, f), anchors):
+            out[f] = [(anchor, moved.get(anchor, target), on) for anchor, target, on in out[f]]
     return out

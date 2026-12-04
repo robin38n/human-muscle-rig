@@ -287,6 +287,22 @@ def cases(motion):
                 {"time": 0.3, "pose": "hang_legs_forward", "plumb": False},
             ],
         },
+        # rings that move between keys, the arms reaching them: the hands held where the rings are in each frame, on the
+        # spheres their taut straps hold them on (DESIGN §40)
+        "rings_move": {
+            "setup": "rings",
+            "keys": [
+                {"time": 0.0, "pose": "ring_support", "reach": ["upper_arm"]},
+                {
+                    "time": 0.1,
+                    "pose": "ring_support",
+                    "hold": {
+                        "palm_r": {"prop": "ring_r", "swing": [-0.02, 0.03], "tilt": 25},
+                        "palm_l": {"prop": "ring_l", "swing": [0.02, 0.03], "tilt": 25},
+                    },
+                },
+            ],
+        },
     }
     pose.check(data, "ports")
     return data

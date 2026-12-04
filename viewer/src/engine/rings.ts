@@ -1,7 +1,7 @@
 // Rings that hang on straps (docs/INTEGRATION.md, "Equipment"; pipeline/props.py `Prop.grip`, `Prop.held`): where a
 // hold on a ring holds the hand, and where the ring and its strap are drawn, the ring turning with the hand that holds it.
 import * as THREE from "three";
-import type { Anchor, Hold, PropSpec, Vec3 } from "./meta";
+import type { Anchor, Hold, HoldTarget, PropSpec, Vec3 } from "./meta";
 
 /** A ring's strap as drawn: its width and thickness, metres. */
 export const STRAP = { width: 0.038, thickness: 0.003 };
@@ -32,6 +32,39 @@ export function ringGrip(ring: PropSpec, swing: [number, number] = [0, 0], tilt 
     throw new Error(`${ring.id}: swung up to its strap's top; a strap holds a ring only below it`);
   }
   return [ring.at[0] + x, ring.at[1] - Math.sqrt(reach * reach - x * x - z * z), ring.at[2] + z];
+}
+
+type Ring = Extract<HoldTarget, { kind: "point" }>;
+
+/**
+ * Of the rings that move in frame `frame` of a clip, where each is held, by anchor (pipeline/anchors.py
+ * `ring_targets`): a ring's entry with `from` (seconds) moves the ring from where the hold before it held it, from that
+ * time to the hold's own, its swing (where its point lies from straight below `at`) and tilt eased as the keys ease
+ * (u = s² (3 - 2s)), its point where its strap holds it taut. The frame a hold begins in has its rings there.
+ */
+export function ringTargets(holds: { time: number; hold: Hold }[], props: PropSpec[], frame: number, fps = 30): Hold {
+  const t = frame / fps;
+  const out: Hold = {};
+  for (const [k, entry] of holds.entries()) {
+    for (const [name, e] of k ? Object.entries(entry.hold) : []) {
+      if (e.kind !== "point" || e.from === undefined || t < e.from - 1e-9 || t > entry.time + 1e-9) continue;
+      const ring = props.find((p) => p.id === e.prop)!;
+      const was = holds[k - 1].hold[name] as Ring;
+      const s = Math.min(1, Math.max(0, (t - e.from) / (entry.time - e.from)));
+      const u = s * s * (3 - 2 * s);
+      const swing = [0, 2].map((i) => (1 - u) * (was.point[i] - ring.at[i]) + u * (e.point[i] - ring.at[i]));
+      const tilt = (1 - u) * was.tilt! + u * e.tilt!;
+      out[name] = { kind: "point", prop: e.prop, point: ringGrip(ring, swing as [number, number], tilt), tilt };
+    }
+  }
+  return out;
+}
+
+/** The hold of a clip in force at `time`, with each ring that moves then where it is (`ringTargets`). */
+export function ringHold(holds: { time: number; hold: Hold }[], props: PropSpec[], time: number, fps = 30) {
+  const f = Math.round(time * fps);
+  const now = holds.filter((h) => Math.round(h.time * fps) <= f).at(-1)?.hold;
+  return now && { ...now, ...ringTargets(holds, props, f, fps) };
 }
 
 const basis = (x: THREE.Vector3, y: THREE.Vector3, z: THREE.Vector3) =>

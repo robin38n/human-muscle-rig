@@ -1581,7 +1581,7 @@ clips:
   ring_moved:
     setup: rings
     keys:
-      - [0.0, ring_support]
+      - [0.0, ring_support, {reach: [upper_arm]}]
       - [0.5, ring_support, {hold: {palm_r: {prop: ring_r, tilt: 10},
                                     palm_l: {prop: ring_l, swing: [-0.04, 0], tilt: 20}}}]
 """
@@ -1594,7 +1594,6 @@ clips:
         ("pose", "both_on_one", "a ring holds one hand, not palm_r and palm_l"),
         ("pose", "flat_on_ring", "a ring is held by a hand, by palm, false_grip, palm_heel"),
         ("clip", "let_go_of_a_ring", "clip let_go_of_a_ring at 0.5 s: a ring is held from the first key to the last"),
-        ("clip", "ring_moved", "clip ring_moved at 0.5 s: a ring is held from the first key to the last"),
     ],
 )
 def test_a_ring_holds_one_hand_by_a_grip_and_in_a_clip_from_the_first_key_to_the_last(tmp_path, kind, name, problem):
@@ -1606,6 +1605,39 @@ def test_a_ring_holds_one_hand_by_a_grip_and_in_a_clip_from_the_first_key_to_the
     motion = pose.Motion(m.skeleton, [ROOT / "rig" / "motion", path], anchors=anchors.load(m.skeleton))
     with pytest.raises(ValueError, match=re.escape(problem)):
         (anchors.pose_hold if kind == "pose" else anchors.clip_holds)(motion, name)
+
+
+@pickled
+def test_a_ring_held_at_another_place_or_tilt_moves_there_between_the_keys_on_its_taut_strap(tmp_path):
+    from pipeline import model
+
+    m = model.build(lambda *_: None)
+    path = tmp_path / "rings.yaml"
+    path.write_text(RINGS)
+    motion = pose.Motion(m.skeleton, [ROOT / "rig" / "motion", path], anchors=anchors.load(m.skeleton))
+    setup, holds = anchors.clip_holds(motion, "ring_moved")
+    rings = motion.setups[setup]
+    assert [h["time"] for h in holds] == [0.0, 0.5]  # the right ring moves from the first key, the left stays
+    assert holds[1]["hold"]["palm_r"]["from"] == 0.0 and "from" not in holds[1]["hold"]["palm_l"]
+    tilts = []
+    for f in range(16):
+        moved = anchors.ring_targets(holds, rings, f)
+        assert set(moved) == {"palm_r"}
+        tilt, point = moved["palm_r"]["tilt"], np.array(moved["palm_r"]["point"])
+        phi = np.radians(tilt)  # as far from the strap's top as the taut strap and the leaning ring reach
+        reach = 2 * 0.104 * np.cos(phi) + np.sqrt(0.5**2 - (2 * 0.104 * np.sin(phi)) ** 2)
+        assert np.isclose(np.linalg.norm(point - rings["ring_r"].at), reach)
+        tilts.append(tilt)
+    s = np.arange(16) / 15
+    assert np.allclose(tilts, 20 - 10 * s * s * (3 - 2 * s))  # eased as the keys ease
+    assert np.allclose(anchors.ring_hold(holds, rings, 15)["palm_r"]["point"], holds[1]["hold"]["palm_r"]["point"])
+    times, q, lift = motion.sample("ring_moved")
+    placed, root = anchors.place_clip(m, motion, "ring_moved", q, lift)
+    frames = anchors.held_frames(m.skeleton, m.layers, placed, root, holds, motion.anchors, rings)
+    for f, held in enumerate(frames):  # the hand on the ring where it is, the strap taut, in every frame
+        world = pose.world_matrices(m.skeleton, placed[f], root[f])
+        assert max(t.miss(a.at(m.skeleton, m.layers, world)) for a, t, _ in held) < 1e-4, f
+        assert all(abs(r.length - 0.5) < 1e-4 for r in anchors.rings(rings, held, world).values()), f
 
 
 @pickled

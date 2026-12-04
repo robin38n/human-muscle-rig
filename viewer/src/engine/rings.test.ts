@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { PropSpec } from "./meta";
 import { propsOf } from "./model";
-import { hanging, held, placeRings, ringGrip, ringsOf } from "./rings";
+import { hanging, held, placeRings, ringGrip, ringHold, ringsOf, ringTargets } from "./rings";
 
 const RING: PropSpec = { id: "ring_r", kind: "ring", at: [-0.25, 3, 0], strap: 0.5, radius: 0.104, tube: 0.014 };
 const v = (a: number[]) => new THREE.Vector3(...a);
@@ -23,6 +23,25 @@ describe("rings (pipeline/props.py Prop.grip and Prop.held)", () => {
     }
     expect(() => ringGrip(RING, [0.8, 0])).toThrow(/swung up to its strap's top/);
     expect(() => ringGrip(RING, [0, 0], 90)).toThrow(/leans less than 90 degrees/);
+  });
+
+  it("moves a ring held at another place or tilt between the keys, on the sphere its taut strap holds it on", () => {
+    const from = { kind: "point" as const, prop: "ring_r", point: ringGrip(RING, [0.04, 0], 20), tilt: 20 };
+    const to = { kind: "point" as const, prop: "ring_r", point: ringGrip(RING, [-0.06, 0.02], 30), tilt: 30, from: 0 };
+    const holds = [
+      { time: 0, hold: { palm_r: from } },
+      { time: 0.5, hold: { palm_r: to } },
+    ];
+    for (let f = 0; f <= 15; f++) {
+      const moved = ringTargets(holds, [RING], f).palm_r as typeof from;
+      const s = f / 15;
+      expect(moved.tilt).toBeCloseTo(20 + 10 * s * s * (3 - 2 * s), 9); // eased as the keys ease
+      const phi = (moved.tilt * Math.PI) / 180;
+      const reach = 2 * 0.104 * Math.cos(phi) + Math.sqrt(0.25 - (2 * 0.104 * Math.sin(phi)) ** 2);
+      expect(v(moved.point).distanceTo(v(RING.at))).toBeCloseTo(reach, 12);
+    }
+    expect(ringHold(holds, [RING], 0.5)!.palm_r).toEqual({ ...to, from: undefined, point: expect.anything() });
+    expect(ringTargets(holds.slice(0, 1), [RING], 7)).toEqual({}); // a ring that does not move
   });
 
   it("puts the ring and the strap of a setup's group where the hand holds them, else hanging", () => {

@@ -291,7 +291,7 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
       expect(stops.some((stop) => stop.plumb) ? stops : [], name).toEqual(clip.plumb ?? []);
       let held: Hold = {};
       let now: string[] = [];
-      for (const key of spec.keys) {
+      for (const [k, key] of spec.keys.entries()) {
         const pose = based(key.pose, written);
         const hold = key.hold ?? pose.hold;
         if (hold) {
@@ -311,7 +311,22 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
             const own = holdOf(pose.hold, spec.setup);
             if (JSON.stringify(own) !== JSON.stringify(next)) timeline.push({ time: key.time, hold: own });
           }
-          if (JSON.stringify(next) !== JSON.stringify(held)) timeline.push({ time: key.time, hold: next });
+          if (JSON.stringify(next) !== JSON.stringify(held)) {
+            // a ring the same hand holds at another place or tilt moves there from the key before
+            const since = k ? spec.keys[k - 1].time : key.time;
+            const moved = ([a, t]: [string, HoldTarget]): [string, HoldTarget] => {
+              const was = held[a];
+              const moves =
+                t.kind === "point" &&
+                t.tilt !== undefined &&
+                was?.kind === "point" &&
+                was.tilt !== undefined &&
+                was.prop === t.prop &&
+                JSON.stringify([was.point, was.tilt]) !== JSON.stringify([t.point, t.tilt]);
+              return [a, moves ? { ...t, from: since } : t];
+            };
+            timeline.push({ time: key.time, hold: Object.fromEntries(Object.entries(next).map(moved)) });
+          }
           held = next;
         }
         const legs = key.reach ?? pose.reach;
@@ -374,6 +389,7 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
         clip.reach ?? [],
         keys,
         clip.plumb ?? [],
+        props(clip.setup),
       );
       placed.forEach(({ turn, root, rotations: bent }, f) => {
         const where = `${name} frame ${f}`;

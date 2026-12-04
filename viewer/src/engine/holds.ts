@@ -3,8 +3,9 @@
 // held feet and hands. The same as `placement`, `reach` and `settle` in pipeline/pose.py and `roots` in
 // pipeline/anchors.py, checked against them (build/verify/holds.json).
 import * as THREE from "three";
-import type { Anchor as Place, AnchorSpec, Hold, Meta, Vec3 } from "./meta";
+import type { Anchor as Place, AnchorSpec, Hold, Meta, PropSpec, Vec3 } from "./meta";
 import type { Angles, Rig } from "./rig";
+import { ringTargets } from "./rings";
 
 type World = ReturnType<Rig["world"]>;
 type M3 = number[]; // 3×3, row by row
@@ -475,6 +476,9 @@ export class Holds {
    * the takeoff; in the frames between, the centre of mass (the metadata's `masses`) flies from where it took off to
    * where it lands in the time between under gravity alone, and the turn on the root goes from the one to the other at
    * a steady rate (`roots` in pipeline/anchors.py).
+   *
+   * `props`: of the clip's setup, where rings move between keys: a hand on one is held where the ring is in each frame
+   * (engine/rings.ts `ringTargets`).
    */
   clip(
     frames: THREE.Quaternion[][],
@@ -484,8 +488,9 @@ export class Holds {
     reach: Reach = [],
     keys: number[] = [],
     plumb: Plumb = [],
+    props: PropSpec[] = [],
   ): Placement[] {
-    return [...this.clipFrames(frames, holds, lift, fps, reach, keys, plumb)];
+    return [...this.clipFrames(frames, holds, lift, fps, reach, keys, plumb, props)];
   }
 
   /**
@@ -506,9 +511,10 @@ export class Holds {
     reach: Reach = [],
     keys: number[] = [],
     plumb: Plumb = [],
+    props: PropSpec[] = [],
   ): Generator<Placement, void, undefined> {
     if (!plumb.some((stop) => stop.plumb)) {
-      yield* this.#frames(frames, holds, lift, fps, reach, keys);
+      yield* this.#frames(frames, holds, lift, fps, reach, keys, props);
       return;
     }
     if (!holds.length) throw new Error("plumb needs a hold: it turns the figure about the axis its holds leave free");
@@ -525,7 +531,7 @@ export class Holds {
       }
     };
     let next = 0; // the next frame to come
-    for (const frame of this.#frames(frames, holds, lift, fps, reach, keys, placedBy)) {
+    for (const frame of this.#frames(frames, holds, lift, fps, reach, keys, props, placedBy)) {
       placed.push(frame);
       while (angles.length < at.length && at[angles.length] < placed.length) {
         angles.push(plumb[angles.length].plumb ? plumbed(at[angles.length]).angle : 0);
@@ -551,6 +557,7 @@ export class Holds {
     fps: number,
     reach: Reach,
     keys: number[],
+    props: PropSpec[],
     placedBy?: [Held[], Leg[]][],
   ): Generator<Placement, void, undefined> {
     if (!holds.length) {
@@ -659,6 +666,16 @@ export class Holds {
           legs = this.legs(begin.reach, fixed, world, hold);
           soft = new Set(legs.flatMap((leg) => leg.held.map(({ anchor }) => anchor.name)));
           for (const leg of legs) reached.set(leg.joints[0], leg);
+        }
+        // the hands on rings that move between keys, where the rings are now
+        const moved = props.length ? this.targets(ringTargets(holds, props, f, fps)) : [];
+        if (moved.length) {
+          const at = ({ anchor, target }: Held): Held => ({
+            anchor,
+            target: (moved.find((m) => m.anchor === anchor)?.target as Target | undefined) ?? target,
+          });
+          fixed = fixed.map(at);
+          legs = legs.map((leg) => ({ ...leg, held: leg.held.map(at) }) as Leg);
         }
         // limbs whose hands or feet are let go, or whose reach a key ends, reach as in the hold before, in this frame
         const reaching = new Set(legs.map((leg) => leg.joints[0]));
@@ -1241,12 +1258,14 @@ export class Holds {
     const keep =
       kind === "line"
         ? along((source as Target).direction!)
-        : kind === "plane" && target.kind === "plane"
-          ? along(target.direction!)
-          : [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)].map((v): [THREE.Vector3, THREE.Vector3] => [
-              v,
-              v.clone().applyQuaternion(turn),
-            ]);
+        : source !== "pin" && source.tilt !== undefined // on a ring, which turns with the hand: none
+          ? []
+          : kind === "plane" && target.kind === "plane"
+            ? along(target.direction!)
+            : [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)].map((v): [THREE.Vector3, THREE.Vector3] => [
+                v,
+                v.clone().applyQuaternion(turn),
+              ]);
     const side = name.slice(-2);
     const girdle = this.#girdle.map((g) => rig.index.get(g + side)!).sort((a, b) => a - b);
     return { arm: true, joints, held: [{ anchor, target }], keep, girdle };

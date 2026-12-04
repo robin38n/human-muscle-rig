@@ -274,6 +274,7 @@ export interface ClipPlan {
   fps: number;
   keys: number[]; // the times of the keys: a limb let go eases out its bend up to the next
   plumb: Plumb; // the keys that stop and whether gravity places each; empty where none is
+  props: PropSpec[]; // of the clip's setup: rings that move between keys
 }
 
 /** A clip of a motion file up to placing its frames (`playClip`); throws where the file does not hold together. */
@@ -320,7 +321,12 @@ export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
         const own = holdOf(pose.hold, props, anchors);
         if (!same(own, hold)) timeline.push({ time: key.time, hold: own });
       }
-      if (!timeline.length || !same(hold, timeline.at(-1)!.hold)) timeline.push({ time: key.time, hold });
+      if (!timeline.length || !same(hold, settled(timeline.at(-1)!.hold))) {
+        timeline.push({
+          time: key.time,
+          hold: moved(hold, timeline.at(-1)?.hold ?? {}, k ? clip.keys[k - 1].time : key.time),
+        });
+      }
       const placing = timeline.filter((h) => h.time === key.time).flatMap((h) => Object.values(h.hold));
       if (flown && holding(hold) && placing.every((t) => t.kind === "pin" || t.kind === "body")) {
         throw new Error(`${where}: comes down on pins alone, which nothing places; hold on a target`);
@@ -336,11 +342,13 @@ export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
     throw new Error(`${label}: flies to its end; a later key has to take a hold`);
   }
   const onRings = (hold: Hold) =>
-    Object.fromEntries(Object.entries(hold).filter(([, t]) => t.kind === "point" && t.tilt !== undefined));
+    Object.fromEntries(
+      Object.entries(hold).flatMap(([a, t]) => (t.kind === "point" && t.tilt !== undefined ? [[a, t.prop]] : [])),
+    );
   const changed = timeline.find((h) => !same(onRings(h.hold), onRings(timeline[0].hold)));
   if (changed) {
     throw new Error(
-      `${label} at ${changed.time} s: a ring is held from the first key to the last, by one hand at one place; letting it go, taking it or moving it would make it swing`,
+      `${label} at ${changed.time} s: a ring is held from the first key to the last, by one hand; letting it go or taking it would leave it to swing`,
     );
   }
   if (timeline.length) {
@@ -362,7 +370,7 @@ export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
   if (plumb.length && !timeline.length) {
     throw new Error(`${label}: plumb needs a hold: it turns the figure about the axis its holds leave free`);
   }
-  return { times, rotations, lift, holds: timeline, reach: legs, places, fps, keys, plumb };
+  return { times, rotations, lift, holds: timeline, reach: legs, places, fps, keys, plumb, props };
 }
 
 /** Whether a hold holds the figure: an anchor on a target or a pin, not only places of the body on each other. */
@@ -377,7 +385,40 @@ function letGo(key: KeySpec, last: boolean, held: Hold, anchors: Meta["anchors"]
   const missing = names.find((a) => !(a in held));
   if (missing) throw new Error(`${where}: lets go of ${missing}, which it does not hold`);
   if (last) throw new Error(`${where}: lets go at the last key; a later key has to follow`);
-  return { time: key.time, hold: Object.fromEntries(Object.entries(held).filter(([a]) => !names.includes(a))) };
+  return {
+    time: key.time,
+    hold: Object.fromEntries(Object.entries(settled(held)).filter(([a]) => !names.includes(a))),
+  };
+}
+
+/** A hold without its rings' `from`: where it holds them once they have moved (pipeline/anchors.py `_settled`). */
+const settled = (hold: Hold): Hold =>
+  Object.fromEntries(
+    Object.entries(hold).map(([a, t]) => {
+      if (t.kind !== "point" || t.from === undefined) return [a, t];
+      const { from: _, ...rest } = t;
+      return [a, rest];
+    }),
+  );
+
+/**
+ * `hold` with `from` (seconds: `since`, the key before) on the entries of the rings that the same anchor holds in the
+ * hold `before` at another place or tilt: the ring moves from there to here between the keys (engine/rings.ts).
+ */
+function moved(hold: Hold, before: Hold, since: number): Hold {
+  return Object.fromEntries(
+    Object.entries(hold).map(([a, t]) => {
+      const was = before[a];
+      const moves =
+        t.kind === "point" &&
+        t.tilt !== undefined &&
+        was?.kind === "point" &&
+        was.tilt !== undefined &&
+        was.prop === t.prop &&
+        !same([was.point, was.tilt], [t.point, t.tilt]);
+      return [a, moves ? { ...t, from: since } : t];
+    }),
+  );
 }
 
 /**
@@ -387,8 +428,8 @@ function letGo(key: KeySpec, last: boolean, held: Hold, anchors: Meta["anchors"]
 export function* placeClip(holds: Holds, plan: ClipPlan): Generator<number, Played, undefined> {
   const placed: ReturnType<Holds["clip"]> = [];
   holds.define(plan.places);
-  const { rotations, holds: timeline, lift, fps, reach, keys, plumb } = plan;
-  for (const frame of holds.clipFrames(rotations, timeline, lift, fps, reach, keys, plumb)) {
+  const { rotations, holds: timeline, lift, fps, reach, keys, plumb, props } = plan;
+  for (const frame of holds.clipFrames(rotations, timeline, lift, fps, reach, keys, plumb, props)) {
     placed.push(frame);
     yield placed.length;
     holds.define(plan.places); // another file's anchors may have been defined meanwhile

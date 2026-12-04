@@ -204,7 +204,7 @@ def check_anchors(m, named, setups, poses, clips, shown=None, closed=None):
         held = [(anchor, target, hold[anchor.name]["prop"]) for anchor, target in targets.items()]
         judge(where, q, root, setup, held, anchors.touches(hold, named))
     for name, rotations, root, holds, setup, loops in clips:
-        held = anchors.held_frames(sk, m.layers, rotations, root, holds, named)
+        held = anchors.held_frames(sk, m.layers, rotations, root, holds, named, setups.get(setup, {}))
         touching = anchors.touch_frames(holds, named, len(rotations))
         for f in range(len(rotations)):
             judge(f"{name} frame {f}", rotations[f], root[f], setup, held[f], touching[f])
@@ -506,7 +506,7 @@ def grip(m, named, setups, poses, clips):
             judged += 1
             note(grip_name(named[name]), turn, f"{where}: {name}")
     for name, rotations, root, holds, setup, _ in clips:
-        frames = anchors.held_frames(sk, m.layers, rotations, root, holds, named)
+        frames = anchors.held_frames(sk, m.layers, rotations, root, holds, named, setups.get(setup, {}))
         running = {}  # anchor: (lowest, highest) place along the bar since it was held
         for f in range(len(rotations)):
             seen = on_bars(sk, pose.world_matrices(sk, rotations[f], root[f]), frames[f], setups.get(setup, {}))

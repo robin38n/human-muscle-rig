@@ -1268,7 +1268,9 @@ def _off(leg, residual):
     if len(rest) == 1:  # a sole held on a plane: how far its across direction leaves the plane
         degrees = np.degrees(np.arcsin(min(1.0, abs(rest[0]))))
     else:  # directions kept: the angle each chord stands for
-        degrees = max(np.degrees(2 * np.arcsin(min(1.0, np.linalg.norm(c) / 2))) for c in rest.reshape(-1, 3))
+        degrees = max(
+            (np.degrees(2 * np.arcsin(min(1.0, np.linalg.norm(c) / 2))) for c in rest.reshape(-1, 3)), default=0
+        )
     return worst, anchor, float(degrees)
 
 

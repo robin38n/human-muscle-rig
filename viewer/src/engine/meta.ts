@@ -101,7 +101,8 @@ export interface Anchor {
 export type HoldTarget =
   | { kind: "pin" }
   | { kind: "body"; anchor: string }
-  | { kind: "point"; prop: string; point: Vec3; tilt?: number } // `tilt` on a ring: degrees it leans off its strap
+  // `tilt` on a ring: degrees it leans off its strap; `from`: the time it moves here from where the hold before held it
+  | { kind: "point"; prop: string; point: Vec3; tilt?: number; from?: number }
   | { kind: "line"; prop: string; point: Vec3; axis: Vec3 }
   | { kind: "plane"; prop: string; point: Vec3; normal: Vec3 };
 

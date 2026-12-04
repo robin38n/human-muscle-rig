@@ -247,7 +247,7 @@
       ]
     },
     "hold": {
-      "description": "By anchor (a key of `anchors`): where it is held. `point`: at that point. `line`: on the line through `point` along `axis`, free to slide along it. `plane`: on the plane through `point` with the unit `normal`; a region rests on it with its furthest part. `pin`: where it was when the hold began. `body`: on `anchor`, another place of the same body; it moves nothing, the pose meets it by its angles. `prop` names the prop of the setup that the target lies on, or `floor`. On a ring, `tilt` is how many degrees the ring leans off its strap towards the back of the hand (docs/INTEGRATION.md, \"Equipment\").",
+      "description": "By anchor (a key of `anchors`): where it is held. `point`: at that point. `line`: on the line through `point` along `axis`, free to slide along it. `plane`: on the plane through `point` with the unit `normal`; a region rests on it with its furthest part. `pin`: where it was when the hold began. `body`: on `anchor`, another place of the same body; it moves nothing, the pose meets it by its angles. `prop` names the prop of the setup that the target lies on, or `floor`. On a ring, `tilt` is how many degrees the ring leans off its strap towards the back of the hand, and `from` (seconds, in a clip) the time from which the ring moves here from where the hold before held it, reaching this point and tilt at the hold's own time (docs/INTEGRATION.md, \"Equipment\").",
       "type": "object",
       "propertyNames": {"$ref": "#/$defs/id"},
       "additionalProperties": {
@@ -257,7 +257,8 @@
            "properties": {"kind": {"const": "body"}, "anchor": {"$ref": "#/$defs/id"}}},
           {"type": "object", "additionalProperties": false, "required": ["kind", "prop", "point"],
            "properties": {"kind": {"const": "point"}, "prop": {"$ref": "#/$defs/id"}, "point": {"$ref": "#/$defs/vec3"},
-                          "tilt": {"type": "number", "exclusiveMinimum": -90, "exclusiveMaximum": 90}}},
+                          "tilt": {"type": "number", "exclusiveMinimum": -90, "exclusiveMaximum": 90},
+                          "from": {"type": "number", "minimum": 0}}},
           {"type": "object", "additionalProperties": false, "required": ["kind", "prop", "point", "axis"],
            "properties": {"kind": {"const": "line"}, "prop": {"$ref": "#/$defs/id"}, "point": {"$ref": "#/$defs/vec3"}, "axis": {"$ref": "#/$defs/vec3"}}},
           {"type": "object", "additionalProperties": false, "required": ["kind", "prop", "point", "normal"],

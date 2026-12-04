@@ -139,6 +139,7 @@ def test_the_cases_use_every_rule():
     assert any(
         c.get("reach") and any(k.get("pass") for k in motion_clips[n]["keys"]) for n, c in clips.items() if n in plumbed
     )
+    assert any("from" in t for c in clips.values() for h in c.get("holds", ()) for t in h["hold"].values())  # moved
 
 
 @built
