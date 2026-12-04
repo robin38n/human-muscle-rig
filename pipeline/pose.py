@@ -23,8 +23,8 @@ from .paths import RIG, ROOT
 FPS = 30
 IDENTITY = np.array([0.0, 0.0, 0.0, 1.0])
 SECTIONS = ("poses", "clips", "setups", "anchors")
-NOT_ANGLES = ("lift", "hang", "public", "setup", "hold", "reach")  # entries of a pose that are not rotations of a joint
-KEYWORDS = ("base", "setup", "hold", "lift", "hang", "reach")  # entries of a pose in either form that are not angles
+NOT_ANGLES = ("lift", "hang", "public", "setup", "hold", "reach", "plumb")  # entries of a pose that turn no joint
+KEYWORDS = ("base", "setup", "hold", "lift", "hang", "reach", "plumb")  # entries of a pose in either form, not angles
 SUFFIXES = (".yaml", ".yml", ".json")  # motion files
 SCHEMA = ROOT / "schema" / "motion.schema.json"
 DIGITS = 4  # decimals of the angles the pipeline works out for a resolved pose (hanging limbs)
@@ -344,7 +344,7 @@ class Motion:
         angles, q, hung = self._given(spec, f"pose {name}")
         for j in hung:
             angles[sk.names[j]] = decompose(sk.axes[sk.names[j]], q[j])
-        out = {key: spec[key] for key in ("public", "setup", "hold", "reach", "lift") if key in spec}
+        out = {key: spec[key] for key in ("public", "setup", "hold", "reach", "lift", "plumb") if key in spec}
         for joint in sk.names:
             if joint in angles:
                 out[joint] = {rotation: _tidy(v) for rotation, v in angles[joint].items()}
@@ -1152,11 +1152,10 @@ def _whole(skeleton, layers, local_q, turn, root, held, legs, ranges, bent):
     return now, there, q, missed
 
 
-def _free_axis(skeleton, layers, world, legs, free):
-    """A point on the axis of a turn of the whole figure that keeps every place of the limbs `legs` and of the holds
-    `free` on its target, and every direction a limb keeps, the limbs as they are in `world` (the line through two
-    hands pinned on a bar, about which they roll): where every move that the holds leave free turns the figure. None
-    where none is free or a translation is free too (a figure held on lines or planes alone)."""
+def _moves(skeleton, layers, world, legs, free):
+    """How a small turn of the whole figure about the root joint and a translation (six columns) move every place of
+    the limbs `legs` and of the holds `free` off its target and turn every direction a limb keeps, the limbs as they
+    are in `world`; and the root joint."""
     pivot = world[0, :3, 3]
     blocks = []
     for anchor, target in [*(place for leg in legs for place in leg.held), *free]:
@@ -1173,13 +1172,75 @@ def _free_axis(skeleton, layers, world, legs, free):
         else:
             kept = [leg.keep]
         blocks += [np.hstack([-_skew(direction), np.zeros((3, 3))]) for direction in kept]
-    _, sizes, vt = np.linalg.svd(np.vstack(blocks))
+    return np.vstack(blocks), pivot
+
+
+def _free_axis(skeleton, layers, world, legs, free):
+    """A point on the axis of a turn of the whole figure that keeps every place of the limbs `legs` and of the holds
+    `free` on its target, and every direction a limb keeps, the limbs as they are in `world` (the line through two
+    hands pinned on a bar, about which they roll): where every move that the holds leave free turns the figure. None
+    where none is free or a translation is free too (a figure held on lines or planes alone)."""
+    moves, pivot = _moves(skeleton, layers, world, legs, free)
+    _, sizes, vt = np.linalg.svd(moves)
     free_moves = vt[int(np.sum(sizes > 1e-9 * sizes[0])) :]  # turns (about the root joint) and translations
     if not len(free_moves) or np.linalg.matrix_rank(free_moves[:, :3], tol=1e-6) < len(free_moves):
         return None
     # the point that no free move moves: w x (c - pivot) + v = 0 for each
     A = np.concatenate([_skew(move[:3]) for move in free_moves])
     return pivot + np.linalg.lstsq(A, -free_moves[:, 3:].reshape(-1), rcond=1e-9)[0]
+
+
+UPRIGHT = 1.0  # degrees: an axis this near the plumb line is upright, and gravity turns a figure about it no way
+
+
+def plumb_axis(skeleton, layers, world, legs, held):
+    """(point, unit direction) of the one axis about which the holds `held` ([(anchor, target)]) and the limbs `legs`
+    that reach leave the whole figure free to turn, the limbs as they are in `world`: the line through two hands on a
+    bar, pinned on it or held on its line (along which they may slide as well), or on two rings. The direction has its
+    largest component positive. A ValueError says where the holds leave no turn free, more than one, one about an
+    upright axis, or the figure free to slide across the axis."""
+    if not held:
+        raise ValueError("plumb needs a hold: it turns the figure about the axis its holds leave free")
+    own = {anchor.name for leg in legs for anchor, _ in leg.held}
+    moves, pivot = _moves(skeleton, layers, world, legs, [(a, t) for a, t in held if a.name not in own])
+    _, sizes, vt = np.linalg.svd(moves)
+    free = vt[int(np.sum(sizes > 1e-9 * sizes[0])) :]  # turns (about the root joint) and translations
+    _, turning, directions = np.linalg.svd(free[:, :3]) if len(free) else (None, np.zeros(0), None)
+    if (rank := int(np.sum(turning > 1e-6))) != 1:
+        raise ValueError(f"plumb: its holds leave {'more than one turn' if rank else 'no turn'} free")
+    axis = directions[0] * np.sign(directions[0][np.argmax(np.abs(directions[0]))])
+    if np.hypot(axis[0], axis[2]) < np.sin(np.radians(UPRIGHT)):
+        raise ValueError("plumb: the turn its holds leave free is about an upright axis, which gravity does not turn")
+    share = free[:, :3] @ axis  # each free move's turn about the axis
+    turn = share @ free / (share @ share)  # the free move that turns once about the axis and slides as no other does
+    for move, s in zip(free, share):
+        slide = move[3:] - s * turn[3:]  # a translation the holds leave free
+        if np.linalg.norm(slide - (slide @ axis) * axis) > 1e-6:
+            raise ValueError("plumb: its holds leave the figure free to slide across the axis of its turn")
+    # where w x (c - pivot) = -v for the turn w = axis and v its translation across it
+    return pivot + np.cross(axis, turn[3:] - (turn[3:] @ axis) * axis), axis
+
+
+def plumb(skeleton, layers, local_q, root, held, legs, angle=None, mass=None):
+    """Local rotations, root translation and angle (radians) of a placed frame (`local_q` with the root's turn, `root`)
+    turned as a whole about the axis its holds and limbs leave free (`plumb_axis`): by `angle` about the axis as
+    `plumb_axis` directs it, or where that is None by the angle that puts the centre of mass (`mass`, a balance.Mass)
+    in the upright plane through the axis: below the axis where it lies below it as placed, or level with it, and
+    above where above. The turn keeps every held place on its target and every direction a limb keeps, so the limbs
+    that reach stay as they are."""
+    from . import balance  # it imports this module
+
+    world = world_matrices(skeleton, local_q, root)
+    point, axis = plumb_axis(skeleton, layers, world, legs, held)
+    if angle is None:
+        off = (mass or balance.Mass(skeleton)).centre(world) - point
+        off -= (off @ axis) * axis
+        up = np.array([0.0, 1.0, 0.0]) - axis[1] * axis
+        up *= (1.0 if off @ up > 0 else -1.0) / np.linalg.norm(up)
+        angle = float(np.arctan2(axis @ np.cross(off, up), off @ up))
+    spin = quat(axis, np.degrees(angle))
+    arm = world[0, :3, 3] - point  # from the axis to the root joint
+    return turned(local_q, spin), root + qrotate(spin, arm) - arm, angle
 
 
 def _skew(v):

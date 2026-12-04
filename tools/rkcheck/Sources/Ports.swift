@@ -57,6 +57,7 @@ struct PortClip: Codable {
     var setup: String?
     var holds: [TimedHold]?
     var reach: [TimedReach]?
+    var plumb: [TimedPlumb]?            // the keys that stop, where gravity places some
     var turns: [[Float]]                // of each frame
     var rotations: [String: [[Float]]]  // by joint, each frame placed
     var rootTranslation: [[Float]]      // of each frame
@@ -65,6 +66,11 @@ struct PortClip: Codable {
 struct TimedReach: Codable {
     var time: Double
     var reach: [String]  // thigh and upper arm joints of the limbs that reach, from `time` on
+}
+
+struct TimedPlumb: Codable {
+    var time: Double
+    var plumb: Bool      // whether gravity places the key that stops at `time`
 }
 
 // MARK: check 15

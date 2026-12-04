@@ -24,6 +24,7 @@ struct PoseSpec: Codable {
     var reach: [String]?                       // legs and arms, by thigh and upper arm, that bend to their holds
     var lift: Double?
     var hang: [String]?
+    var plumb: Bool?                           // placed by gravity: turned about the axis its hold leaves free
 }
 
 struct TargetSpec: Codable {
@@ -57,6 +58,7 @@ struct KeySpec: Codable {
     var pass: Bool?
     var hop: Double?
     var letGo: [String]?  // let go from this key on; all it holds: the figure flies until a later key holds
+    var plumb: Bool?      // placed by gravity; without it, as its pose is
 }
 
 struct SetupSpec: Codable {

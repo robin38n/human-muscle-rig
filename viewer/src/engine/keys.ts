@@ -2,7 +2,7 @@
 // placed on their holds or the floor as `place_clip` in pipeline/anchors.py does (`playClip`). Checked against
 // them (keys.test.ts).
 import * as THREE from "three";
-import { type Holds, placesOf, turned } from "./holds";
+import { type Holds, type Plumb, placesOf, turned } from "./holds";
 import type { Hold, HoldSpec, HoldTarget, KeySpec, Meta, MotionFile, PropSpec, TargetSpec, Vec3 } from "./meta";
 import type { Rig } from "./rig";
 import { ringGrip } from "./rings";
@@ -273,6 +273,7 @@ export interface ClipPlan {
   places: ReturnType<typeof placesOf>; // the file's own anchors
   fps: number;
   keys: number[]; // the times of the keys: a limb let go eases out its bend up to the next
+  plumb: Plumb; // the keys that stop and whether gravity places each; empty where none is
 }
 
 /** A clip of a motion file up to placing its frames (`playClip`); throws where the file does not hold together. */
@@ -350,7 +351,18 @@ export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
   }
   const legs = reach.some((entry) => entry.reach.length) ? reach : [];
   const keys = clip.keys.map((key) => key.time);
-  return { times, rotations, lift, holds: timeline, reach: legs, places, fps, keys };
+  // the keys that stop, each placed by gravity as written with it, else as its pose has it; a key passed is not at rest
+  const stops = clip.keys.flatMap((key) => {
+    if (!key.pass) return [{ time: key.time, plumb: !!(key.plumb ?? motion.poses![key.pose].plumb) }];
+    if (key.plumb)
+      throw new Error(`${label} at ${key.time} s: a key passed is not at rest, and plumb places one that is`);
+    return [];
+  });
+  const plumb = stops.some((stop) => stop.plumb) ? stops : [];
+  if (plumb.length && !timeline.length) {
+    throw new Error(`${label}: plumb needs a hold: it turns the figure about the axis its holds leave free`);
+  }
+  return { times, rotations, lift, holds: timeline, reach: legs, places, fps, keys, plumb };
 }
 
 /** Whether a hold holds the figure: an anchor on a target or a pin, not only places of the body on each other. */
@@ -375,7 +387,8 @@ function letGo(key: KeySpec, last: boolean, held: Hold, anchors: Meta["anchors"]
 export function* placeClip(holds: Holds, plan: ClipPlan): Generator<number, Played, undefined> {
   const placed: ReturnType<Holds["clip"]> = [];
   holds.define(plan.places);
-  for (const frame of holds.clipFrames(plan.rotations, plan.holds, plan.lift, plan.fps, plan.reach, plan.keys)) {
+  const { rotations, holds: timeline, lift, fps, reach, keys, plumb } = plan;
+  for (const frame of holds.clipFrames(rotations, timeline, lift, fps, reach, keys, plumb)) {
     placed.push(frame);
     yield placed.length;
     holds.define(plan.places); // another file's anchors may have been defined meanwhile

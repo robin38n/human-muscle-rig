@@ -133,6 +133,12 @@ def test_the_cases_use_every_rule():
     on_rings = [t for hold in holds for t in hold.values() if t.get("tilt")]
     assert on_rings and any(p.get("rings") for p in poses.values()) and any(p.get("bands") for p in poses.values())
     assert any("swing" in t for spec in written.values() for t in spec.get("hold", {}).values() if isinstance(t, dict))
+    # placed by gravity: poses, and a clip whose keys that stop say whether, with a key passed among them (DESIGN 41)
+    assert any(spec.get("plumb") for spec in written.values())
+    plumbed = [n for n, c in clips.items() if c.get("plumb") and not all(k["plumb"] for k in c["plumb"])]
+    assert any(
+        c.get("reach") and any(k.get("pass") for k in motion_clips[n]["keys"]) for n, c in clips.items() if n in plumbed
+    )
 
 
 @built

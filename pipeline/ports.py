@@ -152,6 +152,30 @@ def cases(motion):
                     **{"upper_arm" + side: {"flexion": -115, "abduction": 8} for side in ("_r", "_l")},
                 },
             },
+            # placed by gravity: hanging with the legs raised in front, held on the bar's line (free to slide along it
+            # as well), and propped on straight arms on top of the bar, authored upright: each turned about the bar
+            "hang_legs_forward": {
+                "base": "chin_up_hang",
+                "angles": {"thigh" + side: {"flexion": 90} for side in ("_r", "_l")},
+                "plumb": True,
+            },
+            "support_upright": {
+                "base": "chin_up_hang",
+                "hold": {"palm_heel": {"prop": "bar"}},
+                "angles": {
+                    joint + side: angles
+                    for side in ("_r", "_l")
+                    for joint, angles in {
+                        "scapula": {"elevation": -10},
+                        "upper_arm": {"flexion": 10.1, "abduction": -0.4, "rotation": -61.3, "horizontal": 4.2},
+                        "forearm": {"flexion": -2.4},
+                        "radius": {"supination": -114.2},
+                        "hand": {"flexion": -32.3, "deviation": 8.8},
+                        "shin": {"flexion": 25},
+                    }.items()
+                },
+                "plumb": True,
+            },
         }
     )
     data["clips"] = {
@@ -249,6 +273,18 @@ def cases(motion):
                 {"time": 0.0, "pose": "into_hang_behind", "reach": ["upper_arm"]},
                 {"time": 0.2, "pose": "hang_behind"},
                 {"time": 0.4, "pose": "hang_behind"},
+            ],
+        },
+        # placed by gravity where its keys stop, the hands pinned on the bar by the arms that reach: turned about the
+        # line through them; a key passed takes none of its pose's, a key's own `plumb` over its pose's, and the turn
+        # eases between the keys, out to none at the last
+        "plumb_on_a_bar": {
+            "setup": "pullup_bar",
+            "keys": [
+                {"time": 0.0, "pose": "chin_up_hang", "reach": ["upper_arm"], "plumb": True},
+                {"time": 0.1, "pose": "hang_legs_forward", "pass": True},
+                {"time": 0.2, "pose": "hang_legs_forward"},
+                {"time": 0.3, "pose": "hang_legs_forward", "plumb": False},
             ],
         },
     }
@@ -353,6 +389,7 @@ def reference(m, data):
         reach = [
             {"time": r["time"], "reach": [sk.names[j] for j in r["reach"]]} for r in anchors.clip_reach(motion, name)
         ]
+        plumb = anchors.clip_plumb(motion, name)
         placed, root = anchors.place_clip(m, motion, name, q, lift)
         resting |= _resting(motion, [entry["hold"] for entry in holds])
         clips[name] = {
@@ -363,6 +400,7 @@ def reference(m, data):
             **({"setup": setup} if setup else {}),
             **({"holds": holds} if holds else {}),
             **({"reach": reach} if reach else {}),
+            **({"plumb": plumb} if plumb else {}),
             "turns": _round(fixtures._turns(placed, q)),
             "rotations": _frames(sk, placed),
             "rootTranslation": _round(root),

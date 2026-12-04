@@ -507,6 +507,21 @@ def clip_reach(motion, name):
     return timeline if any(entry["reach"] for entry in timeline) else []
 
 
+def clip_plumb(motion, name):
+    """[{"time": seconds, "plumb": bool}] of the keys of a clip that stop, each with whether gravity places it
+    (`plumb`): as written with the key, else as its pose has it; [] where none is. A key passed is not at rest:
+    gravity places none, and `plumb` written with `pass` is refused."""
+    out = []
+    for time, pose_name, *more in motion.clips[name]["keys"]:
+        options = more[0] if more else {}
+        if options.get("pass"):
+            if options.get("plumb"):
+                raise ValueError(f"clip {name} at {time} s: a key passed is not at rest, and plumb places one that is")
+            continue
+        out.append({"time": float(time), "plumb": bool(options.get("plumb", motion.poses[pose_name].get("plumb")))})
+    return out if any(entry["plumb"] for entry in out) else []
+
+
 def legs(skeleton, reach, fixed, world, written=None):
     """pose.Leg or pose.Arm of each leg or arm of `reach` (joint indices) for the targets `fixed` ([(Anchor, Target)]),
     `world` placing the joints as they are where the hold begins. A leg whose heel or ball holds nothing (a pin in a
@@ -564,7 +579,8 @@ def _hand(skeleton, limb, fixed, written, world):
 def place_pose(m, motion, name):
     """Local rotations (J, 4) and root translation (3,) of a pose shown by itself: where its holds put it, else
     on the floor. The root's rotation is turned only where a translation alone does not meet the holds, and the legs
-    and arms that reach are bent to their held feet and hands.
+    and arms that reach are bent to their held feet and hands. A pose placed by gravity (`plumb`) is then turned about
+    the axis its holds leave free until its centre of mass lies in the upright plane through it (`pose.plumb`).
 
     A pin holds nothing here: there is no key before the pose that could have left the anchor anywhere.
     """
@@ -574,10 +590,13 @@ def place_pose(m, motion, name):
     reach = pose_reach(motion, name)
     turn, root = pose.placement(m.skeleton, m.layers, q, lift, fixed, soft=_held_by(m.skeleton, reach, dict(fixed)))
     bent = legs(m.skeleton, reach, fixed, pose.world_matrices(m.skeleton, pose.turned(q, turn), root), dict(fixed))
-    if not bent:
-        return pose.turned(q, turn), root
     try:
-        _, root, q = pose.settle(m.skeleton, m.layers, q, turn, root, fixed, bent, limits.load(m.skeleton))
+        if bent:
+            _, root, q = pose.settle(m.skeleton, m.layers, q, turn, root, fixed, bent, limits.load(m.skeleton))
+        else:
+            q = pose.turned(q, turn)
+        if motion.poses[name].get("plumb"):
+            q, root, _ = pose.plumb(m.skeleton, m.layers, q, root, fixed, bent)
     except ValueError as problem:
         raise ValueError(f"pose {name}: {problem}") from None
     return q, root
@@ -585,7 +604,8 @@ def place_pose(m, motion, name):
 
 def place_clip(m, motion, name, rotations, lift):
     """Local rotations (F, J, 4) and root translation (F, 3) of the frames of a sampled clip, placed by its holds and
-    with the legs and arms that reach bent to their held feet and hands."""
+    with the legs and arms that reach bent to their held feet and hands, and turned where gravity places its keys
+    (`clip_plumb`)."""
     holds = [(h["time"], held(h["hold"], motion.anchors)) for h in clip_holds(motion, name)[1]]
     reach = [(r["time"], r["reach"]) for r in clip_reach(motion, name)]
     timeline = []
@@ -594,9 +614,12 @@ def place_clip(m, motion, name, rotations, lift):
         for hold in [h for t, h in holds if t == time] or [next(h for t, h in reversed(holds) if t <= time)]:
             timeline.append((int(round(time * pose.FPS)), hold, legs_now))
     ranges = limits.load(m.skeleton) if reach else None
+    plumbed = clip_plumb(motion, name)
+    if plumbed and not holds:
+        raise ValueError(f"clip {name}: plumb needs a hold: it turns the figure about the axis its holds leave free")
     try:
         keys = [key[0] for key in motion.clips[name]["keys"]]
-        return roots(m.skeleton, m.layers, rotations, lift, timeline, ranges, keys)
+        return roots(m.skeleton, m.layers, rotations, lift, timeline, ranges, keys, plumbed)
     except ValueError as problem:
         raise ValueError(f"clip {name} {problem}") from None
 
@@ -604,7 +627,7 @@ def place_clip(m, motion, name, rotations, lift):
 GRAVITY = np.array([0.0, -9.81, 0.0])  # metres per second squared: what carries a body that nothing holds
 
 
-def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=()):
+def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=(), plumb=()):
     """Local rotations (F, J, 4), the root's turned where the holds need it, and root translation (F, 3) of
     every frame of a clip.
 
@@ -627,6 +650,9 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=()):
     first of a clip, from where the figure took off, its root moved in the directions its targets leave free so that
     the centre of mass lies where it was at the takeoff (`_landing`); in the frames between, the figure flies
     (`_flight`).
+
+    plumb: the keys that stop, [{"time": seconds, "plumb": bool}] (`clip_plumb`), where some are placed by gravity:
+    the frames are then turned about the axis their holds leave free (`_plumbed`).
     """
     if not timeline:
         return rotations, np.array([pose.placement(skeleton, layers, q, h)[1] for q, h in zip(rotations, lift)])
@@ -636,6 +662,7 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=()):
     out_q, out = rotations.copy(), np.empty((len(rotations), 3))
     fixed, pins, near, turn, bent, soft, started = [], {}, np.zeros(3), pose.IDENTITY, [], set(), False
     fading, shifts, takeoff = [], [], None  # takeoff: (frame, turn) of the last frame on the ground
+    placed_by = [([], [])] * len(rotations)  # per frame its targets and the limbs that reach them; none in the air
     for f, q in enumerate(rotations):
         try:
             if takeoff is not None and f not in begins:  # in the air: placed once the landing is
@@ -705,6 +732,7 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=()):
             if bent or gone:
                 turn, out[f], out_q[f] = pose.settle(skeleton, layers, q, turn, out[f], fixed, bent + gone, ranges)
             near = out[f]
+            placed_by[f] = (fixed, bent)
             ending = gone + (bent if flies else [])
             fading[:] = [e for e in fading if e[0].joints[0] not in reaching | {leg.joints[0] for leg in ending}]
             fading += [_fading(skeleton, leg, f, keys, out_q[f], q) for leg in ending]
@@ -715,6 +743,42 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=()):
             if flies:
                 takeoff, bent, soft = (f, turn), [], set()
                 shifts.clear()
+        except ValueError as problem:
+            raise ValueError(f"at {f / pose.FPS:.2f} s (frame {f}): {problem}") from None
+    if any(entry["plumb"] for entry in plumb):
+        return _plumbed(skeleton, layers, out_q, out, placed_by, plumb)
+    return out_q, out
+
+
+def _plumbed(skeleton, layers, q, root, placed_by, plumb):
+    """The frames of a placed clip (local rotations `q`, root translation `root`) turned about the axis their holds
+    leave free (`pose.plumb`, each frame by its targets and limbs of `placed_by`): the frame of a key that stops and
+    is placed by gravity (`plumb`, as `roots` takes it) by the angle that puts its centre of mass in the upright plane
+    through the axis, one that is not by none, and the frames between two such keys by (1 - u) times the one's angle
+    and u times the other's, u = s² (3 - 2s), s the share of the frames from the one to the other, as the keys ease. A
+    frame turned whose holds leave no such axis raises a ValueError that names it."""
+    from .balance import Mass  # it imports this module
+
+    mass, out_q, out = Mass(skeleton), q.copy(), root.copy()
+    at = [int(round(entry["time"] * pose.FPS)) for entry in plumb]
+    angles = []
+    for f, entry in zip(at, plumb):
+        try:
+            angle = pose.plumb(skeleton, layers, q[f], root[f], *placed_by[f], mass=mass)[2] if entry["plumb"] else 0.0
+        except ValueError as problem:
+            raise ValueError(f"at {f / pose.FPS:.2f} s (frame {f}): {problem}") from None
+        angles.append(angle)
+    for f in range(len(q)):
+        k = int(np.clip(np.searchsorted(at, f, side="right") - 1, 0, len(at) - 2))
+        span = at[k + 1] - at[k]
+        s = min(1.0, max(0.0, (f - at[k]) / span)) if span else 1.0
+        u = s * s * (3 - 2 * s)
+        if not ((u < 1 and plumb[k]["plumb"]) or (u > 0 and plumb[k + 1]["plumb"])):
+            continue
+        try:
+            out_q[f], out[f], _ = pose.plumb(
+                skeleton, layers, q[f], root[f], *placed_by[f], (1 - u) * angles[k] + u * angles[k + 1]
+            )
         except ValueError as problem:
             raise ValueError(f"at {f / pose.FPS:.2f} s (frame {f}): {problem}") from None
     return out_q, out

@@ -199,6 +199,8 @@ export interface PoseSpec {
   hang?: string[];
   /** Legs, by thigh (`thigh` for both), that bend to their held feet. */
   reach?: string[];
+  /** Placed by gravity: turned about the axis its hold leaves free until its centre of mass is plumb under or over it. */
+  plumb?: boolean;
 }
 
 /** A key of a clip: time in seconds, pose name and options. */
@@ -211,6 +213,8 @@ export interface KeySpec {
   hop?: number;
   /** Anchors held at this key that are let go from the frame after it, named as in `hold`. */
   letGo?: string[];
+  /** This key's frame placed by gravity, as a pose's `plumb`; without it, as its pose has it. */
+  plumb?: boolean;
 }
 
 export interface ClipSpec {
@@ -278,6 +282,8 @@ export interface PortClip {
   holds?: { time: number; hold: Hold }[];
   /** The limbs that reach, by thigh and upper arm joint, each from `time` until the next. */
   reach?: { time: number; reach: string[] }[];
+  /** The keys that stop, each with whether gravity places it (`plumb`), where some are. */
+  plumb?: { time: number; plumb: boolean }[];
   turns: Quat[];
   /** Local rotations of each frame placed: with its turn and the legs that reach. */
   rotations: Record<string, Quat[]>;

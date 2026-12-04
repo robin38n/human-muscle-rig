@@ -40,6 +40,10 @@
         "hang": {
           "description": "Joints whose limb hangs: straight down from the joint, swung out until it rests against the body. Angles given for such a joint apply on top. Computed by the pipeline only; the examples carry its result as angles.",
           "type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/name"}
+        },
+        "plumb": {
+          "description": "Placed by gravity: placed by its hold, with the limbs of `reach` bent, the figure turns as a whole about the one axis its hold leaves it free to turn about (two hands on a bar or on two rings) until its centre of mass lies in the upright plane through that axis: below it where it lies below as placed, above it where above. Refused where the hold leaves no turn free, more than one (one hand, a point), or one about an upright axis (the floor).",
+          "type": "boolean"
         }
       }
     },
@@ -109,6 +113,7 @@
         "reach": {"description": "Applies from this key on; without it the key takes its pose's `reach`, else the one of the key before.", "$ref": "#/$defs/reach"},
         "pass": {"description": "The motion goes through this key without stopping (not on the first or last key).", "type": "boolean"},
         "hop": {"description": "The figure jumps on the way to this key and peaks that many metres high halfway (not with holds).", "type": "number", "exclusiveMinimum": 0},
+        "plumb": {"description": "This key's frame is placed by gravity, as a pose's `plumb` places it; without it the key takes its pose's. The turn this gives eases from key to key as the joints do; a key without it keeps its own turn. Not with `pass`: a key passed is not at rest, and none is placed by gravity.", "type": "boolean"},
         "letGo": {"description": "Anchors held at this key (named as in `hold`) that are let go from this key on, so that a hand or foot can leave its place; the rest stays held, and a later key takes them again by its hold. A limb that reaches to one still reaches to it in this key's frame and lets its bend go by the next key, as the root does the shift the anchor gave it. Letting go of all a key holds lets the figure fly, its centre of mass under gravity alone, until a later key takes a hold, which one has to. Not on the last key.", "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/name"}}
       }
     },

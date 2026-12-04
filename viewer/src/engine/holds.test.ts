@@ -16,6 +16,7 @@ import {
   turned,
 } from "./holds";
 import type { Hold, HoldTarget, Meta, PortsFile, Quat, Vec3 } from "./meta";
+import { centreOfMass, segmentsOf } from "./mass";
 import { type Angles, Rig, fromRotations } from "./rig";
 import { drag, handlePoint, handles } from "./solver";
 
@@ -141,6 +142,37 @@ describe.skipIf(!meta)("holds on the built model", () => {
     expect(lowest.y).toBeCloseTo(0.5, 9);
     expect(root[0]).toBe(0);
     expect(root[2]).toBe(0);
+  });
+
+  it("turns a figure placed by gravity about its bar until its centre of mass hangs under it, and refuses by name", () => {
+    const q = rig.solve({
+      upper_arm_r: { flexion: 168 },
+      upper_arm_l: { flexion: 168 },
+      thigh_r: { flexion: 90 },
+      thigh_l: { flexion: 90 },
+    });
+    const bar: HoldTarget = { kind: "line", prop: "bar", point: [0, 2.3, 0], axis: [1, 0, 0] };
+    const segments = segmentsOf(meta!, rig);
+    const centre = ({ turn, root }: { turn: THREE.Quaternion; root: Vec3 }) =>
+      centreOfMass(segments, rig.world(turned(q, turn), root));
+    const written = holds.pose(q, { palm_r: bar, palm_l: bar });
+    const placed = holds.pose(q, { palm_r: bar, palm_l: bar }, 0, [], true);
+    expect(centre(written).z).toBeGreaterThan(0.1); // the legs raised in front, the trunk upright
+    expect(Math.abs(centre(placed).z)).toBeLessThan(1e-9);
+    expect(centre(placed).y).toBeLessThan(2.3);
+    const spin = placed.turn.clone().multiply(written.turn.clone().invert());
+    expect(Math.hypot(spin.y, spin.z)).toBeLessThan(1e-9); // about the bar
+    const world = rig.world(turned(q, placed.turn), placed.root);
+    for (const name of ["palm_r", "palm_l"]) {
+      const p = holds.at(holds.anchors.get(name)!, world);
+      expect(Math.hypot(p.y - 2.3, p.z), name).toBeLessThan(1e-9);
+    }
+    const floor = plane(0);
+    expect(() => holds.pose(q, { palm_r: bar }, 0, [], true)).toThrow("its holds leave more than one turn free");
+    expect(() => holds.pose(q, { heel_r: floor, ball_r: floor, heel_l: floor, ball_l: floor }, 0, [], true)).toThrow(
+      "about an upright axis",
+    );
+    expect(() => holds.pose(q, {}, 0, [], true)).toThrow("plumb needs a hold");
   });
 
   it("keeps a hold that a translation meets without turning, and turns where it does not", () => {

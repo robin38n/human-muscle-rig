@@ -104,6 +104,9 @@ export type Leg = LegLimb | ArmLimb;
 /** A clip's legs and arms that reach, by their thigh and upper arm joints, each from `time` (seconds) until the next. */
 export type Reach = { time: number; reach: string[] }[];
 
+/** A clip's keys that stop, each by its time (seconds) with whether gravity places it (`plumb`). */
+export type Plumb = { time: number; plumb: boolean }[];
+
 /** A limb let go in frame `start`: until `end` (the next key's time) it keeps a share of the turn on its joints. */
 type Fade = { leg: Leg; start: number; end: number; turns: Map<number, THREE.Quaternion> };
 
@@ -167,6 +170,7 @@ const SOFT = 1e-3; // what a hold of a limb that reaches counts in the placement
 const KNEE_LOCK = 90; // degrees of knee flexion from which the shin turns its full range; straight it does not turn
 export const REST_TOUCH = 1e-6; // metres: a vertex this near the plane touches it while a lying figure rolls
 const REST_STEPS = 100; // rolls at most; each brings one more vertex down
+const UPRIGHT = 1; // degrees: an axis this near the plumb line is upright, and gravity turns a figure about it no way
 
 /** How far a limb's solve ends off: the worst held place, in metres, and the turn it keeps, in degrees. */
 type Off = { metres: number; anchor: string; degrees: number };
@@ -438,16 +442,17 @@ export class Holds {
 
   /**
    * A pose shown by itself: where its holds put it, else on the floor, with the legs and arms of `reach` (thigh and
-   * upper arm joints) bent to their held feet and hands (`settle` in the pipeline). A pin holds nothing here. Throws
-   * where a limb cannot reach.
+   * upper arm joints) bent to their held feet and hands (`settle` in the pipeline). A pin holds nothing here. Placed by
+   * gravity (`plumb`), it then turns as a whole about the axis its hold leaves free until its centre of mass lies in
+   * the upright plane through it (`plumb` in the pipeline). Throws where a limb cannot reach, or where the hold leaves
+   * no such axis for `plumb`.
    */
-  pose(q: THREE.Quaternion[], hold: Hold, lift = 0, reach: string[] = []): Placement {
+  pose(q: THREE.Quaternion[], hold: Hold, lift = 0, reach: string[] = [], plumb = false): Placement {
     const fixed = this.targets(hold).filter((h): h is Held => h.target !== "pin");
     const placed = this.placement(q, fixed, { lift, soft: this.#heldBy(reach, fixed) });
     const legs = this.legs(reach, fixed, this.#rig.world(turned(q, placed.turn), placed.root), fixed);
-    if (!legs.length) return placed;
-    const { turn, root, rotations } = this.#settled(q, placed.turn, placed.root, fixed, legs);
-    return { turn, root, rotations };
+    const out = legs.length ? this.#settled(q, placed.turn, placed.root, fixed, legs) : placed;
+    return plumb ? this.#plumbed(q, out, fixed, legs).placed : out;
   }
 
   /**
@@ -478,11 +483,21 @@ export class Holds {
     fps = 30,
     reach: Reach = [],
     keys: number[] = [],
+    plumb: Plumb = [],
   ): Placement[] {
-    return [...this.clipFrames(frames, holds, lift, fps, reach, keys)];
+    return [...this.clipFrames(frames, holds, lift, fps, reach, keys, plumb)];
   }
 
-  /** `clip` a frame at a time, for a caller that shares the work out (the viewer, between the page's frames). */
+  /**
+   * `clip` a frame at a time, for a caller that shares the work out (the viewer, between the page's frames).
+   *
+   * `plumb`: the keys that stop, each with whether gravity places it, where some are (`_plumbed` in the pipeline): the
+   * frame of such a key turns as a whole about the axis its holds leave free until its centre of mass lies in the
+   * upright plane through it, the frame of a key that stops without it by none, and the frames between two keys by
+   * (1 - u) times the one's angle and u times the other's, u = s² (3 - 2s), s the share of the frames from the one to
+   * the other. A frame comes once the key that ends its run is placed. Throws, naming the frame, where a frame that
+   * turns has no such axis.
+   */
   *clipFrames(
     frames: THREE.Quaternion[][],
     holds: { time: number; hold: Hold }[],
@@ -490,6 +505,53 @@ export class Holds {
     fps = 30,
     reach: Reach = [],
     keys: number[] = [],
+    plumb: Plumb = [],
+  ): Generator<Placement, void, undefined> {
+    if (!plumb.some((stop) => stop.plumb)) {
+      yield* this.#frames(frames, holds, lift, fps, reach, keys);
+      return;
+    }
+    if (!holds.length) throw new Error("plumb needs a hold: it turns the figure about the axis its holds leave free");
+    const at = plumb.map(({ time }) => Math.round(time * fps));
+    const placedBy: [Held[], Leg[]][] = [];
+    const placed: Placement[] = [];
+    const angles: number[] = [];
+    const plumbed = (f: number, angle?: number) => {
+      try {
+        const [held, legs] = placedBy[f] ?? [[], []];
+        return this.#plumbed(frames[f], placed[f], held, legs, angle);
+      } catch (problem) {
+        throw new Error(`at ${(f / fps).toFixed(2)} s (frame ${f}): ${(problem as Error).message}`);
+      }
+    };
+    let next = 0; // the next frame to come
+    for (const frame of this.#frames(frames, holds, lift, fps, reach, keys, placedBy)) {
+      placed.push(frame);
+      while (angles.length < at.length && at[angles.length] < placed.length) {
+        angles.push(plumb[angles.length].plumb ? plumbed(at[angles.length]).angle : 0);
+      }
+      for (; next < placed.length; next++) {
+        const k = Math.min(Math.max(at.filter((a) => a <= next).length - 1, 0), at.length - 2);
+        if (angles.length < k + 2) break;
+        const span = at[k + 1] - at[k];
+        const s = span ? Math.min(1, Math.max(0, (next - at[k]) / span)) : 1;
+        const u = s * s * (3 - 2 * s);
+        const turns = (u < 1 && plumb[k].plumb) || (u > 0 && plumb[k + 1].plumb);
+        yield turns ? plumbed(next, (1 - u) * angles[k] + u * angles[k + 1]).placed : placed[next];
+      }
+    }
+  }
+
+  // The frames of `clip` placed by its holds and limbs, before `plumb` turns any; `placedBy` takes, by frame, the
+  // targets that place it and the limbs that reach them (none in the air).
+  *#frames(
+    frames: THREE.Quaternion[][],
+    holds: { time: number; hold: Hold }[],
+    lift: number[],
+    fps: number,
+    reach: Reach,
+    keys: number[],
+    placedBy?: [Held[], Leg[]][],
   ): Generator<Placement, void, undefined> {
     if (!holds.length) {
       for (const [f, q] of frames.entries()) yield this.placement(q, [], { lift: lift[f] });
@@ -616,6 +678,7 @@ export class Holds {
           Object.assign(placed, this.#settled(q, placed.turn, placed.root, fixed, [...legs, ...gone]));
         }
         [near, turn] = [placed.root, placed.turn];
+        if (placedBy) placedBy[f] = [fixed, legs];
         const ending = [...gone, ...(flies ? legs : [])];
         const firsts = new Set([...reaching, ...ending.map((leg) => leg.joints[0])]);
         fading = fading.filter(({ leg }) => !firsts.has(leg.joints[0]));
@@ -942,6 +1005,28 @@ export class Holds {
   // hands pinned on a bar, about which they roll): where every move the holds leave free turns the figure; null where
   // none is free or a translation is free too (`_free_axis` in the pipeline).
   #freeAxis(world: World, legs: Leg[], free: Held[]): THREE.Vector3 | null {
+    const { moves, pivot } = this.#moves(world, legs, free);
+    if (!moves.length) return null;
+    const turning = decompose(
+      moves.map((move) => [move[0], move[1], move[2]]),
+      3,
+    ).sizes.filter((size) => Math.sqrt(size) > 1e-6);
+    if (turning.length < moves.length) return null;
+    // the point that no free move moves: w × (c - pivot) + v = 0 for each
+    const A: number[][] = [];
+    const b: number[] = [];
+    for (const move of moves) {
+      const w = new THREE.Vector3(move[0], move[1], move[2]);
+      A.push(...rows(crossing(w)).map((row) => row.map((value) => -value)));
+      b.push(-move[3], -move[4], -move[5]);
+    }
+    return new THREE.Vector3(...lstsq(A, b)).add(pivot);
+  }
+
+  // The moves the holds leave free (`_moves` in the pipeline): each a small turn of the whole figure about the root
+  // joint and a translation (six numbers) that move no place of the limbs `legs` and of the holds `free` off its target
+  // and turn no direction a limb keeps, the limbs as they are in `world`; and the root joint.
+  #moves(world: World, legs: Leg[], free: Held[]) {
     const pivot = world.position[0];
     const J: number[][] = [];
     const block = (turning: M3, moving: M3) => {
@@ -963,22 +1048,71 @@ export class Holds {
     }
     const { v, sizes } = decompose(J, 6);
     const cut = RCOND * Math.sqrt(Math.max(...sizes));
-    const moves = v.filter((_, k) => Math.sqrt(sizes[k]) <= cut); // turns (about the root joint) and translations
-    if (!moves.length) return null;
-    const turning = decompose(
-      moves.map((move) => [move[0], move[1], move[2]]),
-      3,
-    ).sizes.filter((size) => Math.sqrt(size) > 1e-6);
-    if (turning.length < moves.length) return null;
-    // the point that no free move moves: w × (c - pivot) + v = 0 for each
-    const A: number[][] = [];
-    const b: number[] = [];
-    for (const move of moves) {
-      const w = new THREE.Vector3(move[0], move[1], move[2]);
-      A.push(...rows(crossing(w)).map((row) => row.map((value) => -value)));
-      b.push(-move[3], -move[4], -move[5]);
+    return { moves: v.filter((_, k) => Math.sqrt(sizes[k]) <= cut), pivot }; // turns (about the root joint), translations
+  }
+
+  // The one axis about which `held` and the limbs `legs` that reach leave the whole figure free to turn, the limbs as
+  // they are in `world` (`plumb_axis` in the pipeline): a point on it and its direction, the largest component positive.
+  // Throws where they leave no turn free, more than one, one about an upright axis, or the figure free to slide across.
+  #plumbAxis(world: World, legs: Leg[], held: Held[]): { point: THREE.Vector3; axis: THREE.Vector3 } {
+    if (!held.length) throw new Error("plumb needs a hold: it turns the figure about the axis its holds leave free");
+    const own = new Set(legs.flatMap((leg) => leg.held.map(({ anchor }) => anchor.name)));
+    const { moves, pivot } = this.#moves(
+      world,
+      legs,
+      held.filter(({ anchor }) => !own.has(anchor.name)),
+    );
+    const turns = moves.map((move) => [move[0], move[1], move[2]]);
+    const { v, sizes } = moves.length ? decompose(turns, 3) : { v: [], sizes: [] as number[] };
+    const rank = sizes.filter((size) => Math.sqrt(size) > 1e-6).length;
+    if (rank !== 1) throw new Error(`plumb: its holds leave ${rank ? "more than one turn" : "no turn"} free`);
+    const [ax, ay, az] = v[sizes.indexOf(Math.max(...sizes))];
+    const axis = new THREE.Vector3(ax, ay, az);
+    const largest = [axis.x, axis.y, axis.z].reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a));
+    axis.multiplyScalar(Math.sign(largest) / axis.length());
+    if (Math.hypot(axis.x, axis.z) < Math.sin(THREE.MathUtils.degToRad(UPRIGHT))) {
+      throw new Error("plumb: the turn its holds leave free is about an upright axis, which gravity does not turn");
     }
-    return new THREE.Vector3(...lstsq(A, b)).add(pivot);
+    // the free move that turns once about the axis and slides as no other does
+    const share = turns.map((w) => w[0] * axis.x + w[1] * axis.y + w[2] * axis.z);
+    const norm = share.reduce((s, x) => s + x * x, 0);
+    const slide = new THREE.Vector3();
+    moves.forEach((move, k) => slide.add(new THREE.Vector3(move[3], move[4], move[5]).multiplyScalar(share[k] / norm)));
+    for (const [k, move] of moves.entries()) {
+      const other = new THREE.Vector3(move[3], move[4], move[5]).addScaledVector(slide, -share[k]); // a free translation
+      if (other.addScaledVector(axis, -other.dot(axis)).length() > 1e-6) {
+        throw new Error("plumb: its holds leave the figure free to slide across the axis of its turn");
+      }
+    }
+    // where w × (c - pivot) = -v for the turn w = axis and v its translation across it
+    const across = slide.addScaledVector(axis, -slide.dot(axis));
+    return { point: axis.clone().cross(across).add(pivot), axis };
+  }
+
+  // The placed frame `placed` (rotations `q` before its turn) turned as a whole about the axis its holds and limbs leave
+  // free (`plumb` in the pipeline): by `angle` (radians) about the axis as `#plumbAxis` directs it, or without one by
+  // the angle that puts the centre of mass in the upright plane through the axis, below it where it lies below as
+  // placed or level with it, above where above. The limbs that reach stay as they are.
+  #plumbed(q: THREE.Quaternion[], placed: Placement, held: Held[], legs: Leg[], angle?: number) {
+    const world = this.#rig.world(placed.rotations ?? turned(q, placed.turn), placed.root);
+    const { point, axis } = this.#plumbAxis(world, legs, held);
+    if (angle === undefined) {
+      if (!this.#masses.length) throw new Error("plumb needs the metadata's masses");
+      const off = this.#centre(world).sub(point);
+      off.addScaledVector(axis, -off.dot(axis));
+      const up = new THREE.Vector3(0, 1, 0).addScaledVector(axis, -axis.y);
+      up.multiplyScalar((off.dot(up) > 0 ? 1 : -1) / up.length());
+      angle = Math.atan2(axis.dot(off.clone().cross(up)), off.dot(up));
+    }
+    const spin = new THREE.Quaternion().setFromAxisAngle(axis, angle);
+    const arm = world.position[0].clone().sub(point); // from the axis to the root joint
+    const shift = arm.clone().applyQuaternion(spin).sub(arm);
+    const out: Placement = {
+      turn: spin.clone().multiply(placed.turn),
+      root: [placed.root[0] + shift.x, placed.root[1] + shift.y, placed.root[2] + shift.z],
+    };
+    if (placed.rotations) out.rotations = placed.rotations.map((r, j) => (j ? r : spin.clone().multiply(r)));
+    return { placed: out, angle };
   }
 
   // A limb of `reach` set up on the local rotations `q` of a frame: its angles, their bounds and the frame's own.

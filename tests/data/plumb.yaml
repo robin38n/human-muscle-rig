@@ -1,0 +1,33 @@
+# Placed by gravity (docs/DESIGN.md §41): each pose and clip key below is authored with a turn about the bar that
+# leaves its centre of mass off it, and `plumb` turns the figure about the bar until the centre of mass hangs under it
+# or stands over it. `pipeline motion` bakes and checks this file as a file of one's own, and every check passes on
+# both models; without `plumb` it fails by the balance alone (tests/test_plumb.py does both). A fixture, not an
+# example; each case is described by its numbers.
+
+poses:
+  hang_legs_forward:                # hanging as chin_up_hang, the hips bent 90 with the knees straight and the trunk
+    base: chin_up_hang              # upright as written: the centre of mass in front of the bar
+    thigh: {flexion: 90}
+    plumb: true
+  support_leaning_back:             # the arms straight, the heels of the palms on top of the bar, the trunk leaning back
+    base: bar_grip                  # 10 as written: the centre of mass behind the bar
+    setup: pullup_bar
+    hold: {palm_heel: bar}
+    root: {flexion: -10}
+    scapula: {elevation: -10}
+    upper_arm: {flexion: 10.1, abduction: -0.4, rotation: -61.3, horizontal: 4.2}
+    forearm: {flexion: -2.4}
+    radius: {supination: -114.2}
+    hand: {flexion: -32.3, deviation: 8.8}
+    shin: {flexion: 25}
+    foot: {dorsiflexion: -20}
+    plumb: true
+
+clips:
+  legs_raised_and_lowered:          # from the hang to the hips bent 90 and back, 1.2 s each way, each key placed by
+    setup: pullup_bar               # gravity: the hips move behind the bar as the legs rise
+    loop: true
+    keys:
+      - [0.0, chin_up_hang, {plumb: true}]
+      - [1.2, hang_legs_forward]
+      - [2.4, chin_up_hang, {plumb: true}]

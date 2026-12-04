@@ -111,9 +111,10 @@ const pose = object({
   reach: names,
   lift: number(0),
   hang: names,
+  plumb: flag,
 });
 const key = object(
-  { time: number(0), pose: name, hold, reach: names, pass: flag, hop: number(0, false), letGo: names },
+  { time: number(0), pose: name, hold, reach: names, pass: flag, hop: number(0, false), letGo: names, plumb: flag },
   ["time", "pose"],
 );
 const clip = object({ setup: name, loop: flag, checkAt: list(number(0), 1), keys: list(key, 2) }, ["keys"]);
@@ -338,8 +339,8 @@ export function resolved(
     if (!poses[pose]) continue;
     const spec = based(poses, pose);
     if (spec.setup && !setups[spec.setup]) throw new Error(`pose ${pose}: no setup '${spec.setup}'`);
-    const { setup, hold, reach, lift } = spec;
-    out[pose] = { setup, hold, reach, lift, angles: spelled(rig, meta, spec, `pose ${pose}`) };
+    const { setup, hold, reach, lift, plumb } = spec;
+    out[pose] = { setup, hold, reach, lift, plumb, angles: spelled(rig, meta, spec, `pose ${pose}`) };
   }
   return out;
 }
@@ -401,7 +402,7 @@ export function open(rig: Rig, holds: Holds, meta: Meta, examples: MotionFile, d
     lazily(placed, pose, () => {
       holds.define(places);
       const q = rig.solve(spec.angles ?? {});
-      const at = holds.pose(q, shown ?? {}, spec.lift ?? 0, legs);
+      const at = holds.pose(q, shown ?? {}, spec.lift ?? 0, legs, spec.plumb);
       return {
         rotations: toRotations(rig, at.rotations ?? turned(q, at.turn)),
         rootTranslation: at.root,
