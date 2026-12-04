@@ -1,9 +1,9 @@
 <script lang="ts">
   import BicepsFlexed from "@lucide/svelte/icons/biceps-flexed";
   import Bug from "@lucide/svelte/icons/bug";
+  import CirclePause from "@lucide/svelte/icons/circle-pause";
   import CirclePlay from "@lucide/svelte/icons/circle-play";
   import Keyboard from "@lucide/svelte/icons/keyboard";
-  import PersonStanding from "@lucide/svelte/icons/person-standing";
   import Waypoints from "@lucide/svelte/icons/waypoints";
   import type { Lang } from "../engine/meta";
   import { t } from "../i18n";
@@ -19,7 +19,7 @@
 
   let { viewer }: { viewer: Viewer } = $props();
   const LANGS: Lang[] = ["en", "de"];
-  const ICONS = { anatomy: BicepsFlexed, poses: PersonStanding, joints: Waypoints, moves: CirclePlay, debug: Bug };
+  const ICONS = { anatomy: BicepsFlexed, poses: CirclePause, joints: Waypoints, moves: CirclePlay, debug: Bug };
   const lang = $derived(viewer.lang);
 
   // The arrow keys, Home and End move focus from tab to tab; Enter or Space opens the one focused, as entering Joints

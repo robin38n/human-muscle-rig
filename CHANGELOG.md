@@ -4,10 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
-### Changed: the viewer's lists are named Static and Motion, a file folds while its own shows, "Open file" at the foot of both (2026-12-04)
+### Changed: the viewer's lists are named Static and Motion, a file folds while its own shows, "Open file" at the foot of both, the centre of mass on the rail (2026-12-04)
 - The tabs "Poses" and "Moves" are "Static" and "Motion" ("Statisch", "Bewegung"), so that their names say which of the two moves. What they list is still poses and moves.
 - A file of the library in those lists can be folded while a pose of its own shows or a clip of its own plays; before, its row opened again at once. It still opens when another of its own comes to be shown.
 - "Open file" stands at the foot of both lists, where the opened file's poses and clips then lead; it stays in Joints, beside "Save file".
+- The tab "Static" has a pause in a circle for its icon, beside the play in a circle of "Motion"; the standing figure it had was slight beside the others and is the full model's icon on the rail.
+- "Centre of mass" is a switch of the rail over the figure, the last of its tools, one press from anywhere; it was the third line of the Scene flyout. A short stage shows the rail's tools in two columns of five and four.
 
 ### Added: a ring may move while it is held (2026-12-04)
 - A key that holds a ring by the same hand at another `swing` or `tilt` than the key before moves it there between the two keys, on the sphere its taut strap holds it on and eased as the keys ease; the hand is held on it in every frame. The hold the key begins carries `from` on the ring's entry, the time from which the ring moves (the metadata's schema allows it). Before, such a clip was refused.

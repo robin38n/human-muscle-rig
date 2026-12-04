@@ -1,15 +1,12 @@
 <script lang="ts">
   import Box from "@lucide/svelte/icons/box";
   import { BACKGROUNDS, FLOORS } from "../engine/backdrop";
-  import { CENTRES } from "../engine/mass";
   import { t } from "../i18n";
-  import { BACKGROUND_TEXT, CENTRE_TEXT, FLOOR_TEXT } from "../look";
+  import { BACKGROUND_TEXT, FLOOR_TEXT } from "../look";
   import type { Viewer } from "../state.svelte";
   import RailMenu from "./RailMenu.svelte";
-  import { tip } from "./tip";
 
-  // What surrounds the figure: the floor and the background, and the centre of mass marked on it. An item of the rail
-  // like the layers above it.
+  // What surrounds the figure: the floor and the background. An item of the rail like the layers above it.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
 </script>
@@ -34,20 +31,6 @@
       {#each BACKGROUNDS as background (background)}
         <button aria-pressed={viewer.scene.background === background} onclick={() => viewer.setScene({ background })}>
           {t(lang, BACKGROUND_TEXT[background])}
-        </button>
-      {/each}
-    </div>
-  </div>
-  <div class="setting">
-    <span id="scene-centre">{t(lang, "centre")}</span>
-    <div class="seg" role="group" aria-labelledby="scene-centre">
-      {#each CENTRES as centre (centre)}
-        <button
-          aria-pressed={viewer.scene.centre === centre}
-          onclick={() => viewer.setScene({ centre })}
-          use:tip={{ note: t(lang, "centreNote") }}
-        >
-          {t(lang, CENTRE_TEXT[centre])}
         </button>
       {/each}
     </div>

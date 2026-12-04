@@ -1,5 +1,5 @@
 // Runs axe-core on the viewer, in each theme and language: every tab, the Scene flyout of the rail with the centre of
-// mass marked, the Motion tab with a clip being made whose chosen
+// mass marked by its switch, the Motion tab with a clip being made whose chosen
 // key lets go (and its refusal showing), and the Joints tab with a joint selected and every slider moved (the reset
 // button of a slider is disabled until it is moved, and axe leaves a disabled control out).
 // axe-core is no dependency of the repo and none is kept in it: AXE_CORE names the axe.min.js of a copy.
@@ -68,9 +68,9 @@ try {
         await page.locator(`#tab-${tab}`).click();
         await check(`${where}, ${tab}`);
       }
-      // the scene's flyout, with the centre of mass switched on
+      // the centre of mass switched on by its item of the rail, then the scene's flyout
+      await page.locator(".rail-item.centre .rail-button").click();
       await page.locator(".rail-item.scene .rail-button").click();
-      await page.locator("#scene-menu .setting").last().locator("button").last().click();
       await check(`${where}, the scene's flyout`);
       await page.keyboard.press("Escape");
       // a clip being made: the key that lets go, then the last key, which cannot

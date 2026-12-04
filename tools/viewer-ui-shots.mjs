@@ -14,7 +14,7 @@ const sizes = arg("size", "1440x900,900x700,640x800").split(",");
 const langs = arg("lang", "en").split(",");
 const themes = arg("theme", "light,dark").split(",");
 
-// An item of the rail over the figure by its kind (mode, models, layers, scene, view-menu, reset, use, stretch).
+// An item of the rail over the figure by its kind (mode, models, layers, scene, view-menu, reset, use, stretch, centre).
 const rail = (page, kind) => page.locator(`.rail .${kind} > .rail-button`);
 
 // The pointer parked in the stage's corner, where it touches no row, button or handle: it would leave a hover or a label
@@ -39,7 +39,7 @@ async function choose(page, kind, i) {
 }
 const model = (page, i) => choose(page, "models", i);
 
-// The second option of a line of the scene flyout (0 the floor, 1 the background, 2 the centre of mass), or the first.
+// The second option of a line of the scene flyout (0 the floor, 1 the background), or the first.
 const sceneOption = (page, line, second) =>
   page
     .locator(".rail .scene .setting")
@@ -166,17 +166,17 @@ const SCENES = [
     },
   ],
   [
-    "scene-centre", // the centre of mass marked, with its plumb line
+    "scene-centre", // the centre of mass marked, with its plumb line, by its switch of the rail
     async (page) => {
-      await sceneOption(page, 2, true).click();
+      await page.keyboard.press("Escape");
+      await rail(page, "centre").click();
       await away(page);
     },
   ],
   [
     "theme-menu",
     async (page) => {
-      await sceneOption(page, 2, false).click(); // not marked in the shots that follow
-      await page.keyboard.press("Escape");
+      await rail(page, "centre").click(); // not marked in the shots that follow
       await page.locator(".menu.theme > button").click();
     },
   ],

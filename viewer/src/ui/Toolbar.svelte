@@ -3,6 +3,7 @@
   import Circle from "@lucide/svelte/icons/circle";
   import Columns2 from "@lucide/svelte/icons/columns-2";
   import Contrast from "@lucide/svelte/icons/contrast";
+  import Crosshair from "@lucide/svelte/icons/crosshair";
   import Feather from "@lucide/svelte/icons/feather";
   import Focus from "@lucide/svelte/icons/focus";
   import Layers from "@lucide/svelte/icons/layers";
@@ -216,8 +217,8 @@
         {t(lang, "withKey", { label: t(lang, "resetView"), key: "0" })}
       </span>
     </div>
-    <!-- what the figure does: the muscles in use and the stretched ones, each in its colour; their legend is at the
-           bottom right -->
+    <!-- what the figure does: the muscles in use and the stretched ones, each in its colour (their legend is at the
+           bottom right), and where its centre of mass lies -->
     <div class="rail-rule" role="separator"></div>
     <div class="rail-item use">
       <button
@@ -247,6 +248,20 @@
       </button>
       <span class="rail-label" aria-hidden="true">
         {t(lang, "stretched")}<small id="stretch-note">{t(lang, "stretchedNote", { percent })}</small>
+      </span>
+    </div>
+    <div class="rail-item centre">
+      <button
+        class="rail-button"
+        aria-label={t(lang, "centre")}
+        aria-describedby="centre-note"
+        aria-pressed={viewer.scene.centre === "on"}
+        onclick={() => viewer.setScene({ centre: viewer.scene.centre === "on" ? "off" : "on" })}
+      >
+        <Crosshair size={16} strokeWidth={1.75} />
+      </button>
+      <span class="rail-label" aria-hidden="true">
+        {t(lang, "centre")}<small id="centre-note">{t(lang, "centreNote")}</small>
       </span>
     </div>
   </div>

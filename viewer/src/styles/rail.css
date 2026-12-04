@@ -300,7 +300,7 @@
 @container (max-height: 439px) {
   .rail .tools {
     grid-auto-flow: column;
-    grid-template-rows: repeat(4, auto);
+    grid-template-rows: repeat(5, auto);
   }
   .rail-rule {
     display: none;
