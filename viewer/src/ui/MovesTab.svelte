@@ -11,6 +11,7 @@
   import ClipMaker from "./ClipMaker.svelte";
   import { download } from "./download";
   import { listed } from "./lists";
+  import OpenFile from "./OpenFile.svelte";
   import { filters, say, setFold } from "./shared.svelte";
   import Shelf from "./Shelf.svelte";
   import { tip } from "./tip";
@@ -33,6 +34,7 @@
   const keysOf = (origin: Origin) => (filter ? (kept.get(origin.id) ?? []) : origin.clips);
   let list: HTMLElement | undefined = $state();
   let search: HTMLInputElement | undefined = $state();
+  let problem = $state(""); // why the last file chosen could not be opened
 
   // the arrow keys only move; Enter, Space and a click play the move, or pause and play the one chosen
   const play = (key: string) => (viewer.clip === key ? viewer.togglePlay() : viewer.selectClip(key));
@@ -134,7 +136,7 @@
             count={n}
             label={n === 1 ? t(lang, "moveCountOne") : t(lang, "moveCount", { n })}
             problem={shelf.problem}
-            shows={viewer.clip !== null && shelf.clips.includes(viewer.clip)}
+            shows={viewer.clip !== null && shelf.clips.includes(viewer.clip) ? viewer.clip : null}
             filtered={!!filter}
             {lang}
           >
@@ -159,6 +161,9 @@
     </div>
   {/if}
   <p class="hint">{t(lang, "movesHint")}</p>
+  {#if problem}
+    <p class="hint file-problem">{problem}</p>
+  {/if}
 </div>
 <div class="tab-foot rows">
   <button class="btn" onclick={() => viewer.makeClip()} use:tip={{ note: t(lang, "newMoveHint") }}>
@@ -172,7 +177,10 @@
   >
     <PencilLine size={15} strokeWidth={1.75} />{t(lang, "editMove")}
   </button>
-  <button class="btn wide" disabled={!viewer.savable} onclick={save} use:tip={{ note: t(lang, "saveFileHint") }}>
-    <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
-  </button>
+  <div class="file-actions">
+    <OpenFile {viewer} onproblem={(text) => (problem = text)} />
+    <button class="btn" disabled={!viewer.savable} onclick={save} use:tip={{ note: t(lang, "saveFileHint") }}>
+      <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
+    </button>
+  </div>
 </div>

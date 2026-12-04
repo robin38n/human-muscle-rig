@@ -4,6 +4,7 @@
   import { poseName, t } from "../i18n";
   import type { Origin, Viewer } from "../state.svelte";
   import { listed } from "./lists";
+  import OpenFile from "./OpenFile.svelte";
   import { filters, setFold } from "./shared.svelte";
   import Shelf from "./Shelf.svelte";
   import { tip } from "./tip";
@@ -25,6 +26,7 @@
   const keysOf = (origin: Origin) => (filter ? (kept.get(origin.id) ?? []) : origin.poses);
   let list: HTMLElement | undefined = $state();
   let search: HTMLInputElement | undefined = $state();
+  let problem = $state(""); // why the last file chosen could not be opened
 
   // the arrow keys show the pose they move to (Viewer.pickPose); Enter, Space and a click show it too
   const options = {
@@ -116,7 +118,7 @@
             count={n}
             label={n === 1 ? t(lang, "poseCountOne") : t(lang, "poseCount", { n })}
             problem={shelf.problem}
-            shows={shown !== null && shelf.poses.includes(shown)}
+            shows={shown !== null && shelf.poses.includes(shown) ? shown : null}
             filtered={!!filter}
             {lang}
           >
@@ -140,4 +142,10 @@
       <button class="btn" onclick={() => ((filters.poses = ""), search?.focus())}>{t(lang, "clearFilter")}</button>
     </div>
   {/if}
+  {#if problem}
+    <p class="hint file-problem">{problem}</p>
+  {/if}
+</div>
+<div class="tab-foot">
+  <OpenFile {viewer} onproblem={(text) => (problem = text)} />
 </div>

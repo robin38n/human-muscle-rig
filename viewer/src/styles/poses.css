@@ -130,7 +130,7 @@
 .tab-foot.rows {
   flex-wrap: wrap;
 }
-.tab-foot .btn.wide {
+.tab-foot .file-actions {
   flex-basis: 100%;
 }
 /* the clip being made, above the list of moves: its name, its keys, the chosen key, what it loops and stands on */

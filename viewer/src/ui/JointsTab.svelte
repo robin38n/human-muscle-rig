@@ -6,7 +6,6 @@
 <script lang="ts">
   import ChevronDown from "@lucide/svelte/icons/chevron-down";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import FolderOpen from "@lucide/svelte/icons/folder-open";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import Save from "@lucide/svelte/icons/save";
   import X from "@lucide/svelte/icons/x";
@@ -20,6 +19,7 @@
   import JointHolds from "./JointHolds.svelte";
   import JointPosition from "./JointPosition.svelte";
   import JointSliders from "./JointSliders.svelte";
+  import OpenFile from "./OpenFile.svelte";
   import { STARTS, handleColor, isPivot, jointRows } from "./joints";
   import { tip } from "./tip";
 
@@ -44,7 +44,6 @@
         : t(lang, "startNone"),
   );
 
-  let input: HTMLInputElement | undefined = $state();
   let problem = $state(""); // why the last file chosen could not be opened, or the last start placed
 
   // a pose to start from, by key: one of the library or the open file that cannot be placed says why
@@ -53,19 +52,6 @@
     const why = viewer.failed.poses[key];
     problem = why ? t(lang, "cannotPlace", { name: poseName(lang, key), reason: why }) : "";
   }
-  async function choose() {
-    const file = input?.files?.[0];
-    if (!file) return;
-    input!.value = ""; // the same file can be chosen again
-    try {
-      viewer.openFile(await file.text(), file.name);
-      problem = "";
-    } catch (error) {
-      problem = t(lang, "openFailed", { name: file.name, reason: (error as Error).message });
-      say(problem);
-    }
-  }
-
   function save() {
     const { name, text } = viewer.saveFile();
     download(name, text);
@@ -132,10 +118,7 @@
       </div>
     {/if}
     <div class="file-actions">
-      <input type="file" accept=".json,application/json" hidden bind:this={input} onchange={choose} />
-      <button class="btn" onclick={() => input?.click()} use:tip={{ note: t(lang, "openFileHint") }}>
-        <FolderOpen size={15} strokeWidth={1.75} />{t(lang, "openFile")}
-      </button>
+      <OpenFile {viewer} onproblem={(text) => (problem = text)} />
       <button class="btn" disabled={!viewer.savable} onclick={save} use:tip={{ note: t(lang, "saveFileHint") }}>
         <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
       </button>

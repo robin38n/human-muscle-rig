@@ -43,7 +43,7 @@ const BANNER = { file: "banner.jpg", width: 2000, pxPerMetre: 270, margin: 64, w
 // the middle of a fixed height.
 const SOCIAL = { ...BANNER, file: "social-preview.jpg", width: 1280, height: 640, pxPerMetre: 210, word: 22 };
 
-// The viewer as a first visit sees it in the light theme: a pose chosen in the Poses tab, framed by "Reset view" and
+// The viewer as a first visit sees it in the light theme: a pose chosen in the Static tab, framed by "Reset view" and
 // the camera turned round it by `turn` degrees, In use on and its legend.
 const VIEWER = { file: "viewer.jpg", window: [1100, 700], scale: 2, pose: "plank", turn: 50, use: true, bytes: 300e3 };
 

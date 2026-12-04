@@ -1,6 +1,6 @@
 <script lang="ts">
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
-  import type { Snippet } from "svelte";
+  import { type Snippet, untrack } from "svelte";
   import type { Lang } from "../engine/meta";
   import { t } from "../i18n";
   import { folds, setFold } from "./shared.svelte";
@@ -9,7 +9,7 @@
   // A file of the library in a list of poses or moves, a row of the list's tree (ui/tree.ts): its name and how many it
   // has, folded until opened, and open while the list's filter leaves some of it (`filtered`). Its rows follow it, owned
   // by it for assistive technology. One that cannot be shown says why. Which are open is kept over a visit to another
-  // tab and a reload (./shared.svelte.ts).
+  // tab and a reload (./shared.svelte.ts). `shows` is the pose or move shown where it is one of the file's own.
   let {
     id,
     name,
@@ -26,15 +26,16 @@
     count: number;
     label: string; // the count in words, for assistive technology: "8 moves"
     problem: string;
-    shows: boolean;
+    shows: string | null;
     filtered?: boolean;
     lang: Lang;
     children: Snippet;
   } = $props();
 
-  // what is shown opens the file it comes from (a state rebuilt, a pose taken over in Joints, a step on the stage)
+  // what comes to be shown opens the file it comes from (a state rebuilt, a pose taken over in Joints, a step on the
+  // stage); folded by hand after that, the file stays folded until another of its own shows, a move that plays too
   $effect(() => {
-    if (shows) setFold(id, true);
+    if (shows !== null) untrack(() => setFold(id, true));
   });
   const open = $derived(filtered || !!folds[id]);
   const rows = $derived(domId(id));

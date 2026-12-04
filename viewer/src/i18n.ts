@@ -166,9 +166,9 @@ const UI = {
   themeDark: ["Dark", "Dunkel"],
   themeSystem: ["System", "System"],
   anatomy: ["Anatomy", "Anatomie"],
-  poses: ["Poses", "Posen"],
+  poses: ["Static", "Statisch"],
   joints: ["Joints", "Gelenke"],
-  moves: ["Moves", "Bewegungen"],
+  moves: ["Motion", "Bewegung"],
   debug: ["Debug", "Debug"],
 
   // anatomy
@@ -457,8 +457,8 @@ const UI = {
     "Tab und Umschalt+Tab verlassen die Figur und jede Liste immer.",
   ],
   keyUpDown: [
-    "Previous or next row; in Poses the pose shows",
-    "Vorige oder nächste Zeile; unter Posen zeigt sich die Pose",
+    "Previous or next row; in Static the pose shows",
+    "Vorige oder nächste Zeile; unter Statisch zeigt sich die Pose",
   ],
   keyLeftRight: [
     "Close or open a file or group; to the row above it or its first row",

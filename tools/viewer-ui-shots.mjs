@@ -47,7 +47,7 @@ const sceneOption = (page, line, second) =>
     .locator("button")
     .nth(second ? 1 : 0);
 
-// A pose of the Poses tab or a move of the Moves tab by its name, in either language (a library may come first).
+// A pose of the Static tab or a move of the Motion tab by its name, in either language (a library may come first).
 const pose = (page, name) => page.locator(".choice").filter({ hasText: name });
 
 // Each scene continues from the one before it.
