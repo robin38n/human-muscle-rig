@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+## 1.0.0 (2026-12-05)
+
+The first release. The entries below are what went into it, the newest first.
+
 ### Changed: the viewer's lists are named Stills and Clips, a file folds while its own shows, "Open file" at the foot of both, the centre of mass on the rail (2026-12-04)
 - The tabs "Poses" and "Moves" are "Stills" and "Clips" ("Standbilder", "Clips"), so that their names say which of the two moves; "Stills" has a figure in a frame for its icon. What they list is still called poses and moves in the rest of the interface.
 - A file of the library in those lists can be folded while a pose of its own shows or a clip of its own plays; before, its row opened again at once. It still opens when another of its own comes to be shown.

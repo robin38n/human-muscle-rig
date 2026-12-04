@@ -12,7 +12,7 @@
 <p align="center">
   <a href="LICENSE"><img alt="Code: MIT" src="https://img.shields.io/badge/code-MIT-3d7cc9"></a>
   <a href="LICENSES/CC-BY-4.0.txt"><img alt="Assets: CC BY 4.0" src="https://img.shields.io/badge/assets-CC%20BY%204.0-ef9421"></a>
-  <img alt="Status: not released" src="https://img.shields.io/badge/status-not%20released-8a8f98">
+  <a href="https://github.com/robin38n/human-muscle-rig/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/robin38n/human-muscle-rig?color=8a8f98"></a>
 </p>
 
 <p align="center">
@@ -38,7 +38,7 @@ The picture, from left to right:
 | **Stretch** | Which muscles a pose lengthens, and how far, is computed from the pose. |
 | **X-ray** | The bones and chosen structures stay solid behind the translucent rest. |
 
-The model comes in two versions, the full one and a lighter one for slower devices, as GLB (web, Android) and USDZ (RealityKit) with JSON metadata.
+The model comes in two versions, the full one and a lighter one for slower devices, as GLB (web, Android) and USDZ (RealityKit) with JSON metadata. The built files are attached to each [release](https://github.com/robin38n/human-muscle-rig/releases); the steps below build them yourself.
 
 ## Run it
 

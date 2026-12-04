@@ -2,7 +2,7 @@
 
 The full record, with every measurement and how each result was reached: `git show 20b21a4:docs/DESIGN.md`.
 
-This file keeps the decisions (§2), the design as built (§4) and, per area (§8–32), the rules and numbers the code relies on, the known limits, and what was tried and rejected so that it is not tried again. The goal and the known gaps: §14. How to run: [README](../README.md). The contract: [INTEGRATION.md](INTEGRATION.md). The viewer: [viewer/DESIGN.md](../viewer/DESIGN.md). Changes: [CHANGELOG](../CHANGELOG.md). Licence evidence: [sources.md](sources.md). The repository is public; nothing is released yet.
+This file keeps the decisions (§2), the design as built (§4) and, per area (§8–32), the rules and numbers the code relies on, the known limits, and what was tried and rejected so that it is not tried again. The goal and the known gaps: §14. How to run: [README](../README.md). The contract: [INTEGRATION.md](INTEGRATION.md). The viewer: [viewer/DESIGN.md](../viewer/DESIGN.md). Changes: [CHANGELOG](../CHANGELOG.md). Licence evidence: [sources.md](sources.md). The repository is public; 1.0.0 is its first release (2026-12-05).
 
 ## 1. Proposal in brief
 
@@ -277,7 +277,7 @@ The owner's goal: an open-source, fully riggable body model in two styles, the d
 - **Examples are demonstrations and fixtures,** added where a function has none to show or test it; a catalogue of movements is not a goal.
 - **What a user can set has to hold** over the ranges the limits allow. What a measurement over the range shows to fail broadly is fixed in its order or documented as a known limit (INTEGRATION "Known limits of a pose").
 - **Both models stay in step,** with every function and check on either.
-- **Open source:** a stranger can use the model from the release files and docs alone. The repository is public; a release waits for the owner.
+- **Open source:** a stranger can use the model from the release files and docs alone. The repository is public; 1.0.0 is its first release (2026-12-05).
 
 ### Known gaps
 

@@ -10,7 +10,7 @@ One page for looking at the figure and how it moves. Minimal and clearly structu
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┬─────────────────────────────────────┐
-│ ┌───┐                                                                       │ human-muscle-rig 0.1.0 [⌨ ☾] EN DE  │
+│ ┌───┐                                                                       │ human-muscle-rig 1.0.0 [⌨ ☾] EN DE  │
 │ │ « │ Tools: folds the rail into this button                                │ Anatomy  Stills  Clips Joints  Debug│
 │ ├───┤ ┌──────────────────────────────┐                                      │                                     │
 │ │ ● │ │ Solid │ X-ray │ Isolate      │ a flyout beside the rail             ├─────────────────────────────────────┤

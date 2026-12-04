@@ -1,6 +1,6 @@
 [project]
 name = "human-muscle-rig"
-version = "0.2.0a1"
+version = "1.0.0"
 description = "Build pipeline for an open, rigged human muscle figure for exercise visualization"
 readme = "README.md"
 license = { text = "MIT" }
