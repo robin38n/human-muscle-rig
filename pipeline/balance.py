@@ -5,8 +5,10 @@ of rig/balance.yaml; each centre is carried by a joint of the skeleton. What hol
 forces at the places it holds and with no turn: each place carries a share of the weight, so the centre of mass lies
 over the support, the convex hull seen from above of the floor's, a box's or a wall's points within TOUCH of the body,
 the hands' places on the axis of a bar they close round and the tops of the straps of rings held; hands round bars at
-different heights also push and pull across and so hold a turn in the directions they span. A clip's frame may lean
-on its movement instead: the point where the holds have to push then takes the place of the centre of mass.
+different heights also push and pull across and so hold a turn in the directions they span, and a hand round a bar with
+a place pushed against an upright face at another height holds one in the direction the face pushes. A clip's frame
+may lean on its movement instead: the point where the holds have to push then takes the place of the centre of mass;
+or the body's momentum may carry its centre of mass over the edge of the support, as a throw onto the hands does.
 `check` judges every pose and clip frame that something holds.
 """
 
@@ -114,13 +116,15 @@ def inside(corners, p):
     return float((side / np.linalg.norm(edge, axis=1)).min())
 
 
-def within(points, p, across=()):
+def within(points, p, across=(), ways=()):
     """(how far p lies inside the support of 2-D points, the direction from it out of the support nearest p): the
     convex hull of the points, stretched without end along the unit directions `across` (none, one, or two that
-    leave it no bounds: inf). A support without area (the line between two hands, the point under one) holds nothing
-    inside it: p lies outside by its distance from it."""
-    if len(across) > 1:
+    leave it no bounds: inf) and one way along each of `ways` (`pushes`). A support without area (the line between
+    two hands, the point under one) holds nothing inside it: p lies outside by its distance from it."""
+    if len(across) > 1 or _everywhere(across, ways):
         return np.inf, None
+    if len(ways):
+        points = np.concatenate([points, *(points + FAR * np.asarray(w) for w in ways)])
     if len(across) == 1:
         normal = np.array([-across[0][1], across[0][0]])
         s, low, high = p @ normal, (points @ normal).min(), (points @ normal).max()
@@ -191,13 +195,15 @@ def grip(anchor):
 
 def holding(skeleton, layers, world, held, setup):
     """What holds a posed figure besides the floor: (places (n, 3) that carry its weight, the hands round bars as
-    (point, height of the hold), whether a bar or ring holds it).
+    (point, height of the hold), the places on a box's upright face as (point, the face's normal (x, z)), whether a
+    bar or ring holds it).
 
     held: [(Anchor, Target, prop id)], the floor and pins left out. A bar carries at the hand's place on its axis, a
     ring at the top of its strap (the strap pulls along itself), a box or wall at the points of the place held within
-    TOUCH of its face. The height of a hold on a level bar is the bar's, so that two hands on it never span a turn.
+    TOUCH of its face and not beyond its edges, where nothing is under them. The height of a hold on a level bar is the
+    bar's, so that two hands on it never span a turn.
     """
-    places, bars, hung = [], [], False
+    places, bars, upright, hung = [], [], [], False
     for anchor, target, on in held:
         prop = setup.get(on)
         if prop is None:
@@ -216,8 +222,11 @@ def holding(skeleton, layers, world, held, setup):
             point = anchor.at(skeleton, layers, world, target)
             P = anchor.surface(skeleton, layers, world) if anchor.region else point[None]
             P = P[(P - point) @ target.direction < TOUCH]
+            P = P[((np.abs(P - prop.at) - prop.half)[:, np.abs(target.direction) < 0.5] <= 0).all(axis=1)]
             places.extend(P if len(P) else [point])
-    return np.reshape(places, (-1, 3)), bars, hung
+            if abs(target.direction[1]) < 1e-9:  # a wall or an upright: it pushes the body off along its normal
+                upright.append((point, target.direction[[0, 2]]))
+    return np.reshape(places, (-1, 3)), bars, upright, hung
 
 
 def spans(bars):
@@ -239,33 +248,68 @@ def spans(bars):
     return out
 
 
+def pushes(bars, upright):
+    """The horizontal directions (unit (x, z)) in which a hand round a bar and a place held on an upright face at
+    another height hold a turn, one way each: the face pushes the place off it along its normal and the hand pulls the
+    other way, which carries the centre of mass beyond the support along the normal where the face's place lies below
+    the hand, against it where above. A face only pushes: the other way the pair holds no turn."""
+    out = []
+    for point, normal in upright:
+        for _, height in bars:
+            if abs(height - point[1]) > TOUCH:
+                way = normal if height > point[1] else -normal
+                if not any(np.allclose(way, w) for w in out):
+                    out.append(way)
+    return out
+
+
+def _everywhere(across, ways):
+    """Whether lines along `across` and rays along `ways` (unit (x, z)) reach every way: no half-plane holds them."""
+    turns = np.sort([np.arctan2(d[1], d[0]) for d in (*across, *(-a for a in across), *ways)])
+    return len(turns) > 2 and np.diff(np.append(turns, turns[0] + 2 * np.pi)).max() < np.pi - 1e-9
+
+
+FAR = 100.0  # metres: points this far along a way of `pushes` stand for the support stretched without end that way
+
+
 SMOOTH = 2  # frames each side over which an acceleration is averaged: a passed key's spline bends its path at once
+
+
+def _rate(P, loop, second=True):
+    """Per frame, the second difference of positions P (F, ...) per second squared, or the central first difference
+    per second, averaged over SMOOTH frames each side. A clip that does not loop rests before its first frame and
+    after its last; one that loops ends where it began."""
+    n = SMOOTH + 1
+    if loop and len(P) > 2:
+        Q = P[:-1]
+        padded = np.concatenate([Q[-n:], Q, Q[:n]])
+    else:
+        padded = np.concatenate([P[:1].repeat(n, axis=0), P, P[-1:].repeat(n, axis=0)])
+    if second:
+        out = (padded[2:] - 2 * padded[1:-1] + padded[:-2]) * pose.FPS**2
+    else:
+        out = (padded[2:] - padded[:-2]) * pose.FPS / 2
+    out = sum(out[k : len(out) - 2 * SMOOTH + k] for k in range(2 * SMOOTH + 1)) / (2 * SMOOTH + 1)
+    return np.concatenate([out, out[:1]]) if loop and len(P) > 2 else out
 
 
 def moving(mass, worlds, loop):
     """Per frame of a clip: the acceleration of the centre of mass (F, 3) and the rate of change of the body's angular
-    momentum about it per unit of mass (F, 3), both from second differences of where the segments are, averaged over
-    SMOOTH frames each side. A clip that does not loop rests before its first frame and after its last; one that loops
-    ends where it began."""
+    momentum about it per unit of mass (F, 3), both from second differences of where the segments are (`_rate`)."""
     C = np.array([mass.centre(w) for w in worlds])
     X = np.array([mass.spread(w) for w in worlds])
-    n = SMOOTH + 1
-
-    def second(P):
-        if loop and len(P) > 2:
-            Q = P[:-1]
-            padded = np.concatenate([Q[-n:], Q, Q[:n]])
-        else:
-            padded = np.concatenate([P[:1].repeat(n, axis=0), P, P[-1:].repeat(n, axis=0)])
-        acc = (padded[2:] - 2 * padded[1:-1] + padded[:-2]) * pose.FPS**2
-        acc = sum(acc[k : len(acc) - 2 * SMOOTH + k] for k in range(2 * SMOOTH + 1)) / (2 * SMOOTH + 1)
-        return np.concatenate([acc, acc[:1]]) if loop and len(P) > 2 else acc
-
     w = np.concatenate([mass.mass, mass.mass]) / 2
-    return second(C), np.einsum("k,fki->fi", w, np.cross(X - C[:, None], second(X)))
+    return _rate(C, loop), np.einsum("k,fki->fi", w, np.cross(X - C[:, None], _rate(X, loop)))
 
 
-def pushed(centre, accel, turning, low, high, places, across):
+def momentum(mass, worlds, loop):
+    """Per frame of a clip: the points of `Mass.spread` (F, 2n, 3) and their velocities (F, 2n, 3), from central
+    differences of where they are (`_rate`)."""
+    X = np.array([mass.spread(w) for w in worlds])
+    return X, _rate(X, loop, second=False)
+
+
+def pushed(centre, accel, turning, low, high, places, across, ways=()):
     """How far inside the support the point where the holds have to push lies, the most over where the horizontal
     part of their force acts (any height from `low` to `high`), and the direction out of the support there.
 
@@ -280,8 +324,32 @@ def pushed(centre, accel, turning, low, high, places, across):
     best = (-np.inf, None)
     for y in np.linspace(low, high, 9) if high - low > TOUCH else [low]:
         p = centre[[0, 2]] + ((y - centre[1]) * force[[0, 2]] + [turning[2], -turning[0]]) / force[1]
-        best = max(best, within(places, p, across), key=lambda e: e[0])
+        best = max(best, within(places, p, across, ways), key=lambda e: e[0])
     return best
+
+
+def carried(mass, centre, points, speeds, low, places, across, ways=()):
+    """How far inside the support the body's momentum carries its centre of mass, and the direction out of the support
+    there (as `within`): the centre of mass lies d inside the support seen from above (negative outside) and h over
+    its lowest place; turning as one body about the nearest edge of the support there, with the angular momentum L
+    towards the support and the moment of inertia I about that edge per unit of mass (the points of `Mass.spread`
+    at their `speeds`), the turn's energy lifts the centre of mass by up to k = L² / (2 I g), which takes it over an
+    edge that lies up to √((h + k)² - h²) beyond it at its height: d plus that. Turning away from the support, not at
+    all, or under the edge, d. For a body small against its height that is the centre of mass ahead by its speed
+    times √(h / g)."""
+    d, out = within(places, centre[[0, 2]], across, ways)
+    h = centre[1] - low
+    if out is None or not np.isfinite(d) or h <= 0:
+        return d, out
+    edge = np.array([centre[0] + d * out[0], low, centre[2] + d * out[1]])
+    axis = np.array([-out[1], 0.0, out[0]])  # the edge's direction: a turn about it takes the top towards the support
+    r = points - edge
+    w = np.concatenate([mass.mass, mass.mass]) / 2
+    L = float(w @ (np.cross(r, speeds) @ axis))
+    if L <= 0:
+        return d, out
+    k = L * L / (2 * float(w @ ((r * r).sum(axis=1) - (r @ axis) ** 2)) * -GRAVITY[1])
+    return d + float(np.sqrt(k * k + 2 * h * k)), out
 
 
 def judge(m, named, poses, clips, shown, keys=frozenset(), setups=None, still=False):
@@ -292,10 +360,10 @@ def judge(m, named, poses, clips, shown, keys=frozenset(), setups=None, still=Fa
     [(name, rotations, root, holds, setup, loops)] as verify.check_anchors takes them; shown: the model whose surface
     gives the support; keys: the poses (by where) that are keys of clips, of which one without a hold of its own is
     judged in its clips' frames, where their holds place it, and not alone; setups: {name: {id: Prop}}. A clip's frame
-    counts at rest or as it moves, whichever leaves it further inside (`pushed`); still: at rest only. Returns
-    ({kind: (inside, where, way)}, counts): the least distance (metres; negative outside), its pose or frame and the
-    way out of the support named in the body's terms (TOWARD); and how many frames were judged, how many of them on a
-    bar or ring, and how many left out, by reason.
+    counts at rest, as it moves (`pushed`) or as its momentum carries it (`carried`), whichever leaves it further
+    inside; still: at rest only. Returns ({kind: (inside, where, way)}, counts): the least distance (metres; negative
+    outside), its pose or frame and the way out of the support named in the body's terms (TOWARD); and how many frames
+    were judged, how many of them on a bar or ring, and how many left out, by reason.
     """
     sk = m.skeleton
     mass, support, setups, pelvis = Mass(sk), Support(shown), setups or {}, sk.index("pelvis")
@@ -304,9 +372,9 @@ def judge(m, named, poses, clips, shown, keys=frozenset(), setups=None, still=Fa
         ("judged", KINDS[1], "in the air", "in flight", "keys of clips without a hold of their own"), 0
     )
 
-    def one(where, world, held, setup, accel=STILL, turning=STILL):
+    def one(where, world, held, setup, accel=STILL, turning=STILL, points=None, speeds=None):
         floor = any(p in (props.FLOOR, None) for _, _, p in held)
-        places, bars, hung = holding(sk, shown.layers, world, held, setup)
+        places, bars, upright, hung = holding(sk, shown.layers, world, held, setup)
         if floor or not len(places) or not support.off_floor(world):
             touching, resting = support.near_floor(pose.skin_matrices(sk, world))
             if resting:
@@ -319,9 +387,12 @@ def judge(m, named, poses, clips, shown, keys=frozenset(), setups=None, still=Fa
         counts[KINDS[1]] += hung
         kind = KINDS[hung]
         at = (mass.centre(world), places[:, 1].min(), places[:, 1].max(), places[:, [0, 2]], spans(bars))
+        at += (pushes(bars, upright),)
         d, out = pushed(at[0], STILL, STILL, *at[1:])
         if accel.any() or turning.any():  # at rest, or carried there by the movement
             d, out = max((d, out), pushed(at[0], accel, turning, *at[1:]), key=lambda e: e[0])
+        if speeds is not None:  # or by its momentum
+            d, out = max((d, out), carried(mass, at[0], points, speeds, at[1], *at[3:]), key=lambda e: e[0])
         if d < least[kind][0]:
             least[kind] = (d, where, toward(world, pelvis, out))
 
@@ -337,11 +408,13 @@ def judge(m, named, poses, clips, shown, keys=frozenset(), setups=None, still=Fa
         frames = anchors.held_frames(sk, m.layers, rotations, root, holds, named)
         worlds = [pose.world_matrices(sk, q, r) for q, r in zip(rotations, root)]
         accel, turning = (np.zeros((len(worlds), 3)),) * 2 if still else moving(mass, worlds, loops)
+        points, speeds = (None, [None] * len(worlds)) if still else momentum(mass, worlds, loops)
         for f, air in enumerate(anchors.flying(holds, len(rotations))):
             if air:  # nothing holds it, not even the floor: no support to judge
                 counts["in flight"] += 1
                 continue
-            one(f"{name} frame {f}", worlds[f], frames[f], setups.get(setup, {}), accel[f], turning[f])
+            moved = (accel[f], turning[f], None if still else points[f], speeds[f])
+            one(f"{name} frame {f}", worlds[f], frames[f], setups.get(setup, {}), *moved)
     return least, counts
 
 
@@ -357,8 +430,8 @@ def said(d):
 
 def check(m, named, setups, poses, clips, shown, keys=frozenset()):
     """(ok, detail): in every pose and frame the floor, a box or a wall alone holds, the centre of mass lies inside the
-    support by MARGIN, and where a bar or ring holds it, at most HELD outside; a clip's frame at rest or as
-    it moves (`judge`). Frames in the air or in a clip's flight (`anchors.flying`) are not judged."""
+    support by MARGIN, and where a bar or ring holds it, at most HELD outside; a clip's frame at rest, as it moves or
+    as its momentum carries it (`judge`). Frames in the air or in a clip's flight (`anchors.flying`) are not judged."""
     least, counts = judge(m, named, poses, clips, shown, keys, setups)
     left = ", ".join(f"{n} {k}" for k, n in counts.items() if k not in ("judged", KINDS[1]) and n)
     detail = f"{counts['judged']} poses and frames judged"

@@ -1,0 +1,96 @@
+# Thrown onto the hands (docs/DESIGN.md §41): `pipeline motion` bakes and checks this file as a file of one's own, and
+# every check passes on both models (tests/test_balance.py does it). A fixture, not an example; each case is described
+# by its numbers. Its twin thrown_wrong.yaml fails by the balance alone.
+#
+# The palms flat on the floor, the right foot forward and flat, the left leg straight behind and off the floor: the
+# centre of mass lies 324 mm behind the palms. The front foot rolls onto its ball and pushes, the left leg swings up,
+# and the ball leaves the floor at 0.5 s with the centre of mass 258 mm behind the palms; the body turns on over the
+# hands and stands on them at 1 s. Seen at rest, the frames after the takeoff lie up to 188 mm off the palms; the
+# body's momentum carries the centre of mass over their edge (`balance.carried`). The keys keep the palms flat (the
+# shoulder bent 13 less than the root) and as far apart as at the start, and each key before the takeoff keeps the
+# ball where it was.
+
+poses:
+  hands_and_front_foot_down:        # the start: the centre of mass 324 mm behind the palms, over the front foot
+    base: flat_hand
+    hold: {flat_palm: floor, heel_r: floor, ball_r: floor}
+    root: {flexion: 127.8}
+    upper_arm: {flexion: 114.8, abduction: -1.6, rotation: -2.5}
+    radius: {supination: -160}
+    hand: {flexion: -92.7, deviation: -2.7}
+    thigh_r: {flexion: 127.4, abduction: -13.6, rotation: -10}
+    shin_r: {flexion: 27, rotation: -9.9}
+    foot_r: {dorsiflexion: 27, inversion: -2.2}
+    thigh_l: {flexion: 10}
+    foot_l: {dorsiflexion: -30}
+  leaving:                          # the takeoff: on the ball, the front knee straight, the centre of mass 258 mm
+                                    # behind the palms
+    base: hands_and_front_foot_down
+    hold: {flat_palm: floor, ball_r: floor}
+    root: {flexion: 137.2}
+    upper_arm: {flexion: 124.2, abduction: -1.16, rotation: -2.5}
+    thigh_r: {flexion: 123.7, abduction: -8.7, rotation: -10.8}
+    shin_r: {flexion: 2, rotation: 0}
+    foot_r: {dorsiflexion: -10.7, inversion: 0}
+    toes_r: {extension: 30}
+    thigh_l: {flexion: -35}
+    foot_l: {dorsiflexion: -40}
+  pushing:                          # the heel up, the knee straightening
+    base: leaving
+    root: {flexion: 131.7}
+    upper_arm: {flexion: 118.7, abduction: -1.42, rotation: -2.5}
+    thigh_r: {flexion: 126.6, abduction: -12.7, rotation: -11.2}
+    shin_r: {flexion: 18}
+    foot_r: {dorsiflexion: 14}
+    toes_r: {extension: 10}
+    thigh_l: {flexion: -5}
+  pushed:
+    base: leaving
+    root: {flexion: 134.7}
+    upper_arm: {flexion: 121.7, abduction: -1.28, rotation: -2.5}
+    thigh_r: {flexion: 124.8, abduction: -10.6, rotation: -10}
+    shin_r: {flexion: 9}
+    foot_r: {dorsiflexion: 2.2}
+    toes_r: {extension: 20}
+    thigh_l: {flexion: -20}
+  lifted:                           # the front leg as at the takeoff, the body turned 5 further: the ball rises
+    base: flat_hand
+    root: {flexion: 142.2}
+    upper_arm: {flexion: 129.2, abduction: -0.92, rotation: -2.5}
+    radius: {supination: -160}
+    hand: {flexion: -92.7, deviation: -2.7}
+    thigh_r: {flexion: 123.7, abduction: -8.7, rotation: -10.8}
+    shin_r: {flexion: 2}
+    foot_r: {dorsiflexion: -10.7}
+    toes_r: {extension: 30}
+    thigh_l: {flexion: -45}
+    foot_l: {dorsiflexion: -40}
+  legs_apart:                       # in the air over the hands, the legs apart
+    base: flat_hand
+    root: {flexion: 165}
+    upper_arm: {flexion: 152, abduction: 0.1, rotation: -2.5}
+    radius: {supination: -160}
+    hand: {flexion: -92.7, deviation: -2.7}
+    thigh_r: {flexion: 60, abduction: -4, rotation: -5}
+    shin_r: {flexion: 10}
+    thigh_l: {flexion: -15}
+    foot: {dorsiflexion: -40}
+  on_the_hands:                     # the body upright over the palms
+    base: flat_hand
+    hold: {flat_palm: floor}
+    root: {flexion: 185}
+    upper_arm: {flexion: 172, abduction: 0.74, rotation: -2.5}
+    radius: {supination: -160}
+    hand: {flexion: -92.7, deviation: -2.7}
+    foot: {dorsiflexion: -45}
+
+clips:
+  thrown:
+    keys:
+      - [0.0, hands_and_front_foot_down, {hold: {flat_palm: pin, ball_r: pin}}]
+      - [0.25, pushing, {pass: true}]
+      - [0.45, pushed, {pass: true}]
+      - [0.5, leaving, {pass: true, let_go: [ball_r]}]
+      - [0.5833, lifted, {pass: true}]
+      - [0.75, legs_apart, {pass: true}]
+      - [1, on_the_hands]

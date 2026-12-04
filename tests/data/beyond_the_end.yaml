@@ -1,0 +1,27 @@
+# Lying on a box with a leg beyond its end (docs/DESIGN.md §41): `pipeline motion` bakes and checks this file as a file
+# of one's own, and every check passes on both models (tests/test_balance.py does it). A fixture, not an example; each
+# case is described by its numbers. Its twin beyond_the_end_wrong.yaml fails by the balance alone.
+#
+# On the back on a box 0.7 m high, held by the back (the pelvis, the spine and the shoulder blades rest on its top):
+# the left knee drawn up to the chest (hip 105, knee 125), the right thigh 12 behind the trunk and beyond the box's end,
+# the knee bent 95, the leg hanging. What lies on the box carries the body; the centre of mass lies over the back,
+# 213 mm from the end of the box.
+
+setups:
+  long_box:
+    props:
+      - {id: box, kind: box, size: [0.6, 0.7, 1.8], at: [0.0, 0.35, -1.66]}
+
+poses:
+  on_the_back_leg_over_the_end:
+    setup: long_box
+    hold: {back: box}
+    root: {flexion: -90}
+    thigh_l: {flexion: 105}
+    shin_l: {flexion: 125}
+    upper_arm_l: {flexion: 95}
+    forearm_l: {flexion: 105}
+    thigh_r: {flexion: -12}
+    shin_r: {flexion: 95}
+    foot_r: {dorsiflexion: -25}
+    upper_arm_r: {flexion: 8}

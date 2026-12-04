@@ -1,0 +1,22 @@
+# Lying on a box with a leg beyond its end (docs/DESIGN.md §41): `pipeline motion` fails this file by the balance alone,
+# every other check passing (tests/test_balance.py does it). A fixture, not an example; each case is described by its
+# numbers. Its twin beyond_the_end.yaml passes.
+
+setups:
+  long_box_shifted:                 # beyond_the_end.yaml's box 0.34 m further towards the head
+    props:
+      - {id: box, kind: box, size: [0.6, 0.7, 1.8], at: [0.0, 0.35, -2.0]}
+
+poses:
+  on_the_back_hips_over_the_end:
+    setup: long_box_shifted           # the same pose: the hips and the lower back beyond the end, level with the top
+    hold: {back: box}                 # and nothing under them; the centre of mass 127 mm beyond the end
+    root: {flexion: -90}
+    thigh_l: {flexion: 105}
+    shin_l: {flexion: 125}
+    upper_arm_l: {flexion: 95}
+    forearm_l: {flexion: 105}
+    thigh_r: {flexion: -12}
+    shin_r: {flexion: 95}
+    foot_r: {dorsiflexion: -25}
+    upper_arm_r: {flexion: 8}

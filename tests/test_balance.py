@@ -83,6 +83,40 @@ def test_hands_on_bars_at_different_heights_hold_a_turn_in_the_directions_they_s
     assert d == pytest.approx(-0.1)
 
 
+def test_a_hand_round_a_bar_and_a_place_on_an_upright_face_hold_a_turn_the_way_the_face_pushes():
+    bar = [(np.array([0.1, 2.3, 0.0]), 2.3)]
+    below = [(np.array([0.74, 1.3, -0.07]), np.array([-1.0, 0.0]))]  # a palm on a face that pushes towards -x
+    (way,) = balance.pushes(bar, below)
+    assert np.allclose(way, (-1.0, 0.0))  # the face below the hand: beyond the support the way the face pushes
+    above = [(np.array([0.74, 2.5, -0.07]), np.array([-1.0, 0.0]))]
+    assert np.allclose(balance.pushes(bar, above)[0], (1.0, 0.0))  # above it: the other way
+    level = [(np.array([0.74, 2.305, -0.07]), np.array([-1.0, 0.0]))]
+    assert balance.pushes(bar, level) == []  # at the hand's height: no turn
+    support = np.array([[0.1, 0.0], [0.74, 0.0], [0.74, -0.14]])
+    d, _ = balance.within(support, np.array([-0.15, -0.04]), (), [way])
+    assert d == pytest.approx(0.04)  # inside: beyond the hand towards -x, 40 mm from the strip's edge
+    d, _ = balance.within(support, np.array([1.0, -0.04]), (), [way])
+    assert d == pytest.approx(-0.26)  # beyond the face the other way: off by its distance
+
+
+def test_momentum_towards_the_support_carries_the_centre_of_mass_over_its_edge_with_just_the_energy_it_needs():
+    """A point mass 0.2 m beyond the edge of a support and 0.8 m above it, turning about the edge: the energy that just
+    lifts it over the edge reads 0, more reads inside, less outside, turning away the distance at rest."""
+    mass = type("Point", (), {"mass": np.array([1.0])})()  # one segment: two points of half its mass
+    centre = np.array([-0.2, 0.8, 0.5])
+    R = np.hypot(0.2, 0.8)
+    speed = np.sqrt(2 * 9.81 * (R - 0.8))  # the turn's energy lifts it by R - 0.8
+    along = np.array([0.8, 0.2, 0.0]) / R  # square to the line from the edge, towards the support over the top
+    points = np.array([centre, centre])
+    for factor, want in ((1.0, 0.0), (1.2, None), (0.8, None), (-1.0, -0.2)):
+        d, out = balance.carried(mass, centre, points, np.array([along, along]) * speed * factor, 0.0, SQUARE, ())
+        assert np.allclose(out, (-1.0, 0.0))
+        if want is not None:
+            assert d == pytest.approx(want, abs=1e-9), factor
+        else:
+            assert (d > 0) if factor > 1 else (-0.2 < d < 0), (factor, d)
+
+
 # ---- the table and the centre of mass
 
 
@@ -422,8 +456,9 @@ def test_a_body_that_swings_under_a_bar_as_gravity_swings_it_holds_by_its_moveme
     assert min(still) < -0.45 and min(swinging) > -0.008, (min(still), min(swinging))
 
 
-def held_of(m, light, path, poses=(), clips=(), still=False):
-    """{name: (inside, way)} of poses and clips of a motion file read on top of the examples, each judged by itself."""
+def held_of(m, light, path, poses=(), clips=(), still=False, kind=balance.KINDS[1]):
+    """{name: (inside, way)} of poses and clips of a motion file read on top of the examples, each judged by itself, of
+    the frames of `kind`."""
     sk = m.skeleton
     motion = pose.Motion(sk, [RIG / "motion", path], body=pose.Body(m), anchors=anchors.load(sk))
     motion = motion.only(poses, clips)
@@ -431,11 +466,11 @@ def held_of(m, light, path, poses=(), clips=(), still=False):
     for name in poses:
         entry = (f"pose {name}", *anchors.place_pose(m, motion, name), *anchors.pose_hold(motion, name))
         least, _ = balance.judge(m, motion.anchors, [entry], [], light, setups=motion.setups)
-        out[name] = least[balance.KINDS[1]][::2]
+        out[name] = least[kind][::2]
     for c in build.sample_clips(m, motion):
         entry = (c["name"], c["rotations"], c["root_translation"], c["holds"], c["setup"], c["loop"])
         least, _ = balance.judge(m, motion.anchors, [], [entry], light, setups=motion.setups, still=still)
-        out[c["name"]] = least[balance.KINDS[1]][::2]
+        out[c["name"]] = least[kind][::2]
     return out
 
 
@@ -478,3 +513,52 @@ def test_a_pull_over_the_bar_holds_as_it_passes_quickly_and_fails_where_it_pause
     (tmp_path / "paused.yaml").write_text(yaml.safe_dump(paused))
     d, way = held_of(m, light, tmp_path / "paused.yaml", clips=("muscle_up",))["muscle_up"]
     assert d < -balance.HELD and way == "behind"
+
+
+@pickled
+def test_a_throw_onto_the_hands_holds_by_its_momentum_and_fails_at_half_the_speed_or_paused(models, tmp_path):
+    results = bake.run(DATA / "thrown.yaml", tmp_path / "thrown", log=lambda *_: None)
+    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
+    with pytest.raises(SystemExit, match=r"check\(s\) failed"):
+        bake.run(DATA / "thrown_wrong.yaml", tmp_path / "wrong", log=lambda *_: None)
+    report = {r["name"]: r for r in json.loads((tmp_path / "wrong" / "report.json").read_text())}
+    assert [n for n, r in report.items() if not r["ok"]] == ["balance"]
+    m, light = models
+    on = balance.KINDS[0]
+    thrown = held_of(m, light, DATA / "thrown.yaml", clips=("thrown",), kind=on)["thrown"][0]
+    at_rest = held_of(m, light, DATA / "thrown.yaml", clips=("thrown",), still=True, kind=on)["thrown"][0]
+    assert thrown > balance.MARGIN and at_rest < -0.15  # 76.6 mm inside, 188 mm off its palms at rest
+    wrong = held_of(m, light, DATA / "thrown_wrong.yaml", clips=("thrown_slow", "thrown_paused"), kind=on)
+    assert wrong["thrown_slow"][0] < -0.03 and wrong["thrown_paused"][0] < -0.1, wrong  # 60 and 125 mm off
+
+
+@pickled
+def test_a_pull_above_a_push_below_holds_the_turn_where_the_face_pushes_and_not_where_it_would_pull(models, tmp_path):
+    results = bake.run(DATA / "pull_and_push.yaml", tmp_path / "right", log=lambda *_: None)
+    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
+    with pytest.raises(SystemExit, match=r"check\(s\) failed"):
+        bake.run(DATA / "pull_and_push_wrong.yaml", tmp_path / "wrong", log=lambda *_: None)
+    report = {r["name"]: r for r in json.loads((tmp_path / "wrong" / "report.json").read_text())}
+    assert [n for n, r in report.items() if not r["ok"]] == ["balance"]
+    m, light = models
+    right = held_of(m, light, DATA / "pull_and_push.yaml", ("body_out_to_the_side",))
+    assert right["body_out_to_the_side"][0] > 0.03  # 39 mm inside the strip the face's push leaves open
+    wrong = held_of(m, light, DATA / "pull_and_push_wrong.yaml", ("body_out_upside_down", "palm_on_nothing"))
+    assert all(d < -balance.HELD for d, _ in wrong.values()), wrong  # 92.5 and 247.1 mm off
+
+
+@pickled
+def test_a_body_lying_on_a_box_is_carried_by_what_lies_on_it_and_not_by_what_lies_beyond_its_end(models, tmp_path):
+    results = bake.run(DATA / "beyond_the_end.yaml", tmp_path / "right", log=lambda *_: None)
+    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
+    with pytest.raises(SystemExit, match=r"check\(s\) failed"):
+        bake.run(DATA / "beyond_the_end_wrong.yaml", tmp_path / "wrong", log=lambda *_: None)
+    report = {r["name"]: r for r in json.loads((tmp_path / "wrong" / "report.json").read_text())}
+    assert [n for n, r in report.items() if not r["ok"]] == ["balance"]
+    assert "towards the feet" in report["balance"]["detail"]
+    m, light = models
+    on = balance.KINDS[0]
+    right = held_of(m, light, DATA / "beyond_the_end.yaml", ("on_the_back_leg_over_the_end",), kind=on)
+    wrong = held_of(m, light, DATA / "beyond_the_end_wrong.yaml", ("on_the_back_hips_over_the_end",), kind=on)
+    assert right["on_the_back_leg_over_the_end"][0] > 0.05  # 76.2 mm inside
+    assert wrong["on_the_back_hips_over_the_end"][0] < -0.1  # 179.3 mm off: the hips over nothing hold nothing
