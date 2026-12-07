@@ -1032,17 +1032,26 @@ def test_hands_that_reach_stay_where_they_came_down_on_the_floor_with_their_whol
             assert turned_by(world[hand, :3, :3], first[hand, :3, :3]) < 1e-4, f
 
 
-@pickled
-def test_the_pike_push_up_passes_every_check_of_pipeline_motion_its_palms_kept_on_their_pins(armed, tmp_path):
-    from pipeline import bake
+def _bake(path, tmp_path, monkeypatch):
+    """`pipeline motion` on a file (bake.run) and the clips it placed, by name: the test reads the frames that were
+    baked and checked instead of placing them again."""
+    from pipeline import bake, build
 
-    results = bake.run(ROOT / "rig" / "motion" / "pike.yaml", tmp_path, log=lambda *_: None)  # an example (DESIGN 27)
+    clips, sample = {}, build.sample_clips
+    monkeypatch.setattr(build, "sample_clips", lambda *args: [clips.setdefault(c["name"], c) for c in sample(*args)])
+    return bake.run(path, tmp_path, log=lambda *_: None), clips
+
+
+@pickled
+def test_the_pike_push_up_passes_every_check_of_pipeline_motion_its_palms_kept_on_their_pins(
+    armed, tmp_path, monkeypatch
+):
+    results, baked = _bake(ROOT / "rig" / "motion" / "pike.yaml", tmp_path, monkeypatch)  # an example (DESIGN 27)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
     m, _ = armed
     sk = m.skeleton
     motion = pose.Motion(sk, [ROOT / "rig" / "motion"], body=pose.Body(m), anchors=anchors.load(sk))
-    _, rotations, lift = motion.sample("pike_push_up")
-    q, root = anchors.place_clip(m, motion, "pike_push_up", rotations, lift)
+    q, root = baked["pike_push_up"]["rotations"], baked["pike_push_up"]["root_translation"]
     first = pose.world_matrices(sk, q[0], root[0])  # pinned from the first frame (DESIGN 37)
     for side in ("_r", "_l"):
         palm, ball, hand = motion.anchors["flat_palm" + side], motion.anchors["ball" + side], sk.index("hand" + side)
@@ -1092,22 +1101,22 @@ def _degrees(a, b):
     return np.degrees(2 * np.arccos(np.clip(np.abs(np.sum(a * b, axis=-1)), 0, 1)))
 
 
-def _fixture(m, path, clip):
+def _fixture(m, path, clip, baked):
     sk = m.skeleton
     motion = pose.Motion(sk, [ROOT / "rig" / "motion", path], body=pose.Body(m), anchors=anchors.load(sk))
-    _, rotations, lift = motion.sample(clip)
-    return motion, rotations, *anchors.place_clip(m, motion, clip, rotations, lift)
+    _, rotations, _ = motion.sample(clip)
+    return motion, rotations, baked[clip]["rotations"], baked[clip]["root_translation"]
 
 
 @pickled
-def test_a_clip_pinned_from_its_first_key_starts_where_its_poses_hold_puts_it_and_passes_every_check(armed, tmp_path):
-    from pipeline import bake
-
+def test_a_clip_pinned_from_its_first_key_starts_where_its_poses_hold_puts_it_and_passes_every_check(
+    armed, tmp_path, monkeypatch
+):
     path = ROOT / "tests" / "data" / "push_up_pinned.yaml"  # a fixture, not an example (DESIGN 37)
-    results = bake.run(path, tmp_path, log=lambda *_: None)
+    results, baked = _bake(path, tmp_path, monkeypatch)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
     m, _ = armed
-    motion, _, q, root = _fixture(m, path, "push_up_pinned")
+    motion, _, q, root = _fixture(m, path, "push_up_pinned", baked)
     _, holds = anchors.clip_holds(motion, "push_up_pinned")
     assert [h["time"] for h in holds] == [0.0, 0.0] and holds[0]["hold"] == anchors.pose_hold(motion, "plank")[1]
     assert {e["kind"] for e in holds[1]["hold"].values()} == {PIN}
@@ -1118,15 +1127,13 @@ def test_a_clip_pinned_from_its_first_key_starts_where_its_poses_hold_puts_it_an
 
 
 @pickled
-def test_an_arm_let_go_reaches_in_that_frame_and_lets_its_bend_go_by_the_next_key(armed, tmp_path):
-    from pipeline import bake
-
+def test_an_arm_let_go_reaches_in_that_frame_and_lets_its_bend_go_by_the_next_key(armed, tmp_path, monkeypatch):
     path = ROOT / "tests" / "data" / "pike_hand_lift.yaml"  # a fixture, not an example (DESIGN 37)
-    results = bake.run(path, tmp_path, log=lambda *_: None)
+    results, baked = _bake(path, tmp_path, monkeypatch)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
     m, _ = armed
     sk = m.skeleton
-    motion, rotations, q, root = _fixture(m, path, "pike_hand_lift")
+    motion, rotations, q, root = _fixture(m, path, "pike_hand_lift", baked)
     arm = [sk.index(j) for j in ("upper_arm_r", "forearm_r", "hand_r")]
     bent = _degrees(q[:, arm], rotations[:, arm])  # each joint off the frame's own rotation
     turn = _degrees(q[1:, arm], q[:-1, arm]) - _degrees(rotations[1:, arm], rotations[:-1, arm])
@@ -1225,16 +1232,16 @@ def test_a_hand_taken_again_by_an_arm_that_reaches_comes_down_on_its_target_and_
 
 
 @pickled
-def test_a_hop_flies_on_a_throw_under_gravity_and_lands_where_it_left_passing_every_check(armed, tmp_path):
-    from pipeline import bake, balance
+def test_a_hop_flies_on_a_throw_under_gravity_and_lands_where_it_left_passing_every_check(armed, tmp_path, monkeypatch):
+    from pipeline import balance
 
     path = ROOT / "tests" / "data" / "hop.yaml"  # a fixture, not an example (DESIGN 37)
-    results = bake.run(path, tmp_path, log=lambda *_: None)
+    results, baked = _bake(path, tmp_path, monkeypatch)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
     assert "8 in flight" in next(r["detail"] for r in results if r["name"] == "balance")
     m, _ = armed
     sk = m.skeleton
-    motion, _, q, root = _fixture(m, path, "hop")
+    motion, _, q, root = _fixture(m, path, "hop", baked)
     _, holds = anchors.clip_holds(motion, "hop")
     assert [h["time"] for h in holds] == [0.0, 0.8, 1.1] and holds[1]["hold"] == {}
     up, down = 24, 33  # the last frame on the floor and the first again, at 0.8 and 1.1 s
@@ -1282,18 +1289,15 @@ def test_a_hop_comes_down_with_its_centre_of_mass_where_it_left_whatever_pose_it
 
 @pickled
 def test_the_muscle_up_passes_every_check_of_pipeline_motion_its_hands_rolling_over_the_bar_in_the_false_grip(
-    armed, tmp_path
+    armed, tmp_path, monkeypatch
 ):
-    from pipeline import bake
-
     path = ROOT / "tests" / "data" / "muscle_up.yaml"  # a fixture, not an example (DESIGN 30)
-    results = bake.run(path, tmp_path, log=lambda *_: None)
+    results, baked = _bake(path, tmp_path, monkeypatch)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
     m, _ = armed
     sk = m.skeleton
     motion = pose.Motion(sk, [ROOT / "rig" / "motion", path], body=pose.Body(m), anchors=anchors.load(sk))
-    _, rotations, lift = motion.sample("muscle_up")
-    q, root = anchors.place_clip(m, motion, "muscle_up", rotations, lift)
+    q, root = baked["muscle_up"]["rotations"], baked["muscle_up"]["root_translation"]
     for side in ("_r", "_l"):
         grip, hand = motion.anchors["false_grip" + side], sk.index("hand" + side)
         first = pose.world_matrices(sk, q[0], root[0])
@@ -1505,12 +1509,12 @@ def test_only_the_whole_surface_alone_on_a_level_plane_lies():
 
 @pickled
 def test_a_body_held_by_its_whole_surface_rolls_to_rest_on_its_front_and_side_and_its_clip_passes_every_check(
-    armed, tmp_path
+    armed, tmp_path, monkeypatch
 ):
-    from pipeline import bake, balance
+    from pipeline import balance
 
     path = ROOT / "tests" / "data" / "lying.yaml"  # a fixture, not an example (DESIGN 34)
-    results = bake.run(path, tmp_path, log=lambda *_: None)
+    results, baked = _bake(path, tmp_path, monkeypatch)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
     m, _ = armed
     sk = m.skeleton
@@ -1525,8 +1529,7 @@ def test_a_body_held_by_its_whole_surface_rolls_to_rest_on_its_front_and_side_an
         assert len(touching) >= 3 and pose._tip(pose._hull(touching), mass.centre(world)[[0, 2]]) is None, name
         assert np.allclose(root[[0, 2]], 0.0), name  # the root stays above where it was set down
     # every frame rests from its own tilt: the clip's first frame is the pose alone, and the loop closes
-    _, rotations, lift = motion.sample("side_leg_lift")
-    q, root = anchors.place_clip(m, motion, "side_leg_lift", rotations, lift)
+    q, root = baked["side_leg_lift"]["rotations"], baked["side_leg_lift"]["root_translation"]
     alone, root_alone = anchors.place_pose(m, motion, "side_rest")
     assert np.allclose(root[0], root_alone, atol=1e-9) and np.allclose(q[0], alone, atol=1e-9)
     assert np.allclose(root[-1], root[0], atol=1e-9) and np.allclose(q[-1], q[0], atol=1e-9)
