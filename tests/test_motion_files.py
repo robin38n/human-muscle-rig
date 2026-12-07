@@ -368,6 +368,21 @@ def test_a_pose_beyond_a_limit_fails_the_range_of_motion(tmp_path):
 
 
 @pickled
+def test_an_error_beside_the_checks_fails_the_command_at_its_check_after_those_before_it(tmp_path, monkeypatch):
+    def broken(*_):
+        raise RuntimeError("the rays broke")
+
+    monkeypatch.setattr(bake, "rays_from_outside", broken)  # it runs in a thread beside the checks
+    reach = {"poses": {"reach": {"angles": {"upper_arm_r": {"flexion": 120}}}}}
+    folder, lines = mine(tmp_path / "mine", {"reach.json": reach}), []
+    with pytest.raises(RuntimeError, match="the rays broke"):
+        bake.run(folder, tmp_path / "out", log=lines.append)
+    judged = [line[6:37].strip() for line in lines if line[:4] in ("PASS", "FAIL")]
+    assert judged == ["range of motion", "deformation", "structures stay apart", "limbs out of the trunk",
+                      "anchors and props", "grip on a bar", "bands", "stance", "balance"]  # fmt: skip
+
+
+@pickled
 def test_the_stretch_of_the_new_poses_and_clips_is_judged_by_the_builds_bounds(passing):
     results, _ = passing
     stretch = next(r for r in results if r["name"] == "stretch")
