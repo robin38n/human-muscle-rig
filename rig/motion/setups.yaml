@@ -6,8 +6,8 @@
 # `anchor` of the body, `length` long at rest and stretched at most to `longest`, `radius` thick at rest; it holds
 # nothing and is drawn taut between its ends (docs/DESIGN.md §40). Everything is in metres in the world the figure stands in: x to its
 # left, y up, z to its front, the floor at y = 0. A wall is a flat box.
-# The props are not part of the figure's files. Each setup is written as dist/setups/<setup>.glb and .usdz,
-# and the metadata lists the props and names the files.
+# The props are not part of the figure's files. Each setup is written as dist/human-muscle-rig.setup.<setup>.glb and
+# .usdz, and the metadata lists the props and names the files.
 # `floor` cannot be an id: a hold names the floor that way.
 
 setups:
