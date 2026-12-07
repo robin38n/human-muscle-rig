@@ -4,13 +4,13 @@
 //   node tools/viewer-skin-check.mjs --meshopt            compressed GLB: its vertices are reordered and
 //                                                         quantised, so each reference point is matched to
 //                                                         the nearest skinned vertex instead, and the rigid shift
-//                                                         of the figure is judged apart from the deviation left
-//                                                         (tools/skin-deviation.mjs)
+//                                                         of the figure, one for all layers of a frame, is judged
+//                                                         apart from the deviation left (tools/skin-deviation.mjs)
 //   node tools/viewer-skin-check.mjs --lite [--meshopt]   the lighter model's GLBs, against reference-lite.json,
 //                                                         shown by the viewer's own switch
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { measure, passes, SHIFT_LIMIT } from "./skin-deviation.mjs";
+import { measureFrame, passes, SHIFT_LIMIT } from "./skin-deviation.mjs";
 import { openViewer, root } from "./viewer-session.mjs";
 
 const meshopt = process.argv.includes("--meshopt");
@@ -22,34 +22,41 @@ const file = meshopt ? files.glbMeshopt : files.glb;
 // ?glb= starts the viewer on the model the file belongs to, the lighter one for its files
 const { page, errors, close } = await openViewer({ query: `?glb=${file}` });
 
+// the layers of a frame are measured together: the figure has one shift, and a layer off the others is deformation
 const samples = [];
 let vertices = 0;
+const mm = (v) => (v * 1000).toFixed(4);
 try {
-  for (const s of ref.vertexSamples) {
-    // one Float64Array, exact and far quicker for Playwright to pass than an array per vertex
-    const flat = await page.evaluate(
-      async ({ clip, time, layer, indices }) => {
-        await window.hmr.setPose({ clip, time });
-        return new Float64Array(window.hmr.skinnedPositions(layer, indices).flat());
-      },
-      { ...s, indices: meshopt ? null : s.indices },
-    );
-    const got = Array.from({ length: flat.length / 3 }, (_, i) => [flat[3 * i], flat[3 * i + 1], flat[3 * i + 2]]);
-    const m = measure(s.positions, got, meshopt);
-    vertices += s.positions.length;
-    samples.push({
-      clip: s.clip,
-      time: s.time,
-      layer: s.layer,
-      vertices: s.positions.length,
-      maxDeviation: m.max,
-      shift: m.shift,
-      left: m.left,
+  for (const layers of Map.groupBy(ref.vertexSamples, (s) => `${s.clip} ${s.time}`).values()) {
+    const skinned = [];
+    for (const s of layers) {
+      // one Float64Array, exact and far quicker for Playwright to pass than an array per vertex
+      const flat = await page.evaluate(
+        async ({ clip, time, layer, indices }) => {
+          await window.hmr.setPose({ clip, time });
+          return new Float64Array(window.hmr.skinnedPositions(layer, indices).flat());
+        },
+        { ...s, indices: meshopt ? null : s.indices },
+      );
+      const got = Array.from({ length: flat.length / 3 }, (_, i) => [flat[3 * i], flat[3 * i + 1], flat[3 * i + 2]]);
+      skinned.push({ reference: s.positions, got });
+    }
+    measureFrame(skinned, meshopt).forEach((m, i) => {
+      const s = layers[i];
+      vertices += s.positions.length;
+      samples.push({
+        clip: s.clip,
+        time: s.time,
+        layer: s.layer,
+        vertices: s.positions.length,
+        maxDeviation: m.max,
+        shift: m.shift,
+        left: m.left,
+      });
+      console.log(
+        `${s.clip.padEnd(10)} t=${String(s.time).padEnd(4)} ${s.layer.padEnd(11)} max ${mm(m.max)} mm${meshopt ? `, shift ${mm(m.shift)} mm, left ${mm(m.left)} mm` : ""}`,
+      );
     });
-    const mm = (v) => (v * 1000).toFixed(4);
-    console.log(
-      `${s.clip.padEnd(10)} t=${String(s.time).padEnd(4)} ${s.layer.padEnd(11)} max ${mm(m.max)} mm${meshopt ? `, shift ${mm(m.shift)} mm, left ${mm(m.left)} mm` : ""}`,
-    );
   }
 } finally {
   await close();
@@ -58,7 +65,6 @@ try {
 const worst = (key) => Math.max(...samples.map((s) => s[key]));
 const [maxDeviation, shift, left] = ["maxDeviation", "shift", "left"].map(worst);
 const ok = passes({ max: maxDeviation, shift, left }, ref.tolerance, meshopt) && errors.length === 0;
-const mm = (v) => (v * 1000).toFixed(4);
 // a compressed file keeps the root's translation to 12 bits, which a root far from the origin outgrows
 const note =
   meshopt && shift > SHIFT_LIMIT

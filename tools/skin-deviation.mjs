@@ -2,7 +2,8 @@
 //
 // A compressed GLB (meshopt) keeps the root's translation to 12 bits per axis: for a root 1 to 2 m from the origin
 // that is up to 0.49 mm off in each axis, 0.85 mm together, a shift of the whole figure that no view shows. A frame
-// of such a file is therefore judged in two measures: the shift (the mean deviation over the frame's vertices),
+// of such a file is therefore judged in two measures: the shift (the mean deviation over the frame's vertices, of
+// all its layers together: a layer that lies off the others is deformation, not a shift),
 // which may be 1 mm, under a pixel of the closest view an app gives (0.9 m of body over 760 px: 1.2 mm), and the
 // deviation left once the shift is taken out, the skin's own error, which keeps the limit of the other files.
 // An uncompressed file has no such shift: its deviation keeps the limit as it is (DESIGN §36).
@@ -46,23 +47,33 @@ export function nearestFinder(points, cell = 0.005) {
   };
 }
 
-// The largest deviation, the shift of the whole frame (the length of the mean of the vectors from the reference
-// points to the skinned ones) and the largest deviation left once the shift is taken out. Vertex by vertex, or, where
-// the file's vertices are reordered (`nearest`), each reference point is matched to the nearest skinned vertex; the
-// shift is taken out of the reference point before it is matched again: a vertex of another structure that lies
-// nearer than its own would otherwise count the whole shift as deformation.
-export function measure(reference, got, nearest) {
-  const find = nearest && nearestFinder(got);
-  const vectors = find ? reference.map((r) => sub(find(r), r)) : got.map((p, i) => sub(p, reference[i]));
-  const mean = [0, 1, 2].map((k) => vectors.reduce((sum, v) => sum + v[k], 0) / vectors.length);
-  const left = find
-    ? reference.map((r) => {
-        const shifted = [r[0] + mean[0], r[1] + mean[1], r[2] + mean[2]];
-        return norm(sub(find(shifted), shifted));
-      })
-    : vectors.map((v) => norm(sub(v, mean)));
-  return { max: Math.max(...vectors.map(norm)), shift: norm(mean), left: Math.max(...left) };
+// The layers of one frame, each `{ reference, got }`: per layer, the largest deviation, the shift of the whole frame
+// (the length of the mean of the vectors from the reference points to the skinned ones, over all layers) and the
+// largest deviation left once that shift is taken out. Vertex by vertex, or, where the file's vertices are reordered
+// (`nearest`), each reference point is matched to the nearest skinned vertex of its layer; the shift is taken out of
+// the reference point before it is matched again: a vertex of another structure that lies nearer than its own would
+// otherwise count the whole shift as deformation.
+export function measureFrame(layers, nearest) {
+  const measured = layers.map(({ reference, got }) => {
+    const find = nearest && nearestFinder(got);
+    const vectors = find ? reference.map((r) => sub(find(r), r)) : got.map((p, i) => sub(p, reference[i]));
+    return { reference, find, vectors };
+  });
+  const all = measured.flatMap((m) => m.vectors);
+  const mean = [0, 1, 2].map((k) => all.reduce((sum, v) => sum + v[k], 0) / all.length);
+  return measured.map(({ reference, find, vectors }) => {
+    const left = find
+      ? reference.map((r) => {
+          const shifted = [r[0] + mean[0], r[1] + mean[1], r[2] + mean[2]];
+          return norm(sub(find(shifted), shifted));
+        })
+      : vectors.map((v) => norm(sub(v, mean)));
+    return { max: Math.max(...vectors.map(norm)), shift: norm(mean), left: Math.max(...left) };
+  });
 }
+
+// A frame of one layer.
+export const measure = (reference, got, nearest) => measureFrame([{ reference, got }], nearest)[0];
 
 // Whether frames measured so pass: a compressed file by its shift and what is left, the others by the largest
 // deviation, all against `tolerance` (the skin's own).

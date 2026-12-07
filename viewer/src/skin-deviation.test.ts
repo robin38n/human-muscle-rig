@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 // The measure of the skinning check (tools/skin-deviation.mjs): a compressed file's rigid shift apart from what is left.
-const { measure, passes } = await import(new URL("../../tools/skin-deviation.mjs", import.meta.url).href);
+const { measure, measureFrame, passes } = await import(new URL("../../tools/skin-deviation.mjs", import.meta.url).href);
 
 const TOLERANCE = 0.0005; // metres, the skin's own
 const mm = (v: number) => v / 1000;
@@ -64,6 +64,29 @@ describe("the skinning check of a compressed file", () => {
     expect(m.shift).toBeCloseTo(mm(0.8), 4);
     expect(m.left).toBeLessThan(mm(0.01));
     expect(passes(m, TOLERANCE, true)).toBe(true);
+  });
+
+  it("counts a layer moved against the others as deformation: two layers moved 0.6 mm apart each way fail", () => {
+    const layers = [
+      { reference, got: skinned(() => [mm(0.6), 0, 0]).reverse() },
+      { reference, got: skinned(() => [-mm(0.6), 0, 0]).reverse() },
+    ];
+    for (const m of measureFrame(layers, true)) {
+      expect(m.shift).toBeCloseTo(0, 9);
+      expect(m.left).toBeCloseTo(mm(0.6), 9);
+      expect(passes(m, TOLERANCE, true)).toBe(false);
+    }
+    // each layer alone passes, as a shift
+    for (const l of layers) expect(passes(measure(l.reference, l.got, true), TOLERANCE, true)).toBe(true);
+  });
+
+  it("takes all layers moved alike as the figure's shift: 0.8 mm passes", () => {
+    const layers = [0, 1].map(() => ({ reference, got: skinned(() => [0, 0, mm(0.8)]).reverse() }));
+    for (const m of measureFrame(layers, true)) {
+      expect(m.shift).toBeCloseTo(mm(0.8), 9);
+      expect(m.left).toBeCloseTo(0, 9);
+      expect(passes(m, TOLERANCE, true)).toBe(true);
+    }
   });
 });
 
