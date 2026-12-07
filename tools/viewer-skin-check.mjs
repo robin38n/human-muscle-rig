@@ -26,13 +26,15 @@ const samples = [];
 let vertices = 0;
 try {
   for (const s of ref.vertexSamples) {
-    const got = await page.evaluate(
+    // one Float64Array, exact and far quicker for Playwright to pass than an array per vertex
+    const flat = await page.evaluate(
       async ({ clip, time, layer, indices }) => {
         await window.hmr.setPose({ clip, time });
-        return window.hmr.skinnedPositions(layer, indices);
+        return new Float64Array(window.hmr.skinnedPositions(layer, indices).flat());
       },
       { ...s, indices: meshopt ? null : s.indices },
     );
+    const got = Array.from({ length: flat.length / 3 }, (_, i) => [flat[3 * i], flat[3 * i + 1], flat[3 * i + 2]]);
     const m = measure(s.positions, got, meshopt);
     vertices += s.positions.length;
     samples.push({
