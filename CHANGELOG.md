@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Fixed: the compressed GLBs' skinning check takes one shift for the whole figure (2026-12-07)
+- The three.js skinning check of the compressed GLBs takes one shift for the whole figure in a frame, so a layer lying off the others counts as deformation, not as a shift. The full model's worst frame reads a shift of 0.628 mm with 0.128 mm left (0.635 and 0.131 before); the limits are as they were (`docs/DESIGN.md` §36).
+
 ### Changed: `pipeline all` runs the checks outside Python beside the others (2026-12-07)
 - The viewer's shots and three.js skin checks and the RealityKit checks run beside the renders and the checks in Python, which wait for them before the first check that reads what they wrote; their lines and the contact sheets now come just before "highlights visible". The three.js skin check of a compressed GLB takes 9 s in place of 29. A run with nothing changed takes about a fifth less (`docs/DESIGN.md` §4.5); every check and value is as before.
 
