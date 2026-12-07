@@ -7,6 +7,7 @@ example's. Only what the files define is baked, checked and rendered, into a fol
 """
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -87,12 +88,13 @@ def check_stance(m, motion, poses, clips, shown=None):
 
 
 def rays_from_outside(models, frames):
-    """{variant: {frame: (rays met from behind, rays)}}: rays.measured, without its store in build/verify/."""
+    """{variant: {frame: (rays met from behind, rays)}}: rays.measured, without its store in build/verify/ and the
+    faces seen."""
     sk = next(iter(models.values())).skeleton
     arrays = {f"{v}_{k}": a for v, m in models.items() for k, a in zip("VJWF", rays.joined(m))}
     items = [(v, pose.skin_matrices(sk, pose.world_matrices(sk, q))) for v in models for q in frames.values()]
-    counts = {v: {} for v in models}
-    for (variant, _), name, (back, hit, _) in zip(items, [*frames] * len(models), rays.measure_postings(arrays, items)):
+    counts, found = {v: {} for v in models}, rays.measure_postings(arrays, items, fronts=False)
+    for (variant, _), name, (back, hit, _) in zip(items, [*frames] * len(models), found):
         counts[variant][name] = (back, hit)
     return counts
 
@@ -181,14 +183,19 @@ def run(path, out=None, blender=False, log=print):
         [(f"pose {name}", q, root, *anchors.pose_hold(motion, name)) for name, (q, root) in placed.items()],
         [(c["name"], c["rotations"], c["root_translation"], c["holds"], c["setup"], c["loop"]) for c in clips],
     )
-    counts = {}
+    # the rays and then the stretch run in their worker processes, one after the other, while this process judges the
+    # checks before them
+    background = ThreadPoolExecutor(1)
+    counts = background.submit(rays_from_outside, {"full": rigged, "lite": light}, frames)
+    stretched = background.submit(
+        lambda: verify.check_stretch(rigged, clips, motion, paths=stretch_paths(rigged), poses=placed)
+    )
+    background.shutdown(wait=False)
 
     def see_through(variant):
-        if not counts:
-            counts.update(rays_from_outside({"full": rigged, "lite": light}, frames))
         shown = {"full": rigged, "lite": light}[variant]
         place = lambda f: verify.see_through_place(shown, frames[f])  # noqa: E731
-        return verify.check_see_through(counts[variant], kinds, variant, place)
+        return verify.check_see_through(counts.result()[variant], kinds, variant, place)
 
     checks = [
         ("range of motion", lambda: check_range(motion)),
@@ -214,7 +221,7 @@ def run(path, out=None, blender=False, log=print):
         ("stance, lite", lambda: check_stance(rigged, motion, placed, clips, light)),
         ("see-through, lite", lambda: see_through("lite")),
         ("lite follows the full", lambda: verify.check_follows(rigged, light, clips, motion)),
-        ("stretch", lambda: verify.check_stretch(rigged, clips, motion, paths=stretch_paths(rigged), poses=placed)),
+        ("stretch", stretched.result),
     ]
     results, failed = [], 0
     for name, check in checks:

@@ -134,16 +134,20 @@ def first_hits(V, F, direction, step):
     return face[first], behind[first]
 
 
-def see_through(V, F, step=STEP):
+def see_through(V, F, step=STEP, fronts=True):
     """(rays whose first face is met from behind, rays that meet the figure, both over the directions an app views
-    from (VIEWED), and faces met first from the front over all directions)."""
+    from (VIEWED), and faces met first from the front over all directions). Without `fronts` only the viewed
+    directions are cast and the faces are None."""
     back = hit = 0
-    front = np.zeros(len(F), bool)
+    front = np.zeros(len(F), bool) if fronts else None
     for d, viewed in zip(DIRECTIONS, VIEWED):
+        if not (viewed or fronts):
+            continue
         face, behind = first_hits(V, F, d, step)
         if viewed:
             back, hit = back + int(behind.sum()), hit + len(behind)
-        front[face[~behind]] = True
+        if fronts:
+            front[face[~behind]] = True
     return back, hit, front
 
 
@@ -190,17 +194,17 @@ def _attach(folder):
 
 
 def _measure(item):
-    variant, matrices = item
+    variant, matrices, fronts = item
     V, J, W, F = (_shared[f"{variant}_{k}"] for k in "VJWF")
-    back, hit, front = see_through(pose.skin(V, J, W, matrices), F)
-    return back, hit, np.packbits(front)
+    back, hit, front = see_through(pose.skin(V, J, W, matrices), F, fronts=fronts)
+    return back, hit, None if front is None else np.packbits(front)
 
 
-def measure_postings(arrays, items):
+def measure_postings(arrays, items, fronts=True):
     """[(rays met from behind, rays, faces met from the front as packed bits)] of items [(variant, skin matrices)] in
     order, over the meshes `arrays` (`joined` of each variant, by `variant_V` and so on). Items that pose the body
-    alike (a hold in a clip) are measured once."""
-    posed = {(variant, M.tobytes()): (variant, M) for variant, M in items}
+    alike (a hold in a clip) are measured once. Without `fronts` the faces are None (`see_through`)."""
+    posed = {(variant, M.tobytes()): (variant, M, fronts) for variant, M in items}
     with parallel.shared(**arrays) as folder:
         found = dict(zip(posed, parallel.imap(_measure, posed.values(), _attach, (folder,))))
     return [found[variant, M.tobytes()] for variant, M in items]
