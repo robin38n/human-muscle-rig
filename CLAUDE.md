@@ -15,7 +15,7 @@ A rigged muscle figure built by script from BodyParts3D 4.0, exported as GLB, US
 ## Verify
 
 - Iterate with `uv run python -m pipeline all`: it reuses unchanged stages and skips Blender.
-- Before calling a change done: `uv run python -m pipeline all --blender`, then the tests of what changed (`uv run pytest tests/test_<module>.py`; tests read `build/` and `dist/`), `uv run ruff check . && uv run ruff format --check .`, and `pnpm check && pnpm test` when the viewer or `tools/` changed. The whole `uv run pytest` runs before a release and at the end of an unattended run.
+- Before calling a change done: `uv run python -m pipeline all --blender`, then the tests of what changed (`uv run pytest tests/test_<module>.py`; tests read `build/` and `dist/`), `uv run ruff check . && uv run ruff format --check .`, and `pnpm check && pnpm test` when the viewer or `tools/` changed. The whole suite runs before a release and at the end of an unattended run, its files side by side: `ls tests/test_*.py | xargs -P 6 -n 1 uv run pytest -q`.
 - A check limit moves only when it fails what looks right, on a measurement and renders looked at; never to pass.
 - Re-record `tests/data/record.json` only on purpose (`uv run python -m pipeline record`), in a commit that says why.
 - GPU rendering was measured and rejected.
