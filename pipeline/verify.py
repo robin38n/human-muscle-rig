@@ -92,8 +92,9 @@ from .checks.surface import (  # noqa: F401
 from .paths import BUILD
 
 
-def run(release=None, log=print, blender=True):
-    """Every check, on both models where it applies (DESIGN §13.7); `release` is build.Release."""
+def run(release=None, log=print, blender=True, rendered=None):
+    """Every check, on both models where it applies (DESIGN §13.7); `release` is build.Release; `rendered`, when
+    given, runs before the first check that reads the renders and the reports of the tools outside Python."""
     from functools import cache
 
     from . import balance, build, patches
@@ -210,6 +211,8 @@ def run(release=None, log=print, blender=True):
     ]
     results, failed = [], 0
     for name, check in checks:
+        if name == "highlights visible" and rendered:
+            rendered()
         ok, detail = check()
         results.append({"name": name, "ok": ok, "detail": detail})
         failed += ok is False

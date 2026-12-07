@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Changed: `pipeline all` runs the checks outside Python beside the others (2026-12-07)
+- The viewer's shots and three.js skin checks and the RealityKit checks run beside the renders and the checks in Python, which wait for them before the first check that reads what they wrote; their lines and the contact sheets now come just before "highlights visible". The three.js skin check of a compressed GLB takes 9 s in place of 29. A run with nothing changed takes about a quarter less (`docs/DESIGN.md` §4.5); every check and value is as before.
+
 ## 1.0.0 (2026-12-05)
 
 The first release. The entries below are what went into it, the newest first.

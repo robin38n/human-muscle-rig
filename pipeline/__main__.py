@@ -3,6 +3,7 @@
 import argparse
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 
 def main():
@@ -99,11 +100,19 @@ def _run(args):
         if not args.keep_geometry:
             geometry.run()
         release = build.run()
-        render.run(release=release, draw=args.blender)  # Blender checks only now and then, and before work is done
-        runtime.web()
-        runtime.realitykit()
-        contact.run()
-        verify.run(release, blender=args.blender)
+        # the checks outside Python read only dist/ and build/verify/: they run beside the renders and the checks in
+        # Python, which wait for them before the first check that reads what they wrote
+        lines = []
+        with ThreadPoolExecutor(1) as pool:
+            outside = pool.submit(lambda: (runtime.web(lines.append), runtime.realitykit(lines.append)))
+            render.run(release=release, draw=args.blender)  # Blender checks only now and then, and before work is done
+
+            def rendered():
+                outside.result()
+                print(*lines, sep="\n")
+                contact.run()
+
+            verify.run(release, blender=args.blender, rendered=rendered)
     elif args.stage == "motion":
         from . import bake
 
