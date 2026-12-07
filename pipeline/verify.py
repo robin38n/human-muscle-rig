@@ -210,6 +210,7 @@ def run(release=None, log=print, blender=True, rendered=None):
         ("RealityKit, lite", lambda: realitykit("realitykit-lite")),
     ]
     results, failed = [], 0
+    assert not rendered or "highlights visible" in dict(checks)  # the wait below hangs on this name
     for name, check in checks:
         if name == "highlights visible" and rendered:
             rendered()
