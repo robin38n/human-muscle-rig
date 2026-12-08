@@ -14,15 +14,15 @@ const said = (was: Partial<Seen>, now: Partial<Seen>, lang: "en" | "de" = "en") 
   news(lang, { ...base, ...was }, { ...base, ...now }).map(([, text]) => text);
 
 describe("what the status region says", () => {
-  it("names the pose or move shown, and whether a move plays", () => {
+  it("names the pose or clip shown, and whether a clip plays", () => {
     expect(said({}, { pose: "plank" })).toEqual(["Pose: Plank"]);
     expect(said({}, { pose: "library/one.json/arm_reach" })).toEqual(["Pose: Arm reach"]);
-    expect(said({}, { pose: null, clip: "squat", playing: true })).toEqual(["Move: Squat. Playing"]);
+    expect(said({}, { pose: null, clip: "squat", playing: true })).toEqual(["Clip: Squat. Playing"]);
     expect(said({ pose: null, clip: "squat", playing: true }, { pose: null, clip: "squat", playing: false })).toEqual([
       "Paused",
     ]);
     expect(said({}, { pose: "plank" }, "de")).toEqual(["Pose: Plank"]);
-    expect(said({}, { pose: null, clip: "squat", playing: false }, "de")).toEqual(["Bewegung: Kniebeuge"]);
+    expect(said({}, { pose: null, clip: "squat", playing: false }, "de")).toEqual(["Clip: Kniebeuge"]);
   });
 
   it("says nothing where nothing it follows changed", () => {

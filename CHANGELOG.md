@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Changed: the viewer says "clip" where it said "move" (2026-12-08)
+- The buttons, counts and filter of the Clips tab, the keys' help, the hints and what the status region says name a clip a clip in both languages ("New clip", "8 clips", "Neuer Clip"), as the tab has been named since 1.0.0. The tab's id stays `moves`.
+
 ### Changed: a hint in the viewer waits until the pointer rests on its control (2026-12-08)
 - The hints of the viewer's controls (`use:tip`) show once the pointer has rested on a control for half a second, not at once: a pointer that slipped onto "Open file" or "Save file" in Joints brought their hint over the list above them. A press before that brings none, and the keyboard's focus brings a hint at once, as before. The labels beside the rail are as they were.
 
