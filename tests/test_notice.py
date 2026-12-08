@@ -23,3 +23,13 @@ def test_the_sources_record_names_the_pinned_files_and_their_checksums_and_the_r
     for source in sources.SOURCES.values():
         assert source["file"] in text and source["sha256"] in text
         assert source["file"] in readme
+
+
+def test_the_credit_is_one_text_wherever_it_is_written():
+    # the files of the release take it from build.ATTRIBUTION; README and NOTICE are written by hand
+    for name in ("README.md", "NOTICE.md"):
+        quoted = re.findall(r"^> (.+)$", (ROOT / name).read_text(encoding="utf-8"), re.M)
+        assert quoted == [build.ATTRIBUTION], f"{name} words the credit differently"
+    # the publisher's own wording, whole: in the credit, and as docs/sources.md quotes the licence page
+    assert sources.ATTRIBUTION in build.ATTRIBUTION
+    assert f'"{sources.ATTRIBUTION}"' in (ROOT / "docs" / "sources.md").read_text(encoding="utf-8")
