@@ -1,6 +1,6 @@
 # Viewer design
 
-The text before it left to the code and the tests what they say: `git show 6a5ad41:viewer/DESIGN.md`.
+The text before what the code and the tests hold was taken out: `git show 6a5ad41:viewer/DESIGN.md`.
 
 ## Brief
 

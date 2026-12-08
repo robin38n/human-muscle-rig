@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Changed: `viewer/DESIGN.md` leaves to the code and the tests what they say (2026-12-08)
+- The viewer's design record no longer repeats what the code, its tests, the in-app help or the interface itself show: the layout sketch, sizes and breakpoints, key bindings, lists of items and modules, and behaviour that a test holds. It keeps what the viewer is for, the decisions, the reasons, the visual rules, the known limits and what is untried; every heading stays. The text before: `git show 6a5ad41:viewer/DESIGN.md`.
+
 ### Changed: the viewer says "clip" where it said "move" (2026-12-08)
 - The buttons, counts and filter of the Clips tab, the keys' help, the hints and what the status region says name a clip a clip in both languages ("New clip", "8 clips", "Neuer Clip"), as the tab has been named since 1.0.0. The tab's id stays `moves`.
 
