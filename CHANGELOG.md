@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Changed: the viewer's colour and type rules hold without exception (2026-12-08)
+- The title of the Joints tab's inspector is 13 px like the other headings (15 before), and the scrim behind the keyboard help and About is a custom property (`--scrim`) with the colours it had. A test holds both rules: the stylesheets' colours are the custom properties of `styles/base.css`, and type has the sizes 13, 12 and 11 px (`tests/test_viewer_look.py`). The verification shots are pixel for pixel as before.
+
 ### Changed: `docs/DESIGN.md` leaves to the code what the code says (2026-12-08)
 - The design record no longer repeats values, lists and steps that the code, its configuration, the schema or the tests state: the limits in the table of checks (§4.6 keeps each check with the sections that give its reasons), the lists of joints, anchors, stages and release files, the formats of setups and patches, the steps of the solvers. It keeps the decisions, the reasons, the known limits, what was tried and rejected and what was measured, and every section keeps its number. The text before: `git show 3fb7cb6:docs/DESIGN.md`.
 

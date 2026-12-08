@@ -77,7 +77,6 @@
 }
 .inspector h2 {
   flex: 1;
-  font-size: 15px;
 }
 .slider {
   display: grid;

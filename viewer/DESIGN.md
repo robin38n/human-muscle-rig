@@ -150,8 +150,8 @@ The third choice of the model switch splits the stage in two: the full model on 
 
 ## Visual rules
 
-- Red (`--accent`, the same colour as the highlight on the figure) means "highlighted" and nothing else; blue (`--stretched`) means "stretched"; the warm ramp (`--drives`, `--assists`, `--holds`) means "in use". What is selected in the interface is ink (dark in the light theme, light in the dark one); everything else is a neutral grey. Colours in `src/styles/` are the custom properties, but for the scrim behind a dialog (`dialogs.css`).
-- Type: IBM Plex Sans in three weights, bundled, at 13 px for text and controls, 12 px for secondary lines and 11 px for tab labels and the credit, 15 px for the title of the inspector. Latin names are italic. Numbers that change are tabular.
+- Red (`--accent`, the same colour as the highlight on the figure) means "highlighted" and nothing else; blue (`--stretched`) means "stretched"; the warm ramp (`--drives`, `--assists`, `--holds`) means "in use". What is selected in the interface is ink (dark in the light theme, light in the dark one); everything else is a neutral grey. Colours in `src/styles/` are only ever the custom properties.
+- Type: IBM Plex Sans in three weights, bundled, at 13 px for text and controls, 12 px for secondary lines and 11 px for tab labels and the credit. Latin names are italic. Numbers that change are tabular.
 - Controls: quiet grey fills without borders in the panel, the rail and what floats over the figure in the surface colour with a soft shadow. One kind of each: button, icon button, rail button, segmented choice, slider, checkbox, switch, row. The edge of an unchecked box and of an empty lamp and an off switch's track are 3:1 on the surface (`--line-control`, WCAG 1.4.11; approved 2026-11-27).
 - No transitions or animated UI. Hover, focus and pressed states change at once. The one exception, at the owner's word (2026-11-26): the ribs of a wait's bar (Layout, "A wait"), which stand still where the system asks for less motion.
 - The canvas ends at the panel, so the figure is centred in the free area.
