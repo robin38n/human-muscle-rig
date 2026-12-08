@@ -58,13 +58,14 @@
 }
 .rail .tools {
   display: grid;
+  gap: 2px; /* so that two buttons that are on or pointed at do not run together */
   margin-top: 4px;
   padding-top: 4px;
   border-top: 1px solid var(--line);
 }
 .rail-rule {
   height: 1px;
-  margin: 4px 0;
+  margin: 2px 0;
   background: var(--line);
 }
 .rail-item {
@@ -103,10 +104,6 @@
 }
 .rail-button[aria-disabled="true"]:hover {
   background: none;
-}
-/* the two that can both be on keep apart */
-.rail-item.use + .rail-item.stretch {
-  margin-top: 2px;
 }
 /* how many layers of all are shown, where some are hidden */
 .rail-button .tally {
@@ -297,7 +294,7 @@
   line-height: 1.45;
   text-wrap: pretty;
 }
-@container (max-height: 439px) {
+@container (max-height: 449px) {
   .rail .tools {
     grid-auto-flow: column;
     grid-template-rows: repeat(5, auto);
@@ -315,6 +312,8 @@
   position: absolute;
   right: 12px;
   bottom: 10px;
+  display: grid;
+  gap: 2px;
   padding: 4px;
 }
 .corner .rail-label {

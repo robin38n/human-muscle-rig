@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Fixed: the buttons of the viewer's rail stand apart alike (2026-12-08)
+- Every button of the rail keeps 2 px from the next, in one column and in two, and so do the two of the corner in full screen. Before, only "In use" and "Stretched" kept apart, so "Stretched" and "Centre of mass" ran together when both were on. The rail is 10 px taller, and goes to two columns on a stage 10 px taller than before (449 px).
+
 ### Changed: `viewer/DESIGN.md` leaves to the code and the tests what they say (2026-12-08)
 - The viewer's design record no longer repeats what the code, its tests, the in-app help or the interface itself show: the layout sketch, sizes and breakpoints, key bindings, lists of items and modules, and behaviour that a test holds. It keeps what the viewer is for, the decisions, the reasons, the visual rules, the known limits and what is untried; every heading stays. The text before: `git show 6a5ad41:viewer/DESIGN.md`.
 
