@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Changed: `docs/DESIGN.md` leaves to the code what the code says (2026-12-08)
+- The design record no longer repeats values, lists and steps that the code, its configuration, the schema or the tests state: the limits in the table of checks (§4.6 keeps each check with the sections that give its reasons), the lists of joints, anchors, stages and release files, the formats of setups and patches, the steps of the solvers. It keeps the decisions, the reasons, the known limits, what was tried and rejected and what was measured, and every section keeps its number. The text before: `git show 3fb7cb6:docs/DESIGN.md`.
+
 ### Changed: `pipeline motion` is faster with the same results (2026-12-08)
 - `pipeline motion` casts only the rays its see-through check counts, and runs them and the stretch beside the other checks. One bake of a clip of about 60 frames takes about a third less time; every verdict, detail and recorded value is as before (`docs/DESIGN.md` §4.5).
 
@@ -12,6 +15,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ### Changed: `pipeline all` runs the checks outside Python beside the others (2026-12-07)
 - The viewer's shots and three.js skin checks and the RealityKit checks run beside the renders and the checks in Python, which wait for them before the first check that reads what they wrote; their lines and the contact sheets now come just before "highlights visible". The three.js skin check of a compressed GLB takes 9 s in place of 29. A run with nothing changed takes about a fifth less (`docs/DESIGN.md` §4.5); every check and value is as before.
+
+### Fixed: the docs name what the model and the code have (2026-12-06)
+- `docs/INTEGRATION.md` is corrected where it had fallen behind: `upper_arm`, `thigh` and `radius` have two in-between joints (`_ease1`, `_ease2`), `forearm` and `shin` one; a clip as data takes about 5 kB per second of motion, 1/11 of its USDZ; `pipeline motion` writes to `build/motion/<name of the folder, or of the file without its extension>/`. The README names the first release, and `docs/DESIGN.md` and `viewer/DESIGN.md` give counts, names and ranges as they are. The model and its files are unchanged.
+- A test holds the docs' links, section numbers, paths and pipeline names, and that `VERSION`, `pyproject.toml` and this file name one version (`tests/test_docs_refs.py`).
 
 ## 1.0.0 (2026-12-05)
 

@@ -1,6 +1,6 @@
 # human-muscle-rig — design
 
-The full record, with every measurement and how each result was reached: `git show 20b21a4:docs/DESIGN.md`. The text before it left to the code what the code says: `git show 3fb7cb6:docs/DESIGN.md`.
+The full record, with every measurement and how each result was reached: `git show 20b21a4:docs/DESIGN.md`. The text before the values, steps and formats that the code holds were taken out: `git show 3fb7cb6:docs/DESIGN.md`.
 
 This file keeps the decisions (§2) and, per area (§4–42), why the design is as it is, what was measured, the known limits, and what was tried and rejected so that it is not tried again; the values, steps and formats are the code's, its configuration's and the schema's. The goal and the known gaps: §14. How to run: [README](../README.md). The contract: [INTEGRATION.md](INTEGRATION.md). The viewer: [viewer/DESIGN.md](../viewer/DESIGN.md). Changes: [CHANGELOG](../CHANGELOG.md). Licence evidence: [sources.md](sources.md). The repository is public; 1.0.0 is its first release (2026-12-05).
 
@@ -92,7 +92,7 @@ The checks (`pipeline/checks/`, a module per area, run by `verify.py`) judge eve
 | anchors and props | 10, 28, 42 |
 | grip on a bar | 30 |
 | stance | 17 |
-| balance | 20 |
+| balance | 20, 41 |
 | see-through | 13.7, 36 |
 | lighter follows full | 13.6 |
 | closed 2-manifold (lighter); cells and patches seen | 13.7 |
@@ -464,7 +464,7 @@ The owner: an app's user stops an exercise and spins the figure, "just 360 view 
 
 ## 34. Lying on the front or side (2026-11-28)
 
-- **Rest:** a figure held by `body` alone on a level plane (`pose.lying`) lies down to rest (`pose.rest`). Each roll lowers the centre of mass, so it ends: 2 to 8 rolls, about 20 ms a frame. The root keeps x and z of where the figure was set down.
+- **Rest:** a figure held by `body` alone on a level plane (`pose.lying`) lies down to rest by rolling (`pose.rest`). Each roll lowers the centre of mass, so it ends: 2 to 8 rolls, about 20 ms a frame. The root keeps x and z of where the figure was set down.
 - **From its own tilt, every frame,** never from the frame before: the turn is a function of the pose, so the same pose rests alike in every frame and a loop closes (a side-lying clip outside the repo, the top arm opening and the chest turning 9°, held by `body` alone: 0.0 mm, no jump; held by `body` and `hips_front` as before: 11.8 mm). For the horizontal place, rejected: rolling about the pivots (7.7 mm of slide of the trunk's and legs' contacts over that clip against 10.1 mm with the root kept, and it needs state across frames in the clip's placement); fitting the contacts to the frame before or to the hold's first frame (16 to 18 mm: a limb the pose slides along the floor drags the body with it).
 - **Only `body` alone:** every other hold keeps its rule, so nothing that stands, sits, kneels or hangs moves; a figure held by `body` and another place keeps the lowest point and turns to meet the other.
 - **Balance** judges lying figures on all that touches (§20's exclusion of the trunk gone). Of the examples only the crunch failed: on the floor rule its centre of mass lay 34.2 mm outside what touched at the top. `supine_rest`, and with it `crunch_top` and the clip, are held by `body`: 86.2 mm inside, the pelvis rocking back by up to 8.8° as the trunk curls; `supine_rest` 123.6 mm, `glute_bridge` 245.3 mm.
@@ -586,7 +586,7 @@ The owner (2026-12-02) asked for rings and a band, the band with caution, as it 
 
 ### Rings
 
-- **A setup says** what a ring is and where it hangs as `rig/motion/setups.yaml` describes.
+- **A setup says** what a ring is and where it hangs (`rig/motion/setups.yaml`).
 - **A hold on a ring** is held by `palm` (a fist round the tube, as on a bar), `false_grip` or `palm_heel` (§30) of one hand, one hand per ring, at the middle of its tube opposite the strap. It is a `point` target: where the tube lies when the strap is taut, `swing` (metres along x and z) from straight below `at`, as far from `at` as the strap and the ring reach when the ring leans `tilt` degrees off its strap towards the back of the hand: `2 r cos t + √(L² − 4 r² sin² t)`. A strap is straight and cannot push, and a held ring bears weight, so it lies at its strap's length; a ring nearer its top (the strap slack) or further (stretched) cannot be written. Refused: a ring swung up to its top, `|tilt| ≥ 90`, a ring held by another anchor or by two hands.
 - **Placement** is unchanged: the figure is placed on the point as on a bar's. An app that knows nothing of rings places the figure the same.
 - **The ring turns with the hand:** its tube at the grip lies along the hand's line (the knuckles for `palm`, across the wrist for the other two, §30) made square to the line from the grip to `at`, it leans by `tilt` about its tube, and the strap runs from `at` to the ring's point opposite the grip, its width along the tube (`Prop.held`). Rejected: the tube rolling free in the fist so that the ring's plane holds the strap (a support then runs the forearm through the ring's top: 13.6 mm into it at 15° of lean, 0 at 20°); the ring fixed in the hand with its strap where it falls (the strap's length then follows the hand's turn: 21 mm too long at a lean of 25°).
@@ -606,7 +606,7 @@ The owner (2026-12-02) asked for rings and a band, the band with caution, as it 
 
 Every case was decided before any code, one decision each (the note of the run, kept outside the repository); what follows is what was built.
 
-- **A setup says** what a band is as `rig/motion/setups.yaml` describes. Refused at load: `longest` not above `length`, `at` off every box, cylinder and the floor, an anchor that is a region or a pair of twins, a hold on a band. A band on a ring is refused (`at` lies on a box, a cylinder or the floor): its end would move.
+- **A setup says** what a band is (`rig/motion/setups.yaml`). Refused at load: `longest` not above `length`, `at` off every box, cylinder and the floor, an anchor that is a region or a pair of twins, a hold on a band. A band on a ring is refused (`at` lies on a box, a cylinder or the floor): its end would move.
 - **It holds nothing:** placement, balance and the holds are judged without it; a band-assisted pose is judged as the pose without the band. Its pull is not modelled: which share of the weight it takes is the app's to say.
 - **Taut only:** a band whose ends lie nearer than its length at rest would sag, a curve that depends on what it lies on; it is refused, and drawn by no runtime. Stretched past `longest` it is refused too and not drawn. Ends that meet are slack.
 - **Round:** a flat strip seen edge-on disappears and needs a twist rule; a tube band does not. Stretched it thins, radius times `√(length / its length now)`, as rubber keeps its volume.
