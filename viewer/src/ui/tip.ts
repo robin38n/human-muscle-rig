@@ -53,6 +53,8 @@ let focused: HTMLElement | null = null; // the control whose hint the keyboard b
 let pressed: HTMLElement | null = null; // pressed by the pointer: no hint until the pointer comes back onto it
 let quiet = false; // after Escape: none until the pointer moves onto a control or focus moves
 let stepped = false; // the last key moved focus
+const REST = 500; // ms the pointer rests on a control before its hint shows: passing over a control brings none
+let resting: { node: HTMLElement; timer: ReturnType<typeof setTimeout> } | null = null;
 
 const STEPS = new Set(["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
 const FOCUSABLE = "button, input, select, textarea, [tabindex], [role]";
@@ -107,6 +109,21 @@ function hide() {
   if (box?.matches(":popover-open")) box.hidePopover();
 }
 
+// The pointer's hint waits; none shows where its control has gone from under the pointer by then (a list scrolled).
+function rest(node: HTMLElement) {
+  unrest();
+  const timer = setTimeout(() => {
+    resting = null;
+    if (node.matches(":hover")) show(node, "pointer");
+  }, REST);
+  resting = { node, timer };
+}
+
+function unrest() {
+  if (resting) clearTimeout(resting.timer);
+  resting = null;
+}
+
 // the pointer's hint gone, the keyboard's comes back where its control still has focus
 function back() {
   hide();
@@ -133,8 +150,9 @@ function key(e: KeyboardEvent) {
 
 function press(e: PointerEvent) {
   stepped = false;
+  for (const node of [shown?.node, resting?.node]) if (node?.contains(e.target as Node)) pressed = node;
+  unrest();
   if (!shown) return;
-  if (shown.node.contains(e.target as Node)) pressed = shown.node;
   focused = null;
   hide();
 }
@@ -189,9 +207,10 @@ function describe(entry: Entry) {
 }
 
 /**
- * Svelte action that gives a control its hint (`Tip`), in the look of the labels beside the rail: shown at once while
- * the pointer is on the control or the keyboard brings focus to it, kept while the pointer is on the hint, gone with
- * Escape without moving focus or closing what is behind it (WCAG 1.4.13). On a label, its box or field is the control.
+ * Svelte action that gives a control its hint (`Tip`), in the look of the labels beside the rail: shown once the
+ * pointer has rested on the control (`REST`) and at once where the keyboard brings focus to it, kept while the pointer
+ * is on the hint, gone with Escape without moving focus or closing what is behind it (WCAG 1.4.13). On a label, its box
+ * or field is the control.
  */
 export const tip: Action<HTMLElement, Tip> = (node, initial) => {
   listen();
@@ -205,9 +224,12 @@ export const tip: Action<HTMLElement, Tip> = (node, initial) => {
   const enter = (e: PointerEvent) => {
     if (e.pointerType === "touch") return;
     quiet = false;
-    if (pressed !== node) show(node, "pointer");
+    if (pressed !== node) rest(node);
   };
-  const leave = () => pressed === node && (pressed = null);
+  const leave = () => {
+    if (resting?.node === node) unrest();
+    if (pressed === node) pressed = null;
+  };
   const focusIn = (e: FocusEvent) => {
     if (!stepped || !(e.target instanceof Element) || !e.target.matches(":focus-visible")) return;
     quiet = false;
@@ -239,6 +261,7 @@ export const tip: Action<HTMLElement, Tip> = (node, initial) => {
       entries.delete(node);
       if (focused === node) focused = null;
       if (pressed === node) pressed = null;
+      if (resting?.node === node) unrest();
       if (shown?.node === node) hide();
     },
   };
