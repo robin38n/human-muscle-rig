@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+### Changed: `pipeline motion` is faster with the same results (2026-12-08)
+- `pipeline motion` casts only the rays its see-through check counts, and runs them and the stretch beside the other checks. One bake of a clip of about 60 frames takes about a third less time; every verdict, detail and recorded value is as before (`docs/DESIGN.md` §4.5).
+
 ### Fixed: the compressed GLBs' skinning check takes one shift for the whole figure (2026-12-07)
 - The three.js skinning check of the compressed GLBs takes one shift for the whole figure in a frame, so a layer lying off the others counts as deformation, not as a shift. The full model's worst frame reads a shift of 0.628 mm with 0.128 mm left (0.635 and 0.131 before); the limits are as they were (`docs/DESIGN.md` §36).
 
