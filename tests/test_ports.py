@@ -31,6 +31,7 @@ def rigged():
 @built
 def test_the_file_is_small_and_summed_with_the_release():
     meta, _ = shipped()
+    # a budget for what the app downloads, not a property of the rig: raise it in a commit of its own that says why
     assert (DIST / meta["files"]["ports"]).stat().st_size < 1_000_000
     assert f"  {meta['files']['ports']}\n" in (DIST / f"{build.NAME}.SHA256SUMS").read_text()
 

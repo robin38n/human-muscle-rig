@@ -5,17 +5,17 @@ A rigged muscle figure built by script from BodyParts3D 4.0, exported as GLB, US
 ## Rules
 
 - The repository is public on GitHub as `human-muscle-rig`: push `main` only. No GitHub Pages and no release until the owner approves them.
-- Commits: subject line only, then the Co-Authored-By trailer; no description body.
+- Commits: a subject line; a short body when the reason or the numbers aren't visible in the diff; then the Co-Authored-By trailer.
 - Scope: the model, the rig, generic exports and a few example poses and clips that show and test the rig. Exercises, routines, per-exercise muscle data, Swift packages, app UI and device policy belong in the consuming app.
 - The repository names only the movements of its examples: in files and commit messages a case is described by what the body does and by its numbers.
 - A pose a user sets within the joint limits is the model's use: fix what a measurement over the range shows to fail broadly and record what stays as a known limit; single odd results of dragging in the viewer get no effort.
 - Look at renders yourself before showing them to the owner.
-- Record decisions and what was measured in [docs/DESIGN.md](docs/DESIGN.md).
+- [docs/DESIGN.md](docs/DESIGN.md) holds the current decisions with their reasons and the known limits, rewritten in place: a new decision replaces the entry it changes. What was measured goes in the commit body. CHANGELOG.md is written at release from the commit subjects since the last tag.
 
 ## Verify
 
 - Iterate with `uv run python -m pipeline all`: it reuses unchanged stages and skips Blender.
-- Before calling a change done: `uv run python -m pipeline all --blender`, then the tests of what changed (`uv run pytest tests/test_<module>.py`; tests read `build/` and `dist/`), `uv run ruff check . && uv run ruff format --check .`, and `pnpm check && pnpm test` when the viewer or `tools/` changed. The whole suite runs before a release and at the end of an unattended run, its files side by side: `ls tests/test_*.py | xargs -P 6 -n 1 uv run pytest -q`.
+- Before calling a change done, run what it can affect: `uv run python -m pipeline all --blender` when `pipeline/`, `rig/`, `catalog/` or `schema/` changed; the tests of what changed (`uv run pytest tests/test_<module>.py`; tests read `build/` and `dist/`); `uv run ruff check . && uv run ruff format --check .` when Python changed; `pnpm check && pnpm test` when the viewer or `tools/` changed. The whole suite runs before a release and at the end of an unattended run, its files side by side: `ls tests/test_*.py | xargs -P 6 -n 1 uv run pytest -q`.
 - A check limit moves only when it fails what looks right, on a measurement and renders looked at; never to pass.
 - Re-record `tests/data/record.json` only on purpose (`uv run python -m pipeline record`), in a commit that says why.
 - GPU rendering was measured and rejected.
