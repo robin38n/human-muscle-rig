@@ -26,6 +26,7 @@ from . import (
     pose,
     props,
     stretch,
+    timing,
 )
 from .paths import DIST, NAME, RIG, ROOT
 
@@ -182,13 +183,15 @@ def clear(folder):
 
 def models(log=print):
     """Both models with their patches cut in, and the clips, without writing files."""
-    rigged = model.build(log)
-    clips = sample_clips(rigged, pose.Motion.of(rigged))
+    rigged = timing.timed("model", model.build, log)
+    clips = timing.timed("sample clips", sample_clips, rigged, pose.Motion.of(rigged))
     # the copies at patch borders would join the every-third-vertex sample of the floor rule and the structures'
     # contacts with the bones, so placement and stretch paths stay on the rigged model
-    full, light = copy.deepcopy(rigged), lite.build(log)
-    entries, lattice = patches.load(), patches.Lattice.load()
-    found = {variant: patches.apply(m, variant, entries, lattice) for variant, m in (("full", full), ("lite", light))}
+    full, light = copy.deepcopy(rigged), timing.timed("lighter model", lite.build, log)
+    with timing.step("patches"):
+        entries, lattice = patches.load(), patches.Lattice.load()
+        shown = (("full", full), ("lite", light))
+        found = {variant: patches.apply(m, variant, entries, lattice) for variant, m in shown}
     for variant, listed in found.items():
         log(f"patches on the {variant} model: {len(listed)} cells, {sum(p['faces'] for p in listed)} faces")
     return Release(rigged, full, light, clips, found)
@@ -207,33 +210,38 @@ def release_notice(text):
 
 
 def run(log=print):
-    release = models(log)
+    release = timing.timed("build: models", models, log)
     m, light, clips = release.rigged, release.lite, release.clips
     motion = pose.Motion.of(m)
     meta = info()
     lighter = metadata.lite_files(NAME)
     clear(DIST)
-    glb_bytes = export_glb.write(DIST / meta["files"]["glb"], release.full, clips, meta)
-    usdz_bytes, starts = export_usd.write(str(DIST / meta["files"]["usdz"]), release.full, clips, meta)
-    compress(DIST / meta["files"]["glb"], DIST / meta["files"]["glbMeshopt"])
-    lite_glb = export_glb.write(DIST / lighter["glb"], light, clips, meta, double_sided=True)
-    lite_usdz, _ = export_usd.write(str(DIST / lighter["usdz"]), light, clips, meta, double_sided=True)
-    bare_usdz, _ = export_usd.write(
-        str(DIST / lighter["usdzNoClips"]), light, [], meta, double_sided=True, animated=False
-    )
-    compress(DIST / lighter["glb"], DIST / lighter["glbMeshopt"])
-    write_clip_files(m, clips, meta)
-    write_setup_files(motion, meta)
+    with timing.step("build: GLB and USDZ"):
+        glb_bytes = export_glb.write(DIST / meta["files"]["glb"], release.full, clips, meta)
+        usdz_bytes, starts = export_usd.write(str(DIST / meta["files"]["usdz"]), release.full, clips, meta)
+        lite_glb = export_glb.write(DIST / lighter["glb"], light, clips, meta, double_sided=True)
+        lite_usdz, _ = export_usd.write(str(DIST / lighter["usdz"]), light, clips, meta, double_sided=True)
+        bare_usdz, _ = export_usd.write(
+            str(DIST / lighter["usdzNoClips"]), light, [], meta, double_sided=True, animated=False
+        )
+    with timing.step("build: meshopt"):
+        compress(DIST / meta["files"]["glb"], DIST / meta["files"]["glbMeshopt"])
+        compress(DIST / lighter["glb"], DIST / lighter["glbMeshopt"])
+    timing.timed("build: clip files", write_clip_files, m, clips, meta)
+    timing.timed("build: setup files", write_setup_files, motion, meta)
     (DIST / meta["files"]["palette"]).write_bytes(export_glb.palette_png(model.palette_image()))
-    attached = stretch.describe(m.skeleton, stretch.attachments(m))
-    data = metadata.build(m, clips, starts, meta, motion, attached, lite=light, patches=listed_patches(release.patches))
-    for layer in data["layers"]:  # the files hold the full model with its patches cut in, which adds triangles
-        layer["triangles"] = len(release.full.layers[layer["id"]].F)
-    metadata.write(DIST / f"{NAME}.json", data)
-    pose.load(RIG / "motion", strict=True)  # the repo's own motion files are in the public format too
-    examples.write(DIST / meta["files"]["motion"], motion)
-    ports.write(DIST / meta["files"]["ports"], m, motion)
-    (DIST / meta["files"]["notice"]).write_text(release_notice((ROOT / "NOTICE.md").read_text(encoding="utf-8")))
+    with timing.step("build: metadata"):
+        attached = stretch.describe(m.skeleton, stretch.attachments(m))
+        found = listed_patches(release.patches)
+        data = metadata.build(m, clips, starts, meta, motion, attached, lite=light, patches=found)
+        for layer in data["layers"]:  # the files hold the full model with its patches cut in, which adds triangles
+            layer["triangles"] = len(release.full.layers[layer["id"]].F)
+        metadata.write(DIST / f"{NAME}.json", data)
+    with timing.step("build: motion, ports, notice"):
+        pose.load(RIG / "motion", strict=True)  # the repo's own motion files are in the public format too
+        examples.write(DIST / meta["files"]["motion"], motion)
+        ports.write(DIST / meta["files"]["ports"], m, motion)
+        (DIST / meta["files"]["notice"]).write_text(release_notice((ROOT / "NOTICE.md").read_text(encoding="utf-8")))
     write_record(DIST / meta["files"]["build"], meta, data)
     names = sorted(str(p.relative_to(DIST)) for p in DIST.rglob("*") if p.is_file() and p.name != f"{NAME}.SHA256SUMS")
     sums = [f"{hashlib.sha256((DIST / n).read_bytes()).hexdigest()}  {n}" for n in names]
@@ -244,14 +252,16 @@ def run(log=print):
     small = (DIST / lighter["glbMeshopt"]).stat().st_size
     log(f"lighter model: {light.triangles} triangles; glb {lite_glb / 1e6:.2f} MB, meshopt glb {small / 1e6:.2f} MB, "
         f"usdz {lite_usdz / 1e6:.2f} MB, without the timeline {bare_usdz / 1e6:.2f} MB")  # fmt: skip
-    out = fixtures.write(release)
-    stretch.write_fixture(out / "stretch.json", m.skeleton, stretch.listed(m.skeleton, data["structures"]), motion)
-    fixtures.write_holds(out / "holds.json", m, motion, clips)
+    out = timing.timed("build: shots and references", fixtures.write, release)
+    listed = stretch.listed(m.skeleton, data["structures"])
+    timing.timed("build: stretch.json", stretch.write_fixture, out / "stretch.json", m.skeleton, listed, motion)
+    timing.timed("build: holds.json", fixtures.write_holds, out / "holds.json", m, motion, clips)
     shown = examples.examples(motion)
-    examples.write_fixture(out / "motion.json", m, motion, clips, shown)
+    timing.timed("build: motion.json", examples.write_fixture, out / "motion.json", m, motion, clips, shown)
     from . import bake  # it imports this module
 
     # what `pipeline motion` bakes from the examples: the RealityKit check reads it with the Swift recipe's types
-    baked = bake.baked(m, motion, shown["poses"], clips, shown["setups"])
-    (out / "baked.json").write_text(examples.dumps(baked), encoding="utf-8")
+    with timing.step("build: baked.json"):
+        baked = bake.baked(m, motion, shown["poses"], clips, shown["setups"])
+        (out / "baked.json").write_text(examples.dumps(baked), encoding="utf-8")
     return release

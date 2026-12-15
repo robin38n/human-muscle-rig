@@ -63,12 +63,21 @@ def main():
 
     # one run at a time on this machine: worktrees link the same .cache, so their runs wait here too
     with parallel.one_run_at_a_time(CACHE.resolve() / "pipeline.lock", f"pid {os.getpid()}: {args.stage} in {ROOT}"):
+        from . import timing
+        from .paths import BUILD
+
         start = time.monotonic()
-        _run(args)
+        timing.timed(args.stage, _run, args)
+        total = timing.write(BUILD / "timing" / f"{args.stage}.json")
+        print(*timing.table(least=1.0), sep="\n")
+        cpu = total["cpu"] + total["children"]
+        print(f"cpu {cpu:.1f}s, peak {total['peak_mb']:.0f} MB (largest child {total['children_peak_mb']:.0f} MB)")
         print(f"{args.stage} done in {time.monotonic() - start:.1f}s")
 
 
 def _run(args):
+    from . import timing
+
     if args.stage == "fetch":
         from . import sources
 
@@ -98,21 +107,27 @@ def _run(args):
         from . import build, contact, geometry, render, runtime, verify
 
         if not args.keep_geometry:
-            geometry.run()
-        release = build.run()
+            timing.timed("geometry", geometry.run)
+        release = timing.timed("build", build.run)
         # the checks outside Python read only dist/ and build/verify/: they run beside the renders and the checks in
         # Python, which wait for them before the first check that reads what they wrote
         lines = []
         with ThreadPoolExecutor(1) as pool:
-            outside = pool.submit(lambda: (runtime.web(lines.append), runtime.realitykit(lines.append)))
-            render.run(release=release, draw=args.blender)  # Blender checks only now and then, and before work is done
+            outside = pool.submit(
+                lambda: (
+                    timing.timed("runtime: three.js", runtime.web, lines.append),
+                    timing.timed("runtime: RealityKit", runtime.realitykit, lines.append),
+                )
+            )
+            # Blender checks only now and then, and before work is done
+            timing.timed("render", render.run, release=release, draw=args.blender)
 
             def rendered():
-                outside.result()
+                timing.timed("wait for the runtime checks", outside.result)
                 print(*lines, sep="\n")
-                contact.run()
+                timing.timed("contact sheets", contact.run)
 
-            verify.run(release, blender=args.blender, rendered=rendered)
+            timing.timed("verify", verify.run, release, blender=args.blender, rendered=rendered)
     elif args.stage == "motion":
         from . import bake
 

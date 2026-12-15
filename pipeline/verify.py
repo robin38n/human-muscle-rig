@@ -97,9 +97,9 @@ def run(release=None, log=print, blender=True, rendered=None):
     given, runs before the first check that reads the renders and the reports of the tools outside Python."""
     from functools import cache
 
-    from . import balance, build, patches
+    from . import balance, build, patches, timing
 
-    release = release or build.models(lambda *_: None)
+    release = release or timing.timed("models", build.models, lambda *_: None)
     rigged, full, light, clips = release.rigged, release.full, release.lite, release.clips
     motion = pose.Motion.of(rigged)
     listed = _metadata().get("patches", ())
@@ -214,7 +214,7 @@ def run(release=None, log=print, blender=True, rendered=None):
     for name, check in checks:
         if name == "highlights visible" and rendered:
             rendered()
-        ok, detail = check()
+        ok, detail = timing.timed(f"check: {name}", check)
         results.append({"name": name, "ok": ok, "detail": detail})
         failed += ok is False
         log(f"{'PASS' if ok else 'SKIP' if ok is None else 'FAIL'}  {name:31s} {detail}")
@@ -222,7 +222,7 @@ def run(release=None, log=print, blender=True, rendered=None):
     json.dump(results, open(BUILD / "verify" / "report.json", "w"), indent=1)
     from . import record  # every value of every example, for the record (DESIGN §36)
 
-    values = record.measure(release, motion, rays_from_outside()[0], log, memo)
+    values = timing.timed("record", record.measure, release, motion, rays_from_outside()[0], log, memo)
     record.write(values)
     log(f"values of {len(values)} examples on both models in {record.VALUES.relative_to(BUILD.parent)}")
     if failed:
