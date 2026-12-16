@@ -56,14 +56,16 @@ def _examples(motion, clips):
     return frames
 
 
-def _holds(out, m, named, setups, poses, clips, shown, variant, light):
-    """Anchors and props per example, as holds.check_anchors measures them (`light` the closed surface)."""
+def _holds(out, m, named, setups, poses, clips, shown, variant, light, memo=None):
+    """Anchors and props per example, as holds.check_anchors measures them (`light` the closed surface); frames the
+    check measured are taken from `memo`."""
     sk = m.skeleton
     surface_of = holds.Surface(shown)
     closed = surface_of if shown is light else holds.Surface(light)
 
     def judge(example, q, root, setup, held, touches=()):
-        found, _ = holds.against_props(m, surface_of, q, root, setups.get(setup, {}), held, closed)
+        props_ = setups.get(setup, {})
+        found, _ = holds.once_against_props(memo, m, surface_of, shown, q, root, props_, held, light, closed)
         if touches:
             on_body, _ = holds.against_body(m, shown.layers, pose.world_matrices(sk, q, root), touches)
             found = {k: max(v, on_body.get(k, (0.0, "")), key=lambda e: e[0]) for k, v in found.items()}
@@ -203,7 +205,7 @@ def measure(release, motion, counts, log=print, memo=None):
     # on the props and the floor, read from dist/ as the checks read it
     for variant, shown in (("full", full), ("lite", light)):
         named, setups, poses, written_clips = holds.written(full, variant)
-        _holds(out, full, named, setups, poses, written_clips, shown, variant, light)
+        _holds(out, full, named, setups, poses, written_clips, shown, variant, light, memo)
         _per_example(out, full, named, setups, poses, written_clips, shown, variant)
         if variant == "full":
             _bands(out, full, named, setups, poses, written_clips, light)

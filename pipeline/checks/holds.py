@@ -172,14 +172,28 @@ def written(m, variant="full"):
     return anchors.listed(sk, meta["anchors"]), props.load(meta["setups"]), poses, clips
 
 
-def check_anchors(m, named, setups, poses, clips, shown=None, closed=None):
+def once_against_props(memo, m, body, shown, q, root, setup, held, closed, enclosing):
+    """`against_props` of a frame, once for everyone who asks with the same models (`m`, `shown` and `closed`, by
+    identity), rotations, root, props and holds: `memo`, the dict a verification shares among its checks and the
+    record of the examples (checks.body.once), keeps it. Without a memo nothing is kept."""
+    if memo is None:
+        return against_props(m, body, q, root, setup, held, enclosing)
+    import pickle
+
+    key = ("props", id(m), id(shown), id(closed), q.tobytes(), np.asarray(root).tobytes(), pickle.dumps((setup, held)))
+    if key not in memo:
+        memo[key] = against_props(m, body, q, root, setup, held, enclosing)
+    return memo[key]
+
+
+def check_anchors(m, named, setups, poses, clips, shown=None, closed=None, memo=None):
     """Held anchors stay on their targets, and the body stays out of the equipment and the floor.
 
     named: {name: Anchor}, those of `m`, the full model, which places the figure; setups: {name: {id: Prop}};
     poses: [(where, q, root, setup name, hold)], holds in the metadata's form; clips: [(name, rotations, root, holds,
     setup name, loops)] with the clip's `holds`. The surface against props and floor is that of `shown` (default
     `m`); `closed`, the lighter model, gives the body's closed surface, inside which the props' solid is sought as
-    well (`through`). `written` reads all of it from dist/.
+    well (`through`). `written` reads all of it from dist/. `memo`: see `once_against_props`.
     """
     sk = m.skeleton
     body = Surface(shown or m)
@@ -189,7 +203,8 @@ def check_anchors(m, named, setups, poses, clips, shown=None, closed=None):
 
     def judge(where, q, root, setup, held, touches=()):
         nonlocal frames, with_holds
-        found, off = against_props(m, body, q, root, setups.get(setup, {}), held, enclosing)
+        props_ = setups.get(setup, {})
+        found, off = once_against_props(memo, m, body, shown or m, q, root, props_, held, closed, enclosing)
         if touches:
             on_body, away = against_body(m, (shown or m).layers, pose.world_matrices(sk, q, root), touches)
             found = {k: max(v, on_body.get(k, (0.0, "")), key=lambda e: e[0]) for k, v in found.items()}
