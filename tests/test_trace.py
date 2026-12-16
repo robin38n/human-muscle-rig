@@ -1,0 +1,427 @@
+"""trace.py and cache.kept on a small repository of their own: the real modules, with work written here."""
+
+import json
+import shutil
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+from pipeline import trace
+
+REAL = Path(trace.__file__).parent
+LOCK = """version = 1
+requires-python = "==3.13.*"
+
+[[package]]
+name = "small"
+version = "1.0.0"
+source = { virtual = "." }
+dependencies = [{ name = "runs" }]
+
+[package.dev-dependencies]
+dev = [{ name = "tool" }]
+
+[[package]]
+name = "runs"
+version = "2.0"
+dependencies = [{ name = "below" }]
+
+[[package]]
+name = "below"
+version = "0.1"
+
+[[package]]
+name = "tool"
+version = "9.0"
+"""
+FILES = {
+    "pipeline/a.py": '''
+        """A module."""
+        from pathlib import Path
+        from . import b
+        from .paths import ROOT
+
+        LIMIT = 3
+
+
+        def f(x):
+            """What f does."""
+            return b.g(x) + LIMIT  # a comment
+
+
+        def unused(x):
+            return x * 2
+
+
+        def reads():
+            return (ROOT / "rig" / "data.yaml").read_text()
+
+
+        def lists():
+            return sorted(p.name for p in (ROOT / "rig" / "motion").iterdir())
+
+
+        def asks():
+            return (ROOT / "rig" / "optional.yaml").exists()
+
+
+        class Thing:
+            SIDES = ("left", "right")
+
+            def size(self):
+                return len(self.SIDES)
+    ''',
+    "pipeline/b.py": """
+        import functools
+
+        SEEN = []
+
+
+        def g(x):
+            return x + 1
+
+
+        @functools.cache
+        def table():
+            SEEN.append("made")
+            return {"one": 1}
+
+
+        def double(x):
+            return 2 * x
+
+
+        def setup(value):
+            SEEN.append(value)
+
+
+        def at_import():
+            return 5
+
+
+        START = at_import()
+    """,
+    "pipeline/made.py": """
+        from . import b
+        from .paths import BUILD, ROOT
+
+
+        def write():
+            BUILD.mkdir(exist_ok=True)
+            (BUILD / "made.txt").write_text(str(b.table()["one"] + helper()) + (ROOT / "rig" / "data.yaml").read_text())
+            print("made it")
+
+
+        def write_other():
+            BUILD.mkdir(exist_ok=True)
+            (BUILD / "other.txt").write_text(str(b.table()["one"]))
+
+
+        def helper():
+            return 1
+    """,
+    "rig/data.yaml": "x: 1\n",
+    "rig/motion/one.yaml": "",
+    "uv.lock": LOCK,
+}
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    """A repository with the real trace, cache, parallel and paths modules and the work above; `trace` here reads it."""
+    for name in ("__init__", "trace", "cache", "parallel", "paths"):
+        (tmp_path / "pipeline").mkdir(exist_ok=True)
+        shutil.copy(REAL / f"{name}.py", tmp_path / "pipeline" / f"{name}.py")
+    for name, text in FILES.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(textwrap.dedent(text).lstrip("\n") if name.endswith(".py") else text)
+    monkeypatch.setattr(trace, "ROOT", tmp_path)
+    monkeypatch.setattr(trace, "PACKAGE", tmp_path / "pipeline")
+    monkeypatch.setattr(trace, "_parsed", {})
+    return tmp_path
+
+
+def run(repo, work, check=True):
+    """The record of `work` (Python, run inside a recording in a process of its own in the repository)."""
+    script = "import json\nfrom pipeline import trace\nwith trace.recording() as used:\n"
+    script += textwrap.indent(textwrap.dedent(work), "    ") + "\nprint(json.dumps(used.record()))\n"
+    done = subprocess.run([sys.executable, "-c", script], cwd=repo, capture_output=True, text=True)
+    if check and done.returncode:
+        raise AssertionError(done.stderr)
+    return json.loads(done.stdout.splitlines()[-1]) if check else done
+
+
+def edit(repo, name, old, new):
+    path = repo / name
+    text = path.read_text()
+    assert old in text
+    path.write_text(text.replace(old, new))
+
+
+def test_a_record_names_the_functions_that_ran_and_the_top_level_of_their_modules(repo):
+    used = run(repo, "from pipeline import a\na.f(1)")
+    assert set(used["code"]["pipeline/a.py"]) == {"<module>", "f"}
+    # at_import ran when b was imported: it made a value the module keeps
+    assert set(used["code"]["pipeline/b.py"]) == {"<module>", "g", "at_import"}
+    assert used["code"]["pipeline/trace.py"].keys() == {"*"}  # imported before the recording opened
+    assert trace.changed(used) == []
+
+
+def test_comments_docstrings_and_formatting_change_no_record(repo):
+    used = run(repo, "from pipeline import a\na.f(1)")
+    edit(repo, "pipeline/a.py", '"""What f does."""', '"""Something else is said here."""\n    # and a comment')
+    edit(repo, "pipeline/a.py", "return b.g(x) + LIMIT  # a comment", "return (b.g( x )\n        + LIMIT)")
+    edit(repo, "pipeline/a.py", '"""A module."""', "# no docstring any more")
+    assert trace.changed(used) == []
+
+
+def test_an_edit_counts_where_the_code_ran_and_only_there(repo):
+    used = run(repo, "from pipeline import a\na.f(1)")
+    edit(repo, "pipeline/a.py", "return x * 2", "return x * 3")  # a function the work never ran
+    edit(repo, "pipeline/b.py", "return 2 * x", "return x + x")
+    assert trace.changed(used) == []
+    edit(repo, "pipeline/b.py", "return x + 1", "return 1 + x")
+    assert trace.changed(used) == ["code pipeline/b.py g"]
+    edit(repo, "pipeline/a.py", "LIMIT = 3", "LIMIT = 4")  # a constant of the module: its top level
+    assert trace.changed(used) == ["code pipeline/a.py <module>", "code pipeline/b.py g"]
+
+
+def test_what_a_def_does_when_its_module_runs_is_the_modules_top_level(repo):
+    used = run(repo, "from pipeline import a\na.f(1)")
+    edit(repo, "pipeline/a.py", "def unused(x):", "def unused(x, more=None, n=3):")  # constants: nothing is computed
+    assert trace.changed(used) == []
+    edit(repo, "pipeline/a.py", "def unused(x, more=None, n=3):", "def unused(x, more=LIMIT):")
+    assert trace.changed(used) == ["code pipeline/a.py <module>"]
+    used = run(repo, "from pipeline import a\na.f(1)")
+    edit(repo, "pipeline/a.py", "def reads():", "def renamed():")  # a name the module binds
+    assert trace.changed(used) == ["code pipeline/a.py <module>"]
+    used = run(repo, "from pipeline import a\na.f(1)")
+    edit(repo, "pipeline/a.py", '("left", "right")', '("left",)')  # a class body runs with its module
+    assert trace.changed(used) == ["code pipeline/a.py <module>"]
+    used = run(repo, "from pipeline import a\na.f(1)")
+    edit(repo, "pipeline/a.py", "return len(self.SIDES)", "return 2")  # a method nobody called
+    assert trace.changed(used) == []
+    assert trace.changed(run(repo, "from pipeline import a\na.Thing().size()")) == []
+    edit(repo, "pipeline/a.py", "return 2", "return 1 + 1")
+    assert trace.changed(run(repo, "from pipeline import a\na.f(1)")) == []
+
+
+def test_code_nested_in_a_function_belongs_to_it_and_unaccounted_code_to_the_whole_file():
+    known, classes = trace.pieces("class C:\n    def m(self):\n        return [lambda: 1]\n\ndef f():\n    pass\n")
+    assert set(known) == {"*", "<module>", "C.m", "f"} and classes == {"C"}
+    assert trace.piece_of("C.m.<locals>.<lambda>", known, classes) == "C.m"
+    assert trace.piece_of("f.<locals>.Inner.method", known, classes) == "f"
+    assert trace.piece_of("<module>", known, classes) == trace.piece_of("C", known, classes) == "<module>"
+    assert trace.piece_of("C.<lambda>", known, classes) == trace.piece_of("<genexpr>", known, classes) == "<module>"
+    assert trace.piece_of("made_elsewhere", known, classes) == "*"
+    assert trace.piece_of("C.added_later", known, classes) == "*"
+
+
+def test_files_count_by_content_folders_by_their_names_and_asked_paths_by_being_there(repo):
+    used = run(repo, "from pipeline import a\na.reads(), a.lists(), a.asks()")
+    assert set(used["files"]) == {"rig/data.yaml"} and set(used["folders"]) == {"rig/motion"}
+    assert used["paths"] == {"rig/optional.yaml": "missing"}
+    (repo / "rig" / "data.yaml").write_text("x: 1\n")
+    (repo / "rig" / "unread.yaml").write_text("y: 2\n")
+    (repo / "rig" / "motion" / ".DS_Store").write_text("")
+    assert trace.changed(used) == []
+    (repo / "rig" / "data.yaml").write_text("x: 2\n")
+    (repo / "rig" / "motion" / "two.yaml").write_text("")
+    (repo / "rig" / "optional.yaml").write_text("")
+    assert trace.changed(used) == ["file rig/data.yaml", "folder rig/motion", "path rig/optional.yaml"]
+
+
+def test_only_the_repositorys_own_files_count_and_none_it_hides(repo):
+    (repo / ".cache").mkdir()
+    (repo / ".cache" / "note").write_text("")
+    outside = repo.parent / f"{repo.name}-outside.txt"
+    outside.write_text("")
+    work = f"from pathlib import Path\nPath('.cache/note').read_text()\nPath({str(outside)!r}).read_text()"
+    used = run(repo, work + "\nPath('rig/data.yaml').read_text()")
+    assert set(used["files"]) == {"rig/data.yaml"}
+
+
+def test_the_locked_packages_the_pipeline_runs_on_count_and_not_its_tools_or_its_own_version(repo):
+    used = run(repo, "from pipeline import a")
+    edit(repo, "uv.lock", 'version = "9.0"', 'version = "9.1"')
+    edit(repo, "uv.lock", 'version = "1.0.0"', 'version = "1.1.0"')
+    assert trace.changed(used) == []
+    edit(repo, "uv.lock", 'version = "0.1"', 'version = "0.2"')  # a package a dependency needs
+    assert trace.changed(used) == ["lock"]
+
+
+def test_worker_processes_hand_back_what_they_ran_and_read(repo, monkeypatch):
+    work = """
+        import os
+        os.environ["PIPELINE_JOBS"] = "2"
+        from pipeline import parallel
+        from pipeline.b import double, setup
+        assert list(parallel.imap(double, [1, 2, 3], setup, ("x",))) == [2, 4, 6]
+        import pipeline.b
+        assert pipeline.b.SEEN == []  # the setup ran in the workers, not here
+    """
+    used = run(repo, work)
+    assert {"double", "setup", "at_import", "<module>"} <= set(used["code"]["pipeline/b.py"])
+    assert "*" in used["code"]["pipeline/parallel.py"]  # the worker imported it before it recorded
+    (repo / "pipeline" / "c.py").write_text(
+        "from .paths import ROOT\n\ndef read(_):\n    return (ROOT / 'rig' / 'data.yaml').read_text()\n"
+    )
+    more = "        from pipeline.c import read\n        list(parallel.imap(read, [1, 2]))\n"
+    used = run(repo, work.rstrip(" ") + more)
+    assert "rig/data.yaml" in used["files"] and "read" in used["code"]["pipeline/c.py"]
+
+
+def test_a_thread_that_opened_no_recording_is_recorded_with_the_work_that_is_open(repo):
+    work = """
+        from concurrent.futures import ThreadPoolExecutor
+        from pipeline import a
+        with ThreadPoolExecutor(1) as pool:
+            pool.submit(a.reads).result()
+    """
+    used = run(repo, work)
+    assert "reads" in used["code"]["pipeline/a.py"] and "rig/data.yaml" in used["files"]
+
+
+def test_what_happens_aside_is_in_no_record(repo):
+    used = run(repo, "from pipeline import a\nwith trace.aside():\n    a.reads()\n    a.f(1)\na.lists()")
+    assert set(used["code"]["pipeline/a.py"]) == {"<module>", "lists"} and used["files"] == {}
+    assert "g" not in used["code"]["pipeline/b.py"]
+
+
+def test_the_pipelines_code_read_as_text_counts_as_all_of_that_file(repo):
+    used = run(repo, "from pipeline import a\nimport inspect\ninspect.getsource(a.unused)")
+    assert "*" in used["code"]["pipeline/a.py"] and used["files"] == {}
+    edit(repo, "pipeline/a.py", "return x * 2", "return x * 2  # the same")
+    assert trace.changed(used) == []
+    edit(repo, "pipeline/a.py", "return x * 2", "return x * 4")
+    assert trace.changed(used) == ["code pipeline/a.py *"]
+
+
+def test_a_started_command_is_named(repo):
+    used = run(repo, "import subprocess, sys\nsubprocess.run([sys.executable, '-c', 'pass'])")
+    assert used["ran"] == [Path(sys.executable).name]
+
+
+def test_code_that_changes_while_the_work_runs_gives_no_record(repo):
+    work = """
+        from pipeline import a
+        from pathlib import Path
+        Path("pipeline/a.py").write_text(Path("pipeline/a.py").read_text() + "\\nLATER = 1\\n")
+    """
+    done = run(repo, work, check=False)
+    assert done.returncode and "pipeline/a.py changed while the work ran" in done.stderr
+
+
+def test_work_in_one_process_does_not_record_what_an_earlier_piece_of_work_left_in_memory(repo):
+    """Why recorded work gets a process of its own (cache.kept, and whoever bakes with the pipeline): a value that
+    earlier work made and kept in memory feeds the next without running again."""
+    work = """
+        from pipeline import b
+        with trace.recording() as first:
+            b.table()
+        with trace.recording() as second:
+            b.table()
+        print(json.dumps([sorted(r.record()["code"]["pipeline/b.py"]) for r in (first, second)]))
+    """
+    script = "import json\nfrom pipeline import trace\n" + textwrap.dedent(work)
+    done = subprocess.run([sys.executable, "-c", script], cwd=repo, capture_output=True, text=True, check=True)
+    first, second = json.loads(done.stdout)
+    assert "table" in first and "table" not in second
+
+
+def kept(repo, work="made.write", output="made.txt", outer=""):
+    """cache.kept in a process: (the lines it logged, the record of the process that asked)."""
+    script = f"""
+        from pipeline import cache
+        from pipeline.paths import BUILD
+        lines = []
+        cache.kept(BUILD / "{output.split(".")[0]}.key", "{work}", [BUILD / "{output}"], lines.append)
+        {outer}
+    """
+    script = "import json\nfrom pipeline import trace\nwith trace.recording() as used:\n" + textwrap.indent(
+        textwrap.dedent(script), "    "
+    )
+    script += "\nprint(json.dumps([lines, used.record()]))\n"
+    done = subprocess.run([sys.executable, "-c", script], cwd=repo, capture_output=True, text=True)
+    assert not done.returncode, done.stderr
+    return json.loads(done.stdout.splitlines()[-1])
+
+
+def test_kept_work_runs_again_only_when_something_it_used_has_changed(repo):
+    lines, _ = kept(repo)
+    assert lines[0].startswith("made: making it anew (no record") and "made it" in lines
+    assert (repo / "build" / "made.txt").read_text() == "2x: 1\n"
+    assert kept(repo)[0] == ["made unchanged: reusing build/made.txt"]
+    edit(repo, "pipeline/made.py", "def helper():", "def helper():  # said again")
+    edit(repo, "pipeline/made.py", 'str(b.table()["one"])', 'str(b.table()["one"] + 0)')  # write_other: never ran
+    edit(repo, "pipeline/b.py", "return 2 * x", "return x + x")
+    assert kept(repo)[0] == ["made unchanged: reusing build/made.txt"]
+    edit(repo, "pipeline/made.py", "return 1", "return 2")
+    assert kept(repo)[0][0] == "made: making it anew (code pipeline/made.py helper changed)"
+    assert (repo / "build" / "made.txt").read_text() == "3x: 1\n"
+    (repo / "rig" / "data.yaml").write_text("x: 5\n")
+    assert kept(repo)[0][0] == "made: making it anew (file rig/data.yaml changed)"
+    (repo / "build" / "made.txt").write_text("by hand")
+    assert kept(repo)[0][0] == "made: making it anew (made.txt is not the file that was made)"
+
+
+def test_kept_work_records_what_memory_would_have_hidden_from_it(repo):
+    """Two results made one after the other use the same table, which a process keeps once made: each is made in a
+    process of its own and names it."""
+    kept(repo)
+    kept(repo, "made.write_other", "other.txt")
+    for name in ("made.txt", "other.txt"):
+        record = json.loads((repo / "build" / f"{name.split('.')[0]}.key").read_text())["used"]
+        assert "table" in record["code"]["pipeline/b.py"], name
+
+
+def test_who_asks_for_kept_work_depends_on_what_it_wrote_and_not_on_how(repo):
+    _, used = kept(repo)
+    assert "build/made.txt" in used["files"] and "pipeline/made.py" not in used["code"]
+    assert "build/made.key" not in used["files"]
+    edit(repo, "pipeline/made.py", "return 1", "return 2 - 1")  # another way to the same file
+    lines, again = kept(repo)
+    assert lines[0].startswith("made: making it anew") and trace.changed(used) == []
+    assert again["files"] == used["files"]  # whether the work ran or not, the asker's record is the same
+    edit(repo, "pipeline/made.py", "return 2 - 1", "return 7")
+    kept(repo)
+    assert trace.changed(used) == ["file build/made.txt"]
+
+
+def test_a_file_that_changed_after_the_work_read_it_leaves_no_record(repo):
+    work = """
+        import subprocess
+        text = open("rig/data.yaml").read()
+        subprocess.run(["sh", "-c", "echo 'more: 1' >> rig/data.yaml"], check=True)  # someone else, meanwhile
+    """
+    done = run(repo, work, check=False)
+    assert done.returncode and "Changed: rig/data.yaml changed while the work ran" in done.stderr
+
+
+def test_a_file_the_work_read_and_then_wrote_itself_is_recorded_as_it_left_it(repo):
+    work = """
+        import os
+        from pathlib import Path
+        text = Path("rig/data.yaml").read_text()
+        Path("rig/data.yaml").write_text(text + "more: 1\\n")
+        seen = Path("rig/motion/one.yaml").read_text()
+        Path("rig/motion/next.yaml").write_text(seen)
+        os.replace("rig/motion/next.yaml", "rig/motion/one.yaml")
+    """
+    used = run(repo, work)
+    assert {"rig/data.yaml", "rig/motion/one.yaml"} <= set(used["files"]) and trace.changed(used) == []
+
+
+def test_a_process_that_ends_inside_its_recording_ends_quietly(repo):
+    script = "import logging\nfrom pipeline import trace\ntrace.recording().__enter__()\n"
+    script += "logging.getLogger('x').addHandler(logging.StreamHandler())\nfrom pipeline import a\nprint(a.f(1))\n"
+    done = subprocess.run([sys.executable, "-c", script], cwd=repo, capture_output=True, text=True)
+    assert (done.returncode, done.stderr) == (0, "")
+
+
+def test_an_import_that_looks_for_its_module_in_the_repository_is_not_a_path_asked_about(repo):
+    used = run(repo, "try:\n    import nothing_of_this_name\nexcept ImportError:\n    pass\nimport colorsys")
+    assert used["paths"] == {} and used["folders"] == {}

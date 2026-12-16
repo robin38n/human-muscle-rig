@@ -1,17 +1,86 @@
-"""Reuse a result while its inputs stay the same.
+"""Reuse a result while what it was made from stays the same.
 
-A result is stored with a key: the hash of its input files and of the source of every pipeline module the
-work imports, directly or not. Any edit to those makes the work run again; `--fresh` ignores stored results.
+What takes minutes to make (the geometry, the two models) is kept with a record of what making it used (`kept`,
+trace.py): the code that ran, piece by piece, and the files it read. It is made again when one of those is no longer
+what it was, so an edit of comments, or to a function the work never ran, leaves it standing. A smaller result is
+stored with a key (`key`, `valid`): the hash of its inputs and of the source of every pipeline module its code
+imports, directly or not (`sources`). `--fresh` ignores what is kept either way, in the processes a run starts
+too (FRESH in their environment); what is made anew then takes what it is made from as the run left it.
 """
 
 import ast
 import hashlib
+import importlib
+import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
 
+from . import trace
+from .paths import ROOT
+
 PACKAGE = Path(__file__).resolve().parent
-enabled = True
+FRESH = "PIPELINE_FRESH"
+enabled = FRESH not in os.environ
+# what the process of `kept` runs: recorded from before it imports the work
+_MAKE = """import sys
+from pipeline import trace
+with trace.recording() as used:
+    from pipeline import cache
+    cache._make(used, *sys.argv[1:])
+"""
+
+
+def _stale(stamp, outputs):
+    """Why the outputs are not what `stamp` records, or None while they stand."""
+    if not enabled:
+        return "--fresh"
+    try:
+        held = json.loads(stamp.read_text())
+        moved = trace.changed(held["used"])
+    except (OSError, ValueError, TypeError, KeyError):
+        return "no record of what made it"
+    if moved:
+        return f"{moved[0]}{f' and {len(moved) - 1} more' if len(moved) > 1 else ''} changed"
+    for output in outputs:
+        if held["made"].get(output.name) != trace.content(os.path.relpath(output, ROOT)):
+            return f"{output.name} is not the file that was made"
+    return None
+
+
+def kept(stamp, work, outputs, log=print):
+    """The files `outputs` as `work` last wrote them (a function of the pipeline without arguments, as
+    "module.function"), while everything it used then is as it was; else written anew, in a process of its own, so
+    that its record (`stamp`) holds all it used and nothing that ran before it. Whoever asks is recorded as reading
+    the files, whatever made them: a result that comes out the same leaves what was made from it standing. Returns
+    whether the work ran."""
+    with trace.aside():
+        why = _stale(stamp, outputs)
+    if why:
+        log(f"{stamp.stem}: making it anew ({why})")
+        command = [sys.executable, "-c", _MAKE, str(stamp), work, *map(str, outputs)]
+        apart = {name: value for name, value in os.environ.items() if name != FRESH}
+        with subprocess.Popen(command, cwd=ROOT, env=apart, stdout=subprocess.PIPE, text=True) as run:
+            for line in run.stdout:
+                log(line.rstrip())
+        if run.returncode:
+            raise SystemExit(f"{stamp.stem} could not be made")
+    else:
+        log(f"{stamp.stem} unchanged: reusing {', '.join(str(o.relative_to(ROOT)) for o in outputs)}")
+    trace.read(*outputs)
+    return bool(why)
+
+
+def _make(used, stamp, work, *outputs):
+    """In the process `kept` starts: the work, then the record of what it used and the hashes of what it wrote."""
+    module, function = work.rsplit(".", 1)
+    getattr(importlib.import_module(f"{__package__}.{module}"), function)()
+    written = [os.path.relpath(output, ROOT) for output in outputs]
+    made = {Path(name).name: trace.content(name) for name in written}
+    Path(stamp).write_text(json.dumps({"used": used.record(leave=written), "made": made}, indent=1) + "\n")
 
 
 def _file(name):

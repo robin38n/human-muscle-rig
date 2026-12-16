@@ -1,0 +1,452 @@
+"""What a piece of work used, so that its result is kept for as long as that stays as it was.
+
+A record names the pipeline's code that ran, the files of the repository that were read (by content), the folders
+that were listed (by the names in them), the paths that were only asked about (there or not), the commands that were
+started, the locked dependencies the pipeline runs on and the Python. Code counts by what it means: a function by its
+syntax tree, which comments, docstrings and formatting leave as it is, and a module by its own top level (its
+statements, class bodies and the names, decorators and computed defaults of its functions) as one more piece. A
+function that did not run is in no record, so an edit to it leaves the result standing.
+
+The work is recorded from its first line: `with trace.recording() as used:` before it imports what it runs, in a
+process of its own, since what an earlier piece of work left in memory would feed it unrecorded. Worker processes
+record what they run and hand it back (parallel.imap). A file that is no longer what it was when the work read it,
+and that the work did not write itself, leaves no record (Changed). What a subprocess reads is not seen: its command
+is named in the record, and the caller names its inputs. Not seen either: environment variables, the clock, and a
+file's time.
+"""
+
+import ast
+import atexit
+import hashlib
+import json
+import os
+import stat
+import sys
+import threading
+import tomllib
+from pathlib import Path
+
+PACKAGE = Path(__file__).resolve().parent
+ROOT = PACKAGE.parent
+FORMAT = 1
+WHOLE, TOP = "*", "<module>"  # a file's pieces beside its functions: all of it, and its own top level
+_EVENTS = sys.monitoring.events.PY_START | sys.monitoring.events.PY_RESUME
+_TOOL = sys.monitoring.PROFILER_ID
+_live = []  # the recordings open in this process, in any thread
+_own = threading.local()  # .stack: what this thread opened, innermost last; None for an aside
+_before = None  # the pipeline's files imported before the first recording: counted whole
+_stat = os.stat
+_parsed = {}
+
+
+def _hash(*parts):
+    digest = hashlib.sha256()
+    for part in parts:
+        digest.update(part if isinstance(part, bytes) else str(part).encode())
+        digest.update(b"\0")
+    return digest.hexdigest()[:16]
+
+
+class _Split(ast.NodeTransformer):
+    """Takes the functions out of a module's tree: each becomes a piece of its own, and leaves behind what its `def`
+    does when the module runs (its name, its decorators and the defaults and annotations that are computed)."""
+
+    def __init__(self):
+        self.path, self.functions, self.classes = [], {}, set()
+
+    def visit_FunctionDef(self, node):
+        self.functions.setdefault(".".join([*self.path, node.name]), []).append(ast.dump(node))
+        a = node.args
+        every = [*a.posonlyargs, *a.args, *a.kwonlyargs, a.vararg, a.kwarg]
+        computed = [
+            *node.decorator_list,
+            *a.defaults,
+            *a.kw_defaults,
+            node.returns,
+            *(x and x.annotation for x in every),
+        ]
+        left = [ast.Constant(node.name), *(e for e in computed if e is not None and not isinstance(e, ast.Constant))]
+        return ast.Expr(ast.Tuple(left, ast.Load()))
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_ClassDef(self, node):
+        self.path.append(node.name)
+        self.classes.add(".".join(self.path))
+        self.generic_visit(node)
+        self.path.pop()
+        return node
+
+
+def pieces(source):
+    """{piece: hash} of a module's source: every function and method by its qualified name, the module's own top level
+    (TOP), and all of it (WHOLE); and its classes' qualified names. Comments, docstrings and formatting change none."""
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            first = node.body[0] if node.body else None
+            if (
+                isinstance(first, ast.Expr)
+                and isinstance(first.value, ast.Constant)
+                and isinstance(first.value.value, str)
+            ):
+                del node.body[0]
+    whole, split = _hash(ast.dump(tree)), _Split()
+    top = _hash(ast.dump(split.visit(tree)))
+    return {WHOLE: whole, TOP: top} | {name: _hash(*dumps) for name, dumps in split.functions.items()}, split.classes
+
+
+def piece_of(qualname, known, classes):
+    """The piece that the code object of this qualified name belongs to: its function, with all that is nested in
+    it; the module's top level for the module itself, a class body and a lambda or generator written there; and
+    the whole file for code that no `def` of the file accounts for."""
+    name = qualname.split(".<locals>", 1)[0]
+    if name in known:
+        return name
+    parts = name.split(".")
+    inside = ".".join(parts[:-1])
+    if parts[-1].startswith("<"):  # <module>, or a <lambda> or <genexpr> of the module or of a class body
+        return TOP if not inside or inside in classes else WHOLE
+    return TOP if name in classes else WHOLE
+
+
+def _pieces(file):
+    """`pieces` of a file of the repository (by its path relative to it), read once while the file stays as it is."""
+    path = ROOT / file
+    at = _stat(path)
+    found = _parsed.get(file)
+    if not found or found[0] != (at.st_mtime_ns, at.st_size):
+        found = _parsed[file] = ((at.st_mtime_ns, at.st_size), pieces(path.read_text(encoding="utf-8")))
+    return found[1]
+
+
+def lock():
+    """The hash of what uv.lock pins of the packages the pipeline runs on: those its dependencies reach, without the
+    development tools and without the project's own version, which a release moves."""
+    data = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    packages = {p["name"]: p for p in data.get("package", [])}
+    roots = [p for p in packages.values() if "virtual" in p.get("source", {}) or "editable" in p.get("source", {})]
+    todo, reached = [d["name"] for p in roots for d in p.get("dependencies", [])], {}
+    while todo:
+        name = todo.pop()
+        if name not in reached and name in packages:
+            reached[name] = packages[name]
+            todo += [d["name"] for d in packages[name].get("dependencies", [])]
+            todo += [d["name"] for group in packages[name].get("optional-dependencies", {}).values() for d in group]
+    return _hash(data.get("requires-python"), json.dumps([reached[n] for n in sorted(reached)], sort_keys=True))
+
+
+def _relative(path):
+    """A path as the record names it (relative to the repository, with /), or None for one that does not count: a
+    file descriptor, a path outside the repository, a hidden folder of it (.venv, .git, .cache), node_modules and
+    Python's own caches."""
+    if isinstance(path, int) or path is None:
+        return None
+    path = os.path.abspath(os.fsdecode(path))
+    if not path.startswith(str(ROOT) + os.sep):
+        return None
+    parts = Path(path).relative_to(ROOT).parts
+    if parts[0].startswith(".") or parts[0] == "node_modules" or "__pycache__" in parts or parts[-1] == ".DS_Store":
+        return None
+    return "/".join(parts)
+
+
+def _targets():
+    """The recordings that what happens in this thread belongs to: the one it opened last (none inside an aside), or,
+    for a thread that opened none, every open one."""
+    stack = getattr(_own, "stack", None)
+    if not stack:
+        return tuple(_live)
+    return () if stack[-1] is None else (stack[-1],)
+
+
+def _sign(path):
+    """What tells a file from a later one of its name without reading it: its time and size; None for none there."""
+    try:
+        found = _stat(path)
+    except OSError:
+        return None
+    return [found.st_mtime_ns, found.st_size]
+
+
+def _stop():
+    """At the interpreter's end, before it takes this module apart: nothing calls into it after that."""
+    sys.monitoring.set_events(_TOOL, 0)
+    os.stat = _stat
+
+
+def _ran(code, _offset):
+    targets = _targets()
+    for recording in targets:
+        recording.codes.add(code)
+    # no more of this code object until a recording opens or comes back to the top, if every open one has it now
+    if targets and all(r.covered or r in targets for r in _live):
+        return sys.monitoring.DISABLE
+
+
+def _audit(event, args):
+    if not _live:
+        return
+    if event == "open":
+        path, mode, flags = args
+        reads = not set(mode) & set("wax+") if isinstance(mode, str) else not (flags or 0) & (os.O_WRONLY | os.O_RDWR)
+        name = _relative(path)
+        for recording in _targets() if name and not reads else ():
+            recording.wrote.add(name)
+        if name and reads:
+            source = name.endswith(".py") and PACKAGE.name == name.split("/")[0]
+            if source and sys._getframe(1).f_code.co_filename.startswith("<frozen importlib"):
+                return  # an import: the code that runs is recorded piece by piece
+            for recording in _targets():
+                if source:  # the pipeline's code read as text (for a key, a message): all of it, as code counts
+                    recording.named.setdefault(name, set()).add(WHOLE)
+                elif name not in recording.files:
+                    recording.files[name] = _sign(path)
+    elif event in ("os.rename", "os.remove"):
+        for name in filter(None, map(_relative, args[:2] if event == "os.rename" else args[:1])):
+            for recording in _targets():
+                recording.wrote.add(name)
+    elif event in ("os.listdir", "os.scandir"):
+        name = _relative(args[0] if args[0] is not None else ".")
+        for recording in _targets() if name else ():
+            recording.folders.add(name)
+    elif event == "subprocess.Popen":
+        command = args[1][0] if isinstance(args[1], (list, tuple)) and args[1] else args[0]
+        for recording in _targets():
+            recording.ran.add(Path(os.fsdecode(command)).name)
+
+
+def _asked(path, *args, **kwargs):
+    """os.stat, which a recording replaces: a path that is only asked about (exists, is_dir) counts as read."""
+    if _live and kwargs.get("dir_fd") is None:
+        name = _relative(path)
+        if name and name.endswith(".py") and name.split("/")[0] == PACKAGE.name:
+            name = None  # the pipeline's own code: it counts by being imported and run
+        elif name and sys._getframe(1).f_code.co_filename.startswith("<frozen importlib"):
+            name = None  # an import looking for a module where the work runs
+        for recording in _targets() if name else ():
+            recording.paths.add(name)
+    return _stat(path, *args, **kwargs)
+
+
+def _sources():
+    return {
+        "/".join(p.relative_to(ROOT).parts): (s.st_mtime_ns, s.st_size)
+        for p in PACKAGE.rglob("*.py")
+        for s in [_stat(p)]
+    }
+
+
+class Changed(RuntimeError):
+    """The pipeline's code changed while the work ran: what it used cannot be said."""
+
+
+class recording:
+    """`with recording() as used:` records the block; `used.record()` is what it used. A recording opened inside
+    another takes what its thread does for itself (the outer one is told what it needs with `read`). `callers`:
+    how many functions up the stack count as run by the work (those that decide what it does); None for all."""
+
+    def __init__(self, callers=None):
+        self.callers = callers
+        self.codes, self.named = set(), {}
+        self.files, self.folders, self.paths, self.ran, self.wrote = {}, set(), set(), set(), set()
+        self.covered = False  # a recording opened above it in its thread takes what happens there
+        self.told = False  # whether `names` has given the files imported before any recording
+
+    def __enter__(self):
+        global _before
+        if _before is None:
+            if sys.monitoring.get_tool(_TOOL) not in (None, __name__):
+                raise RuntimeError(f"sys.monitoring tool {_TOOL} is taken by {sys.monitoring.get_tool(_TOOL)}")
+            sys.monitoring.use_tool_id(_TOOL, __name__)
+            for event in (sys.monitoring.events.PY_START, sys.monitoring.events.PY_RESUME):
+                sys.monitoring.register_callback(_TOOL, event, _ran)
+            sys.addaudithook(_audit)
+            os.stat = _asked
+            atexit.register(_stop)
+            files = {
+                getattr(m, "__file__", None) for name, m in list(sys.modules.items()) if name.startswith("pipeline")
+            }
+            _before = sorted(name for name in map(_relative, files - {None}) if name)
+        with aside():
+            self.sources = _sources()
+        frame, left = sys._getframe(1), self.callers
+        while frame is not None and left != 0:
+            self.codes.add(frame.f_code)
+            frame, left = frame.f_back, None if left is None else left - 1
+        stack = _own.__dict__.setdefault("stack", [])
+        if stack and stack[-1] is not None:
+            stack[-1].covered = True
+        stack.append(self)
+        _live.append(self)
+        sys.monitoring.set_events(_TOOL, _EVENTS)
+        sys.monitoring.restart_events()
+        return self
+
+    def __exit__(self, *_):
+        stack = _own.stack
+        stack.pop()
+        _live.remove(self)
+        if stack and stack[-1] is not None:
+            stack[-1].covered = False
+        if _live:
+            sys.monitoring.restart_events()
+        else:
+            sys.monitoring.set_events(_TOOL, 0)
+
+    def names(self):
+        """What was used so far, by name, and forgotten here: what a worker process hands back for `add`."""
+        codes, named, code = self.codes, self.named, {}
+        self.codes, self.named = set(), {}  # first: what runs meanwhile, here or in another thread, is for the next
+        for c in codes:
+            file = _relative(c.co_filename)
+            if file and file.endswith(".py") and c.co_filename != __file__:  # this file counts whole (_before)
+                code.setdefault(file, set()).add(c.co_qualname)
+        for file, names in named.items():
+            code.setdefault(file, set()).update(names)
+        for file in () if self.told else _before:
+            code.setdefault(file, set()).add(WHOLE)
+        self.told = True
+        out = {"code": {f: sorted(n) for f, n in code.items()}, "sources": {f: self.sources.get(f) for f in code}}
+        out["files"], self.files = self.files, {}
+        for k in ("folders", "paths", "ran", "wrote"):
+            out[k] = sorted(getattr(self, k))
+            setattr(self, k, set())
+        return out
+
+    def add(self, names):
+        """Take in what a worker process used (its `names`)."""
+        for file, found in names["code"].items():
+            self.named.setdefault(file, set()).update(found)
+            if tuple(names["sources"].get(file) or ()) != tuple(self.sources.get(file) or ()):
+                raise Changed(f"{file} changed while the work ran")
+        for file, signed in names["files"].items():
+            if self.files.setdefault(file, signed) != signed and file not in self.wrote | set(names["wrote"]):
+                raise Changed(f"{file} changed while the work ran")
+        for kind in ("folders", "paths", "ran", "wrote"):
+            getattr(self, kind).update(names[kind])
+
+    def record(self, leave=()):
+        """What the work used, as `changed` reads it. `leave`: paths the work reads that are no input of it (what it
+        writes anew on every run). Raises Changed if a file of the code that ran is no longer what it was when the
+        recording opened, or a file that was read, and not written by the work itself, what it was then."""
+        with aside():
+            names = self.names()
+            self.add(names)  # kept: a recording may be read more than once
+            self.told = False
+            now, code = _sources(), {}
+            for file, found in names["code"].items():
+                if now.get(file) != self.sources.get(file):
+                    raise Changed(f"{file} changed while the work ran")
+                known, classes = _pieces(file)
+                code[file] = {
+                    p: known[p] for p in sorted({n if n == WHOLE else piece_of(n, known, classes) for n in found})
+                }
+            files = set(names["files"]) - set(leave)
+            for file in sorted(files - set(names["wrote"])):
+                if _sign(ROOT / file) != names["files"][file]:
+                    raise Changed(f"{file} changed while the work ran")
+            return {
+                "format": FORMAT,
+                "python": sys.version,
+                "lock": lock(),
+                "code": dict(sorted(code.items())),
+                "files": {f: content(f) for f in sorted(files)},
+                "folders": {f: listing(f) for f in sorted(set(names["folders"]) - set(leave))},
+                "paths": {f: kind(f) for f in sorted(set(names["paths"]) - files - set(leave))},
+                "ran": names["ran"],
+            }
+
+
+class aside:
+    """`with aside():` what this thread does in the block is in no recording: the work of deciding whether a kept
+    result still stands, which reads the code and the files only to compare them."""
+
+    def __enter__(self):
+        _own.__dict__.setdefault("stack", []).append(None)
+
+    def __exit__(self, *_):
+        _own.stack.pop()
+
+
+def open_here():
+    """The recordings that take what this thread does, for `add` with what its worker processes hand back."""
+    return _targets()
+
+
+def handed():
+    """In a worker process, which records for as long as it lives: what it used since it was last asked, for the
+    `add` of the recording that waits for its results; None for nothing new."""
+    names = _live[0].names()
+    return names if any(names[k] for k in ("code", "files", "folders", "paths", "ran", "wrote")) else None
+
+
+def read(*paths):
+    """Count these files as read by the work being recorded in this thread: the result of other work that it takes
+    over in memory, by the file that holds it."""
+    for recording in _targets():
+        for path in paths:
+            if (name := _relative(path)) and name not in recording.files:
+                recording.files[name] = _sign(path)
+
+
+def content(file):
+    path = ROOT / file
+    try:
+        return _hash(path.read_bytes())
+    except FileNotFoundError:
+        return "missing"
+    except IsADirectoryError:
+        return "folder"
+
+
+def listing(folder):
+    try:
+        names = sorted(n for n in os.listdir(ROOT / folder) if not n.startswith(".") and n != "__pycache__")
+    except (FileNotFoundError, NotADirectoryError):
+        return "missing"
+    return _hash(*names)
+
+
+def kind(file):
+    try:
+        found = _stat(ROOT / file)
+    except (FileNotFoundError, NotADirectoryError):
+        return "missing"
+    return "folder" if stat.S_ISDIR(found.st_mode) else f"file of {found.st_size}"
+
+
+def state(files=(), folders=(), paths=(), code=()):
+    """The repository as records are compared with it: every piece of every file of the pipeline (and of the files
+    `code` names beside them), these files, folders and paths, the dependencies and the Python; and `whole`, one hash
+    of all the pipeline's code, which stays through an edit of comments, docstrings and formatting."""
+    with aside():
+        code = {file: _pieces(file)[0] for file in sorted({*_sources(), *code}) if (ROOT / file).is_file()}
+        return {
+            "format": FORMAT,
+            "python": sys.version,
+            "lock": lock(),
+            "code": code,
+            "whole": _hash(json.dumps({file: found[WHOLE] for file, found in code.items()})),
+            "files": {f: content(f) for f in files},
+            "folders": {f: listing(f) for f in folders},
+            "paths": {f: kind(f) for f in paths},
+        }
+
+
+def changed(record, now=None):
+    """What a record names that is no longer as it was, as a list of words ("code pipeline/pose.py slerp",
+    "file rig/joints.yaml"); empty while the result made with it stands. `now`: a `state` that covers the record
+    (else the repository is read)."""
+    if now is None:
+        if record.get("format") != FORMAT:
+            return ["format"]
+        now = state(record["files"], record["folders"], record["paths"], record["code"])
+    if record.get("format") != now["format"]:
+        return ["format"]
+    out = [name for name in ("python", "lock") if record[name] != now[name]]
+    for file, found in record["code"].items():
+        out += [f"code {file} {piece}" for piece, was in found.items() if now["code"].get(file, {}).get(piece) != was]
+    for section, word in (("files", "file"), ("folders", "folder"), ("paths", "path")):
+        out += [f"{word} {name}" for name, was in record[section].items() if now[section].get(name) != was]
+    return out
