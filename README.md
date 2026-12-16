@@ -64,7 +64,7 @@ uv run pytest
 <details>
 <summary>More commands</summary>
 
-- Unchanged stages are reused; `--fresh` redoes everything. With nothing changed that it reads, `all` takes its build, renders and checks as the last run left them (`build/stages/`) and prints that run's results.
+- Unchanged stages are reused; `--fresh` redoes everything. A stage runs again when code it ran or a file it read changed: an edit of comments or formatting, or to a function the stage never ran, leaves it (`build/stages/`, DESIGN 4.5). With nothing changed, `all` takes its build, renders and checks as the last run left them and prints that run's results.
 - Blender's reference renders and its import check run only with `--blender`.
 - Single stages: `geometry`, `build`, `render`, `verify`. `preview --only <ids>` renders chosen structures on the bones.
 - `--jobs N` sets the number of workers. A second run waits for the first.

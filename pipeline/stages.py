@@ -1,26 +1,40 @@
-"""Stages of `pipeline all` taken as they are while nothing they read has changed.
+"""Stages of `pipeline all` taken as they are while nothing they used has changed.
 
-A stage's key is the hash of every file it reads (the pipeline's code, rig/, catalog/, schema/, the locks of the
-Python and Node dependencies, the stamps of the stored models, and what the stages before it wrote); its stamp in
-build/stages/ holds the key and the hashes of the files it wrote. While both match the files as they are, the stage
-is not run again. `--fresh` runs every stage.
+A stage's stamp in build/stages/ holds the record of what it used (trace.py: the pipeline's code that ran, piece by
+piece without comments and formatting, and the files it read, by content, among them what the stages before it
+wrote) and the hashes of the files it wrote. While the record and the files are as they were, the stage is not run
+again: after an edit of comments none is, after an edit to code only one stage ran that stage is, and the stages
+after it only where it wrote something else than before. `--fresh` runs every stage.
+
+The build runs in a process of its own, so that its record holds what it used and nothing that ran before it; it
+leaves the models and clips it worked out in build/release.pkl for the stages after it. The renders and the checks
+run in the process of the command, in one recording: each one's record holds all that ran there up to its end. The
+checks outside Python read no pipeline code: their stage is kept by the hash of the files they read.
 """
 
 import hashlib
 import json
 import os
+import pickle
 import platform
 import subprocess
+import sys
 from pathlib import Path
 
-from . import cache
+from . import cache, trace
 from .paths import BUILD, DIST, NAME, ROOT
 
 STAMPS = BUILD / "stages"
+RELEASE = BUILD / "release.pkl"  # build.Release as the build stage worked it out
+# what the process of a stage runs: recorded from before it imports the work
+_MAKE = """import sys
+from pipeline import trace
+with trace.recording() as used:
+    from pipeline import stages
+    stages._make(used, sys.argv[1])
+"""
 # what every build writes anew: when it was built and from which commit, and the sums that list that file
 REWRITTEN = (DIST / f"{NAME}.build.json", DIST / f"{NAME}.SHA256SUMS")
-CODE = ("pipeline", "rig", "catalog", "schema", "NOTICE.md", "VERSION", "uv.lock", "pnpm-lock.yaml", "package.json")
-MODELS = ("build/geometry.key", "build/model.key", "build/lite.key")
 FIXTURES = ("shots", "reference", "reference-lite", "stretch", "holds", "motion", "baked")  # build/verify/*.json
 VIEWER = ("viewer/src", "viewer/index.html", "viewer/vite.config.ts", "viewer/package.json", "viewer/tsconfig.json")
 
@@ -76,40 +90,92 @@ def _tool_versions():
 
 
 class Stage:
-    """A stage's key from `inputs` (paths and values for cache.key) and the files it writes (`outputs`, a function)."""
+    """A stage and the files it writes (`outputs`, a function), kept by the record of what it used and by `given`
+    (plain values that count beside it); or, with `inputs` (paths and values for cache.key), by their hash."""
 
-    def __init__(self, name, inputs, outputs):
-        self.name, self.outputs = name, outputs
-        self.key = cache.key(*[(_name(i), i) if isinstance(i, Path) else i for i in inputs])
+    def __init__(self, name, outputs, given=(), inputs=None):
+        self.name, self.outputs, self.given = name, outputs, list(given)
         self.stamp = STAMPS / f"{name}.json"
+        with trace.aside():
+            named = None if inputs is None else [(_name(i), i) if isinstance(i, Path) else i for i in inputs]
+            self.key = None if inputs is None else cache.key(*named)
+
+    def stale(self):
+        """Why the stage must run, or None while what it wrote stands."""
+        with trace.aside():
+            if not cache.enabled:
+                return "--fresh"
+            try:
+                stamp = json.loads(self.stamp.read_text())
+            except (OSError, ValueError):
+                return "never kept"
+            if self.key is not None:
+                if stamp.get("key") != self.key:
+                    return "a file it reads changed"
+            elif "used" not in stamp or stamp.get("given") != self.given:
+                return "kept another way"
+            elif moved := trace.changed(stamp["used"]):
+                return f"{moved[0]}{f' and {len(moved) - 1} more' if len(moved) > 1 else ''} changed"
+            if stamp["outputs"] != hashes(self.outputs()):
+                return "its files are not those it wrote"
+            return None
 
     def stored(self):
-        """What `done` kept with the stamp, while key and outputs are unchanged; else None."""
-        if not cache.enabled or not self.stamp.exists():
+        """What `done` kept with the stamp, while the stage stands; else None."""
+        if self.stale():
             return None
-        stamp = json.loads(self.stamp.read_text())
-        if stamp["key"] != self.key:
-            return None
-        written = self.outputs()
-        if stamp["outputs"] != hashes(written):
-            return None
-        return stamp.get("kept", {})
+        with trace.aside():
+            return json.loads(self.stamp.read_text()).get("kept", {})
 
-    def done(self, **kept):
-        STAMPS.mkdir(parents=True, exist_ok=True)
-        stamp = {"key": self.key, "outputs": hashes(self.outputs()), "kept": kept}
-        self.stamp.write_text(json.dumps(stamp, indent=1) + "\n")
+    def done(self, used=None, **kept):
+        """Keep the stage as it just ran: `used`, the recording it ran in (none for a stage kept by its key)."""
+        with trace.aside():
+            STAMPS.mkdir(parents=True, exist_ok=True)
+            stamp = {"key": self.key} if used is None else {"given": self.given}
+            if used is not None:
+                try:
+                    stamp["used"] = used.record(leave=[_name(p) for p in REWRITTEN])
+                except trace.Changed as why:
+                    print(f"{self.name} is not kept: {why}")
+                    return self.forget()
+            stamp |= {"outputs": hashes(self.outputs()), "kept": kept}
+            self.stamp.write_text(json.dumps(stamp, indent=1) + "\n")
+
+    def make(self):
+        """Run the stage in a process of its own, which keeps it (`_make`)."""
+        self.forget()
+        if subprocess.run([sys.executable, "-c", _MAKE, self.name], cwd=ROOT).returncode:
+            raise SystemExit(f"{self.name} failed")
 
     def forget(self):
         self.stamp.unlink(missing_ok=True)
 
 
+def _make(used, name):
+    """In the process `Stage.make` starts: the build, its models left for the stages after it, and its stamp."""
+    from . import build as building
+    from . import timing
+
+    release = timing.timed(name, building.run)
+    with timing.step("build: the models for the stages after it"), open(RELEASE, "wb") as file:
+        pickle.dump(release, file, protocol=pickle.HIGHEST_PROTOCOL)
+    build().done(used)
+    timing.write(BUILD / "timing" / f"{name}.json")
+    print(*timing.table(least=1.0), sep="\n")
+
+
+def release():
+    """The models and clips of the build stage as it last ran (build.Release)."""
+    with open(RELEASE, "rb") as file:
+        return pickle.load(file)
+
+
 def build():
-    return Stage("build", files(*CODE, *MODELS), built)
+    return Stage("build", lambda: [*built(), RELEASE])
 
 
 def render(draw):
-    return Stage("render", [*files(*CODE, *MODELS), *built(), draw], drawn)
+    return Stage("render", drawn, [draw])
 
 
 def library():
@@ -120,10 +186,11 @@ def library():
 
 
 def runtime():
-    folders = library()
-    tools = files("tools", "pipeline/runtime.py", *VIEWER, *folders)  # runtime.py: which tools run, and how
-    return Stage("runtime", [*built(), *tools, folders, *_tool_versions()], outside)
+    with trace.aside():
+        folders = library()
+        tools = files("tools", "pipeline/runtime.py", *VIEWER, *folders)  # runtime.py: which tools run, and how
+        return Stage("runtime", outside, inputs=[*built(), *tools, folders, *_tool_versions()])
 
 
 def verify(blender):
-    return Stage("verify", [*files(*CODE, *MODELS), *built(), *drawn(), *outside(), blender], checked)
+    return Stage("verify", checked, [blender])

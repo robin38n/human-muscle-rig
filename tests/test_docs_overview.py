@@ -34,18 +34,14 @@ def parse(block):
 
 
 def all_stages():
-    """The modules `python -m pipeline all` runs: the imports in the branch of stage "all" of __main__.py."""
+    """The modules `python -m pipeline all` runs: the imports of `_all` in __main__.py, without those that keep the
+    stages' results (stages, timing, trace)."""
     tree = ast.parse((ROOT / "pipeline" / "__main__.py").read_text(encoding="utf-8"))
     for node in ast.walk(tree):
-        if isinstance(node, ast.If) and "'all'" in ast.unparse(node.test).replace('"', "'"):
-            return {
-                a.name
-                for stmt in node.body
-                for sub in ast.walk(stmt)
-                if isinstance(sub, ast.ImportFrom)
-                for a in sub.names
-            }
-    pytest.fail("no branch for the stage all in pipeline/__main__.py")
+        if isinstance(node, ast.FunctionDef) and node.name == "_all":
+            found = {a.name for sub in ast.walk(node) if isinstance(sub, ast.ImportFrom) for a in sub.names}
+            return found - {"stages", "timing", "trace"}
+    pytest.fail("no function _all in pipeline/__main__.py")
 
 
 def test_there_are_two_diagrams():

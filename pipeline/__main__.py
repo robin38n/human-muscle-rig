@@ -37,6 +37,7 @@ def main():
         from . import cache
 
         cache.enabled = False
+        os.environ[cache.FRESH] = "1"  # for the processes this run starts
     if args.stage == "space":  # reads the built models and writes only build/space/: it takes no turn in the lock
         from . import space
 
@@ -76,8 +77,6 @@ def main():
 
 
 def _run(args):
-    from . import stages, timing
-
     if args.stage == "fetch":
         from . import sources
 
@@ -104,69 +103,84 @@ def _run(args):
 
         verify.run(blender=args.blender)
     elif args.stage == "all":
-        from . import build, contact, geometry, render, runtime, verify
+        from . import trace
 
-        if not args.keep_geometry:
-            timing.timed("geometry", geometry.run)
-        release = None
-
-        def models():  # once, and only for a stage that runs
-            nonlocal release
-            release = release or timing.timed("models", build.models)
-            return release
-
-        made = stages.build()
-        if made.stored() is None:
-            release = timing.timed("build", build.run)
-            made.done()
-        else:
-            build.write_record_and_sums()
-            print("build unchanged: reusing dist/ and build/verify/; build.json and the sums written anew")
-        shown, ran = stages.render(args.blender), stages.runtime()
-        drawn, kept = shown.stored() is not None, ran.stored()
-        if drawn and kept is not None and (again := stages.verify(args.blender).stored()) is not None:
-            print(*kept["lines"], *again["lines"], sep="\n")  # nothing any check reads has changed
-            print("renders and checks unchanged: their results above are those of build/verify/report.json")
-            return
-        # the checks outside Python read only dist/ and build/verify/: they run beside the checks in Python, which wait
-        # for them before the first check that reads what they wrote
-        lines = []
-        with ThreadPoolExecutor(1) as pool:
-            if kept is None:
-                outside = pool.submit(
-                    lambda: (
-                        timing.timed("runtime: three.js", runtime.web, lines.append),
-                        timing.timed("runtime: RealityKit", runtime.realitykit, lines.append),
-                    )
-                )
-            else:
-                lines += [*kept["lines"], "checks outside Python unchanged: reusing their shots and reports"]
-                outside = pool.submit(lambda: None)
-            if drawn:
-                print("renders unchanged: reusing build/renders/blender/")
-            else:  # Blender checks only now and then, and before work is done
-                timing.timed("render", render.run, release=models(), draw=args.blender)
-                shown.done()
-
-            def rendered():
-                results = timing.timed("wait for the runtime checks", outside.result)
-                print(*lines, sep="\n")
-                if kept is None and results and all(ok is not False for ok in results):
-                    ran.done(lines=lines)
-                timing.timed("contact sheets", contact.run)
-
-            logged = []
-
-            def log(line):
-                logged.append(line)
-                print(line)
-
-            timing.timed("verify", verify.run, models(), log, blender=args.blender, rendered=rendered)
-            stages.verify(args.blender).done(lines=logged)  # only a run whose checks all passed is kept
+        with trace.recording() as used:  # before the stages' code is imported: what the renders and checks use
+            _all(args, used)
     elif args.stage == "motion":
         from . import bake
 
         bake.run(args.path, args.out, blender=args.blender)
+
+
+def _all(args, used):
+    """Geometry, build, renders and checks, each taken as the last run left it while what it used is unchanged
+    (stages.py)."""
+    from . import build, contact, geometry, render, runtime, stages, timing, trace, verify
+
+    if not args.keep_geometry:
+        timing.timed("geometry", geometry.run)
+    made = stages.build()
+    if why := made.stale():
+        print(f"build: running it ({why})")
+        timing.timed("build", made.make)
+    else:
+        with trace.aside():
+            build.write_record_and_sums()
+        print("build unchanged: reusing dist/ and build/verify/; build.json and the sums written anew")
+    release = None
+
+    def models():  # once, and only for a stage that runs: as the build left them
+        nonlocal release
+        release = release or timing.timed("models", stages.release)
+        return release
+
+    shown, ran, checked = stages.render(args.blender), stages.runtime(), stages.verify(args.blender)
+    redraw, kept, recheck = shown.stale(), ran.stored(), checked.stale()
+    if not redraw and kept is not None and not recheck:
+        print(*kept["lines"], *checked.stored()["lines"], sep="\n")  # nothing any check used has changed
+        print("renders and checks unchanged: their results above are those of build/verify/report.json")
+        return
+    # the checks outside Python read only dist/ and build/verify/: they run beside the checks in Python, which wait
+    # for them before the first check that reads what they wrote
+    lines = []
+
+    def outside_python():  # no part of what the renders and checks used: they read what it writes
+        with trace.aside():
+            return (
+                timing.timed("runtime: three.js", runtime.web, lines.append),
+                timing.timed("runtime: RealityKit", runtime.realitykit, lines.append),
+            )
+
+    with ThreadPoolExecutor(1) as pool:
+        if kept is None:
+            outside = pool.submit(outside_python)
+        else:
+            lines += [*kept["lines"], "checks outside Python unchanged: reusing their shots and reports"]
+            outside = pool.submit(lambda: None)
+        if not redraw:
+            print("renders unchanged: reusing build/renders/blender/")
+        else:  # Blender checks only now and then, and before work is done
+            print(f"render: running it ({redraw})")
+            timing.timed("render", render.run, release=models(), draw=args.blender)
+            shown.done(used)
+
+        def rendered():
+            results = timing.timed("wait for the runtime checks", outside.result)
+            print(*lines, sep="\n")
+            if kept is None and results and all(ok is not False for ok in results):
+                ran.done(lines=lines)
+            timing.timed("contact sheets", contact.run)
+
+        logged = []
+
+        def log(line):
+            logged.append(line)
+            print(line)
+
+        print(f"verify: running it ({recheck or 'a stage before it ran'})")
+        timing.timed("verify", verify.run, models(), log, blender=args.blender, rendered=rendered)
+        checked.done(used, lines=logged)  # only a run whose checks all passed is kept
 
 
 if __name__ == "__main__":

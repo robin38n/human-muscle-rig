@@ -1,7 +1,142 @@
-from pipeline import cache, stages
+"""The stages of `pipeline all` on a small repository of their own: the real stages, trace and cache modules, with
+a build written here."""
+
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from pipeline import cache, stages, trace
+
+REAL = Path(stages.__file__).parent
+BUILD = '''from . import shape
+from .paths import BUILD, DIST, RIG
 
 
-def test_a_stage_is_taken_as_it_is_while_its_inputs_and_its_outputs_are_those_it_stamped(tmp_path, monkeypatch):
+def run():
+    """Writes what stages.built() lists and returns what the stages after it take."""
+    DIST.mkdir(exist_ok=True)
+    (BUILD / "verify").mkdir(parents=True, exist_ok=True)
+    made = shape.made((RIG / "data.yaml").read_text())
+    (DIST / "model.json").write_text(made)
+    (DIST / "human-muscle-rig.build.json").write_text("built anew every time")
+    for name in ("shots", "reference", "reference-lite", "stretch", "holds", "motion", "baked"):
+        (BUILD / "verify" / f"{name}.json").write_text("{}")
+    return {"made": made}
+'''
+SHAPE = """LIMIT = 2
+
+
+def made(text):
+    return text.strip() * LIMIT
+
+
+def unused():
+    return 1
+"""
+CHECKS = """from pipeline import stages
+from pipeline.paths import DIST
+print((DIST / "model.json").read_text(), stages.release()["made"])
+"""
+
+
+@pytest.fixture
+def repo(tmp_path):
+    (tmp_path / "pipeline").mkdir()
+    for name in ("__init__", "stages", "trace", "cache", "paths", "timing"):
+        shutil.copy(REAL / f"{name}.py", tmp_path / "pipeline" / f"{name}.py")
+    (tmp_path / "pipeline" / "build.py").write_text(BUILD)
+    (tmp_path / "pipeline" / "shape.py").write_text(SHAPE)
+    (tmp_path / "rig").mkdir()
+    (tmp_path / "rig" / "data.yaml").write_text("a\n")
+    (tmp_path / "uv.lock").write_text('version = 1\nrequires-python = "==3.13.*"\n')
+    return tmp_path
+
+
+def ask(repo, code):
+    """What this prints in a process of its own in the repository."""
+    done = subprocess.run([sys.executable, "-c", code], cwd=repo, capture_output=True, text=True)
+    assert not done.returncode, done.stderr
+    return done.stdout.strip()
+
+
+def stale(repo):
+    return ask(repo, "from pipeline import stages\nprint(stages.build().stale())")
+
+
+def make(repo):
+    return ask(repo, "from pipeline import stages\nstages.build().make()")
+
+
+def checks(repo):
+    """The record of a stage after the build: what read the build's file and took its models."""
+    script = "import json\nfrom pipeline import trace\nwith trace.recording() as used:\n"
+    script += "".join(f"    {line}\n" for line in CHECKS.splitlines()) + "print(json.dumps(used.record()))"
+    return json.loads(ask(repo, script).splitlines()[-1])
+
+
+def edit(repo, name, old, new):
+    text = (repo / name).read_text()
+    assert old in text
+    (repo / name).write_text(text.replace(old, new))
+
+
+def test_the_build_runs_in_a_process_of_its_own_and_stands_while_what_it_used_and_wrote_stay(repo):
+    assert stale(repo) == "never kept"
+    make(repo)
+    assert stale(repo) == "None" and (repo / "dist" / "model.json").read_text() == "aa"
+    edit(repo, "pipeline/shape.py", "def made(text):", "def made(text):  # twice\n    # as LIMIT says")
+    edit(repo, "pipeline/shape.py", "return 1", "return 2")  # a function the build never ran
+    (repo / "dist" / "human-muscle-rig.build.json").write_text("written anew by a run that reuses the build")
+    assert stale(repo) == "None"
+    (repo / "dist" / "model.json").write_text("changed by hand")
+    assert stale(repo) == "its files are not those it wrote"
+    make(repo)
+    (repo / "rig" / "data.yaml").write_text("b\n")
+    assert stale(repo) == "file rig/data.yaml changed"
+    make(repo)
+    edit(repo, "pipeline/shape.py", "LIMIT = 2", "LIMIT = 3")
+    assert stale(repo) == "code pipeline/shape.py <module> changed"
+
+
+def test_a_stage_after_the_build_stands_when_the_build_runs_again_and_writes_the_same(repo, monkeypatch):
+    make(repo)
+    used = checks(repo)
+    assert {"dist/model.json", "build/release.pkl"} <= set(used["files"])
+    monkeypatch.setattr(trace, "ROOT", repo)
+    monkeypatch.setattr(trace, "PACKAGE", repo / "pipeline")
+    monkeypatch.setattr(trace, "_parsed", {})
+    edit(repo, "pipeline/shape.py", "return text.strip() * LIMIT", "return LIMIT * text.strip()")
+    assert stale(repo).startswith("code pipeline/shape.py")  # the build ran it: it runs again
+    make(repo)
+    assert trace.changed(used) == []  # and wrote what it wrote before: the stage after it stands
+    edit(repo, "pipeline/shape.py", "return LIMIT * text.strip()", "return LIMIT * text.strip().upper()")
+    make(repo)
+    assert set(trace.changed(used)) == {"file dist/model.json", "file build/release.pkl"}
+
+
+def test_a_stage_kept_by_its_record_runs_again_for_another_given_value_and_with_fresh(repo, monkeypatch):
+    make(repo)
+    real = stages.ROOT
+    for name in ("ROOT", "STAMPS", "BUILD", "DIST", "RELEASE"):
+        monkeypatch.setattr(stages, name, repo / getattr(stages, name).relative_to(real))
+    monkeypatch.setattr(stages, "REWRITTEN", ())
+    monkeypatch.setattr(trace, "ROOT", repo)
+    monkeypatch.setattr(trace, "PACKAGE", repo / "pipeline")
+    monkeypatch.setattr(trace, "_parsed", {})
+    kept = json.loads((repo / "build" / "stages" / "build.json").read_text())
+    stamp = repo / "build" / "stages" / "render.json"
+    stamp.write_text(json.dumps({"given": [False], "used": kept["used"], "outputs": {}, "kept": {"lines": ["x"]}}))
+    assert stages.Stage("render", lambda: [], [False]).stored() == {"lines": ["x"]}
+    assert stages.Stage("render", lambda: [], [True]).stale() == "kept another way"
+    monkeypatch.setattr(cache, "enabled", False)
+    assert stages.Stage("render", lambda: [], [False]).stale() == "--fresh"
+
+
+def test_a_stage_kept_by_a_key_is_taken_while_its_inputs_and_its_outputs_are_those_it_stamped(tmp_path, monkeypatch):
     monkeypatch.setattr(stages, "ROOT", tmp_path)
     monkeypatch.setattr(stages, "STAMPS", tmp_path / "stages")
     source, made = tmp_path / "in.txt", tmp_path / "out.txt"
@@ -9,7 +144,7 @@ def test_a_stage_is_taken_as_it_is_while_its_inputs_and_its_outputs_are_those_it
     made.write_text("made from a")
 
     def stage():
-        return stages.Stage("s", [source, "flag"], lambda: [made])
+        return stages.Stage("s", lambda: [made], inputs=[source, "flag"])
 
     assert stage().stored() is None  # never done
     stage().done(lines=["PASS  something"])
