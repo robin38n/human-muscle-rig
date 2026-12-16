@@ -1,5 +1,6 @@
 """Run the checks that live outside Python: the web viewer (three.js) and RealityKit."""
 
+import os
 import platform
 import subprocess
 
@@ -8,18 +9,21 @@ from .build import NAME
 from .paths import BUILD, DIST, ROOT
 
 
-def _run(command, log):
-    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+def _run(command, log, env=None):
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, env=env)
     tail = (result.stdout + result.stderr).strip().splitlines()[-1:] or [""]
     log(f"{'ok  ' if result.returncode == 0 else 'FAIL'} {' '.join(str(c) for c in command[:4])}: {tail[0]}")
     return result.returncode == 0
 
 
 def web(log=print):
-    """Screenshots of every shot and the three.js skinning check of both models' GLBs."""
-    shots = _run(["node", "tools/viewer-shots.mjs", "--out", str(BUILD / "renders" / "web")], log)
+    """Screenshots of every shot and the three.js skinning check of both models' GLBs, on one build of the viewer."""
+    if not _run(["node", "tools/viewer-session.mjs"], log):
+        return False
+    built = {**os.environ, "VIEWER_BUILT": "1"}
+    shots = _run(["node", "tools/viewer-shots.mjs", "--out", str(BUILD / "renders" / "web")], log, built)
     skin = [
-        _run(["node", "tools/viewer-skin-check.mjs", *flags], log)
+        _run(["node", "tools/viewer-skin-check.mjs", *flags], log, built)
         for flags in ((), ("--meshopt",), ("--lite",), ("--lite", "--meshopt"))
     ]
     return shots and all(skin)

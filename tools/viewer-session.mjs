@@ -1,15 +1,16 @@
 // Shared by the viewer tools: build the viewer, serve viewer/dist/, open it in headless Chromium.
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { startServer } from "./serve.mjs";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-// Copy the model and build the viewer every time: both are quick, and a stale copy or build would
-// silently test old code.
-function ensureBuilt() {
+// Copy the model and build the viewer every time a tool opens it: a stale copy or build would silently test old code.
+// A caller that runs several tools in a row builds it once first (`node tools/viewer-session.mjs`) and sets
+// VIEWER_BUILT=1 for them (pipeline/runtime.py).
+export function ensureBuilt() {
   execFileSync("node", [join(root, "tools", "viewer-assets.mjs")], { stdio: "inherit" });
   const vite = join(root, "viewer", "node_modules", ".bin", "vite");
   execFileSync(vite, ["build", "--logLevel", "warn"], { cwd: join(root, "viewer"), stdio: "inherit" });
@@ -20,7 +21,7 @@ const CHROMIUM_ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader",
 
 // Returns { page, errors, close }. `errors` collects page errors and console errors.
 export async function openViewer({ viewport = { width: 1280, height: 800 }, query = "" } = {}) {
-  ensureBuilt();
+  if (!process.env.VIEWER_BUILT) ensureBuilt();
   const { server, port } = await startServer(0, join(root, "viewer", "dist"));
   const browser = await chromium.launch({ args: CHROMIUM_ARGS });
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
@@ -37,4 +38,9 @@ export async function openViewer({ viewport = { width: 1280, height: 800 }, quer
       server.close();
     },
   };
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  ensureBuilt();
+  console.log("viewer built");
 }
