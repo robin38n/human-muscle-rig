@@ -76,7 +76,7 @@ def main():
 
 
 def _run(args):
-    from . import timing
+    from . import stages, timing
 
     if args.stage == "fetch":
         from . import sources
@@ -108,26 +108,61 @@ def _run(args):
 
         if not args.keep_geometry:
             timing.timed("geometry", geometry.run)
-        release = timing.timed("build", build.run)
-        # the checks outside Python read only dist/ and build/verify/: they run beside the renders and the checks in
-        # Python, which wait for them before the first check that reads what they wrote
+        release = None
+
+        def models():  # once, and only for a stage that runs
+            nonlocal release
+            release = release or timing.timed("models", build.models)
+            return release
+
+        made = stages.build()
+        if made.stored() is None:
+            release = timing.timed("build", build.run)
+            made.done()
+        else:
+            build.write_record_and_sums()
+            print("build unchanged: reusing dist/ and build/verify/; build.json and the sums written anew")
+        shown, ran = stages.render(args.blender), stages.runtime()
+        drawn, kept = shown.stored() is not None, ran.stored()
+        if drawn and kept is not None and (again := stages.verify(args.blender).stored()) is not None:
+            print(*kept["lines"], *again["lines"], sep="\n")  # nothing any check reads has changed
+            print("renders and checks unchanged: their results above are those of build/verify/report.json")
+            return
+        # the checks outside Python read only dist/ and build/verify/: they run beside the checks in Python, which wait
+        # for them before the first check that reads what they wrote
         lines = []
         with ThreadPoolExecutor(1) as pool:
-            outside = pool.submit(
-                lambda: (
-                    timing.timed("runtime: three.js", runtime.web, lines.append),
-                    timing.timed("runtime: RealityKit", runtime.realitykit, lines.append),
+            if kept is None:
+                outside = pool.submit(
+                    lambda: (
+                        timing.timed("runtime: three.js", runtime.web, lines.append),
+                        timing.timed("runtime: RealityKit", runtime.realitykit, lines.append),
+                    )
                 )
-            )
-            # Blender checks only now and then, and before work is done
-            timing.timed("render", render.run, release=release, draw=args.blender)
+            else:
+                lines += [*kept["lines"], "checks outside Python unchanged: reusing their shots and reports"]
+                outside = pool.submit(lambda: None)
+            if drawn:
+                print("renders unchanged: reusing build/renders/blender/")
+            else:  # Blender checks only now and then, and before work is done
+                timing.timed("render", render.run, release=models(), draw=args.blender)
+                shown.done()
 
             def rendered():
-                timing.timed("wait for the runtime checks", outside.result)
+                results = timing.timed("wait for the runtime checks", outside.result)
                 print(*lines, sep="\n")
+                if kept is None and results and all(ok is not False for ok in results):
+                    ran.done(lines=lines)
                 timing.timed("contact sheets", contact.run)
 
-            timing.timed("verify", verify.run, release, blender=args.blender, rendered=rendered)
+            logged = []
+
+            def log(line):
+                logged.append(line)
+                print(line)
+
+            timing.timed("verify", verify.run, models(), log, blender=args.blender, rendered=rendered)
+            stages.verify(args.blender).done(lines=logged)  # only a run whose checks all passed is kept
     elif args.stage == "motion":
         from . import bake
 

@@ -204,6 +204,21 @@ def listed_patches(found):
     return [by_cell[cell] for cell in order if cell in by_cell]
 
 
+def write_sums():
+    """The sums of every file in dist/, the build record among them."""
+    names = sorted(str(p.relative_to(DIST)) for p in DIST.rglob("*") if p.is_file() and p.name != f"{NAME}.SHA256SUMS")
+    sums = [f"{hashlib.sha256((DIST / n).read_bytes()).hexdigest()}  {n}" for n in names]
+    (DIST / f"{NAME}.SHA256SUMS").write_text("\n".join(sums) + "\n")
+
+
+def write_record_and_sums():
+    """The build record and the sums anew for the files in dist/ as they are: a build reused because nothing it reads
+    has changed still names the commit it is from."""
+    meta = info()
+    write_record(DIST / meta["files"]["build"], meta, json.loads((DIST / f"{NAME}.json").read_text(encoding="utf-8")))
+    write_sums()
+
+
 def release_notice(text):
     """NOTICE.md for the release: each relative link points into the repository on GitHub (the copy lies outside it)."""
     return re.sub(r"\]\((?![a-z]+:|#)([^)\s]+)\)", lambda link: f"]({REPOSITORY}/{link[1]})", text)
@@ -243,9 +258,7 @@ def run(log=print):
         ports.write(DIST / meta["files"]["ports"], m, motion)
         (DIST / meta["files"]["notice"]).write_text(release_notice((ROOT / "NOTICE.md").read_text(encoding="utf-8")))
     write_record(DIST / meta["files"]["build"], meta, data)
-    names = sorted(str(p.relative_to(DIST)) for p in DIST.rglob("*") if p.is_file() and p.name != f"{NAME}.SHA256SUMS")
-    sums = [f"{hashlib.sha256((DIST / n).read_bytes()).hexdigest()}  {n}" for n in names]
-    (DIST / f"{NAME}.SHA256SUMS").write_text("\n".join(sums) + "\n")
+    write_sums()
     log(f"{m.triangles} triangles, {len(m.skeleton.names)} joints, {len(m.instances)} structures, {len(clips)} clips")
     small = (DIST / meta["files"]["glbMeshopt"]).stat().st_size
     log(f"glb {glb_bytes / 1e6:.2f} MB, meshopt glb {small / 1e6:.2f} MB, usdz {usdz_bytes / 1e6:.2f} MB")
