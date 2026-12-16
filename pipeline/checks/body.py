@@ -50,6 +50,30 @@ def once(memo, measure, variant, q, compute):
     return memo[key]
 
 
+_rest = {}  # id of a layer: its rest positions, faces and cells as last seen, and what `deformation` reads of them
+
+
+def _at_rest(layer):
+    """What `deformation` measures on a layer in the rest pose: its positions and faces as it computes with them, the
+    areas and normals of the faces, the cell of each face and the volume of each cell. Worked out once per layer
+    while its rest positions, faces and cells stay as they are."""
+    from .. import meshops
+
+    known = _rest.get(id(layer))
+    if known and all(np.array_equal(a, b) for a, b in zip(known[0], (layer.V, layer.F, layer.cell))):
+        return known[1]
+    V0 = layer.V.astype(np.float64)
+    F = layer.F.astype(np.int64)
+    n0 = np.cross(V0[F[:, 1]] - V0[F[:, 0]], V0[F[:, 2]] - V0[F[:, 0]])
+    cells_of = layer.cell[F[:, 0]]
+    vol0 = np.bincount(cells_of, np.einsum("ij,ij->i", V0[F[:, 0]], np.cross(V0[F[:, 1]], V0[F[:, 2]])))
+    found = V0, F, meshops.face_areas(V0, F), n0, cells_of, vol0
+    _rest[id(layer)] = ((layer.V.copy(), layer.F.copy(), layer.cell.copy()), found)
+    while len(_rest) > 16:  # the layers of the models of a run; older ones are let go
+        del _rest[next(iter(_rest))]
+    return found
+
+
 def deformation(m, q, around=None, cells=None):
     """One posed frame: shares of distorted and flipped triangles, and the volume change of every structure.
 
@@ -63,10 +87,9 @@ def deformation(m, q, around=None, cells=None):
     distorted = flipped = total = 0
     volume = {}
     for layer in m.layers.values():
-        V0 = layer.V.astype(np.float64)
+        V0, F, a0, n0, cells_of, vol0 = _at_rest(layer)
         V1 = pose.skin(V0, layer.joints, layer.weights, matrices)
-        F = layer.F.astype(np.int64)
-        a0, a1 = meshops.face_areas(V0, F), meshops.face_areas(V1, F)
+        a1 = meshops.face_areas(V1, F)
         ok = a0 > 1e-6  # ignore triangles under 1 mm2: their ratio is noise
         if around is not None:
             share = (layer.weights * np.isin(layer.joints, around)).sum(axis=1)[F]
@@ -76,7 +99,6 @@ def deformation(m, q, around=None, cells=None):
         distorted += int(stretched.sum())
         total += int(ok.sum())
         # a triangle that turns against its rest normal (rotated with its dominant joint) has flipped
-        n0 = np.cross(V0[F[:, 1]] - V0[F[:, 0]], V0[F[:, 2]] - V0[F[:, 0]])
         n1 = np.cross(V1[F[:, 1]] - V1[F[:, 0]], V1[F[:, 2]] - V1[F[:, 0]])
         R = matrices[layer.joints[F[:, 0], 0], :3, :3]
         turned = np.einsum("ij,ij->i", np.einsum("nij,nj->ni", R, n0), n1)[ok] < 0
@@ -87,8 +109,6 @@ def deformation(m, q, around=None, cells=None):
                 for cell, n in zip(*np.unique(layer.cell[F[ok][bad, 0]], return_counts=True)):
                     count[int(cell)] = count.get(int(cell), 0) + int(n)
         # volume per structure (all meshes are closed, so the signed volume is meaningful)
-        cells_of = layer.cell[F[:, 0]]
-        vol0 = np.bincount(cells_of, np.einsum("ij,ij->i", V0[F[:, 0]], np.cross(V0[F[:, 1]], V0[F[:, 2]])))
         vol1 = np.bincount(cells_of, np.einsum("ij,ij->i", V1[F[:, 0]], np.cross(V1[F[:, 1]], V1[F[:, 2]])))
         for cell in np.flatnonzero(vol0):
             volume[int(cell)] = float(vol1[cell] / vol0[cell])
