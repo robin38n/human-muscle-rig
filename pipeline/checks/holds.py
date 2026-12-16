@@ -47,6 +47,14 @@ class Surface:
         self.blend = sparse.csr_matrix((values.ravel(), columns.ravel(), np.arange(n + 1) * 4 * k), shape=shape)
         starts = np.cumsum([0] + [len(la.V) for la in layers[:-1]])
         self.faces = np.concatenate([la.F.astype(np.int64) + s for la, s in zip(layers, starts)])
+        self._bound = {}
+
+    def bound(self, joints):
+        """Which vertices follow the joints (a tuple) with more than half their weight: an anchor's region, worked
+        out once for every frame that holds it."""
+        if joints not in self._bound:
+            self._bound[joints] = (self.weights * np.isin(self.joints, joints)).sum(axis=1) > 0.5
+        return self._bound[joints]
 
     def posed(self, matrices):
         """Positions (n, 3) for skin matrices (J, 4, 4)."""
@@ -87,12 +95,10 @@ def against_props(m, body, q, root, setup, held, closed=None):
             off = shapes[on].length - setup[on].strap
             would = "stretch" if off > 0 else "push (a strap sags)"
             note("strap", abs(off), f"{on}'s strap {'longer' if off > 0 else 'shorter'} than it is: it would {would}")
-        region = (body.weights * np.isin(body.joints, anchor.region)).sum(axis=1) > 0.5
+        region = body.bound(anchor.region)
         soft[on] = soft.get(on, False) | region
         if closed is not None:
-            soft_closed[on] = soft_closed.get(on, False) | (
-                (closed.weights * np.isin(closed.joints, anchor.region)).sum(axis=1) > 0.5
-            )
+            soft_closed[on] = soft_closed.get(on, False) | closed.bound(anchor.region)
         if on != props.FLOOR and not setup[on].carries(target, at):
             beyond.append(f"{anchor.name} beyond the end of {on}")
         if anchor.joint is not None and region.any():  # a region by itself rests on its plane: that is its miss
