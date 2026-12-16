@@ -6,12 +6,15 @@ voxel regions. Bones keep their original surfaces and are only simplified.
 The left side is the mirror image and is created when the model is assembled.
 """
 
+import io
+import zipfile
+
 import numpy as np
 from scipy import ndimage
 
 from . import bp3d, cache, catalog, generate, meshops, parallel, voxel
 from .lattice import Body, H, grow_inward
-from .paths import BUILD, CATALOG, ROOT
+from .paths import BUILD
 
 SMOOTH = 0.8  # Gaussian sigma in voxels applied to each structure's distance field
 SURFACE_OFFSET = 0.0003  # structures are meshed slightly inflated so neighbours close up
@@ -243,15 +246,11 @@ def bone_mesh(s, part):
 
 
 def run(log=print):
-    """Build all meshes into build/, unless the catalog, the code and the dependencies are unchanged.
+    """All meshes built into build/, anew when something building them used has changed (cache.kept)."""
+    cache.kept(BUILD / "geometry.key", "geometry._build", [BUILD / "meshes.npz", BUILD / "body.npz"], log)
 
-    Returns (body, {structure id: [(part key, V, F)]}) for the right side / midline, or None when reused.
-    """
-    key = cache.key(*cache.sources("geometry"), CATALOG / "structures.yaml", ROOT / "uv.lock")
-    stamp = BUILD / "geometry.key"
-    if cache.valid(stamp, key, BUILD / "meshes.npz", BUILD / "body.npz"):
-        log("geometry unchanged: reusing build/meshes.npz and build/body.npz")
-        return None
+
+def _build(log=print):
     structures = catalog.load()
     body = build_body(structures, log)
     soft = [s for s in structures if s.layer != "bones" and s.id in body.index]
@@ -273,8 +272,18 @@ def run(log=print):
             tris = sum(len(F) for _, _, F in out[s.id])
             log(f"{s.id:32s} {len(out[s.id]):2d} part(s) {tris:6d} tris")
     save(body, out)
-    stamp.write_text(key)
-    return body, out
+
+
+def savez(path, arrays, compressed=False):
+    """An .npz of these arrays that holds the same bytes whenever they hold the same values (np.savez stamps each
+    with the time it was written): what is made from it stands when the geometry is built again to the same."""
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED if compressed else zipfile.ZIP_STORED) as archive:
+        for name, array in arrays.items():
+            data = io.BytesIO()
+            np.lib.format.write_array(data, np.asanyarray(array), allow_pickle=False)
+            entry = zipfile.ZipInfo(f"{name}.npy", date_time=(1980, 1, 1, 0, 0, 0))
+            entry.compress_type = archive.compression
+            archive.writestr(entry, data.getvalue())
 
 
 def save(body, meshes):
@@ -284,23 +293,22 @@ def save(body, meshes):
         for key, V, F in parts:
             arrays[f"{sid}|{key}|V"] = V
             arrays[f"{sid}|{key}|F"] = F
-    np.savez(BUILD / "meshes.npz", **arrays)
+    savez(BUILD / "meshes.npz", arrays)
     solids = {}  # each solid in the block around it, which the lighter model unites with the rest
     for sid, (grid, mask) in body.solid.items():
         lo, hi = _bbox(mask)
         solids[f"solid|{sid}|lo"] = np.add(grid.lo, lo)
         solids[f"solid|{sid}|mask"] = mask[tuple(slice(a, b) for a, b in zip(lo, hi))]
-    np.savez_compressed(
-        BUILD / "body.npz",
-        label=body.label,
-        inside=body.inside,
-        part=body.part,
-        parts=np.array(["|".join(p) for p in body.parts]),
-        lo=np.array(body.grid.lo),
-        h=H,
-        ids=np.array(sorted(body.index, key=body.index.get)),
-        **solids,
-    )
+    whole = {
+        "label": body.label,
+        "inside": body.inside,
+        "part": body.part,
+        "parts": np.array(["|".join(p) for p in body.parts]),
+        "lo": np.array(body.grid.lo),
+        "h": H,
+        "ids": np.array(sorted(body.index, key=body.index.get)),
+    }
+    savez(BUILD / "body.npz", whole | solids, compressed=True)
 
 
 def load_body():

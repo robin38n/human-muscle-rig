@@ -1,5 +1,6 @@
 import modulefinder
 import shutil
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -86,3 +87,16 @@ def test_results_count_only_when_present_and_made_from_the_same_inputs(tmp_path,
     assert not cache.valid(stamp, "other", result)
     monkeypatch.setattr(cache, "enabled", False)
     assert not cache.valid(stamp, "k", result)
+
+
+def test_an_npz_of_the_same_arrays_holds_the_same_bytes_whenever_it_is_written(tmp_path):
+    from pipeline import geometry
+
+    arrays = {"a|V": np.arange(12.0).reshape(4, 3), "names": np.array(["x", "y"]), "h": 0.002}
+    geometry.savez(tmp_path / "one.npz", arrays, compressed=True)
+    geometry.savez(tmp_path / "two.npz", dict(arrays), compressed=True)
+    assert (tmp_path / "one.npz").read_bytes() == (tmp_path / "two.npz").read_bytes()
+    with zipfile.ZipFile(tmp_path / "one.npz") as archive:
+        assert {entry.date_time for entry in archive.infolist()} == {(1980, 1, 1, 0, 0, 0)}
+    read = np.load(tmp_path / "one.npz")
+    assert set(read.files) == set(arrays) and np.array_equal(read["a|V"], arrays["a|V"]) and read["h"] == 0.002

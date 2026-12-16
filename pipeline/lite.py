@@ -7,7 +7,6 @@ parts from what it only touches. The skin weights follow the full model's chain 
 `uv run python -m pipeline.lite` builds it and writes renders.
 """
 
-import inspect
 import pickle
 
 import numpy as np
@@ -16,7 +15,7 @@ from scipy.spatial import ConvexHull, cKDTree
 from skimage import measure
 
 from . import cache, catalog, geometry, meshops, model, rig, shade, skin, voxel
-from .paths import BUILD, CATALOG, RIG, ROOT
+from .paths import BUILD, ROOT
 
 TRIANGLES = 38_000  # the whole surface after decimation
 EXTREMITY_TRIANGLES = 5_000  # of them in both hands and feet
@@ -51,31 +50,15 @@ PAD = 16  # mirrored slices beyond the midline, so the smoothing sees the left s
 
 
 def build(log=print):
-    """The lighter model; reused from build/ while lattice, catalog, joints, code and dependencies are unchanged."""
-    # the modules the model is made with: `check` and `deformation` import the build and its checks, which do not
-    # change the model (keep in step with the imports of this file); of rays only first_hits, which reads nothing
-    # else in rays.py
-    from . import rays
+    """The lighter model, as build/ holds it: assembled anew when something its assembly used has changed
+    (cache.kept)."""
+    stored = BUILD / "lite.pkl"
+    cache.kept(BUILD / "lite.key", "lite._store", [stored], log)
+    return pickle.loads(stored.read_bytes())
 
-    made_with = ("blender_ops", "catalog", "geometry", "meshops", "model", "rig", "shade", "skin", "voxel")
-    key = cache.key(
-        cache.PACKAGE / "lite.py",
-        inspect.getsource(rays.first_hits),
-        *cache.sources(*made_with),
-        CATALOG / "structures.yaml",
-        RIG / "joints.yaml",
-        BUILD / "meshes.npz",
-        BUILD / "body.npz",
-        ROOT / "uv.lock",
-    )
-    stored, stamp = BUILD / "lite.pkl", BUILD / "lite.key"
-    if cache.valid(stamp, key, stored):
-        log(f"lighter model unchanged: reusing {stored.relative_to(ROOT)}")
-        return pickle.loads(stored.read_bytes())
-    lite = _assemble(log)
-    stored.write_bytes(pickle.dumps(lite, protocol=pickle.HIGHEST_PROTOCOL))
-    stamp.write_text(key)
-    return lite
+
+def _store():
+    (BUILD / "lite.pkl").write_bytes(pickle.dumps(_assemble(print), protocol=pickle.HIGHEST_PROTOCOL))
 
 
 class Body:

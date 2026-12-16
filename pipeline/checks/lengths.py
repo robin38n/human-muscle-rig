@@ -68,10 +68,11 @@ def stretch_ratios(skeleton, paths, series, log=print, store=True, file="stretch
     neither reads nor writes it (the build's series are not those of a motion file)."""
     names = list(series)
     Q = np.concatenate([series[name] for name in names])
-    described = stretch.describe(skeleton, paths)
-    own = map(inspect.getsource, (_stretch_setup, _stretch_ratios))  # the code here that makes the ratios counts too
-    key = cache.key(*cache.sources("stretch"), *own, described, skeleton.positions, skeleton.parents, names, Q)
     stored, stamp = BUILD / "verify" / f"{file}.npy", BUILD / "verify" / f"{file}.key"
+    if store:
+        described = stretch.describe(skeleton, paths)
+        own = map(inspect.getsource, (_stretch_setup, _stretch_ratios))  # the code here that makes the ratios too
+        key = cache.key(*cache.sources("stretch"), *own, described, skeleton.positions, skeleton.parents, names, Q)
     if store and cache.valid(stamp, key, stored):
         R = np.load(stored)
     else:
