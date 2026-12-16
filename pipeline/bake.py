@@ -7,7 +7,9 @@ example's. Only what the files define is baked, checked and rendered, into a fol
 """
 
 import json
+import pickle
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -140,18 +142,44 @@ def renders(release, motion, poses, out, log):
     log(f"{len(drawn)} renders in {folder}: {len(drawn) - kept} drawn, {kept} unchanged")
 
 
+@dataclass
+class Solved:
+    """What placing and baking a motion file hands on to its checks and renders: the names it defines, the motion
+    read on top of the examples (with the poses it solved), its sampled clips and where each of its poses is placed."""
+
+    own: dict
+    motion: pose.Motion
+    clips: list
+    placed: dict
+
+
 def run(path, out=None, blender=False, log=print):
     """Bake, check and (with `blender`) render the poses and clips of a motion file or folder; exits non-zero on a
     failed check."""
-    path = Path(path).expanduser().resolve()
-    out = Path(out).expanduser().resolve() if out else BUILD / "motion" / path.stem
+    solved, rigged, light = solve(path, out, log)
+    return judge(solved, rigged, light, _out(path, out), blender, log)
+
+
+def _out(path, out):
+    return Path(out).expanduser().resolve() if out else BUILD / "motion" / Path(path).expanduser().resolve().stem
+
+
+def models(log=print):
+    """The full and the lighter model that a motion file is baked and checked on."""
+    return timing.timed("model", model.build, log), timing.timed("lighter model", lite.build, log)
+
+
+def solve(path, out=None, log=print):
+    """The first half of `run`: the poses and clips of a motion file or folder placed and baked, baked.json,
+    motion.json and the clips' files written. Returns what the second half takes (Solved) and the two models."""
+    path, out = Path(path).expanduser().resolve(), _out(path, out)
     if out == DIST.resolve() or DIST.resolve() in out.parents:
         raise SystemExit("the output folder must lie outside dist/")
     try:
         own = pose.load(path, strict=True)
         if not own["poses"] and not own["clips"]:
             raise ValueError(f"{path.name}: no poses or clips")
-        rigged, light = timing.timed("model", model.build, log), timing.timed("lighter model", lite.build, log)
+        rigged, light = models(log)
         sk = rigged.skeleton
         every = pose.Motion(sk, [RIG / "motion", path], body=pose.Body(rigged), anchors=anchors.load(sk))
         motion = every.only(own["poses"], own["clips"])
@@ -173,8 +201,43 @@ def run(path, out=None, blender=False, log=print):
     if release.clips:
         timing.timed("clip files", build.write_clip_files, rigged, release.clips, build.info(), out)
     log(f"{len(result['poses'])} poses and {len(result['clips'])} clips baked into {out}")
+    return Solved(own, motion, release.clips, placed), rigged, light
 
-    clips = release.clips
+
+def _models(rigged, light):
+    return {"rigged": rigged, "light": light, "skeleton": rigged.skeleton, "light skeleton": light.skeleton}
+
+
+def hand_on(solved, rigged, light, file):
+    """What `solve` returned, written for a `judge` in another process (`taken`): the models and their skeletons
+    by name, all else by value, in the same bytes whenever it holds the same values."""
+    names = {id(found): name for name, found in _models(rigged, light).items()}
+
+    class Writer(pickle.Pickler):
+        def persistent_id(self, found):
+            return names.get(id(found))
+
+    with open(file, "wb") as written:
+        Writer(written, protocol=5).dump(solved)
+
+
+def taken(file, rigged, light):
+    """What `hand_on` wrote, on these models."""
+    named = _models(rigged, light)
+
+    class Reader(pickle.Unpickler):
+        def persistent_load(self, name):
+            return named[name]
+
+    with open(file, "rb") as read:
+        return Reader(read).load()
+
+
+def judge(solved, rigged, light, out, blender=False, log=print):
+    """The second half of `run`: what `solve` placed and baked checked on both models, report.json written and, with
+    `blender`, the renders; exits non-zero on a failed check."""
+    own, motion, clips, placed = solved.own, solved.motion, solved.clips, solved.placed
+    release = build.Release(rigged, rigged, light, clips, {})
     frames = {f"pose {name}": motion.local(name)[0] for name in motion.poses}
     kinds = {"pose": list(frames)}
     for clip in clips:

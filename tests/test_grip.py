@@ -77,7 +77,7 @@ def test_the_grip_check_is_one_of_the_checks_of_a_run():
 
     source = inspect.getsource(verify.run)
     assert '"grip on a bar"' in source and '"grip on a bar, lite"' in source
-    assert "check_grip" in inspect.getsource(bake.run)
+    assert "check_grip" in inspect.getsource(bake.judge)  # the half of bake.run that checks
 
 
 @pickled
