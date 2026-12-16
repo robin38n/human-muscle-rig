@@ -625,13 +625,23 @@ def decompose(axes, q):
     return best[1]
 
 
-def world_matrices(skeleton, local_q, root_translation=(0.0, 0.0, 0.0)):
-    """Joint world matrices (J, 4, 4) for local rotations; joints keep their rest offsets."""
+def world_matrices(skeleton, local_q, root_translation=(0.0, 0.0, 0.0), joints=None):
+    """Joint world matrices (J, 4, 4) for local rotations; joints keep their rest offsets. With `joints`, only those
+    and the joints they hang from are worked out, the others are left zero."""
     offsets = skeleton.offsets.copy()
     offsets[0] = offsets[0] + np.asarray(root_translation)
     R = qmat(local_q)
     world = np.zeros((len(skeleton.names), 4, 4))
+    needed = None
+    if joints is not None:
+        needed = set()
+        for j in joints:
+            while j >= 0 and j not in needed:
+                needed.add(j)
+                j = skeleton.parents[j]
     for j, parent in enumerate(skeleton.parents):
+        if needed is not None and j not in needed:
+            continue
         local = np.eye(4)
         local[:3, :3] = R[j]
         local[:3, 3] = offsets[j]

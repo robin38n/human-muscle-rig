@@ -392,8 +392,10 @@ def length(skeleton, points, local_q=None, world=None):
     rotations) lets many paths share one posing of the frame."""
     if local_q is None:
         local_q = np.tile(pose.IDENTITY, (len(skeleton.names), 1))
-    if world is None:
-        world = pose.world_matrices(skeleton, local_q)
+    if world is None:  # only the joints the path reads
+        wraps = [w for p in points for w in p.wraps]
+        used = [p.joint for p in points] + [w.joint for w in wraps] + [skeleton.parents[w.joint] for w in wraps]
+        world = pose.world_matrices(skeleton, local_q, joints=used)
     P = [world[p.joint, :3, :3] @ p.offset + world[p.joint, :3, 3] for p in points]
     total = 0.0
     for before, here, point in zip(P, P[1:], points[1:]):
@@ -409,7 +411,12 @@ def length(skeleton, points, local_q=None, world=None):
 
 def ratios(skeleton, paths, local_q):
     """{structure id: posed length / rest length} for local joint rotations (J, 4)."""
-    return {sid: length(skeleton, points, local_q) / length(skeleton, points) for sid, points in paths.items()}
+    rest = np.tile(pose.IDENTITY, (len(skeleton.names), 1))
+    posed, at_rest = pose.world_matrices(skeleton, local_q), pose.world_matrices(skeleton, rest)  # once for every path
+    return {
+        sid: length(skeleton, points, local_q, posed) / length(skeleton, points, rest, at_rest)
+        for sid, points in paths.items()
+    }
 
 
 def stretched(by_id, threshold=STRETCHED):
