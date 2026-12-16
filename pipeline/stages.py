@@ -8,6 +8,7 @@ is not run again. `--fresh` runs every stage.
 
 import hashlib
 import json
+import os
 import platform
 import subprocess
 from pathlib import Path
@@ -31,6 +32,10 @@ def files(*roots):
         found = [root] if root.is_file() else sorted(p for p in root.rglob("*") if p.is_file()) if root.exists() else []
         out += [p for p in found if "__pycache__" not in p.parts and not p.name.startswith(".")]
     return out
+
+
+def _name(path):
+    return str(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path)
 
 
 def hashes(paths):
@@ -75,7 +80,7 @@ class Stage:
 
     def __init__(self, name, inputs, outputs):
         self.name, self.outputs = name, outputs
-        self.key = cache.key(*[(str(i.relative_to(ROOT)), i) if isinstance(i, Path) else i for i in inputs])
+        self.key = cache.key(*[(_name(i), i) if isinstance(i, Path) else i for i in inputs])
         self.stamp = STAMPS / f"{name}.json"
 
     def stored(self):
@@ -107,9 +112,17 @@ def render(draw):
     return Stage("render", [*files(*CODE, *MODELS), *built(), draw], drawn)
 
 
+def library():
+    """The folders whose motion files the viewer bundles, as tools/viewer-assets.mjs reads them: those VIEWER_LIBRARY
+    names (separated as PATH is, relative to the repository) when it is set, else build/library/."""
+    named = os.environ.get("VIEWER_LIBRARY")
+    return [f for f in (named if named is not None else "build/library").split(os.pathsep) if f]
+
+
 def runtime():
-    tools = files("tools", *VIEWER, "build/library")
-    return Stage("runtime", [*built(), *tools, *_tool_versions()], outside)
+    folders = library()
+    tools = files("tools", "pipeline/runtime.py", *VIEWER, *folders)  # runtime.py: which tools run, and how
+    return Stage("runtime", [*built(), *tools, folders, *_tool_versions()], outside)
 
 
 def verify(blender):
