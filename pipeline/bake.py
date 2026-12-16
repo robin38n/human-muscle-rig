@@ -28,6 +28,7 @@ from . import (
     rays,
     render,
     stretch,
+    timing,
     verify,
 )
 from .paths import BUILD, DIST, RIG, ROOT
@@ -150,7 +151,7 @@ def run(path, out=None, blender=False, log=print):
         own = pose.load(path, strict=True)
         if not own["poses"] and not own["clips"]:
             raise ValueError(f"{path.name}: no poses or clips")
-        rigged, light = model.build(log), lite.build(log)
+        rigged, light = timing.timed("model", model.build, log), timing.timed("lighter model", lite.build, log)
         sk = rigged.skeleton
         every = pose.Motion(sk, [RIG / "motion", path], body=pose.Body(rigged), anchors=anchors.load(sk))
         motion = every.only(own["poses"], own["clips"])
@@ -170,7 +171,7 @@ def run(path, out=None, blender=False, log=print):
     for old in out.glob(f"{build.NAME}.clip.*"):
         old.unlink()
     if release.clips:
-        build.write_clip_files(rigged, release.clips, build.info(), out)
+        timing.timed("clip files", build.write_clip_files, rigged, release.clips, build.info(), out)
     log(f"{len(result['poses'])} poses and {len(result['clips'])} clips baked into {out}")
 
     clips = release.clips
@@ -225,13 +226,13 @@ def run(path, out=None, blender=False, log=print):
     ]
     results, failed = [], 0
     for name, check in checks:
-        ok, detail = check()
+        ok, detail = timing.timed(f"check: {name}", check)
         results.append({"name": name, "ok": ok, "detail": detail})
         failed += not ok
         log(f"{'PASS' if ok else 'FAIL'}  {name:31s} {detail}")
     (out / "report.json").write_text(json.dumps(results, indent=1) + "\n")
     if blender:
-        renders(release, motion, placed, out, log)
+        timing.timed("renders", renders, release, motion, placed, out, log)
     else:
         log("renders skipped: --blender draws them")
     if failed:
