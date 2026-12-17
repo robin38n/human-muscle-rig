@@ -8,9 +8,8 @@ import subprocess
 
 import numpy as np
 
-from .. import export_glb, fixtures, metadata, pose, props, reduce
-from ..build import NAME
-from ..paths import DIST, ROOT
+from .. import export_glb, fixtures, metadata, parallel, pose, props, reduce
+from ..paths import DIST, NAME, ROOT
 
 FILES = {"full": {"glb": f"{NAME}.glb", "glbMeshopt": f"{NAME}.meshopt.glb", "usdz": f"{NAME}.usdz"},
          "lite": metadata.lite_files(NAME)}  # fmt: skip
@@ -97,12 +96,18 @@ def setup_paths(kind):
 def check_gltf_validator(variant="full"):
     """The validator on the figure and, with the full model, on every setup file; the detail is the figure's line."""
     paths = [DIST / FILES[variant]["glb"], *(setup_paths("glb").values() if variant == "full" else ())]
-    results = [
-        subprocess.run(["node", "tools/validate-gltf.mjs", str(path)], cwd=ROOT, capture_output=True, text=True)
-        for path in paths
-    ]
-    bad = [str(p.relative_to(DIST)) for p, r in zip(paths, results) if r.returncode != 0]
-    first = results[0].stdout.strip().splitlines()[0] if results[0].stdout else results[0].stderr.strip()
+    run = subprocess.run(
+        ["node", "tools/validate-gltf.mjs", *map(str, paths)], cwd=ROOT, capture_output=True, text=True
+    )
+    lines = [line for line in run.stdout.splitlines() if not line.startswith("  ")]
+    first = lines[0] if lines else run.stderr.strip()
+    bad = []
+    if run.returncode != 0:
+        for path, line in zip(paths, lines):
+            if ": 0 errors, 0 warnings," not in line:
+                bad.append(path.relative_to(DIST).as_posix())
+        if not bad:
+            bad = [paths[0].relative_to(DIST).as_posix()]
     setups = f"; {len(paths) - 1} setups" if variant == "full" else ""
     return not bad, f"{first}{setups}" + (f"; failed: {', '.join(bad)}" if bad else "")
 
@@ -188,8 +193,12 @@ def check_usd_checker(variant="full"):
     figures = [DIST / path for key, path in FILES[variant].items() if key.startswith("usdz")]  # the lighter has two
     setups = list(setup_paths("usdz").values()) if variant == "full" else []
     paths = [*figures, *setups]
-    results = [subprocess.run([tool, "--arkit", str(path)], capture_output=True, text=True) for path in paths]
-    bad = [str(p.relative_to(DIST)) for p, r in zip(paths, results) if r.returncode != 0 or "Success" not in r.stdout]
+    results = parallel.tmap(
+        lambda path: subprocess.run([tool, "--arkit", str(path)], capture_output=True, text=True), paths
+    )
+    bad = [
+        p.relative_to(DIST).as_posix() for p, r in zip(paths, results) if r.returncode != 0 or "Success" not in r.stdout
+    ]
     last = (results[0].stdout + results[0].stderr).strip().splitlines()[-1]
     listed = f" {len(setups)} setups" if variant == "full" else ""
     return not bad, f"{last}{listed}" + (f"; failed: {', '.join(bad)}" if bad else "")
@@ -249,7 +258,7 @@ def check_setup_files():
 
 def check_usd_skinning(variant="full"):
     """OpenUSD's own skinning of the USDZ must reproduce the reference positions."""
-    from pxr import Usd, UsdGeom, UsdSkel
+    from pxr import Usd, UsdGeom, UsdSkel, Vt
 
     meta, ref = _metadata(), _reference(variant)
     spec = _variant(meta, variant)
@@ -262,18 +271,25 @@ def check_usd_skinning(variant="full"):
     meshes = [UsdGeom.Mesh(stage.GetPrimAtPath(prim)) for prim in layer_prim.values()]
     if not all(meshes) or {mesh.GetDoubleSidedAttr().Get() for mesh in meshes} != {spec.get("doubleSided", False)}:
         return False, f"meshes {sorted(layer_prim.values())} missing or not double-sided as the metadata says"
-    cache = UsdSkel.Cache()
+    usd_cache = UsdSkel.Cache()
     root = UsdSkel.Root(stage.GetPrimAtPath("/Figure/Rig"))
-    cache.Populate(root, Usd.PrimDefaultPredicate)
-    skel_query = cache.GetSkelQuery(UsdSkel.Skeleton(skel_prim))
+    usd_cache.Populate(root, Usd.PrimDefaultPredicate)
+    skel_query = usd_cache.GetSkelQuery(UsdSkel.Skeleton(skel_prim))
+    layer_data = {}
+    for layer_id, prim_path in layer_prim.items():
+        prim = stage.GetPrimAtPath(prim_path)
+        layer_data[layer_id] = (usd_cache.GetSkinningQuery(prim), UsdGeom.Mesh(prim).GetPointsAttr().Get())
     clips = {c["name"]: c for c in meta["clips"]}
+    xforms_by_time = {}
+    tps = stage.GetTimeCodesPerSecond()
     worst = 0.0
     for sample in ref["vertexSamples"]:
-        time = (clips[sample["clip"]]["usdStart"] + sample["time"]) * stage.GetTimeCodesPerSecond()
-        prim = stage.GetPrimAtPath(layer_prim[sample["layer"]])
-        skinning = cache.GetSkinningQuery(prim)
-        xforms = skel_query.ComputeSkinningTransforms(time)
-        points = UsdGeom.Mesh(prim).GetPointsAttr().Get()
+        time = (clips[sample["clip"]]["usdStart"] + sample["time"]) * tps
+        xforms = xforms_by_time.get(time)
+        if xforms is None:
+            xforms = xforms_by_time[time] = skel_query.ComputeSkinningTransforms(time)
+        skinning, base_points = layer_data[sample["layer"]]
+        points = Vt.Vec3fArray(base_points)
         skinning.ComputeSkinnedPoints(xforms, points, time)
         got = np.array(points)[sample["indices"]]
         worst = max(worst, float(np.linalg.norm(got - np.array(sample["positions"]), axis=1).max()))

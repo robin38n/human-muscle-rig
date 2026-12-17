@@ -120,7 +120,8 @@ describe("what a lying figure rests on", () => {
 });
 
 describe.skipIf(!meta)("holds on the built model", () => {
-  const rig = new Rig(meta!);
+  if (!meta) return;
+  const rig = new Rig(meta);
   // one region anchor: the hand's surface as a cube of points round the right hand joint, bound to it
   const hand = rig.joints[rig.index.get("hand_r")!].position;
   const cube: Skin = { positions: [], joints: [], weights: [] };
@@ -346,7 +347,8 @@ describe.skipIf(!meta)("holds on the built model", () => {
 });
 
 describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
-  const rig = new Rig(meta!);
+  if (!meta || !reference) return;
+  const rig = new Rig(meta);
   const surfaces = reference?.surfaces ?? {};
   const holds = new Holds(meta!, rig, (name) => surfaces[name]);
 

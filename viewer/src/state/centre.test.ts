@@ -11,7 +11,8 @@ import { meta, stubBrowser, viewer } from "./harness";
 stubBrowser();
 
 describe.skipIf(!meta)("the centre of mass in the viewer", () => {
-  const m = meta!;
+  if (!meta) return;
+  const m = meta;
   const rig = new Rig(m);
   const segments = segmentsOf(m, rig);
   // where the pipeline puts it for a pose of the metadata (engine/mass.test.ts holds its numbers)

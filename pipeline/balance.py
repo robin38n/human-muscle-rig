@@ -370,7 +370,9 @@ def carried(mass, centre, points, speeds, low, places, across, ways=()):
     return d + float(np.sqrt(k * k + 2 * h * k)), out
 
 
-def judge(m, named, poses, clips, shown, keys=frozenset(), setups=None, still=False):
+def judge(
+    m, named, poses, clips, shown, keys=frozenset(), setups=None, still=False, mass=None, support=None, per_example=None
+):
     """How far inside the support the centre of mass lies in every pose and clip frame that something holds, by kind
     (KINDS): where the floor, a box or a wall alone holds it, and where a bar or ring holds it as well.
 
@@ -384,13 +386,15 @@ def judge(m, named, poses, clips, shown, keys=frozenset(), setups=None, still=Fa
     were judged, how many of them on a bar or ring, and how many left out, by reason.
     """
     sk = m.skeleton
-    mass, support, setups, pelvis = Mass(sk), Support(shown), setups or {}, sk.index("pelvis")
+    mass = Mass(sk) if mass is None else mass
+    support = Support(shown) if support is None else support
+    setups, pelvis = setups or {}, sk.index("pelvis")
     least = dict.fromkeys(KINDS, (np.inf, "", ""))
     counts = dict.fromkeys(
         ("judged", KINDS[1], "in the air", "in flight", "keys of clips without a hold of their own"), 0
     )
 
-    def one(where, world, held, setup, accel=STILL, turning=STILL, points=None, speeds=None):
+    def one(ex_least, where, world, held, setup, accel=STILL, turning=STILL, points=None, speeds=None):
         floor = any(p in (props.FLOOR, None) for _, _, p in held)
         places, bars, upright, hung = holding(sk, shown.layers, world, held, setup)
         if floor or not len(places) or not support.off_floor(world):
@@ -413,16 +417,28 @@ def judge(m, named, poses, clips, shown, keys=frozenset(), setups=None, still=Fa
             d, out = max((d, out), carried(mass, at[0], points, speeds, at[1], *at[3:]), key=lambda e: e[0])
         if d < least[kind][0]:
             least[kind] = (d, where, toward(world, pelvis, out))
+        if d < ex_least[kind][0]:
+            ex_least[kind] = (d, where, toward(world, pelvis, out))
 
     for where, q, root, setup, hold in poses:
+        ex_least = dict.fromkeys(KINDS, (np.inf, "", ""))
         if where in keys and not hold:  # alone, the floor rule sets it down anyhow: push_up_top stood on its toes
             counts["keys of clips without a hold of their own"] += 1
-            continue
-        hold = {a: h for a, h in (hold or {}).items() if h["kind"] != anchors.PIN}
-        targets = anchors.held(hold, named)
-        world = pose.world_matrices(sk, q, root)
-        one(where, world, [(a, t, hold[a.name].get("prop")) for a, t in targets.items()], setups.get(setup, {}))
+        else:
+            hold = {a: h for a, h in (hold or {}).items() if h["kind"] != anchors.PIN}
+            targets = anchors.held(hold, named)
+            world = pose.world_matrices(sk, q, root)
+            one(
+                ex_least,
+                where,
+                world,
+                [(a, t, hold[a.name].get("prop")) for a, t in targets.items()],
+                setups.get(setup, {}),
+            )
+        if per_example is not None:
+            per_example[where] = ex_least
     for name, rotations, root, holds, setup, loops in clips:
+        ex_least = dict.fromkeys(KINDS, (np.inf, "", ""))
         frames = anchors.held_frames(sk, m.layers, rotations, root, holds, named)
         worlds = [pose.world_matrices(sk, q, r) for q, r in zip(rotations, root)]
         accel, turning = (np.zeros((len(worlds), 3)),) * 2 if still else moving(mass, worlds, loops)
@@ -432,7 +448,9 @@ def judge(m, named, poses, clips, shown, keys=frozenset(), setups=None, still=Fa
                 counts["in flight"] += 1
                 continue
             moved = (accel[f], turning[f], None if still else points[f], speeds[f])
-            one(f"{name} frame {f}", worlds[f], frames[f], setups.get(setup, {}), *moved)
+            one(ex_least, f"{name} frame {f}", worlds[f], frames[f], setups.get(setup, {}), *moved)
+        if per_example is not None:
+            per_example[f"clip {name}"] = ex_least
     return least, counts
 
 
@@ -446,11 +464,13 @@ def said(d):
     return f"{abs(d) * 1000:.1f} mm {'inside' if d >= 0 else 'off'}"
 
 
-def check(m, named, setups, poses, clips, shown, keys=frozenset()):
+def check(m, named, setups, poses, clips, shown, keys=frozenset(), mass=None, support=None, per_example=None):
     """(ok, detail): in every pose and frame the floor, a box or a wall alone holds, the centre of mass lies inside the
     support by MARGIN, and where a bar or ring holds it, at most HELD outside; a clip's frame at rest, as it moves or
     as its momentum carries it (`judge`). Frames in the air or in a clip's flight (`anchors.flying`) are not judged."""
-    least, counts = judge(m, named, poses, clips, shown, keys, setups)
+    least, counts = judge(
+        m, named, poses, clips, shown, keys, setups, mass=mass, support=support, per_example=per_example
+    )
     left = ", ".join(f"{n} {k}" for k, n in counts.items() if k not in ("judged", KINDS[1]) and n)
     detail = f"{counts['judged']} poses and frames judged"
     detail += f", {counts[KINDS[1]]} of them on a bar or ring" if counts[KINDS[1]] else ""

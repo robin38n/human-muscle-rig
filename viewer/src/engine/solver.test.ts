@@ -49,7 +49,8 @@ const path = new URL("../../../dist/human-muscle-rig.json", import.meta.url);
 const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
 
 describe.skipIf(!meta)("the shoulder's `horizontal` slider", () => {
-  const rig = new Rig(meta!);
+  if (!meta) return;
+  const rig = new Rig(meta);
   const arm = (side: string) => rig.index.get(`upper_arm_${side}`)!;
   const forearmDirection = (side: string, angles: Record<string, Record<string, number>>) => {
     const p = rig.world(rig.solve(angles)).position;
@@ -91,7 +92,8 @@ describe.skipIf(!meta)("the shoulder's `horizontal` slider", () => {
 });
 
 describe.skipIf(!meta)("the shin's `rotation` slider", () => {
-  const rig = new Rig(meta!);
+  if (!meta) return;
+  const rig = new Rig(meta);
 
   it("is in the knee box of both sides, bounded by the limits of the metadata", () => {
     for (const side of ["r", "l"]) {
@@ -116,7 +118,8 @@ describe.skipIf(!meta)("the shin's `rotation` slider", () => {
 });
 
 describe.skipIf(!meta)("the grip slider", () => {
-  const rig = new Rig(meta!);
+  if (!meta) return;
+  const rig = new Rig(meta);
 
   it("closes every finger joint of the hand, the thumb's last one too", () => {
     for (const side of ["r", "l"]) {

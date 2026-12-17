@@ -82,6 +82,7 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
   });
 
   describe("patches", () => {
+    if (!meta) return;
     const patch = m.patches!.find((p) => p.deep.length > 0)!;
     const [cover, deep] = [cellOf(m, patch.covering), cellOf(m, patch.deep[0])];
 
@@ -124,7 +125,8 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
 });
 
 describe.skipIf(!meta)("muscles in use and stretched, with their intensity", () => {
-  const m = meta!;
+  if (!meta) return;
+  const m = meta;
   const [abs, erector] = [cellOf(m, "rectus_abdominis_r"), cellOf(m, "erector_spinae_r")];
   const plank = m.poses.plank.use!;
 

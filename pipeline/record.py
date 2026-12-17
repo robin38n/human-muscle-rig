@@ -62,12 +62,13 @@ def _examples(motion, clips):
     return frames
 
 
-def _holds(out, m, named, setups, poses, clips, shown, variant, light, memo=None):
+def _holds(out, m, named, setups, poses, clips, shown, variant, light, memo=None, surface_of=None, closed=None):
     """Anchors and props per example, as holds.check_anchors measures them (`light` the closed surface); frames the
     check measured are taken from `memo`."""
     sk = m.skeleton
-    surface_of = holds.Surface(shown)
-    closed = surface_of if shown is light else holds.Surface(light)
+    surface_of = holds.Surface(shown) if surface_of is None else surface_of
+    if closed is None:
+        closed = surface_of if shown is light else holds.Surface(light)
 
     def judge(example, q, root, setup, held, touches=()):
         props_ = setups.get(setup, {})
@@ -93,11 +94,14 @@ def _holds(out, m, named, setups, poses, clips, shown, variant, light, memo=None
             _worst(out, f"clip {name}", variant, "loop", float(np.linalg.norm(posed[1] - posed[0], axis=1).max()))
 
 
-def _bands(out, m, named, setups, poses, clips, light):
+def _bands(out, m, named, setups, poses, clips, light, memo=None):
     """The bands per example, as holds.check_bands measures them (on the lighter model's surface, once)."""
+    has_band = {s for s, props_ in setups.items() if any(p.kind == "band" for p in props_.values())}
 
     def judge(example, q, root, setup):
-        for found in holds.against_bands(m, light, q, root, setups.get(setup, {}), named).values():
+        if setup not in has_band:
+            return
+        for found in holds.once_against_bands(memo, m, light, q, root, setup, setups.get(setup, {}), named).values():
             for key in ("short", "over", "body", "props"):
                 _worst(out, example, "full", f"band_{key}", found[key])
 
@@ -108,18 +112,35 @@ def _bands(out, m, named, setups, poses, clips, light):
             judge(f"clip {name}", rotations[f], root[f], setup)
 
 
-def _per_example(out, m, named, setups, poses, clips, shown, variant):
-    """Stance, grip and balance per example: the checks' functions on one example at a time."""
-    for entry in poses:
-        example = f"pose {entry[0][5:]}"
-        _stance(out, m, named, [entry[:3] + entry[4:]], [], shown, variant, example)
-        _grip(out, m, named, setups, [entry], [], variant, example)
-        _balance(out, balance.judge(m, named, [entry], [], shown, setups=setups)[0], variant, example)
-    for entry in clips:
-        example = f"clip {entry[0]}"
-        _stance(out, m, named, [], [entry[:4]], shown, variant, example)
-        _grip(out, m, named, setups, [], [entry], variant, example)
-        _balance(out, balance.judge(m, named, [], [entry], shown, setups=setups)[0], variant, example)
+def _per_example(out, m, named, setups, poses, clips, shown, variant, memo=None):
+    """Stance, grip and balance per example: each runs once over all examples (or reuses the checks' memo) instead of
+    rebuilding Feet, Support and Mass per example."""
+    ex_stance = memo.get(("stance", variant)) if memo is not None else None
+    if ex_stance is None:
+        ex_stance = {}
+        stance_poses = [entry[:3] + entry[4:] for entry in poses]
+        stance_clips = [entry[:4] for entry in clips]
+        holds.stance(m, named, stance_poses, stance_clips, shown, per_example=ex_stance)
+    for example, (worst, judged) in ex_stance.items():
+        if judged:
+            for measure, (value, _) in worst.items():
+                _worst(out, example, variant, measure, value)
+
+    ex_grip = memo.get(("grip", variant)) if memo is not None else None
+    if ex_grip is None:
+        ex_grip = {}
+        holds.grip(m, named, setups, poses, clips, per_example=ex_grip)
+    for example, (worst, judged) in ex_grip.items():
+        if judged:
+            _worst(out, example, variant, "grip", max(worst[k][0] for k in holds.GRIPS))
+            _worst(out, example, variant, "grip_slide", worst["slide"][0])
+
+    ex_balance = memo.get(("balance", variant)) if memo is not None else None
+    if ex_balance is None:
+        ex_balance = {}
+        balance.judge(m, named, poses, clips, shown, setups=setups, per_example=ex_balance)
+    for example, least in ex_balance.items():
+        _balance(out, least, variant, example)
 
 
 def _balance(out, least, variant, example):
@@ -180,7 +201,7 @@ def _frames(out, release, motion, counts, memo):
             _worst(out, example, variant, "see_through", back / max(hit, 1))
 
 
-def measure(release, motion, counts, log=print, memo=None):
+def measure(release, motion, counts, log=print, memo=None, written_by_variant=None, surfaces=None):
     """{example: {variant: {measure: value}}} of every example pose ("pose <name>") and clip ("clip <name>").
 
     release: build.Release; counts: {variant: {frame: (rays met from behind, rays)}} of the see-through check; memo:
@@ -209,12 +230,19 @@ def measure(release, motion, counts, log=print, memo=None):
         if len(ratios) > 1:
             _worst(out, example, "full", "stretch_step", float(np.abs(np.diff(ratios, axis=0)).max()))
     # on the props and the floor, read from dist/ as the checks read it
+    surfaces = surfaces or {}
+    closed_surface = surfaces.get("lite") or holds.Surface(light)
     for variant, shown in (("full", full), ("lite", light)):
-        named, setups, poses, written_clips = holds.written(full, variant)
-        _holds(out, full, named, setups, poses, written_clips, shown, variant, light, memo)
-        _per_example(out, full, named, setups, poses, written_clips, shown, variant)
+        named, setups, poses, written_clips = (
+            written_by_variant[variant]
+            if written_by_variant and variant in written_by_variant
+            else holds.written(full, variant)
+        )
+        surface_of = surfaces.get(variant) or (closed_surface if shown is light else holds.Surface(shown))
+        _holds(out, full, named, setups, poses, written_clips, shown, variant, light, memo, surface_of, closed_surface)
+        _per_example(out, full, named, setups, poses, written_clips, shown, variant, memo)
         if variant == "full":
-            _bands(out, full, named, setups, poses, written_clips, light)
+            _bands(out, full, named, setups, poses, written_clips, light, memo)
     return {e: {v: {k: round(x, DIGITS) for k, x in sorted(vals.items())} for v, vals in sorted(by.items())}
             for e, by in sorted(out.items())}  # fmt: skip
 

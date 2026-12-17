@@ -94,13 +94,16 @@ def role_shares(pixels, colors, expected, highlight):
     return out
 
 
-def role_view(m, q, root, role_of_cell, shot, size, setup=()):
+def role_view(m, q, root, role_of_cell, shot, size, setup=(), joined=None):
     """{role: pixels it covers, seen} in a shot: rays one pixel apart along the shot's view through the posed model
     and the props of `setup` (which hide, but have no role); the first face a ray meets from the front gives the role
     of its cell. role_of_cell: {cell: role}; size: (width, height) of the picture in pixels."""
     sk = m.skeleton
-    V, J, W, F = rays.joined(m)
-    cell = np.concatenate([layer.cell[layer.F[:, 0]] for layer in m.layers.values()]).astype(int)
+    if joined is None:
+        V, J, W, F = rays.joined(m)
+        cell = np.concatenate([layer.cell[layer.F[:, 0]] for layer in m.layers.values()]).astype(int)
+    else:
+        V, J, W, F, cell = joined
     P = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
     for prop in setup:
         prop_V, prop_F = prop.mesh()
@@ -134,6 +137,11 @@ def check_roles(release, motion, patches):
     shares, hidden, problems, shots, renders = [], {}, [], 0, 0
     models = (("full", contact.SOURCES, spec["shots"]), ("lite", contact.LITE_SOURCES, spec["lite"]))
     for variant, sources, listed in models:
+        shown_m = release.model(variant)
+        joined = (
+            *rays.joined(shown_m),
+            np.concatenate([la.cell[la.F[:, 0]] for la in shown_m.layers.values()]).astype(int),
+        )
         for shot in listed:
             if not shot.get("roles"):
                 continue
@@ -142,7 +150,7 @@ def check_roles(release, motion, patches):
             role_of_cell = {c: fixtures.ROLES[k[0]] for c, k in painted.items() if c not in lit}
             q, root = fixtures.shot_pose(release.rigged, release.clips, motion, shot)
             setup = motion.setups.get(shot.get("setup"), {}).values()
-            expected = role_view(release.model(variant), q, root, role_of_cell, shot, (width, height), setup)
+            expected = role_view(shown_m, q, root, role_of_cell, shot, (width, height), setup, joined=joined)
             colors = {role: [fixtures.role_color(spec["roleColors"], role, i) for i in sorted(set(by_id.values()))]
                       for role, by_id in shot["roles"].items()}  # fmt: skip
             shots += 1
@@ -200,7 +208,7 @@ def clean_colourings(release, motion, log=print):
     paths = stretch.listed(sk, meta["structures"])
     series = {"poses": np.array([anchors.place_pose(release.rigged, motion, name)[0] for name in motion.poses])}
     series |= {c["name"]: c["rotations"] for c in release.clips}
-    ratios = np.concatenate(list(stretch_ratios(sk, paths, series, log, file="stretch-ratios-clean").values()))
+    ratios = np.concatenate(list(stretch_ratios(sk, paths, series, log).values()))
     order = {i.id: n for n, i in enumerate(release.rigged.instances)}
     out = []
     for (frame, use), by_path in zip(frames, ratios):
