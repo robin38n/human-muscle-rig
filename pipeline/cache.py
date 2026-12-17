@@ -46,7 +46,7 @@ def _stale(stamp, outputs):
     if moved:
         return f"{moved[0]}{f' and {len(moved) - 1} more' if len(moved) > 1 else ''} changed"
     for output in outputs:
-        if held["made"].get(output.name) != trace.content(os.path.relpath(output, ROOT)):
+        if held["made"].get(output.name) != trace.content(Path(os.path.relpath(output, ROOT)).as_posix()):
             return f"{output.name} is not the file that was made"
     return None
 
@@ -69,7 +69,7 @@ def kept(stamp, work, outputs, log=print, body=BODY):
         if run.returncode:
             raise SystemExit(f"{stamp.stem} could not be made")
     else:
-        log(f"{stamp.stem} unchanged: reusing {', '.join(str(o.relative_to(ROOT)) for o in outputs)}")
+        log(f"{stamp.stem} unchanged: reusing {', '.join(o.relative_to(ROOT).as_posix() for o in outputs)}")
     trace.read(*outputs)
     return bool(why)
 
@@ -78,7 +78,7 @@ def _make(used, stamp, work, *outputs):
     """In the process `kept` starts: the work, then the record of what it used and the hashes of what it wrote."""
     module, function = work.rsplit(".", 1)
     getattr(importlib.import_module(f"{__package__}.{module}"), function)()
-    written = [os.path.relpath(output, ROOT) for output in outputs]
+    written = [Path(os.path.relpath(output, ROOT)).as_posix() for output in outputs]
     made = {Path(name).name: trace.content(name) for name in written}
     Path(stamp).write_text(json.dumps({"used": used.record(leave=written), "made": made}, indent=1) + "\n")
 
@@ -109,13 +109,41 @@ def sources(*modules):
     return [_file(name) for name in sorted(seen)]
 
 
+def code_key(*modules, extra=(), include_lock=False):
+    """AST-normalized hash of these pipeline modules and what they import (ignoring comments, docstrings and
+    formatting), evaluated inside `trace.aside()` so reading source files does not poison an active recording."""
+    import inspect
+    import textwrap
+
+    with trace.aside():
+        parts = []
+        for path in sources(*modules):
+            rel = path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path)
+            known, _ = trace._pieces(rel) if path.is_relative_to(ROOT) else trace.pieces(path.read_text("utf-8"))
+            parts.append((rel, known[trace.WHOLE]))
+        for fn in extra:
+            if callable(fn):
+                name = f"{getattr(fn, '__module__', '')}.{getattr(fn, '__qualname__', repr(fn))}"
+                try:
+                    src = textwrap.dedent(inspect.getsource(fn))
+                    parts.append((name, trace.pieces(src)[0][trace.WHOLE]))
+                except (OSError, TypeError, SyntaxError):
+                    parts.append((name, repr(fn)))
+            else:
+                parts.append(fn)
+        if include_lock:
+            parts.append(("lock", trace.lock()))
+        return key(parts)
+
+
 def key(*inputs):
     """Hash of files (Path), arrays, and lists, tuples, dicts and plain values made of them."""
     digest = hashlib.sha256()
 
     def add(item):
         if isinstance(item, Path):
-            digest.update(item.name.encode() + b"\0" + item.read_bytes())
+            with open(item, "rb") as f:
+                digest.update(item.name.encode() + b"\0" + hashlib.file_digest(f, "sha256").digest())
         elif isinstance(item, np.ndarray):
             digest.update(f"{item.dtype}{item.shape}".encode() + np.ascontiguousarray(item).tobytes())
         elif isinstance(item, dict):

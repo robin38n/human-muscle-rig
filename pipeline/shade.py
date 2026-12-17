@@ -4,6 +4,8 @@ import numpy as np
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
+from . import parallel
+
 DISTANCES = np.array([0.003, 0.006, 0.010, 0.015, 0.021, 0.028])  # sample distances along each ray (m)
 RAYS = 24
 START = 0.0015  # lift off the surface so a vertex does not shadow itself
@@ -39,16 +41,18 @@ def occlusion(points, normals, density, grid):
     t = np.cross(n, helper)
     t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
     b = np.cross(n, t)
-    visible = np.zeros(len(p))
-    for d in _hemisphere(RAYS):
+    p0 = p + n * START
+
+    def cast(d):
         direction = d[0] * t + d[1] * b + d[2] * n
         blocked = np.zeros(len(p))
         for dist in DISTANCES:
-            q = p + n * START + direction * dist
+            q = p0 + direction * dist
             hit = ndimage.map_coordinates(density, grid.index(q).T, order=1, mode="nearest") > 0.5
             blocked = np.maximum(blocked, hit * (1 - dist / (DISTANCES[-1] * 1.5)))  # near blockers count more
-        visible += 1 - blocked
-    return visible / RAYS
+        return 1 - blocked
+
+    return sum(parallel.tmap(cast, _hemisphere(RAYS))) / RAYS
 
 
 def border_field(label, radius=2, blur=1.2):
@@ -144,16 +148,24 @@ def open_sky(points, normals, density, grid):
     t = np.cross(n, helper)
     t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
     b = np.cross(n, t)
-    free = np.zeros(len(p))
-    for d in _hemisphere(RAYS):
+    p0 = p + n * START
+
+    def cast(d):
         direction = d[0] * t + d[1] * b + d[2] * n
         blocked = np.zeros(len(p), bool)
+        active = np.arange(len(p))
         for dist in SKY:
-            q = p + n * START + direction * dist
+            if not len(active):
+                break
+            q = p0[active] + direction[active] * dist
             q[:, 0] = -np.abs(q[:, 0])  # the lattice holds the right half
-            blocked |= ndimage.map_coordinates(density, grid.index(q).T, order=1, mode="nearest") > 0.5
-        free += ~blocked
-    return free / RAYS
+            hit = ndimage.map_coordinates(density, grid.index(q).T, order=1, mode="nearest") > 0.5
+            if hit.any():
+                blocked[active[hit]] = True
+                active = active[~hit]
+        return (~blocked).astype(np.float64)
+
+    return sum(parallel.tmap(cast, _hemisphere(RAYS))) / RAYS
 
 
 def outside(V, N, F, code, density, grid):
@@ -184,11 +196,17 @@ def seen_lines(V, N, F, code, line, soft, density, grid):
         trees[c] = (cKDTree(mine), mine.min(0) - NEAR[1], mine.max(0) + NEAR[1])
     ask = np.flatnonzero(out & soft & (line > 0))
     distance = np.full(len(V), np.inf)
-    for c in np.unique(code[ask]):
+
+    def measure_group(c):
         q = ask[code[ask] == c]
         lo, hi = V[q].min(0), V[q].max(0)
+        d = np.full(len(q), np.inf)
         for other, (tree, tlo, thi) in trees.items():
             if other != c and (hi >= tlo).all() and (lo <= thi).all():
-                distance[q] = np.minimum(distance[q], tree.query(V[q], distance_upper_bound=NEAR[1])[0])
+                d = np.minimum(d, tree.query(V[q], distance_upper_bound=NEAR[1])[0])
+        return q, d
+
+    for q, d in parallel.tmap(measure_group, np.unique(code[ask])):
+        distance[q] = d
     near = np.clip((NEAR[1] - distance) / (NEAR[1] - NEAR[0]), 0, 1)
     return np.where(out & soft, np.minimum(line, near), line)

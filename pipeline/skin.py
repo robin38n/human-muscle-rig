@@ -12,6 +12,7 @@ Their sum is again its own mirror image; their difference changes sign across th
 therefore zero on it. Solving the half-body once with each wall condition yields both fields.
 """
 
+import functools
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -430,6 +431,14 @@ def smooth_together(soft, bones, mirror, rounds, reach=0.006, unheld=()):
     return [W[first : first + count] for first, count in spans]
 
 
+@functools.cache
+def _children_of(parents):
+    children = {}
+    for j, p in enumerate(parents):
+        children.setdefault(p, []).append(j)
+    return children
+
+
 def twist(W, points, skeleton):
     """Hand weights from a twisting joint's parent to the joint by where a point lies along the joint's bone.
 
@@ -440,9 +449,7 @@ def twist(W, points, skeleton):
     """
     W = np.array(W, dtype=np.float64)
     points = np.asarray(points, np.float64)
-    children = {}
-    for j, p in enumerate(skeleton.parents):
-        children.setdefault(p, []).append(j)
+    children = _children_of(tuple(skeleton.parents))
     helpers = {h for between in skeleton.eases.values() for h in between}
     for joint, (start, end) in skeleton.twists.items():
         parent = skeleton.parents[joint]
@@ -499,9 +506,7 @@ def outward(W, points, skeleton, joint, start, end, blend=1.0):
     Handed over along the path of a deep bend, as in front of the hip, it is driven into itself.
     """
     W = np.array(W, dtype=np.float64)
-    children = {}
-    for j, p in enumerate(skeleton.parents):
-        children.setdefault(p, []).append(j)
+    children = _children_of(tuple(skeleton.parents))
     below, queue = [], [joint]
     for j in queue:
         below.append(j)
@@ -594,9 +599,7 @@ def ease(W, skeleton, joints=None):
     to some of the joints that have in-between joints.
     """
     W = np.array(W, dtype=np.float64)
-    children = {}
-    for j, p in enumerate(skeleton.parents):
-        children.setdefault(p, []).append(j)
+    children = _children_of(tuple(skeleton.parents))
     for joint, between in skeleton.eases.items():
         if joints is not None and joint not in joints:
             continue
@@ -618,8 +621,8 @@ def ease(W, skeleton, joints=None):
     return W / W.sum(axis=1, keepdims=True)
 
 
-def _neighbours(parents):
-    """For every joint: other joints ordered by distance along the skeleton tree, with that distance."""
+@functools.cache
+def _neighbours_cached(parents):
     n = len(parents)
     adjacency = [[] for _ in range(n)]
     for j, p in enumerate(parents):
@@ -634,8 +637,13 @@ def _neighbours(parents):
                 if other not in hops:
                     hops[other] = hops[j] + 1
                     queue.append(other)
-        out.append(sorted(((h, j) for j, h in hops.items() if j != start)))
-    return out
+        out.append(tuple(sorted(((h, j) for j, h in hops.items() if j != start))))
+    return tuple(out)
+
+
+def _neighbours(parents):
+    """For every joint: other joints ordered by distance along the skeleton tree, with that distance."""
+    return _neighbours_cached(tuple(parents))
 
 
 def top_influences(W, parents, k=MAX_INFLUENCES):

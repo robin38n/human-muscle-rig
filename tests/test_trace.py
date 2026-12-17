@@ -393,9 +393,9 @@ def test_who_asks_for_kept_work_depends_on_what_it_wrote_and_not_on_how(repo):
 
 def test_a_file_that_changed_after_the_work_read_it_leaves_no_record(repo):
     work = """
-        import subprocess
+        import subprocess, sys
         text = open("rig/data.yaml").read()
-        subprocess.run(["sh", "-c", "echo 'more: 1' >> rig/data.yaml"], check=True)  # someone else, meanwhile
+        subprocess.run([sys.executable, "-c", "open('rig/data.yaml', 'a').write('more: 1')"], check=True)
     """
     done = run(repo, work, check=False)
     assert done.returncode and "Changed: rig/data.yaml changed while the work ran" in done.stderr

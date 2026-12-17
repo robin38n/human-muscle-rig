@@ -330,9 +330,13 @@ class Carried:
         landed = centres + shift.reshape(-1, 3)
         distance, nearest = cKDTree(landed).query(points, workers=-1)
         found = centres[nearest] + (points - landed[nearest]) / size
-        near = np.flatnonzero(distance < 2 * self.spacing)
+        active = np.flatnonzero(distance < 2 * self.spacing)
         for _ in range(rounds):
-            found[near] -= STEP * (self(found[near], limb) - points[near])
+            if not len(active):
+                break
+            delta = self(found[active], limb) - points[active]
+            found[active] -= STEP * delta
+            active = active[np.abs(delta).max(axis=1) > 1e-8]
         return found
 
     def coarser(self):
@@ -510,11 +514,16 @@ class Tissue:
         start = self.start if start is None else start
         right[self.lonely] = self.start[self.lonely]
         out = np.empty_like(right)
-        for k in range(3):
+
+        def solve_axis(k):
             condition = sparse.diags(1.0 / self.matrix[k].diagonal())
-            out[:, k], failed = cg(self.matrix[k], right[:, k], x0=start[:, k], rtol=1e-6, maxiter=4000, M=condition)
+            sol, failed = cg(self.matrix[k], right[:, k], x0=start[:, k], rtol=1e-6, maxiter=4000, M=condition)
             if failed:
                 raise RuntimeError("the tissue's map did not settle")
+            return sol
+
+        for k, sol in enumerate(parallel.tmap(solve_axis, (0, 1, 2), max_workers=3)):
+            out[:, k] = sol
         return out, ask
 
     def carried(self, moved, ask):

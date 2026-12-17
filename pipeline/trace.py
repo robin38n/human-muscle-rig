@@ -143,10 +143,17 @@ def _relative(path):
     if isinstance(path, int) or path is None:
         return None
     path = os.path.abspath(os.fsdecode(path))
-    if not path.startswith(str(ROOT) + os.sep):
+    prefix = str(ROOT) + os.sep
+    if not os.path.normcase(path).startswith(os.path.normcase(prefix)):
         return None
-    parts = Path(path).relative_to(ROOT).parts
-    if parts[0].startswith(".") or parts[0] == "node_modules" or "__pycache__" in parts or parts[-1] == ".DS_Store":
+    parts = Path(path[len(prefix) :]).parts
+    if (
+        not parts
+        or parts[0].startswith(".")
+        or parts[0] == "node_modules"
+        or "__pycache__" in parts
+        or parts[-1] == ".DS_Store"
+    ):
         return None
     return "/".join(parts)
 
@@ -212,8 +219,12 @@ def _audit(event, args):
             recording.folders.add(name)
     elif event == "subprocess.Popen":
         command = args[1][0] if isinstance(args[1], (list, tuple)) and args[1] else args[0]
-        for recording in _targets():
-            recording.ran.add(Path(os.fsdecode(command)).name)
+        if command is None and isinstance(args[1], str) and args[1].strip():
+            s = args[1].lstrip()
+            command = s[1:].split('"', 1)[0] if s.startswith('"') else s.split(None, 1)[0]
+        if command is not None:
+            for recording in _targets():
+                recording.ran.add(Path(os.fsdecode(command)).name)
 
 
 def _asked(path, *args, **kwargs):
@@ -390,14 +401,24 @@ def read(*paths):
                 recording.files[name] = _sign(path)
 
 
+def used_code(*files):
+    """Count these pipeline source files (whole, AST-normalized) in the active recordings: for code whose output was
+    reused from an artifact cache without executing it."""
+    for recording in _targets():
+        for path in files:
+            if (name := _relative(path)) and name.endswith(".py"):
+                recording.named.setdefault(name, set()).add(WHOLE)
+
+
 def content(file):
     path = ROOT / file
     try:
-        return _hash(path.read_bytes())
+        with open(path, "rb") as f:
+            return hashlib.file_digest(f, "sha256").hexdigest()[:16]
     except FileNotFoundError:
         return "missing"
-    except IsADirectoryError:
-        return "folder"
+    except (IsADirectoryError, PermissionError):
+        return "folder" if path.is_dir() else "missing"
 
 
 def listing(folder):

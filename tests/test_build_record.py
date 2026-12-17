@@ -41,7 +41,7 @@ def test_the_state_of_a_checkout_is_its_commit_and_whether_the_tree_has_changes(
 def test_the_record_names_what_was_built_and_only_its_time_differs_between_two_runs(tmp_path):
     meta = build.info()
     data = {"compatibility": {"skeletonSha256": "ab" * 32}}
-    (tmp_path / f"{NAME}.json").write_text("{}\n")
+    (tmp_path / f"{NAME}.json").write_text("{}\n", newline="\n")
     path = tmp_path / meta["files"]["build"]
     first = build.write_record(path, meta, data, now=datetime(2026, 12, 3, 21, 0, 5, tzinfo=UTC))
     text = path.read_text()

@@ -4,20 +4,25 @@ Workers start fresh (spawn): forking a process that has loaded Blender or Accele
 They run at lower priority and by default on half the cores, so the build can run beside other work.
 """
 
-import fcntl
 import multiprocessing
 import os
 import pickle
 import shutil
+import sys
 import tempfile
 from collections import deque
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
 
 from . import trace
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
 
 
 def jobs():
@@ -26,7 +31,8 @@ def jobs():
 
 
 def _start(packed, recorded):
-    os.nice(10)
+    if hasattr(os, "nice"):
+        os.nice(10)
     if recorded:  # before the setup and the work are imported: what they run at import counts too
         trace.recording(callers=0).__enter__()
     setup, args = pickle.loads(packed)
@@ -36,6 +42,63 @@ def _start(packed, recorded):
 
 def _work(fn, item, recorded):
     return fn(item), trace.handed() if recorded else None
+
+
+class Pool:
+    """Reusable worker pool for callers that run several parallel phases with the same worker setup.
+
+    Avoids spawning fresh processes and re-running expensive worker setup (such as loading models) between phases.
+    With one job everything runs in this process. While the caller is recorded (`trace`), workers record what they
+    run and read and hand it back on each item.
+    """
+
+    def __init__(self, setup=None, args=(), max_workers=None):
+        self.setup, self.args = setup, args
+        self.workers = jobs() if max_workers is None else min(jobs(), max_workers)
+        self._pool = None
+        self._setup_local = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        if self._pool is not None:
+            self._pool.__exit__(*exc)
+            self._pool = None
+
+    def _ensure_pool(self, workers, recorded):
+        if self._pool is None:
+            context = multiprocessing.get_context("spawn")
+            started = (pickle.dumps((self.setup, self.args)), recorded)
+            self._pool = ProcessPoolExecutor(workers, mp_context=context, initializer=_start, initargs=started)
+            self._pool.__enter__()
+        return self._pool
+
+    def imap(self, fn, items):
+        items = list(items)
+        if self.workers == 1 or len(items) < 2:
+            if self.setup is not None and not self._setup_local:
+                self.setup(*self.args)
+                self._setup_local = True
+            yield from map(fn, items)
+            return
+        recordings = trace.open_here()
+        recorded = bool(recordings)
+        pool = self._ensure_pool(self.workers, recorded)
+
+        def result(future):
+            value, used = future.result()
+            for recording in recordings if used else ():
+                recording.add(used)
+            return value
+
+        pending = deque()
+        for item in items:
+            pending.append(pool.submit(_work, fn, item, recorded))
+            if len(pending) > 2 * self.workers:  # submit ahead only a little, so finished results do not pile up
+                yield result(pending.popleft())
+        while pending:
+            yield result(pending.popleft())
 
 
 def imap(fn, items, setup=None, args=()):
@@ -50,25 +113,18 @@ def imap(fn, items, setup=None, args=()):
             setup(*args)
         yield from map(fn, items)
         return
-    workers = min(jobs(), len(items))
-    context = multiprocessing.get_context("spawn")
-    recordings = trace.open_here()
-    started = (pickle.dumps((setup, args)), bool(recordings))
+    with Pool(setup, args, max_workers=len(items)) as pool:
+        yield from pool.imap(fn, items)
 
-    def result(future):
-        value, used = future.result()
-        for recording in recordings if used else ():
-            recording.add(used)
-        return value
 
-    with ProcessPoolExecutor(workers, mp_context=context, initializer=_start, initargs=started) as pool:
-        pending = deque()
-        for item in items:
-            pending.append(pool.submit(_work, fn, item, bool(recordings)))
-            if len(pending) > 2 * workers:  # submit ahead only a little, so finished results do not pile up
-                yield result(pending.popleft())
-        while pending:
-            yield result(pending.popleft())
+def tmap(fn, items, max_workers=None):
+    """`fn(item)` in worker threads, in order: zero spawn/pickle overhead for NumPy/SciPy C loops and subprocesses."""
+    items = list(items)
+    workers = jobs() if max_workers is None else min(jobs(), max_workers)
+    if workers <= 1 or len(items) < 2:
+        return [fn(item) for item in items]
+    with ThreadPoolExecutor(min(workers, len(items))) as pool:
+        return list(pool.map(fn, items))
 
 
 @contextmanager
@@ -88,19 +144,62 @@ def attach(folder):
     return {path.stem: np.load(path, mmap_mode="r") for path in Path(folder).glob("*.npy")}
 
 
+def _try_lock(handle):
+    """Acquire an exclusive non-blocking OS lock on `handle`, raising BlockingIOError if already held."""
+    if sys.platform == "win32":
+        handle.seek(0)
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
+            raise BlockingIOError from exc
+    else:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _lock_blocking(handle):
+    if sys.platform == "win32":
+        import time
+
+        while True:
+            try:
+                _try_lock(handle)
+                return
+            except BlockingIOError:
+                time.sleep(0.1)
+    else:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+
+
+def _unlock(handle):
+    if sys.platform == "win32":
+        handle.seek(0)
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        except OSError:
+            pass
+    else:
+        fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 @contextmanager
 def one_run_at_a_time(path, holder):
     """Hold the lock file `path` while the block runs; a second run waits for it. The OS frees it on exit."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a+") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _try_lock(lock)
         except BlockingIOError:
             lock.seek(0)
-            print(f"waiting for the pipeline run that holds {path} ({lock.read().strip() or 'unknown'})", flush=True)
-            fcntl.flock(lock, fcntl.LOCK_EX)
-        lock.seek(0)
-        lock.truncate()
-        lock.write(holder)
-        lock.flush()
-        yield
+            info = ""
+            if sys.platform != "win32":
+                info = lock.read().strip()
+            print(f"waiting for the pipeline run that holds {path} ({info or 'unknown'})", flush=True)
+            _lock_blocking(lock)
+        try:
+            lock.seek(0)
+            lock.truncate()
+            lock.write(holder)
+            lock.flush()
+            yield
+        finally:
+            _unlock(lock)
