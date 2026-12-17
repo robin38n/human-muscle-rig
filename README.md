@@ -38,7 +38,7 @@ The picture, from left to right:
 | **Stretch** | Which muscles a pose lengthens, and how far, is computed from the pose. |
 | **X-ray** | The bones and chosen structures stay solid behind the translucent rest. |
 
-The model comes in two versions, the full one and a lighter one for slower devices, as GLB (web, Android) and USDZ (RealityKit) with JSON metadata. The built files are attached to each [release](https://github.com/robin38n/human-muscle-rig/releases); the steps below build them yourself.
+The model comes in two versions, the full one and a lighter one for slower devices, as GLB (web, Android) and USDZ (RealityKit) with JSON metadata. Beside the male figure there is a female one with the same structures, joints and motion, in files of its own ([docs/INTEGRATION.md](docs/INTEGRATION.md#the-female-body)). The built files are attached to each [release](https://github.com/robin38n/human-muscle-rig/releases); the steps below build them yourself.
 
 ## Run it
 
@@ -49,13 +49,14 @@ npm install -g pnpm                 # once
 uv sync && pnpm install && pnpm exec playwright install chromium
 uv run python -m pipeline fetch     # 143 MB of BodyParts3D source data; the server is slow
 uv run python -m pipeline all       # geometry, build, renders, checks
+uv run python -m pipeline all --body female   # the same for the female body, into dist-female/
 pnpm viewer                         # http://localhost:8080
 uv run pytest
 ```
 
 `pipeline all` writes the release files to `dist/` ([what each file is](docs/INTEGRATION.md#the-files)), the test shots side by side to `build/renders/contact/` and the results of the checks to `build/verify/report.json`, with every value they measure in each example to `build/verify/values.json`, which `uv run pytest` holds to the record in `tests/data/record.json`.
 
-`pnpm viewer` opens the viewer: choose structures, poses and clips, show the muscles they use or stretch, and set joint angles in the Joints tab.
+`pnpm viewer` opens the viewer: choose structures, poses and clips, show the muscles they use or stretch, and set joint angles in the Joints tab. It shows every body that is built.
 
 <p align="center">
   <img src="docs/img/viewer.jpg" alt="The viewer in the light theme: the rail of view tools on the left, the figure in a plank with the muscles in use coloured by role and their legend, the list of poses on the right" width="100%">
@@ -67,6 +68,7 @@ uv run pytest
 - Unchanged stages are reused; `--fresh` redoes everything. A stage runs again when code it ran or a file it read changed: an edit of comments or formatting, or to a function the stage never ran, leaves it (`build/stages/`, DESIGN 4.5). With nothing changed, `all` takes its build, renders and checks as the last run left them and prints that run's results.
 - Blender's reference renders and its import check run only with `--blender`.
 - Single stages: `geometry`, `build`, `render`, `verify`. `preview --only <ids>` renders chosen structures on the bones.
+- `--body female` works on the female body on any stage ([DESIGN §43](docs/DESIGN.md#43-the-female-body)); `motion` carries a file to her first, and `carry` writes the carried file alone.
 - `--jobs N` sets the number of workers. A second run waits for the first.
 - A run ends with the wall time, CPU time and peak memory of its steps and checks (those of a second or more; all of them in `build/timing/<stage>.json`).
 - `record` makes the values of the last run the record, after a change that moves them on purpose ([DESIGN §36](docs/DESIGN.md#36-limits-by-what-shows)).
@@ -102,7 +104,7 @@ The baked poses and clips play in three.js and RealityKit as the examples do ([s
 ## How it is built
 
 - [`catalog/`](catalog): every structure with its ID, names, group, palette cell and BodyParts3D source parts.
-- [`rig/`](rig): the joints and their ranges, the example poses and clips, their equipment, the verification shots.
+- [`rig/`](rig): the joints and their ranges, the example poses and clips, their equipment, the verification shots, the proportions of the female body.
 - [`pipeline/`](pipeline): builds the model from those and checks it.
 - [`tools/`](tools), [`viewer/`](viewer): the runtime checks and the web viewer (Svelte, three.js, Vite).
 
