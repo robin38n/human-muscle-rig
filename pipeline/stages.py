@@ -59,25 +59,25 @@ def hashes(paths):
 
 def built():
     """What the build writes: the release files but the two it writes anew every time, and its fixtures."""
-    return [p for p in files("dist") if p not in REWRITTEN] + [BUILD / "verify" / f"{n}.json" for n in FIXTURES]
+    return [p for p in files(DIST) if p not in REWRITTEN] + [BUILD / "verify" / f"{n}.json" for n in FIXTURES]
 
 
 def drawn():
-    return files("build/renders/blender")
+    return files(BUILD / "renders" / "blender")
 
 
 def outside():
     """What the checks outside Python write: the viewer's shots and skin checks, RealityKit's renders and reports."""
     verify = BUILD / "verify"
     return (
-        files("build/renders/web")
+        files(BUILD / "renders" / "web")
         + sorted(verify.glob("web-skin-check*.json"))
-        + files("build/verify/realitykit", "build/verify/realitykit-lite")
+        + files(verify / "realitykit", verify / "realitykit-lite")
     )
 
 
 def checked():
-    return [BUILD / "verify" / "report.json", BUILD / "verify" / "values.json", *files("build/renders/contact")]
+    return [BUILD / "verify" / "report.json", BUILD / "verify" / "values.json", *files(BUILD / "renders" / "contact")]
 
 
 def _tool_versions():

@@ -15,7 +15,7 @@ from scipy.spatial import ConvexHull, cKDTree
 from skimage import measure
 
 from . import cache, catalog, geometry, meshops, model, rig, shade, skin, voxel
-from .paths import BUILD, ROOT
+from .paths import BODIES, BODY, BUILD, ROOT, build_of
 
 TRIANGLES = 38_000  # the whole surface after decimation
 EXTREMITY_TRIANGLES = 5_000  # of them in both hands and feet
@@ -49,16 +49,26 @@ BORDER_REACH = 0.004  # metres from a cell border over which the line between st
 PAD = 16  # mirrored slices beyond the midline, so the smoothing sees the left side
 
 
-def build(log=print):
-    """The lighter model, as build/ holds it: assembled anew when something its assembly used has changed
+def build(log=print, body=BODY):
+    """The lighter model of a body, as build/ holds it: assembled anew when something its assembly used has changed
     (cache.kept)."""
-    stored = BUILD / "lite.pkl"
-    cache.kept(BUILD / "lite.key", "lite._store", [stored], log)
+    folder = build_of(body)
+    stored = folder / "lite.pkl"
+    cache.kept(folder / "lite.key", "lite._store", [stored], log, body)
     return pickle.loads(stored.read_bytes())
 
 
 def _store():
     (BUILD / "lite.pkl").write_bytes(pickle.dumps(_assemble(print), protocol=pickle.HIGHEST_PROTOCOL))
+
+
+def _hidden():
+    """Structures that another body than the male one has no cell for on its lighter model (rig/bodies/)."""
+    if BODY == BODIES[0]:
+        return set()
+    from . import shape
+
+    return set(shape.load()["lite_without"])
 
 
 class Body:
@@ -75,7 +85,12 @@ class Body:
         group = [self.structures[sid].group if sid else "" for sid in self.ids]
         # hands and feet: where the nearest bone is one of theirs
         self.extremity = {kind: np.array([g == kind for g in group]) & self.is_bone for kind in ("hand", "foot")}
-        self.shown = np.array([not sid or "lite" in self.structures[sid].variants for sid in self.ids])
+        hidden = _hidden()
+        if unknown := hidden - set(self.structures):
+            raise ValueError(f"lite_without: no structure {sorted(unknown)[0]!r}")
+        self.shown = np.array(
+            [not sid or ("lite" in self.structures[sid].variants and sid not in hidden) for sid in self.ids]
+        )
 
     def window(self, mask_or_box, margin):
         """Slices of the lattice around a region (a boolean mask or index corners), widened by `margin` metres."""

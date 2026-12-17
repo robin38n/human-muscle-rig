@@ -9,10 +9,15 @@ from concurrent.futures import ThreadPoolExecutor
 def main():
     parser = argparse.ArgumentParser(prog="pipeline")
     stages = ["fetch", "geometry", "preview", "render", "build", "verify", "all", "motion", "space", "closeups"]
-    stages.append("record")
+    stages += ["carry", "record"]
     parser.add_argument("stage", choices=stages)
-    parser.add_argument("path", nargs="?", help="motion: a pose and clip file (JSON or YAML) or a folder of them")
-    parser.add_argument("--out", help="motion: folder for what it writes (default build/motion/<name of the path>)")
+    parser.add_argument(
+        "path", nargs="?", help="motion, carry: a pose and clip file (JSON or YAML) or a folder of them"
+    )
+    parser.add_argument(
+        "--out",
+        help="motion: folder for what it writes (default build/motion/<name of the path>); carry: the file it writes",
+    )
     parser.add_argument(
         "--only", help="preview: comma-separated structure ids to show on the bones; render: shot name prefix"
     )
@@ -20,6 +25,7 @@ def main():
     parser.add_argument("--keep-geometry", action="store_true", help="all: reuse the geometry in build/")
     parser.add_argument("--fresh", action="store_true", help="ignore results in build/ kept for unchanged inputs")
     parser.add_argument("--jobs", type=int, help="worker processes (default: PIPELINE_JOBS, or half the cores)")
+    parser.add_argument("--body", help="the body to work on: male (default) or female; each has folders of its own")
     parser.add_argument("--limb", action="append", choices=["arm", "leg", "trunk"], help="space: a limb (default all)")
     parser.add_argument("--level", choices=["easy", "limit"], help="space: one level of the limits (default both)")
     parser.add_argument("--samples", type=int, help="space: random poses inside each limb's box (default 256)")
@@ -29,8 +35,10 @@ def main():
         help="all, verify: also run the Blender checks (reference renders, glTF import); motion, space: render",
     )
     args = parser.parse_args()
-    if (args.stage == "motion") != (args.path is not None):
-        parser.error("a path goes with the stage motion, and only with it")
+    if (args.stage in ("motion", "carry")) != (args.path is not None):
+        parser.error("a path goes with the stages motion and carry, and only with them")
+    if args.body:  # before anything imports paths.py, which reads it; the processes this run starts inherit it
+        os.environ["PIPELINE_BODY"] = args.body
     if args.jobs:
         os.environ["PIPELINE_JOBS"] = str(args.jobs)  # the workers read it too
     if args.fresh:
@@ -111,6 +119,10 @@ def _run(args):
         from . import bake
 
         bake.run(args.path, args.out, blender=args.blender)
+    elif args.stage == "carry":
+        from . import carry
+
+        carry.write(args.path, args.out)
 
 
 def _all(args, used):

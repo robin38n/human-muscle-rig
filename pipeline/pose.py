@@ -18,7 +18,7 @@ import yaml
 from scipy.spatial import cKDTree
 
 from . import props
-from .paths import RIG, ROOT
+from .paths import BODIES, BODY, RIG, ROOT, build_of
 
 FPS = 30
 IDENTITY = np.array([0.0, 0.0, 0.0, 1.0])
@@ -135,6 +135,11 @@ def check(data, where):
         raise ValueError(f"{where}: {at + ': ' if at else ''}{error.message}")
 
 
+def examples(body=BODY):
+    """The motion files of the examples on a body: rig/motion/, or what `carry.examples` made of it for another one."""
+    return RIG / "motion" if body == BODIES[0] else build_of(body) / "motion.json"
+
+
 def read(file, strict=False):
     """One motion file in the short form, with an empty section or entry as {}; `strict`: checked against the format
     first, a JSON file as it is and a YAML file in the public form (the pipeline's own checks of poses and clips come
@@ -149,23 +154,28 @@ def read(file, strict=False):
                 data[section] = {n: e or {} for n, e in entries.items()} if isinstance(entries, dict) else entries
     if strict:
         check(data if file.suffix == ".json" else public_form(data), file.name)
-    elif unknown := set(data) - {*SECTIONS, "$schema"}:
+    elif unknown := set(data) - {*SECTIONS, "$schema", "body"}:
         raise ValueError(f"{file.name}: unknown section {sorted(unknown)[0]!r}")
     return short_form(data)
 
 
 def load(path, strict=False):
-    """{section: {name: entry}} of one motion file, or of every motion file in a folder taken together."""
+    """{section: {name: entry}} of one motion file, or of every motion file in a folder taken together, and `body` where
+    they are written on another body than the male one."""
     path = Path(path)
     merged = {section: {} for section in SECTIONS}
+    bodies = set()
     for file in sorted(p for p in path.iterdir() if p.suffix in SUFFIXES) if path.is_dir() else [path]:
         data = read(file, strict)
+        bodies.add(data.get("body", BODIES[0]))
+        if len(bodies) > 1:
+            raise ValueError(f"{file.name}: on the {data.get('body', BODIES[0])} body, others of its folder are not")
         for section in SECTIONS:
             for name, entry in data.get(section, {}).items():
                 if name in merged[section]:
                     raise ValueError(f"{file.name}: {section} already has {name!r}")
                 merged[section][name] = entry
-    return merged
+    return merged if bodies <= {BODIES[0]} else {**merged, "body": bodies.pop()}
 
 
 def _entries(data, pose, clip):
@@ -287,16 +297,23 @@ def based(poses, name, above=()):
 class Motion:
     """Poses, clips and equipment setups for one skeleton.
 
-    path: a motion file or a folder of them, or a list of such; a name in a later one replaces the same name in
-    those before it (files of one folder may use a name once).
+    path: a motion file or a folder of them, what `load` made of one, or a list of such; a name in a later one replaces
+    the same name in those before it (files of one folder may use a name once). Default: the examples. All of them are
+    written on the skeleton's body (`carry.motion` makes one of another body's).
     """
 
-    def __init__(self, skeleton, path=RIG / "motion", body=None, anchors=None):
+    def __init__(self, skeleton, path=None, body=None, anchors=None):
         self.skeleton = skeleton
         self.body = body  # with a body, hanging limbs rest against it instead of passing through
         self.anchors = anchors or {}  # {name: anchors.Anchor}: what the holds of poses and clips may name
         data = {section: {} for section in SECTIONS}
-        for part in map(load, path if isinstance(path, (list, tuple)) else [path]):
+        path = examples(skeleton.body) if path is None else path
+        for part in path if isinstance(path, (list, tuple)) else [path]:
+            part = part if isinstance(part, dict) else load(part)
+            if (on := part.get("body", BODIES[0])) != skeleton.body:
+                raise ValueError(
+                    f"a motion file of the {on} body on the {skeleton.body} one: carry it first (DESIGN §43)"
+                )
             for section in SECTIONS:
                 data[section].update(part[section])
         self.written = data["poses"]  # as the files write them, before `base` is filled in
@@ -313,6 +330,11 @@ class Motion:
                 )
             self.anchors = {**self.anchors, **places.parse(skeleton, self.own_anchors)}
         self._solved = {}
+
+    @property
+    def mark(self):
+        """What a motion file of this skeleton's body says of it (`body`): nothing for the male one."""
+        return {} if self.skeleton.body == BODIES[0] else {"body": self.skeleton.body}
 
     @property
     def public(self):

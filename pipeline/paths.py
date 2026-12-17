@@ -1,9 +1,27 @@
+import os
 from pathlib import Path
 
-NAME = "human-muscle-rig"
+PROJECT = "human-muscle-rig"
+BODIES = ("male", "female")
+# The body this process works on: `--body`, which sets PIPELINE_BODY for the processes a run starts as well. Each body
+# has its own folders and file names (DESIGN §43): no kept result and no file of one can stand for the other's, though
+# a record of what a result used (trace.py) does not see the environment.
+BODY = os.environ.get("PIPELINE_BODY") or BODIES[0]
+if BODY not in BODIES:
+    raise SystemExit(f"PIPELINE_BODY is {BODY!r}: one of {', '.join(BODIES)}")
+CARRIED = BODY != BODIES[0]  # whether it is the male one, BodyParts3D's own, carried to another shape (shape.py)
+
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".cache"
-BUILD = ROOT / "build"
-DIST = ROOT / "dist"
 CATALOG = ROOT / "catalog"
 RIG = ROOT / "rig"
+
+
+def build_of(body):
+    """The folder a body is built in."""
+    return ROOT / "build" if body == BODIES[0] else ROOT / "build" / body
+
+
+BUILD = build_of(BODY)
+DIST = ROOT / (f"dist-{BODY}" if CARRIED else "dist")
+NAME = f"{PROJECT}.{BODY}" if CARRIED else PROJECT  # what every file of its release is named by

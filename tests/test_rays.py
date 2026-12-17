@@ -156,8 +156,13 @@ def test_a_patch_takes_the_highlight_of_its_covering_or_deep_structure_in_the_no
 
 def test_the_metadata_lists_the_patches_of_both_variants_once_in_the_order_of_the_patch_list():
     cells = [c.cell + side for entry in patches.load() for c in entry.covering for side in (0, 1)]
-    full = [{"cell": c, "variants": ["full", "lite"]} for c in cells if c not in (348, 349)]
-    lite = [{"cell": c, "variants": ["lite"] if c in (348, 349) else ["full", "lite"]} for c in cells]
+    both = ["full", "lite"]
+    full = [{"cell": c, "variants": both, "faces": 9} for c in cells if c not in (348, 349)]
+    lite = [{"cell": c, "variants": ["lite"] if c in (348, 349) else both, "faces": 9} for c in cells]
     listed = build.listed_patches({"full": full, "lite": lite})
     assert [p["cell"] for p in listed] == cells
     assert [p["variants"] for p in listed if p["cell"] in (348, 349)] == [["lite"], ["lite"]]
+    # a body without a face of one on one of its models, and of another on either (DESIGN 43)
+    lacking = [{**p, "faces": 0 if p["cell"] in (336, 348) else 9} for p in lite]
+    listed = {p["cell"]: p["variants"] for p in build.listed_patches({"full": full, "lite": lacking})}
+    assert listed[336] == ["full"] and listed[337] == both and 348 not in listed

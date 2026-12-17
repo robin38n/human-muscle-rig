@@ -20,6 +20,7 @@ from . import (
     balance,
     build,
     cache,
+    carry,
     examples,
     fixtures,
     limits,
@@ -180,8 +181,10 @@ def solve(path, out=None, log=print):
         if not own["poses"] and not own["clips"]:
             raise ValueError(f"{path.name}: no poses or clips")
         rigged, light = models(log)
+        carry.run(log)
+        own = carry.motion(path, log)  # on another body than the file's, carried to it
         sk = rigged.skeleton
-        every = pose.Motion(sk, [RIG / "motion", path], body=pose.Body(rigged), anchors=anchors.load(sk))
+        every = pose.Motion(sk, [pose.examples(), own], body=pose.Body(rigged), anchors=anchors.load(sk))
         motion = every.only(own["poses"], own["clips"])
         # the rigged model stands in for the full one: the patches change cells, not the surface
         release = build.Release(rigged, rigged, light, build.sample_clips(rigged, motion), {})

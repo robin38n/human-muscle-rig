@@ -17,7 +17,7 @@ import yaml
 from scipy.spatial import ConvexHull, QhullError
 
 from . import anchors, pose, props
-from .paths import RIG
+from .paths import BODIES, RIG
 
 TOUCH = 0.01  # a point of the body this near the floor touches it, as in the check "stance"
 STAND = 0.005  # a body with a point this near the floor rests on it: the 5 mm an anchor may miss it by (stance)
@@ -31,12 +31,30 @@ KINDS = ("on surfaces", "on a bar or ring")  # what holds a judged frame: the fl
 TOWARD = (("to the left", "to the right"), ("towards the head", "towards the feet"), ("in front", "behind"))
 
 
+def _table(path, body):
+    """The table of segments, with the numbers of a body (`balance` in rig/bodies/<body>.yaml) in place of a man's, and
+    the way from a place on him, (skeleton, joint, offset), to the offset of that place on the skeleton's body."""
+    data = yaml.safe_load(open(path, encoding="utf-8"))
+    if body == BODIES[0]:
+        return data, lambda skeleton, joint, offset: offset
+    from . import shape
+
+    own = shape.load(body)["balance"]
+    for name in ("waist", "chest"):
+        data["points"][name]["line"][2] = own[name]
+    if set(own["segments"]) != set(data["segments"]):
+        raise ValueError(f"balance of the {body} body: its segments are not those of {path.name}")
+    for name, (mass, com) in own["segments"].items():
+        data["segments"][name] |= {"mass": mass, "com": com}
+    return data, lambda skeleton, joint, offset: shape.place(skeleton, joint, offset)[0]
+
+
 class Mass:
     """The segments of a table (rig/balance.yaml) on a skeleton: for each its mass, its joint and its centre in that
     joint's frame at rest."""
 
     def __init__(self, skeleton, path=RIG / "balance.yaml"):
-        data = yaml.safe_load(open(path, encoding="utf-8"))
+        data, carried = _table(path, skeleton.body)
         sk = skeleton
         names = set(sk.names)
 
@@ -48,7 +66,7 @@ class Mass:
             if spec is None:
                 return np.array(sk.positions[sk.index(joint(name, side))], float)
             if "joint" in spec:
-                x, y, z = spec["at"]
+                x, y, z = carried(sk, joint(spec["joint"], "_r"), spec["at"])
                 return sk.positions[sk.index(joint(spec["joint"], side))] + [-x if side == "_l" else x, y, z]
             if "mean" in spec:
                 return np.mean([point(n, side) for n in spec["mean"]], axis=0)

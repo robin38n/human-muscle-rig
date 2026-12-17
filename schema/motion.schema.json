@@ -6,6 +6,7 @@
   "additionalProperties": false,
   "properties": {
     "$schema": {"description": "Ignored: room for an editor's link to this schema.", "type": "string"},
+    "body": {"description": "The body the file is written on, as the metadata's `body` names it, where it is not the male one: its lengths are that body's size and its angles were fitted to it. The pipeline carries a file of the male body to another (docs/INTEGRATION.md, \"The female body\").", "enum": ["female"]},
     "poses": {"type": "object", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/pose"}},
     "clips": {"type": "object", "propertyNames": {"$ref": "#/$defs/name"}, "additionalProperties": {"$ref": "#/$defs/clip"}},
     "setups": {

@@ -18,10 +18,16 @@ import numpy as np
 from . import anchors, balance, pose, stretch
 from .checks import body, holds, lengths, surface
 from .checks.files import _metadata
-from .paths import BUILD, ROOT
+from .paths import BODIES, BODY, ROOT, build_of
 
-VALUES = BUILD / "verify" / "values.json"
-RECORD = ROOT / "tests" / "data" / "record.json"
+
+def files_of(body):
+    """The values of the last run on a body, and their record: each body has its own (DESIGN §43)."""
+    name = "record.json" if body == BODIES[0] else f"record.{body}.json"
+    return build_of(body) / "verify" / "values.json", ROOT / "tests" / "data" / name
+
+
+VALUES, RECORD = files_of(BODY)
 LOWER_WORSE = {"volume_low", "stretch_low", "balance", "balance_held"}  # the others are worse when higher
 # how much a value may come out worse than recorded without counting: the run-to-run noise. Two runs on this machine
 # give the same values. Every rest position moved by one float32 step at random, as another machine's arithmetic may
