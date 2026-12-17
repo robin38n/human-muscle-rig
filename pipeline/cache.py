@@ -162,6 +162,19 @@ def key(*inputs):
     return digest.hexdigest()
 
 
+def model_key(m):
+    """Content digest of a model's skeleton, layers and instances for artifact, render and verification caches."""
+    sk = m.skeleton
+    return key(
+        sk.names,
+        sk.parents,
+        sk.positions,
+        sk.offsets,
+        [(n, la.V, la.N, la.UV, la.joints, la.weights, la.F, la.cell, la.occlusion) for n, la in m.layers.items()],
+        [(i.id, i.cell, i.side, i.triangles) for i in m.instances],
+    )
+
+
 def valid(stamp, key, *results):
     """Whether the results exist and were made from inputs with this key (stored in the file `stamp`)."""
     return enabled and stamp.exists() and stamp.read_text() == key and all(r.exists() for r in results)

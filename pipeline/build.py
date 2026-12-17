@@ -144,17 +144,6 @@ def _file_sha256(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def _model_digest(m):
-    sk = m.skeleton
-    return cache.key(
-        sk.names,
-        sk.parents,
-        sk.positions,
-        sk.offsets,
-        [(name, la.V, la.N, la.UV, la.joints, la.weights, la.F) for name, la in m.layers.items()],
-    )
-
-
 def _clip_digest(clip):
     return cache.key(clip["name"], clip["times"], clip["rotations"], clip["root_translation"])
 
@@ -180,7 +169,9 @@ def _cached_file(filename, key, writer, *, code_modules=(), extra_reads=(), fold
         hit = cache.valid(stamp, key, cached)
     if hit:
         if code_modules:
-            trace.used_code(*cache.sources(*code_modules))
+            with trace.aside():
+                mods = cache.sources(*code_modules)
+            trace.used_code(*mods)
         if extra_reads:
             trace.read(*extra_reads)
         return cached, True
@@ -280,16 +271,6 @@ def write_clip_files(m, clips, meta, out=DIST):
         (out / files["data"]).write_bytes(compact.pack(bake.baked_clip(m.skeleton, clip)))
 
 
-def write_setup_files(motion, meta):
-    """A GLB and a USDZ of the props of every setup: static meshes in the figure's world, in the prop colour."""
-    color = props.color()
-    for name, setup in motion.setups.items():
-        meshes = props.static_meshes(setup)
-        files = props.files(name)
-        export_glb.write_static(DIST / files["glb"], name, meshes, color, meta)
-        export_usd.write_static(str(DIST / files["usdz"]), name, meshes, color, meta)
-
-
 @dataclass
 class Release:
     """The models of a build and what was worked out on them."""
@@ -302,12 +283,6 @@ class Release:
 
     def model(self, variant):
         return self.full if variant == "full" else self.lite
-
-
-def clear(folder):
-    """An empty folder: files of earlier builds under other names do not stay among the release's."""
-    shutil.rmtree(folder, ignore_errors=True)
-    folder.mkdir()
 
 
 def _store_patched():
@@ -406,14 +381,14 @@ def run(log=print):
     DIST.mkdir(parents=True, exist_ok=True)
     expected = set()
 
-    glb_code = cache.code_key("export_glb")
-    usd_code = cache.code_key("export_usd")
+    glb_code = cache.code_key("export_glb", include_lock=True)
+    usd_code = cache.code_key("export_usd", include_lock=True)
     clip_data_code = cache.code_key("compact", "bake")
     meshopt_key = _meshopt_tool_key()
-    full_digest, lite_digest = _model_digest(release.full), _model_digest(light)
+    full_digest, lite_digest = cache.model_key(release.full), cache.model_key(light)
     clip_digests = [_clip_digest(clip) for clip in clips]
     carrier = _clip_carrier(m)
-    carrier_digest = _model_digest(carrier)
+    carrier_digest = cache.model_key(carrier)
     prop_color = props.color()
     setup_meshes = {name: props.static_meshes(setup) for name, setup in motion.setups.items()}
     starts, _ = export_usd.timeline(clips, rest_frame=True)

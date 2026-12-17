@@ -69,19 +69,17 @@ def _test_imports(path):
     return mods
 
 
-def _pipeline_module_name(rel_path):
-    p = Path(rel_path)
-    if p.parts[0] != "pipeline" or p.suffix != ".py":
-        return None
-    parts = p.relative_to("pipeline").with_suffix("").parts
-    if parts and parts[-1] == "__init__":
-        parts = parts[:-1]
-    return ".".join(parts) if parts else None
+# Function-local imports that tests depend on without pulling the full pipeline graph into every module
+_LAZY_DEPS = {
+    "bake": ("balance", "carry", "fixtures", "limits", "rays", "render", "stretch", "verify"),
+}
+_EXTRA_TESTS = {
+    "pipeline/runtime.py": ("test_stages.py",),
+}
 
 
 def _top_level_sources(*modules):
-    """Top-level pipeline import closure of `modules` (avoids pulling in the whole pipeline through lazy function-local
-    imports like `verify.run` -> `build`), for targeted `--changed` test selection."""
+    """Top-level pipeline import closure of `modules` (plus `_LAZY_DEPS`), for targeted `--changed` selection."""
     todo, seen = list(modules), set()
     while todo:
         name = todo.pop()
@@ -93,6 +91,7 @@ def _top_level_sources(*modules):
         seen.add(name)
         parts = name.split(".")
         todo += [".".join(parts[:i]) for i in range(1, len(parts))]
+        todo += _LAZY_DEPS.get(name, ())
         package = parts if path.name == "__init__.py" else parts[:-1]
         try:
             tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -124,6 +123,9 @@ def affected_tests(changed_files=None):
             return all_tests
         elif rel.startswith("pipeline/") and rel.endswith(".py"):
             changed_pipeline_files.add(p.resolve())
+            for extra in _EXTRA_TESTS.get(rel, ()):
+                if (TESTS_DIR / extra).exists():
+                    selected.add(TESTS_DIR / extra)
         elif rel.startswith("rig/"):
             for name in (
                 "test_anchors.py",

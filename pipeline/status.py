@@ -76,7 +76,7 @@ def collect():
         nxt = "uv run python -m pipeline fetch"
     elif items["geometry"]["status"] != "fresh" or items["build"]["status"] != "fresh":
         nxt = f"uv run python -m pipeline all --no-runtime{body_flag}"
-    elif items["verify"]["status"] != "fresh":
+    elif items["verify"]["status"] != "fresh" and items["verify (blender)"]["status"] != "fresh":
         nxt = f"uv run python -m pipeline verify{body_flag}"
     elif items["runtime"]["status"] != "fresh":
         nxt = f"uv run python -m pipeline all{body_flag}"

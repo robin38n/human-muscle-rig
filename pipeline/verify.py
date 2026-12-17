@@ -97,7 +97,18 @@ from .checks.surface import (  # noqa: F401
     see_through_frames,
     see_through_place,
 )
-from .paths import BUILD, DIST, NAME, RIG, ROOT  # noqa: F401
+from .paths import BUILD, CATALOG, DIST, NAME, RIG, ROOT  # noqa: F401
+
+RUNTIME_CHECKS = (
+    "highlights visible",
+    "roles visible",
+    "three.js skinning",
+    "three.js skinning, meshopt",
+    "three.js skinning, lite",
+    "three.js skinning, lite meshopt",
+    "RealityKit",
+    "RealityKit, lite",
+)
 
 
 def _slug(name):
@@ -120,18 +131,6 @@ def _dir_sig(folder, suffix=".png"):
         if not folder.exists():
             return ()
         return tuple(_file_sig(p) for p in sorted(folder.rglob(f"*{suffix}")) if p.is_file())
-
-
-def _model_sig(m):
-    sk = m.skeleton
-    return disk_cache.key(
-        sk.names,
-        sk.parents,
-        sk.positions,
-        sk.offsets,
-        [(n, la.V, la.N, la.UV, la.joints, la.weights, la.F, la.cell, la.occlusion) for n, la in m.layers.items()],
-        [(i.id, i.cell, i.side, i.triangles) for i in m.instances],
-    )
 
 
 def _clips_sig(clips):
@@ -163,10 +162,14 @@ def _motion_sig(motion):
     )
 
 
-def _filter_checks(checks, only):
+def _filter_terms(only):
     if not only:
-        return checks
-    terms = [t.strip().lower() for t in (only.split(",") if isinstance(only, str) else only) if t.strip()]
+        return []
+    return [t.strip().lower() for t in (only.split(",") if isinstance(only, str) else only) if t.strip()]
+
+
+def _filter_checks(checks, only):
+    terms = _filter_terms(only)
     if not terms:
         return checks
     selected = [c for c in checks if any(term in c[0].lower() for term in terms)]
@@ -176,13 +179,31 @@ def _filter_checks(checks, only):
     return selected
 
 
-def run(release=None, log=print, blender=True, rendered=None, only=None, list_checks=False, measure_record=True):
+def needs_runtime(only=None, include_runtime=True):
+    """Whether verifying with these options selects any check that depends on runtime renders or reports."""
+    if not include_runtime:
+        return False
+    terms = _filter_terms(only)
+    return not terms or any(any(term in name.lower() for term in terms) for name in RUNTIME_CHECKS)
+
+
+def run(
+    release=None,
+    log=print,
+    blender=True,
+    rendered=None,
+    only=None,
+    list_checks=False,
+    measure_record=True,
+    include_runtime=True,
+):
     """Every check, on both models where it applies (DESIGN §13.7); `release` is build.Release; `rendered`, when
     given, runs before the first check that reads the renders and the reports of the tools outside Python.
 
     `only`: comma-separated case-insensitive substrings to filter checks (skips record.measure and report.json).
     `list_checks`: list every check and its cache status (cached/stale) without running them.
     `measure_record`: write build/verify/values.json (skipped automatically when `only` is set).
+    `include_runtime`: include checks that read three.js/RealityKit renders and reports (False under `--no-runtime`).
     """
     from . import balance, build, contact, patches, stages, timing
 
@@ -269,7 +290,6 @@ def run(release=None, log=print, blender=True, rendered=None, only=None, list_ch
 
         return check_external("rk", BUILD / "verify" / folder / "rkcheck.json", passed)
 
-    # Cached digests for per-check invalidation (all evaluated lazily inside trace.aside())
     @memoize
     def fsig(path):
         return _file_sig(path)
@@ -281,12 +301,8 @@ def run(release=None, log=print, blender=True, rendered=None, only=None, list_ch
     @memoize
     def rel_sig(part):
         rel = get_release()
-        if part == "rigged":
-            return _model_sig(rel.rigged)
-        if part == "full":
-            return _model_sig(rel.full)
-        if part == "lite":
-            return _model_sig(rel.lite)
+        if part in ("rigged", "full", "lite"):
+            return disk_cache.model_key(getattr(rel, part))
         if part == "clips":
             return _clips_sig(rel.clips)
         if part == "motion":
@@ -308,9 +324,11 @@ def run(release=None, log=print, blender=True, rendered=None, only=None, list_ch
     shots_path = BUILD / "verify" / "shots.json"
     body_npz = BUILD / "body.npz"
     limits_yaml = RIG / "limits.yaml"
-    patches_yaml = RIG / "patches.yaml"
+    balance_yaml = RIG / "balance.yaml"
     usage_yaml = RIG / "usage.yaml"
-    structures_yaml = RIG / "structures.yaml"
+    patches_yaml = CATALOG / "patches.yaml"
+    structures_yaml = CATALOG / "structures.yaml"
+    groups_yaml = CATALOG / "groups.yaml"
     validate_mjs = ROOT / "tools" / "validate-gltf.mjs"
 
     def _run_stance(variant):
@@ -327,799 +345,360 @@ def run(release=None, log=print, blender=True, rendered=None, only=None, list_ch
         memo[("grip", variant)] = ex
         return res
 
-    def _run_balance():
-        rel = get_release()
-        ex = {}
-        res = balance.check(rel.full, *get_written("full"), rel.lite, per_example=ex)
-        memo[("balance", "lite")] = ex
-        return res
+    def item(name, fn, tag, *, parts=(), files=(), mods=(), lock=False, extra=(), runtime=False):
+        """Declarative check spec: `files` feeds both the content key (`fsig`) and `trace.read` on cache hits."""
 
-    # (name, fn, key_fn -> (key, code_modules, file_reads), after_rendered)
+        def key_fn():
+            file_list = tuple(files() if callable(files) else files)
+            extra_vals = tuple(extra() if callable(extra) else extra)
+            vals = [tag, *(rel_sig(p) for p in parts), *(fsig(f) for f in file_list), *extra_vals]
+            if mods:
+                vals.append(code_sig(*mods, include_lock=lock))
+            return disk_cache.key(*vals), mods, file_list
+
+        return (name, fn, key_fn, runtime)
+
+    def variant_checks(variant):
+        full_v = variant == "full"
+        sfx = "" if full_v else ", lite"
+        glb = DIST / FILES[variant]["glb"]
+        usdz = DIST / FILES[variant]["usdz"]
+        ref_json = BUILD / "verify" / ("reference.json" if full_v else "reference-lite.json")
+        body_part = "rigged" if full_v else "lite"
+        out = [
+            item(
+                f"glTF validator{sfx}",
+                check_gltf_validator if full_v else (lambda: check_gltf_validator("lite")),
+                ("gltf_val", variant),
+                files=(lambda: (glb, meta_path, validate_mjs, *setup_file_paths("glb")))
+                if full_v
+                else (glb, validate_mjs),
+                mods=("checks.files",),
+            ),
+            item(
+                f"GLB structure{sfx}",
+                check_glb_structure if full_v else (lambda: check_glb_structure("lite")),
+                ("glb_struct", variant),
+                files=(glb, meta_path),
+                mods=("checks.files",),
+            ),
+            item(
+                f"budgets{sfx}",
+                check_budgets if full_v else (lambda: check_budgets("lite")),
+                ("budgets", variant),
+                files=(meta_path, *(DIST / p for p in FILES[variant].values())),
+                mods=("checks.files",),
+            ),
+            item(
+                f"usdchecker --arkit{sfx}",
+                check_usd_checker if full_v else (lambda: check_usd_checker("lite")),
+                ("usdchecker", variant),
+                files=(lambda: (meta_path, usdz, *setup_file_paths("usdz")))
+                if full_v
+                else tuple(DIST / p for k, p in FILES["lite"].items() if k.startswith("usdz")),
+                extra=lambda: (shutil.which("usdchecker"),),
+                mods=("checks.files",),
+            ),
+            item(
+                f"OpenUSD skinning{sfx}",
+                check_usd_skinning if full_v else (lambda: check_usd_skinning("lite")),
+                ("usd_skin", variant),
+                files=(usdz, meta_path, ref_json),
+                mods=("checks.files",),
+                lock=True,
+            ),
+        ]
+        if full_v:
+            out.append(
+                item(
+                    "setup files",
+                    check_setup_files,
+                    "setups",
+                    files=lambda: (meta_path, *setup_file_paths("glb"), *setup_file_paths("usdz")),
+                    mods=("checks.files",),
+                    lock=True,
+                )
+            )
+        else:
+            out.append(
+                item(
+                    "lite USDZ without the timeline",
+                    check_usd_without_timeline,
+                    "usd_bare",
+                    files=(meta_path, usdz, DIST / FILES["lite"]["usdzNoClips"]),
+                    mods=("checks.files",),
+                    lock=True,
+                )
+            )
+        out.extend(
+            [
+                item(
+                    f"Blender import skinning{sfx}",
+                    lambda v=variant: blender_import(v),
+                    ("blender_imp", variant),
+                    files=(glb, ref_json),
+                    extra=(blender,),
+                    mods=("checks.files", "blender_ops"),
+                    lock=True,
+                ),
+                item(
+                    f"deformation{sfx}",
+                    (lambda: check_deformation(get_release().rigged, get_release().clips, get_motion(), memo=memo))
+                    if full_v
+                    else (
+                        lambda: check_deformation(
+                            get_release().lite, get_release().clips, get_motion(), LITE_LIMITS, memo, "lite"
+                        )
+                    ),
+                    ("deform", variant),
+                    parts=(body_part, "clips", "motion"),
+                    mods=("checks.body",),
+                ),
+            ]
+        )
+        if full_v:
+            out.extend(
+                [
+                    item(
+                        "structures stay apart",
+                        lambda: check_contacts(get_release().rigged, get_release().clips, get_motion(), memo),
+                        "contacts",
+                        parts=("rigged", "clips", "motion"),
+                        mods=("checks.body",),
+                    ),
+                    item(
+                        "limbs out of the trunk",
+                        lambda: check_limbs(
+                            get_release().rigged, get_release().clips, get_motion(), memo, limbs=get_limbs()
+                        ),
+                        "limbs",
+                        parts=("rigged", "clips", "motion"),
+                        mods=("checks.body",),
+                    ),
+                ]
+            )
+        out.extend(
+            [
+                item(
+                    f"limits hold{sfx}",
+                    (lambda: check_limits(get_release().rigged, get_motion(), trunk=True, limbs=get_limbs()))
+                    if full_v
+                    else (lambda: check_limits(get_release().lite, get_motion(), LITE_JOINT_LIMITS)),
+                    ("limits", variant),
+                    parts=(body_part, "motion"),
+                    files=(limits_yaml,),
+                    mods=("checks.body",),
+                ),
+                item(
+                    f"anchors and props{sfx}",
+                    (
+                        lambda: check_anchors(
+                            get_release().full,
+                            *get_written("full"),
+                            closed=get_release().lite,
+                            memo=memo,
+                            body=get_surface("full"),
+                            enclosing=get_surface("lite"),
+                        )
+                    )
+                    if full_v
+                    else (
+                        lambda: check_anchors(
+                            get_release().full,
+                            *get_written("lite"),
+                            get_release().lite,
+                            closed=get_release().lite,
+                            memo=memo,
+                            body=get_surface("lite"),
+                            enclosing=get_surface("lite"),
+                        )
+                    ),
+                    ("anchors", variant),
+                    parts=("full", "lite"),
+                    files=(glb, meta_path),
+                    mods=("checks.holds",),
+                ),
+                item(
+                    "grip on a bar" if full_v else "grip on a bar, lite",
+                    lambda v=variant: _run_grip(v),
+                    ("grip", variant),
+                    parts=("full",),
+                    files=(glb, meta_path),
+                    mods=("checks.holds",),
+                ),
+            ]
+        )
+        if full_v:
+            out.append(
+                item(
+                    "bands",
+                    lambda: check_bands(get_release().full, *get_written("full"), get_release().lite, memo=memo),
+                    "bands",
+                    parts=("full", "lite"),
+                    files=(glb, meta_path),
+                    mods=("checks.holds",),
+                )
+            )
+        out.append(
+            item(
+                f"stance{sfx}",
+                lambda v=variant: _run_stance(v),
+                ("stance", variant),
+                parts=("full",) if full_v else ("full", "lite"),
+                files=(glb, meta_path),
+                mods=("checks.holds",),
+            )
+        )
+        if full_v:
+            out.append(
+                item(
+                    "balance",
+                    lambda: balance.check(get_release().full, *get_written("full"), get_release().lite),
+                    "balance",
+                    parts=("full", "lite"),
+                    files=(glb, meta_path, balance_yaml),
+                    mods=("balance",),
+                )
+            )
+        out.append(
+            item(
+                f"left/right symmetry{sfx}",
+                lambda v=variant: check_symmetry(get_release().model(v), get_listed()),
+                ("sym", variant),
+                parts=(variant,),
+                files=(meta_path, structures_yaml),
+                mods=("checks.body",),
+            )
+        )
+        if not full_v:
+            out.append(
+                item(
+                    "closed 2-manifold, lite",
+                    lambda: check_closed(get_release().lite),
+                    ("closed", "lite"),
+                    parts=("lite",),
+                    mods=("checks.surface",),
+                )
+            )
+        out.extend(
+            [
+                item(
+                    f"see-through{sfx}",
+                    lambda v=variant: see_through(v),
+                    ("seethrough", variant),
+                    parts=(variant, "clips", "motion"),
+                    files=(limits_yaml,),
+                    mods=("checks.surface", "rays"),
+                ),
+                item(
+                    f"cells and patches seen{sfx}",
+                    lambda v=variant: seen(v),
+                    ("seen", variant),
+                    parts=(variant, "clips", "motion"),
+                    files=(body_npz, shots_path, meta_path, patches_yaml, structures_yaml, limits_yaml),
+                    mods=("checks.surface", "rays", "patches"),
+                ),
+                item(
+                    f"colours read clean{sfx}",
+                    lambda v=variant: clean(v),
+                    ("clean", variant),
+                    parts=("full", "lite", "clips", "motion"),
+                    files=(
+                        body_npz,
+                        shots_path,
+                        meta_path,
+                        usage_yaml,
+                        patches_yaml,
+                        structures_yaml,
+                        groups_yaml,
+                        limits_yaml,
+                    ),
+                    mods=("checks.colour", "checks.lengths", "rays", "patches"),
+                ),
+                item(
+                    f"outlines smooth{sfx}",
+                    lambda v=variant: check_outlines(get_release().model(v), v, lattice()),
+                    ("outlines", variant),
+                    parts=(variant,),
+                    files=(body_npz, patches_yaml, structures_yaml),
+                    mods=("checks.colour", "patches"),
+                ),
+            ]
+        )
+        return out
+
     # deformation, contacts, limbs and limits on the rigged model: the patches change cells, not the surface
     checks = [
-        (
-            "glTF validator",
-            check_gltf_validator,
-            lambda: (
-                disk_cache.key(
-                    "gltf_val",
-                    "full",
-                    fsig(DIST / FILES["full"]["glb"]),
-                    fsig(meta_path),
-                    fsig(validate_mjs),
-                    [fsig(p) for p in setup_file_paths("glb")],
-                    code_sig("checks.files"),
-                ),
-                ("checks.files",),
-                (DIST / FILES["full"]["glb"], meta_path, validate_mjs, *setup_file_paths("glb")),
-            ),
-            False,
-        ),
-        (
-            "GLB structure",
-            check_glb_structure,
-            lambda: (
-                disk_cache.key(
-                    "glb_struct", "full", fsig(DIST / FILES["full"]["glb"]), fsig(meta_path), code_sig("checks.files")
-                ),
-                ("checks.files",),
-                (DIST / FILES["full"]["glb"], meta_path),
-            ),
-            False,
-        ),
-        (
-            "budgets",
-            check_budgets,
-            lambda: (
-                disk_cache.key(
-                    "budgets",
-                    "full",
-                    fsig(meta_path),
-                    [fsig(DIST / p) for p in FILES["full"].values()],
-                    code_sig("checks.files"),
-                ),
-                ("checks.files",),
-                (meta_path, *(DIST / p for p in FILES["full"].values())),
-            ),
-            False,
-        ),
-        (
-            "usdchecker --arkit",
-            check_usd_checker,
-            lambda: (
-                disk_cache.key(
-                    "usdchecker",
-                    "full",
-                    shutil.which("usdchecker"),
-                    fsig(meta_path),
-                    fsig(DIST / FILES["full"]["usdz"]),
-                    [fsig(p) for p in setup_file_paths("usdz")],
-                    code_sig("checks.files"),
-                ),
-                ("checks.files",),
-                (meta_path, DIST / FILES["full"]["usdz"], *setup_file_paths("usdz")),
-            ),
-            False,
-        ),
-        (
-            "OpenUSD skinning",
-            check_usd_skinning,
-            lambda: (
-                disk_cache.key(
-                    "usd_skin",
-                    "full",
-                    fsig(DIST / FILES["full"]["usdz"]),
-                    fsig(meta_path),
-                    fsig(BUILD / "verify" / "reference.json"),
-                    code_sig("checks.files", include_lock=True),
-                ),
-                ("checks.files",),
-                (DIST / FILES["full"]["usdz"], meta_path, BUILD / "verify" / "reference.json"),
-            ),
-            False,
-        ),
-        (
-            "setup files",
-            check_setup_files,
-            lambda: (
-                disk_cache.key(
-                    "setups",
-                    fsig(meta_path),
-                    [fsig(p) for p in setup_file_paths("glb")],
-                    [fsig(p) for p in setup_file_paths("usdz")],
-                    code_sig("checks.files", include_lock=True),
-                ),
-                ("checks.files",),
-                (meta_path, *setup_file_paths("glb"), *setup_file_paths("usdz")),
-            ),
-            False,
-        ),
-        (
-            "Blender import skinning",
-            lambda: blender_import("full"),
-            lambda: (
-                disk_cache.key(
-                    "blender_imp",
-                    "full",
-                    blender,
-                    fsig(DIST / FILES["full"]["glb"]),
-                    fsig(BUILD / "verify" / "reference.json"),
-                    code_sig("checks.files", "blender_ops", include_lock=True),
-                ),
-                ("checks.files", "blender_ops"),
-                (DIST / FILES["full"]["glb"], BUILD / "verify" / "reference.json"),
-            ),
-            False,
-        ),
-        (
-            "deformation",
-            lambda: check_deformation(get_release().rigged, get_release().clips, get_motion(), memo=memo),
-            lambda: (
-                disk_cache.key(
-                    "deform", "full", rel_sig("rigged"), rel_sig("clips"), rel_sig("motion"), code_sig("checks.body")
-                ),
-                ("checks.body",),
-                (),
-            ),
-            False,
-        ),
-        (
-            "structures stay apart",
-            lambda: check_contacts(get_release().rigged, get_release().clips, get_motion(), memo),
-            lambda: (
-                disk_cache.key(
-                    "contacts", rel_sig("rigged"), rel_sig("clips"), rel_sig("motion"), code_sig("checks.body")
-                ),
-                ("checks.body",),
-                (),
-            ),
-            False,
-        ),
-        (
-            "limbs out of the trunk",
-            lambda: check_limbs(get_release().rigged, get_release().clips, get_motion(), memo, limbs=get_limbs()),
-            lambda: (
-                disk_cache.key(
-                    "limbs", rel_sig("rigged"), rel_sig("clips"), rel_sig("motion"), code_sig("checks.body")
-                ),
-                ("checks.body",),
-                (),
-            ),
-            False,
-        ),
-        (
-            "limits hold",
-            lambda: check_limits(get_release().rigged, get_motion(), trunk=True, limbs=get_limbs()),
-            lambda: (
-                disk_cache.key(
-                    "limits", "full", rel_sig("rigged"), rel_sig("motion"), fsig(limits_yaml), code_sig("checks.body")
-                ),
-                ("checks.body",),
-                (limits_yaml,),
-            ),
-            False,
-        ),
-        (
-            "anchors and props",
-            lambda: check_anchors(
-                get_release().full,
-                *get_written("full"),
-                closed=get_release().lite,
-                memo=memo,
-                body=get_surface("full"),
-                enclosing=get_surface("lite"),
-            ),
-            lambda: (
-                disk_cache.key(
-                    "anchors",
-                    "full",
-                    rel_sig("full"),
-                    rel_sig("lite"),
-                    fsig(DIST / FILES["full"]["glb"]),
-                    fsig(meta_path),
-                    code_sig("checks.holds"),
-                ),
-                ("checks.holds",),
-                (DIST / FILES["full"]["glb"], meta_path),
-            ),
-            False,
-        ),
-        (
-            "grip on a bar",
-            lambda: _run_grip("full"),
-            lambda: (
-                disk_cache.key(
-                    "grip",
-                    "full",
-                    rel_sig("full"),
-                    fsig(DIST / FILES["full"]["glb"]),
-                    fsig(meta_path),
-                    code_sig("checks.holds"),
-                ),
-                ("checks.holds",),
-                (DIST / FILES["full"]["glb"], meta_path),
-            ),
-            False,
-        ),
-        (
-            "bands",
-            lambda: check_bands(get_release().full, *get_written("full"), get_release().lite, memo=memo),
-            lambda: (
-                disk_cache.key(
-                    "bands",
-                    rel_sig("full"),
-                    rel_sig("lite"),
-                    fsig(DIST / FILES["full"]["glb"]),
-                    fsig(meta_path),
-                    code_sig("checks.holds"),
-                ),
-                ("checks.holds",),
-                (DIST / FILES["full"]["glb"], meta_path),
-            ),
-            False,
-        ),
-        (
-            "stance",
-            lambda: _run_stance("full"),
-            lambda: (
-                disk_cache.key(
-                    "stance",
-                    "full",
-                    rel_sig("full"),
-                    fsig(DIST / FILES["full"]["glb"]),
-                    fsig(meta_path),
-                    code_sig("checks.holds"),
-                ),
-                ("checks.holds",),
-                (DIST / FILES["full"]["glb"], meta_path),
-            ),
-            False,
-        ),
-        (
-            "balance",
-            _run_balance,
-            lambda: (
-                disk_cache.key(
-                    "balance",
-                    rel_sig("full"),
-                    rel_sig("lite"),
-                    fsig(DIST / FILES["full"]["glb"]),
-                    fsig(meta_path),
-                    code_sig("balance"),
-                ),
-                ("balance",),
-                (DIST / FILES["full"]["glb"], meta_path),
-            ),
-            False,
-        ),
-        (
-            "left/right symmetry",
-            lambda: check_symmetry(get_release().full, get_listed()),
-            lambda: (
-                disk_cache.key(
-                    "sym", "full", rel_sig("full"), fsig(meta_path), fsig(structures_yaml), code_sig("checks.body")
-                ),
-                ("checks.body",),
-                (meta_path, structures_yaml),
-            ),
-            False,
-        ),
-        (
-            "see-through",
-            lambda: see_through("full"),
-            lambda: (
-                disk_cache.key(
-                    "seethrough",
-                    "full",
-                    rel_sig("full"),
-                    rel_sig("clips"),
-                    rel_sig("motion"),
-                    fsig(limits_yaml),
-                    code_sig("checks.surface", "rays"),
-                ),
-                ("checks.surface", "rays"),
-                (limits_yaml,),
-            ),
-            False,
-        ),
-        (
-            "cells and patches seen",
-            lambda: seen("full"),
-            lambda: (
-                disk_cache.key(
-                    "seen",
-                    "full",
-                    rel_sig("full"),
-                    rel_sig("clips"),
-                    rel_sig("motion"),
-                    fsig(body_npz),
-                    fsig(shots_path),
-                    fsig(meta_path),
-                    fsig(patches_yaml),
-                    fsig(limits_yaml),
-                    code_sig("checks.surface", "rays", "patches"),
-                ),
-                ("checks.surface", "rays", "patches"),
-                (body_npz, shots_path, meta_path, patches_yaml, limits_yaml),
-            ),
-            False,
-        ),
-        (
-            "colours read clean",
-            lambda: clean("full"),
-            lambda: (
-                disk_cache.key(
-                    "clean",
-                    "full",
-                    rel_sig("full"),
-                    rel_sig("lite"),
-                    rel_sig("clips"),
-                    rel_sig("motion"),
-                    fsig(body_npz),
-                    fsig(shots_path),
-                    fsig(meta_path),
-                    fsig(usage_yaml),
-                    fsig(patches_yaml),
-                    fsig(limits_yaml),
-                    code_sig("checks.colour", "checks.lengths", "rays", "patches"),
-                ),
-                ("checks.colour", "checks.lengths", "rays", "patches"),
-                (body_npz, shots_path, meta_path, usage_yaml, patches_yaml, limits_yaml),
-            ),
-            False,
-        ),
-        (
-            "outlines smooth",
-            lambda: check_outlines(get_release().full, "full", lattice()),
-            lambda: (
-                disk_cache.key(
-                    "outlines",
-                    "full",
-                    rel_sig("full"),
-                    fsig(body_npz),
-                    fsig(patches_yaml),
-                    code_sig("checks.colour", "patches"),
-                ),
-                ("checks.colour", "patches"),
-                (body_npz, patches_yaml),
-            ),
-            False,
-        ),
-        (
-            "glTF validator, lite",
-            lambda: check_gltf_validator("lite"),
-            lambda: (
-                disk_cache.key(
-                    "gltf_val", "lite", fsig(DIST / FILES["lite"]["glb"]), fsig(validate_mjs), code_sig("checks.files")
-                ),
-                ("checks.files",),
-                (DIST / FILES["lite"]["glb"], validate_mjs),
-            ),
-            False,
-        ),
-        (
-            "GLB structure, lite",
-            lambda: check_glb_structure("lite"),
-            lambda: (
-                disk_cache.key(
-                    "glb_struct", "lite", fsig(DIST / FILES["lite"]["glb"]), fsig(meta_path), code_sig("checks.files")
-                ),
-                ("checks.files",),
-                (DIST / FILES["lite"]["glb"], meta_path),
-            ),
-            False,
-        ),
-        (
-            "budgets, lite",
-            lambda: check_budgets("lite"),
-            lambda: (
-                disk_cache.key(
-                    "budgets",
-                    "lite",
-                    fsig(meta_path),
-                    [fsig(DIST / p) for p in FILES["lite"].values()],
-                    code_sig("checks.files"),
-                ),
-                ("checks.files",),
-                (meta_path, *(DIST / p for p in FILES["lite"].values())),
-            ),
-            False,
-        ),
-        (
-            "usdchecker --arkit, lite",
-            lambda: check_usd_checker("lite"),
-            lambda: (
-                disk_cache.key(
-                    "usdchecker",
-                    "lite",
-                    shutil.which("usdchecker"),
-                    [fsig(DIST / p) for k, p in FILES["lite"].items() if k.startswith("usdz")],
-                    code_sig("checks.files"),
-                ),
-                ("checks.files",),
-                tuple(DIST / p for k, p in FILES["lite"].items() if k.startswith("usdz")),
-            ),
-            False,
-        ),
-        (
-            "OpenUSD skinning, lite",
-            lambda: check_usd_skinning("lite"),
-            lambda: (
-                disk_cache.key(
-                    "usd_skin",
-                    "lite",
-                    fsig(DIST / FILES["lite"]["usdz"]),
-                    fsig(meta_path),
-                    fsig(BUILD / "verify" / "reference-lite.json"),
-                    code_sig("checks.files", include_lock=True),
-                ),
-                ("checks.files",),
-                (DIST / FILES["lite"]["usdz"], meta_path, BUILD / "verify" / "reference-lite.json"),
-            ),
-            False,
-        ),
-        (
-            "lite USDZ without the timeline",
-            check_usd_without_timeline,
-            lambda: (
-                disk_cache.key(
-                    "usd_bare",
-                    fsig(meta_path),
-                    fsig(DIST / FILES["lite"]["usdz"]),
-                    fsig(DIST / FILES["lite"]["usdzNoClips"]),
-                    code_sig("checks.files", include_lock=True),
-                ),
-                ("checks.files",),
-                (meta_path, DIST / FILES["lite"]["usdz"], DIST / FILES["lite"]["usdzNoClips"]),
-            ),
-            False,
-        ),
-        (
-            "Blender import skinning, lite",
-            lambda: blender_import("lite"),
-            lambda: (
-                disk_cache.key(
-                    "blender_imp",
-                    "lite",
-                    blender,
-                    fsig(DIST / FILES["lite"]["glb"]),
-                    fsig(BUILD / "verify" / "reference-lite.json"),
-                    code_sig("checks.files", "blender_ops", include_lock=True),
-                ),
-                ("checks.files", "blender_ops"),
-                (DIST / FILES["lite"]["glb"], BUILD / "verify" / "reference-lite.json"),
-            ),
-            False,
-        ),
-        (
-            "deformation, lite",
-            lambda: check_deformation(get_release().lite, get_release().clips, get_motion(), LITE_LIMITS, memo, "lite"),
-            lambda: (
-                disk_cache.key(
-                    "deform", "lite", rel_sig("lite"), rel_sig("clips"), rel_sig("motion"), code_sig("checks.body")
-                ),
-                ("checks.body",),
-                (),
-            ),
-            False,
-        ),
-        (
-            "limits hold, lite",
-            lambda: check_limits(get_release().lite, get_motion(), LITE_JOINT_LIMITS),
-            lambda: (
-                disk_cache.key(
-                    "limits", "lite", rel_sig("lite"), rel_sig("motion"), fsig(limits_yaml), code_sig("checks.body")
-                ),
-                ("checks.body",),
-                (limits_yaml,),
-            ),
-            False,
-        ),
-        (
-            "anchors and props, lite",
-            lambda: check_anchors(
-                get_release().full,
-                *get_written("lite"),
-                get_release().lite,
-                closed=get_release().lite,
-                memo=memo,
-                body=get_surface("lite"),
-                enclosing=get_surface("lite"),
-            ),
-            lambda: (
-                disk_cache.key(
-                    "anchors",
-                    "lite",
-                    rel_sig("full"),
-                    rel_sig("lite"),
-                    fsig(DIST / FILES["lite"]["glb"]),
-                    fsig(meta_path),
-                    code_sig("checks.holds"),
-                ),
-                ("checks.holds",),
-                (DIST / FILES["lite"]["glb"], meta_path),
-            ),
-            False,
-        ),
-        (
-            "grip on a bar, lite",
-            lambda: _run_grip("lite"),
-            lambda: (
-                disk_cache.key(
-                    "grip",
-                    "lite",
-                    rel_sig("full"),
-                    fsig(DIST / FILES["lite"]["glb"]),
-                    fsig(meta_path),
-                    code_sig("checks.holds"),
-                ),
-                ("checks.holds",),
-                (DIST / FILES["lite"]["glb"], meta_path),
-            ),
-            False,
-        ),
-        (
-            "stance, lite",
-            lambda: _run_stance("lite"),
-            lambda: (
-                disk_cache.key(
-                    "stance",
-                    "lite",
-                    rel_sig("full"),
-                    rel_sig("lite"),
-                    fsig(DIST / FILES["lite"]["glb"]),
-                    fsig(meta_path),
-                    code_sig("checks.holds"),
-                ),
-                ("checks.holds",),
-                (DIST / FILES["lite"]["glb"], meta_path),
-            ),
-            False,
-        ),
-        (
-            "left/right symmetry, lite",
-            lambda: check_symmetry(get_release().lite, get_listed()),
-            lambda: (
-                disk_cache.key(
-                    "sym", "lite", rel_sig("lite"), fsig(meta_path), fsig(structures_yaml), code_sig("checks.body")
-                ),
-                ("checks.body",),
-                (meta_path, structures_yaml),
-            ),
-            False,
-        ),
-        (
-            "closed 2-manifold, lite",
-            lambda: check_closed(get_release().lite),
-            lambda: (
-                disk_cache.key("closed", "lite", rel_sig("lite"), code_sig("checks.surface")),
-                ("checks.surface",),
-                (),
-            ),
-            False,
-        ),
-        (
-            "see-through, lite",
-            lambda: see_through("lite"),
-            lambda: (
-                disk_cache.key(
-                    "seethrough",
-                    "lite",
-                    rel_sig("lite"),
-                    rel_sig("clips"),
-                    rel_sig("motion"),
-                    fsig(limits_yaml),
-                    code_sig("checks.surface", "rays"),
-                ),
-                ("checks.surface", "rays"),
-                (limits_yaml,),
-            ),
-            False,
-        ),
-        (
-            "cells and patches seen, lite",
-            lambda: seen("lite"),
-            lambda: (
-                disk_cache.key(
-                    "seen",
-                    "lite",
-                    rel_sig("lite"),
-                    rel_sig("clips"),
-                    rel_sig("motion"),
-                    fsig(body_npz),
-                    fsig(shots_path),
-                    fsig(meta_path),
-                    fsig(patches_yaml),
-                    fsig(limits_yaml),
-                    code_sig("checks.surface", "rays", "patches"),
-                ),
-                ("checks.surface", "rays", "patches"),
-                (body_npz, shots_path, meta_path, patches_yaml, limits_yaml),
-            ),
-            False,
-        ),
-        (
-            "colours read clean, lite",
-            lambda: clean("lite"),
-            lambda: (
-                disk_cache.key(
-                    "clean",
-                    "lite",
-                    rel_sig("full"),
-                    rel_sig("lite"),
-                    rel_sig("clips"),
-                    rel_sig("motion"),
-                    fsig(body_npz),
-                    fsig(shots_path),
-                    fsig(meta_path),
-                    fsig(usage_yaml),
-                    fsig(patches_yaml),
-                    fsig(limits_yaml),
-                    code_sig("checks.colour", "checks.lengths", "rays", "patches"),
-                ),
-                ("checks.colour", "checks.lengths", "rays", "patches"),
-                (body_npz, shots_path, meta_path, usage_yaml, patches_yaml, limits_yaml),
-            ),
-            False,
-        ),
-        (
-            "outlines smooth, lite",
-            lambda: check_outlines(get_release().lite, "lite", lattice()),
-            lambda: (
-                disk_cache.key(
-                    "outlines",
-                    "lite",
-                    rel_sig("lite"),
-                    fsig(body_npz),
-                    fsig(patches_yaml),
-                    code_sig("checks.colour", "patches"),
-                ),
-                ("checks.colour", "patches"),
-                (body_npz, patches_yaml),
-            ),
-            False,
-        ),
-        (
+        *variant_checks("full"),
+        *variant_checks("lite"),
+        item(
             "lite follows the full",
             lambda: check_follows(get_release().full, get_release().lite, get_release().clips, get_motion(), memo),
-            lambda: (
-                disk_cache.key(
-                    "follows",
-                    rel_sig("full"),
-                    rel_sig("lite"),
-                    rel_sig("clips"),
-                    rel_sig("motion"),
-                    code_sig("checks.surface"),
-                ),
-                ("checks.surface",),
-                (),
-            ),
-            False,
+            "follows",
+            parts=("full", "lite", "clips", "motion"),
+            mods=("checks.surface",),
         ),
-        (
+        item(
             "stretch",
             lambda: check_stretch(get_release().rigged, get_release().clips, get_motion(), log),
-            lambda: (
-                disk_cache.key(
-                    "stretch",
-                    rel_sig("rigged"),
-                    rel_sig("clips"),
-                    rel_sig("motion"),
-                    fsig(meta_path),
-                    fsig(limits_yaml),
-                    code_sig("checks.lengths"),
-                ),
-                ("checks.lengths",),
-                (meta_path, limits_yaml),
-            ),
-            False,
+            "stretch",
+            parts=("rigged", "clips", "motion"),
+            files=(meta_path, limits_yaml),
+            mods=("checks.lengths",),
         ),
-        (
+        item(
             "highlights visible",
             check_highlights,
-            lambda: (
-                disk_cache.key("highlights", fsig(shots_path), render_sigs(), code_sig("checks.colour", "contact")),
-                ("checks.colour", "contact"),
-                (shots_path,),
-            ),
-            True,
+            "highlights",
+            files=(shots_path,),
+            extra=lambda: (render_sigs(),),
+            mods=("checks.colour", "contact"),
+            runtime=True,
         ),
-        (
+        item(
             "roles visible",
             lambda: check_roles(get_release(), get_motion(), get_listed()),
-            lambda: (
-                disk_cache.key(
-                    "roles",
-                    rel_sig("full"),
-                    rel_sig("lite"),
-                    rel_sig("clips"),
-                    rel_sig("motion"),
-                    fsig(shots_path),
-                    fsig(meta_path),
-                    render_sigs(),
-                    code_sig("checks.colour", "contact", "rays"),
-                ),
-                ("checks.colour", "contact", "rays"),
-                (shots_path, meta_path),
-            ),
-            True,
+            "roles",
+            parts=("full", "lite", "clips", "motion"),
+            files=(shots_path, meta_path),
+            extra=lambda: (render_sigs(),),
+            mods=("checks.colour", "contact", "rays"),
+            runtime=True,
         ),
-        (
-            "three.js skinning",
-            lambda: web("web-skin-check.json"),
-            lambda: (
-                disk_cache.key("web", "full", fsig(BUILD / "verify" / "web-skin-check.json"), code_sig("checks.files")),
-                ("checks.files",),
-                (BUILD / "verify" / "web-skin-check.json",),
-            ),
-            True,
+        *(
+            item(
+                label,
+                lambda f=filename: web(f),
+                ("web", tag),
+                files=(BUILD / "verify" / filename,),
+                mods=("checks.files",),
+                runtime=True,
+            )
+            for label, tag, filename in (
+                ("three.js skinning", "full", "web-skin-check.json"),
+                ("three.js skinning, meshopt", "meshopt", "web-skin-check-meshopt.json"),
+                ("three.js skinning, lite", "lite", "web-skin-check-lite.json"),
+                ("three.js skinning, lite meshopt", "lite_meshopt", "web-skin-check-lite-meshopt.json"),
+            )
         ),
-        (
-            "three.js skinning, meshopt",
-            lambda: web("web-skin-check-meshopt.json"),
-            lambda: (
-                disk_cache.key(
-                    "web", "meshopt", fsig(BUILD / "verify" / "web-skin-check-meshopt.json"), code_sig("checks.files")
-                ),
-                ("checks.files",),
-                (BUILD / "verify" / "web-skin-check-meshopt.json",),
-            ),
-            True,
-        ),
-        (
-            "three.js skinning, lite",
-            lambda: web("web-skin-check-lite.json"),
-            lambda: (
-                disk_cache.key(
-                    "web", "lite", fsig(BUILD / "verify" / "web-skin-check-lite.json"), code_sig("checks.files")
-                ),
-                ("checks.files",),
-                (BUILD / "verify" / "web-skin-check-lite.json",),
-            ),
-            True,
-        ),
-        (
-            "three.js skinning, lite meshopt",
-            lambda: web("web-skin-check-lite-meshopt.json"),
-            lambda: (
-                disk_cache.key(
-                    "web",
-                    "lite_meshopt",
-                    fsig(BUILD / "verify" / "web-skin-check-lite-meshopt.json"),
-                    code_sig("checks.files"),
-                ),
-                ("checks.files",),
-                (BUILD / "verify" / "web-skin-check-lite-meshopt.json",),
-            ),
-            True,
-        ),
-        (
-            "RealityKit",
-            lambda: realitykit("realitykit"),
-            lambda: (
-                disk_cache.key(
-                    "rk", "full", fsig(BUILD / "verify" / "realitykit" / "rkcheck.json"), code_sig("checks.files")
-                ),
-                ("checks.files",),
-                (BUILD / "verify" / "realitykit" / "rkcheck.json",),
-            ),
-            True,
-        ),
-        (
-            "RealityKit, lite",
-            lambda: realitykit("realitykit-lite"),
-            lambda: (
-                disk_cache.key(
-                    "rk", "lite", fsig(BUILD / "verify" / "realitykit-lite" / "rkcheck.json"), code_sig("checks.files")
-                ),
-                ("checks.files",),
-                (BUILD / "verify" / "realitykit-lite" / "rkcheck.json",),
-            ),
-            True,
+        *(
+            item(
+                label,
+                lambda d=folder: realitykit(d),
+                ("rk", tag),
+                files=(BUILD / "verify" / folder / "rkcheck.json",),
+                mods=("checks.files",),
+                runtime=True,
+            )
+            for label, tag, folder in (
+                ("RealityKit", "full", "realitykit"),
+                ("RealityKit, lite", "lite", "realitykit-lite"),
+            )
         ),
     ]
 
-    selected = _filter_checks(checks, only)
+    active = checks if include_runtime else [c for c in checks if not c[3]]
+    selected = _filter_checks(active, only)
     cache_dir = BUILD / "stages" / "checks"
 
     def _read_cached(name, key):
@@ -1187,12 +766,14 @@ def run(release=None, log=print, blender=True, rendered=None, only=None, list_ch
         log(f"per-check cache: {cached_hits}/{len(selected)} checks reused")
 
     if not only:
-        (BUILD / "verify").mkdir(parents=True, exist_ok=True)
-        with open(BUILD / "verify" / "report.json", "w", encoding="utf-8", newline="\n") as f:
-            json.dump(results, f, indent=1)
+        if include_runtime:
+            (BUILD / "verify").mkdir(parents=True, exist_ok=True)
+            with open(BUILD / "verify" / "report.json", "w", encoding="utf-8", newline="\n") as f:
+                json.dump(results, f, indent=1)
         if measure_record:
             from . import record  # every value of every example, for the record (DESIGN §36)
 
+            rec_files = (DIST / FILES["full"]["glb"], DIST / FILES["lite"]["glb"], meta_path, limits_yaml, balance_yaml)
             rec_key = disk_cache.key(
                 "record",
                 rel_sig("rigged"),
@@ -1200,10 +781,7 @@ def run(release=None, log=print, blender=True, rendered=None, only=None, list_ch
                 rel_sig("lite"),
                 rel_sig("clips"),
                 rel_sig("motion"),
-                fsig(DIST / FILES["full"]["glb"]),
-                fsig(DIST / FILES["lite"]["glb"]),
-                fsig(meta_path),
-                fsig(limits_yaml),
+                *(fsig(p) for p in rec_files),
                 code_sig(
                     "record", "checks.body", "checks.holds", "checks.lengths", "checks.surface", "balance", "rays"
                 ),
@@ -1216,9 +794,7 @@ def run(release=None, log=print, blender=True, rendered=None, only=None, list_ch
                     count = len(json.loads(record.VALUES.read_text(encoding="utf-8"))["examples"])
                     mods = disk_cache.sources("record")
                 trace.used_code(*mods)
-                trace.read(
-                    record.VALUES, DIST / FILES["full"]["glb"], DIST / FILES["lite"]["glb"], meta_path, limits_yaml
-                )
+                trace.read(record.VALUES, *rec_files)
                 log(f"values of {count} examples on both models in {record.VALUES.relative_to(BUILD.parent)} [cached]")
             else:
                 written_cache = {v: get_written(v) for v in ("full", "lite")}

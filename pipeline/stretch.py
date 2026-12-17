@@ -360,7 +360,8 @@ def cached_attachments(m, path=None):
     if hit:
         with trace.aside():
             data = pickle.loads(stored.read_bytes())
-        trace.used_code(*cache.sources("stretch"))
+            mods = cache.sources("stretch")
+        trace.used_code(*mods)
         return data
     data = attachments(m)
     # Only persist to the default build folder for full-sized models so synthetic test models never overwrite it

@@ -106,7 +106,7 @@ def renders(release, motion, poses, out, log):
     out/renders/. A render whose scene is unchanged is kept; those of earlier runs that no longer apply are removed."""
     import yaml
 
-    from . import blender_ops, cache, fixtures, render
+    from . import blender_ops, cache, fixtures, render, trace
 
     spec = yaml.safe_load(open(RIG / "shots.yaml", encoding="utf-8"))
     look = {"highlightColor": spec["highlight_color"], "roleColors": spec["role_colors"],
@@ -130,10 +130,16 @@ def renders(release, motion, poses, out, log):
             view = (*VIEW, framed["frame"]["center"], framed["frame"]["height"], (width, height))
             path = folder / f"{shot['name']}{'' if variant == 'full' else '_lite'}.png"
             key, stamp = cache.key(layers, view, code), path.with_suffix(".key")
-            if not cache.valid(stamp, key, path):
+            with trace.aside():
+                hit = cache.valid(stamp, key, path)
+            if not hit:
                 blender_ops.render(layers, path, *view)
-                stamp.write_text(key)
+                with trace.aside():
+                    stamp.write_text(key)
             else:
+                with trace.aside():
+                    mods = cache.sources("blender_ops")
+                trace.used_code(*mods)
                 kept += 1
             drawn.append(path)
     for old in folder.glob("*.png"):

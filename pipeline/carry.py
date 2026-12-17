@@ -716,7 +716,7 @@ def _carry_base_key(size, before):
             for fname in ("model.pkl", "lite.pkl"):
                 p = build_of(b) / fname
                 parts.append(p if p.exists() else (b, fname, "missing"))
-        for fname in ("anchors.yaml", "limits.yaml"):
+        for fname in ("anchors.yaml", "limits.yaml", "balance.yaml"):
             p = RIG / fname
             parts.append(p if p.exists() else fname)
         if before:
@@ -803,6 +803,13 @@ def carried(data, before=True, log=print):
         with trace.aside():
             mods = cache.sources("carry")
         trace.used_code(*mods)
+        reads = [RIG / "anchors.yaml", RIG / "balance.yaml"]
+        if before:
+            ex = pose.examples()
+            reads.extend(
+                sorted(p for p in ex.glob("*") if p.is_file()) if ex.is_dir() else ([ex] if ex.exists() else [])
+            )
+        trace.read(*reads)
 
     if todo_groups:
         todo_poses = [n for names, _, _, _ in todo_groups for n in names]

@@ -192,6 +192,7 @@ def _all(args, used):
     shown, ran, checked = stages.render(args.blender), stages.runtime(), stages.verify(args.blender)
     redraw, kept, recheck = shown.stale(), ran.stored(), checked.stale()
     fast_mode = args.no_runtime or args.no_record or bool(args.only)
+    need_runtime = verify.needs_runtime(args.only, include_runtime=not args.no_runtime)
     if not fast_mode and not redraw and kept is not None and not recheck:
         print(*kept["lines"], *checked.stored()["lines"], sep="\n")  # nothing any check used has changed
         print("renders and checks unchanged: their results above are those of build/verify/report.json")
@@ -207,14 +208,15 @@ def _all(args, used):
                 timing.timed("runtime: RealityKit", runtime.realitykit, lines.append),
             )
 
-    if not args.no_runtime and kept is None and args.blender:
+    if need_runtime and kept is None and args.blender:
         # before the other thread starts processes: Blender's libraries take Python's lock while they load, and a
         # process that starts then holds it and waits for the loader, so that neither goes on
         import bpy  # noqa: F401
 
     with ThreadPoolExecutor(1) as pool:
-        if args.no_runtime:
-            lines.append("runtime checks skipped (--no-runtime)")
+        if not need_runtime:
+            if args.no_runtime:
+                print("runtime checks skipped (--no-runtime)")
             outside = pool.submit(lambda: None)
         elif kept is None:
             outside = pool.submit(outside_python)
@@ -230,10 +232,11 @@ def _all(args, used):
 
         def rendered():
             results = timing.timed("wait for the runtime checks", outside.result)
-            print(*lines, sep="\n")
-            if not args.no_runtime and kept is None and results and all(ok is not False for ok in results):
+            if lines:
+                print(*lines, sep="\n")
+            if need_runtime and kept is None and results and all(ok is not False for ok in results):
                 ran.done(lines=lines)
-            if not args.no_runtime:
+            if need_runtime:
                 timing.timed("contact sheets", contact.run)
 
         logged = []
@@ -252,6 +255,7 @@ def _all(args, used):
             rendered=rendered,
             only=args.only,
             measure_record=not args.no_record,
+            include_runtime=not args.no_runtime,
         )
         if not fast_mode:
             checked.done(used, lines=logged)  # only a full run whose checks all passed is kept

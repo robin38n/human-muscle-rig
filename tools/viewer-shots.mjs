@@ -31,7 +31,19 @@ function sha256(path) {
   return hashCache.get(path);
 }
 
-const scriptHash = sha256(fileURLToPath(import.meta.url));
+const scriptHash = createHash("sha256")
+  .update(
+    JSON.stringify(
+      [
+        fileURLToPath(import.meta.url),
+        join(root, "tools/viewer-session.mjs"),
+        join(root, "tools/viewer-assets.mjs"),
+        join(root, "tools/body.mjs"),
+        join(root, "tools/serve.mjs"),
+      ].map((p) => sha256(p)),
+    ),
+  )
+  .digest("hex");
 const viewerHash = bundleKey();
 const metaHash = sha256(metaPath);
 const look = {
@@ -91,6 +103,7 @@ if (!only) {
 
 const todo = planned.filter((item) => !item.cached);
 const kept = planned.length - todo.length;
+const rendered = [];
 let errors = [];
 
 if (todo.length > 0) {
@@ -106,7 +119,7 @@ if (todo.length > 0) {
       await page.evaluate(() => window.hmr.setUiVisible(false));
       while (cursor < todo.length) {
         const item = todo[cursor++];
-        const { shot, variant, file, stamp, key } = item;
+        const { shot, variant, file } = item;
         await page.evaluate(
           async ({ shot, variant, opacity }) => {
             const { hmr } = window;
@@ -121,7 +134,7 @@ if (todo.length > 0) {
           { shot, variant, opacity: fixture.xrayOpacity },
         );
         await page.locator("canvas").screenshot({ path: file });
-        writeFileSync(stamp, key);
+        rendered.push(item);
         console.log(`${shot.name.padEnd(18)} ${variant.padEnd(4)} ${shot.mode.padEnd(8)} -> ${file}`);
       }
       await page.close();
@@ -136,4 +149,6 @@ if (errors.length) {
   console.error(errors.join("\n"));
   process.exit(1);
 }
+// Stamp shots only after the whole batch succeeded with no page/console errors
+for (const { stamp, key } of rendered) writeFileSync(stamp, key);
 console.log(`${planned.length} shots (${todo.length} rendered, ${kept} unchanged)`);

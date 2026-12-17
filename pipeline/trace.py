@@ -321,8 +321,9 @@ class recording:
         out = {"code": {f: sorted(n) for f, n in code.items()}, "sources": {f: self.sources.get(f) for f in code}}
         out["files"], self.files = self.files, {}
         for k in ("folders", "paths", "ran", "wrote"):
-            out[k] = sorted(getattr(self, k))
+            vals = getattr(self, k)
             setattr(self, k, set())
+            out[k] = sorted(vals)
         return out
 
     def add(self, names):
@@ -378,6 +379,13 @@ class aside:
 
     def __exit__(self, *_):
         _own.stack.pop()
+
+
+def aside_call(fn, *args, **kwargs):
+    """Run `fn(*args, **kwargs)` inside `aside()` from entry: for thread-pool workers so even `fn`'s own PY_START
+    fires under `aside()` instead of leaking into another thread's active recording."""
+    with aside():
+        return fn(*args, **kwargs)
 
 
 def open_here():

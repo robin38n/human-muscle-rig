@@ -76,17 +76,6 @@ def prop_layers(setup, color, drawn=None):
     return out
 
 
-def _render_model_digest(m):
-    sk = m.skeleton
-    return cache.key(
-        sk.names,
-        sk.parents,
-        sk.positions,
-        sk.offsets,
-        [(n, la.V, la.F, la.joints, la.weights, la.cell, la.occlusion) for n, la in m.layers.items()],
-    )
-
-
 def run(only=None, release=None, draw=True):
     """Blender reference renders of every shot (or those whose name starts with `only`) in build/renders/blender/,
     those of the lighter model (`lite` in rig/shots.yaml) beside them.
@@ -110,7 +99,7 @@ def run(only=None, release=None, draw=True):
     cell_of = {i.id: i.cell for i in instances}
     surfaces_digest = cache.key(catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values())))
     anchors_digest = cache.key([(n, a.joint, a.offset, a.along, a.back) for n, a in sorted(motion.anchors.items())])
-    model_digests = {v: _render_model_digest(release.model(v)) for v in ("full", "lite")}
+    model_digests = {v: cache.model_key(release.model(v)) for v in ("full", "lite")}
     setup_digests = {
         name: cache.key([(p_name, prop.describe()) for p_name, prop in sorted(setup.items())])
         for name, setup in motion.setups.items()
@@ -154,7 +143,7 @@ def run(only=None, release=None, draw=True):
                 fast_hit = cache.valid(fast_stamp, fast_key, path)
             if fast_hit:
                 with trace.aside():
-                    mods = cache.sources("blender_ops")
+                    mods = cache.sources("render", "blender_ops")
                 trace.used_code(*mods)
                 files.append(str(path))
                 unchanged += 1

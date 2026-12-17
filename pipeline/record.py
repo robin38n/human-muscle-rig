@@ -149,20 +149,6 @@ def _balance(out, least, variant, example):
         _worst(out, example, variant, measure, least[kind][0])
 
 
-def _stance(out, m, named, poses, clips, shown, variant, example):
-    worst, judged = holds.stance(m, named, poses, clips, shown)
-    if judged:
-        for measure, (value, _) in worst.items():
-            _worst(out, example, variant, measure, value)
-
-
-def _grip(out, m, named, setups, poses, clips, variant, example):
-    worst, judged = holds.grip(m, named, setups, poses, clips)
-    if judged:
-        _worst(out, example, variant, "grip", max(worst[k][0] for k in holds.GRIPS))
-        _worst(out, example, variant, "grip_slide", worst["slide"][0])
-
-
 def _frames(out, release, motion, counts, memo):
     """Deformation, contacts, follow, limbs and see-through per example, each as its check measures a frame: the
     frames in `memo` (body.once) are not measured again."""

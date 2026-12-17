@@ -5,8 +5,9 @@ import os
 import platform
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
-from . import cache, metadata, parallel, stages
+from . import cache, metadata, parallel, stages, trace
 from .build import NAME
 from .paths import BUILD, DIST, ROOT
 
@@ -61,29 +62,66 @@ def _viewer_sources():
     return stages.files(*stages.VIEWER) + _existing(ROOT / "pnpm-lock.yaml")
 
 
-def _setup_glbs():
+def _read_meta():
     meta_path = DIST / f"{NAME}.json"
-    if not meta_path.exists():
-        return []
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    return _existing(*(DIST / s["files"]["glb"] for s in meta.get("setups", {}).values()))
+    return json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
 
 
-def _setup_usdzs():
-    meta_path = DIST / f"{NAME}.json"
-    if not meta_path.exists():
-        return []
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    return _existing(*(DIST / s["files"]["usdz"] for s in meta.get("setups", {}).values()))
+def _setup_files(kind):
+    return _existing(*(DIST / s["files"][kind] for s in _read_meta().get("setups", {}).values()))
 
 
-def _shot_pngs(out_dir):
+def _rk_release_files():
+    """All release files checked by tools/rkcheck besides the main USDZ: setups, clips, motion.json and ports.json."""
+    meta = _read_meta()
+    files = meta.get("files", {})
+    paths = [DIST / files[k] for k in ("motion", "ports") if k in files]
+    for clip in meta.get("clips", ()):
+        for k in ("usdFile", "dataFile"):
+            if k in clip:
+                paths.append(DIST / clip[k])
+    paths.extend(DIST / s["files"]["usdz"] for s in meta.get("setups", {}).values())
+    return _existing(*paths)
+
+
+def _shot_pngs(out_dir, groups=("shots", "lite")):
     shots_path = BUILD / "verify" / "shots.json"
     if not shots_path.exists():
         return []
     spec = json.loads(shots_path.read_text(encoding="utf-8"))
-    names = [s["name"] for s in spec.get("shots", ())] + [s["name"] for s in spec.get("lite", ())]
-    return [out_dir / f"{n}.png" for n in names]
+    return [out_dir / f"{s['name']}.png" for group in groups for s in spec.get(group, ())]
+
+
+def _run_subtasks(tasks, log, *, env=None, max_workers=4, prepare=None):
+    stale = []
+    for name, cmd, key, outputs, ok_json in tasks:
+        if cached_line := _subtask_hit(name, key, outputs, ok_json):
+            log(f"{cached_line} [cached]")
+        else:
+            stale.append((name, cmd, key))
+    if not stale:
+        return True
+    if prepare is not None and not prepare():
+        return False
+
+    def _exec(task):
+        name, cmd, key = task
+        lines = []
+        passed, line = _run(cmd, lines.append, env)
+        if passed:
+            _subtask_save(name, key, line)
+        return passed, lines
+
+    workers = min(max_workers, len(stale))
+    if workers <= 1:
+        results = [_exec(t) for t in stale]
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            results = list(pool.map(partial(trace.aside_call, _exec), stale))
+    for _, lines in results:
+        for line in lines:
+            log(line)
+    return all(passed for passed, _ in results)
 
 
 def web(log=print):
@@ -106,6 +144,16 @@ def web(log=print):
     shot_tools = [*session_tools, *_existing(ROOT / "tools" / "viewer-shots.mjs")]
     shots_out = BUILD / "renders" / "web"
 
+    def skin_task(name, flags, glb, ref_name, out_name):
+        out = BUILD / "verify" / out_name
+        return (
+            name,
+            ["node", "tools/viewer-skin-check.mjs", *flags],
+            cache.key(name, node, *viewer, *skin_tools, *_existing(meta_path, DIST / glb, BUILD / "verify" / ref_name)),
+            [out],
+            out,
+        )
+
     tasks = [
         (
             "web-shots",
@@ -123,96 +171,31 @@ def web(log=print):
                     DIST / lighter["glb"],
                     DIST / lighter["glbMeshopt"],
                 ),
-                *_setup_glbs(),
+                *_setup_files("glb"),
             ),
             _shot_pngs(shots_out),
             None,
         ),
-        (
-            "web-skin",
-            ["node", "tools/viewer-skin-check.mjs"],
-            cache.key(
-                "web-skin",
-                node,
-                *viewer,
-                *skin_tools,
-                *_existing(meta_path, DIST / f"{NAME}.glb", BUILD / "verify" / "reference.json"),
-            ),
-            [BUILD / "verify" / "web-skin-check.json"],
-            BUILD / "verify" / "web-skin-check.json",
+        skin_task("web-skin", (), f"{NAME}.glb", "reference.json", "web-skin-check.json"),
+        skin_task(
+            "web-skin-meshopt", ("--meshopt",), f"{NAME}.meshopt.glb", "reference.json", "web-skin-check-meshopt.json"
         ),
-        (
-            "web-skin-meshopt",
-            ["node", "tools/viewer-skin-check.mjs", "--meshopt"],
-            cache.key(
-                "web-skin-meshopt",
-                node,
-                *viewer,
-                *skin_tools,
-                *_existing(meta_path, DIST / f"{NAME}.meshopt.glb", BUILD / "verify" / "reference.json"),
-            ),
-            [BUILD / "verify" / "web-skin-check-meshopt.json"],
-            BUILD / "verify" / "web-skin-check-meshopt.json",
-        ),
-        (
-            "web-skin-lite",
-            ["node", "tools/viewer-skin-check.mjs", "--lite"],
-            cache.key(
-                "web-skin-lite",
-                node,
-                *viewer,
-                *skin_tools,
-                *_existing(meta_path, DIST / lighter["glb"], BUILD / "verify" / "reference-lite.json"),
-            ),
-            [BUILD / "verify" / "web-skin-check-lite.json"],
-            BUILD / "verify" / "web-skin-check-lite.json",
-        ),
-        (
+        skin_task("web-skin-lite", ("--lite",), lighter["glb"], "reference-lite.json", "web-skin-check-lite.json"),
+        skin_task(
             "web-skin-lite-meshopt",
-            ["node", "tools/viewer-skin-check.mjs", "--lite", "--meshopt"],
-            cache.key(
-                "web-skin-lite-meshopt",
-                node,
-                *viewer,
-                *skin_tools,
-                *_existing(meta_path, DIST / lighter["glbMeshopt"], BUILD / "verify" / "reference-lite.json"),
-            ),
-            [BUILD / "verify" / "web-skin-check-lite-meshopt.json"],
-            BUILD / "verify" / "web-skin-check-lite-meshopt.json",
+            ("--lite", "--meshopt"),
+            lighter["glbMeshopt"],
+            "reference-lite.json",
+            "web-skin-check-lite-meshopt.json",
         ),
     ]
-
-    stale = []
-    for name, cmd, key, outputs, ok_json in tasks:
-        if cached_line := _subtask_hit(name, key, outputs, ok_json):
-            log(f"{cached_line} [cached]")
-        else:
-            stale.append((name, cmd, key))
-    if not stale:
-        return True
-    ok, _ = _run(["node", "tools/viewer-session.mjs"], log)
-    if not ok:
-        return False
-    built = {**os.environ, "VIEWER_BUILT": "1"}
-    workers = min(parallel.jobs(), 4, len(stale))
-
-    def _exec(task):
-        name, cmd, key = task
-        lines = []
-        passed, line = _run(cmd, lines.append, built)
-        if passed:
-            _subtask_save(name, key, line)
-        return passed, lines
-
-    if workers <= 1:
-        results = [_exec(t) for t in stale]
-    else:
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            results = list(pool.map(_exec, stale))
-    for _, lines in results:
-        for line in lines:
-            log(line)
-    return all(passed for passed, _ in results)
+    return _run_subtasks(
+        tasks,
+        log,
+        env={**os.environ, "VIEWER_BUILT": "1"},
+        max_workers=min(parallel.jobs(), 4),
+        prepare=lambda: _run(["node", "tools/viewer-session.mjs"], log)[0],
+    )
 
 
 def realitykit(log=print):
@@ -230,50 +213,28 @@ def realitykit(log=print):
     rk_files = [
         *sources,
         *_existing(ROOT / "tools" / "rkcheck" / "build.sh", meta, fixtures / "shots.json", fixtures / "baked.json"),
-        *_setup_usdzs(),
+        *_rk_release_files(),
     ]
-
+    full_out, lite_out = fixtures / "realitykit", fixtures / "realitykit-lite"
     tasks = [
         (
             "realitykit",
-            [binary, DIST / f"{NAME}.usdz", meta, fixtures, fixtures / "realitykit"],
+            [binary, DIST / f"{NAME}.usdz", meta, fixtures, full_out],
             cache.key("rk-full", macos, *rk_files, *_existing(DIST / f"{NAME}.usdz", fixtures / "reference.json")),
-            [fixtures / "realitykit" / "rkcheck.json"],
-            fixtures / "realitykit" / "rkcheck.json",
+            [full_out / "rkcheck.json", *_shot_pngs(full_out, ("shots",))],
+            full_out / "rkcheck.json",
         ),
         (
             "realitykit-lite",
-            [binary, DIST / lighter["usdz"], meta, fixtures, fixtures / "realitykit-lite", "--lite"],
+            [binary, DIST / lighter["usdz"], meta, fixtures, lite_out, "--lite"],
             cache.key(
                 "rk-lite",
                 macos,
                 *rk_files,
                 *_existing(DIST / lighter["usdz"], DIST / lighter["usdzNoClips"], fixtures / "reference-lite.json"),
             ),
-            [fixtures / "realitykit-lite" / "rkcheck.json"],
-            fixtures / "realitykit-lite" / "rkcheck.json",
+            [lite_out / "rkcheck.json", *_shot_pngs(lite_out, ("lite",))],
+            lite_out / "rkcheck.json",
         ),
     ]
-    stale = []
-    for name, cmd, key, outputs, ok_json in tasks:
-        if cached_line := _subtask_hit(name, key, outputs, ok_json):
-            log(f"{cached_line} [cached]")
-        else:
-            stale.append((name, cmd, key))
-    if not stale:
-        return True
-
-    def _exec(task):
-        name, cmd, key = task
-        lines = []
-        passed, line = _run(cmd, lines.append)
-        if passed:
-            _subtask_save(name, key, line)
-        return passed, lines
-
-    with ThreadPoolExecutor(max_workers=len(stale)) as pool:
-        results = list(pool.map(_exec, stale))
-    for _, lines in results:
-        for line in lines:
-            log(line)
-    return all(passed for passed, _ in results)
+    return _run_subtasks(tasks, log, max_workers=len(tasks))
