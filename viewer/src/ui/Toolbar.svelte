@@ -12,6 +12,7 @@
   import PanelLeftOpen from "@lucide/svelte/icons/panel-left-open";
   import PersonStanding from "@lucide/svelte/icons/person-standing";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
+  import { BODY_TEXT } from "../bodies";
   import type { Mode } from "../engine/meta";
   import { layerName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
@@ -176,6 +177,18 @@
             </button>
           {/each}
         </div>
+        {#if viewer.bodies.length > 1}
+          <div class="setting">
+            <span id="model-body">{t(lang, "body")}</span>
+            <div class="seg" role="group" aria-labelledby="model-body">
+              {#each viewer.bodies as body (body)}
+                <button aria-pressed={viewer.body === body} onclick={() => viewer.setBody(body)}>
+                  {t(lang, BODY_TEXT[body])}
+                </button>
+              {/each}
+            </div>
+          </div>
+        {/if}
       </RailMenu>
     {/if}
     <RailMenu

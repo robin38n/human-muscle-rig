@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { type Body, type BodyId, bodiesIn, changeBody, startBody } from "./bodies";
 import { type DebugState, type Mark, type SetupProps, type UseSource, nameOf, poseSpec, tidyAngles } from "./debug";
 import {
   FLOOR,
@@ -216,6 +217,9 @@ export class Viewer {
   }>({ panes: [], handles: [], marks: [] });
 
   readonly meta: Meta;
+  /** The body shown, and those there are files of (bodies.ts). */
+  readonly body: BodyId;
+  readonly bodies: BodyId[];
   readonly rig: Rig;
   readonly stretch: Stretch;
   readonly placer: Holds;
@@ -257,11 +261,13 @@ export class Viewer {
   #debug: DebugStates; // the debug state (state/debug.ts)
 
   /**
-   * Load metadata and both models from `base`; ?glb=<file name> in the page URL picks another GLB from there for the
-   * model it belongs to, and starts on that model.
+   * Load metadata and both models of a body from `base`; ?body=<id> in the page URL picks the body (bodies.ts), and
+   * ?glb=<file name> another GLB from there for the model it belongs to, and starts on that model.
    */
   static async load(canvas: HTMLCanvasElement, base: string, shelf = "./library/"): Promise<Viewer> {
-    const res = await fetch(`${base}human-muscle-rig.json`);
+    const bodies = await bodiesIn(base);
+    const body = startBody(bodies, location.search);
+    const res = await fetch(base + body.metadata);
     if (!res.ok) throw new Error(`metadata not found (${res.status})`);
     const meta: Meta = await res.json();
     const palette = createPaletteTexture(meta.palette);
@@ -280,12 +286,13 @@ export class Viewer {
       return found && found.ok ? found.json() : {};
     };
     // the library's files as text, each read when the viewer starts; none where there is no index
+    const own = body.id === "male" ? shelf : `${shelf}${body.id}/`; // each body's in a folder of its own
     const library = async (): Promise<{ name: string; text: string }[]> => {
       try {
-        const index = await fetch(`${shelf}index.json`);
+        const index = await fetch(`${own}index.json`);
         const { files: names } = (index.ok ? await index.json() : { files: [] }) as { files: string[] };
         return Promise.all(
-          names.map(async (name) => ({ name, text: await (await fetch(shelf + encodeURIComponent(name))).text() })),
+          names.map(async (name) => ({ name, text: await (await fetch(own + encodeURIComponent(name))).text() })),
         );
       } catch {
         return [];
@@ -306,6 +313,8 @@ export class Viewer {
     );
     return new Viewer({
       meta,
+      body,
+      bodies,
       files,
       canvas,
       figures,
@@ -322,6 +331,9 @@ export class Viewer {
 
   constructor(parts: {
     meta: Meta;
+    /** The body of the metadata and those to choose from; without, the male one alone. */
+    body?: Body;
+    bodies?: Body[];
     files: Partial<Record<Variant, string>>;
     canvas: HTMLCanvasElement;
     figures: Partial<Record<Variant, model.Model>>;
@@ -339,6 +351,8 @@ export class Viewer {
     library?: { name: string; text: string }[];
   }) {
     this.meta = parts.meta;
+    this.body = parts.body?.id ?? "male";
+    this.bodies = (parts.bodies ?? []).map((b) => b.id);
     this.canvas = parts.canvas;
     this.#files = parts.files;
     this.#figures = parts.figures;
@@ -530,6 +544,11 @@ export class Viewer {
   /** Draw the full model or the lighter one, in the pose and with the highlight shown now; the lighter one is solid. */
   setVariant(variant: Variant) {
     this.#show(variant, false);
+  }
+
+  /** Another body, in the view and the pose shown now: the page loads its files anew. */
+  setBody(body: BodyId) {
+    if (body !== this.body && this.bodies.includes(body)) changeBody(body, this.state());
   }
 
   /** Both models side by side, the full one first, in the pose and the view shown now; off: the full model alone. */
@@ -933,6 +952,21 @@ export class Viewer {
       this.rootTranslation,
     );
     this.ground();
+  }
+
+  /**
+   * The view handed over from another body (bodies.ts): an own pose is placed anew, by its holds or on the floor. What
+   * this body cannot show, a library it has no files of, leaves the view the viewer starts with.
+   */
+  async takeView(view: Partial<DebugState>) {
+    try {
+      await this.setState(view);
+    } catch {
+      return;
+    }
+    if (!this.angles) return;
+    if (this.holds) this.#edit(this.angles);
+    else this.ground();
   }
 
   /** Lower or raise the figure so that its lowest point rests on the floor; one that keeps its holds stays. */

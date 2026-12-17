@@ -8,6 +8,7 @@ import { panesOf } from "../engine/panes";
 import { createPaletteTexture } from "../engine/palette";
 import type { Picker } from "../engine/pick";
 import type { View } from "../engine/view";
+import type { Body } from "../bodies";
 import { Viewer } from "../state.svelte";
 
 // The Viewer as state.test.ts and the tests in this folder build it. The built model's metadata (run the pipeline
@@ -63,7 +64,7 @@ export function viewer(
   meta: Meta,
   start: Variant = "full",
   setups = new Map<string, THREE.Group>(),
-  more: { motion?: MotionFile; surface?: Surface; library?: { name: string; text: string }[] } = {},
+  more: { body?: Body; motion?: MotionFile; surface?: Surface; library?: { name: string; text: string }[] } = {},
 ) {
   const figures = { full: figure(meta, ["muscles", "bones"]), lite: figure(meta, ["body"]) };
   const on = () => (["full", "lite"] as const).filter((v) => figures[v].scene.visible);

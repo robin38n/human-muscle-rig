@@ -5,6 +5,7 @@
 //   --tab  with --ui, the tab of the panel shown instead: anatomy, poses, moves, joints or debug
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { BODIES, filesOf } from "./body.mjs";
 import { openViewer, root } from "./viewer-session.mjs";
 
 const file = process.argv[2];
@@ -19,18 +20,20 @@ const ui = process.argv.includes("--ui");
 const tabArg = process.argv.indexOf("--tab");
 const tab = tabArg > 0 ? process.argv[tabArg + 1] : null;
 const [width, height] = state.viewport ?? [1100, 900];
-const meta = JSON.parse(readFileSync(join(root, "dist/human-muscle-rig.json"), "utf8"));
+const body = BODIES.find((id) => filesOf(id).name === state.model?.name) ?? BODIES[0]; // the one it was copied from
+const { name, dist } = filesOf(body);
+const meta = JSON.parse(readFileSync(join(root, dist, `${name}.json`), "utf8"));
 if (state.model?.version && state.model.version !== meta.version) {
-  console.warn(`the state was copied from model ${state.model.version}; dist/ holds ${meta.version}`);
+  console.warn(`the state was copied from model ${state.model.version}; ${dist}/ holds ${meta.version}`);
 }
 
 if ((state.variant === "lite" || state.compare) && !meta.variants?.lite) {
-  console.warn("the state shows the lighter model; dist/ has none, so the full model is rendered");
+  console.warn(`the state shows the lighter model; ${dist}/ has none, so the full model is rendered`);
 }
 
 mkdirSync(dirname(out), { recursive: true });
 const query = state.model?.file ? `?glb=${state.model.file}` : "";
-const { page, errors, close } = await openViewer({ viewport: { width, height }, query });
+const { page, errors, close } = await openViewer({ viewport: { width, height }, query, body });
 try {
   if (ui) {
     // widen the window by the panel, so the canvas keeps the copied size

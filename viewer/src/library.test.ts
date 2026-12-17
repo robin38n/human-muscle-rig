@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 // Which files of a library folder the viewer shows (tools/library.mjs, used by tools/viewer-assets.mjs).
-const { isMotion } = await import(new URL("../../tools/library.mjs", import.meta.url).href);
+const { bodyOf, isMotion } = await import(new URL("../../tools/library.mjs", import.meta.url).href);
 const dir = mkdtempSync(join(tmpdir(), "library-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const file = (name: string, text: string) => {
@@ -18,6 +18,13 @@ describe("a library's motion files", () => {
     const own =
       '{"anchors": {"hip_top": {"joint": "pelvis", "at": [0.1, 0, 0]}}, "poses": {"a": {"hold": {"hip_top": "pin"}}}}';
     expect(isMotion(file("anchors.json", own))).toBe(true);
+  });
+
+  it("goes by the body a file is written on, the male one where it names none", () => {
+    const hers = file("hers.json", '{"body": "female", "poses": {"a": {"angles": {}}}}');
+    expect([isMotion(hers), bodyOf(hers)]).toEqual([true, "female"]);
+    expect(bodyOf(file("his.json", '{"poses": {}}'))).toBe("male");
+    expect(bodyOf(file("broken-too.json", "{"))).toBe("male");
   });
 
   it("takes a file that is no JSON, which the viewer says it cannot show", () => {

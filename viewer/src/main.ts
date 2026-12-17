@@ -1,6 +1,7 @@
 import { mount } from "svelte";
 import { createApi } from "./api";
 import App from "./App.svelte";
+import { viewHandedOver } from "./bodies";
 import Stage from "./Stage.svelte";
 import { Viewer } from "./state.svelte";
 import Hint from "./ui/Hint.svelte";
@@ -24,6 +25,8 @@ const loaded = () => document.querySelector("#boot")?.remove();
 async function init() {
   const [viewer] = await Promise.all([Viewer.load(canvas, MODEL), fonts]);
   viewer.start();
+  const view = viewHandedOver();
+  if (view) void viewer.takeView(view);
   loaded();
   mount(Skip, { target: document.querySelector<HTMLElement>("#skip")!, props: { viewer } });
   mount(Stage, { target: stage, props: { viewer } });
