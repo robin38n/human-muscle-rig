@@ -8,7 +8,7 @@ import pickle
 import numpy as np
 import pytest
 
-from pipeline import anchors, carry, pose
+from pipeline import anchors, build, carry, pose
 from pipeline.paths import BODIES, RIG, ROOT, build_of
 from tests.shapes import chain_skeleton
 
@@ -117,6 +117,50 @@ def test_her_examples_are_his_by_name_with_angles_near_his():
         assert {"reach", *spec} >= {k for k in motion.poses[name] if k in pose.NOT_ANGLES and k != "hang"}
     assert max(most.values()) < 10, {k: round(v, 1) for k, v in most.items() if v > 8}
     assert most["rest"] == 0.0 and not set(hers["poses"]["rest"]) - {"public"}  # the rest pose stays the rest pose
+
+
+@made
+def test_what_holds_her_turns_her_as_it_turns_him_and_hardly_where_that_is_much():
+    turns = []
+    for body in BODIES:
+        m = pickle.loads((build_of(body) / "model.pkl").read_bytes())
+        motion = pose.Motion(m.skeleton, body=pose.Body(m), anchors=anchors.load(m.skeleton))
+        held = [name for name in motion.poses if anchors.pose_hold(motion, name)[1]]
+        placed = {name: anchors.place_pose(m, motion, name)[0][0] for name in held}
+        turns.append({name: pose.qmul(q, pose.qconj(motion.local(name)[0][0])) for name, q in placed.items()})
+
+    def degrees(q):
+        return float(np.degrees(2 * np.arccos(min(1.0, abs(q[3])))))
+
+    his, hers = turns
+    much = {name for name, turn in his.items() if degrees(turn) > carry.TURNED}
+    assert much and len(his) > 2 * len(much)
+    for name, turn in hers.items():
+        apart = degrees(turn) if name in much else degrees(pose.qmul(turn, pose.qconj(his[name])))
+        assert apart < 1.5, (name, degrees(his[name]), degrees(turn))
+
+
+def test_a_joint_that_jumps_to_another_place_in_one_frame_is_found():
+    sk = chain_skeleton()
+    frames = 40
+    clip = {
+        "rotations": np.tile(pose.IDENTITY, (frames, len(sk.names), 1)),
+        "root_translation": np.outer(np.arange(frames), (0.01, 0.0, 0.0)),  # 10 mm a frame
+    }
+    assert carry._jump(sk, clip)[0] < 1e-9
+    clip["root_translation"] = np.outer(np.maximum(np.arange(frames) - 20, 0), (0.01, 0.0, 0.0))  # standing, then off
+    assert carry._jump(sk, clip)[0] < 1e-9
+    clip["root_translation"][30:] += (0.0, 0.0, 0.05)  # 50 mm aside in one frame
+    far, frame, _ = carry._jump(sk, clip)
+    assert far == pytest.approx(np.hypot(0.01, 0.05) - 0.03) and frame == 30
+
+
+@made
+def test_no_joint_of_hers_jumps_in_a_frame():
+    m = pickle.loads((HERS / "model.pkl").read_bytes())
+    motion = pose.Motion(m.skeleton, body=pose.Body(m), anchors=anchors.load(m.skeleton))
+    for clip in build.sample_clips(m, motion):
+        assert carry._jump(m.skeleton, clip)[0] < 0.005, clip["name"]
 
 
 @made

@@ -36,8 +36,11 @@ SUNK = 0.0015  # metres skin that was not watched may lie deeper than the male's
 INSIDE = 0.014  # metres the centre of mass keeps inside what carries it, where the male's lies inside it
 ROUNDS = 4  # solves at most, each after what the last left wrong
 FINE = 0.15  # degrees: an angle that would change by less stays as written, so that a limb at rest in a clip rests
+TURNED = 5.0  # degrees: a placement that turns the figure further starts from where it ended (`Fit._root`)
 STEPS = 4  # parts of the way from key to key at which a clip is judged
+JUMP = 0.02  # metres a joint may move further in one frame than in those before and after, where it hardly moves
 AXES = ("flexion", "side_bend", "rotation")
+ARM = ("upper_arm", "forearm", "radius", "hand")
 LIMB = {
     "scapula": ("protraction", "elevation"),
     "upper_arm": ("flexion", "abduction", "rotation"),
@@ -88,9 +91,15 @@ class Figure:
         self.m, self.light, self.sk, self.motion = m, light, m.skeleton, motion
         self.skin, self.stands, self.mass = holds.Surface(m), holds.Surface(light), balance.Mass(m.skeleton)
         self.lead = self.skin.joints[np.arange(len(self.skin.joints)), np.argmax(self.skin.weights, axis=1)]
+        self.V = np.concatenate([layer.V for layer in m.layers.values()])
 
     def posed(self, world):
         return self.skin.posed(pose.skin_matrices(self.sk, world))
+
+    def under(self, anchor):
+        """The skin that an anchor rests on a plane by (`anchors.Anchor.at`), as rows of `skin.blend`."""
+        near = np.linalg.norm(self.V - (self.sk.positions[anchor.joint] + anchor.offset), axis=1) < anchor.within
+        return self.skin.blend[self.skin.bound(anchor.region) & near]
 
     def solids(self, setup):
         """What skin can lie on: {name: Prop, None for the floor}. Rings and bands follow the hands and feet."""
@@ -111,13 +120,14 @@ class Touch:
     still: bool  # the pose by itself
     free: bool  # whether its holds turn it; without any it stands as the pose turns it
     turn: np.ndarray  # the root's rotation
+    by: np.ndarray  # of it, what the placement turned the figure by on top of the root as written
     hip: np.ndarray  # the root joint
+    adrift: np.ndarray  # projector onto the directions no hold fixes, in which the figure stays where it is put
     setup: str | None
     over: np.ndarray  # (x, z) of the centre of mass
     stands: bool  # whether that lies inside what carries him from below, and nothing else holds him
-    held: list = field(
-        default_factory=list
-    )  # [(anchor, its point, projector on what is held or None for a pin, rests)]
+    # [(anchor, its point, projector on what is held or None for a pin, (normal, height) of a plane it rests on)]
+    held: list = field(default_factory=list)
     joined: list = field(default_factory=list)  # [(anchor, anchor it is held on, the way from that one)]
     near: dict = field(default_factory=dict)  # {solid: {vertex: metres off it}}
     watched: dict = field(default_factory=dict)  # {solid: (vertices, their points)}
@@ -168,8 +178,10 @@ def touches(him, poses, clips):
     by what holds the clip there, as it is before the limbs that reach bend. A key of a clip that has no hold of its own
     is placed by its clips alone."""
     motion, sk, layers, out = him.motion, him.sk, him.m.layers, []
+    keyed = {key[1] for name in motion.clips for key in motion.clips[name]["keys"]}
 
     def seen(name, still, q, root, setup, hold, bent=None):
+        by = pose.qmul(q[0], pose.qconj(motion.local(name)[0][0]))
         world = pose.world_matrices(sk, q, root)
         P, solids, held = him.posed(world), him.solids(setup), anchors.held(hold, motion.anchors)
         hung = any("tilt" in e or (solids.get(e.get("prop")) and solids[e["prop"]].kind == "cylinder")
@@ -177,15 +189,21 @@ def touches(him, poses, clips):
         stands = None if hung else _stands(him, world, solids)
         stands = stands is not None and stands[1] > 0.9 * balance.MARGIN
         over = him.mass.centre(world)[[0, 2]]
-        touch = Touch(name, still, bool(held), q[0], sk.offsets[0] + root, setup, over, stands, bent=bent or {})
+        fixes = [np.eye(3) if t is anchors.PIN else t.fixes for t in held.values()] or [np.diag([0.0, 1.0, 0.0])]
+        share, ways = np.linalg.eigh(sum(fixes))
+        bound = share < 1e-9 if setup or name in keyed else []  # alone on the bare floor it may stand anywhere
+        ways = ways[:, bound]
+        hip = sk.offsets[0] + root
+        touch = Touch(name, still, bool(held), q[0], by, hip, ways @ ways.T, setup, over, stands, bent=bent or {})
 
         def at(anchor):
             return world[anchor.joint, :3, :3] @ np.asarray(anchor.offset, float) + world[anchor.joint, :3, 3]
 
         for anchor, target in held.items():
             if anchor.joint is not None:
-                rests = target is not anchors.PIN and target.kind == "plane" and bool(anchor.within)
-                fixes = None if target is anchors.PIN else target.fixes
+                fixes, rests = None if target is anchors.PIN else target.fixes, None
+                if fixes is not None and target.kind == "plane" and anchor.within:
+                    rests = target.direction, target.point @ target.direction
                 touch.held.append((anchor.name, at(anchor), fixes, rests))
             if balance.grip(anchor) and (on := hold[anchor.name].get("prop")):
                 touch.round_it.setdefault(on, set()).update(anchors._below(sk, anchor.joint))
@@ -204,7 +222,6 @@ def touches(him, poses, clips):
         q, root = anchors.place_pose(him.m, motion, name)
         return q, root, setup, hold or {}, _bent(him, name, q, root, hold) if hold else {}
 
-    keyed = {key[1] for name in motion.clips for key in motion.clips[name]["keys"]}
     for name in poses:
         if anchors.pose_hold(motion, name)[1] or name not in keyed:
             seen(name, True, *own(name))
@@ -256,21 +273,28 @@ class Fit:
     on it, no other skin lies deeper in it than his; the centre of mass lies where his does over what carries it.
     `names`: the poses that have these angles, fitted as one, so that a clip still ends on the pose it began from."""
 
-    def __init__(self, her, seen, names, size):
+    def __init__(self, her, seen, names, size, him_offset):
         self.her, self.size = her, size
         sk, self.seen = her.sk, [t for t in seen if t.pose in names]
         angles, q, hung = her.motion._given(her.motion.poses[names[0]], f"pose {names[0]}")
         for j in hung:
             angles[sk.names[j]] = pose.decompose(sk.axes[sk.names[j]], q[j])
-        self.base = {**{j: dict(r) for j, r in angles.items()}, **next((t.bent for t in self.seen if t.still), {})}
+        bent = next((t.bent for t in self.seen if t.still), {})
+        self.base = {**{j: dict(r) for j, r in angles.items()}, **bent}
+        self.made_up = {  # by the reach of his arms, on top of the written angles
+            (j, r): v - angles.get(j, {}).get(r, 0.0) for j in bent if j[:-2] in ARM for r, v in bent[j].items()
+        }
         hung = {sk.names[j] for j in hung}
         chains = [(sk.joints("spine"), r) for r in AXES] + [(sk.joints("neck"), "flexion"), (["pelvis"], "flexion")]
         chains += [(["pelvis"], r) for r in AXES[1:]]
         limbs = [([j + side], r) for side in ("_r", "_l") for j, rotations in LIMB.items() for r in rotations]
         self.free = [(joints, r) for joints, r in chains + limbs if not hung & set(joints)]
         self.even = self._even()
+        self.put = sk.offsets[0] - size * him_offset  # from his root joint at her size to hers, as both are put down
         self.x = np.zeros(len(self.free) + 6 * len(self.seen))
         self.over = [size * touch.over for touch in self.seen]  # where the centre of mass is to lie
+        resting = {name for touch in self.seen for name, *_, rests in touch.held if rests}
+        self.under = {name: her.under(her.motion.anchors[name]) for name in resting}
         self._watch()
 
     def _even(self):
@@ -339,6 +363,7 @@ class Fit:
             anchor = named[name]
             return world[anchor.joint, :3, :3] @ np.asarray(anchor.offset, float) + world[anchor.joint, :3, 3]
 
+        stacked = pose.skin_matrices(self.her.sk, world)[:, :3, :].transpose(0, 2, 1).reshape(-1, 3)
         out = []
         for name, point, fixes, rests in touch.held:
             miss = at(name) - self.size * point
@@ -346,9 +371,12 @@ class Fit:
                 out.append(miss / HELD)
                 continue
             fixed = fixes @ miss
-            out += [(miss - fixed) / ALONG] if rests else [(miss - fixed) / ALONG, fixed / HELD]
+            out.append((miss - fixed) / ALONG)
+            if rests:  # as the placement sets it down: by the lowest of its skin
+                normal, height = rests
+                fixed = (self.under[name] @ stacked @ normal).min() - self.size * height
+            out.append(fixed / HELD)
         out += [(at(a) - at(b) - self.size * way) / HELD for a, b, way in touch.joined]
-        stacked = pose.skin_matrices(self.her.sk, world)[:, :3, :].transpose(0, 2, 1).reshape(-1, 3)
         for prop, blend, d, bears, group, joints, points in self.skins[k]:
             P = blend @ stacked
             off = _off(prop, P)
@@ -359,7 +387,7 @@ class Fit:
         out.append((self.her.mass.centre(world)[[0, 2]] - self.over[k]) / CENTRE)
         # the floor rule leaves the root's turn to the pose; else it is free, held a little where nothing else does
         turn = LOOSE[0] if touch.free else TURN
-        out += [np.degrees(own[:3]) / turn, own[3:] / LOOSE[1]]
+        out += [np.degrees(own[:3]) / turn, own[3:] / LOOSE[1], touch.adrift @ (own[3:] - self.put) / HELD]
         return np.concatenate([np.ravel(o) for o in out])
 
     def _solve(self):
@@ -466,20 +494,37 @@ class Fit:
                 else:
                     self.x[i] = self.x[twin] = (self.x[i] + self.x[twin]) / 2
         _, angles = self.local(self.x[:n])
-        first = next((k for k, t in enumerate(self.seen) if t.still), 0)
-        if self.seen:
-            touch, own = self.seen[first], self.x[n + 6 * first : n + 6 * first + 3]
-            if touch.free or np.degrees(np.linalg.norm(own)) >= FINE:
-                # its turn as placed: where a hold sets the figure down, it starts from there
-                turn = pose.qmul(_turn(own), touch.turn)
-                angles["root"] = pose.decompose(sk.axes["root"], turn)
-                if self.even:
-                    angles["root"] = self._upright(turn, angles["root"])
+        if (turn := self._root()) is not None:
+            angles["root"] = pose.decompose(sk.axes["root"], turn)
+            if self.even:
+                angles["root"] = self._upright(turn, angles["root"])
+        # an arm that reaches is written as his is, without what its reach makes up: a clip is placed by that
+        ranges = limits.load(sk)
+        for (j, r), degrees in self.made_up.items():
+            least, most = ranges.get(j, {}).get(r, {}).get("limit", (-np.inf, np.inf))
+            angles[j][r] = min(max(angles[j][r] - degrees, least), most)
         out = {j: {r: round(float(v), 3) + 0.0 for r, v in angles[j].items()} for j in sk.names if j in angles}
         if not self.free:
             return out, (0.0, "root", AXES[0])
         most = int(np.argmax(np.abs(self.x[:n])))
         return out, (float(self.x[most]), self.free[most][0][0], self.free[most][1])
+
+    def _root(self):
+        """The root's rotation the pose is written with: the male's with the turn its touch found, of a clip that has it
+        as a key, as a clip's keys have to follow each other, else of the pose by itself. What the placement adds to it
+        is left to the placement, as in his, unless that is much (TURNED): a figure whose holds turn it far starts from
+        where it ends, or it could end on its other side. None: as written."""
+        found = {}
+        for k, touch in enumerate(self.seen):
+            own = self.x[len(self.free) + 6 * k :][:3]
+            turn = pose.qmul(_turn(own), touch.turn)
+            if abs(touch.by[3]) > np.cos(np.radians(TURNED / 2)):
+                turn = pose.qmul(pose.qconj(touch.by), turn)
+            found.setdefault(touch.still, (turn, np.degrees(np.linalg.norm(own)), touch.free))
+        if not found or (True in found and not found[True][2]):  # by itself nothing holds it: it stands as written
+            return found[True][0] if found and found[True][1] >= FINE else None
+        turns = [found[still][0] for still in (False, True) if still in found]
+        return turns[0] if abs(turns[0] @ turns[-1]) > np.cos(np.radians(TURNED / 2)) else turns[-1]
 
     def _twins(self):
         """Of each free angle the index of the same one on the other side, or its own."""
@@ -514,6 +559,21 @@ def _thinned(clip, spec):
     }
 
 
+def _jump(sk, clip):
+    """The largest jump of a joint in a sampled clip, as (metres, frame, joint): what it moves in one frame beyond three
+    times as much as in the frame before or after. So a placement that flips from one solution to another shows, which
+    no check of the pipeline sees."""
+    at = np.array([
+        pose.world_matrices(sk, q, root)[:, :3, 3] for q, root in zip(clip["rotations"], clip["root_translation"])
+    ])  # fmt: skip
+    step = np.linalg.norm(np.diff(at, axis=0), axis=2)
+    if len(step) < 3:
+        return 0.0, 0, sk.names[0]
+    over = step[1:-1] - 3 * np.maximum(step[:-2], step[2:])
+    f, j = np.unravel_index(np.argmax(over), over.shape)
+    return float(over[f, j]), int(f) + 2, sk.names[j]
+
+
 def failing(her, motion, poses, clips):
     """What these poses and clips (`_thinned`) fail of the quick checks of `pipeline motion`: ["check: what"]."""
     from . import bake  # it needs this module
@@ -523,7 +583,11 @@ def failing(her, motion, poses, clips):
         for name in poses:
             placed[name] = anchors.place_pose(m, motion, name)
         for name in clips:
-            sampled.append(_thinned(build.sample_clips(m, motion.only([], [name]))[0], motion.clips[name]))
+            clip = build.sample_clips(m, motion.only([], [name]))[0]
+            far, frame, joint = _jump(m.skeleton, clip)
+            if far > JUMP:
+                out.append(f"steps: {name} frame {frame}: {joint} jumps by {far * 1000:.0f} mm")
+            sampled.append(_thinned(clip, motion.clips[name]))
     except ValueError as problem:
         return [f"placement: {problem}"]
     held = (
@@ -604,7 +668,7 @@ def _touched(unit):
 
 def _fitted(work):
     names, seen = work
-    return Fit(_shared["her"], seen, names, _shared["size"]).solve()
+    return Fit(_shared["her"], seen, names, _shared["size"], _shared["him"].sk.offsets[0]).solve()
 
 
 def _judged(work):
