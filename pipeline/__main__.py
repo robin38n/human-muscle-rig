@@ -152,6 +152,11 @@ def _all(args, used):
                 timing.timed("runtime: RealityKit", runtime.realitykit, lines.append),
             )
 
+    if kept is None and args.blender:
+        # before the other thread starts processes: Blender's libraries take Python's lock while they load, and a
+        # process that starts then holds it and waits for the loader, so that neither goes on
+        import bpy  # noqa: F401
+
     with ThreadPoolExecutor(1) as pool:
         if kept is None:
             outside = pool.submit(outside_python)
