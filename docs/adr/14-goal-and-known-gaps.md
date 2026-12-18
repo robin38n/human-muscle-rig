@@ -7,6 +7,7 @@ The owner's goal: an open-source, fully riggable body model in two styles, the d
 - **What a user can set has to hold** over the ranges the limits allow. What a measurement over the range shows to fail broadly is fixed or documented as a known limit (INTEGRATION "Known limits of a pose").
 - **Both models stay in step,** with every function and check on either.
 - **Open source:** a stranger can use the model from the release files and docs alone. The repository is public; 1.0.0 is its first release (2026-12-05).
+- **The owner's priorities:** professional and anatomically sound within a soft margin (the shapes and volumes as the model has them; no exact measurements per person, as people differ); technical clarity and simplicity; a fast pipeline with fast feedback loops, which no change may slow.
 
 ## Known gaps
 
