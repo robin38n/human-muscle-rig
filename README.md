@@ -65,7 +65,7 @@ uv run pytest
 <details>
 <summary>More commands</summary>
 
-- Unchanged stages are reused; `--fresh` redoes everything. A stage runs again when code it ran or a file it read changed: an edit of comments or formatting, or to a function the stage never ran, leaves it (`build/stages/`, DESIGN 4.5). With nothing changed, `all` takes its build, renders and checks as the last run left them and prints that run's results.
+- Unchanged stages are reused; `--fresh` redoes everything. A stage runs again when code it ran, a file it read or what made a model it took changed: an edit of comments or formatting, or to a function that ran nowhere, leaves it (`build/stages/`, DESIGN 4.5). With nothing changed, `all` takes its build, renders and checks as the last run left them and prints that run's results.
 - Blender's reference renders and its import check run only with `--blender`.
 - Single stages: `geometry`, `build`, `render`, `verify`. `preview --only <ids>` renders chosen structures on the bones.
 - `dist/` and `dist-female/` hold the last release, the files an app pins by their checksums: a build leaves them alone, and a release moves the files it verified from `unreleased/` there ([DESIGN 4.4](docs/DESIGN.md#44-deliverables)).
