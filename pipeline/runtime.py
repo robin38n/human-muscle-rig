@@ -207,8 +207,9 @@ def realitykit(log=print):
         return None
     binary = ROOT / "tools" / "rkcheck" / "rkcheck"
     sources = sorted((ROOT / "tools" / "rkcheck" / "Sources").glob("*.swift"))
-    if not binary.exists() or binary.stat().st_mtime < max(s.stat().st_mtime for s in sources):
-        subprocess.run([str(ROOT / "tools" / "rkcheck" / "build.sh")], cwd=ROOT, check=True)
+    script = ROOT / "tools" / "rkcheck" / "build.sh"  # its compiler flags make the binary as much as the sources
+    if not binary.exists() or binary.stat().st_mtime < max(s.stat().st_mtime for s in [*sources, script]):
+        subprocess.run([str(script)], cwd=ROOT, check=True)
     meta, fixtures = DIST / f"{NAME}.json", BUILD / "verify"
     lighter = metadata.lite_files(NAME)
     macos = platform.mac_ver()[0]

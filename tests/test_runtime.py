@@ -1,6 +1,7 @@
 """The checks outside Python (runtime.py): what keeps each of them, and the files they read."""
 
 import json
+import os
 
 from pipeline import runtime, trace
 
@@ -64,3 +65,22 @@ def test_the_viewer_checks_kept_one_by_one_take_every_bodys_library_in(monkeypat
     (library / "a.json").write_text('{"poses": {}}', encoding="utf-8")
     runtime.web(log=lambda *_: None)
     assert len(keys[0]) == 5 and not set(keys[0]) & set(keys[1])  # the shots and the four skin checks
+
+
+def test_the_realitykit_checker_is_built_anew_when_its_build_script_is_newer(monkeypatch, tmp_path):
+    folder = tmp_path / "tools" / "rkcheck"
+    (folder / "Sources").mkdir(parents=True)
+    for name, when in (("Sources/Main.swift", 1), ("rkcheck", 2), ("build.sh", 3)):
+        (folder / name).write_text("")
+        os.utime(folder / name, (when, when))
+    for name, value in (("ROOT", tmp_path), ("DIST", tmp_path / "dist"), ("BUILD", tmp_path / "build")):
+        monkeypatch.setattr(runtime, name, value)
+    monkeypatch.setattr(runtime.platform, "system", lambda: "Darwin")
+    built = []
+    monkeypatch.setattr(runtime.subprocess, "run", lambda command, **_: built.append(command))
+    monkeypatch.setattr(runtime, "_run_subtasks", lambda *_, **__: True)
+    runtime.realitykit(log=lambda *_: None)
+    assert built == [[str(folder / "build.sh")]]
+    os.utime(folder / "build.sh", (1, 1))  # older than the binary again: nothing to build
+    runtime.realitykit(log=lambda *_: None)
+    assert built == [[str(folder / "build.sh")]]
