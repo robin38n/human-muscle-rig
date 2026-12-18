@@ -21,5 +21,8 @@ _Avoid_: partner
 **ADR**:
 One file of `docs/adr/`, a decision with its reasons and the known limits, cited in code and docs as "ADR N" by the number of its file.
 
+**Other body**:
+In the comparison of the sexes, the body beside the one being worked on: it follows its view and shows what its own data has of it.
+
 **Own pose**:
 A pose set by hand in the viewer: its angles, what holds it in place and the limbs that bend to their holds, else standing on the floor, and the pose it started from.

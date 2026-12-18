@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Body, bodiesIn, changeBody, startBody, viewBeside, viewFor, viewHandedOver } from "./bodies";
+import { type Body, bodiesIn, changeBody, startBody, viewFor, viewHandedOver } from "./bodies";
 import type { DebugState } from "./debug";
 
 const MALE: Body = { id: "male", metadata: "human-muscle-rig.json" };
@@ -60,9 +60,6 @@ describe("bodies", () => {
     expect(of({ pose: "file/mine", clip: null })).toEqual(own);
     expect(of({ pose: null, clip: { name: "making/new", time: 0 } })).toEqual(own);
     expect(of({ pose: null, clip: null, useFrom: { kind: "pose", name: "file/mine" } }).useFrom).toBeNull();
-    // beside it in the comparison: in this theme and scene, a pose of the open file by its key, which the other lacks
-    const beside = viewBeside({ ...view, pose: "file/mine", clip: null } as unknown as DebugState);
-    expect(beside).toEqual({ ...kept, theme: "dark", scene: { floor: "off" }, pose: "file/mine", clip: null });
   });
 
   it("hand the view over once, at a URL that names no body", () => {

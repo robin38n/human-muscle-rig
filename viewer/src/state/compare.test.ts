@@ -69,7 +69,8 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
     expect(() => his.v.setCompare(true)).toThrow(/not both/);
     his.v.setVariant("lite");
     his.v.render(); // the other body follows each frame drawn
-    await vi.waitFor(() => expect(hers.v.variant).toBe("lite"));
+    await his.v.other!.shown;
+    expect(hers.v.variant).toBe("lite");
     his.v.render();
     expect(his.touched.drawn.slice(-2).map((d) => [d.pane, d.figures])).toEqual([
       [0, ["lite"]],
@@ -85,7 +86,8 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
     his.v.selectPose(pose);
     his.v.setHighlight([cell]);
     his.v.render(); // the other body follows each frame drawn
-    await vi.waitFor(() => expect([hers.v.pose, [...hers.v.highlight]]).toEqual([pose, [cell]]));
+    await his.v.other!.shown;
+    expect([hers.v.pose, [...hers.v.highlight]]).toEqual([pose, [cell]]);
   });
 
   it("plays a clip on the other body at the time of this one", async () => {
@@ -93,7 +95,8 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
     await his.v.setCompareBodies(true);
     await his.v.setPose({ clip: "turn", time: 0.5 });
     his.v.render(); // the other body follows each frame drawn
-    await vi.waitFor(() => expect(hers.v.clip).toBe("turn"));
+    await his.v.other!.shown;
+    expect(hers.v.clip).toBe("turn");
     his.v.scrub(1.25);
     his.v.render(); // the other body follows each frame drawn
     expect([hers.v.time, hers.v.playing]).toEqual([1.25, false]);
@@ -109,7 +112,8 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
       his.v.openFile(JSON.stringify(file), "mine.json");
       const beside = async (lacks: boolean) => {
         his.v.render(); // the other body follows each frame drawn
-        await vi.waitFor(() => expect(his.v.partnerLacks).toBe(lacks));
+        await his.v.other!.shown;
+        expect(his.v.partnerLacks).toBe(lacks);
         return [hers.v.pose, hers.v.clip, hers.v.angles];
       };
       // from an example, which both show, to what only this body has

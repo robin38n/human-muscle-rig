@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { type Body, type BodyId, bodiesIn, changeBody, startBody, viewBeside } from "./bodies";
+import { type Body, type BodyId, bodiesIn, changeBody, startBody } from "./bodies";
 import { type DebugState, type Mark, type SetupProps, type UseSource, nameOf, poseSpec, tidyAngles } from "./debug";
 import { FLOOR, type Anchor, type Held, type Skin, type Surface, type Target, Holds, toTarget } from "./engine/holds";
 import { FPS, type Played, reachOf } from "./engine/keys";
@@ -61,6 +61,7 @@ import { MotionFiles, type Origin, type Shelf } from "./state/files";
 import { ClipMaker } from "./state/making.svelte";
 import { EXAMPLE, FILE, LIBRARY } from "./state/names";
 import type { Side } from "./state/side";
+import { OtherBody, shownBy } from "./state/other.svelte";
 import { OwnPose } from "./state/own.svelte";
 import { History, type Snapshot } from "./state/undo";
 
@@ -200,7 +201,6 @@ export class Viewer {
    */
   compareBodies = $state(false);
   partnerLoading = $state(false);
-  partnerLacks = $state(false);
 
   /**
    * Canvas positions of the handles and marks in each pane, and the panes, refreshed after every frame drawn
@@ -258,10 +258,8 @@ export class Viewer {
   #shelf: string;
   #loadPartner: (body: BodyId) => Promise<Partner>; // the other body's viewer for the comparison of the sexes
   #partner: Partner | null = null;
+  #other = $state.raw<OtherBody | null>(null); // what the other body is handed (state/other.svelte.ts)
   #ticket = 0; // the comparison of the sexes entered last: one that is left while loading lets its viewer go
-  #followed: unknown[] = []; // the view the other body was last handed (#follow)
-  #handing: Promise<void> | null = null; // a view being handed to the other body
-  #again = false; // and whether this one changed meanwhile
   #camera = ""; // the camera as last taken from another viewer
   #hidden: THREE.Group[] = []; // the equipment an empty pane hid (#only)
   #frame = 0; // the frame loop's next request (start)
@@ -612,7 +610,6 @@ export class Viewer {
     const ticket = ++this.#ticket;
     this.compareBodies = true;
     this.partnerLoading = true;
-    this.partnerLacks = false;
     this.#view.split(true);
     this.#view.fitBack();
     this.#view.state.dirty = true;
@@ -629,11 +626,29 @@ export class Viewer {
       return;
     }
     this.#partner = partner;
-    partner.viewer.start({ listen: false });
+    const beside = partner.viewer;
+    this.#other = new OtherBody(this, {
+      has: (view) => beside.has(view),
+      startPose: beside.startPose,
+      show: (view) => beside.takeView(view),
+      setCamera: (camera) => beside.setCamera(camera),
+      follow: (clip, time) => beside.follow(clip, time),
+    });
+    beside.start({ listen: false });
     this.#follow(partner);
-    await this.#handing;
+    await this.#other.shown;
     this.partnerLoading = false;
     this.#view.state.dirty = true;
+  }
+
+  /** The other body in the comparison of the sexes, as it follows this one; null without. */
+  get other(): OtherBody | null {
+    return this.#other;
+  }
+
+  /** While the other body cannot show what this one does, and stands as it starts instead. */
+  get partnerLacks(): boolean {
+    return this.#other?.lacks ?? false;
   }
 
   /** The pane this body draws in the comparison of the sexes: the male one first. */
@@ -1043,19 +1058,23 @@ export class Viewer {
    * the rest of the view. Whether it shows the pose or clip the view names.
    */
   async takeView(view: Partial<DebugState>): Promise<boolean> {
-    const lacks = !this.#has(view);
-    const start = { pose: EXAMPLE + (this.meta.poses.stand ? "stand" : "rest"), clip: null, useFrom: null };
+    const shown = shownBy(view, this);
     try {
-      await this.setState(lacks ? { ...view, ...start, hold: undefined, reach: undefined } : view);
+      await this.setState(shown.view);
     } catch {
       return false;
     }
     this.own.place();
-    return !lacks;
+    return !shown.lacks;
   }
 
-  // Whether this body has the pose, the clip and the equipment of an own pose a view names.
-  #has({ pose, clip, setup }: Partial<DebugState>): boolean {
+  /** The pose the viewer starts in, by key. */
+  get startPose(): string {
+    return EXAMPLE + (this.meta.poses.stand ? "stand" : "rest");
+  }
+
+  /** Whether this body has the pose, the clip and the equipment of an own pose that a view names. */
+  has({ pose, clip, setup }: Partial<DebugState>): boolean {
     if (pose) return this.#motion.keyOf("pose", pose) in this.poses;
     if (clip) {
       const key = this.#motion.keyOf("clip", clip.name);
@@ -1842,13 +1861,13 @@ export class Viewer {
 
   #leaveBodies() {
     this.#ticket++;
-    this.#followed = [];
+    this.#other?.stop();
+    this.#other = null;
     this.#partner?.viewer.dispose();
     this.#partner?.canvas.remove();
     this.#partner = null;
     this.compareBodies = false;
     this.partnerLoading = false;
-    this.partnerLacks = false;
     this.#view.split(this.compare);
     this.#view.state.dirty = true;
   }
@@ -1860,49 +1879,10 @@ export class Viewer {
     if (canvas.getAttribute("style") !== style) canvas.setAttribute("style", style);
   }
 
-  // The other body after each frame this one draws: over its pane, with this camera at the clip's time, and handed
-  // the view again where it changed (a state of its own is replaced where it changes: a reference says it).
+  // The other body after each frame this one draws: over its pane, following this one (state/other.svelte.ts).
   #follow(partner: Partner) {
     this.#layOver(partner.canvas);
-    partner.viewer.setCamera(this.#view.camera());
-    partner.viewer.follow(this.clip, this.time);
-    const view: unknown[] = [
-      this.variant,
-      this.mode,
-      this.opacity,
-      this.xrayPick,
-      this.theme,
-      JSON.stringify(this.scene),
-    ];
-    view.push(JSON.stringify(this.layers), this.highlight, this.stretchShown, this.useShown, this.useFrom, this.roles);
-    view.push(this.pose, this.clip, this.setup, this.angles, this.rootTranslation, this.holds, this.reach);
-    if (view.length === this.#followed.length && view.every((v, i) => Object.is(v, this.#followed[i]))) return;
-    this.#followed = view;
-    void this.#hand();
-  }
-
-  // The other body takes this one's view, one handing at a time: a change meanwhile is handed on after it.
-  async #hand() {
-    const partner = this.#partner;
-    if (!partner) return;
-    if (this.#handing) {
-      this.#again = true;
-      return this.#handing;
-    }
-    const handing = (async () => {
-      do {
-        this.#again = false;
-        const state = this.state();
-        const shown = await partner.viewer.takeView(viewBeside(state));
-        if (this.#partner === partner) this.partnerLacks = !shown;
-      } while (this.#again && this.#partner === partner);
-    })();
-    this.#handing = handing;
-    try {
-      await handing;
-    } finally {
-      this.#handing = null;
-    }
+    this.#other?.follow(this.#view.camera());
   }
 
   // A click is a press and release in place; anything longer turns the camera.

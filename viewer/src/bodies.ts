@@ -2,7 +2,7 @@
 // lists them in bodies.json), so showing another one loads the page anew; the view goes along.
 import type { DebugState } from "./debug";
 import type { Key } from "./i18n";
-import { FILE, MAKING } from "./state/names";
+import { viewBeside, written } from "./state/other.svelte";
 
 export type BodyId = "male" | "female";
 export interface Body {
@@ -46,19 +46,6 @@ export function viewFor(view: DebugState): Partial<DebugState> {
   if (!written(rest.pose) && !written(rest.clip?.name)) return rest;
   return { ...rest, pose: null, clip: null, setup: null, hold: undefined, reach: undefined };
 }
-
-/**
- * Of a view what the other body in the comparison of the sexes is handed: as `viewFor`, with theme and scene, and a
- * pose or clip of the file open or the clip being made by its key, which the other body lacks (`Viewer.takeView`).
- */
-export function viewBeside(view: DebugState): Partial<DebugState> {
-  const { about: _a, marks: _m, file: _f, making: _c, compareBodies: _b, ...rest } = view;
-  if (written(rest.useFrom?.name)) rest.useFrom = null;
-  return rest;
-}
-
-// A key of the file open or of the clip being made.
-const written = (key?: string | null) => !!key && (key.startsWith(FILE) || key.startsWith(MAKING));
 
 /** Load the page anew on another body, remembered, with the view handed over; `go` opens a URL. */
 export function changeBody(id: BodyId, view: DebugState, go = (url: string) => location.replace(url)) {
