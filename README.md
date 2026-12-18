@@ -38,7 +38,7 @@ The picture, from left to right:
 | **Stretch** | Which muscles a pose lengthens, and how far, is computed from the pose. |
 | **X-ray** | The bones and chosen structures stay solid behind the translucent rest. |
 
-The full model also carries the skin and the subcutaneous fat beneath it, as thick as studies measure it and split into its main depots: two layers an app shows only when it wants them ([docs/INTEGRATION.md](docs/INTEGRATION.md#skin-and-fat)).
+The full model also carries skin and seven depots of subcutaneous fat. Their thickness varies by region and follows published measurements where the underlying anatomy allows. Apps can show [either layer on request](docs/INTEGRATION.md#skin-and-fat).
 
 The model comes in two versions, the full one and a lighter one for slower devices, as GLB (web, Android) and USDZ (RealityKit) with JSON metadata. Beside the male figure there is a female one with the same structures, joints and motion, in files of its own ([docs/INTEGRATION.md](docs/INTEGRATION.md#the-female-body)). The built files are attached to each [release](https://github.com/robin38n/human-muscle-rig/releases); the steps below build them yourself.
 

@@ -3,15 +3,11 @@
 BodyParts3D has the skin of its man (FJ2810), a closed shell about 2 mm thick, which the geometry stage fills to know
 the inside of the body. The skin is the boundary of that inside on the lattice: above the chin the head's own form
 (generate.head), so that it has no face; the groin opened round the pubic symphysis, so that it has no genitals; parted
-where a limb only touches the trunk or the other leg, as the lighter model is (lite.contacts), though not in the folds
-of armpit and groin (SKIN_JOINED); and nowhere nearer than CLEAR to the full model's meshes as they are drawn. It is
-meshed as the lighter model's surface is (lite.surface, lite.decimate) and takes the weights of what lies beneath it
-(BENEATH), so that it moves with it.
+where a limb only touches the trunk or the other leg. It is meshed as the lighter model's surface is (lite.surface,
+lite.decimate). Its weights follow the structures beneath it and blend along the surface across each joint.
 
-The fat lies under the skin as thick as the literature measures it in each segment of the body (rig/subcutis.yaml):
-its outer face the skin's mesh moved in by the skin's thickness, its inner face by the fat's as well, each vertex along
-its normal, so that it is as thin as a forearm's millimetre and moves with the skin it copies. What lies deeper, the
-room the source's muscles leave, is not fat and stays empty; where they reach nearer the skin the fat lies in them.
+The targets for the skin and fat come from regional and local measurements (rig/subcutis.yaml). The outline rounds
+out where the layers need more space. In tight folds the fat thins to what fits over the underlying structures.
 The fat is a closed shell for each of its depots (subcutis.depots), cut along the skin's edges between segments; head,
 hands and feet have none.
 
@@ -27,20 +23,25 @@ import numpy as np
 from scipy import ndimage
 from scipy.sparse import coo_matrix, diags, vstack
 from scipy.sparse.csgraph import connected_components
+from scipy.sparse.linalg import spsolve
 from scipy.spatial import cKDTree
 
 from . import catalog, generate, geometry, kept, lattice, lite, meshops, model, rig, shade, skin, subcutis, voxel
 from .paths import BODY, BUILD, build_of
 
 THICKEST = max(subcutis.load()["skin"].values()) / 1000  # metres of the thickest skin (the back's)
-CLEAR = THICKEST + 0.001  # metres the skin keeps off the full model's meshes: its own thickness and a millimetre of fat
+CLEAR = THICKEST + 0.001  # initial padding over the drawn meshes, except in the hand and the axillary fold
 GROIN_OPEN = 0.025  # radius of the ball that the groin is opened with: what is thinner there goes
 GROIN_BELOW, GROIN_ABOVE = 0.15, 0.02  # metres below and above the pubic symphysis where it is opened
 GROIN_BACK, GROIN_WIDE = 0.05, 0.06  # metres behind the symphysis and to either side of the midline
-SKIN_JOINED = {"upper_arm": 0.14, "thigh": 0.16}  # metres round shoulder and hip within which the skin stays whole
+SKIN_JOINED = {"upper_arm": 0.14, "thigh": 0.16}  # the upper arm gets its own cut below
+FOLD_CLEAR = 0.0025  # metres of tissue to keep on each side of the slit under the arm
 SKIN_TRIANGLES, SKIN_EXTREMITY = 31_500, 8_000  # the skin after decimation, and of them in both hands and feet
 BENEATH = 16  # the skin's weights: the mean of those of the full model's vertices this many nearest to each of its own
-UNDER = 0.003  # metres under the skin where a vertex's or face's segment and thicknesses are read on the lattice
+UNDER = 0.003  # metres under the skin where a vertex's or face's segment is read on the lattice
+MARGIN = 0.0008  # room for the surfaces between vertices, where a triangle can cut across a bulge
+FACE_CLEAR = 0.0003  # leave room for both surfaces to round to the compressed GLB's position grid
+MIN_FAT = 0.00035  # keep the two faces distinct even where the fat is compressed
 PIECE = 40  # faces: a piece of a depot smaller than this goes to the depot round it
 SMOOTHING = 4  # rounds of averaging the depots' shares with the neighbouring vertices': how round their borders run
 
@@ -68,10 +69,10 @@ def _lattice(body):
     return out
 
 
-def _near(occ, distance, h):
-    """Voxels (right half) within `distance` metres of `occ`, the left half mirrored in."""
+def _distance(occ, h):
+    """Distance in metres to the structures as drawn, the left half mirrored in."""
     whole = np.concatenate([occ, occ[::-1][: lite.PAD]], axis=0)
-    return ndimage.distance_transform_edt(~whole)[: occ.shape[0]] * h <= distance
+    return ndimage.distance_transform_edt(~whole)[: len(occ)].astype(np.float32) * h
 
 
 def _groin(body, lat, occ, log):
@@ -108,16 +109,54 @@ def _drawn(body, m):
     return voxel.surface(V, F, body.grid) | (body.label > 0)
 
 
-def skin_solid(body, m, skeleton, structure_limb, log=print):
+def _axilla(body, occ, distance, skeleton, structure_limb):
+    """Separate the hanging arm from the ribs up to the axillary fold. A one-cell cut can close again during
+    meshing, stretching a bridge from the flank all the way up with the arm. Follow the smooth bisector of the
+    two sets of structures and stop as soon as either would lose its padding.
+    """
+    shoulder, elbow = (skeleton.positions[skeleton.index(name)] for name in ("upper_arm_r", "forearm_r"))
+    g = body.grid
+    x, y = g.centers(0), g.centers(1)
+    across = slice(*np.searchsorted(x, shoulder[0] + np.array([-0.07, 0.07])))
+    along = slice(*np.searchsorted(y, [elbow[1] - 0.035, shoulder[1] - 0.04]))
+    block = (across, along, slice(None))
+    labels = body.label[block]
+    arm = structure_limb[labels] == 1
+    to_arm = ndimage.distance_transform_edt(~arm) * g.h
+    to_trunk = ndimage.distance_transform_edt((labels == 0) | arm) * g.h
+    delta = np.abs(ndimage.gaussian_filter(to_arm - to_trunk, 0.005 / g.h, mode="nearest"))
+    below = (shoulder[1] - y[along]) / (shoulder[1] - elbow[1])
+    # Smooth the contact imprint in the source before parting the surfaces.
+    raw = occ[block]
+    soft = ndimage.gaussian_filter(raw.astype(np.float32), 0.004 / g.h, mode="nearest")
+    w = np.clip((0.04 - delta) / 0.02, 0, 1) * np.clip((below[None, :, None] - 0.20) * 12, 0, 1)
+    gap = delta < 0.005
+    too_close = (gap & (distance[block] < FOLD_CLEAR)).any(axis=(0, 2))
+    end = below[too_close].max(initial=0.4)
+    occ[block] = ((1 - w) * raw + w * soft > 0.42) & ~(gap & (below[None, :, None] > end))
+
+
+def skin_solid(body, m, skeleton, structure_limb, regions, log=print):
     """The skin's solid on the lattice (right half), over the full model `m`."""
     h = body.grid.h
     lat = _lattice(body)
     above, _ = generate.above_chin(lat)
     occ = body.inside & ~above  # over the head the head's form, which the clearance below lays round it
     coarse = lite._blocks(occ)[0].mean(axis=(1, 3, 5)) >= 0.5
-    occ &= ~lite._up(lite.contacts(body, coarse, skeleton, structure_limb, log, SKIN_JOINED), occ.shape)
+    carve = lite._up(lite.contacts(body, coarse, skeleton, structure_limb, log, SKIN_JOINED), occ.shape)
+    # Above the elbow only the axillary fold parts. A boundary between deltoid and back is continuous skin.
+    carve[:, body.grid.centers(1) >= skeleton.positions[skeleton.index("forearm_r"), 1]] = False
+    occ &= ~carve
+    del carve, coarse
     occ = _groin(body, lat, occ, log)
-    occ |= _near(_drawn(body, m), CLEAR, h)
+    distance = _distance(_drawn(body, m), h)
+    padding = distance <= CLEAR
+    for kind, block, away in regions:
+        if kind == "hand":  # the back's padding would join neighbouring fingers
+            padding[block] &= (distance[block] <= 0.00225) | (away > 0.015)
+    occ |= padding
+    _axilla(body, occ, distance, skeleton, structure_limb)
+    del distance, padding
     occ = lite._largest(lite._fill_holes(occ))
     log(f"skin: {occ.sum() * h**3 * 1e3:.1f} litres within it (half body)")
     return occ
@@ -136,15 +175,124 @@ def _symmetric(V, F):
     return mirror, N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
 
 
-def _beneath(V, mirror, m, skeleton):
-    """Skin weights of points over the full model `m`, by joint (n, joints): the mean of the weights of the BENEATH of
-    its vertices nearest to each, by inverse square distance; the left side as the right's mirror image."""
+def _neighbour_mean(V, F):
+    """Average over the edges of a closed surface, giving more weight to closer neighbours."""
+    i, j = _edges(F)[0].T
+    inverse = 1 / np.maximum(np.linalg.norm(V[i] - V[j], axis=1), 1e-6)
+    graph = coo_matrix((inverse, (i, j)), shape=(len(V), len(V))).tocsr()
+    return diags(1 / graph.sum(axis=1).A1) @ graph
+
+
+def _diffuse(V, F, values, width):
+    """Blend vertex values along the surface, even where an arm lies against the trunk. One implicit step of
+    heat diffusion, with diffusion length `width` in metres. In two dimensions the mean squared travel of a
+    random walk in one step is the mean squared edge length.
+    """
+    i, j = _edges(F)[0].T
+    distance2 = np.sum((V[i] - V[j]) ** 2, axis=1)
+    rates = (width**2 / np.bincount(i))[i] / np.maximum(distance2, 1e-12)
+    graph = coo_matrix((rates, (i, j)), shape=(len(V), len(V))).tocsc()
+    return spsolve(diags(1 + graph.sum(axis=1).A1, format="csc") - graph, values)
+
+
+def _unit(v):
+    return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-12)
+
+
+def _tree(V, F):
+    """Triangle queries in the same Blender process that decimates the skin."""
+    from mathutils.bvhtree import BVHTree
+
+    return BVHTree.FromPolygons(V.tolist(), F.tolist(), all_triangles=True)
+
+
+def _clear_faces(V, n, dermis, thick, F, mirror, inside, P, faces):
+    """A triangle can cut across a muscle even if all three vertices clear it. For each crossing, shift its
+    corners by the height of the protruding tissue above the triangle's plane. Take small steps as the plane
+    itself turns. Compress the fat first, then move both layers together where it is already very thin.
+    """
+    for _ in range(8):
+        inner = V - n * (dermis + thick + FACE_CLEAR)[:, None]
+        pairs = _tree(inner, F).overlap(inside)
+        if not pairs:
+            return
+        over, under = np.asarray(pairs).T
+        corners = F[over]
+        a, b, c = inner[corners].transpose(1, 0, 2)
+        normal = _unit(np.cross(b - a, c - a))
+        height = np.einsum("ijk,ik->ij", P[faces[under]] - a[:, None], normal).max(axis=1)
+        shift = np.zeros(len(V))
+        np.maximum.at(shift, corners, (height + 0.0002)[:, None])
+        shift = np.minimum(np.maximum(shift, shift[mirror]), 0.0012)
+        compressed = np.minimum(shift, thick - MIN_FAT)
+        thick -= compressed
+        V += n * (shift - compressed)[:, None]
+    if _tree(V - n * (dermis + thick + FACE_CLEAR)[:, None], F).overlap(inside):
+        raise RuntimeError("Insufficient clearance beneath the fat after fitting")
+
+
+def _fit(V, F, segment, covered, m, log):
+    """Fit the two layers over the actual triangles of the model, before cutting the depots. Returns the skin,
+    outer and inner fat surfaces, each with the topology of the skin.
+    """
+    from . import rays
+
+    P, _, _, faces = rays.joined(m)
+    inside = _tree(P, faces)
+
+    def room(points):
+        return np.array([inside.find_nearest(v)[3] for v in points])
+
+    # Relax decimation creases without shrinking narrow fingers and toes.
+    mean = _neighbour_mean(V, F)
+    for step in (0.55, -0.4, 0.55, -0.4):
+        V = V + step * (mean @ V - V)
+    mirror, N = _symmetric(V, F)
+    area = np.bincount(F.ravel(), weights=np.repeat(meshops.face_areas(V, F) / 3, 3))
+    targets = np.column_stack(subcutis.targets(V, N, area, segment, m.skeleton))
+    dermis, fat = _diffuse(V, F, targets, subcutis.load()["blend"] / np.sqrt(2)).T
+
+    # Share a local shortage across the neighbouring skin. Two facing surfaces can each take less than half
+    # the gap, so growing the fat cannot seal a fold or weld the thighs together.
+    shortage = np.maximum(0, dermis + fat + MARGIN - room(V))
+    shortage[~covered] = 0
+    lift = _diffuse(V, F, shortage, 0.02)
+    surface = _tree(V, F)
+    directions = _unit(N + mean @ N)
+    for k in np.flatnonzero(lift > 0):
+        n = directions[k]
+        gap = surface.ray_cast(V[k] + 1e-5 * n, n, 5 * lift[k])[3]
+        if gap is not None:
+            lift[k] = min(lift[k], 0.20 * gap)
+    lift = np.minimum(lift, mean @ lift)
+    V += directions * lift[:, None]
+    V = (V + V[mirror] * [-1, 1, 1]) / 2
+    thick = np.clip(room(V) - dermis - MARGIN, MIN_FAT, fat)
+    thick = np.minimum(thick, thick[mirror])
+    _, N = _symmetric(V, F)
+    # Smooth the inset directions over sharp changes of curvature so the inner surface does not turn over.
+    n = N
+    for _ in range(3):
+        n = _unit(n + mean @ n)
+    _clear_faces(V, n, dermis, thick, F[covered[F].any(axis=1)], mirror, inside, P, faces)
+    _log_room(room(V), dermis, thick, segment, log)
+    outer = V - n * dermis[:, None]
+    inner = outer - n * thick[:, None]
+    return V, outer, inner
+
+
+def _beneath(V, F, N, mirror, m, extremity):
+    """Sample weights inside the skin so the other side of a fold has little influence. Blend along the surface
+    over a wider band at the shoulder where the arm has to unfold from the flank, a narrow one on the fingers.
+    """
+    skeleton = m.skeleton
     layers = list(m.layers.values())
     P = np.concatenate([la.V for la in layers]).astype(np.float64)
     J = np.concatenate([la.joints for la in layers]).astype(np.int64)
     Wt = np.concatenate([la.weights for la in layers]).astype(np.float64)
     right = np.flatnonzero(V[:, 0] <= 0)
-    distance, nearest = cKDTree(P).query(V[right], k=BENEATH, workers=-1)
+    sample = V - N * np.where(extremity, 0.002, 0.007)[:, None]
+    distance, nearest = cKDTree(P).query(sample[right], k=BENEATH, workers=-1)
     share = 1 / np.maximum(distance, 1e-4) ** 2
     share /= share.sum(axis=1, keepdims=True)
     W = np.zeros((len(V), len(skeleton.names)))
@@ -153,7 +301,25 @@ def _beneath(V, mirror, m, skeleton):
     W[left] = W[mirror[left]][:, skeleton.mirror]
     midline = np.flatnonzero(mirror == np.arange(len(V)))
     W[midline] = (W[midline] + W[midline][:, skeleton.mirror]) / 2
+    shoulder = skeleton.positions[skeleton.index("upper_arm_r")]
+    both = np.column_stack((-np.abs(V[:, 0]), V[:, 1:]))
+    near = np.clip((0.3 - np.linalg.norm(both - shoulder, axis=1)) / 0.1, 0, 1)
+    width = np.where(extremity, 0.005, 0.014) * (1 - near) + 0.032 * near
+    for _ in range(2):
+        W = _diffuse(V, F, W, width / np.sqrt(2))
     return W
+
+
+def _influences(V, W, skeleton):
+    """Keep the same four influences on mirrored points even when several joints have equal weights."""
+    mirror = lite.mirror_map(V)
+    midline = mirror == np.arange(len(V))
+    W[midline] = lite._drop_in_pairs(W[midline], skeleton)
+    joints, weights = skin.top_influences(W, skeleton.parents)
+    left = (V[:, 0] > 0) & ~midline
+    weights[left] = weights[mirror[left]]
+    joints[left] = np.where(weights[left] > 0, skeleton.mirror[joints[mirror[left]]], 0)
+    return joints, weights
 
 
 def _under(body, points, normals, field, default=0):
@@ -290,22 +456,24 @@ def _smooth_borders(V, F, depot, mirror):
     return B, np.concatenate(faces), np.concatenate(labels) - 1
 
 
-def _shell(V, N, F, outer, inner):
-    """A closed shell under the faces F of a surface (V, N): its outer face moved in by `outer`, its inner by `inner`
-    (metres, by vertex) along the normals, and the walls between them along F's edge. Returns (vertices, normals,
-    faces, the surface's vertex of each)."""
+def _shell(outer, inner, F, outside, inside):
+    """Join the two fitted surfaces along the depot rim. Returns vertices, normals, faces and source indices."""
     used = np.unique(F)
-    local = np.full(len(V), -1)
+    local = np.full(len(outer), -1)
     local[used] = np.arange(len(used))
     n = len(used)
-    Vs = np.concatenate([V[used] - N[used] * outer[used, None], V[used] - N[used] * inner[used, None]])
-    Ns = np.concatenate([N[used], -N[used]])
+    Vs = np.concatenate([outer[used], inner[used]])
+    Ns = np.concatenate([outside[used], -inside[used]])
     f = local[F]
     E, _ = _edges(f)
     key = E[:, 0] * n + E[:, 1]
     rim = E[~np.isin(key, E[:, 1] * n + E[:, 0])]
     a, b = rim.T
-    walls = np.concatenate([np.stack([b, a, a + n], axis=1), np.stack([b, a + n, b + n], axis=1)])
+    # Both depots triangulate their common wall along the same diagonal even when the quad is not planar.
+    lo, hi = np.minimum(a, b), np.maximum(a, b)
+    wall = np.stack([np.stack([hi, lo, lo + n], axis=1), np.stack([hi, lo + n, hi + n], axis=1)], axis=1)
+    wall[a > b] = wall[a > b, :, ::-1]
+    walls = wall.reshape(-1, 3)
     return Vs, Ns, np.concatenate([f, f[:, ::-1] + n, walls]), np.concatenate([used, used])
 
 
@@ -317,47 +485,52 @@ def _assemble(log):
     g = body.grid
     skeleton = rig.build()
     meshes = geometry.load_meshes()
-    field_ = skin.solve_field(skeleton, rig.bone_weights(skeleton, meshes), log)
-    regions = lite.extremity_regions(body, skeleton, field_.structure_limb)
+    limb = skin.solve_field(skeleton, rig.bone_weights(skeleton, meshes), log).structure_limb
+    regions = lite.extremity_regions(body, skeleton, limb)
 
     def extremity(points):
         return lite.extremity_distance(body, regions, points)[0]
 
     m = model.build(log)
-    occ = skin_solid(body, m, skeleton, field_.structure_limb, log)
+    occ = skin_solid(body, m, skeleton, limb, regions, log)
     V, F = lite.decimate(*lite.surface(body, occ, [], log), SKIN_TRIANGLES, extremity, log, own=SKIN_EXTREMITY)
     V, F = V.astype(np.float64), F.astype(np.int64)
     mirror, N = _symmetric(V, F)
-    W = _beneath(V, mirror, m, skeleton)
-    joints, weights = skin.top_influences(W, skeleton.parents)
     by_id = {s.id: s for s in catalog.load() if s.layer in catalog.COVER}
-
-    # baked as the skin's: beneath the skin the fat's own points would read as buried
-    shading = (shade.occlusion(V, N, shade.density(occ), g) ** model.AO_GAMMA).astype(np.float32)
 
     def layer(name, V, N, F, joints, weights, cells, occlusion):
         log(f"{name}: {len(F)} triangles, {len(V)} vertices")
         return model.Layer(name, V.astype(np.float32), N.astype(np.float32), model.uv_for(cells, occlusion),
                            joints, weights, F.astype(np.uint32), cells, occlusion)  # fmt: skip
 
-    seg = subcutis.segments(g, body.part, body.parts, body.label, field_.structure_limb, skeleton)
-    dermis = _under(body, V, N, subcutis.skin(g, body.inside, seg)).astype(np.float64)
-    fat = _under(body, V, N, subcutis.fat(g, body.inside, seg)).astype(np.float64)
+    seg = subcutis.segments(g, body.part, body.parts, body.label, limb, skeleton)
     vertex_seg = _under(body, V, N, seg, np.int8(-1))
+    if (vertex_seg < 0).any():
+        raise RuntimeError("Cannot assign a thickness outside the body's lattice")
     B, Fc, depot = _smooth_borders(V, F, _depot_faces(body, V, F, mirror, seg), mirror)
     del seg
-    _log_room(V, m, dermis, fat, vertex_seg, log)
-    # the cut's points, and what the fat takes from the skin there
-    Vc, Nc, dermis, fat, shading_c = B @ V, B @ N, B @ dermis, B @ fat, B @ shading
-    Nc /= np.linalg.norm(Nc, axis=1, keepdims=True)
-    joints_c, weights_c = skin.top_influences(B @ W, skeleton.parents)
+    covered = np.isin(np.arange(len(V)), Fc[depot >= 0])
+    V, outer, inner = _fit(V, F, vertex_seg, covered, m, log)
+    mirror, N = _symmetric(V, F)
+    W = _beneath(V, F, N, mirror, m, extremity(V) == 0)
+    joints_c, weights_c = _influences(B @ V, B @ W, skeleton)
+    joints, weights = joints_c[: len(V)], weights_c[: len(V)]
+    # Use the skin's exposure for both layers. Soften isolated dark samples and the shadow of a resting
+    # arm on the flank, which stays baked into the palette when the arm lifts.
+    exposure = shade.occlusion(V, N, shade.density(occ), g)
+    shading = ((exposure + _neighbour_mean(V, F) @ exposure) / 2).astype(np.float32)
+    # Cut the fitted triangles themselves. Offsetting a new point along an interpolated normal can turn a
+    # narrow triangle inside out. Compute normals before the cut so they match across depot boundaries.
+    outside = _unit(B @ meshops.vertex_normals(outer, F))
+    inside = _unit(B @ meshops.vertex_normals(inner, F))
+    outer, inner, shading_c = B @ outer, B @ inner, B @ shading
 
     out = model.Model(skeleton)
     parts = []
     for k, (sid, _) in enumerate(subcutis.depots()):
         if not (depot == k).any():
             raise RuntimeError(f"{sid}: no face of the skin lies over it")
-        Vs, Ns, Fs, source = _shell(Vc, Nc, Fc[depot == k], dermis, dermis + fat)
+        Vs, Ns, Fs, source = _shell(outer, inner, Fc[depot == k], outside, inside)
         assert meshops.edge_stats(Fs) == (0, 0), sid
         parts.append((by_id[sid], Vs, Ns, Fs, source))
         log(f"{sid}: {meshops.volume(Vs, Fs) * 1e3:.2f} litres, {(depot == k).sum()} faces under the skin")
@@ -406,23 +579,17 @@ def coverage(m, cover):
     return out
 
 
-def _log_room(V, m, dermis, fat, vertex_seg, log):
-    """Log by segment the fat laid (the literature's) beside the room the full model's meshes leave under the skin:
-    what of that room is not fat and stays empty, and how much of the fat lies in the muscles where they come nearer."""
-    layers = list(m.layers.values())
-    P = np.concatenate([la.V for la in layers]).astype(np.float64)
-    offsets = np.cumsum([0] + [len(la.V) for la in layers][:-1])
-    Fm = np.concatenate([la.F.astype(np.int64) + off for la, off in zip(layers, offsets)])
-    points = shade._samples(P, Fm, 0.002)[0]
-    right = np.flatnonzero(V[:, 0] <= 0)
-    room = cKDTree(points).query(V[right], workers=-1)[0] - dermis[right]
-    for k, name in enumerate(subcutis.SEGMENTS):
-        sel = vertex_seg[right] == k
-        if sel.any():
-            log(f"under the {name:9s} skin {np.median(dermis[right][sel]) * 1e3:.2f} mm, fat "
-                f"{np.median(fat[right][sel]) * 1e3:5.2f} (the literature's {subcutis.literature_fat(name):5.2f}); "
-                f"room to the model {np.median(room[sel]) * 1e3:5.1f}, the fat in it at "
-                f"{(room[sel] < fat[right][sel]).mean():.0%} of the skin")  # fmt: skip
+def _log_room(depth, dermis, fat, segment, log):
+    """Compare fitted thickness with the target and the clearance to the nearest model triangle."""
+    for _, segments in subcutis.depots():
+        for k in segments:
+            sel = segment == k
+            name = subcutis.SEGMENTS[k]
+            free = depth[sel] - dermis[sel] - fat[sel]
+            log(
+                f"{name:9s} skin {np.median(dermis[sel]) * 1e3:.2f} mm, fat {np.median(fat[sel]) * 1e3:5.2f} "
+                f"(target {subcutis.literature_fat(name):5.2f}), negative clearance at {(free < 0).mean():.2%}"
+            )
 
 
 # ------------------------------------------------------------------------------------------------- measures

@@ -4,8 +4,8 @@ Every point under the skin belongs to a segment of the body by its nearest bone,
 structure moves with that limb (the gluteal muscles, pectoral and latissimus move with the trunk). The trunk is divided
 into front and back by the plane through shoulders and hips, its front into chest and abdomen at the lower end of the
 sternum; its pelvis below the iliac crest, behind that plane or beside the anterior superior iliac spine, is buttocks
-and hips. `skin` and `fat` give, on the lattice, the thickness of the skin and of the fat beneath it that each point's
-segment has, blended between segments.
+and hips. On the skin itself, `targets` varies the thickness within each segment by the relative measurements of
+individual sites. The cover blends them along the surface so two sides of a fold stay independent.
 """
 
 import functools
@@ -102,23 +102,38 @@ def segments(grid, part, parts, label, structure_limb, skeleton):
     return out
 
 
-def _blended(grid, inside, seg, values):
-    """Metres over every voxel of the lattice (right half): its segment's of `values` (millimetres by SEGMENTS),
-    blended over `blend` between segments."""
-    sigma = load()["blend"] / 2 / grid.h
-    values = np.asarray(values, np.float32) / 1000
-    field = ndimage.gaussian_filter(np.where(inside, values[seg], 0).astype(np.float32), sigma)
-    return field / np.maximum(ndimage.gaussian_filter(inside.astype(np.float32), sigma), 1e-6)
+def targets(V, N, area, segment, skeleton):
+    """Skin and fat in metres per vertex before blending. Interpolate between measured sites by the direction the
+    skin faces in the rest pose, or by height on the trunk. Keep the area-weighted mean of each segment: the
+    optical site medians give relative differences within it, ultrasound gives its absolute scale.
+    """
+    spec = load(skeleton.body)
+    skin = np.array([spec["skin"][s] for s in SEGMENTS])[segment]
+    fat = np.array([literature_fat(s, skeleton.body) for s in SEGMENTS])[segment]
 
+    def height(lower, upper):
+        lo, hi = (skeleton.positions[skeleton.index(name), 1] for name in (lower, upper))
+        return np.clip((V[:, 1] - lo) / (hi - lo), 0, 1)
 
-def skin(grid, inside, seg):
-    """Metres of skin over every voxel of the lattice (right half), blended between segments."""
-    return _blended(grid, inside, seg, [load()["skin"][s] for s in SEGMENTS])
-
-
-def fat(grid, inside, seg):
-    """Metres of fat under the skin over every voxel of the lattice (right half), blended between segments."""
-    return _blended(grid, inside, seg, [literature_fat(s) for s in SEGMENTS])
+    # +z is anterior. On a near-horizontal patch the directional contrasts fade out.
+    front, side = N[:, 2], N[:, 0] * np.sign(V[:, 0])
+    profiles = spec["profile"][skeleton.body]
+    arm, thigh, chest = (profiles[s] for s in ("upper_arm", "thigh", "chest"))
+    pattern = {
+        "upper_arm": np.interp(front, [-1, 1], [arm["rear"], arm["front"]]),
+        "thigh": 1
+        + front**2 * (np.where(front > 0, thigh["front"], thigh["rear"]) - 1)
+        + side**2 * (np.where(side > 0, thigh["lateral"], thigh["medial"]) - 1),
+        "chest": 1 + front**2 * (chest["front"] - 1) + side**2 * (chest["lateral"] - 1),
+    }
+    for name, upper in (("abdomen", "spine_03"), ("back", "spine_05")):
+        t = height("spine_01" if name == "abdomen" else "spine_02", upper)
+        pattern[name] = profiles[name]["lower"] * (1 - t) + profiles[name]["upper"] * t
+    for name, relative in pattern.items():
+        here = segment == SEGMENTS.index(name)
+        if here.any():
+            fat[here] *= relative[here] / np.average(relative[here], weights=area[here])
+    return skin / 1000, fat / 1000
 
 
 def literature_fat(segment, body=BODY):
