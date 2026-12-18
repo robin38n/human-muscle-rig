@@ -4,7 +4,7 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import type { Meta, Mode, Pose, PropSpec, Quat, Variant, Vec3 } from "./meta";
 import { STRAP } from "./rings";
 
-const SOFT_LAYERS = new Set(["muscles", "connective", "shell"]);
+const SOFT_LAYERS = new Set(["muscles", "connective", "shell", "fat", "skin"]);
 const _v = new THREE.Vector3();
 
 interface Materials {
@@ -16,6 +16,8 @@ interface Materials {
 
 export interface ModelLayer extends Materials {
   id: string;
+  /** Over the other layers (metadata `cover`): left out of the figure's lowest point. */
+  cover: boolean;
   mesh: THREE.SkinnedMesh;
   visible: boolean;
   veiled: boolean;
@@ -53,6 +55,7 @@ export async function loadModel(
   }
 
   const layers: Record<string, ModelLayer> = {};
+  const cover = new Set(meta.layers.filter((l) => l.cover).map((l) => l.id));
   skinned.forEach((mesh, i) => {
     const id = byIndex[i].id;
     mesh.frustumCulled = false;
@@ -60,6 +63,7 @@ export async function loadModel(
     const materials = makeMaterials(palette, veilPalette, lite?.doubleSided);
     layers[id] = {
       id,
+      cover: cover.has(id),
       mesh,
       visible: true,
       veiled: false,
@@ -212,15 +216,16 @@ function applyVisibility(model: Model) {
   }
 }
 
-// normal: everything opaque. isolate: soft layers draw only the cells the palette leaves opaque.
+// normal: everything opaque, or with `cut` the soft layers draw only the cells the palette leaves opaque (what a
+// shown cover hides is cut out). isolate: soft layers draw only those cells.
 // xray: the same, plus every soft layer once more as a translucent veil (depth pre-pass, then blended);
 // at opacity 0 there is no veil, so it is drawn exactly like isolate.
-export function setMode(model: Model, mode: Mode, opacity: number) {
+export function setMode(model: Model, mode: Mode, opacity: number, cut = false) {
   let slot = 10;
   for (const l of Object.values(model.layers)) {
     const soft = SOFT_LAYERS.has(l.id);
     l.veil.opacity = opacity;
-    l.mesh.material = !soft || mode === "normal" ? l.opaque : l.cutout;
+    l.mesh.material = !soft || (mode === "normal" && !cut) ? l.opaque : l.cutout;
     l.veiled = soft && mode === "xray" && opacity > 0;
     if (l.veiled) {
       l.prepassMesh.renderOrder = slot++;
@@ -295,10 +300,11 @@ export function currentPose(model: Model): Pose {
   return { rotations, rootTranslation: model.root.position.clone().sub(model.rest[i].p).toArray() as Vec3 };
 }
 
-/** Height of the lowest point of the posed figure, from every `stride`-th vertex of every layer. */
+/** Height of the lowest point of the posed figure, from every `stride`-th vertex of every layer but the cover's. */
 export function lowestPoint(model: Model, stride = 11): number {
   let lowest = Infinity;
-  for (const { mesh } of Object.values(model.layers)) {
+  for (const { mesh, cover } of Object.values(model.layers)) {
+    if (cover) continue; // the pipeline places the figure by the layers beneath (ADR 44)
     const count = mesh.geometry.attributes.position.count;
     for (let i = 0; i < count; i += stride) {
       mesh.getVertexPosition(i, _v);

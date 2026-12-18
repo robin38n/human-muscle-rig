@@ -5,7 +5,7 @@ import { ROLES, type Roles, intensities, roleColor } from "./roles";
 /** Highlight colour; the UI accent (--accent in app.css) is the same red. */
 export const HIGHLIGHT: Rgb = [214, 48, 38];
 
-const SOFT_LAYERS = ["muscles", "connective", "shell"];
+const SOFT_LAYERS = ["muscles", "connective", "shell", "fat", "skin"];
 
 export function createPaletteTexture(palette: Palette): THREE.DataTexture {
   const data = new Uint8Array(palette.width * palette.height * 4);
@@ -41,6 +41,8 @@ export interface PaintOptions {
   roles?: Roles;
   /** Patch cells copy their covering cell: isolate and x-ray, the veil of x-ray too. Default: with `solidOnly`. */
   copyPatches?: boolean;
+  /** Cells left out whatever else applies: what a shown cover hides (state.svelte.ts). */
+  hidden?: ReadonlySet<number>;
 }
 
 interface Paint {
@@ -98,6 +100,7 @@ export function paintPalette(texture: THREE.DataTexture, meta: Meta, options: Pa
     });
   }
   paintPatches(paints, meta, options);
+  for (const c of options.hidden ?? []) paints[c] = { ...paints[c], alpha: 0 };
   for (let c = 0; c < cells; c++) {
     const { base, alpha, floor } = paints[c];
     for (let r = 0; r < rows; r++) {

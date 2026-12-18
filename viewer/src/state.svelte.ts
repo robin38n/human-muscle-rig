@@ -226,7 +226,7 @@ export class Viewer {
     this.#maker = new ClipMaker(this, side);
     this.#debug = new DebugStates(this, side);
     this.figure.setClips();
-    this.layers = Object.fromEntries(this.meta.layers.map((l) => [l.id, true]));
+    this.layers = Object.fromEntries(this.meta.layers.map((l) => [l.id, !l.cover])); // the cover only when asked
     this.#applyLook();
     look.watchSystemTheme(() => this.#applyLook());
     this.setMode("normal");
@@ -524,6 +524,7 @@ export class Viewer {
     this.opacity = opacity;
     for (const figure of this.#figures())
       for (const m of Object.values(figure.models)) model.setMode(m!, mode, opacity);
+    for (const figure of this.#figures()) figure.applyLayers(); // what a shown cover hides: in the normal view alone
     this.#repaint();
   }
 
@@ -575,6 +576,7 @@ export class Viewer {
     }
     beside.show(this.variant, false);
     for (const m of Object.values(beside.models)) model.setMode(m!, this.mode, this.opacity);
+    beside.applyLayers(); // what a shown cover hides, as on this body
     beside.applyCentre(this.scene.centre === "on", look.resolveTheme(this.theme));
     beside.only("none"); // drawn in its pane only
     this.#beside = beside;
@@ -655,6 +657,7 @@ export class Viewer {
   setLayers(flags: Record<string, boolean>) {
     for (const [id, on] of Object.entries(flags)) if (id in this.layers) this.layers[id] = !!on;
     for (const figure of this.#figures()) figure.applyLayers();
+    this.#repaint(); // the cells a shown cover hides
   }
 
   setUiVisible(on: boolean) {

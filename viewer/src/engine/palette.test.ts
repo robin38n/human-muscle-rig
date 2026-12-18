@@ -48,6 +48,15 @@ describe("paintPalette", () => {
     expect(pixel(data, 2, 0)).toEqual([0, 75, 150, 255]); // on the brighter ramp
     expect(pixel(data, 3, 2)).toEqual([...HIGHLIGHT, 255]);
   });
+
+  it("leaves out the cells a shown cover hides, highlighted or not", () => {
+    const texture = createPaletteTexture(meta.palette);
+    paintPalette(texture, meta, { highlight: new Set([3]), hidden: new Set([2, 3]) });
+    const data = texture.image.data as Uint8Array;
+    expect(pixel(data, 2, 2)[3]).toBe(0);
+    expect(pixel(data, 3, 2)[3]).toBe(0);
+    expect(pixel(data, 0, 2)).toEqual([200, 100, 0, 255]); // the bone, not hidden, as it was
+  });
 });
 
 // A covering muscle (cell 2) with a patch (cell 6) over two deep ones (3, 4); 5 is another muscle, 7 a spare cell.
