@@ -49,12 +49,12 @@ npm install -g pnpm                 # once
 uv sync && pnpm install && pnpm exec playwright install chromium
 uv run python -m pipeline fetch     # 143 MB of BodyParts3D source data; the server is slow
 uv run python -m pipeline all       # geometry, build, renders, checks
-uv run python -m pipeline all --body female   # the same for the female body, into dist-female/
+uv run python -m pipeline all --body female   # the same for the female body
 pnpm viewer                         # http://localhost:8080
 uv run pytest
 ```
 
-`pipeline all` writes the release files to `dist/` ([what each file is](docs/INTEGRATION.md#the-files)), the test shots side by side to `build/renders/contact/` and the results of the checks to `build/verify/report.json`, with every value they measure in each example to `build/verify/values.json`, which `uv run pytest` holds to the record in `tests/data/record.json`.
+`pipeline all` writes the release files to `unreleased/dist/` ([what each file is](docs/INTEGRATION.md#the-files)), the test shots side by side to `build/renders/contact/` and the results of the checks to `build/verify/report.json`, with every value they measure in each example to `build/verify/values.json`, which `uv run pytest` holds to the record in `tests/data/record.json`.
 
 `pnpm viewer` opens the viewer: choose structures, poses and clips, show the muscles they use or stretch, and set joint angles in the Joints tab. It shows every body that is built.
 
@@ -68,6 +68,7 @@ uv run pytest
 - Unchanged stages are reused; `--fresh` redoes everything. A stage runs again when code it ran or a file it read changed: an edit of comments or formatting, or to a function the stage never ran, leaves it (`build/stages/`, DESIGN 4.5). With nothing changed, `all` takes its build, renders and checks as the last run left them and prints that run's results.
 - Blender's reference renders and its import check run only with `--blender`.
 - Single stages: `geometry`, `build`, `render`, `verify`. `preview --only <ids>` renders chosen structures on the bones.
+- `dist/` and `dist-female/` hold the last release, the files an app pins by their checksums: a build leaves them alone, and a release moves the files it verified from `unreleased/` there ([DESIGN 4.4](docs/DESIGN.md#44-deliverables)).
 - `--body female` works on the female body on any stage ([DESIGN §43](docs/DESIGN.md#43-the-female-body)); `motion` carries a file to her first, and `carry` writes the carried file alone.
 - `--jobs N` sets the number of workers. A second run waits for the first.
 - A run ends with the wall time, CPU time and peak memory of its steps and checks (those of a second or more; all of them in `build/timing/<stage>.json`).
@@ -115,7 +116,7 @@ flowchart LR
     source["BodyParts3D"]
     geometry["geometry"]
     build["build"]
-    dist["dist/"]
+    dist["unreleased/dist/"]
     render["render"]
     runtime["runtime"]
     contact["contact"]
@@ -134,8 +135,8 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    glb["dist/*.glb"]
-    usdz["dist/*.usdz"]
+    glb["unreleased/dist/*.glb"]
+    usdz["unreleased/dist/*.usdz"]
     three["three.js viewer"]
     blender["Blender"]
     validator["glTF-Validator"]

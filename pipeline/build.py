@@ -1,4 +1,4 @@
-"""Build the release files into dist/."""
+"""Build the release files into unreleased/dist/ (paths.DIST), apart from the last release in dist/."""
 
 import copy
 import hashlib
@@ -178,7 +178,7 @@ class Release:
 def clear(folder):
     """An empty folder: files of earlier builds under other names do not stay among the release's."""
     shutil.rmtree(folder, ignore_errors=True)
-    folder.mkdir()
+    folder.mkdir(parents=True)
 
 
 def models(log=print):

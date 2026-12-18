@@ -9,7 +9,7 @@ import re
 import pytest
 
 from pipeline import pose
-from pipeline.paths import ROOT
+from pipeline.paths import DIST, ROOT
 
 README = (ROOT / "README.md").read_text(encoding="utf-8")
 BLOCKS = re.findall(r"```mermaid\n(.*?)```", README, re.S)
@@ -75,7 +75,7 @@ def test_every_path_label_exists(block):
 
 
 def test_the_counts_named_are_the_models():
-    meta = json.loads((ROOT / "dist" / "human-muscle-rig.json").read_text(encoding="utf-8"))
+    meta = json.loads((DIST / "human-muscle-rig.json").read_text(encoding="utf-8"))
     for word in ("structures", "joints"):
         named = re.search(rf"(\d+) {word}", README)
         assert named, f"the README names no number of {word}"

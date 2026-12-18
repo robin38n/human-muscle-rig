@@ -22,6 +22,12 @@ def build_of(body):
     return ROOT / "build" if body == BODIES[0] else ROOT / "build" / body
 
 
+def dist_of(body):
+    """The folder a body's release files are built in. The folders of the same names at the top hold the last release,
+    which apps pin by its checksums: a build never writes there, a release moves what it verified there (DESIGN 4.4)."""
+    return ROOT / "unreleased" / ("dist" if body == BODIES[0] else f"dist-{body}")
+
+
 BUILD = build_of(BODY)
-DIST = ROOT / (f"dist-{BODY}" if CARRIED else "dist")
+DIST = dist_of(BODY)
 NAME = f"{PROJECT}.{BODY}" if CARRIED else PROJECT  # what every file of its release is named by

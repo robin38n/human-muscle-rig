@@ -16,9 +16,9 @@ const read = (file: string) => {
   return existsSync(url) ? readFileSync(url) : null;
 };
 const parsed = (file: string) => JSON.parse(read(file)?.toString("utf8") ?? "null");
-const meta: Meta | null = parsed("../../../dist/human-muscle-rig.json");
-const ports: PortsFile | null = meta?.files.ports ? parsed(`../../../dist/${meta.files.ports}`) : null;
-const glb = meta ? read(`../../../dist/${meta.files.glb}`) : null;
+const meta: Meta | null = parsed("../../../unreleased/dist/human-muscle-rig.json");
+const ports: PortsFile | null = meta?.files.ports ? parsed(`../../../unreleased/dist/${meta.files.ports}`) : null;
+const glb = meta ? read(`../../../unreleased/dist/${meta.files.glb}`) : null;
 
 const DEGREES = 0.01; // as motion.test.ts
 const METRES = 1e-4;

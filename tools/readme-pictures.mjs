@@ -4,6 +4,7 @@
 // Usage: node tools/readme-pictures.mjs [--out docs/img]
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { BODIES, filesOf } from "./body.mjs";
 import { openViewer, root } from "./viewer-session.mjs";
 
 // The banner's figures, left to right, all at one scale. pose, or clip and time in seconds, or angles (an own pose,
@@ -57,7 +58,8 @@ const outArg = process.argv.indexOf("--out");
 const out = resolve(root, outArg > 0 ? process.argv[outArg + 1] : "docs/img");
 process.env.VIEWER_LIBRARY = ""; // the examples only, never a library the checkout links (read when the viewer is built)
 
-const meta = JSON.parse(readFileSync(join(root, "dist/human-muscle-rig.json"), "utf8"));
+const shown = filesOf(BODIES[0]); // the pictures show the male figure
+const meta = JSON.parse(readFileSync(join(root, shown.dist, `${shown.name}.json`), "utf8"));
 const cellOf = new Map(meta.structures.map((s) => [s.id, s.cell]));
 const groups = new Map(meta.groups.map((g) => [g.id, g.structures]));
 function cells(names = []) {

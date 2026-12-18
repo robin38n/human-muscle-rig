@@ -14,7 +14,7 @@ import { Viewer } from "../state.svelte";
 // The Viewer as state.test.ts and the tests in this folder build it. The built model's metadata (run the pipeline
 // first); these tests skip without it. The viewer runs here without a GPU: figures without meshes, a view and pickers
 // that only keep count.
-const path = new URL("../../../dist/human-muscle-rig.json", import.meta.url);
+const path = new URL("../../../unreleased/dist/human-muscle-rig.json", import.meta.url);
 export const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
 
 /** Storage, the colour scheme and the page stubbed for each test of the file that calls this. */
@@ -164,7 +164,9 @@ const built = (file: string) => {
   const url = new URL(file, import.meta.url);
   return existsSync(url) ? JSON.parse(readFileSync(url, "utf8")) : null;
 };
-export const examples: MotionFile | null = meta?.files.motion ? built(`../../../dist/${meta.files.motion}`) : null;
+export const examples: MotionFile | null = meta?.files.motion
+  ? built(`../../../unreleased/dist/${meta.files.motion}`)
+  : null;
 export const surfaces: Record<string, Skin> | null = (() => {
   const [held, floor] = [built("../../../build/verify/holds.json"), built("../../../build/verify/motion.json")];
   return held && floor ? { ...floor.surfaces, ...held.surfaces } : null;

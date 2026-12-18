@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from pipeline import anchors, build, carry, pose
-from pipeline.paths import BODIES, RIG, ROOT, build_of
+from pipeline.paths import BODIES, RIG, ROOT, build_of, dist_of
 from tests.shapes import chain_skeleton
 
 HERS = build_of("female")
@@ -214,7 +214,7 @@ def test_a_pose_the_same_on_both_sides_stays_so():
 
 @made
 def test_the_file_she_ships_reads_back_as_it_is():
-    folder = ROOT / "dist-female"
+    folder = dist_of("female")
     if not folder.exists():
         pytest.skip("build the female body first")
     meta = json.loads((folder / "human-muscle-rig.female.json").read_text())
