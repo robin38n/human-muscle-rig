@@ -181,9 +181,11 @@ def test_a_file_of_his_is_carried_to_her_by_the_command(tmp_path):
             "under_the_bar": {"setup": "low_bar"},
         },
         # one of its keys is the examples'
-        "clips": {"up": {"keys": [[0.0, "hang_wide"], [1.0, "chin_up_top"], [2.0, "hang_wide"]]}},
+        "clips": {
+            "up": {"setup": "pullup_bar", "keys": [[0.0, "hang_wide"], [1.0, "chin_up_top"], [2.0, "hang_wide"]]},
+        },
     }  # fmt: skip
-    (tmp_path / "his.json").write_text(json.dumps(his))
+    (tmp_path / "his.json").write_text(json.dumps(pose.public_form(his)))  # a JSON file is in the public form
     env = {**os.environ, "PIPELINE_JOBS": "2"}
     command = [sys.executable, "-m", "pipeline", "carry", str(tmp_path / "his.json"), "--body", "female"]
     done = subprocess.run(
@@ -197,7 +199,7 @@ def test_a_file_of_his_is_carried_to_her_by_the_command(tmp_path):
     size = bar["at"][1] / 2.0
     assert 0.9 < size < 0.95 and bar["radius"] == 0.014 and bar["length"] == pytest.approx(1.2 * size, abs=1e-6)
     assert hers["anchors"]["knuckle"]["joint"] == "forearm"
-    assert hers["poses"]["on_knuckles"]["hold"] == {"knuckle": "floor", "ball": "floor"}
+    assert hers["poses"]["on_knuckles"]["hold"] == {"knuckle": {"prop": "floor"}, "ball": {"prop": "floor"}}
 
 
 @made
