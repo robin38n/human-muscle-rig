@@ -273,7 +273,7 @@ def run(log=print):
 
 
 def _build(log=print):
-    structures = catalog.load()
+    structures = [s for s in catalog.load() if s.layer not in catalog.COVER]  # made over the body by cover.py
     if CARRIED:
         from . import shape  # it needs this module
 

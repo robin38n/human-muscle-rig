@@ -43,6 +43,7 @@ from .checks.colour import (  # noqa: F401
     role_shares,
     role_view,
 )
+from .checks.cover import check_cover
 from .checks.files import (  # noqa: F401
     FILES,
     _metadata,
@@ -272,6 +273,7 @@ def run(
             ),
             f"deformation{sfx}",
             *(["structures stay apart", "limbs out of the trunk"] if full_v else []),
+            *([item("skin and fat cover", lambda: check_cover(source.release(), source.motion))] if full_v else []),
             item(
                 f"limits hold{sfx}",
                 (lambda: check_limits(source.rigged, source.motion, trunk=True, limbs=source.limbs()))

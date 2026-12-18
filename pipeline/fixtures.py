@@ -337,8 +337,8 @@ def write(release, motion=None, attachments=None):
     out = BUILD / "verify"
     out.mkdir(parents=True, exist_ok=True)
 
-    def write_ref(variant):
-        data = reference(release.model(variant), release.clips)
+    def write_ref(variant):  # the full model's as its files hold it, with the cover over it
+        data = reference(release.shipped() if variant == "full" else release.model(variant), release.clips)
         with open(reference_path(variant), "w", encoding="utf-8") as f:
             json.dump(data, f)
 

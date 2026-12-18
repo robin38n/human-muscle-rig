@@ -172,3 +172,11 @@ groups:
     region: upper_body
     names: {en: Head, de: Kopf}
     aliases: {react-native-body-highlighter: [head]}
+  - id: fat
+    region: whole_body
+    names: {en: Fat, de: Fett}
+    aliases: {}
+  - id: skin
+    region: whole_body
+    names: {en: Skin, de: Haut}
+    aliases: {}

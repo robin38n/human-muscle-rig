@@ -16,6 +16,7 @@ import numpy as np
 from . import (
     anchors,
     compact,
+    cover,
     examples,
     export_glb,
     export_usd,
@@ -228,9 +229,16 @@ class Release:
     lite: model.Model  # the lighter model with its patches
     clips: list  # sample_clips on the rigged model
     patches: dict  # per variant: [{cell, covering, deep, variants, faces}] as patches.apply returns them
+    cover: model.Model | None = None  # the skin and the fat beneath it (cover.py), over the full model's layers
 
     def model(self, variant):
         return self.full if variant == "full" else self.lite
+
+    def shipped(self):
+        """The full model as its files hold it: its own layers, and the cover's after them."""
+        over = self.cover or model.Model(self.full.skeleton)
+        return model.Model(self.full.skeleton, {**self.full.layers, **over.layers},
+                           self.full.instances + over.instances, self.full.outside)  # fmt: skip
 
 
 def _store_patched():
@@ -270,7 +278,7 @@ def models(log=print, *, rigged=None, motion=None):
     full, light, found = timing.timed("patches", patched, log)
     for variant, listed in found.items():
         log(f"patches on the {variant} model: {len(listed)} cells, {sum(p['faces'] for p in listed)} faces")
-    return Release(rigged, full, light, clips, found)
+    return Release(rigged, full, light, clips, found, timing.timed("cover", cover.build, log))
 
 
 def listed_patches(found):
@@ -328,7 +336,8 @@ def run(log=print):
     lighter = metadata.lite_files(NAME)
     DIST.mkdir(parents=True, exist_ok=True)
 
-    full_digest, lite_digest = kept.key(release.full), kept.key(light)
+    shipped = release.shipped()
+    full_digest, lite_digest = kept.key(shipped), kept.key(light)
     clip_digests = [
         kept.key(clip["name"], clip["times"], clip["rotations"], clip["root_translation"]) for clip in clips
     ]
@@ -343,7 +352,7 @@ def run(log=print):
         with timing.step("build: USDZ"):
             full_usdz_file = _cached_file(
                 meta["files"]["usdz"],
-                lambda dst: export_usd.write(str(dst), release.full, clips, meta),
+                lambda dst: export_usd.write(str(dst), shipped, clips, meta),
                 full_digest,
                 clip_digests,
                 meta,
@@ -389,7 +398,7 @@ def run(log=print):
         with timing.step("build: GLB"):
             full_glb_file = _cached_file(
                 meta["files"]["glb"],
-                lambda dst: export_glb.write(dst, release.full, clips, meta),
+                lambda dst: export_glb.write(dst, shipped, clips, meta),
                 full_digest,
                 clip_digests,
                 meta,
@@ -454,9 +463,9 @@ def run(log=print):
         raw_attachments = stretch.cached_attachments(m)
         attached = stretch.describe(m.skeleton, raw_attachments)
         found = listed_patches(release.patches)
-        data = metadata.build(m, clips, starts, meta, motion, attached, lite=light, patches=found)
+        data = metadata.build(m, clips, starts, meta, motion, attached, lite=light, patches=found, cover=release.cover)
         for layer in data["layers"]:  # the files hold the full model with its patches cut in, which adds triangles
-            layer["triangles"] = len(release.full.layers[layer["id"]].F)
+            layer["triangles"] = len(shipped.layers[layer["id"]].F)
         metadata.write(DIST / f"{NAME}.json", data)
     with timing.step("build: motion, ports, notice"):
         pose.load(RIG / "motion", strict=True)  # the repo's own motion files are in the public format too
