@@ -18,7 +18,8 @@ const PIPELINE = {
 } as const;
 
 describe.skipIf(!meta)("the centre of mass", () => {
-  const m = meta!;
+  if (!meta) return;
+  const m = meta;
   const rig = new Rig(m);
   const segments = segmentsOf(m, rig);
   const worldOf = (name: string) => {

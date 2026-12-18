@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from pipeline import cache
+from pipeline import cache, trace
 
 
 def test_sources_follow_imports_also_inside_functions():
@@ -100,3 +100,33 @@ def test_an_npz_of_the_same_arrays_holds_the_same_bytes_whenever_it_is_written(t
         assert {entry.date_time for entry in archive.infolist()} == {(1980, 1, 1, 0, 0, 0)}
     read = np.load(tmp_path / "one.npz")
     assert set(read.files) == set(arrays) and np.array_equal(read["a|V"], arrays["a|V"]) and read["h"] == 0.002
+
+
+def test_code_key_ignores_comments_and_formatting_and_does_not_poison_recording(tmp_path, monkeypatch):
+    pkg = tmp_path / "pipeline"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "uv.lock").write_text('version = 1\nrequires-python = "==3.13.*"\n', encoding="utf-8")
+    mod = pkg / "sample.py"
+    mod.write_text('"""doc"""\n\ndef add(a, b):\n    return a + b\n', encoding="utf-8")
+    monkeypatch.setattr(cache, "PACKAGE", pkg)
+    monkeypatch.setattr(cache, "ROOT", tmp_path)
+    monkeypatch.setattr(trace, "ROOT", tmp_path)
+    monkeypatch.setattr(trace, "PACKAGE", pkg)
+    monkeypatch.setattr(trace, "_parsed", {})
+
+    with trace.recording() as used:
+        used.told = True  # leave out what this process imported before: another test may have opened a recording first
+        k1 = cache.code_key("sample")
+    rec = used.record()
+    assert "pipeline/sample.py" not in rec["code"]
+
+    # Comments, docstrings and blank lines leave the AST-normalized code key identical
+    mod.write_text('"""updated doc"""\n# comment\n\ndef add(a, b):  # inline\n    return a + b\n', encoding="utf-8")
+    k2 = cache.code_key("sample")
+    assert k2 == k1
+
+    # A real logic change changes the key
+    mod.write_text('"""updated doc"""\n\ndef add(a, b):\n    return a - b\n', encoding="utf-8")
+    k3 = cache.code_key("sample")
+    assert k3 != k1

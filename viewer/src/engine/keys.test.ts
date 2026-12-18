@@ -32,7 +32,8 @@ const metres = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] -
 const quat = (q: Quat) => new THREE.Quaternion(...q).normalize();
 
 describe.skipIf(!meta || !examples || !baked || !held || !floor)("the sampler on the examples' clips", () => {
-  const rig = new Rig(meta!);
+  if (!meta || !examples || !baked || !held || !floor) return;
+  const rig = new Rig(meta);
   const holds = new Holds(meta!, rig, (name) => ({ ...floor!.surfaces, ...held!.surfaces })[name]);
   const clips = Object.keys(examples!.clips!);
   const bakedOf = (name: string) => baked!.clips.find((clip) => clip.name === name)!;

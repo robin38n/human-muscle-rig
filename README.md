@@ -66,6 +66,9 @@ uv run pytest
 <summary>More commands</summary>
 
 - Unchanged stages are reused; `--fresh` redoes everything. A stage runs again when code it ran, a file it read or what made a model it took changed: an edit of comments or formatting, or to a function that ran nowhere, leaves it (`build/stages/`, DESIGN 4.5). With nothing changed, `all` takes its build, renders and checks as the last run left them and prints that run's results.
+- `status` (`--body female`, `--json`) reports which stages and caches are fresh or stale without modifying files.
+- Fast iteration: `all --no-runtime` skips web/RealityKit checks; `verify --only <filters>` runs only matching checks (`--list` shows cached/stale status; `--no-record` skips `build/verify/values.json`).
+- Tests in parallel on any platform: `uv run python -m pipeline test` (every file, or those named, sharded across workers).
 - Blender's reference renders and its import check run only with `--blender`.
 - Single stages: `geometry`, `build`, `render`, `verify`. `preview --only <ids>` renders chosen structures on the bones.
 - `dist/` and `dist-female/` hold the last release, the files an app pins by their checksums: a build leaves them alone, and a release moves the files it verified from `unreleased/` there ([DESIGN 4.4](docs/DESIGN.md#44-deliverables)).

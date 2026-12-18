@@ -13,6 +13,8 @@ from pipeline.props import Target
 from pipeline.rig import MIRROR_POINT
 from tests.shapes import armed_model, armed_skeleton, tiny_model
 
+_has_model = pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
+
 X, Y = np.array([1.0, 0.0, 0.0]), np.array([0.0, 1.0, 0.0])
 REST = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
 HAND = Anchor("hand", joint=2, offset=(0.0, 0.3, 0.0))  # the top of the column, at y = 0.9
@@ -353,6 +355,7 @@ def test_a_place_held_on_another_of_the_body_moves_nothing_and_the_check_measure
     assert "grip_r faces away from side_r" in detail  # both face the body's right
 
 
+@_has_model
 def test_the_rigs_places_lie_on_the_skin_and_face_out_of_it():
     from pipeline import model
 
@@ -376,6 +379,7 @@ def test_the_rigs_places_lie_on_the_skin_and_face_out_of_it():
         assert (point - middle) @ np.asarray(anchor.facing) > 0, name
 
 
+@_has_model
 def test_the_back_of_the_upper_arm_stays_on_the_skin_with_the_elbow_bent_to_90():
     from pipeline import model
 
@@ -388,6 +392,7 @@ def test_the_back_of_the_upper_arm_stays_on_the_skin_with_the_elbow_bent_to_90()
         assert np.linalg.norm(skin - back.at(sk, m.layers, world), axis=1).min() < 0.003, degrees
 
 
+@_has_model
 @pytest.mark.parametrize(
     "name, flexion", [("palm_heel", 0), ("palm_heel", -35), ("palm_heel", -60), ("false_grip", 45), ("false_grip", 55)]
 )

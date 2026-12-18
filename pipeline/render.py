@@ -1,11 +1,12 @@
 """Reference renders of the verification shots, straight from the pipeline's own skinning (Blender Cycles)."""
 
 import json
+from pathlib import Path
 
 import numpy as np
 
-from . import anchors, build, cache, catalog, fixtures, model, pose
-from .paths import BUILD, ROOT
+from . import anchors, build, cache, catalog, fixtures, model, pose, trace
+from .paths import BUILD
 
 SOFT = ("muscles", "connective", "shell")
 
@@ -82,19 +83,32 @@ def run(only=None, release=None, draw=True):
     They are a check, not an export: a shot whose scene is unchanged keeps its render. With `draw` off, Blender
     does not run at all and renders that no longer match their scene are removed, so nothing shows an old one.
     """
-    release = release or build.models()
+    if release is None:
+        from . import stages
+
+        release = stages.release() if stages.build().stale() is None else build.models()
     motion = pose.Motion.of(release.rigged)
-    spec = fixtures.shots(release)
+    spec = fixtures.shots(release, motion=motion)
     patches = build.listed_patches(release.patches)
     out = BUILD / "renders" / "blender"
     out.mkdir(parents=True, exist_ok=True)
-    code = [*cache.sources("blender_ops"), ROOT / "uv.lock"]
+    code = cache.code_key("blender_ops", include_lock=True)
+    fast_code = cache.code_key("render", "blender_ops", include_lock=True)
+    look = {k: spec[k] for k in ("size", "highlightColor", "roleColors", "xrayOpacity", "propColor")}
+    instances = release.rigged.instances + release.lite.instances
+    cell_of = {i.id: i.cell for i in instances}
+    surfaces_digest = cache.key(catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values())))
+    anchors_digest = cache.key([(n, a.joint, a.offset, a.along, a.back) for n, a in sorted(motion.anchors.items())])
+    model_digests = {v: cache.model_key(release.model(v)) for v in ("full", "lite")}
+    setup_digests = {
+        name: cache.key([(p_name, prop.describe()) for p_name, prop in sorted(setup.items())])
+        for name, setup in motion.setups.items()
+    }
     files, unchanged, removed = [], 0, 0
     for variant, shots in (("full", spec["shots"]), ("lite", spec["lite"])):
         for shot in shots:
             if only and not shot["name"].startswith(only):
                 continue
-            layers = shot_layers(release, motion, shot, spec, variant, patches)
             view = (
                 shot["view"]["azimuth"],
                 shot["view"]["elevation"],
@@ -103,20 +117,63 @@ def run(only=None, release=None, draw=True):
                 tuple(spec["size"]),
             )
             path = out / f"{shot['name']}.png"
-            key, stamp = cache.key(layers, view, *code), path.with_suffix(".key")
-            if cache.valid(stamp, key, path):
+            stamp, fast_stamp = path.with_suffix(".key"), path.with_suffix(".fastkey")
+            q, root = fixtures.shot_pose(release.rigged, release.clips, motion, shot)
+            setup_name = shot.get("setup")
+            held_sig = [
+                (a.name, t.kind, t.point, t.direction, t.tilt, prop_id)
+                for a, t, prop_id in shot_held(release.clips, motion, shot)
+            ]
+            fast_key = cache.key(
+                model_digests[variant],
+                q,
+                root,
+                shot,
+                look,
+                patches,
+                cell_of,
+                surfaces_digest,
+                anchors_digest,
+                setup_digests.get(setup_name),
+                held_sig,
+                view,
+                fast_code,
+            )
+            with trace.aside():
+                fast_hit = cache.valid(fast_stamp, fast_key, path)
+            if fast_hit:
+                with trace.aside():
+                    mods = cache.sources("render", "blender_ops")
+                trace.used_code(*mods)
+                files.append(str(path))
+                unchanged += 1
+                continue
+            layers = shot_layers(release, motion, shot, spec, variant, patches)
+            key = cache.key(layers, view, code)
+            with trace.aside():
+                hit = cache.valid(stamp, key, path)
+            if hit:
+                with trace.aside():
+                    fast_stamp.write_text(fast_key)
+                    mods = cache.sources("blender_ops")
+                trace.used_code(*mods)
                 files.append(str(path))
                 unchanged += 1
             elif draw:
                 from . import blender_ops  # loaded only when something is drawn
 
                 files.append(blender_ops.render(layers, path, *view))
-                stamp.write_text(key)
+                with trace.aside():
+                    stamp.write_text(key)
+                    fast_stamp.write_text(fast_key)
             else:
                 removed += path.exists()
                 path.unlink(missing_ok=True)
-                stamp.unlink(missing_ok=True)
-    json.dump([f.split("/")[-1] for f in files], open(out / "index.json", "w"))
+                with trace.aside():
+                    stamp.unlink(missing_ok=True)
+                    fast_stamp.unlink(missing_ok=True)
+    with open(out / "index.json", "w", encoding="utf-8") as f:
+        json.dump([Path(p).name for p in files], f)
     drawn = len(files) - unchanged
     note = "" if draw else f"; Blender skipped (--blender draws), {removed} outdated removed"
     print(f"{len(files)} renders in {out}: {drawn} drawn, {unchanged} unchanged{note}")

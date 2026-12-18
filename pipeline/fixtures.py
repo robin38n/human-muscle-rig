@@ -6,6 +6,7 @@ independent implementations are held to the pipeline's own reference.
 
 import json
 import math
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import yaml
@@ -59,14 +60,15 @@ def extent(P, setup):
     return lo, hi
 
 
-def highlight_cells(instances, highlight, mode):
+def highlight_cells(instances, highlight, mode, surfaces=None):
     """Palette cells a shot paints: the chosen structures and, in the normal view, the fasciae that hide them."""
     groups, ids = highlight.get("groups", ()), highlight.get("structures", ())
     also = {base for g in catalog.groups() if g["id"] in groups for base in g.get("also", ())}
     chosen = [i for i in instances if i.structure.group in groups or i.structure.id in also or i.id in ids]
     cells = {i.cell for i in chosen}
     if mode == "normal":
-        surfaces = catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values()))
+        if surfaces is None:
+            surfaces = catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values()))
         cells |= {cell for i in chosen for _, cell in surfaces[i.id]}
     return sorted(cells)
 
@@ -121,16 +123,17 @@ def role_paint(roles, ramps, patches, cell_of, surfaces):
     return colors
 
 
-def shots(release):
+def shots(release, motion=None, attachments=None):
     """Every shot of rig/shots.yaml: `shots` on the full model, `lite` on the lighter one (normal view only)."""
     m, clips = release.rigged, release.clips
     spec = yaml.safe_load(open(RIG / "shots.yaml", encoding="utf-8"))
-    motion = pose.Motion.of(m)
+    motion = pose.Motion.of(m) if motion is None else motion
     width, height = spec["size"]
     names = {i.id for i in m.instances}
     instances = m.instances + [i for i in release.lite.instances if i.id not in names]  # hands and feet
+    surfaces = catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values()))
     use = metadata.usage(instances, motion)
-    paths = {}  # the stretch paths, worked out for the first shot that shows the stretch
+    paths = dict(attachments) if attachments is not None else {}  # stretch paths, worked out on demand if not given
     out = {"shots": [], "lite": []}
     for variant, shown in (("shots", m), ("lite", release.lite)):
         for shot in spec.get(variant, ()):
@@ -143,9 +146,9 @@ def shots(release):
             if (shot.get("use") or shot.get("stretched")) and shot.get("mode", "normal") != "normal":
                 raise ValueError(f"shot {shot['name']}: roles are shown in the normal view only")
             if shot.get("stretched") and not paths:
-                paths.update(stretch.attachments(m))
+                paths.update(stretch.cached_attachments(m))
             roles = _roles(shot, use, paths, m, clips, motion)
-            out[variant].append({**_shot(shot, shown, instances, m, clips, motion, width, height), **roles})
+            out[variant].append({**_shot(shot, shown, instances, m, clips, motion, width, height, surfaces), **roles})
     return {
         "size": spec["size"],
         "highlightColor": spec["highlight_color"],
@@ -174,9 +177,9 @@ def _roles(shot, use, paths, m, clips, motion):
     return {"roles": roles} if roles else {}
 
 
-def _shot(shot, shown, instances, m, clips, motion, width, height):
+def _shot(shot, shown, instances, m, clips, motion, width, height, surfaces=None):
     """One shot of the model `shown`, placed as the rigged model `m` is."""
-    cells = highlight_cells(instances, shot.get("highlight", {}), shot.get("mode", "normal"))
+    cells = highlight_cells(instances, shot.get("highlight", {}), shot.get("mode", "normal"), surfaces)
     # every renderer frames the same box: centre and height of the posed figure and its equipment, orthographic
     q, root = shot_pose(m, clips, motion, shot)
     matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q, root))
@@ -329,11 +332,21 @@ def reference_path(variant):
     return BUILD / "verify" / ("reference.json" if variant == "full" else f"reference-{variant}.json")
 
 
-def write(release):
+def write(release, motion=None, attachments=None):
     """The shots and both models' skinning references (build.Release) into build/verify/."""
     out = BUILD / "verify"
     out.mkdir(parents=True, exist_ok=True)
-    json.dump(shots(release), open(out / "shots.json", "w"), indent=1)
-    for variant in ("full", "lite"):
-        json.dump(reference(release.model(variant), release.clips), open(reference_path(variant), "w"))
+
+    def write_ref(variant):
+        data = reference(release.model(variant), release.clips)
+        with open(reference_path(variant), "w", encoding="utf-8") as f:
+            json.dump(data, f)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        refs = [pool.submit(write_ref, variant) for variant in ("full", "lite")]
+        shot_data = shots(release, motion=motion, attachments=attachments)
+        with open(out / "shots.json", "w", encoding="utf-8") as f:
+            json.dump(shot_data, f, indent=1)
+        for fut in refs:
+            fut.result()
     return out

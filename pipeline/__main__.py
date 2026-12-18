@@ -9,18 +9,33 @@ from concurrent.futures import ThreadPoolExecutor
 def main():
     parser = argparse.ArgumentParser(prog="pipeline")
     stages = ["fetch", "geometry", "preview", "render", "build", "verify", "all", "motion", "space", "closeups"]
-    stages += ["carry", "record"]
+    stages += ["carry", "record", "status", "test"]
     parser.add_argument("stage", choices=stages)
     parser.add_argument(
-        "path", nargs="?", help="motion, carry: a pose and clip file (JSON or YAML) or a folder of them"
+        "path",
+        nargs="*",
+        help="motion, carry: a pose and clip file (JSON or YAML) or a folder of them; test: optional pytest paths",
     )
     parser.add_argument(
         "--out",
         help="motion: folder for what it writes (default build/motion/<name of the path>); carry: the file it writes",
     )
     parser.add_argument(
-        "--only", help="preview: comma-separated structure ids to show on the bones; render: shot name prefix"
+        "--only",
+        help="preview: comma-separated structure ids; render: shot name prefix; verify: comma-separated check filters",
     )
+    parser.add_argument("--list", action="store_true", dest="list_checks", help="verify: list checks and cache status")
+    parser.add_argument(
+        "--no-runtime",
+        action="store_true",
+        help="all: skip web (three.js) and RealityKit checks for fast inner-loop iteration",
+    )
+    parser.add_argument(
+        "--no-record",
+        action="store_true",
+        help="all, verify: skip measuring per-example record values (build/verify/values.json)",
+    )
+    parser.add_argument("--json", action="store_true", dest="as_json", help="status: emit machine-readable JSON")
     parser.add_argument("--name", default="preview")
     parser.add_argument("--keep-geometry", action="store_true", help="all: reuse the geometry in build/")
     parser.add_argument("--fresh", action="store_true", help="ignore results in build/ kept for unchanged inputs")
@@ -35,8 +50,14 @@ def main():
         help="all, verify: also run the Blender checks (reference renders, glTF import); motion, space: render",
     )
     args = parser.parse_args()
-    if (args.stage in ("motion", "carry")) != (args.path is not None):
-        parser.error("a path goes with the stages motion and carry, and only with them")
+    if args.stage in ("motion", "carry"):
+        if len(args.path) != 1:
+            parser.error("a single path goes with the stages motion and carry")
+        args.path = args.path[0]
+    elif args.stage != "test":
+        if args.path:
+            parser.error(f"{args.stage} takes no positional path argument")
+        args.path = None
     if args.body:  # before anything imports paths.py, which reads it; the processes this run starts inherit it
         os.environ["PIPELINE_BODY"] = args.body
     if args.jobs:
@@ -46,6 +67,21 @@ def main():
 
         cache.enabled = False
         os.environ[cache.FRESH] = "1"  # for the processes this run starts
+    if args.stage == "status":  # read-only cache overview: takes no turn in the lock
+        from . import status
+
+        status.run(as_json=args.as_json)
+        return
+    if args.stage == "test":  # parallel pytest runner: takes no turn in the lock
+        from . import test_runner
+
+        test_runner.run(paths=args.path, jobs=args.jobs)
+        return
+    if args.stage == "verify" and args.list_checks:  # read-only check status list: takes no turn in the lock
+        from . import verify
+
+        verify.run(blender=args.blender, only=args.only, list_checks=True)
+        return
     if args.stage == "space":  # reads the built models and writes only build/space/: it takes no turn in the lock
         from . import space
 
@@ -109,7 +145,12 @@ def _run(args):
     elif args.stage == "verify":
         from . import verify
 
-        verify.run(blender=args.blender)
+        verify.run(
+            blender=args.blender,
+            only=args.only,
+            list_checks=args.list_checks,
+            measure_record=not args.no_record,
+        )
     elif args.stage == "all":
         from . import trace
 
@@ -149,7 +190,9 @@ def _all(args, used):
 
     shown, ran, checked = stages.render(args.blender), stages.runtime(), stages.verify(args.blender)
     redraw, kept, recheck = shown.stale(), ran.stored(), checked.stale()
-    if not redraw and kept is not None and not recheck:
+    fast_mode = args.no_runtime or args.no_record or bool(args.only)
+    need_runtime = verify.needs_runtime(args.only, include_runtime=not args.no_runtime)
+    if not fast_mode and not redraw and kept is not None and not recheck:
         print(*kept["lines"], *checked.stored()["lines"], sep="\n")  # nothing any check used has changed
         print("renders and checks unchanged: their results above are those of build/verify/report.json")
         return
@@ -164,13 +207,17 @@ def _all(args, used):
                 timing.timed("runtime: RealityKit", runtime.realitykit, lines.append),
             )
 
-    if kept is None and args.blender:
+    if need_runtime and kept is None and args.blender:
         # before the other thread starts processes: Blender's libraries take Python's lock while they load, and a
         # process that starts then holds it and waits for the loader, so that neither goes on
         import bpy  # noqa: F401
 
     with ThreadPoolExecutor(1) as pool:
-        if kept is None:
+        if not need_runtime:
+            if args.no_runtime:
+                print("runtime checks skipped (--no-runtime)")
+            outside = pool.submit(lambda: None)
+        elif kept is None:
             outside = pool.submit(outside_python)
         else:
             lines += [*kept["lines"], "checks outside Python unchanged: reusing their shots and reports"]
@@ -184,10 +231,12 @@ def _all(args, used):
 
         def rendered():
             results = timing.timed("wait for the runtime checks", outside.result)
-            print(*lines, sep="\n")
-            if kept is None and results and all(ok is not False for ok in results):
+            if lines:
+                print(*lines, sep="\n")
+            if need_runtime and kept is None and results and all(ok is not False for ok in results):
                 ran.done(lines=lines)
-            timing.timed("contact sheets", contact.run)
+            if need_runtime:
+                timing.timed("contact sheets", contact.run)
 
         logged = []
 
@@ -196,8 +245,19 @@ def _all(args, used):
             print(line)
 
         print(f"verify: running it ({recheck or 'a stage before it ran'})")
-        timing.timed("verify", verify.run, models(), log, blender=args.blender, rendered=rendered)
-        checked.done(used, lines=logged)  # only a run whose checks all passed is kept
+        timing.timed(
+            "verify",
+            verify.run,
+            models(),
+            log,
+            blender=args.blender,
+            rendered=rendered,
+            only=args.only,
+            measure_record=not args.no_record,
+            include_runtime=not args.no_runtime,
+        )
+        if not fast_mode:
+            checked.done(used, lines=logged)  # only a full run whose checks all passed is kept
 
 
 if __name__ == "__main__":

@@ -69,11 +69,16 @@ def test_every_stage_of_all_is_a_node_of_the_pipeline_diagram():
 @pytest.mark.parametrize("block", BLOCKS)
 def test_every_path_label_exists(block):
     nodes, _ = parse(block)
+    has_dist = (DIST / "human-muscle-rig.json").exists()
+    release = f"{DIST.relative_to(ROOT).as_posix()}/"
     for label in nodes.values():
         if "/" in label or label.endswith((".pkl", ".npz", ".json")):
+            if label.startswith(release) and not has_dist:
+                continue
             assert list(ROOT.glob(label)), f"{label} is not in the checkout or after a build"
 
 
+@pytest.mark.skipif(not (DIST / "human-muscle-rig.json").exists(), reason="build the model first")
 def test_the_counts_named_are_the_models():
     meta = json.loads((DIST / "human-muscle-rig.json").read_text(encoding="utf-8"))
     for word in ("structures", "joints"):

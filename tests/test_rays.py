@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from pipeline import bake, build, fixtures, patches, pose, rays, verify
+from pipeline import bake, build, cache, fixtures, patches, pose, rays, verify
 from tests.shapes import armed_model, box, sphere
 
 
@@ -166,3 +166,37 @@ def test_the_metadata_lists_the_patches_of_both_variants_once_in_the_order_of_th
     lacking = [{**p, "faces": 0 if p["cell"] in (336, 348) else 9} for p in lite]
     listed = {p["cell"]: p["variants"] for p in build.listed_patches({"full": full, "lite": lacking})}
     assert listed[336] == ["full"] and listed[337] == both and 348 not in listed
+
+
+def test_rays_measured_caches_incrementally_per_posture(monkeypatch, tmp_path):
+    m = armed_model()
+    sk = m.skeleton
+
+    def reach(degrees):
+        q = np.tile(pose.IDENTITY, (len(sk.names), 1))
+        q[sk.index("arm_r")] = pose.quat((1, 0, 0), degrees)
+        return q
+
+    measured, real_measure = [], rays._measure
+    monkeypatch.setenv("PIPELINE_JOBS", "1")
+    monkeypatch.setattr(rays, "_measure", lambda item: measured.append(1) or real_measure(item))
+    monkeypatch.setattr(rays, "BUILD", tmp_path)
+
+    frames_a = {"rest": reach(0), "mid": reach(45)}
+    rays.measured({"full": m, "lite": m}, frames_a, log=lambda *_: None)
+    assert len(measured) == 4  # 2 models x 2 unique postures
+
+    # Adding one new posture only raycasts the 1 new posture (2 models x 1), reusing the 4 cached ones
+    frames_b = {**frames_a, "high": reach(75)}
+    counts, _, _ = rays.measured({"full": m, "lite": m}, frames_b, log=lambda *_: None)
+    assert len(measured) == 6
+    assert set(counts["full"]) == {"rest", "mid", "high"}
+
+    # Full cache hit measures 0 new postures
+    rays.measured({"full": m, "lite": m}, frames_b, log=lambda *_: None)
+    assert len(measured) == 6
+
+    # --fresh bypasses the cache
+    monkeypatch.setattr(cache, "enabled", False)
+    rays.measured({"full": m, "lite": m}, frames_a, log=lambda *_: None)
+    assert len(measured) == 10

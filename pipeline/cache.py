@@ -38,7 +38,9 @@ def _stale(stamp, outputs):
     """Why the outputs are not what `stamp` records, or None while they stand."""
     if not enabled:
         return "--fresh"
-    return trace.unkept(os.path.relpath(stamp, ROOT), [os.path.relpath(output, ROOT) for output in outputs])
+    return trace.unkept(
+        Path(os.path.relpath(stamp, ROOT)).as_posix(), [Path(os.path.relpath(o, ROOT)).as_posix() for o in outputs]
+    )
 
 
 def kept(stamp, work, outputs, log=print, body=BODY):
@@ -59,7 +61,7 @@ def kept(stamp, work, outputs, log=print, body=BODY):
         if run.returncode:
             raise SystemExit(f"{stamp.stem} could not be made")
     else:
-        log(f"{stamp.stem} unchanged: reusing {', '.join(str(o.relative_to(ROOT)) for o in outputs)}")
+        log(f"{stamp.stem} unchanged: reusing {', '.join(o.relative_to(ROOT).as_posix() for o in outputs)}")
     trace.read(*outputs)
     trace.took(stamp, outputs)
     return bool(why)
@@ -69,7 +71,7 @@ def _make(used, stamp, work, *outputs):
     """In the process `kept` starts: the work, then the record of what it used and the hashes of what it wrote."""
     module, function = work.rsplit(".", 1)
     getattr(importlib.import_module(f"{__package__}.{module}"), function)()
-    written = [os.path.relpath(output, ROOT) for output in outputs]
+    written = [Path(os.path.relpath(output, ROOT)).as_posix() for output in outputs]
     made = {Path(name).name: trace.content(name) for name in written}
     Path(stamp).write_text(json.dumps({"used": used.record(leave=written), "made": made}, indent=1) + "\n")
 
@@ -100,13 +102,25 @@ def sources(*modules):
     return [_file(name) for name in sorted(seen)]
 
 
+def code_key(*modules, include_lock=False):
+    """AST-normalized hash of these pipeline modules and what they import (ignoring comments, docstrings and
+    formatting), evaluated inside `trace.aside()` so reading source files does not poison an active recording."""
+    with trace.aside():
+        files = [path.relative_to(ROOT).as_posix() for path in sources(*modules)]
+        parts = [(file, trace._pieces(file)[0][trace.WHOLE]) for file in files]
+        if include_lock:
+            parts.append(("lock", trace.lock()))
+        return key(parts)
+
+
 def key(*inputs):
     """Hash of files (Path), arrays, and lists, tuples, dicts and plain values made of them."""
     digest = hashlib.sha256()
 
     def add(item):
         if isinstance(item, Path):
-            digest.update(item.name.encode() + b"\0" + item.read_bytes())
+            with open(item, "rb") as f:
+                digest.update(item.name.encode() + b"\0" + hashlib.file_digest(f, "sha256").digest())
         elif isinstance(item, np.ndarray):
             digest.update(f"{item.dtype}{item.shape}".encode() + np.ascontiguousarray(item).tobytes())
         elif isinstance(item, dict):
@@ -123,6 +137,19 @@ def key(*inputs):
     for item in inputs:
         add(item)
     return digest.hexdigest()
+
+
+def model_key(m):
+    """Content digest of a model's skeleton, layers and instances for artifact, render and verification caches."""
+    sk = m.skeleton
+    return key(
+        sk.names,
+        sk.parents,
+        sk.positions,
+        sk.offsets,
+        [(n, la.V, la.N, la.UV, la.joints, la.weights, la.F, la.cell, la.occlusion) for n, la in m.layers.items()],
+        [(i.id, i.cell, i.side, i.triangles) for i in m.instances],
+    )
 
 
 def valid(stamp, key, *results):

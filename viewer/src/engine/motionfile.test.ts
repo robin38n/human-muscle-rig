@@ -120,7 +120,8 @@ describe("reading a motion file", () => {
 });
 
 describe.skipIf(!meta || !examples || !held || !floor)("motion files on the built model", { timeout: 120000 }, () => {
-  const rig = new Rig(meta!);
+  if (!meta || !examples || !held || !floor) return;
+  const rig = new Rig(meta);
   const holds = new Holds(meta!, rig, (name) => ({ ...floor!.surfaces, ...held!.surfaces })[name]);
   const opened = (file: unknown, name = "mine.json") => open(rig, holds, meta!, examples!, file, name);
 

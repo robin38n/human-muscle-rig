@@ -287,7 +287,8 @@ const path = new URL("../../../unreleased/dist/human-muscle-rig.json", import.me
 const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
 
 describe.skipIf(!meta)("places on the built model", () => {
-  const rig = new Rig(meta!);
+  if (!meta) return;
+  const rig = new Rig(meta);
   const all = handles(rig);
   const byId = Object.fromEntries(all.map((h) => [h.id, h]));
   const at = (id: string, angles: Angles) => placeOf(rig, rig.world(rig.solve(angles)), byId[id]);

@@ -63,7 +63,8 @@ describe("wrapped", () => {
 });
 
 describe.skipIf(!meta || !reference)("stretch on the built model", () => {
-  const rig = new Rig(meta!);
+  if (!meta || !reference) return;
+  const rig = new Rig(meta);
   const stretch = new Stretch(meta!, rig);
   const ratios = (pose: string) => stretch.ratios(fromRotations(rig, meta!.poses[pose].rotations));
 

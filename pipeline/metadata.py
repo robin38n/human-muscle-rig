@@ -15,10 +15,11 @@ SIDE = {"r": "right", "l": "left", "m": "midline"}
 ROLES = ("drives", "assists", "holds")  # the roles `use` gives; `stretched` comes from the pose
 
 
-def _fma(structure, side):
+def _fma(structure, side, name_to_fma=None):
     """FMA concept IDs of the BodyParts3D parts behind one instance of a structure."""
     ids = []
-    name_to_fma = {name: fma for concepts in bp3d.concepts().values() for fma, name in concepts}
+    if name_to_fma is None:
+        name_to_fma = {name: fma for concepts in bp3d.concepts().values() for fma, name in concepts}
     for part in structure.parts:
         name = part.name
         if side == "l":
@@ -161,6 +162,11 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
     lite_triangles = {i.id: i.triangles for i in lite_instances}
     instances = m.instances + [i for i in lite_instances if i.id not in full_ids]  # hands and feet: the lighter model's
     surfaces = catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values()))
+    name_to_fma = (
+        {name: fma for concepts in bp3d.concepts().values() for fma, name in concepts}
+        if any(i.structure.parts for i in instances)
+        else {}
+    )
     for inst in instances:
         s = inst.structure
         if s.group not in known_groups:
@@ -174,7 +180,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
             "group": s.group,
             "names": s.names,
             "origin": "generated" if not s.parts else ("mixed" if s.generate else "bodyparts3d"),
-            "fma": _fma(s, inst.side),
+            "fma": _fma(s, inst.side, name_to_fma),
             "triangles": inst.triangles,
         }
         if s.paired:
@@ -341,7 +347,7 @@ def _validate_variants(data, ids):
 
 def write(path, data):
     validate(data)
-    with open(path, "w", encoding="utf-8") as f:
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
         f.write("\n")
 

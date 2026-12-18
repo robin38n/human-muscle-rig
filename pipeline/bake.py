@@ -13,28 +13,18 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-import yaml
 
 from . import (
     anchors,
-    balance,
     build,
-    cache,
-    carry,
     examples,
-    fixtures,
-    limits,
     lite,
     metadata,
     model,
     pose,
-    rays,
-    render,
-    stretch,
     timing,
-    verify,
 )
-from .paths import BUILD, DIST, RIG, ROOT
+from .paths import BODIES, BODY, BUILD, CARRIED, DIST, RIG, ROOT
 
 VIEW = (35, 8)  # renders: azimuth and elevation in degrees, as rig/shots.yaml writes a view
 
@@ -71,6 +61,8 @@ def baked(m, motion, poses, clips, setups):
 
 def check_range(motion):
     """Every angle the poses give, and the poses the clips' keys name, lies within the range of motion."""
+    from . import limits, verify
+
     outside = verify.outside_limits(motion, limits.load(motion.skeleton))
     more = f"; and {len(outside) - 5} more" if len(outside) > 5 else ""
     return not outside, "; ".join(outside[:5]) + more if outside else f"{len(motion.poses)} poses within their limits"
@@ -78,13 +70,17 @@ def check_range(motion):
 
 def stretch_paths(m):
     """{structure id: [Point]} as the build writes them to the metadata (build.py), so the command needs no dist/."""
-    described = stretch.describe(m.skeleton, stretch.attachments(m))
+    from . import stretch
+
+    described = stretch.describe(m.skeleton, stretch.cached_attachments(m))
     return stretch.listed(m.skeleton, [{"id": sid, "attachments": path} for sid, path in described.items()])
 
 
 def check_stance(m, motion, poses, clips, shown=None):
     """verify.stance on these poses ({name: (rotations, root translation)}) and sampled clips: feet held flat on the
     floor stay flat and in place with the knees over them, feet standing unheld do not slide."""
+    from . import verify
+
     placed = [(f"pose {name}", q, root, anchors.pose_hold(motion, name)[1]) for name, (q, root) in poses.items()]
     baked = [(c["name"], c["rotations"], c["root_translation"], c["holds"]) for c in clips]
     not_bearing = []
@@ -94,6 +90,8 @@ def check_stance(m, motion, poses, clips, shown=None):
 def rays_from_outside(models, frames):
     """{variant: {frame: (rays met from behind, rays)}}: rays.measured, without its store in build/verify/ and the
     faces seen."""
+    from . import rays
+
     sk = next(iter(models.values())).skeleton
     arrays = {f"{v}_{k}": a for v, m in models.items() for k, a in zip("VJWF", rays.joined(m))}
     items = [(v, pose.skin_matrices(sk, pose.world_matrices(sk, q))) for v in models for q in frames.values()]
@@ -106,7 +104,9 @@ def rays_from_outside(models, frames):
 def renders(release, motion, poses, out, log):
     """Blender renders of every pose and of each clip at its `check_at` times (else at its keys), on both models, in
     out/renders/. A render whose scene is unchanged is kept; those of earlier runs that no longer apply are removed."""
-    from . import blender_ops
+    import yaml
+
+    from . import blender_ops, cache, fixtures, render, trace
 
     spec = yaml.safe_load(open(RIG / "shots.yaml", encoding="utf-8"))
     look = {"highlightColor": spec["highlight_color"], "roleColors": spec["role_colors"],
@@ -120,7 +120,7 @@ def renders(release, motion, poses, out, log):
                           "view": VIEW})  # fmt: skip
     folder = out / "renders"
     folder.mkdir(parents=True, exist_ok=True)
-    code, drawn, kept = [*cache.sources("blender_ops"), ROOT / "uv.lock"], [], 0
+    code, drawn, kept = cache.code_key("blender_ops", include_lock=True), [], 0
     for variant, shown in (("full", release.rigged), ("lite", release.lite)):
         for shot in shots:
             framed = fixtures._shot(
@@ -129,11 +129,17 @@ def renders(release, motion, poses, out, log):
             layers = render.shot_layers(release, motion, framed, look, variant)
             view = (*VIEW, framed["frame"]["center"], framed["frame"]["height"], (width, height))
             path = folder / f"{shot['name']}{'' if variant == 'full' else '_lite'}.png"
-            key, stamp = cache.key(layers, view, *code), path.with_suffix(".key")
-            if not cache.valid(stamp, key, path):
+            key, stamp = cache.key(layers, view, code), path.with_suffix(".key")
+            with trace.aside():
+                hit = cache.valid(stamp, key, path)
+            if not hit:
                 blender_ops.render(layers, path, *view)
-                stamp.write_text(key)
+                with trace.aside():
+                    stamp.write_text(key)
             else:
+                with trace.aside():
+                    mods = cache.sources("blender_ops")
+                trace.used_code(*mods)
                 kept += 1
             drawn.append(path)
     for old in folder.glob("*.png"):
@@ -181,8 +187,11 @@ def solve(path, out=None, log=print):
         if not own["poses"] and not own["clips"]:
             raise ValueError(f"{path.name}: no poses or clips")
         rigged, light = models(log)
-        carry.run(log)
-        own = carry.motion(path, log)  # on another body than the file's, carried to it
+        if CARRIED or own.get("body", BODIES[0]) != BODY:
+            from . import carry
+
+            carry.run(log)
+            own = carry.motion(path, log)  # on another body than the file's, carried to it
         sk = rigged.skeleton
         every = pose.Motion(sk, [pose.examples(), own], body=pose.Body(rigged), anchors=anchors.load(sk))
         motion = every.only(own["poses"], own["clips"])
@@ -239,6 +248,8 @@ def taken(file, rigged, light):
 def judge(solved, rigged, light, out, blender=False, log=print):
     """The second half of `run`: what `solve` placed and baked checked on both models, report.json written and, with
     `blender`, the renders; exits non-zero on a failed check."""
+    from . import balance, verify
+
     own, motion, clips, placed = solved.own, solved.motion, solved.clips, solved.placed
     release = build.Release(rigged, rigged, light, clips, {})
     frames = {f"pose {name}": motion.local(name)[0] for name in motion.poses}

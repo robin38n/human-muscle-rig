@@ -531,6 +531,10 @@ class Motion:
         keys share one ease, and the joints follow a smooth curve through them (Catmull-Rom, built from slerps).
         The figure is in a passed key's pose where that shared, eased clock shows the key's time.
         """
+        cached = ("sample", clip_name)
+        if cached in self._solved:
+            times, frames, lift = self._solved[cached]
+            return times.copy(), frames.copy(), lift.copy()
         keys = self.clips[clip_name]["keys"]
         key_times = np.array([key[0] for key in keys], float)
         if key_times[0] != 0 or (np.diff(key_times) <= 0).any():
@@ -563,7 +567,8 @@ class Motion:
             # a hop is a throw: a parabola in time
             s = np.clip((t - key_times[k]) / (key_times[k + 1] - key_times[k]), 0, 1)
             lift[f] = (1 - v) * poses[k][1] + v * poses[k + 1][1] + hops[k + 1] * 4 * s * (1 - s)
-        return times, frames, lift
+        self._solved[cached] = (times, frames, lift)
+        return times.copy(), frames.copy(), lift.copy()
 
 
 class Body:

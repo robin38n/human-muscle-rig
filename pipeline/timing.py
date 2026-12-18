@@ -6,11 +6,39 @@ of this process and of its largest child. Every row is also written to build/tim
 """
 
 import json
-import resource
 import sys
 import threading
 import time
 from contextlib import contextmanager
+
+if sys.platform == "win32":
+    import ctypes
+    from ctypes import wintypes
+
+    class _MemoryCounters(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("PageFaultCount", wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+        ]
+
+    _psapi = ctypes.windll.psapi
+    _kernel32 = ctypes.windll.kernel32
+    _kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    _psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(_MemoryCounters), wintypes.DWORD]
+    _psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+    _SELF, _CHILDREN = 0, 1
+else:
+    import resource
+
+    _SELF, _CHILDREN = resource.RUSAGE_SELF, resource.RUSAGE_CHILDREN
 
 rows = []
 _lock = threading.Lock()
@@ -18,12 +46,28 @@ _SCALE = 1 if sys.platform == "darwin" else 1024  # ru_maxrss: bytes on macOS, k
 
 
 def _children():
+    if sys.platform == "win32":
+        return 0.0
     used = resource.getrusage(resource.RUSAGE_CHILDREN)
     return used.ru_utime + used.ru_stime
 
 
 def _peak(who):
+    if sys.platform == "win32":
+        if who != _SELF:
+            return 0.0
+        counters = _MemoryCounters(cb=ctypes.sizeof(_MemoryCounters))
+        if _psapi.GetProcessMemoryInfo(_kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+            return counters.PeakWorkingSetSize / 1e6
+        return 0.0
     return resource.getrusage(who).ru_maxrss * _SCALE / 1e6
+
+
+def _own_cpu():
+    if sys.platform == "win32":
+        return time.process_time()
+    own = resource.getrusage(resource.RUSAGE_SELF)
+    return own.ru_utime + own.ru_stime
 
 
 @contextmanager
@@ -39,8 +83,8 @@ def step(name):
             "wall": time.monotonic() - start,
             "cpu": time.thread_time() - cpu,
             "children": _children() - children,
-            "peak_mb": _peak(resource.RUSAGE_SELF),
-            "children_peak_mb": _peak(resource.RUSAGE_CHILDREN),
+            "peak_mb": _peak(_SELF),
+            "children_peak_mb": _peak(_CHILDREN),
         }
         with _lock:
             rows.append(row)
@@ -66,13 +110,12 @@ def table(least=0.0):
 
 def write(path):
     """All rows as JSON, with the process's own and its children's CPU time and peak memory."""
-    own = resource.getrusage(resource.RUSAGE_SELF)
     path.parent.mkdir(parents=True, exist_ok=True)
     total = {
-        "cpu": own.ru_utime + own.ru_stime,
+        "cpu": _own_cpu(),
         "children": _children(),
-        "peak_mb": _peak(resource.RUSAGE_SELF),
-        "children_peak_mb": _peak(resource.RUSAGE_CHILDREN),
+        "peak_mb": _peak(_SELF),
+        "children_peak_mb": _peak(_CHILDREN),
     }
     ordered = [{k: (round(v, 3) if isinstance(v, float) else v) for k, v in r.items() if k != "start"}
                for r in sorted(rows, key=lambda r: r["start"])]  # fmt: skip

@@ -12,12 +12,15 @@ computes the same at runtime from the metadata.
 """
 
 import json
+import os
+import pickle
 from dataclasses import dataclass
 
 import numpy as np
 from scipy.spatial import cKDTree
 
-from . import pose
+from . import cache, pose, trace
+from .paths import build_of
 from .rig import MIRROR_POINT
 
 CONTACT = 0.003  # metres between a vertex and a bone surface that count as lying on it
@@ -324,6 +327,53 @@ def attachments(m):
                 for p in out[inst.id]
             ]
     return out
+
+
+def _attachments_key(m):
+    sk = m.skeleton
+    layers = [
+        (name, la.V, la.F, la.joints, la.weights, la.cell)
+        for name, la in m.layers.items()
+        if name in ("bones", *LAYERS)
+    ]
+    instances = [(i.id, i.structure.id, i.structure.layer, i.cell, i.side) for i in m.instances]
+    return cache.key(
+        cache.code_key("stretch"),
+        sk.names,
+        sk.parents,
+        sk.positions,
+        sk.mirror,
+        sk.chains,  # `sk.joints` spells NOT_ATTACHED out by them
+        sorted(sk.twists),
+        layers,
+        instances,
+    )
+
+
+def cached_attachments(m, path=None):
+    """`attachments(m)`, reused from disk while the model and stretch code are unchanged."""
+    explicit = path is not None
+    stored = path if explicit else build_of(m.skeleton.body) / "attachments.pkl"
+    stamp = stored.with_suffix(".key")
+    key = _attachments_key(m)
+    with trace.aside():
+        hit = cache.valid(stamp, key, stored)
+    if hit:
+        with trace.aside():
+            data = pickle.loads(stored.read_bytes())
+            mods = cache.sources("stretch")
+        trace.used_code(*mods)
+        return data
+    data = attachments(m)
+    # Only persist to the default build folder for full-sized models so synthetic test models never overwrite it
+    if explicit or (len(m.instances) >= 20 and stored.parent.exists()):
+        with trace.aside():
+            stored.parent.mkdir(parents=True, exist_ok=True)
+            tmp = stored.with_name(f".tmp.{stored.name}.{os.getpid()}")
+            tmp.write_bytes(pickle.dumps(data, protocol=pickle.HIGHEST_PROTOCOL))
+            os.replace(tmp, stored)
+            stamp.write_text(key)
+    return data
 
 
 # ---- the metadata

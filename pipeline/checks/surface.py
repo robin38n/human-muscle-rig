@@ -2,13 +2,12 @@
 lighter surface following the full one."""
 
 import json
-from functools import partial
 
 import numpy as np
 
-from .. import fixtures, pose, rays
+from .. import fixtures, parallel, pose, rays
 from ..paths import BUILD
-from .body import once
+from .body import _fill_memo
 from .files import _metadata
 
 # share of the rays from outside that meet a face from behind first, in any authored pose or clip frame (§13.7), from
@@ -121,11 +120,20 @@ def check_seen(release, variant, motion, lattice, moving=None):
     cell = np.concatenate([layer.cell[layer.F[:, 0]] for layer in m.layers.values()]).astype(int)
     seen = rays.seen(V, F)
     shown = shots["shots"] + shots.get("lite", [])
+    shot_tasks = []
     for shot in shown:
         q, root = fixtures.shot_pose(release.rigged, release.clips, motion, shot)
-        P = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
         az, el = np.radians(shot["view"]["azimuth"]), np.radians(shot["view"]["elevation"])
-        seen |= rays.seen(P, F, [-np.array([np.sin(az) * np.cos(el), np.sin(el), np.cos(az) * np.cos(el)])])
+        view = -np.array([np.sin(az) * np.cos(el), np.sin(el), np.cos(az) * np.cos(el)])
+        shot_tasks.append((q, root, view))
+
+    def _shot_seen(task):
+        q, root, view = task
+        P = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
+        return rays.seen(P, F, [view])
+
+    for mask in parallel.tmap(_shot_seen, shot_tasks):
+        seen |= mask
     listed = {p["cell"]: f"{p['covering']} over {'+'.join(p['deep'])}" for p in meta.get("patches", ())
               if variant in p["variants"]}  # fmt: skip
     wanted = set(listed) | (set(np.unique(cell).tolist()) if variant == "lite" else set())
@@ -173,8 +181,10 @@ def check_follows(full, lite, clips, motion, memo=None):
     frames = [(f"{c['name']} frame {f}", c["rotations"][f]) for c in clips for f in range(0, len(c["times"]), 6)]
     frames += [(f"pose {pose_name}", motion.local(pose_name)[0]) for pose_name in motion.poses]
     share, most = (0.0, ""), (0.0, "")
+    local_cache = _fill_memo(memo, "follow", "lite", [q for _, q in frames], follows)
     for where, q in frames:
-        off, k, change = once(memo, "follow", "lite", q, partial(follows, q))
+        key = ("follow", "lite", q.tobytes())
+        off, k, change = memo[key] if memo is not None else local_cache[key]
         if off > share[0]:
             share = (off, where)
         if change > most[0]:

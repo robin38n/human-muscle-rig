@@ -634,13 +634,18 @@ def _neighbours(F):
 def seen_at_rest(V, F, mirror):
     """Faces that a ray from outside meets first, from the front, at rest: SEEN_DIRECTIONS directions and their
     mirror images, SEEN_STEP apart; alike on both sides (`mirror`: every vertex's mirror image)."""
-    from . import rays
+    from . import parallel, rays
 
     directions = _directions(SEEN_DIRECTIONS)
-    seen = np.zeros(len(F), bool)
-    for d in np.concatenate([directions, directions * [-1.0, 1.0, 1.0]]):
+    all_dirs = np.concatenate([directions, directions * [-1.0, 1.0, 1.0]])
+
+    def cast(d):
         face, behind = rays.first_hits(V, F, d, SEEN_STEP)
-        seen[face[~behind]] = True
+        return face[~behind]
+
+    seen = np.zeros(len(F), bool)
+    for hit in parallel.tmap(cast, all_dirs):
+        seen[hit] = True
     n = len(mirror)
 
     def code(T):

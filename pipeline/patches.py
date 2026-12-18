@@ -17,7 +17,7 @@ from scipy import ndimage, sparse
 from scipy.sparse import csgraph
 from scipy.spatial import cKDTree
 
-from . import catalog, geometry, meshops, model, voxel
+from . import catalog, geometry, meshops, model, parallel, voxel
 from .paths import BUILD, CATALOG
 
 VARIANTS = ("full", "lite")
@@ -257,9 +257,15 @@ def _near(lattice, exterior, points, distance=OUTSIDE):
     dirs = np.array([(x, y, z) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1) if x or y or z], float)
     dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
     near = lattice.at(points, exterior).astype(bool)
+    pending = np.flatnonzero(~near)
     for r in (distance / 2, distance):
         for d in dirs:
-            near |= lattice.at(points + r * d, exterior).astype(bool)
+            if not len(pending):
+                return near
+            found = lattice.at(points[pending] + r * d, exterior).astype(bool)
+            if found.any():
+                near[pending[found]] = True
+                pending = pending[~found]
     return near
 
 
@@ -319,10 +325,20 @@ def _classify(model_, variant, entries, lattice, structures=None):
             n = _inward(U, welded)[cand]
             blocked = np.zeros(len(cand), bool)
             hit = np.zeros((len(entries), len(cand)), bool)
+            active = np.arange(len(cand))
+            base_c = C[cand]
             for d in np.arange(START, depth.max() + STEP / 2, STEP):
-                lab = lattice.at(C[cand] + n * d)
-                blocked |= bone[lab]
-                hit |= deep[:, lab] & ~blocked & (d <= depth[:, None] + 1e-9)
+                if not len(active):
+                    break
+                lab = lattice.at(base_c[active] + n[active] * d)
+                is_bone = bone[lab]
+                if is_bone.any():
+                    blocked[active[is_bone]] = True
+                    keep = ~is_bone
+                    active, lab = active[keep], lab[keep]
+                if len(active):
+                    within = d <= depth[:, None] + 1e-9
+                    hit[:, active] |= deep[:, lab] & within
             reach[:, cand] = hit
             pairs = _neighbours(welded)
             shows = _regions(entries, variant, reach, soft, sid, side, C, area, pairs)
@@ -392,15 +408,19 @@ def _kernel(C, area, sigma, a, b):
     share (pairs a, b), each face with itself too, and the weight of j for i: a Gaussian of sigma of that way times j's
     area. Along the surface, so that the back of a thin part or another piece of surface nearby does not count."""
     graph = sparse.coo_matrix((np.linalg.norm(C[a] - C[b], axis=1), (a, b)), (len(C),) * 2).tocsr()
-    i, j, d = [], [], []
-    for start in range(0, len(C), 512):
-        way = csgraph.dijkstra(graph, directed=False, indices=np.arange(start, min(start + 512, len(C))),
-                               limit=2.5 * sigma)  # fmt: skip
+    starts = list(range(0, len(C), 512))
+
+    def chunk(start):
+        way = csgraph.dijkstra(
+            graph, directed=False, indices=np.arange(start, min(start + 512, len(C))), limit=2.5 * sigma
+        )
         rows, cols = np.nonzero(np.isfinite(way))
-        i.append(rows + start)
-        j.append(cols)
-        d.append(way[rows, cols])
-    i, j, d = np.concatenate(i), np.concatenate(j), np.concatenate(d)
+        return rows + start, cols, way[rows, cols]
+
+    parts = parallel.tmap(chunk, starts)
+    i = np.concatenate([p[0] for p in parts])
+    j = np.concatenate([p[1] for p in parts])
+    d = np.concatenate([p[2] for p in parts])
     return i, j, np.exp(-0.5 * (d / sigma) ** 2) * area[j]
 
 

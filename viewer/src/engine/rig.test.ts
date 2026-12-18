@@ -13,7 +13,8 @@ const deg = (rad: number) => (rad * 180) / Math.PI;
 const misfit = (a: THREE.Quaternion, b: THREE.Quaternion) => 1 - Math.abs(a.dot(b));
 
 describe.skipIf(!meta)("rig on the built model", () => {
-  const rig = new Rig(meta!);
+  if (!meta) return;
+  const rig = new Rig(meta);
 
   it("turns every pose of the metadata into angles and back without change", () => {
     for (const [name, pose] of Object.entries(meta!.poses)) {

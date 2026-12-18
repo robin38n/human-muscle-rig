@@ -130,7 +130,8 @@ function targetOf(written: TargetSpec, props: PropSpec[]): HoldTarget {
 }
 
 describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
-  const rig = new Rig(meta!);
+  if (!meta || !ports || !glb) return;
+  const rig = new Rig(meta);
   const { motion, surfaces, poses, clips } = ports!;
   const written = motion.poses!;
   const chains = meta!.chains ?? {};

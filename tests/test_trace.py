@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from pipeline import trace
+from pipeline import carry, trace
 
 REAL = Path(trace.__file__).parent
 LOCK = """version = 1
@@ -393,9 +393,9 @@ def test_who_asks_for_kept_work_depends_on_what_it_wrote_and_not_on_how(repo):
 
 def test_a_file_that_changed_after_the_work_read_it_leaves_no_record(repo):
     work = """
-        import subprocess
+        import subprocess, sys
         text = open("rig/data.yaml").read()
-        subprocess.run(["sh", "-c", "echo 'more: 1' >> rig/data.yaml"], check=True)  # someone else, meanwhile
+        subprocess.run([sys.executable, "-c", "open('rig/data.yaml', 'a').write('more: 1')"], check=True)
     """
     done = run(repo, work, check=False)
     assert done.returncode and "Changed: rig/data.yaml changed while the work ran" in done.stderr
@@ -425,3 +425,18 @@ def test_a_process_that_ends_inside_its_recording_ends_quietly(repo):
 def test_an_import_that_looks_for_its_module_in_the_repository_is_not_a_path_asked_about(repo):
     used = run(repo, "try:\n    import nothing_of_this_name\nexcept ImportError:\n    pass\nimport colorsys")
     assert used["paths"] == {} and used["folders"] == {}
+
+
+def test_the_code_a_store_is_kept_by_is_what_made_it_and_who_takes_the_store_counts_it_as_run():
+    with trace.recording() as outer:
+        outer.told = True  # leave out what this process imported before
+        with trace.recording() as work:
+            carry._alike({"a": {"thigh": {"flexion": 30}}})
+        made = trace.code_of(work)
+    assert {"_alike", trace.TOP} <= set(made["code"]["pipeline/carry.py"]) and not trace.changed(made)
+    assert "_alike" in outer.record()["code"]["pipeline/carry.py"]  # the work around it is told
+
+    with trace.recording() as taker:
+        taker.told = True
+        trace.ran(made["code"])
+    assert "_alike" in taker.record()["code"]["pipeline/carry.py"]

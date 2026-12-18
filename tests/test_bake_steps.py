@@ -2,7 +2,10 @@
 
 from pathlib import Path
 
+import pytest
+
 from pipeline import bake
+from pipeline.paths import BUILD
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -11,6 +14,7 @@ def quiet(*_):
     pass
 
 
+@pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
 def test_the_two_halves_run_apart_give_what_the_whole_gives(tmp_path):
     path = ROOT / "rig" / "motion" / "pike.yaml"  # an example with a clip, read as a file from outside
     whole = bake.run(path, tmp_path / "whole", log=quiet)

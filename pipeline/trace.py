@@ -144,10 +144,17 @@ def _relative(path):
     if isinstance(path, int) or path is None:
         return None
     path = os.path.abspath(os.fsdecode(path))
-    if not path.startswith(str(ROOT) + os.sep):
+    prefix = str(ROOT) + os.sep
+    if not os.path.normcase(path).startswith(os.path.normcase(prefix)):
         return None
-    parts = Path(path).relative_to(ROOT).parts
-    if parts[0].startswith(".") or parts[0] == "node_modules" or "__pycache__" in parts or parts[-1] == ".DS_Store":
+    parts = Path(path[len(prefix) :]).parts
+    if (
+        not parts
+        or parts[0].startswith(".")
+        or parts[0] == "node_modules"
+        or "__pycache__" in parts
+        or parts[-1] == ".DS_Store"
+    ):
         return None
     return "/".join(parts)
 
@@ -213,8 +220,12 @@ def _audit(event, args):
             recording.folders.add(name)
     elif event == "subprocess.Popen":
         command = args[1][0] if isinstance(args[1], (list, tuple)) and args[1] else args[0]
-        for recording in _targets():
-            recording.ran.add(Path(os.fsdecode(command)).name)
+        if command is None and isinstance(args[1], str) and args[1].strip():
+            s = args[1].lstrip()
+            command = s[1:].split('"', 1)[0] if s.startswith('"') else s.split(None, 1)[0]
+        if command is not None:
+            for recording in _targets():
+                recording.ran.add(Path(os.fsdecode(command)).name)
 
 
 def _asked(path, *args, **kwargs):
@@ -313,8 +324,9 @@ class recording:
         out["files"], self.files = self.files, {}
         out["kept"], self.kept = self.kept, {}
         for k in ("folders", "paths", "ran", "wrote"):
-            out[k] = sorted(getattr(self, k))
+            vals = getattr(self, k)
             setattr(self, k, set())
+            out[k] = sorted(vals)
         return out
 
     def add(self, names):
@@ -374,6 +386,13 @@ class aside:
         _own.stack.pop()
 
 
+def aside_call(fn, *args, **kwargs):
+    """Run `fn(*args, **kwargs)` inside `aside()` from entry: for thread-pool workers so even `fn`'s own PY_START
+    fires under `aside()` instead of leaking into another thread's active recording."""
+    with aside():
+        return fn(*args, **kwargs)
+
+
 def open_here():
     """The recordings that take what this thread does, for `add` with what its worker processes hand back."""
     return _targets()
@@ -395,6 +414,38 @@ def read(*paths):
                 recording.files[name] = _sign(path)
 
 
+def used_code(*files):
+    """Count these pipeline source files (whole, AST-normalized) in the active recordings: for code whose output was
+    reused from an artifact cache without executing it."""
+    for recording in _targets():
+        for path in files:
+            if (name := _relative(path)) and name.endswith(".py"):
+                recording.named.setdefault(name, set()).add(WHOLE)
+
+
+def ran(code):
+    """Count these pieces of the pipeline's code ({file: pieces}) as run by the work recorded in this thread: for a
+    result taken from a store that the record of the code that made it keeps (`code_of`)."""
+    for recording in _targets():
+        for file, pieces in code.items():
+            recording.named.setdefault(file, set()).update(pieces)
+
+
+def code_of(used):
+    """What keeps a store of results that `used` made, a recording opened inside the work of this thread and closed:
+    the record of the code that ran in it without the files it read, every file with its own top level too, whose
+    constants its functions read; `changed` tells when it no longer holds. The recordings open in this thread are told
+    all that `used` used."""
+    used.told = True  # files imported before it opened count by the pieces that ran and their top level, not whole
+    record = used.record()
+    used.told = True
+    names = used.names()
+    for outer in _targets():
+        outer.add(names)
+    code = {file: {**pieces, TOP: _pieces(file)[0][TOP]} for file, pieces in record["code"].items()}
+    return {**record, "code": code, "files": {}, "folders": {}, "paths": {}}
+
+
 def took(stamp, outputs):
     """Count the result that `cache.kept` keeps by `stamp`, in its files `outputs`, as taken by the work being
     recorded in this thread: `changed` then also asks whether that result still stands."""
@@ -407,11 +458,12 @@ def took(stamp, outputs):
 def content(file):
     path = ROOT / file
     try:
-        return _hash(path.read_bytes())
+        with open(path, "rb") as f:
+            return hashlib.file_digest(f, "sha256").hexdigest()[:16]
     except FileNotFoundError:
         return "missing"
-    except IsADirectoryError:
-        return "folder"
+    except (IsADirectoryError, PermissionError):
+        return "folder" if path.is_dir() else "missing"
 
 
 def listing(folder):

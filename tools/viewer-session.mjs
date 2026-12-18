@@ -1,41 +1,113 @@
 // Shared by the viewer tools: build the viewer, serve viewer/dist/, open it in headless Chromium.
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import * as bodies from "./body.mjs";
 import { startServer } from "./serve.mjs";
+import { syncAssets, syncDir } from "./viewer-assets.mjs";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-// Copy the model and build the viewer every time a tool opens it: a stale copy or build would silently test old code.
+const BUNDLE_INPUTS = [
+  "viewer/src",
+  "viewer/index.html",
+  "viewer/vite.config.ts",
+  "viewer/package.json",
+  "viewer/tsconfig.json",
+  "pnpm-lock.yaml",
+];
+
+function collectFiles(entry, out) {
+  const full = join(root, entry);
+  if (!existsSync(full)) return;
+  const walk = (p) => {
+    for (const item of readdirSync(p, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (item.name.startsWith(".") || item.name === "node_modules") continue;
+      const child = join(p, item.name);
+      if (item.isDirectory()) walk(child);
+      else if (item.isFile() && !item.name.endsWith(".test.ts")) out.push(child);
+    }
+  };
+  if (entry.endsWith("src")) walk(full);
+  else out.push(full);
+}
+
+export function bundleKey() {
+  const files = [];
+  for (const entry of BUNDLE_INPUTS) collectFiles(entry, files);
+  const hash = createHash("sha256");
+  for (const f of files.sort()) {
+    hash.update(relative(root, f).replaceAll("\\", "/"));
+    hash.update("\0");
+    hash.update(readFileSync(f));
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+}
+
+// Sync the model and build the viewer when its bundle inputs changed; when the JS/CSS bundle is already fresh,
+// skip `vite build` and only sync `viewer/public/{model,library}` into `viewer/dist/`.
 // A caller that runs several tools in a row builds it once first (`node tools/viewer-session.mjs`) and sets
 // VIEWER_BUILT=1 for them (pipeline/runtime.py).
 export function ensureBuilt() {
-  execFileSync("node", [join(root, "tools", "viewer-assets.mjs")], { stdio: "inherit" });
-  const vite = join(root, "viewer", "node_modules", ".bin", "vite");
-  execFileSync(vite, ["build", "--logLevel", "warn"], { cwd: join(root, "viewer"), stdio: "inherit" });
+  syncAssets();
+  const distDir = join(root, "viewer", "dist");
+  const stamp = join(distDir, ".bundle.key");
+  const key = bundleKey();
+  const fresh =
+    !process.env.PIPELINE_FRESH &&
+    existsSync(join(distDir, "index.html")) &&
+    existsSync(stamp) &&
+    readFileSync(stamp, "utf8").trim() === key;
+  if (fresh) {
+    syncDir(join(root, "viewer", "public", "model"), join(distDir, "model"));
+    syncDir(join(root, "viewer", "public", "library"), join(distDir, "library"));
+    return false;
+  }
+  const viteJs = join(root, "viewer", "node_modules", "vite", "bin", "vite.js");
+  if (existsSync(viteJs)) {
+    execFileSync(process.execPath, [viteJs, "build", "--logLevel", "warn"], {
+      cwd: join(root, "viewer"),
+      stdio: "inherit",
+    });
+  } else {
+    const vite = join(root, "viewer", "node_modules", ".bin", process.platform === "win32" ? "vite.cmd" : "vite");
+    execFileSync(vite, ["build", "--logLevel", "warn"], {
+      cwd: join(root, "viewer"),
+      stdio: "inherit",
+      shell: process.platform === "win32",
+    });
+  }
+  mkdirSync(distDir, { recursive: true });
+  writeFileSync(stamp, key);
+  return true;
 }
 
 // WebGL in headless Chromium needs the software (SwiftShader) rasteriser on machines without a usable GPU.
 const CHROMIUM_ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
 
-// Opens the viewer on a body, by default the one the tools work on. Returns { page, errors, close }. `errors` collects
-// page errors and console errors.
-export async function openViewer({ viewport = { width: 1280, height: 800 }, query = "", body = bodies.body } = {}) {
+// Opens a browser + local server ready to open one or more viewer pages in parallel.
+export async function openBrowser({ viewport = { width: 1280, height: 800 }, query = "", body = bodies.body } = {}) {
   if (!process.env.VIEWER_BUILT) ensureBuilt();
   const { server, port } = await startServer(0, join(root, "viewer", "dist"));
   const browser = await chromium.launch({ args: CHROMIUM_ARGS });
-  const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
-  const errors = [];
-  page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-  page.on("console", (m) => m.type() === "error" && errors.push(`console: ${m.text()}`));
   const asked = new URLSearchParams(query);
   asked.set("body", body);
-  await page.goto(`http://localhost:${port}/?${asked}`);
-  await page.evaluate(() => window.hmr.ready);
+  const url = `http://localhost:${port}/?${asked}`;
+  const errors = [];
+  async function newPage() {
+    const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
+    page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+    page.on("console", (m) => m.type() === "error" && errors.push(`console: ${m.text()}`));
+    await page.goto(url);
+    await page.evaluate(() => window.hmr.ready);
+    return page;
+  }
   return {
-    page,
+    newPage,
     errors,
     async close() {
       await browser.close();
@@ -44,7 +116,15 @@ export async function openViewer({ viewport = { width: 1280, height: 800 }, quer
   };
 }
 
+// Opens the viewer on a body, by default the one the tools work on. Returns { page, errors, close }. `errors` collects
+// page errors and console errors.
+export async function openViewer(options = {}) {
+  const session = await openBrowser(options);
+  const page = await session.newPage();
+  return { page, errors: session.errors, close: session.close };
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  ensureBuilt();
-  console.log("viewer built");
+  const rebuilt = ensureBuilt();
+  console.log(rebuilt ? "viewer built" : "viewer bundle unchanged (assets synced)");
 }

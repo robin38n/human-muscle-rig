@@ -82,7 +82,8 @@ function holdOf(spec: HoldSpec, props: PropSpec[], anchors: Meta["anchors"]): Ho
 }
 
 describe.skipIf(!meta || !examples || !reference)("the examples as motion data", () => {
-  const rig = new Rig(meta!);
+  if (!meta || !examples || !reference) return;
+  const rig = new Rig(meta);
   const holds = new Holds(meta!, rig, (name) => reference!.surfaces[name]);
   const poses = examples!.poses!;
   const props = (setup?: string) => (setup ? examples!.setups![setup].props : []);

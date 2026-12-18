@@ -1,11 +1,11 @@
 """Checks on the body in every authored pose and clip frame: deformation, structures kept apart, limbs out of the
 trunk, the ends of the joint limits, and left/right symmetry."""
 
-from functools import partial
+import threading
 
 import numpy as np
 
-from .. import catalog, pose
+from .. import catalog, parallel, pose
 
 STRETCH_LIMIT = (0.35, 2.8)  # a triangle whose area changes beyond this range counts as distorted
 # per pose or clip frame: share of triangles that may be distorted or flipped, range of per-structure volume change.
@@ -51,6 +51,7 @@ def once(memo, measure, variant, q, compute):
 
 
 _rest = {}  # id of a layer: its rest positions, faces and cells as last seen, and what `deformation` reads of them
+_rest_lock = threading.Lock()
 
 
 def _at_rest(layer):
@@ -59,19 +60,38 @@ def _at_rest(layer):
     while its rest positions, faces and cells stay as they are."""
     from .. import meshops
 
-    known = _rest.get(id(layer))
-    if known and all(np.array_equal(a, b) for a, b in zip(known[0], (layer.V, layer.F, layer.cell))):
-        return known[1]
+    with _rest_lock:
+        known = _rest.get(id(layer))
+        if known and all(np.array_equal(a, b) for a, b in zip(known[0], (layer.V, layer.F, layer.cell))):
+            return known[1]
     V0 = layer.V.astype(np.float64)
     F = layer.F.astype(np.int64)
     n0 = np.cross(V0[F[:, 1]] - V0[F[:, 0]], V0[F[:, 2]] - V0[F[:, 0]])
     cells_of = layer.cell[F[:, 0]]
     vol0 = np.bincount(cells_of, np.einsum("ij,ij->i", V0[F[:, 0]], np.cross(V0[F[:, 1]], V0[F[:, 2]])))
     found = V0, F, meshops.face_areas(V0, F), n0, cells_of, vol0
-    _rest[id(layer)] = ((layer.V.copy(), layer.F.copy(), layer.cell.copy()), found)
-    while len(_rest) > 16:  # the layers of the models of a run; older ones are let go
-        del _rest[next(iter(_rest))]
+    with _rest_lock:
+        _rest[id(layer)] = ((layer.V.copy(), layer.F.copy(), layer.cell.copy()), found)
+        while len(_rest) > 16:  # the layers of the models of a run; older ones are let go
+            del _rest[next(iter(_rest))]
     return found
+
+
+def _fill_memo(memo, measure, variant, qs, compute):
+    """Compute unique frames missing from `memo` in parallel (GIL-releasing NumPy/SciPy), preserving determinism."""
+    unique = {}
+    for q in qs:
+        k = (measure, variant, q.tobytes())
+        if (memo is None or k not in memo) and k not in unique:
+            unique[k] = q
+    if not unique:
+        return {}
+    keys = list(unique)
+    vals = parallel.tmap(compute, list(unique.values()))
+    got = dict(zip(keys, vals))
+    if memo is not None:
+        memo.update(got)
+    return got
 
 
 def deformation(m, q, around=None, cells=None):
@@ -132,8 +152,12 @@ def check_deformation(m, clips, motion, limits=LIMITS, memo=None, variant="full"
     frames += [("pose", f"pose {name}", motion.local(name)[0]) for name in motion.poses]
     start = {"distorted": (0.0, "", None), "flipped": (0.0, "", None), "volume": (1.0, "", None)}  # value, where, q
     worst = {kind: dict(start) for kind in limits}
+    for layer in m.layers.values():
+        _at_rest(layer)
+    local_cache = _fill_memo(memo, "deformation", variant, [q for _, _, q in frames], lambda q: deformation(m, q))
     for kind, where, q in frames:
-        distorted, flipped, volume = once(memo, "deformation", variant, q, partial(deformation, m, q))
+        key = ("deformation", variant, q.tobytes())
+        distorted, flipped, volume = memo[key] if memo is not None else local_cache[key]
         w = worst[kind]
         if distorted > w["distorted"][0]:
             w["distorted"] = (distorted, where, q)
@@ -225,19 +249,34 @@ def check_contacts(m, clips, motion, memo=None):
         for frame in range(0, len(clip["times"]), 6)
     ]
     frames += [("pose", f"pose {pose_name}", motion.local(pose_name)[0]) for pose_name in motion.poses]
-    worst = {kind: (0.0, "", "") for kind in CONTACT_LIMITS}  # share, frame, the pair with the most
+    worst = {kind: (0.0, "", None) for kind in CONTACT_LIMITS}  # share, frame, q
+    local_cache = _fill_memo(memo, "crossing", "full", [q for _, _, q in frames], lambda q: crossing_share(contacts, q))
     for kind, where, q in frames:
-        if once(memo, "crossing", "full", q, partial(crossing_share, contacts, q)) > worst[kind][0]:
+        key = ("crossing", "full", q.tobytes())
+        share = memo[key] if memo is not None else local_cache[key]
+        if share > worst[kind][0]:
+            worst[kind] = (share, where, q)
+    described = {}
+    for kind, (share, where, q) in worst.items():
+        if q is not None and share > 0.0:
             bad = contacts.crossed(q) > CROSSING
             pairs = {}
             for a, b in zip(contacts.cell[contacts.a[bad]], contacts.cell[contacts.b[bad]]):
                 pairs[(a, b)] = pairs.get((a, b), 0) + 1
             a, b = max(pairs, key=pairs.get)
-            worst[kind] = (float(bad.mean()), where, f"mostly {name[int(a)]} through {name[int(b)]}")
-    problems = [f"{kind}s: {worst[kind][0]:.2%} of the facing points cross (limit {limit:.1%}) in {worst[kind][1]}, "
-                f"{worst[kind][2]}" for kind, limit in CONTACT_LIMITS.items() if worst[kind][0] > limit]  # fmt: skip
-    detail = "; ".join(f"{kind}s: {worst[kind][0]:.2%} of the facing points cross ({worst[kind][1]}, {worst[kind][2]})"
-                       for kind in CONTACT_LIMITS)  # fmt: skip
+            described[kind] = (float(bad.mean()), where, f"mostly {name[int(a)]} through {name[int(b)]}")
+        else:
+            described[kind] = (share, where, "")
+    problems = [
+        f"{kind}s: {described[kind][0]:.2%} of the facing points cross (limit {limit:.1%}) "
+        f"in {described[kind][1]}, {described[kind][2]}"
+        for kind, limit in CONTACT_LIMITS.items()
+        if described[kind][0] > limit
+    ]
+    detail = "; ".join(
+        f"{kind}s: {described[kind][0]:.2%} of the facing points cross ({described[kind][1]}, {described[kind][2]})"
+        for kind in CONTACT_LIMITS
+    )
     return not problems, "; ".join(problems + [f"{len(contacts.a)} facing points; {detail}"])
 
 
@@ -331,15 +370,18 @@ def deepest(limbs, q):
     return found
 
 
-def check_limbs(m, clips, motion, memo=None):
+def check_limbs(m, clips, motion, memo=None, limbs=None):
     """No limb reaches into the trunk, in any frame of a clip or any pose: an arm may rest on the body, not enter it."""
-    limbs = Limbs(m)
+    limbs = Limbs(m) if limbs is None else limbs
     name = {i.cell: i.id for i in m.instances}
     frames = [(f"{clip['name']} frame {f}", clip["rotations"][f]) for clip in clips for f in range(len(clip["times"]))]
     frames += [(f"pose {pose_name}", motion.local(pose_name)[0]) for pose_name in motion.poses]
     worst = dict.fromkeys(LIMB_LIMITS, (0.0, ""))
+    local_cache = _fill_memo(memo, "limbs", "full", [q for _, q in frames], lambda q: deepest(limbs, q))
     for where, q in frames:
-        for part, (k, depth, _) in zip(("upper", "lower"), once(memo, "limbs", "full", q, partial(deepest, limbs, q))):
+        key = ("limbs", "full", q.tobytes())
+        found = memo[key] if memo is not None else local_cache[key]
+        for part, (k, depth, _) in zip(("upper", "lower"), found):
             if depth > worst[part][0]:
                 worst[part] = (depth, f"{where}, {name.get(int(limbs.cell[limbs.points[k]]), 'a limb')}")
     problems = [
@@ -366,7 +408,7 @@ def outside_limits(motion, ranges):
     return outside
 
 
-def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT, trunk=False):
+def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT, trunk=False, limbs=None):
     """Every pose stays inside the range of motion, and the tissue round each joint holds at both ends of it. With
     `trunk`, the rotations of a limb's own joints also keep its upper arm or thigh out of the trunk there (the upper
     arm lay 51 mm in the head at abduction 180).
@@ -381,12 +423,14 @@ def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT, trunk=False):
     outside = outside_limits(motion, ranges)
     used = {key[1] for clip in motion.clips.values() for key in clip["keys"]}
     worst = {"distorted": (0.0, ""), "flipped": (0.0, ""), "trunk": (0.0, "")}
-    limbs, moved = (Limbs(m) if trunk else None), set()
+    limbs = (limbs or Limbs(m)) if trunk else None
+    moved = set()
     for name in sk.config.get("limbs") or {}:  # an arm from the upper arm down, a leg from the thigh
         moved |= {sk.index(joint) for joint in sk.joints(name)}
     for k, parent in enumerate(sk.parents):  # parents come before their children
         if parent in moved:
             moved.add(k)
+    tasks = []
     for joint, rotations in ranges.items():
         if joint.endswith("_l"):  # the mirror image of the right side
             continue
@@ -395,6 +439,7 @@ def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT, trunk=False):
         for k, parent in enumerate(sk.parents):  # parents come before their children
             if parent in limb:
                 limb.add(k)
+        around = sorted(limb)
         for rotation, r in rotations.items():
             bends = [{}]
             if (bend := bent.get(joint[:-2] if joint.endswith("_r") else joint, {}).get(rotation)) is not None:
@@ -406,15 +451,23 @@ def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT, trunk=False):
                 for bend in bends:
                     where = f"{joint}.{rotation} {angle:g}" + "".join(f" {k} {v:g}" for k, v in bend.items())
                     q = motion.solve({joint: {rotation: angle, **bend}}, where)
-                    distorted, flipped, _ = deformation(m, q, sorted(limb))
-                    if distorted > worst["distorted"][0]:
-                        worst["distorted"] = (distorted, where)
-                    if flipped > worst["flipped"][0]:
-                        worst["flipped"] = (flipped, where)
-                    if limbs is not None and j in moved:
-                        depth = float(np.max(np.where(limbs.lower, 0.0, limbs.depth(q))))
-                        if depth > worst["trunk"][0]:
-                            worst["trunk"] = (depth, where)
+                    tasks.append((where, q, around, j in moved))
+    for layer in m.layers.values():
+        _at_rest(layer)
+
+    def _eval(task):
+        where, q, around, check_trunk = task
+        distorted, flipped, _ = deformation(m, q, around)
+        depth = float(np.max(np.where(limbs.lower, 0.0, limbs.depth(q)))) if limbs is not None and check_trunk else None
+        return where, distorted, flipped, depth
+
+    for where, distorted, flipped, depth in parallel.tmap(_eval, tasks):
+        if distorted > worst["distorted"][0]:
+            worst["distorted"] = (distorted, where)
+        if flipped > worst["flipped"][0]:
+            worst["flipped"] = (flipped, where)
+        if depth is not None and depth > worst["trunk"][0]:
+            worst["trunk"] = (depth, where)
     broken = [key for key in joint_limits if worst[key][0] > joint_limits[key]]
     detail = (
         f"{len(motion.poses)} poses, {len(used)} of them keys of clips; {sum(len(r) for r in ranges.values())} "

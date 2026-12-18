@@ -7,10 +7,13 @@ behind looks into the figure, which back-face culling leaves empty. See-through 
 views an app gives (DESIGN §23, §36): a camera from 15 degrees below to 60 degrees above the orbit point.
 """
 
+import hashlib
+import os
+
 import numpy as np
 import yaml
 
-from . import cache, parallel, pose
+from . import cache, parallel, pose, trace
 from .paths import BUILD, RIG
 
 STEP = 0.008  # metres between see-through rays
@@ -210,33 +213,76 @@ def measure_postings(arrays, items, fronts=True):
     return [found[variant, M.tobytes()] for variant, M in items]
 
 
+def _matrix_key(M):
+    return hashlib.sha256(np.ascontiguousarray(M).tobytes()).hexdigest()[:16]
+
+
 def measured(models, frames, log=print):
     """For models {variant: model.Model} in frames {name: local rotations}: {variant: {frame: (rays met from
     behind, rays)}}, {variant: faces met first from the front in any frame} and {variant: {frame: those faces in the
-    frame, packed bits}}. Reused from build/verify/ while models, frames and this code are unchanged."""
+    frame, packed bits}}. Reused incrementally per unique posture from build/verify/ while models and this code are
+    unchanged."""
     sk = next(iter(models.values())).skeleton
     meshes = {variant: joined(m) for variant, m in models.items()}
     matrices = {name: pose.skin_matrices(sk, pose.world_matrices(sk, q)) for name, q in frames.items()}
-    key = cache.key(*cache.sources("rays"), meshes, list(frames), list(matrices.values()), STEP)
+    hashes = {name: _matrix_key(M) for name, M in matrices.items()}
+    base_key = cache.key(cache.code_key("rays"), meshes, STEP)
     stored, stamp = BUILD / "verify" / "see-through.npz", BUILD / "verify" / "see-through.key"
     faces = {v: len(mesh[3]) for v, mesh in meshes.items()}
-    if cache.valid(stamp, key, stored):
-        data = np.load(stored)
-        counts = {v: dict(zip(frames, map(tuple, data[v].tolist()))) for v in models}
-        fronts = {v: dict(zip(frames, data[f"{v}_fronts"])) for v in models}
-        return counts, {v: np.unpackbits(data[f"{v}_seen"], count=faces[v]).astype(bool) for v in models}, fronts
-    arrays = {f"{v}_{k}": a for v, mesh in meshes.items() for k, a in zip("VJWF", mesh)}
-    items = [(v, M) for v in models for M in matrices.values()]
-    counts, seen = {v: {} for v in models}, {v: np.zeros(n, bool) for v, n in faces.items()}
+    known = {v: {} for v in models}
+    with trace.aside():
+        if cache.valid(stamp, base_key, stored):
+            with np.load(stored) as data:
+                for v in models:
+                    if f"{v}_keys" in data.files:
+                        keys = data[f"{v}_keys"].tolist()
+                        vals = data[f"{v}_counts"].tolist()
+                        bits = data[f"{v}_fronts"]
+                        known[v] = {k: (int(b), int(h), f) for k, (b, h), f in zip(keys, vals, bits)}
+    # Collect unique (variant, posture hash) pairs not yet in cache
+    missing_keys, missing_items = [], []
+    seen_missing = set()
+    for v in models:
+        for name in frames:
+            h = hashes[name]
+            if h not in known[v] and (v, h) not in seen_missing:
+                seen_missing.add((v, h))
+                missing_keys.append((v, h))
+                missing_items.append((v, matrices[name]))
+    if missing_items:
+        arrays = {f"{v}_{k}": a for v, mesh in meshes.items() for k, a in zip("VJWF", mesh)}
+        for (v, h), result in zip(missing_keys, measure_postings(arrays, missing_items)):
+            known[v][h] = result
+        with trace.aside():
+            stored.parent.mkdir(parents=True, exist_ok=True)
+            packed = {}
+            keep = set(hashes.values())  # this run's postures: the store holds what one run measures, no more
+            for v in models:
+                items_v = [(k, val) for k, val in known[v].items() if k in keep]
+                packed[f"{v}_keys"] = np.array([k for k, _ in items_v], dtype="U16")
+                packed[f"{v}_counts"] = np.array([(val[0], val[1]) for _, val in items_v], dtype=np.int64)
+                packed[f"{v}_fronts"] = (
+                    np.stack([val[2] for _, val in items_v])
+                    if items_v
+                    else np.zeros((0, (faces[v] + 7) // 8), dtype=np.uint8)
+                )
+            tmp = stored.with_name(f".tmp.{os.getpid()}.{stored.name}")
+            np.savez(tmp, **packed)
+            os.replace(tmp, stored)
+            stamp.write_text(base_key)
+        total_unique = sum(len({hashes[n] for n in frames}) for _ in models)
+        log(f"see-through rays measured in {len(missing_items)} postures ({total_unique - len(missing_items)} cached)")
+    else:
+        with trace.aside():
+            mods = cache.sources("rays")
+        trace.used_code(*mods)
+    counts = {v: {} for v in models}
+    seen = {v: np.zeros(n, bool) for v, n in faces.items()}
     fronts = {v: {} for v in models}
-    for (variant, _), name, (back, hit, front) in zip(items, [*frames] * len(models), measure_postings(arrays, items)):
-        counts[variant][name] = (back, hit)
-        fronts[variant][name] = front
-        seen[variant] |= np.unpackbits(front, count=faces[variant]).astype(bool)
-    stored.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(stored, **{v: np.array([counts[v][f] for f in frames]) for v in models},
-             **{f"{v}_seen": np.packbits(seen[v]) for v in models},
-             **{f"{v}_fronts": np.array([fronts[v][f] for f in frames]) for v in models})  # fmt: skip
-    stamp.write_text(key)
-    log(f"see-through rays measured in {len(items)} frames")
+    for v in models:
+        for name in frames:
+            back, hit, front = known[v][hashes[name]]
+            counts[v][name] = (back, hit)
+            fronts[v][name] = front
+            seen[v] |= np.unpackbits(front, count=faces[v]).astype(bool)
     return counts, seen, fronts

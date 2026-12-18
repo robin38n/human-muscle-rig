@@ -1,5 +1,3 @@
-import fcntl
-
 import numpy as np
 import pytest
 
@@ -18,6 +16,20 @@ def test_one_job_runs_here_after_the_setup(monkeypatch):
     assert calls == ["setup"]
 
 
+def test_reusable_pool_runs_setup_once_across_phases(monkeypatch):
+    monkeypatch.setenv("PIPELINE_JOBS", "1")
+    calls = []
+    with parallel.Pool(calls.append, ("setup",)) as pool:
+        assert list(pool.imap(abs, [-1, -2])) == [1, 2]
+        assert list(pool.imap(abs, [-3, -4])) == [3, 4]
+    assert calls == ["setup"]
+
+
+def test_tmap_preserves_order(monkeypatch):
+    monkeypatch.setenv("PIPELINE_JOBS", "2")
+    assert parallel.tmap(lambda x: x * x, [3, 1, 4, 2]) == [9, 1, 16, 4]
+
+
 def test_default_leaves_half_the_cores_free(monkeypatch):
     monkeypatch.delenv("PIPELINE_JOBS", raising=False)
     monkeypatch.setattr(parallel.os, "cpu_count", lambda: 8)
@@ -34,8 +46,11 @@ def test_shared_arrays_come_back_read_only():
 def test_a_second_run_waits_while_the_first_holds_the_lock(tmp_path):
     path = tmp_path / "pipeline.lock"
     with parallel.one_run_at_a_time(path, "first run"):
-        with open(path) as other, pytest.raises(BlockingIOError):
-            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        assert path.read_text() == "first run"
-    with open(path) as other:
-        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)  # free again once the run is over
+        with open(path, "a+") as other, pytest.raises(BlockingIOError):
+            parallel._try_lock(other)
+        if parallel.sys.platform != "win32":
+            assert path.read_text() == "first run"
+    with open(path, "a+") as other:
+        parallel._try_lock(other)  # free again once the run is over
+        parallel._unlock(other)
+    assert path.read_text() == "first run"

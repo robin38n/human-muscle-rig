@@ -49,12 +49,16 @@ def files(*roots):
 
 
 def _name(path):
-    return str(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path)
+    return path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path)
 
 
 def hashes(paths):
     """{path relative to the repository: sha256} of the files."""
-    return {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
+    out = {}
+    for p in paths:
+        with open(p, "rb") as f:
+            out[p.relative_to(ROOT).as_posix()] = hashlib.file_digest(f, "sha256").hexdigest()
+    return out
 
 
 def built():
