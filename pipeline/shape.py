@@ -31,7 +31,7 @@ from .paths import BODIES, BODY, BUILD, RIG, build_of
 SIDES = np.array([[1.0, 1.0, 1.0], [-1.0, 1.0, 1.0]])  # a landmark of the right side and its mirror image
 FREE = 0.04  # what fat and cavities count in the least squares beside muscle: they take up what is left over
 END = 0.030  # metres from a joint over which a long bone keeps its shape; the shaft between takes the length
-ROUNDS = 8  # solves at most that bring the muscles to their volumes
+ROUNDS = 8  # solves at most that bring the muscles to their volumes: the stop while a muscle still misses by NEAR
 NEAR = 0.01  # share by which a muscle may miss its volume without another round
 THIN = (0.35, 1.6)  # how much thinner or thicker than its bones ask a muscle may be made
 AGAIN = 1.5  # how much more than it misses a muscle is changed by: its neighbours and its bones hold back part of it
@@ -564,6 +564,8 @@ def _fit(tissue, meshes, number, limb, wanted, log):
         for sid, ratio in off.items():
             at = number[sid]
             thin[at] = np.clip(thin[at] * ratio ** (-AGAIN / ways[sid]), *THIN)
+    else:
+        log(f"tissue: stopped after {ROUNDS} rounds, {worst} {got[worst] / wanted[worst] - 1:+.1%} off its volume")
     return carried, got
 
 
