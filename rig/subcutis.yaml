@@ -1,6 +1,5 @@
-# The skin and the fat beneath it (ADR 44), in millimetres. pipeline/cover.py lays the skin as BodyParts3D
-# has it and the fat beneath it as thick as the literature measures it, segment by segment. The room the source's
-# muscles leave under that fat is not fat (its man was lean: 1.73 m, 65 kg) and stays empty.
+# The skin and the fat beneath it (ADR 44), in millimetres. These are targets for the model. The outline
+# starts at BodyParts3D's skin. Where the layers need more space it rounds out, with less fat in tight folds.
 #
 # Sources, read as numbers; no text or table of a work was copied:
 #   WANG  Wang et al. 2025, Quant Imaging Med Surg 15(6):5218-5231 (PMC12209672): epidermis and dermis by very
@@ -8,6 +7,7 @@
 #   STOR  Störchle et al. 2018, Sci Rep 8:16268 (PMC6214952): subcutaneous adipose tissue by B-mode ultrasound at 216
 #         sites over the whole body of each of 10 men aged 20 to 31 (body mass index 20.0 to 28.4, mean 23.6), its
 #         embedded fibrous structures included; the means of the ten per body segment
+#   KRU   Kruschitz et al. 2013, PLoS ONE 8:e72002, tables 1 and 2, non-athletes (doi:10.1371/journal.pone.0072002)
 
 # The body's segments. A point belongs to the segment of its nearest bone, a limb's only where the nearest structure
 # moves with that limb; the trunk is divided into front and back by the plane through shoulders and hips, its front
@@ -42,6 +42,23 @@ fat:               # subcutaneous adipose tissue of lean young men (STOR, the me
   thigh: 5.72
   lower_leg: 2.80
   foot: 0.39
+
+# Relative distribution within each segment from the site medians in KRU, rounded to the nearest percent of the
+# mean of those sites. The optical measurements set the pattern only. Each segment keeps its target mean by area
+# before blending and fitting, including the ratios of rig/bodies/female.yaml.
+profile:
+  male:
+    upper_arm: {front: 0.76, rear: 1.24}   # biceps and triceps
+    thigh: {front: 0.82, lateral: 1.03, rear: 0.90, medial: 1.26}
+    chest: {front: 0.95, lateral: 1.05}
+    abdomen: {upper: 0.98, lower: 1.02}
+    back: {upper: 0.72, lower: 1.28}
+  female:
+    upper_arm: {front: 0.60, rear: 1.40}
+    thigh: {front: 1.05, lateral: 1.06, rear: 0.74, medial: 1.15}
+    chest: {front: 1.15, lateral: 0.85}
+    abdomen: {upper: 0.84, lower: 1.16}
+    back: {upper: 0.60, lower: 1.40}
 
 depots:            # the fat's structures (catalog/structures.yaml) and the segments each lies under; head, hands and
                    # feet have none: their 0.3 to 1.3 mm would not show, and the pads of palm and sole are not modelled
