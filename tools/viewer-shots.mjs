@@ -2,12 +2,12 @@
 // model's (`lite` in the file), which the viewer shows with its switch. Unchanged shots are kept by content key.
 // Usage: node tools/viewer-shots.mjs [--out build/renders/web] [--only prefix] [--fresh]
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, dist, name } from "./body.mjs";
-import { libraryFolders } from "./viewer-assets.mjs";
+import { libraryFolders, pruneShots } from "./viewer-assets.mjs";
 import { bundleKey, openBrowser, root } from "./viewer-session.mjs";
 
 const outArg = process.argv.indexOf("--out");
@@ -97,11 +97,10 @@ function shotKey(variant, shot) {
 
 mkdirSync(outDir, { recursive: true });
 const planned = [];
-const expectedNames = new Set();
+const listed = new Set();
 for (const [variant, shots] of groups) {
   for (const shot of shots) {
-    expectedNames.add(`${shot.name}.png`);
-    expectedNames.add(`${shot.name}.key`);
+    listed.add(shot.name);
     if (only && !shot.name.startsWith(only)) continue;
     const file = join(outDir, `${shot.name}.png`);
     const stamp = join(outDir, `${shot.name}.key`);
@@ -111,13 +110,7 @@ for (const [variant, shots] of groups) {
   }
 }
 
-if (!only) {
-  for (const entry of readdirSync(outDir)) {
-    if ((entry.endsWith(".png") || entry.endsWith(".key")) && !expectedNames.has(entry)) {
-      rmSync(join(outDir, entry), { force: true });
-    }
-  }
-}
+if (!only) pruneShots(outDir, listed);
 
 const todo = planned.filter((item) => !item.cached);
 const kept = planned.length - todo.length;

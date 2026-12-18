@@ -63,6 +63,19 @@ function pruneDir(dir, keep) {
   }
 }
 
+// The pictures of shots no longer in `names` that viewer-shots.mjs made in `dir`, known by the stamp it writes beside
+// each, a sha256: files it did not make stay, whatever folder --out names.
+export function pruneShots(dir, names) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const shot = entry.isFile() && entry.name.endsWith(".key") && entry.name.slice(0, -".key".length);
+    if (!shot || names.has(shot)) continue;
+    const stamp = join(dir, entry.name);
+    if (statSync(stamp).size !== 64 || !/^[0-9a-f]{64}$/.test(readFileSync(stamp, "utf8"))) continue;
+    rmSync(join(dir, `${shot}.png`), { force: true });
+    rmSync(stamp);
+  }
+}
+
 export function syncDir(srcDir, dstDir) {
   mkdirSync(dstDir, { recursive: true });
   const keep = new Set();
