@@ -52,6 +52,7 @@ type Uses = Pick<
 >;
 type Calls = Pick<
   Side,
+  | "figure"
   | "view"
   | "clearHistory"
   | "keyOf"
@@ -171,7 +172,7 @@ export class DebugStates {
     else if (s.pose) this.#side.applyPose(null, 0, this.#side.keyOf("pose", s.pose));
     else if (s.angles) {
       // the pose or clip the own pose was taken over from
-      this.#viewer.useFrom = s.useFrom
+      this.#side.figure.useFrom = s.useFrom
         ? { ...s.useFrom, name: this.#side.keyOf(s.useFrom.kind, s.useFrom.name) }
         : null;
       const held = s.hold ? (this.#viewer.placer.targets(s.hold).filter((h) => h.target !== "pin") as Held[]) : [];

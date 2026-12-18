@@ -4,6 +4,7 @@ import type { MotionFile, Pose, PoseSpec, PropSpec, Variant } from "../engine/me
 import type { Opened } from "../engine/motionfile";
 import type { Angles } from "../engine/rig";
 import type { View } from "../engine/view";
+import type { Figure } from "./figure.svelte";
 import type { OwnPose } from "./own.svelte";
 
 /**
@@ -21,6 +22,8 @@ export interface Side {
   /** Nothing to undo or redo from here on. */
   clearHistory(): void;
 
+  /** This body's figure (state/figure.svelte.ts). */
+  readonly figure: Figure;
   /** The own pose (state/own.svelte.ts). */
   readonly own: OwnPose;
   /** Continue from what is shown as an own pose, with its holds and the legs that reach. */
