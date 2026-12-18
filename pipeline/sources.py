@@ -11,8 +11,8 @@ SOURCES = {
     "bp3d_meshes": {
         "file": "isa_BP3D_4.0_obj_99.zip",
         "url": BASE + "isa_BP3D_4.0_obj_99.zip",
-        "sha256": "40665852c49f218326590e204db91064a1ecfc3c6f8cbd7bbbcaac62c7cd409e",
-        "bytes": 142_903_898,
+        "sha256": "ac7d9ab0b3d75b4c75445f0f39e3782f309bbb321d2191f449773107ae504793",
+        "bytes": 142_717_267,
     },
     "bp3d_elements": {
         "file": "isa_element_parts.txt",
