@@ -1,0 +1,141 @@
+# The female body (docs/DESIGN.md §43): the male figure, every structure of it, carried to a woman's proportions by
+# pipeline/shape.py. A build of it: `uv run python -m pipeline all --body female`.
+#
+# BodyParts3D is one man, 1.72 m tall. She is to him what the average young woman is to the average young man: each of
+# her measures is his own times the ratio of the women's mean to the men's, never a size out of a table, so that what is
+# his alone (a deep chest, narrow shoulders) stays and only the difference between the sexes is added.
+#
+# `stature` is that ratio for the height. Every other ratio of the bones is relative to it: 1 is a body that is only
+# smaller, 1.07 a place 7 % wider on her than on him at the same height. Muscle volumes are plain ratios, women's over
+# men's. Change `stature` to make her taller or shorter as a whole.
+#
+# Sources, read as numbers; no text or table of a work was copied:
+#   ANSUR  ANSUR II, the public data of the US Army's survey of 2012 (Gordon et al., NATICK/TR-15/007): the means of the
+#          586 women and 688 men aged 20 to 30 with a body mass index of 18.5 to 24.9, worked out from its two files
+#   CT     pelvic CT of 78 women and 80 men (PMC11164820) and of 300 and 300 (PMC12484652), means
+#   BEL    Bellemare et al. 2003: the rib cage of women 10 to 12 % smaller in section than of men of the same height
+#   OST    bone sizes: femoral head 42 to 43 against 48 mm, vertebral bodies (IJSS 2020; PMC12218285)
+#   JAN    Janssen et al. 2000, whole-body MRI of 468 adults: skeletal muscle by region
+#   RIEM   Riem et al. 2025/2026, whole-body MRI of 24 women and 24 men: shares of the whole muscle volume, times 0.64
+
+stature: 0.925          # ANSUR: 1629 of 1761 mm
+
+# Heights over the sole at which a place lies, relative to the stature. Between them they run smoothly.
+heights:
+  ankle: 0.97           # ANSUR: lateral malleolus 0.945, length of the foot 0.981
+  knee: 1.008           # ANSUR: tibiale
+  hip: 1.007            # ANSUR: trochanterion
+  crest: 1.010          # ANSUR: iliocristale
+  rib_10: 1.013         # ANSUR: tenth rib 1.017: her chest is shorter and her waist longer
+  notch: 0.999          # ANSUR: suprasternale
+
+# The trunk's width and depth at places along it, about its midline and the vertebral column.
+trunk:
+  width: {hip: 1.08, crest: 1.067, waist: 0.93, rib_10: 0.95, chest: 0.955, notch: 0.959, neck: 0.92, skull: 1.0}
+  depth: {hip: 1.03, crest: 1.03, waist: 0.97, rib_10: 0.945, chest: 0.945, notch: 0.95, neck: 0.92, skull: 1.0}
+  # ANSUR: biacromial 0.959 (notch), bicristal 1.067 (crest), neck girth 0.920; BEL: 0.89 of the section, 0.945 each way
+  vertebrae: {crest: 1.02, rib_10: 1.0, chest: 0.985, notch: 0.98, neck: 0.97, skull: 0.97}   # OST
+  lordosis: 5           # degrees more between sacrum and twelfth thoracic vertebra, standing
+
+head: [1.043, 1.039, 1.033]   # ANSUR: breadth, tragion to the top, length: her head is nearly as large as his
+
+# The pelvis by landmarks of the hip bone and the sacrum, found on the source (shape.py, `_pelvis`): how far each lies
+# from the midline (x), and from the hip joint up (y) and forward (z). CT: the inlet is 6 % wider than a man's in
+# millimetres, the distance of the ischial spines 19 %, the outlet 17 to 25 %, the arch under the symphysis 34 degrees
+# more open, the height from the front of the crest to the sit bone 9 % less.
+pelvis:
+  hip_joint: 1.08       # the two joints as far apart as a man's
+  socket: 0.957         # OST: round as it was, and as large as the head of the femur asks
+  landmarks:
+    crest_top: [1.06, 1.03, 1.03]
+    crest_side: [1.067, 1.02, 1.03]
+    asis: [1.072, 1.0, 1.03]
+    psis: [1.08, 1.0, 1.03]
+    brim: [1.148, 1.0, 1.0]
+    ischial_spine: [1.29, 1.0, 1.02]
+    tuber_low: [1.30, 0.95, 1.0]
+    tuber_side: [1.13, 0.95, 1.0]
+    tuber_back: [1.16, 0.95, 1.03]
+    tuber_medial: [1.40, 0.93, 1.0]
+    ramus: [1.75, 0.90, 1.0]
+    symphysis_top: [1.0, 1.0, 1.03]
+    symphysis_low: [1.0, 0.95, 1.02]
+    ala: [1.096, 1.02, 1.0]
+    coccyx: [1.0, 1.0, 1.10]
+
+# Limb segments from joint to joint: `length` where the heights do not give it, `girth` across the bone, `turn` about
+# the body's front-to-back axis at its first joint in degrees, positive away from the midline.
+limbs:
+  upper_arm: {length: 1.0, girth: 0.94}                  # ANSUR: acromion to radiale
+  forearm: {length: 0.970, girth: 0.94, turn: 3.5}       # ANSUR: radiale to stylion; the carrying angle of the elbow
+  hand: {length: 1.011, breadth: 0.969, depth: 0.965}    # ANSUR
+  thigh: {girth: 0.957, turn: -1.2}                      # OST; the knees nearer together under the wider hips
+  shin: {girth: 0.957}
+  foot: {length: 0.981, breadth: 0.992}                  # ANSUR; its height from `heights.ankle`
+
+# Volume of each muscle, women's over men's, as it is in litres: by group (catalog/groups.yaml), a structure's own
+# entry first. Tendons, fasciae and the larynx are not named: they go with the bones. The steps of the sources: women
+# have 0.60 of a man's muscle above the hips and 0.67 below (JAN); of the whole, the share of the chest is smaller, of
+# deltoid and triceps a little smaller and of the glutes larger (RIEM). Single values: forearm extensors 0.59, quadriceps
+# 0.64, hamstrings and adductors 0.72, calf 0.83, psoas 0.64, iliacus 0.77, gluteus medius 0.77 (MRI and ultrasound of
+# rowers, sprinters and untrained adults), those of the leg a little lower here, so that the whole leg comes to 0.70;
+# where none was found, the region's. The pelvic floor goes with the bones: it spans a wider outlet.
+muscles:
+  chest: 0.48
+  shoulders: 0.57
+  triceps: 0.57
+  biceps: 0.57
+  forearm_flexors: 0.59
+  forearm_extensors: 0.59
+  hand_muscles: 0.66
+  traps: 0.58
+  lats: 0.58
+  upper_back: 0.58
+  serratus: 0.60
+  rotator_cuff: 0.60
+  neck: 0.62
+  intercostals: 0.66
+  lower_back: 0.64
+  abs: 0.64
+  obliques: 0.64
+  deep_core: 0.64
+  pelvic_floor: null
+  hip_flexors: 0.64
+  iliacus: 0.77
+  sartorius: 0.70
+  glutes: 0.70
+  gluteus_medius: 0.77
+  gluteus_minimus: 0.73
+  hip_abductors: 0.72
+  hip_rotators: 0.72
+  quads: 0.64
+  hamstrings: 0.71
+  adductors: 0.70
+  calves: 0.81
+  deep_calf: 0.78
+  shins: 0.76
+  peroneals: 0.76
+  foot_muscles: 0.72
+
+# Structures without a cell of their own on her lighter model: they come to its surface on one square centimetre that no
+# view shows, in the pit above the collarbone, and its faces go to their neighbours.
+lite_without: [intercostals]
+
+# Where her weight acts: the numbers of rig/balance.yaml for women, from the same tables (de Leva 1996, Table 4, females,
+# each in the row whose male value stands there). `waist` and `chest` divide the line from the hips to the shoulders
+# by the lengths of the three parts of the trunk (181.5, 205.3 and 142.5 mm from the hips up); a segment's entry is its
+# mass in percent of the body's and its centre in percent of the way between its ends.
+balance:
+  waist: 0.3429
+  chest: 0.7308
+  segments:
+    head: [6.68, 48.41]
+    upper_trunk: [15.45, 50.50]
+    middle_trunk: [14.65, 45.12]
+    lower_trunk: [12.47, 49.20]
+    upper_arm: [2.55, 57.54]
+    forearm: [1.38, 45.59]
+    hand: [0.56, 74.74]
+    thigh: [14.78, 36.12]
+    shank: [4.81, 43.52]
+    foot: [1.29, 40.14]

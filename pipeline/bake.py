@@ -20,6 +20,7 @@ from . import (
     balance,
     build,
     cache,
+    carry,
     examples,
     fixtures,
     limits,
@@ -174,14 +175,16 @@ def solve(path, out=None, log=print):
     motion.json and the clips' files written. Returns what the second half takes (Solved) and the two models."""
     path, out = Path(path).expanduser().resolve(), _out(path, out)
     if out == DIST.resolve() or DIST.resolve() in out.parents:
-        raise SystemExit("the output folder must lie outside dist/")
+        raise SystemExit(f"the output folder must lie outside {DIST.relative_to(ROOT)}/")
     try:
         own = pose.load(path, strict=True)
         if not own["poses"] and not own["clips"]:
             raise ValueError(f"{path.name}: no poses or clips")
         rigged, light = models(log)
+        carry.run(log)
+        own = carry.motion(path, log)  # on another body than the file's, carried to it
         sk = rigged.skeleton
-        every = pose.Motion(sk, [RIG / "motion", path], body=pose.Body(rigged), anchors=anchors.load(sk))
+        every = pose.Motion(sk, [pose.examples(), own], body=pose.Body(rigged), anchors=anchors.load(sk))
         motion = every.only(own["poses"], own["clips"])
         # the rigged model stands in for the full one: the patches change cells, not the surface
         release = build.Release(rigged, rigged, light, build.sample_clips(rigged, motion), {})

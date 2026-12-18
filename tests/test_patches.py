@@ -1,3 +1,4 @@
+import copy
 import pickle
 
 import numpy as np
@@ -97,7 +98,7 @@ def exact(monkeypatch):
 @pytest.fixture
 def uncut(monkeypatch):
     """The faces keep their edges: a region's faces counted as the rays reach them, before the cut."""
-    monkeypatch.setattr(patches, "_along", lambda layer, cell, *_, **__: (layer, cell))
+    monkeypatch.setattr(patches, "_along", lambda layer, cell, *_, **__: (layer, cell, None))
 
 
 def centres(layer, cell):
@@ -180,6 +181,24 @@ def test_a_model_without_the_deep_structure_or_the_bone_gets_the_same_patches_an
     fill(lattice, ((-0.08, 0.03, -0.0025), (-0.06, 0.07, 0.0)), 5)
     found = patches.apply(without(m), "lite", [entry(["deep"], [("cover", 334)])], lattice, STRUCTURES)
     assert [p["faces"] for p in found] == [0, 0]
+
+
+def test_a_body_carried_from_another_is_cut_as_that_one_is(exact):
+    his, lattice = scene("muscles")
+    hers, smaller = scene("muscles")[0], np.float32([0.8, 0.9, 1.1])
+    hers.layers["muscles"].V *= smaller  # the same faces at other places; her own lattice is never asked
+    entries, source = [entry(["deep"], [("cover", 334)])], copy.deepcopy(his)
+    found = patches.apply(hers, "full", entries, like=(source, lattice))
+    assert found == patches.apply(his, "full", entries, lattice) and found[0]["faces"] == 78
+    a, b = his.layers["muscles"], hers.layers["muscles"]
+    assert np.array_equal(a.F, b.F) and np.array_equal(a.cell, b.cell)
+    assert b.V == pytest.approx(a.V * smaller, abs=1e-6)  # her new vertices as far along her edges
+    assert np.array_equal(source.layers["muscles"].F, scene("muscles")[0].layers["muscles"].F)  # the source is not cut
+    assert list(hers.outside) == ["muscles"] and len(hers.outside["muscles"]) == len(b.F) and not his.outside
+    other = scene("muscles")[0]
+    other.layers["muscles"].F = other.layers["muscles"].F[::-1].copy()
+    with pytest.raises(ValueError, match="not the faces of the body it was carried from"):
+        patches.apply(other, "full", entries, like=(source, lattice))
 
 
 def test_the_full_model_counts_only_faces_on_the_outside_of_the_solid(exact):
@@ -437,7 +456,7 @@ def test_the_outlines_are_smooth_along_the_cut_and_stepped_along_the_edges(varia
     m = pickle.loads((BUILD / stored).read_bytes())
     edges = pickle.loads((BUILD / stored).read_bytes())
     patches.apply(m, variant, lattice=lattice)
-    cut, patches._along = patches._along, lambda layer, cell, *_, **__: (layer, cell)  # as before the cut
+    cut, patches._along = patches._along, lambda layer, cell, *_, **__: (layer, cell, None)  # as before the cut
     try:
         patches.apply(edges, variant, lattice=lattice)
     finally:

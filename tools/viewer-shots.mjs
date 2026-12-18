@@ -3,11 +3,12 @@
 // Usage: node tools/viewer-shots.mjs [--out build/renders/web]
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { build } from "./body.mjs";
 import { openViewer, root } from "./viewer-session.mjs";
 
 const outArg = process.argv.indexOf("--out");
-const outDir = resolve(root, outArg > 0 ? process.argv[outArg + 1] : "build/renders/web");
-const fixture = JSON.parse(readFileSync(join(root, "build/verify/shots.json"), "utf8"));
+const outDir = resolve(root, outArg > 0 ? process.argv[outArg + 1] : `${build}/renders/web`);
+const fixture = JSON.parse(readFileSync(join(root, build, "verify/shots.json"), "utf8"));
 const [width, height] = fixture.size;
 const groups = [
   ["full", fixture.shots],

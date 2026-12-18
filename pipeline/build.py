@@ -1,4 +1,4 @@
-"""Build the release files into dist/."""
+"""Build the release files into unreleased/dist/ (paths.DIST), apart from the last release in dist/."""
 
 import copy
 import hashlib
@@ -28,7 +28,7 @@ from . import (
     stretch,
     timing,
 )
-from .paths import DIST, NAME, RIG, ROOT
+from .paths import BODIES, CARRIED, DIST, NAME, RIG, ROOT, build_of
 
 REPOSITORY = "https://github.com/robin38n/human-muscle-rig/blob/main"  # where the release copy of NOTICE.md links
 COPYRIGHT = "© 2026 Robin Neubauer"
@@ -178,28 +178,45 @@ class Release:
 def clear(folder):
     """An empty folder: files of earlier builds under other names do not stay among the release's."""
     shutil.rmtree(folder, ignore_errors=True)
-    folder.mkdir()
+    folder.mkdir(parents=True)
 
 
 def models(log=print):
     """Both models with their patches cut in, and the clips, without writing files."""
+    from . import carry  # it needs this module
+
     rigged = timing.timed("model", model.build, log)
+    carry.run(log)  # the examples on another body than the one they are written on
     clips = timing.timed("sample clips", sample_clips, rigged, pose.Motion.of(rigged))
     # the copies at patch borders would join the every-third-vertex sample of the floor rule and the structures'
     # contacts with the bones, so placement and stretch paths stay on the rigged model
     full, light = copy.deepcopy(rigged), timing.timed("lighter model", lite.build, log)
     with timing.step("patches"):
         entries, lattice = patches.load(), patches.Lattice.load()
-        shown = (("full", full), ("lite", light))
-        found = {variant: patches.apply(m, variant, entries, lattice) for variant, m in shown}
+        source = (model.build(log, BODIES[0]), patches.Lattice.load(build_of(BODIES[0]))) if CARRIED else None
+        found = {
+            "full": patches.apply(full, "full", entries, lattice, like=source),
+            "lite": patches.apply(light, "lite", entries, lattice),
+        }
     for variant, listed in found.items():
         log(f"patches on the {variant} model: {len(listed)} cells, {sum(p['faces'] for p in listed)} faces")
     return Release(rigged, full, light, clips, found)
 
 
 def listed_patches(found):
-    """The patches of both variants for the metadata, in the order of the patch list."""
-    by_cell = {p["cell"]: p for listed in found.values() for p in listed}
+    """The patches of both variants for the metadata, in the order of the patch list, each with the variants that have
+    faces of it: the list is the male body's, and another one may lack a patch of it on one of its models."""
+    shown = {}
+    for variant, listed in found.items():
+        for p in listed:
+            if p["faces"]:
+                shown.setdefault(p["cell"], []).append(variant)
+    by_cell = {
+        p["cell"]: {**p, "variants": [v for v in p["variants"] if v in shown[p["cell"]]]}
+        for listed in found.values()
+        for p in listed
+        if p["cell"] in shown
+    }
     order = [c.cell + side for entry in patches.load() for c in entry.covering for side in (0, 1)]
     return [by_cell[cell] for cell in order if cell in by_cell]
 

@@ -10,13 +10,14 @@
 //                                                         shown by the viewer's own switch
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { build, dist, name } from "./body.mjs";
 import { measureFrame, passes, SHIFT_LIMIT } from "./skin-deviation.mjs";
 import { openViewer, root } from "./viewer-session.mjs";
 
 const meshopt = process.argv.includes("--meshopt");
 const lite = process.argv.includes("--lite");
-const meta = JSON.parse(readFileSync(join(root, "dist/human-muscle-rig.json"), "utf8"));
-const ref = JSON.parse(readFileSync(join(root, `build/verify/reference${lite ? "-lite" : ""}.json`), "utf8"));
+const meta = JSON.parse(readFileSync(join(root, dist, `${name}.json`), "utf8"));
+const ref = JSON.parse(readFileSync(join(root, build, `verify/reference${lite ? "-lite" : ""}.json`), "utf8"));
 const files = lite ? meta.variants.lite.files : meta.files;
 const file = meshopt ? files.glbMeshopt : files.glb;
 // ?glb= starts the viewer on the model the file belongs to, the lighter one for its files
@@ -70,7 +71,7 @@ const note =
   meshopt && shift > SHIFT_LIMIT
     ? `rigid shift ${mm(shift)} mm exceeds ${SHIFT_LIMIT * 1000} mm: a root further than 2 m from the origin exceeds what 12 bits hold; \`--level medium\` of glTF-Transform's meshopt (pipeline/build.py) stores the animation exactly`
     : undefined;
-const report = `build/verify/web-skin-check${lite ? "-lite" : ""}${meshopt ? "-meshopt" : ""}.json`;
+const report = `${build}/verify/web-skin-check${lite ? "-lite" : ""}${meshopt ? "-meshopt" : ""}.json`;
 const result = { file, maxDeviation, tolerance: ref.tolerance, ok, samples };
 if (meshopt) Object.assign(result, { shift, shiftLimit: SHIFT_LIMIT, left, note });
 writeFileSync(join(root, report), JSON.stringify(result, null, 2) + "\n");

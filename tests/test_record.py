@@ -11,25 +11,32 @@ import yaml
 
 from pipeline import bake, pose, record, verify
 from pipeline.checks import body, surface
-from pipeline.paths import BUILD, ROOT
+from pipeline.paths import BODIES, BUILD, ROOT
 from tests.test_verify import armed_trunk
 
-measured = pytest.mark.skipif(not record.VALUES.exists(), reason="run `uv run python -m pipeline all` first")
+measured = pytest.mark.parametrize("body_", BODIES)
 pickled = pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
 HOW = "`uv run python -m pipeline record` records the values of the last run on purpose"
 
 
-@measured
-def test_no_example_measures_worse_than_recorded_and_none_is_on_one_side_only():
-    values = json.loads(record.VALUES.read_text())["examples"]
-    recorded = json.loads(record.RECORD.read_text())["examples"]
-    lines = record.worse(values, recorded)
-    assert not lines, f"against {record.RECORD.relative_to(ROOT)} ({HOW}):\n" + "\n".join(lines)
+def measured_on(body_):
+    """(the values of the last run on a body, the path of their record)."""
+    values, kept = record.files_of(body_)
+    if not values.exists():
+        pytest.skip(f"run `uv run python -m pipeline all --body {body_}` first")
+    return json.loads(values.read_text())["examples"], kept
 
 
 @measured
-def test_every_measure_recorded_has_its_noise():
-    values = json.loads(record.VALUES.read_text())["examples"]
+def test_no_example_measures_worse_than_recorded_and_none_is_on_one_side_only(body_):
+    values, kept = measured_on(body_)
+    lines = record.worse(values, json.loads(kept.read_text())["examples"])
+    assert not lines, f"against {kept.relative_to(ROOT)} ({HOW}):\n" + "\n".join(lines)
+
+
+@measured
+def test_every_measure_recorded_has_its_noise(body_):
+    values, _ = measured_on(body_)
     found = {measure for by in values.values() for got in by.values() for measure in got}
     assert found <= set(record.NOISE), found - set(record.NOISE)
     assert {"full", "lite"} == {variant for by in values.values() for variant in by}

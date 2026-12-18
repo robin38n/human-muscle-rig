@@ -26,6 +26,8 @@ You pose the figure by setting joint parameters: an angle for each rotation of e
 | `human-muscle-rig.build.json` | The build record: the commit the files were built from, whether the tree had changes, when, the version and the hashes of the metadata and of the skeleton. See Versions. |
 | `human-muscle-rig.SHA256SUMS` | The SHA-256 of every other file. |
 
+A second folder, `dist-female/`, holds the same set of files for the female body, each name beginning with `human-muscle-rig.female.` (The female body).
+
 The release is one flat folder, and every file in it is named after the model (`<clip>` and `<setup>` are the names in the metadata; `clip` and `setup` in a name keep a clip called `lite` from meeting the lighter model). So an app can add the files to its target as a group, which copies every file to the top of the app bundle, with no name meeting a name of the app's own and each file saying whose it is. Paths in the metadata are relative to it and are plain file names: take them from `files`, `clips[].usdFile`, `clips[].dataFile` and `setups.<setup>.files`, never build them.
 
 Metres, +Y up, +Z is the figure's front, +X its left. The rest pose is the anatomical position (upright, palms forward); joint rest rotations are the identity, so joint axes are the model axes. For a natural stance show the pose `stand`: arms hanging, palms to the body.
@@ -291,7 +293,7 @@ A key that the motion should go through without stopping (the hands keep their p
 
 ### Motion files
 
-Poses and clips can be kept as data: a motion file, in JSON, checked by [`schema/motion.schema.json`](../schema/motion.schema.json). Each of its objects has fixed keys and each value one type, so that plain `Codable` types read it in Swift (below); a reader ignores keys it does not know. It has up to four sections, `poses`, `clips`, `setups` and `anchors`, each by name (lowercase letters, digits and `_`):
+Poses and clips can be kept as data: a motion file, in JSON, checked by [`schema/motion.schema.json`](../schema/motion.schema.json). Each of its objects has fixed keys and each value one type, so that plain `Codable` types read it in Swift (below); a reader ignores keys it does not know. It has up to four sections, `poses`, `clips`, `setups` and `anchors`, each by name (lowercase letters, digits and `_`), and says with `"body": "female"` that it is written on the female body (The female body); without, on the male one:
 
 ```json
 {
@@ -523,7 +525,7 @@ uv run python -m pipeline motion my-poses.json             # a motion file, or a
 uv run python -m pipeline motion my-poses.json --blender   # with renders
 ```
 
-reads the files on top of the examples as `rig/motion/` writes them, so a pose may start from an example by `base` and a clip may name one in its keys; a name in your files replaces the example's. It bakes your poses and clips on the built model and runs the checks that apply to them, on both models: range of motion, deformation, structures stay apart, limbs out of the trunk, anchors and props, the grip on a bar (the bar within 30° of the line of the hand it lies along, a held hand sliding at most 5 mm along it), the stance and the balance (Equipment), see-through, the lighter surface following the full one, and the stretch of your poses and clips (their mirror images included; no muscle path beyond the bounds of the build, no jump between frames). A clip's frames are judged as poses are, by the same limits, and see-through counts the rays from the views an app gives, from 15° below to 60° above (DESIGN §36). It prints PASS or FAIL for each and exits non-zero on a failure; a failure names its value, the limit, the pose or clip frame and the place (the structure, the anchor or the foot). `dist/` does not change; the results go to `build/motion/<name of the folder, or of the file without its extension>/` (`--out` names another folder):
+reads the files on top of the examples as `rig/motion/` writes them, so a pose may start from an example by `base` and a clip may name one in its keys; a name in your files replaces the example's. It bakes your poses and clips on the built model and runs the checks that apply to them, on both models: range of motion, deformation, structures stay apart, limbs out of the trunk, anchors and props, the grip on a bar (the bar within 30° of the line of the hand it lies along, a held hand sliding at most 5 mm along it), the stance and the balance (Equipment), see-through, the lighter surface following the full one, and the stretch of your poses and clips (their mirror images included; no muscle path beyond the bounds of the build, no jump between frames). A clip's frames are judged as poses are, by the same limits, and see-through counts the rays from the views an app gives, from 15° below to 60° above (DESIGN §36). It prints PASS or FAIL for each and exits non-zero on a failure; a failure names its value, the limit, the pose or clip frame and the place (the structure, the anchor or the foot). The release files do not change; the results go to `build/motion/<name of the folder, or of the file without its extension>/` (`--out` names another folder):
 
 | File | Content |
 |---|---|
@@ -891,6 +893,28 @@ for (const patch of meta.patches ?? []) {
 ```
 
 In RealityKit's cutout masks (Display modes) a patch cell is hidden and shown with its covering cell. A patch lists the `variants` it applies on; a cell that one model does not use is harmless there, because the palette is shared. `viewer/src/engine/palette.ts` and `tools/rkcheck/Sources/Palette.swift` implement the rule and are tested.
+
+## The female body
+
+A second figure with the same structures, for an app that shows a woman. She has a full set of files of her own, `human-muscle-rig.female.glb`, `human-muscle-rig.female.json` and so on, described by her own metadata, which says `"body": "female"` (the male figure's leaves `body` out). Every recipe of this document works on her unchanged: load her metadata and take the paths and numbers from it.
+
+| The same on both bodies, by name or number | Each body's own: take it from its metadata |
+|---|---|
+| structure ids, names and groups, palette layout and cells | joint positions and the axes of some rotations |
+| the faces of the full model, so a face picked on one is the same on the other | the lighter model's faces, the structures it has (`structures[].variants`) and its `patches` |
+| joint names and tree, `dof` names, `limits`, drivers | anchors' offsets, the balance's masses, the equipment's sizes and places |
+| the names of the example poses and clips | their rotations, root translations and holds, and every baked frame |
+
+**Motion belongs to a body.** A clip baked for one misses its bars, floor and balance on the other, as their arms, hips and equipment differ, and the two keys of the skeleton (`compatibility`, below) differ to say so. Bake your motion for each body you show and choose by the figure:
+
+```sh
+uv run python -m pipeline motion my-poses.json                 # the male body: build/motion/my-poses/
+uv run python -m pipeline motion my-poses.json --body female   # the female body: build/female/motion/my-poses/
+```
+
+The file is written once, on the male body. For the female one the pipeline carries it first: the equipment at her size (a bar or ring as thick as it was), and the angles changed by a degree or two so that hands, feet and weight lie where they did. The `motion.json` it writes is the carried file, marked `"body": "female"`; `pipeline carry my-poses.json --body female` writes that alone, to be changed by hand and baked as it is. An app that places poses itself uses the motion file of the figure it shows, and does not place a file of one body on the other. Muscle roles (`use`) are by structure and hold for both.
+
+Her chest is the pectoral as the other muscles are, without a breast, and her joints have the male figure's ranges.
 
 ## Android (not tested)
 

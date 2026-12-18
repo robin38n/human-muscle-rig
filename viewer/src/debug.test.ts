@@ -129,7 +129,7 @@ describe("texts", () => {
   });
 
   // the pipeline's metadata, if it has been built
-  const built = new URL("../../dist/human-muscle-rig.json", import.meta.url);
+  const built = new URL("../../unreleased/dist/human-muscle-rig.json", import.meta.url);
   const shipped = existsSync(built) ? JSON.parse(readFileSync(built, "utf8")) : null;
   it.skipIf(!shipped)("names every public pose and clip of the metadata in both languages", () => {
     const missing = (table: Record<string, readonly string[]>, ids: string[]) =>

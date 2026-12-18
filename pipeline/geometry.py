@@ -4,8 +4,10 @@ Soft tissue is re-meshed from the lattice, where each voxel belongs to at most o
 neighbours tile without gaps or overlaps, and missing structures can be generated as plain
 voxel regions. Bones keep their original surfaces and are only simplified.
 The left side is the mirror image and is created when the model is assembled.
+Another body than the source's is the male one's lattice and meshes, carried to its shape (shape.py).
 """
 
+import functools
 import io
 import zipfile
 
@@ -14,7 +16,7 @@ from scipy import ndimage
 
 from . import bp3d, cache, catalog, generate, meshops, parallel, voxel
 from .lattice import Body, H, grow_inward
-from .paths import BUILD
+from .paths import BODIES, BODY, BUILD, CARRIED, build_of
 
 SMOOTH = 0.8  # Gaussian sigma in voxels applied to each structure's distance field
 SURFACE_OFFSET = 0.0003  # structures are meshed slightly inflated so neighbours close up
@@ -26,8 +28,20 @@ SKIN = ("FJ2810", "skin")
 MARGIN = 0.03  # extra lattice above and below the catalogued structures
 
 
-def part_mesh(part):
+def source_mesh(part):
+    """A part as BodyParts3D has it: the male body's."""
     return bp3d.load(part.element, part.name)
+
+
+def part_mesh(part):
+    """A part of the body at work: the source's, or a bone of it as carried to this body."""
+    V, F = source_mesh(part)
+    return (_carried_bones()[part.element], F) if CARRIED else (V, F)
+
+
+@functools.cache
+def _carried_bones():
+    return dict(np.load(BUILD / "bones.npz"))
 
 
 def _body_grid(structures):
@@ -68,6 +82,24 @@ def _local(grid, V):
     return voxel.Grid(tuple(int(v) for v in lo), tuple(int(v) for v in np.maximum(hi - lo, 0)), H)
 
 
+def claim_bones(body, structures):
+    """Bones own their voxels outright; each rigid part is remembered for skinning."""
+    body.part = np.zeros(body.grid.shape, np.uint16)
+    for s in (s for s in structures if s.layer == "bones"):
+        number = body.number(s.id)
+        for part in s.parts:
+            body.parts.append((s.id, part.key or s.id))
+            V, F = part_mesh(part)
+            g = _local(body.grid, V)
+            if min(g.shape) == 0:
+                continue
+            occ = voxel.voxelize(V, F, g)
+            sl = g.slices_in(body.grid)
+            body.label[sl][occ] = number
+            body.dist[sl][occ] = -np.inf
+            body.part[sl][occ] = len(body.parts)
+
+
 def build_body(structures, log=print):
     grid = _body_grid(structures)
     log(f"lattice {grid.shape} at {H * 1000:.2f} mm, {np.prod(grid.shape) / 1e6:.1f} M voxels")
@@ -75,21 +107,7 @@ def build_body(structures, log=print):
     depth = (ndimage.distance_transform_edt(inside) * H).astype(np.float32)
     body = Body(grid, np.zeros(grid.shape, np.uint16), np.full(grid.shape, np.inf, np.float32), inside, depth)
 
-    # bones own their voxels outright; each rigid part is remembered for skinning
-    body.part = np.zeros(grid.shape, np.uint16)
-    for s in (s for s in structures if s.layer == "bones"):
-        number = body.number(s.id)
-        for part in s.parts:
-            body.parts.append((s.id, part.key or s.id))
-            V, F = part_mesh(part)
-            g = _local(grid, V)
-            if min(g.shape) == 0:
-                continue
-            occ = voxel.voxelize(V, F, g)
-            sl = g.slices_in(grid)
-            body.label[sl][occ] = number
-            body.dist[sl][occ] = -np.inf
-            body.part[sl][occ] = len(body.parts)
+    claim_bones(body, structures)
 
     # soft tissue from BodyParts3D competes: a voxel goes to the structure it lies deepest in. What each
     # structure could claim is worked out in parallel; the competition runs here, in catalog order.
@@ -246,12 +264,21 @@ def bone_mesh(s, part):
 
 
 def run(log=print):
-    """All meshes built into build/, anew when something building them used has changed (cache.kept)."""
-    cache.kept(BUILD / "geometry.key", "geometry._build", [BUILD / "meshes.npz", BUILD / "body.npz"], log)
+    """All meshes built into build/, anew when something building them used has changed (cache.kept); those of another
+    body than the source's after the male ones, which they are carried from."""
+    for body in dict.fromkeys((BODIES[0], BODY)):
+        folder, names = build_of(body), ["meshes.npz", "body.npz"]
+        names += [] if body == BODIES[0] else ["bones.npz", "shape.npz"]
+        cache.kept(folder / "geometry.key", "geometry._build", [folder / name for name in names], log, body)
 
 
 def _build(log=print):
     structures = catalog.load()
+    if CARRIED:
+        from . import shape  # it needs this module
+
+        save(*shape.carry_over(structures, log))
+        return
     body = build_body(structures, log)
     soft = [s for s in structures if s.layer != "bones" and s.id in body.index]
     boxes = ndimage.find_objects(body.label, max_label=len(body.index))
@@ -311,17 +338,17 @@ def save(body, meshes):
     savez(BUILD / "body.npz", whole | solids, compressed=True)
 
 
-def load_body():
+def load_body(folder=BUILD):
     """The saved lattice: (grid, label, inside, bone part ids, [(structure, part key)], [structure ids])."""
-    data = np.load(BUILD / "body.npz")
+    data = np.load(folder / "body.npz")
     grid = voxel.Grid(tuple(int(v) for v in data["lo"]), data["label"].shape, float(data["h"]))
     parts = [tuple(p.split("|")) for p in data["parts"]]
     return grid, data["label"], data["inside"], data["part"], parts, list(data["ids"])
 
 
-def load_solids():
+def load_solids(folder=BUILD):
     """Structures meshed whole on the saved lattice (the head): {structure id: (grid of its block, mask)}."""
-    data = np.load(BUILD / "body.npz")
+    data = np.load(folder / "body.npz")
     h = float(data["h"])
     return {
         name.split("|")[1]: (
@@ -333,8 +360,8 @@ def load_solids():
     }
 
 
-def load_meshes():
-    data = np.load(BUILD / "meshes.npz")
+def load_meshes(folder=BUILD):
+    data = np.load(folder / "meshes.npz")
     out = {}
     for name in data.files:
         sid, key, kind = name.split("|")

@@ -190,6 +190,7 @@ const place: Check = (v, at) => {
 };
 const motionFile = object({
   $schema: (v, at) => typeof v === "string" || fail(at, "must be text"),
+  body: (v, at) => v === "female" || fail(at, "must be female; a file of the male body names none"),
   poses: byName(pose),
   clips: byName(clip),
   setups: byName(setup),

@@ -74,6 +74,28 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", { tim
     expect([v.opened, v.pose]).toEqual([null, "plank"]);
   });
 
+  it("opens a file on the body it is written on, and marks what it saves there", () => {
+    const hers = JSON.stringify({ body: "female", ...FILE });
+    const { v } = posed();
+    expect(() => v.openFile(hers, "hers.json")).toThrow("written on the female body, shown is the male one");
+    v.setTab("joints");
+    expect("body" in JSON.parse(v.saveFile().text)).toBe(false);
+    // the male metadata serves: what counts is the body the viewer is told it shows
+    const body = { id: "female" as const, metadata: "human-muscle-rig.female.json" };
+    const library = [
+      { name: "his.json", text },
+      { name: "hers.json", text: hers },
+    ];
+    const shown = { body, motion: examples!, surface: (name: string) => surfaces![name], library };
+    const { v: her } = viewer(m, "full", new Map(), shown);
+    expect(her.library.map((s) => s.problem)).toEqual(["written on the male body, shown is the female one", ""]);
+    expect(() => her.openFile(text, "his.json")).toThrow("written on the male body");
+    her.openFile(hers, "hers.json");
+    her.selectPose("file/low");
+    her.setTab("joints");
+    expect(JSON.parse(her.saveFile().text)).toMatchObject({ body: "female", clips: FILE.clips });
+  });
+
   it("saves the own pose into the file, in the place of the file's pose it was taken from, else as a new one", () => {
     const { v } = posed();
     v.openFile(text, "mine.json");

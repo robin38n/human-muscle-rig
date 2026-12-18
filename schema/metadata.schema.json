@@ -6,6 +6,7 @@
   "required": ["name", "version", "license", "copyright", "attribution", "units", "axes", "files", "palette", "layers", "structures", "groups", "joints", "chains", "drivers", "clips", "poses", "setups", "anchors", "stretch", "compatibility"],
   "properties": {
     "name": {"type": "string"},
+    "body": {"description": "The body the files hold, where it is not the male one, whose metadata leaves it out. Every body has files of its own under the same scheme, with the same structures, cells, joints, anchors, poses and clips by name; its positions, offsets, axes, masses and baked motion are its own (docs/INTEGRATION.md, \"The female body\").", "enum": ["female"]},
     "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$"},
     "license": {"const": "CC-BY-4.0"},
     "copyright": {"type": "string"},

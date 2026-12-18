@@ -87,7 +87,11 @@ extension Checker {
         var failures: [String] = []
         for (id, reference) in rings {
             guard let parts = drawn[id] else { failures.append("\(label): no ring \(id)"); continue }
-            let turned = { (q: simd_quatf, r: [Float]) in 2 * acos(min(1, abs(simd_dot(q.vector, SIMD4<Float>(r))))) / 2 }
+            // half the turn between them by their distance: next to 1 a Float's acos knows no angle under 5e-4
+            let turned = { (q: simd_quatf, r: [Float]) in
+                let apart = min(simd_length(q.vector - SIMD4<Float>(r)), simd_length(q.vector + SIMD4<Float>(r)))
+                return 2 * asin(min(1, apart / 2))
+            }
             let off = [simd_length(parts.ring.translation - SIMD3<Float>(reference.ring.translation ?? [0, 0, 0])),
                        turned(parts.ring.rotation, reference.ring.rotation), turned(parts.strap.rotation, reference.strap.rotation),
                        abs(parts.strap.scale.y - Float(reference.strap.stretch ?? 1))]

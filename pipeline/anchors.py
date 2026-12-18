@@ -12,12 +12,13 @@ import numpy as np
 import yaml
 
 from . import limits, pose, props
-from .paths import RIG
+from .paths import BODIES, RIG
 from .rig import MIRROR_POINT
 
 PIN = "pin"  # in place of a target: the anchor stays where it was when its hold began
 BODY = "body"  # the kind of a hold on another place of the same body: it holds nothing of the root (DESIGN §28)
 ENTRIES = ("joint", "at", "facing", "region", "within")  # of an anchor, in rig/anchors.yaml and in a motion file
+BAR = 0.014  # metres: the radius of the bar that the grips of rig/anchors.yaml are fitted to
 
 
 @dataclass(frozen=True)
@@ -83,9 +84,9 @@ def _region(skeleton, names, side):
 
 
 def load(skeleton, path=RIG / "anchors.yaml"):
-    """{name: Anchor} of rig/anchors.yaml, and `body` for the whole surface."""
+    """{name: Anchor} of rig/anchors.yaml on the skeleton's body (`carried`), and `body` for the whole surface."""
     out = {"body": Anchor("body", region=tuple(range(len(skeleton.names))))}
-    out.update(parse(skeleton, yaml.safe_load(open(path, encoding="utf-8"))["anchors"]))
+    out.update(parse(skeleton, carried(skeleton, yaml.safe_load(open(path, encoding="utf-8"))["anchors"])))
     for name in list(out):
         if hand := ring_hand(skeleton, out, name):
             out[name] = replace(out[name], along=tuple(_round(hand[0])), back=tuple(_round(hand[1])))
@@ -129,6 +130,38 @@ def parse(skeleton, specs, where="anchor"):
             within = float(spec.get("within", 0.0))
             turned = None if facing is None else tuple(_round(facing / np.linalg.norm(facing) * flip))
             out[name + side] = Anchor(name + side, joint, tuple(float(v) for v in offset), region, within, turned)
+    return out
+
+
+def carried(skeleton, specs):
+    """Anchors written on the male body, as rig/anchors.yaml writes them, with their places where the shape of the
+    skeleton's body has them (shape.place). A grip is the middle of a bar that lies against the palm: there the palm is
+    carried, and the bar is as thick for every hand."""
+    if skeleton.body == BODIES[0]:
+        return specs
+    from . import shape
+
+    out = {}
+    for name, spec in specs.items():
+        joint = spec.get("joint")
+        joint = joint if joint in skeleton.names else f"{joint}_r"
+        if joint not in skeleton.names:  # a region alone, or a joint that `parse` names as missing
+            out[name] = spec
+            continue
+        at, facing = np.array(spec.get("at", (0.0, 0.0, 0.0)), float), spec.get("facing")
+        facing = None if facing is None else np.array(facing, float) / np.linalg.norm(facing)
+        if name in props.RING_GRIPS:
+            palm = -np.array(specs["hand_back"]["facing"], float)
+            at, out_of = shape.place(skeleton, joint, at, palm / np.linalg.norm(palm), BAR)
+            facing = None if facing is None else out_of
+        else:
+            at, facing = shape.place(skeleton, joint, at, facing)
+        out[name] = {
+            **spec,
+            "at": at.tolist(),
+            **({} if facing is None else {"facing": facing.tolist()}),
+            **({"within": round(spec["within"] * shape.load(skeleton.body)["stature"], 4)} if "within" in spec else {}),
+        }
     return out
 
 

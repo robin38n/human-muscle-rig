@@ -26,7 +26,7 @@ export interface Origin {
 // What the motion files read of the Viewer, and what they call on the figure's side.
 type Uses = Pick<
   Viewer,
-  "rig" | "meta" | "placer" | "opened" | "making" | "made" | "madeKey" | "angles" | "holds" | "reach" | "setup"
+  "body" | "rig" | "meta" | "placer" | "opened" | "making" | "made" | "madeKey" | "angles" | "holds" | "reach" | "setup"
 >;
 type Calls = Pick<Side, "examples" | "origin" | "setOrigin" | "open" | "addSetup">;
 
@@ -112,7 +112,7 @@ export class MotionFiles {
    */
   openFile(text: string, name: string) {
     this.#side.open(
-      open(this.#viewer.rig, this.#viewer.placer, this.#viewer.meta, this.#side.examples, parsed(text), name),
+      open(this.#viewer.rig, this.#viewer.placer, this.#viewer.meta, this.#side.examples, this.#parsed(text), name),
     );
   }
 
@@ -145,6 +145,7 @@ export class MotionFiles {
       );
       this.#side.setOrigin(name);
     }
+    if (this.#viewer.body !== "male") saved = { body: this.#viewer.body, ...saved };
     const fresh = this.#viewer.making ? `${this.#viewer.making.name}.motion.json` : "my-poses.json";
     const out = { name: this.#viewer.opened?.name ?? fresh, text: formatFile(this.#withShelfSetups(saved)) };
     this.openFile(out.text, out.name);
@@ -205,7 +206,14 @@ export class MotionFiles {
   #shelve(name: string, text: string): Shelf {
     let opened: Opened;
     try {
-      opened = open(this.#viewer.rig, this.#viewer.placer, this.#viewer.meta, this.#side.examples, parsed(text), name);
+      opened = open(
+        this.#viewer.rig,
+        this.#viewer.placer,
+        this.#viewer.meta,
+        this.#side.examples,
+        this.#parsed(text),
+        name,
+      );
     } catch (problem) {
       return { name, opened: null, problem: (problem as Error).message };
     }
@@ -219,6 +227,21 @@ export class MotionFiles {
       if (this.#side.addSetup(setup, props)) s.setups[setup] = props;
     }
     return { name, opened, problem: "" };
+  }
+
+  // The text of a motion file as data, refused where it is not written on the body shown: its lengths and angles are the
+  // other one's, and its hands and feet would miss what holds them.
+  #parsed(text: string): unknown {
+    let data: MotionFile | null;
+    try {
+      data = JSON.parse(text);
+    } catch (problem) {
+      throw new Error(`not JSON: ${(problem as Error).message}`);
+    }
+    const { body } = this.#viewer;
+    const on = data?.body ?? "male";
+    if (on !== body) throw new Error(`written on the ${on} body, shown is the ${body} one`);
+    return data;
   }
 
   /** The library's setups as a motion file writes them. */
@@ -249,14 +272,6 @@ export class MotionFiles {
 }
 
 // A motion file's text as JSON, or what keeps it from being read.
-function parsed(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch (problem) {
-    throw new Error(`not JSON: ${(problem as Error).message}`);
-  }
-}
-
 // A record under keys with `prefix` before each name, reading only what is asked for.
 function prefixed<T>(prefix: string, record: Record<string, T>): Record<string, T> {
   const name = (key: string | symbol) =>

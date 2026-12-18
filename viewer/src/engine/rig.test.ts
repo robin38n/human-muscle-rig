@@ -6,7 +6,7 @@ import { Rig, fromRotations } from "./rig";
 import { drag, gripOf, handlePoint, handles, setGrip } from "./solver";
 
 // The built model's metadata (run the pipeline first); the tests skip without it.
-const path = new URL("../../../dist/human-muscle-rig.json", import.meta.url);
+const path = new URL("../../../unreleased/dist/human-muscle-rig.json", import.meta.url);
 const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
 
 const deg = (rad: number) => (rad * 180) / Math.PI;

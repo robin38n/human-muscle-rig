@@ -63,8 +63,11 @@ export const resolveTheme = (choice: ThemeChoice): Theme =>
   choice === "system" ? (systemDark().matches ? "dark" : "light") : choice;
 
 /** Calls back when the system changes between light and dark. */
-export function watchSystemTheme(changed: () => void) {
-  systemDark().addEventListener("change", changed);
+/** Calls `changed` when the system's theme changes; returns what stops it. */
+export function watchSystemTheme(changed: () => void): () => void {
+  const query = systemDark();
+  query.addEventListener("change", changed);
+  return () => query.removeEventListener("change", changed);
 }
 
 /**

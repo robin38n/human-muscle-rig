@@ -13,6 +13,7 @@ type Uses = Pick<
   | "canvas"
   | "variant"
   | "compare"
+  | "compareBodies"
   | "hasLite"
   | "modes"
   | "mode"
@@ -43,6 +44,7 @@ type Uses = Pick<
   | "openFile"
   | "setVariant"
   | "setCompare"
+  | "setCompareBodies"
   | "setLayers"
   | "setMode"
   | "setHighlight"
@@ -88,6 +90,7 @@ export class DebugStates {
       model: { name: this.#viewer.meta.name, version: this.#viewer.meta.version, file: this.#viewer.file },
       variant: this.#viewer.variant,
       compare: this.#viewer.compare,
+      ...(this.#viewer.compareBodies && { compareBodies: true }),
       viewport: [this.#viewer.canvas.clientWidth, this.#viewer.canvas.clientHeight],
       camera: this.#side.view.camera(),
       view: this.#side.view.shotView(),
@@ -130,6 +133,7 @@ export class DebugStates {
    */
   setState(s: Partial<DebugState>): Promise<void> {
     this.#side.clearHistory(); // a view rebuilt starts a history of its own
+    if (s.compare || s.compareBodies === false) void this.#viewer.setCompareBodies(false); // one comparison at a time
     const file = s.file;
     if (
       file &&
@@ -157,7 +161,9 @@ export class DebugStates {
     if (s.stretched !== undefined) this.#viewer.stretchShown = s.stretched;
     if (s.use !== undefined) this.#viewer.useShown = s.use;
     const clip = s.clip ? this.#side.keyOf("clip", s.clip.name) : null; // once the file and the clip being made are there
-    return this.#side.whenPlaced(clip, () => this.#setRest(s, clip));
+    const shown = this.#side.whenPlaced(clip, () => this.#setRest(s, clip));
+    // the other body beside this one once this one shows the view, which it takes then
+    return s.compareBodies ? shown.then(() => this.#viewer.setCompareBodies(true)) : shown;
   }
 
   // The part of a state from the pose or clip shown on, once a clip's frames are placed.

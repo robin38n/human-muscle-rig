@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright";
+import * as bodies from "./body.mjs";
 import { startServer } from "./serve.mjs";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -19,8 +20,9 @@ export function ensureBuilt() {
 // WebGL in headless Chromium needs the software (SwiftShader) rasteriser on machines without a usable GPU.
 const CHROMIUM_ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
 
-// Returns { page, errors, close }. `errors` collects page errors and console errors.
-export async function openViewer({ viewport = { width: 1280, height: 800 }, query = "" } = {}) {
+// Opens the viewer on a body, by default the one the tools work on. Returns { page, errors, close }. `errors` collects
+// page errors and console errors.
+export async function openViewer({ viewport = { width: 1280, height: 800 }, query = "", body = bodies.body } = {}) {
   if (!process.env.VIEWER_BUILT) ensureBuilt();
   const { server, port } = await startServer(0, join(root, "viewer", "dist"));
   const browser = await chromium.launch({ args: CHROMIUM_ARGS });
@@ -28,7 +30,9 @@ export async function openViewer({ viewport = { width: 1280, height: 800 }, quer
   const errors = [];
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   page.on("console", (m) => m.type() === "error" && errors.push(`console: ${m.text()}`));
-  await page.goto(`http://localhost:${port}/${query}`);
+  const asked = new URLSearchParams(query);
+  asked.set("body", body);
+  await page.goto(`http://localhost:${port}/?${asked}`);
   await page.evaluate(() => window.hmr.ready);
   return {
     page,

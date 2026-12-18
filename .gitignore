@@ -6,6 +6,8 @@ node_modules/
 .cache/
 build/
 dist/
+dist-*/
+unreleased/
 *.egg-info/
 .ruff_cache/
 .pytest_cache/

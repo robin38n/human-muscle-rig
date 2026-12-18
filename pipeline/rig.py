@@ -8,7 +8,7 @@ import yaml
 from scipy.spatial import cKDTree
 
 from . import catalog, geometry
-from .paths import RIG
+from .paths import BODIES, BODY, RIG
 
 MIRROR_AXIS = np.array([1.0, -1.0, -1.0])  # a rotation axis seen in the mirror (x -> -x) is a pseudo-vector
 MIRROR_POINT = np.array([-1.0, 1.0, 1.0])
@@ -27,6 +27,7 @@ class Skeleton:
     # joint index -> (joint it follows, rest position of the point on that joint it keeps pointing at)
     follows: dict = field(default_factory=dict)
     twists: dict = field(default_factory=dict)  # joint index -> (from, to) along its bone, see joints.yaml
+    body: str = BODIES[0]  # whose it is (paths.BODIES)
 
     def index(self, name):
         return self.names.index(name)
@@ -72,8 +73,8 @@ def _parts(structures, ref):
     return parts
 
 
-def _points(structures, refs):
-    return np.concatenate([geometry.part_mesh(p)[0] for ref in refs for p in _parts(structures, ref)])
+def _points(structures, refs, mesh=geometry.part_mesh):
+    return np.concatenate([mesh(p)[0] for ref in refs for p in _parts(structures, ref)])
 
 
 def _facing(A, B, reach, enough):
@@ -128,14 +129,14 @@ def _glide(A, B, lying=0.02):
     return centre - depth * normal
 
 
-def _position(spec, structures):
+def _position(spec, structures, mesh=geometry.part_mesh):
     if spec == "origin":
         return np.zeros(3)
     ((kind, refs),) = spec.items()
     if kind == "centre":
-        pts = _points(structures, refs)
+        pts = _points(structures, refs, mesh)
         return (pts.min(0) + pts.max(0)) / 2
-    first, second = _points(structures, refs[:1]), _points(structures, refs[1:])
+    first, second = _points(structures, refs[:1], mesh), _points(structures, refs[1:], mesh)
     return {"between": _between, "ball": _ball, "glide": _glide}[kind](first, second)
 
 
@@ -144,20 +145,20 @@ def _unit(v):
     return v / np.linalg.norm(v)
 
 
-def _axis(spec, position, child, bound, structures):
+def _axis(spec, position, child, bound, structures, mesh=geometry.part_mesh):
     """Rotation axis of one named rotation, signed so that a positive angle moves `bound` towards the hint."""
     axis = spec["axis"]
     if axis == "bone":
         axis = _unit(child - position)
     elif isinstance(axis, dict) and "across" in axis:
-        pts = _points(structures, axis["across"])
+        pts = _points(structures, axis["across"], mesh)
         near = pts[np.linalg.norm(pts - position, axis=1) < axis.get("reach", 0.045)]
         axis = np.linalg.svd(near - near.mean(0), full_matrices=False)[2][0]
     elif isinstance(axis, dict):
         ((kind, refs),) = axis.items()
         if kind not in ("normal", "level"):
             raise ValueError(f"unknown axis {kind!r}")
-        pts = _points(structures, refs)
+        pts = _points(structures, refs, mesh)
         normal = _flat(pts)
         if normal @ (pts.mean(0) - position) < 0:  # from the joint out to the bone
             normal = -normal
@@ -183,7 +184,26 @@ def _rigid_rule(rules, sid, key):
     return best
 
 
-def build(config_path=RIG / "joints.yaml"):
+def _turned(base, turns):
+    """Axes written as vectors stand as the male body holds its limbs; where this one's parent segment stands another
+    way at rest (shape.turns), they turn with it."""
+    held = {}
+    for name, entry in base.items():  # parents come before their children
+        parent = held.get(entry["spec"]["parent"])
+        held[name] = turns.get(name, parent)
+        for rotation, spec in entry["dof"].items():
+            if parent is not None and isinstance(spec["axis"], list):
+                entry["axes"][rotation] = parent @ entry["axes"][rotation]
+
+
+def build(config_path=RIG / "joints.yaml", mesh=None):
+    """The skeleton on the bones of the body at work, or on those that `mesh(part)` gives (geometry.source_mesh)."""
+    turns, body = {}, BODY if mesh is None else BODIES[0]
+    if body != BODIES[0]:
+        from . import shape  # it needs this module
+
+        turns = shape.turns(body)
+    mesh = mesh or geometry.part_mesh
     config = yaml.safe_load(open(config_path, encoding="utf-8"))
     structures = {s.id: s for s in catalog.load()}
     rules = config["binding"]["rigid"]
@@ -191,7 +211,7 @@ def build(config_path=RIG / "joints.yaml"):
     # right side and midline first: positions, then axes (which need child and bound-bone positions)
     base = {}
     for joint in config["joints"]:
-        position = _position(joint["at"], structures)
+        position = _position(joint["at"], structures, mesh)
         paired = joint.get("side") == "paired"
         if not paired:
             position[0] = 0.0
@@ -201,7 +221,7 @@ def build(config_path=RIG / "joints.yaml"):
         for part in s.parts if s.layer == "bones" else ():
             joint = _rigid_rule(rules, s.id, part.key or s.id)
             if joint:
-                bound.setdefault(joint, []).append(geometry.part_mesh(part)[0])
+                bound.setdefault(joint, []).append(mesh(part)[0])
     children = {}
     for joint in config["joints"]:
         children.setdefault(joint["parent"], []).append(joint["name"])
@@ -210,7 +230,10 @@ def build(config_path=RIG / "joints.yaml"):
         dof = config["dof_sets"][dof] if isinstance(dof, str) else dof
         child = base[children[name][0]]["position"] if name in children else None
         centre = np.concatenate(bound[name]).mean(0) if name in bound else None
-        entry["axes"] = {k: _axis(v, entry["position"], child, centre, structures) for k, v in dof.items()}
+        entry["dof"] = dof
+        entry["axes"] = {k: _axis(v, entry["position"], child, centre, structures, mesh) for k, v in dof.items()}
+    if turns:
+        _turned(base, turns)
 
     names, parents, positions, axes, eases, twists = [], [], [], {}, {}, {}
     for name, entry in base.items():
@@ -235,11 +258,12 @@ def build(config_path=RIG / "joints.yaml"):
     mirror = np.array([names.index(n[:-2] + twin[n[-2:]]) if n[-2:] in twin else i for i, n in enumerate(names)])
     follows = {}
     for rule in config.get("drivers", {}).get("follow", []):
-        point = _position(rule["at"], structures)
+        point = _position(rule["at"], structures, mesh)
         rule["point"] = [round(float(v), 6) for v in point]  # exported with the drivers
         for side, flip in (("_r", 1.0), ("_l", MIRROR_POINT)):
             follows[names.index(rule["joint"] + side)] = (names.index(rule["of"] + side), point * flip)
-    return Skeleton(names, parents, np.array(positions), axes, config["chains"], mirror, config, eases, follows, twists)
+    chains, positions = config["chains"], np.array(positions)
+    return Skeleton(names, parents, positions, axes, chains, mirror, config, eases, follows, twists, body)
 
 
 def _chain_weights(skeleton, heights):

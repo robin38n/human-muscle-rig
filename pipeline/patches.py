@@ -18,7 +18,7 @@ from scipy.sparse import csgraph
 from scipy.spatial import cKDTree
 
 from . import catalog, geometry, meshops, model, voxel
-from .paths import CATALOG
+from .paths import BUILD, CATALOG
 
 VARIANTS = ("full", "lite")
 START = 0.002  # first sample below the face
@@ -124,8 +124,8 @@ class Lattice:
     cache: dict = field(default_factory=dict)
 
     @classmethod
-    def load(cls):
-        grid, label, inside, _, _, ids = geometry.load_body()
+    def load(cls, folder=BUILD):
+        grid, label, inside, _, _, ids = geometry.load_body(folder)
         return cls(grid, label, inside, [str(i) for i in ids])
 
     def at(self, points, volume=None):
@@ -263,6 +263,14 @@ def _near(lattice, exterior, points, distance=OUTSIDE):
     return near
 
 
+def _outside(model_, name, lattice, C, faces):
+    """Which of the `faces` of a layer, centred at C, lie on the body's outside: as the body it was carried from has
+    them (`Model.outside`), else within OUTSIDE of the free space around it."""
+    if model_.outside:
+        return model_.outside[name][faces]
+    return _near(lattice, lattice.exterior(), C[faces])
+
+
 def _structures(model_, structures=None):
     """Structures by id: the model's and the catalog's (default) or `structures`. On the lighter model the deep
     structures and the bones beneath its surface have no instance, but sides and the bones that stop a ray do."""
@@ -287,7 +295,6 @@ def _classify(model_, variant, entries, lattice, structures=None):
         if not entry.joins:  # a shared cell takes the regions of the entries it joins
             deep[k, [number[sid] for sid in entry.deep if sid in number]] = True
     depth = np.array([e.depth_mm / 1000 for e in entries])
-    exterior = lattice.exterior() if variant == "full" else None
     out, unlisted = {}, {}
     sid_of = np.full(catalog.PALETTE_CELLS, "", dtype="<U64")
     side_of = np.full(catalog.PALETTE_CELLS, "m", dtype="<U1")
@@ -302,8 +309,8 @@ def _classify(model_, variant, entries, lattice, structures=None):
         C = V[F].mean(1)
         area = 0.5 * np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1)
         side = np.where(side_of[cell] == "m", np.where(C[:, 0] > 0, "l", "r"), side_of[cell])
-        if exterior is not None:
-            soft[soft] = _near(lattice, exterior, C[soft])
+        if variant == "full":
+            soft[soft] = _outside(model_, name, lattice, C, soft)
         cand = np.flatnonzero(soft)
         reach = np.zeros((len(entries), len(F)), bool)
         shows = np.full(len(F), -1)
@@ -462,18 +469,19 @@ def _ids(sids, side, by_id):
     return [f"{s}_{side}" if by_id[s].paired else s for s in sids]
 
 
-def apply(model_, variant, entries=None, lattice=None, structures=None):
+def apply(model_, variant, entries=None, lattice=None, structures=None, like=None):
     """Cut the patch cells into `model_` in place. Returns every listed pair of this variant with its face count:
     [{cell, covering, deep, variants, faces}], ids with their side, in the order of the patch list.
 
     On the "full" variant only faces within OUTSIDE of the free space around the body count (its separate
     structures lie inside one another); on the lighter one, a closed surface, every face counts. The faces are cut
     along the borders between the cells (`_along`). `structures` (default: the catalog) name the structures the model
-    has no instance of.
+    has no instance of. `like`: the model and the lattice of the body this one was carried from, whose faces it has:
+    what lies under a face there lies under it here, so it is cut as that one is, and both show the same patches.
     """
     entries = load() if entries is None else entries
-    lattice = Lattice.load() if lattice is None else lattice
-    entries, classes, _ = _classify(model_, variant, entries, lattice, structures)
+    shown, lattice = like or (model_, Lattice.load() if lattice is None else lattice)
+    entries, classes, _ = _classify(shown, variant, entries, lattice, structures)
     by_id = _structures(model_, structures)
     patches, cells = [], {}
     for k, entry in enumerate(entries):
@@ -487,14 +495,20 @@ def apply(model_, variant, entries=None, lattice=None, structures=None):
                 cells[(k, c.structure, side)] = cell
     coverings = sorted({c.structure for e in entries for c in e.covering if variant in c.variants})
     for name, (shows, side, sid, outside) in classes.items():
-        layer = model_.layers[name]
+        layer, alike = shown.layers[name], model_.layers[name] if like else None
+        if like and not np.array_equal(layer.F, alike.F):
+            raise ValueError(f"layer {name}: not the faces of the body it was carried from")
         fcell = layer.cell[layer.F[:, 0]].astype(int)
         for f in np.flatnonzero(shows >= 0):
             fcell[f] = cells[(shows[f], sid[f], side[f])]
         groups = [(np.flatnonzero(outside & (sid == s) & (side == "r")),
                    np.flatnonzero(outside & (sid == s) & (side == "l"))) for s in coverings]  # fmt: skip
-        layer, fcell = _along(layer, fcell, [g for g in groups if len(g[0])], lattice, seams=variant == "lite")
-        model_.layers[name] = cut(layer, fcell)
+        groups = [g for g in groups if len(g[0])]
+        layer, fcell, alike = _along(layer, fcell, groups, lattice, seams=variant == "lite", alike=alike)
+        if like:
+            outside = _near(lattice, lattice.exterior(), layer.V[layer.F].astype(np.float64).mean(1))
+            model_.outside = {**model_.outside, name: outside}
+        model_.layers[name] = cut(alike if like else layer, fcell)
         count = np.bincount(fcell, minlength=catalog.PALETTE_CELLS)
         for patch in patches:
             patch["faces"] += int(count[patch["cell"]])
@@ -549,7 +563,7 @@ class Regions:
         for cell, name in owner.items():
             structure_of[cell] = number[name]
         cells, structures, centres, areas, pairs, offset = [], [], [], [], [], 0
-        for layer in model_.layers.values():
+        for name, layer in model_.layers.items():
             F, V = layer.F.astype(np.int64), layer.V.astype(np.float64)
             cell = layer.cell[F[:, 0]].astype(int)
             structure = structure_of[cell]
@@ -559,7 +573,7 @@ class Regions:
             C = V[F].mean(1)
             if variant == "full" and several.any():
                 lattice = Lattice.load() if lattice is None else lattice
-                several[several] = _near(lattice, lattice.exterior(), C[several])
+                several[several] = _outside(model_, name, lattice, C, several)
             structure = np.where(several, structure, -1)
             U, welded = _weld(V, F)
             a, b = _neighbours(welded)
@@ -632,7 +646,36 @@ def _alike(lab):
     return tuple(first.setdefault(k, len(first)) for k in klass)
 
 
-def _along(layer, face_cell, groups, lattice, seams=False):
+def _sewn(layer, order):
+    """The arrays of `layer` with a new vertex for each (i, j, t) of `order`: t of the way along the edge from vertex
+    i to j, every per-vertex array interpolated, the weights of both corners' joints the four largest."""
+    n = len(layer.V)
+    arrays = {f.name: getattr(layer, f.name) for f in fields(layer)}
+    per_vertex = [k for k, v in arrays.items() if k != "F" and isinstance(v, np.ndarray) and len(v) == n]
+    first, second, T = (np.array(c) for c in zip(*order))
+    first, second = first.astype(np.int64), second.astype(np.int64)
+    out = {}
+    for k in per_vertex:
+        src = arrays[k]
+        if k in ("joints", "weights") or not np.issubdtype(src.dtype, np.floating):
+            out[k] = src[first].copy()  # cell and the like: the first corner's; joints and weights below
+            continue
+        t = T.reshape((-1,) + (1,) * (src.ndim - 1))
+        out[k] = ((1 - t) * src[first] + t * src[second]).astype(src.dtype)
+    if "N" in out:
+        out["N"] = (out["N"] / np.maximum(np.linalg.norm(out["N"], axis=1, keepdims=True), 1e-12)).astype(layer.N.dtype)
+    for row, (i, j, t) in enumerate(order):
+        w = {}
+        for jt, x in [*zip(arrays["joints"][i].tolist(), ((1 - t) * arrays["weights"][i]).tolist()),
+                      *zip(arrays["joints"][j].tolist(), (t * arrays["weights"][j]).tolist())]:  # fmt: skip
+            w[jt] = w.get(jt, 0.0) + x
+        top = sorted(w, key=lambda jt: -w[jt])[:4]  # equal weights in the order the joints come: mirrored alike
+        out["joints"][row] = top + [top[-1]] * (4 - len(top))
+        out["weights"][row] = [w[jt] / sum(w[x] for x in top) for jt in top] + [0.0] * (4 - len(top))
+    return {**arrays, **{k: np.concatenate([arrays[k], out[k]]) for k in per_vertex}}
+
+
+def _along(layer, face_cell, groups, lattice, seams=False, alike=None):
     """`layer` and its face cells with the faces of each group cut along the borders between their cells, so that an
     outline is a smooth line across the faces rather than a path along their edges (DESIGN §19).
 
@@ -640,11 +683,12 @@ def _along(layer, face_cell, groups, lattice, seams=False):
     right. Each corner of a right face takes the cell that covers most round it (the faces' shares averaged with a
     Gaussian of SMOOTH along the surface, then over the faces at the corner); a face whose corners lie in two cells is
     cut in three where those two cover alike (interpolated along its edges), a face with its corners in one cell takes
-    it, where three meet the one that covers most at its centre. A face across a cut edge is cut into a fan there. New
-    vertices interpolate every per-vertex array along their edge, the weights of both corners' joints the four largest;
-    the left side gets the mirror image of every cut, its new vertices in the order of the right's. Then the clean-up of
-    `_regions` again, on the outside as `Regions` takes it. With `seams` (a closed surface) a cut edge also cuts the
-    faces across a seam, where the vertices are copied (a cell's border), so that the surface stays closed."""
+    it, where three meet the one that covers most at its centre. A face across a cut edge is cut into a fan there
+    (the new vertices: `_sewn`); the left side gets the mirror image of every cut, its new vertices in the order of the
+    right's. Then the clean-up of `_regions` again, on the outside as `Regions` takes it. With `seams` (a closed
+    surface) a cut edge also cuts the faces across a seam, where the vertices are copied (a cell's border), so that the
+    surface stays closed. `alike`: a layer with the same faces that gets the same cuts. Returns the layer, its face
+    cells and `alike`."""
     F, V = layer.F.astype(np.int64), layer.V.astype(np.float64)
     U, W = _weld(V, F)
     C = V[F].mean(1)
@@ -742,30 +786,8 @@ def _along(layer, face_cell, groups, lattice, seams=False):
         if changed:
             pieces[f] = fans
     if not pieces:
-        return layer, cell
-    arrays = {f.name: getattr(layer, f.name) for f in fields(layer)}
-    per_vertex = [k for k, v in arrays.items() if k != "F" and isinstance(v, np.ndarray) and len(v) == n]
-    first, second, T = (np.array(c) for c in zip(*order))
-    first, second = first.astype(np.int64), second.astype(np.int64)
-    out = {}
-    for k in per_vertex:
-        src = arrays[k]
-        if k in ("joints", "weights") or not np.issubdtype(src.dtype, np.floating):
-            out[k] = src[first].copy()  # cell and the like: the first corner's; joints and weights below
-            continue
-        t = T.reshape((-1,) + (1,) * (src.ndim - 1))
-        out[k] = ((1 - t) * src[first] + t * src[second]).astype(src.dtype)
-    if "N" in out:
-        out["N"] = (out["N"] / np.maximum(np.linalg.norm(out["N"], axis=1, keepdims=True), 1e-12)).astype(layer.N.dtype)
-    for row, (i, j, t) in enumerate(order):
-        w = {}
-        for jt, x in [*zip(arrays["joints"][i].tolist(), ((1 - t) * arrays["weights"][i]).tolist()),
-                      *zip(arrays["joints"][j].tolist(), (t * arrays["weights"][j]).tolist())]:  # fmt: skip
-            w[jt] = w.get(jt, 0.0) + x
-        top = sorted(w, key=lambda jt: -w[jt])[:4]  # equal weights in the order the joints come: mirrored alike
-        out["joints"][row] = top + [top[-1]] * (4 - len(top))
-        out["weights"][row] = [w[jt] / sum(w[x] for x in top) for jt in top] + [0.0] * (4 - len(top))
-    result = {**arrays, **{k: np.concatenate([arrays[k], out[k]]) for k in per_vertex}}
+        return layer, cell, alike
+    result = _sewn(layer, order)
     allV = result["V"].astype(np.float64)
     newF, extra, extra_cell = F.copy(), [], []
     for f, parts in pieces.items():
@@ -777,6 +799,8 @@ def _along(layer, face_cell, groups, lattice, seams=False):
         extra_cell += [c for _, c in rest]
     result["F"] = np.concatenate([newF, np.array(extra, np.int64).reshape(-1, 3)]).astype(layer.F.dtype)
     layer, cell = type(layer)(**result), np.concatenate([cell, np.array(extra_cell, int)])
+    if alike is not None:
+        alike = type(alike)(**{**_sewn(alike, order), "F": layer.F})
     # the clean-up of _regions on the cut faces, on the outside as Regions takes it; the left by mirror image
     F, V = layer.F.astype(np.int64), layer.V.astype(np.float64)
     C = V[F].mean(1)
@@ -799,7 +823,7 @@ def _along(layer, face_cell, groups, lattice, seams=False):
         theirs = np.flatnonzero(np.isin(cell, cells + 1))
         d, k = cKDTree(C[theirs]).query(C[mine] * [-1, 1, 1])
         cell[theirs[k[d < 1e-6]]] = cell[mine[d < 1e-6]] + 1
-    return layer, cell
+    return layer, cell, alike
 
 
 def outlines(model_, variant, lattice=None, entries=None):
@@ -822,7 +846,7 @@ def outlines(model_, variant, lattice=None, entries=None):
     for cell, name in owner.items():
         structure_of[cell] = names.index(name)
     found = {}
-    for layer in model_.layers.values():
+    for name, layer in model_.layers.items():
         F, V = layer.F.astype(np.int64), layer.V.astype(np.float64)
         cell = layer.cell[F[:, 0]].astype(int)
         structure = structure_of[cell]
@@ -833,7 +857,7 @@ def outlines(model_, variant, lattice=None, entries=None):
             lattice = Lattice.load() if lattice is None else lattice
             ends = np.unique(np.r_[a[border], b[border]])
             outside = np.zeros(len(F), bool)
-            outside[ends] = _near(lattice, lattice.exterior(), V[F[ends]].mean(1))
+            outside[ends] = _outside(model_, name, lattice, V[F].mean(1), ends)
             border &= outside[a] & outside[b]
         a, b = a[border], b[border]
         shared = [np.intersect1d(W[x], W[y]) for x, y in zip(a, b)]

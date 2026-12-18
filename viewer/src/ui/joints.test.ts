@@ -85,7 +85,7 @@ describe("jointRows", () => {
 });
 
 describe("the starting points", () => {
-  const built = new URL("../../../dist/human-muscle-rig.json", import.meta.url);
+  const built = new URL("../../../unreleased/dist/human-muscle-rig.json", import.meta.url);
   const shipped = existsSync(built) ? JSON.parse(readFileSync(built, "utf8")) : null;
 
   it("are named in both languages, in the order of the list", () => {

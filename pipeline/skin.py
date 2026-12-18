@@ -218,9 +218,10 @@ class Field:
         return W / W.sum(axis=1, keepdims=True)
 
 
-def solve_field(skeleton, bone_weights, log=print):
-    """Solve the weight field of the right half-body on the coarse lattice."""
-    grid, label, inside, part, parts, _ = geometry.load_body()
+def solve_field(skeleton, bone_weights, log=print, lattice=None):
+    """Solve the weight field of the right half-body on the coarse lattice (`lattice`, as geometry.load_body gives it;
+    the body's own without)."""
+    grid, label, inside, part, parts, _ = lattice or geometry.load_body()
     f = FACTOR
     # pad so coarse cells end exactly at the midline (the mirror plane) and cover the whole grid
     pads = [((-n) % f, 0) if axis == 0 else (0, (-n) % f) for axis, n in enumerate(label.shape)]

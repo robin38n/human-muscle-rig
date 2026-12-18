@@ -9,7 +9,7 @@ import numpy as np
 import yaml
 
 from . import anchors, balance, bp3d, catalog, export_glb, export_usd, limits, model, pose, props, stretch
-from .paths import RIG, ROOT
+from .paths import BODY, CARRIED, RIG, ROOT
 
 SIDE = {"r": "right", "l": "left", "m": "midline"}
 ROLES = ("drives", "assists", "holds")  # the roles `use` gives; `stretched` comes from the pose
@@ -202,6 +202,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
     width = catalog.PALETTE_CELLS * model.CELL_PX
     data = {
         "name": info["name"],
+        **({"body": BODY} if CARRIED else {}),
         "version": info["version"],
         "license": info["license"],
         "copyright": info["copyright"],

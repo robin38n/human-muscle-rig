@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import cache, catalog, geometry, meshops, rig, shade, skin
-from .paths import BUILD
+from .paths import BODY, BUILD, build_of
 
 LAYER_ORDER = ("muscles", "bones", "connective", "shell")
 # default palette colours, sRGB 0-255
@@ -54,6 +54,9 @@ class Model:
     skeleton: rig.Skeleton
     layers: dict = field(default_factory=dict)
     instances: list = field(default_factory=list)
+    # {layer: which of its faces lie on the body's outside}, of a full model whose patches were cut as another body's
+    # (patches.apply); without, its own lattice says so
+    outside: dict = field(default_factory=dict)
 
     @property
     def triangles(self):
@@ -86,10 +89,12 @@ def palette_image(colors=None, lifted=()):
     return np.repeat(np.round(image), CELL_PX, axis=1).astype(np.uint8)
 
 
-def build(log=print):
-    """The model, as build/ holds it: assembled anew when something its assembly used has changed (cache.kept)."""
-    stored = BUILD / "model.pkl"
-    cache.kept(BUILD / "model.key", "model._store", [stored], log)
+def build(log=print, body=BODY):
+    """The model of a body, as build/ holds it: assembled anew when something its assembly used has changed
+    (cache.kept)."""
+    folder = build_of(body)
+    stored = folder / "model.pkl"
+    cache.kept(folder / "model.key", "model._store", [stored], log, body)
     return pickle.loads(stored.read_bytes())
 
 

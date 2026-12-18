@@ -20,10 +20,11 @@ def examples(motion, poses=None, clips=None):
     clips = list(motion.clips) if clips is None else clips
     wanted = {*poses, *(key[1] for name in clips for key in motion.clips[name]["keys"])}
     out = {
+        **motion.mark,
         "poses": {name: motion.resolved(name) for name in motion.poses if name in wanted},
         "clips": {name: motion.clips[name] for name in motion.clips if name in clips},
     }
-    used = {entry["setup"] for section in out.values() for entry in section.values() if "setup" in entry}
+    used = {entry["setup"] for k in ("poses", "clips") for entry in out[k].values() if "setup" in entry}
     out["setups"] = {
         name: {"props": [prop.describe() for prop in setup.values()]}
         for name, setup in motion.setups.items()

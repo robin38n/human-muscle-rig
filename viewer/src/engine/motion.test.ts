@@ -11,8 +11,8 @@ const read = (file: string) => {
   const url = new URL(file, import.meta.url);
   return existsSync(url) ? JSON.parse(readFileSync(url, "utf8")) : null;
 };
-const meta: Meta | null = read("../../../dist/human-muscle-rig.json");
-const examples: MotionFile | null = meta?.files.motion ? read(`../../../dist/${meta.files.motion}`) : null;
+const meta: Meta | null = read("../../../unreleased/dist/human-muscle-rig.json");
+const examples: MotionFile | null = meta?.files.motion ? read(`../../../unreleased/dist/${meta.files.motion}`) : null;
 const reference: {
   jointNames: string[];
   solved: Record<string, Quat[]>;

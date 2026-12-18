@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from . import trace
-from .paths import ROOT
+from .paths import BODY, ROOT
 
 PACKAGE = Path(__file__).resolve().parent
 FRESH = "PIPELINE_FRESH"
@@ -51,18 +51,18 @@ def _stale(stamp, outputs):
     return None
 
 
-def kept(stamp, work, outputs, log=print):
+def kept(stamp, work, outputs, log=print, body=BODY):
     """The files `outputs` as `work` last wrote them (a function of the pipeline without arguments, as
     "module.function"), while everything it used then is as it was; else written anew, in a process of its own, so
     that its record (`stamp`) holds all it used and nothing that ran before it. Whoever asks is recorded as reading
-    the files, whatever made them: a result that comes out the same leaves what was made from it standing. Returns
-    whether the work ran."""
+    the files, whatever made them: a result that comes out the same leaves what was made from it standing. `body`:
+    the body the work is for (paths.py), whose folder holds the files. Returns whether the work ran."""
     with trace.aside():
         why = _stale(stamp, outputs)
     if why:
         log(f"{stamp.stem}: making it anew ({why})")
         command = [sys.executable, "-c", _MAKE, str(stamp), work, *map(str, outputs)]
-        apart = {name: value for name, value in os.environ.items() if name != FRESH}
+        apart = {name: value for name, value in os.environ.items() if name != FRESH} | {"PIPELINE_BODY": body}
         with subprocess.Popen(command, cwd=ROOT, env=apart, stdout=subprocess.PIPE, text=True) as run:
             for line in run.stdout:
                 log(line.rstrip())

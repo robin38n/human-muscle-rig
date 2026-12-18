@@ -245,6 +245,8 @@ export interface PropSpec {
 
 /** Poses, clips and equipment as data: the examples (`Meta.files.motion`) and files of one's own. */
 export interface MotionFile {
+  /** The body the file is written on, where it is not the male one. */
+  body?: string;
   poses?: Record<string, PoseSpec>;
   clips?: Record<string, ClipSpec>;
   setups?: Record<string, { props: PropSpec[] }>;
