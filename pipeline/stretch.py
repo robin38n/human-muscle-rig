@@ -343,6 +343,7 @@ def _attachments_key(m):
         sk.parents,
         sk.positions,
         sk.mirror,
+        sk.chains,  # `sk.joints` spells NOT_ATTACHED out by them
         sorted(sk.twists),
         layers,
         instances,

@@ -1,4 +1,4 @@
-"""Tests for agent-efficiency caches, AST code keys, incremental per-frame/per-check reuse, status and test runner."""
+"""Tests for agent-efficiency caches, AST code keys, incremental per-frame/per-check reuse and status."""
 
 import json
 import time
@@ -8,7 +8,6 @@ import numpy as np
 import pytest
 
 from pipeline import (
-    balance,
     build,
     cache,
     carry,
@@ -16,9 +15,9 @@ from pipeline import (
     pose,
     rays,
     runtime,
+    stages,
     status,
     stretch,
-    test_runner,
     trace,
     verify,
 )
@@ -148,17 +147,14 @@ def test_build_artifact_cache_and_atomic_dist_sync(tmp_path):
         calls.append("v1")
         dst.write_bytes(b"payload-1")
 
-    f1, hit1 = build._cached_file("item.bin", "k1", write_v1, folder=artifacts)
-    assert not hit1 and calls == ["v1"]
-    build._install(f1, dist / "item.bin")
+    build._cached_file("item.bin", "k1", write_v1, folder=artifacts, out=dist)
+    assert calls == ["v1"] and (dist / "item.bin").read_bytes() == b"payload-1"
     mtime1 = (dist / "item.bin").stat().st_mtime_ns
 
-    # Second call hits cache and _install leaves identical target untouched
+    # Second call hits cache and leaves the identical file in dist/ untouched
     time.sleep(0.02)
-    f2, hit2 = build._cached_file("item.bin", "k1", write_v1, folder=artifacts)
-    assert hit2 and calls == ["v1"]
-    build._install(f2, dist / "item.bin")
-    assert (dist / "item.bin").stat().st_mtime_ns == mtime1
+    build._cached_file("item.bin", "k1", write_v1, folder=artifacts, out=dist)
+    assert calls == ["v1"] and (dist / "item.bin").stat().st_mtime_ns == mtime1
 
     # Obsolete file in dist/ is pruned by _sync_dist while expected files stay
     (dist / "old.bin").write_bytes(b"obsolete")
@@ -215,15 +211,6 @@ def test_status_collect_reports_body_and_items():
     assert isinstance(info["next"], str) and info["next"]
 
 
-def test_affected_tests_maps_pipeline_and_docs_changes():
-    assert test_runner.affected_tests([]) == []
-    doc_tests = [p.name for p in test_runner.affected_tests(["README.md"])]
-    assert "test_docs_refs.py" in doc_tests and "test_docs_overview.py" in doc_tests
-    compact_tests = [p.name for p in test_runner.affected_tests(["pipeline/compact.py"])]
-    assert "test_compact.py" in compact_tests and "test_cache.py" in compact_tests
-    assert "test_shade.py" not in compact_tests and "test_timing.py" not in compact_tests
-
-
 def test_per_example_grip_populates_per_example_bucket():
     m = tiny_model()
     per_g = {}
@@ -232,45 +219,42 @@ def test_per_example_grip_populates_per_example_bucket():
     assert set(worst_g) == set(holds.GRIP_LIMITS)
 
 
-def test_verify_cache_invalidates_on_catalog_and_balance_yaml_edits(monkeypatch, tmp_path):
+def test_a_check_of_the_models_runs_again_after_any_change_to_what_it_reads(monkeypatch, tmp_path):
     m = tiny_model()
+    m.skeleton.config = {"drivers": {"shoulder_rhythm": {"share": 0.36}}}
     rel = build.Release(m, m, m, [], {})
-    cat, rig, dist, bld = tmp_path / "catalog", tmp_path / "rig", tmp_path / "dist", tmp_path / "build"
-    for d in (cat, rig, dist, bld):
-        d.mkdir()
+    rig, cat = tmp_path / "rig", tmp_path / "catalog"
+    for folder in (rig, cat, tmp_path / "dist"):
+        folder.mkdir()
+    (rig / "limits.yaml").write_text("limits: {}\n", encoding="utf-8")
     (cat / "structures.yaml").write_text("structures: []\n", encoding="utf-8")
-    (cat / "patches.yaml").write_text("patches: []\n", encoding="utf-8")
-    (cat / "groups.yaml").write_text("groups: []\n", encoding="utf-8")
-    (rig / "balance.yaml").write_text("segments: {}\n", encoding="utf-8")
-    (dist / f"{verify.NAME}.json").write_text('{"patches": [], "setups": {}}\n', encoding="utf-8")
-    (dist / f"{verify.NAME}.glb").write_bytes(b"glb")
-    monkeypatch.setattr(verify, "CATALOG", cat)
-    monkeypatch.setattr(verify, "RIG", rig)
-    monkeypatch.setattr(verify, "DIST", dist)
-    monkeypatch.setattr(verify, "BUILD", bld)
-    monkeypatch.setattr(verify, "_metadata", lambda: {"patches": [], "setups": {}})
+    for name, value in (("RIG", rig), ("CATALOG", cat), ("DIST", tmp_path / "dist"), ("BUILD", tmp_path / "build")):
+        monkeypatch.setattr(verify, name, value)
+    monkeypatch.setattr(pose.Motion, "of", classmethod(lambda *_: SimpleNamespace(poses={}, clips={})))
+    monkeypatch.setattr(verify, "Limbs", lambda *_: None)
+    ran = []
+    monkeypatch.setattr(verify, "check_limits", lambda *_, **__: ran.append(1) or (True, "ok"))
 
-    sym_calls, bal_calls = [], []
-    monkeypatch.setattr(verify, "check_symmetry", lambda *a: sym_calls.append(1) or (True, "sym ok"))
-    monkeypatch.setattr(verify, "written", lambda *a: ({}, {}, [], []))
-    monkeypatch.setattr(balance, "check", lambda *a: bal_calls.append(1) or (True, "bal ok"))
+    def checked():
+        verify.run(release=rel, log=lambda *_: None, only="limits hold")
+        return len(ran)
 
-    verify.run(release=rel, log=lambda *_: None, only="left/right symmetry,balance")
-    assert len(sym_calls) == 2 and len(bal_calls) == 1  # full + lite symmetry, full balance
-
-    # Unchanged files hit per-check cache
-    verify.run(release=rel, log=lambda *_: None, only="left/right symmetry,balance")
-    assert len(sym_calls) == 2 and len(bal_calls) == 1
-
-    # Editing catalog/structures.yaml invalidates symmetry without invalidating balance
+    assert checked() == 2  # the full and the lighter model
+    assert checked() == 2  # nothing changed: both kept
+    m.skeleton.config["drivers"]["shoulder_rhythm"]["share"] = 0.5  # rig/joints.yaml, as the models hold it
+    assert checked() == 4
+    (rig / "limits.yaml").write_text("limits: {arm: {}}\n", encoding="utf-8")
+    assert checked() == 6
     (cat / "structures.yaml").write_text("structures: [a]\n", encoding="utf-8")
-    verify.run(release=rel, log=lambda *_: None, only="left/right symmetry,balance")
-    assert len(sym_calls) == 4 and len(bal_calls) == 1
+    assert checked() == 8
 
-    # Editing rig/balance.yaml invalidates balance without invalidating symmetry
-    (rig / "balance.yaml").write_text("segments: {pelvis: 1}\n", encoding="utf-8")
-    verify.run(release=rel, log=lambda *_: None, only="left/right symmetry,balance")
-    assert len(sym_calls) == 4 and len(bal_calls) == 2
+
+def test_a_listing_of_the_checks_reads_what_the_build_left_and_never_builds(monkeypatch, tmp_path):
+    monkeypatch.setattr(verify, "BUILD", tmp_path / "build")
+    monkeypatch.setattr(stages, "build", lambda: SimpleNamespace(stale=lambda: "code pipeline/skin.py changed"))
+    monkeypatch.setattr(build, "models", lambda *_: pytest.fail("the listing built the models"))
+    listed = verify.run(log=lambda *_: None, only="limits hold", list_checks=True)
+    assert listed == [{"name": name, "status": "stale"} for name in ("limits hold", "limits hold, lite")]
 
 
 def test_verify_include_runtime_and_needs_runtime():
@@ -361,11 +345,6 @@ def test_status_reports_up_to_date_when_blender_verify_is_fresh(monkeypatch):
     assert status.collect()["next"] == "up to date"
 
 
-def test_affected_tests_includes_lazy_bake_and_runtime_deps():
-    assert "test_bake_steps.py" in [p.name for p in test_runner.affected_tests(["pipeline/carry.py"])]
-    assert "test_stages.py" in [p.name for p in test_runner.affected_tests(["pipeline/runtime.py"])]
-
-
 def test_carry_base_key_tracks_balance_yaml(monkeypatch, tmp_path):
     rig = tmp_path / "rig"
     rig.mkdir()
@@ -377,3 +356,45 @@ def test_carry_base_key_tracks_balance_yaml(monkeypatch, tmp_path):
     (rig / "balance.yaml").write_text("v: 2\n", encoding="utf-8")
     k2 = carry._carry_base_key(1.65, False)
     assert k1 != k2
+
+
+def test_status_sends_every_stale_stage_to_all(monkeypatch):
+    monkeypatch.setattr(status, "_sources_status", lambda: {"status": "fresh"})
+    monkeypatch.setattr(status, "_kept_status", lambda *_: {"status": "fresh"})
+    monkeypatch.setattr(status, "_attachments_status", lambda: {"status": "cached"})
+    monkeypatch.setattr(status, "CARRIED", False)
+    fresh, stale = {"status": "fresh"}, {"status": "stale", "reason": "kept another way"}
+    # build, render, render (blender), runtime, verify, verify (blender): only `all` keeps verify, either way
+    states = iter([fresh, fresh, stale, fresh, stale, stale])
+    monkeypatch.setattr(status, "_stage_status", lambda *_: next(states))
+    assert status.collect()["next"] == "uv run python -m pipeline all"
+
+
+def test_the_code_a_store_is_kept_by_is_what_made_it_and_who_takes_the_store_counts_it_as_run():
+    with trace.recording() as outer:
+        outer.told = True  # leave out what this process imported before
+        with trace.recording() as work:
+            carry._alike({"a": {"thigh": {"flexion": 30}}})
+        made = trace.code_of(work)
+    assert {"_alike", trace.TOP} <= set(made["code"]["pipeline/carry.py"]) and not trace.changed(made)
+    assert "_alike" in outer.record()["code"]["pipeline/carry.py"]  # the work around it is told
+
+    with trace.recording() as taker:
+        taker.told = True
+        trace.ran(made["code"])
+    assert "_alike" in taker.record()["code"]["pipeline/carry.py"]
+
+
+def test_the_carried_groups_are_kept_while_the_code_that_worked_them_out_is(tmp_path):
+    store = tmp_path / "carry-groups"
+    store.mkdir()
+    with trace.recording() as work:
+        carry._alike({})
+    made = trace.code_of(work)
+    (store / "code.json").write_text(json.dumps(made), encoding="utf-8")
+    (store / "group.json").write_text("{}", encoding="utf-8")
+    assert carry._kept(store) == made
+
+    made["code"]["pipeline/carry.py"]["_alike"] = "0" * 16  # the code changed since
+    (store / "code.json").write_text(json.dumps(made), encoding="utf-8")
+    assert carry._kept(store) is None and not store.exists()

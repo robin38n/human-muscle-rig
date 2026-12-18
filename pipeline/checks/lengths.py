@@ -3,7 +3,6 @@ within bounds and without jumps."""
 
 import hashlib
 import os
-from pathlib import Path
 
 import numpy as np
 
@@ -83,7 +82,7 @@ def stretch_ratios(skeleton, paths, series, log=print, store=True, file="stretch
     known = {}
     if store:
         described = stretch.describe(skeleton, paths)
-        code = cache.code_key("stretch", extra=(_stretch_setup, _stretch_ratios, stretch.length))
+        code = cache.code_key("stretch", "checks.lengths")
         base_key = cache.key(code, described, skeleton.positions, skeleton.parents)
         with trace.aside():
             if cache.valid(stamp, base_key, stored):
@@ -122,8 +121,8 @@ def stretch_ratios(skeleton, paths, series, log=print, store=True, file="stretch
             log(f"stretch measured in {len(missing_q)} frames ({unique_total - len(missing_q)} cached)")
     elif store:
         with trace.aside():
-            mods = cache.sources("stretch")
-        trace.used_code(*mods, Path(__file__))
+            mods = cache.sources("stretch", "checks.lengths")
+        trace.used_code(*mods)
     R = np.stack([known[h] for h in hashes])
     ends = np.cumsum([len(series[name]) for name in names])
     return dict(zip(names, np.split(R, ends[:-1])))

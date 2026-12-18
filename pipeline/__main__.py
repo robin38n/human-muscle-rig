@@ -35,7 +35,6 @@ def main():
         action="store_true",
         help="all, verify: skip measuring per-example record values (build/verify/values.json)",
     )
-    parser.add_argument("--changed", action="store_true", help="test: run only tests affected by current git changes")
     parser.add_argument("--json", action="store_true", dest="as_json", help="status: emit machine-readable JSON")
     parser.add_argument("--name", default="preview")
     parser.add_argument("--keep-geometry", action="store_true", help="all: reuse the geometry in build/")
@@ -76,7 +75,7 @@ def main():
     if args.stage == "test":  # parallel pytest runner: takes no turn in the lock
         from . import test_runner
 
-        test_runner.run(paths=args.path, changed=args.changed, jobs=args.jobs)
+        test_runner.run(paths=args.path, jobs=args.jobs)
         return
     if args.stage == "verify" and args.list_checks:  # read-only check status list: takes no turn in the lock
         from . import verify

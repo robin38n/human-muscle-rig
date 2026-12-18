@@ -12,6 +12,7 @@ import copy
 import functools
 import json
 import os
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -709,9 +710,10 @@ def _groups(data):
 
 
 def _carry_base_key(size, before):
-    """Content key shared by all per-group carry caches for this body pair, code, and base examples."""
+    """Content key shared by all per-group carry caches for this body pair and base examples (the code that works the
+    groups out keeps them by its record, `_kept`)."""
     with trace.aside():
-        parts = [cache.code_key("carry"), size, before]
+        parts = [size, before]
         for b in (BODIES[0], BODY):
             for fname in ("model.pkl", "lite.pkl"):
                 p = build_of(b) / fname
@@ -753,6 +755,20 @@ def _group_key(base_key, names, played, data, flat):
     )
 
 
+def _kept(store):
+    """The record of the code that worked out the groups in `store` (trace.code_of), while none of it has changed;
+    else None, and the store emptied."""
+    with trace.aside():
+        try:
+            made = json.loads((store / "code.json").read_text(encoding="utf-8"))
+            if cache.enabled and not trace.changed(made):
+                return made
+        except (OSError, ValueError, KeyError):
+            pass
+        shutil.rmtree(store, ignore_errors=True)
+    return None
+
+
 def carried(data, before=True, log=print):
     """The motion file `data` (short form) of the male body on the body at work, in the short form. `before`: it may
     use the examples' poses and setups, which each body has its own of (`pose.examples`)."""
@@ -769,6 +785,7 @@ def carried(data, before=True, log=print):
     all_groups = [*groups, *[([], [c]) for c in flat["clips"] if c not in grouped_clips]]
 
     store = BUILD / "carry-groups"
+    made = _kept(store)
     base_key = _carry_base_key(size, before)
     poses, changes, clips, fails = {}, {}, {}, {}
     as_written_notes = []
@@ -778,7 +795,7 @@ def carried(data, before=True, log=print):
         g_key = _group_key(base_key, names, played, data, flat)
         entry_path = store / f"{g_key[:24]}.json"
         cached = None
-        if cache.enabled:
+        if made is not None:
             with trace.aside():
                 if entry_path.exists():
                     try:
@@ -800,9 +817,7 @@ def carried(data, before=True, log=print):
             todo_groups.append((names, played, g_key, entry_path))
 
     if reused_groups:
-        with trace.aside():
-            mods = cache.sources("carry")
-        trace.used_code(*mods)
+        trace.ran(made["code"])
         reads = [RIG / "anchors.yaml", RIG / "balance.yaml"]
         if before:
             ex = pose.examples()
@@ -816,8 +831,8 @@ def carried(data, before=True, log=print):
         todo_clips = [c for _, played, _, _ in todo_groups for c in played]
         units = [("clip", c) for c in todo_clips] + [("pose", n) for n in todo_poses]
         alike = _alike({n: flat["poses"][n] for n in todo_poses})
-        # One shared worker pool across all carry phases instead of respawning per phase
-        with parallel.Pool(_share, (data, flat, before)) as pool:
+        # the groups are kept by the record of the code that works them out; one pool of workers for every phase
+        with trace.recording() as work, parallel.Pool(_share, (data, flat, before)) as pool:
             seen = [touch for found in pool.imap(_touched, units) for touch in found]
             for names, (angles, change) in zip(
                 alike, pool.imap(_fitted, [(n, [t for t in seen if t.pose in n]) for n in alike])
@@ -874,8 +889,12 @@ def carried(data, before=True, log=print):
                     for name in played:
                         clips.pop(name, None)
 
+        worked = trace.code_of(work)
+        for file, pieces in (made or {"code": {}})["code"].items():  # the groups kept before: the same code
+            worked["code"][file] = {**pieces, **worked["code"].get(file, {})}
         with trace.aside():
             store.mkdir(parents=True, exist_ok=True)
+            (store / "code.json").write_text(json.dumps(worked), encoding="utf-8")  # first: it may only name more
             for names, played, g_key, entry_path in todo_groups:
                 mine = [("pose", name) for name in names] + [("clip", name) for name in played]
                 payload = {

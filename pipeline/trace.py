@@ -418,6 +418,29 @@ def used_code(*files):
                 recording.named.setdefault(name, set()).add(WHOLE)
 
 
+def ran(code):
+    """Count these pieces of the pipeline's code ({file: pieces}) as run by the work recorded in this thread: for a
+    result taken from a store that the record of the code that made it keeps (`code_of`)."""
+    for recording in _targets():
+        for file, pieces in code.items():
+            recording.named.setdefault(file, set()).update(pieces)
+
+
+def code_of(used):
+    """What keeps a store of results that `used` made, a recording opened inside the work of this thread and closed:
+    the record of the code that ran in it without the files it read, every file with its own top level too, whose
+    constants its functions read; `changed` tells when it no longer holds. The recordings open in this thread are told
+    all that `used` used."""
+    used.told = True  # files imported before it opened count by the pieces that ran and their top level, not whole
+    record = used.record()
+    used.told = True
+    names = used.names()
+    for outer in _targets():
+        outer.add(names)
+    code = {file: {**pieces, TOP: _pieces(file)[0][TOP]} for file, pieces in record["code"].items()}
+    return {**record, "code": code, "files": {}, "folders": {}, "paths": {}}
+
+
 def content(file):
     path = ROOT / file
     try:

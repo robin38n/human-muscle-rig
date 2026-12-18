@@ -669,10 +669,6 @@ def place_pose(m, motion, name):
 
     A pin holds nothing here: there is no key before the pose that could have left the anchor anywhere.
     """
-    cached = ("place", id(m), name)
-    if cached in motion._solved:
-        q, root = motion._solved[cached]
-        return q.copy(), root.copy()
     q, lift = motion.local(name)
     hold = pose_hold(motion, name)[1] or {}
     fixed = [(anchor, target) for anchor, target in held(hold, motion.anchors).items() if target is not PIN]
@@ -688,8 +684,7 @@ def place_pose(m, motion, name):
             q, root, _ = pose.plumb(m.skeleton, m.layers, q, root, fixed, bent)
     except ValueError as problem:
         raise ValueError(f"pose {name}: {problem}") from None
-    motion._solved[cached] = (q, root)
-    return q.copy(), root.copy()
+    return q, root
 
 
 def place_clip(m, motion, name, rotations, lift):

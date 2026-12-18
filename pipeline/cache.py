@@ -109,28 +109,12 @@ def sources(*modules):
     return [_file(name) for name in sorted(seen)]
 
 
-def code_key(*modules, extra=(), include_lock=False):
+def code_key(*modules, include_lock=False):
     """AST-normalized hash of these pipeline modules and what they import (ignoring comments, docstrings and
     formatting), evaluated inside `trace.aside()` so reading source files does not poison an active recording."""
-    import inspect
-    import textwrap
-
     with trace.aside():
-        parts = []
-        for path in sources(*modules):
-            rel = path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path)
-            known, _ = trace._pieces(rel) if path.is_relative_to(ROOT) else trace.pieces(path.read_text("utf-8"))
-            parts.append((rel, known[trace.WHOLE]))
-        for fn in extra:
-            if callable(fn):
-                name = f"{getattr(fn, '__module__', '')}.{getattr(fn, '__qualname__', repr(fn))}"
-                try:
-                    src = textwrap.dedent(inspect.getsource(fn))
-                    parts.append((name, trace.pieces(src)[0][trace.WHOLE]))
-                except (OSError, TypeError, SyntaxError):
-                    parts.append((name, repr(fn)))
-            else:
-                parts.append(fn)
+        files = [path.relative_to(ROOT).as_posix() for path in sources(*modules)]
+        parts = [(file, trace._pieces(file)[0][trace.WHOLE]) for file in files]
         if include_lock:
             parts.append(("lock", trace.lock()))
         return key(parts)

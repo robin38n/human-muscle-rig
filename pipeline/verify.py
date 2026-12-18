@@ -11,6 +11,7 @@ outside build) stay importable from here, hence the noqa.
 import hashlib
 import json
 import os
+import pickle
 import re
 import shutil
 from functools import cache as memoize
@@ -131,35 +132,6 @@ def _dir_sig(folder, suffix=".png"):
         if not folder.exists():
             return ()
         return tuple(_file_sig(p) for p in sorted(folder.rglob(f"*{suffix}")) if p.is_file())
-
-
-def _clips_sig(clips):
-    return disk_cache.key(
-        [
-            (
-                c["name"],
-                c["times"],
-                c["rotations"],
-                c["root_translation"],
-                c.get("loop"),
-                c.get("setup"),
-                c.get("holds"),
-            )
-            for c in clips
-        ]
-    )
-
-
-def _motion_sig(motion):
-    return disk_cache.key(
-        motion.poses,
-        motion.clips,
-        {n: [p.describe() for p in s.values()] for n, s in motion.setups.items()},
-        [
-            (n, a.joint, a.offset, a.region, a.within, a.facing, a.along, a.back)
-            for n, a in sorted(motion.anchors.items())
-        ],
-    )
 
 
 def _filter_terms(only):
@@ -299,15 +271,17 @@ def run(
         return disk_cache.code_key(*modules, include_lock=include_lock)
 
     @memoize
-    def rel_sig(part):
-        rel = get_release()
-        if part in ("rigged", "full", "lite"):
-            return disk_cache.model_key(getattr(rel, part))
-        if part == "clips":
-            return _clips_sig(rel.clips)
-        if part == "motion":
-            return _motion_sig(get_motion())
-        raise KeyError(part)
+    def release_sig():
+        """The release as one hash: the models with their skeletons (all that rig/joints.yaml gives them), the clips and
+        the patches."""
+        return hashlib.sha256(pickle.dumps(get_release(), protocol=pickle.HIGHEST_PROTOCOL)).hexdigest()
+
+    @memoize
+    def inputs():
+        """What a check of the models may read beside the release: every file of rig/ and catalog/, and the examples
+        (rig/motion/, or what carry made of them for this body)."""
+        with trace.aside():
+            return tuple(dict.fromkeys(stages.files(RIG, CATALOG, pose.examples())))
 
     @memoize
     def setup_file_paths(kind):
@@ -323,12 +297,6 @@ def run(
     meta_path = DIST / f"{NAME}.json"
     shots_path = BUILD / "verify" / "shots.json"
     body_npz = BUILD / "body.npz"
-    limits_yaml = RIG / "limits.yaml"
-    balance_yaml = RIG / "balance.yaml"
-    usage_yaml = RIG / "usage.yaml"
-    patches_yaml = CATALOG / "patches.yaml"
-    structures_yaml = CATALOG / "structures.yaml"
-    groups_yaml = CATALOG / "groups.yaml"
     validate_mjs = ROOT / "tools" / "validate-gltf.mjs"
 
     def _run_stance(variant):
@@ -345,15 +313,15 @@ def run(
         memo[("grip", variant)] = ex
         return res
 
-    def item(name, fn, tag, *, parts=(), files=(), mods=(), lock=False, extra=(), runtime=False):
-        """Declarative check spec: `files` feeds both the content key (`fsig`) and `trace.read` on cache hits."""
+    def item(name, fn, tag, *, models=False, files=(), mods=(), lock=False, extra=(), runtime=False):
+        """A check kept by the key of what it reads: `files` (by content; counted as read where it is kept), its code
+        (`mods`) and, with `models`, the whole release and every file it may read beside it (`inputs`), which a list of
+        its own would miss in part."""
 
         def key_fn():
-            file_list = tuple(files() if callable(files) else files)
-            extra_vals = tuple(extra() if callable(extra) else extra)
-            vals = [tag, *(rel_sig(p) for p in parts), *(fsig(f) for f in file_list), *extra_vals]
-            if mods:
-                vals.append(code_sig(*mods, include_lock=lock))
+            file_list = (*(inputs() if models else ()), *(files() if callable(files) else files))
+            vals = [tag, release_sig() if models else None, *map(fsig, file_list)]
+            vals += [*(extra() if callable(extra) else extra), code_sig(*mods, include_lock=lock)]
             return disk_cache.key(*vals), mods, file_list
 
         return (name, fn, key_fn, runtime)
@@ -364,7 +332,6 @@ def run(
         glb = DIST / FILES[variant]["glb"]
         usdz = DIST / FILES[variant]["usdz"]
         ref_json = BUILD / "verify" / ("reference.json" if full_v else "reference-lite.json")
-        body_part = "rigged" if full_v else "lite"
         out = [
             item(
                 f"glTF validator{sfx}",
@@ -451,7 +418,7 @@ def run(
                         )
                     ),
                     ("deform", variant),
-                    parts=(body_part, "clips", "motion"),
+                    models=True,
                     mods=("checks.body",),
                 ),
             ]
@@ -463,7 +430,7 @@ def run(
                         "structures stay apart",
                         lambda: check_contacts(get_release().rigged, get_release().clips, get_motion(), memo),
                         "contacts",
-                        parts=("rigged", "clips", "motion"),
+                        models=True,
                         mods=("checks.body",),
                     ),
                     item(
@@ -472,7 +439,7 @@ def run(
                             get_release().rigged, get_release().clips, get_motion(), memo, limbs=get_limbs()
                         ),
                         "limbs",
-                        parts=("rigged", "clips", "motion"),
+                        models=True,
                         mods=("checks.body",),
                     ),
                 ]
@@ -485,8 +452,7 @@ def run(
                     if full_v
                     else (lambda: check_limits(get_release().lite, get_motion(), LITE_JOINT_LIMITS)),
                     ("limits", variant),
-                    parts=(body_part, "motion"),
-                    files=(limits_yaml,),
+                    models=True,
                     mods=("checks.body",),
                 ),
                 item(
@@ -514,7 +480,7 @@ def run(
                         )
                     ),
                     ("anchors", variant),
-                    parts=("full", "lite"),
+                    models=True,
                     files=(glb, meta_path),
                     mods=("checks.holds",),
                 ),
@@ -522,7 +488,7 @@ def run(
                     "grip on a bar" if full_v else "grip on a bar, lite",
                     lambda v=variant: _run_grip(v),
                     ("grip", variant),
-                    parts=("full",),
+                    models=True,
                     files=(glb, meta_path),
                     mods=("checks.holds",),
                 ),
@@ -534,7 +500,7 @@ def run(
                     "bands",
                     lambda: check_bands(get_release().full, *get_written("full"), get_release().lite, memo=memo),
                     "bands",
-                    parts=("full", "lite"),
+                    models=True,
                     files=(glb, meta_path),
                     mods=("checks.holds",),
                 )
@@ -544,7 +510,7 @@ def run(
                 f"stance{sfx}",
                 lambda v=variant: _run_stance(v),
                 ("stance", variant),
-                parts=("full",) if full_v else ("full", "lite"),
+                models=True,
                 files=(glb, meta_path),
                 mods=("checks.holds",),
             )
@@ -555,8 +521,8 @@ def run(
                     "balance",
                     lambda: balance.check(get_release().full, *get_written("full"), get_release().lite),
                     "balance",
-                    parts=("full", "lite"),
-                    files=(glb, meta_path, balance_yaml),
+                    models=True,
+                    files=(glb, meta_path),
                     mods=("balance",),
                 )
             )
@@ -565,8 +531,8 @@ def run(
                 f"left/right symmetry{sfx}",
                 lambda v=variant: check_symmetry(get_release().model(v), get_listed()),
                 ("sym", variant),
-                parts=(variant,),
-                files=(meta_path, structures_yaml),
+                models=True,
+                files=(meta_path,),
                 mods=("checks.body",),
             )
         )
@@ -576,7 +542,7 @@ def run(
                     "closed 2-manifold, lite",
                     lambda: check_closed(get_release().lite),
                     ("closed", "lite"),
-                    parts=("lite",),
+                    models=True,
                     mods=("checks.surface",),
                 )
             )
@@ -586,41 +552,31 @@ def run(
                     f"see-through{sfx}",
                     lambda v=variant: see_through(v),
                     ("seethrough", variant),
-                    parts=(variant, "clips", "motion"),
-                    files=(limits_yaml,),
+                    models=True,
                     mods=("checks.surface", "rays"),
                 ),
                 item(
                     f"cells and patches seen{sfx}",
                     lambda v=variant: seen(v),
                     ("seen", variant),
-                    parts=(variant, "clips", "motion"),
-                    files=(body_npz, shots_path, meta_path, patches_yaml, structures_yaml, limits_yaml),
+                    models=True,
+                    files=(body_npz, shots_path, meta_path),
                     mods=("checks.surface", "rays", "patches"),
                 ),
                 item(
                     f"colours read clean{sfx}",
                     lambda v=variant: clean(v),
                     ("clean", variant),
-                    parts=("full", "lite", "clips", "motion"),
-                    files=(
-                        body_npz,
-                        shots_path,
-                        meta_path,
-                        usage_yaml,
-                        patches_yaml,
-                        structures_yaml,
-                        groups_yaml,
-                        limits_yaml,
-                    ),
+                    models=True,
+                    files=(body_npz, shots_path, meta_path),
                     mods=("checks.colour", "checks.lengths", "rays", "patches"),
                 ),
                 item(
                     f"outlines smooth{sfx}",
                     lambda v=variant: check_outlines(get_release().model(v), v, lattice()),
                     ("outlines", variant),
-                    parts=(variant,),
-                    files=(body_npz, patches_yaml, structures_yaml),
+                    models=True,
+                    files=(body_npz,),
                     mods=("checks.colour", "patches"),
                 ),
             ]
@@ -635,15 +591,15 @@ def run(
             "lite follows the full",
             lambda: check_follows(get_release().full, get_release().lite, get_release().clips, get_motion(), memo),
             "follows",
-            parts=("full", "lite", "clips", "motion"),
+            models=True,
             mods=("checks.surface",),
         ),
         item(
             "stretch",
             lambda: check_stretch(get_release().rigged, get_release().clips, get_motion(), log),
             "stretch",
-            parts=("rigged", "clips", "motion"),
-            files=(meta_path, limits_yaml),
+            models=True,
+            files=(meta_path,),
             mods=("checks.lengths",),
         ),
         item(
@@ -659,7 +615,7 @@ def run(
             "roles visible",
             lambda: check_roles(get_release(), get_motion(), get_listed()),
             "roles",
-            parts=("full", "lite", "clips", "motion"),
+            models=True,
             files=(shots_path, meta_path),
             extra=lambda: (render_sigs(),),
             mods=("checks.colour", "contact", "rays"),
@@ -724,12 +680,12 @@ def run(
             tmp.write_text(json.dumps({"name": name, "key": key, "ok": True, "detail": detail}), encoding="utf-8")
             os.replace(tmp, path)
 
-    if list_checks:
+    if list_checks:  # a listing reads what the build left and never builds: while the build is stale, all are stale
+        built = release is not None or (stages.build().stale() is None and stages.RELEASE.exists())
         summary = []
         for name, _, key_fn, _ in selected:
             try:
-                key, _, _ = key_fn()
-                hit = _read_cached(name, key) is not None
+                hit = built and _read_cached(name, key_fn()[0]) is not None
             except Exception:
                 hit = False
             status = "cached" if hit else "stale"
@@ -773,15 +729,11 @@ def run(
         if measure_record:
             from . import record  # every value of every example, for the record (DESIGN §36)
 
-            rec_files = (DIST / FILES["full"]["glb"], DIST / FILES["lite"]["glb"], meta_path, limits_yaml, balance_yaml)
+            rec_files = (*inputs(), DIST / FILES["full"]["glb"], DIST / FILES["lite"]["glb"], meta_path)
             rec_key = disk_cache.key(
                 "record",
-                rel_sig("rigged"),
-                rel_sig("full"),
-                rel_sig("lite"),
-                rel_sig("clips"),
-                rel_sig("motion"),
-                *(fsig(p) for p in rec_files),
+                release_sig(),
+                *map(fsig, rec_files),
                 code_sig(
                     "record", "checks.body", "checks.holds", "checks.lengths", "checks.surface", "balance", "rays"
                 ),

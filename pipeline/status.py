@@ -71,18 +71,15 @@ def collect():
     items["verify"] = ver
     items["verify (blender)"] = _stage_status(lambda: stages.verify(True))
 
-    body_flag = "" if not CARRIED else f" --body {BODY}"
+    def fresh(name):  # render and verify are kept with or without --blender
+        return "fresh" in (items[name]["status"], items.get(f"{name} (blender)", {}).get("status"))
+
     if items["sources"]["status"] != "fresh":
-        nxt = "uv run python -m pipeline fetch"
-    elif items["geometry"]["status"] != "fresh" or items["build"]["status"] != "fresh":
-        nxt = f"uv run python -m pipeline all --no-runtime{body_flag}"
-    elif items["verify"]["status"] != "fresh" and items["verify (blender)"]["status"] != "fresh":
-        nxt = f"uv run python -m pipeline verify{body_flag}"
-    elif items["runtime"]["status"] != "fresh":
-        nxt = f"uv run python -m pipeline all{body_flag}"
-    else:
-        nxt = "up to date"
-    info["next"] = nxt
+        info["next"] = "uv run python -m pipeline fetch"
+    elif all(fresh(name) for name in ("geometry", "carry", "build", "render", "runtime", "verify") if name in items):
+        info["next"] = "up to date"
+    else:  # `all` without --only, --no-runtime or --no-record: the one command that keeps every stage it runs
+        info["next"] = "uv run python -m pipeline all" + ("" if not CARRIED else f" --body {BODY}")
     info["distFiles"] = sum(1 for p in DIST.rglob("*") if p.is_file()) if DIST.exists() else 0
     info["releaseMeta"] = (DIST / f"{NAME}.json").exists()
     return info

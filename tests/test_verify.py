@@ -172,6 +172,8 @@ def test_the_stretch_check_fails_a_jump_in_a_clip_or_a_sweep_and_a_neutral_pose_
         return smooth(skeleton, path, local_q, world) * (1.3 if degrees > 100 else 1.0)
 
     monkeypatch.setattr(stretch, "length", stepped)
+    # an edit of the stretch code makes its ratios anew (their key holds the code); this swap, in a store of its own
+    monkeypatch.setattr(lengths, "BUILD", tmp_path / "stepped")
     ok, detail = check("{public: true}")
     assert not ok and detail.startswith("jump: m +0.")
     assert "jumps: 1 in clip frames, 1 in sweeps" in detail and "at bend frame 20.00" in detail, detail

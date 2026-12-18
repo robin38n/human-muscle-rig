@@ -256,12 +256,9 @@ def measured(models, frames, log=print):
         with trace.aside():
             stored.parent.mkdir(parents=True, exist_ok=True)
             packed = {}
+            keep = set(hashes.values())  # this run's postures: the store holds what one run measures, no more
             for v in models:
-                # Keep all cached postings for this base_key (bounded for safety)
-                items_v = list(known[v].items())
-                if len(items_v) > 8192:
-                    keep = {hashes[name] for name in frames}
-                    items_v = [(k, val) for k, val in items_v if k in keep]
+                items_v = [(k, val) for k, val in known[v].items() if k in keep]
                 packed[f"{v}_keys"] = np.array([k for k, _ in items_v], dtype="U16")
                 packed[f"{v}_counts"] = np.array([(val[0], val[1]) for _, val in items_v], dtype=np.int64)
                 packed[f"{v}_fronts"] = (
