@@ -386,11 +386,6 @@ def ring_targets(holds, setup, frame):
     return out
 
 
-def ring_hold(holds, setup, frame):
-    """The hold of a clip in force at a frame (`hold_in`), each ring that moves then where it is (`ring_targets`)."""
-    return {**hold_in(holds, frame), **ring_targets(holds, setup, frame)}
-
-
 def _settled(hold):
     """A hold in the form of the metadata without its rings' `from`: where it holds them once they have moved."""
     return {a: {k: v for k, v in e.items() if k != "from"} for a, e in hold.items()}

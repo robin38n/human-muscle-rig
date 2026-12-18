@@ -78,10 +78,3 @@ def grow_inward(occ, depth, distance, h=H):
     d, nearest = ndimage.distance_transform_edt(~occ, return_indices=True)
     near_depth = depth[tuple(nearest)]
     return (d > 0) & (d * h <= distance) & (depth >= near_depth + 0.5 * d * h)
-
-
-def grow_outward(occ, depth, distance, h=H):
-    """Voxels within `distance` of `occ` that lie closer to the skin than the nearest occupied voxel."""
-    d, nearest = ndimage.distance_transform_edt(~occ, return_indices=True)
-    near_depth = depth[tuple(nearest)]
-    return (d > 0) & (d * h <= distance) & (depth <= near_depth - 0.5 * d * h)

@@ -1638,7 +1638,7 @@ def test_a_ring_held_at_another_place_or_tilt_moves_there_between_the_keys_on_it
         tilts.append(tilt)
     s = np.arange(16) / 15
     assert np.allclose(tilts, 20 - 10 * s * s * (3 - 2 * s))  # eased as the keys ease
-    assert np.allclose(anchors.ring_hold(holds, rings, 15)["palm_r"]["point"], holds[1]["hold"]["palm_r"]["point"])
+    assert np.allclose(anchors.ring_targets(holds, rings, 15)["palm_r"]["point"], holds[1]["hold"]["palm_r"]["point"])
     times, q, lift = motion.sample("ring_moved")
     placed, root = anchors.place_clip(m, motion, "ring_moved", q, lift)
     frames = anchors.held_frames(m.skeleton, m.layers, placed, root, holds, motion.anchors, rings)
