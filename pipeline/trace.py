@@ -2,7 +2,8 @@
 
 A record names the pipeline's code that ran, the files of the repository that were read (by content), the folders
 that were listed (by the names in them), the paths that were only asked about (there or not), the commands that were
-started, the locked dependencies the pipeline runs on and the Python. Code counts by what it means: a function by its
+started, the results kept apart (cache.kept) that were taken, the locked dependencies the pipeline runs on and the
+Python. Code counts by what it means: a function by its
 syntax tree, which comments, docstrings and formatting leave as it is, and a module by its own top level (its
 statements, class bodies and the names, decorators and computed defaults of its functions) as one more piece. A
 function that did not run is in no record, so an edit to it leaves the result standing.
@@ -261,6 +262,7 @@ class recording:
         self.callers = callers
         self.codes, self.named = set(), {}
         self.files, self.folders, self.paths, self.ran, self.wrote = {}, set(), set(), set(), set()
+        self.kept = {}  # results cache.kept keeps that the work took: {stamp: [their files]}
         self.covered = False  # a recording opened above it in its thread takes what happens there
         self.told = False  # whether `names` has given the files imported before any recording
 
@@ -320,6 +322,7 @@ class recording:
         self.told = True
         out = {"code": {f: sorted(n) for f, n in code.items()}, "sources": {f: self.sources.get(f) for f in code}}
         out["files"], self.files = self.files, {}
+        out["kept"], self.kept = self.kept, {}
         for k in ("folders", "paths", "ran", "wrote"):
             vals = getattr(self, k)
             setattr(self, k, set())
@@ -335,6 +338,7 @@ class recording:
         for file, signed in names["files"].items():
             if self.files.setdefault(file, signed) != signed and file not in self.wrote | set(names["wrote"]):
                 raise Changed(f"{file} changed while the work ran")
+        self.kept.update(names["kept"])
         for kind in ("folders", "paths", "ran", "wrote"):
             getattr(self, kind).update(names[kind])
 
@@ -367,6 +371,7 @@ class recording:
                 "folders": {f: listing(f) for f in sorted(set(names["folders"]) - set(leave))},
                 "paths": {f: kind(f) for f in sorted(set(names["paths"]) - files - set(leave))},
                 "ran": names["ran"],
+                **({"kept": dict(sorted(names["kept"].items()))} if names["kept"] else {}),
             }
 
 
@@ -441,6 +446,15 @@ def code_of(used):
     return {**record, "code": code, "files": {}, "folders": {}, "paths": {}}
 
 
+def took(stamp, outputs):
+    """Count the result that `cache.kept` keeps by `stamp`, in its files `outputs`, as taken by the work being
+    recorded in this thread: `changed` then also asks whether that result still stands."""
+    names = [_relative(path) for path in (stamp, *outputs)]
+    if all(names):
+        for recording in _targets():
+            recording.kept[names[0]] = names[1:]
+
+
 def content(file):
     path = ROOT / file
     try:
@@ -501,4 +515,24 @@ def changed(record, now=None):
         out += [f"code {file} {piece}" for piece, was in found.items() if now["code"].get(file, {}).get(piece) != was]
     for section, word in (("files", "file"), ("folders", "folder"), ("paths", "path")):
         out += [f"{word} {name}" for name, was in record[section].items() if now[section].get(name) != was]
+    # a result kept apart stands while its own record does: an edit to code that ran only where it was made counts too
+    for stamp, made in record.get("kept", {}).items():
+        if unkept(stamp, made):
+            out.append(f"what made {(made or [stamp])[0]}")
     return out
+
+
+def unkept(stamp, outputs):
+    """Why a result `cache.kept` keeps by `stamp`, a path from the repository, no longer stands, or None: its record
+    has changed, or one of its files `outputs` is not the one that was made."""
+    try:
+        held = json.loads((ROOT / stamp).read_text())
+        moved = changed(held["used"])
+    except (OSError, ValueError, TypeError, KeyError):
+        return "no record of what made it"
+    if moved:
+        return f"{moved[0]}{f' and {len(moved) - 1} more' if len(moved) > 1 else ''} changed"
+    for output in outputs:
+        if held["made"].get(Path(output).name) != content(output):
+            return f"{Path(output).name} is not the file that was made"
+    return None

@@ -38,17 +38,9 @@ def _stale(stamp, outputs):
     """Why the outputs are not what `stamp` records, or None while they stand."""
     if not enabled:
         return "--fresh"
-    try:
-        held = json.loads(stamp.read_text())
-        moved = trace.changed(held["used"])
-    except (OSError, ValueError, TypeError, KeyError):
-        return "no record of what made it"
-    if moved:
-        return f"{moved[0]}{f' and {len(moved) - 1} more' if len(moved) > 1 else ''} changed"
-    for output in outputs:
-        if held["made"].get(output.name) != trace.content(Path(os.path.relpath(output, ROOT)).as_posix()):
-            return f"{output.name} is not the file that was made"
-    return None
+    return trace.unkept(
+        Path(os.path.relpath(stamp, ROOT)).as_posix(), [Path(os.path.relpath(o, ROOT)).as_posix() for o in outputs]
+    )
 
 
 def kept(stamp, work, outputs, log=print, body=BODY):
@@ -71,6 +63,7 @@ def kept(stamp, work, outputs, log=print, body=BODY):
     else:
         log(f"{stamp.stem} unchanged: reusing {', '.join(o.relative_to(ROOT).as_posix() for o in outputs)}")
     trace.read(*outputs)
+    trace.took(stamp, outputs)
     return bool(why)
 
 

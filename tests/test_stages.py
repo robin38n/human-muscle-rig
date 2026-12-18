@@ -178,3 +178,40 @@ def test_the_runtime_stage_reads_the_code_that_runs_the_checks_outside_python_an
     assert {str(tmp_path / "a"), str(tmp_path / "b")} <= shown and not shown & {"build/library", "build/female/library"}
     monkeypatch.setenv("VIEWER_LIBRARY", "")  # none at all, as the README's pictures ask
     assert stages.runtime().key not in (default,) and stages.library() == []
+
+
+KEPT = '''import pickle
+
+from . import cache
+from .paths import BUILD
+
+
+def build(log=print):
+    """What the build takes from a process of its own, as the models are kept (model.py)."""
+    stored = BUILD / "model.pkl"
+    cache.kept(BUILD / "model.key", "model._store", [stored], log)
+    return pickle.loads(stored.read_bytes())
+
+
+def _store():
+    (BUILD / "model.pkl").write_bytes(pickle.dumps(assembled()))
+
+
+def assembled():
+    return "m"
+'''
+
+
+def test_the_build_runs_again_when_code_that_ran_only_where_a_result_it_took_was_made_changed(repo):
+    (repo / "pipeline" / "model.py").write_text(KEPT)
+    edit(repo, "pipeline/build.py", "from . import shape", "from . import model, shape")
+    read = '(RIG / "data.yaml").read_text())'
+    edit(repo, "pipeline/build.py", read, f"{read} + model.build()")
+    make(repo)
+    assert stale(repo) == "None" and (repo / "unreleased" / "dist" / "model.json").read_text() == "aam"
+    edit(repo, "pipeline/model.py", 'return "m"', 'return "m"  # as before')
+    assert stale(repo) == "None"
+    edit(repo, "pipeline/model.py", 'return "m"  # as before', 'return "mn"')  # it ran only where the model was made
+    assert stale(repo) == "what made build/model.pkl changed"
+    make(repo)
+    assert stale(repo) == "None" and (repo / "unreleased" / "dist" / "model.json").read_text() == "aamn"
