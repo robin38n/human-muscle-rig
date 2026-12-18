@@ -29,6 +29,7 @@ from . import (
     ports,
     pose,
     props,
+    sources,
     stretch,
     timing,
     trace,
@@ -136,11 +137,6 @@ def compress(source, target):
     tool = _gltf_transform()
     # 16-bit weights and texture coordinates: 8-bit weights alone move vertices by up to 0.4 mm in a deep bend
     subprocess.run([str(tool), "meshopt", str(source), str(target), *MESHOPT_OPTIONS], check=True, capture_output=True)
-
-
-def _file_sha256(path):
-    with open(path, "rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def _clip_digest(clip):
@@ -330,7 +326,7 @@ def write_sums():
     names = sorted(
         p.relative_to(DIST).as_posix() for p in DIST.rglob("*") if p.is_file() and p.name != f"{NAME}.SHA256SUMS"
     )
-    sums = [f"{_file_sha256(DIST / n)}  {n}" for n in names]
+    sums = [f"{sources.sha256(DIST / n)}  {n}" for n in names]
     (DIST / f"{NAME}.SHA256SUMS").write_text("\n".join(sums) + "\n", encoding="utf-8", newline="\n")
 
 
@@ -439,7 +435,7 @@ def run(log=print):
             def _do_meshopt(job):
                 fname, src = job
                 with trace.aside():
-                    src_sha = _file_sha256(src)
+                    src_sha = sources.sha256(src)
                 m_file = _cached_file(
                     fname,
                     cache.key("meshopt", src_sha, meshopt_key),
