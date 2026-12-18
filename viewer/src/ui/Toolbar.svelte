@@ -17,6 +17,7 @@
   import type { Mode } from "../engine/meta";
   import { layerName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
+  import { blocked } from "../state/layout";
   import RailMenu from "./RailMenu.svelte";
   import Range from "./Range.svelte";
   import { roving } from "./roving";
@@ -185,7 +186,7 @@
           {#each MODELS as m (m.id)}
             <button
               aria-pressed={model.id === m.id}
-              disabled={m.id === "compare" && viewer.compareBodies}
+              disabled={m.id === "compare" && blocked(viewer.layout, "models")}
               onclick={() => choose(m.id)}
               use:tip={{ note: t(lang, m.note) }}
             >
@@ -194,7 +195,7 @@
             </button>
           {/each}
         </div>
-        {#if viewer.compareBodies}
+        {#if blocked(viewer.layout, "models")}
           <p class="reason">{t(lang, "notWithSexes")}</p>
         {/if}
       </RailMenu>
@@ -208,7 +209,7 @@
           {#each SEXES as s (s.id)}
             <button
               aria-pressed={sex.id === s.id}
-              disabled={s.id === "compare" && viewer.compare}
+              disabled={s.id === "compare" && blocked(viewer.layout, "sexes")}
               onclick={() => chooseSex(s.id)}
               use:tip={{ note: t(lang, s.note) }}
             >
@@ -217,7 +218,7 @@
             </button>
           {/each}
         </div>
-        {#if viewer.compare}
+        {#if blocked(viewer.layout, "sexes")}
           <p class="reason">{t(lang, "notWithModels")}</p>
         {/if}
       </RailMenu>

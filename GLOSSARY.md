@@ -28,5 +28,8 @@ One file of `docs/adr/`, a decision with its reasons and the known limits, cited
 **Other body**:
 In the comparison of the sexes, the body beside the one being worked on: it follows its view and shows what its own data has of it.
 
+**Pane layout**:
+How the viewer's stage is split, one figure, the two models of a body or the two bodies side by side, and what each pane shows.
+
 **Own pose**:
 A pose set by hand in the viewer: its angles, what holds it in place and the limbs that bend to their holds, else standing on the floor, and the pose it started from.

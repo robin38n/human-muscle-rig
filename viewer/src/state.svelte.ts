@@ -43,7 +43,8 @@ import { ClipMaker } from "./state/making.svelte";
 import { FILE, LIBRARY } from "./state/names";
 import type { Side } from "./state/side";
 import { OtherBody, shownBy } from "./state/other.svelte";
-import { Figure, type FigureParts, PANES, loadFigure, pickersOf } from "./state/figure.svelte";
+import { Figure, type FigureParts, loadFigure, pickersOf } from "./state/figure.svelte";
+import { type Layout, type PaneUse, blocked, paneUses } from "./state/layout";
 import type { OwnPose } from "./state/own.svelte";
 import { History, type Snapshot } from "./state/undo";
 
@@ -145,14 +146,8 @@ export class Viewer {
 
   /** Counts the frames drawn: the debug preview follows it, because the camera is not reactive. */
   drawn = $state(0);
-
-  /**
-   * The comparison of the sexes: the other body beside this one, the male one first, each in the model drawn, in one
-   * view (`setCompareBodies`). Not with the comparison of the models. `partnerLoading` while the other one loads,
-   * `partnerLacks` while it cannot show what this one does (a pose or clip of the file open, the clip being made, or a
-   * library file the other body has none of), and stands as the viewer starts instead.
-   */
-  compareBodies = $state(false);
+  /** How the stage is split (state/layout.ts): one figure, the two models, or the two bodies side by side. */
+  layout = $state<Layout>("one");
   partnerLoading = $state(false);
 
   /**
@@ -274,7 +269,7 @@ export class Viewer {
 
   /** Both models side by side, in one pose and one view (the full one is `variant` then); the solid view only. */
   get compare(): boolean {
-    return this.figure.compare;
+    return this.layout === "models";
   }
 
   get clip(): string | null {
@@ -367,13 +362,14 @@ export class Viewer {
   #show(variant: Variant, compare: boolean, keepCamera = false) {
     if (!this.figure.models[variant]) throw new Error(`no ${variant} model`);
     if (compare && !this.figure.models.lite) throw new Error("no lighter model to compare with");
-    if (compare && this.compareBodies) throw new Error("compare the two models or the two sexes, not both");
+    if (compare && blocked(this.layout, "models")) throw new Error("compare the two models or the two sexes, not both");
     if (variant === this.variant && compare === this.compare) return;
     const entering = compare && !this.compare;
     this.figure.show(variant, compare);
     this.#beside?.show(variant, false);
     this.#beside?.only("none");
-    this.#view.split(compare || this.compareBodies);
+    if (compare || this.compare) this.layout = compare ? "models" : "one";
+    this.#view.split(this.layout !== "one");
     if (!this.modes.includes(this.mode)) this.setMode("normal");
     else this.#repaint(); // the pickers follow the palette
     if (entering && !keepCamera) this.#view.fitBack();
@@ -555,11 +551,11 @@ export class Viewer {
   async setCompareBodies(on: boolean) {
     if (on === this.compareBodies) return;
     if (!on) return this.#leaveBodies();
-    if (this.compare) throw new Error("compare the two models or the two sexes, not both");
+    if (blocked(this.layout, "sexes")) throw new Error("compare the two models or the two sexes, not both");
     const other = this.bodies.find((b) => b !== this.body);
     if (!other) throw new Error("no other body is built");
     const ticket = ++this.#ticket;
-    this.compareBodies = true;
+    this.layout = "sexes";
     this.partnerLoading = true;
     this.#view.split(true);
     this.#view.fitBack();
@@ -608,10 +604,14 @@ export class Viewer {
   get partnerLacks(): boolean {
     return this.#other?.lacks ?? false;
   }
+  /** The comparison of the sexes: the other body beside this one, the male one first (`setCompareBodies`). */
+  get compareBodies(): boolean {
+    return this.layout === "sexes";
+  }
 
-  /** The pane this body draws in the comparison of the sexes: the male one first. */
-  get ownPane(): number {
-    return this.body === "male" ? 0 : 1;
+  /** What each pane of the layout shows: whose figure, which model, whether handles and marks, its name. */
+  get paneUses(): PaneUse[] {
+    return paneUses(this.layout, this.variant, this.body);
   }
 
   /** Both models side by side, the full one first, in the pose and the view shown now; off: the full model alone. */
@@ -732,18 +732,16 @@ export class Viewer {
       figure.placeEquipment();
       figure.placeGuides();
     }
-    // each pane draws its own figure, from the one camera: in the comparison of the models its model, in that of the
-    // sexes its body's
-    const own = this.ownPane;
+    // each pane draws its figure in its model, from the one camera (state/layout.ts)
+    const uses = this.paneUses;
     const beside = this.#beside;
-    if (this.compare) this.#view.render((pane) => this.figure.only(PANES[pane]));
-    else if (this.compareBodies) {
-      this.#view.render((pane) => {
-        this.figure.only(pane === own ? this.variant : "none");
-        beside?.only(pane === own ? "none" : this.variant);
+    if (uses.length > 1) {
+      this.#view.render((k) => {
+        this.figure.only(uses[k].figure === "this" ? uses[k].variant : "none");
+        beside?.only(uses[k].figure === "other" ? uses[k].variant : "none");
       });
+      this.figure.only(null);
     } else this.#view.render();
-    if (this.compare || this.compareBodies) this.figure.only(null);
     beside?.only("none");
     this.#place();
     this.#other?.follow();
@@ -1138,12 +1136,13 @@ export class Viewer {
    */
   click(clientX: number, clientY: number) {
     const pane = this.#view.paneAt(clientX, clientY);
-    if (this.compareBodies && pane !== this.ownPane) {
+    const use = this.paneUses[pane] ?? this.paneUses[0];
+    if (use.figure === "other") {
       // the other body's pane: it picks on its own figure, whose cells are this one's; a mark is on this body's skin
       if (!(this.marking && this.tab === "debug")) this.#pickCell(this.#cellBeside(pane, clientX, clientY));
       return;
     }
-    const variant = this.compare ? PANES[pane] : this.variant;
+    const variant = use.variant;
     const figure = this.figure.models[variant]!;
     if (this.marking && this.tab === "debug") {
       const alpha = this.figure.palette.image.data as Uint8Array;
@@ -1287,7 +1286,8 @@ export class Viewer {
   // The handles and marks as each pane draws them: the same points through the one camera.
   #place() {
     const panes = this.#view.panes();
-    const mine = (k: number) => !this.compareBodies || k === this.ownPane; // the other body's pane shows none of these
+    const uses = this.paneUses;
+    const mine = (k: number) => uses[k]?.own ?? true; // the other body's pane shows none of these
     const handles = panes.map(() => ({}) as Record<string, [number, number]>);
     const points: THREE.Vector3[] = [];
     if (this.editing && this.angles && this.uiVisible) {
@@ -1300,7 +1300,7 @@ export class Viewer {
     const at = this.uiVisible ? this.marks.map((m) => new THREE.Vector3(...m.point)) : [];
     const marks = panes.map((_, k) => (at.length && mine(k) ? this.#view.project(at, k) : []));
     const shows = points.length > 0 || at.length > 0;
-    if (shows || this.#shows || this.compare || this.compareBodies || this.screen.panes.length > 1) {
+    if (shows || this.#shows || this.layout !== "one" || this.screen.panes.length > 1) {
       this.screen = { panes, handles, marks };
     }
     this.#shows = shows;
@@ -1321,9 +1321,9 @@ export class Viewer {
     this.#other = null;
     this.#beside?.dispose();
     this.#beside = null;
-    this.compareBodies = false;
+    this.layout = "one";
     this.partnerLoading = false;
-    this.#view.split(this.compare);
+    this.#view.split(false);
     this.#view.state.dirty = true;
   }
 

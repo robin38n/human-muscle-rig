@@ -34,12 +34,12 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
   it("draws the other body's figure in the second pane in this view, and lets it go when left", async () => {
     const { his, her } = pair();
     await his.v.setCompareBodies(true);
-    expect([his.v.compareBodies, his.v.partnerLoading, his.v.partnerLacks, his.v.ownPane]).toEqual([
-      true,
-      false,
-      false,
-      0,
-    ]);
+    expect([
+      his.v.compareBodies,
+      his.v.partnerLoading,
+      his.v.partnerLacks,
+      his.v.paneUses.findIndex((u) => u.own),
+    ]).toEqual([true, false, false, 0]);
     expect(his.touched.fits).toHaveLength(1); // backed off for the narrower pane, as the comparison of the models does
     expect(her().pose).toBe(his.v.pose);
     his.v.render();
