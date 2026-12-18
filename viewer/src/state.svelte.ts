@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { type Body, type BodyId, bodiesIn, changeBody, startBody, viewFor } from "./bodies";
+import { type Body, type BodyId, bodiesIn, changeBody, startBody, viewBeside } from "./bodies";
 import { type DebugState, type Mark, type SetupProps, type UseSource, nameOf, poseSpec, tidyAngles } from "./debug";
 import {
   FLOOR,
@@ -71,7 +71,7 @@ import { paintedCells, patchPick, surfaceCells, toggleCells } from "./selection"
 import { DebugStates } from "./state/debug";
 import { MotionFiles, type Origin, type Shelf } from "./state/files";
 import { ClipMaker } from "./state/making.svelte";
-import { FILE, LIBRARY } from "./state/names";
+import { EXAMPLE, FILE, LIBRARY } from "./state/names";
 import type { Side } from "./state/side";
 import { History, type Snapshot } from "./state/undo";
 
@@ -215,7 +215,8 @@ export class Viewer {
   /**
    * The comparison of the sexes: the other body beside this one, the male one first, each in the model drawn, in one
    * view (`setCompareBodies`). Not with the comparison of the models. `partnerLoading` while the other one loads,
-   * `partnerLacks` while it cannot show what this one does (a pose of a file or library of this body only).
+   * `partnerLacks` while it cannot show what this one does (a pose or clip of the file open, the clip being made, or a
+   * library file the other body has none of), and stands as the viewer starts instead.
    */
   compareBodies = $state(false);
   partnerLoading = $state(false);
@@ -1079,13 +1080,15 @@ export class Viewer {
   }
 
   /**
-   * The view handed over from another body (bodies.ts): an own pose is placed anew, by its holds or on the floor. What
-   * this body cannot show, a library it has no files of, leaves the view the viewer starts with. Whether it shows the
-   * pose or clip the view names.
+   * The view handed over from another body (bodies.ts): an own pose is placed anew, by its holds or on the floor. A pose,
+   * clip or equipment this body has none of (another body's file or library) leaves the pose the viewer starts in, in
+   * the rest of the view. Whether it shows the pose or clip the view names.
    */
   async takeView(view: Partial<DebugState>): Promise<boolean> {
+    const lacks = !this.#has(view);
+    const start = { pose: EXAMPLE + (this.meta.poses.stand ? "stand" : "rest"), clip: null, useFrom: null };
     try {
-      await this.setState(view);
+      await this.setState(lacks ? { ...view, ...start, hold: undefined, reach: undefined } : view);
     } catch {
       return false;
     }
@@ -1093,9 +1096,17 @@ export class Viewer {
       if (this.holds) this.#edit(this.angles);
       else this.ground();
     }
-    const asked = view.pose ?? view.clip?.name ?? null;
-    const shown = this.pose ?? this.clip;
-    return asked === null || (shown !== null && nameOf(shown) === nameOf(asked));
+    return !lacks;
+  }
+
+  // Whether this body has the pose, the clip and the equipment of an own pose a view names.
+  #has({ pose, clip, setup }: Partial<DebugState>): boolean {
+    if (pose) return this.#motion.keyOf("pose", pose) in this.poses;
+    if (clip) {
+      const key = this.#motion.keyOf("clip", clip.name);
+      return key in this.clips || this.#figure.clips.has(key); // the library's before their frames are placed
+    }
+    return !setup || this.#setups.has(setup);
   }
 
   /** Lower or raise the figure so that its lowest point rests on the floor; one that keeps its holds stays. */
@@ -2033,7 +2044,7 @@ export class Viewer {
       do {
         this.#again = false;
         const state = this.state();
-        const shown = await partner.viewer.takeView({ ...viewFor(state), theme: state.theme, scene: state.scene });
+        const shown = await partner.viewer.takeView(viewBeside(state));
         if (this.#partner === partner) this.partnerLacks = !shown;
       } while (this.#again && this.#partner === partner);
     })();

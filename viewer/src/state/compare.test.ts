@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Body } from "../bodies";
 import { panesOf } from "../engine/panes";
 import type { Partner } from "../state.svelte";
-import { cellOf, meta, stubBrowser, viewer } from "./harness";
+import { cellOf, examples, meta, stubBrowser, surfaces, viewer } from "./harness";
 
 // The comparison of the sexes (state.svelte.ts): the other body's viewer over its pane, following this one's view.
 stubBrowser();
@@ -14,11 +14,13 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
   const m = meta!;
 
   // A viewer of the male body, and one of the female body that its comparison loads (`load` may hold it back or fail),
-  // on a canvas that only keeps where it is laid.
-  function pair(load: (partner: Partner) => Promise<Partner> = async (partner) => partner) {
+  // on a canvas that only keeps where it is laid; `posed`: both with the examples and the surfaces they rest with.
+  function pair(load: (partner: Partner) => Promise<Partner> = async (partner) => partner, posed = false) {
     vi.stubGlobal("requestAnimationFrame", () => 1);
     vi.stubGlobal("cancelAnimationFrame", () => {});
-    const hers = viewer(m, "full", undefined, { body: FEMALE, bodies: [MALE, FEMALE] });
+    const data = posed ? { motion: examples!, surface: (name: string) => surfaces![name] } : {};
+    const hers = viewer(m, "full", undefined, { body: FEMALE, bodies: [MALE, FEMALE], ...data });
+    const library = posed ? [{ name: "his.json", text: JSON.stringify({ poses: { arch: { angles: { spine_02: { flexion: 10 } } } } }) }] : []; // prettier-ignore
     const laid = { style: "", remove: vi.fn() };
     const canvas = {
       getAttribute: () => laid.style,
@@ -30,6 +32,8 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
       body: MALE,
       bodies: [MALE, FEMALE],
       openPartner: () => load({ viewer: hers.v, canvas }),
+      library,
+      ...data,
     });
     return { his, hers, laid, canvas, dispose };
   }
@@ -94,6 +98,42 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
     his.v.render(); // the other body follows each frame drawn
     expect([hers.v.time, hers.v.playing]).toEqual([1.25, false]);
   });
+
+  // what the file open or the clip being made holds is written on this body: the other one stands as it starts
+  it.skipIf(!examples || !surfaces)(
+    "shows nothing of the open file or the clip being made beside it, and says so",
+    async () => {
+      const { his, hers } = pair(undefined, true);
+      await his.v.setCompareBodies(true);
+      const file = { poses: { lean: { angles: { spine_02: { flexion: 25 } } } }, clips: { sway: { keys: [{ time: 0, pose: "stand" }, { time: 1, pose: "lean" }] } } }; // prettier-ignore
+      his.v.openFile(JSON.stringify(file), "mine.json");
+      const beside = async (lacks: boolean) => {
+        his.v.render(); // the other body follows each frame drawn
+        await vi.waitFor(() => expect(his.v.partnerLacks).toBe(lacks));
+        return [hers.v.pose, hers.v.clip, hers.v.angles];
+      };
+      // from an example, which both show, to what only this body has
+      const lacks = async (show: () => unknown) => {
+        his.v.selectPose("plank");
+        expect(await beside(false)).toEqual(["plank", null, null]);
+        await show();
+        expect(await beside(true)).toEqual(["stand", null, null]);
+      };
+      await lacks(() => his.v.selectPose("file/lean"));
+      await lacks(() => his.v.selectPose("library/his.json/arch")); // her library has no file of that name
+      await lacks(async () => {
+        await his.v.selectClip("file/sway");
+        his.v.scrub(0.5);
+      });
+      his.v.makeClip("file/sway");
+      await lacks(async () => {
+        await his.v.selectClip(his.v.madeKey);
+        his.v.scrub(0.25);
+      });
+      await his.v.setPose({ clip: "turn", time: 0.5 });
+      expect(await beside(false)).toEqual([null, "turn", null]);
+    },
+  );
 
   it("picks on the other body in its pane, with the cells of both", async () => {
     const { his, hers } = pair();

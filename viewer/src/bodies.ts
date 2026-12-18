@@ -42,12 +42,23 @@ export function startBody(bodies: Body[], search: string): Body {
  * stay out, as the page starts on those chosen (look.ts), and so does the comparison of the sexes, this body's own.
  */
 export function viewFor(view: DebugState): Partial<DebugState> {
-  const { about: _a, theme: _t, scene: _s, marks: _m, file: _f, making: _c, compareBodies: _b, ...rest } = view;
-  const left = (key?: string | null) => !!key && (key.startsWith(FILE) || key.startsWith(MAKING));
-  if (left(rest.useFrom?.name)) rest.useFrom = null;
-  if (!left(rest.pose) && !left(rest.clip?.name)) return rest;
+  const { theme: _t, scene: _s, ...rest } = viewBeside(view);
+  if (!written(rest.pose) && !written(rest.clip?.name)) return rest;
   return { ...rest, pose: null, clip: null, setup: null, hold: undefined, reach: undefined };
 }
+
+/**
+ * Of a view what the other body in the comparison of the sexes is handed: as `viewFor`, with theme and scene, and a
+ * pose or clip of the file open or the clip being made by its key, which the other body lacks (`Viewer.takeView`).
+ */
+export function viewBeside(view: DebugState): Partial<DebugState> {
+  const { about: _a, marks: _m, file: _f, making: _c, compareBodies: _b, ...rest } = view;
+  if (written(rest.useFrom?.name)) rest.useFrom = null;
+  return rest;
+}
+
+// A key of the file open or of the clip being made.
+const written = (key?: string | null) => !!key && (key.startsWith(FILE) || key.startsWith(MAKING));
 
 /** Load the page anew on another body, remembered, with the view handed over; `go` opens a URL. */
 export function changeBody(id: BodyId, view: DebugState, go = (url: string) => location.replace(url)) {
