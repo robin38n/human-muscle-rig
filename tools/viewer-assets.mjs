@@ -2,7 +2,8 @@
 // by Vite), with a list of the bodies the viewer reads first, and the library into viewer/public/library/: every motion
 // file (*.json) of the folders in VIEWER_LIBRARY (separated as PATH is; default build/library/ and that of each other
 // body, build/<body>/library/), those written on another body than the male one in a folder of its name, each folder with
-// an index the viewer reads when it starts. A folder that is missing adds nothing.
+// an index the viewer reads when it starts. A folder that is missing adds nothing; so does a body other than the one
+// asked for that is not wholly built.
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, delimiter, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,10 +36,13 @@ for (const id of BODIES) {
   if (meta.files.motion) files.push(meta.files.motion);
   // the equipment: one GLB per setup, at the names the metadata gives
   files.push(...Object.values(meta.setups).map(({ files: setup }) => setup.glb));
-  for (const f of files) {
-    if (!existsSync(join(root, dist, f))) missing(f);
-    cpSync(join(root, dist, f), join(target, f));
+  const absent = files.find((f) => !existsSync(join(root, dist, f)));
+  if (absent && id === body) missing(absent);
+  if (absent) {
+    console.warn(`left out the ${id} model: ${dist}/${absent} is missing`);
+    continue;
   }
+  for (const f of files) cpSync(join(root, dist, f), join(target, f));
   shown.push({ id, metadata: `${name}.json` });
   copied += files.length;
 }

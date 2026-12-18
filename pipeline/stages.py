@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 from . import cache, trace
-from .paths import BUILD, DIST, NAME, ROOT
+from .paths import BODIES, BUILD, DIST, NAME, ROOT, build_of
 
 STAMPS = BUILD / "stages"
 RELEASE = BUILD / "release.pkl"  # build.Release as the build stage worked it out
@@ -180,9 +180,11 @@ def render(draw):
 
 def library():
     """The folders whose motion files the viewer bundles, as tools/viewer-assets.mjs reads them: those VIEWER_LIBRARY
-    names (separated as PATH is, relative to the repository) when it is set, else build/library/."""
+    names (separated as PATH is, relative to the repository) when it is set, else every body's library folder
+    (build/library/, build/<body>/library/)."""
     named = os.environ.get("VIEWER_LIBRARY")
-    return [f for f in (named if named is not None else "build/library").split(os.pathsep) if f]
+    each = os.pathsep.join((build_of(body) / "library").relative_to(ROOT).as_posix() for body in BODIES)
+    return [f for f in (named if named is not None else each).split(os.pathsep) if f]
 
 
 def runtime():

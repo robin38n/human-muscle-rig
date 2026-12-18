@@ -168,11 +168,12 @@ def test_the_runtime_stage_reads_the_code_that_runs_the_checks_outside_python_an
     monkeypatch.setattr(stages, "_tool_versions", lambda: [])
     monkeypatch.delenv("VIEWER_LIBRARY", raising=False)
     default = stages.runtime().key
-    assert {"pipeline/runtime.py", "tools", "viewer/src", "build/library"} <= set(asked)
+    assert {"pipeline/runtime.py", "tools", "viewer/src", "build/library", "build/female/library"} <= set(asked)
     asked.clear()
     elsewhere = f"{tmp_path / 'a'}{stages.os.pathsep}{tmp_path / 'b'}"
     monkeypatch.setenv("VIEWER_LIBRARY", elsewhere)
     assert stages.runtime().key != default
-    assert {str(tmp_path / "a"), str(tmp_path / "b")} <= set(asked) and "build/library" not in asked
+    shown = set(asked)
+    assert {str(tmp_path / "a"), str(tmp_path / "b")} <= shown and not shown & {"build/library", "build/female/library"}
     monkeypatch.setenv("VIEWER_LIBRARY", "")  # none at all, as the README's pictures ask
     assert stages.runtime().key not in (default,) and stages.library() == []
