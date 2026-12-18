@@ -31,7 +31,7 @@ LIMB_LIMITS = {"upper": 0.02, "lower": 0.01}
 # at the end of a joint's range: share of the triangles between it and the rest of the body that may be
 # distorted or flipped. An arm straight overhead reaches 13 % and 19 %.
 JOINT_LIMITS = {"distorted": 0.20, "flipped": 0.22}
-# the lighter model, from its first build with a quarter in hand (owner, 2026-11-19): with the arm
+# the lighter model, from its first build with a quarter in hand (owner): with the arm
 # straight overhead the one surface stretches over the armpit, 29 % of the triangles round the shoulder distorted
 LITE_JOINT_LIMITS = {"distorted": 0.36, "flipped": 0.22}
 # rotations whose range is that of a bent joint (rig/limits.yaml): their ends are also posed with the joint bent, by

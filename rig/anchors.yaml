@@ -92,7 +92,7 @@ anchors:
   back:
     region: [pelvis, spine, scapula]
 
-  # Places a seated, kneeling, lying or side-lying figure rests on (2026-11-26). Each point lies on the skin and
+  # Places a seated, kneeling, lying or side-lying figure rests on. Each point lies on the skin and
   # moves with its joint; on a plane the part of its region within `within` of it that reaches furthest rests
   # there, so that the contact holds as the part tilts; on a point, a line, a pin or another place of the body the
   # point itself is held.

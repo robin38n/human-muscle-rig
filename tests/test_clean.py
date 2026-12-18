@@ -76,7 +76,7 @@ built = pytest.mark.skipif(
 @built
 @pytest.mark.parametrize("variant", ["full", "lite"])
 def test_the_flank_in_the_bottom_of_the_squat_in_use_reads_clean(variant):
-    # the owner's case (2026-11-25): the transversus abdominis holds under the external oblique, which has no role
+    # the owner's case: the transversus abdominis holds under the external oblique, which has no role
     m = pickle.loads((BUILD / ("model.pkl" if variant == "full" else "lite.pkl")).read_bytes())
     lattice = patches.Lattice.load()
     patches.apply(m, variant, lattice=lattice)

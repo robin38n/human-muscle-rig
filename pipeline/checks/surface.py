@@ -18,7 +18,7 @@ from .files import _metadata
 SEE_THROUGH = {"full": 0.0016, "lite": 0.004}
 # the lighter surface follows the full one: in any pose or clip frame at most FOLLOW_SHARE of its vertices move
 # more than FOLLOW metres towards or away from the full model's nearest vertex, against the rest pose
-FOLLOW, FOLLOW_SHARE = 0.01, 0.01  # from the first build: 0.7 % (t_pose); owner, 2026-11-19
+FOLLOW, FOLLOW_SHARE = 0.01, 0.01  # from the first build: 0.7 % (t_pose); set by the owner
 
 
 def closed_manifold(V, F):

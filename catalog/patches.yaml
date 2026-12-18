@@ -22,7 +22,7 @@ patches:
     covering:
       - {structure: external_oblique, cell: 334, variants: [lite]}  # the full model: all of it shared (cell 378)
       - {structure: sartorius, cell: 336}
-      # not the rectus femoris (its cell 338 retired, 2026-11-25): 4 cm² in two spots on the full model, under the
+      # not the rectus femoris (its cell 338 retired): 4 cm² in two spots on the full model, under the
       # size of a region (ADR 19)
   - deep: [vastus_intermedius]
     depth_mm: 40
@@ -31,7 +31,7 @@ patches:
       - {structure: rectus_femoris, cell: 340}
       - {structure: vastus_lateralis, cell: 342}
       - {structure: vastus_medialis, cell: 344}
-      # not the iliotibial tract (its cell 398 retired, 2026-11-25): a fascia without a role of its own, it showed the
+      # not the iliotibial tract (its cell 398 retired): a fascia without a role of its own, it showed the
       # deep muscle's role as islands in its band (ADR 13.5)
   - deep: [gluteus_minimus]
     depth_mm: 40
@@ -39,7 +39,7 @@ patches:
     covering:
       - {structure: gluteus_medius, cell: 346}
       - {structure: gluteus_maximus, cell: 348, variants: [lite]}  # the full model has no such face
-      # not the iliotibial tract (its cell 400 retired, 2026-11-25), as for vastus intermedius above
+      # not the iliotibial tract (its cell 400 retired), as for vastus intermedius above
   - deep: [piriformis, deep_hip_rotators]
     depth_mm: 60
     variants: [full, lite]
@@ -56,7 +56,7 @@ patches:
     variants: [full, lite]
     covering:
       - {structure: trapezius_middle, cell: 356}
-      # trapezius lower: all of it shared with the erector spinae (cell 380; its own cell 358 retired, 2026-11-25)
+      # trapezius lower: all of it shared with the erector spinae (cell 380; its own cell 358 retired)
   - deep: [supraspinatus]
     depth_mm: 40
     variants: [full, lite]
@@ -87,7 +87,7 @@ patches:
       - {structure: trapezius_lower, cell: 374}
       - {structure: trapezius_upper, cell: 376}
       - {structure: thoracolumbar_fascia, cell: 402}
-  # shared cells (2026-11-25): with the first entry alone winning, the deep muscle of the second showed a hole there
+  # shared cells: with the first entry alone winning, the deep muscle of the second showed a hole there
   - joins: [iliacus, internal_oblique]
     covering:
       - {structure: external_oblique, cell: 378}
