@@ -4,7 +4,7 @@ A rigged muscle figure built by script from BodyParts3D 4.0, exported as GLB, US
 
 ## Rules
 
-- The repository is public on GitHub as `human-muscle-rig`: push `main` only. No GitHub Pages and no release until the owner approves them.
+- The repository is public on GitHub as `human-muscle-rig`. A change goes to `main` directly or through a feature branch and a pull request, depending on the topic; a pull request lands with conventional subjects, rebased or squashed under a conventional title. No GitHub Pages and no release until the owner approves them.
 - Commits: a subject line; a short body when the reason or the numbers aren't visible in the diff; then the Co-Authored-By trailer.
 - Scope: the model, the rig, generic exports and a few example poses and clips that show and test the rig. Exercises, routines, per-exercise muscle data, Swift packages, app UI and device policy belong in the consuming app.
 - The repository names only the movements of its examples: in files and commit messages a case is described by what the body does and by its numbers.
