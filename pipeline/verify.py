@@ -15,6 +15,7 @@ import shutil
 from pathlib import Path
 
 from . import kept, pose, rays, trace
+from .checks import keep_worst
 from .checks.body import (  # noqa: F401
     CONTACT_LIMITS,
     CROSSING,
@@ -173,7 +174,7 @@ def run(
     """Every check, on both models where it applies (ADR 13.7); `release` is build.Release; `rendered`, when
     given, runs before the first check that reads the renders and the reports of the tools outside Python.
 
-    `only`: comma-separated case-insensitive substrings to filter checks (skips record.measure and report.json).
+    `only`: comma-separated case-insensitive substrings to filter checks (no values of the examples, no report.json).
     `list_checks`: list every check and its cache status (cached/stale) without running them.
     `measure_record`: write build/verify/values.json (skipped automatically when `only` is set).
     `include_runtime`: include checks that read three.js/RealityKit renders and reports (False under `--no-runtime`).
@@ -181,6 +182,9 @@ def run(
     from . import balance, build, patches, stages, timing
 
     given_release = () if release is None else (kept.key(release),)  # a release in memory: no record sees it
+
+    def rel():
+        return get_release()
 
     @trace.once
     def get_release():
@@ -223,15 +227,14 @@ def run(
         counts, seen, fronts = rays.measured({"full": rel.full, "lite": rel.lite}, frames, log)
         return counts, {kind: list(group) for kind, group in kinds.items()}, seen, fronts, frames
 
-    def see_through(variant):
+    def see_through(variant, values):
         counts, kinds, _, _, frames = rays_from_outside()
         shown = get_release().model(variant)
-        return check_see_through(counts[variant], kinds, variant, lambda name: see_through_place(shown, frames[name]))
+        place = lambda name: see_through_place(shown, frames[name])  # noqa: E731
+        return check_see_through(counts[variant], kinds, variant, place, values)
 
     def seen(variant):
         return check_seen(get_release(), variant, get_motion(), lattice(), rays_from_outside()[2][variant])
-
-    memo = {}  # what the checks measure on each frame; the record of the examples reads it too
 
     @trace.once
     def colourings():
@@ -275,24 +278,25 @@ def run(
     meta_path = DIST / f"{NAME}.json"
     validate_mjs = ROOT / "tools" / "validate-gltf.mjs"
 
-    def _run_stance(variant):
-        rel = get_release()
-        shown = None if variant == "full" else rel.lite
-        ex = {}
-        res = check_stance(rel.full, *get_written(variant), shown, per_example=ex)
-        memo[("stance", variant)] = ex
-        return res
+    def balanced(values):
+        """The balance check, its least of each kind per example as it judges it (on the lighter model's surface)."""
+        each = {}
+        found = balance.check(rel().full, *get_written("full"), rel().lite, per_example=each)
+        for example, least in each.items():
+            for kind, measure in zip(balance.KINDS, ("balance", "balance_held")):
+                keep_worst(values, example, "full", measure, least[kind][0])
+        return found
 
-    def _run_grip(variant):
-        ex = {}
-        res = check_grip(get_release().full, *get_written(variant), per_example=ex)
-        memo[("grip", variant)] = ex
-        return res
-
-    def item(name, fn, given=(), runtime=False):
+    def item(name, fn, given=(), runtime=False, measures=False):
         """A check, kept by what it reads and runs (kept.result) and by `given`: the files that a command or a library
-        outside Python reads for it and the values from outside it (a function of them, where the build runs first)."""
-        return (name, fn, lambda: (*(given() if callable(given) else given), *given_release), runtime)
+        outside Python reads for it and the values from outside it (a function of them, where the build runs first).
+        `measures`: `fn` takes the dict its values per example go into (checks.keep_worst)."""
+
+        def judge():
+            values = {}
+            return (*(fn(values) if measures else fn()), values)
+
+        return (name, judge, lambda: (*(given() if callable(given) else given), *given_release), runtime)
 
     def variant_checks(variant):
         full_v = variant == "full"
@@ -355,13 +359,14 @@ def run(
                 ),
                 item(
                     f"deformation{sfx}",
-                    (lambda: check_deformation(get_release().rigged, get_release().clips, get_motion(), memo=memo))
+                    (lambda values: check_deformation(rel().rigged, rel().clips, get_motion(), values=values))
                     if full_v
                     else (
-                        lambda: check_deformation(
-                            get_release().lite, get_release().clips, get_motion(), LITE_LIMITS, memo, "lite"
+                        lambda values: check_deformation(
+                            rel().lite, rel().clips, get_motion(), LITE_LIMITS, "lite", values
                         )
                     ),
+                    measures=True,
                 ),
             ]
         )
@@ -370,13 +375,13 @@ def run(
                 [
                     item(
                         "structures stay apart",
-                        lambda: check_contacts(get_release().rigged, get_release().clips, get_motion(), memo),
+                        lambda values: check_contacts(rel().rigged, rel().clips, get_motion(), values),
+                        measures=True,
                     ),
                     item(
                         "limbs out of the trunk",
-                        lambda: check_limbs(
-                            get_release().rigged, get_release().clips, get_motion(), memo, limbs=get_limbs()
-                        ),
+                        lambda values: check_limbs(rel().rigged, rel().clips, get_motion(), get_limbs(), values),
+                        measures=True,
                     ),
                 ]
             )
@@ -391,31 +396,34 @@ def run(
                 item(
                     f"anchors and props{sfx}",
                     (
-                        lambda: check_anchors(
-                            get_release().full,
+                        lambda values: check_anchors(
+                            rel().full,
                             *get_written("full"),
-                            closed=get_release().lite,
-                            memo=memo,
+                            closed=rel().lite,
                             body=get_surface("full"),
                             enclosing=get_surface("lite"),
+                            values=values,
                         )
                     )
                     if full_v
                     else (
-                        lambda: check_anchors(
-                            get_release().full,
+                        lambda values: check_anchors(
+                            rel().full,
                             *get_written("lite"),
-                            get_release().lite,
-                            closed=get_release().lite,
-                            memo=memo,
+                            rel().lite,
+                            closed=rel().lite,
                             body=get_surface("lite"),
                             enclosing=get_surface("lite"),
+                            values=values,
+                            variant="lite",
                         )
                     ),
+                    measures=True,
                 ),
                 item(
                     "grip on a bar" if full_v else "grip on a bar, lite",
-                    lambda v=variant: _run_grip(v),
+                    lambda values, v=variant: check_grip(rel().full, *get_written(v), values=values, variant=v),
+                    measures=True,
                 ),
             ]
         )
@@ -423,20 +431,25 @@ def run(
             out.append(
                 item(
                     "bands",
-                    lambda: check_bands(get_release().full, *get_written("full"), get_release().lite, memo=memo),
+                    lambda values: check_bands(rel().full, *get_written("full"), rel().lite, values),
+                    measures=True,
                 )
             )
         out.append(
             item(
                 f"stance{sfx}",
-                lambda v=variant: _run_stance(v),
+                lambda values, v=variant: check_stance(
+                    rel().full, *get_written(v), None if v == "full" else rel().lite, values=values, variant=v
+                ),
+                measures=True,
             )
         )
         if full_v:
             out.append(
                 item(
                     "balance",
-                    lambda: balance.check(get_release().full, *get_written("full"), get_release().lite),
+                    balanced,
+                    measures=True,
                 )
             )
         out.append(
@@ -456,7 +469,8 @@ def run(
             [
                 item(
                     f"see-through{sfx}",
-                    lambda v=variant: see_through(v),
+                    lambda values, v=variant: see_through(v, values),
+                    measures=True,
                 ),
                 item(
                     f"cells and patches seen{sfx}",
@@ -480,11 +494,13 @@ def run(
         *variant_checks("lite"),
         item(
             "lite follows the full",
-            lambda: check_follows(get_release().full, get_release().lite, get_release().clips, get_motion(), memo),
+            lambda values: check_follows(rel().full, rel().lite, rel().clips, get_motion(), values),
+            measures=True,
         ),
         item(
             "stretch",
-            lambda: check_stretch(get_release().rigged, get_release().clips, get_motion(), log),
+            lambda values: check_stretch(rel().rigged, rel().clips, get_motion(), log, values=values),
+            measures=True,
         ),
         item(
             "highlights visible",
@@ -537,7 +553,7 @@ def run(
             summary.append({"name": name, "status": status})
         return summary
 
-    results, failed, waited, cached_hits = [], 0, False, 0
+    results, measured, failed, waited, cached_hits = [], [], 0, False, 0
     for name, check, given, after_rendered in selected:
         if after_rendered and rendered and not waited:
             rendered()
@@ -549,7 +565,8 @@ def run(
             return check()
 
         passed = lambda found: found[0] is True  # noqa: E731
-        ok, detail = timing.timed(f"check: {name}", kept.result, _kept(name), judged, *given(), keep=passed)
+        ok, detail, values = timing.timed(f"check: {name}", kept.result, _kept(name), judged, *given(), keep=passed)
+        measured.append(values)
         cached_hits += not ran
         log(f"{'PASS' if ok else 'SKIP' if ok is None else 'FAIL'}  {name:31s} {detail}{'' if ran else ' [cached]'}")
         results.append({"name": name, "ok": ok, "detail": detail})
@@ -566,23 +583,8 @@ def run(
         if measure_record:
             from . import record  # every value of every example, for the record (ADR 36)
 
-            measured = []
-
-            def measure():
-                written_cache = {v: get_written(v) for v in ("full", "lite")}
-                surf_cache = {v: get_surface(v) for v in ("full", "lite")}
-                rays = rays_from_outside()[0]
-                values = record.measure(get_release(), get_motion(), rays, log, memo, written_cache, surf_cache)
-                record.write(values)
-                measured.append(len(values))
-
-            # it takes what the checks measured (memo): made anew where one of them was
-            checks_kept = [kept.where(_kept(name)) for name, *_ in selected]
-            timing.timed("record", kept.result, "record", measure, *checks_kept, made=[record.VALUES])
-            with trace.aside():
-                count = measured[0] if measured else len(json.loads(record.VALUES.read_text("utf-8"))["examples"])
-            where = record.VALUES.relative_to(BUILD.parent)
-            log(f"values of {count} examples on both models in {where}{'' if measured else ' [cached]'}")
+            examples = record.write(measured)
+            log(f"values of {len(examples)} examples on both models in {record.VALUES.relative_to(BUILD.parent)}")
     if failed:
         raise SystemExit(f"{failed} check(s) failed")
     return results

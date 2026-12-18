@@ -7,7 +7,8 @@ import numpy as np
 
 from .. import fixtures, parallel, pose, rays
 from ..paths import BUILD
-from .body import _fill_memo
+from . import keep_worst
+from .body import _sampled, each_frame
 from .files import _metadata
 
 # share of the rays from outside that meet a face from behind first, in any authored pose or clip frame (ADR 13.7), from
@@ -85,7 +86,7 @@ def see_through_place(m, q):
     return names.get(most, f"cell {most}")
 
 
-def check_see_through(counts, kinds, variant, place=None):
+def check_see_through(counts, kinds, variant, place=None, values=None):
     """Rays from outside on a grid of rays.STEP from the directions an app views from (rays.VIEWED) whose first face
     is met from behind (ADR 13.7, 36): at most SEE_THROUGH[variant] of them in any authored pose or clip frame; the
     range sweeps are reported only.
@@ -96,6 +97,9 @@ def check_see_through(counts, kinds, variant, place=None):
     limit, problems, parts = SEE_THROUGH[variant], [], []
     for kind, names in kinds.items():
         share = {name: counts[name][0] / max(counts[name][1], 1) for name in names}
+        for name in names if kind != "range sweep" else ():
+            example = name if kind == "pose" else f"clip {name.rsplit(' frame ', 1)[0]}"
+            keep_worst(values, example, variant, "see_through", share[name])
         worst = max(share, key=share.get)
         total = sum(counts[name][0] for name in names) / max(sum(counts[name][1] for name in names), 1)
         if kind != "range sweep" and share[worst] > limit:
@@ -172,19 +176,16 @@ def follower(full, lite):
     return follows
 
 
-def check_follows(full, lite, clips, motion, memo=None):
+def check_follows(full, lite, clips, motion, values=None):
     """The lighter surface follows the full model's: each lighter vertex keeps its distance from the nearest
     vertex of the full model, posed as at rest (sampled clip frames and every pose)."""
     cell = np.concatenate([layer.cell for layer in lite.layers.values()])
     name = {i.cell: i.id for i in lite.instances}
     follows = follower(full, lite)
-    frames = [(f"{c['name']} frame {f}", c["rotations"][f]) for c in clips for f in range(0, len(c["times"]), 6)]
-    frames += [(f"pose {pose_name}", motion.local(pose_name)[0]) for pose_name in motion.poses]
+    frames = _sampled(clips, motion)
     share, most = (0.0, ""), (0.0, "")
-    local_cache = _fill_memo(memo, "follow", "lite", [q for _, q in frames], follows)
-    for where, q in frames:
-        key = ("follow", "lite", q.tobytes())
-        off, k, change = memo[key] if memo is not None else local_cache[key]
+    for (_, example, where, _), (off, k, change) in zip(frames, each_frame([q for *_, q in frames], follows)):
+        keep_worst(values, example, "lite", "follow", off)
         if off > share[0]:
             share = (off, where)
         if change > most[0]:

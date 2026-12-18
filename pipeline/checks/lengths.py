@@ -4,6 +4,7 @@ within bounds and without jumps."""
 import numpy as np
 
 from .. import kept, parallel, pose, rays, stretch
+from . import keep_worst
 from .files import _metadata
 
 # the stretch (ADR 11): every ratio lies within STRETCH_BOUNDS in every pose, clip frame and range sweep. A line
@@ -88,7 +89,7 @@ def stretch_ratios(skeleton, paths, series, log=print, store=True):
     return dict(zip(names, np.split(R, ends[:-1])))
 
 
-def check_stretch(m, clips, motion, log=print, paths=None, poses=None):
+def check_stretch(m, clips, motion, log=print, paths=None, poses=None, values=None):
     """The stretch of the paths the metadata lists (ADR 11), judged without anatomy per pose, in every authored pose and
     clip frame and along every range sweep, from rest to its end in SWEEP_STEPS:
     - bounds: every ratio within STRETCH_BOUNDS;
@@ -115,6 +116,14 @@ def check_stretch(m, clips, motion, log=print, paths=None, poses=None):
     if not own:
         sweeps = {f"sweep {name}": pose.slerp(identity, q, steps) for name, q in rays.sweeps(motion).items()}
     R = stretch_ratios(sk, paths, series | sweeps, log, store=not own)
+    for name, ratios in R.items():
+        if name.startswith("mirrored ") or name in sweeps:
+            continue
+        example = name if name.startswith("pose ") else f"clip {name}"
+        keep_worst(values, example, "full", "stretch_low", float(ratios.min()))
+        keep_worst(values, example, "full", "stretch_high", float(ratios.max()))
+        if len(ratios) > 1:
+            keep_worst(values, example, "full", "stretch_step", float(np.abs(np.diff(ratios, axis=0)).max()))
     problems = []
     # bounds
     low, high = (1.0, ""), (1.0, "")

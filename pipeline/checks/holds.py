@@ -7,6 +7,7 @@ import numpy as np
 
 from .. import anchors, balance, parallel, pose, props
 from ..paths import DIST
+from . import keep_worst
 from .files import FILES, _metadata, glb_clips
 
 # metres, for the figure on its equipment and the floor: an anchor may be this far off its target (`miss`) and
@@ -184,26 +185,17 @@ def _props_key(m, shown, closed, q, root, setup, held):
     return ("props", id(m), id(shown), id(closed), q.tobytes(), np.asarray(root).tobytes(), pickle.dumps((setup, held)))
 
 
-def once_against_props(memo, m, body, shown, q, root, setup, held, closed, enclosing):
-    """`against_props` of a frame, once for everyone who asks with the same models (`m`, `shown` and `closed`, by
-    identity), rotations, root, props and holds: `memo`, the dict a verification shares among its checks and the
-    record of the examples (checks.body.once), keeps it. Without a memo nothing is kept."""
-    if memo is None:
-        return against_props(m, body, q, root, setup, held, enclosing)
-    key = _props_key(m, shown, closed, q, root, setup, held)
-    if key not in memo:
-        memo[key] = against_props(m, body, q, root, setup, held, enclosing)
-    return memo[key]
-
-
-def check_anchors(m, named, setups, poses, clips, shown=None, closed=None, memo=None, body=None, enclosing=None):
+def check_anchors(
+    m, named, setups, poses, clips, shown=None, closed=None, body=None, enclosing=None, values=None, variant="full"
+):
     """Held anchors stay on their targets, and the body stays out of the equipment and the floor.
 
     named: {name: Anchor}, those of `m`, the full model, which places the figure; setups: {name: {id: Prop}};
     poses: [(where, q, root, setup name, hold)], holds in the metadata's form; clips: [(name, rotations, root, holds,
     setup name, loops)] with the clip's `holds`. The surface against props and floor is that of `shown` (default
     `m`); `closed`, the lighter model, gives the body's closed surface, inside which the props' solid is sought as
-    well (`through`). `written` reads all of it from dist/. `memo`: see `once_against_props`.
+    well (`through`). `written` reads all of it from dist/. `values`: the worst per example on `variant`
+    (checks.keep_worst).
     """
     sk = m.skeleton
     shown_m = shown or m
@@ -213,40 +205,35 @@ def check_anchors(m, named, setups, poses, clips, shown=None, closed=None, memo=
     worst = dict.fromkeys(HOLD_LIMITS, (0.0, ""))
     beyond, frames, with_holds = [], 0, 0
 
-    tasks = [(where, q, root, setup, anchors.pose_frame(hold, named)) for where, q, root, setup, hold in poses]
+    tasks = [(where, where, q, root, setup, anchors.pose_frame(hold, named)) for where, q, root, setup, hold in poses]
     for name, rotations, root, holds, setup, _loops in clips:
         held = anchors.clip_frames(sk, rotations, root, holds, named, setups.get(setup, {}))
-        tasks += [(f"{name} frame {f}", rotations[f], root[f], setup, frame) for f, frame in enumerate(held)]
+        tasks += [(f"clip {name}", f"{name} frame {f}", rotations[f], root[f], setup, frame)
+                  for f, frame in enumerate(held)]  # fmt: skip
 
     # Parallelize unique against_props frames (NumPy/SciPy release GIL) while keeping reduction order deterministic
     unique = {}
     task_keys = []
-    for _where, q, root, setup, frame in tasks:
+    for _example, _where, q, root, setup, frame in tasks:
         props_ = setups.get(setup, {})
         key = _props_key(m, shown_m, closed, q, root, props_, frame.targets)
         task_keys.append(key)
-        if (memo is None or key not in memo) and key not in unique:
+        if key not in unique:
             unique[key] = (q, root, props_, frame.targets)
-    local_cache = {}
-    if unique:
-        keys = list(unique)
-        vals = parallel.tmap(
-            lambda item: against_props(m, body, item[0], item[1], item[2], item[3], enclosing), list(unique.values())
-        )
-        local_cache = dict(zip(keys, vals))
-        if memo is not None:
-            memo.update(local_cache)
+    measure_props = lambda item: against_props(m, body, *item, enclosing)  # noqa: E731
+    local_cache = dict(zip(unique, parallel.tmap(measure_props, list(unique.values())))) if unique else {}
 
     def posed(q, root):
         return body.posed(pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
 
-    for (where, q, root, _setup, frame), key in zip(tasks, task_keys):
-        found, off = memo[key] if memo is not None else local_cache[key]
+    for (example, where, q, root, _setup, frame), key in zip(tasks, task_keys):
+        found, off = local_cache[key]
         if frame.touches:
             on_body, away = against_body(m, shown_m.layers, pose.world_matrices(sk, q, root), frame.touches)
             found = {k: max(v, on_body.get(k, (0.0, "")), key=lambda e: e[0]) for k, v in found.items()}
             off = [*off, *away]
         for measure, (metres, what) in found.items():
+            keep_worst(values, example, variant, measure, metres)
             if metres > worst[measure][0]:
                 worst[measure] = (metres, f"{where}: {what}")
         beyond.extend(f"{where}: {what}" for what in off)
@@ -256,6 +243,8 @@ def check_anchors(m, named, setups, poses, clips, shown=None, closed=None, memo=
         # where the body is, not only the root: holds may turn the root as well
         apart = float(np.linalg.norm(posed(rotations[-1], root[-1]) - posed(rotations[0], root[0]), axis=1).max())
         apart = apart if loops else 0.0
+        if loops:
+            keep_worst(values, f"clip {name}", variant, "loop", apart)
         if apart > worst["loop"][0]:
             worst["loop"] = (apart, f"{name} ends away from where it began")
     problems = beyond[:5] + [
@@ -467,14 +456,18 @@ def stance_detail(worst, judged, not_bearing=()):
     return not problems, "; ".join(problems + [detail])
 
 
-def check_stance(m, named, setups, poses, clips, shown=None, feet=None, per_example=None):
+def check_stance(m, named, setups, poses, clips, shown=None, feet=None, values=None, variant="full"):
     """Feet held flat on the floor stay flat and in place, the knees over them; feet standing unheld do not slide.
 
     Arguments as check_anchors takes them (`written` reads them from dist/): the anchors are those of `m`, the full
     model; the surface (the heel's underside, what touches the floor) that of `shown`, whose clips they are.
+    `values`: the worst per example judged, on `variant` (checks.keep_worst).
     """
-    not_bearing = []
-    found = stance(m, named, setups, poses, clips, shown, not_bearing, feet=feet, per_example=per_example)
+    not_bearing, each = [], {}
+    found = stance(m, named, setups, poses, clips, shown, not_bearing, feet=feet, per_example=each)
+    for example, (worst, judged) in each.items():
+        for measure, (value, _) in worst.items() if judged else ():
+            keep_worst(values, example, variant, measure, value)
     return stance_detail(*found, not_bearing)
 
 
@@ -572,13 +565,19 @@ def grip(m, named, setups, poses, clips, per_example=None):
     return worst, judged
 
 
-def check_grip(m, named, setups, poses, clips, per_example=None):
+def check_grip(m, named, setups, poses, clips, values=None, variant="full"):
     """A hand that holds a bar holds it as a fist does: the bar along the line of the hand, not sliding along it.
 
     Arguments as check_anchors takes them (`written` reads them from dist/). Anchors and props judges the held point,
-    which a hold on the bar's line keeps on the bar for any turn of the hand and any slide along it.
+    which a hold on the bar's line keeps on the bar for any turn of the hand and any slide along it. `values`: the
+    worst per example that holds a bar, on `variant` (checks.keep_worst).
     """
-    worst, judged = grip(m, named, setups, poses, clips, per_example=per_example)
+    each = {}
+    worst, judged = grip(m, named, setups, poses, clips, per_example=each)
+    for example, (most, held) in each.items():
+        if held:
+            keep_worst(values, example, variant, "grip", max(most[k][0] for k in GRIPS))
+            keep_worst(values, example, variant, "grip_slide", most["slide"][0])
     problems = [
         f"{worst[k][1]}: slid {worst[k][0] * 1000:.1f} mm along the bar (limit {limit * 1000:g})"
         if k == "slide"
@@ -763,19 +762,11 @@ def against_bands(m, light, q, root, setup, named):
     return out
 
 
-def once_against_bands(memo, m, light, q, root, setup_name, props_, named):
-    if memo is None:
-        return against_bands(m, light, q, root, props_, named)
-    key = ("bands", id(m), id(light), q.tobytes(), np.asarray(root).tobytes(), setup_name)
-    if key not in memo:
-        memo[key] = against_bands(m, light, q, root, props_, named)
-    return memo[key]
-
-
-def check_bands(m, named, setups, poses, clips, light, memo=None):
+def check_bands(m, named, setups, poses, clips, light, values=None):
     """A band is taut, no longer than its longest, and its straight line runs outside the body, the props and the floor.
 
-    Arguments as check_anchors takes them; `light`, the lighter model, gives the body's closed surface.
+    Arguments as check_anchors takes them; `light`, the lighter model, gives the body's closed surface. `values`: the
+    worst per example (checks.keep_worst), of the full model's files.
     """
     worst = {key: (-np.inf, "") for key in ("short", "over", "body", "props")}
     judged = 0
@@ -784,34 +775,27 @@ def check_bands(m, named, setups, poses, clips, light, memo=None):
     tasks = []
     for where, q, root, setup, _ in poses:
         if setup in has_band:
-            tasks.append((where, q, root, setup))
+            tasks.append((where, where, q, root, setup))
     for name, rotations, root, _, setup, _ in clips:
         if setup in has_band:
             for f in range(len(rotations)):
-                tasks.append((f"{name} frame {f}", rotations[f], root[f], setup))
+                tasks.append((f"clip {name}", f"{name} frame {f}", rotations[f], root[f], setup))
 
     unique = {}
     task_keys = []
-    for _where, q, root, setup in tasks:
-        key = ("bands", id(m), id(light), q.tobytes(), np.asarray(root).tobytes(), setup)
+    for _example, _where, q, root, setup in tasks:
+        key = (q.tobytes(), np.asarray(root).tobytes(), setup)
         task_keys.append(key)
-        if (memo is None or key not in memo) and key not in unique:
+        if key not in unique:
             unique[key] = (q, root, setups.get(setup, {}))
-    local_cache = {}
-    if unique:
-        keys = list(unique)
-        vals = parallel.tmap(
-            lambda item: against_bands(m, light, item[0], item[1], item[2], named), list(unique.values())
-        )
-        local_cache = dict(zip(keys, vals))
-        if memo is not None:
-            memo.update(local_cache)
+    measure_bands = lambda item: against_bands(m, light, *item, named)  # noqa: E731
+    local_cache = dict(zip(unique, parallel.tmap(measure_bands, list(unique.values())))) if unique else {}
 
-    for (where, _q, _root, _setup), key in zip(tasks, task_keys):
-        res = memo[key] if memo is not None else local_cache[key]
-        for name, found in res.items():
+    for (example, where, _q, _root, _setup), key in zip(tasks, task_keys):
+        for name, found in local_cache[key].items():
             judged += 1
             for k in worst:
+                keep_worst(values, example, "full", f"band_{k}", found[k])
                 if found[k] > worst[k][0]:
                     worst[k] = (
                         found[k],

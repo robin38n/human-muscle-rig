@@ -2,7 +2,6 @@
 beyond the noise, on either model; poses and clips that look right pass, and one that looks wrong fails."""
 
 import json
-from collections import Counter
 from types import SimpleNamespace
 
 import numpy as np
@@ -10,7 +9,6 @@ import pytest
 import yaml
 
 from pipeline import bake, pose, record, stages, verify
-from pipeline.checks import body, surface
 from pipeline.paths import BODIES, BUILD, ROOT
 from tests.test_verify import armed_trunk
 
@@ -93,7 +91,7 @@ def test_poses_and_clips_that_look_right_pass_and_a_pose_that_looks_wrong_fails(
     assert "of the rays (limit 0.16%), most on " in detail, detail
 
 
-def test_the_record_does_not_measure_again_what_the_checks_measured_on_a_frame(monkeypatch, tmp_path):
+def test_the_checks_give_the_worst_values_of_each_example_and_the_record_collects_them(monkeypatch, tmp_path):
     m = armed_trunk()
     path = tmp_path / "motion.yaml"
     path.write_text("poses:\n  rest: {public: true}\n  reach: {forearm: {flexion: -35}}\n")
@@ -101,28 +99,22 @@ def test_the_record_does_not_measure_again_what_the_checks_measured_on_a_frame(m
     rotations = np.tile([0.0, 0.0, 0.0, 1.0], (7, 3, 1))
     rotations[:, 2] = [pose.quat((0, 0, 1), -6 * f) for f in range(7)]
     clip = {"name": "swing", "times": np.arange(7) / 30, "rotations": rotations}
-    release = SimpleNamespace(rigged=m, full=m, lite=m, clips=[clip])
-    frames = ["pose rest", "pose reach"] + [f"swing frame {f}" for f in range(7)]
-    counts = {variant: {name: (0, 1) for name in frames} for variant in ("full", "lite")}
-    calls = Counter()
-    deformation, depth = body.deformation, body.Limbs.depth
-    monkeypatch.setattr(body, "deformation", lambda *a, **k: calls.update(deformation=1) or deformation(*a, **k))
-    monkeypatch.setattr(body.Limbs, "depth", lambda self, q: calls.update(limbs=1) or depth(self, q))
-    monkeypatch.setattr(body, "crossing_share", lambda contacts, q: calls.update(crossing=1) or 0.0)
-    monkeypatch.setattr(surface, "follower", lambda full, lite: lambda q: calls.update(follow=1) or (0.0, 0, 0.0))
-    memo = {}  # the checks of one verification and the record share it
-    verify.check_deformation(m, [clip], motion, memo=memo)
-    verify.check_deformation(m, [clip], motion, verify.LITE_LIMITS, memo, "lite")
-    verify.check_contacts(m, [clip], motion, memo)
-    verify.check_limbs(m, [clip], motion, memo)
-    verify.check_follows(m, m, [clip], motion, memo)
-    made = dict(calls)
-    assert made.keys() == {"deformation", "crossing", "limbs", "follow"}
-    shared, alone = {}, {}
-    record._frames(shared, release, motion, counts, memo)
-    assert dict(calls) == made  # every frame the record needs the checks had measured
-    record._frames(alone, release, motion, counts, None)
-    assert shared == alone and all(calls[measure] > made[measure] for measure in made)  # else: the same values
+    monkeypatch.setattr(record, "VALUES", tmp_path / "values.json")
+    found = [{} for _ in range(5)]
+    verify.check_deformation(m, [clip], motion, values=found[0])
+    verify.check_deformation(m, [clip], motion, verify.LITE_LIMITS, "lite", found[1])
+    verify.check_contacts(m, [clip], motion, found[2])
+    verify.check_limbs(m, [clip], motion, values=found[3])
+    verify.check_follows(m, m, [clip], motion, found[4])
+    written = record.write(found)
+    assert set(written) == {"pose rest", "pose reach", "clip swing"}
+    full = {"distorted", "flipped", "volume_low", "volume_high", "limbs_upper", "limbs_lower"}  # no facing points
+    assert set(written["clip swing"]["full"]) == full and set(written["clip swing"]["lite"]) == {
+        "distorted",
+        "flipped",
+        "follow",
+    }
+    assert json.loads(record.VALUES.read_text())["examples"] == written
 
 
 def test_the_record_takes_only_the_values_of_a_run_that_checked_the_repository_as_it_is(monkeypatch, tmp_path):
