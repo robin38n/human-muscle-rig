@@ -159,6 +159,58 @@ def needs_runtime(only=None, include_runtime=True):
     return not terms or any(any(term in name.lower() for term in terms) for name in RUNTIME_CHECKS)
 
 
+def _kept(name):
+    """Where a check that passed is kept, by the key of what it read."""
+    return BUILD / "stages" / "checks" / f"{_slug(name)}.json"
+
+
+def _kept_check(name, key):
+    """(True, detail) of a check that passed with this key, as `_keep_check` kept it; else None."""
+    if not disk_cache.enabled:
+        return None
+    with trace.aside():
+        try:
+            saved = json.loads(_kept(name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+    return (True, saved["detail"]) if saved.get("key") == key and saved.get("ok") is True else None
+
+
+def _keep_check(name, key, detail):
+    """Keep a check that passed, with the key of what it read."""
+    path = _kept(name)
+    with trace.aside():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".tmp.{os.getpid()}.{path.name}")
+        tmp.write_text(json.dumps({"name": name, "key": key, "ok": True, "detail": detail}), encoding="utf-8")
+        os.replace(tmp, path)
+
+
+def _record(key, read, measure, log):
+    """The values of every example, `measure()`, written to the record's file (record.write) and kept there while `key`
+    stays the same; `read`: the files they are measured from, counted as read where they are kept."""
+    from . import record, timing
+
+    stamp = _kept("_record").with_name("_record.key")
+    with trace.aside():
+        kept = disk_cache.valid(stamp, key, record.VALUES)
+    where = record.VALUES.relative_to(BUILD.parent)
+    if kept:
+        with trace.aside():
+            count = len(json.loads(record.VALUES.read_text(encoding="utf-8"))["examples"])
+            mods = disk_cache.sources("record")
+        trace.used_code(*mods)
+        trace.read(record.VALUES, *read)
+        log(f"values of {count} examples on both models in {where} [cached]")
+        return
+    values = timing.timed("record", measure)
+    record.write(values)
+    with trace.aside():
+        stamp.parent.mkdir(parents=True, exist_ok=True)
+        stamp.write_text(key)
+    log(f"values of {len(values)} examples on both models in {where}")
+
+
 def run(
     release=None,
     log=print,
@@ -655,37 +707,12 @@ def run(
 
     active = checks if include_runtime else [c for c in checks if not c[3]]
     selected = _filter_checks(active, only)
-    cache_dir = BUILD / "stages" / "checks"
-
-    def _read_cached(name, key):
-        if not disk_cache.enabled:
-            return None
-        path = cache_dir / f"{_slug(name)}.json"
-        with trace.aside():
-            if not path.exists():
-                return None
-            try:
-                saved = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                return None
-            if saved.get("key") == key and saved.get("ok") is True:
-                return True, saved["detail"]
-        return None
-
-    def _write_cached(name, key, detail):
-        path = cache_dir / f"{_slug(name)}.json"
-        with trace.aside():
-            cache_dir.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_name(f".tmp.{os.getpid()}.{path.name}")
-            tmp.write_text(json.dumps({"name": name, "key": key, "ok": True, "detail": detail}), encoding="utf-8")
-            os.replace(tmp, path)
-
     if list_checks:  # a listing reads what the build left and never builds: while the build is stale, all are stale
         built = release is not None or (stages.build().stale() is None and stages.RELEASE.exists())
         summary = []
         for name, _, key_fn, _ in selected:
             try:
-                hit = built and _read_cached(name, key_fn()[0]) is not None
+                hit = built and _kept_check(name, key_fn()[0]) is not None
             except Exception:
                 hit = False
             status = "cached" if hit else "stale"
@@ -699,7 +726,7 @@ def run(
             rendered()
             waited = True
         key, code_mods, file_reads = key_fn()
-        hit = _read_cached(name, key)
+        hit = _kept_check(name, key)
         if hit is not None:
             ok, detail = hit
             cached_hits += 1
@@ -713,7 +740,7 @@ def run(
         else:
             ok, detail = timing.timed(f"check: {name}", check)
             if ok is True:
-                _write_cached(name, key, detail)
+                _keep_check(name, key, detail)
             log(f"{'PASS' if ok else 'SKIP' if ok is None else 'FAIL'}  {name:31s} {detail}")
         results.append({"name": name, "ok": ok, "detail": detail})
         failed += ok is False
@@ -738,35 +765,14 @@ def run(
                     "record", "checks.body", "checks.holds", "checks.lengths", "checks.surface", "balance", "rays"
                 ),
             )
-            rec_stamp = cache_dir / "_record.key"
-            with trace.aside():
-                rec_hit = disk_cache.valid(rec_stamp, rec_key, record.VALUES)
-            if rec_hit:
-                with trace.aside():
-                    count = len(json.loads(record.VALUES.read_text(encoding="utf-8"))["examples"])
-                    mods = disk_cache.sources("record")
-                trace.used_code(*mods)
-                trace.read(record.VALUES, *rec_files)
-                log(f"values of {count} examples on both models in {record.VALUES.relative_to(BUILD.parent)} [cached]")
-            else:
+
+            def measure():
                 written_cache = {v: get_written(v) for v in ("full", "lite")}
                 surf_cache = {v: get_surface(v) for v in ("full", "lite")}
-                values = timing.timed(
-                    "record",
-                    record.measure,
-                    get_release(),
-                    get_motion(),
-                    rays_from_outside()[0],
-                    log,
-                    memo,
-                    written_cache,
-                    surf_cache,
-                )
-                record.write(values)
-                with trace.aside():
-                    cache_dir.mkdir(parents=True, exist_ok=True)
-                    rec_stamp.write_text(rec_key)
-                log(f"values of {len(values)} examples on both models in {record.VALUES.relative_to(BUILD.parent)}")
+                rays = rays_from_outside()[0]
+                return record.measure(get_release(), get_motion(), rays, log, memo, written_cache, surf_cache)
+
+            _record(rec_key, rec_files, measure, log)
     if failed:
         raise SystemExit(f"{failed} check(s) failed")
     return results

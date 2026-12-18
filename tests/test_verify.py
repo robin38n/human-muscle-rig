@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 
 import numpy as np
@@ -636,3 +637,22 @@ def test_verify_include_runtime_and_needs_runtime():
     assert verify.needs_runtime("balance") is False
     assert verify.needs_runtime("highlights") is True
     assert verify.needs_runtime("highlights", include_runtime=False) is False
+
+
+def test_the_values_of_the_examples_are_measured_again_only_when_their_key_changes(monkeypatch, tmp_path):
+    from pipeline import record
+
+    monkeypatch.setattr(verify, "BUILD", tmp_path / "build")
+    monkeypatch.setattr(record, "VALUES", tmp_path / "build" / "verify" / "values.json")
+    measured, lines = [], []
+
+    def measure():
+        measured.append(1)
+        return {"pose a": {"full": {"miss": 0.001}}}
+
+    verify._record("k1", (), measure, lines.append)
+    verify._record("k1", (), measure, lines.append)
+    assert len(measured) == 1 and lines[-1].endswith("[cached]")
+    verify._record("k2", (), measure, lines.append)
+    assert len(measured) == 2 and not lines[-1].endswith("[cached]")
+    assert json.loads(record.VALUES.read_text())["examples"] == {"pose a": {"full": {"miss": 0.001}}}
