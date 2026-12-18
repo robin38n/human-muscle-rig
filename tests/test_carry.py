@@ -255,3 +255,17 @@ def test_the_carried_groups_are_kept_while_the_code_that_worked_them_out_is(tmp_
     made["code"]["pipeline/carry.py"]["_alike"] = "0" * 16  # the code changed since
     (store / "code.json").write_text(json.dumps(made), encoding="utf-8")
     assert carry._kept(store) is None and not store.exists()
+
+
+def test_the_carried_groups_are_made_anew_when_the_bodys_own_numbers_change(monkeypatch, tmp_path):
+    """Her segment masses (`balance` in rig/bodies/female.yaml) weigh in the fit, and her models do not hold them."""
+    rig = tmp_path / "rig"
+    (rig / "bodies").mkdir(parents=True)
+    monkeypatch.setattr(carry, "RIG", rig)
+    monkeypatch.setattr(carry, "BODY", "female")
+    monkeypatch.setattr(carry, "build_of", lambda b: tmp_path / f"b_{b}")
+    own = rig / "bodies" / "female.yaml"
+    own.write_text("balance: {segments: {thigh: [0.146, 0.36]}}\n", encoding="utf-8")
+    before = carry._carry_base_key(0.925, False)
+    own.write_text("balance: {segments: {thigh: [0.150, 0.36]}}\n", encoding="utf-8")
+    assert carry._carry_base_key(0.925, False) != before

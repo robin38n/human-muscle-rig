@@ -718,7 +718,8 @@ def _carry_base_key(size, before):
             for fname in ("model.pkl", "lite.pkl"):
                 p = build_of(b) / fname
                 parts.append(p if p.exists() else (b, fname, "missing"))
-        for fname in ("anchors.yaml", "limits.yaml", "balance.yaml"):
+        # the body's own file too: her models do not hold her segment masses, which the fit and its judge weigh
+        for fname in ("anchors.yaml", "limits.yaml", "balance.yaml", f"bodies/{BODY}.yaml"):
             p = RIG / fname
             parts.append(p if p.exists() else fname)
         if before:
