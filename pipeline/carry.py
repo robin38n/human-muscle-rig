@@ -173,12 +173,13 @@ def _reached(keys, k, frames):
     return min(int(round(time * pose.FPS)), frames - 1)
 
 
-def touches(him, poses, clips):
+def touches(him, poses, clips, keyed=None):
     """[Touch] of these poses by themselves and of the keys of these clips, on the male figure: each key's pose placed
     by what holds the clip there, as it is before the limbs that reach bend. A key of a clip that has no hold of its own
-    is placed by its clips alone."""
+    is placed by its clips alone. `keyed`: the poses the clips being carried key (default: those of every clip)."""
     motion, sk, layers, out = him.motion, him.sk, him.m.layers, []
-    keyed = {key[1] for name in motion.clips for key in motion.clips[name]["keys"]}
+    if keyed is None:
+        keyed = {key[1] for name in motion.clips for key in motion.clips[name]["keys"]}
 
     def seen(name, still, q, root, setup, hold, bent=None):
         by = pose.qmul(q[0], pose.qconj(motion.local(name)[0][0]))
@@ -631,6 +632,7 @@ def _share(data, flat, before):
         return Figure(m, light, pose.Motion(m.skeleton, parts, pose.Body(m), anchors.load(m.skeleton)))
 
     _shared.update(him=figure(BODIES[0], data), her=figure(BODY, flat), size=shape.load()["stature"])
+    _shared["keyed"] = {key[1] for clip in flat["clips"].values() for key in clip["keys"]}  # not the examples' clips
 
 
 def _alike(poses):
@@ -663,7 +665,7 @@ def _reaching(motion, name):
 
 def _touched(unit):
     kind, name = unit
-    return touches(_shared["him"], *(([name], []) if kind == "pose" else ([], [name])))
+    return touches(_shared["him"], *(([name], []) if kind == "pose" else ([], [name])), keyed=_shared["keyed"])
 
 
 def _fitted(work):
@@ -708,11 +710,7 @@ def carried(data, before=True, log=print):
     _models(BODIES[0])  # both here first: the workers find them made
     skeleton, size = _models(BODY)[0].skeleton, shape.load()["stature"]
     every = {**(pose.load(pose.examples(BODIES[0]))["poses"] if before else {}), **data["poses"]}
-    public = {name for name, spec in data["poses"].items() if spec.get("public")}
     flat = {name: pose.based(every, name) for name in data["poses"]}  # on the male's examples, as it was written
-    for name, spec in flat.items():
-        if name not in public:
-            spec.pop("public", None)
     flat = {**sized({**data, "poses": flat}, size), "body": skeleton.body}
     flat["anchors"] = anchors.carried(skeleton, data["anchors"])
 
@@ -741,12 +739,16 @@ def carried(data, before=True, log=print):
     for unit, found in judged([("clip", name) for name in reaching], poses, reaching).items():
         if len(found) < len(fails[unit]):
             fails[unit], clips[unit[1]] = found, reaching[unit[1]]
-    # poses that fail more than as they were written, with the clips they are the keys of: as written
+    # poses that fail more than as they were written, with the clips they are the keys of: as written; the groups are
+    # apart, so all of them are judged as written at once
+    failing = []
     for names, played in _groups(flat):
         mine = [("pose", name) for name in names] + [("clip", name) for name in played]
-        if not (found := [f"{kind} {name}: {p}" for kind, name in mine for p in fails[kind, name]]):
-            continue
-        as_written = judged(mine, {}, {})
+        if found := [f"{kind} {name}: {p}" for kind, name in mine for p in fails[kind, name]]:
+            failing.append((names, played, mine, found))
+    unfitted = judged([unit for *_, mine, _ in failing for unit in mine], {}, {}) if failing else {}
+    for names, played, mine, found in failing:
+        as_written = {unit: unfitted[unit] for unit in mine}
         if sum(map(len, as_written.values())) < len(found):
             log(f"as written: {', '.join(names)} (fitted, {'; '.join(found)})")
             fails |= as_written

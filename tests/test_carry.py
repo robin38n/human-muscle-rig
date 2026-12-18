@@ -3,7 +3,10 @@ together, and what comes out for the examples."""
 
 import copy
 import json
+import os
 import pickle
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -161,6 +164,40 @@ def test_no_joint_of_hers_jumps_in_a_frame():
     motion = pose.Motion(m.skeleton, body=pose.Body(m), anchors=anchors.load(m.skeleton))
     for clip in build.sample_clips(m, motion):
         assert carry._jump(m.skeleton, clip)[0] < 0.005, clip["name"]
+
+
+@made
+def test_a_file_of_his_is_carried_to_her_by_the_command(tmp_path):
+    his = {
+        "anchors": {
+            "knuckle": {"joint": "forearm", "at": [-0.03, -0.3, 0.0], "facing": [0, -1, 0], "region": ["forearm"]},
+        },
+        "setups": {"low_bar": {"props": [
+            {"id": "bar", "kind": "cylinder", "axis": "x", "radius": 0.014, "length": 1.2, "at": [0.0, 2.0, 0.0]},
+        ]}},
+        "poses": {
+            "hang_wide": {"base": "chin_up_hang", "upper_arm": {"abduction": -3}},  # on an example, in its setup
+            "on_knuckles": {"base": "plank", "hold": {"knuckle": "floor", "ball": "floor"}},  # on a place of its own
+            "under_the_bar": {"setup": "low_bar"},
+        },
+        # one of its keys is the examples'
+        "clips": {"up": {"keys": [[0.0, "hang_wide"], [1.0, "chin_up_top"], [2.0, "hang_wide"]]}},
+    }  # fmt: skip
+    (tmp_path / "his.json").write_text(json.dumps(his))
+    env = {**os.environ, "PIPELINE_JOBS": "2"}
+    command = [sys.executable, "-m", "pipeline", "carry", str(tmp_path / "his.json"), "--body", "female"]
+    done = subprocess.run(
+        [*command, "--out", str(tmp_path / "hers.json")], cwd=ROOT, env=env, capture_output=True, text=True
+    )
+    assert done.returncode == 0, (done.stdout + done.stderr)[-3000:]
+    assert "on the female body" in done.stdout
+    hers = pose.load(tmp_path / "hers.json", strict=True)  # in the public form, as an app reads it
+    assert hers["body"] == "female" and set(hers["poses"]) == set(his["poses"]) and set(hers["clips"]) == {"up"}
+    bar = hers["setups"]["low_bar"]["props"][0]
+    size = bar["at"][1] / 2.0
+    assert 0.9 < size < 0.95 and bar["radius"] == 0.014 and bar["length"] == pytest.approx(1.2 * size, abs=1e-6)
+    assert hers["anchors"]["knuckle"]["joint"] == "forearm"
+    assert hers["poses"]["on_knuckles"]["hold"] == {"knuckle": "floor", "ball": "floor"}
 
 
 @made
