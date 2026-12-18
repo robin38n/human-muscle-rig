@@ -25,8 +25,8 @@ const read = (file: string) => {
   const url = new URL(file, import.meta.url);
   return existsSync(url) ? JSON.parse(readFileSync(url, "utf8")) : null;
 };
-const meta: Meta | null = read("../../../dist/human-muscle-rig.json");
-const ports: PortsFile | null = meta?.files.ports ? read(`../../../dist/${meta.files.ports}`) : null;
+const meta: Meta | null = read("../../../unreleased/dist/human-muscle-rig.json");
+const ports: PortsFile | null = meta?.files.ports ? read(`../../../unreleased/dist/${meta.files.ports}`) : null;
 interface Placed {
   rotations: Quat[];
   lift: number;

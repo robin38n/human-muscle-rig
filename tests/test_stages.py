@@ -18,7 +18,7 @@ from .paths import BUILD, DIST, RIG
 
 def run():
     """Writes what stages.built() lists and returns what the stages after it take."""
-    DIST.mkdir(exist_ok=True)
+    DIST.mkdir(parents=True, exist_ok=True)
     (BUILD / "verify").mkdir(parents=True, exist_ok=True)
     made = shape.made((RIG / "data.yaml").read_text())
     (DIST / "model.json").write_text(made)
@@ -87,12 +87,13 @@ def edit(repo, name, old, new):
 def test_the_build_runs_in_a_process_of_its_own_and_stands_while_what_it_used_and_wrote_stay(repo):
     assert stale(repo) == "never kept"
     make(repo)
-    assert stale(repo) == "None" and (repo / "dist" / "model.json").read_text() == "aa"
+    dist = repo / "unreleased" / "dist"
+    assert stale(repo) == "None" and (dist / "model.json").read_text() == "aa"
     edit(repo, "pipeline/shape.py", "def made(text):", "def made(text):  # twice\n    # as LIMIT says")
     edit(repo, "pipeline/shape.py", "return 1", "return 2")  # a function the build never ran
-    (repo / "dist" / "human-muscle-rig.build.json").write_text("written anew by a run that reuses the build")
+    (dist / "human-muscle-rig.build.json").write_text("written anew by a run that reuses the build")
     assert stale(repo) == "None"
-    (repo / "dist" / "model.json").write_text("changed by hand")
+    (dist / "model.json").write_text("changed by hand")
     assert stale(repo) == "its files are not those it wrote"
     make(repo)
     (repo / "rig" / "data.yaml").write_text("b\n")
@@ -105,7 +106,7 @@ def test_the_build_runs_in_a_process_of_its_own_and_stands_while_what_it_used_an
 def test_a_stage_after_the_build_stands_when_the_build_runs_again_and_writes_the_same(repo, monkeypatch):
     make(repo)
     used = checks(repo)
-    assert {"dist/model.json", "build/release.pkl"} <= set(used["files"])
+    assert {"unreleased/dist/model.json", "build/release.pkl"} <= set(used["files"])
     monkeypatch.setattr(trace, "ROOT", repo)
     monkeypatch.setattr(trace, "PACKAGE", repo / "pipeline")
     monkeypatch.setattr(trace, "_parsed", {})
@@ -115,7 +116,7 @@ def test_a_stage_after_the_build_stands_when_the_build_runs_again_and_writes_the
     assert trace.changed(used) == []  # and wrote what it wrote before: the stage after it stands
     edit(repo, "pipeline/shape.py", "return LIMIT * text.strip()", "return LIMIT * text.strip().upper()")
     make(repo)
-    assert set(trace.changed(used)) == {"file dist/model.json", "file build/release.pkl"}
+    assert set(trace.changed(used)) == {"file unreleased/dist/model.json", "file build/release.pkl"}
 
 
 def test_a_stage_kept_by_its_record_runs_again_for_another_given_value_and_with_fresh(repo, monkeypatch):

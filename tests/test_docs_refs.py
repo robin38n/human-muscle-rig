@@ -14,7 +14,8 @@ DOCS = [ROOT / n for n in ("README.md", "CLAUDE.md", "CHANGELOG.md", "NOTICE.md"
 DOCS += sorted((ROOT / "docs").glob("*.md"))
 CODE_DIRS = ("pipeline/", "tests/", "tools/", "viewer/src/", "rig/", "catalog/", "schema/")
 CODE_SUFFIXES = {".py", ".ts", ".svelte", ".mjs", ".js", ".swift", ".yaml", ".yml", ".json", ".css", ".md"}
-NOT_TRACKED = ("build/", "dist/", ".cache/", "node_modules/", ".venv/", "assets/")  # assets/: the built viewer's
+# assets/: the built viewer's
+NOT_TRACKED = ("build/", "dist/", "unreleased/", ".cache/", "node_modules/", ".venv/", "assets/")
 FOLDERS = {"pipeline", "tests", "tools", "viewer", "rig", "catalog", "schema", "docs", "LICENSES"}
 EXTENSIONS = {"py", "json", "yaml", "yml", "md", "ts", "svelte", "mjs", "js", "toml", "glb", "usdz", "swift", "txt"}
 

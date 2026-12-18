@@ -10,7 +10,7 @@ const read = (file: string) => {
   const url = new URL(file, import.meta.url);
   return existsSync(url) ? JSON.parse(readFileSync(url, "utf8")) : null;
 };
-const meta: Meta | null = read("../../../dist/human-muscle-rig.json");
+const meta: Meta | null = read("../../../unreleased/dist/human-muscle-rig.json");
 const reference: { threshold: number; full: number; poses: Record<string, Record<string, number>> } | null = read(
   "../../../build/verify/stretch.json",
 );

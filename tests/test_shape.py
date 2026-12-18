@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 from pipeline import anchors, balance, catalog, geometry, meshops, rig, shape
-from pipeline.paths import BODIES, DIST, RIG, ROOT, build_of
+from pipeline.paths import BODIES, DIST, RIG, build_of, dist_of
 
 HIS, HERS = (build_of(body) for body in BODIES)
 both = pytest.mark.skipif(
@@ -179,7 +179,7 @@ def test_the_skeleton_says_whose_it_is_and_the_male_one_is_the_plain_one():
 
 
 def test_her_files_are_marked_and_named_after_her():
-    folder = ROOT / "dist-female"
+    folder = dist_of("female")
     if not folder.exists():
         pytest.skip("build the female body first")
     assert all(path.name.startswith("human-muscle-rig.female.") for path in folder.iterdir())

@@ -5,7 +5,7 @@ import { GUIDE_LAYER, centreOfMass, createGuide, guideTop, segmentsOf } from "./
 import type { Meta } from "./meta";
 import { Rig, fromRotations } from "./rig";
 
-const path = new URL("../../../dist/human-muscle-rig.json", import.meta.url);
+const path = new URL("../../../unreleased/dist/human-muscle-rig.json", import.meta.url);
 const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
 
 // Metres (x, y, z), got once from pipeline.balance.Mass(skeleton).centre(pose.world_matrices(skeleton, q, root)) on the

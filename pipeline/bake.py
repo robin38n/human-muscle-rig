@@ -24,7 +24,7 @@ from . import (
     pose,
     timing,
 )
-from .paths import BODIES, BODY, BUILD, CARRIED, DIST, RIG
+from .paths import BODIES, BODY, BUILD, CARRIED, DIST, RIG, ROOT
 
 VIEW = (35, 8)  # renders: azimuth and elevation in degrees, as rig/shots.yaml writes a view
 
@@ -181,7 +181,7 @@ def solve(path, out=None, log=print):
     motion.json and the clips' files written. Returns what the second half takes (Solved) and the two models."""
     path, out = Path(path).expanduser().resolve(), _out(path, out)
     if out == DIST.resolve() or DIST.resolve() in out.parents:
-        raise SystemExit("the output folder must lie outside dist/")
+        raise SystemExit(f"the output folder must lie outside {DIST.relative_to(ROOT)}/")
     try:
         own = pose.load(path, strict=True)
         if not own["poses"] and not own["clips"]:

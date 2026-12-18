@@ -180,7 +180,7 @@ def _all(args, used):
     else:
         with trace.aside():
             build.write_record_and_sums()
-        print("build unchanged: reusing dist/ and build/verify/; build.json and the sums written anew")
+        print("build unchanged: reusing the release files and build/verify/; build.json and the sums written anew")
     release = None
 
     def models():  # once, and only for a stage that runs: as the build left them

@@ -7,12 +7,13 @@ if (!BODIES.includes(body)) {
   process.exit(64);
 }
 
-/** What every file of a body's release is named by, and its release and build folders, relative to the repository. */
+/** What every file of a body's release is named by, and the folders it is built in, relative to the repository: the
+ * build never writes the release folders at the top (pipeline/paths.py). */
 export const filesOf = (id) => {
   const own = id === BODIES[0];
   return {
     name: own ? "human-muscle-rig" : `human-muscle-rig.${id}`,
-    dist: own ? "dist" : `dist-${id}`,
+    dist: own ? "unreleased/dist" : `unreleased/dist-${id}`,
     build: own ? "build" : `build/${id}`,
   };
 };

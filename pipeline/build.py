@@ -1,4 +1,4 @@
-"""Build the release files into dist/."""
+"""Build the release files into unreleased/dist/ (paths.DIST), apart from the last release in dist/."""
 
 import copy
 import hashlib

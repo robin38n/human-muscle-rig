@@ -52,6 +52,8 @@ export interface View {
   setCamera(state: CameraState): void;
   /** Theme, floor and background of the picture. */
   setLook(look: Look): void;
+  /** Lets the GPU go: the drawing ends with it. */
+  dispose(): void;
   /** Take the camera round what it looks at: `left` and `up` in radians, as navigate.ts `CameraAction`. */
   orbit(left: number, up: number): void;
   /** Move the camera and what it looks at in the picture's plane, in metres. */
@@ -456,7 +458,8 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
     lookAlong(state.camera.position.clone().sub(controls.target).normalize(), box);
   }
 
-  new ResizeObserver(() => resize()).observe(canvas);
+  const sized = new ResizeObserver(() => resize());
+  sized.observe(canvas);
   resize(true);
   return {
     render,
@@ -484,5 +487,11 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
     state,
     renderer,
     controls,
+    dispose() {
+      sized.disconnect();
+      controls.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+    },
   };
 }

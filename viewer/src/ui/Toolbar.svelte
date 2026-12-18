@@ -7,12 +7,13 @@
   import Feather from "@lucide/svelte/icons/feather";
   import Focus from "@lucide/svelte/icons/focus";
   import Layers from "@lucide/svelte/icons/layers";
+  import Mars from "@lucide/svelte/icons/mars";
   import MoveHorizontal from "@lucide/svelte/icons/move-horizontal";
   import PanelLeftClose from "@lucide/svelte/icons/panel-left-close";
   import PanelLeftOpen from "@lucide/svelte/icons/panel-left-open";
   import PersonStanding from "@lucide/svelte/icons/person-standing";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
-  import { BODY_TEXT } from "../bodies";
+  import Venus from "@lucide/svelte/icons/venus";
   import type { Mode } from "../engine/meta";
   import { layerName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
@@ -48,6 +49,17 @@
   function choose(id: (typeof MODELS)[number]["id"]) {
     if (id === "compare") viewer.setCompare(true);
     else viewer.setVariant(id);
+  }
+  // the sex, where both bodies are built: one comparison at a time, of the models or of the sexes
+  const SEXES = [
+    { id: "male", icon: Mars, label: "sexMale", note: "sexMaleNote" },
+    { id: "female", icon: Venus, label: "sexFemale", note: "sexFemaleNote" },
+    { id: "compare", icon: Columns2, label: "sexCompare", note: "sexCompareNote" },
+  ] as const;
+  const sex = $derived(SEXES.find((s) => s.id === (viewer.compareBodies ? "compare" : viewer.body)) ?? SEXES[0]);
+  function chooseSex(id: (typeof SEXES)[number]["id"]) {
+    if (id === "compare") void viewer.setCompareBodies(true);
+    else viewer.setBody(id);
   }
   const ModeIcon = $derived(MODE_ICONS[viewer.mode]);
   const total = $derived(viewer.meta.layers.length);
@@ -171,23 +183,42 @@
         {/snippet}
         <div class="seg">
           {#each MODELS as m (m.id)}
-            <button aria-pressed={model.id === m.id} onclick={() => choose(m.id)} use:tip={{ note: t(lang, m.note) }}>
+            <button
+              aria-pressed={model.id === m.id}
+              disabled={m.id === "compare" && viewer.compareBodies}
+              onclick={() => choose(m.id)}
+              use:tip={{ note: t(lang, m.note) }}
+            >
               <m.icon size={15} strokeWidth={1.75} />
               {t(lang, m.label)}
             </button>
           {/each}
         </div>
-        {#if viewer.bodies.length > 1}
-          <div class="setting">
-            <span id="model-body">{t(lang, "body")}</span>
-            <div class="seg" role="group" aria-labelledby="model-body">
-              {#each viewer.bodies as body (body)}
-                <button aria-pressed={viewer.body === body} onclick={() => viewer.setBody(body)}>
-                  {t(lang, BODY_TEXT[body])}
-                </button>
-              {/each}
-            </div>
-          </div>
+        {#if viewer.compareBodies}
+          <p class="reason">{t(lang, "notWithSexes")}</p>
+        {/if}
+      </RailMenu>
+    {/if}
+    {#if viewer.bodies.length > 1}
+      <RailMenu id="sex-menu" kind="sex" name={t(lang, "sex")} label="{t(lang, 'sex')}: {t(lang, sex.label)}">
+        {#snippet icon()}
+          <sex.icon size={16} strokeWidth={1.75} />
+        {/snippet}
+        <div class="seg">
+          {#each SEXES as s (s.id)}
+            <button
+              aria-pressed={sex.id === s.id}
+              disabled={s.id === "compare" && viewer.compare}
+              onclick={() => chooseSex(s.id)}
+              use:tip={{ note: t(lang, s.note) }}
+            >
+              <s.icon size={15} strokeWidth={1.75} />
+              {t(lang, s.label)}
+            </button>
+          {/each}
+        </div>
+        {#if viewer.compare}
+          <p class="reason">{t(lang, "notWithModels")}</p>
         {/if}
       </RailMenu>
     {/if}

@@ -4,7 +4,7 @@ A rigged muscle figure built by script from BodyParts3D 4.0, exported as GLB, US
 
 ## Rules
 
-- The repository is public on GitHub as `human-muscle-rig`: push `main` only. No GitHub Pages and no release until the owner approves them.
+- The repository is public on GitHub as `human-muscle-rig`. A change goes to `main` directly or through a feature branch and a pull request, depending on the topic; a pull request lands with conventional subjects, rebased or squashed under a conventional title. No GitHub Pages and no release until the owner approves them.
 - Commits: a subject line; a short body when the reason or the numbers aren't visible in the diff; then the Co-Authored-By trailer.
 - Scope: the model, the rig, generic exports and a few example poses and clips that show and test the rig. Exercises, routines, per-exercise muscle data, Swift packages, app UI and device policy belong in the consuming app.
 - The repository names only the movements of its examples: in files and commit messages a case is described by what the body does and by its numbers.
@@ -24,7 +24,7 @@ A rigged muscle figure built by script from BodyParts3D 4.0, exported as GLB, US
   - Pose / clip / setup (`rig/motion/`): `uv run python -m pipeline all --no-runtime` (only changed clips, postures and stretch frames recompute; female builds reuse cached groups in `build/female/carry-groups/`).
   - Single check (`pipeline/checks/`): `uv run python -m pipeline verify --only <name>` and `uv run pytest tests/test_<module>.py`.
   - Exporter (`pipeline/export_glb.py`, `pipeline/export_usd.py`): `uv run python -m pipeline build` then `uv run python -m pipeline verify --only gltf,glb,usd,budgets`.
-- Before calling a change done, run what it can affect: `uv run python -m pipeline all --blender`, and the same with `--body female`, when `pipeline/`, `rig/`, `catalog/` or `schema/` changed; the tests of what changed (`uv run pytest tests/test_<module>.py`; tests read `build/` and `dist/`); `uv run ruff check . && uv run ruff format --check .` when Python changed; `pnpm check && pnpm test` when the viewer or `tools/` changed. Run the full suite (`uv run python -m pipeline test`) before a release and at the end of an unattended run.
+- Before calling a change done, run what it can affect: `uv run python -m pipeline all --blender`, and the same with `--body female`, when `pipeline/`, `rig/`, `catalog/` or `schema/` changed; the tests of what changed (`uv run pytest tests/test_<module>.py`; tests read `build/` and `unreleased/`); `uv run ruff check . && uv run ruff format --check .` when Python changed; `pnpm check && pnpm test` when the viewer or `tools/` changed. Run the full suite (`uv run python -m pipeline test`) before a release and at the end of an unattended run.
 - A check limit moves only when it fails what looks right, on a measurement and renders looked at; never to pass.
 - Re-record `tests/data/record.json` only on purpose (`uv run python -m pipeline record`), in a commit that says why.
 - GPU rendering was measured and rejected.
