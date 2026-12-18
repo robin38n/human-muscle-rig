@@ -12,7 +12,15 @@
 
   const name = (h: Handle) => partName(viewer.lang, h.part, h.side);
   const panes = $derived(viewer.screen.panes);
-  const split = $derived(viewer.compare && panes.length > 1);
+  const split = $derived((viewer.compare || viewer.compareBodies) && panes.length > 1);
+  // in the comparison of the sexes, the male figure first; the other body's pane says while it loads or lacks the pose
+  function paneName(i: number) {
+    if (!viewer.compareBodies) return t(viewer.lang, i === 0 ? "modelFull" : "modelLite");
+    const name = t(viewer.lang, i === 0 ? "sexMale" : "sexFemale");
+    const note =
+      i === viewer.ownPane ? null : viewer.partnerLoading ? "paneLoading" : viewer.partnerLacks ? "paneLacks" : null;
+    return note ? `${name} · ${t(viewer.lang, note)}` : name;
+  }
   // per pane: the handles it shows, and the middle of the figure in it
   const columns = $derived(
     viewer.screen.handles.map((at, pane) => {
@@ -109,7 +117,7 @@
 {#if split}
   {#each panes as p, i (i)}
     <span class="pane-label" style="left: {labelLeft(p.x)}px; top: {labelTop(p.y)}px" aria-hidden="true">
-      {t(viewer.lang, i === 0 ? "modelFull" : "modelLite")}
+      {paneName(i)}
     </span>
   {/each}
 {/if}

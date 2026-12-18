@@ -8,8 +8,8 @@ import { panesOf } from "../engine/panes";
 import { createPaletteTexture } from "../engine/palette";
 import type { Picker } from "../engine/pick";
 import type { View } from "../engine/view";
-import type { Body } from "../bodies";
-import { Viewer } from "../state.svelte";
+import type { Body, BodyId } from "../bodies";
+import { type Partner, Viewer } from "../state.svelte";
 
 // The Viewer as state.test.ts and the tests in this folder build it. The built model's metadata (run the pipeline
 // first); these tests skip without it. The viewer runs here without a GPU: figures without meshes, a view and pickers
@@ -21,7 +21,7 @@ export const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path
 export function stubBrowser() {
   beforeEach(() => {
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
-    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => {} }));
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
     vi.stubGlobal("document", { documentElement: { dataset: {}, classList: { toggle: () => {} } } });
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -64,7 +64,14 @@ export function viewer(
   meta: Meta,
   start: Variant = "full",
   setups = new Map<string, THREE.Group>(),
-  more: { body?: Body; motion?: MotionFile; surface?: Surface; library?: { name: string; text: string }[] } = {},
+  more: {
+    body?: Body;
+    bodies?: Body[];
+    openPartner?: (body: BodyId) => Promise<Partner>;
+    motion?: MotionFile;
+    surface?: Surface;
+    library?: { name: string; text: string }[];
+  } = {},
 ) {
   const figures = { full: figure(meta, ["muscles", "bones"]), lite: figure(meta, ["body"]) };
   const on = () => (["full", "lite"] as const).filter((v) => figures[v].scene.visible);
@@ -103,6 +110,7 @@ export function viewer(
     resize() {},
     setLook() {},
     setCamera() {},
+    dispose() {},
   } as unknown as View;
   const hits: Record<Variant, number | null> = { full: null, lite: null };
   const picker = (v: Variant): Picker => ({
@@ -128,6 +136,7 @@ export function viewer(
   return {
     v,
     figures,
+    hits, // what each model's picker finds
     pickers,
     palette,
     veilPalette,

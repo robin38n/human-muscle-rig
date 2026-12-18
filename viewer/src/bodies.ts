@@ -11,7 +11,7 @@ export interface Body {
   metadata: string;
 }
 
-export const BODY_TEXT: Record<BodyId, Key> = { male: "bodyMale", female: "bodyFemale" };
+export const SEX_TEXT: Record<BodyId, Key> = { male: "sexMale", female: "sexFemale" };
 const MALE: Body = { id: "male", metadata: "human-muscle-rig.json" };
 const BODY_KEY = "hmr.body";
 const VIEW_KEY = "hmr.view";
@@ -39,10 +39,10 @@ export function startBody(bodies: Body[], search: string): Body {
 /**
  * Of a view what another body can show: not the points marked, which are on this one's skin, nor the file open or the
  * clip being made, which are written on it; a pose or a clip's frame of these goes along by its angles. Theme and scene
- * stay out, as the page starts on those chosen (look.ts).
+ * stay out, as the page starts on those chosen (look.ts), and so does the comparison of the sexes, this body's own.
  */
 export function viewFor(view: DebugState): Partial<DebugState> {
-  const { about: _a, theme: _t, scene: _s, marks: _m, file: _f, making: _c, ...rest } = view;
+  const { about: _a, theme: _t, scene: _s, marks: _m, file: _f, making: _c, compareBodies: _b, ...rest } = view;
   const left = (key?: string | null) => !!key && (key.startsWith(FILE) || key.startsWith(MAKING));
   if (left(rest.useFrom?.name)) rest.useFrom = null;
   if (!left(rest.pose) && !left(rest.clip?.name)) return rest;

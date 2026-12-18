@@ -48,6 +48,7 @@ describe("bodies", () => {
 
   it("take along of a view what another body can show", () => {
     const left = { about: "a state", theme: "dark", scene: { floor: "off" }, marks: [{}], file: {}, making: null };
+    Object.assign(left, { compareBodies: true }); // the comparison of the sexes is the body's own
     const view = { ...left, mode: "xray", angles: { neck: { flexion: 3 } }, setup: "gym" };
     const of = (more: object) => viewFor({ ...view, ...more } as unknown as DebugState);
     const kept = { mode: "xray", angles: view.angles, setup: "gym" };
