@@ -1,7 +1,9 @@
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
-from pipeline import anchors, export_glb, pose, props, verify
+from pipeline import anchors, build, export_glb, pose, props, stages, verify
 from pipeline.anchors import Anchor
 from pipeline.checks import holds, lengths
 from pipeline.props import Prop
@@ -543,3 +545,94 @@ def test_a_patch_on_the_left_must_mirror_its_twin_on_the_right():
     assert verify.check_symmetry(figure(W), listed) == (True, "max left/right difference 0.00e+00")
     ok, detail = verify.check_symmetry(figure(W + [0.0, 0.01, 0.0]), listed)
     assert not ok and detail == "max left/right difference 1.00e-02"
+
+
+def test_verify_only_list_and_per_check_cache(monkeypatch, tmp_path):
+    m = tiny_model()
+    rel = SimpleNamespace(rigged=m, full=m, lite=m, clips=[], patches={})
+    monkeypatch.setattr(verify, "BUILD", tmp_path / "build")
+    monkeypatch.setattr(verify, "DIST", tmp_path / "dist")
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "dist" / f"{verify.NAME}.json").write_text('{"patches": [], "setups": {}}\n', encoding="utf-8")
+
+    calls = []
+
+    def fake_closed(mod):
+        calls.append(1)
+        return True, "ok closed"
+
+    monkeypatch.setattr(verify, "check_closed", fake_closed)
+
+    # --list reports stale before running
+    listed = verify.run(release=rel, log=lambda *_: None, only="closed 2-manifold", list_checks=True)
+    assert listed == [{"name": "closed 2-manifold, lite", "status": "stale"}]
+    assert calls == []
+
+    # First run executes the check and caches it (and does not write report.json when filtered by --only)
+    logs = []
+    res1 = verify.run(release=rel, log=logs.append, only="closed 2-manifold")
+    assert len(calls) == 1 and res1 == [{"name": "closed 2-manifold, lite", "ok": True, "detail": "ok closed"}]
+    assert not (tmp_path / "build" / "verify" / "report.json").exists()
+
+    # --list now reports cached
+    listed2 = verify.run(release=rel, log=lambda *_: None, only="closed 2-manifold", list_checks=True)
+    assert listed2 == [{"name": "closed 2-manifold, lite", "status": "cached"}]
+
+    # Second run reuses cached result without executing check_closed again
+    logs2 = []
+    res2 = verify.run(release=rel, log=logs2.append, only="closed 2-manifold")
+    assert len(calls) == 1 and res2 == res1
+    assert any("[cached]" in line for line in logs2)
+
+    # Non-matching --only filter raises cleanly
+    with pytest.raises(SystemExit, match="no verification checks match"):
+        verify.run(release=rel, log=lambda *_: None, only="nonexistent_check_xyz")
+
+
+def test_a_check_of_the_models_runs_again_after_any_change_to_what_it_reads(monkeypatch, tmp_path):
+    m = tiny_model()
+    m.skeleton.config = {"drivers": {"shoulder_rhythm": {"share": 0.36}}}
+    rel = build.Release(m, m, m, [], {})
+    rig, cat = tmp_path / "rig", tmp_path / "catalog"
+    for folder in (rig, cat, tmp_path / "dist"):
+        folder.mkdir()
+    (rig / "limits.yaml").write_text("limits: {}\n", encoding="utf-8")
+    (cat / "structures.yaml").write_text("structures: []\n", encoding="utf-8")
+    for name, value in (("RIG", rig), ("CATALOG", cat), ("DIST", tmp_path / "dist"), ("BUILD", tmp_path / "build")):
+        monkeypatch.setattr(verify, name, value)
+    monkeypatch.setattr(pose.Motion, "of", classmethod(lambda *_: SimpleNamespace(poses={}, clips={})))
+    monkeypatch.setattr(verify, "Limbs", lambda *_: None)
+    ran = []
+    monkeypatch.setattr(verify, "check_limits", lambda *_, **__: ran.append(1) or (True, "ok"))
+
+    def checked():
+        verify.run(release=rel, log=lambda *_: None, only="limits hold")
+        return len(ran)
+
+    assert checked() == 2  # the full and the lighter model
+    assert checked() == 2  # nothing changed: both kept
+    m.skeleton.config["drivers"]["shoulder_rhythm"]["share"] = 0.5  # rig/joints.yaml, as the models hold it
+    assert checked() == 4
+    (rig / "limits.yaml").write_text("limits: {arm: {}}\n", encoding="utf-8")
+    assert checked() == 6
+    (cat / "structures.yaml").write_text("structures: [a]\n", encoding="utf-8")
+    assert checked() == 8
+
+
+def test_a_listing_of_the_checks_reads_what_the_build_left_and_never_builds(monkeypatch, tmp_path):
+    monkeypatch.setattr(verify, "BUILD", tmp_path / "build")
+    monkeypatch.setattr(stages, "build", lambda: SimpleNamespace(stale=lambda: "code pipeline/skin.py changed"))
+    monkeypatch.setattr(build, "models", lambda *_: pytest.fail("the listing built the models"))
+    listed = verify.run(log=lambda *_: None, only="limits hold", list_checks=True)
+    assert listed == [{"name": name, "status": "stale"} for name in ("limits hold", "limits hold, lite")]
+
+
+def test_verify_include_runtime_and_needs_runtime():
+    m = tiny_model()
+    rel = SimpleNamespace(rigged=m, full=m, lite=m, clips=[], patches={})
+    all_names = [c["name"] for c in verify.run(release=rel, log=lambda *_: None, list_checks=True)]
+    no_rt = [c["name"] for c in verify.run(release=rel, log=lambda *_: None, list_checks=True, include_runtime=False)]
+    assert tuple(n for n in all_names if n not in no_rt) == verify.RUNTIME_CHECKS
+    assert verify.needs_runtime("balance") is False
+    assert verify.needs_runtime("highlights") is True
+    assert verify.needs_runtime("highlights", include_runtime=False) is False

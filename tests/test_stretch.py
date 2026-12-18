@@ -3,10 +3,10 @@ import json
 import numpy as np
 import pytest
 
-from pipeline import catalog, model, pose, rig, stretch
+from pipeline import cache, catalog, model, pose, rig, stretch
 from pipeline.checks import lengths
 from pipeline.paths import DIST
-from tests.shapes import box, chain_skeleton
+from tests.shapes import box, chain_skeleton, tiny_model
 
 # ---- the method, on shapes
 
@@ -263,3 +263,53 @@ def test_both_sides_agree_in_a_symmetric_pose(shipped):
     for sid, ratio in r.items():
         if sid.endswith("_r"):
             assert r[sid[:-2] + "_l"] == pytest.approx(ratio, abs=1e-6), sid
+
+
+def test_stretch_ratios_caches_incrementally_per_frame(monkeypatch, tmp_path):
+    from tests.test_verify import bent, bent_path
+
+    sk, points = bent_path()
+    paths = {"m": points}
+    computed = []
+    real_ratios = lengths._stretch_ratios
+    monkeypatch.setenv("PIPELINE_JOBS", "1")
+    monkeypatch.setattr(lengths, "BUILD", tmp_path)
+    monkeypatch.setattr(lengths, "_stretch_ratios", lambda qs: computed.append(len(qs)) or real_ratios(qs))
+
+    series_a = {"clip": np.array([bent(0), bent(30), bent(60)])}
+    r1 = lengths.stretch_ratios(sk, paths, series_a, log=lambda *_: None)
+    assert sum(computed) == 3
+
+    # Adding 1 new frame only computes that 1 new frame
+    series_b = {"clip": np.array([bent(0), bent(30), bent(60), bent(90)])}
+    r2 = lengths.stretch_ratios(sk, paths, series_b, log=lambda *_: None)
+    assert sum(computed) == 4
+    assert np.allclose(r2["clip"][:3], r1["clip"])
+
+    # Repeated call hits cache completely
+    r3 = lengths.stretch_ratios(sk, paths, series_b, log=lambda *_: None)
+    assert sum(computed) == 4
+    assert np.allclose(r3["clip"], r2["clip"])
+
+
+def test_cached_attachments_reuses_result_and_invalidates_on_change(monkeypatch, tmp_path):
+    m = tiny_model()
+    calls = []
+    monkeypatch.setattr(stretch, "attachments", lambda mod: calls.append(1) or {"m": []})
+    store = tmp_path / "attachments.pkl"
+
+    first = stretch.cached_attachments(m, path=store)
+    assert len(calls) == 1 and store.exists() and first == {"m": []}
+
+    second = stretch.cached_attachments(m, path=store)
+    assert len(calls) == 1 and second == first
+
+    # Mutating geometry invalidates
+    m.layers["muscles"].V = m.layers["muscles"].V + np.float32(0.01)
+    stretch.cached_attachments(m, path=store)
+    assert len(calls) == 2
+
+    # --fresh recomputes
+    monkeypatch.setattr(cache, "enabled", False)
+    stretch.cached_attachments(m, path=store)
+    assert len(calls) == 3

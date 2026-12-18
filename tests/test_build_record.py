@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import subprocess
+import time
 from datetime import UTC, datetime
 
 import pytest
@@ -69,3 +70,27 @@ def test_the_shipped_record_is_listed_summed_and_describes_the_shipped_files():
     digest = hashlib.sha256((DIST / meta["files"]["build"]).read_bytes()).hexdigest()
     assert f"{digest}  {meta['files']['build']}" in sums
     assert (DIST / meta["files"]["build"]).stat().st_size < 1000
+
+
+def test_build_artifact_cache_and_atomic_dist_sync(tmp_path):
+    artifacts = tmp_path / "artifacts"
+    dist = tmp_path / "dist"
+    calls = []
+
+    def write_v1(dst):
+        calls.append("v1")
+        dst.write_bytes(b"payload-1")
+
+    build._cached_file("item.bin", "k1", write_v1, folder=artifacts, out=dist)
+    assert calls == ["v1"] and (dist / "item.bin").read_bytes() == b"payload-1"
+    mtime1 = (dist / "item.bin").stat().st_mtime_ns
+
+    # Second call hits cache and leaves the identical file in dist/ untouched
+    time.sleep(0.02)
+    build._cached_file("item.bin", "k1", write_v1, folder=artifacts, out=dist)
+    assert calls == ["v1"] and (dist / "item.bin").stat().st_mtime_ns == mtime1
+
+    # Obsolete file in dist/ is pruned by _sync_dist while expected files stay
+    (dist / "old.bin").write_bytes(b"obsolete")
+    build._sync_dist(dist, {"item.bin"})
+    assert (dist / "item.bin").exists() and not (dist / "old.bin").exists()

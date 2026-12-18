@@ -11,7 +11,7 @@ import sys
 import numpy as np
 import pytest
 
-from pipeline import anchors, build, carry, pose
+from pipeline import anchors, build, carry, pose, trace
 from pipeline.paths import BODIES, RIG, ROOT, build_of, dist_of
 from tests.shapes import chain_skeleton
 
@@ -227,3 +227,31 @@ def test_the_file_she_ships_reads_back_as_it_is():
         assert root == pytest.approx(meta["poses"][name]["rootTranslation"], abs=1e-4), name
         for joint, rotation in meta["poses"][name]["rotations"].items():
             assert abs(q[m.skeleton.index(joint)] @ rotation) > 1 - 1e-6, (name, joint)
+
+
+def test_carry_base_key_tracks_balance_yaml(monkeypatch, tmp_path):
+    rig = tmp_path / "rig"
+    rig.mkdir()
+    for name in ("anchors.yaml", "limits.yaml", "balance.yaml"):
+        (rig / name).write_text("v: 1\n", encoding="utf-8")
+    monkeypatch.setattr(carry, "RIG", rig)
+    monkeypatch.setattr(carry, "build_of", lambda b: tmp_path / f"b_{b}")
+    k1 = carry._carry_base_key(1.65, False)
+    (rig / "balance.yaml").write_text("v: 2\n", encoding="utf-8")
+    k2 = carry._carry_base_key(1.65, False)
+    assert k1 != k2
+
+
+def test_the_carried_groups_are_kept_while_the_code_that_worked_them_out_is(tmp_path):
+    store = tmp_path / "carry-groups"
+    store.mkdir()
+    with trace.recording() as work:
+        carry._alike({})
+    made = trace.code_of(work)
+    (store / "code.json").write_text(json.dumps(made), encoding="utf-8")
+    (store / "group.json").write_text("{}", encoding="utf-8")
+    assert carry._kept(store) == made
+
+    made["code"]["pipeline/carry.py"]["_alike"] = "0" * 16  # the code changed since
+    (store / "code.json").write_text(json.dumps(made), encoding="utf-8")
+    assert carry._kept(store) is None and not store.exists()

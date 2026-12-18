@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from pipeline import trace
+from pipeline import carry, trace
 
 REAL = Path(trace.__file__).parent
 LOCK = """version = 1
@@ -425,3 +425,18 @@ def test_a_process_that_ends_inside_its_recording_ends_quietly(repo):
 def test_an_import_that_looks_for_its_module_in_the_repository_is_not_a_path_asked_about(repo):
     used = run(repo, "try:\n    import nothing_of_this_name\nexcept ImportError:\n    pass\nimport colorsys")
     assert used["paths"] == {} and used["folders"] == {}
+
+
+def test_the_code_a_store_is_kept_by_is_what_made_it_and_who_takes_the_store_counts_it_as_run():
+    with trace.recording() as outer:
+        outer.told = True  # leave out what this process imported before
+        with trace.recording() as work:
+            carry._alike({"a": {"thigh": {"flexion": 30}}})
+        made = trace.code_of(work)
+    assert {"_alike", trace.TOP} <= set(made["code"]["pipeline/carry.py"]) and not trace.changed(made)
+    assert "_alike" in outer.record()["code"]["pipeline/carry.py"]  # the work around it is told
+
+    with trace.recording() as taker:
+        taker.told = True
+        trace.ran(made["code"])
+    assert "_alike" in taker.record()["code"]["pipeline/carry.py"]

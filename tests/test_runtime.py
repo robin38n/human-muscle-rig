@@ -1,0 +1,66 @@
+"""The checks outside Python (runtime.py): what keeps each of them, and the files they read."""
+
+import json
+
+from pipeline import runtime, trace
+
+
+def test_runtime_rk_files_outputs_and_thread_aside_isolation(monkeypatch, tmp_path):
+    dist, bld = tmp_path / "dist", tmp_path / "build"
+    (bld / "verify").mkdir(parents=True)
+    dist.mkdir()
+    meta = {
+        "files": {"motion": "m.motion.json", "ports": "m.ports.json"},
+        "clips": [{"name": "c1", "usdFile": "m.clip.c1.usdz", "dataFile": "m.clip.c1.bin"}],
+        "setups": {"bar": {"files": {"glb": "m.setup.bar.glb", "usdz": "m.setup.bar.usdz"}}},
+    }
+    (dist / f"{runtime.NAME}.json").write_text(json.dumps(meta), encoding="utf-8")
+    for fname in ("m.motion.json", "m.ports.json", "m.clip.c1.usdz", "m.clip.c1.bin", "m.setup.bar.usdz"):
+        (dist / fname).write_bytes(b"x")
+    (bld / "verify" / "shots.json").write_text(
+        json.dumps({"shots": [{"name": "front"}], "lite": [{"name": "front_lite"}]}), encoding="utf-8"
+    )
+    monkeypatch.setattr(runtime, "DIST", dist)
+    monkeypatch.setattr(runtime, "BUILD", bld)
+
+    rk_names = {p.name for p in runtime._rk_release_files()}
+    assert rk_names == {"m.motion.json", "m.ports.json", "m.clip.c1.usdz", "m.clip.c1.bin", "m.setup.bar.usdz"}
+    rk_out = bld / "verify" / "realitykit"
+    rk_out.mkdir()
+    rk_json = rk_out / "rkcheck.json"
+    rk_json.write_text('{"ok": true}\n', encoding="utf-8")
+    pngs = runtime._shot_pngs(rk_out, ("shots",))
+    assert [p.name for p in pngs] == ["front.png"]
+    runtime._subtask_save("realitykit", "k1", "ok")
+    assert runtime._subtask_hit("realitykit", "k1", [rk_json, *pngs], rk_json) is None  # missing PNG
+    pngs[0].write_bytes(b"png")
+    assert runtime._subtask_hit("realitykit", "k1", [rk_json, *pngs], rk_json) == "ok"
+
+    # Worker threads inside _run_subtasks must stay hidden from an outer trace.recording() when called inside aside()
+    monkeypatch.setattr(runtime, "_run", lambda cmd, log, env=None: (True, f"ok {cmd[0]}"))
+    with trace.recording() as used:
+        used.told = True  # ignore modules imported before the recording opened
+        with trace.aside():
+            ok = runtime._run_subtasks(
+                [("t1", ["cmd1"], "k1", [rk_json], None), ("t2", ["cmd2"], "k2", [rk_json], None)],
+                log=lambda *_: None,
+                max_workers=2,
+            )
+    assert ok
+    rec = used.record()
+    assert "pipeline/runtime.py" not in rec["code"]
+    assert not used.wrote and not rec["ran"]
+
+
+def test_the_viewer_checks_kept_one_by_one_take_every_bodys_library_in(monkeypatch, tmp_path):
+    library = tmp_path / "library"
+    library.mkdir()
+    (library / "a.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("VIEWER_LIBRARY", str(library))
+    monkeypatch.setattr(runtime, "_node_version", lambda: "v0")
+    keys = []
+    monkeypatch.setattr(runtime, "_run_subtasks", lambda tasks, *_, **__: keys.append([t[2] for t in tasks]))
+    runtime.web(log=lambda *_: None)
+    (library / "a.json").write_text('{"poses": {}}', encoding="utf-8")
+    runtime.web(log=lambda *_: None)
+    assert len(keys[0]) == 5 and not set(keys[0]) & set(keys[1])  # the shots and the four skin checks
