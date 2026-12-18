@@ -22,7 +22,8 @@ def _stage_status(stage_fn):
 
 
 def _sources_status():
-    missing = [name for name, spec in sources.SOURCES.items() if not (sources.CACHE / spec["file"]).exists()]
+    folder = sources.CACHE / "sources"  # where sources.fetch keeps them
+    missing = [name for name, spec in sources.SOURCES.items() if not (folder / spec["file"]).exists()]
     if missing:
         return {"status": "missing", "reason": f"missing {', '.join(missing)}"}
     return {"status": "fresh"}
