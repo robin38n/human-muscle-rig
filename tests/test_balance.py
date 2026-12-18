@@ -316,12 +316,8 @@ def balance_of(m, light, path):
     motion = pose.Motion(sk, [RIG / "motion", path], body=pose.Body(m), anchors=anchors.load(sk))
     own = pose.load(path)
     motion = motion.only(own["poses"], own["clips"])
-    poses = []
-    for name in own["poses"]:
-        q, root = anchors.place_pose(m, motion, name)
-        poses.append((f"pose {name}", q, root, *anchors.pose_hold(motion, name)))
-    clips = [(c["name"], c["rotations"], c["root_translation"], c["holds"], c["setup"], c["loop"])
-             for c in build.sample_clips(m, motion)]  # fmt: skip
+    placed = {name: anchors.place_pose(m, motion, name) for name in own["poses"]}
+    poses, clips = bake.checked(motion, placed, build.sample_clips(m, motion))
     least, counts = balance.judge(m, motion.anchors, poses, clips, light, setups=motion.setups)
     return {kind: entry[:2] for kind, entry in least.items()}, counts
 
@@ -375,22 +371,15 @@ def test_a_figure_on_a_foot_fails_one_held_by_its_body_rolls_onto_its_side_and_o
     sk = m.skeleton
     motion = pose.Motion(sk, [RIG / "motion", squats / "floor.yaml"], body=pose.Body(m), anchors=anchors.load(sk))
     least = {}
-    for name in ("on_its_side", "on_its_side_held"):
-        q, root = anchors.place_pose(m, motion, name)
-        found, counts = balance.judge(m, motion.anchors, [(name, q, root, *anchors.pose_hold(motion, name))], [], light)
+    for name in ("on_its_side", "on_its_side_held", "seated", "supine_rest"):
+        placed = bake.checked(motion, {name: anchors.place_pose(m, motion, name)}, [])
+        found, counts = balance.judge(m, motion.anchors, *placed, light)
         least[name] = found[balance.KINDS[0]][0]
         assert counts["judged"] == 1, name
     assert least["on_its_side"] < -0.3  # set down by the floor rule: 698 mm outside the foot it rests on
     assert least["on_its_side_held"] > 0.03  # held by its body it rolls onto its side (ADR 34): 42 mm inside
-    q, root = anchors.place_pose(m, motion, "seated")
-    seated = [("seated", q, root, *anchors.pose_hold(motion, "seated"))]
-    found, counts = balance.judge(m, motion.anchors, seated, [], light)
-    assert counts["judged"] == 1 and found[balance.KINDS[0]][0] > 0.05  # over the seat and the legs
-    q, root = anchors.place_pose(m, motion, "supine_rest")
-    found, counts = balance.judge(
-        m, motion.anchors, [("supine_rest", q, root, *anchors.pose_hold(motion, "supine_rest"))], [], light
-    )
-    assert counts["judged"] == 1 and found[balance.KINDS[0]][0] > 0.08  # on its back, rested by its hold (ADR 34)
+    assert least["seated"] > 0.05  # over the seat and the legs
+    assert least["supine_rest"] > 0.08  # on its back, rested by its hold (ADR 34)
 
 
 @pickled
@@ -402,7 +391,7 @@ def test_a_key_of_a_clip_without_a_hold_of_its_own_is_judged_in_its_clip_so_the_
     own = pose.load(path, strict=True)
     every = pose.Motion(m.skeleton, [RIG / "motion", path], body=pose.Body(m), anchors=anchors.load(m.skeleton))
     motion = every.only(own["poses"], own["clips"])
-    poses = [(f"pose {n}", *anchors.place_pose(m, motion, n), *anchors.pose_hold(motion, n)) for n in own["poses"]]
+    poses, _ = bake.checked(motion, {n: anchors.place_pose(m, motion, n) for n in own["poses"]}, [])
     top = [p for p in poses if p[0] == "pose push_up_top"]  # a key of push_up, held there by its pins
     least, counts = balance.judge(m, motion.anchors, top, [], light)
     assert counts["judged"] == 1 and least[balance.KINDS[0]][0] < balance.MARGIN  # alone, set down by the floor rule
@@ -466,12 +455,12 @@ def held_of(m, light, path, poses=(), clips=(), still=False, kind=balance.KINDS[
     motion = motion.only(poses, clips)
     out = {}
     for name in poses:
-        entry = (f"pose {name}", *anchors.place_pose(m, motion, name), *anchors.pose_hold(motion, name))
-        least, _ = balance.judge(m, motion.anchors, [entry], [], light, setups=motion.setups)
+        entry, _ = bake.checked(motion, {name: anchors.place_pose(m, motion, name)}, [])
+        least, _ = balance.judge(m, motion.anchors, entry, [], light, setups=motion.setups)
         out[name] = least[kind][::2]
     for c in build.sample_clips(m, motion):
-        entry = (c["name"], c["rotations"], c["root_translation"], c["holds"], c["setup"], c["loop"])
-        least, _ = balance.judge(m, motion.anchors, [], [entry], light, setups=motion.setups, still=still)
+        _, entry = bake.checked(motion, {}, [c])
+        least, _ = balance.judge(m, motion.anchors, [], entry, light, setups=motion.setups, still=still)
         out[c["name"]] = least[kind][::2]
     return out
 

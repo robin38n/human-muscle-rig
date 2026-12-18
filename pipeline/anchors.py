@@ -6,7 +6,7 @@ the hold, the root's rotation with it (`pose.placement`). Only the root moves: a
 not meet by turning and moving the whole figure is left over, and the check "anchors and props" reports it.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import yaml
@@ -56,11 +56,15 @@ class Anchor:
             parts.append(pose.skin(layer.V[own].astype(np.float64), layer.joints[own], layer.weights[own], matrices))
         return np.concatenate(parts)
 
+    def point(self, world):
+        """Where the point of the anchor is for joint world matrices."""
+        return world[self.joint, :3, :3] @ np.asarray(self.offset, float) + world[self.joint, :3, 3]
+
     def at(self, skeleton, layers, world, target=None):
         """Where the anchor is for joint world matrices: its point, or the part of its region lowest on a plane."""
         on_plane = target is not None and target.kind == "plane"
         if self.joint is not None and not (self.within and on_plane):
-            return world[self.joint, :3, :3] @ np.asarray(self.offset, float) + world[self.joint, :3, 3]
+            return self.point(world)
         if not on_plane:
             raise ValueError(f"anchor {self.name} is a region: it can only rest on a plane")
         P = self.surface(skeleton, layers, world)
@@ -304,16 +308,6 @@ def touches(description, anchors):
     return [(anchors[name], anchors[e["anchor"]]) for name, e in description.items() if e["kind"] == BODY]
 
 
-def touch_frames(holds, anchors, frames):
-    """Per frame of a baked clip of `frames` frames, the touches of the hold it is in: [(Anchor, Anchor)]."""
-    out = [[] for _ in range(frames)]
-    first = [int(round(entry["time"] * pose.FPS)) for entry in holds] + [frames]
-    for k, entry in enumerate(holds):
-        for f in range(first[k], first[k + 1]):
-            out[f] = touches(entry["hold"], anchors)
-    return out
-
-
 def held(description, anchors):
     """{Anchor: Target or PIN} for a hold in the form of the metadata; places held on the body are left out."""
     out = {}
@@ -341,8 +335,9 @@ def rings(setup, held, world):
     for anchor, target, on in held:
         if on in out and target is not PIN and target.tilt is not None:
             turn = world[anchor.joint, :3, :3]
-            grip = turn @ np.asarray(anchor.offset, float) + world[anchor.joint, :3, 3]
-            out[on] = setup[on].held(grip, turn @ np.array(anchor.along), turn @ np.array(anchor.back), target.tilt)
+            out[on] = setup[on].held(
+                anchor.point(world), turn @ np.array(anchor.along), turn @ np.array(anchor.back), target.tilt
+            )
     return out
 
 
@@ -351,16 +346,8 @@ def bands(setup, anchors, world):
     out = {}
     for name, prop in setup.items():
         if prop.kind == "band":
-            anchor = anchors[prop.anchor]
-            end = world[anchor.joint, :3, :3] @ np.asarray(anchor.offset, float) + world[anchor.joint, :3, 3]
-            out[name] = prop.stretched(end)
+            out[name] = prop.stretched(anchors[prop.anchor].point(world))
     return out
-
-
-def hold_in(holds, frame):
-    """The hold of a clip (`holds` as the metadata lists them) in force at a frame: the last that began by then."""
-    begun = [entry["hold"] for entry in holds if int(round(entry["time"] * pose.FPS)) <= frame]
-    return begun[-1] if begun else {}
 
 
 def ring_targets(holds, setup, frame):
@@ -477,7 +464,7 @@ def clip_holds(motion, name):
 
 def _let_go(motion, keys, k, timeline, where):
     """The entry of a clip's holds that begins at key `k`: the hold at the key without the anchors its `let_go` names.
-    The frame of the key is placed by it and judged by the hold before as well (`held_frames`); where it holds
+    The frame of the key is placed by it and judged by the hold before as well (`clip_frames`); where it holds
     nothing, the frame is placed by the hold before and the figure flies from there (`roots`)."""
     names = [a for n in keys[k][2]["let_go"] for a in ([n] if n in motion.anchors else [f"{n}_r", f"{n}_l"])]
     hold = timeline[-1]["hold"] if timeline else {}
@@ -504,17 +491,6 @@ def holding(hold):
     """Whether a hold in the form of the metadata holds the figure: an anchor on a target or a pin, not only places of
     the body on each other. A clip's hold that does not lets it fly."""
     return any(e["kind"] != BODY for e in hold.values())
-
-
-def flying(holds, frames):
-    """Per frame of a baked clip of `frames` frames, whether the figure is in the air: after the frame that begins a
-    hold that holds nothing (the last on the ground) and before the next hold begins."""
-    out = [False] * frames
-    first = [int(round(entry["time"] * pose.FPS)) for entry in holds] + [frames]
-    for k, entry in enumerate(holds):
-        if not holding(entry["hold"]):
-            out[first[k] + 1 : first[k + 1]] = [True] * max(0, first[k + 1] - first[k] - 1)
-    return out
 
 
 def _below(skeleton, joint):
@@ -978,35 +954,70 @@ def _held_by(skeleton, reach, hold):
     return out
 
 
-def held_frames(skeleton, layers, rotations, root, holds, anchors, setup=None):
-    """What every frame of a baked clip has to meet: per frame [(Anchor, Target, prop id)].
+@dataclass(frozen=True)
+class HeldFrame:
+    """A held frame: one frame of a placed pose or a baked clip with what holds the figure there.
 
-    holds: the clip's `holds` as the metadata lists them. A pin becomes the point at which the baked clip
-    has its anchor in the frame that begins the hold (a pin that goes on keeps its point; it has no prop).
-    In that frame the hold before still counts as well: the figure must not jump from one to the next.
-    setup: {id: Prop} of the clip's setup, where rings move between keys: a hand on one is held where it is in each
-    frame (`ring_targets`).
+    hold: the hold in force, in the metadata's form ({} for none); in a clip the last that began by the frame.
+    targets: ((Anchor, Target, id of the prop or `floor` it is held on, None for a pin), ...): what it has to meet.
+    touches: ((Anchor, Anchor it is held on), ...): places held on the same body, which hold nothing of the root.
+    flying: whether the frame is in a clip's flight, where nothing holds the figure, not even the floor.
     """
-    out = [[] for _ in rotations]
-    first = [int(round(entry["time"] * pose.FPS)) for entry in holds] + [len(rotations)]
+
+    hold: dict = field(default_factory=dict)
+    targets: tuple = ()
+    touches: tuple = ()
+    flying: bool = False
+
+
+def pose_frame(hold, anchors):
+    """The held frame of a pose shown by itself, its hold in the metadata's form or None. A pin holds nothing there: no
+    key before the pose could have left the anchor anywhere."""
+    hold = hold or {}
+    targets = held({name: entry for name, entry in hold.items() if entry["kind"] != PIN}, anchors)
+    return HeldFrame(
+        hold, tuple((a, t, hold[a.name]["prop"]) for a, t in targets.items()), tuple(touches(hold, anchors))
+    )
+
+
+def clip_frames(skeleton, rotations, root, holds, anchors, setup):
+    """The held frame of every frame of a baked clip (local rotations (F, J, 4), root translation (F, 3)).
+
+    holds: the clip's `holds` as the metadata lists them; setup: {id: Prop} of the clip's setup, {} for none. A frame
+    has the targets of the hold it is in. A pin is the point at which the baked clip has its anchor in the frame that
+    begins the hold (a pin that goes on keeps its point; it has no prop). In that frame the hold before still counts as
+    well: the figure must not jump from one to the next. A hand on a ring that moves between keys is held where the ring
+    is in each frame (`ring_targets`). The frames after the one that begins a hold that holds nothing, up to the next
+    hold, fly.
+    """
+    frames = len(rotations)
+    first = [int(round(entry["time"] * pose.FPS)) for entry in holds] + [frames]
+    targets, by, air = [[] for _ in range(frames)], [None] * frames, [False] * frames
     pins, before = {}, []
     for k, entry in enumerate(holds):
         world = pose.world_matrices(skeleton, rotations[first[k]], root[first[k]])
-        targets = held(entry["hold"], anchors)
+        found = held(entry["hold"], anchors)
         pins = {
-            anchor: pins.get(anchor) or props.Target("point", anchor.at(skeleton, layers, world))
-            for anchor, target in targets.items()
+            anchor: pins.get(anchor) or props.Target("point", anchor.point(world))
+            for anchor, target in found.items()
             if target is PIN
         }
         now = [
             (anchor, pins.get(anchor, target), entry["hold"][anchor.name].get("prop"))
-            for anchor, target in targets.items()
+            for anchor, target in found.items()
         ]
-        out[first[k]] += before
+        targets[first[k]] += before
         for f in range(first[k], first[k + 1]):
-            out[f] += now
+            targets[f] += now
+            by[f] = k
+        if not holding(entry["hold"]):
+            air[first[k] + 1 : first[k + 1]] = [True] * max(0, first[k + 1] - first[k] - 1)
         before = now
-    for f in range(len(out)) if setup else ():
+    for f in range(frames) if setup else ():
         if moved := held(ring_targets(holds, setup, f), anchors):
-            out[f] = [(anchor, moved.get(anchor, target), on) for anchor, target, on in out[f]]
-    return out
+            targets[f] = [(anchor, moved.get(anchor, target), on) for anchor, target, on in targets[f]]
+    touching = [tuple(touches(entry["hold"], anchors)) for entry in holds]
+    return [
+        HeldFrame({} if k is None else holds[k]["hold"], tuple(targets[f]), () if k is None else touching[k], air[f])
+        for f, k in enumerate(by)
+    ]

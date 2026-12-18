@@ -229,21 +229,21 @@ def touches(him, poses, clips, keyed=None):
         (_, sampled, lift), keys = motion.sample(name), motion.clips[name]["keys"]
         setup, holds = anchors.clip_holds(motion, name)
         placed, roots = anchors.place_clip(him.m, motion, name, sampled, lift)
-        frames = anchors.held_frames(sk, layers, placed, roots, holds, motion.anchors, motion.setups.get(setup))
-        reach, air = anchors.clip_reach(motion, name), anchors.flying(holds, len(placed))
+        frames = anchors.clip_frames(sk, placed, roots, holds, motion.anchors, motion.setups.get(setup, {}))
+        reach = anchors.clip_reach(motion, name)
         for k, (_, key, *_) in enumerate(keys):
             f = _reached(keys, k, len(placed))
-            if holds and air[f]:
+            if holds and frames[f].flying:
                 continue
             q = motion.local(key)[0]
             if anchors.pose_reach(motion, key):  # as the pose by itself bends them
                 q[1:] = own(key)[0][1:]
-            held = [(anchor, target) for anchor, target, _ in frames[f]] if holds else []
+            held = [(anchor, target) for anchor, target, _ in frames[f].targets] if holds else []
             limbs = next((r["reach"] for r in reversed(reach) if int(round(r["time"] * pose.FPS)) <= f), [])
             turn = pose.qmul(placed[f][0], pose.qconj(sampled[f][0]))
             soft = anchors._held_by(sk, limbs, dict(held))
             turn, root = pose.placement(sk, layers, q, lift[f], held, roots[f], turn, soft)
-            seen(key, False, pose.turned(q, turn), root, setup, anchors.hold_in(holds, f))
+            seen(key, False, pose.turned(q, turn), root, setup, frames[f].hold)
     return out
 
 
@@ -593,17 +593,14 @@ def failing(her, motion, poses, clips):
             sampled.append(_thinned(clip, motion.clips[name]))
     except ValueError as problem:
         return [f"placement: {problem}"]
-    held = (
-        [(f"pose {n}", q, root, *anchors.pose_hold(motion, n)) for n, (q, root) in placed.items()],
-        [(c["name"], c["rotations"], c["root_translation"], c["holds"], c["setup"], c["loop"]) for c in sampled],
-    )
+    held = bake.checked(motion, placed, sampled)
     some, keys = motion.only(poses, clips), balance.keyed(motion, motion.clips)
     checks = {
         "range of motion": lambda: bake.check_range(some),
         "limbs out of the trunk": lambda: verify.check_limbs(m, sampled, some),
         "anchors and props": lambda: verify.check_anchors(m, motion.anchors, motion.setups, *held, closed=light),
         "grip on a bar": lambda: verify.check_grip(m, motion.anchors, motion.setups, *held),
-        "stance": lambda: bake.check_stance(m, motion, placed, sampled),
+        "stance": lambda: verify.check_stance(m, motion.anchors, motion.setups, *held),
         "balance": lambda: balance.check(m, motion.anchors, motion.setups, *held, light, keys),
     }
     for name, check in checks.items():

@@ -213,27 +213,20 @@ def check_anchors(m, named, setups, poses, clips, shown=None, closed=None, memo=
     worst = dict.fromkeys(HOLD_LIMITS, (0.0, ""))
     beyond, frames, with_holds = [], 0, 0
 
-    tasks = []
-    for where, q, root, setup, hold in poses:
-        hold = {a: h for a, h in (hold or {}).items() if h["kind"] != anchors.PIN}
-        targets = anchors.held(hold, named)
-        held = [(anchor, target, hold[anchor.name]["prop"]) for anchor, target in targets.items()]
-        tasks.append((where, q, root, setup, held, anchors.touches(hold, named)))
+    tasks = [(where, q, root, setup, anchors.pose_frame(hold, named)) for where, q, root, setup, hold in poses]
     for name, rotations, root, holds, setup, _loops in clips:
-        held = anchors.held_frames(sk, m.layers, rotations, root, holds, named, setups.get(setup, {}))
-        touching = anchors.touch_frames(holds, named, len(rotations))
-        for f in range(len(rotations)):
-            tasks.append((f"{name} frame {f}", rotations[f], root[f], setup, held[f], touching[f]))
+        held = anchors.clip_frames(sk, rotations, root, holds, named, setups.get(setup, {}))
+        tasks += [(f"{name} frame {f}", rotations[f], root[f], setup, frame) for f, frame in enumerate(held)]
 
     # Parallelize unique against_props frames (NumPy/SciPy release GIL) while keeping reduction order deterministic
     unique = {}
     task_keys = []
-    for _where, q, root, setup, held, _touches in tasks:
+    for _where, q, root, setup, frame in tasks:
         props_ = setups.get(setup, {})
-        key = _props_key(m, shown_m, closed, q, root, props_, held)
+        key = _props_key(m, shown_m, closed, q, root, props_, frame.targets)
         task_keys.append(key)
         if (memo is None or key not in memo) and key not in unique:
-            unique[key] = (q, root, props_, held)
+            unique[key] = (q, root, props_, frame.targets)
     local_cache = {}
     if unique:
         keys = list(unique)
@@ -247,10 +240,10 @@ def check_anchors(m, named, setups, poses, clips, shown=None, closed=None, memo=
     def posed(q, root):
         return body.posed(pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
 
-    for (where, q, root, _setup, held, touches), key in zip(tasks, task_keys):
+    for (where, q, root, _setup, frame), key in zip(tasks, task_keys):
         found, off = memo[key] if memo is not None else local_cache[key]
-        if touches:
-            on_body, away = against_body(m, shown_m.layers, pose.world_matrices(sk, q, root), touches)
+        if frame.touches:
+            on_body, away = against_body(m, shown_m.layers, pose.world_matrices(sk, q, root), frame.touches)
             found = {k: max(v, on_body.get(k, (0.0, "")), key=lambda e: e[0]) for k, v in found.items()}
             off = [*off, *away]
         for measure, (metres, what) in found.items():
@@ -258,7 +251,7 @@ def check_anchors(m, named, setups, poses, clips, shown=None, closed=None, memo=
                 worst[measure] = (metres, f"{where}: {what}")
         beyond.extend(f"{where}: {what}" for what in off)
         frames += 1
-        with_holds += bool(held or touches)
+        with_holds += bool(frame.targets or frame.touches)
     for name, rotations, root, _holds, _setup, loops in clips:
         # where the body is, not only the root: holds may turn the root as well
         apart = float(np.linalg.norm(posed(rotations[-1], root[-1]) - posed(rotations[0], root[0]), axis=1).max())
@@ -380,12 +373,12 @@ def flat_on_floor(entries, side):
     return True
 
 
-def stance(m, named, poses, clips, shown=None, not_bearing=None, feet=None, per_example=None):
+def stance(m, named, setups, poses, clips, shown=None, not_bearing=None, feet=None, per_example=None):
     """The worst of each measure of STANCE_LIMITS as {measure: (value, where)}, and how many feet it judged.
 
-    poses: [(where, q, root, hold)], holds in the metadata's form; clips: [(name, rotations, root, holds)] with the
-    clip's `holds`. The anchors are those of `m`, which places the figure; the surface is that of `shown`. The knee is
-    judged where the feet bear weight (`Feet.bears`); `not_bearing`, a list, takes where each foot is that does not.
+    Arguments as check_anchors takes them. The anchors are those of `m`, which places the figure; the surface is that of
+    `shown`. The knee is judged where the feet bear weight (`Feet.bears`); `not_bearing`, a list, takes where each foot
+    is that does not.
     `per_example`, when given (a dict), is filled with {example: (worst, judged)} per pose and clip.
     """
     feet = Feet(m, named, shown) if feet is None else feet
@@ -413,28 +406,26 @@ def stance(m, named, poses, clips, shown=None, not_bearing=None, feet=None, per_
         if not bears and not_bearing is not None:
             not_bearing.append(where)
 
-    for where, q, root, hold in poses:
+    for where, q, root, _setup, hold in poses:
         ex_worst, ex_before = dict.fromkeys(STANCE_LIMITS, (0.0, "")), judged
-        targets = anchors.held({a: h for a, h in (hold or {}).items() if h["kind"] != anchors.PIN}, named)
-        entries = {a.name: (t, hold[a.name].get("prop")) for a, t in targets.items()}
+        entries = {a.name: (t, prop) for a, t, prop in anchors.pose_frame(hold, named).targets}
         sides = [side for side in Feet.SIDES if flat_on_floor(entries, side)]
         bears = bool(sides) and feet.bears(q, root, entries, sides)
         for side in sides:
             judge(ex_worst, f"{where}, {side[1:]} foot", feet.measure(q, root, side), bears=bears)
         if per_example is not None:
             per_example[where] = (ex_worst, judged - ex_before)
-    for name, rotations, root, holds in clips:
+    for name, rotations, root, holds, setup, _loops in clips:
         ex_worst, ex_before = dict.fromkeys(STANCE_LIMITS, (0.0, "")), judged
-        frames = anchors.held_frames(m.skeleton, m.layers, rotations, root, holds, named)
-        air = anchors.flying(holds, len(rotations))
+        frames = anchors.clip_frames(m.skeleton, rotations, root, holds, named, setups.get(setup, {}))
         bearing = {}  # frame: whether its feet held flat bear weight
         for side in Feet.SIDES:
             start = free = None  # where the foot was when it was first held flat, or came down unheld
             for f in range(len(rotations)):
-                if air[f]:  # in a clip's flight no foot stands, near the floor or not
+                if frames[f].flying:  # in a clip's flight no foot stands, near the floor or not
                     start = free = None
                     continue
-                entries = {a.name: (t, prop) for a, t, prop in frames[f]}
+                entries = {a.name: (t, prop) for a, t, prop in frames[f].targets}
                 got = feet.measure(rotations[f], root[f], side)
                 where = f"{name} frame {f}, {side[1:]} foot"
                 if flat_on_floor(entries, side):
@@ -476,33 +467,15 @@ def stance_detail(worst, judged, not_bearing=()):
     return not problems, "; ".join(problems + [detail])
 
 
-def check_stance(m, variant="full", shown=None, written_data=None, feet=None, per_example=None):
+def check_stance(m, named, setups, poses, clips, shown=None, feet=None, per_example=None):
     """Feet held flat on the floor stay flat and in place, the knees over them; feet standing unheld do not slide.
 
-    Judged from what was written to dist/, as `check_anchors` reads it: the anchors are those of `m`, the full model;
-    the surface (the heel's underside, what touches the floor) that of `shown`, whose GLB of `variant` gives the clips.
+    Arguments as check_anchors takes them (`written` reads them from dist/): the anchors are those of `m`, the full
+    model; the surface (the heel's underside, what touches the floor) that of `shown`, whose clips they are.
     """
-    if written_data is not None:
-        named, _, raw_poses, raw_clips = written_data
-        poses = [(w, q, r, h) for w, q, r, _, h in raw_poses]
-        clips = [(n, rot, r, h) for n, rot, r, h, _, _ in raw_clips]
-    else:
-        meta = _metadata()
-        sk = m.skeleton
-        named = anchors.listed(sk, meta["anchors"])
-        index = {name: j for j, name in enumerate(sk.names)}
-        poses = []
-        for name, entry in meta["poses"].items():
-            q = np.tile(pose.IDENTITY, (len(sk.names), 1))
-            for joint, rotation in entry["rotations"].items():
-                q[index[joint]] = rotation
-            poses.append((f"pose {name}", q, np.array(entry["rootTranslation"]), entry.get("hold")))
-        baked = glb_clips(DIST / FILES[variant]["glb"])
-        clips = [(c["name"], *baked[c["name"]], c.get("holds", ())) for c in meta["clips"]]
     not_bearing = []
-    return stance_detail(
-        *stance(m, named, poses, clips, shown, not_bearing, feet=feet, per_example=per_example), not_bearing
-    )
+    found = stance(m, named, setups, poses, clips, shown, not_bearing, feet=feet, per_example=per_example)
+    return stance_detail(*found, not_bearing)
 
 
 # a hand on a bar (ADR 30): the angle between the bar and the line of the hand that a bar lies along, per anchor a
@@ -570,8 +543,7 @@ def grip(m, named, setups, poses, clips, per_example=None):
 
     for where, q, root, setup, hold in poses:
         ex_worst, ex_before = dict.fromkeys(GRIP_LIMITS, (0.0, "")), judged
-        hold = {a: h for a, h in (hold or {}).items() if h["kind"] != anchors.PIN}
-        held = [(a, t, hold[a.name]["prop"]) for a, t in anchors.held(hold, named).items()]
+        held = anchors.pose_frame(hold, named).targets
         for name, (turn, _, _) in on_bars(sk, pose.world_matrices(sk, q, root), held, setups.get(setup, {})).items():
             judged += 1
             note(worst, grip_name(named[name]), turn, f"{where}: {name}")
@@ -580,10 +552,10 @@ def grip(m, named, setups, poses, clips, per_example=None):
             per_example[where] = (ex_worst, judged - ex_before)
     for name, rotations, root, holds, setup, _ in clips:
         ex_worst, ex_before = dict.fromkeys(GRIP_LIMITS, (0.0, "")), judged
-        frames = anchors.held_frames(sk, m.layers, rotations, root, holds, named, setups.get(setup, {}))
+        frames = anchors.clip_frames(sk, rotations, root, holds, named, setups.get(setup, {}))
         running = {}  # anchor: (lowest, highest) place along the bar since it was held
         for f in range(len(rotations)):
-            seen = on_bars(sk, pose.world_matrices(sk, rotations[f], root[f]), frames[f], setups.get(setup, {}))
+            seen = on_bars(sk, pose.world_matrices(sk, rotations[f], root[f]), frames[f].targets, setups.get(setup, {}))
             for hand, (turn, along, on_line) in seen.items():
                 judged += 1
                 note(worst, grip_name(named[hand]), turn, f"{name} frame {f}: {hand}")

@@ -80,14 +80,12 @@ def _holds(out, m, named, setups, poses, clips, shown, variant, light, memo=None
             _worst(out, example, variant, measure, metres)
 
     for where, q, root, setup, hold in poses:
-        hold = {a: h for a, h in (hold or {}).items() if h["kind"] != anchors.PIN}
-        held = [(anchor, target, hold[anchor.name]["prop"]) for anchor, target in anchors.held(hold, named).items()]
-        judge(where, q, root, setup, held, anchors.touches(hold, named))
+        frame = anchors.pose_frame(hold, named)
+        judge(where, q, root, setup, frame.targets, frame.touches)
     for name, rotations, root, held_by, setup, loops in clips:
-        held = anchors.held_frames(sk, m.layers, rotations, root, held_by, named)
-        touching = anchors.touch_frames(held_by, named, len(rotations))
-        for f in range(len(rotations)):
-            judge(f"clip {name}", rotations[f], root[f], setup, held[f], touching[f])
+        frames = anchors.clip_frames(sk, rotations, root, held_by, named, setups.get(setup, {}))
+        for f, frame in enumerate(frames):
+            judge(f"clip {name}", rotations[f], root[f], setup, frame.targets, frame.touches)
         if loops:
             posed = [surface_of.posed(pose.skin_matrices(sk, pose.world_matrices(sk, rotations[f], root[f])))
                      for f in (0, -1)]  # fmt: skip
@@ -118,9 +116,7 @@ def _per_example(out, m, named, setups, poses, clips, shown, variant, memo=None)
     ex_stance = memo.get(("stance", variant)) if memo is not None else None
     if ex_stance is None:
         ex_stance = {}
-        stance_poses = [entry[:3] + entry[4:] for entry in poses]
-        stance_clips = [entry[:4] for entry in clips]
-        holds.stance(m, named, stance_poses, stance_clips, shown, per_example=ex_stance)
+        holds.stance(m, named, setups, poses, clips, shown, per_example=ex_stance)
     for example, (worst, judged) in ex_stance.items():
         if judged:
             for measure, (value, _) in worst.items():

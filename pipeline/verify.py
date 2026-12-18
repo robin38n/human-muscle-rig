@@ -279,7 +279,7 @@ def run(
         rel = get_release()
         shown = None if variant == "full" else rel.lite
         ex = {}
-        res = check_stance(rel.full, variant, shown, written_data=get_written(variant), per_example=ex)
+        res = check_stance(rel.full, *get_written(variant), shown, per_example=ex)
         memo[("stance", variant)] = ex
         return res
 

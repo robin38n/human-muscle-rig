@@ -51,17 +51,17 @@ def shot_layers(release, motion, shot, spec, variant="full", patches=()):
 
 
 def shot_held(clips, motion, shot):
-    """[(Anchor, Target, prop id)] of what holds the figure in a shot: its pose's hold, or its clip's at its frame."""
+    """The targets of the held frame a shot shows (anchors.HeldFrame): its pose's, or its clip's at its frame."""
     if shot.get("pose"):
-        hold = anchors.pose_hold(motion, shot["pose"])[1] or {}
-    elif shot.get("clip"):
-        clip = next(c for c in clips if c["name"] == shot["clip"])
-        hold = anchors.hold_in(clip.get("holds") or (), int(round(shot.get("time", 0.0) * pose.FPS)))
-    else:
-        hold = {}
-    hold = {name: entry for name, entry in hold.items() if entry["kind"] not in (anchors.PIN, anchors.BODY)}
-    targets = anchors.held(hold, motion.anchors)
-    return [(anchor, target, hold[anchor.name]["prop"]) for anchor, target in targets.items()]
+        return anchors.pose_frame(anchors.pose_hold(motion, shot["pose"])[1], motion.anchors).targets
+    if not shot.get("clip"):
+        return ()
+    clip = next(c for c in clips if c["name"] == shot["clip"])
+    setup = motion.setups.get(clip.get("setup"), {})
+    frames = anchors.clip_frames(
+        motion.skeleton, clip["rotations"], clip["root_translation"], clip.get("holds") or (), motion.anchors, setup
+    )
+    return frames[int(round(shot.get("time", 0.0) * pose.FPS))].targets
 
 
 def prop_layers(setup, color, drawn=None):

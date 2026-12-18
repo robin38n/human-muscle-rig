@@ -425,30 +425,22 @@ def judge(
         if where in keys and not hold:  # alone, the floor rule sets it down anyhow: push_up_top stood on its toes
             counts["keys of clips without a hold of their own"] += 1
         else:
-            hold = {a: h for a, h in (hold or {}).items() if h["kind"] != anchors.PIN}
-            targets = anchors.held(hold, named)
-            world = pose.world_matrices(sk, q, root)
-            one(
-                ex_least,
-                where,
-                world,
-                [(a, t, hold[a.name].get("prop")) for a, t in targets.items()],
-                setups.get(setup, {}),
-            )
+            held = anchors.pose_frame(hold, named).targets
+            one(ex_least, where, pose.world_matrices(sk, q, root), held, setups.get(setup, {}))
         if per_example is not None:
             per_example[where] = ex_least
     for name, rotations, root, holds, setup, loops in clips:
         ex_least = dict.fromkeys(KINDS, (np.inf, "", ""))
-        frames = anchors.held_frames(sk, m.layers, rotations, root, holds, named)
+        frames = anchors.clip_frames(sk, rotations, root, holds, named, setups.get(setup, {}))
         worlds = [pose.world_matrices(sk, q, r) for q, r in zip(rotations, root)]
         accel, turning = (np.zeros((len(worlds), 3)),) * 2 if still else moving(mass, worlds, loops)
         points, speeds = (None, [None] * len(worlds)) if still else momentum(mass, worlds, loops)
-        for f, air in enumerate(anchors.flying(holds, len(rotations))):
-            if air:  # nothing holds it, not even the floor: no support to judge
+        for f, frame in enumerate(frames):
+            if frame.flying:  # nothing holds it, not even the floor: no support to judge
                 counts["in flight"] += 1
                 continue
             moved = (accel[f], turning[f], None if still else points[f], speeds[f])
-            one(ex_least, f"{name} frame {f}", worlds[f], frames[f], setups.get(setup, {}), *moved)
+            one(ex_least, f"{name} frame {f}", worlds[f], frame.targets, setups.get(setup, {}), *moved)
         if per_example is not None:
             per_example[f"clip {name}"] = ex_least
     return least, counts
@@ -467,7 +459,8 @@ def said(d):
 def check(m, named, setups, poses, clips, shown, keys=frozenset(), mass=None, support=None, per_example=None):
     """(ok, detail): in every pose and frame the floor, a box or a wall alone holds, the centre of mass lies inside the
     support by MARGIN, and where a bar or ring holds it, at most HELD outside; a clip's frame at rest, as it moves or
-    as its momentum carries it (`judge`). Frames in the air or in a clip's flight (`anchors.flying`) are not judged."""
+    as its momentum carries it (`judge`). Frames in the air or in a clip's flight (`anchors.HeldFrame`) are not
+    judged."""
     least, counts = judge(
         m, named, poses, clips, shown, keys, setups, mass=mass, support=support, per_example=per_example
     )

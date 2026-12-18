@@ -5,7 +5,7 @@ import jsonschema
 import numpy as np
 import pytest
 
-from pipeline import anchors, balance, limits, pose, props, rig, verify
+from pipeline import anchors, bake, balance, limits, pose, props, rig, verify
 from pipeline.anchors import PIN, Anchor
 from pipeline.checks import holds
 from pipeline.paths import BUILD, DIST, ROOT
@@ -227,15 +227,16 @@ def test_a_baked_clip_is_held_to_its_holds_frame_by_frame_and_to_two_where_they_
     holds = [{"time": 0.0, "hold": {"hand": line}}, {"time": 2 / 30, "hold": {"hand": {"kind": "pin"}}}]
     bar = Target("line", np.array([0, 2.0, 0]), X)
     root = anchors.roots(sk, m.layers, rotations, np.zeros(4), [(0, {HAND: bar})])[1]
-    held = anchors.held_frames(sk, m.layers, rotations, root, holds, named)
-    assert [[(a.name, t.kind, on) for a, t, on in frame] for frame in held] == [
+    held = anchors.clip_frames(sk, rotations, root, holds, named, {})
+    assert [[(a.name, t.kind, on) for a, t, on in frame.targets] for frame in held] == [
         [("hand", "line", "bar")],
         [("hand", "line", "bar")],
         [("hand", "line", "bar"), ("hand", "point", None)],  # the bar still counts where the pin begins
         [("hand", "point", None)],
     ]
-    assert np.allclose(held[3][0][1].point, [0, 2.0, 0])  # the pin is where the baked clip had the hand
-    assert anchors.held_frames(sk, m.layers, rotations, root, [], named) == [[], [], [], []]
+    assert np.allclose(held[3].targets[0][1].point, [0, 2.0, 0])  # the pin is where the baked clip had the hand
+    assert [frame.hold for frame in held] == [holds[0]["hold"]] * 2 + [holds[1]["hold"]] * 2  # the last begun
+    assert anchors.clip_frames(sk, rotations, root, [], named, {}) == [anchors.HeldFrame()] * 4
 
 
 ANCHORS = """
@@ -341,16 +342,17 @@ def test_a_place_held_on_another_of_the_body_moves_nothing_and_the_check_measure
     motion = pose.Motion(sk, tmp_path / "motion.yaml", anchors=anchors.load(sk, tmp_path / "anchors.yaml"))
     hold = anchors.pose_hold(motion, "touching")[1]
     assert hold == {"grip_r": {"kind": "body", "anchor": "side_r"}, "grip_l": {"kind": "body", "anchor": "side_l"}}
-    assert anchors.held(hold, motion.anchors) == {}  # the root does not move for it
-    assert anchors.touches(hold, motion.anchors) == [(motion.anchors["grip_r"], motion.anchors["side_r"])] + [
-        (motion.anchors["grip_l"], motion.anchors["side_l"])
-    ]
+    frame = anchors.pose_frame(hold, motion.anchors)
+    assert frame.targets == ()  # the root does not move for it
+    assert frame.touches == ((motion.anchors["grip_r"], motion.anchors["side_r"]),) + (
+        (motion.anchors["grip_l"], motion.anchors["side_l"]),
+    )
     q, root = anchors.place_pose(m, motion, "touching")
     assert np.allclose(root, anchors.place_pose(m, motion, "free")[1])
     world = pose.world_matrices(sk, q, root)
     grip, side = motion.anchors["grip_r"], motion.anchors["side_r"]
     off = np.linalg.norm(side.surface(sk, m.layers, world) - grip.at(sk, m.layers, world), axis=1).min()
-    ok, detail = verify.check_anchors(m, motion.anchors, {}, [("pose touching", q, root, None, hold)], [])
+    ok, detail = verify.check_anchors(m, motion.anchors, {}, *bake.checked(motion, {"touching": (q, root)}, []))
     assert not ok and f"grip_r off side_r by {off * 1000:.1f} mm (limit 5)" in detail
     assert "grip_r faces away from side_r" in detail  # both face the body's right
 
@@ -569,8 +571,8 @@ def test_a_key_lets_go_of_anchors_from_the_frame_after_it_and_a_later_key_takes_
     assert np.allclose(left[:, 1:], [2.0, 0.1])  # the other hand holds on throughout
     steps = np.linalg.norm(np.diff(right, axis=0), axis=1)
     assert steps.max() < 3 * np.median(steps[steps > 1e-9])  # no jump where the hand lets go or comes down
-    held = anchors.held_frames(sk, m.layers, q, root, holds, motion.anchors)
-    names = [{a.name for a, _, _ in frame} for frame in held]
+    held = anchors.clip_frames(sk, q, root, holds, motion.anchors, motion.setups["rack"])
+    names = [{a.name for a, _, _ in frame.targets} for frame in held]
     assert (
         "grip_r" in names[0] and "grip_r" not in names[1] and "grip_r" in names[30]
     )  # judged by the hold of each frame
@@ -1008,10 +1010,11 @@ def test_the_root_meets_the_holds_no_limb_reaches_and_the_arms_make_up_the_rest(
     for name in ("push_pins", "push_stiff"):
         _, rotations, lift = motion.sample(name)
         q, root = anchors.place_clip(m, motion, name, rotations, lift)
-        frames = anchors.held_frames(sk, m.layers, q, root, anchors.clip_holds(motion, name)[1], motion.anchors)
-        for f, items in enumerate(frames):
+        setup, holds = anchors.clip_holds(motion, name)
+        frames = anchors.clip_frames(sk, q, root, holds, motion.anchors, motion.setups.get(setup, {}))
+        for f, frame in enumerate(frames):
             world = pose.world_matrices(sk, q[f], root[f])
-            for anchor, target, _ in items:
+            for anchor, target, _ in frame.targets:
                 off = np.linalg.norm(target.fixes @ (anchor.at(sk, m.layers, world, target) - target.point))
                 key = (name, anchor.name[:-2])
                 worst[key] = max(worst.get(key, 0.0), off)
@@ -1145,9 +1148,9 @@ def test_an_arm_let_go_reaches_in_that_frame_and_lets_its_bend_go_by_the_next_ke
     assert bent[24].max() > 3  # let go at 0.8 s (frame 24) with the hand bent 3.7 degrees
     assert turn.max() < 0.5  # which it dropped in that frame before
     assert bent[42].max() < 1e-6  # and let go of by the next key, at 1.4 s
-    _, holds = anchors.clip_holds(motion, "pike_hand_lift")
-    held = anchors.held_frames(sk, m.layers, q, root, holds, motion.anchors)
-    palm = [(a, t) for a, t, _ in held[24] if a.name == "flat_palm_r"]  # judged by the hold before in that frame
+    setup, holds = anchors.clip_holds(motion, "pike_hand_lift")
+    held = anchors.clip_frames(sk, q, root, holds, motion.anchors, motion.setups.get(setup, {}))
+    palm = [(a, t) for a, t, _ in held[24].targets if a.name == "flat_palm_r"]  # judged by the hold before there
     world = pose.world_matrices(sk, q[24], root[24])
     assert palm and all(t.miss(a.at(sk, m.layers, world, t)) < 1e-4 for a, t in palm)
 
@@ -1250,7 +1253,9 @@ def test_a_hop_flies_on_a_throw_under_gravity_and_lands_where_it_left_passing_ev
     _, holds = anchors.clip_holds(motion, "hop")
     assert [h["time"] for h in holds] == [0.0, 0.8, 1.1] and holds[1]["hold"] == {}
     up, down = 24, 33  # the last frame on the floor and the first again, at 0.8 and 1.1 s
-    assert anchors.flying(holds, len(q)) == [up < f < down for f in range(len(q))]
+    frames = anchors.clip_frames(sk, q, root, holds, motion.anchors, {})
+    assert [frame.flying for frame in frames] == [up < f < down for f in range(len(q))]
+    assert [frame.hold for frame in frames[up : down + 1 : down - up]] == [{}, holds[2]["hold"]]  # it lands on its hold
     mass = balance.Mass(sk)
     centre = np.array([mass.centre(pose.world_matrices(sk, a, b)) for a, b in zip(q, root)])
     pulled = np.diff(centre[up : down + 1], 2, axis=0) * pose.FPS**2
@@ -1419,12 +1424,9 @@ def stance_of(m, path, not_bearing=None):
     motion = pose.Motion(sk, [ROOT / "rig" / "motion", path], body=pose.Body(m), anchors=anchors.load(sk))
     own = pose.load(path)
     motion = motion.only(own["poses"], own["clips"])
-    poses = []
-    for name in own["poses"]:
-        q, root = anchors.place_pose(m, motion, name)
-        poses.append((f"pose {name}", q, root, anchors.pose_hold(motion, name)[1]))
-    clips = [(c["name"], c["rotations"], c["root_translation"], c["holds"]) for c in build.sample_clips(m, motion)]
-    return verify.stance(m, motion.anchors, poses, clips, not_bearing=not_bearing)
+    placed = {name: anchors.place_pose(m, motion, name) for name in own["poses"]}
+    poses, clips = bake.checked(motion, placed, build.sample_clips(m, motion))
+    return verify.stance(m, motion.anchors, motion.setups, poses, clips, not_bearing=not_bearing)
 
 
 @pickled
@@ -1479,8 +1481,7 @@ def test_feet_held_flat_bear_weight_unless_the_other_places_held_on_the_floor_ca
     m, motion, feet = seated
     q, root = anchors.place_pose(m, motion, name)
     hold = anchors.pose_hold(motion, name)[1]
-    targets = anchors.held({a: h for a, h in hold.items() if h["kind"] != PIN}, motion.anchors)
-    entries = {a.name: (t, hold[a.name].get("prop")) for a, t in targets.items()}
+    entries = {a.name: (t, on) for a, t, on in anchors.pose_frame(hold, motion.anchors).targets}
     sides = [side for side in holds.Feet.SIDES if holds.flat_on_floor(entries, side)]
     assert sides and feet.bears(q, root, entries, sides) == bears
 
@@ -1641,8 +1642,8 @@ def test_a_ring_held_at_another_place_or_tilt_moves_there_between_the_keys_on_it
     assert np.allclose(anchors.ring_targets(holds, rings, 15)["palm_r"]["point"], holds[1]["hold"]["palm_r"]["point"])
     times, q, lift = motion.sample("ring_moved")
     placed, root = anchors.place_clip(m, motion, "ring_moved", q, lift)
-    frames = anchors.held_frames(m.skeleton, m.layers, placed, root, holds, motion.anchors, rings)
-    for f, held in enumerate(frames):  # the hand on the ring where it is, the strap taut, in every frame
+    frames = anchors.clip_frames(m.skeleton, placed, root, holds, motion.anchors, rings)
+    for f, held in enumerate(frame.targets for frame in frames):  # the hand on the ring where it is, the strap taut
         world = pose.world_matrices(m.skeleton, placed[f], root[f])
         assert max(t.miss(a.at(m.skeleton, m.layers, world)) for a, t, _ in held) < 1e-4, f
         assert all(abs(r.length - 0.5) < 1e-4 for r in anchors.rings(rings, held, world).values()), f
@@ -1665,8 +1666,7 @@ def test_a_ring_hold_is_a_point_with_its_tilt_and_the_hands_lines_are_in_the_anc
     assert listed["false_grip_l"]["along"] == [-1.0, 0.0, 0.0]
     assert listed["palm_r"]["back"] == [-0.161988, -0.259981, -0.95193]
     q, root = anchors.place_pose(m, motion, "ring_support")
-    targets = anchors.held(hold, anchors.listed(m.skeleton, listed))
-    held = [(a, t, hold[a.name]["prop"]) for a, t in targets.items()]
+    held = anchors.pose_frame(hold, anchors.listed(m.skeleton, listed)).targets
     drawn = anchors.rings(motion.setups["rings"], held, pose.world_matrices(m.skeleton, q, root))
     assert set(drawn) == {"ring_r", "ring_l"} and all(abs(d.length - 0.5) < 1e-3 for d in drawn.values())
 
@@ -1748,7 +1748,7 @@ def test_a_bar_through_a_limb_or_a_thumb_fails_where_the_body_s_points_read_it_c
     ):
         setup, hold = anchors.pose_hold(motion, name)
         q, root = anchors.place_pose(m, motion, name)
-        held = [(a, t, hold[a.name]["prop"]) for a, t in anchors.held(hold, motion.anchors).items()]
+        held = anchors.pose_frame(hold, motion.anchors).targets
         for shown in (m, light):
             body = verify.Surface(shown)
             before = verify.against_props(m, body, q, root, motion.setups[setup], held)[0][measure][0]

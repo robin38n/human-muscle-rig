@@ -76,15 +76,13 @@ def stretch_paths(m):
     return stretch.listed(m.skeleton, [{"id": sid, "attachments": path} for sid, path in described.items()])
 
 
-def check_stance(m, motion, poses, clips, shown=None):
-    """verify.stance on these poses ({name: (rotations, root translation)}) and sampled clips: feet held flat on the
-    floor stay flat and in place with the knees over them, feet standing unheld do not slide."""
-    from . import verify
-
-    placed = [(f"pose {name}", q, root, anchors.pose_hold(motion, name)[1]) for name, (q, root) in poses.items()]
-    baked = [(c["name"], c["rotations"], c["root_translation"], c["holds"]) for c in clips]
-    not_bearing = []
-    return verify.stance_detail(*verify.stance(m, motion.anchors, placed, baked, shown, not_bearing), not_bearing)
+def checked(motion, poses, clips):
+    """(poses, clips) as the checks of the figure on its equipment take them, of these poses ({name: (rotations, root
+    translation)}, placed by themselves) and sampled clips (build.sample_clips) of `motion`."""
+    return (
+        [(f"pose {name}", q, root, *anchors.pose_hold(motion, name)) for name, (q, root) in poses.items()],
+        [(c["name"], c["rotations"], c["root_translation"], c["holds"], c["setup"], c["loop"]) for c in clips],
+    )
 
 
 def rays_from_outside(models, frames):
@@ -246,10 +244,7 @@ def judge(solved, rigged, light, out, blender=False, log=print):
     for clip in clips:
         kinds.setdefault("clip frame", []).extend(f"{clip['name']} frame {f}" for f in range(len(clip["times"])))
         frames.update({f"{clip['name']} frame {f}": q for f, q in enumerate(clip["rotations"])})
-    held = (  # what verify.check_anchors judges: the poses and the sampled clips with their holds and setups
-        [(f"pose {name}", q, root, *anchors.pose_hold(motion, name)) for name, (q, root) in placed.items()],
-        [(c["name"], c["rotations"], c["root_translation"], c["holds"], c["setup"], c["loop"]) for c in clips],
-    )
+    held = checked(motion, placed, clips)
     # the rays and then the stretch run in their worker processes, one after the other, while this process judges the
     # checks before them
     background = ThreadPoolExecutor(1)
@@ -272,7 +267,7 @@ def judge(solved, rigged, light, out, blender=False, log=print):
         ("anchors and props", lambda: verify.check_anchors(rigged, motion.anchors, motion.setups, *held, closed=light)),
         ("grip on a bar", lambda: verify.check_grip(rigged, motion.anchors, motion.setups, *held)),
         ("bands", lambda: verify.check_bands(rigged, motion.anchors, motion.setups, *held, light)),
-        ("stance", lambda: check_stance(rigged, motion, placed, clips)),
+        ("stance", lambda: verify.check_stance(rigged, motion.anchors, motion.setups, *held)),
         (
             "balance",
             lambda: balance.check(
@@ -285,7 +280,7 @@ def judge(solved, rigged, light, out, blender=False, log=print):
             "anchors and props, lite",
             lambda: verify.check_anchors(rigged, motion.anchors, motion.setups, *held, light, closed=light),
         ),
-        ("stance, lite", lambda: check_stance(rigged, motion, placed, clips, light)),
+        ("stance, lite", lambda: verify.check_stance(rigged, motion.anchors, motion.setups, *held, light)),
         ("see-through, lite", lambda: see_through("lite")),
         ("lite follows the full", lambda: verify.check_follows(rigged, light, clips, motion)),
         ("stretch", stretched.result),

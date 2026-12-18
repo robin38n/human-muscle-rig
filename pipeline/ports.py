@@ -349,9 +349,8 @@ def _rings(skeleton, motion, setup, hold, q, root):
     }
     if not any(prop.kind == "ring" for prop in rings.values()):
         return {"bands": bands} if bands else {}
-    hold = {name: entry for name, entry in (hold or {}).items() if entry["kind"] not in (anchors.PIN, anchors.BODY)}
-    held = [(a, t, hold[a.name]["prop"]) for a, t in anchors.held(hold, motion.anchors).items()]
     out = {}
+    held = anchors.pose_frame(hold, motion.anchors).targets
     for name, drawn in anchors.rings(rings, held, pose.world_matrices(skeleton, q, root)).items():
         (_, at, turn, _), (_, _, strap, stretch) = drawn.parts()
         out[name] = {
