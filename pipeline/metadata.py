@@ -145,22 +145,24 @@ def baked_pose(m, motion, name):
     }
 
 
-def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=()):
+def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(), cover=None):
     """The metadata; `attachments` are the paths of stretch.describe, by structure id.
 
     `lite` (a model.Model with one layer, `body`) adds `variants.lite` and `variants` on the structures;
-    `patches` (dicts with cell, covering, deep and variants) adds `patches`. Without either, the output is the full
-    model's alone.
+    `patches` (dicts with cell, covering, deep and variants) adds `patches`; `cover` (a model.Model with the layers
+    over the full model's, cover.py) adds them to `layers`, marked `cover`, and their structures, and `coveredBy` to
+    the structures the fat hides (cover.coverage). Without these, the output is the full model's alone.
     """
     sk = m.skeleton
     attachments = attachments or {}
     groups = catalog.groups()
     known_groups = {g["id"] for g in groups}
     structures = []
-    full_ids = {i.id for i in m.instances}
+    own = m.instances + (cover.instances if cover else [])
+    full_ids = {i.id for i in own}
     lite_instances = lite.instances if lite else []
     lite_triangles = {i.id: i.triangles for i in lite_instances}
-    instances = m.instances + [i for i in lite_instances if i.id not in full_ids]  # hands and feet: the lighter model's
+    instances = own + [i for i in lite_instances if i.id not in full_ids]  # hands and feet: the lighter model's
     surfaces = catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values()))
     for inst in instances:
         s = inst.structure
@@ -187,6 +189,8 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
             entry["surface"] = [cover for cover, _ in surfaces[inst.id]]
         if inst.id in attachments:
             entry["attachments"] = attachments[inst.id]
+        if cover and inst.id in cover.covered:
+            entry["coveredBy"] = cover.covered[inst.id]
         structures.append(entry)
     paths = export_usd.joint_paths(sk)
     ranges = limits.load(sk)
@@ -229,8 +233,9 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
                 "defaultColor": list(model.LAYER_COLOR[name]),
                 "cells": [catalog.CELL_RANGES[name][0], catalog.CELL_RANGES[name][1] - 1],
                 "triangles": len(layer.F),
+                **({"cover": True} if name in catalog.COVER else {}),
             }
-            for i, (name, layer) in enumerate(m.layers.items())
+            for i, (name, layer) in enumerate({**m.layers, **(cover.layers if cover else {})}.items())
         ],
         "structures": structures,
         "groups": [

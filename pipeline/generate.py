@@ -158,12 +158,9 @@ def _convex(body, mask):
     return (z >= low[:, :, None]) & (z <= high[:, :, None])
 
 
-def head(body, s):
-    """A lay figure's head: the rounded convex hull of the skin above a plane from the chin to the base of the skull.
-
-    The skin of the face is left out. There the hull runs from the forehead over the padded bones to the
-    chin, so neither eyes nor nose, lips or ears remain.
-    """
+def above_chin(body):
+    """(the voxels above a plane from the chin to the base of the skull, the face among them: the front of the head
+    above the mouth). The chin keeps its skin."""
     jaw, skull = body.bone("mandible"), body.bone("skull")
     y, z = body.coords(1), body.coords(2)
     front = body.grid.centers(2)[_extent(jaw, 2)[1]]
@@ -171,9 +168,18 @@ def head(body, s):
     nape = (body.grid.centers(1)[_extent(body.bone("skull", "occipital"), 1)[0]] + 0.010,
             body.grid.centers(2)[_extent(skull, 2)[0]] + 0.030)  # fmt: skip
     above = y > chin[0] + (nape[0] - chin[0]) * (z - chin[1]) / (nape[1] - chin[1])
-    # the face is the front of the head above the mouth; the chin keeps its skin
     mouth = body.grid.centers(1)[_extent(jaw & (z > front - 0.010), 1)[1]]
-    face = (z > front - 0.045) & (y > mouth)
+    return above, (z > front - 0.045) & (y > mouth)
+
+
+def head(body, s):
+    """A lay figure's head: the rounded convex hull of the skin above a plane from the chin to the base of the skull.
+
+    The skin of the face is left out. There the hull runs from the forehead over the padded bones to the
+    chin, so neither eyes nor nose, lips or ears remain.
+    """
+    jaw, skull = body.bone("mandible"), body.bone("skull")
+    above, face = above_chin(body)
     bones = _distance(_convex(body, skull | jaw)) <= 0.006
     skin = _connected(body.inside & above, skull)
     solid = _convex(body, (skin & ~face) | (bones & above)) & above

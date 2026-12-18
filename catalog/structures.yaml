@@ -2,9 +2,9 @@
 #
 # id      stable identifier. Paired structures become <id>_r and <id>_l.
 # cell    palette cell. Append-only: never renumber or reuse. Paired structures take cell (right) and cell + 1 (left).
-#         Ranges: bones 0-127, muscles 128-383, connective 384-479, shell 480-495.
+#         Ranges: bones 0-127, muscles 128-383, connective 384-479, shell 480-495, fat 496-503, skin 504-511.
 #         Cells 481-484 belonged to hand and foot shells that real anatomy replaced; they stay unused.
-# layer   muscles | bones | connective | shell
+# layer   muscles | bones | connective | shell, and over them fat | skin (pipeline/cover.py, which makes them)
 # side    paired (sources describe the right side, the left is mirrored) | midline
 # parts   BodyParts3D files with the concept name each must carry (checked at build time): elements of release 4.0 (FJ
 #         numbers) and, where 4.0 lacks a muscle, files of release 3.0 (FMA IDs), carried onto 4.0 (pipeline/older.py).
@@ -1421,3 +1421,65 @@ structures:
     group: foot_muscles
     names: {la: Pes, en: Foot, de: Fuß}
     variants: [lite]
+
+  # ---------------------------------------------------------------- fat and skin (cover.py: layers over the model's own)
+  # The fat by depot (rig/subcutis.yaml names the body's segments each covers); both sides in one structure.
+  - id: subcutaneous_fat_chest
+    cell: 496
+    layer: fat
+    side: midline
+    group: fat
+    names: {la: Tela subcutanea thoracis, en: Subcutaneous fat of the chest, de: Unterhautfett der Brust}
+    variants: [full]
+  - id: subcutaneous_fat_abdomen
+    cell: 497
+    layer: fat
+    side: midline
+    group: fat
+    names: {la: Tela subcutanea abdominis, en: Subcutaneous fat of abdomen and flanks, de: Unterhautfett von Bauch und Flanken}
+    variants: [full]
+  - id: subcutaneous_fat_back
+    cell: 498
+    layer: fat
+    side: midline
+    group: fat
+    names: {la: Tela subcutanea dorsi, en: Subcutaneous fat of the back, de: Unterhautfett des Rückens}
+    variants: [full]
+  - id: subcutaneous_fat_buttocks
+    cell: 499
+    layer: fat
+    side: midline
+    group: fat
+    names: {la: Tela subcutanea glutealis et coxae, en: Subcutaneous fat of buttocks and hips, de: Unterhautfett von Gesäß und Hüfte}
+    variants: [full]
+  - id: subcutaneous_fat_upper_arm
+    cell: 500
+    layer: fat
+    side: midline
+    group: fat
+    names: {la: Tela subcutanea brachii, en: Subcutaneous fat of the upper arm, de: Unterhautfett des Oberarms}
+    variants: [full]
+  - id: subcutaneous_fat_thigh
+    cell: 501
+    layer: fat
+    side: midline
+    group: fat
+    names: {la: Tela subcutanea femoris, en: Subcutaneous fat of the thigh, de: Unterhautfett des Oberschenkels}
+    variants: [full]
+  - id: subcutaneous_fat_thin
+    cell: 502
+    layer: fat
+    side: midline
+    group: fat
+    names: {la: "Tela subcutanea colli, antebrachii et cruris", en: "Subcutaneous fat of neck, forearm and lower leg",
+            de: "Unterhautfett von Hals, Unterarm und Unterschenkel"}
+    variants: [full]
+  - id: skin
+    cell: 504
+    layer: skin
+    side: midline
+    group: skin
+    names: {la: Cutis, en: Skin, de: Haut}
+    variants: [full]
+    parts:
+      - {element: FJ2810, name: skin}

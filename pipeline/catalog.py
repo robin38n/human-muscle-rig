@@ -6,8 +6,16 @@ import yaml
 
 from .paths import CATALOG
 
-LAYERS = ("muscles", "bones", "connective", "shell")
-CELL_RANGES = {"bones": (0, 128), "muscles": (128, 384), "connective": (384, 480), "shell": (480, 496)}
+COVER = ("fat", "skin")  # the layers over the model's own, made by cover.py: the skin and the fat beneath it
+LAYERS = ("muscles", "bones", "connective", "shell", *COVER)
+CELL_RANGES = {
+    "bones": (0, 128),
+    "muscles": (128, 384),
+    "connective": (384, 480),
+    "shell": (480, 496),
+    "fat": (496, 504),
+    "skin": (504, 512),
+}
 PALETTE_CELLS = 512
 LANGUAGES = ("la", "en", "de")
 VARIANTS = ("full", "lite")
@@ -100,7 +108,7 @@ def load(path=CATALOG / "structures.yaml"):
             raise ValueError(f"{s.id}: names must cover {LANGUAGES}")
         if not s.variants or set(s.variants) - set(VARIANTS):
             raise ValueError(f"{s.id}: variants must be some of {VARIANTS}")
-        if not s.parts and not s.generate and "full" in s.variants:
+        if not s.parts and not s.generate and "full" in s.variants and s.layer not in COVER:
             raise ValueError(f"{s.id}: needs parts or a generator")
         if s.along and not (len(s.along) == 2 and 0 <= s.along[0] < 1 and 0 < s.along[1] <= 1 and len(s.joints) == 2):
             raise ValueError(f"{s.id}: along needs [start, end] within 0-1 and two joints, the parent first")

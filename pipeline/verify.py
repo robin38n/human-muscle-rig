@@ -48,6 +48,7 @@ from .checks.colour import (  # noqa: F401
     role_shares,
     role_view,
 )
+from .checks.cover import check_cover
 from .checks.files import (  # noqa: F401
     FILES,
     _metadata,
@@ -183,6 +184,10 @@ def blender_import(source, values, variant="full"):
     return check_blender_import(variant)
 
 
+def covered(source, values):
+    return check_cover(source.release(), source.motion)
+
+
 def limits_hold(source, values, variant="full"):
     if variant == "full":
         limbs, faces = check_run.limbs_of(source.rigged), check_run.faces_of(source.rigged)
@@ -280,6 +285,7 @@ RUN = (  # the check run over the release files, in its order: a check of check_
     "deformation",
     "structures stay apart",
     "limbs out of the trunk",
+    FileCheck("skin and fat cover", covered),
     FileCheck("limits hold", limits_hold),
     "anchors and props",
     "grip on a bar",

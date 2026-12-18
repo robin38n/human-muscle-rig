@@ -117,6 +117,37 @@ muscles:
   peroneals: 0.76
   foot_muscles: 0.72
 
+# Skin and fat (ADR 44): hers are his of rig/subcutis.yaml times these ratios, women's over men's, by the
+# segments of pipeline/subcutis.py; a segment not named keeps his. Head, hands and feet have no fat.
+#   WANG  Wang et al. 2025 (PMC12209672): the full thickness of the skin of 33 women and 41 men, means
+#   KRU   Kruschitz et al. 2013, PLoS ONE 8:e72002 (PMC3753354): subcutaneous fat by an optical device at 15 sites of
+#         21 women and 32 men aged about 25 who do no sport, body mass index 19.9 and 22.4; the ratio of the sums of a
+#         segment's sites
+subcutis:
+  skin:                # WANG
+    head: 0.957        # forehead
+    neck: 0.911        # not measured: as the chest
+    chest: 0.911
+    abdomen: 0.929
+    back: 1.015
+    buttocks: 0.929    # not measured: as the abdomen
+    upper_arm: 0.805
+    forearm: 0.826     # right and left
+    hand: 0.872        # not measured: as the back of the foot
+    thigh: 0.814
+    lower_leg: 0.838   # right and left
+    foot: 0.872        # back of the foot
+  fat:                 # KRU
+    neck: 1.57         # neck
+    chest: 1.86        # front and side of the chest
+    abdomen: 1.60      # upper and lower abdomen
+    back: 1.63         # upper and lower back
+    buttocks: 1.35     # hip
+    upper_arm: 2.25    # triceps and biceps
+    forearm: 2.25      # not measured: as the upper arm
+    thigh: 2.51        # front, side, back and inside of the thigh
+    lower_leg: 2.10    # calf
+
 # Structures without a cell of their own on her lighter model: they come to its surface on one square centimetre that no
 # view shows, in the pit above the collarbone, and its faces go to their neighbours.
 lite_without: [intercostals]

@@ -34,7 +34,7 @@ Metres, +Y up, +Z is the figure's front, +X its left. The rest pose is the anato
 
 ## Layers and structures
 
-The mesh has one part per layer, in the order of `layers[].index`: `muscles`, `bones`, `connective` (tendons, fasciae, larynx) and `shell` (the head as a closed, featureless form: BodyParts3D 4.0 has no face or chewing muscles). Each layer has its own material; all materials sample the same palette texture.
+The mesh has one part per layer, in the order of `layers[].index`: `muscles`, `bones`, `connective` (tendons, fasciae, larynx) and `shell` (the head as a closed, featureless form: BodyParts3D 4.0 has no face or chewing muscles), and over them `fat` and `skin`, marked `cover`, which hide everything else and are shown only on request (Skin and fat). Each layer has its own material; all materials sample the same palette texture.
 
 This describes the full model; the lighter model has one part, `Body`, and shares everything else below (The lighter model and patches).
 
@@ -167,6 +167,24 @@ veil.model = veilModel
 // every frame, or whenever the pose changes:
 veil.jointTransforms = rig.jointTransforms
 ```
+
+## Skin and fat
+
+The full model carries the skin and the subcutaneous fat beneath it as its last two parts, `fat` and `skin` (`layers[].cover` is `true`). They lie over every structure, so keep them hidden unless your app shows skin or fat:
+
+- **three.js:** set `visible = false` on the two `SkinnedMesh`es of the layers with `cover` after loading; the viewer's Layers menu switches them.
+- **RealityKit:** the `Rig` entity has six materials, `index == layers[].index`. Hide a cover layer by its material, as the x-ray recipe hides the veil's bones: `blending = .transparent(opacity: .init(scale: 0))`, `opacityThreshold = 0.5`.
+
+The skin is one structure, `skin` (cell 504). The fat lies under it as thick as ultrasound measures it in lean young men, region by region (about 1 mm on the forearm, 5 mm on the belly, 12 mm on the buttocks), on the female body as much thicker as women's is than men's (1.3 to 2.5 times), and is split into seven structures, its depots, each with a cell of its own: `subcutaneous_fat_chest`, `_abdomen` (with the flanks), `_back`, `_buttocks` (with the hips), `_upper_arm`, `_thigh`, and `_thin` (neck, forearms and lower legs). Head, hands and feet have none. All are painted like any other structure; in x-ray they belong to the soft layers' veil. Shown without `subcutaneous_fat_thin` over the muscles, the fat shows its main depots. The lighter model has neither layer.
+
+**What a shown cover hides, leave out.** Skin and fat move by the same joints as what lies beneath them, but a skinned mesh cannot keep one surface outside another in every pose: with the arms overhead the muscles of the armpit come through both. So, in the solid view:
+
+- **With the skin shown,** draw no other layer: at rest it hides all of them.
+- **With fat shown,** leave out every structure with `coveredBy` whose listed fat structures are all shown (the patch cells on it as well, `patches[].covering`): at rest the fat hides it. Structures without `coveredBy` stay drawn: the fat leaves some of each bare (hands, feet, head, neck).
+
+The viewer does both; in x-ray nothing is left out, as the cover is veiled. The check "skin and fat cover" measures what still shows, drawn so, in every example: the skin or fat seen from inside where it folds through itself, and structures the fat does not hide ([ADR 44](adr/44-skin-and-fat.md)).
+
+The figure is placed by the layers beneath the cover: leave `cover` layers out wherever you look for its lowest point or what touches the floor or a prop. Where it rests on fat (lying on the back, sitting) the skin can lie a few millimetres in the floor.
 
 ## Animation
 

@@ -142,15 +142,9 @@ def _head(body, occ):
     return block, ndimage.gaussian_filter(weight.astype(np.float32), 2.0)
 
 
-def _extremities(body, occ, skeleton, structure_limb):
-    """Close the gaps between the structures of hands and feet, fading out up forearm and shin; the front of the
-    foot hints at the toes instead of having them.
-
-    Returns [(kind, block, distance from its region, smoothing weight)], the region being where the nearest bone
-    is one of the hand or foot and the nearest structure belongs to its limb (not the thigh beside the hand), and
-    (block, fingers): the hand's fingers, to be added once the crevices are closed, which would join them.
-    """
-    h = body.grid.h
+def extremity_regions(body, skeleton, structure_limb):
+    """[(kind, block, metres from its region)] of hands and feet: where the nearest bone is one of theirs and the
+    nearest structure belongs to its limb (not the thigh beside the hand)."""
     limbs = list(skeleton.config["limbs"])
     out = []
     for kind, radius in CLOSE.items():
@@ -162,8 +156,21 @@ def _extremities(body, occ, skeleton, structure_limb):
         nearest = ndimage.distance_transform_edt(label == 0, return_distances=False, return_indices=True)
         own &= structure_limb[label[tuple(nearest)]] == limbs.index(LIMB[kind]) + 1
         del nearest
-        distance = (ndimage.distance_transform_edt(~own) * h).astype(np.float32)
-        r = radius * np.clip(1 - distance / BLEND, 0, 1)
+        out.append((kind, block, (ndimage.distance_transform_edt(~own) * body.grid.h).astype(np.float32)))
+    return out
+
+
+def _extremities(body, occ, skeleton, structure_limb):
+    """Close the gaps between the structures of hands and feet, fading out up forearm and shin; the front of the
+    foot hints at the toes instead of having them.
+
+    Returns [(kind, block, distance from its region (extremity_regions), smoothing weight)] and (block, fingers):
+    the hand's fingers, to be added once the crevices are closed, which would join them.
+    """
+    h = body.grid.h
+    out = []
+    for kind, block, distance in extremity_regions(body, skeleton, structure_limb):
+        r = CLOSE[kind] * np.clip(1 - distance / BLEND, 0, 1)
         tissue = occ[block]
         if kind == "foot":
             _toe_box(body, tissue, block, skeleton.positions[skeleton.index("foot_r")])
@@ -331,8 +338,6 @@ def _cavities_and_contacts(body, occ, skeleton, structure_limb, log):
     f = COARSE
     tissue = _blocks(occ)[0].mean(axis=(1, 3, 5)) >= 0.5
     skin_in = _blocks(body.inside)[0].mean(axis=(1, 3, 5)) >= 0.5
-    blocks, pads = _blocks(body.label)
-    label = blocks[:, f // 2, :, f // 2, :, f // 2]
     head = _blocks(body.label == body.number["head"])[0].any(axis=(1, 3, 5))
     depth = ndimage.distance_transform_edt(skin_in) * body.grid.h * f
     cavity = skin_in & (depth > CAVITY) & ~tissue & ~head
@@ -340,6 +345,18 @@ def _cavities_and_contacts(body, occ, skeleton, structure_limb, log):
                            _blocks(cavity)[0].any(axis=(1, 3, 5)))  # fmt: skip
     cavity &= _up(sight <= SIGHT_SHARE, cavity.shape)
     log(f"body cavities {cavity.sum() * (body.grid.h * f) ** 3 * 1e3:.1f} litres (half body)")
+    carve = contacts(body, tissue | cavity, skeleton, structure_limb, log)
+    return _up(cavity, occ.shape), _up(carve, occ.shape)
+
+
+def contacts(body, solid, skeleton, structure_limb, log=print, radii=None):
+    """The gaps to carve, on the coarse lattice, where the limbs of `solid` (coarse) only touch the trunk or the other
+    leg away from their joints; the legs part at the midline. `radii` ({limb: metres}) round a limb's joint within
+    which nothing is carved, where it is not the `joined` of joints.yaml."""
+    f = COARSE
+    blocks, pads = _blocks(body.label)
+    label = blocks[:, f // 2, :, f // 2, :, f // 2]
+    solid = solid.copy()
     # limb of every voxel: its structure's, else the nearest structure's
     limb = np.where(label > 0, structure_limb[label], -1)
     nearest = ndimage.distance_transform_edt(limb < 0, return_distances=False, return_indices=True)
@@ -355,16 +372,15 @@ def _cavities_and_contacts(body, occ, skeleton, structure_limb, log):
     reach = np.where(body.label > 0, GAP / 2, GAP) / (body.grid.h * f)
     for k, (name, spec) in enumerate(skeleton.config["limbs"].items(), start=1):
         p = skeleton.positions[skeleton.index(name + "_r")]
-        joined = (x - p[0]) ** 2 + (y - p[1]) ** 2 + (z - p[2]) ** 2 < spec["joined"] ** 2
-        mine, rest = (
-            np.maximum(ndimage.distance_transform_edt(~(tissue & part)) - 0.5, 0) for part in (limb == k, limb != k)
-        )
-        gap = solid & (np.abs(_evened(rest - mine, occ.shape)) < reach) & ~_up(joined, occ.shape)
+        joined = (x - p[0]) ** 2 + (y - p[1]) ** 2 + (z - p[2]) ** 2 < (radii or {}).get(name, spec["joined"]) ** 2
+        mine = solid & (limb == k)
+        reach = max(1, int(round(GAP / (body.grid.h * f))))
+        gap = mine & ndimage.binary_dilation(solid & (limb != k), iterations=reach) & ~joined
         carve |= gap
         log(f"limb {name}: {gap.sum()} voxels carved")
-    legs = np.zeros_like(tissue)  # they part at the midline: each meets only its mirror image there
-    legs[-1] = (tissue | cavity)[-1] & (limb[-1] == list(skeleton.config["limbs"]).index(LIMB["foot"]) + 1)
-    return _up(cavity, occ.shape), carve | _up(legs, occ.shape)
+    legs = solid[-1] & (limb[-1] == list(skeleton.config["limbs"]).index(LIMB["foot"]) + 1)
+    carve[-1] |= legs  # the legs part at the midline: each meets only its mirror image there
+    return carve
 
 
 def _directions(n):
@@ -483,11 +499,11 @@ def surface(body, occ, smoothing, log=print):
     return V, F
 
 
-def decimate(V, F, target, extremity, log=print):
+def decimate(V, F, target, extremity, log=print, own=EXTREMITY_TRIANGLES):
     """Quadric decimation that keeps the two body sides mirror images, then made exact and closed again.
 
-    `extremity(points)` gives the distance from hands and feet: they are decimated to EXTREMITY_TRIANGLES of their
-    own, since the thin fingers would otherwise give up their triangles to the rest.
+    `extremity(points)` gives the distance from hands and feet: they are decimated to `own` triangles of their own,
+    since the thin fingers would otherwise give up their triangles to the rest.
     """
     # isort: off
     import bpy  # imported here: Blender loads only where meshes are simplified, and before bmesh
@@ -518,8 +534,7 @@ def decimate(V, F, target, extremity, log=print):
         return V, F
 
     hands = extremity(V) == 0
-    own = hands[F].all(axis=1).sum()
-    V, F = collapse(V, F, (target - EXTREMITY_TRIANGLES + own) / len(F), ~hands)
+    V, F = collapse(V, F, (target - own + hands[F].all(axis=1).sum()) / len(F), ~hands)
     V, F = collapse(V, F, target / len(F), extremity(V) < 0.02)  # with the seam left by the first pass
     # a collapse can leave a fin, a face and its reverse on the same three vertices: neither is surface
     key = np.sort(F, axis=1)

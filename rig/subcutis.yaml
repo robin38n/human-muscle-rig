@@ -1,0 +1,54 @@
+# The skin and the fat beneath it (ADR 44), in millimetres. pipeline/cover.py lays the skin as BodyParts3D
+# has it and the fat beneath it as thick as the literature measures it, segment by segment. The room the source's
+# muscles leave under that fat is not fat (its man was lean: 1.73 m, 65 kg) and stays empty.
+#
+# Sources, read as numbers; no text or table of a work was copied:
+#   WANG  Wang et al. 2025, Quant Imaging Med Surg 15(6):5218-5231 (PMC12209672): epidermis and dermis by very
+#         high-frequency ultrasound at 11 sites of 41 men and 33 women aged 18 to 74; the men's means
+#   STOR  Störchle et al. 2018, Sci Rep 8:16268 (PMC6214952): subcutaneous adipose tissue by B-mode ultrasound at 216
+#         sites over the whole body of each of 10 men aged 20 to 31 (body mass index 20.0 to 28.4, mean 23.6), its
+#         embedded fibrous structures included; the means of the ten per body segment
+
+# The body's segments. A point belongs to the segment of its nearest bone, a limb's only where the nearest structure
+# moves with that limb; the trunk is divided into front and back by the plane through shoulders and hips, its front
+# into chest and abdomen at the lower end of the sternum, and its pelvis below the iliac crest, behind that plane or
+# beside the anterior superior iliac spine, is buttocks and hips. Between segments thicknesses blend over `blend`
+# metres.
+blend: 0.03
+
+skin:              # epidermis and dermis (WANG, men)
+  head: 2.31       # forehead
+  neck: 2.15       # not measured: as the chest
+  chest: 2.15
+  abdomen: 2.60
+  back: 3.02
+  buttocks: 2.60   # not measured: as the abdomen, between the back's and the thigh's
+  upper_arm: 1.90
+  forearm: 1.85    # right 1.90, left 1.80
+  hand: 1.34       # not measured: as the back of the foot
+  thigh: 2.05
+  lower_leg: 2.01  # right 2.05, left 1.97
+  foot: 1.34       # back of the foot
+
+fat:               # subcutaneous adipose tissue of lean young men (STOR, the mean of the ten per segment)
+  head: 1.27
+  neck: 1.50
+  front: 4.69      # front of the trunk: chest and abdomen
+  back: 3.76
+  buttocks: 12.04
+  upper_arm: 3.00
+  forearm: 1.15
+  hand: 0.33
+  thigh: 5.72
+  lower_leg: 2.80
+  foot: 0.39
+
+depots:            # the fat's structures (catalog/structures.yaml) and the segments each lies under; head, hands and
+                   # feet have none: their 0.3 to 1.3 mm would not show, and the pads of palm and sole are not modelled
+  subcutaneous_fat_chest: [chest]
+  subcutaneous_fat_abdomen: [abdomen]
+  subcutaneous_fat_back: [back]
+  subcutaneous_fat_buttocks: [buttocks]
+  subcutaneous_fat_upper_arm: [upper_arm]
+  subcutaneous_fat_thigh: [thigh]
+  subcutaneous_fat_thin: [neck, forearm, lower_leg]
