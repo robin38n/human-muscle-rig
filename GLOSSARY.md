@@ -1,0 +1,19 @@
+# human-muscle-rig
+
+The rig's own concepts, one word each, as the code, the docs and the commits use them.
+
+## Language
+
+**Release files**:
+The models, clips, setups and metadata a build writes for apps to ship.
+
+**Placed motion**:
+Poses and clips placed on the built models and not written as **release files**.
+
+**Check run**:
+One run of chosen checks over one source, the **release files** or the **placed motion**, giving each check's result.
+_Avoid_: judge
+
+**Figure**:
+One body as the viewer shows it: posed, holding, on its equipment, coloured, in one or both of its models.
+_Avoid_: partner
