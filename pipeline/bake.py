@@ -24,7 +24,7 @@ from . import (
     pose,
     timing,
 )
-from .paths import BODIES, BODY, BUILD, CARRIED, DIST, RIG, ROOT
+from .paths import BODIES, BODY, BUILD, CARRIED, RIG, ROOT, dist_of
 
 VIEW = (35, 8)  # renders: azimuth and elevation in degrees, as rig/shots.yaml writes a view
 
@@ -180,8 +180,10 @@ def solve(path, out=None, log=print):
     """The first half of `run`: the poses and clips of a motion file or folder placed and baked, baked.json,
     motion.json and the clips' files written. Returns what the second half takes (Solved) and the two models."""
     path, out = Path(path).expanduser().resolve(), _out(path, out)
-    if out == DIST.resolve() or DIST.resolve() in out.parents:
-        raise SystemExit(f"the output folder must lie outside {DIST.relative_to(ROOT)}/")
+    # the release files: those built for the next release, and the last release, which apps pin by their sums
+    released = [ROOT / "unreleased", *(ROOT / dist_of(body).name for body in BODIES)]
+    if inside := next((r for r in released if out == r.resolve() or r.resolve() in out.parents), None):
+        raise SystemExit(f"the output folder must lie outside {inside.relative_to(ROOT)}/")
     try:
         own = pose.load(path, strict=True)
         if not own["poses"] and not own["clips"]:

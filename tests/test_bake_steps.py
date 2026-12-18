@@ -32,3 +32,9 @@ def test_the_two_halves_run_apart_give_what_the_whole_gives(tmp_path):
     assert bake.judge(taken, rigged, light, tmp_path / "apart", log=quiet) == whole
     for name in ("baked.json", "motion.json", "report.json"):
         assert (tmp_path / "apart" / name).read_bytes() == (tmp_path / "whole" / name).read_bytes(), name
+
+
+@pytest.mark.parametrize("folder", ["dist", "dist-female", "unreleased", "unreleased/dist-female"])
+def test_the_motion_command_writes_into_no_folder_of_release_files(folder):
+    with pytest.raises(SystemExit, match=f"must lie outside {folder.split('/')[0]}/$"):
+        bake.solve("mine.json", out=ROOT / folder / "baked")
