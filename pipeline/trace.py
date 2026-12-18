@@ -2,7 +2,7 @@
 
 A record names the pipeline's code that ran, the files of the repository that were read (by content), the folders
 that were listed (by the names in them), the paths that were only asked about (there or not), the commands that were
-started, the results kept apart (cache.kept) that were taken, the locked dependencies the pipeline runs on and the
+started, the results kept apart (kept.apart) that were taken, the locked dependencies the pipeline runs on and the
 Python. Code counts by what it means: a function by its
 syntax tree, which comments, docstrings and formatting leave as it is, and a module by its own top level (its
 statements, class bodies and the names, decorators and computed defaults of its functions) as one more piece. A
@@ -18,6 +18,7 @@ file's time.
 
 import ast
 import atexit
+import functools
 import hashlib
 import json
 import os
@@ -38,6 +39,7 @@ _own = threading.local()  # .stack: what this thread opened, innermost last; Non
 _before = None  # the pipeline's files imported before the first recording: counted whole
 _stat = os.stat
 _parsed = {}
+_hashed = {}  # {file: ((time, size), content)}: a file is hashed once while it stays as it is
 
 
 def _hash(*parts):
@@ -124,6 +126,14 @@ def _pieces(file):
 def lock():
     """The hash of what uv.lock pins of the packages the pipeline runs on: those its dependencies reach, without the
     development tools and without the project's own version, which a release moves."""
+    at = _stat(ROOT / "uv.lock")
+    found = _hashed.get("uv.lock#pins")
+    if not found or found[0] != (at.st_mtime_ns, at.st_size):
+        found = _hashed["uv.lock#pins"] = ((at.st_mtime_ns, at.st_size), _pins())
+    return found[1]
+
+
+def _pins():
     data = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
     packages = {p["name"]: p for p in data.get("package", [])}
     roots = [p for p in packages.values() if "virtual" in p.get("source", {}) or "editable" in p.get("source", {})]
@@ -262,7 +272,7 @@ class recording:
         self.callers = callers
         self.codes, self.named = set(), {}
         self.files, self.folders, self.paths, self.ran, self.wrote = {}, set(), set(), set(), set()
-        self.kept = {}  # results cache.kept keeps that the work took: {stamp: [their files]}
+        self.kept = {}  # results kept.apart keeps that the work took: {stamp: [their files]}
         self.covered = False  # a recording opened above it in its thread takes what happens there
         self.told = False  # whether `names` has given the files imported before any recording
 
@@ -414,40 +424,57 @@ def read(*paths):
                 recording.files[name] = _sign(path)
 
 
-def used_code(*files):
-    """Count these pipeline source files (whole, AST-normalized) in the active recordings: for code whose output was
-    reused from an artifact cache without executing it."""
+def taken(record):
+    """Count what a record names (`of`) as used by the work recorded in this thread: for a kept result taken as it is
+    (kept.py), which the work did not make."""
     for recording in _targets():
-        for path in files:
-            if (name := _relative(path)) and name.endswith(".py"):
-                recording.named.setdefault(name, set()).add(WHOLE)
-
-
-def ran(code):
-    """Count these pieces of the pipeline's code ({file: pieces}) as run by the work recorded in this thread: for a
-    result taken from a store that the record of the code that made it keeps (`code_of`)."""
-    for recording in _targets():
-        for file, pieces in code.items():
+        for file, pieces in record["code"].items():
             recording.named.setdefault(file, set()).update(pieces)
+        for name in record["files"]:
+            if name not in recording.files:
+                recording.files[name] = _sign(ROOT / name)
+        recording.folders.update(record["folders"])
+        recording.paths.update(record["paths"])
+        recording.ran.update(record["ran"])
+        recording.kept.update(record.get("kept", {}))
 
 
-def code_of(used):
-    """What keeps a store of results that `used` made, a recording opened inside the work of this thread and closed:
-    the record of the code that ran in it without the files it read, every file with its own top level too, whose
-    constants its functions read; `changed` tells when it no longer holds. The recordings open in this thread are told
-    all that `used` used."""
-    used.told = True  # files imported before it opened count by the pieces that ran and their top level, not whole
+def of(used):
+    """The record of what `used`, a recording opened inside the work of this thread and closed, used: the code that
+    ran in it with the top level of each of its files, whose constants its functions read (the files imported before
+    it opened count by those pieces, not whole), and what it read; `changed` tells when it no longer holds. The
+    recordings open in this thread are told all of it."""
+    used.told = True
     record = used.record()
     used.told = True
     names = used.names()
     for outer in _targets():
         outer.add(names)
-    code = {file: {**pieces, TOP: _pieces(file)[0][TOP]} for file, pieces in record["code"].items()}
-    return {**record, "code": code, "files": {}, "folders": {}, "paths": {}}
+    return {**record, "code": {file: {**pieces, TOP: _pieces(file)[0][TOP]} for file, pieces in record["code"].items()}}
+
+
+def once(fn):
+    """`functools.cache` for a value that several pieces of work take in one process: it is made in a recording of its
+    own, and every taker is told what making it used, as if it had made the value itself."""
+    made = {}
+
+    @functools.wraps(fn)
+    def take(*args):
+        if args not in made:
+            with recording(callers=0) as used:
+                value = fn(*args)
+            used.told = True
+            made[args] = value, used.names()
+        value, names = made[args]
+        for outer in _targets():
+            outer.add(names)
+        return value
+
+    return take
 
 
 def took(stamp, outputs):
-    """Count the result that `cache.kept` keeps by `stamp`, in its files `outputs`, as taken by the work being
+    """Count the result that `kept.apart` keeps by `stamp`, in its files `outputs`, as taken by the work being
     recorded in this thread: `changed` then also asks whether that result still stands."""
     names = [_relative(path) for path in (stamp, *outputs)]
     if all(names):
@@ -458,8 +485,13 @@ def took(stamp, outputs):
 def content(file):
     path = ROOT / file
     try:
-        with open(path, "rb") as f:
-            return hashlib.file_digest(f, "sha256").hexdigest()[:16]
+        at = _stat(path)
+        found = _hashed.get(file)
+        if not found or found[0] != (at.st_mtime_ns, at.st_size):
+            with open(path, "rb") as f:
+                hashed = hashlib.file_digest(f, "sha256").hexdigest()[:16]
+            found = _hashed[file] = ((at.st_mtime_ns, at.st_size), hashed)
+        return found[1]
     except FileNotFoundError:
         return "missing"
     except (IsADirectoryError, PermissionError):
@@ -523,7 +555,7 @@ def changed(record, now=None):
 
 
 def unkept(stamp, outputs):
-    """Why a result `cache.kept` keeps by `stamp`, a path from the repository, no longer stands, or None: its record
+    """Why a result `kept.apart` keeps by `stamp`, a path from the repository, no longer stands, or None: its record
     has changed, or one of its files `outputs` is not the one that was made."""
     try:
         held = json.loads((ROOT / stamp).read_text())
@@ -533,6 +565,6 @@ def unkept(stamp, outputs):
     if moved:
         return f"{moved[0]}{f' and {len(moved) - 1} more' if len(moved) > 1 else ''} changed"
     for output in outputs:
-        if held["made"].get(Path(output).name) != content(output):
+        if held["made"].get(output) != content(output):
             return f"{Path(output).name} is not the file that was made"
     return None

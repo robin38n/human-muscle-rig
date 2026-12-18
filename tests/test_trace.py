@@ -1,4 +1,4 @@
-"""trace.py and cache.kept on a small repository of their own: the real modules, with work written here."""
+"""trace.py and kept.apart on a small repository of their own: the real modules, with work written here."""
 
 import json
 import shutil
@@ -131,8 +131,8 @@ FILES = {
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
-    """A repository with the real trace, cache, parallel and paths modules and the work above; `trace` here reads it."""
-    for name in ("__init__", "trace", "cache", "parallel", "paths"):
+    """A repository with the real trace, kept, parallel and paths modules and the work above; `trace` here reads it."""
+    for name in ("__init__", "trace", "kept", "parallel", "paths"):
         (tmp_path / "pipeline").mkdir(exist_ok=True)
         shutil.copy(REAL / f"{name}.py", tmp_path / "pipeline" / f"{name}.py")
     for name, text in FILES.items():
@@ -316,7 +316,7 @@ def test_code_that_changes_while_the_work_runs_gives_no_record(repo):
 
 
 def test_work_in_one_process_does_not_record_what_an_earlier_piece_of_work_left_in_memory(repo):
-    """Why recorded work gets a process of its own (cache.kept, and whoever bakes with the pipeline): a value that
+    """Why recorded work gets a process of its own (kept.apart, and whoever bakes with the pipeline): a value that
     earlier work made and kept in memory feeds the next without running again."""
     work = """
         from pipeline import b
@@ -333,12 +333,12 @@ def test_work_in_one_process_does_not_record_what_an_earlier_piece_of_work_left_
 
 
 def kept(repo, work="made.write", output="made.txt", outer=""):
-    """cache.kept in a process: (the lines it logged, the record of the process that asked)."""
+    """kept.apart in a process: (the lines it logged, the record of the process that asked)."""
     script = f"""
-        from pipeline import cache
+        from pipeline import kept
         from pipeline.paths import BUILD
         lines = []
-        cache.kept(BUILD / "{output.split(".")[0]}.key", "{work}", [BUILD / "{output}"], lines.append)
+        kept.apart("{output.split(".")[0]}", "{work}", [BUILD / "{output}"], lines.append)
         {outer}
     """
     script = "import json\nfrom pipeline import trace\nwith trace.recording() as used:\n" + textwrap.indent(
@@ -374,14 +374,14 @@ def test_kept_work_records_what_memory_would_have_hidden_from_it(repo):
     kept(repo)
     kept(repo, "made.write_other", "other.txt")
     for name in ("made.txt", "other.txt"):
-        record = json.loads((repo / "build" / f"{name.split('.')[0]}.key").read_text())["used"]
+        record = json.loads((repo / "build" / "kept" / f"{name.split('.')[0]}.json").read_text())["used"]
         assert "table" in record["code"]["pipeline/b.py"], name
 
 
 def test_who_asks_for_kept_work_depends_on_what_it_wrote_and_not_on_how(repo):
     _, used = kept(repo)
     assert "build/made.txt" in used["files"] and "pipeline/made.py" not in used["code"]
-    assert "build/made.key" not in used["files"]
+    assert "build/kept/made.json" not in used["files"]
     edit(repo, "pipeline/made.py", "return 1", "return 2 - 1")  # another way to the same file
     lines, again = kept(repo)
     assert lines[0].startswith("made: making it anew") and trace.changed(used) == []
@@ -427,16 +427,16 @@ def test_an_import_that_looks_for_its_module_in_the_repository_is_not_a_path_ask
     assert used["paths"] == {} and used["folders"] == {}
 
 
-def test_the_code_a_store_is_kept_by_is_what_made_it_and_who_takes_the_store_counts_it_as_run():
+def test_the_record_of_work_inside_other_work_names_what_made_it_and_who_takes_it_counts_it_as_run():
     with trace.recording() as outer:
         outer.told = True  # leave out what this process imported before
         with trace.recording() as work:
             carry._alike({"a": {"thigh": {"flexion": 30}}})
-        made = trace.code_of(work)
+        made = trace.of(work)
     assert {"_alike", trace.TOP} <= set(made["code"]["pipeline/carry.py"]) and not trace.changed(made)
     assert "_alike" in outer.record()["code"]["pipeline/carry.py"]  # the work around it is told
 
     with trace.recording() as taker:
         taker.told = True
-        trace.ran(made["code"])
+        trace.taken(made)
     assert "_alike" in taker.record()["code"]["pipeline/carry.py"]

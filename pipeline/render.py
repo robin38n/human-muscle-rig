@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import anchors, build, cache, catalog, fixtures, model, pose, trace
+from . import anchors, build, catalog, fixtures, kept, model, pose
 from .paths import BUILD
 
 SOFT = ("muscles", "connective", "shell")
@@ -76,6 +76,23 @@ def prop_layers(setup, color, drawn=None):
     return out
 
 
+def drawn(name, path, layers, view, draw=True, made=None):
+    """The Blender render of a scene (`shot_layers` and a view) at `path`, kept by `name` while the scene and the code
+    that draws it are as they were (kept.file); appended to `made` where it is drawn. Without `draw` Blender does not
+    run: a render that no longer matches its scene is removed, and None returned."""
+    if not draw and not kept.stands(name, layers, view, made=[path]):
+        path.unlink(missing_ok=True)
+        return None
+
+    def draw_it(tmp):
+        from . import blender_ops  # loaded only when something is drawn
+
+        blender_ops.render(layers, tmp, *view)
+        (made if made is not None else []).append(path)
+
+    return kept.file(name, path, draw_it, layers, view)
+
+
 def run(only=None, release=None, draw=True):
     """Blender reference renders of every shot (or those whose name starts with `only`) in build/renders/blender/,
     those of the lighter model (`lite` in rig/shots.yaml) beside them.
@@ -92,19 +109,17 @@ def run(only=None, release=None, draw=True):
     patches = build.listed_patches(release.patches)
     out = BUILD / "renders" / "blender"
     out.mkdir(parents=True, exist_ok=True)
-    code = cache.code_key("blender_ops", include_lock=True)
-    fast_code = cache.code_key("render", "blender_ops", include_lock=True)
     look = {k: spec[k] for k in ("size", "highlightColor", "roleColors", "xrayOpacity", "propColor")}
     instances = release.rigged.instances + release.lite.instances
     cell_of = {i.id: i.cell for i in instances}
-    surfaces_digest = cache.key(catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values())))
-    anchors_digest = cache.key([(n, a.joint, a.offset, a.along, a.back) for n, a in sorted(motion.anchors.items())])
-    model_digests = {v: cache.model_key(release.model(v)) for v in ("full", "lite")}
+    surfaces_digest = kept.key(catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values())))
+    anchors_digest = kept.key([(n, a.joint, a.offset, a.along, a.back) for n, a in sorted(motion.anchors.items())])
+    model_digests = {v: kept.key(release.model(v)) for v in ("full", "lite")}
     setup_digests = {
-        name: cache.key([(p_name, prop.describe()) for p_name, prop in sorted(setup.items())])
+        name: kept.key([(p_name, prop.describe()) for p_name, prop in sorted(setup.items())])
         for name, setup in motion.setups.items()
     }
-    files, unchanged, removed = [], 0, 0
+    files, made, removed = [], [], 0
     for variant, shots in (("full", spec["shots"]), ("lite", spec["lite"])):
         for shot in shots:
             if only and not shot["name"].startswith(only):
@@ -117,64 +132,26 @@ def run(only=None, release=None, draw=True):
                 tuple(spec["size"]),
             )
             path = out / f"{shot['name']}.png"
-            stamp, fast_stamp = path.with_suffix(".key"), path.with_suffix(".fastkey")
             q, root = fixtures.shot_pose(release.rigged, release.clips, motion, shot)
             setup_name = shot.get("setup")
             held_sig = [
                 (a.name, t.kind, t.point, t.direction, t.tilt, prop_id)
                 for a, t, prop_id in shot_held(release.clips, motion, shot)
             ]
-            fast_key = cache.key(
-                model_digests[variant],
-                q,
-                root,
-                shot,
-                look,
-                patches,
-                cell_of,
-                surfaces_digest,
-                anchors_digest,
-                setup_digests.get(setup_name),
-                held_sig,
-                view,
-                fast_code,
-            )
-            with trace.aside():
-                fast_hit = cache.valid(fast_stamp, fast_key, path)
-            if fast_hit:
-                with trace.aside():
-                    mods = cache.sources("render", "blender_ops")
-                trace.used_code(*mods)
-                files.append(str(path))
-                unchanged += 1
-                continue
-            layers = shot_layers(release, motion, shot, spec, variant, patches)
-            key = cache.key(layers, view, code)
-            with trace.aside():
-                hit = cache.valid(stamp, key, path)
-            if hit:
-                with trace.aside():
-                    fast_stamp.write_text(fast_key)
-                    mods = cache.sources("blender_ops")
-                trace.used_code(*mods)
-                files.append(str(path))
-                unchanged += 1
-            elif draw:
-                from . import blender_ops  # loaded only when something is drawn
+            given = (model_digests[variant], q, root, shot, look, patches, cell_of, surfaces_digest, anchors_digest,
+                     setup_digests.get(setup_name), held_sig, view)  # fmt: skip
 
-                files.append(blender_ops.render(layers, path, *view))
-                with trace.aside():
-                    stamp.write_text(key)
-                    fast_stamp.write_text(fast_key)
+            def scene(shot=shot, variant=variant, view=view, path=path):
+                layers = shot_layers(release, motion, shot, spec, variant, patches)
+                return drawn(f"renders/{shot['name']}", path, layers, view, draw, made)
+
+            existed = path.exists()
+            if kept.result(f"renders/{shot['name']}.scene", scene, *given, made=[path], keep=bool):
+                files.append(str(path))
             else:
-                removed += path.exists()
-                path.unlink(missing_ok=True)
-                with trace.aside():
-                    stamp.unlink(missing_ok=True)
-                    fast_stamp.unlink(missing_ok=True)
+                removed += existed
     with open(out / "index.json", "w", encoding="utf-8") as f:
         json.dump([Path(p).name for p in files], f)
-    drawn = len(files) - unchanged
     note = "" if draw else f"; Blender skipped (--blender draws), {removed} outdated removed"
-    print(f"{len(files)} renders in {out}: {drawn} drawn, {unchanged} unchanged{note}")
+    print(f"{len(files)} renders in {out}: {len(made)} drawn, {len(files) - len(made)} unchanged{note}")
     return files

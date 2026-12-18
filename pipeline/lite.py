@@ -14,7 +14,7 @@ from scipy import ndimage, sparse
 from scipy.spatial import ConvexHull, cKDTree
 from skimage import measure
 
-from . import cache, catalog, geometry, meshops, model, rig, shade, skin, voxel
+from . import catalog, geometry, kept, meshops, model, rig, shade, skin, voxel
 from .paths import BODIES, BODY, BUILD, ROOT, build_of
 
 TRIANGLES = 38_000  # the whole surface after decimation
@@ -51,10 +51,10 @@ PAD = 16  # mirrored slices beyond the midline, so the smoothing sees the left s
 
 def build(log=print, body=BODY):
     """The lighter model of a body, as build/ holds it: assembled anew when something its assembly used has changed
-    (cache.kept)."""
+    (kept.apart)."""
     folder = build_of(body)
     stored = folder / "lite.pkl"
-    cache.kept(folder / "lite.key", "lite._store", [stored], log, body)
+    kept.apart("lite", "lite._store", [stored], log, body)
     return pickle.loads(stored.read_bytes())
 
 

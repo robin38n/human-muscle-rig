@@ -63,10 +63,10 @@ def main():
     if args.jobs:
         os.environ["PIPELINE_JOBS"] = str(args.jobs)  # the workers read it too
     if args.fresh:
-        from . import cache
+        from . import kept
 
-        cache.enabled = False
-        os.environ[cache.FRESH] = "1"  # for the processes this run starts
+        kept.enabled = False
+        os.environ[kept.FRESH] = "1"  # for the processes this run starts
     if args.stage == "status":  # read-only cache overview: takes no turn in the lock
         from . import status
 
@@ -248,8 +248,7 @@ def _all(args, used):
         timing.timed(
             "verify",
             verify.run,
-            models(),
-            log,
+            log=log,
             blender=args.blender,
             rendered=rendered,
             only=args.only,

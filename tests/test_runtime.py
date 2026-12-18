@@ -3,7 +3,7 @@
 import json
 import os
 
-from pipeline import runtime, trace
+from pipeline import kept, runtime, trace
 
 
 def test_runtime_rk_files_outputs_and_thread_aside_isolation(monkeypatch, tmp_path):
@@ -32,18 +32,23 @@ def test_runtime_rk_files_outputs_and_thread_aside_isolation(monkeypatch, tmp_pa
     rk_json.write_text('{"ok": true}\n', encoding="utf-8")
     pngs = runtime._shot_pngs(rk_out, ("shots",))
     assert [p.name for p in pngs] == ["front.png"]
-    runtime._subtask_save("realitykit", "k1", "ok")
-    assert runtime._subtask_hit("realitykit", "k1", [rk_json, *pngs], rk_json) is None  # missing PNG
+    monkeypatch.setattr(kept, "build_of", lambda body: bld)
+    ran = []
+    monkeypatch.setattr(runtime, "_run", lambda cmd, log, env=None: ran.append(cmd[0]) or (True, f"ok {cmd[0]}"))
+    task = ("realitykit", ["rk"], (dist / "m.motion.json",), [rk_json, *pngs])
     pngs[0].write_bytes(b"png")
-    assert runtime._subtask_hit("realitykit", "k1", [rk_json, *pngs], rk_json) == "ok"
+    lines = []
+    assert runtime._run_subtasks([task], lines.append) and runtime._run_subtasks([task], lines.append)
+    assert ran == ["rk"] and lines == ["ok rk [cached]"]
+    pngs[0].unlink()  # a file it wrote is gone: made anew
+    assert runtime._run_subtasks([task], lines.append) and ran == ["rk", "rk"]
 
     # Worker threads inside _run_subtasks must stay hidden from an outer trace.recording() when called inside aside()
-    monkeypatch.setattr(runtime, "_run", lambda cmd, log, env=None: (True, f"ok {cmd[0]}"))
     with trace.recording() as used:
         used.told = True  # ignore modules imported before the recording opened
         with trace.aside():
             ok = runtime._run_subtasks(
-                [("t1", ["cmd1"], "k1", [rk_json], None), ("t2", ["cmd2"], "k2", [rk_json], None)],
+                [("t1", ["cmd1"], ("k1",), [rk_json]), ("t2", ["cmd2"], ("k2",), [rk_json])],
                 log=lambda *_: None,
                 max_workers=2,
             )
@@ -60,7 +65,7 @@ def test_the_viewer_checks_kept_one_by_one_take_every_bodys_library_in(monkeypat
     monkeypatch.setenv("VIEWER_LIBRARY", str(library))
     monkeypatch.setattr(runtime, "_node_version", lambda: "v0")
     keys = []
-    monkeypatch.setattr(runtime, "_run_subtasks", lambda tasks, *_, **__: keys.append([t[2] for t in tasks]))
+    monkeypatch.setattr(runtime, "_run_subtasks", lambda tasks, *_, **__: keys.append([kept.key(*t[2]) for t in tasks]))
     runtime.web(log=lambda *_: None)
     (library / "a.json").write_text('{"poses": {}}', encoding="utf-8")
     runtime.web(log=lambda *_: None)

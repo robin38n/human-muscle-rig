@@ -8,7 +8,6 @@ single rotations and the pairs that fail a measure, ordered by how much of the b
 built models (build/model.pkl, build/lite.pkl), writes only build/space/ and takes no turn in the run lock.
 """
 
-import inspect
 import itertools
 import json
 import pickle
@@ -17,7 +16,7 @@ import time
 import numpy as np
 import yaml
 
-from . import bake, build, cache, limits, meshops, parallel, pose, rays, stretch, verify
+from . import bake, build, kept, limits, meshops, parallel, pose, rays, stretch, verify
 from .paths import BUILD, RIG
 
 OUT = BUILD / "space"
@@ -240,52 +239,43 @@ def _measure(item):
 
 def measured(rigged, paths, wanted, samples, log=print):
     """{(limb, level): {"rotations", "angles", "values", "where", "seconds"}} for the limbs and levels `wanted`,
-    measured in worker processes; reused from build/space/ while models, limits, code and samples are unchanged."""
+    measured in worker processes; kept while the models, the paths and what measures them are as they were
+    (kept.each)."""
     sk = rigged.skeleton
-    # the code that measures, not the map's: the modules of the release's measures and the functions here that pose
-    # and judge
-    own = (rotations, joints, poses, spec, below, regions, faces, Judge, _setup, _measure)
-    measuring = [*cache.sources("verify", "rays", "stretch", "pose", "meshops", "limits"), *map(inspect.getsource, own)]
-    out, todo = {}, []
+    parts = {}
     for limb, level in wanted:
         rots = rotations(sk, limb, level)
-        angles = poses(rots, samples)
-        key = cache.key(measuring, BUILD / "model.key", BUILD / "lite.key", RIG / "limits.yaml", RIG / "joints.yaml",
-                        stretch.describe(sk, paths), limb, level, angles)  # fmt: skip
-        stored, stamp = OUT / f"{limb}-{level}.npz", OUT / f"{limb}-{level}.key"
-        out[(limb, level)] = {"rotations": rots, "angles": angles}
-        if cache.valid(stamp, key, stored):
-            data = np.load(stored)
-            out[(limb, level)] |= {"values": data["values"], "where": data["where"], "seconds": float(data["seconds"])}
-            log(f"{limb} at {level}: {len(angles)} poses unchanged, reusing {stored.name}")
-        else:
-            todo.append((limb, level, stored, stamp, key))
-    items = [
-        ((limb, level), (out[(limb, level)]["rotations"], joints(sk, limb), angles[i : i + CHUNK]))
-        for limb, level, *_ in todo
-        for angles in [out[(limb, level)]["angles"]]
-        for i in range(0, len(angles), CHUNK)
-    ]
-    if not items:
-        return out
-    results = {part: [] for part, _ in items}
-    total, done, start = sum(len(rows) for _, (*_, rows) in items), 0, time.time()
-    log(f"measuring {total} poses on both models in {min(parallel.jobs(), len(items))} worker processes")
-    for (part, (*_, rows)), found in zip(items, parallel.imap(_measure, [item for _, item in items], _setup, (paths,))):
-        results[part] += found
-        done += len(rows)
-        if done * 10 // total > (done - len(rows)) * 10 // total:
-            log(f"  {done} of {total} poses, {time.time() - start:.0f}s")
-    seconds = (time.time() - start) / total  # wall time per pose, shared out by the poses of each part
-    OUT.mkdir(parents=True, exist_ok=True)
-    for limb, level, stored, stamp, key in todo:
-        found = results[(limb, level)]
-        part = out[(limb, level)]
-        part |= {"values": np.array([v for v, _ in found]), "where": np.array([w for _, w in found], dtype=str),
-                 "seconds": seconds * len(found)}  # fmt: skip
-        np.savez(stored, values=part["values"], where=part["where"], seconds=part["seconds"])
-        stamp.write_text(key)
-    return out
+        parts[(limb, level)] = {"rotations": rots, "angles": poses(rots, samples)}
+    wanted = [(limb, level, part["rotations"], part["angles"]) for (limb, level), part in parts.items()]
+
+    def measure(todo):
+        items = [
+            ((limb, level), (rots, joints(sk, limb), angles[i : i + CHUNK]))
+            for limb, level, rots, angles in todo
+            for i in range(0, len(angles), CHUNK)
+        ]
+        results = {(limb, level): [] for limb, level, *_ in todo}
+        total, done, start = sum(len(rows) for _, (*_, rows) in items), 0, time.time()
+        log(f"measuring {total} poses on both models in {min(parallel.jobs(), len(items))} worker processes")
+        measuring = parallel.imap(_measure, [item for _, item in items], _setup, (paths,))
+        for (part, (*_, rows)), found in zip(items, measuring):
+            results[part] += found
+            done += len(rows)
+            if done * 10 // total > (done - len(rows)) * 10 // total:
+                log(f"  {done} of {total} poses, {time.time() - start:.0f}s")
+        seconds = (time.time() - start) / total  # wall time per pose, shared out by the poses of each part
+        return [
+            {
+                "values": np.array([v for v, _ in found]),
+                "where": np.array([w for _, w in found], dtype=str),
+                "seconds": seconds * len(found),
+            }  # fmt: skip
+            for found in results.values()
+        ]
+
+    for (limb, level, *_), found in zip(wanted, kept.each("space", measure, wanted, stretch.describe(sk, paths))):
+        parts[(limb, level)] |= found
+    return parts
 
 
 def excess(values):

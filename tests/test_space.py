@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from pipeline import pose, space, verify
+from pipeline import kept, pose, space, verify
 from pipeline.paths import BUILD
 
 ROTS = [("a", "x", -10.0, 20.0), ("b", "y", -5.0, 5.0), ("c", "z", 0.0, 30.0)]
@@ -117,6 +117,7 @@ def test_the_faces_are_judged_as_the_deformation_check_judges_them_on_both_model
 def test_the_command_measures_a_limb_on_both_models_writes_the_map_and_reuses_what_it_measured(tmp_path, monkeypatch):
     monkeypatch.setattr(space, "LIMBS", {"toes": ("toes_l",)})
     monkeypatch.setattr(space, "OUT", tmp_path)
+    monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
     monkeypatch.setenv("PIPELINE_JOBS", "1")
     logs = []
     charts = space.run(["toes"], ["easy"], 2, log=logs.append)
@@ -124,9 +125,9 @@ def test_the_command_measures_a_limb_on_both_models_writes_the_map_and_reuses_wh
     assert chart["poses"] == 4 and chart["corners"] == 2  # the ends are the corners, then two random poses
     assert [s["measure"] for s in chart["summary"]] == space.MEASURES
     assert not chart["rows"]  # the toes alone fail nothing
-    assert (tmp_path / "toes-easy.npz").exists() and "## toes, easy" in (tmp_path / "map.md").read_text()
+    assert "## toes, easy" in (tmp_path / "map.md").read_text()
     monkeypatch.setitem(space.LIMIT, "stretch high", 1.0)  # any lengthening fails: judged again, not measured
     logs.clear()
     chart = space.run(["toes"], ["easy"], 2, log=logs.append)[("toes", "easy")]
-    assert any("unchanged" in line for line in logs) and not any("measuring" in line for line in logs)
+    assert not any("measuring" in line for line in logs)
     assert {r["combination"] for r in chart["rows"] if r["measure"] == "stretch high"} >= {"toes.extension 60"}

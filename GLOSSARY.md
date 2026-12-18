@@ -10,6 +10,10 @@ The models, clips, setups and metadata a build writes for apps to ship.
 **Placed motion**:
 Poses and clips placed on the built models and not written as **release files**.
 
+**Kept result**:
+What a piece of work made, taken as it is while the code that ran and the files it read are as they were.
+_Avoid_: cache
+
 **Check run**:
 One run of chosen checks over one source, the **release files** or the **placed motion**, giving each check's result.
 _Avoid_: judge

@@ -1,4 +1,4 @@
-"""The stages of `pipeline all` on a small repository of their own: the real stages, trace and cache modules, with
+"""The stages of `pipeline all` on a small repository of their own: the real stages, trace and kept modules, with
 a build written here."""
 
 import json
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from pipeline import cache, stages, trace
+from pipeline import kept, stages, trace
 
 REAL = Path(stages.__file__).parent
 BUILD = '''from . import shape
@@ -46,7 +46,7 @@ print((DIST / "model.json").read_text(), stages.release()["made"])
 @pytest.fixture
 def repo(tmp_path):
     (tmp_path / "pipeline").mkdir()
-    for name in ("__init__", "stages", "trace", "cache", "paths", "timing"):
+    for name in ("__init__", "stages", "trace", "kept", "paths", "timing"):
         shutil.copy(REAL / f"{name}.py", tmp_path / "pipeline" / f"{name}.py")
     (tmp_path / "pipeline" / "build.py").write_text(BUILD)
     (tmp_path / "pipeline" / "shape.py").write_text(SHAPE)
@@ -128,12 +128,12 @@ def test_a_stage_kept_by_its_record_runs_again_for_another_given_value_and_with_
     monkeypatch.setattr(trace, "ROOT", repo)
     monkeypatch.setattr(trace, "PACKAGE", repo / "pipeline")
     monkeypatch.setattr(trace, "_parsed", {})
-    kept = json.loads((repo / "build" / "stages" / "build.json").read_text())
+    held = json.loads((repo / "build" / "stages" / "build.json").read_text())
     stamp = repo / "build" / "stages" / "render.json"
-    stamp.write_text(json.dumps({"given": [False], "used": kept["used"], "outputs": {}, "kept": {"lines": ["x"]}}))
+    stamp.write_text(json.dumps({"given": [False], "used": held["used"], "outputs": {}, "kept": {"lines": ["x"]}}))
     assert stages.Stage("render", lambda: [], [False]).stored() == {"lines": ["x"]}
     assert stages.Stage("render", lambda: [], [True]).stale() == "kept another way"
-    monkeypatch.setattr(cache, "enabled", False)
+    monkeypatch.setattr(kept, "enabled", False)
     assert stages.Stage("render", lambda: [], [False]).stale() == "--fresh"
 
 
@@ -156,7 +156,7 @@ def test_a_stage_kept_by_a_key_is_taken_while_its_inputs_and_its_outputs_are_tho
     source.write_text("b")
     assert stage().stored() is None  # an input changed
     stage().done()
-    monkeypatch.setattr(cache, "enabled", False)
+    monkeypatch.setattr(kept, "enabled", False)
     assert stage().stored() is None  # --fresh
 
 
@@ -182,14 +182,14 @@ def test_the_runtime_stage_reads_the_code_that_runs_the_checks_outside_python_an
 
 KEPT = '''import pickle
 
-from . import cache
+from . import kept
 from .paths import BUILD
 
 
 def build(log=print):
     """What the build takes from a process of its own, as the models are kept (model.py)."""
     stored = BUILD / "model.pkl"
-    cache.kept(BUILD / "model.key", "model._store", [stored], log)
+    kept.apart("model", "model._store", [stored], log)
     return pickle.loads(stored.read_bytes())
 
 

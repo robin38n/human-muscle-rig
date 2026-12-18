@@ -9,19 +9,16 @@ What comes out is a motion file like any other, marked with its body; nothing re
 """
 
 import copy
-import functools
 import json
-import os
-import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 from scipy.optimize import least_squares
 
-from . import anchors, balance, build, cache, examples, limits, lite, model, parallel, pose, props, shape, trace, verify
+from . import anchors, balance, build, examples, kept, limits, lite, model, parallel, pose, props, shape, trace, verify
 from .checks import holds
-from .paths import BODIES, BODY, BUILD, RIG, build_of
+from .paths import BODIES, BODY, BUILD
 
 HAND = 0.03  # metres: what is no thicker in radius is made for a hand to close on, as thick for every body
 # what counts as one unit in the least squares of a fit (`Fit.rows`)
@@ -620,7 +617,7 @@ def _quiet(*_):
     pass
 
 
-@functools.cache
+@trace.once
 def _models(body):
     return model.build(_quiet, body), lite.build(_quiet, body)
 
@@ -709,65 +706,20 @@ def _groups(data):
     return sorted(out.values(), key=lambda g: -len(g[0]) - 3 * len(g[1]))
 
 
-def _carry_base_key(size, before):
-    """Content key shared by all per-group carry caches for this body pair and base examples (the code that works the
-    groups out keeps them by its record, `_kept`)."""
-    with trace.aside():
-        parts = [size, before]
-        for b in (BODIES[0], BODY):
-            for fname in ("model.pkl", "lite.pkl"):
-                p = build_of(b) / fname
-                parts.append(p if p.exists() else (b, fname, "missing"))
-        # the body's own file too: her models do not hold her segment masses, which the fit and its judge weigh
-        for fname in ("anchors.yaml", "limits.yaml", "balance.yaml", f"bodies/{BODY}.yaml"):
-            p = RIG / fname
-            parts.append(p if p.exists() else fname)
-        if before:
-            for b in (BODIES[0], BODY):
-                ex = pose.examples(b)
-                if ex.is_dir():
-                    parts.append([(p.name, p) for p in sorted(ex.glob("*")) if p.is_file()])
-                elif ex.exists():
-                    parts.append(ex)
-        return cache.key(*parts)
-
-
-def _group_key(base_key, names, played, data, flat):
-    """Exact content key for one independent (poses, clips) carry group."""
-    used_setups = set()
-    for name in names:
-        if s := flat["poses"][name].get("setup"):
-            used_setups.add(s)
-    for c in played:
-        if s := flat["clips"][c].get("setup"):
-            used_setups.add(s)
-    return cache.key(
-        base_key,
-        sorted(names),
-        sorted(played),
-        {n: data["poses"][n] for n in sorted(names)},
-        {n: flat["poses"][n] for n in sorted(names)},
-        {c: data["clips"][c] for c in sorted(played)},
-        {c: flat["clips"][c] for c in sorted(played)},
-        {s: data["setups"][s] for s in sorted(used_setups) if s in data["setups"]},
-        {s: flat["setups"][s] for s in sorted(used_setups) if s in flat["setups"]},
-        data["anchors"],
-        flat["anchors"],
+def _group(names, played, data, flat):
+    """A (poses, clips) group with what it is worked out from of the motion file, as written and flat: one item of the
+    groups kept (`carried`)."""
+    setups = {flat[kind][name].get("setup") for kind, these in (("poses", names), ("clips", played)) for name in these}
+    return (
+        names,
+        played,
+        {
+            "poses": {n: (data["poses"][n], flat["poses"][n]) for n in sorted(names)},
+            "clips": {c: (data["clips"][c], flat["clips"][c]) for c in sorted(played)},
+            "setups": {s: (data["setups"].get(s), flat["setups"].get(s)) for s in sorted(setups - {None})},
+            "anchors": (data["anchors"], flat["anchors"]),
+        },
     )
-
-
-def _kept(store):
-    """The record of the code that worked out the groups in `store` (trace.code_of), while none of it has changed;
-    else None, and the store emptied."""
-    with trace.aside():
-        try:
-            made = json.loads((store / "code.json").read_text(encoding="utf-8"))
-            if cache.enabled and not trace.changed(made):
-                return made
-        except (OSError, ValueError, KeyError):
-            pass
-        shutil.rmtree(store, ignore_errors=True)
-    return None
 
 
 def carried(data, before=True, log=print):
@@ -775,7 +727,6 @@ def carried(data, before=True, log=print):
     use the examples' poses and setups, which each body has its own of (`pose.examples`)."""
     _models(BODIES[0])  # both here first: the workers find them made
     skeleton, size = _models(BODY)[0].skeleton, shape.load()["stature"]
-    limits.load(skeleton)  # record limits.yaml in any outer trace
     every = {**(pose.load(pose.examples(BODIES[0]))["poses"] if before else {}), **data["poses"]}
     flat = {name: pose.based(every, name) for name in data["poses"]}  # on the male's examples, as it was written
     flat = {**sized({**data, "poses": flat}, size), "body": skeleton.body}
@@ -784,56 +735,17 @@ def carried(data, before=True, log=print):
     groups = _groups(flat)
     grouped_clips = {c for _, played in groups for c in played}
     all_groups = [*groups, *[([], [c]) for c in flat["clips"] if c not in grouped_clips]]
+    worked = []
 
-    store = BUILD / "carry-groups"
-    made = _kept(store)
-    base_key = _carry_base_key(size, before)
-    poses, changes, clips, fails = {}, {}, {}, {}
-    as_written_notes = []
-    todo_groups = []
-    reused_groups = 0
-    for names, played in all_groups:
-        g_key = _group_key(base_key, names, played, data, flat)
-        entry_path = store / f"{g_key[:24]}.json"
-        cached = None
-        if made is not None:
-            with trace.aside():
-                if entry_path.exists():
-                    try:
-                        loaded = json.loads(entry_path.read_text(encoding="utf-8"))
-                        if loaded.get("key") == g_key:
-                            cached = loaded
-                    except (OSError, ValueError):
-                        cached = None
-        if cached is not None:
-            reused_groups += 1
-            poses.update(cached["poses"])
-            clips.update(cached["clips"])
-            changes.update({n: tuple(v) for n, v in cached["changes"].items()})
-            for kind, name, probs in cached["fails"]:
-                fails[kind, name] = probs
-            if cached.get("as_written"):
-                as_written_notes.append(cached["as_written"])
-        else:
-            todo_groups.append((names, played, g_key, entry_path))
-
-    if reused_groups:
-        trace.ran(made["code"])
-        reads = [RIG / "anchors.yaml", RIG / "balance.yaml"]
-        if before:
-            ex = pose.examples()
-            reads.extend(
-                sorted(p for p in ex.glob("*") if p.is_file()) if ex.is_dir() else ([ex] if ex.exists() else [])
-            )
-        trace.read(*reads)
-
-    if todo_groups:
-        todo_poses = [n for names, _, _, _ in todo_groups for n in names]
-        todo_clips = [c for _, played, _, _ in todo_groups for c in played]
+    def work(todo):
+        """The groups `todo` worked out together: each one's poses, clips, changes, what fails and its note."""
+        poses, changes, clips, fails, notes = {}, {}, {}, {}, {}
+        todo_poses = [n for names, _, _ in todo for n in names]
+        todo_clips = [c for _, played, _ in todo for c in played]
+        worked.append(len(todo))
         units = [("clip", c) for c in todo_clips] + [("pose", n) for n in todo_poses]
         alike = _alike({n: flat["poses"][n] for n in todo_poses})
-        # the groups are kept by the record of the code that works them out; one pool of workers for every phase
-        with trace.recording() as work, parallel.Pool(_share, (data, flat, before)) as pool:
+        with parallel.Pool(_share, (data, flat, before)) as pool:  # one pool of workers for every phase
             seen = [touch for found in pool.imap(_touched, units) for touch in found]
             for names, (angles, change) in zip(
                 alike, pool.imap(_fitted, [(n, [t for t in seen if t.pose in n]) for n in alike])
@@ -869,59 +781,55 @@ def carried(data, before=True, log=print):
             # poses that fail more than as they were written, with the clips they are the keys of: as written
             failing_groups = []
             fallback_units = []
-            for names, played, _g_key, _entry_path in todo_groups:
+            for names, played, _ in todo:
                 mine = [("pose", name) for name in names] + [("clip", name) for name in played]
                 found = [f"{kind} {name}: {p}" for kind, name in mine for p in fails[kind, name]]
                 if found:
                     failing_groups.append((names, played, mine, found))
                     fallback_units.extend(mine)
             fallback_results = judged(fallback_units, {}, {})
-            fallback_notes = {}
             for names, played, mine, found in failing_groups:
                 as_written = {u: fallback_results[u] for u in mine}
                 if sum(map(len, as_written.values())) < len(found):
-                    note = f"as written: {', '.join(names)} (fitted, {'; '.join(found)})"
-                    fallback_notes[tuple(names), tuple(played)] = note
-                    as_written_notes.append(note)
+                    notes[tuple(names), tuple(played)] = f"as written: {', '.join(names)} (fitted, {'; '.join(found)})"
                     fails |= as_written
                     for name in names:
                         poses[name] = flat["poses"][name]
                         changes.pop(name, None)
                     for name in played:
                         clips.pop(name, None)
+        return [
+            {
+                "poses": {n: poses[n] for n in names},
+                "clips": {c: clips[c] for c in played if c in clips},
+                "changes": {n: changes[n] for n in names if n in changes},
+                "fails": [[kind, name, fails[kind, name]] for kind, name in [*(("pose", n) for n in names),
+                                                                                *(("clip", c) for c in played)]],
+                "as_written": notes.get((tuple(names), tuple(played))),
+            }
+            for names, played, _ in todo
+        ]  # fmt: skip
 
-        worked = trace.code_of(work)
-        for file, pieces in (made or {"code": {}})["code"].items():  # the groups kept before: the same code
-            worked["code"][file] = {**pieces, **worked["code"].get(file, {})}
-        with trace.aside():
-            store.mkdir(parents=True, exist_ok=True)
-            (store / "code.json").write_text(json.dumps(worked), encoding="utf-8")  # first: it may only name more
-            for names, played, g_key, entry_path in todo_groups:
-                mine = [("pose", name) for name in names] + [("clip", name) for name in played]
-                payload = {
-                    "key": g_key,
-                    "poses": {n: poses[n] for n in names},
-                    "clips": {c: clips[c] for c in played if c in clips},
-                    "changes": {n: list(changes[n]) for n in names if n in changes},
-                    "fails": [[kind, name, fails[kind, name]] for kind, name in mine],
-                    "as_written": fallback_notes.get((tuple(names), tuple(played))),
-                }
-                tmp = entry_path.with_name(f".tmp.{os.getpid()}.{entry_path.name}")
-                tmp.write_text(json.dumps(payload), encoding="utf-8")
-                os.replace(tmp, entry_path)
-
-    for note in as_written_notes:
-        log(note)
+    items = [_group(names, played, data, flat) for names, played in all_groups]
+    poses, changes, clips, fails = {}, {}, {}, {}
+    for found in kept.each("carry-groups", work, items, size, before):
+        poses.update(found["poses"])
+        clips.update(found["clips"])
+        changes.update(found["changes"])
+        fails.update({(kind, name): problems for kind, name, problems in found["fails"]})
+        if found["as_written"]:
+            log(found["as_written"])
     for (kind, name), problems in fails.items():
         for problem in problems:
             log(f"{kind} {name}: {problem}")
     if changes:
         most = max(changes, key=lambda name: abs(changes[name][0]))
         middle, (degrees, joint, rotation) = np.median([abs(v) for v, *_ in changes.values()]), changes[most]
+        reused = len(all_groups) - sum(worked)
         log(
             f"{len(poses)} poses and {len(data['clips'])} clips on the {skeleton.body} body; the most an angle changes "
             f"is {middle:.1f} degrees in the middle pose, {abs(degrees):.1f} in {most} ({joint}.{rotation})"
-            + (f" ({reused_groups} of {len(all_groups)} groups cached)" if reused_groups else "")
+            + (f" ({reused} of {len(all_groups)} groups kept)" if reused else "")
         )
     if clips:
         log(f"limbs that reach now: {', '.join(sorted(clips))}")
@@ -957,9 +865,9 @@ def write(path, out=None, log=print):
 
 def run(log=print):
     """The examples on another body than the male one, which has them as rig/motion/ writes them; anew when something
-    they were made from has changed (cache.kept)."""
+    they were made from has changed (kept.apart)."""
     if BODY != BODIES[0]:
-        cache.kept(BUILD / "motion.key", "carry._examples", [pose.examples()], log)
+        kept.apart("examples", "carry._examples", [pose.examples()], log)
 
 
 def _examples():

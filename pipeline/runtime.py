@@ -7,7 +7,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 
-from . import cache, metadata, parallel, stages, trace
+from . import kept, metadata, parallel, stages, trace
 from .build import NAME
 from .paths import BUILD, DIST, ROOT
 
@@ -18,33 +18,6 @@ def _run(command, log, env=None):
     line = f"{'ok  ' if result.returncode == 0 else 'FAIL'} {' '.join(str(c) for c in command[:4])}: {tail[0]}"
     log(line)
     return result.returncode == 0, line
-
-
-def _subtask_stamp(name):
-    return BUILD / "stages" / "runtime" / f"{name}.json"
-
-
-def _subtask_hit(name, key, outputs, ok_json=None):
-    if not cache.enabled:
-        return None
-    stamp = _subtask_stamp(name)
-    if not stamp.exists() or not outputs or not all(p.exists() for p in outputs):
-        return None
-    try:
-        saved = json.loads(stamp.read_text(encoding="utf-8"))
-        if saved.get("key") != key:
-            return None
-        if ok_json is not None and not json.loads(ok_json.read_text(encoding="utf-8")).get("ok"):
-            return None
-        return saved.get("line", f"ok   {name}: cached")
-    except (OSError, ValueError):
-        return None
-
-
-def _subtask_save(name, key, line):
-    stamp = _subtask_stamp(name)
-    stamp.parent.mkdir(parents=True, exist_ok=True)
-    stamp.write_text(json.dumps({"key": key, "line": line}, indent=1) + "\n", encoding="utf-8")
 
 
 def _node_version():
@@ -94,31 +67,29 @@ def _shot_pngs(out_dir, groups=("shots", "lite")):
 
 
 def _run_subtasks(tasks, log, *, env=None, max_workers=4, prepare=None):
-    stale = []
-    for name, cmd, key, outputs, ok_json in tasks:
-        if cached_line := _subtask_hit(name, key, outputs, ok_json):
-            log(f"{cached_line} [cached]")
-        else:
-            stale.append((name, cmd, key))
-    if not stale:
-        return True
-    if prepare is not None and not prepare():
-        return False
+    """Each task (name, command, the files and values it reads, the files it writes) as `_run` runs it, kept while
+    those are as they were (kept.result; a task that passed only); those that do not stand at once, after `prepare`."""
+    if not all(kept.stands(f"runtime/{name}", *given, made=made) for name, _, given, made in tasks):
+        if prepare is not None and not prepare():
+            return False
 
     def _exec(task):
-        name, cmd, key = task
-        lines = []
-        passed, line = _run(cmd, lines.append, env)
-        if passed:
-            _subtask_save(name, key, line)
-        return passed, lines
+        name, cmd, given, made = task
+        lines, ran = [], []
 
-    workers = min(max_workers, len(stale))
+        def run():
+            ran.append(name)
+            return _run(cmd, lines.append, env)
+
+        passed, line = kept.result(f"runtime/{name}", run, *given, made=made, keep=lambda found: found[0])
+        return passed, lines if ran else [f"{line} [cached]"]
+
+    workers = min(max_workers, len(tasks))
     if workers <= 1:
-        results = [_exec(t) for t in stale]
+        results = [_exec(t) for t in tasks]
     else:
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            results = list(pool.map(partial(trace.aside_call, _exec), stale))
+            results = list(pool.map(partial(trace.aside_call, _exec), tasks))
     for _, lines in results:
         for line in lines:
             log(line)
@@ -151,17 +122,15 @@ def web(log=print):
         return (
             name,
             ["node", "tools/viewer-skin-check.mjs", *flags],
-            cache.key(name, node, *viewer, *skin_tools, *_existing(meta_path, DIST / glb, BUILD / "verify" / ref_name)),
+            (node, *viewer, *skin_tools, *_existing(meta_path, DIST / glb, BUILD / "verify" / ref_name)),
             [out],
-            out,
         )
 
     tasks = [
         (
             "web-shots",
             ["node", "tools/viewer-shots.mjs", "--out", str(shots_out)],
-            cache.key(
-                "web-shots",
+            (
                 node,
                 *viewer,
                 *shot_tools,
@@ -176,7 +145,6 @@ def web(log=print):
                 *_setup_files("glb"),
             ),
             _shot_pngs(shots_out),
-            None,
         ),
         skin_task("web-skin", (), f"{NAME}.glb", "reference.json", "web-skin-check.json"),
         skin_task(
@@ -223,21 +191,18 @@ def realitykit(log=print):
         (
             "realitykit",
             [binary, DIST / f"{NAME}.usdz", meta, fixtures, full_out],
-            cache.key("rk-full", macos, *rk_files, *_existing(DIST / f"{NAME}.usdz", fixtures / "reference.json")),
+            (macos, *rk_files, *_existing(DIST / f"{NAME}.usdz", fixtures / "reference.json")),
             [full_out / "rkcheck.json", *_shot_pngs(full_out, ("shots",))],
-            full_out / "rkcheck.json",
         ),
         (
             "realitykit-lite",
             [binary, DIST / lighter["usdz"], meta, fixtures, lite_out, "--lite"],
-            cache.key(
-                "rk-lite",
+            (
                 macos,
                 *rk_files,
                 *_existing(DIST / lighter["usdz"], DIST / lighter["usdzNoClips"], fixtures / "reference-lite.json"),
             ),
             [lite_out / "rkcheck.json", *_shot_pngs(lite_out, ("lite",))],
-            lite_out / "rkcheck.json",
         ),
     ]
     return _run_subtasks(tasks, log, max_workers=len(tasks))

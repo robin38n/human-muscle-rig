@@ -1,13 +1,9 @@
 """The stretch check (ADR 11): the line paths' lengths over their rest lengths in poses, clip frames and range sweeps,
 within bounds and without jumps."""
 
-import hashlib
-import os
-
 import numpy as np
 
-from .. import cache, parallel, pose, rays, stretch, trace
-from ..paths import BUILD
+from .. import kept, parallel, pose, rays, stretch
 from .files import _metadata
 
 # the stretch (ADR 11): every ratio lies within STRETCH_BOUNDS in every pose, clip frame and range sweep. A line
@@ -63,67 +59,31 @@ def _stretch_ratios(qs):
     return np.array(out)
 
 
-def _q_key(q):
-    return hashlib.sha256(np.ascontiguousarray(q, dtype=np.float64).tobytes()).hexdigest()[:16]
-
-
-def stretch_ratios(skeleton, paths, series, log=print, store=True, file="stretch-ratios"):
+def stretch_ratios(skeleton, paths, series, log=print, store=True):
     """{name: ratios (n, structures)} of every series {name: local rotations (n, J, 4)}, in the order of `paths`.
-    Reused incrementally per unique frame from build/verify/`file` while paths and stretch code are unchanged;
-    `store` False neither reads nor writes it (the build's series are not those of a motion file)."""
+    Kept per frame while the paths, the skeleton and what measures them are as they were (kept.each); `store` False
+    keeps nothing (the series of a motion file are not those of the build)."""
     names = list(series)
     if not names:
         return {}
     Q = np.concatenate([series[name] for name in names])
     if not len(Q):
         return {name: np.empty((0, len(paths))) for name in names}
-    hashes = [_q_key(q) for q in Q]
-    stored, stamp = BUILD / "verify" / f"{file}.npz", BUILD / "verify" / f"{file}.key"
-    known = {}
+    measuring = []
+
+    def measure(frames):
+        measuring.append(len(frames))
+        chunks = [frames[i : i + 24] for i in range(0, len(frames), 24)]
+        found = parallel.imap(_stretch_ratios, chunks, _stretch_setup, (skeleton, paths))
+        return list(np.concatenate(list(found)))
+
     if store:
-        described = stretch.describe(skeleton, paths)
-        code = cache.code_key("stretch", "checks.lengths")
-        base_key = cache.key(code, described, skeleton.positions, skeleton.parents)
-        with trace.aside():
-            if cache.valid(stamp, base_key, stored):
-                with np.load(stored) as data:
-                    if "keys" in data.files and "ratios" in data.files:
-                        known = dict(zip(data["keys"].tolist(), data["ratios"]))
-    missing_hashes, missing_q = [], []
-    seen_missing = set()
-    for h, q in zip(hashes, Q):
-        if h not in known and h not in seen_missing:
-            seen_missing.add(h)
-            missing_hashes.append(h)
-            missing_q.append(q)
-    if missing_q:
-        todo = np.stack(missing_q)
-        chunks = [todo[i : i + 24] for i in range(0, len(todo), 24)]
-        computed = np.concatenate(list(parallel.imap(_stretch_ratios, chunks, _stretch_setup, (skeleton, paths))))
-        for h, row in zip(missing_hashes, computed):
-            known[h] = row
-        if store:
-            with trace.aside():
-                stored.parent.mkdir(parents=True, exist_ok=True)
-                items = list(known.items())
-                if len(items) > 16384:
-                    keep = set(hashes)
-                    items = [(k, v) for k, v in items if k in keep]
-                tmp = stored.with_name(f".tmp.{os.getpid()}.{stored.name}")
-                np.savez(
-                    tmp,
-                    keys=np.array([k for k, _ in items], dtype="U16"),
-                    ratios=np.stack([v for _, v in items]),
-                )
-                os.replace(tmp, stored)
-                stamp.write_text(base_key)
-            unique_total = len(set(hashes))
-            log(f"stretch measured in {len(missing_q)} frames ({unique_total - len(missing_q)} cached)")
-    elif store:
-        with trace.aside():
-            mods = cache.sources("stretch", "checks.lengths")
-        trace.used_code(*mods)
-    R = np.stack([known[h] for h in hashes])
+        R = np.stack(kept.each("stretch-ratios", measure, list(Q), skeleton, paths))
+        if measuring:
+            log(f"stretch measured in {measuring[0]} frames ({len(Q) - measuring[0]} kept)")
+    else:
+        R = np.concatenate(list(parallel.imap(_stretch_ratios, [Q[i : i + 24] for i in range(0, len(Q), 24)],
+                                              _stretch_setup, (skeleton, paths))))  # fmt: skip
     ends = np.cumsum([len(series[name]) for name in names])
     return dict(zip(names, np.split(R, ends[:-1])))
 

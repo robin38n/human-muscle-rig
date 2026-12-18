@@ -21,7 +21,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import cache, trace
+from . import kept, trace
 from .paths import BODIES, BUILD, DIST, NAME, ROOT, build_of
 
 STAMPS = BUILD / "stages"
@@ -95,19 +95,19 @@ def _tool_versions():
 
 class Stage:
     """A stage and the files it writes (`outputs`, a function), kept by the record of what it used and by `given`
-    (plain values that count beside it); or, with `inputs` (paths and values for cache.key), by their hash."""
+    (plain values that count beside it); or, with `inputs` (paths and values for kept.key), by their hash."""
 
     def __init__(self, name, outputs, given=(), inputs=None):
         self.name, self.outputs, self.given = name, outputs, list(given)
         self.stamp = STAMPS / f"{name}.json"
         with trace.aside():
             named = None if inputs is None else [(_name(i), i) if isinstance(i, Path) else i for i in inputs]
-            self.key = None if inputs is None else cache.key(*named)
+            self.key = None if inputs is None else kept.key(*named)
 
     def stale(self):
         """Why the stage must run, or None while what it wrote stands."""
         with trace.aside():
-            if not cache.enabled:
+            if not kept.enabled:
                 return "--fresh"
             try:
                 stamp = json.loads(self.stamp.read_text())
@@ -168,10 +168,18 @@ def _make(used, name):
     print(*timing.table(least=1.0), sep="\n")
 
 
+_release = {}
+
+
 def release():
-    """The models and clips of the build stage as it last ran (build.Release)."""
-    with open(RELEASE, "rb") as file:
-        return pickle.load(file)
+    """The models and clips of the build stage as it last ran (build.Release), read once while the file stays as it is:
+    whoever takes them is recorded as reading it."""
+    at = RELEASE.stat()
+    if _release.get("sign") != (at.st_mtime_ns, at.st_size):
+        with open(RELEASE, "rb") as file:
+            _release.update(sign=(at.st_mtime_ns, at.st_size), value=pickle.load(file))
+    trace.read(RELEASE)
+    return _release["value"]
 
 
 def build():

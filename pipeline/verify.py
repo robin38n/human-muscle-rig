@@ -10,15 +10,11 @@ outside build) stay importable from here, hence the noqa.
 
 import hashlib
 import json
-import os
-import pickle
 import re
 import shutil
-from functools import cache as memoize
 from pathlib import Path
 
-from . import cache as disk_cache
-from . import pose, rays, trace
+from . import kept, pose, rays, trace
 from .checks.body import (  # noqa: F401
     CONTACT_LIMITS,
     CROSSING,
@@ -160,55 +156,8 @@ def needs_runtime(only=None, include_runtime=True):
 
 
 def _kept(name):
-    """Where a check that passed is kept, by the key of what it read."""
-    return BUILD / "stages" / "checks" / f"{_slug(name)}.json"
-
-
-def _kept_check(name, key):
-    """(True, detail) of a check that passed with this key, as `_keep_check` kept it; else None."""
-    if not disk_cache.enabled:
-        return None
-    with trace.aside():
-        try:
-            saved = json.loads(_kept(name).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-    return (True, saved["detail"]) if saved.get("key") == key and saved.get("ok") is True else None
-
-
-def _keep_check(name, key, detail):
-    """Keep a check that passed, with the key of what it read."""
-    path = _kept(name)
-    with trace.aside():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f".tmp.{os.getpid()}.{path.name}")
-        tmp.write_text(json.dumps({"name": name, "key": key, "ok": True, "detail": detail}), encoding="utf-8")
-        os.replace(tmp, path)
-
-
-def _record(key, read, measure, log):
-    """The values of every example, `measure()`, written to the record's file (record.write) and kept there while `key`
-    stays the same; `read`: the files they are measured from, counted as read where they are kept."""
-    from . import record, timing
-
-    stamp = _kept("_record").with_name("_record.key")
-    with trace.aside():
-        kept = disk_cache.valid(stamp, key, record.VALUES)
-    where = record.VALUES.relative_to(BUILD.parent)
-    if kept:
-        with trace.aside():
-            count = len(json.loads(record.VALUES.read_text(encoding="utf-8"))["examples"])
-            mods = disk_cache.sources("record")
-        trace.used_code(*mods)
-        trace.read(record.VALUES, *read)
-        log(f"values of {count} examples on both models in {where} [cached]")
-        return
-    values = timing.timed("record", measure)
-    record.write(values)
-    with trace.aside():
-        stamp.parent.mkdir(parents=True, exist_ok=True)
-        stamp.write_text(key)
-    log(f"values of {len(values)} examples on both models in {where}")
+    """The name a check is kept by (kept.result)."""
+    return f"checks/{_slug(name)}"
 
 
 def run(
@@ -229,9 +178,11 @@ def run(
     `measure_record`: write build/verify/values.json (skipped automatically when `only` is set).
     `include_runtime`: include checks that read three.js/RealityKit renders and reports (False under `--no-runtime`).
     """
-    from . import balance, build, contact, patches, stages, timing
+    from . import balance, build, patches, stages, timing
 
-    @memoize
+    given_release = () if release is None else (kept.key(release),)  # a release in memory: no record sees it
+
+    @trace.once
     def get_release():
         if release is not None:
             return release
@@ -239,31 +190,31 @@ def run(
             return timing.timed("models", stages.release)
         return timing.timed("models", build.models, lambda *_: None)
 
-    @memoize
+    @trace.once
     def get_motion():
         return pose.Motion.of(get_release().rigged)
 
-    @memoize
+    @trace.once
     def get_listed():
         return _metadata().get("patches", ())
 
-    @memoize
+    @trace.once
     def lattice():
         return patches.Lattice.load()
 
-    @memoize
+    @trace.once
     def get_limbs():
         return Limbs(get_release().rigged)
 
-    @memoize
+    @trace.once
     def get_surface(variant):
         return Surface(get_release().model(variant))
 
-    @memoize
+    @trace.once
     def get_written(variant):
         return written(get_release().full, variant)
 
-    @memoize
+    @trace.once
     def rays_from_outside():
         rel = get_release()
         mot = get_motion()
@@ -282,7 +233,7 @@ def run(
 
     memo = {}  # what the checks measure on each frame; the record of the examples reads it too
 
-    @memoize
+    @trace.once
     def colourings():
         return clean_colourings(get_release(), get_motion(), log)
 
@@ -314,41 +265,14 @@ def run(
 
         return check_external("rk", BUILD / "verify" / folder / "rkcheck.json", passed)
 
-    @memoize
-    def fsig(path):
-        return _file_sig(path)
-
-    @memoize
-    def code_sig(*modules, include_lock=False):
-        return disk_cache.code_key(*modules, include_lock=include_lock)
-
-    @memoize
-    def release_sig():
-        """The release as one hash: the models with their skeletons (all that rig/joints.yaml gives them), the clips and
-        the patches."""
-        return hashlib.sha256(pickle.dumps(get_release(), protocol=pickle.HIGHEST_PROTOCOL)).hexdigest()
-
-    @memoize
-    def inputs():
-        """What a check of the models may read beside the release: every file of rig/ and catalog/, and the examples
-        (rig/motion/, or what carry made of them for this body)."""
-        with trace.aside():
-            return tuple(dict.fromkeys(stages.files(RIG, CATALOG, pose.examples())))
-
-    @memoize
+    @trace.once
     def setup_file_paths(kind):
         with trace.aside():
             if not (DIST / f"{NAME}.json").exists():
                 return ()
             return tuple(sorted(setup_paths(kind).values()))
 
-    def render_sigs():
-        folders = {folder for _, folder in (*contact.SOURCES, *contact.LITE_SOURCES)}
-        return tuple((str(f), _dir_sig(f, ".png")) for f in sorted(folders))
-
     meta_path = DIST / f"{NAME}.json"
-    shots_path = BUILD / "verify" / "shots.json"
-    body_npz = BUILD / "body.npz"
     validate_mjs = ROOT / "tools" / "validate-gltf.mjs"
 
     def _run_stance(variant):
@@ -365,18 +289,10 @@ def run(
         memo[("grip", variant)] = ex
         return res
 
-    def item(name, fn, tag, *, models=False, files=(), mods=(), lock=False, extra=(), runtime=False):
-        """A check kept by the key of what it reads: `files` (by content; counted as read where it is kept), its code
-        (`mods`) and, with `models`, the whole release and every file it may read beside it (`inputs`), which a list of
-        its own would miss in part."""
-
-        def key_fn():
-            file_list = (*(inputs() if models else ()), *(files() if callable(files) else files))
-            vals = [tag, release_sig() if models else None, *map(fsig, file_list)]
-            vals += [*(extra() if callable(extra) else extra), code_sig(*mods, include_lock=lock)]
-            return disk_cache.key(*vals), mods, file_list
-
-        return (name, fn, key_fn, runtime)
+    def item(name, fn, given=(), runtime=False):
+        """A check, kept by what it reads and runs (kept.result) and by `given`: the files that a command or a library
+        outside Python reads for it and the values from outside it (a function of them, where the build runs first)."""
+        return (name, fn, lambda: (*(given() if callable(given) else given), *given_release), runtime)
 
     def variant_checks(variant):
         full_v = variant == "full"
@@ -388,43 +304,30 @@ def run(
             item(
                 f"glTF validator{sfx}",
                 check_gltf_validator if full_v else (lambda: check_gltf_validator("lite")),
-                ("gltf_val", variant),
-                files=(lambda: (glb, meta_path, validate_mjs, *setup_file_paths("glb")))
-                if full_v
-                else (glb, validate_mjs),
-                mods=("checks.files",),
+                (lambda: (glb, meta_path, validate_mjs, *setup_file_paths("glb"))) if full_v else (glb, validate_mjs),
             ),
             item(
                 f"GLB structure{sfx}",
                 check_glb_structure if full_v else (lambda: check_glb_structure("lite")),
-                ("glb_struct", variant),
-                files=(glb, meta_path),
-                mods=("checks.files",),
             ),
             item(
                 f"budgets{sfx}",
                 check_budgets if full_v else (lambda: check_budgets("lite")),
-                ("budgets", variant),
-                files=(meta_path, *(DIST / p for p in FILES[variant].values())),
-                mods=("checks.files",),
             ),
             item(
                 f"usdchecker --arkit{sfx}",
                 check_usd_checker if full_v else (lambda: check_usd_checker("lite")),
-                ("usdchecker", variant),
-                files=(lambda: (meta_path, usdz, *setup_file_paths("usdz")))
+                (lambda: (meta_path, usdz, *setup_file_paths("usdz"), shutil.which("usdchecker")))
                 if full_v
-                else tuple(DIST / p for k, p in FILES["lite"].items() if k.startswith("usdz")),
-                extra=lambda: (shutil.which("usdchecker"),),
-                mods=("checks.files",),
+                else (
+                    *(DIST / p for k, p in FILES["lite"].items() if k.startswith("usdz")),
+                    shutil.which("usdchecker"),
+                ),
             ),
             item(
                 f"OpenUSD skinning{sfx}",
                 check_usd_skinning if full_v else (lambda: check_usd_skinning("lite")),
-                ("usd_skin", variant),
-                files=(usdz, meta_path, ref_json),
-                mods=("checks.files",),
-                lock=True,
+                (usdz, meta_path, ref_json),
             ),
         ]
         if full_v:
@@ -432,10 +335,7 @@ def run(
                 item(
                     "setup files",
                     check_setup_files,
-                    "setups",
-                    files=lambda: (meta_path, *setup_file_paths("glb"), *setup_file_paths("usdz")),
-                    mods=("checks.files",),
-                    lock=True,
+                    lambda: (meta_path, *setup_file_paths("glb"), *setup_file_paths("usdz")),
                 )
             )
         else:
@@ -443,10 +343,7 @@ def run(
                 item(
                     "lite USDZ without the timeline",
                     check_usd_without_timeline,
-                    "usd_bare",
-                    files=(meta_path, usdz, DIST / FILES["lite"]["usdzNoClips"]),
-                    mods=("checks.files",),
-                    lock=True,
+                    (meta_path, usdz, DIST / FILES["lite"]["usdzNoClips"]),
                 )
             )
         out.extend(
@@ -454,11 +351,7 @@ def run(
                 item(
                     f"Blender import skinning{sfx}",
                     lambda v=variant: blender_import(v),
-                    ("blender_imp", variant),
-                    files=(glb, ref_json),
-                    extra=(blender,),
-                    mods=("checks.files", "blender_ops"),
-                    lock=True,
+                    (glb, ref_json, blender),
                 ),
                 item(
                     f"deformation{sfx}",
@@ -469,9 +362,6 @@ def run(
                             get_release().lite, get_release().clips, get_motion(), LITE_LIMITS, memo, "lite"
                         )
                     ),
-                    ("deform", variant),
-                    models=True,
-                    mods=("checks.body",),
                 ),
             ]
         )
@@ -481,18 +371,12 @@ def run(
                     item(
                         "structures stay apart",
                         lambda: check_contacts(get_release().rigged, get_release().clips, get_motion(), memo),
-                        "contacts",
-                        models=True,
-                        mods=("checks.body",),
                     ),
                     item(
                         "limbs out of the trunk",
                         lambda: check_limbs(
                             get_release().rigged, get_release().clips, get_motion(), memo, limbs=get_limbs()
                         ),
-                        "limbs",
-                        models=True,
-                        mods=("checks.body",),
                     ),
                 ]
             )
@@ -503,9 +387,6 @@ def run(
                     (lambda: check_limits(get_release().rigged, get_motion(), trunk=True, limbs=get_limbs()))
                     if full_v
                     else (lambda: check_limits(get_release().lite, get_motion(), LITE_JOINT_LIMITS)),
-                    ("limits", variant),
-                    models=True,
-                    mods=("checks.body",),
                 ),
                 item(
                     f"anchors and props{sfx}",
@@ -531,18 +412,10 @@ def run(
                             enclosing=get_surface("lite"),
                         )
                     ),
-                    ("anchors", variant),
-                    models=True,
-                    files=(glb, meta_path),
-                    mods=("checks.holds",),
                 ),
                 item(
                     "grip on a bar" if full_v else "grip on a bar, lite",
                     lambda v=variant: _run_grip(v),
-                    ("grip", variant),
-                    models=True,
-                    files=(glb, meta_path),
-                    mods=("checks.holds",),
                 ),
             ]
         )
@@ -551,20 +424,12 @@ def run(
                 item(
                     "bands",
                     lambda: check_bands(get_release().full, *get_written("full"), get_release().lite, memo=memo),
-                    "bands",
-                    models=True,
-                    files=(glb, meta_path),
-                    mods=("checks.holds",),
                 )
             )
         out.append(
             item(
                 f"stance{sfx}",
                 lambda v=variant: _run_stance(v),
-                ("stance", variant),
-                models=True,
-                files=(glb, meta_path),
-                mods=("checks.holds",),
             )
         )
         if full_v:
@@ -572,20 +437,12 @@ def run(
                 item(
                     "balance",
                     lambda: balance.check(get_release().full, *get_written("full"), get_release().lite),
-                    "balance",
-                    models=True,
-                    files=(glb, meta_path),
-                    mods=("balance",),
                 )
             )
         out.append(
             item(
                 f"left/right symmetry{sfx}",
                 lambda v=variant: check_symmetry(get_release().model(v), get_listed()),
-                ("sym", variant),
-                models=True,
-                files=(meta_path,),
-                mods=("checks.body",),
             )
         )
         if not full_v:
@@ -593,9 +450,6 @@ def run(
                 item(
                     "closed 2-manifold, lite",
                     lambda: check_closed(get_release().lite),
-                    ("closed", "lite"),
-                    models=True,
-                    mods=("checks.surface",),
                 )
             )
         out.extend(
@@ -603,33 +457,18 @@ def run(
                 item(
                     f"see-through{sfx}",
                     lambda v=variant: see_through(v),
-                    ("seethrough", variant),
-                    models=True,
-                    mods=("checks.surface", "rays"),
                 ),
                 item(
                     f"cells and patches seen{sfx}",
                     lambda v=variant: seen(v),
-                    ("seen", variant),
-                    models=True,
-                    files=(body_npz, shots_path, meta_path),
-                    mods=("checks.surface", "rays", "patches"),
                 ),
                 item(
                     f"colours read clean{sfx}",
                     lambda v=variant: clean(v),
-                    ("clean", variant),
-                    models=True,
-                    files=(body_npz, shots_path, meta_path),
-                    mods=("checks.colour", "checks.lengths", "rays", "patches"),
                 ),
                 item(
                     f"outlines smooth{sfx}",
                     lambda v=variant: check_outlines(get_release().model(v), v, lattice()),
-                    ("outlines", variant),
-                    models=True,
-                    files=(body_npz,),
-                    mods=("checks.colour", "patches"),
                 ),
             ]
         )
@@ -642,44 +481,25 @@ def run(
         item(
             "lite follows the full",
             lambda: check_follows(get_release().full, get_release().lite, get_release().clips, get_motion(), memo),
-            "follows",
-            models=True,
-            mods=("checks.surface",),
         ),
         item(
             "stretch",
             lambda: check_stretch(get_release().rigged, get_release().clips, get_motion(), log),
-            "stretch",
-            models=True,
-            files=(meta_path,),
-            mods=("checks.lengths",),
         ),
         item(
             "highlights visible",
             check_highlights,
-            "highlights",
-            files=(shots_path,),
-            extra=lambda: (render_sigs(),),
-            mods=("checks.colour", "contact"),
             runtime=True,
         ),
         item(
             "roles visible",
             lambda: check_roles(get_release(), get_motion(), get_listed()),
-            "roles",
-            models=True,
-            files=(shots_path, meta_path),
-            extra=lambda: (render_sigs(),),
-            mods=("checks.colour", "contact", "rays"),
             runtime=True,
         ),
         *(
             item(
                 label,
                 lambda f=filename: web(f),
-                ("web", tag),
-                files=(BUILD / "verify" / filename,),
-                mods=("checks.files",),
                 runtime=True,
             )
             for label, tag, filename in (
@@ -693,9 +513,6 @@ def run(
             item(
                 label,
                 lambda d=folder: realitykit(d),
-                ("rk", tag),
-                files=(BUILD / "verify" / folder / "rkcheck.json",),
-                mods=("checks.files",),
                 runtime=True,
             )
             for label, tag, folder in (
@@ -710,9 +527,9 @@ def run(
     if list_checks:  # a listing reads what the build left and never builds: while the build is stale, all are stale
         built = release is not None or (stages.build().stale() is None and stages.RELEASE.exists())
         summary = []
-        for name, _, key_fn, _ in selected:
+        for name, _, given, _ in selected:
             try:
-                hit = built and _kept_check(name, key_fn()[0]) is not None
+                hit = built and kept.stands(_kept(name), *given())
             except Exception:
                 hit = False
             status = "cached" if hit else "stale"
@@ -721,27 +538,20 @@ def run(
         return summary
 
     results, failed, waited, cached_hits = [], 0, False, 0
-    for name, check, key_fn, after_rendered in selected:
+    for name, check, given, after_rendered in selected:
         if after_rendered and rendered and not waited:
             rendered()
             waited = True
-        key, code_mods, file_reads = key_fn()
-        hit = _kept_check(name, key)
-        if hit is not None:
-            ok, detail = hit
-            cached_hits += 1
-            with trace.aside():
-                mods = disk_cache.sources(*code_mods) if code_mods else []
-            if mods:
-                trace.used_code(*mods)
-            if file_reads:
-                trace.read(*file_reads)
-            log(f"PASS  {name:31s} {detail} [cached]")
-        else:
-            ok, detail = timing.timed(f"check: {name}", check)
-            if ok is True:
-                _keep_check(name, key, detail)
-            log(f"{'PASS' if ok else 'SKIP' if ok is None else 'FAIL'}  {name:31s} {detail}")
+        ran = []
+
+        def judged(name=name, check=check, ran=ran):
+            ran.append(name)
+            return check()
+
+        passed = lambda found: found[0] is True  # noqa: E731
+        ok, detail = timing.timed(f"check: {name}", kept.result, _kept(name), judged, *given(), keep=passed)
+        cached_hits += not ran
+        log(f"{'PASS' if ok else 'SKIP' if ok is None else 'FAIL'}  {name:31s} {detail}{'' if ran else ' [cached]'}")
         results.append({"name": name, "ok": ok, "detail": detail})
         failed += ok is False
 
@@ -756,23 +566,23 @@ def run(
         if measure_record:
             from . import record  # every value of every example, for the record (ADR 36)
 
-            rec_files = (*inputs(), DIST / FILES["full"]["glb"], DIST / FILES["lite"]["glb"], meta_path)
-            rec_key = disk_cache.key(
-                "record",
-                release_sig(),
-                *map(fsig, rec_files),
-                code_sig(
-                    "record", "checks.body", "checks.holds", "checks.lengths", "checks.surface", "balance", "rays"
-                ),
-            )
+            measured = []
 
             def measure():
                 written_cache = {v: get_written(v) for v in ("full", "lite")}
                 surf_cache = {v: get_surface(v) for v in ("full", "lite")}
                 rays = rays_from_outside()[0]
-                return record.measure(get_release(), get_motion(), rays, log, memo, written_cache, surf_cache)
+                values = record.measure(get_release(), get_motion(), rays, log, memo, written_cache, surf_cache)
+                record.write(values)
+                measured.append(len(values))
 
-            _record(rec_key, rec_files, measure, log)
+            # it takes what the checks measured (memo): made anew where one of them was
+            checks_kept = [kept.where(_kept(name)) for name, *_ in selected]
+            timing.timed("record", kept.result, "record", measure, *checks_kept, made=[record.VALUES])
+            with trace.aside():
+                count = measured[0] if measured else len(json.loads(record.VALUES.read_text("utf-8"))["examples"])
+            where = record.VALUES.relative_to(BUILD.parent)
+            log(f"values of {count} examples on both models in {where}{'' if measured else ' [cached]'}")
     if failed:
         raise SystemExit(f"{failed} check(s) failed")
     return results

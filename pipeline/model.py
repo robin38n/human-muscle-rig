@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from . import cache, catalog, geometry, meshops, rig, shade, skin
+from . import catalog, geometry, kept, meshops, rig, shade, skin
 from .paths import BODY, BUILD, build_of
 
 LAYER_ORDER = ("muscles", "bones", "connective", "shell")
@@ -91,10 +91,10 @@ def palette_image(colors=None, lifted=()):
 
 def build(log=print, body=BODY):
     """The model of a body, as build/ holds it: assembled anew when something its assembly used has changed
-    (cache.kept)."""
+    (kept.apart)."""
     folder = build_of(body)
     stored = folder / "model.pkl"
-    cache.kept(folder / "model.key", "model._store", [stored], log, body)
+    kept.apart("model", "model._store", [stored], log, body)
     return pickle.loads(stored.read_bytes())
 
 

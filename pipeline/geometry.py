@@ -14,7 +14,7 @@ import zipfile
 import numpy as np
 from scipy import ndimage
 
-from . import bp3d, cache, catalog, generate, meshops, parallel, voxel
+from . import bp3d, catalog, generate, kept, meshops, parallel, voxel
 from .lattice import Body, H, grow_inward
 from .paths import BODIES, BODY, BUILD, CARRIED, build_of
 
@@ -264,12 +264,12 @@ def bone_mesh(s, part):
 
 
 def run(log=print):
-    """All meshes built into build/, anew when something building them used has changed (cache.kept); those of another
+    """All meshes built into build/, anew when something building them used has changed (kept.apart); those of another
     body than the source's after the male ones, which they are carried from."""
     for body in dict.fromkeys((BODIES[0], BODY)):
         folder, names = build_of(body), ["meshes.npz", "body.npz"]
         names += [] if body == BODIES[0] else ["bones.npz", "shape.npz"]
-        cache.kept(folder / "geometry.key", "geometry._build", [folder / name for name in names], log, body)
+        kept.apart("geometry", "geometry._build", [folder / name for name in names], log, body)
 
 
 def _build(log=print):

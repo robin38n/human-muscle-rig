@@ -1,21 +1,14 @@
-"""Fast, read-only overview of pipeline caches, stages and what will run next (`pipeline status`)."""
+"""Fast, read-only overview of what is kept, of the stages and of what will run next (`pipeline status`)."""
 
 import json
 
-from . import cache, pose, sources, stages, trace
+from . import kept, sources, stages
 from .paths import BODY, BUILD, CARRIED, DIST, NAME, ROOT
-
-
-def _kept_status(stamp, outputs):
-    with trace.aside():
-        why = cache._stale(stamp, outputs)
-    return {"status": "fresh" if why is None else "stale", **({"reason": why} if why else {})}
 
 
 def _stage_status(stage_fn):
     try:
-        stage = stage_fn()
-        why = stage.stale()
+        why = stage_fn().stale()
     except OSError:
         why = "inputs missing"
     return {"status": "fresh" if why is None else "stale", **({"reason": why} if why else {})}
@@ -29,47 +22,22 @@ def _sources_status():
     return {"status": "fresh"}
 
 
-def _attachments_status():
-    stored, stamp = BUILD / "attachments.pkl", BUILD / "attachments.key"
-    if stored.exists() and stamp.exists():
-        return {"status": "cached"}
-    return {"status": "missing", "reason": "not cached yet"}
-
-
-def _subtask_summary(folder):
-    if not folder.exists():
-        return 0
-    return sum(1 for p in folder.glob("*.json") if p.is_file())
-
-
 def collect():
-    """Gather cache and stage freshness for the active body without mutating any files."""
+    """What is kept (kept.overview) and whether each stage stands, for the active body, without changing any file."""
     info = {
         "body": BODY,
         "buildDir": BUILD.relative_to(ROOT).as_posix(),
         "distDir": DIST.relative_to(ROOT).as_posix(),
-        "items": {},
+        "items": {"sources": _sources_status()},
     }
     items = info["items"]
-    items["sources"] = _sources_status()
-    items["geometry"] = _kept_status(BUILD / "geometry.key", [BUILD / "meshes.npz", BUILD / "body.npz"])
-    items["model"] = _kept_status(BUILD / "model.key", [BUILD / "model.pkl"])
-    items["lite"] = _kept_status(BUILD / "lite.key", [BUILD / "lite.pkl"])
-    items["patched"] = _kept_status(BUILD / "patched.key", [BUILD / "patched.pkl"])
-    items["attachments"] = _attachments_status()
-    if CARRIED:
-        carry = _kept_status(BUILD / "motion.key", [pose.examples()])
-        carry["cachedGroups"] = _subtask_summary(BUILD / "carry-groups")
-        items["carry"] = carry
+    for store, (count, stale, why) in kept.overview().items():
+        items[store] = {"status": "stale" if stale else "fresh", "kept": count, **({"reason": why} if why else {})}
     items["build"] = _stage_status(stages.build)
     items["render"] = _stage_status(lambda: stages.render(False))
     items["render (blender)"] = _stage_status(lambda: stages.render(True))
-    rt = _stage_status(stages.runtime)
-    rt["cachedSubtasks"] = _subtask_summary(BUILD / "stages" / "runtime")
-    items["runtime"] = rt
-    ver = _stage_status(lambda: stages.verify(False))
-    ver["cachedChecks"] = _subtask_summary(BUILD / "stages" / "checks")
-    items["verify"] = ver
+    items["runtime"] = _stage_status(stages.runtime)
+    items["verify"] = _stage_status(lambda: stages.verify(False))
     items["verify (blender)"] = _stage_status(lambda: stages.verify(True))
 
     def fresh(name):  # render and verify are kept with or without --blender
@@ -77,7 +45,7 @@ def collect():
 
     if items["sources"]["status"] != "fresh":
         info["next"] = "uv run python -m pipeline fetch"
-    elif all(fresh(name) for name in ("geometry", "carry", "build", "render", "runtime", "verify") if name in items):
+    elif all(fresh(name) for name in ("geometry", "examples", "build", "render", "runtime", "verify") if name in items):
         info["next"] = "up to date"
     else:  # `all` without --only, --no-runtime or --no-record: the one command that keeps every stage it runs
         info["next"] = "uv run python -m pipeline all" + ("" if not CARRIED else f" --body {BODY}")
@@ -87,22 +55,15 @@ def collect():
 
 
 def run(as_json=False, log=print):
-    """Print the cache and stage status for the active body."""
+    """Print what is kept and the stages' status for the active body."""
     info = collect()
     if as_json:
         log(json.dumps(info, indent=2))
         return info
     log(f"body: {info['body']}  (build: {info['buildDir']}, dist: {info['distDir']}, {info['distFiles']} dist files)")
     for name, entry in info["items"].items():
-        extra = []
-        if "reason" in entry:
-            extra.append(entry["reason"])
-        if entry.get("cachedGroups"):
-            extra.append(f"{entry['cachedGroups']} groups cached")
-        if entry.get("cachedSubtasks"):
-            extra.append(f"{entry['cachedSubtasks']} subtasks cached")
-        if entry.get("cachedChecks"):
-            extra.append(f"{entry['cachedChecks']} checks cached")
+        extra = [f"{entry['kept']} kept"] if entry.get("kept", 1) > 1 else []
+        extra += [entry["reason"]] if "reason" in entry else []
         suffix = f"  ({'; '.join(extra)})" if extra else ""
         log(f"  {entry['status']:7s}  {name:18s}{suffix}")
     log(f"next: {info['next']}")

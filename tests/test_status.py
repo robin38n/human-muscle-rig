@@ -1,19 +1,21 @@
 """`pipeline status`: what it reports as fresh or stale, and the command it names next."""
 
-from pipeline import sources, status
+from pipeline import kept, sources, status
 
 
-def test_status_collect_reports_body_and_items():
+def test_status_collect_reports_body_and_items(monkeypatch):
+    monkeypatch.setattr(kept, "overview", lambda: {"geometry": (1, 0, None), "renders": (3, 1, "code changed")})
     info = status.collect()
     assert info["body"] in ("male", "female")
-    assert {"sources", "geometry", "model", "lite", "patched", "build", "verify"} <= set(info["items"])
+    assert {"sources", "geometry", "renders", "build", "verify"} <= set(info["items"])
+    assert info["items"]["geometry"] == {"status": "fresh", "kept": 1}
+    assert info["items"]["renders"] == {"status": "stale", "kept": 3, "reason": "code changed"}
     assert isinstance(info["next"], str) and info["next"]
 
 
 def test_status_reports_up_to_date_when_blender_verify_is_fresh(monkeypatch):
     monkeypatch.setattr(status, "_sources_status", lambda: {"status": "fresh"})
-    monkeypatch.setattr(status, "_kept_status", lambda *_: {"status": "fresh"})
-    monkeypatch.setattr(status, "_attachments_status", lambda: {"status": "cached"})
+    monkeypatch.setattr(kept, "overview", lambda: {"geometry": (1, 0, None)})
     monkeypatch.setattr(status, "CARRIED", False)
     states = iter(
         [
@@ -31,8 +33,7 @@ def test_status_reports_up_to_date_when_blender_verify_is_fresh(monkeypatch):
 
 def test_status_sends_every_stale_stage_to_all(monkeypatch):
     monkeypatch.setattr(status, "_sources_status", lambda: {"status": "fresh"})
-    monkeypatch.setattr(status, "_kept_status", lambda *_: {"status": "fresh"})
-    monkeypatch.setattr(status, "_attachments_status", lambda: {"status": "cached"})
+    monkeypatch.setattr(kept, "overview", lambda: {"geometry": (1, 0, None)})
     monkeypatch.setattr(status, "CARRIED", False)
     fresh, stale = {"status": "fresh"}, {"status": "stale", "reason": "kept another way"}
     # build, render, render (blender), runtime, verify, verify (blender): only `all` keeps verify, either way

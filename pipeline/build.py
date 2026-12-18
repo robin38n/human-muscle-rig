@@ -15,12 +15,12 @@ import numpy as np
 
 from . import (
     anchors,
-    cache,
     compact,
     examples,
     export_glb,
     export_usd,
     fixtures,
+    kept,
     lite,
     metadata,
     model,
@@ -139,49 +139,19 @@ def compress(source, target):
     subprocess.run([str(tool), "meshopt", str(source), str(target), *MESHOPT_OPTIONS], check=True, capture_output=True)
 
 
-def _clip_digest(clip):
-    return cache.key(clip["name"], clip["times"], clip["rotations"], clip["root_translation"])
+def _meshopt_tool():
+    """What the compression outside Python runs on: the project's packages and the version of the tool."""
+    return [
+        p
+        for p in (ROOT / "package.json", ROOT / "node_modules" / "@gltf-transform" / "cli" / "package.json")
+        if p.exists()
+    ]
 
 
-def _meshopt_tool_key():
-    with trace.aside():
-        pkg = ROOT / "package.json"
-        cli_pkg = ROOT / "node_modules" / "@gltf-transform" / "cli" / "package.json"
-        parts = [MESHOPT_OPTIONS]
-        if pkg.exists():
-            parts.append(pkg)
-        if cli_pkg.exists():
-            parts.append(cli_pkg)
-        return cache.key(*parts)
-
-
-def _cached_file(filename, key, writer, *, code_modules=(), extra_reads=(), folder=None, out=DIST):
-    """`out`/`filename` as `writer(path)` makes it, kept in build/artifacts/ by the key of all it is made from and
-    written to `out` only where it differs there. Where it is kept, the stage counts the code of `code_modules` as run
-    and `extra_reads` as read. Returns the kept file."""
-    store = folder or (BUILD / "artifacts")
-    cached = store / filename
-    stamp = store / f"{filename}.key"
-    with trace.aside():
-        hit = cache.valid(stamp, key, cached)
-    if hit:
-        with trace.aside():
-            mods = cache.sources(*code_modules)
-        trace.used_code(*mods)
-        trace.read(*extra_reads)
-    else:
-        with trace.aside():
-            store.mkdir(parents=True, exist_ok=True)
-        tmp = cached.with_name(f".tmp.{os.getpid()}.{cached.name}")
-        try:
-            writer(tmp)
-            with trace.aside():
-                os.replace(tmp, cached)
-                stamp.write_text(key)
-        except Exception:
-            with trace.aside():
-                tmp.unlink(missing_ok=True)
-            raise
+def _cached_file(filename, writer, *given, out=DIST):
+    """`out`/`filename` as `writer(path)` makes it from the values `given`, kept in build/artifacts/ (kept.file) and
+    written to `out` only where it differs there. Returns the kept file."""
+    cached = kept.file(f"artifacts/{filename}", BUILD / "artifacts" / filename, writer, *given)
     with trace.aside():
         made = cached.read_bytes()
     _write_if_changed(out / filename, made)
@@ -278,10 +248,10 @@ def _store_patched():
 
 
 def patched(log=print, body=BODY):
-    """Both models with their patches cut in, and the patches found, kept while their inputs stand (cache.kept)."""
+    """Both models with their patches cut in, and the patches found, kept while their inputs stand (kept.apart)."""
     folder = build_of(body)
     stored = folder / "patched.pkl"
-    cache.kept(folder / "patched.key", "build._store_patched", [stored], log, body)
+    kept.apart("patched", "build._store_patched", [stored], log, body)
     return pickle.loads(stored.read_bytes())
 
 
@@ -358,13 +328,12 @@ def run(log=print):
     lighter = metadata.lite_files(NAME)
     DIST.mkdir(parents=True, exist_ok=True)
 
-    glb_code = cache.code_key("export_glb", include_lock=True)
-    usd_code = cache.code_key("export_usd", include_lock=True)
-    meshopt_key = _meshopt_tool_key()
-    full_digest, lite_digest = cache.model_key(release.full), cache.model_key(light)
-    clip_digests = [_clip_digest(clip) for clip in clips]
+    full_digest, lite_digest = kept.key(release.full), kept.key(light)
+    clip_digests = [
+        kept.key(clip["name"], clip["times"], clip["rotations"], clip["root_translation"]) for clip in clips
+    ]
     carrier = _clip_carrier(m)
-    carrier_digest = cache.model_key(carrier)
+    carrier_digest = kept.key(carrier)
     prop_color = props.color()
     setup_meshes = {name: props.static_meshes(setup) for name, setup in motion.setups.items()}
     starts, _ = export_usd.timeline(clips, rest_frame=True)
@@ -374,39 +343,44 @@ def run(log=print):
         with timing.step("build: USDZ"):
             full_usdz_file = _cached_file(
                 meta["files"]["usdz"],
-                cache.key("usdz", full_digest, clip_digests, meta, True, False, True, usd_code),
                 lambda dst: export_usd.write(str(dst), release.full, clips, meta),
-                code_modules=("export_usd",),
+                full_digest,
+                clip_digests,
+                meta,
             )
             lite_usdz_file = _cached_file(
                 lighter["usdz"],
-                cache.key("usdz", lite_digest, clip_digests, meta, True, True, True, usd_code),
                 lambda dst: export_usd.write(str(dst), light, clips, meta, double_sided=True),
-                code_modules=("export_usd",),
+                lite_digest,
+                clip_digests,
+                meta,
             )
             bare_usdz_file = _cached_file(
                 lighter["usdzNoClips"],
-                cache.key("usdz", lite_digest, (), meta, True, True, False, usd_code),
                 lambda dst: export_usd.write(str(dst), light, [], meta, double_sided=True, animated=False),
-                code_modules=("export_usd",),
+                lite_digest,
+                meta,
             )
         with timing.step("build: clip USDZ"):
             for clip, c_digest in zip(clips, clip_digests):
                 fname = metadata.clip_files(meta["name"], clip["name"])["usdz"]
                 _cached_file(
                     fname,
-                    cache.key("clip_usdz", carrier_digest, c_digest, meta, usd_code),
                     lambda dst, c=clip: export_usd.write(str(dst), carrier, [c], meta, rest_frame=False),
-                    code_modules=("export_usd",),
+                    carrier_digest,
+                    c_digest,
+                    meta,
                 )
         with timing.step("build: setup USDZ"):
             for name, meshes in setup_meshes.items():
                 fname = props.files(name)["usdz"]
                 _cached_file(
                     fname,
-                    cache.key("setup_usdz", name, meshes, prop_color, meta, usd_code),
                     lambda dst, n=name, ms=meshes: export_usd.write_static(str(dst), n, ms, prop_color, meta),
-                    code_modules=("export_usd",),
+                    name,
+                    meshes,
+                    prop_color,
+                    meta,
                 )
         return full_usdz_file.stat().st_size, lite_usdz_file.stat().st_size, bare_usdz_file.stat().st_size
 
@@ -415,15 +389,17 @@ def run(log=print):
         with timing.step("build: GLB"):
             full_glb_file = _cached_file(
                 meta["files"]["glb"],
-                cache.key("glb", full_digest, clip_digests, meta, False, glb_code),
                 lambda dst: export_glb.write(dst, release.full, clips, meta),
-                code_modules=("export_glb",),
+                full_digest,
+                clip_digests,
+                meta,
             )
             lite_glb_file = _cached_file(
                 lighter["glb"],
-                cache.key("glb", lite_digest, clip_digests, meta, True, glb_code),
                 lambda dst: export_glb.write(dst, light, clips, meta, double_sided=True),
-                code_modules=("export_glb",),
+                lite_digest,
+                clip_digests,
+                meta,
             )
             glb_bytes, lite_glb = full_glb_file.stat().st_size, lite_glb_file.stat().st_size
         with timing.step("build: meshopt"):
@@ -434,14 +410,7 @@ def run(log=print):
 
             def _do_meshopt(job):
                 fname, src = job
-                with trace.aside():
-                    src_sha = sources.sha256(src)
-                m_file = _cached_file(
-                    fname,
-                    cache.key("meshopt", src_sha, meshopt_key),
-                    lambda dst, s=src: compress(s, dst),
-                    extra_reads=(ROOT / "package.json",),
-                )
+                m_file = _cached_file(fname, lambda dst, s=src: compress(s, dst), src, *_meshopt_tool())
                 return m_file.stat().st_size
 
             full_small, lite_small = parallel.tmap(_do_meshopt, meshopt_jobs, max_workers=2)
@@ -453,9 +422,11 @@ def run(log=print):
                 fname = props.files(name)["glb"]
                 _cached_file(
                     fname,
-                    cache.key("setup_glb", name, meshes, prop_color, meta, glb_code),
                     lambda dst, n=name, ms=meshes: export_glb.write_static(dst, n, ms, prop_color, meta),
-                    code_modules=("export_glb",),
+                    name,
+                    meshes,
+                    prop_color,
+                    meta,
                 )
         usdz_bytes, lite_usdz, bare_usdz = usd_future.result()
 

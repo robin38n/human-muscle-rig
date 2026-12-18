@@ -106,7 +106,7 @@ def renders(release, motion, poses, out, log):
     out/renders/. A render whose scene is unchanged is kept; those of earlier runs that no longer apply are removed."""
     import yaml
 
-    from . import blender_ops, cache, fixtures, render, trace
+    from . import fixtures, render
 
     spec = yaml.safe_load(open(RIG / "shots.yaml", encoding="utf-8"))
     look = {"highlightColor": spec["highlight_color"], "roleColors": spec["role_colors"],
@@ -120,7 +120,7 @@ def renders(release, motion, poses, out, log):
                           "view": VIEW})  # fmt: skip
     folder = out / "renders"
     folder.mkdir(parents=True, exist_ok=True)
-    code, drawn, kept = cache.code_key("blender_ops", include_lock=True), [], 0
+    drawn, made = [], []
     for variant, shown in (("full", release.rigged), ("lite", release.lite)):
         for shot in shots:
             framed = fixtures._shot(
@@ -129,24 +129,11 @@ def renders(release, motion, poses, out, log):
             layers = render.shot_layers(release, motion, framed, look, variant)
             view = (*VIEW, framed["frame"]["center"], framed["frame"]["height"], (width, height))
             path = folder / f"{shot['name']}{'' if variant == 'full' else '_lite'}.png"
-            key, stamp = cache.key(layers, view, code), path.with_suffix(".key")
-            with trace.aside():
-                hit = cache.valid(stamp, key, path)
-            if not hit:
-                blender_ops.render(layers, path, *view)
-                with trace.aside():
-                    stamp.write_text(key)
-            else:
-                with trace.aside():
-                    mods = cache.sources("blender_ops")
-                trace.used_code(*mods)
-                kept += 1
-            drawn.append(path)
+            drawn.append(render.drawn(f"motion/{out.name}/{path.stem}", path, layers, view, made=made))
     for old in folder.glob("*.png"):
         if old not in drawn:
             old.unlink()
-            old.with_suffix(".key").unlink(missing_ok=True)
-    log(f"{len(drawn)} renders in {folder}: {len(drawn) - kept} drawn, {kept} unchanged")
+    log(f"{len(drawn)} renders in {folder}: {len(made)} drawn, {len(drawn) - len(made)} unchanged")
 
 
 @dataclass

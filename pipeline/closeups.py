@@ -19,7 +19,7 @@ import time
 import numpy as np
 from PIL import Image, ImageDraw
 
-from . import anchors, build, cache, metadata, parallel, pose, stretch
+from . import anchors, build, kept, metadata, parallel, pose, stretch
 from .paths import BUILD, DIST, ROOT
 
 OUT = BUILD / "closeups"
@@ -143,21 +143,23 @@ def render(listed, log=print):
     (fixtures / "shots.json").write_text(json.dumps({**looks, "shots": shots["full"], "lite": shots["lite"]}))
     binary, seconds = rkcheck(), {}
     for variant, usdz in files.items():
-        folder, stamp = OUT / "renders" / variant, OUT / "renders" / f"{variant}.key"
-        key = cache.key(usdz, meta_path, binary, shots[variant], spec["size"], spec["roleColors"])
-        if cache.valid(stamp, key, folder):
-            seconds[variant] = 0.0
-            continue
-        start = time.time()
-        args = [binary, usdz, meta_path, fixtures, folder] + (["--lite"] if variant == "lite" else [])
-        result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
-        missing = [s["name"] for s in shots[variant] if not (folder / f"{s['name']}.png").exists()]
-        if result.returncode > 1 or missing:  # 1: its own checks fail without shots of equipment, which these lack
-            raise RuntimeError(f"rkcheck on the {variant} model: {result.stdout[-2000:]}{result.stderr[-2000:]}")
-        list(parallel.imap(_jpeg, [folder / f"{s['name']}.png" for s in shots[variant]]))
-        stamp.write_text(key)
-        seconds[variant] = time.time() - start
-        log(f"{len(shots[variant])} renders of the {variant} model in {seconds[variant]:.0f} s")
+        folder, start, ran = OUT / "renders" / variant, time.time(), []
+
+        def draw(variant=variant, usdz=usdz, folder=folder, ran=ran):
+            ran.append(variant)
+            args = [binary, usdz, meta_path, fixtures, folder] + (["--lite"] if variant == "lite" else [])
+            result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True)
+            missing = [s["name"] for s in shots[variant] if not (folder / f"{s['name']}.png").exists()]
+            if result.returncode > 1 or missing:  # 1: its own checks fail without shots of equipment, which these lack
+                raise RuntimeError(f"rkcheck on the {variant} model: {result.stdout[-2000:]}{result.stderr[-2000:]}")
+            list(parallel.imap(_jpeg, [folder / f"{s['name']}.png" for s in shots[variant]]))
+
+        given = (usdz, meta_path, binary, shots[variant], spec["size"], spec["roleColors"])
+        made = [folder / f"{s['name']}.jpg" for s in shots[variant]]
+        kept.result(f"closeups/{variant}", draw, *given, made=made)
+        seconds[variant] = time.time() - start if ran else 0.0
+        if ran:
+            log(f"{len(shots[variant])} renders of the {variant} model in {seconds[variant]:.0f} s")
     return seconds
 
 

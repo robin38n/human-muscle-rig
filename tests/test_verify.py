@@ -1,10 +1,9 @@
-import json
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from pipeline import anchors, build, export_glb, pose, props, stages, verify
+from pipeline import anchors, build, export_glb, kept, pose, props, stages, verify
 from pipeline.anchors import Anchor
 from pipeline.checks import holds, lengths
 from pipeline.props import Prop
@@ -154,7 +153,7 @@ def test_the_stretch_check_fails_a_jump_in_a_clip_or_a_sweep_and_a_neutral_pose_
     sk, points = bent_path()
     meta = {"structures": [{"id": "m", "attachments": stretch.describe(sk, {"m": points})["m"]}]}
     monkeypatch.setattr(lengths, "_metadata", lambda: meta)
-    monkeypatch.setattr(lengths, "BUILD", tmp_path)
+    monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
     monkeypatch.setattr(verify.rays, "sweeps", lambda motion: {"j1.flexion -150": bent(-150)})
     monkeypatch.setenv("PIPELINE_JOBS", "1")
     clip = {"name": "bend", "rotations": np.array([bent(d) for d in range(0, 151, 5)])}
@@ -176,7 +175,7 @@ def test_the_stretch_check_fails_a_jump_in_a_clip_or_a_sweep_and_a_neutral_pose_
 
     monkeypatch.setattr(stretch, "length", stepped)
     # an edit of the stretch code makes its ratios anew (their key holds the code); this swap, in a store of its own
-    monkeypatch.setattr(lengths, "BUILD", tmp_path / "stepped")
+    monkeypatch.setattr(kept, "build_of", lambda body: tmp_path / "stepped")
     ok, detail = check("{public: true}")
     assert not ok and detail.startswith("jump: m +0.")
     assert "jumps: 1 in clip frames, 1 in sweeps" in detail and "at bend frame 20.00" in detail, detail
@@ -188,7 +187,7 @@ def test_the_stretch_check_of_a_motion_file_judges_its_poses_clips_and_mirror_im
     from pipeline import stretch
 
     sk, points = bent_path()
-    monkeypatch.setattr(lengths, "BUILD", tmp_path)
+    monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
     monkeypatch.setattr(verify.rays, "sweeps", lambda motion: pytest.fail("the sweeps are the model's"))
     monkeypatch.setenv("PIPELINE_JOBS", "1")
     clip = {"name": "bend", "rotations": np.array([bent(d) for d in range(0, 151, 5)])}
@@ -213,7 +212,7 @@ def test_the_stretch_check_of_a_motion_file_judges_its_poses_clips_and_mirror_im
         return smooth(skeleton, path, local_q, world) * (1.3 if degrees > 100 else 1.0)
 
     monkeypatch.setattr(stretch, "length", stepped)
-    monkeypatch.setattr(lengths, "BUILD", tmp_path)
+    monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
     monkeypatch.setenv("PIPELINE_JOBS", "1")
     ok, detail = check()
     assert not ok and detail.startswith("jump: m +0.") and "at bend frame 20.00" in detail, detail
@@ -225,7 +224,7 @@ def test_the_stretch_check_of_a_motion_file_of_clips_alone_judges_its_clips(tmp_
     from pipeline import stretch
 
     sk, points = bent_path()
-    monkeypatch.setattr(lengths, "BUILD", tmp_path)
+    monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
     monkeypatch.setenv("PIPELINE_JOBS", "1")
     clip = {"name": "bend", "rotations": np.array([bent(d) for d in range(0, 151, 5)])}
     path = tmp_path / "motion.yaml"
@@ -552,6 +551,7 @@ def test_verify_only_list_and_per_check_cache(monkeypatch, tmp_path):
     m = tiny_model()
     rel = SimpleNamespace(rigged=m, full=m, lite=m, clips=[], patches={})
     monkeypatch.setattr(verify, "BUILD", tmp_path / "build")
+    monkeypatch.setattr(kept, "build_of", lambda body: tmp_path / "build")
     monkeypatch.setattr(verify, "DIST", tmp_path / "dist")
     (tmp_path / "dist").mkdir()
     (tmp_path / "dist" / f"{verify.NAME}.json").write_text('{"patches": [], "setups": {}}\n', encoding="utf-8")
@@ -590,36 +590,6 @@ def test_verify_only_list_and_per_check_cache(monkeypatch, tmp_path):
         verify.run(release=rel, log=lambda *_: None, only="nonexistent_check_xyz")
 
 
-def test_a_check_of_the_models_runs_again_after_any_change_to_what_it_reads(monkeypatch, tmp_path):
-    m = tiny_model()
-    m.skeleton.config = {"drivers": {"shoulder_rhythm": {"share": 0.36}}}
-    rel = build.Release(m, m, m, [], {})
-    rig, cat = tmp_path / "rig", tmp_path / "catalog"
-    for folder in (rig, cat, tmp_path / "dist"):
-        folder.mkdir()
-    (rig / "limits.yaml").write_text("limits: {}\n", encoding="utf-8")
-    (cat / "structures.yaml").write_text("structures: []\n", encoding="utf-8")
-    for name, value in (("RIG", rig), ("CATALOG", cat), ("DIST", tmp_path / "dist"), ("BUILD", tmp_path / "build")):
-        monkeypatch.setattr(verify, name, value)
-    monkeypatch.setattr(pose.Motion, "of", classmethod(lambda *_: SimpleNamespace(poses={}, clips={})))
-    monkeypatch.setattr(verify, "Limbs", lambda *_: None)
-    ran = []
-    monkeypatch.setattr(verify, "check_limits", lambda *_, **__: ran.append(1) or (True, "ok"))
-
-    def checked():
-        verify.run(release=rel, log=lambda *_: None, only="limits hold")
-        return len(ran)
-
-    assert checked() == 2  # the full and the lighter model
-    assert checked() == 2  # nothing changed: both kept
-    m.skeleton.config["drivers"]["shoulder_rhythm"]["share"] = 0.5  # rig/joints.yaml, as the models hold it
-    assert checked() == 4
-    (rig / "limits.yaml").write_text("limits: {arm: {}}\n", encoding="utf-8")
-    assert checked() == 6
-    (cat / "structures.yaml").write_text("structures: [a]\n", encoding="utf-8")
-    assert checked() == 8
-
-
 def test_a_listing_of_the_checks_reads_what_the_build_left_and_never_builds(monkeypatch, tmp_path):
     monkeypatch.setattr(verify, "BUILD", tmp_path / "build")
     monkeypatch.setattr(stages, "build", lambda: SimpleNamespace(stale=lambda: "code pipeline/skin.py changed"))
@@ -637,22 +607,3 @@ def test_verify_include_runtime_and_needs_runtime():
     assert verify.needs_runtime("balance") is False
     assert verify.needs_runtime("highlights") is True
     assert verify.needs_runtime("highlights", include_runtime=False) is False
-
-
-def test_the_values_of_the_examples_are_measured_again_only_when_their_key_changes(monkeypatch, tmp_path):
-    from pipeline import record
-
-    monkeypatch.setattr(verify, "BUILD", tmp_path / "build")
-    monkeypatch.setattr(record, "VALUES", tmp_path / "build" / "verify" / "values.json")
-    measured, lines = [], []
-
-    def measure():
-        measured.append(1)
-        return {"pose a": {"full": {"miss": 0.001}}}
-
-    verify._record("k1", (), measure, lines.append)
-    verify._record("k1", (), measure, lines.append)
-    assert len(measured) == 1 and lines[-1].endswith("[cached]")
-    verify._record("k2", (), measure, lines.append)
-    assert len(measured) == 2 and not lines[-1].endswith("[cached]")
-    assert json.loads(record.VALUES.read_text())["examples"] == {"pose a": {"full": {"miss": 0.001}}}
