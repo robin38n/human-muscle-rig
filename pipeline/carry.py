@@ -8,7 +8,6 @@ pose the angles nearest to the written ones at which the body touches what holds
 What comes out is a motion file like any other, marked with its body; nothing reads it another way.
 """
 
-import copy
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -675,8 +674,7 @@ def _fitted(work):
 def _judged(work):
     """What a pose or a clip fails with these entries for poses and clips in place of those as written."""
     (kind, name), poses, clips = work
-    motion = copy.copy(_shared["her"].motion)
-    motion.poses, motion.clips, motion._solved = {**motion.poses, **poses}, {**motion.clips, **clips}, {}
+    motion = _shared["her"].motion.replaced(poses, clips)
     return failing(_shared["her"], motion, *(([name], []) if kind == "pose" else ([], [name])))
 
 

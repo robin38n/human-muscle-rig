@@ -10,7 +10,7 @@ the floor rule and the holds on a plane rest with are a rule on the GLB's vertic
 
 import numpy as np
 
-from . import anchors, examples, fixtures, limits, pose, props
+from . import anchors, examples, fixtures, limits, pose
 
 # examples that show a rule as they are
 EXAMPLES = (
@@ -329,12 +329,7 @@ def _frames(skeleton, q):
 
 def _motion(skeleton, data):
     """A pose.Motion of the motion file `data` (public form) alone, read as `pose.load` reads a file; nothing hangs."""
-    short = pose.short_form(data)
-    motion = pose.Motion(skeleton, path=[], anchors=anchors.load(skeleton))
-    motion.poses = {name: pose.based(short["poses"], name) for name in short["poses"]}
-    motion.clips = short["clips"]
-    motion.setups = props.load(short["setups"])
-    return motion
+    return pose.Motion(skeleton, [pose.short_form(data)], anchors=anchors.load(skeleton))
 
 
 def _rings(skeleton, motion, setup, hold, q, root):

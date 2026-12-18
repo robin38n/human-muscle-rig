@@ -140,6 +140,18 @@ def test_a_later_path_replaces_a_name(tmp_path):
     assert np.allclose(m.local("deeper")[0][1], pose.quat((1, 0, 0), 20))  # its base is the bent of the later file
 
 
+def test_entries_replaced_are_solved_anew_and_the_motion_they_came_from_keeps_its_own(tmp_path):
+    path = tmp_path / "motion.yaml"
+    path.write_text("poses: {rest: {}, bent: {j1: {flexion: 40}}}\nclips: {nod: {keys: [[0, rest], [1, bent]]}}\n")
+    motion = pose.Motion(chain_skeleton(), path)
+    before = motion.sample("nod")[1][-1, 1]
+    deeper = motion.replaced({"bent": {"j1": {"flexion": 60}}})
+    assert np.allclose(deeper.sample("nod")[1][-1, 1], pose.quat((1, 0, 0), 60))
+    assert np.allclose(motion.sample("nod")[1][-1, 1], before) and np.allclose(before, pose.quat((1, 0, 0), 40))
+    assert deeper.written["bent"] == {"j1": {"flexion": 60}} and motion.written["bent"] == {"j1": {"flexion": 40}}
+    assert list(motion.only(["rest"]).poses) == ["rest"] and list(motion.only(clips=["nod"]).poses) == ["rest", "bent"]
+
+
 @pytest.mark.parametrize(
     "keys, message",
     [("[[0.5, rest], [1.0, rest]]", "begin at 0 s"), ("[[0, rest], [0, rest]]", "follow each other"),

@@ -313,7 +313,7 @@ class Motion:
             if (on := part.get("body", BODIES[0])) != skeleton.body:
                 raise ValueError(f"a motion file of the {on} body on the {skeleton.body} one: carry it first (ADR 43)")
             for section in SECTIONS:
-                data[section].update(part[section])
+                data[section].update(part.get(section, {}))
         self.written = data["poses"]  # as the files write them, before `base` is filled in
         self.poses = {name: based(data["poses"], name) for name in data["poses"]}
         self.clips = data["clips"]
@@ -347,11 +347,22 @@ class Motion:
         return cls(m.skeleton, body=Body(m), anchors=anchors.load(m.skeleton))
 
     def only(self, poses=(), clips=()):
-        """The same motion with only these poses and clips and the poses that the clips' keys name."""
-        out = copy.copy(self)
+        """The same motion with only these poses and clips and the poses that the clips' keys name. Their entries are
+        the same, so what either has solved holds for both."""
         keyed = {key[1] for name in clips for key in self.clips[name]["keys"]}
-        out.poses = {name: spec for name, spec in self.poses.items() if name in {*poses, *keyed}}
-        out.clips = {name: spec for name, spec in self.clips.items() if name in set(clips)}
+        kept = {name: spec for name, spec in self.poses.items() if name in {*poses, *keyed}}
+        return self._with(kept, {name: spec for name, spec in self.clips.items() if name in set(clips)}, self._solved)
+
+    def replaced(self, poses=None, clips=None):
+        """The same motion with these poses ({name: entry}, without `base`) and clips in place of those of the same
+        names or beside them, solved anew."""
+        out = self._with({**self.poses, **(poses or {})}, {**self.clips, **(clips or {})}, {})
+        out.written = {**self.written, **(poses or {})}
+        return out
+
+    def _with(self, poses, clips, solved):
+        out = copy.copy(self)
+        out.poses, out.clips, out._solved = poses, clips, solved
         return out
 
     def resolved(self, name):

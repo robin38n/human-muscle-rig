@@ -31,14 +31,13 @@ def motion_of(m, *paths):
 
 def as_written(motion):
     """The same motion with `plumb` taken off every pose and key."""
-    out = copy.copy(motion)
-    out.poses = {name: {k: v for k, v in spec.items() if k != "plumb"} for name, spec in motion.poses.items()}
-    out.clips = copy.deepcopy(motion.clips)
-    for spec in out.clips.values():
+    clips = copy.deepcopy(motion.clips)
+    for spec in clips.values():
         for key in spec["keys"]:
             if len(key) > 2:
                 key[2].pop("plumb", None)
-    return out
+    poses = {name: {k: v for k, v in spec.items() if k != "plumb"} for name, spec in motion.poses.items()}
+    return motion.replaced(poses, clips)
 
 
 def about_x(q):
@@ -126,9 +125,9 @@ def test_a_clip_places_the_keys_that_stop_by_gravity_and_eases_the_turn_between_
         u = s * s * (3 - 2 * s)
         assert turns[f] == pytest.approx((1 - u) * turns[0] + u * turns[36], abs=1e-9), f
     # a key that stops without it keeps its own turn, and the turn eases out towards it
-    off = copy.copy(motion)
-    off.clips = copy.deepcopy(motion.clips)
-    off.clips[CLIP]["keys"][2][2]["plumb"] = False
+    clip = copy.deepcopy(motion.clips[CLIP])
+    clip["keys"][2][2]["plumb"] = False
+    off = motion.replaced(clips={CLIP: clip})
     eased, _ = anchors.place_clip(m, off, CLIP, q, lift)
     assert np.allclose(eased[72], q0[72]) and about_x(pose.qmul(eased[54, 0], pose.qconj(q0[54, 0]))) == pytest.approx(
         turns[36] / 2, abs=1e-9
