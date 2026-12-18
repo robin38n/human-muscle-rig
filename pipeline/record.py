@@ -260,9 +260,16 @@ def worse(values, recorded, noise=NOISE):
 
 
 def record():
-    """`pipeline record`: the values of the last run become the record."""
+    """`pipeline record`: the values of the last run become the record, when that run checked the repository as it is
+    (`all --no-record` and `verify --only` leave the values of an earlier one)."""
+    from . import stages  # it imports what imports this module
+
     if not VALUES.exists():
         raise SystemExit(f"no {VALUES.relative_to(ROOT)}: run `uv run python -m pipeline all` first")
+    if all(whys := [stages.verify(blender).stale() for blender in (False, True)]):
+        why = next((w for w in whys if w != "kept another way"), whys[0])
+        here = VALUES.relative_to(ROOT)
+        raise SystemExit(f"{here} is not of the repository as it is ({why}): run `uv run python -m pipeline all` first")
     values = json.loads(VALUES.read_text())["examples"]
     before = json.loads(RECORD.read_text())["examples"] if RECORD.exists() else {}
     changed = sum(

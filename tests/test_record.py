@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import yaml
 
-from pipeline import bake, pose, record, verify
+from pipeline import bake, pose, record, stages, verify
 from pipeline.checks import body, surface
 from pipeline.paths import BODIES, BUILD, ROOT
 from tests.test_verify import armed_trunk
@@ -123,3 +123,18 @@ def test_the_record_does_not_measure_again_what_the_checks_measured_on_a_frame(m
     assert dict(calls) == made  # every frame the record needs the checks had measured
     record._frames(alone, release, motion, counts, None)
     assert shared == alone and all(calls[measure] > made[measure] for measure in made)  # else: the same values
+
+
+def test_the_record_takes_only_the_values_of_a_run_that_checked_the_repository_as_it_is(monkeypatch, tmp_path):
+    values, kept = tmp_path / "values.json", tmp_path / "record.json"
+    values.write_text(json.dumps({"examples": {"pose a": {"full": {"miss": 0.001}}}}))
+    for name, value in (("VALUES", values), ("RECORD", kept), ("ROOT", tmp_path)):
+        monkeypatch.setattr(record, name, value)
+    stale = {False: "kept another way", True: "file rig/motion/a.yaml changed"}  # an example edited since
+    monkeypatch.setattr(stages, "verify", lambda blender: SimpleNamespace(stale=lambda: stale[blender]))
+    with pytest.raises(SystemExit, match=r"\(file rig/motion/a\.yaml changed\)"):
+        record.record()
+    assert not kept.exists()
+    stale[True] = None  # the last run, with Blender, checked the repository as it is
+    record.record()
+    assert json.loads(kept.read_text())["examples"] == {"pose a": {"full": {"miss": 0.001}}}
