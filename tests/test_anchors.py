@@ -5,7 +5,7 @@ import jsonschema
 import numpy as np
 import pytest
 
-from pipeline import anchors, bake, balance, limits, pose, props, rig, verify
+from pipeline import anchors, balance, check_run, limits, pose, props, rig, verify
 from pipeline.anchors import PIN, Anchor
 from pipeline.checks import holds
 from pipeline.paths import BUILD, DIST, ROOT
@@ -352,7 +352,7 @@ def test_a_place_held_on_another_of_the_body_moves_nothing_and_the_check_measure
     world = pose.world_matrices(sk, q, root)
     grip, side = motion.anchors["grip_r"], motion.anchors["side_r"]
     off = np.linalg.norm(side.surface(sk, m.layers, world) - grip.at(sk, m.layers, world), axis=1).min()
-    ok, detail = verify.check_anchors(m, motion.anchors, {}, *bake.checked(motion, {"touching": (q, root)}, []))
+    ok, detail = verify.check_anchors(m, motion.anchors, {}, *check_run.held(motion, {"touching": (q, root)}, []))
     assert not ok and f"grip_r off side_r by {off * 1000:.1f} mm (limit 5)" in detail
     assert "grip_r faces away from side_r" in detail  # both face the body's right
 
@@ -1425,7 +1425,7 @@ def stance_of(m, path, not_bearing=None):
     own = pose.load(path)
     motion = motion.only(own["poses"], own["clips"])
     placed = {name: anchors.place_pose(m, motion, name) for name in own["poses"]}
-    poses, clips = bake.checked(motion, placed, build.sample_clips(m, motion))
+    poses, clips = check_run.held(motion, placed, build.sample_clips(m, motion))
     return verify.stance(m, motion.anchors, motion.setups, poses, clips, not_bearing=not_bearing)
 
 

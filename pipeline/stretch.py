@@ -372,6 +372,12 @@ def listed(skeleton, structures):
     }
 
 
+def model_paths(m):
+    """{structure id: [Point]} of the model as the build writes them to the metadata (build.py), without dist/."""
+    described = describe(m.skeleton, cached_attachments(m))
+    return listed(m.skeleton, [{"id": sid, "attachments": path} for sid, path in described.items()])
+
+
 # ---- stretch of a pose
 
 

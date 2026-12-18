@@ -15,7 +15,22 @@ from pathlib import Path
 import numpy as np
 from scipy.optimize import least_squares
 
-from . import anchors, balance, build, examples, kept, limits, lite, model, parallel, pose, props, shape, trace, verify
+from . import (
+    anchors,
+    balance,
+    build,
+    check_run,
+    examples,
+    kept,
+    limits,
+    lite,
+    model,
+    parallel,
+    pose,
+    props,
+    shape,
+    trace,
+)
 from .checks import holds
 from .paths import BODIES, BODY, BUILD
 
@@ -35,8 +50,9 @@ INSIDE = 0.014  # metres the centre of mass keeps inside what carries it, where 
 ROUNDS = 4  # solves at most, each after what the last left wrong
 FINE = 0.15  # degrees: an angle that would change by less stays as written, so that a limb at rest in a clip rests
 TURNED = 5.0  # degrees: a placement that turns the figure further starts from where it ended (`Fit._root`)
-STEPS = 4  # parts of the way from key to key at which a clip is judged
+STEPS = 4  # parts of the way from key to key at which a clip is checked
 JUMP = 0.02  # metres a joint may move further in one frame than in those before and after, where it hardly moves
+QUICK = ("range of motion", "limbs out of the trunk", "anchors and props", "grip on a bar", "stance", "balance")
 AXES = ("flexion", "side_bend", "rotation")
 ARM = ("upper_arm", "forearm", "radius", "hand")
 LIMB = {
@@ -576,10 +592,9 @@ def _jump(sk, clip):
     return float(over[f, j]), int(f) + 2, sk.names[j]
 
 
-def failing(her, motion, poses, clips):
-    """What these poses and clips (`_thinned`) fail of the quick checks of `pipeline motion`: ["check: what"]."""
-    from . import bake  # it needs this module
-
+def quick_check(her, motion, poses, clips):
+    """What these poses and clips (`_thinned`) of `motion` fail of the quick checks (QUICK) of the check run over
+    placed motion: ["check: what"]."""
     m, light, placed, sampled, out = her.m, her.light, {}, [], []
     try:
         for name in poses:
@@ -592,21 +607,8 @@ def failing(her, motion, poses, clips):
             sampled.append(_thinned(clip, motion.clips[name]))
     except ValueError as problem:
         return [f"placement: {problem}"]
-    held = bake.checked(motion, placed, sampled)
-    some, keys = motion.only(poses, clips), balance.keyed(motion, motion.clips)
-    checks = {
-        "range of motion": lambda: bake.check_range(some),
-        "limbs out of the trunk": lambda: verify.check_limbs(m, sampled, some),
-        "anchors and props": lambda: verify.check_anchors(m, motion.anchors, motion.setups, *held, closed=light),
-        "grip on a bar": lambda: verify.check_grip(m, motion.anchors, motion.setups, *held),
-        "stance": lambda: verify.check_stance(m, motion.anchors, motion.setups, *held),
-        "balance": lambda: balance.check(m, motion.anchors, motion.setups, *held, light, keys),
-    }
-    for name, check in checks.items():
-        ok, detail = check()
-        if not ok:
-            out.append(f"{name}: {detail.split('; ')[0]}")
-    return out
+    results, _ = check_run.run(check_run.Placed(m, light, motion, placed, sampled), QUICK, _quiet)
+    return out + [f"{r['name']}: {r['detail'].split('; ')[0]}" for r in results if not r["ok"]]
 
 
 def _quiet(*_):
@@ -671,11 +673,11 @@ def _fitted(work):
     return Fit(_shared["her"], seen, names, _shared["size"], _shared["him"].sk.offsets[0]).solve()
 
 
-def _judged(work):
+def _checked(work):
     """What a pose or a clip fails with these entries for poses and clips in place of those as written."""
     (kind, name), poses, clips = work
     motion = _shared["her"].motion.replaced(poses, clips)
-    return failing(_shared["her"], motion, *(([name], []) if kind == "pose" else ([], [name])))
+    return quick_check(_shared["her"], motion, *(([name], []) if kind == "pose" else ([], [name])))
 
 
 def _groups(data):
@@ -749,7 +751,7 @@ def carried(data, before=True, log=print):
                     spec, changes[name] = flat["poses"][name], change
                     poses[name] = {k: spec[k] for k in pose.NOT_ANGLES if k in spec and k != "hang"} | angles
 
-            def judged(batch_units, batch_poses, batch_clips):
+            def checked(batch_units, batch_poses, batch_clips):
                 if not batch_units:
                     return {}
                 keys = {("clip", c): [key[1] for key in spec["keys"]] for c, spec in flat["clips"].items()}
@@ -759,18 +761,18 @@ def carried(data, before=True, log=print):
                 return dict(
                     zip(
                         batch_units,
-                        pool.imap(_judged, [(unit, own, batch_clips) for unit, own in zip(batch_units, mine)]),
+                        pool.imap(_checked, [(unit, own, batch_clips) for unit, own in zip(batch_units, mine)]),
                     )
                 )
 
-            fails |= judged(units, poses, {})
+            fails |= checked(units, poses, {})
             # a clip that still slips between its keys: its limbs reach what they hold
             written = pose.Motion(
                 skeleton, [*([pose.examples()] if before else []), flat], anchors=anchors.load(skeleton)
             )
             reaching = {name: _reaching(written, name) for kind, name in units if kind == "clip" and fails[kind, name]}
             reaching = {name: spec for name, spec in reaching.items() if spec}
-            for unit, found in judged([("clip", name) for name in reaching], poses, reaching).items():
+            for unit, found in checked([("clip", name) for name in reaching], poses, reaching).items():
                 if len(found) < len(fails[unit]):
                     fails[unit], clips[unit[1]] = found, reaching[unit[1]]
             # poses that fail more than as they were written, with the clips they are the keys of: as written
@@ -782,7 +784,7 @@ def carried(data, before=True, log=print):
                 if found:
                     failing_groups.append((names, played, mine, found))
                     fallback_units.extend(mine)
-            fallback_results = judged(fallback_units, {}, {})
+            fallback_results = checked(fallback_units, {}, {})
             for names, played, mine, found in failing_groups:
                 as_written = {u: fallback_results[u] for u in mine}
                 if sum(map(len, as_written.values())) < len(found):

@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from pipeline import bake, build, fixtures, kept, patches, pose, rays, verify
+from pipeline import build, check_run, fixtures, kept, patches, pose, rays, verify
 from tests.shapes import armed_model, box, sphere
 
 
@@ -112,7 +112,7 @@ def test_a_motion_file_measures_the_rays_of_each_posing_of_the_body_once_however
     measured, measure = [], rays._measure
     monkeypatch.setenv("PIPELINE_JOBS", "1")  # the calls are counted in this process
     monkeypatch.setattr(rays, "_measure", lambda item: measured.append(1) or measure(item))
-    counts = bake.rays_from_outside({"full": m, "lite": m}, frames)
+    counts = check_run.rays_from_outside({"full": m, "lite": m}, frames)
     assert len(measured) == 2 * 2  # both models, the two postures
     V, J, W, F = rays.joined(m)
     for variant in counts:

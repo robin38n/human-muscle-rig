@@ -74,11 +74,9 @@ def test_a_hand_sliding_along_the_bar_fails_naming_the_clip_frame_and_hand():
 
 
 def test_the_grip_check_is_one_of_the_checks_of_a_run():
-    import inspect
-
-    source = inspect.getsource(verify.run)
-    assert '"grip on a bar"' in source and '"grip on a bar, lite"' in source
-    assert "check_grip" in inspect.getsource(bake.judge)  # the half of bake.run that checks
+    listed = verify.run(list_checks=True, only="grip on a bar", log=lambda *_: None)
+    assert [c["name"] for c in listed] == ["grip on a bar", "grip on a bar, lite"]
+    assert "grip on a bar" in bake.CHECKED  # the check run of `pipeline motion`
 
 
 @pickled

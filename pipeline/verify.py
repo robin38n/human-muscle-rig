@@ -1,4 +1,5 @@
-"""Checks on the built files in dist/. Each check returns (ok, detail); `run` prints a table and fails loudly.
+"""Checks on the built files in dist/: the check run over the release files (check_run.py) with the checks only they
+have. Each check returns (ok, detail); `run` prints a table and fails loudly.
 
 The skinning checks hold independent implementations (OpenUSD's UsdSkel, Blender's glTF importer,
 three.js, RealityKit) to the reference positions in build/verify/reference.json. Most checks run on both
@@ -8,14 +9,10 @@ The checks live in checks/, a module per area. The names other code reads as ver
 outside build) stay importable from here, hence the noqa.
 """
 
-import hashlib
 import json
-import re
 import shutil
-from pathlib import Path
 
-from . import kept, pose, rays, trace
-from .checks import keep_worst
+from . import check_run, kept, trace
 from .checks.body import (  # noqa: F401
     CONTACT_LIMITS,
     CROSSING,
@@ -109,28 +106,6 @@ RUNTIME_CHECKS = (
 )
 
 
-def _slug(name):
-    return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
-
-
-def _file_sig(path):
-    path = Path(path)
-    rel = path.relative_to(ROOT).as_posix() if path.is_relative_to(ROOT) else str(path)
-    with trace.aside():
-        if not path.is_file():
-            return (rel, "missing")
-        with open(path, "rb") as f:
-            return (rel, hashlib.file_digest(f, "sha256").hexdigest())
-
-
-def _dir_sig(folder, suffix=".png"):
-    folder = Path(folder)
-    with trace.aside():
-        if not folder.exists():
-            return ()
-        return tuple(_file_sig(p) for p in sorted(folder.rglob(f"*{suffix}")) if p.is_file())
-
-
 def _filter_terms(only):
     if not only:
         return []
@@ -156,11 +131,6 @@ def needs_runtime(only=None, include_runtime=True):
     return not terms or any(any(term in name.lower() for term in terms) for name in RUNTIME_CHECKS)
 
 
-def _kept(name):
-    """The name a check is kept by (kept.result)."""
-    return f"checks/{_slug(name)}"
-
-
 def run(
     release=None,
     log=print,
@@ -171,32 +141,18 @@ def run(
     measure_record=True,
     include_runtime=True,
 ):
-    """Every check, on both models where it applies (ADR 13.7); `release` is build.Release; `rendered`, when
-    given, runs before the first check that reads the renders and the reports of the tools outside Python.
+    """The check run over the release files (check_run.Released): every check, on both models where it applies (ADR
+    13.7); `release` is build.Release; `rendered`, when given, runs before the first check that reads the renders and
+    the reports of the tools outside Python.
 
     `only`: comma-separated case-insensitive substrings to filter checks (no values of the examples, no report.json).
     `list_checks`: list every check and its cache status (cached/stale) without running them.
     `measure_record`: write build/verify/values.json (skipped automatically when `only` is set).
     `include_runtime`: include checks that read three.js/RealityKit renders and reports (False under `--no-runtime`).
     """
-    from . import balance, build, patches, stages, timing
+    from . import patches, stages
 
-    given_release = () if release is None else (kept.key(release),)  # a release in memory: no record sees it
-
-    def rel():
-        return get_release()
-
-    @trace.once
-    def get_release():
-        if release is not None:
-            return release
-        if stages.build().stale() is None and stages.RELEASE.exists():
-            return timing.timed("models", stages.release)
-        return timing.timed("models", build.models, lambda *_: None)
-
-    @trace.once
-    def get_motion():
-        return pose.Motion.of(get_release().rigged)
+    source = check_run.Released(release, log)
 
     @trace.once
     def get_listed():
@@ -206,43 +162,16 @@ def run(
     def lattice():
         return patches.Lattice.load()
 
-    @trace.once
-    def get_limbs():
-        return Limbs(get_release().rigged)
-
-    @trace.once
-    def get_surface(variant):
-        return Surface(get_release().model(variant))
-
-    @trace.once
-    def get_written(variant):
-        return written(get_release().full, variant)
-
-    @trace.once
-    def rays_from_outside():
-        rel = get_release()
-        mot = get_motion()
-        kinds = see_through_frames(rel, mot)
-        frames = {name: q for group in kinds.values() for name, q in group.items()}
-        counts, seen, fronts = rays.measured({"full": rel.full, "lite": rel.lite}, frames, log)
-        return counts, {kind: list(group) for kind, group in kinds.items()}, seen, fronts, frames
-
-    def see_through(variant, values):
-        counts, kinds, _, _, frames = rays_from_outside()
-        shown = get_release().model(variant)
-        place = lambda name: see_through_place(shown, frames[name])  # noqa: E731
-        return check_see_through(counts[variant], kinds, variant, place, values)
-
     def seen(variant):
-        return check_seen(get_release(), variant, get_motion(), lattice(), rays_from_outside()[2][variant])
+        return check_seen(source.release(), variant, source.motion, lattice(), source.rays()[2][variant])
 
     @trace.once
     def colourings():
-        return clean_colourings(get_release(), get_motion(), log)
+        return clean_colourings(source.release(), source.motion, log)
 
     def clean(variant):
-        regions = patches.Regions(get_release().model(variant), variant, lattice())
-        return check_clean(regions, colourings(), rays_from_outside()[3][variant])
+        regions = patches.Regions(source.model(variant), variant, lattice())
+        return check_clean(regions, colourings(), source.rays()[3][variant])
 
     def blender_import(variant):
         if not blender:
@@ -278,25 +207,10 @@ def run(
     meta_path = DIST / f"{NAME}.json"
     validate_mjs = ROOT / "tools" / "validate-gltf.mjs"
 
-    def balanced(values):
-        """The balance check, its least of each kind per example as it judges it (on the lighter model's surface)."""
-        each = {}
-        found = balance.check(rel().full, *get_written("full"), rel().lite, per_example=each)
-        for example, least in each.items():
-            for kind, measure in zip(balance.KINDS, ("balance", "balance_held")):
-                keep_worst(values, example, "full", measure, least[kind][0])
-        return found
-
-    def item(name, fn, given=(), runtime=False, measures=False):
-        """A check, kept by what it reads and runs (kept.result) and by `given`: the files that a command or a library
-        outside Python reads for it and the values from outside it (a function of them, where the build runs first).
-        `measures`: `fn` takes the dict its values per example go into (checks.keep_worst)."""
-
-        def judge():
-            values = {}
-            return (*(fn(values) if measures else fn()), values)
-
-        return (name, judge, lambda: (*(given() if callable(given) else given), *given_release), runtime)
+    def item(name, fn, given=(), runtime=False):
+        """A check only the release files have (check_run.listed), `fn` giving its (ok, detail); `given`: the files
+        that a command or a library outside Python reads for it and the values from outside it."""
+        return (name, lambda values: fn(), given, runtime)
 
     def variant_checks(variant):
         full_v = variant == "full"
@@ -350,158 +264,59 @@ def run(
                     (meta_path, usdz, DIST / FILES["lite"]["usdzNoClips"]),
                 )
             )
-        out.extend(
-            [
-                item(
-                    f"Blender import skinning{sfx}",
-                    lambda v=variant: blender_import(v),
-                    (glb, ref_json, blender),
-                ),
-                item(
-                    f"deformation{sfx}",
-                    (lambda values: check_deformation(rel().rigged, rel().clips, get_motion(), values=values))
-                    if full_v
-                    else (
-                        lambda values: check_deformation(
-                            rel().lite, rel().clips, get_motion(), LITE_LIMITS, "lite", values
-                        )
-                    ),
-                    measures=True,
-                ),
-            ]
-        )
-        if full_v:
-            out.extend(
-                [
-                    item(
-                        "structures stay apart",
-                        lambda values: check_contacts(rel().rigged, rel().clips, get_motion(), values),
-                        measures=True,
-                    ),
-                    item(
-                        "limbs out of the trunk",
-                        lambda values: check_limbs(rel().rigged, rel().clips, get_motion(), get_limbs(), values),
-                        measures=True,
-                    ),
-                ]
-            )
-        out.extend(
-            [
-                item(
-                    f"limits hold{sfx}",
-                    (lambda: check_limits(get_release().rigged, get_motion(), trunk=True, limbs=get_limbs()))
-                    if full_v
-                    else (lambda: check_limits(get_release().lite, get_motion(), LITE_JOINT_LIMITS)),
-                ),
-                item(
-                    f"anchors and props{sfx}",
-                    (
-                        lambda values: check_anchors(
-                            rel().full,
-                            *get_written("full"),
-                            closed=rel().lite,
-                            body=get_surface("full"),
-                            enclosing=get_surface("lite"),
-                            values=values,
-                        )
-                    )
-                    if full_v
-                    else (
-                        lambda values: check_anchors(
-                            rel().full,
-                            *get_written("lite"),
-                            rel().lite,
-                            closed=rel().lite,
-                            body=get_surface("lite"),
-                            enclosing=get_surface("lite"),
-                            values=values,
-                            variant="lite",
-                        )
-                    ),
-                    measures=True,
-                ),
-                item(
-                    "grip on a bar" if full_v else "grip on a bar, lite",
-                    lambda values, v=variant: check_grip(rel().full, *get_written(v), values=values, variant=v),
-                    measures=True,
-                ),
-            ]
-        )
-        if full_v:
-            out.append(
-                item(
-                    "bands",
-                    lambda values: check_bands(rel().full, *get_written("full"), rel().lite, values),
-                    measures=True,
-                )
-            )
-        out.append(
+        out += [
             item(
-                f"stance{sfx}",
-                lambda values, v=variant: check_stance(
-                    rel().full, *get_written(v), None if v == "full" else rel().lite, values=values, variant=v
-                ),
-                measures=True,
-            )
-        )
-        if full_v:
-            out.append(
-                item(
-                    "balance",
-                    balanced,
-                    measures=True,
-                )
-            )
-        out.append(
+                f"Blender import skinning{sfx}",
+                lambda v=variant: blender_import(v),
+                (glb, ref_json, blender),
+            ),
+            f"deformation{sfx}",
+            *(["structures stay apart", "limbs out of the trunk"] if full_v else []),
+            item(
+                f"limits hold{sfx}",
+                (lambda: check_limits(source.rigged, source.motion, trunk=True, limbs=source.limbs()))
+                if full_v
+                else (lambda: check_limits(source.lite, source.motion, LITE_JOINT_LIMITS)),
+            ),
+            f"anchors and props{sfx}",
+            f"grip on a bar{sfx}",
+            *(["bands"] if full_v else []),
+            f"stance{sfx}",
+            *(["balance"] if full_v else []),
             item(
                 f"left/right symmetry{sfx}",
-                lambda v=variant: check_symmetry(get_release().model(v), get_listed()),
-            )
-        )
+                lambda v=variant: check_symmetry(source.model(v), get_listed()),
+            ),
+        ]
         if not full_v:
             out.append(
                 item(
                     "closed 2-manifold, lite",
-                    lambda: check_closed(get_release().lite),
+                    lambda: check_closed(source.lite),
                 )
             )
-        out.extend(
-            [
-                item(
-                    f"see-through{sfx}",
-                    lambda values, v=variant: see_through(v, values),
-                    measures=True,
-                ),
-                item(
-                    f"cells and patches seen{sfx}",
-                    lambda v=variant: seen(v),
-                ),
-                item(
-                    f"colours read clean{sfx}",
-                    lambda v=variant: clean(v),
-                ),
-                item(
-                    f"outlines smooth{sfx}",
-                    lambda v=variant: check_outlines(get_release().model(v), v, lattice()),
-                ),
-            ]
-        )
+        out += [
+            f"see-through{sfx}",
+            item(
+                f"cells and patches seen{sfx}",
+                lambda v=variant: seen(v),
+            ),
+            item(
+                f"colours read clean{sfx}",
+                lambda v=variant: clean(v),
+            ),
+            item(
+                f"outlines smooth{sfx}",
+                lambda v=variant: check_outlines(source.model(v), v, lattice()),
+            ),
+        ]
         return out
 
-    # deformation, contacts, limbs and limits on the rigged model: the patches change cells, not the surface
     checks = [
         *variant_checks("full"),
         *variant_checks("lite"),
-        item(
-            "lite follows the full",
-            lambda values: check_follows(rel().full, rel().lite, rel().clips, get_motion(), values),
-            measures=True,
-        ),
-        item(
-            "stretch",
-            lambda values: check_stretch(rel().rigged, rel().clips, get_motion(), log, values=values),
-            measures=True,
-        ),
+        "lite follows the full",
+        "stretch",
         item(
             "highlights visible",
             check_highlights,
@@ -509,7 +324,7 @@ def run(
         ),
         item(
             "roles visible",
-            lambda: check_roles(get_release(), get_motion(), get_listed()),
+            lambda: check_roles(source.release(), source.motion, get_listed()),
             runtime=True,
         ),
         *(
@@ -538,6 +353,7 @@ def run(
         ),
     ]
 
+    checks = check_run.listed(source, checks)
     active = checks if include_runtime else [c for c in checks if not c[3]]
     selected = _filter_checks(active, only)
     if list_checks:  # a listing reads what the build left and never builds: while the build is stale, all are stale
@@ -545,7 +361,7 @@ def run(
         summary = []
         for name, _, given, _ in selected:
             try:
-                hit = built and kept.stands(_kept(name), *given())
+                hit = built and kept.stands(check_run.kept_as(name), *given())
             except Exception:
                 hit = False
             status = "cached" if hit else "stale"
@@ -553,28 +369,7 @@ def run(
             summary.append({"name": name, "status": status})
         return summary
 
-    results, measured, failed, waited, cached_hits = [], [], 0, False, 0
-    for name, check, given, after_rendered in selected:
-        if after_rendered and rendered and not waited:
-            rendered()
-            waited = True
-        ran = []
-
-        def judged(name=name, check=check, ran=ran):
-            ran.append(name)
-            return check()
-
-        passed = lambda found: found[0] is True  # noqa: E731
-        ok, detail, values = timing.timed(f"check: {name}", kept.result, _kept(name), judged, *given(), keep=passed)
-        measured.append(values)
-        cached_hits += not ran
-        log(f"{'PASS' if ok else 'SKIP' if ok is None else 'FAIL'}  {name:31s} {detail}{'' if ran else ' [cached]'}")
-        results.append({"name": name, "ok": ok, "detail": detail})
-        failed += ok is False
-
-    if cached_hits:
-        log(f"per-check cache: {cached_hits}/{len(selected)} checks reused")
-
+    results, measured = check_run.run(source, selected, log, rendered)
     if not only:
         if include_runtime:
             (BUILD / "verify").mkdir(parents=True, exist_ok=True)
@@ -585,6 +380,6 @@ def run(
 
             examples = record.write(measured)
             log(f"values of {len(examples)} examples on both models in {record.VALUES.relative_to(BUILD.parent)}")
-    if failed:
+    if failed := sum(r["ok"] is False for r in results):
         raise SystemExit(f"{failed} check(s) failed")
     return results

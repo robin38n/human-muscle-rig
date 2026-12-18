@@ -1,4 +1,4 @@
-"""`pipeline motion` in its two halves (bake.solve, bake.judge), as a caller that keeps each half's result runs them."""
+"""`pipeline motion` in its two halves (bake.solve, bake.check), as a caller that keeps each half's result runs them."""
 
 from pathlib import Path
 
@@ -24,12 +24,8 @@ def test_the_two_halves_run_apart_give_what_the_whole_gives(tmp_path):
     bake.hand_on(solved, rigged, light, tmp_path / "again.pkl")
     assert (tmp_path / "again.pkl").read_bytes() == handed and len(handed) < 20e6  # the models are named, not held
     taken = bake.taken(tmp_path / "state.pkl", rigged, light)
-    assert (
-        taken.motion.skeleton is rigged.skeleton
-        and taken.own == solved.own
-        and list(taken.placed) == list(solved.placed)
-    )
-    assert bake.judge(taken, rigged, light, tmp_path / "apart", log=quiet) == whole
+    assert taken.motion.skeleton is rigged.skeleton and list(taken.placed) == list(solved.placed)
+    assert bake.check(taken, rigged, light, tmp_path / "apart", log=quiet) == whole
     for name in ("baked.json", "motion.json", "report.json"):
         assert (tmp_path / "apart" / name).read_bytes() == (tmp_path / "whole" / name).read_bytes(), name
 

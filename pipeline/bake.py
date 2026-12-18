@@ -8,7 +8,6 @@ example's. Only what the files define is baked, checked and rendered, into a fol
 
 import json
 import pickle
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -17,6 +16,7 @@ import numpy as np
 from . import (
     anchors,
     build,
+    check_run,
     examples,
     lite,
     metadata,
@@ -27,6 +27,24 @@ from . import (
 from .paths import BODIES, BODY, BUILD, CARRIED, RIG, ROOT, dist_of
 
 VIEW = (35, 8)  # renders: azimuth and elevation in degrees, as rig/shots.yaml writes a view
+CHECKED = (  # the check run over placed motion: the release's checks except those that judge the model (ADR 15)
+    "range of motion",
+    "deformation",
+    "structures stay apart",
+    "limbs out of the trunk",
+    "anchors and props",
+    "grip on a bar",
+    "bands",
+    "stance",
+    "balance",
+    "see-through",
+    "deformation, lite",
+    "anchors and props, lite",
+    "stance, lite",
+    "see-through, lite",
+    "lite follows the full",
+    "stretch",
+)
 
 
 def baked_clip(skeleton, clip):
@@ -57,46 +75,6 @@ def baked(m, motion, poses, clips, setups):
         "clips": [baked_clip(m.skeleton, clip) for clip in clips],
         "setups": setups,
     }
-
-
-def check_range(motion):
-    """Every angle the poses give, and the poses the clips' keys name, lies within the range of motion."""
-    from . import limits, verify
-
-    outside = verify.outside_limits(motion, limits.load(motion.skeleton))
-    more = f"; and {len(outside) - 5} more" if len(outside) > 5 else ""
-    return not outside, "; ".join(outside[:5]) + more if outside else f"{len(motion.poses)} poses within their limits"
-
-
-def stretch_paths(m):
-    """{structure id: [Point]} as the build writes them to the metadata (build.py), so the command needs no dist/."""
-    from . import stretch
-
-    described = stretch.describe(m.skeleton, stretch.cached_attachments(m))
-    return stretch.listed(m.skeleton, [{"id": sid, "attachments": path} for sid, path in described.items()])
-
-
-def checked(motion, poses, clips):
-    """(poses, clips) as the checks of the figure on its equipment take them, of these poses ({name: (rotations, root
-    translation)}, placed by themselves) and sampled clips (build.sample_clips) of `motion`."""
-    return (
-        [(f"pose {name}", q, root, *anchors.pose_hold(motion, name)) for name, (q, root) in poses.items()],
-        [(c["name"], c["rotations"], c["root_translation"], c["holds"], c["setup"], c["loop"]) for c in clips],
-    )
-
-
-def rays_from_outside(models, frames):
-    """{variant: {frame: (rays met from behind, rays)}}: rays.measured, without its store in build/verify/ and the
-    faces seen."""
-    from . import rays
-
-    sk = next(iter(models.values())).skeleton
-    arrays = {f"{v}_{k}": a for v, m in models.items() for k, a in zip("VJWF", rays.joined(m))}
-    items = [(v, pose.skin_matrices(sk, pose.world_matrices(sk, q))) for v in models for q in frames.values()]
-    counts, found = {v: {} for v in models}, rays.measure_postings(arrays, items, fronts=False)
-    for (variant, _), name, (back, hit, _) in zip(items, [*frames] * len(models), found):
-        counts[variant][name] = (back, hit)
-    return counts
 
 
 def renders(release, motion, poses, out, log):
@@ -136,10 +114,10 @@ def renders(release, motion, poses, out, log):
 
 @dataclass
 class Solved:
-    """What placing and baking a motion file hands on to its checks and renders: the names it defines, the motion
-    read on top of the examples (with the poses it solved), its sampled clips and where each of its poses is placed."""
+    """What placing and baking a motion file hands on to its checks and renders: the motion read on top of the examples,
+    cut to what the file defines (pose.Motion.only) and with the poses it solved, its sampled clips and where each of
+    its poses is placed."""
 
-    own: dict
     motion: pose.Motion
     clips: list
     placed: dict
@@ -149,7 +127,7 @@ def run(path, out=None, blender=False, log=print):
     """Bake, check and (with `blender`) render the poses and clips of a motion file or folder; exits non-zero on a
     failed check."""
     solved, rigged, light = solve(path, out, log)
-    return judge(solved, rigged, light, _out(path, out), blender, log)
+    return check(solved, rigged, light, _out(path, out), blender, log)
 
 
 def _out(path, out):
@@ -200,7 +178,7 @@ def solve(path, out=None, log=print):
     if release.clips:
         timing.timed("clip files", build.write_clip_files, rigged, release.clips, build.info(), out)
     log(f"{len(result['poses'])} poses and {len(result['clips'])} clips baked into {out}")
-    return Solved(own, motion, release.clips, placed), rigged, light
+    return Solved(motion, release.clips, placed), rigged, light
 
 
 def _models(rigged, light):
@@ -208,7 +186,7 @@ def _models(rigged, light):
 
 
 def hand_on(solved, rigged, light, file):
-    """What `solve` returned, written for a `judge` in another process (`taken`): the models and their skeletons
+    """What `solve` returned, written for a `check` in another process (`taken`): the models and their skeletons
     by name, all else by value, in the same bytes whenever it holds the same values."""
     names = {id(found): name for name, found in _models(rigged, light).items()}
 
@@ -232,70 +210,17 @@ def taken(file, rigged, light):
         return Reader(read).load()
 
 
-def judge(solved, rigged, light, out, blender=False, log=print):
-    """The second half of `run`: what `solve` placed and baked checked on both models, report.json written and, with
-    `blender`, the renders; exits non-zero on a failed check."""
-    from . import balance, verify
-
-    own, motion, clips, placed = solved.own, solved.motion, solved.clips, solved.placed
-    release = build.Release(rigged, rigged, light, clips, {})
-    frames = {f"pose {name}": motion.local(name)[0] for name in motion.poses}
-    kinds = {"pose": list(frames)}
-    for clip in clips:
-        kinds.setdefault("clip frame", []).extend(f"{clip['name']} frame {f}" for f in range(len(clip["times"])))
-        frames.update({f"{clip['name']} frame {f}": q for f, q in enumerate(clip["rotations"])})
-    held = checked(motion, placed, clips)
-    # the rays and then the stretch run in their worker processes, one after the other, while this process judges the
-    # checks before them
-    background = ThreadPoolExecutor(1)
-    counts = background.submit(rays_from_outside, {"full": rigged, "lite": light}, frames)
-    stretched = background.submit(
-        lambda: verify.check_stretch(rigged, clips, motion, paths=stretch_paths(rigged), poses=placed)
-    )
-    background.shutdown(wait=False)
-
-    def see_through(variant):
-        shown = {"full": rigged, "lite": light}[variant]
-        place = lambda f: verify.see_through_place(shown, frames[f])  # noqa: E731
-        return verify.check_see_through(counts.result()[variant], kinds, variant, place)
-
-    checks = [
-        ("range of motion", lambda: check_range(motion)),
-        ("deformation", lambda: verify.check_deformation(rigged, clips, motion)),
-        ("structures stay apart", lambda: verify.check_contacts(rigged, clips, motion)),
-        ("limbs out of the trunk", lambda: verify.check_limbs(rigged, clips, motion)),
-        ("anchors and props", lambda: verify.check_anchors(rigged, motion.anchors, motion.setups, *held, closed=light)),
-        ("grip on a bar", lambda: verify.check_grip(rigged, motion.anchors, motion.setups, *held)),
-        ("bands", lambda: verify.check_bands(rigged, motion.anchors, motion.setups, *held, light)),
-        ("stance", lambda: verify.check_stance(rigged, motion.anchors, motion.setups, *held)),
-        (
-            "balance",
-            lambda: balance.check(
-                rigged, motion.anchors, motion.setups, *held, light, balance.keyed(motion, own["clips"])
-            ),
-        ),
-        ("see-through", lambda: see_through("full")),
-        ("deformation, lite", lambda: verify.check_deformation(light, clips, motion, verify.LITE_LIMITS)),
-        (
-            "anchors and props, lite",
-            lambda: verify.check_anchors(rigged, motion.anchors, motion.setups, *held, light, closed=light),
-        ),
-        ("stance, lite", lambda: verify.check_stance(rigged, motion.anchors, motion.setups, *held, light)),
-        ("see-through, lite", lambda: see_through("lite")),
-        ("lite follows the full", lambda: verify.check_follows(rigged, light, clips, motion)),
-        ("stretch", stretched.result),
-    ]
-    results, failed = [], 0
-    for name, check in checks:
-        ok, detail = timing.timed(f"check: {name}", check)
-        results.append({"name": name, "ok": ok, "detail": detail})
-        failed += not ok
-        log(f"{'PASS' if ok else 'FAIL'}  {name:31s} {detail}")
+def check(solved, rigged, light, out, blender=False, log=print):
+    """The second half of `run`: the check run over what `solve` placed and baked (check_run.Placed), report.json
+    written and, with `blender`, the renders; exits non-zero on a failed check."""
+    source = check_run.Placed(rigged, light, solved.motion, solved.placed, solved.clips)
+    results, _ = check_run.run(source, CHECKED, log)
     (out / "report.json").write_text(json.dumps(results, indent=1) + "\n")
     if blender:
-        timing.timed("renders", renders, release, motion, placed, out, log)
+        release = build.Release(rigged, rigged, light, solved.clips, {})
+        timing.timed("renders", renders, release, solved.motion, solved.placed, out, log)
     else:
         log("renders skipped: --blender draws them")
-    if failed:
+    if failed := sum(not r["ok"] for r in results):
         raise SystemExit(f"{failed} check(s) failed")
     return results

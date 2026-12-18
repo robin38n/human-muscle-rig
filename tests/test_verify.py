@@ -154,7 +154,7 @@ def test_the_stretch_check_fails_a_jump_in_a_clip_or_a_sweep_and_a_neutral_pose_
     meta = {"structures": [{"id": "m", "attachments": stretch.describe(sk, {"m": points})["m"]}]}
     monkeypatch.setattr(lengths, "_metadata", lambda: meta)
     monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
-    monkeypatch.setattr(verify.rays, "sweeps", lambda motion: {"j1.flexion -150": bent(-150)})
+    monkeypatch.setattr(lengths.rays, "sweeps", lambda motion: {"j1.flexion -150": bent(-150)})
     monkeypatch.setenv("PIPELINE_JOBS", "1")
     clip = {"name": "bend", "rotations": np.array([bent(d) for d in range(0, 151, 5)])}
     path = tmp_path / "motion.yaml"
@@ -188,7 +188,7 @@ def test_the_stretch_check_of_a_motion_file_judges_its_poses_clips_and_mirror_im
 
     sk, points = bent_path()
     monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
-    monkeypatch.setattr(verify.rays, "sweeps", lambda motion: pytest.fail("the sweeps are the model's"))
+    monkeypatch.setattr(lengths.rays, "sweeps", lambda motion: pytest.fail("the sweeps are the model's"))
     monkeypatch.setenv("PIPELINE_JOBS", "1")
     clip = {"name": "bend", "rotations": np.array([bent(d) for d in range(0, 151, 5)])}
     path = tmp_path / "motion.yaml"

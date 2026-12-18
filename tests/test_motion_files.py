@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import yaml
 
-from pipeline import bake, build, compact, examples, pose
+from pipeline import bake, build, check_run, compact, examples, pose
 from pipeline.paths import BUILD, DIST, RIG, ROOT
 from tests.shapes import armed_model, chain_skeleton
 
@@ -384,7 +384,7 @@ def test_an_error_beside_the_checks_fails_the_command_at_its_check_after_those_b
     def broken(*_):
         raise RuntimeError("the rays broke")
 
-    monkeypatch.setattr(bake, "rays_from_outside", broken)  # it runs in a thread beside the checks
+    monkeypatch.setattr(check_run, "rays_from_outside", broken)  # it runs in a thread beside the checks
     reach = {"poses": {"reach": {"angles": {"upper_arm_r": {"flexion": 120}}}}}
     folder, lines = mine(tmp_path / "mine", {"reach.json": reach}), []
     with pytest.raises(RuntimeError, match="the rays broke"):
@@ -425,7 +425,7 @@ def test_the_command_takes_the_stretch_paths_from_the_model_as_the_build_writes_
         pytest.skip("build the model first")
     listed = {s["id"]: s["attachments"] for s in json.loads(path.read_text())["structures"] if "attachments" in s}
     m = model.build(lambda *_: None)
-    assert stretch.describe(m.skeleton, bake.stretch_paths(m)) == listed
+    assert stretch.describe(m.skeleton, stretch.model_paths(m)) == listed
 
 
 @pickled
