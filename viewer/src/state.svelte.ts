@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import { type Body, type BodyId, bodiesIn, changeBody, startBody } from "./bodies";
-import { type DebugState, type Mark, type UseSource, nameOf, poseSpec } from "./debug";
+import { type DebugState, type Mark, type UseSource, poseSpec } from "./debug";
 import type { Held, Holds } from "./engine/holds";
 import { FPS, type Played } from "./engine/keys";
 import type { LetGoRefused, Making } from "./engine/making";
-import type { Clip, Lang, Meta, Mode, MotionFile, Pose, Use, Variant, Vec3, ViewSpec } from "./engine/meta";
+import type { Clip, Lang, Meta, Mode, Pose, Use, Variant, Vec3, ViewSpec } from "./engine/meta";
 import * as model from "./engine/model";
 import type { Opened } from "./engine/motionfile";
 import {
@@ -17,8 +17,7 @@ import {
   noteOf,
 } from "./engine/navigate";
 import { type Pane } from "./engine/panes";
-import { createPaletteTexture } from "./engine/palette";
-import { type Picker, createPicker, surfaceAt } from "./engine/pick";
+import { surfaceAt } from "./engine/pick";
 import type { Angles, Rig } from "./engine/rig";
 import { type Axis, type Place, moveAxis, moveBack } from "./engine/position";
 import {
@@ -35,7 +34,7 @@ import {
 import { type Role, ROLES } from "./engine/roles";
 import { wireStage } from "./engine/stage";
 import type { Stretch } from "./engine/stretch";
-import { type CameraState, createView, type View } from "./engine/view";
+import { createView, type View } from "./engine/view";
 import * as look from "./look";
 import { patchPick, toggleCells } from "./selection";
 import { DebugStates } from "./state/debug";
@@ -44,7 +43,7 @@ import { ClipMaker } from "./state/making.svelte";
 import { FILE, LIBRARY } from "./state/names";
 import type { Side } from "./state/side";
 import { OtherBody, shownBy } from "./state/other.svelte";
-import { Figure, type FigureParts, PANES } from "./state/figure.svelte";
+import { Figure, type FigureParts, PANES, loadFigure, pickersOf } from "./state/figure.svelte";
 import type { OwnPose } from "./state/own.svelte";
 import { History, type Snapshot } from "./state/undo";
 
@@ -104,12 +103,6 @@ export interface PoseRequest {
   clip?: string | null;
   time?: number | null;
   pose?: string | null;
-}
-
-/** The other body's viewer in the comparison of the sexes, and the canvas it draws on over its pane. */
-export interface Partner {
-  viewer: Viewer;
-  canvas: HTMLCanvasElement;
 }
 
 /**
@@ -185,91 +178,23 @@ export class Viewer {
   #debug: DebugStates; // the debug state (state/debug.ts)
   #base: string; // the folders of the models and of the library (Viewer.load)
   #shelf: string;
-  #loadPartner: (body: BodyId) => Promise<Partner>; // the other body's viewer for the comparison of the sexes
-  #partner: Partner | null = null;
+  #bodies: Body[];
+  #loadOther: (body: BodyId) => Promise<FigureParts>; // the other body's figure for the comparison of the sexes
+  #beside: Figure | null = null; // the other body's figure in the comparison of the sexes
   #other = $state.raw<OtherBody | null>(null); // what the other body is handed (state/other.svelte.ts)
-  #ticket = 0; // the comparison of the sexes entered last: one that is left while loading lets its viewer go
-  #camera = ""; // the equipment an empty pane hid (#only)
-  #frame = 0; // the frame loop's next request (start)
-  #unwatch: () => void; // stops following the system's theme (dispose)
-
+  #ticket = 0;
   /**
    * Load metadata and both models of a body from `base`; ?body=<id> in the page URL picks the body (bodies.ts), and
-   * ?glb=<file name> another GLB from there for the model it belongs to, and starts on that model. `body` names the
-   * body instead; `partner`: the other body's viewer in the comparison of the sexes, which another viewer drives.
+   * ?glb=<file name> another GLB from there for the model it belongs to, and starts on that model.
    */
-  static async load(
-    canvas: HTMLCanvasElement,
-    base: string,
-    shelf = "./library/",
-    { body: asked, partner = false }: { body?: BodyId; partner?: boolean } = {},
-  ): Promise<Viewer> {
+  static async load(canvas: HTMLCanvasElement, base: string, shelf = "./library/"): Promise<Viewer> {
     const bodies = await bodiesIn(base);
-    const body = asked ? bodies.find((b) => b.id === asked) : startBody(bodies, location.search);
-    if (!body) throw new Error(`no ${asked} body is built`);
-    const res = await fetch(base + body.metadata);
-    if (!res.ok) throw new Error(`metadata not found (${res.status})`);
-    const meta: Meta = await res.json();
-    const palette = createPaletteTexture(meta.palette);
-    const veilPalette = createPaletteTexture(meta.palette); // x-ray veil: same colours, never cut out
-    const lite = meta.variants?.lite;
-    const files: Partial<Record<Variant, string>> = { full: meta.files.glbMeshopt, lite: lite?.files.glbMeshopt };
-    let start: Variant = "full";
-    const requested = partner ? null : new URLSearchParams(location.search).get("glb"); // the page's body's
-    if (requested && /^[\w.-]+\.glb$/.test(requested)) {
-      start = lite && Object.values(lite.files).includes(requested) ? "lite" : "full";
-      files[start] = requested;
-    }
-    const variants = (Object.keys(files) as Variant[]).filter((v) => files[v]);
-    const examples = async (): Promise<MotionFile> => {
-      const found = meta.files.motion && (await fetch(base + meta.files.motion));
-      return found && found.ok ? found.json() : {};
-    };
-    // the library's files as text, each read when the viewer starts; none where there is no index
-    const own = body.id === "male" ? shelf : `${shelf}${body.id}/`; // each body's in a folder of its own
-    const library = async (): Promise<{ name: string; text: string }[]> => {
-      try {
-        const index = await fetch(`${own}index.json`);
-        const { files: names } = (index.ok ? await index.json() : { files: [] }) as { files: string[] };
-        return Promise.all(
-          names.map(async (name) => ({ name, text: await (await fetch(own + encodeURIComponent(name))).text() })),
-        );
-      } catch {
-        return [];
-      }
-    };
-    const [loaded, setups, motion, shelved] = await Promise.all([
-      Promise.all(variants.map((v) => model.loadModel(base + files[v], meta, palette, veilPalette, v))),
-      model.loadSetups(base, meta),
-      examples(),
-      library(),
-    ]);
-    const figures: Partial<Record<Variant, model.Model>> = Object.fromEntries(variants.map((v, i) => [v, loaded[i]]));
+    const glb = new URLSearchParams(location.search).get("glb");
+    const parts = await loadFigure(base, shelf, startBody(bodies, location.search), glb);
     const scene = new THREE.Scene();
-    scene.add(...loaded.map((f) => f.scene), ...setups.values());
+    scene.add(...Object.values(parts.figures).map((f) => f!.scene), ...parts.setups.values());
     const view = createView(canvas, scene);
-    const pickers: Partial<Record<Variant, Picker>> = Object.fromEntries(
-      variants.map((v, i) => [v, createPicker(view.renderer, scene, loaded[i], meta)]),
-    );
-    return new Viewer({
-      meta,
-      body,
-      bodies,
-      files,
-      canvas,
-      figures,
-      setups,
-      view,
-      palette,
-      veilPalette,
-      pickers,
-      start,
-      motion,
-      library: shelved,
-      base,
-      shelf,
-      partner,
-    });
+    return new Viewer({ ...parts, bodies, canvas, view, pickers: pickersOf(view.renderer, scene, parts), base, shelf });
   }
 
   constructor(
@@ -278,20 +203,19 @@ export class Viewer {
       bodies?: Body[];
       canvas: HTMLCanvasElement;
       view: View;
-      /** The folders of the models and of the library, for the other body's viewer. */
+      /** The folders of the models and of the library, for the other body's figure. */
       base?: string;
       shelf?: string;
-      /** This is the other body's viewer in the comparison of the sexes, which the one it is compared with drives. */
-      partner?: boolean;
-      /** The other body's viewer for the comparison of the sexes; without, it is loaded from `base` on a canvas of its own. */
-      openPartner?: (body: BodyId) => Promise<Partner>;
+      /** The other body's figure for the comparison of the sexes; without, it is loaded from `base`. */
+      openOther?: (body: BodyId) => Promise<FigureParts>;
     },
   ) {
-    this.bodies = (parts.bodies ?? []).map((b) => b.id);
+    this.#bodies = parts.bodies ?? [];
+    this.bodies = this.#bodies.map((b) => b.id);
     this.canvas = parts.canvas;
     this.#base = parts.base ?? "./model/";
     this.#shelf = parts.shelf ?? "./library/";
-    this.#loadPartner = parts.openPartner ?? ((body) => this.#openPartner(body));
+    this.#loadOther = parts.openOther ?? ((body) => this.#openOther(body));
     this.#view = parts.view;
     this.figure = new Figure(parts, {
       choices: this,
@@ -309,11 +233,11 @@ export class Viewer {
     this.figure.setClips();
     this.layers = Object.fromEntries(this.meta.layers.map((l) => [l.id, true]));
     this.#applyLook();
-    this.#unwatch = look.watchSystemTheme(() => this.#applyLook());
+    look.watchSystemTheme(() => this.#applyLook());
     this.setMode("normal");
     this.#applyPose(null, 0, this.meta.poses.stand ? "stand" : null); // relaxed stance; `rest` is the anatomical position
     document.documentElement.lang = this.lang;
-    const tab = parts.partner ? this.tab : startTab(); // the Joints tab would take over the pose it is handed
+    const tab = startTab();
     if (tab !== this.tab) this.setTab(tab);
   }
 
@@ -447,9 +371,11 @@ export class Viewer {
     if (variant === this.variant && compare === this.compare) return;
     const entering = compare && !this.compare;
     this.figure.show(variant, compare);
+    this.#beside?.show(variant, false);
+    this.#beside?.only("none");
     this.#view.split(compare || this.compareBodies);
     if (!this.modes.includes(this.mode)) this.setMode("normal");
-    else this.figure.repaint(); // the pickers follow the palette
+    else this.#repaint(); // the pickers follow the palette
     if (entering && !keepCamera) this.#view.fitBack();
   }
 
@@ -593,8 +519,6 @@ export class Viewer {
     this.#applyLook();
   }
 
-  // ---- display
-
   setMode(mode: Mode, opacity = this.opacity) {
     if (!MODES.includes(mode)) throw new Error(`unknown mode ${mode}`);
     if (!this.modes.includes(mode)) {
@@ -602,8 +526,14 @@ export class Viewer {
     }
     this.mode = mode;
     this.opacity = opacity;
-    for (const figure of Object.values(this.figure.models)) model.setMode(figure, mode, opacity);
-    this.figure.repaint();
+    for (const figure of this.#figures())
+      for (const m of Object.values(figure.models)) model.setMode(m!, mode, opacity);
+    this.#repaint();
+  }
+
+  // The colours of every figure shown anew.
+  #repaint() {
+    for (const figure of this.#figures()) figure.repaint();
   }
 
   /** Draw the full model or the lighter one, in the pose and with the highlight shown now; the lighter one is solid. */
@@ -618,9 +548,9 @@ export class Viewer {
   }
 
   /**
-   * The comparison of the sexes: the other body beside this one, the male one first, in the model drawn, in this pose
-   * and view, which it follows after each frame drawn; off: this body alone. The other body's viewer draws over its pane on a
-   * canvas of its own, which leaves the pointer to this one's. Resolves once the other body shows the view.
+   * The comparison of the sexes: the other body's figure beside this one, the male one first, in the model drawn, in
+   * this pose and view, which it follows after each frame drawn; off: this body alone. Both are drawn on this stage,
+   * each in its pane. Resolves once the other body shows the view.
    */
   async setCompareBodies(on: boolean) {
     if (on === this.compareBodies) return;
@@ -634,32 +564,39 @@ export class Viewer {
     this.#view.split(true);
     this.#view.fitBack();
     this.#view.state.dirty = true;
-    let partner: Partner;
+    let parts: FigureParts;
     try {
-      partner = await this.#loadPartner(other);
+      parts = await this.#loadOther(other);
     } catch (error) {
       if (ticket === this.#ticket) this.#leaveBodies();
       throw error;
     }
-    if (ticket !== this.#ticket) {
-      partner.viewer.dispose(); // left, or entered anew, while it loaded
-      partner.canvas.remove();
-      return;
+    if (ticket !== this.#ticket) return; // left, or entered anew, while it loaded: it never came on stage
+    const beside = new Figure(parts, { choices: this, redraw: () => (this.#view.state.dirty = true) });
+    const stage = this.figure.model.scene.parent;
+    for (const group of [...Object.values(beside.models).map((m) => m!.scene), ...beside.setups.values()]) {
+      stage?.add(group);
     }
-    this.#partner = partner;
-    const beside = partner.viewer;
+    beside.show(this.variant, false);
+    for (const m of Object.values(beside.models)) model.setMode(m!, this.mode, this.opacity);
+    beside.applyCentre(this.scene.centre === "on", look.resolveTheme(this.theme));
+    beside.only("none"); // drawn in its pane only
+    this.#beside = beside;
     this.#other = new OtherBody(this, {
-      has: (view) => beside.figure.has(view),
-      startPose: beside.figure.startPose,
-      show: (view) => beside.takeView(view),
-      setCamera: (camera) => beside.setCamera(camera),
+      has: (view) => beside.has(view),
+      startPose: beside.startPose,
+      show: (view) => beside.take(view),
       follow: (clip, time) => beside.follow(clip, time),
     });
-    beside.start({ listen: false });
-    this.#follow(partner);
+    this.#other.follow();
     await this.#other.shown;
     this.partnerLoading = false;
     this.#view.state.dirty = true;
+  }
+
+  /** The other body's figure in the comparison of the sexes; null without. */
+  get beside(): Figure | null {
+    return this.#beside;
   }
 
   /** The other body in the comparison of the sexes, as it follows this one; null without. */
@@ -682,36 +619,9 @@ export class Viewer {
     this.#show("full", on);
   }
 
-  /** The cell under a point of the page on the figure drawn, as a click there picks it. */
-  cellAt(clientX: number, clientY: number): number | null {
-    return this.#cellIn(this.variant, 0, clientX, clientY);
-  }
-
-  /** The clip shown at the time of another viewer that shows the clip of that name (the comparison of the sexes). */
-  follow(clip: string | null, time: number) {
-    if (!clip || !this.clip || nameOf(clip) !== nameOf(this.clip) || this.time === time) return;
-    this.scrub(time);
-  }
-
-  /** The camera of another viewer, as the comparison of the sexes shares it. */
-  setCamera(camera: CameraState) {
-    const taken = JSON.stringify(camera);
-    if (taken === this.#camera) return;
-    this.#camera = taken;
-    this.#view.setCamera(camera);
-    this.#view.state.dirty = true;
-  }
-
-  /** Stops drawing and lets the GPU go: the other body's viewer as the comparison ends. */
-  dispose() {
-    cancelAnimationFrame(this.#frame);
-    this.#unwatch();
-    this.#view.dispose();
-  }
-
   setHighlight(cells: Iterable<number>) {
     this.highlight = new Set(cells);
-    this.figure.repaint();
+    this.#repaint();
   }
 
   toggleHighlight(cells: number[]) {
@@ -720,12 +630,12 @@ export class Viewer {
 
   setStretchShown(on: boolean) {
     this.stretchShown = on;
-    this.figure.restretch();
+    for (const figure of this.#figures()) figure.restretch();
   }
 
   setUseShown(on: boolean) {
     this.useShown = on;
-    this.figure.repaint();
+    this.#repaint();
   }
 
   /**
@@ -738,13 +648,13 @@ export class Viewer {
       return Array.isArray(ids) ? Object.fromEntries(ids.map((id) => [id, 1])) : { ...ids };
     };
     this.roles = Object.fromEntries(ROLES.map((r) => [r, given(r)]).filter(([, ids]) => Object.keys(ids).length));
-    this.figure.repaint();
+    this.#repaint();
   }
 
   /** Layers are the full model's; the lighter one is a single part. The comparison shows the full model whole. */
   setLayers(flags: Record<string, boolean>) {
     for (const [id, on] of Object.entries(flags)) if (id in this.layers) this.layers[id] = !!on;
-    this.figure.applyLayers();
+    for (const figure of this.#figures()) figure.applyLayers();
   }
 
   setUiVisible(on: boolean) {
@@ -818,17 +728,25 @@ export class Viewer {
   }
 
   render() {
-    this.figure.placeEquipment();
-    this.figure.placeGuides();
-    // each pane draws its own figure, from the one camera: in the comparison of the models its model; in that of the
-    // sexes this body's pane its figure and the other body's pane nothing, which the other body's viewer covers
+    for (const figure of this.#figures()) {
+      figure.placeEquipment();
+      figure.placeGuides();
+    }
+    // each pane draws its own figure, from the one camera: in the comparison of the models its model, in that of the
+    // sexes its body's
     const own = this.ownPane;
+    const beside = this.#beside;
     if (this.compare) this.#view.render((pane) => this.figure.only(PANES[pane]));
-    else if (this.compareBodies) this.#view.render((pane) => this.figure.only(pane === own ? this.variant : "none"));
-    else this.#view.render();
+    else if (this.compareBodies) {
+      this.#view.render((pane) => {
+        this.figure.only(pane === own ? this.variant : "none");
+        beside?.only(pane === own ? "none" : this.variant);
+      });
+    } else this.#view.render();
     if (this.compare || this.compareBodies) this.figure.only(null);
+    beside?.only("none");
     this.#place();
-    if (this.#partner) this.#follow(this.#partner);
+    this.#other?.follow();
     this.drawn++;
   }
 
@@ -1222,8 +1140,7 @@ export class Viewer {
     const pane = this.#view.paneAt(clientX, clientY);
     if (this.compareBodies && pane !== this.ownPane) {
       // the other body's pane: it picks on its own figure, whose cells are this one's; a mark is on this body's skin
-      if (!(this.marking && this.tab === "debug"))
-        this.#pickCell(this.#partner?.viewer.cellAt(clientX, clientY) ?? null);
+      if (!(this.marking && this.tab === "debug")) this.#pickCell(this.#cellBeside(pane, clientX, clientY));
       return;
     }
     const variant = this.compare ? PANES[pane] : this.variant;
@@ -1293,7 +1210,7 @@ export class Viewer {
         this.#applyPose(this.clip, t);
       }
       if (this.#view.state.dirty) this.render();
-      this.#frame = requestAnimationFrame(frame);
+      requestAnimationFrame(frame);
     };
     frame(last);
     if (listen) this.#listen();
@@ -1364,7 +1281,7 @@ export class Viewer {
     document.documentElement.dataset.theme = theme;
     const { centre, ...scene } = this.scene;
     this.#view.setLook({ theme, ...scene });
-    this.figure.applyCentre(centre === "on", theme);
+    for (const figure of this.#figures()) figure.applyCentre(centre === "on", theme);
   }
 
   // The handles and marks as each pane draws them: the same points through the one camera.
@@ -1391,45 +1308,44 @@ export class Viewer {
 
   // ---- the comparison of the sexes
 
-  // The other body's viewer on a canvas of its own, laid over its pane before its view measures it.
-  async #openPartner(body: BodyId): Promise<Partner> {
-    const canvas = document.createElement("canvas");
-    canvas.className = "partner";
-    canvas.setAttribute("aria-hidden", "true"); // the stage's canvas is the control; this one only draws
-    this.canvas.after(canvas);
-    this.#layOver(canvas);
-    try {
-      return { viewer: await Viewer.load(canvas, this.#base, this.#shelf, { body, partner: true }), canvas };
-    } catch (error) {
-      canvas.remove();
-      throw error;
-    }
+  // The other body's figure from the folder of the models, with pickers that draw this stage.
+  async #openOther(body: BodyId): Promise<FigureParts> {
+    const other = this.#bodies.find((b) => b.id === body)!;
+    const parts = await loadFigure(this.#base, this.#shelf, other);
+    return { ...parts, pickers: pickersOf(this.#view.renderer, this.figure.model.scene.parent as THREE.Scene, parts) };
   }
 
   #leaveBodies() {
     this.#ticket++;
     this.#other?.stop();
     this.#other = null;
-    this.#partner?.viewer.dispose();
-    this.#partner?.canvas.remove();
-    this.#partner = null;
+    this.#beside?.dispose();
+    this.#beside = null;
     this.compareBodies = false;
     this.partnerLoading = false;
     this.#view.split(this.compare);
     this.#view.state.dirty = true;
   }
 
-  // The other body's canvas over its pane, at the place and size of the pane in this canvas.
-  #layOver(canvas: HTMLCanvasElement) {
-    const pane = this.#view.panes()[1 - this.ownPane];
-    const style = `left: ${pane.x}px; top: ${pane.y}px; width: ${pane.width}px; height: ${pane.height}px`;
-    if (canvas.getAttribute("style") !== style) canvas.setAttribute("style", style);
+  // This body's figure, and the other body's beside it in the comparison of the sexes.
+  #figures(): Figure[] {
+    return this.#beside ? [this.figure, this.#beside] : [this.figure];
   }
 
-  // The other body after each frame this one draws: over its pane, following this one (state/other.svelte.ts).
-  #follow(partner: Partner) {
-    this.#layOver(partner.canvas);
-    this.#other?.follow(this.#view.camera());
+  // The cell under a point of the other body's pane, on its figure: only it is drawn while its picker looks.
+  #cellBeside(pane: number, clientX: number, clientY: number): number | null {
+    const beside = this.#beside;
+    if (!beside) return null;
+    const { x, y, width, height } = this.#view.pixel(clientX, clientY, pane);
+    const through = this.mode === "xray" && this.xrayPick;
+    this.figure.only("none");
+    beside.only(this.variant);
+    try {
+      return beside.cellIn(this.variant, this.#view.state.camera, x, y, width, height, through);
+    } finally {
+      beside.only("none");
+      this.figure.only(null);
+    }
   }
 
   // A click is a press and release in place; anything longer turns the camera.

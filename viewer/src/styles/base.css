@@ -201,11 +201,6 @@ html.bare #view {
 }
 /* The other body's figure in the comparison of the sexes, drawn over its pane of the canvas (state.svelte.ts); the
    canvas below takes the pointer. */
-canvas.partner {
-  position: fixed;
-  display: block;
-  pointer-events: none;
-}
 #boot {
   position: fixed;
   top: 50%;

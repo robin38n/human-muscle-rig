@@ -10,8 +10,8 @@ import { type Guide, type Segment, centreOfMass, createGuide, guideTop, segments
 import type { Clip, Hold, Meta, Mode, MotionFile, Patch, Pose, PropSpec, Use, Variant, Vec3 } from "../engine/meta";
 import * as model from "../engine/model";
 import type { Opened } from "../engine/motionfile";
-import { paintPalette } from "../engine/palette";
-import type { Picker } from "../engine/pick";
+import { createPaletteTexture, paintPalette } from "../engine/palette";
+import { type Picker, createPicker } from "../engine/pick";
 import { type Angles, Rig, fromRotations, toRotations } from "../engine/rig";
 import { placeRings, ringGrip, ringHold, ringsOf } from "../engine/rings";
 import { type Role, type Roles, ROLES, roleColors } from "../engine/roles";
@@ -128,8 +128,7 @@ export class Figure {
   #madeClips: Partial<Record<Variant, THREE.AnimationClip>> = {}; // a pose stepped to that waits for the stepping to pause
   seen = new Set<string>(); // poses of the library or the open file placed once, which show at once from then on
   loadedSetups: Map<string, THREE.Group>; // undo (state/undo.ts)
-  motion: MotionFiles; // the camera as last taken from another viewer
-  #hidden: THREE.Group[] = [];
+  motion: MotionFiles;
 
   // ---- interface
 
@@ -326,18 +325,77 @@ export class Figure {
     for (const v of this.shown) model.setPose(this.models[v]!, clip, time, pose);
   }
 
-  // Draw one figure only, none with its equipment ("none": the other body's pane), or (null) those that are on.
+  /** Draw one model only, none and no equipment (`"none"`: another figure's pane), or (null) those that are on. */
   only(variant: Variant | "none" | null) {
     for (const [v, f] of Object.entries(this.models)) {
       f.scene.visible = variant === null ? this.compare || v === this.variant : v === variant;
     }
-    if (variant === "none") {
-      this.#hidden = [...this.setups.values()].filter((group) => group.visible);
-      for (const group of this.#hidden) group.visible = false;
-    } else {
-      for (const group of this.#hidden) group.visible = true;
-      this.#hidden = [];
+    for (const [id, group] of this.setups) group.visible = variant !== "none" && id === this.setup;
+  }
+
+  /**
+   * Show what a view names: its clip at its time, else its pose, else its own pose with its holds, on its equipment.
+   * `clip` is the clip's key; `applyPose` shows a pose or clip by key.
+   */
+  showNamed(
+    view: Partial<DebugState>,
+    clip: string | null,
+    applyPose = (clip: string | null, time: number, pose?: string | null) => this.applyPose(clip, time, pose),
+  ) {
+    if (view.clip) applyPose(clip, view.clip.time);
+    else if (view.pose) applyPose(null, 0, this.motion.keyOf("pose", view.pose));
+    else if (view.angles) {
+      // the pose or clip the own pose was taken over from
+      this.useFrom = view.useFrom
+        ? { ...view.useFrom, name: this.motion.keyOf(view.useFrom.kind, view.useFrom.name) }
+        : null;
+      const held = view.hold ? (this.placer.targets(view.hold).filter((h) => h.target !== "pin") as Held[]) : [];
+      this.own.start(view.angles, view.rootTranslation ?? [0, 0, 0], { holds: held, reach: view.reach });
+      if (view.setup !== undefined) this.showSetup(view.setup); // an own pose keeps the equipment it was made on
     }
+  }
+
+  /**
+   * The pose a view names, as the other body in the comparison of the sexes takes it (state/other.svelte.ts): a clip of
+   * the library has its frames placed first, an own pose is placed anew. Resolves whether it could.
+   */
+  async take(view: Partial<DebugState>): Promise<boolean> {
+    try {
+      const clip = view.clip ? this.motion.keyOf("clip", view.clip.name) : null;
+      await this.whenPlaced(clip, () => this.showNamed(view, clip));
+    } catch {
+      return false;
+    }
+    this.own.place();
+    this.restretch();
+    this.repaint();
+    return true;
+  }
+
+  /** The clip shown at the time of another figure that shows the clip of that name. */
+  follow(clip: string | null, time: number) {
+    if (!clip || !this.clip || nameOf(clip) !== nameOf(this.clip) || this.time === time) return;
+    this.applyPose(this.clip, time);
+  }
+
+  /** Off the stage, its models, equipment and palettes let go: the other body as the comparison ends. */
+  dispose() {
+    this.applyCentre(false, "light");
+    const groups = [
+      ...Object.values(this.models).map((m) => m!.scene),
+      ...this.loadedSetups.values(),
+      ...this.setups.values(),
+    ];
+    for (const group of groups) {
+      group.removeFromParent();
+      group.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        mesh.geometry?.dispose();
+        for (const m of [mesh.material ?? []].flat()) m.dispose();
+      });
+    }
+    this.palette.dispose();
+    this.veilPalette.dispose();
   }
 
   duration() {
@@ -726,4 +784,63 @@ function reachOfExamples(rig: Rig, motion: MotionFile) {
     }),
   );
   return { poses, clips };
+}
+
+/**
+ * A body's figure as the folder of the models has it, but its pickers, which need the stage: metadata, both models,
+ * equipment, examples and library. `glb`: another GLB of its, for the model it belongs to, which it starts on.
+ */
+export async function loadFigure(
+  base: string,
+  shelf: string,
+  body: Body,
+  glb: string | null = null,
+): Promise<Omit<FigureParts, "pickers">> {
+  const res = await fetch(base + body.metadata);
+  if (!res.ok) throw new Error(`metadata not found (${res.status})`);
+  const meta: Meta = await res.json();
+  const palette = createPaletteTexture(meta.palette);
+  const veilPalette = createPaletteTexture(meta.palette); // x-ray veil: same colours, never cut out
+  const lite = meta.variants?.lite;
+  const files: Partial<Record<Variant, string>> = { full: meta.files.glbMeshopt, lite: lite?.files.glbMeshopt };
+  let start: Variant = "full";
+  if (glb && /^[\w.-]+\.glb$/.test(glb)) {
+    start = lite && Object.values(lite.files).includes(glb) ? "lite" : "full";
+    files[start] = glb;
+  }
+  const variants = (Object.keys(files) as Variant[]).filter((v) => files[v]);
+  const examples = async (): Promise<MotionFile> => {
+    const found = meta.files.motion && (await fetch(base + meta.files.motion));
+    return found && found.ok ? found.json() : {};
+  };
+  // the library's files as text, each read when the viewer starts; none where there is no index
+  const own = body.id === "male" ? shelf : `${shelf}${body.id}/`; // each body's in a folder of its own
+  const library = async (): Promise<{ name: string; text: string }[]> => {
+    try {
+      const index = await fetch(`${own}index.json`);
+      const { files: names } = (index.ok ? await index.json() : { files: [] }) as { files: string[] };
+      return Promise.all(
+        names.map(async (name) => ({ name, text: await (await fetch(own + encodeURIComponent(name))).text() })),
+      );
+    } catch {
+      return [];
+    }
+  };
+  const [loaded, setups, motion, shelved] = await Promise.all([
+    Promise.all(variants.map((v) => model.loadModel(base + files[v], meta, palette, veilPalette, v))),
+    model.loadSetups(base, meta),
+    examples(),
+    library(),
+  ]);
+  const figures = Object.fromEntries(variants.map((v, i) => [v, loaded[i]]));
+  return { meta, body, files, figures, setups, palette, veilPalette, start, motion, library: shelved };
+}
+
+/** A picker for each model of a figure, drawing the stage with the renderer. */
+export function pickersOf(
+  renderer: THREE.WebGLRenderer,
+  stage: THREE.Scene,
+  { meta, figures }: Pick<FigureParts, "meta" | "figures">,
+): Partial<Record<Variant, Picker>> {
+  return Object.fromEntries(Object.entries(figures).map(([v, m]) => [v, createPicker(renderer, stage, m!, meta)]));
 }

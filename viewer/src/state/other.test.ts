@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import type { DebugState } from "../debug";
-import type { CameraState } from "../engine/view";
 import { type Other, OtherBody, otherView } from "./other.svelte";
 
 // What the other body in the comparison of the sexes is handed of this one's view, and how it follows it.
@@ -59,7 +58,7 @@ describe("the other body following", () => {
   // this body's view, and the other body as a record of what it was asked
   function pair(shows = true) {
     const source = { ...STATE, variant: "full", opacity: 1, xrayPick: false, layers: {}, highlight: new Set(), stretchShown: false, useShown: false, useFrom: null, roles: {}, time: 0, holds: null, reach: [], state: () => ({ ...STATE, pose: source.pose, clip: source.clip && { name: source.clip, time: source.time } }) as DebugState }; // prettier-ignore
-    const asked = { shown: [] as Partial<DebugState>[], cameras: 0, followed: [] as [string | null, number][] };
+    const asked = { shown: [] as Partial<DebugState>[], followed: [] as [string | null, number][] };
     let done = () => {};
     const other: Other = {
       ...HERS,
@@ -67,31 +66,35 @@ describe("the other body following", () => {
         asked.shown.push(view);
         return new Promise((resolve) => (done = () => resolve(shows)));
       },
-      setCamera: () => asked.cameras++,
       follow: (clip, time) => asked.followed.push([clip, time]),
     };
     const body = new OtherBody(source as never, other);
     return { source, asked, body, done: () => done() };
   }
-  const camera = {} as CameraState;
 
   it("takes the camera and the time each frame, and the view where it changed, one handing at a time", async () => {
     const { source, asked, body, done } = pair();
     source.pose = "plank" as never;
-    body.follow(camera);
-    body.follow(camera); // unchanged
-    expect([asked.shown.map((v) => v.pose), asked.cameras, asked.followed]).toEqual([["plank"], 2, [[null, 0], [null, 0]]]); // prettier-ignore
+    body.follow();
+    body.follow(); // unchanged
+    expect([asked.shown.map((v) => v.pose), asked.followed]).toEqual([
+      ["plank"],
+      [
+        [null, 0],
+        [null, 0],
+      ],
+    ]);
     source.pose = "file/lean" as never;
-    body.follow(camera); // changed while the first is handed: handed after it, once
+    body.follow(); // changed while the first is handed: handed after it, once
     source.pose = "plank" as never;
-    body.follow(camera);
+    body.follow();
     done();
     await Promise.resolve();
     done();
     await body.shown;
     expect([asked.shown.map((v) => v.pose), body.lacks]).toEqual([["plank", "plank"], false]);
     Object.assign(source, { pose: null, clip: "file/sway", time: 0.25 });
-    body.follow(camera);
+    body.follow();
     done();
     await body.shown;
     expect([asked.shown.at(-1)!.pose, asked.followed.at(-1), body.lacks]).toEqual(["examples/stand", ["file/sway", 0.25], true]); // prettier-ignore
@@ -100,14 +103,14 @@ describe("the other body following", () => {
   it("lacks what it cannot show, and takes nothing more once the comparison is left", async () => {
     const { source, asked, body, done } = pair(false);
     source.pose = "plank" as never;
-    body.follow(camera);
+    body.follow();
     done();
     await body.shown;
     expect(body.lacks).toBe(true); // refused by the other body
     source.pose = "turn" as never;
-    body.follow(camera);
+    body.follow();
     source.pose = "plank" as never;
-    body.follow(camera);
+    body.follow();
     body.stop();
     done();
     await body.shown;

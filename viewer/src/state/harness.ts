@@ -9,7 +9,8 @@ import { createPaletteTexture } from "../engine/palette";
 import type { Picker } from "../engine/pick";
 import type { View } from "../engine/view";
 import type { Body, BodyId } from "../bodies";
-import { type Partner, Viewer } from "../state.svelte";
+import { Viewer } from "../state.svelte";
+import type { FigureParts } from "./figure.svelte";
 
 // The Viewer as state.test.ts and the tests in this folder build it. The built model's metadata (run the pipeline
 // first); these tests skip without it. The viewer runs here without a GPU: figures without meshes, a view and pickers
@@ -59,7 +60,34 @@ function figure(meta: Meta, layers: string[]): Model {
   } as unknown as Model;
 }
 
-// A view that records what it is asked to draw: for each pane, the camera and which figures were on.
+/**
+ * A figure's parts with figures without meshes and pickers that only keep count: the figure's second adapter, beside
+ * the GLBs. `hits`: what each model's picker finds; `picks`: which models were drawn at each pick.
+ */
+export function figureParts(
+  meta: Meta,
+  start: Variant = "full",
+  setups = new Map<string, THREE.Group>(),
+  more: Partial<FigureParts> = {},
+) {
+  const figures = { full: figure(meta, ["muscles", "bones"]), lite: figure(meta, ["body"]) };
+  const on = () => (["full", "lite"] as const).filter((v) => figures[v].scene.visible);
+  const hits: Record<Variant, number | null> = { full: null, lite: null };
+  const picks: Variant[][] = [];
+  const picker = (v: Variant): Picker => ({
+    sync: vi.fn(),
+    cell: () => (picks.push(on()), hits[v]),
+  });
+  const pickers = { full: picker("full"), lite: picker("lite") };
+  const palette = createPaletteTexture(meta.palette);
+  const veilPalette = createPaletteTexture(meta.palette);
+  const files = { full: "full.glb", lite: "lite.glb" };
+  const parts: FigureParts = { meta, files, figures, setups, palette, veilPalette, pickers, start, ...more };
+  return { parts, figures, on, hits, picks, pickers, palette, veilPalette };
+}
+
+// A view that records what it is asked to draw: for each pane, the camera and which figures were on (`watch`: those
+// of another figure too).
 export function viewer(
   meta: Meta,
   start: Variant = "full",
@@ -67,19 +95,20 @@ export function viewer(
   more: {
     body?: Body;
     bodies?: Body[];
-    openPartner?: (body: BodyId) => Promise<Partner>;
+    openOther?: (body: BodyId) => Promise<FigureParts>;
     motion?: MotionFile;
     surface?: Surface;
     library?: { name: string; text: string }[];
   } = {},
 ) {
-  const figures = { full: figure(meta, ["muscles", "bones"]), lite: figure(meta, ["body"]) };
-  const on = () => (["full", "lite"] as const).filter((v) => figures[v].scene.visible);
+  const { bodies, openOther, ...own } = more;
+  const { parts, figures, on, hits, picks, pickers, palette, veilPalette } = figureParts(meta, start, setups, own);
+  let others = (): Variant[] => [];
   let split = false;
   const touched = {
     pane: 0,
     rays: [] as (number | undefined)[],
-    picks: [] as Variant[][],
+    picks,
     drawn: [] as Drawn[],
     fits: [] as THREE.Box3[],
   };
@@ -104,7 +133,8 @@ export function viewer(
     render(each?: (pane: number) => void) {
       view.panes().forEach((_, pane) => {
         each?.(pane);
-        touched.drawn.push({ pane, camera: view.state.camera, position: camera.position.toArray(), figures: on() });
+        const drawn = { pane, camera: view.state.camera, position: camera.position.toArray(), figures: on() };
+        touched.drawn.push({ ...drawn, others: others() });
       });
     },
     resize() {},
@@ -112,27 +142,8 @@ export function viewer(
     setCamera() {},
     dispose() {},
   } as unknown as View;
-  const hits: Record<Variant, number | null> = { full: null, lite: null };
-  const picker = (v: Variant): Picker => ({
-    sync: vi.fn(),
-    cell: () => (touched.picks.push(on()), hits[v]),
-  });
-  const pickers = { full: picker("full"), lite: picker("lite") };
-  const palette = createPaletteTexture(meta.palette);
-  const veilPalette = createPaletteTexture(meta.palette);
-  const v = new Viewer({
-    meta,
-    files: { full: "full.glb", lite: "lite.glb" },
-    canvas: { clientWidth: 100, clientHeight: 100 } as HTMLCanvasElement,
-    figures,
-    setups,
-    view,
-    palette,
-    veilPalette,
-    pickers,
-    start,
-    ...more,
-  });
+  const canvas = { clientWidth: 100, clientHeight: 100 } as HTMLCanvasElement;
+  const v = new Viewer({ ...parts, canvas, view, bodies, openOther });
   return {
     v,
     figures,
@@ -148,6 +159,8 @@ export function viewer(
       hits[v.compare ? (["full", "lite"] as const)[pane] : v.variant] = cell;
       v.click(0, 0);
     },
+    /** Record which models of another figure are on in each pane drawn. */
+    watch: (on: () => Variant[]) => (others = on),
   };
 }
 
@@ -156,6 +169,7 @@ interface Drawn {
   camera: THREE.Camera;
   position: number[];
   figures: Variant[];
+  others: Variant[];
 }
 
 export const cellOf = (meta: Meta, id: string) => meta.structures.find((s) => s.id === id)!.cell;

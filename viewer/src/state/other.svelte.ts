@@ -1,9 +1,8 @@
 import type { DebugState } from "../debug";
-import type { CameraState } from "../engine/view";
 import type { Viewer } from "../state.svelte";
 import { FILE, MAKING } from "./names";
 
-/** The other body as the comparison of the sexes drives it: what it has, and how it is shown (a Viewer of its own). */
+/** The other body as the comparison of the sexes drives it: what it has, and how it is shown (its figure). */
 export interface Other {
   /** Whether it has the pose, the clip and the equipment of an own pose that a view names. */
   has(view: Partial<DebugState>): boolean;
@@ -11,7 +10,6 @@ export interface Other {
   readonly startPose: string;
   /** Show a view, placing an own pose anew; resolves whether it could. */
   show(view: Partial<DebugState>): Promise<boolean>;
-  setCamera(camera: CameraState): void;
   /** The clip of that name at a time, where it shows it. */
   follow(clip: string | null, time: number): void;
 }
@@ -19,27 +17,7 @@ export interface Other {
 /** What the other body follows of this one. */
 type Source = Pick<
   Viewer,
-  | "state"
-  | "variant"
-  | "mode"
-  | "opacity"
-  | "xrayPick"
-  | "theme"
-  | "scene"
-  | "layers"
-  | "highlight"
-  | "stretchShown"
-  | "useShown"
-  | "useFrom"
-  | "roles"
-  | "pose"
-  | "clip"
-  | "time"
-  | "setup"
-  | "angles"
-  | "rootTranslation"
-  | "holds"
-  | "reach"
+  "state" | "useFrom" | "pose" | "clip" | "time" | "setup" | "angles" | "rootTranslation" | "holds" | "reach"
 >;
 
 /**
@@ -75,8 +53,8 @@ export function otherView(state: DebugState, other: Pick<Other, "has" | "startPo
 }
 
 /**
- * The other body beside this one: after each frame this one draws it takes its camera and the clip's time, and its
- * view where it changed, one handing at a time. `lacks` while it stands as it starts instead (the pane's note).
+ * The other body beside this one: after each frame this one draws it takes the clip's time, and the pose of its view
+ * where it changed, one handing at a time. `lacks` while it stands as it starts instead (the pane's note).
  */
 export class OtherBody {
   lacks = $state(false);
@@ -98,10 +76,9 @@ export class OtherBody {
     return this.#handing;
   }
 
-  /** After a frame this body drew: the camera, the clip's time, and the view where it changed. */
-  follow(camera: CameraState) {
+  /** After a frame this body drew: the clip's time, and the view where it changed. */
+  follow() {
     const s = this.#source;
-    this.#other.setCamera(camera);
     this.#other.follow(s.clip, s.time);
     const view = this.#key();
     if (view.length === this.#followed.length && view.every((v, i) => Object.is(v, this.#followed[i]))) return;
@@ -114,31 +91,12 @@ export class OtherBody {
     this.#stopped = true;
   }
 
-  // What the view handed depends on, cheap to read each frame: a state of the source is replaced where it changes, so a
-  // reference says it; the scene and the layers change in place.
+  // What the view handed depends on, cheap to read each frame: what the other body shows of it (`Figure.take`); the
+  // view chosen, the same for both figures, reaches it apart. A state of the source is replaced where it changes, so a
+  // reference says it.
   #key(): unknown[] {
     const s = this.#source;
-    return [
-      s.variant,
-      s.mode,
-      s.opacity,
-      s.xrayPick,
-      s.theme,
-      JSON.stringify(s.scene),
-      JSON.stringify(s.layers),
-      s.highlight,
-      s.stretchShown,
-      s.useShown,
-      s.useFrom,
-      s.roles,
-      s.pose,
-      s.clip,
-      s.setup,
-      s.angles,
-      s.rootTranslation,
-      s.holds,
-      s.reach,
-    ];
+    return [s.useFrom, s.pose, s.clip, s.setup, s.angles, s.rootTranslation, s.holds, s.reach];
   }
 
   // One handing at a time: a change meanwhile is handed on after it.
