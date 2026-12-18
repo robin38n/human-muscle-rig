@@ -116,6 +116,7 @@ def test_code_key_ignores_comments_and_formatting_and_does_not_poison_recording(
     monkeypatch.setattr(trace, "_parsed", {})
 
     with trace.recording() as used:
+        used.told = True  # leave out what this process imported before: another test may have opened a recording first
         k1 = cache.code_key("sample")
     rec = used.record()
     assert "pipeline/sample.py" not in rec["code"]
