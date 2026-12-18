@@ -115,6 +115,14 @@ const FACES: Record<string, [number, number]> = {
   back: [2, -1],
 }; // a face of a box: the axis it looks along and the sign
 
+/** The face of a box that a plane's unit normal looks out of: `FACES` the other way round. */
+export function faceOf(normal: Vec3): string {
+  const size = normal.map(Math.abs);
+  const axis = size.indexOf(Math.max(...size));
+  const sign = normal[axis] > 0 ? 1 : -1;
+  return Object.keys(FACES).find((face) => FACES[face][0] === axis && FACES[face][1] === sign)!;
+}
+
 /** Where a target of a motion file holds its anchor, in the form of the metadata (docs/INTEGRATION.md). */
 function targetOf(written: TargetSpec, props: PropSpec[]): HoldTarget {
   if (written.pin) return { kind: "pin" };
@@ -146,7 +154,8 @@ function targetOf(written: TargetSpec, props: PropSpec[]): HoldTarget {
 
 /**
  * A hold of a motion file in the form of the metadata: an anchor named without its side stands for both twins, and so
- * does a place of the body it is held on (`anchor`), each twin on the side of the anchor held on it.
+ * does a place of the body it is held on (`anchor`), each twin on the side of the anchor held on it. `holdSpec`
+ * (motionfile.ts) writes the form back; motionfile.test.ts holds the two to each other.
  */
 export function holdOf(spec: HoldSpec, props: PropSpec[], anchors: Meta["anchors"]): Hold {
   const out: Hold = {};
@@ -171,8 +180,8 @@ export function holdOf(spec: HoldSpec, props: PropSpec[], anchors: Meta["anchors
   return out;
 }
 
-/** The legs a pose or key bends to its held feet, by thigh joint: a twin stands for both. */
-export function reachOf(written: string[] | undefined, rig: Rig): string[] {
+/** The legs and arms a pose or key bends to what it holds, by thigh and upper arm joint: a twin stands for both. */
+export function reachOf(written: string[] | undefined, rig: Pick<Rig, "index">): string[] {
   return (written ?? []).flatMap((name) => (rig.index.has(name) ? [name] : [`${name}_r`, `${name}_l`]));
 }
 

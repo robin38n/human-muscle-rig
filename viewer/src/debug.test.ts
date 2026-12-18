@@ -1,18 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import {
-  ABOUT,
-  type DebugState,
-  type SetupProps,
-  formatState,
-  holdSpec,
-  nameOf,
-  poseSpec,
-  summarize,
-  tidyAngles,
-} from "./debug";
+import { ABOUT, type DebugState, formatState, nameOf, poseSpec, summarize, tidyAngles } from "./debug";
 import type { SavedHold } from "./engine/holds";
-import type { Vec3 } from "./engine/meta";
+import type { PropSpec, Vec3 } from "./engine/meta";
 import { TABLES, clipName, poseName, t } from "./i18n";
 
 describe("debug state", () => {
@@ -49,28 +39,28 @@ describe("debug state", () => {
     );
   });
 
-  it("writes the setup and hold an own pose keeps in the form of rig/motion/, as the poses there do", () => {
-    const props: SetupProps = [
+  it("sets what an own pose keeps in the short form of rig/motion/: setup, hold and reach, then the joints", () => {
+    const props: PropSpec[] = [
       { id: "wall", kind: "box", at: [0, 1.2, -0.55] },
       { id: "bar", kind: "cylinder", at: [0, 2.3, 0], axis: "x" },
+      { id: "ring", kind: "ring", at: [0.3, 2.5, 0], strap: 0.9, radius: 0.12, tube: 0.015 },
     ];
     const floor = { kind: "plane" as const, prop: "floor", point: [0, 0, 0] as Vec3, normal: [0, 1, 0] as Vec3 };
     const hold: SavedHold = {
       back: { kind: "plane", prop: "wall", point: [0, 1.2, -0.5], normal: [0, 0, 1] },
       heel_r: floor,
       heel_l: floor,
-      ball_r: floor,
       palm_r: { kind: "line", prop: "bar", point: [0, 2.3, 0], axis: [1, 0, 0] },
       palm_l: { kind: "point", prop: "bar", point: [0.15, 2.3, 0] },
-      hand_r: { kind: "point", point: [0.3, 1, 0.2] }, // a pin kept at its place: a pose cannot say it
+      fist_r: { kind: "point", prop: "ring", point: [0.4, 1.3, -0.2], tilt: 15 },
+      hand_r: { kind: "point", point: [0.3, 1, 0.2] }, // a pin kept at its place
     };
-    expect(holdSpec(hold, props)).toBe(
-      "{back: {prop: wall, face: front}, heel: floor, ball_r: floor, palm_r: bar, palm_l: {prop: bar, at: 0.15}}",
-    );
-    expect(holdSpec({ top: { ...floor, prop: "wall" } }, props)).toBe("{top: wall}");
-    expect(holdSpec({ hand_r: { kind: "point", point: [0, 0, 0] } }, props)).toBeNull();
-    expect(poseSpec("my_pose", { thigh_r: { flexion: 45 } }, { setup: "wall", hold, props })).toBe(
-      `  my_pose:\n    setup: wall\n    hold: ${holdSpec(hold, props)}\n    thigh_r: {flexion: 45}\n`,
+    const kept = { setup: "wall", hold, props, reach: ["thigh_r", "thigh_l"] };
+    expect(poseSpec("my_pose", { thigh_r: { flexion: 45 } }, kept)).toBe(
+      "  my_pose:\n    setup: wall\n" +
+        "    hold: {back: {prop: wall, face: front}, heel: floor, palm_r: bar, palm_l: {prop: bar, at: 0.15}, " +
+        "fist_r: {prop: ring, swing: [0.1, -0.2], tilt: 15}, hand_r: pin}\n" +
+        "    reach: [thigh]\n    thigh_r: {flexion: 45}\n",
     );
     expect(poseSpec("on_floor", {}, { setup: null, hold: { heel_r: floor, heel_l: floor }, props: [] })).toBe(
       "  on_floor:\n    hold: {heel: floor}\n",
@@ -79,6 +69,7 @@ describe("debug state", () => {
     const legs = (reach: string[]) => poseSpec("squat", {}, { setup: null, hold: feet, props: [], reach });
     expect(legs(["thigh_r", "thigh_l"])).toBe("  squat:\n    hold: {heel: floor, ball: floor}\n    reach: [thigh]\n");
     expect(legs(["thigh_l"])).toContain("    reach: [thigh_l]\n");
+    expect(legs(["upper_arm_r", "thigh_r", "upper_arm_l", "thigh_l"])).toContain("    reach: [upper_arm, thigh]\n");
   });
 
   it("sums up a state for the preview", () => {

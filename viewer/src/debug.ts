@@ -1,7 +1,18 @@
 // The debug state: everything needed to rebuild what the viewer shows, as text to paste into a chat.
 import type { Theme } from "./engine/backdrop";
 import type { SavedHold } from "./engine/holds";
-import type { ClipSpec, Mode, MotionFile, PoseSpec, Variant, Vec3, ViewSpec } from "./engine/meta";
+import type {
+  ClipSpec,
+  Mode,
+  MotionFile,
+  PoseSpec,
+  PropSpec,
+  TargetSpec,
+  Variant,
+  Vec3,
+  ViewSpec,
+} from "./engine/meta";
+import { poseOf } from "./engine/motionfile";
 import type { Angles } from "./engine/rig";
 import type { Role } from "./engine/roles";
 import type { CameraState } from "./engine/view";
@@ -120,76 +131,36 @@ export function summarize(state: DebugState): Summary {
   };
 }
 
-/** The props of a setup as the metadata lists them (the ones a hold is written with). */
-export type SetupProps = { id: string; kind: string; at: Vec3; axis?: string }[];
+// A target in the short form of rig/motion/: a prop's id alone, `pin`, else as a motion file writes it.
+const short = (target: TargetSpec) =>
+  target.pin ? "pin" : Object.keys(target).length === 1 && target.prop ? target.prop : target;
 
-const FACES = [
-  ["right", "left"],
-  ["bottom", "top"],
-  ["back", "front"],
-]; // by axis, then by the sign of the normal
-
-/** A target in the form rig/motion/ writes it; null for a pin kept at its place, which a pose cannot say. */
-function targetSpec(entry: SavedHold[string], props: SetupProps): string | null {
-  if (entry.prop === "floor") return "floor";
-  const prop = props.find((p) => p.id === entry.prop);
-  if (!prop) return null;
-  if (entry.kind === "line") return prop.id;
-  if (prop.kind === "ring") {
-    const r = (v: number) => Math.round(v * 1e4) / 1e4;
-    const swing = [r(entry.point[0] - prop.at[0]), r(entry.point[2] - prop.at[2])];
-    const options = [
-      swing[0] || swing[1] ? `swing: [${swing.join(", ")}]` : "",
-      entry.tilt ? `tilt: ${entry.tilt}` : "",
-    ];
-    return options.some(Boolean) ? `{prop: ${prop.id}, ${options.filter(Boolean).join(", ")}}` : prop.id;
-  }
-  if (entry.kind === "point") {
-    const i = "xyz".indexOf(prop.axis ?? "x");
-    const at = entry.point[i] - prop.at[i];
-    return `{prop: ${prop.id}, at: ${Math.round(at * 1e4) / 1e4}}`;
-  }
-  const normal = entry.normal!;
-  const axis = normal.map(Math.abs).indexOf(Math.max(...normal.map(Math.abs)));
-  const face = FACES[axis][normal[axis] > 0 ? 1 : 0];
-  return face === "top" ? prop.id : `{prop: ${prop.id}, face: ${face}}`;
-}
-
-/** A hold in the form rig/motion/ writes it: `{anchor: target}`, a pair of twins that agree as one anchor. */
-export function holdSpec(hold: SavedHold, props: SetupProps): string | null {
-  const written = new Map<string, string>();
-  for (const [anchor, entry] of Object.entries(hold)) {
-    const text = targetSpec(entry, props);
-    if (text) written.set(anchor, text);
-  }
-  const entries: string[] = [];
-  for (const [anchor, text] of written) {
-    const twin = anchor.replace(/_([rl])$/, (_, side: string) => `_${side === "r" ? "l" : "r"}`);
-    if (anchor === twin || written.get(twin) !== text) entries.push(`${anchor}: ${text}`);
-    else if (anchor.endsWith("_r")) entries.push(`${anchor.slice(0, -2)}: ${text}`);
-  }
-  return entries.length ? `{${entries.join(", ")}}` : null;
+/** Flow style, as YAML writes a mapping or a list on one line. */
+function flow(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(flow).join(", ")}]`;
+  if (typeof value !== "object" || value === null) return String(value);
+  return `{${Object.entries(value)
+    .map(([key, v]) => `${key}: ${flow(v)}`)
+    .join(", ")}}`;
 }
 
 /**
- * A pose for rig/motion.yaml: `name:`, the `setup:`, `hold:` and `reach:` of an own pose that keeps holds, one line
- * per joint.
+ * A pose for rig/motion.yaml: `name:`, then what `poseOf` writes of the own pose (the `setup`, `hold` and `reach` it
+ * keeps, then one line per joint) in the short form. A saved file has the same, in the public form.
  */
 export function poseSpec(
   name: string,
   angles: Angles,
-  kept?: { setup: string | null; hold: SavedHold; props: SetupProps; reach?: string[] },
+  kept?: { setup: string | null; hold: SavedHold; props: PropSpec[]; reach?: string[] },
 ): string {
-  const hold = kept && holdSpec(kept.hold, kept.props);
-  const legs = kept?.reach ?? [];
-  const both = legs.length === 2 && legs.every((thigh) => thigh.startsWith("thigh_"));
-  const reach = legs.length && `    reach: [${both ? "thigh" : legs.join(", ")}]`;
-  const keeps = [kept?.setup && `    setup: ${kept.setup}`, hold && `    hold: ${hold}`, reach].filter(Boolean);
-  const lines = Object.entries(tidyAngles(angles)).map(
-    ([joint, a]) =>
-      `    ${joint}: {${Object.entries(a)
-        .map(([dof, v]) => `${dof}: ${v}`)
-        .join(", ")}}`,
-  );
-  return [`  ${name}:`, ...keeps, ...lines].join("\n") + "\n";
+  const own = { angles, setup: kept?.setup ?? null, hold: kept?.hold ?? null, reach: kept?.reach ?? [] };
+  const { setup, hold, reach, angles: joints = {} } = poseOf(own, kept?.props ?? []);
+  const targets = hold && Object.fromEntries(Object.entries(hold).map(([anchor, target]) => [anchor, short(target)]));
+  const lines = [
+    setup && `    setup: ${setup}`,
+    targets && `    hold: ${flow(targets)}`,
+    reach && `    reach: ${flow(reach)}`,
+    ...Object.entries(joints).map(([joint, rotations]) => `    ${joint}: ${flow(rotations)}`),
+  ];
+  return [`  ${name}:`, ...lines.filter(Boolean)].join("\n") + "\n";
 }

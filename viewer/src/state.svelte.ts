@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { type Body, type BodyId, bodiesIn, changeBody, startBody } from "./bodies";
-import { type DebugState, type Mark, type SetupProps, type UseSource, nameOf, poseSpec, tidyAngles } from "./debug";
+import { type DebugState, type Mark, type UseSource, nameOf, poseSpec, tidyAngles } from "./debug";
 import { FLOOR, type Anchor, type Held, type Skin, type Surface, type Target, Holds, toTarget } from "./engine/holds";
 import { FPS, type Played, reachOf } from "./engine/keys";
 import type { LetGoRefused, Making } from "./engine/making";
@@ -1127,7 +1127,7 @@ export class Viewer {
       this.holds?.length && {
         setup: this.setup,
         hold: this.placer.describe(this.holds),
-        props: this.#props() as SetupProps,
+        props: this.#props(),
         reach: this.reach,
       };
     return poseSpec(name, this.angles ?? this.#currentAngles(), kept || undefined);

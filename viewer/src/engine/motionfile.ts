@@ -2,8 +2,8 @@
 // replaces the example's, `base` may name an example), its poses placed and its clips played by the reference runtime
 // (`Holds.pose`, `playClip`); and the own pose saved into it, in the public form (schema/motion.schema.json).
 import { type Holds, type SavedHold, placesOf, turned } from "./holds";
-import { type Played, holdOf, placeClip, planClip, playClip, reaching } from "./keys";
-import type { Clip, HoldSpec, Meta, MotionFile, Pose, PoseSpec, PropSpec, TargetSpec, Vec3 } from "./meta";
+import { type Played, faceOf, holdOf, placeClip, planClip, playClip, reaching } from "./keys";
+import type { Clip, HoldSpec, HoldTarget, Meta, MotionFile, Pose, PoseSpec, PropSpec, TargetSpec, Vec3 } from "./meta";
 import { type Angles, type Rig, toRotations } from "./rig";
 
 /** A motion file opened in the viewer, and what the runtime makes of it. */
@@ -529,43 +529,38 @@ export interface Own {
   reach: string[];
 }
 
-const BOX_FACES = [
-  ["right", "left"],
-  ["bottom", "top"],
-  ["back", "front"],
-]; // by axis, then by the sign of the normal
-
 const round = (v: number, step: number) => Math.round(v / step) * step;
+const metres = (v: number) => Math.round(v * 1e4) / 1e4 + 0; // to 0.1 mm, without a -0
+
+/** The holds `holdSpec` writes: the own pose's, or as the metadata gives them (what `holdOf` reads). */
+type Kept = Record<string, SavedHold[string] | HoldTarget>;
 
 // A held place as a motion file writes it; a point without a prop is a pin, kept where the anchor was.
-function targetSpec(entry: SavedHold[string], props: PropSpec[]): TargetSpec {
+function targetSpec(held: Kept[string], props: PropSpec[]): TargetSpec {
+  if (held.kind === "body") return { anchor: held.anchor };
+  if (held.kind === "pin") return { pin: true };
+  const entry: SavedHold[string] = held;
   if (!entry.prop) return { pin: true };
   if (entry.prop === "floor") return { prop: "floor" };
   const prop = props.find((p) => p.id === entry.prop);
   if (!prop) throw new Error(`no prop ${entry.prop} on stage`);
   if (prop.kind === "ring") {
-    const swing: [number, number] = [
-      round(entry.point[0] - prop.at[0], 1e-4),
-      round(entry.point[2] - prop.at[2], 1e-4),
-    ];
-    return {
-      prop: prop.id,
-      ...((swing[0] || swing[1]) && { swing }),
-      ...(entry.tilt && { tilt: entry.tilt }),
-    };
+    const swing: [number, number] = [metres(entry.point[0] - prop.at[0]), metres(entry.point[2] - prop.at[2])];
+    return { prop: prop.id, ...((swing[0] || swing[1]) && { swing }), ...(entry.tilt && { tilt: entry.tilt }) };
   }
   if (prop.kind === "cylinder") {
     const i = "xyz".indexOf(prop.axis!);
-    return entry.kind === "line" ? { prop: prop.id } : { prop: prop.id, at: round(entry.point[i] - prop.at[i], 1e-4) };
+    return entry.kind === "line" ? { prop: prop.id } : { prop: prop.id, at: metres(entry.point[i] - prop.at[i]) };
   }
-  const normal = entry.normal!;
-  const axis = normal.map(Math.abs).indexOf(Math.max(...normal.map(Math.abs)));
-  const face = BOX_FACES[axis][normal[axis] > 0 ? 1 : 0];
+  const face = faceOf(entry.normal!);
   return face === "top" ? { prop: prop.id } : { prop: prop.id, face };
 }
 
-/** A hold as a motion file writes it: by anchor, twins held alike as one entry without `_r` or `_l`. */
-export function holdSpec(hold: SavedHold, props: PropSpec[]): HoldSpec {
+/**
+ * A hold as a motion file writes it: by anchor, twins held alike as one entry without `_r` or `_l`. The one writer of
+ * a hold: a saved file keeps its `HoldSpec` as JSON, and the Joints tab's copy sets it as YAML (`poseSpec` in debug.ts).
+ */
+export function holdSpec(hold: Kept, props: PropSpec[]): HoldSpec {
   const written = Object.fromEntries(Object.entries(hold).map(([anchor, entry]) => [anchor, targetSpec(entry, props)]));
   const out: HoldSpec = {};
   for (const [anchor, spec] of Object.entries(written)) {
@@ -577,7 +572,7 @@ export function holdSpec(hold: SavedHold, props: PropSpec[]): HoldSpec {
   return out;
 }
 
-/** Thigh joints as a motion file writes them: both twins as one. */
+/** Names of joints or anchors as a motion file writes them (`reach`, `letGo`): both twins as one. */
 export function legsSpec(reach: string[]): string[] {
   const out: string[] = [];
   for (const thigh of reach) {

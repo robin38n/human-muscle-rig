@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { type Skin, Holds, placesOf } from "./holds";
-import { playClip } from "./keys";
-import type { Meta, MotionFile, PortsFile, Quat, Vec3 } from "./meta";
+import { poseSpec } from "../debug";
+import { type SavedHold, type Skin, Holds, placesOf } from "./holds";
+import { holdOf, playClip, reachOf } from "./keys";
+import type { Hold, HoldSpec, Meta, MotionFile, PortsFile, PropSpec, Quat, Vec3 } from "./meta";
 import { type Own, based, checked, formatFile, freeName, holdSpec, open, spelled, withPose } from "./motionfile";
 import { type Angles, Rig, fromRotations } from "./rig";
 
@@ -24,6 +25,44 @@ const base: { file: MotionFile; angles: Record<string, Angles> } | null = exampl
     file: read("../../../tests/data/base-rule.motion.json"),
     angles: read("../../../tests/data/base-rule.angles.json"),
   };
+
+// What the copy writes is YAML in flow style: words, numbers, {key: value, …} and […].
+function readFlow(text: string): unknown {
+  let i = 0;
+  const blank = () => {
+    while (text[i] === " ") i++;
+  };
+  const word = () => {
+    const from = i;
+    while (i < text.length && !" ,:]}".includes(text[i])) i++;
+    const w = text.slice(from, i);
+    return /^-?[\d.]+$/.test(w) ? Number(w) : w;
+  };
+  const value = (): unknown => {
+    blank();
+    const open = text[i];
+    if (open !== "{" && open !== "[") return word();
+    i++;
+    const [list, mapping]: [unknown[], Record<string, unknown>] = [[], {}];
+    for (;;) {
+      blank();
+      if (text[i] === "}" || text[i] === "]") {
+        i++;
+        return open === "[" ? list : mapping;
+      }
+      if (open === "[") list.push(value());
+      else {
+        const key = String(word());
+        blank();
+        i++; // the colon
+        mapping[key] = value();
+      }
+      blank();
+      if (text[i] === ",") i++;
+    }
+  };
+  return value();
+}
 
 const DEGREES = 0.01; // as motion.test.ts
 const METRES = 1e-4;
@@ -406,6 +445,82 @@ describe("saving the own pose", () => {
       palm_l: { prop: "bar", at: 0.25 },
       back: { pin: true },
     });
+  });
+
+  it("writes the hold and reach of an own pose, saved and copied, as the targets the runtime reads back", () => {
+    const ring = (id: string, x: number): PropSpec => ({
+      id,
+      kind: "ring",
+      at: [x, 2.5, 0],
+      strap: 0.9,
+      radius: 0.12,
+      tube: 0.015,
+    });
+    const stage = [...props, bar, ring("ring_a", 0.3), ring("ring_b", -0.3)];
+    const names = ["heel", "ball", "palm", "fist", "hand", "knee", "elbow"].flatMap((n) => [`${n}_r`, `${n}_l`]);
+    const anchors = Object.fromEntries(
+      [...names, "back"].map((n) => [n, { region: [], along: [1, 0, 0] }]),
+    ) as Meta["anchors"];
+    const joints = { index: new Map(["thigh_r", "thigh_l", "upper_arm_r", "upper_arm_l"].map((n, i) => [n, i])) };
+    // what the writer gives back: twins alike as one entry, twins that differ apart, a ring's swing and tilt, a pin, a body hold
+    const written: HoldSpec = {
+      heel: { prop: "floor" },
+      ball_r: { prop: "step", face: "front" },
+      ball_l: { prop: "step" },
+      back: { prop: "step", face: "back" },
+      palm_r: { prop: "bar" },
+      palm_l: { prop: "bar", at: 0.15 },
+      fist_r: { prop: "ring_a", swing: [0.1, -0.2], tilt: 15 },
+      fist_l: { prop: "ring_b" },
+      hand: { pin: true },
+      elbow_r: { anchor: "knee_r" },
+    };
+    const hold = holdOf(written, stage, anchors);
+    expect(holdSpec(hold, stage)).toEqual(written);
+    expect(() => holdSpec({ x: { kind: "plane", prop: "gone", point: [0, 0, 0], normal: [0, 1, 0] } }, [])).toThrow(
+      /no prop gone/,
+    );
+
+    // the own pose keeps a pin as a point at its place and no hold on the body (`Holds.targets` leaves it out)
+    const kept = Object.entries(hold).filter(([, target]) => target.kind !== "body");
+    const keptHold = Object.fromEntries(kept) as Hold;
+    const own = Object.fromEntries(
+      kept.map(([anchor, target]) => [
+        anchor,
+        target.kind === "pin" ? { kind: "point", point: [0.3, 1, 0.2] } : target,
+      ]),
+    ) as SavedHold;
+    const { elbow_r: _, ...spec } = written;
+    const reach = ["thigh_r", "thigh_l", "upper_arm_r", "upper_arm_l"];
+    const pose = {
+      angles: { thigh_r: { flexion: 61.234, abduction: -2 }, root: { flexion: 0.004 } },
+      setup: "stage",
+      hold: own,
+      reach,
+    };
+
+    const saved = JSON.parse(formatFile(withPose(null, "p", pose, stage))).poses.p;
+    expect(saved).toEqual({
+      setup: "stage",
+      hold: spec,
+      reach: ["thigh", "upper_arm"],
+      angles: { thigh_r: { flexion: 61.23, abduction: -2 } },
+    });
+    expect(holdOf(saved.hold, stage, anchors)).toEqual(keptHold);
+    expect(reachOf(saved.reach, joints)).toEqual(reach);
+
+    // the copy: the same entries in the short form of rig/motion/, which `public_form` (pipeline/pose.py) writes out in full
+    const text = poseSpec("p", pose.angles, { setup: pose.setup, hold: own, props: stage, reach });
+    const copied = Object.fromEntries(
+      [...text.matchAll(/^ {4}(\w+): (.*)$/gm)].map(([, entry, value]) => [entry, readFlow(value)]),
+    ) as Record<string, unknown>;
+    const full = (target: unknown) =>
+      target === "pin" ? { pin: true } : typeof target === "string" ? { prop: target } : target;
+    expect(copied.setup).toBe(saved.setup);
+    expect(copied.reach).toEqual(saved.reach);
+    expect(copied.thigh_r).toEqual(saved.angles.thigh_r);
+    expect(Object.keys(copied.hold as object)).toEqual(Object.keys(saved.hold));
+    expect(Object.fromEntries(Object.entries(copied.hold as object).map(([a, t]) => [a, full(t)]))).toEqual(saved.hold);
   });
 
   it("adds the own pose by a name of its own, or in the place of the pose it was taken from", () => {
