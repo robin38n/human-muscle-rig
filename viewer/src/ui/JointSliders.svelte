@@ -34,7 +34,7 @@
     zero={Math.min(row.max, Math.max(row.min, 0))}
     changed={differs(angles, start, [row])}
     oninput={(v) => viewer.setAngle(row.joint, row.dof, v)}
-    onchange={() => viewer.ground()}
+    onchange={() => viewer.endEdit()}
     onreset={() => viewer.resetAngles([row])}
   />
 {/each}
@@ -49,7 +49,7 @@
     value={grip}
     changed={differs(angles, start, fingers)}
     oninput={(v) => viewer.setGrip(handle, v)}
-    onchange={() => viewer.ground()}
+    onchange={() => viewer.endEdit()}
     onreset={() => viewer.resetAngles(fingers)}
   />
 {/if}

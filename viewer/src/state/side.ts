@@ -1,10 +1,10 @@
-import type * as THREE from "three";
 import type { UseSource } from "../debug";
 import type { Making } from "../engine/making";
-import type { Hold, MotionFile, Pose, PoseSpec, PropSpec, Variant, Vec3 } from "../engine/meta";
+import type { MotionFile, Pose, PoseSpec, PropSpec, Variant } from "../engine/meta";
 import type { Opened } from "../engine/motionfile";
 import type { Angles } from "../engine/rig";
 import type { View } from "../engine/view";
+import type { OwnPose } from "./own.svelte";
 
 /**
  * The figure's side as the parts of the state in this folder reach it beyond the Viewer's public members: the
@@ -21,17 +21,10 @@ export interface Side {
   /** Nothing to undo or redo from here on. */
   clearHistory(): void;
 
-  /** The pose of the opened file the own pose was taken over from, which saving replaces; null for none. */
-  origin(): string | null;
-  setOrigin(name: string | null): void;
+  /** The own pose (state/own.svelte.ts). */
+  readonly own: OwnPose;
   /** Continue from what is shown as an own pose, with its holds and the legs that reach. */
   takeOver(): void;
-  /** An own pose shown as it is given, without placing it by its holds. */
-  applyCustom(angles: Angles, rootTranslation: Vec3): void;
-  /** An own pose kept by `hold` and the limbs of `reach` where they are in the frame `q` at `root`; else on the floor. */
-  keep(angles: Angles, hold: Hold | null, reach: string[], q: THREE.Quaternion[] | null, root: Vec3): void;
-  /** The own pose's holds with the feet of the limbs that reach pinned where they are now. */
-  keepHolds(): void;
   /** The own pose on the equipment of `setup`, letting go of what it held on props that are gone. */
   putOn(setup: string | null): void;
 

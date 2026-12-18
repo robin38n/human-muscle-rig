@@ -1,20 +1,10 @@
-import type { Held, Leg } from "../engine/holds";
 import type { Making } from "../engine/making";
-import type { Vec3 } from "../engine/meta";
 import type { Angles } from "../engine/rig";
-import type { Viewer } from "../state.svelte";
+import type { OwnSnapshot } from "./own.svelte";
 
 /** What an edit of the own pose or the clip being made changes, as undo gives it back. */
-export interface Snapshot {
-  angles: Angles | null;
-  rootTranslation: Vec3;
-  holds: Held[] | null;
-  reach: string[];
-  base: Viewer["base"];
+export interface Snapshot extends OwnSnapshot {
   setup: string | null;
-  fixed: Held[];
-  legs: Leg[];
-  origin: string | null;
   making: Making | null;
   key: number | null;
   keyPose: { pose: string; angles: Angles } | null;

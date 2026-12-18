@@ -381,69 +381,27 @@ describe.skipIf(!meta)("the comparison of both models", () => {
 describe.skipIf(!meta || !examples || !surfaces)("holds of the own pose", () => {
   const m = meta!;
   const posed = () => viewer(m, "full", new Map(), { motion: examples!, surface: (name) => surfaces![name] });
-  const world = (v: Viewer) => v.rig.world(v.rig.solve(v.angles!), v.rootTranslation);
-  const at = (v: Viewer, anchor: string) => v.placer.at(v.placer.anchors.get(anchor)!, world(v));
-  const metres = (a: THREE.Vector3, b: THREE.Vector3) => a.distanceTo(b);
 
-  it("holds an anchor on what is chosen, bends the legs to their held feet and keeps them there", () => {
+  // the rule is the own pose's (state/own.test.ts); here what the panel and a pasted state ask of it
+  it("holds an anchor on what is chosen, switches the limbs that reach, undoes, resets and lets go", async () => {
     const { v } = posed();
     v.selectPose("squat_bottom");
     v.setTab("joints"); // taken over with its holds and its legs that reach
-    expect(v.holds!.map((h) => h.anchor.name)).toEqual(["heel_r", "heel_l", "ball_r", "ball_l"]);
-    expect(v.reach).toEqual(["thigh_r", "thigh_l"]);
-    expect(["heel_r", "ball_l"].map((a) => v.heldOn(a))).toEqual(["floor", "floor"]);
-    const feet = ["heel_r", "ball_r", "heel_l", "ball_l"].map((a) => at(v, a));
-    const hips = v.rootTranslation[1];
-    v.setAngle("shin_r", "flexion", v.angles!.shin_r.flexion + 6);
-    v.setAngle("shin_l", "flexion", v.angles!.shin_l.flexion + 6);
-    expect(v.rootTranslation[1]).toBeLessThan(hips - 0.01); // sinks
-    ["heel_r", "ball_r", "heel_l", "ball_l"].forEach((a, k) => expect(metres(at(v, a), feet[k]), a).toBeLessThan(1e-4));
-    // a heel let go: that leg no longer reaches
+    expect([v.heldOn("heel_r"), v.reach]).toEqual(["floor", ["thigh_r", "thigh_l"]]);
     v.setHold("heel_r", null);
-    expect([v.heldOn("heel_r"), v.canReach("thigh_r"), v.reach]).toEqual([null, false, ["thigh_l"]]);
-    v.setReach("thigh_r", true); // refused
-    expect(v.reach).toEqual(["thigh_l"]);
+    v.setReach("thigh_r", true); // refused: its heel is free
+    expect([v.reach, v.edited]).toEqual([["thigh_l"], true]);
+    v.undo();
+    expect([v.heldOn("heel_r"), v.reach]).toEqual(["floor", ["thigh_r", "thigh_l"]]);
     v.setHold("heel_r", "pin");
-    v.setReach("thigh_r", true);
-    expect(v.reach).toEqual(["thigh_l", "thigh_r"]);
-    expect(v.edited).toBe(true);
     v.resetPose();
-    expect([v.heldOn("heel_r"), v.reach, v.edited]).toEqual(["floor", ["thigh_r", "thigh_l"], false]);
+    expect([v.heldOn("heel_r"), v.edited]).toEqual(["floor", false]);
+    // a pasted state's legs reach only where their feet are held
+    const { hold, ...state } = v.state();
+    await v.setState({ ...state, hold: { heel_l: hold!.heel_l, ball_l: hold!.ball_l } });
+    expect(v.reach).toEqual(["thigh_l"]);
     v.letGo();
     expect([v.holds, v.reach]).toEqual([null, []]);
-  });
-
-  it("bends an arm to its held hand where its switch is on, and keeps the hand there", () => {
-    const { v } = posed();
-    v.selectPose("pike");
-    v.setTab("joints"); // taken over with its holds and its arms that reach
-    expect(v.arms).toEqual(["upper_arm_r", "upper_arm_l"]);
-    expect(v.reach).toEqual(["upper_arm_r", "upper_arm_l"]);
-    // a hand holds with one anchor; the legs need heel and ball, and only the balls are held
-    expect(["upper_arm_r", "upper_arm_l", "thigh_r"].map((joint) => v.canReach(joint))).toEqual([true, true, false]);
-    const palms = ["flat_palm_r", "flat_palm_l"].map((a) => at(v, a));
-    const before = v.angles!.forearm_r?.flexion ?? 0;
-    v.setAngle("forearm_r", "flexion", before + 2);
-    v.setAngle("forearm_l", "flexion", (v.angles!.forearm_l?.flexion ?? 0) + 2);
-    ["flat_palm_r", "flat_palm_l"].forEach((a, k) => expect(metres(at(v, a), palms[k]), a).toBeLessThan(1e-4));
-    expect(v.angles!.forearm_r?.flexion ?? 0).not.toBe(before + 2); // the elbow is bent by what the hand needs
-
-    // switched off, the arm stays as it is set and the hand goes with it
-    v.setReach("upper_arm_r", false);
-    expect(v.reach).toEqual(["upper_arm_l"]);
-    v.setAngle("forearm_r", "flexion", (v.angles!.forearm_r?.flexion ?? 0) - 4);
-    expect(metres(at(v, "flat_palm_r"), palms[0])).toBeGreaterThan(1e-3);
-    v.setReach("upper_arm_r", true);
-    expect(v.reach).toEqual(["upper_arm_l", "upper_arm_r"]);
-
-    // a hand holds nothing, or two places: the switch is shut, and a hold let go ends the reach
-    v.setHold("palm_r", "floor");
-    expect([v.canReach("upper_arm_r"), v.reach]).toEqual([false, ["upper_arm_l"]]);
-    v.setHold("palm_r", null);
-    v.setHold("flat_palm_l", null);
-    expect([v.canReach("upper_arm_l"), v.reach]).toEqual([false, []]);
-    v.setReach("upper_arm_l", true); // refused
-    expect(v.reach).toEqual([]);
   });
 });
 

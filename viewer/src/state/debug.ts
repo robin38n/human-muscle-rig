@@ -63,9 +63,7 @@ type Calls = Pick<
   | "applyPose"
   | "currentAngles"
   | "currentPose"
-  | "setOrigin"
-  | "applyCustom"
-  | "keepHolds"
+  | "own"
   | "showSetup"
   | "applyLook"
   | "restretch"
@@ -177,17 +175,7 @@ export class DebugStates {
         ? { ...s.useFrom, name: this.#side.keyOf(s.useFrom.kind, s.useFrom.name) }
         : null;
       const held = s.hold ? (this.#viewer.placer.targets(s.hold).filter((h) => h.target !== "pin") as Held[]) : [];
-      this.#viewer.holds = held.length ? held : null;
-      this.#viewer.reach = this.#viewer.holds ? (s.reach ?? []) : [];
-      this.#side.setOrigin(null);
-      this.#side.applyCustom(s.angles, s.rootTranslation ?? [0, 0, 0]);
-      this.#side.keepHolds();
-      this.#viewer.base = {
-        angles: s.angles,
-        rootTranslation: this.#viewer.rootTranslation,
-        holds: this.#viewer.holds,
-        reach: this.#viewer.reach,
-      };
+      this.#side.own.start(s.angles, s.rootTranslation ?? [0, 0, 0], { holds: held, reach: s.reach });
       if (s.setup !== undefined) this.#side.showSetup(s.setup); // an own pose keeps the equipment it was made on
     }
     if (s.camera) this.#side.view.setCamera(s.camera);

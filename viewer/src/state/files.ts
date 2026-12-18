@@ -28,7 +28,7 @@ type Uses = Pick<
   Viewer,
   "body" | "rig" | "meta" | "placer" | "opened" | "making" | "made" | "madeKey" | "angles" | "holds" | "reach" | "setup"
 >;
-type Calls = Pick<Side, "examples" | "origin" | "setOrigin" | "open" | "addSetup">;
+type Calls = Pick<Side, "examples" | "own" | "open" | "addSetup">;
 
 /**
  * The motion files beside the examples: the library, each file read when the viewer starts, and the file opened on top
@@ -118,7 +118,7 @@ export class MotionFiles {
 
   /** Close the opened file: the examples it replaced come back. */
   closeFile() {
-    this.#side.setOrigin(null);
+    this.#side.own.origin = null;
     this.#side.open(null);
   }
 
@@ -135,7 +135,7 @@ export class MotionFiles {
       if (!this.#viewer.made) throw new Error(`clip ${this.#viewer.making.name} cannot be played, so it is not saved`);
       saved = withClip(file, this.#viewer.making);
     } else if (this.#viewer.angles) {
-      const name = this.#side.origin() ?? freeName(file);
+      const name = this.#side.own.origin ?? freeName(file);
       const hold = this.#viewer.holds && this.#viewer.placer.describe(this.#viewer.holds);
       saved = withPose(
         file,
@@ -143,7 +143,7 @@ export class MotionFiles {
         { angles: this.#viewer.angles, setup: this.#viewer.setup, hold, reach: this.#viewer.reach },
         this.props(),
       );
-      this.#side.setOrigin(name);
+      this.#side.own.origin = name;
     }
     if (this.#viewer.body !== "male") saved = { body: this.#viewer.body, ...saved };
     const fresh = this.#viewer.making ? `${this.#viewer.making.name}.motion.json` : "my-poses.json";

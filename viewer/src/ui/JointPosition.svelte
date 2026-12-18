@@ -29,12 +29,12 @@
     viewer.moveHandle(handle, from, axis, cm / 100);
     held = { from, reached: now };
   }
-  // Letting go sets the figure down. A slider only reports it when its value has changed, and one pushed
-  // against a limit has not, so the pointer is watched as well.
+  // Letting go ends the edit. A slider only reports it when its value has changed, and one pushed against a
+  // limit has not, so the pointer is watched as well.
   function release() {
     if (!held) return;
     held = null;
-    viewer.ground();
+    viewer.endEdit();
   }
   function reset(axis: Axis) {
     held = null;

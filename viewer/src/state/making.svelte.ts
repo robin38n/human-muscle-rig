@@ -54,8 +54,7 @@ type Calls = Pick<
   | "applyPose"
   | "showSetup"
   | "hasSetup"
-  | "keep"
-  | "setOrigin"
+  | "own"
   | "showUse"
   | "putOn"
   | "setClips"
@@ -225,17 +224,10 @@ export class ClipMaker {
     if (made) {
       const f = Math.min(Math.round(key.time * FPS), made.frames.times.length - 1);
       const [q, root] = [made.frames.rotations[f], made.frames.rootTranslation[f]];
-      this.#side.keep(angles, this.#heldAt(k) ?? null, this.#at(made.frames.reach, key.time)?.reach ?? [], q, root);
+      this.#side.own.keep(angles, this.#heldAt(k) ?? null, this.#at(made.frames.reach, key.time)?.reach ?? [], q, root);
     } else {
-      this.#side.keep(angles, null, [], null, [0, 0, 0]);
+      this.#side.own.keep(angles, null, [], null, [0, 0, 0]);
     }
-    this.#side.setOrigin(null);
-    this.#viewer.base = {
-      angles: this.#viewer.angles!,
-      rootTranslation: this.#viewer.rootTranslation,
-      holds: this.#viewer.holds,
-      reach: this.#viewer.reach,
-    };
     this.#side.showUse({ kind: "clip", name: this.madeKey! });
     this.#keyPose = { pose: key.pose, angles: this.#viewer.angles! };
   }

@@ -1,19 +1,7 @@
 import * as THREE from "three";
 import { type Body, type BodyId, bodiesIn, changeBody, startBody, viewBeside } from "./bodies";
 import { type DebugState, type Mark, type SetupProps, type UseSource, nameOf, poseSpec, tidyAngles } from "./debug";
-import {
-  FLOOR,
-  type Anchor,
-  type Held,
-  type Leg,
-  type Skin,
-  type Surface,
-  type Target,
-  Holds,
-  nearPlane,
-  toTarget,
-  turned,
-} from "./engine/holds";
+import { FLOOR, type Anchor, type Held, type Skin, type Surface, type Target, Holds, toTarget } from "./engine/holds";
 import { FPS, type Played, reachOf } from "./engine/keys";
 import type { LetGoRefused, Making } from "./engine/making";
 import type {
@@ -73,6 +61,7 @@ import { MotionFiles, type Origin, type Shelf } from "./state/files";
 import { ClipMaker } from "./state/making.svelte";
 import { EXAMPLE, FILE, LIBRARY } from "./state/names";
 import type { Side } from "./state/side";
+import { OwnPose } from "./state/own.svelte";
 import { History, type Snapshot } from "./state/undo";
 
 export type { Origin, Shelf };
@@ -187,15 +176,6 @@ export class Viewer {
   /** The equipment on stage: that of the clip or pose shown, and still there once the pose is taken over. */
   setup = $state<string | null>(null);
 
-  /** Own pose (named angles), shown when neither a pose of the metadata nor a clip is. */
-  angles = $state.raw<Angles | null>(null);
-  rootTranslation = $state.raw<Vec3>([0, 0, 0]);
-  /** What keeps the own pose in place (engine/holds.ts), pins where they hold; without, it stands on the floor. */
-  holds = $state.raw<Held[] | null>(null);
-  /** The legs of the own pose that bend to their held feet, by thigh joint. */
-  reach = $state.raw<string[]>([]);
-  /** The own pose as it was when it was taken over; "Reset pose" returns to it. */
-  base = $state.raw<{ angles: Angles; rootTranslation: Vec3; holds: Held[] | null; reach: string[] } | null>(null);
   /** The motion file opened on top of the examples: its poses and clips are shown with them. */
   opened = $state.raw<Opened | null>(null);
   /** A clip of the library or the open file whose frames are being placed, and the share done (0 to 1). */
@@ -240,6 +220,8 @@ export class Viewer {
   readonly stretch: Stretch;
   readonly placer: Holds;
   readonly handles: Handle[];
+  /** The own pose (state/own.svelte.ts), shown when neither a pose of the files nor a clip is. */
+  readonly own: OwnPose;
   readonly canvas: HTMLCanvasElement;
   #files: Partial<Record<Variant, string>>;
   #figures: Partial<Record<Variant, model.Model>>;
@@ -260,9 +242,6 @@ export class Viewer {
   #skins = new Map<string, Skin>();
   #exampleReach: { poses: Record<string, string[]>; clips: Record<string, { time: number; reach: string[] }[]> };
   #shipped: Partial<Record<Variant, Map<string, THREE.AnimationClip>>>; // each figure's clips from its GLB
-  #fixed: Held[] = []; // the own pose's holds with the feet of the legs that reach pinned (Holds.pinned)
-  #legs: Leg[] = [];
-  #origin: string | null = null; // the pose of the opened file the own pose was taken over from
   #fileClips: Partial<Record<Variant, Map<string, THREE.AnimationClip>>> = {}; // the open file's clips on each figure
   #loader: AbortController | null = null; // the placing of a clip's frames under way
   #pending: { clip: string; then: () => void; done: Promise<void> } | null = null; // what follows it
@@ -419,6 +398,10 @@ export class Viewer {
     this.stretch = new Stretch(this.meta, this.rig);
     this.placer = new Holds(this.meta, this.rig, parts.surface ?? ((anchor) => this.#skin(anchor)));
     this.handles = handles(this.rig);
+    this.own = new OwnPose(this.rig, this.meta, this.placer, {
+      show: (angles, rootTranslation) => this.#showOwn(angles, rootTranslation),
+      lowest: () => model.lowestPoint(this.#figure),
+    });
     const side = this.#side(parts.motion ?? {});
     this.#exampleReach = reachOfExamples(this.rig, side.examples);
     this.#shipped = Object.fromEntries(Object.entries(parts.figures).map(([v, f]) => [v, new Map(f.clips)]));
@@ -514,6 +497,28 @@ export class Viewer {
     return this.tab === "joints";
   }
 
+  // the own pose (state/own.svelte.ts)
+
+  get angles(): Angles | null {
+    return this.own.angles;
+  }
+
+  get rootTranslation(): Vec3 {
+    return this.own.rootTranslation;
+  }
+
+  get holds(): Held[] | null {
+    return this.own.holds;
+  }
+
+  get reach(): string[] {
+    return this.own.reach;
+  }
+
+  get base() {
+    return this.own.base;
+  }
+
   /** Whether the own pose differs from where it started. */
   get edited() {
     return (
@@ -533,13 +538,6 @@ export class Viewer {
     }
     if (tab !== "joints") this.handle = null;
     else if (!this.angles) this.#takeOver();
-    else
-      this.base ??= {
-        angles: this.angles,
-        rootTranslation: this.rootTranslation,
-        holds: this.holds,
-        reach: this.reach,
-      };
     this.#view.state.dirty = true; // redraw, which places or removes the handles
   }
 
@@ -690,7 +688,7 @@ export class Viewer {
     this.#only(null);
     this.#view.split(compare || this.compareBodies);
     this.#applyLayers();
-    if (this.angles) this.#applyCustom(this.angles, this.rootTranslation);
+    if (this.angles) this.own.reshow();
     else this.#setPose(this.clip, this.time, this.pose ? this.poses[this.pose] : null);
     if (!this.modes.includes(this.mode)) this.setMode("normal");
     else this.#repaint(); // the pickers follow the palette
@@ -924,31 +922,20 @@ export class Viewer {
 
   /** An own pose: named angles, standing on the floor unless `rootTranslation` says otherwise. */
   setAngles(angles: Angles, rootTranslation?: Vec3) {
-    this.holds = null;
-    this.reach = [];
-    this.#origin = null;
-    this.#applyCustom(angles, rootTranslation ?? this.rootTranslation);
-    if (!rootTranslation) this.ground();
-    this.base = { angles, rootTranslation: this.rootTranslation, holds: null, reach: [] };
+    this.own.start(angles, rootTranslation ?? this.rootTranslation, { place: !rootTranslation });
   }
 
   /** Back to the pose the editing started from, with its holds. */
   resetPose() {
     if (!this.base) return;
     this.#history.record();
-    this.holds = this.base.holds;
-    this.reach = this.base.reach;
-    this.#applyCustom(this.base.angles, this.base.rootTranslation);
-    this.#keepHolds();
+    this.own.reset();
   }
 
   /** Give up the holds and set the figure down on the floor. */
   letGo() {
     this.#history.record();
-    this.holds = null;
-    this.reach = [];
-    this.#keepHolds();
-    this.ground();
+    this.own.hold(null);
   }
 
   /**
@@ -967,20 +954,14 @@ export class Viewer {
     const held = was.some((h) => h.anchor === anchor)
       ? was.flatMap((h) => (h.anchor !== anchor ? [h] : now ? [now] : []))
       : [...was, ...(now ? [now] : [])];
-    this.holds = held.length ? held : null;
-    this.reach = this.reach.filter((thigh) => this.canReach(thigh));
-    this.#keepHolds();
-    if (this.holds) this.#edit(this.angles);
-    else this.ground();
+    this.own.hold(held);
   }
 
   /** Bend the limb of `joint` (a thigh or an upper arm) to its held foot or hand, or leave it as it is. */
   setReach(joint: string, on: boolean) {
     if (!this.angles || (on && !this.canReach(joint))) return;
     this.#history.record();
-    this.reach = on ? [...new Set([...this.reach, joint])] : this.reach.filter((t) => t !== joint);
-    this.#keepHolds();
-    this.#edit(this.angles);
+    this.own.setReach(joint, on);
   }
 
   /**
@@ -988,37 +969,22 @@ export class Viewer {
    * one anchor of its hand is.
    */
   canReach(joint: string): boolean {
-    if (this.#isArm(joint)) return this.#handHolds(joint) === 1;
-    const side = joint.slice(-2);
-    return ["heel", "ball"].every((part) => this.heldOn(part + side) !== null);
+    return this.own.canReach(joint);
   }
 
   /** The thighs, by which `reach` names the legs, right then left. */
   get legs(): string[] {
-    return ["thigh_r", "thigh_l"].filter((joint) => this.rig.index.has(joint));
+    return this.own.legs;
   }
 
   /** The upper arms, by which `reach` names the arms, right then left; none where the rig has no shoulder rhythm. */
   get arms(): string[] {
-    const arm = this.meta.drivers?.shoulder_rhythm?.arm;
-    return arm ? ["_r", "_l"].map((side) => arm + side).filter((joint) => this.rig.index.has(joint)) : [];
-  }
-
-  #isArm(joint: string): boolean {
-    return this.arms.includes(joint);
-  }
-
-  // The anchors of the own pose that are held on the hand of an upper arm (an arm reaches with exactly one).
-  #handHolds(arm: string): number {
-    const below = new Set([this.rig.index.get(arm)!]);
-    for (const j of this.rig.joints) if (below.has(j.parent)) below.add(j.index); // parents come before children
-    return (this.holds ?? []).filter(({ anchor }) => anchor.joint !== null && below.has(anchor.joint)).length;
+    return this.own.arms;
   }
 
   /** What an anchor of the own pose is held on, as `setHold` takes it; null where it is free. */
   heldOn(name: string): string | null {
-    const target = this.holds?.find((h) => h.anchor.name === name)?.target;
-    return target ? (target.prop ?? "pin") : null;
+    return this.own.heldOn(name);
   }
 
   /** What an anchor can be held on: the floor, a pin where it has a point, and the props of the setup on stage. */
@@ -1035,7 +1001,7 @@ export class Viewer {
     this.#history.record(`angle ${joint} ${dof}`);
     const next = copyAngles(this.angles ?? {});
     (next[joint] ??= {})[dof] = value;
-    this.#edit(next);
+    this.own.edit(next);
   }
 
   grip(handle: Handle): number {
@@ -1044,15 +1010,14 @@ export class Viewer {
 
   setGrip(handle: Handle, value: number) {
     this.#history.record(`grip ${handle.id}`);
-    this.#edit(setGrip(this.rig, this.angles ?? {}, handle.grip, value));
+    this.own.edit(setGrip(this.rig, this.angles ?? {}, handle.grip, value));
   }
 
   /** Rotations back to what they were when the editing started. */
   resetAngles(rotations: DofRef[]) {
     if (!this.angles || !this.base) return;
     this.#history.record();
-    this.#edit(restore(this.angles, this.base.angles, rotations));
-    this.ground();
+    this.own.edit(restore(this.angles, this.base.angles, rotations), true);
   }
 
   /**
@@ -1062,21 +1027,14 @@ export class Viewer {
   moveHandle(handle: Handle, from: Place, axis: Axis, value: number) {
     if (!this.angles || this.holds) return;
     this.#history.record(`move ${handle.id} ${axis}`);
-    this.#applyCustom(
-      moveAxis(this.rig, this.angles, this.rootTranslation, handle, from, axis, value),
-      this.rootTranslation,
-    );
+    this.own.edit(moveAxis(this.rig, this.angles, this.rootTranslation, handle, from, axis, value));
   }
 
   /** One axis of a handle's place back to where it was when the editing started. */
   resetPlace(handle: Handle, axis: Axis) {
     if (!this.angles || !this.base || this.holds) return;
     this.#history.record();
-    this.#applyCustom(
-      moveBack(this.rig, this.angles, this.rootTranslation, handle, axis, this.base),
-      this.rootTranslation,
-    );
-    this.ground();
+    this.own.edit(moveBack(this.rig, this.angles, this.rootTranslation, handle, axis, this.base), true);
   }
 
   /**
@@ -1092,10 +1050,7 @@ export class Viewer {
     } catch {
       return false;
     }
-    if (this.angles) {
-      if (this.holds) this.#edit(this.angles);
-      else this.ground();
-    }
+    this.own.place();
     return !lacks;
   }
 
@@ -1109,12 +1064,9 @@ export class Viewer {
     return !setup || this.#setups.has(setup);
   }
 
-  /** Lower or raise the figure so that its lowest point rests on the floor; one that keeps its holds stays. */
-  ground() {
-    if (!this.angles || this.holds) return;
-    const low = model.lowestPoint(this.#figure);
-    const [x, y, z] = this.rootTranslation;
-    this.#applyCustom(this.angles, [x, y - low, z]);
+  /** The end of an edit of the own pose (a slider let go): a figure that keeps no holds is set down on the floor. */
+  endEdit() {
+    this.own.end();
   }
 
   /** Take hold of a handle in a pane (the comparison has one set of handles in each). */
@@ -1138,14 +1090,8 @@ export class Viewer {
       .intersectPlane(this.#drag.plane, new THREE.Vector3());
     if (!target) return;
     this.dragging = true;
-    const ahead = this.holds && this.#lookAhead();
-    const placed = ahead
-      ? (angles: Angles) => {
-          const { q, root } = this.#placed(angles, ahead, 4); // a look ahead: the edit places it fully
-          return this.rig.world(q, root);
-        }
-      : undefined;
-    this.#edit(drag(this.rig, this.angles, this.rootTranslation, this.#drag.handle, target, 16, placed));
+    const placed = this.own.lookAhead((anchor) => this.#skin(anchor));
+    this.own.edit(drag(this.rig, this.angles, this.rootTranslation, this.#drag.handle, target, 16, placed));
   }
 
   endDrag() {
@@ -1153,7 +1099,7 @@ export class Viewer {
     this.#drag = null;
     this.dragging = false;
     this.#view.controls.enabled = true;
-    this.ground();
+    this.own.end();
   }
 
   /** The own pose as an entry for rig/motion.yaml. */
@@ -1180,18 +1126,7 @@ export class Viewer {
 
   // What an edit is about to change: the own pose, and the clip being made as the clip maker keeps it.
   #snapshot(): Snapshot {
-    return {
-      angles: this.angles,
-      rootTranslation: this.rootTranslation,
-      holds: this.holds,
-      reach: this.reach,
-      base: this.base,
-      setup: this.setup,
-      fixed: this.#fixed,
-      legs: this.#legs,
-      origin: this.#origin,
-      ...this.#maker.snapshot(),
-    };
+    return { ...this.own.snapshot(), setup: this.setup, ...this.#maker.snapshot() };
   }
 
   // Back to a snapshot: the clip being made, then the own pose where there was one (what was shown otherwise stays).
@@ -1199,13 +1134,8 @@ export class Viewer {
     this.#maker.restore(s, !s.angles);
     if (!s.angles) return;
     this.#drop();
-    this.holds = s.holds;
-    this.reach = s.reach;
-    this.#origin = s.origin;
     if (s.setup !== this.setup) this.#showSetup(s.setup && this.#setups.has(s.setup) ? s.setup : null);
-    this.#applyCustom(s.angles, s.rootTranslation);
-    [this.#fixed, this.#legs] = [s.fixed, s.legs];
-    this.base = s.base;
+    this.own.restore(s);
   }
 
   // ---- motion files (state/files.ts)
@@ -1413,12 +1343,8 @@ export class Viewer {
       view: this.#view,
       record: (kind) => this.#history.record(kind),
       clearHistory: () => this.#history.clear(),
-      origin: () => this.#origin,
-      setOrigin: (name) => (this.#origin = name),
+      own: this.own,
       takeOver: () => this.#takeOver(),
-      applyCustom: (angles, rootTranslation) => this.#applyCustom(angles, rootTranslation),
-      keep: (...args) => this.#keep(...args),
-      keepHolds: () => this.#keepHolds(),
       putOn: (setup) => this.#putOn(setup),
       applyPose: (...args) => this.#applyPose(...args),
       whenPlaced: (key, then) => this.#whenPlaced(key, then),
@@ -1456,33 +1382,6 @@ export class Viewer {
       if (made) figure.clips.set(made.name, made);
       this.#madeClips[v] = made;
     }
-  }
-
-  // An own pose from `angles`, kept by `hold` (the metadata's form; a pin where its anchor is in the frame `q` at
-  // `root`) and the legs of `reach`, whose feet are pinned where they are in that frame; placed near `root`. Without
-  // a hold it stands on the floor.
-  #keep(angles: Angles, hold: Hold | null, reach: string[], q: THREE.Quaternion[] | null, root: Vec3) {
-    const world = q && this.rig.world(q, root);
-    const held = hold && world ? this.#heldIn(hold, world) : [];
-    this.holds = held.length ? held : null;
-    this.reach = this.holds ? reach.filter((thigh) => this.canReach(thigh)) : [];
-    this.#applyCustom(angles, root);
-    if (!this.holds || !world) {
-      [this.#fixed, this.#legs] = [[], []];
-      this.ground();
-      return;
-    }
-    this.#fixed = this.placer.pinned(this.holds, this.reach, world);
-    this.#legs = this.placer.legs(this.reach, this.#fixed, world);
-    this.#edit(angles);
-  }
-
-  // A hold of the metadata as the own pose keeps it: a pin where its anchor is in `world`.
-  #heldIn(hold: Hold, world: ReturnType<Rig["world"]>): Held[] {
-    return this.placer.targets(hold).map(({ anchor, target }) => ({
-      anchor,
-      target: target === "pin" ? toTarget("point", this.placer.at(anchor, world)) : target,
-    }));
   }
 
   // The pose goes to every figure drawn: in the comparison both.
@@ -1591,9 +1490,7 @@ export class Viewer {
     this.clip = clip;
     this.time = time;
     this.pose = clip ? null : pose;
-    this.angles = null;
-    this.holds = null;
-    this.reach = [];
+    this.own.clear();
     this.#setPose(clip, time, this.pose ? this.poses[this.pose] : null);
     this.#showSetup((clip ? this.clips[clip]?.setup : this.pose && this.poses[this.pose].setup) ?? null);
     this.#view.state.dirty = true;
@@ -1626,43 +1523,15 @@ export class Viewer {
     placeRings(group, ringsOf(props, hold, this.meta.anchors, world));
   }
 
-  #applyCustom(angles: Angles, rootTranslation: Vec3) {
+  // The own pose on the figures drawn, in the place of the pose or clip shown.
+  #showOwn(angles: Angles, rootTranslation: Vec3) {
     const rotations = toRotations(this.rig, this.rig.solve(angles));
     this.clip = null;
     this.pose = null;
     this.playing = false;
-    this.angles = angles;
-    this.rootTranslation = rootTranslation;
     this.#setPose(null, 0, { rotations, rootTranslation });
     this.#view.state.dirty = true;
     this.#restretch();
-  }
-
-  // An edit of the own pose: placed by its holds, with the legs that reach bent to their feet (the turn and the bent
-  // legs go into the angles, so that they describe what is shown), else with the root where it is (set down on the
-  // floor after).
-  #edit(angles: Angles) {
-    if (!this.holds) return this.#applyCustom(angles, this.rootTranslation);
-    const kept = this.placer.keep(angles, this.#fixed, this.#legs, this.rootTranslation);
-    this.#applyCustom(kept.angles, kept.root);
-  }
-
-  // Local rotations and root translation where the holds put the figure for these angles (legs as they are).
-  #placed(angles: Angles, placer = this.placer, steps?: number) {
-    const solved = this.rig.solve(angles);
-    const { turn, root } = placer.placement(solved, this.#fixed, { near: this.rootTranslation, steps });
-    return { q: turned(solved, turn), root };
-  }
-
-  // What keeps the own pose: its holds with the feet of the legs that reach pinned where they are now.
-  #keepHolds() {
-    if (!this.holds || !this.angles) {
-      [this.#fixed, this.#legs] = [[], []];
-      return;
-    }
-    const world = this.rig.world(this.rig.solve(this.angles), this.rootTranslation);
-    this.#fixed = this.placer.pinned(this.holds, this.reach, world);
-    this.#legs = this.placer.legs(this.reach, this.#fixed, world);
   }
 
   // The own pose on the equipment of `setup`, or none, letting go of what it held on props that are gone (a clip being
@@ -1672,13 +1541,7 @@ export class Viewer {
     this.#showSetup(setup);
     const props = new Set(this.#props().map((p) => p.id));
     const kept = (this.holds ?? []).filter(({ target: { prop } }) => !prop || prop === "floor" || props.has(prop));
-    if (kept.length !== (this.holds ?? []).length) {
-      this.holds = kept.length ? kept : null;
-      this.reach = this.reach.filter((thigh) => this.canReach(thigh));
-      this.#keepHolds();
-      if (this.holds) this.#edit(this.angles);
-      else this.ground();
-    }
+    if (kept.length !== (this.holds ?? []).length) this.own.hold(kept);
   }
 
   // A target of `setHold` for an anchor, from where the figure is now.
@@ -1713,17 +1576,6 @@ export class Viewer {
   // The props of the setup on stage (state/files.ts).
   #props(): PropSpec[] {
     return this.#motion.props();
-  }
-
-  // A drag tries many poses: a placer that scans only the surface lying within 3 cm of its plane now.
-  #lookAhead(): Holds {
-    const world = this.rig.world(this.rig.solve(this.angles!), this.rootTranslation);
-    const near = new Map<string, Skin>();
-    for (const { anchor, target } of this.#fixed) {
-      if (target.kind !== "plane" || (anchor.joint !== null && !anchor.within)) continue;
-      near.set(anchor.name, nearPlane(this.#skin(anchor.name), this.rig, world, target.direction!, 0.03));
-    }
-    return new Holds(this.meta, this.rig, (anchor) => near.get(anchor) ?? this.#skin(anchor));
   }
 
   // The surface points an anchor rests with (engine/holds.ts `Surface`), from the figure in the rest pose; read once.
@@ -1763,15 +1615,12 @@ export class Viewer {
   // Continue from what is shown as an own pose, with its holds and the legs that reach.
   #takeOver() {
     const shown = model.currentPose(this.#figure);
-    const angles = tidyAngles(this.#currentAngles());
     const holds = this.#heldNow(shown);
-    const reach = holds ? this.#reachNow() : [];
-    this.#origin = this.pose?.startsWith(FILE) ? nameOf(this.pose) : null;
-    this.#applyCustom(angles, shown.rootTranslation);
-    this.holds = holds;
-    this.reach = reach.filter((thigh) => this.canReach(thigh));
-    this.#keepHolds();
-    this.base = { angles, rootTranslation: shown.rootTranslation, holds, reach: this.reach };
+    this.own.start(tidyAngles(this.#currentAngles()), shown.rootTranslation, {
+      holds,
+      reach: holds ? this.#reachNow() : [],
+      origin: this.pose?.startsWith(FILE) ? nameOf(this.pose) : null,
+    });
   }
 
   // The legs of the pose or clip frame shown that bend to their held feet.
@@ -1854,7 +1703,7 @@ export class Viewer {
       ? this.clips[this.clip]?.holds?.filter((h) => h.time <= this.time + 1e-6).at(-1)?.hold
       : this.pose && this.poses[this.pose].hold;
     if (!hold) return null;
-    return this.#heldIn(hold, this.rig.world(fromRotations(this.rig, shown.rotations), shown.rootTranslation));
+    return this.own.heldIn(hold, this.rig.world(fromRotations(this.rig, shown.rotations), shown.rootTranslation));
   }
 
   // The cell of every structure by id.
