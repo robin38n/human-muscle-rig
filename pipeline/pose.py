@@ -311,16 +311,14 @@ class Motion:
         for part in path if isinstance(path, (list, tuple)) else [path]:
             part = part if isinstance(part, dict) else load(part)
             if (on := part.get("body", BODIES[0])) != skeleton.body:
-                raise ValueError(
-                    f"a motion file of the {on} body on the {skeleton.body} one: carry it first (DESIGN §43)"
-                )
+                raise ValueError(f"a motion file of the {on} body on the {skeleton.body} one: carry it first (ADR 43)")
             for section in SECTIONS:
                 data[section].update(part[section])
         self.written = data["poses"]  # as the files write them, before `base` is filled in
         self.poses = {name: based(data["poses"], name) for name in data["poses"]}
         self.clips = data["clips"]
         self.setups = props.load(data["setups"])
-        self.own_anchors = data["anchors"]  # as the files write them; their places join `anchors` (DESIGN §28)
+        self.own_anchors = data["anchors"]  # as the files write them; their places join `anchors` (ADR 28)
         if self.own_anchors:
             from . import anchors as places  # it needs this module
 

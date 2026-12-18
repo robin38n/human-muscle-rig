@@ -1,4 +1,4 @@
-"""The pose space (DESIGN §22): the poses measured, the map, and the measures against the release's checks."""
+"""The pose space (ADR 22): the poses measured, the map, and the measures against the release's checks."""
 
 import numpy as np
 import pytest
@@ -68,7 +68,7 @@ def test_the_shoulders_deep_muscles_keep_their_volume_with_the_arm_raised_and_tu
     for arm in raised:
         q = pose.Motion(sk, []).solve({"upper_arm_l": arm})
         *_, volume = space.faces(rigged, pose.skin_matrices(sk, pose.world_matrices(sk, q)))
-        for structure in ("teres_minor_l", "teres_major_l"):  # teres minor kept 0.17 at the first (DESIGN 29)
+        for structure in ("teres_minor_l", "teres_major_l"):  # teres minor kept 0.17 at the first (ADR 29)
             assert volume[cell[structure]] > 0.8, (arm, structure)
 
 
@@ -82,7 +82,7 @@ def test_the_calf_keeps_its_volume_and_its_place_with_the_knee_fully_bent_and_th
         matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q))
         *_, volume = space.faces(rigged, matrices)
         for structure in ("popliteus_l", "soleus_l", "gastrocnemius_medial_l", "gastrocnemius_lateral_l"):
-            assert volume[cell[structure]] > 0.6, (bent, structure)  # popliteus kept 0.30 at the first (DESIGN 31)
+            assert volume[cell[structure]] > 0.6, (bent, structure)  # popliteus kept 0.30 at the first (ADR 31)
         muscles = rigged.layers["muscles"]
         calf = np.isin(muscles.cell, [cell["popliteus_l"], cell["soleus_l"]])
         posed = pose.skin(muscles.V[calf].astype(np.float64), muscles.joints[calf], muscles.weights[calf], matrices)
@@ -92,7 +92,7 @@ def test_the_calf_keeps_its_volume_and_its_place_with_the_knee_fully_bent_and_th
         assert np.percentile(np.linalg.norm(posed - rigid, axis=1)[below], 90) < 0.005  # it stays on the shin
     q = pose.Motion(sk, []).solve({"shin": {"flexion": 145}})
     counted, _, flipped, _ = space.faces(light, pose.skin_matrices(sk, pose.world_matrices(sk, q)))
-    assert flipped.sum() / counted.sum() < 0.005  # 0.74 % of the lighter model's triangles before (DESIGN 31)
+    assert flipped.sum() / counted.sum() < 0.005  # 0.74 % of the lighter model's triangles before (ADR 31)
 
 
 @pickled

@@ -202,7 +202,7 @@ def solve(path, out=None, log=print):
         placed = {name: anchors.place_pose(rigged, motion, name) for name in own["poses"]}
         resolved = examples.examples(motion, list(own["poses"]), list(own["clips"]))
         result = baked(rigged, motion, own["poses"], release.clips, resolved["setups"])
-        if motion.own_anchors:  # the file's own places, as written and in the metadata's form (DESIGN §28)
+        if motion.own_anchors:  # the file's own places, as written and in the metadata's form (ADR 28)
             resolved["anchors"] = motion.own_anchors
             result["anchors"] = anchors.describe(sk, anchors.parse(sk, motion.own_anchors))
     except (ValueError, KeyError, OSError) as problem:  # a file that cannot be meant: say why, without a traceback

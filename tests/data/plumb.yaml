@@ -1,4 +1,4 @@
-# Placed by gravity (docs/DESIGN.md §41): each pose and clip key below is authored with a turn about the bar that
+# Placed by gravity (ADR 41): each pose and clip key below is authored with a turn about the bar that
 # leaves its centre of mass off it, and `plumb` turns the figure about the bar until the centre of mass hangs under it
 # or stands over it. `pipeline motion` bakes and checks this file as a file of one's own, and every check passes on
 # both models; without `plumb` it fails by the balance alone (tests/test_plumb.py does both). A fixture, not an

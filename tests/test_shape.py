@@ -1,4 +1,4 @@
-"""The female body (DESIGN 43): the maps of its bones, its proportions and muscles beside the male source's, the places
+"""The female body (ADR 43): the maps of its bones, its proportions and muscles beside the male source's, the places
 on it, and that the two bodies' models are cut from the same faces."""
 
 import functools

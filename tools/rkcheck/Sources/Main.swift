@@ -101,7 +101,7 @@ struct LiteShots: Decodable { let lite: [Shots.Shot]? }
                                 : "no highlight visible in: \(missingHighlight.joined(separator: ", "))"))
 
         // equipment: a shot with a setup covers more of the picture with it than without, by half a percent: thin rings
-        // on long straps add 0.87 % in ring_hang_q, one ring of the pair half that, no props nothing (DESIGN §40)
+        // on long straps add 0.87 % in ring_hang_q, one ring of the pair half that, no props nothing (ADR 40)
         var bare: [String] = []
         for shot in shots.shots where shot.setup != nil {
             let px = try render(shot, scene: scene, originals: originals, layers: layers, mapping: mapping, meta: meta,

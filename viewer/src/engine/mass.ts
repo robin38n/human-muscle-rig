@@ -1,5 +1,5 @@
 // The centre of mass of a posed figure, and the guide drawn at it: a mark and a plumb line from the floor up past the
-// figure, over the body (viewer/DESIGN.md, "Centre of mass").
+// figure, over the body (docs/adr/viewer-theme-and-scene.md).
 import * as THREE from "three";
 import { Line2 } from "three/addons/lines/Line2.js";
 import { LineGeometry } from "three/addons/lines/LineGeometry.js";

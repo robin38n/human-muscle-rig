@@ -1,4 +1,4 @@
-# Holds on rings that must fail (docs/DESIGN.md §40): `pipeline motion` on this file fails "anchors and props" and
+# Holds on rings that must fail (ADR 40): `pipeline motion` on this file fails "anchors and props" and
 # "grip on a bar".
 #
 # rings_too_high: standing with the feet on the floor, the arms overhead, the rings hang 3 cm above the hands: held

@@ -1,4 +1,4 @@
-"""Reference data for ports of the pose rules (dist/human-muscle-rig.ports.json, DESIGN §18).
+"""Reference data for ports of the pose rules (dist/human-muscle-rig.ports.json, ADR 18).
 
 A motion file in the public form whose poses and clips use every rule of posing at least once, and what the pipeline
 makes of it step by step: the angles each pose spells out (twins, chains, `base`), the local rotations of the solve,
@@ -288,7 +288,7 @@ def cases(motion):
             ],
         },
         # rings that move between keys, the arms reaching them: the hands held where the rings are in each frame, on the
-        # spheres their taut straps hold them on (DESIGN §40)
+        # spheres their taut straps hold them on (ADR 40)
         "rings_move": {
             "setup": "rings",
             "keys": [
@@ -339,7 +339,7 @@ def _motion(skeleton, data):
 
 def _rings(skeleton, motion, setup, hold, q, root):
     """{"rings": {ring id: {"ring": {translation, rotation}, "strap": {rotation, stretch}}}, "bands": {band id: {from,
-    to, radius}}} of the rings and bands of a pose's setup as drawn (DESIGN §40): the nodes `ring` and `strap` under
+    to, radius}}} of the rings and bands of a pose's setup as drawn (ADR 40): the nodes `ring` and `strap` under
     each ring's node, which stands at the ring's `at`; a band's ends and radius."""
     rings = motion.setups.get(setup, {})
     world = pose.world_matrices(skeleton, q, root)

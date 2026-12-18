@@ -162,7 +162,7 @@ def test_the_metadata_lists_the_patches_of_both_variants_once_in_the_order_of_th
     listed = build.listed_patches({"full": full, "lite": lite})
     assert [p["cell"] for p in listed] == cells
     assert [p["variants"] for p in listed if p["cell"] in (348, 349)] == [["lite"], ["lite"]]
-    # a body without a face of one on one of its models, and of another on either (DESIGN 43)
+    # a body without a face of one on one of its models, and of another on either (ADR 43)
     lacking = [{**p, "faces": 0 if p["cell"] in (336, 348) else 9} for p in lite]
     listed = {p["cell"]: p["variants"] for p in build.listed_patches({"full": full, "lite": lacking})}
     assert listed[336] == ["full"] and listed[337] == both and 348 not in listed

@@ -1,4 +1,4 @@
-"""`pipeline closeups`: the closest view an app allows, reviewed (DESIGN §23).
+"""`pipeline closeups`: the closest view an app allows, reviewed (ADR 23).
 
 Every public pose and a sample of every clip's frames (its keys, `check_at` and its deepest frame) are rendered by
 RealityKit, offscreen through tools/rkcheck as the release check renders its shots, at the closest view of the camera

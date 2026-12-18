@@ -1,4 +1,4 @@
-# Where the weight of a figure acts (docs/DESIGN.md §20): the centre of mass as the mass-weighted mean of the centres
+# Where the weight of a figure acts (ADR 20): the centre of mass as the mass-weighted mean of the centres
 # of ten body segments, each carried by a joint of the rig. A port computes it from the rest positions of the joints
 # alone.
 #

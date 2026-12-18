@@ -35,7 +35,7 @@ MIN_WRAP = 0.005  # a path that passes a joint closer than this at rest goes str
 # the joint at its own end then clears the sphere at rest and lengthens smoothly as the bend opens.
 INSET = 0.9
 # Where the side lies within this cosine of square to the middle of the short way, the path passes between the
-# short way and the way round the side, so that it turns from one to the other without a jump (DESIGN §11)
+# short way and the way round the side, so that it turns from one to the other without a jump (ADR 11)
 BLEND = 0.1
 # Default for "stretched": halfway between the most a structure lengthens in the neutral poses (1.039,
 # supinator with the forearm turned in `stand`) and the least the known stretches need (1.050, psoas of

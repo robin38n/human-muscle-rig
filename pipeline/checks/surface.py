@@ -10,8 +10,8 @@ from ..paths import BUILD
 from .body import _fill_memo
 from .files import _metadata
 
-# share of the rays from outside that meet a face from behind first, in any authored pose or clip frame (§13.7), from
-# the directions an app views from (rays.VIEWED, DESIGN §36). Full: a hang going over upside down looks right at 0.157 %
+# share of the rays from outside that meet a face from behind first, in any authored pose or clip frame (ADR 13.7), from
+# the directions an app views from (rays.VIEWED, ADR 36). Full: a hang going over upside down looks right at 0.157 %
 # in one frame (its neighbours 0.07 to 0.11 %: a few rays along faces' edges), the shoulder blades turned up past their
 # combined limit look wrong at 0.185 %
 SEE_THROUGH = {"full": 0.0016, "lite": 0.004}
@@ -87,8 +87,8 @@ def see_through_place(m, q):
 
 def check_see_through(counts, kinds, variant, place=None):
     """Rays from outside on a grid of rays.STEP from the directions an app views from (rays.VIEWED) whose first face
-    is met from behind (§13.7, §36): at most SEE_THROUGH[variant] of them in any authored pose or clip frame; the range
-    sweeps are reported only.
+    is met from behind (ADR 13.7, 36): at most SEE_THROUGH[variant] of them in any authored pose or clip frame; the
+    range sweeps are reported only.
 
     counts: {frame: (met from behind, rays)}; kinds: {kind: [frame names]}; place: frame name -> the structure most
     met from behind there (see_through_place), named with a failure.
@@ -109,7 +109,7 @@ def check_seen(release, variant, motion, lattice, moving=None):
     """Every cell of the lighter model and every listed patch of the variant has faces seen: met first from the
     front by rays from 14 directions at rest, or along the view of a shot in its pose (all shots, both models'),
     on a grid of rays.SEEN_STEP; or among `moving`, the faces the see-through rays met from the front in the
-    authored poses, clip frames and range sweeps ("never seen" is judged over the range of motion, §13).
+    authored poses, clip frames and range sweeps ("never seen" is judged over the range of motion, ADR 13).
     The pairs the patch list leaves out are named, as a note."""
     from .. import patches
 

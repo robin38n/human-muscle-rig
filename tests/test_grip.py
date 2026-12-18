@@ -94,7 +94,7 @@ def test_a_hang_with_the_bar_along_the_fingers_fails_and_the_chin_up_passes(tmp_
         and grip["detail"].startswith("pose hang_along_fingers: palm_")
         and "degrees off" in grip["detail"]
     )
-    # so turned, the bar runs through the thumb, which the hand's points alone read 11.8 mm into it (DESIGN 42)
+    # so turned, the bar runs through the thumb, which the hand's points alone read 11.8 mm into it (ADR 42)
     held = ("anchors and props", "anchors and props, lite")
     for name in held:
         detail = results[name]["detail"]
@@ -127,7 +127,7 @@ def test_holds_on_rings_that_a_strap_cannot_give_fail_by_name_and_the_dip_on_the
     assert re.search(stretched, high["anchors and props"]["detail"])
     results = bake.run(ROOT / "tests" / "data" / "ring_dip.yaml", tmp_path / "dip", log=lambda *_: None)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
-    # the rings moved apart and together under the support, the arms reaching them (DESIGN 40)
+    # the rings moved apart and together under the support, the arms reaching them (ADR 40)
     results = bake.run(ROOT / "tests" / "data" / "rings_apart.yaml", tmp_path / "apart", log=lambda *_: None)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
 

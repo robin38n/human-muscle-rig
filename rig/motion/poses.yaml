@@ -92,7 +92,7 @@ poses:
     public: true
     base: flat_hand
     hold: {flat_palm: floor}
-    root: {flexion: 92}           # the weight 2 cm inside the hands (DESIGN §28)
+    root: {flexion: 92}           # the weight 2 cm inside the hands (ADR 28)
     upper_arm: {flexion: 52}
     scapula: {protraction: 18}
     radius: {supination: -8}
@@ -133,7 +133,7 @@ poses:
   # Low lunge on both feet, right leg in front: the front foot flat under a shin that leans a little forward, the thigh
   # level, the back leg long behind with the knee 21 cm off the floor, the back foot on its ball with the toes flat on the
   # floor (the toes near their limit), the trunk upright, the feet a hip's width apart. The hip flexors of the
-  # back leg are stretched (docs/DESIGN.md §11); the centre of mass lies over the feet (§20). The angles with decimals
+  # back leg are stretched (ADR 11); the centre of mass lies over the feet (ADR 20). The angles with decimals
   # are fitted to the holds.
   deep_lunge:
     public: true

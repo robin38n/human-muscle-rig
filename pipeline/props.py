@@ -1,7 +1,7 @@
 """Equipment: named setups of simple props in the world the figure stands in.
 
 A prop is a box, a cylinder along one of the model axes, a ring that hangs on a strap from a point overhead, or a band
-from a point of a prop to an anchor of the body (DESIGN §40). Positions are in metres, y up, the floor at y = 0. The
+from a point of a prop to an anchor of the body (ADR 40). Positions are in metres, y up, the floor at y = 0. The
 figure's GLB and USDZ do not hold them: each setup is a small file of its own (dist/human-muscle-rig.setup.<setup>.glb
 and .usdz), and the metadata lists the props and names the files.
 """
@@ -19,7 +19,7 @@ FLOOR = "floor"  # held like a prop and there in every setup: the plane y = 0
 AXES = "xyz"
 # faces of a box by where they look, seen from the figure: (model axis, sign)
 FACES = {"top": (1, 1), "bottom": (1, -1), "left": (0, 1), "right": (0, -1), "front": (2, 1), "back": (2, -1)}
-RING_GRIPS = ("palm", "false_grip", "palm_heel")  # the anchors a ring is held by: a hand's on a bar (DESIGN §30)
+RING_GRIPS = ("palm", "false_grip", "palm_heel")  # the anchors a ring is held by: a hand's on a bar (ADR 30)
 STRAP = (0.038, 0.003)  # metres: a ring's strap as drawn, its width and thickness
 
 
@@ -29,7 +29,7 @@ class Target(NamedTuple):
     kind: str  # point | line | plane
     point: np.ndarray  # a point of it, metres
     direction: np.ndarray | None = None  # unit axis of the line, unit normal of the plane
-    tilt: float | None = None  # on a ring: degrees it leans off its strap (DESIGN §40); None elsewhere
+    tilt: float | None = None  # on a ring: degrees it leans off its strap (ADR 40); None elsewhere
 
     @property
     def fixes(self):
@@ -101,7 +101,7 @@ class Prop:
 
     def cores(self):
         """The solid as lines: [(points (k, 3) of a line through it, metres of solid round it)], so that a prop thinner
-        than the gaps between the body's points is seen where it passes through the body (DESIGN §42). A cylinder its
+        than the gaps between the body's points is seen where it passes through the body (ADR 42). A cylinder its
         axis and radius, a box its twelve edges, a ring as it hangs (`RingPose.cores`); a band none, as the check
         "bands" judges it."""
         if self.kind == "ring":

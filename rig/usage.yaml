@@ -1,5 +1,5 @@
 # What the example poses and clips use: the muscles that work in them, each with its role and an intensity from
-# 0 to 1, exported as `use` of the pose or clip (docs/DESIGN.md §11). Example data that shows the feature; an app
+# 0 to 1, exported as `use` of the pose or clip (ADR 11). Example data that shows the feature; an app
 # supplies its own for its exercises.
 #
 # Compiled by this project from the literature under `sources`, in its own words and structure; no text, table,

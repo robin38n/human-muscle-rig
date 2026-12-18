@@ -1,4 +1,4 @@
-# Props through the body (docs/DESIGN.md §42): `pipeline motion` fails this file by "anchors and props" alone, on both
+# Props through the body (ADR 42): `pipeline motion` fails this file by "anchors and props" alone, on both
 # models (tests/test_anchors.py does it). The body's surface points read each case clear, so the check passed them before
 # it measured from the prop's side as well. A fixture, not an example; each case is described by its numbers. Its twin
 # against_the_body.yaml passes.

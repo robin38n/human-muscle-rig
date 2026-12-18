@@ -1,10 +1,10 @@
-"""Rays from outside onto the posed figure: where it shows its inside, and which faces are ever seen (DESIGN §13.7).
+"""Rays from outside onto the posed figure: where it shows its inside, and which faces are ever seen (ADR 13.7).
 
 Rays run parallel, one every few millimetres across the figure, from 14 directions. The first face a ray meets
 is found by projecting the faces onto the plane across the rays: a ray through a face's triangle there meets it
 at the depth between its corners, and the nearest such face is the one seen. A ray that meets that face from
 behind looks into the figure, which back-face culling leaves empty. See-through counts only the directions of the
-views an app gives (DESIGN §23, §36): a camera from 15 degrees below to 60 degrees above the orbit point.
+views an app gives (ADR 23, 36): a camera from 15 degrees below to 60 degrees above the orbit point.
 """
 
 import hashlib
@@ -29,7 +29,7 @@ DIRECTIONS /= np.linalg.norm(DIRECTIONS, axis=1, keepdims=True)
 VIEWED = (np.degrees(np.arcsin(-DIRECTIONS[:, 1])) >= -15) & (np.degrees(np.arcsin(-DIRECTIONS[:, 1])) <= 60)
 FIST = {"fingers_01": {"flexion": 90}, "fingers_02": {"flexion": 110}, "fingers_03": {"flexion": 80},
         "thumb_01": {"flexion": 50}, "thumb_02": {"flexion": 80}}  # fmt: skip
-# the combined sweeps of DESIGN §13.1, beside each single rotation at both ends of its range and halfway
+# the combined sweeps of ADR 13.1, beside each single rotation at both ends of its range and halfway
 COMBINED = {
     # hip with spine and knee
     "pike": {"thigh": {"flexion": 150}, "spine": {"flexion": 18}},

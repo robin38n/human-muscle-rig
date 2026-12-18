@@ -1,4 +1,4 @@
-"""Balance (DESIGN 20, 28, 34, 41): the centre of mass of a table of segments, the support of what holds the figure, and
+"""Balance (ADR 20, 28, 34, 41): the centre of mass of a table of segments, the support of what holds the figure, and
 the check on the examples, on squats of two poses, on figures that sit or lie, and on figures a bar holds, at rest and
 moving."""
 
@@ -42,7 +42,7 @@ def test_points_without_area_have_no_support():
     assert len(balance.hull(line)) == 0 and balance.inside(balance.hull(line), np.array([1.0, 0.0])) == -np.inf
 
 
-# ---- what holds the figure (DESIGN 41)
+# ---- what holds the figure (ADR 41)
 
 BAR = np.array([[-0.2, 0.0], [0.2, 0.0]])  # two hands on a bar along x, seen from above
 
@@ -214,17 +214,18 @@ def test_the_poses_on_the_floor_are_judged_on_all_that_touches_it_those_lying_on
         else:
             left_out[name] = next(reason for reason, n in counts.items() if n)
     assert STANDING <= set(judged)
-    assert all(judged[name] > 0.02 for name in STANDING), judged  # as before §28: the deep lunge's 22.9 mm the least
-    # on hands, knees, the seat and the legs (DESIGN §28)
+    assert all(judged[name] > 0.02 for name in STANDING), judged  # as before ADR 28: the deep lunge's 22.9 mm the least
+    # on hands, knees, the seat and the legs (ADR 28)
     assert {"handstand", "plank", "planche", "half_kneeling_stretch", "front_split", "side_split", "pancake"} <= set(
         judged
     )
     assert all(least > 0.015 for least in judged.values()), judged  # the planche's 19.6 mm the least
-    assert judged["wall_sit"] > 0.1  # on the floor and against the wall since §41: between feet and back
-    assert {"chin_up_hang", "ring_hang", "ring_support", "band_hang"} <= set(held)  # since §41
+    assert judged["wall_sit"] > 0.1  # on the floor and against the wall since ADR 41: between feet and back
+    assert {"chin_up_hang", "ring_hang", "ring_support", "band_hang"} <= set(held)  # since ADR 41
     assert all(d > -balance.HELD for d in held.values()), held  # ring_support's 26.1 mm off the most
     assert left_out["human_flag"] == "in the air"
-    # on the back since §34: supine_rest and crunch_top rest where they roll to, the bridge on its upper back and feet
+    # on the back since ADR 34: supine_rest and crunch_top rest where they roll to, the bridge on its upper back and
+    # feet
     assert all(judged[name] > 0.08 for name in ("supine_rest", "crunch_top", "glute_bridge")), judged
     lunge = next(p for p in poses if p[0] == "pose deep_lunge")
     assert set(lunge[4]) == {"heel_r", "ball_r", "ball_l", "toes_l"}  # both feet, the back one on its ball
@@ -237,9 +238,10 @@ def test_the_examples_pass_with_room_and_the_frames_left_out_are_counted(models)
     least, counts = balance.judge(m, named, poses, clips, light, setups=setups)
     d, where, _ = least[balance.KINDS[0]]
     assert d > 0.015, where  # the least is the planche's, 19.6 mm
-    assert counts["judged"] > 520  # the push-ups and the handstand push-up as well since §28, the crunch since §34
+    # the push-ups and the handstand push-up as well since ADR 28, the crunch since ADR 34
+    assert counts["judged"] > 520
     assert counts["in the air"] >= 20  # jumping_jack
-    assert counts[balance.KINDS[1]] > 85  # the chin-up's frames and the poses on the bar and the rings since §41
+    assert counts[balance.KINDS[1]] > 85  # the chin-up's frames and the poses on the bar and the rings since ADR 41
     d, where, _ = least[balance.KINDS[1]]
     assert d > -balance.HELD, where
     ok, detail = balance.check(m, named, setups, poses, clips, light)
@@ -379,7 +381,7 @@ def test_a_figure_on_a_foot_fails_one_held_by_its_body_rolls_onto_its_side_and_o
         least[name] = found[balance.KINDS[0]][0]
         assert counts["judged"] == 1, name
     assert least["on_its_side"] < -0.3  # set down by the floor rule: 698 mm outside the foot it rests on
-    assert least["on_its_side_held"] > 0.03  # held by its body it rolls onto its side (§34): 42 mm inside
+    assert least["on_its_side_held"] > 0.03  # held by its body it rolls onto its side (ADR 34): 42 mm inside
     q, root = anchors.place_pose(m, motion, "seated")
     seated = [("seated", q, root, *anchors.pose_hold(motion, "seated"))]
     found, counts = balance.judge(m, motion.anchors, seated, [], light)
@@ -388,7 +390,7 @@ def test_a_figure_on_a_foot_fails_one_held_by_its_body_rolls_onto_its_side_and_o
     found, counts = balance.judge(
         m, motion.anchors, [("supine_rest", q, root, *anchors.pose_hold(motion, "supine_rest"))], [], light
     )
-    assert counts["judged"] == 1 and found[balance.KINDS[0]][0] > 0.08  # on its back, rested by its hold (§34)
+    assert counts["judged"] == 1 and found[balance.KINDS[0]][0] > 0.08  # on its back, rested by its hold (ADR 34)
 
 
 @pickled
@@ -413,7 +415,7 @@ def test_a_key_of_a_clip_without_a_hold_of_its_own_is_judged_in_its_clip_so_the_
     assert counts["judged"] >= 10  # rest, stand, t_pose, the overhead poses, the squat poses, deep_lunge, …
 
 
-# ---- held by a bar, at rest and moving (DESIGN 41)
+# ---- held by a bar, at rest and moving (ADR 41)
 
 DATA = ROOT / "tests" / "data"
 

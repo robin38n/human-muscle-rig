@@ -1,0 +1,8 @@
+# 20. Balance
+
+- **Centre of mass** of segments (`pipeline/balance.py`, `rig/balance.yaml`): a port needs only the joints' rest positions. Chosen over filling the posed lighter surface (the full model's structures leave out the organs); the two agree within 11 mm on the horizontal when standing.
+- **Support:** the convex hull on the floor of every skin point within 1 cm of it ([ADR 28](28-more-anchors.md)).
+- **Judged:** every pose and frame resting on the floor alone, holds on the floor or pins included, lying on the trunk too ([ADR 34](34-lying-on-the-front-or-side.md)); a figure held by a prop by [ADR 41](41-balance-on-equipment-at-rest-and-moving.md)'s rule; not in the air or in a clip's flight ([ADR 37](37-clips-that-start-pinned-let-go-cleanly-and-fly.md)). A pose a clip of its file uses as a key, without a hold of its own, is judged in the clip, not alone. A clip's frame passes at rest, as it moves or as its momentum carries it ([ADR 41](41-balance-on-equipment-at-rest-and-moving.md)).
+- **Margin** 10 mm (`balance.MARGIN`): between a user's two-pose squat (0.4 mm halfway) and `stand` held by heel and ball (11.5 mm), a third of the examples' least (22.9 mm, the deep lunge). It keeps a pose off the edge of its feet; it is not a promise of stability.
+- **Deep lunge** stands on both feet: with the back toes flat the back knee stays about 20 cm up, and feet on both sides of the hips make the support a sliver, so they stand 3 cm inside the hips' lines.
+- **Known limits:** people of mean build, a man's segments on the male figure and a woman's on the female one ([ADR 43](43-the-female-body.md)); the skin's support, not a shoe's; an unheld pose with a foot more than 1 cm up is judged on the other.

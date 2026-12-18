@@ -1,4 +1,4 @@
-# The rings moved apart and together under a body supported on them (docs/DESIGN.md §40): from the support on
+# The rings moved apart and together under a body supported on them (ADR 40): from the support on
 # straight arms, the rings swung 12 cm further out each, the arms opened to them, and back. The rings move between the
 # keys on the spheres their straps hold them on, the arms reach them, and the rings turn with the hands. A fixture, not
 # an example: `pipeline motion` on it passes every check on both models.

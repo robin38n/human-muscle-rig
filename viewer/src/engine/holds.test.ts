@@ -194,7 +194,7 @@ describe.skipIf(!meta)("holds on the built model", () => {
   });
 
   it("rests the heel of the palm on top of a bar and rolls a hand in the false grip over it at its angle to the bar", () => {
-    // the poses of tests/data/muscle_up.yaml without legs and head (DESIGN 30)
+    // the poses of tests/data/muscle_up.yaml without legs and head (ADR 30)
     const bar: HoldTarget = { kind: "line", prop: "bar", point: [0, 2.3, 0], axis: [1, 0, 0] };
     const sides = (angles: Angles): Angles =>
       Object.fromEntries(

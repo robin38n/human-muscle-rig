@@ -1,4 +1,4 @@
-# A dip on the rings (docs/DESIGN.md §40): supported on straight arms, down until the elbows are bent near a right angle,
+# A dip on the rings (ADR 40): supported on straight arms, down until the elbows are bent near a right angle,
 # leaning forward, and back. The arms reach the rings, which stay where their straps hold them, and the rings turn with
 # the hands. A fixture, not an example: `pipeline motion` on it passes every check on both models.
 

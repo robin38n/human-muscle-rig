@@ -1,4 +1,4 @@
-"""Motion files as the viewer saves them (DESIGN 21, 26): in the public format, read by the pipeline on top of the
+"""Motion files as the viewer saves them (ADR 21, 26): in the public format, read by the pipeline on top of the
 examples. The viewer's tests write tests/data/viewer-saved.motion.json (an own pose, engine/motionfile.test.ts) and
 tests/data/viewer-clip.motion.json (a clip made in the viewer, state/making.test.ts) and
 tests/data/viewer-arms.motion.json (one whose arms reach, the switch of a key used) and

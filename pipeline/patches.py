@@ -1,11 +1,11 @@
-"""Show-through patches (DESIGN §13.5): where a deep structure lies under the surface of another, the covering
+"""Show-through patches (ADR 13.5): where a deep structure lies under the surface of another, the covering
 faces take a cell of their own, so that the deep structure's highlight or role can show there.
 
 The patch list is `catalog/patches.yaml`. A ray along a covering face's smoothed inward normal reaches an entry
 when it meets one of the entry's deep structures within its depth, before any bone, sampled on the geometry stage's
 lattice. The entry's region is where that reach, averaged over the covering's faces, is at least half: whole regions
-with outlines smooth at the scale of SMOOTH (DESIGN §19). On the full model the faces a border crosses are cut along
-it, so that an outline is a smooth line (DESIGN §23), on the lighter model too. The vertices on a patch border are
+with outlines smooth at the scale of SMOOTH (ADR 19). On the full model the faces a border crosses are cut along
+it, so that an outline is a smooth line (ADR 23), on the lighter model too. The vertices on a patch border are
 copied.
 """
 
@@ -30,7 +30,7 @@ MIN_AREA = 4e-4  # square metres: a spot of one cell smaller than this on a cove
 OUTSIDE = 0.002  # full model: faces this close to the outside of the body's solid count
 CAVITY = 0.025  # full model: skin interior this deep with no skin in sight is a body cavity (solid)
 MIN_FACES = 20  # an unlisted pair is named from this many faces on one side
-# colours that read clean (DESIGN §19)
+# colours that read clean (ADR 19)
 ISLAND = 4e-4  # square metres: a region of one colour in a structure smaller than this is an island
 OUTLINE = 0.01  # metres: the scale an outline is judged at, a Gaussian this wide
 OUTLINE_SHARE = 0.35  # a face whose colour covers less than this of its structure around it sticks out of its region
@@ -358,7 +358,7 @@ def _classify(model_, variant, entries, lattice, structures=None):
 
 
 def _regions(entries, variant, reach, soft, sid, side, C, area, pairs):
-    """The entry each face shows (-1 none), as whole regions with smooth outlines (DESIGN §19).
+    """The entry each face shows (-1 none), as whole regions with smooth outlines (ADR 19).
 
     On each covering an entry's region is where its reach, averaged over the covering's faces with a Gaussian of
     SMOOTH, is at least half. Where the regions of two entries meet, a face takes the entry that joins them there
@@ -561,7 +561,7 @@ def oklab(rgb):
 
 
 class Regions:
-    """The colours a palette paints on a model's outside, judged structure by structure (DESIGN §19).
+    """The colours a palette paints on a model's outside, judged structure by structure (ADR 19).
 
     A structure's faces are those of its cell and of its patches; the outside is, on the full model, the faces
     within OUTSIDE of the free space around the body's solid, as the patches take them, on the lighter one every face.
@@ -697,7 +697,7 @@ def _sewn(layer, order):
 
 def _along(layer, face_cell, groups, lattice, seams=False, alike=None):
     """`layer` and its face cells with the faces of each group cut along the borders between their cells, so that an
-    outline is a smooth line across the faces rather than a path along their edges (DESIGN §19).
+    outline is a smooth line across the faces rather than a path along their edges (ADR 19).
 
     groups: [(right faces, left faces)] of each paired covering on the outside, the left side the mirror image of the
     right. Each corner of a right face takes the cell that covers most round it (the faces' shares averaged with a
@@ -847,7 +847,7 @@ def _along(layer, face_cell, groups, lattice, seams=False, alike=None):
 
 
 def outlines(model_, variant, lattice=None, entries=None):
-    """How far the outlines inside each structure stray from a smooth line (DESIGN §23): every border between two
+    """How far the outlines inside each structure stray from a smooth line (ADR 23): every border between two
     cells of one structure on the outside (as `Regions` takes it: a patch and its covering, or two patches) as paths
     through its vertices, split where three cells meet, sampled every millimetre. A sample strays by its distance from
     its path averaged along itself with a Gaussian of STRAY (`_stray`); within STRAY of a junction, where an outline

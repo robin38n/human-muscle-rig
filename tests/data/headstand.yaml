@@ -1,4 +1,4 @@
-# A fixture, not an example (docs/DESIGN.md §28): the crown of the head and the backs of the upper arms. A headstand
+# A fixture, not an example (ADR 28): the crown of the head and the backs of the upper arms. A headstand
 # on the crown and both palms with the legs straight up, and the tripod: the same arms with the knees folded onto the
 # backs of the upper arms (`knee` held on `upper_arm_back`, which moves nothing: the angles meet it, and the knee's
 # place is about 6 degrees wide in the thigh's abduction). Checked by tests/test_anchors.py and `pipeline motion`.

@@ -1051,13 +1051,13 @@ def _bake(path, tmp_path, monkeypatch):
 def test_the_pike_push_up_passes_every_check_of_pipeline_motion_its_palms_kept_on_their_pins(
     armed, tmp_path, monkeypatch
 ):
-    results, baked = _bake(ROOT / "rig" / "motion" / "pike.yaml", tmp_path, monkeypatch)  # an example (DESIGN 27)
+    results, baked = _bake(ROOT / "rig" / "motion" / "pike.yaml", tmp_path, monkeypatch)  # an example (ADR 27)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
     m, _ = armed
     sk = m.skeleton
     motion = pose.Motion(sk, [ROOT / "rig" / "motion"], body=pose.Body(m), anchors=anchors.load(sk))
     q, root = baked["pike_push_up"]["rotations"], baked["pike_push_up"]["root_translation"]
-    first = pose.world_matrices(sk, q[0], root[0])  # pinned from the first frame (DESIGN 37)
+    first = pose.world_matrices(sk, q[0], root[0])  # pinned from the first frame (ADR 37)
     for side in ("_r", "_l"):
         palm, ball, hand = motion.anchors["flat_palm" + side], motion.anchors["ball" + side], sk.index("hand" + side)
         for f in range(len(q)):
@@ -1081,7 +1081,7 @@ def test_the_bottom_of_the_pike_push_up_as_a_pose_passes_every_check_of_pipeline
 def test_a_foot_let_go_in_a_plank_steps_out_and_back_and_passes_every_check_of_pipeline_motion(armed, tmp_path):
     from pipeline import bake
 
-    path = ROOT / "tests" / "data" / "plank_step_out.yaml"  # a fixture, not an example (DESIGN 33)
+    path = ROOT / "tests" / "data" / "plank_step_out.yaml"  # a fixture, not an example (ADR 33)
     results = bake.run(path, tmp_path, log=lambda *_: None)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
     m, _ = armed
@@ -1117,7 +1117,7 @@ def _fixture(m, path, clip, baked):
 def test_a_clip_pinned_from_its_first_key_starts_where_its_poses_hold_puts_it_and_passes_every_check(
     armed, tmp_path, monkeypatch
 ):
-    path = ROOT / "tests" / "data" / "push_up_pinned.yaml"  # a fixture, not an example (DESIGN 37)
+    path = ROOT / "tests" / "data" / "push_up_pinned.yaml"  # a fixture, not an example (ADR 37)
     results, baked = _bake(path, tmp_path, monkeypatch)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
     m, _ = armed
@@ -1133,7 +1133,7 @@ def test_a_clip_pinned_from_its_first_key_starts_where_its_poses_hold_puts_it_an
 
 @pickled
 def test_an_arm_let_go_reaches_in_that_frame_and_lets_its_bend_go_by_the_next_key(armed, tmp_path, monkeypatch):
-    path = ROOT / "tests" / "data" / "pike_hand_lift.yaml"  # a fixture, not an example (DESIGN 37)
+    path = ROOT / "tests" / "data" / "pike_hand_lift.yaml"  # a fixture, not an example (ADR 37)
     results, baked = _bake(path, tmp_path, monkeypatch)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
     m, _ = armed
@@ -1240,7 +1240,7 @@ def test_a_hand_taken_again_by_an_arm_that_reaches_comes_down_on_its_target_and_
 def test_a_hop_flies_on_a_throw_under_gravity_and_lands_where_it_left_passing_every_check(armed, tmp_path, monkeypatch):
     from pipeline import balance
 
-    path = ROOT / "tests" / "data" / "hop.yaml"  # a fixture, not an example (DESIGN 37)
+    path = ROOT / "tests" / "data" / "hop.yaml"  # a fixture, not an example (ADR 37)
     results, baked = _bake(path, tmp_path, monkeypatch)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
     assert "8 in flight" in next(r["detail"] for r in results if r["name"] == "balance")
@@ -1296,7 +1296,7 @@ def test_a_hop_comes_down_with_its_centre_of_mass_where_it_left_whatever_pose_it
 def test_the_muscle_up_passes_every_check_of_pipeline_motion_its_hands_rolling_over_the_bar_in_the_false_grip(
     armed, tmp_path, monkeypatch
 ):
-    path = ROOT / "tests" / "data" / "muscle_up.yaml"  # a fixture, not an example (DESIGN 30)
+    path = ROOT / "tests" / "data" / "muscle_up.yaml"  # a fixture, not an example (ADR 30)
     results, baked = _bake(path, tmp_path, monkeypatch)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
     m, _ = armed
@@ -1337,7 +1337,7 @@ def test_a_hand_that_reaches_a_bar_stays_where_it_came_down_and_only_rolls_about
 
 @pickled
 def test_arms_that_reach_the_end_of_their_range_on_a_bar_hold_the_figure_still_where_the_keys_stop(armed, monkeypatch):
-    # the fixture's turn into the hang behind the body, held a second (DESIGN 41): the root and the arms are solved
+    # the fixture's turn into the hang behind the body, held a second (ADR 41): the root and the arms are solved
     # together in every frame of that second; turned about the root joint, the figure crept 91 mm off the bar in it
     m, motion = armed
     sk = m.skeleton
@@ -1373,7 +1373,7 @@ def test_a_limb_that_cannot_reach_says_so_instead_of_bending_anywhere(armed, nam
 
 # ---- the built model: the stance check on squats
 
-# the two squats the owner rejected (DESIGN §12): feet that nothing holds, which turn out and slide; and feet planted,
+# the two squats the owner rejected (ADR 12): feet that nothing holds, which turn out and slide; and feet planted,
 # fitted key by key, with the knees fallen inside them
 FREE_FEET = {
     "poses": {
@@ -1485,7 +1485,7 @@ def test_feet_held_flat_bear_weight_unless_the_other_places_held_on_the_floor_ca
     assert sides and feet.bears(q, root, entries, sides) == bears
 
 
-# ---- a body lying on its trunk (DESIGN 34)
+# ---- a body lying on its trunk (ADR 34)
 
 
 def test_the_hull_of_what_touches_and_where_a_figure_tips_over_it():
@@ -1518,7 +1518,7 @@ def test_a_body_held_by_its_whole_surface_rolls_to_rest_on_its_front_and_side_an
 ):
     from pipeline import balance
 
-    path = ROOT / "tests" / "data" / "lying.yaml"  # a fixture, not an example (DESIGN 34)
+    path = ROOT / "tests" / "data" / "lying.yaml"  # a fixture, not an example (ADR 34)
     results, baked = _bake(path, tmp_path, monkeypatch)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
     m, _ = armed
@@ -1547,7 +1547,7 @@ def test_a_headstand_on_the_crown_and_a_tripod_with_the_knees_on_the_upper_arms_
     from pipeline import bake, lite
     from pipeline.checks import holds
 
-    path = ROOT / "tests" / "data" / "headstand.yaml"  # a fixture, not an example (DESIGN 28)
+    path = ROOT / "tests" / "data" / "headstand.yaml"  # a fixture, not an example (ADR 28)
     results = bake.run(path, tmp_path, log=lambda *_: None)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
     m, _ = armed
@@ -1573,7 +1573,7 @@ def test_a_headstand_on_the_crown_and_a_tripod_with_the_knees_on_the_upper_arms_
         assert worst["miss"][0] < holds.HOLD_LIMITS["miss"] and not away, worst
 
 
-# ---- rings (DESIGN 40)
+# ---- rings (ADR 40)
 
 RINGS = """
 poses:
@@ -1671,7 +1671,7 @@ def test_a_ring_hold_is_a_point_with_its_tilt_and_the_hands_lines_are_in_the_anc
     assert set(drawn) == {"ring_r", "ring_l"} and all(abs(d.length - 0.5) < 1e-3 for d in drawn.values())
 
 
-# ---- a band (DESIGN 40)
+# ---- a band (ADR 40)
 
 
 @pickled
@@ -1734,7 +1734,7 @@ def test_a_bar_through_a_limb_or_a_thumb_fails_where_the_body_s_points_read_it_c
         detail = report[name]["detail"]
         assert detail.startswith("pose thigh_through_bar: bar into thigh_r by 56."), detail
         assert "pose thumb_through_bar: bar into thumb_03" in detail and "where it holds by 19." in detail, detail
-    # each by itself, on both models: the body's points alone read it clear, as the check did before (DESIGN 42)
+    # each by itself, on both models: the body's points alone read it clear, as the check did before (ADR 42)
     m, light = model.build(lambda *_: None), lite.build(lambda *_: None)
     sk = m.skeleton
     motion = pose.Motion(

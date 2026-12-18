@@ -1,4 +1,4 @@
-# Props against the body (docs/DESIGN.md §42): `pipeline motion` passes every check of this file on both models
+# Props against the body (ADR 42): `pipeline motion` passes every check of this file on both models
 # (tests/test_anchors.py does it). The twin of through_the_body.yaml: the same limbs touching the bar from outside, and a
 # hand closed round a bar, read as they read before the check measured from the prop's side. A fixture, not an example;
 # each case is described by its numbers.

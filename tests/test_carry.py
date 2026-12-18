@@ -1,4 +1,4 @@
-"""Motion carried to another body (DESIGN 43): the lengths of a file, the body it is written on, the poses fitted
+"""Motion carried to another body (ADR 43): the lengths of a file, the body it is written on, the poses fitted
 together, and what comes out for the examples."""
 
 import copy

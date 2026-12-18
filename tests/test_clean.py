@@ -1,4 +1,4 @@
-"""Colours that read clean (DESIGN §19): the regions a palette paints on a structure and their islands and teeth."""
+"""Colours that read clean (ADR 19): the regions a palette paints on a structure and their islands and teeth."""
 
 import json
 import pickle

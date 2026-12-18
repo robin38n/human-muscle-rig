@@ -1,4 +1,4 @@
-"""The record of the examples (DESIGN §36) and the fixtures of the limits: no example measures worse than recorded
+"""The record of the examples (ADR 36) and the fixtures of the limits: no example measures worse than recorded
 beyond the noise, on either model; poses and clips that look right pass, and one that looks wrong fails."""
 
 import json
@@ -63,7 +63,7 @@ def test_worse_counts_what_got_worse_beyond_the_noise_and_what_is_on_one_side():
 
 @pickled
 def test_the_shoulder_behind_the_body_passes_at_the_end_of_its_range_and_with_the_elbows_above_a_bar(tmp_path):
-    path = ROOT / "tests" / "data" / "shoulder_behind.yaml"  # a fixture, not an example (DESIGN 38)
+    path = ROOT / "tests" / "data" / "shoulder_behind.yaml"  # a fixture, not an example (ADR 38)
     results = bake.run(path, tmp_path, log=lambda *_: None)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
     spec = yaml.safe_load(path.read_text())["poses"]["hang_behind"]
@@ -73,7 +73,7 @@ def test_the_shoulder_behind_the_body_passes_at_the_end_of_its_range_and_with_th
 
 @pickled
 def test_the_wrist_bent_back_to_the_end_of_its_range_passes_in_a_lean_on_flat_palms(tmp_path):
-    path = ROOT / "tests" / "data" / "wrist_back.yaml"  # a fixture, not an example (DESIGN 39)
+    path = ROOT / "tests" / "data" / "wrist_back.yaml"  # a fixture, not an example (ADR 39)
     results = bake.run(path, tmp_path, log=lambda *_: None)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
     spec = yaml.safe_load(path.read_text())["poses"]["lean_on_box"]

@@ -1,0 +1,9 @@
+# Code
+
+`src/engine/` is plain three.js. The `Viewer` class in `src/state.svelte.ts` holds the state and applies every action to the figure at once; the Svelte components in `src/ui/` read and change it, and `src/app.css` styles them: it imports the partials of `src/styles/`. Icons are Lucide (`@lucide/svelte`), the typeface comes from `@fontsource/ibm-plex-sans`; both are bundled, nothing is fetched from another site, and the build carries their licences.
+
+A bare class in `src/styles/` applies wherever the class is: rules for one part are written under its container (`.rail .pick`), and a new bare class takes a name no other part uses. The native lists of the holds were `.pick` and their grid `.holds`, which the toolbar's X-ray choice and the legend's ramp of "holds" also are: the choice took the list's box and height, its two buttons hanging out below its panel, and the ramp the grid's margins. They are `.select` and `.anchors` now.
+
+`window.hmr` (`src/api.ts`) is the interface for the checks in `tools/`; the verification shots render with the interface hidden and must stay pixel-identical when only the interface changes. `node tools/viewer-ui-shots.mjs` saves the interface in its main states for review by eye; the clip of the Clips shots plays while they are taken, so the figure in them and in every shot after them stands at another frame from run to run. `node tools/viewer-shots.mjs` renders the shots of `build/verify/shots.json` for both models.
+
+Parts of the state are classes of their own in `src/state/`. Each takes the `Viewer`'s members it uses and the helpers of the figure's side it calls (`side.ts`); the `Viewer` delegates to them in one line, so the interface, `api.ts`, `tools/` and the tests call `viewer.*` only. Their tests sit beside them and build the viewer with `harness.ts`.

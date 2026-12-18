@@ -6,7 +6,7 @@
 // all its layers together: a layer that lies off the others is deformation, not a shift),
 // which may be 1 mm, under a pixel of the closest view an app gives (0.9 m of body over 760 px: 1.2 mm), and the
 // deviation left once the shift is taken out, the skin's own error, which keeps the limit of the other files.
-// An uncompressed file has no such shift: its deviation keeps the limit as it is (DESIGN §36).
+// An uncompressed file has no such shift: its deviation keeps the limit as it is (ADR 36).
 
 export const SHIFT_LIMIT = 0.001; // metres
 

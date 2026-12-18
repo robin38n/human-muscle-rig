@@ -1,4 +1,4 @@
-# Thrown onto the hands (docs/DESIGN.md §41): `pipeline motion` bakes and checks this file as a file of one's own, and
+# Thrown onto the hands (ADR 41): `pipeline motion` bakes and checks this file as a file of one's own, and
 # every check passes on both models (tests/test_balance.py does it). A fixture, not an example; each case is described
 # by its numbers. Its twin thrown_wrong.yaml fails by the balance alone.
 #

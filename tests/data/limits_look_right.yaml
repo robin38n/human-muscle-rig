@@ -1,7 +1,7 @@
-# Poses and clips that look right where the checks' limits were once below them (docs/DESIGN.md §36): `pipeline motion`
+# Poses and clips that look right where the checks' limits were once below them (ADR 36): `pipeline motion`
 # bakes and checks this file as a file of one's own, and every check passes (tests/test_record.py does it). Each is
 # described by its numbers; none is an example of the release. The hangs are turned about the bar so that the centre of
-# mass hangs under it (§41); the angles of the joints are as measured.
+# mass hangs under it (ADR 41); the angles of the joints are as measured.
 
 poses:
   hang_knees_raised:                # hanging from the bar, hips and knees bent 110: a clip's top that once failed

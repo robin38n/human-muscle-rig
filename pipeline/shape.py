@@ -1,4 +1,4 @@
-"""Carry the male body to the shape of another one (rig/bodies/<body>.yaml, DESIGN §43).
+"""Carry the male body to the shape of another one (rig/bodies/<body>.yaml, ADR 43).
 
 BodyParts3D is one man. Another body is the same figure, every structure of it, moved by one continuous map of space,
 so that ids, joints and the places on the body go along and neighbours keep tiling. The map comes in two steps:

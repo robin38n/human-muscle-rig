@@ -1,4 +1,4 @@
-# A fixture, not an example (DESIGN 33): in a plank the right foot is let go, lifted behind, carried a step out to the
+# A fixture, not an example (ADR 33): in a plank the right foot is let go, lifted behind, carried a step out to the
 # side, set down there and taken by the floor, then lifted and set back where it was. The flexion with a decimal is
 # fitted so that the ball comes down on the floor; the stance check judges the unheld foot as it comes down.
 poses:

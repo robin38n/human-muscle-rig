@@ -145,7 +145,7 @@ describe("a clip being made", () => {
     expect(letGoNo(undefined, true, "ball_r")).toBe("last"); // a key with none after it: that first
     expect(letGoNo(held, false, "heel_r")).toBe("notHeld");
     expect(letGoNo({}, false, "ball_r")).toBe("notHeld"); // a clip that holds nothing there
-    expect(letGoNo({ ball_r: floor }, false, "ball_r")).toBeNull(); // all it holds: the figure flies (DESIGN §37)
+    expect(letGoNo({ ball_r: floor }, false, "ball_r")).toBeNull(); // all it holds: the figure flies (ADR 37)
   });
 
   it("writes a key's hold with pins and its legs that reach as a motion file does", () => {

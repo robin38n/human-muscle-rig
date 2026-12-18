@@ -1,4 +1,4 @@
-"""Placed by gravity (DESIGN 37, 41): a pose or a clip's key with `plumb` turns the figure about the one axis its holds
+"""Placed by gravity (ADR 37, 41): a pose or a clip's key with `plumb` turns the figure about the one axis its holds
 leave free until its centre of mass lies in the upright plane through it, under it in a hang and over it in a support;
 holds that leave no such axis are refused by name, and a file without the option bakes as before."""
 

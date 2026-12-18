@@ -1,4 +1,4 @@
-"""Motion carried to another body (DESIGN §43).
+"""Motion carried to another body (ADR 43).
 
 A motion file is written on one body: its lengths are that body's, and its angles were fitted to it, so that the hands
 lie on the bar, the soles on the floor and the weight over the feet. Under the same angles a body of other proportions

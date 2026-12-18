@@ -1,4 +1,4 @@
-"""The stretch check (§11): the line paths' lengths over their rest lengths in poses, clip frames and range sweeps,
+"""The stretch check (ADR 11): the line paths' lengths over their rest lengths in poses, clip frames and range sweeps,
 within bounds and without jumps."""
 
 import hashlib
@@ -10,7 +10,7 @@ from .. import cache, parallel, pose, rays, stretch, trace
 from ..paths import BUILD
 from .files import _metadata
 
-# the stretch (DESIGN §11): every ratio lies within STRETCH_BOUNDS in every pose, clip frame and range sweep. A line
+# the stretch (ADR 11): every ratio lies within STRETCH_BOUNDS in every pose, clip frame and range sweep. A line
 # path shortens to 0.34 (pronator quadratus, the forearm turned in) and lengthens to 2.06 (pectoralis major's
 # abdominal part, the arm overhead) in the first build; a path looping round a joint or on a wrong bone goes further
 STRETCH_BOUNDS = (0.25, 2.5)
@@ -129,7 +129,7 @@ def stretch_ratios(skeleton, paths, series, log=print, store=True, file="stretch
 
 
 def check_stretch(m, clips, motion, log=print, paths=None, poses=None):
-    """The stretch of the paths the metadata lists (§11), judged without anatomy per pose, in every authored pose and
+    """The stretch of the paths the metadata lists (ADR 11), judged without anatomy per pose, in every authored pose and
     clip frame and along every range sweep, from rest to its end in SWEEP_STEPS:
     - bounds: every ratio within STRETCH_BOUNDS;
     - jumps: none between neighbouring clip frames or sweep steps;

@@ -9,7 +9,7 @@ from pipeline.paths import BUILD
 from tests.shapes import box
 
 # share of a sheet's faces seen at rest and more than AWAY from another structure seen that its border line darkens
-# by more than DARK (DESIGN §23); with the lattice's lines through the sheet, before the lines were kept to the outside,
+# by more than DARK (ADR 23); with the lattice's lines through the sheet, before the lines were kept to the outside,
 # 17.8 % and 4.5 %
 SHEETS = {"iliotibial_tract": 0.06, "thoracolumbar_fascia": 0.055}
 AWAY = 0.01
@@ -81,7 +81,7 @@ def built():
 
 def test_no_lines_through_sheets(built):
     """The iliotibial tract and the thoracolumbar fascia show no lines away from their edges: the lines of the muscles
-    beneath do not reach through them (DESIGN §23)."""
+    beneath do not reach through them (ADR 23)."""
     m, grid, density = built
     sid = {i.cell: i.structure.id for i in m.instances}
     codes = {s: k for k, s in enumerate(sorted(set(sid.values())))}

@@ -9,12 +9,12 @@ from .. import catalog, parallel, pose
 
 STRETCH_LIMIT = (0.35, 2.8)  # a triangle whose area changes beyond this range counts as distorted
 # per pose or clip frame: share of triangles that may be distorted or flipped, range of per-structure volume change.
-# A frame of a clip is a pose and is judged as one (DESIGN §36). The shares count folds no view shows (of the 1574
+# A frame of a clip is a pose and is judged as one (ADR 36). The shares count folds no view shows (of the 1574
 # triangles a hanging knee raise flips, 188 are seen); what shows of a fold is what "see-through" counts. Flipped: a
 # hang with hips and knees bent to the ends of their ranges looks right at 1.90 %, while a blade turned up past the
 # combined limit looks wrong at 0.94 % and fails see-through
 LIMITS = dict.fromkeys(("clip", "pose"), {"distorted": 0.02, "flipped": 0.02, "volume": (0.3, 2.6)})
-# the lighter model (DESIGN §13.6, §36): one surface stretches over armpit and groin where the full model's muscles
+# the lighter model (ADR 13.6, 36): one surface stretches over armpit and groin where the full model's muscles
 # pass through each other; a cell is a patch of that surface, not a closed solid, so there is no volume to keep. A
 # hang with hips and knees bent 140 and 150 looks right at 2.34 % flipped, to the ends of their ranges at 4.07 %
 # distorted; arms overhead with the blade turned up 60 look wrong at 2.67 % flipped and pass see-through

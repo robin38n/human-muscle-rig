@@ -36,7 +36,7 @@ limits:
     # 135); across the chest from flexion (flexion 80, horizontal 45) it keeps 0.66. On a hanging arm `horizontal`
     # twists it like `rotation`. Behind the body to -130: a German hang, the arms vertical behind a trunk turned 50 from
     # level, looks right on both models; a turn into -140 comes within the see-through's noise of its limit, -150 shows
-    # holes at the back of the shoulder (DESIGN 38).
+    # holes at the back of the shoulder (ADR 38).
     horizontal: {limit: [-45, 90], easy: [-30, 60]}
     flexion: {limit: [-130, 180], easy: [-40, 150]}
     abduction: {limit: [-40, 170], easy: [-20, 150]}
@@ -49,7 +49,7 @@ limits:
     # Bent back 94 the palm lies square to the forearm (the rest pose holds the hand 6 degrees towards the palm);
     # a handstand balanced over the palm leans the forearms a little further, over the fingers. To -115: a lean with
     # the shoulders far ahead of flat palms takes 110 to 112; the wrist looks right to -125, a real one stops sooner
-    # (DESIGN 39).
+    # (ADR 39).
     flexion: {limit: [-115, 90], easy: [-60, 70]}
     deviation: {limit: [-25, 40], easy: [-15, 30]}
   fingers_01:
@@ -69,11 +69,11 @@ limits:
 
   thigh:
     flexion: {limit: [-65, 150], easy: [-20, 120]}       # the front split takes the rear leg to -62; held by the knee,
-                                                        # a back leg lies flat at -54 under a pelvis tipped forward 25 (DESIGN 39)
+                                                        # a back leg lies flat at -54 under a pelvis tipped forward 25 (ADR 39)
     abduction: {limit: [-30, 90], easy: [-20, 45]}
     # Inward to 60 for a back leg at 90/90 (bent 80 and 70 out: its shin lies on the floor from about 60 in, 50 mm in it
-    # at 50); bent 72 and 75 out, 60 in lifts it off the floor (DESIGN 39). Bent 150 and turned 60 in, tensor fasciae
-    # latae keeps 0.28 of its volume (DESIGN 31).
+    # at 50); bent 72 and 75 out, 60 in lifts it off the floor (ADR 39). Bent 150 and turned 60 in, tensor fasciae
+    # latae keeps 0.28 of its volume (ADR 31).
     rotation: {limit: [-60, 60], easy: [-30, 40]}
   shin:
     flexion: {limit: [-5, 160], easy: [0, 140]}

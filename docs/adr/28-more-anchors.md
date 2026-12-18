@@ -1,0 +1,10 @@
+# 28. More anchors
+
+- **Anchors** with a point on the skin, a region and `within` (`rig/anchors.yaml`): each point is the skin vertex furthest the way the part rests.
+- **Crown and back of the upper arm:** `crown` (the top of the head on the midline, 4 cm: what a headstand rests on) and `upper_arm_back` (the triceps, 60 % of the way from shoulder to elbow, 10 cm, a twin for each side: what a knee is held on in a tripod, `knee: {anchor: upper_arm_back}`). Its skin lies 2.4 mm off the point with the elbow bent 90 (the triceps bulges), a test.
+- **Fixture** `tests/data/headstand.yaml`: a headstand on the crown and both palms, and a tripod, the same arms with the knees on the upper arms, thighs folded 124 (easy 120, limit 150); every check of `pipeline motion` passes on both models. A knee's place is narrow (1 degree of the thigh's abduction moves it 8 mm), and the lighter model's contact is read from its vertices, 9 mm apart on the arm, so a fit within 1 mm on the full model can read 9 mm on the lighter (limit 5).
+- **`facing`**, an anchor entry: the direction out of the body at rest, by which holds on the body are judged and an app can lay a part down.
+- **Limb on limb:** `{anchor: <name>}` holds a point on another anchor of the same body (the same side when unnamed). It moves nothing, since the root cannot bring two places of one body together; the pose meets it by its angles. `anchor`, as YAML reads `on` as true. A limb crossing another unheld is not judged.
+- **A file's own anchors** (`anchors` in the form of `rig/anchors.yaml`, the rig's names refused) are read by the pipeline, schema, runtime (`placesOf`, `Holds.define`), Swift types and the viewer's library.
+- **Balance** on all that touches the floor ([ADR 20](20-balance.md)); refitted for it: `planche` (root 92°, the weight 2 cm inside the hands), `front_split`, `pancake` (held by `seat` and `heel`). `hang: []` stops a base's limbs hanging.
+- **Open:** a flat palm on a parallette bar (a cylinder lets the hand roll); hands held on the body (met by angles only; not offered in the Joints tab).

@@ -572,7 +572,7 @@ def folded(W, points, skeleton, joint, near, far):
     """Hand weights to a hinge's joint by the angle round its axis on the inner side of the bend.
 
     A point the share t of a bend θ carries round the axis moves along the circle about it; where t changes faster than
-    1/θ per radian of that circle the surface is driven over itself and folds (the 1 − θ r ∂t/∂s of DESIGN §25, with s
+    1/θ per radian of that circle the surface is driven over itself and folds (the 1 − θ r ∂t/∂s of ADR 25, with s
     along the circle). On the inner side the joint's share therefore runs evenly with the angle, from 1 along the
     joint's bone to 0 along the parent's, which folds no bend short of a half turn. It holds within `near` metres of
     the joint and fades back to the given weights by `far`; the outer side keeps them.

@@ -1,4 +1,4 @@
-# Poses on the rings (see poses.yaml for how a pose is written, docs/DESIGN.md §40 for the rings).
+# Poses on the rings (see poses.yaml for how a pose is written, ADR 40 for the rings).
 #
 # A ring is held at a point: where its tube lies in the hand when its strap is taut, straight below where it hangs
 # from unless `swing` moves it (metres along x and z), leaning `tilt` degrees off its strap's line towards the back of

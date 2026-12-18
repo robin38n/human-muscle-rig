@@ -1,4 +1,4 @@
-# Thrown onto the hands (docs/DESIGN.md §41): `pipeline motion` fails this file by the balance alone, every other check
+# Thrown onto the hands (ADR 41): `pipeline motion` fails this file by the balance alone, every other check
 # passing (tests/test_balance.py does it). A fixture, not an example; each case is described by its numbers. Its twin
 # thrown.yaml passes.
 

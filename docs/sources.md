@@ -19,7 +19,7 @@ The licence page, verbatim:
 > If you use data from this database, please be sure attribute this database as follows: "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International".
 
 - The OBJ files inside the 4.0 archive still open with the older text, "…licensed under CC Attribution-Share Alike 2.1 Japan". The archive dates from 2013 and was not made anew when the licence changed; the licence page it points to and the README shipped with release 4.0 (dated 2025/02/27) both say CC BY 4.0.
-- Release 3.0 is not used: its README and its files still say CC BY-SA 2.1 JP. The muscles it has and 4.0 lacks are built by the pipeline (DESIGN D1).
+- Release 3.0 is not used: its README and its files still say CC BY-SA 2.1 JP. The muscles it has and 4.0 lacks are built by the pipeline ([ADR 2, D1](adr/02-decisions.md)).
 - The archive's terms of service forbid placing excessive load on it, so the build downloads the data once, on one connection, into a checksummed cache.
 - The element IDs and concept names in `catalog/structures.yaml` are part of the database, under the same licence and credit.
 

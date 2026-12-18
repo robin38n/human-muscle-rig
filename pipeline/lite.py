@@ -1,9 +1,9 @@
 """The lighter model: one closed surface over the body, each face carrying the cell of the structure beneath it.
 
-The surface is the boundary of the body's solid on the geometry stage's lattice (DESIGN §13.4): the voxels of
+The surface is the boundary of the body's solid on the geometry stage's lattice (ADR 13.4): the voxels of
 every structure, the head, and the body cavities. Hands and feet are their own structures closed up, with fingers
 of flesh and a front of the foot that hints at the toes, the head is set back where it meets the neck, and a limb
-parts from what it only touches. The skin weights follow the full model's chain (§13.6).
+parts from what it only touches. The skin weights follow the full model's chain (ADR 13.6).
 `uv run python -m pipeline.lite` builds it and writes renders.
 """
 
@@ -799,7 +799,7 @@ def _bone_parts(body, V, N):
 
 
 def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror, kinds):
-    """Skin weights (n, 4 joints, 4 weights) of the surface's vertices, by the full model's chain (§13.6)."""
+    """Skin weights (n, 4 joints, 4 weights) of the surface's vertices, by the full model's chain (ADR 13.6)."""
     hinges = skeleton.hinges
     others = [j for j in skeleton.eases if j not in hinges]
     limbs = list(skeleton.config["limbs"])

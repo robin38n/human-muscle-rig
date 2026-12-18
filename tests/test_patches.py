@@ -383,7 +383,7 @@ def test_on_the_full_model_every_listed_pair_is_found_and_every_other_face_keeps
         assert right["faces"] > 0 and left["faces"] == right["faces"], right  # the left mirrors the right
 
 
-# ---------------------------------------------------------------- outlines (DESIGN §23)
+# ---------------------------------------------------------------- outlines (ADR 23)
 
 
 def sloped(lattice, slope=0.4):

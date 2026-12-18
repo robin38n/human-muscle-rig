@@ -11,7 +11,7 @@ from .files import _metadata
 from .lengths import stretch_ratios
 
 HIGHLIGHT_MIN = 0.002  # share of an image that must show the highlight colour when a shot highlights something
-# roles in the shots (DESIGN §11): the pixels in a role's hue over those the shot's geometry expects it to cover,
+# roles in the shots (ADR 11): the pixels in a role's hue over those the shot's geometry expects it to cover,
 # seen, in every render. Measured 0.89 to 1.11 in the first build (Blender's clipped light turns some amber yellow);
 # a role left unpainted or painted in another's colour keeps only the blends at its borders, under 0.1
 ROLE_SHARE = (2 / 3, 1.5)
@@ -19,10 +19,10 @@ ROLE_SATURATION = 0.25  # the role colours lie at 0.47 and above, the plain laye
 ROLE_VALUE = 32  # of 255: darker pixels have no hue to tell
 ROLE_APART = 10.0  # degrees of hue, twice the most a renderer shifts one (RealityKit's blue): closer roles count as one
 ROLE_SEEN = 0.001  # share of the image a role must cover, seen, to be judged; less is hidden from the shot's view
-# colours that read clean (DESIGN §19): per structure, colouring and frame, the seen faces that stick out of their
+# colours that read clean (ADR 19): per structure, colouring and frame, the seen faces that stick out of their
 # region (patches.Regions.judge) may cover at most this much; islands none
 CLEAN_OUT = 1e-4
-# outlines inside a structure at the closest view (DESIGN §23): the share of their length that strays from the outline
+# outlines inside a structure at the closest view (ADR 23): the share of their length that strays from the outline
 # averaged along itself (patches.outlines) by more than 3 mm, a step, and by more than 5 mm, a spike. Measured: the full
 # model cut along its borders 7.8 % and 0.31 %, along its edges as before 18 % and 3.8 %; the lighter model cut
 # 6.1 % and 0.40 %, along its edges 17 % and 3.4 %
@@ -179,7 +179,7 @@ def check_roles(release, motion, patches):
 
 
 def clean_colourings(release, motion, log=print):
-    """[(frame, colouring, sRGB of every palette cell)] the viewer shows (DESIGN §19): in every authored pose and clip
+    """[(frame, colouring, sRGB of every palette cell)] the viewer shows (ADR 19): in every authored pose and clip
     frame In use with its example data, Stretched with its own stretch and both together, and the highlights of the
     shots in the normal view (colouring `highlight of <shot>`, the lighter model's shots `lite`). Frames named as in
     `see_through_frames`."""
@@ -243,7 +243,7 @@ def clean_findings(regions, colourings, fronts):
 
 
 def check_clean(regions, colourings, fronts):
-    """Colours read clean (DESIGN §19): wherever a structure shows more than one colour on the outside, seen in an
+    """Colours read clean (ADR 19): wherever a structure shows more than one colour on the outside, seen in an
     authored pose or clip frame as the viewer paints it (`clean_colourings`, `clean_findings`), it shows no island
     and its faces that stick out of their region cover at most CLEAN_OUT. Worst first."""
     from .. import patches
@@ -265,7 +265,7 @@ def check_clean(regions, colourings, fronts):
 
 
 def check_outlines(m, variant, lattice):
-    """Outlines inside a structure read smooth at the closest view (DESIGN §23): of the borders between its cells on the
+    """Outlines inside a structure read smooth at the closest view (ADR 23): of the borders between its cells on the
     outside, at most OUTLINE_LIMITS of the length strays by more than OUTLINE_STRAY from the border averaged along
     itself (`patches.outlines`)."""
     from .. import patches

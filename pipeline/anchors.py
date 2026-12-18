@@ -16,7 +16,7 @@ from .paths import BODIES, RIG
 from .rig import MIRROR_POINT
 
 PIN = "pin"  # in place of a target: the anchor stays where it was when its hold began
-BODY = "body"  # the kind of a hold on another place of the same body: it holds nothing of the root (DESIGN §28)
+BODY = "body"  # the kind of a hold on another place of the same body: it holds nothing of the root (ADR 28)
 ENTRIES = ("joint", "at", "facing", "region", "within")  # of an anchor, in rig/anchors.yaml and in a motion file
 BAR = 0.014  # metres: the radius of the bar that the grips of rig/anchors.yaml are fitted to
 
@@ -38,7 +38,7 @@ class Anchor:
     within: float = 0.0  # metres from the point, in the rest pose: the part of the region that rests on a plane
     facing: tuple | None = None  # unit direction out of the body at the point, in the rest pose
     along: tuple | None = None  # a hand's on a bar or ring: the line of the hand its tube lies along, in the rest pose
-    back: tuple | None = None  # and the direction out of the back of the hand (DESIGN §40)
+    back: tuple | None = None  # and the direction out of the back of the hand (ADR 40)
 
     def surface(self, skeleton, layers, world):
         """Posed positions (n, 3) of every vertex of the region, or of its part `within` of the point.
@@ -274,7 +274,7 @@ def described(hold, anchors, setup, where):
 
     hold: {anchor: target}. A target is the id of a prop of the setup, `floor`, `pin`, {prop: id} with
     `at` (metres from the middle of a cylinder: a point of its axis instead of the whole line), `face` (of
-    a box, instead of its top) or `swing` and `tilt` (of a ring, DESIGN §40), or {anchor: name}: another place of the
+    a box, instead of its top) or `swing` and `tilt` (of a ring, ADR 40), or {anchor: name}: another place of the
     same body. An anchor named without its side stands for both twins. A ring holds one hand.
     """
     out = {}
@@ -336,7 +336,7 @@ def held(description, anchors):
 
 def rings(setup, held, world):
     """{id: props.RingPose} of every ring of a setup in one posed frame: held by the hand of `held` ([(Anchor, Target,
-    prop id)]) that holds it, else hanging (DESIGN §40)."""
+    prop id)]) that holds it, else hanging (ADR 40)."""
     out = {name: prop.hanging() for name, prop in setup.items() if prop.kind == "ring"}
     for anchor, target, on in held:
         if on in out and target is not PIN and target.tilt is not None:
@@ -364,7 +364,7 @@ def hold_in(holds, frame):
 
 
 def ring_targets(holds, setup, frame):
-    """{anchor name: entry in the form of the metadata} of the rings that move in a frame of a clip (DESIGN §40).
+    """{anchor name: entry in the form of the metadata} of the rings that move in a frame of a clip (ADR 40).
 
     A ring's entry with `from` (seconds) moves the ring from where the hold before it held it, from that time to the
     hold's own: its swing (where its point lies from straight below `at`) and its tilt go from the one to the other as
@@ -644,7 +644,7 @@ def _hand(skeleton, limb, fixed, written, world):
     kind = "pin" if source is PIN else source.kind
     if kind == "line":
         keep = ((turn.T @ source.direction, source.direction),)
-    elif source is not PIN and source.tilt is not None:  # on a ring, which turns with the hand: none (DESIGN §40)
+    elif source is not PIN and source.tilt is not None:  # on a ring, which turns with the hand: none (ADR 40)
         keep = ()
     elif kind == "plane" and target.kind == "plane":
         keep = ((turn.T @ target.direction, target.direction),)

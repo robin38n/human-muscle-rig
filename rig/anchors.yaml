@@ -13,7 +13,7 @@
 #          pin the point itself is held.
 # facing   with a point: the direction (rest pose, model axes) in which the surface there faces out of the body,
 #          the side that rests on the floor or on another part of the body. A hold of one place on another of
-#          the same body ({anchor: ...}) is judged against it (docs/DESIGN.md §28).
+#          the same body ({anchor: ...}) is judged against it (ADR 28).
 #
 # Anchors on paired joints, or with a point off the body's middle on another joint (`seat` on the pelvis), are
 # given for the right side and exist as `<name>_r` and `<name>_l`; a hold may name both at once without the
@@ -41,7 +41,7 @@ anchors:
   # The middle of a bar under the heel of the palm: a hand on top of a bar, pressing down on it (the support of a
   # muscle-up, straight bar dips). Fitted for a bar of 14 mm radius: it touches the most prominent part of the heel of
   # the palm, 33 mm from the wrist towards the fingers, and enters it by 1 mm, whether the wrist is straight or bent
-  # back 60. Held on a bar, the hand keeps its angle to it and may roll about it (docs/DESIGN.md §30).
+  # back 60. Held on a bar, the hand keeps its angle to it and may roll about it (ADR 30).
   palm_heel:
     joint: hand
     at: [-0.0007, -0.0239, 0.043]

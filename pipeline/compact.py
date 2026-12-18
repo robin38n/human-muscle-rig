@@ -1,4 +1,4 @@
-"""The compact file of a clip (DESIGN §24): its frames as JSON in the form of `bake.baked_clip`, quaternions to 5
+"""The compact file of a clip (ADR 24): its frames as JSON in the form of `bake.baked_clip`, quaternions to 5
 decimals and translations to 0.1 mm, compressed with raw DEFLATE (RFC 1951, no header or checksum), which is what
 Apple's `NSData.decompressed(using: .zlib)` reads."""
 

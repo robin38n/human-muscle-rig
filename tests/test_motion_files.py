@@ -1,4 +1,4 @@
-"""Poses and clips as data (DESIGN 15): the public format, the examples in the release, and `pipeline motion` on
+"""Poses and clips as data (ADR 15): the public format, the examples in the release, and `pipeline motion` on
 files from outside the repo."""
 
 import json
@@ -308,7 +308,7 @@ PASSING = {
             "reach": {
                 "angles": {"upper_arm_r": {"flexion": 120}, "forearm_r": {"flexion": 20}, "spine": {"rotation": 3}}
             },
-            # turned about the bar to hang under it with the elbows bent (DESIGN §41)
+            # turned about the bar to hang under it with the elbows bent (ADR 41)
             "low_hang": {"base": "chin_up_hang", "angles": {"forearm": {"flexion": 30}, "root": {"flexion": 9.1}}},
         }
     },
@@ -446,7 +446,7 @@ def test_a_pose_built_on_an_example_by_base_resolves(passing):
     assert baked["poses"]["low_hang"]["hold"]["palm_r"]["kind"] == "line" and "pullup_bar" in baked["setups"]
 
 
-# ---- `base`: one rule in both runtimes (DESIGN 18, 21)
+# ---- `base`: one rule in both runtimes (ADR 18, 21)
 
 BASE_RULE = ROOT / "tests" / "data" / "base-rule.motion.json"  # the viewer's test reads the same file and angles
 

@@ -119,7 +119,7 @@ shots:
   # ---- a band from the bar to the right instep, the legs held out in front
   - {name: band_hang_q, pose: band_hang, view: [60, 8], highlight: {groups: [hip_flexors, abs]}}
 
-# The lighter model (DESIGN §13): normal view only, framed round its own surface, placed as the full model.
+# The lighter model (ADR 13): normal view only, framed round its own surface, placed as the full model.
 lite:
   - {name: lite_rest_front, view: [0, 5]}
   - {name: lite_rest_back, view: [180, 5]}

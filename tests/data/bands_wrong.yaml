@@ -1,4 +1,4 @@
-# Bands a setup can name but no pose may show (docs/DESIGN.md §40): `pipeline motion` on this file fails "bands",
+# Bands a setup can name but no pose may show (ADR 40): `pipeline motion` on this file fails "bands",
 # naming each. The figure hangs from the bar as in the example band_hang; only the band differs.
 
 setups:

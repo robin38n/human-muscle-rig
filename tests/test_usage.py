@@ -1,4 +1,4 @@
-"""What the example poses and clips use (rig/usage.yaml, DESIGN 11), its intensity, and how a shot paints it."""
+"""What the example poses and clips use (rig/usage.yaml, ADR 11), its intensity, and how a shot paints it."""
 
 import json
 from types import SimpleNamespace

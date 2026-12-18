@@ -1,4 +1,4 @@
-"""Reference data for ports of the pose rules (DESIGN 18): the pipeline computes what the file holds, its cases use
+"""Reference data for ports of the pose rules (ADR 18): the pipeline computes what the file holds, its cases use
 every rule, and the rule for the surface points takes from the GLB exactly the points the pipeline rests with."""
 
 import json
@@ -130,11 +130,11 @@ def test_the_cases_use_every_rule():
         len({k["pose"] for k in motion_clips[n]["keys"]}) > 1 and any(not h["hold"] for h in c.get("holds", ()))
         for n, c in clips.items()
     )
-    # a ring held swung and leaning, drawn where the hand holds it, and a band drawn between its ends (DESIGN 40)
+    # a ring held swung and leaning, drawn where the hand holds it, and a band drawn between its ends (ADR 40)
     on_rings = [t for hold in holds for t in hold.values() if t.get("tilt")]
     assert on_rings and any(p.get("rings") for p in poses.values()) and any(p.get("bands") for p in poses.values())
     assert any("swing" in t for spec in written.values() for t in spec.get("hold", {}).values() if isinstance(t, dict))
-    # placed by gravity: poses, and a clip whose keys that stop say whether, with a key passed among them (DESIGN 41)
+    # placed by gravity: poses, and a clip whose keys that stop say whether, with a key passed among them (ADR 41)
     assert any(spec.get("plumb") for spec in written.values())
     plumbed = [n for n, c in clips.items() if c.get("plumb") and not all(k["plumb"] for k in c["plumb"])]
     assert any(

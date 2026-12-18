@@ -4,7 +4,7 @@ from pathlib import Path
 PROJECT = "human-muscle-rig"
 BODIES = ("male", "female")
 # The body this process works on: `--body`, which sets PIPELINE_BODY for the processes a run starts as well. Each body
-# has its own folders and file names (DESIGN §43): no kept result and no file of one can stand for the other's, though
+# has its own folders and file names (ADR 43): no kept result and no file of one can stand for the other's, though
 # a record of what a result used (trace.py) does not see the environment.
 BODY = os.environ.get("PIPELINE_BODY") or BODIES[0]
 if BODY not in BODIES:
@@ -24,7 +24,7 @@ def build_of(body):
 
 def dist_of(body):
     """The folder a body's release files are built in. The folders of the same names at the top hold the last release,
-    which apps pin by its checksums: a build never writes there, a release moves what it verified there (DESIGN 4.4)."""
+    which apps pin by its checksums: a build never writes there, a release moves what it verified there (ADR 4.4)."""
     return ROOT / "unreleased" / ("dist" if body == BODIES[0] else f"dist-{body}")
 
 

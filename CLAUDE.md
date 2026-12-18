@@ -10,7 +10,7 @@ A rigged muscle figure built by script from BodyParts3D 4.0, exported as GLB, US
 - The repository names only the movements of its examples: in files and commit messages a case is described by what the body does and by its numbers.
 - A pose a user sets within the joint limits is the model's use: fix what a measurement over the range shows to fail broadly and record what stays as a known limit; single odd results of dragging in the viewer get no effort.
 - Look at renders yourself before showing them to the owner.
-- [docs/DESIGN.md](docs/DESIGN.md) holds the current decisions with their reasons and the known limits, rewritten in place: a new decision replaces the entry it changes. What was measured goes in the commit body. CHANGELOG.md is written at release from the commit subjects since the last tag.
+- [docs/adr/README.md](docs/adr/README.md) indexes the current decisions with their reasons and the known limits, one file per topic, rewritten in place: a changed decision rewrites its file and keeps its number, a new one takes the next free number. What was measured goes in the commit body. CHANGELOG.md is written at release from the commit subjects since the last tag.
 
 ## Verify
 

@@ -1,4 +1,4 @@
-# Lying on a box with a leg beyond its end (docs/DESIGN.md §41): `pipeline motion` bakes and checks this file as a file
+# Lying on a box with a leg beyond its end (ADR 41): `pipeline motion` bakes and checks this file as a file
 # of one's own, and every check passes on both models (tests/test_balance.py does it). A fixture, not an example; each
 # case is described by its numbers. Its twin beyond_the_end_wrong.yaml fails by the balance alone.
 #

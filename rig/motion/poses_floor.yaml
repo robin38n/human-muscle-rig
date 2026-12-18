@@ -3,7 +3,7 @@
 # Held at more than one place, the figure turns about its root until all of them are on the floor, so `root`
 # only says roughly how it lies. What the pose has to get right is the rest: the hands flat, the toes flat,
 # and in a clip the same distance from the hands to the feet in every key (pins hold them only as well as the
-# keys agree). The angles with decimals are fitted to that (docs/DESIGN.md §12).
+# keys agree). The angles with decimals are fitted to that (ADR 12).
 
 poses:
   flat_hand:                        # the open hand flat on the floor: `flat_palm` in rig/anchors.yaml is fitted to it

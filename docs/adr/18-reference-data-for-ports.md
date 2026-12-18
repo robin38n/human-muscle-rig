@@ -1,0 +1,3 @@
+# 18. Reference data for ports
+
+`human-muscle-rig.ports.json` (`files.ports`), written by `pipeline/ports.py` from the pipeline's own values (a test rewrites it byte for byte), lets a port find which rule it got wrong. It holds the input as a motion file and, per case, every step's result (spelled angles, solved rotations, the turn, the placed pose; for clips the sampled frames, the timelines and the placed frames), each step fed by the file's value of the step before. It is self-contained: computed from its own `motion`, the examples it builds on resolved inside. How a port reads it: INTEGRATION "Testing a port". Left out: `hang`, and the lighter model (placement runs on the full one).

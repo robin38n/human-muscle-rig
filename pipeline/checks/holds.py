@@ -13,9 +13,9 @@ from .files import FILES, _metadata, glb_clips
 # the tissue round it this far from the prop it is held on (`gap`); the body may sink this deep into a prop
 # or the floor (`sunk`), deeper where it is held, because soft tissue gives way (`pressed`); a looping clip
 # ends this near to where it began (`loop`); the strap of a held ring, drawn from its top to the ring, is this much
-# longer or shorter than it is (`strap`: the miss an anchor may have, DESIGN §40)
+# longer or shorter than it is (`strap`: the miss an anchor may have, ADR 40)
 HOLD_LIMITS = {"miss": 0.005, "gap": 0.005, "sunk": 0.008, "pressed": 0.015, "loop": 0.001, "strap": 0.005}
-# the stance (DESIGN §17), metres and degrees. A foot is held flat on the floor where its heel and ball are held, each
+# the stance (ADR 17), metres and degrees. A foot is held flat on the floor where its heel and ball are held, each
 # on the floor or by a pin that lies within `off` of it. Then heel and ball stay within `off` of the floor (the heel by
 # its underside, as it rests) and within `slide` of where they were when the foot was first held so, the sole is
 # turned at most `roll` off level about its length, and, where the feet bear weight (`Feet.bears`: not where the
@@ -505,7 +505,7 @@ def check_stance(m, variant="full", shown=None, written_data=None, feet=None, pe
     )
 
 
-# a hand on a bar (DESIGN §30): the angle between the bar and the line of the hand that a bar lies along, per anchor a
+# a hand on a bar (ADR 30): the angle between the bar and the line of the hand that a bar lies along, per anchor a
 # bar is held by (degrees), and how far a hold on the bar's line slides along it (metres). The worst of the examples:
 # the palm 1.2 degrees and the slide 2.7 mm (the chin-up), the false grip and the heel of the palm 12.1 degrees (a
 # muscle-up in tests/data); the limits lie 17.9 degrees and 2.3 mm above them: the knuckles stand 24 degrees off
@@ -536,7 +536,7 @@ def on_bars(sk, world, held, setup):
     world: pose.world_matrices; held: [(Anchor, Target, id of the prop it is held on or None)]; setup: {id: Prop}. A
     bar is a cylinder; the anchors are those of GRIPS, on a hand joint. A ring's tube lies along the hand's line made
     square to the line to the strap's top (props.Prop.held), so on a ring the angle is how far the hand's line is off
-    square to that line, and nothing slides (DESIGN §40).
+    square to that line, and nothing slides (ADR 40).
     """
     out = {}
     for anchor, target, on in held:
@@ -621,7 +621,7 @@ def check_grip(m, named, setups, poses, clips, per_example=None):
     return not problems, "; ".join(problems + [detail + f"slid at most {worst['slide'][0] * 1000:.1f} mm"])
 
 
-# a band (DESIGN §40): metres its straight line may lie inside the body (the lighter model's closed surface, which
+# a band (ADR 40): metres its straight line may lie inside the body (the lighter model's closed surface, which
 # stands for both), a prop or the floor, as the body may sink into a prop (`sunk`), the last `END` at the body's end
 # left out (it lies on the full model's skin; the lighter surface lies a few mm off there); it may be neither slack
 # nor stretched past its `longest`, and is judged every `STEP` along it
@@ -647,7 +647,7 @@ def crossings(P0, P1, V, F):
     return np.sort(t[ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t >= 0) & (t <= 1)])
 
 
-# metres between the points judged along a line of a prop's solid where it lies inside the body (DESIGN §42)
+# metres between the points judged along a line of a prop's solid where it lies inside the body (ADR 42)
 THROUGH_STEP = 0.002
 
 

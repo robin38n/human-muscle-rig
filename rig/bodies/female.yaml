@@ -1,4 +1,4 @@
-# The female body (docs/DESIGN.md §43): the male figure, every structure of it, carried to a woman's proportions by
+# The female body (ADR 43): the male figure, every structure of it, carried to a woman's proportions by
 # pipeline/shape.py. A build of it: `uv run python -m pipeline all --body female`.
 #
 # BodyParts3D is one man, 1.72 m tall. She is to him what the average young woman is to the average young man: each of

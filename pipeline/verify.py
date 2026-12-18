@@ -2,7 +2,7 @@
 
 The skinning checks hold independent implementations (OpenUSD's UsdSkel, Blender's glTF importer,
 three.js, RealityKit) to the reference positions in build/verify/reference.json. Most checks run on both
-models, the full one and the lighter one (`variant` "full" or "lite", DESIGN §13.7).
+models, the full one and the lighter one (`variant` "full" or "lite", ADR 13.7).
 
 The checks live in checks/, a module per area. The names other code reads as verify.X (tests, bake, space, lite, an
 outside build) stay importable from here, hence the noqa.
@@ -221,7 +221,7 @@ def run(
     measure_record=True,
     include_runtime=True,
 ):
-    """Every check, on both models where it applies (DESIGN §13.7); `release` is build.Release; `rendered`, when
+    """Every check, on both models where it applies (ADR 13.7); `release` is build.Release; `rendered`, when
     given, runs before the first check that reads the renders and the reports of the tools outside Python.
 
     `only`: comma-separated case-insensitive substrings to filter checks (skips record.measure and report.json).
@@ -299,7 +299,7 @@ def run(
         def deviation(d):
             if "shift" not in d:  # an uncompressed file: one deviation against the skin's own limit
                 return f"max deviation {d['maxDeviation'] * 1000:.4f} mm"
-            # a compressed file: the rigid shift of the figure apart from the deviation left (DESIGN §36)
+            # a compressed file: the rigid shift of the figure apart from the deviation left (ADR 36)
             line = (
                 f"shift {d['shift'] * 1000:.4f} mm (limit {d['shiftLimit'] * 1000:g}), "
                 f"left {d['left'] * 1000:.4f} mm (limit {d['tolerance'] * 1000:g})"
@@ -754,7 +754,7 @@ def run(
             with open(BUILD / "verify" / "report.json", "w", encoding="utf-8", newline="\n") as f:
                 json.dump(results, f, indent=1)
         if measure_record:
-            from . import record  # every value of every example, for the record (DESIGN §36)
+            from . import record  # every value of every example, for the record (ADR 36)
 
             rec_files = (*inputs(), DIST / FILES["full"]["glb"], DIST / FILES["lite"]["glb"], meta_path)
             rec_key = disk_cache.key(

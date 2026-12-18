@@ -1,4 +1,4 @@
-"""Balance (docs/DESIGN.md §20, §28, §41): the centre of mass of a posed figure against the support of what holds it.
+"""Balance (ADR 20, 28, 41): the centre of mass of a posed figure against the support of what holds it.
 
 The centre of mass is the mean of the centres of ten body segments (sixteen with the sides), weighted by the masses
 of rig/balance.yaml; each centre is carried by a joint of the skeleton. What holds the figure answers gravity with
@@ -21,8 +21,8 @@ from .paths import BODIES, RIG
 
 TOUCH = 0.01  # a point of the body this near the floor touches it, as in the check "stance"
 STAND = 0.005  # a body with a point this near the floor rests on it: the 5 mm an anchor may miss it by (stance)
-MARGIN = 0.01  # metres the centre of mass lies inside the support at least (DESIGN §20)
-HELD = 0.075  # metres it may lie outside the support where a bar or ring holds the figure (DESIGN §41)
+MARGIN = 0.01  # metres the centre of mass lies inside the support at least (ADR 20)
+HELD = 0.075  # metres it may lie outside the support where a bar or ring holds the figure (ADR 41)
 SIDES = ("_r", "_l")
 GRAVITY = anchors.GRAVITY
 STILL = np.zeros(3)  # no acceleration, no change of angular momentum: a body at rest

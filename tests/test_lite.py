@@ -8,7 +8,7 @@ from scipy.spatial import cKDTree
 from pipeline import catalog, lite, meshops, verify
 from pipeline.paths import BUILD
 
-BUDGET = 45_000  # triangles of the lighter model (DESIGN D5)
+BUDGET = 45_000  # triangles of the lighter model (ADR 2, D5)
 
 
 @pytest.fixture(scope="module")

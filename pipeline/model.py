@@ -205,7 +205,7 @@ def _assemble(log):
                 buckets[s.layer].append((V, N, F, joints, weights, cells, ao, line, s.id))
                 instance.triangles += len(F)
             model.instances.append(instance)
-    # the lines between structures, on the outside only near another structure's outside (DESIGN §23)
+    # the lines between structures, on the outside only near another structure's outside (ADR 23)
     listed = [item for name in LAYER_ORDER for item in buckets[name]]
     offsets = np.cumsum([0] + [len(item[0]) for item in listed[:-1]])
     code = {sid: k for k, sid in enumerate(dict.fromkeys(item[8] for item in listed))}

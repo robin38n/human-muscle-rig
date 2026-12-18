@@ -1,4 +1,4 @@
-"""The lighter model and the patches in the metadata contract (DESIGN 13.2), on a stub and on the shipped file."""
+"""The lighter model and the patches in the metadata contract (ADR 13.2), on a stub and on the shipped file."""
 
 import copy
 import json

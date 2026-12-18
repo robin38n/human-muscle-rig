@@ -16,7 +16,7 @@ export const ROLE_COLORS: Record<Role, Rgb> = {
 
 /**
  * Colours at intensity 0. The activation roles share theirs, so a muscle barely in use looks the same whatever
- * its role, and at the same intensity a stronger role is darker (docs/DESIGN.md §11).
+ * its role, and at the same intensity a stronger role is darker (ADR 11).
  */
 export const ROLE_LIGHT: Record<Role, Rgb> = {
   drives: [255, 252, 135],

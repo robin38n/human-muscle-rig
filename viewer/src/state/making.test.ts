@@ -22,7 +22,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
   // A squat made from own poses: standing with the knees a little bent, held on the floor with the legs reaching; the
   // examples' half squat passed on the way down and up, as their squat passes it to stay over the feet; the bottom with
   // the arms raised and the feet pinned, held there; standing again. (Knees that reach within a degree of straight are
-  // DESIGN §26's known limit.)
+  // ADR 26's known limit.)
   function squat(v: Viewer) {
     v.makeClip("squat");
     v.goToKey(1); // the examples' half squat as the own pose
@@ -192,7 +192,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(v.setKeyLetGo(1, "flat_palm_r", true)).toBeNull();
     expect(v.making!.clip.keys[1].letGo).toEqual(["flat_palm_r", "ball"]);
     expect(holding(v)[1]).toEqual([1.2, ["flat_palm_l"]]);
-    // all it holds: the figure flies from the key's frame until the key after takes a hold (DESIGN §37)
+    // all it holds: the figure flies from the key's frame until the key after takes a hold (ADR 37)
     expect(v.setKeyLetGo(1, "flat_palm_l", true)).toBeNull();
     expect(v.making!.clip.keys[1].letGo).toEqual(["flat_palm", "ball"]);
     expect(v.madeProblem).toBe("");
@@ -215,7 +215,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     const { v } = posed();
     pike(v);
     const state = JSON.parse(v.stateText()) as DebugState;
-    // the last key comes down on pins alone: nothing places a figure that flies there (DESIGN §37)
+    // the last key comes down on pins alone: nothing places a figure that flies there (ADR 37)
     state.making!.clip.keys[2].hold = { flat_palm: { pin: true }, ball: { pin: true } };
     const other = posed().v;
     other.setState(state);

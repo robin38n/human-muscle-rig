@@ -1,10 +1,10 @@
-# The pike push-up (docs/DESIGN.md §27; see poses.yaml and clips.yaml for how poses and clips are written): on the
+# The pike push-up (ADR 27; see poses.yaml and clips.yaml for how poses and clips are written): on the
 # hands and the balls of the feet with the hips high, the arms straight and in line with the trunk; the elbows bend
 # back until the head comes down in front of the hands, 9 cm above the floor, and the arms push up again.
 #
 # `pike` holds palms and balls on the floor, and the arms reach (`reach`): upper arm, forearm and hand bend so that
 # each palm lies on the floor with its tilt. The clip `pike_push_up` below starts on that pose, with the palms and the
-# balls pinned where it puts them (DESIGN §37), and the arms reach the pins in every frame. The keys are fitted to the
+# balls pinned where it puts them (ADR 37), and the arms reach the pins in every frame. The keys are fitted to the
 # same pins, so that the arms bend little between them; the angles with decimals are fitted to that, and the palms of
 # the top to lie flat.
 

@@ -1,4 +1,4 @@
-"""`pipeline space`: where the surface fails over the range of motion (DESIGN §22).
+"""`pipeline space`: where the surface fails over the range of motion (ADR 22).
 
 The rotations rig/limits.yaml gives a limb span a box at each level, `easy` and `limit`. Each rotation alone at its
 ends, every pair at the four corners of their ranges, every corner of the box and random poses inside it are posed by
@@ -372,7 +372,7 @@ def shown(measure, value):
 def written(charts, log=print):
     """build/space/map.json (everything) and map.md (the summary and the first rows of each limb and level)."""
     (OUT / "map.json").write_text(json.dumps({f"{limb} {level}": c for (limb, level), c in charts.items()}, indent=1))
-    lines = ["# The pose space", "", "Written by `pipeline space` (DESIGN §22). Shares of the random poses (space) and"
+    lines = ["# The pose space", "", "Written by `pipeline space` (ADR 22). Shares of the random poses (space) and"
              " of the corners of the box (corners) that fail; values against the limits for poses.", ""]  # fmt: skip
     for (limb, level), c in charts.items():
         lines += [f"## {limb}, {level}", "", f"{c['poses']} poses ({c['corners']} corners, {c['samples']} random), "

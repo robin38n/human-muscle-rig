@@ -1,4 +1,4 @@
-"""The close-view review (DESIGN §23): the camera range, the frames and views it renders."""
+"""The close-view review (ADR 23): the camera range, the frames and views it renders."""
 
 import json
 import pickle

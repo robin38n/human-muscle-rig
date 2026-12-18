@@ -1,4 +1,4 @@
-"""The compact clip files and the names of the release's files (DESIGN 24)."""
+"""The compact clip files and the names of the release's files (ADR 24)."""
 
 import json
 import re

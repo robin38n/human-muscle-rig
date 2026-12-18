@@ -1,4 +1,4 @@
-# The bottom of the pike push-up (docs/DESIGN.md §27) as a pose by itself, on the poses of rig/motion/pike.yaml: the
+# The bottom of the pike push-up (ADR 27) as a pose by itself, on the poses of rig/motion/pike.yaml: the
 # palms and the balls on the floor, the arms reaching (a hand on a plane keeps its tilt, not its whole turn as a pinned
 # one does in the clip). `pipeline motion` bakes and checks it as a file of one's own (tests/test_anchors.py does).
 

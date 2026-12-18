@@ -1,4 +1,4 @@
-# Show-through patches (DESIGN §13.3, §13.5): where a deep structure lies under the surface of another, the
+# Show-through patches (ADR 13.3, 13.5): where a deep structure lies under the surface of another, the
 # covering faces take a cell of their own, so that the deep structure's highlight or role shows there.
 #
 # deep      structures shown through the coverings, highlighted or with a role.
@@ -10,7 +10,7 @@
 #           334-383, connective 398-479).
 #
 # An entry's region on a covering is where its reach, averaged over the covering's faces (patches.SMOOTH), is at
-# least half; spots under patches.MIN_AREA take the cell around them (DESIGN §19). Where the regions of two entries
+# least half; spots under patches.MIN_AREA take the cell around them (ADR 19). Where the regions of two entries
 # meet on a covering, its faces take a shared cell if an entry `joins` the two there (named by their first deep
 # structure; deep, depth and variants are theirs), else the first entry in the file. A pair the rays find but this
 # file does not list is not drawn; patches.unlisted names it.
@@ -23,7 +23,7 @@ patches:
       - {structure: external_oblique, cell: 334, variants: [lite]}  # the full model: all of it shared (cell 378)
       - {structure: sartorius, cell: 336}
       # not the rectus femoris (its cell 338 retired, 2026-11-25): 4 cm² in two spots on the full model, under the
-      # size of a region (DESIGN §19)
+      # size of a region (ADR 19)
   - deep: [vastus_intermedius]
     depth_mm: 40
     variants: [full, lite]
@@ -32,7 +32,7 @@ patches:
       - {structure: vastus_lateralis, cell: 342}
       - {structure: vastus_medialis, cell: 344}
       # not the iliotibial tract (its cell 398 retired, 2026-11-25): a fascia without a role of its own, it showed the
-      # deep muscle's role as islands in its band (DESIGN §13.5)
+      # deep muscle's role as islands in its band (ADR 13.5)
   - deep: [gluteus_minimus]
     depth_mm: 40
     variants: [full, lite]

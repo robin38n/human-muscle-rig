@@ -1,4 +1,4 @@
-// A clip made in the viewer (DESIGN §26): own poses as keys at their times, played as the reference runtime plays a
+// A clip made in the viewer (ADR 26): own poses as keys at their times, played as the reference runtime plays a
 // clip of a motion file (`playClip`), and saved with the poses made for it into a motion file in the public form.
 import type { SavedHold } from "./holds";
 import type { ClipSpec, Hold, KeySpec, MotionFile, PoseSpec, PropSpec } from "./meta";
@@ -135,7 +135,7 @@ export interface LetGoRefused {
  * Why key `k` cannot let go of an anchor before the clip is played with it let go, or null: the last key (a later key
  * has to follow), a clip not played so that `held`, the hold at the key before it lets go, is not known, and an anchor
  * the key does not hold. These are the format's errors that the key alone decides (keys.ts); the rest (a clip that
- * flies to its end, or comes down on pins alone, DESIGN §37) the playing says.
+ * flies to its end, or comes down on pins alone, ADR 37) the playing says.
  */
 export function letGoNo(held: Hold | undefined, last: boolean, anchor: string): Exclude<LetGoNo, "cannot"> | null {
   if (last) return "last";

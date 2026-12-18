@@ -1,0 +1,9 @@
+# Camera
+
+How the figure is looked at: by dragging, by trackpad and wheel, by keys on the stage and by the View menu, each a way to every view (`src/engine/navigate.ts`, `src/engine/view.ts`).
+
+- **Dragging:** the left button orbits, the right one (or a two-finger click) pans, the middle one dollies; a click picks.
+- **Trackpad and wheel.** A two-finger scroll orbits, following the fingers as a drag does; with Shift it pans. A pinch, and Ctrl or Cmd with the wheel, zoom towards the pointer; Safari's pinch comes as gesture events and counts once. A mouse wheel's notch zooms as well: the device cannot be known, so the first event of a burst decides, and momentum later in a burst stays a scroll. "Two-finger scroll: Turn | Zoom" in the View menu makes a scroll zoom instead, for a mouse that passes for a trackpad. Wheel and pinch on the stage never zoom the page or swipe back; elsewhere the browser's keys and gestures stay.
+- **Keys** act only while the stage has focus (a click on it, or Tab; Tab leaves it again), so a digit or letter is no shortcut anywhere else (WCAG 2.1.4). Keys and the menu cut to the new view, without a glide (no UI animation; macOS adds momentum to a scroll already). `CAMERA_KEYS` lists the keys for the help.
+- **View** (a flyout of the rail; a disclosure, as it holds a setting too) is the way to every view without dragging or a gesture (WCAG 2.5.7, 2.5.1): each step and view is a button that names its key. Escape closes it and gives focus back to its button.
+- **For assistive technology** the canvas is one control (`role="application"`, so screen readers pass its keys through), named after what it shows, described by a line that names its keys, with a ring inside its edge when it has focus from the keyboard. A change of view by key or by the menu is said once, in a polite live region of its own, after the last press; a drag, scroll or pinch says nothing.

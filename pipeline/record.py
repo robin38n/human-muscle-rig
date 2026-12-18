@@ -1,4 +1,4 @@
-"""The record of the examples (DESIGN §36): every value the checks measure, per example pose and clip, on both models.
+"""The record of the examples (ADR 36): every value the checks measure, per example pose and clip, on both models.
 
 Every run of the checks (`pipeline all`, `pipeline verify`) writes them to build/verify/values.json; the tracked
 tests/data/record.json holds them as recorded. tests/test_record.py fails where a value is worse than recorded by more
@@ -22,7 +22,7 @@ from .paths import BODIES, BODY, ROOT, build_of
 
 
 def files_of(body):
-    """The values of the last run on a body, and their record: each body has its own (DESIGN §43)."""
+    """The values of the last run on a body, and their record: each body has its own (ADR 43)."""
     name = "record.json" if body == BODIES[0] else f"record.{body}.json"
     return build_of(body) / "verify" / "values.json", ROOT / "tests" / "data" / name
 
@@ -33,7 +33,7 @@ LOWER_WORSE = {"volume_low", "stretch_low", "balance", "balance_held"}  # the ot
 # give the same values. Every rest position moved by one float32 step at random, as another machine's arithmetic may
 # move it, changed the shares of distorted and flipped triangles by up to 2.5e-5 (a triangle of the lighter model),
 # see-through by 1.5e-4 (rays at a face's edge), distances by 1e-6 m and nothing else; these allow about three times
-# that, or a few triangles, points or tenths of a millimetre (DESIGN §36)
+# that, or a few triangles, points or tenths of a millimetre (ADR 36)
 NOISE = {
     "distorted": 1e-4, "flipped": 1e-4, "crossing": 1e-4, "see_through": 5e-4, "follow": 1e-4,
     "volume_low": 1e-4, "volume_high": 1e-4, "stretch_low": 1e-4, "stretch_high": 1e-4, "stretch_step": 1e-4,
@@ -144,7 +144,7 @@ def _per_example(out, m, named, setups, poses, clips, shown, variant, memo=None)
 
 
 def _balance(out, least, variant, example):
-    """The balance on surfaces alone and on a bar or ring (DESIGN §41), each the least over the example's frames."""
+    """The balance on surfaces alone and on a bar or ring (ADR 41), each the least over the example's frames."""
     for kind, measure in zip(balance.KINDS, ("balance", "balance_held")):
         _worst(out, example, variant, measure, least[kind][0])
 

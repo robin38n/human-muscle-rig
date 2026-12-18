@@ -1,4 +1,4 @@
-# A fixture, not an example (DESIGN 37): the push-up pinned from its first key. The plank's own hold (palms and balls
+# A fixture, not an example (ADR 37): the push-up pinned from its first key. The plank's own hold (palms and balls
 # on the floor) places the first frame, and the pins lie where it puts them; the keys after it take their poses' holds
 # or none and keep the pins. The example push_up takes the plank's hold at its first key and pins from 0.2 s on, as a
 # file had to before.

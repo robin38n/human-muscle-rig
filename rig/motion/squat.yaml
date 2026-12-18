@@ -1,4 +1,4 @@
-# The squat (docs/DESIGN.md §17; see poses.yaml and clips.yaml for how poses and clips are written): the feet at
+# The squat (ADR 17; see poses.yaml and clips.yaml for how poses and clips are written): the feet at
 # shoulder width, turned a little out and flat, the knees over the feet, the back straight and leaning forward, the
 # arms level in front, the head up.
 #
@@ -10,7 +10,7 @@
 # above the knees, the knees bent 99 degrees and 65 mm past the balls of the feet, 362 mm apart over ankles 293 mm
 # apart, the shins 29.5 degrees and the trunk 27 degrees forward. From halfway down the arms are 5 degrees below
 # level, the upper arms turned 30 degrees in and the forearms 30 degrees less, so the palms stay down: so turned, the
-# lighter model's shoulder folds less (docs/DESIGN.md §17).
+# lighter model's shoulder folds less (ADR 17).
 
 poses:
   squat_stand:                      # standing in the stance, the arms level in front

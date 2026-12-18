@@ -17,3 +17,6 @@ _Avoid_: judge
 **Figure**:
 One body as the viewer shows it: posed, holding, on its equipment, coloured, in one or both of its models.
 _Avoid_: partner
+
+**ADR**:
+One file of `docs/adr/`, a decision with its reasons and the known limits, cited in code and docs as "ADR N" by the number of its file.
