@@ -19,6 +19,8 @@ export interface Layer {
   index: number;
   cells: [number, number];
   defaultColor: Rgb;
+  /** Over the other layers (the skin and the fat beneath it): hidden at first, and never what the figure stands on. */
+  cover?: boolean;
 }
 
 export interface Structure {
@@ -34,6 +36,8 @@ export interface Structure {
   variants?: Variant[];
   /** Muscles and tendons that span a joint: their path from bone to bone (engine/stretch.ts). */
   attachments?: Attachment[];
+  /** What the fat hides at rest: the fat's structures over it, while all of them are shown it is left out. */
+  coveredBy?: string[];
 }
 
 /** A point of a path, `offset` from its joint at rest; `wraps`: the joints it turns round on its way there. */

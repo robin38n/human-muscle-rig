@@ -577,6 +577,8 @@ const LAYERS: Texts = {
   bones: ["Bones", "Knochen"],
   connective: ["Tendons and fasciae", "Sehnen und Faszien"],
   shell: ["Head", "Kopf"],
+  fat: ["Fat", "Fett"],
+  skin: ["Skin", "Haut"],
 };
 
 const REGIONS: Texts = {

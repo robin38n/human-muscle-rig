@@ -26,6 +26,8 @@ import { OwnPose } from "./own.svelte";
 /** The view chosen, as a figure is drawn in it: the same for both bodies in the comparison of the sexes. */
 export interface Choices {
   readonly mode: Mode;
+  /** The x-ray veil's opacity. */
+  readonly opacity: number;
   readonly highlight: ReadonlySet<number>;
   readonly roles: Partial<Record<Role, Record<string, number>>>;
   readonly useShown: boolean;
@@ -243,10 +245,38 @@ export class Figure {
     return use ? (this.#choices.otherSide ? this.#mirror.use(use) : use) : null;
   }
 
+  /** Layers are the full model's; the lighter one is a single part. The comparison shows the full model whole, as the
+   * lighter one shows it: without its cover. */
   applyLayers() {
-    const all = Object.fromEntries(Object.keys(this.#choices.layers).map((id) => [id, true]));
-    model.setLayerVisibility(this.models.full!, this.compare ? all : { ...this.#choices.layers });
+    const layers = this.#choices.layers;
+    const cover = new Set(this.meta.layers.filter((l) => l.cover).map((l) => l.id));
+    const all = Object.fromEntries(Object.keys(layers).map((id) => [id, !cover.has(id)]));
+    const covered = this.#covered();
+    const shown = Object.fromEntries(Object.entries(layers).map(([id, on]) => [id, on && !covered.layers.has(id)]));
+    const full = this.models.full!;
+    model.setLayerVisibility(full, this.compare ? all : shown);
+    model.setMode(full, this.#choices.mode, this.#choices.opacity, covered.cells.size > 0);
     this.#hooks.redraw();
+  }
+
+  // What a shown cover hides in the normal view of the full model (docs/INTEGRATION.md "Skin and fat"), so that
+  // nothing comes through it as the figure moves: with the skin every other layer; with the fat the cells of the
+  // structures whose fat (`coveredBy`) is all shown, and the patch cells on them.
+  #covered(): { layers: Set<string>; cells: Set<number> } {
+    const none = { layers: new Set<string>(), cells: new Set<number>() };
+    if (this.#choices.mode !== "normal" || this.compare) return none;
+    const cover = this.meta.layers.filter((l) => l.cover && this.#choices.layers[l.id]).map((l) => l.id);
+    if (cover.includes("skin")) {
+      return { layers: new Set(this.meta.layers.filter((l) => l.id !== "skin").map((l) => l.id)), cells: none.cells };
+    }
+    if (!cover.length) return none;
+    const shown = new Set(this.meta.structures.filter((s) => cover.includes(s.layer)).map((s) => s.id));
+    const hidden = new Set(
+      this.meta.structures.filter((s) => s.coveredBy?.every((id) => shown.has(id))).map((s) => s.id),
+    );
+    const cells = new Set(this.meta.structures.filter((s) => hidden.has(s.id)).map((s) => s.cell));
+    for (const p of this.meta.patches ?? []) if (hidden.has(p.covering)) cells.add(p.cell);
+    return { layers: none.layers, cells };
   }
 
   // What the comparison keeps whole: the figure as posed and the equipment of its setup.
@@ -810,7 +840,8 @@ export class Figure {
     );
     const colored = roleColors(roles);
     const solidOnly = this.#choices.mode !== "normal";
-    paintPalette(this.palette, this.meta, { highlight, colored, roles, solidOnly });
+    const hidden = this.#covered().cells;
+    paintPalette(this.palette, this.meta, { highlight, colored, roles, solidOnly, hidden });
     paintPalette(this.veilPalette, this.meta, { highlight, colored, roles, copyPatches: solidOnly });
     for (const v of this.shown) this.pickers[v]!.sync(this.palette); // the hidden model has no pick
     this.#hooks.redraw();
