@@ -7,6 +7,7 @@ import os from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, dist, name } from "./body.mjs";
+import { libraryFolders } from "./viewer-assets.mjs";
 import { bundleKey, openBrowser, root } from "./viewer-session.mjs";
 
 const outArg = process.argv.indexOf("--out");
@@ -40,11 +41,27 @@ const scriptHash = createHash("sha256")
         join(root, "tools/viewer-assets.mjs"),
         join(root, "tools/body.mjs"),
         join(root, "tools/serve.mjs"),
+        join(root, "tools/library.mjs"),
       ].map((p) => sha256(p)),
     ),
   )
   .digest("hex");
 const viewerHash = bundleKey();
+// the motion files the viewer bundles beside the model: a shot may name a pose of them
+const libraryHash = createHash("sha256")
+  .update(
+    JSON.stringify(
+      libraryFolders().map((folder) =>
+        existsSync(folder)
+          ? readdirSync(folder)
+              .filter((f) => f.endsWith(".json"))
+              .sort()
+              .map((f) => [f, sha256(join(folder, f))])
+          : [],
+      ),
+    ),
+  )
+  .digest("hex");
 const metaHash = sha256(metaPath);
 const look = {
   size: fixture.size,
@@ -71,6 +88,7 @@ function shotKey(variant, shot) {
         meshoptHash: meshoptPath ? sha256(meshoptPath) : "",
         setupHash: setupPath ? sha256(setupPath) : "",
         viewerHash,
+        libraryHash,
         scriptHash,
       }),
     )

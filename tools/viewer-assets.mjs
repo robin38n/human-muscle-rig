@@ -77,6 +77,16 @@ export function syncDir(srcDir, dstDir) {
   return copied;
 }
 
+// The folders whose motion files the viewer bundles: those VIEWER_LIBRARY names (separated as PATH is), else every
+// body's build/<body>/library/.
+export function libraryFolders() {
+  const builds = BODIES.map((id) => join(root, filesOf(id).build, "library")).join(delimiter);
+  return (process.env.VIEWER_LIBRARY ?? builds)
+    .split(delimiter)
+    .filter(Boolean)
+    .map((f) => resolve(root, f));
+}
+
 export function syncAssets() {
   const target = join(root, "viewer", "public", "model");
   mkdirSync(target, { recursive: true });
@@ -127,13 +137,11 @@ export function syncAssets() {
   );
 
   const shelf = join(root, "viewer", "public", "library");
-  const builds = BODIES.map((id) => join(root, filesOf(id).build, "library")).join(delimiter);
-  const folders = (process.env.VIEWER_LIBRARY ?? builds).split(delimiter).filter(Boolean);
   const shelved = new Map(BODIES.map((id) => [id, []]));
   const shelfOf = (id) => (id === BODIES[0] ? shelf : join(shelf, id));
   const keepShelf = new Set();
   for (const id of BODIES) mkdirSync(shelfOf(id), { recursive: true });
-  for (const folder of folders.map((f) => resolve(root, f))) {
+  for (const folder of libraryFolders()) {
     if (!existsSync(folder)) continue;
     const files = readdirSync(folder).filter((f) => extname(f) === ".json" && isMotion(join(folder, f)));
     for (const file of files.sort()) {

@@ -59,7 +59,8 @@ def _existing(*paths):
 
 
 def _viewer_sources():
-    return stages.files(*stages.VIEWER) + _existing(ROOT / "pnpm-lock.yaml")
+    """What the viewer is built from and bundles: its sources and every body's library (stages.library)."""
+    return stages.files(*stages.VIEWER, *stages.library()) + _existing(ROOT / "pnpm-lock.yaml")
 
 
 def _read_meta():
@@ -136,6 +137,7 @@ def web(log=print):
         ROOT / "tools" / "viewer-assets.mjs",
         ROOT / "tools" / "body.mjs",
         ROOT / "tools" / "serve.mjs",
+        ROOT / "tools" / "library.mjs",
     )
     skin_tools = [
         *session_tools,

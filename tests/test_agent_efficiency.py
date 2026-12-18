@@ -398,3 +398,17 @@ def test_the_carried_groups_are_kept_while_the_code_that_worked_them_out_is(tmp_
     made["code"]["pipeline/carry.py"]["_alike"] = "0" * 16  # the code changed since
     (store / "code.json").write_text(json.dumps(made), encoding="utf-8")
     assert carry._kept(store) is None and not store.exists()
+
+
+def test_the_viewer_checks_kept_one_by_one_take_every_bodys_library_in(monkeypatch, tmp_path):
+    library = tmp_path / "library"
+    library.mkdir()
+    (library / "a.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("VIEWER_LIBRARY", str(library))
+    monkeypatch.setattr(runtime, "_node_version", lambda: "v0")
+    keys = []
+    monkeypatch.setattr(runtime, "_run_subtasks", lambda tasks, *_, **__: keys.append([t[2] for t in tasks]))
+    runtime.web(log=lambda *_: None)
+    (library / "a.json").write_text('{"poses": {}}', encoding="utf-8")
+    runtime.web(log=lambda *_: None)
+    assert len(keys[0]) == 5 and not set(keys[0]) & set(keys[1])  # the shots and the four skin checks
