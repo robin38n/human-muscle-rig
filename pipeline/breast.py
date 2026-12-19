@@ -16,6 +16,7 @@ from scipy import ndimage
 from scipy.sparse import coo_matrix, diags
 from scipy.spatial import ConvexHull, cKDTree
 
+from . import meshops
 from .paths import BODIES, BODY, build_of
 
 THORAX = ("ribs", "costal_cartilage", "sternum")  # the bones whose weights the breast takes
@@ -219,10 +220,26 @@ def weight_share(s, front):
 
 
 def _slab(top, bottom, F):
-    """Volume between two surfaces over the same faces, by the mean thickness at each face's corners."""
-    mid = (top + bottom) / 2
-    area = np.linalg.norm(np.cross(mid[F[:, 1]] - mid[F[:, 0]], mid[F[:, 2]] - mid[F[:, 0]]), axis=1) / 2
-    return float((area * np.linalg.norm(top - bottom, axis=1)[F].mean(axis=1)).sum())
+    """Signed volume with the very same walls and diagonals as the exported mesh."""
+    used, faces = meshops.shell_faces(F)
+    return meshops.volume(np.concatenate([top[used], bottom[used]]), faces)
+
+
+def _inset(surface, F, direction, length, active, clearance):
+    """Travel along each column until even the nearest triangle clears the gland. On a slope that triangle
+    can be several columns away. Leave 0.3 mm for the faces between vertices and the compressed position grid."""
+    tree = meshops.triangle_tree(surface, F)
+    inset = np.full(len(surface), clearance + 0.0003)
+    for i in np.flatnonzero(active):
+        for _ in range(24):
+            point = surface[i] + direction[i] * inset[i]
+            gap = clearance + 0.0003 - tree.find_nearest(point)[3]
+            if gap < 1e-6 or inset[i] >= length[i]:
+                break
+            inset[i] += gap
+        else:
+            inset[i] = length[i]  # no safe point found in this column
+    return inset
 
 
 def gland(skin, inner, F, foot, own):
@@ -240,16 +257,16 @@ def gland(skin, inner, F, foot, own):
     across = skin - inner
     thick = np.linalg.norm(across, axis=1)
     toward = across / np.maximum(thick, 1e-9)[:, None]
-    room = np.maximum(thick - own["gland_back"] - own["gland_front"], 0)
     breast = F[(foot["s"][F] < 1).all(axis=1) & foot["front"][F].all(axis=1)]
     # inside the breast alone, where the chest's depot holds the fat round it and there is room for it
-    allowed = (foot["s"] < INSIDE) & foot["front"] & (room > ROOM)
-    chosen = ((sg[F] < 1) & allowed[F]).all(axis=1)
+    allowed = (sg < 1) & (foot["s"] < INSIDE) & foot["front"]
+    back = _inset(inner, F, toward, thick, allowed, own["gland_back"])
+    front = _inset(skin, F, -toward, thick, allowed, own["gland_front"])
+    room = np.maximum(thick - back - front, 0)
+    chosen = (allowed & (room > ROOM))[F].all(axis=1)
     n = len(skin)
     for _ in range(50):  # where its faces meet only at a point the gland gives up the faces round it: walls joined
-        E = np.stack([F[chosen], np.roll(F[chosen], -1, axis=1)], axis=2).reshape(-1, 2)  # there meet four faces
-        key = E[:, 0] * n + E[:, 1]
-        rim = E[~np.isin(key, E[:, 1] * n + E[:, 0])]
+        rim = meshops.rim(F[chosen], n)
         pinched = np.flatnonzero(np.bincount(rim[:, 0], minlength=n) > 1)
         if not len(pinched):
             break
@@ -261,7 +278,7 @@ def gland(skin, inner, F, foot, own):
 
     def lens(t):
         height = np.maximum(np.minimum(t * np.clip(1 - sg**2, 0, 1) ** 0.7, room), 0.0004)
-        bottom = inner + toward * (own["gland_back"] + own["gland_depth"] * np.maximum(room - height, 0))[:, None]
+        bottom = inner + toward * (back + own["gland_depth"] * np.maximum(room - height, 0))[:, None]
         return bottom + toward * height[:, None], bottom
 
     lo, hi = 0.0, 0.08
@@ -269,4 +286,7 @@ def gland(skin, inner, F, foot, own):
         t = (lo + hi) / 2
         lo, hi = (t, hi) if _slab(*lens(t), faces) < own["gland"] * whole else (lo, t)
     top, bottom = lens((lo + hi) / 2)
-    return top, bottom, faces, _slab(top, bottom, faces), whole
+    volume = _slab(top, bottom, faces)
+    if not np.isclose(volume, own["gland"] * whole, rtol=1e-5, atol=0):
+        raise RuntimeError("The requested gland volume does not fit between the clearance surfaces")
+    return top, bottom, faces, volume, whole
