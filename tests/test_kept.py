@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import time
 import zipfile
 from dataclasses import dataclass
 
@@ -33,12 +34,12 @@ def each(todo):
 """
 
 
-def take(repo, work):  # noqa: F811
+def take(repo, work, **env):  # noqa: F811
     """`work` in a recording, in a process of its own with two worker processes: (the lines it printed, the record)."""
     (repo / "pipeline" / "measure.py").exists() or (repo / "pipeline" / "measure.py").write_text(WORK)
     script = "import json\nfrom pipeline import trace\nwith trace.recording() as used:\n    used.told = True\n"
     script += textwrap.indent(textwrap.dedent(work), "    ") + "\nprint(json.dumps(used.record()))\n"
-    env = {**os.environ, "PIPELINE_JOBS": "2"}
+    env = {**os.environ, "PIPELINE_JOBS": "2", **env}
     done = subprocess.run([sys.executable, "-c", script], cwd=repo, capture_output=True, text=True, env=env)
     assert not done.returncode, done.stderr
     *lines, record = done.stdout.splitlines()
@@ -71,6 +72,18 @@ def test_values_kept_per_item_count_what_worker_processes_read_and_ran(repo):  #
     assert take(repo, work.format(items=[1, 2]))[0] == ["measured 2", "[7, 9]"]
     (repo / "rig" / "data.yaml").write_text("x: 10\n")
     assert take(repo, work.format(items=[1, 2]))[0] == ["measured 2", "[8, 10]"]
+
+
+def test_the_last_ask_tells_how_much_it_made_and_fresh_makes_anew_what_was_kept_before_the_run(repo):  # noqa: F811
+    work = 'from pipeline import kept, measure\nkept.result("size", measure.size, 1)\nprint(kept.ran("size"))'
+    assert take(repo, work)[0] == ["made", "1"]
+    assert take(repo, work)[0] == ["0"]
+    each = 'from pipeline import kept, measure\nkept.each("twice", measure.each, {items})\nprint(kept.ran("twice"))'
+    assert take(repo, each.format(items=[1, 2]))[0] == ["measured 2", "2"]
+    assert take(repo, each.format(items=[1, 2, 3]))[0] == ["measured 1", "1"]
+    since = str(time.time_ns())
+    assert take(repo, work + "\n" + work, PIPELINE_FRESH=since)[0] == ["made", "1", "0"]  # what it made, it takes
+    assert take(repo, work, PIPELINE_FRESH=since)[0] == ["0"]  # in another process of the same run too
 
 
 @dataclass

@@ -65,8 +65,8 @@ def main():
     if args.fresh:
         from . import kept
 
-        kept.enabled = False
-        os.environ[kept.FRESH] = "1"  # for the processes this run starts
+        kept.fresh = time.time_ns()  # what was kept before is made anew, here and in the processes this run starts
+        os.environ[kept.FRESH] = str(kept.fresh)
     if args.stage == "status":  # read-only cache overview: takes no turn in the lock
         from . import status
 
@@ -169,18 +169,11 @@ def _run(args):
 def _all(args, used):
     """Geometry, build, renders and checks, each taken as the last run left it while what it used is unchanged
     (stages.py)."""
-    from . import build, contact, geometry, render, runtime, stages, timing, trace, verify
+    from . import contact, geometry, kept, render, runtime, stages, timing, trace, verify
 
     if not args.keep_geometry:
         timing.timed("geometry", geometry.run)
-    made = stages.build()
-    if why := made.stale():
-        print(f"build: running it ({why})")
-        timing.timed("build", made.make)
-    else:
-        with trace.aside():
-            build.write_record_and_sums()
-        print("build unchanged: reusing the release files and build/verify/; build.json and the sums written anew")
+    timing.timed("build", stages.build)
     release = None
 
     def models():  # once, and only for a stage that runs: as the build left them
@@ -188,12 +181,12 @@ def _all(args, used):
         release = release or timing.timed("models", stages.release)
         return release
 
-    shown, ran, checked = stages.render(args.blender), stages.runtime(), stages.verify(args.blender)
-    redraw, kept, recheck = shown.stale(), ran.stored(), checked.stale()
+    redraw, recheck = stages.why("render", args.blender), stages.why("verify", args.blender)
     fast_mode = args.no_runtime or args.no_record or bool(args.only)
     need_runtime = verify.needs_runtime(args.only, include_runtime=not args.no_runtime)
-    if not fast_mode and not redraw and kept is not None and not recheck:
-        print(*kept["lines"], *checked.stored()["lines"], sep="\n")  # nothing any check used has changed
+    outside_stands = need_runtime and runtime.stands()
+    if not fast_mode and not redraw and not recheck and outside_stands:
+        print(*kept.value("verify"), sep="\n")  # nothing any check used has changed
         print("renders and checks unchanged: their results above are those of build/verify/report.json")
         return
     # the checks outside Python read only dist/ and build/verify/: they run beside the checks in Python, which wait
@@ -202,47 +195,40 @@ def _all(args, used):
 
     def outside_python():  # no part of what the renders and checks used: they read what it writes
         with trace.aside():
-            return (
-                timing.timed("runtime: three.js", runtime.web, lines.append),
-                timing.timed("runtime: RealityKit", runtime.realitykit, lines.append),
-            )
+            timing.timed("runtime: three.js", runtime.web, lines.append)
+            timing.timed("runtime: RealityKit", runtime.realitykit, lines.append)
 
-    if need_runtime and kept is None and args.blender:
+    if need_runtime and not outside_stands and args.blender:
         # before the other thread starts processes: Blender's libraries take Python's lock while they load, and a
         # process that starts then holds it and waits for the loader, so that neither goes on
         import bpy  # noqa: F401
 
     with ThreadPoolExecutor(1) as pool:
-        if not need_runtime:
-            if args.no_runtime:
-                print("runtime checks skipped (--no-runtime)")
-            outside = pool.submit(lambda: None)
-        elif kept is None:
+        if need_runtime:
             outside = pool.submit(outside_python)
         else:
-            lines += [*kept["lines"], "checks outside Python unchanged: reusing their shots and reports"]
+            if args.no_runtime:
+                print("runtime checks skipped (--no-runtime)")
             outside = pool.submit(lambda: None)
         if not redraw:
             print("renders unchanged: reusing build/renders/blender/")
         else:  # Blender checks only now and then, and before work is done
             print(f"render: running it ({redraw})")
             timing.timed("render", render.run, release=models(), draw=args.blender)
-            shown.done(used)
-
-        def rendered():
-            results = timing.timed("wait for the runtime checks", outside.result)
-            if lines:
-                print(*lines, sep="\n")
-            if need_runtime and kept is None and results and all(ok is not False for ok in results):
-                ran.done(lines=lines)
-            if need_runtime:
-                timing.timed("contact sheets", contact.run)
+            stages.keep("render", used, args.blender)
 
         logged = []
 
         def log(line):
             logged.append(line)
             print(line)
+
+        def rendered():
+            timing.timed("wait for the runtime checks", outside.result)
+            for line in lines:
+                log(line)
+            if need_runtime:
+                timing.timed("contact sheets", contact.run)
 
         print(f"verify: running it ({recheck or 'a stage before it ran'})")
         timing.timed(
@@ -256,7 +242,7 @@ def _all(args, used):
             include_runtime=not args.no_runtime,
         )
         if not fast_mode:
-            checked.done(used, lines=logged)  # only a full run whose checks all passed is kept
+            stages.keep("verify", used, args.blender, logged)  # only a full run whose checks all passed is kept
 
 
 if __name__ == "__main__":

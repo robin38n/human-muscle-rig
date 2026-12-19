@@ -63,7 +63,7 @@ def test_the_viewer_checks_kept_one_by_one_take_every_bodys_library_in(monkeypat
     library.mkdir()
     (library / "a.json").write_text("{}", encoding="utf-8")
     monkeypatch.setenv("VIEWER_LIBRARY", str(library))
-    monkeypatch.setattr(runtime.stages, "node_version", lambda: "v0")
+    monkeypatch.setattr(runtime, "node_version", lambda: "v0")
     keys = []
     monkeypatch.setattr(runtime, "_run_subtasks", lambda tasks, *_, **__: keys.append([kept.key(*t[2]) for t in tasks]))
     runtime.web(log=lambda *_: None)
@@ -83,9 +83,29 @@ def test_the_realitykit_checker_is_built_anew_when_its_build_script_is_newer(mon
     monkeypatch.setattr(runtime.platform, "system", lambda: "Darwin")
     built = []
     monkeypatch.setattr(runtime.subprocess, "run", lambda command, **_: built.append(command))
-    monkeypatch.setattr(runtime, "_run_subtasks", lambda *_, **__: True)
+    monkeypatch.setattr(runtime, "_run_subtasks", lambda tasks, log, **options: options["prepare"]())
     runtime.realitykit(log=lambda *_: None)
     assert built == [[str(folder / "build.sh")]]
     os.utime(folder / "build.sh", (1, 1))  # older than the binary again: nothing to build
     runtime.realitykit(log=lambda *_: None)
     assert built == [[str(folder / "build.sh")]]
+
+
+def test_the_viewer_checks_take_neither_the_viewers_unit_tests_nor_another_command_as_the_same(monkeypatch):
+    root = runtime.ROOT
+    listed = {"viewer/src": [root / "viewer/src/a.ts", root / "viewer/src/a.test.ts"]}
+    monkeypatch.setattr(runtime.stages, "files", lambda *roots: [p for r in roots for p in listed.get(r, [])])
+    assert runtime.viewer() == [root / "viewer/src/a.ts"]
+    one, other = (runtime._task("t", ["node", "x.mjs", flag], (), []) for flag in ("--lite", "--meshopt"))
+    assert kept.key(*one[2]) != kept.key(*other[2])
+    shots = runtime._task("t", ["node", "x.mjs", "--out", root / "build" / "renders" / "web"], (), [])
+    assert shots[2][0] == ["node", "x.mjs", "--out", "build/renders/web"]  # alike in every checkout
+
+
+def test_the_library_the_viewer_bundles_is_every_bodys_unless_viewer_library_names_others(monkeypatch, tmp_path):
+    monkeypatch.delenv("VIEWER_LIBRARY", raising=False)
+    assert runtime.library() == ["build/library", "build/female/library"]
+    monkeypatch.setenv("VIEWER_LIBRARY", f"{tmp_path / 'a'}{os.pathsep}{tmp_path / 'b'}")
+    assert runtime.library() == [str(tmp_path / "a"), str(tmp_path / "b")]
+    monkeypatch.setenv("VIEWER_LIBRARY", "")  # none at all, as the README's pictures ask
+    assert runtime.library() == []

@@ -2,6 +2,8 @@
 
 from pipeline import kept, sources, status
 
+KEPT = {"geometry": (1, 0, None), "build": (1, 0, None), "render": (1, 0, None), "runtime": (7, 0, None)}
+
 
 def test_status_collect_reports_body_and_items(monkeypatch):
     monkeypatch.setattr(kept, "overview", lambda: {"geometry": (1, 0, None), "renders": (3, 1, "code changed")})
@@ -10,35 +12,23 @@ def test_status_collect_reports_body_and_items(monkeypatch):
     assert {"sources", "geometry", "renders", "build", "verify"} <= set(info["items"])
     assert info["items"]["geometry"] == {"status": "fresh", "kept": 1}
     assert info["items"]["renders"] == {"status": "stale", "kept": 3, "reason": "code changed"}
+    assert info["items"]["verify"] == {"status": "stale", "reason": "never kept"}
     assert isinstance(info["next"], str) and info["next"]
 
 
-def test_status_reports_up_to_date_when_blender_verify_is_fresh(monkeypatch):
+def test_status_reports_up_to_date_when_every_stage_of_all_stands(monkeypatch):
     monkeypatch.setattr(status, "_sources_status", lambda: {"status": "fresh"})
-    monkeypatch.setattr(kept, "overview", lambda: {"geometry": (1, 0, None)})
     monkeypatch.setattr(status, "CARRIED", False)
-    states = iter(
-        [
-            {"status": "fresh"},  # build
-            {"status": "stale", "reason": "kept another way"},  # render
-            {"status": "fresh"},  # render (blender)
-            {"status": "fresh"},  # runtime
-            {"status": "stale", "reason": "kept another way"},  # verify
-            {"status": "fresh"},  # verify (blender)
-        ]
-    )
-    monkeypatch.setattr(status, "_stage_status", lambda *_: next(states))
+    monkeypatch.setattr(kept, "overview", lambda: KEPT | {"verify": (1, 0, None)})
     assert status.collect()["next"] == "up to date"
 
 
-def test_status_sends_every_stale_stage_to_all(monkeypatch):
+def test_status_sends_a_stage_that_does_not_stand_or_was_never_kept_to_all(monkeypatch):
     monkeypatch.setattr(status, "_sources_status", lambda: {"status": "fresh"})
-    monkeypatch.setattr(kept, "overview", lambda: {"geometry": (1, 0, None)})
     monkeypatch.setattr(status, "CARRIED", False)
-    fresh, stale = {"status": "fresh"}, {"status": "stale", "reason": "kept another way"}
-    # build, render, render (blender), runtime, verify, verify (blender): only `all` keeps verify, either way
-    states = iter([fresh, fresh, stale, fresh, stale, stale])
-    monkeypatch.setattr(status, "_stage_status", lambda *_: next(states))
+    monkeypatch.setattr(kept, "overview", lambda: KEPT | {"verify": (1, 1, "file unreleased/dist/x.glb changed")})
+    assert status.collect()["next"] == "uv run python -m pipeline all"
+    monkeypatch.setattr(kept, "overview", lambda: KEPT)  # only `all` keeps the checks
     assert status.collect()["next"] == "uv run python -m pipeline all"
 
 

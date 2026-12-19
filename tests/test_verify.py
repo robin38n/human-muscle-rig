@@ -577,7 +577,7 @@ def test_verify_only_list_and_per_check_cache(monkeypatch, tmp_path):
 
 def test_a_listing_of_the_checks_reads_what_the_build_left_and_never_builds(monkeypatch, tmp_path):
     monkeypatch.setattr(verify, "BUILD", tmp_path / "build")
-    monkeypatch.setattr(stages, "build", lambda: SimpleNamespace(stale=lambda: "code pipeline/skin.py changed"))
+    monkeypatch.setattr(stages, "release_stands", lambda: False)
     monkeypatch.setattr(build, "models", lambda *_: pytest.fail("the listing built the models"))
     listed = verify.run(log=lambda *_: None, only="limits hold", list_checks=True)
     assert listed == [{"name": name, "status": "stale"} for name in ("limits hold", "limits hold, lite")]

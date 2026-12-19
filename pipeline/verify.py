@@ -375,7 +375,7 @@ def run(
     active = checks if include_runtime else [c for c in checks if not c[3]]
     selected = _filter_checks(active, only)
     if list_checks:  # a listing reads what the build left and never builds: while the build is stale, all are stale
-        built = release is not None or (stages.build().stale() is None and stages.RELEASE.exists())
+        built = release is not None or stages.release_stands()
         summary = []
         for name, _, given, _ in selected:
             try:

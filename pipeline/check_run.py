@@ -225,7 +225,7 @@ def _release(given):
 
     if given is not None:
         return given
-    if stages.build().stale() is None and stages.RELEASE.exists():
+    if stages.release_stands():
         return timing.timed("models", stages.release)
     return timing.timed("models", build.models, _quiet)
 

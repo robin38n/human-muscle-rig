@@ -103,7 +103,7 @@ def run(only=None, release=None, draw=True):
     if release is None:
         from . import stages
 
-        release = stages.release() if stages.build().stale() is None else build.models()
+        release = stages.release() if stages.release_stands() else build.models()
     motion = pose.Motion.of(release.rigged)
     spec = fixtures.shots(release, motion=motion)
     patches = build.listed_patches(release.patches)

@@ -2,7 +2,6 @@
 beyond the noise, on either model; poses and clips that look right pass, and one that looks wrong fails."""
 
 import json
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -122,8 +121,8 @@ def test_the_record_takes_only_the_values_of_a_run_that_checked_the_repository_a
     values.write_text(json.dumps({"examples": {"pose a": {"full": {"miss": 0.001}}}}))
     for name, value in (("VALUES", values), ("RECORD", kept), ("ROOT", tmp_path)):
         monkeypatch.setattr(record, name, value)
-    stale = {False: "kept another way", True: "file rig/motion/a.yaml changed"}  # an example edited since
-    monkeypatch.setattr(stages, "verify", lambda blender: SimpleNamespace(stale=lambda: stale[blender]))
+    stale = {False: "made from other values", True: "file rig/motion/a.yaml changed"}  # an example edited since
+    monkeypatch.setattr(stages, "why", lambda stage, blender: stale[blender])
     with pytest.raises(SystemExit, match=r"\(file rig/motion/a\.yaml changed\)"):
         record.record()
     assert not kept.exists()

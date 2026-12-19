@@ -352,7 +352,7 @@ def kept(repo, work="made.write", output="made.txt", outer=""):
 
 def test_kept_work_runs_again_only_when_something_it_used_has_changed(repo):
     lines, _ = kept(repo)
-    assert lines[0].startswith("made: making it anew (no record") and "made it" in lines
+    assert lines[0] == "made: making it anew (never kept)" and "made it" in lines
     assert (repo / "build" / "made.txt").read_text() == "2x: 1\n"
     assert kept(repo)[0] == ["made unchanged: reusing build/made.txt"]
     edit(repo, "pipeline/made.py", "def helper():", "def helper():  # said again")

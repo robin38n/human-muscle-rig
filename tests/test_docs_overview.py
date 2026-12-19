@@ -35,12 +35,12 @@ def parse(block):
 
 def all_stages():
     """The modules `python -m pipeline all` runs: the imports of `_all` in __main__.py, without those that keep the
-    stages' results (stages, timing, trace)."""
+    stages' results (kept, stages, timing, trace)."""
     tree = ast.parse((ROOT / "pipeline" / "__main__.py").read_text(encoding="utf-8"))
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef) and node.name == "_all":
             found = {a.name for sub in ast.walk(node) if isinstance(sub, ast.ImportFrom) for a in sub.names}
-            return found - {"stages", "timing", "trace"}
+            return found - {"kept", "stages", "timing", "trace"}
     pytest.fail("no function _all in pipeline/__main__.py")
 
 

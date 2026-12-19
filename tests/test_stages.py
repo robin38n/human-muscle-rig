@@ -2,17 +2,21 @@
 a build written here."""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
-from pipeline import kept, stages, trace
+from pipeline import stages, trace
 
 REAL = Path(stages.__file__).parent
-BUILD = '''from . import shape
+BUILD = '''import time
+
+from . import shape
 from .paths import BUILD, DIST, RIG
 
 
@@ -22,10 +26,16 @@ def run():
     (BUILD / "verify").mkdir(parents=True, exist_ok=True)
     made = shape.made((RIG / "data.yaml").read_text())
     (DIST / "model.json").write_text(made)
-    (DIST / "human-muscle-rig.build.json").write_text("built anew every time")
     for name in ("shots", "reference", "reference-lite", "stretch", "holds", "motion", "baked"):
         (BUILD / "verify" / f"{name}.json").write_text("{}")
+    write_record_and_sums()
     return {"made": made}
+
+
+def write_record_and_sums():
+    """When it was built, and the sums, which read that: written anew by every run."""
+    (DIST / "human-muscle-rig.build.json").write_text(str(time.time_ns()))
+    (DIST / "human-muscle-rig.SHA256SUMS").write_text((DIST / "human-muscle-rig.build.json").read_text())
 '''
 SHAPE = """LIMIT = 2
 
@@ -56,19 +66,20 @@ def repo(tmp_path):
     return tmp_path
 
 
-def ask(repo, code):
+def ask(repo, code, **env):
     """What this prints in a process of its own in the repository."""
-    done = subprocess.run([sys.executable, "-c", code], cwd=repo, capture_output=True, text=True)
+    done = subprocess.run([sys.executable, "-c", code], cwd=repo, capture_output=True, text=True, env=os.environ | env)
     assert not done.returncode, done.stderr
     return done.stdout.strip()
 
 
 def stale(repo):
-    return ask(repo, "from pipeline import stages\nprint(stages.build().stale())")
+    return ask(repo, "from pipeline import kept, stages\nprint(kept.why('build', made=stages.built()))")
 
 
 def make(repo):
-    return ask(repo, "from pipeline import stages\nstages.build().make()")
+    """Whether the build ran."""
+    return ask(repo, "from pipeline import stages\nprint(stages.build(lambda line: None))")
 
 
 def checks(repo):
@@ -86,21 +97,24 @@ def edit(repo, name, old, new):
 
 def test_the_build_runs_in_a_process_of_its_own_and_stands_while_what_it_used_and_wrote_stay(repo):
     assert stale(repo) == "never kept"
-    make(repo)
+    assert make(repo) == "True"
     dist = repo / "unreleased" / "dist"
     assert stale(repo) == "None" and (dist / "model.json").read_text() == "aa"
     edit(repo, "pipeline/shape.py", "def made(text):", "def made(text):  # twice\n    # as LIMIT says")
     edit(repo, "pipeline/shape.py", "return 1", "return 2")  # a function the build never ran
-    (dist / "human-muscle-rig.build.json").write_text("written anew by a run that reuses the build")
+    assert make(repo) == "False"  # and the build record and the sums, which it read, are written anew
     assert stale(repo) == "None"
     (dist / "model.json").write_text("changed by hand")
-    assert stale(repo) == "its files are not those it wrote"
+    assert stale(repo) == "model.json is not the file that was made"
     make(repo)
     (repo / "rig" / "data.yaml").write_text("b\n")
     assert stale(repo) == "file rig/data.yaml changed"
     make(repo)
     edit(repo, "pipeline/shape.py", "LIMIT = 2", "LIMIT = 3")
     assert stale(repo) == "code pipeline/shape.py <module> changed"
+    make(repo)
+    (dist / "more.json").write_text("{}")
+    assert stale(repo) == "made other files"
 
 
 def test_a_stage_after_the_build_stands_when_the_build_runs_again_and_writes_the_same(repo, monkeypatch):
@@ -119,84 +133,24 @@ def test_a_stage_after_the_build_stands_when_the_build_runs_again_and_writes_the
     assert set(trace.changed(used)) == {"file unreleased/dist/model.json", "file build/release.pkl"}
 
 
-def test_a_stage_kept_by_its_record_runs_again_for_another_given_value_and_with_fresh(repo, monkeypatch):
+VERIFY = """from pipeline import kept, stages, trace
+with trace.recording() as used:
+    stages.build(lambda line: None)
+    stages.release()
+    stages.keep("verify", used, False, ["PASS  a check"])
+print(kept.value("verify"))
+"""
+WHY = "from pipeline import stages\nprint(stages.why('verify', False), '|', stages.why('verify', True))"
+
+
+def test_a_stage_after_the_build_is_kept_by_the_recording_of_its_process_with_what_it_printed(repo):
+    assert ask(repo, VERIFY) == "['PASS  a check']"
+    assert ask(repo, WHY) == "None | made from other values"  # run without Blender, not with it
+    edit(repo, "pipeline/shape.py", "return text.strip() * LIMIT", "return LIMIT * text.strip()")
+    assert ask(repo, WHY).startswith("what made unreleased/dist/model.json changed |")  # the build it took
     make(repo)
-    real = stages.ROOT
-    for name in ("ROOT", "STAMPS", "BUILD", "DIST", "RELEASE"):
-        monkeypatch.setattr(stages, name, repo / getattr(stages, name).relative_to(real))
-    monkeypatch.setattr(stages, "REWRITTEN", ())
-    monkeypatch.setattr(trace, "ROOT", repo)
-    monkeypatch.setattr(trace, "PACKAGE", repo / "pipeline")
-    monkeypatch.setattr(trace, "_parsed", {})
-    held = json.loads((repo / "build" / "stages" / "build.json").read_text())
-    stamp = repo / "build" / "stages" / "render.json"
-    stamp.write_text(json.dumps({"given": [False], "used": held["used"], "outputs": {}, "kept": {"lines": ["x"]}}))
-    assert stages.Stage("render", lambda: [], [False]).stored() == {"lines": ["x"]}
-    assert stages.Stage("render", lambda: [], [True]).stale() == "kept another way"
-    monkeypatch.setattr(kept, "enabled", False)
-    assert stages.Stage("render", lambda: [], [False]).stale() == "--fresh"
-
-
-def test_a_stage_kept_by_a_key_is_taken_while_its_inputs_and_its_outputs_are_those_it_stamped(tmp_path, monkeypatch):
-    monkeypatch.setattr(stages, "ROOT", tmp_path)
-    monkeypatch.setattr(stages, "STAMPS", tmp_path / "stages")
-    source, made = tmp_path / "in.txt", tmp_path / "out.txt"
-    source.write_text("a")
-    made.write_text("made from a")
-
-    def stage():
-        return stages.Stage("s", lambda: [made], inputs=[source, "flag"])
-
-    assert stage().stored() is None  # never done
-    stage().done(lines=["PASS  something"])
-    assert stage().stored() == {"lines": ["PASS  something"]}
-    made.write_text("changed by hand")
-    assert stage().stored() is None  # an output that is not what the stage wrote
-    stage().done()
-    source.write_text("b")
-    assert stage().stored() is None  # an input changed
-    stage().done()
-    monkeypatch.setattr(kept, "enabled", False)
-    assert stage().stored() is None  # --fresh
-
-
-def test_the_runtime_stage_reads_the_code_that_runs_the_checks_outside_python_and_the_library_the_viewer_bundles(
-    monkeypatch, tmp_path
-):
-    asked = []
-    monkeypatch.setattr(stages, "files", lambda *roots: asked.extend(roots) or [])
-    monkeypatch.setattr(stages, "built", lambda: [])
-    monkeypatch.setattr(stages, "_tool_versions", lambda: [])
-    monkeypatch.delenv("VIEWER_LIBRARY", raising=False)
-    default = stages.runtime().key
-    assert {"pipeline/runtime.py", "tools", "viewer/src", "build/library", "build/female/library"} <= set(asked)
-    asked.clear()
-    elsewhere = f"{tmp_path / 'a'}{stages.os.pathsep}{tmp_path / 'b'}"
-    monkeypatch.setenv("VIEWER_LIBRARY", elsewhere)
-    assert stages.runtime().key != default
-    shown = set(asked)
-    assert {str(tmp_path / "a"), str(tmp_path / "b")} <= shown and not shown & {"build/library", "build/female/library"}
-    monkeypatch.setenv("VIEWER_LIBRARY", "")  # none at all, as the README's pictures ask
-    assert stages.runtime().key not in (default,) and stages.library() == []
-
-
-def test_the_runtime_stage_takes_neither_the_viewers_unit_tests_nor_the_checker_its_sources_make(monkeypatch):
-    root = stages.ROOT
-    listed = {
-        "tools": [stages.RKCHECK, root / "tools/rkcheck/build.sh"],
-        "viewer/src": [root / "viewer/src/a.ts", root / "viewer/src/a.test.ts"],
-    }
-    monkeypatch.setattr(stages, "files", lambda *roots: [p for r in roots for p in listed.get(r, [])])
-    monkeypatch.setattr(stages, "built", lambda: [])
-    monkeypatch.setattr(stages, "_tool_versions", lambda: [])
-    monkeypatch.setenv("VIEWER_LIBRARY", "")
-    taken = []
-    monkeypatch.setattr(kept, "key", lambda *values: taken.extend(values) or "k")
-    stages.runtime()
-    named = {value[0] for value in taken if isinstance(value, tuple)}
-    assert stages.viewer() == [root / "viewer/src/a.ts"]
-    assert {"viewer/src/a.ts", "tools/rkcheck/build.sh"} <= named
-    assert not named & {"viewer/src/a.test.ts", "tools/rkcheck/rkcheck"}
+    assert ask(repo, WHY).startswith("None |")  # the build wrote what it wrote before
+    assert ask(repo, WHY, PIPELINE_FRESH=str(time.time_ns())).startswith("--fresh |")
 
 
 KEPT = '''import pickle
@@ -234,3 +188,10 @@ def test_the_build_runs_again_when_code_that_ran_only_where_a_result_it_took_was
     assert stale(repo) == "what made build/model.pkl changed"
     make(repo)
     assert stale(repo) == "None" and (repo / "unreleased" / "dist" / "model.json").read_text() == "aamn"
+    twice = "from pipeline import stages\nstages.build()\nstages.build()"
+    lines = ask(repo, twice, PIPELINE_FRESH=str(time.time_ns())).splitlines()
+    assert [line for line in lines if "making it" in line or "unchanged" in line] == [
+        "build: making it anew (--fresh)",
+        "model: making it anew (--fresh)",  # in the process of the build: once in a run with --fresh
+        "build unchanged: reusing its 9 files",
+    ]

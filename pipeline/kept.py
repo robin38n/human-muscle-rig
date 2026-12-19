@@ -5,12 +5,15 @@ of what making it used (trace.py: the pipeline's code that ran, piece by piece, 
 folders it listed, the paths it asked about, the commands it started and the results kept apart it took), the hash of
 the values in memory it was made from (`given`: what no record sees, and the files that a command or a library outside
 Python reads), and the hashes of the files it made. It stands while all of that is as it was. Whoever takes it is told
-what making it used, as if it had made it, so a stage that takes it is kept by all that too. `--fresh` makes every
-result anew, in the processes a run starts too (FRESH in their environment).
+what making it used, as if it had made it, so a stage that takes it is kept by all that too. `--fresh` makes anew
+every result kept before the run began, in the processes it starts too (FRESH in their environment), and takes what it
+made itself.
 
 The forms: `result`, a value made in this process; `file`, a file written in this process; `each`, a value per item,
 where only the items not yet kept are made; `apart`, files that a function makes in a process of its own, whose record
-then holds all it used and nothing that ran before it (the geometry, the models). `stands` asks without taking;
+then holds all it used and nothing that ran before it (the geometry, the models, the build); `recorded`, what work
+made in a recording open since its process began, which takes what ran before it there (the renders and the checks of
+`pipeline all`). `why` and `stands` ask without taking, `ran` tells whether the last ask made the result;
 `overview` tells what is kept (`pipeline status`).
 """
 
@@ -30,7 +33,8 @@ from . import trace
 from .paths import BODY, ROOT, build_of
 
 FRESH = "PIPELINE_FRESH"
-enabled = FRESH not in os.environ
+# --fresh: when the run began (time.time_ns()); what was kept before then is made anew
+fresh = int(os.environ.get(FRESH) or 0)
 # what the process of `apart` runs: recorded from before it imports the work
 _MAKE = """import sys
 from pipeline import trace
@@ -38,6 +42,7 @@ with trace.recording() as used:
     from pipeline import kept
     kept._make(used, *sys.argv[1:])
 """
+_ran = {}  # {stamp: how much the last ask made}: `ran`
 
 
 def key(*values):
@@ -47,11 +52,7 @@ def key(*values):
 
     def add(item):
         if isinstance(item, Path):
-            try:
-                with open(item, "rb") as f:
-                    digest.update(item.name.encode() + b"\0" + hashlib.file_digest(f, "sha256").digest())
-            except FileNotFoundError:
-                digest.update(item.name.encode() + b"\0missing")
+            digest.update(item.name.encode() + b"\0" + trace.content(_relative(item)).encode())
         elif isinstance(item, np.ndarray):
             digest.update(f"{item.dtype}{item.shape}".encode() + np.ascontiguousarray(item).tobytes())
         elif dataclasses.is_dataclass(item) and not isinstance(item, type):
@@ -92,22 +93,16 @@ def _relative(path):
 def _why(stamp, given=None, made=None):
     """(why the result kept by `stamp` does not stand, None) or (None, its stamp); in an aside. `given` and `made`
     (the hash of the values and the files) are asked about only where given."""
-    if not enabled:
-        return "--fresh", None
     try:
         held = json.loads(stamp.read_text(encoding="utf-8"))
+        if stamp.stat().st_mtime_ns < fresh:
+            return "--fresh", None
     except (OSError, ValueError):
         return "never kept", None
     if given is not None and held.get("given") != given:
         return "made from other values", None
-    if made is not None and set(held.get("made", {})) != {_relative(p) for p in made}:
-        return "made other files", None
-    if moved := trace.changed(held["used"]):
-        return f"{moved[0]}{f' and {len(moved) - 1} more' if len(moved) > 1 else ''} changed", None
-    for name, made_as in held["made"].items():
-        if trace.content(name) != made_as:
-            return f"{Path(name).name} is not the file that was made", None
-    return None, held
+    why = trace.unkept(held, None if made is None else [_relative(p) for p in made])
+    return why, None if why else held
 
 
 def _write(path, data):
@@ -124,14 +119,18 @@ def _keep(stamp, used, given, made, value=None, record=None):
     except trace.Changed as why:
         print(f"{stamp.stem} is not kept: {why}")
         return _forget(stamp)
-    if record is not None:
-        made_with = _merged(record, made_with)
+    _store(stamp, made_with if record is None else _merged(record, made_with), given, made, value)
+
+
+def _store(stamp, record, given, made, value=None):
+    """Write the stamp: the record of what made the result, the hash of the values it was `given` and the hashes of
+    the files it `made`; `value`, where not None, beside it."""
     with trace.aside():
         stamp.parent.mkdir(parents=True, exist_ok=True)
         if value is not None:
             _write(stamp.with_suffix(".pkl"), pickle.dumps(value, protocol=pickle.HIGHEST_PROTOCOL))
         made = {_relative(p): trace.content(_relative(p)) for p in made}
-        held = {"given": given, "used": made_with, "made": made, "value": value is not None}
+        held = {"given": given, "used": record, "made": made, "value": value is not None}
         _write(stamp, (json.dumps(held, indent=1) + "\n").encode())
 
 
@@ -158,10 +157,27 @@ def _read(*given):
     trace.read(*(value for value in given if isinstance(value, Path)))
 
 
+def why(name, *given, made=(), body=BODY):
+    """Why the result `name` does not stand for these values and files (`result`), or None; without taking it."""
+    with trace.aside():
+        return _why(_stamp(name, body), key(*given), made)[0]
+
+
 def stands(name, *given, made=(), body=BODY):
     """Whether the result `name` stands, for these values and files (`result`), without taking it."""
+    return why(name, *given, made=made, body=body) is None
+
+
+def value(name, body=BODY):
+    """The value kept beside the result `name`, as it is: for one that `why` finds standing."""
     with trace.aside():
-        return _why(_stamp(name, body), key(*given), made)[0] is None
+        return pickle.loads(_stamp(name, body).with_suffix(".pkl").read_bytes())
+
+
+def ran(name, body=BODY):
+    """How much the last ask for the result `name` in this process made rather than took as kept: 1 or 0 for
+    `result` and `file`, the items measured for `each`."""
+    return _ran.get(_stamp(name, body), 0)
 
 
 def result(name, make, *given, made=(), keep=None, body=BODY):
@@ -176,6 +192,7 @@ def result(name, make, *given, made=(), keep=None, body=BODY):
         except (OSError, pickle.UnpicklingError, EOFError):
             why = "its value is lost"
     _read(*given)
+    _ran[stamp] = int(bool(why))
     if not why:
         trace.taken(held["used"])
         return value
@@ -226,6 +243,7 @@ def each(name, measure, items, *given, prune=False, body=BODY):
         trace.taken(held["used"])
     todo = dict(zip(keys, items))
     todo = {k: item for k, item in todo.items() if k not in known}
+    _ran[stamp] = len(todo)
     if todo:
         with trace.recording(callers=0) as used:
             known.update(zip(todo, measure(list(todo.values()))))
@@ -234,39 +252,60 @@ def each(name, measure, items, *given, prune=False, body=BODY):
     return [known[k] for k in keys]
 
 
-def apart(name, work, made, log=print, body=BODY):
-    """The files `made` as `work` last wrote them (a function of the pipeline without arguments, as "module.function"),
-    while everything it used then is as it was; else written anew, in a process of its own, so that its record holds all
-    it used and nothing that ran before it. Whoever asks is recorded as reading the files, whatever made them: a result
-    that comes out the same leaves what was made from it standing. `body`: the body the work is for (paths.py), whose
-    folder holds the files. Returns whether the work ran."""
+def apart(name, work, made, log=print, body=BODY, *, leave=()):
+    """The files `made` as `work` last wrote them (a function of the pipeline without arguments, as "module.function",
+    which returns the files it wrote where they are known only once it ran), while everything it used then is as it
+    was; else written anew, in a process of its own, so that its record holds all it used and nothing that ran before
+    it. Whoever asks is recorded as reading the files, whatever made them: a result that comes out the same leaves what
+    was made from it standing. `leave`: files the work writes anew every time and reads, which are no input of it.
+    `body`: the body the work is for (paths.py), whose folder holds the files. Returns whether the work ran."""
     stamp = _stamp(name, body)
     with trace.aside():
-        why = "--fresh" if not enabled else trace.unkept(_relative(stamp), [_relative(o) for o in made])
+        why, held = _why(stamp, key(), made)
     if why:
         log(f"{name}: making it anew ({why})")
-        command = [sys.executable, "-c", _MAKE, str(stamp), work, *map(str, made)]
-        env = {k: v for k, v in os.environ.items() if k != FRESH} | {"PIPELINE_BODY": body}
+        files = json.dumps({"made": [str(p) for p in made], "leave": [str(p) for p in leave]})
+        command = [sys.executable, "-c", _MAKE, str(stamp), work, files]
+        env = os.environ | {"PIPELINE_BODY": body}
         with subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True) as run:
             for line in run.stdout:
                 log(line.rstrip())
         if run.returncode:
             raise SystemExit(f"{name} could not be made")
+        with trace.aside():
+            held = json.loads(stamp.read_text(encoding="utf-8"))
     else:
-        log(f"{name} unchanged: reusing {', '.join(_relative(o) for o in made)}")
+        named = list(held["made"])
+        log(f"{name} unchanged: reusing {', '.join(named) if len(named) <= 3 else f'its {len(named)} files'}")
+    made = [ROOT / name for name in held["made"]]
     trace.read(*made)
     trace.took(stamp, made)
     return bool(why)
 
 
-def _make(used, stamp, work, *made):
+def _make(used, stamp, work, files):
     """In the process `apart` starts: the work, then the record of what it used and the hashes of what it wrote."""
+    files = json.loads(files)
     module, function = work.rsplit(".", 1)
-    getattr(importlib.import_module(f"{__package__}.{module}"), function)()
-    written = [_relative(output) for output in made]
-    Path(stamp).parent.mkdir(parents=True, exist_ok=True)
-    held = {"used": used.record(leave=written), "made": {name: trace.content(name) for name in written}}
-    Path(stamp).write_text(json.dumps(held, indent=1) + "\n")
+    wrote = getattr(importlib.import_module(f"{__package__}.{module}"), function)()
+    made = [Path(p) for p in (files["made"] if wrote is None else wrote)]
+    record = used.record(leave=[_relative(p) for p in [*made, *map(Path, files["leave"])]])
+    _store(Path(stamp), record, key(), made)
+
+
+def recorded(name, used, made, *given, value=None, leave=(), body=BODY):
+    """Keep what the recording `used`, open since its process began, made so far: the files `made`, from the values
+    `given`, with `value` beside them. For work that takes what ran before it in its process, which a recording of its
+    own would not see (the renders and checks of `pipeline all`); `leave`: files it reads that are no input of it."""
+    stamp = _stamp(name, body)
+    try:
+        record = used.record(leave=[_relative(p) for p in leave])
+    except trace.Changed as why:
+        print(f"{name} is not kept: {why}")
+        return _forget(stamp)
+    with trace.aside():
+        hashed = key(*given)
+    _store(stamp, record, hashed, made, value)
 
 
 def overview(body=BODY):

@@ -549,22 +549,24 @@ def changed(record, now=None):
         out += [f"{word} {name}" for name, was in record[section].items() if now[section].get(name) != was]
     # a result kept apart stands while its own record does: an edit to code that ran only where it was made counts too
     for stamp, made in record.get("kept", {}).items():
-        if unkept(stamp, made):
+        try:
+            gone = unkept(json.loads((ROOT / stamp).read_text()))
+        except (OSError, ValueError, TypeError, KeyError):  # no record of what made it
+            gone = True
+        if gone:
             out.append(f"what made {(made or [stamp])[0]}")
     return out
 
 
-def unkept(stamp, outputs):
-    """Why a result `kept.apart` keeps by `stamp`, a path from the repository, no longer stands, or None: its record
-    has changed, or one of its files `outputs` is not the one that was made."""
-    try:
-        held = json.loads((ROOT / stamp).read_text())
-        moved = changed(held["used"])
-    except (OSError, ValueError, TypeError, KeyError):
-        return "no record of what made it"
-    if moved:
+def unkept(held, made=None):
+    """Why a kept result no longer stands, or None: `held` is its stamp (kept.py: the record `used` of what made it and
+    the files it `made`, by content). Its record has changed, or a file it made is not the one that was made, or it
+    made other files than `made` names (paths from the repository), where given."""
+    if made is not None and set(held["made"]) != set(made):
+        return "made other files"
+    if moved := changed(held["used"]):
         return f"{moved[0]}{f' and {len(moved) - 1} more' if len(moved) > 1 else ''} changed"
-    for output in outputs:
-        if held["made"].get(output) != content(output):
-            return f"{Path(output).name} is not the file that was made"
+    for name, was in held["made"].items():
+        if content(name) != was:
+            return f"{Path(name).name} is not the file that was made"
     return None
