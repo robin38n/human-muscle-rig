@@ -246,8 +246,7 @@ export class Viewer {
     this.figure.show(variant, compare);
     this.beside?.show(variant, false);
     this.beside?.only("none");
-    if (compare || this.compare) this.layout = compare ? "models" : "one";
-    this.#view.split(this.layout !== "one");
+    if (compare || this.compare) this.#setLayout(compare ? "models" : "one");
     if (!this.modes.includes(this.mode)) this.setMode("normal");
     else this.#repaint(); // the pickers follow the palette
     if (entering && !keepCamera) this.#view.fitBack();
@@ -348,9 +347,8 @@ export class Viewer {
     const other = this.bodies.find((b) => b !== this.figure.body);
     if (!other) throw new Error("no other body is built");
     const ticket = ++this.#ticket;
-    this.layout = "sexes";
+    this.#setLayout("sexes");
     this.otherLoading = true;
-    this.#view.split(true);
     this.#view.fitBack();
     this.#view.state.dirty = true;
     let parts: FigureParts;
@@ -517,15 +515,10 @@ export class Viewer {
     }
     // each pane draws its figure in its model, from the one camera (state/layout.ts)
     const uses = this.paneUses;
-    const beside = this.beside;
     if (uses.length > 1) {
-      this.#view.render((k) => {
-        this.figure.only(uses[k].figure === "this" ? uses[k].variant : "none");
-        beside?.only(uses[k].figure === "other" ? uses[k].variant : "none");
-      });
-      this.figure.only(null);
+      this.#view.render((k) => this.#drawOnly(uses[k]));
+      this.#drawOnly(null);
     } else this.#view.render();
-    beside?.only("none");
     this.#place();
     this.#other?.follow();
     this.drawn++;
@@ -816,7 +809,7 @@ export class Viewer {
     const use = this.paneUses[pane] ?? this.paneUses[0];
     if (use.figure === "other") {
       // the other body's pane: it picks on its own figure, whose cells are this one's; a mark is on this body's skin
-      if (!(this.marking && this.tab === "debug")) this.#pickCell(this.#cellBeside(pane, clientX, clientY));
+      if (!(this.marking && this.tab === "debug")) this.#pickCell(this.#cellBeside(use, pane, clientX, clientY));
       return;
     }
     const variant = use.variant;
@@ -967,9 +960,8 @@ export class Viewer {
     this.#other?.stop();
     this.#other?.figure.dispose();
     this.#other = null;
-    this.layout = "one";
+    this.#setLayout("one");
     this.otherLoading = false;
-    this.#view.split(false);
     this.#view.state.dirty = true;
   }
 
@@ -978,20 +970,31 @@ export class Viewer {
     return this.beside ? [this.figure, this.beside] : [this.figure];
   }
 
-  // The cell under a point of the other body's pane, on its figure: only it is drawn while its picker looks.
-  #cellBeside(pane: number, clientX: number, clientY: number): number | null {
+  // The cell under a point of the other body's pane (`use`), on its figure: only it is drawn while its picker looks.
+  #cellBeside(use: PaneUse, pane: number, clientX: number, clientY: number): number | null {
     const beside = this.beside;
     if (!beside) return null;
     const { x, y, width, height } = this.#view.pixel(clientX, clientY, pane);
     const through = this.mode === "xray" && this.xrayPick;
-    this.figure.only("none");
-    beside.only(this.figure.variant);
+    this.#drawOnly(use);
     try {
-      return beside.cellIn(this.figure.variant, this.#view.state.camera, x, y, width, height, through);
+      return beside.cellIn(use.variant, this.#view.state.camera, x, y, width, height, through);
     } finally {
-      beside.only("none");
-      this.figure.only(null);
+      this.#drawOnly(null);
     }
+  }
+
+  // The layout, and the stage split as it says.
+  #setLayout(layout: Layout) {
+    this.layout = layout;
+    this.#view.split(layout !== "one");
+  }
+
+  // The figures as a pane of the layout draws them (`use`): its figure in its model, the other none. Null: as they
+  // stand between frames, this body's models that are on and nothing of the other body's.
+  #drawOnly(use: PaneUse | null) {
+    this.figure.only(use === null ? null : use.figure === "this" ? use.variant : "none");
+    this.beside?.only(use?.figure === "other" ? use.variant : "none");
   }
 
   // A click is a press and release in place; anything longer turns the camera.
