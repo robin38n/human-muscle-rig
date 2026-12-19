@@ -154,7 +154,12 @@ def test_her_anchors_lie_on_her_skin_and_a_bar_as_proud_of_her_palm_as_of_his():
     assert set(his) == set(hers)
     for name in his:
         assert hers[name] == pytest.approx(his[name], abs=0.003), name
-    assert 0.010 < hers["palm_r"] < 0.020  # the middle of a bar of 28 mm
+    # the middle of a bar of 28 mm, as far from her skin as its radius and more from the layers beneath, which lack the
+    # palm's soft tissue
+    palm = anchors.load(m.skeleton)["palm_r"]
+    skin = pickle.loads((HERS / "cover.pkl").read_bytes()).layers["skin"].V
+    assert 0.010 < np.linalg.norm(skin - (m.skeleton.positions[palm.joint] + palm.offset), axis=1).min() < 0.020
+    assert hers["palm_r"] > 0.020
 
 
 @both

@@ -16,20 +16,22 @@ poses:
     base: flat_hand
     setup: bar_and_upright_turned     # the pose and its setup turned 180 degrees about z: the palm above the hand
     hold: {palm_r: bar, flat_palm_l: {prop: upright, face: left}}   # would have to pull on the face
-    root: {side_bend: -138, flexion: -1}
-    index_01_r: {flexion: 65}
-    index_02_r: {flexion: 75}
-    index_03_r: {flexion: 20}
-    middle_01_r: {flexion: 75}
-    middle_02_r: {flexion: 95}
+    root: {side_bend: -138, flexion: -1.7}
+    index_01_r: {flexion: 60}
+    index_02_r: {flexion: 38}
+    index_03_r: {flexion: 29}
+    middle_01_r: {flexion: 55}
+    middle_02_r: {flexion: 65}
     middle_03_r: {flexion: 15}
-    ring_01_r: {flexion: 80}
-    ring_02_r: {flexion: 80}
-    ring_03_r: {flexion: 20}
-    little_01_r: {flexion: 72}
-    little_02_r: {flexion: 65}
-    little_03_r: {flexion: 40}
-    thumb_01_r: {flexion: -13, abduction: 15, rotation: 11}
+    ring_01_r: {flexion: 62}
+    ring_02_r: {flexion: 51}
+    ring_03_r: {flexion: 13}
+    little_01_r: {flexion: 44}
+    little_02_r: {flexion: 56}
+    little_03_r: {flexion: 26}
+    thumb_01_r: {flexion: -19, abduction: 38, rotation: 19}
+    thumb_02_r: {flexion: 49}
+    thumb_03_r: {flexion: 45}
     upper_arm_r: {flexion: 169.9, abduction: 16.2, rotation: 75.8}
     radius_r: {supination: -73.2}
     hand_r: {deviation: -21.3}
@@ -41,4 +43,4 @@ poses:
     base: body_out_upside_down
     setup: bar_alone
     hold: {palm_r: {prop: bar, at: 0.108}}
-    root: {side_bend: 42, flexion: 1}
+    root: {side_bend: 42, flexion: 1.7}
