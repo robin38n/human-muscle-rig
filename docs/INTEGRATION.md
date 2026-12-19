@@ -923,7 +923,7 @@ A second figure with the same structures and her breasts' gland besides, for an 
 | The same on both bodies, by name or number | Each body's own: take it from its metadata |
 |---|---|
 | structure ids, names and groups, palette layout and cells, but `mammary_gland` and its group `breast`, hers alone | joint positions and the axes of some rotations |
-| the faces of the full model, so a face picked on one is the same on the other | the lighter model's faces, the structures it has (`structures[].variants`) and its `patches` |
+| face indices in the full model's four underlying layers (`bones`, `muscles`, `connective`, `shell`) | face indices in `skin`, `fat` and the lighter model, the lighter model's structures (`structures[].variants`) and its `patches` |
 | joint names and tree, `dof` names, `limits`, drivers | anchors' offsets, the balance's masses, the equipment's sizes and places |
 | the names of the example poses and clips | their rotations, root translations and holds, and every baked frame |
 
