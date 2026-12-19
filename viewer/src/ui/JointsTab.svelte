@@ -239,7 +239,7 @@
     {lang}
     label={t(lang, "copyAngles")}
     hint={t(lang, "copyAnglesHint")}
-    text={() => viewer.poseText()}
+    text={() => viewer.figure.poseText()}
     ondone={(ok, text) => (fallback = ok ? "" : text)}
   />
 </div>

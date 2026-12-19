@@ -138,4 +138,17 @@ describe.skipIf(!meta || !examples || !surfaces)("the own pose", () => {
     o.keep(angles, null, ["thigh_r"], null, [0, 1, 0]); // without a frame: on the floor, reaching nothing
     expect([o.holds, o.reach, lowest(o.angles!, o.rootTranslation) < 1e-6]).toEqual([null, [], true]);
   });
+
+  it("changes one hold in its place and keeps the others; a new one comes last", () => {
+    const { o } = from("squat_bottom");
+    const held = () => o.holds!.map((h) => `${h.anchor.name} ${o.heldOn(h.anchor.name)}`);
+    const was = held();
+    const heel = placer.anchors.get("heel_r")!;
+    o.holdOn(heel, toTarget("point", at(o, "heel_r")));
+    expect(held()).toEqual(was.map((h) => (h.startsWith("heel_r ") ? "heel_r pin" : h)));
+    o.holdOn(heel, null);
+    expect(held()).toEqual(was.filter((h) => !h.startsWith("heel_r ")));
+    o.holdOn(heel, toTarget("point", at(o, "heel_r")));
+    expect(held().at(-1)).toBe("heel_r pin");
+  });
 });

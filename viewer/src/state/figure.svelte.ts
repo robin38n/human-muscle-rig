@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type { Body, BodyId } from "../bodies";
-import { type DebugState, type UseSource, nameOf, tidyAngles } from "../debug";
+import { type DebugState, type UseSource, nameOf, poseSpec, tidyAngles } from "../debug";
 import type { Theme } from "../engine/backdrop";
 import { bandsOf, placeBands } from "../engine/bands";
 import { FLOOR, type Anchor, type Held, type Skin, type Surface, type Target, Holds, toTarget } from "../engine/holds";
@@ -530,6 +530,30 @@ export class Figure {
   // The props of the setup on stage (state/files.ts).
   props(): PropSpec[] {
     return this.motion.props();
+  }
+
+  /** What an anchor can be held on: the floor, a pin where it has a point, and the props of the setup on stage. */
+  holdChoices(name: string): string[] {
+    const point = this.placer.anchors.get(name)?.joint !== null;
+    const hand = !!this.meta.anchors[name]?.along; // a ring holds a hand's place on a bar (engine/rings.ts)
+    // a band holds nothing (engine/bands.ts)
+    const props = this.props().filter((p) =>
+      p.kind === "ring" ? hand : p.kind !== "band" && (point || p.kind === "box"),
+    );
+    return ["floor", ...(point ? ["pin"] : []), ...props.map((p) => p.id)];
+  }
+
+  /** The own pose, else what is shown, as an entry for rig/motion.yaml. */
+  poseText(name = "my_pose"): string {
+    const { own } = this;
+    const kept = own.angles &&
+      own.holds?.length && {
+        setup: this.setup,
+        hold: this.placer.describe(own.holds),
+        props: this.props(),
+        reach: own.reach,
+      };
+    return poseSpec(name, own.angles ?? this.currentAngles(), kept || undefined);
   }
 
   // The surface points an anchor rests with (engine/holds.ts `Surface`), from the figure in the rest pose; read once.

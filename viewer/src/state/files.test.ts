@@ -164,8 +164,8 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", { tim
     v.figure.motion.openFile(text, "mine.json");
     v.selectPose("file/boxed");
     v.setTab("joints");
-    expect(v.holdChoices("palm_r")).toEqual(["floor", "pin", "top"]);
-    expect(v.holdChoices("back")).toEqual(["floor", "top"]); // a region rests on a plane only
+    expect(v.figure.holdChoices("palm_r")).toEqual(["floor", "pin", "top"]);
+    expect(v.figure.holdChoices("back")).toEqual(["floor", "top"]); // a region rests on a plane only
     expect(v.figure.own.heldOn("heel_r")).toBe("top");
     v.setHold("flat_palm_r", "pin");
     const pin = v.figure.own.holds!.find((h) => h.anchor.name === "flat_palm_r")!.target;

@@ -40,7 +40,7 @@
           onchange={(e) => viewer.setHold(anchor, e.currentTarget.value || null)}
         >
           <option value="">{t(lang, "notHeldName")}</option>
-          {#each viewer.holdChoices(anchor) as choice (choice)}
+          {#each viewer.figure.holdChoices(anchor) as choice (choice)}
             <option value={choice}>{choiceName(choice)}</option>
           {/each}
         </select>

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { type Body, type BodyId, bodiesIn, changeBody, startBody } from "./bodies";
-import { type DebugState, type Mark, poseSpec } from "./debug";
+import { type DebugState, type Mark } from "./debug";
 import { FPS } from "./engine/keys";
 import type { Lang, Mode, Variant, Vec3, ViewSpec } from "./engine/meta";
 import * as model from "./engine/model";
@@ -635,14 +635,9 @@ export class Viewer {
     if (!own.angles) return;
     const anchor = placer.anchors.get(name);
     if (!anchor) throw new Error(`no anchor ${name}`);
-    if (on !== null && !this.holdChoices(name).includes(on)) throw new Error(`${name} cannot be held on ${on}`);
+    if (on !== null && !this.figure.holdChoices(name).includes(on)) throw new Error(`${name} cannot be held on ${on}`);
     this.#history.record();
-    const was = own.holds ?? [];
-    const now = on === null ? null : { anchor, target: this.figure.target(anchor, on) };
-    const held = was.some((h) => h.anchor === anchor)
-      ? was.flatMap((h) => (h.anchor !== anchor ? [h] : now ? [now] : []))
-      : [...was, ...(now ? [now] : [])];
-    own.hold(held);
+    own.holdOn(anchor, on === null ? null : this.figure.target(anchor, on));
   }
 
   /** Bend the limb of `joint` (a thigh or an upper arm) to its held foot or hand, or leave it as it is. */
@@ -651,16 +646,6 @@ export class Viewer {
     if (!own.angles || (on && !own.canReach(joint))) return;
     this.#history.record();
     own.setReach(joint, on);
-  }
-
-  /** What an anchor can be held on: the floor, a pin where it has a point, and the props of the setup on stage. */
-  holdChoices(name: string): string[] {
-    const point = this.figure.placer.anchors.get(name)?.joint !== null;
-    const hand = !!this.figure.meta.anchors[name]?.along; // a ring holds a hand's place on a bar (engine/rings.ts)
-    const props = this.figure
-      .props()
-      .filter((p) => (p.kind === "band" ? false : p.kind === "ring" ? hand : point || p.kind === "box")); // a band holds nothing (engine/bands.ts)
-    return ["floor", ...(point ? ["pin"] : []), ...props.map((p) => p.id)];
   }
 
   setAngle(joint: string, dof: string, value: number) {
@@ -758,19 +743,6 @@ export class Viewer {
     this.dragging = false;
     this.#view.controls.enabled = true;
     this.figure.own.end();
-  }
-
-  /** The own pose as an entry for rig/motion.yaml. */
-  poseText(name = "my_pose"): string {
-    const { own, placer, setup } = this.figure;
-    const kept = own.angles &&
-      own.holds?.length && {
-        setup,
-        hold: placer.describe(own.holds),
-        props: this.figure.props(),
-        reach: own.reach,
-      };
-    return poseSpec(name, own.angles ?? this.figure.currentAngles(), kept || undefined);
   }
 
   // ---- undo (state/undo.ts)

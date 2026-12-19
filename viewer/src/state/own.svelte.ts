@@ -1,5 +1,15 @@
 import type * as THREE from "three";
-import { type Held, type Leg, type Skin, Holds, nearPlane, toTarget, turned } from "../engine/holds";
+import {
+  type Anchor,
+  type Held,
+  type Leg,
+  type Skin,
+  type Target,
+  Holds,
+  nearPlane,
+  toTarget,
+  turned,
+} from "../engine/holds";
 import type { Hold, Meta, Vec3 } from "../engine/meta";
 import type { Angles, Rig } from "../engine/rig";
 
@@ -155,6 +165,15 @@ export class OwnPose {
     this.reach = this.reach.filter((joint) => this.canReach(joint));
     this.#keepHolds();
     this.place();
+  }
+
+  /** One anchor held on `target` in its place among the holds, or let go (null); the others stay (`hold`). */
+  holdOn(anchor: Anchor, target: Target | null) {
+    const was = this.holds ?? [];
+    const now = target ? [{ anchor, target }] : [];
+    this.hold(
+      was.some((h) => h.anchor === anchor) ? was.flatMap((h) => (h.anchor === anchor ? now : [h])) : [...was, ...now],
+    );
   }
 
   /** The limb of `joint` bent to its held foot or hand, or left as it is. */
