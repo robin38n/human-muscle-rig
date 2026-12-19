@@ -1,7 +1,6 @@
 // The bodies the viewer offers, the male one and those beside it. Each has files of its own (tools/viewer-assets.mjs
 // lists them in bodies.json), so showing another one loads the page anew; the view goes along.
 import type { DebugState } from "./debug";
-import type { Key } from "./i18n";
 import { viewBeside, written } from "./state/other.svelte";
 
 export type BodyId = "male" | "female";
@@ -11,7 +10,6 @@ export interface Body {
   metadata: string;
 }
 
-export const SEX_TEXT: Record<BodyId, Key> = { male: "sexMale", female: "sexFemale" };
 const MALE: Body = { id: "male", metadata: "human-muscle-rig.json" };
 const BODY_KEY = "hmr.body";
 const VIEW_KEY = "hmr.view";
