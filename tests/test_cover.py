@@ -197,8 +197,8 @@ def _check_intersections(body):
     folder = build_of(body)
     layers = pickle.loads((folder / "cover.pkl").read_bytes()).layers
     V, _, _, F = rays.joined(pickle.loads((folder / "model.pkl").read_bytes()))
-    inside = cover._tree(V, F)
-    trees = {name: cover._tree(layer.V, layer.F) for name, layer in layers.items()}
+    inside = meshops.triangle_tree(V, F)
+    trees = {name: meshops.triangle_tree(layer.V, layer.F) for name, layer in layers.items()}
     assert not trees["fat"].overlap(trees["skin"]), body
     for name, tree in trees.items():
         assert not tree.overlap(inside), (body, name)
@@ -215,10 +215,23 @@ def _check_intersections(body):
     step = np.ptp(skin, axis=0).max() / (2 * (2**13 - 1))
 
     def rounded(points, faces):
-        return cover._tree(np.rint((points - centre) / step) * step, faces)
+        return meshops.triangle_tree(np.rint((points - centre) / step) * step, faces)
 
     fat = layers["fat"]
     assert not rounded(fat.V, fat.F).overlap(rounded(V, F)), body
+    if own := breast.spec(body):
+        # Check the distance to the nearest triangles, also between vertices, on the exported surfaces.
+        cells = {s.id: s.cell for s in catalog.load()}
+        chest = np.flatnonzero(fat.cell == cells["subcutaneous_fat_chest"])
+        inner = chest[len(chest) // 2 :]
+        back = meshops.triangle_tree(fat.V, fat.F[np.isin(fat.F, inner).all(axis=1)])
+        gland = fat.cell == cells["mammary_gland"]
+        triangles = fat.V[fat.F[gland[fat.F[:, 0]]]]
+        midpoints = (triangles + np.roll(triangles, 1, axis=1)) / 2
+        samples = np.concatenate([fat.V[gland], triangles.mean(axis=1), midpoints.reshape(-1, 3)])
+        for surface, limit in ((trees["skin"], "gland_front"), (back, "gland_back")):
+            nearest = min(surface.find_nearest(v)[3] for v in samples)
+            assert nearest >= own[limit], (limit, nearest)
 
 
 def test_no_intersecting_triangles_at_rest(built):
@@ -282,6 +295,12 @@ def test_refining_splits_both_sides_alike():
         V2, F2 = breast.refine(V, F, pick | pick[mirror])
         mirror2 = cKDTree(V2).query(V2 * [-1, 1, 1])[1]
         assert {tuple(sorted(f)) for f in mirror2[F2]} == {tuple(sorted(f)) for f in F2}
+
+
+def test_a_slanted_column_keeps_its_volume():
+    bottom = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float)
+    faces = np.array([[0, 1, 2], [0, 2, 3]])
+    assert breast._slab(bottom + [1, 0, 1], bottom, faces) == pytest.approx(1.0)
 
 
 def test_her_gland_lies_in_her_breasts(built):

@@ -214,13 +214,6 @@ def _unit(v):
     return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-12)
 
 
-def _tree(V, F):
-    """Triangle queries in the same Blender process that decimates the skin."""
-    from mathutils.bvhtree import BVHTree
-
-    return BVHTree.FromPolygons(V.tolist(), F.tolist(), all_triangles=True)
-
-
 def _clear_faces(V, n, dermis, thick, F, mirror, inside, P, faces):
     """A triangle can cut across a muscle even if all three vertices clear it. For each crossing, shift its
     corners by the height of the protruding tissue above the triangle's plane. Take small steps as the plane
@@ -228,7 +221,7 @@ def _clear_faces(V, n, dermis, thick, F, mirror, inside, P, faces):
     """
     for _ in range(8):
         inner = V - n * (dermis + thick + FACE_CLEAR)[:, None]
-        pairs = _tree(inner, F).overlap(inside)
+        pairs = meshops.triangle_tree(inner, F).overlap(inside)
         if not pairs:
             return
         over, under = np.asarray(pairs).T
@@ -242,7 +235,7 @@ def _clear_faces(V, n, dermis, thick, F, mirror, inside, P, faces):
         compressed = np.minimum(shift, thick - MIN_FAT)
         thick -= compressed
         V += n * (shift - compressed)[:, None]
-    if _tree(V - n * (dermis + thick + FACE_CLEAR)[:, None], F).overlap(inside):
+    if meshops.triangle_tree(V - n * (dermis + thick + FACE_CLEAR)[:, None], F).overlap(inside):
         raise RuntimeError("Insufficient clearance beneath the fat after fitting")
 
 
@@ -253,7 +246,7 @@ def _fit(V, F, segment, covered, m, log):
     from . import rays
 
     P, _, _, faces = rays.joined(m)
-    inside = _tree(P, faces)
+    inside = meshops.triangle_tree(P, faces)
 
     def room(points):
         return np.array([inside.find_nearest(v)[3] for v in points])
@@ -272,7 +265,7 @@ def _fit(V, F, segment, covered, m, log):
     shortage = np.maximum(0, dermis + fat + MARGIN - room(V))
     shortage[~covered] = 0
     lift = _diffuse(V, F, shortage, 0.02)
-    surface = _tree(V, F)
+    surface = meshops.triangle_tree(V, F)
     directions = _unit(N + mean @ N)
     for k in np.flatnonzero(lift > 0):
         n = directions[k]
@@ -473,23 +466,10 @@ def _smooth_borders(V, F, depot, mirror):
 
 def _shell(outer, inner, F, outside, inside):
     """Join the two fitted surfaces along the depot rim. Returns vertices, normals, faces and source indices."""
-    used = np.unique(F)
-    local = np.full(len(outer), -1)
-    local[used] = np.arange(len(used))
-    n = len(used)
+    used, faces = meshops.shell_faces(F)
     Vs = np.concatenate([outer[used], inner[used]])
     Ns = np.concatenate([outside[used], -inside[used]])
-    f = local[F]
-    E, _ = _edges(f)
-    key = E[:, 0] * n + E[:, 1]
-    rim = E[~np.isin(key, E[:, 1] * n + E[:, 0])]
-    a, b = rim.T
-    # Both depots triangulate their common wall along the same diagonal even when the quad is not planar.
-    lo, hi = np.minimum(a, b), np.maximum(a, b)
-    wall = np.stack([np.stack([hi, lo, lo + n], axis=1), np.stack([hi, lo + n, hi + n], axis=1)], axis=1)
-    wall[a > b] = wall[a > b, :, ::-1]
-    walls = wall.reshape(-1, 3)
-    return Vs, Ns, np.concatenate([f, f[:, ::-1] + n, walls]), np.concatenate([used, used])
+    return Vs, Ns, faces, np.concatenate([used, used])
 
 
 # ------------------------------------------------------------------------------------------------- the layers

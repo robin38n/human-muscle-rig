@@ -63,6 +63,33 @@ def volume(V, F):
     return float(np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6)
 
 
+def triangle_tree(V, F):
+    """Triangle queries in the Blender process that simplifies the meshes."""
+    from mathutils.bvhtree import BVHTree
+
+    return BVHTree.FromPolygons(V.tolist(), F.tolist(), all_triangles=True)
+
+
+def rim(F, n):
+    """Directed edges without a reverse edge, in a mesh with n vertices."""
+    edges = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2)
+    key = edges[:, 0] * n + edges[:, 1]
+    return edges[~np.isin(key, edges[:, 1] * n + edges[:, 0])]
+
+
+def shell_faces(F):
+    """Source indices and closed faces for two copies of a patch joined along their rim, outer copy first."""
+    used, f = np.unique(F, return_inverse=True)
+    f = f.reshape(-1, 3)
+    n = len(used)
+    a, b = rim(f, n).T
+    # Adjacent patches split a shared wall along the same diagonal even when the quad is not planar.
+    lo, hi = np.minimum(a, b), np.maximum(a, b)
+    wall = np.stack([np.stack([hi, lo, lo + n], axis=1), np.stack([hi, lo + n, hi + n], axis=1)], axis=1)
+    wall[a > b] = wall[a > b, :, ::-1]
+    return used, np.concatenate([f, f[:, ::-1] + n, wall.reshape(-1, 3)])
+
+
 def drop_debris(V, F, min_area_fraction=0.002):
     """Remove tiny disconnected components (BodyParts3D meshes carry zero-area debris)."""
     labels = components(F, len(V))
