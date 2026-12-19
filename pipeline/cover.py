@@ -378,8 +378,7 @@ def _depot_faces(body, V, F, mirror, seg):
     near = _neighbours(F, len(V))
     for _ in range(3):  # a face whose neighbours agree on another depot takes theirs
         a, b, c = depot[near].T
-        two = np.where(a == b, a, np.where(b == c, b, np.where(a == c, a, depot)))
-        depot = np.where((two != depot) & ((a == two).astype(int) + (b == two) + (c == two) >= 2), two, depot)
+        depot = np.where(a == b, a, np.where(b == c, b, np.where(a == c, a, depot)))
     for _ in range(4):  # pieces too small to stand alone
         changed = False
         for k in np.unique(depot):
