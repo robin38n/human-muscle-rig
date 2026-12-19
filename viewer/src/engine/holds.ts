@@ -379,13 +379,7 @@ export class Holds {
     posed(this.#surface(anchor.name), this.#rig, world, (_, x, y, z) => flat.push(x, y, z));
     const P = Float64Array.from(flat);
     const n = P.length / 3;
-    const c = new THREE.Vector3();
-    let total = 0;
-    for (const { joint, share, offset } of this.#masses) {
-      c.addScaledVector(offset.clone().applyQuaternion(world.rotation[joint]).add(world.position[joint]), share);
-      total += share;
-    }
-    c.divideScalar(total);
+    const c = this.#centre(world);
     const height = target.point.y;
     const R = new THREE.Matrix3(); // the figure's move so far: x -> R x + T
     const T = new THREE.Vector3();
