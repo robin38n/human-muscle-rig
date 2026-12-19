@@ -493,15 +493,6 @@ def holding(hold):
     return any(e["kind"] != BODY for e in hold.values())
 
 
-def _below(skeleton, joint):
-    """A joint and every joint that hangs on it."""
-    out = {joint}
-    for j, parent in enumerate(skeleton.parents):  # parents come before their children
-        if parent in out:
-            out.add(j)
-    return out
-
-
 def _arm(skeleton):
     """Name of the upper arm, the joint the shoulder rhythm drives: `reach` takes arms by it; None without a rhythm."""
     return skeleton.config.get("drivers", {}).get("shoulder_rhythm", {}).get("arm")
@@ -522,14 +513,14 @@ def _reaching(motion, written, hold, where):
         for joint in joints:
             side = joint[-2:]
             if arm and joint == arm + side:
-                below = _below(sk, sk.index(joint))
+                below = sk.below(sk.index(joint))
                 own = sorted(a for a in held_names if motion.anchors[a].joint in below)
                 if hold is not None and len(own) != 1:
                     raise ValueError(f"{where}: {joint} reaches, so one anchor of its hand needs a hold, not {own}")
                 out.append(sk.index(joint))
                 continue
             feet = [motion.anchors.get(f"{part}{side}") for part in ("heel", "ball")]
-            if None in feet or not all(a.joint in _below(sk, sk.index(joint)) for a in feet):
+            if None in feet or not all(a.joint in sk.below(sk.index(joint)) for a in feet):
                 raise ValueError(
                     f"{where}: reach takes legs and arms ({arm or 'none'}), and {joint} has no heel and ball below it"
                 )
@@ -606,7 +597,7 @@ def legs(skeleton, reach, fixed, world, written=None):
 
 def _hand(skeleton, limb, fixed, written, world):
     """pose.Arm of an upper arm `limb` whose hand holds one of `fixed`, else None."""
-    below = _below(skeleton, limb)
+    below = skeleton.below(limb)
     held = [(anchor, target) for anchor, target in fixed if anchor.joint in below]
     if len(held) != 1:
         return None
@@ -947,7 +938,7 @@ def _held_by(skeleton, reach, hold):
     for limb in reach:
         side = skeleton.names[limb][-2:]
         if arm and skeleton.names[limb] == arm + side:
-            below = _below(skeleton, limb)
+            below = skeleton.below(limb)
             out |= {anchor.name for anchor in hold if anchor.joint in below}
         else:
             out |= {f"heel{side}", f"ball{side}"}

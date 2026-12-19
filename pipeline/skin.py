@@ -528,7 +528,7 @@ def outward(W, points, skeleton, joint, start, end, blend=1.0):
 
 def _hand(W, skeleton, joint, share):
     """W with the share of a joint and everything hanging on it set to `share` (n,), each side split as before."""
-    below = np.array(_below(skeleton, joint))
+    below = np.array(skeleton.below(joint))
     rest = np.setdiff1d(np.arange(W.shape[1]), below)
     for columns, own, fallback in ((below, share, joint), (rest, 1 - share, skeleton.parents[joint])):
         part = W[:, columns]
@@ -537,15 +537,6 @@ def _hand(W, skeleton, joint, share):
         part[total[:, 0] <= 1e-9] = columns == fallback  # none there: the joint, or its parent, takes it all
         W[:, columns] = own[:, None] * part
     return W
-
-
-def _below(skeleton, joint):
-    """A joint and every joint hanging on it, not its in-between joints."""
-    out = [joint]
-    for j, p in enumerate(skeleton.parents):  # parents come before their children
-        if p in out:
-            out.append(j)
-    return out
 
 
 def _bone(skeleton, joint):
@@ -585,7 +576,7 @@ def folded(W, points, skeleton, joint, near, far):
     inner = np.cross(axis, bone)  # where the joint's bone goes as the bend starts
     v = np.asarray(points, np.float64) - skeleton.positions[joint]
     angle = np.arctan2(v @ inner, v @ bone)
-    share = W[:, _below(skeleton, joint)].sum(axis=1)
+    share = W[:, skeleton.below(joint)].sum(axis=1)
     reach = np.clip((far - np.linalg.norm(v, axis=1)) / (far - near), 0.0, 1.0) * (angle > 0)
     return _hand(W, skeleton, joint, share + reach * (np.clip(1 - angle / np.pi, 0.0, 1.0) - share))
 

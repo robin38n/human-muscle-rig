@@ -32,6 +32,15 @@ class Skeleton:
     def index(self, name):
         return self.names.index(name)
 
+    def below(self, joint):
+        """A joint and every joint that hangs on it, in their order; its own in-between joints hang beside it."""
+        out, inside = [joint], {joint}
+        for j, parent in enumerate(self.parents):  # parents come before their children
+            if parent in inside:
+                out.append(j)
+                inside.add(j)
+        return out
+
     @property
     def offsets(self):
         """Rest translation of each joint relative to its parent."""

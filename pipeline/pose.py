@@ -1127,7 +1127,7 @@ def _whole(skeleton, layers, local_q, turn, root, held, legs, ranges, bent):
     cuts = np.cumsum([0, 6, *(len(limb.authored) for limb in limbs)])
     own = {anchor.name for leg in legs for anchor, _ in leg.held}
     free = [(anchor, target) for anchor, target in held if anchor.name not in own]  # held by no limb that reaches
-    below = [[_subtree(sk, j) for j, _ in limb.names] for limb in limbs]
+    below = [[sk.below(j) for j, _ in limb.names] for limb in limbs]
     eye = np.eye(3)
     world = world_matrices(sk, turned(local_q, turn), root)
     centre = _free_axis(sk, layers, world, legs, free)
@@ -1292,15 +1292,6 @@ def plumb(skeleton, layers, local_q, root, held, legs, angle=None, mass=None):
 def _skew(v):
     """The matrix S with S w = v x w."""
     return np.array([[0.0, -v[2], v[1]], [v[2], 0.0, -v[0]], [-v[1], v[0], 0.0]])
-
-
-def _subtree(skeleton, joint):
-    """A joint and every joint that hangs on it."""
-    out = {joint}
-    for j, parent in enumerate(skeleton.parents):  # parents come before their children
-        if parent in out:
-            out.add(j)
-    return out
 
 
 def _off(leg, residual):

@@ -222,7 +222,7 @@ def touches(him, poses, clips, keyed=None):
                     rests = target.direction, target.point @ target.direction
                 touch.held.append((anchor.name, at(anchor), fixes, rests))
             if balance.grip(anchor) and (on := hold[anchor.name].get("prop")):
-                touch.round_it.setdefault(on, set()).update(anchors._below(sk, anchor.joint))
+                touch.round_it.setdefault(on, set()).update(sk.below(anchor.joint))
         touch.joined = [(a.name, b.name, at(a) - at(b)) for a, b in anchors.touches(hold, motion.anchors)]
         for on, prop in solids.items():
             d = _off(prop, P)
@@ -654,9 +654,7 @@ def _reaching(motion, name):
         return None
     sk, held = motion.skeleton, [motion.anchors[a] for a in found[0]]
     arms = [f"upper_arm{s}" for s in ("_r", "_l")]
-    arms = [
-        a for a in arms if sum(h.joint in anchors._below(sk, sk.index(a)) for h in held if h.joint is not None) == 1
-    ]
+    arms = [a for a in arms if sum(h.joint in sk.below(sk.index(a)) for h in held if h.joint is not None) == 1]
     legs = [f"thigh{s}" for s in ("_r", "_l") if {f"heel{s}", f"ball{s}"} <= found[0]]
     if not arms + legs:
         return None
