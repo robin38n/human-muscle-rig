@@ -5,7 +5,6 @@ import { type Opened, formatFile, freeName, open, resolved, withPose } from "../
 import type { Figure } from "./figure.svelte";
 import type { ClipMaker } from "./making.svelte";
 import { EXAMPLE, FILE, LIBRARY, MAKING } from "./names";
-import type { OwnPose } from "./own.svelte";
 
 /** A motion file of the library (tools/viewer-assets.mjs), opened like the examples, or why it cannot be shown. */
 export interface Shelf {
@@ -24,20 +23,15 @@ export interface Origin {
   hung: string[]; // its poses whose limbs hang in the pipeline
 }
 
-// What the motion files read of their figure, the clip being made and the own pose.
-type Uses = Pick<Figure, "body" | "rig" | "meta" | "placer" | "opened" | "setup"> &
-  Pick<ClipMaker, "making" | "made" | "madeKey"> &
-  Pick<OwnPose, "angles" | "holds" | "reach">;
+// What the motion files read of their figure: its data, the file open, the setup on stage and the own pose.
+type Uses = Pick<Figure, "body" | "rig" | "meta" | "placer" | "examples" | "opened" | "setup" | "own" | "addSetup">;
 
-/** What the motion files call on their figure. */
-interface Calls {
-  /** The examples as a motion file (`meta.files.motion`): what an opened file builds on. */
-  readonly examples: MotionFile;
-  readonly own: OwnPose;
+/** What the viewer the figure is shown in does for the motion files. */
+interface Hooks {
+  /** The clip being made on the figure (state/making.svelte.ts); none on the other body's. */
+  making(): Pick<ClipMaker, "making" | "made" | "madeKey">;
   /** A file opened on the figures and the stage, or none, and what is shown shown anew. */
   open(opened: Opened | null): void;
-  /** A setup of the library on stage, where no example or file before it has its name; false where one has. */
-  addSetup(name: string, props: PropSpec[]): boolean;
 }
 
 /**
@@ -54,33 +48,34 @@ export class MotionFiles {
     clips: Record<string, Clip & { frames: Played }>; // the frames of each placed when it is first played
     setups: Record<string, PropSpec[]>;
   } = { poses: {}, clips: {}, setups: {} };
-  #uses: Uses;
-  #calls: Calls;
+  #figure: Uses;
+  #hooks: Hooks;
 
   /** `library`: its motion files, by name, as text. */
-  constructor(uses: Uses, calls: Calls, library: { name: string; text: string }[]) {
-    this.#uses = uses;
-    this.#calls = calls;
+  constructor(figure: Uses, hooks: Hooks, library: { name: string; text: string }[]) {
+    this.#figure = figure;
+    this.#hooks = hooks;
     this.library = library.map(({ name, text }) => this.#shelve(name, text));
   }
 
   /** The poses by key (debug.ts): the metadata's, the library's and the open file's. */
   get poses(): Record<string, Pose> {
-    const opened = this.#uses.opened; // read here, so that what reads the poses follows the open file
+    const opened = this.#figure.opened; // read here, so that what reads the poses follows the open file
     return opened || this.library.length
-      ? layered(this.#uses.meta.poses, this.#shelved.poses, opened ? prefixed(FILE, opened.poses) : undefined)
-      : this.#uses.meta.poses;
+      ? layered(this.#figure.meta.poses, this.#shelved.poses, opened ? prefixed(FILE, opened.poses) : undefined)
+      : this.#figure.meta.poses;
   }
 
   /** The clips by key: the one being made, the open file's, the library's and the metadata's. */
   get clips(): Record<string, Clip> {
-    const made = this.#uses.made ? { [MAKING + this.#uses.made.name]: this.#uses.made } : {};
-    const mine = Object.fromEntries((this.#uses.opened?.clips ?? []).map((c) => [FILE + c.name, c]));
+    const { made: clip } = this.#hooks.making();
+    const made = clip ? { [MAKING + clip.name]: clip } : {};
+    const mine = Object.fromEntries((this.#figure.opened?.clips ?? []).map((c) => [FILE + c.name, c]));
     return {
       ...made,
       ...mine,
       ...this.#shelved.clips,
-      ...Object.fromEntries(this.#uses.meta.clips.map((c) => [c.name, c])),
+      ...Object.fromEntries(this.#figure.meta.clips.map((c) => [c.name, c])),
     };
   }
 
@@ -94,22 +89,24 @@ export class MotionFiles {
       clips: (file?.clips ?? []).map((clip) => at + clip.name),
       hung: Object.keys(file?.hung ?? {}).map((pose) => at + pose),
     });
-    const opened = this.#uses.opened && listed("file", this.#uses.opened.name, "", this.#uses.opened, FILE);
-    const made = this.#uses.madeKey && FILE + this.#uses.making!.name;
+    const opened = this.#figure.opened && listed("file", this.#figure.opened.name, "", this.#figure.opened, FILE);
+    const { making, madeKey } = this.#hooks.making();
+    const made = madeKey && FILE + making!.name;
     return [
       ...(opened ? [{ ...opened, clips: opened.clips.filter((clip) => clip !== made) }] : []),
       ...this.library.map((s) => listed(LIBRARY + s.name, s.name, s.problem, s.opened, `${LIBRARY}${s.name}/`)),
       {
         ...listed("examples", "", "", null, ""),
-        poses: Object.keys(this.#uses.meta.poses),
-        clips: this.#uses.meta.clips.map((c) => c.name),
+        poses: Object.keys(this.#figure.meta.poses),
+        clips: this.#figure.meta.clips.map((c) => c.name),
       },
     ];
   }
 
   /** The setups a clip can be put on: the examples', the library's and the open file's. */
   get setupNames(): string[] {
-    const names = [this.#uses.meta.setups, this.#shelved.setups, this.#uses.opened?.setups ?? {}].flatMap(Object.keys);
+    const { meta, opened } = this.#figure;
+    const names = [meta.setups, this.#shelved.setups, opened?.setups ?? {}].flatMap(Object.keys);
     return [...new Set(names)];
   }
 
@@ -119,15 +116,13 @@ export class MotionFiles {
    * or what it asks for cannot be shown.
    */
   openFile(text: string, name: string) {
-    this.#calls.open(
-      open(this.#uses.rig, this.#uses.placer, this.#uses.meta, this.#calls.examples, this.#parsed(text), name),
-    );
+    this.#hooks.open(this.#read(text, name));
   }
 
   /** Close the opened file: the examples it replaced come back. */
   closeFile() {
-    this.#calls.own.origin = null;
-    this.#calls.open(null);
+    this.#figure.own.origin = null;
+    this.#hooks.open(null);
   }
 
   /**
@@ -137,32 +132,35 @@ export class MotionFiles {
    * played is not saved (`savable`).
    */
   saveFile(): { name: string; text: string } {
-    const file = this.#uses.opened?.file ?? null;
+    const { making, made } = this.#hooks.making();
+    const { own } = this.#figure;
+    const file = this.#figure.opened?.file ?? null;
     let saved: MotionFile = file ?? {};
-    if (this.#uses.making) {
-      if (!this.#uses.made) throw new Error(`clip ${this.#uses.making.name} cannot be played, so it is not saved`);
-      saved = withClip(file, this.#uses.making);
-    } else if (this.#uses.angles) {
-      const name = this.#calls.own.origin ?? freeName(file);
-      const hold = this.#uses.holds && this.#uses.placer.describe(this.#uses.holds);
+    if (making) {
+      if (!made) throw new Error(`clip ${making.name} cannot be played, so it is not saved`);
+      saved = withClip(file, making);
+    } else if (own.angles) {
+      const name = own.origin ?? freeName(file);
+      const hold = own.holds && this.#figure.placer.describe(own.holds);
       saved = withPose(
         file,
         name,
-        { angles: this.#uses.angles, setup: this.#uses.setup, hold, reach: this.#uses.reach },
+        { angles: own.angles, setup: this.#figure.setup, hold, reach: own.reach },
         this.props(),
       );
-      this.#calls.own.origin = name;
+      own.origin = name;
     }
-    if (this.#uses.body !== "male") saved = { body: this.#uses.body, ...saved };
-    const fresh = this.#uses.making ? `${this.#uses.making.name}.motion.json` : "my-poses.json";
-    const out = { name: this.#uses.opened?.name ?? fresh, text: formatFile(this.#withShelfSetups(saved)) };
+    if (this.#figure.body !== "male") saved = { body: this.#figure.body, ...saved };
+    const fresh = making ? `${making.name}.motion.json` : "my-poses.json";
+    const out = { name: this.#figure.opened?.name ?? fresh, text: formatFile(this.#withShelfSetups(saved)) };
     this.openFile(out.text, out.name);
     return out;
   }
 
   /** Whether "Save file" writes something: the clip being made where it can be played, else an own pose or a file. */
   get savable(): boolean {
-    return this.#uses.making ? this.#uses.made !== null : this.#uses.angles !== null || this.#uses.opened !== null;
+    const { making, made } = this.#hooks.making();
+    return making ? made !== null : this.#figure.own.angles !== null || this.#figure.opened !== null;
   }
 
   /**
@@ -170,7 +168,7 @@ export class MotionFiles {
    * example or the clip being made.
    */
   fileOf(key: string): { file: Opened; name: string } | null {
-    if (key.startsWith(FILE)) return this.#uses.opened && { file: this.#uses.opened, name: key.slice(FILE.length) };
+    if (key.startsWith(FILE)) return this.#figure.opened && { file: this.#figure.opened, name: key.slice(FILE.length) };
     if (!key.startsWith(LIBRARY)) return null;
     const cut = key.lastIndexOf("/");
     const file = this.library.find((s) => s.name === key.slice(LIBRARY.length, cut))?.opened;
@@ -197,11 +195,11 @@ export class MotionFiles {
 
   /** The props of the setup on stage: the opened file's, else the examples'. */
   props(): PropSpec[] {
-    if (!this.#uses.setup) return [];
+    if (!this.#figure.setup) return [];
     return (
-      this.#uses.opened?.setups[this.#uses.setup] ??
-      this.#uses.meta.setups[this.#uses.setup]?.props ??
-      this.#shelved.setups[this.#uses.setup] ??
+      this.#figure.opened?.setups[this.#figure.setup] ??
+      this.#figure.meta.setups[this.#figure.setup]?.props ??
+      this.#shelved.setups[this.#figure.setup] ??
       []
     );
   }
@@ -212,7 +210,7 @@ export class MotionFiles {
   #shelve(name: string, text: string): Shelf {
     let opened: Opened;
     try {
-      opened = open(this.#uses.rig, this.#uses.placer, this.#uses.meta, this.#calls.examples, this.#parsed(text), name);
+      opened = this.#read(text, name);
     } catch (problem) {
       return { name, opened: null, problem: (problem as Error).message };
     }
@@ -223,9 +221,15 @@ export class MotionFiles {
     }
     for (const clip of opened.clips) s.clips[at + clip.name] = clip; // its frames placed when first played
     for (const [setup, props] of Object.entries(opened.setups)) {
-      if (this.#calls.addSetup(setup, props)) s.setups[setup] = props;
+      if (this.#figure.addSetup(setup, props)) s.setups[setup] = props;
     }
     return { name, opened, problem: "" };
+  }
+
+  // A motion file's text opened on top of the examples (engine/motionfile.ts), refused where it cannot be shown.
+  #read(text: string, name: string): Opened {
+    const { rig, placer, meta, examples } = this.#figure;
+    return open(rig, placer, meta, examples, this.#parsed(text), name);
   }
 
   // The text of a motion file as data, refused where it is not written on the body shown: its lengths and angles are the
@@ -237,7 +241,7 @@ export class MotionFiles {
     } catch (problem) {
       throw new Error(`not JSON: ${(problem as Error).message}`);
     }
-    const { body } = this.#uses;
+    const { body } = this.#figure;
     const on = data?.body ?? "male";
     if (on !== body) throw new Error(`written on the ${on} body, shown is the ${body} one`);
     return data;
@@ -254,15 +258,16 @@ export class MotionFiles {
    */
   takenAlong(file: MotionFile, names: string[]): Record<string, PoseSpec> {
     const own = names.filter((name) => file.poses?.[name]); // the file's, where it names an example's too
-    const setups = { ...this.shelfSetups, ...this.#calls.examples.setups, ...file.setups };
-    return resolved(this.#uses.rig, this.#uses.meta, { ...this.#calls.examples.poses, ...file.poses }, setups, own);
+    const { rig, meta, examples } = this.#figure;
+    const setups = { ...this.shelfSetups, ...examples.setups, ...file.setups };
+    return resolved(rig, meta, { ...examples.poses, ...file.poses }, setups, own);
   }
 
   // `file` with the library's setups its poses and clips stand on, which a file saved would otherwise only name.
   #withShelfSetups(file: MotionFile): MotionFile {
     const named = [...Object.values(file.poses ?? {}), ...Object.values(file.clips ?? {})].map((e) => e.setup);
     const missing = [...new Set(named)].filter(
-      (s): s is string => !!s && !file.setups?.[s] && !this.#calls.examples.setups?.[s] && !!this.#shelved.setups[s],
+      (s): s is string => !!s && !file.setups?.[s] && !this.#figure.examples.setups?.[s] && !!this.#shelved.setups[s],
     );
     if (!missing.length) return file;
     const added = Object.fromEntries(missing.map((s) => [s, { props: this.#shelved.setups[s] }]));
@@ -270,7 +275,6 @@ export class MotionFiles {
   }
 }
 
-// A motion file's text as JSON, or what keeps it from being read.
 // A record under keys with `prefix` before each name, reading only what is asked for.
 function prefixed<T>(prefix: string, record: Record<string, T>): Record<string, T> {
   const name = (key: string | symbol) =>

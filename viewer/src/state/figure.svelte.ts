@@ -165,44 +165,8 @@ export class Figure {
     this.surfaceOf = surfaceCells(this.meta);
     this.structureOf = new Map(this.meta.structures.map((s) => [s.cell, s.id]));
     this.patchOf = new Map((this.meta.patches ?? []).map((p) => [p.cell, p]));
-    const figure = this;
-    const uses = {
-      body: this.body,
-      rig: this.rig,
-      meta: this.meta,
-      placer: this.placer,
-      get opened() {
-        return figure.opened;
-      },
-      get setup() {
-        return figure.setup;
-      },
-      get making() {
-        return figure.#making().making;
-      },
-      get made() {
-        return figure.#making().made;
-      },
-      get madeKey() {
-        return figure.#making().madeKey;
-      },
-      get angles() {
-        return figure.own.angles;
-      },
-      get holds() {
-        return figure.own.holds;
-      },
-      get reach() {
-        return figure.own.reach;
-      },
-    };
-    const calls = {
-      examples: this.examples,
-      own: this.own,
-      open: (opened: Opened | null) => (hooks.open ? hooks.open(opened) : this.open(opened)),
-      addSetup: (name: string, props: PropSpec[]) => this.addSetup(name, props),
-    };
-    this.motion = new MotionFiles(uses, calls, parts.library ?? []);
+    const open = (opened: Opened | null) => (hooks.open ? hooks.open(opened) : this.open(opened));
+    this.motion = new MotionFiles(this, { making: () => this.#making(), open }, parts.library ?? []);
     this.setClips();
   }
 
