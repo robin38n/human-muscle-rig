@@ -3,8 +3,8 @@ checks) or the placed motion (`Placed`, which `pipeline motion` and carry check)
 the worst value per example of each of its measures (checks.keep_worst), which the record collects (ADR 36).
 
 The checks that both sources have are one table (`CHECKS`), each a function of the source and the values it fills. A
-source gives them the models, the sampled clips, the motion, its poses and clips as held (`held`), its rays from
-outside and its stretch. Where the sources differ, they differ on purpose:
+source (`Source`) gives them the models, the sampled clips, the motion, its poses and clips as held (`held`), its rays
+from outside and its stretch. Where the sources differ, they differ on purpose:
 - the release files are read from dist/: the metadata's poses and the clips each model's file has, every pose they
   list judged alone. Their rays are kept per posture and take the range sweeps as well (rays.measured); the stretch
   takes the metadata's paths and judges the sweeps and the neutral poses, which judge the model. Each check is kept
@@ -15,13 +15,43 @@ outside and its stretch. Where the sources differ, they differ on purpose:
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
-from typing import NamedTuple
+from typing import NamedTuple, Protocol
 
 from . import balance, kept, limits, pose, rays, stretch, timing, trace
 from .checks import body, holds, keep_worst, lengths, surface
+from .model import Model
+
+
+class Source(Protocol):
+    """What the checks of a run take from its source (`Released`, `Placed`)."""
+
+    keeps: bool  # whether each check is kept (kept.result) by what it reads and runs and by `given`
+    given: tuple  # the values from outside that a kept check is kept by beside those
+    keys: Collection[str]  # poses judged in the frames of the clips they key, not alone (balance.keyed)
+    rigged: Model  # as model.build makes it
+    full: Model  # the same with its patches cut in
+    lite: Model  # the lighter model
+    clips: list  # the clips sampled (build.sample_clips)
+    motion: pose.Motion  # the poses and clips checked
+
+    def model(self, variant: str) -> Model: ...
+
+    def held(self, variant: str) -> tuple:
+        """(anchors, setups, poses, clips) as the checks of the figure on its equipment take them (`held`)."""
+
+    def surface(self, variant: str) -> holds.Surface: ...
+
+    def limbs(self) -> body.Limbs: ...
+
+    def start(self, names: list[str]) -> None:
+        """Begin what the checks `names` take and that runs beside them."""
+
+    def see_through(self, variant: str, values: dict) -> tuple[bool, str]: ...
+
+    def stretch(self, values: dict) -> tuple[bool, str]: ...
 
 
 def check_range(motion):
@@ -310,7 +340,7 @@ class Check(NamedTuple):
     runtime: bool
 
 
-def listed(source, checks):
+def listed(source: Source, checks):
     """[Check]: `checks`, each a Check, a name of CHECKS or one of the source's own as (name, check(values), given,
     runtime). `given`: the files that a command or a library outside Python reads for it and the values from outside it
     (a function of them, where the build runs first), by which, with the source's and what it reads and runs, a check
@@ -330,7 +360,7 @@ def _given(given, more):
     return (*(given() if callable(given) else given), *more)
 
 
-def run(source, checks, log=print, rendered=None):
+def run(source: Source, checks, log=print, rendered=None):
     """The check run: `checks` (names of CHECKS, or a source's own as `listed` takes them) over `source`, one
     after the other in their order, each logged as it ends. Returns ([{"name", "ok", "detail"}], [each check's values
     per example]); ok is None for a check skipped. `rendered`, when given, runs before the first check that reads the
