@@ -5,7 +5,7 @@ import pytest
 
 from pipeline import anchors, build, export_glb, kept, pose, props, stages, verify
 from pipeline.anchors import Anchor
-from pipeline.checks import holds, lengths
+from pipeline.checks import files, holds, lengths
 from pipeline.props import Prop
 from tests.shapes import INFO, box, chain_skeleton, tiny_model
 
@@ -16,6 +16,13 @@ def test_highlight_fraction_counts_red_also_under_the_xray_veil():
     image[3:5] = (167, 58, 52)  # the same under a 22 % grey veil
     image[5:6] = (232, 226, 205)  # bone
     assert verify.highlight_fraction(image) == 0.5
+
+
+def test_usdchecker_that_prints_nothing_fails_its_check(monkeypatch):
+    monkeypatch.setattr(files.shutil, "which", lambda _: "usdchecker")
+    monkeypatch.setattr(files.subprocess, "run", lambda *_, **__: SimpleNamespace(returncode=1, stdout="", stderr=""))
+    ok, detail = files.check_usd_checker("lite")
+    assert ok is False and detail.startswith("no output") and "failed: " in detail
 
 
 RAMPS = {"drives": {"light": [255, 252, 135], "full": [240, 100, 0]},

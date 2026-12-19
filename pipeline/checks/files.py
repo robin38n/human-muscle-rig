@@ -199,7 +199,7 @@ def check_usd_checker(variant="full"):
     bad = [
         p.relative_to(DIST).as_posix() for p, r in zip(paths, results) if r.returncode != 0 or "Success" not in r.stdout
     ]
-    last = (results[0].stdout + results[0].stderr).strip().splitlines()[-1]
+    last = ((results[0].stdout + results[0].stderr).strip().splitlines() or ["no output"])[-1]
     listed = f" {len(setups)} setups" if variant == "full" else ""
     return not bad, f"{last}{listed}" + (f"; failed: {', '.join(bad)}" if bad else "")
 
@@ -440,7 +440,7 @@ def check_blender_import(variant="full"):
     return worst <= ref["tolerance"], f"max deviation {worst * 1000:.4f} mm over {len(ref['vertexSamples'])} samples"
 
 
-def check_external(name, path, summary):
+def check_external(path, summary):
     """Result of a runtime check that another tool wrote to build/verify/."""
     if not path.exists():
         return None, f"not run ({path.relative_to(ROOT)} missing)"

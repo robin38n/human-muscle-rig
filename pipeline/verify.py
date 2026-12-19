@@ -189,13 +189,13 @@ def run(
             )
             return f"{line}: {d['note']}" if d.get("note") else line
 
-        return check_external("web", BUILD / "verify" / file, deviation)
+        return check_external(BUILD / "verify" / file, deviation)
 
     def realitykit(folder):
         def passed(d):
             return f"{sum(c['ok'] for c in d['checks'])}/{len(d['checks'])} checks passed"
 
-        return check_external("rk", BUILD / "verify" / folder / "rkcheck.json", passed)
+        return check_external(BUILD / "verify" / folder / "rkcheck.json", passed)
 
     @trace.once
     def setup_file_paths(kind):
