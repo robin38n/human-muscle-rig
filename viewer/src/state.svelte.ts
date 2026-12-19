@@ -166,9 +166,9 @@ export class Viewer {
   readonly canvas: HTMLCanvasElement;
   #view: View;
   #drag: { handle: Handle; plane: THREE.Plane; pane: number } | null = null;
-  #shows = false; // the clip being made on each figure
-  #pick: ReturnType<typeof setTimeout> | undefined; // the examples' equipment, from its GLBs
-  #history: History; // the library and the open file (state/files.ts)
+  #shows = false; // handles or marks were placed in the last frame (#place)
+  #pick: ReturnType<typeof setTimeout> | undefined; // the pause before a pose the keys stepped to is placed (pickPose)
+  #history: History; // undo and redo (state/undo.ts)
   #maker: ClipMaker; // the clip being made (state/making.svelte.ts)
   #debug: DebugStates; // the debug state (state/debug.ts)
   #base: string; // the folders of the models and of the library (Viewer.load)
