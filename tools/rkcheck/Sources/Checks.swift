@@ -61,20 +61,27 @@ struct CheckResult: Encodable {
         for s in reference.jointSamples {
             guard let clip = meta.clip(named: s.clip) else { failures.append("unknown clip \(s.clip)"); continue }
             try scene.pose(clip: clip, time: s.time)
-            let t = scene.rig.jointTransforms
-            guard t.count == s.rotations.count else { failures.append("\(s.clip)@\(s.time): \(t.count) joints"); continue }
-            var rot: Float = 0
-            for (j, r) in s.rotations.enumerated() {
-                var want = simd_quatf(ix: r[0], iy: r[1], iz: r[2], r: r[3])
-                if simd_dot(want.vector, t[j].rotation.vector) < 0 { want = simd_quatf(vector: -want.vector) }
-                rot = max(rot, simd_reduce_max(simd_abs(want.vector - t[j].rotation.vector)))
-            }
-            let tr = simd_reduce_max(simd_abs(t[0].translation - SIMD3<Float>(s.rootTranslation)))
+            let count = scene.rig.jointTransforms.count
+            guard count == s.rotations.count else { failures.append("\(s.clip)@\(s.time): \(count) joints"); continue }
+            let (rot, tr) = deviation(from: s)
             worstRot = max(worstRot, rot); worstTr = max(worstTr, tr)
             if rot > 1e-3 || tr > 1e-4 { failures.append("\(s.clip)@\(s.time): rot \(rot), root \(tr)") }
         }
         let detail = "\(reference.jointSamples.count) samples, worst rotation deviation \(worstRot), worst root translation deviation \(worstTr) m"
         return .init(name: name, ok: failures.isEmpty, detail: failures.isEmpty ? detail : detail + "; FAIL " + failures.joined(separator: "; "))
+    }
+
+    /// How far the rig's joints lie from a reference sample: the largest difference of a rotation's components (the
+    /// sign of the quaternion aligned) and of the root's translation in metres.
+    func deviation(from s: Reference.JointSample) -> (rotation: Float, root: Float) {
+        let t = scene.rig.jointTransforms
+        var rotation: Float = 0
+        for (j, r) in s.rotations.enumerated() {
+            var want = simd_quatf(ix: r[0], iy: r[1], iz: r[2], r: r[3])
+            if simd_dot(want.vector, t[j].rotation.vector) < 0 { want = simd_quatf(vector: -want.vector) }
+            rotation = max(rotation, simd_reduce_max(simd_abs(want.vector - t[j].rotation.vector)))
+        }
+        return (rotation, simd_reduce_max(simd_abs(t[0].translation - SIMD3<Float>(s.rootTranslation))))
     }
 
     /// Check 10: each setup's USDZ holds a part for every prop, where the metadata puts it.
@@ -125,13 +132,8 @@ struct CheckResult: Encodable {
             }
             for s in reference.jointSamples where s.clip == clip.name {
                 try scene.play(resource, time: s.time)
-                let t = scene.rig.jointTransforms
-                var deviation = simd_reduce_max(simd_abs(t[0].translation - SIMD3<Float>(s.rootTranslation))) * 10
-                for (j, r) in s.rotations.enumerated() {
-                    var want = simd_quatf(ix: r[0], iy: r[1], iz: r[2], r: r[3])
-                    if simd_dot(want.vector, t[j].rotation.vector) < 0 { want = simd_quatf(vector: -want.vector) }
-                    deviation = max(deviation, simd_reduce_max(simd_abs(want.vector - t[j].rotation.vector)))
-                }
+                let (rotation, root) = self.deviation(from: s)
+                let deviation = max(rotation, root * 10)
                 worst = max(worst, deviation)
                 if deviation > 1e-3 { failures.append("\(clip.usdFile)@\(s.time): deviation \(deviation)") }
             }
