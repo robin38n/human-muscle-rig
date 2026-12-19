@@ -22,7 +22,7 @@ describe.skipIf(!meta || !examples || !surfaces)("the own pose", () => {
     });
     return { o, shown: () => shown };
   };
-  // taken over from an example pose, as the Viewer takes over what it shows: its holds pinned there, its limbs that reach
+  // taken over from an example pose, as the figure takes over what it shows: its holds pinned there, its limbs that reach
   const from = (name: string) => {
     const { o, shown } = own();
     const { rotations, rootTranslation } = m.poses[name];

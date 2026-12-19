@@ -37,7 +37,7 @@ export interface MakerHooks extends Pick<Figure, "applyPose" | "whenPlaced"> {
 
 /**
  * The clip made in the viewer (engine/making.ts): own poses as its keys, played as the runtime plays a clip, saved into
- * the open file. The Viewer shows it and holds the own pose a key goes to or comes from.
+ * the open file. The figure shows it and holds the own pose a key goes to or comes from.
  */
 export class ClipMaker {
   /** The clip being made (engine/making.ts), saved into the open file; the file's clip of its name gives way to it. */
