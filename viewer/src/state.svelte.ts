@@ -132,8 +132,7 @@ export class Viewer {
   #shelf: string;
   #bodies: Body[];
   #loadOther: (body: BodyId) => Promise<FigureParts>; // the other body's figure for the comparison of the sexes
-  #beside: Figure | null = null; // the other body's figure in the comparison of the sexes
-  #other = $state.raw<OtherBody | null>(null); // what the other body is handed (state/other.svelte.ts)
+  #other = $state.raw<OtherBody<Figure> | null>(null); // the other body in the comparison of the sexes, by its figure
   #ticket = 0;
   /**
    * Load metadata and both models of a body from `base`; ?body=<id> in the page URL picks the body (bodies.ts), and
@@ -245,8 +244,8 @@ export class Viewer {
     if (variant === this.figure.variant && compare === this.compare) return;
     const entering = compare && !this.compare;
     this.figure.show(variant, compare);
-    this.#beside?.show(variant, false);
-    this.#beside?.only("none");
+    this.beside?.show(variant, false);
+    this.beside?.only("none");
     if (compare || this.compare) this.layout = compare ? "models" : "one";
     this.#view.split(this.layout !== "one");
     if (!this.modes.includes(this.mode)) this.setMode("normal");
@@ -371,13 +370,7 @@ export class Viewer {
     for (const m of Object.values(beside.models)) model.setMode(m!, this.mode, this.opacity);
     beside.applyCentre(this.scene.centre === "on", look.resolveTheme(this.theme));
     beside.only("none"); // drawn in its pane only
-    this.#beside = beside;
-    this.#other = new OtherBody(this, {
-      has: (view) => beside.has(view),
-      startPose: beside.startPose,
-      show: (view) => beside.take(view),
-      follow: (clip, time) => beside.follow(clip, time),
-    });
+    this.#other = new OtherBody(this, beside);
     this.#other.follow();
     await this.#other.shown;
     this.otherLoading = false;
@@ -386,11 +379,11 @@ export class Viewer {
 
   /** The other body's figure in the comparison of the sexes; null without. */
   get beside(): Figure | null {
-    return this.#beside;
+    return this.#other?.figure ?? null;
   }
 
   /** The other body in the comparison of the sexes, as it follows this one; null without. */
-  get other(): OtherBody | null {
+  get other(): OtherBody<Figure> | null {
     return this.#other;
   }
 
@@ -524,7 +517,7 @@ export class Viewer {
     }
     // each pane draws its figure in its model, from the one camera (state/layout.ts)
     const uses = this.paneUses;
-    const beside = this.#beside;
+    const beside = this.beside;
     if (uses.length > 1) {
       this.#view.render((k) => {
         this.figure.only(uses[k].figure === "this" ? uses[k].variant : "none");
@@ -972,9 +965,8 @@ export class Viewer {
   #leaveBodies() {
     this.#ticket++;
     this.#other?.stop();
+    this.#other?.figure.dispose();
     this.#other = null;
-    this.#beside?.dispose();
-    this.#beside = null;
     this.layout = "one";
     this.otherLoading = false;
     this.#view.split(false);
@@ -983,12 +975,12 @@ export class Viewer {
 
   // This body's figure, and the other body's beside it in the comparison of the sexes.
   #figures(): Figure[] {
-    return this.#beside ? [this.figure, this.#beside] : [this.figure];
+    return this.beside ? [this.figure, this.beside] : [this.figure];
   }
 
   // The cell under a point of the other body's pane, on its figure: only it is drawn while its picker looks.
   #cellBeside(pane: number, clientX: number, clientY: number): number | null {
-    const beside = this.#beside;
+    const beside = this.beside;
     if (!beside) return null;
     const { x, y, width, height } = this.#view.pixel(clientX, clientY, pane);
     const through = this.mode === "xray" && this.xrayPick;

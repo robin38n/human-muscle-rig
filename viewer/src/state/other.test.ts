@@ -71,7 +71,7 @@ describe("the other body following", () => {
     let done = () => {};
     const other: Other = {
       ...HERS,
-      show: (view) => {
+      take: (view) => {
         asked.shown.push(view);
         return new Promise((resolve) => (done = () => resolve(shows)));
       },

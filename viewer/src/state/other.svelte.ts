@@ -2,14 +2,14 @@ import type { DebugState } from "../debug";
 import type { Viewer } from "../state.svelte";
 import { FILE, MAKING } from "./names";
 
-/** The other body as the comparison of the sexes drives it: what it has, and how it is shown (its figure). */
+/** The other body's figure as the comparison of the sexes drives it: what it has, and how it is shown. */
 export interface Other {
   /** Whether it has the pose, the clip and the equipment of an own pose that a view names. */
   has(view: Partial<DebugState>): boolean;
   /** The pose it starts in, by key. */
   readonly startPose: string;
   /** Show a view, placing an own pose anew; resolves whether it could. */
-  show(view: Partial<DebugState>): Promise<boolean>;
+  take(view: Partial<DebugState>): Promise<boolean>;
   /** The clip of that name at a time, where it shows it. */
   follow(clip: string | null, time: number): void;
 }
@@ -50,22 +50,22 @@ export function otherView(state: DebugState, other: Pick<Other, "has" | "startPo
 }
 
 /**
- * The other body beside this one: after each frame this one draws it takes the clip's time, and the pose of its view
- * where it changed, one handing at a time. `lacks` while it stands as it starts instead (the pane's note).
+ * The other body beside this one, by its figure: after each frame this one draws it takes the clip's time, and the pose
+ * of its view where it changed, one handing at a time. `lacks` while it stands as it starts instead (the pane's note).
  */
-export class OtherBody {
+export class OtherBody<F extends Other = Other> {
   lacks = $state(false);
+  readonly figure: F;
   #source: Source;
-  #other: Other;
   #followed: unknown[] = []; // the view handed last, as `#key` reads it
   #handing: Promise<void> = Promise.resolve();
   #busy = false;
   #again = false; // the view changed while it was handed
   #stopped = false;
 
-  constructor(source: Source, other: Other) {
+  constructor(source: Source, figure: F) {
     this.#source = source;
-    this.#other = other;
+    this.figure = figure;
   }
 
   /** Once the other body shows the view handed last. */
@@ -76,7 +76,7 @@ export class OtherBody {
   /** After a frame this body drew: the clip's time, and the view where it changed. */
   follow() {
     const { clip, time } = this.#source.figure;
-    this.#other.follow(clip, time);
+    this.figure.follow(clip, time);
     const view = this.#key();
     if (view.length === this.#followed.length && view.every((v, i) => Object.is(v, this.#followed[i]))) return;
     this.#followed = view;
@@ -107,8 +107,8 @@ export class OtherBody {
       try {
         do {
           this.#again = false;
-          const { view, lacks } = otherView(this.#source.state(), this.#other);
-          const shown = await this.#other.show(view);
+          const { view, lacks } = otherView(this.#source.state(), this.figure);
+          const shown = await this.figure.take(view);
           if (!this.#stopped) this.lacks = lacks || !shown;
         } while (this.#again && !this.#stopped);
       } finally {
