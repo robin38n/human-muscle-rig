@@ -431,21 +431,11 @@ def run(log=print):
         usdz_bytes, lite_usdz, bare_usdz = usd_future.result()
 
     expected = {
-        meta["files"]["glb"],
-        meta["files"]["glbMeshopt"],
-        meta["files"]["usdz"],
-        lighter["glb"],
-        lighter["glbMeshopt"],
-        lighter["usdz"],
-        lighter["usdzNoClips"],
+        *meta["files"].values(),
+        *lighter.values(),
         *(f for c in clips for f in metadata.clip_files(meta["name"], c["name"]).values()),
         *(f for name in motion.setups for f in props.files(name).values()),
-        meta["files"]["palette"],
         f"{NAME}.json",
-        meta["files"]["motion"],
-        meta["files"]["ports"],
-        meta["files"]["notice"],
-        meta["files"]["build"],
         f"{NAME}.SHA256SUMS",
     }
 
