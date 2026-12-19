@@ -1,5 +1,7 @@
 """Checks on the built files in dist/: the check run over the release files (check_run.py) with the checks only they
-have. Each check returns (ok, detail); `run` prints a table and fails loudly.
+have. RUN is the run in its order: the checks both sources have by name (check_run.CHECKS), and those only the files
+have (FileCheck) beside them, each a function of the source (Files) like those. Each check returns (ok, detail); `run`
+prints a table and fails loudly.
 
 The skinning checks hold independent implementations (OpenUSD's UsdSkel, Blender's glTF importer,
 three.js, RealityKit) to the reference positions in build/verify/reference.json. Most checks run on both
@@ -11,7 +13,9 @@ outside build) stay importable from here, hence the noqa.
 
 import json
 import shutil
+from collections.abc import Callable
 from functools import partial
+from typing import NamedTuple
 
 from . import check_run, kept, trace
 from .checks.body import (  # noqa: F401
@@ -89,16 +93,231 @@ from .checks.surface import (  # noqa: F401
 )
 from .paths import BUILD, DIST, NAME, ROOT
 
-RUNTIME_CHECKS = (
-    "highlights visible",
-    "roles visible",
-    "three.js skinning",
-    "three.js skinning, meshopt",
-    "three.js skinning, lite",
-    "three.js skinning, lite meshopt",
-    "RealityKit",
-    "RealityKit, lite",
+VALIDATOR = ROOT / "tools" / "validate-gltf.mjs"
+
+
+def _nothing(source):
+    return ()
+
+
+class FileCheck(NamedTuple):
+    """A check only the release files have: its name, check(source, values) giving (ok, detail), given(source) (the
+    files that a command or a library outside Python reads for it and the values from outside it, check_run.listed)
+    and whether it reads the runtime's renders and reports."""
+
+    name: str
+    check: Callable
+    given: Callable = _nothing
+    runtime: bool = False
+
+
+class Files(check_run.Released):
+    """The release files as their own checks take them as well: whether Blender runs and, each worked out once, the
+    metadata's patches, the lattice of the patch cells, the colourings judged clean and the files of the setups."""
+
+    def __init__(self, release=None, log=print, blender=True):
+        super().__init__(release, log)
+        self.blender = blender
+        self.listed = trace.once(lambda: _metadata().get("patches", ()))
+        self.lattice = trace.once(_lattice)
+        self.colourings = trace.once(lambda: clean_colourings(self.release(), self.motion, log))
+        self.setup_paths = trace.once(_setup_paths)
+
+
+def _lattice():
+    from . import patches
+
+    return patches.Lattice.load()
+
+
+def _setup_paths(kind):
+    with trace.aside():
+        if not _meta().exists():
+            return ()
+        return tuple(sorted(setup_paths(kind).values()))
+
+
+def _meta():
+    return DIST / f"{NAME}.json"
+
+
+def _glb(variant):
+    return DIST / FILES[variant]["glb"]
+
+
+def _usdz(variant):
+    return DIST / FILES[variant]["usdz"]
+
+
+def _reference(variant):
+    return BUILD / "verify" / ("reference.json" if variant == "full" else "reference-lite.json")
+
+
+def _files(check):
+    """A check that reads the release files by itself, check(variant), as a check of the run."""
+
+    def judged(source, values, variant="full"):
+        return check(variant)
+
+    return judged
+
+
+def setup_files(source, values):
+    return check_setup_files()
+
+
+def without_timeline(source, values):
+    return check_usd_without_timeline()
+
+
+def blender_import(source, values, variant="full"):
+    if not source.blender:
+        return None, "skipped: Blender checks run with --blender"
+    return check_blender_import(variant)
+
+
+def limits_hold(source, values, variant="full"):
+    if variant == "full":
+        return check_limits(source.rigged, source.motion, trunk=True, limbs=source.limbs())
+    return check_limits(source.lite, source.motion, LITE_JOINT_LIMITS)
+
+
+def symmetry(source, values, variant="full"):
+    return check_symmetry(source.model(variant), source.listed())
+
+
+def closed(source, values):
+    return check_closed(source.lite)
+
+
+def seen(source, values, variant="full"):
+    return check_seen(source.release(), variant, source.motion, source.lattice(), source.rays()[2][variant])
+
+
+def clean(source, values, variant="full"):
+    from . import patches
+
+    regions = patches.Regions(source.model(variant), variant, source.lattice())
+    return check_clean(regions, source.colourings(), source.rays()[3][variant])
+
+
+def outlines(source, values, variant="full"):
+    return check_outlines(source.model(variant), variant, source.lattice())
+
+
+def highlights(source, values):
+    return check_highlights()
+
+
+def roles(source, values):
+    return check_roles(source.release(), source.motion, source.listed())
+
+
+def three_js(source, values, report):
+    def deviation(d):
+        if "shift" not in d:  # an uncompressed file: one deviation against the skin's own limit
+            return f"max deviation {d['maxDeviation'] * 1000:.4f} mm"
+        # a compressed file: the rigid shift of the figure apart from the deviation left (ADR 36)
+        line = (
+            f"shift {d['shift'] * 1000:.4f} mm (limit {d['shiftLimit'] * 1000:g}), "
+            f"left {d['left'] * 1000:.4f} mm (limit {d['tolerance'] * 1000:g})"
+        )
+        return f"{line}: {d['note']}" if d.get("note") else line
+
+    return check_external(BUILD / "verify" / report, deviation)
+
+
+def realitykit(source, values, folder):
+    def passed(d):
+        return f"{sum(c['ok'] for c in d['checks'])}/{len(d['checks'])} checks passed"
+
+    return check_external(BUILD / "verify" / folder / "rkcheck.json", passed)
+
+
+def _lite(check):
+    return partial(check, variant="lite")
+
+
+RUN = (  # the check run over the release files, in its order: a check of check_run.CHECKS by name, or a FileCheck
+    FileCheck(
+        "glTF validator",
+        _files(check_gltf_validator),
+        lambda s: (_glb("full"), _meta(), VALIDATOR, *s.setup_paths("glb")),
+    ),
+    FileCheck("GLB structure", _files(check_glb_structure)),
+    FileCheck("budgets", _files(check_budgets)),
+    FileCheck(
+        "usdchecker --arkit",
+        _files(check_usd_checker),
+        lambda s: (_meta(), _usdz("full"), *s.setup_paths("usdz"), shutil.which("usdchecker")),
+    ),
+    FileCheck("OpenUSD skinning", _files(check_usd_skinning), lambda s: (_usdz("full"), _meta(), _reference("full"))),
+    FileCheck("setup files", setup_files, lambda s: (_meta(), *s.setup_paths("glb"), *s.setup_paths("usdz"))),
+    FileCheck("Blender import skinning", blender_import, lambda s: (_glb("full"), _reference("full"), s.blender)),
+    "deformation",
+    "structures stay apart",
+    "limbs out of the trunk",
+    FileCheck("limits hold", limits_hold),
+    "anchors and props",
+    "grip on a bar",
+    "bands",
+    "stance",
+    "balance",
+    FileCheck("left/right symmetry", symmetry),
+    "see-through",
+    FileCheck("cells and patches seen", seen),
+    FileCheck("colours read clean", clean),
+    FileCheck("outlines smooth", outlines),
+    FileCheck("glTF validator, lite", _lite(_files(check_gltf_validator)), lambda s: (_glb("lite"), VALIDATOR)),
+    FileCheck("GLB structure, lite", _lite(_files(check_glb_structure))),
+    FileCheck("budgets, lite", _lite(_files(check_budgets))),
+    FileCheck(
+        "usdchecker --arkit, lite",
+        _lite(_files(check_usd_checker)),
+        lambda s: (*(DIST / p for k, p in FILES["lite"].items() if k.startswith("usdz")), shutil.which("usdchecker")),
+    ),
+    FileCheck(
+        "OpenUSD skinning, lite",
+        _lite(_files(check_usd_skinning)),
+        lambda s: (_usdz("lite"), _meta(), _reference("lite")),
+    ),
+    FileCheck(
+        "lite USDZ without the timeline",
+        without_timeline,
+        lambda s: (_meta(), _usdz("lite"), DIST / FILES["lite"]["usdzNoClips"]),
+    ),
+    FileCheck(
+        "Blender import skinning, lite",
+        _lite(blender_import),
+        lambda s: (_glb("lite"), _reference("lite"), s.blender),
+    ),
+    "deformation, lite",
+    FileCheck("limits hold, lite", _lite(limits_hold)),
+    "anchors and props, lite",
+    "grip on a bar, lite",
+    "stance, lite",
+    FileCheck("left/right symmetry, lite", _lite(symmetry)),
+    FileCheck("closed 2-manifold, lite", closed),
+    "see-through, lite",
+    FileCheck("cells and patches seen, lite", _lite(seen)),
+    FileCheck("colours read clean, lite", _lite(clean)),
+    FileCheck("outlines smooth, lite", _lite(outlines)),
+    "lite follows the full",
+    "stretch",
+    FileCheck("highlights visible", highlights, runtime=True),
+    FileCheck("roles visible", roles, runtime=True),
+    FileCheck("three.js skinning", partial(three_js, report="web-skin-check.json"), runtime=True),
+    FileCheck("three.js skinning, meshopt", partial(three_js, report="web-skin-check-meshopt.json"), runtime=True),
+    FileCheck("three.js skinning, lite", partial(three_js, report="web-skin-check-lite.json"), runtime=True),
+    FileCheck(
+        "three.js skinning, lite meshopt",
+        partial(three_js, report="web-skin-check-lite-meshopt.json"),
+        runtime=True,
+    ),
+    FileCheck("RealityKit", partial(realitykit, folder="realitykit"), runtime=True),
+    FileCheck("RealityKit, lite", partial(realitykit, folder="realitykit-lite"), runtime=True),
 )
+RUNTIME_CHECKS = tuple(c.name for c in RUN if isinstance(c, FileCheck) and c.runtime)
 
 
 def _filter_terms(only):
@@ -136,188 +355,23 @@ def run(
     measure_record=True,
     include_runtime=True,
 ):
-    """The check run over the release files (check_run.Released): every check, on both models where it applies (ADR
-    13.7); `release` is build.Release; `rendered`, when given, runs before the first check that reads the renders and
-    the reports of the tools outside Python.
+    """The check run over the release files (Files): RUN, on both models where it applies (ADR 13.7); `release` is
+    build.Release; `rendered`, when given, runs before the first check that reads the renders and the reports of the
+    tools outside Python.
 
     `only`: comma-separated case-insensitive substrings to filter checks (no values of the examples, no report.json).
     `list_checks`: list every check and its cache status (cached/stale) without running them.
     `measure_record`: write build/verify/values.json (skipped automatically when `only` is set).
     `include_runtime`: include checks that read three.js/RealityKit renders and reports (False under `--no-runtime`).
     """
-    from . import patches, stages
+    from . import stages
 
-    source = check_run.Released(release, log)
-
-    @trace.once
-    def get_listed():
-        return _metadata().get("patches", ())
-
-    @trace.once
-    def lattice():
-        return patches.Lattice.load()
-
-    def seen(variant):
-        return check_seen(source.release(), variant, source.motion, lattice(), source.rays()[2][variant])
-
-    @trace.once
-    def colourings():
-        return clean_colourings(source.release(), source.motion, log)
-
-    def clean(variant):
-        regions = patches.Regions(source.model(variant), variant, lattice())
-        return check_clean(regions, colourings(), source.rays()[3][variant])
-
-    def blender_import(variant):
-        if not blender:
-            return None, "skipped: Blender checks run with --blender"
-        return check_blender_import(variant)
-
-    def web(file):
-        def deviation(d):
-            if "shift" not in d:  # an uncompressed file: one deviation against the skin's own limit
-                return f"max deviation {d['maxDeviation'] * 1000:.4f} mm"
-            # a compressed file: the rigid shift of the figure apart from the deviation left (ADR 36)
-            line = (
-                f"shift {d['shift'] * 1000:.4f} mm (limit {d['shiftLimit'] * 1000:g}), "
-                f"left {d['left'] * 1000:.4f} mm (limit {d['tolerance'] * 1000:g})"
-            )
-            return f"{line}: {d['note']}" if d.get("note") else line
-
-        return check_external(BUILD / "verify" / file, deviation)
-
-    def realitykit(folder):
-        def passed(d):
-            return f"{sum(c['ok'] for c in d['checks'])}/{len(d['checks'])} checks passed"
-
-        return check_external(BUILD / "verify" / folder / "rkcheck.json", passed)
-
-    @trace.once
-    def setup_file_paths(kind):
-        with trace.aside():
-            if not (DIST / f"{NAME}.json").exists():
-                return ()
-            return tuple(sorted(setup_paths(kind).values()))
-
-    meta_path = DIST / f"{NAME}.json"
-    validate_mjs = ROOT / "tools" / "validate-gltf.mjs"
-
-    def item(name, fn, given=(), runtime=False):
-        """A check only the release files have (check_run.listed), `fn` giving its (ok, detail); `given`: the files
-        that a command or a library outside Python reads for it and the values from outside it."""
-        return (name, lambda values: fn(), given, runtime)
-
-    def variant_checks(variant):
-        full_v = variant == "full"
-        sfx = "" if full_v else ", lite"
-        glb = DIST / FILES[variant]["glb"]
-        usdz = DIST / FILES[variant]["usdz"]
-        ref_json = BUILD / "verify" / ("reference.json" if full_v else "reference-lite.json")
-        out = [
-            item(
-                f"glTF validator{sfx}",
-                partial(check_gltf_validator, variant),
-                (lambda: (glb, meta_path, validate_mjs, *setup_file_paths("glb"))) if full_v else (glb, validate_mjs),
-            ),
-            item(f"GLB structure{sfx}", partial(check_glb_structure, variant)),
-            item(f"budgets{sfx}", partial(check_budgets, variant)),
-            item(
-                f"usdchecker --arkit{sfx}",
-                partial(check_usd_checker, variant),
-                (lambda: (meta_path, usdz, *setup_file_paths("usdz"), shutil.which("usdchecker")))
-                if full_v
-                else (
-                    *(DIST / p for k, p in FILES["lite"].items() if k.startswith("usdz")),
-                    shutil.which("usdchecker"),
-                ),
-            ),
-            item(f"OpenUSD skinning{sfx}", partial(check_usd_skinning, variant), (usdz, meta_path, ref_json)),
-        ]
-        if full_v:
-            out.append(
-                item(
-                    "setup files",
-                    check_setup_files,
-                    lambda: (meta_path, *setup_file_paths("glb"), *setup_file_paths("usdz")),
-                )
-            )
-        else:
-            out.append(
-                item(
-                    "lite USDZ without the timeline",
-                    check_usd_without_timeline,
-                    (meta_path, usdz, DIST / FILES["lite"]["usdzNoClips"]),
-                )
-            )
-        out += [
-            item(f"Blender import skinning{sfx}", partial(blender_import, variant), (glb, ref_json, blender)),
-            f"deformation{sfx}",
-            *(["structures stay apart", "limbs out of the trunk"] if full_v else []),
-            item(
-                f"limits hold{sfx}",
-                (lambda: check_limits(source.rigged, source.motion, trunk=True, limbs=source.limbs()))
-                if full_v
-                else (lambda: check_limits(source.lite, source.motion, LITE_JOINT_LIMITS)),
-            ),
-            f"anchors and props{sfx}",
-            f"grip on a bar{sfx}",
-            *(["bands"] if full_v else []),
-            f"stance{sfx}",
-            *(["balance"] if full_v else []),
-            item(
-                f"left/right symmetry{sfx}",
-                lambda v=variant: check_symmetry(source.model(v), get_listed()),
-            ),
-        ]
-        if not full_v:
-            out.append(
-                item(
-                    "closed 2-manifold, lite",
-                    lambda: check_closed(source.lite),
-                )
-            )
-        out += [
-            f"see-through{sfx}",
-            item(f"cells and patches seen{sfx}", partial(seen, variant)),
-            item(f"colours read clean{sfx}", partial(clean, variant)),
-            item(
-                f"outlines smooth{sfx}",
-                lambda v=variant: check_outlines(source.model(v), v, lattice()),
-            ),
-        ]
-        return out
-
-    checks = [
-        *variant_checks("full"),
-        *variant_checks("lite"),
-        "lite follows the full",
-        "stretch",
-        item(
-            "highlights visible",
-            check_highlights,
-            runtime=True,
-        ),
-        item(
-            "roles visible",
-            lambda: check_roles(source.release(), source.motion, get_listed()),
-            runtime=True,
-        ),
-        *(
-            item(label, partial(web, filename), runtime=True)
-            for label, filename in (
-                ("three.js skinning", "web-skin-check.json"),
-                ("three.js skinning, meshopt", "web-skin-check-meshopt.json"),
-                ("three.js skinning, lite", "web-skin-check-lite.json"),
-                ("three.js skinning, lite meshopt", "web-skin-check-lite-meshopt.json"),
-            )
-        ),
-        *(
-            item(label, partial(realitykit, folder), runtime=True)
-            for label, folder in (("RealityKit", "realitykit"), ("RealityKit, lite", "realitykit-lite"))
-        ),
-    ]
-
-    checks = check_run.listed(source, checks)
+    source = Files(release, log, blender)
+    bound = (
+        c if isinstance(c, str) else (c.name, partial(c.check, source), partial(c.given, source), c.runtime)
+        for c in RUN
+    )
+    checks = check_run.listed(source, list(bound))
     active = checks if include_runtime else [c for c in checks if not c[3]]
     selected = _filter_checks(active, only)
     if list_checks:  # a listing reads what the build left and never builds: while the build is stale, all are stale
