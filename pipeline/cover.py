@@ -599,19 +599,25 @@ def _breasts(V, F, N, W, outer, inner, mirror, m, own, log):
     return raised, outer, W, (top, bottom, faces)
 
 
+def _depots(cover):
+    """The fat drawn in solid view. The gland stays inside the chest depot."""
+    fat = cover.layers["fat"]
+    ids = {sid for sid, _ in subcutis.depots()}
+    cells = [s.cell for s in cover.instances if s.id in ids]
+    return dataclasses.replace(fat, F=fat.F[np.isin(fat.cell[fat.F[:, 0]], cells)])
+
+
 def coverage(m, cover):
     """{structure of the full model: [the fat's structures over it]} for those the fat hides at rest: rays from every
-    direction (rays.DIRECTIONS) meet none of their faces before the fat, and over them lie the depots nearest to their
-    vertices. Shown, the fat leaves such a structure out while all the depots over it are shown, and the skin every
-    structure of the other layers, so that nothing comes through them as the figure moves (INTEGRATION "Skin and
-    fat")."""
+    direction (rays.DIRECTIONS) meet none of their faces before the fat, and every vertex has fat between it and
+    the nearest skin. In solid view omit a structure while all its depots are shown (INTEGRATION "Skin and fat")."""
     inner = list(m.layers.values())
-    fat = cover.layers["fat"]
+    fat = _depots(cover)
     seen = bare(fat, inner, m.skeleton)
     order = [sid for sid, _ in subcutis.depots()]
-    depot_of_cell = {s.cell: s.id for s in catalog.load() if s.id in order}
-    depots = np.flatnonzero(np.isin(fat.cell, list(depot_of_cell)))  # not the gland inside the breast
-    tree = cKDTree(fat.V[depots].astype(np.float64))
+    depot_of_cell = {s.cell: s.id for s in cover.instances if s.id in order}
+    skin = cover.layers["skin"]
+    surface, depots = meshops.triangle_tree(skin.V, skin.F), meshops.triangle_tree(fat.V, fat.F)
     instance_of_cell = {inst.cell: inst.id for inst in m.instances}
     out, start = {}, 0
     for layer in inner:
@@ -622,9 +628,17 @@ def coverage(m, cover):
             mine = cells == cell
             if int(cell) not in instance_of_cell or shown[mine].any():  # a patch's cell, or seen past the fat
                 continue
-            near = tree.query(layer.V[np.unique(F[mine])].astype(np.float64), workers=-1)[1]
-            over = {depot_of_cell[int(c)] for c in fat.cell[depots[near]]}
-            out[instance_of_cell[int(cell)]] = sorted(over, key=order.index)
+            # A different layer can hide a bare structure, e.g. the head hides the skull. Trace only the
+            # local path out to the skin so a depot across a gap cannot take credit for covering it.
+            over = set()
+            for v in layer.V[np.unique(F[mine])]:
+                point, _, _, distance = surface.find_nearest(v)
+                face = depots.ray_cast(v, np.asarray(point) - v, distance)[2]
+                if face is None:
+                    break
+                over.add(depot_of_cell[fat.cell[fat.F[face, 0]]])
+            else:
+                out[instance_of_cell[int(cell)]] = sorted(over, key=order.index)
     return out
 
 
@@ -708,13 +722,14 @@ def measure(m, cover, frames, patches=()):
     from . import parallel, pose
 
     inner = drawn_under_fat(m, cover, patches)
-    left = bare(cover.layers["fat"], inner, m.skeleton)
+    fat = _depots(cover)
+    left = bare(fat, inner, m.skeleton)
 
     def one(q):
         matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q))
         skin_ = through(cover.layers["skin"], [], matrices)
-        fat = through(cover.layers["fat"], inner, matrices, left)
-        return tuple(a / max(b, 1) for a, b in (skin_, fat))
+        fat_ = through(fat, inner, matrices, left)
+        return tuple(a / max(b, 1) for a, b in (skin_, fat_))
 
     return dict(zip(frames, parallel.tmap(one, list(frames.values()))))
 

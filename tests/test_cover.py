@@ -175,6 +175,14 @@ def test_the_skin_covers_the_model_and_the_fat_at_rest(built, beneath):
     assert shown / hit < 1e-4, f"{shown} of {hit} rays meet something else before the skin"
 
 
+def test_fat_leaves_the_head_bones_drawn_when_the_shell_is_off(built, beneath):
+    assert {"skull", "mandible"}.isdisjoint(built.covered)
+    assert {"humerus_r", "scapula_r", "clavicle_r"} <= built.covered.keys()
+    bones = next(layer for layer in cover.drawn_under_fat(beneath, built) if layer.name == "bones")
+    shown = set(bones.cell[bones.F[:, 0]])
+    assert {s.id for s in beneath.instances if s.cell in shown} >= {"skull", "mandible"}
+
+
 def test_raising_the_arms_does_not_pull_a_strip_of_skin_up_from_the_flank(built, beneath):
     sk = built.skeleton
     if not pose.examples(sk.body).exists():
