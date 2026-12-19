@@ -432,4 +432,4 @@ def reference(m, data):
 
 
 def write(path, m, motion):
-    path.write_text(examples.dumps(reference(m, cases(motion))), encoding="utf-8")
+    path.write_text(examples.dumps(reference(m, cases(motion))), encoding="utf-8", newline="\n")
