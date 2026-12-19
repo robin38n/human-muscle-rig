@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Origin } from "../state/files";
-import { listed, matches, stepTo } from "./lists";
+import { listed, matches, shelved, stepTo } from "./lists";
 
 const origin = (id: string, poses: string[]): Origin => ({ id, name: id, problem: "", poses, clips: [], hung: [] });
 const origins = [
@@ -25,6 +25,26 @@ describe("the lists of poses and moves", () => {
     expect(listed(origins, "poses", "standing", (key) => names[key] ?? key)).toEqual([
       { id: "examples", keys: ["stand"] },
     ]);
+  });
+
+  it("show the open file, the library's files and the examples apart, each with the keys the filter leaves", () => {
+    const all = [origin("file", ["mine"]), ...origins];
+    const whole = shelved(all, "poses", "", (key) => key);
+    expect([whole.file?.id, whole.shelves.map((o) => o.id), whole.examples?.id, whole.total]).toEqual([
+      "file",
+      ["library/one.json", "library/two.json"],
+      "examples",
+      7,
+    ]);
+    expect(whole.keysOf(origins[2])).toEqual(origins[2].poses);
+    const reach = shelved(all, "poses", "reach", (key) => key);
+    expect([reach.shown.map((o) => o.id), reach.file, reach.examples, reach.total]).toEqual([
+      ["library/one.json"],
+      undefined,
+      undefined,
+      7,
+    ]);
+    expect(reach.keysOf(origins[1])).toEqual([]);
   });
 
   it("step to the next and previous entry across origins, and stop at the ends", () => {

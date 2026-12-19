@@ -4,7 +4,7 @@
   import { poseName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import type { Origin } from "../state/files";
-  import { listed } from "./lists";
+  import { shelved } from "./lists";
   import OpenFile from "./OpenFile.svelte";
   import { filters, setFold } from "./shared.svelte";
   import Shelf from "./Shelf.svelte";
@@ -17,14 +17,15 @@
   // every pose under where it comes from: the open file, each file of the library, the examples; those the filter leaves
   const origins = $derived(viewer.figure.motion.origins.filter((o) => o.poses.length || o.problem));
   const filter = $derived(filters.poses.trim());
-  const kept = $derived(new Map(listed(origins, "poses", filter, name).map((g) => [g.id, g.keys])));
-  const shownOrigins = $derived(filter ? origins.filter((o) => kept.has(o.id)) : origins);
-  const file = $derived(shownOrigins.find((o) => o.id === "file"));
-  const shelves = $derived(shownOrigins.filter((o) => o.id !== "file" && o.id !== "examples"));
-  const examples = $derived(shownOrigins.find((o) => o.id === "examples"));
+  const {
+    shown: shownOrigins,
+    file,
+    shelves,
+    examples,
+    total,
+    keysOf,
+  } = $derived(shelved(origins, "poses", filter, name));
   const shown = $derived(viewer.figure.clip ? null : viewer.figure.pose);
-  const total = $derived(origins.reduce((n, o) => n + o.poses.length, 0));
-  const keysOf = (origin: Origin) => (filter ? (kept.get(origin.id) ?? []) : origin.poses);
   let list: HTMLElement | undefined = $state();
   let search: HTMLInputElement | undefined = $state();
   let problem = $state(""); // why the last file chosen could not be opened

@@ -24,6 +24,23 @@ export function listed(origins: Origin[], kind: Kind, filter: string, name: (key
   return origins.map((o) => ({ id: o.id, keys: o[kind].filter(kept) })).filter((g) => g.keys.length);
 }
 
+/**
+ * A list as its tab shows it: the origins the filter leaves (`shown`), among them the open file, the library's files
+ * (`shelves`) and the examples, the number of entries before the filter, and the keys of an origin the filter leaves.
+ */
+export function shelved(origins: Origin[], kind: Kind, filter: string, name: (key: string) => string) {
+  const kept = new Map(listed(origins, kind, filter, name).map((g) => [g.id, g.keys]));
+  const shown = filter ? origins.filter((o) => kept.has(o.id)) : origins;
+  return {
+    shown,
+    file: shown.find((o) => o.id === "file"),
+    shelves: shown.filter((o) => o.id !== "file" && o.id !== "examples"),
+    examples: shown.find((o) => o.id === "examples"),
+    total: origins.reduce((n, o) => n + o[kind].length, 0),
+    keysOf: (origin: Origin) => (filter ? (kept.get(origin.id) ?? []) : origin[kind]),
+  };
+}
+
 /** A step through a list: to the next or previous entry, to the first of the next or previous origin, to an end. */
 export type Step = { by: -1 | 1 } | { group: -1 | 1 } | { to: "first" | "last" };
 

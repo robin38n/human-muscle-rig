@@ -11,7 +11,7 @@
   import type { Origin } from "../state/files";
   import ClipMaker from "./ClipMaker.svelte";
   import { download } from "./download";
-  import { listed } from "./lists";
+  import { shelved } from "./lists";
   import OpenFile from "./OpenFile.svelte";
   import { filters, say, setFold } from "./shared.svelte";
   import Shelf from "./Shelf.svelte";
@@ -26,13 +26,14 @@
   const clips = $derived(viewer.figure.clips);
   const origins = $derived(viewer.figure.motion.origins.filter((o) => o.clips.length || o.problem));
   const filter = $derived(filters.clips.trim());
-  const kept = $derived(new Map(listed(origins, "clips", filter, name).map((g) => [g.id, g.keys])));
-  const shownOrigins = $derived(filter ? origins.filter((o) => kept.has(o.id)) : origins);
-  const file = $derived(shownOrigins.find((o) => o.id === "file"));
-  const shelves = $derived(shownOrigins.filter((o) => o.id !== "file" && o.id !== "examples"));
-  const examples = $derived(shownOrigins.find((o) => o.id === "examples"));
-  const total = $derived(origins.reduce((n, o) => n + o.clips.length, 0));
-  const keysOf = (origin: Origin) => (filter ? (kept.get(origin.id) ?? []) : origin.clips);
+  const {
+    shown: shownOrigins,
+    file,
+    shelves,
+    examples,
+    total,
+    keysOf,
+  } = $derived(shelved(origins, "clips", filter, name));
   let list: HTMLElement | undefined = $state();
   let search: HTMLInputElement | undefined = $state();
   let problem = $state(""); // why the last file chosen could not be opened
