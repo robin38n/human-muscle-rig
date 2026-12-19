@@ -56,7 +56,7 @@ def load(element, expect=None):
         raise KeyError(f"unknown BodyParts3D element {element}")
     if expect is not None and expect not in {name for _, name in known}:
         raise ValueError(f"{element} is {known[0][1]!r}, catalog expects {expect!r}")
-    cached = CACHE / "ingest" / f"{element}.npz"
+    cached = CACHE / "ingest" / sources.SOURCES["bp3d_meshes"]["sha256"] / f"{element}.npz"
     if cached.exists():
         data = np.load(cached)
         return data["V"], data["F"]
