@@ -3,13 +3,13 @@
 # numbers. Its twin held_wrong.yaml fails by the balance alone.
 
 poses:
-  level_hang_arms_open:             # the body level and face down under the bar, the arms 46 behind the trunk: the hands
+  level_hang_arms_open:             # the body level and face down under the bar, the arms 44.5 behind the trunk: the hands
                                     # over the centre of mass
     base: bar_grip
     setup: pullup_bar
     hold: {palm: bar}
     root: {flexion: 90}
-    upper_arm: {flexion: -46}
+    upper_arm: {flexion: -44.5}
     radius: {supination: -170}
     hand: {flexion: 0, deviation: -15}
     foot: {dorsiflexion: -40}

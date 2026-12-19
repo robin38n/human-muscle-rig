@@ -1729,10 +1729,10 @@ def test_bands_that_are_slack_overstretched_or_run_through_the_body_or_a_prop_fa
     detail = results["bands"]["detail"]
     assert not results["bands"]["ok"]
     for problem in (
-        "pose band_slack: band slack by 246.2 mm: a band is drawn taut only",
-        "pose band_too_short: band stretched 53.8 mm past its longest",
+        "pose band_slack: band slack by 256.1 mm: a band is drawn taut only",
+        "pose band_too_short: band stretched 43.9 mm past its longest",
         "pose band_through_body: band through the body by 96.",
-        "pose band_through_post: band through post_r by 31.",
+        "pose band_through_post: band through post_r by 32.",
     ):
         assert problem in detail, detail
     assert all(r["ok"] for name, r in results.items() if name != "bands"), [r for r in results.values() if not r["ok"]]

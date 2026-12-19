@@ -474,7 +474,7 @@ def test_figures_a_bar_holds_pass_where_it_carries_them_and_fail_by_name_where_t
     report = {r["name"]: r for r in json.loads((tmp_path / "wrong" / "report.json").read_text())}
     assert [n for n, r in report.items() if not r["ok"]] == ["balance"]
     detail = report["balance"]["detail"]
-    assert detail.startswith("pose tuck_beside_bar: centre of mass 701.")
+    assert detail.startswith("pose tuck_beside_bar: centre of mass 699.")
     assert "(at most 75 off), towards the feet" in detail
     m, light = models
     poses = ("level_hang_arms_square", "support_behind_bar")
@@ -535,7 +535,7 @@ def test_a_pull_above_a_push_below_holds_the_turn_where_the_face_pushes_and_not_
     right = held_of(m, light, DATA / "pull_and_push.yaml", ("body_out_to_the_side",))
     assert right["body_out_to_the_side"][0] > 0.03  # 39 mm inside the strip the face's push leaves open
     wrong = held_of(m, light, DATA / "pull_and_push_wrong.yaml", ("body_out_upside_down", "palm_on_nothing"))
-    assert all(d < -balance.HELD for d, _ in wrong.values()), wrong  # 92.5 and 247.1 mm off
+    assert all(d < -balance.HELD for d, _ in wrong.values()), wrong  # 93.4 and 247.4 mm off
 
 
 @pickled

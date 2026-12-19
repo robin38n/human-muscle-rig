@@ -63,11 +63,11 @@ poses:
     hand: {flexion: 17.7, deviation: -18.9}
     neck: {flexion: -12.4}              # the head further back than at the top: the face passes behind the bar
   # Hanging with the legs held out level in front, a band from the bar to the right instep (setup pullup_bar_band): the
-  # band runs in front of the face and chest, clear of them. The body is turned 8.3 degrees about the bar, the hips behind
-  # it, and the thighs bent 98.3, so that the legs are level and the centre of mass hangs under the bar (ADR 41).
+  # band runs in front of the face and chest, clear of them. The body is turned 9.1 degrees about the bar, the hips behind
+  # it, and the thighs bent 99.1, so that the legs are level and the centre of mass hangs under the bar (ADR 41).
   band_hang:
     public: true
     base: chin_up_hang
     setup: pullup_bar_band
-    root: {flexion: 8.3}
-    thigh: {flexion: 98.3}
+    root: {flexion: 9.1}
+    thigh: {flexion: 99.1}
