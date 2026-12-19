@@ -378,7 +378,7 @@ export class Figure {
     this.applyPose(this.clip, time);
   }
 
-  /** Off the stage, its models, equipment and palettes let go: the other body as the comparison ends. */
+  /** Off the stage, its models, equipment, palettes and pickers let go: the other body as the comparison ends. */
   dispose() {
     this.applyCentre(false, "light");
     const groups = [
@@ -396,6 +396,7 @@ export class Figure {
     }
     this.palette.dispose();
     this.veilPalette.dispose();
+    for (const picker of Object.values(this.pickers)) picker!.dispose();
   }
 
   duration() {

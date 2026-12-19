@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Body } from "../bodies";
+import type { Variant } from "../engine/meta";
+import type { Picker } from "../engine/pick";
 import type { FigureParts } from "./figure.svelte";
 import { cellOf, colour, examples, figureParts, meta, stubBrowser, surfaces, viewer } from "./harness";
 
@@ -31,8 +33,11 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
     return { his, hers, her: () => his.v.beside! };
   }
 
+  // how often each model's picker was let go
+  const disposed = (pickers: Record<Variant, Picker>) => [pickers.full, pickers.lite].map((p) => vi.mocked(p.dispose).mock.calls.length); // prettier-ignore
+
   it("draws the other body's figure in the second pane in this view, and lets it go when left", async () => {
-    const { his, her } = pair();
+    const { his, hers, her } = pair();
     await his.v.setCompareBodies(true);
     expect([
       his.v.compareBodies,
@@ -49,8 +54,13 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
     ]);
     const shown = (o: object) => (o as { visible: boolean }).visible;
     expect(Object.values(her().models).some((f) => shown(f!.scene))).toBe(false); // in its pane only
+    expect([disposed(hers.pickers), disposed(his.pickers)]).toEqual([[0, 0], [0, 0]]); // prettier-ignore
     await his.v.setCompareBodies(false);
     expect([his.v.compareBodies, his.v.beside]).toEqual([false, null]);
+    expect([disposed(hers.pickers), disposed(his.pickers)]).toEqual([
+      [1, 1],
+      [0, 0],
+    ]); // hers go with her figure // prettier-ignore
   });
 
   it("compares the two models or the two sexes, never both, and draws the model chosen in both panes", async () => {
