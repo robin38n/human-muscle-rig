@@ -39,18 +39,28 @@ function figure(meta: Meta, layers: string[]): Model {
     [0, 2],
     [0, 0, 0, 1, ...new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1).toArray()],
   );
-  // a mesh of one vertex 5 cm above the floor, for setting the figure down
-  const fake = () => ({
+  // The cover hangs below the one contact vertex, which is 5 cm above the floor.
+  const fake = (cover = false) => ({
     visible: true,
-    skeleton: { update() {} },
-    geometry: { attributes: { position: { count: 1 } } },
-    getVertexPosition: (_: number, v: THREE.Vector3) => v.set(0, 0.05, 0),
+    skeleton: { bones, update() {} },
+    geometry: {
+      attributes: {
+        position: { count: 1 },
+        skinIndex: new THREE.Uint16BufferAttribute([0, 0, 0, 0], 4),
+        skinWeight: new THREE.Float32BufferAttribute([1, 0, 0, 0], 4),
+      },
+    },
+    getVertexPosition: (_: number, v: THREE.Vector3) => v.set(0, cover ? -0.02 : 0.05, 0),
     localToWorld: (v: THREE.Vector3) => v,
   });
   return {
     scene,
     layers: Object.fromEntries(
-      layers.map((id) => [id, { id, visible: true, mesh: fake(), prepassMesh: fake(), veilMesh: fake(), veil: {} }]),
+      layers.map((id) => {
+        const cover = !!meta.layers.find((l) => l.id === id)?.cover;
+        const meshes = { mesh: fake(cover), prepassMesh: fake(), veilMesh: fake() };
+        return [id, { id, cover, visible: true, ...meshes, opaque: {}, cutout: {}, veil: {} }];
+      }),
     ),
     bones,
     rest: bones.map((b) => ({ p: b.position.clone(), q: b.quaternion.clone(), s: b.scale.clone() })),
@@ -71,7 +81,13 @@ export function figureParts(
   setups = new Map<string, THREE.Group>(),
   more: Partial<FigureParts> = {},
 ) {
-  const figures = { full: figure(meta, ["muscles", "bones"]), lite: figure(meta, ["body"]) };
+  const figures = {
+    full: figure(
+      meta,
+      meta.layers.map((l) => l.id),
+    ),
+    lite: figure(meta, ["body"]),
+  };
   const on = () => (["full", "lite"] as const).filter((v) => figures[v].scene.visible);
   const hits: Record<Variant, number | null> = { full: null, lite: null };
   const picks: Variant[][] = [];
