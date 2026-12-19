@@ -114,11 +114,6 @@ def _assemble(log):
     density_bone = shade.density(part > 0)
     border = shade.border_field(np.where(part > 0, 0, label))  # borders between soft-tissue structures only
 
-    def allowed(s):
-        """Joints a structure may follow: the bones it attaches to, with their in-between joints."""
-        joints = [skeleton.index(j) for name in s.joints for j in skeleton.joints(name)]
-        return joints + [helper for j in joints for helper in skeleton.eases.get(j, ())]
-
     def handed(s, V):
         """Weights of a structure handed over along its length (`along`), through the in-between joints."""
         parent, joint = (skeleton.index(skeleton.joints(name)[0]) for name in s.joints)  # the meshes are right sides
@@ -160,7 +155,7 @@ def _assemble(log):
             limb = field_.structure_limb[number[s.id]]
             W = field_.sample(V, skeleton.mirror, limb)
             if s.joints:
-                W = skin.restrict(W, allowed(s), V)
+                W = skin.restrict(W, skin.allowed(skeleton, s), V)
             if s.id in cuts:
                 W = skin.cut(W, V, skeleton, *cuts[s.id])
             if s.id in outward:
@@ -191,7 +186,7 @@ def _assemble(log):
                 else:
                     W = skin.ease(evened[(s.id, key)], skeleton, hinges)
                     if s.joints:  # the neighbours it was evened out with may follow other joints
-                        W = skin.restrict(W, allowed(s), V)
+                        W = skin.restrict(W, skin.allowed(skeleton, s), V)
                 joints, weights = skin.top_influences(W, skeleton.parents)
                 if side == "l":  # the exact mirror image of the right side, weights included
                     V, F = meshops.mirror_x(V, F)

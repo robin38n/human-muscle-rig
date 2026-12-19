@@ -804,10 +804,6 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
     others = [j for j in skeleton.eases if j not in hinges]
     limbs = list(skeleton.config["limbs"])
 
-    def allowed(s):
-        joints = [skeleton.index(j) for name in s.joints for j in skeleton.joints(name)]
-        return joints + [helper for j in joints for helper in skeleton.eases.get(j, ())]
-
     def structure(k):
         return kinds[-k - 1] if k < 0 else body.structures[body.ids[k]]
 
@@ -844,7 +840,7 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
             w[ahead] = [bone_weights[body.parts[i - 1]] for i in nearest[ahead]]
             fixed[sel[ahead]] = True
         if s.joints:
-            w = skin.restrict(w, allowed(s), V[sel])
+            w = skin.restrict(w, skin.allowed(skeleton, s), V[sel])
         for joint, spec in folds.items():  # the skin round a hinge, on the inner side of its bend
             if limb == limb_of[joint]:
                 w = skin.folded(w, V[sel], skeleton, joint, spec["near"], spec["far"])
@@ -870,7 +866,7 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
         s = structure(k)
         if s.joints:  # the neighbours it was evened out with may follow other joints
             sel = np.flatnonzero(number == k)
-            W[sel] = skin.restrict(W[sel], allowed(s), V[sel])
+            W[sel] = skin.restrict(W[sel], skin.allowed(skeleton, s), V[sel])
     W = mirrored(W)
     W[midline] = _drop_in_pairs(W[midline], skeleton)
     joints, w = skin.top_influences(W, skeleton.parents)

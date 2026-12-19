@@ -300,6 +300,12 @@ def solve_field(skeleton, bone_weights, log=print, lattice=None):
     return Field(full, origin, grid.h * f, limb, structure_limb, one_piece)
 
 
+def allowed(skeleton, structure):
+    """Joints a structure may follow: the bones it attaches to, with their in-between joints."""
+    joints = [skeleton.index(j) for name in structure.joints for j in skeleton.joints(name)]
+    return joints + [helper for j in joints for helper in skeleton.eases.get(j, ())]
+
+
 def restrict(W, allowed, V):
     """Keep only the weights of the allowed joints.
 
