@@ -63,7 +63,7 @@ def test_the_viewer_checks_kept_one_by_one_take_every_bodys_library_in(monkeypat
     library.mkdir()
     (library / "a.json").write_text("{}", encoding="utf-8")
     monkeypatch.setenv("VIEWER_LIBRARY", str(library))
-    monkeypatch.setattr(runtime, "_node_version", lambda: "v0")
+    monkeypatch.setattr(runtime.stages, "node_version", lambda: "v0")
     keys = []
     monkeypatch.setattr(runtime, "_run_subtasks", lambda tasks, *_, **__: keys.append([kept.key(*t[2]) for t in tasks]))
     runtime.web(log=lambda *_: None)

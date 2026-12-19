@@ -20,13 +20,6 @@ def _run(command, log, env=None):
     return result.returncode == 0, line
 
 
-def _node_version():
-    try:
-        return subprocess.run(["node", "--version"], capture_output=True, text=True).stdout.strip()
-    except OSError:
-        return None
-
-
 def _existing(*paths):
     return [p for p in paths if p.exists()]
 
@@ -100,7 +93,7 @@ def web(log=print):
     """Screenshots of every shot and the three.js skinning check of both models' GLBs, on one build of the viewer.
     Each subtask is kept individually by its exact inputs, and stale subtasks run concurrently."""
     viewer = _viewer_sources()
-    node = _node_version()
+    node = stages.node_version()
     meta_path = DIST / f"{NAME}.json"
     lighter = metadata.lite_files(NAME)
     session_tools = _existing(
@@ -183,7 +176,7 @@ def realitykit(log=print):
     macos = platform.mac_ver()[0]
     rk_files = [
         *sources,
-        *_existing(ROOT / "tools" / "rkcheck" / "build.sh", meta, fixtures / "shots.json", fixtures / "baked.json"),
+        *_existing(script, meta, fixtures / "shots.json", fixtures / "baked.json"),
         *_rk_release_files(),
     ]
     full_out, lite_out = fixtures / "realitykit", fixtures / "realitykit-lite"

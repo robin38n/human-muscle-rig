@@ -84,13 +84,17 @@ def checked():
     return [BUILD / "verify" / "report.json", BUILD / "verify" / "values.json", *files(BUILD / "renders" / "contact")]
 
 
+def node_version():
+    """The Node the checks outside Python run on, or None where there is none."""
+    try:
+        return subprocess.run(["node", "--version"], capture_output=True, text=True).stdout.strip()
+    except OSError:
+        return None
+
+
 def _tool_versions():
     """The runtimes the checks outside Python run on: Node and the operating system (RealityKit comes with it)."""
-    try:
-        node = subprocess.run(["node", "--version"], capture_output=True, text=True).stdout.strip()
-    except OSError:
-        node = None
-    return [node, platform.platform(), platform.mac_ver()[0]]
+    return [node_version(), platform.platform(), platform.mac_ver()[0]]
 
 
 class Stage:
