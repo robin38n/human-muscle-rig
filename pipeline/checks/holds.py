@@ -70,6 +70,12 @@ class Surface:
         return self.blend @ matrices[:, :3, :].transpose(0, 2, 1).reshape(-1, 3)
 
 
+def _note(worst, measure, value, where):
+    """Keep `value`, at `where`, as the worst of `measure` where it is worse than what `worst` holds of it."""
+    if value > worst.get(measure, (-1.0,))[0]:
+        worst[measure] = (float(value), where)
+
+
 def against_props(m, body, q, root, setup, held, closed=None):
     """One placed frame against its equipment and the floor.
 
@@ -88,22 +94,19 @@ def against_props(m, body, q, root, setup, held, closed=None):
     beyond, soft, soft_closed = [], {}, {}  # per prop, the surface points of what is held on it (of `closed` too)
     shapes = {**setup, **anchors.rings(setup, held, world)}
 
-    def note(measure, metres, what):
-        if metres > worst.get(measure, (-1.0,))[0]:
-            worst[measure] = (float(metres), what)
-
     def depth(on):
         return -P[:, 1] if on == props.FLOOR else -shapes[on].distance(P)
 
     for anchor, target, on in held:
         at = anchor.at(sk, m.layers, world, target)
-        note("miss", target.miss(at), f"{anchor.name} off {on or 'its pin'}")
+        _note(worst, "miss", target.miss(at), f"{anchor.name} off {on or 'its pin'}")
         if on is None:
             continue
         if target.tilt is not None:
             off = shapes[on].length - setup[on].strap
             would = "stretch" if off > 0 else "push (a strap sags)"
-            note("strap", abs(off), f"{on}'s strap {'longer' if off > 0 else 'shorter'} than it is: it would {would}")
+            said = f"{on}'s strap {'longer' if off > 0 else 'shorter'} than it is: it would {would}"
+            _note(worst, "strap", abs(off), said)
         region = body.bound(anchor.region)
         soft[on] = soft.get(on, False) | region
         if closed is not None:
@@ -111,13 +114,13 @@ def against_props(m, body, q, root, setup, held, closed=None):
         if on != props.FLOOR and not setup[on].carries(target, at):
             beyond.append(f"{anchor.name} beyond the end of {on}")
         if anchor.joint is not None and region.any():  # a region by itself rests on its plane: that is its miss
-            note("gap", -depth(on)[region].max(), f"{anchor.name} from {on}")
+            _note(worst, "gap", -depth(on)[region].max(), f"{anchor.name} from {on}")
     for on in (props.FLOOR, *setup):
         held_here = soft.get(on, np.zeros(len(P), bool))
         if not held_here.all():
-            note("sunk", depth(on)[~held_here].max(), f"into {on}")
+            _note(worst, "sunk", depth(on)[~held_here].max(), f"into {on}")
         if held_here.any():
-            note("pressed", depth(on)[held_here].max(), f"into {on} where it holds")
+            _note(worst, "pressed", depth(on)[held_here].max(), f"into {on} where it holds")
     if closed is not None:  # the prop's solid inside the body, which a prop thinner than the gaps hides
         box = P.min(axis=0), P.max(axis=0)
         near = {on: shape.cores() for on, shape in shapes.items()}  # props within 5 cm of the shown surface
@@ -128,9 +131,9 @@ def against_props(m, body, q, root, setup, held, closed=None):
             for metres, v in through(solid, cores):
                 part = sk.names[closed.joints[v, np.argmax(closed.weights[v])]]
                 if held_here[v]:
-                    note("pressed", metres, f"{on} into {part} where it holds")
+                    _note(worst, "pressed", metres, f"{on} into {part} where it holds")
                 else:
-                    note("sunk", metres, f"{on} into {part}")
+                    _note(worst, "sunk", metres, f"{on} into {part}")
     return worst, beyond
 
 
@@ -374,10 +377,6 @@ def stance(m, named, setups, poses, clips, shown=None, not_bearing=None, feet=No
     worst = dict.fromkeys(STANCE_LIMITS, (0.0, ""))
     judged = 0
 
-    def note(target, measure, value, where):
-        if value > target[measure][0]:
-            target[measure] = (float(value), where)
-
     def slide(got, start):
         return max(np.linalg.norm((got[p] - start[p]) * [1.0, 0.0, 1.0]) for p in ("heel", "ball"))
 
@@ -385,13 +384,13 @@ def stance(m, named, setups, poses, clips, shown=None, not_bearing=None, feet=No
         nonlocal judged
         judged += 1
         for bucket in (worst, ex_worst):
-            note(bucket, "off", max(abs(v) for v in got["low"]), where)
-            note(bucket, "roll", got["roll"], where)
+            _note(bucket, "off", max(abs(v) for v in got["low"]), where)
+            _note(bucket, "roll", got["roll"], where)
             if bears:
-                note(bucket, "inside", got["knee"], where)
-                note(bucket, "outside", -got["knee"], where)
+                _note(bucket, "inside", got["knee"], where)
+                _note(bucket, "outside", -got["knee"], where)
             if start is not None:
-                note(bucket, "slide", slide(got, start), where)
+                _note(bucket, "slide", slide(got, start), where)
         if not bears and not_bearing is not None:
             not_bearing.append(where)
 
@@ -431,8 +430,8 @@ def stance(m, named, setups, poses, clips, shown=None, not_bearing=None, feet=No
                     continue
                 free = free or got
                 s_val = slide(got, free)
-                note(worst, "slide", s_val, where)
-                note(ex_worst, "slide", s_val, where)
+                _note(worst, "slide", s_val, where)
+                _note(ex_worst, "slide", s_val, where)
         if per_example is not None:
             per_example[f"clip {name}"] = (ex_worst, judged - ex_before)
     return worst, judged
@@ -530,17 +529,13 @@ def grip(m, named, setups, poses, clips, per_example=None):
     worst = dict.fromkeys(GRIP_LIMITS, (0.0, ""))
     judged = 0
 
-    def note(target, measure, value, where):
-        if value > target[measure][0]:
-            target[measure] = (float(value), where)
-
     for where, q, root, setup, hold in poses:
         ex_worst, ex_before = dict.fromkeys(GRIP_LIMITS, (0.0, "")), judged
         held = anchors.pose_frame(hold, named).targets
         for name, (turn, _, _) in on_bars(sk, pose.world_matrices(sk, q, root), held, setups.get(setup, {})).items():
             judged += 1
-            note(worst, grip_name(named[name]), turn, f"{where}: {name}")
-            note(ex_worst, grip_name(named[name]), turn, f"{where}: {name}")
+            _note(worst, grip_name(named[name]), turn, f"{where}: {name}")
+            _note(ex_worst, grip_name(named[name]), turn, f"{where}: {name}")
         if per_example is not None:
             per_example[where] = (ex_worst, judged - ex_before)
     for name, rotations, root, holds, setup, _ in clips:
@@ -551,14 +546,14 @@ def grip(m, named, setups, poses, clips, per_example=None):
             seen = on_bars(sk, pose.world_matrices(sk, rotations[f], root[f]), frames[f].targets, setups.get(setup, {}))
             for hand, (turn, along, on_line) in seen.items():
                 judged += 1
-                note(worst, grip_name(named[hand]), turn, f"{name} frame {f}: {hand}")
-                note(ex_worst, grip_name(named[hand]), turn, f"{name} frame {f}: {hand}")
+                _note(worst, grip_name(named[hand]), turn, f"{name} frame {f}: {hand}")
+                _note(ex_worst, grip_name(named[hand]), turn, f"{name} frame {f}: {hand}")
                 if on_line:
                     low, high = running.get(hand, (along, along))
                     running[hand] = (min(low, along), max(high, along))
                     s_val = running[hand][1] - running[hand][0]
-                    note(worst, "slide", s_val, f"{name} frame {f}: {hand}")
-                    note(ex_worst, "slide", s_val, f"{name} frame {f}: {hand}")
+                    _note(worst, "slide", s_val, f"{name} frame {f}: {hand}")
+                    _note(ex_worst, "slide", s_val, f"{name} frame {f}: {hand}")
             running = {hand: r for hand, r in running.items() if hand in seen and seen[hand][2]}
         if per_example is not None:
             per_example[f"clip {name}"] = (ex_worst, judged - ex_before)
