@@ -59,6 +59,7 @@ class Model:
     # {layer: which of its faces lie on the body's outside}, of a full model whose patches were cut as another body's
     # (patches.apply); without, its own lattice says so
     outside: dict = field(default_factory=dict)
+    structure_limb: np.ndarray | None = None  # lattice label to limb, retained for fitting the cover
 
     @property
     def triangles(self):
@@ -178,7 +179,7 @@ def _assemble(log):
     evened = dict(zip(keys, skin.smooth_together(soft, bones, skeleton.mirror, WEIGHT_SMOOTHING, unheld=unheld)))
     evened |= apart
 
-    model = Model(skeleton)
+    model = Model(skeleton, structure_limb=field_.structure_limb)
     buckets = {name: [] for name in LAYER_ORDER}
     for s in structures:
         if s.id not in meshes:

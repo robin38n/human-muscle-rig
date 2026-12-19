@@ -30,13 +30,11 @@ from . import (
     breast,
     catalog,
     generate,
-    geometry,
     kept,
     lattice,
     lite,
     meshops,
     model,
-    rig,
     shade,
     skin,
     subcutis,
@@ -478,15 +476,13 @@ def _shell(outer, inner, F, outside, inside):
 def _assemble(log):
     body = lite.Body()
     g = body.grid
-    skeleton = rig.build()
-    meshes = geometry.load_meshes()
-    limb = skin.solve_field(skeleton, rig.bone_weights(skeleton, meshes), log).structure_limb
+    m = model.build(log)
+    skeleton, limb = m.skeleton, m.structure_limb
     regions = lite.extremity_regions(body, skeleton, limb)
 
     def extremity(points):
         return lite.extremity_distance(body, regions, points)[0]
 
-    m = model.build(log)
     occ = skin_solid(body, m, skeleton, limb, regions, log)
     V, F = lite.decimate(*lite.surface(body, occ, [], log), SKIN_TRIANGLES, extremity, log, own=SKIN_EXTREMITY)
     V, F = V.astype(np.float64), F.astype(np.int64)
