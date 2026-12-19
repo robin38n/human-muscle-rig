@@ -10,6 +10,7 @@ What comes out is a motion file like any other, marked with its body; nothing re
 
 import json
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -719,6 +720,74 @@ def _group(names, played, data, flat):
     )
 
 
+def _judged(pool, flat, units, poses, clips):
+    """{unit: what fails} of the units (("pose", name) or ("clip", name)) of `flat` with these poses and clips, checked
+    in the workers of `pool`: a clip with the poses its keys name, a pose with itself."""
+    if not units:
+        return {}
+    keys = {("clip", c): [key[1] for key in spec["keys"]] for c, spec in flat["clips"].items()}
+    mine = [{n: poses[n] for n in keys.get(unit, [unit[1]]) if n in poses} for unit in units]
+    return dict(zip(units, pool.imap(_checked, [(unit, own, clips) for unit, own in zip(units, mine)])))
+
+
+def _work(data, flat, before, skeleton, todo):
+    """The groups `todo` (`_group`) of the motion file `data` as `carried` takes it on the body at work (`flat`),
+    worked out together: each one's poses, clips, changes, what fails and its note."""
+    poses, changes, clips, fails, notes = {}, {}, {}, {}, {}
+    todo_poses = [n for names, _, _ in todo for n in names]
+    todo_clips = [c for _, played, _ in todo for c in played]
+    units = [("clip", c) for c in todo_clips] + [("pose", n) for n in todo_poses]
+    alike = _alike({n: flat["poses"][n] for n in todo_poses})
+    with parallel.Pool(_share, (data, flat, before)) as pool:  # one pool of workers for every phase
+        seen = [touch for found in pool.imap(_touched, units) for touch in found]
+        for names, (angles, change) in zip(
+            alike, pool.imap(_fitted, [(n, [t for t in seen if t.pose in n]) for n in alike])
+        ):
+            for name in names:
+                spec, changes[name] = flat["poses"][name], change
+                poses[name] = {k: spec[k] for k in pose.NOT_ANGLES if k in spec and k != "hang"} | angles
+
+        fails |= _judged(pool, flat, units, poses, {})
+        # a clip that still slips between its keys: its limbs reach what they hold
+        written = pose.Motion(skeleton, [*([pose.examples()] if before else []), flat], anchors=anchors.load(skeleton))
+        reaching = {name: _reaching(written, name) for kind, name in units if kind == "clip" and fails[kind, name]}
+        reaching = {name: spec for name, spec in reaching.items() if spec}
+        for unit, found in _judged(pool, flat, [("clip", name) for name in reaching], poses, reaching).items():
+            if len(found) < len(fails[unit]):
+                fails[unit], clips[unit[1]] = found, reaching[unit[1]]
+        # poses that fail more than as they were written, with the clips they are the keys of: as written
+        failing_groups = []
+        fallback_units = []
+        for names, played, _ in todo:
+            mine = [("pose", name) for name in names] + [("clip", name) for name in played]
+            found = [f"{kind} {name}: {p}" for kind, name in mine for p in fails[kind, name]]
+            if found:
+                failing_groups.append((names, played, mine, found))
+                fallback_units.extend(mine)
+        fallback_results = _judged(pool, flat, fallback_units, {}, {})
+        for names, played, mine, found in failing_groups:
+            as_written = {u: fallback_results[u] for u in mine}
+            if sum(map(len, as_written.values())) < len(found):
+                notes[tuple(names), tuple(played)] = f"as written: {', '.join(names)} (fitted, {'; '.join(found)})"
+                fails |= as_written
+                for name in names:
+                    poses[name] = flat["poses"][name]
+                    changes.pop(name, None)
+                for name in played:
+                    clips.pop(name, None)
+    return [
+        {
+            "poses": {n: poses[n] for n in names},
+            "clips": {c: clips[c] for c in played if c in clips},
+            "changes": {n: changes[n] for n in names if n in changes},
+            "fails": [[kind, name, fails[kind, name]] for kind, name in [*(("pose", n) for n in names),
+                                                                            *(("clip", c) for c in played)]],
+            "as_written": notes.get((tuple(names), tuple(played))),
+        }
+        for names, played, _ in todo
+    ]  # fmt: skip
+
+
 def carried(data, before=True, log=print):
     """The motion file `data` (short form) of the male body on the body at work, in the short form. `before`: it may
     use the examples' poses and setups, which each body has its own of (`pose.examples`)."""
@@ -732,84 +801,9 @@ def carried(data, before=True, log=print):
     groups = _groups(flat)
     grouped_clips = {c for _, played in groups for c in played}
     all_groups = [*groups, *[([], [c]) for c in flat["clips"] if c not in grouped_clips]]
-    worked = []
-
-    def work(todo):
-        """The groups `todo` worked out together: each one's poses, clips, changes, what fails and its note."""
-        poses, changes, clips, fails, notes = {}, {}, {}, {}, {}
-        todo_poses = [n for names, _, _ in todo for n in names]
-        todo_clips = [c for _, played, _ in todo for c in played]
-        worked.append(len(todo))
-        units = [("clip", c) for c in todo_clips] + [("pose", n) for n in todo_poses]
-        alike = _alike({n: flat["poses"][n] for n in todo_poses})
-        with parallel.Pool(_share, (data, flat, before)) as pool:  # one pool of workers for every phase
-            seen = [touch for found in pool.imap(_touched, units) for touch in found]
-            for names, (angles, change) in zip(
-                alike, pool.imap(_fitted, [(n, [t for t in seen if t.pose in n]) for n in alike])
-            ):
-                for name in names:
-                    spec, changes[name] = flat["poses"][name], change
-                    poses[name] = {k: spec[k] for k in pose.NOT_ANGLES if k in spec and k != "hang"} | angles
-
-            def checked(batch_units, batch_poses, batch_clips):
-                if not batch_units:
-                    return {}
-                keys = {("clip", c): [key[1] for key in spec["keys"]] for c, spec in flat["clips"].items()}
-                mine = [
-                    {n: batch_poses[n] for n in keys.get(unit, [unit[1]]) if n in batch_poses} for unit in batch_units
-                ]
-                return dict(
-                    zip(
-                        batch_units,
-                        pool.imap(_checked, [(unit, own, batch_clips) for unit, own in zip(batch_units, mine)]),
-                    )
-                )
-
-            fails |= checked(units, poses, {})
-            # a clip that still slips between its keys: its limbs reach what they hold
-            written = pose.Motion(
-                skeleton, [*([pose.examples()] if before else []), flat], anchors=anchors.load(skeleton)
-            )
-            reaching = {name: _reaching(written, name) for kind, name in units if kind == "clip" and fails[kind, name]}
-            reaching = {name: spec for name, spec in reaching.items() if spec}
-            for unit, found in checked([("clip", name) for name in reaching], poses, reaching).items():
-                if len(found) < len(fails[unit]):
-                    fails[unit], clips[unit[1]] = found, reaching[unit[1]]
-            # poses that fail more than as they were written, with the clips they are the keys of: as written
-            failing_groups = []
-            fallback_units = []
-            for names, played, _ in todo:
-                mine = [("pose", name) for name in names] + [("clip", name) for name in played]
-                found = [f"{kind} {name}: {p}" for kind, name in mine for p in fails[kind, name]]
-                if found:
-                    failing_groups.append((names, played, mine, found))
-                    fallback_units.extend(mine)
-            fallback_results = checked(fallback_units, {}, {})
-            for names, played, mine, found in failing_groups:
-                as_written = {u: fallback_results[u] for u in mine}
-                if sum(map(len, as_written.values())) < len(found):
-                    notes[tuple(names), tuple(played)] = f"as written: {', '.join(names)} (fitted, {'; '.join(found)})"
-                    fails |= as_written
-                    for name in names:
-                        poses[name] = flat["poses"][name]
-                        changes.pop(name, None)
-                    for name in played:
-                        clips.pop(name, None)
-        return [
-            {
-                "poses": {n: poses[n] for n in names},
-                "clips": {c: clips[c] for c in played if c in clips},
-                "changes": {n: changes[n] for n in names if n in changes},
-                "fails": [[kind, name, fails[kind, name]] for kind, name in [*(("pose", n) for n in names),
-                                                                                *(("clip", c) for c in played)]],
-                "as_written": notes.get((tuple(names), tuple(played))),
-            }
-            for names, played, _ in todo
-        ]  # fmt: skip
-
     items = [_group(names, played, data, flat) for names, played in all_groups]
     poses, changes, clips, fails = {}, {}, {}, {}
-    for found in kept.each("carry-groups", work, items, size, before):
+    for found in kept.each("carry-groups", partial(_work, data, flat, before, skeleton), items, size, before):
         poses.update(found["poses"])
         clips.update(found["clips"])
         changes.update(found["changes"])
@@ -822,7 +816,7 @@ def carried(data, before=True, log=print):
     if changes:
         most = max(changes, key=lambda name: abs(changes[name][0]))
         middle, (degrees, joint, rotation) = np.median([abs(v) for v, *_ in changes.values()]), changes[most]
-        reused = len(all_groups) - sum(worked)
+        reused = len(all_groups) - kept.ran("carry-groups")
         log(
             f"{len(poses)} poses and {len(data['clips'])} clips on the {skeleton.body} body; the most an angle changes "
             f"is {middle:.1f} degrees in the middle pose, {abs(degrees):.1f} in {most} ({joint}.{rotation})"
