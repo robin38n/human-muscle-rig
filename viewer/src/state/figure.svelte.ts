@@ -117,7 +117,7 @@ export class Figure {
   pickers: Partial<Record<Variant, Picker>>;
   structureOf: Map<number, string>;
   patchOf: Map<number, Patch>;
-  #cells: Map<string, number> | undefined; // the last `screen` held handles or marks
+  #cells: Map<string, number> | undefined;
   #skins = new Map<string, Skin>();
   #exampleReach: { poses: Record<string, string[]>; clips: Record<string, { time: number; reach: string[] }[]> };
   #shipped: Partial<Record<Variant, Map<string, THREE.AnimationClip>>>; // each figure's clips from its GLB
@@ -125,13 +125,10 @@ export class Figure {
   #loader: AbortController | null = null; // the placing of a clip's frames under way
   #pending: { clip: string; then: () => void; done: Promise<void> } | null = null; // what follows it
   #shelvedClips: Partial<Record<Variant, Map<string, THREE.AnimationClip>>> = {}; // the library's clips on each figure
-  #madeClips: Partial<Record<Variant, THREE.AnimationClip>> = {}; // a pose stepped to that waits for the stepping to pause
+  #madeClips: Partial<Record<Variant, THREE.AnimationClip>> = {}; // the clip being made on each figure
   seen = new Set<string>(); // poses of the library or the open file placed once, which show at once from then on
-  loadedSetups: Map<string, THREE.Group>; // undo (state/undo.ts)
+  loadedSetups: Map<string, THREE.Group>; // the examples' and the library's, which a file's of their name hides
   motion: MotionFiles;
-
-  // ---- interface
-
   readonly examples: MotionFile;
   #hooks: FigureHooks;
   #choices: Choices;
@@ -264,8 +261,7 @@ export class Figure {
     }
   }
 
-  // ---- checks
-
+  /** The positions of a layer of the model drawn as it is posed, for the checks in tools/ (api.ts). */
   skinnedPositions(layer: string, indices?: number[] | null) {
     return model.skinnedPositions(this.model, layer, indices);
   }

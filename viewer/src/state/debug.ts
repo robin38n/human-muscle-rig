@@ -133,7 +133,7 @@ export class DebugStates {
     if (s.layers) this.#viewer.setLayers(s.layers);
     if (s.mode && this.#viewer.modes.includes(s.mode)) this.#viewer.setMode(s.mode, s.opacity ?? this.#viewer.opacity);
     if (s.highlight) {
-      const cellOf = new Map(this.#figure.meta.structures.map((x) => [x.id, x.cell]));
+      const { cellOf } = this.#figure;
       this.#viewer.setHighlight(s.highlight.map((id) => cellOf.get(id)).filter((c) => c !== undefined));
     }
     if (s.roles) this.#viewer.setRoles(s.roles);
