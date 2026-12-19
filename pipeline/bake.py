@@ -221,6 +221,6 @@ def check(solved, rigged, light, out, blender=False, log=print):
         timing.timed("renders", renders, release, solved.motion, solved.placed, out, log)
     else:
         log("renders skipped: --blender draws them")
-    if failed := sum(not r["ok"] for r in results):
+    if failed := sum(r["ok"] is False for r in results):
         raise SystemExit(f"{failed} check(s) failed")
     return results

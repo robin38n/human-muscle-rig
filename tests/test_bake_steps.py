@@ -14,6 +14,14 @@ def quiet(*_):
     pass
 
 
+def test_a_check_skipped_fails_no_motion_file(monkeypatch, tmp_path):
+    skipped = [{"name": "a check", "ok": None, "detail": "nothing to judge"}]
+    monkeypatch.setattr(bake.check_run, "Placed", lambda *_: None)
+    monkeypatch.setattr(bake.check_run, "run", lambda *_: (skipped, []))
+    solved = bake.Solved(None, [], {})
+    assert bake.check(solved, None, None, tmp_path, log=quiet) == skipped
+
+
 @pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
 def test_the_two_halves_run_apart_give_what_the_whole_gives(tmp_path):
     path = ROOT / "rig" / "motion" / "pike.yaml"  # an example with a clip, read as a file from outside
