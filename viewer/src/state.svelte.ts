@@ -522,9 +522,10 @@ export class Viewer {
     }
     this.mode = mode;
     this.opacity = opacity;
-    for (const figure of this.#figures())
-      for (const m of Object.values(figure.models)) model.setMode(m!, mode, opacity);
-    for (const figure of this.#figures()) figure.applyLayers(); // what a shown cover hides: in the normal view alone
+    for (const figure of this.#figures()) {
+      if (figure.models.lite) model.setMode(figure.models.lite, mode, opacity);
+      figure.applyLayers(); // the full model's: what a shown cover hides is left out in the normal view alone
+    }
     this.#repaint();
   }
 
@@ -574,9 +575,8 @@ export class Viewer {
     for (const group of [...Object.values(beside.models).map((m) => m!.scene), ...beside.setups.values()]) {
       stage?.add(group);
     }
-    beside.show(this.variant, false);
-    for (const m of Object.values(beside.models)) model.setMode(m!, this.mode, this.opacity);
-    beside.applyLayers(); // what a shown cover hides, as on this body
+    beside.show(this.variant, false); // its full model's layers and mode (`applyLayers`)
+    if (beside.models.lite) model.setMode(beside.models.lite, this.mode, this.opacity);
     beside.applyCentre(this.scene.centre === "on", look.resolveTheme(this.theme));
     beside.only("none"); // drawn in its pane only
     this.#beside = beside;

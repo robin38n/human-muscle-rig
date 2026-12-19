@@ -216,8 +216,8 @@ function applyVisibility(model: Model) {
   }
 }
 
-// normal: everything opaque, or with `cut` the soft layers draw only the cells the palette leaves opaque (what a
-// shown cover hides is cut out). isolate: soft layers draw only those cells.
+// normal: everything opaque, or with `cut` every layer omits the cells hidden by fat, including bones.
+// isolate: only soft layers use the cutout.
 // xray: the same, plus every soft layer once more as a translucent veil (depth pre-pass, then blended);
 // at opacity 0 there is no veil, so it is drawn exactly like isolate.
 export function setMode(model: Model, mode: Mode, opacity: number, cut = false) {
@@ -225,7 +225,8 @@ export function setMode(model: Model, mode: Mode, opacity: number, cut = false) 
   for (const l of Object.values(model.layers)) {
     const soft = SOFT_LAYERS.has(l.id);
     l.veil.opacity = opacity;
-    l.mesh.material = !soft || (mode === "normal" && !cut) ? l.opaque : l.cutout;
+    const cutout = mode === "normal" ? cut : soft;
+    l.mesh.material = cutout ? l.cutout : l.opaque;
     l.veiled = soft && mode === "xray" && opacity > 0;
     if (l.veiled) {
       l.prepassMesh.renderOrder = slot++;

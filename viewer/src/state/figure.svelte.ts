@@ -275,7 +275,7 @@ export class Figure {
   // structures whose fat (`coveredBy`) is all shown, and the patch cells on them.
   #covered(): { layers: Set<string>; cells: Set<number> } {
     const none = { layers: new Set<string>(), cells: new Set<number>() };
-    if (this.#choices.mode !== "normal" || this.compare) return none;
+    if (this.#choices.mode !== "normal" || this.variant === "lite" || this.compare) return none;
     const cover = this.meta.layers.filter((l) => l.cover && this.#choices.layers[l.id]).map((l) => l.id);
     if (cover.includes("skin")) {
       return { layers: new Set(this.meta.layers.filter((l) => l.id !== "skin").map((l) => l.id)), cells: none.cells };
@@ -611,7 +611,8 @@ export class Figure {
     const skin = { positions: [] as number[], joints: [] as number[], weights: [] as number[] };
     const shown = model.currentPose(this.model);
     model.setPose(this.model, null, 0, null);
-    for (const [id, { mesh }] of Object.entries(this.model.layers)) {
+    for (const [id, { mesh, cover }] of Object.entries(this.model.layers)) {
+      if (cover) continue; // the same contact surfaces as the pipeline, even when the cover is visible
       const bones = mesh.skeleton.bones.map((b) => this.rig.index.get(b.name)!);
       const { skinIndex, skinWeight } = mesh.geometry.attributes;
       model.skinnedPositions(this.model, id).forEach((p, i) => {

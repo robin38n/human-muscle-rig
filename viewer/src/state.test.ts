@@ -81,6 +81,40 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
     expect(v.state().layers.bones).toBe(false);
   });
 
+  describe.skipIf(!m.layers.some((l) => l.cover))("skin and fat", () => {
+    it.each([true, false])("places the body on the underlying layers with skin shown = %s", (skin) => {
+      const { v } = viewer(m);
+      v.setLayers({ skin, fat: skin });
+      expect(v.placer.pose(v.rig.solve({}), {}).root[1]).toBeCloseTo(-0.05);
+    });
+
+    it("cuts out covered bones in solid mode alone and restores them in x-ray", () => {
+      const { v, figures, palette } = viewer(m);
+      const { bones, fat, skin } = figures.full.layers;
+      expect([fat.mesh.visible, skin.mesh.visible]).toEqual([false, false]);
+      v.setLayers({ fat: true });
+      expect(bones.mesh.material).toBe(bones.cutout);
+      expect(palette.image.data![cellOf(m, "humerus_r") * m.palette.cellPixels * 4 + 3]).toBe(0);
+      v.setMode("xray");
+      expect(bones.mesh.material).toBe(bones.opaque);
+      v.setMode("normal");
+      v.setLayers({ skin: true });
+      expect([bones.mesh.visible, fat.mesh.visible, skin.mesh.visible]).toEqual([false, false, true]);
+    });
+
+    it("makes the whole lighter model pickable after viewing fat and restores the full model's mask", () => {
+      const { v, palette, pickers } = viewer(m);
+      const alpha = () => palette.image.data![cellOf(m, "latissimus_dorsi_r") * m.palette.cellPixels * 4 + 3];
+      v.setLayers({ fat: true });
+      expect(alpha()).toBe(0);
+      v.setVariant("lite");
+      expect(pickers.lite.sync).toHaveBeenCalledWith(palette);
+      expect(alpha()).toBe(255);
+      v.setVariant("full");
+      expect(alpha()).toBe(0);
+    });
+  });
+
   describe("patches", () => {
     if (!meta) return;
     const patch = m.patches!.find((p) => p.deep.length > 0)!;
@@ -243,7 +277,7 @@ describe.skipIf(!meta)("the comparison of both models", () => {
 
   it("draws the full model whole, and gives the layers chosen back", () => {
     const { v, figures } = viewer(m);
-    const shown = () => Object.values(figures.full.layers).map((l) => l.mesh.visible);
+    const shown = () => [figures.full.layers.muscles.mesh.visible, figures.full.layers.bones.mesh.visible];
     v.setLayers({ bones: false });
     expect(shown()).toEqual([true, false]);
     v.setCompare(true);
