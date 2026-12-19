@@ -40,12 +40,9 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
   it("draws the other body's figure in the second pane in this view, and lets it go when left", async () => {
     const { his, hers, her } = pair();
     await his.v.setCompareBodies(true);
-    expect([
-      his.v.compareBodies,
-      his.v.partnerLoading,
-      his.v.partnerLacks,
-      his.v.paneUses.findIndex((u) => u.own),
-    ]).toEqual([true, false, false, 0]);
+    expect([his.v.compareBodies, his.v.otherLoading, his.v.otherLacks, his.v.paneUses.findIndex((u) => u.own)]).toEqual(
+      [true, false, false, 0],
+    );
     expect(his.touched.fits).toHaveLength(1); // backed off for the narrower pane, as the comparison of the models does
     expect(her().pose).toBe(his.v.figure.pose);
     his.v.render();
@@ -129,7 +126,7 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
       const beside = async (lacks: boolean) => {
         his.v.render(); // the other body follows each frame drawn
         await his.v.other!.shown;
-        expect(his.v.partnerLacks).toBe(lacks);
+        expect(his.v.otherLacks).toBe(lacks);
         return [her().pose, her().clip, her().own.angles];
       };
       // from an example, which both show, to what only this body has
@@ -183,7 +180,7 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
       throw new Error("no female body is built");
     });
     await expect(failing.his.v.setCompareBodies(true)).rejects.toThrow(/no female body/);
-    expect([failing.his.v.compareBodies, failing.his.v.partnerLoading]).toEqual([false, false]);
+    expect([failing.his.v.compareBodies, failing.his.v.otherLoading]).toEqual([false, false]);
     let loaded!: () => void;
     const { his } = pair((parts) => new Promise((done) => (loaded = () => done(parts))));
     const entering = his.v.setCompareBodies(true);

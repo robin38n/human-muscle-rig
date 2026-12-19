@@ -17,7 +17,7 @@
   function paneName(i: number) {
     const use = viewer.paneUses[i];
     if (!use?.name) return "";
-    const note = use.own ? null : viewer.partnerLoading ? "paneLoading" : viewer.partnerLacks ? "paneLacks" : null;
+    const note = use.own ? null : viewer.otherLoading ? "paneLoading" : viewer.otherLacks ? "paneLacks" : null;
     return note ? `${t(viewer.lang, use.name)} · ${t(viewer.lang, note)}` : t(viewer.lang, use.name);
   }
   // per pane: the handles it shows, and the middle of the figure in it

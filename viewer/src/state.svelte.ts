@@ -140,7 +140,8 @@ export class Viewer {
   drawn = $state(0);
   /** How the stage is split (state/layout.ts): one figure, the two models, or the two bodies side by side. */
   layout = $state<Layout>("one");
-  partnerLoading = $state(false);
+  /** While the other body's figure loads for the comparison of the sexes. */
+  otherLoading = $state(false);
 
   /**
    * Canvas positions of the handles and marks in each pane, and the panes, refreshed after every frame drawn
@@ -398,7 +399,7 @@ export class Viewer {
     if (!other) throw new Error("no other body is built");
     const ticket = ++this.#ticket;
     this.layout = "sexes";
-    this.partnerLoading = true;
+    this.otherLoading = true;
     this.#view.split(true);
     this.#view.fitBack();
     this.#view.state.dirty = true;
@@ -428,7 +429,7 @@ export class Viewer {
     });
     this.#other.follow();
     await this.#other.shown;
-    this.partnerLoading = false;
+    this.otherLoading = false;
     this.#view.state.dirty = true;
   }
 
@@ -443,7 +444,7 @@ export class Viewer {
   }
 
   /** While the other body cannot show what this one does, and stands as it starts instead. */
-  get partnerLacks(): boolean {
+  get otherLacks(): boolean {
     return this.#other?.lacks ?? false;
   }
   /** The comparison of the sexes: the other body beside this one, the male one first (`setCompareBodies`). */
@@ -1028,7 +1029,7 @@ export class Viewer {
     this.#beside?.dispose();
     this.#beside = null;
     this.layout = "one";
-    this.partnerLoading = false;
+    this.otherLoading = false;
     this.#view.split(false);
     this.#view.state.dirty = true;
   }
