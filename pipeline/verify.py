@@ -11,6 +11,7 @@ outside build) stay importable from here, hence the noqa.
 
 import json
 import shutil
+from functools import partial
 
 from . import check_run, kept, trace
 from .checks.body import (  # noqa: F401
@@ -66,7 +67,6 @@ from .checks.holds import (  # noqa: F401
     Surface,
     against_props,
     check_anchors,
-    check_bands,
     check_grip,
     check_stance,
     stance,
@@ -76,11 +76,8 @@ from .checks.holds import (  # noqa: F401
 from .checks.lengths import (  # noqa: F401
     JUMP,
     STRETCH_BOUNDS,
-    SWEEP_STEPS,
     check_stretch,
     jump,
-    mirrored,
-    stretch_ratios,
 )
 from .checks.surface import (  # noqa: F401
     SEE_THROUGH,
@@ -89,10 +86,8 @@ from .checks.surface import (  # noqa: F401
     check_see_through,
     check_seen,
     closed_manifold,
-    see_through_frames,
-    see_through_place,
 )
-from .paths import BUILD, CATALOG, DIST, NAME, RIG, ROOT  # noqa: F401
+from .paths import BUILD, DIST, NAME, ROOT
 
 RUNTIME_CHECKS = (
     "highlights visible",
@@ -221,20 +216,14 @@ def run(
         out = [
             item(
                 f"glTF validator{sfx}",
-                check_gltf_validator if full_v else (lambda: check_gltf_validator("lite")),
+                partial(check_gltf_validator, variant),
                 (lambda: (glb, meta_path, validate_mjs, *setup_file_paths("glb"))) if full_v else (glb, validate_mjs),
             ),
-            item(
-                f"GLB structure{sfx}",
-                check_glb_structure if full_v else (lambda: check_glb_structure("lite")),
-            ),
-            item(
-                f"budgets{sfx}",
-                check_budgets if full_v else (lambda: check_budgets("lite")),
-            ),
+            item(f"GLB structure{sfx}", partial(check_glb_structure, variant)),
+            item(f"budgets{sfx}", partial(check_budgets, variant)),
             item(
                 f"usdchecker --arkit{sfx}",
-                check_usd_checker if full_v else (lambda: check_usd_checker("lite")),
+                partial(check_usd_checker, variant),
                 (lambda: (meta_path, usdz, *setup_file_paths("usdz"), shutil.which("usdchecker")))
                 if full_v
                 else (
@@ -242,11 +231,7 @@ def run(
                     shutil.which("usdchecker"),
                 ),
             ),
-            item(
-                f"OpenUSD skinning{sfx}",
-                check_usd_skinning if full_v else (lambda: check_usd_skinning("lite")),
-                (usdz, meta_path, ref_json),
-            ),
+            item(f"OpenUSD skinning{sfx}", partial(check_usd_skinning, variant), (usdz, meta_path, ref_json)),
         ]
         if full_v:
             out.append(
@@ -265,11 +250,7 @@ def run(
                 )
             )
         out += [
-            item(
-                f"Blender import skinning{sfx}",
-                lambda v=variant: blender_import(v),
-                (glb, ref_json, blender),
-            ),
+            item(f"Blender import skinning{sfx}", partial(blender_import, variant), (glb, ref_json, blender)),
             f"deformation{sfx}",
             *(["structures stay apart", "limbs out of the trunk"] if full_v else []),
             item(
@@ -297,14 +278,8 @@ def run(
             )
         out += [
             f"see-through{sfx}",
-            item(
-                f"cells and patches seen{sfx}",
-                lambda v=variant: seen(v),
-            ),
-            item(
-                f"colours read clean{sfx}",
-                lambda v=variant: clean(v),
-            ),
+            item(f"cells and patches seen{sfx}", partial(seen, variant)),
+            item(f"colours read clean{sfx}", partial(clean, variant)),
             item(
                 f"outlines smooth{sfx}",
                 lambda v=variant: check_outlines(source.model(v), v, lattice()),
@@ -328,28 +303,17 @@ def run(
             runtime=True,
         ),
         *(
-            item(
-                label,
-                lambda f=filename: web(f),
-                runtime=True,
-            )
-            for label, tag, filename in (
-                ("three.js skinning", "full", "web-skin-check.json"),
-                ("three.js skinning, meshopt", "meshopt", "web-skin-check-meshopt.json"),
-                ("three.js skinning, lite", "lite", "web-skin-check-lite.json"),
-                ("three.js skinning, lite meshopt", "lite_meshopt", "web-skin-check-lite-meshopt.json"),
+            item(label, partial(web, filename), runtime=True)
+            for label, filename in (
+                ("three.js skinning", "web-skin-check.json"),
+                ("three.js skinning, meshopt", "web-skin-check-meshopt.json"),
+                ("three.js skinning, lite", "web-skin-check-lite.json"),
+                ("three.js skinning, lite meshopt", "web-skin-check-lite-meshopt.json"),
             )
         ),
         *(
-            item(
-                label,
-                lambda d=folder: realitykit(d),
-                runtime=True,
-            )
-            for label, tag, folder in (
-                ("RealityKit", "full", "realitykit"),
-                ("RealityKit, lite", "lite", "realitykit-lite"),
-            )
+            item(label, partial(realitykit, folder), runtime=True)
+            for label, folder in (("RealityKit", "realitykit"), ("RealityKit, lite", "realitykit-lite"))
         ),
     ]
 
