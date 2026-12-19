@@ -19,6 +19,6 @@ poses:
     base: bar_grip
     setup: rings
     hold: {palm_r: {prop: ring_r, swing: [0.04, 0.0], tilt: 20}, palm_l: {prop: ring_l, swing: [-0.04, 0.0], tilt: 20}}
-    upper_arm: {flexion: -12, abduction: -2.3}
+    upper_arm: {flexion: -12, abduction: -1.1}
     radius: {supination: -80}
     hand: {flexion: 0, deviation: -15}

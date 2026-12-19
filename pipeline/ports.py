@@ -125,7 +125,8 @@ def cases(motion):
                 "base": "flat_pike",
                 "angles": {"forearm_r": {"flexion": 30}, "forearm_l": {"flexion": 30}},
             },
-            # the arms at the end of their range behind the body, hanging from a bar, and on the way into it
+            # the arms at the end of their range behind the body, hanging from a bar, and on the way into it; 4 degrees
+            # out, alone they miss the bar by 7 mm, far from the 0.1 mm at which root and arms are solved together
             "hang_behind": {
                 "base": "chin_up_hang",
                 "angles": {
@@ -135,7 +136,7 @@ def cases(motion):
                         for side in ("_r", "_l")
                         for joint, angles in {
                             "scapula": {"elevation": -5},
-                            "upper_arm": {"flexion": arm["flexion"]["limit"][0], "abduction": 8},
+                            "upper_arm": {"flexion": arm["flexion"]["limit"][0], "abduction": 4},
                             "radius": {"supination": -170},
                             "hand": {"flexion": 0, "deviation": -15},
                             "thigh": {"flexion": 90},
