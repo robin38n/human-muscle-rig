@@ -14,7 +14,7 @@
   let { viewer }: { viewer: Viewer } = $props();
 
   // The list the stage steps through: the open tab's, else the moves while one is chosen, else the poses.
-  const kind = () => (viewer.tab === "moves" || (viewer.tab !== "poses" && viewer.clip) ? "clips" : "poses");
+  const kind = () => (viewer.tab === "moves" || (viewer.tab !== "poses" && viewer.figure.clip) ? "clips" : "poses");
 
   function stageKeys(e: KeyboardEvent) {
     const action = stageKey(e, viewer.tab !== "joints");
@@ -27,8 +27,9 @@
     else {
       const list = kind();
       const name = (key: string) => (list === "poses" ? poseName(lang, key) : clipName(lang, key));
-      const groups = listed(viewer.origins, list, filters[list], name);
-      const at = list === "poses" ? (viewer.placing ?? (viewer.clip ? null : viewer.pose)) : viewer.clip;
+      const groups = listed(viewer.figure.motion.origins, list, filters[list], name);
+      const at =
+        list === "poses" ? (viewer.placing ?? (viewer.figure.clip ? null : viewer.figure.pose)) : viewer.figure.clip;
       const to = stepTo(groups, at, action.step);
       if (to === null) say(t(lang, back(action.step) ? "sayListStart" : "sayListEnd"));
       else if (list === "poses") viewer.pickPose(to);

@@ -10,19 +10,22 @@
 
 {#if viewer.useShown || viewer.stretchShown}
   <div class="legend float" role="group" aria-label={t(lang, "legend")}>
-    {#if viewer.useShown && !viewer.use}
+    {#if viewer.useShown && !viewer.figure.use}
       <p class="none">{t(lang, "noUse")}</p>
     {:else if viewer.useShown}
-      {#each ACTIVATION.filter((r) => viewer.use?.[r]) as role (role)}
+      {#each ACTIVATION.filter((r) => viewer.figure.use?.[r]) as role (role)}
         <span class="ramp {role}" aria-hidden="true"></span><span>{t(lang, role)}</span>
       {/each}
     {/if}
     {#if viewer.stretchShown}
       <span class="ramp stretched" aria-hidden="true"></span><span>{t(lang, "stretched")}</span>
     {/if}
-    {#if (viewer.useShown && viewer.use) || viewer.stretchShown}
+    {#if (viewer.useShown && viewer.figure.use) || viewer.stretchShown}
       <p class="ends">
-        {t(lang, !viewer.stretchShown ? "lightDark" : viewer.useShown && viewer.use ? "lightDarkBoth" : "lightDarkFar")}
+        {t(
+          lang,
+          !viewer.stretchShown ? "lightDark" : viewer.useShown && viewer.figure.use ? "lightDarkBoth" : "lightDarkFar",
+        )}
       </p>
     {/if}
   </div>

@@ -15,15 +15,16 @@
   let query = $state("");
   const lang = $derived(viewer.lang);
   // what the model drawn shows: structures it lacks are not listed (one that is highlighted stays a chip)
-  const shown = $derived(shownOn(viewer.meta, viewer.shown));
-  const views = $derived(groupViews(viewer.meta, shown));
-  const list = $derived(sections(viewer.meta, views));
+  const meta = $derived(viewer.figure.meta);
+  const shown = $derived(shownOn(meta, viewer.figure.shown));
+  const views = $derived(groupViews(meta, shown));
+  const list = $derived(sections(meta, views));
   // a layer whose only group is the layer itself (tendons, head) is listed as that group
   const nested = $derived(list.filter((s) => s.kind === "region" || s.groups.length > 1));
   const single = $derived(list.filter((s) => s.kind === "layer" && s.groups.length === 1).map((s) => s.groups[0]));
-  const found = $derived(searchResults(viewer.meta, views, query, shown));
+  const found = $derived(searchResults(meta, views, query, shown));
   const owners = $derived(groupNames(views, lang));
-  const selection = $derived(chipLabels(viewer.meta, views, viewer.highlight, lang));
+  const selection = $derived(chipLabels(meta, views, viewer.highlight, lang));
   // body regions start open, the bones closed; what is opened and closed is kept (./shared.svelte.ts)
   const isOpen = (key: string) => folds[`section ${key}`] ?? key !== "bones";
   let treeNode: HTMLElement | undefined = $state();
@@ -137,7 +138,7 @@
     </div>
   {:else if !query.trim() && viewer.compare}
     <p class="hint">{t(lang, "compareListNote")}</p>
-  {:else if !query.trim() && viewer.variant === "lite"}
+  {:else if !query.trim() && viewer.figure.variant === "lite"}
     <p class="hint">{t(lang, "liteListNote")}</p>
   {/if}
 </div>

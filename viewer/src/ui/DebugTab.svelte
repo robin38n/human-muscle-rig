@@ -10,8 +10,8 @@
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  const views = $derived(groupViews(viewer.meta, shownOn(viewer.meta, viewer.shown)));
-  const names = $derived(new Map(viewer.meta.structures.map((s) => [s.id, s.names[lang] ?? s.names.en])));
+  const views = $derived(groupViews(viewer.figure.meta, shownOn(viewer.figure.meta, viewer.figure.shown)));
+  const names = $derived(new Map(viewer.figure.meta.structures.map((s) => [s.id, s.names[lang] ?? s.names.en])));
 
   // Live: the state as it is after every frame drawn. The text below is exactly what the button copies.
   const snapshot = $derived.by(() => {
@@ -22,7 +22,7 @@
   const facts = $derived(summarize(snapshot));
 
   const SHOWN = 4; // names listed before "and n more"
-  const highlight = $derived(chipLabels(viewer.meta, views, viewer.highlight, lang).map((c) => c.name));
+  const highlight = $derived(chipLabels(viewer.figure.meta, views, viewer.highlight, lang).map((c) => c.name));
   const camera = $derived(
     t(lang, "cameraAt", {
       type: t(lang, snapshot.camera.type),
@@ -93,14 +93,16 @@
     {#if snapshot.use}
       <dt>{t(lang, "inUse")}</dt>
       <dd>
-        {viewer.use
-          ? t(lang, "structures", { n: Object.values(viewer.use).reduce((n, ids) => n + Object.keys(ids).length, 0) })
+        {viewer.figure.use
+          ? t(lang, "structures", {
+              n: Object.values(viewer.figure.use).reduce((n, ids) => n + Object.keys(ids).length, 0),
+            })
           : t(lang, "noUseShort")}
       </dd>
     {/if}
     {#if snapshot.stretched}
       <dt>{t(lang, "stretched")}</dt>
-      <dd>{t(lang, "structures", { n: viewer.stretched.size })}</dd>
+      <dd>{t(lang, "structures", { n: viewer.figure.stretched.size })}</dd>
     {/if}
     {#if snapshot.file}
       <dt>{t(lang, "stateFile")}</dt>

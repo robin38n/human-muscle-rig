@@ -55,7 +55,7 @@ export function createApi(viewer: Viewer): Omit<Hmr, "ready"> {
     setPose: (request) => viewer.setPose(request),
     setView: (spec) => viewer.setView(spec),
     render: () => viewer.render(),
-    skinnedPositions: (layer, indices) => viewer.skinnedPositions(layer, indices),
+    skinnedPositions: (layer, indices) => viewer.figure.skinnedPositions(layer, indices),
     setUiVisible(on) {
       flushSync(() => viewer.setUiVisible(on)); // laid out before the caller's next screenshot
     },

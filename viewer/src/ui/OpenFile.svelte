@@ -16,7 +16,7 @@
     if (!file) return;
     input!.value = ""; // the same file can be chosen again
     try {
-      viewer.openFile(await file.text(), file.name);
+      viewer.figure.motion.openFile(await file.text(), file.name);
       onproblem("");
     } catch (error) {
       const problem = t(lang, "openFailed", { name: file.name, reason: (error as Error).message });

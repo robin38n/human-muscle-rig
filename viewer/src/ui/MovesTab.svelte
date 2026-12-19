@@ -7,7 +7,8 @@
   import Search from "@lucide/svelte/icons/search";
   import X from "@lucide/svelte/icons/x";
   import { clipName, t } from "../i18n";
-  import type { Origin, Viewer } from "../state.svelte";
+  import type { Viewer } from "../state.svelte";
+  import type { Origin } from "../state/files";
   import ClipMaker from "./ClipMaker.svelte";
   import { download } from "./download";
   import { listed } from "./lists";
@@ -22,8 +23,8 @@
   const name = (key: string) => clipName(lang, key);
   // the clip being made on top, then every clip under where it comes from: the open file, each file of the library,
   // the examples; those the filter leaves
-  const clips = $derived(viewer.clips);
-  const origins = $derived(viewer.origins.filter((o) => o.clips.length || o.problem));
+  const clips = $derived(viewer.figure.clips);
+  const origins = $derived(viewer.figure.motion.origins.filter((o) => o.clips.length || o.problem));
   const filter = $derived(filters.clips.trim());
   const kept = $derived(new Map(listed(origins, "clips", filter, name).map((g) => [g.id, g.keys])));
   const shownOrigins = $derived(filter ? origins.filter((o) => kept.has(o.id)) : origins);
@@ -37,7 +38,7 @@
   let problem = $state(""); // why the last file chosen could not be opened
 
   // the arrow keys only move; Enter, Space and a click play the move, or pause and play the one chosen
-  const play = (key: string) => (viewer.clip === key ? viewer.togglePlay() : viewer.selectClip(key));
+  const play = (key: string) => (viewer.figure.clip === key ? viewer.togglePlay() : viewer.selectClip(key));
   const options = {
     onactivate: (id: string, row: HTMLElement) => row.dataset.kind === "clip" && play(id),
     onfold: (id: string, open: boolean) => setFold(id, open),
@@ -52,7 +53,7 @@
   }
 
   function save() {
-    const { name, text } = viewer.saveFile();
+    const { name, text } = viewer.figure.motion.saveFile();
     download(name, text);
     say(t(lang, "saySaved", { name }));
   }
@@ -60,8 +61,8 @@
 
 {#snippet entries(origin: Origin, level = 1)}
   {#each keysOf(origin) as key (key)}
-    {@const on = viewer.clip === key}
-    {@const why = viewer.failed.clips[key]}
+    {@const on = viewer.figure.clip === key}
+    {@const why = viewer.figure.failed.clips[key]}
     <!-- the chosen move plays and pauses here as well as in the player -->
     <div
       class="choice"
@@ -82,9 +83,9 @@
       <span class="meta num">{clips[key].duration.toFixed(1)} {t(lang, "seconds")}</span>
     </div>
   {/each}
-  {#each keysOf(origin).filter((key) => viewer.failed.clips[key]) as key (key)}
+  {#each keysOf(origin).filter((key) => viewer.figure.failed.clips[key]) as key (key)}
     <p class="hint list-note" id={domId(`why ${key}`)}>
-      {t(lang, "cannotPlace", { name: clipName(lang, key), reason: viewer.failed.clips[key] })}
+      {t(lang, "cannotPlace", { name: clipName(lang, key), reason: viewer.figure.failed.clips[key] })}
     </p>
   {/each}
 {/snippet}
@@ -115,7 +116,7 @@
   </div>
 {/if}
 <div class="scroll">
-  {#if viewer.making}
+  {#if viewer.maker.making}
     <ClipMaker {viewer} />
   {/if}
   <div class="choices" role="tree" aria-label={t(lang, "moves")} bind:this={list} use:tree={options}>
@@ -136,7 +137,7 @@
             count={n}
             label={n === 1 ? t(lang, "moveCountOne") : t(lang, "moveCount", { n })}
             problem={shelf.problem}
-            shows={viewer.clip !== null && shelf.clips.includes(viewer.clip) ? viewer.clip : null}
+            shows={viewer.figure.clip !== null && shelf.clips.includes(viewer.figure.clip) ? viewer.figure.clip : null}
             filtered={!!filter}
             {lang}
           >
@@ -166,20 +167,25 @@
   {/if}
 </div>
 <div class="tab-foot rows">
-  <button class="btn" onclick={() => viewer.makeClip()} use:tip={{ note: t(lang, "newMoveHint") }}>
+  <button class="btn" onclick={() => viewer.maker.makeClip()} use:tip={{ note: t(lang, "newMoveHint") }}>
     <Plus size={15} strokeWidth={1.75} />{t(lang, "newMove")}
   </button>
   <button
     class="btn"
-    disabled={!viewer.clip || viewer.clip === viewer.madeKey}
-    onclick={() => viewer.makeClip(viewer.clip)}
+    disabled={!viewer.figure.clip || viewer.figure.clip === viewer.maker.madeKey}
+    onclick={() => viewer.maker.makeClip(viewer.figure.clip)}
     use:tip={{ note: t(lang, "editMoveHint") }}
   >
     <PencilLine size={15} strokeWidth={1.75} />{t(lang, "editMove")}
   </button>
   <div class="file-actions">
     <OpenFile {viewer} onproblem={(text) => (problem = text)} />
-    <button class="btn" disabled={!viewer.savable} onclick={save} use:tip={{ note: t(lang, "saveFileHint") }}>
+    <button
+      class="btn"
+      disabled={!viewer.figure.motion.savable}
+      onclick={save}
+      use:tip={{ note: t(lang, "saveFileHint") }}
+    >
       <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
     </button>
   </div>

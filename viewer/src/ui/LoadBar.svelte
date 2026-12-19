@@ -7,8 +7,8 @@
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  const loading = $derived(viewer.loading?.clip ?? null);
-  const done = $derived(viewer.loading?.done ?? 1);
+  const loading = $derived(viewer.figure.loading?.clip ?? null);
+  const done = $derived(viewer.figure.loading?.done ?? 1);
   let shown = $state<string | null>(null); // the clip the bar names; null while it is hidden
   let since = 0;
 

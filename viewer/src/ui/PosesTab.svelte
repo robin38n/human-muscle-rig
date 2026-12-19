@@ -2,7 +2,8 @@
   import Search from "@lucide/svelte/icons/search";
   import X from "@lucide/svelte/icons/x";
   import { poseName, t } from "../i18n";
-  import type { Origin, Viewer } from "../state.svelte";
+  import type { Viewer } from "../state.svelte";
+  import type { Origin } from "../state/files";
   import { listed } from "./lists";
   import OpenFile from "./OpenFile.svelte";
   import { filters, setFold } from "./shared.svelte";
@@ -14,14 +15,14 @@
   const lang = $derived(viewer.lang);
   const name = (key: string) => poseName(lang, key);
   // every pose under where it comes from: the open file, each file of the library, the examples; those the filter leaves
-  const origins = $derived(viewer.origins.filter((o) => o.poses.length || o.problem));
+  const origins = $derived(viewer.figure.motion.origins.filter((o) => o.poses.length || o.problem));
   const filter = $derived(filters.poses.trim());
   const kept = $derived(new Map(listed(origins, "poses", filter, name).map((g) => [g.id, g.keys])));
   const shownOrigins = $derived(filter ? origins.filter((o) => kept.has(o.id)) : origins);
   const file = $derived(shownOrigins.find((o) => o.id === "file"));
   const shelves = $derived(shownOrigins.filter((o) => o.id !== "file" && o.id !== "examples"));
   const examples = $derived(shownOrigins.find((o) => o.id === "examples"));
-  const shown = $derived(viewer.clip ? null : viewer.pose);
+  const shown = $derived(viewer.figure.clip ? null : viewer.figure.pose);
   const total = $derived(origins.reduce((n, o) => n + o.poses.length, 0));
   const keysOf = (origin: Origin) => (filter ? (kept.get(origin.id) ?? []) : origin.poses);
   let list: HTMLElement | undefined = $state();
@@ -46,7 +47,7 @@
 
 {#snippet entries(origin: Origin, level = 1)}
   {#each keysOf(origin) as key (key)}
-    {@const why = viewer.failed.poses[key]}
+    {@const why = viewer.figure.failed.poses[key]}
     <div
       class="choice"
       role="treeitem"
@@ -62,9 +63,9 @@
       {#if viewer.placing === key}<span class="meta">{t(lang, "placing")}</span>{/if}
     </div>
   {/each}
-  {#each keysOf(origin).filter((key) => viewer.failed.poses[key]) as key (key)}
+  {#each keysOf(origin).filter((key) => viewer.figure.failed.poses[key]) as key (key)}
     <p class="hint list-note" id={domId(`why ${key}`)}>
-      {t(lang, "cannotPlace", { name: poseName(lang, key), reason: viewer.failed.poses[key] })}
+      {t(lang, "cannotPlace", { name: poseName(lang, key), reason: viewer.figure.failed.poses[key] })}
     </p>
   {/each}
   {#if origin.hung.length && !filter}

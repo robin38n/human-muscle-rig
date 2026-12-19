@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Origin } from "../state.svelte";
+import type { Origin } from "../state/files";
 import { listed, matches, stepTo } from "./lists";
 
 const origin = (id: string, poses: string[]): Origin => ({ id, name: id, problem: "", poses, clips: [], hung: [] });

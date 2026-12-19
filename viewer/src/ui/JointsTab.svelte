@@ -33,9 +33,9 @@
 
   // where the own pose starts: the starting points, then every pose under where it comes from (the open file, each
   // file of the library, the examples)
-  const starts = $derived(STARTS.filter((name) => viewer.poses[name]));
-  const origins = $derived(viewer.origins.filter((o) => o.poses.length));
-  const from = $derived(viewer.useFrom);
+  const starts = $derived(STARTS.filter((name) => viewer.figure.poses[name]));
+  const origins = $derived(viewer.figure.motion.origins.filter((o) => o.poses.length));
+  const from = $derived(viewer.figure.useFrom);
   const started = $derived(
     from?.kind === "pose"
       ? startName(lang, from.name)
@@ -49,11 +49,11 @@
   // a pose to start from, by key: one of the library or the open file that cannot be placed says why
   function start(key: string) {
     viewer.startFrom(key);
-    const why = viewer.failed.poses[key];
+    const why = viewer.figure.failed.poses[key];
     problem = why ? t(lang, "cannotPlace", { name: poseName(lang, key), reason: why }) : "";
   }
   function save() {
-    const { name, text } = viewer.saveFile();
+    const { name, text } = viewer.figure.motion.saveFile();
     download(name, text);
     say(t(lang, "saySaved", { name }));
   }
@@ -104,13 +104,13 @@
     {#if problem}
       <p class="hint file-problem">{problem}</p>
     {/if}
-    {#if viewer.opened}
+    {#if viewer.figure.opened}
       <div class="list-head">
-        <span class="file-name">{viewer.opened.name}</span>
+        <span class="file-name">{viewer.figure.opened.name}</span>
         <button
           class="icon-btn"
           aria-label={t(lang, "closeFile")}
-          onclick={() => viewer.closeFile()}
+          onclick={() => viewer.figure.motion.closeFile()}
           use:tip={t(lang, "closeFile")}
         >
           <X size={14} />
@@ -119,13 +119,18 @@
     {/if}
     <div class="file-actions">
       <OpenFile {viewer} onproblem={(text) => (problem = text)} />
-      <button class="btn" disabled={!viewer.savable} onclick={save} use:tip={{ note: t(lang, "saveFileHint") }}>
+      <button
+        class="btn"
+        disabled={!viewer.figure.motion.savable}
+        onclick={save}
+        use:tip={{ note: t(lang, "saveFileHint") }}
+      >
         <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
       </button>
     </div>
   </section>
   <p class="hint">{t(lang, "editHint")}</p>
-  {#if viewer.holds}
+  {#if viewer.figure.own.holds}
     <div class="held">
       <p class="hint">{t(lang, "holdsNote")}</p>
       <button class="btn" onclick={() => viewer.letGo()} use:tip={{ note: t(lang, "letGoHint") }}>
@@ -175,7 +180,7 @@
   <button class="section-head holds-head" aria-expanded={open.holds} onclick={() => (open.holds = !open.holds)}>
     <span class="twirl"><ChevronRight size={14} /></span>
     {t(lang, "holdsGroup")}
-    {#if viewer.holds}<span class="count num">{viewer.holds.length}</span>{/if}
+    {#if viewer.figure.own.holds}<span class="count num">{viewer.figure.own.holds.length}</span>{/if}
   </button>
   {#if open.holds}
     <JointHolds {viewer} />
@@ -224,7 +229,7 @@
 <div class="tab-foot">
   <button
     class="btn"
-    disabled={!viewer.edited}
+    disabled={!viewer.figure.own.edited}
     onclick={() => viewer.resetPose()}
     use:tip={{ note: t(lang, "resetPoseHint") }}
   >

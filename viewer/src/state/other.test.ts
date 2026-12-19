@@ -57,7 +57,16 @@ describe("the other body's view", () => {
 describe("the other body following", () => {
   // this body's view, and the other body as a record of what it was asked
   function pair(shows = true) {
-    const source = { ...STATE, variant: "full", opacity: 1, xrayPick: false, layers: {}, highlight: new Set(), stretchShown: false, useShown: false, useFrom: null, roles: {}, time: 0, holds: null, reach: [], state: () => ({ ...STATE, pose: source.pose, clip: source.clip && { name: source.clip, time: source.time } }) as DebugState }; // prettier-ignore
+    const own = { angles: STATE.angles, rootTranslation: STATE.rootTranslation, holds: null, reach: [] };
+    const figure = {
+      pose: null as string | null,
+      clip: null as string | null,
+      time: 0,
+      setup: null,
+      useFrom: null,
+      own,
+    };
+    const source = { figure, state: () => ({ ...STATE, pose: figure.pose, clip: figure.clip && { name: figure.clip, time: figure.time } }) as DebugState }; // prettier-ignore
     const asked = { shown: [] as Partial<DebugState>[], followed: [] as [string | null, number][] };
     let done = () => {};
     const other: Other = {
@@ -69,12 +78,12 @@ describe("the other body following", () => {
       follow: (clip, time) => asked.followed.push([clip, time]),
     };
     const body = new OtherBody(source as never, other);
-    return { source, asked, body, done: () => done() };
+    return { figure, asked, body, done: () => done() };
   }
 
   it("takes the camera and the time each frame, and the view where it changed, one handing at a time", async () => {
-    const { source, asked, body, done } = pair();
-    source.pose = "plank" as never;
+    const { figure, asked, body, done } = pair();
+    figure.pose = "plank";
     body.follow();
     body.follow(); // unchanged
     expect([asked.shown.map((v) => v.pose), asked.followed]).toEqual([
@@ -84,16 +93,16 @@ describe("the other body following", () => {
         [null, 0],
       ],
     ]);
-    source.pose = "file/lean" as never;
+    figure.pose = "file/lean";
     body.follow(); // changed while the first is handed: handed after it, once
-    source.pose = "plank" as never;
+    figure.pose = "plank";
     body.follow();
     done();
     await Promise.resolve();
     done();
     await body.shown;
     expect([asked.shown.map((v) => v.pose), body.lacks]).toEqual([["plank", "plank"], false]);
-    Object.assign(source, { pose: null, clip: "file/sway", time: 0.25 });
+    Object.assign(figure, { pose: null, clip: "file/sway", time: 0.25 });
     body.follow();
     done();
     await body.shown;
@@ -101,15 +110,15 @@ describe("the other body following", () => {
   });
 
   it("lacks what it cannot show, and takes nothing more once the comparison is left", async () => {
-    const { source, asked, body, done } = pair(false);
-    source.pose = "plank" as never;
+    const { figure, asked, body, done } = pair(false);
+    figure.pose = "plank";
     body.follow();
     done();
     await body.shown;
     expect(body.lacks).toBe(true); // refused by the other body
-    source.pose = "turn" as never;
+    figure.pose = "turn";
     body.follow();
-    source.pose = "plank" as never;
+    figure.pose = "plank";
     body.follow();
     body.stop();
     done();

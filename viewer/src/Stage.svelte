@@ -75,7 +75,7 @@
 
 {#if viewer.uiVisible}
   <div class="stage" class:quiet bind:this={stage}>
-    <h1 class="sr-only">{t(lang, "pageTitle", { name: viewer.meta.name })}</h1>
+    <h1 class="sr-only">{t(lang, "pageTitle", { name: viewer.figure.meta.name })}</h1>
     <Overlay {viewer} clear={12 + rail} />
     <!-- what the figure is doing, at the top in the middle, in sight with the rail folded too -->
     {#if viewer.mode === "isolate" && !viewer.highlight.size}
@@ -94,7 +94,7 @@
       <KeysHint {viewer} />
       <Legend {viewer} />
       <LoadBar {viewer} />
-      {#if viewer.clip}
+      {#if viewer.figure.clip}
         <Transport {viewer} />
       {/if}
     </div>

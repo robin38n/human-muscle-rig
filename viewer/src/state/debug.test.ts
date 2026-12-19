@@ -31,26 +31,26 @@ describe.skipIf(!meta)("the debug state", () => {
       const second = viewer(m).v;
       second.setMode("xray");
       second.setState(state);
-      expect(second.variant).toBe("lite");
+      expect(second.figure.variant).toBe("lite");
       expect(second.mode).toBe("normal");
-      expect(second.clip).toBe("turn");
-      expect(second.time).toBe(1.5);
+      expect(second.figure.clip).toBe("turn");
+      expect(second.figure.time).toBe(1.5);
       expect(JSON.parse(second.stateText())).toEqual(state);
     });
 
     it("goes back to the full model, and leaves the model alone when it names none", () => {
       const { v } = viewer(m, "lite");
       v.setState({ highlight: ["sartorius_l"] }); // a part of a state: the model stays
-      expect(v.variant).toBe("lite");
+      expect(v.figure.variant).toBe("lite");
       v.setState({ variant: "full", mode: "xray", opacity: 0.4 });
-      expect(v.variant).toBe("full");
+      expect(v.figure.variant).toBe("full");
       expect([v.mode, v.opacity]).toEqual(["xray", 0.4]);
     });
 
     it("shows the solid view of a lighter state that asks for another mode", () => {
       const { v } = viewer(m);
       v.setState({ variant: "lite", mode: "xray" });
-      expect([v.variant, v.mode]).toEqual(["lite", "normal"]);
+      expect([v.figure.variant, v.mode]).toEqual(["lite", "normal"]);
     });
   });
 
@@ -65,7 +65,7 @@ describe.skipIf(!meta)("the debug state", () => {
 
       const { v: second, figures } = viewer(m, "lite");
       second.setState(state);
-      expect([second.compare, second.variant]).toEqual([true, "full"]);
+      expect([second.compare, second.figure.variant]).toEqual([true, "full"]);
       expect(figures.full.scene.visible && figures.lite.scene.visible).toBe(true);
       expect(same(figures, "spine_01")).toBeLessThan(1e-3);
       expect(JSON.parse(second.stateText())).toEqual(state);
@@ -77,11 +77,11 @@ describe.skipIf(!meta)("the debug state", () => {
       v.setState({ highlight: ["sartorius_l"] }); // a part of a state: the display stays
       expect(v.compare).toBe(true);
       v.setState({ variant: "lite" }); // a state from before the comparison
-      expect([v.compare, v.variant]).toEqual([false, "lite"]);
+      expect([v.compare, v.figure.variant]).toEqual([false, "lite"]);
       v.setState({ compare: true });
-      expect([v.compare, v.variant]).toEqual([true, "full"]);
+      expect([v.compare, v.figure.variant]).toEqual([true, "full"]);
       v.setState({ compare: false });
-      expect([v.compare, v.variant]).toEqual([false, "full"]);
+      expect([v.compare, v.figure.variant]).toEqual([false, "full"]);
     });
 
     it("shows the solid view of a state that asks for another mode, as the comparison does", () => {

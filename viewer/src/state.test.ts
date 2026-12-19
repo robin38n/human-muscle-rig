@@ -17,12 +17,12 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
 
   it("starts on the full model, with every mode; the lighter model has the solid view only", () => {
     const { v } = viewer(m);
-    expect(v.variant).toBe("full");
-    expect(v.hasLite).toBe(true);
+    expect(v.figure.variant).toBe("full");
+    expect(v.figure.hasLite).toBe(true);
     expect(v.modes).toEqual(["normal", "xray", "isolate"]);
     v.setVariant("lite");
     expect(v.modes).toEqual(m.variants!.lite!.modes);
-    expect(v.file).toBe("lite.glb");
+    expect(v.figure.file).toBe("lite.glb");
   });
 
   it("shows one model at a time", () => {
@@ -30,9 +30,9 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
     const shown = () => [figures.full.scene.visible, figures.lite.scene.visible];
     expect(shown()).toEqual([true, false]);
     v.setVariant("lite");
-    expect([v.variant, ...shown()]).toEqual(["lite", false, true]);
+    expect([v.figure.variant, ...shown()]).toEqual(["lite", false, true]);
     v.setVariant("full");
-    expect([v.variant, ...shown()]).toEqual(["full", true, false]);
+    expect([v.figure.variant, ...shown()]).toEqual(["full", true, false]);
     expect(() => v.setVariant("medium" as Variant)).toThrow(/no medium model/);
   });
 
@@ -59,7 +59,7 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
     expect(turned.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.1); // the clip does turn the bone
     expect(bone(figures.lite).angleTo(new THREE.Quaternion())).toBe(0); // the other figure has not moved yet
     v.setVariant("lite");
-    expect([v.clip, v.time]).toEqual(["turn", 1]);
+    expect([v.figure.clip, v.figure.time]).toEqual(["turn", 1]);
     expect(bone(figures.lite).angleTo(turned)).toBeLessThan(1e-3); // the same turn, to rounding
   });
 
@@ -68,7 +68,7 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
     v.setAngles({ upper_arm_r: { flexion: 40 } }, [0, 0.1, 0]);
     v.setVariant("lite");
     expect(v.state().angles).toEqual({ upper_arm_r: { flexion: 40 } });
-    expect(v.rootTranslation).toEqual([0, 0.1, 0]);
+    expect(v.figure.own.rootTranslation).toEqual([0, 0.1, 0]);
   });
 
   it("keeps the layers on the full model while the lighter one is shown", () => {
@@ -138,7 +138,7 @@ describe.skipIf(!meta)("muscles in use and stretched, with their intensity", () 
     expect(colour(m, palette, abs)).toEqual(roleColor("drives", plank.drives!.rectus_abdominis_r));
     expect(colour(m, palette, erector)).toEqual(roleColor("holds", plank.holds!.erector_spinae_r));
     v.selectPose("front_split"); // no data: nothing in use
-    expect(v.use).toBeNull();
+    expect(v.figure.use).toBeNull();
     expect(colour(m, palette, abs)).toEqual(plain);
     v.selectPose("plank");
     v.setUseShown(false);
@@ -150,8 +150,8 @@ describe.skipIf(!meta)("muscles in use and stretched, with their intensity", () 
     v.selectPose("plank");
     v.setUseShown(true);
     v.setTab("joints"); // an own pose now
-    expect(v.pose).toBeNull();
-    expect(v.useFrom).toEqual({ kind: "pose", name: "plank" });
+    expect(v.figure.pose).toBeNull();
+    expect(v.figure.useFrom).toEqual({ kind: "pose", name: "plank" });
     expect(colour(m, palette, abs)).toEqual(roleColor("drives", plank.drives!.rectus_abdominis_r));
     const state = v.state();
     expect(state.use).toBe(true);
@@ -159,7 +159,7 @@ describe.skipIf(!meta)("muscles in use and stretched, with their intensity", () 
 
     const other = viewer(m);
     other.v.setState(JSON.parse(JSON.stringify(state)) as DebugState);
-    expect(other.v.useFrom).toEqual({ kind: "pose", name: "plank" });
+    expect(other.v.figure.useFrom).toEqual({ kind: "pose", name: "plank" });
     expect(colour(m, other.palette, abs)).toEqual(roleColor("drives", plank.drives!.rectus_abdominis_r));
   });
 
@@ -179,11 +179,11 @@ describe.skipIf(!meta)("muscles in use and stretched, with their intensity", () 
     v.selectPose("front_split");
     v.setStretchShown(true);
     const hamstring = cellOf(m, "semitendinosus_r");
-    expect(v.stretched.get(hamstring)).toBe(1);
+    expect(v.figure.stretched.get(hamstring)).toBe(1);
     expect(colour(m, palette, hamstring)).toEqual(ROLE_COLORS.stretched);
     const psoas = cellOf(m, "psoas_major_l");
-    expect(colour(m, palette, psoas)).toEqual(roleColor("stretched", v.stretched.get(psoas)));
-    expect(v.stretched.get(psoas)).toBeLessThan(0.5);
+    expect(colour(m, palette, psoas)).toEqual(roleColor("stretched", v.figure.stretched.get(psoas)));
+    expect(v.figure.stretched.get(psoas)).toBeLessThan(0.5);
   });
 });
 
@@ -198,7 +198,7 @@ describe.skipIf(!meta)("the comparison of both models", () => {
     const { v, figures, touched } = viewer(m);
     v.setMode("xray", 0.5);
     v.setCompare(true);
-    expect([v.compare, v.variant, figures.full.scene.visible, figures.lite.scene.visible]).toEqual([
+    expect([v.compare, v.figure.variant, figures.full.scene.visible, figures.lite.scene.visible]).toEqual([
       true,
       "full",
       true,
@@ -209,7 +209,7 @@ describe.skipIf(!meta)("the comparison of both models", () => {
     expect(v.solidOnly).toBe(true);
     expect(() => v.setMode("xray")).toThrow(/comparison has no xray/);
     expect(() => v.setMode("isolate")).toThrow(/comparison has no isolate/);
-    expect(v.shown).toEqual(["full", "lite"]);
+    expect(v.figure.shown).toEqual(["full", "lite"]);
     v.render();
     expect(touched.drawn.map((d) => [d.pane, d.figures])).toEqual([
       [0, ["full"]], // each pane draws its own figure
@@ -221,9 +221,9 @@ describe.skipIf(!meta)("the comparison of both models", () => {
   it("is left by choosing a model, from either model", () => {
     const { v, figures } = viewer(m, "lite");
     v.setCompare(true);
-    expect([v.compare, v.variant]).toEqual([true, "full"]); // the full model is the reference
+    expect([v.compare, v.figure.variant]).toEqual([true, "full"]); // the full model is the reference
     v.setVariant("lite");
-    expect([v.compare, v.variant, figures.full.scene.visible, figures.lite.scene.visible]).toEqual([
+    expect([v.compare, v.figure.variant, figures.full.scene.visible, figures.lite.scene.visible]).toEqual([
       false,
       "lite",
       false,
@@ -231,7 +231,7 @@ describe.skipIf(!meta)("the comparison of both models", () => {
     ]);
     v.setCompare(true);
     v.setCompare(false);
-    expect([v.compare, v.variant, figures.full.scene.visible, figures.lite.scene.visible]).toEqual([
+    expect([v.compare, v.figure.variant, figures.full.scene.visible, figures.lite.scene.visible]).toEqual([
       false,
       "full",
       true,
@@ -274,9 +274,9 @@ describe.skipIf(!meta)("the comparison of both models", () => {
     v.setCompare(true);
     v.selectClip("turn");
     v.scrub(1.5);
-    expect([v.time, same(figures, "spine_01") < 1e-3]).toEqual([1.5, true]); // a clip is in single precision
+    expect([v.figure.time, same(figures, "spine_01") < 1e-3]).toEqual([1.5, true]); // a clip is in single precision
     v.setVariant("lite"); // and carries on, on one
-    expect([v.clip, v.time]).toEqual(["turn", 1.5]);
+    expect([v.figure.clip, v.figure.time]).toEqual(["turn", 1.5]);
   });
 
   it("draws every pane from the one camera", () => {
@@ -332,9 +332,9 @@ describe.skipIf(!meta)("the comparison of both models", () => {
 
   it("lists what the model drawn shows, or what either shows", () => {
     const { v } = viewer(m);
-    expect(v.shown).toEqual(["full"]);
+    expect(v.figure.shown).toEqual(["full"]);
     v.setVariant("lite");
-    expect(v.shown).toEqual(["lite"]);
+    expect(v.figure.shown).toEqual(["lite"]);
   });
 
   describe("the camera", () => {
@@ -387,21 +387,21 @@ describe.skipIf(!meta || !examples || !surfaces)("holds of the own pose", () => 
     const { v } = posed();
     v.selectPose("squat_bottom");
     v.setTab("joints"); // taken over with its holds and its legs that reach
-    expect([v.heldOn("heel_r"), v.reach]).toEqual(["floor", ["thigh_r", "thigh_l"]]);
+    expect([v.figure.own.heldOn("heel_r"), v.figure.own.reach]).toEqual(["floor", ["thigh_r", "thigh_l"]]);
     v.setHold("heel_r", null);
     v.setReach("thigh_r", true); // refused: its heel is free
-    expect([v.reach, v.edited]).toEqual([["thigh_l"], true]);
+    expect([v.figure.own.reach, v.figure.own.edited]).toEqual([["thigh_l"], true]);
     v.undo();
-    expect([v.heldOn("heel_r"), v.reach]).toEqual(["floor", ["thigh_r", "thigh_l"]]);
+    expect([v.figure.own.heldOn("heel_r"), v.figure.own.reach]).toEqual(["floor", ["thigh_r", "thigh_l"]]);
     v.setHold("heel_r", "pin");
     v.resetPose();
-    expect([v.heldOn("heel_r"), v.edited]).toEqual(["floor", false]);
+    expect([v.figure.own.heldOn("heel_r"), v.figure.own.edited]).toEqual(["floor", false]);
     // a pasted state's legs reach only where their feet are held
     const { hold, ...state } = v.state();
     await v.setState({ ...state, hold: { heel_l: hold!.heel_l, ball_l: hold!.ball_l } });
-    expect(v.reach).toEqual(["thigh_l"]);
+    expect(v.figure.own.reach).toEqual(["thigh_l"]);
     v.letGo();
-    expect([v.holds, v.reach]).toEqual([null, []]);
+    expect([v.figure.own.holds, v.figure.own.reach]).toEqual([null, []]);
   });
 });
 
@@ -414,19 +414,19 @@ describe.skipIf(!meta)("what the panel and the keys ask of the viewer", () => {
     v.scrub(1);
     v.togglePlay();
     v.stepFrame(1);
-    expect([Math.round(v.time * FPS), v.playing]).toEqual([31, false]);
+    expect([Math.round(v.figure.time * FPS), v.playing]).toEqual([31, false]);
     v.stepFrame(-1);
     v.stepFrame(-1);
-    expect(Math.round(v.time * FPS)).toBe(29);
+    expect(Math.round(v.figure.time * FPS)).toBe(29);
     v.scrub(2);
     v.stepFrame(1);
-    expect(v.time).toBe(2);
+    expect(v.figure.time).toBe(2);
     v.scrub(0);
     v.stepFrame(-1);
-    expect(v.time).toBe(0);
+    expect(v.figure.time).toBe(0);
     v.closeClip();
     v.stepFrame(1); // no clip: nothing
-    expect(v.clip).toBeNull();
+    expect(v.figure.clip).toBeNull();
   });
 
   it("reads the page in the language chosen, and remembers the tab", () => {

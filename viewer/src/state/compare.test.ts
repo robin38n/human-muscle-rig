@@ -41,7 +41,7 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
       his.v.paneUses.findIndex((u) => u.own),
     ]).toEqual([true, false, false, 0]);
     expect(his.touched.fits).toHaveLength(1); // backed off for the narrower pane, as the comparison of the models does
-    expect(her().pose).toBe(his.v.pose);
+    expect(her().pose).toBe(his.v.figure.pose);
     his.v.render();
     expect(his.touched.drawn.slice(-2).map((d) => [d.pane, d.figures, d.others])).toEqual([
       [0, ["full"], []],
@@ -72,7 +72,7 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
   it("shows on the other body the pose and the highlight of this one", async () => {
     const { his, hers, her } = pair();
     await his.v.setCompareBodies(true);
-    const pose = Object.keys(m.poses).find((p) => p !== his.v.pose)!;
+    const pose = Object.keys(m.poses).find((p) => p !== his.v.figure.pose)!;
     const cell = cellOf(m, "iliacus_r");
     const plain = colour(m, hers.palette, cell);
     his.v.selectPose(pose);
@@ -102,7 +102,7 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
       const { his, her } = pair(undefined, true);
       await his.v.setCompareBodies(true);
       const file = { poses: { lean: { angles: { spine_02: { flexion: 25 } } } }, clips: { sway: { keys: [{ time: 0, pose: "stand" }, { time: 1, pose: "lean" }] } } }; // prettier-ignore
-      his.v.openFile(JSON.stringify(file), "mine.json");
+      his.v.figure.motion.openFile(JSON.stringify(file), "mine.json");
       const beside = async (lacks: boolean) => {
         his.v.render(); // the other body follows each frame drawn
         await his.v.other!.shown;
@@ -122,9 +122,9 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
         await his.v.selectClip("file/sway");
         his.v.scrub(0.5);
       });
-      his.v.makeClip("file/sway");
+      his.v.maker.makeClip("file/sway");
       await lacks(async () => {
-        await his.v.selectClip(his.v.madeKey);
+        await his.v.selectClip(his.v.maker.madeKey);
         his.v.scrub(0.25);
       });
       await his.v.setPose({ clip: "turn", time: 0.5 });

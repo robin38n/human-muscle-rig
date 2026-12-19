@@ -46,7 +46,9 @@
     { id: "lite", icon: Feather, label: "modelLite", note: "modelLiteNote" },
     { id: "compare", icon: Columns2, label: "modelCompare", note: "modelCompareNote" },
   ] as const;
-  const model = $derived(MODELS.find((m) => m.id === (viewer.compare ? "compare" : viewer.variant)) ?? MODELS[0]);
+  const model = $derived(
+    MODELS.find((m) => m.id === (viewer.compare ? "compare" : viewer.figure.variant)) ?? MODELS[0],
+  );
   function choose(id: (typeof MODELS)[number]["id"]) {
     if (id === "compare") viewer.setCompare(true);
     else viewer.setVariant(id);
@@ -57,17 +59,17 @@
     { id: "female", icon: Venus, label: "sexFemale", note: "sexFemaleNote" },
     { id: "compare", icon: Columns2, label: "sexCompare", note: "sexCompareNote" },
   ] as const;
-  const sex = $derived(SEXES.find((s) => s.id === (viewer.compareBodies ? "compare" : viewer.body)) ?? SEXES[0]);
+  const sex = $derived(SEXES.find((s) => s.id === (viewer.compareBodies ? "compare" : viewer.figure.body)) ?? SEXES[0]);
   function chooseSex(id: (typeof SEXES)[number]["id"]) {
     if (id === "compare") void viewer.setCompareBodies(true);
     else viewer.setBody(id);
   }
   const ModeIcon = $derived(MODE_ICONS[viewer.mode]);
-  const total = $derived(viewer.meta.layers.length);
-  const shown = $derived(viewer.meta.layers.filter((l) => viewer.layers[l.id]).length);
+  const total = $derived(viewer.figure.meta.layers.length);
+  const shown = $derived(viewer.figure.meta.layers.filter((l) => viewer.layers[l.id]).length);
   // how much longer than at rest counts as stretched, in the language's number format
   const percent = $derived(
-    ((viewer.stretch.threshold - 1) * 100).toLocaleString(lang === "de" ? "de-DE" : "en-GB", {
+    ((viewer.figure.stretch.threshold - 1) * 100).toLocaleString(lang === "de" ? "de-DE" : "en-GB", {
       maximumFractionDigits: 1,
     }),
   );
@@ -172,7 +174,7 @@
         </div>
       {/if}
     </RailMenu>
-    {#if viewer.hasLite}
+    {#if viewer.figure.hasLite}
       <RailMenu
         id="model-menu"
         kind="models"
@@ -234,7 +236,7 @@
       {#snippet icon()}
         <Layers size={16} strokeWidth={1.75} />
       {/snippet}
-      {#each viewer.meta.layers as l (l.id)}
+      {#each viewer.figure.meta.layers as l (l.id)}
         <label class="option">
           <input
             class="check"

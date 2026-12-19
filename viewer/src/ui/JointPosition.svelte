@@ -10,13 +10,14 @@
   // not while the figure keeps its holds, where moving one joint moves the whole figure.
   let { viewer, handle }: { viewer: Viewer; handle: Handle } = $props();
   const lang = $derived(viewer.lang);
-  const world = $derived(viewer.rig.world(viewer.rig.solve(viewer.angles ?? {}), viewer.rootTranslation));
-  const now = $derived(placeOf(viewer.rig, world, handle));
-  const ranges = $derived(viewer.holds ? null : placeRange(viewer.rig, world, handle));
+  const { rig, own } = $derived(viewer.figure);
+  const world = $derived(rig.world(rig.solve(own.angles ?? {}), own.rootTranslation));
+  const now = $derived(placeOf(rig, world, handle));
+  const ranges = $derived(own.holds ? null : placeRange(rig, world, handle));
   const start = $derived.by(() => {
-    if (!viewer.base) return now;
-    const { angles, rootTranslation } = viewer.base;
-    return placeOf(viewer.rig, viewer.rig.world(viewer.rig.solve(angles), rootTranslation), handle);
+    if (!own.base) return now;
+    const { angles, rootTranslation } = own.base;
+    return placeOf(rig, rig.world(rig.solve(angles), rootTranslation), handle);
   });
 
   // While one slider is held, the other two axes keep aiming at where they were when it was taken: what
@@ -34,7 +35,7 @@
   function release() {
     if (!held) return;
     held = null;
-    viewer.endEdit();
+    own.end();
   }
   function reset(axis: Axis) {
     held = null;
@@ -69,5 +70,5 @@
   {/if}
 {/each}
 {#if !ranges}
-  <p class="hint">{t(lang, viewer.holds ? "positionHeld" : "positionFixed")}</p>
+  <p class="hint">{t(lang, own.holds ? "positionHeld" : "positionFixed")}</p>
 {/if}

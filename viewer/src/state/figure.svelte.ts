@@ -579,7 +579,7 @@ export class Figure {
     const region = new Set(spec?.region);
     const near = spec?.within ? spec.offset.clone().add(this.rig.joints[spec.joint!].position) : null;
     const skin = { positions: [] as number[], joints: [] as number[], weights: [] as number[] };
-    const shown = model.currentPose(this.model);
+    const shown = this.currentPose();
     model.setPose(this.model, null, 0, null);
     for (const [id, { mesh }] of Object.entries(this.model.layers)) {
       const bones = mesh.skeleton.bones.map((b) => this.rig.index.get(b.name)!);
@@ -599,14 +599,19 @@ export class Figure {
     return skin;
   }
 
+  // The pose shown on the model drawn.
+  currentPose(): Pose {
+    return model.currentPose(this.model);
+  }
+
   // Named angles of whatever is shown; the figure does not move.
   currentAngles(): Angles {
-    return this.rig.anglesOf(fromRotations(this.rig, model.currentPose(this.model).rotations));
+    return this.rig.anglesOf(fromRotations(this.rig, this.currentPose().rotations));
   }
 
   // Continue from what is shown as an own pose, with its holds and the legs that reach.
   takeOver() {
-    const shown = model.currentPose(this.model);
+    const shown = this.currentPose();
     const holds = this.#heldNow(shown);
     this.own.start(tidyAngles(this.currentAngles()), shown.rootTranslation, {
       holds,
@@ -711,7 +716,7 @@ export class Figure {
   // The guide at the centre of mass of what is shown: the poses of the figures are one, so it is found once.
   placeGuides() {
     if (!this.#guides.size) return;
-    const { rotations, rootTranslation } = model.currentPose(this.model);
+    const { rotations, rootTranslation } = this.currentPose();
     const world = this.rig.world(fromRotations(this.rig, rotations), rootTranslation);
     const centre = centreOfMass(this.#segments, world);
     const top = guideTop(world);
@@ -721,7 +726,7 @@ export class Figure {
   // The stretched structures of what is shown; repaints only when they change by more than a colour step.
   restretch() {
     const cells = this.#choices.stretchShown
-      ? this.stretch.stretchedCells(fromRotations(this.rig, model.currentPose(this.model).rotations))
+      ? this.stretch.stretchedCells(fromRotations(this.rig, this.currentPose().rotations))
       : new Map<number, number>();
     const same = (c: number, t: number) => Math.abs((this.stretched.get(c) ?? -1) - t) < 0.004;
     if (cells.size === this.stretched.size && [...cells].every(([c, t]) => same(c, t))) return;

@@ -13,15 +13,15 @@ export interface Snapshot extends OwnSnapshot {
 
 const EDIT_RUN = 1000; // ms within which edits of one kind (a slider's steps) make one step of undo
 
-/** Undo and redo of the edits of the own pose and the clip being made, by snapshots the figure's side takes and restores. */
+/** Undo and redo of the edits of the own pose and the clip being made, by snapshots the Viewer takes and restores. */
 export class History {
   #past: Snapshot[] = []; // the own pose and the clip being made before each edit, the last last (undo)
   #future: Snapshot[] = []; // and after each edit undone (redo)
   #lastEdit = { kind: null as string | null, at: 0 }; // a run of one kind of edit is one step (a slider dragged)
-  #side: { snapshot(): Snapshot; restore(s: Snapshot): void };
+  #viewer: { snapshot(): Snapshot; restore(s: Snapshot): void };
 
-  constructor(side: { snapshot(): Snapshot; restore(s: Snapshot): void }) {
-    this.#side = side;
+  constructor(viewer: { snapshot(): Snapshot; restore(s: Snapshot): void }) {
+    this.#viewer = viewer;
   }
 
   /**
@@ -32,7 +32,7 @@ export class History {
   undo(): boolean {
     const was = this.#past.pop();
     if (!was) return false;
-    this.#future.push(this.#side.snapshot());
+    this.#future.push(this.#viewer.snapshot());
     this.#restore(was);
     return true;
   }
@@ -41,7 +41,7 @@ export class History {
   redo(): boolean {
     const next = this.#future.pop();
     if (!next) return false;
-    this.#past.push(this.#side.snapshot());
+    this.#past.push(this.#viewer.snapshot());
     this.#restore(next);
     return true;
   }
@@ -52,7 +52,7 @@ export class History {
     const same = kind !== null && kind === this.#lastEdit.kind && now - this.#lastEdit.at < EDIT_RUN;
     this.#lastEdit = { kind, at: now };
     if (same) return;
-    this.#past.push(this.#side.snapshot());
+    this.#past.push(this.#viewer.snapshot());
     if (this.#past.length > 200) this.#past.shift();
     this.#future = [];
   }
@@ -64,6 +64,6 @@ export class History {
 
   #restore(s: Snapshot) {
     this.#lastEdit = { kind: null, at: 0 };
-    this.#side.restore(s);
+    this.#viewer.restore(s);
   }
 }

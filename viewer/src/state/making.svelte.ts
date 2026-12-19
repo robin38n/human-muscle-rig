@@ -22,48 +22,18 @@ import type { Clip, Hold, MotionFile, PoseSpec } from "../engine/meta";
 import { based, legsSpec, played, poseOf, resolved, spelled } from "../engine/motionfile";
 import type { Angles } from "../engine/rig";
 import type { Viewer } from "../state.svelte";
+import type { Figure } from "./figure.svelte";
 import { FILE, MAKING } from "./names";
-import type { Side } from "./side";
 import type { Snapshot } from "./undo";
 
-// What the clip maker reads and sets of the Viewer, and what it calls on the figure's side.
-type Uses = Pick<
-  Viewer,
-  | "rig"
-  | "meta"
-  | "placer"
-  | "opened"
-  | "library"
-  | "clips"
-  | "clip"
-  | "time"
-  | "playing"
-  | "angles"
-  | "rootTranslation"
-  | "holds"
-  | "reach"
-  | "base"
-  | "setup"
-  | "closeClip"
->;
-type Calls = Pick<
-  Side,
-  | "examples"
-  | "record"
-  | "takeOver"
-  | "applyPose"
-  | "showSetup"
-  | "hasSetup"
-  | "own"
-  | "showUse"
-  | "putOn"
-  | "setClips"
-  | "whenPlaced"
-  | "props"
-  | "fileOf"
-  | "takenAlong"
-  | "shelfSetups"
->;
+// What the clip maker reads and sets of the Viewer: its figure, and the clip shown.
+type Uses = Pick<Viewer, "figure" | "playing" | "closeClip">;
+
+/** What the Viewer does for the clip maker: shows a pose or clip as it does, and keeps what an edit is about to change. */
+export interface MakerHooks extends Pick<Figure, "applyPose" | "whenPlaced"> {
+  /** Keep what an edit is about to change, for undo; edits of one `kind` in a run are one step (state/undo.ts). */
+  record(kind?: string | null): void;
+}
 
 /**
  * The clip made in the viewer (engine/making.ts): own poses as its keys, played as the runtime plays a clip, saved into
@@ -81,11 +51,13 @@ export class ClipMaker {
   #keyPose: { pose: string; angles: Angles } | null = null; // the own pose as a key's pose was taken over
   #from: string | null = null; // the clip the clip being made was started from, by key
   #viewer: Uses;
-  #side: Calls;
+  #figure: Figure;
+  #hooks: MakerHooks;
 
-  constructor(viewer: Uses, side: Calls) {
+  constructor(viewer: Uses, hooks: MakerHooks) {
     this.#viewer = viewer;
-    this.#side = side;
+    this.#figure = viewer.figure;
+    this.#hooks = hooks;
   }
 
   /** The key of the clip being made. */
@@ -98,25 +70,25 @@ export class ClipMaker {
    * or the examples by key, with its keys, shown on as made where it was shown. The one made before is dropped.
    */
   makeClip(from: string | null = null) {
-    const at = from === null ? null : this.#side.fileOf(from);
-    const example = from === null || from.includes("/") ? undefined : this.#side.examples.clips?.[from];
+    const at = from === null ? null : this.#figure.motion.fileOf(from);
+    const example = from === null || from.includes("/") ? undefined : this.#figure.examples.clips?.[from];
     const spec = from === null ? { keys: [] } : at ? at.file.file.clips?.[at.name] : example;
     if (!spec) throw new Error(`no clip ${from} in the file, the library or the examples`);
-    const names = new Set(Object.values(this.#viewer.clips).map((c) => c.name));
-    const taken = (name: string) => names.has(name) || !!this.#viewer.opened?.file.clips?.[name];
+    const names = new Set(Object.values(this.#figure.clips).map((c) => c.name));
+    const taken = (name: string) => names.has(name) || !!this.#figure.opened?.file.clips?.[name];
     // a clip of the library takes its poses along: the file it is saved into does not have them
     const poses =
-      at && at.file !== this.#viewer.opened
-        ? this.#side.takenAlong(
+      at && at.file !== this.#figure.opened
+        ? this.#figure.motion.takenAlong(
             at.file.file,
             spec.keys.map((k) => k.pose),
           )
         : {};
-    const shown = from !== null && this.#viewer.clip === from;
-    this.#side.record();
+    const shown = from !== null && this.#figure.clip === from;
+    this.#hooks.record();
     [this.key, this.#keyPose, this.#from] = [null, null, from];
     this.#remake({ name: from === null ? unused(taken, "my_clip") : nameOf(from), clip: spec, poses });
-    if (shown && this.made) this.#side.applyPose(this.madeKey, Math.min(this.#viewer.time, this.made.duration));
+    if (shown && this.made) this.#hooks.applyPose(this.madeKey, Math.min(this.#figure.time, this.made.duration));
   }
 
   /**
@@ -124,7 +96,7 @@ export class ClipMaker {
    * the clip it was started from.
    */
   endClip() {
-    if (this.making) this.#side.record(); // what was not saved comes back with undo
+    if (this.making) this.#hooks.record(); // what was not saved comes back with undo
     [this.key, this.#keyPose] = [null, null];
     this.#remake(null);
   }
@@ -135,8 +107,8 @@ export class ClipMaker {
    */
   renameClip(name: string) {
     if (!this.making || !/^[a-z][a-z0-9_]*$/.test(name)) return;
-    if (name !== this.making.name && this.#viewer.opened?.file.clips?.[name]) return;
-    this.#side.record();
+    if (name !== this.making.name && this.#figure.opened?.file.clips?.[name]) return;
+    this.#hooks.record();
     this.#remake({ ...this.making, name });
   }
 
@@ -149,15 +121,15 @@ export class ClipMaker {
   addKey(time: number) {
     const m = this.making;
     if (!m || !Number.isFinite(time)) return;
-    this.#side.record();
-    if (!this.#viewer.angles) this.#side.takeOver();
+    this.#hooks.record();
+    if (!this.#figure.own.angles) this.#figure.takeOver();
     const kept = this.#keyPose;
-    const same = kept && this.#viewer.angles === kept.angles && this.#poseSpecs(m)[kept.pose] ? kept.pose : null;
+    const same = kept && this.#figure.own.angles === kept.angles && this.#poseSpecs(m)[kept.pose] ? kept.pose : null;
     const name = same ?? this.#poseName(m);
-    const key = keyOf(keyTime(time), name, this.#savedHold(), this.#viewer.reach, this.#side.props());
+    const key = keyOf(keyTime(time), name, this.#savedHold(), this.#figure.own.reach, this.#figure.props());
     let next = withKey(m, key, same ? undefined : { name, spec: this.#posed() });
-    if (!m.clip.keys.length) next = withSetup(next, this.#viewer.setup);
-    this.#keyPose = { pose: name, angles: this.#viewer.angles! };
+    if (!m.clip.keys.length) next = withSetup(next, this.#figure.setup);
+    this.#keyPose = { pose: name, angles: this.#figure.own.angles! };
     this.key = next.clip.keys.indexOf(key);
     this.#remake(next);
   }
@@ -166,7 +138,7 @@ export class ClipMaker {
   removeKey(k: number) {
     const m = this.making;
     if (!m?.clip.keys[k]) return;
-    this.#side.record();
+    this.#hooks.record();
     this.#keepKey(m, withoutKey(m, k));
   }
 
@@ -174,7 +146,7 @@ export class ClipMaker {
   moveKey(k: number, by: -1 | 1) {
     const m = this.making;
     if (!m?.clip.keys[k] || !m.clip.keys[k + by]) return;
-    this.#side.record();
+    this.#hooks.record();
     this.key = this.key === k ? k + by : this.key === k + by ? k : this.key;
     this.#remake(movedKey(m, k, by));
   }
@@ -184,7 +156,7 @@ export class ClipMaker {
     const m = this.making;
     const moved = m?.clip.keys[k] && Number.isFinite(time) ? timedKey(m, k, time) : null;
     if (!m || !moved) return;
-    this.#side.record();
+    this.#hooks.record();
     this.#keepKey(m, moved.making, this.key === k ? moved.index : undefined);
   }
 
@@ -192,7 +164,7 @@ export class ClipMaker {
   setKeyPass(k: number, on: boolean) {
     const m = this.making;
     if (!m?.clip.keys[k]) return;
-    this.#side.record();
+    this.#hooks.record();
     this.#remake(passedKey(m, k, on));
   }
 
@@ -202,7 +174,7 @@ export class ClipMaker {
    * clip cannot be played, the pose stands on the floor.
    */
   goToKey(k: number) {
-    if (this.#viewer.angles && this.making?.clip.keys[k]) this.#side.record(); // the own pose it takes the place of
+    if (this.#figure.own.angles && this.making?.clip.keys[k]) this.#hooks.record(); // the own pose it takes the place of
     this.#goToKey(k);
   }
 
@@ -213,23 +185,29 @@ export class ClipMaker {
     const poses = this.#poseSpecs(m);
     let angles: Angles;
     try {
-      angles = spelled(this.#viewer.rig, this.#viewer.meta, based(poses, key.pose), `pose ${key.pose}`);
+      angles = spelled(this.#figure.rig, this.#figure.meta, based(poses, key.pose), `pose ${key.pose}`);
     } catch {
       return; // the problem line names it
     }
     this.key = k;
     this.#viewer.playing = false;
-    this.#side.showSetup(m.clip.setup && this.#side.hasSetup(m.clip.setup) ? m.clip.setup : null);
+    this.#figure.showSetup(m.clip.setup && this.#figure.setups.has(m.clip.setup) ? m.clip.setup : null);
     const made = this.made;
     if (made) {
       const f = Math.min(Math.round(key.time * FPS), made.frames.times.length - 1);
       const [q, root] = [made.frames.rotations[f], made.frames.rootTranslation[f]];
-      this.#side.own.keep(angles, this.#heldAt(k) ?? null, this.#at(made.frames.reach, key.time)?.reach ?? [], q, root);
+      this.#figure.own.keep(
+        angles,
+        this.#heldAt(k) ?? null,
+        this.#at(made.frames.reach, key.time)?.reach ?? [],
+        q,
+        root,
+      );
     } else {
-      this.#side.own.keep(angles, null, [], null, [0, 0, 0]);
+      this.#figure.own.keep(angles, null, [], null, [0, 0, 0]);
     }
-    this.#side.showUse({ kind: "clip", name: this.madeKey! });
-    this.#keyPose = { pose: key.pose, angles: this.#viewer.angles! };
+    this.#figure.showUse({ kind: "clip", name: this.madeKey! });
+    this.#keyPose = { pose: key.pose, angles: this.#figure.own.angles! };
   }
 
   /**
@@ -240,12 +218,12 @@ export class ClipMaker {
   putBack() {
     const m = this.making;
     const k = this.key;
-    if (!m || k === null || !m.clip.keys[k] || !this.#viewer.angles) return;
-    this.#side.record();
+    if (!m || k === null || !m.clip.keys[k] || !this.#figure.own.angles) return;
+    this.#hooks.record();
     const was = m.clip.keys[k].pose;
     const name = this.#madeFor(m, was) ? was : this.#poseName(m);
-    const key = keyOf(0, name, this.#savedHold(), this.#viewer.reach, this.#side.props());
-    this.#keyPose = { pose: name, angles: this.#viewer.angles };
+    const key = keyOf(0, name, this.#savedHold(), this.#figure.own.reach, this.#figure.props());
+    this.#keyPose = { pose: name, angles: this.#figure.own.angles };
     this.#remake(putBack(m, k, name, this.#posed(), key));
   }
 
@@ -253,7 +231,7 @@ export class ClipMaker {
   keyReach(k: number): string[] {
     const key = this.making?.clip.keys[k];
     if (!key) return [];
-    if (!this.made) return reachOf(key.reach, this.#viewer.rig);
+    if (!this.made) return reachOf(key.reach, this.#figure.rig);
     return this.#at(this.made.frames.reach, key.time)?.reach ?? [];
   }
 
@@ -262,7 +240,7 @@ export class ClipMaker {
     const key = this.making?.clip.keys[k];
     if (!key || !this.made) return false;
     try {
-      reaching(this.#viewer.rig, this.#viewer.meta, [joint], this.#heldAt(k), "");
+      reaching(this.#figure.rig, this.#figure.meta, [joint], this.#heldAt(k), "");
       return true;
     } catch {
       return false;
@@ -278,10 +256,10 @@ export class ClipMaker {
     if (!m?.clip.keys[k] || (on && !this.canKeyReach(k, joint))) return;
     const was = this.keyReach(k);
     const now = (on ? [...new Set([...was, joint])] : was.filter((j) => j !== joint)).sort(
-      (a, b) => this.#viewer.rig.index.get(a)! - this.#viewer.rig.index.get(b)!,
+      (a, b) => this.#figure.rig.index.get(a)! - this.#figure.rig.index.get(b)!,
     );
     if (now.join() === was.join()) return;
-    this.#side.record();
+    this.#hooks.record();
     const keys = m.clip.keys.map((key, i) => {
       if (i === k) return { ...key, reach: legsSpec(now) };
       const after = i === k + 1 && key.reach === undefined ? this.keyReach(i) : null;
@@ -294,7 +272,7 @@ export class ClipMaker {
   /** The anchors key `k` of the clip being made lets go of, each by its own name, in the order of the metadata. */
   keyLetGo(k: number): string[] {
     const key = this.making?.clip.keys[k];
-    return key ? this.#inOrder(lettingGo(key, this.#viewer.placer.anchors)) : [];
+    return key ? this.#inOrder(lettingGo(key, this.#figure.placer.anchors)) : [];
   }
 
   /**
@@ -319,10 +297,10 @@ export class ClipMaker {
     const no = on ? letGoNo(this.#heldOf(k), k === m.clip.keys.length - 1, anchor) : null;
     if (no) return { no };
     const now = on ? [...letting, anchor] : letting.filter((a) => a !== anchor);
-    const next = withLetGo(m, k, now, [...this.#viewer.placer.anchors.keys()]);
+    const next = withLetGo(m, k, now, [...this.#figure.placer.anchors.keys()]);
     const tried = this.#play(next);
     if (on && tried.problem && !this.madeProblem) return { no: "cannot", reason: tried.problem };
-    this.#side.record();
+    this.#hooks.record();
     this.#remake(next, true, tried);
     if (this.key === k) this.#goToKey(k);
     return null;
@@ -346,7 +324,7 @@ export class ClipMaker {
 
   // `names` in the order of the metadata's anchors.
   #inOrder(names: string[]): string[] {
-    const order = [...this.#viewer.placer.anchors.keys()];
+    const order = [...this.#figure.placer.anchors.keys()];
     return [...names].sort((a, b) => order.indexOf(a) - order.indexOf(b));
   }
 
@@ -358,7 +336,7 @@ export class ClipMaker {
   /** Whether the clip being made loops; its frames stay as they are. */
   setClipLoop(on: boolean) {
     if (!this.making) return;
-    this.#side.record();
+    this.#hooks.record();
     this.making = withLoop(this.making, on);
     if (this.made) this.made = { ...this.made, loop: on };
   }
@@ -370,9 +348,9 @@ export class ClipMaker {
   setClipSetup(setup: string | null) {
     const m = this.making;
     if (!m) return;
-    if (setup !== null && !this.#side.hasSetup(setup)) throw new Error(`unknown setup ${setup}`);
-    this.#side.record();
-    this.#side.putOn(setup);
+    if (setup !== null && !this.#figure.setups.has(setup)) throw new Error(`unknown setup ${setup}`);
+    this.#hooks.record();
+    this.#figure.putOn(setup);
     this.#remake(withSetup(m, setup));
   }
 
@@ -404,19 +382,19 @@ export class ClipMaker {
     try {
       const poses = this.#poseSpecs(next);
       const setups = {
-        ...this.#side.shelfSetups(),
-        ...this.#side.examples.setups,
-        ...this.#viewer.opened?.file.setups,
+        ...this.#figure.motion.shelfSetups,
+        ...this.#figure.examples.setups,
+        ...this.#figure.opened?.file.setups,
       };
       const named = resolved(
-        this.#viewer.rig,
-        this.#viewer.meta,
+        this.#figure.rig,
+        this.#figure.meta,
         poses,
         setups,
         next.clip.keys.map((key) => key.pose),
       );
       const motion: MotionFile = { poses: named, clips: { [next.name]: next.clip }, setups };
-      return { made: played(this.#viewer.rig, this.#viewer.placer, this.#viewer.meta, motion, next.name), problem: "" };
+      return { made: played(this.#figure.rig, this.#figure.placer, this.#figure.meta, motion, next.name), problem: "" };
     } catch (problem) {
       return { made: null, problem: (problem as Error).message };
     }
@@ -425,18 +403,18 @@ export class ClipMaker {
   // The clip being made set to `next` and played anew (`made`, or why not: `madeProblem`), on both figures; shown
   // anew where it was shown (with `reshow`).
   #remake(next: Making | null, reshow = true, tried = this.#play(next)) {
-    const shown = this.#viewer.clip !== null && this.#viewer.clip === this.madeKey;
+    const shown = this.#figure.clip !== null && this.#figure.clip === this.madeKey;
     const was = this.making?.name;
     this.making = next;
     [this.made, this.madeProblem] = [tried.made, tried.problem];
-    this.#side.setClips();
+    this.#figure.setClips();
     if (!reshow || !shown) return;
     // the clip made, else the open file's of its name, else the one it was started from
-    const clips = this.#viewer.clips;
+    const clips = this.#figure.clips;
     const key = [this.madeKey, FILE + was, this.#from].find((k) => k !== null && k in clips);
     if (key)
-      void this.#side.whenPlaced(key, () =>
-        this.#side.applyPose(key, Math.min(this.#viewer.time, clips[key].duration)),
+      void this.#hooks.whenPlaced(key, () =>
+        this.#hooks.applyPose(key, Math.min(this.#figure.time, clips[key].duration)),
       );
     else this.#viewer.closeClip();
   }
@@ -451,17 +429,17 @@ export class ClipMaker {
 
   // The poses a key of the clip being made may name: the examples', the open file's and those made for it.
   #poseSpecs(m: Making): Record<string, PoseSpec> {
-    return { ...this.#side.examples.poses, ...this.#viewer.opened?.file.poses, ...m.poses };
+    return { ...this.#figure.examples.poses, ...this.#figure.opened?.file.poses, ...m.poses };
   }
 
   // The own pose's hold as the debug state keeps it, null without.
   #savedHold() {
-    return this.#viewer.holds && this.#viewer.placer.describe(this.#viewer.holds);
+    return this.#figure.own.holds && this.#figure.placer.describe(this.#figure.own.holds);
   }
 
   // The own pose as a pose made for a clip: its angles on its setup; its hold and legs that reach go on the key.
   #posed(): PoseSpec {
-    return poseOf({ angles: this.#viewer.angles!, setup: this.#viewer.setup, hold: null, reach: [] }, []);
+    return poseOf({ angles: this.#figure.own.angles!, setup: this.#figure.setup, hold: null, reach: [] }, []);
   }
 
   // A name for a pose made for the clip: `<clip>_1`, … that no pose of the examples, the file or the clip has.
@@ -469,10 +447,10 @@ export class ClipMaker {
     const taken = (name: string) =>
       !!(
         m.poses[name] ??
-        this.#viewer.opened?.file.poses?.[name] ??
-        this.#side.examples.poses?.[name] ??
-        this.#viewer.meta.poses[name] ??
-        (this.#viewer.library.some((s) => !!s.opened && name in s.opened.poses) || undefined)
+        this.#figure.opened?.file.poses?.[name] ??
+        this.#figure.examples.poses?.[name] ??
+        this.#figure.meta.poses[name] ??
+        (this.#figure.motion.library.some((s) => !!s.opened && name in s.opened.poses) || undefined)
       );
     return unused(taken, m.name, true);
   }
@@ -481,8 +459,8 @@ export class ClipMaker {
   // no other clip of the file.
   #madeFor(m: Making, pose: string): boolean {
     if (m.poses[pose]) return true;
-    const file = this.#viewer.opened?.file;
-    if (!file?.poses?.[pose] || this.#side.examples.poses?.[pose] || this.#viewer.meta.poses[pose]) return false;
+    const file = this.#figure.opened?.file;
+    if (!file?.poses?.[pose] || this.#figure.examples.poses?.[pose] || this.#figure.meta.poses[pose]) return false;
     const clips = Object.entries(file.clips ?? {}).filter(([name]) => name !== m.name);
     return !clips.some(([, clip]) => clip.keys.some((key) => key.pose === pose));
   }

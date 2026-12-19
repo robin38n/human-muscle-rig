@@ -9,7 +9,7 @@
   // the credit at the panel's foot: a modal dialog like the keyboard help, which gives focus back where it was.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  const meta = $derived(viewer.meta);
+  const meta = $derived(viewer.figure.meta);
   // the credit's addresses as links
   const parts = $derived(
     meta.attribution.split(/(https?:\/\/[^\s)]+)/).map((text, i) => ({ text, url: i % 2 === 1 ? text : null })),

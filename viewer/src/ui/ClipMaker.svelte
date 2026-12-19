@@ -23,18 +23,18 @@
   // on what equipment.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  const making = $derived(viewer.making!);
+  const making = $derived(viewer.maker.making!);
   const keys = $derived(making.clip.keys);
-  const k = $derived(viewer.key !== null && keys[viewer.key] ? viewer.key : null);
+  const k = $derived(viewer.maker.key !== null && keys[viewer.maker.key] ? viewer.maker.key : null);
   const last = $derived(keys.length - 1);
-  const shown = $derived(viewer.clip !== null && viewer.clip === viewer.madeKey);
+  const shown = $derived(viewer.figure.clip !== null && viewer.figure.clip === viewer.maker.madeKey);
   const playLabel = $derived(t(lang, shown && viewer.playing ? "pause" : "play"));
   // the next key: where the clip shown stands, else a second after the last key
   const next = $derived(
-    shown && !viewer.playing ? keyTime(viewer.time) : keys.length ? keyTime(keys[last].time + 1) : 0,
+    shown && !viewer.playing ? keyTime(viewer.figure.time) : keys.length ? keyTime(keys[last].time + 1) : 0,
   );
   let typed = $state<number | null>(null); // a time typed for the next key
-  const setups = $derived(viewer.setupNames);
+  const setups = $derived(viewer.figure.motion.setupNames);
   const name = (input: string) =>
     input
       .trim()
@@ -43,10 +43,10 @@
 
   function play() {
     if (shown) viewer.togglePlay();
-    else viewer.selectClip(viewer.madeKey);
+    else viewer.selectClip(viewer.maker.madeKey);
   }
   function add() {
-    viewer.addKey(typed ?? next);
+    viewer.maker.addKey(typed ?? next);
     typed = null;
     if (refused?.field === "add") refused = null;
   }
@@ -67,10 +67,10 @@
   });
   // The places the chosen key holds and those it lets go of, in the metadata's order; what it cannot let go of says why
   // under the rows and in the status region, until it lets go of something or another key is chosen.
-  const held = $derived(k === null ? null : viewer.keyHeld(k));
-  const letting = $derived(k === null ? [] : viewer.keyLetGo(k));
+  const held = $derived(k === null ? null : viewer.maker.keyHeld(k));
+  const letting = $derived(k === null ? [] : viewer.maker.keyLetGo(k));
   const places = $derived.by(() => {
-    const order = [...viewer.placer.anchors.keys()];
+    const order = [...viewer.figure.placer.anchors.keys()];
     return [...new Set([...(held ?? []), ...letting])].sort((a, b) => order.indexOf(a) - order.indexOf(b));
   });
   const NO: Record<LetGoNo, Key> = {
@@ -88,7 +88,7 @@
         })
       : "";
   function letGo(anchor: string, on: boolean) {
-    const refused = viewer.setKeyLetGo(k!, anchor, on);
+    const refused = viewer.maker.setKeyLetGo(k!, anchor, on);
     stays = refused && { refused, anchor };
     if (refused) say(stayWhy());
   }
@@ -98,8 +98,8 @@
   });
   function retime(input: HTMLInputElement, at: number) {
     const time = seconds(input.value);
-    viewer.setKeyTime(at, time);
-    const key = viewer.making!.clip.keys[viewer.key ?? at];
+    viewer.maker.setKeyTime(at, time);
+    const key = viewer.maker.making!.clip.keys[viewer.maker.key ?? at];
     judge("key", time, key?.time);
     input.value = (key ?? keys[at]).time.toFixed(2);
   }
@@ -107,7 +107,7 @@
 
 <section class="maker">
   <div class="maker-head">
-    <button class="icon-btn" aria-label={playLabel} disabled={!viewer.made} onclick={play} use:tip={playLabel}>
+    <button class="icon-btn" aria-label={playLabel} disabled={!viewer.maker.made} onclick={play} use:tip={playLabel}>
       {#if shown && viewer.playing}
         <Pause size={14} fill="currentColor" strokeWidth={0} />
       {:else}
@@ -121,17 +121,17 @@
       aria-label={t(lang, "moveName")}
       use:tip={{ name: t(lang, "moveName"), note: t(lang, "moveNameNote") }}
       onchange={(e) => {
-        viewer.renameClip(name(e.currentTarget.value));
-        e.currentTarget.value = viewer.making!.name;
+        viewer.maker.renameClip(name(e.currentTarget.value));
+        e.currentTarget.value = viewer.maker.making!.name;
       }}
     />
-    {#if viewer.made}
-      <span class="meta num">{viewer.made.duration.toFixed(1)} {t(lang, "seconds")}</span>
+    {#if viewer.maker.made}
+      <span class="meta num">{viewer.maker.made.duration.toFixed(1)} {t(lang, "seconds")}</span>
     {/if}
     <button
       class="icon-btn"
       aria-label={t(lang, "endMove")}
-      onclick={() => viewer.endClip()}
+      onclick={() => viewer.maker.endClip()}
       use:tip={{ name: t(lang, "endMove"), note: t(lang, "endMoveNote") }}
     >
       <X size={14} />
@@ -143,7 +143,7 @@
     <ol class="choices keys">
       {#each keys as key, i (i)}
         <li>
-          <button class="choice" aria-pressed={k === i} onclick={() => viewer.goToKey(i)}>
+          <button class="choice" aria-pressed={k === i} onclick={() => viewer.maker.goToKey(i)}>
             <span class="num at">{key.time.toFixed(2)} {t(lang, "seconds")}</span>
             <span class="pose-name">{poseName(lang, key.pose)}</span>
             {#if key.pass}<span class="meta">{t(lang, "passes")}</span>{/if}
@@ -174,7 +174,7 @@
           type="checkbox"
           checked={!!key.pass}
           disabled={k === 0 || k === last}
-          onchange={(e) => viewer.setKeyPass(k, e.currentTarget.checked)}
+          onchange={(e) => viewer.maker.setKeyPass(k, e.currentTarget.checked)}
         />
         {t(lang, "passes")}
       </label>
@@ -183,7 +183,7 @@
           class="icon-btn"
           aria-label={t(lang, "earlier")}
           disabled={k === 0}
-          onclick={() => viewer.moveKey(k, -1)}
+          onclick={() => viewer.maker.moveKey(k, -1)}
           use:tip={{ name: t(lang, "earlier"), note: t(lang, "earlierNote") }}
         >
           <ArrowUp size={15} strokeWidth={1.75} />
@@ -192,7 +192,7 @@
           class="icon-btn"
           aria-label={t(lang, "later")}
           disabled={k === last}
-          onclick={() => viewer.moveKey(k, 1)}
+          onclick={() => viewer.maker.moveKey(k, 1)}
           use:tip={{ name: t(lang, "later"), note: t(lang, "laterNote") }}
         >
           <ArrowDown size={15} strokeWidth={1.75} />
@@ -200,7 +200,7 @@
         <button
           class="icon-btn"
           aria-label={t(lang, "removeKey")}
-          onclick={() => viewer.removeKey(k)}
+          onclick={() => viewer.maker.removeKey(k)}
           use:tip={t(lang, "removeKey")}
         >
           <Trash size={15} strokeWidth={1.75} />
@@ -216,11 +216,11 @@
     <div class="anchors key-reach">
       <ReachRows
         {lang}
-        legs={viewer.legs}
-        arms={viewer.arms}
-        reaching={viewer.keyReach(k)}
-        can={(joint) => viewer.canKeyReach(k, joint)}
-        set={(joint, on) => viewer.setKeyReach(k, joint, on)}
+        legs={viewer.figure.own.legs}
+        arms={viewer.figure.own.arms}
+        reaching={viewer.maker.keyReach(k)}
+        can={(joint) => viewer.maker.canKeyReach(k, joint)}
+        set={(joint, on) => viewer.maker.setKeyReach(k, joint, on)}
       />
     </div>
     {#if keys.length > 1}
@@ -245,8 +245,8 @@
   <div class="key-add">
     <button
       class="btn"
-      disabled={k === null || !viewer.angles}
-      onclick={() => viewer.putBack()}
+      disabled={k === null || !viewer.figure.own.angles}
+      onclick={() => viewer.maker.putBack()}
       use:tip={{ note: t(lang, "putBackHint") }}
     >
       <Import size={15} strokeWidth={1.75} />{t(lang, "putBack")}
@@ -280,7 +280,7 @@
       class="switch"
       type="checkbox"
       checked={!!making.clip.loop}
-      onchange={(e) => viewer.setClipLoop(e.currentTarget.checked)}
+      onchange={(e) => viewer.maker.setClipLoop(e.currentTarget.checked)}
     />
   </label>
   <div class="setting-row">
@@ -289,7 +289,7 @@
       <select
         aria-label={t(lang, "equipment")}
         value={making.clip.setup ?? ""}
-        onchange={(e) => viewer.setClipSetup(e.currentTarget.value || null)}
+        onchange={(e) => viewer.maker.setClipSetup(e.currentTarget.value || null)}
       >
         <option value="">{t(lang, "noEquipment")}</option>
         {#each setups as setup (setup)}
@@ -301,8 +301,8 @@
     </label>
   </div>
 
-  {#if viewer.madeProblem}
-    <p class="hint file-problem">{t(lang, "cannotPlay", { reason: viewer.madeProblem })}</p>
+  {#if viewer.maker.madeProblem}
+    <p class="hint file-problem">{t(lang, "cannotPlay", { reason: viewer.maker.madeProblem })}</p>
   {:else if keys.length < 2}
     <p class="hint">{t(lang, "needKeys")}</p>
   {/if}

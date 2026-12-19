@@ -96,11 +96,11 @@
 
   // the stage's name says what it shows
   const shown = $derived(
-    viewer.clip
-      ? clipName(lang, viewer.clip)
-      : viewer.pose
-        ? poseName(lang, viewer.pose)
-        : viewer.angles
+    viewer.figure.clip
+      ? clipName(lang, viewer.figure.clip)
+      : viewer.figure.pose
+        ? poseName(lang, viewer.figure.pose)
+        : viewer.figure.own.angles
           ? t(lang, "custom")
           : poseName(lang, "rest"),
   );

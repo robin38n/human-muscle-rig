@@ -1,10 +1,8 @@
 import * as THREE from "three";
 import { type Body, type BodyId, bodiesIn, changeBody, startBody } from "./bodies";
-import { type DebugState, type Mark, type UseSource, poseSpec } from "./debug";
-import type { Held, Holds } from "./engine/holds";
-import { FPS, type Played } from "./engine/keys";
-import type { LetGoRefused, Making } from "./engine/making";
-import type { Clip, Lang, Meta, Mode, Pose, Use, Variant, Vec3, ViewSpec } from "./engine/meta";
+import { type DebugState, type Mark, poseSpec } from "./debug";
+import { FPS } from "./engine/keys";
+import type { Lang, Mode, Variant, Vec3, ViewSpec } from "./engine/meta";
 import * as model from "./engine/model";
 import type { Opened } from "./engine/motionfile";
 import {
@@ -18,7 +16,7 @@ import {
 } from "./engine/navigate";
 import { type Pane } from "./engine/panes";
 import { surfaceAt } from "./engine/pick";
-import type { Angles, Rig } from "./engine/rig";
+import type { Angles } from "./engine/rig";
 import { type Axis, type Place, moveAxis, moveBack } from "./engine/position";
 import {
   type DofRef,
@@ -33,22 +31,16 @@ import {
 } from "./engine/solver";
 import { type Role, ROLES } from "./engine/roles";
 import { wireStage } from "./engine/stage";
-import type { Stretch } from "./engine/stretch";
 import { createView, type View } from "./engine/view";
 import * as look from "./look";
 import { patchPick, toggleCells } from "./selection";
 import { DebugStates } from "./state/debug";
-import type { Origin, Shelf } from "./state/files";
 import { ClipMaker } from "./state/making.svelte";
 import { FILE, LIBRARY } from "./state/names";
-import type { Side } from "./state/side";
 import { OtherBody, shownBy } from "./state/other.svelte";
 import { Figure, type FigureParts, loadFigure, pickersOf } from "./state/figure.svelte";
 import { type Layout, type PaneUse, blocked, paneUses } from "./state/layout";
-import type { OwnPose } from "./state/own.svelte";
 import { History, type Snapshot } from "./state/undo";
-
-export type { Origin, Shelf };
 
 const MODES: Mode[] = ["normal", "xray", "isolate"];
 
@@ -161,6 +153,8 @@ export class Viewer {
   }>({ panes: [], handles: [], marks: [] });
   /** This body's figure: what it shows and how (state/figure.svelte.ts). */
   readonly figure: Figure;
+  /** The clip being made (state/making.svelte.ts). */
+  readonly maker: ClipMaker;
   readonly bodies: BodyId[];
   readonly handles: Handle[];
   readonly canvas: HTMLCanvasElement;
@@ -169,7 +163,6 @@ export class Viewer {
   #shows = false; // handles or marks were placed in the last frame (#place)
   #pick: ReturnType<typeof setTimeout> | undefined; // the pause before a pose the keys stepped to is placed (pickPose)
   #history: History; // undo and redo (state/undo.ts)
-  #maker: ClipMaker; // the clip being made (state/making.svelte.ts)
   #debug: DebugStates; // the debug state (state/debug.ts)
   #base: string; // the folders of the models and of the library (Viewer.load)
   #shelf: string;
@@ -215,117 +208,39 @@ export class Viewer {
     this.figure = new Figure(parts, {
       choices: this,
       redraw: () => (this.#view.state.dirty = true),
-      making: () => this.#maker,
+      making: () => this.maker,
       onOwn: () => (this.playing = false),
       open: (opened) => this.#open(opened),
     });
     this.#view.setBounds(() => this.figure.bounds());
-    this.handles = handles(this.rig);
-    const side = this.#side();
+    this.handles = handles(this.figure.rig);
     this.#history = new History({ snapshot: () => this.#snapshot(), restore: (s) => this.#restore(s) });
-    this.#maker = new ClipMaker(this, side);
-    this.#debug = new DebugStates(this, side);
+    const shows: Pick<Figure, "applyPose" | "whenPlaced"> = {
+      applyPose: (clip, time, pose) => this.#applyPose(clip, time, pose),
+      whenPlaced: (key, then) => this.#whenPlaced(key, then),
+    };
+    this.maker = new ClipMaker(this, { ...shows, record: (kind) => this.#history.record(kind) });
+    this.#debug = new DebugStates(this, {
+      ...shows,
+      view: this.#view,
+      clearHistory: () => this.#history.clear(),
+      show: (variant, compare, keepCamera) => this.#show(variant, compare, keepCamera),
+      applyLook: () => this.#applyLook(),
+    });
     this.figure.setClips();
-    this.layers = Object.fromEntries(this.meta.layers.map((l) => [l.id, true]));
+    this.layers = Object.fromEntries(this.figure.meta.layers.map((l) => [l.id, true]));
     this.#applyLook();
     look.watchSystemTheme(() => this.#applyLook());
     this.setMode("normal");
-    this.#applyPose(null, 0, this.meta.poses.stand ? "stand" : null); // relaxed stance; `rest` is the anatomical position
+    this.#applyPose(null, 0, this.figure.meta.poses.stand ? "stand" : null); // relaxed stance; `rest` is the anatomical position
     document.documentElement.lang = this.lang;
     const tab = startTab();
     if (tab !== this.tab) this.setTab(tab);
   }
 
-  // ---- this body's figure (state/figure.svelte.ts), as the interface reads it
-
-  get meta(): Meta {
-    return this.figure.meta;
-  }
-
-  get body(): BodyId {
-    return this.figure.body;
-  }
-
-  get rig(): Rig {
-    return this.figure.rig;
-  }
-
-  get stretch(): Stretch {
-    return this.figure.stretch;
-  }
-
-  get placer(): Holds {
-    return this.figure.placer;
-  }
-
-  get own(): OwnPose {
-    return this.figure.own;
-  }
-
-  /** The model drawn: the full one, or the lighter one (`meta.variants.lite`), which has the solid view only. */
-  get variant(): Variant {
-    return this.figure.variant;
-  }
-
   /** Both models side by side, in one pose and one view (the full one is `variant` then); the solid view only. */
   get compare(): boolean {
     return this.layout === "models";
-  }
-
-  get clip(): string | null {
-    return this.figure.clip;
-  }
-
-  get time(): number {
-    return this.figure.time;
-  }
-
-  get pose(): string | null {
-    return this.figure.pose;
-  }
-
-  get setup(): string | null {
-    return this.figure.setup;
-  }
-
-  get opened(): Opened | null {
-    return this.figure.opened;
-  }
-
-  get loading() {
-    return this.figure.loading;
-  }
-
-  get failed() {
-    return this.figure.failed;
-  }
-
-  get useFrom(): UseSource | null {
-    return this.figure.useFrom;
-  }
-
-  get stretched(): ReadonlyMap<number, number> {
-    return this.figure.stretched;
-  }
-
-  get file(): string {
-    return this.figure.file;
-  }
-
-  get hasLite(): boolean {
-    return this.figure.hasLite;
-  }
-
-  get shown(): Variant[] {
-    return this.figure.shown;
-  }
-
-  get use(): Use | null {
-    return this.figure.use;
-  }
-
-  skinnedPositions(layer: string, indices?: number[] | null) {
-    return this.figure.skinnedPositions(layer, indices);
   }
 
   // A clip at a time, else a pose, else the rest pose, each by key; the Joints tab only ever shows an own pose.
@@ -353,7 +268,7 @@ export class Viewer {
     clearTimeout(this.#pick);
     this.placing = null;
     this.figure.open(opened);
-    this.#maker.replay();
+    this.maker.replay();
     this.#reshow();
   }
 
@@ -363,7 +278,7 @@ export class Viewer {
     if (!this.figure.models[variant]) throw new Error(`no ${variant} model`);
     if (compare && !this.figure.models.lite) throw new Error("no lighter model to compare with");
     if (compare && blocked(this.layout, "models")) throw new Error("compare the two models or the two sexes, not both");
-    if (variant === this.variant && compare === this.compare) return;
+    if (variant === this.figure.variant && compare === this.compare) return;
     const entering = compare && !this.compare;
     this.figure.show(variant, compare);
     this.#beside?.show(variant, false);
@@ -383,90 +298,17 @@ export class Viewer {
 
   /** What is drawn is, or includes, the lighter model: the solid view of one part, without modes and layers. */
   get solidOnly(): boolean {
-    return this.variant === "lite" || this.compare;
+    return this.figure.variant === "lite" || this.compare;
   }
 
   /** The view modes of what is drawn; the lighter model has the solid view only (`meta.variants.lite.modes`). */
   get modes(): Mode[] {
-    return this.solidOnly ? (this.meta.variants?.lite?.modes ?? ["normal"]) : MODES;
-  }
-
-  // the motion files and the clip being made: state/files.ts and state/making.svelte.ts
-
-  get library(): Shelf[] {
-    return this.figure.motion.library;
-  }
-
-  get poses(): Record<string, Pose> {
-    return this.figure.motion.poses;
-  }
-
-  get clips(): Record<string, Clip> {
-    return this.figure.motion.clips;
-  }
-
-  get origins(): Origin[] {
-    return this.figure.motion.origins;
-  }
-
-  get setupNames(): string[] {
-    return this.figure.motion.setupNames;
-  }
-
-  get making(): Making | null {
-    return this.#maker.making;
-  }
-
-  get made(): (Clip & { frames: Played }) | null {
-    return this.#maker.made;
-  }
-
-  get madeProblem(): string {
-    return this.#maker.madeProblem;
-  }
-
-  get key(): number | null {
-    return this.#maker.key;
-  }
-
-  get madeKey(): string | null {
-    return this.#maker.madeKey;
+    return this.solidOnly ? (this.figure.meta.variants?.lite?.modes ?? ["normal"]) : MODES;
   }
 
   /** Posing by hand belongs to the Joints tab: the handles show while it is open. */
   get editing() {
     return this.tab === "joints";
-  }
-
-  // the own pose (state/own.svelte.ts)
-
-  get angles(): Angles | null {
-    return this.own.angles;
-  }
-
-  get rootTranslation(): Vec3 {
-    return this.own.rootTranslation;
-  }
-
-  get holds(): Held[] | null {
-    return this.own.holds;
-  }
-
-  get reach(): string[] {
-    return this.own.reach;
-  }
-
-  get base() {
-    return this.own.base;
-  }
-
-  /** Whether the own pose differs from where it started. */
-  get edited() {
-    return (
-      this.angles !== null &&
-      this.base !== null &&
-      (this.angles !== this.base.angles || this.holds !== this.base.holds || this.reach !== this.base.reach)
-    );
   }
 
   /** Open a tab; remembered. */
@@ -478,7 +320,7 @@ export class Viewer {
       // storage blocked: the tab is the first one at the next visit
     }
     if (tab !== "joints") this.handle = null;
-    else if (!this.angles) this.figure.takeOver();
+    else if (!this.figure.own.angles) this.figure.takeOver();
     this.#view.state.dirty = true; // redraw, which places or removes the handles
   }
 
@@ -518,7 +360,7 @@ export class Viewer {
   setMode(mode: Mode, opacity = this.opacity) {
     if (!MODES.includes(mode)) throw new Error(`unknown mode ${mode}`);
     if (!this.modes.includes(mode)) {
-      throw new Error(`the ${this.compare ? "comparison" : `${this.variant} model`} has no ${mode} mode`);
+      throw new Error(`the ${this.compare ? "comparison" : `${this.figure.variant} model`} has no ${mode} mode`);
     }
     this.mode = mode;
     this.opacity = opacity;
@@ -539,7 +381,7 @@ export class Viewer {
 
   /** Another body, in the view and the pose shown now: the page loads its files anew. This one ends the comparison. */
   setBody(body: BodyId) {
-    if (body === this.body) void this.setCompareBodies(false);
+    if (body === this.figure.body) void this.setCompareBodies(false);
     else if (this.bodies.includes(body)) changeBody(body, this.state());
   }
 
@@ -552,7 +394,7 @@ export class Viewer {
     if (on === this.compareBodies) return;
     if (!on) return this.#leaveBodies();
     if (blocked(this.layout, "sexes")) throw new Error("compare the two models or the two sexes, not both");
-    const other = this.bodies.find((b) => b !== this.body);
+    const other = this.bodies.find((b) => b !== this.figure.body);
     if (!other) throw new Error("no other body is built");
     const ticket = ++this.#ticket;
     this.layout = "sexes";
@@ -573,7 +415,7 @@ export class Viewer {
     for (const group of [...Object.values(beside.models).map((m) => m!.scene), ...beside.setups.values()]) {
       stage?.add(group);
     }
-    beside.show(this.variant, false);
+    beside.show(this.figure.variant, false);
     for (const m of Object.values(beside.models)) model.setMode(m!, this.mode, this.opacity);
     beside.applyCentre(this.scene.centre === "on", look.resolveTheme(this.theme));
     beside.only("none"); // drawn in its pane only
@@ -611,7 +453,7 @@ export class Viewer {
 
   /** What each pane of the layout shows: whose figure, which model, whether handles and marks, its name. */
   get paneUses(): PaneUse[] {
-    return paneUses(this.layout, this.variant, this.body);
+    return paneUses(this.layout, this.figure.variant, this.figure.body);
   }
 
   /** Both models side by side, the full one first, in the pose and the view shown now; off: the full model alone. */
@@ -718,7 +560,7 @@ export class Viewer {
         break;
       case "frame": {
         const cells = new Set([...this.highlight].flatMap((c) => [c, ...(this.figure.surfaceOf.get(c) ?? [])]));
-        const box = cellsBox(this.figure.model, cells, this.meta.palette.cells);
+        const box = cellsBox(this.figure.model, cells, this.figure.meta.palette.cells);
         part = !box.isEmpty();
         view.frame(part ? box : figure());
         break;
@@ -754,14 +596,14 @@ export class Viewer {
   selectClip(clip: string | null): Promise<void> {
     return this.#whenPlaced(clip, () => {
       this.playing = clip !== null;
-      this.loop = (clip === null ? undefined : this.clips[clip]?.loop) ?? true;
+      this.loop = (clip === null ? undefined : this.figure.clips[clip]?.loop) ?? true;
       this.#applyPose(clip, 0);
     });
   }
 
   /** Leave the clip for the pose the viewer starts in. */
   closeClip() {
-    this.selectPose(this.meta.poses.stand ? "stand" : "rest");
+    this.selectPose(this.figure.meta.poses.stand ? "stand" : "rest");
   }
 
   /** Show a pose by key; one of the library or the open file that cannot be placed stays out and is named in `failed`. */
@@ -769,7 +611,7 @@ export class Viewer {
     this.#drop();
     this.playing = false;
     if (!this.figure.placeable(pose)) return;
-    if (this.editing && this.angles) this.#history.record(); // the own pose it takes the place of comes back with undo
+    if (this.editing && this.figure.own.angles) this.#history.record(); // the own pose it takes the place of comes back with undo
     this.figure.seen.add(pose);
     this.#applyPose(null, 0, pose);
   }
@@ -790,7 +632,7 @@ export class Viewer {
   /** An own pose to edit, started from a pose of the examples, the library or the open file, with its holds. */
   startFrom(pose: string) {
     this.selectPose(pose); // taken over at once where the Joints tab is open
-    if (!this.angles && this.pose === pose) this.figure.takeOver();
+    if (!this.figure.own.angles && this.figure.pose === pose) this.figure.takeOver();
   }
 
   /** Stop placing the frames of a clip; what is shown stays. */
@@ -799,22 +641,22 @@ export class Viewer {
   }
 
   togglePlay() {
-    if (!this.clip) return;
+    if (!this.figure.clip) return;
     const duration = this.figure.duration();
-    if (!this.playing && !this.loop && this.time >= duration) this.figure.time = 0; // replay from the start
+    if (!this.playing && !this.loop && this.figure.time >= duration) this.figure.time = 0; // replay from the start
     this.playing = !this.playing;
   }
 
   scrub(time: number) {
     this.playing = false;
-    this.#applyPose(this.clip, time);
+    this.#applyPose(this.figure.clip, time);
   }
 
   /** One frame of the clip back (-1) or on (1), from the frame shown; paused. */
   stepFrame(by: -1 | 1) {
-    if (!this.clip) return;
+    if (!this.figure.clip) return;
     const last = Math.floor(this.figure.duration() * FPS + 1e-6);
-    this.scrub(Math.min(last, Math.max(0, Math.round(this.time * FPS) + by)) / FPS);
+    this.scrub(Math.min(last, Math.max(0, Math.round(this.figure.time * FPS) + by)) / FPS);
   }
 
   /**
@@ -831,20 +673,22 @@ export class Viewer {
 
   /** An own pose: named angles, standing on the floor unless `rootTranslation` says otherwise. */
   setAngles(angles: Angles, rootTranslation?: Vec3) {
-    this.own.start(angles, rootTranslation ?? this.rootTranslation, { place: !rootTranslation });
+    const { own } = this.figure;
+    own.start(angles, rootTranslation ?? own.rootTranslation, { place: !rootTranslation });
   }
 
   /** Back to the pose the editing started from, with its holds. */
   resetPose() {
-    if (!this.base) return;
+    const { own } = this.figure;
+    if (!own.base) return;
     this.#history.record();
-    this.own.reset();
+    own.reset();
   }
 
   /** Give up the holds and set the figure down on the floor. */
   letGo() {
     this.#history.record();
-    this.own.hold(null);
+    this.figure.own.hold(null);
   }
 
   /**
@@ -853,53 +697,32 @@ export class Viewer {
    * holds at once; letting the last one go sets it down on the floor.
    */
   setHold(name: string, on: string | null) {
-    if (!this.angles) return;
-    const anchor = this.placer.anchors.get(name);
+    const { own, placer } = this.figure;
+    if (!own.angles) return;
+    const anchor = placer.anchors.get(name);
     if (!anchor) throw new Error(`no anchor ${name}`);
     if (on !== null && !this.holdChoices(name).includes(on)) throw new Error(`${name} cannot be held on ${on}`);
     this.#history.record();
-    const was = this.holds ?? [];
+    const was = own.holds ?? [];
     const now = on === null ? null : { anchor, target: this.figure.target(anchor, on) };
     const held = was.some((h) => h.anchor === anchor)
       ? was.flatMap((h) => (h.anchor !== anchor ? [h] : now ? [now] : []))
       : [...was, ...(now ? [now] : [])];
-    this.own.hold(held);
+    own.hold(held);
   }
 
   /** Bend the limb of `joint` (a thigh or an upper arm) to its held foot or hand, or leave it as it is. */
   setReach(joint: string, on: boolean) {
-    if (!this.angles || (on && !this.canReach(joint))) return;
+    const { own } = this.figure;
+    if (!own.angles || (on && !own.canReach(joint))) return;
     this.#history.record();
-    this.own.setReach(joint, on);
-  }
-
-  /**
-   * Whether the limb of `joint` can bend to its place: a leg when both its heel and its ball are held, an arm when
-   * one anchor of its hand is.
-   */
-  canReach(joint: string): boolean {
-    return this.own.canReach(joint);
-  }
-
-  /** The thighs, by which `reach` names the legs, right then left. */
-  get legs(): string[] {
-    return this.own.legs;
-  }
-
-  /** The upper arms, by which `reach` names the arms, right then left; none where the rig has no shoulder rhythm. */
-  get arms(): string[] {
-    return this.own.arms;
-  }
-
-  /** What an anchor of the own pose is held on, as `setHold` takes it; null where it is free. */
-  heldOn(name: string): string | null {
-    return this.own.heldOn(name);
+    own.setReach(joint, on);
   }
 
   /** What an anchor can be held on: the floor, a pin where it has a point, and the props of the setup on stage. */
   holdChoices(name: string): string[] {
-    const point = this.placer.anchors.get(name)?.joint !== null;
-    const hand = !!this.meta.anchors[name]?.along; // a ring holds a hand's place on a bar (engine/rings.ts)
+    const point = this.figure.placer.anchors.get(name)?.joint !== null;
+    const hand = !!this.figure.meta.anchors[name]?.along; // a ring holds a hand's place on a bar (engine/rings.ts)
     const props = this.figure
       .props()
       .filter((p) => (p.kind === "band" ? false : p.kind === "ring" ? hand : point || p.kind === "box")); // a band holds nothing (engine/bands.ts)
@@ -908,25 +731,29 @@ export class Viewer {
 
   setAngle(joint: string, dof: string, value: number) {
     this.#history.record(`angle ${joint} ${dof}`);
-    const next = copyAngles(this.angles ?? {});
+    const { own } = this.figure;
+    const next = copyAngles(own.angles ?? {});
     (next[joint] ??= {})[dof] = value;
-    this.own.edit(next);
+    own.edit(next);
   }
 
   grip(handle: Handle): number {
-    return gripOf(this.rig, this.angles ?? {}, handle.grip);
+    const { rig, own } = this.figure;
+    return gripOf(rig, own.angles ?? {}, handle.grip);
   }
 
   setGrip(handle: Handle, value: number) {
     this.#history.record(`grip ${handle.id}`);
-    this.own.edit(setGrip(this.rig, this.angles ?? {}, handle.grip, value));
+    const { rig, own } = this.figure;
+    own.edit(setGrip(rig, own.angles ?? {}, handle.grip, value));
   }
 
   /** Rotations back to what they were when the editing started. */
   resetAngles(rotations: DofRef[]) {
-    if (!this.angles || !this.base) return;
+    const { own } = this.figure;
+    if (!own.angles || !own.base) return;
     this.#history.record();
-    this.own.edit(restore(this.angles, this.base.angles, rotations), true);
+    own.edit(restore(own.angles, own.base.angles, rotations), true);
   }
 
   /**
@@ -934,16 +761,18 @@ export class Viewer {
    * drag on the figure. The other two axes aim at `from`. Not while the figure keeps its holds.
    */
   moveHandle(handle: Handle, from: Place, axis: Axis, value: number) {
-    if (!this.angles || this.holds) return;
+    const { rig, own } = this.figure;
+    if (!own.angles || own.holds) return;
     this.#history.record(`move ${handle.id} ${axis}`);
-    this.own.edit(moveAxis(this.rig, this.angles, this.rootTranslation, handle, from, axis, value));
+    own.edit(moveAxis(rig, own.angles, own.rootTranslation, handle, from, axis, value));
   }
 
   /** One axis of a handle's place back to where it was when the editing started. */
   resetPlace(handle: Handle, axis: Axis) {
-    if (!this.angles || !this.base || this.holds) return;
+    const { rig, own } = this.figure;
+    if (!own.angles || !own.base || own.holds) return;
     this.#history.record();
-    this.own.edit(moveBack(this.rig, this.angles, this.rootTranslation, handle, axis, this.base), true);
+    own.edit(moveBack(rig, own.angles, own.rootTranslation, handle, axis, own.base), true);
   }
 
   /**
@@ -958,38 +787,35 @@ export class Viewer {
     } catch {
       return false;
     }
-    this.own.place();
+    this.figure.own.place();
     return !shown.lacks;
-  }
-
-  /** The end of an edit of the own pose (a slider let go): a figure that keeps no holds is set down on the floor. */
-  endEdit() {
-    this.own.end();
   }
 
   /** Take hold of a handle in a pane (the comparison has one set of handles in each). */
   beginDrag(id: string, pane = 0) {
+    const { rig, own } = this.figure;
     const handle = this.handles.find((h) => h.id === id);
-    if (!handle || !this.angles) return;
+    if (!handle || !own.angles) return;
     this.handle = id;
     if (!handle.drag.length) return; // this one only opens its rotations
     this.#history.record();
-    const world = this.rig.world(this.rig.solve(this.angles), this.rootTranslation);
-    const point = handlePoint(this.rig, world, handle);
+    const world = rig.world(rig.solve(own.angles), own.rootTranslation);
+    const point = handlePoint(rig, world, handle);
     const normal = this.#view.state.camera.getWorldDirection(new THREE.Vector3());
     this.#drag = { handle, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(normal, point), pane };
     this.#view.controls.enabled = false;
   }
 
   dragTo(clientX: number, clientY: number) {
-    if (!this.#drag || !this.angles) return;
+    const { rig, own } = this.figure;
+    if (!this.#drag || !own.angles) return;
     const target = this.#view
       .ray(clientX, clientY, this.#drag.pane)
       .intersectPlane(this.#drag.plane, new THREE.Vector3());
     if (!target) return;
     this.dragging = true;
-    const placed = this.own.lookAhead((anchor) => this.figure.skin(anchor));
-    this.own.edit(drag(this.rig, this.angles, this.rootTranslation, this.#drag.handle, target, 16, placed));
+    const placed = own.lookAhead((anchor) => this.figure.skin(anchor));
+    own.edit(drag(rig, own.angles, own.rootTranslation, this.#drag.handle, target, 16, placed));
   }
 
   endDrag() {
@@ -997,19 +823,20 @@ export class Viewer {
     this.#drag = null;
     this.dragging = false;
     this.#view.controls.enabled = true;
-    this.own.end();
+    this.figure.own.end();
   }
 
   /** The own pose as an entry for rig/motion.yaml. */
   poseText(name = "my_pose"): string {
-    const kept = this.angles &&
-      this.holds?.length && {
-        setup: this.setup,
-        hold: this.placer.describe(this.holds),
+    const { own, placer, setup } = this.figure;
+    const kept = own.angles &&
+      own.holds?.length && {
+        setup,
+        hold: placer.describe(own.holds),
         props: this.figure.props(),
-        reach: this.reach,
+        reach: own.reach,
       };
-    return poseSpec(name, this.angles ?? this.figure.currentAngles(), kept || undefined);
+    return poseSpec(name, own.angles ?? this.figure.currentAngles(), kept || undefined);
   }
 
   // ---- undo (state/undo.ts)
@@ -1024,108 +851,17 @@ export class Viewer {
 
   // What an edit is about to change: the own pose, and the clip being made as the clip maker keeps it.
   #snapshot(): Snapshot {
-    return { ...this.own.snapshot(), setup: this.setup, ...this.#maker.snapshot() };
+    return { ...this.figure.own.snapshot(), setup: this.figure.setup, ...this.maker.snapshot() };
   }
 
   // Back to a snapshot: the clip being made, then the own pose where there was one (what was shown otherwise stays).
   #restore(s: Snapshot) {
-    this.#maker.restore(s, !s.angles);
+    this.maker.restore(s, !s.angles);
     if (!s.angles) return;
     this.#drop();
-    if (s.setup !== this.setup) this.figure.showSetup(s.setup && this.figure.setups.has(s.setup) ? s.setup : null);
-    this.own.restore(s);
-  }
-
-  // ---- motion files (state/files.ts)
-
-  openFile(text: string, name: string) {
-    this.figure.motion.openFile(text, name);
-  }
-
-  closeFile() {
-    this.figure.motion.closeFile();
-  }
-
-  saveFile(): { name: string; text: string } {
-    return this.figure.motion.saveFile();
-  }
-
-  get savable(): boolean {
-    return this.figure.motion.savable;
-  }
-
-  // ---- clips made in the viewer (state/making.svelte.ts)
-
-  makeClip(from: string | null = null) {
-    this.#maker.makeClip(from);
-  }
-
-  endClip() {
-    this.#maker.endClip();
-  }
-
-  renameClip(name: string) {
-    this.#maker.renameClip(name);
-  }
-
-  addKey(time: number) {
-    this.#maker.addKey(time);
-  }
-
-  removeKey(k: number) {
-    this.#maker.removeKey(k);
-  }
-
-  moveKey(k: number, by: -1 | 1) {
-    this.#maker.moveKey(k, by);
-  }
-
-  setKeyTime(k: number, time: number) {
-    this.#maker.setKeyTime(k, time);
-  }
-
-  setKeyPass(k: number, on: boolean) {
-    this.#maker.setKeyPass(k, on);
-  }
-
-  goToKey(k: number) {
-    this.#maker.goToKey(k);
-  }
-
-  putBack() {
-    this.#maker.putBack();
-  }
-
-  keyReach(k: number): string[] {
-    return this.#maker.keyReach(k);
-  }
-
-  canKeyReach(k: number, joint: string): boolean {
-    return this.#maker.canKeyReach(k, joint);
-  }
-
-  setKeyReach(k: number, joint: string, on: boolean) {
-    this.#maker.setKeyReach(k, joint, on);
-  }
-
-  keyHeld(k: number): string[] | null {
-    return this.#maker.keyHeld(k);
-  }
-
-  keyLetGo(k: number): string[] {
-    return this.#maker.keyLetGo(k);
-  }
-
-  setKeyLetGo(k: number, anchor: string, on: boolean): LetGoRefused | null {
-    return this.#maker.setKeyLetGo(k, anchor, on);
-  }
-
-  setClipLoop(on: boolean) {
-    this.#maker.setClipLoop(on);
-  }
-
-  setClipSetup(setup: string | null) {
-    this.#maker.setClipSetup(setup);
+    if (s.setup !== this.figure.setup)
+      this.figure.showSetup(s.setup && this.figure.setups.has(s.setup) ? s.setup : null);
+    this.figure.own.restore(s);
   }
 
   // ---- the figure under the pointer
@@ -1146,7 +882,7 @@ export class Viewer {
     const figure = this.figure.models[variant]!;
     if (this.marking && this.tab === "debug") {
       const alpha = this.figure.palette.image.data as Uint8Array;
-      const hit = surfaceAt(figure, this.meta, this.#view.ray(clientX, clientY, pane), alpha);
+      const hit = surfaceAt(figure, this.figure.meta, this.#view.ray(clientX, clientY, pane), alpha);
       if (hit) {
         const { cell, layer, point, vertex } = hit;
         const rest = model.restPosition(figure, layer, vertex);
@@ -1199,14 +935,14 @@ export class Viewer {
     const frame = (now: number) => {
       const dt = ((now - last) / 1000) * this.speed;
       last = now;
-      if (this.playing && this.clip) {
+      if (this.playing && this.figure.clip) {
         const duration = this.figure.duration();
-        let t = this.time + dt;
+        let t = this.figure.time + dt;
         if (t >= duration) {
           if (this.loop) t %= duration;
           else [t, this.playing] = [duration, false];
         }
-        this.#applyPose(this.clip, t);
+        this.#applyPose(this.figure.clip, t);
       }
       if (this.#view.state.dirty) this.render();
       requestAnimationFrame(frame);
@@ -1217,61 +953,30 @@ export class Viewer {
 
   // ---- internals
 
-  // The figure's side as the parts in state/ call it (state/side.ts).
-  #side(): Side {
-    const f = this.figure;
-    return {
-      figure: f,
-      examples: f.examples,
-      view: this.#view,
-      record: (kind) => this.#history.record(kind),
-      clearHistory: () => this.#history.clear(),
-      own: f.own,
-      takeOver: () => f.takeOver(),
-      putOn: (setup) => f.putOn(setup),
-      applyPose: (...args) => this.#applyPose(...args),
-      whenPlaced: (key, then) => this.#whenPlaced(key, then),
-      showSetup: (name) => f.showSetup(name),
-      hasSetup: (name) => f.setups.has(name),
-      showUse: (from) => f.showUse(from),
-      setClips: () => f.setClips(),
-      open: (opened) => this.#open(opened),
-      addSetup: (name, props) => f.addSetup(name, props),
-      show: (...args) => this.#show(...args),
-      hasModel: (variant) => !!f.models[variant],
-      currentAngles: () => f.currentAngles(),
-      currentPose: () => model.currentPose(f.model),
-      applyLook: () => this.#applyLook(),
-      restretch: () => f.restretch(),
-      repaint: () => f.repaint(),
-      fileOf: (key) => f.motion.fileOf(key),
-      keyOf: (kind, ref) => f.motion.keyOf(kind, ref),
-      refOf: (kind, key) => f.motion.refOf(kind, key),
-      takenAlong: (file, names) => f.motion.takenAlong(file, names),
-      shelfSetups: () => f.motion.shelfSetups,
-      props: () => f.props(),
-      rebuildMaking: (making, key) => this.#maker.rebuild(making, key),
-    };
-  }
-
   // What was shown, as the files now give it: a pose or clip by its key, or the pose the viewer starts in where it
   // is gone. An own pose stays, without the equipment and holds of a setup that is gone.
   #reshow() {
-    if (this.angles) {
-      const gone = this.setup && !this.figure.setups.has(this.setup);
-      this.figure.showSetup(gone ? null : this.setup);
+    const { figure } = this;
+    if (figure.own.angles) {
+      const gone = figure.setup && !figure.setups.has(figure.setup);
+      figure.showSetup(gone ? null : figure.setup);
       if (gone) this.letGo();
       return;
     }
-    const key = this.clip;
-    const clip = key && this.clips[key];
+    const key = figure.clip;
+    const clip = key && figure.clips[key];
     if (key && clip) {
       // a clip of the file opened anew has its frames placed anew; the figure stays as it was meanwhile
-      const time = Math.min(this.time, clip.duration);
-      if (this.figure.unplaced(key)) [this.figure.clip, this.playing] = [null, false];
+      const time = Math.min(figure.time, clip.duration);
+      if (figure.unplaced(key)) [figure.clip, this.playing] = [null, false];
       void this.#whenPlaced(key, () => this.#applyPose(key, time));
-    } else if (this.clip) this.closeClip();
-    else this.#applyPose(null, 0, this.pose && this.poses[this.pose] ? this.pose : this.poses.stand ? "stand" : "rest");
+    } else if (figure.clip) this.closeClip();
+    else
+      this.#applyPose(
+        null,
+        0,
+        figure.pose && figure.poses[figure.pose] ? figure.pose : figure.poses.stand ? "stand" : "rest",
+      );
   }
 
   // The theme on the page and on the stage, and the scene options.
@@ -1285,14 +990,15 @@ export class Viewer {
 
   // The handles and marks as each pane draws them: the same points through the one camera.
   #place() {
+    const { rig, own } = this.figure;
     const panes = this.#view.panes();
     const uses = this.paneUses;
     const mine = (k: number) => uses[k]?.own ?? true; // the other body's pane shows none of these
     const handles = panes.map(() => ({}) as Record<string, [number, number]>);
     const points: THREE.Vector3[] = [];
-    if (this.editing && this.angles && this.uiVisible) {
-      const world = this.rig.world(this.rig.solve(this.angles), this.rootTranslation);
-      points.push(...this.handles.map((h) => handlePoint(this.rig, world, h)));
+    if (this.editing && own.angles && this.uiVisible) {
+      const world = rig.world(rig.solve(own.angles), own.rootTranslation);
+      points.push(...this.handles.map((h) => handlePoint(rig, world, h)));
       panes.forEach(
         (_, k) => mine(k) && this.#view.project(points, k).forEach((p, i) => (handles[k][this.handles[i].id] = p)),
       );
@@ -1339,9 +1045,9 @@ export class Viewer {
     const { x, y, width, height } = this.#view.pixel(clientX, clientY, pane);
     const through = this.mode === "xray" && this.xrayPick;
     this.figure.only("none");
-    beside.only(this.variant);
+    beside.only(this.figure.variant);
     try {
-      return beside.cellIn(this.variant, this.#view.state.camera, x, y, width, height, through);
+      return beside.cellIn(this.figure.variant, this.#view.state.camera, x, y, width, height, through);
     } finally {
       beside.only("none");
       this.figure.only(null);

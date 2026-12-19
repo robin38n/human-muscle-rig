@@ -14,11 +14,8 @@ export interface Other {
   follow(clip: string | null, time: number): void;
 }
 
-/** What the other body follows of this one. */
-type Source = Pick<
-  Viewer,
-  "state" | "useFrom" | "pose" | "clip" | "time" | "setup" | "angles" | "rootTranslation" | "holds" | "reach"
->;
+/** What the other body follows of this one: its state, and its figure's pose, clip and own pose. */
+type Source = Pick<Viewer, "state" | "figure">;
 
 /**
  * Of a view what the other body is handed: not the points marked, which are on this one's skin, nor the file open or
@@ -78,8 +75,8 @@ export class OtherBody {
 
   /** After a frame this body drew: the clip's time, and the view where it changed. */
   follow() {
-    const s = this.#source;
-    this.#other.follow(s.clip, s.time);
+    const { clip, time } = this.#source.figure;
+    this.#other.follow(clip, time);
     const view = this.#key();
     if (view.length === this.#followed.length && view.every((v, i) => Object.is(v, this.#followed[i]))) return;
     this.#followed = view;
@@ -95,8 +92,8 @@ export class OtherBody {
   // view chosen, the same for both figures, reaches it apart. A state of the source is replaced where it changes, so a
   // reference says it.
   #key(): unknown[] {
-    const s = this.#source;
-    return [s.useFrom, s.pose, s.clip, s.setup, s.angles, s.rootTranslation, s.holds, s.reach];
+    const { useFrom, pose, clip, setup, own } = this.#source.figure;
+    return [useFrom, pose, clip, setup, own.angles, own.rootTranslation, own.holds, own.reach];
   }
 
   // One handing at a time: a change meanwhile is handed on after it.

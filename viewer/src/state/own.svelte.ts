@@ -82,6 +82,15 @@ export class OwnPose {
     return ["heel", "ball"].every((part) => this.heldOn(part + side) !== null);
   }
 
+  /** Whether it differs from where it started. */
+  get edited(): boolean {
+    return (
+      this.angles !== null &&
+      this.base !== null &&
+      (this.angles !== this.base.angles || this.holds !== this.base.holds || this.reach !== this.base.reach)
+    );
+  }
+
   /** What an anchor is held on: `pin` or the prop's id (`floor` among them); null where it is free. */
   heldOn(name: string): string | null {
     const target = this.holds?.find((h) => h.anchor.name === name)?.target;

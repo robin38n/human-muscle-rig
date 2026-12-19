@@ -34,13 +34,13 @@
 
   $effect(() => {
     const now: Seen = {
-      pose: viewer.clip ? null : viewer.pose,
-      clip: viewer.clip,
+      pose: viewer.figure.clip ? null : viewer.figure.pose,
+      clip: viewer.figure.clip,
       playing: viewer.playing,
-      loading: viewer.loading?.clip ?? null,
-      failed: viewer.failed,
+      loading: viewer.figure.loading?.clip ?? null,
+      failed: viewer.figure.failed,
       highlight: viewer.highlight.size,
-      file: viewer.opened?.name ?? null,
+      file: viewer.figure.opened?.name ?? null,
     };
     const lang = untrack(() => viewer.lang);
     if (was) queue(news(lang, was, now));

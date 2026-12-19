@@ -1,5 +1,5 @@
 import { nameOf } from "../debug";
-import type { Origin } from "../state.svelte";
+import type { Origin } from "../state/files";
 
 // The lists of poses and moves as the panel shows them and the keys on the stage step through them.
 

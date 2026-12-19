@@ -10,7 +10,7 @@
   // the anchors of the metadata by their name without the side, the right one first
   const rows = $derived.by(() => {
     const out: { name: string; anchors: string[] }[] = [];
-    for (const anchor of viewer.placer.anchors.keys()) {
+    for (const anchor of viewer.figure.placer.anchors.keys()) {
       const name = anchor.replace(/_[rl]$/, "");
       const row = out.find((r) => r.name === name);
       if (row) row.anchors.push(anchor);
@@ -32,7 +32,7 @@
   {#each rows as row (row.name)}
     <span class="name">{anchorName(lang, row.name)}</span>
     {#each row.anchors as anchor (anchor)}
-      {@const on = viewer.heldOn(anchor)}
+      {@const on = viewer.figure.own.heldOn(anchor)}
       <label class="select" class:on={on !== null} class:both={row.anchors.length === 1}>
         <select
           aria-label={t(lang, "heldOn", { anchor: sideName(anchor, row.name) })}
@@ -51,10 +51,10 @@
   {/each}
   <ReachRows
     {lang}
-    legs={viewer.legs}
-    arms={viewer.arms}
-    reaching={viewer.reach}
-    can={(joint) => viewer.canReach(joint)}
+    legs={viewer.figure.own.legs}
+    arms={viewer.figure.own.arms}
+    reaching={viewer.figure.own.reach}
+    can={(joint) => viewer.figure.own.canReach(joint)}
     set={(joint, on) => viewer.setReach(joint, on)}
   />
 </div>

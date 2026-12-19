@@ -156,7 +156,7 @@ export function viewer(
     // a click in a pane, where the picker of the model drawn there finds `cell`
     click: (cell: number | null, pane = 0) => {
       touched.pane = pane;
-      hits[v.compare ? (["full", "lite"] as const)[pane] : v.variant] = cell;
+      hits[v.compare ? (["full", "lite"] as const)[pane] : v.figure.variant] = cell;
       v.click(0, 0);
     },
     /** Record which models of another figure are on in each pane drawn. */

@@ -36,7 +36,7 @@
 
 <aside id="panel" aria-label={t(lang, "panel")}>
   <header class="panel-head">
-    <p class="product">{viewer.meta.name} <span class="version">{viewer.meta.version}</span></p>
+    <p class="product">{viewer.figure.meta.name} <span class="version">{viewer.figure.meta.version}</span></p>
     <div class="head-tools">
       <button
         class="icon-btn"

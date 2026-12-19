@@ -7,11 +7,12 @@
   // A slider per rotation of the joint within its limits, for what dragging cannot express.
   let { viewer, handle }: { viewer: Viewer; handle: Handle } = $props();
   const lang = $derived(viewer.lang);
-  const angles = $derived(viewer.angles ?? {});
-  const start = $derived(viewer.base?.angles ?? angles);
+  const { rig, own } = $derived(viewer.figure);
+  const angles = $derived(own.angles ?? {});
+  const start = $derived(own.base?.angles ?? angles);
   const rows = $derived(
     handle.box.map((ref) => {
-      const [min, max] = viewer.rig.limit(viewer.rig.index.get(ref.joint)!, ref.dof);
+      const [min, max] = rig.limit(rig.index.get(ref.joint)!, ref.dof);
       return { ...ref, min, max, value: angles[ref.joint]?.[ref.dof] ?? 0 };
     }),
   );
@@ -34,7 +35,7 @@
     zero={Math.min(row.max, Math.max(row.min, 0))}
     changed={differs(angles, start, [row])}
     oninput={(v) => viewer.setAngle(row.joint, row.dof, v)}
-    onchange={() => viewer.endEdit()}
+    onchange={() => own.end()}
     onreset={() => viewer.resetAngles([row])}
   />
 {/each}
@@ -49,7 +50,7 @@
     value={grip}
     changed={differs(angles, start, fingers)}
     oninput={(v) => viewer.setGrip(handle, v)}
-    onchange={() => viewer.endEdit()}
+    onchange={() => own.end()}
     onreset={() => viewer.resetAngles(fingers)}
   />
 {/if}

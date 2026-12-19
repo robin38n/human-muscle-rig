@@ -11,7 +11,7 @@
   let { viewer }: { viewer: Viewer } = $props();
   const SPEEDS = [0.25, 0.5, 1];
   const lang = $derived(viewer.lang);
-  const duration = $derived(viewer.clips[viewer.clip ?? ""]?.duration ?? 1);
+  const duration = $derived(viewer.figure.clips[viewer.figure.clip ?? ""]?.duration ?? 1);
   const playLabel = $derived(t(lang, viewer.playing ? "pause" : "play"));
   const seconds = $derived(t(lang, "seconds"));
 </script>
@@ -30,17 +30,17 @@
       <Play size={15} fill="currentColor" strokeWidth={0} />
     {/if}
   </button>
-  <span class="clip-name">{clipName(lang, viewer.clip ?? "")}</span>
+  <span class="clip-name">{clipName(lang, viewer.figure.clip ?? "")}</span>
   <Range
     min={0}
     max={duration}
     step={0.01}
-    value={viewer.time}
+    value={viewer.figure.time}
     label={t(lang, "time")}
-    valuetext="{viewer.time.toFixed(2)} / {duration.toFixed(2)} {seconds}"
+    valuetext="{viewer.figure.time.toFixed(2)} / {duration.toFixed(2)} {seconds}"
     oninput={(v) => viewer.scrub(v)}
   />
-  <span class="time num">{viewer.time.toFixed(2)} / {duration.toFixed(2)} {t(lang, "seconds")}</span>
+  <span class="time num">{viewer.figure.time.toFixed(2)} / {duration.toFixed(2)} {t(lang, "seconds")}</span>
   <div class="seg" role="group" aria-label={t(lang, "speed")}>
     {#each SPEEDS as s (s)}
       <button aria-pressed={viewer.speed === s} onclick={() => (viewer.speed = s)}>{s}×</button>
