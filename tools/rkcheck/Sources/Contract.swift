@@ -13,6 +13,7 @@ struct Metadata: Decodable {
         let usdPrim: String
         let defaultColor: [Int]
         let cells: [Int]
+        let cover: Bool?
     }
     struct Structure: Decodable {
         let id: String
