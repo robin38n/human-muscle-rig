@@ -1126,8 +1126,9 @@ def test_a_foot_let_go_in_a_plank_steps_out_and_back_and_passes_every_check_of_p
 
 
 def _degrees(a, b):
-    """Degrees between quaternions, joint by joint."""
-    return np.degrees(2 * np.arccos(np.clip(np.abs(np.sum(a * b, axis=-1)), 0, 1)))
+    """Degrees between quaternions, including turns too small to resolve from the cosine alone."""
+    relative = pose.qmul(a, pose.qconj(b))
+    return np.degrees(2 * np.arctan2(np.linalg.norm(relative[..., :3], axis=-1), np.abs(relative[..., 3])))
 
 
 def _fixture(m, path, clip, baked):
