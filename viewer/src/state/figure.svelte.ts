@@ -389,8 +389,9 @@ export class Figure {
     for (const group of groups) {
       group.removeFromParent();
       group.traverse((o) => {
-        const mesh = o as THREE.Mesh;
+        const mesh = o as THREE.SkinnedMesh;
         mesh.geometry?.dispose();
+        mesh.skeleton?.dispose(); // its bone texture
         for (const m of [mesh.material ?? []].flat()) m.dispose();
       });
     }

@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 import type { Body } from "../bodies";
 import type { Variant } from "../engine/meta";
@@ -61,6 +62,18 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
       [1, 1],
       [0, 0],
     ]); // hers go with her figure // prettier-ignore
+  });
+
+  it("lets go of the bone texture of the other body's skeleton when left", async () => {
+    const { his, hers } = pair();
+    const mesh = new THREE.SkinnedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+    mesh.bind(new THREE.Skeleton([new THREE.Bone()]));
+    hers.figures.full.scene.add(mesh);
+    const dispose = vi.spyOn(mesh.skeleton, "dispose");
+    await his.v.setCompareBodies(true);
+    expect(dispose).not.toHaveBeenCalled();
+    await his.v.setCompareBodies(false);
+    expect(dispose).toHaveBeenCalledOnce();
   });
 
   it("compares the two models or the two sexes, never both, and draws the model chosen in both panes", async () => {
