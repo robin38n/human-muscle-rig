@@ -2,6 +2,7 @@
 // lists them in bodies.json), so showing another one loads the page anew; the view goes along.
 import type { DebugState } from "./debug";
 import { viewBeside, written } from "./state/other.svelte";
+import { saved } from "./storage";
 
 export type BodyId = "male" | "female";
 export interface Body {
@@ -23,15 +24,9 @@ export async function bodiesIn(base: string): Promise<Body[]> {
 
 /** The body to start on: ?body=<id> in the page's URL, else the one chosen last time, else the first. */
 export function startBody(bodies: Body[], search: string): Body {
-  let saved: string | null = null;
-  try {
-    saved = localStorage.getItem(BODY_KEY);
-  } catch {
-    // storage blocked
-  }
-  const asked = new URLSearchParams(search).get("body");
-  const named = (id: string | null) => bodies.find((b) => b.id === id);
-  return named(asked) ?? named(saved) ?? bodies[0];
+  const ids = bodies.map((b) => b.id);
+  const id = ids.find((i) => i === new URLSearchParams(search).get("body")) ?? saved(BODY_KEY, ids, ids[0]);
+  return bodies[ids.indexOf(id)];
 }
 
 /**

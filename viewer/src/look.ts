@@ -5,6 +5,7 @@ import type { Background, Floor, Look, Theme } from "./engine/backdrop";
 import { CENTRES } from "./engine/mass";
 import type { Centre } from "./engine/mass";
 import type { Key } from "./i18n";
+import { save, saved } from "./storage";
 
 /** What the stage shows: the backdrop, and whether the centre of mass is marked. */
 export type StageLook = Look & { centre: Centre };
@@ -29,16 +30,6 @@ export const CENTRE_TEXT: Record<Centre, Key> = { off: "centreOff", on: "centreO
 // index.html reads the theme under the same key before the first paint
 const KEYS = { theme: "hmr.theme", floor: "hmr.floor", background: "hmr.background", centre: "hmr.centre" };
 
-function saved<T extends string>(key: string, known: readonly T[], fallback: T): T {
-  try {
-    const value = localStorage.getItem(key);
-    if (known.includes(value as T)) return value as T;
-  } catch {
-    // storage blocked
-  }
-  return fallback;
-}
-
 /** The theme chosen last time, else the system's. */
 export const startTheme = (): ThemeChoice => saved(KEYS.theme, THEME_CHOICES, "system");
 
@@ -50,11 +41,7 @@ export const startScene = (): SceneOptions => ({
 });
 
 export function remember(choice: Partial<{ theme: ThemeChoice } & SceneOptions>) {
-  try {
-    for (const [name, value] of Object.entries(choice)) localStorage.setItem(KEYS[name as keyof typeof KEYS], value);
-  } catch {
-    // storage blocked: the choice lasts until the page is closed
-  }
+  for (const [name, value] of Object.entries(choice)) save(KEYS[name as keyof typeof KEYS], value);
 }
 
 const systemDark = () => matchMedia("(prefers-color-scheme: dark)");
@@ -62,7 +49,6 @@ const systemDark = () => matchMedia("(prefers-color-scheme: dark)");
 export const resolveTheme = (choice: ThemeChoice): Theme =>
   choice === "system" ? (systemDark().matches ? "dark" : "light") : choice;
 
-/** Calls back when the system changes between light and dark. */
 /** Calls `changed` when the system's theme changes; returns what stops it. */
 export function watchSystemTheme(changed: () => void): () => void {
   const query = systemDark();

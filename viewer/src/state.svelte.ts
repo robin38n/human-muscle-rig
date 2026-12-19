@@ -41,6 +41,7 @@ import { OtherBody, shownBy } from "./state/other.svelte";
 import { Figure, type FigureParts, loadFigure, pickersOf } from "./state/figure.svelte";
 import { type Layout, type PaneUse, blocked, paneUses } from "./state/layout";
 import { History, type Snapshot } from "./state/undo";
+import { save, saved } from "./storage";
 
 const MODES: Mode[] = ["normal", "xray", "isolate"];
 
@@ -52,45 +53,6 @@ const XRAY_PICK_KEY = "hmr.xrayPick";
 const SCROLL_KEY = "hmr.scroll";
 const TAB_KEY = "hmr.tab";
 const STEP_PAUSE = 150; // ms without another step before a pose that takes long to place is placed (pickPose)
-
-// The language chosen last time, else the browser's.
-function startLang(): Lang {
-  try {
-    const saved = localStorage.getItem(LANG_KEY);
-    if (saved === "en" || saved === "de") return saved;
-  } catch {
-    // storage blocked
-  }
-  return navigator.language.toLowerCase().startsWith("de") ? "de" : "en";
-}
-
-// The tab open last time, else Anatomy.
-function startTab(): Tab {
-  try {
-    const saved = localStorage.getItem(TAB_KEY);
-    return TABS.find((tab) => tab === saved) ?? "anatomy";
-  } catch {
-    return "anatomy"; // storage blocked
-  }
-}
-
-// Whether clicks in X-ray select soft tissue, as chosen last time.
-function startXrayPick(): boolean {
-  try {
-    return localStorage.getItem(XRAY_PICK_KEY) === "1";
-  } catch {
-    return false; // storage blocked
-  }
-}
-
-// What a two-finger scroll on the stage does, as chosen last time: it turns the figure unless zoom was chosen.
-function startScrollUse(): ScrollUse {
-  try {
-    return localStorage.getItem(SCROLL_KEY) === "zoom" ? "zoom" : "turn";
-  } catch {
-    return "turn"; // storage blocked
-  }
-}
 
 export interface PoseRequest {
   clip?: string | null;
@@ -106,9 +68,9 @@ export class Viewer {
   mode = $state<Mode>("normal");
   opacity = $state(0.22);
   /** In X-ray a click selects the frontmost structure, soft tissue included; off: only what is drawn solid. */
-  xrayPick = $state(startXrayPick());
+  xrayPick = $state(saved(XRAY_PICK_KEY, ["0", "1"], "0") === "1");
   /** What a two-finger scroll on the stage does; a mouse wheel's notch zooms either way (engine/navigate.ts). */
-  scrollUse = $state<ScrollUse>(startScrollUse());
+  scrollUse = $state<ScrollUse>(saved(SCROLL_KEY, ["turn", "zoom"], "turn"));
   /** The last change of view by a stage key or the View menu, for the stage's live region; `n` counts them. */
   viewNote = $state.raw<(ViewNote & { n: number }) | null>(null);
   highlight = $state.raw<ReadonlySet<number>>(new Set());
@@ -119,7 +81,8 @@ export class Viewer {
   /** Roles set through `hmr.setRoles`: structure ids with their intensity, by role. */
   roles = $state.raw<Partial<Record<Role, Record<string, number>>>>({});
   layers = $state<Record<string, boolean>>({});
-  lang = $state<Lang>(startLang());
+  /** The language chosen last time, else the browser's. */
+  lang = $state<Lang>(saved(LANG_KEY, ["en", "de"], navigator.language.toLowerCase().startsWith("de") ? "de" : "en"));
   theme = $state<look.ThemeChoice>(look.startTheme());
   scene = $state<look.SceneOptions>(look.startScene());
   uiVisible = $state(true);
@@ -235,7 +198,7 @@ export class Viewer {
     this.setMode("normal");
     this.#applyPose(null, 0, this.figure.meta.poses.stand ? "stand" : null); // relaxed stance; `rest` is the anatomical position
     document.documentElement.lang = this.lang;
-    const tab = startTab();
+    const tab = saved(TAB_KEY, TABS, "anatomy");
     if (tab !== this.tab) this.setTab(tab);
   }
 
@@ -315,11 +278,7 @@ export class Viewer {
   /** Open a tab; remembered. */
   setTab(tab: Tab) {
     this.tab = tab;
-    try {
-      localStorage.setItem(TAB_KEY, tab);
-    } catch {
-      // storage blocked: the tab is the first one at the next visit
-    }
+    save(TAB_KEY, tab);
     if (tab !== "joints") this.handle = null;
     else if (!this.figure.own.angles) this.figure.takeOver();
     this.#view.state.dirty = true; // redraw, which places or removes the handles
@@ -328,20 +287,12 @@ export class Viewer {
   setLang(lang: Lang) {
     this.lang = lang;
     document.documentElement.lang = lang; // read with the language's rules
-    try {
-      localStorage.setItem(LANG_KEY, lang);
-    } catch {
-      // storage blocked: the choice lasts until the page is closed
-    }
+    save(LANG_KEY, lang);
   }
 
   setXrayPick(on: boolean) {
     this.xrayPick = on;
-    try {
-      localStorage.setItem(XRAY_PICK_KEY, on ? "1" : "0");
-    } catch {
-      // storage blocked: the choice lasts until the page is closed
-    }
+    save(XRAY_PICK_KEY, on ? "1" : "0");
   }
 
   /** Light, dark or as the system says; remembered. */
@@ -522,11 +473,7 @@ export class Viewer {
 
   setScrollUse(use: ScrollUse) {
     this.scrollUse = use;
-    try {
-      localStorage.setItem(SCROLL_KEY, use);
-    } catch {
-      // storage blocked
-    }
+    save(SCROLL_KEY, use);
   }
 
   /**
