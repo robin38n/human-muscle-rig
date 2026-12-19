@@ -334,20 +334,16 @@ def cached_attachments(m):
 # ---- the metadata
 
 
-def _round(values):
-    return [round(float(v), 6) + 0.0 for v in values]
-
-
 def describe(skeleton, paths):
     """{structure id: the path as `structures[].attachments` of the metadata lists it}."""
     out = {}
     for sid, points in paths.items():
         entries = []
         for p in points:
-            entry = {"joint": skeleton.names[p.joint], "offset": _round(p.offset)}
+            entry = {"joint": skeleton.names[p.joint], "offset": pose.rounded(p.offset)}
             if p.wraps:
                 entry["wraps"] = [
-                    {"joint": skeleton.names[w.joint], "radius": round(w.radius, 6), "side": _round(w.side)}
+                    {"joint": skeleton.names[w.joint], "radius": round(w.radius, 6), "side": pose.rounded(w.side)}
                     for w in p.wraps
                 ]
             entries.append(entry)

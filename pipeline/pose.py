@@ -626,6 +626,11 @@ def _tidy(value):
     return int(value) if value.is_integer() else value
 
 
+def rounded(values):
+    """Values as the files hold a point or a direction: to six decimals, a micrometre, and without -0.0."""
+    return [round(float(v), 6) + 0.0 for v in values]
+
+
 def decompose(axes, q):
     """Named angles in degrees whose rotations, composed in order, give the rotation q: the exact solution nearest to
     the rest pose that a fit from there or from a coarse grid finds, else the closest found.

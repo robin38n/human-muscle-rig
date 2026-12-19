@@ -93,7 +93,7 @@ def load(skeleton, path=RIG / "anchors.yaml"):
     out.update(parse(skeleton, carried(skeleton, yaml.safe_load(open(path, encoding="utf-8"))["anchors"])))
     for name in list(out):
         if hand := ring_hand(skeleton, out, name):
-            out[name] = replace(out[name], along=tuple(_round(hand[0])), back=tuple(_round(hand[1])))
+            out[name] = replace(out[name], along=tuple(pose.rounded(hand[0])), back=tuple(pose.rounded(hand[1])))
     return out
 
 
@@ -132,7 +132,7 @@ def parse(skeleton, specs, where="anchor"):
             except (KeyError, ValueError):
                 raise ValueError(f"{where} {name}: its region names a joint the skeleton lacks") from None
             within = float(spec.get("within", 0.0))
-            turned = None if facing is None else tuple(_round(facing / np.linalg.norm(facing) * flip))
+            turned = None if facing is None else tuple(pose.rounded(facing / np.linalg.norm(facing) * flip))
             out[name + side] = Anchor(name + side, joint, tuple(float(v) for v in offset), region, within, turned)
     return out
 
@@ -169,15 +169,15 @@ def carried(skeleton, specs):
     return out
 
 
-def _round(values):
-    return [round(float(v), 6) + 0.0 for v in values]
-
-
 def describe(skeleton, anchors):
     """The anchors as the metadata lists them."""
     out = {}
     for name, anchor in anchors.items():
-        point = {} if anchor.joint is None else {"joint": skeleton.names[anchor.joint], "offset": _round(anchor.offset)}
+        point = (
+            {}
+            if anchor.joint is None
+            else {"joint": skeleton.names[anchor.joint], "offset": pose.rounded(anchor.offset)}
+        )
         within = {"within": anchor.within} if anchor.within else {}
         facing = {"facing": list(anchor.facing)} if anchor.facing else {}
         hand = {"along": list(anchor.along), "back": list(anchor.back)} if anchor.along else {}
@@ -227,8 +227,8 @@ def _target(anchor, written, setup, where):
     return {
         "kind": target.kind,
         "prop": on,
-        "point": _round(target.point),
-        **({direction: _round(target.direction)} if direction else {}),
+        "point": pose.rounded(target.point),
+        **({direction: pose.rounded(target.direction)} if direction else {}),
         **({"tilt": float(options.get("tilt", 0.0)) + 0.0} if ring else {}),
     }
 
