@@ -342,22 +342,21 @@ def run(source, checks, log=print, rendered=None):
         if runtime and rendered and not waited:
             rendered()
             waited = True
-        ran = []
 
-        def judged(check=check, ran=ran):
-            ran.append(True)
+        def judged(check=check):
             values = {}
             return (*check(values), values)
 
         if source.keeps:
             passed = lambda found: found[0] is True  # noqa: E731
             found = timing.timed(f"check: {name}", kept.result, kept_as(name), judged, *given(), keep=passed)
+            cached = not kept.ran(kept_as(name))
         else:
-            found = timing.timed(f"check: {name}", judged)
+            found, cached = timing.timed(f"check: {name}", judged), False
         ok, detail, values = found
         measured.append(values)
-        reused += not ran
-        log(f"{'PASS' if ok else 'SKIP' if ok is None else 'FAIL'}  {name:31s} {detail}{'' if ran else ' [cached]'}")
+        reused += cached
+        log(f"{'PASS' if ok else 'SKIP' if ok is None else 'FAIL'}  {name:31s} {detail}{' [cached]' if cached else ''}")
         results.append({"name": name, "ok": ok, "detail": detail})
     if reused:
         log(f"per-check cache: {reused}/{len(checks)} checks reused")
