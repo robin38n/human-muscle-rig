@@ -1474,6 +1474,14 @@ structures:
     names: {la: "Tela subcutanea colli, antebrachii et cruris", en: "Subcutaneous fat of neck, forearm and lower leg",
             de: "Unterhautfett von Hals, Unterarm und Unterschenkel"}
     variants: [full]
+  # Hers alone (pipeline/breast.py): the gland inside the breast, in the fat layer as the subcutis holds it.
+  - id: mammary_gland
+    cell: 503
+    layer: fat
+    side: midline
+    group: breast
+    names: {la: Glandula mammaria, en: Mammary gland, de: Brustdrüse}
+    variants: [full]
   - id: skin
     cell: 504
     layer: skin

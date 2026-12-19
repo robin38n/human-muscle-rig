@@ -179,6 +179,8 @@ The skin is one structure, `skin` (cell 504). The fat beneath it has seven struc
 
 Thickness varies within the depots. Each body has [regional targets and a local distribution](adr/44-skin-and-fat.md) based on measurements. The outline rounds out over prominent muscles and the fat thins in tight folds. A depot boundary is a cut for display. Adjacent depots share the same positions and joint weights along it.
 
+On the female body the skin rises into breasts. Their fat belongs to `subcutaneous_fat_chest`, and the mammary gland inside is a structure of the fat layer of its own, `mammary_gland` (cell 503), which the male body does not have. The gland has `coveredBy: ["subcutaneous_fat_chest"]`: hide that depot, or highlight the gland in x-ray, to show it. The breasts have no nipple or areola and move with the rib cage.
+
 **What a shown cover hides, leave out.** Both layers fit over the underlying meshes at rest. In motion, skinning alone can still let surfaces cross, especially under a raised arm. Follow these rules in the solid view.
 
 - **With the skin shown,** draw no other layer: at rest it hides all of them.
@@ -1010,11 +1012,11 @@ In RealityKit's cutout masks (Display modes) a patch cell is hidden and shown wi
 
 ## The female body
 
-A second figure with the same structures, for an app that shows a woman. She has a full set of files of her own, `human-muscle-rig.female.glb`, `human-muscle-rig.female.json` and so on, described by her own metadata, which says `"body": "female"` (the male figure's leaves `body` out). Every recipe of this document works on her unchanged: load her metadata and take the paths and numbers from it.
+A second figure with the same structures and her breasts' gland besides, for an app that shows a woman. She has a full set of files of her own, `human-muscle-rig.female.glb`, `human-muscle-rig.female.json` and so on, described by her own metadata, which says `"body": "female"` (the male figure's leaves `body` out). Every recipe of this document works on her unchanged: load her metadata and take the paths and numbers from it.
 
 | The same on both bodies, by name or number | Each body's own: take it from its metadata |
 |---|---|
-| structure ids, names and groups, palette layout and cells | joint positions and the axes of some rotations |
+| structure ids, names and groups, palette layout and cells, but `mammary_gland` and its group `breast`, hers alone | joint positions and the axes of some rotations |
 | the faces of the full model, so a face picked on one is the same on the other | the lighter model's faces, the structures it has (`structures[].variants`) and its `patches` |
 | joint names and tree, `dof` names, `limits`, drivers | anchors' offsets, the balance's masses, the equipment's sizes and places |
 | the names of the example poses and clips | their rotations, root translations and holds, and every baked frame |
@@ -1028,7 +1030,7 @@ uv run python -m pipeline motion my-poses.json --body female   # the female body
 
 The file is written once, on the male body. For the female one the pipeline carries it first: the equipment at her size (a bar or ring as thick as it was), and the angles changed by a degree or two so that hands, feet and weight lie where they did. The `motion.json` it writes is the carried file, marked `"body": "female"`; `pipeline carry my-poses.json --body female` writes that alone, to be changed by hand and baked as it is. An app that places poses itself uses the motion file of the figure it shows, and does not place a file of one body on the other. Muscle roles (`use`) are by structure and hold for both.
 
-Her chest is the pectoral as the other muscles are, without a breast, and her joints have the male figure's ranges.
+Her chest's muscles are the pectoral as his are. Over them her skin and the chest's fat rise into breasts with the gland inside ([Skin and fat](#skin-and-fat)); the lighter model and the four layers beneath the cover have no breast. Her joints have the male figure's ranges.
 
 ## Android (not tested)
 

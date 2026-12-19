@@ -5,8 +5,9 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from scipy.spatial import Delaunay, cKDTree
 
-from pipeline import catalog, cover, meshops, model, pose, rays, subcutis
+from pipeline import breast, catalog, cover, meshops, model, pose, rays, subcutis
 from pipeline.paths import BODIES, ROOT, build_of
 
 from .shapes import box, sphere
@@ -41,7 +42,7 @@ def test_the_cover_layers_and_their_cells():
     skin = [s for s in structures if s.layer == "skin"]
     assert len(skin) == 1 and skin[0].parts[0].element == "FJ2810"
     fat = [s.id for s in structures if s.layer == "fat"]
-    assert fat == [sid for sid, _ in subcutis.depots()]  # every depot a structure, in the file's order
+    assert fat == [sid for sid, _ in subcutis.depots()] + ["mammary_gland"]  # every depot, in the file's order
 
 
 def test_every_segment_lies_in_one_depot_or_has_no_fat():
@@ -125,11 +126,23 @@ def test_closed_mirrored_layers(built):
             mirror = cover.lite.mirror_map(V[here])
             assert np.allclose(W[here], W[here][mirror][:, built.skeleton.mirror], atol=1e-6), cell
     skin = built.layers["skin"]
-    assert len(skin.F) <= cover.SKIN_TRIANGLES * 1.01
+    # her breasts split the faces over them once more: about a tenth more of the skin
+    assert len(skin.F) <= cover.SKIN_TRIANGLES * (1.1 if breast.spec(built.skeleton.body) else 1.01)
     assert len(np.unique(meshops.components(skin.F.astype(np.int64), len(skin.V)))) == 1
     # A closed triangular surface has 3F/2 edges. An accidental bridge between fingers or under an arm
     # leaves a tunnel even if every edge has two faces.
     assert len(skin.V) - len(skin.F) // 2 == 2
+
+
+def _over_breasts(built, points):
+    """Which points lie under her breasts (pipeline/breast.py), none on a body without them."""
+    own = breast.spec(built.skeleton.body)
+    if not own:
+        return np.zeros(len(points), bool)
+    skin = built.layers["skin"].V.astype(np.float64)
+    foot = breast.footprint(skin, own, np.ones(len(skin), bool))
+    nearest = cKDTree(skin).query(points)[1]
+    return (foot["s"] < 1.15)[nearest] & foot["front"][nearest]
 
 
 def test_the_fitted_depots_stay_near_their_regional_targets(built):
@@ -139,6 +152,7 @@ def test_the_fitted_depots_stay_near_their_regional_targets(built):
         V = fat.V[here].astype(np.float64)
         n = len(V) // 2
         thick = np.linalg.norm(V[:n] - V[n:], axis=1) * 1000
+        thick = thick[~_over_breasts(built, V[:n])]  # the breast is no measure of the chest's own fat
         values = [subcutis.literature_fat(subcutis.SEGMENTS[s], built.skeleton.body) for s in segs]
         assert min(values) * 0.5 < np.median(thick) < max(values) * 1.5, (sid, np.median(thick), values)
         assert thick.min() > 0.2, sid  # also at the cut edges of the compressed layer
@@ -233,3 +247,101 @@ def test_her_skin_and_fat_are_his_times_the_ratios():
         ratio = subcutis.literature_fat(name, "female") / subcutis.literature_fat(name, "male")
         assert np.isclose(ratio, own["fat"].get(name, 1.0)), name
         assert 0.7 < own["skin"].get(name, 1.0) < 1.1 and 1.0 <= own["fat"].get(name, 1.0) < 3.0, name
+
+
+def test_only_she_has_breasts():
+    assert breast.spec("male") is None
+    own = breast.spec("female")
+    assert 0.7 < own["height"] < 0.75 and 0.1 < own["breadth"] < 0.12 and 1.0 < own["depth"] < 1.05
+    assert 0.15 < own["gland"] < 0.3 and own["gland_front"] > own["gland_back"] > 0
+
+
+def test_refining_leaves_no_point_in_the_middle_of_an_edge():
+    V, F = sphere(0.1)
+    inside = V[:, 0] > 0.05
+    V2, F2 = breast.refine(V, F, inside)
+    assert meshops.edge_stats(F2) == (0, 0) and len(F2) > len(F)
+    assert np.isclose(meshops.area(V2, F2), meshops.area(V, F), rtol=0.01)  # flat splits: the same surface
+    assert (meshops.face_areas(V2, F2) > 0).all()
+    assert np.array_equal(V2[: len(V)], V)
+    E = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2)
+    assert (cKDTree((V[E[:, 0]] + V[E[:, 1]]) / 2).query(V2[len(V) :])[0] < 1e-12).all()  # new points: middles
+
+
+def test_refining_splits_both_sides_alike():
+    # rows of points half a step apart: isosceles faces, whose two ways to split are as short as each other
+    V = np.array([(x + y % 2 / 2, 0.8 * y, 0.0) for y in range(9) for x in range(-6, 7 - y % 2)])
+    F = Delaunay(V[:, :2]).simplices
+    flip = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])[:, 2] < 0
+    F[flip] = F[flip][:, ::-1]  # all facing +z, as a closed surface's faces all face out
+    mirror = cKDTree(V).query(V * [-1, 1, 1])[1]
+    F = F[[set(f) != set(mirror[f]) for f in F]]  # a face that is its own mirror image cannot split as one
+    rng = np.random.default_rng(0)
+    for _ in range(20):
+        pick = rng.random(len(V)) < 0.15
+        V2, F2 = breast.refine(V, F, pick | pick[mirror])
+        mirror2 = cKDTree(V2).query(V2 * [-1, 1, 1])[1]
+        assert {tuple(sorted(f)) for f in mirror2[F2]} == {tuple(sorted(f)) for f in F2}
+
+
+def test_her_gland_lies_in_her_breasts(built):
+    fat = built.layers["fat"]
+    cell = next(s.cell for s in catalog.load() if s.id == "mammary_gland")
+    here = fat.cell == cell
+    if not breast.spec(built.skeleton.body):
+        assert not here.any()
+        return
+    gland = fat.V[here].astype(np.float64)
+    assert _over_breasts(built, gland).mean() > 0.95
+    faces = fat.F[here[fat.F].all(axis=1)].astype(np.int64)
+    local = np.full(len(fat.V), -1)
+    local[np.flatnonzero(here)] = np.arange(here.sum())
+    volume = meshops.volume(gland, local[faces]) / 2 * 1e6
+    assert 30 < volume < 150, volume  # cm3 a breast: MRI finds about 50 to 90 in young women
+    assert built.covered["mammary_gland"] == ["subcutaneous_fat_chest"]
+
+
+def test_her_breasts_are_smooth_and_face_the_front_at_every_height(built):
+    own = breast.spec(built.skeleton.body)
+    if not own:
+        return
+    skin = built.layers["skin"]
+    V, F = skin.V.astype(np.float64), skin.F.astype(np.int64)
+    foot = breast.footprint(V, own, np.ones(len(V), bool))
+    assert foot["front"][foot["s"] < 0.8].all()  # a row of the trunk taken for its back would stay flat
+    inside = F[(foot["s"][F] < 1).all(axis=1)]
+    normal = np.cross(V[inside[:, 1]] - V[inside[:, 0]], V[inside[:, 2]] - V[inside[:, 0]])
+    normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+    across = cover._neighbours(F, len(V))[(foot["s"][F] < 1).all(axis=1)]
+    face_normal = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    face_normal /= np.linalg.norm(face_normal, axis=1, keepdims=True)
+    bend = np.degrees(np.arccos(np.clip(np.einsum("nd,nkd->nk", normal, face_normal[across]), -1, 1)))
+    assert np.quantile(bend, 0.99) < 30, np.quantile(bend, 0.99)  # degrees between neighbouring faces
+
+
+def _arm_share(layer, skeleton):
+    arm = [i for i, name in enumerate(skeleton.names) if name.startswith(("upper_arm", "forearm", "hand"))]
+    return (layer.weights * np.isin(layer.joints, arm)).sum(axis=1)
+
+
+def test_her_bust_is_as_deep_as_women_s_measures_ask(built):
+    own = breast.spec(built.skeleton.body)
+    if not own:
+        return
+    skin = built.layers["skin"]
+    V, F = skin.V.astype(np.float64), skin.F.astype(np.int64)
+    depth = breast.bust(V, F, _arm_share(skin, built.skeleton) < 0.5, own)[0]
+    assert abs(depth - breast.depth_target(own)) < 0.001, depth
+
+
+def test_her_breasts_move_with_the_rib_cage_not_the_arms(built):
+    own = breast.spec(built.skeleton.body)
+    if not own:
+        return
+    skin, fat = built.layers["skin"], built.layers["fat"]
+    V = np.concatenate([skin.V, fat.V]).astype(np.float64)  # the skin sets the frame: floor, stature, bust point
+    foot = breast.footprint(V, own, np.ones(len(V), bool))
+    here = (foot["s"] < 0.8) & foot["front"]
+    assert here[: len(skin.V)].sum() > 100 and here[len(skin.V) :].sum() > 100
+    share = np.concatenate([_arm_share(skin, built.skeleton), _arm_share(fat, built.skeleton)])
+    assert share[here].max() < 0.01
