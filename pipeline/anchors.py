@@ -790,7 +790,7 @@ def roots(skeleton, layers, rotations, lift, timeline=(), ranges=None, keys=(), 
             placed_by[f] = (fixed, bent)
             ending = gone + (bent if flies else [])
             fading[:] = [e for e in fading if e[0].joints[0] not in reaching | {leg.joints[0] for leg in ending}]
-            fading += [_fading(skeleton, leg, f, keys, out_q[f], q) for leg in ending]
+            fading += [_fading(leg, f, keys, out_q[f], q) for leg in ending]
             _fade(skeleton, out_q, f, fading)
             if takeoff is not None:
                 _flight(skeleton, out_q, out, rotations, takeoff, f, turn)
@@ -879,7 +879,7 @@ def _fixed_by(held, soft):
     return np.linalg.pinv(A, rcond=1e-9, hermitian=True) @ A
 
 
-def _fading(skeleton, leg, f, keys, placed, own):
+def _fading(leg, f, keys, placed, own):
     """(limb, frame, time of the next key, {joint: turn}): a limb let go in frame `f`, and the turn on top of the
     frame's `own` local rotations that bends each of its joints as in `placed`."""
     return leg, f, _next_key(keys, f), {j: pose.qmul(placed[j], pose.qconj(own[j])) for j in leg.joints}
