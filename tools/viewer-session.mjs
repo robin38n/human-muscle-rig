@@ -1,7 +1,7 @@
 // Shared by the viewer tools: build the viewer, serve viewer/dist/, open it in headless Chromium.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright";
@@ -31,7 +31,7 @@ function collectFiles(entry, out) {
       else if (item.isFile() && !item.name.endsWith(".test.ts")) out.push(child);
     }
   };
-  if (entry.endsWith("src")) walk(full);
+  if (statSync(full).isDirectory()) walk(full);
   else out.push(full);
 }
 
