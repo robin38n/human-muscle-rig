@@ -1,9 +1,9 @@
 # 10. Equipment and anchoring
 
 - **Setups** (`rig/motion/setups.yaml`) are shipped as files of their own ([ADR 24](24-files-for-an-app-bundle.md)). Baked into the figure, all clips' props would show at once, the RealityKit one-model check would fail and the picker would hit them. Props stand still, except rings, which move and turn with the hands that hold them ([ADR 40](40-rings-and-a-band.md)).
-- **Anchors** are in `rig/anchors.yaml`; more in [ADR 12](12-pivoting-on-hands-and-feet.md), [ADR 28](28-more-anchors.md), [ADR 30](30-hands-on-a-bar.md).
+- **Anchors** are in `rig/anchors.yaml`; more in [ADR 12](12-pivoting-on-hands-and-feet.md), [ADR 28](28-skin-anchors-and-limb-on-limb-holds.md), [ADR 30](30-hands-on-a-bar.md).
 - **Placement:** the root translation is the least-squares fit of the held anchors to their targets (`pose.placement`); where a hold stays unmet the root turns too ([ADR 12](12-pivoting-on-hands-and-feet.md)); directions no hold fixes keep the previous frame's. Baked, so every runtime plays the same. Without holds, the lowest of every third vertex goes on the floor.
-- **"Anchors and props"** reads the clips back from the GLB and holds from the metadata, so it judges what an app gets, at every vertex (`HOLD_LIMITS`, [ADR 4.6](04.6-verification.md)), and from the prop's side as well ([ADR 42](42-the-body-against-equipment.md)); a hand must lie within the prop's extent, and an ending hold must be met where the next begins.
+- **"Anchors and props"** reads the clips back from the GLB and holds from the metadata, so it judges what an app gets, at every vertex (`HOLD_LIMITS`, [ADR 4.6](04.6-verification.md)), and from the prop's side as well ([ADR 42](42-body-equipment-contact-measured-through-the-body.md)); a hand must lie within the prop's extent, and an ending hold must be met where the next begins.
 - **`hop` and `lift`** do not combine with holds ([ADR 14](14-goal-and-known-gaps.md) "Not pursued").
 - **The chin-up** (`pullup_bar`: a bar 28 mm thick at 2.30 m):
   - the knuckle line lies 24° off square to the forearm, so the wrists bend to the thumb and the arms come in;

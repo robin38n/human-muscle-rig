@@ -1,4 +1,4 @@
-# 28. More anchors
+# 28. Skin anchors and limb-on-limb holds
 
 - **Anchors** with a point on the skin, a region and `within` (`rig/anchors.yaml`): each point is the skin vertex furthest the way the part rests.
 - **Crown and back of the upper arm:** `crown` (the top of the head on the midline, 4 cm: what a headstand rests on) and `upper_arm_back` (the triceps, 60 % of the way from shoulder to elbow, 10 cm, a twin for each side: what a knee is held on in a tripod, `knee: {anchor: upper_arm_back}`). Its skin lies 2.4 mm off the point with the elbow bent 90 (the triceps bulges), a test.

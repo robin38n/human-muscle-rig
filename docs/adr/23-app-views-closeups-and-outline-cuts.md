@@ -1,4 +1,4 @@
-# 23. The view an app gives
+# 23. App views, closeups and outline cuts
 
 The owner's use: an app's user stops an exercise and spins the figure all round, with some zoom but not much.
 

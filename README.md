@@ -72,7 +72,7 @@ uv run pytest
 - Blender's reference renders and its import check run only with `--blender`.
 - Single stages: `geometry`, `build`, `render`, `verify`. `preview --only <ids>` renders chosen structures on the bones.
 - `dist/` and `dist-female/` hold the last release, the files an app pins by their checksums: a build leaves them alone, and a release moves the files it verified from `unreleased/` there ([ADR 4.4](docs/adr/04.4-deliverables.md)).
-- `--body female` works on the female body on any stage ([ADR 43](docs/adr/43-the-female-body.md)); `motion` carries a file to her first, and `carry` writes the carried file alone.
+- `--body female` works on the female body on any stage ([ADR 43](docs/adr/43-female-body-derived-from-the-male.md)); `motion` carries a file to her first, and `carry` writes the carried file alone.
 - `--jobs N` sets the number of workers. A second run waits for the first.
 - A run ends with the wall time, CPU time and peak memory of its steps and checks (those of a second or more; all of them in `build/timing/<stage>.json`).
 - `record` makes the values of the last run the record, after a change that moves them on purpose ([ADR 36](docs/adr/36-limits-by-what-shows.md)).

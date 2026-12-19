@@ -1,4 +1,4 @@
-# 19. Colours that read clean
+# 19. Structure colours: regions, islands, shared cells
 
 A patch shows the working muscle that lies under one that does not: painting the covering would claim it works, painting only the deep one shows nothing. A patch is a whole region with a smooth outline, as regions classified face by face came in pieces and, where two entries met, the first took the face (the patchiness the owner saw).
 

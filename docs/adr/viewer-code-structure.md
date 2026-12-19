@@ -1,4 +1,4 @@
-# Code
+# Code structure
 
 `src/engine/` is plain three.js. The `Viewer` class in `src/state.svelte.ts` holds the state and applies every action to the figure at once; the Svelte components in `src/ui/` read and change it, and `src/app.css` styles them: it imports the partials of `src/styles/`. Icons are Lucide (`@lucide/svelte`), the typeface comes from `@fontsource/ibm-plex-sans`; both are bundled, nothing is fetched from another site, and the build carries their licences.
 

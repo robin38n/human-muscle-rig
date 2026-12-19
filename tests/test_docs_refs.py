@@ -120,7 +120,7 @@ def test_adr_files_carry_their_number_and_the_index_lists_them():
 
 def test_decisions_cited_as_adr_name_a_file():
     bad, cited = [], 0
-    decisions = (ADR / "02-decisions.md").read_text(encoding="utf-8")
+    decisions = (ADR / "02-founding-decisions-d1-to-d5.md").read_text(encoding="utf-8")
     for path in tracked_code() + [d for d in DOCS if d.name != "CHANGELOG.md"]:
         text = path.read_text(encoding="utf-8")
         for numbers, label in CITED.findall(text):
