@@ -26,7 +26,7 @@ def _existing(*paths):
 
 def _viewer_sources():
     """What the viewer is built from and bundles: its sources and every body's library (stages.library)."""
-    return stages.files(*stages.VIEWER, *stages.library()) + _existing(ROOT / "pnpm-lock.yaml")
+    return [*stages.viewer(), *stages.files(*stages.library())]
 
 
 def _read_meta():

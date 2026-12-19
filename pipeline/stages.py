@@ -36,7 +36,16 @@ with trace.recording() as used:
 # what every build writes anew: when it was built and from which commit, and the sums that list that file
 REWRITTEN = (DIST / f"{NAME}.build.json", DIST / f"{NAME}.SHA256SUMS")
 FIXTURES = ("shots", "reference", "reference-lite", "stretch", "holds", "motion", "baked")  # build/verify/*.json
-VIEWER = ("viewer/src", "viewer/index.html", "viewer/vite.config.ts", "viewer/package.json", "viewer/tsconfig.json")
+# what the viewer is built from, as tools/viewer-session.mjs keys its bundle (BUNDLE_INPUTS)
+VIEWER = (
+    "viewer/src",
+    "viewer/index.html",
+    "viewer/vite.config.ts",
+    "viewer/package.json",
+    "viewer/tsconfig.json",
+    "pnpm-lock.yaml",
+)
+RKCHECK = ROOT / "tools" / "rkcheck" / "rkcheck"  # made from its sources and build.sh, which count in its place
 
 
 def files(*roots):
@@ -82,6 +91,11 @@ def outside():
 
 def checked():
     return [BUILD / "verify" / "report.json", BUILD / "verify" / "values.json", *files(BUILD / "renders" / "contact")]
+
+
+def viewer():
+    """The files of VIEWER but the unit tests, which no bundle holds."""
+    return [p for p in files(*VIEWER) if not p.name.endswith(".test.ts")]
 
 
 def node_version():
@@ -206,8 +220,9 @@ def library():
 def runtime():
     with trace.aside():
         folders = library()
-        tools = files("tools", "pipeline/runtime.py", *VIEWER, *folders)  # runtime.py: which tools run, and how
-        return Stage("runtime", outside, inputs=[*built(), *tools, folders, *_tool_versions()])
+        tools = [p for p in files("tools", "pipeline/runtime.py") if p != RKCHECK]  # runtime.py: which run, and how
+        inputs = [*built(), *tools, *viewer(), *files(*folders), folders, *_tool_versions()]
+        return Stage("runtime", outside, inputs=inputs)
 
 
 def verify(blender):

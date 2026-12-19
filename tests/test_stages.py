@@ -180,6 +180,25 @@ def test_the_runtime_stage_reads_the_code_that_runs_the_checks_outside_python_an
     assert stages.runtime().key not in (default,) and stages.library() == []
 
 
+def test_the_runtime_stage_takes_neither_the_viewers_unit_tests_nor_the_checker_its_sources_make(monkeypatch):
+    root = stages.ROOT
+    listed = {
+        "tools": [stages.RKCHECK, root / "tools/rkcheck/build.sh"],
+        "viewer/src": [root / "viewer/src/a.ts", root / "viewer/src/a.test.ts"],
+    }
+    monkeypatch.setattr(stages, "files", lambda *roots: [p for r in roots for p in listed.get(r, [])])
+    monkeypatch.setattr(stages, "built", lambda: [])
+    monkeypatch.setattr(stages, "_tool_versions", lambda: [])
+    monkeypatch.setenv("VIEWER_LIBRARY", "")
+    taken = []
+    monkeypatch.setattr(kept, "key", lambda *values: taken.extend(values) or "k")
+    stages.runtime()
+    named = {value[0] for value in taken if isinstance(value, tuple)}
+    assert stages.viewer() == [root / "viewer/src/a.ts"]
+    assert {"viewer/src/a.ts", "tools/rkcheck/build.sh"} <= named
+    assert not named & {"viewer/src/a.test.ts", "tools/rkcheck/rkcheck"}
+
+
 KEPT = '''import pickle
 
 from . import kept
