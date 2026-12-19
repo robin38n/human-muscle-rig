@@ -176,6 +176,10 @@ groups:
     region: whole_body
     names: {en: Fat, de: Fett}
     aliases: {}
+  - id: breast
+    region: upper_body
+    names: {en: Breast, de: Brust}
+    aliases: {}
   - id: skin
     region: whole_body
     names: {en: Skin, de: Haut}

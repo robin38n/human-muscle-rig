@@ -26,7 +26,22 @@ from scipy.sparse.csgraph import connected_components
 from scipy.sparse.linalg import spsolve
 from scipy.spatial import cKDTree
 
-from . import catalog, generate, geometry, kept, lattice, lite, meshops, model, rig, shade, skin, subcutis, voxel
+from . import (
+    breast,
+    catalog,
+    generate,
+    geometry,
+    kept,
+    lattice,
+    lite,
+    meshops,
+    model,
+    rig,
+    shade,
+    skin,
+    subcutis,
+    voxel,
+)
 from .paths import BODY, BUILD, build_of
 
 THICKEST = max(subcutis.load()["skin"].values()) / 1000  # metres of the thickest skin (the back's)
@@ -495,6 +510,10 @@ def _assemble(log):
     occ = skin_solid(body, m, skeleton, limb, regions, log)
     V, F = lite.decimate(*lite.surface(body, occ, [], log), SKIN_TRIANGLES, extremity, log, own=SKIN_EXTREMITY)
     V, F = V.astype(np.float64), F.astype(np.int64)
+    own = breast.spec()
+    if own:  # finer faces where she rises into breasts
+        V, F = breast.refine(V, F, breast.footprint(V, own, np.ones(len(V), bool))["s"] < 1.15)
+        V = (V + V[lite.mirror_map(V)] * [-1, 1, 1]) / 2
     mirror, N = _symmetric(V, F)
     by_id = {s.id: s for s in catalog.load() if s.layer in catalog.COVER}
 
@@ -507,12 +526,21 @@ def _assemble(log):
     vertex_seg = _under(body, V, N, seg, np.int8(-1))
     if (vertex_seg < 0).any():
         raise RuntimeError("Cannot assign a thickness outside the body's lattice")
-    B, Fc, depot = _smooth_borders(V, F, _depot_faces(body, V, F, mirror, seg), mirror)
+    faces = _depot_faces(body, V, F, mirror, seg)
+    if own:  # the breast's fat is the chest's, also below the sternum
+        foot = breast.footprint(V, own, np.ones(len(V), bool))
+        inside = (foot["s"][F] < 1).all(axis=1) & foot["front"][F].all(axis=1)
+        faces[inside] = [sid for sid, _ in subcutis.depots()].index("subcutaneous_fat_chest")
+    B, Fc, depot = _smooth_borders(V, F, faces, mirror)
     del seg
     covered = np.isin(np.arange(len(V)), Fc[depot >= 0])
     V, outer, inner = _fit(V, F, vertex_seg, covered, m, log)
     mirror, N = _symmetric(V, F)
     W = _beneath(V, F, N, mirror, m, extremity(V) == 0)
+    gland = None
+    if own:
+        V, outer, W, gland = _breasts(V, F, N, W, outer, inner, mirror, m, own, log)
+        mirror, N = _symmetric(V, F)
     joints_c, weights_c = _influences(B @ V, B @ W, skeleton)
     joints, weights = joints_c[: len(V)], weights_c[: len(V)]
     # Use the skin's exposure for both layers. Soften isolated dark samples and the shadow of a resting
@@ -534,6 +562,12 @@ def _assemble(log):
         assert meshops.edge_stats(Fs) == (0, 0), sid
         parts.append((by_id[sid], Vs, Ns, Fs, source))
         log(f"{sid}: {meshops.volume(Vs, Fs) * 1e3:.2f} litres, {(depot == k).sum()} faces under the skin")
+    if gland is not None:  # its source indices are the skin's vertices, the first rows of B
+        top, bottom, faces = gland
+        Vs, Ns, Fs, source = _shell(top, bottom, faces, _unit(meshops.vertex_normals(top, F)),
+                                    _unit(meshops.vertex_normals(bottom, F)))  # fmt: skip
+        assert meshops.edge_stats(Fs) == (0, 0), "mammary_gland"
+        parts.append((by_id["mammary_gland"], Vs, Ns, Fs, source))
     offsets = np.cumsum([0] + [len(p[1]) for p in parts[:-1]])
     source = np.concatenate([p[4] for p in parts])
     out.layers["fat"] = layer("fat", np.concatenate([p[1] for p in parts]), np.concatenate([p[2] for p in parts]),
@@ -548,7 +582,41 @@ def _assemble(log):
     out.instances.append(model.Instance("skin", by_id["skin"], by_id["skin"].cell, "m", len(F)))
     out.covered = coverage(m, out)  # an attribute of the cover's model alone (build)
     log(f"the fat hides {len(out.covered)} of the full model's {len(m.instances)} structures at rest")
+    if gland is not None:  # inside the breast: the chest's fat hides it
+        out.covered["mammary_gland"] = ["subcutaneous_fat_chest"]
     return out
+
+
+def _breasts(V, F, N, W, outer, inner, mirror, m, own, log):
+    """Raise her skin and the fat's outer face into breasts as deep as `own` asks, give what lies over the ribs their
+    weights and find the gland inside. Returns (skin, the fat's outer face, weights, (gland's outer face, its inner
+    face, its faces))."""
+    skeleton = m.skeleton
+    arm = [i for i, name in enumerate(skeleton.names) if name.startswith(("upper_arm", "forearm", "hand"))]
+    left = np.flatnonzero(V[:, 0] > 0)
+    trunk = W[:, arm].sum(axis=1) < 0.5
+    trunk[left] = trunk[mirror[left]]  # alike on both sides, where the weights of a vertex at the armpit differ
+    foot = breast.footprint(V, own, trunk)
+    d = breast.directions(V, F, N, own)
+    target = breast.depth_target(own)
+    projection = breast.calibrate(V, F, d, foot["s"], foot["b"], foot["front"], trunk, own, target)
+    rise = breast.heights(foot["s"], foot["b"], foot["front"], projection)
+    before = breast.bust(V, F, trunk, own)
+    share = breast.weight_share(foot["s"], foot["front"])
+    thorax = breast.thorax_weights(V, m)
+    raised = V + d * rise[:, None]
+    raised[left] = raised[mirror[left]] * [-1, 1, 1]  # alike on both sides, to the last bit
+    outer = outer + (raised - V)  # the fat's face rises with the skin; its inner face stays at the muscles
+    W = W * (1 - share)[:, None] + thorax * share[:, None]
+    after = breast.bust(raised, F, trunk, own)
+    top, bottom, faces, volume, whole = breast.gland(raised, inner, F, foot, own)
+    for face in (top, bottom):
+        face[left] = face[mirror[left]] * [-1, 1, 1]
+    log(f"breasts: projection {projection * 1000:.1f} mm for a bust {target * 1000:.1f} mm deep; bust depth "
+        f"{before[0] * 1000:.1f} -> {after[0] * 1000:.1f} mm, tape {before[1] * 1000:.1f} -> {after[1] * 1000:.1f} mm; "
+        f"each {whole / 2e-6:.0f} cm3 over the muscles, {(meshops.volume(raised, F) - meshops.volume(V, F)) / 2e-6:.0f}"
+        f" raised; each gland {volume / 2e-6:.0f} cm3 ({volume / whole:.0%})")  # fmt: skip
+    return raised, outer, W, (top, bottom, faces)
 
 
 def coverage(m, cover):
@@ -560,9 +628,10 @@ def coverage(m, cover):
     inner = list(m.layers.values())
     fat = cover.layers["fat"]
     seen = bare(fat, inner, m.skeleton)
-    tree = cKDTree(fat.V.astype(np.float64))
-    depot_of_cell = {s.cell: s.id for s in catalog.load() if s.layer == "fat"}
     order = [sid for sid, _ in subcutis.depots()]
+    depot_of_cell = {s.cell: s.id for s in catalog.load() if s.id in order}
+    depots = np.flatnonzero(np.isin(fat.cell, list(depot_of_cell)))  # not the gland inside the breast
+    tree = cKDTree(fat.V[depots].astype(np.float64))
     instance_of_cell = {inst.cell: inst.id for inst in m.instances}
     out, start = {}, 0
     for layer in inner:
@@ -574,7 +643,7 @@ def coverage(m, cover):
             if int(cell) not in instance_of_cell or shown[mine].any():  # a patch's cell, or seen past the fat
                 continue
             near = tree.query(layer.V[np.unique(F[mine])].astype(np.float64), workers=-1)[1]
-            over = {depot_of_cell[int(c)] for c in fat.cell[near]}
+            over = {depot_of_cell[int(c)] for c in fat.cell[depots[near]]}
             out[instance_of_cell[int(cell)]] = sorted(over, key=order.index)
     return out
 
@@ -672,7 +741,16 @@ def measure(m, cover, frames, patches=()):
 
 # ------------------------------------------------------------------------------------------------- checking by eye
 
-DEPOT_COLOURS = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2")  # by depot, in order
+DEPOT_COLOURS = (
+    "#257de0",
+    "#f47230",
+    "#00b894",
+    "#f2a600",
+    "#ee7fac",
+    "#008a17",
+    "#6a4ce2",
+    "#d6302a",
+)  # by cell of the fat layer, in order: the depots, then her gland
 
 
 def check(out, poses=(), log=print):
@@ -767,12 +845,75 @@ def check(out, poses=(), log=print):
         sheet(f"pose_{name}", [(f"{name} {label} {az}", layers(matrices, shown), az, 10, (lo + hi) / 2,
                                 (hi - lo).max() * 1.05) for az in (30, 210) for label, shown in states[:2]],
               (420, 520))  # fmt: skip
+    own = breast.spec(sk.body)
+    if own:
+        _breast_sheets(out, m, cover, sheet, layers, own, log)
     q = motion.local("arms_overhead")[0]
     world = pose.world_matrices(sk, q)
     matrices = pose.skin_matrices(sk, world)
     armpit = world[sk.index("upper_arm_r")][:3, 3] + [-0.02, -0.07, 0]
     sheet("armpit", [(f"arms_overhead {label} {az}", layers(matrices, shown), az, -10, armpit, 0.34)
                      for az in (-60, -120) for label, shown in states[:2]], (340, 380))  # fmt: skip
+
+
+def _breast_sheets(out, m, cover, sheet, layers, own, log):
+    """Her breasts by eye: skin, fat and the gland on the muscles from the front and the side, and a section through
+    the bust point from the side with every layer's outline."""
+    from PIL import Image, ImageDraw
+
+    fat = cover.layers["fat"]
+    cell = next(s.cell for s in catalog.load() if s.id == "mammary_gland")
+    faces = fat.F[fat.cell[fat.F[:, 0]] == cell].astype(np.int64)
+    gland = {"V": fat.V.astype(np.float64), "F": faces, "color": np.tile([0.84, 0.19, 0.16], (len(fat.V), 1))}
+    skin = cover.layers["skin"].V
+    floor, stature = skin[:, 1].min(), np.ptp(skin[:, 1])
+    chest = np.array([0, floor + own["height"] * stature, 0.06])
+    views = []
+    for az in (25, 90):
+        views += [(f"skin {az}", layers(None, ("skin",)), az, 5, chest, 0.5),
+                  (f"fat {az}", layers(None, ("fat",)), az, 5, chest, 0.5),
+                  (f"gland on the muscles {az}", layers(None, ()) + [gland], az, 5, chest, 0.5)]  # fmt: skip
+    sheet("breast", views, (340, 380))
+    # a section by the plane through the right bust point, seen from her right, the front to the right
+    x = -own["breadth"] * stature / 2
+    near = (np.abs(skin[:, 0] - x) < 0.01) & (np.abs(skin[:, 1] - chest[1]) < 0.01)
+    centre = np.array([chest[1] + 0.01, skin[near, 2].max() - 0.05])  # (y, z)
+    size, px = 0.17, 720
+    drawn = [
+        ("muscles", m.layers["muscles"], (150, 60, 50), 2),
+        ("ribs", m.layers["bones"], (170, 150, 100), 2),
+        ("fat", fat, (230, 170, 0), 2),
+        ("mammary gland", fat, (214, 48, 38), 3),
+        ("skin", cover.layers["skin"], (40, 40, 40), 3),
+    ]
+    image = Image.new("RGB", (px, px), "white")
+    draw = ImageDraw.Draw(image)
+
+    def to(y, z):
+        return (z - centre[1]) / size * px + px / 2, px / 2 - (y - centre[0]) / size * px
+
+    for k, (name, layer, colour, width) in enumerate(drawn):
+        V, F = layer.V.astype(np.float64), layer.F.astype(np.int64)
+        if layer is fat:
+            gl = fat.cell[F[:, 0]] == cell
+            F = F[gl] if name == "mammary gland" else F[~gl]
+        d = V[:, 0] - x
+        crossing = (d[F] > 0).sum(axis=1)
+        for a, b, c in F[(crossing == 1) | (crossing == 2)]:
+            ends = []
+            for i, j in ((a, b), (b, c), (c, a)):
+                if (d[i] > 0) != (d[j] > 0):
+                    t = d[i] / (d[i] - d[j])
+                    ends.append((V[i] + t * (V[j] - V[i]))[[1, 2]])
+            draw.line([*to(*ends[0]), *to(*ends[1])], fill=colour, width=width)
+        draw.rectangle([12, 34 + 22 * k, 30, 48 + 22 * k], fill=colour)
+        draw.text((38, 34 + 22 * k), name, fill=(0, 0, 0))
+    draw.text((12, 8), f"right breast, section through the bust point (x = {x * 1000:.0f} mm), front to the right",
+              fill=(0, 0, 0))  # fmt: skip
+    draw.line([px - 130, px - 18, px - 130 + 0.02 / size * px, px - 18], fill=(0, 0, 0), width=3)
+    draw.text((px - 130, px - 38), "2 cm", fill=(0, 0, 0))
+    image.save(out / "breast_section.png")
+    log(f"wrote {out / 'breast_section.png'}")
 
 
 if __name__ == "__main__":

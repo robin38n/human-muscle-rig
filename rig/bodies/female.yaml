@@ -148,6 +148,34 @@ subcutis:
     thigh: 2.51        # front, side, back and inside of the thigh
     lower_leg: 2.10    # calf
 
+# Her breasts (ADR 44, pipeline/breast.py): the skin raised over the chest, the fat filling what it raises,
+# the mammary gland inside. Form only: no nipple or areola, as the head has no face and the groin no genitals (owner).
+#   ANSUR    ANSUR (Gordon et al. 1989, public data) and ANSUR II (2012, public data): women and men with a body mass index
+#            of 18.5 to 24.9, ANSUR II aged 20 to 30 as well (1593 and 783; 586 and 688), means
+#   SUH      Suh and Park 2022, Appl Sci 12:8578: breasts of 156 young women by 3D image analysis, the means of the
+#            three clusters of small to medium breasts (115 women, mean stature 1629 mm)
+#   DORGAN   Dorgan et al. 2013 (PMC3960004): MRI of 176 women aged 25 to 29, the dense (fibroglandular) share of the
+#            breast's volume in the 129 nulliparous, 20.5 % adjusted and 22.1 % unadjusted
+# Lengths are shares of stature.
+breast:
+  height: 0.7217       # ANSUR: the bust point's height (ANSUR II 0.7222)
+  breadth: 0.1118      # ANSUR: bust point to bust point, 182.3 mm
+  depth: 1.0134        # ANSUR II: women's chest depth at the bust point over men's at the chest point, 227.3 / 224.3;
+                       # his depth there times this is hers: the breast projects to make the difference
+  his_height: 0.7274   # ANSUR: the height of men's nipples, where his depth is taken
+  radii: {up: 0.0537, down: 0.0351, in: 0.0393, out: 0.0448}   # SUH: from the bust point to the breast's border,
+                       # 87.5, 57.1, 64.1 and 73.0 mm
+  profile: {up: 2.0, down: 0.6, in: 1.3, out: 1.8}   # the height falls as (1 - s²)^b: straight above, round below
+  axis_share: 0.6      # how much straight ahead, against the chest's smoothed normal, sets where it rises: the
+                       # chest's curve turns the two a little apart, and the tape round the bust comes to ANSUR's
+  gland: 0.21          # DORGAN: the gland's share of the breast's volume
+  gland_extent: {in: 0.85, out: 0.95, up: 0.85, down: 0.8, tail: 1.25}   # the gland's border in the breast's radii;
+                       # the upper outer quadrant reaches on into the axilla (the axillary tail)
+  gland_front: 0.007   # metres of skin and fat at least over the gland: in young women the fat in front of it is thin
+  gland_back: 0.003    # metres of fat at least between the gland and the muscles
+  gland_depth: 0.5     # where the gland lies in the fat left between the two, 0 on the muscles: midway, as in
+                       # sections of the breast the gland sits within its fat, behind the bust point
+
 # Structures without a cell of their own on her lighter model: they come to its surface on one square centimetre that no
 # view shows, in the pit above the collarbone, and its faces go to their neighbours.
 lite_without: [intercostals]

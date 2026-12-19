@@ -193,4 +193,7 @@ def test_her_files_are_marked_and_named_after_her():
         assert set(meta[key]) == set(male[key]), key
     assert [c["name"] for c in meta["clips"]] == [c["name"] for c in male["clips"]]
     assert [j["name"] for j in meta["joints"]] == [j["name"] for j in male["joints"]]
-    assert [(s["id"], s["cell"]) for s in meta["structures"]] == [(s["id"], s["cell"]) for s in male["structures"]]
+    hers = [(s["id"], s["cell"]) for s in meta["structures"]]
+    his = [(s["id"], s["cell"]) for s in male["structures"]]
+    assert [s for s in hers if s[0] != "mammary_gland"] == his  # her breasts' gland is hers alone
+    assert "mammary_gland" in dict(hers) and "mammary_gland" not in dict(his)
