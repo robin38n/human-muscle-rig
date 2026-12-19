@@ -5,10 +5,10 @@ import jsonschema
 import numpy as np
 import pytest
 
-from pipeline import anchors, balance, check_run, limits, pose, props, rig, verify
+from pipeline import anchors, balance, catalog, check_run, limits, pose, props, rig, verify
 from pipeline.anchors import PIN, Anchor
 from pipeline.checks import holds
-from pipeline.paths import BUILD, DIST, ROOT
+from pipeline.paths import BODIES, BUILD, DIST, PROJECT, ROOT, dist_of
 from pipeline.props import Target
 from pipeline.rig import MIRROR_POINT
 from tests.shapes import armed_model, armed_skeleton, tiny_model
@@ -640,7 +640,11 @@ built = pytest.mark.skipif(not META.exists(), reason="build the model first")
 
 @pytest.fixture(scope="module")
 def shipped():
-    meta = json.loads(META.read_text())
+    return _skeleton_from(META)
+
+
+def _skeleton_from(path):
+    meta = json.loads(path.read_text(encoding="utf-8"))
     names = [j["name"] for j in meta["joints"]]
     parents = [names.index(j["parent"]) if j["parent"] else -1 for j in meta["joints"]]
     sk = rig.Skeleton(names, parents, np.array([j["position"] for j in meta["joints"]]), {}, {}, None, {})
@@ -772,41 +776,58 @@ def test_through_the_chin_up_the_hands_keep_their_place_and_only_turn_about_the_
             assert np.degrees(np.arccos(np.clip(off @ X, -1, 1))) < 2
 
 
-def skinned_vertices():
-    """Rest positions (n, 3), joints and weights (n, 4) of every vertex of the shipped GLB."""
-    gltf, accessor = verify.read_glb(DIST / "human-muscle-rig.glb")
+@pytest.fixture(scope="module", params=BODIES)
+def chin_up(request):
+    folder = dist_of(request.param)
+    suffix = "" if request.param == BODIES[0] else f".{request.param}"
+    path = folder / f"{PROJECT}{suffix}.json"
+    if not path.exists():
+        pytest.skip(f"build the {request.param} model first")
+    meta, sk = _skeleton_from(path)
+    bar = next(p for p in meta["setups"]["pullup_bar"]["props"] if p["id"] == "bar")
+    file = folder / meta["files"]["glb"]
+    return sk, bar, verify.read_glb(file), verify.glb_clips(file)["chin_up"]
+
+
+def skinned_vertices(mesh, skin):
+    """Rest positions (n, 3), joints and weights (n, 4) of the skin, or of the four layers beneath the cover: the
+    grip of the hand beneath and that of the visible skin are tested apart."""
+    gltf, accessor = mesh
     V, J, W = [], [], []
     for primitive in gltf["meshes"][0]["primitives"]:
+        layer = primitive["extras"]["layer"]
+        if layer != "skin" if skin else layer in catalog.COVER:
+            continue
         V.append(accessor(primitive["attributes"]["POSITION"]).astype(np.float64))
         J.append(accessor(primitive["attributes"]["JOINTS_0"]).astype(np.int64))
         W.append(accessor(primitive["attributes"]["WEIGHTS_0"]).astype(np.float64))
     return np.concatenate(V), np.concatenate(J), np.concatenate(W)
 
 
-@built
-def test_through_the_chin_up_no_finger_or_thumb_is_pressed_into_the_bar(shipped):
-    meta, sk = shipped
-    bar = next(p for p in meta["setups"]["pullup_bar"]["props"] if p["id"] == "bar")
-    V, J, W = skinned_vertices()
+@pytest.mark.parametrize("skin", [False, True])
+def test_through_the_chin_up_no_finger_or_thumb_is_pressed_into_the_bar(chin_up, skin):
+    sk, bar, mesh, (rotations, roots) = chin_up
+    V, J, W = skinned_vertices(mesh, skin)
     digits = [j for j, name in enumerate(sk.names) if name.startswith(("index", "middle", "ring", "little", "thumb"))]
+    if skin:
+        digits.extend([sk.index("hand_r"), sk.index("hand_l")])  # the palm touches the bar too
     own = (W * np.isin(J, digits)).sum(axis=1) > 0.5
     V, J, W = V[own], J[own], W[own]
-    rotations, roots = verify.glb_clips(DIST / "human-muscle-rig.glb")["chin_up"]
-    deepest = 0.0
     for q, root in zip(rotations, roots):
         P = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q, root))) - bar["at"]
-        deepest = max(deepest, bar["radius"] - np.linalg.norm(P[:, 1:], axis=1).min())  # the bar lies along x
-    assert deepest < 0.002
+        depth = bar["radius"] - np.linalg.norm(P[:, 1:], axis=1)  # the bar lies along x
+        assert depth.max() < 0.002
+        if skin:
+            for side in (-1, 1):
+                assert depth[side * V[:, 0] > 0].max() > -0.0005  # still holding the bar
 
 
-@built
-def test_the_thumb_closes_beneath_the_bar_and_comes_up_its_far_side(shipped):
+@pytest.mark.parametrize("skin", [False, True])
+def test_the_thumb_closes_beneath_the_bar_and_comes_up_its_far_side(chin_up, skin):
     # with one rotation at its base and the last two bones as one piece, the thumb ran up the far side beside
     # the index finger, its tip 11 mm above the top of the bar
-    meta, sk = shipped
-    bar = next(p for p in meta["setups"]["pullup_bar"]["props"] if p["id"] == "bar")
-    V, J, W = skinned_vertices()
-    rotations, roots = verify.glb_clips(DIST / "human-muscle-rig.glb")["chin_up"]
+    sk, bar, mesh, (rotations, roots) = chin_up
+    V, J, W = skinned_vertices(mesh, skin)
     for side in ("_r", "_l"):
         last = sk.index("thumb_03" + side)
         own = np.flatnonzero((W * (J == last)).sum(axis=1) > 0.5)
@@ -1707,10 +1728,10 @@ def test_bands_that_are_slack_overstretched_or_run_through_the_body_or_a_prop_fa
     detail = results["bands"]["detail"]
     assert not results["bands"]["ok"]
     for problem in (
-        "pose band_slack: band slack by 247.8 mm: a band is drawn taut only",
-        "pose band_too_short: band stretched 52.2 mm past its longest",
-        "pose band_through_body: band through the body by 103.",
-        "pose band_through_post: band through post_r by 32.",
+        "pose band_slack: band slack by 246.2 mm: a band is drawn taut only",
+        "pose band_too_short: band stretched 53.8 mm past its longest",
+        "pose band_through_body: band through the body by 96.",
+        "pose band_through_post: band through post_r by 31.",
     ):
         assert problem in detail, detail
     assert all(r["ok"] for name, r in results.items() if name != "bands"), [r for r in results.values() if not r["ok"]]
@@ -1733,7 +1754,7 @@ def test_a_bar_through_a_limb_or_a_thumb_fails_where_the_body_s_points_read_it_c
     for name in ("anchors and props", "anchors and props, lite"):
         detail = report[name]["detail"]
         assert detail.startswith("pose thigh_through_bar: bar into thigh_r by 56."), detail
-        assert "pose thumb_through_bar: bar into thumb_03" in detail and "where it holds by 19." in detail, detail
+        assert "pose thumb_through_bar: bar into thumb_02" in detail and "where it holds by 20." in detail, detail
     # each by itself, on both models: the body's points alone read it clear, as the check did before (ADR 42)
     m, light = model.build(lambda *_: None), lite.build(lambda *_: None)
     sk = m.skeleton

@@ -8,13 +8,12 @@ import { Rig, fromRotations } from "./rig";
 const path = new URL("../../../unreleased/dist/human-muscle-rig.json", import.meta.url);
 const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
 
-// Metres (x, y, z), got once from pipeline.balance.Mass(skeleton).centre(pose.world_matrices(skeleton, q, root)) on the
-// metadata's placed poses of 2026-12-03: q their rotations (the identity for a joint a pose leaves out), root their
-// rootTranslation.
+// Metres from pipeline.balance.Mass(skeleton).centre(pose.world_matrices(skeleton, q)) using the placed rotations.
+// Add the file's translation separately so a refitted grip or floor contact can move the figure as a whole.
 const PIPELINE = {
-  rest: [0, 0.9477, 0.0794],
-  chin_up_hang: [0, 1.2954, 0.0034],
-  plank: [0, 0.375, 0.8864],
+  rest: [0, 0.873519, 0.079438],
+  chin_up_hang: [0, 0.9329, 0.080488],
+  plank: [0, 0.159288, 0.886421],
 } as const;
 
 describe.skipIf(!meta)("the centre of mass", () => {
@@ -30,7 +29,8 @@ describe.skipIf(!meta)("the centre of mass", () => {
   it("is the pipeline's, for the rest pose and two posed examples", () => {
     for (const [name, expected] of Object.entries(PIPELINE)) {
       const c = centreOfMass(segments, worldOf(name));
-      expect(c.toArray(), name).toEqual(expected.map((v) => expect.closeTo(v, 3)));
+      const root = m.poses[name].rootTranslation;
+      expect(c.toArray(), name).toEqual(expected.map((v, i) => expect.closeTo(v + root[i], 3)));
     }
   });
 

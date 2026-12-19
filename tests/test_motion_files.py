@@ -453,7 +453,7 @@ def test_a_pose_built_on_an_example_by_base_resolves(passing):
     pose_ = json.loads((out / "motion.json").read_text())["poses"]["low_hang"]
     assert "base" not in pose_ and pose_["setup"] == "pullup_bar" and pose_["hold"] == {"palm": {"prop": "bar"}}
     angles = pose_["angles"]
-    assert angles["forearm_r"] == {"flexion": 30} and angles["middle_02_r"] == {"flexion": 95}  # the example's grip
+    assert angles["forearm_r"] == {"flexion": 30} and angles["middle_02_r"] == {"flexion": 65}  # the example's grip
     baked = json.loads((out / "baked.json").read_text())
     assert baked["poses"]["low_hang"]["hold"]["palm_r"]["kind"] == "line" and "pullup_bar" in baked["setups"]
 

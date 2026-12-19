@@ -92,11 +92,11 @@ def test_a_hang_with_the_bar_along_the_fingers_fails_and_the_chin_up_passes(tmp_
         and grip["detail"].startswith("pose hang_along_fingers: palm_")
         and "degrees off" in grip["detail"]
     )
-    # so turned, the bar runs through the thumb, which the hand's points alone read 11.8 mm into it (ADR 42)
+    # so turned, the bar runs through the thumb, which the hand's points alone read 12.1 mm into it (ADR 42)
     held = ("anchors and props", "anchors and props, lite")
     for name in held:
         detail = results[name]["detail"]
-        assert detail.startswith("pose hang_along_fingers: bar into thumb_02") and "where it holds by 21." in detail, (
+        assert detail.startswith("pose hang_along_fingers: bar into thumb_02") and "where it holds by 15.9" in detail, (
             detail
         )
     assert all(r["ok"] for name, r in results.items() if name not in ("grip on a bar", *held)), results
@@ -110,7 +110,7 @@ def test_holds_on_rings_that_a_strap_cannot_give_fail_by_name_and_the_dip_on_the
         bake.run(ROOT / "tests" / "data" / "rings_wrong.yaml", tmp_path, log=lambda *_: None)
     results = {r["name"]: r for r in json.loads((tmp_path / "report.json").read_text())}
     held = results["anchors and props"]["detail"]  # the worst strap: 8 cm too short
-    assert "pose rings_too_low: ring_r's strap shorter than it is: it would push (a strap sags) by 58.4 mm" in held
+    assert "pose rings_too_low: ring_r's strap shorter than it is: it would push (a strap sags) by 53.5 mm" in held
     assert not results["anchors and props"]["ok"] and not results["anchors and props, lite"]["ok"]
     grip = results["grip on a bar"]  # the ring's tube across the fingers of the hand that holds it
     assert not grip["ok"] and grip["detail"].startswith("pose ring_across_hand: palm_r: the bar or ring 75.")
@@ -121,7 +121,7 @@ def test_holds_on_rings_that_a_strap_cannot_give_fail_by_name_and_the_dip_on_the
     with pytest.raises(SystemExit):
         bake.run(tmp_path / "high.yaml", tmp_path / "high", log=lambda *_: None)
     high = {r["name"]: r for r in json.loads((tmp_path / "high" / "report.json").read_text())}
-    stretched = r"pose rings_too_high: ring_[rl]'s strap longer than it is: it would stretch by 21\.6 mm \(limit 5\)"
+    stretched = r"pose rings_too_high: ring_[rl]'s strap longer than it is: it would stretch by 26\.5 mm \(limit 5\)"
     assert re.search(stretched, high["anchors and props"]["detail"])
     results = bake.run(ROOT / "tests" / "data" / "ring_dip.yaml", tmp_path / "dip", log=lambda *_: None)
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
