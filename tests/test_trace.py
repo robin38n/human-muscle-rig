@@ -466,3 +466,14 @@ def test_a_recording_opened_aside_takes_what_its_own_thread_does_and_not_what_a_
         thread.join()
     assert "_alike" in outer.record()["code"]["pipeline/carry.py"]
     assert "pipeline/carry.py" not in seen[0]["code"]
+
+
+def test_a_line_shown_for_a_warning_is_not_the_work_reading_the_pipelines_code():
+    import linecache
+    import warnings
+
+    linecache.clearcache()
+    with trace.recording() as used:
+        used.told = True
+        assert '"""' in warnings.formatwarning("shown", RuntimeWarning, carry.__file__, 1)
+    assert "pipeline/carry.py" not in used.record()["code"]

@@ -202,6 +202,20 @@ def _ran(code, _offset):
         return sys.monitoring.DISABLE
 
 
+def _shown(frame):
+    """Whether the pipeline's code is opened by an import, or for a line that a warning or a traceback shows (through
+    linecache): neither is the work reading it."""
+    if frame.f_code.co_filename.startswith("<frozen importlib"):
+        return True
+    for _ in range(8):
+        if frame is None:
+            return False
+        if frame.f_code.co_filename.endswith(("warnings.py", "traceback.py")):
+            return True
+        frame = frame.f_back
+    return False
+
+
 def _audit(event, args):
     if not _live:
         return
@@ -213,8 +227,8 @@ def _audit(event, args):
             recording.wrote.add(name)
         if name and reads:
             source = name.endswith(".py") and PACKAGE.name == name.split("/")[0]
-            if source and sys._getframe(1).f_code.co_filename.startswith("<frozen importlib"):
-                return  # an import: the code that runs is recorded piece by piece
+            if source and _shown(sys._getframe(1)):
+                return  # the code that runs is recorded piece by piece
             for recording in _targets():
                 if source:  # the pipeline's code read as text (for a key, a message): all of it, as code counts
                     recording.named.setdefault(name, set()).add(WHOLE)
