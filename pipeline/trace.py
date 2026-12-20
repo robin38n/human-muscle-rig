@@ -171,10 +171,10 @@ def _relative(path):
 
 def _targets():
     """The recordings that what happens in this thread belongs to: the one it opened last (none inside an aside), or,
-    for a thread that opened none, every open one."""
+    for a thread that opened none, every open one but those opened aside, which take their own thread's work only."""
     stack = getattr(_own, "stack", None)
     if not stack:
-        return tuple(_live)
+        return tuple(r for r in _live if not r.alone)
     return () if stack[-1] is None else (stack[-1],)
 
 
@@ -274,6 +274,7 @@ class recording:
         self.files, self.folders, self.paths, self.ran, self.wrote = {}, set(), set(), set(), set()
         self.kept = {}  # results kept.apart keeps that the work took: {stamp: [their files]}
         self.covered = False  # a recording opened above it in its thread takes what happens there
+        self.alone = False  # opened aside (beside other work, as the checks outside Python): its thread's work only
         self.told = False  # whether `names` has given the files imported before any recording
 
     def __enter__(self):
@@ -300,6 +301,7 @@ class recording:
         stack = _own.__dict__.setdefault("stack", [])
         if stack and stack[-1] is not None:
             stack[-1].covered = True
+        self.alone = None in stack
         stack.append(self)
         _live.append(self)
         sys.monitoring.set_events(_TOOL, _EVENTS)

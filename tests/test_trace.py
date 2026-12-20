@@ -440,3 +440,29 @@ def test_the_record_of_work_inside_other_work_names_what_made_it_and_who_takes_i
         taker.told = True
         trace.taken(made)
     assert "_alike" in taker.record()["code"]["pipeline/carry.py"]
+
+
+def test_a_recording_opened_aside_takes_what_its_own_thread_does_and_not_what_a_helper_thread_does():
+    import threading
+
+    opened, done, seen = threading.Event(), threading.Event(), []
+
+    def beside():  # as the checks outside Python run beside the checks in their thread of their own
+        with trace.aside(), trace.recording(callers=0) as alone:
+            alone.told = True
+            opened.set()
+            done.wait()
+        seen.append(alone.names())
+
+    with trace.recording() as outer:
+        outer.told = True
+        thread = threading.Thread(target=beside)
+        thread.start()
+        opened.wait()
+        helper = threading.Thread(target=carry._alike, args=({"a": {"thigh": {"flexion": 30}}},))
+        helper.start()
+        helper.join()
+        done.set()
+        thread.join()
+    assert "_alike" in outer.record()["code"]["pipeline/carry.py"]
+    assert "pipeline/carry.py" not in seen[0]["code"]
