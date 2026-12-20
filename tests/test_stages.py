@@ -153,6 +153,14 @@ def test_a_stage_after_the_build_is_kept_by_the_recording_of_its_process_with_wh
     assert ask(repo, WHY, PIPELINE_FRESH=str(time.time_ns())).startswith("--fresh |")
 
 
+def test_listing_what_a_stamp_names_is_no_input_of_the_work_that_lists_it():
+    with trace.recording() as used:
+        used.told = True  # leave out what this process imported before
+        listed = stages.files("pipeline/checks", "pipeline/stages.py", "no-such-folder")
+    held = used.record()
+    assert REAL / "stages.py" in listed and not held["folders"] and not held["paths"] and not held["files"]
+
+
 KEPT = '''import pickle
 
 from . import kept

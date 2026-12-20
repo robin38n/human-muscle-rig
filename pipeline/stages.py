@@ -17,11 +17,15 @@ FIXTURES = ("shots", "reference", "reference-lite", "stretch", "holds", "motion"
 
 
 def files(*roots):
-    """Every file under these paths (relative to the repository), sorted; Python's caches and hidden files left out."""
+    """Every file under these paths (relative to the repository), sorted; Python's caches and hidden files left out.
+    Listed aside: a stamp asks about what it names, the work that lists them does not read them."""
     out = []
-    for root in map(ROOT.joinpath, roots):
-        found = [root] if root.is_file() else sorted(p for p in root.rglob("*") if p.is_file()) if root.exists() else []
-        out += [p for p in found if "__pycache__" not in p.parts and not p.name.startswith(".")]
+    with trace.aside():
+        for root in map(ROOT.joinpath, roots):
+            found = (
+                sorted(p for p in root.rglob("*") if p.is_file()) if root.is_dir() else [root] if root.exists() else []
+            )
+            out += [p for p in found if "__pycache__" not in p.parts and not p.name.startswith(".")]
     return out
 
 

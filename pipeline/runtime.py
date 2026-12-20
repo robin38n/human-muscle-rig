@@ -107,8 +107,10 @@ def _standing(tasks):
 
 
 def stands():
-    """Whether every check outside Python stands as it last passed, so that running them would run none."""
-    return _standing([*_web(), *_realitykit()])
+    """Whether every check outside Python stands as it last passed, so that running them would run none; asked aside,
+    as what they read is no input of the work that asks."""
+    with trace.aside():
+        return _standing([*_web(), *_realitykit()])
 
 
 def _run_subtasks(tasks, log, *, env=None, max_workers=4, prepare=None):
