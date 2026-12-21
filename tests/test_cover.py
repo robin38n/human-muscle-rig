@@ -37,8 +37,7 @@ def test_the_cover_layers_and_their_cells():
     assert catalog.COVER == ("fat", "skin")
     structures = [s for s in catalog.load() if s.layer in catalog.COVER]
     for s in structures:
-        lo, hi = catalog.CELL_RANGES[s.layer]
-        assert lo <= s.cell < hi and s.side == "midline" and s.variants == ("full",)
+        assert catalog.in_layer(s.cell, s.layer) and s.side == "midline" and s.variants == ("full",)
     skin = [s for s in structures if s.layer == "skin"]
     assert len(skin) == 1 and skin[0].parts[0].element == "FJ2810"
     fat = [s.id for s in structures if s.layer == "fat"]
@@ -146,9 +145,9 @@ def _over_breasts(built, points):
 
 
 def test_the_fitted_depots_stay_near_their_regional_targets(built):
-    fat = built.layers["fat"]
-    for k, (sid, segs) in enumerate(subcutis.depots()):
-        here = fat.cell == catalog.CELL_RANGES["fat"][0] + k
+    fat, cell = built.layers["fat"], {s.id: s.cell for s in built.instances}
+    for sid, segs in subcutis.depots():
+        here = fat.cell == cell[sid]
         V = fat.V[here].astype(np.float64)
         n = len(V) // 2
         thick = np.linalg.norm(V[:n] - V[n:], axis=1) * 1000

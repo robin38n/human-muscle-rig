@@ -176,6 +176,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
             "side": SIDE[inst.side],
             "group": s.group,
             "names": s.names,
+            **({"defaultColor": list(s.color)} if s.color else {}),
             "origin": "generated" if not s.parts else ("mixed" if s.generate else "bodyparts3d"),
             "fma": _fma(s, inst.side),
             "triangles": inst.triangles,
@@ -231,7 +232,8 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
                 "index": i,
                 "usdPrim": f"/Figure/Rig/{export_glb.LAYER_PRIM[name]}",
                 "defaultColor": list(model.LAYER_COLOR[name]),
-                "cells": [catalog.CELL_RANGES[name][0], catalog.CELL_RANGES[name][1] - 1],
+                "cells": [catalog.CELL_RANGES[name][0][0], catalog.CELL_RANGES[name][0][1] - 1],
+                **({"moreCells": more} if (more := [[lo, hi - 1] for lo, hi in catalog.CELL_RANGES[name][1:]]) else {}),
                 "triangles": len(layer.F),
                 **({"cover": True} if name in catalog.COVER else {}),
             }
@@ -324,7 +326,7 @@ def _validate_variants(data, ids):
     """The lighter model and the patches: every variant is declared, every patch stands where it can be painted."""
     declared = {"full", *data.get("variants", {})}
     by_id = {s["id"]: s for s in data["structures"]}
-    ranges = {layer["id"]: layer["cells"] for layer in data["layers"]}
+    ranges = {layer["id"]: [layer["cells"], *layer.get("moreCells", ())] for layer in data["layers"]}
     used = {s["cell"] for s in data["structures"]}
     for s in data["structures"]:
         if not set(s.get("variants", ())) <= declared:
@@ -339,9 +341,8 @@ def _validate_variants(data, ids):
         if missing:
             raise ValueError(f"patch {p['cell']}: {missing} are not structures")
         cover = by_id[p["covering"]]
-        lo, hi = ranges[cover["layer"]]
-        if not lo <= p["cell"] <= hi:
-            raise ValueError(f"patch {p['cell']}: outside the {cover['layer']} cells {lo}-{hi} of {cover['id']}")
+        if not any(lo <= p["cell"] <= hi for lo, hi in ranges[cover["layer"]]):
+            raise ValueError(f"patch {p['cell']}: outside the {cover['layer']} cells of {cover['id']}")
         if not set(p["variants"]) <= set(cover.get("variants", declared)):
             raise ValueError(f"patch {p['cell']}: {cover['id']} has no surface on {p['variants']}")
 

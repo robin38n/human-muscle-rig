@@ -752,6 +752,11 @@ def _kept(body):
     return Carried(shifts, data["origin"], float(data["spacing"])), places, limbs
 
 
+def carry_points(body, points, limb=0):
+    """Where points of the source go on a carried body, as tissue of the given limb (0 trunk and head, 1 arm, 2 leg)."""
+    return _kept(body)[0](points, limb)
+
+
 def place(skeleton, joint, offset, facing=None, proud=0.0):
     """(offset, facing) on this body of a place that the male rest pose has at `offset` metres from a joint (its name)
     with the skin facing `facing` there, skeleton being this body's. `proud`: so far out of the skin along `facing`

@@ -14,6 +14,7 @@ INSIDE = 0.02  # and within which one seen from behind does: the vertex lies ins
 SKY = np.arange(0.012, 0.15, 0.005)  # metres along the rays that find whether a vertex sees out of the body
 OPEN = 0.1  # share of those rays a vertex on the outside sees out along: not in a cavity or a cleft
 NEAR = (0.004, 0.007)  # metres from another structure's outside: a border darkens in full, and not at all
+NEAR_FINE = (0.0004, 0.0016)  # the same on the thin sheets and small parts of the face
 SAMPLE = 0.002  # metres between the points taken on the faces on the outside
 
 
@@ -53,6 +54,25 @@ def occlusion(points, normals, density, grid):
         return 1 - blocked
 
     return sum(parallel.tmap(cast, _hemisphere(RAYS))) / RAYS
+
+
+def among(points, normals, V, F):
+    """As `occlusion`, by rays against the meshes (V, F) themselves: for what is too thin for the lattice."""
+    from . import meshops
+
+    tree = meshops.triangle_tree(V, F)
+    helper = np.where(np.abs(normals[:, :1]) < 0.9, [[1.0, 0.0, 0.0]], [[0.0, 1.0, 0.0]])
+    t = np.cross(normals, helper)
+    t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
+    b = np.cross(normals, t)
+    start, blocked = points + normals * START / 5, np.zeros(len(points))
+    for d in _hemisphere(RAYS):
+        directions = d[0] * t + d[1] * b + d[2] * normals
+        for i, (o, way) in enumerate(zip(start, directions)):
+            distance = tree.ray_cast(o, way, DISTANCES[-1])[3]
+            if distance is not None:
+                blocked[i] += 1 - distance / (DISTANCES[-1] * 1.5)
+    return 1 - blocked / RAYS
 
 
 def border_field(label, radius=2, blur=1.2):
@@ -127,6 +147,8 @@ def hidden(points, normals, code, V, F, face_code, size=0.01):
 
 def _samples(V, F, step=SAMPLE):
     """Points on the faces at most about `step` apart: (points, the face of each, its weights of the face's corners)."""
+    if not len(F):
+        return np.zeros((0, 3)), np.zeros(0, np.int64), np.zeros((0, 3))
     edge = np.linalg.norm(V[F] - V[np.roll(F, 1, axis=1)], axis=2).max(1)
     rows = np.maximum(np.ceil(edge / step).astype(np.int64), 1)
     points, faces, weights = [], [], []
@@ -176,18 +198,22 @@ def outside(V, N, F, code, density, grid):
     return out
 
 
-def seen_lines(V, N, F, code, line, soft, density, grid):
+def seen_lines(V, N, F, code, line, soft, density, grid, fine):
     """The border shade `line` of each vertex, kept on the outside only near another structure's outside.
 
     The lattice's borders reach through a structure thinner than their reach, and where a sheet's smoothed surface
     covers voxels the lattice gave to the muscle beneath: they mottled the iliotibial tract and the thoracolumbar
     fascia. A vertex on the `outside` keeps its line in full within NEAR[0] of another soft structure's outside,
     fading to none at NEAR[1]. `code` names each vertex's structure (both sides alike), `soft` the vertices that
-    take a line.
+    take a line, `fine` those of structures finer than the lattice, whose lines are as fine as they (NEAR_FINE).
     """
     out = outside(V, N, F, code, density, grid)
     faces = F[soft[F[:, 0]] & out[F].any(1)]
-    points, face, weights = _samples(V, faces)
+    thin = fine[faces[:, 0]]
+    faces = np.concatenate([faces[~thin], faces[thin]])
+    coarse, small = _samples(V, faces[: (~thin).sum()]), _samples(V, faces[(~thin).sum() :], NEAR_FINE[1] / 2)
+    points, weights = np.concatenate([coarse[0], small[0]]), np.concatenate([coarse[2], small[2]])
+    face = np.concatenate([coarse[1], small[1] + (~thin).sum()])
     keep = (weights * out[faces[face]]).sum(1) >= 0.5  # the part of a face nearer its corners on the outside
     points, owner = points[keep], code[faces[face[keep], 0]]
     trees = {}
@@ -208,5 +234,6 @@ def seen_lines(V, N, F, code, line, soft, density, grid):
 
     for q, d in parallel.tmap(measure_group, np.unique(code[ask])):
         distance[q] = d
-    near = np.clip((NEAR[1] - distance) / (NEAR[1] - NEAR[0]), 0, 1)
+    full, none = np.where(fine[:, None], NEAR_FINE, NEAR).T
+    near = np.clip((none - distance) / (none - full), 0, 1)
     return np.where(out & soft, np.minimum(line, near), line)

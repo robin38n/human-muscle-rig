@@ -295,8 +295,8 @@ def test_the_shipped_list_is_valid_its_cells_in_their_layers_ranges_and_free():
     assert len(cells) == len(set(cells)) and not set(cells) & used
     for e in entries:
         for c in e.covering:
-            lo, hi = catalog.CELL_RANGES[layer[c.structure]]
-            assert lo <= c.cell and c.cell + 1 < hi  # right and left in the covering structure's range
+            # right and left in the covering structure's range
+            assert all(catalog.in_layer(cell, layer[c.structure]) for cell in (c.cell, c.cell + 1))
     assert entries[0].deep == ("iliacus", "psoas_major") and entries[0].depth_mm == 90
 
 

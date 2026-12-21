@@ -120,6 +120,14 @@ groups:
     region: lower_body
     names: {en: Peroneals, de: Wadenbeinmuskeln}
     aliases: {}
+  - id: face_muscles
+    region: upper_body
+    names: {en: Facial muscles, de: Mimische Muskeln}
+    aliases: {}
+  - id: chewing_muscles
+    region: upper_body
+    names: {en: Jaw and tongue muscles, de: Kau- und Zungenmuskeln}
+    aliases: {}
   - id: hand_muscles
     region: upper_body
     names: {en: Hand muscles, de: Handmuskeln}
@@ -168,10 +176,19 @@ groups:
     region: lower_body
     names: {en: Foot bones, de: Fußknochen}
     aliases: {}
-  - id: shell
+  - id: eyes
+    region: upper_body
+    names: {en: Eyes, de: Augen}
+    aliases: {}
+  - id: shell          # the lighter model's head is one form, the full one's the muscles of face and jaw
     region: upper_body
     names: {en: Head, de: Kopf}
     aliases: {react-native-body-highlighter: [head]}
+    also: [frontalis, occipitalis, temporalis, masseter, orbicularis_oculi, corrugator_supercilii, procerus, nasalis,
+           levator_labii_superioris_alaeque_nasi, levator_labii_superioris, zygomaticus_minor, zygomaticus_major,
+           levator_anguli_oris, buccinator, risorius, orbicularis_oris, depressor_anguli_oris,
+           depressor_labii_inferioris, depressor_septi_nasi, mentalis, auricular_muscles, galea_aponeurotica,
+           nasal_cartilages, auricle]
   - id: fat
     region: whole_body
     names: {en: Fat, de: Fett}

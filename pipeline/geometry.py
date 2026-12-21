@@ -1,8 +1,10 @@
 """Geometry stage: every structure of the right half-body on one voxel lattice, then meshed.
 
 Soft tissue is re-meshed from the lattice, where each voxel belongs to at most one structure:
-neighbours tile without gaps or overlaps, and what the source lacks or has otherwise is made as
-plain voxel regions (generate.py). Bones keep their original surfaces and are only simplified.
+neighbours tile without gaps or overlaps, and missing structures can be generated as plain
+voxel regions. Bones keep their original surfaces and are only simplified, as do the parts the lattice is too coarse
+for (`own_mesh` in the catalog); the muscles of face and jaw and the eyes are made as meshes (sheets.py, eyes.py).
+These take the voxels the rest leaves free.
 The left side is the mirror image and is created when the model is assembled.
 Another body than the source's is the male one's lattice and meshes, carried to its shape (shape.py).
 """
@@ -14,7 +16,7 @@ import zipfile
 import numpy as np
 from scipy import ndimage
 
-from . import bp3d, catalog, generate, kept, meshops, older, parallel, voxel
+from . import bp3d, catalog, eyes, generate, kept, meshops, parallel, sheets, voxel
 from .lattice import Body, H, grow_inward
 from .paths import BODIES, BODY, BUILD, CARRIED, build_of
 
@@ -25,6 +27,7 @@ TRI_AREA = {"muscles": 45e-6, "bones": 45e-6, "connective": 45e-6, "shell": 60e-
 MIN_TRIS = {"muscles": 96, "bones": 40, "connective": 64, "shell": 96}
 MIN_VOXELS = 3  # thickness a structure needs to survive the default smoothing
 SKIN = ("FJ2810", "skin")
+EYE = ("FJ1368", "right sclera")  # behind the opening of the lids, which the skin leaves open
 MARGIN = 0.03  # extra lattice above and below the catalogued structures
 
 
@@ -67,6 +70,8 @@ def _inside_skin(grid):
     full = voxel.Grid((grid.lo[0], grid.lo[1], grid.lo[2]), (2 * grid.shape[0], grid.shape[1], grid.shape[2]), H)
     V, F = bp3d.load(*SKIN)
     shell = ndimage.binary_dilation(voxel.voxelize(V, F, full), iterations=1)
+    for eye in (bp3d.load(*EYE), meshops.mirror_x(*bp3d.load(*EYE))):
+        shell |= ndimage.binary_dilation(voxel.voxelize(*eye, full), iterations=2)
     filled = np.empty_like(shell)
     for j in range(shell.shape[1]):
         filled[:, j, :] = ndimage.binary_fill_holes(shell[:, j, :])
@@ -113,7 +118,7 @@ def build_body(structures, log=print):
 
     # soft tissue from BodyParts3D competes: a voxel goes to the structure it lies deepest in. What each
     # structure could claim is worked out in parallel; the competition runs here, in catalog order.
-    soft = [s for s in structures if s.layer != "bones" and s.parts]
+    soft = [s for s in structures if s.layer != "bones" and s.parts and not s.own_mesh]
     numbers = [body.number(s.id) for s in soft]
     # the parts of release 3.0 are carried onto 4.0 here, once, and not in every worker
     tasks = [(s, {p.element: part_mesh(p) for p in s.parts if p.older}) for s in soft]
@@ -130,7 +135,7 @@ def build_body(structures, log=print):
             body.label[sl][at] = number
             body.dist[sl][at] = d[win]
 
-    generated = {s.generate: s for s in structures if s.generate}
+    generated = {s.generate: s for s in structures if s.generate and s.generate not in MADE}
     unknown = set(generated) - {name for name, _ in generate.ORDER}
     if unknown:
         raise ValueError(f"no generator order for {sorted(unknown)}")
@@ -143,6 +148,51 @@ def build_body(structures, log=print):
         claimed = getattr(generate, name)(windows[region], generated[name])
         log(f"generated {generated[name].id}: {claimed.sum() * H**3 * 1e6:.0f} cm3")
     return body
+
+
+MADE = ("sheet", "eye", "ear")  # generators that make a mesh, not a region of the lattice
+
+
+def made_meshes(structures, log=print):
+    """{structure id: (V, F)} of the soft structures that are not meshed from the lattice (right side, or whole on the
+    midline): the sheets, the eyes, and the parts that keep the source's surface."""
+    out = sheets.lay(structures, log)
+    eye = eyes.meshes()
+    for s in structures:
+        if s.generate == "eye":
+            V, F = eye[s.id]
+            out[s.id] = (V, F) if s.paired else meshops.merge([(V, F), meshops.mirror_x(V, F)])
+        elif s.generate == "ear":
+            from . import detail  # it needs this module
+
+            out[s.id] = simplify(s, *detail.auricle())
+        elif s.own_mesh and s.layer != "bones":
+            parts = [part_mesh(p) for p in s.parts]
+            parts = [_right(*mesh) if s.paired else meshops.symmetrize_x(*mesh) for mesh in parts]
+            V, F = simplify(s, *meshops.merge(parts))
+            V = eyes.drawn_in(V) if s.id in eyes.AROUND else V
+            V = sheets.region("head").under(V, s.under_skin_mm / 1000) if s.under_skin_mm else V
+            out[s.id] = meshops.merge([(V, F), *([out[s.id]] if s.id in out else [])])  # with what is laid of it
+    return out
+
+
+def _right(V, F):
+    """The pieces of a mesh on the right side: some parts of the source hold both (the ears)."""
+    return meshops.compact(V, F[V[F].mean(axis=1)[:, 0] < 0])
+
+
+def claim_made(body, meshes):
+    """The made meshes take the free voxels they fill or pass through."""
+    for sid, (V, F) in meshes.items():
+        g = _local(body.grid, V)
+        number = body.number(sid)
+        if min(g.shape) == 0:
+            continue
+        occ = voxel.voxelize(V, F, g) | voxel.surface(V, F, g)
+        block = tuple(g.slices_in(body.grid))
+        free = occ & (body.label[block] == 0) & body.inside[block]
+        body.label[block][free] = number
+        body.dist[block][free] = -H
 
 
 _shared = {}  # what the workers of this stage read: lattice arrays mapped from disk, and the body's bookkeeping
@@ -273,10 +323,10 @@ def _surface(s):
     return meshops.drop_debris(V, F, min_area_fraction=0.02)
 
 
-def simplify(layer, V, F, triangle=0.0):
+def simplify(s, V, F):
     from . import blender_ops  # imported here so the workers, which never simplify, do not load Blender
 
-    target = max(MIN_TRIS[layer], int(meshops.area(V, F) / (triangle or TRI_AREA[layer])))
+    target = max(MIN_TRIS[s.layer], int(meshops.area(V, F) / (s.detail_mm2 / 1e6 or TRI_AREA[s.layer])))
     return blender_ops.decimate(V, F, target)
 
 
@@ -284,7 +334,7 @@ def bone_mesh(s, part):
     V, F = part_mesh(part)
     if not s.paired:
         V, F = meshops.symmetrize_x(V, F)
-    return simplify("bones", V, F)
+    return simplify(s, V, F)
 
 
 def run(log=print):
@@ -304,7 +354,10 @@ def _build(log=print):
         save(*shape.carry_over(structures, log))
         return
     body = build_body(structures, log)
-    soft = [s for s in structures if s.layer != "bones" and s.id in body.index]
+    made = made_meshes(structures, log)
+    claim_made(body, made)
+    soft = [s for s in structures if s.layer != "bones" and s.id in body.index and s.id not in made]
+    soft = [s for s in soft if "full" in s.variants]  # the lighter model's own forms are meshed with it
     boxes = ndimage.find_objects(body.label, max_label=len(body.index))
     extra = {"grid": body.grid, "index": body.index, "solid": body.solid, "boxes": boxes}
     out = {}
@@ -315,11 +368,13 @@ def _build(log=print):
                 continue
             if s.layer == "bones":
                 out[s.id] = [(p.key or s.id, *bone_mesh(s, p)) for p in s.parts]
+            elif s.id in made:
+                out[s.id] = [(s.id, *made[s.id])]
             elif s.id not in body.index:
                 log(f"{s.id:32s} SKIPPED (no voxels)")
                 continue
             else:
-                out[s.id] = [(s.id, *simplify(s.layer, *next(surfaces), s.triangle_mm2 * 1e-6))]
+                out[s.id] = [(s.id, *simplify(s, *next(surfaces)))]
             tris = sum(len(F) for _, _, F in out[s.id])
             log(f"{s.id:32s} {len(out[s.id]):2d} part(s) {tris:6d} tris")
     save(body, out)

@@ -766,6 +766,7 @@ def check(out, poses=(), log=print):
         median = np.median([v[i] for v in measured.values()])
         log(f"{what}: at most {measured[worst][i]:.3%} ({worst}), median {median:.3%}")
     every = [sid for sid, _ in subcutis.depots()]
+    cell_of = {s.id: s.cell for s in cover.instances}
     # the fat's outer face alone: Blender shades by normals of its own, which the walls between depots would bend
     fat = cover.layers["fat"]
     outer = np.zeros(len(fat.V), bool)
@@ -781,15 +782,16 @@ def check(out, poses=(), log=print):
         if "fat" not in shown:
             return lite._layers(m, matrices)
         under = dict(enumerate(drawn_under_fat(m, cover, shown=depots)))
-        cells = [catalog.CELL_RANGES["fat"][0] + every.index(sid) for sid in depots]
+        cells = [cell_of[sid] for sid in depots]
         drawn = dataclasses.replace(fat, F=fat.F[np.isin(fat.cell[fat.F[:, 0]], cells)])
         return lite._layers(model.Model(sk, under | {"fat": drawn}), matrices)
 
     def coloured():
         """The fat alone, coloured by depot."""
-        depot = fat.cell.astype(int) - catalog.CELL_RANGES["fat"][0]
-        colours = np.array([[int(c[i : i + 2], 16) / 255 for i in (1, 3, 5)] for c in DEPOT_COLOURS])
-        return [{"V": fat.V.astype(np.float64), "F": fat.F.astype(np.int64), "color": colours[depot]}]
+        colours = {cell: [int(c[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+                   for cell, c in zip(np.unique(fat.cell).tolist(), DEPOT_COLOURS)}  # fmt: skip
+        shown = np.array([colours[cell] for cell in fat.cell.tolist()])
+        return [{"V": fat.V.astype(np.float64), "F": fat.F.astype(np.int64), "color": shown}]
 
     def sheet(name, views, size):
         tiles = []

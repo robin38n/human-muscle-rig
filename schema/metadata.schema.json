@@ -42,7 +42,8 @@
           "id": {"enum": ["muscles", "bones", "connective", "shell", "fat", "skin"]},
           "index": {"type": "integer"}, "usdPrim": {"type": "string"},
           "defaultColor": {"$ref": "#/$defs/rgb"},
-          "cells": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
+          "cells": {"$ref": "#/$defs/cellRange"},
+          "moreCells": {"description": "Further ranges of cells of the layer, each first and last, beside `cells`.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/cellRange"}},
           "triangles": {"type": "integer"},
           "cover": {"const": true, "description": "A layer over the others: the skin, and the subcutaneous fat beneath it. Hidden unless the app shows it, and left out wherever the figure is placed or held, which goes by the other layers."}
         }
@@ -91,6 +92,7 @@
         "properties": {
           "id": {"$ref": "#/$defs/id"}, "base": {"$ref": "#/$defs/id"},
           "cell": {"type": "integer", "minimum": 0}, "layer": {"type": "string"},
+          "defaultColor": {"description": "The default colour of its cell where it is not its layer's: the parts of the eye, lips, brows and nails.", "$ref": "#/$defs/rgb"},
           "side": {"enum": ["left", "right", "midline"]}, "mirror": {"$ref": "#/$defs/id"},
           "surface": {
             "description": "Connective structures to paint as well in the normal view: this one lies hidden directly beneath them.",
@@ -236,6 +238,7 @@
   "$defs": {
     "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
     "variantList": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["full", "lite"]}},
+    "cellRange": {"description": "The first and the last cell of a range.", "type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
     "vec3": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
     "range": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
     "rgb": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3},

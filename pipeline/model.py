@@ -4,6 +4,7 @@ import pickle
 from dataclasses import dataclass, field
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from . import catalog, geometry, kept, meshops, rig, shade, skin
 from .paths import BODY, BUILD, build_of
@@ -79,9 +80,10 @@ def palette_image(colors=None, lifted=()):
     """
     cells = np.zeros((catalog.PALETTE_CELLS, 4), np.float64)
     cells[:, 3] = 255
-    for layer, (lo, hi) in catalog.CELL_RANGES.items():
-        cells[lo:hi, :3] = LAYER_COLOR[layer]
-    for cell, rgba in (colors or {}).items():
+    for layer, ranges in catalog.CELL_RANGES.items():
+        for lo, hi in ranges:
+            cells[lo:hi, :3] = LAYER_COLOR[layer]
+    for cell, rgba in (catalog.colors() | (colors or {})).items():
         cells[cell, : len(rgba)] = rgba
     ramp = SHADE_MIN + (1 - SHADE_MIN) * np.arange(PALETTE_ROWS) / (PALETTE_ROWS - 1)
     image = np.repeat(cells[None, :, :], PALETTE_ROWS, axis=0)
@@ -103,6 +105,33 @@ def build(log=print, body=BODY):
 
 def _store():
     (BUILD / "model.pkl").write_bytes(pickle.dumps(_assemble(print), protocol=pickle.HIGHEST_PROTOCOL))
+
+
+def _shade_fine(listed, fine, log):
+    """The occlusion of the sheets and small parts, in place: by rays against every mesh round them, as the lattice is
+    too coarse for them, and lines wherever another structure's outside lies close by (shade.NEAR_FINE)."""
+    own = [item for item in listed if item[8] in fine]
+    if not own:
+        return
+    lo, hi = (f(np.stack([f(item[0], axis=0) for item in own]), axis=0) for f in (np.min, np.max))
+    reach = shade.DISTANCES[-1]
+    beside = [i for i in listed if (i[0].max(axis=0) > lo - reach).all() and (i[0].min(axis=0) < hi + reach).all()]
+    V, F = meshops.merge([(item[0], item[2]) for item in beside])
+    right = {}
+    for item in own:
+        points, normals, ao, line, sid = item[0], item[1], item[6], item[7], item[8]
+        side = points[:, 0] <= 1e-9
+        if sid in right:  # the left twin, vertex by vertex the mirror image
+            ao[:] = right[sid]
+        else:
+            ao[side] = shade.among(points[side], normals[side], V, F) ** AO_GAMMA
+            if side.all():
+                right[sid] = ao.copy()
+            else:  # on the midline: the left half takes the right one's
+                nearest = cKDTree(points[side]).query(points[~side] * [-1.0, 1.0, 1.0])[1]
+                ao[~side] = ao[side][nearest]
+        line[:] = 1.0
+    log(f"shaded by rays: {sum(len(item[0]) for item in own)} vertices of {len(fine)} thin or small structures")
 
 
 def _assemble(log):
@@ -206,6 +235,8 @@ def _assemble(log):
     # the lines between structures, on the outside only near another structure's outside (ADR 23)
     listed = [item for name in LAYER_ORDER for item in buckets[name]]
     offsets = np.cumsum([0] + [len(item[0]) for item in listed[:-1]])
+    fine = {s.id for s in structures if s.own_mesh or s.generate in geometry.MADE}
+    _shade_fine(listed, fine, log)
     code = {sid: k for k, sid in enumerate(dict.fromkeys(item[8] for item in listed))}
     line = shade.seen_lines(
         np.concatenate([item[0] for item in listed]).astype(np.float64),
@@ -216,6 +247,7 @@ def _assemble(log):
         np.concatenate([np.full(len(item[0]), name != "bones") for name in LAYER_ORDER for item in buckets[name]]),
         density_all,
         grid,
+        np.concatenate([np.full(len(item[0]), item[8] in fine) for item in listed]),
     )
     for item, off in zip(listed, offsets):
         ao = item[6]

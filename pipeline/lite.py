@@ -90,6 +90,17 @@ class Body:
         self.shown = np.array(
             [not sid or ("lite" in self.structures[sid].variants and sid not in hidden) for sid in self.ids]
         )
+        self._smooth_forms()
+
+    def _smooth_forms(self):
+        """The lattice as this model has it: what only the full model has (the face, the eyes, the small parts of hand
+        and foot) gives its voxels to the smooth form over it, the head, or leaves them free."""
+        apart = np.array([bool(sid) and "lite" not in self.structures[sid].variants for sid in self.ids])
+        self.label = np.where(apart[self.label], 0, self.label).astype(self.label.dtype)
+        for sid, (grid, mask) in self.solids.items():
+            at = tuple(np.argwhere(mask).T + np.subtract(grid.lo, self.grid.lo)[:, None])
+            at = tuple(i[self.inside[at] & (self.label[at] == 0)] for i in at)
+            self.label[at] = self.number[sid]
 
     def window(self, mask_or_box, margin):
         """Slices of the lattice around a region (a boolean mask or index corners), widened by `margin` metres."""

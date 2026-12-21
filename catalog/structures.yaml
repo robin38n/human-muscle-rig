@@ -2,17 +2,22 @@
 #
 # id      stable identifier. Paired structures become <id>_r and <id>_l.
 # cell    palette cell. Append-only: never renumber or reuse. Paired structures take cell (right) and cell + 1 (left).
-#         Ranges: bones 0-127, muscles 128-383, connective 384-479, shell 480-495, fat 496-503, skin 504-511.
+#         Ranges: bones 0-111, muscles 128-383 and 420-479, connective 384-419, shell 480-495, fat 496-503 and
+#         112-127, skin 504-511 (catalog.CELL_RANGES).
 #         Cells 481-484 belonged to hand and foot shells that real anatomy replaced; they stay unused.
 # layer   muscles | bones | connective | shell, and over them fat | skin (pipeline/cover.py, which makes them)
 # side    paired (sources describe the right side, the left is mirrored) | midline
 # parts   BodyParts3D files with the concept name each must carry (checked at build time): elements of release 4.0 (FJ
 #         numbers) and, where 4.0 lacks a muscle, files of release 3.0 (FMA IDs), carried onto 4.0 (pipeline/older.py).
 #         Bones keep their parts separate (each is skinned rigidly); soft tissue merges them into one solid.
-# generate  name of a generator in pipeline/generate.py for a structure BodyParts3D does not have as it is shown here.
-#          With `parts` it makes the structure from them; without a generator the parts themselves take their voxels.
-# beside  the structure beside whose lateral edge this one begins, for a muscle whose mesh has its aponeurosis in one
-#          with it: what lies nearer the midline is left out (the line: `edges` in pipeline/generate.py).
+# generate  name of a generator in pipeline/generate.py for structures BodyParts3D 4.0 lacks; `sheet`: laid between
+#          its bones and its skin (pipeline/sheets.py, catalog/sheets.yaml); `eye`: made with the eye (pipeline/eyes.py);
+#          `ear`: the cartilage within the skin of the ear (pipeline/detail.py).
+# own_mesh  keep the source's surface, simplified, as the bones do, instead of meshing it again from the lattice: small
+#          or thin parts the lattice is too coarse for.
+# under_skin_mm  with own_mesh: what the source lets reach its own skin is drawn in to lie at least this far under it.
+# detail_mm2  mm² of surface for each triangle, where the default of its layer is too coarse for its size.
+# color    its default colour (sRGB) where it is not its layer's: the parts of the eye, lips, brows and nails.
 # min_thickness_mm  thicken thin sheets so they survive re-meshing.
 # cover_mm  for a sheet that lies on top of muscles (a fascia): it wins the voxels it shares with them up
 #          to this depth. Without it the muscle shows through wherever the source lets the two overlap.
@@ -184,6 +189,7 @@ structures:
     side: midline
     group: head
     names: {la: Cranium, en: Skull, de: Schädel}
+    detail_mm2: 18
     parts:
       - {element: FJ3200, name: frontal bone, key: frontal}
       - {element: FJ3309, name: occipital bone, key: occipital}
@@ -204,6 +210,7 @@ structures:
     side: midline
     group: head
     names: {la: Mandibula, en: Lower jaw, de: Unterkiefer}
+    detail_mm2: 9
     parts:
       - {element: FJ3289, name: mandible}
   - id: cervical_vertebrae
@@ -242,6 +249,7 @@ structures:
     side: paired
     group: hand
     names: {la: Ossa manus, en: Bones of the hand, de: Handknochen}
+    detail_mm2: 11
     parts:
       - {element: FJ3383, name: right scaphoid, key: scaphoid}
       - {element: FJ3374, name: right lunate, key: lunate}
@@ -308,6 +316,7 @@ structures:
     side: paired
     group: foot
     names: {la: Ossa pedis, en: Bones of the foot, de: Fußknochen}
+    detail_mm2: 13
     parts:
       - {element: FJ3360, name: right calcaneus, key: calcaneus}
       - {element: FJ3385, name: right talus, key: talus}
@@ -337,6 +346,48 @@ structures:
       - {element: FJ3195, name: distal phalanx of right little toe, key: DP5}
       - {element: FJ3372, name: sesamoid bone of right foot, key: sesamoid1}
       - {element: FJ3376, name: sesamoid bone of right foot, key: sesamoid2}
+
+  - id: hyoid_bone
+    cell: 36
+    layer: bones
+    side: midline
+    group: head
+    names: {la: Os hyoideum, en: Hyoid bone, de: Zungenbein}
+    detail_mm2: 8
+    parts:
+      - {element: FJ3201, name: hyoid bone}
+  - id: upper_teeth
+    cell: 37
+    layer: bones
+    side: midline
+    group: head
+    names: {la: Dentes maxillares, en: Upper teeth, de: Obere Zähne}
+    detail_mm2: 5
+    variants: [full]
+    parts:
+      - {element: FJ1279, name: right upper central secondary incisor tooth, key: I1}
+      - {element: FJ1280, name: right upper lateral secondary incisor tooth, key: I2}
+      - {element: FJ1281, name: right upper secondary canine tooth, key: C}
+      - {element: FJ1277, name: right upper first secondary premolar tooth, key: P1}
+      - {element: FJ1278, name: right upper second secondary premolar tooth, key: P2}
+      - {element: FJ1276, name: right upper first secondary molar tooth, key: M1}
+      - {element: FJ1275, name: right upper second secondary molar tooth, key: M2}
+  - id: lower_teeth
+    cell: 38
+    layer: bones
+    side: midline
+    group: head
+    names: {la: Dentes mandibulares, en: Lower teeth, de: Untere Zähne}
+    detail_mm2: 5
+    variants: [full]
+    parts:
+      - {element: FJ1272, name: right lower central secondary incisor tooth, key: I1}
+      - {element: FJ1273, name: right lower lateral secondary incisor tooth, key: I2}
+      - {element: FJ1274, name: right lower secondary canine tooth, key: C}
+      - {element: FJ1269, name: right lower first secondary premolar tooth, key: P1}
+      - {element: FJ1271, name: right lower second secondary premolar tooth, key: P2}
+      - {element: FJ1268, name: right lower first secondary molar tooth, key: M1}
+      - {element: FJ1270, name: right lower second secondary molar tooth, key: M2}
 
   # ---------------------------------------------------------------- muscles
   - id: rectus_abdominis
@@ -1216,6 +1267,8 @@ structures:
     side: paired
     group: hand_muscles
     names: {la: Musculi thenaris, en: Thenar muscles, de: Daumenballenmuskeln}
+    own_mesh: true
+    detail_mm2: 8
     parts:
       - {element: FJ1483, name: right abductor pollicis brevis}
       - {element: FJ1514, name: superficial head of right flexor pollicis brevis}
@@ -1226,6 +1279,8 @@ structures:
     side: paired
     group: hand_muscles
     names: {la: Musculus adductor pollicis, en: Adductor pollicis, de: Daumenanzieher}
+    own_mesh: true
+    detail_mm2: 8
     parts:
       - {element: FJ1481, name: oblique head of right adductor pollicis}
       - {element: FJ1515, name: transverse head of right adductor pollicis}
@@ -1235,6 +1290,8 @@ structures:
     side: paired
     group: hand_muscles
     names: {la: Musculi hypothenaris, en: Hypothenar muscles, de: Kleinfingerballenmuskeln}
+    own_mesh: true
+    detail_mm2: 8
     parts:
       - {element: FJ1466, name: abductor digiti minimi of right hand}
       - {element: FJ1470, name: flexor digiti minimi brevis of right hand}
@@ -1245,6 +1302,8 @@ structures:
     side: paired
     group: hand_muscles
     names: {la: Musculi interossei manus, en: Interossei of the hand, de: Zwischenknochenmuskeln der Hand}
+    own_mesh: true
+    detail_mm2: 8
     parts:
       - {element: FJ1509, name: set of dorsal interossei of right hand}
       - {element: FJ1511, name: set of palmar interossei of right hand}
@@ -1254,6 +1313,8 @@ structures:
     side: paired
     group: hand_muscles
     names: {la: Musculi lumbricales manus, en: Lumbricals of the hand, de: Wurmmuskeln der Hand}
+    own_mesh: true
+    detail_mm2: 8
     parts:
       - {element: FJ1510, name: set of lumbricals of right hand}
   - id: abductor_hallucis
@@ -1262,6 +1323,8 @@ structures:
     side: paired
     group: foot_muscles
     names: {la: Musculus abductor hallucis, en: Abductor hallucis, de: Großzehenabspreizer}
+    own_mesh: true
+    detail_mm2: 8
     parts:
       - {element: FJ1400, name: right abductor hallucis}
   - id: flexor_digitorum_brevis
@@ -1270,6 +1333,9 @@ structures:
     side: paired
     group: foot_muscles
     names: {la: Musculus flexor digitorum brevis, en: Flexor digitorum brevis, de: Kurzer Zehenbeuger}
+    surface: [plantar_aponeurosis]
+    own_mesh: true
+    detail_mm2: 8
     parts:
       - {element: FJ1413, name: right flexor digitorum brevis}
   - id: little_toe_muscles
@@ -1278,6 +1344,8 @@ structures:
     side: paired
     group: foot_muscles
     names: {la: Musculi digiti minimi pedis, en: Little-toe muscles, de: Kleinzehenmuskeln}
+    own_mesh: true
+    detail_mm2: 8
     parts:
       - {element: FJ1390, name: abductor digiti minimi of right foot}
       - {element: FJ1391, name: flexor digiti minimi brevis of right foot}
@@ -1288,6 +1356,8 @@ structures:
     side: paired
     group: foot_muscles
     names: {la: Musculus flexor hallucis brevis, en: Flexor hallucis brevis, de: Kurzer Großzehenbeuger}
+    own_mesh: true
+    detail_mm2: 8
     parts:
       - {element: FJ1393, name: lateral head of right flexor hallucis brevis}
       - {element: FJ1396, name: medial head of right flexor hallucis brevis}
@@ -1297,6 +1367,8 @@ structures:
     side: paired
     group: foot_muscles
     names: {la: Musculus adductor hallucis, en: Adductor hallucis, de: Großzehenanzieher}
+    own_mesh: true
+    detail_mm2: 8
     parts:
       - {element: FJ1398, name: oblique head of right adductor hallucis}
       - {element: FJ1445, name: transverse head of right adductor hallucis}
@@ -1306,6 +1378,8 @@ structures:
     side: paired
     group: foot_muscles
     names: {la: Musculus extensor hallucis brevis, en: Extensor hallucis brevis, de: Kurzer Großzehenstrecker}
+    own_mesh: true
+    detail_mm2: 8
     parts:
       - {element: FJ1407, name: right extensor hallucis brevis}
   - id: interossei_foot
@@ -1314,6 +1388,9 @@ structures:
     side: paired
     group: foot_muscles
     names: {la: Musculi interossei et lumbricales pedis, en: Interossei and lumbricals of the foot, de: Zwischenknochen- und Wurmmuskeln des Fußes}
+    generate: sheet        # the dorsal interossei, which the source lacks
+    own_mesh: true
+    detail_mm2: 8
     parts:
       - {element: FJ1383, name: first lumbrical of right foot}
       - {element: FJ1385, name: second lumbrical of right foot}
@@ -1322,6 +1399,279 @@ structures:
       - {element: FJ1384, name: first plantar interosseous of right foot}
       - {element: FJ1386, name: second plantar interosseous of right foot}
       - {element: FJ1388, name: third plantar interosseous of right foot}
+  - id: extensor_digitorum_brevis
+    cell: 470
+    layer: muscles
+    side: paired
+    group: foot_muscles
+    names: {la: Musculus extensor digitorum brevis, en: Extensor digitorum brevis, de: Kurzer Zehenstrecker}
+    variants: [full]
+    generate: sheet
+  - id: quadratus_plantae
+    cell: 472
+    layer: muscles
+    side: paired
+    group: foot_muscles
+    names: {la: Musculus quadratus plantae, en: Quadratus plantae, de: Quadratischer Sohlenmuskel}
+    variants: [full]
+    own_mesh: true
+    detail_mm2: 8
+    parts:
+      - {element: FJ1412, name: right flexor accessorius}
+  # head: the face and the jaw (catalog/sheets.yaml), and what the source has of the eye's, tongue's and throat's
+  - id: temporalis
+    cell: 420
+    layer: muscles
+    side: paired
+    group: chewing_muscles
+    joints: [head]
+    names: {la: Musculus temporalis, en: Temporalis, de: Schläfenmuskel}
+    variants: [full]
+    generate: sheet
+  - id: masseter
+    cell: 422
+    layer: muscles
+    side: paired
+    group: chewing_muscles
+    joints: [head]
+    names: {la: Musculus masseter, en: Masseter, de: Kaumuskel}
+    variants: [full]
+    generate: sheet
+  - id: medial_pterygoid
+    cell: 424
+    layer: muscles
+    side: paired
+    group: chewing_muscles
+    joints: [head]
+    names: {la: Musculus pterygoideus medialis, en: Medial pterygoid, de: Innerer Flügelmuskel}
+    variants: [full]
+    generate: sheet
+  - id: lateral_pterygoid
+    cell: 426
+    layer: muscles
+    side: paired
+    group: chewing_muscles
+    joints: [head]
+    names: {la: Musculus pterygoideus lateralis, en: Lateral pterygoid, de: Äußerer Flügelmuskel}
+    variants: [full]
+    generate: sheet
+  - id: frontalis
+    cell: 428
+    layer: muscles
+    side: paired
+    group: face_muscles
+    joints: [head]
+    names: {la: Venter frontalis musculi occipitofrontalis, en: Frontalis, de: Stirnmuskel}
+    variants: [full]
+    generate: sheet
+  - id: occipitalis
+    cell: 430
+    layer: muscles
+    side: paired
+    group: face_muscles
+    joints: [head]
+    names: {la: Venter occipitalis musculi occipitofrontalis, en: Occipitalis, de: Hinterhauptsmuskel}
+    variants: [full]
+    generate: sheet
+  - id: corrugator_supercilii
+    cell: 432
+    layer: muscles
+    side: paired
+    group: face_muscles
+    joints: [head]
+    names: {la: Musculus corrugator supercilii, en: Corrugator supercilii, de: Augenbrauenrunzler}
+    variants: [full]
+    generate: sheet
+  - id: orbicularis_oculi
+    cell: 434
+    layer: muscles
+    side: paired
+    group: face_muscles
+    joints: [head]
+    names: {la: Musculus orbicularis oculi, en: Orbicularis oculi, de: Augenringmuskel}
+    variants: [full]
+    generate: sheet
+  - id: nasalis
+    cell: 436
+    layer: muscles
+    side: paired
+    group: face_muscles
+    joints: [head]
+    names: {la: Musculus nasalis, en: Nasalis, de: Nasenmuskel}
+    variants: [full]
+    generate: sheet
+  - id: levator_labii_superioris_alaeque_nasi
+    cell: 438
+    layer: muscles
+    side: paired
+    group: face_muscles
+    joints: [head]
+    names: {la: Musculus levator labii superioris alaeque nasi, en: Levator labii superioris alaeque nasi, de: Heber der Oberlippe und des Nasenflügels}
+    variants: [full]
+    generate: sheet
+  - id: levator_labii_superioris
+    cell: 440
+    layer: muscles
+    side: paired
+    group: face_muscles
+    joints: [head]
+    names: {la: Musculus levator labii superioris, en: Levator labii superioris, de: Oberlippenheber}
+    variants: [full]
+    generate: sheet
+  - id: zygomaticus_minor
+    cell: 442
+    layer: muscles
+    side: paired
+    group: face_muscles
+    joints: [head]
+    names: {la: Musculus zygomaticus minor, en: Zygomaticus minor, de: Kleiner Jochbeinmuskel}
+    variants: [full]
+    generate: sheet
+  - id: zygomaticus_major
+    cell: 444
+    layer: muscles
+    side: paired
+    group: face_muscles
+    joints: [head]
+    names: {la: Musculus zygomaticus major, en: Zygomaticus major, de: Großer Jochbeinmuskel}
+    variants: [full]
+    generate: sheet
+  - id: levator_anguli_oris
+    cell: 446
+    layer: muscles
+    side: paired
+    group: face_muscles
+    joints: [head]
+    names: {la: Musculus levator anguli oris, en: Levator anguli oris, de: Mundwinkelheber}
+    variants: [full]
+    generate: sheet
+  - id: buccinator
+    cell: 448
+    layer: muscles
+    side: paired
+    group: face_muscles
+    joints: [head]
+    names: {la: Musculus buccinator, en: Buccinator, de: Wangenmuskel}
+    variants: [full]
+    generate: sheet
+  - id: risorius
+    cell: 450
+    layer: muscles
+    side: paired
+    group: face_muscles
+    joints: [head]
+    names: {la: Musculus risorius, en: Risorius, de: Lachmuskel}
+    variants: [full]
+    generate: sheet
+  - id: depressor_anguli_oris
+    cell: 452
+    layer: muscles
+    side: paired
+    group: face_muscles
+    joints: [head]
+    names: {la: Musculus depressor anguli oris, en: Depressor anguli oris, de: Mundwinkelsenker}
+    variants: [full]
+    generate: sheet
+  - id: depressor_labii_inferioris
+    cell: 454
+    layer: muscles
+    side: paired
+    group: face_muscles
+    joints: [head]
+    names: {la: Musculus depressor labii inferioris, en: Depressor labii inferioris, de: Unterlippensenker}
+    variants: [full]
+    generate: sheet
+  - id: mentalis
+    cell: 456
+    layer: muscles
+    side: paired
+    group: face_muscles
+    joints: [head]
+    names: {la: Musculus mentalis, en: Mentalis, de: Kinnmuskel}
+    variants: [full]
+    generate: sheet
+  - id: auricular_muscles
+    cell: 458
+    layer: muscles
+    side: paired
+    group: face_muscles
+    joints: [head]
+    names: {la: Musculi auriculares, en: Auricular muscles, de: Ohrmuskeln}
+    variants: [full]
+    generate: sheet
+  - id: extraocular_muscles
+    cell: 460
+    layer: muscles
+    side: paired
+    group: eyes
+    joints: [head]
+    names: {la: Musculi externi bulbi oculi, en: Extra-ocular muscles, de: Äußere Augenmuskeln}
+    variants: [full]
+    own_mesh: true
+    under_skin_mm: 2.4
+    detail_mm2: 7
+    parts:
+      - {element: FJ1374, name: right superior rectus}
+      - {element: FJ1346, name: right inferior rectus}
+      - {element: FJ1359, name: right medial rectus}
+      - {element: FJ1355, name: right lateral rectus}
+      - {element: FJ1373, name: right superior oblique}
+      - {element: FJ1345, name: right inferior oblique}
+      - {element: FJ1357, name: right levator palpebrae superioris}
+  - id: suprahyoid_muscles
+    cell: 462
+    layer: muscles
+    side: paired
+    group: neck
+    names: {la: Musculi suprahyoidei, en: Suprahyoid muscles, de: Obere Zungenbeinmuskeln}
+    variants: [full]
+    detail_mm2: 14
+    min_thickness_mm: 3
+    parts:
+      - {element: FJ1556, name: right digastric}
+      - {element: FJ1579, name: right digastric}
+      - {element: FJ1583, name: right mylohyoid}
+      - {element: FJ1598, name: right stylohyoid}
+      - {element: FJ1580, name: right geniohyoid}
+  - id: procerus
+    cell: 466
+    layer: muscles
+    side: midline
+    group: face_muscles
+    joints: [head]
+    names: {la: Musculus procerus, en: Procerus, de: Schlanker Nasenmuskel}
+    variants: [full]
+    generate: sheet
+  - id: orbicularis_oris
+    cell: 467
+    layer: muscles
+    side: midline
+    group: face_muscles
+    joints: [head]
+    names: {la: Musculus orbicularis oris, en: Orbicularis oris, de: Mundringmuskel}
+    variants: [full]
+    generate: sheet
+  - id: tongue
+    cell: 468
+    layer: muscles
+    side: midline
+    group: chewing_muscles
+    joints: [head]
+    names: {la: Lingua, en: Tongue, de: Zunge}
+    variants: [full]
+    own_mesh: true
+    detail_mm2: 12
+    parts:
+      - {element: FJ2761, name: tongue}
+  - id: depressor_septi_nasi
+    cell: 469
+    layer: muscles
+    side: midline
+    group: face_muscles
+    joints: [head]
+    names: {la: Musculus depressor septi nasi, en: Depressor septi nasi, de: Nasenscheidewandsenker}
+    variants: [full]
+    generate: sheet
 
   # ---------------------------------------------------------------- connective
   - id: linea_alba
@@ -1387,6 +1737,8 @@ structures:
     side: paired
     group: connective
     names: {la: Retinaculum musculorum flexorum, en: Flexor retinaculum, de: Karpalband}
+    own_mesh: true
+    detail_mm2: 8
     parts:
       - {element: FJ1471, name: flexor retinaculum of right wrist}
   - id: long_plantar_ligament
@@ -1395,16 +1747,80 @@ structures:
     side: paired
     group: connective
     names: {la: Ligamentum plantare longum, en: Long plantar ligament, de: Langes Sohlenband}
+    own_mesh: true
+    detail_mm2: 8
     parts:
       - {element: FJ1424, name: right long plantar ligament}
 
+  - id: galea_aponeurotica
+    cell: 404
+    layer: connective
+    side: midline
+    group: connective
+    joints: [head]
+    names: {la: Galea aponeurotica, en: Epicranial aponeurosis, de: Sehnenhaube}
+    variants: [full]
+    generate: sheet
+  - id: nasal_cartilages
+    cell: 405
+    layer: connective
+    side: midline
+    group: connective
+    joints: [head]
+    names: {la: Cartilagines nasi, en: Nasal cartilages, de: Nasenknorpel}
+    variants: [full]
+    own_mesh: true
+    under_skin_mm: 1.7
+    detail_mm2: 3
+    parts:
+      - {element: FJ2557, name: septal nasal cartilage}
+      - {element: FJ2558, name: right lateral nasal cartilage}
+      - {element: FJ2554, name: right major alar cartilage}
+  - id: auricle
+    cell: 406
+    layer: connective
+    side: paired
+    group: connective
+    joints: [head]
+    names: {la: Cartilago auriculae, en: Auricular cartilage, de: Ohrknorpel}
+    variants: [full]
+    generate: ear
+    detail_mm2: 4
+    parts:
+      - {element: FJ2811, name: external ear}
+  - id: tarsal_plates
+    cell: 408
+    layer: connective
+    side: paired
+    group: connective
+    joints: [head]
+    names: {la: Tarsus superior et inferior, en: Tarsal plates of the eyelids, de: Lidplatten}
+    variants: [full]
+    own_mesh: true
+    under_skin_mm: 1.6
+    detail_mm2: 4
+    parts:
+      - {element: FJ1375, name: tarsal plate of right upper eyelid}
+      - {element: FJ1379, name: tarsal plate of right lower eyelid}
+
+  - id: plantar_aponeurosis
+    cell: 410
+    layer: connective
+    side: paired
+    group: connective
+    names: {la: Aponeurosis plantaris, en: Plantar aponeurosis, de: Plantaraponeurose}
+    variants: [full]
+    generate: sheet
+
   # ---------------------------------------------------------------- shell
+  # the lighter model's head, hands and feet as smooth forms; on the full model the eyes
   - id: head
     cell: 480
     layer: shell
     side: midline
     group: shell
     names: {la: Caput, en: Head, de: Kopf}
+    variants: [lite]
     generate: head
     smooth: 4.5
   - id: hand
@@ -1421,6 +1837,37 @@ structures:
     group: foot_muscles
     names: {la: Pes, en: Foot, de: Fuß}
     variants: [lite]
+
+  - id: eyeball
+    cell: 489
+    layer: shell
+    side: paired
+    group: eyes
+    joints: [head]
+    names: {la: Bulbus oculi, en: Eyeball, de: Augapfel}
+    variants: [full]
+    generate: eye
+    color: [232, 230, 224]
+  - id: iris
+    cell: 491
+    layer: shell
+    side: midline
+    group: eyes
+    joints: [head]
+    names: {la: Iris, en: Iris, de: Iris}
+    variants: [full]
+    generate: eye
+    color: [104, 116, 122]
+  - id: pupil
+    cell: 492
+    layer: shell
+    side: midline
+    group: eyes
+    joints: [head]
+    names: {la: Pupilla, en: Pupil, de: Pupille}
+    variants: [full]
+    generate: eye
+    color: [30, 30, 33]
 
   # ---------------------------------------------------------------- fat and skin (cover.py: layers over the model's own)
   # The fat by depot (rig/subcutis.yaml names the body's segments each covers); both sides in one structure.

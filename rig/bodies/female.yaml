@@ -94,6 +94,10 @@ muscles:
   serratus: 0.60
   rotator_cuff: 0.60
   neck: 0.62
+  face_muscles: null     # sheets a millimetre or two thick: they go with the bones and the skin of the head
+  extraocular_muscles: null
+  chewing_muscles: 0.72  # MRI: masseter 0.70, temporalis 0.74, medial and lateral pterygoid 0.61 and 0.67
+  tongue: null
   intercostals: 0.66
   lower_back: 0.64
   abs: 0.64

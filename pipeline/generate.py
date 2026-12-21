@@ -121,7 +121,7 @@ BACK = (  # the muscles it lies on
 
 
 # ---------------------------------------------------------------------------------------------------------
-# Shell: head, hands and feet as plain solids under the skin surface, without anatomical detail.
+# Shell: the lighter model's head as a plain solid under the skin surface, without anatomical detail.
 
 
 def _connected(region, seed):
@@ -132,12 +132,11 @@ def _connected(region, seed):
     return labels == hit.argmax()
 
 
-def _shell(body, s, region, core):
-    """Register a shell solid: it is meshed whole, owns the free voxels in it and all soft tissue in its core."""
+def _shell(body, s, region):
+    """Register a form of the lighter model alone: it takes no voxels, which the anatomy beneath it has here."""
+    body.number(s.id)
     body.solid[s.id] = (body.grid, region)
-    soft = (body.label > 0) & (body.part == 0)
-    body.label[region & core & soft] = body.number(s.id)
-    return body.claim(s.id, region)
+    return region
 
 
 def _convex(body, mask):
@@ -186,7 +185,7 @@ def head(body, s):
     # rounding takes the edges off the hull, also the rim that covers the neck muscles: there it stays as it is
     muscles = (body.label > 0) & (body.part == 0) & above
     region = (voxel.sdf(solid, H, 0.010 / H) < 0) | (solid & (_distance(muscles) < 0.006))
-    return _shell(body, s, region, np.zeros_like(region))
+    return _shell(body, s, region)
 
 
 def patellar_ligament(body, s):

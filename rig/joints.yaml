@@ -254,6 +254,9 @@ binding:
     sacrum: pelvis
     skull: head
     mandible: head
+    upper_teeth: head
+    lower_teeth: head
+    hyoid_bone: neck_02
     clavicle: clavicle
     scapula: scapula
     humerus: upper_arm

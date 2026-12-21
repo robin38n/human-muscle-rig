@@ -1,5 +1,6 @@
 """Load and validate the structure catalog."""
 
+import functools
 from dataclasses import dataclass, field
 
 import yaml
@@ -8,17 +9,22 @@ from .paths import CATALOG
 
 COVER = ("fat", "skin")  # the layers over the model's own, made by cover.py: the skin and the fat beneath it
 LAYERS = ("muscles", "bones", "connective", "shell", *COVER)
-CELL_RANGES = {
-    "bones": (0, 128),
-    "muscles": (128, 384),
-    "connective": (384, 480),
-    "shell": (480, 496),
-    "fat": (496, 504),
-    "skin": (504, 512),
+CELL_RANGES = {  # the cells of each layer; a second range is one that was free when the first was used up
+    "bones": ((0, 112),),
+    "muscles": ((128, 384), (420, 480)),
+    "connective": ((384, 420),),
+    "shell": ((480, 496),),
+    "fat": ((496, 504), (112, 128)),
+    "skin": ((504, 512),),
 }
 PALETTE_CELLS = 512
 LANGUAGES = ("la", "en", "de")
 VARIANTS = ("full", "lite")
+
+
+def in_layer(cell, layer):
+    """Whether a palette cell belongs to a layer."""
+    return any(lo <= cell < hi for lo, hi in CELL_RANGES[layer])
 
 
 @dataclass(frozen=True)
@@ -45,7 +51,10 @@ class Structure:
     generate: str | None = None
     min_thickness_mm: float = 0.0
     smooth: float = 0.0  # extra surface smoothing in voxels (0 = default)
-    triangle_mm2: float = 0.0  # mean size of its triangles on the full model (0 = its layer's, geometry.TRI_AREA)
+    own_mesh: bool = False  # keeps the source's surface, as the bones do, instead of being meshed from the lattice
+    under_skin_mm: float = 0.0  # what the source lets reach its skin is drawn in to lie at least this far under it
+    detail_mm2: float = 0.0  # surface per triangle (0 = the layer's default)
+    color: tuple | None = None  # default colour, sRGB 0-255, where it is not the layer's
     cover_mm: float = 0.0  # a sheet lying on its neighbours wins the voxels it shares with them to this depth
     join_mm: float = 0.0  # parts at most this far apart are joined by what lies between them
     beside: str | None = None  # the structure at whose lateral edge it begins: nearer the midline it is left out
@@ -80,7 +89,10 @@ def load(path=CATALOG / "structures.yaml"):
             generate=entry.pop("generate", None),
             min_thickness_mm=entry.pop("min_thickness_mm", 0.0),
             smooth=entry.pop("smooth", 0.0),
-            triangle_mm2=entry.pop("triangle_mm2", 0.0),
+            own_mesh=entry.pop("own_mesh", False),
+            under_skin_mm=entry.pop("under_skin_mm", 0.0),
+            detail_mm2=entry.pop("detail_mm2", 0.0),
+            color=tuple(entry.pop("color")) if "color" in entry else None,
             cover_mm=entry.pop("cover_mm", 0.0),
             join_mm=entry.pop("join_mm", 0.0),
             beside=entry.pop("beside", None),
@@ -97,10 +109,10 @@ def load(path=CATALOG / "structures.yaml"):
         seen_ids.add(s.id)
         if s.layer not in LAYERS or s.side not in ("paired", "midline"):
             raise ValueError(f"{s.id}: bad layer or side")
-        lo, hi = CELL_RANGES[s.layer]
+        ranges = ", ".join(f"{lo}-{hi - 1}" for lo, hi in CELL_RANGES[s.layer])
         for instance, cell, _ in s.instances:
-            if not lo <= cell < hi:
-                raise ValueError(f"{instance}: cell {cell} outside the {s.layer} range {lo}-{hi - 1}")
+            if not in_layer(cell, s.layer):
+                raise ValueError(f"{instance}: cell {cell} outside the {s.layer} range {ranges}")
             if cell in seen_cells:
                 raise ValueError(f"{instance}: cell {cell} already used by {seen_cells[cell]}")
             seen_cells[cell] = instance
@@ -119,6 +131,12 @@ def load(path=CATALOG / "structures.yaml"):
             if layer_of.get(cover) != "connective":
                 raise ValueError(f"{s.id}: surface {cover!r} is not a connective structure")
     return structures
+
+
+@functools.cache
+def colors():
+    """{palette cell: default colour} of the structures that have one of their own."""
+    return {cell: s.color for s in load() if s.color for _, cell, _ in s.instances}
 
 
 def groups(path=CATALOG / "groups.yaml"):

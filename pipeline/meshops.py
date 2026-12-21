@@ -64,7 +64,8 @@ def volume(V, F):
 
 
 def triangle_tree(V, F):
-    """Triangle queries in the Blender process that simplifies the meshes."""
+    """Triangle queries by Blender, which loads only where they are asked."""
+    import bpy  # noqa: F401  (it brings mathutils)
     from mathutils.bvhtree import BVHTree
 
     return BVHTree.FromPolygons(V.tolist(), F.tolist(), all_triangles=True)

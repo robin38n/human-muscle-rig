@@ -95,9 +95,8 @@ def load(path=CATALOG / "patches.yaml", structures=None):
         if len(set(names)) < len(names) or set(names) & set(entry.deep):
             raise ValueError(f"patch {name}: a covering structure twice or among the deep ones")
         for c in entry.covering:
-            lo, hi = catalog.CELL_RANGES[by_id[c.structure].layer]
             for cell in (c.cell, c.cell + 1):
-                if not lo <= cell < hi:
+                if not catalog.in_layer(cell, by_id[c.structure].layer):
                     raise ValueError(f"patch {name} on {c.structure}: cell {cell} outside its layer's range")
                 if cell in used or cell in seen:
                     raise ValueError(f"patch {name} on {c.structure}: cell {cell} already used by "

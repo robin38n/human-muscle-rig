@@ -59,7 +59,7 @@ def test_lines_kept_near_another_structure_outside():
     density = np.zeros((8, 8, 8), np.float32)  # all free: every vertex sees out
     grid = type("Grid", (), {"index": staticmethod(lambda p: np.zeros_like(p))})()
     line = np.ones(len(V))
-    kept = shade.seen_lines(V, N, F, code, line, np.ones(len(V), bool), density, grid)
+    kept = shade.seen_lines(V, N, F, code, line, np.ones(len(V), bool), density, grid, np.zeros(len(V), bool))
     rim = np.abs(V[:, :2]).max(1)  # distance from the middle across, in x or y
     sheet_top = (code == 1) & (V[:, 2] == 0.004)
     assert np.all(kept[sheet_top & (rim < 0.02)] == 0)  # 1 cm and more from the block's top beside the sheet

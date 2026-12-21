@@ -138,8 +138,9 @@ def _solve_task(task):
     return _solve(_systems[system], np.array(_systems["rhs"][:, column]), name)
 
 
-def _cell_limbs(skeleton, joints, domain, free, index, dirichlet, label):
-    """Limb of every cell: that of the structure owning it, or for unowned tissue the limb whose bones dominate.
+def _cell_limbs(skeleton, joints, domain, free, index, dirichlet, label, structures):
+    """Limb of every cell: that of the structure owning it, or for unowned tissue the limb whose bones dominate; and of
+    every structure by its lattice label, up to `structures` of them.
 
     Where the hanging arm touches the flank, or one thigh the other, tissue of two limbs lies side by
     side although only skin would be between them. Left alone, weights leak across such contacts and
@@ -155,7 +156,7 @@ def _cell_limbs(skeleton, joints, domain, free, index, dirichlet, label):
         share[..., k] = dirichlet[..., mine].sum(-1)
         share[..., k][free] = _solve(even, rhs[:, mine].sum(1), f"limb {k}")
     share[..., 0] = 1 - share[..., 1:].sum(-1)
-    owner = np.zeros((int(label.max()) + 1, count))
+    owner = np.zeros((structures + 1, count))
     np.add.at(owner, label[domain], share[domain])
     of_structure = owner.argmax(1)
     return np.where(label > 0, of_structure[label], share.argmax(-1)), of_structure
@@ -222,7 +223,7 @@ class Field:
 def solve_field(skeleton, bone_weights, log=print, lattice=None):
     """Solve the weight field of the right half-body on the coarse lattice (`lattice`, as geometry.load_body gives it;
     the body's own without)."""
-    grid, label, inside, part, parts, _ = lattice or geometry.load_body()
+    grid, label, inside, part, parts, ids = lattice or geometry.load_body()
     f = FACTOR
     # pad so coarse cells end exactly at the midline (the mirror plane) and cover the whole grid
     pads = [((-n) % f, 0) if axis == 0 else (0, (-n) % f) for axis, n in enumerate(label.shape)]
@@ -242,7 +243,7 @@ def solve_field(skeleton, bone_weights, log=print, lattice=None):
     index[free] = np.arange(free.sum())
 
     owner = np.pad(label, pads)[f // 2 :: f, f // 2 :: f, f // 2 :: f]  # the structure at the centre of each cell
-    limb, structure_limb = _cell_limbs(skeleton, joints, domain, free, index, dirichlet, owner)
+    limb, structure_limb = _cell_limbs(skeleton, joints, domain, free, index, dirichlet, owner, len(ids))
     for sid, metres in skeleton.config["binding"].get("reach", {}).items():
         # trunk tissue lying on this bone is fixed to it like the bone itself, unless another bone is nearer:
         # what lies on the ribs under the shoulder blade stays with the ribs

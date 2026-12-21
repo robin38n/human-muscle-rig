@@ -1,0 +1,29 @@
+# The skin of the head, the hands and the feet beyond what the source's own has (pipeline/detail.py). Millimetres on the
+# source's man, as in sheets.yaml: x to the left of the body, y up, z to the front; the right side.
+#
+#   KES  Kesterke et al. 2016 (PMC4841054), 3D photographs of 582 adults of 22 to 25: the nose
+#   KUM  Kumar et al. 2015, GOO  Gooding et al. 1986, CHA  Chao et al. 2011, in the review of Khor et al. 2021
+#        (10.1186/s13047-021-00494-x): skin and pulp under the ball of the foot and the big toe
+
+cuts: {head: 21.5, hand: 12, foot: 61}     # head: under the jaw's lowest point; hand: over the carpal bones; foot: over the
+                                           # end of the tibia
+
+clear:                     # how far the skin stays off what it covers, before the layers are fitted (cover.py)
+  head: {rest: 0.6, tarsal_plates: 0.4, extraocular_muscles: null, auricle: null, orbicularis_oculi: 0.5}
+  hand: {rest: 1.2}
+  foot: {rest: 1.5}
+
+head:
+  nostril: {at: [-6.8, 1478.5, 197.5], radii: [2.6, 7.5, 5.2], along: [0.42, 0, 0.9]}     # across, up, along
+  meatus: {at: [-70, 1506.5, 85.5], radii: [2.8, 3.6, 7.0], along: [1, 0, 0]}
+  auricle: {skin: 0.9, lobule_below: 1490}      # the skin over the cartilage of the ear; the lobule has none
+
+foot:                      # toes round their bones: the scan has them as one
+  sole_at: [-120, -78.6, 195]
+  web: 0.62                # of the proximal phalanx, where the webs between the toes lie
+  gap: 1.0                 # between two toes
+  slope: 12                # behind the webs, over which the foot falls off to them
+  fall: 0.45               # how steeply
+  round: 5                 # of the crease between a toe and the foot
+  hallux: {round: 4.0, beyond: 5.0, pulp: 8.6, pulp_down: 3.5}      # soft tissue round the bone, past its tip, the pulp's
+  toe: {round: 3.2, beyond: 4.0, pulp: 5.6, pulp_down: 2.6}         # radius and how far it hangs under the bone
