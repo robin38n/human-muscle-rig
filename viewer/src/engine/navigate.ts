@@ -99,21 +99,7 @@ export interface KeyLike {
   metaKey: boolean;
 }
 
-const ARROWS: Record<string, { orbit: CameraAction; pan: CameraAction }> = {
-  ArrowLeft: { orbit: orbit(1, 0), pan: pan(-1, 0) },
-  ArrowRight: { orbit: orbit(-1, 0), pan: pan(1, 0) },
-  ArrowUp: { orbit: orbit(0, 1), pan: pan(0, 1) },
-  ArrowDown: { orbit: orbit(0, -1), pan: pan(0, -1) },
-};
-const DIGITS: Record<string, Preset | "reset"> = {
-  "0": "reset",
-  "1": "front",
-  "2": "back",
-  "3": "left",
-  "4": "right",
-  "5": "top",
-  "6": "bottom",
-};
+const BY_KEY = new Map(CAMERA_KEYS.flatMap(({ keys, action }) => keys.map((combo) => [combo, action] as const)));
 
 /**
  * The camera's move for a key on the stage, or null for a key it leaves to others: plain arrows and every key with
@@ -121,18 +107,11 @@ const DIGITS: Record<string, Preset | "reset"> = {
  */
 export function keyAction(e: KeyLike): CameraAction | null {
   if (e.ctrlKey || e.metaKey) return null;
-  const arrow = ARROWS[e.key];
-  if (arrow) {
-    if (e.shiftKey === e.altKey) return null; // plain arrows step poses; both modifiers mean nothing
-    return e.shiftKey ? arrow.orbit : arrow.pan;
-  }
-  if (e.altKey) return null; // Option with a letter or digit types another character
-  if (e.key === "+" || e.key === "=") return { kind: "zoom", factor: ZOOM_STEP };
-  if (e.key === "-") return { kind: "zoom", factor: 1 / ZOOM_STEP };
-  if (e.key === "f" || e.key === "F") return { kind: "frame" };
-  const digit = DIGITS[e.key];
-  if (digit === "reset") return { kind: "reset" };
-  return digit ? preset(digit) : null;
+  const arrow = e.key.startsWith("Arrow");
+  // plain arrows step poses and both modifiers mean nothing; Option with a letter or digit types another character
+  if (arrow ? e.shiftKey === e.altKey : e.altKey) return null;
+  const combo = arrow ? (e.shiftKey ? "Shift+" : "Alt+") + e.key : e.key.toUpperCase();
+  return BY_KEY.get(combo) ?? null;
 }
 
 export interface WheelLike {

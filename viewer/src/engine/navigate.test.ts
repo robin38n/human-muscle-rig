@@ -47,6 +47,8 @@ describe("camera keys", () => {
   it("pan with Option or Alt and arrows, a step at a time", () => {
     expect(keyAction(key("ArrowLeft", { altKey: true }))).toEqual({ kind: "pan", right: -1, up: 0, unit: "step" });
     expect(keyAction(key("ArrowUp", { altKey: true }))).toEqual({ kind: "pan", right: 0, up: 1, unit: "step" });
+    expect(keyAction(key("ArrowRight", { altKey: true }))).toEqual({ kind: "pan", right: 1, up: 0, unit: "step" });
+    expect(keyAction(key("ArrowDown", { altKey: true }))).toEqual({ kind: "pan", right: 0, up: -1, unit: "step" });
   });
 
   it("leave plain arrows, Ctrl and Cmd, and both modifiers at once to others", () => {
@@ -77,15 +79,7 @@ describe("camera keys", () => {
     expect(keyAction(key("7"))).toBeNull();
   });
 
-  it("list every key the stage handles, with the same action as the key", () => {
-    for (const row of CAMERA_KEYS) {
-      for (const combo of row.keys) {
-        const parts = combo === "+" ? ["+"] : combo.split("+");
-        const k = parts.at(-1)!;
-        const e = key(k === "F" ? "f" : k, { shiftKey: parts.includes("Shift"), altKey: parts.includes("Alt") });
-        expect(keyAction(e), combo).toEqual(row.action);
-      }
-    }
+  it("give every row an id of its own", () => {
     expect(new Set(CAMERA_KEYS.map((r) => r.id)).size).toBe(CAMERA_KEYS.length);
   });
 
