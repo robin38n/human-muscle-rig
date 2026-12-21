@@ -17,7 +17,7 @@ const MIME = {
   ".md": "text/markdown; charset=utf-8",
 };
 
-// Resolves once listening; port 0 picks a free port. Returns { server, port }.
+// Resolves once listening, to this machine alone; port 0 picks a free port. Returns { server, port }.
 export function startServer(port = 0, root = defaultRoot) {
   const server = createServer(async (req, res) => {
     try {
@@ -35,7 +35,7 @@ export function startServer(port = 0, root = defaultRoot) {
   });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, () => resolve({ server, port: server.address().port }));
+    server.listen(port, "localhost", () => resolve({ server, port: server.address().port }));
   });
 }
 
