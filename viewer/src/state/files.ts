@@ -13,6 +13,19 @@ export interface Shelf {
   problem: string;
 }
 
+/** The motion files that the index of a library folder names, as text; none where one of them cannot be read. */
+export async function readLibrary(folder: string): Promise<{ name: string; text: string }[]> {
+  try {
+    const index = await fetch(`${folder}index.json`);
+    const { files: names } = (index.ok ? await index.json() : { files: [] }) as { files: string[] };
+    return await Promise.all(
+      names.map(async (name) => ({ name, text: await (await fetch(folder + encodeURIComponent(name))).text() })),
+    );
+  } catch {
+    return [];
+  }
+}
+
 /** A group of the lists of poses and clips: the open file, a file of the library or the examples, by key. */
 export interface Origin {
   id: string; // "file", "library/<file>" or "examples"

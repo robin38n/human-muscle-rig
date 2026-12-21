@@ -3,9 +3,24 @@ import { describe, expect, it, vi } from "vitest";
 import { type DebugState, nameOf } from "../debug";
 import type { MotionFile } from "../engine/meta";
 import type { Viewer } from "../state.svelte";
+import { readLibrary } from "./files";
 import { bone, examples, meta, stubBrowser, surfaces, viewer } from "./harness";
 
 stubBrowser();
+
+it("reads the library's files, and none where the connection drops on one of them", async () => {
+  let dropped = "";
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url === dropped) throw new TypeError("Failed to fetch");
+    return { ok: true, json: async () => ({ files: ["a.json", "b.json"] }), text: async () => url };
+  });
+  expect(await readLibrary("./l/")).toEqual([
+    { name: "a.json", text: "./l/a.json" },
+    { name: "b.json", text: "./l/b.json" },
+  ]);
+  dropped = "./l/b.json";
+  expect(await readLibrary("./l/")).toEqual([]);
+});
 
 // ---- motion files and the holds on what they bring, placed on the surfaces the pipeline rests the figure with
 

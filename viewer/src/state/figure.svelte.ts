@@ -17,7 +17,7 @@ import { placeRings, ringGrip, ringHold, ringsOf } from "../engine/rings";
 import { type Role, type Roles, ROLES, roleColors } from "../engine/roles";
 import { Stretch } from "../engine/stretch";
 import { paintedCells, surfaceCells } from "../selection";
-import { MotionFiles } from "./files";
+import { MotionFiles, readLibrary } from "./files";
 import { EXAMPLE, FILE } from "./names";
 import { OwnPose } from "./own.svelte";
 
@@ -804,24 +804,12 @@ export async function loadFigure(
     const found = meta.files.motion && (await fetch(base + meta.files.motion));
     return found && found.ok ? found.json() : {};
   };
-  // the library's files as text, each read when the viewer starts; none where there is no index
-  const own = body.id === "male" ? shelf : `${shelf}${body.id}/`; // each body's in a folder of its own
-  const library = async (): Promise<{ name: string; text: string }[]> => {
-    try {
-      const index = await fetch(`${own}index.json`);
-      const { files: names } = (index.ok ? await index.json() : { files: [] }) as { files: string[] };
-      return Promise.all(
-        names.map(async (name) => ({ name, text: await (await fetch(own + encodeURIComponent(name))).text() })),
-      );
-    } catch {
-      return [];
-    }
-  };
+  const own = body.id === "male" ? shelf : `${shelf}${body.id}/`; // the library of each body in a folder of its own
   const [loaded, setups, motion, shelved] = await Promise.all([
     Promise.all(variants.map((v) => model.loadModel(base + files[v], meta, palette, veilPalette, v))),
     model.loadSetups(base, meta),
     examples(),
-    library(),
+    readLibrary(own),
   ]);
   const figures = Object.fromEntries(variants.map((v, i) => [v, loaded[i]]));
   return { meta, body, files, figures, setups, palette, veilPalette, start, motion, library: shelved };
