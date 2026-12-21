@@ -352,7 +352,8 @@ const PHONE = [
   ],
   ["clips-folded", async (page) => page.locator(".grabber").tap()],
   ["joints", async (page) => tab(page, "joints")],
-  ["joint", async (page) => page.locator(".overlay .handle").nth(5).tap()], // its sliders in place of the list
+  // forced: on a narrow screen other handles lie over it, and a finger takes the nearest (ui/Overlay.svelte)
+  ["joint", async (page) => page.locator(".overlay .handle").nth(5).tap({ force: true })], // its sliders, not the list
   ["view", async (page) => tab(page, "view")],
   ["view-xray", async (page) => page.locator(".view-tab .mode .seg button").nth(1).tap()],
   [
