@@ -28,10 +28,6 @@ def _fma(structure, side, name_to_fma=None):
     return sorted(set(ids), key=lambda s: int(s[3:]))
 
 
-def _round(values, digits=6):
-    return [round(float(v), digits) for v in values]
-
-
 def lite_files(name):
     """The lighter model's files, beside the full ones: `usdzNoClips` is the USDZ without the examples' timeline."""
     return {
@@ -138,8 +134,8 @@ def baked_pose(m, motion, name):
     q, root = anchors.place_pose(m, motion, name)
     setup, hold = anchors.pose_hold(motion, name)
     return {
-        "rootTranslation": _round(root),
-        "rotations": {sk.names[j]: _round(q[j]) for j in range(len(sk.names)) if abs(q[j][3]) < 1 - 1e-9},
+        "rootTranslation": pose.rounded(root),
+        "rotations": {sk.names[j]: pose.rounded(q[j]) for j in range(len(sk.names)) if abs(q[j][3]) < 1 - 1e-9},
         **({"setup": setup} if setup else {}),
         **({"hold": hold} if hold else {}),
     }
@@ -255,9 +251,9 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
                 "name": name,
                 "path": paths[j],
                 "parent": sk.names[sk.parents[j]] if sk.parents[j] >= 0 else None,
-                "position": _round(sk.positions[j]),
+                "position": pose.rounded(sk.positions[j]),
                 "mirror": sk.names[sk.mirror[j]],
-                "dof": {rotation: _round(axis) for rotation, axis in sk.axes[name].items()},
+                "dof": {rotation: pose.rounded(axis) for rotation, axis in sk.axes[name].items()},
                 **({"limits": ranges[name]} if name in ranges else {}),
                 **({"ease": eased[j]} if j in eased else {}),
             }
