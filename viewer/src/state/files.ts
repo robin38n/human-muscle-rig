@@ -1,7 +1,7 @@
 import type { Played } from "../engine/keys";
-import { withClip } from "../engine/making";
+import { unused, withClip } from "../engine/making";
 import type { Clip, MotionFile, Pose, PoseSpec, PropSpec } from "../engine/meta";
-import { type Opened, formatFile, freeName, open, resolved, withPose } from "../engine/motionfile";
+import { type Opened, formatFile, open, resolved, withPose } from "../engine/motionfile";
 import type { Figure } from "./figure.svelte";
 import type { ClipMaker } from "./making.svelte";
 import { EXAMPLE, FILE, LIBRARY, MAKING } from "./names";
@@ -153,7 +153,7 @@ export class MotionFiles {
       if (!made) throw new Error(`clip ${making.name} cannot be played, so it is not saved`);
       saved = withClip(file, making);
     } else if (own.angles) {
-      const name = own.origin ?? freeName(file);
+      const name = own.origin ?? unused((n) => !!file?.poses?.[n], "my_pose");
       const hold = own.holds && this.#figure.placer.describe(own.holds);
       saved = withPose(
         file,

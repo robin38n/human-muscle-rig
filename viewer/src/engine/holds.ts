@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { type Segment, centreOfMass, segmentsOf } from "./mass";
 import type { Anchor as Place, AnchorSpec, Hold, Meta, PropSpec, Vec3 } from "./meta";
-import type { Angles, Rig } from "./rig";
+import { type Angles, type Rig, jointsNamed } from "./rig";
 import { ringTargets } from "./rings";
 
 type World = ReturnType<Rig["world"]>;
@@ -1307,13 +1307,6 @@ export class Holds {
  * in the pipeline. A name of the metadata's is refused.
  */
 export function placesOf(rig: Rig, meta: Meta, specs: Record<string, AnchorSpec> = {}): Record<string, Place> {
-  const joints = (name: string, side: string): string[] => {
-    if (meta.chains?.[name]) return meta.chains[name];
-    if (rig.index.has(name)) return [name];
-    if (rig.index.has(`${name}_r`) && rig.index.has(`${name}_l`))
-      return side ? [name + side] : [`${name}_r`, `${name}_l`];
-    throw new Error(`no joint or chain called '${name}'`);
-  };
   const out: Record<string, Place> = {};
   for (const [name, spec] of Object.entries(specs)) {
     const where = `anchor ${name}`;
@@ -1330,7 +1323,7 @@ export function placesOf(rig: Rig, meta: Meta, specs: Record<string, AnchorSpec>
       if (joint !== undefined && !rig.index.has(joint)) throw new Error(`${where}: no joint '${spec.joint}'`);
       const region = new Set<number>();
       for (const part of spec.region ?? []) {
-        for (const j of joints(part, side).map((n) => rig.index.get(n)!)) {
+        for (const j of jointsNamed(rig, meta, part, side).map((n) => rig.index.get(n)!)) {
           region.add(j);
           for (const k of rig.joints) if (k.ease?.of === j) region.add(k.index);
         }

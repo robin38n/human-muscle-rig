@@ -4,7 +4,7 @@
 import { type Holds, type SavedHold, placesOf, turned } from "./holds";
 import { type Played, faceOf, holdOf, placeClip, planClip, playClip, reaching } from "./keys";
 import type { Clip, HoldSpec, HoldTarget, Meta, MotionFile, Pose, PoseSpec, PropSpec, TargetSpec, Vec3 } from "./meta";
-import { type Angles, type Rig, toRotations } from "./rig";
+import { type Angles, type Rig, jointsNamed, toRotations } from "./rig";
 
 /** A motion file opened in the viewer, and what the runtime makes of it. */
 export interface Opened {
@@ -290,17 +290,10 @@ export function based(
 
 /** The angles of a pose by each joint's own name: twins and chains spelled out, a joint given twice added up. */
 export function spelled(rig: Rig, meta: Meta, spec: PoseSpec, label = "pose"): Angles {
-  const joints = (target: string) => {
-    if (meta.chains?.[target]) return meta.chains[target];
-    if (rig.index.has(target)) return [target];
-    const twins = [`${target}_r`, `${target}_l`];
-    if (twins.every((twin) => rig.index.has(twin))) return twins;
-    throw new Error(`${label}: no joint or chain called '${target}'`);
-  };
   const out: Angles = {};
   for (const section of [spec.angles ?? {}, spec.chains ?? {}]) {
     for (const [target, rotations] of Object.entries(section)) {
-      const of = joints(target);
+      const of = jointsNamed(rig, meta, target, "", `${label}: `);
       for (const [rotation, value] of Object.entries(rotations)) {
         if (section === spec.chains && spec.angles?.[target]?.[rotation] !== undefined) {
           throw new Error(`${label}: ${target}.${rotation} is given in both angles and chains`);
@@ -582,14 +575,6 @@ export function legsSpec(reach: string[]): string[] {
     else if (!out.includes(pair[1])) out.push(pair[1]);
   }
   return out;
-}
-
-/** A name for a new pose in `file`: `stem`, else `stem_2`, `stem_3`, … */
-export function freeName(file: MotionFile | null, stem = "my_pose"): string {
-  const taken = (n: string) => !!file?.poses?.[n];
-  let k = 1;
-  while (taken(k === 1 ? stem : `${stem}_${k}`)) k++;
-  return k === 1 ? stem : `${stem}_${k}`;
 }
 
 /**

@@ -241,6 +241,18 @@ export function fromRotations(rig: Rig, rotations: Record<string, Quat>): THREE.
   );
 }
 
+/**
+ * The joints a name stands for: a chain's, the joint itself, or the twins, with `side` the one of that side only.
+ * A name that is none is refused, `where` before the message.
+ */
+export function jointsNamed(rig: Rig, meta: Meta, name: string, side = "", where = ""): string[] {
+  if (meta.chains?.[name]) return meta.chains[name];
+  if (rig.index.has(name)) return [name];
+  if (rig.index.has(`${name}_r`) && rig.index.has(`${name}_l`))
+    return side ? [name + side] : [`${name}_r`, `${name}_l`];
+  throw new Error(`${where}no joint or chain called '${name}'`);
+}
+
 function norm(v: number[]) {
   return Math.hypot(...v);
 }

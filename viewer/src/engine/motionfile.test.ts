@@ -4,8 +4,9 @@ import { describe, expect, it } from "vitest";
 import { poseSpec } from "../debug";
 import { type SavedHold, type Skin, Holds, placesOf } from "./holds";
 import { holdOf, playClip, reachOf } from "./keys";
+import { unused } from "./making";
 import type { Hold, HoldSpec, Meta, MotionFile, PortsFile, PropSpec, Quat, Vec3 } from "./meta";
-import { type Own, based, checked, formatFile, freeName, holdSpec, open, spelled, withPose } from "./motionfile";
+import { type Own, based, checked, formatFile, holdSpec, open, spelled, withPose } from "./motionfile";
 import { type Angles, Rig, fromRotations } from "./rig";
 
 // Motion files in the viewer: read as the pipeline reads them, opened on top of the examples, and the own pose saved
@@ -381,7 +382,7 @@ describe.skipIf(!meta || !examples || !held || !floor)("motion files on the buil
       hold: holds.describe(holds.targets(first.poses.on_box.hold!).filter((h) => h.target !== "pin") as never),
       reach: [],
     };
-    const name = freeName(MINE, "on_box");
+    const name = unused((n) => !!MINE.poses?.[n], "on_box");
     expect(name).toBe("on_box_2");
     const text = formatFile(withPose(MINE, name, own, props));
     const again = opened(JSON.parse(text));
@@ -534,7 +535,8 @@ describe("saving the own pose", () => {
     expect(Object.keys(saved.poses!)).toEqual(Object.keys(MINE.poses!));
     expect(saved.poses!.low).toEqual({ angles: { shin_r: { flexion: 12.35 } } });
     expect(saved.clips).toBe(MINE.clips);
-    expect(withPose(null, freeName(null), own, []).poses).toEqual({
+    const fresh = unused(() => false, "my_pose");
+    expect(withPose(null, fresh, own, []).poses).toEqual({
       my_pose: { angles: { shin_r: { flexion: 12.35 } } },
     });
     const reach = withPose(null, "a", { ...own, reach: ["thigh_r", "thigh_l"] }, []).poses!.a.reach;
@@ -560,7 +562,8 @@ describe("saving the own pose", () => {
       },
       reach: ["thigh_r", "thigh_l"],
     };
-    const text = formatFile(withPose(MINE, freeName(MINE), own, props));
+    const name = unused((n) => !!MINE.poses?.[n], "my_pose");
+    const text = formatFile(withPose(MINE, name, own, props));
     expect(checked(JSON.parse(text))).toBeDefined();
     await expect(text).toMatchFileSnapshot("../../../tests/data/viewer-saved.motion.json");
   });
