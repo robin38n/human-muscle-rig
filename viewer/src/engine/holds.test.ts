@@ -1,20 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import {
-  type Held,
-  type LegLimb,
-  type Reach,
-  type Skin,
-  type Target,
-  Holds,
-  hull2,
-  lstsq,
-  pinvSym,
-  tipOver,
-  toTarget,
-  turned,
-} from "./holds";
+import { type Reach, clipFrames } from "./clipframes";
+import { type Held, type Skin, type Target, Holds, toTarget, turned } from "./holds";
+import type { LegLimb } from "./limbs";
 import type { Hold, HoldTarget, Meta, PortsFile, Quat, Vec3 } from "./meta";
 import { centreOfMass, segmentsOf } from "./mass";
 import { type Angles, Rig, fromRotations } from "./rig";
@@ -59,65 +48,6 @@ const quats = (rotations: Quat[]) => rotations.map((q) => new THREE.Quaternion(.
 const degrees = (a: THREE.Quaternion, b: THREE.Quaternion) => THREE.MathUtils.radToDeg(a.angleTo(b));
 const plane = (y: number): HoldTarget => ({ kind: "plane", prop: "floor", point: [0, y, 0], normal: [0, 1, 0] });
 const metres = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-
-describe("algebra", () => {
-  it("drops the directions a symmetric matrix does not fix", () => {
-    const n = new THREE.Vector3(0.6, 0.8, 0);
-    const inverse = pinvSym(toTarget("plane", new THREE.Vector3(), n).fixes.map((v) => 4 * v));
-    const expected = [0.36, 0.48, 0, 0.48, 0.64, 0, 0, 0, 0].map((v) => v / 4);
-    inverse.forEach((v, i) => expect(v).toBeCloseTo(expected[i], 12));
-  });
-
-  it("takes the shortest least-squares solution", () => {
-    // the third unknown does not matter and stays 0; the first two are over-determined
-    const x = lstsq(
-      [
-        [1, 0, 0],
-        [0, 2, 0],
-        [1, 0, 0],
-      ],
-      [1, 4, 3],
-    );
-    expect(x[0]).toBeCloseTo(2, 12);
-    expect(x[1]).toBeCloseTo(2, 12);
-    expect(x[2]).toBe(0);
-  });
-});
-
-describe("what a lying figure rests on", () => {
-  it("finds the hull of what touches and where a figure tips over it, as the pipeline does", () => {
-    const corners = hull2([
-      [1, 1],
-      [0, 0],
-      [1, 0],
-      [0, 1],
-      [0.5, 0.5],
-      [0, 0],
-    ]);
-    expect(corners).toEqual([
-      [0, 0],
-      [1, 0],
-      [1, 1],
-      [0, 1],
-    ]); // counterclockwise
-    expect(tipOver(corners, [0.5, 0.5])).toBeNull();
-    const edge = tipOver(corners, [0.5, -1])!; // beyond an edge: over the edge
-    expect(edge.at).toEqual([0.5, 0]);
-    expect(Math.abs(edge.along![0])).toBe(1);
-    expect(tipOver(corners, [2, -1])).toEqual({ at: [1, 0], along: null }); // beyond a corner: over the corner
-    const line = hull2([
-      [0, 0],
-      [2, 0],
-      [1, 0],
-    ]);
-    expect(line).toEqual([
-      [0, 0],
-      [2, 0],
-    ]);
-    expect(tipOver(line, [1.5, 1])!.at).toEqual([1.5, 0]);
-    expect(tipOver(hull2([[0.3, 0.4]]), [1, 1])).toEqual({ at: [0.3, 0.4], along: null });
-  });
-});
 
 describe.skipIf(!meta)("holds on the built model", () => {
   if (!meta) return;
@@ -249,13 +179,9 @@ describe.skipIf(!meta)("holds on the built model", () => {
       .flatMap((key, k) => [0, 1, 2, 3, 4, 5].map((f) => keys[k].map((q, j) => q.clone().slerp(key[j], f / 6))));
     const grip = { false_grip_r: bar, false_grip_l: bar };
     const reach: Reach = [{ time: 0, reach: ["upper_arm_r", "upper_arm_l"] }];
-    const placed = holds.clip(
-      frames,
-      [{ time: 0, hold: grip }],
-      frames.map(() => 0),
-      30,
-      reach,
-    );
+    const placed = [
+      ...clipFrames(holds, { rotations: frames, holds: [{ time: 0, hold: grip }], lift: frames.map(() => 0), reach }),
+    ];
     const world = placed.map(({ rotations, root }) => rig.world(rotations!, root));
     for (const side of ["_r", "_l"]) {
       const anchor = holds.anchors.get(`false_grip${side}`)!;
@@ -399,18 +325,18 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
 
   it("keeps an own pose taken over from the squat's first frame as the clip places the frames after it", () => {
     // Each frame of the squat as named angles (the pipeline's frames slerp a knee off what its two rotations reach,
-    // so they are read back first), placed by Holds.clip; and an own pose taken over at the first frame, given the
+    // so they are read back first), placed by `clipFrames`; and an own pose taken over at the first frame, given the
     // angles of each frame in turn with the turn it has, as a hand moving its joints would. Heel and ball are pinned
     // where they stand, the legs reach.
     const clip = reference!.clips.squat;
     const frames = clip.rotations.map((r) => rig.solve(rig.anglesOf(quats(r))));
-    const placed = holds.clip(frames, clip.holds, clip.lift, clip.fps, clip.reach);
+    const placed = [...clipFrames(holds, { ...clip, rotations: frames, holds: clip.holds })];
     const pose = (f: number) => placed[f].rotations!;
     const start = rig.world(pose(0), placed[0].root);
     const reach = clip.reach![0].reach;
     const fixed = holds.pinned(holds.targets(clip.holds[0].hold) as Held[], reach, start);
     expect(fixed.map((h) => h.target.kind)).toEqual(["point", "point", "point", "point"]);
-    const legs = holds.legs(reach, fixed, start);
+    const legs = holds.limbs.legs(reach, fixed, start);
     let near = placed[0].root;
     let turn = new THREE.Quaternion();
     frames.forEach((q, f) => {
@@ -431,7 +357,7 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     const pose = reference!.poses.squat_bottom;
     const world = rig.world(quats(pose.placed!), pose.rootTranslation);
     const fixed = holds.pinned(holds.targets(pose.hold) as Held[], pose.reach!, world);
-    const legs = holds.legs(pose.reach!, fixed, world);
+    const legs = holds.limbs.legs(pose.reach!, fixed, world);
     const angles = rig.anglesOf(quats(pose.placed!));
     // taken over, it stays as it is
     const kept = holds.keep(angles, fixed, legs, pose.rootTranslation);
@@ -459,7 +385,7 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     const frames = [...Array(clip.frames).keys()].map((f) =>
       rig.joints.map((j) => (clip.sampled[j.name] ? quats([clip.sampled[j.name][f]])[0] : new THREE.Quaternion())),
     );
-    const placed = holds.clip(frames, clip.holds!, clip.lift, clip.fps, clip.reach);
+    const placed = [...clipFrames(holds, { ...clip, rotations: frames, holds: clip.holds! })];
     const first = rig.world(placed[0].rotations!, placed[0].root);
     for (const name of ["flat_palm_r", "flat_palm_l"]) {
       const palm = holds.anchors.get(name)!;
@@ -482,7 +408,7 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
       ["ball_r", "plane"],
       ["ball_l", "plane"],
     ]);
-    const legs = holds.legs(pose.reach!, fixed, world);
+    const legs = holds.limbs.legs(pose.reach!, fixed, world);
     expect(legs.map((leg) => "arm" in leg)).toEqual([true, true]);
     const kept = holds.keep(rig.anglesOf(quats(pose.placed!)), fixed, legs, pose.rootTranslation);
     const bent: Angles = { ...kept.angles };
@@ -511,7 +437,7 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     expect(Object.values(reference!.clips).some((clip) => clip.reach)).toBe(true);
     for (const [name, clip] of Object.entries(reference!.clips)) {
       const frames = clip.rotations.map(quats);
-      const placed = holds.clip(frames, clip.holds, clip.lift, clip.fps, clip.reach);
+      const placed = [...clipFrames(holds, { ...clip, rotations: frames, holds: clip.holds })];
       placed.forEach(({ turn, root, rotations }, f) => {
         expect(metres(root, clip.rootTranslation[f]), `${name} frame ${f}`).toBeLessThan(METRES);
         const expected = new THREE.Quaternion(...clip.turns[f]).normalize();

@@ -1,15 +1,6 @@
 import type * as THREE from "three";
-import {
-  type Anchor,
-  type Held,
-  type Leg,
-  type Skin,
-  type Target,
-  Holds,
-  nearPlane,
-  toTarget,
-  turned,
-} from "../engine/holds";
+import { type Anchor, type Held, type Skin, type Target, Holds, nearPlane, toTarget, turned } from "../engine/holds";
+import type { Leg } from "../engine/limbs";
 import type { Hold, Meta, Vec3 } from "../engine/meta";
 import type { Angles, Rig } from "../engine/rig";
 
@@ -280,7 +271,7 @@ export class OwnPose {
       return;
     }
     this.#fixed = this.#placer.pinned(this.holds, this.reach, world);
-    this.#legs = this.#placer.legs(this.reach, this.#fixed, world);
+    this.#legs = this.#placer.limbs.legs(this.reach, this.#fixed, world);
   }
 
   // The anchors held on the hand of an upper arm (an arm reaches with exactly one).

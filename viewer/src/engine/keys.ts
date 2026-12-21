@@ -2,7 +2,8 @@
 // placed on their holds or the floor as `place_clip` in pipeline/anchors.py does (`playClip`). Checked against
 // them (keys.test.ts).
 import * as THREE from "three";
-import { type Holds, type Plumb, placesOf, turned } from "./holds";
+import { type HeldClip, type Plumb, type Reach, clipFrames } from "./clipframes";
+import { type Holds, type Placement, placesOf, turned } from "./holds";
 import type { Hold, HoldSpec, HoldTarget, KeySpec, Meta, MotionFile, PropSpec, TargetSpec, Vec3 } from "./meta";
 import type { Rig } from "./rig";
 import { ringGrip } from "./rings";
@@ -260,7 +261,7 @@ export interface Played {
 
 /**
  * Every frame of a clip of a motion file, placed: each key's pose from its angles (`Rig.solve`), sampled as above, then
- * set on the holds of its keys with the legs that reach (`Holds.clip`), or else on the floor `lift` above it. A key
+ * set on the holds of its keys with the legs that reach (`clipFrames`), or else on the floor `lift` above it. A key
  * takes the `hold` and `reach` written with it, else its pose's, else the one before; they apply from its time on.
  * `hang` is not solved here: a pose that writes it is taken by its angles.
  */
@@ -273,13 +274,10 @@ export function playClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
 }
 
 /** What `playClip` works out and checks before it places a frame: the frames sampled, with their holds and legs. */
-export interface ClipPlan {
+export interface ClipPlan extends HeldClip {
   times: number[];
-  rotations: THREE.Quaternion[][];
-  lift: number[];
-  holds: { time: number; hold: Hold }[];
-  reach: { time: number; reach: string[] }[];
   places: ReturnType<typeof placesOf>; // the file's own anchors
+  reach: Reach;
   fps: number;
   keys: number[]; // the times of the keys: a limb let go eases out its bend up to the next
   plumb: Plumb; // the keys that stop and whether gravity places each; empty where none is
@@ -431,14 +429,13 @@ function moved(hold: Hold, before: Hold, since: number): Hold {
 }
 
 /**
- * The frames of a plan placed one at a time (`Holds.clipFrames`), for a caller that shares the work out: yields how
+ * The frames of a plan placed one at a time (`clipFrames`), for a caller that shares the work out: yields how
  * many are placed, and returns them as `playClip` does.
  */
 export function* placeClip(holds: Holds, plan: ClipPlan): Generator<number, Played, undefined> {
-  const placed: ReturnType<Holds["clip"]> = [];
+  const placed: Placement[] = [];
   holds.define(plan.places);
-  const { rotations, holds: timeline, lift, fps, reach, keys, plumb, props } = plan;
-  for (const frame of holds.clipFrames(rotations, timeline, lift, fps, reach, keys, plumb, props)) {
+  for (const frame of clipFrames(holds, plan)) {
     placed.push(frame);
     yield placed.length;
     holds.define(plan.places); // another file's anchors may have been defined meanwhile

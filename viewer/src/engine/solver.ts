@@ -1,8 +1,9 @@
 // Joint handles and the drag solver: a dragged handle moves towards the pointer by changing only the
 // named rotations listed for it, each kept inside its range.
 import * as THREE from "three";
+import { solveLinear } from "./algebra";
 import type { Vec3 } from "./meta";
-import { type Angles, type Rig, solveLinear } from "./rig";
+import type { Angles, Rig } from "./rig";
 
 export interface DofRef {
   joint: string;

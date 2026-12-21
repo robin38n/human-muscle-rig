@@ -1,6 +1,7 @@
 // Posing by named rotations, with the rules the pipeline applies to its own poses (pipeline/pose.py,
 // Motion.solve without `hang`): in-between joints, shoulder rhythm and the collarbone that follows the blade.
 import * as THREE from "three";
+import { solveLinear } from "./algebra";
 import type { Meta, Quat, Vec3 } from "./meta";
 
 /** Angles in degrees: joint name → rotation name → angle. */
@@ -313,27 +314,4 @@ function fit(rig: Rig, joint: number, target: THREE.Quaternion, names: string[],
     if (step <= 1e-4) break;
   }
   return theta.map(wrap);
-}
-
-/** Solve A x = b for a small dense system (Gaussian elimination with partial pivoting). */
-export function solveLinear(A: number[][], b: number[]): number[] {
-  const n = b.length;
-  const M = A.map((row, i) => [...row, b[i]]);
-  for (let c = 0; c < n; c++) {
-    let p = c;
-    for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
-    [M[c], M[p]] = [M[p], M[c]];
-    const pivot = M[c][c] || 1e-12;
-    for (let r = c + 1; r < n; r++) {
-      const f = M[r][c] / pivot;
-      for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
-    }
-  }
-  const x = new Array(n).fill(0);
-  for (let r = n - 1; r >= 0; r--) {
-    let s = M[r][n];
-    for (let k = r + 1; k < n; k++) s -= M[r][k] * x[k];
-    x[r] = s / (M[r][r] || 1e-12);
-  }
-  return x;
 }

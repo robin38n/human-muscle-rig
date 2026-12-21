@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { clipFrames } from "./clipframes";
 import { FLOOR, type Held, type Skin, Holds, turned } from "./holds";
 import { sample } from "./keys";
 import type { Hold, HoldSpec, HoldTarget, Meta, PortsFile, PoseSpec, PropSpec, Quat, TargetSpec, Vec3 } from "./meta";
@@ -272,9 +273,10 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
     for (const [name, pose] of Object.entries(poses)) {
       const q = turned(rotations(pose.solved), quat(pose.turn));
       const fixed = holds.targets(pose.hold ?? {}).filter((h): h is Held => h.target !== "pin");
-      const legs = holds.legs(reachOf(based(name, written).reach), fixed, rig.world(q, pose.rootTranslation));
+      const legs = holds.limbs.legs(reachOf(based(name, written).reach), fixed, rig.world(q, pose.rootTranslation));
       if (!legs.length) continue;
-      expect(worst(holds.reach(q, pose.rootTranslation, legs), rotations(pose.rotations)), name).toBeLessThan(DEGREES);
+      const { rotations: reached } = holds.limbs.bend(q, pose.rootTranslation, legs);
+      expect(worst(reached, rotations(pose.rotations)), name).toBeLessThan(DEGREES);
       bent++;
     }
     expect(bent).toBeGreaterThan(0);
@@ -382,16 +384,18 @@ describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {
     for (const [name, clip] of Object.entries(clips)) {
       const frames = [...Array(clip.frames).keys()].map((f) => frame(clip.sampled, f));
       const keys = motion.clips![name].keys.map((key) => key.time);
-      const placed = holds.clip(
-        frames,
-        clip.holds ?? [],
-        clip.lift,
-        clip.fps,
-        clip.reach ?? [],
-        keys,
-        clip.plumb ?? [],
-        props(clip.setup),
-      );
+      const placed = [
+        ...clipFrames(holds, {
+          rotations: frames,
+          holds: clip.holds ?? [],
+          lift: clip.lift,
+          fps: clip.fps,
+          reach: clip.reach,
+          keys,
+          plumb: clip.plumb,
+          props: props(clip.setup),
+        }),
+      ];
       placed.forEach(({ turn, root, rotations: bent }, f) => {
         const where = `${name} frame ${f}`;
         expect(degrees(turn, quat(clip.turns[f])), where).toBeLessThan(DEGREES);
