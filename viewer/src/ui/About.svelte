@@ -1,12 +1,11 @@
 <script lang="ts">
-  import X from "@lucide/svelte/icons/x";
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
+  import Dialog from "./Dialog.svelte";
   import { about } from "./shared.svelte";
-  import { tip } from "./tip";
 
   // The model's credit and licence in full, as the metadata words it (docs/INTEGRATION.md "Attribution"), opened by
-  // the credit at the panel's foot: a modal dialog like the keyboard help, which gives focus back where it was.
+  // the credit at the panel's foot.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const meta = $derived(viewer.figure.meta);
@@ -17,36 +16,10 @@
   const notice = $derived(meta.files.notice ? `./model/${meta.files.notice}` : null); // where viewer-assets copies it
   const SOURCE = "https://github.com/robin38n/human-muscle-rig";
   const away = { target: "_blank", rel: "noreferrer" }; // links open beside the viewer
-  let dialog: HTMLDialogElement | undefined = $state();
-  let from: Element | null = null;
-
-  $effect(() => {
-    if (!dialog) return;
-    if (about.open && !dialog.open) {
-      from = document.activeElement;
-      dialog.showModal();
-    } else if (!about.open && dialog.open) dialog.close();
-  });
-
-  function closed() {
-    about.open = false;
-    if (from instanceof HTMLElement && from.isConnected) from.focus();
-    from = null;
-  }
 </script>
 
-<dialog class="about" bind:this={dialog} aria-labelledby="about-title" onclose={closed}>
-  <header>
-    <h2 id="about-title">{meta.name} <span class="version">{meta.version}</span></h2>
-    <button
-      class="icon-btn"
-      aria-label={t(lang, "closeDialog")}
-      onclick={() => (about.open = false)}
-      use:tip={t(lang, "closeDialog")}
-    >
-      <X size={16} strokeWidth={1.75} />
-    </button>
-  </header>
+<Dialog {lang} of={about} kind="about">
+  {#snippet title()}{meta.name} <span class="version">{meta.version}</span>{/snippet}
   <div class="about-body">
     <h3>{t(lang, "aboutCredit")}</h3>
     <p lang="en">
@@ -60,4 +33,4 @@
     <p><a href={SOURCE} {...away}>{t(lang, "aboutSource")}</a></p>
     <p class="hint">{t(lang, "aboutSoftware")}</p>
   </div>
-</dialog>
+</Dialog>
