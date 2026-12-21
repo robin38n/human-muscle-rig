@@ -7,6 +7,38 @@ struct CheckResult: Encodable {
     let name: String
     let ok: Bool
     let detail: String
+
+    init(name: String, ok: Bool, detail: String) {
+        self.name = name
+        self.ok = ok
+        self.detail = detail
+    }
+
+    /// Passes without `failures`, where there was something to judge; else its detail names the first of them.
+    init(name: String, detail: String, failures: [String], judged: Bool = true) {
+        self.init(name: name, ok: failures.isEmpty && judged,
+                  detail: failures.isEmpty ? detail : detail + "; FAIL " + failures.prefix(8).joined(separator: "; "))
+    }
+}
+
+/// Joint transforms against those they should be: a rotation's components (the sign of the quaternion aligned) and ten
+/// times the root's translation in metres, each within 1e-3.
+struct Comparison {
+    private(set) var worst: (Float, String) = (0, "")
+    private(set) var samples = 0
+    var failures: [String] = []
+
+    mutating func add(_ got: [Transform], _ want: [Transform], _ label: String) {
+        guard got.count == want.count else { failures.append("\(label): \(got.count) joints"); return }
+        var deviation = simd_reduce_max(simd_abs(want[0].translation - got[0].translation)) * 10
+        for (a, b) in zip(want, got) {
+            let sign: Float = simd_dot(a.rotation.vector, b.rotation.vector) < 0 ? -1 : 1
+            deviation = max(deviation, simd_reduce_max(simd_abs(a.rotation.vector - sign * b.rotation.vector)))
+        }
+        if deviation > worst.0 { worst = (deviation, label) }
+        samples += 1
+        if deviation > 1e-3 { failures.append("\(label): deviation \(deviation)") }
+    }
 }
 
 @MainActor struct Checker {
@@ -68,7 +100,7 @@ struct CheckResult: Encodable {
             if rot > 1e-3 || tr > 1e-4 { failures.append("\(s.clip)@\(s.time): rot \(rot), root \(tr)") }
         }
         let detail = "\(reference.jointSamples.count) samples, worst rotation deviation \(worstRot), worst root translation deviation \(worstTr) m"
-        return .init(name: name, ok: failures.isEmpty, detail: failures.isEmpty ? detail : detail + "; FAIL " + failures.joined(separator: "; "))
+        return .init(name: name, detail: detail, failures: failures)
     }
 
     /// How far the rig's joints lie from a reference sample: the largest difference of a rotation's components (the
@@ -112,7 +144,7 @@ struct CheckResult: Encodable {
             entity.isEnabled = false
         }
         let detail = "\(meta.setups.count) setups, worst deviation \(worst) m"
-        return .init(name: name, ok: failures.isEmpty, detail: failures.isEmpty ? detail : detail + "; FAIL " + failures.joined(separator: "; "))
+        return .init(name: name, detail: detail, failures: failures)
     }
 
     /// Check 9: every clip also ships as its own small USDZ; its animation must drive the main figure.
@@ -140,7 +172,7 @@ struct CheckResult: Encodable {
         }
         try scene.pose(clip: nil, time: 0)
         let detail = "\(meta.clips.count) clip files, worst deviation \(worst)"
-        return .init(name: name, ok: failures.isEmpty, detail: failures.isEmpty ? detail : detail + "; FAIL " + failures.joined(separator: "; "))
+        return .init(name: name, detail: detail, failures: failures)
     }
 
     /// Check 5 must run before anything is played.

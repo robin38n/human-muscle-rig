@@ -40,20 +40,7 @@ extension Checker {
         try scene.pose(clip: nil, time: 0)
         let restTransforms = rig.jointTransforms
         let joints = meta.joints.map(\.name)
-        var worst: (Float, String) = (0, ""), samples = 0, bytes = 0
-        var failures: [String] = []
-
-        func compare(_ want: [Transform], _ label: String) {
-            let got = rig.jointTransforms
-            var deviation = simd_reduce_max(simd_abs(want[0].translation - got[0].translation)) * 10
-            for (a, b) in zip(want, got) {
-                let sign: Float = simd_dot(a.rotation.vector, b.rotation.vector) < 0 ? -1 : 1
-                deviation = max(deviation, simd_reduce_max(simd_abs(a.rotation.vector - sign * b.rotation.vector)))
-            }
-            if deviation > worst.0 { worst = (deviation, label) }
-            samples += 1
-            if deviation > 1e-3 { failures.append("\(label): deviation \(deviation)") }
-        }
+        var compared = Comparison(), bytes = 0
 
         for info in meta.clips {
             bytes += (try? Data(contentsOf: folder.appending(path: info.dataFile)).count) ?? 0
@@ -61,7 +48,7 @@ extension Checker {
                 let clip = try loadClip(at: folder.appending(path: info.dataFile))
                 if clip.name != info.name || clip.frames != info.frames || clip.fps != info.fps || clip.loop != info.loop
                     || abs(clip.duration - info.duration) > 1e-6 || clip.usdFile != info.usdFile || clip.dataFile != info.dataFile {
-                    failures.append("\(info.dataFile): not the metadata's clip"); continue
+                    compared.failures.append("\(info.dataFile): not the metadata's clip"); continue
                 }
                 // what the pipeline sampled, at its times
                 for s in reference.jointSamples where s.clip == info.name {
@@ -69,13 +56,13 @@ extension Checker {
                     for (j, r) in s.rotations.enumerated() { want[j].rotation = simd_quatf(ix: r[0], iy: r[1], iz: r[2], r: r[3]) }
                     want[0].translation = SIMD3<Float>(s.rootTranslation)
                     rig.jointTransforms = jointTransforms(of: clip, at: s.time, joints: joints, rest: restTransforms)
-                    compare(want, "\(info.name)@\(s.time) reference")
+                    compared.add(rig.jointTransforms, want, "\(info.name)@\(s.time) reference")
                 }
                 // the clip's own USDZ animation, at every frame and half way between two
                 let entity = try Entity.load(contentsOf: folder.appending(path: info.usdFile))
                 guard let carrier = FigureScene.collect(entity).compactMap({ $0 as? ModelEntity }).first,
                       let resource = FigureScene.timeline(of: carrier) else {
-                    failures.append("\(info.usdFile): no joint animation"); continue
+                    compared.failures.append("\(info.usdFile): no joint animation"); continue
                 }
                 for step in 0...(2 * (info.frames - 1)) {
                     let clock = Double(step) / Double(2 * info.fps)
@@ -83,13 +70,12 @@ extension Checker {
                     let want = rig.jointTransforms
                     try scene.pose(clip: nil, time: 0)
                     rig.jointTransforms = jointTransforms(of: clip, at: clock, joints: joints, rest: restTransforms)
-                    compare(want, "\(info.name)@\(clock)")
+                    compared.add(rig.jointTransforms, want, "\(info.name)@\(clock)")
                 }
-            } catch { failures.append("\(info.dataFile): \(error)") }
+            } catch { compared.failures.append("\(info.dataFile): \(error)") }
         }
         try scene.pose(clip: nil, time: 0)
-        let detail = "\(meta.clips.count) clips of \(bytes) bytes, \(samples) samples, worst deviation \(worst.0) (\(worst.1))"
-        return .init(name: name, ok: failures.isEmpty && samples > 0,
-                     detail: failures.isEmpty ? detail : detail + "; FAIL " + failures.prefix(8).joined(separator: "; "))
+        let detail = "\(meta.clips.count) clips of \(bytes) bytes, \(compared.samples) samples, worst deviation \(compared.worst.0) (\(compared.worst.1))"
+        return .init(name: name, detail: detail, failures: compared.failures, judged: compared.samples > 0)
     }
 }

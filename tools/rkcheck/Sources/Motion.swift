@@ -214,8 +214,7 @@ extension Checker {
         let frames = baked.clips.reduce(0) { $0 + $1.frames }
         let detail = "\(meta.files.motion): \(poses.count) poses, \(clips.count) clips, \(setups.count) setups; "
             + "baked: \(baked.poses.count) poses, \(baked.clips.count) clips of \(frames) frames"
-        return .init(name: name, ok: failures.isEmpty,
-                     detail: failures.isEmpty ? detail : detail + "; FAIL " + failures.prefix(8).joined(separator: "; "))
+        return .init(name: name, detail: detail, failures: failures)
     }
 
     /// Check 14: a baked pose set on the joints with the recipe gives the metadata's pose, and a baked clip's frame
@@ -228,21 +227,7 @@ extension Checker {
         try scene.pose(clip: nil, time: 0)
         let restTransforms = rig.jointTransforms
         let joints = meta.joints.map(\.name)
-        var worst: (Float, String) = (0, ""), samples = 0
-        var failures: [String] = []
-
-        func compare(_ want: [Transform], _ label: String) {
-            let got = rig.jointTransforms
-            guard got.count == want.count else { failures.append("\(label): \(got.count) joints"); return }
-            var deviation = simd_reduce_max(simd_abs(want[0].translation - got[0].translation)) * 10
-            for (a, b) in zip(want, got) {
-                let sign: Float = simd_dot(a.rotation.vector, b.rotation.vector) < 0 ? -1 : 1
-                deviation = max(deviation, simd_reduce_max(simd_abs(a.rotation.vector - sign * b.rotation.vector)))
-            }
-            if deviation > worst.0 { worst = (deviation, label) }
-            samples += 1
-            if deviation > 1e-3 { failures.append("\(label): deviation \(deviation)") }
-        }
+        var compared = Comparison()
 
         for name in meta.poses.keys.sorted() where baked.poses[name] != nil {
             try scene.pose(named: name)
@@ -250,7 +235,7 @@ extension Checker {
             try scene.pose(clip: nil, time: 0)
             let pose = baked.poses[name]!
             rig.jointTransforms = jointTransforms(of: pose, joints: joints, rest: restTransforms)
-            compare(want, "pose \(name)")
+            compared.add(rig.jointTransforms, want, "pose \(name)")
         }
         for clip in baked.clips {
             guard let timeline = meta.clip(named: clip.name), let keys = clips[clip.name]?.keys else { continue }
@@ -261,13 +246,12 @@ extension Checker {
                 try scene.pose(clip: nil, time: 0)
                 let frame = min(Int((elapsed * Double(clip.fps)).rounded()), clip.frames - 1)
                 rig.jointTransforms = jointTransforms(of: clip, frame: frame, joints: joints, rest: restTransforms)
-                compare(want, "\(clip.name) frame \(frame)")
+                compared.add(rig.jointTransforms, want, "\(clip.name) frame \(frame)")
             }
         }
         try scene.pose(clip: nil, time: 0)
-        let detail = "\(samples) poses and frames, worst deviation \(worst.0) (\(worst.1))"
-        return .init(name: name, ok: failures.isEmpty && samples > meta.poses.count,
-                     detail: failures.isEmpty ? detail : detail + "; FAIL " + failures.prefix(8).joined(separator: "; "))
+        let detail = "\(compared.samples) poses and frames, worst deviation \(compared.worst.0) (\(compared.worst.1))"
+        return .init(name: name, detail: detail, failures: compared.failures, judged: compared.samples > meta.poses.count)
     }
 
     /// The anchors a written hold holds, as the metadata names them, each with its prop or "pin".

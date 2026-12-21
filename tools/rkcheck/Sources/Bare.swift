@@ -72,6 +72,6 @@ extension Checker {
         if chosen.isEmpty || covered < 0.02 { failures.append("no shot with a pose that draws the figure") }
         let detail = "\(without); rest pose deviation \(restDeviation); \(chosen.count) poses drawn, "
             + "worst differing pixels \(String(format: "%.4f", worst * 100)) %, least covered \(String(format: "%.1f", covered * 100)) %"
-        return .init(name: name, ok: failures.isEmpty, detail: failures.isEmpty ? detail : detail + "; FAIL " + failures.joined(separator: "; "))
+        return .init(name: name, detail: detail, failures: failures)
     }
 }
