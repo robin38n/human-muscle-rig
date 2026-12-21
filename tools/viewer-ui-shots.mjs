@@ -347,7 +347,7 @@ const PHONE = [
     async (page) => {
       await tab(page, "moves");
       await pose(page, /^\s*(Jumping jack|Hampelmann)/).tap();
-      await page.evaluate(() => window.hmr.setPose({ clip: "jumping_jack", time: 0.5 })); // the same in every run
+      await still(page);
     },
   ],
   ["clips-folded", async (page) => page.locator(".grabber").tap()],
