@@ -262,7 +262,12 @@ export interface Played {
  * `hang` is not solved here: a pose that writes it is taken by its angles.
  */
 export function playClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile, name: string, fps = FPS): Played {
-  const steps = placeClip(holds, planClip(rig, holds, meta, motion, name, fps));
+  return placeAll(holds, planClip(rig, holds, meta, motion, name, fps));
+}
+
+/** Every frame of a plan placed at once, where `placeClip` places them one at a time. */
+export function placeAll(holds: Holds, plan: ClipPlan): Played {
+  const steps = placeClip(holds, plan);
   for (;;) {
     const step = steps.next();
     if (step.done) return step.value;
@@ -285,6 +290,7 @@ export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
   const clip = motion.clips?.[name];
   if (!clip) throw new Error(`no clip ${name}`);
   const label = `clip ${name}`;
+  if (clip.setup && !motion.setups?.[clip.setup]) throw new Error(`${label}: no setup '${clip.setup}'`);
   const names = [...new Set(clip.keys.map((key) => key.pose))];
   const poses = Object.fromEntries(
     names.filter((pose) => motion.poses?.[pose]).map((pose) => [pose, solvePose(rig, motion, pose)]),
