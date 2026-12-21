@@ -74,7 +74,7 @@ def main():
     if args.stage == "test":  # parallel pytest runner: takes no turn in the lock
         from . import test_runner
 
-        test_runner.run(paths=args.path, jobs=args.jobs)
+        test_runner.run(args.path)
         return
     if args.stage == "verify" and args.list_checks:  # read-only check status list: takes no turn in the lock
         from . import verify
