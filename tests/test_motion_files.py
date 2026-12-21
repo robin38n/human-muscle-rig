@@ -131,6 +131,21 @@ def test_a_typing_mistake_stops_the_bake_with_the_file_and_the_line(tmp_path, na
         bake.solve(tmp_path / name, tmp_path / "out")
 
 
+@pytest.mark.parametrize(
+    "name, text",
+    [("a.yaml", "poses:\n  up: {}\n  up: {}\n"), ("a.json", '{"poses": {"up": {}, "up": {}}}')],
+)
+def test_a_name_given_twice_in_one_file_is_refused(tmp_path, name, text):
+    (tmp_path / name).write_text(text)
+    with pytest.raises(ValueError, match=f"^{re.escape(name)}: 'up' is given twice"):
+        pose.load(tmp_path / name)
+
+
+def test_a_yaml_entry_merged_into_another_may_be_replaced_there(tmp_path):
+    (tmp_path / "a.yaml").write_text("poses:\n  up: &up {j1: {x: 1}, lift: 1}\n  higher: {<<: *up, lift: 2}\n")
+    assert pose.load(tmp_path / "a.yaml")["poses"]["higher"] == {"j1": {"x": 1}, "lift": 2}
+
+
 def test_an_unknown_joint_is_named_with_its_pose(tmp_path):
     path = tmp_path / "mine.json"
     path.write_text('{"poses": {"typo": {"angles": {"j7": {"flexion": 10}}}}}')

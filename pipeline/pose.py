@@ -140,6 +140,29 @@ def examples(body=BODY):
     return RIG / "motion" if body == BODIES[0] else build_of(body) / "motion.json"
 
 
+def _again(names):
+    """The index of the first of these names that an earlier one is already, or None."""
+    return next((k for k, name in enumerate(names) if name in names[:k]), None)
+
+
+def _object(pairs):
+    """An object of a JSON motion file, each name in it given once: json keeps the last of two without a word."""
+    if (k := _again([name for name, _ in pairs])) is not None:
+        raise ValueError(f"{pairs[k][0]!r} is given twice")
+    return dict(pairs)
+
+
+class _Yaml(yaml.SafeLoader):
+    """YAML read as `_object` reads JSON."""
+
+    def compose_mapping_node(self, anchor):
+        node = super().compose_mapping_node(anchor)
+        if (k := _again([key.value for key, _ in node.value])) is not None:
+            key = node.value[k][0]
+            raise yaml.MarkedYAMLError(problem=f"{key.value!r} is given twice", problem_mark=key.start_mark)
+        return node
+
+
 def read(file, strict=False):
     """One motion file in the short form, with an empty section or entry as {}; `strict`: checked against the format
     first, a JSON file as it is and a YAML file in the public form (the pipeline's own checks of poses and clips come
@@ -147,7 +170,7 @@ def read(file, strict=False):
     file = Path(file)
     with open(file, encoding="utf-8") as f:
         try:
-            data = (json.load(f) if file.suffix == ".json" else yaml.safe_load(f)) or {}
+            data = (json.load(f, object_pairs_hook=_object) if file.suffix == ".json" else yaml.load(f, _Yaml)) or {}
         except (yaml.YAMLError, ValueError) as problem:
             raise ValueError(f"{file.name}: {problem}") from None
     if isinstance(data, dict):
