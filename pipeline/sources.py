@@ -44,18 +44,22 @@ def fetch(name):
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_suffix(path.suffix + ".part")
     have = part.stat().st_size if part.exists() else 0
-    # one connection, resumable: the archive is slow and its terms forbid heavy load
-    request = urllib.request.Request(
-        src["url"], headers={"User-Agent": "human-muscle-rig build", "Range": f"bytes={have}-"}
-    )
-    print(f"fetching {src['file']} ({src['bytes'] / 1e6:.0f} MB, resuming at {have / 1e6:.0f} MB)", file=sys.stderr)
-    with (
-        urllib.request.urlopen(request, timeout=120) as response,
-        open(part, "ab" if response.status == 206 else "wb") as out,
-    ):
-        for block in iter(lambda: response.read(1 << 20), b""):
-            out.write(block)
+    if have < src["bytes"]:
+        # one connection, resumable: the archive is slow and its terms forbid heavy load
+        request = urllib.request.Request(
+            src["url"], headers={"User-Agent": "human-muscle-rig build", "Range": f"bytes={have}-"}
+        )
+        print(f"fetching {src['file']} ({src['bytes'] / 1e6:.0f} MB, resuming at {have / 1e6:.0f} MB)", file=sys.stderr)
+        with (
+            urllib.request.urlopen(request, timeout=120) as response,
+            open(part, "ab" if response.status == 206 else "wb") as out,
+        ):
+            for block in iter(lambda: response.read(1 << 20), b""):
+                out.write(block)
+        if part.stat().st_size < src["bytes"]:
+            raise RuntimeError(f"{src['file']} came down in part: fetch again to go on from there")
     if sha256(part) != src["sha256"]:
-        raise RuntimeError(f"{part} does not match the pinned checksum")
+        part.unlink()
+        raise RuntimeError(f"{src['file']} came down damaged and is removed: fetch it again")
     part.rename(path)
     return path
