@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://robin38n.github.io/human-muscle-rig/"><img alt="Open the viewer" src="https://img.shields.io/badge/Open_the_viewer-d63026?style=for-the-badge" height="34"></a>
+  <a href="https://robin38n.github.io/human-muscle-rig/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/img/open-viewer-dark.svg"><img alt="Open the viewer" src="docs/img/open-viewer.svg"></picture></a>
 </p>
 
 <p align="center">
