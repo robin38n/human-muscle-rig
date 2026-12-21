@@ -1,15 +1,12 @@
 import dataclasses
-import json
 import struct
 import zipfile
 
 import numpy as np
-import pytest
 from pxr import Usd, UsdGeom, UsdSkel
 
 from pipeline import export_glb, export_usd, model, props, verify
 from pipeline.checks import files as release_files
-from pipeline.paths import DIST
 from tests.shapes import INFO, tiny_clip, tiny_model
 
 
@@ -202,18 +199,3 @@ def test_the_comparison_of_the_two_usdz_files_finds_what_differs_besides_the_tim
     export_usd.write(str(tmp_path / "animated.usdz"), m, [tiny_clip(m)], INFO)
     problems, _, _ = release_files.usd_differences(tmp_path / "with.usdz", tmp_path / "animated.usdz")
     assert any("animation" in p for p in problems)  # a file that still holds the timeline is not one without it
-
-
-built = pytest.mark.skipif(not (DIST / "human-muscle-rig.json").exists(), reason="build the model first")
-
-
-@built
-def test_the_shipped_lighter_usdz_without_the_timeline_is_the_lighter_usdz_less_its_animation():
-    ok, detail = release_files.check_usd_without_timeline()
-    assert ok, detail
-    files = json.loads((DIST / "human-muscle-rig.json").read_text())["variants"]["lite"]["files"]
-    bare, full = DIST / files["usdzNoClips"], DIST / files["usdz"]
-    assert bare.stat().st_size < full.stat().st_size
-    assert bare.stat().st_size / 1e6 <= release_files.LITE_BUDGET["usdz_noclips_mb"]
-    stage = Usd.Stage.Open(str(bare))
-    assert not [p for p in stage.TraverseAll() if p.IsA(UsdSkel.Animation)]

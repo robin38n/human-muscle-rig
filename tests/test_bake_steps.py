@@ -24,7 +24,7 @@ def test_a_check_skipped_fails_no_motion_file(monkeypatch, tmp_path):
 
 @pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
 def test_the_two_halves_run_apart_give_what_the_whole_gives(tmp_path):
-    path = ROOT / "rig" / "motion" / "pike.yaml"  # an example with a clip, read as a file from outside
+    path = ROOT / "tests" / "data" / "thrown.yaml"
     whole = bake.run(path, tmp_path / "whole", log=quiet)
     solved, rigged, light = bake.solve(path, tmp_path / "apart", quiet)
     bake.hand_on(solved, rigged, light, tmp_path / "state.pkl")
