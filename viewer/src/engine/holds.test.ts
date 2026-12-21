@@ -3,7 +3,6 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { type Reach, clipFrames } from "./clipframes";
 import { type Held, type Skin, type Target, Holds, toTarget, turned } from "./holds";
-import type { LegLimb } from "./limbs";
 import type { Hold, HoldTarget, Meta, PortsFile, Quat, Vec3 } from "./meta";
 import { centreOfMass, segmentsOf } from "./mass";
 import { type Angles, Rig, fromRotations } from "./rig";
@@ -373,9 +372,10 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     for (const { anchor, target } of fixed) {
       expect(holds.at(anchor, moved).distanceTo(target.point), anchor.name).toBeLessThan(1e-5);
     }
-    for (const leg of legs as LegLimb[]) {
-      const sole = leg.across.clone().applyQuaternion(moved.rotation[leg.joints[2]]);
-      expect(Math.abs(sole.dot(leg.keep!.clone().normalize()) - 1)).toBeLessThan(1e-8);
+    for (const { joints, keep } of legs) {
+      const [[across, kept]] = keep;
+      const sole = across.clone().applyQuaternion(moved.rotation[joints[2]]);
+      expect(Math.abs(sole.dot(kept.clone().normalize()) - 1)).toBeLessThan(1e-8);
     }
   });
 
@@ -409,7 +409,7 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
       ["ball_l", "plane"],
     ]);
     const legs = holds.limbs.legs(pose.reach!, fixed, world);
-    expect(legs.map((leg) => "arm" in leg)).toEqual([true, true]);
+    expect(legs.map((leg) => leg.knee)).toEqual([null, null]);
     const kept = holds.keep(rig.anglesOf(quats(pose.placed!)), fixed, legs, pose.rootTranslation);
     const bent: Angles = { ...kept.angles };
     for (const side of ["_r", "_l"]) bent[`forearm${side}`] = { flexion: (bent[`forearm${side}`]?.flexion ?? 0) + 10 };

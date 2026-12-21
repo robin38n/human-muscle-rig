@@ -1,5 +1,5 @@
 // Small dense algebra of the holds, the limbs that reach and the fitting of angles: 3×3 matrices, least squares by
-// singular values (as pipeline/pose.py takes it) and a plain elimination.
+// singular values (as the pipeline takes it) and a plain elimination.
 import * as THREE from "three";
 
 export type M3 = number[]; // 3×3, row by row

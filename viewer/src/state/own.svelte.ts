@@ -1,6 +1,6 @@
 import type * as THREE from "three";
 import { type Anchor, type Held, type Skin, type Target, Holds, nearPlane, toTarget, turned } from "../engine/holds";
-import type { Leg } from "../engine/limbs";
+import type { Limb } from "../engine/limbs";
 import type { Hold, Meta, Vec3 } from "../engine/meta";
 import type { Angles, Rig } from "../engine/rig";
 
@@ -17,7 +17,7 @@ export interface OwnSnapshot extends Omit<Base, "angles"> {
   angles: Angles | null;
   base: Base | null;
   fixed: Held[];
-  legs: Leg[];
+  legs: Limb[];
   origin: string | null;
 }
 
@@ -49,7 +49,7 @@ export class OwnPose {
   /** The pose of the opened file it was taken over from, which saving replaces; null for none. */
   origin: string | null = null;
   #fixed: Held[] = []; // the holds with the feet of the legs that reach pinned (Holds.pinned)
-  #legs: Leg[] = [];
+  #legs: Limb[] = [];
   readonly #rig: Rig;
   readonly #meta: Meta;
   readonly #placer: Holds;

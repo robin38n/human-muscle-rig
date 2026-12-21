@@ -1,10 +1,10 @@
 // Where holds put the figure in one frame: the root translation that brings the held anchors onto their targets by
 // least squares, the root's turn where a translation alone leaves a hold off, and the limbs that reach (limbs.ts) bent
-// with the root (`placement` and `settle` in pipeline/pose.py, checked against them: build/verify/holds.json).
-// clipframes.ts runs a clip's frames.
+// with the root (`placement` in pipeline/pose.py and `settle` in pipeline/limbs.py, checked against them:
+// build/verify/holds.json). clipframes.ts runs a clip's frames.
 import * as THREE from "three";
 import { type M3, EYE, RCOND, ZERO, add, apply, crossing, decompose, lstsq, mul, pinvSym, rows, sub } from "./algebra";
-import { type Leg, type Off, type Rows, Limbs, offOf, steps, subtree, trouble } from "./limbs";
+import { type Limb, type Off, type Rows, Limbs, offOf, steps, subtree, trouble } from "./limbs";
 import { rolled } from "./lying";
 import { type Segment, centreOfMass, segmentsOf } from "./mass";
 import type { Anchor as Place, AnchorSpec, Hold, Meta, Vec3 } from "./meta";
@@ -319,7 +319,7 @@ export class Holds {
    * what is shown (an arm's with its shoulder blade's, as `Rig.anglesOf` reads them). `steps` caps the turn's steps, as in
    * `placement`.
    */
-  keep(angles: Angles, held: Held[], legs: Leg[], near: Vec3, steps?: number): { angles: Angles; root: Vec3 } {
+  keep(angles: Angles, held: Held[], legs: Limb[], near: Vec3, steps?: number): { angles: Angles; root: Vec3 } {
     const rig = this.rig;
     const solved = rig.solve(angles);
     const soft = new Set(legs.flatMap((leg) => leg.held.map(({ anchor }) => anchor.name)));
@@ -329,18 +329,20 @@ export class Holds {
     if (q !== solved) out[rig.joints[0].name] = rig.decompose(0, q[0]);
     if (legs.length) {
       const bent = this.limbs.bend(q, root, legs).rotations;
-      const named = legs.some((leg) => "arm" in leg) ? rig.anglesOf(bent) : null;
-      for (const leg of legs) {
-        if ("arm" in leg)
-          for (const j of [...leg.joints, ...leg.girdle]) out[rig.joints[j].name] = named![rig.joints[j].name];
-        else for (const j of leg.joints) out[rig.joints[j].name] = rig.decompose(j, bent[j]);
+      // a girdle's turn is read back with its limb's (`Rig.anglesOf`)
+      const named = legs.some((leg) => leg.girdle.length) ? rig.anglesOf(bent) : null;
+      for (const { joints, girdle } of legs) {
+        for (const j of [...joints, ...girdle]) {
+          const { name } = rig.joints[j];
+          out[name] = girdle.length ? named![name] : rig.decompose(j, bent[j]);
+        }
       }
     }
     return { angles: out, root };
   }
 
   /** The frame placed with its limbs bent, as `settle` in the pipeline; throws where a limb cannot reach. */
-  settled(q: THREE.Quaternion[], turn: THREE.Quaternion, root: Vec3, held: Held[], legs: Leg[]) {
+  settled(q: THREE.Quaternion[], turn: THREE.Quaternion, root: Vec3, held: Held[], legs: Limb[]) {
     const bent = this.limbs.bend(turned(q, turn), root, legs);
     const settled =
       Math.max(...bent.missed.map(([, off]) => off.metres)) > SETTLE
@@ -357,7 +359,7 @@ export class Holds {
   // limbs reached alone. Holds no limb reaches are met as well. The turn is about the root joint, or where the holds
   // leave the figure a turn free (`#freeAxis`) about a point on its axis, so that the figure keeps there the
   // placement's turn, the frame before's.
-  #whole(q: THREE.Quaternion[], turn: THREE.Quaternion, root: Vec3, held: Held[], legs: Leg[], bent: number[][]) {
+  #whole(q: THREE.Quaternion[], turn: THREE.Quaternion, root: Vec3, held: Held[], legs: Limb[], bent: number[][]) {
     const rig = this.rig;
     const limbs = legs.map((leg) => this.limbs.limb(turned(q, turn), leg));
     const cuts = [0, 6];
@@ -447,7 +449,7 @@ export class Holds {
     const { theta: x, residual } = steps(rows, [0, 0, 0, 0, 0, 0, ...bent.flat()], toward, bounds);
     const { now, there, p } = posed(x);
     let rotations = p;
-    const missed: [Leg, Off][] = [];
+    const missed: [Limb, Off][] = [];
     let at = 0;
     for (const limb of limbs) {
       rotations = limb.eased(rotations);
@@ -461,7 +463,7 @@ export class Holds {
   // `free` on its target, and every direction a limb keeps, the limbs as they are in `world` (the line through two
   // hands pinned on a bar, about which they roll): where every move the holds leave free turns the figure; null where
   // none is free or a translation is free too (`_free_axis` in the pipeline).
-  #freeAxis(world: World, legs: Leg[], free: Held[]): THREE.Vector3 | null {
+  #freeAxis(world: World, legs: Limb[], free: Held[]): THREE.Vector3 | null {
     const { moves, pivot } = this.#moves(world, legs, free);
     if (!moves.length) return null;
     const turning = decompose(
@@ -480,10 +482,10 @@ export class Holds {
     return new THREE.Vector3(...lstsq(A, b)).add(pivot);
   }
 
-  // The moves the holds leave free (`_moves` in the pipeline): each a small turn of the whole figure about the root
-  // joint and a translation (six numbers) that move no place of the limbs `legs` and of the holds `free` off its target
-  // and turn no direction a limb keeps, the limbs as they are in `world`; and the root joint.
-  #moves(world: World, legs: Leg[], free: Held[]) {
+  // The moves the holds leave free (`_free_moves` in the pipeline): each a small turn of the whole figure about the
+  // root joint and a translation (six numbers) that move no place of the limbs `legs` and of the holds `free` off its
+  // target and turn no direction a limb keeps, the limbs as they are in `world`; and the root joint.
+  #moves(world: World, legs: Limb[], free: Held[]) {
     const pivot = world.position[0];
     const J: number[][] = [];
     const block = (turning: M3, moving: M3) => {
@@ -495,13 +497,11 @@ export class Holds {
       block(mul(target.fixes, crossing(p.sub(pivot))), target.fixes); // how a turn and translation move it
     }
     for (const leg of legs) {
-      const plane = leg.held.find(({ target }) => target.kind === "plane")?.target.direction;
-      if ("arm" in leg) for (const [, kept] of leg.keep) block(crossing(kept), ZERO);
-      else if (plane) {
-        // a sole on a plane keeps lying in it
-        const sole = leg.across.clone().applyQuaternion(world.rotation[leg.joints[2]]);
-        J.push([...sole.cross(plane).toArray(), 0, 0, 0]);
-      } else block(crossing(leg.keep!), ZERO);
+      const end = world.rotation[leg.joints.at(-1)!];
+      for (const [local, normal] of leg.level) {
+        J.push([...local.clone().applyQuaternion(end).cross(normal).toArray(), 0, 0, 0]);
+      }
+      for (const [, kept] of leg.keep) block(crossing(kept), ZERO);
     }
     const { v, sizes } = decompose(J, 6);
     const cut = RCOND * Math.sqrt(Math.max(...sizes));
@@ -511,7 +511,7 @@ export class Holds {
   // The one axis about which `held` and the limbs `legs` that reach leave the whole figure free to turn, the limbs as
   // they are in `world` (`plumb_axis` in the pipeline): a point on it and its direction, the largest component positive.
   // Throws where they leave no turn free, more than one, one about an upright axis, or the figure free to slide across.
-  #plumbAxis(world: World, legs: Leg[], held: Held[]): { point: THREE.Vector3; axis: THREE.Vector3 } {
+  #plumbAxis(world: World, legs: Limb[], held: Held[]): { point: THREE.Vector3; axis: THREE.Vector3 } {
     if (!held.length) throw new Error("plumb needs a hold: it turns the figure about the axis its holds leave free");
     const own = new Set(legs.flatMap((leg) => leg.held.map(({ anchor }) => anchor.name)));
     const { moves, pivot } = this.#moves(
@@ -552,7 +552,7 @@ export class Holds {
    * the angle that puts the centre of mass in the upright plane through the axis, below it where it lies below as
    * placed or level with it, above where above. The limbs that reach stay as they are.
    */
-  plumbed(q: THREE.Quaternion[], placed: Placement, held: Held[], legs: Leg[], angle?: number) {
+  plumbed(q: THREE.Quaternion[], placed: Placement, held: Held[], legs: Limb[], angle?: number) {
     const world = this.rig.world(placed.rotations ?? turned(q, placed.turn), placed.root);
     const { point, axis } = this.#plumbAxis(world, legs, held);
     if (angle === undefined) {

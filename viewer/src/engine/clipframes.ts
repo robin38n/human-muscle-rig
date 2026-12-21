@@ -13,7 +13,7 @@ import {
   turned,
   weighed,
 } from "./holds";
-import { type Leg, trouble } from "./limbs";
+import { type Limb, trouble } from "./limbs";
 import { centreOfMass } from "./mass";
 import type { Hold, PropSpec, Vec3 } from "./meta";
 import type { Rig } from "./rig";
@@ -38,7 +38,7 @@ export interface HeldClip {
 }
 
 /** A limb let go in frame `start`: until `end` (the next key's time) it keeps a share of the turn on its joints. */
-type Fade = { leg: Leg; start: number; end: number; turns: Map<number, THREE.Quaternion> };
+type Fade = { leg: Limb; start: number; end: number; turns: Map<number, THREE.Quaternion> };
 
 const IDENTITY = new THREE.Quaternion();
 const GRAVITY = new THREE.Vector3(0, -9.81, 0); // metres per second squared: what carries a body that nothing holds
@@ -129,7 +129,7 @@ export function* clipFrames(holds: Holds, clip: HeldClip): Generator<Placement, 
   }
   if (!timeline.length) throw new Error("plumb needs a hold: it turns the figure about the axis its holds leave free");
   const at = plumb.map(({ time }) => Math.round(time * fps));
-  const placedBy: [Held[], Leg[]][] = [];
+  const placedBy: [Held[], Limb[]][] = [];
   const placed: Placement[] = [];
   const angles: number[] = [];
   const plumbed = (f: number, angle?: number) => {
@@ -163,7 +163,7 @@ export function* clipFrames(holds: Holds, clip: HeldClip): Generator<Placement, 
 function* heldFrames(
   holds: Holds,
   { rotations: frames, holds: timeline, lift, fps = 30, reach = [], keys = [], props = [] }: HeldClip,
-  placedBy?: [Held[], Leg[]][],
+  placedBy?: [Held[], Limb[]][],
 ): Generator<Placement, void, undefined> {
   if (!timeline.length) {
     for (const [f, q] of frames.entries()) yield holds.placement(q, [], { lift: lift[f] });
@@ -187,7 +187,7 @@ function* heldFrames(
   let pins = new Map<Anchor, Target>();
   let near: Vec3 = [0, 0, 0];
   let turn = new THREE.Quaternion();
-  let legs: Leg[] = [];
+  let legs: Limb[] = [];
   let soft = new Set<string>();
   let fading: Fade[] = [];
   let shifts: { start: number; end: number; shift: THREE.Vector3 }[] = [];
@@ -282,7 +282,7 @@ function* heldFrames(
           target: (moved.find((m) => m.anchor === anchor)?.target as Target | undefined) ?? target,
         });
         fixed = fixed.map(at);
-        legs = legs.map((leg) => ({ ...leg, held: leg.held.map(at) }) as Leg);
+        legs = legs.map((leg) => ({ ...leg, held: leg.held.map(at) }));
       }
       // limbs whose hands or feet are let go, or whose reach a key ends, reach as in the hold before, in this frame
       const reaching = new Set(legs.map((leg) => leg.joints[0]));
