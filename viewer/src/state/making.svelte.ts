@@ -416,7 +416,7 @@ export class ClipMaker {
     const was = this.making?.name;
     this.making = next;
     [this.made, this.madeProblem] = [tried.made, tried.problem];
-    this.#figure.setClips();
+    this.#figure.setMade();
     if (!reshow || !shown) return;
     // the clip made, else the open file's of its name, else the one it was started from
     const clips = this.#figure.clips;

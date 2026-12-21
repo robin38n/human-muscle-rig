@@ -18,7 +18,7 @@ import { type Role, type Roles, ROLES, roleColors } from "../engine/roles";
 import { Stretch } from "../engine/stretch";
 import { paintedCells, surfaceCells } from "../selection";
 import { MotionFiles, readLibrary } from "./files";
-import { EXAMPLE, FILE } from "./names";
+import { EXAMPLE, FILE, MAKING } from "./names";
 import { OwnPose } from "./own.svelte";
 
 /** The view chosen, as a figure is drawn in it: the same for both bodies in the comparison of the sexes. */
@@ -128,13 +128,9 @@ export class Figure {
   #cells: Map<string, number> | undefined;
   #skins = new Map<string, Skin>();
   #exampleReach: { poses: Record<string, string[]>; clips: Record<string, { time: number; reach: string[] }[]> };
-  #shipped: Partial<Record<Variant, Map<string, THREE.AnimationClip>>>; // each figure's clips from its GLB
-  #fileClips: Partial<Record<Variant, Map<string, THREE.AnimationClip>>> = {}; // the open file's clips on each figure
   #loader: AbortController | null = null; // the placing of a clip's frames under way
   #pending: { clip: string; then: () => void; done: Promise<void> } | null = null; // what follows it
   #pick: ReturnType<typeof setTimeout> | undefined; // the pause before a pose stepped to is placed
-  #shelvedClips: Partial<Record<Variant, Map<string, THREE.AnimationClip>>> = {}; // the library's clips on each figure
-  #madeClips: Partial<Record<Variant, THREE.AnimationClip>> = {}; // the clip being made on each figure
   seen = new Set<string>(); // poses of the library or the open file placed once, which show at once from then on
   loadedSetups: Map<string, THREE.Group>; // the examples' and the library's, which a file's of their name hides
   motion: MotionFiles;
@@ -168,13 +164,11 @@ export class Figure {
     });
     this.examples = parts.motion ?? {};
     this.#exampleReach = reachOfExamples(this.rig, this.examples);
-    this.#shipped = Object.fromEntries(Object.entries(parts.figures).map(([v, f]) => [v, new Map(f.clips)]));
     this.surfaceOf = surfaceCells(this.meta);
     this.structureOf = new Map(this.meta.structures.map((s) => [s.cell, s.id]));
     this.patchOf = new Map((this.meta.patches ?? []).map((p) => [p.cell, p]));
     const open = (opened: Opened | null) => (hooks.open ? hooks.open(opened) : this.open(opened));
     this.motion = new MotionFiles(this, { making: () => this.#making(), open }, parts.library ?? []);
-    this.setClips();
   }
 
   /** The poses by key: the metadata's, the library's and the open file's. */
@@ -278,18 +272,25 @@ export class Figure {
     return model.skinnedPositions(this.model, layer, indices);
   }
 
-  // Each figure's clips by key: its GLB's, the library's and the open file's placed so far, and the clip being made.
-  setClips() {
+  // The models' clips by key are its GLB's and, put there with their frames, the library's and the open file's placed so
+  // far and the clip being made.
+  #put(key: string, frames: Played) {
     const joints = this.rig.joints.map((j) => j.name);
-    for (const [v, figure] of Object.entries(this.models) as [Variant, model.Model][]) {
-      const before = this.#madeClips[v];
-      if (before) figure.mixer.uncacheClip(before);
-      figure.clips = new Map([...this.#shipped[v]!, ...(this.#shelvedClips[v] ?? []), ...(this.#fileClips[v] ?? [])]);
-      const { made: clip, madeKey } = this.#making();
-      const made = clip ? model.framesClip(figure, madeKey!, joints, clip.frames) : undefined;
-      if (made) figure.clips.set(made.name, made);
-      this.#madeClips[v] = made;
+    for (const figure of Object.values(this.models))
+      figure!.clips.set(key, model.framesClip(figure!, key, joints, frames));
+  }
+
+  /** The clip being made played on the models, in the place of the one made before. */
+  setMade() {
+    for (const figure of Object.values(this.models)) {
+      for (const [key, clip] of figure!.clips) {
+        if (!key.startsWith(MAKING)) continue;
+        figure!.mixer.uncacheClip(clip);
+        figure!.clips.delete(key);
+      }
     }
+    const { made, madeKey } = this.#making();
+    if (made) this.#put(madeKey!, made.frames);
   }
 
   // The pose goes to every figure drawn: in the comparison both.
@@ -401,7 +402,7 @@ export class Figure {
     pending.done = file.load(clip.name, progress, loader.signal).then(
       () => {
         if (!ended()) return;
-        this.#onFigures(file, clip, key!);
+        this.#put(key!, clip.frames);
         pending.then();
       },
       (problem: unknown) => {
@@ -418,16 +419,6 @@ export class Figure {
     const at = this.motion.fileOf(key);
     const clip = at?.file.clips.find((c) => c.name === at.name);
     return at && clip && !at.file.loaded(at.name) ? { file: at.file, clip } : null;
-  }
-
-  // A clip of the open file or the library, its frames placed, on both figures under its key.
-  #onFigures(file: Opened, clip: Clip & { frames: Played }, key: string) {
-    const joints = this.rig.joints.map((j) => j.name);
-    const into = file === this.opened ? this.#fileClips : this.#shelvedClips;
-    for (const [v, figure] of Object.entries(this.models) as [Variant, model.Model][]) {
-      (into[v] ??= new Map()).set(key, model.framesClip(figure, key, joints, clip.frames));
-    }
-    this.setClips();
   }
 
   /** The placing of a clip's frames under way stopped, and a pose stepped to that waits dropped. */
@@ -672,12 +663,11 @@ export class Figure {
     this.drop();
     this.failed = { poses: {}, clips: {} }; // a file opened anew is tried anew
     for (const pose of this.seen) if (pose.startsWith(FILE)) this.seen.delete(pose); // placed anew when shown
-    for (const [v, figure] of Object.entries(this.models) as [Variant, model.Model][]) {
-      const joints = this.rig.joints.map((j) => j.name);
-      const clips = (opened?.clips ?? [])
-        .filter((c) => opened!.loaded(c.name)) // the others once their frames are placed (whenPlaced)
-        .map((c) => [FILE + c.name, model.framesClip(figure, FILE + c.name, joints, c.frames)] as const);
-      this.#fileClips[v] = new Map(clips);
+    for (const figure of Object.values(this.models)) {
+      for (const key of figure!.clips.keys()) if (key.startsWith(FILE)) figure!.clips.delete(key);
+    }
+    for (const clip of opened?.clips ?? []) {
+      if (opened!.loaded(clip.name)) this.#put(FILE + clip.name, clip.frames); // the others once placed (whenPlaced)
     }
     const stage = this.model.scene.parent;
     for (const name of Object.keys(this.opened?.setups ?? {})) {

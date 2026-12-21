@@ -175,7 +175,6 @@ export class Viewer {
       show: (variant, compare, keepCamera) => this.#show(variant, compare, keepCamera),
       applyLook: () => this.#applyLook(),
     });
-    this.figure.setClips();
     this.layers = Object.fromEntries(this.figure.meta.layers.map((l) => [l.id, true]));
     this.#applyLook();
     look.watchSystemTheme(() => this.#applyLook());
