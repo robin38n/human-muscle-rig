@@ -70,6 +70,7 @@ The terms: [GLOSSARY.md](../../GLOSSARY.md). How to run: [README.md](../../READM
 - [Camera](viewer-camera.md): Dragging, trackpad, keys on the stage and the View menu: each a way to every view.
 - [Code structure](viewer-code-structure.md): How the viewer's code is organised: engine, state, tests.
 - [Compare](viewer-compare.md): The split stage: full model left, lighter right, everything shared.
+- [Hosting](viewer-hosting.md): Where the viewer is online, what it shows, when and how it is published.
 - [In use and Stretched](viewer-in-use-and-stretched.md): The two toggles that paint what a pose uses and what it stretches.
 - [Keyboard, help and assistive technology](viewer-keyboard-help-and-assistive-technology.md): Lists as trees, keys, the help, screen readers.
 - [Layout](viewer-layout.md): What sits on the figure and what sits in the panel.

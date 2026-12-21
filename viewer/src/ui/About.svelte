@@ -15,6 +15,7 @@
     meta.attribution.split(/(https?:\/\/[^\s)]+)/).map((text, i) => ({ text, url: i % 2 === 1 ? text : null })),
   );
   const notice = $derived(meta.files.notice ? `./model/${meta.files.notice}` : null); // where viewer-assets copies it
+  const SOURCE = "https://github.com/robin38n/human-muscle-rig";
   const away = { target: "_blank", rel: "noreferrer" }; // links open beside the viewer
   let dialog: HTMLDialogElement | undefined = $state();
   let from: Element | null = null;
@@ -56,6 +57,7 @@
     {#if notice}
       <p><a href={notice} {...away}>{t(lang, "aboutNotice")}</a></p>
     {/if}
+    <p><a href={SOURCE} {...away}>{t(lang, "aboutSource")}</a></p>
     <p class="hint">{t(lang, "aboutSoftware")}</p>
   </div>
 </dialog>

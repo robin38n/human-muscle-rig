@@ -1,0 +1,8 @@
+# Hosting
+
+The viewer is online at <https://robin38n.github.io/human-muscle-rig/>, linked from the repository's page: GitHub Pages costs a public repository nothing and leaves nothing to run.
+
+- **What it shows:** the viewer of a commit on `main` with the model of the last release (`dist/`, [ADR 4.4](04.4-deliverables.md)), so that what is seen there is what can be downloaded. The viewer is no part of a release and may be newer. A body the release has no files of is not offered.
+- **When it changes:** by hand, with `pnpm viewer:publish`, at a release and when a change of the viewer is worth showing. Rejected: at every push to `main`, which would change the page many times a day, unfinished work included, and a runner has no models to build it from, as they are not in git; and a release for each change of the viewer, as the version is in the metadata, so everything that pins a release or bakes against it would have to follow for a model that is the same.
+- **How** (`tools/viewer-publish.mjs`): it takes a commit that is on `main` at GitHub, with nothing uncommitted, builds the viewer, refuses one that took a motion library along, starts it once as a desktop and once as a phone, and makes it the one commit of the branch `gh-pages`, whose subject names the viewer's commit and the model's version. One commit, replaced each time: the branch holds built files, which every clone fetches and nobody reads the history of. The way back to an earlier viewer is to publish from its commit.
+- **What goes along:** the compressed models, their metadata, equipment and notice, and the licences of the software and the typeface. The page fetches nothing from another site; what a visitor chooses stays in their browser.

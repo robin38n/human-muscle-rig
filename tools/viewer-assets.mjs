@@ -109,9 +109,10 @@ export function syncAssets({ publish = false } = {}) {
   let total = 0;
   let copied = 0;
   for (const id of BODIES) {
-    const { name, dist } = filesOf(id);
+    const { name, dist: built, release } = filesOf(id);
+    const dist = publish ? release : built;
     const missing = (f) => {
-      console.error(`missing ${dist}/${f}: build the ${id} model first`);
+      console.error(`missing ${dist}/${f}: ${publish ? "the last release goes there" : `build the ${id} model first`}`);
       process.exit(1);
     };
     if (!existsSync(join(root, dist, `${name}.json`))) {
@@ -119,10 +120,12 @@ export function syncAssets({ publish = false } = {}) {
       continue;
     }
     const meta = JSON.parse(readFileSync(join(root, dist, `${name}.json`), "utf8"));
-    const files = [meta.files.glb, meta.files.glbMeshopt, `${name}.json`, meta.files.notice];
+    const files = [meta.files.glbMeshopt, `${name}.json`, meta.files.notice];
     // the lighter model, when the metadata has one (its USDZ is not for the web)
     const lite = meta.variants?.lite?.files;
-    if (lite) files.push(lite.glb, lite.glbMeshopt);
+    if (lite) files.push(lite.glbMeshopt);
+    // the viewer loads the compressed models; only the tools ask for the others (?glb=)
+    if (!publish) files.push(meta.files.glb, ...(lite ? [lite.glb] : []));
     // the examples as a motion file: what a file opened in the viewer builds on, and the legs of the examples that reach
     if (meta.files.motion) files.push(meta.files.motion);
     // the equipment: one GLB per setup, at the names the metadata gives

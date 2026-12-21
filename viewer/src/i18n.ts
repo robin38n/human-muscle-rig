@@ -520,6 +520,7 @@ const UI = {
   creditShort: ["CC BY 4.0 · adapted from BodyParts3D, © DBCLS", "CC BY 4.0 · nach BodyParts3D, © DBCLS"],
   aboutCredit: ["Credit and licence", "Quelle und Lizenz"],
   about: ["About the model", "Über das Modell"],
+  aboutSource: ["Source, documentation and downloads", "Quelltext, Dokumentation und Downloads"],
   aboutNotice: ["The notice that ships with the model", "Der Hinweis, der mit dem Modell kommt"],
   aboutSoftware: [
     "The viewer's build lists the software and the typeface it bundles, with their licences, in licenses.md.",
