@@ -2,7 +2,7 @@
 // model's (`lite` in the file), which the viewer shows with its switch. Unchanged shots are kept by content key.
 // Usage: node tools/viewer-shots.mjs [--out build/renders/web] [--only prefix] [--fresh]
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -130,7 +130,7 @@ if (todo.length > 0) {
       await page.evaluate(() => window.hmr.setUiVisible(false));
       while (cursor < todo.length) {
         const item = todo[cursor++];
-        const { shot, variant, file } = item;
+        const { shot, variant, file, stamp } = item;
         await page.evaluate(
           async ({ shot, variant, opacity }) => {
             const { hmr } = window;
@@ -144,6 +144,7 @@ if (todo.length > 0) {
           },
           { shot, variant, opacity: fixture.xrayOpacity },
         );
+        rmSync(stamp, { force: true });
         await page.locator("canvas").screenshot({ path: file });
         rendered.push(item);
         console.log(`${shot.name.padEnd(18)} ${variant.padEnd(4)} ${shot.mode.padEnd(8)} -> ${file}`);
