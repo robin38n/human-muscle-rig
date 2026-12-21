@@ -160,38 +160,36 @@
       <Legend {viewer} />
       <LoadBar {viewer} />
       {#if phone.on}
-        <Highlighted {viewer} />
+        <Highlighted {viewer} line />
       {/if}
       {#if viewer.figure.clip}
         <Transport {viewer} />
       {/if}
     </div>
-    {#if !phone.on}
-      <div class="corner float">
-        {#if full}
-          <div class="rail-item">
-            <button
-              class="rail-button"
-              aria-label={t(lang, "about")}
-              aria-haspopup="dialog"
-              onclick={() => (about.open = true)}
-            >
-              <Info size={16} strokeWidth={1.75} />
-            </button>
-            <span class="rail-label" aria-hidden="true">{t(lang, "about")}</span>
-          </div>
-        {/if}
+    <div class="corner float">
+      {#if full}
         <div class="rail-item">
-          <button class="rail-button" aria-label={fullLabel} onclick={() => screen.toggle()}>
-            {#if full}
-              <Minimize size={16} strokeWidth={1.75} />
-            {:else}
-              <Maximize size={16} strokeWidth={1.75} />
-            {/if}
+          <button
+            class="rail-button"
+            aria-label={t(lang, "about")}
+            aria-haspopup="dialog"
+            onclick={() => (about.open = true)}
+          >
+            <Info size={16} strokeWidth={1.75} />
           </button>
-          <span class="rail-label" aria-hidden="true">{fullLabel}</span>
+          <span class="rail-label" aria-hidden="true">{t(lang, "about")}</span>
         </div>
+      {/if}
+      <div class="rail-item">
+        <button class="rail-button" aria-label={fullLabel} onclick={() => screen.toggle()}>
+          {#if full}
+            <Minimize size={16} strokeWidth={1.75} />
+          {:else}
+            <Maximize size={16} strokeWidth={1.75} />
+          {/if}
+        </button>
+        <span class="rail-label" aria-hidden="true">{fullLabel}</span>
       </div>
-    {/if}
+    </div>
   </div>
 {/if}

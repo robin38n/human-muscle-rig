@@ -4,7 +4,6 @@
   import type { Origin } from "../state/files";
   import MotionList from "./MotionList.svelte";
   import OpenFile from "./OpenFile.svelte";
-  import { phone } from "./phone.svelte";
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
@@ -32,8 +31,6 @@
     {/if}
   {/snippet}
 </MotionList>
-{#if !phone.on}
-  <div class="tab-foot">
-    <OpenFile {viewer} onproblem={(text) => (problem = text)} />
-  </div>
-{/if}
+<div class="tab-foot files">
+  <OpenFile {viewer} onproblem={(text) => (problem = text)} />
+</div>

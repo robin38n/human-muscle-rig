@@ -144,6 +144,4 @@
     <p class="hint">{t(lang, "liteListNote")}</p>
   {/if}
 </div>
-{#if !phone.on}
-  <Highlighted {viewer} />
-{/if}
+<Highlighted {viewer} />

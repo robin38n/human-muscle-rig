@@ -18,12 +18,11 @@
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import { blocked } from "../state/layout";
-  import { phone } from "./phone.svelte";
   import Seg from "./Seg.svelte";
 
-  // The male body, the female one, or both side by side, which a phone has no room for. One comparison at a time, of the
-  // models or of the sexes.
-  let { viewer, labelledby }: { viewer: Viewer; labelledby?: string } = $props();
+  // The male body, the female one, or, with `compare`, both side by side. One comparison at a time, of the models or of
+  // the sexes.
+  let { viewer, labelledby, compare = true }: { viewer: Viewer; labelledby?: string; compare?: boolean } = $props();
   const lang = $derived(viewer.lang);
   const sex = $derived(sexShown(viewer));
   function choose(id: (typeof SEXES)[number]["id"]) {
@@ -33,7 +32,7 @@
 </script>
 
 <Seg
-  options={SEXES.filter((s) => s.id !== "compare" || !phone.on).map((s) => ({
+  options={SEXES.filter((s) => s.id !== "compare" || compare).map((s) => ({
     id: s.id,
     icon: s.icon,
     text: t(lang, s.label),

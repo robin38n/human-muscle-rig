@@ -17,7 +17,6 @@
   } from "../engine/navigate";
   import { type Key, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
-  import { phone } from "./phone.svelte";
   import Seg from "./Seg.svelte";
   import { tip } from "./tip";
 
@@ -140,18 +139,16 @@
       </button>
     {/each}
   </div>
-  {#if !phone.on}
-    <div class="rule"></div>
-    <div class="scroll-use">
-      <span class="name" id="view-scroll">{t(lang, "scrollUse")}</span>
-      <Seg
-        labelledby="view-scroll"
-        options={SCROLL.map((s) => ({ id: s.use, text: t(lang, s.label), note: t(lang, "scrollNote") }))}
-        value={viewer.scrollUse}
-        onchoose={(use) => viewer.setScrollUse(use)}
-      />
-    </div>
-  {/if}
+  <div class="rule"></div>
+  <div class="scroll-use">
+    <span class="name" id="view-scroll">{t(lang, "scrollUse")}</span>
+    <Seg
+      labelledby="view-scroll"
+      options={SCROLL.map((s) => ({ id: s.use, text: t(lang, s.label), note: t(lang, "scrollNote") }))}
+      value={viewer.scrollUse}
+      onchoose={(use) => viewer.setScrollUse(use)}
+    />
+  </div>
 </div>
 
 <style>

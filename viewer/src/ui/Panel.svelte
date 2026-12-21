@@ -70,24 +70,22 @@
 </script>
 
 <aside id="panel" aria-label={t(lang, "panel")}>
-  {#if !phone.on}
-    <header class="panel-head">
-      <p class="product">{viewer.figure.meta.name} <span class="version">{viewer.figure.meta.version}</span></p>
-      <div class="head-tools">
-        <button
-          class="icon-btn"
-          aria-label={t(lang, "keysHelp")}
-          aria-keyshortcuts="?"
-          onclick={() => (help.open = true)}
-          use:tip={helpLabel}
-        >
-          <Keyboard size={15} strokeWidth={1.75} />
-        </button>
-        <ThemeSwitch {viewer} />
-      </div>
-      <LangChoice {viewer} />
-    </header>
-  {/if}
+  <header class="panel-head">
+    <p class="product">{viewer.figure.meta.name} <span class="version">{viewer.figure.meta.version}</span></p>
+    <div class="head-tools">
+      <button
+        class="icon-btn"
+        aria-label={t(lang, "keysHelp")}
+        aria-keyshortcuts="?"
+        onclick={() => (help.open = true)}
+        use:tip={helpLabel}
+      >
+        <Keyboard size={15} strokeWidth={1.75} />
+      </button>
+      <ThemeSwitch {viewer} />
+    </div>
+    <LangChoice {viewer} />
+  </header>
   <div class="tabs" role="tablist">
     {#each tabs as tab (tab)}
       {@const Icon = ICONS[tab]}
@@ -149,9 +147,7 @@
     {/key}
   </div>
   <!-- the model's credit, short; the dialog it opens has it in full (ui/About.svelte) -->
-  {#if !phone.on}
-    <footer class="panel-foot">
-      <button class="link" aria-haspopup="dialog" onclick={() => (about.open = true)}>{t(lang, "creditShort")}</button>
-    </footer>
-  {/if}
+  <footer class="panel-foot">
+    <button class="link" aria-haspopup="dialog" onclick={() => (about.open = true)}>{t(lang, "creditShort")}</button>
+  </footer>
 </aside>

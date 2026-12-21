@@ -3,12 +3,11 @@
   import { t } from "../i18n";
   import { chipLabels, groupViews, newestFirst, shownOn } from "../selection";
   import type { Viewer } from "../state.svelte";
-  import { phone } from "./phone.svelte";
   import { tip } from "./tip";
 
   // What is highlighted, as chips that each take theirs away: a tray under Anatomy's list, so that picking a row never
-  // moves the list; on a phone a line over the figure, the last picked first, as it names what was tapped.
-  let { viewer }: { viewer: Viewer } = $props();
+  // moves the list; with `line` (a phone) a line over the figure, the last picked first, as it names what was tapped.
+  let { viewer, line = false }: { viewer: Viewer; line?: boolean } = $props();
   const lang = $derived(viewer.lang);
   const meta = $derived(viewer.figure.meta);
   const views = $derived(groupViews(meta, shownOn(meta, viewer.figure.shown)));
@@ -34,7 +33,7 @@
   <button class="link" onclick={() => viewer.setHighlight([])}>{t(lang, "clear")}</button>
 {/snippet}
 
-{#if !phone.on}
+{#if !line}
   <div class="tray">
     {#if selection.length}
       <div class="tray-head">

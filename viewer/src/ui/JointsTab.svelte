@@ -120,19 +120,17 @@
         </button>
       </div>
     {/if}
-    {#if !phone.on}
-      <div class="file-actions">
-        <OpenFile {viewer} onproblem={(text) => (problem = text)} />
-        <button
-          class="btn"
-          disabled={!viewer.figure.motion.savable}
-          onclick={save}
-          use:tip={{ note: t(lang, "saveFileHint") }}
-        >
-          <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
-        </button>
-      </div>
-    {/if}
+    <div class="file-actions">
+      <OpenFile {viewer} onproblem={(text) => (problem = text)} />
+      <button
+        class="btn"
+        disabled={!viewer.figure.motion.savable}
+        onclick={save}
+        use:tip={{ note: t(lang, "saveFileHint") }}
+      >
+        <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
+      </button>
+    </div>
   </section>
   <p class="hint">{t(lang, "editHint")}</p>
   {#if viewer.figure.own.holds}

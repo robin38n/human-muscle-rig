@@ -1,13 +1,12 @@
 <script lang="ts">
   import type { Mode } from "../engine/meta";
-  import { t } from "../i18n";
+  import { type Key, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
-  import { phone } from "./phone.svelte";
   import Range from "./Range.svelte";
   import Seg from "./Seg.svelte";
 
   // The view mode: the three, why some are not offered, and the options of X-ray.
-  let { viewer }: { viewer: Viewer } = $props();
+  let { viewer, selects = "clickSelects" }: { viewer: Viewer; selects?: Key } = $props();
   const MODES: Mode[] = ["normal", "xray", "isolate"];
   const lang = $derived(viewer.lang);
 </script>
@@ -27,7 +26,7 @@
     <Range min={0} max={1} step={0.01} value={viewer.opacity} oninput={(v) => viewer.setMode("xray", v)} />
   </label>
   <div class="pick">
-    <span class="label" id="xray-pick">{t(lang, phone.on ? "tapSelects" : "clickSelects")}</span>
+    <span class="label" id="xray-pick">{t(lang, selects)}</span>
     <Seg
       labelledby="xray-pick"
       options={[

@@ -19,7 +19,7 @@
 </script>
 
 <div class="scroll view-tab">
-  <section class="mode"><ModeChoice {viewer} /></section>
+  <section class="mode"><ModeChoice {viewer} selects="tapSelects" /></section>
   <section>
     {#each SHOWS as show (show.id)}
       <label class="switch-row">
@@ -37,13 +37,13 @@
     {#if viewer.figure.hasLite}
       <div class="setting models-row">
         <span id="view-model">{t(lang, "model")}</span>
-        <ModelChoice {viewer} labelledby="view-model" />
+        <ModelChoice {viewer} labelledby="view-model" compare={false} />
       </div>
     {/if}
     {#if viewer.bodies.length > 1}
       <div class="setting models-row">
         <span id="view-sex">{t(lang, "sex")}</span>
-        <SexChoice {viewer} labelledby="view-sex" />
+        <SexChoice {viewer} labelledby="view-sex" compare={false} />
       </div>
     {/if}
   </section>

@@ -18,11 +18,10 @@
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import { blocked } from "../state/layout";
-  import { phone } from "./phone.svelte";
   import Seg from "./Seg.svelte";
 
-  // The full model, the lighter one, or both side by side, which a phone has no room for.
-  let { viewer, labelledby }: { viewer: Viewer; labelledby?: string } = $props();
+  // The full model, the lighter one, or, with `compare`, both side by side.
+  let { viewer, labelledby, compare = true }: { viewer: Viewer; labelledby?: string; compare?: boolean } = $props();
   const lang = $derived(viewer.lang);
   const model = $derived(modelShown(viewer));
   function choose(id: (typeof MODELS)[number]["id"]) {
@@ -32,7 +31,7 @@
 </script>
 
 <Seg
-  options={MODELS.filter((m) => m.id !== "compare" || !phone.on).map((m) => ({
+  options={MODELS.filter((m) => m.id !== "compare" || compare).map((m) => ({
     id: m.id,
     icon: m.icon,
     text: t(lang, m.label),

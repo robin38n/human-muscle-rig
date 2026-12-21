@@ -10,7 +10,6 @@
   import { download } from "./download";
   import MotionList from "./MotionList.svelte";
   import OpenFile from "./OpenFile.svelte";
-  import { phone } from "./phone.svelte";
   import { say } from "./shared.svelte";
   import { tip } from "./tip";
 
@@ -49,29 +48,27 @@
     <p class="hint">{t(lang, "movesHint")}</p>
   {/snippet}
 </MotionList>
-{#if !phone.on}
-  <div class="tab-foot rows">
-    <button class="btn" onclick={() => viewer.maker.makeClip()} use:tip={{ note: t(lang, "newMoveHint") }}>
-      <Plus size={15} strokeWidth={1.75} />{t(lang, "newMove")}
-    </button>
+<div class="tab-foot files rows">
+  <button class="btn" onclick={() => viewer.maker.makeClip()} use:tip={{ note: t(lang, "newMoveHint") }}>
+    <Plus size={15} strokeWidth={1.75} />{t(lang, "newMove")}
+  </button>
+  <button
+    class="btn"
+    disabled={!viewer.figure.clip || viewer.figure.clip === viewer.maker.madeKey}
+    onclick={() => viewer.maker.makeClip(viewer.figure.clip)}
+    use:tip={{ note: t(lang, "editMoveHint") }}
+  >
+    <PencilLine size={15} strokeWidth={1.75} />{t(lang, "editMove")}
+  </button>
+  <div class="file-actions">
+    <OpenFile {viewer} onproblem={(text) => (problem = text)} />
     <button
       class="btn"
-      disabled={!viewer.figure.clip || viewer.figure.clip === viewer.maker.madeKey}
-      onclick={() => viewer.maker.makeClip(viewer.figure.clip)}
-      use:tip={{ note: t(lang, "editMoveHint") }}
+      disabled={!viewer.figure.motion.savable}
+      onclick={save}
+      use:tip={{ note: t(lang, "saveFileHint") }}
     >
-      <PencilLine size={15} strokeWidth={1.75} />{t(lang, "editMove")}
+      <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
     </button>
-    <div class="file-actions">
-      <OpenFile {viewer} onproblem={(text) => (problem = text)} />
-      <button
-        class="btn"
-        disabled={!viewer.figure.motion.savable}
-        onclick={save}
-        use:tip={{ note: t(lang, "saveFileHint") }}
-      >
-        <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
-      </button>
-    </div>
   </div>
-{/if}
+</div>

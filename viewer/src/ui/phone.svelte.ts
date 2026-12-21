@@ -1,5 +1,6 @@
 // A phone, a small screen worked by touch, gets a layout of its own (docs/adr/viewer-phone.md): the class `phone` on the
-// page turns styles/phone.css on, and the components leave out what a phone has no room or no use for.
+// page turns styles/phone.css on, which hides what a phone has no room or no use for; a component asks `phone.on` where
+// something else takes a part's place.
 
 const PHONE = "(pointer: coarse) and (max-width: 719px), (pointer: coarse) and (max-height: 499px)";
 
