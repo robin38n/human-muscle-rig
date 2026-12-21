@@ -10,7 +10,7 @@ views an app gives (ADR 23, 36): a camera from 15 degrees below to 60 degrees ab
 import numpy as np
 import yaml
 
-from . import kept, parallel, pose
+from . import kept, parallel
 from .paths import RIG
 
 STEP = 0.008  # metres between see-through rays
@@ -194,6 +194,8 @@ def _attach(folder):
 
 
 def _measure(item):
+    from . import pose  # here, not above: the lighter model is made with first_hits and would be made anew for pose
+
     variant, matrices, fronts = item
     V, J, W, F = (_shared[f"{variant}_{k}"] for k in "VJWF")
     back, hit, front = see_through(pose.skin(V, J, W, matrices), F, fronts=fronts)
@@ -214,6 +216,8 @@ def measured(models, frames, log=print):
     """For models {variant: model.Model} in frames {name: local rotations}: {variant: {frame: (rays met from
     behind, rays)}}, {variant: faces met first from the front in any frame} and {variant: {frame: those faces in the
     frame, packed bits}}. Kept per posture while the meshes and what measures them are as they were (kept.each)."""
+    from . import pose
+
     sk = next(iter(models.values())).skeleton
     meshes = {variant: joined(m) for variant, m in models.items()}
     matrices = {name: pose.skin_matrices(sk, pose.world_matrices(sk, q)) for name, q in frames.items()}
