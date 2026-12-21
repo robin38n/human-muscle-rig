@@ -458,6 +458,8 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
     lookAlong(state.camera.position.clone().sub(controls.target).normalize(), box);
   }
 
+  // a phone takes the GPU from a page in the background; three.js sets it up again, but nothing else asks for a frame
+  canvas.addEventListener("webglcontextrestored", () => (state.dirty = true));
   const sized = new ResizeObserver(() => resize());
   sized.observe(canvas);
   resize(true);
