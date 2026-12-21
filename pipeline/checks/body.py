@@ -39,12 +39,12 @@ LITE_JOINT_LIMITS = {"distorted": 0.36, "flipped": 0.22}
 BENT = {"shin": {"rotation": ("flexion", 90)}}
 
 
-_rest = {}  # id of a layer: its rest positions, faces and cells as last seen, and what `deformation` reads of them
+_rest = {}  # id of a layer: its rest positions, faces and cells as last seen, and what `faces` reads of them
 _rest_lock = threading.Lock()
 
 
 def _at_rest(layer):
-    """What `deformation` measures on a layer in the rest pose: its positions and faces as it computes with them, the
+    """What `faces` measures on a layer in the rest pose: its positions and faces as it computes with them, the
     areas and normals of the faces, the cell of each face and the volume of each cell. Worked out once per layer
     while its rest positions, faces and cells stay as they are."""
     from .. import meshops
@@ -74,45 +74,57 @@ def each_frame(qs, compute):
     return [found[q.tobytes()] for q in qs]
 
 
-def deformation(m, q, around=None, cells=None):
-    """One posed frame: shares of distorted and flipped triangles, and the volume change of every structure.
-
-    With `around` (joint indices) only the tissue between those joints and the rest of the body counts:
-    triangles that neither follow them fully nor not at all. A dict `cells` gets, per measure, the count of
-    distorted and flipped triangles of each cell.
-    """
+def faces(m, q):
+    """One posed frame, face by face over all layers in order: the cell of each face, whether it counts, whether it is
+    distorted and whether it has flipped; and the volume change of every structure (cell)."""
     from .. import meshops
 
     matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q))
-    distorted = flipped = total = 0
-    volume = {}
+    cell, counted, distorted, flipped, volume = [], [], [], [], {}
     for layer in m.layers.values():
         V0, F, a0, n0, cells_of, vol0 = _at_rest(layer)
         V1 = pose.skin(V0, layer.joints, layer.weights, matrices)
-        a1 = meshops.face_areas(V1, F)
         ok = a0 > 1e-6  # ignore triangles under 1 mm2: their ratio is noise
-        if around is not None:
-            share = (layer.weights * np.isin(layer.joints, around)).sum(axis=1)[F]
-            ok &= (share.max(axis=1) > 0.05) & (share.min(axis=1) < 0.95)
-        ratio = a1[ok] / a0[ok]
-        stretched = (ratio < STRETCH_LIMIT[0]) | (ratio > STRETCH_LIMIT[1])
-        distorted += int(stretched.sum())
-        total += int(ok.sum())
+        ratio = meshops.face_areas(V1, F) / np.where(ok, a0, 1.0)
         # a triangle that turns against its rest normal (rotated with its dominant joint) has flipped
         n1 = np.cross(V1[F[:, 1]] - V1[F[:, 0]], V1[F[:, 2]] - V1[F[:, 0]])
         R = matrices[layer.joints[F[:, 0], 0], :3, :3]
-        turned = np.einsum("ij,ij->i", np.einsum("nij,nj->ni", R, n0), n1)[ok] < 0
-        flipped += int(turned.sum())
-        if cells is not None:
-            for measure, bad in (("distorted", stretched), ("flipped", turned)):
-                count = cells.setdefault(measure, {})
-                for cell, n in zip(*np.unique(layer.cell[F[ok][bad, 0]], return_counts=True)):
-                    count[int(cell)] = count.get(int(cell), 0) + int(n)
+        turned = np.einsum("ij,ij->i", np.einsum("nij,nj->ni", R, n0), n1) < 0
+        cell.append(cells_of)
+        counted.append(ok)
+        distorted.append(ok & ((ratio < STRETCH_LIMIT[0]) | (ratio > STRETCH_LIMIT[1])))
+        flipped.append(ok & turned)
         # volume per structure (all meshes are closed, so the signed volume is meaningful)
         vol1 = np.bincount(cells_of, np.einsum("ij,ij->i", V1[F[:, 0]], np.cross(V1[F[:, 1]], V1[F[:, 2]])))
-        for cell in np.flatnonzero(vol0):
-            volume[int(cell)] = float(vol1[cell] / vol0[cell])
-    return distorted / max(total, 1), flipped / max(total, 1), volume
+        for c in np.flatnonzero(vol0):
+            volume[int(c)] = float(vol1[c] / vol0[c])
+    return *map(np.concatenate, (cell, counted, distorted, flipped)), volume
+
+
+def limb(skeleton, joint):
+    """A joint (index), its in-between joints and every joint below it."""
+    return sorted({*skeleton.eases.get(joint, ()), *skeleton.below(joint)})
+
+
+def between(m, joints):
+    """Per face, as `faces` lists them, whether it lies between `joints` (indices) and the rest of the body: it follows
+    them neither fully nor not at all."""
+    found = []
+    for layer in m.layers.values():
+        share = (layer.weights * np.isin(layer.joints, joints)).sum(axis=1)[layer.F]
+        found.append((share.max(axis=1) > 0.05) & (share.min(axis=1) < 0.95))
+    return np.concatenate(found)
+
+
+def deformation(m, q, around=None):
+    """One posed frame: shares of distorted and flipped triangles, and the volume change of every structure. With
+    `around` (joint indices) only the tissue `between` those joints and the rest of the body counts."""
+    _, counted, distorted, flipped, volume = faces(m, q)
+    if around is not None:
+        beside = between(m, around)
+        counted, distorted, flipped = counted & beside, distorted & beside, flipped & beside
+    total = max(int(counted.sum()), 1)
+    return int(distorted.sum()) / total, int(flipped.sum()) / total, volume
 
 
 def check_deformation(m, clips, motion, limits=LIMITS, variant="full", values=None):
@@ -150,9 +162,8 @@ def check_deformation(m, clips, motion, limits=LIMITS, variant="full", values=No
         for measure in ("distorted", "flipped"):
             value, where, q = w[measure]
             if value > limit[measure]:
-                counted = {}
-                deformation(m, q, cells=counted)
-                cell = max(counted[measure], key=counted[measure].get)
+                cells, _, distorted, flipped, _ = faces(m, q)
+                cell = int(np.bincount(cells[distorted if measure == "distorted" else flipped]).argmax())
                 problems.append(f"{kind}s: {value:.2%} of the triangles {measure} (limit {limit[measure]:.1%}) in "
                                 f"{where}, most on {cell_name.get(cell, f'cell {cell}')}")  # fmt: skip
         if "volume" in limit and not limit["volume"][0] <= w["volume"][0] <= limit["volume"][1]:
@@ -225,6 +236,14 @@ def crossing_share(contacts, q):
     return float((contacts.crossed(q) > CROSSING).mean())
 
 
+def most_crossed(contacts, crossing):
+    """The two cells that share most of the pairs `crossing` (a mask), the one that sinks first; None without any."""
+    pairs = {}
+    for pair in zip(contacts.cell[contacts.a[crossing]], contacts.cell[contacts.b[crossing]]):
+        pairs[pair] = pairs.get(pair, 0) + 1
+    return max(pairs, key=pairs.get, default=None)
+
+
 def check_contacts(m, clips, motion, values=None):
     """Neighbouring structures keep their order in every pose and clip: none sinks into the next."""
     contacts = Contacts(m)
@@ -240,10 +259,7 @@ def check_contacts(m, clips, motion, values=None):
     for kind, (share, where, q) in worst.items():
         if q is not None and share > 0.0:
             bad = contacts.crossed(q) > CROSSING
-            pairs = {}
-            for a, b in zip(contacts.cell[contacts.a[bad]], contacts.cell[contacts.b[bad]]):
-                pairs[(a, b)] = pairs.get((a, b), 0) + 1
-            a, b = max(pairs, key=pairs.get)
+            a, b = most_crossed(contacts, bad)
             described[kind] = (float(bad.mean()), where, f"mostly {name[int(a)]} through {name[int(b)]}")
         else:
             described[kind] = (share, where, "")
@@ -288,17 +304,13 @@ class Limbs:
         for name, spec in (sk.config.get("limbs") or {}).items():
             for joint in sk.joints(name):
                 j = sk.index(joint)
-                upper = {j, *sk.eases.get(j, ())}
-                limb = set(upper)
-                for k, parent in enumerate(sk.parents):  # parents come before their children
-                    if parent in limb:
-                        limb.add(k)
-                share = (weights * np.isin(joints, sorted(limb))).sum(axis=1)
+                upper, whole = {j, *sk.eases.get(j, ())}, limb(sk, j)
+                share = (weights * np.isin(joints, whole)).sum(axis=1)
                 in_limbs += share
                 apart = np.linalg.norm(V - sk.positions[j], axis=1) > (spec or {}).get("joined", 0.0)
                 mine = np.flatnonzero((share > 0.5) & apart)
                 points.append(mine)
-                lower.append((weights[mine] * np.isin(joints[mine], sorted(limb - upper))).sum(axis=1) > 0.5)
+                lower.append((weights[mine] * np.isin(joints[mine], sorted(set(whole) - upper))).sum(axis=1) > 0.5)
         trunk = in_limbs < 0.5
         self.grid = voxel.Grid.around(V.min(0), V.max(0), spacing, pad=2)
         filled = np.argwhere(ndimage.binary_fill_holes(voxel.voxelize(V, F, self.grid)))
@@ -404,22 +416,14 @@ def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT, trunk=False, l
     used = {key[1] for clip in motion.clips.values() for key in clip["keys"]}
     worst = {"distorted": (0.0, ""), "flipped": (0.0, ""), "trunk": (0.0, "")}
     limbs = (limbs or Limbs(m)) if trunk else None
-    moved = set()
-    for name in sk.config.get("limbs") or {}:  # an arm from the upper arm down, a leg from the thigh
-        moved |= {sk.index(joint) for joint in sk.joints(name)}
-    for k, parent in enumerate(sk.parents):  # parents come before their children
-        if parent in moved:
-            moved.add(k)
+    tops = [sk.index(joint) for name in sk.config.get("limbs") or {} for joint in sk.joints(name)]
+    moved = {j for top in tops for j in sk.below(top)}  # an arm from the upper arm down, a leg from the thigh
     tasks = []
     for joint, rotations in ranges.items():
         if joint.endswith("_l"):  # the mirror image of the right side
             continue
         j = sk.index(joint)
-        limb = {j, *sk.eases.get(j, ())}
-        for k, parent in enumerate(sk.parents):  # parents come before their children
-            if parent in limb:
-                limb.add(k)
-        around = sorted(limb)
+        around = limb(sk, j)
         for rotation, r in rotations.items():
             bends = [{}]
             if (bend := bent.get(joint[:-2] if joint.endswith("_r") else joint, {}).get(rotation)) is not None:

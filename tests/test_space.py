@@ -3,7 +3,8 @@
 import numpy as np
 import pytest
 
-from pipeline import kept, pose, space, verify
+from pipeline import kept, pose, space
+from pipeline.checks import body
 from pipeline.paths import BUILD
 
 ROTS = [("a", "x", -10.0, 20.0), ("b", "y", -5.0, 5.0), ("c", "z", 0.0, 30.0)]
@@ -67,7 +68,7 @@ def test_the_shoulders_deep_muscles_keep_their_volume_with_the_arm_raised_and_tu
     raised = ({"flexion": 150, "rotation": 60}, {"flexion": 150, "abduction": 150}, {"flexion": 150, "horizontal": 60})
     for arm in raised:
         q = pose.Motion(sk, []).solve({"upper_arm_l": arm})
-        *_, volume = space.faces(rigged, pose.skin_matrices(sk, pose.world_matrices(sk, q)))
+        *_, volume = body.faces(rigged, q)
         for structure in ("teres_minor_l", "teres_major_l"):  # teres minor kept 0.17 at the first (ADR 29)
             assert volume[cell[structure]] > 0.8, (arm, structure)
 
@@ -80,7 +81,7 @@ def test_the_calf_keeps_its_volume_and_its_place_with_the_knee_fully_bent_and_th
     for bent in ({"shin": {"flexion": 160}}, {"thigh": {"flexion": 125}, "shin": {"flexion": 145}}):
         q = pose.Motion(sk, []).solve(bent)
         matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q))
-        *_, volume = space.faces(rigged, matrices)
+        *_, volume = body.faces(rigged, q)
         for structure in ("popliteus_l", "soleus_l", "gastrocnemius_medial_l", "gastrocnemius_lateral_l"):
             assert volume[cell[structure]] > 0.6, (bent, structure)  # popliteus kept 0.30 at the first (ADR 31)
         muscles = rigged.layers["muscles"]
@@ -91,26 +92,8 @@ def test_the_calf_keeps_its_volume_and_its_place_with_the_knee_fully_bent_and_th
         below = (muscles.V[calf] - sk.positions[shin]) @ [0, -1, 0] > 0.03  # below the joint line
         assert np.percentile(np.linalg.norm(posed - rigid, axis=1)[below], 90) < 0.005  # it stays on the shin
     q = pose.Motion(sk, []).solve({"shin": {"flexion": 145}})
-    counted, _, flipped, _ = space.faces(light, pose.skin_matrices(sk, pose.world_matrices(sk, q)))
+    _, counted, _, flipped, _ = body.faces(light, q)
     assert flipped.sum() / counted.sum() < 0.005  # 0.74 % of the lighter model's triangles before (ADR 31)
-
-
-@pickled
-def test_the_faces_are_judged_as_the_deformation_check_judges_them_on_both_models():
-    rigged, light = space.load()
-    sk = rigged.skeleton
-    q = pose.Motion(sk, []).solve({"upper_arm_l": {"flexion": 160, "rotation": -40}, "forearm_l": {"flexion": 130}})
-    matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q))
-    for m in (rigged, light):
-        counted, distorted, flipped, volume = space.faces(m, matrices)
-        d, f, vol = verify.deformation(m, q)
-        assert (distorted.sum() / counted.sum(), flipped.sum() / counted.sum()) == pytest.approx((d, f), abs=1e-12)
-        assert volume == pytest.approx(vol)
-        for joint in ("upper_arm_l", "forearm_l"):
-            region = space.regions(m, [joint])[joint]
-            d, f, _ = verify.deformation(m, q, space.below(sk, joint))
-            shares = (distorted[region].sum() / counted[region].sum(), flipped[region].sum() / counted[region].sum())
-            assert shares == pytest.approx((d, f), abs=1e-12) and f > 0
 
 
 @pickled

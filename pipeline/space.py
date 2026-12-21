@@ -17,6 +17,7 @@ import numpy as np
 import yaml
 
 from . import bake, build, kept, limits, meshops, parallel, pose, rays, stretch, verify
+from .checks import body
 from .paths import BUILD, RIG
 
 OUT = BUILD / "space"
@@ -115,55 +116,6 @@ def label(rots, angles):
     return " + ".join(named) or "rest"
 
 
-def below(skeleton, name):
-    """Indices of a joint, its in-between joints and all below it, as "limits hold" takes them."""
-    j = skeleton.index(name)
-    limb = {j, *skeleton.eases.get(j, ())}
-    for k, parent in enumerate(skeleton.parents):  # parents come before their children
-        if parent in limb:
-            limb.add(k)
-    return sorted(limb)
-
-
-def regions(m, names):
-    """{joint: faces round it, all layers in order}, as "limits hold" counts round a joint: the faces between the
-    joint with all below it (`below`) and the rest of the body."""
-    out = {}
-    for name in names:
-        limb = below(m.skeleton, name)
-        masks = []
-        for layer in m.layers.values():
-            share = (layer.weights * np.isin(layer.joints, limb)).sum(axis=1)[layer.F]
-            masks.append((share.max(axis=1) > 0.05) & (share.min(axis=1) < 0.95))
-        out[name] = np.concatenate(masks)
-    return out
-
-
-def faces(m, matrices):
-    """verify.deformation for every face at once: (faces that count, distorted, flipped), all layers in order, and the
-    volume ratio of every structure (cell)."""
-    counted, distorted, flipped, volume = [], [], [], {}
-    for layer in m.layers.values():
-        V0 = layer.V.astype(np.float64)
-        V1 = pose.skin(V0, layer.joints, layer.weights, matrices)
-        F = layer.F.astype(np.int64)
-        a0, a1 = meshops.face_areas(V0, F), meshops.face_areas(V1, F)
-        ok = a0 > 1e-6
-        ratio = a1 / np.where(ok, a0, 1.0)
-        n0 = np.cross(V0[F[:, 1]] - V0[F[:, 0]], V0[F[:, 2]] - V0[F[:, 0]])
-        n1 = np.cross(V1[F[:, 1]] - V1[F[:, 0]], V1[F[:, 2]] - V1[F[:, 0]])
-        R = matrices[layer.joints[F[:, 0], 0], :3, :3]
-        counted.append(ok)
-        distorted.append(ok & ((ratio < verify.STRETCH_LIMIT[0]) | (ratio > verify.STRETCH_LIMIT[1])))
-        flipped.append(ok & (np.einsum("ij,ij->i", np.einsum("nij,nj->ni", R, n0), n1) < 0))
-        cells = layer.cell[F[:, 0]]
-        vol0 = np.bincount(cells, np.einsum("ij,ij->i", V0[F[:, 0]], np.cross(V0[F[:, 1]], V0[F[:, 2]])))
-        vol1 = np.bincount(cells, np.einsum("ij,ij->i", V1[F[:, 0]], np.cross(V1[F[:, 1]], V1[F[:, 2]])))
-        for cell in np.flatnonzero(vol0):
-            volume[int(cell)] = float(vol1[cell] / vol0[cell])
-    return np.concatenate(counted), np.concatenate(distorted), np.concatenate(flipped), volume
-
-
 class Judge:
     """The measures of the release's checks for one pose, on both models: {measure: (value, where)}."""
 
@@ -180,14 +132,18 @@ class Judge:
     def __call__(self, q, names):
         """For local rotations q, the deformation counted round each joint of `names`."""
         sk = self.skeleton
-        matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q))
+        world = pose.world_matrices(sk, q)
+        matrices = pose.skin_matrices(sk, world)
         out = {}
         for variant, m in self.models.items():
             tail = "" if variant == "full" else ", lite"
             if (variant, *names) not in self.regions:
-                self.regions[(variant, *names)] = regions(m, names)
+                around = {
+                    name: body.limb(sk, sk.index(name)) for name in names
+                }  # as "limits hold" counts round a joint
+                self.regions[(variant, *names)] = {name: body.between(m, limb) for name, limb in around.items()}
             region = self.regions[(variant, *names)]
-            counted, distorted, flipped, volume = faces(m, matrices)
+            _, counted, distorted, flipped, volume = body.faces(m, q)
             total = max(int(counted.sum()), 1)
             out["distorted" + tail] = (distorted.sum() / total, "")
             out["flipped" + tail] = (flipped.sum() / total, "")
@@ -203,17 +159,12 @@ class Judge:
             back, hit, _ = rays.see_through(pose.skin(V, J, W, matrices), F)
             out["see-through" + tail] = (back / max(hit, 1), "")
         bad = self.contacts.crossed(q) > verify.CROSSING
-        pairs = {}
-        for a, b in zip(self.contacts.cell[self.contacts.a[bad]], self.contacts.cell[self.contacts.b[bad]]):
-            pairs[(a, b)] = pairs.get((a, b), 0) + 1
-        top = max(pairs, key=pairs.get, default=None)
+        top = body.most_crossed(self.contacts, bad)
         out["crossing"] = (bad.mean(), f"{self.name[int(top[0])]} through {self.name[int(top[1])]}" if top else "")
-        depth = self.limbs.depth(q)
-        for part, own in (("upper", ~self.limbs.lower), ("lower", self.limbs.lower)):
-            k = int(np.argmax(np.where(own, depth, 0.0)))
+        for part, (k, _, depth) in zip(("upper", "lower"), body.deepest(self.limbs, q)):
             cell = int(self.limbs.cell[self.limbs.points[k]])
-            out[f"trunk {part}"] = (depth[k], self.name.get(cell, "")) if own[k] and depth[k] > 0 else (0.0, "")
-        ratios = [stretch.length(sk, p, q) / r for p, r in zip(self.paths.values(), self.rest)]
+            out[f"trunk {part}"] = (depth, self.name.get(cell, "") if depth > 0 else "")
+        ratios = [stretch.length(sk, p, q, world) / r for p, r in zip(self.paths.values(), self.rest)]
         ids = list(self.paths)
         out["stretch low"] = (min(ratios), ids[int(np.argmin(ratios))])
         out["stretch high"] = (max(ratios), ids[int(np.argmax(ratios))])
