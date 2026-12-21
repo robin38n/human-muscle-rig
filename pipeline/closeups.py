@@ -19,7 +19,7 @@ import time
 import numpy as np
 from PIL import Image, ImageDraw
 
-from . import anchors, build, kept, metadata, parallel, pose, stretch
+from . import anchors, build, kept, metadata, parallel, pose, runtime, stretch
 from .paths import BUILD, DIST, ROOT
 
 OUT = BUILD / "closeups"
@@ -119,15 +119,6 @@ def views(m, meta, motion, clips, log=print):
     return out
 
 
-def rkcheck():
-    """The RealityKit checker, built where it is missing or older than its sources (as `runtime.realitykit`)."""
-    binary = ROOT / "tools" / "rkcheck" / "rkcheck"
-    sources = list((ROOT / "tools" / "rkcheck" / "Sources").glob("*.swift"))
-    if not binary.exists() or binary.stat().st_mtime < max(s.stat().st_mtime for s in sources):
-        subprocess.run([str(ROOT / "tools" / "rkcheck" / "build.sh")], cwd=ROOT, check=True, capture_output=True)
-    return binary
-
-
 def render(listed, log=print):
     """Render every view on both models with RealityKit into build/closeups/renders/<variant>/, each model again only
     where its file, the metadata or the views changed. Returns the seconds each model took (0: kept)."""
@@ -141,7 +132,7 @@ def render(listed, log=print):
     shots = {variant: [v[5] for v in listed if v[1] in COLOURINGS[variant]] for variant in files}
     looks = {k: spec[k] for k in ("size", "highlightColor", "roleColors", "xrayOpacity")}
     (fixtures / "shots.json").write_text(json.dumps({**looks, "shots": shots["full"], "lite": shots["lite"]}))
-    binary, seconds = rkcheck(), {}
+    binary, seconds = runtime.built_checker(), {}
     for variant, usdz in files.items():
         folder, start, ran = OUT / "renders" / variant, time.time(), []
 

@@ -256,12 +256,12 @@ def _realitykit():
     ]
 
 
-def _build_checker():
-    """RealityKit's checker, built anew where its sources are newer than it: before a check that does not stand."""
+def built_checker():
+    """RealityKit's checker, built anew where its sources or its build script are newer than it."""
     binary, sources, script = _checker()
     if not binary.exists() or binary.stat().st_mtime < max(s.stat().st_mtime for s in [*sources, script]):
         subprocess.run([str(script)], cwd=ROOT, check=True)
-    return True
+    return binary
 
 
 def realitykit(log=print):
@@ -270,4 +270,4 @@ def realitykit(log=print):
         log("skip RealityKit check (needs macOS)")
         return None
     tasks = _realitykit()
-    return _run_subtasks(tasks, log, max_workers=len(tasks), prepare=_build_checker)
+    return _run_subtasks(tasks, log, max_workers=len(tasks), prepare=built_checker)
