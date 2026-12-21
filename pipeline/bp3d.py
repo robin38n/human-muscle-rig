@@ -6,14 +6,12 @@ Model space: metres, x to the body's left, y up, z to the front (glTF and USD co
 
 import csv
 import functools
-import os
 import zipfile
 from collections import defaultdict
 
 import numpy as np
 
 from . import meshops, sources
-from .paths import CACHE
 
 ZIP_DIR = "isa_BP3D_4.0_obj_99"
 
@@ -56,19 +54,10 @@ def load(element, expect=None):
         raise KeyError(f"unknown BodyParts3D element {element}")
     if expect is not None and expect not in {name for _, name in known}:
         raise ValueError(f"{element} is {known[0][1]!r}, catalog expects {expect!r}")
-    cached = CACHE / "ingest" / f"{element}.npz"
-    if cached.exists():
-        data = np.load(cached)
-        return data["V"], data["F"]
     V, F = meshops.load_obj(_archive().read(f"{ZIP_DIR}/{element}.obj"))
     V, F = meshops.weld(to_model(V), F)
     V, F = meshops.drop_debris(V, F)
-    F = meshops.orient_outward(V, F)
-    cached.parent.mkdir(parents=True, exist_ok=True)
-    partial = cached.with_name(f"{element}.{os.getpid()}.npz")  # workers may convert the same file at once
-    np.savez(partial, V=V, F=F)
-    os.replace(partial, cached)
-    return V, F
+    return V, meshops.orient_outward(V, F)
 
 
 def fma_id(element, name):
