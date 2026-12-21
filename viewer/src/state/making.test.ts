@@ -314,6 +314,27 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(v.maker.keyReach(2)).toEqual(["upper_arm_r", "upper_arm_l"]);
   });
 
+  it("plays a clip whose hand is held by a place of the file's own", () => {
+    const { v } = posed();
+    const hold = { own_spot_r: { prop: "floor" }, flat_palm_l: { prop: "floor" }, ball: { prop: "floor" } };
+    const file = {
+      anchors: { own_spot: { joint: "hand", at: m.anchors.flat_palm_r.offset, region: ["hand"] } },
+      poses: { on_spot: { base: "pike", hold } },
+      clips: {
+        held: {
+          keys: [
+            { time: 0, pose: "on_spot" },
+            { time: 1, pose: "on_spot" },
+          ],
+        },
+      },
+    };
+    v.figure.motion.openFile(JSON.stringify(file), "held.json");
+    v.maker.makeClip("file/held");
+    expect(v.maker.madeProblem).toBe("");
+    expect(Object.keys(v.maker.made!.holds![0].hold)).toContain("own_spot_r");
+  });
+
   it("goes to a key: its pose as the own pose, kept by its holds where the clip has them, and puts it back", () => {
     const { v } = posed();
     squat(v);

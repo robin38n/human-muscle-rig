@@ -397,7 +397,12 @@ export class ClipMaker {
         setups,
         next.clip.keys.map((key) => key.pose),
       );
-      const motion: MotionFile = { poses: named, clips: { [next.name]: next.clip }, setups };
+      const motion: MotionFile = {
+        poses: named,
+        clips: { [next.name]: next.clip },
+        setups,
+        anchors: file?.anchors,
+      };
       return { made: played(this.#figure.rig, this.#figure.placer, this.#figure.meta, motion, next.name), problem: "" };
     } catch (problem) {
       return { made: null, problem: (problem as Error).message };
