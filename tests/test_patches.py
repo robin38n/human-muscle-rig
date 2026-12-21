@@ -113,7 +113,7 @@ def pieces(layer, cell):
 
     faces = np.flatnonzero(layer.cell[layer.F[:, 0]] == cell)
     _, welded = patches._weld(layer.V.astype(np.float64), layer.F.astype(np.int64))
-    a, b = patches._neighbours(welded[faces])
+    a, b = patches._adjacent(welded[faces])[1]
     graph = sparse.coo_matrix((np.ones(len(a)), (a, b)), (len(faces),) * 2)
     return csgraph.connected_components(graph, directed=False)[0]
 

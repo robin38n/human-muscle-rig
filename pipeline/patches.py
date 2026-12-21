@@ -220,14 +220,116 @@ def _weld(V, F):
     return U, inverse.ravel()[F]
 
 
-def _neighbours(F):
-    """Pairs of faces that share an edge."""
+def _adjacent(F):
+    """The edges two faces share, as pairs of vertices (k, 2), and the two faces of each, (a, b)."""
     edges = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1)
     face = np.tile(np.arange(len(F)), 3)
     order = np.lexsort((edges[:, 1], edges[:, 0]))
     e, f = edges[order], face[order]
     same = (e[1:] == e[:-1]).all(1)
-    return f[:-1][same], f[1:][same]
+    return e[1:][same], (f[:-1][same], f[1:][same])
+
+
+@dataclass
+class Faces:
+    """Some faces with the edges between them: centres, areas and the pairs (a, b) of faces that share an edge."""
+
+    C: np.ndarray
+    area: np.ndarray
+    a: np.ndarray
+    b: np.ndarray
+
+    @classmethod
+    def of(cls, V, F, welded):
+        return cls(V[F].mean(1), meshops.face_areas(V, F), *_adjacent(welded)[1])
+
+    def part(self, faces):
+        """The `faces` alone, numbered as they come, with the pairs within them in their order."""
+        pos = np.full(len(self.C), -1)
+        pos[faces] = np.arange(len(faces))
+        a, b = pos[self.a], pos[self.b]
+        within = (a >= 0) & (b >= 0)
+        return Faces(self.C[faces], self.area[faces], a[within], b[within])
+
+    def kernel(self, sigma):
+        """Pairs (i, j) of faces at most 2.5 sigma apart along the surface, from centre to centre across the edges they
+        share, each face with itself too, and the weight of j for i: a Gaussian of sigma of that way times j's area.
+        Along the surface, so that the back of a thin part or another piece of surface nearby does not count."""
+        C, a, b = self.C, self.a, self.b
+        graph = sparse.coo_matrix((np.linalg.norm(C[a] - C[b], axis=1), (a, b)), (len(C),) * 2).tocsr()
+        starts = list(range(0, len(C), 512))
+
+        def chunk(start):
+            way = csgraph.dijkstra(
+                graph, directed=False, indices=np.arange(start, min(start + 512, len(C))), limit=2.5 * sigma
+            )
+            rows, cols = np.nonzero(np.isfinite(way))
+            return rows + start, cols, way[rows, cols]
+
+        parts = parallel.tmap(chunk, starts)
+        i = np.concatenate([p[0] for p in parts])
+        j = np.concatenate([p[1] for p in parts])
+        d = np.concatenate([p[2] for p in parts])
+        return i, j, np.exp(-0.5 * (d / sigma) ** 2) * self.area[j]
+
+    def spots(self, label):
+        """(n, spot of each face, area of each spot) of the spots: faces of one label joined across edges."""
+        same = label[self.a] == label[self.b]
+        graph = sparse.coo_matrix((np.ones(same.sum()), (self.a[same], self.b[same])), (len(self.C),) * 2)
+        n, part = csgraph.connected_components(graph, directed=False)
+        return n, part, np.bincount(part, weights=self.area, minlength=n)
+
+    def settled(self, label):
+        """`label` where no spot is small and no face sticks out, as `Regions.judge` asks."""
+        for _ in range(10):
+            before = label
+            label = self._merge_small(self._open(label))
+            if (label == before).all():
+                break
+        return label
+
+    def _smooth(self, x):
+        """x of faces averaged over the faces around them with a Gaussian of SMOOTH (`kernel`), weighted by area."""
+        i, j, w = self.kernel(SMOOTH)
+        n = len(self.C)
+        return np.bincount(i, weights=w * x[j], minlength=n) / np.bincount(i, weights=w, minlength=n)
+
+    def _open(self, label):
+        """`label` of faces where none sticks out: a face whose label covers less than OUTLINE_SHARE of the faces around
+        it (Gaussian of OUTLINE, `kernel`) takes, of the labels of the faces it shares an edge with, the one that covers
+        most, a few rounds."""
+        a, b = self.a, self.b
+        i, j, w = self.kernel(OUTLINE)
+        labels, label = np.unique(label), label.copy()
+        for _ in range(10):
+            share = np.array([np.bincount(i, weights=w * (label[j] == k), minlength=len(self.C)) for k in labels])
+            out = share[np.searchsorted(labels, label), np.arange(len(self.C))] < OUTLINE_SHARE * share.sum(0)
+            if not out.any():
+                break
+            touch = np.zeros(share.shape, bool)
+            touch[np.searchsorted(labels, label[b]), a] = touch[np.searchsorted(labels, label[a]), b] = True
+            label[out] = labels[np.where(touch, share, -1)[:, out].argmax(0)]
+        return label
+
+    def _merge_small(self, label):
+        """`label` where every spot under MIN_AREA has taken the label of most of its neighbouring faces, smallest
+        first; a spot without neighbours keeps its own."""
+        a, b = self.a, self.b
+        label, kept = label.copy(), set()
+        while True:
+            n, part, size = self.spots(label)
+            first = np.full(n, len(self.C))
+            np.minimum.at(first, part, np.arange(len(self.C)))
+            small = [p for p in np.argsort(size, kind="stable") if size[p] < MIN_AREA and first[p] not in kept]
+            if not small:
+                return label
+            inside = part == small[0]
+            around = np.r_[label[b[inside[a] & ~inside[b]]], label[a[inside[b] & ~inside[a]]]]
+            if not len(around):
+                kept.add(first[small[0]])
+                continue
+            values, counts = np.unique(around, return_counts=True)
+            label[inside] = values[np.argmax(counts)]
 
 
 def _inward(V, F):
@@ -313,7 +415,6 @@ def _classify(model_, variant, entries, lattice, structures=None):
         cell = layer.cell[F[:, 0]].astype(int)
         sid, soft = sid_of[cell], soft_of[cell]
         C = V[F].mean(1)
-        area = 0.5 * np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1)
         side = np.where(side_of[cell] == "m", np.where(C[:, 0] > 0, "l", "r"), side_of[cell])
         if variant == "full":
             soft[soft] = _outside(model_, name, lattice, C, soft)
@@ -340,9 +441,9 @@ def _classify(model_, variant, entries, lattice, structures=None):
                     within = d <= depth[:, None] + 1e-9
                     hit[:, active] |= deep[:, lab] & within
             reach[:, cand] = hit
-            pairs = _neighbours(welded)
-            shows = _regions(entries, variant, reach, soft, sid, side, C, area, pairs)
-            tidy = np.array([_tidy(r, pairs) for r in reach]).reshape(len(entries), len(F))
+            surface = Faces.of(V, F, welded)
+            shows = _regions(entries, variant, reach, soft, sid, side, surface)
+            tidy = np.array([_tidy(r, (surface.a, surface.b)) for r in reach]).reshape(len(entries), len(F))
             taken = np.zeros(len(F), bool)
             for k, entry in enumerate(entries):
                 hit = tidy[k] & soft & ~np.isin(sid, entry.deep) & ~taken
@@ -357,7 +458,7 @@ def _classify(model_, variant, entries, lattice, structures=None):
     return entries, out, unlisted
 
 
-def _regions(entries, variant, reach, soft, sid, side, C, area, pairs):
+def _regions(entries, variant, reach, soft, sid, side, surface):
     """The entry each face shows (-1 none), as whole regions with smooth outlines (ADR 19).
 
     On each covering an entry's region is where its reach, averaged over the covering's faces with a Gaussian of
@@ -365,7 +466,7 @@ def _regions(entries, variant, reach, soft, sid, side, C, area, pairs):
     (`joins`), else the first in the list; then a spot of one cell under MIN_AREA takes the cell around it. Worked out
     on the right side and mirrored, so that both sides match exactly.
     """
-    shows = np.full(len(C), -1)
+    shows = np.full(len(surface.C), -1)
     index = {e.deep: k for k, e in enumerate(entries) if not e.joins}
     coverings = dict.fromkeys(c.structure for e in entries for c in e.covering if variant in c.variants)
     for structure in coverings:
@@ -378,11 +479,8 @@ def _regions(entries, variant, reach, soft, sid, side, C, area, pairs):
         # shared cell on it joins
         needed = {k for k, e in enumerate(entries) if not e.joins and any(c.structure == structure for c in e.covering)}
         needed |= {index[d] for k in drawn for d in entries[k].joins if d in index}
-        pos = np.full(len(C), -1)
-        pos[faces] = np.arange(len(faces))
-        a, b = pos[pairs[0]], pos[pairs[1]]
-        a, b = a[(a >= 0) & (b >= 0)], b[(a >= 0) & (b >= 0)]
-        region = {k: _smooth(C[faces], area[faces], reach[k, faces], a, b) >= 0.5 for k in sorted(needed)}
+        on = surface.part(faces)
+        region = {k: on._smooth(reach[k, faces]) >= 0.5 for k in sorted(needed)}
         label = np.full(len(faces), -1)
         for k in drawn:  # shared cells first: the faces both their entries reach
             first, second = (index.get(d) for d in entries[k].joins) if entries[k].joins else (None, None)
@@ -391,87 +489,11 @@ def _regions(entries, variant, reach, soft, sid, side, C, area, pairs):
         for k in drawn:
             if k in region:
                 label[(label < 0) & region[k]] = k
-        for _ in range(10):  # until no spot is small and no face sticks out, as `Regions.judge` asks
-            before = label
-            label = _merge_small(faces, _open(label, C[faces], area[faces], a, b), area, pairs)
-            if (label == before).all():
-                break
-        shows[faces] = label
-    twin = _twins(C, side)
+        shows[faces] = on.settled(label)
+    twin = _twins(surface.C, side)
     left = np.flatnonzero(twin >= 0)
     shows[left] = shows[twin[left]]
     return shows
-
-
-def _kernel(C, area, sigma, a, b):
-    """Pairs (i, j) of faces at most 2.5 sigma apart along the surface, from centre to centre across the edges they
-    share (pairs a, b), each face with itself too, and the weight of j for i: a Gaussian of sigma of that way times j's
-    area. Along the surface, so that the back of a thin part or another piece of surface nearby does not count."""
-    graph = sparse.coo_matrix((np.linalg.norm(C[a] - C[b], axis=1), (a, b)), (len(C),) * 2).tocsr()
-    starts = list(range(0, len(C), 512))
-
-    def chunk(start):
-        way = csgraph.dijkstra(
-            graph, directed=False, indices=np.arange(start, min(start + 512, len(C))), limit=2.5 * sigma
-        )
-        rows, cols = np.nonzero(np.isfinite(way))
-        return rows + start, cols, way[rows, cols]
-
-    parts = parallel.tmap(chunk, starts)
-    i = np.concatenate([p[0] for p in parts])
-    j = np.concatenate([p[1] for p in parts])
-    d = np.concatenate([p[2] for p in parts])
-    return i, j, np.exp(-0.5 * (d / sigma) ** 2) * area[j]
-
-
-def _smooth(C, area, x, a, b):
-    """x of faces averaged over the faces around them with a Gaussian of SMOOTH (`_kernel`), weighted by area."""
-    i, j, w = _kernel(C, area, SMOOTH, a, b)
-    return np.bincount(i, weights=w * x[j], minlength=len(C)) / np.bincount(i, weights=w, minlength=len(C))
-
-
-def _open(label, C, area, a, b):
-    """`label` of faces where none sticks out: a face whose label covers less than OUTLINE_SHARE of the faces around it
-    (Gaussian of OUTLINE, `_kernel`) takes, of the labels of the faces it shares an edge with (pairs a, b), the one
-    that covers most, a few rounds."""
-    i, j, w = _kernel(C, area, OUTLINE, a, b)
-    labels, label = np.unique(label), label.copy()
-    for _ in range(10):
-        share = np.array([np.bincount(i, weights=w * (label[j] == k), minlength=len(C)) for k in labels])
-        out = share[np.searchsorted(labels, label), np.arange(len(C))] < OUTLINE_SHARE * share.sum(0)
-        if not out.any():
-            break
-        touch = np.zeros(share.shape, bool)
-        touch[np.searchsorted(labels, label[b]), a] = touch[np.searchsorted(labels, label[a]), b] = True
-        label[out] = labels[np.where(touch, share, -1)[:, out].argmax(0)]
-    return label
-
-
-def _merge_small(faces, label, area, pairs):
-    """`label` of `faces` where every spot (faces of one label joined across edges) under MIN_AREA has taken the label
-    of most of its neighbouring faces, smallest first; a spot without neighbours among `faces` keeps its own."""
-    pos = np.full(len(area), -1)
-    pos[faces] = np.arange(len(faces))
-    a, b = pos[pairs[0]], pos[pairs[1]]
-    a, b = a[(a >= 0) & (b >= 0)], b[(a >= 0) & (b >= 0)]
-    label, kept = label.copy(), set()
-    while True:
-        same = label[a] == label[b]
-        graph = sparse.coo_matrix((np.ones(same.sum()), (a[same], b[same])), (len(faces),) * 2)
-        n, part = csgraph.connected_components(graph, directed=False)
-        size = np.bincount(part, weights=area[faces], minlength=n)
-        first = np.full(n, len(faces))
-        np.minimum.at(first, part, np.arange(len(faces)))
-        small = [p for p in np.argsort(size, kind="stable") if size[p] < MIN_AREA and first[p] not in kept]
-        if not small:
-            return label
-        inside = part == small[0]
-        around = np.r_[label[b[inside[a] & ~inside[b]]], label[a[inside[b] & ~inside[a]]]]
-        if not len(around):
-            kept.add(first[small[0]])
-            continue
-        values, counts = np.unique(around, return_counts=True)
-        label[inside] = values[np.argmax(counts)]
 
 
 def _twins(C, side):
@@ -590,28 +612,26 @@ class Regions:
             counts = np.bincount(np.unique(np.c_[structure, cell][structure >= 0], axis=0)[:, 0],
                                  minlength=len(self.names))  # fmt: skip
             several = (structure >= 0) & (counts[np.maximum(structure, 0)] > 1)  # with patches here: judged
-            C = V[F].mean(1)
+            surface = Faces.of(V, F, _weld(V, F)[1])
             if variant == "full" and several.any():
                 lattice = Lattice.load() if lattice is None else lattice
-                several[several] = _outside(model_, name, lattice, C, several)
+                several[several] = _outside(model_, name, lattice, surface.C, several)
             structure = np.where(several, structure, -1)
-            U, welded = _weld(V, F)
-            a, b = _neighbours(welded)
+            a, b = surface.a, surface.b
             keep = (structure[a] >= 0) & (structure[a] == structure[b])
             pairs.append(np.c_[a[keep], b[keep]] + offset)
             cells.append(cell)
             structures.append(structure)
-            centres.append(C)
-            areas.append(0.5 * np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1))
+            centres.append(surface.C)
+            areas.append(surface.area)
             offset += len(F)
         self.cell, self.structure = np.concatenate(cells), np.concatenate(structures)
         self.centre, self.area = np.concatenate(centres), np.concatenate(areas)
-        pairs = np.concatenate(pairs)
-        self.faces, self.pairs, self.cells = {}, {}, {}
+        whole = Faces(self.centre, self.area, *np.concatenate(pairs).T)
+        self.faces, self.surfaces, self.cells = {}, {}, {}
         for s in np.unique(self.structure[self.structure >= 0]):
             faces = np.flatnonzero(self.structure == s)
-            local = np.searchsorted(faces, pairs[self.structure[pairs[:, 0]] == s])
-            self.faces[s], self.pairs[s], self.cells[s] = faces, local, np.unique(self.cell[faces])
+            self.faces[s], self.surfaces[s], self.cells[s] = faces, whole.part(faces), np.unique(self.cell[faces])
         self.kernels, self.judged = {}, {}
 
     def judge(self, colours):
@@ -634,17 +654,15 @@ class Regions:
         return out
 
     def _judge(self, s, klass_of):
-        faces, (a, b) = self.faces[s], self.pairs[s].T
+        faces, surface = self.faces[s], self.surfaces[s]
+        a, b = surface.a, surface.b
         klass = np.array([klass_of[c] for c in self.cell[faces].tolist()])
-        area = self.area[faces]
         same = klass[a] == klass[b]
-        graph = sparse.coo_matrix((np.ones(same.sum()), (a[same], b[same])), (len(faces),) * 2)
-        n, part = csgraph.connected_components(graph, directed=False)
-        size = np.bincount(part, weights=area, minlength=n)
+        _, part, size = surface.spots(klass)
         bordered = np.unique(np.r_[part[a[~same]], part[b[~same]]])
         islands = [(float(size[p]), faces[part == p]) for p in bordered if size[p] < ISLAND]
         if s not in self.kernels:
-            i, j, w = _kernel(self.centre[faces], area, OUTLINE, a, b)
+            i, j, w = surface.kernel(OUTLINE)
             self.kernels[s] = i, j, w, np.bincount(i, weights=w, minlength=len(faces))
         i, j, w, total = self.kernels[s]
         out = np.zeros(len(faces), bool)
@@ -711,9 +729,7 @@ def _along(layer, face_cell, groups, lattice, seams=False, alike=None):
     cells and `alike`."""
     F, V = layer.F.astype(np.int64), layer.V.astype(np.float64)
     U, W = _weld(V, F)
-    C = V[F].mean(1)
-    area = 0.5 * np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1)
-    pairs = _neighbours(W)
+    surface = Faces.of(V, F, W)
     n, cell = len(V), np.asarray(face_cell).copy()
     edges, order, pieces, group_cells = {}, [], {}, []
 
@@ -753,11 +769,8 @@ def _along(layer, face_cell, groups, lattice, seams=False, alike=None):
         if len(cells) < 2:
             continue
         group_cells.append(cells)
-        pos = np.full(len(F), -1)
-        pos[right] = np.arange(len(right))
-        a, b = pos[pairs[0]], pos[pairs[1]]
-        a, b = a[(a >= 0) & (b >= 0)], b[(a >= 0) & (b >= 0)]
-        i, j, w = _kernel(C[right], area[right], SMOOTH, a, b)
+        on = surface.part(right)
+        i, j, w = on.kernel(SMOOTH)
         share = np.array([np.bincount(i, weights=w * (cell[right][j] == c), minlength=len(right)) for c in cells])
         share /= share.sum(0)
         at, count = np.zeros((len(cells), len(U))), np.zeros(len(U))
@@ -766,7 +779,7 @@ def _along(layer, face_cell, groups, lattice, seams=False, alike=None):
             np.add.at(count, W[right, k], 1)
         at /= np.maximum(count, 1)
         best = at.argmax(0)
-        d, k = cKDTree(C[left]).query(C[right] * [-1, 1, 1])
+        d, k = cKDTree(surface.C[left]).query(on.C * [-1, 1, 1])
         twin_face = dict(zip(right.tolist(), np.where(d < 1e-6, left[k], -1).tolist()))
         rv, lv = np.unique(F[right]), np.unique(F[left])
         d, k = cKDTree(V[lv]).query(V[rv] * [-1, 1, 1])
@@ -823,25 +836,13 @@ def _along(layer, face_cell, groups, lattice, seams=False, alike=None):
         alike = type(alike)(**{**_sewn(alike, order), "F": layer.F})
     # the clean-up of _regions on the cut faces, on the outside as Regions takes it; the left by mirror image
     F, V = layer.F.astype(np.int64), layer.V.astype(np.float64)
-    C = V[F].mean(1)
-    area = 0.5 * np.linalg.norm(np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]), axis=1)
-    pairs = _neighbours(_weld(V, F)[1])
+    surface = Faces.of(V, F, _weld(V, F)[1])
     for cells in group_cells:
         mine = np.flatnonzero(np.isin(cell, cells))
-        faces = mine[_near(lattice, lattice.exterior(), C[mine])]
-        pos = np.full(len(F), -1)
-        pos[faces] = np.arange(len(faces))
-        a, b = pos[pairs[0]], pos[pairs[1]]
-        a, b = a[(a >= 0) & (b >= 0)], b[(a >= 0) & (b >= 0)]
-        label = cell[faces]
-        for _ in range(10):
-            before = label
-            label = _merge_small(faces, _open(label, C[faces], area[faces], a, b), area, pairs)
-            if (label == before).all():
-                break
-        cell[faces] = label
+        faces = mine[_near(lattice, lattice.exterior(), surface.C[mine])]
+        cell[faces] = surface.part(faces).settled(cell[faces])
         theirs = np.flatnonzero(np.isin(cell, cells + 1))
-        d, k = cKDTree(C[theirs]).query(C[mine] * [-1, 1, 1])
+        d, k = cKDTree(surface.C[theirs]).query(surface.C[mine] * [-1, 1, 1])
         cell[theirs[k[d < 1e-6]]] = cell[mine[d < 1e-6]] + 1
     return layer, cell, alike
 
@@ -871,7 +872,7 @@ def outlines(model_, variant, lattice=None, entries=None):
         cell = layer.cell[F[:, 0]].astype(int)
         structure = structure_of[cell]
         U, W = _weld(V, F)
-        a, b = _neighbours(W)
+        edges, (a, b) = _adjacent(W)
         border = (structure[a] >= 0) & (structure[a] == structure[b]) & (cell[a] != cell[b])
         if variant == "full" and border.any():
             lattice = Lattice.load() if lattice is None else lattice
@@ -879,10 +880,7 @@ def outlines(model_, variant, lattice=None, entries=None):
             outside = np.zeros(len(F), bool)
             outside[ends] = _outside(model_, name, lattice, V[F].mean(1), ends)
             border &= outside[a] & outside[b]
-        a, b = a[border], b[border]
-        shared = [np.intersect1d(W[x], W[y]) for x, y in zip(a, b)]
-        edges = np.array([e for e in shared if len(e) == 2], np.int64).reshape(-1, 2)
-        owners = structure[a][[len(e) == 2 for e in shared]]
+        edges, owners = edges[border], structure[a[border]]
         for s in np.unique(owners):
             for path, closed, junctions in _paths(edges[owners == s]):
                 samples, stray = _stray(U[path], closed)
