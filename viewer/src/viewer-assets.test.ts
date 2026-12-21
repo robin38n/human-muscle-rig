@@ -1,12 +1,25 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { join, resolve } from "node:path";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
-// What the shot tool removes from the folder it renders into (tools/viewer-assets.mjs, used by tools/viewer-shots.mjs).
-const { pruneShots } = await import(new URL("../../tools/viewer-assets.mjs", import.meta.url).href);
+// What the shot tool removes from the folder it renders into, and the library a viewer takes along
+// (tools/viewer-assets.mjs, used by tools/viewer-shots.mjs and `pnpm viewer:build`).
+const { libraryFolders, pruneShots } = await import(new URL("../../tools/viewer-assets.mjs", import.meta.url).href);
 const dir = mkdtempSync(join(tmpdir(), "shots-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+describe("the library of a viewer to put online", () => {
+  afterAll(() => vi.unstubAllEnvs());
+
+  it("is none but one that VIEWER_LIBRARY names", () => {
+    vi.stubEnv("VIEWER_LIBRARY", undefined);
+    expect(libraryFolders()).toHaveLength(2); // each body's
+    expect(libraryFolders({ publish: true })).toEqual([]);
+    vi.stubEnv("VIEWER_LIBRARY", "/moves");
+    expect(libraryFolders({ publish: true })).toEqual([resolve("/moves")]);
+  });
+});
 
 describe("the folder of the shots", () => {
   it("loses only the pictures of shots no longer listed that the tool stamped", () => {

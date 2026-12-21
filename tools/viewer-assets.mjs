@@ -1,8 +1,8 @@
 // Sync the built models, the metadata and the notice of every built body into viewer/public/model/ (served and bundled
 // by Vite), with a list of the bodies the viewer reads first, and the library into viewer/public/library/: every motion
 // file (*.json) of the folders in VIEWER_LIBRARY (separated as PATH is; default build/library/ and that of each other
-// body, build/<body>/library/), those written on another body than the male one in a folder of its name, each folder with
-// an index the viewer reads when it starts. A folder that is missing adds nothing; so does a body other than the one
+// body, build/<body>/library/, and none with --publish, for a viewer to put online), those written on another body than
+// the male one in a folder of its name, each folder with an index the viewer reads when it starts. A folder that is missing adds nothing; so does a body other than the one
 // asked for that is not wholly built.
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -91,16 +91,16 @@ export function syncDir(srcDir, dstDir) {
 }
 
 // The folders whose motion files the viewer bundles: those VIEWER_LIBRARY names (separated as PATH is), else every
-// body's build/<body>/library/.
-export function libraryFolders() {
-  const builds = BODIES.map((id) => join(root, filesOf(id).build, "library")).join(delimiter);
+// body's build/<body>/library/, or none for a viewer to `publish`.
+export function libraryFolders({ publish = false } = {}) {
+  const builds = publish ? "" : BODIES.map((id) => join(root, filesOf(id).build, "library")).join(delimiter);
   return (process.env.VIEWER_LIBRARY ?? builds)
     .split(delimiter)
     .filter(Boolean)
     .map((f) => resolve(root, f));
 }
 
-export function syncAssets() {
+export function syncAssets({ publish = false } = {}) {
   const target = join(root, "viewer", "public", "model");
   mkdirSync(target, { recursive: true });
 
@@ -154,7 +154,7 @@ export function syncAssets() {
   const shelfOf = (id) => (id === BODIES[0] ? shelf : join(shelf, id));
   const keepShelf = new Set();
   for (const id of BODIES) mkdirSync(shelfOf(id), { recursive: true });
-  for (const folder of libraryFolders()) {
+  for (const folder of libraryFolders({ publish })) {
     if (!existsSync(folder)) continue;
     const files = readdirSync(folder).filter((f) => extname(f) === ".json" && isMotion(join(folder, f)));
     for (const file of files.sort()) {
@@ -181,5 +181,5 @@ export function syncAssets() {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  syncAssets();
+  syncAssets({ publish: process.argv.includes("--publish") });
 }

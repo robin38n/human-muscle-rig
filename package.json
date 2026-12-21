@@ -10,7 +10,7 @@
   },
   "scripts": {
     "viewer": "node tools/viewer-assets.mjs && pnpm --dir viewer dev",
-    "viewer:build": "node tools/viewer-assets.mjs && pnpm --dir viewer build",
+    "viewer:build": "node tools/viewer-assets.mjs --publish && pnpm --dir viewer build",
     "viewer:shots": "node tools/viewer-shots.mjs",
     "viewer:ui-shots": "node tools/viewer-ui-shots.mjs",
     "viewer:skin-check": "node tools/viewer-skin-check.mjs",
