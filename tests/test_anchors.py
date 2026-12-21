@@ -5,7 +5,7 @@ import jsonschema
 import numpy as np
 import pytest
 
-from pipeline import anchors, balance, check_run, limits, pose, props, rig, verify
+from pipeline import anchors, balance, check_run, limbs, limits, pose, props, rig, verify
 from pipeline.anchors import PIN, Anchor
 from pipeline.checks import holds
 from pipeline.paths import BUILD, DIST, ROOT
@@ -877,7 +877,7 @@ def feet(m, motion, q, root):
     ]
     rolls = []
     for side in ("_r", "_l"):
-        across = pose.across(sk, A["heel" + side], A["ball" + side])
+        across = limbs.across(sk, A["heel" + side], A["ball" + side])
         rolls.append(np.degrees(np.arcsin(abs((world[sk.index("foot" + side), :3, :3] @ across)[1]))))
     return np.array(points), np.array(rolls)
 
@@ -902,7 +902,7 @@ def test_legs_that_reach_keep_heels_and_balls_on_their_pins_and_the_soles_flat(s
             for name, angle in angles.items():
                 low, high = ranges[joint][name]["limit"]
                 if joint.startswith("shin") and name == "rotation":
-                    share = min(1.0, max(0.0, angles["flexion"]) / pose.KNEE_LOCK)
+                    share = min(1.0, max(0.0, angles["flexion"]) / limbs.KNEE_LOCK)
                     low, high = low * share, high * share
                 assert low - 1e-6 <= angle <= high + 1e-6, (joint, name, angle)
     # moved by the root alone, feet held on the floor slide on it between the keys and at the bottom
@@ -1348,8 +1348,8 @@ def test_arms_that_reach_the_end_of_their_range_on_a_bar_hold_the_figure_still_w
     sk = m.skeleton
     path = ROOT / "tests" / "data" / "shoulder_behind.yaml"
     behind = pose.Motion(sk, [ROOT / "rig" / "motion", path], body=pose.Body(m), anchors=motion.anchors)
-    solves, whole = [], pose._whole
-    monkeypatch.setattr(pose, "_whole", lambda *a: solves.append(1) or whole(*a))
+    solves, whole = [], limbs._whole
+    monkeypatch.setattr(limbs, "_whole", lambda *a: solves.append(1) or whole(*a))
     _, rotations, lift = behind.sample("into_hang_behind")
     q, root = anchors.place_clip(m, behind, "into_hang_behind", rotations, lift)
     keys = [key[0] for key in behind.clips["into_hang_behind"]["keys"]]

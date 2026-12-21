@@ -23,6 +23,7 @@ from . import (
     check_run,
     examples,
     kept,
+    limbs,
     limits,
     lite,
     model,
@@ -255,9 +256,9 @@ def touches(him, poses, clips, keyed=None):
             if anchors.pose_reach(motion, key):  # as the pose by itself bends them
                 q[1:] = own(key)[0][1:]
             held = [(anchor, target) for anchor, target, _ in frames[f].targets] if holds else []
-            limbs = next((r["reach"] for r in reversed(reach) if int(round(r["time"] * pose.FPS)) <= f), [])
+            reaching = next((r["reach"] for r in reversed(reach) if int(round(r["time"] * pose.FPS)) <= f), [])
             turn = pose.qmul(placed[f][0], pose.qconj(sampled[f][0]))
-            soft = anchors._held_by(sk, limbs, dict(held))
+            soft = anchors.held_by(sk, reaching, dict(held))
             turn, root = pose.placement(sk, layers, q, lift[f], held, roots[f], turn, soft)
             seen(key, False, pose.turned(q, turn), root, setup, frames[f].hold)
     return out
@@ -269,7 +270,7 @@ def _bent(him, name, q, root, hold):
     fixed = [(anchor, target) for anchor, target in held.items() if target is not anchors.PIN]
     reach = anchors.pose_reach(him.motion, name)
     for limb in anchors.legs(sk, reach, fixed, pose.world_matrices(sk, q, root), held) if reach else ():
-        bent = pose._Limb(sk, q, limb, {})
+        bent = limbs.Bending(sk, q, limb, {})
         for (j, rotation), angle in zip(bent.names, bent.authored):
             out.setdefault(sk.names[j], {})[rotation] = float(angle)
     return out
@@ -303,8 +304,8 @@ class Fit:
         hung = {sk.names[j] for j in hung}
         chains = [(sk.joints("spine"), r) for r in AXES] + [(sk.joints("neck"), "flexion"), (["pelvis"], "flexion")]
         chains += [(["pelvis"], r) for r in AXES[1:]]
-        limbs = [([j + side], r) for side in ("_r", "_l") for j, rotations in LIMB.items() for r in rotations]
-        self.free = [(joints, r) for joints, r in chains + limbs if not hung & set(joints)]
+        single = [([j + side], r) for side in ("_r", "_l") for j, rotations in LIMB.items() for r in rotations]
+        self.free = [(joints, r) for joints, r in chains + single if not hung & set(joints)]
         self.even = self._even()
         self.put = sk.offsets[0] - size * him_offset  # from his root joint at her size to hers, as both are put down
         self.x = np.zeros(len(self.free) + 6 * len(self.seen))
@@ -354,16 +355,10 @@ class Fit:
         compose = self.her.motion._compose
         return angles, np.array([compose(j, a) if (a := angles.get(j)) else pose.IDENTITY for j in self.her.sk.names])
 
-    def _driven(self, angles, q):
-        """`q` with what the sampler adds."""
-        self.her.motion._shoulder_rhythm(angles, q)
-        self.her.motion._follow(q)
-        return self.her.motion._ease(q)
-
     def local(self, x):
         """Local rotations and the named angles with the free ones changed by `x`."""
         angles, q = self._composed(x)
-        return self._driven(angles, q), angles
+        return self.her.motion.driven(angles, q), angles
 
     def placed(self, touch, q, own):
         """Joint world matrices where a touch has the figure, its root turned and moved by `own` from the male's."""
@@ -408,7 +403,7 @@ class Fit:
         return np.concatenate([np.ravel(o) for o in out])
 
     def _solve(self):
-        sk, n, count = self.her.sk, len(self.free), len(self.seen)
+        sk, motion, n, count = self.her.sk, self.her.motion, len(self.free), len(self.seen)
         ranges, low, high = limits.load(sk), [], []
         for joints, rotation in self.free:
             lo, hi = -np.inf, np.inf
@@ -431,7 +426,7 @@ class Fit:
 
         def slope(x):
             angles, q = self._composed(x[:n])
-            driven = self._driven(angles, q.copy())
+            driven = motion.driven(angles, q.copy())
             owns_x = owns(x)
             now = [self.rows(k, driven, own) for k, own in enumerate(owns_x)]
             first = np.cumsum([n, *map(len, now)])
@@ -441,8 +436,8 @@ class Fit:
                 step, changed, turned = 0.02 if x[i] + 0.02 < bounds[1][i] else -0.02, {**angles}, q.copy()
                 for j in joints:
                     changed[j] = {**angles[j], rotation: angles[j][rotation] + step}
-                    turned[sk.index(j)] = self.her.motion._compose(j, changed[j])
-                J[n:, i] = np.concatenate([a - b for a, b in zip(parts(self._driven(changed, turned), x), now)]) / step
+                    turned[sk.index(j)] = motion._compose(j, changed[j])
+                J[n:, i] = np.concatenate([a - b for a, b in zip(parts(motion.driven(changed, turned), x), now)]) / step
             for i in range(n, len(x)):
                 k, d = divmod(i - n, 6)
                 own = owns_x[k].copy()

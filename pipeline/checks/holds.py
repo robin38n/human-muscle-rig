@@ -5,7 +5,7 @@ import threading
 
 import numpy as np
 
-from .. import anchors, balance, parallel, pose, props
+from .. import anchors, balance, limbs, parallel, pose, props
 from ..paths import DIST
 from . import keep_worst
 from .files import FILES, _metadata, glb_clips
@@ -295,7 +295,7 @@ class Feet:
                     picks.append((layer.V[own].astype(np.float64), layer.joints[own], layer.weights[own]))
             self.sides[side] = {
                 "heel": heel, "ball": ball, "shin": sk.index(f"shin{side}"), "foot": foot[0],
-                "across": pose.across(sk, heel, ball),
+                "across": limbs.across(sk, heel, ball),
                 "under": [np.concatenate(p) for p in zip(*under)], "sole": [np.concatenate(p) for p in zip(*sole)],
             }  # fmt: skip
         self.named, self.mass = named, balance.Mass(sk)
