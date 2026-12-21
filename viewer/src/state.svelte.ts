@@ -245,12 +245,6 @@ export class Viewer {
     if (entering && !keepCamera) this.#view.fitBack();
   }
 
-  #cellIn(variant: Variant, pane: number, clientX: number, clientY: number): number | null {
-    const { x, y, width, height } = this.#view.pixel(clientX, clientY, pane);
-    const through = this.mode === "xray" && this.xrayPick;
-    return this.figure.cellIn(variant, this.#view.state.camera, x, y, width, height, through);
-  }
-
   /** What is drawn is, or includes, the lighter model: the solid view of one part, without modes and layers. */
   get solidOnly(): boolean {
     return this.figure.variant === "lite" || this.compare;
@@ -699,25 +693,20 @@ export class Viewer {
   click(clientX: number, clientY: number) {
     const pane = this.#view.paneAt(clientX, clientY);
     const use = this.paneUses[pane] ?? this.paneUses[0];
-    if (use.figure === "other") {
-      // the other body's pane: it picks on its own figure, whose cells are this one's; a mark is on this body's skin
-      if (!(this.marking && this.tab === "debug")) this.#pickCell(this.#cellBeside(use, pane, clientX, clientY));
+    if (!(this.marking && this.tab === "debug")) {
+      this.#pickCell(this.#cellAt(use, pane, clientX, clientY));
       return;
     }
-    const variant = use.variant;
-    const figure = this.figure.models[variant]!;
-    if (this.marking && this.tab === "debug") {
-      const alpha = this.figure.palette.image.data as Uint8Array;
-      const hit = surfaceAt(figure, this.figure.meta, this.#view.ray(clientX, clientY, pane), alpha);
-      if (hit) {
-        const { cell, layer, point, vertex } = hit;
-        const rest = model.restPosition(figure, layer, vertex);
-        this.marks = [...this.marks, { structure: this.figure.cellName(cell), layer, point, vertex, rest }];
-        this.#view.state.dirty = true;
-      }
-      return;
+    if (use.figure === "other") return; // a mark is on this body's skin
+    const figure = this.figure.models[use.variant]!;
+    const alpha = this.figure.palette.image.data as Uint8Array;
+    const hit = surfaceAt(figure, this.figure.meta, this.#view.ray(clientX, clientY, pane), alpha);
+    if (hit) {
+      const { cell, layer, point, vertex } = hit;
+      const rest = model.restPosition(figure, layer, vertex);
+      this.marks = [...this.marks, { structure: this.figure.cellName(cell), layer, point, vertex, rest }];
+      this.#view.state.dirty = true;
     }
-    this.#pickCell(this.#cellIn(variant, pane, clientX, clientY));
   }
 
   #pickCell(cell: number | null) {
@@ -752,11 +741,10 @@ export class Viewer {
   }
 
   /**
-   * Frame loop: advances a playing clip, draws when something changed, then places handles and marks. `listen`: the
-   * pointer on the canvas turns the camera and picks; the other body's viewer in the comparison of the sexes leaves
-   * that to the viewer it is compared with.
+   * Frame loop: advances a playing clip, draws when something changed, then places handles and marks. From here on the
+   * pointer on the canvas turns the camera and picks.
    */
-  start({ listen = true } = {}) {
+  start() {
     let last = performance.now();
     const frame = (now: number) => {
       const dt = ((now - last) / 1000) * this.speed;
@@ -774,7 +762,7 @@ export class Viewer {
       requestAnimationFrame(frame);
     };
     frame(last);
-    if (listen) this.#listen();
+    this.#listen();
   }
 
   // ---- internals
@@ -862,15 +850,16 @@ export class Viewer {
     return this.beside ? [this.figure, this.beside] : [this.figure];
   }
 
-  // The cell under a point of the other body's pane (`use`), on its figure: only it is drawn while its picker looks.
-  #cellBeside(use: PaneUse, pane: number, clientX: number, clientY: number): number | null {
-    const beside = this.beside;
-    if (!beside) return null;
+  // The cell under a point of a pane, on the figure and in the model it draws (`use`): only that is drawn while the
+  // picker looks. The other body's cells are this one's.
+  #cellAt(use: PaneUse, pane: number, clientX: number, clientY: number): number | null {
+    const figure = use.figure === "this" ? this.figure : this.beside;
+    if (!figure) return null;
     const { x, y, width, height } = this.#view.pixel(clientX, clientY, pane);
     const through = this.mode === "xray" && this.xrayPick;
     this.#drawOnly(use);
     try {
-      return beside.cellIn(use.variant, this.#view.state.camera, x, y, width, height, through);
+      return figure.pickers[use.variant]!.cell(this.#view.state.camera, x, y, width, height, through);
     } finally {
       this.#drawOnly(null);
     }

@@ -203,8 +203,6 @@ html.bare #view {
   width: 100%;
   height: 100%;
 }
-/* The other body's figure in the comparison of the sexes, drawn over its pane of the canvas (state.svelte.ts); the
-   canvas below takes the pointer. */
 #boot {
   position: fixed;
   top: 50%;

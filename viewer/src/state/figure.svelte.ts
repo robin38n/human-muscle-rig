@@ -267,24 +267,6 @@ export class Figure {
     return !setup || this.setups.has(setup);
   }
 
-  /** The cell a picker finds at a pixel of the model `variant` (`through`: soft tissue too, in X-ray). */
-  cellIn(
-    variant: Variant,
-    camera: THREE.Camera,
-    x: number,
-    y: number,
-    width: number,
-    height: number,
-    through: boolean,
-  ) {
-    if (this.compare) this.only(variant); // the picker draws the scene: only the figure it asks about
-    try {
-      return this.pickers[variant]!.cell(camera, x, y, width, height, through);
-    } finally {
-      if (this.compare) this.only(null);
-    }
-  }
-
   /** The positions of a layer of the model drawn as it is posed, for the checks in tools/ (api.ts). */
   skinnedPositions(layer: string, indices?: number[] | null) {
     return model.skinnedPositions(this.model, layer, indices);
