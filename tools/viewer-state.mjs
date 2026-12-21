@@ -6,7 +6,7 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { BODIES, filesOf } from "./body.mjs";
-import { openViewer, root } from "./viewer-session.mjs";
+import { drawn, openViewer, root } from "./viewer-session.mjs";
 
 const file = process.argv[2];
 if (!file || file.startsWith("--")) {
@@ -59,7 +59,7 @@ try {
     if ((await holds.getAttribute("aria-expanded")) === "false") await holds.click();
     await page.locator(".anchors .side").last().scrollIntoViewIfNeeded();
   }
-  await page.waitForTimeout(100); // let the overlay follow the camera
+  await drawn(page);
   await (ui ? page : page.locator("canvas")).screenshot({ path: out });
 } finally {
   await close();

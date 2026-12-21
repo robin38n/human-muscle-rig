@@ -3,7 +3,7 @@
 //          [--lang en,de] [--theme light,dark]    (--phone: a phone's layout, --size 390x664,844x340,320x454)
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { openViewer, root } from "./viewer-session.mjs";
+import { drawn, openViewer, root } from "./viewer-session.mjs";
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -50,6 +50,9 @@ const sceneOption = (page, line, second) =>
 
 // A pose of the Stills tab or a move of the Clips tab by its name, in either language (a library may come first).
 const pose = (page, name) => page.locator(".choice").filter({ hasText: name });
+
+// The clip shown, stopped at one moment, the same in every run.
+const still = (page) => page.evaluate(() => window.hmr.setPose({ clip: "jumping_jack", time: 0.5 }));
 
 // Each scene continues from the one before it.
 const SCENES = [
@@ -136,14 +139,15 @@ const SCENES = [
       await press(page, "stretch");
       await page.locator("#tab-moves").click();
       await pose(page, /^\s*(Jumping jack|Hampelmann)/).click();
+      await still(page);
       await press(page, "reset");
-      await page.waitForTimeout(400);
+      await page.locator(".transport .play").click(); // the one picture that differs from run to run: it plays
     },
   ],
   [
     "debug",
     async (page) => {
-      await page.locator(".transport .play").click(); // paused, so the marked point stays on its muscle
+      await still(page); // so the marked point stays on its muscle
       await page.locator("#tab-debug").click();
       await page.locator(".debug .switch").check(); // marking, not the Stretched switch
       const box = await page.locator("#view").boundingBox();
@@ -218,9 +222,8 @@ const SCENES = [
     async (page) => {
       await page.locator("#tab-moves").click();
       await pose(page, /^\s*(Jumping jack|Hampelmann)/).click();
+      await still(page);
       await press(page, "reset");
-      await page.waitForTimeout(400);
-      await page.locator(".transport .play").click(); // paused on a frame of the move
     },
   ],
   [
@@ -393,7 +396,7 @@ try {
         for (const [i, [name, act]] of (phone ? PHONE : SCENES).entries()) {
           const after = await act(page);
           if (!POINTER.has(name)) await away(page); // the interface at rest: no row or button drawn pointed at
-          await page.waitForTimeout(150); // a frame, so the overlay follows the figure
+          await drawn(page);
           const file = join(outDir, `${size}-${lang}-${theme}-${String(i + 1).padStart(2, "0")}-${name}.png`);
           await page.screenshot({ path: file });
           if (typeof after === "function") await after();

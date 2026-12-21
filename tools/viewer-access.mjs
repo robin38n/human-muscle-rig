@@ -6,7 +6,7 @@
 // Usage: AXE_CORE=/path/to/axe.min.js node tools/viewer-access.mjs [--lang en,de] [--theme light,dark]
 // Exits 1 and lists the violations, or says none were found.
 import { readFileSync } from "node:fs";
-import { openViewer } from "./viewer-session.mjs";
+import { drawn, openViewer } from "./viewer-session.mjs";
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -40,7 +40,7 @@ const found = [];
 const { page, errors, close } = await openViewer({ viewport: { width: 1440, height: 900 } });
 const check = async (scene) => {
   await page.mouse.move(0, 0);
-  await page.waitForTimeout(200);
+  await drawn(page);
   const violations = await page.evaluate(async (tags) => {
     const result = await window.axe.run(document, { runOnly: { type: "tag", values: tags } });
     return result.violations.flatMap((v) =>

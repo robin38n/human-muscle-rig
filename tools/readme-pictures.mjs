@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { BODIES, filesOf } from "./body.mjs";
-import { openViewer, root } from "./viewer-session.mjs";
+import { drawn, openViewer, root } from "./viewer-session.mjs";
 
 // The banner's figures, left to right, all at one scale. pose, or clip and time in seconds, or angles (an own pose,
 // named as in a motion file, with root: where its root goes, since only a known pose is set on the floor); view: azimuth and elevation in degrees, as in rig/shots.yaml; highlight: groups or
@@ -209,7 +209,7 @@ try {
     await window.hmr.setState({ camera: { ...camera, position } });
   }, VIEWER.turn);
   await ui.mouse.move(0, 0); // off the panel and the rail, where it would leave a hover or a label
-  await ui.waitForTimeout(150);
+  await drawn(ui);
   let quality = 95;
   let jpeg;
   for (; quality > 50; quality -= 2) {
