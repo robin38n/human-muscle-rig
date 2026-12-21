@@ -29,7 +29,6 @@ from scipy.spatial import cKDTree
 from . import (
     breast,
     catalog,
-    generate,
     kept,
     lattice,
     lite,
@@ -153,8 +152,7 @@ def skin_solid(body, m, skeleton, structure_limb, regions, log=print):
     """The skin's solid on the lattice (right half), over the full model `m`."""
     h = body.grid.h
     lat = _lattice(body)
-    above, _ = generate.above_chin(lat)
-    occ = body.inside & ~above  # over the head the head's form, which the clearance below lays round it
+    occ = body.inside.copy()
     coarse = lite._blocks(occ)[0].mean(axis=(1, 3, 5)) >= 0.5
     carve = lite._up(lite.contacts(body, coarse, skeleton, structure_limb, log, SKIN_JOINED), occ.shape)
     # Above the elbow only the axillary fold parts. A boundary between deltoid and back is continuous skin.
