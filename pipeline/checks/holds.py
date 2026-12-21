@@ -797,9 +797,10 @@ def check_bands(m, named, setups, poses, clips, light, values=None):
     if worst["over"][0] > 0:
         problems.append(f"{worst['over'][1]} stretched {worst['over'][0] * 1000:.1f} mm past its longest")
     for key, what in (("body", "through the body"), ("props", "through")):
-        if worst[key][0] > BAND_LIMITS["sunk"]:
+        if worst[key][0] > (limit := BAND_LIMITS["sunk"]):
             text = worst[key][1] if key == "body" else worst[key][1].replace(" into ", f" {what} ")
-            problems.append(f"{text}{' ' + what if key == 'body' else ''} by {worst[key][0] * 1000:.1f} mm (limit 8)")
+            text += f" {what}" if key == "body" else ""
+            problems.append(f"{text} by {worst[key][0] * 1000:.1f} mm (limit {limit * 1000:g})")
     detail = (
         f"{judged} bands in poses and frames; at least {-worst['short'][0] * 1000:.0f} mm longer than at rest and "
         f"{-worst['over'][0] * 1000:.0f} mm short of their longest; into the body "

@@ -109,9 +109,7 @@ def role_view(m, q, root, role_of_cell, shot, size, setup=(), joined=None):
         prop_V, prop_F = prop.mesh()
         P, F = np.concatenate([P, prop_V]), np.concatenate([F, prop_F + len(P)])
         cell = np.concatenate([cell, np.full(len(prop_F), -1)])
-    az, el = np.radians(shot["view"]["azimuth"]), np.radians(shot["view"]["elevation"])
-    view = -np.array([np.sin(az) * np.cos(el), np.sin(el), np.cos(az) * np.cos(el)])
-    face, behind = rays.first_hits(P, F, view, shot["frame"]["height"] / size[1])
+    face, behind = rays.first_hits(P, F, rays.looking(shot["view"]), shot["frame"]["height"] / size[1])
     seen, count = np.unique(cell[face[~behind]], return_counts=True)
     out = {}
     for c, n in zip(seen.tolist(), count.tolist()):

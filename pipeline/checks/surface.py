@@ -127,9 +127,7 @@ def check_seen(release, variant, motion, lattice, moving=None):
     shot_tasks = []
     for shot in shown:
         q, root = fixtures.shot_pose(release.rigged, release.clips, motion, shot)
-        az, el = np.radians(shot["view"]["azimuth"]), np.radians(shot["view"]["elevation"])
-        view = -np.array([np.sin(az) * np.cos(el), np.sin(el), np.cos(az) * np.cos(el)])
-        shot_tasks.append((q, root, view))
+        shot_tasks.append((q, root, rays.looking(shot["view"])))
 
     def _shot_seen(task):
         q, root, view = task

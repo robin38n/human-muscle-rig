@@ -134,6 +134,12 @@ def first_hits(V, F, direction, step):
     return face[first], behind[first]
 
 
+def looking(view):
+    """The direction in which rays leave the camera of a shot's view (azimuth and elevation in degrees)."""
+    az, el = np.radians(view["azimuth"]), np.radians(view["elevation"])
+    return -np.array([np.sin(az) * np.cos(el), np.sin(el), np.cos(az) * np.cos(el)])
+
+
 def see_through(V, F, step=STEP, fronts=True):
     """(rays whose first face is met from behind, rays that meet the figure, both over the directions an app views
     from (VIEWED), and faces met first from the front over all directions). Without `fronts` only the viewed
