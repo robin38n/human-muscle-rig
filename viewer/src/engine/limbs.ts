@@ -169,11 +169,12 @@ export class Limbs {
    * past a bound stays at the bound and the others step again. Where that step turns an angle by more than
    * REACH_LONGEST, or leaves the targets further off than before (and than REACH_SLACK), the step towards half the
    * targets and half the way is taken instead, and so on (`pose.reach` in the pipeline). Returns too how far each limb
-   * ends off; it does not throw: `Holds.pose` and `clipFrames` do where a limb cannot reach.
+   * ends off and at which angles; it does not throw: `Holds.pose` and `clipFrames` do where a limb cannot reach.
    */
   bend(q: THREE.Quaternion[], root: Vec3, legs: Leg[]) {
     let rotations = q.map((r) => r.clone());
     const missed: [Leg, Off][] = [];
+    const angles: number[][] = [];
     for (const leg of legs) {
       const limb = this.limb(rotations, leg);
       const base = rotations;
@@ -184,8 +185,9 @@ export class Limbs {
       const { theta, residual } = steps(rows, start, toward, limb.bounds);
       rotations = limb.eased(limb.posed(base, theta));
       missed.push([leg, offOf(leg, residual)]);
+      angles.push(theta);
     }
-    return { rotations, missed };
+    return { rotations, missed, angles };
   }
 
   /** A limb of `reach` set up on the local rotations `q` of a frame: its angles, their bounds and the frame's own. */

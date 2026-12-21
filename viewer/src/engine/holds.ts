@@ -344,7 +344,7 @@ export class Holds {
     const bent = this.limbs.bend(turned(q, turn), root, legs);
     const settled =
       Math.max(...bent.missed.map(([, off]) => off.metres)) > SETTLE
-        ? this.#whole(q, turn, root, held, legs)
+        ? this.#whole(q, turn, root, held, legs, bent.angles)
         : { turn, root, ...bent };
     const problem = trouble(this.rig, settled.missed);
     if (problem) throw new Error(problem);
@@ -353,10 +353,11 @@ export class Holds {
 
   // Root and limbs solved together (`_whole` in the pipeline): a turn of the figure on top of `turn` (a rotation
   // vector, its derivatives taken as at none) and a translation from `root`, both towards none, and the limbs' angles
-  // towards the frame's own, a metre of the translation counting as a radian. Holds no limb reaches are met as well.
-  // The turn is about the root joint, or where the holds leave the figure a turn free (`#freeAxis`) about a point on
-  // its axis, so that the figure keeps there the placement's turn, the frame before's.
-  #whole(q: THREE.Quaternion[], turn: THREE.Quaternion, root: Vec3, held: Held[], legs: Leg[]) {
+  // towards the frame's own, a metre of the translation counting as a radian; the steps begin at the angles `bent` the
+  // limbs reached alone. Holds no limb reaches are met as well. The turn is about the root joint, or where the holds
+  // leave the figure a turn free (`#freeAxis`) about a point on its axis, so that the figure keeps there the
+  // placement's turn, the frame before's.
+  #whole(q: THREE.Quaternion[], turn: THREE.Quaternion, root: Vec3, held: Held[], legs: Leg[], bent: number[][]) {
     const rig = this.rig;
     const limbs = legs.map((leg) => this.limbs.limb(turned(q, turn), leg));
     const cuts = [0, 6];
@@ -443,19 +444,7 @@ export class Holds {
         [...far, ...parts.flatMap(([, hi]) => hi)],
       ];
     };
-    const start = [
-      0,
-      0,
-      0,
-      0,
-      0,
-      0,
-      ...limbs.flatMap((limb) => {
-        const [lo, hi] = limb.bounds(limb.authored);
-        return limb.authored.map((a, k) => THREE.MathUtils.clamp(a, lo[k], hi[k]));
-      }),
-    ];
-    const { theta: x, residual } = steps(rows, start, toward, bounds);
+    const { theta: x, residual } = steps(rows, [0, 0, 0, 0, 0, 0, ...bent.flat()], toward, bounds);
     const { now, there, p } = posed(x);
     let rotations = p;
     const missed: [Leg, Off][] = [];
