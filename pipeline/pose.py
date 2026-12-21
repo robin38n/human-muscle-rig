@@ -146,7 +146,10 @@ def read(file, strict=False):
     later, when they are used)."""
     file = Path(file)
     with open(file, encoding="utf-8") as f:
-        data = (json.load(f) if file.suffix == ".json" else yaml.safe_load(f)) or {}
+        try:
+            data = (json.load(f) if file.suffix == ".json" else yaml.safe_load(f)) or {}
+        except (yaml.YAMLError, ValueError) as problem:
+            raise ValueError(f"{file.name}: {problem}") from None
     if isinstance(data, dict):
         for section in SECTIONS:
             if section in data:

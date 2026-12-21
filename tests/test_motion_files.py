@@ -124,6 +124,13 @@ def test_a_file_adds_places_of_its_own_beside_the_rigs_and_hang_may_be_unset(tmp
         pose.Motion(m.skeleton, path, anchors=rig)
 
 
+@pytest.mark.parametrize("name, text", [("a.yaml", "poses:\n  up: {j1: {flexion: 20}\n"), ("a.json", '{"poses": {')])
+def test_a_typing_mistake_stops_the_bake_with_the_file_and_the_line(tmp_path, name, text):
+    (tmp_path / name).write_text(text)
+    with pytest.raises(SystemExit, match=rf"(?s)^{re.escape(name)}: .*line \d"):
+        bake.solve(tmp_path / name, tmp_path / "out")
+
+
 def test_an_unknown_joint_is_named_with_its_pose(tmp_path):
     path = tmp_path / "mine.json"
     path.write_text('{"poses": {"typo": {"angles": {"j7": {"flexion": 10}}}}}')
