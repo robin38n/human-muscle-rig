@@ -204,9 +204,9 @@ def seen(source, values, variant="full"):
 
 
 def clean(source, values, variant="full"):
-    from . import patches
+    from .checks.regions import Regions
 
-    regions = patches.Regions(source.model(variant), variant, source.lattice())
+    regions = Regions(source.model(variant), variant, source.lattice())
     return check_clean(regions, source.colourings(), source.rays()[3][variant])
 
 

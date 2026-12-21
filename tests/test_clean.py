@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from pipeline import catalog, fixtures, patches
+from pipeline.checks.regions import Regions, _alike, oklab
 from pipeline.paths import BUILD, DIST
 from tests.test_patches import CELL, entry, scene
 
@@ -23,7 +24,7 @@ def regions(chosen):
     pick = front & chosen(np.c_[-np.abs(C[:, 0]), C[:, 1:]])  # chosen on the right, mirrored to the left
     cell[pick] = np.where(C[pick, 0] < 0, 334, 335)
     m.layers["body"] = patches.cut(layer, cell)
-    return patches.Regions(m, "lite", lattice, [entry(["deep"], [("cover", 334)])])
+    return Regions(m, "lite", lattice, [entry(["deep"], [("cover", 334)])])
 
 
 def palette(patch=RED):
@@ -64,7 +65,7 @@ def test_a_tooth_sticks_out_of_the_outline():
 
 def test_colours_that_read_as_one_make_one_region():
     assert regions(disc).judge(palette(np.array(GREY) + 1)) == {}
-    assert patches._alike(patches.oklab([GREY, np.array(GREY) + 1, RED])) == (0, 0, 1)
+    assert _alike(oklab([GREY, np.array(GREY) + 1, RED])) == (0, 0, 1)
 
 
 built = pytest.mark.skipif(
@@ -90,7 +91,7 @@ def test_the_flank_in_the_bottom_of_the_squat_in_use_reads_clean(variant):
     use = meta["poses"]["squat_bottom"]["use"]
     for cell, rgb in fixtures.role_paint(use, spec["roleColors"], meta["patches"], cell_of, surfaces).items():
         colours[cell] = rgb
-    found = patches.Regions(m, variant, lattice).judge(colours)
+    found = Regions(m, variant, lattice).judge(colours)
     assert "external_oblique_r" in found  # the deep muscle shows through it
     assert all(not islands and not len(out) for islands, out in found.values()), {
         name: (len(islands), len(out)) for name, (islands, out) in found.items() if islands or len(out)

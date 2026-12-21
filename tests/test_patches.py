@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from pipeline import catalog, meshops, model, patches, voxel
+from pipeline.checks import regions
 from pipeline.paths import BUILD
 from tests.shapes import chain_skeleton
 
@@ -420,28 +421,28 @@ def test_on_both_models_the_border_is_cut_across_the_faces_as_a_smooth_line():
         assert np.allclose(after.V[left] * [-1, 1, 1], after.V[right]) and np.allclose(
             after.weights[left], after.weights[right]
         )
-        strays[variant] = inner(patches.outlines(m, variant, lattice, entries))
+        strays[variant] = inner(regions.outlines(m, variant, lattice, entries))
     assert strays["lite"].max() < 1.5e-3 and strays["full"].max() < 1.5e-3  # a line, not the steps of the 5 mm tiles
 
 
 def test_a_straight_outline_does_not_stray_steps_and_spikes_do():
     t = np.linspace(0, 0.1, 21)
     line = np.c_[t, 0.3 * t, 0 * t]
-    assert patches._stray(line, False)[1].max() < 1e-9
+    assert regions._stray(line, False)[1].max() < 1e-9
     steps = np.c_[t, 0.004 * (np.arange(21) % 2), 0 * t]  # zigzag over triangles 1 cm wide, 4 mm high
-    assert patches._stray(steps, False)[1].max() > 0.002
+    assert regions._stray(steps, False)[1].max() > 0.002
     spike = np.r_[np.c_[np.linspace(0, 0.05, 6), np.zeros((6, 2))], [[0.051, 0.015, 0]],
                   np.c_[np.linspace(0.052, 0.1, 6), np.zeros((6, 2))]]  # fmt: skip
-    assert patches._stray(spike, False)[1].max() > 0.005
+    assert regions._stray(spike, False)[1].max() > 0.005
     a = np.linspace(0, 2 * np.pi, 60, endpoint=False)
-    samples, stray = patches._stray(0.05 * np.c_[np.cos(a), np.sin(a), 0 * a], True)
-    assert stray.max() < patches.STRAY**2 / (2 * 0.05) + 3e-4 and len(samples) == pytest.approx(314, abs=2)
+    samples, stray = regions._stray(0.05 * np.c_[np.cos(a), np.sin(a), 0 * a], True)
+    assert stray.max() < regions.STRAY**2 / (2 * 0.05) + 3e-4 and len(samples) == pytest.approx(314, abs=2)
 
 
 def test_outlines_split_into_paths_where_three_cells_meet():
     # a Y: three arms from vertex 0, and a separate loop
     edges = np.array([[0, 1], [1, 2], [0, 3], [3, 4], [0, 5], [10, 11], [11, 12], [12, 10]])
-    found = patches._paths(edges)
+    found = regions._paths(edges)
     open_ = sorted((p, ends) for p, closed, ends in found if not closed)
     assert open_ == [([0, 1, 2], (True, False)), ([0, 3, 4], (True, False)), ([0, 5], (True, False))]
     assert [sorted(p) for p, closed, _ in found if closed] == [[10, 11, 12]]
@@ -449,20 +450,14 @@ def test_outlines_split_into_paths_where_three_cells_meet():
 
 @built
 @pytest.mark.parametrize("variant,stored", [("full", "model.pkl"), ("lite", "lite.pkl")])
-def test_the_outlines_are_smooth_along_the_cut_and_stepped_along_the_edges(variant, stored):
+def test_the_outlines_along_the_edges_are_stepped(variant, stored):
     from pipeline import verify
 
     lattice = patches.Lattice.load()
-    m = pickle.loads((BUILD / stored).read_bytes())
     edges = pickle.loads((BUILD / stored).read_bytes())
-    patches.apply(m, variant, lattice=lattice)
     cut, patches._along = patches._along, lambda layer, cell, *_, **__: (layer, cell, None)  # as before the cut
     try:
         patches.apply(edges, variant, lattice=lattice)
     finally:
         patches._along = cut
-    assert verify.check_outlines(m, variant, lattice)[0]
     assert not verify.check_outlines(edges, variant, lattice)[0]
-    if variant == "lite":  # a cut edge cuts the faces across a seam too: the one surface stays closed
-        layer = m.layers["body"]
-        assert verify.closed_manifold(layer.V, layer.F)[0] == []

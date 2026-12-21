@@ -20,10 +20,10 @@ ROLE_VALUE = 32  # of 255: darker pixels have no hue to tell
 ROLE_APART = 10.0  # degrees of hue, twice the most a renderer shifts one (RealityKit's blue): closer roles count as one
 ROLE_SEEN = 0.001  # share of the image a role must cover, seen, to be judged; less is hidden from the shot's view
 # colours that read clean (ADR 19): per structure, colouring and frame, the seen faces that stick out of their
-# region (patches.Regions.judge) may cover at most this much; islands none
+# region (regions.Regions.judge) may cover at most this much; islands none
 CLEAN_OUT = 1e-4
 # outlines inside a structure at the closest view (ADR 23): the share of their length that strays from the outline
-# averaged along itself (patches.outlines) by more than 3 mm, a step, and by more than 5 mm, a spike. Measured: the full
+# averaged along itself (regions.outlines) by more than 3 mm, a step, and by more than 5 mm, a spike. Measured: the full
 # model cut along its borders 7.8 % and 0.31 %, along its edges as before 18 % and 3.8 %; the lighter model cut
 # 6.1 % and 0.40 %, along its edges 17 % and 3.4 %
 OUTLINE_STRAY = {"steps": 0.003, "spikes": 0.005}
@@ -231,7 +231,7 @@ def clean_colourings(release, motion, log=print):
 
 def clean_findings(regions, colourings, fronts):
     """[(structure id, frame, colouring, areas of its islands seen, area of its faces seen that stick out)] where a
-    structure shows more than one colour on the outside (`patches.Regions`) in one of the colourings. Seen: met first
+    structure shows more than one colour on the outside (`regions.Regions`) in one of the colourings. Seen: met first
     from the front by the see-through rays of the frame (fronts: {frame: packed bits})."""
     found = []
     for frame, colouring, colours in colourings:
@@ -246,7 +246,7 @@ def check_clean(regions, colourings, fronts):
     """Colours read clean (ADR 19): wherever a structure shows more than one colour on the outside, seen in an
     authored pose or clip frame as the viewer paints it (`clean_colourings`, `clean_findings`), it shows no island
     and its faces that stick out of their region cover at most CLEAN_OUT. Worst first."""
-    from .. import patches
+    from .regions import ISLAND
 
     found = clean_findings(regions, colourings, fronts)
     bad = sorted((f for f in found if f[3] or f[4] > CLEAN_OUT), key=lambda f: (-len(f[3]), -f[4]))
@@ -259,7 +259,7 @@ def check_clean(regions, colourings, fronts):
         f"{len({(f[1], f[2]) for f in found})} colourings show more than one colour in a structure, "
         f"{len({f[0] for f in found})} structures; {len(bad)} of {len(found)} judgements fail; most sticking out "
         f"{worst[4] * 1e4:.2f} cm² ({worst[0]} in {worst[1]}, {worst[2]}), limit {CLEAN_OUT * 1e4:g} cm²; islands "
-        f"under {patches.ISLAND * 1e4:g} cm² none"
+        f"under {ISLAND * 1e4:g} cm² none"
     )
     return not bad, "; ".join(problems + [detail])
 
@@ -267,10 +267,10 @@ def check_clean(regions, colourings, fronts):
 def check_outlines(m, variant, lattice):
     """Outlines inside a structure read smooth at the closest view (ADR 23): of the borders between its cells on the
     outside, at most OUTLINE_LIMITS of the length strays by more than OUTLINE_STRAY from the border averaged along
-    itself (`patches.outlines`)."""
-    from .. import patches
+    itself (`regions.outlines`)."""
+    from .regions import outlines
 
-    found = patches.outlines(m, variant, lattice)
+    found = outlines(m, variant, lattice)
     stray = np.concatenate([s for s, _ in found.values()]) if found else np.zeros(0)
     shares = {kind: float((stray > d).mean()) if len(stray) else 0.0 for kind, d in OUTLINE_STRAY.items()}
     limits = OUTLINE_LIMITS[variant]
