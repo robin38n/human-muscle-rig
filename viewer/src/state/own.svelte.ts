@@ -78,9 +78,10 @@ export class OwnPose {
    * one anchor of its hand is.
    */
   canReach(joint: string): boolean {
-    if (this.arms.includes(joint)) return this.#handHolds(joint) === 1;
-    const side = joint.slice(-2);
-    return ["heel", "ball"].every((part) => this.heldOn(part + side) !== null);
+    return this.#placer.limbs.canReach(
+      joint,
+      (this.holds ?? []).map((h) => h.anchor),
+    );
   }
 
   /** Whether it differs from where it started. */
@@ -272,12 +273,5 @@ export class OwnPose {
     }
     this.#fixed = this.#placer.pinned(this.holds, this.reach, world);
     this.#legs = this.#placer.limbs.legs(this.reach, this.#fixed, world);
-  }
-
-  // The anchors held on the hand of an upper arm (an arm reaches with exactly one).
-  #handHolds(arm: string): number {
-    const below = new Set([this.#rig.index.get(arm)!]);
-    for (const j of this.#rig.joints) if (below.has(j.parent)) below.add(j.index); // parents come before children
-    return (this.holds ?? []).filter(({ anchor }) => anchor.joint !== null && below.has(anchor.joint)).length;
   }
 }

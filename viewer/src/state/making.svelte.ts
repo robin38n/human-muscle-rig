@@ -240,7 +240,7 @@ export class ClipMaker {
     const key = this.making?.clip.keys[k];
     if (!key || !this.made) return false;
     try {
-      reaching(this.#figure.rig, this.#figure.meta, [joint], this.#heldAt(k), "");
+      reaching(this.#figure.placer, [joint], this.#heldAt(k), "");
       return true;
     } catch {
       return false;

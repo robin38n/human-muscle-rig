@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { type HeldClip, type Plumb, type Reach, clipFrames } from "./clipframes";
 import { type Holds, type Placement, placesOf, turned } from "./holds";
+import { subtree } from "./limbs";
 import type { Hold, HoldSpec, HoldTarget, KeySpec, Meta, MotionFile, PropSpec, TargetSpec, Vec3 } from "./meta";
 import type { Rig } from "./rig";
 import { ringGrip } from "./rings";
@@ -190,48 +191,43 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /**
  * The legs and arms `reach` names, checked as the pipeline's `_reaching` does: legs whose heel and ball `hold` holds,
- * and arms (by the upper arm, the joint the shoulder rhythm drives) with one held anchor on the hand. A pose shown by
- * itself (`held` false) bends only the limbs whose places are held, and needs no hold for the others.
+ * and arms (by the upper arm, the joint the shoulder rhythm drives) with one held anchor on the hand, the places of a
+ * motion file among them (`Holds.define`). A pose shown by itself (`held` false) bends only the limbs whose places are
+ * held, and needs no hold for the others.
  */
 export function reaching(
-  rig: Rig,
-  meta: Meta,
+  holds: Holds,
   written: string[],
   hold: Hold | undefined,
   where: string,
   held = true,
 ): string[] {
-  const arm = meta.drivers?.shoulder_rhythm?.arm;
+  const { rig, limbs } = holds;
+  const anchors = Object.keys(hold ?? {}).flatMap((name) => holds.anchors.get(name) ?? []);
   const out: string[] = [];
   for (const name of written) {
     const joints = reachOf([name], rig);
     if (!joints.every((joint) => rig.index.has(joint))) throw new Error(`${where}: reach names no joint '${name}'`);
     for (const joint of joints) {
       const side = joint.slice(-2);
-      const below = new Set([rig.index.get(joint)!]);
-      for (const j of rig.joints) if (below.has(j.parent)) below.add(j.index); // parents come before their children
-      if (arm && joint === arm + side) {
-        const own = Object.keys(hold ?? {})
-          .filter((anchor) => {
-            const on = meta.anchors[anchor]?.joint;
-            return on !== undefined && below.has(rig.index.get(on)!);
-          })
-          .sort();
-        if (held && own.length !== 1) {
+      if (limbs.isArm(joint)) {
+        if (held && !limbs.canReach(joint, anchors)) {
+          const own = limbs.holding(joint, anchors).map((a) => a.name);
           throw new Error(
-            `${where}: ${joint} reaches, so one anchor of its hand needs a hold, not [${own.join(", ")}]`,
+            `${where}: ${joint} reaches, so one anchor of its hand needs a hold, not [${own.sort().join(", ")}]`,
           );
         }
         out.push(joint);
         continue;
       }
-      const feet = ["heel", "ball"].map((part) => meta.anchors[`${part}${side}`]?.joint);
-      if (feet.some((foot) => foot === undefined || !below.has(rig.index.get(foot)!))) {
+      const below = subtree(rig, rig.index.get(joint)!);
+      const feet = ["heel", "ball"].map((part) => holds.anchors.get(`${part}${side}`)?.joint);
+      if (feet.some((foot) => foot === undefined || foot === null || !below.has(foot))) {
         throw new Error(
-          `${where}: reach takes legs and arms (${arm ?? "none"}), and ${joint} has no heel and ball below it`,
+          `${where}: reach takes legs and arms (${limbs.arm ?? "none"}), and ${joint} has no heel and ball below it`,
         );
       }
-      if (held && (!hold || !(`heel${side}` in hold && `ball${side}` in hold))) {
+      if (held && !limbs.canReach(joint, anchors)) {
         throw new Error(`${where}: ${joint} reaches, so heel${side} and ball${side} need a hold`);
       }
       out.push(joint);
@@ -341,7 +337,7 @@ export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
       atKey = hold;
     }
     const legs = key.reach ?? pose.reach;
-    if (legs) now = reaching(rig, meta, legs, atKey, where);
+    if (legs) now = reaching(holds, legs, atKey, where);
     if (!reach.length || !same(now, reach.at(-1)!.reach)) reach.push({ time: key.time, reach: now });
     if (key.letGo) timeline.push(letGo(key, k === clip.keys.length - 1, timeline.at(-1)?.hold ?? {}, anchors, where));
   }

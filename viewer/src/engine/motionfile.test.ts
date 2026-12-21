@@ -296,6 +296,32 @@ describe.skipIf(!meta || !examples || !held || !floor)("motion files on the buil
     expect(sink.frames.reach).toEqual([{ time: 0, reach: ["thigh_r", "thigh_l"] }]);
   });
 
+  it("opens and plays a file whose arm reaches the floor by a place of its own on the hand", () => {
+    const { offset } = meta!.anchors.flat_palm_r;
+    const file = opened({
+      anchors: { own_spot: { joint: "hand", at: offset, region: ["hand"] } },
+      poses: { on_spot: { base: "pike", hold: { own_spot: { prop: "floor" }, ball: { prop: "floor" } } } },
+      clips: {
+        held: {
+          keys: [
+            { time: 0, pose: "on_spot" },
+            { time: 1, pose: "on_spot" },
+          ],
+        },
+      },
+    });
+    expect(file.reach.on_spot).toEqual(["upper_arm_r", "upper_arm_l"]);
+    const [{ frames }] = file.clips;
+    expect(frames.times.length).toBe(31);
+    for (const name of ["own_spot_r", "own_spot_l"]) {
+      const spot = holds.anchors.get(name)!;
+      frames.rotations.forEach((q, f) => {
+        const at = holds.at(spot, rig.world(q, frames.rootTranslation[f]));
+        expect(Math.abs(at.y), `${name} frame ${f}`).toBeLessThan(0.005);
+      });
+    }
+  });
+
   it("names what it cannot show, and the place", () => {
     const fails = (file: object, message: RegExp) => expect(() => opened(file)).toThrow(message);
     fails({ poses: { a: { base: "nowhere" } } }, /pose a: base 'nowhere' does not exist/);

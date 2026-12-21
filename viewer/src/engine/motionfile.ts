@@ -391,7 +391,7 @@ export function open(rig: Rig, holds: Holds, meta: Meta, examples: MotionFile, d
     const shown = spec.hold && holdOf(spec.hold, spec.setup ? setups[spec.setup].props : [], anchors);
     if (shown && spec.lift)
       throw new Error(`${where}: \`lift\` belongs to the floor rule; with \`hold\` it means nothing`);
-    const legs = spec.reach ? reaching(rig, meta, spec.reach, shown, where, false) : [];
+    const legs = spec.reach ? reaching(holds, spec.reach, shown, where, false) : [];
     reach[pose] = legs;
     lazily(placed, pose, () => {
       holds.define(places);

@@ -51,8 +51,9 @@ const deg = THREE.MathUtils.radToDeg;
 const norm = (v: number[]) => Math.sqrt(v.reduce((s, x) => s + x * x, 0));
 
 export class Limbs {
+  /** The upper arm, by which `reach` names an arm (with its side): the joint the shoulder rhythm drives. */
+  readonly arm: string | null;
   readonly #rig: Rig;
-  readonly #arm: string | null; // the upper arm, by which `reach` names an arm: the joint the shoulder rhythm drives
   readonly #girdle: string[]; // the joints the rhythm turns with it
   readonly #at: (anchor: Anchor, world: World, on?: Target) => THREE.Vector3;
 
@@ -61,22 +62,31 @@ export class Limbs {
     this.#rig = rig;
     this.#at = at;
     const rule = meta.drivers?.shoulder_rhythm;
-    this.#arm = rule?.arm ?? null;
+    this.arm = rule?.arm ?? null;
     this.#girdle = Object.keys(rule?.split ?? {}).map((target) => target.split(".")[0]);
   }
 
-  /** Names of the anchors of `hold` that the limbs of `reach` hold: heel and ball of a leg, the hand's of an arm. */
+  isArm(joint: string): boolean {
+    return this.arm !== null && joint === this.arm + joint.slice(-2);
+  }
+
+  /** Those of `anchors` that hold the limb of `joint`: an arm's are on a joint of its hand, a leg's its heel and ball. */
+  holding(joint: string, anchors: Anchor[]): Anchor[] {
+    const side = joint.slice(-2);
+    if (!this.isArm(joint)) return anchors.filter((a) => a.name === `heel${side}` || a.name === `ball${side}`);
+    const below = subtree(this.#rig, this.#rig.index.get(joint)!);
+    return anchors.filter((a) => a.joint !== null && below.has(a.joint));
+  }
+
+  /** Whether `anchors` are what the limb of `joint` needs to bend to them: a leg both its anchors, an arm one. */
+  canReach(joint: string, anchors: Anchor[]): boolean {
+    return this.holding(joint, anchors).length === (this.isArm(joint) ? 1 : 2);
+  }
+
+  /** Names of the anchors of `hold` that the limbs of `reach` hold. */
   heldBy(reach: string[], hold: Targets): Set<string> {
-    const rig = this.#rig;
-    const out = new Set<string>();
-    for (const name of reach) {
-      const side = name.slice(-2);
-      if (this.#arm && name === this.#arm + side) {
-        const below = subtree(rig, rig.index.get(name)!);
-        for (const { anchor } of hold) if (anchor.joint !== null && below.has(anchor.joint)) out.add(anchor.name);
-      } else for (const part of ["heel", "ball"]) out.add(part + side);
-    }
-    return out;
+    const anchors = hold.map((h) => h.anchor);
+    return new Set(reach.flatMap((joint) => this.holding(joint, anchors)).map((a) => a.name));
   }
 
   /**
@@ -90,7 +100,7 @@ export class Limbs {
     const rig = this.#rig;
     return reach.flatMap((name): Leg[] => {
       const side = name.slice(-2);
-      if (this.#arm && name === this.#arm + side) {
+      if (this.isArm(name)) {
         const hand = this.#hand(name, fixed, world, written);
         return hand ? [hand] : [];
       }
@@ -113,8 +123,11 @@ export class Limbs {
   #hand(name: string, fixed: Held[], world: World, written: Targets): ArmLimb | null {
     const rig = this.#rig;
     const limb = rig.index.get(name)!;
-    const below = subtree(rig, limb);
-    const held = fixed.filter(({ anchor }) => anchor.joint !== null && below.has(anchor.joint));
+    const own = this.holding(
+      name,
+      fixed.map((h) => h.anchor),
+    );
+    const held = fixed.filter(({ anchor }) => own.includes(anchor));
     if (held.length !== 1) return null;
     const [{ anchor, target }] = held;
     const joints = [anchor.joint!];
