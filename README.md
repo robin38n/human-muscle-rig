@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/img/banner.jpg" alt="The figure standing; from behind, with the muscles of the back highlighted; in a planche, with the working muscles coloured by role and the stretched ones in blue; in a handstand; in a standing forward fold, with the stretched muscles in blue; and in x-ray, with the deep muscles of the back behind the translucent rest" width="100%">
+  <a href="https://robin38n.github.io/human-muscle-rig/"><img src="docs/img/banner.jpg" alt="The figure standing; from behind, with the muscles of the back highlighted; in a planche, with the working muscles coloured by role and the stretched ones in blue; in a handstand; in a standing forward fold, with the stretched muscles in blue; and in x-ray, with the deep muscles of the back behind the translucent rest" width="100%"></a>
 </p>
 
 <h1 align="center">human-muscle-rig</h1>
@@ -7,6 +7,10 @@
 <p align="center">
   A realistic human body model, fully riggable,<br>
   built by script from the BodyParts3D anatomy database.
+</p>
+
+<p align="center">
+  <a href="https://robin38n.github.io/human-muscle-rig/"><img alt="Open the viewer" src="https://img.shields.io/badge/Open_the_viewer-d63026?style=for-the-badge" height="34"></a>
 </p>
 
 <p align="center">
@@ -25,13 +29,23 @@
   <a href="https://svelte.dev"><img alt="Svelte" src="https://img.shields.io/badge/Svelte-c75a2a"></a>
 </p>
 
-<p align="center">
-  <a href="https://robin38n.github.io/human-muscle-rig/"><b>Open the viewer</b></a>, on a computer or a phone
-</p>
-
 261 structures (muscles, bones, tendons and fasciae) on a skeleton of 76 joints. Bend a joint and they follow; pick a muscle and it lights up. You pose the figure by setting joint angles, and an app makes its movements the same way. Exercises and routines belong to the app that uses the model. The first release is 1.0.0 (2026-12-05).
 
-The picture, from left to right:
+## Try it
+
+<p align="center">
+  <a href="https://robin38n.github.io/human-muscle-rig/"><img src="docs/img/viewer.jpg" alt="The viewer on a computer, with the figure in a plank, the muscles in use coloured by role and the list of poses beside it; and on a phone, with a muscle of the thigh highlighted and its name under the figure" width="100%"></a>
+</p>
+
+**[robin38n.github.io/human-muscle-rig](https://robin38n.github.io/human-muscle-rig/)** opens the last release in the browser, on a computer or a phone, with nothing to install:
+
+- **Look:** click a muscle, a bone or a tendon to learn its name, or search for one; X-ray and the layers show what lies beneath.
+- **Move:** go through the poses and clips, with the muscles they use or stretch in colour.
+- **Pose:** drag a joint on the figure, or set its angles.
+
+## What it can do
+
+The figures at the top, from left to right:
 
 | Figure | What it shows |
 |---|---|
@@ -60,11 +74,7 @@ uv run pytest
 
 `pipeline all` writes the release files to `unreleased/dist/` ([what each file is](docs/INTEGRATION.md#the-files)), the test shots side by side to `build/renders/contact/` and the results of the checks to `build/verify/report.json`, with every value they measure in each example to `build/verify/values.json`, which `uv run pytest` holds to the record in `tests/data/record.json`.
 
-`pnpm viewer` opens the viewer: choose structures, poses and clips, show the muscles they use or stretch, and set joint angles in the Joints tab. It shows every body that is built. The one [online](https://robin38n.github.io/human-muscle-rig/) shows the last release.
-
-<p align="center">
-  <img src="docs/img/viewer.jpg" alt="The viewer in the light theme: the rail of view tools on the left, the figure in a plank with the muscles in use coloured by role and their legend, the list of poses on the right" width="100%">
-</p>
+`pnpm viewer` opens the same viewer as [online](#try-it), with every body you have built.
 
 <details>
 <summary>More commands</summary>

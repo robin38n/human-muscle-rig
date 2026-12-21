@@ -1,6 +1,6 @@
 // The README's pictures, made from the built model through the viewer: the banner, one figure for each feature with
-// its word under it, and the viewer with its interface; and the banner's row again at 2:1, the repository's social
-// preview. Run after `pipeline all`, when the model has changed.
+// its word under it, and the viewer with its interface on a computer and on a phone; and the banner's row again at 2:1,
+// the repository's social preview. Run after `pipeline all`, when the model has changed.
 // Usage: node tools/readme-pictures.mjs [--out docs/img]
 import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -44,9 +44,12 @@ const BANNER = { file: "banner.jpg", width: 2000, pxPerMetre: 270, margin: 64, w
 // the middle of a fixed height.
 const SOCIAL = { ...BANNER, file: "social-preview.jpg", width: 1280, height: 640, pxPerMetre: 210, word: 22 };
 
-// The viewer as a first visit sees it in the light theme: a pose chosen in the Stills tab, framed by "Reset view" and
-// the camera turned round it by `turn` degrees, In use on and its legend.
-const VIEWER = { file: "viewer.jpg", window: [1100, 700], scale: 2, pose: "plank", turn: 50, use: true, bytes: 300e3 };
+// The viewer as a first visit sees it in the light theme. On a computer: a pose chosen in the Stills tab, framed by
+// "Reset view" and the camera turned round it by `turn` degrees, In use on and its legend. On a phone beside it: a
+// muscle highlighted, which gets its name. Both in one picture, as high as each other.
+const VIEWER = { file: "viewer.jpg", width: 2000, margin: 48, scale: 2, bytes: 300e3 };
+const COMPUTER = { window: [1100, 700], pose: "plank", turn: 50, use: true };
+const PHONE = { window: [390, 780], highlight: ["rectus_femoris_r"] };
 
 // Each figure is rendered alone on a square canvas of RENDER pixels that shows RENDER_METRES round CENTRE, cropped to
 // what it draws and scaled to the banner.
@@ -186,40 +189,66 @@ try {
   }
 
   // ---- the viewer
-  const [width, height] = VIEWER.window;
-  const context = await page.context().browser().newContext({
-    viewport: { width, height },
-    deviceScaleFactor: VIEWER.scale,
-    colorScheme: "light",
-    locale: "en-US",
-  });
-  const ui = await context.newPage();
-  ui.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
-  await ui.goto(page.url());
-  await ui.evaluate(() => window.hmr.ready);
-  await ui.locator("#tab-poses").click();
-  await ui.evaluate((v) => window.hmr.setState({ pose: v.pose, use: v.use }), VIEWER);
-  await ui.locator(".choices .choice[aria-selected=true]").scrollIntoViewIfNeeded();
-  await ui.locator(".rail .reset > .rail-button").click(); // the pose framed
-  await ui.evaluate(async (turn) => {
+  const browser = page.context().browser();
+  async function visit({ window: [width, height] }, device = {}) {
+    const context = await browser.newContext({
+      viewport: { width, height },
+      deviceScaleFactor: VIEWER.scale,
+      colorScheme: "light",
+      locale: "en-US",
+      ...device,
+    });
+    const ui = await context.newPage();
+    ui.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
+    await ui.goto(page.url());
+    await ui.evaluate(() => window.hmr.ready);
+    return ui;
+  }
+
+  const computer = await visit(COMPUTER);
+  await computer.locator("#tab-poses").click();
+  await computer.evaluate((v) => window.hmr.setState({ pose: v.pose, use: v.use }), COMPUTER);
+  await computer.locator(".choices .choice[aria-selected=true]").scrollIntoViewIfNeeded();
+  await computer.locator(".rail .reset > .rail-button").click(); // the pose framed
+  await computer.evaluate(async (turn) => {
     const { camera } = window.hmr.state();
     const [c, s] = [Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180)];
     const [x, z] = [camera.position[0] - camera.target[0], camera.position[2] - camera.target[2]];
     const position = [camera.target[0] + x * c + z * s, camera.position[1], camera.target[2] - x * s + z * c];
     await window.hmr.setState({ camera: { ...camera, position } });
-  }, VIEWER.turn);
-  await ui.mouse.move(0, 0); // off the panel and the rail, where it would leave a hover or a label
-  await drawn(ui);
+  }, COMPUTER.turn);
+  await computer.mouse.move(0, 0); // off the panel and the rail, where it would leave a hover or a label
+  await drawn(computer);
+
+  const phone = await visit(PHONE, { isMobile: true, hasTouch: true });
+  await phone.evaluate((lit) => window.hmr.setHighlight(lit), cells(PHONE.highlight));
+  await drawn(phone);
+
+  const screens = [];
+  for (const [ui, { window: size }] of [
+    [computer, COMPUTER],
+    [phone, PHONE],
+  ]) {
+    screens.push({ png: (await ui.screenshot()).toString("base64"), aspect: size[0] / size[1] });
+  }
+  const { width, margin } = VIEWER;
+  const tall = Math.floor((width - 3 * margin) / screens.reduce((sum, { aspect }) => sum + aspect, 0));
+  const both = await browser.newPage({ viewport: { width, height: tall + 2 * margin } });
+  await both.setContent(`<style>
+    body { display: flex; justify-content: space-between; margin: 0; padding: ${margin}px; background: #fff }
+    img { height: ${tall}px; border-radius: 18px; box-shadow: 0 0 0 1.5px rgb(28 33 38 / 0.14), 0 10px 30px rgb(28 33 38 / 0.16) }
+  </style>${screens.map(({ png }) => `<img src="data:image/png;base64,${png}">`).join("")}`);
+  await both.waitForFunction(() => [...document.images].every((img) => img.complete));
   let quality = 95;
   let jpeg;
   for (; quality > 50; quality -= 2) {
-    jpeg = await ui.screenshot({ type: "jpeg", quality });
+    jpeg = await both.screenshot({ type: "jpeg", quality });
     if (jpeg.length <= VIEWER.bytes) break;
   }
   if (jpeg.length > VIEWER.bytes) throw new Error("the viewer's picture does not fit its bytes");
   const viewerFile = join(out, VIEWER.file);
   writeFileSync(viewerFile, jpeg);
-  console.log(`${viewerFile}: ${width * VIEWER.scale}x${height * VIEWER.scale}, quality ${quality}`);
+  console.log(`${viewerFile}: ${width}x${tall + 2 * margin}, quality ${quality}`);
 } finally {
   await close();
 }
