@@ -1,4 +1,5 @@
-# Checks the viewer, alone and with the model of the last release (docs/adr/04.6-verification.md).
+# Checks the viewer, alone and with the model of the last release, and puts the two online at a release or when asked
+# to (pnpm viewer:publish; docs/adr/viewer-hosting.md).
 name: Viewer
 
 on:
@@ -15,10 +16,13 @@ on:
       - .github/workflows/viewer.yml
   pull_request:
     paths: *paths
+  release:
+    types: [published]
+  workflow_dispatch:
 
 concurrency:
-  group: viewer-${{ github.ref }}
-  cancel-in-progress: true
+  group: viewer-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -44,3 +48,23 @@ jobs:
       - run: node tools/viewer-tour.mjs
         env:
           VIEWER_BUILT: 1
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+        with:
+          path: viewer/dist
+
+  publish:
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: pages
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deploy

@@ -80,7 +80,7 @@ uv run pytest
 - `--jobs N` sets the number of workers. A second run waits for the first.
 - A run ends with the wall time, CPU time and peak memory of its steps and checks (those of a second or more; all of them in `build/timing/<stage>.json`).
 - `record` makes the values of the last run the record, after a change that moves them on purpose ([ADR 36](docs/adr/36-limits-by-what-shows.md)).
-- Viewer: `pnpm check`, `pnpm test`; `pnpm viewer:build` builds it with the release in `dist/`, `pnpm viewer:publish` puts that online ([Hosting](docs/adr/viewer-hosting.md)). In the viewer, `?` on the figure lists every key.
+- Viewer: `pnpm check`, `pnpm test`; `pnpm viewer:build` builds it with the release in `dist/`, which `node tools/last-release.mjs` fetches; `pnpm viewer:publish` has GitHub put the viewer on `main` online with that release ([Hosting](docs/adr/viewer-hosting.md)). In the viewer, `?` on the figure lists every key.
 - The README's pictures and the repository's social preview (`docs/img/social-preview.jpg`): `pnpm readme:pictures` makes them again from the built model.
 
 </details>

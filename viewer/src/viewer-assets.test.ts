@@ -4,9 +4,8 @@ import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 // What the shot tool removes from the folder it renders into, and the library a viewer takes along
-// (tools/viewer-assets.mjs, used by tools/viewer-shots.mjs and `pnpm viewer:build`; tools/viewer-publish.mjs).
+// (tools/viewer-assets.mjs, used by tools/viewer-shots.mjs and `pnpm viewer:build`).
 const { libraryFolders, pruneShots } = await import(new URL("../../tools/viewer-assets.mjs", import.meta.url).href);
-const { libraryIn } = await import(new URL("../../tools/viewer-publish.mjs", import.meta.url).href);
 const dir = mkdtempSync(join(tmpdir(), "shots-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -19,17 +18,6 @@ describe("the library of a viewer to put online", () => {
     expect(libraryFolders({ publish: true })).toEqual([]);
     vi.stubEnv("VIEWER_LIBRARY", "/moves");
     expect(libraryFolders({ publish: true })).toEqual([resolve("/moves")]);
-  });
-
-  it("is found in a built viewer, in the folder of either body, and an empty one is none", () => {
-    const site = mkdtempSync(join(tmpdir(), "site-"));
-    afterAll(() => rmSync(site, { recursive: true, force: true }));
-    expect(libraryIn(site)).toEqual([]);
-    mkdirSync(join(site, "library", "female"), { recursive: true });
-    for (const folder of ["library", "library/female"]) writeFileSync(join(site, folder, "index.json"), "{}");
-    expect(libraryIn(site)).toEqual([]);
-    writeFileSync(join(site, "library", "female", "moves.json"), "{}");
-    expect(libraryIn(site)).toEqual([join("female", "moves.json")]);
   });
 });
 
