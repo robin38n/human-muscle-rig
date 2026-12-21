@@ -7,6 +7,7 @@
   import type { Viewer } from "../state.svelte";
   import { phone } from "./phone.svelte";
   import Range from "./Range.svelte";
+  import Seg from "./Seg.svelte";
   import { tip } from "./tip";
 
   let { viewer }: { viewer: Viewer } = $props();
@@ -51,11 +52,12 @@
       {viewer.speed}×
     </button>
   {:else}
-    <div class="seg" role="group" aria-label={t(lang, "speed")}>
-      {#each SPEEDS as s (s)}
-        <button aria-pressed={viewer.speed === s} onclick={() => (viewer.speed = s)}>{s}×</button>
-      {/each}
-    </div>
+    <Seg
+      label={t(lang, "speed")}
+      options={SPEEDS.map((s) => ({ id: s, text: `${s}×` }))}
+      value={viewer.speed}
+      onchoose={(s) => (viewer.speed = s)}
+    />
   {/if}
   <button
     class="icon-btn"

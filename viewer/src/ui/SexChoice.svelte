@@ -19,11 +19,11 @@
   import type { Viewer } from "../state.svelte";
   import { blocked } from "../state/layout";
   import { phone } from "./phone.svelte";
-  import { tip } from "./tip";
+  import Seg from "./Seg.svelte";
 
   // The male body, the female one, or both side by side, which a phone has no room for. One comparison at a time, of the
   // models or of the sexes.
-  let { viewer }: { viewer: Viewer } = $props();
+  let { viewer, labelledby }: { viewer: Viewer; labelledby?: string } = $props();
   const lang = $derived(viewer.lang);
   const sex = $derived(sexShown(viewer));
   function choose(id: (typeof SEXES)[number]["id"]) {
@@ -32,19 +32,18 @@
   }
 </script>
 
-<div class="seg">
-  {#each SEXES.filter((s) => s.id !== "compare" || !phone.on) as s (s.id)}
-    <button
-      aria-pressed={sex.id === s.id}
-      disabled={s.id === "compare" && blocked(viewer.layout, "sexes")}
-      onclick={() => choose(s.id)}
-      use:tip={{ note: t(lang, s.note) }}
-    >
-      <s.icon size={15} strokeWidth={1.75} />
-      {t(lang, s.label)}
-    </button>
-  {/each}
-</div>
+<Seg
+  options={SEXES.filter((s) => s.id !== "compare" || !phone.on).map((s) => ({
+    id: s.id,
+    icon: s.icon,
+    text: t(lang, s.label),
+    note: t(lang, s.note),
+    off: s.id === "compare" && blocked(viewer.layout, "sexes"),
+  }))}
+  value={sex.id}
+  onchoose={choose}
+  {labelledby}
+/>
 {#if blocked(viewer.layout, "sexes")}
   <p class="reason">{t(lang, "notWithModels")}</p>
 {/if}

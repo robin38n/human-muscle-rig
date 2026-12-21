@@ -18,6 +18,7 @@
   import { type Key, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import { phone } from "./phone.svelte";
+  import Seg from "./Seg.svelte";
   import { tip } from "./tip";
 
   // The camera without dragging or gestures: orbit, pan and zoom by steps (held, they move on), the six views, fit and
@@ -143,17 +144,12 @@
     <div class="rule"></div>
     <div class="scroll-use">
       <span class="name" id="view-scroll">{t(lang, "scrollUse")}</span>
-      <div class="seg" role="group" aria-labelledby="view-scroll">
-        {#each SCROLL as s (s.use)}
-          <button
-            aria-pressed={viewer.scrollUse === s.use}
-            onclick={() => viewer.setScrollUse(s.use)}
-            use:tip={{ note: t(lang, "scrollNote") }}
-          >
-            {t(lang, s.label)}
-          </button>
-        {/each}
-      </div>
+      <Seg
+        labelledby="view-scroll"
+        options={SCROLL.map((s) => ({ id: s.use, text: t(lang, s.label), note: t(lang, "scrollNote") }))}
+        value={viewer.scrollUse}
+        onchoose={(use) => viewer.setScrollUse(use)}
+      />
     </div>
   {/if}
 </div>
@@ -173,7 +169,8 @@
   .seg {
     justify-self: start;
   }
-  .seg button {
+  .seg button,
+  .scroll-use :global(button) {
     display: inline-flex;
     align-items: center;
     justify-content: center;

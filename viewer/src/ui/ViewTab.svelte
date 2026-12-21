@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { percent, t } from "../i18n";
+  import { t } from "../i18n";
   import { THEME_CHOICES, THEME_TEXT } from "../look";
   import type { Viewer } from "../state.svelte";
   import LangChoice from "./LangChoice.svelte";
@@ -7,45 +7,43 @@
   import ModeChoice from "./ModeChoice.svelte";
   import ModelChoice from "./ModelChoice.svelte";
   import SceneChoice from "./SceneChoice.svelte";
+  import Seg from "./Seg.svelte";
   import SexChoice from "./SexChoice.svelte";
   import { about } from "./shared.svelte";
+  import { SHOWS } from "./shows";
   import ViewSteps from "./ViewSteps.svelte";
 
   // A phone's tools, in words: what the rail over the figure and the panel's head hold on a larger screen.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  const over = $derived(percent(lang, viewer.figure.stretch.threshold - 1));
 </script>
-
-{#snippet row(name: string, note: string, on: boolean, set: (on: boolean) => void)}
-  <label class="switch-row">
-    <span>{name}<small>{note}</small></span>
-    <input class="switch" type="checkbox" checked={on} onchange={(e) => set(e.currentTarget.checked)} />
-  </label>
-{/snippet}
 
 <div class="scroll view-tab">
   <section class="mode"><ModeChoice {viewer} /></section>
   <section>
-    {@render row(t(lang, "inUse"), t(lang, "inUseNote"), viewer.useShown, (on) => viewer.setUseShown(on))}
-    {@render row(t(lang, "stretched"), t(lang, "stretchedNote", { percent: over }), viewer.stretchShown, (on) =>
-      viewer.setStretchShown(on),
-    )}
-    {@render row(t(lang, "centre"), t(lang, "centreNote"), viewer.scene.centre === "on", (on) =>
-      viewer.setScene({ centre: on ? "on" : "off" }),
-    )}
+    {#each SHOWS as show (show.id)}
+      <label class="switch-row">
+        <span>{t(lang, show.label)}<small>{show.note(viewer)}</small></span>
+        <input
+          class="switch"
+          type="checkbox"
+          checked={show.on(viewer)}
+          onchange={(e) => show.set(viewer, e.currentTarget.checked)}
+        />
+      </label>
+    {/each}
   </section>
   <section>
     {#if viewer.figure.hasLite}
       <div class="setting models-row">
-        <span>{t(lang, "model")}</span>
-        <ModelChoice {viewer} />
+        <span id="view-model">{t(lang, "model")}</span>
+        <ModelChoice {viewer} labelledby="view-model" />
       </div>
     {/if}
     {#if viewer.bodies.length > 1}
       <div class="setting models-row">
-        <span>{t(lang, "sex")}</span>
-        <SexChoice {viewer} />
+        <span id="view-sex">{t(lang, "sex")}</span>
+        <SexChoice {viewer} labelledby="view-sex" />
       </div>
     {/if}
   </section>
@@ -58,13 +56,12 @@
     <SceneChoice {viewer} />
     <div class="setting">
       <span id="view-theme">{t(lang, "theme")}</span>
-      <div class="seg" role="group" aria-labelledby="view-theme">
-        {#each THEME_CHOICES as choice (choice)}
-          <button aria-pressed={viewer.theme === choice} onclick={() => viewer.setTheme(choice)}>
-            {t(lang, THEME_TEXT[choice])}
-          </button>
-        {/each}
-      </div>
+      <Seg
+        labelledby="view-theme"
+        options={THEME_CHOICES.map((choice) => ({ id: choice, text: t(lang, THEME_TEXT[choice]) }))}
+        value={viewer.theme}
+        onchoose={(choice) => viewer.setTheme(choice)}
+      />
     </div>
     <div class="setting">
       <span>{t(lang, "language")}</span>

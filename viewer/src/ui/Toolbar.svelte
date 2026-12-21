@@ -1,15 +1,12 @@
 <script lang="ts">
-  import Activity from "@lucide/svelte/icons/activity";
   import Circle from "@lucide/svelte/icons/circle";
   import Contrast from "@lucide/svelte/icons/contrast";
-  import Crosshair from "@lucide/svelte/icons/crosshair";
   import Focus from "@lucide/svelte/icons/focus";
   import Layers from "@lucide/svelte/icons/layers";
-  import MoveHorizontal from "@lucide/svelte/icons/move-horizontal";
   import PanelLeftClose from "@lucide/svelte/icons/panel-left-close";
   import PanelLeftOpen from "@lucide/svelte/icons/panel-left-open";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
-  import { percent, t } from "../i18n";
+  import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import LayersChoice from "./LayersChoice.svelte";
   import ModeChoice from "./ModeChoice.svelte";
@@ -18,6 +15,7 @@
   import { roving } from "./roving";
   import SceneMenu from "./SceneMenu.svelte";
   import SexChoice, { sexShown } from "./SexChoice.svelte";
+  import { SHOWS } from "./shows";
   import ViewMenu from "./ViewMenu.svelte";
 
   // The tools over the figure: a rail at the stage's left edge, one stop of Tab with the arrows along it (ui/roving.ts),
@@ -40,7 +38,6 @@
   const ModeIcon = $derived(MODE_ICONS[viewer.mode]);
   const total = $derived(viewer.figure.meta.layers.length);
   const shown = $derived(viewer.figure.meta.layers.filter((l) => viewer.layers[l.id]).length);
-  const over = $derived(percent(lang, viewer.figure.stretch.threshold - 1)); // longer than at rest counts as stretched
 
   // how far each item's label and flyout go to clear the rail, which is two columns on a short stage
   function edges(rail: HTMLElement) {
@@ -156,49 +153,24 @@
     <!-- what the figure does: the muscles in use and the stretched ones, each in its colour (their legend is at the
            bottom right), and where its centre of mass lies -->
     <div class="rail-rule" role="separator"></div>
-    <div class="rail-item use">
-      <button
-        class="rail-button"
-        aria-label={t(lang, "inUse")}
-        aria-describedby="use-note"
-        aria-pressed={viewer.useShown}
-        onclick={() => viewer.setUseShown(!viewer.useShown)}
-      >
-        <Activity size={16} strokeWidth={1.75} />
-        <span class="swatch" aria-hidden="true"></span>
-      </button>
-      <span class="rail-label" aria-hidden="true">
-        {t(lang, "inUse")}<small id="use-note">{t(lang, "inUseNote")}</small>
-      </span>
-    </div>
-    <div class="rail-item stretch">
-      <button
-        class="rail-button"
-        aria-label={t(lang, "stretched")}
-        aria-describedby="stretch-note"
-        aria-pressed={viewer.stretchShown}
-        onclick={() => viewer.setStretchShown(!viewer.stretchShown)}
-      >
-        <MoveHorizontal size={16} strokeWidth={1.75} />
-        <span class="swatch" aria-hidden="true"></span>
-      </button>
-      <span class="rail-label" aria-hidden="true">
-        {t(lang, "stretched")}<small id="stretch-note">{t(lang, "stretchedNote", { percent: over })}</small>
-      </span>
-    </div>
-    <div class="rail-item centre">
-      <button
-        class="rail-button"
-        aria-label={t(lang, "centre")}
-        aria-describedby="centre-note"
-        aria-pressed={viewer.scene.centre === "on"}
-        onclick={() => viewer.setScene({ centre: viewer.scene.centre === "on" ? "off" : "on" })}
-      >
-        <Crosshair size={16} strokeWidth={1.75} />
-      </button>
-      <span class="rail-label" aria-hidden="true">
-        {t(lang, "centre")}<small id="centre-note">{t(lang, "centreNote")}</small>
-      </span>
-    </div>
+    {#each SHOWS as show (show.id)}
+      <div class="rail-item {show.id}">
+        <button
+          class="rail-button"
+          aria-label={t(lang, show.label)}
+          aria-describedby="{show.id}-note"
+          aria-pressed={show.on(viewer)}
+          onclick={() => show.set(viewer, !show.on(viewer))}
+        >
+          <show.icon size={16} strokeWidth={1.75} />
+          {#if show.colour}
+            <span class="swatch" aria-hidden="true"></span>
+          {/if}
+        </button>
+        <span class="rail-label" aria-hidden="true">
+          {t(lang, show.label)}<small id="{show.id}-note">{show.note(viewer)}</small>
+        </span>
+      </div>
+    {/each}
   </div>
 </div>
