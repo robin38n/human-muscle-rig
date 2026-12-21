@@ -15,7 +15,7 @@ BUDGET = 45_000  # triangles of the lighter model (ADR 2, D5)
 def built():
     path = BUILD / "lite.pkl"
     if not path.exists():
-        pytest.skip("no build/lite.pkl: run `uv run python -m pipeline.lite`")
+        pytest.skip("no build/lite.pkl: run `uv run python -m pipeline all`")
     return pickle.loads(path.read_bytes())
 
 

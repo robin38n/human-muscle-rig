@@ -7,7 +7,7 @@ The skinning checks hold independent implementations (OpenUSD's UsdSkel, Blender
 three.js, RealityKit) to the reference positions in build/verify/reference.json. Most checks run on both
 models, the full one and the lighter one (`variant` "full" or "lite", ADR 13.7).
 
-The checks live in checks/, a module per area. The names other code reads as verify.X (tests, bake, space, lite, an
+The checks live in checks/, a module per area. The names other code reads as verify.X (tests, bake, space, an
 outside build) stay importable from here, hence the noqa.
 """
 

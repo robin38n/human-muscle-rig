@@ -4,7 +4,6 @@ The surface is the boundary of the body's solid on the geometry stage's lattice 
 every structure, the head, and the body cavities. Hands and feet are their own structures closed up, with fingers
 of flesh and a front of the foot that hints at the toes, the head is set back where it meets the neck, and a limb
 parts from what it only touches. The skin weights follow the full model's chain (ADR 13.6).
-`uv run python -m pipeline.lite` builds it and writes renders.
 """
 
 import pickle
@@ -15,7 +14,7 @@ from scipy.spatial import ConvexHull, cKDTree
 from skimage import measure
 
 from . import catalog, geometry, kept, meshops, model, rig, shade, skin, voxel
-from .paths import BODIES, BODY, BUILD, ROOT, build_of
+from .paths import BODIES, BODY, BUILD, build_of
 
 TRIANGLES = 38_000  # the whole surface after decimation
 EXTREMITY_TRIANGLES = 5_000  # of them in both hands and feet
@@ -941,121 +940,3 @@ def _assemble(log):
                 lite.instances.append(model.Instance(instance_id, s, c, side, int(count[c])))
     log(f"lighter model: {len(faces)} triangles, {len(source)} vertices after the split, {(count > 0).sum()} cells")
     return lite
-
-
-# ------------------------------------------------------------------------------------------------- checking by eye
-
-
-def _layers(m, matrices=None):
-    """Layers of a model for blender_ops.render, posed by skin matrices, in the default palette."""
-    from . import pose
-
-    palette = model.palette_image()
-    out = []
-    for layer in m.layers.values():
-        row = np.clip(np.round(layer.occlusion * (model.PALETTE_ROWS - 1)).astype(int), 0, model.PALETTE_ROWS - 1)
-        V = layer.V.astype(np.float64)
-        if matrices is not None:
-            V = pose.skin(V, layer.joints, layer.weights, matrices)
-        out.append({"V": V, "F": layer.F, "color": palette[row, layer.cell.astype(int) * model.CELL_PX, :3] / 255})
-    return out
-
-
-def deformation(m, lite, frames):
-    """{frame: ((distorted, flipped) of the lighter model, the same of the full model's soft tissue)}."""
-    from . import verify
-
-    soft = model.Model(m.skeleton, {k: v for k, v in m.layers.items() if k != "bones"})
-    return {name: (verify.deformation(lite, q)[:2], verify.deformation(soft, q)[:2]) for name, q in frames.items()}
-
-
-def check(out, poses=(), log=print):
-    """Renders of the lighter model beside the full one, and its deformation in the poses and clips, into `out`."""
-    from PIL import Image, ImageDraw
-
-    from . import blender_ops, pose
-    from . import build as release
-
-    m = model.build(log)
-    lite = build(log)
-    sk = m.skeleton
-    out.mkdir(parents=True, exist_ok=True)
-    motion = pose.Motion.of(m)
-    frames = {f"pose {name}": motion.local(name)[0] for name in motion.poses}
-    for clip in release.sample_clips(m, motion):
-        frames.update({f"{clip['name']} frame {f}": q for f, q in enumerate(clip["rotations"])})
-    measured = deformation(m, lite, frames)
-    for kind in ("pose", "frame"):
-        mine = {k: v for k, v in measured.items() if (kind == "pose") == k.startswith("pose ")}
-        for i, what in enumerate(("distorted", "flipped")):
-            name = max(mine, key=lambda k: mine[k][0][i])
-            log(f"{kind}s: at most {mine[name][0][i]:.2%} {what} ({name}; full soft tissue {mine[name][1][i]:.2%})")
-    ranked = sorted(measured, key=lambda k: -max(measured[k][0]))
-    (out / "deformation.txt").write_text(
-        "".join(
-            f"{k:40s} lite {measured[k][0][0]:.2%} {measured[k][0][1]:.2%}  "
-            f"full {measured[k][1][0]:.2%} {measured[k][1][1]:.2%}\n"
-            for k in ranked
-        )  # fmt: skip
-    )
-
-    def sheet(name, views, size):
-        tiles = []
-        for label, layers, az, el, centre, height in views:
-            path = out / "tile.png"
-            blender_ops.render(layers, path, az, el, tuple(centre), height, size, samples=16)
-            tile = Image.open(path).convert("RGB")
-            ImageDraw.Draw(tile).text((6, 4), label, fill=(0, 0, 0))
-            tiles.append(tile)
-        (out / "tile.png").unlink()
-        w, h = tiles[0].size
-        image = Image.new("RGB", (w * len(tiles), h), "white")
-        for i, tile in enumerate(tiles):
-            image.paste(tile, (i * w, 0))
-        image.save(out / f"{name}.png")
-
-    def pair(az, el, centre, height, matrices=None, label=""):
-        return [
-            (f"{kind} {label}{az}", _layers(x, matrices), az, el, centre, height)
-            for kind, x in (("full", m), ("lite", lite))
-        ]
-
-    sheet("rest", pair(0, 5, (0, 0.9, 0), 1.95) + pair(180, 5, (0, 0.9, 0), 1.95), (480, 760))
-    head = sk.positions[sk.index("head")] + [0, 0.04, 0.02]
-    sheet("head", pair(20, 5, head, 0.34) + pair(110, 5, head, 0.34) + pair(200, 5, head, 0.34), (420, 480))
-    hand = sk.positions[sk.index("hand_r")] + [0, -0.07, 0]
-    sheet("hand", pair(0, 0, hand, 0.26) + pair(180, 0, hand, 0.26) + pair(270, 0, hand, 0.26), (360, 480))
-    foot = sk.positions[sk.index("foot_r")] + [0, -0.03, 0.05]
-    sheet("foot", pair(30, 10, foot, 0.3) + pair(270, 10, foot, 0.3) + pair(150, 10, foot, 0.3), (420, 420))
-    layer = lite.layers["body"]
-    for name in list(poses) or ranked[:4]:
-        matrices = pose.skin_matrices(sk, pose.world_matrices(sk, frames[name]))
-        posed = _layers(lite, matrices)[0]["V"]
-        lo, hi = posed.min(axis=0), posed.max(axis=0)
-        views = pair(30, 5, (lo + hi) / 2, (hi - lo).max() * 1.05, matrices, name + " ")
-        # close up where most triangles distort or flip
-        V0, F = layer.V.astype(np.float64), layer.F.astype(np.int64)
-        ratio = meshops.face_areas(posed, F) / np.maximum(meshops.face_areas(V0, F), 1e-12)
-        n0 = np.cross(V0[F[:, 1]] - V0[F[:, 0]], V0[F[:, 2]] - V0[F[:, 0]])
-        n1 = np.cross(posed[F[:, 1]] - posed[F[:, 0]], posed[F[:, 2]] - posed[F[:, 0]])
-        turned = np.einsum("nij,nj->ni", matrices[layer.joints[F[:, 0], 0], :3, :3], n0)
-        bad = (ratio < 0.35) | (ratio > 2.8) | (np.einsum("ij,ij->i", turned, n1) < 0)
-        centres = posed[F[bad]].mean(axis=1)
-        crowd = cKDTree(centres).query_ball_point(centres, 0.08, return_length=True)
-        focus = centres[crowd.argmax()]
-        for az in (30, 120, 210, 300):
-            views += pair(az, 15, focus, 0.4, matrices, name + " ")
-        sheet(name.replace(" ", "_"), views, (420, 520))
-    return measured
-
-
-if __name__ == "__main__":
-    import sys
-    from pathlib import Path
-
-    from . import parallel
-    from .paths import CACHE
-
-    target = Path(sys.argv[1]) if len(sys.argv) > 1 else BUILD / "renders" / "lite"
-    with parallel.one_run_at_a_time(CACHE.resolve() / "pipeline.lock", f"lite in {ROOT}"):
-        check(target, sys.argv[2:])
