@@ -13,6 +13,7 @@
   import { download } from "./download";
   import { shelved } from "./lists";
   import OpenFile from "./OpenFile.svelte";
+  import { phone } from "./phone.svelte";
   import { filters, say, setFold } from "./shared.svelte";
   import Shelf from "./Shelf.svelte";
   import { tip } from "./tip";
@@ -100,6 +101,7 @@
       aria-label={t(lang, "filterMoves")}
       bind:this={search}
       bind:value={filters.clips}
+      onfocus={() => (phone.tall = true)}
       onkeydown={filterKeys}
     />
     {#if filters.clips}
@@ -167,27 +169,29 @@
     <p class="hint file-problem">{problem}</p>
   {/if}
 </div>
-<div class="tab-foot rows">
-  <button class="btn" onclick={() => viewer.maker.makeClip()} use:tip={{ note: t(lang, "newMoveHint") }}>
-    <Plus size={15} strokeWidth={1.75} />{t(lang, "newMove")}
-  </button>
-  <button
-    class="btn"
-    disabled={!viewer.figure.clip || viewer.figure.clip === viewer.maker.madeKey}
-    onclick={() => viewer.maker.makeClip(viewer.figure.clip)}
-    use:tip={{ note: t(lang, "editMoveHint") }}
-  >
-    <PencilLine size={15} strokeWidth={1.75} />{t(lang, "editMove")}
-  </button>
-  <div class="file-actions">
-    <OpenFile {viewer} onproblem={(text) => (problem = text)} />
+{#if !phone.on}
+  <div class="tab-foot rows">
+    <button class="btn" onclick={() => viewer.maker.makeClip()} use:tip={{ note: t(lang, "newMoveHint") }}>
+      <Plus size={15} strokeWidth={1.75} />{t(lang, "newMove")}
+    </button>
     <button
       class="btn"
-      disabled={!viewer.figure.motion.savable}
-      onclick={save}
-      use:tip={{ note: t(lang, "saveFileHint") }}
+      disabled={!viewer.figure.clip || viewer.figure.clip === viewer.maker.madeKey}
+      onclick={() => viewer.maker.makeClip(viewer.figure.clip)}
+      use:tip={{ note: t(lang, "editMoveHint") }}
     >
-      <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
+      <PencilLine size={15} strokeWidth={1.75} />{t(lang, "editMove")}
     </button>
+    <div class="file-actions">
+      <OpenFile {viewer} onproblem={(text) => (problem = text)} />
+      <button
+        class="btn"
+        disabled={!viewer.figure.motion.savable}
+        onclick={save}
+        use:tip={{ note: t(lang, "saveFileHint") }}
+      >
+        <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
+      </button>
+    </div>
   </div>
-</div>
+{/if}

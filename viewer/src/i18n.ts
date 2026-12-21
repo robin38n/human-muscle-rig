@@ -17,6 +17,7 @@ const UI = {
   isolate: ["Isolate", "Isoliert"],
   opacity: ["Opacity", "Deckkraft"],
   clickSelects: ["Click selects", "Klick wählt"],
+  tapSelects: ["Tap selects", "Tippen wählt"],
   pickBones: ["Bones", "Knochen"],
   pickAll: ["All layers", "Alle Ebenen"],
   pickSolidNote: [
@@ -187,6 +188,8 @@ const UI = {
   joints: ["Joints", "Gelenke"],
   moves: ["Clips", "Clips"],
   debug: ["Debug", "Debug"],
+  view: ["View", "Ansicht"],
+  lowerSheet: ["Make the list lower", "Liste verkleinern"],
 
   // anatomy
   search: ["Search muscles, bones, tendons", "Muskeln, Knochen, Sehnen suchen"],
@@ -382,6 +385,7 @@ const UI = {
     "Solange die Figur ihren Halt behält, ein Gelenk an der Figur ziehen oder über seine Drehungen bewegen.",
   ],
   resetValue: ["{name}: back to where the editing started", "{name}: zurück zum Stand vor der Bearbeitung"],
+  undo: ["Undo", "Rückgängig"],
   resetPose: ["Reset pose", "Pose zurücksetzen"],
   resetPoseHint: ["Back to the pose the editing started from", "Zurück zur Pose, von der die Bearbeitung ausging"],
   copyAngles: ["Copy angles", "Winkel kopieren"],
@@ -508,6 +512,10 @@ const UI = {
     "Figur anklicken, dann: Die Pfeiltasten wechseln Pose oder Clip, Umschalt und Pfeiltasten drehen sie.",
   ],
   keysHintMore: ["All keys", "Alle Tasten"],
+  touchHint: [
+    "Drag to turn the figure, pinch to zoom, tap a muscle to see its name.",
+    "Ziehen dreht die Figur, zwei Finger zoomen, Tippen auf einen Muskel zeigt seinen Namen.",
+  ],
   closeHint: ["Close the hint", "Hinweis schließen"],
   creditShort: ["CC BY 4.0 · adapted from BodyParts3D, © DBCLS", "CC BY 4.0 · nach BodyParts3D, © DBCLS"],
   aboutCredit: ["Credit and licence", "Quelle und Lizenz"],

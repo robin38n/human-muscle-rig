@@ -87,3 +87,9 @@ export function jointRows(handles: Handle[]): JointRow[] {
   }
   return [...rows.values()];
 }
+
+/** The handle nearest to a point of the stage. */
+export function nearest(at: Record<string, [number, number]>, x: number, y: number): string | undefined {
+  const far = ([, [hx, hy]]: [string, [number, number]]) => Math.hypot(hx - x, hy - y);
+  return Object.entries(at).sort((a, b) => far(a) - far(b))[0]?.[0];
+}

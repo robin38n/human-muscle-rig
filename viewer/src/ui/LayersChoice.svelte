@@ -12,6 +12,7 @@
       class="check"
       type="checkbox"
       checked={viewer.layers[l.id]}
+      disabled={viewer.solidOnly}
       onchange={(e) => viewer.setLayers({ [l.id]: e.currentTarget.checked })}
     />
     {layerName(viewer.lang, l.id)}

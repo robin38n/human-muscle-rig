@@ -5,6 +5,7 @@ import { viewHandedOver } from "./bodies";
 import Stage from "./Stage.svelte";
 import { Viewer } from "./state.svelte";
 import Hint from "./ui/Hint.svelte";
+import { watchPhone } from "./ui/phone.svelte";
 import Skip from "./ui/Skip.svelte";
 import "./app.css";
 
@@ -21,6 +22,7 @@ const fonts = Promise.race([
 ]);
 
 const loaded = () => document.querySelector("#boot")?.remove();
+watchPhone();
 
 async function init() {
   const [viewer] = await Promise.all([Viewer.load(canvas, MODEL), fonts]);

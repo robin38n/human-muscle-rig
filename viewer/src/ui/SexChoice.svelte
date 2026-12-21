@@ -18,9 +18,11 @@
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import { blocked } from "../state/layout";
+  import { phone } from "./phone.svelte";
   import { tip } from "./tip";
 
-  // The male body, the female one, or both side by side: one comparison at a time, of the models or of the sexes.
+  // The male body, the female one, or both side by side, which a phone has no room for. One comparison at a time, of the
+  // models or of the sexes.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const sex = $derived(sexShown(viewer));
@@ -31,7 +33,7 @@
 </script>
 
 <div class="seg">
-  {#each SEXES as s (s.id)}
+  {#each SEXES.filter((s) => s.id !== "compare" || !phone.on) as s (s.id)}
     <button
       aria-pressed={sex.id === s.id}
       disabled={s.id === "compare" && blocked(viewer.layout, "sexes")}

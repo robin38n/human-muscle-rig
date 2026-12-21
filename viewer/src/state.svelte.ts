@@ -31,7 +31,7 @@ import {
 } from "./engine/solver";
 import { type Role, ROLES } from "./engine/roles";
 import { wireStage } from "./engine/stage";
-import { createView, type View } from "./engine/view";
+import { type CameraState, createView, sameFraming, type View } from "./engine/view";
 import * as look from "./look";
 import { patchPick, toggleCells } from "./selection";
 import { DebugStates } from "./state/debug";
@@ -45,7 +45,8 @@ import { save, saved } from "./storage";
 
 const MODES: Mode[] = ["normal", "xray", "isolate"];
 
-export const TABS = ["anatomy", "poses", "moves", "joints", "debug"] as const;
+/** Every tab; the panel shows those of the screen it is on (ui/Panel.svelte). */
+export const TABS = ["anatomy", "poses", "moves", "joints", "debug", "view"] as const;
 export type Tab = (typeof TABS)[number];
 
 const LANG_KEY = "hmr.lang";
@@ -123,6 +124,7 @@ export class Viewer {
   readonly handles: Handle[];
   readonly canvas: HTMLCanvasElement;
   #view: View;
+  #framed: CameraState | null = null; // the camera as it last framed the whole figure
   #drag: { handle: Handle; plane: THREE.Plane; pane: number } | null = null;
   #shows = false; // handles or marks were placed in the last frame (#place)
   #pick: ReturnType<typeof setTimeout> | undefined; // the pause before a pose the keys stepped to is placed (pickPose)
@@ -144,7 +146,9 @@ export class Viewer {
     const parts = await loadFigure(base, shelf, startBody(bodies, location.search), glb);
     const scene = new THREE.Scene();
     scene.add(...Object.values(parts.figures).map((f) => f!.scene), ...parts.setups.values());
-    const view = createView(canvas, scene);
+    // a third pixel per side costs a phone twice the work and shows little
+    const most = matchMedia("(pointer: coarse)").matches ? 2 : Infinity;
+    const view = createView(canvas, scene, Math.min(window.devicePixelRatio, most));
     return new Viewer({ ...parts, bodies, canvas, view, pickers: pickersOf(view.renderer, scene, parts), base, shelf });
   }
 
@@ -456,6 +460,21 @@ export class Viewer {
   /** Look at the figure as it is posed now, from the starting direction. */
   resetView() {
     this.#view.reset(model.figureBox(this.figure.model));
+    this.#framed = this.#view.camera();
+  }
+
+  /**
+   * On a small stage: frame the whole figure, over the whole clip where one is shown, from the side it is looked at. Not
+   * once the view was zoomed or moved by hand, which has chosen what to see, until it is reset or shows a side anew.
+   * `room`: metres around it.
+   */
+  keepWhole(room: number) {
+    this.#view.resize(); // to the stage as laid out now
+    if (!this.#framed || sameFraming(this.#view.camera(), this.#framed)) {
+      this.#view.surround(this.figure.reaches(), room);
+      this.#framed = this.#view.camera();
+    }
+    this.render(); // before the page is drawn: a canvas that changed its size is empty
   }
 
   setView(spec: ViewSpec) {
@@ -493,6 +512,7 @@ export class Viewer {
         break;
       case "preset":
         view.look(PRESETS[action.preset], figure());
+        this.#framed = view.camera();
         break;
       case "reset":
         this.resetView();
@@ -969,13 +989,20 @@ export class Viewer {
     this.beside?.only(use?.figure === "other" ? use.variant : "none");
   }
 
-  // A click is a press and release in place; anything longer turns the camera.
+  // A click is a press let go where it began, a finger's a little less exactly; one that moves away turns the camera, and
+  // a second finger zooms it.
   #listen() {
-    let down: { x: number; y: number } | null = null;
-    this.canvas.addEventListener("pointerdown", (e) => (down = e.button === 0 ? { x: e.clientX, y: e.clientY } : null));
-    this.canvas.addEventListener("pointerup", (e) => {
-      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5) this.click(e.clientX, e.clientY);
-      down = null;
+    let press: { x: number; y: number } | null = null;
+    this.canvas.addEventListener("pointerdown", (e) => {
+      press = e.button === 0 && e.isPrimary ? { x: e.clientX, y: e.clientY } : null;
+    });
+    this.canvas.addEventListener("pointermove", (e) => {
+      const slip = e.pointerType === "touch" ? 10 : 5;
+      if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= slip) press = null;
+    });
+    this.canvas.addEventListener("pointerup", () => {
+      if (press) this.click(press.x, press.y);
+      press = null;
     });
     wireStage(this.canvas, {
       act: (action, byKey) => this.navigate(action, byKey),

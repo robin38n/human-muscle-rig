@@ -58,6 +58,12 @@ export function wireStage(canvas: HTMLCanvasElement, input: StageInput) {
     { passive: false },
   );
 
+  // Safari sends gesture events for fingers on a touch screen too, which the orbit controls follow by their pointers
+  const fingers = new Set<number>();
+  canvas.addEventListener("pointerdown", (e) => e.pointerType === "touch" && fingers.add(e.pointerId));
+  for (const end of ["pointerup", "pointercancel"] as const)
+    canvas.addEventListener(end, (e) => fingers.delete(e.pointerId));
+
   let scale = 1;
   canvas.addEventListener("gesturestart", (e) => {
     e.preventDefault();
@@ -66,7 +72,7 @@ export function wireStage(canvas: HTMLCanvasElement, input: StageInput) {
   canvas.addEventListener("gesturechange", (e) => {
     e.preventDefault();
     const g = e as GestureLike;
-    if (input.free() && g.scale > 0)
+    if (input.free() && g.scale > 0 && !fingers.size)
       input.act({ kind: "zoom", factor: g.scale / scale, at: { x: g.clientX, y: g.clientY } }, false);
     scale = g.scale;
   });

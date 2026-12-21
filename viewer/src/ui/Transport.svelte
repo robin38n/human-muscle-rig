@@ -5,6 +5,7 @@
   import X from "@lucide/svelte/icons/x";
   import { clipName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
+  import { phone } from "./phone.svelte";
   import Range from "./Range.svelte";
   import { tip } from "./tip";
 
@@ -41,11 +42,21 @@
     oninput={(v) => viewer.scrub(v)}
   />
   <span class="time num">{viewer.figure.time.toFixed(2)} / {duration.toFixed(2)} {t(lang, "seconds")}</span>
-  <div class="seg" role="group" aria-label={t(lang, "speed")}>
-    {#each SPEEDS as s (s)}
-      <button aria-pressed={viewer.speed === s} onclick={() => (viewer.speed = s)}>{s}×</button>
-    {/each}
-  </div>
+  {#if phone.on}
+    <button
+      class="btn num"
+      aria-label="{t(lang, 'speed')}: {viewer.speed}×"
+      onclick={() => (viewer.speed = SPEEDS[(SPEEDS.indexOf(viewer.speed) + 1) % SPEEDS.length])}
+    >
+      {viewer.speed}×
+    </button>
+  {:else}
+    <div class="seg" role="group" aria-label={t(lang, "speed")}>
+      {#each SPEEDS as s (s)}
+        <button aria-pressed={viewer.speed === s} onclick={() => (viewer.speed = s)}>{s}×</button>
+      {/each}
+    </div>
+  {/if}
   <button
     class="icon-btn"
     aria-pressed={viewer.loop}

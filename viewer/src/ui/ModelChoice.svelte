@@ -18,9 +18,10 @@
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import { blocked } from "../state/layout";
+  import { phone } from "./phone.svelte";
   import { tip } from "./tip";
 
-  // The full model, the lighter one, or both side by side.
+  // The full model, the lighter one, or both side by side, which a phone has no room for.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const model = $derived(modelShown(viewer));
@@ -31,7 +32,7 @@
 </script>
 
 <div class="seg">
-  {#each MODELS as m (m.id)}
+  {#each MODELS.filter((m) => m.id !== "compare" || !phone.on) as m (m.id)}
     <button
       aria-pressed={model.id === m.id}
       disabled={m.id === "compare" && blocked(viewer.layout, "models")}

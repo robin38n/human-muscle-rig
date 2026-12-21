@@ -1,0 +1,443 @@
+/* A phone (ui/phone.svelte.ts, docs/adr/viewer-phone.md): the figure over the whole screen, the tabs as a bar at its
+   foot, the chosen tab's sheet and the player between the two. On its side the bar and the sheet stand at the right. */
+:root.phone {
+  --text: 16px; /* below it iOS zooms into a field that takes focus */
+  --text-2: 14px;
+  --text-3: 12px;
+  --panel: 0px;
+  --bar: calc(58px + env(safe-area-inset-bottom));
+  --sheet: 0px;
+  --player: 0px;
+  --picks: 0px;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+}
+:root.phone.sheet {
+  --sheet: 44dvh;
+}
+:root.phone.player {
+  --player: 60px;
+}
+:root.phone.picks {
+  --picks: 48px;
+}
+.phone body {
+  height: 100%;
+  overflow: hidden;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.phone #view {
+  position: fixed;
+  height: calc(100dvh - var(--bar) - var(--sheet) - var(--player) - var(--picks));
+  -webkit-touch-callout: none;
+}
+.phone .stage {
+  position: fixed;
+  inset: 0 0 calc(var(--bar) + var(--sheet));
+  height: auto;
+}
+.phone #panel {
+  position: fixed;
+  inset: auto 0 0;
+  width: auto;
+  height: calc(var(--bar) + var(--sheet));
+  box-shadow: 0 -1px 0 var(--line);
+}
+
+/* the bar */
+.phone .tabs {
+  order: 1;
+  flex: none;
+  height: var(--bar);
+  padding: 0 4px env(safe-area-inset-bottom);
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+}
+.phone .tabs button {
+  justify-content: center;
+  padding: 0;
+  border-radius: 0;
+  line-height: 16px;
+}
+.phone .tabs button:hover {
+  background: none;
+  color: var(--ink-3);
+}
+.phone .tabs button[aria-selected="true"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.phone .tabs button[aria-selected="true"]::after {
+  inset: -1px 14px auto;
+}
+.phone .tab-icon .lucide {
+  width: 22px;
+  height: 22px;
+}
+
+/* the sheet: one scroll, under the grabber that folds it away */
+.phone .grabber {
+  flex: none;
+  height: 24px;
+  touch-action: none;
+}
+.phone .grabber::before {
+  content: "";
+  display: block;
+  width: 36px;
+  height: 4px;
+  margin: auto;
+  border-radius: 2px;
+  background: var(--line-strong);
+}
+.phone .tab-pane {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-top: 52px; /* what scrolls into view stops below the search or a joint's name */
+}
+.phone .scroll {
+  flex: none;
+  overflow: visible;
+  padding: 4px 16px 20px;
+}
+.phone .search {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex: none;
+  margin: 0;
+  padding: 2px 16px 8px;
+  background: var(--surface);
+}
+.phone .search > .lucide {
+  left: 27px;
+}
+.phone .search .icon-btn {
+  right: 18px;
+}
+.phone .search .key-hint {
+  display: none;
+}
+.phone .search input {
+  height: 44px;
+  padding-left: 36px;
+}
+.phone.tall #panel {
+  height: 100dvh;
+  padding-top: env(safe-area-inset-top);
+}
+.phone .search:has(input:focus) ~ .scroll {
+  padding-bottom: 50dvh; /* the keyboard covers the lower half */
+}
+.phone .structure-list {
+  padding: 0 8px 20px;
+}
+
+/* what a finger presses is 44 px, what stands beside another button at least 36 px */
+.phone .choice,
+.phone .section-head,
+.phone .shelf-head,
+.phone .row-main {
+  min-height: 44px;
+}
+.phone .section-head,
+.phone .twirl {
+  height: 44px;
+}
+.phone .twirl {
+  width: 36px;
+}
+.phone .side {
+  width: 44px;
+  height: 36px;
+  font-size: var(--text-2);
+}
+.phone .seg button {
+  min-height: 36px;
+}
+.phone .btn {
+  min-height: 44px;
+}
+.phone .icon-btn {
+  width: 44px;
+  height: 44px;
+}
+.phone .select {
+  height: 40px;
+  font-size: var(--text-2);
+}
+.phone .slider .undo {
+  width: 40px;
+  height: 36px;
+}
+.phone .range {
+  --thumb: 24px;
+  height: 36px;
+}
+.phone .range::-webkit-slider-thumb {
+  margin-top: -10px;
+}
+.phone .switch {
+  width: 46px;
+  height: 28px;
+  border-radius: 14px;
+}
+.phone .switch::after {
+  width: 24px;
+  height: 24px;
+}
+.phone .switch:checked::after {
+  left: 20px;
+}
+.phone .check {
+  width: 22px;
+  height: 22px;
+  background-size: 16px;
+}
+/* a finger leaves no pointer behind: the row last pressed is not one pointed at */
+.phone
+  :is(.row-main, .section-head, .twirl, .shelf-head, .choice):hover:not([aria-pressed="true"], [aria-selected="true"]) {
+  background: none;
+}
+.phone
+  :is(.row-main, .section-head, .twirl, .shelf-head, .choice):active:not(
+    [aria-pressed="true"],
+    [aria-selected="true"]
+  ) {
+  background: var(--fill);
+}
+
+/* over the figure */
+.phone .about-model,
+.phone .home {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 6px);
+  pointer-events: auto;
+}
+.phone .about-model {
+  left: calc(env(safe-area-inset-left) + 4px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 12px;
+  color: var(--ink-2);
+  font-size: var(--text-2);
+}
+.phone.sheet .about-model {
+  display: none; /* the figure's head is there; View has the credit too */
+}
+.phone .about-model .product {
+  font-weight: 500;
+}
+.phone .home {
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+.phone .stage-note {
+  top: calc(env(safe-area-inset-top) + 58px);
+  left: 16px;
+  right: 16px;
+}
+.phone .stage-foot {
+  left: 12px;
+  right: 12px;
+  bottom: calc(var(--player) + 8px);
+}
+.phone .transport {
+  position: absolute;
+  top: 100%;
+  width: 100%;
+  height: 52px;
+  margin-top: 8px;
+  padding: 0 4px;
+  background: none;
+  box-shadow: none;
+}
+.phone .transport .play {
+  width: 44px;
+  height: 44px;
+}
+.phone .transport .clip-name,
+.phone .transport .time {
+  display: none;
+}
+.phone .stage-foot .legend {
+  justify-self: start;
+  grid-template-columns: 28px auto;
+  width: auto;
+  padding: 8px 12px;
+}
+.phone .stage-foot .legend .ends {
+  display: none;
+}
+.phone .keys-hint {
+  padding: 6px 2px 6px 16px;
+  border-radius: 14px;
+}
+/* what was tapped, by name */
+.phone .picked {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+.phone .picked .chips {
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+.phone .picked .chip {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+  font-size: var(--text-2);
+}
+.phone .picked .link {
+  flex: none;
+  min-height: 36px;
+  font-size: var(--text-2);
+  pointer-events: auto;
+}
+
+/* the tools, in words (ui/ViewTab.svelte) */
+.view-tab section + section {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.view-tab h2 {
+  color: var(--ink-3);
+  font-size: var(--text-2);
+  font-weight: 500;
+}
+.view-tab .mode {
+  display: grid;
+  gap: 14px;
+}
+.view-tab .mode > .seg,
+.view-tab .pick .seg {
+  display: flex;
+}
+.view-tab .mode .seg button {
+  flex: 1;
+}
+.view-tab .mode .pick {
+  display: grid;
+  gap: 6px;
+}
+.view-tab .switch-row {
+  margin: 0;
+  padding: 8px 0;
+}
+.view-tab .switch-row small {
+  display: block;
+  color: var(--ink-3);
+  font-size: var(--text-2);
+}
+.view-tab .setting,
+.view-tab .option {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+}
+.view-tab .setting {
+  justify-content: space-between;
+  gap: 12px;
+}
+.view-tab .option {
+  gap: 12px;
+}
+.view-tab .models-row .seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.phone .view-grid {
+  grid-template-columns: 1fr auto;
+  gap: 10px 12px;
+  padding: 0;
+}
+.phone .view-grid kbd {
+  display: none;
+}
+.view-tab > .link {
+  min-height: 44px;
+  margin-top: 14px;
+  font-size: var(--text-2);
+}
+
+/* the joint chosen fills the sheet, the way back to the list at its head */
+.phone .inspector {
+  max-height: none;
+  padding: 0 16px 16px;
+  border-top: 0;
+  overflow: visible;
+}
+.phone .inspector:empty {
+  display: none;
+}
+.phone .inspector header {
+  top: 0;
+  margin-top: 0;
+  padding-top: 0;
+}
+.phone .tab-foot {
+  margin-top: 0;
+}
+
+@media (orientation: landscape) {
+  :root.phone {
+    --bar: calc(76px + env(safe-area-inset-right));
+  }
+  :root.phone.sheet {
+    --sheet: min(320px, 42vw);
+  }
+  .phone #view {
+    width: calc(100% - var(--bar) - var(--sheet));
+    height: calc(100dvh - var(--player) - var(--picks));
+  }
+  .phone .stage {
+    inset: 0 calc(var(--bar) + var(--sheet)) 0 0;
+  }
+  .phone #panel {
+    inset: 0 0 0 auto;
+    flex-direction: row;
+    width: calc(var(--bar) + var(--sheet));
+    height: auto;
+    box-shadow: -1px 0 0 var(--line);
+  }
+  .phone .tabs {
+    grid-template: repeat(5, 1fr) / 1fr;
+    width: var(--bar);
+    height: auto;
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+  .phone .tabs button[aria-selected="true"]::after {
+    inset: 10px auto 10px -1px;
+    width: 2px;
+    height: auto;
+  }
+  .phone .stage-foot {
+    left: calc(env(safe-area-inset-left) + 12px);
+  }
+  .phone.tall #panel {
+    height: auto;
+  }
+}

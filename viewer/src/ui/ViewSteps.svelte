@@ -17,10 +17,11 @@
   } from "../engine/navigate";
   import { type Key, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
+  import { phone } from "./phone.svelte";
   import { tip } from "./tip";
 
   // The camera without dragging or gestures: orbit, pan and zoom by steps (held, they move on), the six views, fit and
-  // reset, each naming its key on the stage, and what a two-finger scroll does.
+  // reset, each naming its key on the stage, and what a two-finger scroll does. A phone has neither keys nor a scroll.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -138,21 +139,23 @@
       </button>
     {/each}
   </div>
-  <div class="rule"></div>
-  <div class="scroll-use">
-    <span class="name" id="view-scroll">{t(lang, "scrollUse")}</span>
-    <div class="seg" role="group" aria-labelledby="view-scroll">
-      {#each SCROLL as s (s.use)}
-        <button
-          aria-pressed={viewer.scrollUse === s.use}
-          onclick={() => viewer.setScrollUse(s.use)}
-          use:tip={{ note: t(lang, "scrollNote") }}
-        >
-          {t(lang, s.label)}
-        </button>
-      {/each}
+  {#if !phone.on}
+    <div class="rule"></div>
+    <div class="scroll-use">
+      <span class="name" id="view-scroll">{t(lang, "scrollUse")}</span>
+      <div class="seg" role="group" aria-labelledby="view-scroll">
+        {#each SCROLL as s (s.use)}
+          <button
+            aria-pressed={viewer.scrollUse === s.use}
+            onclick={() => viewer.setScrollUse(s.use)}
+            use:tip={{ note: t(lang, "scrollNote") }}
+          >
+            {t(lang, s.label)}
+          </button>
+        {/each}
+      </div>
     </div>
-  </div>
+  {/if}
 </div>
 
 <style>

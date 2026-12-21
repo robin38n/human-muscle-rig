@@ -1,6 +1,6 @@
 # Layout
 
-What changes the picture sits on the figure; what you choose from sits in the panel.
+What changes the picture sits on the figure; what you choose from sits in the panel. A phone has a layout of its own ([On a phone](viewer-phone.md)).
 
 - **The rail** (`src/ui/Toolbar.svelte`, `src/ui/RailMenu.svelte`; the tools sit in the picture, not in a bar at the top): a column of buttons at the stage's left edge, near the top, as 3D anatomy viewers place their tools, in three groups: what is drawn, how it is looked at and what the figure does. Each shows its state. Its name and state show beside it at once while it is pointed at or has focus from the keyboard, with the reason where it is off; Escape hides that label until the pointer moves onto something or focus moves, and the pointer can move onto it (WCAG 1.4.13). The groups with choices open a flyout beside the rail (`src/ui/beside.ts`). One flyout at a time; a press outside, focus that leaves and Escape close it.
 - **The rail folds** into its first button (a disclosure) and unfolds again (`src/ui/fold.ts`). Escape closes an open flyout and nothing else of the rail.

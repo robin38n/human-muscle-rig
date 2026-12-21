@@ -376,6 +376,20 @@ describe("moving the camera by steps", () => {
     expect(front).toBeGreaterThan(back);
   });
 
+  it("surrounds a figure so that a turn round it keeps it in the pane, with no more room than asked", () => {
+    const view = createView(canvas(400, 600), new THREE.Scene()); // a phone's stage, lower than the figure is long
+    const lying = [-0.9, 0, 0.9].flatMap((x) => [0.05, 0.35].map((y) => new THREE.Vector3(x, y, 0.1)));
+    view.surround(lying, 0.05);
+    let room = Infinity; // from what comes nearest to an edge of the pane, over a whole turn
+    for (let i = 0; i < 48; i++) {
+      for (const [x, y] of view.project(lying)) room = Math.min(room, x, 400 - x, y, 600 - y);
+      view.orbit(Math.PI / 24, 0);
+    }
+    expect(room).toBeGreaterThan(0);
+    expect(room).toBeLessThan(20);
+    expect(view.camera().target).toEqual([expect.closeTo(0), expect.closeTo(0.2), expect.closeTo(0.1)]);
+  });
+
   it("frames a box from the direction it looks from now", () => {
     const view = createView(canvas(1000, 800), new THREE.Scene());
     view.setCamera({ type: "perspective", position: [3, 0.88, 3], target: [0, 0.88, 0], fov: 35 });

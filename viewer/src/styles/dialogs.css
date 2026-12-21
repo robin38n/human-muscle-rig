@@ -86,7 +86,7 @@ pre.code {
 .keys-help,
 .about {
   width: min(760px, calc(100vw - 32px));
-  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
   padding: 0;
   border: 0;
   border-radius: 12px;

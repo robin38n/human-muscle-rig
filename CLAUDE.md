@@ -23,4 +23,4 @@ A rigged muscle figure built by script from BodyParts3D 4.0, exported as GLB, US
 
 ## Viewer
 
-Minimal and quiet, the figure and its movement first. Desktop windows only: phone viewports are not a goal until the viewer is hosted. The owner reports flaws by pasting Debug-tab state JSON: save it and render it with `node tools/viewer-state.mjs state.json --ui` before judging.
+Minimal and quiet, the figure and its movement first. Two layouts, a desktop window and a phone ([On a phone](docs/adr/viewer-phone.md)): look at both after a change to the interface (`node tools/viewer-ui-shots.mjs`, and with `--phone`). The owner reports flaws by pasting Debug-tab state JSON: save it and render it with `node tools/viewer-state.mjs state.json --ui` before judging.

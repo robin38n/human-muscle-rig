@@ -1,6 +1,6 @@
 // Screenshots of the interface in its main states, to review a change to it by eye.
-// Usage: node tools/viewer-ui-shots.mjs [--out build/renders/ui] [--size 1440x900,900x700,640x800]
-//          [--lang en,de] [--theme light,dark]
+// Usage: node tools/viewer-ui-shots.mjs [--phone] [--out build/renders/ui] [--size 1440x900,900x700,640x800]
+//          [--lang en,de] [--theme light,dark]    (--phone: a phone's layout, --size 390x664,844x340,320x454)
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { openViewer, root } from "./viewer-session.mjs";
@@ -9,8 +9,9 @@ const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
   return i > 0 ? process.argv[i + 1] : fallback;
 };
+const phone = process.argv.includes("--phone");
 const outDir = resolve(root, arg("out", "build/renders/ui"));
-const sizes = arg("size", "1440x900,900x700,640x800").split(",");
+const sizes = arg("size", phone ? "390x664,844x340,320x454" : "1440x900,900x700,640x800").split(",");
 const langs = arg("lang", "en").split(",");
 const themes = arg("theme", "light,dark").split(",");
 
@@ -311,23 +312,85 @@ const SCENES = [
   ],
 ];
 
+// A phone's (docs/adr/viewer-phone.md): its tabs open and fold their sheet.
+const tab = (page, id) => page.locator(`#tab-${id}`).tap();
+const PHONE = [
+  ["start", async () => {}],
+  [
+    "tapped", // a muscle, named at the foot
+    async (page) => {
+      const box = await page.locator("#view").boundingBox();
+      await page.touchscreen.tap(box.x + box.width / 2 + 8, box.y + box.height * 0.36);
+    },
+  ],
+  ["anatomy", async (page) => tab(page, "anatomy")],
+  [
+    "anatomy-search", // the sheet over the whole screen
+    async (page) => {
+      await page.locator(".search input").tap();
+      await page.locator(".search input").fill("bi");
+    },
+  ],
+  ["anatomy-found", async (page) => page.locator(".structure .row-main").first().tap()], // makes room for the figure
+  [
+    "stills",
+    async (page) => {
+      await tab(page, "poses");
+      await pose(page, /^\s*(Planche)\s*$/).tap();
+    },
+  ],
+  [
+    "clips",
+    async (page) => {
+      await tab(page, "moves");
+      await pose(page, /^\s*(Jumping jack|Hampelmann)/).tap();
+      await page.evaluate(() => window.hmr.setPose({ clip: "jumping_jack", time: 0.5 })); // the same in every run
+    },
+  ],
+  ["clips-folded", async (page) => page.locator(".grabber").tap()],
+  ["joints", async (page) => tab(page, "joints")],
+  ["joint", async (page) => page.locator(".overlay .handle").nth(5).tap()], // its sliders in place of the list
+  ["view", async (page) => tab(page, "view")],
+  ["view-xray", async (page) => page.locator(".view-tab .mode .seg button").nth(1).tap()],
+  [
+    "in-use-stretched",
+    async (page) => {
+      await page.locator(".view-tab .mode .seg button").first().tap();
+      for (const i of [0, 1]) await page.locator(".view-tab .switch").nth(i).tap();
+      await tab(page, "poses");
+      await pose(page, /Deep lunge|Tiefer Ausfallschritt/).tap();
+    },
+  ],
+  [
+    "about",
+    async (page) => {
+      await page.locator(".grabber").tap();
+      await page.locator(".about-model").tap();
+    },
+  ],
+];
+
 mkdirSync(outDir, { recursive: true });
-const { page, errors, close } = await openViewer();
+const { page, errors, close } = await openViewer({ touch: phone });
 try {
   for (const size of sizes) {
     const [width, height] = size.split("x").map(Number);
     for (const lang of langs) {
       for (const theme of themes) {
         await page.setViewportSize({ width, height });
-        await page.evaluate(() => localStorage.clear()); // every run starts as a first visit
+        // every run starts as a first visit, in its language and theme
+        await page.evaluate(
+          ([lang, theme]) => {
+            localStorage.clear();
+            localStorage.setItem("hmr.lang", lang);
+            localStorage.setItem("hmr.theme", theme);
+          },
+          [lang, theme],
+        );
         await page.reload();
         await page.evaluate(() => window.hmr.ready);
-        await page.locator(`.panel-head button[lang="${lang}"]`).click();
-        await page.locator(".menu.theme > button").click();
-        await page.locator(`.menu.theme button[value="${theme}"]`).click();
-        await page.keyboard.press("Escape");
         await page.mouse.move(0, 0); // off the panel, where it would leave a hover
-        for (const [i, [name, act]] of SCENES.entries()) {
+        for (const [i, [name, act]] of (phone ? PHONE : SCENES).entries()) {
           const after = await act(page);
           if (!POINTER.has(name)) await away(page); // the interface at rest: no row or button drawn pointed at
           await page.waitForTimeout(150); // a frame, so the overlay follows the figure

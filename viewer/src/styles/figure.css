@@ -211,6 +211,11 @@
 .handle .hit {
   fill: transparent;
 }
+@media (pointer: coarse) {
+  .handle .hit {
+    r: 22px; /* these overlap: ui/Overlay.svelte takes the nearest */
+  }
+}
 .handle .rim,
 .joint-glyph .rim {
   fill: var(--handle);

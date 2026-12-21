@@ -68,6 +68,7 @@ export interface FigureParts {
 export const PANES: Variant[] = ["full", "lite"];
 
 const NONE = { made: null, madeKey: null, making: null };
+const MOMENTS = 12; // of a clip, looked at for the room it takes
 
 /**
  * A figure (GLOSSARY.md): one body as the viewer shows it, from its own data (metadata, skeleton, examples, library):
@@ -226,6 +227,26 @@ export class Figure {
     const box = model.figureBox(this.model);
     const props = this.setup ? this.setups.get(this.setup) : null;
     return props ? box.union(new THREE.Box3().setFromObject(props)) : box;
+  }
+
+  /**
+   * How far the figure reaches: its joints and the places on its skin the metadata names, the crown and the heels among
+   * them, as posed or over the whole clip shown.
+   */
+  reaches(): THREE.Vector3[] {
+    const places = Object.values(this.meta.anchors).flatMap(({ joint, offset }) => {
+      const bone = joint && this.model.boneByName.get(joint);
+      return bone && offset ? [() => bone.localToWorld(new THREE.Vector3(...offset))] : [];
+    });
+    const now = () => [...model.jointsAt(this.model), ...places.map((at) => at())];
+    if (!this.clip) return now();
+    const last = this.duration();
+    const points = Array.from({ length: MOMENTS + 1 }, (_, i) => {
+      model.setPose(this.model, this.clip, (i / MOMENTS) * last, null);
+      return now();
+    });
+    model.setPose(this.model, this.clip, this.time, null);
+    return points.flat();
   }
 
   /** The pose the viewer starts in, by key. */

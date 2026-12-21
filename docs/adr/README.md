@@ -66,7 +66,7 @@ The terms: [GLOSSARY.md](../../GLOSSARY.md). How to run: [README.md](../../READM
 
 ## The viewer
 
-- [Purpose and principles](viewer-purpose-and-principles.md): What the viewer is for: minimal, no UI animation, desktop windows.
+- [Purpose and principles](viewer-purpose-and-principles.md): What the viewer is for: minimal, no UI animation, a desktop window or a phone.
 - [Camera](viewer-camera.md): Dragging, trackpad, keys on the stage and the View menu: each a way to every view.
 - [Code structure](viewer-code-structure.md): How the viewer's code is organised: engine, state, tests.
 - [Compare](viewer-compare.md): The split stage: full model left, lighter right, everything shared.
@@ -74,6 +74,7 @@ The terms: [GLOSSARY.md](../../GLOSSARY.md). How to run: [README.md](../../READM
 - [Keyboard, help and assistive technology](viewer-keyboard-help-and-assistive-technology.md): Lists as trees, keys, the help, screen readers.
 - [Layout](viewer-layout.md): What sits on the figure and what sits in the panel.
 - [Models](viewer-models.md): The full and lighter models, loading and switching, the body switch.
+- [On a phone](viewer-phone.md): The layout for a phone: the sheet, the tools in words, fingers, what is left out.
 - [Patches](viewer-patches.md): How patch cells are painted in each view mode.
 - [Pose editing](viewer-pose-editing.md): The Joints tab, handles, starting from another pose, holds.
 - [Tabs](viewer-tabs.md): The tabs, motion files, the library, clips made in the viewer, keys.

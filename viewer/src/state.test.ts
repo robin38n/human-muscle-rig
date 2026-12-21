@@ -376,6 +376,35 @@ describe.skipIf(!meta)("the comparison of both models", () => {
   });
 });
 
+describe.skipIf(!meta)("the whole figure on a small stage", () => {
+  const m = meta!;
+
+  it("is framed as its pose changes until the view is zoomed by hand, and again from a reset on", () => {
+    const { v, camera, touched } = viewer(m);
+    v.keepWhole(0.1);
+    v.selectPose("planche");
+    v.keepWhole(0.1);
+    expect(touched.wholes).toHaveLength(2);
+    camera.position.set(0, 1, 0.5); // closer
+    v.keepWhole(0.1);
+    expect(touched.wholes).toHaveLength(2);
+    v.resetView();
+    v.keepWhole(0.1);
+    expect(touched.wholes).toHaveLength(3);
+  });
+
+  it("is taken by all a clip passes through, which leaves the clip where it is", () => {
+    const { v, figures } = viewer(m);
+    const posed = v.figure.reaches().length;
+    v.selectClip("turn");
+    v.scrub(1);
+    const before = figures.full.boneByName.get("spine_01")!.quaternion.toArray();
+    expect(v.figure.reaches().length).toBeGreaterThan(5 * posed);
+    expect(figures.full.boneByName.get("spine_01")!.quaternion.toArray()).toEqual(before);
+    expect(v.figure.time).toBe(1);
+  });
+});
+
 // ---- holds of the own pose, placed on the surfaces the pipeline rests the figure with
 
 describe.skipIf(!meta || !examples || !surfaces)("holds of the own pose", () => {

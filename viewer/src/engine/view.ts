@@ -6,10 +6,18 @@ import type { Vec3, ViewSpec } from "./meta";
 import { FARTHEST, NEAREST } from "./navigate";
 import { type Pane, paneAt as paneIn, panesOf } from "./panes";
 
+/** Whether two views look at the same point from as far away, whatever the side. */
+export function sameFraming(a: CameraState, b: CameraState): boolean {
+  const target = (c: CameraState) => new THREE.Vector3(...c.target);
+  const distance = (c: CameraState) => target(c).distanceTo(new THREE.Vector3(...c.position));
+  return target(a).distanceTo(target(b)) < 1e-3 && Math.abs(distance(a) - distance(b)) < 1e-3;
+}
+
 const DISTANCE = 6; // metres; orthographic framing does not depend on it
 const FIT_MARGIN = 1.05; // a figure that fits keeps this much room to the edge of its pane
 const HOME = { position: new THREE.Vector3(1.0, 1.25, 3.5), target: new THREE.Vector3(0, 0.88, 0) };
 const FRAME_MARGIN = 1.15; // a preset or a framing leaves this much room around the box, as reset does
+const TURNS = 24; // sides a figure is looked at from for the room it takes
 const POLE = 1e-3; // radians an orbit stays off straight up or down, where turning about the vertical is lost
 
 /** The orbit camera as plain numbers, for the debug state. */
@@ -69,6 +77,11 @@ export interface View {
   look(from: { azimuth: number; elevation: number }, box: THREE.Box3): void;
   /** Fit `box` from the direction the camera looks from now. */
   frame(box: THREE.Box3): void;
+  /**
+   * Fit `points`, with `room` metres around each, from the direction the perspective camera looks from now, just far
+   * enough that they stay in a pane when it turns round them.
+   */
+  surround(points: THREE.Vector3[], room: number): void;
   /** The current view as the camera of a verification shot (orthographic, by azimuth and elevation). */
   shotView(): ViewSpec;
   state: { camera: THREE.PerspectiveCamera | THREE.OrthographicCamera; dirty: boolean };
@@ -76,10 +89,11 @@ export interface View {
   controls: OrbitControls;
 }
 
-// Owns renderer, cameras, lights and orbit controls. render() draws one frame synchronously.
-export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View {
+// Owns renderer, cameras, lights and orbit controls. render() draws one frame synchronously. `density`: pixels drawn per
+// CSS pixel.
+export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene, density = window.devicePixelRatio): View {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
-  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.setPixelRatio(density);
   const backdrop = createBackdrop(scene);
 
   const persp = new THREE.PerspectiveCamera(35, 1, 0.05, 50);
@@ -458,6 +472,28 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
     lookAlong(state.camera.position.clone().sub(controls.target).normalize(), box);
   }
 
+  function surround(points: THREE.Vector3[], room: number) {
+    const direction = persp.position.clone().sub(controls.target).normalize();
+    const center = new THREE.Box3().setFromPoints(points).getCenter(new THREE.Vector3());
+    const [sin, cos] = [direction.y, Math.hypot(direction.x, direction.z)];
+    const tan = Math.tan(THREE.MathUtils.degToRad(persp.fov / 2));
+    let distance = NEAREST;
+    for (const point of points) {
+      const { x, y, z } = _a.copy(point).sub(center);
+      const radius = Math.hypot(x, z);
+      for (let turn = 0; turn < TURNS; turn++) {
+        const angle = (turn / TURNS) * 2 * Math.PI;
+        const [side, near] = [Math.abs(radius * Math.sin(angle)), radius * Math.cos(angle)];
+        const reach = Math.max((side + room) / persp.aspect, Math.abs(y * cos - near * sin) + room);
+        distance = Math.max(distance, y * sin + near * cos + reach / tan);
+      }
+    }
+    persp.position.copy(center).addScaledVector(direction, Math.min(distance, FARTHEST));
+    controls.target.copy(center);
+    use(persp);
+    controls.update();
+  }
+
   // a phone takes the GPU from a page in the background; three.js sets it up again, but nothing else asks for a frame
   canvas.addEventListener("webglcontextrestored", () => (state.dirty = true));
   const sized = new ResizeObserver(() => resize());
@@ -485,6 +521,7 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene): View 
     zoom,
     look,
     frame,
+    surround,
     shotView,
     state,
     renderer,

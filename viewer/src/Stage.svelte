@@ -2,23 +2,27 @@
   import Info from "@lucide/svelte/icons/info";
   import Maximize from "@lucide/svelte/icons/maximize";
   import Minimize from "@lucide/svelte/icons/minimize";
+  import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import { untrack } from "svelte";
   import { type Key, clipName, poseName, t } from "./i18n";
   import type { Viewer } from "./state.svelte";
   import { Fold } from "./ui/fold";
   import { FullScreen } from "./ui/fullscreen";
+  import Highlighted from "./ui/Highlighted.svelte";
   import KeysHint from "./ui/KeysHint.svelte";
   import Legend from "./ui/Legend.svelte";
   import LoadBar from "./ui/LoadBar.svelte";
   import Overlay from "./ui/Overlay.svelte";
+  import { phone } from "./ui/phone.svelte";
   import { about, railShown, rememberRail } from "./ui/shared.svelte";
   import Toolbar from "./ui/Toolbar.svelte";
   import Transport from "./ui/Transport.svelte";
 
   // What is drawn over the figure, in the page's main landmark beside the canvas (index.html): the rail of tools at the
   // top left, the note that Isolate shows nothing yet, the foot, and the button for full screen in the bottom right
-  // corner, with the way to the model's credit above it in full screen, where the panel and its credit are gone. It also
-  // keeps the stage's name, its help and its live region current.
+  // corner, with the way to the model's credit above it in full screen, where the panel and its credit are gone. On a
+  // phone the model's name, which opens its credit, and the way back to the starting view stand at the top instead, and
+  // what is highlighted at the foot. It also keeps the stage's name, its help and its live region current.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   let rail = $state(0); // how wide the rail is
@@ -48,6 +52,22 @@
   );
   const fullLabel = $derived(t(lang, full ? "fullScreenExit" : "fullScreen"));
 
+  // a phone's stage is small: the figure is framed whole again as its pose, its clip, its side or the stage changes
+  let width = $state(0);
+  let height = $state(0);
+  $effect(() => {
+    void [viewer.figure.pose, viewer.figure.clip, viewer.viewNote, width, height];
+    // clear of the name at the top and of what is highlighted at the foot, which a stage over a sheet has no room for
+    if (phone.on) untrack(() => viewer.keepWhole(phone.open ? 0.06 : 0.16));
+  });
+  $effect(() => {
+    const { classList } = document.documentElement;
+    classList.toggle("player", phone.on && viewer.figure.clip !== null);
+    // over a sheet what is highlighted stands below the figure, not on its feet: always in Anatomy, so that picking
+    // there does not move the figure
+    classList.toggle("picks", phone.on && phone.open && (viewer.tab === "anatomy" || viewer.highlight.size > 0));
+  });
+
   // the stage's name says what it shows
   const shown = $derived(
     viewer.figure.clip
@@ -62,7 +82,7 @@
     viewer.canvas.setAttribute("aria-label", t(lang, "stageLabel", { name: shown }));
     viewer.canvas.setAttribute("aria-roledescription", t(lang, "stageRole"));
     const help = document.getElementById("stage-help");
-    if (help) help.textContent = t(lang, "stageHelp");
+    if (help) help.textContent = t(lang, phone.on ? "touchHint" : "stageHelp");
   });
   // a change of view by key or here is read once, the last of quick presses, about 400 ms after it; not one made
   // before the rail was shown
@@ -107,54 +127,71 @@
 </script>
 
 {#if viewer.uiVisible}
-  <div class="stage" class:quiet bind:this={stage}>
+  <div class="stage" class:quiet bind:this={stage} bind:clientWidth={width} bind:clientHeight={height}>
     <h1 class="sr-only">{t(lang, "pageTitle", { name: viewer.figure.meta.name })}</h1>
     <Overlay {viewer} clear={12 + rail} />
     <!-- what the figure is doing, at the top in the middle, in sight with the rail folded too -->
     {#if viewer.mode === "isolate" && !viewer.highlight.size}
       <div class="stage-note"><p class="float">{t(lang, "isolateEmpty")}</p></div>
     {/if}
-    <Toolbar
-      {viewer}
-      {open}
-      onfold={() => {
-        fold.toggle();
-        open = fold.open;
-      }}
-      bind:width={rail}
-    />
+    {#if phone.on}
+      <button class="about-model" aria-haspopup="dialog" onclick={() => (about.open = true)}>
+        <span class="product">
+          {viewer.figure.meta.name} <span class="version">{viewer.figure.meta.version}</span>
+        </span>
+        <Info size={16} strokeWidth={1.75} />
+      </button>
+      <button class="home float" aria-label={t(lang, "resetView")} onclick={() => viewer.navigate({ kind: "reset" })}>
+        <RotateCcw size={20} strokeWidth={1.75} />
+      </button>
+    {:else}
+      <Toolbar
+        {viewer}
+        {open}
+        onfold={() => {
+          fold.toggle();
+          open = fold.open;
+        }}
+        bind:width={rail}
+      />
+    {/if}
     <div class="stage-foot">
       <KeysHint {viewer} />
       <Legend {viewer} />
       <LoadBar {viewer} />
+      {#if phone.on}
+        <Highlighted {viewer} />
+      {/if}
       {#if viewer.figure.clip}
         <Transport {viewer} />
       {/if}
     </div>
-    <div class="corner float">
-      {#if full}
+    {#if !phone.on}
+      <div class="corner float">
+        {#if full}
+          <div class="rail-item">
+            <button
+              class="rail-button"
+              aria-label={t(lang, "about")}
+              aria-haspopup="dialog"
+              onclick={() => (about.open = true)}
+            >
+              <Info size={16} strokeWidth={1.75} />
+            </button>
+            <span class="rail-label" aria-hidden="true">{t(lang, "about")}</span>
+          </div>
+        {/if}
         <div class="rail-item">
-          <button
-            class="rail-button"
-            aria-label={t(lang, "about")}
-            aria-haspopup="dialog"
-            onclick={() => (about.open = true)}
-          >
-            <Info size={16} strokeWidth={1.75} />
+          <button class="rail-button" aria-label={fullLabel} onclick={() => screen.toggle()}>
+            {#if full}
+              <Minimize size={16} strokeWidth={1.75} />
+            {:else}
+              <Maximize size={16} strokeWidth={1.75} />
+            {/if}
           </button>
-          <span class="rail-label" aria-hidden="true">{t(lang, "about")}</span>
+          <span class="rail-label" aria-hidden="true">{fullLabel}</span>
         </div>
-      {/if}
-      <div class="rail-item">
-        <button class="rail-button" aria-label={fullLabel} onclick={() => screen.toggle()}>
-          {#if full}
-            <Minimize size={16} strokeWidth={1.75} />
-          {:else}
-            <Maximize size={16} strokeWidth={1.75} />
-          {/if}
-        </button>
-        <span class="rail-label" aria-hidden="true">{fullLabel}</span>
       </div>
-    </div>
+    {/if}
   </div>
 {/if}

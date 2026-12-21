@@ -308,12 +308,11 @@ export function lowestPoint(model: Model, stride = 11): number {
   return lowest;
 }
 
+/** Where the joints of the posed figure are. */
+export const jointsAt = (model: Model) => model.bones.map((b) => b.getWorldPosition(new THREE.Vector3()));
+
 /** Box around the posed figure: its joints, widened by a hand's breadth for the flesh around them. */
-export function figureBox(model: Model): THREE.Box3 {
-  const box = new THREE.Box3();
-  for (const b of model.bones) box.expandByPoint(b.getWorldPosition(_v));
-  return box.expandByScalar(0.12);
-}
+export const figureBox = (model: Model) => new THREE.Box3().setFromPoints(jointsAt(model)).expandByScalar(0.12);
 
 /**
  * World position of a vertex in the rest pose. Computed through the skeleton, because the compressed GLB

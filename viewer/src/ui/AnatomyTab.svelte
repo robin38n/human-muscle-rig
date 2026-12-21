@@ -3,9 +3,11 @@
   import Search from "@lucide/svelte/icons/search";
   import X from "@lucide/svelte/icons/x";
   import { layerName, regionName, t } from "../i18n";
-  import { chipLabels, groupNames, groupViews, searchResults, sections, shownOn } from "../selection";
+  import { groupNames, groupViews, searchResults, sections, shownOn } from "../selection";
   import type { Viewer } from "../state.svelte";
   import GroupItem from "./GroupItem.svelte";
+  import Highlighted from "./Highlighted.svelte";
+  import { phone } from "./phone.svelte";
   import { folds, setFold } from "./shared.svelte";
   import StructureRow from "./StructureRow.svelte";
   import { tip } from "./tip";
@@ -24,7 +26,6 @@
   const single = $derived(list.filter((s) => s.kind === "layer" && s.groups.length === 1).map((s) => s.groups[0]));
   const found = $derived(searchResults(meta, views, query, shown));
   const owners = $derived(groupNames(views, lang));
-  const selection = $derived(chipLabels(meta, views, viewer.highlight, lang));
   // body regions start open, the bones closed; what is opened and closed is kept (./shared.svelte.ts)
   const isOpen = (key: string) => folds[`section ${key}`] ?? key !== "bones";
   let treeNode: HTMLElement | undefined = $state();
@@ -56,6 +57,7 @@
     aria-label={t(lang, "search")}
     bind:this={search}
     bind:value={query}
+    onfocus={() => (phone.tall = true)}
     onkeydown={searchKeys}
   />
   {#if query}
@@ -142,27 +144,6 @@
     <p class="hint">{t(lang, "liteListNote")}</p>
   {/if}
 </div>
-
-<div class="tray">
-  {#if selection.length}
-    <div class="tray-head">
-      <span>{t(lang, "highlighted")}</span>
-      <button class="link" onclick={() => viewer.setHighlight([])}>{t(lang, "clear")}</button>
-    </div>
-    <div class="chips">
-      {#each selection as chip (chip.key)}
-        <!-- the whole chip is the button that takes it away -->
-        <button
-          class="chip"
-          aria-label="{t(lang, 'remove')}: {chip.name}"
-          onclick={() => viewer.toggleHighlight(chip.cells)}
-          use:tip={t(lang, "remove")}
-        >
-          <i class="lamp all"></i>{chip.name}<X size={12} />
-        </button>
-      {/each}
-    </div>
-  {:else}
-    <p class="hint">{t(lang, "pickHint")}</p>
-  {/if}
-</div>
+{#if !phone.on}
+  <Highlighted {viewer} />
+{/if}

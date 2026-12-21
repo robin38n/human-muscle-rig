@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Handle } from "../engine/solver";
 import { VISION, distance } from "../vision";
 import { TABLES } from "../i18n";
-import { HANDLE_COLORS, STARTS, cmRange, handleColor, jointRows, moved, placeText, toCm } from "./joints";
+import { HANDLE_COLORS, STARTS, cmRange, handleColor, jointRows, moved, nearest, placeText, toCm } from "./joints";
 
 describe("handle colours", () => {
   const ACCENT = "#d63026"; // --accent in app.css: the highlight on the figure
@@ -95,4 +95,11 @@ describe("the starting points", () => {
   it.skipIf(!shipped)("are poses of the metadata", () => {
     expect(STARTS.filter((pose) => !shipped.poses[pose])).toEqual([]);
   });
+});
+
+it("takes the handle nearest to a finger, which covers several", () => {
+  const at: Record<string, [number, number]> = { shoulder: [100, 100], neck: [120, 90], elbow: [95, 140] };
+  expect(nearest(at, 112, 94)).toBe("neck");
+  expect(nearest(at, 98, 118)).toBe("shoulder");
+  expect(nearest({}, 0, 0)).toBeUndefined();
 });

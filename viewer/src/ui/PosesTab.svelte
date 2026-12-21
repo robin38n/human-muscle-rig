@@ -6,6 +6,7 @@
   import type { Origin } from "../state/files";
   import { shelved } from "./lists";
   import OpenFile from "./OpenFile.svelte";
+  import { phone } from "./phone.svelte";
   import { filters, setFold } from "./shared.svelte";
   import Shelf from "./Shelf.svelte";
   import { tip } from "./tip";
@@ -85,6 +86,7 @@
       aria-label={t(lang, "filterPoses")}
       bind:this={search}
       bind:value={filters.poses}
+      onfocus={() => (phone.tall = true)}
       onkeydown={filterKeys}
     />
     {#if filters.poses}
@@ -148,6 +150,8 @@
     <p class="hint file-problem">{problem}</p>
   {/if}
 </div>
-<div class="tab-foot">
-  <OpenFile {viewer} onproblem={(text) => (problem = text)} />
-</div>
+{#if !phone.on}
+  <div class="tab-foot">
+    <OpenFile {viewer} onproblem={(text) => (problem = text)} />
+  </div>
+{/if}

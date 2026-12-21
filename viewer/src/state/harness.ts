@@ -112,6 +112,7 @@ export function viewer(
     picks,
     drawn: [] as Drawn[],
     fits: [] as THREE.Box3[],
+    wholes: [] as THREE.Vector3[][],
   };
   let bounds = () => new THREE.Box3();
   const camera = new THREE.PerspectiveCamera();
@@ -123,6 +124,8 @@ export function viewer(
     split: (on: boolean) => (split = on),
     setBounds: (b: () => THREE.Box3) => (bounds = b),
     fitBack: () => touched.fits.push(bounds()), // what the view would keep whole
+    surround: (points: THREE.Vector3[]) => touched.wholes.push(points),
+    reset: () => camera.position.set(1, 1, 3),
     panes: () => panesOf(100, 100, split),
     paneAt: () => touched.pane,
     pixel: () => ({ x: 0, y: 0, width: 1, height: 1 }),

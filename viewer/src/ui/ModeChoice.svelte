@@ -2,6 +2,7 @@
   import type { Mode } from "../engine/meta";
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
+  import { phone } from "./phone.svelte";
   import Range from "./Range.svelte";
   import { tip } from "./tip";
 
@@ -32,7 +33,7 @@
     <Range min={0} max={1} step={0.01} value={viewer.opacity} oninput={(v) => viewer.setMode("xray", v)} />
   </label>
   <div class="pick">
-    <span class="label" id="xray-pick">{t(lang, "clickSelects")}</span>
+    <span class="label" id="xray-pick">{t(lang, phone.on ? "tapSelects" : "clickSelects")}</span>
     <div class="seg" role="group" aria-labelledby="xray-pick">
       <button
         aria-pressed={!viewer.xrayPick}

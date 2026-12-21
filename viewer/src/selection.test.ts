@@ -7,6 +7,7 @@ import {
   groupNames,
   groupViews,
   litState,
+  newestFirst,
   pairRows,
   paintedCells,
   patchPick,
@@ -260,4 +261,11 @@ describe("a click on a patch", () => {
     expect(patchPick(patch, cellOf, new Set([3]))).toEqual([3]);
     expect(patchPick(patch, cellOf, new Set([2, 4, 9]))).toEqual([2, 4]);
   });
+});
+
+it("lists the chips by when they were picked, the last first", () => {
+  const chip = (name: string, ...cells: number[]) => ({ key: name, name, cells });
+  const [femur, pair] = [chip("Femur", 0), chip("Gluteus", 12, 13)];
+  expect(newestFirst([femur, pair], new Set([12, 0, 13]))).toEqual([pair, femur]); // its second side came last
+  expect(newestFirst([femur, pair], new Set([12, 13, 0]))).toEqual([femur, pair]);
 });

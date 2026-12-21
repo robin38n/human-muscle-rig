@@ -2,7 +2,7 @@
   import type { Handle } from "../engine/solver";
   import { partName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
-  import { handleColor, isPivot } from "./joints";
+  import { handleColor, isPivot, nearest } from "./joints";
 
   // `clear`: the right edge of the rail of tools at the stage's left
   let { viewer, clear }: { viewer: Viewer; clear: number } = $props();
@@ -54,6 +54,11 @@
   function down(e: PointerEvent, id: string, pane: number) {
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     dragging = true;
+    if (e.pointerType === "touch") {
+      // a finger covers several handles: it takes the one nearest to its middle
+      const stage = viewer.canvas.getBoundingClientRect();
+      id = nearest(columns[pane].at, e.clientX - stage.left, e.clientY - stage.top) ?? id;
+    }
     viewer.beginDrag(id, pane);
   }
   function move(e: PointerEvent) {

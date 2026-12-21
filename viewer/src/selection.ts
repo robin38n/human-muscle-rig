@@ -211,6 +211,13 @@ export interface ChipLabel {
   cells: number[];
 }
 
+/** The chips by when they were picked, the last first: `highlight` keeps the order its cells came in. */
+export function newestFirst(labels: ChipLabel[], highlight: ReadonlySet<number>): ChipLabel[] {
+  const at = new Map([...highlight].map((cell, i) => [cell, i]));
+  const picked = (label: ChipLabel) => Math.max(...label.cells.map((cell) => at.get(cell) ?? -1));
+  return [...labels].sort((a, b) => picked(b) - picked(a));
+}
+
 /** The chips as shown: a group by its name, both sides of a pair as one chip without the side. */
 export function chipLabels(meta: Meta, views: GroupView[], highlight: ReadonlySet<number>, lang: Lang): ChipLabel[] {
   const list = chips(meta, views, highlight);

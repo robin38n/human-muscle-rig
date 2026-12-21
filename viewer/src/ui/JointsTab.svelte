@@ -8,6 +8,7 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import Save from "@lucide/svelte/icons/save";
+  import Undo2 from "@lucide/svelte/icons/undo-2";
   import X from "@lucide/svelte/icons/x";
   import type { Handle } from "../engine/solver";
   import { clipName, partName, poseName, startName, t } from "../i18n";
@@ -21,6 +22,7 @@
   import JointSliders from "./JointSliders.svelte";
   import OpenFile from "./OpenFile.svelte";
   import { STARTS, handleColor, isPivot, jointRows } from "./joints";
+  import { phone } from "./phone.svelte";
   import { tip } from "./tip";
 
   let { viewer }: { viewer: Viewer } = $props();
@@ -72,7 +74,8 @@
   });
 </script>
 
-<div class="scroll fit">
+<!-- a phone shows the list or the chosen joint -->
+<div class="scroll fit" hidden={phone.on && handle !== undefined}>
   <!-- where the pose comes from and goes to: a pose to start from, the motion file -->
   <section class="source">
     <div class="setting-row">
@@ -117,17 +120,19 @@
         </button>
       </div>
     {/if}
-    <div class="file-actions">
-      <OpenFile {viewer} onproblem={(text) => (problem = text)} />
-      <button
-        class="btn"
-        disabled={!viewer.figure.motion.savable}
-        onclick={save}
-        use:tip={{ note: t(lang, "saveFileHint") }}
-      >
-        <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
-      </button>
-    </div>
+    {#if !phone.on}
+      <div class="file-actions">
+        <OpenFile {viewer} onproblem={(text) => (problem = text)} />
+        <button
+          class="btn"
+          disabled={!viewer.figure.motion.savable}
+          onclick={save}
+          use:tip={{ note: t(lang, "saveFileHint") }}
+        >
+          <Save size={15} strokeWidth={1.75} />{t(lang, "saveFile")}
+        </button>
+      </div>
+    {/if}
   </section>
   <p class="hint">{t(lang, "editHint")}</p>
   {#if viewer.figure.own.holds}
@@ -222,7 +227,7 @@
         <JointPosition {viewer} {handle} />
       {/if}
     </div>
-  {:else}
+  {:else if !phone.on}
     <p class="hint"><strong>{t(lang, "noJoint")}</strong> {t(lang, "noJointHint")}</p>
   {/if}
 </section>
@@ -235,11 +240,17 @@
   >
     <RotateCcw size={15} strokeWidth={1.75} />{t(lang, "resetPose")}
   </button>
-  <CopyButton
-    {lang}
-    label={t(lang, "copyAngles")}
-    hint={t(lang, "copyAnglesHint")}
-    text={() => viewer.figure.poseText()}
-    ondone={(ok, text) => (fallback = ok ? "" : text)}
-  />
+  {#if phone.on}
+    <button class="btn" onclick={() => !viewer.undo() && say(t(lang, "sayNoUndo"))}>
+      <Undo2 size={15} strokeWidth={1.75} />{t(lang, "undo")}
+    </button>
+  {:else}
+    <CopyButton
+      {lang}
+      label={t(lang, "copyAngles")}
+      hint={t(lang, "copyAnglesHint")}
+      text={() => viewer.figure.poseText()}
+      ondone={(ok, text) => (fallback = ok ? "" : text)}
+    />
+  {/if}
 </div>
