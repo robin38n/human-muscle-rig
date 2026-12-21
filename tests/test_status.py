@@ -1,6 +1,6 @@
 """`pipeline status`: what it reports as fresh or stale, and the command it names next."""
 
-from pipeline import kept, sources, status
+from pipeline import kept, runtime, sources, status
 
 KEPT = {"geometry": (1, 0, None), "build": (1, 0, None), "render": (1, 0, None), "runtime": (7, 0, None)}
 
@@ -20,12 +20,19 @@ def test_status_reports_up_to_date_when_every_stage_of_all_stands(monkeypatch):
     monkeypatch.setattr(status, "_sources_status", lambda: {"status": "fresh"})
     monkeypatch.setattr(status, "CARRIED", False)
     monkeypatch.setattr(kept, "overview", lambda: KEPT | {"verify": (1, 0, None)})
+    stale = []
+    monkeypatch.setattr(runtime, "stale", lambda: stale)
     assert status.collect()["next"] == "up to date"
+    stale.append("web-shots")  # by a file it reads, which its record does not hold
+    info = status.collect()
+    assert info["items"]["runtime"] == {"status": "stale", "kept": 7, "reason": "to run again: web-shots"}
+    assert info["next"] == "uv run python -m pipeline all"
 
 
 def test_status_sends_a_stage_that_does_not_stand_or_was_never_kept_to_all(monkeypatch):
     monkeypatch.setattr(status, "_sources_status", lambda: {"status": "fresh"})
     monkeypatch.setattr(status, "CARRIED", False)
+    monkeypatch.setattr(runtime, "stale", lambda: [])
     monkeypatch.setattr(kept, "overview", lambda: KEPT | {"verify": (1, 1, "file unreleased/dist/x.glb changed")})
     assert status.collect()["next"] == "uv run python -m pipeline all"
     monkeypatch.setattr(kept, "overview", lambda: KEPT)  # only `all` keeps the checks

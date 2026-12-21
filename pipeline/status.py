@@ -3,7 +3,7 @@
 
 import json
 
-from . import kept, sources
+from . import kept, runtime, sources
 from .paths import BODY, BUILD, CARRIED, DIST, NAME, ROOT
 
 # what only `all` keeps: its stages after the geometry, and the checks outside Python
@@ -31,6 +31,8 @@ def collect():
         items[store] = {"status": "stale" if stale else "fresh", "kept": count, **({"reason": why} if why else {})}
     for name in KEPT_BY_ALL:
         items.setdefault(name, {"status": "stale", "reason": "never kept"})
+    if items["runtime"]["status"] == "fresh" and (names := runtime.stale()):
+        items["runtime"] |= {"status": "stale", "reason": f"to run again: {', '.join(names)}"}
     if items["sources"]["status"] != "fresh":
         info["next"] = "uv run python -m pipeline fetch"
     elif all(items[name]["status"] == "fresh" for name in ("geometry", "examples", *KEPT_BY_ALL) if name in items):
