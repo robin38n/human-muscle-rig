@@ -59,24 +59,25 @@ const PHONE = { window: [390, 780], highlight: ["rectus_femoris_r"] };
 // figure turns once. Each frame shows for `step` ms, by which the page's own clock is moved on, so that every run draws
 // the same frames.
 const MOVING = {
-  file: "viewer.webp",
-  width: 1200,
-  scale: 1.5,
+  file: "viewer.avif",
   clip: "squat",
   times: 2,
   swing: 28,
   aside: 0.3,
   step: 80,
-  quality: 65,
+  quality: 70,
   bytes: 1.4e6,
 };
 const ENCODE = `
 import sys
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageChops
 folder, file, step, quality = sys.argv[1:]
-first, *rest = [Image.open(frame).convert("RGB") for frame in sorted(Path(folder).glob("*.png"))]
-first.save(file, save_all=True, append_images=rest, duration=int(step), loop=0, quality=int(quality), method=6)
+frames = [Image.open(frame).convert("RGB") for frame in sorted(Path(folder).glob("*.png"))]
+# the encoder rounds colour down, which turns the greys green: a step more of red and blue makes up for it
+more = Image.new("RGB", frames[0].size, (1, 0, 1))
+first, *rest = [ImageChops.add(frame, more) for frame in frames]
+first.save(file, save_all=True, append_images=rest, duration=int(step), quality=int(quality), subsampling="4:4:4")
 `;
 
 // A camera turned by `degrees` round what it looks at, which stands `aside` metres left of the picture's middle.
@@ -292,7 +293,7 @@ try {
   console.log(`${viewerFile}: ${size}, quality ${quality}`);
 
   // ---- the viewer in motion
-  const playing = await visit(COMPUTER, { clock: true, deviceScaleFactor: MOVING.scale });
+  const playing = await visit(COMPUTER, { clock: true });
   await playing.clock.pauseAt((await playing.evaluate(() => Date.now())) + 1000);
   await playing.locator("#tab-moves").click();
   await playing.locator(`.choice[data-id="${MOVING.clip}"]`).click();
@@ -310,7 +311,7 @@ try {
       await look(phone, turned(whole, (i / frames) * 360));
       await playing.clock.runFor(MOVING.step);
       await drawn(phone);
-      moving = await lay([playing, phone], MOVING.width);
+      moving = await lay([playing, phone], VIEWER.width);
       await both.screenshot({ path: join(folder, `${String(i).padStart(4, "0")}.png`) });
     }
     const movingFile = join(out, MOVING.file);

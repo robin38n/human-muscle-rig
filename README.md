@@ -34,7 +34,7 @@
 ## Try it
 
 <p align="center">
-  <a href="https://robin38n.github.io/human-muscle-rig/"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/img/viewer.jpg"><img src="docs/img/viewer.webp" alt="The viewer on a computer, playing a squat with the muscles in use coloured by role and the list of clips beside it; and on a phone, with the figure turning, a muscle of the thigh highlighted and its name under the figure" width="100%"></picture></a>
+  <a href="https://robin38n.github.io/human-muscle-rig/"><picture><source media="(prefers-reduced-motion: no-preference)" type="image/avif" srcset="docs/img/viewer.avif"><img src="docs/img/viewer.jpg" alt="The viewer on a computer, with the muscles in use coloured by role, and on a phone, with a muscle of the thigh highlighted and its name under the figure" width="100%"></picture></a>
 </p>
 
 **[robin38n.github.io/human-muscle-rig](https://robin38n.github.io/human-muscle-rig/)** opens the last release in the browser, on a computer or a phone, with nothing to install:
