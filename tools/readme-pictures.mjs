@@ -1,8 +1,10 @@
 // The README's pictures, made from the built model through the viewer: the banner, one figure for each feature with
-// its word under it, and the viewer with its interface on a computer and on a phone; and the banner's row again at 2:1,
-// the repository's social preview. Run after `pipeline all`, when the model has changed.
+// its word under it, and the viewer with its interface on a computer and on a phone, in motion and still; and the
+// banner's row again at 2:1, the repository's social preview. Run after `pipeline all`, when the model has changed.
 // Usage: node tools/readme-pictures.mjs [--out docs/img]
-import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { BODIES, filesOf } from "./body.mjs";
 import { drawn, openViewer, root } from "./viewer-session.mjs";
@@ -46,10 +48,49 @@ const SOCIAL = { ...BANNER, file: "social-preview.jpg", width: 1280, height: 640
 
 // The viewer as a first visit sees it in the light theme. On a computer: a pose chosen in the Stills tab, framed by
 // "Reset view" and the camera turned round it by `turn` degrees, In use on and its legend. On a phone beside it: a
-// muscle highlighted, which gets its name. Both in one picture, as high as each other.
-const VIEWER = { file: "viewer.jpg", width: 2000, margin: 48, scale: 2, bytes: 300e3 };
+// muscle highlighted, which gets its name. Both in one picture, as high as each other. It stands in for the moving one
+// where a visitor asks for less motion.
+const VIEWER = { file: "viewer.jpg", width: 2000, scale: 2, bytes: 300e3 };
 const COMPUTER = { window: [1100, 700], pose: "plank", turn: 50, use: true };
 const PHONE = { window: [390, 780], highlight: ["rectus_femoris_r"] };
+
+// The same two in motion, a loop. On the computer a clip plays `times` over with In use on, while the camera swings by
+// `swing` degrees to either side, the figure `aside` metres left of the middle, clear of the legend; on the phone the
+// figure turns once. Each frame shows for `step` ms, by which the page's own clock is moved on, so that every run draws
+// the same frames.
+const MOVING = {
+  file: "viewer.webp",
+  width: 1200,
+  scale: 1.5,
+  clip: "squat",
+  times: 2,
+  swing: 28,
+  aside: 0.3,
+  step: 80,
+  quality: 65,
+  bytes: 1.4e6,
+};
+const ENCODE = `
+import sys
+from pathlib import Path
+from PIL import Image
+folder, file, step, quality = sys.argv[1:]
+first, *rest = [Image.open(frame).convert("RGB") for frame in sorted(Path(folder).glob("*.png"))]
+first.save(file, save_all=True, append_images=rest, duration=int(step), loop=0, quality=int(quality), method=6)
+`;
+
+// A camera turned by `degrees` round what it looks at, which stands `aside` metres left of the picture's middle.
+function turned({ position, target, ...camera }, degrees, aside = 0) {
+  const angle = (degrees * Math.PI) / 180;
+  const [x, z] = [position[0] - target[0], position[2] - target[2]];
+  const [dx, dz] = [x * Math.cos(angle) + z * Math.sin(angle), z * Math.cos(angle) - x * Math.sin(angle)];
+  const [rx, rz] = [dz, -dx].map((d) => (d / Math.hypot(dx, dz)) * aside); // to the picture's right
+  return {
+    ...camera,
+    position: [target[0] + dx + rx, position[1], target[2] + dz + rz],
+    target: [target[0] + rx, target[1], target[2] + rz],
+  };
+}
 
 // Each figure is rendered alone on a square canvas of RENDER pixels that shows RENDER_METRES round CENTRE, cropped to
 // what it draws and scaled to the banner.
@@ -190,7 +231,7 @@ try {
 
   // ---- the viewer
   const browser = page.context().browser();
-  async function visit({ window: [width, height] }, device = {}) {
+  async function visit({ window: [width, height] }, { clock = false, ...device } = {}) {
     const context = await browser.newContext({
       viewport: { width, height },
       deviceScaleFactor: VIEWER.scale,
@@ -198,11 +239,31 @@ try {
       locale: "en-US",
       ...device,
     });
+    if (clock) await context.clock.install();
     const ui = await context.newPage();
     ui.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
     await ui.goto(page.url());
     await ui.evaluate(() => window.hmr.ready);
     return ui;
+  }
+  const cameraOf = (ui) => ui.evaluate(() => window.hmr.state().camera);
+  const look = (ui, camera) => ui.evaluate((camera) => window.hmr.setState({ camera }), camera);
+
+  // the computer's screen and the phone's as they are now, side by side on `both`, `width` pixels wide
+  const both = await browser.newPage();
+  async function lay(screens, width) {
+    const margin = Math.round(0.024 * width);
+    const aspects = [COMPUTER, PHONE].map(({ window: [w, h] }) => w / h);
+    const tall = Math.floor((width - 3 * margin) / (aspects[0] + aspects[1]));
+    const images = [];
+    for (const ui of screens) images.push((await ui.screenshot()).toString("base64"));
+    await both.setViewportSize({ width, height: tall + 2 * margin });
+    await both.setContent(`<style>
+      body { display: flex; justify-content: space-between; margin: 0; padding: ${margin}px; background: #fff }
+      img { height: ${tall}px; border-radius: 0.9vw; box-shadow: 0 0 0 0.075vw rgb(28 33 38 / 0.14), 0 0.5vw 1.5vw rgb(28 33 38 / 0.16) }
+    </style>${images.map((png) => `<img src="data:image/png;base64,${png}">`).join("")}`);
+    await both.waitForFunction(() => [...document.images].every((img) => img.complete));
+    return [width, tall + 2 * margin].join("x");
   }
 
   const computer = await visit(COMPUTER);
@@ -210,13 +271,7 @@ try {
   await computer.evaluate((v) => window.hmr.setState({ pose: v.pose, use: v.use }), COMPUTER);
   await computer.locator(".choices .choice[aria-selected=true]").scrollIntoViewIfNeeded();
   await computer.locator(".rail .reset > .rail-button").click(); // the pose framed
-  await computer.evaluate(async (turn) => {
-    const { camera } = window.hmr.state();
-    const [c, s] = [Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180)];
-    const [x, z] = [camera.position[0] - camera.target[0], camera.position[2] - camera.target[2]];
-    const position = [camera.target[0] + x * c + z * s, camera.position[1], camera.target[2] - x * s + z * c];
-    await window.hmr.setState({ camera: { ...camera, position } });
-  }, COMPUTER.turn);
+  await look(computer, turned(await cameraOf(computer), COMPUTER.turn));
   await computer.mouse.move(0, 0); // off the panel and the rail, where it would leave a hover or a label
   await drawn(computer);
 
@@ -224,21 +279,7 @@ try {
   await phone.evaluate((lit) => window.hmr.setHighlight(lit), cells(PHONE.highlight));
   await drawn(phone);
 
-  const screens = [];
-  for (const [ui, { window: size }] of [
-    [computer, COMPUTER],
-    [phone, PHONE],
-  ]) {
-    screens.push({ png: (await ui.screenshot()).toString("base64"), aspect: size[0] / size[1] });
-  }
-  const { width, margin } = VIEWER;
-  const tall = Math.floor((width - 3 * margin) / screens.reduce((sum, { aspect }) => sum + aspect, 0));
-  const both = await browser.newPage({ viewport: { width, height: tall + 2 * margin } });
-  await both.setContent(`<style>
-    body { display: flex; justify-content: space-between; margin: 0; padding: ${margin}px; background: #fff }
-    img { height: ${tall}px; border-radius: 18px; box-shadow: 0 0 0 1.5px rgb(28 33 38 / 0.14), 0 10px 30px rgb(28 33 38 / 0.16) }
-  </style>${screens.map(({ png }) => `<img src="data:image/png;base64,${png}">`).join("")}`);
-  await both.waitForFunction(() => [...document.images].every((img) => img.complete));
+  const size = await lay([computer, phone], VIEWER.width);
   let quality = 95;
   let jpeg;
   for (; quality > 50; quality -= 2) {
@@ -248,7 +289,39 @@ try {
   if (jpeg.length > VIEWER.bytes) throw new Error("the viewer's picture does not fit its bytes");
   const viewerFile = join(out, VIEWER.file);
   writeFileSync(viewerFile, jpeg);
-  console.log(`${viewerFile}: ${width}x${tall + 2 * margin}, quality ${quality}`);
+  console.log(`${viewerFile}: ${size}, quality ${quality}`);
+
+  // ---- the viewer in motion
+  const playing = await visit(COMPUTER, { clock: true, deviceScaleFactor: MOVING.scale });
+  await playing.clock.pauseAt((await playing.evaluate(() => Date.now())) + 1000);
+  await playing.locator("#tab-moves").click();
+  await playing.locator(`.choice[data-id="${MOVING.clip}"]`).click();
+  await playing.locator(".rail .use > .rail-button").click();
+  await playing.locator(".rail .reset > .rail-button").click();
+  await playing.mouse.move(0, 0);
+  const [framed, whole] = [await cameraOf(playing), await cameraOf(phone)];
+  const { duration } = meta.clips.find(({ name }) => name === MOVING.clip);
+  const frames = Math.round((duration * MOVING.times * 1000) / MOVING.step);
+  const folder = mkdtempSync(join(tmpdir(), "readme-pictures-"));
+  try {
+    let moving;
+    for (let i = 0; i < frames; i++) {
+      await look(playing, turned(framed, MOVING.swing * Math.sin((i / frames) * 2 * Math.PI), MOVING.aside));
+      await look(phone, turned(whole, (i / frames) * 360));
+      await playing.clock.runFor(MOVING.step);
+      await drawn(phone);
+      moving = await lay([playing, phone], MOVING.width);
+      await both.screenshot({ path: join(folder, `${String(i).padStart(4, "0")}.png`) });
+    }
+    const movingFile = join(out, MOVING.file);
+    const settings = [folder, movingFile, MOVING.step, MOVING.quality].map(String);
+    execFileSync("uv", ["run", "python", "-c", ENCODE, ...settings], { cwd: root, stdio: "inherit" });
+    const { size: bytes } = statSync(movingFile);
+    if (bytes > MOVING.bytes) throw new Error(`the moving picture takes ${bytes} bytes, more than ${MOVING.bytes}`);
+    console.log(`${movingFile}: ${moving}, ${frames} frames, ${(bytes / 1e6).toFixed(2)} MB`);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 } finally {
   await close();
 }
