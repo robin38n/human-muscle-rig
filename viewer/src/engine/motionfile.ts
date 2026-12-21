@@ -234,12 +234,14 @@ const WRITTEN: Record<string, Written> =
     import.meta.glob<Record<string, Written>>("../../../build/verify/written.json", { eager: true, import: "default" }),
   )[0] ?? {};
 
+type Specs = Record<string, PoseSpec>;
 const unchanged = new WeakMap<object, boolean>();
-/** What `base: name` gives: the example as written where `name` is the example as shipped (not replaced by a file). */
-function under(known: Record<string, Written>, poses: Record<string, PoseSpec>, name: string) {
-  const example = known[name];
-  const mine = poses[name];
-  if (!example || (mine && !(example.shipped && same(mine, example)))) return mine && { spec: mine };
+/** What `base: name` gives: a pose of `own`, else the example, as written where `examples` hold it as shipped. */
+function under(examples: Specs, own: Specs, name: string): { spec: PoseSpec; example?: Written } | undefined {
+  if (own[name]) return { spec: own[name] };
+  const example = WRITTEN[name];
+  const shipped = examples[name];
+  if (!example || (shipped && !same(shipped, example))) return shipped && { spec: shipped };
   return { spec: example.pose, example };
 }
 function same(spec: PoseSpec, example: Written) {
@@ -249,25 +251,25 @@ function same(spec: PoseSpec, example: Written) {
 
 type Hung = Record<string, Angles>;
 function filled(
-  known: Record<string, Written>,
-  poses: Record<string, PoseSpec>,
+  examples: Specs,
+  own: Specs,
   pose: string,
   spec: PoseSpec,
   above: string[],
 ): { spec: PoseSpec; hung: Hung } {
   if (!spec.base) return { spec, hung: {} };
-  const parent = under(known, poses, spec.base);
+  const parent = under(examples, own, spec.base);
   if (!parent) throw new Error(`pose ${pose}: base '${spec.base}' does not exist`);
   if ([pose, ...above].includes(spec.base)) throw new Error(`pose ${pose}: its base leads back to itself`);
-  const { base: _, ...own } = spec;
-  const from = filled(known, poses, spec.base, parent.spec, [pose, ...above]);
+  const { base: _, ...given } = spec;
+  const from = filled(examples, own, spec.base, parent.spec, [pose, ...above]);
   // a joint, twins or chain the pose names replaces every rotation the base gives that name, in either section
   const named = new Set([...Object.keys(spec.angles ?? {}), ...Object.keys(spec.chains ?? {})]);
   const kept = <T>(section?: Record<string, T>) =>
     Object.fromEntries(Object.entries(section ?? {}).filter(([target]) => !named.has(target)));
   const angles = { ...kept(from.spec.angles), ...spec.angles };
   const chains = { ...kept(from.spec.chains), ...spec.chains };
-  const out: PoseSpec = { ...from.spec, ...own };
+  const out: PoseSpec = { ...from.spec, ...given };
   delete out.angles;
   delete out.chains;
   return {
@@ -277,16 +279,12 @@ function filled(
 }
 
 /**
- * A pose with the entries of its `base` filled in, as `pose.based` in the pipeline: on the examples as written, with
- * the angles their hanging limbs add where the pose keeps the `hang`. `known` are the examples as written.
+ * A pose with the entries of its `base` filled in, as `pose.based` in the pipeline: on a pose of `own` (a file's, which
+ * replace the examples' of the same name), else on the example as written, with the angles its hanging limbs add where
+ * the pose keeps the `hang`.
  */
-export function based(
-  poses: Record<string, PoseSpec>,
-  pose: string,
-  above: string[] = [],
-  known: Record<string, Written> = WRITTEN,
-): PoseSpec {
-  const { spec, hung } = filled(known, poses, pose, poses[pose], above);
+export function based(examples: Specs, own: Specs, pose: string): PoseSpec {
+  const { spec, hung } = filled(examples, own, pose, own[pose] ?? examples[pose], []);
   const hanging = (spec.hang ?? []).filter((target) => hung[target]);
   if (!hanging.length) return spec;
   const angles = { ...spec.angles };
@@ -325,20 +323,21 @@ export function spelled(rig: Rig, meta: Meta, spec: PoseSpec, label = "pose"): A
 }
 
 /**
- * The poses `names` of `poses` as `playClip` takes them: `base` filled in, twins and chains spelled out. A name
- * that is not there is left out: a key names it with its time when the clip is played.
+ * The poses `names` of `own` and the examples (`based`) as `playClip` takes them: `base` filled in, twins and chains
+ * spelled out. A name that is not there is left out: a key names it with its time when the clip is played.
  */
 export function resolved(
   rig: Rig,
   meta: Meta,
-  poses: Record<string, PoseSpec>,
+  examples: Specs,
+  own: Specs,
   setups: Record<string, { props: PropSpec[] }>,
   names: Iterable<string>,
 ): Record<string, PoseSpec> {
   const out: Record<string, PoseSpec> = {};
   for (const pose of new Set(names)) {
-    if (!poses[pose]) continue;
-    const spec = based(poses, pose);
+    if (!own[pose] && !examples[pose]) continue;
+    const spec = based(examples, own, pose);
     if (spec.setup && !setups[spec.setup]) throw new Error(`pose ${pose}: no setup '${spec.setup}'`);
     const { setup, hold, reach, lift, plumb } = spec;
     out[pose] = { setup, hold, reach, lift, plumb, angles: spelled(rig, meta, spec, `pose ${pose}`) };
@@ -376,12 +375,12 @@ export function played(
  */
 export function open(rig: Rig, holds: Holds, meta: Meta, examples: MotionFile, data: unknown, name: string): Opened {
   const file = checked(data);
-  const poses = { ...examples.poses, ...file.poses };
+  const [shipped, written] = [examples.poses ?? {}, file.poses ?? {}];
   const setups = { ...examples.setups, ...file.setups };
   const keyed = Object.values(file.clips ?? {}).flatMap((c) => c.keys.map((k) => k.pose));
-  const mine = Object.keys(file.poses ?? {});
+  const mine = Object.keys(written);
   const motion: MotionFile = {
-    poses: resolved(rig, meta, poses, setups, [...mine, ...keyed]),
+    poses: resolved(rig, meta, shipped, written, setups, [...mine, ...keyed]),
     clips: file.clips,
     setups,
     ...(file.anchors && { anchors: file.anchors }),
@@ -391,7 +390,7 @@ export function open(rig: Rig, holds: Holds, meta: Meta, examples: MotionFile, d
   const anchors = { ...meta.anchors, ...places };
   const hung: Record<string, string[]> = {};
   for (const pose of mine) {
-    const { hang } = based(poses, pose);
+    const { hang } = based(shipped, written, pose);
     if (hang) hung[pose] = hang;
   }
   const resolvedPoses = motion.poses!;

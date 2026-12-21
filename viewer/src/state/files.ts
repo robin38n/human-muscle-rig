@@ -273,7 +273,7 @@ export class MotionFiles {
     const own = names.filter((name) => file.poses?.[name]); // the file's, where it names an example's too
     const { rig, meta, examples } = this.#figure;
     const setups = { ...this.shelfSetups, ...examples.setups, ...file.setups };
-    return resolved(rig, meta, { ...examples.poses, ...file.poses }, setups, own);
+    return resolved(rig, meta, examples.poses ?? {}, file.poses ?? {}, setups, own);
   }
 
   // `file` with the library's setups its poses and clips stand on, which a file saved would otherwise only name.

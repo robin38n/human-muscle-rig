@@ -151,14 +151,14 @@ describe("reading a motion file", () => {
       b: { base: "a", angles: { spine: { rotation: 4 } }, chains: { arm: { flexion: [7, 8] } } },
       c: { base: "b", hold: {} },
     };
-    expect(based(poses, "b")).toEqual({
+    expect(based({}, poses, "b")).toEqual({
       angles: { leg: { flexion: 3 }, spine: { rotation: 4 } },
       chains: { arm: { flexion: [7, 8] } },
       lift: 0.1,
     });
-    expect(based(poses, "c").hold).toEqual({});
-    expect(() => based({ a: { base: "x" } }, "a")).toThrow(/pose a: base 'x' does not exist/);
-    expect(() => based({ a: { base: "b" }, b: { base: "a" } }, "a")).toThrow(/leads back to itself/);
+    expect(based({}, poses, "c").hold).toEqual({});
+    expect(() => based({}, { a: { base: "x" } }, "a")).toThrow(/pose a: base 'x' does not exist/);
+    expect(() => based({}, { a: { base: "b" }, b: { base: "a" } }, "a")).toThrow(/leads back to itself/);
   });
 });
 
@@ -222,17 +222,15 @@ describe.skipIf(!meta || !examples || !held || !floor)("motion files on the buil
   it.skipIf(!ports)("spells out base, twins and chains as the pipeline does in the reference data for ports", () => {
     const { motion, poses } = ports!;
     for (const [name, pose] of Object.entries(poses)) {
-      // the file's own poses: the examples in it are resolved already, and a base is one of them as it is
-      expect(spelled(rig, meta!, based(motion.poses!, name, [], {})), name).toEqual(pose.angles);
+      expect(spelled(rig, meta!, based({}, motion.poses!, name)), name).toEqual(pose.angles);
     }
   });
 
   it.skipIf(!base)(
     "builds a base on the examples as written: the angles the pipeline gives (tests/data/base-rule)",
     () => {
-      const poses = { ...examples!.poses, ...base!.file.poses };
       for (const [name, expected] of Object.entries(base!.angles)) {
-        const spec = based(poses, name);
+        const spec = based(examples!.poses!, base!.file.poses!, name);
         const got = spelled(rig, meta!, spec, name);
         // the arms that hang are the pipeline's: they rest against what the pose does, which the viewer does not know
         const hung = new Set((spec.hang ?? []).flatMap((t) => [`${t}_r`, `${t}_l`]));
@@ -248,6 +246,14 @@ describe.skipIf(!meta || !examples || !held || !floor)("motion files on the buil
       }
     },
   );
+
+  it("builds on a file's own copy of an example as the file writes it: an entry replaces the joint's", () => {
+    const own = {
+      squat_bottom: structuredClone(examples!.poses!.squat_bottom),
+      mine: { base: "squat_bottom", angles: { upper_arm_r: { flexion: 168 } } },
+    };
+    expect(spelled(rig, meta!, based(examples!.poses!, own, "mine")).upper_arm_r).toEqual({ flexion: 168 });
+  });
 
   it("opens the examples as a file: every pose as the metadata places it, every clip as it ships", () => {
     const file = opened(examples, "human-muscle-rig.motion.json");
@@ -431,7 +437,7 @@ describe.skipIf(!meta || !examples || !held || !floor)("motion files on the buil
     const resolved: MotionFile = {
       poses: Object.fromEntries(
         ["squat_stand", "squat_50", "low"].map((p) => {
-          const spec = based({ ...examples!.poses, ...MINE.poses }, p);
+          const spec = based(examples!.poses!, MINE.poses!, p);
           return [p, { hold: spec.hold, reach: spec.reach, angles: spelled(rig, meta!, spec) }];
         }),
       ),

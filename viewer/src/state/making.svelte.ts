@@ -124,7 +124,10 @@ export class ClipMaker {
     this.#hooks.record();
     if (!this.#figure.own.angles) this.#figure.takeOver();
     const kept = this.#keyPose;
-    const same = kept && this.#figure.own.angles === kept.angles && this.#poseSpecs(m)[kept.pose] ? kept.pose : null;
+    const same =
+      kept && this.#figure.own.angles === kept.angles && (this.#ownSpecs(m)[kept.pose] ?? this.#examples[kept.pose])
+        ? kept.pose
+        : null;
     const name = same ?? this.#poseName(m);
     const key = keyOf(keyTime(time), name, this.#savedHold(), this.#figure.own.reach, this.#figure.props());
     let next = withKey(m, key, same ? undefined : { name, spec: this.#posed() });
@@ -182,10 +185,10 @@ export class ClipMaker {
     const m = this.making;
     const key = m?.clip.keys[k];
     if (!m || !key) return;
-    const poses = this.#poseSpecs(m);
     let angles: Angles;
     try {
-      angles = spelled(this.#figure.rig, this.#figure.meta, based(poses, key.pose), `pose ${key.pose}`);
+      const spec = based(this.#examples, this.#ownSpecs(m), key.pose);
+      angles = spelled(this.#figure.rig, this.#figure.meta, spec, `pose ${key.pose}`);
     } catch {
       return; // the problem line names it
     }
@@ -380,16 +383,17 @@ export class ClipMaker {
   #play(next: Making | null): { made: (Clip & { frames: Played }) | null; problem: string } {
     if (!next || next.clip.keys.length < 2) return { made: null, problem: "" };
     try {
-      const poses = this.#poseSpecs(next);
+      const file = this.#figure.opened?.file;
       const setups = {
         ...this.#figure.motion.shelfSetups,
         ...this.#figure.examples.setups,
-        ...this.#figure.opened?.file.setups,
+        ...file?.setups,
       };
       const named = resolved(
         this.#figure.rig,
         this.#figure.meta,
-        poses,
+        this.#examples,
+        this.#ownSpecs(next),
         setups,
         next.clip.keys.map((key) => key.pose),
       );
@@ -427,9 +431,13 @@ export class ClipMaker {
     this.#remake(next);
   }
 
-  // The poses a key of the clip being made may name: the examples', the open file's and those made for it.
-  #poseSpecs(m: Making): Record<string, PoseSpec> {
-    return { ...this.#figure.examples.poses, ...this.#figure.opened?.file.poses, ...m.poses };
+  // The poses a key of the clip being made may name: the examples', and in their place the open file's and those made
+  // for it.
+  get #examples(): Record<string, PoseSpec> {
+    return this.#figure.examples.poses ?? {};
+  }
+  #ownSpecs(m: Making): Record<string, PoseSpec> {
+    return { ...this.#figure.opened?.file.poses, ...m.poses };
   }
 
   // The own pose's hold as the debug state keeps it, null without.
