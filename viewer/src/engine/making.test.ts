@@ -50,7 +50,7 @@ type Baked = {
 // hand let go at a key, lifted and set down again
 const FIXTURES = ["viewer-clip", "viewer-arms", "viewer-letgo"];
 
-const DEGREES = 0.01; // as motion.test.ts
+const DEGREES = 0.01; // as holds.test.ts
 const METRES = 1e-4;
 
 const made = (...keys: [number, string, object?][]): Making => ({

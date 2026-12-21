@@ -21,7 +21,7 @@ const meta: Meta | null = parsed("../../../unreleased/dist/human-muscle-rig.json
 const ports: PortsFile | null = meta?.files.ports ? parsed(`../../../unreleased/dist/${meta.files.ports}`) : null;
 const glb = meta ? read(`../../../unreleased/dist/${meta.files.glb}`) : null;
 
-const DEGREES = 0.01; // as motion.test.ts
+const DEGREES = 0.01; // as holds.test.ts
 const METRES = 1e-4;
 const FACES: Record<string, [number, number]> = {
   top: [1, 1],

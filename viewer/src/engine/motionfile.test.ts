@@ -65,8 +65,11 @@ function readFlow(text: string): unknown {
   return value();
 }
 
-const DEGREES = 0.01; // as motion.test.ts
+const DEGREES = 0.01; // as holds.test.ts
 const METRES = 1e-4;
+/** Numbers to 6 decimals, as the metadata writes them. */
+const rounded = <T>(value: T): T =>
+  JSON.parse(JSON.stringify(value), (_, v) => (typeof v === "number" ? +v.toFixed(6) : v));
 const quat = (q: Quat) => new THREE.Quaternion(...q).normalize();
 const degrees = (a: Quat, b: Quat) => THREE.MathUtils.radToDeg(quat(a).angleTo(quat(b)));
 const metres = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
@@ -255,6 +258,7 @@ describe.skipIf(!meta || !examples || !held || !floor)("motion files on the buil
       );
       expect(worst, name).toBeLessThan(DEGREES);
       expect(metres(mine.rootTranslation, pose.rootTranslation), name).toBeLessThan(METRES);
+      expect(rounded(mine.hold ?? {}), name).toEqual(rounded(pose.hold ?? {}));
       expect(mine.setup, name).toBe(pose.setup);
     }
     expect(file.clips.map((c) => c.name)).toEqual(meta!.clips.map((c) => c.name));

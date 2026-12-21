@@ -25,7 +25,7 @@ const held: {
 const floor: { surfaces: Record<string, Skin> } | null = read("../../../build/verify/motion.json");
 
 const SAMPLED = 0.001; // degrees: the examples' angles are rounded to 4 decimals (0.00007°)
-const DEGREES = 0.01; // as motion.test.ts
+const DEGREES = 0.01; // as holds.test.ts
 const METRES = 1e-4;
 const degrees = (a: THREE.Quaternion, b: THREE.Quaternion) => THREE.MathUtils.radToDeg(a.angleTo(b));
 const metres = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
