@@ -106,6 +106,12 @@ def test_key_changes_with_every_kind_of_value(tmp_path):
     assert kept.key(path, np.zeros(3), {"b": [1, 2.0]}, shape) != base
 
 
+def test_values_that_only_read_alike_when_run_together_have_keys_of_their_own():
+    assert kept.key(3, 58) != kept.key(35, 8)
+    assert kept.key([1.12, 5.5]) != kept.key([1.1, 25.5])
+    assert kept.key({"at": [1, 23]}) != kept.key({"at": [12, 3]})
+
+
 def test_an_npz_of_the_same_arrays_holds_the_same_bytes_whenever_it_is_written(tmp_path):
     from pipeline import geometry
 

@@ -47,30 +47,30 @@ _ran = {}  # {stamp: how much the last ask made}: `ran`
 
 def key(*values):
     """Hash of values in memory: arrays, dataclasses (by their fields), dicts, lists, tuples and sets of them, files
-    (Path, by content) and plain values."""
+    (Path, by content) and plain values, each ended by a zero byte."""
     digest = hashlib.sha256()
 
     def add(item):
         if isinstance(item, Path):
-            digest.update(item.name.encode() + b"\0" + trace.content(_relative(item)).encode())
+            digest.update(f"{item.name}\0{trace.content(_relative(item))}\0".encode())
         elif isinstance(item, np.ndarray):
-            digest.update(f"{item.dtype}{item.shape}".encode() + np.ascontiguousarray(item).tobytes())
+            digest.update(f"{item.dtype}{item.shape}\0".encode() + np.ascontiguousarray(item).tobytes())
         elif dataclasses.is_dataclass(item) and not isinstance(item, type):
-            digest.update(type(item).__name__.encode())
+            digest.update(f"{type(item).__name__}\0".encode())
             add({f.name: getattr(item, f.name) for f in dataclasses.fields(item)})
         elif isinstance(item, dict):
-            digest.update(f"{{{len(item)}".encode())
+            digest.update(f"{{{len(item)}\0".encode())
             for name in sorted(item, key=repr):
                 add(name)
                 add(item[name])
         elif isinstance(item, (set, frozenset)):
             add(sorted(item, key=repr))
         elif isinstance(item, (list, tuple)):
-            digest.update(f"[{len(item)}".encode())
+            digest.update(f"[{len(item)}\0".encode())
             for part in item:
                 add(part)
         else:
-            digest.update(repr(item).encode())
+            digest.update(f"{item!r}\0".encode())
 
     for value in values:
         add(value)
