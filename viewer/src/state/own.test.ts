@@ -20,6 +20,7 @@ describe.skipIf(!meta || !examples || !surfaces)("the own pose", () => {
     const o = new OwnPose(rig, m, placer, {
       show: (angles, root) => (shown = { angles, root, times: shown.times + 1 }),
       lowest: () => lowest(shown.angles, shown.root),
+      record: () => {},
     });
     return { o, shown: () => shown };
   };

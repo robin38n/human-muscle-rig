@@ -63,7 +63,9 @@ describe.skipIf(!meta)("the centre of mass in the viewer", () => {
     v.render();
     near(mark(figures.full), start);
     v.selectPose("rest");
-    v.setAngles({ upper_arm_r: { flexion: 90 }, upper_arm_l: { flexion: 90 } }); // arms forward: the weight goes forward
+    v.figure.own.start({ upper_arm_r: { flexion: 90 }, upper_arm_l: { flexion: 90 } }, v.figure.own.rootTranslation, {
+      place: true,
+    }); // arms forward: the weight goes forward
     v.render();
     const forward = mark(figures.full)!;
     expect(forward.z).toBeGreaterThan(poseCentre("rest").z + 0.005);

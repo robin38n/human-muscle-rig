@@ -126,7 +126,7 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", { tim
     v.figure.motion.openFile(text, "mine.json");
     v.selectPose("file/low");
     v.setTab("joints");
-    v.setAngle("spine_02", "flexion", 9);
+    v.figure.own.setAngle("spine_02", "flexion", 9);
     const first = v.figure.motion.saveFile();
     expect(first.name).toBe("mine.json");
     const saved = JSON.parse(first.text) as MotionFile;
@@ -137,7 +137,7 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", { tim
     expect(saved.clips).toEqual(FILE.clips);
     expect(v.figure.opened!.file).toEqual(saved); // open with the pose in it
     expect(v.figure.own.angles).not.toBeNull(); // still editing
-    v.setAngle("spine_02", "flexion", 12);
+    v.figure.own.setAngle("spine_02", "flexion", 12);
     expect(Object.keys(JSON.parse(v.figure.motion.saveFile().text).poses)).toEqual(Object.keys(FILE.poses!)); // replaced again
     v.selectPose("plank"); // an example: saved as a pose of its own
     v.setTab("anatomy");
@@ -148,7 +148,7 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", { tim
 
   it("saves an own pose without a file as a file of its own", () => {
     const { v } = posed();
-    v.setAngles({ upper_arm_r: { flexion: 40 } });
+    v.figure.own.start({ upper_arm_r: { flexion: 40 } }, v.figure.own.rootTranslation, { place: true });
     const { name, text: saved } = v.figure.motion.saveFile();
     expect(name).toBe("my-poses.json");
     expect(JSON.parse(saved)).toEqual({ poses: { my_pose: { angles: { upper_arm_r: { flexion: 40 } } } } });
@@ -159,18 +159,18 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", { tim
     const { v } = posed();
     v.selectPose("pike");
     v.setTab("joints");
-    v.setAngle("forearm_l", "flexion", (v.figure.own.angles!.forearm_l?.flexion ?? 0) + 2);
+    v.figure.own.setAngle("forearm_l", "flexion", (v.figure.own.angles!.forearm_l?.flexion ?? 0) + 2);
     expect(JSON.parse(v.figure.motion.saveFile().text).poses.my_pose.reach).toEqual(["upper_arm"]);
-    v.setReach("upper_arm_l", false);
+    v.figure.own.setReach("upper_arm_l", false);
     expect(JSON.parse(v.figure.motion.saveFile().text).poses.my_pose.reach).toEqual(["upper_arm_r"]);
-    v.setReach("upper_arm_l", true);
+    v.figure.own.setReach("upper_arm_l", true);
     const state = v.state();
     expect(state.reach).toEqual(["upper_arm_r", "upper_arm_l"]);
     const other = posed().v;
     other.setState(state);
     expect(other.figure.own.reach).toEqual(["upper_arm_r", "upper_arm_l"]);
     const palm = at(other, "flat_palm_l");
-    other.setAngle("forearm_l", "flexion", (other.figure.own.angles!.forearm_l?.flexion ?? 0) + 2);
+    other.figure.own.setAngle("forearm_l", "flexion", (other.figure.own.angles!.forearm_l?.flexion ?? 0) + 2);
     expect(metres(at(other, "flat_palm_l"), palm)).toBeLessThan(1e-4);
   });
 
@@ -182,13 +182,13 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", { tim
     expect(v.figure.holdChoices("palm_r")).toEqual(["floor", "pin", "top"]);
     expect(v.figure.holdChoices("back")).toEqual(["floor", "top"]); // a region rests on a plane only
     expect(v.figure.own.heldOn("heel_r")).toBe("top");
-    v.setHold("flat_palm_r", "pin");
+    v.figure.setHold("flat_palm_r", "pin");
     const pin = v.figure.own.holds!.find((h) => h.anchor.name === "flat_palm_r")!.target;
     expect([pin.kind, pin.prop]).toEqual(["point", undefined]);
-    v.setHold("knee_l", "top");
+    v.figure.setHold("knee_l", "top");
     const face = v.figure.own.holds!.find((h) => h.anchor.name === "knee_l")!.target;
     expect([face.kind, face.prop, face.direction!.toArray()]).toEqual(["plane", "top", [0, 1, 0]]);
-    expect(() => v.setHold("back", "pin")).toThrow(/back cannot be held on pin/);
+    expect(() => v.figure.setHold("back", "pin")).toThrow(/back cannot be held on pin/);
   });
 
   it("records the file, the holds and the legs that reach, and a state rebuilds them", () => {
@@ -196,7 +196,7 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", { tim
     v.figure.motion.openFile(text, "mine.json");
     v.selectPose("file/low");
     v.setTab("joints");
-    v.setAngle("spine_02", "flexion", 9);
+    v.figure.own.setAngle("spine_02", "flexion", 9);
     const state = JSON.parse(v.stateText()) as DebugState;
     expect(state.file).toEqual({ name: "mine.json", motion: FILE });
     expect(state.useFrom).toEqual({ kind: "pose", name: "file/low" });
@@ -209,7 +209,7 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", { tim
     expect(other.figure.own.reach).toEqual(["thigh_r", "thigh_l"]);
     expect(JSON.parse(other.stateText())).toEqual(state);
     const feet = ["heel_r", "ball_l"].map((a) => at(other, a));
-    other.setAngle("shin_r", "flexion", other.figure.own.angles!.shin_r.flexion + 4); // the legs keep reaching
+    other.figure.own.setAngle("shin_r", "flexion", other.figure.own.angles!.shin_r.flexion + 4); // the legs keep reaching
     ["heel_r", "ball_l"].forEach((a, k) => expect(metres(at(other, a), feet[k]), a).toBeLessThan(1e-4));
     other.setState({ pose: "plank" }); // a part of a state: the file stays open
     expect(other.figure.opened).not.toBeNull();
@@ -334,7 +334,7 @@ describe.skipIf(!meta || !examples || !surfaces)("starting points and the librar
     ]);
     // the file's taken over and saved in its place
     v.startFrom("file/stand");
-    v.setAngle("spine_02", "flexion", 5);
+    v.figure.own.setAngle("spine_02", "flexion", 5);
     saved = JSON.parse(v.figure.motion.saveFile().text) as MotionFile;
     expect(saved.poses!.stand.angles).toEqual({ root: { rotation: -40 }, spine_02: { flexion: 5 } });
     expect(saved.poses!.my_pose.angles).toEqual({ root: { rotation: 30 } });
@@ -483,7 +483,7 @@ describe.skipIf(!meta || !examples || !surfaces)("starting points and the librar
     v.setTab("joints");
     v.maker.makeClip();
     v.maker.addKey(0);
-    v.setAngle("spine_02", "flexion", 20);
+    v.figure.own.setAngle("spine_02", "flexion", 20);
     v.maker.addKey(1);
     expect(v.maker.making!.clip.keys).toHaveLength(2);
     v.maker.endClip();

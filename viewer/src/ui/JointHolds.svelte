@@ -37,7 +37,7 @@
         <select
           aria-label={t(lang, "heldOn", { anchor: sideName(anchor, row.name) })}
           value={on ?? ""}
-          onchange={(e) => viewer.setHold(anchor, e.currentTarget.value || null)}
+          onchange={(e) => viewer.figure.setHold(anchor, e.currentTarget.value || null)}
         >
           <option value="">{t(lang, "notHeldName")}</option>
           {#each viewer.figure.holdChoices(anchor) as choice (choice)}
@@ -55,7 +55,7 @@
     arms={viewer.figure.own.arms}
     reaching={viewer.figure.own.reach}
     can={(joint) => viewer.figure.own.canReach(joint)}
-    set={(joint, on) => viewer.setReach(joint, on)}
+    set={(joint, on) => viewer.figure.own.setReach(joint, on)}
   />
 </div>
 <p class="hint">{t(lang, "holdsHint")}</p>

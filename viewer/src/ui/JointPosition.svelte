@@ -27,7 +27,7 @@
 
   function move(axis: Axis, cm: number) {
     const from = held && same(held.reached, now) ? held.from : now;
-    viewer.moveHandle(handle, from, axis, cm / 100);
+    own.moveHandle(handle, from, axis, cm / 100);
     held = { from, reached: now };
   }
   // Letting go ends the edit. A slider only reports it when its value has changed, and one pushed against a
@@ -39,7 +39,7 @@
   }
   function reset(axis: Axis) {
     held = null;
-    viewer.resetPlace(handle, axis);
+    own.resetPlace(handle, axis);
   }
 </script>
 

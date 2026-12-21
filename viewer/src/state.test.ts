@@ -65,7 +65,7 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
 
   it("keeps an own pose when the model changes", () => {
     const { v } = viewer(m);
-    v.setAngles({ upper_arm_r: { flexion: 40 } }, [0, 0.1, 0]);
+    v.figure.own.start({ upper_arm_r: { flexion: 40 } }, [0, 0.1, 0]);
     v.setVariant("lite");
     expect(v.state().angles).toEqual({ upper_arm_r: { flexion: 40 } });
     expect(v.figure.own.rootTranslation).toEqual([0, 0.1, 0]);
@@ -263,7 +263,7 @@ describe.skipIf(!meta)("the comparison of both models", () => {
     expect(same(figures, "spine_01")).toBeLessThan(1e-3);
     v.setPose({ pose: "rest" });
     expect(same(figures, "spine_01")).toBeLessThan(1e-6);
-    v.setAngles({ upper_arm_r: { flexion: 40 } });
+    v.figure.own.start({ upper_arm_r: { flexion: 40 } }, v.figure.own.rootTranslation, { place: true });
     expect(bone(figures.lite, "upper_arm_r").angleTo(new THREE.Quaternion())).toBeGreaterThan(0.3);
     expect(same(figures, "upper_arm_r")).toBeLessThan(1e-6);
     expect(figures.lite.root.position.toArray()).toEqual(figures.full.root.position.toArray()); // set down alike
@@ -317,7 +317,7 @@ describe.skipIf(!meta)("the comparison of both models", () => {
     for (const pane of [0, 1]) {
       const { v, figures, touched } = viewer(m);
       v.setCompare(true);
-      v.setAngles({});
+      v.figure.own.start({}, v.figure.own.rootTranslation, { place: true });
       const before = v.state().angles;
       v.beginDrag(elbow(v).id, pane);
       v.dragTo(10, 10);
@@ -417,19 +417,19 @@ describe.skipIf(!meta || !examples || !surfaces)("holds of the own pose", () => 
     v.selectPose("squat_bottom");
     v.setTab("joints"); // taken over with its holds and its legs that reach
     expect([v.figure.own.heldOn("heel_r"), v.figure.own.reach]).toEqual(["floor", ["thigh_r", "thigh_l"]]);
-    v.setHold("heel_r", null);
-    v.setReach("thigh_r", true); // refused: its heel is free
+    v.figure.setHold("heel_r", null);
+    v.figure.own.setReach("thigh_r", true); // refused: its heel is free
     expect([v.figure.own.reach, v.figure.own.edited]).toEqual([["thigh_l"], true]);
     v.undo();
     expect([v.figure.own.heldOn("heel_r"), v.figure.own.reach]).toEqual(["floor", ["thigh_r", "thigh_l"]]);
-    v.setHold("heel_r", "pin");
-    v.resetPose();
+    v.figure.setHold("heel_r", "pin");
+    v.figure.own.reset();
     expect([v.figure.own.heldOn("heel_r"), v.figure.own.edited]).toEqual(["floor", false]);
     // a pasted state's legs reach only where their feet are held
     const { hold, ...state } = v.state();
     await v.setState({ ...state, hold: { heel_l: hold!.heel_l, ball_l: hold!.ball_l } });
     expect(v.figure.own.reach).toEqual(["thigh_l"]);
-    v.letGo();
+    v.figure.own.letGo();
     expect([v.figure.own.holds, v.figure.own.reach]).toEqual([null, []]);
   });
 });

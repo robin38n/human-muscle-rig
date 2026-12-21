@@ -2,7 +2,9 @@ import type * as THREE from "three";
 import { type Anchor, type Held, type Skin, type Target, Holds, nearPlane, toTarget, turned } from "../engine/holds";
 import type { Limb } from "../engine/limbs";
 import type { Hold, Meta, Vec3 } from "../engine/meta";
+import { type Axis, type Place, moveAxis, moveBack } from "../engine/position";
 import type { Angles, Rig } from "../engine/rig";
+import { type DofRef, type Handle, copyAngles, gripOf, restore, setGrip } from "../engine/solver";
 
 /** The own pose as it was taken over, which "Reset pose" returns to. */
 export interface Base {
@@ -27,6 +29,8 @@ export interface OwnFigure {
   show(angles: Angles, rootTranslation: Vec3): void;
   /** The height of the lowest point of the figure as shown. */
   lowest(): number;
+  /** Keep what an edit is about to change, for undo; edits of one `kind` in a run are one step (state/undo.ts). */
+  record(kind?: string): void;
 }
 
 type World = ReturnType<Rig["world"]>;
@@ -159,8 +163,15 @@ export class OwnPose {
     this.place();
   }
 
+  /** Give up the holds and set the figure down on the floor. */
+  letGo() {
+    this.#figure.record();
+    this.hold(null);
+  }
+
   /** One anchor held on `target` in its place among the holds, or let go (null); the others stay (`hold`). */
   holdOn(anchor: Anchor, target: Target | null) {
+    this.#figure.record();
     const was = this.holds ?? [];
     const now = target ? [{ anchor, target }] : [];
     this.hold(
@@ -171,6 +182,7 @@ export class OwnPose {
   /** The limb of `joint` bent to its held foot or hand, or left as it is. */
   setReach(joint: string, on: boolean) {
     if (!this.angles || (on && !this.canReach(joint))) return;
+    this.#figure.record();
     this.reach = on ? [...new Set([...this.reach, joint])] : this.reach.filter((j) => j !== joint);
     this.#keepHolds();
     this.edit(this.angles);
@@ -204,10 +216,51 @@ export class OwnPose {
     else this.end();
   }
 
+  setAngle(joint: string, dof: string, value: number) {
+    this.#figure.record(`angle ${joint} ${dof}`);
+    const next = copyAngles(this.angles ?? {});
+    (next[joint] ??= {})[dof] = value;
+    this.edit(next);
+  }
+
+  grip(handle: Handle): number {
+    return gripOf(this.#rig, this.angles ?? {}, handle.grip);
+  }
+
+  setGrip(handle: Handle, value: number) {
+    this.#figure.record(`grip ${handle.id}`);
+    this.edit(setGrip(this.#rig, this.angles ?? {}, handle.grip, value));
+  }
+
+  /** Rotations back to what they were when the editing started. */
+  resetAngles(rotations: DofRef[]) {
+    if (!this.angles || !this.base) return;
+    this.#figure.record();
+    this.edit(restore(this.angles, this.base.angles, rotations), true);
+  }
+
+  /**
+   * Bring one axis of a handle's place (engine/position.ts) to `value` as far as its rotations allow, like a
+   * drag on the figure. The other two axes aim at `from`. Not while the figure keeps its holds.
+   */
+  moveHandle(handle: Handle, from: Place, axis: Axis, value: number) {
+    if (!this.angles || this.holds) return;
+    this.#figure.record(`move ${handle.id} ${axis}`);
+    this.edit(moveAxis(this.#rig, this.angles, this.rootTranslation, handle, from, axis, value));
+  }
+
+  /** One axis of a handle's place back to where it was when the editing started. */
+  resetPlace(handle: Handle, axis: Axis) {
+    if (!this.angles || !this.base || this.holds) return;
+    this.#figure.record();
+    this.edit(moveBack(this.#rig, this.angles, this.rootTranslation, handle, axis, this.base), true);
+  }
+
   /** Back to the base, with its holds. */
   reset() {
     const base = this.base;
     if (!base) return;
+    this.#figure.record();
     this.holds = base.holds;
     this.reach = base.reach;
     this.#show(base.angles, base.rootTranslation);

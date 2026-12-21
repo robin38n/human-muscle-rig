@@ -30,15 +30,15 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     v.maker.addKey(0.8);
     v.selectPose("squat_stand");
     v.setTab("joints");
-    v.setAngle("shin_r", "flexion", 6);
-    v.setAngle("shin_l", "flexion", 6);
+    v.figure.own.setAngle("shin_r", "flexion", 6);
+    v.figure.own.setAngle("shin_l", "flexion", 6);
     v.setTab("moves");
     v.maker.addKey(0);
     v.selectPose("squat_bottom");
     v.setTab("joints");
-    v.setAngle("upper_arm_r", "flexion", 100);
-    v.setAngle("upper_arm_l", "flexion", 100);
-    for (const anchor of FEET) v.setHold(anchor, "pin");
+    v.figure.own.setAngle("upper_arm_r", "flexion", 100);
+    v.figure.own.setAngle("upper_arm_l", "flexion", 100);
+    for (const anchor of FEET) v.figure.setHold(anchor, "pin");
     v.setTab("moves");
     v.maker.addKey(1.6);
     v.maker.setKeyPass(1, true);
@@ -107,7 +107,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     v.maker.addKey(0);
     v.setTab("joints");
     for (const side of ["_r", "_l"])
-      v.setAngle("forearm" + side, "flexion", (v.figure.own.angles!["forearm" + side]?.flexion ?? 0) + 2);
+      v.figure.own.setAngle("forearm" + side, "flexion", (v.figure.own.angles!["forearm" + side]?.flexion ?? 0) + 2);
     v.setTab("moves");
     v.maker.addKey(1.2);
     v.maker.goToKey(0);
@@ -354,7 +354,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
 
     const feet = FEET.map((anchor) => anchorAt(v, anchor, shown, v.figure.own.rootTranslation));
     v.setTab("joints");
-    v.setAngle("upper_arm_r", "flexion", 60);
+    v.figure.own.setAngle("upper_arm_r", "flexion", 60);
     v.maker.putBack();
     expect(v.maker.making!.poses.my_clip_3.angles!.upper_arm_r.flexion).toBe(60); // both keys that name it
     expect(v.maker.making!.clip.keys[2].hold).toEqual({ heel: { pin: true }, ball: { pin: true } });
@@ -372,7 +372,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     // a pose of the examples is never changed: the key gets a pose made for it
     v.maker.makeClip("squat");
     v.maker.goToKey(2);
-    v.setAngle("spine_02", "flexion", 12);
+    v.figure.own.setAngle("spine_02", "flexion", 12);
     v.maker.putBack();
     expect(v.maker.making!.clip.keys[2].pose).toBe("squat_1");
     expect(v.maker.making!.clip.keys[3].pose).toBe("squat_bottom");
@@ -405,7 +405,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(Object.keys(v.figure.clips)).not.toContain("making/my_clip");
 
     v.maker.makeClip();
-    v.setAngles({ upper_arm_r: { flexion: 40 } });
+    v.figure.own.start({ upper_arm_r: { flexion: 40 } }, v.figure.own.rootTranslation, { place: true });
     v.maker.addKey(0);
     v.selectPose("plank");
     v.maker.addKey(1);
@@ -448,7 +448,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(again.holds).toEqual(v.maker.made!.holds);
     // an own pose is not saved while a clip is made, and a file of its own takes the clip's name
     v.maker.goToKey(1);
-    v.setAngle("spine_02", "flexion", 5);
+    v.figure.own.setAngle("spine_02", "flexion", 5);
     expect(Object.keys(JSON.parse(v.figure.motion.saveFile().text).poses)).toEqual(Object.keys(file.poses!));
   });
 
@@ -480,9 +480,9 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(v.maker.setKeyLetGo(1, "flat_palm_r", true)).toBeNull(); // from the frame of the key at 1.2 s on
     // the hand comes off the floor: the own pose at that key holds all the key holds; it lets go of the right palm
     // and bends the elbow, and goes in as a key at 1.8 s; the key at 2.4 s holds the palm on the floor again
-    v.setHold("flat_palm_r", null);
+    v.figure.setHold("flat_palm_r", null);
     v.setTab("joints");
-    v.setAngle("forearm_r", "flexion", 40);
+    v.figure.own.setAngle("forearm_r", "flexion", 40);
     v.setTab("moves");
     v.maker.addKey(1.8);
     expect(v.maker.madeProblem).toBe("");

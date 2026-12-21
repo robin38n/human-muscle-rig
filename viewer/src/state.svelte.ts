@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { type Body, type BodyId, bodiesIn, changeBody, startBody } from "./bodies";
 import { type DebugState, type Mark } from "./debug";
 import { FPS } from "./engine/keys";
-import type { Lang, Mode, Variant, Vec3, ViewSpec } from "./engine/meta";
+import type { Lang, Mode, Variant, ViewSpec } from "./engine/meta";
 import * as model from "./engine/model";
 import type { Opened } from "./engine/motionfile";
 import {
@@ -16,19 +16,7 @@ import {
 } from "./engine/navigate";
 import { type Pane } from "./engine/panes";
 import { surfaceAt } from "./engine/pick";
-import type { Angles } from "./engine/rig";
-import { type Axis, type Place, moveAxis, moveBack } from "./engine/position";
-import {
-  type DofRef,
-  type Handle,
-  copyAngles,
-  drag,
-  gripOf,
-  handlePoint,
-  handles,
-  restore,
-  setGrip,
-} from "./engine/solver";
+import { type Handle, drag, handlePoint, handles } from "./engine/solver";
 import { type Role, ROLES } from "./engine/roles";
 import { wireStage } from "./engine/stage";
 import { type CameraState, createView, sameFraming, type View } from "./engine/view";
@@ -178,6 +166,7 @@ export class Viewer {
       making: () => this.maker,
       onOwn: () => (this.playing = false),
       open: (opened) => this.#open(opened),
+      record: (kind) => this.#history.record(kind),
     });
     this.#view.setBounds(() => this.figure.bounds());
     this.handles = handles(this.figure.rig);
@@ -625,95 +614,6 @@ export class Viewer {
 
   // ---- posing by hand
 
-  /** An own pose: named angles, standing on the floor unless `rootTranslation` says otherwise. */
-  setAngles(angles: Angles, rootTranslation?: Vec3) {
-    const { own } = this.figure;
-    own.start(angles, rootTranslation ?? own.rootTranslation, { place: !rootTranslation });
-  }
-
-  /** Back to the pose the editing started from, with its holds. */
-  resetPose() {
-    const { own } = this.figure;
-    if (!own.base) return;
-    this.#history.record();
-    own.reset();
-  }
-
-  /** Give up the holds and set the figure down on the floor. */
-  letGo() {
-    this.#history.record();
-    this.figure.own.hold(null);
-  }
-
-  /**
-   * What an anchor of the own pose is held on: `floor`, `pin` (where it is now), a prop of the setup on stage by its
-   * id (along a cylinder, or on the face of a box nearest the anchor), or nothing. The figure is placed anew by its
-   * holds at once; letting the last one go sets it down on the floor.
-   */
-  setHold(name: string, on: string | null) {
-    const { own, placer } = this.figure;
-    if (!own.angles) return;
-    const anchor = placer.anchors.get(name);
-    if (!anchor) throw new Error(`no anchor ${name}`);
-    if (on !== null && !this.figure.holdChoices(name).includes(on)) throw new Error(`${name} cannot be held on ${on}`);
-    this.#history.record();
-    own.holdOn(anchor, on === null ? null : this.figure.target(anchor, on));
-  }
-
-  /** Bend the limb of `joint` (a thigh or an upper arm) to its held foot or hand, or leave it as it is. */
-  setReach(joint: string, on: boolean) {
-    const { own } = this.figure;
-    if (!own.angles || (on && !own.canReach(joint))) return;
-    this.#history.record();
-    own.setReach(joint, on);
-  }
-
-  setAngle(joint: string, dof: string, value: number) {
-    this.#history.record(`angle ${joint} ${dof}`);
-    const { own } = this.figure;
-    const next = copyAngles(own.angles ?? {});
-    (next[joint] ??= {})[dof] = value;
-    own.edit(next);
-  }
-
-  grip(handle: Handle): number {
-    const { rig, own } = this.figure;
-    return gripOf(rig, own.angles ?? {}, handle.grip);
-  }
-
-  setGrip(handle: Handle, value: number) {
-    this.#history.record(`grip ${handle.id}`);
-    const { rig, own } = this.figure;
-    own.edit(setGrip(rig, own.angles ?? {}, handle.grip, value));
-  }
-
-  /** Rotations back to what they were when the editing started. */
-  resetAngles(rotations: DofRef[]) {
-    const { own } = this.figure;
-    if (!own.angles || !own.base) return;
-    this.#history.record();
-    own.edit(restore(own.angles, own.base.angles, rotations), true);
-  }
-
-  /**
-   * Bring one axis of a handle's place (engine/position.ts) to `value` as far as its rotations allow, like a
-   * drag on the figure. The other two axes aim at `from`. Not while the figure keeps its holds.
-   */
-  moveHandle(handle: Handle, from: Place, axis: Axis, value: number) {
-    const { rig, own } = this.figure;
-    if (!own.angles || own.holds) return;
-    this.#history.record(`move ${handle.id} ${axis}`);
-    own.edit(moveAxis(rig, own.angles, own.rootTranslation, handle, from, axis, value));
-  }
-
-  /** One axis of a handle's place back to where it was when the editing started. */
-  resetPlace(handle: Handle, axis: Axis) {
-    const { rig, own } = this.figure;
-    if (!own.angles || !own.base || own.holds) return;
-    this.#history.record();
-    own.edit(moveBack(rig, own.angles, own.rootTranslation, handle, axis, own.base), true);
-  }
-
   /**
    * The view handed over from another body (bodies.ts): an own pose is placed anew, by its holds or on the floor. A pose,
    * clip or equipment this body has none of (another body's file or library) leaves the pose the viewer starts in, in
@@ -886,7 +786,7 @@ export class Viewer {
     if (figure.own.angles) {
       const gone = figure.setup && !figure.setups.has(figure.setup);
       figure.showSetup(gone ? null : figure.setup);
-      if (gone) this.letGo();
+      if (gone) figure.own.letGo();
       return;
     }
     const key = figure.clip;

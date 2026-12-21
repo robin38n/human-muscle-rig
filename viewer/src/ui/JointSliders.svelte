@@ -17,7 +17,7 @@
     }),
   );
   const fingers = $derived(handle.grip.map((joint) => ({ joint, dof: "flexion" })));
-  const grip = $derived(handle.grip.length ? viewer.grip(handle) : 0);
+  const grip = $derived(handle.grip.length ? own.grip(handle) : 0);
   const degrees = (v: number) => `${Math.round(v)}°`.replace("-", "−");
 </script>
 
@@ -34,9 +34,9 @@
     value={row.value}
     zero={Math.min(row.max, Math.max(row.min, 0))}
     changed={differs(angles, start, [row])}
-    oninput={(v) => viewer.setAngle(row.joint, row.dof, v)}
+    oninput={(v) => own.setAngle(row.joint, row.dof, v)}
     onchange={() => own.end()}
-    onreset={() => viewer.resetAngles([row])}
+    onreset={() => own.resetAngles([row])}
   />
 {/each}
 {#if handle.grip.length}
@@ -49,8 +49,8 @@
     step={0.01}
     value={grip}
     changed={differs(angles, start, fingers)}
-    oninput={(v) => viewer.setGrip(handle, v)}
+    oninput={(v) => own.setGrip(handle, v)}
     onchange={() => own.end()}
-    onreset={() => viewer.resetAngles(fingers)}
+    onreset={() => own.resetAngles(fingers)}
   />
 {/if}

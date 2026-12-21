@@ -42,6 +42,8 @@ export interface FigureHooks {
   onOwn?(): void;
   /** A motion file opened or closed: on the figure and in the rest of the view. */
   open?(opened: Opened | null): void;
+  /** Keep what an edit of the own pose is about to change, for undo; the other body's is not edited. */
+  record?(kind?: string): void;
 }
 
 /** What a body's figure is built from: its metadata, its models and equipment, and its motion files. */
@@ -156,6 +158,7 @@ export class Figure {
     this.own = new OwnPose(this.rig, this.meta, this.placer, {
       show: (angles, rootTranslation) => this.#showOwn(angles, rootTranslation),
       lowest: () => model.lowestPoint(this.model),
+      record: (kind) => this.#hooks.record?.(kind),
     });
     this.examples = parts.motion ?? {};
     this.#exampleReach = reachOfExamples(this.rig, this.examples);
@@ -517,6 +520,19 @@ export class Figure {
     const props = new Set(this.props().map((p) => p.id));
     const kept = (this.own.holds ?? []).filter(({ target: { prop } }) => !prop || prop === "floor" || props.has(prop));
     if (kept.length !== (this.own.holds ?? []).length) this.own.hold(kept);
+  }
+
+  /**
+   * What an anchor of the own pose is held on: `floor`, `pin` (where it is now), a prop of the setup on stage by its
+   * id (along a cylinder, or on the face of a box nearest the anchor), or nothing. The figure is placed anew by its
+   * holds at once; letting the last one go sets it down on the floor.
+   */
+  setHold(name: string, on: string | null) {
+    if (!this.own.angles) return;
+    const anchor = this.placer.anchors.get(name);
+    if (!anchor) throw new Error(`no anchor ${name}`);
+    if (on !== null && !this.holdChoices(name).includes(on)) throw new Error(`${name} cannot be held on ${on}`);
+    this.own.holdOn(anchor, on === null ? null : this.target(anchor, on));
   }
 
   // A target of `setHold` for an anchor, from where the figure is now.
