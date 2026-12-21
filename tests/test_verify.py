@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pipeline import anchors, build, export_glb, kept, pose, props, stages, verify
+from pipeline import anchors, build, export_glb, kept, pose, props, runtime, stages, verify
 from pipeline.anchors import Anchor
 from pipeline.checks import files, holds, lengths
 from pipeline.props import Prop
@@ -581,6 +581,36 @@ def test_a_listing_of_the_checks_reads_what_the_build_left_and_never_builds(monk
     monkeypatch.setattr(build, "models", lambda *_: pytest.fail("the listing built the models"))
     listed = verify.run(log=lambda *_: None, only="limits hold", list_checks=True)
     assert listed == [{"name": name, "status": "stale"} for name in ("limits hold", "limits hold, lite")]
+
+
+def test_what_a_tool_outside_python_left_counts_only_while_it_passed_on_these_files(monkeypatch, tmp_path):
+    m = tiny_model()
+    rel = SimpleNamespace(rigged=m, full=m, lite=m, clips=[], patches={})
+    monkeypatch.setattr(verify, "BUILD", tmp_path)
+    monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
+    (tmp_path / "verify").mkdir()
+    for file in ("", "-meshopt", "-lite", "-lite-meshopt"):
+        (tmp_path / "verify" / f"web-skin-check{file}.json").write_text('{"ok": true, "maxDeviation": 0.0}')
+    stale = []
+    monkeypatch.setattr(runtime, "stale", lambda: stale)
+
+    def first(**options):  # of the four checks of three.js: the full model's GLB
+        return verify.run(release=rel, log=lambda *_: None, only="three.js skinning", **options)[0]
+
+    assert first()["ok"] is True and first(list_checks=True)["status"] == "cached"
+    stale.append("web-skin")
+    assert first(list_checks=True)["status"] == "stale"
+    assert first() == {"name": "three.js skinning", "ok": None, "detail": "not passed on these files: web-skin"}
+    with pytest.raises(SystemExit, match="1 check"):
+        first(rendered=lambda: None)
+
+
+def test_the_checks_of_what_the_tools_outside_python_wrote_name_those_tools(monkeypatch):
+    monkeypatch.setattr(runtime.platform, "system", lambda: "Darwin")
+    asked = SimpleNamespace(lacking=tuple)
+    checks = [c for c in verify.RUN if isinstance(c, verify.FileCheck) and c.runtime]
+    named = {tool for check in checks for tool in check.given(asked)[0]}
+    assert named == {name for name, *_ in [*runtime._web(), *runtime._realitykit()]}
 
 
 def test_verify_include_runtime_and_needs_runtime():

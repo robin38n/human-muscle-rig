@@ -27,10 +27,11 @@ VIEWER = (
 
 def _run(command, log, env=None):
     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, env=env)
-    tail = (result.stdout + result.stderr).strip().splitlines()[-1:] or [""]
-    line = f"{'ok  ' if result.returncode == 0 else 'FAIL'} {' '.join(str(c) for c in command[:4])}: {tail[0]}"
-    log(line)
-    return result.returncode == 0, line
+    output, passed = (result.stdout + result.stderr).strip(), result.returncode == 0
+    tail = output.splitlines()[-1:] or [""]
+    line = f"{'ok  ' if passed else 'FAIL'} {' '.join(str(c) for c in command[:4])}: {tail[0]}"
+    log(line if passed else f"{line}\n{output}")
+    return passed, line
 
 
 def _existing(*paths):
@@ -102,21 +103,21 @@ def _task(name, command, reads, writes):
     return name, command, (words, *reads), writes
 
 
-def _standing(tasks):
-    return all(kept.stands(f"runtime/{name}", *given, made=made) for name, _, given, made in tasks)
+def _stale(tasks):
+    return [name for name, _, given, made in tasks if not kept.stands(f"runtime/{name}", *given, made=made)]
 
 
-def stands():
-    """Whether every check outside Python stands as it last passed, so that running them would run none; asked aside,
-    as what they read is no input of the work that asks."""
+def stale():
+    """The names of the checks outside Python that do not stand as they last passed, which running them would run; asked
+    aside, as what they read is no input of the work that asks."""
     with trace.aside():
-        return _standing([*_web(), *_realitykit()])
+        return _stale([*_web(), *_realitykit()])
 
 
 def _run_subtasks(tasks, log, *, env=None, max_workers=4, prepare=None):
     """Each task (`_task`) as `_run` runs it, kept while what it reads is as it was (kept.result; a task that passed
     only); those that do not stand at once, after `prepare`."""
-    if not _standing(tasks) and prepare is not None and not prepare():
+    if _stale(tasks) and prepare is not None and not prepare():
         return False
 
     def _exec(task):

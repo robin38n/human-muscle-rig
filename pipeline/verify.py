@@ -11,6 +11,7 @@ The checks live in checks/, a module per area. The names other code reads as ver
 outside build) stay importable from here, hence the noqa.
 """
 
+import functools
 import json
 import shutil
 from collections.abc import Callable
@@ -113,15 +114,23 @@ class FileCheck(NamedTuple):
 
 class Files(check_run.Released):
     """The release files as their own checks take them as well: whether Blender runs and, each worked out once, the
-    metadata's patches, the lattice of the patch cells, the colourings judged clean and the files of the setups."""
+    metadata's patches, the lattice of the patch cells, the colourings judged clean and the files of the setups.
+    `ran`: whether this run runs the checks outside Python, before the first check of what they wrote."""
 
-    def __init__(self, release=None, log=print, blender=True):
+    def __init__(self, release=None, log=print, blender=True, ran=False):
+        from . import runtime
+
         super().__init__(release, log)
-        self.blender = blender
+        self.blender, self.ran = blender, ran
+        self.stale = functools.cache(runtime.stale)
         self.listed = trace.once(lambda: _metadata().get("patches", ()))
         self.lattice = trace.once(_lattice)
         self.colourings = trace.once(lambda: clean_colourings(self.release(), self.motion, log))
         self.setup_paths = trace.once(_setup_paths)
+
+    def lacking(self, names):
+        """Those of the checks outside Python `names` (runtime.py) that have not passed on the files as they are."""
+        return [name for name in self.stale() if name in names]
 
 
 def _lattice():
@@ -238,6 +247,21 @@ def _lite(check):
     return partial(check, variant="lite")
 
 
+def _outside(name, check, *reads):
+    """A FileCheck of what the checks outside Python `reads` (runtime.py) wrote, judged only where they passed on these
+    files: else what lies there is an older build's, or a tool's that stopped."""
+
+    def judged(source, values):
+        if lacking := source.lacking(reads):
+            return False if source.ran else None, f"not passed on these files: {', '.join(lacking)}"
+        return check(source, values)
+
+    return FileCheck(name, judged, lambda source: (source.lacking(reads),), runtime=True)
+
+
+RENDERERS = ("web-shots", "realitykit", "realitykit-lite")  # the checks outside Python that render the shots
+
+
 RUN = (  # the check run over the release files, in its order: a check of check_run.CHECKS by name, or a FileCheck
     FileCheck(
         "glTF validator",
@@ -304,18 +328,18 @@ RUN = (  # the check run over the release files, in its order: a check of check_
     FileCheck("outlines smooth, lite", _lite(outlines)),
     "lite follows the full",
     "stretch",
-    FileCheck("highlights visible", highlights, runtime=True),
-    FileCheck("roles visible", roles, runtime=True),
-    FileCheck("three.js skinning", partial(three_js, report="web-skin-check.json"), runtime=True),
-    FileCheck("three.js skinning, meshopt", partial(three_js, report="web-skin-check-meshopt.json"), runtime=True),
-    FileCheck("three.js skinning, lite", partial(three_js, report="web-skin-check-lite.json"), runtime=True),
-    FileCheck(
+    _outside("highlights visible", highlights, *RENDERERS),
+    _outside("roles visible", roles, *RENDERERS),
+    _outside("three.js skinning", partial(three_js, report="web-skin-check.json"), "web-skin"),
+    _outside("three.js skinning, meshopt", partial(three_js, report="web-skin-check-meshopt.json"), "web-skin-meshopt"),
+    _outside("three.js skinning, lite", partial(three_js, report="web-skin-check-lite.json"), "web-skin-lite"),
+    _outside(
         "three.js skinning, lite meshopt",
         partial(three_js, report="web-skin-check-lite-meshopt.json"),
-        runtime=True,
+        "web-skin-lite-meshopt",
     ),
-    FileCheck("RealityKit", partial(realitykit, folder="realitykit"), runtime=True),
-    FileCheck("RealityKit, lite", partial(realitykit, folder="realitykit-lite"), runtime=True),
+    _outside("RealityKit", partial(realitykit, folder="realitykit"), "realitykit"),
+    _outside("RealityKit, lite", partial(realitykit, folder="realitykit-lite"), "realitykit-lite"),
 )
 RUNTIME_CHECKS = tuple(c.name for c in RUN if isinstance(c, FileCheck) and c.runtime)
 
@@ -366,7 +390,7 @@ def run(
     """
     from . import stages
 
-    source = Files(release, log, blender)
+    source = Files(release, log, blender, ran=rendered is not None)
     bound = (
         c if isinstance(c, str) else (c.name, partial(c.check, source), partial(c.given, source), c.runtime)
         for c in RUN

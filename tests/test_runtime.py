@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 
 from pipeline import kept, runtime, trace
 
@@ -56,6 +57,14 @@ def test_runtime_rk_files_outputs_and_thread_aside_isolation(monkeypatch, tmp_pa
     rec = used.record()
     assert "pipeline/runtime.py" not in rec["code"]
     assert not used.wrote and not rec["ran"]
+
+
+def test_a_tool_that_fails_is_logged_with_all_it_printed(tmp_path):
+    tool, lines = tmp_path / "tool.py", []
+    tool.write_text("print('the page threw')\nprint('Node.js v0')\nraise SystemExit(1)\n")
+    passed, line = runtime._run([sys.executable, tool], lines.append)
+    assert not passed and line.startswith("FAIL") and line.endswith(": Node.js v0")
+    assert lines == [f"{line}\nthe page threw\nNode.js v0"]
 
 
 def test_the_viewer_checks_kept_one_by_one_take_every_bodys_library_in(monkeypatch, tmp_path):

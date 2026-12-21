@@ -184,7 +184,7 @@ def _all(args, used):
     redraw, recheck = stages.why("render", args.blender), stages.why("verify", args.blender)
     fast_mode = args.no_runtime or args.no_record or bool(args.only)
     need_runtime = verify.needs_runtime(args.only, include_runtime=not args.no_runtime)
-    outside_stands = need_runtime and runtime.stands()
+    outside_stands = need_runtime and not runtime.stale()
     if not fast_mode and not redraw and not recheck and outside_stands:
         print(*kept.value("verify"), sep="\n")  # nothing any check used has changed
         print("renders and checks unchanged: their results above are those of build/verify/report.json")
