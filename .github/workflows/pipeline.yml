@@ -1,0 +1,27 @@
+# What a push can break that shows without the built model: lint, format, and the tests that need no build (the others
+# skip). The model is built and checked where it is made (README, "Run it").
+name: Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: pipeline-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: pipx install uv
+      - run: uv sync --locked --no-install-package bpy # Blender: large, and only a build needs it
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync python -m pipeline test

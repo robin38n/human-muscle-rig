@@ -1,0 +1,46 @@
+# Checks the viewer, alone and with the model of the last release (docs/adr/04.6-verification.md).
+name: Viewer
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - viewer/**
+      - tools/**
+      - "!tools/rkcheck/**"
+      - tests/data/**
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .github/workflows/viewer.yml
+  pull_request:
+    paths: *paths
+
+concurrency:
+  group: viewer-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - run: npm install --global --allow-scripts=pnpm "$(jq -r .packageManager package.json)"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm test
+      - run: node tools/last-release.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: pnpm viewer:build
+      - run: pnpm exec playwright install --only-shell chromium
+      - run: node tools/viewer-tour.mjs
+        env:
+          VIEWER_BUILT: 1
