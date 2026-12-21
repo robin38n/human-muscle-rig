@@ -222,7 +222,7 @@
   kbd {
     justify-self: end;
     font: inherit;
-    font-size: 12px;
+    font-size: var(--text-2);
     color: var(--ink-3);
     white-space: nowrap;
   }

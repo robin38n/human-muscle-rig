@@ -68,8 +68,12 @@
   --handle-line: rgb(28 33 38 / 0.6);
   --handle-dot-line: rgb(28 33 38 / 0.22);
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* type: text and controls, secondary lines, tab labels and the credit */
+  --text: 13px;
+  --text-2: 12px;
+  --text-3: 11px;
   font:
-    400 13px/1.4 "IBM Plex Sans",
+    400 var(--text) / 1.4 "IBM Plex Sans",
     system-ui,
     -apple-system,
     "Segoe UI",

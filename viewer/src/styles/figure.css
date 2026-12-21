@@ -10,7 +10,7 @@
   margin: 0 52px 0 0; /* clear of the corner; not the Joints tab's legend's */
   padding: 9px 12px 8px;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--text-2);
 }
 .stage-foot .legend .ramp {
   height: 8px;
@@ -47,12 +47,12 @@
   padding: 6px 6px 6px 14px;
   border-radius: 22px;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--text-2);
   line-height: 1.45;
 }
 .keys-hint .link {
   flex: none;
-  font-size: 12px;
+  font-size: var(--text-2);
 }
 .transport {
   display: flex;
@@ -89,13 +89,13 @@
 }
 .transport .time {
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--text-2);
   white-space: nowrap;
 }
 .transport .seg button {
   min-height: 24px;
   padding: 0 8px;
-  font-size: 12px;
+  font-size: var(--text-2);
 }
 /* the loop in a frame like the speeds' beside it: as high, and as high a chip when on */
 .transport .icon-btn[aria-pressed] {
@@ -155,7 +155,7 @@
 }
 .loadbar .load-name {
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -258,7 +258,7 @@
 }
 .overlay .mark text {
   fill: var(--on-ink);
-  font-size: 11px;
+  font-size: var(--text-3);
   font-weight: 600;
   text-anchor: middle;
 }
@@ -266,7 +266,7 @@
 .pane-label {
   position: absolute;
   color: var(--ink-2);
-  font-size: 12px;
+  font-size: var(--text-2);
   font-weight: 500;
   line-height: 16px;
   pointer-events: none;
@@ -282,7 +282,7 @@
   border-radius: 4px;
   background: var(--surface);
   box-shadow: var(--lift);
-  font-size: 12px;
+  font-size: var(--text-2);
   font-weight: 500;
   line-height: 16px;
   white-space: nowrap;
