@@ -9,6 +9,7 @@ const meta = {
     { id: "bones", index: 1, cells: [0, 1], defaultColor: [200, 100, 0] },
     { id: "muscles", index: 0, cells: [2, 3], defaultColor: [100, 100, 100] },
   ],
+  structures: [],
 } as unknown as Meta;
 
 // RGBA of cell `c`, shade row `r`, first pixel.
@@ -47,6 +48,29 @@ describe("paintPalette", () => {
     expect(pixel(data, 2, 2)).toEqual([0, 100, 200, 255]); // shown, in its colour
     expect(pixel(data, 2, 0)).toEqual([0, 75, 150, 255]); // on the brighter ramp
     expect(pixel(data, 3, 2)).toEqual([...HIGHLIGHT, 255]);
+  });
+
+  it("gives every range of a layer its colour, and a structure its own", () => {
+    const [bones, muscles] = meta.layers;
+    const split = {
+      ...meta,
+      layers: [
+        { ...bones, cells: [1, 1] },
+        { ...muscles, cells: [0, 0], moreCells: [[2, 3]] },
+      ],
+      structures: [{ id: "iris", cell: 3, defaultColor: [10, 20, 30] }],
+    } as unknown as Meta;
+    const texture = createPaletteTexture(meta.palette);
+    paintPalette(texture, split, { highlight: new Set() });
+    const data = texture.image.data as Uint8Array;
+    expect([0, 1, 2, 3].map((c) => pixel(data, c, 2).slice(0, 3))).toEqual([
+      [100, 100, 100],
+      [200, 100, 0],
+      [100, 100, 100],
+      [10, 20, 30],
+    ]);
+    paintPalette(texture, split, { highlight: new Set(), solidOnly: true });
+    expect([0, 1, 2, 3].map((c) => pixel(data, c, 2)[3])).toEqual([0, 255, 0, 0]); // soft tissue in every range
   });
 
   it("leaves out the cells a shown cover hides, highlighted or not", () => {

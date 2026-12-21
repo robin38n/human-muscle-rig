@@ -18,6 +18,8 @@ export interface Layer {
   id: string;
   index: number;
   cells: [number, number];
+  /** Further ranges of its cells, each first and last, beside `cells`. */
+  moreCells?: [number, number][];
   defaultColor: Rgb;
   /** Over the other layers (the skin and the fat beneath it): hidden at first, and never what the figure stands on. */
   cover?: boolean;
@@ -27,6 +29,8 @@ export interface Structure {
   id: string;
   cell: number;
   layer: string;
+  /** The colour of its cell where it is not its layer's: the parts of the eye. */
+  defaultColor?: Rgb;
   side?: string;
   /** The same structure on the other side of the body. */
   mirror?: string;

@@ -18,16 +18,20 @@ export function createPaletteTexture(palette: Palette): THREE.DataTexture {
   return texture;
 }
 
-// Colour for every palette cell: the default colour of the layer whose range contains it.
+// Colour for every palette cell: that of the structure it belongs to where it has one of its own, else the default
+// colour of the layer whose ranges contain it.
 function defaultCellColors(meta: Meta) {
   const colors: Rgb[] = new Array(meta.palette.cells).fill([200, 200, 200]);
   const soft = new Set<number>();
   for (const layer of meta.layers) {
-    for (let c = layer.cells[0]; c <= layer.cells[1]; c++) {
-      colors[c] = layer.defaultColor;
-      if (SOFT_LAYERS.includes(layer.id)) soft.add(c);
+    for (const [first, last] of [layer.cells, ...(layer.moreCells ?? [])]) {
+      for (let c = first; c <= last; c++) {
+        colors[c] = layer.defaultColor;
+        if (SOFT_LAYERS.includes(layer.id)) soft.add(c);
+      }
     }
   }
+  for (const s of meta.structures) if (s.defaultColor) colors[s.cell] = s.defaultColor;
   return { colors, soft };
 }
 
