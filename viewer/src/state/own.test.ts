@@ -9,7 +9,8 @@ import { OwnPose } from "./own.svelte";
 
 // The own pose on the rig alone: the figure it is shown on is the rig's joints, its lowest point their lowest.
 describe.skipIf(!meta || !examples || !surfaces)("the own pose", () => {
-  const m = meta!;
+  if (!meta) return;
+  const m = meta;
   const rig = new Rig(m);
   const placer = new Holds(m, rig, (name) => surfaces![name]);
   const lowest = (angles: Angles, root: Vec3) =>
