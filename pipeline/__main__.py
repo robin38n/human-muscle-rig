@@ -37,7 +37,6 @@ def main():
     )
     parser.add_argument("--json", action="store_true", dest="as_json", help="status: emit machine-readable JSON")
     parser.add_argument("--name", default="preview")
-    parser.add_argument("--keep-geometry", action="store_true", help="all: reuse the geometry in build/")
     parser.add_argument("--fresh", action="store_true", help="ignore results in build/ kept for unchanged inputs")
     parser.add_argument("--jobs", type=int, help="worker processes (default: PIPELINE_JOBS, or half the cores)")
     parser.add_argument("--body", help="the body to work on: male (default) or female; each has folders of its own")
@@ -171,8 +170,7 @@ def _all(args, used):
     (stages.py)."""
     from . import contact, geometry, kept, render, runtime, stages, timing, trace, verify
 
-    if not args.keep_geometry:
-        timing.timed("geometry", geometry.run)
+    timing.timed("geometry", geometry.run)
     timing.timed("build", stages.build)
     release = None
 
