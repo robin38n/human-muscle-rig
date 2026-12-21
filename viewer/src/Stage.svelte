@@ -3,7 +3,7 @@
   import Maximize from "@lucide/svelte/icons/maximize";
   import Minimize from "@lucide/svelte/icons/minimize";
   import { untrack } from "svelte";
-  import { t } from "./i18n";
+  import { type Key, clipName, poseName, t } from "./i18n";
   import type { Viewer } from "./state.svelte";
   import { Fold } from "./ui/fold";
   import { FullScreen } from "./ui/fullscreen";
@@ -17,7 +17,8 @@
 
   // What is drawn over the figure, in the page's main landmark beside the canvas (index.html): the rail of tools at the
   // top left, the note that Isolate shows nothing yet, the foot, and the button for full screen in the bottom right
-  // corner, with the way to the model's credit above it in full screen, where the panel and its credit are gone.
+  // corner, with the way to the model's credit above it in full screen, where the panel and its credit are gone. It also
+  // keeps the stage's name, its help and its live region current.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   let rail = $state(0); // how wide the rail is
@@ -46,6 +47,38 @@
     },
   );
   const fullLabel = $derived(t(lang, full ? "fullScreenExit" : "fullScreen"));
+
+  // the stage's name says what it shows
+  const shown = $derived(
+    viewer.figure.clip
+      ? clipName(lang, viewer.figure.clip)
+      : viewer.figure.pose
+        ? poseName(lang, viewer.figure.pose)
+        : viewer.figure.own.angles
+          ? t(lang, "custom")
+          : poseName(lang, "rest"),
+  );
+  $effect(() => {
+    viewer.canvas.setAttribute("aria-label", t(lang, "stageLabel", { name: shown }));
+    viewer.canvas.setAttribute("aria-roledescription", t(lang, "stageRole"));
+    const help = document.getElementById("stage-help");
+    if (help) help.textContent = t(lang, "stageHelp");
+  });
+  // a change of view by key or here is read once, the last of quick presses, about 400 ms after it; not one made
+  // before the rail was shown
+  const before = untrack(() => viewer.viewNote?.n);
+  $effect(() => {
+    const note = viewer.viewNote;
+    const status = document.getElementById("stage-status");
+    if (!note || note.n === before || !status) return;
+    const text = untrack(() => {
+      const word = (k?: Key) => (k ? t(viewer.lang, k) : "");
+      return t(viewer.lang, note.text, { side: word(note.side), height: word(note.height) });
+    });
+    status.textContent = "";
+    const timer = setTimeout(() => (status.textContent = text), 400);
+    return () => clearTimeout(timer);
+  });
 
   $effect(() => {
     const node = stage;

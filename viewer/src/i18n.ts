@@ -546,6 +546,10 @@ export function t(lang: Lang, key: Key, values?: Record<string, string | number>
   return values ? text.replace(/\{(\w+)\}/g, (whole, name: string) => String(values[name] ?? whole)) : text;
 }
 
+/** A share as a percentage in the language's number format, without the sign. */
+export const percent = (lang: Lang, share: number) =>
+  (share * 100).toLocaleString(lang === "de" ? "de-DE" : "en-GB", { maximumFractionDigits: 1 });
+
 const LAYERS: Texts = {
   muscles: ["Muscles", "Muskeln"],
   bones: ["Bones", "Knochen"],
