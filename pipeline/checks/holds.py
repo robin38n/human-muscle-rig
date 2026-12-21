@@ -486,13 +486,6 @@ def grip_name(anchor):
     return name if name in GRIPS else None
 
 
-def grip_axis(sk, anchor):
-    """The line of the hand that a bar lies along when `anchor` holds it, a unit vector in the rest pose: along the
-    knuckles, from the index finger's first joint to the little finger's (as in a fist), or across the wrist, the hand
-    joint's own x axis (the crease the false grip lies in)."""
-    return anchors.grip_line(sk, anchor)
-
-
 def on_bars(sk, world, held, setup):
     """Where each hand that holds a bar is on it in one posed frame: {anchor name: (degrees between the bar and the line
     of the hand it lies along, metres of the anchor from the bar's middle along it, whether it is held on the bar's
@@ -508,7 +501,7 @@ def on_bars(sk, world, held, setup):
         bar = setup.get(on)
         if bar is None or bar.kind not in ("cylinder", "ring") or grip_name(anchor) is None or anchor.joint is None:
             continue
-        across = world[anchor.joint, :3, :3] @ grip_axis(sk, anchor)
+        across = world[anchor.joint, :3, :3] @ anchors.grip_line(sk, anchor)
         at = world[anchor.joint, :3, :3] @ np.asarray(anchor.offset, float) + world[anchor.joint, :3, 3]
         if bar.kind == "ring":
             to_top = (np.array(bar.at) - at) / np.linalg.norm(np.array(bar.at) - at)
