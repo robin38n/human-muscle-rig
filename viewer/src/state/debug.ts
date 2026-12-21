@@ -35,8 +35,8 @@ type Uses = Pick<
   | "setRoles"
 >;
 
-/** What the Viewer does for the debug state: shows a pose or clip as it does, and the rest of what a state sets. */
-export interface DebugHooks extends Pick<Figure, "applyPose" | "whenPlaced"> {
+/** What the Viewer does for the debug state, beside showing the pose or clip, which its figure does. */
+export interface DebugHooks {
   /** The camera, its view as the shots name it, and `state.dirty` for a redraw. */
   view: Pick<View, "camera" | "shotView" | "setCamera" | "state">;
   /** Nothing to undo or redo from here on. */
@@ -140,7 +140,7 @@ export class DebugStates {
     if (s.stretched !== undefined) this.#viewer.stretchShown = s.stretched;
     if (s.use !== undefined) this.#viewer.useShown = s.use;
     const clip = s.clip ? this.#figure.motion.keyOf("clip", s.clip.name) : null; // once the file and the clip being made are there
-    const shown = this.#hooks.whenPlaced(clip, () => this.#setRest(s, clip));
+    const shown = this.#figure.whenPlaced(clip, () => this.#setRest(s, clip));
     // the other body beside this one once this one shows the view, which it takes then
     return s.compareBodies ? shown.then(() => this.#viewer.setCompareBodies(true)) : shown;
   }
@@ -148,7 +148,7 @@ export class DebugStates {
   // The part of a state from the pose or clip shown on, once a clip's frames are placed.
   #setRest(s: Partial<DebugState>, clip: string | null) {
     if (s.clip || s.pose) this.#viewer.playing = false;
-    this.#figure.showNamed(s, clip, this.#hooks.applyPose);
+    this.#figure.showNamed(s, clip);
     if (s.camera) this.#hooks.view.setCamera(s.camera);
     const { theme, ...scene } = look.stateLook(s); // shown, not remembered
     if (theme) this.#viewer.theme = theme;

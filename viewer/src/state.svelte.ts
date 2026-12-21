@@ -41,7 +41,6 @@ const LANG_KEY = "hmr.lang";
 const XRAY_PICK_KEY = "hmr.xrayPick";
 const SCROLL_KEY = "hmr.scroll";
 const TAB_KEY = "hmr.tab";
-const STEP_PAUSE = 150; // ms without another step before a pose that takes long to place is placed (pickPose)
 
 export interface PoseRequest {
   clip?: string | null;
@@ -79,8 +78,6 @@ export class Viewer {
   playing = $state(false);
   speed = $state(1);
   loop = $state(true);
-  /** A pose the keys stepped to that is placed once the stepping pauses (`pickPose`); null while none waits. */
-  placing = $state<string | null>(null);
   handle = $state<string | null>(null);
   /** A handle is being moved on the figure. */
   dragging = $state(false);
@@ -115,7 +112,6 @@ export class Viewer {
   #framed: CameraState | null = null; // the camera as it last framed the whole figure
   #drag: { handle: Handle; plane: THREE.Plane; pane: number } | null = null;
   #shows = false; // handles or marks were placed in the last frame (#place)
-  #pick: ReturnType<typeof setTimeout> | undefined; // the pause before a pose the keys stepped to is placed (pickPose)
   #history: History; // undo and redo (state/undo.ts)
   #debug: DebugStates; // the debug state (state/debug.ts)
   #base: string; // the folders of the models and of the library (Viewer.load)
@@ -167,17 +163,13 @@ export class Viewer {
       onOwn: () => (this.playing = false),
       open: (opened) => this.#open(opened),
       record: (kind) => this.#history.record(kind),
+      editing: () => this.editing,
     });
     this.#view.setBounds(() => this.figure.bounds());
     this.handles = handles(this.figure.rig);
     this.#history = new History({ snapshot: () => this.#snapshot(), restore: (s) => this.#restore(s) });
-    const shows: Pick<Figure, "applyPose" | "whenPlaced"> = {
-      applyPose: (clip, time, pose) => this.#applyPose(clip, time, pose),
-      whenPlaced: (key, then) => this.#whenPlaced(key, then),
-    };
-    this.maker = new ClipMaker(this, { ...shows, record: (kind) => this.#history.record(kind) });
+    this.maker = new ClipMaker(this, { record: (kind) => this.#history.record(kind) });
     this.#debug = new DebugStates(this, {
-      ...shows,
       view: this.#view,
       clearHistory: () => this.#history.clear(),
       show: (variant, compare, keepCamera) => this.#show(variant, compare, keepCamera),
@@ -188,7 +180,8 @@ export class Viewer {
     this.#applyLook();
     look.watchSystemTheme(() => this.#applyLook());
     this.setMode("normal");
-    this.#applyPose(null, 0, this.figure.meta.poses.stand ? "stand" : null); // relaxed stance; `rest` is the anatomical position
+    // relaxed stance; `rest` is the anatomical position
+    this.figure.applyPose(null, 0, this.figure.meta.poses.stand ? "stand" : null);
     document.documentElement.lang = this.lang;
     const tab = saved(TAB_KEY, TABS, "anatomy");
     if (tab !== this.tab) this.setTab(tab);
@@ -199,30 +192,8 @@ export class Viewer {
     return this.layout === "models";
   }
 
-  // A clip at a time, else a pose, else the rest pose, each by key; the Joints tab only ever shows an own pose.
-  #applyPose(clip: string | null, time: number, pose: string | null = null) {
-    this.figure.applyPose(clip, time, pose);
-    if (this.editing) this.figure.takeOver();
-  }
-
-  // The placing under way stopped, and a pose stepped to that waits.
-  #drop() {
-    clearTimeout(this.#pick);
-    this.placing = null;
-    this.figure.drop();
-  }
-
-  // `then` once the clip of `key` can play (Figure.whenPlaced); a pose stepped to that waits is dropped.
-  #whenPlaced(key: string | null, then: () => void): Promise<void> {
-    clearTimeout(this.#pick);
-    this.placing = null;
-    return this.figure.whenPlaced(key, then);
-  }
-
   // A file opened, or none: on the figure, the clip being made played on top of it, and what is shown shown anew.
   #open(opened: Opened | null) {
-    clearTimeout(this.#pick);
-    this.placing = null;
     this.figure.open(opened);
     this.maker.replay();
     this.#reshow();
@@ -531,10 +502,10 @@ export class Viewer {
 
   /** Play a clip, by key, from its start; one of the library or the open file first has its frames placed (`loading`). */
   selectClip(clip: string | null): Promise<void> {
-    return this.#whenPlaced(clip, () => {
+    return this.figure.whenPlaced(clip, () => {
       this.playing = clip !== null;
       this.loop = (clip === null ? undefined : this.figure.clips[clip]?.loop) ?? true;
-      this.#applyPose(clip, 0);
+      this.figure.applyPose(clip, 0);
     });
   }
 
@@ -545,25 +516,23 @@ export class Viewer {
 
   /** Show a pose by key; one of the library or the open file that cannot be placed stays out and is named in `failed`. */
   selectPose(pose: string) {
-    this.#drop();
+    this.figure.drop();
     this.playing = false;
     if (!this.figure.placeable(pose)) return;
     if (this.editing && this.figure.own.angles) this.#history.record(); // the own pose it takes the place of comes back with undo
     this.figure.seen.add(pose);
-    this.#applyPose(null, 0, pose);
+    this.figure.applyPose(null, 0, pose);
   }
 
   /**
    * Show a pose the keys step to: at once where it is quick, an example or one placed before; one of the library or
-   * the open file shown for the first time once the stepping pauses (`placing` names it meanwhile), so that holding a
-   * key places only the pose it stops at. Any other pick drops it.
+   * the open file shown for the first time once the stepping pauses (`figure.placing` names it meanwhile), so that
+   * holding a key places only the pose it stops at. Any other pick drops it.
    */
   pickPose(pose: string) {
     const slow = (pose.startsWith(FILE) || pose.startsWith(LIBRARY)) && !this.figure.seen.has(pose);
     if (!slow) return this.selectPose(pose);
-    this.#drop();
-    this.placing = pose;
-    this.#pick = setTimeout(() => this.selectPose(pose), STEP_PAUSE);
+    this.figure.later(pose, () => this.selectPose(pose));
   }
 
   /** An own pose to edit, started from a pose of the examples, the library or the open file, with its holds. */
@@ -574,7 +543,7 @@ export class Viewer {
 
   /** Stop placing the frames of a clip; what is shown stays. */
   cancelLoad() {
-    this.#drop();
+    this.figure.drop();
   }
 
   togglePlay() {
@@ -586,7 +555,7 @@ export class Viewer {
 
   scrub(time: number) {
     this.playing = false;
-    this.#applyPose(this.figure.clip, time);
+    this.figure.applyPose(this.figure.clip, time);
   }
 
   /** One frame of the clip back (-1) or on (1), from the frame shown; paused. */
@@ -603,7 +572,9 @@ export class Viewer {
   setPose({ clip = null, time = 0, pose = null }: PoseRequest): Promise<void> {
     this.playing = false;
     const key = clip && this.figure.motion.keyOf("clip", clip);
-    return this.#whenPlaced(key, () => this.#applyPose(key, time ?? 0, pose && this.figure.motion.keyOf("pose", pose)));
+    return this.figure.whenPlaced(key, () =>
+      this.figure.applyPose(key, time ?? 0, pose && this.figure.motion.keyOf("pose", pose)),
+    );
   }
 
   // ---- posing by hand
@@ -678,7 +649,7 @@ export class Viewer {
   #restore(s: Snapshot) {
     this.maker.restore(s, !s.angles);
     if (!s.angles) return;
-    this.#drop();
+    this.figure.drop();
     if (s.setup !== this.figure.setup)
       this.figure.showSetup(s.setup && this.figure.setups.has(s.setup) ? s.setup : null);
     this.figure.own.restore(s);
@@ -756,7 +727,7 @@ export class Viewer {
           if (this.loop) t %= duration;
           else [t, this.playing] = [duration, false];
         }
-        this.#applyPose(this.figure.clip, t);
+        this.figure.applyPose(this.figure.clip, t);
       }
       if (this.#view.state.dirty) this.render();
       requestAnimationFrame(frame);
@@ -783,10 +754,10 @@ export class Viewer {
       // a clip of the file opened anew has its frames placed anew; the figure stays as it was meanwhile
       const time = Math.min(figure.time, clip.duration);
       if (figure.unplaced(key)) [figure.clip, this.playing] = [null, false];
-      void this.#whenPlaced(key, () => this.#applyPose(key, time));
+      void this.figure.whenPlaced(key, () => this.figure.applyPose(key, time));
     } else if (figure.clip) this.closeClip();
     else
-      this.#applyPose(
+      this.figure.applyPose(
         null,
         0,
         figure.pose && figure.poses[figure.pose] ? figure.pose : figure.poses.stand ? "stand" : "rest",

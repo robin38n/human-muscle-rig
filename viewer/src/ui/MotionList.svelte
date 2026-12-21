@@ -104,7 +104,7 @@
       data-kind={words.entry}
       data-name={name(key)}
       aria-selected={shown === key}
-      aria-busy={kind === "poses" ? viewer.placing === key : undefined}
+      aria-busy={kind === "poses" ? viewer.figure.placing === key : undefined}
       aria-describedby={why ? domId(`why ${key}`) : undefined}
     >
       {@render row(key)}

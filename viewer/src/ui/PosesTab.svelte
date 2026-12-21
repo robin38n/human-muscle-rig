@@ -21,7 +21,7 @@
 >
   {#snippet row(key: string)}
     {poseName(lang, key)}
-    {#if viewer.placing === key}<span class="meta">{t(lang, "placing")}</span>{/if}
+    {#if viewer.figure.placing === key}<span class="meta">{t(lang, "placing")}</span>{/if}
   {/snippet}
   {#snippet note(origin: Origin)}
     {#if origin.hung.length}

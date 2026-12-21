@@ -29,8 +29,8 @@ import type { Snapshot } from "./undo";
 // What the clip maker reads and sets of the Viewer: its figure, and the clip shown.
 type Uses = Pick<Viewer, "figure" | "playing" | "closeClip">;
 
-/** What the Viewer does for the clip maker: shows a pose or clip as it does, and keeps what an edit is about to change. */
-export interface MakerHooks extends Pick<Figure, "applyPose" | "whenPlaced"> {
+/** What the Viewer does for the clip maker: keeps what an edit is about to change. */
+export interface MakerHooks {
   /** Keep what an edit is about to change, for undo; edits of one `kind` in a run are one step (state/undo.ts). */
   record(kind?: string | null): void;
 }
@@ -88,7 +88,7 @@ export class ClipMaker {
     this.#hooks.record();
     [this.key, this.#keyPose, this.#from] = [null, null, from];
     this.#remake({ name: from === null ? unused(taken, "my_clip") : nameOf(from), clip: spec, poses });
-    if (shown && this.made) this.#hooks.applyPose(this.madeKey, Math.min(this.#figure.time, this.made.duration));
+    if (shown && this.made) this.#figure.applyPose(this.madeKey, Math.min(this.#figure.time, this.made.duration));
   }
 
   /**
@@ -422,8 +422,8 @@ export class ClipMaker {
     const clips = this.#figure.clips;
     const key = [this.madeKey, FILE + was, this.#from].find((k) => k !== null && k in clips);
     if (key)
-      void this.#hooks.whenPlaced(key, () =>
-        this.#hooks.applyPose(key, Math.min(this.#figure.time, clips[key].duration)),
+      void this.#figure.whenPlaced(key, () =>
+        this.#figure.applyPose(key, Math.min(this.#figure.time, clips[key].duration)),
       );
     else this.#viewer.closeClip();
   }

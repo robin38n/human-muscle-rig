@@ -29,7 +29,9 @@
       const name = (key: string) => (list === "poses" ? poseName(lang, key) : clipName(lang, key));
       const groups = listed(viewer.figure.motion.origins, list, filters[list], name);
       const at =
-        list === "poses" ? (viewer.placing ?? (viewer.figure.clip ? null : viewer.figure.pose)) : viewer.figure.clip;
+        list === "poses"
+          ? (viewer.figure.placing ?? (viewer.figure.clip ? null : viewer.figure.pose))
+          : viewer.figure.clip;
       const to = stepTo(groups, at, action.step);
       if (to === null) say(t(lang, back(action.step) ? "sayListStart" : "sayListEnd"));
       else if (list === "poses") viewer.pickPose(to);

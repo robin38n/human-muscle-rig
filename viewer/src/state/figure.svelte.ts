@@ -44,6 +44,8 @@ export interface FigureHooks {
   open?(opened: Opened | null): void;
   /** Keep what an edit of the own pose is about to change, for undo; the other body's is not edited. */
   record?(kind?: string): void;
+  /** Whether the figure is posed by hand now, so that a pose or clip shown is taken over as an own pose. */
+  editing?(): boolean;
 }
 
 /** What a body's figure is built from: its metadata, its models and equipment, and its motion files. */
@@ -71,6 +73,7 @@ export const PANES: Variant[] = ["full", "lite"];
 
 const NONE = { made: null, madeKey: null, making: null };
 const MOMENTS = 12; // of a clip, looked at for the room it takes
+const STEP_PAUSE = 150; // ms without another step before a pose that takes long to place is placed (`later`)
 
 /**
  * A figure (GLOSSARY.md): one body as the viewer shows it, from its own data (metadata, skeleton, examples, library):
@@ -97,6 +100,8 @@ export class Figure {
   opened = $state.raw<Opened | null>(null);
   /** A clip of the library or the open file whose frames are being placed, and the share done (0 to 1). */
   loading = $state.raw<{ clip: string; done: number } | null>(null);
+  /** A pose the keys stepped to that is placed once the stepping pauses (`later`); null while none waits. */
+  placing = $state<string | null>(null);
   /** Poses and clips of the library or the open file that cannot be placed, with the runtime's message, by key. */
   failed = $state.raw<{ poses: Record<string, string>; clips: Record<string, string> }>({ poses: {}, clips: {} });
 
@@ -127,6 +132,7 @@ export class Figure {
   #fileClips: Partial<Record<Variant, Map<string, THREE.AnimationClip>>> = {}; // the open file's clips on each figure
   #loader: AbortController | null = null; // the placing of a clip's frames under way
   #pending: { clip: string; then: () => void; done: Promise<void> } | null = null; // what follows it
+  #pick: ReturnType<typeof setTimeout> | undefined; // the pause before a pose stepped to is placed
   #shelvedClips: Partial<Record<Variant, Map<string, THREE.AnimationClip>>> = {}; // the library's clips on each figure
   #madeClips: Partial<Record<Variant, THREE.AnimationClip>> = {}; // the clip being made on each figure
   seen = new Set<string>(); // poses of the library or the open file placed once, which show at once from then on
@@ -301,15 +307,11 @@ export class Figure {
 
   /**
    * Show what a view names: its clip at its time, else its pose, else its own pose with its holds, on its equipment.
-   * `clip` is the clip's key; `applyPose` shows a pose or clip by key.
+   * `clip` is the clip's key.
    */
-  showNamed(
-    view: Partial<DebugState>,
-    clip: string | null,
-    applyPose = (clip: string | null, time: number, pose?: string | null) => this.applyPose(clip, time, pose),
-  ) {
-    if (view.clip) applyPose(clip, view.clip.time);
-    else if (view.pose) applyPose(null, 0, this.motion.keyOf("pose", view.pose));
+  showNamed(view: Partial<DebugState>, clip: string | null) {
+    if (view.clip) this.applyPose(clip, view.clip.time);
+    else if (view.pose) this.applyPose(null, 0, this.motion.keyOf("pose", view.pose));
     else if (view.angles) {
       // the pose or clip the own pose was taken over from
       this.useFrom = view.useFrom
@@ -373,6 +375,7 @@ export class Figure {
   // `then` once the clip of `key` can play: at once, else when its frames are placed, `loading` showing how far.
   // A pick meanwhile drops the placing; a clip whose frames cannot be placed is named in `failed`.
   whenPlaced(key: string | null, then: () => void): Promise<void> {
+    this.#unstep();
     if (this.#pending && this.#pending.clip === key) {
       this.#pending.then = then; // asked for again: the placing goes on, and this follows it
       return this.#pending.done;
@@ -427,10 +430,23 @@ export class Figure {
     this.setClips();
   }
 
-  /** The placing of a clip's frames under way stopped. */
+  /** The placing of a clip's frames under way stopped, and a pose stepped to that waits dropped. */
   drop() {
+    this.#unstep();
     this.#loader?.abort();
     [this.#loader, this.loading, this.#pending] = [null, null, null];
+  }
+
+  /** `then` once the stepping pauses, which shows `pose`; `placing` names it meanwhile. */
+  later(pose: string, then: () => void) {
+    this.drop();
+    this.placing = pose;
+    this.#pick = setTimeout(then, STEP_PAUSE);
+  }
+
+  #unstep() {
+    clearTimeout(this.#pick);
+    this.placing = null;
   }
 
   // Whether a pose can be placed: one of the library or the open file is placed when first read, and why it cannot
@@ -457,6 +473,7 @@ export class Figure {
     this.#hooks.redraw();
     this.restretch();
     this.showUse(clip ? { kind: "clip", name: clip } : this.pose ? { kind: "pose", name: this.pose } : null);
+    if (this.#hooks.editing?.()) this.takeOver();
   }
 
   showSetup(name: string | null) {

@@ -507,20 +507,20 @@ describe.skipIf(!meta || !examples || !surfaces)("starting points and the librar
       const { v } = shelved();
       const STAND = "library/shelf.json/stand";
       v.pickPose("plank");
-      expect([v.figure.pose, v.placing]).toEqual(["plank", null]);
+      expect([v.figure.pose, v.figure.placing]).toEqual(["plank", null]);
       v.pickPose(BOXED); // held down: each step takes the place of the one before
       v.pickPose(STAND);
-      expect([v.figure.pose, v.placing]).toEqual(["plank", STAND]);
+      expect([v.figure.pose, v.figure.placing]).toEqual(["plank", STAND]);
       vi.advanceTimersByTime(200);
-      expect([v.figure.pose, v.placing, v.figure.setup]).toEqual([STAND, null, null]); // BOXED, on its crate, was never placed
+      expect([v.figure.pose, v.figure.placing, v.figure.setup]).toEqual([STAND, null, null]); // BOXED, on its crate, was never placed
       v.pickPose(BOXED);
       vi.advanceTimersByTime(200);
       v.pickPose(STAND); // placed before: at once
-      expect([v.figure.pose, v.placing]).toEqual([STAND, null]);
+      expect([v.figure.pose, v.figure.placing]).toEqual([STAND, null]);
       v.pickPose("library/shelf.json/reach_up");
       v.selectPose("plank"); // any other pick drops the pose that waits
       vi.advanceTimersByTime(200);
-      expect([v.figure.pose, v.placing]).toEqual(["plank", null]);
+      expect([v.figure.pose, v.figure.placing]).toEqual(["plank", null]);
     } finally {
       vi.useRealTimers();
     }
