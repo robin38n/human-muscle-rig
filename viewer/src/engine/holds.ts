@@ -3,6 +3,7 @@
 // held feet and hands. The same as `placement`, `reach` and `settle` in pipeline/pose.py and `roots` in
 // pipeline/anchors.py, checked against them (build/verify/holds.json).
 import * as THREE from "three";
+import { type Segment, centreOfMass, segmentsOf } from "./mass";
 import type { Anchor as Place, AnchorSpec, Hold, Meta, PropSpec, Vec3 } from "./meta";
 import type { Angles, Rig } from "./rig";
 import { ringTargets } from "./rings";
@@ -206,7 +207,7 @@ export class Holds {
   readonly #surface?: Surface;
   readonly #arm: string | null; // the upper arm, by which `reach` names an arm: the joint the shoulder rhythm drives
   readonly #girdle: string[]; // the joints the rhythm turns with it
-  readonly #masses: { joint: number; share: number; offset: THREE.Vector3 }[]; // the metadata's `masses`, if any
+  readonly #segments: Segment[]; // the metadata's `masses`, if any
 
   /** `surface` is needed only for anchors that rest with their surface, and for the floor rule. */
   constructor(meta: Meta, rig: Rig, surface?: Surface) {
@@ -215,11 +216,7 @@ export class Holds {
     const rule = meta.drivers?.shoulder_rhythm;
     this.#arm = rule?.arm ?? null;
     this.#girdle = Object.keys(rule?.split ?? {}).map((target) => target.split(".")[0]);
-    this.#masses = (meta.masses ?? []).map((m) => ({
-      joint: rig.index.get(m.joint)!,
-      share: m.share,
-      offset: new THREE.Vector3(...m.offset),
-    }));
+    this.#segments = segmentsOf(meta, rig);
     this.anchors = new Map();
     this.define(meta.anchors);
   }
@@ -357,7 +354,7 @@ export class Holds {
    * that it comes to rest on what touches the plane (`rest`); never without the metadata's `masses`.
    */
   lying(held: Held[]): boolean {
-    if (held.length !== 1 || !this.#masses.length) return false;
+    if (held.length !== 1 || !this.#segments.length) return false;
     const { anchor, target } = held[0];
     const whole = anchor.joint === null && anchor.region.length === this.#rig.joints.length;
     return whole && target.kind === "plane" && target.direction!.y > 1 - 1e-9;
@@ -379,7 +376,7 @@ export class Holds {
     posed(this.#surface(anchor.name), this.#rig, world, (_, x, y, z) => flat.push(x, y, z));
     const P = Float64Array.from(flat);
     const n = P.length / 3;
-    const c = this.#centre(world);
+    const c = centreOfMass(this.#segments, world);
     const height = target.point.y;
     const R = new THREE.Matrix3(); // the figure's move so far: x -> R x + T
     const T = new THREE.Vector3();
@@ -622,8 +619,9 @@ export class Holds {
           if (first && takeoff) {
             // the centre of mass lands above where it took off, in the directions the landing's targets leave free
             const took = takeoff.out;
-            const off = this.#centre(rig.world(took.rotations ?? turned(frames[takeoff.frame], took.turn), took.root));
-            off.sub(this.#centre(rig.world(posed, root)));
+            const from = rig.world(took.rotations ?? turned(frames[takeoff.frame], took.turn), took.root);
+            const off = centreOfMass(this.#segments, from);
+            off.sub(centreOfMass(this.#segments, rig.world(posed, root)));
             const free = apply(sub(EYE, fixedBy(before, soft)), off);
             root = [root[0] + free.x, root[1] + free.y, root[2] + free.z];
           }
@@ -744,12 +742,12 @@ export class Holds {
     out: Placement,
     fps: number,
   ): Generator<Placement, void, undefined> {
-    if (!this.#masses.length) throw new Error("a clip that flies needs the metadata's masses");
+    if (!this.#segments.length) throw new Error("a clip that flies needs the metadata's masses");
     const rig = this.#rig;
     const start = takeoff.frame;
     const posed = (f: number, p: Placement) => p.rotations ?? turned(frames[f], p.turn);
-    const a = this.#centre(rig.world(posed(start, takeoff.out), takeoff.out.root));
-    const b = this.#centre(rig.world(posed(landing, out), out.root));
+    const a = centreOfMass(this.#segments, rig.world(posed(start, takeoff.out), takeoff.out.root));
+    const b = centreOfMass(this.#segments, rig.world(posed(landing, out), out.root));
     const span = (landing - start) / fps;
     for (const [k, own] of air.entries()) {
       const t = (k + 1) / fps;
@@ -759,20 +757,9 @@ export class Holds {
         .clone()
         .addScaledVector(b.clone().sub(a), t / span)
         .addScaledVector(GRAVITY, 0.5 * t * (t - span));
-      const root = centre.sub(this.#centre(rig.world(rotations, [0, 0, 0])));
+      const root = centre.sub(centreOfMass(this.#segments, rig.world(rotations, [0, 0, 0])));
       yield { turn, root: root.toArray() as Vec3, rotations };
     }
-  }
-
-  // The centre of mass of a posed figure: the metadata's `masses`, each segment's centre carried by its joint.
-  #centre(world: World): THREE.Vector3 {
-    const c = new THREE.Vector3();
-    let total = 0;
-    for (const { joint, share, offset } of this.#masses) {
-      c.addScaledVector(offset.clone().applyQuaternion(world.rotation[joint]).add(world.position[joint]), share);
-      total += share;
-    }
-    return c.divideScalar(total);
   }
 
   /**
@@ -1108,8 +1095,8 @@ export class Holds {
     const world = this.#rig.world(placed.rotations ?? turned(q, placed.turn), placed.root);
     const { point, axis } = this.#plumbAxis(world, legs, held);
     if (angle === undefined) {
-      if (!this.#masses.length) throw new Error("plumb needs the metadata's masses");
-      const off = this.#centre(world).sub(point);
+      if (!this.#segments.length) throw new Error("plumb needs the metadata's masses");
+      const off = centreOfMass(this.#segments, world).sub(point);
       off.addScaledVector(axis, -off.dot(axis));
       const up = new THREE.Vector3(0, 1, 0).addScaledVector(axis, -axis.y);
       up.multiplyScalar((off.dot(up) > 0 ? 1 : -1) / up.length());
