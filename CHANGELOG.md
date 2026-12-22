@@ -4,6 +4,62 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+## 1.1.0 (2026-12-22)
+
+A second body, equipment that looks real, six real muscles of the trunk, 17 more moves, and the viewer online. What an app builds on stays: structure ids, joints, rest pose, palette and the key of the skeleton (`compatibility.skeletonSha256`) are the same, so motion baked against 1.0.0 fits.
+
+### Added: a female body
+- A figure with the same structures, joints, cells and motion as the male one, in files of her own (`human-muscle-rig.female.*`, the release's second archive, `dist-female/`). A script carries the male body to her: each measure is his times the ratio of the women's mean to the men's, with every source in `rig/bodies/female.yaml`; 1.59 m to his 1.72 m, the muscles to the volumes measured by MRI. A highlight, a click or a palette means the same on either.
+- `--body female` works on her at any stage. A motion file is written once, on the male body: the pipeline carries it to her (`carry`), with the equipment at her size and the angles changed by a degree or two so that hands, feet and weight lie where they should. The same checks judge both bodies with the same limits (`docs/adr/43`).
+- The viewer shows either body, or both side by side.
+- The male figure's files are not changed by it.
+
+### Added: equipment that looks real
+- The pull-up bar is steel between two round posts with a collar and a domed top, the wall fair-faced concrete, the rings wood on textile straps. Places, sizes and everything a hand or foot touches are as before, so motion on them fits as it did.
+- The human flag is held out from an upright pole (the setup `pole`), where it held onto nothing, and the rings hang from a steel frame.
+- A prop may say how it looks, in the metadata and in a motion file of your own: `finish` (steel, wood, concrete, padding, foam, rubber, textile, tape, or `none` for a prop that only marks a place), `edge` (how round its edges or rims are, up to a dome) and `bend` (a bar and its legs of one bent tube). The metadata's `finishes` give each its colours for light and dark scenes. All of it is optional: an app that knows none of these words draws the plain shapes, as before.
+- `docs/INTEGRATION.md`, "How a prop looks", has the rules with numbers and pixels to check a renderer against. The setup files (`.setup.*.glb`, `.usdz`) carry the new shapes and materials.
+
+### Added: moves to play and to start from
+- `motion/` holds 17 moves and 2 holds as motion files of their own: pull-up, muscle-up, hanging leg raise, skin the cat, front lever pull-up, inverted row, dip, lowering into the flag, kick-up to a handstand, wall walk, handstand push-up at the wall, pike push-up with the feet on a box, cat-cow, standing side reach, couch stretch, figure-four stretch and the upper back over a foam roller; front lever and back lever. The viewer plays them at once: all of them on the male body, twelve of the 17 and both holds on the female one, where the other five do not pass the checks yet. The model files are no larger by them.
+- A pose of a motion file can say that it is only a step of its clips (`step`), so that no list shows it.
+
+### Added: the other side of a one-sided pose or clip
+- "Other side" in the viewer (the rail, a phone's View tab, S) shows any pose or clip mirrored, with its equipment, the muscles in use and the stretch. `docs/INTEGRATION.md`, "The other side", has the recipe for an app: nothing has to be stored or baked twice.
+
+### Changed: six muscles of the trunk come from BodyParts3D 3.0
+- Rectus abdominis, latissimus dorsi, internal oblique, transversus abdominis, quadratus lumborum and multifidus, which release 4.0 lacks, were built by script from what lies around them. Release 3.0 has them and is under CC BY 4.0 now, so they come from there: the latissimus reaches from the iliac crest to the arm in one sheet, the rectus stays wide below the navel, the deep four have their real place and form, on both bodies and both models. Structure ids, joints, anchors and the key of the male skeleton are as before.
+- Their stretch reads differently, as their paths follow the real attachments: the latissimus in a hang 1.33 times its length at rest instead of 1.45, on the far side of a side bend 1.11 instead of 1.04, where it now counts as stretched.
+- On the lighter model a raised arm parts from the trunk up to the armpit; before, it pulled the latissimus out as a web.
+
+### Removed: the example with a band
+- The pose `band_hang` and its setup `pullup_bar_band` are gone: a bare strand from the bar to a foot did not look like a band. A setup of your own may still have one ("A band" in `docs/INTEGRATION.md`).
+
+### Added: the viewer online, and on a phone
+- <https://robin38n.github.io/human-muscle-rig/> shows the viewer with the model of the last release. GitHub Actions publishes it at a release and, between releases, when asked to (`pnpm viewer:publish`), after holding the files to the release's checksums.
+- On a phone the viewer has a layout of its own: the figure keeps the screen, the tabs lie at the foot, a tap picks a muscle, two fingers zoom and move.
+
+### Added: `pipeline status` and `pipeline test`
+- `status` names the stages and kept results that are stale, and why, without writing anything. `test` runs the Python tests, a process per file, several at a time.
+- Every run ends with the wall time, CPU time and peak memory of its steps and checks.
+- GitHub checks every push for what shows without a built model.
+
+### Changed: the pipeline runs again only what changed
+- Each result (geometry, models, stages, checks, pictures) is kept with a record of the code that made it and the files it read, and is made anew only when one of them changed. A run with nothing changed takes seconds, an edit inside one check about ten; results are the same as those of a whole run.
+- The checks run side by side, and what they set up on a model is made once instead of for every motion file. `pipeline motion` takes about a quarter of the CPU time it took, a folder of 74 clips and stills built from nothing a seventh of the time, with the same bytes in every file and the same words in every check.
+
+### Changed: the source archive of the meshes
+- The database replaced its archive of BodyParts3D 4.0 on 2026-11-27; the pinned checksum is the new file's. All 2234 meshes have the same vertices and faces, only their comment lines differ.
+
+### Fixed: motion files
+- A typing mistake is named by file and line, and a name given twice in one file is refused; before, the first ended in a traceback and the second was lost without a word.
+- An arm reaches by a place of the file's own on the hand. In the viewer, root and limbs are solved from where the limbs reached, as the pipeline does (before, up to 25° apart in rare cases), a pose built on a file's own copy of an example has the pipeline's angles, and a clip held by a place of the file's own can be edited.
+- `pipeline motion` writes into no folder that holds a release's files.
+
+### Fixed: files and viewer
+- The metadata writes no `-0.0` (24 values on the male body, 20 on the female one).
+- The figure is drawn again once the browser gives the GPU back, and the other body in the comparison shows nothing of this body's file.
+
 ### Fixed: the buttons of the viewer's rail stand apart alike (2026-12-08)
 - Every button of the rail keeps 2 px from the next, in one column and in two, and so do the two of the corner in full screen. Before, only "In use" and "Stretched" kept apart, so "Stretched" and "Centre of mass" ran together when both were on. The rail is 10 px taller, and goes to two columns on a stage 10 px taller than before (449 px).
 
