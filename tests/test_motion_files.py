@@ -18,8 +18,12 @@ from tests.shapes import armed_model, chain_skeleton
 
 
 def test_the_repo_motion_files_are_in_the_public_format():
-    data = pose.load(RIG / "motion", strict=True)  # every file checked against schema/motion.schema.json
+    # every file checked against schema/motion.schema.json; those of motion/ as carried to the female body beside his
+    data = pose.load(RIG / "motion", strict=True)
     assert data["poses"] and data["clips"] and data["setups"]
+    his, hers = (pose.load(ROOT / "motion" / body, strict=True) for body in ("", "female"))
+    assert hers["body"] == "female" and "body" not in his
+    assert all(hers[k] and set(hers[k]) <= set(his[k]) for k in ("poses", "clips", "setups"))
 
 
 def test_json_and_yaml_in_either_form_read_the_same(tmp_path):

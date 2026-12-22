@@ -603,7 +603,7 @@ const POSES: Texts = {
   side_split: ["Side split", "Seitspagat"],
   pancake: ["Pancake", "Pancake"],
   deep_lunge: ["Deep lunge", "Tiefer Ausfallschritt"],
-  chin_up_hang: ["Chin-up, hanging", "Klimmzug, hängend"],
+  chin_up_hang: ["Chin-up, hanging", "Klimmzug im Untergriff, hängend"],
   doorway_stretch: ["Doorway chest stretch", "Brustdehnung im Türrahmen"],
   plank: ["Plank", "Plank"],
   overhead_elbows_bent: ["Arms overhead, elbows bent", "Arme über Kopf, Ellenbogen gebeugt"],
@@ -616,6 +616,9 @@ const POSES: Texts = {
   pike: ["Pike push-up, top", "Pike-Liegestütz, oben"],
   ring_hang: ["Hanging from the rings", "An den Ringen hängend"],
   ring_support: ["Support on the rings", "Stütz an den Ringen"],
+  // of motion/
+  front_lever: ["Front lever", "Front Lever"],
+  back_lever: ["Back lever", "Back Lever"],
 };
 
 /** Poses to start an own pose from (`ui/joints.ts`), by how the figure stands, lies or hangs. */
@@ -633,11 +636,29 @@ const CLIPS: Texts = {
   crunch: ["Crunch", "Crunch"],
   side_bend: ["Side bend", "Seitneigung"],
   jumping_jack: ["Jumping jack", "Hampelmann"],
-  chin_up: ["Chin-up", "Klimmzug"],
+  chin_up: ["Chin-up", "Klimmzug im Untergriff"],
   push_up: ["Push-up", "Liegestütz"],
   handstand_push_up: ["Handstand push-up", "Handstand-Liegestütz"],
   squat: ["Squat", "Kniebeuge"],
   pike_push_up: ["Pike push-up", "Pike-Liegestütz"],
+  // of motion/
+  pull_up: ["Pull-up", "Klimmzug"],
+  muscle_up: ["Muscle-up", "Muscle-up"],
+  hanging_leg_raise: ["Hanging leg raise", "Beinheben im Hang"],
+  skin_the_cat: ["Skin the cat", "Skin the Cat"],
+  front_lever_pull_up: ["Front lever pull-up", "Klimmzug im Front Lever"],
+  inverted_row: ["Inverted row", "Rudern unter der Stange"],
+  dip: ["Dip on parallel bars", "Dip am Barren"],
+  flag_lowering: ["Lowering into the flag", "Absenken in die Fahne"],
+  kick_up: ["Kick-up to a handstand", "Aufschwung in den Handstand"],
+  wall_walk: ["Wall walk", "Wall Walk"],
+  wall_handstand_push_up: ["Handstand push-up at the wall", "Handstand-Liegestütz an der Wand"],
+  box_pike_push_up: ["Pike push-up, feet on a box", "Pike-Liegestütz, Füße auf der Box"],
+  cat_cow: ["Cat-cow", "Katze-Kuh"],
+  standing_side_reach: ["Standing side reach", "Seitdehnung im Stand"],
+  couch_stretch: ["Couch stretch", "Couch Stretch"],
+  figure_four_stretch: ["Figure-four stretch on the back", "Figur-4-Dehnung im Liegen"],
+  foam_roller_extension: ["Upper back over a foam roller", "Oberer Rücken über der Faszienrolle"],
 };
 
 const PARTS: Texts = {

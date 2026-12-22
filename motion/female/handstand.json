@@ -1,0 +1,1717 @@
+{
+ "body": "female",
+ "poses": {
+  "wall_walk_1": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm": {"prop": "floor"}, "ball": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 90.019, "side_bend": 0, "rotation": 0},
+    "spine_01": {"flexion": 0.32},
+    "spine_02": {"flexion": 0.32},
+    "spine_03": {"flexion": 0.32},
+    "spine_04": {"flexion": 0.32},
+    "spine_05": {"flexion": 0.32},
+    "scapula_r": {"protraction": 5.411, "elevation": -0.648},
+    "scapula_l": {"protraction": 5.411, "elevation": -0.648},
+    "upper_arm_r": {"flexion": 87.471, "abduction": 5.067, "rotation": -33.539},
+    "upper_arm_l": {"flexion": 87.471, "abduction": 5.067, "rotation": -33.539},
+    "forearm_r": {"flexion": 1.955},
+    "forearm_l": {"flexion": 1.955},
+    "radius_r": {"supination": -145.829},
+    "radius_l": {"supination": -145.829},
+    "hand_r": {"flexion": -91.208, "deviation": 3.209},
+    "hand_l": {"flexion": -91.208, "deviation": 3.209},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0, "abduction": 0.214},
+    "thigh_l": {"rotation": 0, "abduction": 0.214},
+    "foot_r": {"inversion": 0.315},
+    "foot_l": {"inversion": 0.315},
+    "toes_r": {"extension": 0.32},
+    "toes_l": {"extension": 0.32}
+   }
+  },
+  "wall_walk_2": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm_l": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 103.545, "side_bend": 0.169, "rotation": -0.089},
+    "pelvis": {"side_bend": 0.984},
+    "spine_01": {"rotation": -2.036, "side_bend": -4, "flexion": 0.19},
+    "spine_02": {"rotation": -2.036, "side_bend": -4, "flexion": 0.19},
+    "spine_03": {"rotation": -2.036, "side_bend": -4, "flexion": 0.19},
+    "spine_04": {"rotation": -2.036, "side_bend": -4, "flexion": 0.19},
+    "spine_05": {"rotation": -2.036, "side_bend": -4, "flexion": 0.19},
+    "scapula_r": {"protraction": 10, "elevation": 15},
+    "scapula_l": {"protraction": 9.659, "elevation": 14.384},
+    "upper_arm_r": {"flexion": 73.01, "abduction": 4.98, "rotation": -32.3},
+    "upper_arm_l": {"flexion": 102.506, "abduction": 14.651, "rotation": -33.192},
+    "forearm_r": {"flexion": 23.26},
+    "forearm_l": {"flexion": 0.878},
+    "radius_r": {"supination": -146},
+    "radius_l": {"supination": -146},
+    "hand_r": {"flexion": -97, "deviation": -8.31},
+    "hand_l": {"flexion": -90.611, "deviation": 8.268},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0, "abduction": 0.22},
+    "thigh_l": {"rotation": 0.232, "flexion": -0.689},
+    "shin_l": {"flexion": 0.418, "rotation": 0.224},
+    "foot_r": {"dorsiflexion": -2.753, "inversion": 0.309},
+    "foot_l": {"dorsiflexion": -2.082, "inversion": -0.597},
+    "toes_r": {"extension": 24.673},
+    "toes_l": {"extension": 25.204}
+   }
+  },
+  "wall_walk_3": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 117.595, "side_bend": -0.049, "rotation": 0.151},
+    "spine_01": {"rotation": 1.6, "side_bend": -2.06, "flexion": 0.255},
+    "spine_02": {"rotation": 1.6, "side_bend": -2.06, "flexion": 0.255},
+    "spine_03": {"rotation": 1.6, "side_bend": -2.06, "flexion": 0.255},
+    "spine_04": {"rotation": 1.6, "side_bend": -2.06, "flexion": 0.255},
+    "spine_05": {"rotation": 1.6, "side_bend": -2.06, "flexion": 0.255},
+    "neck_01": {"flexion": 0.207},
+    "neck_02": {"flexion": 0.207},
+    "head": {"flexion": 0.207},
+    "scapula_r": {"protraction": 9.788, "elevation": 13.786},
+    "scapula_l": {"protraction": 9.771, "elevation": 13.63},
+    "upper_arm_r": {"flexion": 88.87, "abduction": 13.65, "rotation": -34.116},
+    "upper_arm_l": {"flexion": 116.33, "abduction": 13.981, "rotation": -33.584},
+    "forearm_r": {"flexion": 21.569},
+    "forearm_l": {"flexion": 6.728},
+    "radius_r": {"supination": -145.369},
+    "radius_l": {"supination": -145.518},
+    "hand_r": {"flexion": -97, "deviation": -13.191},
+    "hand_l": {"flexion": -87.637, "deviation": 26.88},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0, "abduction": 0.327},
+    "thigh_l": {"rotation": 0},
+    "shin_r": {"flexion": 0.42},
+    "shin_l": {"flexion": 0.223},
+    "foot_r": {"dorsiflexion": -5},
+    "foot_l": {"dorsiflexion": -5, "inversion": -0.201},
+    "toes_r": {"extension": 50.282},
+    "toes_l": {"extension": 50.18}
+   }
+  },
+  "wall_walk_4": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm_r": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 124.506, "side_bend": 0.136, "rotation": 0.174},
+    "spine_01": {"rotation": 3.81, "side_bend": 3},
+    "spine_02": {"rotation": 3.81, "side_bend": 3},
+    "spine_03": {"rotation": 3.81, "side_bend": 3},
+    "spine_04": {"rotation": 3.81, "side_bend": 3},
+    "spine_05": {"rotation": 3.81, "side_bend": 3},
+    "scapula_r": {"protraction": 10, "elevation": 15},
+    "scapula_l": {"protraction": 10, "elevation": 15},
+    "upper_arm_r": {"flexion": 110.81, "abduction": 17.14, "rotation": -32.3},
+    "upper_arm_l": {"flexion": 102.92, "abduction": 12.17, "rotation": -32.3},
+    "forearm_r": {"flexion": 10.127},
+    "forearm_l": {"flexion": 25.9},
+    "radius_r": {"supination": -145.64},
+    "radius_l": {"supination": -146},
+    "hand_r": {"flexion": -92.377, "deviation": -18.346},
+    "hand_l": {"flexion": -91.11, "deviation": 13.75},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0},
+    "thigh_l": {"rotation": 0},
+    "foot_r": {"dorsiflexion": -5},
+    "foot_l": {"dorsiflexion": -5},
+    "toes_r": {"extension": 55},
+    "toes_l": {"extension": 55}
+   }
+  },
+  "wall_walk_5": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 131.34, "side_bend": 0.056, "rotation": -0.969},
+    "pelvis": {"flexion": -0.839},
+    "spine_01": {"flexion": 0.263, "rotation": 0.217},
+    "spine_02": {"flexion": 0.263, "rotation": 0.217},
+    "spine_03": {"flexion": 0.263, "rotation": 0.217},
+    "spine_04": {"flexion": 0.263, "rotation": 0.217},
+    "spine_05": {"flexion": 0.263, "rotation": 0.217},
+    "neck_01": {"flexion": 0.299},
+    "neck_02": {"flexion": 0.299},
+    "head": {"flexion": 0.299},
+    "scapula_r": {"protraction": 9.776, "elevation": 13.929},
+    "scapula_l": {"protraction": 10, "elevation": 14.088},
+    "upper_arm_r": {"flexion": 119.27, "abduction": 10.098, "rotation": -33.465},
+    "upper_arm_l": {"flexion": 119.27, "abduction": 9.833, "rotation": -33.505},
+    "forearm_r": {"flexion": 9.53},
+    "forearm_l": {"flexion": 9.565},
+    "radius_r": {"supination": -145.628},
+    "radius_l": {"supination": -145.611},
+    "hand_r": {"flexion": -93.614, "deviation": 5.52},
+    "hand_l": {"flexion": -93.598, "deviation": 5.574},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0, "abduction": 0.167},
+    "thigh_l": {"rotation": 0.336, "abduction": 0.444},
+    "shin_l": {"flexion": 0.472, "rotation": 0.322},
+    "foot_r": {"dorsiflexion": -4.813},
+    "foot_l": {"dorsiflexion": -4.581, "inversion": -0.353},
+    "toes_r": {"extension": 60},
+    "toes_l": {"extension": 60}
+   }
+  },
+  "wall_walk_6": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm_l": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 134.469, "side_bend": 0.223, "rotation": -0.118},
+    "pelvis": {"flexion": -0.251, "side_bend": 0.937},
+    "spine_01": {"rotation": -2.39, "side_bend": -3.461, "flexion": 0.543},
+    "spine_02": {"rotation": -2.39, "side_bend": -3.461, "flexion": 0.543},
+    "spine_03": {"rotation": -2.39, "side_bend": -3.461, "flexion": 0.543},
+    "spine_04": {"rotation": -2.39, "side_bend": -3.461, "flexion": 0.543},
+    "spine_05": {"rotation": -2.39, "side_bend": -3.461, "flexion": 0.543},
+    "neck_01": {"flexion": 0.211},
+    "neck_02": {"flexion": 0.211},
+    "head": {"flexion": 0.211},
+    "scapula_r": {"protraction": 10, "elevation": 15},
+    "scapula_l": {"protraction": 9.714, "elevation": 14.569},
+    "upper_arm_r": {"flexion": 102.47, "abduction": 8.8, "rotation": -32.3},
+    "upper_arm_l": {"flexion": 140.73, "abduction": 11.517, "rotation": -32.3},
+    "forearm_r": {"flexion": 26.2},
+    "forearm_l": {"flexion": 0.475},
+    "radius_r": {"supination": -146},
+    "radius_l": {"supination": -145.534},
+    "hand_r": {"flexion": -97, "deviation": -2.4},
+    "hand_l": {"flexion": -84.482, "deviation": 5.8},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0, "flexion": -0.423, "abduction": 0.382},
+    "thigh_l": {"rotation": 0.194, "flexion": -0.648},
+    "shin_r": {"flexion": 0.27},
+    "shin_l": {"flexion": 0.359, "rotation": 0.181},
+    "foot_r": {"dorsiflexion": -7.5},
+    "foot_l": {"dorsiflexion": -7.216, "inversion": -0.162},
+    "toes_r": {"extension": 60},
+    "toes_l": {"extension": 60.168}
+   }
+  },
+  "wall_walk_7": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 139.206, "side_bend": 0.047, "rotation": -1.537},
+    "pelvis": {"flexion": -0.65, "side_bend": -0.356},
+    "spine_01": {"rotation": 3.074, "side_bend": -1.169, "flexion": 0.398},
+    "spine_02": {"rotation": 3.074, "side_bend": -1.169, "flexion": 0.398},
+    "spine_03": {"rotation": 3.074, "side_bend": -1.169, "flexion": 0.398},
+    "spine_04": {"rotation": 3.074, "side_bend": -1.169, "flexion": 0.398},
+    "spine_05": {"rotation": 3.074, "side_bend": -1.169, "flexion": 0.398},
+    "neck_01": {"flexion": 0.29},
+    "neck_02": {"flexion": 0.29},
+    "head": {"flexion": 0.29},
+    "scapula_r": {"protraction": 9.688, "elevation": 13.858},
+    "scapula_l": {"protraction": 9.842, "elevation": 13.78},
+    "upper_arm_r": {"flexion": 112.603, "abduction": 18.19, "rotation": -33.515},
+    "upper_arm_l": {"flexion": 136.831, "abduction": 10.732, "rotation": -33.645},
+    "forearm_r": {"flexion": 21.266},
+    "forearm_l": {"flexion": 6.33},
+    "radius_r": {"supination": -145.172},
+    "radius_l": {"supination": -145.65},
+    "hand_r": {"flexion": -97.355, "deviation": -4.457},
+    "hand_l": {"flexion": -89.372, "deviation": 24.075},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0, "flexion": -0.404},
+    "thigh_l": {"rotation": 0.335, "flexion": -0.651, "abduction": 0.174},
+    "shin_r": {"flexion": 0.52},
+    "shin_l": {"flexion": 0.533, "rotation": 0.318},
+    "foot_r": {"dorsiflexion": -10},
+    "foot_l": {"dorsiflexion": -9.743, "inversion": -0.223},
+    "toes_r": {"extension": 60},
+    "toes_l": {"extension": 60}
+   }
+  },
+  "wall_walk_8": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm_r": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 142.959, "side_bend": -0.103, "rotation": -0.237},
+    "pelvis": {"flexion": -0.273, "side_bend": -0.725},
+    "spine_01": {"rotation": 4.79, "side_bend": 2.463, "flexion": 0.556},
+    "spine_02": {"rotation": 4.79, "side_bend": 2.463, "flexion": 0.556},
+    "spine_03": {"rotation": 4.79, "side_bend": 2.463, "flexion": 0.556},
+    "spine_04": {"rotation": 4.79, "side_bend": 2.463, "flexion": 0.556},
+    "spine_05": {"rotation": 4.79, "side_bend": 2.463, "flexion": 0.556},
+    "scapula_r": {"protraction": 9.757, "elevation": 15},
+    "scapula_l": {"protraction": 10, "elevation": 15},
+    "upper_arm_r": {"flexion": 137.011, "abduction": 15.87, "rotation": -32.061},
+    "upper_arm_l": {"flexion": 119.13, "abduction": 13.58, "rotation": -32.3},
+    "forearm_r": {"flexion": 8.74},
+    "forearm_l": {"flexion": 27.64},
+    "radius_r": {"supination": -145.521},
+    "radius_l": {"supination": -146},
+    "hand_r": {"flexion": -89.574, "deviation": -11.523},
+    "hand_l": {"flexion": -92.34, "deviation": 13.3},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0, "flexion": -0.641},
+    "thigh_l": {"rotation": 0, "flexion": -0.536},
+    "shin_r": {"flexion": 0.442},
+    "shin_l": {"flexion": 0.495},
+    "foot_r": {"dorsiflexion": -12.5},
+    "foot_l": {"dorsiflexion": -12.5},
+    "toes_r": {"extension": 60},
+    "toes_l": {"extension": 60}
+   }
+  },
+  "wall_walk_9": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 148.439, "side_bend": 0.147, "rotation": -1.492},
+    "pelvis": {"flexion": -0.504, "side_bend": -0.177},
+    "spine_01": {"rotation": 0.322},
+    "spine_02": {"rotation": 0.322},
+    "spine_03": {"rotation": 0.322},
+    "spine_04": {"rotation": 0.322},
+    "spine_05": {"rotation": 0.322},
+    "scapula_r": {"protraction": 10, "elevation": 13.699},
+    "scapula_l": {"protraction": 10, "elevation": 13.84},
+    "upper_arm_r": {"flexion": 136.3, "abduction": 10.585, "rotation": -33.697},
+    "upper_arm_l": {"flexion": 136.217, "abduction": 10.479, "rotation": -33.632},
+    "forearm_r": {"flexion": 9.59},
+    "forearm_l": {"flexion": 9.542},
+    "radius_r": {"supination": -145.646},
+    "radius_l": {"supination": -145.578},
+    "hand_r": {"flexion": -93.031, "deviation": 7.351},
+    "hand_l": {"flexion": -93.107, "deviation": 7.472},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0, "flexion": 0.286},
+    "thigh_l": {"rotation": 0.266},
+    "shin_l": {"rotation": 0.293},
+    "foot_r": {"dorsiflexion": -15.207},
+    "foot_l": {"dorsiflexion": -14.715},
+    "toes_r": {"extension": 59.79},
+    "toes_l": {"extension": 60.214}
+   }
+  },
+  "wall_walk_10": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm_l": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 149.497, "side_bend": 0.158, "rotation": -0.877},
+    "pelvis": {"side_bend": 0.387},
+    "spine_01": {"rotation": -1.925, "side_bend": -3.392, "flexion": 0.61},
+    "spine_02": {"rotation": -1.925, "side_bend": -3.392, "flexion": 0.61},
+    "spine_03": {"rotation": -1.925, "side_bend": -3.392, "flexion": 0.61},
+    "spine_04": {"rotation": -1.925, "side_bend": -3.392, "flexion": 0.61},
+    "spine_05": {"rotation": -1.925, "side_bend": -3.392, "flexion": 0.61},
+    "scapula_r": {"protraction": 10, "elevation": 15},
+    "scapula_l": {"protraction": 9.754, "elevation": 14.62},
+    "upper_arm_r": {"flexion": 114.35, "abduction": 16.8, "rotation": -32.3},
+    "upper_arm_l": {"flexion": 156.137, "abduction": 7.493, "rotation": -31.887},
+    "forearm_r": {"flexion": 34.52},
+    "forearm_l": {"flexion": 0},
+    "radius_r": {"supination": -146},
+    "radius_l": {"supination": -145.386},
+    "hand_r": {"flexion": -93.08, "deviation": 2.56},
+    "hand_l": {"flexion": -84.362, "deviation": -4.434},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0, "flexion": -0.546},
+    "thigh_l": {"rotation": 0.284, "flexion": -0.769},
+    "shin_r": {"flexion": 0.566},
+    "shin_l": {"flexion": 0.561, "rotation": 0.263},
+    "foot_r": {"dorsiflexion": -17.814},
+    "foot_l": {"dorsiflexion": -17.5},
+    "toes_r": {"extension": 57.192},
+    "toes_l": {"extension": 57.5}
+   }
+  },
+  "wall_walk_11": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 153.313, "side_bend": 0.046, "rotation": -1.565},
+    "pelvis": {"flexion": -0.771, "side_bend": -0.449},
+    "spine_01": {"rotation": 3.488, "side_bend": -0.455, "flexion": 0.421},
+    "spine_02": {"rotation": 3.488, "side_bend": -0.455, "flexion": 0.421},
+    "spine_03": {"rotation": 3.488, "side_bend": -0.455, "flexion": 0.421},
+    "spine_04": {"rotation": 3.488, "side_bend": -0.455, "flexion": 0.421},
+    "spine_05": {"rotation": 3.488, "side_bend": -0.455, "flexion": 0.421},
+    "neck_01": {"flexion": 0.3},
+    "neck_02": {"flexion": 0.3},
+    "head": {"flexion": 0.3},
+    "scapula_r": {"protraction": 9.72, "elevation": 13.902},
+    "scapula_l": {"protraction": 10, "elevation": 13.785},
+    "upper_arm_r": {"flexion": 131.24, "abduction": 19.51, "rotation": -33.597},
+    "upper_arm_l": {"flexion": 148.482, "abduction": 8.996, "rotation": -33.408},
+    "forearm_r": {"flexion": 18.467},
+    "forearm_l": {"flexion": 7.432},
+    "radius_r": {"supination": -145.67},
+    "radius_l": {"supination": -145.515},
+    "hand_r": {"flexion": -97.247, "deviation": 2.857},
+    "hand_l": {"flexion": -90.793, "deviation": 18.69},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0, "flexion": -0.33},
+    "thigh_l": {"rotation": 0.411, "flexion": -0.574},
+    "shin_r": {"flexion": 0.48},
+    "shin_l": {"flexion": 0.49, "rotation": 0.394},
+    "foot_r": {"dorsiflexion": -20.192},
+    "foot_l": {"dorsiflexion": -19.745},
+    "toes_r": {"extension": 54.835},
+    "toes_l": {"extension": 55}
+   }
+  },
+  "wall_walk_12": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm_r": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 155.824, "side_bend": -0.117, "rotation": 0.22},
+    "pelvis": {"side_bend": -0.594},
+    "spine_01": {"rotation": 4.74, "side_bend": 3.362, "flexion": 0.323},
+    "spine_02": {"rotation": 4.74, "side_bend": 3.362, "flexion": 0.323},
+    "spine_03": {"rotation": 4.74, "side_bend": 3.362, "flexion": 0.323},
+    "spine_04": {"rotation": 4.74, "side_bend": 3.362, "flexion": 0.323},
+    "spine_05": {"rotation": 4.74, "side_bend": 3.362, "flexion": 0.323},
+    "scapula_r": {"protraction": 9.815, "elevation": 14.708},
+    "scapula_l": {"protraction": 10, "elevation": 15},
+    "upper_arm_r": {"flexion": 151.925, "abduction": 11.688, "rotation": -32.3},
+    "upper_arm_l": {"flexion": 127.35, "abduction": 18.55, "rotation": -32.3},
+    "forearm_r": {"flexion": 4.08},
+    "forearm_l": {"flexion": 34.52},
+    "radius_r": {"supination": -145.569},
+    "radius_l": {"supination": -146},
+    "hand_r": {"flexion": -90.901, "deviation": -5.869},
+    "hand_l": {"flexion": -89.65, "deviation": 11.06},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0, "flexion": -0.462},
+    "thigh_l": {"rotation": 0, "flexion": -0.356, "abduction": 0.158},
+    "shin_r": {"flexion": 0.325},
+    "shin_l": {"flexion": 0.325},
+    "foot_r": {"dorsiflexion": -22.5},
+    "foot_l": {"dorsiflexion": -22.655},
+    "toes_r": {"extension": 50},
+    "toes_l": {"extension": 50}
+   }
+  },
+  "wall_walk_13": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 159.716, "side_bend": 0.039, "rotation": -0.523},
+    "pelvis": {"flexion": -0.376},
+    "spine_01": {"flexion": 0.199, "rotation": 0.113},
+    "spine_02": {"flexion": 0.199, "rotation": 0.113},
+    "spine_03": {"flexion": 0.199, "rotation": 0.113},
+    "spine_04": {"flexion": 0.199, "rotation": 0.113},
+    "spine_05": {"flexion": 0.199, "rotation": 0.113},
+    "neck_01": {"flexion": 0.173},
+    "neck_02": {"flexion": 0.173},
+    "head": {"flexion": 0.173},
+    "scapula_r": {"protraction": 10, "elevation": 13.678},
+    "scapula_l": {"protraction": 10, "elevation": 13.697},
+    "upper_arm_r": {"flexion": 148.73, "abduction": 10.907, "rotation": -33.636},
+    "upper_arm_l": {"flexion": 148.75, "abduction": 10.748, "rotation": -33.632},
+    "forearm_r": {"flexion": 9.386},
+    "forearm_l": {"flexion": 9.292},
+    "radius_r": {"supination": -145.611},
+    "radius_l": {"supination": -145.606},
+    "hand_r": {"flexion": -93.269, "deviation": 8.508},
+    "hand_l": {"flexion": -93.341, "deviation": 8.313},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0.189},
+    "thigh_l": {"rotation": 0.308},
+    "shin_l": {"flexion": 0.2, "rotation": 0.302},
+    "foot_r": {"dorsiflexion": -25},
+    "foot_l": {"dorsiflexion": -25},
+    "toes_r": {"extension": 45},
+    "toes_l": {"extension": 45}
+   }
+  },
+  "wall_walk_14": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm_l": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 160.659, "side_bend": 0.18, "rotation": -0.399},
+    "pelvis": {"side_bend": 0.585},
+    "spine_01": {"rotation": 0.829, "side_bend": -2.406, "flexion": 0.427},
+    "spine_02": {"rotation": 0.829, "side_bend": -2.406, "flexion": 0.427},
+    "spine_03": {"rotation": 0.829, "side_bend": -2.406, "flexion": 0.427},
+    "spine_04": {"rotation": 0.829, "side_bend": -2.406, "flexion": 0.427},
+    "spine_05": {"rotation": 0.829, "side_bend": -2.406, "flexion": 0.427},
+    "scapula_r": {"protraction": 10, "elevation": 15},
+    "scapula_l": {"protraction": 9.805, "elevation": 14.567},
+    "upper_arm_r": {"flexion": 127, "abduction": 30, "rotation": -32.3},
+    "upper_arm_l": {"flexion": 158.763, "abduction": 5.395, "rotation": -32.052},
+    "forearm_r": {"flexion": 48.04},
+    "forearm_l": {"flexion": 0},
+    "radius_r": {"supination": -146},
+    "radius_l": {"supination": -145.489},
+    "hand_r": {"flexion": -81.52, "deviation": 5.44},
+    "hand_l": {"flexion": -92.6, "deviation": 11.255},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0, "flexion": -0.384, "abduction": 0.225},
+    "thigh_l": {"rotation": 0.227, "flexion": -0.488},
+    "shin_r": {"flexion": 0.299},
+    "shin_l": {"flexion": 0.333, "rotation": 0.213},
+    "foot_r": {"dorsiflexion": -27.5},
+    "foot_l": {"dorsiflexion": -27.5},
+    "toes_r": {"extension": 40},
+    "toes_l": {"extension": 40}
+   }
+  },
+  "wall_walk_15": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 162.848, "side_bend": 0.122, "rotation": -1.466},
+    "pelvis": {"flexion": -0.694, "side_bend": -0.177},
+    "spine_01": {"rotation": 3.177, "side_bend": -0.23, "flexion": 0.503},
+    "spine_02": {"rotation": 3.177, "side_bend": -0.23, "flexion": 0.503},
+    "spine_03": {"rotation": 3.177, "side_bend": -0.23, "flexion": 0.503},
+    "spine_04": {"rotation": 3.177, "side_bend": -0.23, "flexion": 0.503},
+    "spine_05": {"rotation": 3.177, "side_bend": -0.23, "flexion": 0.503},
+    "neck_01": {"flexion": 0.304},
+    "neck_02": {"flexion": 0.304},
+    "head": {"flexion": 0.304},
+    "scapula_r": {"protraction": 9.793, "elevation": 14.01},
+    "scapula_l": {"protraction": 10, "elevation": 13.664},
+    "upper_arm_r": {"flexion": 146.168, "abduction": 16.568, "rotation": -33.631},
+    "upper_arm_l": {"flexion": 156.37, "abduction": 9.603, "rotation": -33.199},
+    "forearm_r": {"flexion": 13.832},
+    "forearm_l": {"flexion": 8.343},
+    "radius_r": {"supination": -145.827},
+    "radius_l": {"supination": -145.393},
+    "hand_r": {"flexion": -96.685, "deviation": 7.402},
+    "hand_l": {"flexion": -91.73, "deviation": 14.719},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0, "flexion": -0.621},
+    "thigh_l": {"rotation": 0.27, "flexion": -0.814},
+    "shin_r": {"flexion": 0.549},
+    "shin_l": {"flexion": 0.659, "rotation": 0.244},
+    "foot_r": {"dorsiflexion": -30},
+    "foot_l": {"dorsiflexion": -30},
+    "toes_r": {"extension": 35},
+    "toes_l": {"extension": 35}
+   }
+  },
+  "wall_walk_16": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm_r": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 164.683, "side_bend": -0.101, "rotation": 0.285},
+    "pelvis": {"side_bend": -0.569},
+    "spine_01": {"rotation": 2.72, "side_bend": 3.346, "flexion": 0.244},
+    "spine_02": {"rotation": 2.72, "side_bend": 3.346, "flexion": 0.244},
+    "spine_03": {"rotation": 2.72, "side_bend": 3.346, "flexion": 0.244},
+    "spine_04": {"rotation": 2.72, "side_bend": 3.346, "flexion": 0.244},
+    "spine_05": {"rotation": 2.72, "side_bend": 3.346, "flexion": 0.244},
+    "scapula_r": {"protraction": 10, "elevation": 14.673},
+    "scapula_l": {"protraction": 10, "elevation": 15},
+    "upper_arm_r": {"flexion": 158.16, "abduction": 8.825, "rotation": -32.3},
+    "upper_arm_l": {"flexion": 136.09, "abduction": 25.77, "rotation": -32.3},
+    "forearm_r": {"flexion": 1.75},
+    "forearm_l": {"flexion": 44.37},
+    "radius_r": {"supination": -145.671},
+    "radius_l": {"supination": -146},
+    "hand_r": {"flexion": -94.836, "deviation": -1.761},
+    "hand_l": {"flexion": -81.06, "deviation": 9.47},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0, "flexion": -0.547, "abduction": -0.159},
+    "thigh_l": {"rotation": 0, "flexion": -0.491, "abduction": 0.177},
+    "shin_r": {"flexion": 0.373},
+    "shin_l": {"flexion": 0.344},
+    "foot_r": {"dorsiflexion": -34},
+    "foot_l": {"dorsiflexion": -34},
+    "toes_r": {"extension": 27.5},
+    "toes_l": {"extension": 27.5}
+   }
+  },
+  "wall_walk_17": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 166.532, "side_bend": -0.002, "rotation": 0.013},
+    "pelvis": {"flexion": -0.593},
+    "spine_01": {"flexion": 0.561},
+    "spine_02": {"flexion": 0.561},
+    "spine_03": {"flexion": 0.561},
+    "spine_04": {"flexion": 0.561},
+    "spine_05": {"flexion": 0.561},
+    "neck_01": {"flexion": 0.375},
+    "neck_02": {"flexion": 0.375},
+    "head": {"flexion": 0.375},
+    "scapula_r": {"protraction": 9.816, "elevation": 13.585},
+    "scapula_l": {"protraction": 10, "elevation": 13.563},
+    "upper_arm_r": {"flexion": 157.57, "abduction": 11.012, "rotation": -33.546},
+    "upper_arm_l": {"flexion": 157.59, "abduction": 11.013, "rotation": -33.539},
+    "forearm_r": {"flexion": 9.376},
+    "forearm_l": {"flexion": 9.34},
+    "radius_r": {"supination": -145.707},
+    "radius_l": {"supination": -145.706},
+    "hand_r": {"flexion": -92.952, "deviation": 9.248},
+    "hand_l": {"flexion": -92.98, "deviation": 9.135},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0.639, "flexion": -1.01},
+    "thigh_l": {"rotation": 0.633, "flexion": -1.008},
+    "shin_r": {"flexion": 0.883, "rotation": 0.606},
+    "shin_l": {"flexion": 0.883, "rotation": 0.599},
+    "foot_r": {"dorsiflexion": -38, "inversion": 0.25},
+    "foot_l": {"dorsiflexion": -38, "inversion": 0.247},
+    "toes_r": {"extension": 20},
+    "toes_l": {"extension": 20}
+   }
+  },
+  "wall_walk_18": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm_l": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 167.737, "side_bend": 0.135, "rotation": -0.225},
+    "pelvis": {"side_bend": 0.488},
+    "spine_01": {"rotation": 1.472, "side_bend": -3.381, "flexion": 0.435},
+    "spine_02": {"rotation": 1.472, "side_bend": -3.381, "flexion": 0.435},
+    "spine_03": {"rotation": 1.472, "side_bend": -3.381, "flexion": 0.435},
+    "spine_04": {"rotation": 1.472, "side_bend": -3.381, "flexion": 0.435},
+    "spine_05": {"rotation": 1.472, "side_bend": -3.381, "flexion": 0.435},
+    "scapula_r": {"protraction": 10, "elevation": 15},
+    "scapula_l": {"protraction": 9.804, "elevation": 14.613},
+    "upper_arm_r": {"flexion": 137.56, "abduction": 30, "rotation": -32.3},
+    "upper_arm_l": {"flexion": 163.722, "abduction": 6.565, "rotation": -32.017},
+    "forearm_r": {"flexion": 49.49},
+    "forearm_l": {"flexion": 0.16},
+    "radius_r": {"supination": -146},
+    "radius_l": {"supination": -145.465},
+    "hand_r": {"flexion": -77.81, "deviation": 6.93},
+    "hand_l": {"flexion": -94.872, "deviation": 12.263},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0.425, "flexion": -0.424, "abduction": 0.259},
+    "thigh_l": {"rotation": 0.574, "flexion": -0.451},
+    "shin_r": {"flexion": 0.356, "rotation": 0.412},
+    "shin_l": {"flexion": 0.394, "rotation": 0.558},
+    "foot_r": {"dorsiflexion": -41, "inversion": 0.18},
+    "foot_l": {"dorsiflexion": -41, "inversion": 0.246},
+    "toes_r": {"extension": 15},
+    "toes_l": {"extension": 15}
+   }
+  },
+  "wall_walk_19": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 168.904, "side_bend": 0.077, "rotation": -1.402},
+    "pelvis": {"flexion": -0.699},
+    "spine_01": {"rotation": 2.499, "side_bend": -0.01, "flexion": 0.491},
+    "spine_02": {"rotation": 2.499, "side_bend": -0.01, "flexion": 0.491},
+    "spine_03": {"rotation": 2.499, "side_bend": -0.01, "flexion": 0.491},
+    "spine_04": {"rotation": 2.499, "side_bend": -0.01, "flexion": 0.491},
+    "spine_05": {"rotation": 2.499, "side_bend": -0.01, "flexion": 0.491},
+    "neck_01": {"flexion": 0.383},
+    "neck_02": {"flexion": 0.383},
+    "head": {"flexion": 0.383},
+    "scapula_r": {"protraction": 10, "elevation": 13.885},
+    "scapula_l": {"protraction": 10, "elevation": 13.571},
+    "upper_arm_r": {"flexion": 154.47, "abduction": 14.664, "rotation": -33.352},
+    "upper_arm_l": {"flexion": 161.65, "abduction": 9.832, "rotation": -33.251},
+    "forearm_r": {"flexion": 10.831},
+    "forearm_l": {"flexion": 9.403},
+    "radius_r": {"supination": -146},
+    "radius_l": {"supination": -145.479},
+    "hand_r": {"flexion": -97, "deviation": 9.497},
+    "hand_l": {"flexion": -91.23, "deviation": 11.993},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0, "flexion": -0.779},
+    "thigh_l": {"rotation": 0.343, "flexion": -0.88, "abduction": 0.235},
+    "shin_r": {"flexion": 0.75},
+    "shin_l": {"flexion": 0.867, "rotation": 0.307},
+    "foot_r": {"dorsiflexion": -44},
+    "foot_l": {"dorsiflexion": -44, "inversion": 0.234},
+    "toes_r": {"extension": 10},
+    "toes_l": {"extension": 10}
+   }
+  },
+  "wall_walk_20": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm_r": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 170.418, "side_bend": -0.104, "rotation": 0.249},
+    "pelvis": {"side_bend": -0.45},
+    "spine_01": {"rotation": 1.58, "side_bend": 3.329, "flexion": 0.228},
+    "spine_02": {"rotation": 1.58, "side_bend": 3.329, "flexion": 0.228},
+    "spine_03": {"rotation": 1.58, "side_bend": 3.329, "flexion": 0.228},
+    "spine_04": {"rotation": 1.58, "side_bend": 3.329, "flexion": 0.228},
+    "spine_05": {"rotation": 1.58, "side_bend": 3.329, "flexion": 0.228},
+    "scapula_r": {"protraction": 10, "elevation": 14.644},
+    "scapula_l": {"protraction": 10, "elevation": 15},
+    "upper_arm_r": {"flexion": 163.74, "abduction": 8.288, "rotation": -32.3},
+    "upper_arm_l": {"flexion": 144.1, "abduction": 27.45, "rotation": -32.3},
+    "forearm_r": {"flexion": 1.05},
+    "forearm_l": {"flexion": 47.11},
+    "radius_r": {"supination": -145.673},
+    "radius_l": {"supination": -146},
+    "hand_r": {"flexion": -95.671, "deviation": -0.117},
+    "hand_l": {"flexion": -76.79, "deviation": 8.68},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0.173, "flexion": -0.507},
+    "thigh_l": {"rotation": 0, "flexion": -0.474, "abduction": 0.194},
+    "shin_r": {"flexion": 0.442, "rotation": 0.155},
+    "shin_l": {"flexion": 0.425},
+    "foot_r": {"dorsiflexion": -47},
+    "foot_l": {"dorsiflexion": -47},
+    "toes_r": {"extension": 5},
+    "toes_l": {"extension": 5}
+   }
+  },
+  "wall_walk_21": {
+   "step": true,
+   "setup": "wall_and_lines",
+   "hold": {"flat_palm": {"prop": "floor"}, "toes": {"prop": "wall", "face": "front"}},
+   "angles": {
+    "root": {"flexion": 171.422, "side_bend": 0.057, "rotation": -0.742},
+    "pelvis": {"flexion": -0.364},
+    "spine_01": {"flexion": 0.628, "rotation": 0.156},
+    "spine_02": {"flexion": 0.628, "rotation": 0.156},
+    "spine_03": {"flexion": 0.628, "rotation": 0.156},
+    "spine_04": {"flexion": 0.628, "rotation": 0.156},
+    "spine_05": {"flexion": 0.628, "rotation": 0.156},
+    "neck_01": {"flexion": 0.32},
+    "neck_02": {"flexion": 0.32},
+    "head": {"flexion": 0.32},
+    "scapula_r": {"protraction": 10, "elevation": 13.841},
+    "scapula_l": {"protraction": 10, "elevation": 13.817},
+    "upper_arm_r": {"flexion": 164.999, "abduction": 11.005, "rotation": -33.307},
+    "upper_arm_l": {"flexion": 164.946, "abduction": 10.847, "rotation": -33.199},
+    "forearm_r": {"flexion": 8.72},
+    "forearm_l": {"flexion": 8.756},
+    "radius_r": {"supination": -145.702},
+    "radius_l": {"supination": -145.664},
+    "hand_r": {"flexion": -91.51, "deviation": 9.751},
+    "hand_l": {"flexion": -91.441, "deviation": 9.509},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0, "flexion": -1.023},
+    "thigh_l": {"rotation": 0.194, "flexion": -1.059},
+    "shin_r": {"flexion": 0.875},
+    "shin_l": {"flexion": 0.921, "rotation": 0.157},
+    "foot_r": {"dorsiflexion": -50.219},
+    "foot_l": {"dorsiflexion": -50.214, "inversion": 0.219},
+    "toes_r": {"extension": 0},
+    "toes_l": {"extension": 0}
+   }
+  },
+  "wall_handstand_push_up_1": {
+   "step": true,
+   "setup": "wall_in_front",
+   "hold": {"flat_palm": {"prop": "floor"}, "toes": {"prop": "wall", "face": "back"}},
+   "angles": {
+    "root": {"flexion": 3.547, "side_bend": 180, "rotation": 0},
+    "scapula_r": {"protraction": 4.035, "elevation": -0.785},
+    "scapula_l": {"protraction": 4.035, "elevation": -0.785},
+    "upper_arm_r": {"flexion": 161.3, "abduction": -2.898, "rotation": -3.927},
+    "upper_arm_l": {"flexion": 161.3, "abduction": -2.898, "rotation": -3.927},
+    "forearm_r": {"flexion": 0.954},
+    "forearm_l": {"flexion": 0.954},
+    "radius_r": {"supination": -160},
+    "radius_l": {"supination": -160},
+    "hand_r": {"flexion": -97.1, "deviation": -0.918},
+    "hand_l": {"flexion": -97.1, "deviation": -0.918},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"rotation": 0.202},
+    "thigh_l": {"rotation": 0.202},
+    "shin_r": {"flexion": 0.185, "rotation": 0.194},
+    "shin_l": {"flexion": 0.185, "rotation": 0.194},
+    "foot_r": {"dorsiflexion": -45},
+    "foot_l": {"dorsiflexion": -45}
+   }
+  },
+  "wall_handstand_push_up_2": {
+   "step": true,
+   "setup": "wall_in_front",
+   "hold": {"flat_palm": {"prop": "floor"}, "toes": {"prop": "wall", "face": "back"}},
+   "angles": {
+    "root": {"flexion": 6.34, "side_bend": 180, "rotation": 0},
+    "spine_01": {"flexion": -0.424},
+    "spine_02": {"flexion": -0.424},
+    "spine_03": {"flexion": -0.424},
+    "spine_04": {"flexion": -0.424},
+    "spine_05": {"flexion": -0.424},
+    "neck_01": {"flexion": 0.209},
+    "neck_02": {"flexion": 0.209},
+    "head": {"flexion": 0.209},
+    "scapula_r": {"protraction": -9.087, "elevation": 0.554},
+    "scapula_l": {"protraction": -9.087, "elevation": 0.554},
+    "upper_arm_r": {"flexion": 94.228, "abduction": -19.892, "rotation": 1.085, "horizontal": -14.1},
+    "upper_arm_l": {"flexion": 94.228, "abduction": -19.892, "rotation": 1.085, "horizontal": -14.1},
+    "forearm_r": {"flexion": 74.835},
+    "forearm_l": {"flexion": 74.835},
+    "radius_r": {"supination": -144.798},
+    "radius_l": {"supination": -144.798},
+    "hand_r": {"flexion": -83, "deviation": -8.552},
+    "hand_l": {"flexion": -83, "deviation": -8.552},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"flexion": 2.833},
+    "thigh_l": {"flexion": 2.833},
+    "shin_r": {"flexion": -0.443, "rotation": 0.174},
+    "shin_l": {"flexion": -0.443, "rotation": 0.174},
+    "foot_r": {"dorsiflexion": -44.843},
+    "foot_l": {"dorsiflexion": -44.843}
+   }
+  },
+  "box_pike_push_up_1": {
+   "step": true,
+   "setup": "low_box",
+   "hold": {
+    "flat_palm": {"prop": "floor"},
+    "ball_r": {"prop": "ball_line", "at": -0.095275},
+    "ball_l": {"prop": "ball_line", "at": 0.095275}
+   },
+   "reach": ["upper_arm"],
+   "angles": {
+    "root": {"flexion": 169.1, "side_bend": 0, "rotation": 0},
+    "pelvis": {"flexion": -1.698},
+    "neck_01": {"flexion": 0.958},
+    "neck_02": {"flexion": 0.958},
+    "head": {"flexion": 0.958},
+    "scapula_r": {"protraction": 5.36, "elevation": -0.74},
+    "scapula_l": {"protraction": 5.36, "elevation": -0.74},
+    "upper_arm_r": {"horizontal": 0, "flexion": 161.165, "abduction": 4.659, "rotation": -33.052},
+    "upper_arm_l": {"horizontal": 0, "flexion": 161.165, "abduction": 4.659, "rotation": -33.052},
+    "forearm_r": {"flexion": 1.861},
+    "forearm_l": {"flexion": 1.861},
+    "radius_r": {"supination": -140.422},
+    "radius_l": {"supination": -140.422},
+    "hand_r": {"flexion": -88.615, "deviation": 5.422},
+    "hand_l": {"flexion": -88.615, "deviation": 5.422},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"flexion": 109.741, "rotation": -10.305, "abduction": 0.402},
+    "thigh_l": {"flexion": 109.741, "rotation": -10.305, "abduction": 0.402},
+    "shin_r": {"flexion": -1.482, "rotation": -0.25},
+    "shin_l": {"flexion": -1.482, "rotation": -0.25},
+    "foot_r": {"dorsiflexion": -8.543},
+    "foot_l": {"dorsiflexion": -8.543},
+    "toes_r": {"extension": 80},
+    "toes_l": {"extension": 80}
+   }
+  },
+  "box_pike_push_up_2": {
+   "step": true,
+   "setup": "low_box",
+   "hold": {
+    "flat_palm": {"prop": "floor"},
+    "ball_r": {"prop": "ball_line", "at": -0.095275},
+    "ball_l": {"prop": "ball_line", "at": 0.095275}
+   },
+   "reach": ["upper_arm"],
+   "angles": {
+    "root": {"flexion": 159.412, "side_bend": 0, "rotation": 0},
+    "spine_01": {"flexion": -0.245},
+    "spine_02": {"flexion": -0.245},
+    "spine_03": {"flexion": -0.245},
+    "spine_04": {"flexion": -0.245},
+    "spine_05": {"flexion": -0.245},
+    "neck_01": {"flexion": -0.68},
+    "neck_02": {"flexion": -0.68},
+    "head": {"flexion": -0.68},
+    "scapula_r": {"protraction": -3.79, "elevation": 0.517},
+    "scapula_l": {"protraction": -3.79, "elevation": 0.517},
+    "upper_arm_r": {"horizontal": 0, "flexion": 79.892, "abduction": 2.19, "rotation": 1.822},
+    "upper_arm_l": {"horizontal": 0, "flexion": 79.892, "abduction": 2.19, "rotation": 1.822},
+    "forearm_r": {"flexion": 79.633},
+    "forearm_l": {"flexion": 79.633},
+    "radius_r": {"supination": -142.367},
+    "radius_l": {"supination": -142.367},
+    "hand_r": {"flexion": -81.177, "deviation": -5.177},
+    "hand_l": {"flexion": -81.177, "deviation": -5.177},
+    "index_01_r": {"flexion": -12},
+    "index_01_l": {"flexion": -12},
+    "middle_01_r": {"flexion": -12},
+    "middle_01_l": {"flexion": -12},
+    "ring_01_r": {"flexion": -12},
+    "ring_01_l": {"flexion": -12},
+    "little_01_r": {"flexion": -12},
+    "little_01_l": {"flexion": -12},
+    "thigh_r": {"flexion": 81.9, "rotation": -13.486, "abduction": -0.286},
+    "thigh_l": {"flexion": 81.9, "rotation": -13.486, "abduction": -0.286},
+    "shin_r": {"flexion": -1.447, "rotation": -0.441},
+    "shin_l": {"flexion": -1.447, "rotation": -0.441},
+    "foot_r": {"dorsiflexion": 8.722, "inversion": -0.132},
+    "foot_l": {"dorsiflexion": 8.722, "inversion": -0.132},
+    "toes_r": {"extension": 79.736},
+    "toes_l": {"extension": 79.736}
+   }
+  }
+ },
+ "clips": {
+  "wall_walk": {
+   "setup": "wall_and_lines",
+   "checkAt": [3.72, 8.45, 12.95],
+   "keys": [
+    {
+     "time": 0.0,
+     "pose": "wall_walk_1",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_146", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_146", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 0.4,
+     "pose": "wall_walk_1",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_146", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_146", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_r"]
+    },
+    {
+     "time": 0.9,
+     "pose": "wall_walk_2",
+     "hold": {
+      "flat_palm_l": {"prop": "tape_146", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 1.4,
+     "pose": "wall_walk_3",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_116", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_146", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 1.6,
+     "pose": "wall_walk_3",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_116", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_146", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_l"]
+    },
+    {
+     "time": 2.1,
+     "pose": "wall_walk_4",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_116", "at": -0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 2.6,
+     "pose": "wall_walk_5",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_116", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_116", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 2.8,
+     "pose": "wall_walk_5",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_116", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_116", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_r"]
+    },
+    {
+     "time": 3.02,
+     "pose": "wall_walk_6",
+     "hold": {
+      "flat_palm_l": {"prop": "tape_116", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 3.25,
+     "pose": "wall_walk_7",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_088", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_116", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 3.4,
+     "pose": "wall_walk_7",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_088", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_116", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_l"]
+    },
+    {
+     "time": 3.62,
+     "pose": "wall_walk_8",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_088", "at": -0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 3.85,
+     "pose": "wall_walk_9",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_088", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_088", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 4.0,
+     "pose": "wall_walk_9",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_088", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_088", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_r"]
+    },
+    {
+     "time": 4.22,
+     "pose": "wall_walk_10",
+     "hold": {
+      "flat_palm_l": {"prop": "tape_088", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 4.45,
+     "pose": "wall_walk_11",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_064", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_088", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 4.6,
+     "pose": "wall_walk_11",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_064", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_088", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_l"]
+    },
+    {
+     "time": 4.82,
+     "pose": "wall_walk_12",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_064", "at": -0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 5.05,
+     "pose": "wall_walk_13",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_064", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_064", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 5.2,
+     "pose": "wall_walk_13",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_064", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_064", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_r"]
+    },
+    {
+     "time": 5.42,
+     "pose": "wall_walk_14",
+     "hold": {
+      "flat_palm_l": {"prop": "tape_064", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 5.65,
+     "pose": "wall_walk_15",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_045", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_064", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 5.8,
+     "pose": "wall_walk_15",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_045", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_064", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_l"]
+    },
+    {
+     "time": 6.02,
+     "pose": "wall_walk_16",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_045", "at": -0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 6.25,
+     "pose": "wall_walk_17",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_045", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_045", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 6.4,
+     "pose": "wall_walk_17",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_045", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_045", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_r"]
+    },
+    {
+     "time": 6.62,
+     "pose": "wall_walk_18",
+     "hold": {
+      "flat_palm_l": {"prop": "tape_045", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 6.85,
+     "pose": "wall_walk_19",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_030", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_045", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 7.0,
+     "pose": "wall_walk_19",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_030", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_045", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_l"]
+    },
+    {
+     "time": 7.22,
+     "pose": "wall_walk_20",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_030", "at": -0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 7.45,
+     "pose": "wall_walk_21",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_030", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_030", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 9.5,
+     "pose": "wall_walk_21",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_030", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_030", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_l"]
+    },
+    {
+     "time": 9.67,
+     "pose": "wall_walk_20",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_030", "at": -0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 9.9,
+     "pose": "wall_walk_19",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_030", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_045", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 10.0,
+     "pose": "wall_walk_19",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_030", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_045", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_r"]
+    },
+    {
+     "time": 10.22,
+     "pose": "wall_walk_18",
+     "hold": {
+      "flat_palm_l": {"prop": "tape_045", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 10.45,
+     "pose": "wall_walk_17",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_045", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_045", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 10.6,
+     "pose": "wall_walk_17",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_045", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_045", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_l"]
+    },
+    {
+     "time": 10.77,
+     "pose": "wall_walk_16",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_045", "at": -0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 11.0,
+     "pose": "wall_walk_15",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_045", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_064", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 11.1,
+     "pose": "wall_walk_15",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_045", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_064", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_r"]
+    },
+    {
+     "time": 11.32,
+     "pose": "wall_walk_14",
+     "hold": {
+      "flat_palm_l": {"prop": "tape_064", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 11.55,
+     "pose": "wall_walk_13",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_064", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_064", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 11.7,
+     "pose": "wall_walk_13",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_064", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_064", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_l"]
+    },
+    {
+     "time": 11.87,
+     "pose": "wall_walk_12",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_064", "at": -0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 12.1,
+     "pose": "wall_walk_11",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_064", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_088", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 12.2,
+     "pose": "wall_walk_11",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_064", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_088", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_r"]
+    },
+    {
+     "time": 12.42,
+     "pose": "wall_walk_10",
+     "hold": {
+      "flat_palm_l": {"prop": "tape_088", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 12.65,
+     "pose": "wall_walk_9",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_088", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_088", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 12.8,
+     "pose": "wall_walk_9",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_088", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_088", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_l"]
+    },
+    {
+     "time": 12.97,
+     "pose": "wall_walk_8",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_088", "at": -0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 13.2,
+     "pose": "wall_walk_7",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_088", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_116", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 13.3,
+     "pose": "wall_walk_7",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_088", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_116", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_r"]
+    },
+    {
+     "time": 13.52,
+     "pose": "wall_walk_6",
+     "hold": {
+      "flat_palm_l": {"prop": "tape_116", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 13.75,
+     "pose": "wall_walk_5",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_116", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_116", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 13.9,
+     "pose": "wall_walk_5",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_116", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_116", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_l"]
+    },
+    {
+     "time": 14.35,
+     "pose": "wall_walk_4",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_116", "at": -0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 14.85,
+     "pose": "wall_walk_3",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_116", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_146", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 15.1,
+     "pose": "wall_walk_3",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_116", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_146", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     },
+     "letGo": ["flat_palm_r"]
+    },
+    {
+     "time": 15.55,
+     "pose": "wall_walk_2",
+     "hold": {
+      "flat_palm_l": {"prop": "tape_146", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 16.05,
+     "pose": "wall_walk_1",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_146", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_146", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    },
+    {
+     "time": 16.45,
+     "pose": "wall_walk_1",
+     "hold": {
+      "flat_palm_r": {"prop": "tape_146", "at": -0.226625},
+      "flat_palm_l": {"prop": "tape_146", "at": 0.226625},
+      "toes": {"prop": "wall", "face": "front"}
+     }
+    }
+   ]
+  },
+  "wall_handstand_push_up": {
+   "loop": true,
+   "setup": "wall_in_front",
+   "checkAt": [1.5, 2.6],
+   "keys": [
+    {"time": 0.0, "pose": "wall_handstand_push_up_1", "reach": ["upper_arm"]},
+    {"time": 0.4, "pose": "wall_handstand_push_up_1"},
+    {"time": 2.4, "pose": "wall_handstand_push_up_2"},
+    {"time": 2.7, "pose": "wall_handstand_push_up_2"},
+    {"time": 4.2, "pose": "wall_handstand_push_up_1"}
+   ]
+  },
+  "box_pike_push_up": {
+   "loop": true,
+   "setup": "low_box",
+   "checkAt": [1.0, 2.0, 3.2],
+   "keys": [
+    {"time": 0.0, "pose": "box_pike_push_up_1", "reach": ["upper_arm"]},
+    {"time": 3.0, "pose": "box_pike_push_up_2"},
+    {"time": 3.5, "pose": "box_pike_push_up_2"},
+    {"time": 4.7, "pose": "box_pike_push_up_1"},
+    {"time": 5.0, "pose": "box_pike_push_up_1"}
+   ]
+  }
+ },
+ "setups": {
+  "low_box": {
+   "props": [
+    {
+     "id": "box",
+     "kind": "box",
+     "at": [0.0, 0.208125, -0.629],
+     "size": [0.555, 0.41625, 0.6475],
+     "finish": "wood",
+     "edge": 0.004625
+    },
+    {
+     "id": "ball_line",
+     "kind": "cylinder",
+     "at": [0.0, 0.42365, -0.494875],
+     "axis": "x",
+     "radius": 0.003,
+     "length": 0.37,
+     "finish": "none"
+    }
+   ]
+  },
+  "wall_and_lines": {
+   "props": [
+    {
+     "id": "wall",
+     "kind": "box",
+     "at": [0.0, 1.11, -0.50875],
+     "size": [1.48, 2.22, 0.0925],
+     "finish": "concrete",
+     "edge": 0.00925
+    },
+    {
+     "id": "tape_146",
+     "kind": "cylinder",
+     "at": [0.0, 0.00185, 0.88985],
+     "axis": "x",
+     "radius": 0.002,
+     "length": 0.6475,
+     "finish": "tape"
+    },
+    {
+     "id": "tape_116",
+     "kind": "cylinder",
+     "at": [0.0, 0.00185, 0.6105],
+     "axis": "x",
+     "radius": 0.002,
+     "length": 0.6475,
+     "finish": "tape"
+    },
+    {
+     "id": "tape_088",
+     "kind": "cylinder",
+     "at": [0.0, 0.00185, 0.3515],
+     "axis": "x",
+     "radius": 0.002,
+     "length": 0.6475,
+     "finish": "tape"
+    },
+    {
+     "id": "tape_064",
+     "kind": "cylinder",
+     "at": [0.0, 0.00185, 0.1295],
+     "axis": "x",
+     "radius": 0.002,
+     "length": 0.6475,
+     "finish": "tape"
+    },
+    {
+     "id": "tape_045",
+     "kind": "cylinder",
+     "at": [0.0, 0.00185, -0.04625],
+     "axis": "x",
+     "radius": 0.002,
+     "length": 0.6475,
+     "finish": "tape"
+    },
+    {
+     "id": "tape_030",
+     "kind": "cylinder",
+     "at": [0.0, 0.00185, -0.185],
+     "axis": "x",
+     "radius": 0.002,
+     "length": 0.6475,
+     "finish": "tape"
+    }
+   ]
+  },
+  "wall_in_front": {
+   "props": [
+    {
+     "id": "wall",
+     "kind": "box",
+     "at": [0.0, 1.11, 0.8325],
+     "size": [1.48, 2.22, 0.0925],
+     "finish": "concrete",
+     "edge": 0.00925
+    }
+   ]
+  }
+ }
+}
