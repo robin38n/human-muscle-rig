@@ -493,12 +493,12 @@ def test_a_pull_over_the_bar_holds_as_it_passes_quickly_and_fails_where_it_pause
     m, light = models
     data = yaml.safe_load((DATA / "muscle_up.yaml").read_text())
     keys = data["clips"]["muscle_up"]["keys"]
-    assert keys[2] == [1.3, "mu_transition", {"pass": True}]
+    assert keys[3] == [1.3, "mu_transition", {"pass": True}]
     quick = held_of(m, light, DATA / "muscle_up.yaml", clips=("muscle_up",))["muscle_up"][0]
     at_rest = held_of(m, light, DATA / "muscle_up.yaml", clips=("muscle_up",), still=True)["muscle_up"][0]
     assert quick > -balance.HELD > at_rest  # 63 mm off as it moves, 86 mm at rest
     paused = copy.deepcopy(data)
-    paused["clips"]["muscle_up"]["keys"][2:] = [
+    paused["clips"]["muscle_up"]["keys"][3:] = [
         [1.3, "mu_transition"], [1.9, "mu_transition"], [2.4, "mu_support", {"hold": {"false_grip": "bar"}}]
     ]  # fmt: skip
     (tmp_path / "paused.yaml").write_text(yaml.safe_dump(paused))

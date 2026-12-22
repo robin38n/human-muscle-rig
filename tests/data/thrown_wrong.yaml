@@ -25,7 +25,7 @@ poses:
     shin_r: {flexion: 2, rotation: 0}
     foot_r: {dorsiflexion: -10.7, inversion: 0}
     toes_r: {extension: 30}
-    thigh_l: {flexion: -35}
+    thigh_l: {flexion: -35, abduction: 15}
     foot_l: {dorsiflexion: -40}
   pushing:                          # the heel up, the knee straightening
     base: leaving
@@ -55,7 +55,7 @@ poses:
     shin_r: {flexion: 2}
     foot_r: {dorsiflexion: -10.7}
     toes_r: {extension: 30}
-    thigh_l: {flexion: -45}
+    thigh_l: {flexion: -42, abduction: 20, rotation: 12}
     foot_l: {dorsiflexion: -40}
   legs_apart:                       # in the air over the hands, the legs apart
     base: flat_hand

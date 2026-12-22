@@ -60,11 +60,11 @@ poses:
   side_bend_left:
     public: true
     base: stand
-    spine: {side_bend: [6, 7, 7, 6, 5]}
+    spine: {side_bend: [3, 6, 8, 8, 6]}      # each joint as far as it goes by itself
   side_bend_right:
     public: true
     base: stand
-    spine: {side_bend: [-6, -7, -7, -6, -5]}
+    spine: {side_bend: [-3, -6, -8, -8, -6]}
   jack_out:
     public: true
     upper_arm: {abduction: 158, rotation: 60}
@@ -108,23 +108,37 @@ poses:
     setup: pole
     hold: {palm_r: {prop: pole, at: 0.45}, palm_l: pole}
     root: {side_bend: 90}
-    upper_arm: {abduction: 138, rotation: -30.8}
-    radius: {supination: -170}
-    hand: {deviation: 30.7}
+    upper_arm: {abduction: 138, rotation: 45}   # an arm raised this far to the side turns outward with it
+    radius: {supination: -45}
+    fingers_01: {flexion: 75}
+    fingers_02: {flexion: 95}
+    fingers_03: {flexion: 45}
+    thumb_01: {flexion: 35}
+    thumb_02: {flexion: 40}
     foot: {dorsiflexion: -40}
+  # A hip goes back 30 by itself and 45 opened to the side and turned out. So the pelvis tips forward and turns towards the
+  # back leg, as it does in dancers (rig/limits.yaml, `hip_extension`), and the spine brings the chest back upright and to
+  # the front. The legs carry the weight with the finger tips on the floor beside them.
   front_split:
     public: true
     base: stand
-    pelvis: {flexion: 28}
-    spine: {flexion: [-9, -9, -6, -4, 0]}
-    upper_arm: {flexion: 10, abduction: 20}   # the finger tips on the floor beside the legs, which carry the weight with them
-    thigh_r: {flexion: 118}
-    thigh_l: {flexion: -62}
+    pelvis: {flexion: 36.7, side_bend: 18.3, rotation: 23}
+    spine:
+      flexion: [-10.5, -10.1, -8.5, -6.1, -5.3]
+      side_bend: [-0.3, -0.8, -1.1, -0.7, -0.4]
+      rotation: [-1.4, -2.3, -3.5, -12.1, -9.5]
+    upper_arm: {flexion: 10, abduction: 20}
+    thigh_r: {flexion: 128, abduction: 31, rotation: -37}
+    thigh_l: {flexion: -46.6, abduction: 29.7, rotation: 27.8}
     foot: {dorsiflexion: -40}
+  # The pelvis tipped forward and the legs turned out give the hips the room for it (`hip_abduction`); the loins and the
+  # arms bring the weight back over the legs.
   side_split:
     public: true
-    thigh: {abduction: 86, rotation: 25}
-    upper_arm: {abduction: 70}
+    pelvis: {flexion: 18}
+    spine: {flexion: [-9, -8, -5, -1, 0]}
+    thigh: {flexion: 18, abduction: 86, rotation: 35}
+    upper_arm: {abduction: 70, horizontal: -15}
   pancake:
     public: true
     hold: {seat: floor, heel: floor}      # on the sit bones and the backs of the heels
@@ -134,19 +148,19 @@ poses:
     upper_arm: {flexion: 150}
   # Low lunge on both feet, right leg in front: the front foot flat under a shin that leans a little forward, the thigh
   # level, the back leg long behind with the knee 21 cm off the floor, the back foot on its ball with the toes flat on the
-  # floor (the toes near their limit), the trunk upright, the feet a hip's width apart. The hip flexors of the
-  # back leg are stretched (ADR 11); the centre of mass lies over the feet (ADR 20). The angles with decimals
-  # are fitted to the holds.
+  # floor (the toes near their limit), the pelvis tipped forward with the back leg, whose hip goes back 30, the trunk
+  # upright above it, the feet a hip's width apart. The hip flexors of the back leg are stretched (ADR 11); the centre of
+  # mass lies over the feet (ADR 20). The angles with decimals are fitted to the holds.
   deep_lunge:
     public: true
     base: stand
     hold: {heel_r: floor, ball_r: floor, ball_l: floor, toes_l: floor}
-    pelvis: {flexion: -0.21}
-    spine: {flexion: [0.56, 0.56, 0.56, 0.38, 0.18]}
-    thigh_r: {flexion: 92.57, abduction: -3.56, rotation: 8.34}
+    pelvis: {flexion: 26.8}
+    spine: {flexion: [-6, -6, -5.6, -3.8, -3.4]}
+    thigh_r: {flexion: 119.58, abduction: -3.56, rotation: 8.34}
     shin_r: {flexion: 95.92, rotation: -11.32}
     foot_r: {dorsiflexion: 6.062, inversion: 0.11}
-    thigh_l: {flexion: -56.5, abduction: -4.78, rotation: -10.92}
+    thigh_l: {flexion: -29.49, abduction: -4.78, rotation: -10.92}
     shin_l: {flexion: 24.222, rotation: -14.1}
     foot_l: {dorsiflexion: 30.325, inversion: 15.23}
     toes_l: {extension: 77}
