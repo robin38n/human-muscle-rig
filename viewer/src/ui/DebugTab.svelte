@@ -135,6 +135,7 @@
       {:else}
         {t(lang, "custom")}
       {/if}
+      {#if snapshot.otherSide}<small>{t(lang, "otherSide")}</small>{/if}
     </dd>
     {#if facts.shows === "own"}
       <dt>{t(lang, "stateAngles")}</dt>

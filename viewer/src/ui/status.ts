@@ -9,6 +9,7 @@ export interface Seen {
   pose: string | null;
   clip: string | null;
   playing: boolean;
+  otherSide: boolean;
   loading: string | null; // the clip whose frames are being placed
   failed: { poses: Record<string, string>; clips: Record<string, string> }; // why one cannot be shown, by key
   highlight: number; // structures highlighted
@@ -16,7 +17,7 @@ export interface Seen {
 }
 
 /** A message by what it is about: a later one of the same kind takes the place of one not yet said. */
-type News = [kind: "shown" | "play" | "load" | "fail" | "highlight" | "file", text: string];
+type News = [kind: "shown" | "play" | "side" | "load" | "fail" | "highlight" | "file", text: string];
 
 /** What changed from `was` to `now`, in words. */
 export function news(lang: Lang, was: Seen, now: Seen): News[] {
@@ -28,6 +29,9 @@ export function news(lang: Lang, was: Seen, now: Seen): News[] {
     out.push(["shown", t(lang, "sayPose", { name: poseName(lang, now.pose) })]);
   } else if (now.clip && now.playing !== was.playing) {
     out.push(["play", t(lang, now.playing ? "sayPlaying" : "sayPaused")]);
+  }
+  if (now.otherSide !== was.otherSide) {
+    out.push(["side", t(lang, now.otherSide ? "sayOtherSide" : "sayOtherSideLeft")]);
   }
   if (now.loading && now.loading !== was.loading) {
     out.push(["load", t(lang, "loadingClip", { name: clipName(lang, now.loading) })]);

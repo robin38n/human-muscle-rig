@@ -37,6 +37,7 @@
       pose: viewer.figure.clip ? null : viewer.figure.pose,
       clip: viewer.figure.clip,
       playing: viewer.playing,
+      otherSide: viewer.otherSide,
       loading: viewer.figure.loading?.clip ?? null,
       failed: viewer.figure.failed,
       highlight: viewer.highlight.size,

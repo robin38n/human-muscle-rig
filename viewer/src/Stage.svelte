@@ -56,7 +56,7 @@
   let width = $state(0);
   let height = $state(0);
   $effect(() => {
-    void [viewer.figure.pose, viewer.figure.clip, viewer.viewNote, width, height];
+    void [viewer.figure.pose, viewer.figure.clip, viewer.otherSide, viewer.viewNote, width, height];
     // clear of the name at the top and of what is highlighted at the foot, which a stage over a sheet has no room for
     if (phone.on) untrack(() => viewer.keepWhole(phone.open ? 0.06 : 0.16));
   });
@@ -69,7 +69,7 @@
   });
 
   // the stage's name says what it shows
-  const shown = $derived(
+  const what = $derived(
     viewer.figure.clip
       ? clipName(lang, viewer.figure.clip)
       : viewer.figure.pose
@@ -78,6 +78,7 @@
           ? t(lang, "custom")
           : poseName(lang, "rest"),
   );
+  const shown = $derived(viewer.otherSide ? t(lang, "onOtherSide", { name: what }) : what);
   $effect(() => {
     viewer.canvas.setAttribute("aria-label", t(lang, "stageLabel", { name: shown }));
     viewer.canvas.setAttribute("aria-roledescription", t(lang, "stageRole"));

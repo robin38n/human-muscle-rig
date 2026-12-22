@@ -118,6 +118,8 @@ export interface Setup {
 export interface Joint {
   name: string;
   parent: string | null;
+  /** The same joint on the other side of the body; itself on the midline. */
+  mirror: string;
   position: Vec3;
   /** Named rotation axes, outermost first. */
   dof: Record<string, Vec3>;

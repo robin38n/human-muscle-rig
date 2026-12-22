@@ -76,6 +76,7 @@ The terms: [GLOSSARY.md](../../GLOSSARY.md). How to run: [README.md](../../READM
 - [Layout](viewer-layout.md): What sits on the figure and what sits in the panel.
 - [Models](viewer-models.md): The full and lighter models, loading and switching, the body switch.
 - [On a phone](viewer-phone.md): The layout for a phone: the sheet, the tools in words, fingers, what is left out.
+- [The other side](viewer-other-side.md): The switch that shows a pose or clip mirrored: where, the camera, editing.
 - [Patches](viewer-patches.md): How patch cells are painted in each view mode.
 - [Pose editing](viewer-pose-editing.md): The Joints tab, handles, starting from another pose, holds.
 - [Tabs](viewer-tabs.md): The tabs, motion files, the library, clips made in the viewer, keys.

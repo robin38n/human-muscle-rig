@@ -8,6 +8,7 @@ import { type Played, reachOf } from "../engine/keys";
 import type { Making } from "../engine/making";
 import { type Guide, type Segment, centreOfMass, createGuide, guideTop, segmentsOf } from "../engine/mass";
 import type { Clip, Hold, Meta, Mode, MotionFile, Patch, Pose, PropSpec, Use, Variant, Vec3 } from "../engine/meta";
+import { Mirror } from "../engine/mirror";
 import * as model from "../engine/model";
 import type { Opened } from "../engine/motionfile";
 import { createPaletteTexture, paintPalette } from "../engine/palette";
@@ -29,6 +30,7 @@ export interface Choices {
   readonly roles: Partial<Record<Role, Record<string, number>>>;
   readonly useShown: boolean;
   readonly stretchShown: boolean;
+  readonly otherSide: boolean;
   readonly layers: Record<string, boolean>;
 }
 
@@ -41,6 +43,8 @@ export interface FigureHooks {
   making?(): { made: (Clip & { frames: Played }) | null; madeKey: string | null; making: Making | null } | undefined;
   /** The own pose took the place of the pose or clip shown. */
   onOwn?(): void;
+  /** What is shown is about to be taken over as an own pose, which takes it as it is written, not its other side. */
+  onTake?(): void;
   /** A motion file opened or closed: on the figure and in the rest of the view. */
   open?(opened: Opened | null): void;
   /** Keep what an edit of the own pose is about to change, for undo; the other body's is not edited. */
@@ -113,6 +117,7 @@ export class Figure {
   readonly body: BodyId;
   readonly rig: Rig;
   readonly stretch: Stretch;
+  readonly #mirror: Mirror;
   readonly placer: Holds;
   /** The own pose (state/own.svelte.ts), shown when neither a pose of the files nor a clip is. */
   readonly own: OwnPose;
@@ -161,6 +166,7 @@ export class Figure {
     this.rig = new Rig(this.meta);
     this.#segments = segmentsOf(this.meta, this.rig);
     this.stretch = new Stretch(this.meta, this.rig);
+    this.#mirror = new Mirror(this.meta);
     this.placer = new Holds(this.meta, this.rig, parts.surface ?? ((anchor) => this.skin(anchor)));
     this.own = new OwnPose(this.rig, this.meta, this.placer, {
       show: (angles, rootTranslation) => this.#showOwn(angles, rootTranslation),
@@ -212,16 +218,29 @@ export class Figure {
     this.model = this.models[variant]!;
     this.only(null);
     this.applyLayers();
+    this.#reshow();
+  }
+
+  /** What is shown, on the side of the body chosen now, at the same time of its clip. */
+  turnOver() {
+    this.#reshow();
+    this.showSetup(this.setup);
+    this.restretch();
+    this.repaint();
+  }
+
+  // What is shown put on the models again.
+  #reshow() {
     if (this.own.angles) this.own.reshow();
     else this.setPose(this.clip, this.time, this.pose ? this.poses[this.pose] : null);
   }
 
-  /** The example data of `useFrom`; null where the metadata has none. */
+  /** The example data of `useFrom`, on the side shown; null where the metadata has none. */
   get use(): Use | null {
     const from = this.useFrom;
     if (!from) return null;
-    const found = from.kind === "clip" ? this.clips[from.name] : this.poses[from.name];
-    return found?.use ?? null;
+    const { use } = (from.kind === "clip" ? this.clips[from.name] : this.poses[from.name]) ?? {};
+    return use ? (this.#choices.otherSide ? this.#mirror.use(use) : use) : null;
   }
 
   applyLayers() {
@@ -250,10 +269,10 @@ export class Figure {
     if (!this.clip) return now();
     const last = this.duration();
     const points = Array.from({ length: MOMENTS + 1 }, (_, i) => {
-      model.setPose(this.model, this.clip, (i / MOMENTS) * last, null);
+      this.#pose(this.model, this.clip, (i / MOMENTS) * last, null);
       return now();
     });
-    model.setPose(this.model, this.clip, this.time, null);
+    this.#pose(this.model, this.clip, this.time, null);
     return points.flat();
   }
 
@@ -300,7 +319,14 @@ export class Figure {
 
   // The pose goes to every figure drawn: in the comparison both.
   setPose(clip: string | null, time: number, pose: Pose | null) {
-    for (const v of this.shown) model.setPose(this.models[v]!, clip, time, pose);
+    for (const v of this.shown) this.#pose(this.models[v]!, clip, time, pose);
+  }
+
+  // A pose or a clip's frame comes onto a model here only, as its mirror image where the other side is chosen, so that
+  // whatever reads what is shown off the model reads the side shown.
+  #pose(figure: model.Model, clip: string | null, time: number, pose: Pose | null) {
+    model.setPose(figure, clip, time, pose);
+    if (this.#choices.otherSide) model.setPose(figure, null, 0, this.#mirror.pose(model.currentPose(figure)));
   }
 
   /** Draw one model only, none and no equipment (`"none"`: another figure's pane), or (null) those that are on. */
@@ -475,6 +501,7 @@ export class Figure {
 
   showSetup(name: string | null) {
     if (name && !this.setups.has(name)) throw new Error(`unknown setup ${name}`);
+    if (name) this.setups.get(name)!.scale.x = this.#choices.otherSide ? -1 : 1; // turned over with what is in it
     this.setup = name;
     showSetup(this.setups, name);
   }
@@ -486,7 +513,8 @@ export class Figure {
     const props = group ? this.props() : [];
     if (!group || !props.some((p) => p.kind === "ring" || p.kind === "band")) return;
     const bones = this.model.boneByName;
-    const world = (joint: string) => bones.get(joint)!.matrixWorld;
+    const shown = (joint: string) => bones.get(joint)!.matrixWorld;
+    const world = this.#choices.otherSide ? this.#mirror.world(shown) : shown; // the group turns them over (showSetup)
     placeBands(group, bandsOf(props, this.meta.anchors, world));
     const clip = this.clip ? this.clips[this.clip] : null;
     const hold = clip
@@ -630,6 +658,7 @@ export class Figure {
 
   // Continue from what is shown as an own pose, with its holds and the legs that reach.
   takeOver() {
+    this.#hooks.onTake?.();
     const shown = this.currentPose();
     const holds = this.#heldNow(shown);
     this.own.start(tidyAngles(this.currentAngles()), shown.rootTranslation, {

@@ -24,7 +24,10 @@
     if ("help" in action) help.open = true;
     else if ("play" in action) viewer.togglePlay();
     else if ("frame" in action) viewer.stepFrame(action.frame);
-    else {
+    else if ("otherSide" in action) {
+      if (viewer.editing) say(t(lang, "notInJoints"));
+      else viewer.setOtherSide(!viewer.otherSide);
+    } else {
       const list = kind();
       const name = (key: string) => (list === "poses" ? poseName(lang, key) : clipName(lang, key));
       const groups = listed(viewer.figure.motion.origins, list, filters[list], name);

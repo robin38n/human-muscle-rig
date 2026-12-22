@@ -1,7 +1,8 @@
-// Goes through the built viewer as a desktop and as a phone shows it: a muscle picked, every tab opened, the poses and
-// clips shown (all of them once, on the desktop), a joint chosen; and on the desktop the rail of tools beside the player
-// on short stages. Any error of the page fails it. CI runs it on the viewer with the model of the last release, which move
-// apart between releases, before the two go online together (docs/adr/viewer-hosting.md).
+// Goes through the built viewer as a desktop and as a phone shows it: a muscle picked, a pose shown to its other side and
+// back, every tab opened, the poses and clips shown (all of them once, on the desktop), a joint chosen; and on the desktop
+// the rail of tools beside the player on short stages. Any error of the page fails it. CI runs it on the viewer with the
+// model of the last release, which move apart between releases, before the two go online together
+// (docs/adr/viewer-hosting.md).
 // Usage: node tools/viewer-tour.mjs   (VIEWER_BUILT=1: the viewer as it lies in viewer/dist/)
 import { drawn, openViewer } from "./viewer-session.mjs";
 
@@ -9,6 +10,25 @@ const SCREENS = [
   { name: "desktop", viewport: { width: 1280, height: 800 }, rows: Infinity },
   { name: "phone", viewport: { width: 390, height: 664 }, touch: true, rows: 1 },
 ];
+
+// The other side by its switch, on the rail or in a phone's View tab: the hips change places, and back.
+async function turnOver(page) {
+  const view = page.locator("#tab-view");
+  if (await view.isVisible()) await view.click();
+  await page.evaluate(() => window.hmr.setPose({ pose: "deep_lunge" }));
+  const hips = () =>
+    page.evaluate(() => ["thigh_r", "thigh_l"].map((joint) => window.hmr.state().angles[joint]?.flexion ?? 0));
+  const [right, left] = await hips();
+  for (const [r, l] of [
+    [left, right],
+    [right, left],
+  ]) {
+    await page.locator(".rail .other-side > .rail-button, .view-tab .switch").first().click();
+    const is = await hips();
+    if (Math.abs(is[0] - r) > 0.1 || Math.abs(is[1] - l) > 0.1 || Math.abs(r - l) < 10)
+      throw new Error(`the hips are bent ${is}, not ${[r, l]}`);
+  }
+}
 
 // The rail stands clear of the player and in the stage, whatever its height.
 async function railFits(page) {
@@ -35,6 +55,7 @@ async function tour(page, rows) {
   const stage = await page.locator("#view").boundingBox();
   await page.mouse.click(stage.x + stage.width / 2 + 8, stage.y + stage.height * 0.36); // beside the navel
   if (!(await page.evaluate(() => window.hmr.state().highlight.length))) throw new Error("a click picked no muscle");
+  await turnOver(page);
   let shown = 0;
   for (const tab of await page.locator(".tabs button").all()) {
     await tab.click();

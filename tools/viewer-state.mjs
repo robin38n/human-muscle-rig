@@ -52,8 +52,8 @@ try {
   if (ui && tab) await page.locator(`#tab-${tab}`).click();
   else if (ui && state.making)
     await page.locator("#tab-moves").click(); // the clip being made is edited there
-  else if (ui && state.reach?.length) {
-    // limbs that reach are switched in the Holds of the Joints tab
+  else if (ui && state.reach?.length && !state.otherSide) {
+    // limbs that reach are switched in the Holds of the Joints tab, which shows the side written
     await page.locator("#tab-joints").click();
     const holds = page.locator(".holds-head");
     if ((await holds.getAttribute("aria-expanded")) === "false") await holds.click();

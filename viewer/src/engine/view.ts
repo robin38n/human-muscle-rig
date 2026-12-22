@@ -47,8 +47,8 @@ export interface View {
   /** The pane under a pointer position (client coordinates). */
   paneAt(clientX: number, clientY: number): number;
   setView(spec: ViewSpec): void;
-  /** Back to the starting perspective view, framing `box` (the figure as posed) when given. */
-  reset(box?: THREE.Box3): void;
+  /** Back to the starting perspective view, or its mirror image, framing `box` (the figure as posed) when given. */
+  reset(box?: THREE.Box3, mirrored?: boolean): void;
   /** Size the drawing buffer to the canvas as laid out now. */
   resize(force?: boolean): void;
   /** Canvas pixel coordinates of world points, as drawn in a pane. */
@@ -229,9 +229,10 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene, densit
     state.dirty = true;
   }
 
-  function reset(box?: THREE.Box3) {
+  function reset(box?: THREE.Box3, mirrored = false) {
     const target = box ? box.getCenter(new THREE.Vector3()) : HOME.target.clone();
     const direction = HOME.position.clone().sub(HOME.target);
+    if (mirrored) direction.x *= -1;
     if (box) {
       // far enough that the box fits the view vertically and horizontally
       const size = box.getSize(new THREE.Vector3());

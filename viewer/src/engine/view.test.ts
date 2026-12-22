@@ -376,6 +376,19 @@ describe("moving the camera by steps", () => {
     expect(front).toBeGreaterThan(back);
   });
 
+  it("starts from the front left, and mirrored from as far on the front right of what it frames", () => {
+    const view = createView(canvas(1000, 800), new THREE.Scene());
+    const aside = box.clone().translate(new THREE.Vector3(0.5, 0, 0));
+    const from = (mirrored: boolean) => {
+      view.reset(aside, mirrored);
+      const { position, target } = view.camera();
+      return position.map((v, i) => v - target[i]);
+    };
+    const [x, y, z] = from(false);
+    expect(x).toBeGreaterThan(0.5);
+    expect(from(true)).toEqual([-x, y, z].map((v) => expect.closeTo(v, 9)));
+  });
+
   it("surrounds a figure so that a turn round it keeps it in the pane, with no more room than asked", () => {
     const view = createView(canvas(400, 600), new THREE.Scene()); // a phone's stage, lower than the figure is long
     const lying = [-0.9, 0, 0.9].flatMap((x) => [0.05, 0.35].map((y) => new THREE.Vector3(x, y, 0.1)));

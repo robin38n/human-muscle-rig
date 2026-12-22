@@ -15,7 +15,8 @@ const sizes = arg("size", phone ? "390x664,844x340,320x454" : "1440x900,900x700,
 const langs = arg("lang", "en").split(",");
 const themes = arg("theme", "light,dark").split(",");
 
-// An item of the rail over the figure by its kind (mode, models, layers, scene, view-menu, reset, use, stretch, centre).
+// An item of the rail over the figure by its kind (mode, models, layers, scene, view-menu, reset, other-side, use,
+// stretch, centre).
 const rail = (page, kind) => page.locator(`.rail .${kind} > .rail-button`);
 
 // The pointer parked in the stage's corner, where it touches no row, button or handle: it would leave a hover or a label
@@ -131,7 +132,14 @@ const SCENES = [
     },
   ],
   ["in-use-stretched", async (page) => press(page, "stretch")], // both, and both ramps
-  ["in-use-no-data", async (page) => pose(page, /^\s*(Front split|Spagat)\s*$/).click()], // says so, the stretch stays
+  ["other-side", async (page) => press(page, "other-side")], // the same, right and left changed over
+  [
+    "in-use-no-data", // says so, the stretch stays
+    async (page) => {
+      await press(page, "other-side");
+      await pose(page, /^\s*(Front split|Spagat)\s*$/).click();
+    },
+  ],
   [
     "moves",
     async (page) => {
@@ -315,8 +323,10 @@ const SCENES = [
   ],
 ];
 
-// A phone's (docs/adr/viewer-phone.md): its tabs open and fold their sheet.
+// A phone's (docs/adr/viewer-phone.md): its tabs open and fold their sheet, its View tab has the switches of the rail (0
+// the other side, 1 in use, 2 stretched, 3 the centre of mass).
 const tab = (page, id) => page.locator(`#tab-${id}`).tap();
+const toggle = (page, i) => page.locator(".view-tab .switch").nth(i).tap();
 const PHONE = [
   ["start", async () => {}],
   [
@@ -360,9 +370,16 @@ const PHONE = [
     "in-use-stretched",
     async (page) => {
       await page.locator(".view-tab .mode .seg button").first().tap();
-      for (const i of [0, 1]) await page.locator(".view-tab .switch").nth(i).tap();
+      for (const i of [1, 2]) await toggle(page, i);
       await tab(page, "poses");
       await pose(page, /Deep lunge|Tiefer Ausfallschritt/).tap();
+    },
+  ],
+  [
+    "other-side",
+    async (page) => {
+      await tab(page, "view");
+      await toggle(page, 0);
     },
   ],
   [

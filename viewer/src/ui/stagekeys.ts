@@ -6,7 +6,7 @@ import type { Step } from "./lists";
 // stage's other keys turn and move the view (3.8-V8b): Shift or Option/Alt with the arrows, + and -, 1 to 6, 0 and F.
 
 /** What a key on the stage asks of the lists and the player. */
-type StageAction = { step: Step } | { play: true } | { frame: -1 | 1 } | { help: true };
+type StageAction = { step: Step } | { play: true } | { frame: -1 | 1 } | { otherSide: true } | { help: true };
 
 interface KeyLike {
   key: string;
@@ -19,8 +19,8 @@ interface KeyLike {
 /**
  * The action of a key pressed while the stage has focus, or null for one that is not the lists' (left to the view's
  * keys and the browser): the arrows step through the list shown, PageUp and PageDown by file, Home and End to its
- * ends, Space plays or pauses, "," and "." step a frame, "?" opens the help. Without `steps` (the Joints tab is
- * open) the keys that step do nothing: they would replace the pose being shaped.
+ * ends, Space plays or pauses, "," and "." step a frame, "S" shows the other side, "?" opens the help. Without `steps`
+ * (the Joints tab is open) the keys that step do nothing: they would replace the pose being shaped.
  */
 export function stageKey(e: KeyLike, steps = true): StageAction | null {
   if (e.ctrlKey || e.metaKey || e.altKey) return null;
@@ -39,6 +39,7 @@ export function stageKey(e: KeyLike, steps = true): StageAction | null {
   if (e.key in to) return steps ? { step: to[e.key] } : null;
   if (e.key === " ") return { play: true };
   if (e.key === "," || e.key === ".") return { frame: e.key === "," ? -1 : 1 };
+  if (e.key.toUpperCase() === "S") return { otherSide: true };
   return null;
 }
 
@@ -89,6 +90,7 @@ export function keyRows(mac: boolean): { title: Key; note?: Key; rows: KeyRow[] 
         { keys: [k.home, k.end], label: "keyEnds" },
         { keys: ["Space"], label: "keyPlay" },
         { keys: [",", "."], label: "keyFrame" },
+        { keys: ["S"], label: "keyOtherSide" },
         { keys: ["?"], label: "keyHelp" },
       ],
     },

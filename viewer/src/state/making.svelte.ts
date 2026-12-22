@@ -27,7 +27,7 @@ import { FILE, MAKING } from "./names";
 import type { Snapshot } from "./undo";
 
 // What the clip maker reads and sets of the Viewer: its figure, and the clip shown.
-type Uses = Pick<Viewer, "figure" | "playing" | "closeClip">;
+type Uses = Pick<Viewer, "figure" | "playing" | "closeClip" | "setOtherSide">;
 
 /** What the Viewer does for the clip maker: keeps what an edit is about to change. */
 export interface MakerHooks {
@@ -85,6 +85,7 @@ export class ClipMaker {
           )
         : {};
     const shown = from !== null && this.#figure.clip === from;
+    if (from !== null) this.#viewer.setOtherSide(false); // its keys and what they hold are those of the side written
     this.#hooks.record();
     [this.key, this.#keyPose, this.#from] = [null, null, from];
     this.#remake({ name: from === null ? unused(taken, "my_clip") : nameOf(from), clip: spec, poses });

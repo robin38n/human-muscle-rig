@@ -2,12 +2,12 @@ import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { afterEach, beforeEach, vi } from "vitest";
 import type { Skin, Surface } from "../engine/holds";
-import type { Meta, MotionFile, Variant } from "../engine/meta";
+import type { Meta, MotionFile, Variant, Vec3 } from "../engine/meta";
 import type { Model } from "../engine/model";
 import { panesOf } from "../engine/panes";
 import { createPaletteTexture } from "../engine/palette";
 import type { Picker } from "../engine/pick";
-import type { View } from "../engine/view";
+import type { CameraState, View } from "../engine/view";
 import type { Body, BodyId } from "../bodies";
 import { Viewer } from "../state.svelte";
 import type { FigureParts } from "./figure.svelte";
@@ -116,17 +116,18 @@ export function viewer(
   };
   let bounds = () => new THREE.Box3();
   const camera = new THREE.PerspectiveCamera();
+  let target: Vec3 = [0, 1, 0];
   const view = {
     state: { dirty: false, camera },
     controls: { enabled: true },
-    camera: () => ({ type: "perspective", position: camera.position.toArray(), target: [0, 1, 0], fov: 35 }),
+    camera: () => ({ type: "perspective", position: camera.position.toArray(), target, fov: 35 }),
     shotView: () => ({ azimuth: 0, elevation: 0, center: [0, 1, 0], height: 2 }),
     split: (on: boolean) => (split = on),
     setBounds: (b: () => THREE.Box3) => (bounds = b),
     setRestored() {},
     fitBack: () => touched.fits.push(bounds()), // what the view would keep whole
     surround: (points: THREE.Vector3[]) => touched.wholes.push(points),
-    reset: () => camera.position.set(1, 1, 3),
+    reset: (_: THREE.Box3, mirrored: boolean) => camera.position.set(mirrored ? -1 : 1, 1, 3),
     panes: () => panesOf(100, 100, split),
     paneAt: () => touched.pane,
     pixel: () => ({ x: 0, y: 0, width: 1, height: 1 }),
@@ -144,7 +145,7 @@ export function viewer(
     },
     resize() {},
     setLook() {},
-    setCamera() {},
+    setCamera: (s: CameraState) => (camera.position.set(...s.position), (target = s.target)),
     dispose() {},
   } as unknown as View;
   const canvas = { clientWidth: 100, clientHeight: 100 } as HTMLCanvasElement;

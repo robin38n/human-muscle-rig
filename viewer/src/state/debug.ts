@@ -23,6 +23,7 @@ type Uses = Pick<
   | "highlight"
   | "stretchShown"
   | "useShown"
+  | "otherSide"
   | "roles"
   | "playing"
   | "marks"
@@ -33,6 +34,7 @@ type Uses = Pick<
   | "setMode"
   | "setHighlight"
   | "setRoles"
+  | "setOtherSide"
 >;
 
 /** What the Viewer does for the debug state, beside showing the pose or clip, which its figure does. */
@@ -80,6 +82,7 @@ export class DebugStates {
       highlight: ids,
       stretched: this.#viewer.stretchShown,
       use: this.#viewer.useShown,
+      otherSide: this.#viewer.otherSide,
       roles: this.#viewer.roles,
       pose: this.#figure.pose && this.#figure.motion.refOf("pose", this.#figure.pose),
       clip: this.#figure.clip
@@ -148,6 +151,8 @@ export class DebugStates {
   // The part of a state from the pose or clip shown on, once a clip's frames are placed.
   #setRest(s: Partial<DebugState>, clip: string | null) {
     if (s.clip || s.pose) this.#viewer.playing = false;
+    // the side goes with what a state shows: one that does not record it shows the side written
+    if (s.otherSide !== undefined || s.clip || s.pose || s.angles) this.#viewer.setOtherSide(!!s.otherSide);
     this.#figure.showNamed(s, clip);
     if (s.camera) this.#hooks.view.setCamera(s.camera);
     const { theme, ...scene } = look.stateLook(s); // shown, not remembered

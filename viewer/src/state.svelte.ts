@@ -66,6 +66,8 @@ export class Viewer {
   stretchShown = $state(false);
   /** Show the muscles the pose or clip uses, by role and intensity (`use` of the metadata, engine/roles.ts). */
   useShown = $state(false);
+  /** Show the mirror image of the pose or clip, which is written for one side (engine/mirror.ts). */
+  otherSide = $state(false);
   /** Roles set through `hmr.setRoles`: structure ids with their intensity, by role. */
   roles = $state.raw<Partial<Record<Role, Record<string, number>>>>({});
   layers = $state<Record<string, boolean>>({});
@@ -161,6 +163,7 @@ export class Viewer {
       redraw: () => (this.#view.state.dirty = true),
       making: () => this.maker,
       onOwn: () => (this.playing = false),
+      onTake: () => this.setOtherSide(false),
       open: (opened) => this.#open(opened),
       record: (kind) => this.#history.record(kind),
       editing: () => this.editing,
@@ -236,7 +239,10 @@ export class Viewer {
     this.tab = tab;
     save(TAB_KEY, tab);
     if (tab !== "joints") this.handle = null;
-    else if (!this.figure.own.angles) this.figure.takeOver();
+    else {
+      this.setOtherSide(false);
+      if (!this.figure.own.angles) this.figure.takeOver();
+    }
     this.#view.state.dirty = true; // redraw, which places or removes the handles
   }
 
@@ -382,6 +388,24 @@ export class Viewer {
   }
 
   /**
+   * The other side of what is shown, from one pose or clip to the next until it is switched off; a clip plays on. The
+   * camera goes across with the figure, so that a view that shows one side well shows the other as well. Not while Joints
+   * is open, which works on the side written.
+   */
+  setOtherSide(on: boolean) {
+    if (on === this.otherSide || (on && this.editing)) return;
+    this.otherSide = on;
+    for (const figure of this.#figures()) figure.turnOver();
+    const across = ({ position: [x, y, z], target: [tx, ty, tz], ...lens }: CameraState): CameraState => ({
+      ...lens,
+      position: [-x, y, z],
+      target: [-tx, ty, tz],
+    });
+    this.#view.setCamera(across(this.#view.camera()));
+    this.#framed &&= across(this.#framed);
+  }
+
+  /**
    * Roles of the app's movement: structure ids by role, as a list (each at intensity 1) or each with its intensity
    * from 0 to 1. A structure with several shows the first of ROLES.
    */
@@ -411,9 +435,9 @@ export class Viewer {
     this.#view.resize();
   }
 
-  /** Look at the figure as it is posed now, from the starting direction. */
+  /** Look at the figure as it is posed now, from the starting direction, or from across on the other side. */
   resetView() {
-    this.#view.reset(model.figureBox(this.figure.model));
+    this.#view.reset(model.figureBox(this.figure.model), this.otherSide);
     this.#framed = this.#view.camera();
   }
 

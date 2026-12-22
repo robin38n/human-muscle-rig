@@ -5,6 +5,7 @@ const base: Seen = {
   pose: "stand",
   clip: null,
   playing: false,
+  otherSide: false,
   loading: null,
   failed: { poses: {}, clips: {} },
   highlight: 0,
@@ -28,6 +29,11 @@ describe("what the status region says", () => {
   it("says nothing where nothing it follows changed", () => {
     expect(said({}, {})).toEqual([]);
     expect(said({}, { pose: null })).toEqual([]); // an own pose taken over
+  });
+
+  it("says when the other side is shown and when it no longer is, as opening Joints ends it", () => {
+    expect(said({}, { otherSide: true })).toEqual(["Other side on"]);
+    expect(said({ otherSide: true }, { otherSide: false, pose: null })).toEqual(["Other side off"]);
   });
 
   it("says when a wait starts and what cannot be shown, with the reason", () => {

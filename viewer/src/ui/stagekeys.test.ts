@@ -31,16 +31,17 @@ describe("the keys on the stage", () => {
     expect(stageKey(key("?", { shiftKey: true }), false)).toEqual({ help: true });
   });
 
-  it("drive the player and open the help", () => {
+  it("drive the player, show the other side and open the help", () => {
     expect(stageKey(key(" "))).toEqual({ play: true });
     expect(stageKey(key(","))).toEqual({ frame: -1 });
     expect(stageKey(key("."))).toEqual({ frame: 1 });
+    for (const s of ["s", "S"]) expect(stageKey(key(s))).toEqual({ otherSide: true }); // Caps Lock too
     expect(stageKey(key("?", { shiftKey: true }))).toEqual({ help: true });
   });
 
   it("leave the view's keys and the browser's alone: Shift, Option, Ctrl and Cmd with a key, digits, + and F", () => {
     for (const mods of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
-      expect(stageKey(key("ArrowLeft", mods))).toBeNull();
+      for (const k of ["ArrowLeft", "s"]) expect(stageKey(key(k, mods))).toBeNull();
     }
     for (const k of ["1", "0", "+", "-", "=", "f", "F", "Tab", "Escape", "Enter"]) expect(stageKey(key(k))).toBeNull();
   });

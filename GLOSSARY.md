@@ -25,6 +25,10 @@ _Avoid_: partner
 **ADR**:
 One file of `docs/adr/`, a decision with its reasons and the known limits, cited in code and docs as "ADR N" by the number of its file.
 
+**Other side**:
+The mirror image of a pose or clip: files keep one side of a one-sided movement, the **side written**.
+_Avoid_: flipped
+
 **Other body**:
 In the comparison of the sexes, the body beside the one being worked on: it follows its view and shows what its own data has of it.
 

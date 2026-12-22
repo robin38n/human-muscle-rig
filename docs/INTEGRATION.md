@@ -291,6 +291,30 @@ Four things the pipeline does for its own poses and clips, which you have to do 
 
 A key that the motion should go through without stopping (the hands keep their place on a bar through a chin-up, where a key halfway must not make them slide) is an option of motion files that the pipeline bakes: a key written with `"pass": true` joins the keys before and after it under one ease, and the joints follow a smooth curve through them. The baked clip in the files has no such key; an app interpolating its own keys does the same by easing over the run of keys instead of at each (`Motion.sample` in `pipeline/pose.py`: Catmull-Rom built from slerps; `sample` in `viewer/src/engine/keys.ts` is the same in the reference runtime and agrees with it to 0.001°, measured at 0.0002°).
 
+### The other side
+
+A pose or clip of a one-sided movement is written for one side. The other is its mirror image in the plane x = 0, which the app makes as it shows it. The skeleton at rest, the muscles, the anchors and the lighter model are alike on both sides (only skull and spine are not quite), so nothing has to be placed or solved anew:
+
+| | On the other side |
+|---|---|
+| `rotations`, of a pose or each frame | a joint has its twin's (`joints[].mirror`, itself on the midline) as `[x, -y, -z, w]` |
+| `rootTranslation` | `[-x, y, z]` |
+| `use`, and roles of your own | the twins of the structures (`structures[].mirror`; one without it stays) |
+| `hold`, `holds` | the twins of the anchors (`_r` and `_l` change places; one without a side stays), each target's `point`, `axis` and `normal` with x negated, a `body` target's `anchor` its twin; `prop`, `tilt` and `from` stay |
+| `props` of a setup | `at` with x negated, a band's `anchor` its twin; no shape has a right and a left |
+
+```js
+const twin = new Map(meta.joints.map((joint) => [joint.name, joint.mirror]));
+const otherSide = ({ rotations, rootTranslation: [x, y, z] }) => ({
+  rotations: Object.fromEntries(Object.entries(rotations).map(([joint, [x, y, z, w]]) => [twin.get(joint), [x, -y, -z, w]])),
+  rootTranslation: [-x, y, z],
+});
+```
+
+Do it once, to the pose or the interpolated frame before it goes onto the figure; the stretch, the centre of mass and the angles read off what is shown are then those of the side shown. An animation the engine plays by itself shows the side written: set the frames yourself (Compact clip files). Put each prop's node of the setup's file at its mirrored `at`; rings and a band come out of their rules unchanged (Rings, A band), from the mirrored `hold` and `props` and the figure as shown, so that a ring stays in the hand that holds it. In three.js, which turns the faces of a node scaled by a negative number the right way out, it is simpler to place rings and band for the side written, by the joints as that side has them, and to scale the setup's node by −1 along x.
+
+`viewer/src/engine/mirror.ts` does this for the viewer's switch "Other side"; its tests hold the examples to the table.
+
 ### Motion files
 
 Poses and clips can be kept as data: a motion file, in JSON, checked by [`schema/motion.schema.json`](../schema/motion.schema.json). Each of its objects has fixed keys and each value one type, so that plain `Codable` types read it in Swift (below); a reader ignores keys it does not know. It has up to four sections, `poses`, `clips`, `setups` and `anchors`, each by name (lowercase letters, digits and `_`), and says with `"body": "female"` that it is written on the female body (The female body); without, on the male one:

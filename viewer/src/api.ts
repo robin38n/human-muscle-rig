@@ -23,6 +23,8 @@ export interface Hmr {
   setStretchShown(on: boolean): void;
   /** Show the muscles the pose or clip uses (`use` of the metadata). */
   setUseShown(on: boolean): void;
+  /** Show the mirror image of what is shown; not while the Joints tab is open. */
+  setOtherSide(on: boolean): void;
   setLayers(flags: Record<string, boolean>): void;
   /** Resolves once shown: a clip of the library or the open file first has its frames placed. */
   setPose(request: PoseRequest): Promise<void>;
@@ -51,6 +53,7 @@ export function createApi(viewer: Viewer): Omit<Hmr, "ready"> {
     setRoles: (roles) => viewer.setRoles(roles),
     setStretchShown: (on) => viewer.setStretchShown(on),
     setUseShown: (on) => viewer.setUseShown(on),
+    setOtherSide: (on) => viewer.setOtherSide(on),
     setLayers: (flags) => viewer.setLayers(flags),
     setPose: (request) => viewer.setPose(request),
     setView: (spec) => viewer.setView(spec),

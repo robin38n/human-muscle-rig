@@ -150,17 +150,21 @@
         {t(lang, "withKey", { label: t(lang, "resetView"), key: "0" })}
       </span>
     </div>
-    <!-- what the figure does: the muscles in use and the stretched ones, each in its colour (their legend is at the
-           bottom right), and where its centre of mass lies -->
+    <!-- what the figure does: to which side, the muscles in use and the stretched ones, each in its colour (their
+           legend is at the bottom right), and where its centre of mass lies -->
     <div class="rail-rule" role="separator"></div>
     {#each SHOWS as show (show.id)}
+      {@const label = t(lang, show.label)}
+      {@const name = show.key ? t(lang, "withKey", { label, key: show.key }) : label}
+      {@const off = show.off?.(viewer) ?? null}
       <div class="rail-item {show.id}">
         <button
           class="rail-button"
-          aria-label={t(lang, show.label)}
+          aria-label={name}
           aria-describedby="{show.id}-note"
           aria-pressed={show.on(viewer)}
-          onclick={() => show.set(viewer, !show.on(viewer))}
+          aria-disabled={off !== null || undefined}
+          onclick={() => off === null && show.set(viewer, !show.on(viewer))}
         >
           <show.icon size={16} strokeWidth={1.75} />
           {#if show.colour}
@@ -168,7 +172,7 @@
           {/if}
         </button>
         <span class="rail-label" aria-hidden="true">
-          {t(lang, show.label)}<small id="{show.id}-note">{show.note(viewer)}</small>
+          {name}<small id="{show.id}-note">{off ?? show.note(viewer)}</small>
         </span>
       </div>
     {/each}

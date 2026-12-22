@@ -61,10 +61,20 @@ const UI = {
   ],
   notOnLite: ["Not on the lighter model", "Nicht beim leichteren Modell"],
   notInCompare: ["Not in the comparison", "Nicht im Vergleich"],
+  notInJoints: [
+    "Not while Joints is open: there the pose is bent as it is written.",
+    "Nicht, solange Gelenke offen ist: Dort wird die Pose bearbeitet, wie sie geschrieben ist.",
+  ],
   notWithModels: ["Not while the models are compared", "Nicht, während die Modelle verglichen werden"],
   notWithSexes: ["Not while the sexes are compared", "Nicht, während die Geschlechter verglichen werden"],
   paneLoading: ["loading", "lädt"],
   paneLacks: ["not on this figure", "nicht bei dieser Figur"],
+  otherSide: ["Other side", "Andere Seite"],
+  otherSideNote: [
+    "Shows the pose or clip mirrored: right and left change places.",
+    "Zeigt die Haltung oder den Clip gespiegelt: Rechts und links tauschen die Plätze.",
+  ],
+  onOtherSide: ["{name}, other side", "{name}, andere Seite"],
   stretched: ["Stretched", "Gedehnt"],
   stretchedNote: [
     "Shows in blue the muscles and tendons the pose lengthens by {percent} % or more: the darker, the further.",
@@ -127,8 +137,8 @@ const UI = {
   stageLabel: ["Figure: {name}", "Figur: {name}"],
   stageRole: ["figure viewer", "Figurenansicht"],
   stageHelp: [
-    "Arrow keys step through the poses or clips of the list, Page Up and Page Down by file, Home and End to its ends, none of them while Joints is open; Space plays or pauses, comma and period step a frame, question mark lists every key. Shift and arrow keys orbit, Option or Alt and arrow keys pan, plus and minus zoom, on while held. 1 to 6: front, back, left side, right side, top, bottom. 0 resets the view, F fits the highlighted part. Tab leaves the figure.",
-    "Pfeiltasten wechseln Pose oder Clip der Liste, Bild auf und Bild ab je Datei, Pos1 und Ende zu ihren Enden, alle nicht, solange Gelenke offen ist; Leertaste spielt oder hält an, Komma und Punkt gehen ein Bild weiter, Fragezeichen listet alle Tasten. Umschalt und Pfeiltasten kreisen, Wahl- oder Alt-Taste und Pfeiltasten verschieben, Plus und Minus zoomen, gehalten weiter. 1 bis 6: vorn, hinten, linke Seite, rechte Seite, oben, unten. 0 setzt die Ansicht zurück, F passt Hervorgehobenes ein. Tab verlässt die Figur.",
+    "Arrow keys step through the poses or clips of the list, Page Up and Page Down by file, Home and End to its ends, none of them while Joints is open; Space plays or pauses, comma and period step a frame, S shows the other side, question mark lists every key. Shift and arrow keys orbit, Option or Alt and arrow keys pan, plus and minus zoom, on while held. 1 to 6: front, back, left side, right side, top, bottom. 0 resets the view, F fits the highlighted part. Tab leaves the figure.",
+    "Pfeiltasten wechseln Pose oder Clip der Liste, Bild auf und Bild ab je Datei, Pos1 und Ende zu ihren Enden, alle nicht, solange Gelenke offen ist; Leertaste spielt oder hält an, Komma und Punkt gehen ein Bild weiter, S zeigt die andere Seite, Fragezeichen listet alle Tasten. Umschalt und Pfeiltasten kreisen, Wahl- oder Alt-Taste und Pfeiltasten verschieben, Plus und Minus zoomen, gehalten weiter. 1 bis 6: vorn, hinten, linke Seite, rechte Seite, oben, unten. 0 setzt die Ansicht zurück, F passt Hervorgehobenes ein. Tab verlässt die Figur.",
   ],
   viewFrom: ["View from {side}{height}", "Ansicht von {side}{height}"],
   viewFromAbove: ["View from above", "Ansicht von oben"],
@@ -501,6 +511,7 @@ const UI = {
   keyEnds: ["First or last pose or clip", "Erste oder letzte Pose, erster oder letzter Clip"],
   keyPlay: ["Play or pause the clip", "Clip abspielen oder anhalten"],
   keyFrame: ["One frame back or on", "Ein Bild zurück oder vor"],
+  keyOtherSide: ["The pose or clip to the other side, or back", "Pose oder Clip zur anderen Seite oder zurück"],
   keyHelp: ["This list of keys", "Diese Liste der Tasten"],
   keyUndo: [
     "Undo a change of the own pose or the clip being made",
@@ -534,6 +545,8 @@ const UI = {
   sayClip: ["Clip: {name}", "Clip: {name}"],
   sayPlaying: ["Playing", "Läuft"],
   sayPaused: ["Paused", "Angehalten"],
+  sayOtherSide: ["Other side on", "Andere Seite an"],
+  sayOtherSideLeft: ["Other side off", "Andere Seite aus"],
   sayHighlight: ["{n} highlighted", "{n} hervorgehoben"],
   sayHighlightNone: ["Nothing highlighted", "Nichts hervorgehoben"],
   sayOpened: ["Opened {name}", "{name} geöffnet"],
