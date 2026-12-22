@@ -1626,6 +1626,7 @@ def test_a_ring_held_at_another_place_or_tilt_moves_there_between_the_keys_on_it
     motion = pose.Motion(m.skeleton, [ROOT / "rig" / "motion", path], anchors=anchors.load(m.skeleton))
     setup, holds = anchors.clip_holds(motion, "ring_moved")
     rings = motion.setups[setup]
+    strap = rings["ring_r"].strap
     assert [h["time"] for h in holds] == [0.0, 0.5]  # the right ring moves from the first key, the left stays
     assert holds[1]["hold"]["palm_r"]["from"] == 0.0 and "from" not in holds[1]["hold"]["palm_l"]
     tilts = []
@@ -1634,7 +1635,7 @@ def test_a_ring_held_at_another_place_or_tilt_moves_there_between_the_keys_on_it
         assert set(moved) == {"palm_r"}
         tilt, point = moved["palm_r"]["tilt"], np.array(moved["palm_r"]["point"])
         phi = np.radians(tilt)  # as far from the strap's top as the taut strap and the leaning ring reach
-        reach = 2 * 0.104 * np.cos(phi) + np.sqrt(0.5**2 - (2 * 0.104 * np.sin(phi)) ** 2)
+        reach = 2 * 0.104 * np.cos(phi) + np.sqrt(strap**2 - (2 * 0.104 * np.sin(phi)) ** 2)
         assert np.isclose(np.linalg.norm(point - rings["ring_r"].at), reach)
         tilts.append(tilt)
     s = np.arange(16) / 15
@@ -1646,7 +1647,7 @@ def test_a_ring_held_at_another_place_or_tilt_moves_there_between_the_keys_on_it
     for f, held in enumerate(frame.targets for frame in frames):  # the hand on the ring where it is, the strap taut
         world = pose.world_matrices(m.skeleton, placed[f], root[f])
         assert max(t.miss(a.at(m.skeleton, m.layers, world)) for a, t, _ in held) < 1e-4, f
-        assert all(abs(r.length - 0.5) < 1e-4 for r in anchors.rings(rings, held, world).values()), f
+        assert all(abs(r.length - strap) < 1e-4 for r in anchors.rings(rings, held, world).values()), f
 
 
 @pickled
@@ -1667,8 +1668,9 @@ def test_a_ring_hold_is_a_point_with_its_tilt_and_the_hands_lines_are_in_the_anc
     assert listed["palm_r"]["back"] == [-0.161988, -0.259981, -0.95193]
     q, root = anchors.place_pose(m, motion, "ring_support")
     held = anchors.pose_frame(hold, anchors.listed(m.skeleton, listed)).targets
-    drawn = anchors.rings(motion.setups["rings"], held, pose.world_matrices(m.skeleton, q, root))
-    assert set(drawn) == {"ring_r", "ring_l"} and all(abs(d.length - 0.5) < 1e-3 for d in drawn.values())
+    rings = motion.setups["rings"]
+    drawn = anchors.rings(rings, held, pose.world_matrices(m.skeleton, q, root))
+    assert set(drawn) == {"ring_r", "ring_l"} and all(abs(d.length - rings[r].strap) < 1e-3 for r, d in drawn.items())
 
 
 # ---- a band (ADR 40)

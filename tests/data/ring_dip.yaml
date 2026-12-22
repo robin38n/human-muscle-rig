@@ -2,6 +2,13 @@
 # leaning forward, and back. The arms reach the rings, which stay where their straps hold them, and the rings turn with
 # the hands. A fixture, not an example: `pipeline motion` on it passes every check on both models.
 
+# the straps these angles were fitted to, 0.5 m from 3 m up
+setups:
+  rings:
+    props:
+      - {id: ring_r, kind: ring, at: [-0.25, 3.0, 0.0], strap: 0.5, radius: 0.104, tube: 0.014}
+      - {id: ring_l, kind: ring, at: [0.25, 3.0, 0.0], strap: 0.5, radius: 0.104, tube: 0.014}
+
 poses:
   ring_dip_bottom:
     base: ring_support

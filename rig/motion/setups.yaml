@@ -34,15 +34,15 @@ setups:
     props:
       - {id: pole, kind: cylinder, axis: y, radius: 0.014, length: 2.5, at: [0.0, 1.25, 0.0], finish: steel, edge: 0.014}
       - {id: foot, kind: cylinder, axis: y, radius: 0.07, length: 0.012, at: [0.0, 0.006, 0.0], finish: steel, edge: 0.004}
-  # A pair of gymnastic rings 0.5 m apart, each 180 mm across inside and 28 mm thick, on straps of 0.5 m from the
-  # pull-up bar's frame made 3 m high: a hand holds a ring at 2.29 m, as high as the pull-up bar. Holds name each ring
-  # for one hand.
+  # A pair of gymnastic rings 0.5 m apart, each 180 mm across inside and 28 mm thick, on straps of 1.1 m from the
+  # pull-up bar's frame made 3.6 m high: a hand holds a ring at 2.29 m, as high as the pull-up bar, and the head of a
+  # figure supported on the rings stays 39 cm under the bar. Holds name each ring for one hand.
   rings:
     props:
-      - {id: bar, kind: cylinder, axis: x, radius: 0.014, length: 1.2, at: [0.0, 3.0, 0.0], finish: steel}
-      - {id: post_r, kind: cylinder, axis: y, radius: 0.0375, length: 3.09, at: [-0.64, 1.545, 0.0], finish: steel, edge: 0.0375}
-      - {id: post_l, kind: cylinder, axis: y, radius: 0.0375, length: 3.09, at: [0.64, 1.545, 0.0], finish: steel, edge: 0.0375}
-      - {id: collar_r, kind: cylinder, axis: y, radius: 0.044, length: 0.06, at: [-0.64, 3.0, 0.0], finish: steel, edge: 0.004}
-      - {id: collar_l, kind: cylinder, axis: y, radius: 0.044, length: 0.06, at: [0.64, 3.0, 0.0], finish: steel, edge: 0.004}
-      - {id: ring_r, kind: ring, at: [-0.25, 3.0, 0.0], strap: 0.5, radius: 0.104, tube: 0.014, finish: wood}
-      - {id: ring_l, kind: ring, at: [0.25, 3.0, 0.0], strap: 0.5, radius: 0.104, tube: 0.014, finish: wood}
+      - {id: bar, kind: cylinder, axis: x, radius: 0.014, length: 1.2, at: [0.0, 3.6, 0.0], finish: steel}
+      - {id: post_r, kind: cylinder, axis: y, radius: 0.0375, length: 3.69, at: [-0.64, 1.845, 0.0], finish: steel, edge: 0.0375}
+      - {id: post_l, kind: cylinder, axis: y, radius: 0.0375, length: 3.69, at: [0.64, 1.845, 0.0], finish: steel, edge: 0.0375}
+      - {id: collar_r, kind: cylinder, axis: y, radius: 0.044, length: 0.06, at: [-0.64, 3.6, 0.0], finish: steel, edge: 0.004}
+      - {id: collar_l, kind: cylinder, axis: y, radius: 0.044, length: 0.06, at: [0.64, 3.6, 0.0], finish: steel, edge: 0.004}
+      - {id: ring_r, kind: ring, at: [-0.25, 3.6, 0.0], strap: 1.1, radius: 0.104, tube: 0.014, finish: wood}
+      - {id: ring_l, kind: ring, at: [0.25, 3.6, 0.0], strap: 1.1, radius: 0.104, tube: 0.014, finish: wood}
