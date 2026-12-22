@@ -1,5 +1,6 @@
 """Machine-readable description of the model: structures, groups, joints, clips, poses."""
 
+import functools
 import hashlib
 import json
 import re
@@ -8,24 +9,27 @@ import jsonschema
 import numpy as np
 import yaml
 
-from . import anchors, balance, bp3d, catalog, export_glb, export_usd, limits, model, pose, props, stretch
+from . import anchors, balance, bp3d, catalog, export_glb, export_usd, limits, model, older, pose, props, stretch
 from .paths import BODY, CARRIED, RIG, ROOT
 
 SIDE = {"r": "right", "l": "left", "m": "midline"}
 ROLES = ("drives", "assists", "holds")  # the roles `use` gives; `stretched` comes from the pose
 
 
-def _fma(structure, side, name_to_fma=None):
+@functools.cache
+def _concepts():
+    """{concept name: FMA ID} of BodyParts3D: of release 4.0, and of 3.0 for what 4.0 lacks."""
+    known = {name: fma for concepts in bp3d.concepts().values() for fma, name in concepts}
+    return {name: fma for fma, name in older.names().items()} | known
+
+
+def _fma(structure, side):
     """FMA concept IDs of the BodyParts3D parts behind one instance of a structure."""
-    ids = []
-    if name_to_fma is None:
-        name_to_fma = {name: fma for concepts in bp3d.concepts().values() for fma, name in concepts}
+    ids = set()
     for part in structure.parts:
-        name = part.name
-        if side == "l":
-            name = re.sub(r"\bright\b", "left", name)
-        ids.append(name_to_fma.get(name) or bp3d.fma_id(part.element, part.name))
-    return sorted(set(ids), key=lambda s: int(s[3:]))
+        name = re.sub(r"\bright\b", "left", part.name) if side == "l" else part.name
+        ids.add(_concepts().get(name) or _concepts()[part.name])
+    return sorted(ids, key=lambda s: int(s[3:]))
 
 
 def lite_files(name):
@@ -158,11 +162,6 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
     lite_triangles = {i.id: i.triangles for i in lite_instances}
     instances = m.instances + [i for i in lite_instances if i.id not in full_ids]  # hands and feet: the lighter model's
     surfaces = catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values()))
-    name_to_fma = (
-        {name: fma for concepts in bp3d.concepts().values() for fma, name in concepts}
-        if any(i.structure.parts for i in instances)
-        else {}
-    )
     for inst in instances:
         s = inst.structure
         if s.group not in known_groups:
@@ -176,7 +175,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
             "group": s.group,
             "names": s.names,
             "origin": "generated" if not s.parts else ("mixed" if s.generate else "bodyparts3d"),
-            "fma": _fma(s, inst.side, name_to_fma),
+            "fma": _fma(s, inst.side),
             "triangles": inst.triangles,
         }
         if s.paired:

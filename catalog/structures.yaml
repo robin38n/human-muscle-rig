@@ -6,13 +6,20 @@
 #         Cells 481-484 belonged to hand and foot shells that real anatomy replaced; they stay unused.
 # layer   muscles | bones | connective | shell
 # side    paired (sources describe the right side, the left is mirrored) | midline
-# parts   BodyParts3D element files with the concept name each must carry (checked at build time).
+# parts   BodyParts3D files with the concept name each must carry (checked at build time): elements of release 4.0 (FJ
+#         numbers) and, where 4.0 lacks a muscle, files of release 3.0 (FMA IDs), carried onto 4.0 (pipeline/older.py).
 #         Bones keep their parts separate (each is skinned rigidly); soft tissue merges them into one solid.
-# generate  name of a generator in pipeline/generate.py for structures BodyParts3D 4.0 lacks.
+# generate  name of a generator in pipeline/generate.py for a structure BodyParts3D does not have as it is shown here.
+#          With `parts` it makes the structure from them; without a generator the parts themselves take their voxels.
+# beside  the structure beside whose lateral edge this one begins, for a muscle whose mesh has its aponeurosis in one
+#          with it: what lies nearer the midline is left out (the line: `edges` in pipeline/generate.py).
 # min_thickness_mm  thicken thin sheets so they survive re-meshing.
 # cover_mm  for a sheet that lies on top of muscles (a fascia): it wins the voxels it shares with them up
 #          to this depth. Without it the muscle shows through wherever the source lets the two overlap.
-# smooth   surface smoothing in voxels where the default is too rough (generated sheets).
+# join_mm  parts at most this far apart are joined by what lies between them (soft tissue).
+# smooth   surface smoothing in voxels where the default is too rough.
+# triangle_mm2  mean size of the full model's triangles where the layer's is too coarse: on a flat sheet they would
+#          span from edge to edge and carry the dark lines of both edges across it.
 # joints   joints a soft structure may follow: the bones it attaches to. Default: any joint.
 #          The abdominal wall spans pelvis and rib cage and is not attached to the lumbar spine.
 # along    [start, end], with `joints: [parent, joint]`: weights by place along its length instead of the field's,
@@ -337,7 +344,9 @@ structures:
     group: abs
     joints: [pelvis, spine_03, spine_04, spine_05]
     names: {la: Musculus rectus abdominis, en: Rectus abdominis, de: Gerader Bauchmuskel}
-    generate: rectus_abdominis
+    generate: rectus_abdominis  # forward to the front of its sheath
+    parts:
+      - {element: FMA13377, name: right rectus abdominis}
   - id: external_oblique
     cell: 130
     layer: muscles
@@ -346,8 +355,11 @@ structures:
     joints: [pelvis, spine_03, spine_04, spine_05]
     names: {la: Musculus obliquus externus abdominis, en: External oblique, de: Äußerer schräger Bauchmuskel}
     min_thickness_mm: 5
+    cover_mm: 1
+    join_mm: 25
     parts:
       - {element: FJ1452, name: right external oblique}
+      - {element: FMA21964, name: right inguinal ligament}  # the lower edge of its aponeurosis
   - id: internal_oblique
     cell: 132
     layer: muscles
@@ -355,8 +367,11 @@ structures:
     group: obliques
     joints: [pelvis, spine_03, spine_04, spine_05]
     names: {la: Musculus obliquus internus abdominis, en: Internal oblique, de: Innerer schräger Bauchmuskel}
-    generate: internal_oblique
-    smooth: 1.6
+    beside: rectus_abdominis
+    min_thickness_mm: 5
+    smooth: 1.2
+    parts:
+      - {element: FMA13892, name: right internal oblique}
   - id: transversus_abdominis
     cell: 134
     layer: muscles
@@ -364,8 +379,10 @@ structures:
     group: deep_core
     joints: [pelvis, spine_03, spine_04, spine_05]
     names: {la: Musculus transversus abdominis, en: Transversus abdominis, de: Querer Bauchmuskel}
-    generate: transversus_abdominis
-    smooth: 1.6
+    beside: rectus_abdominis
+    min_thickness_mm: 4
+    parts:
+      - {element: FMA22344, name: right transversus abdominis}
   - id: quadratus_lumborum
     cell: 136
     layer: muscles
@@ -373,16 +390,18 @@ structures:
     group: deep_core
     joints: [pelvis, spine]
     names: {la: Musculus quadratus lumborum, en: Quadratus lumborum, de: Quadratischer Lendenmuskel}
-    generate: quadratus_lumborum
-    smooth: 1.6
+    parts:
+      - {element: FMA22348, name: right quadratus lumborum}
   - id: latissimus_dorsi
     cell: 138
     layer: muscles
     side: paired
     group: lats
     names: {la: Musculus latissimus dorsi, en: Latissimus dorsi, de: Breiter Rückenmuskel}
-    generate: latissimus_dorsi
-    smooth: 1.6
+    beside: thoracolumbar_fascia
+    cover_mm: 3
+    parts:
+      - {element: FMA13358, name: right latissimus dorsi}
   - id: serratus_anterior
     cell: 140
     layer: muscles
@@ -496,9 +515,10 @@ structures:
       la: Musculi transversospinales
       en: Deep spinal muscles (multifidus group)
       de: Tiefe Rückenmuskeln (Multifidus-Gruppe)
-    generate: deep_spinal_muscles
-    smooth: 1.6
+    min_thickness_mm: 4
+    cover_mm: 3
     parts:
+      - {element: FMA22878, name: right multifidus}
       - {element: FJ1540, name: right semispinalis thoracis}
       - {element: FJ1525, name: thoracic rotator}
       - {element: FJ1522, name: right lumbar rotator}
@@ -1315,8 +1335,12 @@ structures:
     side: paired
     group: connective
     names: {la: Fascia thoracolumbalis, en: Thoracolumbar fascia, de: Fascia thoracolumbalis}
-    generate: thoracolumbar_fascia
+    generate: thoracolumbar_fascia  # what the latissimus' mesh has of it, and a sheet over the sacrum
+    min_thickness_mm: 4
     smooth: 1.6
+    triangle_mm2: 30
+    parts:
+      - {element: FMA13358, name: right latissimus dorsi}
   - id: iliotibial_tract
     cell: 387
     layer: connective

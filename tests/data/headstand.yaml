@@ -18,5 +18,5 @@ poses:
     base: headstand
     hold: {crown: floor, flat_palm: floor, knee: {anchor: upper_arm_back}}
     spine: {flexion: 12}
-    thigh: {flexion: 124, abduction: 6}
+    thigh: {flexion: 124, abduction: 6.5}
     shin: {flexion: 78}

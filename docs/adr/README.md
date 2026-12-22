@@ -20,7 +20,7 @@ The terms: [GLOSSARY.md](../../GLOSSARY.md). How to run: [README.md](../../READM
 - [4.7. Budgets](04.7-budgets.md): Size budgets of the full model.
 - [5. Rejected alternatives](05-rejected-alternatives.md): Sources, tools and techniques ruled out, each with its reason.
 - [6. Risks](06-risks.md): Deformation at range ends, the palette on a phone, slow authoring, the upstream archive.
-- [8. Geometry, weights, shading and x-ray](08-geometry-weights-shading-and-x-ray.md): Geometry, skin weights, shading and x-ray of the full model; generated muscles.
+- [8. Geometry, weights, shading and x-ray](08-geometry-weights-shading-and-x-ray.md): Geometry, skin weights, shading and x-ray of the full model; the trunk's muscles from release 3.0.
 - [9. Shoulder, weights and body](09-shoulder-weights-and-body.md): The shoulder blade, weights, the body, folds and the ribs under the blade.
 - [10. Equipment and anchoring](10-equipment-and-anchoring.md): Setups, how props look, anchors, placement on the floor and on holds.
 - [11. Roles and stretch](11-roles-and-stretch.md): Muscle roles, intensities, attachments, wrap, and the stretch check.

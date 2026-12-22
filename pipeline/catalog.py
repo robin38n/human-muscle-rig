@@ -19,6 +19,11 @@ class Part:
     name: str
     key: str = ""
 
+    @property
+    def older(self):
+        """Whether it is a file of release 3.0, named by its FMA ID, and not an element of 4.0."""
+        return self.element.startswith("FMA")
+
 
 @dataclass(frozen=True)
 class Structure:
@@ -32,7 +37,10 @@ class Structure:
     generate: str | None = None
     min_thickness_mm: float = 0.0
     smooth: float = 0.0  # extra surface smoothing in voxels (0 = default)
+    triangle_mm2: float = 0.0  # mean size of its triangles on the full model (0 = its layer's, geometry.TRI_AREA)
     cover_mm: float = 0.0  # a sheet lying on its neighbours wins the voxels it shares with them to this depth
+    join_mm: float = 0.0  # parts at most this far apart are joined by what lies between them
+    beside: str | None = None  # the structure at whose lateral edge it begins: nearer the midline it is left out
     joints: tuple = ()  # joints this structure may follow (empty = any)
     along: tuple = ()  # (start, end): handed from the first of two joints to the second along its length
     surface: tuple = ()  # connective structures that light up with it in the normal view
@@ -64,7 +72,10 @@ def load(path=CATALOG / "structures.yaml"):
             generate=entry.pop("generate", None),
             min_thickness_mm=entry.pop("min_thickness_mm", 0.0),
             smooth=entry.pop("smooth", 0.0),
+            triangle_mm2=entry.pop("triangle_mm2", 0.0),
             cover_mm=entry.pop("cover_mm", 0.0),
+            join_mm=entry.pop("join_mm", 0.0),
+            beside=entry.pop("beside", None),
             joints=tuple(entry.pop("joints", ())),
             along=tuple(entry.pop("along", ())),
             surface=tuple(entry.pop("surface", ())),

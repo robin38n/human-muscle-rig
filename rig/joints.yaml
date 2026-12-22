@@ -303,11 +303,14 @@ binding:
   # (`hold`). `evened: false` leaves the structure out of the evening out, and its neighbours are evened out without
   # it (as `along`): evened out with them, teres minor took back the field's hand-over and kept 0.17 of its volume with
   # the arm raised 150 in front and turned 60 out. The two teres run from far out on the shoulder blade in to the
-  # humerus: the half of each nearest the joint is handed over, the far half stays on the blade with its origin.
+  # humerus: the half of each nearest the joint is handed over, the far half stays on the blade with its origin. The
+  # latissimus comes from the pelvis and winds round teres major: its last 6 cm are handed over. By the field its flat
+  # tendon turned inside out with the arm overhead and turned out, or 130 behind the body.
   outward:
     pectineus: {joint: thigh, span: [0, 0.9], blend: 0.5}
     teres_minor: {joint: upper_arm, span: [0.5, 0], evened: false}
     teres_major: {joint: upper_arm, span: [0.5, 0], evened: false}
+    latissimus_dorsi: {joint: upper_arm, span: [0.15, 0], evened: false}
   # soft structures handed from a hinge's parent to its joint by their place along the joint's bone, in metres from the
   # joint: on the parent's side up to the first, on the joint's beyond the second. The calf muscles lie on the shin and
   # reach above the joint line only with their heads and the tendon of popliteus; blended by the field there, popliteus

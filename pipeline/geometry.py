@@ -1,8 +1,8 @@
 """Geometry stage: every structure of the right half-body on one voxel lattice, then meshed.
 
 Soft tissue is re-meshed from the lattice, where each voxel belongs to at most one structure:
-neighbours tile without gaps or overlaps, and missing structures can be generated as plain
-voxel regions. Bones keep their original surfaces and are only simplified.
+neighbours tile without gaps or overlaps, and what the source lacks or has otherwise is made as
+plain voxel regions (generate.py). Bones keep their original surfaces and are only simplified.
 The left side is the mirror image and is created when the model is assembled.
 Another body than the source's is the male one's lattice and meshes, carried to its shape (shape.py).
 """
@@ -14,7 +14,7 @@ import zipfile
 import numpy as np
 from scipy import ndimage
 
-from . import bp3d, catalog, generate, kept, meshops, parallel, voxel
+from . import bp3d, catalog, generate, kept, meshops, older, parallel, voxel
 from .lattice import Body, H, grow_inward
 from .paths import BODIES, BODY, BUILD, CARRIED, build_of
 
@@ -29,8 +29,8 @@ MARGIN = 0.03  # extra lattice above and below the catalogued structures
 
 
 def source_mesh(part):
-    """A part as BodyParts3D has it: the male body's."""
-    return bp3d.load(part.element, part.name)
+    """A part as BodyParts3D has it, one of release 3.0 on the skeleton of 4.0: the male body's."""
+    return (older.carried if part.older else bp3d.load)(part.element, part.name)
 
 
 def part_mesh(part):
@@ -108,13 +108,17 @@ def build_body(structures, log=print):
     body = Body(grid, np.zeros(grid.shape, np.uint16), np.full(grid.shape, np.inf, np.float32), inside, depth)
 
     claim_bones(body, structures)
+    (rectus,) = (p for s in structures if s.id == "rectus_abdominis" for p in s.parts)
+    body.edge = generate.edges(body, part_mesh(rectus)[0])
 
     # soft tissue from BodyParts3D competes: a voxel goes to the structure it lies deepest in. What each
     # structure could claim is worked out in parallel; the competition runs here, in catalog order.
     soft = [s for s in structures if s.layer != "bones" and s.parts]
     numbers = [body.number(s.id) for s in soft]
+    # the parts of release 3.0 are carried onto 4.0 here, once, and not in every worker
+    tasks = [(s, {p.element: part_mesh(p) for p in s.parts if p.older}) for s in soft]
     with parallel.shared(inside=inside, depth=depth) as folder:
-        candidates = parallel.imap(_candidates, soft, _share, (folder, {"grid": grid}))
+        candidates = parallel.imap(_candidates, tasks, _share, (folder, {"grid": grid, "edge": body.edge}))
         for s, number, (g, at, d, raw) in zip(soft, numbers, candidates):
             sl = g.slices_in(grid)
             if raw is not None:
@@ -149,22 +153,27 @@ def _share(folder, extra):
     _shared.update(parallel.attach(folder), **extra)
 
 
-def _candidates(s):
+def _candidates(task):
     """Voxels a soft structure from BodyParts3D may claim, and its signed distance there.
 
-    Returns (local grid, flat indices into it, distances, source occupancy or None). Independent of the other
-    structures, so it runs in a worker; `build_body` settles the competition.
+    task: (structure, {element: mesh} of the parts that are loaded already). Returns (local grid, flat indices into it,
+    distances, source occupancy or None). Independent of the other structures, so it runs in a worker; `build_body`
+    settles the competition.
     """
+    s, loaded = task
     grid = _shared["grid"]
-    meshes = [part_mesh(p) for p in s.parts]
+    meshes = [loaded.get(p.element) or part_mesh(p) for p in s.parts]
     g = _local(grid, np.concatenate([V for V, _ in meshes]))
     sl = g.slices_in(grid)
     inside, depth = np.asarray(_shared["inside"][sl]), np.asarray(_shared["depth"][sl])
     occ = np.zeros(g.shape, bool)
     for V, F in meshes:
-        occ |= voxel.voxelize(V, F, g)
+        solid = voxel.voxelize(V, F, g)
         if s.min_thickness_mm:  # a sheet thinner than a voxel has no voxel centre inside it in places
-            occ |= voxel.surface(V, F, g)
+            solid |= voxel.surface(V, F, g)
+        if s.join_mm and occ.any():
+            _join(occ, solid, s.join_mm / 1000)
+        occ |= solid
     if s.min_thickness_mm and (occ & ~inside).any():
         # the source lets this sheet leave the skin in places: lay it against the skin there
         nearest = ndimage.distance_transform_edt(~inside, return_indices=True)[1]
@@ -175,10 +184,25 @@ def _candidates(s):
             ndimage.binary_opening(occ, voxel.ball(s.min_thickness_mm / 2000 / H)), iterations=2
         )
         occ |= grow_inward(thin, depth, s.min_thickness_mm / 1000 - 2 * H) & inside
+    if s.generate:  # its generator makes it from them
+        return g, np.empty(0, np.int64), np.empty(0), occ
+    raw = occ if s.id in generate.RAW else None
+    if s.beside:
+        occ = occ & (g.centers(0)[:, None, None] < -_shared["edge"][s.beside][sl[1]][:, None])
     cover = s.cover_mm / 1000  # a covering sheet counts as lying that much deeper than it does
     d = voxel.sdf(occ, H, smooth=0) - cover
     at = np.flatnonzero((d < GROW[s.layer] - cover) & inside)
-    return g, at, d.ravel()[at], occ if s.id in generate.RAW else None
+    return g, at, d.ravel()[at], raw
+
+
+def _join(occ, part, reach):
+    """Add to `occ` what lies on the straight way between it and `part` where they are at most `reach` metres apart."""
+    lo, hi = _bbox(part)
+    pad = int(np.ceil(reach / H))
+    block = tuple(slice(max(a - pad, 0), b + pad) for a, b in zip(lo, hi))
+    ends = [ndimage.distance_transform_edt(~m[block], return_indices=True) for m in (occ, part)]
+    apart = np.linalg.norm(ends[0][1] - ends[1][1], axis=0)
+    occ[block] |= (ends[0][0] + ends[1][0] <= apart + 1) & (apart * H <= reach)
 
 
 def _window(body, ids, margin):
@@ -249,10 +273,10 @@ def _surface(s):
     return meshops.drop_debris(V, F, min_area_fraction=0.02)
 
 
-def simplify(layer, V, F):
+def simplify(layer, V, F, triangle=0.0):
     from . import blender_ops  # imported here so the workers, which never simplify, do not load Blender
 
-    target = max(MIN_TRIS[layer], int(meshops.area(V, F) / TRI_AREA[layer]))
+    target = max(MIN_TRIS[layer], int(meshops.area(V, F) / (triangle or TRI_AREA[layer])))
     return blender_ops.decimate(V, F, target)
 
 
@@ -295,7 +319,7 @@ def _build(log=print):
                 log(f"{s.id:32s} SKIPPED (no voxels)")
                 continue
             else:
-                out[s.id] = [(s.id, *simplify(s.layer, *next(surfaces)))]
+                out[s.id] = [(s.id, *simplify(s.layer, *next(surfaces), s.triangle_mm2 * 1e-6))]
             tris = sum(len(F) for _, _, F in out[s.id])
             log(f"{s.id:32s} {len(out[s.id]):2d} part(s) {tris:6d} tris")
     save(body, out)
