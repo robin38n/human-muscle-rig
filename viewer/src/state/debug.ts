@@ -20,6 +20,7 @@ type Uses = Pick<
   | "theme"
   | "scene"
   | "layers"
+  | "head"
   | "highlight"
   | "stretchShown"
   | "useShown"
@@ -31,6 +32,7 @@ type Uses = Pick<
   | "setCompare"
   | "setCompareBodies"
   | "setLayers"
+  | "setHead"
   | "setMode"
   | "setHighlight"
   | "setRoles"
@@ -79,6 +81,7 @@ export class DebugStates {
       theme: look.resolveTheme(this.#viewer.theme),
       scene: { ...this.#viewer.scene },
       layers: { ...this.#viewer.layers },
+      ...(this.#figure.meta.plainHead && { head: this.#figure.head }),
       highlight: ids,
       stretched: this.#viewer.stretchShown,
       use: this.#viewer.useShown,
@@ -134,6 +137,7 @@ export class DebugStates {
     else if (s.variant && this.#figure.models[s.variant]) this.#viewer.setVariant(s.variant);
     else if (s.compare === false && this.#viewer.compare) this.#viewer.setCompare(false);
     if (s.layers) this.#viewer.setLayers(s.layers);
+    if (s.head) this.#viewer.setHead(s.head, false);
     if (s.mode && this.#viewer.modes.includes(s.mode)) this.#viewer.setMode(s.mode, s.opacity ?? this.#viewer.opacity);
     if (s.highlight) {
       const { cellOf } = this.#figure;

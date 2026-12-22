@@ -1,6 +1,6 @@
 import { flushSync } from "svelte";
 import type { DebugState } from "./debug";
-import type { Mode, Variant, ViewSpec } from "./engine/meta";
+import type { Head, Mode, Variant, ViewSpec } from "./engine/meta";
 import type { Role } from "./engine/roles";
 import type { PoseRequest, Viewer } from "./state.svelte";
 
@@ -26,6 +26,8 @@ export interface Hmr {
   /** Show the mirror image of what is shown; not while the Joints tab is open. */
   setOtherSide(on: boolean): void;
   setLayers(flags: Record<string, boolean>): void;
+  /** The full model's head with its face, or the plain one in its place (`plainHead` of the metadata). */
+  setHead(head: Head): void;
   /** Resolves once shown: a clip of the library or the open file first has its frames placed. */
   setPose(request: PoseRequest): Promise<void>;
   setView(spec: ViewSpec): void;
@@ -55,6 +57,7 @@ export function createApi(viewer: Viewer): Omit<Hmr, "ready"> {
     setUseShown: (on) => viewer.setUseShown(on),
     setOtherSide: (on) => viewer.setOtherSide(on),
     setLayers: (flags) => viewer.setLayers(flags),
+    setHead: (head) => viewer.setHead(head, false),
     setPose: (request) => viewer.setPose(request),
     setView: (spec) => viewer.setView(spec),
     render: () => viewer.render(),

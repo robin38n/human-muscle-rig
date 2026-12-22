@@ -18,7 +18,7 @@
   const lang = $derived(viewer.lang);
   // what the model drawn shows: structures it lacks are not listed (one that is highlighted stays a chip)
   const meta = $derived(viewer.figure.meta);
-  const shown = $derived(shownOn(meta, viewer.figure.shown));
+  const shown = $derived(shownOn(meta, viewer.figure.shown, viewer.figure.head));
   const views = $derived(groupViews(meta, shown));
   const list = $derived(sections(meta, views));
   // a layer whose only group is the layer itself (tendons, head) is listed as that group

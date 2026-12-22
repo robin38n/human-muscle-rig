@@ -15,6 +15,7 @@ You pose the figure by setting joint parameters: an angle for each rotation of e
 | `human-muscle-rig.usdz` | RealityKit and AR Quick Look. All clips on one timeline. |
 | `human-muscle-rig.lite.glb`, `.lite.meshopt.glb`, `.lite.usdz` | The lighter model in the same three formats: one closed surface in one part, normal view only. See The lighter model and patches. |
 | `human-muscle-rig.lite.noclips.usdz` | The lighter model's USDZ without the examples' timeline: the same model and rest pose, no animation. For an app that plays its own motion. |
+| `human-muscle-rig.head.glb`, `.head.usdz` | A head without a face for the full model, to put in the place of its face. See A head without a face. |
 | `human-muscle-rig.clip.<clip>.usdz` | One example clip each (skeleton, animation, one invisible triangle). Play it on the main figure, full or lighter. |
 | `human-muscle-rig.clip.<clip>.json.deflate` | The same clip as data: every frame's joint rotations and the root translation, compact (about 5 kB per second of motion). See Compact clip files. |
 | `human-muscle-rig.setup.<setup>.glb`, `.usdz` | The props of one setup (equipment) as static meshes in the figure's world. See Equipment. |
@@ -34,7 +35,7 @@ Metres, +Y up, +Z is the figure's front, +X its left. The rest pose is the anato
 
 ## Layers and structures
 
-The mesh has one part per layer, in the order of `layers[].index`: `muscles`, `bones`, `connective` (tendons, fasciae, larynx) and `shell` (the head as a closed, featureless form: BodyParts3D 4.0 has no face or chewing muscles), and over them `fat` and `skin`, marked `cover`, which hide everything else and are shown only on request (Skin and fat). Each layer has its own material; all materials sample the same palette texture.
+The mesh has one part per layer, in the order of `layers[].index`: `muscles`, `bones`, `connective` (tendons, fasciae, cartilages, larynx) and `shell` (the eyes; on the lighter model the head, hands and feet as smooth forms), and over them `fat` and `skin`, marked `cover`, which hide everything else and are shown only on request (Skin and fat). Each layer has its own material; all materials sample the same palette texture.
 
 This describes the full model; the lighter model has one part, `Body`, and shares everything else below (The lighter model and patches).
 
@@ -55,7 +56,7 @@ factor(row) = shadeMin + (1 - shadeMin) * row / (rows - 1)
 pixel(row, cell) = cellColor * factor(row)
 ```
 
-A cell's default colour is the `defaultColor` of the layer whose `cells` range contains it. Sample the texture with **linear filtering and no mipmaps**; four-pixel cells make that exact along `u`, and `v` has to interpolate.
+A cell's default colour is the `defaultColor` of its structure where that has one (the parts of the eye, lips, brows and nails), else that of the layer whose `cells` range, or one of whose `moreCells` ranges, contains it. Sample the texture with **linear filtering and no mipmaps**; four-pixel cells make that exact along `u`, and `v` has to interpolate.
 
 ### three.js (verified)
 
@@ -78,7 +79,7 @@ function paint(cell, [r, g, b], alpha = 255, floor = shadeMin) {
   }
   palette.needsUpdate = true;
 }
-// paint every cell with its layer's defaultColor once, assign `palette` as `map` of all layer materials,
+// paint every cell with its structure's defaultColor, else its layer's, once, assign `palette` as `map` of all layer materials,
 // then: paint(structure.cell, [214, 48, 38]) to highlight.
 ```
 
@@ -175,7 +176,7 @@ The full model carries the skin and the subcutaneous fat beneath it as its last 
 - **three.js:** set `visible = false` on the two `SkinnedMesh`es of the layers with `cover` after loading; the viewer's Layers menu switches them.
 - **RealityKit:** the `Rig` entity has six materials, `index == layers[].index`. Hide a cover layer by its material, as the x-ray recipe hides the veil's bones: `blending = .transparent(opacity: .init(scale: 0))`, `opacityThreshold = 0.5`.
 
-The skin is one structure, `skin` (cell 504). The fat beneath it has seven structures, each with a cell of its own. They are `subcutaneous_fat_chest`, `_abdomen` (with the flanks), `_back`, `_buttocks` (with the hips), `_upper_arm`, `_thigh`, and `_thin` (neck, forearms and lower legs). Head, hands and feet have no fat mesh. Hide `subcutaneous_fat_thin` to show the main depots over the muscles. All take paint like any other structure and belong to the soft layers' veil in x-ray. The lighter model has neither layer.
+The skin is one closed surface in eight structures, each with a cell of its own: `skin` (the body's), `skin_head` (from under the jaw up), `lips`, `eyebrows`, `nails`, and the front of the eyes, `eye_front`, `iris_front` and `pupil_front`, over which the skin runs on just in front of the eyeballs. Give `skin` and `skin_head` the same paint. The fat beneath it has eleven structures: `subcutaneous_fat_chest`, `_abdomen` (with the flanks), `_back`, `_buttocks` (with the hips), `_upper_arm`, `_thigh`, `_thin` (forearms and lower legs), `_neck`, `_head`, `_hand` and `_foot`. Lids, lips, ears, nose and nails have none beneath them. Hide `_thin`, `_neck`, `_head`, `_hand` and `_foot` to show the main depots over the muscles. All take paint like any other structure and belong to the soft layers' veil in x-ray. The lighter model has neither layer.
 
 Thickness varies within the depots. Each body has [regional targets and a local distribution](adr/44-skin-and-fat.md) based on measurements. The outline rounds out over prominent muscles and the fat thins in tight folds. A depot boundary is a cut for display. Adjacent depots share the same positions and joint weights along it.
 
@@ -184,11 +185,23 @@ On the female body the skin rises into breasts. Their fat belongs to `subcutaneo
 **What a shown cover hides, leave out.** Both layers fit over the underlying meshes at rest. In motion, skinning alone can still let surfaces cross, especially under a raised arm. Follow these rules in the solid view.
 
 - **With the skin shown,** draw no other layer: at rest it hides all of them.
-- **With fat shown,** leave out every structure with `coveredBy` whose listed fat structures are all shown (the patch cells on it as well, `patches[].covering`): at rest the fat hides it. Structures without `coveredBy` stay drawn: the fat leaves some of each bare (hands, feet, head, neck).
+- **With fat shown,** leave out every structure with `coveredBy` whose listed fat structures are all shown (the patch cells on it as well, `patches[].covering`): at rest the fat hides it. Structures without `coveredBy` stay drawn: the fat leaves some of each bare (nose, ears, eyes, fingers and toes).
 
 The viewer does both; in x-ray nothing is left out, as the cover is veiled. The check "skin and fat cover" measures what still shows, drawn so, in every example: the skin or fat seen from inside where it folds through itself, and structures the fat does not hide ([ADR 44](adr/44-skin-and-fat.md)).
 
 The figure is placed by the layers beneath the cover: leave `cover` layers out wherever you look for its lowest point or what touches the floor or a prop. Where it rests on fat (lying on the back, sitting) the skin can lie a few millimetres in the floor.
+
+## A head without a face
+
+The full model has the muscles of the face, eyes, and a face of skin. An app that wants a quiet figure can put a smooth head in their place, as the lighter model has one. It comes in files of its own, `plainHead.files`, on the same skeleton, with two parts in the order of `plainHead.layers[].index`:
+
+- `head`, a closed form over the skull. It belongs to the muscles and to the fat.
+- `head_skin`, the same form as skin. It runs on into the skin of the neck and belongs to the skin. Its cell is that of `skin`, so it takes the skin's paint by itself.
+
+Load the file beside the full model and give it the same joint transforms every frame, the same palette texture and the same material settings. Show `head` where you show the muscles or the fat, `head_skin` where you show the skin. While one of them shows, leave out every structure in `plainHead.replaces` (the muscles of face and jaw, eyes, teeth, ears, the cartilages of the nose, the skin and the fat of the head).
+
+- **three.js:** bind its two `SkinnedMesh`es to the full model's bones, `mesh.bind(new THREE.Skeleton(bonesOfTheFullModelByName, mesh.skeleton.boneInverses), mesh.bindMatrix)`: the compressed file keeps its scale in its own inverse bind matrices, so the two do not share a `Skeleton`. Leave the replaced structures out by dropping their triangles from the index (`setHead` in [`viewer/src/engine/model.ts`](../viewer/src/engine/model.ts)); then no view mode has to know of it.
+- **RealityKit:** its `Rig` is a `ModelEntity` of its own; set `jointTransforms` on both. Leave the replaced structures out with an opacity mask that is black in their cells and an `opacityThreshold` of 0.5, as isolate does (Display modes). Not run on a device or by the checks.
 
 ## Animation
 

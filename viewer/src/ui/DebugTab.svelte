@@ -10,7 +10,9 @@
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  const views = $derived(groupViews(viewer.figure.meta, shownOn(viewer.figure.meta, viewer.figure.shown)));
+  const views = $derived(
+    groupViews(viewer.figure.meta, shownOn(viewer.figure.meta, viewer.figure.shown, viewer.figure.head)),
+  );
   const names = $derived(new Map(viewer.figure.meta.structures.map((s) => [s.id, s.names[lang] ?? s.names.en])));
 
   // Live: the state as it is after every frame drawn. The text below is exactly what the button copies.

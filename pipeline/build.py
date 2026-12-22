@@ -230,6 +230,7 @@ class Release:
     clips: list  # sample_clips on the rigged model
     patches: dict  # per variant: [{cell, covering, deep, variants, faces}] as patches.apply returns them
     cover: model.Model | None = None  # the skin and the fat beneath it (cover.py), over the full model's layers
+    head: model.Model | None = None  # the head without a face (plain.py), which an app can put in the face's place
 
     def model(self, variant):
         return self.full if variant == "full" else self.lite
@@ -278,7 +279,7 @@ def models(log=print, *, rigged=None, motion=None):
     full, light, found = timing.timed("patches", patched, log)
     for variant, listed in found.items():
         log(f"patches on the {variant} model: {len(listed)} cells, {sum(p['faces'] for p in listed)} faces")
-    return Release(rigged, full, light, clips, found, timing.timed("cover", cover.build, log))
+    return Release(rigged, full, light, clips, found, timing.timed("cover", cover.build, log), cover.head(log))
 
 
 def listed_patches(found):
@@ -333,11 +334,11 @@ def run(log=print):
     release = timing.timed("build: models", models, log, rigged=rigged, motion=motion)
     m, light, clips = release.rigged, release.lite, release.clips
     meta = info()
-    lighter = metadata.lite_files(NAME)
+    lighter, plain_head = metadata.lite_files(NAME), metadata.head_files(NAME)
     DIST.mkdir(parents=True, exist_ok=True)
 
     shipped = release.shipped()
-    full_digest, lite_digest = kept.key(shipped), kept.key(light)
+    full_digest, lite_digest, head_digest = kept.key(shipped), kept.key(light), kept.key(release.head)
     clip_digests = [
         kept.key(clip["name"], clip["times"], clip["rotations"], clip["root_translation"]) for clip in clips
     ]
@@ -368,6 +369,12 @@ def run(log=print):
                 lighter["usdzNoClips"],
                 lambda dst: export_usd.write(str(dst), light, [], meta, double_sided=True, animated=False),
                 lite_digest,
+                meta,
+            )
+            _cached_file(
+                plain_head["usdz"],
+                lambda dst: export_usd.write(str(dst), release.head, [], meta, animated=False),
+                head_digest,
                 meta,
             )
         with timing.step("build: clip USDZ"):
@@ -410,6 +417,12 @@ def run(log=print):
                 clip_digests,
                 meta,
             )
+            _cached_file(
+                plain_head["glb"],
+                lambda dst: export_glb.write(dst, release.head, [], meta),
+                head_digest,
+                meta,
+            )
             glb_bytes, lite_glb = full_glb_file.stat().st_size, lite_glb_file.stat().st_size
         with timing.step("build: meshopt"):
             meshopt_jobs = [
@@ -442,6 +455,7 @@ def run(log=print):
     expected = {
         *meta["files"].values(),
         *lighter.values(),
+        *plain_head.values(),
         *(f for c in clips for f in metadata.clip_files(meta["name"], c["name"]).values()),
         *(f for name in motion.setups for f in props.files(name).values()),
         f"{NAME}.json",
@@ -453,7 +467,9 @@ def run(log=print):
         raw_attachments = stretch.cached_attachments(m)
         attached = stretch.describe(m.skeleton, raw_attachments)
         found = listed_patches(release.patches)
-        data = metadata.build(m, clips, starts, meta, motion, attached, lite=light, patches=found, cover=release.cover)
+        data = metadata.build(
+            m, clips, starts, meta, motion, attached, lite=light, patches=found, cover=release.cover, head=release.head
+        )
         for layer in data["layers"]:  # the files hold the full model with its patches cut in, which adds triangles
             layer["triangles"] = len(shipped.layers[layer["id"]].F)
         metadata.write(DIST / f"{NAME}.json", data)

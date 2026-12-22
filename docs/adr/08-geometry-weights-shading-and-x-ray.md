@@ -3,6 +3,7 @@
 ![The trunk slice in the web viewer](../img/slice.jpg)
 
 - **Geometry:** soft tissue is partitioned on one voxel lattice and re-meshed, not simplified mesh by mesh: neighbours tile without gaps, and generating a muscle is a voxel operation.
+- **Too thin for the lattice:** the muscles of face and jaw are laid as sheets of fibres and meshed by themselves, and the muscles of the eye, the tongue and the small muscles of hand and foot keep the source's own surface ([ADR 45](45-face-eyes-and-ears.md)). They are shaded by rays against the meshes instead of the lattice.
 - **Weights:** structures are limited to the joints they attach to, and surplus influences fold into neighbouring joints of the skeleton instead of being renormalised: the shared field alone tore the belly (six joints, four influences).
 - **Shading:** the palette bakes occlusion and a darker line where two muscles meet ([ADR 23](23-app-views-closeups-and-outline-cuts.md)).
 - **X-ray** draws highlighted structures solid in the viewer, the reference renders and RealityKit (there by a second instance), and "highlights visible" requires every highlighted shot to show its highlight in every renderer. Isolate in RealityKit needs a separate opacity mask; clips play on the rig entity (INTEGRATION).

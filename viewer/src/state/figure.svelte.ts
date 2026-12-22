@@ -7,8 +7,20 @@ import { FLOOR, type Anchor, type Held, type Skin, type Surface, type Target, Ho
 import { type Played, reachOf } from "../engine/keys";
 import type { Making } from "../engine/making";
 import { type Guide, type Segment, centreOfMass, createGuide, guideTop, segmentsOf } from "../engine/mass";
-import type { Clip, Hold, Meta, Mode, MotionFile, Patch, Pose, PropSpec, Use, Variant, Vec3 } from "../engine/meta";
-import { Mirror } from "../engine/mirror";
+import type {
+  Clip,
+  Head,
+  Hold,
+  Meta,
+  Mode,
+  MotionFile,
+  Patch,
+  Pose,
+  PropSpec,
+  Use,
+  Variant,
+  Vec3,
+} from "../engine/meta";
 import * as model from "../engine/model";
 import type { Opened } from "../engine/motionfile";
 import { createPaletteTexture, paintPalette } from "../engine/palette";
@@ -34,6 +46,8 @@ export interface Choices {
   readonly stretchShown: boolean;
   readonly otherSide: boolean;
   readonly layers: Record<string, boolean>;
+  /** The full model's head, with its face or plain. */
+  readonly head: Head;
 }
 
 /** What the viewer a figure is shown in gives it. */
@@ -208,6 +222,11 @@ export class Figure {
     return !!this.models.lite;
   }
 
+  /** The full model's head as drawn: with its face where the files have no plain one. */
+  get head(): Head {
+    return this.meta.plainHead ? this.#choices.head : "face";
+  }
+
   /** The models the structure lists have to cover: those drawn. */
   get shown(): Variant[] {
     return this.compare ? PANES : [this.variant];
@@ -254,7 +273,13 @@ export class Figure {
     const covered = this.#covered();
     const shown = Object.fromEntries(Object.entries(layers).map(([id, on]) => [id, on && !covered.layers.has(id)]));
     const full = this.models.full!;
-    model.setLayerVisibility(full, this.compare ? all : shown);
+    const plain = this.head === "plain";
+    if (full.layers.head) model.setHead(full, this.meta, this.head);
+    model.setLayerVisibility(full, {
+      ...(this.compare ? all : shown),
+      head: plain && (this.compare || !!shown.shell),
+      head_skin: plain && !this.compare && !!shown.skin,
+    });
     model.setMode(full, this.#choices.mode, this.#choices.opacity, covered.cells.size > 0);
     this.#hooks.redraw();
   }
@@ -905,8 +930,9 @@ export async function loadFigure(
     examples(),
     readLibrary(own),
   ]);
-  const figures = Object.fromEntries(variants.map((v, i) => [v, loaded[i]]));
-  return { meta, body, files, figures, setups, materials, palette, veilPalette, start, motion, library: shelved };
+  const figures: FigureParts["figures"] = Object.fromEntries(variants.map((v, i) => [v, loaded[i]]));
+  if (meta.plainHead && figures.full) await model.addPlainHead(figures.full, base, meta, palette, veilPalette);
+  return { meta, body, files, figures, setups, palette, veilPalette, start, motion, library: shelved };
 }
 
 /** A picker for each model of a figure, drawing the stage with the renderer. */

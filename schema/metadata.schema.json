@@ -71,6 +71,24 @@
         }
       }
     },
+    "plainHead": {
+      "description": "A head without a face, on the same skeleton in files of its own, to put in the face's place where an app wants a quiet figure: load it beside the full model, give it the same joint transforms and palette, and leave out every structure of `replaces` while one of its parts shows.",
+      "type": "object", "additionalProperties": false, "required": ["files", "layers", "replaces"],
+      "properties": {
+        "files": {"type": "object", "additionalProperties": false, "required": ["glb", "usdz"],
+                  "properties": {"glb": {"type": "string"}, "usdz": {"type": "string"}}},
+        "layers": {
+          "description": "`head`, a closed form over the skull, belongs to the layers beneath the cover and to the fat; `head_skin` runs on into the skin of the neck and belongs to the skin.",
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": {"type": "object", "additionalProperties": false, "required": ["id", "index", "usdPrim", "cell", "triangles"],
+                    "properties": {"id": {"enum": ["head", "head_skin"]}, "index": {"type": "integer"}, "usdPrim": {"type": "string"},
+                                   "cell": {"description": "The palette cell of all of it: the skin's own for `head_skin`, so that it takes the skin's paint.", "type": "integer"},
+                                   "triangles": {"type": "integer"}}}
+        },
+        "replaces": {"description": "The structures it stands for: the muscles of the face, the eyes, the skin of the head and so on.",
+                     "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}}
+      }
+    },
     "patches": {
       "description": "Where a structure shows through the surface of another, painted in a cell of its own: `covering` is the structure whose surface carries the spots, `deep` the structures that show there. `cell` lies in the cell range of the covering structure's layer, so an app that ignores `patches` paints it in that layer's default colour. Paint rule, in the normal view: the highlight of the covering or of any deep structure; else the strongest role among them (drives, assists, holds, stretched); else what the covering structure's cell shows. In isolate and x-ray, copy the covering cell. A structure with neither surface nor patch on a variant shows nothing there.",
       "type": "array",

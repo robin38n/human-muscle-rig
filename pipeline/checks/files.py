@@ -7,6 +7,7 @@ import struct
 import subprocess
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from .. import export_glb, fixtures, metadata, parallel, pose, props, reduce
 from ..paths import DIST, NAME, ROOT
@@ -126,7 +127,8 @@ def check_glb_structure(variant="full"):
     if layers != [layer["id"] for layer in spec["layers"]]:
         problems.append(f"primitive layers {layers} differ from the metadata")
     seen_cells, triangles = set(), 0
-    ranges = {layer["id"]: layer["cells"] for layer in meta["layers"]}  # the lighter model's one layer has all
+    # the lighter model's one layer has the cells of all
+    ranges = {layer["id"]: [layer["cells"], *layer.get("moreCells", ())] for layer in meta["layers"]}
     for primitive, layer in zip(primitives, layers):
         weights = accessor(primitive["attributes"]["WEIGHTS_0"])
         joints = accessor(primitive["attributes"]["JOINTS_0"])
@@ -143,9 +145,9 @@ def check_glb_structure(variant="full"):
         if index_type != (export_glb.USHORT if short else export_glb.UINT):
             problems.append(f"{layer}: {'16' if short else '32'}-bit indices expected for {len(weights)} vertices")
         cells = np.unique(np.floor(uv[:, 0] * meta["palette"]["cells"]).astype(int))
-        lo, hi = ranges.get(layer, (0, meta["palette"]["cells"] - 1))
-        if cells.min() < lo or cells.max() > hi:
-            problems.append(f"{layer}: palette cells outside {lo}-{hi}")
+        own = ranges.get(layer, [(0, meta["palette"]["cells"] - 1)])
+        if not np.any([(cells >= lo) & (cells <= hi) for lo, hi in own], axis=0).all():
+            problems.append(f"{layer}: palette cells outside {', '.join(f'{lo}-{hi}' for lo, hi in own)}")
         if (
             uv[:, 1].min() < 0.5 / meta["palette"]["rows"] - 1e-6
             or uv[:, 1].max() > 1 - 0.5 / meta["palette"]["rows"] + 1e-6
@@ -404,6 +406,55 @@ def check_usd_without_timeline(variant="lite"):
         problems.append(f"skinned at rest the files differ by {worst} m")
     detail = f"{prims} prims and {attributes} attributes equal, skinned at rest within {worst:.1e} m"
     return not problems, "; ".join(problems[:6]) or detail
+
+
+def check_plain_head(variant="full"):
+    """The head without a face in both its files (plain.py): its parts, joints and cells as the metadata says, closed
+    but for the skin's border at the neck, whose points have the place and the weights of points of the neck's skin; the
+    USDZ holds the same points."""
+    from pxr import Usd, UsdGeom
+
+    from .. import meshops
+
+    meta = _metadata()
+    head, problems = meta["plainHead"], []
+    gltf, accessor = read_glb(DIST / head["files"]["glb"])
+    body, body_accessor = read_glb(DIST / FILES[variant]["glb"])
+    primitives = {p["extras"]["layer"]: p["attributes"] | {"F": p["indices"]} for p in gltf["meshes"][0]["primitives"]}
+    if list(primitives) != [layer["id"] for layer in head["layers"]]:
+        return False, f"its parts {list(primitives)} differ from the metadata"
+    names = [gltf["nodes"][j]["name"] for j in gltf["skins"][0]["joints"]]
+    if names != [joint["name"] for joint in meta["joints"]]:
+        problems.append("its joints differ from the full model's")
+    stage = Usd.Stage.Open(str(DIST / head["files"]["usdz"]))
+    for layer in head["layers"]:
+        read = {key: accessor(index) for key, index in primitives[layer["id"]].items()}
+        V, F = read["POSITION"].astype(np.float64), read["F"].astype(np.int64).reshape(-1, 3)
+        cells = np.unique(np.floor(read["TEXCOORD_0"][:, 0] * meta["palette"]["cells"]).astype(int)).tolist()
+        if cells != [layer["cell"]] or len(F) != layer["triangles"]:
+            problems.append(f"{layer['id']}: cells {cells} and {len(F)} triangles differ from the metadata")
+        points = np.array(UsdGeom.Mesh(stage.GetPrimAtPath(layer["usdPrim"])).GetPointsAttr().Get() or [])
+        if points.shape != V.shape or np.abs(points - V).max() > 1e-6:
+            problems.append(f"{layer['id']}: the USDZ's points differ")
+        rim = np.unique(meshops.rim(F, len(V)))
+        if layer["id"] == "head":
+            if len(rim) or meshops.edge_stats(F) != (0, 0):
+                problems.append("head: not closed")
+            continue
+        skin = next(p["attributes"] for p in body["meshes"][0]["primitives"] if p["extras"]["layer"] == "skin")
+        neck, weights, joints = (body_accessor(skin[key]) for key in ("POSITION", "WEIGHTS_0", "JOINTS_0"))
+        apart, at = cKDTree(neck).query(V[rim])
+        loose = 0.0
+        for k, there in zip(rim, at):
+            own, its = np.zeros(len(names)), np.zeros(len(names))
+            np.add.at(own, read["JOINTS_0"][k], read["WEIGHTS_0"][k])
+            np.add.at(its, joints[there], weights[there])
+            loose = max(loose, np.abs(own - its).max())
+        if not len(rim) or apart.max() > 1e-6 or loose > 1e-4:
+            problems.append(f"head_skin: its border lies {apart.max() * 1000:.3f} mm off the neck's skin, "
+                            f"its weights differ by {loose:.1e}")  # fmt: skip
+    detail = f"{sum(layer['triangles'] for layer in head['layers'])} triangles; {len(rim)} points on the neck's skin; "
+    return not problems, "; ".join(problems) or detail + f"stands for {len(head['replaces'])} structures"
 
 
 def check_blender_import(variant="full"):

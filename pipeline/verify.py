@@ -18,7 +18,7 @@ from collections.abc import Callable
 from functools import partial
 from typing import NamedTuple
 
-from . import check_run, kept, trace
+from . import check_run, kept, metadata, trace
 from .checks.body import (  # noqa: F401
     CONTACT_LIMITS,
     CROSSING,
@@ -57,6 +57,7 @@ from .checks.files import (  # noqa: F401
     check_external,
     check_glb_structure,
     check_gltf_validator,
+    check_plain_head,
     check_setup_files,
     check_usd_checker,
     check_usd_skinning,
@@ -280,6 +281,11 @@ RUN = (  # the check run over the release files, in its order: a check of check_
         lambda s: (_meta(), _usdz("full"), *s.setup_paths("usdz"), shutil.which("usdchecker")),
     ),
     FileCheck("OpenUSD skinning", _files(check_usd_skinning), lambda s: (_usdz("full"), _meta(), _reference("full"))),
+    FileCheck(
+        "plain head",
+        _files(check_plain_head),
+        lambda s: (_glb("full"), _meta(), *(DIST / p for p in metadata.head_files(NAME).values())),
+    ),
     FileCheck("setup files", setup_files, lambda s: (_meta(), *s.setup_paths("glb"), *s.setup_paths("usdz"))),
     FileCheck("Blender import skinning", blender_import, lambda s: (_glb("full"), _reference("full"), s.blender)),
     "deformation",

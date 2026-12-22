@@ -10,7 +10,7 @@
   let { viewer, line = false }: { viewer: Viewer; line?: boolean } = $props();
   const lang = $derived(viewer.lang);
   const meta = $derived(viewer.figure.meta);
-  const views = $derived(groupViews(meta, shownOn(meta, viewer.figure.shown)));
+  const views = $derived(groupViews(meta, shownOn(meta, viewer.figure.shown, viewer.figure.head)));
   const selection = $derived(chipLabels(meta, views, viewer.highlight, lang));
 </script>
 

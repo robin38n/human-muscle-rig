@@ -8,6 +8,7 @@
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
+  import HeadChoice from "./HeadChoice.svelte";
   import LayersChoice from "./LayersChoice.svelte";
   import ModeChoice from "./ModeChoice.svelte";
   import ModelChoice, { modelShown } from "./ModelChoice.svelte";
@@ -133,6 +134,7 @@
         <Layers size={16} strokeWidth={1.75} />
       {/snippet}
       <LayersChoice {viewer} />
+      <HeadChoice {viewer} id="layers-head" />
     </RailMenu>
     <SceneMenu {viewer} />
     <!-- how it is looked at -->

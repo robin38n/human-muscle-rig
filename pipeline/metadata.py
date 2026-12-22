@@ -42,6 +42,11 @@ def lite_files(name):
     }
 
 
+def head_files(name):
+    """The files of the head without a face (plain.py)."""
+    return {"glb": f"{name}.head.glb", "usdz": f"{name}.head.usdz"}
+
+
 def clip_files(name, clip):
     """A clip's USDZ and its compact file (compact.py), in a flat folder: `clip` in the name keeps a clip from meeting
     another file of the release."""
@@ -145,13 +150,34 @@ def baked_pose(m, motion, name):
     }
 
 
-def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(), cover=None):
+def _plain_head(info, head, instances):
+    """The entry of the head without a face: its files, its layers and what it stands for."""
+    from . import plain
+
+    return {
+        "files": head_files(info["name"]),
+        "layers": [
+            {
+                "id": name,
+                "index": i,
+                "usdPrim": f"/Figure/Rig/{export_glb.LAYER_PRIM[name]}",
+                "cell": int(layer.cell[0]),
+                "triangles": len(layer.F),
+            }
+            for i, (name, layer) in enumerate(head.layers.items())
+        ],
+        "replaces": plain.replaced(instances),
+    }
+
+
+def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(), cover=None, head=None):
     """The metadata; `attachments` are the paths of stretch.describe, by structure id.
 
     `lite` (a model.Model with one layer, `body`) adds `variants.lite` and `variants` on the structures;
     `patches` (dicts with cell, covering, deep and variants) adds `patches`; `cover` (a model.Model with the layers
     over the full model's, cover.py) adds them to `layers`, marked `cover`, and their structures, and `coveredBy` to
-    the structures the fat hides (cover.coverage). Without these, the output is the full model's alone.
+    the structures the fat hides (cover.coverage); `head` (a model.Model, plain.py) adds `plainHead`. Without these, the
+    output is the full model's alone.
     """
     sk = m.skeleton
     attachments = attachments or {}
@@ -297,6 +323,8 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
     data["compatibility"] = {"skeletonSha256": skeleton_key(data)}
     if lite:
         data["variants"] = {"lite": _lite_variant(info, lite)}
+    if head:
+        data["plainHead"] = _plain_head(info, head, own)
     if patches:
         keys = ("cell", "covering", "deep", "variants")
         data["patches"] = [{k: p[k] for k in keys} for p in patches]
@@ -318,6 +346,8 @@ def validate(data):
         if not set(named) <= ids or len(named) != len(set(named)):
             raise ValueError(f"{name}: `use` names unknown structures or one twice")
     _validate_variants(data, ids)
+    if unknown := set(data.get("plainHead", {}).get("replaces", ())) - ids:
+        raise ValueError(f"plainHead: {sorted(unknown)} are not structures")
     if data["compatibility"]["skeletonSha256"] != skeleton_key(data):
         raise ValueError("compatibility.skeletonSha256 is not the key of the joints, structures and anchors")
 

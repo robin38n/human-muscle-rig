@@ -2,6 +2,7 @@
   import { t } from "../i18n";
   import { THEME_CHOICES, THEME_TEXT } from "../look";
   import type { Viewer } from "../state.svelte";
+  import HeadChoice from "./HeadChoice.svelte";
   import LangChoice from "./LangChoice.svelte";
   import LayersChoice from "./LayersChoice.svelte";
   import ModeChoice from "./ModeChoice.svelte";
@@ -50,6 +51,7 @@
   <section>
     <h2>{t(lang, "layers")}</h2>
     <LayersChoice {viewer} />
+    <HeadChoice {viewer} id="view-head" />
     {#if viewer.solidOnly}<p class="hint">{t(lang, "notOnLite")}</p>{/if}
   </section>
   <section>

@@ -3,6 +3,7 @@ import type { Theme } from "./engine/backdrop";
 import type { SavedHold } from "./engine/holds";
 import type {
   ClipSpec,
+  Head,
   Mode,
   MotionFile,
   PoseSpec,
@@ -55,6 +56,7 @@ export interface DebugState {
   theme?: Theme; // as shown, with "system" resolved
   scene?: SceneOptions; // states copied before theme and scene were recorded lack both, before the centre of mass lack that
   layers: Record<string, boolean>;
+  head?: Head; // the full model's head, with its face or plain; without it as it is
   highlight: string[]; // structure ids
   stretched?: boolean; // the stretched structures shown; states copied before it was recorded lack it
   use?: boolean; // the muscles in use shown (In use); states copied before it was recorded lack it

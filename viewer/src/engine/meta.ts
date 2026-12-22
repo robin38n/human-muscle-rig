@@ -7,6 +7,8 @@ export type Lang = "en" | "de";
 export type Mode = "normal" | "xray" | "isolate";
 /** The full model, or the lighter one beside it (`Meta.variants`). */
 export type Variant = "full" | "lite";
+/** The full model's head with its face, or the plain one in its place (`Meta.plainHead`). */
+export type Head = "face" | "plain";
 
 export interface Names {
   en: string;
@@ -158,6 +160,14 @@ export interface LiteVariant {
   layers: { id: string; index: number }[];
   modes: Mode[];
   doubleSided: boolean;
+}
+
+/** A head without a face, on the same skeleton: `head` for the layers beneath the cover, `head_skin` for the skin. */
+export interface PlainHead {
+  files: { glb: string };
+  layers: { id: "head" | "head_skin"; index: number; cell: number }[];
+  /** The structures it stands for, left out while it shows. */
+  replaces: string[];
 }
 
 /**
@@ -343,6 +353,7 @@ export interface Meta {
   palette: Palette;
   layers: Layer[];
   variants?: { lite?: LiteVariant };
+  plainHead?: PlainHead;
   patches?: Patch[];
   structures: Structure[];
   groups: Group[];

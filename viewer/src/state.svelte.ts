@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { type Body, type BodyId, bodiesIn, changeBody, startBody } from "./bodies";
 import { type DebugState, type Mark } from "./debug";
 import { FPS } from "./engine/keys";
-import type { Lang, Mode, Variant, ViewSpec } from "./engine/meta";
+import type { Head, Lang, Mode, Variant, ViewSpec } from "./engine/meta";
 import * as model from "./engine/model";
 import type { Opened } from "./engine/motionfile";
 import {
@@ -41,6 +41,7 @@ const LANG_KEY = "hmr.lang";
 const XRAY_PICK_KEY = "hmr.xrayPick";
 const SCROLL_KEY = "hmr.scroll";
 const TAB_KEY = "hmr.tab";
+const HEAD_KEY = "hmr.head";
 
 export interface PoseRequest {
   clip?: string | null;
@@ -71,6 +72,8 @@ export class Viewer {
   /** Roles set through `hmr.setRoles`: structure ids with their intensity, by role. */
   roles = $state.raw<Partial<Record<Role, Record<string, number>>>>({});
   layers = $state<Record<string, boolean>>({});
+  /** The full model's head with its face, or a plain one in its place (`meta.plainHead`). */
+  head = $state<Head>(saved(HEAD_KEY, ["face", "plain"], "face"));
   /** The language chosen last time, else the browser's. */
   lang = $state<Lang>(saved(LANG_KEY, ["en", "de"], navigator.language.toLowerCase().startsWith("de") ? "de" : "en"));
   theme = $state<look.ThemeChoice>(look.startTheme());
@@ -425,6 +428,14 @@ export class Viewer {
     for (const [id, on] of Object.entries(flags)) if (id in this.layers) this.layers[id] = !!on;
     for (const figure of this.#figures()) figure.applyLayers();
     this.#repaint(); // the cells a shown cover hides
+  }
+
+  /** The face, or the plain head; what the user chooses is remembered (`keep`), what a state says is not. */
+  setHead(head: Head, keep = true) {
+    this.head = head;
+    if (keep) save(HEAD_KEY, head);
+    for (const figure of this.#figures()) figure.applyLayers();
+    this.#repaint();
   }
 
   setUiVisible(on: boolean) {

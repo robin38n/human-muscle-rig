@@ -63,7 +63,8 @@ The terms: [GLOSSARY.md](../../GLOSSARY.md). How to run: [README.md](../../READM
 - [41. Balance on equipment, at rest and moving](41-balance-on-equipment-at-rest-and-moving.md): Balance of figures held by props, at rest and moving: rule, measure, limits.
 - [42. Body-equipment contact measured through the body](42-body-equipment-contact-measured-through-the-body.md): Props judged through the body: one measure, fixtures, cost.
 - [43. Female body derived from the male](43-female-body-derived-from-the-male.md): A second figure carried from the male one: ratios, one map, files, checks.
-- [44. Skin and fat](44-skin-and-fat.md): The skin and the subcutaneous fat over the full model: thickness by study, depots, her breasts, what a shown cover hides.
+- [44. Skin and fat](44-skin-and-fat.md): The skin and the subcutaneous fat over the full model: thickness by study, depots, her outline and breasts, weights over the range of motion, what a shown cover hides.
+- [45. Face, eyes and ears](45-face-eyes-and-ears.md): The muscles of face and jaw as sheets of fibres, eyes by formula, cartilages, the skin's face, a head without a face, what the lighter model keeps.
 
 ## The viewer
 
