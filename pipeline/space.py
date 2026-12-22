@@ -36,7 +36,7 @@ RENDERS = 3  # rows of the map per limb and level whose pose is rendered on both
 CLOSE = 0.7  # metres the renders show from top to bottom
 # the limit for poses each measure is judged by: deformation of the whole body and round the joints of the limb (as
 # "limits hold" counts round a joint), the smallest and largest volume of a structure, the share of the facing points
-# that cross, how deep (m) an upper arm or thigh and a limb from elbow or knee down reach into the trunk, the share of
+# that cross, how deep (m) an upper arm, a thigh and a limb from elbow or knee down reach into the trunk, the share of
 # the rays that see through, the shortest and longest path of the stretch
 LIMIT = {
     "distorted": verify.LIMITS["pose"]["distorted"],
@@ -46,8 +46,7 @@ LIMIT = {
     "volume low": verify.LIMITS["pose"]["volume"][0],
     "volume high": verify.LIMITS["pose"]["volume"][1],
     "crossing": verify.CONTACT_LIMITS["pose"],
-    "trunk upper": verify.LIMB_LIMITS["upper"],
-    "trunk lower": verify.LIMB_LIMITS["lower"],
+    **{f"trunk {part}": limit for part, limit in verify.LIMB_LIMITS.items()},
     "see-through": verify.SEE_THROUGH["full"],
     "stretch low": verify.STRETCH_BOUNDS[0],
     "stretch high": verify.STRETCH_BOUNDS[1],
@@ -123,8 +122,7 @@ class Judge:
         sk = rigged.skeleton
         self.skeleton, self.models = sk, {"full": rigged, "lite": light}
         self.motion = pose.Motion(sk, [])  # posing only: no examples, holds or hanging limbs
-        self.contacts, self.limbs = verify.Contacts(rigged), verify.Limbs(rigged)
-        self.faces = {variant: body.Faces(m) for variant, m in self.models.items()}
+        self.contacts, self.limbs = verify.Contacts(rigged), verify.Limbs(rigged, light)
         self.meshes = {variant: rays.joined(m) for variant, m in self.models.items()}
         self.paths, self.rest = paths, [stretch.length(sk, p) for p in paths.values()]
         self.name = {i.cell: i.id for i in rigged.instances}
@@ -158,7 +156,7 @@ class Judge:
         bad = self.contacts.crossed(q) > verify.CROSSING
         top = body.most_crossed(self.contacts, bad)
         out["crossing"] = (bad.mean(), f"{self.name[int(top[0])]} through {self.name[int(top[1])]}" if top else "")
-        for part, (k, _, depth) in zip(("upper", "lower"), body.deepest(self.limbs, self.limbs(matrices[None])[0])):
+        for part, (k, depth) in body.deepest(self.limbs, q).items():
             cell = int(self.limbs.cell[self.limbs.points[k]])
             out[f"trunk {part}"] = (depth, self.name.get(cell, "") if depth > 0 else "")
         ratios = [stretch.length(sk, p, q, world) / r for p, r in zip(self.paths.values(), self.rest)]

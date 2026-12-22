@@ -208,7 +208,14 @@ class Placed:
     def held(self, variant):
         return self._held  # both models take the same clips
 
-    @cached_property
+    def surface(self, variant):
+        if variant not in self._surfaces:
+            self._surfaces[variant] = holds.Surface(self.model(variant))
+        return self._surfaces[variant]
+
+    def limbs(self):
+        return body.Limbs(self.rigged, self.lite)
+
     def frames(self):
         """{kind: {name: local rotations}}: every pose and, where there are clips, every clip frame."""
         out = {"pose": {f"pose {name}": self.motion.local(name)[0] for name in self.motion.poses}}
@@ -263,6 +270,8 @@ class Released:
         self.log = log
         self.release = trace.once(lambda: _release(release))
         self._motion = trace.once(lambda: pose.Motion.of(self.release().rigged))
+        self.limbs = trace.once(lambda: body.Limbs(self.release().rigged, self.release().lite))
+        self.surface = trace.once(lambda variant: holds.Surface(self.release().model(variant)))
         self.held = trace.once(lambda variant: holds.written(self.release().full, variant))
         self.rays = trace.once(self._rays)
 

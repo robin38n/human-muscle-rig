@@ -23,11 +23,13 @@ LITE_LIMITS = dict.fromkeys(("clip", "pose"), {"distorted": 0.041, "flipped": 0.
 CROSSING = 0.002  # metres a structure may sink into its neighbour before it counts
 # share of the facing surface points that may cross in a pose or clip frame, most of them ribs under the intercostals
 CONTACT_LIMITS = dict.fromkeys(("clip", "pose"), 0.035)
-# metres a limb may reach into the trunk in a pose or clip frame. Upper arm and thigh rest against the body and
-# both give way: the hanging upper arm reaches 17 mm into the stretched flank of the side bend. From elbow and
-# knee down a limb only touches it: 9 mm where the forearm rests on that flank. Forearms that went into the
-# chest at the top of the first chin-up reached 19 mm.
-LIMB_LIMITS = {"upper": 0.02, "lower": 0.01}
+# metres a limb may reach into the trunk, the lighter model's solid (Limbs), in a pose or clip frame. Upper arm and
+# thigh rest against the body and both give way: the hanging upper arm reaches 21.6 mm into the stretched flank of the
+# side bend, a thigh bent 145 with the trunk upright 36 mm into the belly, and both look right. From elbow and knee down
+# a limb only touches it: 10.4 mm where the forearm rests on that flank. An arm drawn in 15 reaches 24 mm with the upper
+# arm and 49 mm with the forearm, which looks wrong.
+LIMB_LIMITS = {"upper": 0.023, "thigh": 0.037, "lower": 0.012}
+FILLED = 0.2  # share by which the volume a lattice holds of a closed surface may differ from the surface's own
 # at the end of a joint's range: share of the triangles between it and the rest of the body that may be
 # distorted or flipped. An arm straight overhead reaches 13 % and 19 %.
 JOINT_LIMITS = {"distorted": 0.20, "flipped": 0.22}
@@ -325,27 +327,51 @@ def check_contacts(m, clips, motion, values=None, contacts=None):
     return not problems, "; ".join(problems + [f"{len(contacts.a)} facing points; {detail}"])
 
 
+def solid(m, spacing):
+    """(lattice, whether each of its cells lies inside) of a model's body in the rest pose.
+
+    Only a closed surface has an inside: an open edge, or a lattice that holds another volume than the surface does,
+    raises a ValueError, since a body left hollow lets every limb pass.
+    """
+    from .. import meshops, voxel
+
+    layers = list(m.layers.values())
+    offsets = np.cumsum([0] + [len(la.V) for la in layers[:-1]])
+    V, F = meshops.weld(np.concatenate([la.V for la in layers]).astype(np.float64),
+                        np.concatenate([la.F.astype(np.int64) + o for la, o in zip(layers, offsets)]))  # fmt: skip
+    if any(edges := meshops.edge_stats(F)):
+        raise ValueError(f"the body cannot be filled: its surface has {edges[0]} open, {edges[1]} non-manifold edges")
+    grid = voxel.Grid.around(V.min(0), V.max(0), spacing, pad=2)
+    inside = voxel.voxelize(V, F, grid)
+    held, own = float(inside.sum()) * spacing**3, meshops.volume(V, F)
+    if abs(held - own) > FILLED * own:
+        raise ValueError(f"the body cannot be filled: the lattice holds {held:.4f} m3 of its {own:.4f} m3")
+    return grid, inside
+
+
 class Limbs:
     """How deep the surface points of the limbs (`limbs` in joints.yaml) reach into the trunk in a pose.
 
-    The body is filled in the rest pose on a lattice, and each filled cell goes to the trunk or a limb by its
+    The body is the inside of `closed` (`solid`), a model whose one surface closes round it with its cavities: the
+    lighter one. The full model has no inside of its own, since small muscles of hand and foot have open edges and the
+    face lets the outside into the chest. Each cell of the body in the rest pose goes to the trunk or a limb by its
     nearest vertex; the trunk's cells keep their depth below its surface. A posed limb point is taken back
     into the rest pose by the skinning of the trunk point nearest to it and reads the depth there. Points
     within `joined` of the limb's joint are left out: there limb and trunk are one piece of tissue. Each
-    point belongs to the upper part (the limb's joint: upper arm, thigh) or to the lower part (all below it).
+    point belongs to one part (`part`): `upper` (the limb's joint, an upper arm), `thigh` or `lower` (all below it).
     """
 
-    def __init__(self, m, surface=None, spacing=0.004, step=3):
-        from scipy import ndimage, sparse
+    def __init__(self, m, closed=None, spacing=0.004, step=3):
+        from scipy import ndimage
         from scipy.spatial import cKDTree
 
-        from .. import voxel
-
         sk = m.skeleton
-        surface = surface or pose.Surface(m)
-        V, F, joints, weights = surface.V, surface.faces, surface.joints, surface.weights
+        layers = list(m.layers.values())
+        V = np.concatenate([la.V for la in layers]).astype(np.float64)
+        joints = np.concatenate([la.joints for la in layers])
+        weights = np.concatenate([la.weights for la in layers]).astype(np.float64)
         in_limbs = np.zeros(len(V))
-        points, lower = [], []
+        points, part = [], []
         for name, spec in (sk.config.get("limbs") or {}).items():
             for joint in sk.joints(name):
                 j = sk.index(joint)
@@ -355,26 +381,20 @@ class Limbs:
                 apart = np.linalg.norm(V - sk.positions[j], axis=1) > (spec or {}).get("joined", 0.0)
                 mine = np.flatnonzero((share > 0.5) & apart)
                 points.append(mine)
-                lower.append((weights[mine] * np.isin(joints[mine], sorted(set(whole) - upper))).sum(axis=1) > 0.5)
+                below = (weights[mine] * np.isin(joints[mine], sorted(set(whole) - upper))).sum(axis=1) > 0.5
+                part.append(np.where(below, "lower", "thigh" if name == "thigh" else "upper"))
         trunk = in_limbs < 0.5
-        self.grid = voxel.Grid.around(V.min(0), V.max(0), spacing, pad=2)
-        filled = np.argwhere(ndimage.binary_fill_holes(voxel.voxelize(V, F, self.grid, chunk=100_000)))
-        nearest = cKDTree(V).query(self.grid.world(filled))[1]
-        solid = np.zeros(self.grid.shape, bool)
-        solid[tuple(filled[trunk[nearest]].T)] = True
-        box = [slice(own.min() - 1, own.max() + 2) for own in np.nonzero(solid)]  # outside it nothing lies in the trunk
-        self.corner = [own.start for own in box]
-        self.depth_field = ndimage.distance_transform_edt(solid[tuple(box)]) * spacing
+        self.grid, inside = solid(closed or m, spacing)
+        cells = np.argwhere(inside)
+        nearest = cKDTree(V).query(self.grid.world(cells))[1]
+        inside[tuple(cells[~trunk[nearest]].T)] = False
+        self.depth_field = ndimage.distance_transform_edt(inside) * spacing
         # farther than this from all trunk tissue a point lies outside the trunk: no place in it is deeper
         self.reach = float(self.depth_field.max()) + 0.02
         self.skeleton, self.surface, self.cell = sk, surface, surface.cell
         self.trunk = near = np.flatnonzero(trunk)[::step]  # enough to find the nearest trunk tissue and how it moved
         self.points = np.concatenate(points)
-        self.lower = np.concatenate(lower)
-        own = np.concatenate([near, self.points])  # the trunk's vertices, then the limbs'
-        self.moving = pose.Skinned(sk, V[own], joints[own], weights[own])
-        rows = np.repeat(np.arange(len(near)), joints.shape[1]), joints[near].ravel()
-        self.carries = sparse.csr_matrix((weights[near].ravel(), rows), shape=(len(near), len(sk.names)))
+        self.part = np.concatenate(part)
 
     def __call__(self, stack):
         """Per frame of a stack of skin matrices (F, J, 4, 4) and per limb point (`points`): how deep (metres) it lies
@@ -427,16 +447,15 @@ class Limbs:
         """The same for local joint rotations q."""
         return self(pose.skin_matrices(self.skeleton, pose.world_matrices(self.skeleton, q[None])))[0]
 
-
-def deepest(limbs, depth):
-    """In a frame with these depths of the limb points (`Limbs`), per part of the limbs (upper arm and thigh; from elbow
-    and knee down): the limb point that lies deepest in the trunk by its index among `limbs.points`, its depth, and the
-    greatest depth of the part (metres)."""
-    found = []
-    for own in (~limbs.lower, limbs.lower):
-        reach = np.where(own, depth, 0.0)
+def deepest(limbs, q):
+    """In a frame, per part of the limbs (LIMB_LIMITS): the limb point that lies deepest in the trunk, by its index
+    among `limbs.points`, and its depth (metres)."""
+    depth = limbs.depth(q)
+    found = {}
+    for part in LIMB_LIMITS:
+        reach = np.where(limbs.part == part, depth, 0.0)
         k = int(np.argmax(reach))
-        found.append((k, float(depth[k]), float(reach.max())))
+        found[part] = (k, float(reach[k]))
     return found
 
 
@@ -448,11 +467,9 @@ def check_limbs(m, clips, motion, limbs=None, values=None):
               for f in range(len(c["times"]))]  # fmt: skip
     frames += [(f"pose {pose_name}", f"pose {pose_name}", motion.local(pose_name)[0]) for pose_name in motion.poses]
     worst = dict.fromkeys(LIMB_LIMITS, (0.0, ""))
-    depths = each_frame(m.skeleton, [q for *_, q in frames], lambda stack: [deepest(limbs, d) for d in limbs(stack)])
-    for (example, where, _), found in zip(frames, depths):
-        keep_worst(values, example, "full", "limbs_upper", found[0][2])
-        keep_worst(values, example, "full", "limbs_lower", found[1][2])
-        for part, (k, depth, _) in zip(("upper", "lower"), found):
+    for (example, where, _), found in zip(frames, each_frame([q for *_, q in frames], lambda q: deepest(limbs, q))):
+        for part, (k, depth) in found.items():
+            keep_worst(values, example, "full", "limbs_lower" if part == "lower" else "limbs_upper", depth)
             if depth > worst[part][0]:
                 worst[part] = (depth, f"{where}, {name.get(int(limbs.cell[limbs.points[k]]), 'a limb')}")
     problems = [
@@ -460,9 +477,9 @@ def check_limbs(m, clips, motion, limbs=None, values=None):
         for part, limit in LIMB_LIMITS.items()
         if worst[part][0] > limit
     ]
-    detail = (
-        f"{len(frames)} poses and frames; upper arm and thigh at most {worst['upper'][0] * 1000:.1f} mm in the trunk "
-        f"({worst['upper'][1]}), from elbow and knee down {worst['lower'][0] * 1000:.1f} mm ({worst['lower'][1]})"
+    detail = f"{len(frames)} poses and frames; in the trunk at most " + ", ".join(
+        f"{of} {worst[part][0] * 1000:.1f} mm ({worst[part][1]})"
+        for part, of in (("upper", "an upper arm"), ("thigh", "a thigh"), ("lower", "a limb from elbow or knee down"))
     )
     return not problems, "; ".join(problems + [detail])
 
@@ -493,8 +510,8 @@ def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT, trunk=False, l
     ranges = limits.load(sk)
     outside = outside_limits(motion, ranges)
     used = {key[1] for clip in motion.clips.values() for key in clip["keys"]}
-    worst = {"distorted": (0.0, ""), "flipped": (0.0, ""), "trunk": (0.0, "")}
-    limbs, faces, beside = (limbs or Limbs(m)) if trunk else None, faces or Faces(m), {}
+    worst = {"distorted": (0.0, ""), "flipped": (0.0, ""), "upper": (0.0, ""), "thigh": (0.0, "")}
+    limbs = (limbs or Limbs(m)) if trunk else None
     tops = [sk.index(joint) for name in sk.config.get("limbs") or {} for joint in sk.joints(name)]
     moved = {j for top in tops for j in sk.below(top)}  # an arm from the upper arm down, a leg from the thigh
     tasks = []
@@ -514,32 +531,39 @@ def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT, trunk=False, l
                 for bend in bends:
                     where = f"{joint}.{rotation} {angle:g}" + "".join(f" {k} {v:g}" for k, v in bend.items())
                     q = motion.solve({joint: {rotation: angle, **bend}}, where)
-                    tasks.append((where, q, j))
-    for (where, _, j), judged in zip(tasks, each_frame(sk, [q for _, q, _ in tasks], faces)):
-        distorted, flipped, _ = faces.shares(judged, beside[j])
+                    tasks.append((where, q, around, j in moved))
+    for layer in m.layers.values():
+        _at_rest(layer)
+
+    def _eval(task):
+        where, q, around, check_trunk = task
+        distorted, flipped, _ = deformation(m, q, around)
+        found = deepest(limbs, q) if limbs is not None and check_trunk else {}
+        return where, distorted, flipped, {part: depth for part, (_, depth) in found.items() if part != "lower"}
+
+    for where, distorted, flipped, depth in parallel.tmap(_eval, tasks):
         if distorted > worst["distorted"][0]:
             worst["distorted"] = (distorted, where)
         if flipped > worst["flipped"][0]:
             worst["flipped"] = (flipped, where)
-    if limbs is not None:
-        near = [(where, q) for where, q, j in tasks if j in moved]
-        depths = each_frame(sk, [q for _, q in near], lambda stack: [deepest(limbs, d)[0][2] for d in limbs(stack)])
-        for (where, _), depth in zip(near, depths):
-            if depth > worst["trunk"][0]:
-                worst["trunk"] = (depth, where)
+        for part, metres in depth.items():
+            if metres > worst[part][0]:
+                worst[part] = (metres, where)
     broken = [key for key in joint_limits if worst[key][0] > joint_limits[key]]
     detail = (
         f"{len(motion.poses)} poses, {len(used)} of them keys of clips; {sum(len(r) for r in ranges.values())} "
         f"rotations; round the joint at most {worst['distorted'][0]:.1%} "
         f"distorted ({worst['distorted'][1]}) and {worst['flipped'][0]:.1%} flipped ({worst['flipped'][1]})"
     )
+    parts = {"upper": "upper arm", "thigh": "thigh"}
     if limbs is not None:
-        detail += f"; upper arm and thigh at most {worst['trunk'][0] * 1000:.1f} mm in the trunk ({worst['trunk'][1]})"
-        if worst["trunk"][0] > LIMB_LIMITS["upper"]:
-            broken.append("trunk")
+        deep = ", ".join(f"{of} {worst[part][0] * 1000:.1f} mm ({worst[part][1]})" for part, of in parts.items())
+        detail += f"; in the trunk at most {deep}"
+        broken += [part for part in parts if worst[part][0] > LIMB_LIMITS[part]]
+    mm = {part: f"{parts[part]} {worst[part][0] * 1000:.1f} mm in the trunk at {worst[part][1]}" for part in parts}
     problems = outside + [
-        f"upper arm or thigh {worst[key][0] * 1000:.1f} mm in the trunk at {worst[key][1]}"
-        if key == "trunk"
+        f"{mm[key]} (limit {LIMB_LIMITS[key] * 1000:g})"
+        if key in parts
         else f"too many {key} triangles at {worst[key][1]}"
         for key in broken
     ]

@@ -1,11 +1,12 @@
+import dataclasses
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from pipeline import anchors, build, export_glb, kept, pose, props, runtime, stages, verify
+from pipeline import anchors, build, export_glb, kept, model, pose, props, runtime, stages, verify
 from pipeline.anchors import Anchor
-from pipeline.checks import body, files, holds, lengths, surface
+from pipeline.checks import body, files, holds, lengths
 from pipeline.props import Prop
 from tests.shapes import INFO, box, chain_skeleton, tiny_model
 
@@ -290,7 +291,7 @@ def test_contacts_notice_a_structure_that_sinks_into_its_neighbour():
 
 def armed_trunk():
     """A trunk block with an arm hanging 5 cm beside it: upper arm and forearm, the elbow 30 cm above the floor."""
-    from pipeline import model, rig
+    from pipeline import rig
     from tests.shapes import box
 
     axes = {"trunk": {}, "arm": {}, "forearm": {"flexion": np.array([0.0, 0.0, 1.0])}}
@@ -322,17 +323,32 @@ def armed_trunk():
 def test_a_forearm_swung_into_the_trunk_is_measured_and_fails_the_check(tmp_path):
     m = armed_trunk()
     limbs = verify.Limbs(m)
-    assert limbs.lower.any() and (~limbs.lower).any()
+    lower = limbs.part == "lower"
+    assert lower.any() and (limbs.part[~lower] == "upper").all() and (~lower).any()
     rest = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
     assert limbs.depth(rest).max() < 1e-3
     inward = rest.copy()
     inward[2] = pose.quat((0, 0, 1), -35)  # the far end of the forearm swings into the middle of the trunk
     depth = limbs.depth(inward)
-    assert np.isclose(depth[limbs.lower].max(), 0.06, atol=0.004) and depth[~limbs.lower].max() < 1e-3  # 6 cm thick
+    assert np.isclose(depth[lower].max(), 0.06, atol=0.004) and depth[~lower].max() < 1e-3  # 6 cm thick
     path = tmp_path / "motion.yaml"
     path.write_text("poses:\n  rest: {public: true}\n  reach: {forearm: {flexion: -35}}\n")
     ok, detail = verify.check_limbs(m, [], pose.Motion(m.skeleton, path))
-    assert not ok and detail.startswith("pose reach, a limb 6") and "mm in the trunk (limit 10)" in detail
+    assert not ok and detail.startswith("pose reach, a limb 6") and "mm in the trunk (limit 12)" in detail
+
+
+def test_a_body_that_cannot_be_filled_is_refused_not_taken_for_a_hollow_one():
+    m = armed_trunk()
+    closed = m.layers["muscles"]
+    opened = model.Model(m.skeleton, {"muscles": dataclasses.replace(closed, F=closed.F[1:])}, [])
+    with pytest.raises(ValueError, match="cannot be filled: its surface has 3 open"):
+        verify.Limbs(opened)
+    # the surface of another model closes it; two boxes one in the other hold less than their volumes together
+    assert verify.Limbs(opened, m).depth(np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))).max() < 1e-3
+    twice = dataclasses.replace(closed, F=np.concatenate([closed.F, closed.F + len(closed.V)]),
+                                V=np.concatenate([closed.V, closed.V * np.float32(0.999)]))  # fmt: skip
+    with pytest.raises(ValueError, match="cannot be filled: the lattice holds"):
+        body.solid(model.Model(m.skeleton, {"muscles": twice}, []), 0.004)
 
 
 def test_the_values_that_name_a_frame_are_those_of_the_frame_posed_vertex_by_vertex_to_the_last_bit():
@@ -380,7 +396,7 @@ def test_limits_hold_keeps_an_upper_arm_out_of_the_trunk_at_the_ends_of_its_own_
     motion = pose.Motion(m.skeleton, path)
     assert verify.check_limits(m, motion)[0]  # the arm is rigid: nothing round the joint deforms
     ok, detail = verify.check_limits(m, motion, trunk=True)
-    assert not ok and detail.startswith("upper arm or thigh ") and "mm in the trunk at arm.abduction -40;" in detail
+    assert not ok and detail.startswith("upper arm ") and "mm in the trunk at arm.abduction -40 (limit 23);" in detail
 
 
 def test_a_key_pose_outside_the_range_of_motion_is_found_public_or_not(tmp_path):
