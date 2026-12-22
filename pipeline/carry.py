@@ -730,7 +730,9 @@ def _work(data, flat, before, skeleton, todo):
     todo_poses = [n for names, _, _ in todo for n in names]
     todo_clips = [c for _, played, _ in todo for c in played]
     units = [("clip", c) for c in todo_clips] + [("pose", n) for n in todo_poses]
-    alike = _alike({n: flat["poses"][n] for n in todo_poses})
+    rest = [n for n in todo_poses if set(flat["poses"][n]) <= {"public"}]  # a body's rest pose is its own
+    poses.update({n: flat["poses"][n] for n in rest})
+    alike = _alike({n: flat["poses"][n] for n in todo_poses if n not in rest})
     with parallel.Pool(_share, (data, flat, before)) as pool:  # one pool of workers for every phase
         seen = [touch for found in pool.imap(_touched, units) for touch in found]
         for names, (angles, change) in zip(

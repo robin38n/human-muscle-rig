@@ -17,26 +17,26 @@ poses:
     public: true
     hold: {heel: floor, ball: floor}
     reach: [thigh]                  # the legs bend to the held feet
-    thigh: {abduction: 5.33, rotation: 4.65}
-    foot: {inversion: 4.25}
+    thigh: {flexion: 0.25, abduction: 5.35, rotation: 4.67}
+    foot: {dorsiflexion: -0.05, inversion: 4.67}
     upper_arm: {flexion: 80.6}
     forearm: {flexion: 6}
     radius: {supination: -160}      # palms down
   squat_bottom:
     public: true
     base: squat_stand
-    thigh: {flexion: 95.98, abduction: 14.61, rotation: 9.23}
-    shin: {flexion: 98.89, rotation: -23.9}
-    foot: {dorsiflexion: 34.58, inversion: 9.5}
+    thigh: {flexion: 96.09, abduction: 14.54, rotation: 9.43}
+    shin: {flexion: 98.82, rotation: -24}
+    foot: {dorsiflexion: 34.58, inversion: 9.7}
     upper_arm: {flexion: 104.6, rotation: -30}
     radius: {supination: -130}      # palms down, as -160 with the upper arm unturned
     neck: {flexion: -6.5}
   # passed halfway down and up, without stopping: the hips go back first and the weight stays over the feet
   squat_50:
     base: squat_stand
-    thigh: {flexion: 80.19, abduction: 8.53, rotation: 8.57}
-    shin: {flexion: 62.41, rotation: -13.34}
-    foot: {dorsiflexion: 18.86, inversion: 9.73}
+    thigh: {flexion: 80.3, abduction: 8.39, rotation: 8.73}
+    shin: {flexion: 62.31, rotation: -13.39}
+    foot: {dorsiflexion: 18.86, inversion: 9.94}
     upper_arm: {flexion: 109.85, rotation: -15}
     radius: {supination: -145}
     neck: {flexion: -8.01}

@@ -452,21 +452,21 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     const { root, rotations } = second(straight, bent, floor, ["thigh_r", "thigh_l", "upper_arm_r", "upper_arm_l"]);
     // what `pipeline motion` bakes for the second frame: the root translation and the right limbs' local rotations
     const baked: Record<string, Quat> = {
-      thigh_r: [-0.794363, 0.118434, -0.05968, 0.59279],
+      thigh_r: [-0.775047, 0.12854, -0.067526, 0.614996],
       shin_r: [0, 0, 0, 1],
-      foot_r: [-0.211327, -0.07939, -0.088928, 0.970119],
-      upper_arm_r: [-0.757119, -0.236331, -0.215807, 0.569514],
-      forearm_r: [-0.202072, 0.040226, -0.028022, 0.978143],
-      radius_r: [0.088681, 0.944668, -0.196769, 0.247022],
-      hand_r: [0.443888, -0.137882, 0.048812, 0.884064],
+      foot_r: [-0.243569, -0.088369, -0.094273, 0.961238],
+      upper_arm_r: [-0.68234, -0.271851, -0.151569, 0.661465],
+      forearm_r: [-0.426766, 0.084955, -0.059182, 0.898416],
+      radius_r: [0.089035, 0.948431, -0.197553, 0.231352],
+      hand_r: [0.363925, -0.130403, 0.101728, 0.916627],
     };
-    expect(metres(root, [0, 1.384955, 0.048284])).toBeLessThan(METRES);
+    expect(metres(root, [0, 1.366068, 0.116135])).toBeLessThan(METRES);
     for (const [joint, q] of Object.entries(baked)) {
       expect(degrees(rotations![rig.index.get(joint)!], quats([q])[0]), joint).toBeLessThan(DEGREES);
     }
   });
 
-  it("refuses, as the pipeline does, an arm asked 322° forward while both hands stay on a bar", () => {
+  it("refuses, as the pipeline does, an arm asked 240° forward and bent 150° while both hands stay on a bar", () => {
     const hang = twins({
       upper_arm: { flexion: 168.4, abduction: -5.3 },
       radius: { supination: -3.3 },
@@ -474,8 +474,8 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
       foot: { dorsiflexion: -20 },
     });
     const bar: HoldTarget = { kind: "line", prop: "bar", point: [0, 2.3, 0], axis: [1, 0, 0] };
-    const over = { ...hang, upper_arm_r: { flexion: 322 } };
-    expect(() => second(hang, over, { palm_r: bar, palm_l: bar }, ["upper_arm_r", "upper_arm_l"])).toThrow(
+    const bent = { ...hang, upper_arm_r: { flexion: 240, rotation: 60 }, forearm_r: { flexion: 150 } };
+    expect(() => second(hang, bent, { palm_r: bar, palm_l: bar }, ["upper_arm_r", "upper_arm_l"])).toThrow(
       /frame 1\): upper_arm_r cannot reach: palm_r ends \d+\.\d mm off/,
     );
   });

@@ -108,6 +108,7 @@ def test_a_passed_key_is_reached_where_the_shared_clock_shows_its_time():
 @made
 def test_her_examples_are_his_by_name_with_angles_near_his():
     his, hers = pose.load(RIG / "motion"), pose.load(HERS / "motion.json")
+    assert hers["poses"]["rest"] == his["poses"]["rest"]  # a body's rest pose is its own
     assert hers["body"] == "female"
     for section in ("poses", "clips", "setups"):
         assert set(hers[section]) == set(his[section]), section
