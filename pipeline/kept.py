@@ -29,7 +29,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import trace
+from . import parallel, trace
 from .paths import BODY, ROOT, build_of
 
 FRESH = "PIPELINE_FRESH"
@@ -262,25 +262,32 @@ def apart(name, work, made, log=print, body=BODY, *, leave=()):
     stamp = _stamp(name, body)
     with trace.aside():
         why, held = _why(stamp, key(), made)
-    if why:
-        log(f"{name}: making it anew ({why})")
-        files = json.dumps({"made": [str(p) for p in made], "leave": [str(p) for p in leave]})
-        command = [sys.executable, "-c", _MAKE, str(stamp), work, files]
-        env = os.environ | {"PIPELINE_BODY": body}
-        with subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True) as run:
-            for line in run.stdout:
-                log(line.rstrip())
-        if run.returncode:
-            raise SystemExit(f"{name} could not be made")
-        with trace.aside():
-            held = json.loads(stamp.read_text(encoding="utf-8"))
-    else:
+        if why:  # of several processes that ask at once, one makes it and the others wait and take that
+            with parallel.one_run_at_a_time(stamp.with_suffix(".lock"), f"pid {os.getpid()}: {name}"):
+                why, held = _why(stamp, key(), made)
+                if why:
+                    log(f"{name}: making it anew ({why})")
+                    _anew(name, stamp, work, made, leave, log, body)
+                    held = json.loads(stamp.read_text(encoding="utf-8"))
+    if not why:
         named = list(held["made"])
         log(f"{name} unchanged: reusing {', '.join(named) if len(named) <= 3 else f'its {len(named)} files'}")
     made = [ROOT / name for name in held["made"]]
     trace.read(*made)
     trace.took(stamp, made)
     return bool(why)
+
+
+def _anew(name, stamp, work, made, leave, log, body):
+    """The process of `apart`, which leaves the files and their stamp."""
+    files = json.dumps({"made": [str(p) for p in made], "leave": [str(p) for p in leave]})
+    command = [sys.executable, "-c", _MAKE, str(stamp), work, files]
+    env = os.environ | {"PIPELINE_BODY": body}
+    with subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True) as run:
+        for line in run.stdout:
+            log(line.rstrip())
+    if run.returncode:
+        raise SystemExit(f"{name} could not be made")
 
 
 def _make(used, stamp, work, files):

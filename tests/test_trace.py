@@ -405,6 +405,35 @@ def test_kept_work_runs_again_only_when_something_it_used_has_changed(repo):
     assert kept(repo)[0][0] == "made: making it anew (made.txt is not the file that was made)"
 
 
+def test_work_that_several_ask_for_at_once_is_done_once(repo):
+    (repo / "pipeline" / "slow.py").write_text(
+        textwrap.dedent("""
+            import time
+            from .paths import BUILD, ROOT
+
+
+            def write():
+                while not (ROOT / "go").exists():
+                    time.sleep(0.01)
+                (BUILD / "slow.txt").write_text("done")
+        """)
+    )
+    script = "from pipeline import kept\nfrom pipeline.paths import BUILD\n"
+    script += 'kept.apart("slow", "slow.write", [BUILD / "slow.txt"], lambda line: print(line, flush=True))'
+    one, other = (
+        subprocess.Popen([sys.executable, "-c", script], cwd=repo, stdout=subprocess.PIPE, text=True) for _ in range(2)
+    )
+    try:
+        said = {run: run.stdout.readline() for run in (one, other)}  # both have asked before either can end
+    finally:
+        (repo / "go").touch()
+    rest = {run: run.communicate()[0] for run in (one, other)}
+    assert one.returncode == other.returncode == 0
+    makes, waits = sorted((one, other), key=lambda run: said[run].startswith("waiting"))
+    assert said[makes] == "slow: making it anew (never kept)\n" and said[waits].startswith("waiting for")
+    assert rest[waits] == "slow unchanged: reusing build/slow.txt\n"
+
+
 def test_kept_work_records_what_memory_would_have_hidden_from_it(repo):
     """Two results made one after the other use the same table, which a process keeps once made: each is made in a
     process of its own and names it."""
