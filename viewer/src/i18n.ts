@@ -1,5 +1,6 @@
 // Interface texts in English and German. Names of structures and groups come from the metadata.
 import { nameOf } from "./debug";
+import type { Breach } from "./engine/limits";
 import type { Lang } from "./engine/meta";
 
 type Texts = Record<string, readonly [en: string, de: string]>;
@@ -403,6 +404,11 @@ const UI = {
     "Solange die Figur ihren Halt behält, ein Gelenk an der Figur ziehen oder über seine Drehungen bewegen.",
   ],
   resetValue: ["{name}: back to where the editing started", "{name}: zurück zum Stand vor der Bearbeitung"],
+  outside: ["Farther than a body goes", "Weiter, als ein Körper kommt"],
+  outsideMore: ["and {n} more", "und {n} weitere"],
+  tooFar: ["{joint}, {rotation}: {by} too far", "{joint}, {rotation}: {by} zu weit"],
+  tooFarSince: ["{joint}, {rotation}: {by} too far, {why}", "{joint}, {rotation}: {by} zu weit, {why}"],
+  tooDeep: ["{part} and {other}: {by} too deep in each other", "{part} und {other}: {by} zu tief ineinander"],
   undo: ["Undo", "Rückgängig"],
   resetPose: ["Reset pose", "Pose zurücksetzen"],
   resetPoseHint: ["Back to the pose the editing started from", "Zurück zur Pose, von der die Bearbeitung ausging"],
@@ -683,6 +689,65 @@ const PARTS: Texts = {
   knee: ["Knee", "Knie"],
   ankle: ["Ankle", "Sprunggelenk"],
   toes: ["Toes", "Zehen"],
+  spine: ["Spine", "Wirbelsäule"],
+  blade: ["Shoulder blade", "Schulterblatt"],
+  fingers: ["Fingers", "Finger"],
+  thumb: ["Thumb", "Daumen"],
+};
+
+/** The part whose name a joint goes by, where it is not the joint's own. */
+const JOINT_PARTS: Record<string, string> = {
+  scapula: "blade",
+  upper_arm: "shoulder",
+  forearm: "elbow",
+  radius: "elbow",
+  hand: "wrist",
+  thigh: "hip",
+  shin: "knee",
+  foot: "ankle",
+};
+
+/** The parts of the body that meet (`contact.shapes` of the metadata). */
+const SHAPES: Texts = {
+  pelvis: ["Pelvis", "Becken"],
+  waist: ["Waist", "Taille"],
+  lower_chest: ["Ribs", "Rippen"],
+  chest: ["Chest", "Brustkorb"],
+  breast: ["Chest", "Brust"],
+  girdle: ["Collarbones", "Schlüsselbeine"],
+  neck: ["Neck", "Hals"],
+  head: ["Head", "Kopf"],
+  upper_arm: ["Upper arm", "Oberarm"],
+  forearm: ["Forearm", "Unterarm"],
+  hand: ["Hand", "Hand"],
+  fingers: ["Fingers", "Finger"],
+  thigh: ["Thigh", "Oberschenkel"],
+  shin: ["Lower leg", "Unterschenkel"],
+  foot: ["Foot", "Fuß"],
+};
+
+/** Why a rotation goes no farther: the rules of the metadata (`jointRules`) by their names. */
+const RULES: Texts = {
+  hamstrings: ["the knee is straight", "das Knie ist gestreckt"],
+  rectus_femoris: ["the hip is stretched back", "die Hüfte ist gestreckt"],
+  hip_extension: ["the leg is not opened to the side", "das Bein ist nicht zur Seite geöffnet"],
+  hip_abduction: ["the hip is not bent or turned out", "die Hüfte ist nicht gebeugt oder ausgedreht"],
+  hip_adduction: ["with the hip bent like this", "bei dieser Beugung der Hüfte"],
+  hip_rotation: ["with the hip bent like this", "bei dieser Beugung der Hüfte"],
+  knee_rotation: ["the knee is not bent enough", "das Knie ist zu wenig gebeugt"],
+  calf: ["the knee is straight", "das Knie ist gestreckt"],
+  belly: ["the thigh meets the belly", "der Oberschenkel stößt an den Bauch"],
+  arm_lift: ["in this direction", "in dieser Richtung"],
+  arm_turn: ["with the arm raised like this", "bei dieser Hebung des Arms"],
+  triceps: ["the arm is raised", "der Arm ist gehoben"],
+  blade_up: ["the raised arm turns it already", "der gehobene Arm dreht es schon"],
+  blade_shrug: ["the arm is raised", "der Arm ist gehoben"],
+  blade_forward: ["the arm is raised", "der Arm ist gehoben"],
+  wrist: ["bent to the side as well", "zugleich zur Seite gebeugt"],
+  fist: ["the hand is closed", "die Hand ist geschlossen"],
+  fingers_back: ["the wrist is bent back", "das Handgelenk ist nach hinten gebeugt"],
+  spine_turn: ["bent and turned at once", "zugleich geneigt und gedreht"],
+  neck_turn: ["bent and turned at once", "zugleich geneigt und gedreht"],
 };
 
 const DOFS: Texts = {
@@ -699,6 +764,8 @@ const DOFS: Texts = {
   dorsiflexion: ["Dorsiflexion", "Dorsalextension"],
   inversion: ["Inversion", "Inversion"],
   extension: ["Extension", "Streckung"],
+  lift: ["Raising the arm", "Heben des Arms"], // the arm's own angles, which the rules take
+  turn: ["Turning the arm", "Drehen des Arms"],
 };
 
 const SIDES: Texts = { r: ["right", "rechts"], l: ["left", "links"] };
@@ -755,5 +822,34 @@ export function partName(lang: Lang, part: string, side?: string) {
   return side ? `${name} (${from(SIDES)(lang, side)})` : name;
 }
 
+/** A name with its side, `upper_arm_r`, as the words of a table, by `key` of the name without it. */
+function sided(texts: Texts, lang: Lang, name: string, key = (base: string) => base): string {
+  const [, base, side] = name.match(/^(.*?)(?:_([rl]))?$/)!;
+  const word = from(texts)(lang, key(base));
+  return side ? `${word} (${from(SIDES)(lang, side)})` : word;
+}
+
+/** The part a joint belongs to: `spine_03` to the spine, `index_02` to the fingers. */
+const partOf = (joint: string) =>
+  JOINT_PARTS[joint] ??
+  joint.replace(/^(spine|neck|thumb)_\d+$/, "$1").replace(/^(index|middle|ring|little)_\d+$/, "fingers");
+
+/** What a pose lies outside of, in words: a joint, its rotation and why it goes no farther, or two parts that meet. */
+export function breachText(lang: Lang, { rule, of, by }: Breach): string {
+  if (rule === "contact") {
+    const [other, part] = of.map((name) => sided(SHAPES, lang, name));
+    return t(lang, "tooDeep", { part, other, by: `${Math.round(by * 1000)} mm` });
+  }
+  const dofs = of.map((key) => key.slice(key.lastIndexOf(".") + 1)).filter((dof) => dof in DOFS);
+  const values = {
+    joint: sided(PARTS, lang, of[0].slice(0, of[0].lastIndexOf(".")), partOf),
+    rotation: dofs.map((dof) => dofName(lang, dof)).join(" + "),
+    by: `${Math.max(1, Math.round(by))}°`,
+  };
+  return rule in RULES
+    ? t(lang, "tooFarSince", { ...values, why: from(RULES)(lang, rule) })
+    : t(lang, "tooFar", values);
+}
+
 /** Every table, for the completeness test. */
-export const TABLES = { UI, LAYERS, REGIONS, POSES, STARTS, CLIPS, PARTS, DOFS, SIDES, ANCHORS };
+export const TABLES = { UI, LAYERS, REGIONS, POSES, STARTS, CLIPS, PARTS, SHAPES, RULES, DOFS, SIDES, ANCHORS };

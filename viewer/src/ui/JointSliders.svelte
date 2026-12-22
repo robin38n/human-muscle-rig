@@ -4,7 +4,8 @@
   import type { Viewer } from "../state.svelte";
   import SliderRow from "./SliderRow.svelte";
 
-  // A slider per rotation of the joint within its limits, for what dragging cannot express.
+  // A slider per rotation of the joint within its limits, for what dragging cannot express. Its track fades where the
+  // other rotations and the body leave no way (engine/limits.ts).
   let { viewer, handle }: { viewer: Viewer; handle: Handle } = $props();
   const lang = $derived(viewer.lang);
   const { rig, own } = $derived(viewer.figure);
@@ -13,7 +14,8 @@
   const rows = $derived(
     handle.box.map((ref) => {
       const [min, max] = rig.limit(rig.index.get(ref.joint)!, ref.dof);
-      return { ...ref, min, max, value: angles[ref.joint]?.[ref.dof] ?? 0 };
+      const free = ref.joint === "root" ? undefined : own.room(ref.joint, ref.dof);
+      return { ...ref, min, max, free, value: angles[ref.joint]?.[ref.dof] ?? 0 };
     }),
   );
   const fingers = $derived(handle.grip.map((joint) => ({ joint, dof: "flexion" })));
@@ -31,6 +33,7 @@
     text={degrees(row.value)}
     min={row.min}
     max={row.max}
+    free={row.free}
     value={row.value}
     zero={Math.min(row.max, Math.max(row.min, 0))}
     changed={differs(angles, start, [row])}

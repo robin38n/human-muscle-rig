@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { Together } from "./limits";
 import type { Meta } from "./meta";
 import { type Angles, Rig } from "./rig";
 import { copyAngles, differs, drag, gripOf, handlePoint, handles, restore, setGrip } from "./solver";
@@ -130,5 +131,65 @@ describe.skipIf(!meta)("the grip slider", () => {
       for (const joint of grip) expect(fist[joint].flexion).toBe(rig.limit(rig.index.get(joint)!, "flexion")[1]);
       expect(gripOf(rig, fist, grip)).toBeCloseTo(1);
     }
+  });
+});
+
+describe.skipIf(!meta?.jointRules)("a drag within what a body can take", () => {
+  if (!meta?.jointRules) return;
+  const rig = new Rig(meta);
+  const body = new Together(rig, meta);
+  const handle = (id: string) => handles(rig).find((h) => h.id === id)!;
+  const at = (angles: Angles, id: string) => handlePoint(rig, rig.world(rig.solve(angles)), handle(id));
+  /** The poses of a drag of a handle along points, each step from the pose before, as the pointer moves it. */
+  const dragged = (start: Angles, id: string, points: THREE.Vector3[]) => {
+    const poses = [start];
+    for (const point of points) {
+      poses.push(drag(rig, poses.at(-1)!, [0, 0, 0], handle(id), point, 16, undefined, { body, start }));
+    }
+    return poses;
+  };
+  const line = (from: THREE.Vector3, to: THREE.Vector3, steps: number) =>
+    Array.from({ length: steps }, (_, i) => from.clone().lerp(to, (i + 1) / steps));
+
+  it("slides a hand along the body that is drawn through it", () => {
+    const start = { upper_arm_r: { flexion: 35, abduction: 10, rotation: -30 }, forearm_r: { flexion: 80 } };
+    const [front, belly, hip] = [
+      new THREE.Vector3(-0.1, 1.2, 0.41),
+      new THREE.Vector3(-0.1, 1.2, 0.12), // 9 cm behind the front of the body
+      new THREE.Vector3(-0.1, 0.98, 0.12),
+    ];
+    const points = [...line(front, belly, 8), ...line(belly, hip, 8)];
+    const free = points.map((p) => drag(rig, start, [0, 0, 0], handle("wrist_r"), p));
+    expect(free.some((a) => body.outside(a).some((b) => b.rule === "contact"))).toBe(true); // it goes in without limits
+    const poses = dragged(start, "wrist_r", points);
+    for (const pose of poses) expect(body.outside(pose)).toEqual([]);
+    expect(at(poses[8], "wrist_r").y).toBeGreaterThan(1.15); // it stops on the chest
+    expect(at(poses.at(-1)!, "wrist_r").distanceTo(hip)).toBeLessThan(0.06); // and goes on down along the body
+  });
+
+  it("turns an arm out as it is raised to the side, and back as it comes down", () => {
+    const start = { upper_arm_r: { abduction: 20 } };
+    const shoulder = rig.joints[rig.index.get("upper_arm_r")!].position;
+    const length = at({}, "elbow_r").distanceTo(shoulder);
+    const side = (degrees: number) => {
+      const a = THREE.MathUtils.degToRad(degrees); // from hanging, over the side
+      return new THREE.Vector3(-Math.sin(a), -Math.cos(a), 0).multiplyScalar(length).add(shoulder);
+    };
+    const up = Array.from({ length: 14 }, (_, i) => side(35 + 10 * i));
+    const poses = dragged(start, "elbow_r", [...up, ...up.slice(0, -1).reverse()]);
+    for (const pose of poses) expect(body.outside(pose)).toEqual([]);
+    expect(poses[14].upper_arm_r.abduction).toBeGreaterThan(135); // past where a straight turn lets it
+    expect(poses[14].upper_arm_r.rotation).toBeGreaterThan(10);
+    expect(poses.at(-1)!.upper_arm_r.rotation).toBeCloseTo(0, 6);
+  });
+
+  it("brings a pose that lies outside back, never farther out", () => {
+    const start = { thigh_r: { flexion: -45 } }; // a hip alone goes back 30
+    const by = (angles: Angles) => Math.max(0, ...body.outside(angles).map((b) => b.by));
+    const knee = at(start, "knee_r");
+    const farther = dragged(start, "knee_r", [knee.clone().add(new THREE.Vector3(0, 0.1, -0.1))]).at(-1)!;
+    expect(by(farther)).toBeLessThanOrEqual(by(start) + 1e-6);
+    const nearer = dragged(start, "knee_r", line(knee, at({ thigh_r: { flexion: 10 } }, "knee_r"), 4)).at(-1)!;
+    expect(body.outside(nearer)).toEqual([]);
   });
 });

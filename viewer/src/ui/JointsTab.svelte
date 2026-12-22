@@ -21,6 +21,7 @@
   import JointPosition from "./JointPosition.svelte";
   import JointSliders from "./JointSliders.svelte";
   import OpenFile from "./OpenFile.svelte";
+  import Outside from "./Outside.svelte";
   import { STARTS, handleColor, isPivot, jointRows } from "./joints";
   import { phone } from "./phone.svelte";
   import { tip } from "./tip";
@@ -133,6 +134,8 @@
     </div>
   </section>
   <p class="hint">{t(lang, "editHint")}</p>
+  <!-- beside the chosen joint's sliders, else here -->
+  {#if !handle}<Outside {viewer} />{/if}
   {#if viewer.figure.own.holds}
     <div class="held">
       <p class="hint">{t(lang, "holdsNote")}</p>
@@ -209,6 +212,7 @@
         <X size={16} strokeWidth={1.75} />
       </button>
     </header>
+    <Outside {viewer} />
     <button class="section-head" aria-expanded={open.rotations} onclick={() => (open.rotations = !open.rotations)}>
       <span class="twirl"><ChevronRight size={14} /></span>
       {t(lang, "rotations")}

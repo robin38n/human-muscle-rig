@@ -2,6 +2,7 @@
 // named rotations listed for it, each kept inside its range.
 import * as THREE from "three";
 import { solveLinear } from "./algebra";
+import type { Together } from "./limits";
 import type { Vec3 } from "./meta";
 import type { Angles, Rig } from "./rig";
 
@@ -163,10 +164,56 @@ export function restore(angles: Angles, base: Angles, rotations: DofRef[]): Angl
 /** Joint world transforms of a pose given as angles: how a drag sees the figure. */
 export type Posed = (angles: Angles) => ReturnType<Rig["world"]>;
 
+const DAMPING = 0.003 ** 2; // (metres per degree)²
+
+/** What a body can take, which a drag keeps to, and the angles it began with. */
+export interface Kept {
+  body: Together;
+  start: Angles;
+}
+
+/**
+ * A step of a drag kept to what a body can take: a raised arm turns out as it has to, and what goes too far gives way
+ * where the handle stays nearest to the pointer, so that a limb slides along the body. `columns`: by rotation of the
+ * drag how it moves the handle, a degree times its weight.
+ */
+function kept(
+  { body, start }: Kept,
+  angles: Angles,
+  tried: Angles,
+  columns: { d: DofRef; weight: number; c: THREE.Vector3 }[],
+): Angles {
+  const arms = [...new Set(columns.map(({ d }) => d.joint))].filter((joint) => body.arms.includes(joint));
+  const next = copyAngles(tried);
+  // from the turn it had when the drag began, so that it turns back as the arm comes down
+  for (const arm of arms) (next[arm] ??= {}).rotation = start[arm]?.rotation ?? 0;
+  const moves = columns.map(({ c }, i) => columns.map((k, j) => c.dot(k.c) + (i === j ? DAMPING : 0)));
+  const ease = columns.map(({ weight }, i) =>
+    solveLinear(
+      moves,
+      columns.map((_, j) => (i === j ? weight : 0)),
+    ).map((v, j) => v * columns[j].weight),
+  );
+  const readily = 50 * Math.max(...ease.map((row, i) => row[i])); // the turn that goes along before all others
+  const size = columns.length + arms.length;
+  return body.yielded(
+    angles,
+    next,
+    [
+      ...columns.map(({ d }) => ({ joint: d.joint, dof: d.dof })),
+      ...arms.map((joint) => ({ joint, dof: "rotation", rule: "arm_turn" })),
+    ],
+    Array.from({ length: size }, (_, i) =>
+      Array.from({ length: size }, (_, j) => ease[i]?.[j] ?? (i === j ? readily : 0)),
+    ),
+  );
+}
+
 /**
  * Angles that bring the handle as close to `target` as the rotations allow (damped least squares).
  * Rotations beyond their easy range move reluctantly, so a reach is shared out the way a body does it.
  * The root stays at `rootTranslation`, unless `posed` places the figure (by its holds, engine/holds.ts).
+ * With `limits` every step stays within what a body can take, or no farther outside than `angles` lie.
  */
 export function drag(
   rig: Rig,
@@ -176,14 +223,14 @@ export function drag(
   target: THREE.Vector3,
   iterations = 16,
   posed: Posed = (a) => rig.world(rig.solve(a), rootTranslation),
+  limits?: Kept,
 ): Angles {
-  const next = copyAngles(angles);
+  let next = copyAngles(angles);
   const dofs = handle.drag.map((d) => ({ ...d, j: rig.index.get(d.joint)! }));
   if (!dofs.length) return next;
   const get = (d: DofRef) => next[d.joint]?.[d.dof] ?? 0;
   const set = (d: DofRef, v: number) => ((next[d.joint] ??= {})[d.dof] = v);
   const point = () => handlePoint(rig, posed(next), handle);
-  const DAMPING = 0.003 ** 2; // (metres per degree)²
   const H = 0.25; // degrees, for the numerical derivative
 
   for (let iter = 0; iter < iterations; iter++) {
@@ -211,6 +258,7 @@ export function drag(
       const [lo, hi] = rig.limit(rig.index.get(d.joint)!, d.dof);
       set(d, THREE.MathUtils.clamp(get(d) + step, lo, hi));
     }
+    if (limits) next = kept(limits, angles, next, columns);
   }
   return next;
 }

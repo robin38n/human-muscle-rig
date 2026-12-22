@@ -27,6 +27,22 @@
 .legend {
   margin: 10px -8px 6px;
 }
+/* what the pose lies outside of: a quiet note beside a line */
+.outside {
+  margin-top: 10px;
+  padding-left: 10px;
+  border-left: 2px solid var(--ink-3);
+  color: var(--ink-2);
+  font-size: var(--text-2);
+  line-height: 1.45;
+}
+.outside p {
+  color: var(--ink);
+  font-weight: 500;
+}
+.inspector .outside {
+  margin: 4px 0 8px;
+}
 .held {
   display: flex;
   align-items: center;

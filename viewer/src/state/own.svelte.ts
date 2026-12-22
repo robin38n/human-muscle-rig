@@ -1,6 +1,7 @@
 import type * as THREE from "three";
 import { type Anchor, type Held, type Skin, type Target, Holds, nearPlane, toTarget, turned } from "../engine/holds";
 import type { Limb } from "../engine/limbs";
+import { type Breach, Together } from "../engine/limits";
 import type { Hold, Meta, Vec3 } from "../engine/meta";
 import { type Axis, type Place, moveAxis, moveBack } from "../engine/position";
 import type { Angles, Rig } from "../engine/rig";
@@ -52,6 +53,9 @@ export class OwnPose {
   base = $state.raw<Base | null>(null);
   /** The pose of the opened file it was taken over from, which saving replaces; null for none. */
   origin: string | null = null;
+  /** What a body can take: an edit stays within it, or comes no farther outside than the pose is already. */
+  readonly body: Together;
+  #start: { edit: string; angles: Angles } | null = null; // the angles an edit began with, until it ends
   #fixed: Held[] = []; // the holds with the feet of the legs that reach pinned (Holds.pinned)
   #legs: Limb[] = [];
   readonly #rig: Rig;
@@ -64,6 +68,22 @@ export class OwnPose {
     this.#meta = meta;
     this.#placer = placer;
     this.#figure = figure;
+    this.body = new Together(rig, meta);
+  }
+
+  /** What the pose lies outside of, by more than the checks of the pipeline let pass, the farthest first. */
+  get outside(): Breach[] {
+    const share = ({ rule, by }: Breach) => by / (rule === "contact" ? 0.01 : 0.5);
+    return this.body
+      .outside(this.angles ?? {})
+      .filter((b) => share(b) > 1)
+      .sort((a, b) => share(b) - share(a));
+  }
+
+  /** How far a rotation may go to either side with the others as they are; the turn of a raised arm goes along. */
+  room(joint: string, dof: string): [number, number] {
+    const follows = dof !== "rotation" && this.body.arms.includes(joint);
+    return this.body.room(joint, dof, this.angles ?? {}, "limit", follows ? "arm_turn" : undefined);
   }
 
   /** The thighs, by which `reach` names the legs, right then left. */
@@ -203,6 +223,7 @@ export class OwnPose {
 
   /** The end of an edit (a slider let go, a drag ended): a figure free of holds is set down on the floor. */
   end() {
+    this.#start = null;
     if (!this.angles || this.holds) return;
     const low = this.#figure.lowest();
     const [x, y, z] = this.rootTranslation;
@@ -218,9 +239,21 @@ export class OwnPose {
 
   setAngle(joint: string, dof: string, value: number) {
     this.#figure.record(`angle ${joint} ${dof}`);
-    const next = copyAngles(this.angles ?? {});
+    const now = this.angles ?? {};
+    const start = this.#began(`${joint} ${dof}`, now);
+    const next = copyAngles(now);
     (next[joint] ??= {})[dof] = value;
-    this.edit(next);
+    if (dof !== "rotation" && this.body.arms.includes(joint)) {
+      // a raised arm turns out as far as it has to, and back as it comes down
+      next[joint].rotation = start[joint]?.rotation ?? 0;
+      this.edit(this.body.yielded(now, next, [{ joint, dof: "rotation", rule: "arm_turn" }]));
+    } else this.edit(this.body.toward(now, next));
+  }
+
+  /** The angles that this edit began with. */
+  #began(edit: string, now: Angles): Angles {
+    if (this.#start?.edit !== edit) this.#start = { edit, angles: now };
+    return this.#start.angles;
   }
 
   grip(handle: Handle): number {
@@ -229,14 +262,15 @@ export class OwnPose {
 
   setGrip(handle: Handle, value: number) {
     this.#figure.record(`grip ${handle.id}`);
-    this.edit(setGrip(this.#rig, this.angles ?? {}, handle.grip, value));
+    const now = this.angles ?? {};
+    this.edit(this.body.toward(now, setGrip(this.#rig, now, handle.grip, value)));
   }
 
   /** Rotations back to what they were when the editing started. */
   resetAngles(rotations: DofRef[]) {
     if (!this.angles || !this.base) return;
     this.#figure.record();
-    this.edit(restore(this.angles, this.base.angles, rotations), true);
+    this.edit(this.body.toward(this.angles, restore(this.angles, this.base.angles, rotations)), true);
   }
 
   /**
@@ -246,14 +280,17 @@ export class OwnPose {
   moveHandle(handle: Handle, from: Place, axis: Axis, value: number) {
     if (!this.angles || this.holds) return;
     this.#figure.record(`move ${handle.id} ${axis}`);
-    this.edit(moveAxis(this.#rig, this.angles, this.rootTranslation, handle, from, axis, value));
+    const limits = { body: this.body, start: this.#began(`${handle.id} ${axis}`, this.angles) };
+    this.edit(moveAxis(this.#rig, this.angles, this.rootTranslation, handle, from, axis, value, limits));
   }
 
   /** One axis of a handle's place back to where it was when the editing started. */
   resetPlace(handle: Handle, axis: Axis) {
     if (!this.angles || !this.base || this.holds) return;
     this.#figure.record();
-    this.edit(moveBack(this.#rig, this.angles, this.rootTranslation, handle, axis, this.base), true);
+    const limits = { body: this.body, start: this.angles };
+    const back = moveBack(this.#rig, this.angles, this.rootTranslation, handle, axis, this.base, limits);
+    this.edit(this.body.toward(this.angles, back), true);
   }
 
   /** Back to the base, with its holds. */

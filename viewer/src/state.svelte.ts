@@ -16,6 +16,7 @@ import {
 } from "./engine/navigate";
 import { type Pane } from "./engine/panes";
 import { surfaceAt } from "./engine/pick";
+import type { Angles } from "./engine/rig";
 import { type Handle, drag, handlePoint, handles } from "./engine/solver";
 import { type Role, ROLES } from "./engine/roles";
 import { wireStage } from "./engine/stage";
@@ -115,7 +116,7 @@ export class Viewer {
   readonly canvas: HTMLCanvasElement;
   #view: View;
   #framed: CameraState | null = null; // the camera as it last framed the whole figure
-  #drag: { handle: Handle; plane: THREE.Plane; pane: number } | null = null;
+  #drag: { handle: Handle; plane: THREE.Plane; pane: number; start: Angles } | null = null;
   #shows = false; // handles or marks were placed in the last frame (#place)
   #history: History; // undo and redo (state/undo.ts)
   #debug: DebugStates; // the debug state (state/debug.ts)
@@ -644,7 +645,8 @@ export class Viewer {
     const world = rig.world(rig.solve(own.angles), own.rootTranslation);
     const point = handlePoint(rig, world, handle);
     const normal = this.#view.state.camera.getWorldDirection(new THREE.Vector3());
-    this.#drag = { handle, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(normal, point), pane };
+    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, point);
+    this.#drag = { handle, plane, pane, start: own.angles };
     this.#view.controls.enabled = false;
   }
 
@@ -657,7 +659,8 @@ export class Viewer {
     if (!target) return;
     this.dragging = true;
     const placed = own.lookAhead((anchor) => this.figure.skin(anchor));
-    own.edit(drag(rig, own.angles, own.rootTranslation, this.#drag.handle, target, 16, placed));
+    const { handle, start } = this.#drag;
+    own.edit(drag(rig, own.angles, own.rootTranslation, handle, target, 16, placed, { body: own.body, start }));
   }
 
   endDrag() {

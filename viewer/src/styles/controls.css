@@ -100,7 +100,7 @@
   opacity: 0.45;
 }
 
-/* slider: the track is filled between --from and --to (shares of its length) */
+/* slider: the track is filled between --from and --to (shares of its length) and faint outside --low to --high */
 .range {
   --thumb: 14px;
   --at-from: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--from));
@@ -110,6 +110,15 @@
     var(--line-strong) var(--at-from),
     var(--ink) var(--at-from) var(--at-to),
     var(--line-strong) var(--at-to)
+  );
+  --at-low: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--low));
+  --at-high: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--high));
+  --veil: color-mix(in srgb, var(--surface) 72%, transparent);
+  --shut: linear-gradient(
+    to right,
+    var(--veil) var(--at-low),
+    transparent var(--at-low) var(--at-high),
+    var(--veil) var(--at-high)
   );
   appearance: none;
   display: block;
@@ -122,12 +131,12 @@
 .range::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: 2px;
-  background: var(--track);
+  background: var(--shut), var(--track);
 }
 .range::-moz-range-track {
   height: 4px;
   border-radius: 2px;
-  background: var(--track);
+  background: var(--shut), var(--track);
 }
 .range::-webkit-slider-thumb {
   appearance: none;

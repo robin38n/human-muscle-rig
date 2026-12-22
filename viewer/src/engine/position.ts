@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import type { Vec3 } from "./meta";
 import type { Angles, Rig } from "./rig";
-import { type Handle, drag, handlePoint, restore } from "./solver";
+import { type Handle, type Kept, drag, handlePoint, restore } from "./solver";
 
 export const AXES = ["height", "side", "front"] as const;
 export type Axis = (typeof AXES)[number];
@@ -154,6 +154,7 @@ export function moveAxis(
   from: Place,
   axis: Axis,
   value: number,
+  limits?: Kept,
 ): Angles {
   const chain = reach(rig, handle);
   if (!chain) return angles;
@@ -162,7 +163,7 @@ export function moveAxis(
   for (let pass = 0; pass < 2; pass++) {
     const world = rig.world(rig.solve(next), rootTranslation);
     const place = aimFor(centreOf(rig, world, chain), chain, from, axis, value);
-    next = drag(rig, next, rootTranslation, handle, fromPlace(frameOf(rig, world), place), 40);
+    next = drag(rig, next, rootTranslation, handle, fromPlace(frameOf(rig, world), place), 40, undefined, limits);
   }
   return next;
 }
@@ -179,6 +180,7 @@ export function moveBack(
   handle: Handle,
   axis: Axis,
   start: { angles: Angles; rootTranslation: Vec3 },
+  limits?: Kept,
 ): Angles {
   const at = (a: Angles, root: Vec3) => placeOf(rig, rig.world(rig.solve(a), root), handle);
   const now = at(angles, rootTranslation);
@@ -187,5 +189,5 @@ export function moveBack(
   const there = at(asThen, rootTranslation);
   const NEAR = 0.005; // half a centimetre: what a readout in centimetres cannot tell apart
   if (AXES.every((a) => Math.abs(there[a] - (a === axis ? then : now[a])) <= NEAR)) return asThen;
-  return moveAxis(rig, angles, rootTranslation, handle, now, axis, then);
+  return moveAxis(rig, angles, rootTranslation, handle, now, axis, then, limits);
 }

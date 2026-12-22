@@ -78,10 +78,10 @@ describe.skipIf(!meta || !reference)("stretch on the built model", () => {
     }
   });
 
-  it("shows the hamstrings in front and the hip flexors behind as stretched in the front split", () => {
+  it("shows the hamstrings in front and psoas and pectineus behind as stretched in the front split", () => {
     const cellOf = new Map(meta!.structures.map((s) => [s.id, s.cell]));
     const cells = stretch.stretchedCells(fromRotations(rig, meta!.poses.front_split.rotations));
-    for (const id of ["semitendinosus_r", "biceps_femoris_long_r", "iliacus_l", "psoas_major_l"]) {
+    for (const id of ["semitendinosus_r", "biceps_femoris_long_r", "psoas_major_l", "pectineus_l"]) {
       expect(cells.has(cellOf.get(id)!), id).toBe(true);
     }
     expect(cells.has(cellOf.get("iliacus_r")!)).toBe(false);

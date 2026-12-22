@@ -139,6 +139,12 @@ export class Rig {
     return q;
   }
 
+  /** Degrees by which the shoulder rhythm turns the blade up under an upper arm turned by `rotation`; 0 without one. */
+  rhythm(arm: string, rotation: THREE.Quaternion): number {
+    const found = this.#arms.find((a) => a.arm === this.index.get(arm));
+    return found && this.#rhythm ? this.#turn(found, rotation) : 0;
+  }
+
   /** World rotation and position of every joint. */
   world(q: THREE.Quaternion[], rootTranslation: Vec3 = [0, 0, 0]) {
     const rotation: THREE.Quaternion[] = [];

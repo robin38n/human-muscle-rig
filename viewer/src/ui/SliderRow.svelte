@@ -13,6 +13,7 @@
     min,
     max,
     step = 1,
+    free,
     value,
     zero,
     changed,
@@ -26,6 +27,8 @@
     min: number;
     max: number;
     step?: number;
+    /** The part of the range the value can take now. */
+    free?: [number, number];
     value: number;
     zero?: number;
     /** Whether the value differs from where the editing started. */
@@ -43,5 +46,5 @@
   <button class="undo" disabled={!changed} aria-label={back} onclick={onreset} use:tip={back}>
     <RotateCcw size={13} strokeWidth={1.75} />
   </button>
-  <Range label={name} valuetext={text} {min} {max} {step} {value} {zero} {oninput} {onchange} />
+  <Range label={name} valuetext={text} {min} {max} {step} {free} {value} {zero} {oninput} {onchange} />
 </div>

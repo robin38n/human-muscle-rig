@@ -139,6 +139,37 @@ export interface Joint {
   ease?: { of: string; share: number };
 }
 
+/** Named rotations (`joint.rotation`, or an upper arm's `lift`, `plane`, `turn`, `rhythm`) with a weight each. */
+export type RotationSum = Record<string, number>;
+
+/** An end of a rule, or a part of one, read off by the sums `by` at the entries of `at` (docs/INTEGRATION.md). */
+export interface RuleTable {
+  by: RotationSum[];
+  at: number[][];
+  easy?: number | number[] | number[][];
+  limit: number | number[] | number[][];
+}
+
+/** What the rotations of a pose leave each other. */
+export interface JointRule {
+  name: string;
+  parts: { of: RotationSum; min?: RuleTable[]; max?: RuleTable[] }[];
+  until?: { easy?: number; limit: number };
+  period?: number;
+}
+
+export interface JointRules {
+  /** By upper arm, in the rest pose: the way it points and the way the forearm bent to 90 points. */
+  arms: Record<string, { bone: Vec3; fore: Vec3 }>;
+  rules: JointRule[];
+}
+
+/** Capsules that stand for the body, and how far two of them may overlap. */
+export interface Contact {
+  shapes: { name: string; joint: string; ends: [Vec3, Vec3]; radius: number }[];
+  pairs: { overlap: number; of: [string, string][] }[];
+}
+
 export interface Drivers {
   shoulder_rhythm?: { arm: string; from: number; share: number; limit: number; split: Record<string, number> };
   follow?: { joint: string; of: string; point: Vec3 }[];
@@ -342,6 +373,11 @@ export interface PortsFile {
   surfaces: { vertices: Record<string, number>; floorStep: number; points: Record<string, number> };
   poses: Record<string, PortPose>;
   clips: Record<string, PortClip>;
+  /** What a body can take (engine/limits.ts): by pose and level what it lies outside of, and how far some rotations go. */
+  limits?: {
+    poses: Record<string, Partial<Record<"easy" | "limit", { rule: string; of: string[]; by: number }[]>>>;
+    room: { pose: string; joint: string; rotation: string; limit: [number, number]; easy: [number, number] }[];
+  };
 }
 
 export interface Meta {
@@ -361,6 +397,8 @@ export interface Meta {
   /** Runs of joints that one entry of a pose sets, bottom to top. */
   chains?: Record<string, string[]>;
   drivers?: Drivers;
+  jointRules?: JointRules;
+  contact?: Contact;
   clips: Clip[];
   poses: Record<string, Pose>;
   setups: Record<string, Setup>;
