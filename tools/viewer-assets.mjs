@@ -1,15 +1,15 @@
 // Sync the built models, the metadata and the notice of every built body into viewer/public/model/ (served and bundled
 // by Vite), with a list of the bodies the viewer reads first, and the library into viewer/public/library/: every motion
-// file (*.json) of the folders in VIEWER_LIBRARY (separated as PATH is; default build/library/ and that of each other
-// body, build/<body>/library/, and none with --publish, for a viewer to put online), those written on another body than
-// the male one in a folder of its name, each folder with an index the viewer reads when it starts. A folder that is missing adds nothing; so does a body other than the one
-// asked for that is not wholly built.
+// file (*.json) of the folders `libraryFolders` gives, those written on another body than the male one in a folder of its
+// name, each with the baked frames of its clips that lie beside it (`bakedBeside`), and each folder with an index the
+// viewer reads when it starts. A folder that is missing adds nothing; so does a body other than the one asked for that
+// is not wholly built.
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, delimiter, dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { BODIES, body, filesOf } from "./body.mjs";
-import { bodyOf, isMotion } from "./library.mjs";
+import { BODIES, body, filesOf, motionOf } from "./body.mjs";
+import { BAKED, SKELETON, bodyOf, isMotion } from "./library.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -90,14 +90,28 @@ export function syncDir(srcDir, dstDir) {
   return copied;
 }
 
-// The folders whose motion files the viewer bundles: those VIEWER_LIBRARY names (separated as PATH is), else every
-// body's build/<body>/library/, or none for a viewer to `publish`.
+// The folders whose motion files the viewer bundles: those VIEWER_LIBRARY names (separated as PATH is), else a library
+// of one's own in every body's build/<body>/library/, else the repository's, which a viewer to `publish` takes anyhow.
 export function libraryFolders({ publish = false } = {}) {
-  const builds = publish ? "" : BODIES.map((id) => join(root, filesOf(id).build, "library")).join(delimiter);
-  return (process.env.VIEWER_LIBRARY ?? builds)
-    .split(delimiter)
-    .filter(Boolean)
-    .map((f) => resolve(root, f));
+  const named = process.env.VIEWER_LIBRARY?.split(delimiter).filter(Boolean);
+  if (named) return named.map((f) => resolve(root, f));
+  const own = BODIES.map((id) => join(root, filesOf(id).build, "library"));
+  return !publish && own.some((f) => existsSync(f)) ? own : BODIES.map((id) => motionOf(id));
+}
+
+// The clips of a motion file whose frames lie baked beside it (tools/bake-motion.mjs), by name: none where they were
+// baked on another skeleton than the model shown, for the viewer then places them itself.
+export function bakedBeside(folder, file, skeleton) {
+  const [frames, on] = [join(folder, basename(file, ".json")), join(folder, SKELETON)];
+  if (!existsSync(frames) || !existsSync(on)) return [];
+  if (readFileSync(on, "utf8").trim() !== skeleton) {
+    console.warn(`${relative(root, frames)}: baked on another skeleton, left out`);
+    return [];
+  }
+  return readdirSync(frames)
+    .filter((f) => f.endsWith(BAKED))
+    .map((f) => f.slice(0, -BAKED.length))
+    .sort();
 }
 
 export function syncAssets({ publish = false } = {}) {
@@ -105,6 +119,7 @@ export function syncAssets({ publish = false } = {}) {
   mkdirSync(target, { recursive: true });
 
   const shown = [];
+  const skeletons = new Map();
   const keepModel = new Set();
   let total = 0;
   let copied = 0;
@@ -142,6 +157,7 @@ export function syncAssets({ publish = false } = {}) {
       if (syncFile(join(root, dist, f), dst)) copied++;
     }
     shown.push({ id, metadata: `${name}.json` });
+    skeletons.set(id, meta.compatibility?.skeletonSha256);
     total += files.length;
   }
   const bodiesPath = join(target, "bodies.json");
@@ -154,6 +170,7 @@ export function syncAssets({ publish = false } = {}) {
 
   const shelf = join(root, "viewer", "public", "library");
   const shelved = new Map(BODIES.map((id) => [id, []]));
+  const baked = new Map(BODIES.map((id) => [id, {}]));
   const shelfOf = (id) => (id === BODIES[0] ? shelf : join(shelf, id));
   const keepShelf = new Set();
   for (const id of BODIES) mkdirSync(shelfOf(id), { recursive: true });
@@ -171,12 +188,19 @@ export function syncAssets({ publish = false } = {}) {
       keepShelf.add(dst);
       syncFile(join(folder, file), dst);
       taken.push(name);
+      const clips = bakedBeside(folder, file, skeletons.get(id));
+      for (const clip of clips) {
+        const frames = join(shelfOf(id), basename(name, ".json"), clip + BAKED);
+        keepShelf.add(frames);
+        syncFile(join(folder, basename(file, ".json"), clip + BAKED), frames);
+      }
+      if (clips.length) baked.get(id)[name] = clips;
     }
   }
   for (const [id, files] of shelved) {
     const idx = join(shelfOf(id), "index.json");
     keepShelf.add(idx);
-    writeIfChanged(idx, JSON.stringify({ files }) + "\n");
+    writeIfChanged(idx, JSON.stringify({ files, baked: baked.get(id) }) + "\n");
   }
   pruneDir(shelf, keepShelf);
   const count = [...shelved.values()].flat().length;

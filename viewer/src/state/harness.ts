@@ -11,6 +11,7 @@ import type { CameraState, View } from "../engine/view";
 import type { Body, BodyId } from "../bodies";
 import { Viewer } from "../state.svelte";
 import type { FigureParts } from "./figure.svelte";
+import type { Shelved } from "./files";
 
 // The Viewer as state.test.ts and the tests in this folder build it. The built model's metadata (run the pipeline
 // first); these tests skip without it. The viewer runs here without a GPU: figures without meshes, a view and pickers
@@ -99,7 +100,7 @@ export function viewer(
     openOther?: (body: BodyId) => Promise<FigureParts>;
     motion?: MotionFile;
     surface?: Surface;
-    library?: { name: string; text: string }[];
+    library?: Shelved[];
   } = {},
 ) {
   const { bodies, openOther, ...own } = more;

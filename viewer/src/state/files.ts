@@ -1,7 +1,7 @@
 import type { Played } from "../engine/keys";
 import { unused, withClip } from "../engine/making";
 import type { Clip, MotionFile, Pose, PoseSpec, PropSpec } from "../engine/meta";
-import { type Opened, formatFile, open, resolved, withPose } from "../engine/motionfile";
+import { type Baked, type Opened, formatFile, open, resolved, withPose } from "../engine/motionfile";
 import type { Figure } from "./figure.svelte";
 import type { ClipMaker } from "./making.svelte";
 import { EXAMPLE, FILE, LIBRARY, MAKING } from "./names";
@@ -13,16 +13,42 @@ export interface Shelf {
   problem: string;
 }
 
-/** The motion files that the index of a library folder names, as text; none where one of them cannot be read. */
-export async function readLibrary(folder: string): Promise<{ name: string; text: string }[]> {
+/** A motion file of the library as it is read, with the frames of its clips where they lie baked beside it. */
+export interface Shelved {
+  name: string;
+  text: string;
+  baked?: (clip: string) => Promise<Baked | null>;
+}
+
+/** The motion files that the index of a library folder names; none where one of them cannot be read. */
+export async function readLibrary(folder: string): Promise<Shelved[]> {
   try {
-    const index = await fetch(`${folder}index.json`);
-    const { files: names } = (index.ok ? await index.json() : { files: [] }) as { files: string[] };
+    const answer = await fetch(`${folder}index.json`);
+    const index = (answer.ok ? await answer.json() : { files: [] }) as {
+      files: string[];
+      baked?: Record<string, string[]>;
+    };
     return await Promise.all(
-      names.map(async (name) => ({ name, text: await (await fetch(folder + encodeURIComponent(name))).text() })),
+      index.files.map(async (name) => ({
+        name,
+        text: await (await fetch(folder + encodeURIComponent(name))).text(),
+        baked: async (clip: string) =>
+          index.baked?.[name]?.includes(clip) ? readBaked(`${folder}${name.replace(/\.json$/, "")}/${clip}`) : null,
+      })),
     );
   } catch {
     return [];
+  }
+}
+
+/** A clip's compact file, null where it cannot be read: its frames are placed in the page then. */
+async function readBaked(path: string): Promise<Baked | null> {
+  try {
+    const answer = await fetch(`${path}.json.deflate`);
+    if (!answer.ok) return null;
+    return await new Response(answer.body!.pipeThrough(new DecompressionStream("deflate-raw"))).json();
+  } catch {
+    return null;
   }
 }
 
@@ -64,11 +90,10 @@ export class MotionFiles {
   #figure: Uses;
   #hooks: Hooks;
 
-  /** `library`: its motion files, by name, as text. */
-  constructor(figure: Uses, hooks: Hooks, library: { name: string; text: string }[]) {
+  constructor(figure: Uses, hooks: Hooks, library: Shelved[]) {
     this.#figure = figure;
     this.#hooks = hooks;
-    this.library = library.map(({ name, text }) => this.#shelve(name, text));
+    this.library = library.map((file) => this.#shelve(file));
   }
 
   /** The poses by key (debug.ts): the metadata's, the library's and the open file's. */
@@ -222,10 +247,10 @@ export class MotionFiles {
   // A file of the library opened on top of the examples, or why it cannot be shown. Its poses and clips join the
   // examples under their keys (on the figures once placed), its setups the stage where no example or file before it
   // has one of their names.
-  #shelve(name: string, text: string): Shelf {
+  #shelve({ name, text, baked }: Shelved): Shelf {
     let opened: Opened;
     try {
-      opened = this.#read(text, name);
+      opened = this.#read(text, name, baked);
     } catch (problem) {
       return { name, opened: null, problem: (problem as Error).message };
     }
@@ -242,9 +267,9 @@ export class MotionFiles {
   }
 
   // A motion file's text opened on top of the examples (engine/motionfile.ts), refused where it cannot be shown.
-  #read(text: string, name: string): Opened {
+  #read(text: string, name: string, baked?: Shelved["baked"]): Opened {
     const { rig, placer, meta, examples } = this.#figure;
-    return open(rig, placer, meta, examples, this.#parsed(text), name);
+    return open(rig, placer, meta, examples, this.#parsed(text), name, baked);
   }
 
   // The text of a motion file as data, refused where it is not written on the body shown: its lengths and angles are the

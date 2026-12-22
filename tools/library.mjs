@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { BODIES } from "./body.mjs";
 
 // a motion file in the public form, not the baked one `pipeline motion --out` writes beside it
+export const BAKED = ".json.deflate"; // a clip's frames (docs/INTEGRATION.md, "Compact clip files"), after its name
+export const SKELETON = "skeleton.sha256"; // the key of the skeleton a folder's frames were baked on
 const MOTION = new Set(["$schema", "body", "poses", "clips", "setups", "anchors"]);
 
 function read(path) {

@@ -59,8 +59,12 @@ async function tour(page, rows) {
   let shown = 0;
   for (const tab of await page.locator(".tabs button").all()) {
     await tab.click();
+    const folded = page.locator('.shelf-head[aria-expanded="false"]'); // the files of the library
+    while (await folded.count()) await folded.first().click();
     for (const row of (await page.locator(".choice").all()).slice(0, rows)) {
       await row.click();
+      // resolves once it is shown, a file's clip with all its frames, and fails where it cannot be
+      await row.evaluate(({ dataset: { id, kind } }) => window.hmr.setPose({ [kind]: id }));
       shown++;
     }
   }

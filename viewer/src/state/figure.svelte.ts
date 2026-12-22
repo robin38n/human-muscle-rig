@@ -19,7 +19,7 @@ import { placeRings, ringGrip, ringHold, ringsOf } from "../engine/rings";
 import { type Role, type Roles, ROLES, roleColors } from "../engine/roles";
 import { Stretch } from "../engine/stretch";
 import { paintedCells, surfaceCells } from "../selection";
-import { MotionFiles, readLibrary } from "./files";
+import { MotionFiles, type Shelved, readLibrary } from "./files";
 import { EXAMPLE, FILE, MAKING } from "./names";
 import { OwnPose } from "./own.svelte";
 
@@ -72,7 +72,7 @@ export interface FigureParts {
   /** The surface points the figure rests with on a plane; without, those of the full model as loaded. */
   surface?: Surface;
   /** The library's motion files, by name, as text. */
-  library?: { name: string; text: string }[];
+  library?: Shelved[];
 }
 
 /** The model of each pane of the comparison of the models: the full one on the left (or on top), the lighter one beside it. */

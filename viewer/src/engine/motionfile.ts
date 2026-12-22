@@ -1,6 +1,7 @@
 // Motion files in the viewer: one opened on top of the examples, as `pipeline motion` reads it (a name in the file
 // replaces the example's, `base` may name an example), its poses placed and its clips played by the reference runtime
 // (`Holds.pose`, `playClip`); and the own pose saved into it, in the public form (schema/motion.schema.json).
+import * as THREE from "three";
 import { type Holds, type SavedHold, placesOf, turned } from "./holds";
 import { type ClipPlan, type Played, faceOf, holdOf, placeAll, placeClip, planClip, playClip, reaching } from "./keys";
 import type {
@@ -17,6 +18,13 @@ import type {
   Vec3,
 } from "./meta";
 import { type Angles, type Rig, jointsNamed, toRotations } from "./rig";
+
+/** A clip's frames as `pipeline motion` bakes them (docs/INTEGRATION.md, "Compact clip files"). */
+export interface Baked {
+  /** The local rotation of every joint that leaves its rest pose, a quaternion for each frame. */
+  rotations: Record<string, [number, number, number, number][]>;
+  rootTranslation: Vec3[];
+}
 
 /** A motion file opened in the viewer, and what the runtime makes of it. */
 export interface Opened {
@@ -385,9 +393,18 @@ export function played(
 /**
  * A motion file (`data`, parsed JSON) opened on top of `examples`: its poses placed by their holds, `lift` and
  * `reach` (`Holds.pose`), its clips played (`playClip`). `hang` is the pipeline's: such a limb keeps the angles
- * written (`hung`). Throws, naming the place, where the file or what it asks for cannot be shown.
+ * written (`hung`). `baked` gives a clip's frames where they are baked already: `load` takes them and places none.
+ * Throws, naming the place, where the file or what it asks for cannot be shown.
  */
-export function open(rig: Rig, holds: Holds, meta: Meta, examples: MotionFile, data: unknown, name: string): Opened {
+export function open(
+  rig: Rig,
+  holds: Holds,
+  meta: Meta,
+  examples: MotionFile,
+  data: unknown,
+  name: string,
+  baked: (clip: string) => Promise<Baked | null> = async () => null,
+): Opened {
   const file = checked(data);
   const [shipped, written] = [examples.poses ?? {}, file.poses ?? {}];
   const setups = { ...examples.setups, ...file.setups };
@@ -451,11 +468,27 @@ export function open(rig: Rig, holds: Holds, meta: Meta, examples: MotionFile, d
     setups: own,
     hung,
     loaded: (clip) => !!placements.get(clip)?.frames.made,
-    load: (clip, progress, signal) => {
+    load: async (clip, progress, signal) => {
       const placement = placements.get(clip);
       if (!placement) throw new Error(`no clip ${clip} in ${name}`);
-      return placeShared(holds, placement.plan, placement.frames, progress, signal);
+      const { plan, frames } = placement;
+      const made = frames.made ? null : await baked(clip);
+      signal?.throwIfAborted();
+      if (made?.rootTranslation.length === plan.times.length) frames.keep(asPlayed(rig, plan, made));
+      return placeShared(holds, plan, frames, progress, signal);
     },
+  };
+}
+
+// Baked frames as `placeClip` returns those it places: a joint they do not name rests.
+function asPlayed(rig: Rig, plan: ClipPlan, { rotations, rootTranslation }: Baked): Played {
+  const turns = rig.joints.map(({ name }) => rotations[name]);
+  return {
+    times: plan.times,
+    rotations: plan.times.map((_, f) => turns.map((q) => new THREE.Quaternion(...(q?.[f] ?? [0, 0, 0, 1])))),
+    rootTranslation,
+    holds: plan.holds,
+    reach: plan.reach,
   };
 }
 

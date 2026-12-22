@@ -1,5 +1,9 @@
 // The body a tool works on: PIPELINE_BODY, which `pipeline --body` sets for what it starts (pipeline/paths.py), or the
 // male one. Each body has folders and file names of its own.
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const BODIES = ["male", "female"];
 export const body = process.env.PIPELINE_BODY || BODIES[0];
 if (!BODIES.includes(body)) {
@@ -18,4 +22,6 @@ export const filesOf = (id) => {
     build: own ? "build" : `build/${id}`,
   };
 };
+/** The folder of the repository's motion files as a body plays them: another body than the male one has them carried. */
+export const motionOf = (id) => join(root, "motion", id === BODIES[0] ? "" : id);
 export const { name, dist, build } = filesOf(body);

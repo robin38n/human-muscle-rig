@@ -1,7 +1,8 @@
+import { deflateRawSync } from "node:zlib";
 import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 import { type DebugState, nameOf } from "../debug";
-import type { MotionFile } from "../engine/meta";
+import type { MotionFile, Vec3 } from "../engine/meta";
 import type { Viewer } from "../state.svelte";
 import { readLibrary } from "./files";
 import { bone, examples, meta, stubBrowser, surfaces, viewer } from "./harness";
@@ -14,12 +15,29 @@ it("reads the library's files, and none where the connection drops on one of the
     if (url === dropped) throw new TypeError("Failed to fetch");
     return { ok: true, json: async () => ({ files: ["a.json", "b.json"] }), text: async () => url };
   });
-  expect(await readLibrary("./l/")).toEqual([
+  expect(await readLibrary("./l/")).toMatchObject([
     { name: "a.json", text: "./l/a.json" },
     { name: "b.json", text: "./l/b.json" },
   ]);
   dropped = "./l/b.json";
   expect(await readLibrary("./l/")).toEqual([]);
+});
+
+it("reads the baked frames of the clips the index names, and none where they are missing or broken", async () => {
+  const frames = { rotations: { spine: [[0, 0, 0, 1]] }, rootTranslation: [[0, 1, 0]] };
+  const answers: Record<string, () => Response> = {
+    "./l/index.json": () => Response.json({ files: ["a.json"], baked: { "a.json": ["dip", "lost", "torn"] } }),
+    "./l/a.json": () => new Response("{}"),
+    "./l/a/dip.json.deflate": () => new Response(deflateRawSync(JSON.stringify(frames))),
+    "./l/a/lost.json.deflate": () => new Response(null, { status: 404 }),
+    "./l/a/torn.json.deflate": () => new Response("no deflate"),
+  };
+  const asked: string[] = [];
+  vi.stubGlobal("fetch", async (url: string) => (asked.push(url), answers[url]()));
+  const [{ baked }] = await readLibrary("./l/");
+  expect(await baked!("dip")).toEqual(frames);
+  expect([await baked!("lost"), await baked!("torn"), await baked!("unnamed")]).toEqual([null, null, null]);
+  expect(asked).not.toContain("./l/a/unnamed.json.deflate");
 });
 
 // ---- motion files and the holds on what they bring, placed on the surfaces the pipeline rests the figure with
@@ -57,6 +75,27 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", { tim
     expect(v.figure.motion.origins[0].poses).toEqual(["file/stand", "file/boxed"]);
     await v.selectClip("file/sink");
     expect(v.figure.opened!.loaded("sink")).toBe(true);
+  });
+
+  it("plays a clip by its baked frames, and places them itself where they are not as many as the file asks for", async () => {
+    const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 1);
+    const baked = (frames: number) => async () => ({
+      rotations: { spine_01: Array.from({ length: frames }, () => turn.toArray()) },
+      rootTranslation: Array.from({ length: frames }, (): Vec3 => [0, 0.5, 0]),
+    });
+    const play = async (frames: number) => {
+      const library = [{ name: "mine.json", text, baked: baked(frames) }];
+      const { v } = viewer(m, "full", new Map(), { motion: examples!, surface: (n) => surfaces![n], library });
+      await v.selectClip("library/mine.json/sink");
+      return v.figure.motion.library[0].opened!.clips[0].frames;
+    };
+    const [taken, placed] = [await play(31), await play(30)]; // a second at 30 fps has 31
+    const spine = m.joints.findIndex((j) => j.name === "spine_01");
+    expect(taken.rootTranslation[30]).toEqual([0, 0.5, 0]);
+    expect(taken.rotations[30][spine].angleTo(turn)).toBeLessThan(1e-6);
+    expect(taken.rotations[30][spine + 1].angleTo(new THREE.Quaternion())).toBe(0);
+    expect(placed.rootTranslation).toHaveLength(31);
+    expect(placed.rootTranslation[30]).not.toEqual([0, 0.5, 0]);
   });
 
   it("shows the poses and clips of a file opened beside the examples, each by a key that names the file", async () => {

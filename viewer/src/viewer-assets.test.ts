@@ -1,23 +1,43 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { fileURLToPath } from "node:url";
+import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 // What the shot tool removes from the folder it renders into, and the library a viewer takes along
 // (tools/viewer-assets.mjs, used by tools/viewer-shots.mjs and `pnpm viewer:build`).
-const { libraryFolders, pruneShots } = await import(new URL("../../tools/viewer-assets.mjs", import.meta.url).href);
+const { bakedBeside, libraryFolders, pruneShots } = await import(
+  new URL("../../tools/viewer-assets.mjs", import.meta.url).href
+);
 const dir = mkdtempSync(join(tmpdir(), "shots-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("the library of a viewer to put online", () => {
   afterAll(() => vi.unstubAllEnvs());
 
-  it("is none but one that VIEWER_LIBRARY names", () => {
+  it("is the repository's, and another only where VIEWER_LIBRARY names one", () => {
     vi.stubEnv("VIEWER_LIBRARY", undefined);
-    expect(libraryFolders()).toHaveLength(2); // each body's
-    expect(libraryFolders({ publish: true })).toEqual([]);
+    const motion = fileURLToPath(new URL("../../motion", import.meta.url));
+    expect(libraryFolders({ publish: true }).map((f: string) => resolve(f))).toEqual([motion, join(motion, "female")]);
     vi.stubEnv("VIEWER_LIBRARY", "/moves");
     expect(libraryFolders({ publish: true })).toEqual([resolve("/moves")]);
+    vi.stubEnv("VIEWER_LIBRARY", "");
+    expect(libraryFolders({ publish: true })).toEqual([]);
+  });
+
+  it("takes the baked frames beside a file that were baked on the skeleton shown", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const folder = mkdtempSync(join(tmpdir(), "motion-"));
+    onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+    mkdirSync(join(folder, "bars"));
+    for (const name of ["pull_up.json.deflate", "dip.json.deflate", "notes.txt"]) {
+      writeFileSync(join(folder, "bars", name), "");
+    }
+    expect(bakedBeside(folder, "bars.json", "key")).toEqual([]); // baked on nobody knows what
+    writeFileSync(join(folder, "skeleton.sha256"), "key\n");
+    expect(bakedBeside(folder, "bars.json", "key")).toEqual(["dip", "pull_up"]);
+    expect(bakedBeside(folder, "bars.json", "another")).toEqual([]);
+    expect(bakedBeside(folder, "floor.json", "key")).toEqual([]);
   });
 });
 
