@@ -43,7 +43,7 @@ STRETCHED = 1.045
 # passes the threshold.
 FULL = 1.2
 LAYERS = ("muscles", "connective")
-NOT_SPANNING = {"larynx"}
+NOT_SPANNING = {"larynx", "pelvic_floor"}  # the pelvic floor closes the pelvis, whose bones do not move apart
 # Bones a structure lies on without attaching to them, which the contact test cannot tell apart: the
 # rib cage under the shoulder blade, femur and tibia where muscles pass behind the knee, the collarbone
 # where it meets the sternum and the acromion.
@@ -58,6 +58,10 @@ NOT_ATTACHED = {
     "trapezius_middle": ("clavicle",),
     "infrahyoid_muscles": ("clavicle",),
 }
+
+# Structures one end of which lies on its bone with fewer vertices than MIN_CONTACTS at `CONTACT`, and the distance
+# that finds it: without the tenth rib the internal oblique would lengthen where the trunk bends forward.
+FURTHER = {"internal_oblique": 0.006}
 
 
 @dataclass(frozen=True)
@@ -307,7 +311,7 @@ def attachments(m):
                 out.pop(sk.index(name), None)  # the right twin or the midline; the left is mirrored below
         return out
 
-    contacts = _units(m, {inst.id: found(inst) for inst in own})
+    contacts = _units(m, {inst.id: found(inst, FURTHER.get(inst.structure.id, CONTACT)) for inst in own})
     for inst in own:
         for reach in REACH:
             if len(_groups(contacts[inst.id])) < 2:

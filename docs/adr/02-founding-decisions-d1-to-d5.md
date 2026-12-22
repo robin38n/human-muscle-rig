@@ -1,11 +1,10 @@
 # 2. Founding decisions D1 to D5
 
-**D1, the six missing muscles.** Release 4.0 lacks rectus abdominis, latissimus dorsi, internal oblique, transversus abdominis, quadratus lumborum and multifidus. Release 3.0 has them, but its README and file headers still say CC BY-SA 2.1 JP (sources.md).
+**D1, the six muscles of the trunk that release 4.0 lacks:** rectus abdominis, latissimus dorsi, internal oblique, transversus abdominis, quadratus lumborum and multifidus.
 
-- **Chosen, A:** build on 4.0 and fill the gaps by script. The abs are carved from the external-oblique sheet, which carries the six-pack relief; the lats and the four deep muscles are generated over what lies beneath them. The assets stay unambiguously CC BY 4.0, at the cost of plainer generated lats.
-- **Rejected, B:** use 3.0 and rely on the licence page. A licensor who disagrees forces a relicence or a rebase, and 3.0 and 4.0 differ everywhere, so they do not mix.
-- **Rejected, C:** accept ShareAlike (3.0 or Z-Anatomy), which buys nothing A cannot reach.
-- 3.0 stays out for good (owner).
+- **Chosen: they come from release 3.0**, which is under CC BY 4.0 as 4.0 is ([sources.md](../sources.md)). It shows the same man in another posture: laid onto its namesake a bone of the trunk is 0.1 to 1.5 mm off on average, but it lies 1 to 2 cm elsewhere, turned by up to 9°. One smooth map, fitted on the bones and muscles both releases have, carries 3.0 onto 4.0 (`pipeline/older.py`); parts left out of its fit land 1.3 mm off on average for bones and 2.0 mm for muscles. How each of the six is taken: [ADR 8](08-geometry-weights-shading-and-x-ray.md).
+- **Rejected: building them by script** from what lies around them. Measured against the source's, the latissimus ended 2.5 cm above the iliac crest and hardly touched the humerus, the rectus had nearly twice the volume, the quadratus lumborum lay a centimetre too far out, and the multifidus was a filling between its neighbours.
+- **Rejected: sources under ShareAlike** (Z-Anatomy), which would put the release under their terms.
 
 | Decision | Outcome |
 |---|---|

@@ -65,7 +65,7 @@ Needs [uv](https://docs.astral.sh/uv/), Node 22.12+ and [pnpm](https://pnpm.io).
 ```sh
 npm install -g pnpm                 # once
 uv sync && pnpm install && pnpm exec playwright install chromium
-uv run python -m pipeline fetch     # 143 MB of BodyParts3D source data; the server is slow
+uv run python -m pipeline fetch     # 278 MB of BodyParts3D source data; the server is slow
 uv run python -m pipeline all       # geometry, build, renders, checks
 uv run python -m pipeline all --body female   # the same for the female body
 pnpm viewer                         # http://localhost:8080
@@ -178,7 +178,7 @@ Design and decisions: [docs/adr/README.md](docs/adr/README.md); the viewer's int
 |---|---|
 | The repository: pipeline, rig definitions, catalog, schemas, viewer, tools, tests and docs | [MIT](LICENSE) |
 | The release, every file the pipeline generates (models, clips, setups, palette, metadata, motion and reference data), and the pictures in `docs/img` | [CC BY 4.0](LICENSES/CC-BY-4.0.txt) |
-| BodyParts3D release 4.0: the source meshes the build downloads and the release is adapted from, and its element IDs and concept names in `catalog/structures.yaml` | CC BY 4.0, © The Database Center for Life Science |
+| BodyParts3D releases 4.0 and 3.0: the source meshes the build downloads and the release is adapted from, and the element IDs and concept names in `catalog/structures.yaml` | CC BY 4.0, © The Database Center for Life Science |
 
 If you ship the release files or anything made from them, show this credit where your app lists its licences:
 
@@ -188,7 +188,7 @@ The files carry the same text in their metadata. Details, the modifications made
 
 ## References
 
-- **BodyParts3D**, release 4.0, Database Center for Life Science (DBCLS), distributed by the NBDC Life Science Database Archive. [doi:10.18908/lsdba.nbdc00837-000](https://doi.org/10.18908/lsdba.nbdc00837-000). The only third-party geometry in the model. The build uses exactly two files of that release, pinned by checksum: the polygon meshes `isa_BP3D_4.0_obj_99.zip` ([doi:10.18908/lsdba.nbdc00837-007](https://doi.org/10.18908/lsdba.nbdc00837-007)) and the table `isa_element_parts.txt`; the checksums are in [docs/sources.md](docs/sources.md).
+- **BodyParts3D**, releases 4.0 and 3.0, Database Center for Life Science (DBCLS), distributed by the NBDC Life Science Database Archive. [doi:10.18908/lsdba.nbdc00837-000](https://doi.org/10.18908/lsdba.nbdc00837-000). The only third-party geometry in the model. The build uses exactly four files, pinned by checksum. Of release 4.0: the polygon meshes `isa_BP3D_4.0_obj_99.zip` ([doi:10.18908/lsdba.nbdc00837-007](https://doi.org/10.18908/lsdba.nbdc00837-007)) and the table `isa_element_parts.txt`. Of [release 3.0](https://dbarchive.biosciencedbc.jp/data/bodyparts3d/20110915/README_e.html), for six muscles of the trunk that 4.0 lacks: `BodyParts3D_3.0_obj_99.zip` and `parts_list_e.txt`. The checksums are in [docs/sources.md](docs/sources.md).
 - Mitsuhashi N, Fujieda K, Tamura T, Kawamoto S, Takagi T, Okubo K. *BodyParts3D: 3D structure database for anatomical concepts.* Nucleic Acids Research 37 (Database issue): D782–D785, 2009. [doi:10.1093/nar/gkn613](https://doi.org/10.1093/nar/gkn613)
 - FIPAT. *Terminologia Anatomica.* 2nd ed. FIPAT.library.dal.ca. Federative International Programme for Anatomical Terminology, 2019. The Latin names of the structures.
 - Built with [Blender](https://www.blender.org) (`bpy`), [OpenUSD](https://openusd.org) (`usd-core`), NumPy and SciPy for the pipeline; [three.js](https://threejs.org), [Svelte](https://svelte.dev) and [Vite](https://vite.dev) for the viewer; [glTF-Validator](https://github.com/KhronosGroup/glTF-Validator) and [glTF-Transform](https://gltf-transform.dev) for checks and compression.

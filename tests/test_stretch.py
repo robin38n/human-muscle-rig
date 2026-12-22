@@ -250,6 +250,13 @@ def test_side_bend_stretches_the_flank_it_bends_away_from(shipped):
 
 
 @built
+def test_a_crunch_stretches_nothing_that_bends_the_trunk_forward(shipped):
+    _, of = shipped
+    belly = {"rectus_abdominis", "external_oblique", "internal_oblique", "transversus_abdominis", "pelvic_floor"}
+    assert not {b + side for b in belly for side in ("_r", "_l")} & stretched(of("crunch_top"))
+
+
+@built
 def test_arms_overhead_stretch_the_lats_and_the_long_head_of_the_triceps(shipped):
     _, of = shipped
     r = stretched(of("arms_overhead"))

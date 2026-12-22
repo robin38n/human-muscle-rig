@@ -2,7 +2,8 @@
 # covering faces take a cell of their own, so that the deep structure's highlight or role shows there.
 #
 # deep      structures shown through the coverings, highlighted or with a role.
-# depth_mm  how far below a covering face a ray along its inward normal may reach them, before any bone.
+# depth_mm  how far below a covering face a ray along its inward normal may reach them, before any bone or the
+#           muscles between the ribs.
 # variants  models the entry is cut into: full, lite.
 # covering  structures whose faces carry the patch, each with its cell and, where it differs from the entry's, its
 #           own variants. Cells are append-only like the structure cells: never renumber or reuse. The right side
@@ -20,8 +21,8 @@ patches:
     depth_mm: 90
     variants: [full, lite]
     covering:
-      - {structure: external_oblique, cell: 334, variants: [lite]}  # the full model: all of it shared (cell 378)
       - {structure: sartorius, cell: 336}
+      # not the external oblique (its cell 334 retired): all of it shared with the obliques beneath it (cell 378)
       # not the rectus femoris (its cell 338 retired): 4 cm² in two spots on the full model, under the
       # size of a region (ADR 19)
   - deep: [vastus_intermedius]

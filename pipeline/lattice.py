@@ -21,7 +21,7 @@ class Body:
     depth: np.ndarray  # metres below the skin
     index: dict = field(default_factory=dict)  # structure id -> label value
     raw: dict = field(default_factory=dict)  # structure id -> source occupancy before competition
-    cache: dict = field(default_factory=dict)  # intermediate results shared between generators
+    edge: dict = field(default_factory=dict)  # structure id -> how far from the midline it reaches, per row (metres)
     solid: dict = field(default_factory=dict)  # structure id -> (grid, mask): meshed as is, may overlap others
     part: np.ndarray | None = None  # per voxel, 1-based index into `parts` for bone voxels
     parts: list = field(default_factory=list)  # (structure id, part key) of every rigid bone part
@@ -56,6 +56,7 @@ class Body:
             self.depth[block],
             self.index,
             {k: v[block] for k, v in self.raw.items()},
+            {k: v[block[1]] for k, v in self.edge.items()},
             solid=self.solid,
             part=self.part[block],
             parts=self.parts,

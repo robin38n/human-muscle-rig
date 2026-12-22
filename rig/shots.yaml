@@ -113,7 +113,7 @@ shots:
   - {name: pike_push_up_half_q, clip: pike_push_up, time: 1.1, view: [35, 12], highlight: {groups: [shoulders, triceps]}}
   - {name: pike_push_up_bottom_back_q, clip: pike_push_up, time: 2.0, view: [150, 20], highlight: {groups: [triceps, upper_back]}}
   # ---- on the rings: hanging, and supported with the rings leaning off their straps beside the forearms
-  - {name: ring_hang_q, pose: ring_hang, view: [35, 8], highlight: {groups: [lats, forearm_flexors, shoulders]}}
+  - {name: ring_hang_q, pose: ring_hang, view: [145, 8], highlight: {groups: [lats, forearm_flexors, shoulders]}}
   - {name: ring_support_q, pose: ring_support, view: [35, 8], highlight: {groups: [chest, shoulders]}}
 
 # The lighter model (ADR 13): normal view only, framed round its own surface, placed as the full model.

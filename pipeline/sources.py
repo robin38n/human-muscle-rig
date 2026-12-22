@@ -7,6 +7,7 @@ import urllib.request
 from .paths import CACHE
 
 BASE = "https://dbarchive.biosciencedbc.jp/data/bodyparts3d/LATEST/"
+BASE_3 = "https://dbarchive.biosciencedbc.jp/data/bodyparts3d/20110915/"
 SOURCES = {
     "bp3d_meshes": {
         "file": "isa_BP3D_4.0_obj_99.zip",
@@ -19,6 +20,18 @@ SOURCES = {
         "url": BASE + "isa_element_parts.txt",
         "sha256": "a3de74423f943b0d724ae8f59b3a817f87c423a544f8db98113b1980817cbeaf",
         "bytes": 1_142_159,
+    },
+    "bp3d_3_meshes": {
+        "file": "BodyParts3D_3.0_obj_99.zip",
+        "url": BASE_3 + "BodyParts3D_3.0_obj_99.zip",
+        "sha256": "5ca7f9c4e1663174dfedc8d5a4e8f7efdc7779fd3df307c2c85a4f768ccc5edc",
+        "bytes": 134_338_019,
+    },
+    "bp3d_3_names": {
+        "file": "parts_list_e.txt",
+        "url": BASE_3 + "parts_list_e.txt",
+        "sha256": "824a34ed939a53375037d0d68b88ad2b63b1f0ae15a585632af2a63c2ab2e4af",
+        "bytes": 49_357,
     },
 }
 LICENSE = "CC BY 4.0"

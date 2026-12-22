@@ -68,7 +68,8 @@ def scene(name="body"):
     m = model.Model(chain_skeleton(), {name: layer}, instances)
     grid = voxel.Grid((-56, -16, -24), (56, 72, 40), H)  # x from -0.14 to the midline
     label = np.zeros(grid.shape, np.uint16)
-    lattice = patches.Lattice(grid, label, np.zeros(grid.shape, bool), ["cover", "other", "deep", "deeper", "bone"])
+    ids = ["cover", "other", "deep", "deeper", "bone", "intercostals"]
+    lattice = patches.Lattice(grid, label, np.zeros(grid.shape, bool), ids)
     fill(lattice, COVER, 1)
     fill(lattice, DEEP, 3)
     return m, lattice
@@ -160,13 +161,14 @@ def test_applying_twice_changes_nothing_more(exact, uncut):
     assert np.array_equal(m.layers["body"].F, first.F) and np.array_equal(m.layers["body"].cell, first.cell)
 
 
-def test_bone_between_them_blocks_the_patch_and_too_little_depth_does_not_reach(exact):
+def test_the_rib_cage_between_them_blocks_the_patch_and_too_little_depth_does_not_reach(exact):
     m, lattice = scene()
     assert [p["faces"] for p in patches.apply(m, "lite", [entry(["deep"], [("cover", 334)], depth=15)], lattice)] == [
         0, 0]  # fmt: skip
-    m, lattice = scene()
-    fill(lattice, ((-0.08, 0.03, -0.0025), (-0.06, 0.07, 0.0)), 5)
-    assert [p["faces"] for p in patches.apply(m, "lite", [entry(["deep"], [("cover", 334)])], lattice)] == [0, 0]
+    for wall in (5, 6):  # bone, and what closes the rib cage between the bones
+        m, lattice = scene()
+        fill(lattice, ((-0.08, 0.03, -0.0025), (-0.06, 0.07, 0.0)), wall)
+        assert [p["faces"] for p in patches.apply(m, "lite", [entry(["deep"], [("cover", 334)])], lattice)] == [0, 0]
 
 
 def test_a_model_without_the_deep_structure_or_the_bone_gets_the_same_patches_and_the_bone_still_blocks(exact, uncut):
@@ -423,6 +425,33 @@ def test_on_both_models_the_border_is_cut_across_the_faces_as_a_smooth_line():
         )
         strays[variant] = inner(regions.outlines(m, variant, lattice, entries))
     assert strays["lite"].max() < 1.5e-3 and strays["full"].max() < 1.5e-3  # a line, not the steps of the 5 mm tiles
+
+
+def test_on_the_lighter_model_the_border_between_a_muscle_and_its_aponeurosis_is_a_smooth_line_too(monkeypatch):
+    monkeypatch.setattr(patches, "ONE_SHEET", (("cover", "other"),))
+    entries, strays = [entry(["deep"], [("cover", 334), ("other", 336)])], {}
+    for variant in ("lite", "full"):
+        m, lattice = scene("muscles")
+        fill(lattice, DEEP, 0)  # no patch at all
+        layer = m.layers["muscles"]
+        C, cell = layer.V[layer.F].mean(1), layer.cell[layer.F[:, 0]].astype(int)
+        beyond = np.isin(cell, (CELL["cover"], CELL["cover"] + 1)) & (C[:, 1] - 0.05 > 0.4 * (0.07 - np.abs(C[:, 0])))
+        cell[beyond] += CELL["other"] - CELL["cover"]
+        m.layers["muscles"] = patches.cut(layer, cell)  # along the edges of the tiles, in steps
+        patches.apply(m, variant, entries, lattice)
+        after = m.layers["muscles"]
+        V, F = after.V.astype(np.float64), after.F.astype(np.int64)
+        cell = after.cell[F[:, 0]].astype(int)
+        U, welded = patches._weld(V, F)
+        edges, (a, b) = patches._adjacent(welded)
+        P = U[np.unique(edges[(cell[a] == CELL["cover"]) & (cell[b] == CELL["other"])
+                              | (cell[a] == CELL["other"]) & (cell[b] == CELL["cover"])])]  # fmt: skip
+        P = P[(P[:, 0] > -0.11) & (P[:, 0] < -0.03) & (P[:, 2] > 0.015)]
+        strays[variant] = np.abs(P[:, 1] - 0.05 - 0.4 * (P[:, 0] + 0.07)).max() / np.hypot(1, 0.4)
+        assert np.allclose(after.UV[:, 0], (after.cell + 0.5) / catalog.PALETTE_CELLS)
+        for c in (CELL["cover"], CELL["other"]):
+            assert np.allclose(after.V[after.cell == c + 1] * [-1, 1, 1], after.V[after.cell == c])
+    assert strays["lite"] < 1.5e-3 < strays["full"]  # which has two meshes there, each with its own border
 
 
 def test_a_straight_outline_does_not_stray_steps_and_spikes_do():
