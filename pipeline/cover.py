@@ -61,7 +61,8 @@ SKIN_JOINED = {"upper_arm": 0.14, "thigh": 0.16}  # the upper arm gets its own c
 # the slit under the arm: metres to the nearer structure that it needs on each side, how far below where it has less it
 # ends, how fast it rises from there to the front (metres per metre), the highest it goes, down the way from shoulder to
 # elbow (106 mm under the acromion: men's armpits lie at 0.762 of their stature, ANSUR), and how round its edges are
-FOLD_ROOM, FOLD_UNDER, FOLD_RISE, FOLD_END, FOLD_ROUND = 0.002, 0.006, 0.7, 0.28, 0.004
+FOLD_ROOM, FOLD_UNDER, FOLD_RISE, FOLD_END, FOLD_ROUND = 0.0035, 0.006, 0.7, 0.28, 0.004
+FOLD_SKIN = 0.0028  # metres left beside it to the structures of either side, for thin skin, a trace of fat and a margin
 FOLD_EVEN = 0.006  # metres over which its course and its width are evened out
 FOLD_FINE = (0.05, 0.009)  # within so many metres of its end no edge of the skin is longer than the second
 # the skin after decimation: the body, the head without the margins of the lids and the lips, both hands, both feet
@@ -77,7 +78,8 @@ FACE_CLEAR = 0.0003  # leave room for both surfaces to round to the compressed G
 MIN_FAT = 0.00035  # keep the two faces distinct even where the fat is compressed
 UNCROSS = 40  # rounds of thinning layers that cross
 THIN_BODY = 0.0012  # and the skin of the body where two folds of it lie close together
-THIN_SKIN = 0.0006  # what the skin of head, hands and feet keeps where there is little room over a muscle
+SLIM = 0.05  # metres from the end of the armpit's fold within which the skin of the body gives way as well
+THIN_SKIN = 0.0006  # what the skin of head, hands, feet and armpit keeps where there is little room over a muscle
 FAIR = {"eyebrows": 20, "lips": 8}  # rounds of evening out a border's points along it, 6 for the others
 EVEN = 0.0012  # metres over which the borders of lips and brows are evened out
 RISE = 0.002  # metres by which the finer skin rises at most over a muscle that its fat's faces would cut
@@ -216,7 +218,7 @@ def _axilla(body, occ, skeleton, structure_limb, log=print):
     end = np.minimum(end, shoulder[1] - FOLD_END * (shoulder[1] - elbow[1]))
     end = (end[:, None] + FOLD_RISE * np.maximum(z[None] - z[:, None], 0)).min(axis=0)
     end = ndimage.gaussian_filter1d(end, 0.004 / g.h, mode="nearest")
-    half = ndimage.gaussian_filter(np.clip(room - 0.0012, 0.0013, 0.0025), FOLD_EVEN / g.h)
+    half = ndimage.gaussian_filter(np.clip(room - FOLD_SKIN, 0.0013, 0.0025), FOLD_EVEN / g.h)
     slit = -lite.either(away - half, y[along][None, :, None] - end, FOLD_ROUND)
     deep = np.flatnonzero(room[np.searchsorted(-below, -0.6)] < 0.012)
     row = np.clip(np.searchsorted(y[along], end) - 1, 0, len(below) - 1)
@@ -295,10 +297,10 @@ def _unit(v):
     return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-12)
 
 
-def _clear_faces(V, n, dermis, thick, fine, still, F, covered, mirror, beneath, mean):
+def _clear_faces(V, n, dermis, thick, thinnest, fine, still, F, covered, mirror, beneath, mean):
     """A triangle can cut across a muscle even if all three vertices clear it. For each crossing, shift its
     corners by the height of the protruding tissue above the triangle's plane. Take small steps as the plane
-    itself turns. Compress the fat first, on head, hands and feet then the skin, then move both layers together where
+    itself turns. Compress the fat first, then the skin down to its `thinnest`, then move both layers together where
     they are already very thin, but not the vertices `still`. Returns (the skin, the vertices of faces that still
     cross)."""
     faces, was = F[covered[F].any(axis=1)], V
@@ -318,8 +320,8 @@ def _clear_faces(V, n, dermis, thick, fine, still, F, covered, mirror, beneath, 
         shift = np.zeros(len(V))
         np.maximum.at(shift, over, (height + 0.0002)[:, None])
         shift = np.minimum(np.maximum(shift, shift[mirror]), 0.0012)
-        for layer, least, here in ((thick, MIN_FAT, True), (dermis, THIN_SKIN, fine)):
-            taken = np.where(here, np.minimum(shift, layer - least), 0)
+        for layer, least in ((thick, MIN_FAT), (dermis, np.minimum(thinnest, dermis))):
+            taken = np.minimum(shift, layer - least)
             layer -= taken
             shift -= taken
         for _ in range(4):  # a rise of the finer skin runs out over a centimetre or two
@@ -417,21 +419,26 @@ def _raised(V, F, N, lift, mean, mirror):
     raise RuntimeError(f"The skin crosses itself at {(raised[crossing[:5]] * 1000).round(1).tolist()} mm")
 
 
-def _fit(V, F, wanted, covered, fine, still, beneath):
-    """Fit the two layers over the actual triangles of the model, before cutting the depots. Returns the skin, the way
-    in from every vertex, the thickness there of the skin and of the fat under it, and where there is no room for it."""
+def _fit(V, F, wanted, covered, fine, still, slim, beneath):
+    """Fit the two layers over the actual triangles of the model, before cutting the depots. `slim`: 0 to 1, how far the
+    skin of the body may give way to what is beneath, as it does at the end of the armpit's fold, where the source's
+    muscles leave little between them. Returns the skin, the way in from every vertex, the thickness there of the skin
+    and of the fat under it, and where there is no room for it."""
     mean = _neighbour_mean(V, F)
     mirror, N = _symmetric(V, F)
     dermis, fat = wanted
+    thinnest = np.where(fine, THIN_SKIN, dermis - slim * np.maximum(dermis - THIN_SKIN, 0))
+    gives = fine | (slim > 0)
     if not covered.all():  # it runs out thin towards its edges
         fat = np.minimum(fat, MIN_FAT + FEATHER * cKDTree(V[~covered]).query(V)[0])
-    margin = np.where(fine, FINE_MARGIN, MARGIN)
+    margin = np.where(fine, FINE_MARGIN, MARGIN - slim * (MARGIN - FINE_MARGIN))
 
     # Share a local shortage across the neighbouring skin. Two facing surfaces can each take less than half
     # the gap, so growing the fat cannot seal a fold or weld the thighs together. The form of head, hands and feet is
     # the source's own: there the skin rises only as far as the thinnest layers need, until they have it.
     # So does that of a body with an outline of its own, which was made to hold its fat.
-    least = np.where(fine, THIN_SKIN + MIN_FAT, dermis + (MIN_FAT if form.spec() else fat)) + margin
+    asked = MIN_FAT if form.spec() else np.maximum(fat - slim * (fat - MIN_FAT), MIN_FAT)
+    least = thinnest + np.where(fine, MIN_FAT, asked) + margin
     room = beneath.room(V)
     for turn in range(5):
         shortage = np.maximum(0, least - np.minimum(room, room[mirror]))
@@ -443,8 +450,8 @@ def _fit(V, F, wanted, covered, fine, still, beneath):
         V = _raised(V, F, N, _diffuse(V, F, shortage, np.where(fine, 0.008, 0.02)), mean, mirror)
         room = beneath.room(V)
     room = np.minimum(room, room[mirror])
-    thinned = np.clip(room - MIN_FAT - margin, THIN_SKIN, dermis)
-    dermis = np.where(fine, np.minimum(thinned, _diffuse(V, F, thinned, FINE_BLEND)), dermis)
+    thinned = np.clip(room - MIN_FAT - margin, thinnest, dermis)
+    dermis = np.where(gives, np.minimum(thinned, _diffuse(V, F, thinned, FINE_BLEND)), dermis)
     thick = np.clip(room - dermis - margin, MIN_FAT, np.maximum(fat, MIN_FAT))
     _, N = _symmetric(V, F)
     # Smooth the inset directions over sharp changes of curvature so the inner surface does not turn over.
@@ -452,7 +459,7 @@ def _fit(V, F, wanted, covered, fine, still, beneath):
     for _ in range(3):
         n = _unit(n + mean @ n)
     _keep_apart(V, F, n, dermis, thick, fine, covered, mirror)
-    V, stuck = _clear_faces(V, n, dermis, thick, fine, still, F, covered, mirror, beneath, mean)
+    V, stuck = _clear_faces(V, n, dermis, thick, thinnest, fine, still, F, covered, mirror, beneath, mean)
     return V, n, dermis, thick, stuck
 
 
@@ -728,14 +735,16 @@ def _refined(V, F, apex, log):
     return V, F
 
 
-def _outlined(V, F, N, mirror, part, inward, segment, skeleton, log):
+def _outlined(V, F, N, mirror, part, beneath, segment, skeleton, log):
     """The skin of a carried body moved to its own outline (form.shaped)."""
     mean, n = _neighbour_mean(V, F), N
     for _ in range(12):
         n = _unit(n + mean @ n)
     beside = np.clip(cKDTree(V[part > 0]).query(V)[0] / CUFF, 0, 1)
     moves = beside**2 * (3 - 2 * beside)
-    inward = np.minimum(inward, inward[mirror])
+    skin = np.array([subcutis.load()["skin"].get(name, 2.0) for name in subcutis.SEGMENTS])[segment] / 1000
+    room = beneath.room(V)
+    room = np.minimum(room, room[mirror]) - skin - 2 * MARGIN
     even = lambda values, width: _diffuse(V, F, values, width)  # noqa: E731
     # The carried lattice leaves waves a centimetre or two long; what evening out takes off longer forms comes back.
     smooth = even(V, WAVES)
@@ -743,7 +752,7 @@ def _outlined(V, F, N, mirror, part, inward, segment, skeleton, log):
         smooth = smooth + even(V - smooth, WAVES)
     V = V + (moves * (1 - form.cleft(V, N)))[:, None] * (smooth - V)
     V = (V + V[mirror] * [-1, 1, 1]) / 2
-    return form.shaped(V, F, n, mirror, moves, inward, segment, skeleton, even, log)
+    return form.shaped(V, F, n, mirror, moves, room, MIN_FAT, segment, skeleton, even, log)
 
 
 def _marked(V, F, by_id):
@@ -832,9 +841,7 @@ def _assemble(log):
     if (vertex_seg < 0).any():
         raise RuntimeError("Cannot assign a thickness outside the body's lattice")
     if form.spec():  # as carried it has his shape
-        skin = np.array([subcutis.load()["skin"].get(name, 2.0) for name in subcutis.SEGMENTS])[vertex_seg] / 1000
-        inward = np.maximum(_Beneath(m).room(V) - skin - MIN_FAT - 2 * MARGIN, 0)
-        V = _outlined(V, F, N, mirror, part, inward, vertex_seg, skeleton, log)
+        V = _outlined(V, F, N, mirror, part, _Beneath(m), vertex_seg, skeleton, log)
         mirror, N = _symmetric(V, F)
     beneath, bare, round_ = _Beneath(m), detail.bare(_right(V)), detail.bare(_right(V), BARE_ROUND)
     wanted = _wanted(V, F, vertex_seg, fine, skeleton)
@@ -852,7 +859,8 @@ def _assemble(log):
     B, Fc, depot = _smooth_borders(V, F, faces, mirror)
     del seg
     covered = np.isin(np.arange(len(V)), Fc[depot >= 0])
-    V, n, dermis, thick, stuck = _fit(V, F, wanted, covered, fine, round_ | (part == 5), beneath)
+    slim = np.where(fine, 0, np.clip(1 - cKDTree(apex).query(_right(V))[0] / SLIM, 0, 1))
+    V, n, dermis, thick, stuck = _fit(V, F, wanted, covered, fine, round_ | (part == 5), slim, beneath)
     B, Fc, depot = _uncrossed(V, F, n, dermis, thick, fine, faces, stuck, mirror, log)
     covered = np.isin(np.arange(len(V)), Fc[depot >= 0])
     outer = V - n * dermis[:, None]
@@ -864,7 +872,8 @@ def _assemble(log):
     if own:
         V, outer, W, gland, ribs = _breasts(V, F, N, W, outer, inner, mirror, m, own, log)
         mirror, N = _symmetric(V, F)
-    free = ~limb_end & ((part == 0) | (V[:, 1] < skeleton.positions[skeleton.index("neck_02"), 1]))
+    middle = np.mean([skeleton.positions[skeleton.index(name), 1] for name in ("neck_02", "head")])
+    free = ~limb_end & ((part == 0) | (V[:, 1] < middle))  # over it hardly anything follows the shoulders
     if own:
         free &= ribs < 0.5
     W = drape.fitted(V, F, W, _diffuse(V, F, W, drape.REACH), mirror, m, free, log)

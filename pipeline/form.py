@@ -5,12 +5,14 @@ other girths. So her skin first moves out by what her fat is thicker than his at
 then out or in, evenly round the trunk and each limb, until at every height she has his measures there times the ratio
 of women's to men's, as every measure of hers is made (ADR 43); `outline` in rig/bodies/<body>.yaml gives which heights
 of the two answer to each other and the ratios, which run smoothly between them. The girths are taken as ANSUR's tape
-does, as the convex hull of a section. Head, hands and feet stay.
+does, as the convex hull of a section. Nowhere does it move in so far that less than KEEP of her fat stays: a height
+whose measure would take more keeps what it has over. Head, hands and feet stay.
 """
 
 import functools
 
 import numpy as np
+from scipy import ndimage
 from scipy.interpolate import PchipInterpolator
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
@@ -20,11 +22,15 @@ from . import meshops, subcutis
 from .paths import BODIES, BODY
 
 EVERY = 0.006  # shares of her stature between the heights she is measured at
+WAIST = 0.018  # shares of her stature over which what is asked is evened out, so that her waist is no corner
+BEND = 0.012  # shares of her stature over which the move is evened out along the body, where its levels end too
 ROUNDS = 10  # rounds of measuring and moving
 MOST = 0.04  # metres
 SHARE = 0.42  # of a gap to another part of the skin that one side may take
 FAR = 0.05  # metres: a limit farther off is none
 LIMIT_EVEN = 0.01  # metres over which the limits of a move are evened out
+KEEP = 0.6  # the share of her fat that stays at least wherever her measures ask for less
+ROUND = 0.01, 2  # metres over which the move is evened out where it has come to a limit, and how often
 EVEN = 0.035  # metres over which the difference of the fat is evened out along the skin
 
 
@@ -92,30 +98,32 @@ def _asked(limb, places):
     at every height, all along between the `places` of the file, times the ratio there."""
     order = np.argsort(places[:, 1])
     to_his, ratio = (PchipInterpolator(places[order, 1], places[order][:, columns]) for columns in (0, slice(2, None)))
-    out = []
-    for height in np.arange(places[:, 1].min(), places[:, 1].max() + 1e-9, EVERY):
-        breadth, depth, girth = _size(_section(*_his_skin(), float(to_his(height)), limb))
-        wide, *deep = ratio(height)
-        trunk = limb == "trunk"
-        out.append((limb, height, (breadth * wide, depth * deep[0]) if trunk else (girth * wide,) * 2,
-                    deep[1] if trunk else 0.5))  # fmt: skip
-    return out
+    heights = np.arange(places[:, 1].min(), places[:, 1].max() + 1e-9, EVERY)
+    his = np.array([_size(_section(*_his_skin(), float(to_his(height)), limb)) for height in heights])
+    if limb == "trunk":
+        asked, behind = his[:, :2] * ratio(heights)[:, :2], ratio(heights)[:, 2]
+    else:
+        asked, behind = his[:, [2, 2]] * ratio(heights)[:, :1], np.full(len(heights), 0.5)
+    asked = ndimage.gaussian_filter1d(asked, WAIST / EVERY, axis=0, mode="nearest")
+    return [(limb, *level) for level in zip(heights, asked, behind)]
 
 
 # ------------------------------------------------------------------------------------------------- moving
 
 
 def _between(V, N, levels, even, arm):
-    """Metres out for every vertex: `even` at the levels of its limb, smoothly between them and running out beyond, by
-    how far it faces to the side, to the front or to the back."""
+    """Metres out for every vertex: `even` (side, front, back) at the levels of its limb, smoothly between them and
+    running out beyond, by how far it faces to the side, to the front or to the back."""
     still, out, height = spec()["still"], np.zeros(len(V)), (V[:, 1] - V[:, 1].min()) / np.ptp(V[:, 1])
     side, ahead = N[:, [0, 2]].T / np.maximum(np.linalg.norm(N[:, [0, 2]], axis=1), 1e-9)
     faces = np.column_stack([side**2, np.maximum(ahead, 0) ** 2, np.maximum(-ahead, 0) ** 2])
     for mine, limbs, ends in ((~arm, ("trunk", "leg"), still["body"]), (arm, ("arm",), still["arm"])):
-        at = [(share, even[k, 0], 2 * (1 - behind) * even[k, 1], 2 * behind * even[k, 1])
-              for k, (limb, share, _, behind) in enumerate(levels) if limb in limbs]  # fmt: skip
+        at = [(share, *even[k]) for k, (limb, share, *_) in enumerate(levels) if limb in limbs]
         at = np.array(sorted(at + [(end, 0.0, 0.0, 0.0) for end in ends]))
-        here = PchipInterpolator(at[:, 0], at[:, 1:])(np.clip(height[mine], at[0, 0], at[-1, 0]))
+        grid = np.linspace(at[0, 0], at[-1, 0], 400)
+        along = PchipInterpolator(at[:, 0], at[:, 1:])(grid)
+        along = ndimage.gaussian_filter1d(along, BEND / (grid[1] - grid[0]), axis=0, mode="nearest")
+        here = np.column_stack([np.interp(height[mine], grid, column) for column in along.T])
         out[mine] = (here * faces[mine]).sum(axis=1)
     return out
 
@@ -128,23 +136,30 @@ def cleft(V, N):
     return np.exp(-((V[:, 0] / 0.012) ** 2)) * t * (N[:, 2] < 0.2)
 
 
-def shaped(V, F, N, mirror, moves, inward, segment, skeleton, diffuse, log=print):
+def _outermost(V, height, share, mine):
+    """The vertices of the right half that give a section at a share of the stature its breadth and its depth: those
+    farthest to the side, to the front and to the back."""
+    near = np.flatnonzero(mine & (V[:, 0] <= 0) & (np.abs(height - share) < EVERY))
+    return [near[np.argsort(way)[:3]] for way in (V[near, 0], -V[near, 2], V[near, 2])]
+
+
+def shaped(V, F, N, mirror, moves, room, thinnest, segment, skeleton, diffuse, log=print):
     """Her skin moved to her outline. `N`: its normals, evened out; `moves`: how much every vertex takes part, 0 on
-    head, hands and feet; `inward`: the metres it can go in at most; `segment`: its segment (subcutis.SEGMENTS);
-    `diffuse(values, metres)` evens out along the skin."""
+    head, hands and feet; `room`: the metres from under the skin to what is beneath, of which it leaves `thinnest`
+    everywhere; `segment`: its segment (subcutis.SEGMENTS); `diffuse(values, metres)` evens out along the skin."""
     from . import shape
 
     own, ratio = spec(), shape.load(skeleton.body)["stature"]
     area = np.bincount(F.ravel(), weights=np.repeat(meshops.face_areas(V, F) / 3, 3))
-    hers, his = (sum(subcutis.targets(V, area, segment, skeleton, body)) for body in (skeleton.body, BODIES[0]))
-    more = diffuse((hers - his * ratio) * moves, EVEN)
+    (skin, fat), his = (subcutis.targets(V, area, segment, skeleton, body) for body in (skeleton.body, BODIES[0]))
+    more = diffuse((skin + fat - sum(his) * ratio) * moves, EVEN)
     levels = [level for limb in ("trunk", "leg", "arm") for level in _asked(limb, np.array(own[limb]))]
     arm = np.isin(segment, [subcutis.SEGMENTS.index(s) for s in ("upper_arm", "forearm", "hand")])
-    surface, room = meshops.triangle_tree(V, F), np.full(len(V), np.inf)
+    surface, most = meshops.triangle_tree(V, F), np.full(len(V), np.inf)
     for k in np.flatnonzero(moves > 0):  # across a gap to another part of the skin each takes less than half of it
-        gap = surface.ray_cast(V[k] + 1e-5 * N[k], N[k], 0.08)[3]
+        _, _, face, gap = surface.ray_cast(V[k] + 1e-5 * N[k], N[k], 0.08)
         if gap is not None:
-            room[k] = SHARE * gap
+            most[k] = SHARE * gap * (2 - moves[F[face]].mean())  # and its share too where that stays, as a hand does
     i, j = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]).T
 
     def under(limit):
@@ -158,24 +173,44 @@ def shaped(V, F, N, mirror, moves, inward, segment, skeleton, diffuse, log=print
         low = np.minimum(diffuse(low, LIMIT_EVEN), limit)
         return np.minimum(low, low[mirror])
 
-    room, inward = under(room), under(inward)
+    # on the whole KEEP of her fat stays, less of it only over a bone or a muscle that stands out
+    most = under(most)
+    least = np.maximum(-under(np.maximum(room - thinnest, 0)), diffuse(KEEP * fat - np.minimum(room, FAR), EVEN / 2))
+
+    def within(metres):
+        return np.clip(metres, np.minimum(least, most) * moves, most)
 
     def lifted(metres):
-        out = V + N * np.clip(metres, -inward, np.maximum(room, -inward))[:, None]
+        for _ in range(ROUND[1]):  # no edge where a limit begins
+            metres = diffuse(within(metres), ROUND[0])
+        out = V + N * metres[:, None]
         return (out + out[mirror] * [-1, 1, 1]) / 2
 
-    even = np.zeros((len(levels), 2))  # metres further out at each level, at its sides and at its front and back
+    height = (V[:, 1] - V[:, 1].min()) / np.ptp(V[:, 1])
+    even = np.zeros((len(levels), 3))  # metres further out at each level, at its sides, its front and its back
     for _ in range(ROUNDS):
         metres = more + _between(V, N, levels, even, arm) * moves
         moved, off = lifted(metres), []
-        for k, (limb, height, asked, _) in enumerate(levels):
-            breadth, depth, girth = _size(_section(moved, F, height, limb))
-            missing = np.subtract(asked, (breadth, depth)) / 2 if limb == "trunk" else (asked[0] - girth) / (2 * np.pi)
-            off.append(np.abs(missing).max() * 2)
+        for k, (limb, share, asked, behind) in enumerate(levels):
+            breadth, depth, girth = _size(_section(moved, F, share, limb))
+            if limb == "trunk":
+                wide, deep = np.subtract(asked, (breadth, depth)) / 2
+                missing = np.array([wide, 2 * (1 - behind) * deep, 2 * behind * deep])
+                # what its limits refuse is asked no further, or the skin beside it would go in for it
+                stuck = [(metres[v] <= least[v] * moves[v]).all() for v in _outermost(moved, height, share, ~arm)]
+                stuck[1] = stuck[2] = stuck[1] or stuck[2]
+                missing[(missing < 0) & stuck] = 0
+                off.append(((breadth - asked[0]) * 1000, (depth - asked[1]) * 1000, share))
+            else:
+                missing = np.full(3, (asked[0] - girth) / (2 * np.pi))
+                off.append(((girth - asked[0]) * 1000, 0.0, share))
             even[k] = np.clip(even[k] + 0.8 * missing, -MOST, MOST)
     for limb in ("trunk", "leg", "arm"):
-        worst = max((missing, height) for (name, height, *_), missing in zip(levels, off) if name == limb)
-        log(f"outline: her {limb} within {worst[0] * 1000:.1f} mm of what is asked, worst at {worst[1]:.3f} of stature")
+        mine = np.array([o for (name, *_), o in zip(levels, off) if name == limb])
+        what = [("breadth", 0), ("depth", 1)] if limb == "trunk" else [("girth", 0)]
+        worst = [(name, *mine[np.abs(mine[:, k]).argmax()][[k, 2]]) for name, k in what]
+        log(f"outline: her {limb} off what is asked by at most "
+            + ", ".join(f"{by:+.1f} mm in {name} at {at:.3f} of stature" for name, by, at in worst))  # fmt: skip
     for _ in range(40):  # what now reaches into another part of the skin goes back
         crossing = meshops.crossing(moved, F)
         if not len(crossing):
@@ -184,6 +219,6 @@ def shaped(V, F, N, mirror, moves, inward, segment, skeleton, diffuse, log=print
         there[crossing] = 1
         back = np.maximum(np.clip(3 * diffuse(there, LIMIT_EVEN), 0, 1), there)  # with the skin round it
         back = np.maximum(back, back[mirror])
-        room, metres = room * (1 - 0.4 * back), metres * (1 - 0.4 * back)
+        most, metres = most * (1 - 0.4 * back), metres * (1 - 0.4 * back)
         moved = lifted(metres)
     raise RuntimeError(f"Her outline crosses itself at {(moved[crossing[:5]] * 1000).round(1).tolist()} mm")

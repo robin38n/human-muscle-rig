@@ -300,12 +300,19 @@ def _decimated(V, F, owner, targets):
     return lite.closed(V, F)
 
 
+def _met(V, F):
+    """The points where a skin reaches into itself or two folds of it have come to share an edge."""
+    edges = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1)
+    edges, faces = np.unique(edges, axis=0, return_counts=True)
+    return np.union1d(meshops.crossing(V, F), edges[faces != 2])
+
+
 def _apart(V, F, dense, owner, log):
     """A decimated skin mended, its folds kept from reaching into each other: (V, F, the points where they still do)."""
     before, left = (V, F), np.zeros((0, 3))
     for _ in range(3):  # where mending lets two folds of the skin reach into each other it is left out
         V, F = mended(*before, dense, owner, left, log)
-        near = meshops.crossing(V, F)
+        near = _met(V, F)
         if not len(near):
             return V, F, near
         left = np.concatenate([left, np.c_[-np.abs(V[near, 0]), V[near, 1:]]])

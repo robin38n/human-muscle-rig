@@ -12,10 +12,12 @@ from types import SimpleNamespace
 import numpy as np
 from scipy.sparse import coo_matrix, diags, identity
 from scipy.sparse.linalg import spsolve
+from scipy.spatial import cKDTree
 
 from . import catalog, detail, generate, graft, lite, meshops, model, rays, voxel
 
 LAYERS = ("head", "head_skin")
+HOLD = 0.3  # how firmly the plain form stays as it is where it passes into the neck, beside what bending it costs
 
 
 def replaced(instances):
@@ -72,6 +74,16 @@ def _laplacian(F, n):
     return diags(1 / np.maximum(np.bincount(np.r_[i, j], minlength=n), 1)) @ A - identity(n, format="csr")
 
 
+def _eased(L, P, free, hold):
+    """The points `P` with those of `free` moved so that the surface bends least for `L`, each held where it is as
+    firmly as `hold` says."""
+    out = P.copy()
+    A = L.T @ L
+    b = hold[free][:, None] * P[free] - A[free][:, ~free] @ P[~free]
+    out[free] = spsolve((A[free][:, free] + diags(hold[free])).tocsc(), b)
+    return out
+
+
 def _settled(L, values, free):
     """`values` with those at the vertices `free` solved for `L` to give none there."""
     out = np.array(values, float)
@@ -79,9 +91,15 @@ def _settled(L, values, free):
     return out
 
 
-def _plain_skin(body, lat):
-    """The right half of the plain head's surface from a little over the seam up, and its border in order: the source's
-    skin under the chin, the smooth form above."""
+def _off(P, line):
+    """Metres from the points of a line."""
+    dense = np.concatenate([line[:-1] + t * np.diff(line, axis=0) for t in np.arange(0, 1, 0.1)] + [line[-1:]])
+    return cKDTree(dense).query(P)[0]
+
+
+def _plain_skin(body, lat, line):
+    """The right half of the plain head's surface from a little off the `line` up where the skin of the neck ends, and
+    its border in order: the source's skin under the chin, the smooth form above."""
     size, y, g = detail.spec()["plain"], seam(), body.grid
     above, _ = generate.above_chin(lat)
     grid, mask = body.solids["head"]
@@ -94,19 +112,22 @@ def _plain_skin(body, lat):
     window = voxel.Grid((int(g.lo[0]), int(g.lo[1]) + low, int(g.lo[2])), occ.shape, g.h)
     V, F = meshops.weld(*meshops.clip_halfspace_x(*_form(window, occ, size["triangles"])), tol=1e-6)
     V[np.abs(V[:, 0]) < 1e-6, 0] = 0.0
-    V, F, line, _ = graft.cut(V, F, y + size["gap"] / 1000, True, lambda P: np.ones(len(P), bool))
-    return V, F, line
+    # cut as far off the line all round, under the chin too, where it runs far behind the front: at the height's place
+    off = np.where(V[:, 1] > y, 1, -1) * _off(V, line)
+    V, F, border, _ = graft.cut(np.column_stack([V[:, 0], off, V[:, 2], V[:, 1]]), F, size["gap"] / 1000, True,
+                                lambda P: np.ones(len(P), bool))  # fmt: skip
+    return V[:, [0, 3, 2]], F, border
 
 
 def _head_skin(body, lat, V, F, head, W, shading, skeleton, light):
     """The skin of the plain head as (V, normals, F, weights, shading). `V, F, W, shading`: the skin as cut by colour,
     of whose faces `head` are those it stands for; `light` turns what stands open into shading."""
-    y, blend = seam(), detail.spec()["plain"]["blend"] / 1000
+    y, size = seam(), detail.spec()["plain"]
     right = V[F].mean(axis=1)[:, 0] < 0
     line = _line(V, F[right & ~head])
-    Vp, Fp, other = _plain_skin(body, lat)
+    Vp, Fp, other = _plain_skin(body, lat, V[line])
     # the skin of the neck goes on under it, so that form, normals and weights run on over the seam
-    centre = V[line].mean(axis=0)
+    along, centre = V[line], V[line].mean(axis=0)
     neck = right & ~head & (V[F][:, :, 1] > y - 0.04).all(axis=1)
     neck &= (np.hypot(V[F][:, :, 0], V[F][:, :, 2] - centre[2]) < 0.12).all(axis=1)
     used, below = np.unique(F[neck], return_inverse=True)
@@ -119,9 +140,10 @@ def _head_skin(body, lat, V, F, head, W, shading, skeleton, light):
     P, T, of = _both_sides(P, T)
     patch = np.tile(np.arange(len(T) // 2) >= len(below), 2)
     given = of < len(used)
-    free = ~given & (P[:, 1] < y + blend)
+    near = _off(np.c_[-np.abs(P[:, 0]), P[:, 1:]], along) / (size["blend"] / 1000)
+    free = ~given & (near < 1)
     L = _laplacian(T, len(P))
-    P = _settled(L @ L, P, free)  # the least bending: neither a step nor a fold where the two forms meet
+    P = _eased(L, P, free, HOLD * near**2)  # neither a step nor a fold where the two forms meet
     twins = np.flatnonzero(of != np.arange(len(P)))  # the left half, the right one's mirror image to the last bit
     P[np.setdiff1d(np.arange(twins[0]), of[twins]), 0] = 0.0
     P[twins] = P[of[twins]] * [-1, 1, 1]

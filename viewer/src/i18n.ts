@@ -30,7 +30,7 @@ const UI = {
   ],
   layers: ["Layers", "Ebenen"],
   layersShown: ["{shown} of {total}", "{shown} von {total}"],
-  head: ["Head", "Kopf"],
+  head: ["Head shape", "Kopfform"],
   headFace: ["With face", "Mit Gesicht"],
   headFaceNote: [
     "The muscles of the face, the eyes and a face of skin.",
