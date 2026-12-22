@@ -39,13 +39,18 @@ function figure(meta: Meta, layers: string[]): Model {
     [0, 2],
     [0, 0, 0, 1, ...new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1).toArray()],
   );
+  const plain = new Set<string>(meta.plainHead?.layers.map((l) => l.id));
   // The cover hangs below the one contact vertex, which is 5 cm above the floor.
   const fake = (cover = false) => ({
     visible: true,
     skeleton: { bones, update() {} },
     geometry: {
+      userData: {},
+      index: new THREE.Uint16BufferAttribute([], 1), // no faces
+      setIndex() {},
       attributes: {
         position: { count: 1 },
+        uv: new THREE.Float32BufferAttribute([0, 0], 2),
         skinIndex: new THREE.Uint16BufferAttribute([0, 0, 0, 0], 4),
         skinWeight: new THREE.Float32BufferAttribute([1, 0, 0, 0], 4),
       },
@@ -57,7 +62,7 @@ function figure(meta: Meta, layers: string[]): Model {
     scene,
     layers: Object.fromEntries(
       layers.map((id) => {
-        const cover = !!meta.layers.find((l) => l.id === id)?.cover;
+        const cover = !!meta.layers.find((l) => l.id === id)?.cover || plain.has(id);
         const meshes = { mesh: fake(cover), prepassMesh: fake(), veilMesh: fake() };
         return [id, { id, cover, visible: true, ...meshes, opaque: {}, cutout: {}, veil: {} }];
       }),
@@ -84,7 +89,7 @@ export function figureParts(
   const figures = {
     full: figure(
       meta,
-      meta.layers.map((l) => l.id),
+      [...meta.layers, ...(meta.plainHead?.layers ?? [])].map((l) => l.id),
     ),
     lite: figure(meta, ["body"]),
   };

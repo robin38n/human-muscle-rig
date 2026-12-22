@@ -6,11 +6,44 @@ import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 // What the shot tool removes from the folder it renders into, and the library a viewer takes along
 // (tools/viewer-assets.mjs, used by tools/viewer-shots.mjs and `pnpm viewer:build`).
-const { bakedBeside, libraryFolders, pruneShots } = await import(
+const { libraryFolders, pruneShots, servedFiles } = await import(
   new URL("../../tools/viewer-assets.mjs", import.meta.url).href
 );
 const dir = mkdtempSync(join(tmpdir(), "shots-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+describe("what the viewer loads of a body", () => {
+  const files = { glb: "a.glb", glbMeshopt: "a.meshopt.glb", notice: "a.md", motion: "a.motion.json" };
+  const meta = {
+    files,
+    variants: { lite: { files: { glb: "a.lite.glb", glbMeshopt: "a.lite.meshopt.glb" } } },
+    plainHead: { files: { glb: "a.head.glb", usdz: "a.head.usdz" } },
+    setups: { wall: { files: { glb: "a.wall.glb", usdz: "a.wall.usdz" } } },
+  };
+
+  it("is every file its metadata names for the web, the plain head's among them", () => {
+    const online = [
+      "a.meshopt.glb",
+      "a.json",
+      "a.md",
+      "a.lite.meshopt.glb",
+      "a.head.glb",
+      "a.motion.json",
+      "a.wall.glb",
+    ];
+    expect(servedFiles(meta, "a", { publish: true })).toEqual(online);
+    expect(servedFiles(meta, "a").sort()).toEqual([...online, "a.glb", "a.lite.glb"].sort());
+  });
+
+  it("asks for nothing a body does not have", () => {
+    expect(servedFiles({ files, setups: {} }, "a", { publish: true })).toEqual([
+      "a.meshopt.glb",
+      "a.json",
+      "a.md",
+      "a.motion.json",
+    ]);
+  });
+});
 
 describe("the library of a viewer to put online", () => {
   afterAll(() => vi.unstubAllEnvs());

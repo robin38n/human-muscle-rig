@@ -52,6 +52,17 @@ const meta = {
 } as unknown as Meta;
 const views = groupViews(meta);
 
+describe("shownOn", () => {
+  it("leaves out what the plain head stands for", () => {
+    const plainHead = { files: {}, layers: [], replaces: ["tlf"] };
+    const withHead = { ...meta, plainHead } as unknown as Meta;
+    expect(shownOn(withHead, "full").has("tlf")).toBe(true);
+    expect(shownOn(withHead, "full", "plain").has("tlf")).toBe(false);
+    expect(shownOn(withHead, "full", "plain").has("gluteus_r")).toBe(true);
+    expect([...shownOn(meta, "full", "plain")]).toEqual([...shownOn(meta, "full")]); // files without a plain head
+  });
+});
+
 describe("toggleCells", () => {
   it("switches all on unless all are on already", () => {
     expect([...toggleCells(new Set([1]), [1, 2])].sort()).toEqual([1, 2]);

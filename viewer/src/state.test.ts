@@ -115,6 +115,48 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
     });
   });
 
+  describe.skipIf(!m.plainHead)("the head without a face", () => {
+    const shown = ({ layers }: Model) => m.plainHead!.layers.map((l) => l.id).filter((id) => layers[id].mesh.visible);
+
+    it("stands under the cover and is skin where the skin shows", () => {
+      const { v, figures } = viewer(m);
+      expect([v.figure.head, shown(figures.full)]).toEqual(["face", []]);
+      v.setHead("plain");
+      expect([v.figure.head, shown(figures.full)]).toEqual(["plain", ["head"]]);
+      v.setLayers({ fat: true });
+      expect(shown(figures.full)).toEqual(["head"]);
+      v.setLayers({ skin: true });
+      expect(shown(figures.full)).toEqual(["head_skin"]);
+      v.setCompare(true); // beside the lighter model, whose head is always plain, without the cover
+      expect(shown(figures.full)).toEqual(["head"]);
+      v.setCompare(false);
+      v.setHead("face");
+      expect(shown(figures.full)).toEqual([]);
+    });
+
+    it("goes with a state, and one that names no head leaves it as it is", () => {
+      const { v } = viewer(m);
+      v.setHead("plain");
+      const state = v.state();
+      expect(state.head).toBe("plain");
+      const { v: other } = viewer(m);
+      other.setState({ ...state });
+      expect(other.figure.head).toBe("plain");
+      other.setState({ mode: "normal" });
+      expect(other.figure.head).toBe("plain");
+    });
+
+    it("is remembered when the user chooses it, not when a state or a tool asks for it", () => {
+      const setItem = vi.fn();
+      vi.stubGlobal("localStorage", { getItem: () => null, setItem });
+      const { v } = viewer(m);
+      v.setHead("plain", false);
+      expect(setItem).not.toHaveBeenCalledWith("hmr.head", expect.anything());
+      v.setHead("plain");
+      expect(setItem).toHaveBeenCalledWith("hmr.head", expect.stringContaining("plain"));
+    });
+  });
+
   describe("patches", () => {
     if (!meta) return;
     const patch = m.patches!.find((p) => p.deep.length > 0)!;

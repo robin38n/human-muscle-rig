@@ -114,6 +114,22 @@ export function bakedBeside(folder, file, skeleton) {
     .sort();
 }
 
+// What the viewer loads of a body, by its metadata: the compressed models, the metadata itself, the notice, the examples
+// and the equipment, and, but for a viewer to `publish`, the models as they are, which only the tools ask for (?glb=).
+export function servedFiles(meta, name, { publish = false } = {}) {
+  const files = [meta.files.glbMeshopt, `${name}.json`, meta.files.notice];
+  // the lighter model, when the metadata has one (its USDZ is not for the web)
+  const lite = meta.variants?.lite?.files;
+  if (lite) files.push(lite.glbMeshopt);
+  if (meta.plainHead) files.push(meta.plainHead.files.glb); // the head without a face
+  if (!publish) files.push(meta.files.glb, ...(lite ? [lite.glb] : []));
+  // the examples as a motion file: what a file opened in the viewer builds on, and the legs of the examples that reach
+  if (meta.files.motion) files.push(meta.files.motion);
+  // the equipment: one GLB per setup, at the names the metadata gives
+  files.push(...Object.values(meta.setups).map(({ files: setup }) => setup.glb));
+  return files;
+}
+
 export function syncAssets({ publish = false } = {}) {
   const target = join(root, "viewer", "public", "model");
   mkdirSync(target, { recursive: true });
@@ -135,16 +151,7 @@ export function syncAssets({ publish = false } = {}) {
       continue;
     }
     const meta = JSON.parse(readFileSync(join(root, dist, `${name}.json`), "utf8"));
-    const files = [meta.files.glbMeshopt, `${name}.json`, meta.files.notice];
-    // the lighter model, when the metadata has one (its USDZ is not for the web)
-    const lite = meta.variants?.lite?.files;
-    if (lite) files.push(lite.glbMeshopt);
-    // the viewer loads the compressed models; only the tools ask for the others (?glb=)
-    if (!publish) files.push(meta.files.glb, ...(lite ? [lite.glb] : []));
-    // the examples as a motion file: what a file opened in the viewer builds on, and the legs of the examples that reach
-    if (meta.files.motion) files.push(meta.files.motion);
-    // the equipment: one GLB per setup, at the names the metadata gives
-    files.push(...Object.values(meta.setups).map(({ files: setup }) => setup.glb));
+    const files = servedFiles(meta, name, { publish });
     const absent = files.find((f) => !existsSync(join(root, dist, f)));
     if (absent && id === body) missing(absent);
     if (absent) {
