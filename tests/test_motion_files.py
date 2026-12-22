@@ -430,9 +430,8 @@ def test_the_stretch_of_the_new_poses_and_clips_is_judged_by_the_builds_bounds(p
 
 
 @pickled
-def test_a_pose_that_stretches_a_muscle_past_the_bounds_within_the_limits_fails_the_stretch(tmp_path, monkeypatch):
-    monkeypatch.setattr(lengths, "STRETCH_BOUNDS", (0.25, 2.0))  # no pose within the limits is known to pass 2.5
-    arm = {
+def test_a_pose_that_stretches_a_muscle_past_the_bounds_fails_the_stretch_and_no_body_takes_it(tmp_path):
+    arm = {  # each rotation within its range: of 3000 random poses the rules leave none stretches a muscle past 1.9
         "upper_arm": {"horizontal": -45, "flexion": 80, "abduction": 170, "rotation": 30},
         "scapula": {"protraction": -20, "upward": 60},
     }
@@ -440,8 +439,9 @@ def test_a_pose_that_stretches_a_muscle_past_the_bounds_within_the_limits_fails_
     with pytest.raises(SystemExit, match=r"check\(s\) failed"):
         bake.run(folder, tmp_path / "out", log=lambda *_: None)
     report = {r["name"]: r for r in json.loads((tmp_path / "out" / "report.json").read_text())}
-    assert report["range of motion"]["ok"] and not report["stretch"]["ok"]
-    assert re.match(r"\w+ in pose overhead 2\.\d\d outside \(0\.25, 2\.0\);", report["stretch"]["detail"])
+    assert not report["range of motion"]["ok"] and "past its end by arm_turn" in report["range of motion"]["detail"]
+    assert not report["stretch"]["ok"]
+    assert re.match(r"\w+ in pose overhead 2\.\d\d outside \(0\.25, 2\.5\);", report["stretch"]["detail"])
 
 
 @pickled

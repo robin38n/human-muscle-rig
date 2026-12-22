@@ -46,27 +46,15 @@ class Source(Protocol):
     def stretch(self, values: dict) -> tuple[bool, str]: ...
 
 
-def _once(make):
-    """`make(model)`, worked out once for a model and told to every check that takes it (trace.once)."""
-    made = trace.once(lambda own: make(own.it))
-    return lambda m: made(pose.Own(m))
-
-
-# what the checks set up on a model before they judge a frame
-surface_of = _once(pose.Surface)
-faces_of = _once(lambda m: body.Faces(m, surface_of(m)))
-contacts_of = _once(lambda m: body.Contacts(m, surface_of(m)))
-limbs_of = _once(lambda m: body.Limbs(m, surface_of(m)))
-support_of = _once(lambda m: balance.Support(m, surface_of(m)))
-paths_of = _once(stretch.model_paths)
-_follower = trace.once(lambda full, lite: surface.follower(surface_of(full.it), surface_of(lite.it)))
-
-
-def check_range(motion):
-    """Every angle the poses give, and the poses the clips' keys name, lies within the range of motion."""
-    outside = body.outside_limits(motion, limits.load(motion.skeleton))
-    more = f"; and {len(outside) - 5} more" if len(outside) > 5 else ""
-    return not outside, "; ".join(outside[:5]) + more if outside else f"{len(motion.poses)} poses within their limits"
+def range_of_motion(source, values):
+    """Every pose, and every frame of the clips, lies within what a body can take: the ranges, the rules between them
+    and the shapes that keep its parts out of each other (limits.Together)."""
+    motion = source.motion
+    outside = body.outside_limits(motion, limits.Together(motion.skeleton), source.held("full")[2], source.clips)
+    if outside:
+        return False, "; ".join(outside[:5]) + (f"; and {len(outside) - 5} more" if len(outside) > 5 else "")
+    frames = sum(len(clip["rotations"]) for clip in source.clips)
+    return True, f"{len(motion.poses)} poses and {frames} frames within their limits"
 
 
 def deformation(source, values, variant="full"):
@@ -127,10 +115,6 @@ def balanced(source, values):
 def follows(source, values):
     follows = _follower(pose.Own(source.full), pose.Own(source.lite))
     return surface.check_follows(source.full, source.lite, source.clips, source.motion, values, follows)
-
-
-def range_of_motion(source, values):
-    return check_range(source.motion)
 
 
 def see_through(source, values, variant="full"):

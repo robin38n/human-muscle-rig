@@ -1,11 +1,13 @@
 """`pipeline space`: where the surface fails over the range of motion (ADR 22).
 
-The rotations rig/limits.yaml gives a limb span a box at each level, `easy` and `limit`. Each rotation alone at its
-ends, every pair at the four corners of their ranges, every corner of the box and random poses inside it are posed by
-the pipeline's own posing (pose.Motion: the shoulder rhythm, the collarbone and the in-between joints) and judged on
-both models by the measures of the release's checks, with the limits for poses. The map lists, per limb and level, the
-single rotations and the pairs that fail a measure, ordered by how much of the box fails with them. The tool reads the
-built models (build/model.pkl, build/lite.pkl), writes only build/space/ and takes no turn in the run lock.
+The rotations rig/limits.yaml gives a limb span a box at each level, `easy` and `limit`, of which its rules and shapes
+(limits.Together) leave a part. Each rotation alone towards its ends, every pair towards the four corners of their
+ranges and the whole limb towards every corner of the box are posed as far from the rest pose as a body gets that way,
+and random poses in what is left, all by the pipeline's own posing (pose.Motion: the shoulder rhythm, the collarbone and
+the in-between joints). They are judged on both models by the measures of the release's checks, with the limits for
+poses. The map lists, per limb and level, the single rotations and the pairs that fail a measure, ordered by how much of
+the space fails with them. The tool reads the built models (build/model.pkl, build/lite.pkl), writes only build/space/
+and takes no turn in the run lock.
 """
 
 import itertools
@@ -23,7 +25,7 @@ from .paths import BUILD, RIG
 OUT = BUILD / "space"
 # One side, the left, which the renders' view (bake.VIEW) shows; the right is its mirror image. The arm is the shoulder
 # girdle as the rig moves it (the shoulder rhythm turns the blade with a raised arm, the blade's own rotations add to
-# that) down to the wrist, without the fingers. A chain takes one angle for each of its joints, as limits.yaml gives it.
+# that) down to the wrist, without the fingers. A chain takes one angle, the sum over its joints (limits.shared).
 LIMBS = {
     "arm": ("scapula_l", "upper_arm_l", "forearm_l", "radius_l", "hand_l"),
     "leg": ("thigh_l", "shin_l", "foot_l", "toes_l"),
@@ -68,11 +70,11 @@ def load():
 
 def rotations(skeleton, limb, level):
     """[(target, rotation, low, high)] of a limb at a level, in the order of rig/limits.yaml."""
-    ranges = limits.load(skeleton)
+    spans = limits.spans(skeleton)
     return [
         (target, rotation, float(r[level][0]), float(r[level][1]))
         for target in LIMBS[limb]
-        for rotation, r in ranges[skeleton.joints(target)[0]].items()
+        for rotation, r in spans[target.removesuffix("_l")].items()
     ]
 
 
@@ -81,9 +83,15 @@ def joints(skeleton, limb):
     return [j for target in LIMBS[limb] for j in skeleton.joints(target)]
 
 
-def poses(rots, samples, seed=0):
-    """Angles (n, rotations): each rotation alone at its ends, each pair at the corners of their ranges, every corner of
-    the box, each once, then `samples` random poses inside the box."""
+STEPS = 32  # parts of the way from the rest pose to a corner in which `reached` looks for the end of what is allowed
+
+
+def poses(rots, samples, seed=0, allowed=None):
+    """(angles (n, rotations), towards (fixed, rotations)): each rotation alone at its ends, each pair at the corners of
+    their ranges, every corner of the box, each once, then `samples` random poses inside the box; and of the fixed ones
+    the end each rotation turns to, -1 or 1, 0 where it stays at rest. `allowed`(angles) -> (n,) says which poses a body
+    can take: an end or a corner it cannot is posed as far on the way there as it can (`reached`), and random poses are
+    drawn until `samples` of them are allowed."""
     ends = [(low, high) for *_, low, high in rots]
     rows = []
     for size in (1, 2):
@@ -96,16 +104,62 @@ def poses(rots, samples, seed=0):
                     rows.append(tuple(row))
     rows += itertools.product(*ends)
     rows = np.array(list(dict.fromkeys(rows)), float).reshape(-1, len(ends))
+    towards = np.sign(rows).astype(int)
     low, high = np.array(ends).T
-    return np.concatenate([rows, np.random.default_rng(seed).uniform(low, high, (samples, len(ends)))])
+    rng, inside = np.random.default_rng(seed), np.zeros((0, len(ends)))
+    if allowed is not None:
+        rows = reached(rows, allowed)
+    while len(inside) < samples:
+        drawn = rng.uniform(low, high, (samples if allowed is None else 8 * samples, len(ends)))
+        inside = np.concatenate([inside, drawn if allowed is None else drawn[allowed(drawn)]])
+    return np.concatenate([rows, inside[:samples]]), towards
 
 
-def spec(rots, angles):
-    """A pose as rig/motion/ writes one: the angles that are not 0."""
+def reached(rows, allowed):
+    """Each pose where it is allowed, else the last one that is on the straight way there from the rest pose."""
+    rows = np.array(rows, float)
+    out = np.flatnonzero(~allowed(rows))
+    if not len(out):
+        return rows
+    share = np.linspace(0, 1, STEPS + 1)
+    free = np.stack([allowed(rows[out] * s) for s in share[1:]], axis=1)
+    k = np.argmin(free, axis=1)  # the first part that ends outside: the last share that is allowed begins it
+    inside, past = share[k], share[k + 1]
+    for _ in range(8):
+        middle = (inside + past) / 2
+        ok = allowed(rows[out] * middle[:, None])
+        inside, past = np.where(ok, middle, inside), np.where(ok, past, middle)
+    rows[out] = np.round(rows[out] * inside[:, None], 2)
+    return rows
+
+
+def allowed(skeleton, rots, level):
+    """`allowed` for `poses`: whether the rules and shapes of a level leave a body each pose (n, rotations)."""
+    together = limits.Together(skeleton)
+
+    def check(angles):
+        named = []
+        for row in angles:
+            named.append({})
+            for target, turns in spec(rots, row, skeleton).items():
+                for rotation, angle in turns.items():
+                    joints = skeleton.joints(target)
+                    for joint, a in zip(joints, angle if isinstance(angle, list) else [angle] * len(joints)):
+                        named[-1].setdefault(joint, {})[rotation] = a
+        return (together.excess(named, level) <= 1e-3).all(axis=1)
+
+    return check
+
+
+def spec(rots, angles, skeleton=None):
+    """A pose as rig/motion/ writes one: the angles that are not 0, a chain's shared out where the skeleton is given."""
     out = {}
     for (target, rotation, *_), angle in zip(rots, angles):
         if angle:
-            out.setdefault(target, {})[rotation] = float(angle)
+            angle = float(angle)
+            out.setdefault(target, {})[rotation] = (
+                angle if skeleton is None else limits.shared(skeleton, target, rotation, angle)
+            )
     return out
 
 
@@ -178,20 +232,21 @@ def _measure(item):
     judge = _worker["judge"]
     out = []
     for angles in rows:
-        found = judge(judge.motion.solve(spec(rots, angles)), names)
+        found = judge(judge.motion.solve(spec(rots, angles, judge.skeleton)), names)
         out.append(([float(found[k][0]) for k in MEASURES], [found[k][1] for k in MEASURES]))
     return out
 
 
 def measured(rigged, paths, wanted, samples, log=print):
-    """{(limb, level): {"rotations", "angles", "values", "where", "seconds"}} for the limbs and levels `wanted`,
-    measured in worker processes; kept while the models, the paths and what measures them are as they were
+    """{(limb, level): {"rotations", "angles", "towards", "values", "where", "seconds"}} for the limbs and levels
+    `wanted`, measured in worker processes; kept while the models, the paths and what measures them are as they were
     (kept.each)."""
     sk = rigged.skeleton
     parts = {}
     for limb, level in wanted:
         rots = rotations(sk, limb, level)
-        parts[(limb, level)] = {"rotations": rots, "angles": poses(rots, samples)}
+        angles, towards = poses(rots, samples, allowed=allowed(sk, rots, level))
+        parts[(limb, level)] = {"rotations": rots, "angles": angles, "towards": towards}
     wanted = [(limb, level, part["rotations"], part["angles"]) for (limb, level), part in parts.items()]
 
     def measure(todo):
@@ -233,52 +288,58 @@ def excess(values):
         return np.where(low, limit / np.maximum(values, 1e-12), values / limit)
 
 
-def charted(rots, angles, values, where, samples):
-    """The map of one limb at one level: per measure, how much of the box fails it (`space`: share of the random
+def cornered(rots, towards):
+    """Which of the fixed poses turn every rotation to an end (one at rest has its end there): the box's corners."""
+    return np.array([all(t or not low or not high for t, (*_, low, high) in zip(row, rots)) for row in towards], bool)
+
+
+def charted(rots, angles, towards, values, where, samples):
+    """The map of one limb at one level: per measure, how much of the space fails it (`space`: share of the random
     poses; `corners`: share of the corners; `beyond`: share of the corners that fail without a row below) and the
-    worst pose; and the rows: each rotation at an end and each pair at a corner that fails a measure (a pair only where
-    neither of its rotations fails it alone), with the share of the corners that contain it and fail (`corners`) and
-    of the random poses that turn towards it and fail (`space`), ordered by `space`, then `corners`, then how far
-    past the limit."""
+    worst pose; and the rows: each rotation towards an end and each pair towards a corner that fails a measure (a pair
+    only where neither of its rotations fails it alone), with the share of the corners that contain it and fail
+    (`corners`) and of the random poses that turn towards it and fail (`space`), ordered by `space`, then `corners`,
+    then how far past the limit."""
     E = excess(values)
     fails = E > 1
     ends = [(low, high) for *_, low, high in rots]
     n, fixed = len(ends), len(angles) - samples
-    index = {tuple(row): i for i, row in enumerate(angles[:fixed])}
-    corner = np.array([all(a in ends[i] for i, a in enumerate(row)) for row in angles[:fixed]] + [False] * samples)
+    index = {tuple(row): i for i, row in enumerate(towards.tolist())}
+    corner = np.concatenate([cornered(rots, towards), np.zeros(samples, bool)])
+    signs = np.concatenate([towards, np.zeros((samples, n), int)])
     inside = angles[fixed:]
 
     def toward(picked):
-        """Corners that contain these (rotation, end) and random poses turned towards them."""
+        """Corners that contain these (rotation, side) and random poses turned towards them."""
         at = corner.copy()
         near = np.ones(samples, bool)
-        for i, e in picked:
-            at &= angles[:, i] == e
-            near &= inside[:, i] / e >= HALF
+        for i, side in picked:
+            at &= signs[:, i] == side
+            near &= inside[:, i] / ends[i][side > 0] >= HALF
         return at, near
 
     summary, rows = [], []
     for k, measure in enumerate(MEASURES):
         alone = {}
         for i in range(n):
-            for e in ends[i]:
-                row = tuple(e if j == i else 0.0 for j in range(n))
-                if e and row in index:
-                    alone[(i, e)] = fails[index[row], k]
-        combos = [((i, e),) for (i, e), failed in alone.items() if failed]
+            for side in (-1, 1):
+                row = tuple(side if j == i else 0 for j in range(n))
+                if row in index:
+                    alone[(i, side)] = fails[index[row], k]
+        combos = [((i, side),) for (i, side), failed in alone.items() if failed]
         for i, j in itertools.combinations(range(n), 2):
-            for ei, ej in itertools.product(ends[i], ends[j]):
-                row = tuple(ei if m == i else ej if m == j else 0.0 for m in range(n))
-                if ei and ej and fails[index[row], k] and not alone.get((i, ei)) and not alone.get((j, ej)):
-                    combos.append(((i, ei), (j, ej)))
+            for a, b in itertools.product((-1, 1), (-1, 1)):
+                row = tuple(a if m == i else b if m == j else 0 for m in range(n))
+                if row in index and fails[index[row], k] and not alone.get((i, a)) and not alone.get((j, b)):
+                    combos.append(((i, a), (j, b)))
         beyond = corner & fails[:, k]
         for picked in combos:
-            row = tuple(dict(picked).get(m, 0.0) for m in range(n))
             at, near = toward(picked)
             beyond &= ~at
-            p = index[row]
+            p = index[tuple(dict(picked).get(m, 0) for m in range(n))]
+            row = angles[p].tolist()
             rows.append({
-                "measure": measure, "combination": label(rots, row), "angles": list(row),
+                "measure": measure, "combination": label(rots, row), "angles": row,
                 "value": float(values[p, k]), "limit": LIMIT[measure], "excess": float(E[p, k]),
                 "where": str(where[p, k]),
                 "corners": float(fails[at, k].mean()) if at.any() else 0.0,
@@ -307,9 +368,11 @@ def shown(measure, value):
 
 def written(charts, log=print):
     """build/space/map.json (everything) and map.md (the summary and the first rows of each limb and level)."""
+    OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "map.json").write_text(json.dumps({f"{limb} {level}": c for (limb, level), c in charts.items()}, indent=1))
     lines = ["# The pose space", "", "Written by `pipeline space` (ADR 22). Shares of the random poses (space) and"
-             " of the corners of the box (corners) that fail; values against the limits for poses.", ""]  # fmt: skip
+             " of the corners of the box (corners), both as far as a body gets there, that fail; values against the"
+             " limits for poses.", ""]  # fmt: skip
     for (limb, level), c in charts.items():
         lines += [f"## {limb}, {level}", "", f"{c['poses']} poses ({c['corners']} corners, {c['samples']} random), "
                   f"{c['seconds']:.0f} s.", "", "| measure | limit | space | corners | beyond | worst | where | pose |",
@@ -376,7 +439,7 @@ def renders(rigged, light, charts, log=print):
                 continue
             drawn.add(row["measure"])
             name = f"{limb}_{level}_{len(drawn)}"
-            motion.poses[name] = spec(c["rotations"], row["angles"])
+            motion.poses[name] = spec(c["rotations"], row["angles"], rigged.skeleton)
             q, root = fixtures.shot_pose(rigged, [], motion, {"pose": name})
             centre, view = close_up(rigged, q, root, row["where"], LIMBS[limb][0])
             mode = "xray" if row["measure"].startswith("volume") else "normal"  # a structure that collapses lies deep
@@ -399,8 +462,8 @@ def run(limbs=tuple(LIMBS), levels=LEVELS, samples=SAMPLES, blender=False, log=p
     charts = {}
     for part in wanted:
         f = found[part]
-        summary, rows = charted(f["rotations"], f["angles"], f["values"], f["where"], samples)
-        corners = sum(all(a in (lo, hi) for a, (*_, lo, hi) in zip(row, f["rotations"])) for row in f["angles"])
+        summary, rows = charted(f["rotations"], f["angles"], f["towards"], f["values"], f["where"], samples)
+        corners = cornered(f["rotations"], f["towards"]).sum()
         charts[part] = {"rotations": f["rotations"], "poses": len(f["angles"]), "corners": int(corners),
                         "samples": samples, "seconds": f["seconds"], "summary": summary, "rows": rows}  # fmt: skip
     if blender:

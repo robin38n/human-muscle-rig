@@ -25,10 +25,11 @@ CROSSING = 0.002  # metres a structure may sink into its neighbour before it cou
 CONTACT_LIMITS = dict.fromkeys(("clip", "pose"), 0.035)
 # metres a limb may reach into the trunk, the lighter model's solid (Limbs), in a pose or clip frame. Upper arm and
 # thigh rest against the body and both give way: the hanging upper arm reaches 21.6 mm into the stretched flank of the
-# side bend, a thigh bent 145 with the trunk upright 36 mm into the belly, and both look right. From elbow and knee down
-# a limb only touches it: 10.4 mm where the forearm rests on that flank. An arm drawn in 15 reaches 24 mm with the upper
-# arm and 49 mm with the forearm, which looks wrong.
-LIMB_LIMITS = {"upper": 0.023, "thigh": 0.037, "lower": 0.012}
+# side bend, one laid across the chest at 80 and 40 past the middle 35.5 mm into the breast muscle, a thigh bent 145
+# with the trunk upright 36 mm into the belly, and all look right; an arm across the chest at 60 lies 62 mm in it and
+# looks sunk into it. From elbow and knee down a limb only touches the trunk: 10.4 mm where the forearm rests on that
+# flank; an arm drawn in 15 reaches 49 mm with the forearm, which looks wrong.
+LIMB_LIMITS = {"upper": 0.036, "thigh": 0.037, "lower": 0.012}
 FILLED = 0.2  # share by which the volume a lattice holds of a closed surface may differ from the surface's own
 # at the end of a joint's range: share of the triangles between it and the rest of the body that may be
 # distorted or flipped. An arm straight overhead reaches 13 % and 19 %.
@@ -36,9 +37,26 @@ JOINT_LIMITS = {"distorted": 0.20, "flipped": 0.22}
 # the lighter model, from its first build with a quarter in hand (owner): with the arm
 # straight overhead the one surface stretches over the armpit, 29 % of the triangles round the shoulder distorted
 LITE_JOINT_LIMITS = {"distorted": 0.36, "flipped": 0.22}
-# rotations whose range is that of a bent joint (rig/limits.yaml): their ends are also posed with the joint bent, by
-# the given angle of another of its rotations and at the far end of that one's limit
-BENT = {"shin": {"rotation": ("flexion", 90)}}
+# the rotations that reach an end of their range only with others moved (rig/limits.yaml, `together` and `contact`), and
+# how a body gets there; what is still in the way gives way by itself (limits.Together.settled)
+WITH = {
+    ("scapula", "upward", 1): [{"upper_arm": {"abduction": 30}}],
+    ("upper_arm", "horizontal", 1): [{"upper_arm": {"abduction": 80}}],
+    ("upper_arm", "abduction", -1): [{"upper_arm": {"flexion": 80}}],
+    ("upper_arm", "abduction", 1): [{"upper_arm": {"rotation": 60}}],
+    ("upper_arm", "rotation", 1): [{"upper_arm": {"abduction": 80}}],
+    ("thigh", "flexion", -1): [{"thigh": {"abduction": 30, "rotation": 25}}],
+    ("thigh", "flexion", 1): [{"thigh": {"abduction": 8}, "shin": {"flexion": 120}}],
+    ("thigh", "abduction", -1): [{"thigh": {"flexion": 60}}],
+    ("thigh", "abduction", 1): [{"thigh": {"flexion": 45, "rotation": 20}}],
+    ("shin", "rotation", -1): [{"shin": {"flexion": 90}}, {"shin": {"flexion": 160}}],
+    ("shin", "rotation", 1): [{"shin": {"flexion": 90}}, {"shin": {"flexion": 160}}],
+    ("foot", "dorsiflexion", 1): [{"shin": {"flexion": 60}}],
+}
+# how far a pose may lie past a rule (degrees), whose angles are fitted to its holds, and a frame, read back from its
+# joints' rotations between two poses; and past what two contact shapes may overlap (metres): the capsules stand for the
+# body to 10 mm, and how deep a limb lies in the trunk is measured on the surface (check_limbs)
+BETWEEN, SHAPES = 0.5, 0.010
 
 
 def _volumes(V, F, cells_of):
@@ -484,54 +502,88 @@ def check_limbs(m, clips, motion, limbs=None, values=None):
     return not problems, "; ".join(problems + [detail])
 
 
-def outside_limits(motion, ranges):
-    """Every angle a pose gives that leaves the range of motion: the poses that ship and those that are only keys."""
-    outside = []
-    for name, spec in motion.poses.items():
-        for joint, rotations in motion.angles(spec, f"pose {name}").items():
-            for rotation, angle in rotations.items():
-                low, high = ranges.get(joint, {}).get(rotation, {}).get("limit", (-np.inf, np.inf))
-                if not low <= angle <= high:
-                    outside.append(f"pose {name}: {joint}.{rotation} {angle:g} outside {low:g}..{high:g}")
-    return outside
+def outside_limits(motion, together, placed=(), clips=()):
+    """All that lies outside of what a body can take (limits.Together), one line each: the poses by the angles they
+    give, those that ship and those that are only keys, and every frame of the sampled `clips`, of which the farthest
+    is named. A pose with a limb that hangs or reaches is judged as that limb comes to lie, by its rotations in
+    `placed`, [(`pose <name>`, rotations, ...)], where given."""
+    rotations = {where: q for where, q, *_ in placed}
+    worked = {name for name, spec in motion.poses.items() if spec.get("hang") or spec.get("reach")}
+    written = {name: motion.angles(spec, f"pose {name}") for name, spec in motion.poses.items() if name not in worked}
+    lines = []
+    for (name, angles), past in zip(written.items(), together.excess(list(written.values())) if written else ()):
+        for breach in together.breaches(past, touch=SHAPES):
+            if breach.rule == "range":  # an angle written past its range is no rounding
+                joint, _, rotation = breach.of[0].rpartition(".")
+                low, high = together.ranges[joint][rotation]["limit"]
+                lines.append(f"pose {name}: {breach.of[0]} {angles[joint][rotation]:g} outside {low:g}..{high:g}")
+            elif breach.rule == "contact" or breach.by > BETWEEN:
+                lines.append(f"pose {name}: {breach}")
+    frames = [(f"pose {name}", rotations.get(f"pose {name}", motion.local(name)[0])[None]) for name in sorted(worked)]
+    for where, q in frames + [(f"clip {clip['name']}", clip["rotations"]) for clip in clips]:
+        past = together.excess_of(q)
+        for breach in together.breaches(past.max(axis=0), BETWEEN, SHAPES):
+            frame = int(past[:, together.terms.index((breach.rule, breach.of))].argmax())
+            lines.append(f"{where}{f' frame {frame}' if len(q) > 1 else ''}: {breach}")
+    return lines
 
 
-def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT, trunk=False, limbs=None, faces=None):
-    """Every pose stays inside the range of motion, and the tissue round each joint holds at both ends of it. With
-    `trunk`, the rotations of a limb's own joints also keep its upper arm or thigh out of the trunk there (the upper
-    arm lay 51 mm in the head at abduction 180).
+def range_ends(together):
+    """({where: (joint, {joint: {rotation: degrees}})}, [ends no pose reaches]): each rotation at both ends of its
+    range, alone as far as it gets that way and, where the others have to move for the end itself (WITH), with them.
+    The left side is the right one in the mirror."""
+    out, missed = {}, []
+    for joint, rotations in together.ranges.items():
+        if joint.endswith("_l"):
+            continue
+        side = "_r" if joint.endswith("_r") else ""
+        for rotation, r in rotations.items():
+            for sign, end, alone in zip((-1, 1), r["limit"], together.room(joint, rotation, {})):
+                where = f"{joint}.{rotation} "
+                if alone:
+                    out[f"{where}{round(alone, 1):g}"] = (joint, {joint: {rotation: alone}})
+                if abs(alone - end) < 0.01:
+                    continue
+                for others in WITH.get((joint.removesuffix(side), rotation, sign), [{}]):
+                    angles = {name + side: dict(turns) for name, turns in others.items()}
+                    angles.setdefault(joint, {})[rotation] = end
+                    settled = together.settled(angles, [(joint, rotation)])
+                    if settled is None:
+                        missed.append(f"no pose reaches {where}{end:g}")
+                        continue
+                    moved = [
+                        f"{'' if name == joint else name + '.'}{turn} {degrees:.0f}"
+                        for name, turns in settled.items()
+                        for turn, degrees in turns.items()
+                        if (name, turn) != (joint, rotation) and abs(degrees) >= 0.5
+                    ]
+                    out[f"{where}{end:g} with {', '.join(moved)}"] = (joint, settled)
+    return out, missed
 
-    A clip only ever passes through its key poses, so the keys count as poses here, public or not. A rotation of
-    `bent` is posed at its ends alone and with its joint bent as well.
+
+def check_limits(m, motion, joint_limits=JOINT_LIMITS, trunk=False, limbs=None, together=None, placed=(), clips=()):
+    """Every pose and frame stays inside what a body can take (`outside_limits`), and the tissue round each joint holds
+    at both ends of each of its rotations (`range_ends`). With `trunk`, the rotations of a limb's own joints also keep
+    the limb out of the trunk there (the upper arm lay 51 mm in the head at abduction 180): by LIMB_LIMITS, and from
+    elbow and knee down, where the contact shapes stop it, to SHAPES past that.
+
+    A clip only ever passes through its key poses, so the keys count as poses here, public or not.
     """
     from .. import limits
 
     sk = m.skeleton
-    ranges = limits.load(sk)
-    outside = outside_limits(motion, ranges)
+    together = together or limits.Together(sk)
+    outside = outside_limits(motion, together, placed, clips)
+    ends, missed = range_ends(together)
     used = {key[1] for clip in motion.clips.values() for key in clip["keys"]}
-    worst = {"distorted": (0.0, ""), "flipped": (0.0, ""), "upper": (0.0, ""), "thigh": (0.0, "")}
+    worst = {key: (0.0, "") for key in ("distorted", "flipped", *LIMB_LIMITS)}
     limbs = (limbs or Limbs(m)) if trunk else None
     tops = [sk.index(joint) for name in sk.config.get("limbs") or {} for joint in sk.joints(name)]
     moved = {j for top in tops for j in sk.below(top)}  # an arm from the upper arm down, a leg from the thigh
-    tasks = []
-    for joint, rotations in ranges.items():
-        if joint.endswith("_l"):  # the mirror image of the right side
-            continue
-        j = sk.index(joint)
-        beside[j] = faces.between(limb(sk, j))
-        for rotation, r in rotations.items():
-            bends = [{}]
-            if (bend := bent.get(joint[:-2] if joint.endswith("_r") else joint, {}).get(rotation)) is not None:
-                other, angle = bend
-                bends += [{other: angle}, {other: max(rotations[other]["limit"], key=abs)}]
-            for angle in r["limit"]:
-                if not angle:
-                    continue
-                for bend in bends:
-                    where = f"{joint}.{rotation} {angle:g}" + "".join(f" {k} {v:g}" for k, v in bend.items())
-                    q = motion.solve({joint: {rotation: angle, **bend}}, where)
-                    tasks.append((where, q, around, j in moved))
+    tasks = [
+        (where, motion.solve(angles, where), limb(sk, sk.index(joint)), sk.index(joint) in moved)
+        for where, (joint, angles) in ends.items()
+    ]
     for layer in m.layers.values():
         _at_rest(layer)
 
@@ -539,7 +591,7 @@ def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT, trunk=False, l
         where, q, around, check_trunk = task
         distorted, flipped, _ = deformation(m, q, around)
         found = deepest(limbs, q) if limbs is not None and check_trunk else {}
-        return where, distorted, flipped, {part: depth for part, (_, depth) in found.items() if part != "lower"}
+        return where, distorted, flipped, {part: depth for part, (_, depth) in found.items()}
 
     for where, distorted, flipped, depth in parallel.tmap(_eval, tasks):
         if distorted > worst["distorted"][0]:
@@ -551,22 +603,28 @@ def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT, trunk=False, l
                 worst[part] = (metres, where)
     broken = [key for key in joint_limits if worst[key][0] > joint_limits[key]]
     detail = (
-        f"{len(motion.poses)} poses, {len(used)} of them keys of clips; {sum(len(r) for r in ranges.values())} "
-        f"rotations; round the joint at most {worst['distorted'][0]:.1%} "
+        f"{len(motion.poses)} poses, {len(used)} of them keys of clips, and "
+        f"{sum(len(clip['rotations']) for clip in clips)} frames; {sum(len(r) for r in together.ranges.values())} "
+        f"rotations at {len(ends)} ends; round the joint at most {worst['distorted'][0]:.1%} "
         f"distorted ({worst['distorted'][1]}) and {worst['flipped'][0]:.1%} flipped ({worst['flipped'][1]})"
     )
-    parts = {"upper": "upper arm", "thigh": "thigh"}
+    parts = {"upper": "upper arm", "thigh": "thigh", "lower": "limb from elbow or knee down"}
+    allowed = LIMB_LIMITS | {"lower": LIMB_LIMITS["lower"] + SHAPES}
     if limbs is not None:
         deep = ", ".join(f"{of} {worst[part][0] * 1000:.1f} mm ({worst[part][1]})" for part, of in parts.items())
         detail += f"; in the trunk at most {deep}"
-        broken += [part for part in parts if worst[part][0] > LIMB_LIMITS[part]]
+        broken += [part for part in parts if worst[part][0] > allowed[part]]
     mm = {part: f"{parts[part]} {worst[part][0] * 1000:.1f} mm in the trunk at {worst[part][1]}" for part in parts}
-    problems = outside + [
-        f"{mm[key]} (limit {LIMB_LIMITS[key] * 1000:g})"
-        if key in parts
-        else f"too many {key} triangles at {worst[key][1]}"
-        for key in broken
-    ]
+    problems = (
+        outside
+        + missed
+        + [
+            f"{mm[key]} (limit {allowed[key] * 1000:g})"
+            if key in parts
+            else f"too many {key} triangles at {worst[key][1]}"
+            for key in broken
+        ]
+    )
     return not problems, "; ".join(problems + [detail])
 
 

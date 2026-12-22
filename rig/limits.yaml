@@ -270,48 +270,52 @@ together:
 # the trunk" does), to 10 mm in four of five for the arm, to 20 for the palm and the thigh. tests/test_limits.py holds
 # them to it.
 #
-# ends      in the rest pose, metres (x to the body's left, y up, z forward)
+# ends      in the rest pose, metres (x to the body's left, y up, z forward); with `both` those of the right side, and
+#           the left one is its mirror image
 # along     instead of a joint and ends: on the first joint, along the bone to the second, from one share of the way to
 #           another; both sides
 # allow     [shapes, other shapes, metres they may overlap]; what is not listed is not asked: neighbours along a limb and
-#           along the trunk, the upper arm against chest and girdle and the thigh against the pelvis, where the ranges
-#           and rules hold. A limb's shapes are asked against those of the other limbs, and against its own only where
-#           the entry names them `own`.
+#           along the trunk, the thigh against the pelvis and the upper arm against chest and girdle, where the ranges
+#           and rules hold (`breast` is there for the upper arm alone). A limb's shapes are asked against those of the
+#           other limbs, and against its own only where the entry names them `own`.
 contact:
   shapes:
     pelvis: {joint: pelvis, ends: [[-0.042, 0.882, 0.068], [0.042, 0.882, 0.068]], radius: 0.099}
     waist: {joint: spine_02, ends: [[-0.034, 1.022, 0.111], [0.034, 1.022, 0.111]], radius: 0.097}
     lower_chest: {joint: spine_04, ends: [[-0.024, 1.159, 0.088], [0.024, 1.159, 0.088]], radius: 0.124}
     chest: {joint: spine_05, ends: [[-0.039, 1.231, 0.095], [0.039, 1.231, 0.095]], radius: 0.102}
+    breast: {joint: spine_05, ends: [[-0.044, 1.316, 0.061], [-0.069, 1.272, 0.087]], radius: 0.069, both: true}
     girdle: {joint: spine_05, ends: [[-0.079, 1.318, 0.061], [0.079, 1.318, 0.061]], radius: 0.061}
     neck: {joint: neck_01, ends: [[0, 1.366, 0.068], [0, 1.429, 0.076]], radius: 0.034}
     head: {joint: head, ends: [[0, 1.514, 0.100], [0, 1.564, 0.067]], radius: 0.077}
-    upper_arm: {along: [upper_arm, forearm], from: 0.45, to: 1, radius: 0.039}
+    upper_arm: {along: [upper_arm, forearm], from: 0.1, to: 1, radius: 0.039}
     forearm: {along: [forearm, hand], from: 0, to: 0.95, radius: 0.034}
     hand: {along: [hand, middle_01], from: 0.2, to: 1, radius: 0.040}
     fingers: {along: [middle_01, middle_02], from: 0, to: 1.7, radius: 0.028}
     thigh: {along: [thigh, shin], from: 0.3, to: 1, radius: 0.060}
     shin: {along: [shin, foot], from: 0.05, to: 1, radius: 0.042}
-    foot: {along: [foot, toes], from: 0, to: 1.3, radius: 0.030}
+    foot: {joint: foot, ends: [[-0.060, -0.040, 0.050], [-0.120, -0.050, 0.180]], radius: 0.028, both: true}
   bodies:                                   # what another body than the male one has instead
     female:
       pelvis: {joint: pelvis, ends: [[-0.055, 0.806, 0.074], [0.055, 0.806, 0.074]], radius: 0.093}
       waist: {joint: spine_02, ends: [[-0.034, 0.921, 0.104], [0.034, 0.921, 0.104]], radius: 0.085}
       lower_chest: {joint: spine_04, ends: [[-0.025, 1.043, 0.097], [0.025, 1.043, 0.097]], radius: 0.102}
       chest: {joint: spine_05, ends: [[-0.033, 1.127, 0.091], [0.033, 1.127, 0.091]], radius: 0.093}
+      breast: {joint: spine_05, ends: [[-0.046, 1.224, 0.059], [-0.072, 1.158, 0.096]], radius: 0.047, both: true}
       girdle: {joint: spine_05, ends: [[-0.082, 1.208, 0.065], [0.082, 1.208, 0.065]], radius: 0.053}
       neck: {joint: neck_01, ends: [[0, 1.255, 0.067], [0, 1.309, 0.074]], radius: 0.031}
       head: {joint: head, ends: [[0, 1.393, 0.102], [0, 1.439, 0.066]], radius: 0.076}
-      upper_arm: {along: [upper_arm, forearm], from: 0.45, to: 1, radius: 0.033}
+      upper_arm: {along: [upper_arm, forearm], from: 0.1, to: 1, radius: 0.033}
       forearm: {along: [forearm, hand], from: 0, to: 0.95, radius: 0.023}
       hand: {along: [hand, middle_01], from: 0.2, to: 1, radius: 0.031}
       fingers: {along: [middle_01, middle_02], from: 0, to: 1.7, radius: 0.027}
       thigh: {along: [thigh, shin], from: 0.3, to: 1, radius: 0.048}
       shin: {along: [shin, foot], from: 0.05, to: 1, radius: 0.038}
-      foot: {along: [foot, toes], from: 0, to: 1.3, radius: 0.027}
+      foot: {joint: foot, ends: [[-0.050, -0.040, 0.052], [-0.108, -0.052, 0.170]], radius: 0.026, both: true}
   allow:
     - [[forearm, hand, fingers], [pelvis, waist, lower_chest, chest, girdle, neck, head], 0.012]   # a touch
     - [[upper_arm], [pelvis, waist, lower_chest, neck, head], 0.023]
+    - [[upper_arm], [breast], 0.035]                                                               # laid across the chest
     - [[thigh], [waist, lower_chest, chest, girdle, neck, head], 0.050]                            # the belly gives way
     - [[shin, foot], [pelvis, waist, lower_chest, chest, girdle, neck, head], 0.012]
     - [[upper_arm, forearm], [upper_arm, forearm, hand, fingers], 0.015]                          # hands may lie in hands

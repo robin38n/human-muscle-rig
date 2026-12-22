@@ -90,6 +90,36 @@ def load(skeleton, path=PATH):
     return _kept("ranges", skeleton, path, make)
 
 
+def spans(skeleton, path=PATH):
+    """{target: {rotation: {"limit": [low, high], "easy": [low, high]}}} by the names a pose uses: each chain, whose
+    ends are those of its joints summed, twins by their common name, and every other joint."""
+    ranges, out = load(skeleton, path), {}
+    chained = {joint for joints in skeleton.chains.values() for joint in joints}
+    for target in [*skeleton.chains, *(joint for joint in skeleton.names if joint not in chained)]:
+        joints = skeleton.joints(target)
+        if target[-2:] in SIDES:
+            target = target[:-2]
+            if target in out:
+                continue
+        elif any(joint[-2:] in SIDES for joint in joints):  # a chain of both hands: the ends of one of its joints
+            joints = joints[:1]
+        for rotation in ranges.get(joints[0], {}):
+            own = [ranges[joint][rotation] for joint in joints]
+            out.setdefault(target, {})[rotation] = {v: [sum(r[v][k] for r in own) for k in (0, 1)] for v in LEVELS}
+    return out
+
+
+def shared(skeleton, target, rotation, degrees, path=PATH):
+    """What a pose writes for a rotation of a target of `spans`: the angle itself, or for a chain, whose joints differ,
+    a list that gives each its share of the way to its own end."""
+    joints = skeleton.chains.get(target, ())
+    if not joints or joints[0][-2:] in SIDES:
+        return degrees
+    ranges = load(skeleton, path)
+    ends = [ranges[joint][rotation]["limit"][degrees > 0] for joint in joints]
+    return [degrees * end / sum(ends) for end in ends]
+
+
 def arms(skeleton):
     """The upper arms whose own angles (ARM) the rules can take."""
     return [ARM_JOINTS[0] + side for side in SIDES if all(joint + side in skeleton.names for joint in ARM_JOINTS)]
@@ -289,6 +319,9 @@ def rules(skeleton, path=PATH):
     return _kept("rules", skeleton, path, make)
 
 
+SHAPE = {"joint", "ends", "both", "along", "from", "to", "radius"}  # what an entry of `contact.shapes` may say
+
+
 def contact(skeleton, path=PATH):
     """The shapes of the skeleton's body and how far they may overlap, as the metadata has them (`contact`):
     {"shapes": [{"name", "joint", "ends", "radius"}], "pairs": [{"overlap": metres, "of": [[name, name]]}]}, those of a
@@ -301,15 +334,18 @@ def contact(skeleton, path=PATH):
         given = {**spec["shapes"], **(spec.get("bodies") or {}).get(skeleton.body, {})}
         shapes, limb = [], {}
         for name, shape in given.items():
-            for side in SIDES if "along" in shape else ("",):
+            if unknown := set(shape) - SHAPE:
+                raise ValueError(f"contact: {name}: unknown entry {sorted(unknown)[0]!r}")
+            for side in SIDES if "along" in shape or shape.get("both") else ("",):
                 if "along" in shape:
                     a, b = (skeleton.positions[skeleton.index(j + side)] for j in shape["along"])
                     joint = shape["along"][0] + side
                     ends = [a + share * (b - a) for share in (shape["from"], shape["to"])]
-                    limb[name + side] = (side, _limb(skeleton, joint))
                 else:
-                    joint, ends = shape["joint"], np.array(shape["ends"], float)
-                    skeleton.index(joint)
+                    joint = shape["joint"] + ("" if shape["joint"] in skeleton.names else side)
+                    ends = np.array(shape["ends"], float) * [-1.0 if side == SIDES[1] else 1.0, 1.0, 1.0]
+                if top := _limb(skeleton, joint):
+                    limb[name + side] = top
                 if not shape["radius"] > 0:
                     raise ValueError(f"contact: {name} needs a radius")
                 shapes.append({"name": name + side, "joint": joint, "radius": shape["radius"],
@@ -362,8 +398,10 @@ class Breach(NamedTuple):
     by: float
 
     def __str__(self):
-        far = f"{self.by * 1000:.0f} mm" if self.rule == CONTACT else f"{self.by:.1f} degrees"
-        return f"{self.rule} ({', '.join(self.of)}) by {far}"
+        if self.rule == CONTACT:
+            return f"{self.of[1]} {self.by * 1000:.0f} mm too deep in {self.of[0]}"
+        of = " with ".join(self.of)
+        return f"{of} {self.by:.1f} past its {'range' if self.rule == RANGE else f'end by {self.rule}'}"
 
 
 class _Table:
@@ -560,7 +598,7 @@ class Together:
         columns = [np.maximum(low - own, own - high)]
         for rule, parts in zip(self.rules, self._parts):
             columns.append(self._past_rule(rule, parts, X, level)[:, None])
-        return np.concatenate([*columns, self._overlaps(turns)], axis=1)
+        return np.concatenate([*columns, *([self._overlaps(turns)] if len(self._overlap) else [])], axis=1)
 
     @staticmethod
     def _past_rule(rule, parts, X, level):
@@ -610,8 +648,6 @@ class Together:
 
     def _overlaps(self, turns):
         """(N, pairs) of the shapes: how much farther than they may two of them overlap."""
-        if not len(self._overlap):
-            return np.zeros((len(next(iter(turns.values()), [()])), 0))
         sk, R, P = self.skeleton, {}, {}
         for j in self._needed:  # parents come before their children
             local, parent = pose.qmat(turns[j]), sk.parents[j]
@@ -674,9 +710,11 @@ class Together:
 
     # ---- what the checks and the viewer ask
 
-    def breaches(self, past, slack=SLACK):
-        """What a row of `excess` lies outside of by more than `slack`, in the order of `terms`."""
-        return [Breach(*self.terms[k], float(past[k])) for k in np.flatnonzero(past > slack)]
+    def breaches(self, past, slack=SLACK, touch=SLACK):
+        """What a row of `excess` lies outside of by more than `slack` degrees or, for shapes, `touch` metres, in the
+        order of `terms`."""
+        beyond = past > np.where([rule == CONTACT for rule, _ in self.terms], touch, slack)
+        return [Breach(*self.terms[k], float(past[k])) for k in np.flatnonzero(beyond)]
 
     def outside(self, angles, level="limit"):
         """All that a pose lies outside of ([] for one that a body can take)."""
@@ -737,6 +775,8 @@ class Together:
             slope = (past[1:, bad] - past[0, bad]) / 0.25 * size
             weighed = least[:, None] * slope
             grip = slope.T @ weighed
+            if not grip.any():  # nothing that may move helps
+                return None
             grip += 1e-6 * np.trace(grip) * np.eye(len(grip))
             step = weighed @ np.linalg.solve(grip, past[0, bad] * size + 0.05)
             row[0, columns] = np.clip(row[0, columns] - np.clip(step, -10, 10), low, high)

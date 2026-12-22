@@ -11,18 +11,44 @@ ROTS = [("a", "x", -10.0, 20.0), ("b", "y", -5.0, 5.0), ("c", "z", 0.0, 30.0)]
 
 
 def test_each_rotation_alone_each_pair_and_every_corner_are_posed_once_then_random_poses_inside_the_box():
-    angles = space.poses(ROTS, 4, seed=1)
+    angles, towards = space.poses(ROTS, 4, seed=1)
     fixed = angles[:-4]
     assert (
         len({tuple(row) for row in fixed}) == len(fixed) == 5 + 8 + 4
     )  # c has no end at 0; corners with c 0 are pairs
     assert [list(row) for row in fixed[:5]] == [[-10, 0, 0], [20, 0, 0], [0, -5, 0], [0, 5, 0], [0, 0, 30]]
     corners = {tuple(row) for row in fixed if all(a in (lo, hi) for a, (*_, lo, hi) in zip(row, ROTS))}
-    assert len(corners) == 8
+    assert len(corners) == 8 == space.cornered(ROTS, towards).sum()
+    assert towards[:6].tolist() == [[-1, 0, 0], [1, 0, 0], [0, -1, 0], [0, 1, 0], [0, 0, 1], [-1, -1, 0]]
     low, high = np.array([(lo, hi) for *_, lo, hi in ROTS]).T
     assert ((angles[-4:] >= low) & (angles[-4:] <= high)).all()
     assert space.spec(ROTS, [20, 0, 30]) == {"a": {"x": 20.0}, "c": {"z": 30.0}}
     assert space.label(ROTS, [20, 0, 30]) == "a.x 20 + c.z 30"
+
+
+def test_an_end_the_rules_do_not_leave_is_posed_as_far_as_a_body_gets_and_random_poses_stay_inside():
+    def allowed(angles):  # the others hold a back: a + 2 |b| up to 14
+        return angles[:, 0] + 2 * np.abs(angles[:, 1]) <= 14
+
+    angles, towards = space.poses(ROTS, 50, seed=3, allowed=allowed)
+    assert len(angles) == len(towards) + 50 and allowed(angles).all()
+    alone = {tuple(t): row for t, row in zip(towards.tolist(), angles)}
+    assert alone[(1, 0, 0)].tolist() == [14, 0, 0] and alone[(-1, 0, 0)].tolist() == [-10, 0, 0]
+    assert alone[(1, 1, 0)] == pytest.approx([20 * 14 / 30, 5 * 14 / 30, 0], abs=0.1)  # on the straight way there
+    assert space.cornered(ROTS, towards).sum() == 8  # each corner of the box still has its pose
+
+
+def test_a_chain_takes_the_sum_over_its_joints_and_shares_it_out():
+    from pipeline import limits
+
+    if not (BUILD / "model.pkl").exists():
+        pytest.skip("build the model first")
+    sk = space.load()[0].skeleton
+    rots = {(target, rotation): ends for target, rotation, *ends in space.rotations(sk, "trunk", "limit")}
+    ranges = limits.load(sk)
+    assert rots[("spine", "rotation")][1] == sum(ranges[j]["rotation"]["limit"][1] for j in sk.chains["spine"])
+    shares = space.spec([("spine", "rotation", *rots[("spine", "rotation")])], [rots[("spine", "rotation")][1] / 2], sk)
+    assert shares["spine"]["rotation"] == [ranges[j]["rotation"]["limit"][1] / 2 for j in sk.chains["spine"]]
 
 
 def _values(angles, rule):
@@ -35,14 +61,14 @@ def _values(angles, rule):
 
 
 def test_the_map_names_a_pair_where_neither_rotation_fails_alone_and_a_rotation_that_fails_alone_without_its_pairs():
-    angles = space.poses(ROTS, 40, seed=2)
+    angles, towards = space.poses(ROTS, 40, seed=2)
 
     def rule(row):
         a, b, c = row
         return {"flipped round": 0.5 if (a, b) == (20, 5) else 0.0, "crossing": 0.1 if c >= 15 else 0.0}
 
     summary, rows = space.charted(
-        ROTS, angles, _values(angles, rule), np.full((len(angles), len(space.MEASURES)), ""), 40
+        ROTS, angles, towards, _values(angles, rule), np.full((len(angles), len(space.MEASURES)), ""), 40
     )
     named = {(r["measure"], r["combination"]): r for r in rows}
     assert set(named) == {("flipped round", "a.x 20 + b.y 5"), ("crossing", "c.z 30")}

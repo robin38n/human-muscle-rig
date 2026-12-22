@@ -10,10 +10,8 @@ views an app gives (ADR 23, 36): a camera from 15 degrees below to 60 degrees ab
 import itertools
 
 import numpy as np
-import yaml
 
 from . import kept, parallel
-from .paths import RIG
 
 STEP = 0.008  # metres between see-through rays
 SEEN_STEP = 0.004  # and between the rays that find the faces seen at rest and in the shots
@@ -28,28 +26,29 @@ DIRECTIONS /= np.linalg.norm(DIRECTIONS, axis=1, keepdims=True)
 VIEWED = (np.degrees(np.arcsin(-DIRECTIONS[:, 1])) >= -15) & (np.degrees(np.arcsin(-DIRECTIONS[:, 1])) <= 60)
 FIST = {"fingers_01": {"flexion": 90}, "fingers_02": {"flexion": 110}, "fingers_03": {"flexion": 80},
         "thumb_01": {"flexion": 50}, "thumb_02": {"flexion": 80}}  # fmt: skip
-# the combined sweeps of ADR 13.1, beside each single rotation at both ends of its range and halfway
+# the combined sweeps of ADR 13.1, beside each single rotation at both ends of its range and halfway; an angle of the
+# spine or the neck is the sum over their joints (limits.shared)
 COMBINED = {
     # hip with spine and knee
-    "pike": {"thigh": {"flexion": 150}, "spine": {"flexion": 18}},
-    "fold_bent": {"thigh": {"flexion": 150}, "spine": {"flexion": 18}, "shin": {"flexion": 160}},
+    "pike": {"thigh": {"flexion": 150}, "spine": {"flexion": 84}},
+    "fold_bent": {"thigh": {"flexion": 150}, "spine": {"flexion": 84}, "shin": {"flexion": 160}},
     "squat": {"thigh": {"flexion": 150}, "shin": {"flexion": 160}, "foot": {"dorsiflexion": 35}},
-    "back_bend": {"thigh": {"flexion": -65}, "spine": {"flexion": -12}, "neck": {"flexion": -25}},
-    "quad_stretch": {"thigh": {"flexion": -65}, "shin": {"flexion": 160}},
-    "straddle": {"thigh": {"flexion": 90, "abduction": 90}, "spine": {"flexion": 18}},
-    "side_split_lean": {"thigh": {"abduction": 90}, "spine": {"side_bend": 9}},
-    "side_split_lean_r": {"thigh": {"abduction": 90}, "spine": {"side_bend": -9}},
+    "back_bend": {"thigh": {"flexion": -55}, "spine": {"flexion": -56}, "neck": {"flexion": -75}},
+    "quad_stretch": {"thigh": {"flexion": -55}, "shin": {"flexion": 160}},
+    "straddle": {"thigh": {"flexion": 90, "abduction": 90}, "spine": {"flexion": 84}},
+    "side_split_lean": {"thigh": {"abduction": 90}, "spine": {"side_bend": 44}},
+    "side_split_lean_r": {"thigh": {"abduction": 90}, "spine": {"side_bend": -44}},
     "butterfly": {"thigh": {"flexion": 120, "abduction": 45, "rotation": 60}, "shin": {"flexion": 150}},
     "seated_in": {"thigh": {"flexion": 90, "rotation": -45}, "shin": {"flexion": 90}},
     "seated_out": {"thigh": {"flexion": 90, "rotation": 60}, "shin": {"flexion": 90}},
-    "hip_abd_flex_back": {"thigh": {"flexion": -65, "abduction": 45}},
+    "hip_abd_flex_back": {"thigh": {"flexion": -55, "abduction": 45}},
     "hip_add_flex": {"thigh": {"flexion": 120, "abduction": -30}},
-    "twist": {"pelvis": {"rotation": 60}, "spine": {"rotation": 10}, "neck": {"rotation": 28}},
-    "twist_r": {"pelvis": {"rotation": -60}, "spine": {"rotation": -10}, "neck": {"rotation": -28}},
-    "side_bend_full": {"pelvis": {"side_bend": 40}, "spine": {"side_bend": 9}},
-    "side_bend_full_r": {"pelvis": {"side_bend": -40}, "spine": {"side_bend": -9}},
-    "forward_full": {"pelvis": {"flexion": 90}, "spine": {"flexion": 18}, "neck": {"flexion": 20}},
-    "backward_full": {"pelvis": {"flexion": -45}, "spine": {"flexion": -12}, "neck": {"flexion": -25}},
+    "twist": {"pelvis": {"rotation": 60}, "spine": {"rotation": 45}, "neck": {"rotation": 84}},
+    "twist_r": {"pelvis": {"rotation": -60}, "spine": {"rotation": -45}, "neck": {"rotation": -84}},
+    "side_bend_full": {"pelvis": {"side_bend": 40}, "spine": {"side_bend": 44}},
+    "side_bend_full_r": {"pelvis": {"side_bend": -40}, "spine": {"side_bend": -44}},
+    "forward_full": {"pelvis": {"flexion": 90}, "spine": {"flexion": 84}, "neck": {"flexion": 60}},
+    "backward_full": {"pelvis": {"flexion": -45}, "spine": {"flexion": -56}, "neck": {"flexion": -75}},
     # shoulder with shoulder blade, elbow and forearm
     "reach_up": {"upper_arm": {"flexion": 180}, "scapula": {"upward": 60, "elevation": 25}},
     "reach_side": {"upper_arm": {"abduction": 180}, "scapula": {"upward": 60, "elevation": 25}},
@@ -84,9 +83,9 @@ COMBINED = {
     "foot_up_toes_up": {"foot": {"dorsiflexion": 35}, "toes": {"extension": 80}},
     "foot_down_toes_down": {"foot": {"dorsiflexion": -60, "inversion": 35}, "toes": {"extension": -40}},
     "foot_down_toes_up": {"foot": {"dorsiflexion": -60, "inversion": -25}, "toes": {"extension": 80}},
-    "neck_spine_fwd": {"neck": {"flexion": 20}, "spine": {"flexion": 18}},
-    "neck_spine_back": {"neck": {"flexion": -25}, "spine": {"flexion": -12}},
-    "neck_side": {"neck": {"side_bend": 15, "rotation": 28}, "spine": {"side_bend": 9}},
+    "neck_spine_fwd": {"neck": {"flexion": 60}, "spine": {"flexion": 84}},
+    "neck_spine_back": {"neck": {"flexion": -75}, "spine": {"flexion": -56}},
+    "neck_side": {"neck": {"side_bend": 45, "rotation": 84}, "spine": {"side_bend": 44}},
 }
 
 
@@ -199,15 +198,27 @@ def seen(V, F, directions=DIRECTIONS, step=SEEN_STEP):
 
 def sweeps(motion):
     """{name: local rotations} of the range sweeps: every rotation of rig/limits.yaml at both ends of its range
-    and halfway, both sides at once, and the combined sweeps."""
-    specs = {}
-    for target, rotations in yaml.safe_load(open(RIG / "limits.yaml", encoding="utf-8"))["limits"].items():
+    and halfway, both sides and all joints of a chain at once, and the combined sweeps. They measure the model over its
+    ranges, also where the rules leave a body less (limits.rules)."""
+    from . import limits  # here, not above: see `_measure`
+
+    sk, specs = motion.skeleton, {}
+
+    def written(spec):
+        """A chain's angle, the sum over its joints, shared out."""
+        return {
+            target: {rotation: limits.shared(sk, target, rotation, angle) for rotation, angle in turns.items()}
+            for target, turns in spec.items()
+        }
+
+    for target, rotations in limits.spans(sk).items():
         for rotation, r in rotations.items():
             low, high = r["limit"]
             for angle in (low, low / 2, high / 2, high):
                 if angle:
                     specs[f"{target}.{rotation} {angle:g}"] = {target: {rotation: angle}}
     specs.update({f"combined {name}": spec for name, spec in COMBINED.items()})
+    specs = {name: written(spec) for name, spec in specs.items()}
     return {name: motion.solve(spec, name) for name, spec in specs.items()}
 
 

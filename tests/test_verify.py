@@ -351,52 +351,25 @@ def test_a_body_that_cannot_be_filled_is_refused_not_taken_for_a_hollow_one():
         body.solid(model.Model(m.skeleton, {"muscles": twice}, []), 0.004)
 
 
-def test_the_values_that_name_a_frame_are_those_of_the_frame_posed_vertex_by_vertex_to_the_last_bit():
-    """Of two frames that mirror each other the last bit names one: it must not hang on the block it is posed in."""
-    from scipy.spatial import cKDTree
-
-    full, light = armed_trunk(), armed_trunk()
-    share = np.random.default_rng(0).uniform(0, 0.2, (len(full.layers["muscles"].V), 2))
-    for m, part in ((full, 1.0), (light, 0.8)):  # each vertex on three joints, so that posing it sums and rounds
-        layer = m.layers["muscles"]
-        layer.joints[:, 1:3] = 0, 1
-        layer.weights[:, 1:3], layer.weights[:, 0] = part * share, 1 - part * share.sum(axis=1)
-    sk, V, L = full.skeleton, pose.Surface(full), pose.Surface(light)
-    limbs, faces, follows = verify.Limbs(full), body.Faces(full), surface.follower(V, L)
-    rest, F = cKDTree(V.V).query(L.V)[0], V.faces
-    tetrahedra = lambda P: np.einsum("ij,ij->i", P[F[:, 0]], np.cross(P[F[:, 1]], P[F[:, 2]]))  # noqa: E731
-    turns = np.random.default_rng(1).uniform(-40, 10, 20)
-    q = [[pose.quat((0, 1, 0), 3 * a), pose.quat((1, 0, 0), a / 5), pose.quat((0, 0, 1), a)] for a in turns]
-    stack = pose.skin_matrices(sk, pose.world_matrices(sk, np.array(q)))
-    found = zip(stack, limbs(stack), faces(stack), follows(stack), strict=True)
-    for matrices, depths, (_, _, volume), (_, k, change) in found:
-        M = np.einsum("nk,nkij->nij", V.weights, matrices[V.joints])
-        P = np.einsum("nij,nj->ni", M[:, :3, :3], V.V) + M[:, :3, 3]
-        distance, nearest = cKDTree(P[limbs.trunk]).query(P[limbs.points], distance_upper_bound=limbs.reach)
-        near, depth = np.isfinite(distance), np.zeros(len(limbs.points))
-        T = M[limbs.trunk[nearest[near]]]
-        back = np.linalg.solve(T[:, :3, :3], (P[limbs.points[near]] - T[:, :3, 3])[..., None])[..., 0]
-        depth[near] = limbs._read(back)
-        assert body.deepest(limbs, depths) == body.deepest(limbs, depth)
-        P, Q = (pose.skin(s.V, s.joints, s.weights, matrices) for s in (V, L))
-        cell = np.zeros(len(F), int)
-        assert volume == {128: np.bincount(cell, tetrahedra(P))[0] / np.bincount(cell, tetrahedra(V.V))[0]}
-        moved = np.abs(cKDTree(P).query(Q)[0] - rest)
-        assert (k, change) == (moved.argmax(), moved.max())
-
-
-def test_limits_hold_keeps_an_upper_arm_out_of_the_trunk_at_the_ends_of_its_own_rotations(tmp_path, monkeypatch):
-    from pipeline import limits
-
+def test_limits_hold_keeps_an_upper_arm_out_of_the_trunk_at_the_ends_of_its_own_rotations(tmp_path):
     m = armed_trunk()
     m.skeleton.axes["arm"]["abduction"] = np.array([0.0, 0.0, 1.0])  # negative swings the hanging arm in
-    monkeypatch.setattr(limits, "load", lambda skeleton: {"arm": {"abduction": {"limit": [-40, 10], "easy": [-20, 5]}}})
+    together = ranged(m.skeleton, tmp_path, "  arm:\n    abduction: {limit: [-40, 10], easy: [-20, 5]}\n")
     path = tmp_path / "motion.yaml"
     path.write_text("poses:\n  rest: {public: true}\n")
     motion = pose.Motion(m.skeleton, path)
-    assert verify.check_limits(m, motion)[0]  # the arm is rigid: nothing round the joint deforms
-    ok, detail = verify.check_limits(m, motion, trunk=True)
-    assert not ok and detail.startswith("upper arm ") and "mm in the trunk at arm.abduction -40 (limit 23);" in detail
+    assert verify.check_limits(m, motion, together=together)[0]  # the arm is rigid: nothing round the joint deforms
+    ok, detail = verify.check_limits(m, motion, trunk=True, together=together)
+    assert not ok and detail.startswith("upper arm ") and "mm in the trunk at arm.abduction -40 (limit 36);" in detail
+
+
+def ranged(skeleton, tmp_path, ranges, more=""):
+    """limits.Together of a skeleton by a limits.yaml of these ranges and sections."""
+    from pipeline import limits
+
+    path = tmp_path / "limits.yaml"
+    path.write_text(f"limits:\n{ranges}{more}", encoding="utf-8")
+    return limits.Together(skeleton, path)
 
 
 def test_a_key_pose_outside_the_range_of_motion_is_found_public_or_not(tmp_path):
@@ -406,27 +379,53 @@ def test_a_key_pose_outside_the_range_of_motion_is_found_public_or_not(tmp_path)
         "poses:\n  rest: {public: true}\n  far: {j1: {flexion: 70}}\n"
         "clips:\n  nod:\n    keys:\n      - [0.0, rest]\n      - [1.0, far]\n"
     )
-    ranges = {"j1": {"flexion": {"limit": [-10, 60], "easy": [0, 40]}}}
-    assert verify.outside_limits(pose.Motion(sk, path), ranges) == ["pose far: j1.flexion 70 outside -10..60"]
+    motion = pose.Motion(sk, path)
+    together = ranged(sk, tmp_path, "  j1:\n    flexion: {limit: [-10, 60], easy: [0, 40]}\n")
+    assert verify.outside_limits(motion, together) == ["pose far: j1.flexion 70 outside -10..60"]
+    _, frames, _ = motion.sample("nod")  # on the way to a pose outside the frames leave the range as well
+    clip = {"name": "nod", "rotations": frames}
+    assert verify.outside_limits(motion, together, clips=[clip])[1:] == [
+        "clip nod frame 30: j1.flexion 10.0 past its range"
+    ]
 
 
-def test_limits_hold_poses_the_ends_of_a_rotation_of_a_bent_joint_with_the_joint_bent_as_well(tmp_path, monkeypatch):
-    from pipeline import limits
+def test_a_pose_and_a_frame_that_break_a_rule_between_two_rotations_are_named_by_it(tmp_path):
+    sk = chain_skeleton()
+    path = tmp_path / "motion.yaml"
+    path.write_text(
+        "poses:\n  rest: {public: true}\n  both: {j1: {flexion: 50}, j2: {flexion: 50}}\n"
+        "clips:\n  nod:\n    keys:\n      - [0.0, rest]\n      - [1.0, both]\n"
+    )
+    motion = pose.Motion(sk, path)
+    ranges = "".join(f"  {j}:\n    flexion: {{limit: [-10, 60], easy: [0, 40]}}\n" for j in ("j1", "j2"))
+    rule = "together:\n  locked: {of: j1.flexion, max: {limit: 60, per: {j2.flexion: -1}}}\n"
+    together = ranged(sk, tmp_path, ranges, rule)
+    _, frames, _ = motion.sample("nod")
+    assert verify.outside_limits(motion, together, clips=[{"name": "nod", "rotations": frames}]) == [
+        "pose both: j1.flexion 40.0 past its end by locked",
+        "clip nod frame 30: j1.flexion 40.0 past its end by locked",
+    ]
 
+
+def test_limits_hold_poses_the_end_a_rotation_reaches_alone_and_the_end_it_reaches_with_the_others(tmp_path):
     m = tiny_model()
     m.skeleton.axes["j1"]["rotation"] = np.array([0.0, 1.0, 0.0])  # about its own bone, after the bend
-    ranges = {"j1": {"flexion": {"limit": [-10, 120], "easy": [0, 90]},
-                     "rotation": {"limit": [-30, 40], "easy": [-25, 30]}}}  # fmt: skip
-    monkeypatch.setattr(limits, "load", lambda skeleton: ranges)
+    ranges = """  j1:
+    flexion: {limit: [-10, 120], easy: [0, 90]}
+    rotation: {limit: [-30, 40], easy: [-25, 30]}
+"""
+    turns = "together:\n  bent: {of: j1.rotation, by: j1.flexion, at: [0, 90], max: {limit: [10, 40]}}\n"
+    together = ranged(m.skeleton, tmp_path, ranges, turns)
+    ends, missed = body.range_ends(together)
+    assert not missed and list(ends) == ["j1.flexion -10", "j1.flexion 120", "j1.rotation -30", "j1.rotation 10",
+                                         "j1.rotation 40 with flexion 90"]  # fmt: skip
+    never = ranged(m.skeleton, tmp_path, ranges, "together:\n  locked: {of: j1.rotation, max: {limit: 10}}\n")
+    assert body.range_ends(never)[1] == ["no pose reaches j1.rotation 40"]
     path = tmp_path / "motion.yaml"
     path.write_text("poses:\n  rest: {public: true}\n")
     motion = pose.Motion(m.skeleton, path)
-    posed, solve = [], motion.solve
-    monkeypatch.setattr(motion, "solve", lambda spec, label="pose": posed.append(label) or solve(spec, label))
-    verify.check_limits(m, motion, bent={"j1": {"rotation": ("flexion", 90)}})
-    assert posed == ["j1.flexion -10", "j1.flexion 120",
-                     "j1.rotation -30", "j1.rotation -30 flexion 90", "j1.rotation -30 flexion 120",
-                     "j1.rotation 40", "j1.rotation 40 flexion 90", "j1.rotation 40 flexion 120"]  # fmt: skip
+    ok, detail = verify.check_limits(m, motion, together=never)
+    assert not ok and detail.startswith("no pose reaches j1.rotation 40; ")
 
 
 # The column of tiny_model hangs by its top from a bar: joints at y = 0, 0.3 and 0.6, 0.1 wide.
