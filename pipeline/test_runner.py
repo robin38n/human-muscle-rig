@@ -4,6 +4,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from . import parallel
 from .paths import ROOT
@@ -17,7 +18,7 @@ def run(paths=(), log=print):
         command = [sys.executable, "-m", "pytest", "-q", str(path)]
         done = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         output = done.stdout.strip()
-        name = str(path).rpartition("/")[2]
+        name = Path(path).name
         log(f"FAIL {name}\n{output}" if done.returncode else f"PASS {name}: {output.splitlines()[-1]}")
         return done.returncode == 0
 
