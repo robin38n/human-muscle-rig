@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { type Decomposition, apply, boundedStep } from "./algebra";
 import type { Anchor, Held, Target, Targets } from "./holds";
 import type { Meta, Vec3 } from "./meta";
-import type { Rig } from "./rig";
+import { type Rig, carriedBy } from "./rig";
 
 type World = ReturnType<Rig["world"]>;
 
@@ -31,7 +31,6 @@ export type Off = { metres: number; anchor: string; degrees: number };
 export type Rows = { residual: number[]; jacobian: number[][] };
 export type Turn = { axis: THREE.Vector3; origin: THREE.Vector3 };
 
-const IDENTITY = new THREE.Quaternion();
 const rad = THREE.MathUtils.degToRad;
 const deg = THREE.MathUtils.radToDeg;
 const norm = (v: number[]) => Math.sqrt(v.reduce((s, x) => s + x * x, 0));
@@ -40,16 +39,13 @@ export class Limbs {
   /** The upper arm, by which `reach` names an arm (with its side): the joint the shoulder rhythm drives. */
   readonly arm: string | null;
   readonly #rig: Rig;
-  readonly #girdle: string[]; // the joints the rhythm turns with it
   readonly #at: (anchor: Anchor, world: World, on?: Target) => THREE.Vector3;
 
   /** `at`: where an anchor is for joint world transforms, on a target (`Holds.at`). */
   constructor(meta: Meta, rig: Rig, at: (anchor: Anchor, world: World, on?: Target) => THREE.Vector3) {
     this.#rig = rig;
     this.#at = at;
-    const rule = meta.drivers?.shoulder_rhythm;
-    this.arm = rule?.arm ?? null;
-    this.#girdle = Object.keys(rule?.split ?? {}).map((target) => target.split(".")[0]);
+    this.arm = meta.drivers?.shoulder_rhythm?.arm ?? null;
   }
 
   isArm(joint: string): boolean {
@@ -93,9 +89,8 @@ export class Limbs {
       const heel = fixed.find((h) => h.anchor.name === `heel${side}`);
       const ball = fixed.find((h) => h.anchor.name === `ball${side}`);
       if (!heel || !ball) return [];
-      const child = (j: number) => rig.joints.findIndex((k) => k.parent === j && !k.ease);
       const thigh = rig.index.get(name)!;
-      const joints = [thigh, child(thigh), child(child(thigh))];
+      const joints = [thigh, rig.child(thigh), rig.child(rig.child(thigh))];
       const at = ({ anchor }: Held) => anchor.offset.clone().add(rig.joints[anchor.joint!].position);
       const along = at(ball).sub(at(heel)).setY(0);
       const across = new THREE.Vector3(0, 1, 0).cross(along).normalize(); // across the sole at rest
@@ -139,9 +134,7 @@ export class Limbs {
                 v,
                 v.clone().applyQuaternion(turn),
               ]);
-    const side = name.slice(-2);
-    const girdle = this.#girdle.map((g) => rig.index.get(g + side)!).sort((a, b) => a - b);
-    return { joints, held: [{ anchor, target }], keep, level: [], girdle, knee: null };
+    return { joints, held: [{ anchor, target }], keep, level: [], girdle: rig.girdle(limb), knee: null };
   }
 
   /**
@@ -182,7 +175,7 @@ export class Limbs {
   limb(q: THREE.Quaternion[], leg: Limb) {
     const rig = this.#rig;
     const first = leg.joints[0];
-    const carried = leg.girdle.reduce((c, g) => c.multiply(q[g]), new THREE.Quaternion()); // the girdle's rotation
+    const carried = carriedBy(leg.girdle, q); // the girdle's rotation
     const names = leg.joints.flatMap((j) => rig.joints[j].dof.map(([name]) => [j, name] as [number, string]));
     // an arm's own rotation with its blade's turn, as the pose writes it
     const given = new Map(
@@ -210,14 +203,7 @@ export class Limbs {
       p[first].premultiply(carried.clone().invert());
       return p;
     };
-    // in-between joints take their shares
-    const eased = (out: THREE.Quaternion[]) => {
-      for (const j of rig.joints) {
-        if (j.ease && leg.joints.includes(j.ease.of))
-          out[j.index].slerpQuaternions(IDENTITY, out[j.ease.of], j.ease.share);
-      }
-      return out;
-    };
+    const eased = (out: THREE.Quaternion[]) => rig.settled(out, leg.joints);
     const rows = (world: World, theta: number[], extra: Turn[] = [], own?: Turn[]) =>
       this.#reachRows(world, leg, names, theta, carried, extra, own);
     const size = 3 * leg.held.length + leg.level.length + 3 * leg.keep.length;

@@ -15,6 +15,8 @@ type World = ReturnType<Rig["world"]>;
 export const MET = 1e-6; // metres: holds met this closely leave the figure as it is turned
 const TURNS = 50; // Gauss-Newton steps at most
 const STILL = 1e-12; // radians: a smaller step ends the solve, and so does one that leaves the worst hold no closer
+const REBENDS = 12; // times at most that an arm of an own pose is bent again with the shoulder it takes along
+const REBENT = 1e-5; // degrees: arms that turn less than that are at rest
 
 /**
  * A place on the body: a point that moves with `joint`, or without one the surface bound mostly to `region`.
@@ -316,10 +318,26 @@ export class Holds {
   /**
    * An own pose posed by hand: its named angles placed by `held` (from `pinned`) near `near`, with the `legs` that
    * reach bent to their feet and hands. The root's turn and the bent limbs go into the angles, so that they describe
-   * what is shown (an arm's with its shoulder blade's, as `Rig.anglesOf` reads them). `steps` caps the turn's steps, as in
-   * `placement`.
+   * what is shown. An arm bent to its hand turns the shoulder girdle along by the rhythm, which moves the shoulder, so
+   * arms are bent again until their hands stay where they are held. `steps` caps the turn's steps, as in `placement`.
    */
   keep(angles: Angles, held: Held[], legs: Limb[], near: Vec3, steps?: number): { angles: Angles; root: Vec3 } {
+    let kept = this.#keep(angles, held, legs, near, steps);
+    for (let k = 0; k < REBENDS && legs.some((leg) => leg.girdle.length); k++) {
+      const next = this.#keep(kept.angles, held, legs, kept.root, steps);
+      const moved = legs.flatMap((leg) =>
+        leg.joints.flatMap((j) => {
+          const { name, dof } = this.rig.joints[j];
+          return dof.map(([turn]) => Math.abs((next.angles[name]?.[turn] ?? 0) - (kept.angles[name]?.[turn] ?? 0)));
+        }),
+      );
+      kept = next;
+      if (Math.max(...moved) < REBENT) break;
+    }
+    return kept;
+  }
+
+  #keep(angles: Angles, held: Held[], legs: Limb[], near: Vec3, steps?: number): { angles: Angles; root: Vec3 } {
     const rig = this.rig;
     const solved = rig.solve(angles);
     const soft = new Set(legs.flatMap((leg) => leg.held.map(({ anchor }) => anchor.name)));
@@ -329,13 +347,11 @@ export class Holds {
     if (q !== solved) out[rig.joints[0].name] = rig.decompose(0, q[0]);
     if (legs.length) {
       const bent = this.limbs.bend(q, root, legs).rotations;
-      // a girdle's turn is read back with its limb's (`Rig.anglesOf`)
+      // an arm's own rotation is read with the turn of the girdle that carries it (`Rig.anglesOf`)
       const named = legs.some((leg) => leg.girdle.length) ? rig.anglesOf(bent) : null;
       for (const { joints, girdle } of legs) {
-        for (const j of [...joints, ...girdle]) {
-          const { name } = rig.joints[j];
-          out[name] = girdle.length ? named![name] : rig.decompose(j, bent[j]);
-        }
+        for (const j of joints)
+          out[rig.joints[j].name] = girdle.length ? named![rig.joints[j].name] : rig.decompose(j, bent[j]);
       }
     }
     return { angles: out, root };
@@ -633,7 +649,9 @@ export function placesOf(rig: Rig, meta: Meta, specs: Record<string, AnchorSpec>
       for (const part of spec.region ?? []) {
         for (const j of jointsNamed(rig, meta, part, side).map((n) => rig.index.get(n)!)) {
           region.add(j);
-          for (const k of rig.joints) if (k.ease?.of === j) region.add(k.index);
+          // with the joints that move tissue for it: those in between and those that ride on its bone
+          for (const k of rig.joints)
+            if (k.ease?.of === j || (k.keeps !== undefined && k.parent === j)) region.add(k.index);
         }
       }
       const at = spec.at ?? [0, 0, 0];

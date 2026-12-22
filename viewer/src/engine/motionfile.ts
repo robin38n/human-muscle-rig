@@ -333,7 +333,8 @@ export function spelled(rig: Rig, meta: Meta, spec: PoseSpec, label = "pose"): A
         const values = Array.isArray(value) ? value : of.map(() => value);
         if (values.length !== of.length) throw new Error(`${label}: ${target}.${rotation} needs ${of.length} angles`);
         of.forEach((joint, i) => {
-          if (!rig.joints[rig.index.get(joint)!].dof.some(([dof]) => dof === rotation)) {
+          const { dof, driven } = rig.joints[rig.index.get(joint)!];
+          if (driven || !dof.some(([name]) => name === rotation)) {
             throw new Error(`${label}: ${joint} has no rotation '${rotation}'`);
           }
           (out[joint] ??= {})[rotation] = (out[joint][rotation] ?? 0) + values[i];

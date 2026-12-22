@@ -113,7 +113,8 @@ export class Together {
   readonly #driven: Float64Array; // what the shoulder rhythm adds to them
   readonly #terms: Term[] = [];
   readonly #arms: Arm[];
-  readonly #girdles: { arm: Arm; link: Link; blades: { link: Link; at: number; part: number }[] }[] = [];
+  // by upper arm: the links that carry it, from the trunk outwards, and what the shoulder rhythm adds to them
+  readonly #girdles: { arm: Arm; link: Link; carry: Link[]; turns: { at: number; part: number }[] }[] = [];
   readonly #axes = new Map<number, [THREE.Vector3, number][]>(); // by joint
   readonly #links = new Map<number, Link>(); // by joint, parents before their children
   readonly #shapes: { joint: number; link: Link; ends: THREE.Vector3[]; at: THREE.Vector3[] }[] = [];
@@ -173,16 +174,11 @@ export class Together {
       });
     }
     for (const arm of this.#shapes.length ? this.#arms : []) {
-      const side = rig.joints[arm.joint].name.slice(-2);
-      const blades = Object.entries(meta.drivers?.shoulder_rhythm?.split ?? {}).map(([target, part]) => {
-        const [joint, dof] = target.split(".");
-        return {
-          link: this.#link(rig.index.get(joint + side)!),
-          at: this.#column.get(`${joint + side}.${dof}`)!,
-          part,
-        };
+      const carry = rig.girdle(arm.joint).map((joint) => this.#link(joint));
+      const turns = rig.turned(arm.joint).map(({ joint, dof, part }) => {
+        return { at: this.#column.get(`${rig.joints[joint].name}.${dof}`)!, part };
       });
-      this.#girdles.push({ arm, link: this.#link(arm.joint), blades });
+      this.#girdles.push({ arm, link: this.#link(arm.joint), carry, turns });
     }
     for (const { overlap, of } of meta.contact?.pairs ?? []) {
       for (const pair of of) {
@@ -411,13 +407,13 @@ export class Together {
     if (this.#placed) return;
     this.#placed = true;
     this.#driven.fill(0);
-    for (const { arm, blades } of this.#girdles) {
-      for (const { at, part } of blades) this.#driven[at] = part * this.#row[arm.at + 3];
+    for (const { arm, turns } of this.#girdles) {
+      for (const { at, part } of turns) this.#driven[at] = part * this.#row[arm.at + 3];
     }
     for (const link of this.#links.values()) this.#compose(link.axes, link.turn);
-    for (const { link, blades } of this.#girdles) {
+    for (const { link, carry } of this.#girdles) {
       _q.identity();
-      for (const blade of blades) _q.multiply(blade.link.turn); // the arm keeps the direction it was given
+      for (const { turn } of carry) _q.multiply(turn); // the arm keeps the direction it was given
       link.turn.premultiply(_q.invert());
     }
     for (const { parent, offset, turn, rotation, position } of this.#links.values()) {

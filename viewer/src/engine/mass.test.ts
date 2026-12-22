@@ -12,8 +12,8 @@ const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path, "utf8
 // Add the file's translation separately so a refitted grip or floor contact can move the figure as a whole.
 const PIPELINE = {
   rest: [0, 0.873519, 0.079438],
-  chin_up_hang: [0, 0.9329, 0.080488],
-  plank: [0, 0.159288, 0.886421],
+  chin_up_hang: [0, 0.933391, 0.081893],
+  plank: [0, 0.16506, 0.885383],
 } as const;
 
 describe.skipIf(!meta)("the centre of mass", () => {

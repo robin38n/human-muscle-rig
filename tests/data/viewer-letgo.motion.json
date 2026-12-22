@@ -2,11 +2,13 @@
   "poses": {
     "my_clip_1": {
       "angles": {
-        "root": {"flexion": 131.05},
-        "radius_r": {"supination": -140.71},
-        "radius_l": {"supination": -140.71},
-        "hand_r": {"flexion": -68.93, "deviation": 3.19},
-        "hand_l": {"flexion": -68.93, "deviation": 3.19},
+        "root": {"flexion": 130.35},
+        "scapula_r": {"protraction": 5},
+        "scapula_l": {"protraction": 5},
+        "radius_r": {"supination": -148},
+        "radius_l": {"supination": -148},
+        "hand_r": {"flexion": -67.1, "deviation": 11.3},
+        "hand_l": {"flexion": -67.1, "deviation": 11.3},
         "index_01_r": {"flexion": -12},
         "index_01_l": {"flexion": -12},
         "middle_01_r": {"flexion": -12},
@@ -21,19 +23,19 @@
         "foot_l": {"dorsiflexion": -20},
         "toes_r": {"extension": 50},
         "toes_l": {"extension": 50},
-        "upper_arm_r": {"flexion": 150, "abduction": 5.4, "rotation": -32.3},
-        "scapula_r": {"protraction": 5},
-        "upper_arm_l": {"flexion": 150, "abduction": 5.4, "rotation": -32.3},
-        "scapula_l": {"protraction": 5}
+        "upper_arm_r": {"flexion": 153.4, "abduction": 3.9, "rotation": -33.2},
+        "upper_arm_l": {"flexion": 153.4, "abduction": 3.9, "rotation": -33.2}
       }
     },
     "my_clip_2": {
       "angles": {
-        "root": {"flexion": 131.31, "side_bend": -0.01, "rotation": 0.01},
-        "radius_r": {"supination": -143.08},
-        "radius_l": {"supination": -143.14},
-        "hand_r": {"flexion": -67.51, "deviation": 5.43},
-        "hand_l": {"flexion": -67.51, "deviation": 5.55},
+        "root": {"flexion": 130.64, "side_bend": -0.02, "rotation": 0.02},
+        "scapula_r": {"protraction": 5},
+        "scapula_l": {"protraction": 5},
+        "radius_r": {"supination": -148.93},
+        "radius_l": {"supination": -148.96},
+        "hand_r": {"flexion": -65.43, "deviation": 12.22},
+        "hand_l": {"flexion": -65.47, "deviation": 12.51},
         "index_01_r": {"flexion": -12},
         "index_01_l": {"flexion": -12},
         "middle_01_r": {"flexion": -12},
@@ -48,21 +50,21 @@
         "foot_l": {"dorsiflexion": -20},
         "toes_r": {"extension": 50},
         "toes_l": {"extension": 50},
-        "upper_arm_r": {"flexion": 149.97, "abduction": 5.81, "rotation": -31.64},
-        "scapula_r": {"protraction": 5, "upward": 0.1},
-        "upper_arm_l": {"flexion": 149.93, "abduction": 5.83, "rotation": -31.66},
-        "scapula_l": {"protraction": 5, "upward": 0.12},
-        "forearm_r": {"flexion": 2.2},
-        "forearm_l": {"flexion": 2.25}
+        "upper_arm_r": {"flexion": 153.37, "abduction": 4.34, "rotation": -32.7},
+        "upper_arm_l": {"flexion": 153.32, "abduction": 4.38, "rotation": -32.89},
+        "forearm_r": {"flexion": 2.24},
+        "forearm_l": {"flexion": 2.34}
       }
     },
     "my_clip_3": {
       "angles": {
-        "root": {"flexion": 131.31, "side_bend": -0.02, "rotation": 0.01},
-        "radius_r": {"supination": -143.05},
-        "radius_l": {"supination": -143.17},
-        "hand_r": {"flexion": -67.51, "deviation": 5.39},
-        "hand_l": {"flexion": -67.52, "deviation": 5.58},
+        "root": {"flexion": 130.64, "side_bend": -0.02, "rotation": 0.02},
+        "scapula_r": {"protraction": 5},
+        "scapula_l": {"protraction": 5},
+        "radius_r": {"supination": -148.9},
+        "radius_l": {"supination": -148.99},
+        "hand_r": {"flexion": -65.44, "deviation": 12.18},
+        "hand_l": {"flexion": -65.47, "deviation": 12.54},
         "index_01_r": {"flexion": -12},
         "index_01_l": {"flexion": -12},
         "middle_01_r": {"flexion": -12},
@@ -77,12 +79,10 @@
         "foot_l": {"dorsiflexion": -20},
         "toes_r": {"extension": 50},
         "toes_l": {"extension": 50},
-        "upper_arm_r": {"flexion": 149.98, "abduction": 5.81, "rotation": -31.65},
-        "scapula_r": {"protraction": 5, "upward": 0.1},
-        "upper_arm_l": {"flexion": 149.92, "abduction": 5.83, "rotation": -31.66},
-        "scapula_l": {"protraction": 5, "upward": 0.12},
+        "upper_arm_r": {"flexion": 153.38, "abduction": 4.33, "rotation": -32.7},
+        "upper_arm_l": {"flexion": 153.31, "abduction": 4.38, "rotation": -32.89},
         "forearm_r": {"flexion": 40},
-        "forearm_l": {"flexion": 2.27}
+        "forearm_l": {"flexion": 2.36}
       }
     }
   },

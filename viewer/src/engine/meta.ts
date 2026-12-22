@@ -137,6 +137,10 @@ export interface Joint {
   limits?: Record<string, { limit: [number, number]; easy: [number, number] }>;
   /** In-between joint: takes `share` of the rotation of `of`. */
   ease?: { of: string; share: number };
+  /** Rides on its parent's bone for the muscles that cross the shoulder: keeps the orientation of this joint. */
+  keeps?: string;
+  /** Turned by a rule under `drivers` alone. */
+  driven?: true;
 }
 
 /** Named rotations (`joint.rotation`, or an upper arm's `lift`, `plane`, `turn`, `rhythm`) with a weight each. */

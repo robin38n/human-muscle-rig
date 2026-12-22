@@ -25,31 +25,59 @@ describe.skipIf(!meta)("rig on the built model", () => {
     }
   });
 
-  it("turns the shoulder blade up with a raised arm and lets the collarbone follow", () => {
-    const q = rig.solve({ upper_arm_r: { abduction: 150 } });
-    const scapula = q[rig.index.get("scapula_r")!];
-    const clavicle = q[rig.index.get("clavicle_r")!];
-    expect(scapula.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.3);
-    expect(clavicle.angleTo(new THREE.Quaternion())).toBeGreaterThan(0.05);
-    // in-between joints take their share
-    const ease = q[rig.index.get("upper_arm_ease1_r")!];
-    expect(ease.angleTo(new THREE.Quaternion())).toBeCloseTo(
-      q[rig.index.get("upper_arm_r")!].angleTo(new THREE.Quaternion()) / 3,
-      3,
+  const turned = (rotation: THREE.Quaternion) => deg(rotation.angleTo(new THREE.Quaternion()));
+
+  it("turns collarbone and shoulder blade with a raised arm, which keeps the direction it was given", () => {
+    const arm = rig.index.get("upper_arm_r")!;
+    const given = { flexion: 120, rotation: 20 };
+    const blades: Record<string, number>[] = [{}, { elevation: 10, protraction: -8 }];
+    for (const blade of blades) {
+      const q = rig.solve({ upper_arm_r: given, scapula_r: blade });
+      const { rotation } = rig.world(q);
+      expect(turned(rotation[rig.index.get("scapula_r")!])).toBeGreaterThan(20);
+      expect(turned(rotation[rig.index.get("clavicle_r")!])).toBeGreaterThan(10);
+      expect(misfit(rotation[arm], rig.compose(arm, given))).toBeLessThan(1e-12);
+      // in-between joints take their share
+      expect(turned(q[rig.index.get("upper_arm_ease1_r")!])).toBeCloseTo(turned(q[arm]) / 3, 3);
+    }
+  });
+
+  it("gives the joints that ride on a bone the orientation of the joint they keep", () => {
+    const riders = rig.joints.filter((j) => j.keeps !== undefined);
+    expect(riders.length).toBeGreaterThan(30);
+    const { rotation } = rig.world(
+      rig.solve({
+        upper_arm_r: { flexion: 130, rotation: 30 },
+        upper_arm_l: { abduction: 70, horizontal: -20 },
+        scapula_r: { elevation: 12 },
+        spine_03: { side_bend: 6 },
+      }),
     );
+    for (const j of riders) expect(misfit(rotation[j.index], rotation[j.keeps!]), j.name).toBeLessThan(1e-12);
+  });
+
+  it("leaves the joints that a rule alone turns out of the angles of a pose", () => {
+    const read = rig.anglesOf(rig.solve({ upper_arm_r: { abduction: 100 }, scapula_r: { elevation: 9 } }));
+    for (const j of rig.joints) if (j.driven) expect(read).not.toHaveProperty(j.name);
+    expect(read.scapula_r.elevation).toBeCloseTo(9, 6);
+    expect(read.upper_arm_r.abduction).toBeCloseTo(100, 6);
   });
 
   it("turns the shoulder blade down with the arm behind the trunk", () => {
     // rhythm(60) - 2 * rhythm(60) = -(60 - 30) * 0.36 = -10.8 degrees, a little more as the bone hangs slightly tilted
-    const upward = rig.joints[rig.index.get("scapula_r")!].dof.find(([name]) => name === "upward")![1];
-    const turned = (angles: Record<string, number>) => {
-      const s = rig.solve({ upper_arm_r: angles })[rig.index.get("scapula_r")!];
-      return 2 * deg(Math.atan2(upward.x * s.x + upward.y * s.y + upward.z * s.z, s.w));
-    };
-    expect(turned({ flexion: -60 })).toBeGreaterThan(-12);
-    expect(turned({ flexion: -60 })).toBeLessThan(-10);
-    expect(turned({ flexion: 60 })).toBeGreaterThan(10); // the same lift in front turns it up
-    expect(turned({ flexion: -20 })).toBeCloseTo(0, 6); // less than 30 degrees behind: unchanged
+    const arm = rig.index.get("upper_arm_r")!;
+    const rhythm = (angles: Record<string, number>) => rig.rhythm("upper_arm_r", rig.compose(arm, angles));
+    expect(rhythm({ flexion: -60 })).toBeGreaterThan(-12);
+    expect(rhythm({ flexion: -60 })).toBeLessThan(-10);
+    expect(rhythm({ flexion: 60 })).toBeGreaterThan(10); // the same lift in front turns it up
+    expect(rhythm({ flexion: -20 })).toBeCloseTo(0, 6); // less than 30 degrees behind: unchanged
+    // and the joints that carry the blade turn by their parts of it
+    for (const { joint, dof, part } of rig.turned(arm)) {
+      const axis = rig.joints[joint].dof.find(([name]) => name === dof)![1];
+      const q = rig.solve({ upper_arm_r: { flexion: 60 } })[joint];
+      const angle = 2 * deg(Math.atan2(axis.x * q.x + axis.y * q.y + axis.z * q.z, q.w));
+      expect(angle).toBeCloseTo(part * rhythm({ flexion: 60 }), 4);
+    }
   });
 
   it("swings a raised arm about the trunk's vertical with `horizontal`, behind the body and across the chest", () => {

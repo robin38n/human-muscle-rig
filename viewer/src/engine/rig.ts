@@ -1,5 +1,6 @@
 // Posing by named rotations, with the rules the pipeline applies to its own poses (pipeline/pose.py,
-// Motion.solve without `hang`): in-between joints, shoulder rhythm and the collarbone that follows the blade.
+// Motion.solve without `hang`): in-between joints, shoulder rhythm, the collarbone that follows the blade, and the
+// joints that ride on a bone and keep the orientation of another joint.
 import * as THREE from "three";
 import { solveLinear } from "./algebra";
 import type { Meta, Quat, Vec3 } from "./meta";
@@ -16,12 +17,23 @@ export interface RigJoint {
   dof: [string, THREE.Vector3][]; // named axes, outermost first
   limits: Record<string, { limit: [number, number]; easy: [number, number] }>;
   ease?: { of: number; share: number };
+  keeps?: number; // the joint whose orientation in the world it keeps, whatever its parent does
+  driven: boolean; // turned by the shoulder rhythm alone: no pose names its rotations
 }
 
+/** An upper arm and what the shoulder rhythm turns with it. */
 interface Arm {
   arm: number;
   bone: THREE.Vector3; // rest direction of the upper arm
-  girdle: { joint: number; dof: string; part: number }[];
+  girdle: number[]; // the joints between the trunk and the arm, from the first on that the rhythm turns
+  turns: Turned[];
+}
+
+/** What a degree of the shoulder rhythm adds to a rotation. */
+export interface Turned {
+  joint: number;
+  dof: string;
+  part: number;
 }
 
 const IDENTITY = new THREE.Quaternion();
@@ -60,6 +72,8 @@ export class Rig {
         ),
         limits: j.limits ?? {},
         ease: j.ease && { of: this.index.get(j.ease.of)!, share: j.ease.share },
+        keeps: j.keeps === undefined ? undefined : this.index.get(j.keeps)!,
+        driven: j.driven ?? false,
       };
     });
 
@@ -68,12 +82,18 @@ export class Rig {
       this.#rhythm = rule;
       for (const side of ["_r", "_l"]) {
         const arm = this.index.get(rule.arm + side)!;
-        const bone = this.joints[this.#child(arm)].position.clone().sub(this.joints[arm].position).normalize();
-        const girdle = Object.entries(rule.split).map(([target, part]) => {
+        const bone = this.joints[this.child(arm)].position.clone().sub(this.joints[arm].position).normalize();
+        const turns = Object.entries(rule.split).map(([target, part]) => {
           const [joint, dof] = target.split(".");
           return { joint: this.index.get(joint + side)!, dof, part };
         });
-        this.#arms.push({ arm, bone, girdle });
+        const girdle: number[] = [];
+        const turned = new Set(turns.map((t) => t.joint));
+        for (let j = this.joints[arm].parent; turned.size; j = this.joints[j].parent) {
+          girdle.unshift(j);
+          turned.delete(j);
+        }
+        this.#arms.push({ arm, bone, girdle, turns });
       }
     }
     for (const f of meta.drivers?.follow ?? []) {
@@ -83,9 +103,9 @@ export class Rig {
       ] as const) {
         const joint = this.index.get(f.joint + side)!;
         const leader = this.index.get(f.of + side)!;
-        if (this.joints[joint].parent !== this.joints[leader].parent) {
-          throw new Error(`${f.joint + side} can only follow a joint with the same parent`);
-        }
+        let above = leader;
+        while (above >= 0 && above !== this.joints[joint].parent) above = this.joints[above].parent;
+        if (above < 0) throw new Error(`${f.joint + side} can only follow a joint below its own parent`);
         this.#follows.push({ joint, leader, point: new THREE.Vector3(f.point[0] * flip, f.point[1], f.point[2]) });
       }
     }
@@ -117,26 +137,54 @@ export class Rig {
     if (this.#rhythm) {
       for (const arm of this.#arms) {
         const turn = this.#turn(arm, q[arm.arm]);
-        const carried = new THREE.Quaternion();
-        for (const g of [...arm.girdle].sort((a, b) => a.joint - b.joint)) {
-          const driven = { ...angles[this.joints[g.joint].name] };
-          driven[g.dof] = (driven[g.dof] ?? 0) + turn * g.part;
-          this.compose(g.joint, driven, q[g.joint]);
-          carried.multiply(q[g.joint]);
+        const driven = new Map<number, Record<string, number>>();
+        for (const { joint, dof, part } of arm.turns) {
+          const own = driven.get(joint) ?? { ...angles[this.joints[joint].name] };
+          own[dof] = (own[dof] ?? 0) + turn * part;
+          driven.set(joint, own);
         }
-        q[arm.arm].premultiply(carried.invert());
+        for (const [joint, own] of driven) this.compose(joint, own, q[joint]);
+        q[arm.arm].premultiply(carriedBy(arm.girdle, q).invert()); // it keeps the direction it was given
       }
     }
     for (const { joint, leader, point } of this.#follows) {
-      const pivot = this.joints[leader].position;
-      const moved = point.clone().sub(pivot).applyQuaternion(q[leader]).add(pivot);
+      const moved = point.clone();
+      for (let j = leader; j !== this.joints[joint].parent; j = this.joints[j].parent) {
+        moved.sub(this.joints[j].position).applyQuaternion(q[j]).add(this.joints[j].position);
+      }
       const origin = this.joints[joint].position;
       q[joint].setFromUnitVectors(point.clone().sub(origin).normalize(), moved.sub(origin).normalize());
     }
-    for (const j of this.joints) {
-      if (j.ease) q[j.index].slerpQuaternions(IDENTITY, q[j.ease.of], j.ease.share);
+    return this.settled(q);
+  }
+
+  /**
+   * `q` with the in-between joints (those of `of`, or all) at their shares of their joint's turn, and the joints that ride
+   * on a bone turned back to the orientation they keep.
+   */
+  settled(q: THREE.Quaternion[], of?: number[]): THREE.Quaternion[] {
+    for (const { index, ease } of this.joints) {
+      if (ease && (!of || of.includes(ease.of))) q[index].slerpQuaternions(IDENTITY, q[ease.of], ease.share);
+    }
+    for (const { index, parent, keeps } of this.joints) {
+      if (keeps !== undefined) q[index].copy(this.#between(q, parent, keeps));
     }
     return q;
+  }
+
+  /** The joints between the trunk and an upper arm that carry it, from the trunk outwards; none without a rhythm. */
+  girdle(arm: number): number[] {
+    return this.#arms.find((a) => a.arm === arm)?.girdle ?? [];
+  }
+
+  /** What a degree of the shoulder rhythm of an upper arm adds to which rotations. */
+  turned(arm: number): Turned[] {
+    return this.#arms.find((a) => a.arm === arm)?.turns ?? [];
+  }
+
+  /** The next joint of a limb: the first that hangs on `joint` and only moves tissue neither for it nor on its bone. */
+  child(joint: number): number {
+    return this.joints.findIndex((j) => j.parent === joint && !j.ease && j.keeps === undefined);
   }
 
   /** Degrees by which the shoulder rhythm turns the blade up under an upper arm turned by `rotation`; 0 without one. */
@@ -164,21 +212,18 @@ export class Rig {
   /** Named angles that reproduce the given local rotations (the inverse of `solve`). */
   anglesOf(q: THREE.Quaternion[]): Angles {
     const angles: Angles = {};
-    const driven = new Set(this.#arms.flatMap((a) => [a.arm, ...a.girdle.map((g) => g.joint)]));
+    const arms = new Set(this.#arms.map((a) => a.arm));
     for (const j of this.joints) {
-      if (j.dof.length && !driven.has(j.index)) angles[j.name] = this.decompose(j.index, q[j.index]);
+      if (j.dof.length && !j.driven && !arms.has(j.index)) angles[j.name] = this.decompose(j.index, q[j.index]);
     }
     for (const arm of this.#arms) {
-      // The arm was turned back by the girdle's rotation; undo that, then take the rhythm's share off the girdle.
-      const carried = new THREE.Quaternion();
-      for (const g of [...arm.girdle].sort((a, b) => a.joint - b.joint)) carried.multiply(q[g.joint]);
-      const given = carried.multiply(q[arm.arm]);
+      // The arm was turned back by the girdle's rotation; undo that, then take the rhythm's share off what poses turn too.
+      const given = carriedBy(arm.girdle, q).multiply(q[arm.arm]);
       angles[this.joints[arm.arm].name] = this.decompose(arm.arm, given);
       const turn = this.#rhythm ? this.#turn(arm, given) : 0;
-      for (const g of arm.girdle) {
-        const name = this.joints[g.joint].name;
-        angles[name] ??= this.decompose(g.joint, q[g.joint]);
-        angles[name][g.dof] = (angles[name][g.dof] ?? 0) - turn * g.part;
+      for (const { joint, dof, part } of arm.turns) {
+        const own = angles[this.joints[joint].name];
+        if (own) own[dof] = (own[dof] ?? 0) - turn * part;
       }
     }
     return angles;
@@ -221,8 +266,22 @@ export class Rig {
     return { angles: named(names, theta), error, outside };
   }
 
-  #child(joint: number): number {
-    return this.joints.findIndex((j) => j.parent === joint && !j.ease);
+  // The rotation from the axes of joint `a` to those of joint `b`, from the local rotations of the joints between them.
+  #between(q: THREE.Quaternion[], a: number, b: number): THREE.Quaternion {
+    const out = new THREE.Quaternion();
+    const down: number[] = [];
+    while (a !== b) {
+      if (a > b) {
+        // parents come before their children: the later of the two hangs lower
+        out.multiply(_q.copy(q[a]).invert());
+        a = this.joints[a].parent;
+      } else {
+        down.push(b);
+        b = this.joints[b].parent;
+      }
+    }
+    for (const j of down.reverse()) out.multiply(q[j]);
+    return out;
   }
 
   // Degrees the shoulder blade turns up (down when negative) for an arm moved by `armRotation` from its hanging direction.
@@ -234,6 +293,11 @@ export class Rig {
     const behind = deg(Math.asin(THREE.MathUtils.clamp(-direction.z, 0, 1))); // behind the plane of the shoulders
     return rhythm(lifted) - 2 * rhythm(behind); // once to cancel the lift, once to turn the blade down
   }
+}
+
+/** The rotation that joints which hang on each other carry, outermost last. */
+export function carriedBy(joints: number[], q: THREE.Quaternion[]): THREE.Quaternion {
+  return joints.reduce((carried, j) => carried.multiply(q[j]), new THREE.Quaternion());
 }
 
 /** Local rotations as a pose of the metadata format: rotation by joint name. */

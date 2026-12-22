@@ -335,10 +335,8 @@ function fade(rig: Rig, rotations: THREE.Quaternion[], f: number, fps: number, f
     const share = keep(f, start, end, fps);
     for (const [j, d] of turns) {
       rotations[j] = new THREE.Quaternion().slerpQuaternions(IDENTITY, d, share).multiply(rotations[j]);
-      for (const joint of rig.joints) {
-        if (joint.ease?.of === j) rotations[joint.index].slerpQuaternions(IDENTITY, rotations[j], joint.ease.share);
-      }
     }
+    rig.settled(rotations, [...turns.keys()]);
   }
   fading.splice(0, fading.length, ...fading.filter(({ end }) => f / fps < end));
   return rotations;

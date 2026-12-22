@@ -265,7 +265,7 @@ describe.skipIf(!meta)("holds on the built model", () => {
     const target = handlePoint(rig, posed(moved), elbow);
     const without = handlePoint(rig, rig.world(rig.solve(moved), meta!.poses.chin_up_hang.rootTranslation), elbow);
     expect(without.distanceTo(target)).toBeGreaterThan(0.05);
-    const next = drag(rig, angles, [0, 0, 0], elbow, target, 16, posed);
+    const next = drag(rig, angles, [0, 0, 0], elbow, target, 24, posed);
     expect(handlePoint(rig, posed(next), elbow).distanceTo(target)).toBeLessThan(0.005);
     expect(off(posed(next))).toBeLessThan(1e-5);
   });
@@ -452,15 +452,15 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     const { root, rotations } = second(straight, bent, floor, ["thigh_r", "thigh_l", "upper_arm_r", "upper_arm_l"]);
     // what `pipeline motion` bakes for the second frame: the root translation and the right limbs' local rotations
     const baked: Record<string, Quat> = {
-      thigh_r: [-0.775047, 0.12854, -0.067526, 0.614996],
-      shin_r: [0, 0, 0, 1],
-      foot_r: [-0.243569, -0.088369, -0.094273, 0.961238],
-      upper_arm_r: [-0.68234, -0.271851, -0.151569, 0.661465],
-      forearm_r: [-0.426766, 0.084955, -0.059182, 0.898416],
-      radius_r: [0.089035, 0.948431, -0.197553, 0.231352],
-      hand_r: [0.363925, -0.130403, 0.101728, 0.916627],
+      thigh_r: [-0.777909, 0.123111, -0.063881, 0.612879],
+      shin_r: [0.00994, 0.003563, -0.000923, 0.999944],
+      foot_r: [-0.240825, -0.086377, -0.089152, 0.962598],
+      upper_arm_r: [-0.608111, -0.295755, -0.324247, 0.661509],
+      forearm_r: [-0.426368, 0.084876, -0.059127, 0.898616],
+      radius_r: [0.089, 0.94806, -0.197476, 0.232949],
+      hand_r: [0.361831, -0.130031, 0.102963, 0.917371],
     };
-    expect(metres(root, [0, 1.366068, 0.116135])).toBeLessThan(METRES);
+    expect(metres(root, [0, 1.363537, 0.11858])).toBeLessThan(METRES);
     for (const [joint, q] of Object.entries(baked)) {
       expect(degrees(rotations![rig.index.get(joint)!], quats([q])[0]), joint).toBeLessThan(DEGREES);
     }
