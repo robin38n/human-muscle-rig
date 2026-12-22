@@ -906,7 +906,7 @@
    "step": true,
    "setup": "foam_roller",
    "hold": {
-    "on_roller": {"prop": "roller", "at": 0.0},
+    "on_roller": {"prop": "roller", "at": 0},
     "buttock_back": {"prop": "floor"},
     "heel": {"prop": "floor"},
     "ball": {"prop": "floor"}
@@ -975,7 +975,7 @@
    "step": true,
    "setup": "foam_roller",
    "hold": {
-    "on_roller": {"prop": "roller", "at": 0.0},
+    "on_roller": {"prop": "roller", "at": 0},
     "buttock_back": {"prop": "floor"},
     "heel": {"prop": "floor"},
     "ball": {"prop": "floor"}
@@ -1044,10 +1044,10 @@
  "clips": {
   "cat_cow": {
    "loop": true,
-   "checkAt": [1.5, 3.0, 4.5],
+   "checkAt": [1.5, 3, 4.5],
    "keys": [
     {
-     "time": 0.0,
+     "time": 0,
      "pose": "cat_cow_1",
      "hold": {"flat_palm": {"prop": "floor"}, "knee": {"pin": true}, "instep": {"pin": true}},
      "reach": ["upper_arm"]
@@ -1059,7 +1059,7 @@
      "hold": {"flat_palm": {"prop": "floor"}, "knee": {"pin": true}, "instep": {"pin": true}}
     },
     {
-     "time": 3.0,
+     "time": 3,
      "pose": "cat_cow_3",
      "hold": {"flat_palm": {"prop": "floor"}, "knee": {"pin": true}, "instep": {"pin": true}}
     },
@@ -1070,20 +1070,20 @@
      "hold": {"flat_palm": {"prop": "floor"}, "knee": {"pin": true}, "instep": {"pin": true}}
     },
     {
-     "time": 6.0,
+     "time": 6,
      "pose": "cat_cow_1",
      "hold": {"flat_palm": {"prop": "floor"}, "knee": {"pin": true}, "instep": {"pin": true}}
     }
    ]
   },
   "standing_side_reach": {
-   "checkAt": [1.2, 2.9, 5.0],
+   "checkAt": [1.2, 2.9, 5],
    "keys": [
-    {"time": 0.0, "pose": "standing_side_reach_1"},
+    {"time": 0, "pose": "standing_side_reach_1"},
     {"time": 1.2, "pose": "standing_side_reach_2", "pass": true},
     {"time": 2.5, "pose": "standing_side_reach_3"},
     {"time": 2.9, "pose": "standing_side_reach_4"},
-    {"time": 5.0, "pose": "standing_side_reach_5"}
+    {"time": 5, "pose": "standing_side_reach_5"}
    ]
   },
   "couch_stretch": {
@@ -1091,7 +1091,7 @@
    "checkAt": [0, 0.8, 1.7, 2.2, 3.4],
    "keys": [
     {
-     "time": 0.0,
+     "time": 0,
      "pose": "couch_stretch_1",
      "hold": {
       "knee_l": {"prop": "floor"},
@@ -1152,12 +1152,12 @@
   "figure_four_stretch": {
    "checkAt": [0.9, 1.7, 2.7, 3.9, 5],
    "keys": [
-    {"time": 0.0, "pose": "figure_four_stretch_1"},
+    {"time": 0, "pose": "figure_four_stretch_1"},
     {"time": 1, "pose": "figure_four_stretch_2", "pass": true},
     {"time": 2, "pose": "figure_four_stretch_3", "pass": true},
     {"time": 3.2, "pose": "figure_four_stretch_4", "pass": true},
     {"time": 4.3, "pose": "figure_four_stretch_5", "pass": true},
-    {"time": 5.0, "pose": "figure_four_stretch_6"}
+    {"time": 5, "pose": "figure_four_stretch_6"}
    ]
   },
   "foam_roller_extension": {
@@ -1165,10 +1165,10 @@
    "setup": "foam_roller",
    "checkAt": [0, 2, 5, 8],
    "keys": [
-    {"time": 0.0, "pose": "foam_roller_extension_1"},
-    {"time": 4.0, "pose": "foam_roller_extension_2"},
-    {"time": 6.0, "pose": "foam_roller_extension_2"},
-    {"time": 10.0, "pose": "foam_roller_extension_1"}
+    {"time": 0, "pose": "foam_roller_extension_1"},
+    {"time": 4, "pose": "foam_roller_extension_2"},
+    {"time": 6, "pose": "foam_roller_extension_2"},
+    {"time": 10, "pose": "foam_roller_extension_1"}
    ]
   }
  },
@@ -1203,8 +1203,8 @@
  "anchors": {
   "on_roller": {
    "joint": "spine_03",
-   "at": [0.0, 0.1291903872027952, -0.1620622850797207],
-   "facing": [0.0, 0.013149803382600817, -0.999913537597626],
+   "at": [0, 0.1291903872027952, -0.1620622850797207],
+   "facing": [0, 0.013149803382600817, -0.999913537597626],
    "region": ["spine_04", "spine_05", "scapula"]
   },
   "buttock_back": {

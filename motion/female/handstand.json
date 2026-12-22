@@ -1337,17 +1337,13 @@
   "kick_up": {
    "setup": "kick_up_wall",
    "keys": [
-    {
-     "time": 0.0,
-     "pose": "kick_up_1",
-     "hold": {"flat_palm": {"pin": true}, "ball_r": {"pin": true}}
-    },
+    {"time": 0, "pose": "kick_up_1", "hold": {"flat_palm": {"pin": true}, "ball_r": {"pin": true}}},
     {"time": 0.25, "pose": "kick_up_2", "pass": true},
     {"time": 0.45, "pose": "kick_up_3", "pass": true},
     {"time": 0.5, "pose": "kick_up_4", "pass": true, "letGo": ["ball_r"]},
     {"time": 0.5833, "pose": "kick_up_5", "pass": true},
     {"time": 0.75, "pose": "kick_up_6", "pass": true},
-    {"time": 1.0, "pose": "kick_up_7"},
+    {"time": 1, "pose": "kick_up_7"},
     {"time": 1.5, "pose": "kick_up_8"},
     {"time": 2.5, "pose": "kick_up_8"}
    ]
@@ -1357,7 +1353,7 @@
    "checkAt": [3.72, 8.45, 12.95],
    "keys": [
     {
-     "time": 0.0,
+     "time": 0,
      "pose": "wall_walk_1",
      "hold": {
       "flat_palm_r": {"prop": "tape_146", "at": -0.226625},
@@ -1474,7 +1470,7 @@
      }
     },
     {
-     "time": 4.0,
+     "time": 4,
      "pose": "wall_walk_9",
      "hold": {
       "flat_palm_r": {"prop": "tape_088", "at": -0.226625},
@@ -1609,7 +1605,7 @@
      }
     },
     {
-     "time": 7.0,
+     "time": 7,
      "pose": "wall_walk_19",
      "hold": {
       "flat_palm_r": {"prop": "tape_030", "at": -0.226625},
@@ -1663,7 +1659,7 @@
      }
     },
     {
-     "time": 10.0,
+     "time": 10,
      "pose": "wall_walk_19",
      "hold": {
       "flat_palm_r": {"prop": "tape_030", "at": -0.226625},
@@ -1708,7 +1704,7 @@
      }
     },
     {
-     "time": 11.0,
+     "time": 11,
      "pose": "wall_walk_15",
      "hold": {
       "flat_palm_r": {"prop": "tape_045", "at": -0.226625},
@@ -1921,7 +1917,7 @@
    "setup": "wall_in_front",
    "checkAt": [1.5, 2.6],
    "keys": [
-    {"time": 0.0, "pose": "wall_handstand_push_up_1", "reach": ["upper_arm"]},
+    {"time": 0, "pose": "wall_handstand_push_up_1", "reach": ["upper_arm"]},
     {"time": 0.4, "pose": "wall_handstand_push_up_1"},
     {"time": 2.4, "pose": "wall_handstand_push_up_2"},
     {"time": 2.7, "pose": "wall_handstand_push_up_2"},
@@ -1931,13 +1927,13 @@
   "box_pike_push_up": {
    "loop": true,
    "setup": "low_box",
-   "checkAt": [1.0, 2.0, 3.2],
+   "checkAt": [1, 2, 3.2],
    "keys": [
-    {"time": 0.0, "pose": "box_pike_push_up_1", "reach": ["upper_arm"]},
-    {"time": 3.0, "pose": "box_pike_push_up_2"},
+    {"time": 0, "pose": "box_pike_push_up_1", "reach": ["upper_arm"]},
+    {"time": 3, "pose": "box_pike_push_up_2"},
     {"time": 3.5, "pose": "box_pike_push_up_2"},
     {"time": 4.7, "pose": "box_pike_push_up_1"},
-    {"time": 5.0, "pose": "box_pike_push_up_1"}
+    {"time": 5, "pose": "box_pike_push_up_1"}
    ]
   }
  },
