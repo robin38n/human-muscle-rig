@@ -10,7 +10,7 @@ poses:
     thigh: {flexion: 100, abduction: 20, rotation: -14}
   pike_folded:                      # the hips folded further: the arms bend to keep the palms where they are
     base: pike_wide
-    thigh: {flexion: 105, abduction: 20, rotation: -14}
+    thigh: {flexion: 105, abduction: 20, rotation: -12}
   pike_folded_hand_up:              # the right hand off the floor
     base: pike_folded
     hold: {flat_palm_l: floor, ball: floor}

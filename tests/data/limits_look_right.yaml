@@ -22,7 +22,7 @@ poses:
     shin: {flexion: 90}
   seated_soles_together:            # seated, the soles together, hips bent 114, 51 out and turned 53 out, knees at 137
     hold: {seat: floor, foot_edge: floor}
-    pelvis: {flexion: 55}
+    pelvis: {flexion: -17}          # leaning back as it ends up: from far off the placement can turn it upside down
     thigh: {flexion: 114, abduction: 51, rotation: 53}
     shin: {flexion: 137}
     foot: {inversion: 23}

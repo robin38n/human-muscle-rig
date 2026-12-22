@@ -425,7 +425,7 @@ def test_an_error_in_a_check_fails_the_command_there_after_those_before_it(tmp_p
 def test_the_stretch_of_the_new_poses_and_clips_is_judged_by_the_builds_bounds(passing):
     results, _ = passing
     stretch = next(r for r in results if r["name"] == "stretch")
-    assert stretch["ok"] and stretch["detail"].startswith("2 poses, 121 clip frames, 207 paths; ratios ")
+    assert stretch["ok"] and stretch["detail"].startswith("2 poses, 121 clip frames, 218 paths; ratios ")
     assert "neutral" not in stretch["detail"] and "sweeps" not in stretch["detail"]  # the model's, judged by the build
 
 

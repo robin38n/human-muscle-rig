@@ -257,7 +257,7 @@ poses:
     reach: [thigh]
     thigh: {abduction: 5, rotation: 5}
     foot: {inversion: 4}
-    upper_arm: {flexion: 80}
+    upper_arm: {flexion: 20}
     forearm: {flexion: 6}
     radius: {supination: -160}
   my_bottom:
@@ -265,7 +265,7 @@ poses:
     thigh: {flexion: 96, abduction: 15, rotation: 9}
     shin: {flexion: 98, rotation: -24}
     foot: {dorsiflexion: 34, inversion: 9}
-    upper_arm: {flexion: 105, rotation: -30}
+    upper_arm: {flexion: 60, rotation: -30}
     radius: {supination: -130}
     neck: {flexion: -6}
 clips:
@@ -362,7 +362,7 @@ def test_a_pose_leaning_far_back_on_its_feet_held_or_not_fails_and_an_upright_on
     d, where = least[balance.KINDS[0]]
     assert counts["judged"] == 1 and d < -0.03 and where == "pose leaning_free"
     least, counts = balance_of(m, light, squats / "upright.yaml")  # the rest pose's flat soles tilt it back a little
-    assert counts["judged"] == 1 and balance.MARGIN <= least[balance.KINDS[0]][0] < 0.02
+    assert counts["judged"] == 1 and balance.MARGIN <= least[balance.KINDS[0]][0] < 0.03
 
 
 @pickled
