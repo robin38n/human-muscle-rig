@@ -323,6 +323,18 @@ def based(poses, name, above=()):
     return out
 
 
+def rhythm(rule, bone, direction):
+    """Degrees by which the shoulder rhythm (`rule`, drivers in joints.yaml) turns the blade up under an arm that points
+    along `bone` in the rest pose and along `direction` (..., 3) now; below 0 it turns down, for an arm behind."""
+
+    def share(degrees):
+        return np.clip((degrees - rule["from"]) * rule["share"], 0, rule["limit"])
+
+    lifted = np.degrees(np.arccos(np.clip(direction @ bone, -1, 1)))
+    behind = np.degrees(np.arcsin(np.clip(-direction[..., 2], 0, 1)))  # behind the plane of the shoulders
+    return share(lifted) - 2 * share(behind)  # once to cancel the lift, once to turn the blade down
+
+
 class Motion:
     """Poses, clips and equipment setups for one skeleton.
 
@@ -458,17 +470,11 @@ class Motion:
         if not rule:
             return
 
-        def rhythm(degrees):
-            return float(np.clip((degrees - rule["from"]) * rule["share"], 0, rule["limit"]))
-
         for side in ("_r", "_l"):
             arm = sk.index(rule["arm"] + side)
             bone = sk.positions[self._child(arm)] - sk.positions[arm]
             bone /= np.linalg.norm(bone)
-            direction = qrotate(q[arm], bone)
-            lifted = np.degrees(np.arccos(np.clip(bone @ direction, -1, 1)))
-            behind = np.degrees(np.arcsin(np.clip(-direction[2], 0, 1)))  # behind the plane of the shoulders
-            turn = rhythm(lifted) - 2 * rhythm(behind)  # once to cancel the lift, once to turn the blade down
+            turn = float(rhythm(rule, bone, qrotate(q[arm], bone)))
             girdle = []
             for target, part in rule["split"].items():
                 joint, name = target.split(".")

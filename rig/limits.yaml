@@ -1,46 +1,80 @@
-# Range of motion of the named rotations in joints.yaml, in degrees from the rest pose.
+# Range of motion of the named rotations in joints.yaml, in degrees from the rest pose: what a healthy, trained body can
+# take. The numbers come from the literature (ADR 22 has the sources); the end of a range that the model's surface set
+# says so.
 #
-# These are not part of the rig: changing them never changes geometry or skin weights. The pipeline
-# exports them with the joints, checks that every pose stays inside them and that the model's surface
-# still holds at each end.
+# These are not part of the rig: changing them never changes geometry or skin weights. The pipeline exports them with
+# the joints (`limits`, `jointRules`, `contact`), checks that every pose and clip frame stays inside them and that the
+# model's surface still holds at each end. The viewer keeps a pose being edited inside them.
 #
+# `limits`: the range of each rotation by itself
 # limit   how far the rotation may go: the range of a very flexible person. The check
 #         "limits hold" fails if the tissue round the joint folds too much there; pull the value in then.
 # easy    how far the joint goes by itself. Past it a movement continues, but the neighbouring joints
 #         start to help: reach up, and beyond `easy` the shoulder blade and the spine join in.
 #
 # A name stands for one joint, both twins of a paired joint, or every joint of a chain (each gets the
-# values). Joints and rotations without an entry are not limited (`root` turns the whole figure).
+# values); what a joint has of its own goes before what its chain gives it. Joints and rotations without an entry are
+# not limited (`root` turns the whole figure).
 
 limits:
   pelvis:
     flexion: {limit: [-45, 90], easy: [-20, 45]}
     side_bend: {limit: [-40, 40], easy: [-15, 15]}
     rotation: {limit: [-60, 60], easy: [-30, 30]}
-  spine:                                    # per joint; the chain of five bends five times as far
+  # The spine by its joints. Lumbar flexion 51 +- 9 forward and 16 +- 6 back in all; the chest bends 32 from end to end.
+  # A lumbar spine turns 4 to 5 to a side in all (11 at most), the chest 25 +- 5, most of it low down: so the turn lies
+  # in the two chest joints. The lowest joint hardly bends sideways.
+  spine:                                    # per joint; the chain of five
     flexion: {limit: [-12, 18], easy: [-6, 12]}
+  spine_01:
+    side_bend: {limit: [-4, 4], easy: [-3, 3]}
+    rotation: {limit: [-3, 3], easy: [-2, 2]}
+  spine_02:
     side_bend: {limit: [-9, 9], easy: [-6, 6]}
-    rotation: {limit: [-10, 10], easy: [-6, 6]}
+    rotation: {limit: [-4, 4], easy: [-3, 3]}
+  spine_03:
+    side_bend: {limit: [-11, 11], easy: [-8, 8]}
+    rotation: {limit: [-6, 6], easy: [-4, 4]}
+  spine_04:
+    flexion: {limit: [-10, 15], easy: [-5, 10]}
+    side_bend: {limit: [-11, 11], easy: [-8, 8]}
+    rotation: {limit: [-18, 18], easy: [-12, 12]}
+  spine_05:
+    flexion: {limit: [-10, 15], easy: [-5, 10]}
+    side_bend: {limit: [-9, 9], easy: [-6, 6]}
+    rotation: {limit: [-14, 14], easy: [-9, 9]}
+  # The neck turns 70 to 74 +- 11 to a side, 38 of it between the skull and the second vertebra (the joint `head`), and
+  # bends sideways 45 +- 7, almost all of it below them.
   neck:                                     # per joint, three in the chain
     flexion: {limit: [-25, 20], easy: [-15, 12]}
-    side_bend: {limit: [-15, 15], easy: [-10, 10]}
-    rotation: {limit: [-28, 28], easy: [-20, 20]}
+  neck_01:
+    side_bend: {limit: [-19, 19], easy: [-13, 13]}
+    rotation: {limit: [-16, 16], easy: [-10, 10]}
+  neck_02:
+    side_bend: {limit: [-18, 18], easy: [-12, 12]}
+    rotation: {limit: [-22, 22], easy: [-15, 15]}
+  head:
+    side_bend: {limit: [-8, 8], easy: [-5, 5]}
+    rotation: {limit: [-46, 46], easy: [-36, 36]}
 
   scapula:
     protraction: {limit: [-20, 25], easy: [-10, 15]}
     elevation: {limit: [-10, 25], easy: [-5, 15]}
     upward: {limit: [-10, 60], easy: [-5, 55]}
   upper_arm:
-    # From the arm held out to the side: 30 to 45 back. Across the chest 130 to 140, but an arm brought round from
-    # the side comes a quarter turn twisted, and past 90 the front of the deltoid loses its volume (0.24 left at
-    # 135); across the chest from flexion (flexion 80, horizontal 45) it keeps 0.66. On a hanging arm `horizontal`
-    # twists it like `rotation`. Behind the body to -130: a German hang, the arms vertical behind a trunk turned 50 from
-    # level, looks right on both models; a turn into -140 comes within the see-through's noise of its limit, -150 shows
-    # holes at the back of the shoulder (ADR 38).
+    # How far the arm goes and turns depends on where it is: `arm_lift` and `arm_turn` below. From the arm held out to
+    # the side: 30 to 45 back. Across the chest 130 to 140, but an arm brought round from the side comes a quarter turn
+    # twisted, and past 90 the front of the deltoid loses its volume (0.24 left at 135); across the chest from flexion
+    # (flexion 80, horizontal 45) it keeps 0.66. On a hanging arm `horizontal` twists it like `rotation`.
+    # Behind the body to -130: a German hang, the arms vertical behind a trunk turned 50 from level, looks right on both
+    # models (ADR 38). People measured reach 91 +- 10 with the shoulder blade left out; in such a hang the blade tips
+    # forward as well, which this rig's blade cannot, so the arm takes that part. A turn into -140 comes within the
+    # see-through's noise of its limit, -150 shows holes at the back of the shoulder.
+    # Turned out to 130 is a throwing arm drawn back (132 +- 12 in swimmers, the arm out to the side).
     horizontal: {limit: [-45, 90], easy: [-30, 60]}
     flexion: {limit: [-130, 180], easy: [-40, 150]}
     abduction: {limit: [-40, 170], easy: [-20, 150]}
-    rotation: {limit: [-90, 90], easy: [-60, 60]}
+    rotation: {limit: [-110, 130], easy: [-60, 90]}
   forearm:
     flexion: {limit: [-8, 150], easy: [0, 140]}
   radius:
@@ -62,14 +96,15 @@ limits:
     flexion: {limit: [-20, 50], easy: [-10, 40]}
     abduction: {limit: [-10, 60], easy: [0, 45]}
     rotation: {limit: [-20, 45], easy: [-10, 30]}
-  thumb_02:
-    flexion: {limit: [-10, 80], easy: [0, 70]}
+  thumb_02:                                 # the thumb's middle joint bends 60 (43 to 70), its last 88 (80 to 90)
+    flexion: {limit: [-10, 70], easy: [0, 60]}
   thumb_03:
-    flexion: {limit: [-10, 80], easy: [0, 70]}
+    flexion: {limit: [-20, 90], easy: [0, 80]}
 
   thigh:
-    flexion: {limit: [-65, 150], easy: [-20, 120]}       # the front split takes the rear leg to -62; held by the knee,
-                                                        # a back leg lies flat at -54 under a pelvis tipped forward 25 (ADR 39)
+    # Back to -55: professional dancers in a full split hold the hip at 31 +- 7 to 43 +- 13, and only turned open
+    # (`hip_extension`). A back leg straight on the floor lies under a pelvis tipped forward.
+    flexion: {limit: [-55, 150], easy: [-20, 120]}
     abduction: {limit: [-30, 90], easy: [-20, 45]}
     # Inward to 60 for a back leg at 90/90 (bent 80 and 70 out: its shin lies on the floor from about 60 in, 50 mm in it
     # at 50); bent 72 and 75 out, 60 in lifts it off the floor (ADR 39). Bent 150 and turned 60 in, tensor fasciae
@@ -78,12 +113,209 @@ limits:
   shin:
     flexion: {limit: [-5, 160], easy: [0, 140]}
     # About its own length, as a bent knee turns: at 90 degrees 20 to 30 inward and 30 to 40 outward, and bending
-    # further the shin turns inward by itself, about 20 by 110. A straight knee is locked: the range is the bent
-    # knee's, a pose keeps the rotation near 0 where the knee is straight, and "limits hold" checks its ends with the
-    # knee bent as well.
+    # further the shin turns inward by itself, about 20 by 110. A straight knee is locked (`knee_rotation`).
     rotation: {limit: [-30, 40], easy: [-25, 30]}
   foot:
-    dorsiflexion: {limit: [-60, 35], easy: [-45, 20]}
+    dorsiflexion: {limit: [-60, 40], easy: [-45, 20]}    # 39 +- 7 with the body's weight on a bent leg
     inversion: {limit: [-25, 35], easy: [-15, 25]}
   toes:
     extension: {limit: [-40, 80], easy: [-30, 60]}
+
+# What the rotations leave each other. A rule only takes away from the ranges above and holds on each side by itself: a
+# name without a side means the joint of the same side.
+#
+# of          the rotation it bounds, or a sum of them (`a + b`); a chain: each of its joints
+# min, max    its ends, each at `easy` and at `limit` (without `easy` the rule has no easy end)
+# by, at      the ends are read off by another rotation (or a sum; a chain: its joints summed): one value for each entry
+#             of `at`, straight lines between them, the first and the last beyond. By two (`arm_turn`): rows by the
+#             first, columns by the second.
+# per         moves an end by so many degrees for each degree that another rotation lies above 0 (`-name`: below 0)
+# oval        rotations of one joint that share an oval whose half-axes are the ends of their own ranges;
+#             less: the share of a half-axis that is lost by how far, as a share of its range, another rotation is gone
+# until       the rule is not asked from there on
+#
+# The arm is taken by three angles of its own, whatever rotations give them (docs/INTEGRATION.md, Limits):
+# `lift` 0 hanging, 90 level, 180 overhead; `plane` 0 out to the side, 90 forward, -90 behind, 135 across the chest;
+# `turn` 0 with the bent forearm level (forward for an arm out to the side, inward for one in front), outward positive.
+# `rhythm` is what the shoulder rhythm turns the blade up.
+
+together:
+  # ---- hip, knee, ankle
+  hamstrings:          # a straight knee holds the hip back
+    of: thigh.flexion
+    max: {easy: 90, limit: 140, per: {shin.flexion: 0.75}}
+  rectus_femoris:      # a thigh held back stops the bend of the knee
+    of: shin.flexion
+    max: {easy: 140, limit: 160, per: {-thigh.flexion: -1.6}}
+  hip_extension:       # the hip goes far back only where it opens to the side and outward
+    of: thigh.flexion
+    min: {easy: -15, limit: -30, per: {thigh.abduction: {easy: -0.2, limit: -0.6}, thigh.rotation: {easy: 0, limit: -0.2}}}
+  hip_abduction:       # a wide side split needs the pelvis tipped forward or the leg turned out
+    of: thigh.abduction
+    max:
+      easy: 40
+      limit: 55
+      per: {thigh.flexion: {easy: 0.15, limit: 0.6}, thigh.rotation: {easy: 0.15, limit: 0.6}, -thigh.flexion: -0.5}
+  hip_adduction:       # a leg stretched back or bent far up cannot be drawn in as far
+    of: thigh.abduction
+    by: thigh.flexion
+    at: [-55, -20, 0, 90, 120, 150]
+    min: {easy: [-5, -5, -20, -20, -8, -8], limit: [-10, -23, -30, -30, -18, -8]}
+  hip_rotation:        # a hip bent far turns in less, one stretched back turns out less
+    of: thigh.rotation
+    by: thigh.flexion
+    at: [-55, -20, 0, 90, 120, 150]
+    min:
+      easy: [-30, -30, -30, -30, -20, -10]
+      limit: [-60, -60, -60, -60, -38, -20]
+      per: {thigh.abduction: {easy: -0.3, limit: -0.6}}
+    max: {easy: [28, 28, 40, 40, 40, 40], limit: [40, 53, 60, 60, 60, 60]}
+  knee_rotation:       # the knee turns only when it bends
+    of: shin.rotation
+    by: shin.flexion
+    at: [0, 5, 30]
+    min: {easy: [-2, -8, -25], limit: [-5, -12, -30]}
+    max: {easy: [5, 18, 30], limit: [10, 25, 40]}
+  calf:                # a straight knee holds the foot down
+    of: foot.dorsiflexion
+    max: {easy: 8, limit: 30, per: {shin.flexion: 0.7}}
+  belly:               # the thigh stops at the belly, earlier with a rounded trunk
+    of: thigh.flexion
+    max: {limit: 145, per: {spine.flexion: -0.25, thigh.abduction: 1, -thigh.abduction: -1}}
+
+  # ---- shoulder and elbow
+  arm_lift:            # how far the arm goes in each plane; straight up every plane is open
+    of: upper_arm.lift
+    by: upper_arm.plane
+    at: [-180, -165, -150, -135, -120, -105, -90, -60, -45, -30, -15, 0, 100, 110, 125, 135, 150, 160, 180]
+    max:
+      easy: [40, 25, 15, 20, 28, 40, 50, 60, 75, 95, 130, 165, 165, 150, 105, 85, 60, 50, 40]
+      limit: [50, 35, 30, 35, 60, 95, 131, 132, 130, 140, 170, 180, 180, 180, 140, 115, 90, 70, 50]
+    until: {easy: 165, limit: 160}
+  arm_turn:            # how far it turns there; hanging, `turn` less `plane` counts, overhead `turn` and `plane` together
+    of: upper_arm.turn
+    by: [upper_arm.lift, upper_arm.plane]
+    at: [[30, 90, 130, 165], [-180, -90, -45, 0, 40, 90, 135, 180]]
+    min:
+      easy:
+        - [-270, -180, -135, -90, -50, 0, 45, 90]
+        - [-180, -180, -80, -75, -65, -45, -20, -20]
+        - [-180, -180, -80, 5, -12, -29, -41, -65]
+        - [255, 165, 120, 75, 35, -15, -60, -105]
+      limit:
+        - [-290, -200, -155, -110, -70, -20, 25, 70]
+        - [-200, -200, -110, -110, -95, -70, -40, -40]
+        - [-200, -200, -110, -22, -36, -51, -61, -85]
+        - [235, 145, 100, 55, 15, -35, -80, -125]
+    max:
+      easy:
+        - [-115, -25, 20, 65, 105, 155, 200, 245]
+        - [-25, -25, 90, 107, 105, 110, 110, 110]
+        - [-25, -25, 90, 154, 132, 107, 83, 59]
+        - [375, 285, 240, 195, 155, 105, 60, 15]
+      limit:
+        - [-90, 0, 45, 90, 130, 180, 225, 270]
+        - [0, 0, 130, 135, 130, 130, 130, 130]
+        - [0, 0, 130, 178, 154, 127, 103, 79]
+        - [395, 305, 260, 215, 175, 125, 80, 35]
+  triceps:             # the raised arm holds the elbow back
+    of: forearm.flexion
+    by: upper_arm.lift
+    at: [148, 172, 180]
+    max: {easy: [140, 60, 33], limit: [150, 150, 123]}
+  blade_up:            # the blade's own angle and the rhythm's together; beyond it the blades fold (ADR 22)
+    of: scapula.upward + upper_arm.rhythm
+    max: {easy: 55, limit: 60}
+  blade_shrug:         # a raised arm lifts the shoulder
+    of: scapula.elevation
+    by: upper_arm.lift
+    at: [60, 180]
+    min: {limit: [-10, -1.6]}
+  blade_forward:       # a raised arm cannot be pushed forward
+    of: scapula.protraction
+    by: upper_arm.lift
+    at: [90, 180]
+    max: {limit: [25, 2.5]}
+
+  # ---- hand
+  wrist:               # bent far one way the hand has little left the other
+    oval: [hand.flexion, hand.deviation]
+  fist:                # closed fingers take away wrist flexion; 1080 is a closed fist, four fingers at 90, 110 and 70
+    of: hand.flexion
+    by: fingers_01.flexion + fingers_02.flexion + fingers_03.flexion
+    at: [0, 1080]
+    max: {easy: [70, 51], limit: [90, 66]}
+  fingers_back:        # a wrist bent back takes away the fingers' way back
+    of: fingers_01.flexion
+    by: hand.flexion
+    at: [-115, -40]
+    min: {limit: [-15, -30]}
+
+  # ---- trunk and neck
+  spine_turn:          # side bend and turn of each joint; at the ends of bending both shrink
+    oval: [spine.side_bend, spine.rotation]
+    less:
+      spine.rotation: {by: spine.flexion, at: [-1, -0.5, 0.5, 1], lost: [0.25, 0, 0, 0.25]}
+      spine.side_bend: {by: spine.flexion, at: [-1, -0.5], lost: [0.25, 0]}
+  neck_turn:           # the neck bent forward turns almost only between the skull and the second vertebra
+    oval: [neck.side_bend, neck.rotation]
+    less:
+      neck_01.rotation: {by: neck.flexion, at: [0, 1], lost: [0, 0.7]}
+      neck_02.rotation: {by: neck.flexion, at: [0, 1], lost: [0, 0.65]}
+      head.rotation: {by: neck.flexion, at: [0, 1], lost: [0, 0.16]}
+
+# Shapes that stand for the body where its parts meet: capsules, a line with a radius, each on a joint. They keep a limb
+# out of the trunk, the head and another limb, which no range of a rotation can. Fitted to each body: over thousands of
+# poses of an arm and a leg close to it their overlap is how deep the limb lies in the body (measured as "limbs out of
+# the trunk" does), to 10 mm in four of five for the arm, to 20 for the palm and the thigh. tests/test_limits.py holds
+# them to it.
+#
+# ends      in the rest pose, metres (x to the body's left, y up, z forward)
+# along     instead of a joint and ends: on the first joint, along the bone to the second, from one share of the way to
+#           another; both sides
+# allow     [shapes, other shapes, metres they may overlap]; what is not listed is not asked: neighbours along a limb and
+#           along the trunk, the upper arm against chest and girdle and the thigh against the pelvis, where the ranges
+#           and rules hold. A limb's shapes are asked against those of the other limbs, and against its own only where
+#           the entry names them `own`.
+contact:
+  shapes:
+    pelvis: {joint: pelvis, ends: [[-0.042, 0.882, 0.068], [0.042, 0.882, 0.068]], radius: 0.099}
+    waist: {joint: spine_02, ends: [[-0.034, 1.022, 0.111], [0.034, 1.022, 0.111]], radius: 0.097}
+    lower_chest: {joint: spine_04, ends: [[-0.024, 1.159, 0.088], [0.024, 1.159, 0.088]], radius: 0.124}
+    chest: {joint: spine_05, ends: [[-0.039, 1.231, 0.095], [0.039, 1.231, 0.095]], radius: 0.102}
+    girdle: {joint: spine_05, ends: [[-0.079, 1.318, 0.061], [0.079, 1.318, 0.061]], radius: 0.061}
+    neck: {joint: neck_01, ends: [[0, 1.366, 0.068], [0, 1.429, 0.076]], radius: 0.034}
+    head: {joint: head, ends: [[0, 1.514, 0.100], [0, 1.564, 0.067]], radius: 0.077}
+    upper_arm: {along: [upper_arm, forearm], from: 0.45, to: 1, radius: 0.039}
+    forearm: {along: [forearm, hand], from: 0, to: 0.95, radius: 0.034}
+    hand: {along: [hand, middle_01], from: 0.2, to: 1, radius: 0.040}
+    fingers: {along: [middle_01, middle_02], from: 0, to: 1.7, radius: 0.028}
+    thigh: {along: [thigh, shin], from: 0.3, to: 1, radius: 0.060}
+    shin: {along: [shin, foot], from: 0.05, to: 1, radius: 0.042}
+    foot: {along: [foot, toes], from: 0, to: 1.3, radius: 0.030}
+  bodies:                                   # what another body than the male one has instead
+    female:
+      pelvis: {joint: pelvis, ends: [[-0.055, 0.806, 0.074], [0.055, 0.806, 0.074]], radius: 0.093}
+      waist: {joint: spine_02, ends: [[-0.034, 0.921, 0.104], [0.034, 0.921, 0.104]], radius: 0.085}
+      lower_chest: {joint: spine_04, ends: [[-0.025, 1.043, 0.097], [0.025, 1.043, 0.097]], radius: 0.102}
+      chest: {joint: spine_05, ends: [[-0.033, 1.127, 0.091], [0.033, 1.127, 0.091]], radius: 0.093}
+      girdle: {joint: spine_05, ends: [[-0.082, 1.208, 0.065], [0.082, 1.208, 0.065]], radius: 0.053}
+      neck: {joint: neck_01, ends: [[0, 1.255, 0.067], [0, 1.309, 0.074]], radius: 0.031}
+      head: {joint: head, ends: [[0, 1.393, 0.102], [0, 1.439, 0.066]], radius: 0.076}
+      upper_arm: {along: [upper_arm, forearm], from: 0.45, to: 1, radius: 0.033}
+      forearm: {along: [forearm, hand], from: 0, to: 0.95, radius: 0.023}
+      hand: {along: [hand, middle_01], from: 0.2, to: 1, radius: 0.031}
+      fingers: {along: [middle_01, middle_02], from: 0, to: 1.7, radius: 0.027}
+      thigh: {along: [thigh, shin], from: 0.3, to: 1, radius: 0.048}
+      shin: {along: [shin, foot], from: 0.05, to: 1, radius: 0.038}
+      foot: {along: [foot, toes], from: 0, to: 1.3, radius: 0.027}
+  allow:
+    - [[forearm, hand, fingers], [pelvis, waist, lower_chest, chest, girdle, neck, head], 0.012]   # a touch
+    - [[upper_arm], [pelvis, waist, lower_chest, neck, head], 0.023]
+    - [[thigh], [waist, lower_chest, chest, girdle, neck, head], 0.050]                            # the belly gives way
+    - [[shin, foot], [pelvis, waist, lower_chest, chest, girdle, neck, head], 0.012]
+    - [[upper_arm, forearm], [upper_arm, forearm, hand, fingers], 0.015]                          # hands may lie in hands
+    - [[upper_arm, forearm, hand, fingers], [thigh, shin, foot], 0.028]
+    - [[thigh, shin, foot], [thigh, shin, foot], 0.020]
+    - [[upper_arm], [own hand, own fingers], 0.015]
+    - [[thigh], [own foot], 0.020]
