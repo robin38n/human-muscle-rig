@@ -272,12 +272,20 @@ def thinned(V, F, owner, targets, log=print):
             mine = part == number
         V, F = lite.collapse(V, F, (len(F) - mine[F].all(axis=1).sum() + target) / len(F), mine)
     before, left = lite.closed(V, F), np.zeros((0, 3))
-    for _ in range(8):  # where mending lets two folds of the skin reach into each other it is left out
+    for _ in range(3):  # where mending lets two folds of the skin reach into each other it is left out
         V, F = mended(*before, dense, owner, left, log)
         near = meshops.crossing(V, F)
         if not len(near):
             break
         left = np.concatenate([left, np.c_[-np.abs(V[near, 0]), V[near, 1:]]])
+    for _ in range(20):  # and where the decimation itself did, two toes draw back from each other
+        near = meshops.crossing(V, F)
+        if not len(near):
+            break
+        mirror = lite.mirror_map(V)
+        near = np.unique(np.r_[near, mirror[near]])
+        V[near] -= 0.0002 * meshops.vertex_normals(V, F)[near]
+        V = (V + V[mirror] * [-1, 1, 1]) / 2
     if len(near):
         raise RuntimeError(f"The thinned skin crosses itself at {(V[near[:5]] * 1000).round(1).tolist()} mm")
     if meshops.edge_stats(F) != (0, 0):

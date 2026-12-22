@@ -1082,6 +1082,21 @@ DEPOT_COLOURS = (
 )  # by cell of the fat layer, in order: the depots, then her gland
 
 
+def _layers(m, matrices=None):
+    """Layers of a model for blender_ops.render, posed by skin matrices, in the default palette."""
+    from . import pose
+
+    palette = model.palette_image()
+    out = []
+    for layer in m.layers.values():
+        row = np.clip(np.round(layer.occlusion * (model.PALETTE_ROWS - 1)).astype(int), 0, model.PALETTE_ROWS - 1)
+        V = layer.V.astype(np.float64)
+        if matrices is not None:
+            V = pose.skin(V, layer.joints, layer.weights, matrices)
+        out.append({"V": V, "F": layer.F, "color": palette[row, layer.cell.astype(int) * model.CELL_PX, :3] / 255})
+    return out
+
+
 def check(out, poses=(), log=print):
     """Renders of the cover over the full model, at rest and in the poses named (default: a few that bend far)."""
     from PIL import Image, ImageDraw
@@ -1117,13 +1132,13 @@ def check(out, poses=(), log=print):
     def layers(matrices=None, shown=("skin",), depots=every):
         """As an app draws them: the skin alone, or the fat's depots over what they leave drawn, or the model."""
         if "skin" in shown:
-            return lite._layers(model.Model(sk, {"skin": cover.layers["skin"]}), matrices)
+            return _layers(model.Model(sk, {"skin": cover.layers["skin"]}), matrices)
         if "fat" not in shown:
-            return lite._layers(m, matrices)
+            return _layers(m, matrices)
         under = dict(enumerate(drawn_under_fat(m, cover, shown=depots)))
         cells = [cell_of[sid] for sid in depots]
         drawn = dataclasses.replace(fat, F=fat.F[np.isin(fat.cell[fat.F[:, 0]], cells)])
-        return lite._layers(model.Model(sk, under | {"fat": drawn}), matrices)
+        return _layers(model.Model(sk, under | {"fat": drawn}), matrices)
 
     def coloured():
         """The fat alone, coloured by depot."""
