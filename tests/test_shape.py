@@ -56,9 +56,10 @@ def test_every_muscle_has_a_volume_and_the_body_names_no_structure_that_is_not_t
     structures = catalog.load()
     asked = shape.targets(structures, SPEC)
     assert set(asked) == {s.id for s in structures if s.layer == "muscles"}
-    assert [sid for sid, ratio in asked.items() if ratio is None] == ["pelvic_floor"]  # goes with the bones
+    # the pelvic floor, the face, the eyes and the tongue go with the bones
+    with_bones = {s.id for s in structures if s.layer == "muscles" and s.group in ("face_muscles", "eyes")}
+    assert {sid for sid, ratio in asked.items() if ratio is None} == with_bones | {"pelvic_floor", "tongue"}
     assert all(0.4 < ratio < 1 for ratio in asked.values() if ratio is not None)
-    assert set(SPEC["lite_without"]) <= {s.id for s in structures}
     wrong = {**SPEC, "muscles": {**SPEC["muscles"], "no_such_group": 0.5}}
     with pytest.raises(ValueError, match="no_such_group"):
         shape.targets(structures, wrong)

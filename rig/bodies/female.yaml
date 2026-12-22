@@ -228,7 +228,7 @@ outline:
   cleft: [0.470, 0.575]               # between these heights the cleft between the buttocks keeps its depth
 
 # Her breasts (ADR 44, pipeline/breast.py): the skin raised over the chest, the fat filling what it raises,
-# the mammary gland inside. Form only: no nipple or areola, as the head has no face and the groin no genitals (owner).
+# the mammary gland inside. Form only: no nipple or areola, as the groin has no genitals (owner).
 #   ANSUR    ANSUR (Gordon et al. 1989, public data) and ANSUR II (2012, public data): women and men with a body mass index
 #            of 18.5 to 24.9, ANSUR II aged 20 to 30 as well (1593 and 783; 586 and 688), means
 #   SUH      Suh and Park 2022, Appl Sci 12:8578: breasts of 156 young women by 3D image analysis, the means of the
@@ -255,10 +255,6 @@ breast:
   gland_back: 0.003    # metres of fat at least between the gland and the muscles
   gland_depth: 0.5     # where the gland lies in the fat left between the two, 0 on the muscles: midway, as in
                        # sections of the breast the gland sits within its fat, behind the bust point
-
-# Structures without a cell of their own on her lighter model: they come to its surface on one square centimetre that no
-# view shows, in the pit above the collarbone, and its faces go to their neighbours.
-lite_without: [intercostals]
 
 # Where her weight acts: the numbers of rig/balance.yaml for women, from the same tables (de Leva 1996, Table 4, females,
 # each in the row whose male value stands there). `waist` and `chest` divide the line from the hips to the shoulders

@@ -14,7 +14,7 @@ from scipy.spatial import ConvexHull, cKDTree
 from skimage import measure
 
 from . import catalog, geometry, kept, meshops, model, rig, shade, skin, voxel
-from .paths import BODIES, BODY, BUILD, build_of
+from .paths import BODY, BUILD, build_of
 
 TRIANGLES = 36_750  # the whole surface after decimation
 EXTREMITY_TRIANGLES = 5_000  # of them in both hands and feet
@@ -41,6 +41,9 @@ SMOOTH_HEAD = 4.5  # as the head's in the catalog
 SMOOTH_EXTREMITY = 1.4  # hands and feet
 CELL_DEPTH = 0.008  # a face takes the first structure this deep along its inward normal
 MIN_REGION = 6  # faces a region of one cell needs, else it takes its neighbour's
+# structures without a cell of their own: they come to the surface on a square centimetre that no view shows, in the pit
+# above the collarbone, and its faces go to their neighbours
+UNSEEN = frozenset({"intercostals"})
 MAJORITY = 2  # rounds of the majority filter over the cell borders
 SEEN_DIRECTIONS, SEEN_STEP = 100, 0.002  # rays at rest, from these directions and their mirror images, this far apart
 WEIGHT_ROUNDS = 4  # rounds of evening out the weights over the surface
@@ -62,15 +65,6 @@ def _store():
     (BUILD / "lite.pkl").write_bytes(pickle.dumps(_assemble(print), protocol=pickle.HIGHEST_PROTOCOL))
 
 
-def _hidden():
-    """Structures that another body than the male one has no cell for on its lighter model (rig/bodies/)."""
-    if BODY == BODIES[0]:
-        return set()
-    from . import shape
-
-    return set(shape.load()["lite_without"])
-
-
 class Body:
     """The saved lattice with what the lighter model needs to know about it."""
 
@@ -85,11 +79,8 @@ class Body:
         group = [self.structures[sid].group if sid else "" for sid in self.ids]
         # hands and feet: where the nearest bone is one of theirs
         self.extremity = {kind: np.array([g == kind for g in group]) & self.is_bone for kind in ("hand", "foot")}
-        hidden = _hidden()
-        if unknown := hidden - set(self.structures):
-            raise ValueError(f"lite_without: no structure {sorted(unknown)[0]!r}")
         self.shown = np.array(
-            [not sid or ("lite" in self.structures[sid].variants and sid not in hidden) for sid in self.ids]
+            [not sid or ("lite" in self.structures[sid].variants and sid not in UNSEEN) for sid in self.ids]
         )
         self._smooth_forms()
 
