@@ -100,45 +100,6 @@ def footprint(V, own, keep):
     return {"s": s, "b": b, "front": (V[:, 2] > zaxis) & keep, "xn": xn, "yn": yn}
 
 
-def refine(V, F, inside):
-    """Split the faces with a corner where `inside` once into four, their neighbours into two or three, so that no
-    edge has a point in its middle on one side only. Returns (vertices, faces)."""
-    n = len(V)
-    E = np.sort(np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2), axis=1)
-    edges, which = np.unique(E, axis=0, return_inverse=True)
-    which = which.reshape(-1, 3)
-    split = np.zeros(len(edges), bool)
-    split[which[inside[F].any(axis=1)].ravel()] = True
-    index = np.full(len(edges), -1)
-    index[split] = n + np.arange(split.sum())
-    mid = index[which]  # the middle of edges 01, 12, 20 of each face, -1 where not split
-    a, b, c = F.T
-    ab, bc, ca = mid.T
-    count = (mid >= 0).sum(axis=1)
-    faces = [F[count == 0]]
-    f = count == 3
-    faces += [np.stack(t, 1) for t in ((a[f], ab[f], ca[f]), (ab[f], b[f], bc[f]), (ca[f], bc[f], c[f]),
-                                       (ab[f], bc[f], ca[f]))]  # fmt: skip
-    for k in range(3):  # one edge split: the edge k's two halves with the opposite corner
-        f = (count == 1) & (mid[:, k] >= 0)
-        p, q, r = F[f, k], F[f, (k + 1) % 3], F[f, (k + 2) % 3]
-        faces += [np.stack([p, mid[f, k], r], 1), np.stack([mid[f, k], q, r], 1)]
-    for k in range(3):  # two edges split, all but edge k: the corner between them, the quad by its shorter diagonal
-        f = (count == 2) & (mid[:, k] < 0)
-        p, q, r = F[f, k], F[f, (k + 1) % 3], F[f, (k + 2) % 3]  # edge pq is whole; qr and rp are split
-        m_qr, m_rp = mid[f, (k + 1) % 3], mid[f, (k + 2) % 3]
-        faces.append(np.stack([m_rp, m_qr, r], 1))
-        to_qr = np.linalg.norm(V[p] - (V[q] + V[r]) / 2, axis=1)
-        to_rp = np.linalg.norm(V[q] - (V[r] + V[p]) / 2, axis=1)
-        # a tie takes the diagonal through p on the right and through q on the left: the mirror image of a face
-        # runs the other way round, so both sides split alike
-        first = (to_qr < to_rp) | ((to_qr == to_rp) & (V[p][:, 0] + V[q][:, 0] + V[r][:, 0] <= 0))
-        faces += [np.where(first[:, None], np.stack([p, q, m_qr], 1), np.stack([p, q, m_rp], 1)),
-                  np.where(first[:, None], np.stack([p, m_qr, m_rp], 1), np.stack([m_rp, q, m_qr], 1))]  # fmt: skip
-    i, j = edges[split].T
-    return np.concatenate([V, (V[i] + V[j]) / 2]), np.concatenate(faces)
-
-
 # ------------------------------------------------------------------------------------------------- raising
 
 
@@ -151,13 +112,17 @@ def _mean(V, F):
 
 def directions(V, F, N, own):
     """Where each vertex moves as the breast rises: its normal smoothed over a few centimetres, turned by
-    `axis_share` towards straight ahead."""
+    `axis_share` towards the breast's axis, `outwards` degrees from straight ahead to its side."""
     mean = _mean(V, F)
     n = N.copy()
     for _ in range(20):
         n = mean @ n
         n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
-    d = (1 - own["axis_share"]) * n + own["axis_share"] * np.array([0.0, 0.0, 1.0])
+    out = np.radians(own["outwards"])
+    # across the midline the axes of the two sides pass into each other
+    side = np.sin(out) * np.clip(V[:, 0] / 0.03, -1, 1)
+    axis = np.column_stack([side, np.zeros(len(V)), np.sqrt(1 - side**2)])
+    d = (1 - own["axis_share"]) * n + own["axis_share"] * axis
     return d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12)  # a back facing away stays still
 
 

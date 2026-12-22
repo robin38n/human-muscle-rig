@@ -510,12 +510,9 @@ def surface(body, occ, smoothing, log=print):
     return V, F
 
 
-def decimate(V, F, target, extremity, log=print, own=EXTREMITY_TRIANGLES):
-    """Quadric decimation that keeps the two body sides mirror images, then made exact and closed again.
-
-    `extremity(points)` gives the distance from hands and feet: they are decimated to `own` triangles of their own,
-    since the thin fingers would otherwise give up their triangles to the rest.
-    """
+def collapse(V, F, ratio, part):
+    """Quadric decimation to a share of the triangles that collapses only edges within `part` (of the vertices) and
+    treats the two body sides alike."""
     # isort: off
     import bpy  # imported here: Blender loads only where meshes are simplified, and before bmesh
     import bmesh
@@ -523,38 +520,50 @@ def decimate(V, F, target, extremity, log=print, own=EXTREMITY_TRIANGLES):
     # isort: on
     from . import blender_ops
 
-    def collapse(V, F, ratio, part):
-        me = blender_ops._new_mesh("lite", V, F)
-        ob = bpy.data.objects.new("lite", me)
-        bpy.context.scene.collection.objects.link(ob)
-        ob.vertex_groups.new(name="part").add(np.flatnonzero(part).tolist(), 1.0, "REPLACE")
-        mod = ob.modifiers.new("decimate", "DECIMATE")
-        mod.ratio, mod.vertex_group = ratio, "part"  # only edges within the part collapse
-        mod.use_symmetry, mod.symmetry_axis = True, "X"
-        evaluated = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
-        bm = bmesh.new()
-        bm.from_mesh(evaluated.to_mesh())
-        evaluated.to_mesh_clear()
-        out = bpy.data.meshes.new("lite_out")
-        bm.to_mesh(out)
-        bm.free()
-        V, F = blender_ops._read_mesh(out)
-        bpy.data.objects.remove(ob)
-        for item in (out, me):
-            bpy.data.meshes.remove(item)
-        return V, F
+    me = blender_ops._new_mesh("lite", V, F)
+    ob = bpy.data.objects.new("lite", me)
+    bpy.context.scene.collection.objects.link(ob)
+    ob.vertex_groups.new(name="part").add(np.flatnonzero(part).tolist(), 1.0, "REPLACE")
+    mod = ob.modifiers.new("decimate", "DECIMATE")
+    mod.ratio, mod.vertex_group = ratio, "part"
+    mod.use_symmetry, mod.symmetry_axis = True, "X"
+    evaluated = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    bm = bmesh.new()
+    bm.from_mesh(evaluated.to_mesh())
+    evaluated.to_mesh_clear()
+    out = bpy.data.meshes.new("lite_out")
+    bm.to_mesh(out)
+    bm.free()
+    V, F = blender_ops._read_mesh(out)
+    bpy.data.objects.remove(ob)
+    for item in (out, me):
+        bpy.data.meshes.remove(item)
+    return V, F
 
-    hands = extremity(V) == 0
-    V, F = collapse(V, F, (target - own + hands[F].all(axis=1).sum()) / len(F), ~hands)
-    V, F = collapse(V, F, target / len(F), extremity(V) < 0.02)  # with the seam left by the first pass
+
+def closed(V, F):
+    """A decimated surface made exact and closed again: its right side and that side's mirror image."""
     # a collapse can leave a fin, a face and its reverse on the same three vertices: neither is surface
     key = np.sort(F, axis=1)
     _, inverse, count = np.unique(key, axis=0, return_inverse=True, return_counts=True)
     F = F[count[inverse.ravel()] == 1]
-    V, F = meshops.symmetrize_x(*meshops.compact(V, F))  # exact: the right side and its mirror image
+    V, F = meshops.symmetrize_x(*meshops.compact(V, F))
     boundary, non_manifold = meshops.edge_stats(F)
     if boundary or non_manifold:
-        raise RuntimeError(f"lighter surface not closed: {boundary} open, {non_manifold} non-manifold edges")
+        raise RuntimeError(f"decimated surface not closed: {boundary} open, {non_manifold} non-manifold edges")
+    return V, F
+
+
+def decimate(V, F, target, extremity, log=print, own=EXTREMITY_TRIANGLES):
+    """Quadric decimation that keeps the two body sides mirror images, then made exact and closed again.
+
+    `extremity(points)` gives the distance from hands and feet: they are decimated to `own` triangles of their own,
+    since the thin fingers would otherwise give up their triangles to the rest.
+    """
+    hands = extremity(V) == 0
+    V, F = collapse(V, F, (target - own + hands[F].all(axis=1).sum()) / len(F), ~hands)
+    V, F = collapse(V, F, target / len(F), extremity(V) < 0.02)  # with the seam left by the first pass
+    V, F = closed(V, F)
     before = len(folds(V, F))
     V = _relax(V, F, mirror_map(V), extremity(V) > 0.01)  # fingers have sharp tips of their own
     log(f"decimated to {len(F)} triangles, {len(V)} vertices; edges folded beyond a right angle {before}, "

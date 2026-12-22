@@ -279,7 +279,7 @@ def test_only_she_has_breasts():
 def test_refining_leaves_no_point_in_the_middle_of_an_edge():
     V, F = sphere(0.1)
     inside = V[:, 0] > 0.05
-    V2, F2 = breast.refine(V, F, inside)
+    V2, F2 = meshops.refine(V, F, inside)
     assert meshops.edge_stats(F2) == (0, 0) and len(F2) > len(F)
     assert np.isclose(meshops.area(V2, F2), meshops.area(V, F), rtol=0.01)  # flat splits: the same surface
     assert (meshops.face_areas(V2, F2) > 0).all()
@@ -299,7 +299,7 @@ def test_refining_splits_both_sides_alike():
     rng = np.random.default_rng(0)
     for _ in range(20):
         pick = rng.random(len(V)) < 0.15
-        V2, F2 = breast.refine(V, F, pick | pick[mirror])
+        V2, F2 = meshops.refine(V, F, pick | pick[mirror])
         mirror2 = cKDTree(V2).query(V2 * [-1, 1, 1])[1]
         assert {tuple(sorted(f)) for f in mirror2[F2]} == {tuple(sorted(f)) for f in F2}
 

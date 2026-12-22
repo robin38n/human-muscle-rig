@@ -16,7 +16,7 @@ import zipfile
 import numpy as np
 from scipy import ndimage
 
-from . import bp3d, catalog, eyes, generate, kept, meshops, parallel, sheets, voxel
+from . import bp3d, catalog, ear, eyes, generate, kept, meshops, parallel, sheets, voxel
 from .lattice import Body, H, grow_inward
 from .paths import BODIES, BODY, BUILD, CARRIED, build_of
 
@@ -163,9 +163,7 @@ def made_meshes(structures, log=print):
             V, F = eye[s.id]
             out[s.id] = (V, F) if s.paired else meshops.merge([(V, F), meshops.mirror_x(V, F)])
         elif s.generate == "ear":
-            from . import detail  # it needs this module
-
-            out[s.id] = simplify(s, *detail.auricle())
+            out[s.id] = simplify(s, *ear.cartilage())
         elif s.own_mesh and s.layer != "bones":
             parts = [part_mesh(p) for p in s.parts]
             parts = [_right(*mesh) if s.paired else meshops.symmetrize_x(*mesh) for mesh in parts]

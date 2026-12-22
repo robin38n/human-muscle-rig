@@ -56,8 +56,10 @@ def occlusion(points, normals, density, grid):
     return sum(parallel.tmap(cast, _hemisphere(RAYS))) / RAYS
 
 
-def among(points, normals, V, F):
-    """As `occlusion`, by rays against the meshes (V, F) themselves: for what is too thin for the lattice."""
+def among(points, normals, V, F, far=None, rays=RAYS):
+    """As `occlusion`, by rays against the meshes (V, F) themselves: for what is too thin for the lattice. `far`: metres
+    over which what blocks a ray counts less and less, down to nothing, so that no shadow has an edge; without it as
+    there. More `rays` make finer steps of shade."""
     from . import meshops
 
     tree = meshops.triangle_tree(V, F)
@@ -66,13 +68,13 @@ def among(points, normals, V, F):
     t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
     b = np.cross(normals, t)
     start, blocked = points + normals * START / 5, np.zeros(len(points))
-    for d in _hemisphere(RAYS):
+    for d in _hemisphere(rays):
         directions = d[0] * t + d[1] * b + d[2] * normals
         for i, (o, way) in enumerate(zip(start, directions)):
-            distance = tree.ray_cast(o, way, DISTANCES[-1])[3]
+            distance = tree.ray_cast(o, way, far or DISTANCES[-1])[3]
             if distance is not None:
-                blocked[i] += 1 - distance / (DISTANCES[-1] * 1.5)
-    return 1 - blocked / RAYS
+                blocked[i] += 1 - distance / (far or DISTANCES[-1] * 1.5)
+    return 1 - blocked / rays
 
 
 def border_field(label, radius=2, blur=1.2):

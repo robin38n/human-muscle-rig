@@ -2,6 +2,8 @@
 # source's man, as in sheets.yaml: x to the left of the body, y up, z to the front; the right side.
 #
 #   KES  Kesterke et al. 2016 (PMC4841054), 3D photographs of 582 adults of 22 to 25: the nose
+#   JUNG  Jung et al. 2015 (PMC4659990), 300 adults: the nails' width over their length, thumb 1.04, fingers 0.93 to 0.95
+#        in men; their widths follow the model's digits, those of the toes are not measured
 #   KUM  Kumar et al. 2015, GOO  Gooding et al. 1986, CHA  Chao et al. 2011, in the review of Khor et al. 2021
 #        (10.1186/s13047-021-00494-x): skin and pulp under the ball of the foot and the big toe
 
@@ -9,21 +11,44 @@ cuts: {head: 21.5, hand: 12, foot: 61}     # head: under the jaw's lowest point;
                                            # end of the tibia
 
 clear:                     # how far the skin stays off what it covers, before the layers are fitted (cover.py)
-  head: {rest: 0.6, tarsal_plates: 0.4, extraocular_muscles: null, auricle: null, orbicularis_oculi: 0.5}
-  hand: {rest: 1.2}
+  # as much as the thinnest skin and fat need (1.35), but over the muscles round eyes, nose and mouth, where there is no fat
+  head: {rest: 1.5, tarsal_plates: 0.4, extraocular_muscles: null, auricle: null, orbicularis_oculi: 0.5,
+         orbicularis_oris: 0.6, nasal_cartilages: 0.6, nasalis: 0.6, levator_labii_superioris_alaeque_nasi: 0.6,
+         levator_labii_superioris: 0.6, depressor_septi_nasi: 0.6, depressor_labii_inferioris: 0.8, procerus: 0.8,
+         corrugator_supercilii: 0.8}
+  hand: {rest: 1.4}
   foot: {rest: 1.5}
 
 head:
   nostril: {at: [-6.8, 1478.5, 197.5], radii: [2.6, 7.5, 5.2], along: [0.42, 0, 0.9]}     # across, up, along
   meatus: {at: [-70, 1506.5, 85.5], radii: [2.8, 3.6, 7.0], along: [1, 0, 0]}
-  auricle: {skin: 0.9, lobule_below: 1490}      # the skin over the cartilage of the ear; the lobule has none
+  bare: [[0, 1482, 203, 10], [-14, 1484, 189, 7.5]]      # tip and wing of the nose, balls without fat: the skin lies on
+                                                         # the cartilages
+  still: [[-9, 1526, 178, 13]]     # the root of the nose: as round eyes and lips the skin does not rise there over a muscle
 
 foot:                      # toes round their bones: the scan has them as one
   sole_at: [-120, -78.6, 195]
   web: 0.62                # of the proximal phalanx, where the webs between the toes lie
-  gap: 1.0                 # between two toes
+  gap: 1.6                 # between two toes
   slope: 12                # behind the webs, over which the foot falls off to them
   fall: 0.45               # how steeply
   round: 5                 # of the crease between a toe and the foot
-  hallux: {round: 4.0, beyond: 5.0, pulp: 8.6, pulp_down: 3.5}      # soft tissue round the bone, past its tip, the pulp's
-  toe: {round: 3.2, beyond: 4.0, pulp: 5.6, pulp_down: 2.6}         # radius and how far it hangs under the bone
+  # soft tissue round the bone at the web and at the last joint and beyond, past its tip, the pulp's radius and how far it
+  # hangs under the bone, the least radius
+  hallux: {round: [5.5, 4.0], beyond: 5.0, pulp: 8.6, pulp_down: 3.5, least: 9.0}
+  toe: {round: [5.0, 3.3], beyond: 4.0, pulp: 5.6, pulp_down: 2.6, least: 6.3}
+
+nails:                     # by digit: width, length and a direction out of the back of the digit
+  past: {hand: 0.5, foot: 1.5}      # their free edge beyond the tip of the bone
+  hand:
+    1: [14.5, 13.9, -0.75, 0.1, -0.65]
+    2: [11.5, 12.2, 0, -0.35, -1]
+    3: [12.0, 12.6, 0, -0.35, -1]
+    4: [11.3, 11.9, 0, -0.35, -1]
+    5: [9.3, 10.0, 0, -0.35, -1]
+  foot:
+    1: [15.5, 12.5, 0, 1, 0]
+    2: [8.0, 7.0, 0, 1, 0.2]
+    3: [7.5, 6.5, 0, 1, 0.2]
+    4: [7.0, 6.0, 0, 1, 0.2]
+    5: [6.5, 5.5, 0, 1, 0.2]

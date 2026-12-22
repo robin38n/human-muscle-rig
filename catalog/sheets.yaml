@@ -52,7 +52,7 @@
 #         et al. 2023 (PMC10371930): the margins of the lids 3.7 mm over and 5.6 mm under the middle of the pupil
 #   CHE   Chen et al. 2014 (PMC3879302), 8 feet: plantar aponeurosis, its five slips
 # Where no thickness is published (risorius, nasalis, the auricular muscles, occipitalis) the nearest measured neighbour's
-# stands. His cheeks and temples leave room for 17 cm³ of masseter and 28 cm³ of temporalis, under the 34 and 63 cm³ of
+# stands. His cheeks and temples leave room for 16 cm³ of masseter and 23 cm³ of temporalis, under the 34 and 63 cm³ of
 # ZOE's seven men of 1.80 m.
 eye:                       # the right one, its axis straight ahead (pipeline/eyes.py)
   front: [-31.1, 1519.1, 166.2]      # as far forward as the source's cornea; as high as RAN's lid margins ask
@@ -62,6 +62,8 @@ eye:                       # the right one, its axis straight ahead (pipeline/ey
   pupil: 4.0               # width
   source_centre: [-30.45, 1518.1, 151.9]   # the source's globe
   source_radius: 13.1
+
+ear: {skin: 0.9, lobule_below: 1490}       # the skin over the cartilage of the ear; the lobule has none
 
 regions:
   head:
@@ -138,8 +140,16 @@ sheets:
       - [[null, 1580, 70], [-75, 1547, 79], [-61, 1516, 115.5], [-49, 1486, 126.5]]
       - [[null, 1567, 53], [-76, 1539, 68], [-63, 1517, 109], [-49, 1485, 125]]
       - [[null, 1548, 43], [-75, 1529, 62], [-64, 1517, 102], [-49, 1484, 123.5]]
-    thickness: [1.5, 9, 14, 17, 14, 8]
-    least: 0.35
+    thickness:    # thin behind, where the source's man has little room between bone and skin over his ear
+      - [1.5, 9, 14, 17, 14, 8]
+      - [1.5, 9, 14, 17, 14, 8]
+      - [1.5, 9, 14, 17, 14, 8]
+      - [1.5, 9, 14, 17, 14, 8]
+      - [1.5, 8, 12, 17, 14, 8]
+      - [1.5, 5, 7, 14, 14, 8]
+      - [1.5, 3.5, 5, 12, 14, 8]
+      - [1.5, 3.5, 5, 12, 14, 8]
+    least: 0.3
     depth: [0, 0, null, null]
     cover: [3.5]
   - structure: masseter
@@ -396,7 +406,8 @@ sheets:
       - [[null, 1581, 88], [null, 1557, 84], [-76.5, 1536.5, 81]]
       - [[null, 1575, 62], [null, 1554, 70], [-76, 1535, 76]]
     thickness: [0.6, 0.9, 0.9]
-    depth: [0.6, 0.6, 0.7]
+    least: 0.4
+    depth: [0.4, 0.4, 0.5]
     cover: [2.2]
   - structure: auricular_muscles
     part: auricularis_anterior

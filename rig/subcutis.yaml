@@ -1,13 +1,33 @@
-# The skin and the fat beneath it (ADR 44), in millimetres. These are targets for the model. The outline
-# starts at BodyParts3D's skin. Where the layers need more space it rounds out, with less fat in tight folds.
+# The skin and the fat beneath it (ADR 44), in millimetres. These are targets for the model. The man's outline starts at
+# BodyParts3D's skin, the woman's is made to her own girths (rig/bodies/female.yaml, `outline`). Where the layers need
+# more space it rounds out, with less fat in tight folds; on head, hands and feet the skin stays where it is and the fat
+# fills what lies between it and what it covers, up to these thicknesses.
 #
 # Sources, read as numbers; no text or table of a work was copied:
 #   WANG  Wang et al. 2025, Quant Imaging Med Surg 15(6):5218-5231 (PMC12209672): epidermis and dermis by very
 #         high-frequency ultrasound at 11 sites of 41 men and 33 women aged 18 to 74; the men's means
+#   GIB   Gibney et al. 2010, Curr Med Res Opin 26:1519: skin of the buttock by ultrasound, 388 adults
 #   STOR  Störchle et al. 2018, Sci Rep 8:16268 (PMC6214952): subcutaneous adipose tissue by B-mode ultrasound at 216
 #         sites over the whole body of each of 10 men aged 20 to 31 (body mass index 20.0 to 28.4, mean 23.6), its
 #         embedded fibrous structures included; the means of the ten per body segment
-#   KRU   Kruschitz et al. 2013, PLoS ONE 8:e72002, tables 1 and 2, non-athletes (doi:10.1371/journal.pone.0072002)
+#   MAR   Maruyama et al. 1991, Ann Physiol Anthropol 10:61-70, table 2: skin and fat by ultrasound at 54 points, standing,
+#         59 men (21.9 years, 170.9 cm, body mass index 21.5) and 66 women (21.3 years, 158.1 cm, 20.4), the statures of
+#         the two figures; less the skin of WANG. The women's means times 1.12, which is what
+#   LACK  Lackner et al. 2026, Exp Physiol (PMC13394067), found at the nearest sites of 27 women with an index of 21.8
+#   KRU   Kruschitz et al. 2013, PLoS ONE 8:e72002, tables 1 and 2, non-athletes (doi:10.1371/journal.pone.0072002): front
+#         and back of the upper arm, where MAR alone finds the front the thicker; hip, neck of the woman
+#   SENG  Sengeis et al. 2019, Scand J Med Sci Sports 29:1774 (PMC6851779): the side of the thigh at the gluteal fold, 4.2
+#         against 22.5 mm in men and women
+#   KIZ   Kizilgöz et al. 2023, J Int Med Res (PMC10328038), MRI of 280 knees: in front of the patella, inside the knee
+# Head: KOR  Korzekwa et al. 2025 (PMC12693017), 75 MHz ultrasound, the skin of the face (men 1.07, women 0.93 of both, Jeong
+#         et al. 2023, PMC10370326); SUNM  Sun et al. 2026 (PMC13042247), MRI of 15 women of 19 to 30; MAC  Macchi et al.
+#         2007 (PMID 18333409); ZHU  Zhuang et al. 2025 (PMC12728503); SUNG  Sung et al. 2025 (PMC12445948), scalp; HON  Hona
+#         et al. 2024 (PMC10861615): all of the soft tissue over the bone, 139 studies
+# Hand:   HUNG  Hung et al. 2022, Aesthet Surg J 42:1119; KIN  Kinoshita-Ise et al. 2025, Diagnostics 15:223; GAME  Game et
+#         al. 2025 (PMC12464551); JAF  Jafari et al. 2017, Int J Mol Sci 18:1054; TAN  Tanaka et al. 2021, BMC Musculoskelet
+#         Disord 22:421
+# Foot:   CAMP  Campanelli et al. 2011 (PMC3222841), CT of the heel, unloaded; SAN  Sánchez-Rodríguez et al. 2025
+#         (PMC12732677), under the heads of the metatarsals; MORR  Morrison et al. 2021, PLoS ONE 16:e0257790; GAME
 
 # The body's segments. A point belongs to the segment of its nearest bone, a limb's only where the nearest structure
 # moves with that limb; the trunk is divided into front and back by the plane through shoulders and hips, its front
@@ -17,55 +37,157 @@
 blend: 0.03
 
 skin:              # epidermis and dermis (WANG, men)
-  head: 2.31       # forehead
   neck: 2.15       # not measured: as the chest
   chest: 2.15
   abdomen: 2.60
   back: 3.02
-  buttocks: 2.60   # not measured: as the abdomen, between the back's and the thigh's
+  buttocks: 2.40   # GIB
   upper_arm: 1.90
   forearm: 1.85    # right 1.90, left 1.80
-  hand: 1.34       # not measured: as the back of the foot
   thigh: 2.05
   lower_leg: 2.01  # right 2.05, left 1.97
-  foot: 1.34       # back of the foot
 
-fat:               # subcutaneous adipose tissue of lean young men (STOR, the mean of the ten per segment)
-  head: 1.27
-  neck: 1.50
-  front: 4.69      # front of the trunk: chest and abdomen
-  back: 3.76
-  buttocks: 12.04
-  upper_arm: 3.00
-  forearm: 1.15
-  hand: 0.33
-  thigh: 5.72
-  lower_leg: 2.80
-  foot: 0.39
+fat:               # subcutaneous adipose tissue, the mean of each segment
+  male:            # STOR, the mean of the ten
+    neck: 1.50
+    chest: 4.69    # front of the trunk: chest and abdomen
+    abdomen: 4.69
+    back: 3.76
+    buttocks: 12.04
+    upper_arm: 3.00
+    forearm: 1.15
+    thigh: 5.72
+    lower_leg: 2.80
+  female:          # MAR times 1.12; neck and buttocks the men's times KRU's ratio of women to men (1.57 and 1.35)
+    neck: 2.40
+    chest: 4.8     # without the breast, which breast.py raises over it
+    abdomen: 10.9
+    back: 6.6
+    buttocks: 16.3
+    upper_arm: 8.5
+    forearm: 2.9
+    thigh: 14.6
+    lower_leg: 5.4
 
-# Relative distribution within each segment from the site medians in KRU, rounded to the nearest percent of the
-# mean of those sites. The optical measurements set the pattern only. Each segment keeps its target mean by area
-# before blending and fitting, including the ratios of rig/bodies/female.yaml.
-profile:
+# How the fat lies within a segment: millimetres at measured points (MAR where nothing else is said), between which it
+# runs smoothly. They set the pattern; each segment is then brought to its mean above.
+trunk:             # by height over the sole in shares of stature, and round the body from the front midline to the back's
+  round: [front midline, nipple line, side, shoulder blade line, back midline]
+  angle: [0, 38, 90, 142, 180]
   male:
-    upper_arm: {front: 0.76, rear: 1.24}   # biceps and triceps
-    thigh: {front: 0.82, lateral: 1.03, rear: 0.90, medial: 1.26}
-    chest: {front: 0.95, lateral: 1.05}
-    abdomen: {upper: 0.98, lower: 1.02}
-    back: {upper: 0.72, lower: 1.28}
+    0.800: [2.0, 3.0, 2.5, 3.0, 2.0]    # not measured: about as below
+    0.740: [1.2, 3.4, 2.8, 2.3, 1.6]    # lower angle of the shoulder blade
+    0.715: [2.1, 3.1, 2.9, 3.1, 3.7]    # lower end of the breastbone
+    0.605: [5.9, 4.4, 4.1, 3.4, 2.3]    # navel
+    0.570: [3.3, 1.8, 2.5, 3.6, 2.4]    # anterior superior iliac spine
+    0.510: [3.0, 2.2, 2.8, 5.7, 2.4]    # greatest girth of the hips; the front not measured
+    0.465: [3.0, 3.0, 4.2, 5.5, 2.4]    # gluteal fold: the side SENG
   female:
-    upper_arm: {front: 0.60, rear: 1.40}
-    thigh: {front: 1.05, lateral: 1.06, rear: 0.74, medial: 1.15}
-    chest: {front: 1.15, lateral: 0.85}
-    abdomen: {upper: 0.84, lower: 1.16}
-    back: {upper: 0.60, lower: 1.40}
+    0.800: [3.0, 4.0, 4.0, 5.0, 3.5]
+    0.740: [2.8, 3.4, 4.0, 4.1, 3.3]    # nipple line: the breast lies there; between its neighbours
+    0.710: [5.2, 5.2, 4.0, 5.5, 7.1]
+    0.604: [14.8, 11.4, 6.9, 7.4, 7.2]
+    0.568: [10.4, 6.6, 8.2, 5.6, 7.3]
+    0.515: [9.0, 8.0, 7.9, 23.0, 8.0]
+    0.457: [9.0, 12.0, 22.5, 19.0, 8.0]
+limbs:             # by the share of the way from joint to joint: front, outer, back and inner side
+  upper_arm:       # outer and inner MAR; front and back KRU, thinning towards the elbow as MAR has it
+    male: {0.0: [2.3, 2.9, 3.6, 1.8], 0.33: [2.3, 2.9, 4.2, 1.8], 0.67: [2.1, 1.2, 3.6, 2.0], 1.0: [1.2, 1.0, 1.6, 2.0]}
+    female: {0.0: [5.4, 6.0, 10.5, 6.2], 0.33: [5.4, 6.0, 12.6, 6.2], 0.67: [4.8, 4.0, 11.0, 7.8], 1.0: [3.0, 2.5, 5.0, 6.0]}
+  forearm:
+    male: {0.33: [0.5, 0.9, 0.6, 0.6], 0.8: [0.5, 0.5, 0.6, 0.4]}
+    female: {0.33: [1.8, 3.7, 2.5, 3.2], 0.8: [2.0, 1.8, 1.9, 2.3]}
+  thigh:           # the outer side at the gluteal fold SENG; the knee KIZ
+    male: {0.05: [5.0, 3.5, 5.7, 7.0], 0.21: [7.0, 4.2, 5.5, 7.4], 0.38: [7.0, 3.8, 4.7, 7.4],
+           0.67: [4.6, 3.7, 2.0, 4.7], 0.97: [2.3, 2.2, 2.0, 6.5]}
+    female: {0.05: [14.0, 12.0, 21.0, 18.0], 0.21: [17.9, 22.5, 19.0, 18.9], 0.38: [17.9, 12.5, 17.2, 18.9],
+             0.67: [10.6, 8.8, 8.4, 12.0], 0.97: [4.0, 5.5, 6.5, 14.0]}
+  lower_leg:
+    male: {0.05: [2.0, 1.5, 2.0, 4.0], 0.27: [2.0, 0.6, 1.3, 2.3], 0.75: [2.1, 1.1, 1.5, 2.7], 0.97: [1.5, 1.0, 2.5, 1.2]}
+    female: {0.05: [5.0, 4.0, 6.0, 9.0], 0.27: [5.9, 2.1, 4.0, 6.0], 0.75: [5.8, 2.9, 4.1, 6.4], 0.97: [3.5, 2.5, 5.0, 3.0]}
 
-depots:            # the fat's structures (catalog/structures.yaml) and the segments each lies under; head, hands and
-                   # feet have none: their 0.3 to 1.3 mm would not show, and the pads of palm and sole are not modelled
+# Head, hands and feet: at places on the source's skin (x to the left of the body, y up, z to the front; the right side),
+# the skin's thickness and the fat beneath it in the man and the woman. What is not named by a source above lies between
+# its neighbours.
+places:
+  head:            # skin KOR times 1.07, of the scalp SUNG; hers times the ratio of rig/bodies/female.yaml
+    - [[0, 1640, 85], 2.0, 2.8, 2.7]          # crown (HON 5.0 in all)
+    - [[0, 1600, 165], 1.7, 2.4, 2.4]
+    - [[-72, 1595, 60], 2.0, 2.8, 2.7]
+    - [[0, 1545, -17], 2.0, 3.4, 3.4]         # back of the head (HON 6.0 in all)
+    - [[-60, 1530, 5], 2.0, 3.6, 3.6]
+    - [[0, 1575, 178], 1.55, 2.0, 2.1]        # forehead (ZHU, both layers)
+    - [[-40, 1570, 160], 1.6, 2.0, 2.1]
+    - [[-68, 1545, 130], 1.2, 3.6, 3.8]       # temple
+    - [[0, 1547, 184], 1.6, 1.8, 1.7]         # glabella (HON 5.6 in all)
+    - [[-30, 1545, 180], 1.45, 2.0, 2.0]
+    - [[0, 1532, 181], 1.35, 1.6, 1.4]        # root of the nose
+    - [[0, 1505, 199], 1.35, 0.8, 0.7]        # its bridge (HON 3.3 in all)
+    - [[-12, 1497, 186], 1.25, 1.2, 1.1]
+    - [[-32, 1495, 172], 1.4, 3.0, 3.2]       # under the eye (SUNM)
+    - [[-50, 1492, 155], 1.4, 2.6, 2.9]       # cheekbone
+    - [[-71, 1500, 115], 1.3, 3.2, 3.5]
+    - [[-52, 1470, 148], 1.45, 3.4, 3.9]      # cheek (SUNM, MAC)
+    - [[-72, 1470, 95], 1.3, 4.0, 4.4]        # over the parotid gland (MAC)
+    - [[-25, 1474, 180], 1.7, 1.4, 1.4]       # beside the nose (SUNM)
+    - [[-10, 1471, 194], 1.7, 1.3, 1.1]       # upper lip
+    - [[-36, 1455, 168], 1.3, 2.4, 2.7]
+    - [[0, 1432, 190], 1.7, 2.6, 2.6]         # chin
+    - [[-42, 1430, 148], 1.3, 3.8, 4.3]
+    - [[-62, 1445, 105], 1.3, 3.8, 4.2]       # angle of the jaw
+    - [[0, 1414, 160], 1.4, 4.4, 4.8]         # under the chin
+    - [[-50, 1415, 85], 1.6, 2.2, 2.8]
+    - [[0, 1440, 14], 2.0, 3.6, 3.8]          # nape
+  hand:
+    - [[-248, 808, 136], 1.4, 1.0, 2.0]       # wrist, palm side and back
+    - [[-255, 806, 98], 1.4, 1.0, 2.0]
+    - [[-262, 748, 152], 1.85, 2.4, 2.4]      # palm (skin KIN)
+    - [[-285, 722, 154], 1.85, 3.0, 3.0]      # over the heads of the metacarpals (TAN)
+    - [[-248, 724, 154], 1.85, 3.0, 3.0]
+    - [[-290, 780, 152], 1.5, 0.5, 0.5]       # ball of the thumb (GAME: 1.9 in all)
+    - [[-232, 765, 148], 1.7, 2.0, 2.0]
+    - [[-262, 755, 106], 1.1, 2.6, 2.6]       # back of the hand (HUNG: 4.3 between the bones)
+    - [[-262, 722, 122], 1.1, 1.6, 1.6]
+    - [[-290, 700, 162], 1.6, 2.2, 2.2]       # fingers, palm side
+    - [[-250, 700, 162], 1.6, 2.2, 2.2]
+    - [[-272, 700, 136], 1.1, 0.8, 0.9]       # and their backs
+    - [[-236, 705, 140], 1.1, 0.8, 0.9]
+    - [[-306, 664, 196], 1.5, 4.0, 4.0]       # pulps (JAF: 7.7 to the bone)
+    - [[-278, 654, 202], 1.5, 4.0, 4.0]
+    - [[-252, 663, 202], 1.5, 4.0, 4.0]
+    - [[-222, 682, 188], 1.5, 4.0, 4.0]
+    - [[-318, 728, 178], 1.5, 4.0, 4.0]
+  foot:
+    - [[-62, -78, 38], 2.9, 15.0, 14.0]       # under the heel (CAMP; skin MORR)
+    - [[-60, -76, 20], 2.9, 19.0, 16.0]
+    - [[-78, -76, 72], 2.6, 9.0, 8.0]
+    - [[-60, -50, 6], 2.2, 11.0, 10.0]        # behind it
+    - [[-62, -10, 22], 1.7, 5.0, 4.5]
+    - [[-124, -74, 112], 2.3, 12.0, 11.0]     # outer border (GAME: 15 in all)
+    - [[-62, -52, 112], 1.6, 1.6, 1.6]        # over abductor hallucis (GAME: 3 in all)
+    - [[-95, -73, 118], 2.2, 5.0, 4.5]
+    - [[-92, -78, 188], 2.4, 7.0, 6.2]        # under the heads of the metatarsals, first to fifth (SAN)
+    - [[-117, -78, 186], 2.6, 7.5, 6.8]
+    - [[-128, -78, 180], 2.6, 7.3, 6.5]
+    - [[-141, -78, 167], 2.6, 7.1, 6.5]
+    - [[-150, -78, 152], 2.5, 6.0, 5.6]
+    - [[-112, -78, 226], 2.0, 5.0, 5.0]       # pulp of the big toe (7 in all)
+    - [[-132, -77, 218], 1.8, 3.5, 3.5]
+    - [[-152, -76, 196], 1.8, 3.5, 3.5]
+    - [[-95, -12, 130], 1.34, 1.0, 1.6]       # back of the foot (skin WANG)
+    - [[-118, -38, 162], 1.34, 0.9, 1.3]
+    - [[-128, -54, 206], 1.3, 0.6, 0.9]
+    - [[-38, -8, 75], 1.3, 0.9, 1.3]          # over the ankles
+    - [[-118, -18, 62], 1.3, 0.9, 1.3]
+
+depots:            # the fat's structures (catalog/structures.yaml) and the segments each lies under
   subcutaneous_fat_chest: [chest]
   subcutaneous_fat_abdomen: [abdomen]
   subcutaneous_fat_back: [back]
   subcutaneous_fat_buttocks: [buttocks]
   subcutaneous_fat_upper_arm: [upper_arm]
   subcutaneous_fat_thigh: [thigh]
-  subcutaneous_fat_thin: [neck, forearm, lower_leg]
+  subcutaneous_fat_thin: [forearm, lower_leg]
+  subcutaneous_fat_head: [head, neck]
+  subcutaneous_fat_hand: [hand]
+  subcutaneous_fat_foot: [foot]

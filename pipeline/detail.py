@@ -12,73 +12,24 @@ import numpy as np
 import yaml
 from scipy import ndimage
 
-from . import bp3d, eyes, geometry, meshops, voxel
-from .lattice import H
+from . import bp3d, ear, eyes, geometry, meshops, voxel
 from .paths import BODIES, BODY, CARRIED, CATALOG, build_of
+from .solids import FINE, cone, coords, distance, ellipsoid, joined, lattice, without
 
-FINE = H / 2
 PARTS = ("head", "hand", "foot")
-EAR, LIPS, BROWS = ("FJ2811", "external ear"), ("FJ2814", "subdivision of mouth"), ("FJ2812", "eyebrow")
+LIPS, BROWS = ("FJ2814", "subdivision of mouth"), ("FJ2812", "eyebrow")
 LID_GAP = 0.0026  # radius that closes the gap between the lids and the eye
+FINEST = 0.004  # metres off the eye, and half as many off the lips, up to which triangles are finest
+LIDS = 0.0034  # metres off the eye up to which the skin is a lid's, with no fat beneath
+LID_EDGE = 0.00095  # off the eye: what lies nearer is the eye itself, seen between the lids
+VERMILION, BROW = 0.0005, 0.0012  # metres off the source's lips and brows that count as theirs
+NAIL_UP = 0.35  # a nail lies this far over the digit's axis, in halves of its width
+OVER_EYE = 0.0005  # metres of the skin's surface over the eye: its face follows the eye itself, outside iris and pupil
 
 
 @functools.cache
 def spec():
     return yaml.safe_load(open(CATALOG / "skin.yaml", encoding="utf-8"))
-
-
-# ------------------------------------------------------------------------------------------------- shapes by distance
-
-
-def joined(a, b, k):
-    """The union of two solids given by their signed distances, the crease between them rounded over about k metres."""
-    t = np.clip(0.5 + 0.5 * (b - a) / k, 0, 1)
-    return b * (1 - t) + a * t - k * t * (1 - t)
-
-
-def without(a, b, k):
-    """The first solid less the second, the edge rounded."""
-    return -joined(-a, b, k)
-
-
-def _coords(grid):
-    return [grid.centers(a).reshape([-1 if b == a else 1 for b in range(3)]).astype(np.float32) for a in range(3)]
-
-
-def cone(grid, start, end, r0, r1):
-    """Signed distance to the spheres swept from `start` with radius r0 to `end` with radius r1."""
-    x = _coords(grid)
-    d = np.subtract(end, start)
-    t = sum((x[a] - start[a]) * d[a] for a in range(3)) / max(float(d @ d), 1e-12)
-    t = np.clip(t, 0, 1)
-    return np.sqrt(sum((x[a] - start[a] - t * d[a]) ** 2 for a in range(3))) - (r0 + (r1 - r0) * t)
-
-
-def ellipsoid(grid, centre, radii, axes, affine=None):
-    """About the signed distance to an ellipsoid with the unit vectors `axes` (rows), its place given on the source."""
-    x = _coords(grid)
-    if affine is not None:
-        x = affine(x)
-    q = [sum(axes[k][a] * (x[a] - centre[a]) for a in range(3)) for k in range(3)]
-    near = np.sqrt(sum((q[k] / radii[k]) ** 2 for k in range(3)))
-    slope = np.sqrt(sum((q[k] / radii[k] ** 2) ** 2 for k in range(3)))
-    return near * (near - 1) / np.maximum(slope, 1e-9)
-
-
-def distance(mesh, grid, inside, band=1.6):
-    """Signed distance to a closed mesh: exact near it, from the lattice's voxels `inside` it further off. The side a
-    point lies on is read off the nearest triangle, so of a thin wall only the outer face counts."""
-    field = voxel.sdf(inside, grid.h, smooth=0)
-    find = meshops.triangle_tree(*mesh).find_nearest
-    near = np.argwhere(np.abs(field) < band * grid.h)
-    value = np.empty(len(near))
-    for i, p in enumerate(grid.world(near)):
-        q, n, _, d = find(p)
-        outside = (p[0] - q[0]) * n[0] + (p[1] - q[1]) * n[1] + (p[2] - q[2]) * n[2] > 0
-        value[i] = d if outside else -d
-    known = np.abs(value) < 2.5 * grid.h
-    field[tuple(near[known].T)] = value[known]
-    return field
 
 
 # ------------------------------------------------------------------------------------------------- the body at work
@@ -104,29 +55,24 @@ def _affine(sid):
     return X[:3].T, X[3]
 
 
-def _on_source(sid):
+def on_source(sid):
     """Coordinates of this body as those of the source, near a structure."""
     A, b = _affine(sid)
     back = np.linalg.inv(A)
     return lambda x: [sum(back[k][a] * (x[a] - b[a]) for a in range(3)) for k in range(3)]
 
 
-def _there(sid, point):
+def there(sid, point):
     """A point of the source on the body at work, as the structure near it went; metres."""
     A, b = _affine(sid)
     return A @ np.asarray(point, float) + b
 
 
-def _scale(sid):
+def scale(sid):
     return float(np.cbrt(np.linalg.det(_affine(sid)[0])))
 
 
 # ------------------------------------------------------------------------------------------------- head, hand, foot
-
-
-def _grid(lo, hi, midline=False):
-    g = voxel.Grid.around(lo, hi, FINE, pad=6)
-    return voxel.Grid(g.lo, (-g.lo[0], *g.shape[1:]), FINE) if midline else g
 
 
 def eye_distance(x):
@@ -150,17 +96,17 @@ def head(cut):
     """(grid, signed distance) of the right half of the head from the height `cut` up."""
     own = spec()["head"]
     V, F = carried(bp3d.load(*geometry.SKIN))
-    ears, lips = carried(bp3d.load(*EAR)), carried(bp3d.load(*LIPS))
-    ear = meshops.compact(ears[0], ears[1][ears[0][ears[1]].mean(axis=1)[:, 0] < 0])
+    ears, lips = carried(bp3d.load(*ear.SKIN)), carried(bp3d.load(*LIPS))
+    right = meshops.compact(ears[0], ears[1][ears[0][ears[1]].mean(axis=1)[:, 0] < 0])
     top = V[V[:, 1] > cut + 0.05]
     neck = V[(V[:, 1] > cut - 0.004) & (V[:, 1] < cut + 0.004)]
-    lo = np.minimum(np.minimum(top.min(axis=0), ear[0].min(axis=0)), [neck[:, 0].min(), cut, neck[:, 2].min()])
-    g = _grid(lo - [0, 0.004, 0], np.maximum(top.max(axis=0), [0, 0, neck[:, 2].max()]) * [0, 1, 1], midline=True)
-    x = _coords(g)
-    ball = eye_distance(_on_source("eyeball")(x)) * _scale("eyeball")
+    lo = np.minimum(np.minimum(top.min(axis=0), right[0].min(axis=0)), [neck[:, 0].min(), cut, neck[:, 2].min()])
+    g = lattice(lo - [0, 0.004, 0], np.maximum(top.max(axis=0), [0, 0, neck[:, 2].max()]) * [0, 1, 1], midline=True)
+    x = coords(g)
+    ball = eye_distance(on_source("eyeball")(x)) * scale("eyeball")
     # the inside of the source's thin skin, its lids closed over the eye behind them
     wall = voxel.voxelize(V, F, g) | voxel.surface(V, F, g)
-    at = np.round(g.index(_there("eyeball", eyes.shape()["globe"][0]))).astype(int)
+    at = np.round(g.index(there("eyeball", eyes.shape()["globe"][0]))).astype(int)
     box = tuple(slice(max(a - int(0.022 / FINE), 0), a + int(0.022 / FINE)) for a in at)
     near = wall[box] | (ball[box] < -0.0004)
     grown = ndimage.distance_transform_edt(~near) <= LID_GAP / FINE
@@ -175,29 +121,15 @@ def head(cut):
     # the corners of the eye: what fills the gap between lids and eye, half a millimetre behind the margins of the lids
     gap = lids & (ball[box] < 0.004) & (ball[box] > -0.002)
     field[box] = np.minimum(field[box], voxel.sdf(gap, FINE, smooth=1.2) + 0.0005)
-    field = joined(field, distance(ear, g, voxel.voxelize(*ear, g)), 0.0012)
+    field = joined(field, distance(right, g, voxel.voxelize(*right, g)), 0.0012)
     mouth = ndimage.gaussian_filter(distance(lips, g, voxel.voxelize(*lips, g)), 1.0)
     field = joined(field, mouth - 0.0002, 0.0006)
     for name, sid in (("nostril", "nasal_cartilages"), ("meatus", "auricle")):
         hole = own[name]
-        radii = np.array(hole["radii"]) / 1000 * _scale(sid)
-        solid = ellipsoid(g, np.array(hole["at"]) / 1000, radii, _axes(hole["along"], (0, 1, 0)), _on_source(sid))
+        radii = np.array(hole["radii"]) / 1000 * scale(sid)
+        solid = ellipsoid(g, np.array(hole["at"]) / 1000, radii, _axes(hole["along"], (0, 1, 0)), on_source(sid))
         field = without(field, solid, 0.001)
-    return g, np.minimum(field, ball)
-
-
-def auricle():
-    """The cartilage of the right ear on the source's body: the form of its skin drawn in by that skin's thickness, and
-    none in the lobule."""
-    own = spec()["head"]["auricle"]
-    V, F = bp3d.load(*EAR)
-    V, F = meshops.compact(V, F[V[F].mean(axis=1)[:, 0] < 0])
-    g = _grid(V.min(axis=0), V.max(axis=0))
-    solid = distance((V, F), g, voxel.voxelize(V, F, g)) + own["skin"] / 1000
-    solid = without(solid, _coords(g)[1] - own["lobule_below"] / 1000, 0.002)
-    V, F = voxel.mesh(ndimage.gaussian_filter(solid, 0.6), g)
-    label = meshops.components(F, len(V))
-    return meshops.compact(V, F[label == np.bincount(label).argmax()])
+    return g, np.minimum(field, ball - OVER_EYE)
 
 
 def _digits(sid, root):
@@ -221,6 +153,32 @@ def _digits(sid, root):
     return out
 
 
+def before_webs(x, digits):
+    """[metres in front of the web beside it, along each toe] at coordinates [x, y, z] of this body."""
+    out = []
+    for d in "12345":
+        base, tip = digits["PP" + d][:2]
+        way = (tip - base) / np.linalg.norm(tip - base)
+        along = sum((x[a] - base[a]) * way[a] for a in range(3))
+        out.append(along - spec()["foot"]["web"] * np.linalg.norm(tip - base))
+    return out
+
+
+@functools.cache
+def _toes():
+    end = np.concatenate([V for _, V, _ in geometry.load_meshes()["tibia"]])
+    return _digits("foot_bones", end[end[:, 1] < end[:, 1].min() + 0.02].mean(axis=0))
+
+
+def on_toes(P):
+    """Which points of the right half of the skin lie on the toes, from a few millimetres behind their webs on."""
+    digits = _toes()
+    away = np.stack([np.linalg.norm(P - digits["PP" + d][1], axis=1) for d in "12345"])
+    ahead = np.stack(before_webs(P.T, digits))
+    out = np.take_along_axis(ahead, away.argmin(axis=0)[None], axis=0)[0] > -0.004
+    return out & (away.min(axis=0) < 0.05)
+
+
 def foot(cut, ankle):
     """(grid, signed distance) of the right foot below the height `cut`: the source's skin as far as the webs of the
     toes, and beyond them each toe round its bones, which the scan has as one."""
@@ -228,18 +186,20 @@ def foot(cut, ankle):
     V, F = carried(bp3d.load(*geometry.SKIN), 2)
     bones = np.concatenate([V_ for _, V_, _ in geometry.load_meshes()["foot_bones"]])
     here = (V[:, 0] < 0) & (V[:, 1] < cut + 0.01) & (np.abs(V[:, 0] - bones[:, 0].mean()) < 0.10)
-    g = _grid(V[here].min(axis=0) - 0.006, [V[here, 0].max(), cut + 0.006, V[here, 2].max() + 0.006])
+    g = lattice(V[here].min(axis=0) - 0.006, [V[here, 0].max(), cut + 0.006, V[here, 2].max() + 0.006])
     field = distance((V, F), g, _within(V, F, g))
-    x, size, digits = _coords(g), _scale("foot_bones"), _digits("foot_bones", ankle)
-    sole = _there("foot_bones", np.array(own["sole_at"]) / 1000)[1]
-    toes, ahead = [], []
+    x, size, digits = coords(g), scale("foot_bones"), _digits("foot_bones", ankle)
+    sole = there("foot_bones", np.array(own["sole_at"]) / 1000)[1]
+    toes = []
     for d in "12345":
         soft = own["hallux" if d == "1" else "toe"]
         chain = [digits[k + d] for k in ("PP", "MP", "DP") if k + d in digits]
         toe = None
-        for base, tip, r0, r1 in chain:
-            last = tip is chain[-1][1]
-            r0, r1 = (np.array([r0, r1]) * [0.92, 1.0]) + soft["round"] / 1000 * size
+        for number, (base, tip, r0, r1) in enumerate(chain):
+            last = number == len(chain) - 1
+            at_web, at_end = np.array(soft["round"]) / 1000 * size
+            round_ = np.interp([number, number + 1], [0, len(chain) - 1], [at_web, at_end])
+            r0, r1 = np.maximum(np.array([r0, r1]) * [0.92, 1.0] + round_, soft["least"] / 1000 * size)
             end = tip + (tip - base) / np.linalg.norm(tip - base) * (soft["beyond"] / 1000 * size - r1) if last else tip
             piece = cone(g, base, end, r0, r1)
             toe = piece if toe is None else joined(toe, piece, 0.002)
@@ -248,9 +208,7 @@ def foot(cut, ankle):
         r = soft["pulp"] / 1000 * size
         toe = joined(toe, cone(g, pulp, pulp + 1e-6, r, r), 0.003)
         toes.append(without(toe, x[1] - sole, 0.003))  # the sole flattens it
-        base, tip = chain[0][:2]
-        way = (tip - base) / np.linalg.norm(tip - base)
-        ahead.append(sum((x[a] - base[a]) * way[a] for a in range(3)) - own["web"] * np.linalg.norm(tip - base))
+    ahead = before_webs(x, digits)
     toes = np.stack([np.broadcast_to(t, g.shape) for t in toes])
     nearest = toes.argmin(axis=0)
     beyond = np.take_along_axis(np.stack([np.broadcast_to(a, g.shape) for a in ahead]), nearest[None], axis=0)[0]
@@ -276,7 +234,7 @@ def hand(cut, wrist):
     ring = V[(np.abs(V[:, 1] - cut) < 0.015) & (np.linalg.norm((V - wrist)[:, [0, 2]], axis=1) < 0.055)]  # the forearm
     lo = np.minimum(bones.min(axis=0) - 0.02, ring.min(axis=0) - 0.004)
     hi = np.maximum(bones.max(axis=0) + 0.022, ring.max(axis=0) + 0.004)
-    g = _grid(lo, [hi[0], cut + 0.006, hi[2]])
+    g = lattice(lo, [hi[0], cut + 0.006, hi[2]])
     return g, distance((V, F), g, _within(V, F, g))
 
 
@@ -289,7 +247,7 @@ def padded(field, grid, drawn):
                 near |= voxel.surface(V, F, grid)
         if near.any():
             away = ndimage.distance_transform_edt(~near).astype(np.float32) * grid.h
-            field = joined(field, ndimage.gaussian_filter(away, 1.0) - clear, 0.0015)
+            field = joined(field, ndimage.gaussian_filter(away, 1.5) - clear, max(0.0015, 3 * clear))
     return field
 
 
@@ -302,7 +260,7 @@ def cuts():
     for part, end, away, limb in (("head", points("mandible")[:, 1].min(), -1, ("cervical_vertebrae",)),
                                   ("hand", points("hand_bones")[:, 1].max(), 1, ("radius", "ulna")),
                                   ("foot", points("tibia")[:, 1].min(), 1, ("tibia", "fibula"))):  # fmt: skip
-        y = float(end + away * own[part] / 1000 * _scale("tibia"))
+        y = float(end + away * own[part] / 1000 * scale("tibia"))
         V = points(*limb)
         out[part] = (y, part == "head", V[np.abs(V[:, 1] - y) < 0.01].mean(axis=0))
     return out
@@ -311,3 +269,128 @@ def cuts():
 def field(part, cut, centre):
     """(grid, signed distance) of a part's skin beyond its cut; the head's is its right half."""
     return head(cut) if part == "head" else (hand if part == "hand" else foot)(cut, centre)
+
+
+# ------------------------------------------------------------------------------------------------- parts of the skin
+
+
+def _beside(P, mesh, reach):
+    """Distance of points to a mesh, `reach` where they lie further off."""
+    out = np.full(len(P), reach)
+    near = ((P > mesh[0].min(axis=0) - reach) & (P < mesh[0].max(axis=0) + reach)).all(axis=1)
+    find = meshops.triangle_tree(*mesh).find_nearest
+    for i in np.flatnonzero(near):
+        d = find(P[i], reach)[3]
+        out[i] = reach if d is None else d
+    return out
+
+
+@functools.cache
+def _nails():
+    """[(a point of its axis, unit vectors across, out of the back of the digit and along it, half the width, half the
+    length)] of the nails of the right hand and foot."""
+    own, out = spec()["nails"], []
+    for part, sid, root in (("hand", "hand_bones", "radius"), ("foot", "foot_bones", "tibia")):
+        size = scale(sid)
+        end = np.concatenate([V for _, V, _ in geometry.load_meshes()[root]])
+        digits = _digits(sid, end[end[:, 1] < end[:, 1].min() + 0.02].mean(axis=0))
+        for digit, (width, length, *back) in own[part].items():
+            base, tip = digits[f"DP{digit}"][:2]
+            axes = _axes(tip - base, back)
+            front = np.linalg.norm(tip - base) + own["past"][part] / 1000 * size
+            middle = base + axes[2] * (front - length / 2000 * size)
+            out.append((middle, axes, width / 2000 * size, length / 2000 * size))
+    return out
+
+
+@functools.cache
+def _brows():
+    """The brows' mesh on this body; on another than the source's at their own height and size."""
+    V, F = carried(bp3d.load(*BROWS))
+    if CARRIED:
+        from . import shape
+
+        own, size = shape.load(BODY)["brows"], scale("skull")
+        skin = meshops.triangle_tree(*carried(bp3d.load(*geometry.SKIN)))
+        over = np.array([p - skin.find_nearest(p)[0] for p in V])
+        for side in (V[:, 0] < 0, V[:, 0] >= 0):
+            middle = (V[side].min(axis=0) + V[side].max(axis=0)) / 2
+            stretch = [own["length"], own["height"], own["length"]]
+            V[side] = middle + (V[side] - middle) * stretch + [0, own["up"] / 1000 * size, 0]
+        V = np.array([skin.find_nearest(p)[0] for p in V]) + over  # as close over the skin as they were
+    return V, F
+
+
+def eye_axis(P):
+    """Distance of points from the axis of the right eye, on this body in metres."""
+    x = on_source("eyeball")(P.T)
+    centre = eyes.shape()["globe"][0]
+    return np.hypot(x[0] - centre[0], x[1] - centre[1]) * scale("eyeball")
+
+
+def off_eye(P):
+    """Distance of points from the front of the right eye, large behind it."""
+    x = on_source("eyeball")(P.T)
+    return np.where(x[2] > eyes.shape()["globe"][0][2], eye_distance(x) * scale("eyeball"), 1.0)
+
+
+def marks(P):
+    """{structure of the skin's layer: metres that points of the right half of the skin lie within its border, negative
+    outside}. Iris and pupil count only on the eye."""
+    eye, size = eyes.shape(), scale("eyeball")
+    front = LID_EDGE - off_eye(P)
+    r = eye_axis(P)
+    nails = np.full(len(P), -1.0)
+    for middle, (across, back, along), wide, tall in _nails():
+        q = P - middle
+        # a rectangle with round corners on the back of the digit
+        rim = (np.abs(q @ across / wide) ** 4 + np.abs(q @ along / tall) ** 4) ** 0.25
+        nails = np.maximum(nails, np.minimum((1 - rim) * min(wide, tall), q @ back - NAIL_UP * wide))
+    return {
+        "lips": VERMILION - _beside(P, carried(bp3d.load(*LIPS)), 0.004),
+        "eyebrows": BROW - _beside(P, _brows(), 0.004),
+        "nails": nails,
+        "eye_front": front,
+        "iris_front": np.minimum(eye["limbus"] * size - r, front + 0.002),
+        "pupil_front": np.minimum(eye["pupil"] * size - r, front + 0.002),
+    }
+
+
+def onto_eye(P):
+    """Points near the right eye moved onto the face the skin has over it."""
+    A, b = _affine("eyeball")
+    x = np.linalg.solve(A, (P - b).T).T
+    best, moved = np.full(len(P), np.inf), x.copy()
+    for centre, radius in (eyes.shape()["globe"], eyes.shape()["cornea"]):
+        out = x - centre
+        d = np.linalg.norm(out, axis=1)
+        nearer = d - radius < best
+        best = np.where(nearer, d - radius, best)
+        spot = centre + out * ((radius + OVER_EYE / scale("eyeball")) / d)[:, None]
+        moved = np.where(nearer[:, None], spot, moved)
+    return moved @ A.T + b
+
+
+def bare(P, round_=0.0):
+    """Which points of the right half of the skin have no fat beneath them: eyes and lids, lips, ears, the tip and the
+    wings of the nose, nails; and those up to `round_` metres beside eyes, lips and nose."""
+    given = marks(P)
+    out = (off_eye(P) < LIDS + round_) | (given["nails"] > -0.0005)
+    out |= _beside(P, carried(bp3d.load(*LIPS)), 0.004 + round_) < 0.0017 + round_
+    out |= _beside(P, carried(bp3d.load(*ear.SKIN)), 0.004) < 0.0006
+    for balls, more in (("bare", round_), ("still", 0.0)):
+        for x, y, z, r in spec()["head"][balls] if balls == "bare" or round_ else ():
+            middle = there("nasal_cartilages", np.array([x, y, z]) / 1000)
+            out |= np.linalg.norm(P - middle, axis=1) < r / 1000 + more
+    return out
+
+
+def on_ear(P):
+    """Which points of the right half of the skin lie on the ear, whose two sides are a few millimetres apart."""
+    return _beside(P, carried(bp3d.load(*ear.SKIN)), 0.004) < 0.0015
+
+
+def features(P):
+    """Which points of the right half of the skin lie on the margins of the lids or on the lips: what of the face asks
+    for the finest triangles."""
+    return (off_eye(P) < FINEST) | (_beside(P, carried(bp3d.load(*LIPS)), 0.004) < FINEST / 2)
