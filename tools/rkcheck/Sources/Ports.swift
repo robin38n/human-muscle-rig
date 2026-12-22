@@ -143,9 +143,10 @@ struct PortsInput {
 
     init(folder: URL, metadataPath: String) throws {
         let meta = try loadJSON(PortsMetadata.self, metadataPath)
-        let data = try Data(contentsOf: folder.appending(path: meta.files.ports))
-        ports = try JSONDecoder().decode(PortsFile.self, from: data)
-        props = try JSONDecoder().decode(PortsEquipment.self, from: data).motion.setups.mapValues(\.props)
+        let ports = try JSONDecoder().decode(PortsFile.self, from: Data(contentsOf: folder.appending(path: meta.files.ports)))
+        self.ports = ports
+        let equipment = try JSONDecoder().decode(PortsEquipment.self, from: Data(contentsOf: folder.appending(path: meta.files.ports)))
+        props = equipment.motion.setups.mapValues(\.props)
     }
 }
 
