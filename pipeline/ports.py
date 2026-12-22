@@ -183,10 +183,10 @@ def cases(motion):
             },
         }
     )
-    band = {"id": "band", "kind": "band", "at": [-0.08, 2.29, 0.01], "anchor": "instep_r"}
-    data["setups"]["banded_bar"] = {
-        "props": [*data["setups"]["pullup_bar"]["props"], {**band, "length": 1.0, "longest": 2.5, "radius": 0.006}]
-    }
+    props = data["setups"]["pullup_bar"]["props"]
+    height = next(p["at"][1] for p in props if p["id"] == "bar")  # each body's bar has its own
+    band = {"id": "band", "kind": "band", "at": [-0.08, round(height - 0.01, 6), 0.01], "anchor": "instep_r"}
+    data["setups"]["banded_bar"] = {"props": [*props, {**band, "length": 1.0, "longest": 2.5, "radius": 0.006}]}
     data["clips"] = {
         # eased between keys that stop, a key passed, `lift` between keys and a hop
         "pass_and_hop": {
