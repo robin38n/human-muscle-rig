@@ -39,10 +39,44 @@ LITE_JOINT_LIMITS = {"distorted": 0.36, "flipped": 0.22}
 BENT = {"shin": {"rotation": ("flexion", 90)}}
 
 
-def each_frame(skeleton, qs, compute):
-    """What `compute` gives for each of the frames with local rotations `qs`, each pose of the body once: it takes the
-    skin matrices of a block of frames (F, J, 4, 4) and gives a list. In threads (NumPy and SciPy let go of Python's
-    lock)."""
+def _volumes(V, F, cells_of):
+    """Six times the volume of every cell, about the middle of its own faces: the source's small muscles of hand and
+    foot have an open edge here and there, which counts for the more the farther from there it is measured."""
+    A, B, C = (V[F[:, k]] for k in range(3))
+    count = np.maximum(np.bincount(cells_of), 1)
+    middle = np.stack([np.bincount(cells_of, (A + B + C)[:, axis]) / 3 / count for axis in range(3)], axis=1)[cells_of]
+    return np.bincount(cells_of, np.einsum("ij,ij->i", A - middle, np.cross(B - middle, C - middle)))
+
+
+_rest = {}  # id of a layer: its rest positions, faces and cells as last seen, and what `faces` reads of them
+_rest_lock = threading.Lock()
+
+
+def _at_rest(layer):
+    """What `faces` measures on a layer in the rest pose: its positions and faces as it computes with them, the
+    areas and normals of the faces, the cell of each face and the volume of each cell. Worked out once per layer
+    while its rest positions, faces and cells stay as they are."""
+    from .. import meshops
+
+    with _rest_lock:
+        known = _rest.get(id(layer))
+        if known and all(np.array_equal(a, b) for a, b in zip(known[0], (layer.V, layer.F, layer.cell))):
+            return known[1]
+    V0 = layer.V.astype(np.float64)
+    F = layer.F.astype(np.int64)
+    n0 = np.cross(V0[F[:, 1]] - V0[F[:, 0]], V0[F[:, 2]] - V0[F[:, 0]])
+    cells_of = layer.cell[F[:, 0]]
+    found = V0, F, meshops.face_areas(V0, F), n0, cells_of, _volumes(V0, F, cells_of)
+    with _rest_lock:
+        _rest[id(layer)] = ((layer.V.copy(), layer.F.copy(), layer.cell.copy()), found)
+        while len(_rest) > 16:  # the layers of the models of a run; older ones are let go
+            del _rest[next(iter(_rest))]
+    return found
+
+
+def each_frame(qs, compute):
+    """[`compute(q)`] of the frames with local rotations `qs`, each pose of the body once, in threads (NumPy and SciPy
+    let go of Python's lock)."""
     unique = {q.tobytes(): q for q in qs}
     if not unique:
         return []
@@ -110,38 +144,17 @@ class Faces:
         ratio = np.sqrt(_dot(n, n)) / 2 / self.area
         distorted = self.counted & ((ratio < STRETCH_LIMIT[0]) | (ratio > STRETCH_LIMIT[1]))
         # a triangle that turns against its rest normal (rotated with its dominant joint) has flipped
-        turned = np.empty_like(self.normals)
-        for j, own in self.carried:
-            turned[:, own] = matrices[j, :3, :3] @ self.normals[:, own]
-        flipped = self.counted & (_dot(turned, n) < 0)
-        volume = np.bincount(self.cell, _dot(corners[0], n))[list(self.solids)] / self.volume
-        volume = dict(zip(self.solids, volume.tolist()))
-        low, high = min(volume.values()) + TIE, max(volume.values()) - TIE
-        for c in [c for c, v in volume.items() if v <= low or v >= high]:
-            own, faces, at_rest = self.solids[c]
-            volume[c] = float(self._volume(self.surface.skinned(own, matrices), faces) / at_rest)
-        return distorted, flipped, volume
-
-    def __call__(self, stack):
-        """`judged` of each frame of a stack of skin matrices (F, J, 4, 4)."""
-        return [self.judged(P, matrices) for P, matrices in zip(self.surface.each(stack), stack)]
-
-    def of(self, q):
-        """`judged` of the pose with local rotations q."""
-        return self(pose.skin_matrices(self.skeleton, pose.world_matrices(self.skeleton, q[None])))[0]
-
-    def between(self, joints):
-        """Per face whether it lies between `joints` (indices) and the rest of the body: it follows them neither fully
-        nor not at all."""
-        share = (self.surface.weights * np.isin(self.surface.joints, joints)).sum(axis=1)[self.F]
-        return (share.max(axis=1) > 0.05) & (share.min(axis=1) < 0.95)
-
-    def shares(self, judged, beside=True):
-        """Of a frame as `judged`: shares of distorted and flipped triangles, of those `beside` a joint alone where
-        that mask (`between`) is given, and the volume change of every structure."""
-        distorted, flipped, volume = judged
-        total = max(int((self.counted & beside).sum()), 1)
-        return int((distorted & beside).sum()) / total, int((flipped & beside).sum()) / total, volume
+        n1 = np.cross(V1[F[:, 1]] - V1[F[:, 0]], V1[F[:, 2]] - V1[F[:, 0]])
+        R = matrices[layer.joints[F[:, 0], 0], :3, :3]
+        turned = np.einsum("ij,ij->i", np.einsum("nij,nj->ni", R, n0), n1) < 0
+        cell.append(cells_of)
+        counted.append(ok)
+        distorted.append(ok & ((ratio < STRETCH_LIMIT[0]) | (ratio > STRETCH_LIMIT[1])))
+        flipped.append(ok & turned)
+        vol1 = _volumes(V1, F, cells_of)
+        for c in np.flatnonzero(vol0):
+            volume[int(c)] = float(vol1[c] / vol0[c])
+    return *map(np.concatenate, (cell, counted, distorted, flipped)), volume
 
 
 def limb(skeleton, joint):

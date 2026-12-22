@@ -73,7 +73,7 @@ struct LayerMapping {
                 // Cutout needs a separate opacity texture: alpha in the base colour texture is ignored for
                 // the threshold test (everything gets discarded), and using the colour palette as opacity
                 // reads its colour, not its alpha. A raw white/black mask plus opacityThreshold works.
-                let hidden = Set(layer.cells[0]...layer.cells[1]).subtracting(PaletteBuilder.withPatches(meta, highlight))
+                let hidden = layer.allCells.subtracting(PaletteBuilder.withPatches(meta, highlight))
                 let mask = try maskTexture(PaletteBuilder.mask(meta, black: hidden))
                 m.blending = .transparent(opacity: .init(scale: 1.0, texture: mask))
                 m.opacityThreshold = 0.5

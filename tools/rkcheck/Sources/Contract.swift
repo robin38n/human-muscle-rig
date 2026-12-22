@@ -13,11 +13,16 @@ struct Metadata: Decodable {
         let usdPrim: String
         let defaultColor: [Int]
         let cells: [Int]
+        let moreCells: [[Int]]?  // further ranges, each first and last
         let cover: Bool?
+
+        /// Every cell of the layer's ranges.
+        var allCells: Set<Int> { Set(([cells] + (moreCells ?? [])).flatMap { Array($0[0]...$0[1]) }) }
     }
     struct Structure: Decodable {
         let id: String
         let cell: Int
+        let defaultColor: [Int]?  // where it is not its layer's
         let surface: [String]?  // the fasciae it lies under, which take its highlight or role in the normal view
     }
     /// Where `deep` structures show through the surface of the `covering` one, in the cell `cell`
@@ -121,7 +126,13 @@ struct Metadata: Decodable {
     let anchors: [String: Anchor]
 
     func clip(named name: String) -> Clip? { clips.first { $0.name == name } }
-    func layer(ofCell cell: Int) -> Layer? { layers.first { $0.cells[0] <= cell && cell <= $0.cells[1] } }
+    func layer(ofCell cell: Int) -> Layer? {
+        layers.first { layer in ([layer.cells] + (layer.moreCells ?? [])).contains { $0[0] <= cell && cell <= $0[1] } }
+    }
+    /// The default colour of a cell: its structure's own, else its layer's.
+    func color(ofCell cell: Int) -> [Int]? {
+        structures.first { $0.cell == cell }?.defaultColor ?? layer(ofCell: cell)?.defaultColor
+    }
     func cell(ofStructure id: String) -> Int? { structures.first { $0.id == id }?.cell }
 }
 

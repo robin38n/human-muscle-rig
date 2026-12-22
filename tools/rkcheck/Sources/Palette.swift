@@ -69,7 +69,7 @@ enum PaletteBuilder {
         }
         var paints = (0..<p.cells).map { cell -> Paint in
             let color = own(cell)
-            return Paint(base: color ?? meta.layer(ofCell: cell)?.defaultColor ?? [128, 128, 128],
+            return Paint(base: color ?? meta.color(ofCell: cell) ?? [128, 128, 128],
                          floor: isolate && color != nil ? p.isolateShadeMin : p.shadeMin)
         }
         for patch in meta.patches ?? [] where patch.cell < p.cells {
