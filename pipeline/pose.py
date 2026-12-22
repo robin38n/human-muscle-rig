@@ -16,7 +16,7 @@ import numpy as np
 import yaml
 from scipy.spatial import cKDTree
 
-from . import props
+from . import fit, props
 from .paths import BODIES, BODY, RIG, ROOT, build_of
 
 FPS = 30
@@ -666,28 +666,20 @@ def decompose(axes, q):
     `horizontal`) the first is left out, at 0, where the other three give q, as `Rig.decompose` in the viewer reads an
     arm.
     """
-    from scipy.optimize import least_squares
+    plain = tuple(tuple(map(float, axis)) for axis in axes.values())
+    names, theta = list(axes), _decomposed(plain, tuple(map(float, q)))
+    return dict(zip(names[len(names) - len(theta) :], theta))  # a rotation left out stays 0
 
-    q = np.asarray(q, float)
 
-    def compose(names, theta):
-        out = IDENTITY
-        for name, angle in zip(names, theta):
-            out = qmul(out, quat(axes[name], angle))
-        return out
-
-    def residual(theta, names):
-        c = compose(names, theta)
-        return c - np.sign(c @ q or 1.0) * q
-
+@functools.lru_cache(maxsize=4096)  # a limb that reaches is read anew where it is solved together with the root
+def _decomposed(axes, q):
     best = None
-    for names in [list(axes)[1:], list(axes)] if len(axes) > 3 else [list(axes)]:
-        for seed in itertools.product((0.0, -90.0, 90.0), repeat=len(names)):
-            theta = least_squares(residual, seed, args=(names,), xtol=1e-15, ftol=1e-15, gtol=1e-15).x
-            theta = (theta + 180.0) % 360.0 - 180.0
-            error = float(np.linalg.norm(residual(theta, names)))
+    for used in [axes[1:], axes] if len(axes) > 3 else [axes]:
+        for seed in itertools.product((0.0, -90.0, 90.0), repeat=len(used)):
+            theta = [(angle + 180.0) % 360.0 - 180.0 for angle in fit.angles(used, q, seed)]
+            error = fit.norm(fit.off(used, q, theta))
             if best is None or error < best[0]:
-                best = (error, dict(zip(names, theta.tolist())))  # a rotation left out stays 0
+                best = (error, theta)
             if error < 1e-10:
                 return best[1]
     return best[1]
