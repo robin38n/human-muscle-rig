@@ -332,6 +332,43 @@ def test_work_in_one_process_does_not_record_what_an_earlier_piece_of_work_left_
     assert "table" in first and "table" not in second
 
 
+def test_pieces_of_work_apart_in_one_process_each_record_what_they_would_in_a_process_of_their_own(repo):
+    """What the first left in memory is made again (a functools cache) or counted with all that made it: what importing
+    a module ran, and what `once` hands on."""
+    piece = """
+        with trace.recording(apart=True) as used:
+            from pipeline import a, b
+            shared = shared if "shared" in globals() else trace.once(a.reads)
+            a.f(1), b.table(), shared()
+        records.append(used.record())
+    """
+    script = "import json\nfrom pipeline import trace\nrecords = []\n" + 2 * textwrap.dedent(piece)
+    done = subprocess.run(
+        [sys.executable, "-c", script + "print(json.dumps(records))"], cwd=repo, capture_output=True, text=True
+    )
+    assert not done.returncode, done.stderr
+    first, second = json.loads(done.stdout)
+    assert set(second["code"]["pipeline/b.py"]) == {"<module>", "g", "table", "at_import"}
+    assert second == first and "rig/data.yaml" in second["files"]
+    edit(repo, "pipeline/a.py", "LIMIT = 3", "LIMIT = 4")
+    edit(repo, "pipeline/b.py", "return 5", "return 6")
+    assert trace.changed(second) == ["code pipeline/a.py <module>", "code pipeline/b.py at_import"]
+
+
+def test_a_later_piece_of_work_is_not_recorded_on_code_that_changed_after_the_process_began(repo):
+    work = """
+        from pipeline import a
+        a.f(1)
+        with open("pipeline/a.py", "a") as code:
+            code.write("LATER = 1\\n")
+    """
+    script = "from pipeline import trace\nwith trace.recording(apart=True):\n"
+    script += textwrap.indent(textwrap.dedent(work), "    ")
+    script += "\nwith trace.recording(apart=True) as used:\n    a.f(1)\nused.record()\n"
+    done = subprocess.run([sys.executable, "-c", script], cwd=repo, capture_output=True, text=True)
+    assert done.returncode and "pipeline/a.py changed while the work ran" in done.stderr
+
+
 def kept(repo, work="made.write", output="made.txt", outer=""):
     """kept.apart in a process: (the lines it logged, the record of the process that asked)."""
     script = f"""

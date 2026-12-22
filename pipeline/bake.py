@@ -23,6 +23,7 @@ from . import (
     model,
     pose,
     timing,
+    trace,
 )
 from .paths import BODIES, BODY, BUILD, CARRIED, RIG, ROOT, dist_of
 
@@ -134,9 +135,10 @@ def _out(path, out):
     return Path(out).expanduser().resolve() if out else BUILD / "motion" / Path(path).expanduser().resolve().stem
 
 
-def models(log=print):
-    """The full and the lighter model that a motion file is baked and checked on."""
-    return timing.timed("model", model.build, log), timing.timed("lighter model", lite.build, log)
+@trace.once
+def models():
+    """The full and the lighter model that motion files are baked and checked on, the same for all of a process."""
+    return timing.timed("model", model.build), timing.timed("lighter model", lite.build)
 
 
 def solve(path, out=None, log=print):
@@ -151,7 +153,7 @@ def solve(path, out=None, log=print):
         own = pose.load(path, strict=True)
         if not own["poses"] and not own["clips"]:
             raise ValueError(f"{path.name}: no poses or clips")
-        rigged, light = models(log)
+        rigged, light = models()
         if CARRIED or own.get("body", BODIES[0]) != BODY:
             from . import carry
 

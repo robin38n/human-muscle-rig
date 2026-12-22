@@ -8,12 +8,14 @@ syntax tree, which comments, docstrings and formatting leave as it is, and a mod
 statements, class bodies and the names, decorators and computed defaults of its functions) as one more piece. A
 function that did not run is in no record, so an edit to it leaves the result standing.
 
-The work is recorded from its first line: `with trace.recording() as used:` before it imports what it runs, in a
-process of its own, since what an earlier piece of work left in memory would feed it unrecorded. Worker processes
-record what they run and hand it back (parallel.imap). A file that is no longer what it was when the work read it,
-and that the work did not write itself, leaves no record (Changed). What a subprocess reads is not seen: its command
-is named in the record, and the caller names its inputs. Not seen either: environment variables, the clock, and a
-file's time.
+The work is recorded from its first line: `with trace.recording() as used:` before it imports what it runs. What an
+earlier piece of work left in memory would feed it unrecorded: it gets a process of its own, or it follows others in one
+process with `recording(apart=True)`, and takes from them what `once` hands on and nothing else. The code that a
+process runs is that which it began with: once a file of it has changed, what runs it leaves no record (Changed).
+Worker processes record what they run and hand it back (parallel.imap). A file that is no longer what it was when the
+work read it, and that the work did not write itself, leaves no record (Changed). What a subprocess reads is not seen:
+its command is named in the record, and the caller names its inputs. Not seen either: environment variables, the
+clock, and a file's time.
 """
 
 import ast
@@ -26,6 +28,7 @@ import stat
 import sys
 import threading
 import tomllib
+from importlib.machinery import PathFinder
 from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parent
@@ -37,7 +40,9 @@ _TOOL = sys.monitoring.PROFILER_ID
 _live = []  # the recordings open in this process, in any thread
 _own = threading.local()  # .stack: what this thread opened, innermost last; None for an aside
 _before = None  # the pipeline's files imported before the first recording: counted whole
+_began = None  # what the files of the pipeline's code were when the first recording opened: the code in memory
 _stat = os.stat
+_imports = {}  # {module: the names of what importing it ran and read}, of those imported since
 _parsed = {}
 _hashed = {}  # {file: ((time, size), content)}: a file is hashed once while it stays as it is
 
@@ -265,6 +270,34 @@ def _asked(path, *args, **kwargs):
     return _stat(path, *args, **kwargs)
 
 
+def _modules():
+    """The pipeline's modules that this process has imported."""
+    return [m for name, m in list(sys.modules.items()) if name.split(".")[0] == PACKAGE.name and m is not None]
+
+
+class _Importer:
+    """Imports the pipeline's modules, each in a recording of its own, whose names are kept: a later piece of work that
+    finds the module imported is told what importing it ran and read."""
+
+    @staticmethod
+    def find_spec(name, path=None, target=None):
+        if name.split(".")[0] != PACKAGE.name:
+            return None
+        if (spec := PathFinder.find_spec(name, path, target)) and spec.loader:
+            run = spec.loader.exec_module
+
+            def exec_module(module):
+                with recording(callers=0) as used:
+                    run(module)
+                used.told = True
+                _imports[name] = used.names()
+                for outer in _targets():
+                    outer.add(_imports[name])
+
+            spec.loader.exec_module = exec_module
+        return spec
+
+
 def _sources():
     return {
         "/".join(p.relative_to(ROOT).parts): (s.st_mtime_ns, s.st_size)
@@ -280,10 +313,13 @@ class Changed(RuntimeError):
 class recording:
     """`with recording() as used:` records the block; `used.record()` is what it used. A recording opened inside
     another takes what its thread does for itself (the outer one is told what it needs with `read`). `callers`:
-    how many functions up the stack count as run by the work (those that decide what it does); None for all."""
+    how many functions up the stack count as run by the work (those that decide what it does); None for all. `apart`:
+    one of several pieces of work that a process does one after the other, each with a record that stands by itself:
+    what importing the modules ran that it finds imported counts as its own, and it finds the functools caches of the
+    pipeline empty. What else a piece leaves in a module's memory, the next must take through `once`."""
 
-    def __init__(self, callers=None):
-        self.callers = callers
+    def __init__(self, callers=None, apart=False):
+        self.callers, self.apart = callers, apart
         self.codes, self.named = set(), {}
         self.files, self.folders, self.paths, self.ran, self.wrote = {}, set(), set(), set(), set()
         self.kept = {}  # results kept.apart keeps that the work took: {stamp: [their files]}
@@ -292,7 +328,7 @@ class recording:
         self.told = False  # whether `names` has given the files imported before any recording
 
     def __enter__(self):
-        global _before
+        global _before, _began
         if _before is None:
             if sys.monitoring.get_tool(_TOOL) not in (None, __name__):
                 raise RuntimeError(f"sys.monitoring tool {_TOOL} is taken by {sys.monitoring.get_tool(_TOOL)}")
@@ -302,12 +338,18 @@ class recording:
             sys.addaudithook(_audit)
             os.stat = _asked
             atexit.register(_stop)
-            files = {
-                getattr(m, "__file__", None) for name, m in list(sys.modules.items()) if name.startswith("pipeline")
-            }
-            _before = sorted(name for name in map(_relative, files - {None}) if name)
-        with aside():
-            self.sources = _sources()
+            _before = sorted({name for m in _modules() if (name := _relative(getattr(m, "__file__", None)))})
+            sys.meta_path.insert(0, _Importer)
+            with aside():
+                _began = _sources()
+        self.sources = _began
+        if self.apart:
+            for module in _modules():
+                for value in list(vars(module).values()):
+                    if isinstance(value, functools._lru_cache_wrapper):
+                        value.cache_clear()
+            for names in _imports.values():
+                self.add(names)
         frame, left = sys._getframe(1), self.callers
         while frame is not None and left != 0:
             self.codes.add(frame.f_code)
