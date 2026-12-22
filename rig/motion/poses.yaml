@@ -156,8 +156,9 @@ poses:
     public: true
     base: stand
     hold: {heel_r: floor, ball_r: floor, ball_l: floor, toes_l: floor}
+    root: {flexion: -0.19, side_bend: -1.65}     # both feet on the floor; the spine keeps the chest upright over it
     pelvis: {flexion: 26.8}
-    spine: {flexion: [-6, -6, -5.6, -3.8, -3.4]}
+    spine: {flexion: [-6, -6, -5.6, -3.8, -3.4], side_bend: [0.33, 0.33, 0.33, 0.33, 0.33]}
     thigh_r: {flexion: 119.58, abduction: -3.56, rotation: 8.34}
     shin_r: {flexion: 95.92, rotation: -11.32}
     foot_r: {dorsiflexion: 6.062, inversion: 0.11}
