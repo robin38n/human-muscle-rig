@@ -393,7 +393,7 @@ class Limbs:
         for name, spec in (sk.config.get("limbs") or {}).items():
             for joint in sk.joints(name):
                 j = sk.index(joint)
-                upper, whole = {j, *sk.eases.get(j, ())}, limb(sk, j)
+                upper, whole = {j, *sk.helpers(j)}, limb(sk, j)
                 share = (weights * np.isin(joints, whole)).sum(axis=1)
                 in_limbs += share
                 apart = np.linalg.norm(V - sk.positions[j], axis=1) > (spec or {}).get("joined", 0.0)

@@ -13,7 +13,7 @@ from scipy import ndimage, sparse
 from scipy.spatial import ConvexHull, cKDTree
 from skimage import measure
 
-from . import catalog, geometry, kept, meshops, model, rig, shade, skin, voxel
+from . import catalog, geometry, kept, meshops, model, rig, shade, skin, strung, voxel
 from .paths import BODY, BUILD, build_of
 
 TRIANGLES = 36_750  # the whole surface after decimation
@@ -47,6 +47,7 @@ UNSEEN = frozenset({"intercostals"})
 MAJORITY = 2  # rounds of the majority filter over the cell borders
 SEEN_DIRECTIONS, SEEN_STEP = 100, 0.002  # rays at rest, from these directions and their mirror images, this far apart
 WEIGHT_ROUNDS = 4  # rounds of evening out the weights over the surface
+TAKEN = 3  # points of the full model's muscle from which a point of the surface over it takes its weights
 BORDER_REACH = 0.004  # metres from a cell border over which the line between structures fades
 PAD = 16  # mirrored slices beyond the midline, so the smoothing sees the left side
 SLIT_ROUND = 0.004  # metres: how round the edges are along which a slit opens
@@ -885,8 +886,23 @@ def _bone_parts(body, V, N):
     return out
 
 
-def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror, kinds):
-    """Skin weights (n, 4 joints, 4 weights) of the surface's vertices, by the full model's chain (ADR 13.6)."""
+def _strung(full):
+    """{structure: its points of the right side and their weights (n, J)} on the full model, of the muscles strung
+    between their attachments (strung.muscles)."""
+    out, joints = {}, len(full.skeleton.names)
+    for instance in full.instances:
+        if instance.side == "r" and instance.structure.id in strung.muscles(full.skeleton.config["binding"]):
+            layer = full.layers[instance.structure.layer]
+            mine = np.flatnonzero(layer.cell == instance.cell)
+            W = np.zeros((len(mine), joints))
+            np.add.at(W, (np.arange(len(mine))[:, None], layer.joints[mine]), layer.weights[mine])
+            out[instance.structure.id] = layer.V[mine].astype(np.float64), W
+    return out
+
+
+def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror, kinds, full):
+    """Skin weights (n, 4 joints, 4 weights) of the surface's vertices, by the `full` model's chain (ADR 13.6); over
+    muscles strung between their attachments those the full model has there."""
     hinges = skeleton.hinges
     others = [j for j in skeleton.eases if j not in hinges]
     limbs = list(skeleton.config["limbs"])
@@ -901,6 +917,7 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
     W = np.zeros((len(V), len(skeleton.names)))
     fixed = np.zeros(len(V), bool)  # bone: rigid, and holds its place while the rest is evened out
     parts = _bone_parts(body, V[right], N[right])
+    taken = _strung(full)
     feet = [i for i, (sid, _) in enumerate(body.parts, start=1) if sid == "foot_bones"]
     toes = [i for i in feet if body.parts[i - 1][1][:2] in ("PP", "MP", "DP")]
     for k in np.unique(number[right]):
@@ -910,6 +927,12 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
         if s.layer == "bones" and (parts[mine] > 0).all():
             W[sel] = np.array([bone_weights[body.parts[i - 1]] for i in parts[mine]])
             fixed[sel] = True
+            continue
+        if s.id in taken:
+            points, given = taken[s.id]
+            distance, near = cKDTree(points).query(V[sel], k=TAKEN)
+            share = 1 / np.maximum(distance, 1e-4) ** 2
+            W[sel] = np.einsum("nk,nkj->nj", share / share.sum(axis=1, keepdims=True), given[near])
             continue
         if s.along:  # handed along its length as on the full model, measured on the full model's mesh
             ((_, full, _),) = meshes[s.id]
@@ -951,7 +974,7 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
     W = skin.ease(W, skeleton, hinges)
     for k in np.unique(number):
         s = structure(k)
-        if s.joints:  # the neighbours it was evened out with may follow other joints
+        if s.joints and s.id not in taken:  # the neighbours it was evened out with may follow other joints
             sel = np.flatnonzero(number == k)
             W[sel] = skin.restrict(W[sel], skin.allowed(skeleton, s), V[sel])
     W = mirrored(W)
@@ -1007,7 +1030,8 @@ def _assemble(log):
     N = meshops.vertex_normals(V, F)
     occlusion = shading(body, occ, V, F, N, face_cell)
     del occ
-    joints, w = weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror, kinds)
+    full = model.build(log)
+    joints, w = weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror, kinds, full)
     source, cell, faces = split(F, face_cell, mirror)
     layer = model.Layer(
         "body",

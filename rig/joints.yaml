@@ -31,6 +31,7 @@
 #           the first child joint: it stays with the parent up to `from` and follows the joint fully beyond
 #           `to`. Blended by the nearer bone instead, the tissue between the two is crushed when one comes
 #           round the other. Use it with `ease`, so that the twist is taken in stages.
+# driven    true for a joint that only a rule under `drivers` turns: its rotations are no pose's to set.
 
 dof_sets:
   spine:
@@ -51,16 +52,34 @@ joints:
   - {name: head, parent: neck_02, at: {between: [skull/occipital, cervical_vertebrae/C1]}, dof: spine}
 
   # ---- shoulder girdle and arm
-  # The shoulder blade glides on the rib cage: its joint is a point inside the chest, so that turning
-  # about it slides the blade over the ribs instead of swinging it off them. The collarbone has no
-  # rotations of its own; it keeps pointing at the shoulder blade (see `drivers`).
-  - name: clavicle
+  # With a raised arm the girdle moves as a chain of two joints, as it does in a body: at the breastbone
+  # collarbone and blade turn together, at the acromion the blade turns on the collarbone. One turn about one
+  # axis each, in step (`shoulder_rhythm` under `drivers`), brings both bones where bone pins found them
+  # (docs/adr/09-shoulder-weights-and-body.md).
+  - name: girdle
     side: paired
     parent: spine_05
     at: {between: [clavicle, sternum/manubrium]}
+    driven: true
+    dof:
+      lift: {axis: [-0.5749, -0.0470, -0.8169]}
+  - name: acromion
+    side: paired
+    parent: girdle
+    at: {between: [scapula, clavicle]}
+    driven: true
+    dof:
+      turn: {axis: [-0.5952, 0.7967, 0.1054]}
+  # What a pose itself asks of the blade turns it about a point inside the chest, so that it glides on the
+  # rib cage instead of swinging off it. The collarbone has no rotations of its own; it keeps pointing at
+  # the shoulder blade (see `drivers`).
+  - name: clavicle
+    side: paired
+    parent: girdle
+    at: {between: [clavicle, sternum/manubrium]}
   - name: scapula
     side: paired
-    parent: spine_05
+    parent: acromion
     at: {glide: [scapula, ribs, thoracic_vertebrae, sternum]}
     dof:
       protraction: {axis: [0, 1, 0], positive: [0, 0, 1]}             # the blade slides forward round the chest
@@ -203,6 +222,35 @@ chains:
   fingers_02: [index_02_r, middle_02_r, ring_02_r, little_02_r, index_02_l, middle_02_l, ring_02_l, little_02_l]
   fingers_03: [index_03_r, middle_03_r, ring_03_r, little_03_r, index_03_l, middle_03_l, ring_03_l, little_03_l]
 
+# Joints that ride on a bone and keep the turn of another joint: `parent` is the joint of the bone, `at` the place in
+# metres from it on the male body, `keeps` the joint whose orientation in the model they share. Two of them that keep
+# the same turn, one at each end of a muscle, carry it between them in a straight line, as wide as it is, however far
+# its ends turn against each other (`strung` under `binding`). Paired, on either side.
+riders:
+  deltoid_clavicle: {parent: clavicle, at: [-0.0696, 0.0213, -0.0389], keeps: upper_arm_ease2}
+  deltoid_acromion: {parent: scapula, at: [-0.1162, 0.0919, -0.0179], keeps: upper_arm_ease2}
+  deltoid_corner: {parent: scapula, at: [-0.1230, 0.0823, -0.0602], keeps: upper_arm_ease2}      # the acromion's angle
+  deltoid_spine: {parent: scapula, at: [-0.0677, 0.0591, -0.0741], keeps: upper_arm_ease2}
+  deltoid_arm: {parent: upper_arm, at: [-0.0382, -0.0912, 0.0040], keeps: upper_arm_ease2}
+  pectoral_inner: {parent: clavicle, at: [-0.0200, 0.0080, 0.0020], keeps: upper_arm_ease2}      # its clavicular head
+  pectoral_outer: {parent: clavicle, at: [-0.0696, 0.0213, -0.0389], keeps: upper_arm_ease2}
+  pectoral_upper: {parent: upper_arm, at: [-0.0233, -0.0617, 0.0110], keeps: upper_arm}
+  pectoral_middle: {parent: upper_arm, at: [-0.0229, -0.0651, 0.0110], keeps: spine_05}          # its sternal head, and
+  pectoral_lower: {parent: upper_arm, at: [-0.0109, -0.0391, 0.0110], keeps: spine_05}           # the lowest above it
+  latissimus_arm: {parent: upper_arm, at: [-0.0031, -0.0403, 0.0023], keeps: spine_05}
+  teres_major_arm: {parent: upper_arm, at: [-0.0047, -0.0417, 0.0003], keeps: scapula}
+  coracoid: {parent: scapula, at: [-0.0936, 0.0665, 0.0060], keeps: upper_arm_ease2}
+  coracobrachialis_arm: {parent: upper_arm, at: [-0.0240, -0.1239, -0.0038], keeps: upper_arm_ease2}
+  biceps_arm: {parent: upper_arm, at: [-0.0150, -0.1134, 0.0147], keeps: upper_arm_ease2}
+  triceps_blade: {parent: scapula, at: [-0.1000, 0.0360, -0.0311], keeps: upper_arm_ease2}
+  triceps_arm: {parent: upper_arm, at: [-0.0144, -0.1289, -0.0354], keeps: upper_arm_ease2}
+  blade_angle: {parent: scapula, at: [-0.0529, -0.0606, -0.0923], keeps: spine_05}               # its lower angle
+  blade_root: {parent: scapula, at: [-0.0360, 0.0470, -0.0908], keeps: spine_05}                 # the root of its spine
+  blade_top: {parent: scapula, at: [-0.0368, 0.0820, -0.0688], keeps: spine_05}                  # its upper angle
+  trapezius_middle: {parent: scapula, at: [-0.0958, 0.0820, -0.0628], keeps: spine_05}
+  trapezius_outer: {parent: scapula, at: [-0.1218, 0.0920, -0.0348], keeps: spine_05}            # and the acromion
+  trapezius_clavicle: {parent: clavicle, at: [-0.0780, 0.0310, -0.0580], keeps: spine_05}        # and the collarbone
+
 # A limb is the named joint and everything hanging on it, on either side; all else is the trunk.
 # Where limbs touch in the rest pose (arm on flank, thigh on thigh) their tissue lies side by side.
 # Skin weights spread between structures of one limb, but pass from limb to limb only through bones.
@@ -303,17 +351,162 @@ binding:
   # its distance, so it shears instead of folding. Pectineus lies in front of the hip, where a deep bend moves its
   # tissue along the field's hand-over: it kept 0.19 of its volume at flexion 120 with rotation 40, though its length
   # hardly changes. Handed over by distance alone it twists into a ribbon. Such a structure is not held by the bones
-  # (`hold`). `evened: false` leaves the structure out of the evening out, and its neighbours are evened out without
-  # it (as `along`): evened out with them, teres minor took back the field's hand-over and kept 0.17 of its volume with
-  # the arm raised 150 in front and turned 60 out. The two teres run from far out on the shoulder blade in to the
-  # humerus: the half of each nearest the joint is handed over, the far half stays on the blade with its origin. The
-  # latissimus comes from the pelvis and winds round teres major: its last 6 cm are handed over. By the field its flat
-  # tendon turned inside out with the arm overhead and turned out, or 130 behind the body.
+  # (`hold`).
   outward:
     pectineus: {joint: thigh, span: [0, 0.9], blend: 0.5}
-    teres_minor: {joint: upper_arm, span: [0.5, 0], evened: false}
-    teres_major: {joint: upper_arm, span: [0.5, 0], evened: false}
-    latissimus_dorsi: {joint: upper_arm, span: [0.15, 0], evened: false}
+  # Muscles that cross the shoulder, strung between the places they attach to (pipeline/strung.py): the bones hold
+  # their ends, and their belly runs straight from one to the other whatever the joints between them do. Handed over by
+  # the field and the in-between joints it swung about the joint: with the arm overhead the posterior deltoid lay in
+  # front of the humerus and teres major in a loop before the ribs. The field's weights, evened out with those round them,
+  # share out what the bones of the origin carry; with `evened: false` the neighbours are evened out without the muscle.
+  #   muscles    the parts of one sheet, strung as one so that no gap opens between them; without it the entry's name
+  #   from       the `riders` along the origin, in their order; without them the bones of the origin carry that end
+  #   to         the one at the insertion, or those along it
+  #   insertion  the bones there; contact with them is the insertion `within` so many metres of the riders
+  #   origin     the bones there; `clear`: metres from the shoulder joint up to which contact with them is no origin;
+  #              `away`: and from the riders at the insertion, for one that lies on them all the way; `reach`: metres from
+  #              them at which the muscle still lies on them; `midline`: what lies on the body's midline is origin too (the
+  #              nuchal ligament between skull and spines)
+  #   joins      for a muscle of the elbow, metres from the shoulder joint at which it has come to lie along the humerus:
+  #              so far it is strung, beyond it keeps the field's weights
+  #   ends       shares of a fibre at its origin and its insertion over which the bones hold it
+  #   round      a rider on the way, which takes it round a bone
+  #   over       how much of what lies on the head of the humerus turns about its centre, for the fibres from the first
+  #              rider of the origin, less to none for those from the second on
+  strung:
+    deltoid:
+      muscles: [deltoid_anterior, deltoid_lateral, deltoid_posterior]
+      from: [deltoid_clavicle, deltoid_acromion, deltoid_corner, deltoid_spine]
+      to: [deltoid_arm]
+      origin: [clavicle, scapula]
+      insertion: [humerus]
+      within: 0.045
+      ends: [0.10, 0.12]
+      over: [0.9, 0.9, 0, 0]
+    trapezius:
+      muscles: [trapezius_upper, trapezius_middle, trapezius_lower]
+      to: [blade_root, trapezius_middle, trapezius_outer, trapezius_clavicle]
+      starts: [[0, -0.063, -0.046], [0, 0.087, -0.056], [0, 0.142, -0.034], [-0.005, 0.237, -0.013]]
+      origin: [skull, cervical_vertebrae, thoracic_vertebrae]
+      midline: true
+      reach: 0.012
+      insertion: [scapula, clavicle]
+      within: 0.030
+      ends: [0, 0.15]
+    pectoralis_major_clavicular:
+      from: [pectoral_inner, pectoral_outer]
+      to: [pectoral_upper]
+      origin: [clavicle, sternum]
+      insertion: [humerus]
+      within: 0.040
+      ends: [0.05, 0.10]
+    pectoralis_major:
+      muscles: [pectoralis_major_sternocostal, pectoralis_major_abdominal]
+      to: [pectoral_lower, pectoral_middle]
+      starts: [[-0.085, -0.103, 0.150], [-0.015, 0.067, 0.115]]
+      origin: [sternum, ribs, costal_cartilage, external_oblique, rectus_abdominis]
+      insertion: [humerus]
+      within: 0.040
+      ends: [0, 0.08]
+    rhomboids:
+      to: [blade_angle, blade_root]
+      starts: [[0, 0.020, -0.040], [0, 0.125, -0.040]]
+      origin: [cervical_vertebrae, thoracic_vertebrae]
+      midline: true
+      reach: 0.008
+      insertion: [scapula]
+      within: 0.030
+      ends: [0, 0.60]
+    serratus_anterior:
+      to: [blade_angle, blade_root, blade_top]
+      starts: [[-0.136, -0.113, 0.067], [-0.118, 0.012, 0.077], [-0.075, 0.097, 0.052]]
+      origin: [ribs]
+      away: 0.085
+      insertion: [scapula]
+      within: 0.030
+      ends: [0, 0.50]
+    latissimus_dorsi:
+      to: [latissimus_arm]
+      round: blade_angle
+      origin: [thoracic_vertebrae, lumbar_vertebrae, sacrum, hip_bone, thoracolumbar_fascia]
+      clear: 0.16
+      reach: 0.012
+      insertion: [humerus]
+      within: 0.040
+      ends: [0, 0.08]
+    teres_major:
+      to: [teres_major_arm]
+      origin: [scapula]
+      clear: 0.050
+      insertion: [humerus]
+      within: 0.040
+      ends: [0, 0.12]
+      evened: false
+    coracobrachialis:
+      from: [coracoid]
+      to: [coracobrachialis_arm]
+      origin: [scapula]
+      insertion: [humerus]
+      within: 0.050
+      ends: [0.10, 0.20]
+    biceps_brachii_short:
+      from: [coracoid]
+      to: [biceps_arm]
+      origin: [scapula]
+      joins: 0.11
+      ends: [0.10, 0.20]
+    triceps_long:
+      from: [triceps_blade]
+      to: [triceps_arm]
+      origin: [scapula]
+      joins: 0.13
+      ends: [0.10, 0.20]
+  # Muscles that lie on something on their way from one bone to another (each entry the parts of one): where a straight
+  # line would run through it, they stay on it.
+  #   base   what carries that: the trunk, or a joint
+  #   under  the structures there that the muscle lies on
+  #   least  how far every point follows its line all the same, where all of it gave a fold
+  #   free   parts that follow it whole, up to the border with the others
+  held:
+    # the arm and the blade in which that is looked at, on either side
+    poses:
+      - {upper_arm: {flexion: 45}}
+      - {upper_arm: {flexion: 90}}
+      - {upper_arm: {flexion: 135}}
+      - {upper_arm: {flexion: 170}}
+      - {upper_arm: {flexion: 150}, scapula: {elevation: 15}}
+      - {upper_arm: {flexion: 90}, scapula: {protraction: 18}}
+      - {upper_arm: {flexion: 90, rotation: -60}}
+      - {upper_arm: {abduction: 60}}
+      - {upper_arm: {abduction: 90}}
+      - {upper_arm: {abduction: 130, rotation: 60}}
+      - {upper_arm: {abduction: 170, rotation: 60}}
+      - {upper_arm: {abduction: 90, horizontal: 115}}
+      - {upper_arm: {abduction: 90, horizontal: 50}}
+      - {upper_arm: {abduction: 90, horizontal: -30}}
+      - {upper_arm: {rotation: 70}}
+      - {upper_arm: {rotation: -70}}
+      - {scapula: {elevation: 25}}
+      - {scapula: {elevation: -8}}
+      - {scapula: {protraction: 18}}
+    on_the_way:
+      - base: trunk
+        under: [ribs, intercostals, costal_cartilage, sternum, cervical_vertebrae, thoracic_vertebrae, erector_spinae,
+                deep_spinal_muscles, splenius, semispinalis_capitis, serratus_posterior_inferior, external_oblique]
+        muscles:
+          - [rhomboids]
+          - [latissimus_dorsi]
+          - [trapezius_upper, trapezius_middle, trapezius_lower]
+      - base: scapula
+        under: [infraspinatus, teres_minor, scapula]
+        least: 0.5
+        free: [deltoid_lateral]
+        muscles:
+          - [deltoid_anterior, deltoid_lateral, deltoid_posterior]
+      - base: scapula
+        under: [scapula, teres_major]
+        muscles:
+          - [latissimus_dorsi]
   # soft structures handed from a hinge's parent to its joint by their place along the joint's bone, in metres from the
   # joint: on the parent's side up to the first, on the joint's beyond the second. The calf muscles lie on the shin and
   # reach above the joint line only with their heads and the tendon of popliteus; blended by the field there, popliteus
@@ -331,17 +524,19 @@ binding:
 
 # Movements the pose sampler adds by itself.
 drivers:
-  # Shoulder rhythm: when the arm rises more than `from` degrees from the trunk, the shoulder blade turns
-  # up with it and the shoulder joint itself turns that much less. An arm raised behind the trunk turns the
-  # blade down instead: the angle by which it points behind the plane of the shoulders goes through the
-  # same rule and is taken off twice, so an arm straight back turns the blade down about as far as an arm
-  # straight forward turns it up.
+  # Shoulder rhythm: when the arm rises more than `from` degrees from the trunk, the shoulder girdle turns
+  # with it and the shoulder joint itself turns that much less. An arm raised behind the trunk turns it back
+  # instead: the angle by which it points behind the plane of the shoulders goes through the same rule and is
+  # taken off twice, so an arm straight back turns it back about as far as an arm straight forward turns it up.
+  # `split`: degrees of each rotation for a degree of the rhythm. At 50 (an arm at 170) the collarbone is drawn
+  # back 13 and up 12 and rolls back 31, the blade turns up 42, tips back 26 and turns in 20: from how the source's
+  # man lies there to where bone pins found both with the arm overhead (Ludewig 2009, Braman 2009).
   shoulder_rhythm:
     arm: upper_arm
     from: 30
     share: 0.36             # of the elevation beyond `from`
     limit: 55
-    split: {scapula.upward: 1.0}
+    split: {girdle.lift: 0.7184, acromion.turn: 0.8043}
   # Joints without rotations of their own: `joint` turns so that it keeps pointing at a point that moves
   # with `of`. The collarbone follows the acromion, where it meets the shoulder blade.
   follow:

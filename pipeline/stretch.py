@@ -272,7 +272,8 @@ def _round_side(u, v, side):
 def _with_wraps(skeleton, points):
     """Points of a path from (joint, rest point), with the joints each segment passes.
 
-    A joint that only turns about its own bone (the radius) has nothing to wrap round.
+    A joint that only turns about its own bone (the radius) has nothing to wrap round, nor have those of the shoulder
+    girdle that the rhythm turns: what passes the blade passes the joint its own rotations have.
     """
     out = []
     for n, (j, p) in enumerate(points):
@@ -280,7 +281,7 @@ def _with_wraps(skeleton, points):
         if n:
             i, o = points[n - 1]
             for joint in crossed(skeleton.parents, i, j):
-                if joint in skeleton.twists:
+                if joint in skeleton.twists or skeleton.names[joint] in skeleton.driven:
                     continue
                 c = skeleton.positions[joint]
                 away = _closest(c, o, p) - c

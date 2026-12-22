@@ -164,7 +164,10 @@
                                                            "properties": {"limit": {"$ref": "#/$defs/range"}, "easy": {"$ref": "#/$defs/range"}}}},
                        "ease": {"description": "Only on in-between joints: they sit on the joint `of`, share its parent and take `share` of its rotation (slerp from the identity).",
                                 "type": "object", "additionalProperties": false, "required": ["of", "share"],
-                                "properties": {"of": {"type": "string"}, "share": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1}}}}
+                                "properties": {"of": {"type": "string"}, "share": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1}}},
+                       "keeps": {"description": "Only on joints that ride on a bone for the muscles that cross the shoulder: whatever their parent does, their orientation in the model's space is that of this joint (its world rotation, brought into the parent's axes).",
+                                 "type": "string"},
+                       "driven": {"description": "True on joints whose rotations no pose sets: a rule under `drivers` alone turns them.", "const": true}}
       }
     },
     "drivers": {"description": "Movements the pose sampler adds by itself, as configured in rig/joints.yaml.", "type": "object"},

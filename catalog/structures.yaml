@@ -461,6 +461,7 @@ structures:
     side: paired
     group: serratus
     names: {la: Musculus serratus anterior, en: Serratus anterior, de: Vorderer Sägezahnmuskel}
+    joints: [spine_03, spine_04, spine_05, neck_01, scapula]
     parts:
       - {element: FJ1459, name: right serratus anterior}
   - id: pectoralis_major_clavicular
@@ -502,6 +503,7 @@ structures:
     side: paired
     group: chest
     names: {la: Musculus pectoralis minor, en: Pectoralis minor, de: Kleiner Brustmuskel}
+    joints: [spine_04, spine_05, scapula]
     parts:
       - {element: FJ1456, name: right pectoralis minor}
   - id: trapezius_middle
@@ -532,6 +534,7 @@ structures:
     side: paired
     group: upper_back
     names: {la: Musculi rhomboidei, en: Rhomboids, de: Rautenmuskeln}
+    joints: [spine_04, spine_05, neck_01, scapula]
     parts:
       - {element: FJ1536, name: right rhomboid major}
       - {element: FJ1537, name: right rhomboid minor}
@@ -549,6 +552,7 @@ structures:
     side: paired
     group: lower_back
     names: {la: Musculus erector spinae, en: Erector spinae, de: Rückenstrecker}
+    joints: [pelvis, spine, neck, scapula]  # the blade presses on it as it slides out
     surface: [thoracolumbar_fascia]
     parts:
       - {element: FJ1527, name: right iliocostalis lumborum}
@@ -568,8 +572,9 @@ structures:
       la: Musculi transversospinales
       en: Deep spinal muscles (multifidus group)
       de: Tiefe Rückenmuskeln (Multifidus-Gruppe)
-    min_thickness_mm: 4
-    cover_mm: 3
+    generate: deep_spinal_muscles
+    smooth: 1.6
+    joints: [pelvis, spine, neck]
     parts:
       - {element: FMA22878, name: right multifidus}
       - {element: FJ1540, name: right semispinalis thoracis}
@@ -595,6 +600,7 @@ structures:
     side: paired
     group: intercostals
     names: {la: Musculi intercostales, en: Intercostal muscles, de: Zwischenrippenmuskeln}
+    joints: [spine_03, spine_04, spine_05, neck_01]
     parts:
       - {element: FJ1451, name: external intercostal muscle}
       - {element: FJ1455, name: internal intercostal muscle}
@@ -605,6 +611,7 @@ structures:
     side: paired
     group: neck
     names: {la: Musculus sternocleidomastoideus, en: Sternocleidomastoid, de: Kopfwender}
+    joints: [spine_05, clavicle, neck]
     parts:
       - {element: FJ1595, name: right sternocleidomastoid}
   - id: scalenes
@@ -613,6 +620,7 @@ structures:
     side: paired
     group: neck
     names: {la: Musculi scaleni, en: Scalene muscles, de: Treppenmuskeln}
+    joints: [spine_05, neck]
     parts:
       - {element: FJ1592, name: right scalenus anterior}
       - {element: FJ1593, name: right scalenus medius}
@@ -623,6 +631,7 @@ structures:
     side: paired
     group: neck
     names: {la: Musculus levator scapulae, en: Levator scapulae, de: Schulterblattheber}
+    joints: [neck, scapula]
     parts:
       - {element: FJ1532, name: right levator scapulae}
   - id: splenius
@@ -631,6 +640,7 @@ structures:
     side: paired
     group: neck
     names: {la: Musculus splenius, en: Splenius, de: Riemenmuskel}
+    joints: [spine_04, spine_05, neck]
     parts:
       - {element: FJ1545, name: right splenius capitis}
       - {element: FJ1546, name: right splenius cervicis}
@@ -640,6 +650,7 @@ structures:
     side: paired
     group: neck
     names: {la: Musculus semispinalis capitis, en: Semispinalis capitis, de: Halbdornmuskel des Kopfes}
+    joints: [spine_04, spine_05, neck]
     parts:
       - {element: FJ1538, name: right semispinalis capitis}
       - {element: FJ1539, name: right semispinalis cervicis}
@@ -704,7 +715,7 @@ structures:
     side: paired
     group: rotator_cuff
     names: {la: Musculus supraspinatus, en: Supraspinatus, de: Obergrätenmuskel}
-    variants: [full]
+    joints: [scapula, upper_arm]
     parts:
       - {element: FJ1506, name: right supraspinatus}
   - id: infraspinatus
@@ -713,6 +724,7 @@ structures:
     side: paired
     group: rotator_cuff
     names: {la: Musculus infraspinatus, en: Infraspinatus, de: Untergrätenmuskel}
+    joints: [scapula, upper_arm]
     parts:
       - {element: FJ1500, name: right infraspinatus muscle}
   - id: teres_minor
@@ -721,6 +733,7 @@ structures:
     side: paired
     group: rotator_cuff
     names: {la: Musculus teres minor, en: Teres minor, de: Kleiner Rundmuskel}
+    joints: [scapula, upper_arm]
     parts:
       - {element: FJ1508, name: right teres minor}
   - id: subscapularis
@@ -729,7 +742,7 @@ structures:
     side: paired
     group: rotator_cuff
     names: {la: Musculus subscapularis, en: Subscapularis, de: Unterschulterblattmuskel}
-    variants: [full]
+    joints: [scapula, upper_arm]
     parts:
       - {element: FJ1504, name: right subscapularis}
   - id: biceps_brachii_long
@@ -1727,6 +1740,7 @@ structures:
     side: midline
     group: connective
     names: {la: Larynx et trachea, en: Larynx and trachea, de: Kehlkopf und Luftröhre}
+    joints: [neck]
     parts:
       - {element: FJ2808, name: thyroid cartilage}
       - {element: FJ2440, name: cricoid cartilage}

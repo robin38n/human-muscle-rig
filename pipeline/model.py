@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.spatial import cKDTree
 
-from . import catalog, geometry, kept, meshops, rig, shade, skin
+from . import catalog, drape, geometry, kept, meshops, rig, shade, skin, strung
 from .paths import BODY, BUILD, build_of
 
 LAYER_ORDER = ("muscles", "bones", "connective", "shell")
@@ -26,6 +26,7 @@ ISOLATE_SHADE_MIN = 0.72  # shade floor for cells shown alone: their baked occlu
 AO_GAMMA = 1.8  # contrast of the baked occlusion
 WEIGHT_SMOOTHING = 3  # rounds of evening out the skin weights over the soft structures
 BORDER_STRENGTH = 0.55  # how much the line between two neighbouring structures is darkened
+GIRDLE = ("scapula", "clavicle", "humerus")  # the bones that move on the trunk
 
 
 @dataclass
@@ -107,6 +108,11 @@ def _store():
     (BUILD / "model.pkl").write_bytes(pickle.dumps(_assemble(print), protocol=pickle.HIGHEST_PROTOCOL))
 
 
+def _split(parts, W):
+    """Weights of a muscle's parts [((id, key), V, F)], one below the other, as {(id, key): its own}."""
+    return dict(zip([part for part, *_ in parts], np.split(W, np.cumsum([len(V) for _, V, _ in parts])[:-1])))
+
+
 def _shade_fine(listed, fine, log):
     """The occlusion of the sheets and small parts, in place: by rays against every mesh round them, as the lattice is
     too coarse for them, and lines wherever another structure's outside lies close by (shade.NEAR_FINE)."""
@@ -163,6 +169,12 @@ def _assemble(log):
     holding = set(skeleton.config["binding"].get("hold", ()))  # bones that hold the tissue lying on them
     if unknown := holding - {s.id for s in structures if s.layer == "bones"}:
         raise ValueError(f"binding.hold names no bone: {sorted(unknown)}")
+    strings = [
+        (spec.get("muscles", [name]), spec) for name, spec in skeleton.config["binding"].get("strung", {}).items()
+    ]
+    strung_up = {sid: spec for muscles, spec in strings for sid in muscles}  # those strung between their attachments
+    if unknown := set(strung_up) - {s.id for s in structures if s.layer != "bones" and not s.along}:
+        raise ValueError(f"binding.strung names no soft structure handed over by the field: {sorted(unknown)}")
     spans = skeleton.config["binding"].get("outward", {})
     outward = {  # structures handed to a joint by their distance from it (the meshes are right sides)
         sid: (skeleton.index(skeleton.joints(spec["joint"])[0]), *spec["span"], spec.get("blend", 1.0))
@@ -193,7 +205,7 @@ def _assemble(log):
             if s.id in outward:
                 W = skin.outward(W, V, skeleton, *outward[s.id])
             staged = skin.ease(skin.twist(W, V, skeleton), skeleton, others)
-            if not spans.get(s.id, {}).get("evened", True):  # left out of the evening out, as `along`
+            if not strung_up.get(s.id, {}).get("evened", True):  # left out of the evening out, as `along`
                 apart[(s.id, key)] = staged
                 continue
             soft.append((V, F, staged, limb, field_.joined(V), s.paired))
@@ -202,6 +214,24 @@ def _assemble(log):
     unheld = [k for k, (sid, _) in enumerate(keys) if sid in outward]
     evened = dict(zip(keys, skin.smooth_together(soft, bones, skeleton.mirror, WEIGHT_SMOOTHING, unheld=unheld)))
     evened |= apart
+    for muscles, spec in strings:
+        parts = [((sid, key), V, F) for sid in muscles for key, V, F in meshes[sid]]
+        given = np.concatenate([evened[part] for part, *_ in parts])
+        W = strung.weights(skeleton, spec, [(V, F) for _, V, F in parts], given, meshes, bone_weights)
+        evened |= _split(parts, W)
+    held = skeleton.config["binding"].get("held", {})  # those that lie on something between their two ends
+    matrices = [drape.matrices(skeleton, spec) for spec in held.get("poses", ())]
+    for entry in held.get("on_the_way", ()):
+        under, moving = (
+            strung.surface([(V, F) for sid in ids for _, V, F in meshes[sid]])
+            for ids in (entry["under"], [bone for bone in GIRDLE if bone != entry["base"]])
+        )
+        for muscles in entry["muscles"]:
+            parts = [((sid, key), V, F) for sid in muscles for key, V, F in meshes[sid]]
+            W = np.concatenate([evened[part] for part, *_ in parts])
+            free = [k for k, ((sid, _), *_) in enumerate(parts) if sid in entry.get("free", ())]
+            W = strung.held(skeleton, [(V, F) for _, V, F in parts], W, entry, under, moving, matrices, free)
+            evened |= _split(parts, W)
 
     model = Model(skeleton, structure_limb=field_.structure_limb)
     buckets = {name: [] for name in LAYER_ORDER}
@@ -217,7 +247,7 @@ def _assemble(log):
                     W = along[(s.id, key)]
                 else:
                     W = skin.ease(evened[(s.id, key)], skeleton, hinges)
-                    if s.joints:  # the neighbours it was evened out with may follow other joints
+                    if s.joints and s.id not in strung_up:  # the neighbours it was evened out with may follow others
                         W = skin.restrict(W, skin.allowed(skeleton, s), V)
                 joints, weights = skin.top_influences(W, skeleton.parents)
                 if side == "l":  # the exact mirror image of the right side, weights included

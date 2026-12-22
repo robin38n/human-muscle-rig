@@ -645,17 +645,16 @@ class Together:
 
     def _turns(self, X):
         """{joint: rotations (N, 4)} of the joints that carry shapes, with what the shoulder rhythm adds."""
-        sk = self.skeleton
-        turns = {j: self._compose(sk.names[j], X) for j in self._needed}
+        sk, turned = self.skeleton, X.copy()
         for arm in self.arms if self.rhythm else ():
-            turned, side, carried = X.copy(), arm[-2:], np.tile(pose.IDENTITY, (len(X), 1))
-            girdle = []
-            for target, part in self.rhythm["split"].items():
-                joint, _, rotation = target.partition(".")
-                turned[:, self.column[f"{joint}{side}.{rotation}"]] += part * X[:, self.column[f"{arm}.rhythm"]]
-                girdle.append(sk.index(joint + side))
-            for j in sorted(set(girdle)):
-                turns[j] = self._compose(sk.names[j], turned)
+            for joint, parts in pose.split(self.rhythm).items():
+                for rotation, part in parts.items():
+                    column = self.column[f"{joint}{arm[-2:]}.{rotation}"]
+                    turned[:, column] += part * X[:, self.column[f"{arm}.rhythm"]]
+        turns = {j: self._compose(sk.names[j], turned) for j in self._needed}
+        for arm in self.arms if self.rhythm else ():
+            carried = np.tile(pose.IDENTITY, (len(X), 1))
+            for j in pose.girdle(sk, self.rhythm, arm[-2:]):
                 carried = pose.qmul(carried, turns[j])
             turns[sk.index(arm)] = pose.qmul(pose.qconj(carried), turns[sk.index(arm)])
         return turns
@@ -681,13 +680,14 @@ class Together:
         sk = self.skeleton
         X, against_chest = np.zeros((len(q), len(self.column))), {}
         driven = {} if not self.rhythm else {
-            (target.partition(".")[0] + arm[-2:], target.partition(".")[2]): (arm, part)
+            (joint + arm[-2:], rotation): (arm, part)
             for arm in self.arms
-            for target, part in self.rhythm["split"].items()
+            for joint, parts in pose.split(self.rhythm).items()
+            for rotation, part in parts.items()
         }  # fmt: skip
         for arm in self.arms:
             carried = np.tile(pose.IDENTITY, (len(q), 1))
-            for j in sorted({sk.index(joint) for joint, _ in driven if joint.endswith(arm[-2:])}):
+            for j in pose.girdle(sk, self.rhythm, arm[-2:]) if self.rhythm else ():
                 carried = pose.qmul(carried, q[:, j])
             against_chest[arm] = pose.qmul(carried, q[:, sk.index(arm)])
         self._measured(X, against_chest)

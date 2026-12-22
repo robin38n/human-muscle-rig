@@ -323,6 +323,27 @@ def based(poses, name, above=()):
     return out
 
 
+def split(rule):
+    """{joint: {rotation: degrees for a degree of the shoulder rhythm}} of the rule (drivers in joints.yaml)."""
+    out = {}
+    for target, part in rule["split"].items():
+        joint, _, name = target.partition(".")
+        out.setdefault(joint, {})[name] = part
+    return out
+
+
+def girdle(skeleton, rule, side):
+    """Indices of the joints between the trunk and an upper arm, from the trunk outwards: from the first on that the
+    shoulder rhythm turns."""
+    turned, chain = {skeleton.index(joint + side) for joint in split(rule)}, []
+    joint = skeleton.parents[skeleton.index(rule["arm"] + side)]
+    while turned:
+        chain.append(joint)
+        turned.discard(joint)
+        joint = skeleton.parents[joint]
+    return chain[::-1]
+
+
 def rhythm(rule, bone, direction):
     """Degrees by which the shoulder rhythm (`rule`, drivers in joints.yaml) turns the blade up under an arm that points
     along `bone` in the rest pose and along `direction` (..., 3) now; below 0 it turns down, for an arm behind."""
@@ -441,7 +462,7 @@ class Motion:
                 if len(values) != len(joints):
                     raise ValueError(f"{label}: {target}.{name} needs {len(joints)} angles")
                 for joint, v in zip(joints, values):
-                    if name not in sk.axes[joint]:
+                    if name not in sk.axes[joint] or joint in sk.driven:
                         raise ValueError(f"{label}: {joint} has no rotation {name!r}")
                     angles.setdefault(joint, {})
                     angles[joint][name] = angles[joint].get(name, 0.0) + float(v)
@@ -461,9 +482,9 @@ class Motion:
         return next(j for j, p in enumerate(sk.parents) if p == joint and j not in helpers)
 
     def _shoulder_rhythm(self, angles, q):
-        """Turn shoulder blade and collarbone with a raised arm: up, or down for an arm behind the trunk.
+        """Turn the shoulder girdle with a raised arm: up, or down for an arm behind the trunk.
 
-        The arm keeps the direction it was given.
+        The arm keeps the direction it was given, whatever the joints between it and the trunk do.
         """
         sk = self.skeleton
         rule = sk.config.get("drivers", {}).get("shoulder_rhythm")
@@ -475,16 +496,13 @@ class Motion:
             bone = sk.positions[self._child(arm)] - sk.positions[arm]
             bone /= np.linalg.norm(bone)
             turn = float(rhythm(rule, bone, qrotate(q[arm], bone)))
-            girdle = []
-            for target, part in rule["split"].items():
-                joint, name = target.split(".")
-                joint += side
-                driven = dict(angles.get(joint, {}))
-                driven[name] = driven.get(name, 0.0) + turn * part
-                q[sk.index(joint)] = self._compose(joint, driven)
-                girdle.append(sk.index(joint))
-            carried = IDENTITY  # rotation of the girdle joints, from the trunk outwards
-            for joint in sorted(girdle):
+            for joint, parts in split(rule).items():
+                driven = dict(angles.get(joint + side, {}))
+                for name, part in parts.items():
+                    driven[name] = driven.get(name, 0.0) + turn * part
+                q[sk.index(joint + side)] = self._compose(joint + side, driven)
+            carried = IDENTITY
+            for joint in girdle(sk, rule, side):
                 carried = qmul(carried, q[joint])
             q[arm] = qmul(qconj(carried), q[arm])
 
@@ -492,9 +510,12 @@ class Motion:
         """Turn the joints that only follow another one: by the shortest way to the point they keep pointing at."""
         sk = self.skeleton
         for joint, (leader, point) in sk.follows.items():
-            if sk.parents[joint] != sk.parents[leader]:
-                raise ValueError(f"{sk.names[joint]} can only follow a joint with the same parent")
-            moved = qrotate(q[leader], point - sk.positions[leader]) + sk.positions[leader]
+            moved, above = point, leader
+            while above != sk.parents[joint]:
+                if above < 0:
+                    raise ValueError(f"{sk.names[joint]} can only follow a joint below its own parent")
+                moved = qrotate(q[above], moved - sk.positions[above]) + sk.positions[above]
+                above = sk.parents[above]
             q[joint] = arc(point - sk.positions[joint], moved - sk.positions[joint])
 
     def _hang(self, q, joints):
@@ -618,7 +639,7 @@ class Body:
     MARGIN = 0.01  # metres a hanging limb keeps from the rest of the body
     TOUCHING = 3  # points that have to come closer than that before it counts
 
-    def __init__(self, m, step=3, probes=400):
+    def __init__(self, m, step=3, probes=1500):
         self.skeleton = m.skeleton
         layers = list(m.layers.values())
         self.V = np.concatenate([la.V[::step] for la in layers]).astype(np.float64)
@@ -646,7 +667,7 @@ class Body:
 
     def touches(self, q, joint, obstacle):
         """Whether what hangs below a joint (the forearm and hand of an arm) comes too close to the obstacle."""
-        below = self._limb(joint) - {joint, *self.skeleton.eases.get(joint, ())}
+        below = self._limb(joint) - {joint, *self.skeleton.helpers(joint)}
         pick = np.flatnonzero(np.isin(self.joints[:, 0], list(below)))
         pick = pick[:: max(1, len(pick) // self.probes)]
         near = obstacle.query(self._posed(q, pick), distance_upper_bound=self.MARGIN)[0]
@@ -855,12 +876,30 @@ TURNS = 50  # Gauss-Newton steps at most; ends sooner on a step under 1e-12 radi
 
 
 def eased(skeleton, q, joints=None):
-    """`q` with the in-between joints of `joints` (of all, without them) at equal shares of their joint's rotation."""
+    """`q` with the in-between joints of `joints` (of all, without them) at equal shares of their joint's rotation, and
+    with the joints that ride on a bone turned back to the orientation they keep."""
     for joint in skeleton.eases if joints is None else joints:
         between = skeleton.eases.get(joint, ())
         for step, helper in enumerate(between, start=1):
             q[helper] = slerp(IDENTITY, q[joint], step / (len(between) + 1))
+    for rider, kept in skeleton.keeps.items():
+        q[rider] = _between(skeleton.parents, q, skeleton.parents[rider], kept)
     return q
+
+
+def _between(parents, q, a, b):
+    """The rotation from the axes of joint `a` to those of joint `b`, from the local rotations `q` of the joints between
+    them."""
+    ups, out = [], IDENTITY  # parents come before their children: the later of the two hangs lower
+    while a != b:
+        if a > b:
+            out, a = qmul(out, qconj(q[a])), parents[a]
+        else:
+            ups.append(b)
+            b = parents[b]
+    for joint in reversed(ups):
+        out = qmul(out, q[joint])
+    return out
 
 
 def turned(local_q, turn):

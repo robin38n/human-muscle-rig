@@ -988,7 +988,7 @@ def _breasts(V, F, N, W, outer, inner, mirror, m, own, log):
     weights and find the gland inside. Returns (skin, the fat's outer face, weights, (gland's outer face, its inner
     face, its faces), how much of its weights every point has from the ribs so)."""
     skeleton = m.skeleton
-    arm = [i for i, name in enumerate(skeleton.names) if name.startswith(("upper_arm", "forearm", "hand"))]
+    arm = np.flatnonzero(skin._limbs(skeleton) == 1 + list(skeleton.config["limbs"]).index("upper_arm"))
     left = np.flatnonzero(V[:, 0] > 0)
     trunk = W[:, arm].sum(axis=1) < 0.5
     trunk[left] = trunk[mirror[left]]  # alike on both sides, where the weights of a vertex at the armpit differ

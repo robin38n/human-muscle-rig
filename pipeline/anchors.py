@@ -86,14 +86,14 @@ def bound_to(layer, joints):
 
 
 def _region(skeleton, names, side):
-    """Joint indices of a region: a chain, a joint, the twin on the anchor's side or both; with in-between joints."""
+    """Joint indices of a region: a chain, a joint, the twin on the anchor's side or both; with their helpers."""
     joints = []
     for name in names:
         found = skeleton.joints(name)
         if side and found == [f"{name}_r", f"{name}_l"]:
             found = [name + side]
         joints += [skeleton.index(joint) for joint in found]
-    return tuple(sorted({j for joint in joints for j in (joint, *skeleton.eases.get(joint, ()))}))
+    return tuple(sorted({j for joint in joints for j in (joint, *skeleton.helpers(joint))}))
 
 
 def load(skeleton, path=RIG / "anchors.yaml"):
@@ -629,9 +629,8 @@ def _hand(skeleton, limb, fixed, written, world):
         keep = ((turn.T @ target.direction, target.direction),)
     else:
         keep = ((np.array([1.0, 0.0, 0.0]), turn[:, 0].copy()), (np.array([0.0, 1.0, 0.0]), turn[:, 1].copy()))
-    rule = skeleton.config.get("drivers", {}).get("shoulder_rhythm", {})
-    side = skeleton.names[limb][-2:]
-    girdle = tuple(sorted(skeleton.index(target.split(".")[0] + side) for target in rule.get("split", {})))
+    rule = skeleton.config.get("drivers", {}).get("shoulder_rhythm")
+    girdle = tuple(pose.girdle(skeleton, rule, skeleton.names[limb][-2:])) if rule else ()
     return limbs.Limb(joints, ((anchor, target),), keep, girdle=girdle)
 
 

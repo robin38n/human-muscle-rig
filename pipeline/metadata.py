@@ -288,6 +288,8 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
                 "dof": {rotation: pose.rounded(axis) for rotation, axis in sk.axes[name].items()},
                 **({"limits": ranges[name]} if name in ranges else {}),
                 **({"ease": eased[j]} if j in eased else {}),
+                **({"keeps": sk.names[sk.keeps[j]]} if j in sk.keeps else {}),
+                **({"driven": True} if name in sk.driven else {}),
             }
             for j, name in enumerate(sk.names)
         ],

@@ -1,7 +1,7 @@
 """Skeleton and rigid bone binding, derived from the bone meshes and rig/joints.yaml."""
 
 import fnmatch
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import yaml
@@ -27,6 +27,8 @@ class Skeleton:
     # joint index -> (joint it follows, rest position of the point on that joint it keeps pointing at)
     follows: dict = field(default_factory=dict)
     twists: dict = field(default_factory=dict)  # joint index -> (from, to) along its bone, see joints.yaml
+    keeps: dict = field(default_factory=dict)  # joint index -> the joint whose turn it keeps, see `riders`
+    driven: frozenset = frozenset()  # names of the joints that only a rule under `drivers` turns
     body: str = BODIES[0]  # whose it is (paths.BODIES)
 
     def index(self, name):
@@ -40,6 +42,10 @@ class Skeleton:
                 out.append(j)
                 inside.add(j)
         return out
+
+    def helpers(self, joint):
+        """The joints that move tissue for a joint beside itself: its in-between joints and the riders on its bone."""
+        return [*self.eases.get(joint, ()), *(rider for rider in self.keeps if self.parents[rider] == joint)]
 
     @property
     def offsets(self):
@@ -272,7 +278,32 @@ def build(config_path=RIG / "joints.yaml", mesh=None):
         for side, flip in (("_r", 1.0), ("_l", MIRROR_POINT)):
             follows[names.index(rule["joint"] + side)] = (names.index(rule["of"] + side), point * flip)
     chains, positions = config["chains"], np.array(positions)
-    return Skeleton(names, parents, positions, axes, chains, mirror, config, eases, follows, twists, body)
+    driven = frozenset(name for name in names if base.get(name[:-2], base.get(name, {})).get("spec", {}).get("driven"))
+    made = Skeleton(names, parents, positions, axes, chains, mirror, config, eases, follows, twists, {}, driven, body)
+    return _with_riders(made, config.get("riders", {}))
+
+
+def _with_riders(skeleton, specs):
+    """The skeleton with its `riders` at the end: joints that ride on a bone and keep the turn of another joint."""
+    if not specs:
+        return skeleton
+    from . import shape  # it needs this module
+
+    names, parents, positions = list(skeleton.names), list(skeleton.parents), list(skeleton.positions)
+    axes, keeps, mirror = dict(skeleton.axes), {}, list(skeleton.mirror)
+    for name, spec in specs.items():
+        parent = spec["parent"] + "_r"
+        at = skeleton.positions[skeleton.index(parent)] + shape.place(skeleton, parent, spec["at"])[0]
+        for side, flip in (("_r", 1.0), ("_l", MIRROR_POINT)):
+            kept = spec["keeps"] if spec["keeps"] in skeleton.names else spec["keeps"] + side
+            keeps[len(names)] = skeleton.index(kept)
+            mirror.append(len(names) + (1 if side == "_r" else -1))
+            parents.append(skeleton.index(spec["parent"] + side))
+            names.append(name + side)
+            positions.append(at * flip)
+            axes[names[-1]] = {}
+    positions, mirror = np.array(positions), np.array(mirror)
+    return replace(skeleton, names=names, parents=parents, positions=positions, axes=axes, mirror=mirror, keeps=keeps)
 
 
 def _chain_weights(skeleton, heights):
