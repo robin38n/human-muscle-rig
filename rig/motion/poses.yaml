@@ -65,12 +65,12 @@ poses:
     public: true
     base: stand
     spine: {side_bend: [-3, -6, -8, -8, -6]}
-  jack_out:                         # the chest a little open, which keeps the weight over the feet
+  jack_out:                         # the soles flat under the opened legs, which carry the weight as it lands
     public: true
-    spine: {flexion: [0, -0.5, -0.5, 0, 0]}
     upper_arm: {abduction: 158, rotation: 60}
     forearm: {flexion: 12}
     thigh: {abduction: 22}
+    foot: {inversion: 20}
   arms_overhead:
     public: true
     upper_arm: {flexion: 175}

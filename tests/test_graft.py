@@ -30,6 +30,17 @@ def test_the_regions_get_the_triangles_asked_for_and_their_border_none_beside():
     assert (zone[(V[:, 1] <= 0) & (V[:, 1] > -0.5 * graft.SEAM)] == 6).all()
 
 
+def test_a_point_a_hair_off_the_midline_goes_onto_it():
+    V = np.array([[0, 0, 0], [0, 2, 0], [-0.0003, 1, 0], [-1, 1, 0], [-0.5, 3, 0]], float)
+    F = np.array([[0, 1, 2], [0, 2, 3], [2, 1, 3], [1, 4, 3]])
+    W, G = graft._onto_midline(V, F)
+    assert len(G) == 3 and W[:, 0].max() == 0 and (W[:, 0] == 0).sum() == 3
+    whole = meshops.symmetrize_x(W, G)[1]
+    assert len(whole) == 6 and meshops.edge_stats(whole)[1] == 0
+    far = V * [1000, 1, 1]
+    assert len(graft._onto_midline(far, F)[1]) == 4
+
+
 class _Flat:
     """A dense surface that lies in the plane z = 0."""
 

@@ -23,6 +23,7 @@ FACING = 0.906, 0.77  # cosine of the angle up to which a face may look away fro
 #                       the body, 40 on the finer parts
 NEEDLE = 0.4, 0.3  # a triangle's area as a share of an equal-sided one's of its edges under which it is a needle, and
 #                    what that costs beside facing away
+HAIR = 0.0012  # metres off the midline
 SEAM = 0.015  # metres round a part's skin that are thinned with it
 MORE = 5  # tries at most, each with more triangles where the skin crosses itself
 HOLE = 0.0074  # metres off the lids within which their own mesh takes the place of the thinned skin
@@ -272,12 +273,24 @@ def _turned(V, F, dense, still):
     return F, total
 
 
+def _onto_midline(V, F):
+    """The right side with the points that lie within HAIR of the midline beside one of its edges on it: between them
+    and their mirror images a sliver stood on either side, which showed as a dot."""
+    on = V[:, 0] == 0
+    beside = np.flatnonzero(on[F].sum(axis=1) == 2)
+    third = F[beside][~on[F[beside]]]
+    near = V[third, 0] > -HAIR
+    V = V.copy()
+    V[third[near], 0] = 0.0
+    return meshops.compact(V, np.delete(F, beside[near], axis=0))
+
+
 def mended(V, F, dense, owner, left, log=print):
     """A decimated skin without the notches that decimation leaves, whose faces look another way than the surface they
     stand for: edges are turned, and points whose faces still look away go to the middle of their neighbours, on the
     surface. Both sides alike. The ears stay as they are, as near them the nearest place may be their other side's, and
     so does what lies within LEFT metres of the points `left`."""
-    V, F = meshops.compact(V, F[(V[F][:, :, 0] <= 0).all(axis=1)])
+    V, F = _onto_midline(*meshops.compact(V, F[(V[F][:, :, 0] <= 0).all(axis=1)]))
     midline, still, edges = V[:, 0] == 0, detail.on_ear(V), 0
     if len(left):
         still |= cKDTree(left).query(V)[0] < LEFT
