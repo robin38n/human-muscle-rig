@@ -37,6 +37,16 @@ def test_rest_pose_leaves_everything_in_place():
     assert np.allclose(matrices, np.eye(4))
 
 
+def test_a_limb_moved_in_a_posed_body_lies_where_posing_the_whole_body_puts_it():
+    sk, root = armed_skeleton(), (0.1, 0.2, 0.3)
+    q, other = np.random.default_rng(0).normal(size=(2, len(sk.names), 4))
+    q, other = (a / np.linalg.norm(a, axis=1, keepdims=True) for a in (q, other))
+    arm = sk.index("arm_r")
+    other = np.where(np.isin(np.arange(len(q)), sk.below(arm))[:, None], other, q)
+    moved = pose.moved(sk, pose.world_matrices(sk, q, root), other, arm)
+    assert np.array_equal(moved, pose.world_matrices(sk, other, root))
+
+
 def test_influences_are_capped_normalised_and_padded_with_joint_zero():
     rng = np.random.default_rng(1)
     W = rng.random((200, 7))

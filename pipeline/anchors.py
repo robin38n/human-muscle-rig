@@ -6,6 +6,7 @@ the hold, the root's rotation with it (`pose.placement`). Only the root moves: a
 not meet by turning and moving the whole figure is left over, and the check "anchors and props" reports it.
 """
 
+import functools
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -46,15 +47,11 @@ class Anchor:
         Every vertex, not a sample: the vertices of a left structure are the mirror images of those of its right
         twin, but not at the same places in the layer, so a sample of one twin would not mirror the other's.
         """
-        matrices = pose.skin_matrices(skeleton, world)
-        parts = []
-        for layer in layers.values():
-            own = bound_to(layer, self.region)
-            if self.within:
-                point = skeleton.positions[self.joint] + np.asarray(self.offset, float)
-                own &= np.linalg.norm(layer.V - point, axis=1) < self.within
-            parts.append(pose.skin(layer.V[own].astype(np.float64), layer.joints[own], layer.weights[own], matrices))
-        return np.concatenate(parts)
+        held = self._held(skeleton, layers)
+        return pose.skin(held.V, held.joints, held.weights, pose.skin_matrices(skeleton, world))
+
+    def _held(self, skeleton, layers):
+        return _held(self, pose.Own(skeleton), tuple(pose.Own(layer) for layer in layers.values()))
 
     def point(self, world):
         """Where the point of the anchor is for joint world matrices."""
@@ -67,8 +64,20 @@ class Anchor:
             return self.point(world)
         if not on_plane:
             raise ValueError(f"anchor {self.name} is a region: it can only rest on a plane")
-        P = self.surface(skeleton, layers, world)
-        return P[np.argmin(P @ target.direction)]
+        return self._held(skeleton, layers).lowest(pose.skin_matrices(skeleton, world), target.direction)
+
+
+@functools.lru_cache(maxsize=256)
+def _held(anchor, skeleton, layers):
+    """The vertices of an anchor's surface (pose.Skinned)."""
+    parts = []
+    for layer in (own.it for own in layers):
+        own = bound_to(layer, anchor.region)
+        if anchor.within:
+            point = skeleton.it.positions[anchor.joint] + np.asarray(anchor.offset, float)
+            own &= np.linalg.norm(layer.V - point, axis=1) < anchor.within
+        parts.append((layer.V[own], layer.joints[own], layer.weights[own]))
+    return pose.Skinned(skeleton.it, *(np.concatenate(part) for part in zip(*parts)))
 
 
 def bound_to(layer, joints):
@@ -815,9 +824,9 @@ def _plumbed(skeleton, layers, q, root, placed_by, plumb):
     through the axis, one that is not by none, and the frames between two such keys by (1 - u) times the one's angle
     and u times the other's, u = s² (3 - 2s), s the share of the frames from the one to the other, as the keys ease. A
     frame turned whose holds leave no such axis raises a ValueError that names it."""
-    from .balance import Mass  # it imports this module
+    from . import balance  # it imports this module
 
-    mass, out_q, out = Mass(skeleton), q.copy(), root.copy()
+    mass, out_q, out = balance.segments(skeleton), q.copy(), root.copy()
     at = [int(round(entry["time"] * pose.FPS)) for entry in plumb]
     angles = []
     for f, entry in zip(at, plumb):
@@ -907,9 +916,9 @@ def _landing(skeleton, q, root, took, there, held, soft):
     where it was in the takeoff frame (rotations `took`, root translation `there`), in the directions the landing's
     targets `held` leave free: a body that nothing pushes sideways in the air comes down above where it left, whatever
     the landing pose."""
-    from .balance import Mass  # it imports this module
+    from . import balance  # it imports this module
 
-    mass = Mass(skeleton)
+    mass = balance.segments(skeleton)
     off = mass.centre(pose.world_matrices(skeleton, took, there)) - mass.centre(pose.world_matrices(skeleton, q, root))
     return (np.eye(3) - _fixed_by(held, soft)) @ off
 
@@ -920,9 +929,9 @@ def _flight(skeleton, q, root, rotations, takeoff, landing, turn):
     the time between under gravity alone, and the turn on the root going from the one to the other at a steady rate.
     The rotations (`q`, F x J x 4) of those frames are their own, the root's turned; the root translation follows from
     the centre of mass."""
-    from .balance import Mass  # it imports this module
+    from . import balance  # it imports this module
 
-    mass, start = Mass(skeleton), takeoff[0]
+    mass, start = balance.segments(skeleton), takeoff[0]
     a = mass.centre(pose.world_matrices(skeleton, q[start], root[start]))
     b = mass.centre(pose.world_matrices(skeleton, q[landing], root[landing]))
     span = (landing - start) / pose.FPS

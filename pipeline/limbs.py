@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from . import pose
+from . import fit, pose
 
 REACH_STEPS = 30  # steps of a limb's solve at most; ends sooner on a step under REACH_STILL
 REACH_STILL = 1e-10  # radians
@@ -117,12 +117,16 @@ class Bending:
     def __init__(self, skeleton, q, limb, ranges):
         sk = self.sk = skeleton
         self.limb, self.first = limb, limb.joints[0]
-        self.carried = pose.IDENTITY  # the girdle's rotation, which the first joint's own takes back
+        carried = pose.IDENTITY  # the girdle's rotation, which the first joint's own takes back
         for joint in limb.girdle:
-            self.carried = pose.qmul(self.carried, q[joint])
+            carried = pose.qmul(carried, q[joint])
+        self.back = tuple(pose.qconj(carried).tolist())
         names = self.names = [(j, name) for j in limb.joints for name in sk.axes[sk.names[j]]]
+        self.about = np.array([j for j, _ in names])  # per angle its joint
+        self.axes = np.array([sk.axes[sk.names[j]][name] for j, name in names], float)
+        self.plain = [(j, self.axes[self.about == j].tolist()) for j in limb.joints]
         # an arm's own rotation with its blade's turn, as the pose writes it
-        own = {j: q[j] for j in limb.joints} | {self.first: pose.qmul(self.carried, q[self.first])}
+        own = {j: q[j] for j in limb.joints} | {self.first: pose.qmul(carried, q[self.first])}
         given = {j: pose.decompose(sk.axes[sk.names[j]], own[j]) for j in limb.joints}
         self.authored = np.array([given[j].get(name, 0.0) for j, name in names])
         limit = [ranges.get(sk.names[j], {}).get(name, {}).get("limit", (-np.inf, np.inf)) for j, name in names]
@@ -140,47 +144,55 @@ class Bending:
         lo[self.turn], hi[self.turn] = self.low[self.turn] * share, self.high[self.turn] * share
         return lo, hi
 
+    def rotations(self, theta):
+        """Per joint of the limb its local rotation at the angles `theta`."""
+        theta, out = theta.tolist(), []
+        for j, axes in self.plain:
+            angles, theta = theta[: len(axes)], theta[len(axes) :]
+            q = fit.IDENTITY
+            for axis, angle in zip(axes, angles):
+                if angle:
+                    q = fit.multiply(q, fit.turn(axis, angle))
+            out.append((j, fit.multiply(self.back, q) if j == self.first else q))
+        return out
+
     def posed(self, q, theta):
         """`q` with the limb's joints at the angles `theta`."""
-        sk, out = self.sk, q.copy()
-        for j in self.limb.joints:
-            out[j] = pose.IDENTITY
-            for (k, name), angle in zip(self.names, theta):
-                if k == j and angle:
-                    out[j] = pose.qmul(out[j], pose.quat(sk.axes[sk.names[j]][name], angle))
-        out[self.first] = pose.qmul(pose.qconj(self.carried), out[self.first])
+        out = q.copy()
+        for j, own in self.rotations(theta):
+            out[j] = own
         return out
 
     def turns(self, world, theta):
-        """Per angle its axis in the world and the joint it turns about; the first joint composes its angles in its
-        parent's frame turned back by `carried`."""
-        sk, turns = self.sk, []
-        for j in self.limb.joints:
-            parent, done = world[sk.parents[j], :3, :3], pose.IDENTITY
-            if j == self.first:
-                parent = parent @ pose.qmat(pose.qconj(self.carried))
-            for (k, name), angle in zip(self.names, theta):
-                if k == j:
-                    axis = sk.axes[sk.names[j]][name]
-                    turns.append((parent @ pose.qrotate(done, axis), world[j, :3, 3]))
-                    done = pose.qmul(done, pose.quat(axis, angle))
-        return turns
+        """Per angle its axis in the world and the place of the joint it turns about, (n, 3) each; the first joint
+        composes its angles in its parent's frame turned back by `back`."""
+        theta, done = theta.tolist(), []
+        for _, axes in self.plain:
+            q = fit.IDENTITY
+            for axis in axes:
+                done.append(fit.matrix(q))
+                q = fit.multiply(q, fit.turn(axis, theta[len(done) - 1]))
+        parents = world[np.array(self.sk.parents)[self.about], :3, :3]
+        first = self.about == self.first
+        parents[first] = parents[0] @ pose.qmat(self.back)
+        return np.matvec(parents, np.matvec(np.array(done), self.axes)), world[self.about, :3, 3]
 
-    def rows(self, layers, world, theta, extra=()):
+    def rows(self, layers, world, theta, extra=None):
         """Residuals of the held places, then of the directions of `level` and of `keep`, and their derivatives by the
-        limb's angles in radians, then by the turns `extra` ([(axis, origin)])."""
-        turns = self.turns(world, theta) + list(extra)
-        axes, origins = np.array([w for w, _ in turns]), np.array([o for _, o in turns])
+        limb's angles in radians, then by the turns `extra` ((axes, origins), as `turns` gives them)."""
+        axes, origins = self.turns(world, theta)
+        if extra is not None:
+            axes, origins = np.concatenate([axes, extra[0]]), np.concatenate([origins, extra[1]])
         rows, derivatives = [], []
         for anchor, target in self.limb.held:
-            p = anchor.at(self.sk, layers, world, target)
-            rows.append(target.fixes @ (p - target.point))
-            derivatives.append(np.stack([target.fixes @ c for c in _cross(axes, p - origins)], axis=1))
+            p, fixes = anchor.at(self.sk, layers, world, target), target.fixes
+            rows.append(fixes @ (p - target.point))
+            derivatives.append(np.matvec(fixes, _cross(axes, p - origins)).T)
         end = world[self.limb.joints[-1], :3, :3]
         for local, normal in self.limb.level:
             now = end @ local
             rows.append([normal @ now])
-            derivatives.append(np.array([[normal @ c for c in _cross(axes, now)]]))
+            derivatives.append(np.vecdot(_cross(axes, now), normal)[None])
         for local, kept in self.limb.keep:
             now = end @ local
             rows.append(now - kept)
@@ -214,10 +226,10 @@ def _steps(rows, theta, toward, bounds):
 
 
 def _reach(skeleton, layers, q, root, limb, ranges):
-    bend = Bending(skeleton, q, limb, ranges)
+    bend, world = Bending(skeleton, q, limb, ranges), pose.world_matrices(skeleton, q, root)
 
     def rows(theta):
-        return bend.rows(layers, pose.world_matrices(skeleton, bend.posed(q, theta), root), theta)
+        return bend.rows(layers, pose.moved(skeleton, world, bend.posed(q, theta), bend.first), theta)
 
     def toward(theta):
         return np.radians(bend.authored - theta)
@@ -281,7 +293,7 @@ def _whole(skeleton, layers, local_q, turn, root, held, limbs, ranges, bent):
         _, there, q = posed(x)
         world = pose.world_matrices(sk, q, there)
         pivot = world[0, :3, 3] if centre is None else centre + np.radians(x[3:6])
-        spins = [(axis, pivot) for axis in eye]  # the root's turn about the root joint, or the centre
+        spins = eye, np.tile(pivot, (3, 1))  # the root's turn about the root joint, or the centre
         out, columns = [], []
         for k, (bend, theta) in enumerate(zip(bends, angles(x))):
             r, J = bend.rows(layers, world, theta, spins)
@@ -298,7 +310,7 @@ def _whole(skeleton, layers, local_q, turn, root, held, limbs, ranges, bent):
             block[:, 3:6] = target.fixes
             moving = (anchor.joint,) if anchor.joint is not None else anchor.region
             for k, (bend, theta) in enumerate(zip(bends, angles(x))):
-                for i, (axis, origin) in enumerate(bend.turns(world, theta)):
+                for i, (axis, origin) in enumerate(zip(*bend.turns(world, theta))):
                     if all(j in below[k][i] for j in moving):
                         block[:, cuts[k + 1] + i] = target.fixes @ np.cross(axis, p - origin)
             out.append(target.fixes @ (p - target.point))
@@ -397,7 +409,7 @@ def plumb(skeleton, layers, local_q, root, held, limbs, angle=None, mass=None):
     world = pose.world_matrices(skeleton, local_q, root)
     point, axis = plumb_axis(skeleton, layers, world, limbs, held)
     if angle is None:
-        off = (mass or balance.Mass(skeleton)).centre(world) - point
+        off = (mass or balance.segments(skeleton)).centre(world) - point
         off -= (off @ axis) * axis
         up = np.array([0.0, 1.0, 0.0]) - axis[1] * axis
         up *= (1.0 if off @ up > 0 else -1.0) / np.linalg.norm(up)
@@ -412,17 +424,12 @@ def _skew(v):
     return np.array([[0.0, -v[2], v[1]], [v[2], 0.0, -v[0]], [-v[1], v[0], 0.0]])
 
 
+_NEXT, _LAST = [1, 2, 0], [2, 0, 1]
+
+
 def _cross(a, b):
     """Cross products of the rows of `a` with `b` (as np.cross, without its overhead for small arrays)."""
-    a, b = np.asarray(a), np.asarray(b)
-    return np.stack(
-        [
-            a[..., 1] * b[..., 2] - a[..., 2] * b[..., 1],
-            a[..., 2] * b[..., 0] - a[..., 0] * b[..., 2],
-            a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0],
-        ],
-        axis=-1,
-    )
+    return a[..., _NEXT] * b[..., _LAST] - a[..., _LAST] * b[..., _NEXT]
 
 
 def _bounded_step(J, r, toward, low, high):

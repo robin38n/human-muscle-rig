@@ -724,6 +724,30 @@ def world_matrices(skeleton, local_q, root_translation=(0.0, 0.0, 0.0)):
     return world
 
 
+@functools.lru_cache(maxsize=64)
+def _below(own, joint):
+    """Of the joints from `joint` down: all in the order of their steps, and per step where it lies among them, its
+    joints and their parents."""
+    below = own.it.below(joint)
+    steps = [(np.array([joint]), np.array([own.it.parents[joint]]))]
+    steps += [(js[np.isin(ps, below)], ps[np.isin(ps, below)]) for js, ps in _tree(own)[1]]
+    steps = [(js, ps) for js, ps in steps if len(js)]
+    ends = np.cumsum([0, *(len(js) for js, _ in steps)])
+    return np.concatenate([js for js, _ in steps]), [(slice(a, b), *s) for a, b, s in zip(ends, ends[1:], steps)]
+
+
+def moved(skeleton, world, local_q, joint):
+    """`world_matrices` of the local rotations (J, 4), from those of a pose that differs only at `joint` and below."""
+    own = Own(skeleton)
+    joints, steps = _below(own, joint)
+    local = np.zeros((len(joints), 4, 4))
+    local[:, :3, :3], local[:, :3, 3], local[:, 3, 3] = qmat(local_q[joints]), _tree(own)[0][joints], 1.0
+    world = world.copy()
+    for at, js, parents in steps:
+        world[js] = world[parents] @ local[at]
+    return world
+
+
 def skin_matrices(skeleton, world):
     """World matrix times inverse bind matrix for every joint."""
     return world @ _tree(Own(skeleton))[2]
@@ -774,6 +798,12 @@ class Skinned:
     def along(self, matrices, direction):
         """How far (n,) each vertex reaches along `direction` for skin matrices (J, 4, 4)."""
         return self.blend @ (np.asarray(direction, float) @ matrices[:, :3]).ravel()
+
+    def lowest(self, matrices, direction):
+        """Position of the vertex that reaches least far along `direction`, the first of those that do."""
+        reach = self.along(matrices, direction)
+        P = self.skinned(np.flatnonzero(reach <= reach.min() + 1e-9), matrices)
+        return P[np.argmin(P @ direction)]
 
 
 class Surface(Skinned):

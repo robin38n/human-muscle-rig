@@ -12,6 +12,8 @@ or the body's momentum may carry its centre of mass over the edge of the support
 `check` judges every pose and clip frame that something holds.
 """
 
+import functools
+
 import numpy as np
 import yaml
 from scipy.spatial import ConvexHull, QhullError
@@ -102,6 +104,16 @@ class Mass:
         centre = np.einsum("nij,nj->ni", W[:, :3, :3], self.offset) + W[:, :3, 3]
         along = np.einsum("nij,nj->ni", W[:, :3, :3], self.rod)
         return np.concatenate([centre + along, centre - along])
+
+
+def segments(skeleton):
+    """The `Mass` of a skeleton with the table of rig/balance.yaml, worked out once for it."""
+    return _segments(pose.Own(skeleton))
+
+
+@functools.lru_cache(maxsize=8)
+def _segments(skeleton):
+    return Mass(skeleton.it)
 
 
 def describe(skeleton, path=RIG / "balance.yaml"):
@@ -386,7 +398,7 @@ def judge(
     were judged, how many of them on a bar or ring, and how many left out, by reason.
     """
     sk = m.skeleton
-    mass = Mass(sk) if mass is None else mass
+    mass = segments(sk) if mass is None else mass
     support = Support(shown) if support is None else support
     setups, pelvis = setups or {}, sk.index("pelvis")
     least = dict.fromkeys(KINDS, (np.inf, "", ""))
