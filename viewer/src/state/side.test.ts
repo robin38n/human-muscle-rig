@@ -27,7 +27,7 @@ describe.skipIf(!meta)("the other side", () => {
   const cells = new Map(m.structures.map((s) => [s.cell, m.structures.find((t) => t.id === s.mirror)?.cell ?? s.cell]));
 
   it("is the mirror image of the pose shown, on each model, from one pose to the next until it is switched off", () => {
-    const { v, figures } = viewer(m);
+    const { v, figures } = viewer(m, "full", new Map([["pole", new THREE.Group()]])); // the flag's
     v.selectPose("deep_lunge");
     const lunge = currentPose(figures.full);
     v.setOtherSide(true);
