@@ -45,7 +45,7 @@ anchors:
   # (ADR 30).
   palm_heel:
     joint: hand
-    at: [-0.0008, -0.0241, 0.0423]
+    at: [-0.001, -0.0245, 0.0409]
     facing: [0.162, 0.26, 0.952]
     region: [hand, index_01, index_02, index_03, middle_01, middle_02, middle_03, ring_01, ring_02, ring_03,
              little_01, little_02, little_03, thumb_01, thumb_02, thumb_03]
@@ -55,7 +55,7 @@ anchors:
   # closes it on the bar (4 mm in at 65). Held on a bar, the hand rolls about it from the hang over to the support.
   false_grip:
     joint: hand
-    at: [0.002, -0.0077, 0.0341]
+    at: [0.0021, -0.0076, 0.0346]
     facing: [0.162, 0.26, 0.952]
     region: [radius, hand, index_01, index_02, index_03, middle_01, middle_02, middle_03, ring_01, ring_02, ring_03,
              little_01, little_02, little_03, thumb_01, thumb_02, thumb_03]
@@ -174,7 +174,7 @@ anchors:
   # The crown: the top of the head on the midline, which a headstand rests on; on a plane the head within 4 cm of it.
   crown:
     joint: head
-    at: [0.0, 0.1632, 0.0096]
+    at: [0.0, 0.1611, 0.0087]
     facing: [0.0, 1.0, 0.0]
     region: [head]
     within: 0.04

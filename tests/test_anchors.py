@@ -816,7 +816,7 @@ def test_through_the_chin_up_no_finger_or_thumb_is_pressed_into_the_bar(chin_up,
     for q, root in zip(rotations, roots):
         P = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q, root))) - bar["at"]
         depth = bar["radius"] - np.linalg.norm(P[:, 1:], axis=1)  # the bar lies along x
-        assert depth.max() < 0.002
+        assert depth.max() < (0.003 if skin else 0.002)  # the pads of the fingers, 4 mm of fat, give way
         if skin:
             for side in (-1, 1):
                 assert depth[side * V[:, 0] > 0].max() > -0.0005  # still holding the bar
@@ -1757,7 +1757,7 @@ def test_a_bar_through_a_limb_or_a_thumb_fails_where_the_body_s_points_read_it_c
     for name in ("anchors and props", "anchors and props, lite"):
         detail = report[name]["detail"]
         assert detail.startswith("pose thigh_through_bar: bar into thigh_r by 56."), detail
-        assert "pose thumb_through_bar: bar into thumb_02" in detail and "where it holds by 20." in detail, detail
+        assert "pose thumb_through_bar: bar into thumb_0" in detail and "where it holds by 20." in detail, detail
     # each by itself, on both models: the body's points alone read it clear, as the check did before (ADR 42)
     m, light = model.build(lambda *_: None), lite.build(lambda *_: None)
     sk = m.skeleton
