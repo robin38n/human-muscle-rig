@@ -77,13 +77,13 @@ struct TimedPlumb: Codable {
 
 extension Checker {
     /// The rings of a case drawn by Rings.swift from the case's rotations, against the reference (1e-4).
-    func ringsMet(_ rings: [String: PortRing], setup: String, case values: PortPose, label: String) -> [String] {
+    func ringsMet(_ rings: [String: PortRing], props: [Metadata.Setup.Prop], case values: PortPose, label: String) -> [String] {
         var local = scene.restTransforms
         for (j, joint) in meta.joints.enumerated() {
             if let q = values.rotations[joint.name] { local[j].rotation = simd_quatf(ix: q[0], iy: q[1], iz: q[2], r: q[3]) }
         }
         local[0].translation += SIMD3<Float>(values.rootTranslation)
-        let drawn = ringParts(meta, setup: setup, hold: values.hold, world: jointWorld(meta, local))
+        let drawn = ringParts(meta, props: props, hold: values.hold, world: jointWorld(meta, local))
         var failures: [String] = []
         for (id, reference) in rings {
             guard let parts = drawn[id] else { failures.append("\(label): no ring \(id)"); continue }
@@ -103,16 +103,16 @@ extension Checker {
 
 extension Checker {
     /// The bands of a case drawn by Rings.swift from the case's rotations, against the reference (1e-4).
-    func bandsMet(_ bands: [String: PortBand], setup: String, case values: PortPose, label: String) -> [String] {
+    func bandsMet(_ bands: [String: PortBand], props: [Metadata.Setup.Prop], case values: PortPose, label: String) -> [String] {
         var local = scene.restTransforms
         for (j, joint) in meta.joints.enumerated() {
             if let q = values.rotations[joint.name] { local[j].rotation = simd_quatf(ix: q[0], iy: q[1], iz: q[2], r: q[3]) }
         }
         local[0].translation += SIMD3<Float>(values.rootTranslation)
-        let drawn = bandParts(meta, setup: setup, world: jointWorld(meta, local))
+        let drawn = bandParts(meta, props: props, world: jointWorld(meta, local))
         var failures: [String] = []
         for (id, reference) in bands {
-            guard let parts = drawn[id], let prop = meta.setups[setup]?.props.first(where: { $0.id == id }),
+            guard let parts = drawn[id], let prop = props.first(where: { $0.id == id }),
                   let strand = parts.strand, let radius = prop.radius else { failures.append("\(label): no band \(id) drawn"); continue }
             let off = [simd_length(parts.end - SIMD3<Float>(reference.to)), simd_length(SIMD3<Float>(prop.at) - SIMD3<Float>(reference.from)),
                        abs(radius * strand.scale.x - reference.radius),
@@ -129,14 +129,23 @@ struct PortsMetadata: Decodable {
     let files: Files
 }
 
+/// The equipment of the reference data's motion file, some of it made up for it, in the metadata's types.
+struct PortsEquipment: Decodable {
+    struct Setup: Decodable { let props: [Metadata.Setup.Prop] }
+    struct Motion: Decodable { let setups: [String: Setup] }
+    let motion: Motion
+}
+
 /// The reference data, read as the recipe reads it; `folder` holds the metadata.
 struct PortsInput {
     let ports: PortsFile
+    let props: [String: [Metadata.Setup.Prop]]  // by setup of its motion file
 
     init(folder: URL, metadataPath: String) throws {
         let meta = try loadJSON(PortsMetadata.self, metadataPath)
-        let ports = try JSONDecoder().decode(PortsFile.self, from: Data(contentsOf: folder.appending(path: meta.files.ports)))
-        self.ports = ports
+        let data = try Data(contentsOf: folder.appending(path: meta.files.ports))
+        ports = try JSONDecoder().decode(PortsFile.self, from: data)
+        props = try JSONDecoder().decode(PortsEquipment.self, from: data).motion.setups.mapValues(\.props)
     }
 }
 
@@ -146,8 +155,9 @@ extension Checker {
     /// every frame, the metadata's anchors and layers.
     func portsFile(_ input: Result<PortsInput, Error>) -> CheckResult {
         let name = "15 reference data for ports decodes with Codable and names the metadata's joints"
-        let ports: PortsFile
-        do { ports = try input.get().ports } catch { return .init(name: name, ok: false, detail: "\(error)") }
+        let read: PortsInput
+        do { read = try input.get() } catch { return .init(name: name, ok: false, detail: "\(error)") }
+        let ports = read.ports
         let dof = Dictionary(uniqueKeysWithValues: meta.joints.map { ($0.name, Set($0.dof.keys)) })
         var failures: [String] = []
 
@@ -170,8 +180,9 @@ extension Checker {
             rotations(["root": values.turn], "\(pose) turn")
             if values.rootTranslation.count != 3 { failures.append("\(pose): root translation") }
             anchors(values.hold, pose)
-            if let rings = values.rings, let setup = values.setup { failures += ringsMet(rings, setup: setup, case: values, label: pose) }
-            if let bands = values.bands, let setup = values.setup { failures += bandsMet(bands, setup: setup, case: values, label: pose) }
+            let on = values.setup.flatMap { read.props[$0] } ?? []
+            if let rings = values.rings { failures += ringsMet(rings, props: on, case: values, label: pose) }
+            if let bands = values.bands { failures += bandsMet(bands, props: on, case: values, label: pose) }
         }
         let keyed = ports.motion.clips ?? [:]
         if Set(ports.clips.keys) != Set(keyed.keys) { failures.append("clips \(ports.clips.keys.sorted())") }

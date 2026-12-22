@@ -86,12 +86,12 @@ func jointWorld(_ meta: Metadata, _ local: [Transform], base: simd_float4x4 = ma
     return out
 }
 
-/// The transforms of the nodes `ring` and `strap` of every ring of a setup, held as `hold` (the metadata's form)
-/// says by the joints `world`, else hanging.
-func ringParts(_ meta: Metadata, setup: String, hold: [String: HoldTarget]?, world: [String: simd_float4x4])
+/// The transforms of the nodes `ring` and `strap` of every ring among a setup's props, held as `hold` (the metadata's
+/// form) says by the joints `world`, else hanging.
+func ringParts(_ meta: Metadata, props: [Metadata.Setup.Prop], hold: [String: HoldTarget]?, world: [String: simd_float4x4])
     -> [String: (ring: Transform, strap: Transform)] {
     var out: [String: (ring: Transform, strap: Transform)] = [:]
-    for prop in meta.setups[setup]?.props ?? [] where prop.kind == "ring" {
+    for prop in props where prop.kind == "ring" {
         guard let length = prop.strap, let radius = prop.radius else { continue }
         out[prop.id] = Ring.hanging(strap: length, radius: radius)
         if let (anchor, target) = hold?.first(where: { $0.value.prop == prop.id && $0.value.tilt != nil }),
@@ -107,11 +107,11 @@ func ringParts(_ meta: Metadata, setup: String, hold: [String: HoldTarget]?, wor
     return out
 }
 
-/// Every band of a setup: its free end, the point of its anchor by the joints `world`, and its strand as drawn.
-func bandParts(_ meta: Metadata, setup: String, world: [String: simd_float4x4])
+/// Every band among a setup's props: its free end, the point of its anchor by the joints `world`, and its strand as drawn.
+func bandParts(_ meta: Metadata, props: [Metadata.Setup.Prop], world: [String: simd_float4x4])
     -> [String: (end: SIMD3<Float>, strand: Transform?)] {
     var out: [String: (end: SIMD3<Float>, strand: Transform?)] = [:]
-    for prop in meta.setups[setup]?.props ?? [] where prop.kind == "band" {
+    for prop in props where prop.kind == "band" {
         guard let name = prop.anchor, let place = meta.anchors[name], let joint = place.joint, let m = world[joint],
               let offset = place.offset, let length = prop.length, let longest = prop.longest else { continue }
         let end = (m * SIMD4<Float>(SIMD3<Float>(offset), 1)).xyz
@@ -123,11 +123,11 @@ func bandParts(_ meta: Metadata, setup: String, world: [String: simd_float4x4])
 extension FigureScene {
     /// Puts the rings of a setup where `hold` (the metadata's form) holds them, else hanging, and draws its bands.
     func placeEquipment(setup name: String?, hold: [String: HoldTarget]?) {
-        guard let name, let entity = setups[name] else { return }
+        guard let name, let entity = setups[name], let props = meta.setups[name]?.props else { return }
         let world = jointWorld(meta, rig.jointTransforms, base: rig.transformMatrix(relativeTo: nil))
-        for (id, parts) in bandParts(meta, setup: name, world: world) {
+        for (id, parts) in bandParts(meta, props: props, world: world) {
             guard let node = Self.collect(entity).first(where: { $0.name == id }),
-                  let prop = meta.setups[name]?.props.first(where: { $0.id == id }), let radius = prop.radius,
+                  let prop = props.first(where: { $0.id == id }), let radius = prop.radius,
                   let finish = meta.finishes[prop.finish ?? "plain"] else { continue }
             var strand = node.children.first(where: { $0.name == "band" })
             if strand == nil {
@@ -139,7 +139,7 @@ extension FigureScene {
             strand?.isEnabled = parts.strand != nil
             if let transform = parts.strand { strand?.transform = transform }
         }
-        for (id, parts) in ringParts(meta, setup: name, hold: hold, world: world) {
+        for (id, parts) in ringParts(meta, props: props, hold: hold, world: world) {
             guard let node = Self.collect(entity).first(where: { $0.name == id }),
                   let ring = node.children.first(where: { $0.name == "ring" }),
                   let strap = node.children.first(where: { $0.name == "strap" }) else { continue }
