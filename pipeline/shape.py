@@ -29,6 +29,7 @@ from .lattice import Body, H
 from .paths import BODIES, BODY, BUILD, RIG, build_of
 
 SIDES = np.array([[1.0, 1.0, 1.0], [-1.0, 1.0, 1.0]])  # a landmark of the right side and its mirror image
+SHELL = 0.005  # metres under the skin of the head that go by its map
 FREE = 0.04  # what fat and cavities count in the least squares beside muscle: they take up what is left over
 END = 0.030  # metres from a joint over which a long bone keeps its shape; the shaft between takes the length
 ROUNDS = 8  # solves at most that bring the muscles to their volumes: the stop while a muscle still misses by NEAR
@@ -207,6 +208,8 @@ def bone_maps(skeleton, points, skin_points, spec):
     maps = {"spine_01": body, "vertebrae": vertebrae}
     neck = vertebrae(at["head"][None])[0]
     maps["head"] = Block(at["head"], neck, np.eye(3), head)  # breadth, height, depth
+    if "face" in spec:
+        maps["head"] = _faced(maps["head"], spec["face"].values(), size)
 
     # arm: the shoulder goes with the trunk, every joint after it with the segment before
     limbs, down = spec["limbs"], at["forearm"] - at["upper_arm"]
@@ -248,6 +251,16 @@ def bone_maps(skeleton, points, skin_points, spec):
 
     maps["pelvis"] = _pelvic_map(points, hip, hip_at, body, vertebrae, maps["thigh"], pelvis, size)
     return maps
+
+
+def _faced(base, places, size):
+    """The head's map with its own face: every place moves on by its millimetres on the source, made to size."""
+    at = np.array([place["at"] for place in places], float) / 1000
+    by = np.array([place.get("by", (0.0, 0.0, 0.0)) for place in places], float) / 1000 * size
+    paired = at[:, 0] != 0
+    at = np.concatenate([at, at[paired] * [-1.0, 1.0, 1.0]])
+    by = np.concatenate([by, by[paired] * [-1.0, 1.0, 1.0]])
+    return Bent(base, at, base(at) + by)
 
 
 def _pelvic_map(points, hip, hip_at, body, vertebrae, thigh, spec, size):
@@ -400,7 +413,10 @@ class Tissue:
         names = list(dict.fromkeys(keys))
         share = {name: field.values[..., [j for j, key in enumerate(keys) if key == name]].sum(-1) for name in names}
         self.domain = (sum(share.values()) > 0.5) | self.bone
-        free = self.free = self.domain & ~self.bone
+        # the skin of the head goes as its bones do: its nose and lips have none beneath them that would lead them
+        shell = ndimage.distance_transform_edt(self.domain) * self.spacing < SHELL
+        shell &= ~self.bone & (share["head"] > 0.97)
+        free = self.free = self.domain & ~self.bone & ~shell
         n = int(free.sum())
         at = self.centres[free]
         self.start = np.zeros((n, 3))
@@ -428,6 +444,8 @@ class Tissue:
             own = self.bone & np.isin(self.part, [i for i, key in enumerate(part_keys, start=1) if key == name])
             self.fixed[own] = maps[name](self.centres[own])
             self.fixed_slope[own] = _slopes(maps[name], self.centres[own], self.spacing)
+        self.fixed[shell] = maps["head"](self.centres[shell])
+        self.fixed_slope[shell] = _slopes(maps["head"], self.centres[shell], self.spacing)
         # the way to the skin: up the depth below it, evened out
         depth = ndimage.gaussian_filter(ndimage.distance_transform_edt(self.domain), 2.0)
         way = np.stack(np.gradient(depth), axis=-1)[free]
@@ -442,6 +460,7 @@ class Tissue:
         self.limb = np.where(free, np.maximum(field.limb, 0), -1)
         of_part = np.array([0, *(limb_of_key[key] for key in part_keys)])
         self.limb[self.bone] = of_part[self.part[self.bone]]
+        self.limb[shell] = 0
         self.joined = field.one_piece
         self.limbs = len(skeleton.config["limbs"]) + 1
         self._links(log)

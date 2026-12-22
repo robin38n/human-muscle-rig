@@ -39,6 +39,57 @@ trunk:
 
 head: [1.043, 1.039, 1.033]   # ANSUR: breadth, tragion to the top, length: her head is nearly as large as his
 
+# Her face beside his made as much smaller as `head` says: how far places of it move, in millimetres on the source's man (x
+# to the left, y up, z to the front; the right side), so that the distances between them have women's ratios to men's.
+#   KES  Kesterke et al. 2016 (PMC4841054), 3D photographs of 360 women and 222 men aged 22 to 25: breadth between the angles
+#        of the jaw 0.929, least breadth of the forehead 0.941, nose 0.899, mouth 0.948, between the eyes 0.947; height from the
+#        root of the nose to the mouth 0.954 and to the chin 0.935, skin of the upper lip 0.893 and under the lower 0.877,
+#        the lips' red 0.99; depth from the ear to the root of the nose 0.939, under it 0.935, to the chin 0.919
+#   RAS  Rasheed et al. 2026 (PMC13395399), 216 adults of 18 to 30: the brow stands 6.3 against 7.6 mm out over the nose
+#   KIB  Kim et al. 2026 (PMC12943783), 3D CT of 275: chins pointed in 82 % of the women, square or round in 79 % of the men
+#   ANS  ANSUR II: breadth of the cheekbones 0.950, protrusion of the ears 0.892
+#   GAO  Gao et al. 2025 (PMC11744102), 3D scans of 101 adults of 18 to 30: brows 0.883 as long, their lower edge 14.6
+#        against 13.1 mm over the middle of the pupil
+face:
+  glabella: {at: [0, 1547, 178], by: [0, 0, -2.8]}                # RAS, KES
+  brow_ridge: {at: [-24, 1546, 175], by: [0, 0, -2.6]}
+  brow_side: {at: [-45, 1543, 158], by: [0.7, 0, -1.6]}
+  forehead: {at: [0, 1585, 170], by: [0, 0, -0.4]}
+  temple: {at: [-60, 1558, 130], by: [1.4, 0, 0]}                 # KES
+  nasion: {at: [0, 1532, 176], by: [0, 0, -1.5]}
+  eye: {at: [-31, 1519, 155], by: [0, 0, -1.1]}
+  inner_corner: {at: [-19, 1517, 163], by: [0.3, 0, -1.2]}
+  rhinion: {at: [0, 1505, 195], by: [0, 0, -2.0]}
+  tip: {at: [0, 1482, 204], by: [0, 0.3, -2.6]}
+  wing: {at: [-18, 1484, 186], by: [1.2, 0.2, -2.0]}
+  under_nose: {at: [0, 1473, 192], by: [0, 0, -2.1]}
+  upper_lip: {at: [0, 1465.5, 194], by: [0, 1.1, -2.2]}
+  mouth: {at: [0, 1459, 186], by: [0, 0.6, -2.2]}
+  mouth_corner: {at: [-26, 1458, 173], by: [0.5, 0.6, -1.9]}
+  lower_lip: {at: [0, 1451, 191], by: [0, 0.5, -2.5]}
+  under_lip: {at: [0, 1441, 184], by: [0, 1.5, -2.9]}
+  chin: {at: [0, 1430, 186], by: [0, 2.6, -3.2]}
+  chin_low: {at: [0, 1417, 170], by: [0, 3.1, -3.2]}
+  chin_side: {at: [-22, 1424, 170], by: [2.2, 2.9, -3.1]}         # KIB
+  jaw_body: {at: [-42, 1436, 142], by: [2.0, 1.8, -2.0]}
+  gonion: {at: [-56, 1450, 102], by: [2.1, 0.6, -0.6]}            # KES
+  zygion: {at: [-68, 1500, 118], by: [1.1, 0, 0]}                 # ANS
+  cheek: {at: [-45, 1492, 158], by: [0.7, 0, -1.4]}
+  helix: {at: [-88, 1528, 66], by: [1.5, 0, 0]}                   # ANS
+  # and what stays
+  crown: {at: [0, 1640, 85]}
+  crown_side: {at: [-55, 1620, 80]}
+  side: {at: [-77, 1575, 70]}
+  back: {at: [0, 1545, -18]}
+  back_low: {at: [-30, 1500, 0]}
+  porion: {at: [-62, 1507, 82]}
+  mastoid: {at: [-58, 1478, 66]}
+  neck: {at: [-45, 1420, 60]}
+  neck_front: {at: [0, 1395, 120]}
+  neck_side: {at: [-55, 1395, 80]}
+  nape: {at: [0, 1420, 15]}
+  middle: {at: [0, 1500, 80]}
+
 # Her brows beside where the skin would take them (GAO): millimetres up along the forehead, and how long and how high they
 # are (their height is not measured).
 brows: {up: 2.0, length: 0.915, height: 0.85}
