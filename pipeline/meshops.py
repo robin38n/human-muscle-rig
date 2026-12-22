@@ -116,15 +116,16 @@ def crossing(V, F, asked=None):
     return np.unique(np.concatenate([a[apart], b[apart]]))
 
 
-def refine(V, F, inside):
+def refine(V, F, inside, longer=0.0):
     """Split the faces with a corner where `inside` once into four, their neighbours into two or three, so that no
-    edge has a point in its middle on one side only. Returns (vertices, faces)."""
+    edge has a point in its middle on one side only; edges not `longer` stay whole. Returns (vertices, faces)."""
     n = len(V)
     E = np.sort(np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2), axis=1)
     edges, which = np.unique(E, axis=0, return_inverse=True)
     which = which.reshape(-1, 3)
     split = np.zeros(len(edges), bool)
     split[which[inside[F].any(axis=1)].ravel()] = True
+    split &= np.linalg.norm(V[edges[:, 1]] - V[edges[:, 0]], axis=1) > longer
     index = np.full(len(edges), -1)
     index[split] = n + np.arange(split.sum())
     mid = index[which]  # the middle of edges 01, 12, 20 of each face, -1 where not split

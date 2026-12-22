@@ -236,7 +236,7 @@ def test_raising_the_arms_draws_on_the_skin_of_the_flank_not_on_a_strip_of_it(bu
     times, area, matrices = _stretched(built, beneath, "arms_overhead")
     # Taken from the muscles beneath alone, the weights tore it 11 times its length at the end of the armpit's fold.
     assert np.average(times > 3, weights=area) < 0.004
-    assert np.quantile(times, 0.999) < 6
+    assert np.quantile(times, 0.999) < 4
     shown, hit = cover.through(built.layers["skin"], [], matrices)
     assert shown / hit < 0.0005
 
@@ -245,6 +245,20 @@ def test_raising_the_arms_draws_on_the_skin_of_the_flank_not_on_a_strip_of_it(bu
 def test_the_skin_hardly_stretches_beyond_three_times_in_deep_poses(built, beneath, name):
     times, area, _ = _stretched(built, beneath, name)
     assert np.average(times > 3, weights=area) < 0.006
+
+
+def test_the_armpit_s_fold_is_open_to_its_end(built):
+    """Arm and flank lie apart up there too. Where the making of her outline closed the fold its faces shrank to a
+    tenth, and a raised arm tore them."""
+    skin, sk = built.layers["skin"], built.skeleton
+    V, same = np.unique(skin.V.astype(np.float64), axis=0, return_inverse=True)
+    F = same.reshape(-1)[skin.F.astype(np.int64)]
+    N, tree = meshops.vertex_normals(V, F), meshops.triangle_tree(V, F)
+    x, y, z = sk.positions[sk.index("upper_arm_r")]
+    near = np.abs(V - (x + 0.02, y - 0.1, z + 0.04)) < (0.05, 0.05, 0.08)
+    gaps = [tree.ray_cast(V[k] + 1e-6 * N[k], N[k], 0.012)[3] for k in np.flatnonzero(near.all(axis=1))]
+    gaps = np.array([gap for gap in gaps if gap is not None])
+    assert len(gaps) > 100 and np.quantile(gaps, 0.05) > 0.0025, np.quantile(gaps, [0, 0.05, 0.5])
 
 
 def test_the_armpit_s_fold_ends_where_the_axilla_lies(built):
@@ -336,6 +350,18 @@ def test_her_skin_is_thinner_and_her_fat_thicker_than_his():
         assert subcutis.literature_fat(name, "female") > subcutis.literature_fat(name, "male"), name
 
 
+def test_the_breast_runs_out_into_the_chest_without_an_edge():
+    s, rises = np.linspace(0, 1.6, 1601), []
+    for b in (1.05, 1.7):
+        rise = breast.heights(s, np.full(len(s), b), np.ones(len(s), bool), 1.0)
+        assert rise[0] == pytest.approx(1, abs=1e-3) and (np.diff(rise) <= 0).all()
+        assert np.allclose(rise[s < 0.8], (1 - s[s < 0.8] ** 2) ** b, atol=0.01)
+        assert (rise[s >= 1.3] == 0).all() and rise[s < 1.3].min() < 2e-4
+        rises.append(rise)
+    slope = np.diff(rises[0]) / np.diff(s)
+    assert np.abs(np.diff(slope)[s[1:-1] < 1.29]).max() < 0.02  # it fell to the chest at 1.9 and stopped there
+
+
 def test_only_she_has_breasts():
     assert breast.spec("male") is None
     own = breast.spec("female")
@@ -353,6 +379,17 @@ def test_refining_leaves_no_point_in_the_middle_of_an_edge():
     assert np.array_equal(V2[: len(V)], V)
     E = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2)
     assert (cKDTree((V[E[:, 0]] + V[E[:, 1]]) / 2).query(V2[len(V) :])[0] < 1e-12).all()  # new points: middles
+
+
+def test_refining_can_leave_short_edges_whole():
+    V, F = box((0, 0, 0), (0.01, 0.01, 0.001))
+    V2, F2 = meshops.refine(V, F, np.ones(len(V), bool), 0.005)
+    assert meshops.edge_stats(F2) == (0, 0) and np.isclose(meshops.area(V2, F2), meshops.area(V, F))
+    corners = np.array([(x, y, 0.0005) for x in (0, 0.01) for y in (0, 0.01)])
+    assert cKDTree(V2).query(corners)[0].min() > 0.0004  # no point in the middle of the four edges of 1 mm
+    assert len(V2) == len(V) + 14  # one in that of the others and of the diagonals
+    whole = meshops.refine(V, F, np.ones(len(V), bool), 0.02)
+    assert np.array_equal(whole[0], V) and len(whole[1]) == len(F)
 
 
 def test_refining_splits_both_sides_alike():
@@ -399,7 +436,8 @@ def test_her_breasts_are_smooth_and_face_the_front_at_every_height(built):
     if not own:
         return
     skin = built.layers["skin"]
-    V, F = skin.V.astype(np.float64), skin.F.astype(np.int64)
+    V, same = np.unique(skin.V.astype(np.float64), axis=0, return_inverse=True)  # closed over the borders of its cells
+    F = same.reshape(-1)[skin.F.astype(np.int64)]
     foot = breast.footprint(V, own, np.ones(len(V), bool))
     assert foot["front"][foot["s"] < 0.8].all()  # a row of the trunk taken for its back would stay flat
     inside = F[(foot["s"][F] < 1).all(axis=1)]
@@ -434,7 +472,9 @@ def test_her_breasts_move_with_the_rib_cage_not_the_arms(built):
     skin, fat = built.layers["skin"], built.layers["fat"]
     V = np.concatenate([skin.V, fat.V]).astype(np.float64)  # the skin sets the frame: floor, stature, bust point
     foot = breast.footprint(V, own, np.ones(len(V), bool))
-    here = (foot["s"] < 0.8) & foot["front"]
-    assert here[: len(skin.V)].sum() > 100 and here[len(skin.V) :].sum() > 100
     share = np.concatenate([_arm_share(skin, built.skeleton), _arm_share(fat, built.skeleton)])
-    assert share[here].max() < 0.01
+    # its middle not at all; towards the edge a raised arm draws the skin along, 13 mm at 0.8 of the radius
+    for radius, most in ((0.6, 0.001), (0.8, 0.06)):
+        here = (foot["s"] < radius) & foot["front"]
+        assert here[: len(skin.V)].sum() > 100 and here[len(skin.V) :].sum() > 100
+        assert share[here].max() < most, radius

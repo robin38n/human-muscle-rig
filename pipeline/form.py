@@ -26,11 +26,14 @@ WAIST = 0.018  # shares of her stature over which what is asked is evened out, s
 BEND = 0.012  # shares of her stature over which the move is evened out along the body, where its levels end too
 ROUNDS = 10  # rounds of measuring and moving
 MOST = 0.04  # metres
+SETTLE = 4  # and more of them, in which what her fat refuses is spread along the trunk
 SHARE = 0.42  # of a gap to another part of the skin that one side may take
+OPEN = 0.003  # metres of it that stay between them besides, so that arm and flank do not close the armpit's fold
 FAR = 0.05  # metres: a limit farther off is none
 LIMIT_EVEN = 0.01  # metres over which the limits of a move are evened out
 KEEP = 0.6  # the share of her fat that stays at least wherever her measures ask for less
 ROUND = 0.01, 2  # metres over which the move is evened out where it has come to a limit, and how often
+TOGETHER = 0.012  # metres over which its direction is: a fold stays open, as both walls go the same way at its end
 EVEN = 0.035  # metres over which the difference of the fat is evened out along the skin
 
 
@@ -159,7 +162,8 @@ def shaped(V, F, N, mirror, moves, room, thinnest, segment, skeleton, diffuse, l
     for k in np.flatnonzero(moves > 0):  # across a gap to another part of the skin each takes less than half of it
         _, _, face, gap = surface.ray_cast(V[k] + 1e-5 * N[k], N[k], 0.08)
         if gap is not None:
-            most[k] = SHARE * gap * (2 - moves[F[face]].mean())  # and its share too where that stays, as a hand does
+            # and its share too where that stays, as a hand does
+            most[k] = SHARE * max(gap - OPEN, 0) * (2 - moves[F[face]].mean())
     i, j = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]).T
 
     def under(limit):
@@ -174,8 +178,8 @@ def shaped(V, F, N, mirror, moves, room, thinnest, segment, skeleton, diffuse, l
         return np.minimum(low, low[mirror])
 
     # on the whole KEEP of her fat stays, less of it only over a bone or a muscle that stands out
-    most = under(most)
-    least = np.maximum(-under(np.maximum(room - thinnest, 0)), diffuse(KEEP * fat - np.minimum(room, FAR), EVEN / 2))
+    most, floor = under(most), -under(np.maximum(room - thinnest, 0))
+    least = np.maximum(floor, diffuse(KEEP * fat - np.minimum(room, FAR), EVEN / 2))
 
     def within(metres):
         return np.clip(metres, np.minimum(least, most) * moves, most)
@@ -183,30 +187,36 @@ def shaped(V, F, N, mirror, moves, room, thinnest, segment, skeleton, diffuse, l
     def lifted(metres):
         for _ in range(ROUND[1]):  # no edge where a limit begins
             metres = diffuse(within(metres), ROUND[0])
-        out = V + N * metres[:, None]
+        out = V + diffuse(N * metres[:, None], TOGETHER)
         return (out + out[mirror] * [-1, 1, 1]) / 2
 
     height = (V[:, 1] - V[:, 1].min()) / np.ptp(V[:, 1])
     even = np.zeros((len(levels), 3))  # metres further out at each level, at its sides, its front and its back
-    for _ in range(ROUNDS):
+    trunk = np.array([limb == "trunk" for limb, *_ in levels])
+    aims = sizes = np.array([asked for _, _, asked, _ in levels])
+    for turn in range(ROUNDS + SETTLE):
+        if turn == ROUNDS:  # what her fat refuses would leave a corner in her waist: it runs out along the trunk
+            over = ndimage.gaussian_filter1d((sizes - aims)[trunk], WAIST / EVERY, axis=0, mode="nearest")
+            aims, least = aims.copy(), floor
+            aims[trunk] += over
         metres = more + _between(V, N, levels, even, arm) * moves
-        moved, off = lifted(metres), []
-        for k, (limb, share, asked, behind) in enumerate(levels):
+        moved, sizes = lifted(metres), np.zeros_like(aims)
+        for k, (limb, share, _, behind) in enumerate(levels):
             breadth, depth, girth = _size(_section(moved, F, share, limb))
+            sizes[k] = (breadth, depth) if limb == "trunk" else girth
             if limb == "trunk":
-                wide, deep = np.subtract(asked, (breadth, depth)) / 2
+                wide, deep = (aims[k] - sizes[k]) / 2
                 missing = np.array([wide, 2 * (1 - behind) * deep, 2 * behind * deep])
                 # what its limits refuse is asked no further, or the skin beside it would go in for it
                 stuck = [(metres[v] <= least[v] * moves[v]).all() for v in _outermost(moved, height, share, ~arm)]
                 stuck[1] = stuck[2] = stuck[1] or stuck[2]
                 missing[(missing < 0) & stuck] = 0
-                off.append(((breadth - asked[0]) * 1000, (depth - asked[1]) * 1000, share))
             else:
-                missing = np.full(3, (asked[0] - girth) / (2 * np.pi))
-                off.append(((girth - asked[0]) * 1000, 0.0, share))
+                missing = np.full(3, (aims[k, 0] - girth) / (2 * np.pi))
             even[k] = np.clip(even[k] + 0.8 * missing, -MOST, MOST)
     for limb in ("trunk", "leg", "arm"):
-        mine = np.array([o for (name, *_), o in zip(levels, off) if name == limb])
+        mine = np.array([(*(size - asked) * 1000, share)
+                         for (name, share, asked, _), size in zip(levels, sizes) if name == limb])  # fmt: skip
         what = [("breadth", 0), ("depth", 1)] if limb == "trunk" else [("girth", 0)]
         worst = [(name, *mine[np.abs(mine[:, k]).argmax()][[k, 2]]) for name, k in what]
         log(f"outline: her {limb} off what is asked by at most "

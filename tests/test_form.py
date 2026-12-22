@@ -49,7 +49,7 @@ def _skin(body):
 def test_her_girths_have_the_ratios_of_women_s_to_men_s(monkeypatch):
     monkeypatch.setattr(form, "_his_skin", lambda: _skin(BODIES[0]))
     V, F = _skin(HERS)
-    for limb, off in (("trunk", 0.012), ("leg", 0.006), ("arm", 0.006)):
+    for limb, off in (("trunk", 0.007), ("leg", 0.004), ("arm", 0.004)):
         for _, share, asked, _ in form._asked(limb, np.array(form.spec(HERS)[limb])):
             if limb == "trunk" and share > 0.655:
                 continue  # the breasts come on top
@@ -59,7 +59,7 @@ def test_her_girths_have_the_ratios_of_women_s_to_men_s(monkeypatch):
 
 
 @with_blender
-def test_no_ridge_runs_round_her_hips():
+def test_no_ridge_runs_round_her_hips_and_no_corner_round_her_waist():
     """The profile of her back, from the side and from behind, bends nowhere as an edge does."""
     if not (build_of(HERS) / "cover.pkl").exists():
         pytest.skip("build the female cover first")
@@ -68,6 +68,6 @@ def test_no_ridge_runs_round_her_hips():
     heights = low + tall * np.arange(0.50, 0.68, 0.008)
     lines = [[tree.ray_cast((-x, y, -0.5), (0, 0, 1))[0][2] for y in heights] for x in (0.05, 0.07, 0.09, 0.105, 0.11)]
     lines.append([form._section(V, F, (y - low) / tall, "trunk")[:, 0].min() for y in heights])
-    for line in lines:
+    for line, most in zip(lines, [22] * 5 + [12]):  # degrees; 38 at the ridge there was, 28 and 20 at the waist
         slope = np.degrees(np.arctan2(np.diff(line), np.diff(heights)))
-        assert np.abs(np.diff(slope)).max() < 32, np.round(slope)  # degrees; 38 at the ridge there was
+        assert np.abs(np.diff(slope)).max() < most, np.round(slope)

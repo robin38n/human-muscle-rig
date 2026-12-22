@@ -21,6 +21,7 @@ from .paths import BODIES, BODY, build_of
 
 THORAX = ("ribs", "costal_cartilage", "sternum")  # the bones whose weights the breast takes
 WEIGHT_FADE = (0.8, 1.15)  # the breast's share of the thorax weights falls from 1 to 0 between these footprint radii
+CREASE = 0.1  # of the profile's height, over which it runs out into the chest: 6 mm to either side of the edge
 SEARCH = (0.0, 0.12)  # metres of projection searched for the bust's depth
 INSIDE = 0.92  # the gland stays within this much of the breast's footprint, where the chest's depot is
 ROOM = 0.001  # metres the gland needs between the layers of fat in front of and behind it
@@ -127,8 +128,10 @@ def directions(V, F, N, own):
 
 
 def heights(s, b, front, projection):
-    """Metres each vertex rises: `projection` at the bust point, (1 - s²)^b of it out to the footprint's edge."""
-    return np.where((s < 1) & front, projection * np.clip(1 - s**2, 0, 1) ** b, 0.0)
+    """Metres each vertex rises: `projection` at the bust point, (1 - s²)^b of it out to the footprint's edge. There it
+    runs out as the skin over its fat does, without an edge: at 1.3 radii a few thousandths of a millimetre are left."""
+    fall = CREASE * np.logaddexp(0, (1 - s**2) / CREASE)
+    return np.where((s < 1.3) & front, projection * fall**b, 0.0)
 
 
 def _section(V, F, y, keep):

@@ -53,6 +53,9 @@ THICKEST = max(subcutis.load()["skin"].values()) / 1000  # metres of the thickes
 CLEAR = THICKEST + 0.001  # initial padding over the drawn meshes, except in the hand and the axillary fold
 TERRACES = 2.6  # Gaussian sigma in voxels of the distance to the skin of a carried body
 WAVES = 0.018  # metres over which the skin of a carried body is evened out
+# shares of her stature between which her waist lies and over which it begins and ends, and the metres over which the
+# skin is evened out there up and down the body
+WAIST, WAIST_EVEN = (0.55, 0.70, 0.04), 0.04
 CUFF = 0.06  # metres before the finer skin of head, hands and feet over which that padding thins
 GROIN_OPEN = 0.025  # radius of the ball that the groin is opened with: what is thinner there goes
 GROIN_BELOW, GROIN_ABOVE = 0.15, 0.02  # metres below and above the pubic symphysis where it is opened
@@ -74,6 +77,7 @@ BENEATH = 16  # the skin's weights: the mean of those of the full model's vertic
 UNDER = 0.003  # metres under the skin where a vertex's or face's segment is read on the lattice
 MARGIN = 0.0008  # room for the surfaces between vertices, where a triangle can cut across a bulge
 FINE_EDGE = 0.0015  # metres: longer edges are halved along the borders of the lips, twice that of brows and nails
+COARSE = 0.006  # metres: longer edges are halved where she rises into breasts
 FINE_MARGIN, FINE_BLEND = 0.0004, 0.004  # the same on the smaller triangles of head, hands and feet; metres over which
 #                                          thicknesses and lifts blend there
 FACE_CLEAR = 0.0003  # leave room for both surfaces to round to the compressed GLB's position grid
@@ -283,14 +287,16 @@ def _neighbour_mean(V, F):
     return diags(1 / graph.sum(axis=1).A1) @ graph
 
 
-def _diffuse(V, F, values, width):
+def _diffuse(V, F, values, width, upright=False):
     """Blend vertex values along the surface, even where an arm lies against the trunk. One implicit step of
     heat diffusion, with diffusion length `width` in metres. In two dimensions the mean squared travel of a
-    random walk in one step is the mean squared edge length.
+    random walk in one step is the mean squared edge length. `upright`: only up and down the body.
     """
     i, j = _edges(F)[0].T
     distance2 = np.sum((V[i] - V[j]) ** 2, axis=1)
     rates = (width**2 / np.bincount(i))[i] / np.maximum(distance2, 1e-12)
+    if upright:
+        rates *= 2 * (V[i, 1] - V[j, 1]) ** 2 / np.maximum(distance2, 1e-12)
     graph = coo_matrix((rates, (i, j)), shape=(len(V), len(V))).tocsc()
     return spsolve(diags(1 + graph.sum(axis=1).A1, format="csc") - graph, values)
 
@@ -722,8 +728,9 @@ def _refined(V, F, log):
     return V, F
 
 
-def _outlined(V, F, N, mirror, part, beneath, segment, skeleton, log):
-    """The skin of a carried body moved to its own outline (form.shaped)."""
+def _outlined(V, F, N, mirror, part, beneath, segment, fold, skeleton, log):
+    """The skin of a carried body moved to its own outline (form.shaped). `fold`: how near every point is to the end of
+    an armpit's fold, 1 there: evening out would draw it together."""
     mean, n = _neighbour_mean(V, F), N
     for _ in range(12):
         n = _unit(n + mean @ n)
@@ -737,7 +744,16 @@ def _outlined(V, F, N, mirror, part, beneath, segment, skeleton, log):
     smooth = even(V, WAVES)
     for _ in range(2):
         smooth = smooth + even(V - smooth, WAVES)
-    V = V + (moves * (1 - form.cleft(V, N)))[:, None] * (smooth - V)
+    # The carried trunk steps out over the hip bone all round, which her fat covers: a line ran round her waist. Evened
+    # out up and down the body alone, the furrow of her spine stays.
+    trunk = np.isin(segment, [subcutis.SEGMENTS.index(name) for name in ("abdomen", "back", "buttocks")])
+    low, high, over = WAIST
+    height = (V[:, 1] - V[:, 1].min()) / np.ptp(V[:, 1])
+    waist = np.clip(np.minimum(height - low, high - height) / over, 0, 1)
+    waist = even(trunk * waist**2 * (3 - 2 * waist), WAVES)
+    step = np.einsum("nd,nd->n", _diffuse(V, F, smooth, WAIST_EVEN, upright=True) - smooth, n)
+    smooth = smooth + n * (waist * step)[:, None]
+    V = V + (moves * (1 - form.cleft(V, N)) * (1 - fold))[:, None] * (smooth - V)
     V = (V + V[mirror] * [-1, 1, 1]) / 2
     return form.shaped(V, F, n, mirror, moves, room, MIN_FAT, segment, skeleton, even, log)
 
@@ -818,7 +834,7 @@ def _assemble(log):
     V, F = _refined(*graft.lidded(*graft.thinned(V, F, region, TRIANGLES, log), log), log)
     own = breast.spec()
     if own:  # finer faces where she rises into breasts
-        V, F = meshops.refine(V, F, breast.footprint(V, own, np.ones(len(V), bool))["s"] < 1.15)
+        V, F = meshops.refine(V, F, breast.footprint(V, own, np.ones(len(V), bool))["s"] < 1.15, COARSE)
         V = (V + V[lite.mirror_map(V)] * [-1, 1, 1]) / 2
     part = owner(V)
     fine, limb_end = part > 0, np.isin(part, (2, 3, 5))
@@ -836,7 +852,9 @@ def _assemble(log):
     if (vertex_seg < 0).any():
         raise RuntimeError("Cannot assign a thickness outside the body's lattice")
     if form.spec():  # as carried it has his shape
-        V = _outlined(V, F, N, mirror, part, _Beneath(m), vertex_seg, skeleton, log)
+        near = np.clip(1 - fold.query(_right(V))[0] / SLIM, 0, 1)
+        near = near**2 * (3 - 2 * near)
+        V = _outlined(V, F, N, mirror, part, _Beneath(m), vertex_seg, near, skeleton, log)
         mirror, N = _symmetric(V, F)
     beneath, bare, round_ = _Beneath(m), detail.bare(_right(V)), detail.bare(_right(V), BARE_ROUND)
     wanted = _wanted(V, F, vertex_seg, fine, skeleton)
@@ -870,7 +888,7 @@ def _assemble(log):
     middle = np.mean([skeleton.positions[skeleton.index(name), 1] for name in ("neck_02", "head")])
     free = ~limb_end & ((part == 0) | (V[:, 1] < middle))  # over it hardly anything follows the shoulders
     if own:
-        free &= ribs < 0.5
+        free &= ribs < 1  # what goes wholly with the ribs; at its border the skin gives way evenly
     W = drape.fitted(V, F, W, _diffuse(V, F, W, drape.REACH), mirror, m, free, log)
     # Use the skin's exposure for both layers. Soften isolated dark samples and the shadow of a resting
     # arm on the flank, which stays baked into the palette when the arm lifts.
