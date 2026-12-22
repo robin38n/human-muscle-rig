@@ -105,7 +105,7 @@ class Figure:
 
     def __init__(self, m, light, motion):
         self.m, self.light, self.sk, self.motion = m, light, m.skeleton, motion
-        self.skin, self.stands, self.mass = pose.Surface(m), pose.Surface(light), balance.Mass(m.skeleton)
+        self.skin, self.stands, self.mass = pose.Surface(m), pose.Surface(light), balance.segments(m.skeleton)
         self.lead = self.skin.joints[np.arange(len(self.skin.joints)), np.argmax(self.skin.weights, axis=1)]
         self.V = np.concatenate([layer.V for layer in m.layers.values()])
 

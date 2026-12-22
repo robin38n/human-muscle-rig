@@ -1,12 +1,12 @@
 """Checks on the body in every authored pose and clip frame: deformation, structures kept apart, limbs out of the
 trunk, the ends of the joint limits, and left/right symmetry."""
 
-import threading
+import itertools
 
 import numpy as np
 
 from .. import catalog, parallel, pose
-from . import keep_worst
+from . import TIE, keep_worst
 
 STRETCH_LIMIT = (0.35, 2.8)  # a triangle whose area changes beyond this range counts as distorted
 # per pose or clip frame: share of triangles that may be distorted or flipped, range of per-structure volume change.
@@ -39,66 +39,109 @@ LITE_JOINT_LIMITS = {"distorted": 0.36, "flipped": 0.22}
 BENT = {"shin": {"rotation": ("flexion", 90)}}
 
 
-_rest = {}  # id of a layer: its rest positions, faces and cells as last seen, and what `faces` reads of them
-_rest_lock = threading.Lock()
-
-
-def _at_rest(layer):
-    """What `faces` measures on a layer in the rest pose: its positions and faces as it computes with them, the
-    areas and normals of the faces, the cell of each face and the volume of each cell. Worked out once per layer
-    while its rest positions, faces and cells stay as they are."""
-    from .. import meshops
-
-    with _rest_lock:
-        known = _rest.get(id(layer))
-        if known and all(np.array_equal(a, b) for a, b in zip(known[0], (layer.V, layer.F, layer.cell))):
-            return known[1]
-    V0 = layer.V.astype(np.float64)
-    F = layer.F.astype(np.int64)
-    n0 = np.cross(V0[F[:, 1]] - V0[F[:, 0]], V0[F[:, 2]] - V0[F[:, 0]])
-    cells_of = layer.cell[F[:, 0]]
-    vol0 = np.bincount(cells_of, np.einsum("ij,ij->i", V0[F[:, 0]], np.cross(V0[F[:, 1]], V0[F[:, 2]])))
-    found = V0, F, meshops.face_areas(V0, F), n0, cells_of, vol0
-    with _rest_lock:
-        _rest[id(layer)] = ((layer.V.copy(), layer.F.copy(), layer.cell.copy()), found)
-        while len(_rest) > 16:  # the layers of the models of a run; older ones are let go
-            del _rest[next(iter(_rest))]
-    return found
-
-
-def each_frame(qs, compute):
-    """[`compute(q)`] of the frames with local rotations `qs`, each pose of the body once, in threads (NumPy and SciPy
-    let go of Python's lock)."""
+def each_frame(skeleton, qs, compute):
+    """What `compute` gives for each of the frames with local rotations `qs`, each pose of the body once: it takes the
+    skin matrices of a block of frames (F, J, 4, 4) and gives a list. In threads (NumPy and SciPy let go of Python's
+    lock)."""
     unique = {q.tobytes(): q for q in qs}
-    found = dict(zip(unique, parallel.tmap(compute, list(unique.values()))))
+    if not unique:
+        return []
+    stack = pose.skin_matrices(skeleton, pose.world_matrices(skeleton, np.array(list(unique.values()))))
+    blocks = [stack[k : k + pose.BLOCK] for k in range(0, len(stack), pose.BLOCK)]
+    found = dict(zip(unique, itertools.chain.from_iterable(parallel.tmap(compute, blocks))))
     return [found[q.tobytes()] for q in qs]
 
 
-def faces(m, q):
-    """One posed frame, face by face over all layers in order: the cell of each face, whether it counts, whether it is
-    distorted and whether it has flipped; and the volume change of every structure (cell)."""
-    from .. import meshops
+def _corners(P, F):
+    """The corners of the faces F at the positions P, each as its three coordinates."""
+    axes = [np.ascontiguousarray(P[:, a]) for a in range(3)]
+    return [[axis[F[:, k]] for axis in axes] for k in range(3)]
 
-    matrices = pose.skin_matrices(m.skeleton, pose.world_matrices(m.skeleton, q))
-    cell, counted, distorted, flipped, volume = [], [], [], [], {}
-    for layer in m.layers.values():
-        V0, F, a0, n0, cells_of, vol0 = _at_rest(layer)
-        V1 = pose.skin(V0, layer.joints, layer.weights, matrices)
-        ok = a0 > 1e-6  # ignore triangles under 1 mm2: their ratio is noise
-        ratio = meshops.face_areas(V1, F) / np.where(ok, a0, 1.0)
+
+def _dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _cross(a, b):
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def _across(a, b, c):
+    """Of faces by their corners: the normals, twice as long as the faces are large."""
+    return _cross([q - p for p, q in zip(a, b)], [q - p for p, q in zip(a, c)])
+
+
+class Faces:
+    """The faces of a model in posed frames against the rest pose, listed by the joint that carries them (`cell`: the
+    cell of each; `counted`: whether its ratio is no noise, a triangle over 1 mm2)."""
+
+    def __init__(self, m, surface=None):
+        self.surface = surface = surface or pose.Surface(m)
+        self.skeleton = m.skeleton
+        lead = surface.joints[surface.faces[:, 0], 0]
+        order = np.argsort(lead, kind="stable")
+        self.F = np.asfortranarray(surface.faces[order])
+        ends = np.searchsorted(lead[order], np.arange(len(m.skeleton.names) + 1))
+        self.carried = [(j, slice(a, b)) for j, (a, b) in enumerate(zip(ends, ends[1:])) if a < b]
+        self.cell = surface.cell[self.F[:, 0]]
+        corners = _corners(surface.V, self.F)
+        self.normals = np.array(_across(*corners))
+        area = np.sqrt(_dot(self.normals, self.normals)) / 2
+        self.counted = area > 1e-6
+        self.area = np.where(self.counted, area, 1.0)
+        of, self.solids = surface.cell[surface.faces[:, 0]], {}
+        for c in (int(c) for layer in m.layers.values() for c in np.unique(layer.cell[layer.F[:, 0]])):
+            own, faces = np.unique(surface.faces[of == c], return_inverse=True)
+            if volume := self._volume(surface.V[own], faces):
+                self.solids[c] = own, faces, volume
+        self.volume = np.array([volume for *_, volume in self.solids.values()])
+
+    @staticmethod
+    def _volume(P, faces):
+        """Six times what the faces enclose: the tetrahedra from them to the origin (all meshes are closed)."""
+        a, b, c = (P[faces[:, k]] for k in range(3))
+        return np.bincount(np.zeros(len(faces), int), np.einsum("ij,ij->i", a, np.cross(b, c)))[0]
+
+    def judged(self, P, matrices):
+        """Of a frame with the vertices at P and these skin matrices, per face whether it is distorted and whether it
+        has flipped, and the volume change of every structure (cell)."""
+        corners = _corners(P, self.F)
+        n = _across(*corners)
+        ratio = np.sqrt(_dot(n, n)) / 2 / self.area
+        distorted = self.counted & ((ratio < STRETCH_LIMIT[0]) | (ratio > STRETCH_LIMIT[1]))
         # a triangle that turns against its rest normal (rotated with its dominant joint) has flipped
-        n1 = np.cross(V1[F[:, 1]] - V1[F[:, 0]], V1[F[:, 2]] - V1[F[:, 0]])
-        R = matrices[layer.joints[F[:, 0], 0], :3, :3]
-        turned = np.einsum("ij,ij->i", np.einsum("nij,nj->ni", R, n0), n1) < 0
-        cell.append(cells_of)
-        counted.append(ok)
-        distorted.append(ok & ((ratio < STRETCH_LIMIT[0]) | (ratio > STRETCH_LIMIT[1])))
-        flipped.append(ok & turned)
-        # volume per structure (all meshes are closed, so the signed volume is meaningful)
-        vol1 = np.bincount(cells_of, np.einsum("ij,ij->i", V1[F[:, 0]], np.cross(V1[F[:, 1]], V1[F[:, 2]])))
-        for c in np.flatnonzero(vol0):
-            volume[int(c)] = float(vol1[c] / vol0[c])
-    return *map(np.concatenate, (cell, counted, distorted, flipped)), volume
+        turned = np.empty_like(self.normals)
+        for j, own in self.carried:
+            turned[:, own] = matrices[j, :3, :3] @ self.normals[:, own]
+        flipped = self.counted & (_dot(turned, n) < 0)
+        volume = np.bincount(self.cell, _dot(corners[0], n))[list(self.solids)] / self.volume
+        volume = dict(zip(self.solids, volume.tolist()))
+        low, high = min(volume.values()) + TIE, max(volume.values()) - TIE
+        for c in [c for c, v in volume.items() if v <= low or v >= high]:
+            own, faces, at_rest = self.solids[c]
+            volume[c] = float(self._volume(self.surface.skinned(own, matrices), faces) / at_rest)
+        return distorted, flipped, volume
+
+    def __call__(self, stack):
+        """`judged` of each frame of a stack of skin matrices (F, J, 4, 4)."""
+        return [self.judged(P, matrices) for P, matrices in zip(self.surface.each(stack), stack)]
+
+    def of(self, q):
+        """`judged` of the pose with local rotations q."""
+        return self(pose.skin_matrices(self.skeleton, pose.world_matrices(self.skeleton, q[None])))[0]
+
+    def between(self, joints):
+        """Per face whether it lies between `joints` (indices) and the rest of the body: it follows them neither fully
+        nor not at all."""
+        share = (self.surface.weights * np.isin(self.surface.joints, joints)).sum(axis=1)[self.F]
+        return (share.max(axis=1) > 0.05) & (share.min(axis=1) < 0.95)
+
+    def shares(self, judged, beside=True):
+        """Of a frame as `judged`: shares of distorted and flipped triangles, of those `beside` a joint alone where
+        that mask (`between`) is given, and the volume change of every structure."""
+        distorted, flipped, volume = judged
+        total = max(int((self.counted & beside).sum()), 1)
+        return int((distorted & beside).sum()) / total, int((flipped & beside).sum()) / total, volume
 
 
 def limb(skeleton, joint):
@@ -106,28 +149,7 @@ def limb(skeleton, joint):
     return sorted({*skeleton.eases.get(joint, ()), *skeleton.below(joint)})
 
 
-def between(m, joints):
-    """Per face, as `faces` lists them, whether it lies between `joints` (indices) and the rest of the body: it follows
-    them neither fully nor not at all."""
-    found = []
-    for layer in m.layers.values():
-        share = (layer.weights * np.isin(layer.joints, joints)).sum(axis=1)[layer.F]
-        found.append((share.max(axis=1) > 0.05) & (share.min(axis=1) < 0.95))
-    return np.concatenate(found)
-
-
-def deformation(m, q, around=None):
-    """One posed frame: shares of distorted and flipped triangles, and the volume change of every structure. With
-    `around` (joint indices) only the tissue `between` those joints and the rest of the body counts."""
-    _, counted, distorted, flipped, volume = faces(m, q)
-    if around is not None:
-        beside = between(m, around)
-        counted, distorted, flipped = counted & beside, distorted & beside, flipped & beside
-    total = max(int(counted.sum()), 1)
-    return int(distorted.sum()) / total, int(flipped.sum()) / total, volume
-
-
-def check_deformation(m, clips, motion, limits=LIMITS, variant="full", values=None):
+def check_deformation(m, clips, motion, limits=LIMITS, variant="full", values=None, faces=None):
     """Triangle distortion, flips and per-structure volume change in sampled clip frames and in every pose.
 
     Linear blend skinning always folds a little tissue on the inside of a bend, so the limits are
@@ -139,9 +161,8 @@ def check_deformation(m, clips, motion, limits=LIMITS, variant="full", values=No
     frames = _sampled(clips, motion)
     start = {"distorted": (0.0, "", None), "flipped": (0.0, "", None), "volume": (1.0, "", None)}  # value, where, q
     worst = {kind: dict(start) for kind in limits}
-    for layer in m.layers.values():
-        _at_rest(layer)
-    found = each_frame([q for *_, q in frames], lambda q: deformation(m, q))
+    faces = faces or Faces(m)
+    found = each_frame(m.skeleton, [q for *_, q in frames], lambda stack: [faces.shares(f) for f in faces(stack)])
     for (kind, example, where, q), (distorted, flipped, volume) in zip(frames, found):
         keep_worst(values, example, variant, "distorted", distorted)
         keep_worst(values, example, variant, "flipped", flipped)
@@ -162,8 +183,8 @@ def check_deformation(m, clips, motion, limits=LIMITS, variant="full", values=No
         for measure in ("distorted", "flipped"):
             value, where, q = w[measure]
             if value > limit[measure]:
-                cells, _, distorted, flipped, _ = faces(m, q)
-                cell = int(np.bincount(cells[distorted if measure == "distorted" else flipped]).argmax())
+                distorted, flipped, _ = faces.of(q)
+                cell = int(np.bincount(faces.cell[distorted if measure == "distorted" else flipped]).argmax())
                 problems.append(f"{kind}s: {value:.2%} of the triangles {measure} (limit {limit[measure]:.1%}) in "
                                 f"{where}, most on {cell_name.get(cell, f'cell {cell}')}")  # fmt: skip
         if "volume" in limit and not limit["volume"][0] <= w["volume"][0] <= limit["volume"][1]:
@@ -185,42 +206,59 @@ class Contacts:
     shows through the tissue lying on it). Bone against bone is left out: that is what joints do.
     """
 
-    def __init__(self, m, reach=0.004):
+    def __init__(self, m, surface=None, reach=0.004):
+        from scipy import sparse
         from scipy.spatial import cKDTree
 
         from .. import meshops
 
-        layers = list(m.layers.values())
-        self.m = m
-        self.V = np.concatenate([la.V for la in layers]).astype(np.float64)
-        self.joints = np.concatenate([la.joints for la in layers])
-        self.weights = np.concatenate([la.weights for la in layers])
-        self.cell = np.concatenate([la.cell for la in layers])
-        offsets = np.cumsum([0] + [len(la.V) for la in layers[:-1]])
-        self.F = np.concatenate([la.F.astype(np.int64) + o for la, o in zip(layers, offsets)])
-        bone = np.concatenate([np.full(len(la.V), la.name == "bones") for la in layers])
-        distance, index = cKDTree(self.V).query(self.V, k=12, distance_upper_bound=reach)
-        partner = np.full(len(self.V), -1)
+        self.surface = surface = surface or pose.Surface(m)
+        self.skeleton, self.cell = m.skeleton, surface.cell
+        V, F = surface.V, surface.faces
+        bone = np.concatenate([np.full(len(la.V), la.name == "bones") for la in m.layers.values()])
+        distance, index = cKDTree(V).query(V, k=12, distance_upper_bound=reach)
+        partner = np.full(len(V), -1)
         for k in range(11, 0, -1):  # nearest last, so it wins
             j = np.where(np.isfinite(distance[:, k]), index[:, k], 0)
             ok = np.isfinite(distance[:, k]) & (self.cell[j] != self.cell) & ~(bone & bone[j])
             partner[ok] = j[ok]
         a = np.flatnonzero(partner >= 0)
         b = partner[a]
-        normals = meshops.vertex_normals(self.V, self.F)
-        outside = np.einsum("ij,ij->i", self.V[b] - self.V[a], normals[a]) > -0.0005
+        normals = meshops.vertex_normals(V, F)
+        outside = np.einsum("ij,ij->i", V[b] - V[a], normals[a]) > -0.0005
         self.a, self.b = a[outside], b[outside]
+        # the faces round the points, and which of them make up the normal of each (meshops.vertex_normals)
+        round_them = np.isin(F, self.a)
+        faces = np.flatnonzero(round_them.any(axis=1))
+        self.F = np.asfortranarray(F[faces])
+        corner, face = np.nonzero(round_them[faces].T)
+        point = np.searchsorted(self.a, self.F[face, corner])
+        shape = len(self.a), len(faces)
+        self.round = sparse.coo_matrix((np.ones(len(face)), (point, face)), shape=shape).tocsr()
+        self.one = np.zeros(len(self.a), np.int64)
+        self.one[point] = face  # the last of them
 
-    def crossed(self, q):
-        """Per pair: how far (metres) the partner lies below the point's surface in a pose; 0 where it does not."""
-        from .. import meshops
+    def __call__(self, stack):
+        """Per frame of a stack of skin matrices (F, J, 4, 4) and per pair how far (metres) the partner lies below the
+        point's surface; 0 where it does not."""
+        return [self._crossed(P) for P in self.surface.each(stack)]
 
-        sk = self.m.skeleton
-        P = pose.skin(self.V, self.joints, self.weights, pose.skin_matrices(sk, pose.world_matrices(sk, q)))
+    def _crossed(self, P):
         between = P[self.b] - P[self.a]
-        gap = np.einsum("ij,ij->i", between, meshops.vertex_normals(P, self.F)[self.a])
+        across = np.stack(_across(*_corners(P, self.F)), axis=1)
+        normals = self.round @ across
+        length = np.linalg.norm(normals, axis=1)
+        lost = np.flatnonzero(length < 1e-12)  # on a paper-thin edge the normals of its faces cancel out: one of them
+        normals[lost] = across[self.one[lost]]
+        length[lost] = np.linalg.norm(normals[lost], axis=1)
+        normals[length < 1e-12], length[length < 1e-12] = (0.0, 1.0, 0.0), 1.0
+        gap = np.einsum("ij,ij->i", between, normals / length[:, None])
         still_facing = np.linalg.norm(between, axis=1) < 0.02
         return np.where(still_facing, np.maximum(-gap, 0.0), 0.0)
+
+    def crossed(self, q):
+        """The same in the pose with local rotations q."""
+        return self(pose.skin_matrices(self.skeleton, pose.world_matrices(self.skeleton, q[None])))[0]
 
 
 def _sampled(clips, motion):
@@ -231,11 +269,6 @@ def _sampled(clips, motion):
     return frames + [("pose", f"pose {name}", f"pose {name}", motion.local(name)[0]) for name in motion.poses]
 
 
-def crossing_share(contacts, q):
-    """The share of the facing points that cross in a frame."""
-    return float((contacts.crossed(q) > CROSSING).mean())
-
-
 def most_crossed(contacts, crossing):
     """The two cells that share most of the pairs `crossing` (a mask), the one that sinks first; None without any."""
     pairs = {}
@@ -244,13 +277,14 @@ def most_crossed(contacts, crossing):
     return max(pairs, key=pairs.get, default=None)
 
 
-def check_contacts(m, clips, motion, values=None):
+def check_contacts(m, clips, motion, values=None, contacts=None):
     """Neighbouring structures keep their order in every pose and clip: none sinks into the next."""
-    contacts = Contacts(m)
+    contacts = contacts or Contacts(m)
     name = {i.cell: i.id for i in m.instances}
     frames = _sampled(clips, motion)
     worst = {kind: (0.0, "", None) for kind in CONTACT_LIMITS}  # share, frame, q
-    shares = each_frame([q for *_, q in frames], lambda q: crossing_share(contacts, q))
+    shares = each_frame(m.skeleton, [q for *_, q in frames],
+                        lambda stack: [float((c > CROSSING).mean()) for c in contacts(stack)])  # fmt: skip
     for (kind, example, where, q), share in zip(frames, shares):
         keep_worst(values, example, "full", "crossing", share)
         if share > worst[kind][0]:
@@ -286,19 +320,15 @@ class Limbs:
     point belongs to the upper part (the limb's joint: upper arm, thigh) or to the lower part (all below it).
     """
 
-    def __init__(self, m, spacing=0.004, step=3):
-        from scipy import ndimage
+    def __init__(self, m, surface=None, spacing=0.004, step=3):
+        from scipy import ndimage, sparse
         from scipy.spatial import cKDTree
 
         from .. import voxel
 
         sk = m.skeleton
-        layers = list(m.layers.values())
-        V = np.concatenate([la.V for la in layers]).astype(np.float64)
-        joints = np.concatenate([la.joints for la in layers])
-        weights = np.concatenate([la.weights for la in layers]).astype(np.float64)
-        offsets = np.cumsum([0] + [len(la.V) for la in layers[:-1]])
-        F = np.concatenate([la.F.astype(np.int64) + o for la, o in zip(layers, offsets)])
+        surface = surface or pose.Surface(m)
+        V, F, joints, weights = surface.V, surface.faces, surface.joints, surface.weights
         in_limbs = np.zeros(len(V))
         points, lower = [], []
         for name, spec in (sk.config.get("limbs") or {}).items():
@@ -313,47 +343,80 @@ class Limbs:
                 lower.append((weights[mine] * np.isin(joints[mine], sorted(set(whole) - upper))).sum(axis=1) > 0.5)
         trunk = in_limbs < 0.5
         self.grid = voxel.Grid.around(V.min(0), V.max(0), spacing, pad=2)
-        filled = np.argwhere(ndimage.binary_fill_holes(voxel.voxelize(V, F, self.grid)))
+        filled = np.argwhere(ndimage.binary_fill_holes(voxel.voxelize(V, F, self.grid, chunk=100_000)))
         nearest = cKDTree(V).query(self.grid.world(filled))[1]
         solid = np.zeros(self.grid.shape, bool)
         solid[tuple(filled[trunk[nearest]].T)] = True
-        self.depth_field = ndimage.distance_transform_edt(solid) * spacing
+        box = [slice(own.min() - 1, own.max() + 2) for own in np.nonzero(solid)]  # outside it nothing lies in the trunk
+        self.corner = [own.start for own in box]
+        self.depth_field = ndimage.distance_transform_edt(solid[tuple(box)]) * spacing
         # farther than this from all trunk tissue a point lies outside the trunk: no place in it is deeper
         self.reach = float(self.depth_field.max()) + 0.02
-        self.skeleton = m.skeleton
-        self.V, self.joints, self.weights = V, joints, weights
-        self.cell = np.concatenate([la.cell for la in layers])
-        self.trunk = np.flatnonzero(trunk)[::step]  # enough to find the nearest trunk tissue and how it moved
+        self.skeleton, self.surface, self.cell = sk, surface, surface.cell
+        self.trunk = near = np.flatnonzero(trunk)[::step]  # enough to find the nearest trunk tissue and how it moved
         self.points = np.concatenate(points)
         self.lower = np.concatenate(lower)
+        own = np.concatenate([near, self.points])  # the trunk's vertices, then the limbs'
+        self.moving = pose.Skinned(sk, V[own], joints[own], weights[own])
+        rows = np.repeat(np.arange(len(near)), joints.shape[1]), joints[near].ravel()
+        self.carries = sparse.csr_matrix((weights[near].ravel(), rows), shape=(len(near), len(sk.names)))
 
-    def depth(self, q):
-        """Per limb point (`points`): how deep (metres) it lies in the trunk for local joint rotations; 0 outside."""
+    def __call__(self, stack):
+        """Per frame of a stack of skin matrices (F, J, 4, 4) and per limb point (`points`): how deep (metres) it lies
+        in the trunk; 0 outside."""
+        return [self._depth(P, matrices) for P, matrices in zip(self.moving.each(stack), stack)]
+
+    def _read(self, rest):
+        """The depth below the trunk's surface at places in the rest pose."""
         from scipy import ndimage
+
+        index = self.grid.index(rest) - self.corner
+        return ndimage.map_coordinates(self.depth_field, index.T, order=1, cval=0.0)
+
+    def _moved(self, vertices, matrices):
+        """The matrices that carry these vertices, and where they lie."""
+        joints, weights = self.surface.joints[vertices], self.surface.weights[vertices]
+        M = np.einsum("nk,nkij->nij", weights, matrices[joints])
+        return M, np.einsum("nij,nj->ni", M[:, :3, :3], self.surface.V[vertices]) + M[:, :3, 3]
+
+    def _depth(self, P, matrices):
         from scipy.spatial import cKDTree
 
-        sk = self.skeleton
-        matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q))
-
-        def moved(pick):
-            M = np.einsum("nk,nkij->nij", self.weights[pick], matrices[self.joints[pick]])
-            return M, np.einsum("nij,nj->ni", M[:, :3, :3], self.V[pick]) + M[:, :3, 3]
-
-        T, at = moved(self.trunk)
-        _, P = moved(self.points)
-        distance, nearest = cKDTree(at).query(P, distance_upper_bound=self.reach)
-        near = np.isfinite(distance)
-        M = T[nearest[near]]
-        back = np.linalg.solve(M[:, :3, :3], (P[near] - M[:, :3, 3])[..., None])[..., 0]
+        at, P = np.ascontiguousarray(P[: len(self.trunk)]), P[len(self.trunk) :]
         out = np.zeros(len(P))
-        out[near] = ndimage.map_coordinates(self.depth_field, self.grid.index(back).T, order=1, cval=0.0)
+        low, high = at.min(axis=0) - self.reach, at.max(axis=0) + self.reach
+        close = np.flatnonzero(np.all((P > low) & (P < high), axis=1))
+        # a tree split in the middle of its boxes: built and asked sooner than a balanced one
+        tree = cKDTree(at, leafsize=32, balanced_tree=False, compact_nodes=False)
+        distance, nearest = tree.query(P[close], distance_upper_bound=self.reach)
+        near = np.isfinite(distance)
+        close, nearest = close[near], nearest[near]
+        # back into the rest pose by the skinning of the trunk's vertex, whose own place it keeps
+        turn = (self.carries @ matrices[:, :3, :3].reshape(len(matrices), 9))[nearest].T.reshape(3, 3, -1)
+        x, y, z = turn[:, 0], turn[:, 1], turn[:, 2]
+        off = (P[close] - at[nearest]).T
+        across = _cross(y, z), _cross(z, x), _cross(x, y)
+        back = np.stack([_dot(row, off) for row in across], axis=1) / _dot(x, across[0])[:, None]
+        out[close] = depth = self._read(self.surface.V[self.trunk[nearest]] + back)
+        # what `deepest` picks from: of each part the deepest points, and the first of all where a part has none
+        lower, top = self.lower[close], close == 0
+        for own in (lower, ~lower):
+            top |= own & (depth > 0) & (depth >= depth[own].max(initial=0.0) - TIE)
+        if top.any():
+            M, _ = self._moved(self.trunk[nearest[top]], matrices)
+            _, P = self._moved(self.points[close[top]], matrices)
+            out[close[top]] = self._read(np.linalg.solve(M[:, :3, :3], (P - M[:, :3, 3])[..., None])[..., 0])
         return out
 
+    def depth(self, q):
+        """The same for local joint rotations q."""
+        return self(pose.skin_matrices(self.skeleton, pose.world_matrices(self.skeleton, q[None])))[0]
 
-def deepest(limbs, q):
-    """In a frame, per part of the limbs (upper arm and thigh; from elbow and knee down): the limb point that lies
-    deepest in the trunk by its index among `limbs.points`, its depth, and the greatest depth of the part (metres)."""
-    depth = limbs.depth(q)
+
+def deepest(limbs, depth):
+    """In a frame with these depths of the limb points (`Limbs`), per part of the limbs (upper arm and thigh; from elbow
+    and knee down): the limb point that lies deepest in the trunk by its index among `limbs.points`, its depth, and the
+    greatest depth of the part (metres)."""
     found = []
     for own in (~limbs.lower, limbs.lower):
         reach = np.where(own, depth, 0.0)
@@ -370,7 +433,8 @@ def check_limbs(m, clips, motion, limbs=None, values=None):
               for f in range(len(c["times"]))]  # fmt: skip
     frames += [(f"pose {pose_name}", f"pose {pose_name}", motion.local(pose_name)[0]) for pose_name in motion.poses]
     worst = dict.fromkeys(LIMB_LIMITS, (0.0, ""))
-    for (example, where, _), found in zip(frames, each_frame([q for *_, q in frames], lambda q: deepest(limbs, q))):
+    depths = each_frame(m.skeleton, [q for *_, q in frames], lambda stack: [deepest(limbs, d) for d in limbs(stack)])
+    for (example, where, _), found in zip(frames, depths):
         keep_worst(values, example, "full", "limbs_upper", found[0][2])
         keep_worst(values, example, "full", "limbs_lower", found[1][2])
         for part, (k, depth, _) in zip(("upper", "lower"), found):
@@ -400,7 +464,7 @@ def outside_limits(motion, ranges):
     return outside
 
 
-def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT, trunk=False, limbs=None):
+def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT, trunk=False, limbs=None, faces=None):
     """Every pose stays inside the range of motion, and the tissue round each joint holds at both ends of it. With
     `trunk`, the rotations of a limb's own joints also keep its upper arm or thigh out of the trunk there (the upper
     arm lay 51 mm in the head at abduction 180).
@@ -415,7 +479,7 @@ def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT, trunk=False, l
     outside = outside_limits(motion, ranges)
     used = {key[1] for clip in motion.clips.values() for key in clip["keys"]}
     worst = {"distorted": (0.0, ""), "flipped": (0.0, ""), "trunk": (0.0, "")}
-    limbs = (limbs or Limbs(m)) if trunk else None
+    limbs, faces, beside = (limbs or Limbs(m)) if trunk else None, faces or Faces(m), {}
     tops = [sk.index(joint) for name in sk.config.get("limbs") or {} for joint in sk.joints(name)]
     moved = {j for top in tops for j in sk.below(top)}  # an arm from the upper arm down, a leg from the thigh
     tasks = []
@@ -423,7 +487,7 @@ def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT, trunk=False, l
         if joint.endswith("_l"):  # the mirror image of the right side
             continue
         j = sk.index(joint)
-        around = limb(sk, j)
+        beside[j] = faces.between(limb(sk, j))
         for rotation, r in rotations.items():
             bends = [{}]
             if (bend := bent.get(joint[:-2] if joint.endswith("_r") else joint, {}).get(rotation)) is not None:
@@ -435,23 +499,19 @@ def check_limits(m, motion, joint_limits=JOINT_LIMITS, bent=BENT, trunk=False, l
                 for bend in bends:
                     where = f"{joint}.{rotation} {angle:g}" + "".join(f" {k} {v:g}" for k, v in bend.items())
                     q = motion.solve({joint: {rotation: angle, **bend}}, where)
-                    tasks.append((where, q, around, j in moved))
-    for layer in m.layers.values():
-        _at_rest(layer)
-
-    def _eval(task):
-        where, q, around, check_trunk = task
-        distorted, flipped, _ = deformation(m, q, around)
-        depth = float(np.max(np.where(limbs.lower, 0.0, limbs.depth(q)))) if limbs is not None and check_trunk else None
-        return where, distorted, flipped, depth
-
-    for where, distorted, flipped, depth in parallel.tmap(_eval, tasks):
+                    tasks.append((where, q, j))
+    for (where, _, j), judged in zip(tasks, each_frame(sk, [q for _, q, _ in tasks], faces)):
+        distorted, flipped, _ = faces.shares(judged, beside[j])
         if distorted > worst["distorted"][0]:
             worst["distorted"] = (distorted, where)
         if flipped > worst["flipped"][0]:
             worst["flipped"] = (flipped, where)
-        if depth is not None and depth > worst["trunk"][0]:
-            worst["trunk"] = (depth, where)
+    if limbs is not None:
+        near = [(where, q) for where, q, j in tasks if j in moved]
+        depths = each_frame(sk, [q for _, q in near], lambda stack: [deepest(limbs, d)[0][2] for d in limbs(stack)])
+        for (where, _), depth in zip(near, depths):
+            if depth > worst["trunk"][0]:
+                worst["trunk"] = (depth, where)
     broken = [key for key in joint_limits if worst[key][0] > joint_limits[key]]
     detail = (
         f"{len(motion.poses)} poses, {len(used)} of them keys of clips; {sum(len(r) for r in ranges.values())} "

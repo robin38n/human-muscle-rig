@@ -402,11 +402,11 @@ def test_a_pose_beyond_a_limit_fails_the_range_of_motion(tmp_path):
 
 
 @pickled
-def test_an_error_beside_the_checks_fails_the_command_at_its_check_after_those_before_it(tmp_path, monkeypatch):
+def test_an_error_in_a_check_fails_the_command_there_after_those_before_it(tmp_path, monkeypatch):
     def broken(*_):
         raise RuntimeError("the rays broke")
 
-    monkeypatch.setattr(check_run, "rays_from_outside", broken)  # it runs in a thread beside the checks
+    monkeypatch.setattr(check_run, "rays_from_outside", broken)
     reach = {"poses": {"reach": {"angles": {"upper_arm_r": {"flexion": 120}}}}}
     folder, lines = mine(tmp_path / "mine", {"reach.json": reach}), []
     with pytest.raises(RuntimeError, match="the rays broke"):

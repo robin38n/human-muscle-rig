@@ -7,6 +7,8 @@ behind looks into the figure, which back-face culling leaves empty. See-through 
 views an app gives (ADR 23, 36): a camera from 15 degrees below to 60 degrees above the orbit point.
 """
 
+import itertools
+
 import numpy as np
 import yaml
 
@@ -88,50 +90,82 @@ COMBINED = {
 }
 
 
-def first_hits(V, F, direction, step):
-    """Parallel rays along `direction`, `step` metres apart: the face each ray meets first, for the rays that meet
-    one, and whether it meets that face from behind."""
+def _corners(V, F):
+    """The positions of the three corners of every face, (3 corners, 3 axes, faces)."""
+    axes, corners = np.ascontiguousarray(np.asarray(V, float).T), [np.ascontiguousarray(F[:, k]) for k in range(3)]
+    return np.array([[axis[corner] for axis in axes] for corner in corners])
+
+
+def _crossings(corners, direction, step):
+    """Where the lines along `direction`, `step` metres apart, go through the faces: (line, numbered across the grid;
+    depth along the direction in 1e-7 metres; whether the face turns its back on the direction; face)."""
     d = np.asarray(direction, float) / np.linalg.norm(direction)
     t = np.cross(d, (1.0, 0.0, 0.0) if abs(d[0]) < 0.9 else (0.0, 1.0, 0.0))
     t /= np.linalg.norm(t)
-    P = np.asarray(V, float) @ np.stack([t / step, np.cross(d, t) / step, d], axis=1)  # ray units across
-    c0, c1, c2 = F[:, 0], F[:, 1], F[:, 2]
-    # one coordinate of the corners at a time: the minima and maxima run along flat arrays, not over three corners
-    u, w, z = (np.ascontiguousarray(P[:, axis]) for axis in range(3))
-    u0, u1, u2, w0, w1, w2 = u[c0], u[c1], u[c2], w[c0], w[c1], w[c2]
-    i0 = np.ceil(np.minimum(np.minimum(u0, u1), u2)).astype(np.int64)
-    j0 = np.ceil(np.minimum(np.minimum(w0, w1), w2)).astype(np.int64)
-    ni = np.maximum(np.floor(np.maximum(np.maximum(u0, u1), u2)).astype(np.int64) - i0 + 1, 0)
-    nj = np.maximum(np.floor(np.maximum(np.maximum(w0, w1), w2)).astype(np.int64) - j0 + 1, 0)
+    # ray units across, one coordinate of one corner of every face at a time
+    (u0, w0, z0), (u1, w1, z1), (u2, w2, z2) = np.stack([t / step, np.cross(d, t) / step, d]) @ corners
+    i0, i1 = np.ceil(np.minimum(np.minimum(u0, u1), u2)), np.floor(np.maximum(np.maximum(u0, u1), u2))
+    j0, j1 = np.ceil(np.minimum(np.minimum(w0, w1), w2)), np.floor(np.maximum(np.maximum(w0, w1), w2))
     e0u, e0w, e1u, e1w = u1 - u0, w1 - w0, u2 - u0, w2 - w0
-    area = e0u * e1w - e0w * e1u  # > 0: the face turns its back on the rays
-    count = np.where(np.abs(area) > 1e-12, ni * nj, 0)  # rays through the face's box; edge-on faces meet none
-    face = np.repeat(np.arange(len(F)), count)
-    k = np.arange(len(face)) - np.repeat(np.cumsum(count) - count, count)
-    row, column = np.divmod(k, ni[face])
-    i, j = i0[face] + column, j0[face] + row
-    qu, qw, a = i - u0[face], j - w0[face], area[face]
-    b1 = (qu * e1w[face] - qw * e1u[face]) / a
-    b2 = (e0u[face] * qw - e0w[face] * qu) / a
-    inside = (b1 >= -1e-9) & (b2 >= -1e-9) & (b1 + b2 <= 1 + 1e-9)
-    face, i, j, b1, b2 = face[inside], i[inside], j[inside], b1[inside], b2[inside]
-    if not len(face):
-        return face, np.zeros(0, bool)
-    z0 = z[c0[face]]
-    depth = z0 + b1 * (z[c1[face]] - z0) + b2 * (z[c2[face]] - z0)
-    ray = (i - i.min()) * (j.max() - j.min() + 1) + (j - j.min())
-    behind = area[face] > 0
-    # a ray along the rim of the figure meets a front and a back face at one depth: the front one is seen. The order
-    # is that of (ray, depth rounded to 1e-7, front first), ties by position: as one integer key, np.round(depth, 7)
-    # being rint(depth * 1e7) / 1e7
-    micro = np.rint(depth * 1e7)
-    low, span = micro.min(), micro.max() - micro.min() + 1
-    if np.isfinite(span) and (int(ray.max()) + 1) * int(span) * 2 < 1 << 62:
-        order = np.argsort((ray * int(span) + (micro - low).astype(np.int64)) * 2 + behind, kind="stable")
-    else:
-        order = np.lexsort((behind, np.round(depth, 7), ray))
-    first = order[np.r_[True, ray[order][1:] != ray[order][:-1]]]
-    return face[first], behind[first]
+    area = e0u * e1w - e0w * e1u  # > 0: the face turns its back on the direction
+    met = np.flatnonzero((i0 <= i1) & (j0 <= j1) & (np.abs(area) > 1e-12))  # edge-on faces meet none
+    i, j, u, w, e0u, e0w, e1u, e1w, area = (a[met] for a in (i0, j0, u0, w0, e0u, e0w, e1u, e1w, area))
+    ni, nj = i1[met] - i + 1, j1[met] - j + 1
+
+    def through(own, i, j):
+        """Of the lines (i, j) in the boxes of the faces met[own], those that go through the face, and where."""
+        qu, qw, a = i - u[own], j - w[own], area[own]
+        b1 = (qu * e1w[own] - qw * e1u[own]) / a
+        b2 = (e0u[own] * qw - e0w[own] * qu) / a
+        inside = np.flatnonzero((b1 >= -1e-9) & (b2 >= -1e-9) & (b1 + b2 <= 1 + 1e-9))
+        return np.arange(len(met))[own][inside], i[inside], j[inside], b1[inside], b2[inside]
+
+    # the first line of every box, and the others of those that hold more
+    more = np.flatnonzero((ni > 1) | (nj > 1))
+    count = (ni[more] * nj[more]).astype(np.int64) - 1
+    own, n = np.repeat(more, count), np.repeat(nj[more], count)
+    k = np.arange(1, len(own) + 1) - np.repeat(np.cumsum(count) - count, count)
+    column = np.floor(k / n)
+    parts = through(slice(None), i, j), through(own, i[own] + column, j[own] + (k - column * n))
+    at, i, j, b1, b2 = (np.concatenate(part) for part in zip(*parts))
+    face = met[at]
+    z = z0[face]
+    depth = np.rint((z + b1 * (z1[face] - z) + b2 * (z2[face] - z)) * 1e7).astype(np.int64)
+    low = j.min(initial=0)
+    line = (i - i.min(initial=0)) * (j.max(initial=0) - low + 1) + (j - low)
+    return line.astype(np.int64), depth, area[at] > 0, face
+
+
+def _nearest(line, depth, behind, face):
+    """On every line that meets a face the one with the least depth, and whether from behind. A line along the rim of
+    the figure meets a front and a back face at one depth: the front one is seen; of two alike the first listed."""
+    if not len(line):
+        return face, behind
+    bits = int(face.max()).bit_length()
+    none = np.iinfo(np.int64).max
+    least = np.full(int(line.max()) + 1, none)
+    np.minimum.at(least, line, ((depth * 2 + behind) << bits) + face)
+    least = least[least != none]
+    return least & ((1 << bits) - 1), (least >> bits) & 1 == 1
+
+
+def looks(V, F, directions, step):
+    """`first_hits` in each of `directions`, one after the other; the rays of two opposite ones run along the same
+    lines, which are laid through the faces once."""
+    corners, kept_lines = _corners(V, F), {}
+    for d in (tuple(np.asarray(d, float).tolist()) for d in directions):
+        if (opposite := tuple(-x for x in d)) in kept_lines:
+            line, depth, behind, face = kept_lines.pop(opposite)
+            yield _nearest(line, -depth, ~behind, face)
+        else:
+            kept_lines[d] = _crossings(corners, d, step)
+            yield _nearest(*kept_lines[d])
+
+
+def first_hits(V, F, direction, step):
+    """Parallel rays along `direction`, `step` metres apart: the face each ray meets first, for the rays that meet
+    one, and whether it meets that face from behind."""
+    return next(looks(V, F, [direction], step))
 
 
 def looking(view):
@@ -146,10 +180,8 @@ def see_through(V, F, step=STEP, fronts=True):
     directions are cast and the faces are None."""
     back = hit = 0
     front = np.zeros(len(F), bool) if fronts else None
-    for d, viewed in zip(DIRECTIONS, VIEWED):
-        if not (viewed or fronts):
-            continue
-        face, behind = first_hits(V, F, d, step)
+    cast = VIEWED | fronts
+    for viewed, (face, behind) in zip(VIEWED[cast], looks(V, F, DIRECTIONS[cast], step)):
         if viewed:
             back, hit = back + int(behind.sum()), hit + len(behind)
         if fronts:
@@ -160,8 +192,7 @@ def see_through(V, F, step=STEP, fronts=True):
 def seen(V, F, directions=DIRECTIONS, step=SEEN_STEP):
     """Faces that some ray from these directions meets first, from the front."""
     out = np.zeros(len(F), bool)
-    for d in directions:
-        face, behind = first_hits(V, F, d, step)
+    for face, behind in looks(V, F, directions, step):
         out[face[~behind]] = True
     return out
 
@@ -192,37 +223,11 @@ def joined(m):
     )
 
 
-_shared = {}
-
-
-def _attach(folder):
-    _shared.update(parallel.attach(folder))
-
-
-def _measure(item):
-    from . import pose  # here, not above: the lighter model is made with first_hits and would be made anew for pose
-
-    variant, matrices, fronts = item
-    V, J, W, F = (_shared[f"{variant}_{k}"] for k in "VJWF")
-    back, hit, front = see_through(pose.skin(V, J, W, matrices), F, fronts=fronts)
-    return back, hit, None if front is None else np.packbits(front)
-
-
-def measure_postings(arrays, items, fronts=True):
-    """[(rays met from behind, rays, faces met from the front as packed bits)] of items [(variant, skin matrices)] in
-    order, over the meshes `arrays` (`joined` of each variant, by `variant_V` and so on). Items that pose the body
-    alike (a hold in a clip) are measured once. Without `fronts` the faces are None (`see_through`)."""
-    posed = {(variant, M.tobytes()): (variant, M, fronts) for variant, M in items}
-    with parallel.shared(**arrays) as folder:
-        found = dict(zip(posed, parallel.imap(_measure, posed.values(), _attach, (folder,))))
-    return [found[variant, M.tobytes()] for variant, M in items]
-
-
 def measured(models, frames, log=print):
     """For models {variant: model.Model} in frames {name: local rotations}: {variant: {frame: (rays met from
     behind, rays)}}, {variant: faces met first from the front in any frame} and {variant: {frame: those faces in the
     frame, packed bits}}. Kept per posture while the meshes and what measures them are as they were (kept.each)."""
-    from . import pose
+    from . import pose  # here, not above: the lighter model is made with first_hits and would be made anew for pose
 
     sk = next(iter(models.values())).skeleton
     meshes = {variant: joined(m) for variant, m in models.items()}
@@ -231,10 +236,19 @@ def measured(models, frames, log=print):
     items = [(v, matrices[name]) for v in models for name in frames]
     measuring = []
 
-    def measure(todo):
+    def measure(todo):  # model by model, as `items` lists them
         measuring.append(len(todo))
-        arrays = {f"{v}_{k}": a for v, mesh in meshes.items() for k, a in zip("VJWF", mesh)}
-        return measure_postings(arrays, todo)
+        blocks = []
+        for v, m in models.items():
+            surface, stack = pose.Surface(m), [M for w, M in todo if w == v]
+            blocks += [(surface, np.array(stack[k : k + pose.BLOCK])) for k in range(0, len(stack), pose.BLOCK)]
+
+        def cast(block):
+            surface, stack = block
+            looked = (see_through(P, surface.faces) for P in surface.each(stack))
+            return [(back, hit, np.packbits(front)) for back, hit, front in looked]
+
+        return list(itertools.chain.from_iterable(parallel.tmap(cast, blocks)))
 
     found = iter(kept.each("see-through", measure, items, meshes, prune=True))
     if measuring:

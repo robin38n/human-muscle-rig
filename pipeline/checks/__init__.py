@@ -5,6 +5,9 @@ record of the examples collects them (record.py, ADR 36)."""
 import math
 
 LOWER_WORSE = {"volume_low", "stretch_low", "balance", "balance_held"}  # the others are worse when higher
+# what lies this near to a worst value found in a block of frames is measured again by itself (pose.Surface.skinned):
+# the sums of a block round otherwise, and of two frames that mirror each other the last bit names one
+TIE = 1e-9
 
 
 def keep_worst(values, example, variant, measure, value):

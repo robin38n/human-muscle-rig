@@ -1,5 +1,6 @@
 """Checks on the figure on its equipment and the floor, read from dist/: anchors and props, and the stance."""
 
+import itertools
 import pickle
 
 import numpy as np
@@ -35,26 +36,42 @@ def _note(worst, measure, value, where):
         worst[measure] = (float(value), where)
 
 
-def against_props(m, body, q, root, setup, held, closed=None):
+def props_inside(closed, Q, shapes):
+    """Where the solid of props lies inside a closed surface (pose.Surface) with its vertices at Q: [(id of the prop,
+    metres, nearest vertex)] (`through`)."""
+    cores, box = {on: shape.cores() for on, shape in shapes.items()}, (Q.min(axis=0), Q.max(axis=0))
+    near = {on: c for on, c in cores.items() if any(meets(p.min(axis=0), p.max(axis=0), box) for p, _ in c)}
+    solid = Solid(Q, closed.faces) if near else None
+    return [(on, metres, v) for on, c in near.items() for metres, v in through(solid, c)]
+
+
+def against_props(m, body, world, P, setup, held, closed=None, inside=()):
     """One placed frame against its equipment and the floor.
 
-    body: a Surface; setup: {id: Prop}; held: [(Anchor, Target, id of the prop it is held on, `floor`, or None
-    for a pin)]; closed: the Surface of a closed model (the lighter one, which stands for the body's solid of both),
-    to find the props' solid inside the body as well (`through`), or None for the body's points alone. Returns the
-    worst of each measure of HOLD_LIMITS as {measure: (metres, what)} (`strap` where a ring is held), and the anchors
-    that are held beyond the end of their prop. A ring and its strap are where the hand that holds it puts them, else
-    hanging (anchors.rings).
+    world: pose.world_matrices; body: a pose.Surface, whose vertices lie at P (n, 3); setup: {id: Prop}; held: [(Anchor,
+    Target, id of the prop it is held on, `floor`, or None for a pin)]; closed, inside: the Surface of a closed model
+    (the lighter one, which stands for the body's solid of both) and where the props' solid lies inside it
+    (`props_inside`), or None for the body's points alone. Returns the worst of each measure of HOLD_LIMITS as
+    {measure: (metres, what)} (`strap` where a ring is held), and the anchors that are held beyond the end of their
+    prop. A ring and its strap are where the hand that holds it puts them, else hanging (anchors.rings).
     """
     sk = m.skeleton
-    world = pose.world_matrices(sk, q, root)
-    matrices = pose.skin_matrices(sk, world)
-    P = body.posed(matrices)
     worst = dict.fromkeys(("miss", "gap", "sunk", "pressed"), (0.0, ""))
     beyond, soft, soft_closed = [], {}, {}  # per prop, the surface points of what is held on it (of `closed` too)
     shapes = {**setup, **anchors.rings(setup, held, world)}
 
-    def depth(on):
-        return -P[:, 1] if on == props.FLOOR else -shapes[on].distance(P)
+    def distance(on, own):
+        return P[own, 1] if on == props.FLOOR else shapes[on].distance(P[own])
+
+    def within(on):
+        """The points that may lie inside a prop or below the floor: those in the box round it, where it has one."""
+        if on == props.FLOOR:
+            return np.flatnonzero(P[:, 1] < 0)
+        if not hasattr(shapes[on], "bounds"):  # a ring as it is held
+            return np.arange(len(P))
+        (low, high), more = shapes[on].bounds(), shapes[on].radius  # a bent bar's curve ends in a dome beyond them
+        x, y, z = ((P[:, a] >= low[a] - more) & (P[:, a] <= high[a] + more) for a in range(3))
+        return np.flatnonzero(x & y & z)
 
     for anchor, target, on in held:
         at = anchor.at(sk, m.layers, world, target)
@@ -73,26 +90,18 @@ def against_props(m, body, q, root, setup, held, closed=None):
         if on != props.FLOOR and not setup[on].carries(target, at):
             beyond.append(f"{anchor.name} beyond the end of {on}")
         if anchor.joint is not None and region.any():  # a region by itself rests on its plane: that is its miss
-            _note(worst, "gap", -depth(on)[region].max(), f"{anchor.name} from {on}")
+            _note(worst, "gap", distance(on, region).min(), f"{anchor.name} from {on}")
     for on in (props.FLOOR, *setup):
-        held_here = soft.get(on, np.zeros(len(P), bool))
-        if not held_here.all():
-            _note(worst, "sunk", depth(on)[~held_here].max(), f"into {on}")
-        if held_here.any():
-            _note(worst, "pressed", depth(on)[held_here].max(), f"into {on} where it holds")
-    if closed is not None:  # the prop's solid inside the body, which a prop thinner than the gaps hides
-        box = P.min(axis=0), P.max(axis=0)
-        near = {on: shape.cores() for on, shape in shapes.items()}  # props within 5 cm of the shown surface
-        near = {on: c for on, c in near.items() if any(meets(p.min(axis=0), p.max(axis=0), box, 0.05) for p, _ in c)}
-        solid = Solid(P if closed is body else closed.posed(matrices), closed.faces) if near else None
-        for on, cores in near.items():
-            held_here = soft_closed.get(on, np.zeros(len(solid.V), bool))
-            for metres, v in through(solid, cores):
-                part = sk.names[closed.joints[v, np.argmax(closed.weights[v])]]
-                if held_here[v]:
-                    _note(worst, "pressed", metres, f"{on} into {part} where it holds")
-                else:
-                    _note(worst, "sunk", metres, f"{on} into {part}")
+        close = within(on)
+        depth, held_here = -distance(on, close), soft[on][close] if on in soft else np.zeros(len(close), bool)
+        _note(worst, "sunk", depth[~held_here].max(initial=0.0), f"into {on}")
+        _note(worst, "pressed", depth[held_here].max(initial=0.0), f"into {on} where it holds")
+    for on, metres, v in inside:  # the prop's solid inside the body, which a prop thinner than the gaps hides
+        part = sk.names[closed.joints[v, np.argmax(closed.weights[v])]]
+        if on in soft_closed and soft_closed[on][v]:
+            _note(worst, "pressed", metres, f"{on} into {part} where it holds")
+        else:
+            _note(worst, "sunk", metres, f"{on} into {part}")
     return worst, beyond
 
 
@@ -143,12 +152,19 @@ def written(m, variant="full"):
     return anchors.listed(sk, meta["anchors"]), props.load(meta["setups"]), poses, clips
 
 
-def _props_key(m, shown, closed, q, root, setup, held):
-    return ("props", id(m), id(shown), id(closed), q.tobytes(), np.asarray(root).tobytes(), pickle.dumps((setup, held)))
-
-
 def check_anchors(
-    m, named, setups, poses, clips, shown=None, closed=None, body=None, enclosing=None, values=None, variant="full"
+    m,
+    named,
+    setups,
+    poses,
+    clips,
+    shown=None,
+    closed=None,
+    body=None,
+    enclosing=None,
+    inside=None,
+    values=None,
+    variant="full",
 ):
     """Held anchors stay on their targets, and the body stays out of the equipment and the floor.
 
@@ -156,8 +172,8 @@ def check_anchors(
     poses: [(where, q, root, setup name, hold)], holds in the metadata's form; clips: [(name, rotations, root, holds,
     setup name, loops)] with the clip's `holds`. The surface against props and floor is that of `shown` (default
     `m`); `closed`, the lighter model, gives the body's closed surface, inside which the props' solid is sought as
-    well (`through`). `written` reads all of it from dist/. `values`: the worst per example on `variant`
-    (checks.keep_worst).
+    well (`props_inside`): `inside`, a dictionary, keeps what that finds for the same frames of the other model.
+    `written` reads all of it from dist/. `values`: the worst per example on `variant` (checks.keep_worst).
     """
     sk = m.skeleton
     shown_m = shown or m
@@ -173,23 +189,38 @@ def check_anchors(
         tasks += [(f"clip {name}", f"{name} frame {f}", rotations[f], root[f], setup, frame)
                   for f, frame in enumerate(held)]  # fmt: skip
 
-    # Parallelize unique against_props frames (NumPy/SciPy release GIL) while keeping reduction order deterministic
     unique = {}
     task_keys = []
     for _example, _where, q, root, setup, frame in tasks:
         props_ = setups.get(setup, {})
-        key = _props_key(m, shown_m, closed, q, root, props_, frame.targets)
+        key = q.tobytes(), np.asarray(root).tobytes(), pickle.dumps((props_, frame.targets))
         task_keys.append(key)
         if key not in unique:
             unique[key] = (q, root, props_, frame.targets)
-    measure_props = lambda item: against_props(m, body, *item, enclosing)  # noqa: E731
-    local_cache = dict(zip(unique, parallel.tmap(measure_props, list(unique.values())))) if unique else {}
+    keys, placed, inside = list(unique), list(unique.values()), {} if inside is None else inside
+    worlds = pose.world_matrices(sk, *(np.array(part) for part in list(zip(*placed))[:2])) if placed else []
+
+    def measure(k):
+        """The frames placed[k : k + pose.BLOCK], posed together."""
+        own = slice(k, k + pose.BLOCK)
+        frames, stack = list(zip(keys[own], placed[own], worlds[own])), pose.skin_matrices(sk, worlds[own])
+        if enclosing is not None and any(props_ and key not in inside for key, (_, _, props_, _), _ in frames):
+            for (key, (_, _, props_, targets), world), Q in zip(frames, enclosing.each(stack)):
+                shapes = {**props_, **anchors.rings(props_, targets, world)}
+                inside[key] = props_inside(enclosing, np.ascontiguousarray(Q), shapes)
+        return [
+            against_props(m, body, world, np.ascontiguousarray(P), props_, targets, enclosing, inside.get(key, ()))
+            for (key, (_, _, props_, targets), world), P in zip(frames, body.each(stack))
+        ]
+
+    blocks = parallel.tmap(measure, range(0, len(placed), pose.BLOCK))
+    found_in = dict(zip(unique, itertools.chain.from_iterable(blocks)))
 
     def posed(q, root):
         return body.posed(pose.skin_matrices(sk, pose.world_matrices(sk, q, root)))
 
     for (example, where, q, root, _setup, frame), key in zip(tasks, task_keys):
-        found, off = local_cache[key]
+        found, off = found_in[key]
         if frame.touches:
             on_body, away = against_body(m, shown_m.layers, pose.world_matrices(sk, q, root), frame.touches)
             found = {k: max(v, on_body.get(k, (0.0, "")), key=lambda e: e[0]) for k, v in found.items()}
@@ -257,7 +288,7 @@ class Feet:
                 "across": limbs.across(sk, heel, ball),
                 "under": [np.concatenate(p) for p in zip(*under)], "sole": [np.concatenate(p) for p in zip(*sole)],
             }  # fmt: skip
-        self.named, self.mass = named, balance.Mass(sk)
+        self.named, self.mass = named, balance.segments(sk)
         layers = list((shown or m).layers.values())
         self.surface = [np.concatenate([la.V for la in layers]).astype(np.float64),
                         np.concatenate([la.joints for la in layers]),
@@ -576,16 +607,17 @@ class Solid:
     def __init__(self, V, F):
         self.V, self.F = V, F
         self.box = V.min(axis=0), V.max(axis=0)
-        self._bounds = self._tree = None
+        self._tree = None
 
     def near(self, low, high, faces=None):
         """The faces (of `faces`, indices into F) whose bounding boxes meet the box low-high."""
-        if self._bounds is None:
-            a, b, c = (self.V[self.F[:, k]] for k in range(3))
-            self._bounds = np.minimum(np.minimum(a, b), c), np.maximum(np.maximum(a, b), c)
-        faces = np.arange(len(self.F)) if faces is None else faces
-        below, above = self._bounds[0][faces], self._bounds[1][faces]
-        return faces[np.all(above >= low, axis=1) & np.all(below <= high, axis=1)]
+        for axis in np.argsort(np.subtract(high, low), kind="stable"):  # the narrowest side leaves the fewest
+            at, F = self.V[:, axis], self.F if faces is None else self.F[faces]
+            a, b, c = at[F[:, 0]], at[F[:, 1]], at[F[:, 2]]
+            met = np.flatnonzero((np.maximum(np.maximum(a, b), c) >= low[axis])
+                                 & (np.minimum(np.minimum(a, b), c) <= high[axis]))  # fmt: skip
+            faces = met if faces is None else faces[met]
+        return faces
 
     def inside(self, p, faces=None):
         """Whether the point p lies inside; `faces`: those a ray straight up from it may meet, if known."""

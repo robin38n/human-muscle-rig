@@ -72,6 +72,18 @@ def test_the_first_hits_are_those_of_the_search_by_three_keys_and_come_from_one_
     assert kinds.any() and not kinds.all()  # a body with a hole in its surface: both kinds of first hit
 
 
+def test_opposite_directions_share_their_lines_and_see_what_each_sees_alone(monkeypatch):
+    S, E = sphere(0.2)
+    W, G = box((-0.05, -0.05, -0.05), (0.05, 0.05, 0.05))  # inside the sphere, which has a hole in front
+    V, F = np.concatenate([S, W]), np.concatenate([E[S[E].mean(axis=1)[:, 2] < 0.15], G + len(S)])
+    alone = [rays.first_hits(V, F, d, 0.01) for d in rays.DIRECTIONS]
+    laid, crossings = [], rays._crossings
+    monkeypatch.setattr(rays, "_crossings", lambda *args: laid.append(1) or crossings(*args))
+    for (face, behind), (got, got_behind) in zip(alone, rays.looks(V, F, rays.DIRECTIONS, 0.01), strict=True):
+        assert sorted(zip(got, got_behind)) == sorted(zip(face, behind))
+    assert len(laid) == len(rays.DIRECTIONS) / 2
+
+
 def test_the_build_measures_each_posing_of_the_body_once_however_many_frames_hold_it(monkeypatch, tmp_path):
     m = armed_model()
     sk = m.skeleton
@@ -82,9 +94,8 @@ def test_the_build_measures_each_posing_of_the_body_once_however_many_frames_hol
         return q
 
     frames = {"start": reach(0), "top": reach(60), "hold 1": reach(60), "hold 2": reach(60), "back": reach(0)}
-    measured, measure = [], rays._measure
-    monkeypatch.setenv("PIPELINE_JOBS", "1")  # the calls are counted in this process
-    monkeypatch.setattr(rays, "_measure", lambda item: measured.append(1) or measure(item))
+    measured, see_through = [], rays.see_through
+    monkeypatch.setattr(rays, "see_through", lambda *args: measured.append(1) or see_through(*args))
     monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)  # not the store of the build
     counts, seen, fronts = rays.measured({"full": m, "lite": m}, frames, log=lambda *_: None)
     assert len(measured) == 2 * 2  # both models, the two postures
@@ -92,7 +103,7 @@ def test_the_build_measures_each_posing_of_the_body_once_however_many_frames_hol
     for variant in counts:
         for name, q in frames.items():
             posed = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q)))
-            back, hit, front = rays.see_through(posed, F)
+            back, hit, front = see_through(posed, F)
             assert counts[variant][name] == (back, hit)
             assert np.array_equal(np.unpackbits(fronts[variant][name], count=len(F)).astype(bool), front)
     rays.measured({"full": m, "lite": m}, frames, log=lambda *_: None)
@@ -109,16 +120,15 @@ def test_a_motion_file_measures_the_rays_of_each_posing_of_the_body_once_however
         return q
 
     frames = {"start": reach(0), "top": reach(60), "hold 1": reach(60), "hold 2": reach(60), "back": reach(0)}
-    measured, measure = [], rays._measure
-    monkeypatch.setenv("PIPELINE_JOBS", "1")  # the calls are counted in this process
-    monkeypatch.setattr(rays, "_measure", lambda item: measured.append(1) or measure(item))
+    measured, see_through = [], rays.see_through
+    monkeypatch.setattr(rays, "see_through", lambda *args, **more: measured.append(1) or see_through(*args, **more))
     counts = check_run.rays_from_outside({"full": m, "lite": m}, frames)
     assert len(measured) == 2 * 2  # both models, the two postures
     V, J, W, F = rays.joined(m)
     for variant in counts:
         for name, q in frames.items():
             posed = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q)))
-            assert counts[variant][name] == rays.see_through(posed, F)[:2]
+            assert counts[variant][name] == see_through(posed, F)[:2]
 
 
 def test_a_closed_surface_passes_and_a_hole_a_pinch_or_a_turned_face_are_named():

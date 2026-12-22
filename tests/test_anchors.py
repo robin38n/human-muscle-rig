@@ -1749,8 +1749,12 @@ def test_a_bar_through_a_limb_or_a_thumb_fails_where_the_body_s_points_read_it_c
         setup, hold = anchors.pose_hold(motion, name)
         q, root = anchors.place_pose(m, motion, name)
         held = anchors.pose_frame(hold, motion.anchors).targets
+        world = pose.world_matrices(sk, q, root)
+        matrices = pose.skin_matrices(sk, world)
         for shown in (m, light):
             body = pose.Surface(shown)
-            before = verify.against_props(m, body, q, root, motion.setups[setup], held)[0][measure][0]
-            after = verify.against_props(m, body, q, root, motion.setups[setup], held, closed)[0][measure][0]
+            judged = m, body, world, body.posed(matrices), motion.setups[setup], held
+            before = verify.against_props(*judged)[0][measure][0]
+            inside = holds.props_inside(closed, closed.posed(matrices), motion.setups[setup])
+            after = verify.against_props(*judged, closed, inside)[0][measure][0]
             assert before < holds.HOLD_LIMITS[measure] < after, (name, before, after)

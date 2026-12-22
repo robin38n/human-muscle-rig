@@ -35,7 +35,6 @@ from .checks.body import (  # noqa: F401
     check_limbs,
     check_limits,
     check_symmetry,
-    deformation,
     outside_limits,
 )
 from .checks.colour import (  # noqa: F401
@@ -186,8 +185,9 @@ def blender_import(source, values, variant="full"):
 
 def limits_hold(source, values, variant="full"):
     if variant == "full":
-        return check_limits(source.rigged, source.motion, trunk=True, limbs=source.limbs())
-    return check_limits(source.lite, source.motion, LITE_JOINT_LIMITS)
+        limbs, faces = check_run.limbs_of(source.rigged), check_run.faces_of(source.rigged)
+        return check_limits(source.rigged, source.motion, trunk=True, limbs=limbs, faces=faces)
+    return check_limits(source.lite, source.motion, LITE_JOINT_LIMITS, faces=check_run.faces_of(source.lite))
 
 
 def symmetry(source, values, variant="full"):

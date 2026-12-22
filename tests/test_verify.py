@@ -5,7 +5,7 @@ import pytest
 
 from pipeline import anchors, build, export_glb, kept, pose, props, runtime, stages, verify
 from pipeline.anchors import Anchor
-from pipeline.checks import files, holds, lengths
+from pipeline.checks import body, files, holds, lengths, surface
 from pipeline.props import Prop
 from tests.shapes import INFO, box, chain_skeleton, tiny_model
 
@@ -335,6 +335,40 @@ def test_a_forearm_swung_into_the_trunk_is_measured_and_fails_the_check(tmp_path
     assert not ok and detail.startswith("pose reach, a limb 6") and "mm in the trunk (limit 10)" in detail
 
 
+def test_the_values_that_name_a_frame_are_those_of_the_frame_posed_vertex_by_vertex_to_the_last_bit():
+    """Of two frames that mirror each other the last bit names one: it must not hang on the block it is posed in."""
+    from scipy.spatial import cKDTree
+
+    full, light = armed_trunk(), armed_trunk()
+    share = np.random.default_rng(0).uniform(0, 0.2, (len(full.layers["muscles"].V), 2))
+    for m, part in ((full, 1.0), (light, 0.8)):  # each vertex on three joints, so that posing it sums and rounds
+        layer = m.layers["muscles"]
+        layer.joints[:, 1:3] = 0, 1
+        layer.weights[:, 1:3], layer.weights[:, 0] = part * share, 1 - part * share.sum(axis=1)
+    sk, V, L = full.skeleton, pose.Surface(full), pose.Surface(light)
+    limbs, faces, follows = verify.Limbs(full), body.Faces(full), surface.follower(V, L)
+    rest, F = cKDTree(V.V).query(L.V)[0], V.faces
+    tetrahedra = lambda P: np.einsum("ij,ij->i", P[F[:, 0]], np.cross(P[F[:, 1]], P[F[:, 2]]))  # noqa: E731
+    turns = np.random.default_rng(1).uniform(-40, 10, 20)
+    q = [[pose.quat((0, 1, 0), 3 * a), pose.quat((1, 0, 0), a / 5), pose.quat((0, 0, 1), a)] for a in turns]
+    stack = pose.skin_matrices(sk, pose.world_matrices(sk, np.array(q)))
+    found = zip(stack, limbs(stack), faces(stack), follows(stack), strict=True)
+    for matrices, depths, (_, _, volume), (_, k, change) in found:
+        M = np.einsum("nk,nkij->nij", V.weights, matrices[V.joints])
+        P = np.einsum("nij,nj->ni", M[:, :3, :3], V.V) + M[:, :3, 3]
+        distance, nearest = cKDTree(P[limbs.trunk]).query(P[limbs.points], distance_upper_bound=limbs.reach)
+        near, depth = np.isfinite(distance), np.zeros(len(limbs.points))
+        T = M[limbs.trunk[nearest[near]]]
+        back = np.linalg.solve(T[:, :3, :3], (P[limbs.points[near]] - T[:, :3, 3])[..., None])[..., 0]
+        depth[near] = limbs._read(back)
+        assert body.deepest(limbs, depths) == body.deepest(limbs, depth)
+        P, Q = (pose.skin(s.V, s.joints, s.weights, matrices) for s in (V, L))
+        cell = np.zeros(len(F), int)
+        assert volume == {128: np.bincount(cell, tetrahedra(P))[0] / np.bincount(cell, tetrahedra(V.V))[0]}
+        moved = np.abs(cKDTree(P).query(Q)[0] - rest)
+        assert (k, change) == (moved.argmax(), moved.max())
+
+
 def test_limits_hold_keeps_an_upper_arm_out_of_the_trunk_at_the_ends_of_its_own_rotations(tmp_path, monkeypatch):
     from pipeline import limits
 
@@ -386,9 +420,14 @@ BASE = Anchor("base", region=(0,))
 BAR = Prop("bar", "cylinder", (0.0, 2.0, 0.0), axis="x", radius=0.05, length=1.0)  # the top's corners touch it
 
 
-def against(root, setup, held):
+def against(root, setup, held, solid=False):
+    """against_props on the column; `solid`: with its own closed surface, inside which the props' solid is sought."""
     m = tiny_model()
-    return verify.against_props(m, pose.Surface(m), REST, np.array(root), {p.id: p for p in setup}, held)
+    body, world = pose.Surface(m), pose.world_matrices(m.skeleton, REST, root)
+    P = body.posed(pose.skin_matrices(m.skeleton, world))
+    setup = {p.id: p for p in setup}
+    closed = (body, holds.props_inside(body, P, setup)) if solid else ()
+    return verify.against_props(m, body, world, P, setup, held, *closed)
 
 
 def test_the_surface_poses_every_vertex_as_linear_blend_skinning_does():
@@ -434,11 +473,24 @@ def test_a_body_inside_a_prop_or_the_floor_shows_as_sunk_and_as_pressed_where_it
     assert np.isclose(worst["pressed"][0], 0.01) and worst["sunk"][0] == 0
 
 
-def through(root, setup, held=()):
-    """against_props on the column with its own closed surface, inside which the props' solid is sought too."""
+@pytest.mark.parametrize("prop", [BAR, Prop("bent", "cylinder", (0, 2, 0.1), axis="x", radius=0.02, length=1, bend=0.1),
+                                  Prop("post", "cylinder", (0.5, 1, 0), axis="y", radius=0.05, length=2, bend=0.1),
+                                  Prop("shelf", "box", (0, 0.5, 0.1), size=(0.3, 0.06, 0.4))])  # fmt: skip
+def test_a_point_anywhere_inside_a_prop_is_measured_as_deep_as_the_prop_says(prop):
+    """The points of the body are measured against a prop only near its bounds."""
+    low, high = prop.bounds()
+    P = np.random.default_rng(0).uniform(low - 0.1, high + 0.1, (2000, 3))
     m = tiny_model()
-    body = pose.Surface(m)
-    return verify.against_props(m, body, REST, np.array(root), {p.id: p for p in setup}, list(held), body)[0]
+    surface, world = pose.Surface(m), pose.world_matrices(m.skeleton, REST)
+    depth = -prop.distance(P)
+    assert (depth > 0).sum() > 20
+    for point, deep in zip(P[depth > 0], depth[depth > 0]):
+        worst, _ = verify.against_props(m, surface, world, point[None], {prop.id: prop}, [])
+        assert worst["sunk"] == (deep, f"into {prop.id}")
+
+
+def through(root, setup, held=()):
+    return against(root, setup, list(held), solid=True)[0]
 
 
 def test_a_bar_through_the_column_between_its_points_shows_from_the_bar():

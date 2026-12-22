@@ -7,7 +7,7 @@ import numpy as np
 
 from .. import fixtures, parallel, pose, rays
 from ..paths import BUILD
-from . import keep_worst
+from . import TIE, keep_worst
 from .body import _sampled, each_frame
 from .files import _metadata
 
@@ -76,8 +76,7 @@ def see_through_place(m, q):
     V, J, W, F = rays.joined(m)
     P = pose.skin(V, J, W, pose.skin_matrices(sk, pose.world_matrices(sk, q)))
     cell = np.concatenate([layer.cell[layer.F[:, 0]] for layer in m.layers.values()]).astype(int)
-    met = [face[behind] for d, viewed in zip(rays.DIRECTIONS, rays.VIEWED) if viewed
-           for face, behind in [rays.first_hits(P, F, d, rays.STEP)]]  # fmt: skip
+    met = [face[behind] for face, behind in rays.looks(P, F, rays.DIRECTIONS[rays.VIEWED], rays.STEP)]
     cells = cell[np.concatenate(met)]
     if not len(cells):
         return "nowhere"
@@ -155,34 +154,45 @@ def check_seen(release, variant, motion, lattice, moving=None):
 
 
 def follower(full, lite):
-    """A function of local rotations in a pose: the share of the lighter vertices that moved more than FOLLOW towards
-    or away from the full model's nearest vertex against the rest pose, the index of the vertex that moved most and
-    how much."""
+    """A function of a stack of skin matrices (F, J, 4, 4), on the surfaces (pose.Surface) of the two models. Per
+    frame: the share of the lighter vertices that moved more than FOLLOW towards or away from the full model's nearest
+    vertex against the rest pose, the index of the vertex that moved most and how much."""
     from scipy.spatial import cKDTree
 
-    sk = full.skeleton
-    Vf, Jf, Wf, _ = rays.joined(full)
-    Vl, Jl, Wl, _ = rays.joined(lite)
-    rest = cKDTree(Vf).query(Vl)[0]
+    rest, near = cKDTree(full.V).query(lite.V)
 
-    def follows(q):
-        M = pose.skin_matrices(sk, pose.world_matrices(sk, q))
-        change = np.abs(cKDTree(pose.skin(Vf, Jf, Wf, M)).query(pose.skin(Vl, Jl, Wl, M))[0] - rest)
-        k = int(change.argmax())
-        return float((change > FOLLOW).mean()), k, float(change[k])
+    def follows(stack):
+        out = []
+        for P, Q, matrices in zip(full.each(stack), lite.each(stack), stack):
+            # a tree split in the middle of its boxes: built and asked sooner than a balanced one
+            tree = cKDTree(P, leafsize=32, balanced_tree=False, compact_nodes=False)
+            # none lies farther off than the vertex nearest at rest does now: that rules most out
+            most = np.maximum(np.linalg.norm(Q - P[near], axis=1) - rest, rest)
+            for asked in (np.flatnonzero(most > FOLLOW - TIE), np.arange(len(Q))):  # all where none moved that far
+                distance, nearest = tree.query(Q[asked])
+                change = np.abs(distance - rest[asked])
+                if change.max(initial=0.0) > FOLLOW:
+                    break
+            top = np.flatnonzero(change >= change.max() - TIE)
+            alone = cKDTree(full.skinned(nearest[top], matrices)).query(lite.skinned(asked[top], matrices))[0]
+            change[top] = np.abs(alone - rest[asked[top]])
+            k = int(change.argmax())
+            out.append((float((change > FOLLOW).sum() / len(Q)), int(asked[k]), float(change[k])))
+        return out
 
     return follows
 
 
-def check_follows(full, lite, clips, motion, values=None):
+def check_follows(full, lite, clips, motion, values=None, follows=None):
     """The lighter surface follows the full model's: each lighter vertex keeps its distance from the nearest
     vertex of the full model, posed as at rest (sampled clip frames and every pose)."""
     cell = np.concatenate([layer.cell for layer in lite.layers.values()])
     name = {i.cell: i.id for i in lite.instances}
-    follows = follower(full, lite)
+    follows = follows or follower(pose.Surface(full), pose.Surface(lite))
     frames = _sampled(clips, motion)
     share, most = (0.0, ""), (0.0, "")
-    for (_, example, where, _), (off, k, change) in zip(frames, each_frame([q for *_, q in frames], follows)):
+    found = each_frame(full.skeleton, [q for *_, q in frames], follows)
+    for (_, example, where, _), (off, k, change) in zip(frames, found):
         keep_worst(values, example, "lite", "follow", off)
         if off > share[0]:
             share = (off, where)

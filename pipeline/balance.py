@@ -189,23 +189,20 @@ def toward(world, pelvis, direction):
 class Support:
     """The surface of a model near the floor, for any pose."""
 
-    def __init__(self, shown):
-        layers = list(shown.layers.values())
-        self.V = np.concatenate([la.V for la in layers]).astype(np.float64)
-        self.joints = np.concatenate([la.joints for la in layers])
-        self.weights = np.concatenate([la.weights for la in layers]).astype(np.float64)
+    def __init__(self, shown, surface=None):
+        self.surface = surface = surface or pose.Surface(shown)
         # how far from each joint its vertices lie at rest: no posed vertex lies lower than a joint less that
         reach = np.zeros(len(shown.skeleton.names))
-        for k in range(self.joints.shape[1]):
-            far = np.linalg.norm(self.V - shown.skeleton.positions[self.joints[:, k]], axis=1)
-            np.maximum.at(reach, self.joints[:, k], np.where(self.weights[:, k] > 0, far, 0.0))
+        for joints, weights in zip(surface.joints.T, surface.weights.T):
+            far = np.linalg.norm(surface.V - shown.skeleton.positions[joints], axis=1)
+            np.maximum.at(reach, joints, np.where(weights > 0, far, 0.0))
         self.reach = reach
 
     def near_floor(self, matrices):
         """(points of the body within TOUCH of the floor, on it (x, z), whether one lies within STAND of it). A body
         nearer than TOUCH but not than STAND leaves or comes down."""
-        V = pose.skin(self.V, self.joints, self.weights, matrices)
-        return V[V[:, 1] < TOUCH][:, [0, 2]], bool(V[:, 1].min() < STAND)
+        V = self.surface.skinned(self.surface.along(matrices, (0, 1, 0)) < 2 * TOUCH, matrices)
+        return V[V[:, 1] < TOUCH][:, [0, 2]], bool(V[:, 1].min(initial=np.inf) < STAND)
 
     def off_floor(self, world):
         """Whether no point of the body can lie within TOUCH of the floor: every joint higher than its reach."""

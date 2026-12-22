@@ -10,14 +10,12 @@ from outside and its stretch. Where the sources differ, they differ on purpose:
   takes the metadata's paths and judges the sweeps and the neutral poses, which judge the model. Each check is kept
   (kept.result), and `verify.run` adds the checks that only the files have.
 - placed motion is never written: both models take the same clips and holds, and a pose that keys clips and has no
-  hold of its own is judged in their frames, where their holds place it, not alone (balance.judge). Its rays and then
-  its stretch run in worker processes beside the checks before them.
+  hold of its own is judged in their frames, where their holds place it, not alone (balance.judge).
 """
 
 import re
 from collections.abc import Callable, Collection
-from concurrent.futures import ThreadPoolExecutor
-from functools import partial
+from functools import cached_property, partial
 from typing import NamedTuple, Protocol
 
 from . import balance, kept, limits, pose, rays, stretch, timing, trace
@@ -31,6 +29,7 @@ class Source(Protocol):
     keeps: bool  # whether each check is kept (kept.result) by what it reads and runs and by `given`
     given: tuple  # the values from outside that a kept check is kept by beside those
     keys: Collection[str]  # poses judged in the frames of the clips they key, not alone (balance.keyed)
+    inside: dict | None  # where the checks of both models take the same frames, what the first finds for the other
     rigged: Model  # as model.build makes it
     full: Model  # the same with its patches cut in
     lite: Model  # the lighter model
@@ -42,16 +41,25 @@ class Source(Protocol):
     def held(self, variant: str) -> tuple:
         """(anchors, setups, poses, clips) as the checks of the figure on its equipment take them (`held`)."""
 
-    def surface(self, variant: str) -> pose.Surface: ...
-
-    def limbs(self) -> body.Limbs: ...
-
-    def start(self, names: list[str]) -> None:
-        """Begin what the checks `names` take and that runs beside them."""
-
     def see_through(self, variant: str, values: dict) -> tuple[bool, str]: ...
 
     def stretch(self, values: dict) -> tuple[bool, str]: ...
+
+
+def _once(make):
+    """`make(model)`, worked out once for a model and told to every check that takes it (trace.once)."""
+    made = trace.once(lambda own: make(own.it))
+    return lambda m: made(pose.Own(m))
+
+
+# what the checks set up on a model before they judge a frame
+surface_of = _once(pose.Surface)
+faces_of = _once(lambda m: body.Faces(m, surface_of(m)))
+contacts_of = _once(lambda m: body.Contacts(m, surface_of(m)))
+limbs_of = _once(lambda m: body.Limbs(m, surface_of(m)))
+support_of = _once(lambda m: balance.Support(m, surface_of(m)))
+paths_of = _once(stretch.model_paths)
+_follower = trace.once(lambda full, lite: surface.follower(surface_of(full.it), surface_of(lite.it)))
 
 
 def check_range(motion):
@@ -63,16 +71,18 @@ def check_range(motion):
 
 def deformation(source, values, variant="full"):
     if variant == "full":  # on the rigged model: the patches change cells, not the surface
-        return body.check_deformation(source.rigged, source.clips, source.motion, values=values)
-    return body.check_deformation(source.lite, source.clips, source.motion, body.LITE_LIMITS, "lite", values)
+        m, limits = source.rigged, body.LIMITS
+    else:
+        m, limits = source.lite, body.LITE_LIMITS
+    return body.check_deformation(m, source.clips, source.motion, limits, variant, values, faces_of(m))
 
 
 def contacts(source, values):
-    return body.check_contacts(source.rigged, source.clips, source.motion, values)
+    return body.check_contacts(source.rigged, source.clips, source.motion, values, contacts_of(source.rigged))
 
 
 def limbs(source, values):
-    return body.check_limbs(source.rigged, source.clips, source.motion, source.limbs(), values)
+    return body.check_limbs(source.rigged, source.clips, source.motion, limbs_of(source.rigged), values)
 
 
 def anchors_and_props(source, values, variant="full"):
@@ -81,8 +91,9 @@ def anchors_and_props(source, values, variant="full"):
         *source.held(variant),
         None if variant == "full" else source.lite,
         closed=source.lite,
-        body=source.surface(variant),
-        enclosing=source.surface("lite"),
+        body=surface_of(source.model(variant)),
+        enclosing=surface_of(source.lite),
+        inside=source.inside,
         values=values,
         variant=variant,
     )
@@ -103,8 +114,10 @@ def stance(source, values, variant="full"):
 
 def balanced(source, values):
     """The least of each kind per example as the check judges it, on the lighter model's surface."""
-    each = {}
-    found = balance.check(source.full, *source.held("full"), source.lite, source.keys, per_example=each)
+    each, support = {}, support_of(source.lite)
+    found = balance.check(
+        source.full, *source.held("full"), source.lite, source.keys, support=support, per_example=each
+    )
     for example, least in each.items():
         for kind, measure in zip(balance.KINDS, ("balance", "balance_held")):
             keep_worst(values, example, "full", measure, least[kind][0])
@@ -112,7 +125,8 @@ def balanced(source, values):
 
 
 def follows(source, values):
-    return surface.check_follows(source.full, source.lite, source.clips, source.motion, values)
+    follows = _follower(pose.Own(source.full), pose.Own(source.lite))
+    return surface.check_follows(source.full, source.lite, source.clips, source.motion, values, follows)
 
 
 def range_of_motion(source, values):
@@ -162,12 +176,14 @@ def held(motion, poses, clips):
 def rays_from_outside(models, frames):
     """{variant: {frame: (rays met from behind, rays)}}: rays.measured, without its store in build/kept/ and the
     faces seen."""
-    sk = next(iter(models.values())).skeleton
-    arrays = {f"{v}_{k}": a for v, m in models.items() for k, a in zip("VJWF", rays.joined(m))}
-    items = [(v, pose.skin_matrices(sk, pose.world_matrices(sk, q))) for v in models for q in frames.values()]
-    counts, found = {v: {} for v in models}, rays.measure_postings(arrays, items, fronts=False)
-    for (variant, _), name, (back, hit, _) in zip(items, [*frames] * len(models), found):
-        counts[variant][name] = (back, hit)
+    counts = {}
+    for variant, m in models.items():
+        shown = surface_of(m)
+
+        def cast(stack, shown=shown):
+            return [rays.see_through(P, shown.faces, fronts=False)[:2] for P in shown.each(stack)]
+
+        counts[variant] = dict(zip(frames, body.each_frame(m.skeleton, list(frames.values()), cast)))
     return counts
 
 
@@ -183,9 +199,8 @@ class Placed:
         self.rigged = self.full = rigged  # the patches change cells, not the surface
         self.lite, self.placed, self.clips = light, placed, clips
         self.motion = motion.only(placed, [c["name"] for c in clips])
-        self.keys = balance.keyed(motion, motion.clips)
+        self.keys, self.inside = balance.keyed(motion, motion.clips), {}
         self._held = (motion.anchors, motion.setups, *held(motion, placed, clips))
-        self._surfaces, self._later = {}, {}
 
     def model(self, variant):
         return {"full": self.rigged, "lite": self.lite}[variant]
@@ -193,14 +208,7 @@ class Placed:
     def held(self, variant):
         return self._held  # both models take the same clips
 
-    def surface(self, variant):
-        if variant not in self._surfaces:
-            self._surfaces[variant] = pose.Surface(self.model(variant))
-        return self._surfaces[variant]
-
-    def limbs(self):
-        return body.Limbs(self.rigged)
-
+    @cached_property
     def frames(self):
         """{kind: {name: local rotations}}: every pose and, where there are clips, every clip frame."""
         out = {"pose": {f"pose {name}": self.motion.local(name)[0] for name in self.motion.poses}}
@@ -208,45 +216,23 @@ class Placed:
             out["clip frame"] = {f"{c['name']} frame {f}": q for c in self.clips for f, q in enumerate(c["rotations"])}
         return out
 
-    def start(self, names):
-        """The rays, where `names` asks for the see-through, and then the stretch, where it asks for that, in a thread
-        beside the checks before them: both run in worker processes."""
-        asked = {"see-through", "see-through, lite", "stretch"} & set(names)
-        if not asked:
-            return
-        background = ThreadPoolExecutor(1)
-        if asked - {"stretch"}:
-            self._frames = {name: q for group in self.frames().values() for name, q in group.items()}
-            models = {"full": self.rigged, "lite": self.lite}
-            self._later["rays"] = background.submit(rays_from_outside, models, self._frames)
-        if "stretch" in asked:
-            self._later["stretch"] = background.submit(self._stretch)
-        background.shutdown(wait=False)
-
-    def _stretch(self):
-        found = {}
-        paths = stretch.model_paths(self.rigged)
-        return (*lengths.check_stretch(self.rigged, self.clips, self.motion, paths=paths, poses=self.placed,
-                                       values=found), found)  # fmt: skip
-
-    def _taken(self, what):
-        if what not in self._later:
-            self.start(["stretch" if what == "stretch" else "see-through"])
-        return self._later[what].result()
+    @cached_property
+    def rays(self):
+        """Every frame's rays from outside, on both models at once."""
+        frames = {name: q for group in self.frames.values() for name, q in group.items()}
+        return rays_from_outside({"full": self.rigged, "lite": self.lite}, frames)
 
     def see_through(self, variant, values):
-        counts, shown = self._taken("rays"), self.model(variant)
-        kinds = {kind: list(group) for kind, group in self.frames().items()}
-        place = lambda name: surface.see_through_place(shown, self._frames[name])  # noqa: E731
-        return surface.check_see_through(counts[variant], kinds, variant, place, values)
+        kinds, shown = {kind: list(group) for kind, group in self.frames.items()}, self.model(variant)
+
+        def place(name):
+            return surface.see_through_place(shown, next(g[name] for g in self.frames.values() if name in g))
+
+        return surface.check_see_through(self.rays[variant], kinds, variant, place, values)
 
     def stretch(self, values):
-        ok, detail, found = self._taken("stretch")
-        for example, variants in found.items():
-            for variant, measures in variants.items():
-                for measure, value in measures.items():
-                    keep_worst(values, example, variant, measure, value)
-        return ok, detail
+        m, paths = self.rigged, paths_of(self.rigged)
+        return lengths.check_stretch(m, self.clips, self.motion, paths=paths, poses=self.placed, values=values)
 
 
 def _release(given):
@@ -270,14 +256,13 @@ class Released:
 
     keeps = True
     keys = frozenset()  # every pose the files list is shown, and judged, alone
+    inside = None  # each model has its clips from its own file, and its checks are kept one by one
 
     def __init__(self, release=None, log=print):
         self.given = () if release is None else (kept.key(release),)  # a release in memory: no record sees it
         self.log = log
         self.release = trace.once(lambda: _release(release))
         self._motion = trace.once(lambda: pose.Motion.of(self.release().rigged))
-        self.limbs = trace.once(lambda: body.Limbs(self.release().rigged))
-        self.surface = trace.once(lambda variant: pose.Surface(self.release().model(variant)))
         self.held = trace.once(lambda variant: holds.written(self.release().full, variant))
         self.rays = trace.once(self._rays)
 
@@ -303,9 +288,6 @@ class Released:
 
     def model(self, variant):
         return self.release().model(variant)
-
-    def start(self, names):
-        pass  # the rays are measured when a check first takes them, the stretch in its turn
 
     def _rays(self):
         """(counts, kinds, seen, fronts, frames) of rays.measured over the authored poses, every clip frame and the
@@ -366,7 +348,6 @@ def run(source: Source, checks, log=print, rendered=None):
     per example]); ok is None for a check skipped. `rendered`, when given, runs before the first check that reads the
     runtime's renders and reports."""
     checks = listed(source, checks)
-    source.start([name for name, *_ in checks])
     results, measured, waited, reused = [], [], False, 0
     for name, check, given, runtime in checks:
         if runtime and rendered and not waited:
