@@ -35,9 +35,11 @@ def spec():
 # ------------------------------------------------------------------------------------------------- the body at work
 
 
-def carried(mesh, limb=0):
-    """A mesh of the source on the body at work: as it is, or taken along by the map of its tissue (shape.py)."""
-    V, F = mesh
+@functools.cache
+def _carried(element, limb=0):
+    """A mesh of the source on the body at work: as it is, or taken along by the map of its tissue (shape.py), as tissue
+    of the given limb."""
+    V, F = bp3d.load(*element)
     if not CARRIED:
         return V, F
     from . import shape
@@ -95,8 +97,8 @@ def _axes(along, up):
 def head(cut):
     """(grid, signed distance) of the right half of the head from the height `cut` up."""
     own = spec()["head"]
-    V, F = carried(bp3d.load(*geometry.SKIN))
-    ears, lips = carried(bp3d.load(*ear.SKIN)), carried(bp3d.load(*LIPS))
+    V, F = _carried(geometry.SKIN)
+    ears, lips = _carried(ear.SKIN), _carried(LIPS)
     right = meshops.compact(ears[0], ears[1][ears[0][ears[1]].mean(axis=1)[:, 0] < 0])
     top = V[V[:, 1] > cut + 0.05]
     neck = V[(V[:, 1] > cut - 0.004) & (V[:, 1] < cut + 0.004)]
@@ -183,7 +185,7 @@ def foot(cut, ankle):
     """(grid, signed distance) of the right foot below the height `cut`: the source's skin as far as the webs of the
     toes, and beyond them each toe round its bones, which the scan has as one."""
     own = spec()["foot"]
-    V, F = carried(bp3d.load(*geometry.SKIN), 2)
+    V, F = _carried(geometry.SKIN, 2)
     bones = np.concatenate([V_ for _, V_, _ in geometry.load_meshes()["foot_bones"]])
     here = (V[:, 0] < 0) & (V[:, 1] < cut + 0.01) & (np.abs(V[:, 0] - bones[:, 0].mean()) < 0.10)
     g = lattice(V[here].min(axis=0) - 0.006, [V[here, 0].max(), cut + 0.006, V[here, 2].max() + 0.006])
@@ -229,7 +231,7 @@ def _within(V, F, g):
 
 def hand(cut, wrist):
     """(grid, signed distance) of the right hand below the height `cut`: the source's skin."""
-    V, F = carried(bp3d.load(*geometry.SKIN), 1)
+    V, F = _carried(geometry.SKIN, 1)
     bones = np.concatenate([V_ for _, V_, _ in geometry.load_meshes()["hand_bones"]])
     ring = V[(np.abs(V[:, 1] - cut) < 0.015) & (np.linalg.norm((V - wrist)[:, [0, 2]], axis=1) < 0.055)]  # the forearm
     lo = np.minimum(bones.min(axis=0) - 0.02, ring.min(axis=0) - 0.004)
@@ -306,12 +308,13 @@ def _nails():
 @functools.cache
 def _brows():
     """The brows' mesh on this body; on another than the source's at their own height and size."""
-    V, F = carried(bp3d.load(*BROWS))
+    V, F = _carried(BROWS)
+    V = V.copy()
     if CARRIED:
         from . import shape
 
         own, size = shape.load(BODY)["brows"], scale("skull")
-        skin = meshops.triangle_tree(*carried(bp3d.load(*geometry.SKIN)))
+        skin = meshops.triangle_tree(*_carried(geometry.SKIN))
         over = np.array([p - skin.find_nearest(p)[0] for p in V])
         for side in (V[:, 0] < 0, V[:, 0] >= 0):
             middle = (V[side].min(axis=0) + V[side].max(axis=0)) / 2
@@ -347,7 +350,7 @@ def marks(P):
         rim = (np.abs(q @ across / wide) ** 4 + np.abs(q @ along / tall) ** 4) ** 0.25
         nails = np.maximum(nails, np.minimum((1 - rim) * min(wide, tall), q @ back - NAIL_UP * wide))
     return {
-        "lips": VERMILION - _beside(P, carried(bp3d.load(*LIPS)), 0.004),
+        "lips": VERMILION - _beside(P, _carried(LIPS), 0.004),
         "eyebrows": BROW - _beside(P, _brows(), 0.004),
         "nails": nails,
         "eye_front": front,
@@ -376,8 +379,8 @@ def bare(P, round_=0.0):
     wings of the nose, nails; and those up to `round_` metres beside eyes, lips and nose."""
     given = marks(P)
     out = (off_eye(P) < LIDS + round_) | (given["nails"] > -0.0005)
-    out |= _beside(P, carried(bp3d.load(*LIPS)), 0.004 + round_) < 0.0017 + round_
-    out |= _beside(P, carried(bp3d.load(*ear.SKIN)), 0.004) < 0.0006
+    out |= _beside(P, _carried(LIPS), 0.004 + round_) < 0.0017 + round_
+    out |= _beside(P, _carried(ear.SKIN), 0.004) < 0.0006
     for balls, more in (("bare", round_), ("still", 0.0)):
         for x, y, z, r in spec()["head"][balls] if balls == "bare" or round_ else ():
             middle = there("nasal_cartilages", np.array([x, y, z]) / 1000)
@@ -387,10 +390,10 @@ def bare(P, round_=0.0):
 
 def on_ear(P):
     """Which points of the right half of the skin lie on the ear, whose two sides are a few millimetres apart."""
-    return _beside(P, carried(bp3d.load(*ear.SKIN)), 0.004) < 0.0015
+    return _beside(P, _carried(ear.SKIN), 0.004) < 0.0015
 
 
 def features(P):
     """Which points of the right half of the skin lie on the margins of the lids or on the lips: what of the face asks
     for the finest triangles."""
-    return (off_eye(P) < FINEST) | (_beside(P, carried(bp3d.load(*LIPS)), 0.004) < FINEST / 2)
+    return (off_eye(P) < FINEST) | (_beside(P, _carried(LIPS), 0.004) < FINEST / 2)
