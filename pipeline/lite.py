@@ -16,13 +16,13 @@ from skimage import measure
 from . import catalog, geometry, kept, meshops, model, rig, shade, skin, voxel
 from .paths import BODIES, BODY, BUILD, build_of
 
-TRIANGLES = 38_000  # the whole surface after decimation
+TRIANGLES = 36_750  # the whole surface after decimation
 EXTREMITY_TRIANGLES = 5_000  # of them in both hands and feet
 COARSE = 2  # cavities and limb contacts are worked out on a lattice this many times coarser
 CAVITY = 0.025  # free space this far under the skin and nearly out of its sight is a body cavity, filled
 SIGHT_RAYS, SIGHT_STEPS = 64, 40  # lines that look for the skin from there, and their length in 5 mm steps
 SIGHT_SHARE = 0.1  # a cavity sees the skin along at most this share of them
-GAP = 0.0025  # carved where a limb touches the trunk or the other leg away from its joint
+GAP = 0.005  # carved where a limb touches the trunk or the other leg away from its joint; 2.5 mm smooth over again
 CLOSE = {"hand": 0.004, "foot": 0.0075}  # radius that closes the gaps between the structures of hands and feet
 LIMB = {"hand": "upper_arm", "foot": "thigh"}  # the limbs of joints.yaml they belong to
 BLEND = 0.025  # metres up forearm and shin over which that closing fades out
@@ -319,8 +319,15 @@ def _up(a, shape, f=COARSE):
     return a[pads[0] : pads[0] + shape[0], : shape[1], : shape[2]]
 
 
+def _evened(a, shape, f=COARSE):
+    """A coarse field evened out and interpolated on the lattice, where `_up` leaves its blocks."""
+    pad = (-shape[0]) % f
+    a = ndimage.zoom(ndimage.gaussian_filter(a.astype(np.float32), 1.0), f, order=1, grid_mode=True, mode="nearest")
+    return a[pad : pad + shape[0], : shape[1], : shape[2]]
+
+
 def _cavities_and_contacts(body, occ, skeleton, structure_limb, log):
-    """Body cavities to fill and the gaps to carve where limbs only touch, on the coarse lattice."""
+    """Body cavities to fill and the gaps to carve where limbs only touch."""
     f = COARSE
     tissue = _blocks(occ)[0].mean(axis=(1, 3, 5)) >= 0.5
     skin_in = _blocks(body.inside)[0].mean(axis=(1, 3, 5)) >= 0.5
@@ -333,28 +340,31 @@ def _cavities_and_contacts(body, occ, skeleton, structure_limb, log):
                            _blocks(cavity)[0].any(axis=(1, 3, 5)))  # fmt: skip
     cavity &= _up(sight <= SIGHT_SHARE, cavity.shape)
     log(f"body cavities {cavity.sum() * (body.grid.h * f) ** 3 * 1e3:.1f} litres (half body)")
-    solid = tissue | cavity
     # limb of every voxel: its structure's, else the nearest structure's
     limb = np.where(label > 0, structure_limb[label], -1)
     nearest = ndimage.distance_transform_edt(limb < 0, return_distances=False, return_indices=True)
     limb = limb[tuple(nearest)]
     del nearest
     origin = (np.array(body.grid.lo) - [p[0] for p in pads]) * body.grid.h
-    centres = [origin[a] + (np.arange(solid.shape[a]) + 0.5) * body.grid.h * f for a in range(3)]
+    centres = [origin[a] + (np.arange(tissue.shape[a]) + 0.5) * body.grid.h * f for a in range(3)]
     x, y, z = np.meshgrid(*centres, indexing="ij", sparse=True)
+    solid = occ | _up(cavity, occ.shape)
     carve = np.zeros_like(solid)
+    # the gap is a sheet halfway between a limb and the rest; across what filled the space between them the difference
+    # of the two distances changes twice as fast as within either
+    reach = np.where(body.label > 0, GAP / 2, GAP) / (body.grid.h * f)
     for k, (name, spec) in enumerate(skeleton.config["limbs"].items(), start=1):
         p = skeleton.positions[skeleton.index(name + "_r")]
         joined = (x - p[0]) ** 2 + (y - p[1]) ** 2 + (z - p[2]) ** 2 < spec["joined"] ** 2
-        mine = solid & (limb == k)
-        reach = max(1, int(round(GAP / (body.grid.h * f))))
-        gap = mine & ndimage.binary_dilation(solid & (limb != k), iterations=reach) & ~joined
+        mine, rest = (
+            np.maximum(ndimage.distance_transform_edt(~(tissue & part)) - 0.5, 0) for part in (limb == k, limb != k)
+        )
+        gap = solid & (np.abs(_evened(rest - mine, occ.shape)) < reach) & ~_up(joined, occ.shape)
         carve |= gap
-        solid &= ~gap
         log(f"limb {name}: {gap.sum()} voxels carved")
-    legs = solid[-1] & (limb[-1] == list(skeleton.config["limbs"]).index(LIMB["foot"]) + 1)
-    carve[-1] |= legs  # the legs part at the midline: each meets only its mirror image there
-    return _up(cavity, occ.shape), _up(carve, occ.shape)
+    legs = np.zeros_like(tissue)  # they part at the midline: each meets only its mirror image there
+    legs[-1] = (tissue | cavity)[-1] & (limb[-1] == list(skeleton.config["limbs"]).index(LIMB["foot"]) + 1)
+    return _up(cavity, occ.shape), carve | _up(legs, occ.shape)
 
 
 def _directions(n):
@@ -659,13 +669,13 @@ def seen_at_rest(V, F, mirror):
 
 
 def seen_structures(V, F, found, seen):
-    """`found` with every face that is not `seen` given the structure of the nearest face that is."""
-    if seen.all() or not seen.any():
+    """`found` with every face of a structure that is `seen` nowhere given the structure of the nearest face that is."""
+    lost = np.flatnonzero(~np.isin(found, found[seen]))
+    if not len(lost) or not seen.any():
         return found
     C = V[F].mean(axis=1)
-    hidden = np.flatnonzero(~seen)
     out = found.copy()
-    out[hidden] = found[np.flatnonzero(seen)[cKDTree(C[seen]).query(C[hidden])[1]]]
+    out[lost] = found[np.flatnonzero(seen)[cKDTree(C[seen]).query(C[lost])[1]]]
     return out
 
 
@@ -673,9 +683,8 @@ def face_cells(body, V, F, extremities, structures_of_kind, seen=None):
     """Palette cell of every face, regions of fewer than MIN_REGION faces given to their neighbours, and the
     structure beneath every face (for the weights).
 
-    With `seen` (seen_at_rest) a face that no ray reaches shows the cell of the nearest face one does: such faces
-    lie in the gaps carved between limb and trunk, which no pose opens (the checks look over the range of motion),
-    so a structure that lies only there would claim surface that is never seen.
+    With `seen` (seen_at_rest) a structure none of whose faces a ray reaches, as it lies only in the gaps carved between
+    limb and trunk, shows the cells of the nearest faces one does.
     """
     found = face_structures(body, V, F, extremities)
     right = V[F].mean(axis=1)[:, 0] <= 0
@@ -914,7 +923,7 @@ def _assemble(log):
     mirror = mirror_map(V)
     kinds = [body.structures[kind] for kind, _, _ in extremities]
     seen = seen_at_rest(V, F, mirror)
-    log(f"faces no ray meets at rest: {(~seen).sum()}, given the cell of the nearest face one meets")
+    log(f"faces no ray meets at rest: {(~seen).sum()}")
     face_cell, found = face_cells(body, V, F, extremities, {s.id: s for s in kinds}, seen)
     N = meshops.vertex_normals(V, F)
     occlusion = shading(body, occ, V, F, N, face_cell)

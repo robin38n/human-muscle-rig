@@ -1,11 +1,13 @@
 import pickle
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from scipy import ndimage
 from scipy.signal import find_peaks
 from scipy.spatial import cKDTree
 
-from pipeline import catalog, lite, meshops, verify
+from pipeline import catalog, geometry, lite, meshops, verify, voxel
 from pipeline.paths import BUILD
 
 BUDGET = 45_000  # triangles of the lighter model (ADR 2, D5)
@@ -185,7 +187,31 @@ def test_the_front_of_the_foot_hints_at_the_toes_above_a_flat_sole():
     assert not len(find_peaks(sole, prominence=1.5 * h)[0])
 
 
-def test_a_face_no_ray_reaches_shows_the_cell_of_the_nearest_face_one_does():
+def test_a_limb_parts_from_the_trunk_where_they_touch_and_where_what_filled_the_space_between_them_joined_them():
+    shape, h = (60, 96, 24), 0.00125
+    label = np.zeros(shape, np.uint16)  # an arm beside a trunk: 5 mm apart below, touching above, a leg at the bottom
+    label[4:28], label[32:], label[28:32, 40:], label[44:, :10] = 1, 2, 2, 3
+    inside = np.ones(shape, bool)
+    inside[0] = False
+    body = SimpleNamespace(label=label, inside=inside, grid=voxel.Grid((-60, 0, 0), shape, h), number={"head": 9})
+    skeleton = SimpleNamespace(
+        config={"limbs": {"upper_arm": {"joined": 0.06}, "thigh": {"joined": 0.1}}},
+        positions=np.full((2, 3), 1.0),  # the joints far off
+        index=["upper_arm_r", "thigh_r"].index,
+    )
+    occ = np.zeros(shape, bool)
+    occ[4:] = True  # the space between them filled, as the crevices are
+    cavity, carve = lite._cavities_and_contacts(body, occ, skeleton, np.array([0, 1, 0, 2]), lambda _: None)
+    solid = (occ | cavity) & ~carve
+    parts, _ = ndimage.label(voxel.sdf(solid, h, lite.SMOOTH) < geometry.SURFACE_OFFSET)
+    arm, trunk = (set(parts[(label == k) & solid].tolist()) - {0} for k in (1, 2))
+    assert arm and trunk and not arm & trunk
+    for k in (1, 2):  # nothing is taken from them but what lies by the other
+        away = ndimage.distance_transform_edt(np.isin(label, (0, k))) * h > 0.004
+        assert solid[(label == k) & away].all()
+
+
+def test_a_structure_no_ray_reaches_shows_the_cells_of_the_nearest_faces_one_does():
     from tests.shapes import box
 
     V, F = box((-0.1, -0.1, -0.1), (0.1, 0.1, 0.1))
@@ -193,9 +219,10 @@ def test_a_face_no_ray_reaches_shows_the_cell_of_the_nearest_face_one_does():
     V, F = np.concatenate([V, W]), np.concatenate([F, G + 8])
     seen = lite.seen_at_rest(V, F, lite.mirror_map(V))
     assert seen[:12].all() and not seen[12:].any()
-    found = np.r_[np.full(6, 3), np.full(6, 4), np.full(12, 9)]
+    found = np.r_[np.full(6, 3), np.full(6, 4), np.full(6, 9), np.full(6, 3)]
     shown = lite.seen_structures(V, F, found, seen)
-    assert (shown[:12] == found[:12]).all() and set(shown[12:].tolist()) <= {3, 4}
+    assert (shown[:12] == found[:12]).all() and set(shown[12:18].tolist()) <= {3, 4}
+    assert (shown[18:] == 3).all()  # a part no ray reaches of a structure seen elsewhere stays its own
 
 
 def test_structures_only_in_the_gaps_between_limb_and_trunk_have_no_cell_of_their_own(built):
