@@ -124,6 +124,7 @@ const pose = object({
   lift: number(0),
   hang: names,
   plumb: flag,
+  step: flag,
 });
 const key = object(
   { time: number(0), pose: name, hold, reach: names, pass: flag, hop: number(0, false), letGo: names, plumb: flag },

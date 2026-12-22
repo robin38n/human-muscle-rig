@@ -15,13 +15,17 @@ from . import anchors, fixtures, pose
 
 def examples(motion, poses=None, clips=None):
     """A motion file in the public form with these poses and clips (default: every public pose and every clip), the
-    poses the clips' keys name and the setups they use, every pose resolved."""
+    poses the clips' keys name, each marked as a `step`, and the setups they use, every pose resolved."""
     poses = motion.public if poses is None else poses
     clips = list(motion.clips) if clips is None else clips
     wanted = {*poses, *(key[1] for name in clips for key in motion.clips[name]["keys"])}
     out = {
         **motion.mark,
-        "poses": {name: motion.resolved(name) for name in motion.poses if name in wanted},
+        "poses": {
+            name: {**({} if name in poses else {"step": True}), **motion.resolved(name)}
+            for name in motion.poses
+            if name in wanted
+        },
         "clips": {name: motion.clips[name] for name in motion.clips if name in clips},
     }
     used = {entry["setup"] for k in ("poses", "clips") for entry in out[k].values() if "setup" in entry}

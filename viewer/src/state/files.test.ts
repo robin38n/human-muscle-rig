@@ -50,6 +50,15 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", { tim
   const at = (v: Viewer, anchor: string) => v.figure.placer.at(v.figure.placer.anchors.get(anchor)!, world(v));
   const metres = (a: THREE.Vector3, b: THREE.Vector3) => a.distanceTo(b);
 
+  it("lists no pose that is only a step of the file's clips, which play it all the same", async () => {
+    const { v } = posed();
+    const low = { ...FILE.poses!.low, step: true };
+    v.figure.motion.openFile(JSON.stringify({ ...FILE, poses: { ...FILE.poses, low } }), "mine.json");
+    expect(v.figure.motion.origins[0].poses).toEqual(["file/stand", "file/boxed"]);
+    await v.selectClip("file/sink");
+    expect(v.figure.opened!.loaded("sink")).toBe(true);
+  });
+
   it("shows the poses and clips of a file opened beside the examples, each by a key that names the file", async () => {
     const { v, figures } = posed();
     v.figure.motion.openFile(text, "mine.json");

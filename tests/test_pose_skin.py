@@ -130,20 +130,20 @@ def test_a_folder_of_motion_files_is_read_as_one_and_a_name_may_be_used_once(tmp
         pose.Motion(sk, tmp_path)
 
 
-def test_a_pose_starts_from_its_base_and_is_public_only_if_it_says_so(tmp_path):
+def test_a_pose_starts_from_its_base_and_is_public_or_a_step_only_if_it_says_so(tmp_path):
     sk = chain_skeleton()
     path = tmp_path / "motion.yaml"
     path.write_text(
         "poses:\n"
         "  deeper: {base: bent, j1: {flexion: 60}}\n"  # a base may come later in the file
-        "  bent: {public: true, lift: 0.2, j1: {flexion: 40}, j2: {flexion: 10}}\n"
+        "  bent: {public: true, step: true, lift: 0.2, j1: {flexion: 40}, j2: {flexion: 10}}\n"
         "clips: {}\n"
     )
     m = pose.Motion(sk, path)
     q, lift = m.local("deeper")
     assert np.allclose(q[1], pose.quat((1, 0, 0), 60)) and np.allclose(q[2], pose.quat((1, 0, 0), 10))
     assert lift == 0.2
-    assert m.public == ["bent"]
+    assert m.public == ["bent"] and [name for name, spec in m.poses.items() if spec.get("step")] == ["bent"]
     path.write_text("poses:\n  a: {base: b}\n  b: {base: a}\nclips: {}\n")
     with pytest.raises(ValueError, match="leads back to itself"):
         pose.Motion(sk, path)

@@ -98,7 +98,9 @@ export class MotionFiles {
       id,
       name,
       problem,
-      poses: Object.keys(file?.poses ?? {}).map((pose) => at + pose),
+      poses: Object.keys(file?.poses ?? {})
+        .filter((pose) => !file!.file.poses?.[pose].step)
+        .map((pose) => at + pose),
       clips: (file?.clips ?? []).map((clip) => at + clip.name),
       hung: Object.keys(file?.hung ?? {}).map((pose) => at + pose),
     });

@@ -204,6 +204,8 @@ export interface PoseSpec {
   reach?: string[];
   /** Placed by gravity: turned about the axis its hold leaves free until its centre of mass is plumb under or over it. */
   plumb?: boolean;
+  /** A step of the file's clips, nothing to show by itself: no list names it. */
+  step?: boolean;
 }
 
 /** A key of a clip: time in seconds, pose name and options. */

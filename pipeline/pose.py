@@ -24,8 +24,9 @@ from .paths import BODIES, BODY, RIG, ROOT, build_of
 FPS = 30
 IDENTITY = np.array([0.0, 0.0, 0.0, 1.0])
 SECTIONS = ("poses", "clips", "setups", "anchors")
-NOT_ANGLES = ("lift", "hang", "public", "setup", "hold", "reach", "plumb")  # entries of a pose that turn no joint
-KEYWORDS = ("base", "setup", "hold", "lift", "hang", "reach", "plumb")  # entries of a pose in either form, not angles
+MARKS = ("public", "step")  # what a pose is in its own file: no pose takes them over from its `base`
+NOT_ANGLES = ("lift", "hang", "setup", "hold", "reach", "plumb", *MARKS)  # entries of a pose that turn no joint
+KEYWORDS = ("base", "setup", "hold", "lift", "hang", "reach", "plumb", "step")  # entries in either form, not angles
 SUFFIXES = (".yaml", ".yml", ".json")  # motion files
 SCHEMA = ROOT / "schema" / "motion.schema.json"
 DIGITS = 4  # decimals of the angles the pipeline works out for a resolved pose (hanging limbs)
@@ -309,7 +310,7 @@ def short_form(data):
 
 
 def based(poses, name, above=()):
-    """A pose with the entries of its `base` filled in; whether it is public is never taken over."""
+    """A pose with the entries of its `base` filled in, but its marks."""
     spec = poses[name]
     if "base" not in spec:
         return dict(spec)
@@ -317,7 +318,7 @@ def based(poses, name, above=()):
         raise ValueError(f"pose {name}: base {spec['base']!r} does not exist")
     if spec["base"] in (name, *above):
         raise ValueError(f"pose {name}: its base leads back to itself")
-    out = {key: value for key, value in based(poses, spec["base"], (name, *above)).items() if key != "public"}
+    out = {key: value for key, value in based(poses, spec["base"], (name, *above)).items() if key not in MARKS}
     out.update({key: value for key, value in spec.items() if key != "base"})
     return out
 
@@ -403,7 +404,7 @@ class Motion:
         angles, q, hung = self._given(spec, f"pose {name}")
         for j in hung:
             angles[sk.names[j]] = decompose(sk.axes[sk.names[j]], q[j])
-        out = {key: spec[key] for key in ("public", "setup", "hold", "reach", "lift", "plumb") if key in spec}
+        out = {key: spec[key] for key in (*MARKS, "setup", "hold", "reach", "lift", "plumb") if key in spec}
         for joint in sk.names:
             if joint in angles:
                 out[joint] = {rotation: _tidy(v) for rotation, v in angles[joint].items()}
