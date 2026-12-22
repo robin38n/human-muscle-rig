@@ -4,9 +4,10 @@
 # each case is described by its numbers.
 #
 # forearms_on_bar: standing, the arms level in front, the forearms on a bar 12 mm thick that runs across under them:
-#   2.7 mm in it (2.0 mm on the lighter model), its axis outside the body.
-# thigh_beside_bar: standing, the same bar from front to back against the outside of the right thigh: 2.0 mm (2.3 mm).
-# hand_round_bar: the chin-up hang, the hands closed round the bar of 28 mm: 3.4 mm (2.7 mm) where they hold.
+#   2.5 mm in it (2.6 mm on the lighter model), its axis outside the body.
+# thigh_beside_bar: standing, the same bar from front to back against the outside of the right thigh: 3.1 mm (2.9 mm).
+# hand_round_bar: the chin-up hang, the hands closed round the bar of 28 mm: the palm's muscles 2.5 mm (0.9 mm) off it,
+#   where the skin over them lies on it.
 
 setups:
   bar_under_forearms:

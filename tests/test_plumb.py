@@ -50,7 +50,7 @@ def test_a_pose_placed_by_gravity_hangs_under_the_bar_or_stands_over_it_without_
     sk = m.skeleton
     motion = motion_of(m, DATA / "plumb.yaml")
     mass = balance.Mass(sk)
-    cases = {"hang_legs_forward": (-1, 0.12, 9.0), "support_leaning_back": (1, -0.10, 42.2)}
+    cases = {"hang_legs_forward": (-1, 0.12, 9.0), "support_leaning_back": (1, -0.10, 42.8)}
     for name, (side, written_z, turn) in cases.items():
         q0, root0 = anchors.place_pose(m, as_written(motion), name)
         q, root = anchors.place_pose(m, motion, name)
