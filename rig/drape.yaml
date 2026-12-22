@@ -1,0 +1,70 @@
+# Poses over which the skin's weights are fitted (pipeline/drape.py), alike on both sides: the arm all round the shoulder,
+# the leg round the hip, elbow, knee and ankle bent, the forearm turned, trunk and neck bent to and fro. Every arm meets
+# some leg and some bend of the others, so that few poses show much. A joint that never turns here would be free to take
+# the weight of another one beside it. Degrees, as rig/motion/ writes them.
+
+arm:                 # flexion, abduction, horizontal, rotation
+  - [0, 30, 0, 0]
+  - [0, 60, 0, -30]
+  - [0, 90, 0, 0]
+  - [0, 90, 0, 60]
+  - [0, 120, 0, 30]
+  - [0, 150, 0, 30]
+  - [0, 170, 0, 0]
+  - [30, 0, 0, 30]
+  - [60, 0, 0, 0]
+  - [90, 0, 0, -45]
+  - [90, 0, 0, 30]
+  - [120, 0, 0, 0]
+  - [150, 0, 0, 30]
+  - [175, 0, 0, 0]
+  - [175, 0, 0, 45]
+  - [0, 90, 45, 0]
+  - [0, 90, 90, 0]
+  - [0, 90, -30, 0]
+  - [0, 130, 40, 0]
+  - [0, 130, -20, 0]
+  - [0, 45, 45, 0]
+  - [90, 0, 45, 0]
+  - [70, 0, 30, -40]
+  - [-40, 0, 0, 0]
+  - [-80, 0, 0, 0]
+  - [-50, 30, 0, 0]
+  - [0, 0, 0, 60]
+  - [0, 0, 0, -70]
+
+leg:                 # flexion, abduction, rotation
+  - [30, 0, 0]
+  - [60, 0, 0]
+  - [90, 0, 0]
+  - [90, 0, 40]
+  - [90, 0, -30]
+  - [120, 0, 0]
+  - [120, 0, 20]
+  - [145, 0, 0]
+  - [-20, 0, 0]
+  - [-45, 0, 0]
+  - [0, 30, 0]
+  - [0, 60, 20]
+  - [0, 85, 30]
+  - [90, 50, 20]
+  - [80, 80, 0]
+  - [110, 30, 30]
+  - [0, 0, 45]
+  - [0, 0, -45]
+  - [0, -15, 0]
+
+bent:                # per joint of the trunk and the neck
+  forearm.flexion: [0, 60, 100, 130, 145, 30]
+  radius.supination: [0, -75, -150]
+  shin.flexion: [0, 40, 80, 110, 130, 150, 15]
+  foot.dorsiflexion: [0, 20, -40]
+  spine.flexion: [0, 12, -8, 16]
+  neck.flexion: [0, 15, -20]
+
+times: 2             # how often every arm comes, each time with another leg
+
+# the pose besides rest in which the skin's shading is taken: what it opens, a resting limb does not darken
+open:
+  upper_arm: {abduction: 110}
+  thigh: {abduction: 45}

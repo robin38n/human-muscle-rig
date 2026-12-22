@@ -188,6 +188,7 @@ depots:            # the fat's structures (catalog/structures.yaml) and the segm
   subcutaneous_fat_upper_arm: [upper_arm]
   subcutaneous_fat_thigh: [thigh]
   subcutaneous_fat_thin: [forearm, lower_leg]
-  subcutaneous_fat_head: [head, neck]
+  subcutaneous_fat_head: [head]
+  subcutaneous_fat_neck: [neck]
   subcutaneous_fat_hand: [hand]
   subcutaneous_fat_foot: [foot]

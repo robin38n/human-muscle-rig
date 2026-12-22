@@ -22,8 +22,8 @@ NEAREST = 0.003  # metres round a place within which its own values hold
 SEGMENTS = ("head", "neck", "chest", "abdomen", "back", "buttocks", "upper_arm", "forearm", "hand", "thigh",
             "lower_leg", "foot")  # fmt: skip
 BONES = {  # the segment of a point by its nearest bone; the trunk's bones give chest, abdomen, back or buttocks
-    "head": ("skull", "mandible"),
-    "neck": ("cervical_vertebrae",),
+    "head": ("skull", "mandible", "upper_teeth", "lower_teeth"),
+    "neck": ("cervical_vertebrae", "hyoid_bone"),
     "upper_arm": ("humerus",),
     "forearm": ("radius", "ulna"),
     "hand": ("hand_bones",),

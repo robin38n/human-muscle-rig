@@ -157,15 +157,29 @@ def _convex(body, mask):
     return (z >= low[:, :, None]) & (z <= high[:, :, None])
 
 
-def above_chin(body):
-    """(the voxels above a plane from the chin to the base of the skull, the face among them: the front of the head
-    above the mouth). The chin keeps its skin."""
+def _chin_line(body):
+    """(y, z) of two points of a plane across the head: under the chin and at the base of the skull."""
     jaw, skull = body.bone("mandible"), body.bone("skull")
-    y, z = body.coords(1), body.coords(2)
     front = body.grid.centers(2)[_extent(jaw, 2)[1]]
     chin = (body.grid.centers(1)[_extent(jaw, 1)[0]] - 0.004, front - 0.035)
     nape = (body.grid.centers(1)[_extent(body.bone("skull", "occipital"), 1)[0]] + 0.010,
             body.grid.centers(2)[_extent(skull, 2)[0]] + 0.030)  # fmt: skip
+    return chin, nape
+
+
+def over_chin(body, points):
+    """Whether points lie above the plane from the chin to the base of the skull."""
+    chin, nape = _chin_line(body)
+    return points[:, 1] > chin[0] + (nape[0] - chin[0]) * (points[:, 2] - chin[1]) / (nape[1] - chin[1])
+
+
+def above_chin(body):
+    """(the voxels above a plane from the chin to the base of the skull, the face among them: the front of the head
+    above the mouth). The chin keeps its skin."""
+    jaw = body.bone("mandible")
+    y, z = body.coords(1), body.coords(2)
+    front = body.grid.centers(2)[_extent(jaw, 2)[1]]
+    chin, nape = _chin_line(body)
     above = y > chin[0] + (nape[0] - chin[0]) * (z - chin[1]) / (nape[1] - chin[1])
     mouth = body.grid.centers(1)[_extent(jaw & (z > front - 0.010), 1)[1]]
     return above, (z > front - 0.045) & (y > mouth)

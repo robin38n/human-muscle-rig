@@ -1926,8 +1926,14 @@ structures:
     layer: fat
     side: midline
     group: fat
-    names: {la: Tela subcutanea capitis et colli, en: Subcutaneous fat of head and neck,
-            de: Unterhautfett von Kopf und Hals}
+    names: {la: Tela subcutanea capitis, en: Subcutaneous fat of the head, de: Unterhautfett des Kopfes}
+    variants: [full]
+  - id: subcutaneous_fat_neck
+    cell: 115
+    layer: fat
+    side: midline
+    group: fat
+    names: {la: Tela subcutanea colli, en: Subcutaneous fat of the neck, de: Unterhautfett des Halses}
     variants: [full]
   - id: subcutaneous_fat_hand
     cell: 113
@@ -1960,6 +1966,14 @@ structures:
     variants: [full]
     parts:
       - {element: FJ2810, name: skin}
+  # From under the jaw up, apart from the rest so that the head without a face can take its place (pipeline/plain.py).
+  - id: skin_head
+    cell: 511
+    layer: skin
+    side: midline
+    group: skin
+    names: {la: Cutis capitis, en: Skin of the head, de: Haut des Kopfes}
+    variants: [full]
   # Parts of the skin's surface in colours of their own (detail.marks): it runs on over the eyes, just in front of them.
   - id: lips
     cell: 505

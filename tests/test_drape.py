@@ -1,0 +1,65 @@
+"""The skin's weights fitted over the range of motion (pipeline/drape.py)."""
+
+import numpy as np
+import pytest
+
+from pipeline import drape, limits, lite, meshops
+from pipeline.paths import build_of
+
+from .shapes import sphere
+
+
+def test_the_nearest_weights_are_not_negative_and_sum_to_one():
+    W = np.random.default_rng(1).normal(0.2, 0.6, (500, 7))
+    near = drape._simplex(W)
+    assert (near >= 0).all() and np.allclose(near.sum(axis=1), 1)
+    already = np.random.default_rng(2).dirichlet(np.ones(7), 50)
+    assert np.allclose(drape._simplex(already), already)
+    # what is barred stays without weight
+    barred = drape._simplex(np.where(np.arange(7) < 3, W, -1e3))
+    assert (barred[:, 3:] == 0).all() and np.allclose(barred.sum(axis=1), 1)
+
+
+def test_the_sheet_spans_every_edge_also_over_the_midline():
+    V, F = meshops.symmetrize_x(*sphere(0.1))
+    mirror = lite.mirror_map(V)
+    sheet = drape._Sheet(V, F, mirror, np.ones(len(V), bool))
+    assert (V[sheet.points, 0] <= 0).all()
+    spans = np.stack([step @ V[sheet.points][:, c] for c, step in enumerate(sheet.steps)], axis=1)
+    assert np.allclose(np.linalg.norm(spans, axis=1), sheet.length)
+    # each edge once, on the right side or over the midline, and with it half of the area
+    assert np.isclose((sheet.cost * np.maximum(sheet.length, 0.0015) ** 2).sum(), meshops.area(V, F) / 2, rtol=0.05)
+    assert np.allclose(sheet.graph @ np.ones(len(sheet.points)), 0, atol=1e-6)
+
+
+def test_the_poses_stay_within_the_joints_and_show_every_arm_with_other_legs():
+    import pickle
+
+    path = build_of("male") / "model.pkl"
+    if not path.exists():
+        pytest.skip("build the model first")
+    skeleton = pickle.loads(path.read_bytes()).skeleton
+    ranges = limits.load(skeleton)
+    data, poses = drape.load(), drape.poses()
+    assert len(poses) == data["times"] * len(data["arm"])
+    for spec in poses:
+        for target, angles in spec.items():
+            for joint in skeleton.joints(target):
+                for name, angle in angles.items():
+                    lo, hi = ranges[joint][name]["limit"]
+                    assert lo <= angle <= hi, (joint, name, angle)
+    together = {(tuple(p["upper_arm"].values()), tuple(p["thigh"].values())) for p in poses}
+    assert len(together) == len(poses)
+    for name, angles in data["bent"].items():  # every bend comes, as often as the others
+        joint, rotation = name.split(".")
+        given = [spec[joint][rotation] for spec in poses]
+        assert max(map(given.count, angles)) - min(map(given.count, angles)) <= 1, name
+
+
+def test_a_point_out_of_line_takes_the_four_joints_that_bring_it_back():
+    rng = np.random.default_rng(3)
+    B, w = rng.normal(size=(4, 30)), np.array([0.5, 0.3, 0.2, 0.0])
+    found, cost = drape._nearest_mix(B, w @ B)
+    assert np.allclose(found, w, atol=1e-6) and cost < 1e-9
+    found, _ = drape._nearest_mix(B, 1.5 * B[0] - 0.5 * B[1])  # beyond what a mix can reach
+    assert (found >= 0).all() and np.isclose(found.sum(), 1) and found[0] > 0.9

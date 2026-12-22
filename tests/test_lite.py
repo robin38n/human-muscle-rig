@@ -21,6 +21,38 @@ def built():
     return pickle.loads(path.read_bytes())
 
 
+def _touching(shift):
+    """Two tetrahedra that share an edge, or at the midline one that shares it with its mirror image."""
+
+    def tetrahedron(c, d):
+        V = np.array([[shift, 0, 0], [shift, 1, 0], c, d], float)
+        F = np.array([[0, 1, 2], [0, 3, 1], [1, 3, 2], [0, 2, 3]])
+        return V, F if meshops.volume(V, F) > 0 else F[:, ::-1]
+
+    V, F = tetrahedron([shift - 1, 0.5, 1], [shift - 1, 0.5, -1])
+    if shift:
+        V2, F2 = tetrahedron([shift + 1, 0.5, 3], [shift + 1, 0.5, 2.5])
+        V, F = meshops.weld(np.concatenate([V, V2]), np.concatenate([F, F2 + len(V)]), tol=1e-9)
+    return V, F
+
+
+@pytest.mark.parametrize("shift", [-5.0, 0.0])
+def test_folds_that_met_at_an_edge_part_again(shift):
+    V, F = _touching(shift)
+    both = meshops.symmetrize_x(V, F)
+    assert meshops.edge_stats(both[1])[1] > 0
+    parted, faces = lite.closed(V, F)
+    assert meshops.edge_stats(faces) == (0, 0)
+    assert np.isclose(meshops.volume(parted, faces), meshops.volume(*both), rtol=1e-3)
+
+
+def test_a_slit_cuts_a_solid_with_a_round_edge():
+    a, b = np.array([-3.0, -1.0, 0.0, 2.0]), np.array([-1.0, -1.0, -5.0, -9.0])
+    cut = lite.either(a, b, 1.0)
+    assert (cut >= np.maximum(a, b)).all() and np.allclose(cut[[0, 2, 3]], np.maximum(a, b)[[0, 2, 3]])
+    assert cut[1] == -0.75  # where the two are alike by a quarter of the blend
+
+
 def test_one_closed_surface(built):
     layer = built.layers["body"]
     V, F = meshops.weld(layer.V.astype(np.float64), layer.F.astype(np.int64))  # the copies at cell borders

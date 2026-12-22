@@ -19,6 +19,7 @@ layers do not see them.
 
 import dataclasses
 import pickle
+from types import SimpleNamespace
 
 import numpy as np
 from scipy import ndimage
@@ -31,13 +32,16 @@ from . import (
     breast,
     catalog,
     detail,
+    drape,
     form,
+    generate,
     graft,
     kept,
     lattice,
     lite,
     meshops,
     model,
+    plain,
     shade,
     skin,
     subcutis,
@@ -54,7 +58,12 @@ GROIN_OPEN = 0.025  # radius of the ball that the groin is opened with: what is 
 GROIN_BELOW, GROIN_ABOVE = 0.15, 0.02  # metres below and above the pubic symphysis where it is opened
 GROIN_BACK, GROIN_WIDE = 0.05, 0.06  # metres behind the symphysis and to either side of the midline
 SKIN_JOINED = {"upper_arm": 0.14, "thigh": 0.16}  # the upper arm gets its own cut below
-FOLD_CLEAR = 0.0025  # metres of tissue to keep on each side of the slit under the arm
+# the slit under the arm: metres to the nearer structure that it needs on each side, how far below where it has less it
+# ends, how fast it rises from there to the front (metres per metre), the highest it goes, down the way from shoulder to
+# elbow (106 mm under the acromion: men's armpits lie at 0.762 of their stature, ANSUR), and how round its edges are
+FOLD_ROOM, FOLD_UNDER, FOLD_RISE, FOLD_END, FOLD_ROUND = 0.002, 0.006, 0.7, 0.28, 0.004
+FOLD_EVEN = 0.006  # metres over which its course and its width are evened out
+FOLD_FINE = (0.05, 0.009)  # within so many metres of its end no edge of the skin is longer than the second
 # the skin after decimation: the body, the head without the margins of the lids and the lips, both hands, both feet
 # without the toes, lids and lips, all toes
 TRIANGLES = (23_000, 10_000, 6_500, 4_000, 4_000, 5_000)
@@ -87,12 +96,19 @@ def build(log=print, body=BODY):
     made anew when something its making used has changed (kept.apart)."""
     folder = build_of(body)
     stored = folder / "cover.pkl"
-    kept.apart("cover", "cover._store", [stored], log, body)
+    kept.apart("cover", "cover._store", [stored, folder / "head.pkl"], log, body)
     return pickle.loads(stored.read_bytes())
 
 
+def head(log=print, body=BODY):
+    """The head without a face of a body (plain.py), made and kept with the cover."""
+    build(log, body)
+    return pickle.loads((build_of(body) / "head.pkl").read_bytes())
+
+
 def _store():
-    (BUILD / "cover.pkl").write_bytes(pickle.dumps(_assemble(print), protocol=pickle.HIGHEST_PROTOCOL))
+    for name, made in zip(("cover.pkl", "head.pkl"), _assemble(print)):
+        (BUILD / name).write_bytes(pickle.dumps(made, protocol=pickle.HIGHEST_PROTOCOL))
 
 
 # ------------------------------------------------------------------------------------------------- the skin's solid
@@ -166,35 +182,52 @@ def drawn_parts(body, m):
     return out
 
 
-def _axilla(body, occ, distance, skeleton, structure_limb):
-    """Separate the hanging arm from the ribs up to the axillary fold. A one-cell cut can close again during
-    meshing, stretching a bridge from the flank all the way up with the arm. Follow the smooth bisector of the
-    two sets of structures and stop as soon as either would lose its padding.
-    """
+def _axilla(body, occ, skeleton, structure_limb, log=print):
+    """The slit that parts the hanging arm from the trunk up to the fold of the armpit, midway between the structures of
+    the two and as wide as they leave room for the skin of both. It ends where latissimus dorsi and the long head of
+    triceps touch; ahead of that it rises to the lower border of pectoralis major. Returns (the block of the lattice
+    round it, metres into the slit at its cells, points along its upper end), for lite.surface to cut: cut out of the
+    lattice it had steps that showed as wrinkles once a raised arm opened it. Evens out in place what the arm's contact
+    left on the skin of the source."""
     shoulder, elbow = (skeleton.positions[skeleton.index(name)] for name in ("upper_arm_r", "forearm_r"))
     g = body.grid
-    x, y = g.centers(0), g.centers(1)
-    across = slice(*np.searchsorted(x, shoulder[0] + np.array([-0.07, 0.07])))
+    x, y, z = (g.centers(a) for a in range(3))
+    across = slice(*np.searchsorted(x, shoulder[0] + np.array([-0.07, 0.09])))
     along = slice(*np.searchsorted(y, [elbow[1] - 0.035, shoulder[1] - 0.04]))
-    block = (across, along, slice(None))
+    block = (across, along, slice(0, len(z)))
     labels = body.label[block]
     arm = structure_limb[labels] == 1
     to_arm = ndimage.distance_transform_edt(~arm) * g.h
     to_trunk = ndimage.distance_transform_edt((labels == 0) | arm) * g.h
-    delta = np.abs(ndimage.gaussian_filter(to_arm - to_trunk, 0.005 / g.h, mode="nearest"))
+    aside = ndimage.gaussian_filter((to_arm - to_trunk) / 2, FOLD_EVEN / g.h, mode="nearest")
+    away = np.abs(aside)
     below = (shoulder[1] - y[along]) / (shoulder[1] - elbow[1])
-    # Smooth the contact imprint in the source before parting the surfaces.
     raw = occ[block]
     soft = ndimage.gaussian_filter(raw.astype(np.float32), 0.004 / g.h, mode="nearest")
-    w = np.clip((0.04 - delta) / 0.02, 0, 1) * np.clip((below[None, :, None] - 0.20) * 12, 0, 1)
-    gap = delta < 0.005
-    too_close = (gap & (distance[block] < FOLD_CLEAR)).any(axis=(0, 2))
-    end = below[too_close].max(initial=0.4)
-    occ[block] = ((1 - w) * raw + w * soft > 0.42) & ~(gap & (below[None, :, None] > end))
+    w = np.clip((0.02 - away) / 0.01, 0, 1) * np.clip((below[None, :, None] - 0.20) * 12, 0, 1)
+    occ[block] = (1 - w) * raw + w * soft > 0.42
+    # the room from midway to the nearer of the two, by height and depth
+    midway = away < 0.0008
+    room = np.where(midway, np.minimum(to_arm, to_trunk), 0).max(axis=0)
+    touch = midway.any(axis=0) & (room < FOLD_ROOM) & (below[:, None] < 0.75)
+    touch = ndimage.binary_opening(touch, np.ones((5, 5)))  # a single spot is no fold
+    heights = np.append(y[along], np.inf)
+    end = heights[np.where(touch.any(axis=0), touch.argmax(axis=0), len(heights) - 1)] - FOLD_UNDER
+    end = np.minimum(end, shoulder[1] - FOLD_END * (shoulder[1] - elbow[1]))
+    end = (end[:, None] + FOLD_RISE * np.maximum(z[None] - z[:, None], 0)).min(axis=0)
+    end = ndimage.gaussian_filter1d(end, 0.004 / g.h, mode="nearest")
+    half = ndimage.gaussian_filter(np.clip(room - 0.0012, 0.0013, 0.0025), FOLD_EVEN / g.h)
+    slit = -lite.either(away - half, y[along][None, :, None] - end, FOLD_ROUND)
+    deep = np.flatnonzero(room[np.searchsorted(-below, -0.6)] < 0.012)
+    row = np.clip(np.searchsorted(y[along], end) - 1, 0, len(below) - 1)
+    apex = np.column_stack([x[across][away[:, row, np.arange(len(z))].argmin(axis=0)], end, z])[deep]
+    log(f"armpit: its fold ends {(shoulder[1] - apex[:, 1].max()) * 1000:.0f} mm under the shoulder's centre in front, "
+        f"{(shoulder[1] - apex[:, 1].min()) * 1000:.0f} behind")  # fmt: skip
+    return block, slit.astype(np.float32), apex
 
 
 def skin_solid(body, m, skeleton, structure_limb, regions, log=print):
-    """The skin's solid on the lattice (right half), over the full model `m`."""
+    """The skin's solid on the lattice (right half), over the full model `m`, and the fold under its arm (_axilla)."""
     h = body.grid.h
     lat = _lattice(body)
     occ = body.inside.copy()
@@ -218,11 +251,11 @@ def skin_solid(body, m, skeleton, structure_limb, regions, log=print):
         if kind == "hand":  # the back's padding would join neighbouring fingers
             padding[block] &= (distance[block] <= 0.00225) | (away > 0.015)
     occ |= padding
-    _axilla(body, occ, distance, skeleton, structure_limb)
+    fold = _axilla(body, occ, skeleton, structure_limb, log)
     del distance, padding
     occ = lite._largest(lite._fill_holes(occ))
     log(f"skin: {occ.sum() * h**3 * 1e3:.1f} litres within it (half body)")
-    return occ
+    return occ, fold
 
 
 # ------------------------------------------------------------------------------------------------- the skin's mesh
@@ -666,8 +699,9 @@ def _right(V):
     return np.c_[-np.abs(V[:, 0]), V[:, 1:]]
 
 
-def _refined(V, F, log):
-    """Finer faces where the skin changes its colour, and between the lids the round face of the eye itself."""
+def _refined(V, F, apex, log):
+    """Finer faces where the skin changes its colour, between the lids the round face of the eye itself, and round the
+    fold under the arm (`apex`, points along its end), which a raised arm unfolds."""
     before = len(F)
 
     def split(near, edge=FINE_EDGE):
@@ -687,7 +721,10 @@ def _refined(V, F, log):
         for _ in range(2):
             inside = detail.marks(_right(V))[name][F] > 0
             split(inside.any(axis=1) & ~inside.all(axis=1), FINE_EDGE if name == "lips" else 2 * FINE_EDGE)
-    log(f"{len(F) - before} triangles more round eyes, lips, brows and nails")
+    fold = cKDTree(apex)
+    for _ in range(2):
+        split((fold.query(_right(V))[0] < FOLD_FINE[0])[F].all(axis=1), FOLD_FINE[1])
+    log(f"{len(F) - before} triangles more round eyes, lips, brows, nails and the fold under the arm")
     return V, F
 
 
@@ -712,10 +749,11 @@ def _outlined(V, F, N, mirror, part, inward, segment, skeleton, log):
 def _marked(V, F, by_id):
     """The skin cut along the borders of what has a colour of its own (detail.marks): (B, faces, the cell of each)."""
     B, cell = identity(len(V), format="csr"), np.full(len(F), by_id["skin"].cell)
-    for name, on in (("lips", "skin"), ("eyebrows", "skin"), ("nails", "skin"), ("eye_front", "skin"),
-                     ("iris_front", "eye_front"), ("pupil_front", "iris_front")):  # fmt: skip
+    for name, on in (("skin_head", "skin"), ("lips", "skin_head"), ("eyebrows", "skin_head"), ("nails", "skin"),
+                     ("eye_front", "skin_head"), ("iris_front", "eye_front"),
+                     ("pupil_front", "iris_front")):  # fmt: skip
         P = B @ V
-        inside = detail.marks(_right(P))[name]
+        inside = P[:, 1] - plain.seam() if name == "skin_head" else detail.marks(_right(P))[name]
         if name in ("eyebrows", "lips"):  # hairs and creases of the source's meshes
             inside = _diffuse(P, F, inside, EVEN)
             inside = (inside + inside[lite.mirror_map(P)]) / 2
@@ -723,7 +761,8 @@ def _marked(V, F, by_id):
         more, F, owner, source = _cut_faces(P, F, np.column_stack([np.zeros(len(inside)), inside]))
         own = (owner == 1) & (cell[source] == by_id[on].cell)
         B, cell = more @ B, np.where(own, by_id[name].cell, cell[source])
-        B = _faired(B @ V, F, own, len(P), FAIR.get(name, 6)) @ B
+        if name != "skin_head":  # its border is level as it is
+            B = _faired(B @ V, F, own, len(P), FAIR.get(name, 6)) @ B
     return B, F, cell
 
 
@@ -764,15 +803,15 @@ def _assemble(log):
     m = model.build(log)
     skeleton, limb = m.skeleton, m.structure_limb
     regions = lite.extremity_regions(body, skeleton, limb)
-    occ = skin_solid(body, m, skeleton, limb, regions, log)
+    occ, (*slit, apex) = skin_solid(body, m, skeleton, limb, regions, log)
     del regions
     # a carried lattice has steps where neighbouring cells come from the same one of the source's
     rough = TERRACES if form.spec() else lite.SMOOTH
     everywhere = [(tuple(slice(0, n) for n in occ.shape), np.ones(occ.shape, np.float32), rough)] if form.spec() else []
-    V, F = lite.surface(body, occ, everywhere, log)
+    V, F = lite.surface(body, occ, everywhere, log, slit)
     V, F, owner = graft.grafted(V, F, occ, g, rough, drawn_parts(body, m), log)
-    del occ
-    V, F = _refined(*graft.thinned(V, F, owner, TRIANGLES, log), log)
+    del occ, slit, everywhere
+    V, F = _refined(*graft.thinned(V, F, owner, TRIANGLES, log), apex, log)
     own = breast.spec()
     if own:  # finer faces where she rises into breasts
         V, F = meshops.refine(V, F, breast.footprint(V, own, np.ones(len(V), bool))["s"] < 1.15)
@@ -802,6 +841,10 @@ def _assemble(log):
     room = beneath.room(V)
     tight = round_ & (np.minimum(room, room[mirror]) < THIN_SKIN + MIN_FAT + FINE_MARGIN)
     faces = _depot_faces(body, V, F, mirror, seg, tight, bare)
+    # the head's fat ends where the head without a face does, which can take its place (plain.py)
+    head, neck = ([sid for sid, _ in subcutis.depots()].index(f"subcutaneous_fat_{part}") for part in ("head", "neck"))
+    either = np.isin(faces, (head, neck))
+    faces[either] = np.where(generate.over_chin(_lattice(body), V[F[either]].mean(axis=1)), head, neck)
     if own:  # the breast's fat is the chest's, also below the sternum
         foot = breast.footprint(V, own, np.ones(len(V), bool))
         inside = (foot["s"][F] < 1).all(axis=1) & foot["front"][F].all(axis=1)
@@ -819,13 +862,20 @@ def _assemble(log):
     W = _beneath(V, F, N, mirror, m, limb_end)
     gland = None
     if own:
-        V, outer, W, gland = _breasts(V, F, N, W, outer, inner, mirror, m, own, log)
+        V, outer, W, gland, ribs = _breasts(V, F, N, W, outer, inner, mirror, m, own, log)
         mirror, N = _symmetric(V, F)
+    free = ~limb_end & ((part == 0) | (V[:, 1] < skeleton.positions[skeleton.index("neck_02"), 1]))
+    if own:
+        free &= ribs < 0.5
+    W = drape.fitted(V, F, W, _diffuse(V, F, W, drape.REACH), mirror, m, free, log)
     # Use the skin's exposure for both layers. Soften isolated dark samples and the shadow of a resting
     # arm on the flank, which stays baked into the palette when the arm lifts.
     right = V[:, 0] <= 0
     exposure = np.zeros(len(V))
-    exposure[right] = shade.among(V[right], N[right], V, F, FAR_SHADE, 96)
+    M = drape.matrices(skeleton, drape.load()["open"])
+    opened = np.einsum("nj,jab,nb->na", W, M[:, :3], np.c_[V, np.ones(len(V))])
+    for P, n in ((V, N), (opened, meshops.vertex_normals(opened, F))):  # what a pose opens, no resting limb darkens
+        exposure[right] = np.maximum(exposure[right], shade.among(P[right], n[right], P, F, FAR_SHADE, 96))
     exposure[~right] = exposure[mirror[~right]]
     E = _edges(F)[0]
     count = np.bincount(E[:, 0])
@@ -844,7 +894,9 @@ def _assemble(log):
                               fat, joints[source], weights[source],
                               np.concatenate([np.full(len(p[1]), p[0].cell, np.uint16) for p in parts]),
                               (B @ shading)[source].astype(np.float32))  # fmt: skip
-    out.layers["skin"], shown = _skin_layer(V, F, W, shading, by_id, skeleton, layer)
+    marks, faces, cell = _marked(V, F, by_id)
+    cut = marks @ V, faces, cell, marks @ W, marks @ shading
+    out.layers["skin"], shown = _skin_layer(*cut, by_id, skeleton, layer)
     log(f"fat: {sum(meshops.volume(p[1], p[3]) for p in parts) * 1e3:.1f} litres in all")
     out.instances = [model.Instance(s.id, s, s.cell, "m", len(Fs)) for s, _, _, Fs, _ in parts]
     out.instances += [model.Instance(s.id, s, s.cell, "m", count) for s, count in shown]
@@ -852,7 +904,18 @@ def _assemble(log):
     log(f"the fat hides {len(out.covered)} of the full model's {len(m.instances)} structures at rest")
     if gland is not None:  # inside the breast: the chest's fat hides it
         out.covered["mammary_gland"] = ["subcutaneous_fat_chest"]
-    return out
+
+    def beneath_(V, F, N):
+        return _beneath(V, F, N, lite.mirror_map(V), m, np.zeros(len(V), bool))
+
+    def light(P, n, V, F):
+        return LIGHT + (1 - LIGHT) * shade.among(P, n, V, F, FAR_SHADE, 96)
+
+    def influences(V, W):
+        return _influences(V, W, skeleton)
+
+    tools = SimpleNamespace(layer=layer, beneath=beneath_, influences=influences, light=light)
+    return out, plain.build(body, _lattice(body), m, *cut, by_id, tools)
 
 
 def _fat_shells(V, F, B, Fc, depot, outer, inner, by_id, gland, log):
@@ -878,12 +941,11 @@ def _fat_shells(V, F, B, Fc, depot, outer, inner, by_id, gland, log):
     return parts
 
 
-def _skin_layer(V, F, W, shading, by_id, skeleton, layer):
-    """The skin's layer, its faces cut by colour, and [(structure, its triangles)]. Along a border of two colours the
-    points are there twice; the eye's face meets the lids at an edge, so that each side keeps its own normals."""
-    B, faces, cell = _marked(V, F, by_id)
-    P = B @ V
-    joints, weights = _influences(P, B @ W, skeleton)
+def _skin_layer(P, faces, cell, W, shading, by_id, skeleton, layer):
+    """The skin's layer from its faces as cut by colour (_marked), and [(structure, its triangles)]. Along a border of
+    two colours the points are there twice; the eye's face meets the lids at an edge, so that each side keeps its own
+    normals."""
+    joints, weights = _influences(P, W, skeleton)
     normals = np.zeros((2, len(P), 3))
     eye = np.isin(cell, [by_id[sid].cell for sid in ("eye_front", "iris_front", "pupil_front")])
     for side, mine in enumerate((~eye, eye)):
@@ -895,14 +957,14 @@ def _skin_layer(V, F, W, shading, by_id, skeleton, layer):
     on_eye = np.isin(cells, cell[eye])
     N = _unit(np.where(on_eye[:, None], normals[1][point], normals[0][point]))
     made = layer("skin", P[point], N, corners.reshape(-1, 3), joints[point], weights[point], cells,
-                 (B @ shading)[point].astype(np.float32))  # fmt: skip
+                 shading[point].astype(np.float32))  # fmt: skip
     return made, [(s, int((cell == s.cell).sum())) for s in by_id.values() if s.layer == "skin"]
 
 
 def _breasts(V, F, N, W, outer, inner, mirror, m, own, log):
     """Raise her skin and the fat's outer face into breasts as deep as `own` asks, give what lies over the ribs their
     weights and find the gland inside. Returns (skin, the fat's outer face, weights, (gland's outer face, its inner
-    face, its faces))."""
+    face, its faces), how much of its weights every point has from the ribs so)."""
     skeleton = m.skeleton
     arm = [i for i, name in enumerate(skeleton.names) if name.startswith(("upper_arm", "forearm", "hand"))]
     left = np.flatnonzero(V[:, 0] > 0)
@@ -928,7 +990,7 @@ def _breasts(V, F, N, W, outer, inner, mirror, m, own, log):
         f"{before[0] * 1000:.1f} -> {after[0] * 1000:.1f} mm, tape {before[1] * 1000:.1f} -> {after[1] * 1000:.1f} mm; "
         f"each {whole / 2e-6:.0f} cm3 over the muscles, {(meshops.volume(raised, F) - meshops.volume(V, F)) / 2e-6:.0f}"
         f" raised; each gland {volume / 2e-6:.0f} cm3 ({volume / whole:.0%})")  # fmt: skip
-    return raised, outer, W, (top, bottom, faces)
+    return raised, outer, W, (top, bottom, faces), share
 
 
 def _depots(cover):

@@ -23,6 +23,8 @@ EVERY = 0.006  # shares of her stature between the heights she is measured at
 ROUNDS = 10  # rounds of measuring and moving
 MOST = 0.04  # metres
 SHARE = 0.42  # of a gap to another part of the skin that one side may take
+FAR = 0.05  # metres: a limit farther off is none
+LIMIT_EVEN = 0.01  # metres over which the limits of a move are evened out
 EVEN = 0.035  # metres over which the difference of the fat is evened out along the skin
 
 
@@ -143,7 +145,20 @@ def shaped(V, F, N, mirror, moves, inward, segment, skeleton, diffuse, log=print
         gap = surface.ray_cast(V[k] + 1e-5 * N[k], N[k], 0.08)[3]
         if gap is not None:
             room[k] = SHARE * gap
-    room = np.minimum(room, room[mirror])
+    i, j = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]).T
+
+    def under(limit):
+        """A limit that jumps from point to point brought to an even one that lies under it."""
+        low = np.minimum(limit, FAR)
+        for _ in range(4):
+            least = low.copy()
+            np.minimum.at(least, i, low[j])
+            np.minimum.at(least, j, low[i])
+            low = least
+        low = np.minimum(diffuse(low, LIMIT_EVEN), limit)
+        return np.minimum(low, low[mirror])
+
+    room, inward = under(room), under(inward)
 
     def lifted(metres):
         out = V + N * np.clip(metres, -inward, np.maximum(room, -inward))[:, None]
@@ -165,7 +180,10 @@ def shaped(V, F, N, mirror, moves, inward, segment, skeleton, diffuse, log=print
         crossing = meshops.crossing(moved, F)
         if not len(crossing):
             return moved
-        metres[crossing] *= 0.6
-        metres = np.minimum(metres, metres[mirror])
+        there = np.zeros(len(V))
+        there[crossing] = 1
+        back = np.maximum(np.clip(3 * diffuse(there, LIMIT_EVEN), 0, 1), there)  # with the skin round it
+        back = np.maximum(back, back[mirror])
+        room, metres = room * (1 - 0.4 * back), metres * (1 - 0.4 * back)
         moved = lifted(metres)
     raise RuntimeError(f"Her outline crosses itself at {(moved[crossing[:5]] * 1000).round(1).tolist()} mm")

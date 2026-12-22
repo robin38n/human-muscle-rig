@@ -52,3 +52,13 @@ nails:                     # by digit: width, length and a direction out of the 
     3: [7.5, 6.5, 0, 1, 0.2]
     4: [7.0, 6.0, 0, 1, 0.2]
     5: [6.5, 5.5, 0, 1, 0.2]
+
+plain:                     # the head without a face that can take the place of all this (pipeline/plain.py)
+  seam: 5                  # where the skin of the head begins, over the cut of the head above
+  gap: 9                   # from there to where the smooth form begins; between them the skin is laid out to bend least
+  blend: 38                # over this much from the seam up
+  triangles: 3600          # of each of its two surfaces, before the seam
+  replaces:                # what it stands for: these groups and structures are hidden while it shows
+    groups: [face_muscles, chewing_muscles, eyes]
+    structures: [upper_teeth, lower_teeth, auricle, nasal_cartilages, tarsal_plates, galea_aponeurotica,
+                 subcutaneous_fat_head, skin_head, lips, eyebrows, eye_front, iris_front, pupil_front]

@@ -46,6 +46,7 @@ SEEN_DIRECTIONS, SEEN_STEP = 100, 0.002  # rays at rest, from these directions a
 WEIGHT_ROUNDS = 4  # rounds of evening out the weights over the surface
 BORDER_REACH = 0.004  # metres from a cell border over which the line between structures fades
 PAD = 16  # mirrored slices beyond the midline, so the smoothing sees the left side
+SLIT_ROUND = 0.004  # metres: how round the edges are along which a slit opens
 
 
 def build(log=print, body=BODY):
@@ -472,8 +473,16 @@ def solid(body, skeleton, structure_limb, log=print):
 # ------------------------------------------------------------------------------------------------- surface
 
 
-def surface(body, occ, smoothing, log=print):
-    """Closed triangle mesh of the solid at the lattice's resolution, both body sides."""
+def either(a, b, blend):
+    """The larger of two fields, rounded where they are less than `blend` apart: of two solids negative inside what lies
+    in both, with a round edge."""
+    near = np.maximum(blend - np.abs(a - b), 0)
+    return np.maximum(a, b) + near * near / (4 * blend)
+
+
+def surface(body, occ, smoothing, log=print, slit=None):
+    """Closed triangle mesh of the solid at the lattice's resolution, both body sides. `slit`: (a block of the lattice,
+    metres into a slit at its cells, negative beside it) to cut from the solid, its edges round."""
     h = body.grid.h
     padded = np.concatenate([occ, occ[::-1][:PAD]], axis=0)
     field = voxel.sdf(padded, h, smooth=0)
@@ -490,6 +499,8 @@ def surface(body, occ, smoothing, log=print):
         strong -= (sigma - SMOOTH) * h * 0.35
         smooth[wide] = (1 - w) * smooth[wide] + w * strong
     del field
+    if slit:
+        smooth[slit[0]] = either(smooth[slit[0]], slit[1], SLIT_ROUND)
     g = voxel.Grid(body.grid.lo, padded.shape, h)
     # a lattice point right on the surface would give the triangles round it vertices that the welding merges
     level, tiny = geometry.SURFACE_OFFSET, 0.01 * h
@@ -541,6 +552,44 @@ def collapse(V, F, ratio, part):
     return V, F
 
 
+def _unpinned(V, F, apart=0.0002):
+    """The surface without edges that more than two faces share, where a collapse let two folds of it meet: at every
+    such edge the two faces round one piece of the solid get a middle of their own, drawn `apart` metres into it."""
+    for _ in range(20):
+        E = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2)
+        edges, which, count = np.unique(np.sort(E, axis=1), axis=0, return_inverse=True, return_counts=True)
+        if (count <= 2).all():
+            break
+        V, F, which = list(V), F.copy(), which.reshape(-1, 3)
+        more, changed = [], np.zeros(len(F), bool)
+        for e in np.flatnonzero(count > 2):
+            a, b = edges[e]
+            faces, corner = np.nonzero(which == e)
+            if changed[faces].any():  # a face lies at two such edges: the other one in the next round
+                continue
+            changed[faces] = True
+            middle, axis = (V[a] + V[b]) / 2, (V[b] - V[a]) / np.linalg.norm(V[b] - V[a])
+            side = np.cross(axis, np.eye(3)[np.abs(axis).argmin()])
+            side /= np.linalg.norm(side)
+            out = np.array([V[c] for c in F[faces, (corner + 2) % 3]]) - middle
+            angle = np.arctan2(out @ np.cross(axis, side), out @ side)
+            along = F[faces, corner] == a  # these have the solid behind them, up to the face before them round the edge
+            against = np.flatnonzero(~along).tolist()
+            if 2 * len(against) != len(along):  # faces that do not run round it one way: nothing to pair
+                continue
+            for i in np.flatnonzero(along)[np.argsort(angle[along])]:
+                j = min(against, key=lambda j: (angle[i] - angle[j]) % (2 * np.pi))
+                against.remove(j)
+                half = angle[i] - (angle[i] - angle[j]) % (2 * np.pi) / 2
+                V.append(middle + apart * (np.cos(half) * side + np.sin(half) * np.cross(axis, side)))
+                for f, c in ((faces[i], corner[i]), (faces[j], corner[j])):
+                    p, q, r = F[f, c], F[f, (c + 1) % 3], F[f, (c + 2) % 3]
+                    F[f] = p, len(V) - 1, r
+                    more.append((len(V) - 1, q, r))
+        V, F = np.array(V), np.concatenate([F, np.array(more, F.dtype).reshape(-1, 3)])
+    return V, F
+
+
 def closed(V, F):
     """A decimated surface made exact and closed again: its right side and that side's mirror image."""
     # a collapse can leave a fin, a face and its reverse on the same three vertices: neither is surface
@@ -548,6 +597,10 @@ def closed(V, F):
     _, inverse, count = np.unique(key, axis=0, return_inverse=True, return_counts=True)
     F = F[count[inverse.ravel()] == 1]
     V, F = meshops.symmetrize_x(*meshops.compact(V, F))
+    if meshops.edge_stats(F)[1]:
+        V, F = _unpinned(V, F)
+        V[np.abs(V[:, 0]) < 1e-9, 0] = 0.0
+        V, F = meshops.symmetrize_x(V, F)
     boundary, non_manifold = meshops.edge_stats(F)
     if boundary or non_manifold:
         raise RuntimeError(f"decimated surface not closed: {boundary} open, {non_manifold} non-manifold edges")

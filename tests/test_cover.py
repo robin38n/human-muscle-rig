@@ -38,41 +38,68 @@ def test_the_cover_layers_and_their_cells():
     structures = [s for s in catalog.load() if s.layer in catalog.COVER]
     for s in structures:
         assert catalog.in_layer(s.cell, s.layer) and s.side == "midline" and s.variants == ("full",)
-    skin = [s for s in structures if s.layer == "skin"]
-    assert len(skin) == 1 and skin[0].parts[0].element == "FJ2810"
+    skin = {s.id: s for s in structures if s.layer == "skin"}
+    assert skin["skin"].parts[0].element == "FJ2810"
+    assert set(skin) == {"skin", "skin_head", "lips", "eyebrows", "nails", "eye_front", "iris_front", "pupil_front"}
     fat = [s.id for s in structures if s.layer == "fat"]
     assert fat == [sid for sid, _ in subcutis.depots()] + ["mammary_gland"]  # every depot, in the file's order
 
 
-def test_every_segment_lies_in_one_depot_or_has_no_fat():
-    covered = [k for _, segs in subcutis.depots() for k in segs]
-    assert len(covered) == len(set(covered))
-    bare = {subcutis.SEGMENTS[k] for k in set(range(len(subcutis.SEGMENTS))) - set(covered)}
-    assert bare == {"head", "hand", "foot"}
+def test_every_segment_lies_in_one_depot():
+    assert sorted(k for _, segs in subcutis.depots() for k in segs) == list(range(len(subcutis.SEGMENTS)))
+
+
+def _limb(body, name):
+    """Points round a limb between its joints, one metre long and hanging, the front, outer, back and inner side in
+    turn, and its skeleton."""
+    start, end = (f"{joint}_r" for joint in subcutis.LIMBS[name])
+    joints = [start, end, "hip", "shoulder"]
+    positions = np.array([[-1, 1, 0], [-1, 0, 0], [0, 0, 0], [0, 1, 0]])
+    sk = SimpleNamespace(body=body, index=joints.index, positions=positions)
+    sides = np.array([[0, 0, 0.1], [-0.1, 0, 0], [0, 0, -0.1], [0.1, 0, 0]])
+    return np.concatenate([sides + [-1, y, 0] for y in (0.95, 0.6, 0.3)]), sk
 
 
 @pytest.mark.parametrize("body", BODIES)
-def test_local_fat_pattern_preserves_the_mean_by_area(body):
-    spine = ["spine_01", "spine_02", "spine_03", "spine_05"]
-    sk = SimpleNamespace(body=body, index=spine.index, positions=np.array([[0, y, 0] for y in range(4)]))
-    front, rear, right, left = (0, 0, 1), (0, 0, -1), (-1, 0, 0), (1, 0, 0)
-    V = np.array([[-1, 0, 0], [-1, 3, 0], [-1, 0, 0], [-1, 0, 0], [1, 0, 0], [1, 0, 0]])
-    N = np.array([front, rear, right, left, left, right])
-    area = np.arange(1, len(V) + 1)
-    for name in ("upper_arm", "thigh", "chest", "abdomen", "back"):
-        seg = np.full(len(V), subcutis.SEGMENTS.index(name))
-        dermis, fat = subcutis.targets(V, N, area, seg, sk)
-        assert np.allclose(dermis * 1000, subcutis.load(body)["skin"][name])
+def test_the_fat_of_a_limb_follows_its_measured_points_and_keeps_the_segment_s_mean(body):
+    for name in subcutis.LIMBS:
+        V, sk = _limb(body, name)
+        area = np.arange(1.0, len(V) + 1)
+        skin, fat = subcutis.targets(V, area, np.full(len(V), subcutis.SEGMENTS.index(name)), sk)
+        assert np.allclose(skin * 1000, subcutis.load(body)["skin"][name])
         assert np.isclose(np.average(fat, weights=area) * 1000, subcutis.literature_fat(name, body))
-        assert np.allclose(fat[2:4], fat[4:])  # lateral and medial on each side
         if name == "upper_arm":
-            assert fat[1] > fat[0]  # triceps and biceps
+            assert (fat[2::4] > fat[0::4]).all()  # over triceps more than over biceps
         elif name == "thigh":
-            assert fat[3] > fat[2]  # medial and lateral
-        elif name == "chest":
-            assert (fat[0] > fat[2]) == (body == "female")
-        else:
-            assert fat[0] > fat[1]  # lower and upper
+            assert (fat[4] > fat[5]) and (fat[7] > fat[5])  # in the middle least on the outer side
+        mirrored = subcutis.targets(V * [-1, 1, 1], area, np.full(len(V), subcutis.SEGMENTS.index(name)), sk)[1]
+        assert np.allclose(fat, mirrored)
+
+
+@pytest.mark.parametrize("body", BODIES)
+def test_the_fat_of_the_trunk_runs_smoothly_round_it_and_up(body):
+    y, round_ = np.meshgrid(np.linspace(0.46, 0.8, 60), np.linspace(-np.pi, np.pi, 73))
+    V = np.column_stack([0.15 * np.sin(round_.ravel()), y.ravel(), 0.1 * np.cos(round_.ravel())])
+    V = np.concatenate([V, [[0, 0, 0], [0, 1, 0]]])  # sole and crown give the stature
+    mm = subcutis._on_trunk(V, np.arange(len(V)) < len(V) - 2, body)[:-2].reshape(y.shape)
+    table = np.array(list(subcutis.load(body)["trunk"][body].values()))
+    assert mm.min() > table.min() - 0.1 and mm.max() < table.max() + 0.1
+    round_it, up = (np.abs(np.diff(mm, axis=axis)).max() / table.max() for axis in (0, 1))
+    assert round_it < 0.11 and up < 0.2
+    navel, front, back = 0.604, mm[36], mm[0]  # over the navel's height the front midline has more than the back's
+    level = np.abs(y[0] - navel).argmin()
+    assert front[level] > 1.5 * back[level]
+
+
+def test_a_place_on_head_hand_or_foot_has_its_own_values():
+    if not all((build_of(body) / "bones.npz").exists() for body in BODIES[:1]):
+        pytest.skip("build the geometry first")
+    spec = subcutis.load("male")["places"]
+    for name, places in spec.items():
+        at = np.array([place[0] for place in places]) / 1000
+        skin, fat = subcutis._at_places(at, name, "male")
+        asked = np.array([place[1:3] for place in places])
+        assert np.allclose(skin, asked[:, 0], atol=0.2) and np.allclose(fat, asked[:, 1], atol=1.0)
 
 
 def test_blending_does_not_jump_across_a_fold():
@@ -114,7 +141,12 @@ def test_closed_mirrored_layers(built):
     assert list(built.layers) == list(catalog.COVER)
     for name, layer in built.layers.items():
         V, F = layer.V.astype(np.float64), layer.F.astype(np.int64)
-        assert meshops.edge_stats(F) == (0, 0), name
+        # along a border of two colours, and where the eye meets the lids, the points are there twice
+        same = np.unique(np.round(V, 7), axis=0, return_inverse=True)[1].reshape(-1)
+        if name == "skin":
+            assert meshops.edge_stats(same[F]) == (0, 0)
+        else:
+            assert meshops.edge_stats(F) == (0, 0)
         assert meshops.volume(V, F) > 0, name
         assert np.allclose(np.linalg.norm(layer.N, axis=1), 1), name
         assert np.allclose(layer.weights.sum(axis=1), 1, atol=1e-5), name
@@ -125,12 +157,12 @@ def test_closed_mirrored_layers(built):
             mirror = cover.lite.mirror_map(V[here])
             assert np.allclose(W[here], W[here][mirror][:, built.skeleton.mirror], atol=1e-6), cell
     skin = built.layers["skin"]
-    # her breasts split the faces over them once more: about a tenth more of the skin
-    assert len(skin.F) <= cover.SKIN_TRIANGLES * (1.1 if breast.spec(built.skeleton.body) else 1.01)
-    assert len(np.unique(meshops.components(skin.F.astype(np.int64), len(skin.V)))) == 1
-    # A closed triangular surface has 3F/2 edges. An accidental bridge between fingers or under an arm
+    same = np.unique(np.round(skin.V.astype(np.float64), 7), axis=0, return_inverse=True)[1].reshape(-1)
+    F = same[skin.F.astype(np.int64)]
+    assert len(np.unique(meshops.components(F, same.max() + 1))) == 1
+    # A closed triangular surface has 3F/2 edges. An accidental bridge between fingers, toes or under an arm
     # leaves a tunnel even if every edge has two faces.
-    assert len(skin.V) - len(skin.F) // 2 == 2
+    assert same.max() + 1 - len(F) // 2 == 2
 
 
 def _over_breasts(built, points):
@@ -152,9 +184,10 @@ def test_the_fitted_depots_stay_near_their_regional_targets(built):
         n = len(V) // 2
         thick = np.linalg.norm(V[:n] - V[n:], axis=1) * 1000
         thick = thick[~_over_breasts(built, V[:n])]  # the breast is no measure of the chest's own fat
-        values = [subcutis.literature_fat(subcutis.SEGMENTS[s], built.skeleton.body) for s in segs]
-        assert min(values) * 0.5 < np.median(thick) < max(values) * 1.5, (sid, np.median(thick), values)
         assert thick.min() > 0.2, sid  # also at the cut edges of the compressed layer
+        values = [subcutis.literature_fat(subcutis.SEGMENTS[s], built.skeleton.body) for s in segs]
+        if None not in values:  # else it lies by places alone
+            assert min(values) * 0.5 < np.median(thick) < max(values) * 1.5, (sid, np.median(thick), values)
         for field in (fat.joints, fat.weights):
             outer, inner = np.split(field[here], 2)
             assert np.array_equal(outer, inner), sid
@@ -174,28 +207,60 @@ def test_the_skin_covers_the_model_and_the_fat_at_rest(built, beneath):
     assert shown / hit < 1e-4, f"{shown} of {hit} rays meet something else before the skin"
 
 
-def test_fat_leaves_the_head_bones_drawn_when_the_shell_is_off(built, beneath):
-    assert {"skull", "mandible"}.isdisjoint(built.covered)
+def test_fat_leaves_drawn_what_no_fat_lies_over(built, beneath):
+    assert {"auricle_r", "nasal_cartilages", "eyeball_r"}.isdisjoint(built.covered)
     assert {"humerus_r", "scapula_r", "clavicle_r"} <= built.covered.keys()
-    bones = next(layer for layer in cover.drawn_under_fat(beneath, built) if layer.name == "bones")
-    shown = set(bones.cell[bones.F[:, 0]])
-    assert {s.id for s in beneath.instances if s.cell in shown} >= {"skull", "mandible"}
+    layers = cover.drawn_under_fat(beneath, built)
+    shown = {cell for layer in layers for cell in np.unique(layer.cell[layer.F[:, 0]])}
+    assert {s.id for s in beneath.instances if s.cell in shown} >= {"auricle_r", "nasal_cartilages", "eyeball_r"}
 
 
-def test_raising_the_arms_does_not_pull_a_strip_of_skin_up_from_the_flank(built, beneath):
+def _stretched(built, beneath, name):
+    """How many times its length at rest every edge of the skin is in a pose, and the edges' share of its area."""
     sk = built.skeleton
     if not pose.examples(sk.body).exists():
         pytest.skip("build the example poses first")
-    q, _ = pose.Motion.of(beneath).local("arms_overhead")
+    q, _ = pose.Motion.of(beneath).local(name)
     matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q))
     skin = built.layers["skin"]
     moved = pose.skin(skin.V, skin.joints, skin.weights, matrices)
-    i, j = cover._edges(skin.F)[0].T
-    stretch = np.linalg.norm(moved[i] - moved[j], axis=1) / np.linalg.norm(skin.V[i] - skin.V[j], axis=1)
-    # A bridge can be nearly edge-on to the camera. Check the long tail even when very few rays see a fold.
-    assert np.quantile(stretch, 0.999) < 10
-    shown, hit = cover.through(skin, [], matrices)
+    F = skin.F.astype(np.int64)
+    E = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2)
+    rest = np.linalg.norm(skin.V[E[:, 0]] - skin.V[E[:, 1]], axis=1)
+    long = rest > 5e-4
+    times = np.linalg.norm(moved[E[:, 0]] - moved[E[:, 1]], axis=1) / np.maximum(rest, 1e-9)
+    return times[long], np.repeat(meshops.face_areas(skin.V.astype(float), F), 3)[long], matrices
+
+
+def test_raising_the_arms_draws_on_the_skin_of_the_flank_not_on_a_strip_of_it(built, beneath):
+    times, area, matrices = _stretched(built, beneath, "arms_overhead")
+    # Taken from the muscles beneath alone, the weights tore it 11 times its length at the end of the armpit's fold.
+    assert np.average(times > 3, weights=area) < 0.004
+    assert np.quantile(times, 0.999) < 6
+    shown, hit = cover.through(built.layers["skin"], [], matrices)
     assert shown / hit < 0.0005
+
+
+@pytest.mark.parametrize("name", ["squat_bottom", "pancake", "chin_up_hang", "front_split"])
+def test_the_skin_hardly_stretches_beyond_three_times_in_deep_poses(built, beneath, name):
+    times, area, _ = _stretched(built, beneath, name)
+    assert np.average(times > 3, weights=area) < 0.006
+
+
+def test_the_armpit_s_fold_ends_where_the_axilla_lies(built):
+    """Men's armpits lie at 0.762 of their stature and women's at 0.757 (ANSUR): looked for as the highest place between
+    arm and flank where the skin faces down."""
+    skin = built.layers["skin"]
+    V, F = skin.V.astype(np.float64), skin.F.astype(np.int64)
+    sk = built.skeleton
+    shoulder, elbow = (sk.positions[sk.index(f"{name}_r")] for name in ("upper_arm", "forearm"))
+    N = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-15)
+    P = V[F].mean(axis=1)
+    here = (np.abs(P[:, 0] - shoulder[0]) < 0.06) & (np.abs(P[:, 2] - shoulder[2]) < 0.05)
+    here &= (P[:, 1] < shoulder[1] - 0.04) & (P[:, 1] > elbow[1]) & (N[:, 1] < -0.7)
+    share = (P[here, 1].max() - V[:, 1].min()) / np.ptp(V[:, 1])
+    assert abs(share - (0.762 if sk.body == "male" else 0.757)) < 0.02, share
 
 
 def _check_intersections(body):
@@ -250,23 +315,25 @@ def test_no_intersecting_triangles_at_rest(built):
 
 
 def test_every_segment_has_its_skin_and_its_fat():
-    spec = subcutis.load()
+    spec = subcutis.load("male")
     for name in subcutis.SEGMENTS:
-        assert 1.0 < spec["skin"][name] < 3.5, name  # millimetres of epidermis and dermis
-        assert 0 < subcutis.literature_fat(name) < 15, name
-    assert subcutis.literature_fat("chest") == subcutis.literature_fat("abdomen") == spec["fat"]["front"]
+        if name in subcutis.PARTS:  # by places: millimetres of epidermis and dermis, of his fat and of hers
+            values = np.array([place[1:] for place in spec["places"][name]])
+            assert 1.0 < values[:, 0].min() and values[:, 0].max() < 3.0 and 0.3 < values[:, 1:].min() < 20
+            continue
+        assert 1.0 < spec["skin"][name] < 3.5, name
+        for body in BODIES:
+            assert 0 < subcutis.literature_fat(name, body) < 17, name
 
 
-def test_her_skin_and_fat_are_his_times_the_ratios():
+def test_her_skin_is_thinner_and_her_fat_thicker_than_his():
     from pipeline import shape
 
-    own = shape.load("female")["subcutis"]
-    for name in subcutis.SEGMENTS:
+    ratio = shape.load("female")["subcutis"]["skin"]
+    for name in set(subcutis.SEGMENTS) - set(subcutis.PARTS):
         his, hers = subcutis.load("male")["skin"][name], subcutis.load("female")["skin"][name]
-        assert np.isclose(hers, his * own["skin"].get(name, 1.0)), name
-        ratio = subcutis.literature_fat(name, "female") / subcutis.literature_fat(name, "male")
-        assert np.isclose(ratio, own["fat"].get(name, 1.0)), name
-        assert 0.7 < own["skin"].get(name, 1.0) < 1.1 and 1.0 <= own["fat"].get(name, 1.0) < 3.0, name
+        assert np.isclose(hers, his * ratio.get(name, 1.0)) and 0.7 < hers / his < 1.1, name
+        assert subcutis.literature_fat(name, "female") > subcutis.literature_fat(name, "male"), name
 
 
 def test_only_she_has_breasts():

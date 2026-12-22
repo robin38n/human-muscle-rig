@@ -21,7 +21,10 @@ LEFT = 0.008  # metres round places where mending would let the skin cross itsel
 TURNS, MENDS = 8, 12  # rounds of turning edges after the decimation, and of that and moving points
 FACING = 0.906, 0.77  # cosine of the angle up to which a face may look away from the skin it stands for: 25 degrees on
 #                       the body, 40 on the finer parts
+NEEDLE = 0.4, 0.3  # a triangle's area as a share of an equal-sided one's of its edges under which it is a needle, and
+#                    what that costs beside facing away
 SEAM = 0.015  # metres round a part's skin that are thinned with it
+MORE = 5  # tries at most, each with more triangles where the skin crosses itself
 
 
 def _surface(g, field, mirrored, on_cut):
@@ -185,12 +188,16 @@ def _facing(V, faces, dense):
 
 def _turned(V, F, dense, still):
     """Faces of the right side with edges turned to the other diagonal of their two faces wherever these then lie
-    closer to the dense surface, but none at the points `still`. Returns (faces, how many edges)."""
+    closer to the dense surface or are no longer needles, which turn over as soon as a pose moves their points a little
+    apart; but none at the points `still`. Returns (faces, how many edges)."""
     F, n, total = F.copy(), len(V), 0
 
     def off(faces):
         cosine, size = _facing(V, faces, dense)
-        return np.where(size > 1e-9, 1 - cosine, 2.0) ** 2 * size
+        a, b, c = V[faces].transpose(1, 0, 2)
+        square = ((b - a) ** 2 + (c - b) ** 2 + (a - c) ** 2).sum(axis=1)
+        needle = np.maximum(NEEDLE[0] - 2 * np.sqrt(3) * size / np.maximum(square, 1e-15), 0) ** 2 * square
+        return np.where(size > 1e-9, 1 - cosine, 2.0) ** 2 * size + NEEDLE[1] * needle
 
     for _ in range(TURNS):
         E = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2)
@@ -259,8 +266,27 @@ def mended(V, F, dense, owner, left, log=print):
 def thinned(V, F, owner, targets, log=print):
     """The skin decimated to `targets`, the triangles of the body, of each part, of lids and lips and of the toes, on
     both sides together. The body keeps its triangles next to a part, which are thinned with it: both sides of a seam
-    alike."""
-    dense = _Dense(V, F)
+    alike. Where triangles are so long that two folds of the skin, as two toes, reach into each other, the parts there
+    keep more of them."""
+    dense, targets = _Dense(V, F), list(targets)
+    for _ in range(MORE):
+        thin, G = _decimated(V, F, owner, targets)
+        thin, G, near = _apart(thin, G, dense, owner, log)
+        if not len(near):
+            break
+        there = np.unique(owner(thin[near])).tolist()
+        for number in there:
+            targets[number] = int(targets[number] * 1.3)
+        log(f"skin crosses itself at {(thin[near[0]] * 1000).round().tolist()} mm: parts {there} keep more triangles")
+    if len(near):
+        raise RuntimeError(f"The thinned skin crosses itself at {(thin[near[:5]] * 1000).round(1).tolist()} mm")
+    if meshops.edge_stats(G) != (0, 0):
+        raise RuntimeError(f"The thinned skin does not close: {meshops.edge_stats(G)}")
+    log(f"decimated to {len(G)} triangles, {len(thin)} vertices")
+    return thin, G
+
+
+def _decimated(V, F, owner, targets):
     for number, target in enumerate(targets):
         part = owner(V)
         if number == 0:
@@ -271,24 +297,24 @@ def thinned(V, F, owner, targets, log=print):
         else:
             mine = part == number
         V, F = lite.collapse(V, F, (len(F) - mine[F].all(axis=1).sum() + target) / len(F), mine)
-    before, left = lite.closed(V, F), np.zeros((0, 3))
+    return lite.closed(V, F)
+
+
+def _apart(V, F, dense, owner, log):
+    """A decimated skin mended, its folds kept from reaching into each other: (V, F, the points where they still do)."""
+    before, left = (V, F), np.zeros((0, 3))
     for _ in range(3):  # where mending lets two folds of the skin reach into each other it is left out
         V, F = mended(*before, dense, owner, left, log)
         near = meshops.crossing(V, F)
         if not len(near):
-            break
+            return V, F, near
         left = np.concatenate([left, np.c_[-np.abs(V[near, 0]), V[near, 1:]]])
-    for _ in range(20):  # and where the decimation itself did, two toes draw back from each other
-        near = meshops.crossing(V, F)
-        if not len(near):
-            break
+    for _ in range(20):  # and where the decimation itself did they draw back from each other
         mirror = lite.mirror_map(V)
         near = np.unique(np.r_[near, mirror[near]])
         V[near] -= 0.0002 * meshops.vertex_normals(V, F)[near]
         V = (V + V[mirror] * [-1, 1, 1]) / 2
-    if len(near):
-        raise RuntimeError(f"The thinned skin crosses itself at {(V[near[:5]] * 1000).round(1).tolist()} mm")
-    if meshops.edge_stats(F) != (0, 0):
-        raise RuntimeError(f"The thinned skin does not close: {meshops.edge_stats(F)}")
-    log(f"decimated to {len(F)} triangles, {len(V)} vertices")
-    return V, F
+        near = meshops.crossing(V, F)
+        if not len(near):
+            break
+    return V, F, near
