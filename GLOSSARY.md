@@ -40,3 +40,10 @@ A pose set by hand in the viewer: its angles, what holds it in place and the lim
 
 **Held frame**:
 One frame of a pose or a clip with what holds the body there: its places on their targets, the places held on its own body, or nothing in a flight.
+
+**What a body can take**:
+The poses within every range of a rotation, every rule between rotations and every pair of contact shapes (`rig/limits.yaml`, ADR 22); a pose *lies outside* of one of them by so many degrees or metres.
+_Avoid_: valid, legal
+
+**Room**:
+How far one rotation may go to either side with the others as a pose has them, within what a body can take.

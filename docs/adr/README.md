@@ -41,7 +41,7 @@ The terms: [GLOSSARY.md](../../GLOSSARY.md). How to run: [README.md](../../READM
 - [19. Structure colours: regions, islands, shared cells](19-structure-colours-regions-islands-shared-cells.md): A structure shows one clean colour: regions, islands and shared cells.
 - [20. Balance](20-balance.md): Centre of mass, support, margin, how balance is judged, known limits.
 - [21. Posing in the viewer](21-posing-in-the-viewer.md): Open, save and `base`, holds, reach, keys by origin and on the stage.
-- [22. Pose space and combined limits](22-pose-space-and-combined-limits.md): `pipeline space`: where the surface fails over the ranges; the combined limits.
+- [22. Pose space and combined limits](22-pose-space-and-combined-limits.md): What a body can take: ranges, the rules between them with their sources, contact shapes; `pipeline space`: where the surface fails over what is left.
 - [23. App views, closeups and outline cuts](23-app-views-closeups-and-outline-cuts.md): The views an app gives, `pipeline closeups`, the cut and smooth outlines.
 - [24. Files for an app bundle](24-files-for-an-app-bundle.md): File names, notice, compact clip files, the skeleton key, the lighter USDZ.
 - [25. Hip crease fold](25-hip-crease-fold.md): Cause of the fold at the hip crease, the fix, what was rejected.
