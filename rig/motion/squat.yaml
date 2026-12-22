@@ -25,18 +25,18 @@ poses:
   squat_bottom:
     public: true
     base: squat_stand
-    thigh: {flexion: 96.09, abduction: 14.54, rotation: 9.43}
-    shin: {flexion: 98.82, rotation: -24}
-    foot: {dorsiflexion: 34.58, inversion: 9.7}
+    thigh: {flexion: 96.11, abduction: 14.73, rotation: 9.32}
+    shin: {flexion: 98.78, rotation: -24.04}
+    foot: {dorsiflexion: 34.52, inversion: 9.82}
     upper_arm: {flexion: 104.6, rotation: -30}
     radius: {supination: -130}      # palms down, as -160 with the upper arm unturned
     neck: {flexion: -6.5}
   # passed halfway down and up, without stopping: the hips go back first and the weight stays over the feet
   squat_50:
     base: squat_stand
-    thigh: {flexion: 80.3, abduction: 8.39, rotation: 8.73}
-    shin: {flexion: 62.31, rotation: -13.39}
-    foot: {dorsiflexion: 18.86, inversion: 9.94}
+    thigh: {flexion: 80.29, abduction: 8.59, rotation: 8.67}
+    shin: {flexion: 62.25, rotation: -13.43}
+    foot: {dorsiflexion: 18.81, inversion: 10.1}
     upper_arm: {flexion: 109.85, rotation: -15}
     radius: {supination: -145}
     neck: {flexion: -8.01}
