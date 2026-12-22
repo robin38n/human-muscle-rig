@@ -26,7 +26,12 @@ STEP = 0.001  # ray samples every millimetre
 NORMAL_ROUNDS = 4  # averaging the projection direction over mesh neighbours: about 1-2 cm
 TIDY_ROUNDS = 2  # majority filter over edge neighbours (unlisted pairs): drops specks, fills pinholes
 SMOOTH = 0.01  # metres: a region is where the reach, averaged over its covering with a Gaussian this wide, is half
-MIN_AREA = 4e-4  # square metres: a spot of one cell smaller than this on a covering joins its neighbour
+# square metres: a spot of one cell smaller than this on a covering joins its neighbour. An island is under 4 cm²
+# (checks/regions.py), and the other body takes the full model's cut over with 0.77 of the area in places
+MIN_AREA = {"full": 6e-4, "lite": 4e-4}
+CLOSING = ("intercostals",)  # ends a ray as bone does: with the ribs they are the wall no muscle inside shows through
+# on the lighter model the border between these is cut like one inside a covering: a muscle and its own aponeurosis
+ONE_SHEET = (("latissimus_dorsi", "thoracolumbar_fascia"),)
 OUTSIDE = 0.002  # full model: faces this close to the outside of the body's solid count
 CAVITY = 0.025  # full model: skin interior this deep with no skin in sight is a body cavity (solid)
 MIN_FACES = 20  # an unlisted pair is named from this many faces on one side
@@ -276,11 +281,12 @@ class Faces:
         n, part = csgraph.connected_components(graph, directed=False)
         return n, part, np.bincount(part, weights=self.area, minlength=n)
 
-    def settled(self, label):
-        """`label` where no spot is small and no face sticks out, as `Regions.judge` of checks/regions.py asks."""
+    def settled(self, label, least):
+        """`label` where no spot is under `least` and no face sticks out, as `Regions.judge` of checks/regions.py
+        asks."""
         for _ in range(10):
             before = label
-            label = self._merge_small(self._open(label))
+            label = self._merge_small(self._open(label), least)
             if (label == before).all():
                 break
         return label
@@ -308,8 +314,8 @@ class Faces:
             label[out] = labels[np.where(touch, share, -1)[:, out].argmax(0)]
         return label
 
-    def _merge_small(self, label):
-        """`label` where every spot under MIN_AREA has taken the label of most of its neighbouring faces, smallest
+    def _merge_small(self, label, least):
+        """`label` where every spot under `least` has taken the label of most of its neighbouring faces, smallest
         first; a spot without neighbours keeps its own."""
         a, b = self.a, self.b
         label, kept = label.copy(), set()
@@ -317,7 +323,7 @@ class Faces:
             n, part, size = self.spots(label)
             first = np.full(n, len(self.C))
             np.minimum.at(first, part, np.arange(len(self.C)))
-            small = [p for p in np.argsort(size, kind="stable") if size[p] < MIN_AREA and first[p] not in kept]
+            small = [p for p in np.argsort(size, kind="stable") if size[p] < least and first[p] not in kept]
             if not small:
                 return label
             inside = part == small[0]
@@ -392,9 +398,9 @@ def _classify(model_, variant, entries, lattice, structures=None):
     entries = [e for e in entries if variant in e.variants]
     by_id = _structures(model_, structures)
     number = {sid: k for k, sid in enumerate(lattice.ids, start=1)}
-    bone = np.zeros(len(lattice.ids) + 1, bool)
+    wall = np.zeros(len(lattice.ids) + 1, bool)
     for sid, k in number.items():
-        bone[k] = sid in by_id and by_id[sid].layer == "bones"
+        wall[k] = sid in CLOSING or (sid in by_id and by_id[sid].layer == "bones")
     deep = np.zeros((len(entries), len(lattice.ids) + 1), bool)
     for k, entry in enumerate(entries):
         if not entry.joins:  # a shared cell takes the regions of the entries it joins
@@ -421,7 +427,6 @@ def _classify(model_, variant, entries, lattice, structures=None):
         if len(cand) and len(entries):
             U, welded = _weld(V, F)
             n = _inward(U, welded)[cand]
-            blocked = np.zeros(len(cand), bool)
             hit = np.zeros((len(entries), len(cand)), bool)
             active = np.arange(len(cand))
             base_c = C[cand]
@@ -429,11 +434,9 @@ def _classify(model_, variant, entries, lattice, structures=None):
                 if not len(active):
                     break
                 lab = lattice.at(base_c[active] + n[active] * d)
-                is_bone = bone[lab]
-                if is_bone.any():
-                    blocked[active[is_bone]] = True
-                    keep = ~is_bone
-                    active, lab = active[keep], lab[keep]
+                ended = wall[lab]
+                if ended.any():
+                    active, lab = active[~ended], lab[~ended]
                 if len(active):
                     within = d <= depth[:, None] + 1e-9
                     hit[:, active] |= deep[:, lab] & within
@@ -486,7 +489,7 @@ def _regions(entries, variant, reach, soft, sid, side, surface):
         for k in drawn:
             if k in region:
                 label[(label < 0) & region[k]] = k
-        shows[faces] = on.settled(label)
+        shows[faces] = on.settled(label, MIN_AREA[variant])
     twin = _twins(surface.C, side)
     left = np.flatnonzero(twin >= 0)
     shows[left] = shows[twin[left]]
@@ -532,7 +535,9 @@ def apply(model_, variant, entries=None, lattice=None, structures=None, like=Non
                                 "deep": _ids(entry.deep, side, by_id),
                                 "variants": list(c.variants), "faces": 0})  # fmt: skip
                 cells[(k, c.structure, side)] = cell
-    coverings = sorted({c.structure for e in entries for c in e.covering if variant in c.variants})
+    coverings = {c.structure for e in entries for c in e.covering if variant in c.variants}
+    whole = {s: pair for pair in ONE_SHEET if variant == "lite" for s in pair}
+    sheets = sorted({whole.get(s, (s,)) for s in coverings})
     for name, (shows, side, sid, outside) in classes.items():
         layer, alike = shown.layers[name], model_.layers[name] if like else None
         if like and not np.array_equal(layer.F, alike.F):
@@ -540,10 +545,10 @@ def apply(model_, variant, entries=None, lattice=None, structures=None, like=Non
         fcell = layer.cell[layer.F[:, 0]].astype(int)
         for f in np.flatnonzero(shows >= 0):
             fcell[f] = cells[(shows[f], sid[f], side[f])]
-        groups = [(np.flatnonzero(outside & (sid == s) & (side == "r")),
-                   np.flatnonzero(outside & (sid == s) & (side == "l"))) for s in coverings]  # fmt: skip
+        groups = [(np.flatnonzero(outside & np.isin(sid, sheet) & (side == "r")),
+                   np.flatnonzero(outside & np.isin(sid, sheet) & (side == "l"))) for sheet in sheets]  # fmt: skip
         groups = [g for g in groups if len(g[0])]
-        layer, fcell, alike = _along(layer, fcell, groups, lattice, seams=variant == "lite", alike=alike)
+        layer, fcell, alike = _along(layer, fcell, groups, lattice, MIN_AREA[variant], variant == "lite", alike)
         if like:
             outside = _near(lattice, lattice.exterior(), layer.V[layer.F].astype(np.float64).mean(1))
             model_.outside = {**model_.outside, name: outside}
@@ -597,24 +602,24 @@ def _sewn(layer, order):
     return {**arrays, **{k: np.concatenate([arrays[k], out[k]]) for k in per_vertex}}
 
 
-def _along(layer, face_cell, groups, lattice, seams=False, alike=None):
+def _along(layer, face_cell, groups, lattice, least, seams=False, alike=None):
     """`layer` and its face cells with the faces of each group cut along the borders between their cells, so that an
     outline is a smooth line across the faces rather than a path along their edges (ADR 19).
 
-    groups: [(right faces, left faces)] of each paired covering on the outside, the left side the mirror image of the
-    right. Each corner of a right face takes the cell that covers most round it (the faces' shares averaged with a
-    Gaussian of SMOOTH along the surface, then over the faces at the corner); a face whose corners lie in two cells is
-    cut in three where those two cover alike (interpolated along its edges), a face with its corners in one cell takes
-    it, where three meet the one that covers most at its centre. A face across a cut edge is cut into a fan there
-    (the new vertices: `_sewn`); the left side gets the mirror image of every cut, its new vertices in the order of the
-    right's. Then the clean-up of `_regions` again, on the outside as `Regions` takes it. With `seams` (a closed
-    surface) a cut edge also cuts the faces across a seam, where the vertices are copied (a cell's border), so that the
-    surface stays closed. `alike`: a layer with the same faces that gets the same cuts. Returns the layer, its face
-    cells and `alike`."""
+    groups: [(right faces, left faces)] of each paired covering on the outside (or of two that are ONE_SHEET), the left
+    side the mirror image of the right. Each corner of a right face takes the cell that covers most round it (the
+    faces' shares averaged with a Gaussian of SMOOTH along the surface, then over the faces at the corner); a face whose
+    corners lie in two cells is cut in three where those two cover alike (interpolated along its edges), a face with its
+    corners in one cell takes it, where three meet the one that covers most at its centre. A face across a cut edge is
+    cut into a fan there (the new vertices: `_sewn`); the left side gets the mirror image of every cut, its new vertices
+    in the order of the right's. Then the clean-up of `_regions` again (`least`), on the outside as `Regions` takes it.
+    With `seams` (a closed surface) a cut edge also cuts the faces across a seam, where the vertices are copied (a
+    cell's border), so that the surface stays closed. `alike`: a layer with the same faces that gets the same cuts.
+    Returns the layer, its face cells and `alike`."""
     F, V = layer.F.astype(np.int64), layer.V.astype(np.float64)
     U, W = _weld(V, F)
     surface = Faces.of(V, F, W)
-    n, cell = len(V), np.asarray(face_cell).copy()
+    n, cell, own = len(V), np.asarray(face_cell).copy(), layer.cell.astype(int)
     edges, order, pieces, group_cells = {}, [], {}, []
 
     copies = {}  # the faces' edges by the welded edge they lie on, as pairs of vertices, in both directions
@@ -637,7 +642,7 @@ def _along(layer, face_cell, groups, lattice, seams=False, alike=None):
 
     def point(i, j, t):
         """The new vertex on the edge from vertex i to j, t of the way from i; also on its copies across seams."""
-        for a, b in copies.get((wid[i], wid[j]), ()):
+        for a, b in sorted(copies.get((wid[i], wid[j]), ()), key=lambda edge: own[edge[0]]):  # alike on both sides
             point1(a, b, t)
         return point1(i, j, t)
 
@@ -666,7 +671,8 @@ def _along(layer, face_cell, groups, lattice, seams=False, alike=None):
         d, k = cKDTree(surface.C[left]).query(on.C * [-1, 1, 1])
         twin_face = dict(zip(right.tolist(), np.where(d < 1e-6, left[k], -1).tolist()))
         rv, lv = np.unique(F[right]), np.unique(F[left])
-        d, k = cKDTree(V[lv]).query(V[rv] * [-1, 1, 1])
+        # the copies of a vertex on both sides of a seam lie in one place: they are told apart by their cells
+        d, k = cKDTree(np.c_[V[lv], own[lv] - 1]).query(np.c_[V[rv] * [-1, 1, 1], own[rv]])
         twin = dict(zip(rv.tolist(), np.where(d < 1e-6, lv[k], -1).tolist()))
         for f in right.tolist():
             corner, lf = best[W[f]], twin_face[f]
@@ -724,7 +730,7 @@ def _along(layer, face_cell, groups, lattice, seams=False, alike=None):
     for cells in group_cells:
         mine = np.flatnonzero(np.isin(cell, cells))
         faces = mine[_near(lattice, lattice.exterior(), surface.C[mine])]
-        cell[faces] = surface.part(faces).settled(cell[faces])
+        cell[faces] = surface.part(faces).settled(cell[faces], least)
         theirs = np.flatnonzero(np.isin(cell, cells + 1))
         d, k = cKDTree(surface.C[theirs]).query(surface.C[mine] * [-1, 1, 1])
         cell[theirs[k[d < 1e-6]]] = cell[mine[d < 1e-6]] + 1
