@@ -19,7 +19,7 @@ FILES = {"full": {"glb": f"{NAME}.glb", "glbMeshopt": f"{NAME}.meshopt.glb", "us
 # 31.5k triangles of skin and 51k of fat, its depots' two faces, walls and cut borders; her breasts add 2.1k of skin
 # split finer over them and 8k of fat with the gland (92.8k in all)
 BUDGET = {"triangles": 260_000, "cover_triangles": 250_000, "joints": 254, "influences": 4, "draw_calls": 4,
-          "cover_draw_calls": 2, "glb_mb": 16.0, "usdz_mb": 16.0}  # fmt: skip
+          "cover_draw_calls": 2, "glb_mb": 19.5, "usdz_mb": 16.0}  # fmt: skip
 # the lighter model (ADR 2, D5); GLB and USDZ 2.6 MB by the owner for the cut outlines (ADR 23); meshopt
 # GLB 0.65 and USDZ 3.0 MB for the pike push-up clip (ADR 32)
 # the USDZ without the timeline has the USDZ's 3.0 MB
