@@ -1,8 +1,37 @@
 """Small synthetic meshes and models for the tests."""
 
-import numpy as np
+import functools
+import importlib.util
+import subprocess
+import sys
 
-from pipeline import model, rig
+import numpy as np
+import pytest
+
+from pipeline import model, rig, sources
+from pipeline.paths import CACHE, ROOT
+
+needs_source = pytest.mark.skipif(
+    not all((CACHE / "sources" / s["file"]).exists() for s in sources.SOURCES.values()),
+    reason="fetch the source data first",
+)
+
+
+def with_blender(test):
+    """A test without arguments that casts rays or asks for nearest points, which Blender does. OpenUSD brings other
+    versions of the same libraries: where a file of the run has loaded it (`uv run pytest` on all of them) the test
+    gets a process of its own. Where Blender is not installed it is skipped."""
+
+    @functools.wraps(test)
+    def run():
+        if importlib.util.find_spec("bpy") is None:
+            pytest.skip("needs Blender")
+        if "pxr" not in sys.modules:
+            return test()
+        code = f"from {test.__module__} import {test.__name__} as test; test.__wrapped__()"
+        subprocess.run([sys.executable, "-c", code], cwd=ROOT, check=True)
+
+    return run
 
 
 def box(lo, hi):
