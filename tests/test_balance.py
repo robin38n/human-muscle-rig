@@ -221,9 +221,9 @@ def test_the_poses_on_the_floor_are_judged_on_all_that_touches_it_those_lying_on
     )
     assert all(least > 0.015 for least in judged.values()), judged  # the planche's 19.6 mm the least
     assert judged["wall_sit"] > 0.1  # on the floor and against the wall since ADR 41: between feet and back
-    assert {"chin_up_hang", "ring_hang", "ring_support", "band_hang"} <= set(held)  # since ADR 41
+    assert {"chin_up_hang", "ring_hang", "ring_support", "human_flag"} <= set(held)  # since ADR 41
     assert all(d > -balance.HELD for d in held.values()), held  # ring_support's 26.1 mm off the most
-    assert left_out["human_flag"] == "in the air"
+    assert not left_out, left_out
     # on the back since ADR 34: supine_rest and crunch_top rest where they roll to, the bridge on its upper back and
     # feet
     assert all(judged[name] > 0.08 for name in ("supine_rest", "crunch_top", "glute_bridge")), judged

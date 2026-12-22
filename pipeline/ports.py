@@ -18,12 +18,11 @@ EXAMPLES = (
     "chin_up_hang",  # hands on a line, the bar
     "wall_sit",  # a region (`back`) on the face of a box, heels by `within` on the floor
     "half_kneeling_stretch",  # the knee by `within` and the region `toes` on the floor
-    "human_flag",  # `lift`
+    "human_flag",  # hands on an upright line, the pole
     "squat_stand",  # legs that reach
     "squat_bottom",
     "pike",  # arms that reach
     "ring_support",  # hands on rings, swung and leaning: where the rings and their straps are drawn
-    "band_hang",  # a band from the bar to an instep: where it is drawn
 )
 PINS = {"flat_palm": {"pin": True}, "ball": {"pin": True}}
 FLOOR_STEP = 3  # the floor rule takes every third vertex of each layer (pose.floor_offset)
@@ -176,8 +175,18 @@ def cases(motion):
                 },
                 "plumb": True,
             },
+            # a band from the bar to an instep, the legs held out level: where it is drawn
+            "banded_hang": {
+                "base": "chin_up_hang",
+                "setup": "banded_bar",
+                "angles": {"root": {"flexion": 8.3}, **{"thigh" + side: {"flexion": 98.3} for side in ("_r", "_l")}},
+            },
         }
     )
+    band = {"id": "band", "kind": "band", "at": [-0.08, 2.29, 0.01], "anchor": "instep_r"}
+    data["setups"]["banded_bar"] = {
+        "props": [*data["setups"]["pullup_bar"]["props"], {**band, "length": 1.0, "longest": 2.5, "radius": 0.006}]
+    }
     data["clips"] = {
         # eased between keys that stop, a key passed, `lift` between keys and a hop
         "pass_and_hop": {

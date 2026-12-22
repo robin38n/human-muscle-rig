@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import type { Body } from "../bodies";
 import type { DebugState } from "../debug";
-import type { Pose, PropSpec } from "../engine/meta";
+import type { Meta, Pose, PropSpec } from "../engine/meta";
 import { Mirror } from "../engine/mirror";
 import { currentPose } from "../engine/model";
 import { examples, figureParts, meta, stubBrowser, surfaces, viewer } from "./harness";
@@ -77,11 +77,14 @@ describe.skipIf(!meta)("the other side", () => {
           return Object.assign(node, { name: id });
         }),
       );
-    const setups = new Map(["rings", "pullup_bar_band"].map((name) => [name, nodes([...m.setups[name].props!, post])]));
-    const { v } = viewer(m, "full", setups);
+    const band: PropSpec = { id: "band", kind: "band", at: [-0.08, 2.29, 0.01], anchor: "instep_r" };
+    const banded = [...m.setups.pullup_bar.props!, { ...band, length: 1, longest: 2.5, radius: 0.006 }];
+    const own: Meta = { ...m, setups: { ...m.setups, banded_bar: { ...m.setups.pullup_bar, props: banded } } };
+    const setups = new Map(["rings", "banded_bar"].map((name) => [name, nodes([...own.setups[name].props!, post])]));
+    const { v } = viewer(own, "full", setups);
     for (const [pose, setup, parts] of [
       ["ring_support", "rings", ["ring_r/ring", "ring_l/strap", "post"]],
-      ["deep_lunge", "pullup_bar_band", ["band/band", "bar", "post"]], // the band to a foot that is not where its twin is
+      ["deep_lunge", "banded_bar", ["band/band", "bar", "post"]], // the band to a foot that is not where its twin is
     ] as const) {
       v.selectPose(pose);
       v.figure.showSetup(setup);

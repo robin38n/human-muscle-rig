@@ -115,8 +115,6 @@ shots:
   # ---- on the rings: hanging, and supported with the rings leaning off their straps beside the forearms
   - {name: ring_hang_q, pose: ring_hang, view: [35, 8], highlight: {groups: [lats, forearm_flexors, shoulders]}}
   - {name: ring_support_q, pose: ring_support, view: [35, 8], highlight: {groups: [chest, shoulders]}}
-  # ---- a band from the bar to the right instep, the legs held out in front
-  - {name: band_hang_q, pose: band_hang, view: [60, 8], highlight: {groups: [hip_flexors, abs]}}
 
 # The lighter model (ADR 13): normal view only, framed round its own surface, placed as the full model.
 lite:

@@ -616,7 +616,6 @@ const POSES: Texts = {
   pike: ["Pike push-up, top", "Pike-Liegestütz, oben"],
   ring_hang: ["Hanging from the rings", "An den Ringen hängend"],
   ring_support: ["Support on the rings", "Stütz an den Ringen"],
-  band_hang: ["Hanging, legs level, band to the foot", "Hängend, Beine waagrecht, Band zum Fuß"],
 };
 
 /** Poses to start an own pose from (`ui/joints.ts`), by how the figure stands, lies or hangs. */

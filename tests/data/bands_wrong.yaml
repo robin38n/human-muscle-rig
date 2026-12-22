@@ -1,5 +1,5 @@
 # Bands a setup can name but no pose may show (ADR 40): `pipeline motion` on this file fails "bands",
-# naming each. The figure hangs from the bar as in the example band_hang; only the band differs.
+# naming each. The figure hangs from the bar, its legs level in front (`banded`) or down; only the band differs.
 
 setups:
   band_slack:  # 1.5 m at rest, its ends 1.25 m apart: it would sag
@@ -21,7 +21,8 @@ setups:
       - {id: band, kind: band, at: [-0.68, 1.0, -0.03], anchor: instep_r, length: 0.4, longest: 2.0, radius: 0.006}
 
 poses:
-  band_slack: {base: band_hang, setup: band_slack}
-  band_too_short: {base: band_hang, setup: band_short}
+  banded: {base: chin_up_hang, root: {flexion: 8.3}, thigh: {flexion: 98.3}}
+  band_slack: {base: banded, setup: band_slack}
+  band_too_short: {base: banded, setup: band_short}
   band_through_body: {base: chin_up_hang, setup: band_bar_middle}
-  band_through_post: {base: band_hang, setup: band_post_back}
+  band_through_post: {base: banded, setup: band_post_back}

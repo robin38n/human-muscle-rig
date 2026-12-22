@@ -99,16 +99,18 @@ poses:
     hand: {flexion: -66}
     neck: {flexion: [-12, -12, -10]}
     foot: {dorsiflexion: -45}
+  # Level on its left side, held out from a pole by the arms overhead, the right hand above. The upper arms are turned in,
+  # the forearms turned over to their limit and the wrists bent towards the little finger, so that the pole runs across
+  # each fist as the bar does in `bar_grip`.
   human_flag:
     public: true
-    lift: 0.5
+    base: bar_grip
+    setup: pole
+    hold: {palm_r: {prop: pole, at: 0.45}, palm_l: pole}
     root: {side_bend: 90}
-    upper_arm: {abduction: 138}
-    fingers_01: {flexion: 75}
-    fingers_02: {flexion: 95}
-    fingers_03: {flexion: 45}
-    thumb_01: {flexion: 35}
-    thumb_02: {flexion: 40}
+    upper_arm: {abduction: 138, rotation: -30.8}
+    radius: {supination: -170}
+    hand: {deviation: 30.7}
     foot: {dorsiflexion: -40}
   front_split:
     public: true
