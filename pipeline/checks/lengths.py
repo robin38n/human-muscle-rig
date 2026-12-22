@@ -3,7 +3,7 @@ within bounds and without jumps."""
 
 import numpy as np
 
-from .. import kept, parallel, pose, rays, stretch
+from .. import kept, pose, rays, stretch
 from . import keep_worst
 from .files import _metadata
 
@@ -26,38 +26,35 @@ def mirrored(skeleton, local_q):
     return out
 
 
-def jump(skeleton, points, rest, qa, qb, ra, rb):
-    """Where the ratio of a path jumps between rotations qa and qb (ratios ra and rb), or None where it changes
-    smoothly: (share of the way, size)."""
-    lo, hi = 0.0, 1.0
-    for _ in range(STRETCH_HALVINGS):
-        if abs(rb - ra) < JUMP:
-            return None
-        mid = (lo + hi) / 2
-        rm = stretch.length(skeleton, points, pose.slerp(qa, qb, mid)) / rest
-        if abs(rm - ra) >= abs(rb - rm):
-            hi, rb = mid, rm
-        else:
-            lo, ra = mid, rm
-    if abs(rb - ra) < JUMP:
-        return None
-    return (lo + hi) / 2, rb - ra
+def jumps(skeleton, points, rest, qa, qb, ra, rb):
+    """Where the ratio of a path jumps on the ways from rotations qa to qb (n, J, 4), with its ratios ra and rb (n) at
+    their ends: [(which way, share of it, size)] of those on which it does not change smoothly."""
+    lo, hi, ra, rb = np.zeros(len(ra)), np.ones(len(ra)), np.array(ra), np.array(rb)
+    left = np.arange(len(ra))
+    for halving in range(STRETCH_HALVINGS + 1):
+        left = left[np.abs(rb[left] - ra[left]) >= JUMP]
+        if halving == STRETCH_HALVINGS or not len(left):
+            break
+        mid = (lo[left] + hi[left]) / 2
+        rm = stretch.length(skeleton, points, pose.slerp(qa[left], qb[left], mid[:, None, None])) / rest
+        first = np.abs(rm - ra[left]) >= np.abs(rb[left] - rm)  # the larger change lies in the first half
+        a, b = left[first], left[~first]
+        hi[a], rb[a] = mid[first], rm[first]
+        lo[b], ra[b] = mid[~first], rm[~first]
+    return [(int(k), (lo[k] + hi[k]) / 2, rb[k] - ra[k]) for k in left]
 
 
-_stretch = {}
+BLOCK = 512  # frames measured together
 
 
-def _stretch_setup(skeleton, paths):
-    _stretch.update(skeleton=skeleton, paths=paths, rest=[stretch.length(skeleton, p) for p in paths.values()])
-
-
-def _stretch_ratios(qs):
-    sk, paths, rest = _stretch["skeleton"], _stretch["paths"], _stretch["rest"]
-    out = []
-    for q in qs:
-        world = pose.world_matrices(sk, q)  # the frame is posed once for all paths
-        out.append([stretch.length(sk, p, q, world) / r for p, r in zip(paths.values(), rest)])
-    return np.array(out)
+def measured(skeleton, paths, Q):
+    """The ratios (n, paths) of the paths in the frames with local rotations Q (n, J, 4)."""
+    found = []
+    for k in range(0, len(Q), BLOCK):
+        q = Q[k : k + BLOCK]
+        world = pose.world_matrices(skeleton, q)  # the frames are posed once for all paths
+        found.append([stretch.length(skeleton, p, q, world) / stretch.length(skeleton, p) for p in paths.values()])
+    return np.concatenate([np.array(ratios).T for ratios in found])
 
 
 def stretch_ratios(skeleton, paths, series, log=print, store=True):
@@ -74,17 +71,14 @@ def stretch_ratios(skeleton, paths, series, log=print, store=True):
 
     def measure(frames):
         measuring.append(len(frames))
-        chunks = [frames[i : i + 24] for i in range(0, len(frames), 24)]
-        found = parallel.imap(_stretch_ratios, chunks, _stretch_setup, (skeleton, paths))
-        return list(np.concatenate(list(found)))
+        return list(measured(skeleton, paths, np.array(frames)))
 
     if store:
         R = np.stack(kept.each("stretch-ratios", measure, list(Q), skeleton, paths))
         if measuring:
             log(f"stretch measured in {measuring[0]} frames ({len(Q) - measuring[0]} kept)")
     else:
-        R = np.concatenate(list(parallel.imap(_stretch_ratios, [Q[i : i + 24] for i in range(0, len(Q), 24)],
-                                              _stretch_setup, (skeleton, paths))))  # fmt: skip
+        R = measured(skeleton, paths, Q)
     ends = np.cumsum([len(series[name]) for name in names])
     return dict(zip(names, np.split(R, ends[:-1])))
 
@@ -139,16 +133,16 @@ def check_stretch(m, clips, motion, log=print, paths=None, poses=None, values=No
     problems += [f"{where} {r:.2f} outside {STRETCH_BOUNDS}" for r, where in (low, high)
                  if not STRETCH_BOUNDS[0] <= r <= STRETCH_BOUNDS[1]]  # fmt: skip
     # jumps, per kind as (size, where)
-    jumps = {"clip frame": [], "sweep": []}
+    jumped = {"clip frame": [], "sweep": []}
     for name, Q in [(c["name"], c["rotations"]) for c in clips] + [(name, sweeps[name]) for name in sweeps]:
         ratios, kind = R[name], "sweep" if name in sweeps else "clip frame"
-        for n, s in zip(*np.nonzero(np.abs(np.diff(ratios, axis=0)) >= JUMP)):
-            found = jump(sk, paths[ids[s]], rest[s], Q[n], Q[n + 1], ratios[n, s], ratios[n + 1, s])
-            if found is not None:
-                t, size = found
-                where = f"{ids[s]} {size:+.3f} at {name} {'frame' if kind == 'clip frame' else 'step'} {n + t:.2f}"
-                jumps[kind].append((abs(size), where))
-    problems += [f"jump: {what}" for _, what in sorted(jumps["clip frame"] + jumps["sweep"], reverse=True)[:5]]
+        steep = np.abs(np.diff(ratios, axis=0)) >= JUMP
+        for s in np.flatnonzero(steep.any(axis=0)):
+            n = np.flatnonzero(steep[:, s])
+            for k, t, size in jumps(sk, paths[ids[s]], rest[s], Q[n], Q[n + 1], ratios[n, s], ratios[n + 1, s]):
+                where = f"{ids[s]} {size:+.3f} at {name} {'frame' if kind == 'clip frame' else 'step'} {n[k] + t:.2f}"
+                jumped[kind].append((abs(size), where))
+    problems += [f"jump: {what}" for _, what in sorted(jumped["clip frame"] + jumped["sweep"], reverse=True)[:5]]
     # symmetry
     twin = {sid: f"{sid[:-2]}{'_l' if sid.endswith('_r') else '_r'}" for sid in ids if sid[-2:] in ("_r", "_l")}
     order = [ids.index(twin[sid]) if sid in twin else None for sid in ids]
@@ -177,8 +171,8 @@ def check_stretch(m, clips, motion, log=print, paths=None, poses=None, values=No
         f"to {high[0]:.2f} ({high[1]}), limit {STRETCH_BOUNDS[0]:g} to {STRETCH_BOUNDS[1]:g}; mirror images agree to "
         f"{worst:.0e}; "
         + ("" if own else f"neutral poses at most {neutral:.3f}; ")
-        + f"jumps: {len(jumps['clip frame'])} in clip frames"
-        + ("" if own else f", {len(jumps['sweep'])} in sweeps")
+        + f"jumps: {len(jumped['clip frame'])} in clip frames"
+        + ("" if own else f", {len(jumped['sweep'])} in sweeps")
         + f" (largest change between clip frames {steepest:.3f})"
     )
     return not problems, "; ".join(problems + [detail])

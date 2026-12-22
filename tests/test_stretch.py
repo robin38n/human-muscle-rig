@@ -139,12 +139,12 @@ def test_the_stretch_check_poses_each_frame_once_for_all_its_paths_and_measures_
         for i in range(40)
     }
     frames = np.stack([bend(sk, degrees) for degrees in (-40, 0, 25, 70)])
-    lengths._stretch_setup(sk, paths)
+    rest = [stretch.length(sk, p) for p in paths.values()]
     posed, world_matrices = [], pose.world_matrices
-    monkeypatch.setattr(pose, "world_matrices", lambda *a, **k: posed.append(1) or world_matrices(*a, **k))
-    got = lengths._stretch_ratios(frames)
-    assert len(posed) == len(frames)  # the work of a frame does not grow with the paths
-    alone = [[stretch.length(sk, p, q) / r for p, r in zip(paths.values(), lengths._stretch["rest"])] for q in frames]
+    monkeypatch.setattr(pose, "world_matrices", lambda sk, q: posed.append(np.shape(q)) or world_matrices(sk, q))
+    got = lengths.measured(sk, paths, frames)
+    assert posed.count(frames.shape) == 1  # the work of the frames does not grow with the paths
+    alone = [[stretch.length(sk, p, q) / r for p, r in zip(paths.values(), rest)] for q in frames]
     assert np.array_equal(got, alone)
 
 

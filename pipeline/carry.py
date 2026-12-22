@@ -33,7 +33,6 @@ from . import (
     shape,
     trace,
 )
-from .checks import holds
 from .paths import BODIES, BODY, BUILD
 
 HAND = 0.03  # metres: what is no thicker in radius is made for a hand to close on, as thick for every body
@@ -106,7 +105,7 @@ class Figure:
 
     def __init__(self, m, light, motion):
         self.m, self.light, self.sk, self.motion = m, light, m.skeleton, motion
-        self.skin, self.stands, self.mass = holds.Surface(m), holds.Surface(light), balance.Mass(m.skeleton)
+        self.skin, self.stands, self.mass = pose.Surface(m), pose.Surface(light), balance.Mass(m.skeleton)
         self.lead = self.skin.joints[np.arange(len(self.skin.joints)), np.argmax(self.skin.weights, axis=1)]
         self.V = np.concatenate([layer.V for layer in m.layers.values()])
 

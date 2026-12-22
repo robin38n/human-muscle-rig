@@ -1,7 +1,6 @@
 """Checks on the figure on its equipment and the floor, read from dist/: anchors and props, and the stance."""
 
 import pickle
-import threading
 
 import numpy as np
 
@@ -28,46 +27,6 @@ HOLD_LIMITS = {"miss": 0.005, "gap": 0.005, "sunk": 0.008, "pressed": 0.015, "lo
 # the knees fallen together lay 179 mm; `outside`, half a foot's width, puts the knee beyond the foot's outer edge
 STANCE_LIMITS = {"off": 0.005, "slide": 0.005, "roll": 3.0, "inside": 0.10, "outside": 0.05}
 TOUCH = 0.01
-
-
-class Surface:
-    """Every vertex of a model, for the figure against its equipment and the floor.
-
-    A sample of every third vertex saw 3 mm of a muscle that stood 9 mm into a wall. All vertices are posed
-    as one sparse product per frame: their weighted rest positions times the stacked skin matrices.
-    """
-
-    def __init__(self, m):
-        from scipy import sparse
-
-        layers = list(m.layers.values())
-        self.joints = np.concatenate([la.joints for la in layers])
-        self.weights = np.concatenate([la.weights for la in layers]).astype(np.float64)
-        n, k = self.joints.shape
-        homogeneous = np.concatenate([np.concatenate([la.V for la in layers]), np.ones((n, 1))], axis=1)
-        columns = self.joints[:, :, None].astype(np.int64) * 4 + np.arange(4)
-        values = self.weights[:, :, None] * homogeneous[:, None, :]
-        shape = (n, 4 * len(m.skeleton.names))
-        self.blend = sparse.csr_matrix((values.ravel(), columns.ravel(), np.arange(n + 1) * 4 * k), shape=shape)
-        starts = np.cumsum([0] + [len(la.V) for la in layers[:-1]])
-        self.faces = np.concatenate([la.F.astype(np.int64) + s for la, s in zip(layers, starts)])
-        self._bound = {}
-        self._lock = threading.Lock()
-
-    def bound(self, joints):
-        """Which vertices follow the joints (a tuple) with more than half their weight: an anchor's region, worked
-        out once for every frame that holds it."""
-        with self._lock:
-            found = self._bound.get(joints)
-        if found is None:
-            found = (self.weights * np.isin(self.joints, joints)).sum(axis=1) > 0.5
-            with self._lock:
-                self._bound[joints] = found
-        return found
-
-    def posed(self, matrices):
-        """Positions (n, 3) for skin matrices (J, 4, 4)."""
-        return self.blend @ matrices[:, :3, :].transpose(0, 2, 1).reshape(-1, 3)
 
 
 def _note(worst, measure, value, where):
@@ -202,9 +161,9 @@ def check_anchors(
     """
     sk = m.skeleton
     shown_m = shown or m
-    body = Surface(shown_m) if body is None else body
+    body = pose.Surface(shown_m) if body is None else body
     if enclosing is None and closed is not None:
-        enclosing = body if closed is shown_m else Surface(closed)
+        enclosing = body if closed is shown_m else pose.Surface(closed)
     worst = dict.fromkeys(HOLD_LIMITS, (0.0, ""))
     beyond, frames, with_holds = [], 0, 0
 

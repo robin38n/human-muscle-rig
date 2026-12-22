@@ -244,20 +244,24 @@ def _closest(c, p, q):
     return p + np.clip((c - p) @ d / max(d @ d, 1e-12), 0, 1) * d
 
 
+def _norm(v):
+    return np.sqrt(np.vecdot(v, v))
+
+
 def _between(x, y):
-    return float(np.arccos(np.clip(x @ y, -1.0, 1.0)))
+    return np.arccos(np.clip(np.vecdot(x, y), -1.0, 1.0))
 
 
-def _round_side(p, q, c, side):
-    """Angle from p to q seen from c along the way the path takes: the short way while `side` lies towards it, from
-    p via the side to q once the side has turned behind it, and in between, where the side lies square to the middle
-    of the short way within BLEND, a linear blend of the two."""
-    u, v = (p - c) / np.linalg.norm(p - c), (q - c) / np.linalg.norm(q - c)
+def _round_side(u, v, side):
+    """Angle between the unit directions u and v along the way the path takes: the short way while `side` lies towards
+    it, from u via the side to v once the side has turned behind it, and in between, where the side lies square to the
+    middle of the short way within BLEND, a linear blend of the two."""
     short = _between(u, v)
     via = _between(u, side) + _between(side, v)
-    middle = float(np.linalg.norm(u + v))
-    towards = float((u + v) @ side) / middle if middle > 1e-12 else 0.0  # opposite points: every way is half a turn
-    held = min(max((BLEND - towards) / (2 * BLEND), 0.0), 1.0)
+    middle = _norm(u + v)
+    apart = middle <= 1e-12  # opposite points: every way is half a turn
+    towards = np.where(apart, 0.0, np.vecdot(u + v, side) / np.where(apart, 1.0, middle))
+    held = np.clip((BLEND - towards) / (2 * BLEND), 0.0, 1.0)
     return short + held * (via - short)
 
 
@@ -378,41 +382,40 @@ def model_paths(m):
 
 
 def wrapped(p, q, c, radius, side):
-    """Length from p to q past a sphere at c on `side` of it: the two points `_round_side` apart round c, the
-    straight line between them while it clears the sphere, else the tangents and the arc between them. On the short
-    way that is the segment, straight or round the sphere where it cuts it; held to the side, the path bends at the
-    side. A point nearer to c than `radius` shrinks the sphere to itself, so the length does not jump."""
-    a, b = float(np.linalg.norm(p - c)), float(np.linalg.norm(q - c))
-    if min(a, b) < 1e-9:
-        return float(np.linalg.norm(q - p))
-    radius = min(radius, a, b)
-    angle = _round_side(p, q, c, side)
-    touching = np.arccos(min(radius / a, 1.0)) + np.arccos(min(radius / b, 1.0))
-    if angle <= touching:
-        return float(np.sqrt(max(a * a + b * b - 2 * a * b * np.cos(angle), 0.0)))
-    tangents = np.sqrt(max(a * a - radius * radius, 0.0)) + np.sqrt(max(b * b - radius * radius, 0.0))
-    return float(tangents + radius * (angle - touching))
+    """Length from p to q past a sphere at c on `side` of it (points and directions (..., 3)): the two points
+    `_round_side` apart round c, the straight line between them while it clears the sphere, else the tangents and the
+    arc between them. On the short way that is the segment, straight or round the sphere where it cuts it; held to the
+    side, the path bends at the side. A point nearer to c than `radius` shrinks the sphere to itself, so the length
+    does not jump."""
+    a, b = _norm(p - c), _norm(q - c)
+    at_centre = np.minimum(a, b) < 1e-9
+    a, b = np.where(at_centre, 1.0, a), np.where(at_centre, 1.0, b)
+    radius = np.minimum(np.minimum(radius, a), b)
+    angle = _round_side((p - c) / a[..., None], (q - c) / b[..., None], side)
+    touching = np.arccos(np.minimum(radius / a, 1.0)) + np.arccos(np.minimum(radius / b, 1.0))
+    clear = np.sqrt(np.maximum(a * a + b * b - 2 * a * b * np.cos(angle), 0.0))
+    tangents = np.sqrt(np.maximum(a * a - radius * radius, 0.0)) + np.sqrt(np.maximum(b * b - radius * radius, 0.0))
+    round_it = np.where(angle <= touching, clear, tangents + radius * (angle - touching))
+    return np.where(at_centre, _norm(q - p), round_it)
 
 
 def length(skeleton, points, local_q=None, world=None):
-    """Length of a path for local joint rotations (J, 4); at rest without them. `world` (pose.world_matrices of the
-    rotations) lets many paths share one posing of the frame."""
+    """Length of a path in each frame of the local joint rotations (..., J, 4); at rest without them. `world`
+    (pose.world_matrices of the rotations) lets many paths share one posing of the frames."""
     if local_q is None:
         local_q = np.tile(pose.IDENTITY, (len(skeleton.names), 1))
-    if world is None:  # only the joints the path reads
-        wraps = [w for p in points for w in p.wraps]
-        used = [p.joint for p in points] + [w.joint for w in wraps] + [skeleton.parents[w.joint] for w in wraps]
-        world = pose.world_matrices(skeleton, local_q, joints=used)
-    P = [world[p.joint, :3, :3] @ p.offset + world[p.joint, :3, 3] for p in points]
+    if world is None:
+        world = pose.world_matrices(skeleton, local_q)
+    P = [world[..., p.joint, :3, :3] @ p.offset + world[..., p.joint, :3, 3] for p in points]
     total = 0.0
     for before, here, point in zip(P, P[1:], points[1:]):
-        straight = float(np.linalg.norm(here - before))
-        total += straight
+        straight = _norm(here - before)
+        total = total + straight
         for w in point.wraps:
             # the side turns with the joint by half its rotation, as the tissue round it does
-            half = pose.qmat(pose.slerp(pose.IDENTITY, local_q[w.joint], 0.5))
-            side = world[skeleton.parents[w.joint], :3, :3] @ half @ w.side
-            total += wrapped(before, here, world[w.joint, :3, 3], w.radius, side) - straight
+            half = pose.qmat(pose.slerp(pose.IDENTITY, local_q[..., w.joint, :], 0.5))
+            side = world[..., skeleton.parents[w.joint], :3, :3] @ half @ w.side
+            total = total + (wrapped(before, here, world[..., w.joint, :3, 3], w.radius, side) - straight)
     return total
 
 

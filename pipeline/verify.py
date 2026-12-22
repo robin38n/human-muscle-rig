@@ -69,7 +69,6 @@ from .checks.holds import (  # noqa: F401
     GRIP_LIMITS,
     HOLD_LIMITS,
     STANCE_LIMITS,
-    Surface,
     against_props,
     check_anchors,
     check_grip,
@@ -82,7 +81,7 @@ from .checks.lengths import (  # noqa: F401
     JUMP,
     STRETCH_BOUNDS,
     check_stretch,
-    jump,
+    jumps,
 )
 from .checks.surface import (  # noqa: F401
     SEE_THROUGH,

@@ -9,11 +9,13 @@ import copy
 import functools
 import itertools
 import json
+import threading
 from pathlib import Path
 
 import jsonschema
 import numpy as np
 import yaml
+from scipy import sparse
 from scipy.spatial import cKDTree
 
 from . import fit, props
@@ -35,17 +37,15 @@ def quat(axis, degrees):
 
 
 def qmul(a, b):
-    ax, ay, az, aw = np.moveaxis(np.asarray(a), -1, 0)
-    bx, by, bz, bw = np.moveaxis(np.asarray(b), -1, 0)
-    return np.stack(
-        [
-            aw * bx + ax * bw + ay * bz - az * by,
-            aw * by - ax * bz + ay * bw + az * bx,
-            aw * bz + ax * by - ay * bx + az * bw,
-            aw * bw - ax * bx - ay * by - az * bz,
-        ],
-        axis=-1,
-    )
+    a, b = np.asarray(a), np.asarray(b)
+    ax, ay, az, aw = (a[..., k] for k in range(4))
+    bx, by, bz, bw = (b[..., k] for k in range(4))
+    out = np.empty(np.broadcast_shapes(a.shape, b.shape))
+    out[..., 0] = aw * bx + ax * bw + ay * bz - az * by
+    out[..., 1] = aw * by - ax * bz + ay * bw + az * bx
+    out[..., 2] = aw * bz + ax * by - ay * bx + az * bw
+    out[..., 3] = aw * bw - ax * bx - ay * by - az * bz
+    return out
 
 
 def ease(s):
@@ -66,15 +66,13 @@ def slerp(a, b, t):
 
 
 def qmat(q):
-    x, y, z, w = np.moveaxis(np.asarray(q, float), -1, 0)
-    return np.stack(
-        [
-            np.stack([1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], -1),
-            np.stack([2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], -1),
-            np.stack([2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)], -1),
-        ],
-        -2,
-    )
+    q = np.asarray(q, float)
+    x, y, z, w = (q[..., k] for k in range(4))
+    out = np.empty((*q.shape[:-1], 3, 3))
+    out[..., 0, 0], out[..., 0, 1], out[..., 0, 2] = 1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)
+    out[..., 1, 0], out[..., 1, 1], out[..., 1, 2] = 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)
+    out[..., 2, 0], out[..., 2, 1], out[..., 2, 2] = 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)
+    return out
 
 
 def qconj(q):
@@ -685,45 +683,124 @@ def _decomposed(axes, q):
     return best[1]
 
 
-def world_matrices(skeleton, local_q, root_translation=(0.0, 0.0, 0.0), joints=None):
-    """Joint world matrices (J, 4, 4) for local rotations; joints keep their rest offsets. With `joints`, only those
-    and the joints they hang from are worked out, the others are left zero."""
-    offsets = skeleton.offsets.copy()
-    offsets[0] = offsets[0] + np.asarray(root_translation)
+class Own:
+    """An object as the key of a cache: itself, whatever it holds."""
+
+    def __init__(self, it):
+        self.it = it
+
+    def __hash__(self):
+        return id(self.it)
+
+    def __eq__(self, other):
+        return self.it is other.it
+
+
+@functools.lru_cache(maxsize=8)
+def _tree(own):
+    """Of a skeleton: the offsets of its joints, the joints by how far they hang from the root, those of each step with
+    their parents, and the inverse bind matrices."""
+    skeleton = own.it
+    depth = []
+    for parent in skeleton.parents:  # parents come before their children
+        depth.append(0 if parent < 0 else depth[parent] + 1)
+    steps = [np.flatnonzero(np.array(depth) == d) for d in range(1, max(depth) + 1)]
+    inverse_bind = np.tile(np.eye(4), (len(skeleton.names), 1, 1))
+    inverse_bind[:, :3, 3] = -skeleton.positions
+    return skeleton.offsets, [(js, np.array(skeleton.parents)[js]) for js in steps], inverse_bind
+
+
+def world_matrices(skeleton, local_q, root_translation=(0.0, 0.0, 0.0)):
+    """Joint world matrices (..., J, 4, 4) for local rotations (..., J, 4) and the root translations (..., 3) that go
+    with them; joints keep their rest offsets."""
+    offsets, steps, _ = _tree(Own(skeleton))
     R = qmat(local_q)
-    world = np.zeros((len(skeleton.names), 4, 4))
-    needed = None
-    if joints is not None:
-        needed = set()
-        for j in joints:
-            while j >= 0 and j not in needed:
-                needed.add(j)
-                j = skeleton.parents[j]
-    for j, parent in enumerate(skeleton.parents):
-        if needed is not None and j not in needed:
-            continue
-        local = np.eye(4)
-        local[:3, :3] = R[j]
-        local[:3, 3] = offsets[j]
-        world[j] = local if parent < 0 else world[parent] @ local
+    local = np.zeros((*R.shape[:-2], 4, 4))
+    local[..., :3, :3], local[..., :3, 3], local[..., 3, 3] = R, offsets, 1.0
+    local[..., 0, :3, 3] = offsets[0] + np.asarray(root_translation)
+    world = local.copy()
+    for joints, parents in steps:
+        world[..., joints, :, :] = world[..., parents, :, :] @ local[..., joints, :, :]
     return world
 
 
 def skin_matrices(skeleton, world):
     """World matrix times inverse bind matrix for every joint."""
-    inverse_bind = np.tile(np.eye(4), (len(skeleton.names), 1, 1))
-    inverse_bind[:, :3, 3] = -skeleton.positions
-    return world @ inverse_bind
+    return world @ _tree(Own(skeleton))[2]
 
 
 def skin(V, joints, weights, matrices):
     """Linear blend skinning: positions (n, 3) with (n, k) joint indices and weights."""
     homogeneous = np.concatenate([V, np.ones((len(V), 1))], axis=1)
-    out = np.zeros((len(V), 3))
+    out, rows = np.zeros((len(V), 3)), matrices[:, :3]
     for k in range(joints.shape[1]):
-        M = matrices[joints[:, k]]
-        out += weights[:, k : k + 1] * np.einsum("nij,nj->ni", M[:, :3, :], homogeneous)
+        out += weights[:, k : k + 1] * np.einsum("nij,nj->ni", rows[joints[:, k]], homogeneous)
     return out
+
+
+BLOCK = 8  # frames posed in one product: enough to share its cost, few enough to stay in the cache
+
+
+class Skinned:
+    """Vertices that move with joints of a skeleton (`joints` and `weights`, (n, k) each), set up to be posed in many
+    frames: as one sparse product (`blend`), their weighted rest positions times the stacked skin matrices."""
+
+    def __init__(self, skeleton, V, joints, weights):
+        self.V, self.joints, self.weights = V.astype(np.float64), joints, weights.astype(np.float64)
+        n, k = joints.shape
+        homogeneous = np.concatenate([self.V, np.ones((n, 1))], axis=1)
+        columns = joints[:, :, None].astype(np.int64) * 4 + np.arange(4)
+        values = self.weights[:, :, None] * homogeneous[:, None, :]
+        shape = (n, 4 * len(skeleton.names))
+        self.blend = sparse.csr_matrix((values.ravel(), columns.ravel(), np.arange(n + 1) * 4 * k), shape=shape)
+        self.blend.eliminate_zeros()
+
+    def posed(self, matrices):
+        """Positions (n, 3) for skin matrices (J, 4, 4)."""
+        return next(self.each(matrices[None]))
+
+    def each(self, stack):
+        """Positions (n, 3) in each frame of skin matrices (F, J, 4, 4), one after the other."""
+        for k in range(0, len(stack), BLOCK):
+            block = stack[k : k + BLOCK]
+            P = self.blend @ block[:, :, :3].transpose(1, 3, 0, 2).reshape(-1, 3 * len(block))
+            for f in range(len(block)):
+                yield P[:, 3 * f : 3 * f + 3]
+
+    def skinned(self, some, matrices):
+        """Positions of some of the vertices for skin matrices (J, 4, 4), each summed by itself (`skin`)."""
+        return skin(self.V[some], self.joints[some], self.weights[some], matrices)
+
+    def along(self, matrices, direction):
+        """How far (n,) each vertex reaches along `direction` for skin matrices (J, 4, 4)."""
+        return self.blend @ (np.asarray(direction, float) @ matrices[:, :3]).ravel()
+
+
+class Surface(Skinned):
+    """Every vertex of a model, its layers in their order: a sample of every third saw 3 mm of a muscle that stood 9 mm
+    into a wall."""
+
+    def __init__(self, m):
+        layers = list(m.layers.values())
+        V, joints, weights = (np.concatenate([getattr(la, a) for la in layers]) for a in ("V", "joints", "weights"))
+        super().__init__(m.skeleton, V, joints, weights)
+        self.cell = np.concatenate([la.cell for la in layers])
+        starts = np.cumsum([0] + [len(la.V) for la in layers[:-1]])
+        # column by column, as the faces are read
+        self.faces = np.asfortranarray(np.concatenate([la.F.astype(np.int64) + s for la, s in zip(layers, starts)]))
+        self._bound = {}
+        self._lock = threading.Lock()
+
+    def bound(self, joints):
+        """Which vertices follow the joints (a tuple) with more than half their weight: an anchor's region, worked
+        out once for every frame that holds it."""
+        with self._lock:
+            found = self._bound.get(joints)
+        if found is None:
+            found = (self.weights * np.isin(self.joints, joints)).sum(axis=1) > 0.5
+            with self._lock:
+                self._bound[joints] = found
+        return found
 
 
 def floor_offset(skeleton, layers, local_q, lift=0.0, step=3):
@@ -857,7 +934,7 @@ def rest(skeleton, layers, local_q, anchor, target, near=(0.0, 0.0, 0.0)):
     near = np.asarray(near, float)
     world = world_matrices(skeleton, local_q, near)
     P = anchor.surface(skeleton, layers, world)
-    c = balance.Mass(skeleton).centre(world)
+    c = balance.segments(skeleton).centre(world)
     height = float(target.point[1])
     R, T = np.eye(3), np.array([0.0, height - P[:, 1].min(), 0.0])  # the figure's move so far: x -> R x + T
     P, c = P + T, c + T

@@ -1740,7 +1740,7 @@ def test_a_bar_through_a_limb_or_a_thumb_fails_where_the_body_s_points_read_it_c
     motion = pose.Motion(
         sk, [RIG / "motion", data / "through_the_body.yaml"], body=pose.Body(m), anchors=anchors.load(sk)
     )
-    closed = verify.Surface(light)
+    closed = pose.Surface(light)
     for name, measure in (
         ("forearms_through_bar", "sunk"),
         ("thigh_through_bar", "sunk"),
@@ -1750,7 +1750,7 @@ def test_a_bar_through_a_limb_or_a_thumb_fails_where_the_body_s_points_read_it_c
         q, root = anchors.place_pose(m, motion, name)
         held = anchors.pose_frame(hold, motion.anchors).targets
         for shown in (m, light):
-            body = verify.Surface(shown)
+            body = pose.Surface(shown)
             before = verify.against_props(m, body, q, root, motion.setups[setup], held)[0][measure][0]
             after = verify.against_props(m, body, q, root, motion.setups[setup], held, closed)[0][measure][0]
             assert before < holds.HOLD_LIMITS[measure] < after, (name, before, after)

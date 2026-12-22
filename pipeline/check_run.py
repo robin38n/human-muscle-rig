@@ -42,7 +42,7 @@ class Source(Protocol):
     def held(self, variant: str) -> tuple:
         """(anchors, setups, poses, clips) as the checks of the figure on its equipment take them (`held`)."""
 
-    def surface(self, variant: str) -> holds.Surface: ...
+    def surface(self, variant: str) -> pose.Surface: ...
 
     def limbs(self) -> body.Limbs: ...
 
@@ -195,7 +195,7 @@ class Placed:
 
     def surface(self, variant):
         if variant not in self._surfaces:
-            self._surfaces[variant] = holds.Surface(self.model(variant))
+            self._surfaces[variant] = pose.Surface(self.model(variant))
         return self._surfaces[variant]
 
     def limbs(self):
@@ -277,7 +277,7 @@ class Released:
         self.release = trace.once(lambda: _release(release))
         self._motion = trace.once(lambda: pose.Motion.of(self.release().rigged))
         self.limbs = trace.once(lambda: body.Limbs(self.release().rigged))
-        self.surface = trace.once(lambda variant: holds.Surface(self.release().model(variant)))
+        self.surface = trace.once(lambda variant: pose.Surface(self.release().model(variant)))
         self.held = trace.once(lambda variant: holds.written(self.release().full, variant))
         self.rays = trace.once(self._rays)
 
