@@ -17,7 +17,7 @@ from scipy import ndimage, sparse
 from scipy.interpolate import CubicSpline
 from scipy.sparse.linalg import spsolve
 
-from . import bp3d, eyes, meshops, voxel
+from . import bp3d, eyes, lids, meshops, voxel
 from .paths import CATALOG
 
 FIELD = 0.001  # spacing of the lattice on which a region's skin is closed and the way out of the body worked out
@@ -29,7 +29,7 @@ ROUNDED = 2.5  # mm by which the outermost fibres end short of the middle ones: 
 LEAST = 0.6  # share of its thickness a sheet keeps where bone and skin leave too little room
 PROUD = 0.004  # how far over the skin what lies under a sheet is looked for
 STRAY = 0.012  # what lies further than this under a sheet's fibres is not what it rests on
-HOLE = 0.003  # where the source's skin lies this much deeper than the closed one, it has a hole: lids, nostrils
+HOLE = 0.003  # where the source's skin lies this much deeper than the closed one, it has a hole: nostrils
 DEEP = 0.006  # what lies further than this under the skin stays where it is when a structure is drawn in under it
 TRUST = 0.02  # how strongly a sheet holds to its depth against bending
 PINNED = 50.0  # and at an end that lies where its points say
@@ -212,12 +212,12 @@ class Region:
         g = voxel.Grid.around(lo, hi, FIELD, pad=0)
         g = voxel.Grid(g.lo, (-g.lo[0], *g.shape[1:]), FIELD) if whole else g
         V, F = bp3d.load("FJ2810", "skin")
+        lips = []
+        if spec.get("face"):  # what the source's skin lacks of one
+            V, F = lids.Lids(V, F).skin()
+            lips = [bp3d.load("FJ2814", "subdivision of mouth")]
         wall = voxel.surface(V, F, g)
-        closing = [eyes.meshes()[sid] for sid in spec.get("closed_by", ())]  # behind the opening of the lids
-        for mesh in closing:
-            wall |= voxel.voxelize(*mesh, g)
-        lips = [bp3d.load("FJ2814", "subdivision of mouth")] if closing else []
-        self.exact = Surface((V, F), *closing, *lips)
+        self.exact = Surface((V, F), *lips)
         if whole:
             wall = np.concatenate([wall, wall[::-1]])
             g = voxel.Grid(g.lo, wall.shape, FIELD)
@@ -312,6 +312,10 @@ class Region:
         low = np.where(np.isfinite(floor), floor, -FAR).reshape(shape) + GAP
         over = np.interp(np.linspace(0, 1, along), np.linspace(0, 1, len(spec["cover"])), spec["cover"]) / 1000
         full = thickness(spec, across, along, ring)
+        if "way" in spec:  # as thick as that square to itself, however it lies to its way
+            square = np.cross(np.gradient(P, axis=0), np.gradient(P, axis=1))
+            slant = np.abs(square @ D[0]) / np.maximum(np.linalg.norm(square, axis=2), 1e-12)
+            full = full / np.maximum(slant, 0.5)
         th = np.clip(skin.reshape(shape) - over - low, np.maximum(spec.get("least", LEAST) * full, RIM), full)
         high = skin.reshape(shape) - over - th
         at, share = np.linspace(0, 1, len(spec["depth"])), np.array([np.nan if v is None else v for v in spec["depth"]])

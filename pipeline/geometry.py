@@ -170,6 +170,7 @@ def made_meshes(structures, log=print):
             V, F = simplify(s, *meshops.merge(parts))
             V = eyes.drawn_in(V) if s.id in eyes.AROUND else V
             V = sheets.region("head").under(V, s.under_skin_mm / 1000) if s.under_skin_mm else V
+            V = eyes.out_of(V) if s.id in eyes.AROUND else V  # into which the source lets them reach
             out[s.id] = meshops.merge([(V, F), *([out[s.id]] if s.id in out else [])])  # with what is laid of it
     return out
 

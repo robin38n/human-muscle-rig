@@ -25,6 +25,7 @@ NEEDLE = 0.4, 0.3  # a triangle's area as a share of an equal-sided one's of its
 #                    what that costs beside facing away
 SEAM = 0.015  # metres round a part's skin that are thinned with it
 MORE = 5  # tries at most, each with more triangles where the skin crosses itself
+HOLE = 0.0074  # metres off the lids within which their own mesh takes the place of the thinned skin
 
 
 def _surface(g, field, mirrored, on_cut):
@@ -158,6 +159,46 @@ def grafted(V, F, occ, grid, rough, drawn, log=print):
     if meshops.edge_stats(F) != (0, 0):
         raise RuntimeError(f"The skin does not close over its parts: {meshops.edge_stats(F)}")
     return V, F, owner
+
+
+def _hole(F, gone, n):
+    """The faces left without those `gone`, and the points round the hole in order as the edges of what is left run: a
+    hole of one simple rim, for which more faces go where it needs that."""
+    open_ = {tuple(e) for e in meshops.rim(F, n).tolist()}
+    for _ in range(20):
+        left = F[~gone]
+        label = meshops.components(left, n)
+        lost = label != np.bincount(label).argmax()  # an island in the hole
+        edge = [e for e in meshops.rim(left[~lost], n).tolist() if tuple(e) not in open_]
+        after = dict(edge)
+        pinched = [a for a, count in zip(*np.unique([a for a, _ in edge], return_counts=True)) if count > 1]
+        if not lost.any() and not pinched:
+            line = [edge[0][0]]
+            while after[line[-1]] != line[0]:
+                line.append(after[line[-1]])
+            if len(line) == len(edge):
+                return left, np.array(line)
+        island = np.flatnonzero(~gone)[lost]
+        gone = gone | np.isin(F, pinched).any(axis=1)
+        gone[island] = True
+    raise RuntimeError("The skin round the lids has no simple rim")
+
+
+def lidded(V, F, log=print):
+    """The finished skin with lids and eyes as they are made (lids.py), the edges of whose mesh run along their margins,
+    in the place of what thinning left of them; on both sides alike."""
+    V, F = meshops.compact(V, F[(V[F][:, :, 0] <= 0).all(axis=1)])
+    n, before = len(V), len(F)
+    F, one = _hole(F, (detail.off_lids(V) < HOLE)[F].any(axis=1), n)
+    P, faces, rim = detail.lid_mesh()
+    V = np.concatenate([V, P])
+    seam = meshops.between(detail.by_eye(V)[:, :2], one, rim + n)[:, ::-1]  # that view is a mirror image
+    F = np.concatenate([F, faces + n, seam])
+    log(f"lids: {len(F) - before:+d} faces of a side")
+    V, F = meshops.symmetrize_x(V, F)
+    if meshops.edge_stats(F) != (0, 0):
+        raise RuntimeError(f"The skin does not close round the lids: {meshops.edge_stats(F)}")
+    return V, F
 
 
 class _Dense:

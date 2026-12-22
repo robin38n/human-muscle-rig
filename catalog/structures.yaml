@@ -1796,12 +1796,7 @@ structures:
     joints: [head]
     names: {la: Tarsus superior et inferior, en: Tarsal plates of the eyelids, de: Lidplatten}
     variants: [full]
-    own_mesh: true
-    under_skin_mm: 1.6
-    detail_mm2: 4
-    parts:
-      - {element: FJ1375, name: tarsal plate of right upper eyelid}
-      - {element: FJ1379, name: tarsal plate of right lower eyelid}
+    generate: sheet        # the source's lie on its larger globe, two and a half millimetres before their own lids
 
   - id: plantar_aponeurosis
     cell: 410

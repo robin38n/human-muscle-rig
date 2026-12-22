@@ -1,7 +1,8 @@
 import numpy as np
+import pytest
 
 from pipeline import meshops
-from tests.shapes import box, sphere
+from tests.shapes import box, sphere, with_blender
 
 
 def test_weld_merges_duplicate_vertices():
@@ -36,10 +37,35 @@ def test_symmetrize_is_closed_and_mirror_symmetric():
     assert S[:, 0].min() < -0.07 and np.isclose(S[:, 0].max(), -S[:, 0].min())
 
 
+def test_symmetrize_leaves_no_wall_in_the_midline():
+    S, G = meshops.symmetrize_x(*box((-1, 0, 0), (0, 1, 1)))  # one of its sides lies there
+    assert meshops.edge_stats(G) == (0, 0) and len(G) == 20
+    assert np.isclose(meshops.volume(S, G), 2.0)
+
+
 def test_mirror_keeps_outward_orientation():
     V, F = box((0.1, 0, 0), (0.4, 1, 1))
     Vm, Fm = meshops.mirror_x(V, F)
     assert np.isclose(meshops.volume(Vm, Fm), meshops.volume(V, F))
+
+
+@with_blender
+def test_the_faces_between_two_lines_fill_what_lies_between_them():
+    def area(Q):
+        return (Q[:, 0] * np.roll(Q[:, 1], -1) - np.roll(Q[:, 0], -1) * Q[:, 1]).sum() / 2
+
+    turn = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+    around = 3 * np.stack([np.cos(turn), np.sin(turn)], axis=1)
+    notched = np.array([[-1, -1], [1, -1], [1, 1], [0, -0.5], [-1, 1]], float)  # the next point is not always in sight
+    P = np.concatenate([around, notched])
+    outer, inner = np.arange(24), np.arange(24, 29)
+    F = meshops.between(P, outer, inner)
+    each = np.array([area(P[f]) for f in F])
+    assert (each > 0).all() and each.sum() == pytest.approx(area(around) - area(notched))
+    lines = {frozenset(e) for line in (outer, inner) for e in zip(line.tolist(), np.roll(line, -1).tolist())}
+    assert {frozenset(e) for e in meshops.rim(F, len(P)).tolist()} == lines
+    with pytest.raises(ValueError):
+        meshops.between(np.concatenate([around, notched + [2.5, 0]]), outer, inner)
 
 
 def test_vertex_normals_are_unit_even_when_faces_cancel():

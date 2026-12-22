@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from scipy import ndimage
 
-from pipeline import bp3d, catalog, cover, detail, eyes, geometry, meshops, solids, voxel
+from pipeline import bp3d, catalog, cover, detail, eyes, geometry, lids, meshops, solids, voxel
 from pipeline.paths import BODIES, build_of
 
 from .shapes import box, needs_source, with_blender
@@ -20,12 +20,12 @@ FRONT = eyes.spec()["front"]
 built = pytest.mark.skipif(not (build_of("male") / "meshes.npz").exists(), reason="build the geometry first")
 
 
-def _over_eye(r, off=detail.OVER_EYE, turn=0.0):
-    """Points over the front of the right eye: r metres from its axis, `off` over it, `turn` radians round it."""
+def _over_eye(r, off=lids.OVER_EYE, up=0.0):
+    """Points of the skin before the right eye: `off` before it, r metres outwards from its axis and `up` upwards."""
     r = np.atleast_1d(np.asarray(r, float))
-    P = np.stack([-r * np.cos(turn), r * np.sin(turn), eyes.surface(r) - FRONT[2]], axis=1) + FRONT
-    out = P - np.where(r[:, None] < eyes.shape()["limbus"], eyes.shape()["cornea"][0], eyes.shape()["globe"][0])
-    return P + off * out / np.linalg.norm(out, axis=1, keepdims=True)
+    P = np.stack([r, np.full(len(r), up), np.zeros(len(r))], axis=1)
+    P[:, 2] = eyes.surface(np.hypot(r, up)) - FRONT[2] + off
+    return lids.back(P)
 
 
 # ------------------------------------------------------------------------------- on made-up shapes
@@ -38,19 +38,7 @@ def test_the_axes_of_a_nail_stand_square_to_each_other():
     assert abs(across[0]) == pytest.approx(1)
 
 
-def test_the_skin_over_the_eye_follows_globe_and_cornea():
-    on_eye = _over_eye([0, 0.003, 0.0059, 0.0062, 0.009], off=0)
-    assert np.allclose(detail.eye_distance(on_eye.T), 0, atol=1e-9)
-    moved = detail.onto_eye(on_eye + [0.0003, -0.0002, 0.001])
-    assert np.allclose(detail.eye_distance(moved.T), detail.OVER_EYE, atol=1e-9)
-    assert np.linalg.norm(moved - on_eye, axis=1).max() < 0.0015
-
-
-SMOOTHED = pytest.mark.xfail(strict=True, reason="detail.padded smooths over 1.5 voxels: under 0.8 mm it falls short")
-
-
-@pytest.mark.parametrize("asked", [0.0014, 0.002, pytest.param(0.0005, marks=SMOOTHED)])
-def test_the_skin_keeps_as_far_off_a_sheet_that_stands_out_of_it_as_asked(asked):
+def _padded_as_asked(asked):
     grid = solids.lattice([-0.022, -0.004, -0.008], [0.008, 0.012, 0.008])
     flat = np.broadcast_to(solids.coords(grid)[1], grid.shape)  # skin up to y = 0
     field = detail.padded(flat, grid, [(*box((-0.007, 0.003, -0.007), (0.007, 0.004, 0.007)), asked)])
@@ -61,7 +49,24 @@ def test_the_skin_keeps_as_far_off_a_sheet_that_stands_out_of_it_as_asked(asked)
         return np.interp(0, column[last : last + 2], grid.centers(1)[last : last + 2])
 
     assert end(-0.02) == pytest.approx(0, abs=1e-5)
-    assert end(0) == pytest.approx(0.004 + asked, abs=0.0003)
+    assert end(0) == pytest.approx(0.004 + asked, abs=0.00005)
+
+
+@with_blender
+def test_the_skin_keeps_as_far_off_a_sheet_that_stands_out_of_it_as_asked():
+    for asked in (0.0004, 0.0006, 0.0014, 0.002):
+        _padded_as_asked(asked)
+
+
+@with_blender
+def test_the_skin_does_not_reach_across_a_gap_between_two_digits():
+    grid = solids.lattice([-0.012, -0.012, -0.003], [0.012, 0.012, 0.003])
+    x = solids.coords(grid)
+    digits = [np.hypot(x[0] - side * 0.0068, x[1]) - 0.006 for side in (-1, 1)]  # 1.6 mm apart, as toes are
+    field = np.broadcast_to(np.minimum(*digits), grid.shape)
+    bones = [box((side * 0.0068 - 0.002, -0.002, -0.004), (side * 0.0068 + 0.002, 0.002, 0.004)) for side in (-1, 1)]
+    field = detail.padded(field, grid, [(*bone, 0.0015) for bone in bones])
+    assert ndimage.label(field < 0)[1] == 2
 
 
 def test_the_webs_lie_at_their_share_of_the_first_phalanx():
@@ -111,15 +116,10 @@ def test_the_finer_skin_begins_where_the_file_says():
     assert -0.32 < cuts["hand"][2][0] < -0.2 < cuts["foot"][2][0] < -0.05  # the right limbs
 
 
-ACROSS = pytest.mark.xfail(strict=True, reason="the little toe's middle phalanx, wider than long, is taken crosswise")
-
-
-@built
 @needs_source
-@pytest.mark.parametrize("bones, root", [("hand_bones", "radius"), pytest.param("foot_bones", "tibia", marks=ACROSS)])
-def test_the_phalanges_of_a_digit_run_on_from_each_other(bones, root):
-    end = np.concatenate([V for _, V, _ in geometry.load_meshes()[root]])
-    digits = detail._digits(bones, end[end[:, 1] < end[:, 1].min() + 0.02].mean(axis=0))
+@pytest.mark.parametrize("bones", ["hand_bones", "foot_bones"])
+def test_the_phalanges_of_a_digit_run_on_from_each_other(bones):
+    digits = detail._digits(bones)
     assert len(digits) == 14
     for d in "12345":
         chain = [digits[k + d][:2] for k in ("PP", "MP", "DP") if k + d in digits]
@@ -143,15 +143,17 @@ def _marked(P):
 @built
 @needs_source
 @with_blender
-def test_pupil_iris_and_the_white_lie_within_each_other():
+def test_pupil_iris_and_the_white_lie_within_each_other_and_the_lids():
     r = np.array([0, 1.5, 2.5, 5.5, 6.5, 9]) / 1000
-    for turn in (0, 2, 4):
-        on = _marked(_over_eye(r, turn=turn))
+    for side in (-1, 1):
+        on = _marked(_over_eye(side * r))
         assert on["pupil_front"].tolist() == [True, True] + [False] * 4
         assert on["iris_front"].tolist() == [True] * 4 + [False] * 2 and on["eye_front"].all()
         assert not (on["lips"] | on["eyebrows"] | on["nails"]).any()
-    lid = _marked(_over_eye(r, off=detail.LID_EDGE + 0.0001))
-    assert not lid["eye_front"].any() and _marked(_over_eye(r, off=detail.LID_EDGE - 0.0001))["eye_front"].all()
+    upper, lower = (np.interp(0, *line.T) for line in lids.margins())
+    for up, seen in ((upper - 0.0002, True), (upper + 0.0002, False), (lower + 0.0002, True), (lower - 0.0002, False)):
+        assert _marked(_over_eye(0, up=up))["eye_front"][0] == seen
+    assert not _marked(lids.back(np.array([[0.0, 0.0, -0.18]])))["eye_front"].any()  # the back of the head
 
 
 @built
@@ -195,7 +197,7 @@ def test_ten_nails_of_the_sizes_given_lie_on_the_backs_of_the_digits():
 def test_there_is_no_fat_under_eyes_lips_nose_ears_and_nails():
     middle = {part: detail._nails()[k][0] + 0.005 * detail._nails()[k][1][1] for part, k in (("thumb", 0), ("toe", 5))}
     ear, lips = (bp3d.load(*element)[0] for element in (detail.ear.SKIN, detail.LIPS))
-    none = np.array([*_over_eye([0.0, 0.009]), *_over_eye([0.004], off=0.003), ear[ear[:, 0] < 0][0],
+    none = np.array([*_over_eye([0.0, 0.009]), *_over_eye([0.004], off=0.0025, up=0.006), ear[ear[:, 0] < 0][0],
                      lips[lips[:, 0] < 0][0], *middle.values()])  # fmt: skip
     assert detail.bare(none).all()
     some = np.array([(-30, 1585, 160), (-60, 1470, 140), (-20, 1425, 180), (-100, 1200, 120), (-260, 760, 150),
@@ -266,13 +268,18 @@ def test_the_built_skin_has_two_eyes_two_brows_and_twenty_nails(body):
     assert sorted(under) == sorted(2 * [(sid, f"DP{d}") for sid in ("hand_bones", "foot_bones") for d in "12345"])
 
 
-@pytest.mark.xfail(strict=True, reason="the edge of the upper lid counts as eye, and skin fills the gap over the lower")
-def test_the_upper_lid_covers_more_of_the_iris_than_the_lower():
-    V, F, part = _skin("male")
-    P = V[np.unique(F[np.isin(part, ("iris_front", "pupil_front"))])] - FRONT
-    over, under = (abs(end) for end in (P[:, 1].max(), P[:, 1].min()))
-    assert over + under == pytest.approx(0.0093, abs=0.0015)
-    assert over < under  # measured: 3.7 mm over the pupil's middle and 5.6 under it (catalog/sheets.yaml, RAN)
+@pytest.mark.parametrize("body", BODIES)
+def test_the_lids_of_the_finished_skin_stand_where_they_were_made(body):
+    V, F, part = _skin(body)
+    size = np.ptp(geometry.load_meshes(build_of(body))["eyeball"][0][1], axis=0)[:2] / (eyes.spec()["width"] / 1000)
+    points = {name: V[np.unique(F[part == name])] for name in ("eye_front", "iris_front", "pupil_front")}
+    points = {name: P[P[:, 0] < 0] for name, P in points.items()}
+    axis = (points["pupil_front"].min(axis=0) + points["pupil_front"].max(axis=0)) / 2
+    iris = (points["iris_front"] - axis)[:, 1] / size[1]
+    assert iris.max() == pytest.approx(0.0042, abs=0.0003)  # the upper lid covers more of the iris than the lower
+    assert -iris.min() == pytest.approx(0.0059, abs=0.0003)
+    white, own = np.ptp(points["eye_front"][:, 0]) / size[0], lids.spec()  # from the outer corner to the caruncle
+    assert white == pytest.approx(own["outer"][0] - own["inner"][0] - own["caruncle"], abs=0.0015)
 
 
 def _solid(lo, hi, h=0.0005):
@@ -293,7 +300,6 @@ def test_nostrils_and_ears_are_open():
         assert lies(at + inward * (own["radii"][2] + 3)), name  # it ends in the head
 
 
-@pytest.mark.xfail(strict=True, reason="detail.padded closes the gap between two toes at the height of their bones")
 @needs_source
 def test_five_toes_stand_apart_in_front_of_their_webs():
     grid, solid = _solid((-180, -85, 160), (-85, -40, 250))

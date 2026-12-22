@@ -29,7 +29,7 @@ head:
 foot:                      # toes round their bones: the scan has them as one
   sole_at: [-120, -78.6, 195]
   web: 0.62                # of the proximal phalanx, where the webs between the toes lie
-  gap: 1.6                 # between two toes
+  gap: 2.2                 # between two toes: what covers their bones and the smoothing of the mesh take some of it
   slope: 12                # behind the webs, over which the foot falls off to them
   fall: 0.45               # how steeply
   round: 5                 # of the crease between a toe and the foot

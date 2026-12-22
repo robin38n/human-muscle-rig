@@ -5,7 +5,7 @@
 # with `skin` after the three the skin.
 #
 # regions   the part of the body a sheet lies in: the `box` of its skin, the faces where the box cuts the body (`open`),
-#           the structures that lie under the sheets (`deep`), those that close an opening of the skin (`closed_by`);
+#           the structures that lie under the sheets (`deep`); `face`: its skin has lids (pipeline/lids.py) and lips;
 #           `from_below`: a null height is found from below, as on the sole
 # sheets    in the order they are laid, the deepest first:
 #   structure   its id in catalog/structures.yaml; several sheets may make one, each with a `part` name for the log
@@ -19,14 +19,16 @@
 #   pinned      the origin, the insertion lies where its points say
 #   rounded     mm by which the outermost fibres end short of the middle ones at the origin and the insertion
 #   under_bone  it passes under a bone: temporalis under the arch
-#   way         the direction it faces, where that is not straight out to the skin: between the bones of the foot
+#   way         the direction it faces, where that is not straight out to the skin: between the bones of jaw and foot. It is as
+#               thick as asked square to itself then
 #   beside      structures and parts it may meet: it runs through or next to them
 #   midline     the fibres of both sides, right to left: one structure on the midline
 #   stiffness, crosswise, edge, trust   how much it holds out against bending, that across the fibres beside that along
 #               them, how square its borders are, how strongly it holds to its depth (defaults in sheets.py)
 #
-# Sources, read as numbers; no text or table of a work was copied. Lengths and volumes of men of 1.80 m come down to
-# his 1.72 m. Men's values where the sexes are given apart: the female body is carried from his (rig/bodies/female.yaml).
+# Sources, read as numbers; no text or table of a work was copied. Sizes in the head stand as they were measured, on taller
+# men too: heads hardly follow stature (ANSUR II: those of men of 1.72 m are 0.2 to 0.7 % smaller than of men of 1.76 m).
+# Men's values where the sexes are given apart: the female body is carried from his (rig/bodies/female.yaml).
 #   COS   Costin et al. 2015 and 2014 (10.1097/iop.0000000000000244, .0000000000000027), 32 and 20 cadavers: the bellies of
 #         frontalis part 47 mm over the supraorbital notch; orbicularis oculi reaches 14 mm above, 12 below and 25 beside
 #         the rim of the orbit
@@ -40,7 +42,7 @@
 #   LAN   Landfald et al. 2026 (PMC13604665), 150 hemifaces; PIA  Piao et al. 2026 (PMC13472269), 40: zygomaticus major and minor
 #   ZAB   Zabojova et al. 2018 (10.1097/sap.0000000000001507): lines of pull of the muscles that raise the lip
 #   HUR   Hur et al. 2008 (10.1007/s00276-008-0343-4), KIL  Vejbrink Kildal et al. 2021 and 2024 (10.1097/scs.0000000000007622,
-#         10.1016/j.bjps.2023.11.008), CHI  Choi YJ et al. 2014 (10.1097/prs.0000000000000589), ABE  Abe and Loenneke 2019
+#         10.1016/j.bjps.2023.11.008), CHI  Choi YJ et al. 2014 (10.1097/prs.0000000000000589), ABE  Abe et al. 2019
 #         (10.3390/cosmetics6040065): depressor anguli oris and labii inferioris; MEN  Choi DY et al. 2021 (PMC7911364): mentalis
 #   YI    Yi et al. 2026 (10.1097/prs.0000000000012745), 53 in their twenties: the modiolus 15.8 mm beside and 1.5 mm under the
 #         corner of the mouth; ZHA  Zhang et al. 2015 (PMC4443063), 106: thickness of orbicularis oris
@@ -49,19 +51,33 @@
 #         al. 2026 (PMC12856366): size of temporalis; ZHO  Zhao et al. 2001 (PMID 12905821): thickness of masseter at rest
 #   ARX   von Arx et al. 2018 (10.61872/sdj-2018-09-442), a review: origins, insertions and the order of the layers
 #   BEK   Bekerman et al. 2014 (PMC4238270), CT of 250: the globe; ALO  Alotaibi et al. 2025 (PMC11970417): the cornea; RAN  Rana
-#         et al. 2023 (PMC10371930): the margins of the lids 3.7 mm over and 5.6 mm under the middle of the pupil
+#         et al. 2023 (PMC10371930): the margins of the lids 3.7 mm over and 5.6 mm under the middle of the pupil; RAB  Rana
+#         et al. 2023 (10.1016/j.jcjo.2022.05.004), CT: the eye 18.8 mm before the outer rim of the orbit
+#   KES   Kesterke et al. 2016 (PMC4841054), 3D photographs of 582 adults of 22 to 25: the opening of the lids 28.6 mm long
+#         in men and 27.7 in women; GAO  Gao et al. 2025 (PMC11744102): its corners of 36 and 39 degrees; KIM  Kim et al. 2016
+#         (10.1097/scs.0000000000002369): height of the plates of the lids
 #   CHE   Chen et al. 2014 (PMC3879302), 8 feet: plantar aponeurosis, its five slips
 # Where no thickness is published (risorius, nasalis, the auricular muscles, occipitalis) the nearest measured neighbour's
 # stands. His cheeks and temples leave room for 16 cm³ of masseter and 23 cm³ of temporalis, under the 34 and 63 cm³ of
-# ZOE's seven men of 1.80 m.
+# ZOE's seven men of 1.80 m, and his jaw for 8 cm³ of medial and 7 cm³ of lateral pterygoid, under their 13 and 10.
 eye:                       # the right one, its axis straight ahead (pipeline/eyes.py)
-  front: [-31.1, 1519.1, 166.2]      # as far forward as the source's cornea; as high as RAN's lid margins ask
-  length: 24.2             # width of the globe (BEK)
+  front: [-31.1, 1519.1, 168.2]      # 18.3 mm before the outer rim of the orbit, which RAB measured at 18.8 (2.8); the
+                           # source's cornea, before a globe too large, ends 2 mm behind this
+  width: 24.2              # of the globe from the front (BEK)
+  length: 23.5             # from the cornea to its back (BEK, eyes that see well far off)
   cornea: 12.1             # its width (ALO, men)
   curvature: 7.8           # radius of its front
   pupil: 4.0               # width
   source_centre: [-30.45, 1518.1, 151.9]   # the source's globe
   source_radius: 13.1
+
+lids:                      # of the right eye (pipeline/lids.py): outwards from its axis, upwards, forwards of its front
+  inner: [-13.0, -1.8, -3.0]         # the corners, 27.8 mm apart (KES: 28.6 (1.8) in men), the outer a little higher
+  outer: [13.8, -0.3, -10.3]
+  upper: [-1.0, 4.2]       # where a margin stands furthest from the line between them. RAN: 3.7 (0.8) over the middle of
+  lower: [2.0, -5.9]       # the pupil and 5.6 (0.8) under it; so the upper lid covers 1.9 mm of the iris and the lower
+                           # touches its edge
+  caruncle: 3.4            # how far the red flesh reaches from the inner corner over the eye
 
 ear: {skin: 0.9, lobule_below: 1490}       # the skin over the cartilage of the ear; the lobule has none
 
@@ -69,7 +85,7 @@ regions:
   head:
     box: [[-120, 1360, -34], [0, 1650, 220]]
     open: [y-, x-, x+]
-    closed_by: [eyeball]
+    face: true
     deep: [skull, mandible, upper_teeth, lower_teeth, eyeball, nasal_cartilages]
   sole:
     box: [[-182, -84, -4], [-28, 40, 252]]
@@ -89,12 +105,14 @@ sheets:
     part: lateral_pterygoid_inferior
     region: head
     under_bone: true
+    way: [-0.8, -0.02, 0.55]
     net: [10, 11]
+    edge: 6
     fibres:       # lateral plate of the pterygoid process to the neck of the condyle
-      - [[-29, 1503, 124], [-37, 1502.5, 111], [-46, 1500.5, 99.5]]
-      - [[-28.5, 1493, 123.5], [-36.5, 1495, 110.5], [-46, 1497, 99]]
-      - [[-28, 1481, 122], [-35.5, 1487, 109.5], [-45.5, 1493, 98.5]]
-    thickness: [8, 14, 13, 6]
+      - [[-29, 1503.5, 124], [-37, 1502.5, 111.5], [-45.8, 1501, 101]]
+      - [[-28.5, 1492, 123.5], [-36.5, 1494.5, 110.5], [-45.5, 1497.5, 102]]
+      - [[-28, 1479, 122], [-35, 1485.5, 109.5], [-42, 1492.5, 100.8]]
+    thickness: [10, 16, 15, 8]
     pinned: [true, true]
     depth: [null]
     cover: [0]
@@ -102,27 +120,31 @@ sheets:
     part: lateral_pterygoid_superior
     region: head
     under_bone: true
+    way: [-0.6, -0.7, 0.4]
     net: [8, 10]
+    edge: 6
     beside: [lateral_pterygoid_inferior]
     fibres:       # infratemporal surface of the sphenoid to the disc and the condyle
-      - [[-41, 1513, 126], [-43, 1509, 113], [-47, 1505, 101.5]]
-      - [[-31, 1507.5, 123], [-38.5, 1505.5, 111.5], [-46.5, 1502, 100]]
-    thickness: [6, 9, 9, 5]
+      - [[-42, 1513, 126], [-44.5, 1509.5, 113], [-47.3, 1504.5, 101.2]]
+      - [[-31, 1508.5, 123], [-37.5, 1507, 111.5], [-46.2, 1502.5, 101]]
+    thickness: [7, 10, 9, 5]
     pinned: [true, true]
     depth: [null]
     cover: [0]
   - structure: medial_pterygoid
     region: head
     under_bone: true
+    way: [-0.82, 0.26, 0.37]       # towards the ramus, on whose inside it lies
     net: [11, 13]
+    edge: 6
     fibres:       # pterygoid fossa and tuber of the maxilla to the inside of the angle
-      - [[-25, 1474, 126], [-31.5, 1462, 122], [-37, 1451, 118]]
-      - [[-21.5, 1483, 119.5], [-31, 1467, 115], [-38.5, 1454.5, 110]]
-      - [[-20, 1491, 114], [-31.5, 1474, 108.5], [-40, 1461.5, 103.5]]
-      - [[-20, 1497, 110.5], [-32, 1481, 104.5], [-40.5, 1469, 100.5]]
+      - [[-24, 1474, 126], [-25, 1463, 121.5], [-31.5, 1452, 117.5]]
+      - [[-21.5, 1483, 119.5], [-27, 1469, 115], [-33.8, 1455, 111]]
+      - [[-20, 1491, 114], [-29.5, 1475.5, 109.5], [-34.5, 1460, 105.5]]
+      - [[-20, 1497, 110.5], [-31, 1482, 105.5], [-35, 1468, 102.5]]
     rounded: [2, 5]
-    thickness: [9, 15, 14, 4]
-    pinned: [true, true]
+    thickness: [9, 12, 16, 15, 6]
+    pinned: [true, false]
     depth: [null]
     cover: [0]
   - structure: temporalis
@@ -260,6 +282,37 @@ sheets:
     thickness: [1.6, 1.5, 0.6]
     depth: [0, 0.3, 0.2]
     cover: [2.4]
+  # ------------------------------------------------------------------------------- the lids
+  - structure: tarsal_plates
+    part: tarsal_plate_upper
+    region: head
+    net: [11, 9]
+    edge: 4
+    rounded: [0.4, 2.5]
+    fibres:       # from the margin up over the eye, as high as KIM: 6.2 mm towards the nose, 9.3 in the middle, 7.1 beside
+      - [[-22.1, 1520.2, null], [-22.1, 1523.2, null], [-22.1, 1525.6, null]]
+      - [[-26.6, 1522.7, null], [-26.6, 1526.4, null], [-26.6, 1529.1, null]]
+      - [[-31.6, 1523.5, null], [-31.6, 1527.5, null], [-31.6, 1530.2, null]]
+      - [[-36.1, 1522.4, null], [-36.1, 1526.2, null], [-36.1, 1529, null]]
+      - [[-39.7, 1520.9, null], [-39.7, 1524.1, null], [-39.7, 1526.6, null]]
+    thickness: [0.9, 1.0, 0.7]
+    depth: [0]
+    cover: [1.2]
+  - structure: tarsal_plates
+    part: tarsal_plate_lower
+    region: head
+    net: [11, 6]
+    edge: 4
+    rounded: [0.4, 2]
+    fibres:       # and down: 3.9, 4.6 and 3.8 mm
+      - [[-22.6, 1516, null], [-22.6, 1514.3, null], [-22.6, 1512.7, null]]
+      - [[-27.6, 1514.1, null], [-27.6, 1512.2, null], [-27.6, 1510.5, null]]
+      - [[-32.6, 1513, null], [-32.6, 1511.1, null], [-32.6, 1509.5, null]]
+      - [[-35.6, 1513.5, null], [-35.6, 1511.7, null], [-35.6, 1510.2, null]]
+      - [[-37.9, 1514.5, null], [-37.9, 1512.9, null], [-37.9, 1511.4, null]]
+    thickness: [0.9, 1.0, 0.6]
+    depth: [0]
+    cover: [1.2]
   # ------------------------------------------------------------------------------- the middle layer
   - structure: orbicularis_oris
     region: head
@@ -458,22 +511,23 @@ sheets:
   - structure: orbicularis_oculi
     region: head
     ring: true
-    net: [40, 10]
-    stiffness: 0.5
+    net: [40, 14]
+    stiffness: 0.2         # it follows the lids into the fold over the eye and out of it again
+    trust: 0.2
     beside: [levator_labii_superioris_alaeque_nasi, zygomaticus_major, zygomaticus_minor, masseter_superficial]
     fibres:       # from the margins of the lids outwards over the rim of the orbit, round from the lateral corner
-      - [[-46, 1518, null, skin], [-54.5, 1519, null, skin], [null, 1520, 128, skin]]
-      - [[-42, 1521.8, null, skin], [-52, 1530, null, skin], [null, 1537, 135, skin]]
-      - [[-37, 1524, null, skin], [-42.5, 1537, null, skin], [-49, 1551, null, skin]]
-      - [[-31.5, 1524.6, null, skin], [-32, 1539, null, skin], [-32.5, 1556.5, null, skin]]
-      - [[-25, 1523, null, skin], [-22, 1535.5, null, skin], [-18.5, 1548.5, null, skin]]
-      - [[-20, 1519.4, null, skin], [-15.5, 1525.5, null, skin], [-10, 1534.5, null, skin]]
-      - [[-18, 1517, null, skin], [-14.8, 1517.5, null, skin], [-10.5, 1518, null, skin]]
-      - [[-20.5, 1514.8, null, skin], [-16.5, 1508, null, skin], [-12.5, 1501.5, null, skin]]
-      - [[-25.5, 1513, null, skin], [-23.5, 1503, null, skin], [-20.5, 1493.5, null, skin]]
-      - [[-32, 1512.4, null, skin], [-33.5, 1500.5, null, skin], [-35, 1489, null, skin]]
-      - [[-38.5, 1513.4, null, skin], [-44, 1503.5, null, skin], [-50, 1494, null, skin]]
-      - [[-43.5, 1515.4, null, skin], [-52.5, 1509.5, null, skin], [null, 1504, 134.5, skin]]
+      - [[-48.1, 1518.9, null, skin], [-54.5, 1519, null, skin], [null, 1520, 128, skin]]
+      - [[-42.1, 1521.2, null, skin], [-52, 1530, null, skin], [null, 1537, 135, skin]]
+      - [[-37.1, 1523.3, null, skin], [-42.5, 1537, null, skin], [-49, 1551, null, skin]]
+      - [[-31.5, 1524.8, null, skin], [-32, 1539, null, skin], [-32.5, 1556.5, null, skin]]
+      - [[-25.1, 1523.3, null, skin], [-22, 1535.5, null, skin], [-18.5, 1548.5, null, skin]]
+      - [[-20.1, 1520.2, null, skin], [-15.5, 1525.5, null, skin], [-10, 1534.5, null, skin]]
+      - [[-17.2, 1517.1, null, skin], [-14.4, 1517.5, null, skin], [-10.5, 1518, null, skin]]
+      - [[-20.5, 1515.4, null, skin], [-16.5, 1508, null, skin], [-12.5, 1501.5, null, skin]]
+      - [[-25.5, 1513.6, null, skin], [-23.5, 1503, null, skin], [-20.5, 1493.5, null, skin]]
+      - [[-32, 1511.7, null, skin], [-33.5, 1500.5, null, skin], [-35, 1489, null, skin]]
+      - [[-38.5, 1513.5, null, skin], [-44, 1503.5, null, skin], [-50, 1494, null, skin]]
+      - [[-43.7, 1516.7, null, skin], [-52.5, 1509.5, null, skin], [null, 1504, 134.5, skin]]
     thickness:    # JAG: upper lid 1.07 and rim 1.19, lower lid 1.5 and rim 1.65
       - [0.5, 1.2, 1.3, 1.2, 0.7]
       - [0.4, 1.1, 1.1, 1.2, 0.7]
@@ -495,11 +549,12 @@ sheets:
     region: instep
     under_bone: true
     way: [-0.15, 0.85, 0.5]
-    net: [6, 9]
-    fibres:       # between the shafts of two metatarsals, from their bases to the heads
-      - [[-88.5, -28, 137], [-93.5, -44, 162], [-100.5, -57, 183]]
-      - [[-97, -24, 131], [-105, -42, 160], [-111, -56, 180]]
-    thickness: [5, 10, 9, 4]
+    net: [6, 12]
+    edge: 6
+    fibres:       # along the sides of the two metatarsals it lies between, from their bases to the heads
+      - [[-88.5, -28, 137], [-93.6, -34.3, 147], [-95.1, -42.2, 159.4], [-98.5, -49.5, 171], [-103.4, -56.7, 182.2]]
+      - [[-93.3, -25.8, 133.6], [-98.8, -32.2, 144.4], [-103.2, -39.6, 156.2], [-106.6, -47.7, 168.4], [-109, -56.2, 180.6]]
+    thickness: [5, 12, 12, 5]
     depth: [null]
     cover: [0]
   - structure: interossei_foot
@@ -507,11 +562,12 @@ sheets:
     region: instep
     under_bone: true
     way: [-0.15, 0.85, 0.5]
-    net: [6, 9]
+    net: [6, 12]
+    edge: 6
     fibres:
-      - [[-101.5, -27, 127], [-109, -43, 155], [-117.5, -57, 180]]
-      - [[-105, -33, 124], [-115.5, -47, 150], [-126, -58, 175]]
-    thickness: [4, 9, 8, 4]
+      - [[-102, -27.9, 126.6], [-105.8, -35.6, 139.7], [-108.6, -42.2, 153.6], [-112.9, -49.7, 166.9], [-119.6, -57.3, 178.8]]
+      - [[-103, -29.6, 125.7], [-108, -37.8, 138], [-115.1, -46.6, 149.1], [-119, -51.9, 163], [-123, -57.6, 176.8]]
+    thickness: [5, 12, 12, 5]
     depth: [null]
     cover: [0]
   - structure: interossei_foot
@@ -519,11 +575,12 @@ sheets:
     region: instep
     under_bone: true
     way: [-0.15, 0.85, 0.5]
-    net: [6, 9]
+    net: [6, 12]
+    edge: 6
     fibres:
-      - [[-106.5, -36, 121], [-117.5, -48, 148], [-130.5, -58, 173]]
-      - [[-110.5, -38, 114], [-122.5, -49, 139], [-135, -58, 164]]
-    thickness: [4, 9, 8, 4]
+      - [[-110.3, -39.4, 125], [-113.2, -42.5, 131.7], [-117.2, -47.7, 147.3], [-123.6, -53, 160.2], [-131.6, -58, 170.9]]
+      - [[-111, -39.6, 123.5], [-114.3, -42.9, 129.8], [-121.4, -48.7, 140.4], [-127.5, -53.5, 153.4], [-133.5, -58, 167]]
+    thickness: [5, 12, 12, 5]
     depth: [null]
     cover: [0]
   - structure: interossei_foot
@@ -531,11 +588,12 @@ sheets:
     region: instep
     under_bone: true
     way: [-0.15, 0.85, 0.5]
-    net: [6, 9]
+    net: [6, 12]
+    edge: 6
     fibres:
-      - [[-111.5, -40, 111], [-125.5, -50, 138], [-139.5, -59, 162]]
-      - [[-114, -48, 98], [-129, -56, 122], [-144, -60, 148]]
-    thickness: [4, 9, 8, 4]
+      - [[-119.5, -46.9, 121.1], [-123.1, -49.9, 130.1], [-126.7, -52.3, 137.3], [-130.3, -54.5, 145], [-134.5, -60.6, 154]]
+      - [[-119.9, -47.3, 120.7], [-124.7, -51.5, 128.5], [-128.9, -54.5, 135.1], [-133.7, -56.5, 141.2], [-137.3, -63, 150.8]]
+    thickness: [5, 12, 12, 5]
     depth: [null]
     cover: [0]
   - structure: extensor_digitorum_brevis
@@ -595,6 +653,7 @@ sheets:
       - [[-59, null, 49], [-77.5, null, 98], [-97, null, 147]]
     rounded: [1, 0]
     thickness: [2.8, 3.1, 2.2, 1.4]
+    least: 1               # it keeps its thickness where his sole is thin; the pad under it gives way
     depth: [0]
     cover: [6]
   - structure: plantar_aponeurosis

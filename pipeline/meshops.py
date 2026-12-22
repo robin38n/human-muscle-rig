@@ -71,6 +71,38 @@ def triangle_tree(V, F):
     return BVHTree.FromPolygons(V.tolist(), F.tolist(), all_triangles=True)
 
 
+def between(P, outer, inner):
+    """The faces between two closed lines of points in the plane (n, 2), one round the other, given by their points in
+    order: none crosses a line or another, and all turn counterclockwise."""
+    import bpy  # noqa: F401
+    from mathutils.geometry import delaunay_2d_cdt
+
+    points = np.concatenate([outer, inner])
+    m, n = len(outer), len(inner)
+    edges = [(k, (k + 1) % m) for k in range(m)] + [(m + k, m + (k + 1) % n) for k in range(n)]
+    placed, _, faces, _, _, _ = delaunay_2d_cdt(P[points].tolist(), edges, [], 0, 1e-9)
+    if len(placed) != len(points):
+        raise ValueError("The lines cross each other or themselves")
+    F = points[np.array(faces)]
+    a, b, c = P[F].transpose(1, 0, 2)
+    middle = (a + b + c) / 3
+    F = F[_within(middle, P[outer]) & ~_within(middle, P[inner])]
+    a, b, c = P[F].transpose(1, 0, 2)
+    turned = (b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0] < 0
+    F[turned] = F[turned][:, ::-1]
+    return F
+
+
+def _within(P, line):
+    """Which points of the plane lie within a closed line."""
+    a, b = line, np.roll(line, -1, axis=0)
+    x, y = P[:, :1], P[:, 1:]
+    rises = (a[:, 1] > y) != (b[:, 1] > y)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        meets = a[:, 0] + (y - a[:, 1]) / (b[:, 1] - a[:, 1]) * (b[:, 0] - a[:, 0])
+    return (rises & (x < meets)).sum(axis=1) % 2 == 1
+
+
 def crossing(V, F, asked=None):
     """The points of faces that cross another face without sharing a point with it; with `asked` (per face or per
     corner) only of pairs with such a face among them."""
@@ -237,6 +269,8 @@ def clip_halfspace_x(V, F, keep_negative=True):
 
 
 def symmetrize_x(V, F, tol=1e-6):
-    """Make a midline mesh mirror-symmetric: right half (x <= 0) plus its mirror image, welded at x = 0."""
+    """Make a midline mesh mirror-symmetric: right half (x <= 0) plus its mirror image, welded at x = 0. A face in that
+    plane goes, as it would lie on its own image."""
     Vh, Fh = clip_halfspace_x(V, F, keep_negative=True)
+    Vh, Fh = compact(Vh, Fh[(Vh[Fh][:, :, 0] < -tol / 2).any(axis=1)])
     return weld(*merge([(Vh, Fh), mirror_x(Vh, Fh)]), tol=tol)

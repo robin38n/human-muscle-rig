@@ -155,6 +155,20 @@ def test_a_sheet_passes_under_an_arch_of_bone():
 
 
 @with_blender
+def test_a_sheet_with_a_way_of_its_own_is_as_thick_as_asked_square_to_itself():
+    straight, slanted = (
+        _region().lay("sheet", SHEET | {"way": way, "depth": [None], "thickness": [4.0], "cover": [0.5]})[0]
+        for way in ([-0.36, 0, 0.93], [-0.36, 0.64, 0.68])
+    )
+    for V, F in (straight, slanted):
+        assert meshops.edge_stats(F) == (0, 0)
+        outer, inner = V.reshape(2, *SHEET["net"], 3)
+        along, across = (np.gradient((outer + inner) / 2, axis=a)[4, 6] for a in (1, 0))
+        square = np.cross(across, along) / np.linalg.norm(np.cross(across, along))
+        assert abs((outer - inner)[4, 6] @ square) == pytest.approx(0.004, abs=0.0005)
+
+
+@with_blender
 def test_a_sheet_on_the_midline_is_its_own_mirror_image():
     across = [[[x, y, None] for y in (-10, 0, 10)] for x in (-9, 0, 9)]
     V, F = _region().lay("sheet", SHEET | {"fibres": across, "midline": True})[0]
@@ -205,7 +219,7 @@ def test_every_name_in_the_file_stands_for_something():
     known = {s.id for s in catalog.load()}
     assert len(set(NAMES)) == len(NAMES)
     for spec in SPEC["regions"].values():
-        assert known >= {*spec["deep"], *spec.get("closed_by", ())}
+        assert known >= set(spec["deep"])
     for k, (name, spec) in enumerate(zip(NAMES, SPEC["sheets"])):
         lies_there = {*SPEC["regions"][spec["region"]]["deep"], *NAMES[:k]}
         assert lies_there >= set(spec.get("beside", ())), name  # another name would be passed over
@@ -264,14 +278,16 @@ def test_every_sheet_is_as_thick_as_asked_or_as_its_least_allows():
         thick, asked = np.linalg.norm(outer - inner, axis=2), sheets.thickness(spec, *net, spec.get("ring", False))
         least = np.maximum(spec.get("least", sheets.LEAST) * asked, sheets.RIM)
         free = np.maximum(outer[..., 0], inner[..., 0]) < -0.0004  # not cut off before the midline
-        assert ((least - 1e-5 < thick) & (thick < asked + 1e-5))[free].all(), name
+        most = asked * (2 if "way" in spec else 1)  # at a slant to its way it is longer along it than thick
+        assert ((least - 1e-5 < thick) & (thick < most + 1e-5))[free].all(), name
 
 
 @built
 def test_the_chewing_muscles_have_the_volumes_the_file_tells():
     text = " ".join((CATALOG / "sheets.yaml").read_text(encoding="utf-8").replace("#", " ").split())
-    told = re.search(r"room for (\d+) cm³ of masseter and (\d+) cm³ of temporalis", text).groups()
-    for sid, volume in zip(("masseter", "temporalis"), told):
+    told = re.search(r"(\d+) cm³ of masseter and (\d+) cm³ of temporalis", text).groups()
+    told += re.search(r"(\d+) cm³ of medial and (\d+) cm³ of lateral pterygoid", text).groups()
+    for sid, volume in zip(("masseter", "temporalis", "medial_pterygoid", "lateral_pterygoid"), told):
         assert meshops.volume(*_built()[sid]) * 1e6 == pytest.approx(float(volume), rel=0.05), sid
 
 
@@ -293,8 +309,7 @@ def test_the_sheets_do_not_run_through_each_other():
 @needs_source
 def test_the_sheets_keep_out_of_the_bones():
     # share of a sheet's volume within the source's bones; more where it fills the space between two of them
-    limits = {"medial_pterygoid": 0.06, "lateral_pterygoid": 0.04, "interossei_foot": 0.09}
-    limits["depressor_septi_nasi"] = 0.04  # 3 mm3
+    limits = {"lateral_pterygoid": 0.015, "interossei_foot": 0.02, "depressor_septi_nasi": 0.04}  # of the last 3 mm3
     by_id, bones = {s.id: s for s in catalog.load()}, []
     for sid in ("skull", "mandible", "upper_teeth", "lower_teeth", "foot_bones", "tibia", "fibula"):
         for part in by_id[sid].parts:

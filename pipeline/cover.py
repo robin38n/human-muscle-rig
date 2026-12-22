@@ -65,13 +65,13 @@ FOLD_ROOM, FOLD_UNDER, FOLD_RISE, FOLD_END, FOLD_ROUND = 0.0035, 0.006, 0.7, 0.2
 FOLD_SKIN = 0.0028  # metres left beside it to the structures of either side, for thin skin, a trace of fat and a margin
 FOLD_EVEN = 0.006  # metres over which its course and its width are evened out
 FOLD_FINE = (0.05, 0.009)  # within so many metres of its end no edge of the skin is longer than the second
-# the skin after decimation: the body, the head without the margins of the lids and the lips, both hands, both feet
-# without the toes, lids and lips, all toes
-TRIANGLES = (23_000, 10_000, 6_500, 4_000, 4_000, 5_000)
+# the skin after decimation: the body, the head without lids and lips, both hands, both feet without the toes, what lies
+# round the lids and the lips, all toes
+TRIANGLES = (23_000, 10_000, 6_500, 4_000, 3_000, 5_000)
 BENEATH = 16  # the skin's weights: the mean of those of the full model's vertices this many nearest to each of its own
 UNDER = 0.003  # metres under the skin where a vertex's or face's segment is read on the lattice
 MARGIN = 0.0008  # room for the surfaces between vertices, where a triangle can cut across a bulge
-FINE_EDGE = 0.0015  # metres: longer edges are halved along the borders of eyes and lips, twice that of brows and nails
+FINE_EDGE = 0.0015  # metres: longer edges are halved along the borders of the lips, twice that of brows and nails
 FINE_MARGIN, FINE_BLEND = 0.0004, 0.004  # the same on the smaller triangles of head, hands and feet; metres over which
 #                                          thicknesses and lifts blend there
 FACE_CLEAR = 0.0003  # leave room for both surfaces to round to the compressed GLB's position grid
@@ -81,7 +81,7 @@ THIN_BODY = 0.0012  # and the skin of the body where two folds of it lie close t
 SLIM = 0.05  # metres from the end of the armpit's fold within which the skin of the body gives way as well
 THIN_SKIN = 0.0006  # what the skin of head, hands, feet and armpit keeps where there is little room over a muscle
 FAIR = {"eyebrows": 20, "lips": 8}  # rounds of evening out a border's points along it, 6 for the others
-EVEN = 0.0012  # metres over which the borders of lips and brows are evened out
+EVEN = {"eyebrows": 0.0025, "lips": 0.0012}  # metres over which they are evened out before, with their single hairs
 RISE = 0.002  # metres by which the finer skin rises at most over a muscle that its fat's faces would cut
 FEATHER = 0.5  # the fat's thickness over the distance from its edge
 BARE_ROUND = 0.012  # metres round eyes, lips and nose where the fat ends rather than that the skin rises over it
@@ -707,8 +707,8 @@ def _right(V):
 
 
 def _refined(V, F, apex, log):
-    """Finer faces where the skin changes its colour, between the lids the round face of the eye itself, and round the
-    fold under the arm (`apex`, points along its end), which a raised arm unfolds."""
+    """Finer faces where the skin changes its colour, and round the fold under the arm (`apex`, points along its end),
+    which a raised arm unfolds."""
     before = len(F)
 
     def split(near, edge=FINE_EDGE):
@@ -718,12 +718,6 @@ def _refined(V, F, apex, log):
         V, F = meshops.refine(V, F, np.isin(np.arange(len(V)), F[near & long]))
         V = (V + V[lite.mirror_map(V)] * [-1, 1, 1]) / 2
 
-    for _ in range(3):
-        eye = detail.marks(_right(V))["eye_front"]
-        split((eye[F] > -0.0005).any(axis=1))
-        P = _right(V)
-        eye = np.flatnonzero(detail.marks(P)["eye_front"] > 0)
-        V[eye] = detail.onto_eye(P[eye]) * np.where(V[eye, :1] > 0, [[-1, 1, 1]], [[1, 1, 1]])
     for name in ("lips", "eyebrows", "nails"):
         for _ in range(2):
             inside = detail.marks(_right(V))[name][F] > 0
@@ -731,7 +725,7 @@ def _refined(V, F, apex, log):
     fold = cKDTree(apex)
     for _ in range(2):
         split((fold.query(_right(V))[0] < FOLD_FINE[0])[F].all(axis=1), FOLD_FINE[1])
-    log(f"{len(F) - before} triangles more round eyes, lips, brows, nails and the fold under the arm")
+    log(f"{len(F) - before} triangles more round lips, brows, nails and the fold under the arm")
     return V, F
 
 
@@ -763,8 +757,8 @@ def _marked(V, F, by_id):
                      ("pupil_front", "iris_front")):  # fmt: skip
         P = B @ V
         inside = P[:, 1] - plain.seam() if name == "skin_head" else detail.marks(_right(P))[name]
-        if name in ("eyebrows", "lips"):  # hairs and creases of the source's meshes
-            inside = _diffuse(P, F, inside, EVEN)
+        if name in EVEN:  # hairs and creases of the source's meshes
+            inside = _diffuse(P, F, inside, EVEN[name])
             inside = (inside + inside[lite.mirror_map(P)]) / 2
         inside = np.round(inside, 8)  # so that twins on a border fall on the same side of it
         more, F, owner, source = _cut_faces(P, F, np.column_stack([np.zeros(len(inside)), inside]))
@@ -820,7 +814,7 @@ def _assemble(log):
     V, F = lite.surface(body, occ, everywhere, log, slit)
     V, F, owner = graft.grafted(V, F, occ, g, rough, drawn_parts(body, m), log)
     del occ, slit, everywhere
-    V, F = _refined(*graft.thinned(V, F, owner, TRIANGLES, log), apex, log)
+    V, F = _refined(*graft.lidded(*graft.thinned(V, F, owner, TRIANGLES, log), log), apex, log)
     own = breast.spec()
     if own:  # finer faces where she rises into breasts
         V, F = meshops.refine(V, F, breast.footprint(V, own, np.ones(len(V), bool))["s"] < 1.15)
