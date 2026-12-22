@@ -113,7 +113,6 @@
   );
   --at-low: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--low));
   --at-high: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--high));
-  --veil: color-mix(in srgb, var(--surface) 72%, transparent);
   --shut: linear-gradient(
     to right,
     var(--veil) var(--at-low),

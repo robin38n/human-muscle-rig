@@ -33,6 +33,7 @@
 :root {
   --stage: #e9ebee; /* the scene background (engine/backdrop.ts) */
   --surface: #fff;
+  --veil: color-mix(in srgb, var(--surface) 72%, transparent); /* over the part of a track that is out of reach */
   --fill: #f0f2f4; /* quiet controls on the surface */
   --fill-hover: #e4e7eb;
   --line: #dde0e5;
