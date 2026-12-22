@@ -65,10 +65,10 @@ def test_the_shoulders_deep_muscles_keep_their_volume_with_the_arm_raised_and_tu
     rigged, _ = space.load()
     sk = rigged.skeleton
     cell = {i.id: i.cell for i in rigged.instances}
+    faces = body.Faces(rigged)
     raised = ({"flexion": 150, "rotation": 60}, {"flexion": 150, "abduction": 150}, {"flexion": 150, "horizontal": 60})
     for arm in raised:
-        q = pose.Motion(sk, []).solve({"upper_arm_l": arm})
-        *_, volume = body.faces(rigged, q)
+        *_, volume = faces.of(pose.Motion(sk, []).solve({"upper_arm_l": arm}))
         for structure in ("teres_minor_l", "teres_major_l"):  # teres minor kept 0.17 at the first (ADR 29)
             assert volume[cell[structure]] > 0.8, (arm, structure)
 
@@ -78,10 +78,11 @@ def test_the_calf_keeps_its_volume_and_its_place_with_the_knee_fully_bent_and_th
     rigged, light = space.load()
     sk = rigged.skeleton
     cell = {i.id: i.cell for i in rigged.instances}
+    faces = body.Faces(rigged)
     for bent in ({"shin": {"flexion": 160}}, {"thigh": {"flexion": 125}, "shin": {"flexion": 145}}):
         q = pose.Motion(sk, []).solve(bent)
         matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q))
-        *_, volume = body.faces(rigged, q)
+        *_, volume = faces.of(q)
         for structure in ("popliteus_l", "soleus_l", "gastrocnemius_medial_l", "gastrocnemius_lateral_l"):
             assert volume[cell[structure]] > 0.6, (bent, structure)  # popliteus kept 0.30 at the first (ADR 31)
         muscles = rigged.layers["muscles"]
@@ -91,9 +92,9 @@ def test_the_calf_keeps_its_volume_and_its_place_with_the_knee_fully_bent_and_th
         rigid = muscles.V[calf] @ matrices[shin, :3, :3].T + matrices[shin, :3, 3]
         below = (muscles.V[calf] - sk.positions[shin]) @ [0, -1, 0] > 0.03  # below the joint line
         assert np.percentile(np.linalg.norm(posed - rigid, axis=1)[below], 90) < 0.005  # it stays on the shin
-    q = pose.Motion(sk, []).solve({"shin": {"flexion": 145}})
-    _, counted, _, flipped, _ = body.faces(light, q)
-    assert flipped.sum() / counted.sum() < 0.005  # 0.74 % of the lighter model's triangles before (ADR 31)
+    faces = body.Faces(light)
+    _, flipped, _ = faces.shares(faces.of(pose.Motion(sk, []).solve({"shin": {"flexion": 145}})))
+    assert flipped < 0.005  # 0.74 % of the lighter model's triangles before (ADR 31)
 
 
 @pickled

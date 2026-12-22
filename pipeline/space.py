@@ -124,6 +124,7 @@ class Judge:
         self.skeleton, self.models = sk, {"full": rigged, "lite": light}
         self.motion = pose.Motion(sk, [])  # posing only: no examples, holds or hanging limbs
         self.contacts, self.limbs = verify.Contacts(rigged), verify.Limbs(rigged)
+        self.faces = {variant: body.Faces(m) for variant, m in self.models.items()}
         self.meshes = {variant: rays.joined(m) for variant, m in self.models.items()}
         self.paths, self.rest = paths, [stretch.length(sk, p) for p in paths.values()]
         self.name = {i.cell: i.id for i in rigged.instances}
@@ -135,22 +136,18 @@ class Judge:
         world = pose.world_matrices(sk, q)
         matrices = pose.skin_matrices(sk, world)
         out = {}
-        for variant, m in self.models.items():
+        for variant, faces in self.faces.items():
             tail = "" if variant == "full" else ", lite"
-            if (variant, *names) not in self.regions:
-                around = {
-                    name: body.limb(sk, sk.index(name)) for name in names
-                }  # as "limits hold" counts round a joint
-                self.regions[(variant, *names)] = {name: body.between(m, limb) for name, limb in around.items()}
-            region = self.regions[(variant, *names)]
-            _, counted, distorted, flipped, volume = body.faces(m, q)
-            total = max(int(counted.sum()), 1)
-            out["distorted" + tail] = (distorted.sum() / total, "")
-            out["flipped" + tail] = (flipped.sum() / total, "")
-            for kind, bad in (("distorted", distorted), ("flipped", flipped)):
-                share = {j: bad[r].sum() / max(int(counted[r].sum()), 1) for j, r in region.items()}
-                worst = max(share, key=share.get)
-                out[f"{kind} round{tail}"] = (share[worst], worst)
+            if (variant, *names) not in self.regions:  # as "limits hold" counts round a joint
+                around = {name: faces.between(body.limb(sk, sk.index(name))) for name in names}
+                self.regions[(variant, *names)] = around
+            judged = faces.of(q)
+            *whole, volume = faces.shares(judged)
+            around = {name: faces.shares(judged, own) for name, own in self.regions[(variant, *names)].items()}
+            for k, kind in enumerate(("distorted", "flipped")):
+                out[kind + tail] = (whole[k], "")
+                worst = max(around, key=lambda name: around[name][k])
+                out[f"{kind} round{tail}"] = (around[worst][k], worst)
             if variant == "full":
                 low, high = min(volume, key=volume.get), max(volume, key=volume.get)
                 out["volume low"] = (volume[low], self.name.get(low, f"cell {low}"))
@@ -161,7 +158,7 @@ class Judge:
         bad = self.contacts.crossed(q) > verify.CROSSING
         top = body.most_crossed(self.contacts, bad)
         out["crossing"] = (bad.mean(), f"{self.name[int(top[0])]} through {self.name[int(top[1])]}" if top else "")
-        for part, (k, _, depth) in zip(("upper", "lower"), body.deepest(self.limbs, q)):
+        for part, (k, _, depth) in zip(("upper", "lower"), body.deepest(self.limbs, self.limbs(matrices[None])[0])):
             cell = int(self.limbs.cell[self.limbs.points[k]])
             out[f"trunk {part}"] = (depth, self.name.get(cell, "") if depth > 0 else "")
         ratios = [stretch.length(sk, p, q, world) / r for p, r in zip(self.paths.values(), self.rest)]
