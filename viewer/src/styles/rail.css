@@ -48,7 +48,7 @@
 
 /* The rail of tools at the stage's left edge (ui/Toolbar.svelte): 36 px buttons, one per group, each showing its
    state; a label beside each while pointed at or focused from the keyboard; a flyout beside the rail for the groups
-   with choices. On a short stage the tools stand in two columns. */
+   with choices. On a short stage the tools stand in two columns or three. */
 .rail {
   position: absolute;
   top: 12px;
@@ -294,10 +294,11 @@
   line-height: 1.45;
   text-wrap: pretty;
 }
-@container (max-height: 449px) {
+/* as many columns as keep the rail clear of the player at the stage's foot */
+@container (max-height: 556px) {
   .rail .tools {
     grid-auto-flow: column;
-    grid-template-rows: repeat(5, auto);
+    grid-template-rows: repeat(6, auto);
   }
   .rail-rule {
     display: none;
@@ -305,6 +306,15 @@
   .stage-note {
     left: 100px;
     right: 100px;
+  }
+}
+@container (max-height: 352px) {
+  .rail .tools {
+    grid-template-rows: repeat(4, auto);
+  }
+  .stage-note {
+    left: 138px;
+    right: 138px;
   }
 }
 /* the button for full screen, in the bottom right corner; its label to its left */

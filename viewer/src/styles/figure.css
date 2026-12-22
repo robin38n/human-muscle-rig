@@ -119,9 +119,9 @@
     margin-right: 0;
   }
 }
-@container (max-height: 299px) {
+@container (max-height: 276px) {
   .stage-foot {
-    left: 100px;
+    left: 138px;
   }
 }
 @container (max-width: 600px) {
