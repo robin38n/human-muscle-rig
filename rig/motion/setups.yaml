@@ -6,34 +6,43 @@
 # `anchor` of the body, `length` long at rest and stretched at most to `longest`, `radius` thick at rest; it holds
 # nothing and is drawn taut between its ends (ADR 40). Everything is in metres in the world the figure stands in: x to its
 # left, y up, z to its front, the floor at y = 0. A wall is a flat box.
+# How it looks (docs/INTEGRATION.md, "Equipment"): `finish`, what it is made of (rig/finishes.yaml), or `none` for a prop
+# that only marks a place for a hold and is not drawn; `edge`, how far the edges of a box or the rims of a cylinder are
+# rounded (its whole radius: domes, but on the floor); `bend`, on a bar and on the legs up to it: the bar turns down into
+# them in a quarter circle of this radius.
 # The props are not part of the figure's files. Each setup is written as dist/human-muscle-rig.setup.<setup>.glb and
 # .usdz, and the metadata lists the props and names the files.
 # `floor` cannot be an id: a hold names the floor that way.
 
 setups:
-  # A pull-up bar on two posts. The bar is 28 mm thick and high enough to hang from with pointed feet:
-  # the hanging figure measures 2.06 m from the bar to its toes.
+  # A pull-up bar between two round posts, a collar where it meets each, their domed tops 9 cm above it. The bar is 28 mm
+  # thick and high enough to hang from with pointed feet: the hanging figure measures 2.06 m from the bar to its toes.
   pullup_bar:
     props:
-      - {id: bar, kind: cylinder, axis: x, radius: 0.014, length: 1.2, at: [0.0, 2.3, 0.0]}
-      - {id: post_r, kind: box, size: [0.08, 2.34, 0.08], at: [-0.64, 1.17, 0.0]}
-      - {id: post_l, kind: box, size: [0.08, 2.34, 0.08], at: [0.64, 1.17, 0.0]}
+      - {id: bar, kind: cylinder, axis: x, radius: 0.014, length: 1.2, at: [0.0, 2.3, 0.0], finish: steel}
+      - {id: post_r, kind: cylinder, axis: y, radius: 0.0375, length: 2.39, at: [-0.64, 1.195, 0.0], finish: steel, edge: 0.0375}
+      - {id: post_l, kind: cylinder, axis: y, radius: 0.0375, length: 2.39, at: [0.64, 1.195, 0.0], finish: steel, edge: 0.0375}
+      - {id: collar_r, kind: cylinder, axis: y, radius: 0.044, length: 0.06, at: [-0.64, 2.3, 0.0], finish: steel, edge: 0.004}
+      - {id: collar_l, kind: cylinder, axis: y, radius: 0.044, length: 0.06, at: [0.64, 2.3, 0.0], finish: steel, edge: 0.004}
   # A wall standing on the floor behind the figure, its face at z = -0.5: high enough for a handstand against it.
   # Holds name its face as {prop: wall, face: front}.
   wall:
     props:
-      - {id: wall, kind: box, size: [1.6, 2.4, 0.1], at: [0.0, 1.2, -0.55]}
+      - {id: wall, kind: box, size: [1.6, 2.4, 0.1], at: [0.0, 1.2, -0.55], finish: concrete, edge: 0.01}
   # A pair of gymnastic rings 0.5 m apart, each 180 mm across inside and 28 mm thick, on straps of 0.5 m from a beam
   # at 3 m: a hand holds a ring at 2.29 m, as high as the pull-up bar. Holds name each ring for one hand.
   rings:
     props:
-      - {id: ring_r, kind: ring, at: [-0.25, 3.0, 0.0], strap: 0.5, radius: 0.104, tube: 0.014}
-      - {id: ring_l, kind: ring, at: [0.25, 3.0, 0.0], strap: 0.5, radius: 0.104, tube: 0.014}
+      - {id: ring_r, kind: ring, at: [-0.25, 3.0, 0.0], strap: 0.5, radius: 0.104, tube: 0.014, finish: wood}
+      - {id: ring_l, kind: ring, at: [0.25, 3.0, 0.0], strap: 0.5, radius: 0.104, tube: 0.014, finish: wood}
   # The pull-up bar with a tube band tied round it in front, 8 cm right of its middle, and round the right instep: 1 m at
   # rest, 12 mm thick, stretching to 2.5 m. It holds nothing: the figure hangs from the bar as without it.
   pullup_bar_band:
     props:
-      - {id: bar, kind: cylinder, axis: x, radius: 0.014, length: 1.2, at: [0.0, 2.3, 0.0]}
-      - {id: post_r, kind: box, size: [0.08, 2.34, 0.08], at: [-0.64, 1.17, 0.0]}
-      - {id: post_l, kind: box, size: [0.08, 2.34, 0.08], at: [0.64, 1.17, 0.0]}
-      - {id: band, kind: band, at: [-0.08, 2.29, 0.01], anchor: instep_r, length: 1.0, longest: 2.5, radius: 0.006}
+      - {id: bar, kind: cylinder, axis: x, radius: 0.014, length: 1.2, at: [0.0, 2.3, 0.0], finish: steel}
+      - {id: post_r, kind: cylinder, axis: y, radius: 0.0375, length: 2.39, at: [-0.64, 1.195, 0.0], finish: steel, edge: 0.0375}
+      - {id: post_l, kind: cylinder, axis: y, radius: 0.0375, length: 2.39, at: [0.64, 1.195, 0.0], finish: steel, edge: 0.0375}
+      - {id: collar_r, kind: cylinder, axis: y, radius: 0.044, length: 0.06, at: [-0.64, 2.3, 0.0], finish: steel, edge: 0.004}
+      - {id: collar_l, kind: cylinder, axis: y, radius: 0.044, length: 0.06, at: [0.64, 2.3, 0.0], finish: steel, edge: 0.004}
+      - {id: band, kind: band, at: [-0.08, 2.29, 0.01], anchor: instep_r, length: 1.0, longest: 2.5, radius: 0.006,
+         finish: rubber}

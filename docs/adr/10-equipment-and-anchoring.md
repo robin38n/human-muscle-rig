@@ -13,7 +13,7 @@
 - **Placement:** the root translation is the least-squares fit of the held anchors to their targets (`pose.placement`); where a hold stays unmet the root turns too ([ADR 12](12-pivoting-on-hands-and-feet.md)); directions no hold fixes keep the previous frame's. Baked, so every runtime plays the same. Without holds, the lowest of every third vertex goes on the floor.
 - **"Anchors and props"** reads the clips back from the GLB and holds from the metadata, so it judges what an app gets, at every vertex (`HOLD_LIMITS`, [ADR 4.6](04.6-verification.md)), and from the prop's side as well ([ADR 42](42-body-equipment-contact-measured-through-the-body.md)); a hand must lie within the prop's extent, and an ending hold must be met where the next begins.
 - **`hop` and `lift`** do not combine with holds ([ADR 14](14-goal-and-known-gaps.md) "Not pursued").
-- **The chin-up** (`pullup_bar`: a bar 28 mm thick at 2.30 m):
+- **The chin-up** (`pullup_bar`: a bar 28 mm thick at 2.30 m between two round posts):
   - the knuckle line lies 24° off square to the forearm, so the wrists bend to the thumb and the arms come in;
   - each finger bends at three joints of its own, about its row's line turned square to the bone it moves, so it bends in its own plane (bent as one row about the knuckle line they wound round the bar like a screw; owner); `fingers_01` to `_03` are chains that give a row one angle;
   - the thumb has `thumb_03`, hinges square to its bones, and `abduction` and `rotation` at its base, so its pad faces the bar;

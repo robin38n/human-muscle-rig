@@ -569,11 +569,13 @@ A clip or a pose can be performed on equipment, or held on the floor by more tha
 "setups": {"pullup_bar": {
   "files": {"glb": "human-muscle-rig.setup.pullup_bar.glb", "usdz": "human-muscle-rig.setup.pullup_bar.usdz"},
   "props": [
-    {"id": "bar", "kind": "cylinder", "at": [0.0, 2.3, 0.0], "axis": "x", "radius": 0.014, "length": 1.2},
-    {"id": "post_r", "kind": "box", "at": [-0.64, 1.17, 0.0], "size": [0.08, 2.34, 0.08]},
-    {"id": "post_l", "kind": "box", "at": [0.64, 1.17, 0.0], "size": [0.08, 2.34, 0.08]}
+    {"id": "bar", "kind": "cylinder", "at": [0.0, 2.3, 0.0], "axis": "x", "radius": 0.014, "length": 1.2, "finish": "steel"},
+    {"id": "post_r", "kind": "cylinder", "at": [-0.64, 1.195, 0.0], "axis": "y", "radius": 0.0375, "length": 2.39, "finish": "steel", "edge": 0.0375},
+    {"id": "collar_r", "kind": "cylinder", "at": [-0.64, 2.3, 0.0], "axis": "y", "radius": 0.044, "length": 0.06, "finish": "steel", "edge": 0.004}
   ]}}
 ```
+
+(and the same post and collar on the left).
 
 Each setup is a small static file next to the model (paths relative to the metadata): load it instead of writing drawing code. A GLB holds a node named after the setup with one child per prop, named by its `id`; a USDZ holds `/Setup` with one mesh per prop, also named by `id`. Both are in the figure's world (metres, +Y up, +Z front, the floor at y = 0), in the materials of what each prop is made of, named by it (`steel`, `wood_deep`; How a prop looks, below), with normals, no texture and no animation. Each prop's mesh is centred on its own origin and placed by a translation (`at`), so you can also pick a prop by its id and move it alone; one that is not drawn has an empty node there. A ring's node stands at its `at` and holds two meshes, `ring` and `strap`, as the ring hangs when nothing holds it; where a hand holds it, set their transforms each frame (Rings, below). A band's node stands at its `at` and is empty: draw the strand each frame (A band, below), or nothing shows.
 
