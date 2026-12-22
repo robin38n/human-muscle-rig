@@ -13,8 +13,27 @@ import { BAKED, SKELETON, isMotion } from "./library.mjs";
 
 // Clips that fail a check on a body (what shows through, a muscle's volume, a hand in the floor): left out of its files
 // until they pass.
-const FAILING = {
-  female: ["figure_four_stretch", "flag_lowering", "foam_roller_extension", "kick_up", "skin_the_cat"],
+const FAILING = { female: ["skin_the_cat"] };
+
+// What the poses carried to a body take on top so that their clips pass there: [poses, joints, degrees by rotation].
+const TURNED = {
+  female: [
+    [/^flag_lowering_[12]$/, ["upper_arm_l"], { rotation: -4 }],
+    [/^flag_lowering_[12]$/, ["radius_l"], { supination: 4 }],
+    [/^flag_lowering_[2-6]$/, ["shin_r", "shin_l"], { flexion: -3, rotation: -4 }],
+    [/^figure_four_stretch_5$/, ["pelvis", "thigh_r", "thigh_l"], { flexion: -3.5 }],
+    [/^figure_four_stretch_5$/, ["spine_01"], { flexion: 1.7 }],
+    [/^figure_four_stretch_5$/, ["spine_02"], { flexion: 1.8 }],
+    [/^figure_four_stretch_6$/, ["pelvis", "thigh_r", "thigh_l"], { flexion: -5.5 }],
+    [/^figure_four_stretch_6$/, ["spine_01"], { flexion: 2.7 }],
+    [/^figure_four_stretch_6$/, ["spine_02"], { flexion: 2.8 }],
+    [/^foam_roller_extension_[12]$/, ["upper_arm_r", "upper_arm_l"], { flexion: 3, rotation: 3 }],
+    [/^foam_roller_extension_[12]$/, ["hand_r", "hand_l"], { flexion: -3 }],
+    [/^foam_roller_extension_[12]$/, ["neck_01", "neck_02", "head"], { flexion: 0.5 }],
+    [/^kick_up_[1-8]$/, ["thumb_01_r", "thumb_01_l"], { abduction: -2 }],
+    [/^kick_up_[5-8]$/, ["scapula_r", "scapula_l"], { protraction: -2 }],
+    [/^kick_up_[5-8]$/, ["upper_arm_r", "upper_arm_l"], { abduction: 0.3 }],
+  ],
 };
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -38,6 +57,29 @@ function forBody(id, file) {
   );
   return out;
 }
+
+// The file as `pipeline carry` writes it for a body, with what its poses take on top.
+function carried(id, file) {
+  const out = join(scratch, id, "carried", basename(file));
+  execFileSync("uv", ["run", "python", "-m", "pipeline", "carry", file, "--body", id, "--out", out], {
+    cwd: root,
+    stdio: "inherit",
+  });
+  const data = JSON.parse(readFileSync(out, "utf8"));
+  for (const [poses, joints, degrees] of TURNED[id] ?? []) {
+    for (const [name, { angles }] of Object.entries(data.poses).filter(([name]) => poses.test(name))) {
+      if (!angles) throw new Error(`${name} has no angles`);
+      for (const joint of joints) {
+        const given = (angles[joint] ??= {});
+        for (const [rotation, by] of Object.entries(degrees)) {
+          given[rotation] = Math.round(((given[rotation] ?? 0) + by) * 1000) / 1000;
+        }
+      }
+    }
+  }
+  writeFileSync(out, JSON.stringify(data));
+  return out;
+}
 try {
   for (const id of BODIES) {
     const folder = motionOf(id);
@@ -45,7 +87,8 @@ try {
     mkdirSync(folder, { recursive: true });
     for (const file of files) {
       const out = join(scratch, id, basename(file, ".json"));
-      const args = ["run", "python", "-m", "pipeline", "motion", forBody(id, file), "--body", id, "--out", out];
+      const own = id === BODIES[0] ? forBody(id, file) : carried(id, forBody(id, file));
+      const args = ["run", "python", "-m", "pipeline", "motion", own, "--body", id, "--out", out];
       execFileSync("uv", args, { cwd: root, stdio: "inherit" });
       if (id !== BODIES[0]) copyFileSync(join(out, "motion.json"), join(folder, file));
       const frames = join(folder, basename(file, ".json"));
