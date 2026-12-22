@@ -85,19 +85,19 @@ poses:
     base: flat_hand
     hold: {flat_palm: floor}
     root: {side_bend: 180, flexion: -2.8}
-    upper_arm: {flexion: 172, abduction: -1.6, rotation: -2.5}
-    radius: {supination: -160}
-    hand: {flexion: -92.7, deviation: -2.7}
+    upper_arm: {flexion: 175.2, abduction: -5.6, rotation: 7.1}
+    radius: {supination: -158.2}
+    hand: {flexion: -87.1, deviation: -14.9}
     foot: {dorsiflexion: -45}
   planche:
     public: true
     base: flat_hand
     hold: {flat_palm: floor}
     root: {flexion: 92}           # the weight 2 cm inside the hands (ADR 28)
-    upper_arm: {flexion: 52}
+    upper_arm: {flexion: 51.1, abduction: -0.2, rotation: 0.9}
     scapula: {protraction: 18}
-    radius: {supination: -8}
-    hand: {flexion: -66}
+    radius: {supination: -7.9}
+    hand: {flexion: -65, deviation: -0.9}
     neck: {flexion: [-12, -12, -10]}
     foot: {dorsiflexion: -45}
   # Level on its left side, held out from a pole by the arms overhead, the right hand above. The upper arms are turned in,
@@ -146,7 +146,7 @@ poses:
     pelvis: {flexion: 34.24}
     spine: {flexion: [9, 9, 8, 6, 4]}
     thigh: {flexion: 137.68, abduction: 58}
-    upper_arm: {flexion: 150}
+    upper_arm: {flexion: 153.3}
   # Low lunge on both feet, right leg in front: the front foot flat under a shin that leans a little forward, the thigh
   # level, the back leg long behind with the knee 21 cm off the floor, the back foot on its ball with the toes flat on the
   # floor (the toes near their limit), the pelvis tipped forward with the back leg, whose hip goes back 30, the trunk
