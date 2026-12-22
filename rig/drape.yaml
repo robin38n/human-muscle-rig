@@ -59,7 +59,7 @@ bent:                # per joint of the trunk and the neck
   radius.supination: [0, -75, -150]
   shin.flexion: [0, 40, 80, 110, 130, 150, 15]
   foot.dorsiflexion: [0, 20, -40]
-  spine.flexion: [0, 12, -8, 16]
+  spine.flexion: [0, 12, -8, 15]
   neck.flexion: [0, 15, -20]
 
 times: 2             # how often every arm comes, each time with another leg

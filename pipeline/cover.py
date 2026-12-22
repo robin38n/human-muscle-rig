@@ -64,10 +64,12 @@ SKIN_JOINED = {"upper_arm": 0.14, "thigh": 0.16}  # the upper arm gets its own c
 FOLD_ROOM, FOLD_UNDER, FOLD_RISE, FOLD_END, FOLD_ROUND = 0.0035, 0.006, 0.7, 0.28, 0.004
 FOLD_SKIN = 0.0028  # metres left beside it to the structures of either side, for thin skin, a trace of fat and a margin
 FOLD_EVEN = 0.006  # metres over which its course and its width are evened out
-FOLD_FINE = (0.05, 0.009)  # within so many metres of its end no edge of the skin is longer than the second
+# metres from its end within which the skin is thinned apart from the body's: a raised arm unfolds it, and the two sides
+# of the slit lie close together
+FOLD_WIDE = 0.07
 # the skin after decimation: the body, the head without lids and lips, both hands, both feet without the toes, what lies
-# round the lids and the lips, all toes
-TRIANGLES = (23_000, 10_000, 6_500, 4_000, 3_000, 5_000)
+# round the lids and the lips, all toes, what lies round the ends of the two folds
+TRIANGLES = (25_000, 10_500, 6_500, 4_500, 3_300, 5_700, 7_000)
 BENEATH = 16  # the skin's weights: the mean of those of the full model's vertices this many nearest to each of its own
 UNDER = 0.003  # metres under the skin where a vertex's or face's segment is read on the lattice
 MARGIN = 0.0008  # room for the surfaces between vertices, where a triangle can cut across a bulge
@@ -706,26 +708,17 @@ def _right(V):
     return np.c_[-np.abs(V[:, 0]), V[:, 1:]]
 
 
-def _refined(V, F, apex, log):
-    """Finer faces where the skin changes its colour, and round the fold under the arm (`apex`, points along its end),
-    which a raised arm unfolds."""
+def _refined(V, F, log):
+    """Finer faces where the skin changes its colour."""
     before = len(F)
-
-    def split(near, edge=FINE_EDGE):
-        """Halve what is longer than `edge` of the faces `near` a border."""
-        nonlocal V, F
-        long = np.linalg.norm(V[F] - V[np.roll(F, 1, axis=1)], axis=2).max(axis=1) > edge
-        V, F = meshops.refine(V, F, np.isin(np.arange(len(V)), F[near & long]))
-        V = (V + V[lite.mirror_map(V)] * [-1, 1, 1]) / 2
-
     for name in ("lips", "eyebrows", "nails"):
-        for _ in range(2):
+        for _ in range(2):  # halve what is too long of the faces on a border
             inside = detail.marks(_right(V))[name][F] > 0
-            split(inside.any(axis=1) & ~inside.all(axis=1), FINE_EDGE if name == "lips" else 2 * FINE_EDGE)
-    fold = cKDTree(apex)
-    for _ in range(2):
-        split((fold.query(_right(V))[0] < FOLD_FINE[0])[F].all(axis=1), FOLD_FINE[1])
-    log(f"{len(F) - before} triangles more round lips, brows, nails and the fold under the arm")
+            long = np.linalg.norm(V[F] - V[np.roll(F, 1, axis=1)], axis=2).max(axis=1)
+            long = long > (FINE_EDGE if name == "lips" else 2 * FINE_EDGE)
+            V, F = meshops.refine(V, F, np.isin(np.arange(len(V)), F[inside.any(1) & ~inside.all(1) & long]))
+            V = (V + V[lite.mirror_map(V)] * [-1, 1, 1]) / 2
+    log(f"{len(F) - before} triangles more round lips, brows and nails")
     return V, F
 
 
@@ -814,7 +807,15 @@ def _assemble(log):
     V, F = lite.surface(body, occ, everywhere, log, slit)
     V, F, owner = graft.grafted(V, F, occ, g, rough, drawn_parts(body, m), log)
     del occ, slit, everywhere
-    V, F = _refined(*graft.lidded(*graft.thinned(V, F, owner, TRIANGLES, log), log), apex, log)
+    fold = cKDTree(apex)
+
+    def region(P):
+        """As `owner`, but that the skin round the end of a fold is a part of its own, the last."""
+        part = owner(P)
+        part[(part == 0) & (fold.query(_right(P))[0] < FOLD_WIDE)] = len(TRIANGLES) - 1
+        return part
+
+    V, F = _refined(*graft.lidded(*graft.thinned(V, F, region, TRIANGLES, log), log), log)
     own = breast.spec()
     if own:  # finer faces where she rises into breasts
         V, F = meshops.refine(V, F, breast.footprint(V, own, np.ones(len(V), bool))["s"] < 1.15)

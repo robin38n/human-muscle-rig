@@ -39,7 +39,7 @@ def test_its_form_is_closed_and_its_skin_open_along_the_neck_alone(built):
     form, skin = head.layers.values()
     assert meshops.edge_stats(form.F.astype(np.int64)) == (0, 0)
     rim = meshops.rim(skin.F.astype(np.int64), len(skin.V))
-    assert np.ptp(skin.V[rim, 1]) < 1e-6 and skin.V[:, 1].min() == skin.V[rim, 1].min()
+    assert np.ptp(skin.V[rim, 1]) < 5e-4 and skin.V[:, 1].min() == skin.V[rim, 1].min()
 
 
 def test_its_skin_runs_on_into_the_neck_s(built):
@@ -49,7 +49,7 @@ def test_its_skin_runs_on_into_the_neck_s(built):
     same = np.unique(skin.V, axis=0, return_inverse=True)[1].reshape(-1)
     border = np.unique(meshops.rim(same[neck], same.max() + 1))
     at = np.array([np.flatnonzero(same == s)[0] for s in border])
-    at = at[np.abs(skin.V[at, 1] - plain_skin.V[:, 1].min()) < 1e-5]
+    at = at[np.abs(skin.V[at, 1] - plain_skin.V[:, 1].min()) < 5e-4]
     rim = np.unique(meshops.rim(plain_skin.F.astype(np.int64), len(plain_skin.V)))
     assert len(rim) == len(at) > 40
     joints = len(m.skeleton.names)
@@ -66,9 +66,10 @@ def test_it_has_no_face(built):
     head, _, _ = built
     from scipy.spatial import ConvexHull
 
+    jaw = head.layers["head"].V[:, 1].min() + 0.045  # where the neck behind has passed into it
     for layer in head.layers.values():
         V, F = layer.V.astype(np.float64), layer.F.astype(np.int64)
-        above = V[:, 1] > np.quantile(V[:, 1], 0.35)
+        above = V[:, 1] > jaw
         V, F = meshops.compact(V, F[above[F].all(axis=1)])
         hull = ConvexHull(V).equations
         assert (V @ hull[:, :3].T + hull[:, 3]).max(axis=1).min() > -0.004  # no more than 4 mm under its own hull

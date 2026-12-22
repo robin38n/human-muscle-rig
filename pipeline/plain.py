@@ -155,6 +155,10 @@ def _head_skin(body, lat, V, F, head, W, shading, skeleton, light):
     weights = _settled(L, weights, free)
     weights[twins] = weights[of[twins]][:, skeleton.mirror]
     N = meshops.vertex_normals(P, T)
+    turn = np.where(given[:, None], meshops.vertex_normals(V, F)[used[np.minimum(of, len(used) - 1)]], 0.0)
+    turn[left, 0] *= -1
+    N = N + _settled(L, np.where(given[:, None], turn - N, 0.0), free)  # at the border the neck's own
+    N /= np.linalg.norm(N, axis=1, keepdims=True)
     own, faces = np.unique(T[patch], return_inverse=True)
     shade_ = np.zeros(len(P))
     shade_[own] = light(P[own], N[own], P, T)

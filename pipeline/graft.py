@@ -327,17 +327,29 @@ def thinned(V, F, owner, targets, log=print):
     return thin, G
 
 
+def _zones(V, owner, count):
+    """The region of the skin, of `count`, that each point is thinned with: its own, but a strip of the body SEAM wide
+    goes with what it borders on, detail.PARTS and the last region; those between lie within the parts."""
+    zone = owner(V)
+    body = np.flatnonzero(zone == 0)
+    nearest, beside = np.full(len(body), SEAM), np.zeros(len(body), zone.dtype)
+    for number in (*range(1, len(detail.PARTS) + 1), count - 1):
+        if (zone == number).any():
+            off = cKDTree(V[zone == number]).query(V[body], distance_upper_bound=SEAM)[0]
+            beside[off < nearest] = number
+            nearest = np.minimum(nearest, off)
+    zone[body] = beside
+    return zone
+
+
 def _decimated(V, F, owner, targets):
+    """The skin with `targets` triangles in its regions, by the numbers `owner` gives points: the body, detail.PARTS,
+    what lies within them, and last a part of the body itself. A face between two regions counts with the one that has
+    two of its corners: it goes as the edge between them does."""
     for number, target in enumerate(targets):
-        part = owner(V)
-        if number == 0:
-            mine = cKDTree(V[part > 0]).query(V, distance_upper_bound=SEAM)[0] >= SEAM
-        elif number <= len(detail.PARTS):
-            mine = (part == number) | (cKDTree(V[part == number]).query(V, distance_upper_bound=SEAM)[0] < SEAM)
-            mine &= part <= len(detail.PARTS)
-        else:
-            mine = part == number
-        V, F = lite.collapse(V, F, (len(F) - mine[F].all(axis=1).sum() + target) / len(F), mine)
+        zone = _zones(V, owner, len(targets)) == number
+        mine = zone[F].sum(axis=1) >= 2
+        V, F = lite.collapse(V, F, (len(F) - mine.sum() + target) / len(F), zone)
     return lite.closed(V, F)
 
 

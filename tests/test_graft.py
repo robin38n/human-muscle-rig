@@ -4,7 +4,7 @@ import numpy as np
 
 from pipeline import graft, meshops
 
-from .shapes import box, with_blender
+from .shapes import box, sphere, with_blender
 
 
 @with_blender
@@ -14,6 +14,20 @@ def test_two_folds_that_share_an_edge_have_met():
     assert meshops.edge_stats(F) == (0, 1)
     assert V[graft._met(V, F)].tolist() == [[-1, 1, 0], [-1, 1, 1]]
     assert not len(graft._met(*one))
+
+
+@with_blender
+def test_the_regions_get_the_triangles_asked_for_and_their_border_none_beside():
+    V, F = sphere(0.2, rings=200, segments=400)
+    owner = lambda P: np.where(P[:, 1] > 0, 6, 0)  # noqa: E731
+    asked = (1000, 0, 0, 0, 0, 0, 2500)
+    thin, G = graft._decimated(V, F, owner, asked)
+    assert abs(len(G) - sum(asked)) < 0.12 * sum(asked)  # the halves are cut and joined along the midline
+    upper = (thin[G][:, :, 1] > 0).all(axis=1).sum()
+    assert 0.55 < upper / len(G) < 0.75  # 0.71 asked, less the strip of the lower half that goes with it
+    zone = graft._zones(V, owner, len(asked))
+    assert (zone[V[:, 1] > 0] == 6).all() and (zone[V[:, 1] < -2 * graft.SEAM] == 0).all()
+    assert (zone[(V[:, 1] <= 0) & (V[:, 1] > -0.5 * graft.SEAM)] == 6).all()
 
 
 class _Flat:
