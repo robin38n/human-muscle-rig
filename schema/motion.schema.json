@@ -122,24 +122,39 @@
       "type": "object", "additionalProperties": false, "required": ["props"],
       "properties": {"props": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/prop"}}}
     },
+    "finish": {
+      "description": "What a prop is made of, which says how it looks: `finishes` in the metadata gives each its colour, metalness and roughness, and docs/INTEGRATION.md, \"Equipment\", what else is drawn: the joints of concrete, the hand slot of a wooden box, the grain of foam, the width of a line of tape. `none`: the prop only marks a place for a hold and is not drawn. Without it, and where an app does not know the word, a prop is drawn plain.",
+      "enum": ["steel", "wood", "concrete", "padding", "foam", "rubber", "textile", "tape", "none"]
+    },
+    "edge": {
+      "description": "Metres by which the edges of a box, or the rims of a cylinder's ends, are rounded; as much as a cylinder's radius makes its ends domes. An end that stands on the floor stays flat. It is a matter of looks alone: holds and checks take the prop without it.",
+      "type": "number", "exclusiveMinimum": 0
+    },
+    "bend": {
+      "description": "On a cylinder along x or z: a bar whose ends turn down in a quarter circle of this radius (of the tube's middle), `length` from the middle of one leg to that of the other. Its legs are cylinders along y up to the bar's height with the same `bend`, and end that much lower, where the curve comes down.",
+      "type": "number", "exclusiveMinimum": 0
+    },
     "prop": {
-      "description": "A box (`size` along x, y, z) or a cylinder (along the model axis `axis`), centred at `at`, a ring that hangs on a strap of `strap` metres from `at`, `radius` to the middle of its tube, which has the radius `tube`, or a band: a round strand tied at `at` (on a box, a cylinder or the floor of the setup) to the point anchor `anchor` of the body (with its side), `length` long at rest, stretched at most to `longest`, of `radius` at rest; it holds nothing and must be taut (docs/INTEGRATION.md, \"Equipment\"). `floor` cannot be an id.",
+      "description": "A box (`size` along x, y, z) or a cylinder (along the model axis `axis`), centred at `at`, a ring that hangs on a strap of `strap` metres from `at`, `radius` to the middle of its tube, which has the radius `tube`, or a band: a round strand tied at `at` (on a box, a cylinder or the floor of the setup) to the point anchor `anchor` of the body (with its side), `length` long at rest, stretched at most to `longest`, of `radius` at rest; it holds nothing and must be taut (docs/INTEGRATION.md, \"Equipment\"). `finish`, `edge` and `bend` say how it looks. `floor` cannot be an id.",
       "oneOf": [
         {"type": "object", "additionalProperties": false, "required": ["id", "kind", "at", "size"],
          "properties": {"id": {"$ref": "#/$defs/name"}, "kind": {"const": "box"}, "at": {"$ref": "#/$defs/vec3"},
-                        "size": {"type": "array", "items": {"type": "number", "exclusiveMinimum": 0}, "minItems": 3, "maxItems": 3}}},
+                        "size": {"type": "array", "items": {"type": "number", "exclusiveMinimum": 0}, "minItems": 3, "maxItems": 3},
+                        "finish": {"$ref": "#/$defs/finish"}, "edge": {"$ref": "#/$defs/edge"}}},
         {"type": "object", "additionalProperties": false, "required": ["id", "kind", "at", "axis", "radius", "length"],
          "properties": {"id": {"$ref": "#/$defs/name"}, "kind": {"const": "cylinder"}, "at": {"$ref": "#/$defs/vec3"},
                         "axis": {"enum": ["x", "y", "z"]}, "radius": {"type": "number", "exclusiveMinimum": 0},
-                        "length": {"type": "number", "exclusiveMinimum": 0}}},
+                        "length": {"type": "number", "exclusiveMinimum": 0}, "finish": {"$ref": "#/$defs/finish"},
+                        "edge": {"$ref": "#/$defs/edge"}, "bend": {"$ref": "#/$defs/bend"}}},
         {"type": "object", "additionalProperties": false, "required": ["id", "kind", "at", "strap", "radius", "tube"],
          "properties": {"id": {"$ref": "#/$defs/name"}, "kind": {"const": "ring"}, "at": {"$ref": "#/$defs/vec3"},
                         "strap": {"type": "number", "exclusiveMinimum": 0}, "radius": {"type": "number", "exclusiveMinimum": 0},
-                        "tube": {"type": "number", "exclusiveMinimum": 0}}},
+                        "tube": {"type": "number", "exclusiveMinimum": 0}, "finish": {"$ref": "#/$defs/finish"}}},
         {"type": "object", "additionalProperties": false, "required": ["id", "kind", "at", "anchor", "length", "longest", "radius"],
          "properties": {"id": {"$ref": "#/$defs/name"}, "kind": {"const": "band"}, "at": {"$ref": "#/$defs/vec3"},
                         "anchor": {"$ref": "#/$defs/name"}, "length": {"type": "number", "exclusiveMinimum": 0},
-                        "longest": {"type": "number", "exclusiveMinimum": 0}, "radius": {"type": "number", "exclusiveMinimum": 0}}}
+                        "longest": {"type": "number", "exclusiveMinimum": 0}, "radius": {"type": "number", "exclusiveMinimum": 0},
+                        "finish": {"$ref": "#/$defs/finish"}}}
       ]
     },
     "vec3": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}

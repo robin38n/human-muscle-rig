@@ -73,7 +73,7 @@ LIMB = {
 def sized(data, factor):
     """A motion file in the short form with its lengths for a body `factor` times as tall: the equipment stands and is
     built at the body's size, and the figure jumps and floats as high for its size. What a hand closes on (a bar, a
-    ring, a band) keeps its thickness, as a ring keeps its width."""
+    ring, a band) keeps its thickness, and its edges their roundness, as a ring keeps its width."""
 
     def scaled(entry, names):
         return {
@@ -82,8 +82,9 @@ def sized(data, factor):
         }
 
     def prop(entry):
-        thick = entry.get("kind") == "cylinder" and entry.get("radius", 0) > HAND
-        return scaled(entry, ("at", "size", "length", "strap", "longest", *(("radius",) if thick else ())))
+        thick = entry.get("kind") == "box" or entry.get("kind") == "cylinder" and entry.get("radius", 0) > HAND
+        wide = ("radius", "edge") if thick else ()
+        return scaled(entry, ("at", "size", "length", "strap", "longest", "bend", *wide))
 
     def held(entry):
         hold = {a: scaled(t, ("at", "swing")) if isinstance(t, dict) else t for a, t in entry.get("hold", {}).items()}

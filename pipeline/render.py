@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import anchors, build, catalog, fixtures, kept, model, pose
+from . import anchors, build, catalog, fixtures, kept, model, pose, props
 from .paths import BUILD
 
 SOFT = ("muscles", "connective", "shell")
@@ -47,7 +47,7 @@ def shot_layers(release, motion, shot, spec, variant="full", patches=()):
         **anchors.rings(setup, shot_held(release.clips, motion, shot), world),
         **anchors.bands(setup, motion.anchors, world),
     }
-    return out + prop_layers(setup, spec["propColor"], drawn)
+    return out + prop_layers(setup, drawn)
 
 
 def shot_held(clips, motion, shot):
@@ -64,16 +64,15 @@ def shot_held(clips, motion, shot):
     return frames[int(round(shot.get("time", 0.0) * pose.FPS))].targets
 
 
-def prop_layers(setup, color, drawn=None):
-    """The props of a setup, {id: Prop}, as solid layers of one colour (sRGB 0-255); its rings and bands where `drawn`
-    ({id: props.RingPose or props.BandPose}) puts them, else a ring hanging and no band."""
-    out = []
-    for name, prop in setup.items():
-        V, F = (drawn or {}).get(name, prop).mesh()
-        if not len(F):
-            continue
-        out.append({"V": V, "F": F, "color": np.tile(np.array(color) / 255.0, (len(V), 1)), "alpha": 1.0})
-    return out
+def prop_layers(setup, drawn=None):
+    """The props of a setup, {id: Prop}, as solid layers in the colours of what they are made of; its rings and bands
+    where `drawn` ({id: props.RingPose or props.BandPose}) puts them, else a ring hanging and no band."""
+    looks = props.materials()
+    return [
+        {"V": V, "F": F, "color": np.tile(np.array(looks[material]["color"]) / 255.0, (len(V), 1)), "alpha": 1.0}
+        for name, prop in setup.items()
+        for V, F, material in (drawn or {}).get(name, prop).drawn()
+    ]
 
 
 def drawn(name, path, layers, view, draw=True, made=None):
@@ -109,7 +108,7 @@ def run(only=None, release=None, draw=True):
     patches = build.listed_patches(release.patches)
     out = BUILD / "renders" / "blender"
     out.mkdir(parents=True, exist_ok=True)
-    look = {k: spec[k] for k in ("size", "highlightColor", "roleColors", "xrayOpacity", "propColor")}
+    look = {k: spec[k] for k in ("size", "highlightColor", "roleColors", "xrayOpacity")} | {"props": props.materials()}
     instances = release.rigged.instances + release.lite.instances
     cell_of = {i.id: i.cell for i in instances}
     surfaces_digest = kept.key(catalog.surfaces(list({i.structure.id: i.structure for i in instances}.values())))

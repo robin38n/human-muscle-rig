@@ -367,7 +367,7 @@ def renders(rigged, light, charts, log=print):
 
     shots = yaml.safe_load(open(RIG / "shots.yaml", encoding="utf-8"))
     look = {"highlightColor": shots["highlight_color"], "roleColors": shots["role_colors"],
-            "xrayOpacity": shots["xray_opacity"], "propColor": shots["prop_color"]}  # fmt: skip
+            "xrayOpacity": shots["xray_opacity"]}  # fmt: skip
     release = build.Release(rigged, rigged, light, [], {})
     motion = pose.Motion(rigged.skeleton, [])
     folder = OUT / "renders"

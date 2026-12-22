@@ -134,14 +134,17 @@ const vec3: Check = (v, at) => (list(number())(v, at), (v as number[]).length ==
 const prop: Check = (v, at) => {
   const kind = isObject(v) && v.kind;
   const id: Check = (i, where) => (name(i, where), i !== "floor" || fail(where, "'floor' is taken"));
+  const looks = { finish: name, edge: number(0, false) }; // a finish this viewer does not know is drawn plain
   if (kind === "box") {
     const size: Check = (s, where) => (vec3(s, where), list(number(0, false))(s, where));
-    return object({ id, kind: () => {}, at: vec3, size }, ["id", "at", "size"])(v, at);
+    object({ id, kind: () => {}, at: vec3, size, ...looks }, ["id", "at", "size"])(v, at);
+    return rounds(v as unknown as PropSpec, at);
   }
   if (kind === "cylinder") {
     const axis: Check = (a, where) => ["x", "y", "z"].includes(a as string) || fail(where, "must be x, y or z");
-    const known = { id, kind: () => {}, at: vec3, axis, radius: number(0, false), length: number(0, false) };
-    return object(known, ["id", "at", "axis", "radius", "length"])(v, at);
+    const sizes = { radius: number(0, false), length: number(0, false), bend: number(0, false) };
+    object({ id, kind: () => {}, at: vec3, axis, ...sizes, ...looks }, ["id", "at", "axis", "radius", "length"])(v, at);
+    return rounds(v as unknown as PropSpec, at);
   }
   if (kind === "ring") {
     const known = {
@@ -151,6 +154,7 @@ const prop: Check = (v, at) => {
       strap: number(0, false),
       radius: number(0, false),
       tube: number(0, false),
+      finish: name,
     };
     object(known, ["id", "at", "strap", "radius", "tube"])(v, at);
     const r = v as unknown as PropSpec;
@@ -165,12 +169,21 @@ const prop: Check = (v, at) => {
       length: number(0, false),
       longest: number(0, false),
       radius: number(0, false),
+      finish: name,
     };
     object(known, ["id", "at", "anchor", "length", "longest", "radius"])(v, at);
     const b = v as unknown as PropSpec;
     return b.longest! > b.length! || fail(at, "a band stretches (longest > length)");
   }
   fail(at, "must be a box, a cylinder, a ring or a band");
+};
+// The edges and the bend of a prop fit its size (pipeline/props.py `_unfit`).
+const rounds = ({ at: [, height], axis, size, radius, length, edge = 0, bend }: PropSpec, at: string) => {
+  if (edge > (size ? Math.min(...size) / 2 : Math.min(radius!, length! / 2)))
+    fail(`${at}/edge`, "is rounded by more than the prop is thin");
+  const room = axis === "y" ? length! : Math.min(length! / 2, height);
+  if (bend !== undefined && !(radius! < bend && bend < room))
+    fail(`${at}/bend`, "must be wider than the bar is thick and leave room for its legs");
 };
 /** Metres from a point to a box or cylinder; negative inside (pipeline/props.py `Prop.distance`). */
 const outside = (p: PropSpec, point: Vec3) => {

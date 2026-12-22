@@ -22,7 +22,7 @@ The terms: [GLOSSARY.md](../../GLOSSARY.md). How to run: [README.md](../../READM
 - [6. Risks](06-risks.md): Deformation at range ends, the palette on a phone, slow authoring, the upstream archive.
 - [8. Geometry, weights, shading and x-ray](08-geometry-weights-shading-and-x-ray.md): Geometry, skin weights, shading and x-ray of the full model; generated muscles.
 - [9. Shoulder, weights and body](09-shoulder-weights-and-body.md): The shoulder blade, weights, the body, folds and the ribs under the blade.
-- [10. Equipment and anchoring](10-equipment-and-anchoring.md): Setups, anchors, placement on the floor and on holds, props.
+- [10. Equipment and anchoring](10-equipment-and-anchoring.md): Setups, how props look, anchors, placement on the floor and on holds.
 - [11. Roles and stretch](11-roles-and-stretch.md): Muscle roles, intensities, attachments, wrap, and the stretch check.
 - [12. Pivoting on hands and feet](12-pivoting-on-hands-and-feet.md): Turning the root about holds, contacts, pins between keys, the wrist axis.
 - [13.1. Recipe: one closed surface instead of culled meshes and a core](13.1-recipe-one-closed-surface.md): The lighter model as one closed surface; the owner's requirements for it.

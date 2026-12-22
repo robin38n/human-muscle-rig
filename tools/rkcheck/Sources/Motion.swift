@@ -73,6 +73,9 @@ struct PropSpec: Codable {
     var axis: String?    // a cylinder: x, y or z
     var radius: Double?
     var length: Double?
+    var finish: String?  // how it looks (Equipment): what it is made of,
+    var edge: Double?    // how far its edges are rounded,
+    var bend: Double?    // and a bar that turns down into its legs
 }
 
 /// What `pipeline motion` bakes (baked.json): joint rotations, for an app without a solver.

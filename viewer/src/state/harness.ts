@@ -123,6 +123,7 @@ export function viewer(
     shotView: () => ({ azimuth: 0, elevation: 0, center: [0, 1, 0], height: 2 }),
     split: (on: boolean) => (split = on),
     setBounds: (b: () => THREE.Box3) => (bounds = b),
+    setRestored() {},
     fitBack: () => touched.fits.push(bounds()), // what the view would keep whole
     surround: (points: THREE.Vector3[]) => touched.wholes.push(points),
     reset: () => camera.position.set(1, 1, 3),

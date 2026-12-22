@@ -109,6 +109,15 @@ const MINE: MotionFile = {
 };
 
 describe("reading a motion file", () => {
+  it("takes the words that say how a prop looks, one it does not know as well", () => {
+    const bar: PropSpec = { id: "bar", kind: "cylinder", at: [0, 1, 0], axis: "x", radius: 0.014, length: 1.2 };
+    const props = [
+      { ...bar, finish: "steel", bend: 0.12 },
+      { id: "gate", kind: "box", at: [0, 1, 2], size: [1, 2, 0.1], finish: "gold", edge: 0.05 },
+    ] as PropSpec[];
+    expect(checked({ setups: { s: { props } } }).setups!.s.props).toEqual(props);
+  });
+
   // the refusals of tests/test_motion_files.py, with the place named
   it.each([
     ['{"poses": {"a": {"angles": {"j1": {"flexion": "far"}}}}}', "poses/a/angles/j1/flexion"],
@@ -127,6 +136,22 @@ describe("reading a motion file", () => {
     ['{"poses": {"Big": {}}}', "'Big' is no name"],
     ['{"setups": {"s": {"props": [{"id": "floor", "kind": "box", "at": [0, 0, 0], "size": [1, 1, 1]}]}}}', "id"],
     ['{"setups": {"s": {"props": [{"id": "c", "kind": "cylinder", "at": [0, 0, 0], "axis": "w"}]}}}', "props/0"],
+    [
+      '{"setups": {"s": {"props": [{"id": "b", "kind": "box", "at": [0, 0, 0], "size": [1, 1, 1], "edge": 0}]}}}',
+      "edge",
+    ],
+    [
+      '{"setups": {"s": {"props": [{"id": "b", "kind": "box", "at": [0, 0, 0], "size": [1, 1, 1], "edge": 0.6}]}}}',
+      "edge",
+    ],
+    [
+      '{"setups": {"s": {"props": [{"id": "b", "kind": "box", "at": [0, 0, 0], "size": [1, 1, 1], "bend": 0.1}]}}}',
+      "bend",
+    ],
+    [
+      '{"setups": {"s": {"props": [{"id": "c", "kind": "cylinder", "at": [0, 0.2, 0], "axis": "x", "radius": 0.02, "length": 1, "bend": 0.3}]}}}',
+      "props/0/bend",
+    ],
     ["[1, 2]", "file: must be an object"],
     ['{"anchors": {"a": {"within": 0.1}}}', "anchors/a: needs a joint or a region"],
     ['{"anchors": {"a": {"region": ["hand"], "facing": [0, 0, 1]}}}', "anchors/a: `at` and `facing` need a joint"],

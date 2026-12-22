@@ -230,15 +230,28 @@ def linear(srgb):
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
 
 
-def write_static(path, name, meshes, srgb, info):
-    """Write static meshes as a GLB: a node `name` holding one node per mesh, all of one plain colour.
+def write_static(path, name, meshes, materials, info):
+    """Write static meshes as a GLB: a node `name` holding one node per mesh, a primitive for each of its surfaces.
 
-    meshes: [{"name", "at" (translation of its node), "V", "F", "N"}], or in place of V, F and N `children`, meshes
-    of the same form whose nodes hang under that node; srgb: the colour, 0-255.
+    meshes: [{"name", "at" (translation of its node), "surfaces": [(V, F, N, material)]}], or in place of the surfaces
+    `children`, meshes of the same form whose nodes hang under that node; materials: `props.materials()`, of which the
+    file lists those it uses by their names.
     """
     buf = _Buffer()
     nodes = [{"name": name}]
-    gltf_meshes = []
+    gltf_meshes, used = [], []
+
+    def primitive(V, F, N, material):
+        if material not in used:
+            used.append(material)
+        attributes = {
+            "POSITION": buf.accessor(V.astype("<f4"), FLOAT, "VEC3", ARRAY_BUFFER, bounds=True),
+            "NORMAL": buf.accessor(N.astype("<f4"), FLOAT, "VEC3", ARRAY_BUFFER),
+        }
+        short = len(V) < SHORT_INDICES
+        indices = F.astype("<u2" if short else "<u4").reshape(-1)
+        faces = buf.accessor(indices, USHORT if short else UINT, "SCALAR", ELEMENT_ARRAY_BUFFER)
+        return {"attributes": attributes, "indices": faces, "material": used.index(material)}
 
     def add(mesh, parent):
         node = {"name": mesh["name"], "translation": [float(v) for v in mesh["at"]]}
@@ -249,14 +262,7 @@ def write_static(path, name, meshes, srgb, info):
             for child in mesh["children"]:
                 add(child, here)
             return
-        attributes = {
-            "POSITION": buf.accessor(mesh["V"].astype("<f4"), FLOAT, "VEC3", ARRAY_BUFFER, bounds=True),
-            "NORMAL": buf.accessor(mesh["N"].astype("<f4"), FLOAT, "VEC3", ARRAY_BUFFER),
-        }
-        indices = buf.accessor(mesh["F"].astype("<u4").reshape(-1), UINT, "SCALAR", ELEMENT_ARRAY_BUFFER)
-        gltf_meshes.append(
-            {"name": mesh["name"], "primitives": [{"attributes": attributes, "indices": indices, "material": 0}]}
-        )
+        gltf_meshes.append({"name": mesh["name"], "primitives": [primitive(*s) for s in mesh["surfaces"]]})
         node["mesh"] = len(gltf_meshes) - 1
 
     for mesh in meshes:
@@ -274,13 +280,14 @@ def write_static(path, name, meshes, srgb, info):
         "meshes": gltf_meshes,
         "materials": [
             {
-                "name": "prop",
+                "name": material,
                 "pbrMetallicRoughness": {
-                    "baseColorFactor": [*(round(float(v), 6) for v in linear(srgb)), 1.0],
-                    "metallicFactor": 0.0,
-                    "roughnessFactor": 0.8,
+                    "baseColorFactor": [*(round(float(v), 6) for v in linear(materials[material]["color"])), 1.0],
+                    "metallicFactor": materials[material]["metalness"],
+                    "roughnessFactor": materials[material]["roughness"],
                 },
             }
+            for material in used
         ],
         "bufferViews": buf.views,
         "accessors": buf.accessors,

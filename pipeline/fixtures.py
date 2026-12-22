@@ -154,7 +154,6 @@ def shots(release, motion=None, attachments=None):
         "highlightColor": spec["highlight_color"],
         "roleColors": spec["role_colors"],
         "xrayOpacity": spec["xray_opacity"],
-        "propColor": spec["prop_color"],
         **out,
     }
 

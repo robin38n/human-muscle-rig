@@ -229,13 +229,14 @@ def check_setup_files():
         loaded = props.load({name: {"props": setup["props"]}})[name]
         for spec in setup["props"]:
             prop = loaded[spec["id"]]
-            low, high = prop.bounds()
+            drawn = prop.mesh()[0]
             node = nodes.get(spec["id"])
-            if prop.kind == "band":  # an empty node at its fixed end
+            if not len(drawn):  # an empty node: a band at its fixed end, a mark for a hold
                 at = np.array(node.get("translation", (0.0, 0.0, 0.0))) if node is not None else None
-                if at is None or abs(at - low).max() > tolerance or not stage.GetPrimAtPath(f"/Setup/{spec['id']}"):
+                if at is None or abs(at - prop.at).max() > tolerance or not stage.GetPrimAtPath(f"/Setup/{spec['id']}"):
                     problems.append(f"{name}: {spec['id']} is not where the metadata puts it")
                 continue
+            low, high = drawn.min(axis=0), drawn.max(axis=0)
             found = _corners(gltf, accessor, node, np.zeros(3)) if node is not None else []
             if not found:
                 problems.append(f"{name}: {spec['id']} missing in the GLB")

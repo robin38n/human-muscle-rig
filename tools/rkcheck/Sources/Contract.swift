@@ -85,6 +85,7 @@ struct Metadata: Decodable {
             let strap, tube: Float?  // a ring, hanging from `at`
             let anchor: String?  // a band, from `at` to this anchor's point
             let longest: Float?
+            let finish: String?  // what it is made of: a key of `finishes`
 
             /// Half the extent along x, y and z.
             var half: SIMD3<Float> {
@@ -115,6 +116,7 @@ struct Metadata: Decodable {
     let clips: [Clip]
     let poses: [String: Pose]
     let setups: [String: Setup]
+    let finishes: [String: Finish]
     let anchors: [String: Anchor]
 
     func clip(named name: String) -> Clip? { clips.first { $0.name == name } }

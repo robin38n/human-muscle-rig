@@ -173,7 +173,7 @@
       }
     },
     "setups": {
-      "description": "Equipment, by name: props in the figure's world (metres, +Y up, the floor at y = 0). Each setup is a file of its own, static meshes in the prop colour, in the same world as the figure: load it beside the figure instead of drawing the props. A figure that is moved takes its props along.",
+      "description": "Equipment, by name: props in the figure's world (metres, +Y up, the floor at y = 0). Each setup is a file of its own, static meshes in the materials of their `finish`, in the same world as the figure: load it beside the figure instead of drawing the props. A figure that is moved takes its props along.",
       "type": "object",
       "propertyNames": {"$ref": "#/$defs/id"},
       "additionalProperties": {
@@ -183,6 +183,20 @@
                     "type": "object", "additionalProperties": false, "required": ["glb", "usdz"],
                     "properties": {"glb": {"type": "string"}, "usdz": {"type": "string"}}},
           "props": {"type": "array", "items": {"$ref": "#/$defs/prop"}}
+        }
+      }
+    },
+    "finishes": {
+      "description": "What props are made of, by the word of their `finish`, and `plain`, a prop without one: the `color` (sRGB, 0-255), `metalness` and `roughness` (0 to 1, as in glTF) it is drawn with, the same in the setup files. `deep` is the colour of what lies back in it, the joints of concrete and the hand slot of a wooden box; `dark` gives `color` and `deep` for a dark scene. Missing in metadata before 1.1.0, whose props are all plain.",
+      "type": "object", "required": ["plain"],
+      "propertyNames": {"$ref": "#/$defs/id"},
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["color", "metalness", "roughness"],
+        "properties": {
+          "color": {"$ref": "#/$defs/rgb"}, "deep": {"$ref": "#/$defs/rgb"},
+          "dark": {"type": "object", "additionalProperties": false, "required": ["color"],
+                   "properties": {"color": {"$ref": "#/$defs/rgb"}, "deep": {"$ref": "#/$defs/rgb"}}},
+          "metalness": {"type": "number", "minimum": 0, "maximum": 1}, "roughness": {"type": "number", "minimum": 0, "maximum": 1}
         }
       }
     },
@@ -227,24 +241,39 @@
     },
     "intensities": {"type": "object", "minProperties": 1, "propertyNames": {"$ref": "#/$defs/id"},
                     "additionalProperties": {"type": "number", "minimum": 0, "maximum": 1}},
+    "finish": {
+      "description": "What a prop is made of, which says how it looks: `finishes` gives each its colour, metalness and roughness, and docs/INTEGRATION.md, \"Equipment\", what else is drawn: the joints of concrete, the hand slot of a wooden box, the grain of foam, the width of a line of tape. `none`: the prop only marks a place for a hold and is not drawn. Without it, and where an app does not know the word, a prop is drawn plain.",
+      "enum": ["steel", "wood", "concrete", "padding", "foam", "rubber", "textile", "tape", "none"]
+    },
+    "edge": {
+      "description": "Metres by which the edges of a box, or the rims of a cylinder's ends, are rounded; as much as a cylinder's radius makes its ends domes. An end that stands on the floor stays flat. It is a matter of looks alone: holds and checks take the prop without it.",
+      "type": "number", "exclusiveMinimum": 0
+    },
+    "bend": {
+      "description": "On a cylinder along x or z: a bar whose ends turn down in a quarter circle of this radius (of the tube's middle), `length` from the middle of one leg to that of the other. Its legs are cylinders along y up to the bar's height with the same `bend`, and end that much lower, where the curve comes down.",
+      "type": "number", "exclusiveMinimum": 0
+    },
     "prop": {
-      "description": "A box (`size` along x, y, z) or a cylinder (along the model axis `axis`), centred at `at`, a ring that hangs on a strap of `strap` metres from `at`, `radius` to the middle of its tube, which has the radius `tube` (docs/INTEGRATION.md, \"Equipment\": a ring moves with the hand that holds it), or a band: a round strand from `at` to the point of `anchor`, `length` long at rest and at most `longest`, of `radius` at rest, drawn only when taut. An app that does not know a kind can leave the prop out: the figure is placed without it.",
+      "description": "A box (`size` along x, y, z) or a cylinder (along the model axis `axis`), centred at `at`, a ring that hangs on a strap of `strap` metres from `at`, `radius` to the middle of its tube, which has the radius `tube` (docs/INTEGRATION.md, \"Equipment\": a ring moves with the hand that holds it), or a band: a round strand from `at` to the point of `anchor`, `length` long at rest and at most `longest`, of `radius` at rest, drawn only when taut. `finish`, `edge` and `bend` say how it looks. An app that does not know a kind can leave the prop out: the figure is placed without it.",
       "oneOf": [
         {"type": "object", "additionalProperties": false, "required": ["id", "kind", "at", "size"],
          "properties": {"id": {"$ref": "#/$defs/id"}, "kind": {"const": "box"}, "at": {"$ref": "#/$defs/vec3"},
-                        "size": {"type": "array", "items": {"type": "number", "exclusiveMinimum": 0}, "minItems": 3, "maxItems": 3}}},
+                        "size": {"type": "array", "items": {"type": "number", "exclusiveMinimum": 0}, "minItems": 3, "maxItems": 3},
+                        "finish": {"$ref": "#/$defs/finish"}, "edge": {"$ref": "#/$defs/edge"}}},
         {"type": "object", "additionalProperties": false, "required": ["id", "kind", "at", "axis", "radius", "length"],
          "properties": {"id": {"$ref": "#/$defs/id"}, "kind": {"const": "cylinder"}, "at": {"$ref": "#/$defs/vec3"},
                         "axis": {"enum": ["x", "y", "z"]}, "radius": {"type": "number", "exclusiveMinimum": 0},
-                        "length": {"type": "number", "exclusiveMinimum": 0}}},
+                        "length": {"type": "number", "exclusiveMinimum": 0}, "finish": {"$ref": "#/$defs/finish"},
+                        "edge": {"$ref": "#/$defs/edge"}, "bend": {"$ref": "#/$defs/bend"}}},
         {"type": "object", "additionalProperties": false, "required": ["id", "kind", "at", "strap", "radius", "tube"],
          "properties": {"id": {"$ref": "#/$defs/id"}, "kind": {"const": "ring"}, "at": {"$ref": "#/$defs/vec3"},
                         "strap": {"type": "number", "exclusiveMinimum": 0}, "radius": {"type": "number", "exclusiveMinimum": 0},
-                        "tube": {"type": "number", "exclusiveMinimum": 0}}},
+                        "tube": {"type": "number", "exclusiveMinimum": 0}, "finish": {"$ref": "#/$defs/finish"}}},
         {"type": "object", "additionalProperties": false, "required": ["id", "kind", "at", "anchor", "length", "longest", "radius"],
          "properties": {"id": {"$ref": "#/$defs/id"}, "kind": {"const": "band"}, "at": {"$ref": "#/$defs/vec3"},
                         "anchor": {"$ref": "#/$defs/id"}, "length": {"type": "number", "exclusiveMinimum": 0},
-                        "longest": {"type": "number", "exclusiveMinimum": 0}, "radius": {"type": "number", "exclusiveMinimum": 0}}}
+                        "longest": {"type": "number", "exclusiveMinimum": 0}, "radius": {"type": "number", "exclusiveMinimum": 0},
+                        "finish": {"$ref": "#/$defs/finish"}}}
       ]
     },
     "hold": {

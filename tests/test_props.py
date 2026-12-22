@@ -1,5 +1,6 @@
 import json
 import re
+from dataclasses import replace
 
 import jsonschema
 import numpy as np
@@ -13,6 +14,8 @@ BAR = Prop("bar", "cylinder", (0.0, 2.0, 0.1), axis="x", radius=0.02, length=1.0
 POST = Prop("post", "cylinder", (0.5, 1.0, 0.0), axis="y", radius=0.05, length=2.0)
 BOX = Prop("box", "box", (0.0, 0.25, 0.0), size=(0.4, 0.5, 0.6))
 RING = Prop("ring", "ring", (-0.25, 3.0, 0.0), radius=0.104, strap=0.5, tube=0.014)
+DRAWN = json.loads((ROOT / "tests" / "data" / "equipment.json").read_text(encoding="utf-8"))
+DRAWN.pop("$comment")
 
 
 def test_distance_is_measured_to_the_surface_and_negative_inside():
@@ -111,10 +114,93 @@ def test_static_meshes_sit_about_their_own_centre_with_unit_normals():
     meshes = props.static_meshes({"bar": BAR, "box": BOX})
     assert [m["name"] for m in meshes] == ["bar", "box"] and meshes[0]["at"] == BAR.at
     for mesh, prop in zip(meshes, (BAR, BOX)):
-        assert np.allclose(mesh["V"].max(0) - mesh["V"].min(0), 2 * prop.half)
-        assert np.allclose(mesh["V"].min(0) + mesh["V"].max(0), 0)
-        assert np.allclose(np.linalg.norm(mesh["N"], axis=1), 1)
-        assert (np.einsum("ij,ij->i", mesh["N"], mesh["V"]) > -1e-9).all()  # a convex prop: normals point away
+        ((V, _, N, material),) = mesh["surfaces"]
+        assert material == props.PLAIN
+        assert np.allclose(V.max(0) - V.min(0), 2 * prop.half) and np.allclose(V.min(0) + V.max(0), 0)
+        assert np.allclose(np.linalg.norm(N, axis=1), 1)
+        assert (np.einsum("ij,ij->i", N, V) > -1e-9).all()  # a convex prop: normals point away
+    (mark,) = props.static_meshes({"mark": replace(BAR, finish="none")})
+    assert mark == {"name": "bar", "at": BAR.at, "children": []}  # an empty node, as nothing of it is drawn
+
+
+@pytest.mark.parametrize("name", DRAWN)
+def test_a_prop_is_drawn_as_its_words_say(name):
+    """The viewer's drawing is held to the same corners and triangles (viewer/src/engine/props.test.ts)."""
+    wanted = DRAWN[name]
+    prop = props.load({"s": {"props": [wanted["prop"]]}})["s"]["a"]
+    assert prop.describe() == wanted["prop"]
+    assert {material: len(F) for _, F, material in prop.drawn()} == wanted["triangles"]
+    if not wanted["triangles"]:
+        return
+    V, _ = prop.mesh()
+    assert np.allclose(V.min(0), wanted["low"], atol=1e-9) and np.allclose(V.max(0), wanted["high"], atol=1e-9)
+    for V, F, N, _ in prop.surfaces():
+        assert np.allclose(np.linalg.norm(N, axis=1), 1)
+        facing = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+        assert (np.einsum("ij,ij->i", facing, N[F].mean(axis=1)) > 0).all()  # outward, as the normals of its corners
+
+
+def test_the_words_of_a_prop_leave_its_solid_as_it_is_but_for_the_bend():
+    P = np.random.default_rng(0).uniform([-0.6, 1.7, -0.3], [0.6, 2.3, 0.5], (500, 3))
+    for plain, words in ((BAR, {"edge": 0.02, "finish": "foam"}), (BOX, {"edge": 0.05, "finish": "wood"})):
+        prop = replace(plain, **words)
+        assert np.array_equal(prop.distance(P), plain.distance(P)) and np.array_equal(prop.bounds(), plain.bounds())
+        assert all(np.array_equal(a, b) for (a, _), (b, _) in zip(prop.cores(), plain.cores()))
+        assert np.array_equal(prop.target().point, plain.target().point)
+
+
+def test_a_bent_bar_is_solid_along_its_curves_and_holds_a_hand_on_its_straight_part():
+    bar = Prop("bar", "cylinder", (0.25, 1.1, 0.0), axis="z", radius=0.014, length=1.2, bend=0.12)
+    leg = Prop("leg", "cylinder", (0.25, 0.55, 0.6), axis="y", radius=0.014, length=1.1, bend=0.12)
+    out = 0.12 * np.sqrt(0.5)  # halfway round a curve, from its middle
+    points = [[0.25, 1.1, 0.4], [0.25, 0.98 + out, 0.48 + out], [0.25, 0.98, 0.6], [0.25, 1.1, 0.6], [0.25, 0.98, 0.48]]
+    corner = 0.12 * (np.sqrt(2) - 1) - 0.014  # the square corner that a plain bar and post would fill lies free
+    assert np.allclose(bar.distance(points), [-0.014, -0.014, -0.014, corner, 0.106], atol=1e-9)
+    ((axis, radius),) = bar.cores()
+    assert radius == 0.014 and np.allclose(bar.distance(axis), -0.014) and np.allclose(axis[[0, -1], 2], [-0.6, 0.6])
+    ((axis, _),) = leg.cores()
+    assert np.allclose(axis[:, 1], [0.0, 0.98]) and np.isclose(leg.distance([[0.25, 1.0, 0.6]])[0], 0.02)
+    line = bar.target()
+    assert np.allclose(line.point, bar.at) and np.allclose(line.direction, [0, 0, 1])
+    assert bar.carries(line, [0.25, 1.1, 0.47]) and not bar.carries(line, [0.25, 1.1, 0.49])
+
+
+def test_each_finish_has_a_look_and_the_schemas_and_the_guide_name_it():
+    looks = props.finishes()
+    assert set(looks) == {props.PLAIN, *props.FINISHES}
+    schema = json.load(open(ROOT / "schema" / "metadata.schema.json", encoding="utf-8"))
+    jsonschema.validate(looks, {**schema["properties"]["finishes"], "$defs": schema["$defs"]})
+    motion = json.load(open(ROOT / "schema" / "motion.schema.json", encoding="utf-8"))
+    for words in ("finish", "edge", "bend"):
+        assert schema["$defs"][words].keys() == motion["$defs"][words].keys()
+    assert schema["$defs"]["finish"]["enum"] == motion["$defs"]["finish"]["enum"] == [*props.FINISHES, props.UNSEEN]
+    drawn = {material for prop in DRAWN.values() for material in prop["triangles"]}
+    assert drawn <= set(props.materials()) and props.materials()["wood_deep"]["color"] == looks["wood"]["deep"]
+    text = (ROOT / "docs" / "INTEGRATION.md").read_text(encoding="utf-8")
+    for name, look in looks.items():
+        dark = look.get("dark", {})
+        tones = [look["color"], look.get("deep"), dark.get("color"), dark.get("deep")]
+        cells = [", ".join(map(str, tone)) if tone else "–" for tone in tones]
+        assert f"| `{name}` | {' | '.join(cells)} | {look['metalness']:g} | {look['roughness']:g} |" in text, name
+
+
+@pytest.mark.parametrize(
+    "kind, words, problem",
+    [
+        (BAR, {"finish": "gold"}, "finish must be one of steel, wood"),
+        (BAR, {"finish": "plain"}, "finish must be one of"),
+        (BAR, {"edge": 0.03}, "no more than the prop is thin"),
+        (BOX, {"edge": 0}, "rounded by more than 0"),
+        (BOX, {"bend": 0.1}, "a box has at, id, kind, size, and may have finish, edge"),
+        (RING, {"edge": 0.01}, "a ring has at, id, kind, radius, strap, tube, and may have finish"),
+        (BAR, {"bend": 0.02}, "wider than the bar is thick"),
+        (BAR, {"bend": 0.5}, "has room between the bar's legs"),
+        (POST, {"finish": "tape"}, "tape is a level cylinder"),
+    ],
+)
+def test_a_word_that_does_not_fit_its_prop_is_an_error(kind, words, problem):
+    with pytest.raises(ValueError, match=re.escape(problem)):
+        props.load({"s": {"props": [{**kind.describe(), **words}]}})
 
 
 def test_a_ring_hangs_plumb_below_its_strap_and_is_listed_as_written():
@@ -203,8 +289,10 @@ def test_a_ring_is_listed_as_the_metadata_schema_asks_and_its_files_hold_ring_an
     assert node["name"] == "ring" and node["at"] == RING.at
     assert [c["name"] for c in node["children"]] == ["ring", "strap"]
     ring, strap = node["children"]
-    assert np.allclose(ring["at"], [0, -0.604, 0]) and np.allclose(ring["V"].mean(0), 0, atol=1e-9)
-    assert np.isclose(strap["V"][:, 1].max(), 0) and np.isclose(strap["V"][:, 1].min(), -RING.strap)
+    (tube, *_, plain), (band, *_) = ring["surfaces"][0], strap["surfaces"][0]
+    assert np.allclose(ring["at"], [0, -0.604, 0]) and np.allclose(tube.mean(0), 0, atol=1e-9) and plain == props.PLAIN
+    assert np.isclose(band[:, 1].max(), 0) and np.isclose(band[:, 1].min(), -RING.strap)
+    assert [material for *_, material in replace(RING, finish="wood").drawn()] == ["wood", "textile"]
 
 
 def test_the_swift_of_equipment_is_what_the_realitykit_check_compiles():

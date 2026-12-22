@@ -38,9 +38,11 @@ FILE = {
     "setups": {
         "gym": {
             "props": [
-                {"id": "bar", "kind": "cylinder", "axis": "x", "radius": 0.014, "length": 1.2, "at": [0.0, 2.0, 0.0]},
-                {"id": "roller", "kind": "cylinder", "axis": "x", "radius": 0.08, "length": 0.4, "at": [0, 0.08, 0]},
-                {"id": "box", "kind": "box", "size": [0.4, 0.5, 0.6], "at": [0.0, 0.25, 0.0]},
+                {"id": "bar", "kind": "cylinder", "axis": "x", "radius": 0.014, "length": 1.2, "at": [0.0, 2.0, 0.0],
+                 "finish": "steel", "edge": 0.01, "bend": 0.1},
+                {"id": "roller", "kind": "cylinder", "axis": "x", "radius": 0.08, "length": 0.4, "at": [0, 0.08, 0],
+                 "edge": 0.02},
+                {"id": "box", "kind": "box", "size": [0.4, 0.5, 0.6], "at": [0.0, 0.25, 0.0], "edge": 0.01},
                 {"id": "ring", "kind": "ring", "at": [0.2, 3.0, 0.0], "strap": 0.5, "radius": 0.1, "tube": 0.014},
             ]
         }
@@ -54,9 +56,9 @@ def test_lengths_take_the_bodys_size_and_what_a_hand_closes_on_keeps_its_thickne
     half = carry.sized(FILE, 0.5)
     assert FILE == before  # the file itself is left alone
     bar, roller, box, ring = half["setups"]["gym"]["props"]
-    assert bar == {**before["setups"]["gym"]["props"][0], "length": 0.6, "at": [0.0, 1.0, 0.0]}
-    assert roller["radius"] == 0.04 and roller["length"] == 0.2
-    assert box["size"] == [0.2, 0.25, 0.3] and box["at"] == [0.0, 0.125, 0.0]
+    assert bar == {**before["setups"]["gym"]["props"][0], "length": 0.6, "at": [0.0, 1.0, 0.0], "bend": 0.05}
+    assert roller["radius"] == 0.04 and roller["length"] == 0.2 and roller["edge"] == 0.01
+    assert box["size"] == [0.2, 0.25, 0.3] and box["at"] == [0.0, 0.125, 0.0] and box["edge"] == 0.005
     assert (ring["strap"], ring["at"], ring["radius"], ring["tube"]) == (0.25, [0.1, 1.5, 0.0], 0.1, 0.014)
     assert half["poses"]["lean"]["hold"]["palm_r"] == {"prop": "bar", "at": 0.1}
     assert half["poses"]["lean"]["hold"]["palm_l"] == {"prop": "ring", "swing": [0.05, 0.0]}

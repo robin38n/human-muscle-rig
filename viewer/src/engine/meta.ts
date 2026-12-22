@@ -225,6 +225,17 @@ export interface ClipSpec {
   keys: KeySpec[];
 }
 
+/** What a prop is made of, as it looks: colours in sRGB, 0 to 255. */
+export interface Finish {
+  color: Vec3;
+  /** Of what lies back in it: the joints of concrete, the hand slot of a wooden box. */
+  deep?: Vec3;
+  /** Both in a dark scene. */
+  dark?: { color: Vec3; deep?: Vec3 };
+  metalness: number;
+  roughness: number;
+}
+
 /** A prop as a motion file and the metadata's setups describe it. */
 export interface PropSpec {
   id: string;
@@ -241,6 +252,12 @@ export interface PropSpec {
    * (`length`, `radius`: at rest). */
   anchor?: string;
   longest?: number;
+  /** What it is made of (`Meta.finishes`), or `none`: a mark for a hold, not drawn. */
+  finish?: string;
+  /** A box, a cylinder: metres by which its edges are rounded. */
+  edge?: number;
+  /** A bar whose ends turn down in a quarter circle of this radius, and each of its legs. */
+  bend?: number;
 }
 
 /** Poses, clips and equipment as data: the examples (`Meta.files.motion`) and files of one's own. */
@@ -324,6 +341,8 @@ export interface Meta {
   clips: Clip[];
   poses: Record<string, Pose>;
   setups: Record<string, Setup>;
+  /** What props are made of, by the word of their `finish`; metadata before 1.1.0 lists none. */
+  finishes?: Record<string, Finish>;
   anchors: Record<string, Anchor>;
   /** The body's mass by segment: each one's share, the joint carrying its centre, the centre's offset from it at rest. */
   masses?: { segment: string; joint: string; share: number; offset: Vec3 }[];

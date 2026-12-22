@@ -86,7 +86,7 @@ def renders(release, motion, poses, out, log):
 
     spec = yaml.safe_load(open(RIG / "shots.yaml", encoding="utf-8"))
     look = {"highlightColor": spec["highlight_color"], "roleColors": spec["role_colors"],
-            "xrayOpacity": spec["xray_opacity"], "propColor": spec["prop_color"]}  # fmt: skip
+            "xrayOpacity": spec["xray_opacity"]}  # fmt: skip
     width, height = spec["size"]
     shots = [{"name": f"pose_{name}", "pose": name, "view": VIEW} for name in poses]
     for clip in release.clips:

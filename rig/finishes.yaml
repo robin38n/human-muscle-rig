@@ -1,0 +1,32 @@
+# What equipment is made of: the `finish` of a prop (rig/motion/setups.yaml; docs/INTEGRATION.md, "Equipment"), and
+# `plain`, a prop without one.
+#
+# color  sRGB, 0-255, under the figure's own light; metalness and roughness as in glTF. Neutral, or as little coloured as
+#        wood is: red, orange, yellow and blue mean something on the figure, and green, the foam's, is left.
+# deep   the colour of what lies back in it: the joints of concrete, the hand slot of a wooden box
+# dark   color and deep in a dark scene, where the figure stays the brightest thing in the picture
+# The metadata lists them (`finishes`); a word of its own takes its place in pipeline/props.py `FINISHES` as well.
+
+plain: {color: [72, 76, 84], metalness: 0.0, roughness: 0.8}
+steel:
+  color: [172, 175, 180]
+  dark: {color: [140, 143, 148]}
+  metalness: 1.0
+  roughness: 0.4
+wood:
+  color: [220, 206, 182]
+  deep: [60, 52, 42]
+  dark: {color: [126, 111, 90], deep: [30, 26, 21]}
+  metalness: 0.0
+  roughness: 0.7
+concrete:
+  color: [244, 244, 241]
+  deep: [150, 151, 151]
+  dark: {color: [80, 83, 88], deep: [34, 36, 39]}
+  metalness: 0.0
+  roughness: 0.95
+padding: {color: [66, 69, 75], metalness: 0.0, roughness: 0.6}
+foam: {color: [88, 232, 152], metalness: 0.0, roughness: 0.85}
+rubber: {color: [72, 76, 84], dark: {color: [118, 122, 130]}, metalness: 0.0, roughness: 0.9}
+textile: {color: [128, 131, 137], metalness: 0.0, roughness: 1.0}
+tape: {color: [128, 131, 137], metalness: 0.0, roughness: 0.9}

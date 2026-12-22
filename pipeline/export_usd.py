@@ -15,7 +15,7 @@ import zipfile
 import numpy as np
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, UsdSkel, UsdUtils, Vt
 
-from . import export_glb, reduce
+from . import export_glb, props, reduce
 from . import model as model_module
 
 LAYER_PRIM = export_glb.LAYER_PRIM
@@ -201,11 +201,13 @@ def write(path, m, clips, info, rest_frame=True, double_sided=False, animated=Tr
     return os.path.getsize(path), starts
 
 
-def write_static(path, name, meshes, srgb, info):
-    """Write static meshes as a USDZ: /Setup (Xform, default prim) with one Mesh per mesh, all of one plain colour.
+def write_static(path, name, meshes, materials, info):
+    """Write static meshes as a USDZ: /Setup (Xform, default prim) with one Mesh per mesh, a subset of its faces for
+    each of its surfaces where it has several.
 
-    meshes: [{"name", "at" (its translation), "V", "F", "N"}], or in place of V, F and N `children`: an Xform with
-    meshes of the same form under it; srgb: the colour, 0-255.
+    meshes: [{"name", "at" (its translation), "surfaces": [(V, F, N, material)]}], or in place of the surfaces
+    `children`: an Xform with meshes of the same form under it; materials: `props.materials()`, of which the file holds
+    those it uses under /Setup/Materials, by their names.
     """
     work = tempfile.mkdtemp(prefix="usd-")
     try:
@@ -225,14 +227,20 @@ def write_static(path, name, meshes, srgb, info):
         stage.SetDefaultPrim(root.GetPrim())
         Usd.ModelAPI(root.GetPrim()).SetKind("component")
 
-        base = "/Setup/Materials/Prop"
-        material = UsdShade.Material.Define(stage, base)
-        surface = UsdShade.Shader.Define(stage, f"{base}/Surface")
-        surface.CreateIdAttr("UsdPreviewSurface")
-        surface.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*export_glb.linear(srgb)))
-        surface.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(0.8)
-        surface.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(0.0)
-        material.CreateSurfaceOutput().ConnectToSource(surface.ConnectableAPI(), "surface")
+        def bind(prim, name):
+            base = f"/Setup/Materials/{name}"
+            material = UsdShade.Material.Get(stage, base)
+            if not material:
+                look = materials[name]
+                material = UsdShade.Material.Define(stage, base)
+                surface = UsdShade.Shader.Define(stage, f"{base}/Surface")
+                surface.CreateIdAttr("UsdPreviewSurface")
+                color = Gf.Vec3f(*export_glb.linear(look["color"]))
+                surface.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f).Set(color)
+                surface.CreateInput("roughness", Sdf.ValueTypeNames.Float).Set(look["roughness"])
+                surface.CreateInput("metallic", Sdf.ValueTypeNames.Float).Set(look["metalness"])
+                material.CreateSurfaceOutput().ConnectToSource(surface.ConnectableAPI(), "surface")
+            UsdShade.MaterialBindingAPI.Apply(prim).Bind(material)
 
         def add(item, parent):
             if "children" in item:
@@ -241,17 +249,28 @@ def write_static(path, name, meshes, srgb, info):
                 for child in item["children"]:
                     add(child, f"{parent}/{item['name']}")
                 return
+            V, F, N = props.joined([surface[:3] for surface in item["surfaces"]])
             mesh = UsdGeom.Mesh.Define(stage, f"{parent}/{item['name']}")
             mesh.AddTranslateOp().Set(Gf.Vec3d(*(float(v) for v in item["at"])))
-            mesh.CreatePointsAttr(_vec3(item["V"]))
-            mesh.CreateFaceVertexCountsAttr(Vt.IntArray.FromNumpy(np.full(len(item["F"]), 3, np.int32)))
-            mesh.CreateFaceVertexIndicesAttr(Vt.IntArray.FromNumpy(item["F"].astype(np.int32).reshape(-1)))
-            mesh.CreateNormalsAttr(_vec3(item["N"]))
+            mesh.CreatePointsAttr(_vec3(V))
+            mesh.CreateFaceVertexCountsAttr(Vt.IntArray.FromNumpy(np.full(len(F), 3, np.int32)))
+            mesh.CreateFaceVertexIndicesAttr(Vt.IntArray.FromNumpy(F.astype(np.int32).reshape(-1)))
+            mesh.CreateNormalsAttr(_vec3(N))
             mesh.SetNormalsInterpolation(UsdGeom.Tokens.vertex)
             mesh.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
             mesh.CreateDoubleSidedAttr(False)
-            mesh.CreateExtentAttr(_vec3(np.stack([item["V"].min(0), item["V"].max(0)])))
-            UsdShade.MaterialBindingAPI.Apply(mesh.GetPrim()).Bind(material)
+            mesh.CreateExtentAttr(_vec3(np.stack([V.min(0), V.max(0)])))
+            if len(item["surfaces"]) == 1:
+                bind(mesh.GetPrim(), item["surfaces"][0][3])
+                return
+            first = 0
+            for _, faces, _, name in item["surfaces"]:
+                rows = Vt.IntArray(range(first, first + len(faces)))
+                subset = UsdGeom.Subset.CreateGeomSubset(mesh, name, UsdGeom.Tokens.face, rows, "materialBind")
+                bind(subset.GetPrim(), name)
+                first += len(faces)
+            family = UsdShade.MaterialBindingAPI(mesh)
+            family.SetMaterialBindSubsetsFamilyType(UsdGeom.Tokens.partition)  # each face in one of them
 
         for item in meshes:
             add(item, "/Setup")

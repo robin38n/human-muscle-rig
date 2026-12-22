@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { bandsOf, placeBands, stretched } from "./bands";
 import type { PropSpec } from "./meta";
-import { propsOf } from "./model";
+import { Materials, propsOf } from "./props";
 import { checked } from "./motionfile";
 
 const BAR: PropSpec = { id: "bar", kind: "cylinder", axis: "x", radius: 0.014, length: 1.2, at: [0, 2.3, 0] };
@@ -32,7 +32,7 @@ describe("a band (pipeline/props.py Prop.stretched)", () => {
   });
 
   it("puts the strand of a setup's group at its anchor's point, hidden where it is not taut", () => {
-    const group = propsOf("tied", [BAR, BAND]);
+    const group = propsOf("tied", [BAR, BAND], new Materials());
     const strand = group.getObjectByName("band")!.children[0]; // the node "band" of the band named so
     expect(strand.visible).toBe(false); // nothing to draw until the figure is shown
     const anchors = { instep_r: { joint: "foot_r", offset: [0, 0, 0.1], region: [] } };

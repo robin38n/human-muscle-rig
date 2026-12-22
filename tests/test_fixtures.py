@@ -1,6 +1,6 @@
 import numpy as np
 
-from pipeline import fixtures, pose
+from pipeline import fixtures, pose, props
 from pipeline.props import Prop
 from tests.shapes import chain_skeleton, tiny_clip, tiny_model
 
@@ -42,12 +42,16 @@ def test_the_picture_of_a_shot_holds_the_figure_and_its_equipment():
     assert np.allclose(lo, [-0.5, 0.0, 0.0]) and np.allclose(hi, [0.65, 2.02, 0.15])
 
 
-def test_props_are_drawn_as_solid_layers_of_the_prop_colour():
+def test_props_are_drawn_as_solid_layers_in_the_colours_of_what_they_are_made_of():
     from pipeline import render  # loads Blender
 
     bar = Prop("bar", "cylinder", (0.0, 2.0, 0.1), axis="x", radius=0.02, length=1.0)
-    (layer,) = render.prop_layers({"bar": bar}, [51, 102, 255])
+    box = Prop("box", "box", (0.6, 0.25, 0.1), size=(0.4, 0.5, 0.6), finish="wood")
+    layer, sides, slot = render.prop_layers({"bar": bar, "box": box})
     V, F = bar.mesh()
     assert np.array_equal(layer["V"], V) and np.array_equal(layer["F"], F) and layer["alpha"] == 1.0
-    assert layer["color"].shape == (len(V), 3) and np.allclose(layer["color"], [0.2, 0.4, 1.0])
-    assert render.prop_layers({}, [0, 0, 0]) == []
+    looks = props.materials()
+    for drawn, material in ((layer, "plain"), (sides, "wood"), (slot, "wood_deep")):
+        assert drawn["color"].shape == (len(drawn["V"]), 3)
+        assert np.allclose(drawn["color"], np.array(looks[material]["color"]) / 255)
+    assert render.prop_layers({}) == []

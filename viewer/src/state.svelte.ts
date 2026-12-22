@@ -166,6 +166,7 @@ export class Viewer {
       editing: () => this.editing,
     });
     this.#view.setBounds(() => this.figure.bounds());
+    this.#view.setRestored(() => this.#applyLook());
     this.handles = handles(this.figure.rig);
     this.#history = new History({ snapshot: () => this.#snapshot(), restore: (s) => this.#restore(s) });
     this.maker = new ClipMaker(this, { record: (kind) => this.#history.record(kind) });
@@ -323,7 +324,7 @@ export class Viewer {
     }
     beside.show(this.figure.variant, false);
     for (const m of Object.values(beside.models)) model.setMode(m!, this.mode, this.opacity);
-    beside.applyCentre(this.scene.centre === "on", look.resolveTheme(this.theme));
+    this.#dress(beside);
     beside.only("none"); // drawn in its pane only
     this.#other = new OtherBody(this, beside);
     this.#other.follow();
@@ -767,9 +768,16 @@ export class Viewer {
   #applyLook() {
     const theme = look.resolveTheme(this.theme);
     document.documentElement.dataset.theme = theme;
-    const { centre, ...scene } = this.scene;
-    this.#view.setLook({ theme, ...scene });
-    for (const figure of this.#figures()) figure.applyCentre(centre === "on", theme);
+    const { floor, background } = this.scene;
+    this.#view.setLook({ theme, floor, background });
+    for (const figure of this.#figures()) this.#dress(figure);
+  }
+
+  // The scene as it shows on a figure and its equipment.
+  #dress(figure: Figure) {
+    const theme = look.resolveTheme(this.theme);
+    figure.applyCentre(this.scene.centre === "on", theme);
+    figure.materials.setScene(theme, () => this.#view.room());
   }
 
   // The handles and marks as each pane draws them: the same points through the one camera.

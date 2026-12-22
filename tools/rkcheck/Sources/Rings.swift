@@ -1,9 +1,29 @@
-// Rings that hang on straps and bands (docs/INTEGRATION.md, "Equipment"): where a hold on a ring holds the hand, where
-// an app draws the ring and its strap, the nodes `ring` and `strap` under the ring's node of the setup file, and where
-// it draws a band between its ends. The document's Swift is in this file (tests/test_props.py); pipeline/props.py
-// `Prop.grip`, `Prop.held` and `Prop.stretched` are the reference.
+// Rings that hang on straps and bands (docs/INTEGRATION.md, "Equipment"): what a prop is made of, where a hold on a ring
+// holds the hand, where an app draws the ring and its strap, the nodes `ring` and `strap` under the ring's node of the
+// setup file, and where it draws a band between its ends. The document's Swift is in this file (tests/test_props.py);
+// pipeline/props.py `Prop.grip`, `Prop.held` and `Prop.stretched` are the reference.
+import CoreGraphics
 import RealityKit
 import simd
+
+/// What a prop is made of, an entry of the metadata's `finishes`: colours in sRGB, 0 to 255.
+struct Finish: Decodable {
+    struct Tones: Decodable { let color: [CGFloat]; let deep: [CGFloat]? }
+    let color: [CGFloat]
+    let deep: [CGFloat]?
+    let dark: Tones?
+    let metalness, roughness: Float
+
+    @MainActor func material(deep back: Bool = false, darkScene: Bool = false) -> PhysicallyBasedMaterial {
+        let tones = (darkScene ? dark : nil) ?? Tones(color: color, deep: deep)
+        let c = ((back ? tones.deep : nil) ?? tones.color).map { $0 / 255 }
+        var material = PhysicallyBasedMaterial()
+        material.baseColor = .init(tint: .init(red: c[0], green: c[1], blue: c[2], alpha: 1))
+        material.metallic = .init(floatLiteral: metalness)
+        material.roughness = .init(floatLiteral: roughness)
+        return material
+    }
+}
 
 enum Ring {
     static let strapWidth: Float = 0.038, strapThickness: Float = 0.003
@@ -105,13 +125,13 @@ extension FigureScene {
     func placeEquipment(setup name: String?, hold: [String: HoldTarget]?) {
         guard let name, let entity = setups[name] else { return }
         let world = jointWorld(meta, rig.jointTransforms, base: rig.transformMatrix(relativeTo: nil))
-        let materials = Self.collect(entity).compactMap { ($0 as? ModelEntity)?.model?.materials }.first ?? []
         for (id, parts) in bandParts(meta, setup: name, world: world) {
             guard let node = Self.collect(entity).first(where: { $0.name == id }),
-                  let radius = meta.setups[name]?.props.first(where: { $0.id == id })?.radius else { continue }
+                  let prop = meta.setups[name]?.props.first(where: { $0.id == id }), let radius = prop.radius,
+                  let finish = meta.finishes[prop.finish ?? "plain"] else { continue }
             var strand = node.children.first(where: { $0.name == "band" })
             if strand == nil {
-                let made = ModelEntity(mesh: .generateCylinder(height: 1, radius: radius), materials: materials)
+                let made = ModelEntity(mesh: .generateCylinder(height: 1, radius: radius), materials: [finish.material()])
                 made.name = "band"
                 node.addChild(made)
                 strand = made

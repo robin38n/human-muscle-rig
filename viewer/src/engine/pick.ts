@@ -75,7 +75,8 @@ export function createPicker(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
           [l.mesh.material, l.prepassMesh.visible, l.veilMesh.visible] = saved[i];
         });
       }
-      return pixel[2] === 255 ? pixel[0] + (pixel[1] << 8) : null;
+      const cell = pixel[0] + (pixel[1] << 8);
+      return pixel[2] === 255 && cell < cells ? cell : null; // the equipment's metal shines as bright as the mark
     },
     dispose() {
       target.dispose();

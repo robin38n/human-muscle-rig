@@ -68,7 +68,6 @@ const look = {
   highlightColor: fixture.highlightColor,
   roleColors: fixture.roleColors,
   xrayOpacity: fixture.xrayOpacity,
-  propColor: fixture.propColor,
 };
 
 function shotKey(variant, shot) {

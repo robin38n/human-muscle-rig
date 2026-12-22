@@ -14,8 +14,8 @@
 #            colour at its intensity. Normal view only; the highlight wins over a role.
 # stretched  true: also what the pose stretches, in the stretched colour at how far beyond the threshold.
 #
-# A pose or clip that names a `setup` is shown with its equipment, solid in `prop_color` in every mode, and
-# the picture is framed round figure and equipment together.
+# A pose or clip that names a `setup` is shown with its equipment, solid in its finishes (rig/finishes.yaml) in every
+# mode, and the picture is framed round figure and equipment together.
 
 size: [640, 760]
 highlight_color: [214, 48, 38]
@@ -26,7 +26,6 @@ role_colors:
   holds: {light: [255, 252, 135], full: [250, 245, 40]}
   stretched: {light: [125, 180, 250], full: [44, 114, 194]}
 xray_opacity: 0.22
-prop_color: [72, 76, 84]
 shots:
   # ---- rest pose
   - {name: rest_front, view: [0, 5]}

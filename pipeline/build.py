@@ -334,7 +334,7 @@ def run(log=print):
     ]
     carrier = _clip_carrier(m)
     carrier_digest = kept.key(carrier)
-    prop_color = props.color()
+    materials = props.materials()
     setup_meshes = {name: props.static_meshes(setup) for name, setup in motion.setups.items()}
     starts, _ = export_usd.timeline(clips, rest_frame=True)
 
@@ -376,10 +376,10 @@ def run(log=print):
                 fname = props.files(name)["usdz"]
                 _cached_file(
                     fname,
-                    lambda dst, n=name, ms=meshes: export_usd.write_static(str(dst), n, ms, prop_color, meta),
+                    lambda dst, n=name, ms=meshes: export_usd.write_static(str(dst), n, ms, materials, meta),
                     name,
                     meshes,
-                    prop_color,
+                    materials,
                     meta,
                 )
         return full_usdz_file.stat().st_size, lite_usdz_file.stat().st_size, bare_usdz_file.stat().st_size
@@ -422,10 +422,10 @@ def run(log=print):
                 fname = props.files(name)["glb"]
                 _cached_file(
                     fname,
-                    lambda dst, n=name, ms=meshes: export_glb.write_static(dst, n, ms, prop_color, meta),
+                    lambda dst, n=name, ms=meshes: export_glb.write_static(dst, n, ms, materials, meta),
                     name,
                     meshes,
-                    prop_color,
+                    materials,
                     meta,
                 )
         usdz_bytes, lite_usdz, bare_usdz = usd_future.result()

@@ -283,6 +283,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
             name: {"files": props.files(name), "props": [prop.describe() for prop in setup.values()]}
             for name, setup in motion.setups.items()
         },
+        "finishes": props.finishes(),
         "anchors": anchors.describe(sk, motion.anchors),
         "masses": balance.describe(sk),
         "stretch": {"threshold": stretch.STRETCHED, "full": stretch.FULL},

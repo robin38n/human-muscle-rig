@@ -3,7 +3,7 @@ import struct
 import zipfile
 
 import numpy as np
-from pxr import Usd, UsdGeom, UsdSkel
+from pxr import Usd, UsdGeom, UsdShade, UsdSkel
 
 from pipeline import export_glb, export_usd, model, props, verify
 from pipeline.checks import files as release_files
@@ -114,16 +114,50 @@ def test_usdz_package_is_aligned_uncompressed_and_reproducible(tmp_path):
             assert entry.date_time == (1980, 1, 1, 0, 0, 0)
 
 
+LOOKS = {
+    "plain": {"color": [72, 76, 84], "metalness": 0.0, "roughness": 0.8},
+    "steel": {"color": [172, 175, 180], "metalness": 1.0, "roughness": 0.4},
+    "wood": {"color": [220, 206, 182], "metalness": 0.0, "roughness": 0.7},
+    "wood_deep": {"color": [60, 52, 42], "metalness": 0.0, "roughness": 0.7},
+}
+
+
 def _setup_meshes():
     bar = props.Prop("bar", "cylinder", (0.0, 2.0, 0.1), axis="x", radius=0.02, length=1.0)
     box = props.Prop("box", "box", (0.5, 0.25, 0.0), size=(0.4, 0.5, 0.6))
     return props.static_meshes({"bar": bar, "box": box}), (bar, box)
 
 
-def test_setup_glb_has_a_node_for_each_prop_in_the_prop_colour(tmp_path):
+def test_setup_files_have_the_material_of_each_surface_by_its_name(tmp_path):
+    bar = props.Prop("bar", "cylinder", (0.0, 2.0, 0.1), axis="x", radius=0.02, length=1.0, finish="steel")
+    box = props.Prop("box", "box", (0.5, 0.25, 0.0), size=(0.4, 0.5, 0.6), finish="wood", edge=0.01)
+    mark = props.Prop("mark", "cylinder", (0.5, 0.5, 0.0), axis="x", radius=0.002, length=0.1, finish="none")
+    meshes = props.static_meshes({"bar": bar, "box": box, "mark": mark})
+    export_glb.write_static(tmp_path / "s.glb", "s", meshes, LOOKS, INFO)
+    export_usd.write_static(str(tmp_path / "s.usdz"), "s", meshes, LOOKS, INFO)
+    gltf, accessor = verify.read_glb(tmp_path / "s.glb")
+    assert [m["name"] for m in gltf["materials"]] == ["steel", "wood", "wood_deep"]  # those it uses
+    for listed in gltf["materials"]:
+        look, pbr = LOOKS[listed["name"]], listed["pbrMetallicRoughness"]
+        assert np.allclose(pbr["baseColorFactor"], [*export_glb.linear(look["color"]), 1.0], atol=1e-6)
+        assert (pbr["metallicFactor"], pbr["roughnessFactor"]) == (look["metalness"], look["roughness"])
+    drawn = [[p["material"] for p in mesh["primitives"]] for mesh in gltf["meshes"]]
+    assert drawn == [[0], [1, 2]] and "mesh" not in gltf["nodes"][3]  # the mark: a node with nothing under it
+    stage = Usd.Stage.Open(str(tmp_path / "s.usdz"))
+    bound = lambda prim: UsdShade.MaterialBindingAPI(prim).GetDirectBinding().GetMaterialPath().name  # noqa: E731
+    assert bound(stage.GetPrimAtPath("/Setup/bar")) == "steel" and stage.GetPrimAtPath("/Setup/mark")
+    subsets = UsdGeom.Subset.GetAllGeomSubsets(UsdGeom.Mesh(stage.GetPrimAtPath("/Setup/box")))
+    assert [bound(s.GetPrim()) for s in subsets] == ["wood", "wood_deep"]
+    family = UsdShade.MaterialBindingAPI(stage.GetPrimAtPath("/Setup/box")).GetMaterialBindSubsetsFamilyType()
+    assert family == UsdGeom.Tokens.partition  # else usdchecker refuses the file
+    faces = [len(accessor(p["indices"])) // 3 for p in gltf["meshes"][1]["primitives"]]
+    assert [len(s.GetIndicesAttr().Get()) for s in subsets] == faces
+
+
+def test_setup_glb_has_a_node_for_each_prop_in_the_plain_colour(tmp_path):
     meshes, (bar, box) = _setup_meshes()
     path = tmp_path / "rack.glb"
-    export_glb.write_static(path, "rack", meshes, (72, 76, 84), INFO)
+    export_glb.write_static(path, "rack", meshes, LOOKS, INFO)
     gltf, accessor = verify.read_glb(path)
     assert [n["name"] for n in gltf["nodes"]] == ["rack", "bar", "box"] and gltf["nodes"][0]["children"] == [1, 2]
     assert gltf["nodes"][1]["translation"] == list(bar.at) and gltf["nodes"][2]["translation"] == list(box.at)
@@ -133,14 +167,14 @@ def test_setup_glb_has_a_node_for_each_prop_in_the_prop_colour(tmp_path):
     assert np.allclose(color, [*export_glb.linear((72, 76, 84)), 1.0], atol=1e-6)
     assert 0.05 < color[0] < 0.07  # sRGB 72 is about 0.065 in linear light
     assert "BodyParts3D" in gltf["asset"]["extras"]["attribution"]
-    export_glb.write_static(tmp_path / "again.glb", "rack", meshes, (72, 76, 84), INFO)
+    export_glb.write_static(tmp_path / "again.glb", "rack", meshes, LOOKS, INFO)
     assert path.read_bytes() == (tmp_path / "again.glb").read_bytes()
 
 
 def test_setup_usdz_has_a_mesh_for_each_prop_and_is_reproducible(tmp_path):
     meshes, (bar, box) = _setup_meshes()
     for name in ("a.usdz", "b.usdz"):
-        export_usd.write_static(str(tmp_path / name), "rack", meshes, (72, 76, 84), INFO)
+        export_usd.write_static(str(tmp_path / name), "rack", meshes, LOOKS, INFO)
     assert (tmp_path / "a.usdz").read_bytes() == (tmp_path / "b.usdz").read_bytes()
     stage = Usd.Stage.Open(str(tmp_path / "a.usdz"))
     assert UsdGeom.GetStageUpAxis(stage) == "Y" and stage.GetDefaultPrim().GetPath() == "/Setup"

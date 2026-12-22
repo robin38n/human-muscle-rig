@@ -12,6 +12,7 @@ import * as model from "../engine/model";
 import type { Opened } from "../engine/motionfile";
 import { createPaletteTexture, paintPalette } from "../engine/palette";
 import { type Picker, createPicker } from "../engine/pick";
+import { Materials, loadSetups, propsOf, showSetup } from "../engine/props";
 import { type Angles, Rig, fromRotations, toRotations } from "../engine/rig";
 import { placeRings, ringGrip, ringHold, ringsOf } from "../engine/rings";
 import { type Role, type Roles, ROLES, roleColors } from "../engine/roles";
@@ -56,6 +57,8 @@ export interface FigureParts {
   files: Partial<Record<Variant, string>>;
   figures: Partial<Record<Variant, model.Model>>;
   setups: Map<string, THREE.Group>;
+  /** What the equipment is made of; without, all of it is plain. */
+  materials?: Materials;
   palette: THREE.DataTexture;
   veilPalette: THREE.DataTexture;
   pickers: Partial<Record<Variant, Picker>>;
@@ -133,6 +136,7 @@ export class Figure {
   #pick: ReturnType<typeof setTimeout> | undefined; // the pause before a pose stepped to is placed
   seen = new Set<string>(); // poses of the library or the open file placed once, which show at once from then on
   loadedSetups: Map<string, THREE.Group>; // the examples' and the library's, which a file's of their name hides
+  readonly materials: Materials;
   motion: MotionFiles;
   readonly examples: MotionFile;
   #hooks: FigureHooks;
@@ -149,6 +153,7 @@ export class Figure {
     this.model = parts.figures[parts.start]!;
     this.setups = parts.setups;
     this.loadedSetups = new Map(parts.setups);
+    this.materials = parts.materials ?? new Materials();
     this.only(null);
     this.palette = parts.palette;
     this.veilPalette = parts.veilPalette;
@@ -364,6 +369,7 @@ export class Figure {
         for (const m of [mesh.material ?? []].flat()) m.dispose();
       });
     }
+    this.materials.dispose();
     this.palette.dispose();
     this.veilPalette.dispose();
     for (const picker of Object.values(this.pickers)) picker!.dispose();
@@ -470,7 +476,7 @@ export class Figure {
   showSetup(name: string | null) {
     if (name && !this.setups.has(name)) throw new Error(`unknown setup ${name}`);
     this.setup = name;
-    model.showSetup(this.setups, name);
+    showSetup(this.setups, name);
   }
 
   // The rings of the setup on stage where the hands that hold them put them, else hanging (engine/rings.ts): the hold
@@ -650,7 +656,7 @@ export class Figure {
   // A setup of a library file on stage, where no example or file before it has its name; false where one has.
   addSetup(name: string, props: PropSpec[]): boolean {
     if (this.loadedSetups.has(name)) return false;
-    const group = model.propsOf(name, props);
+    const group = propsOf(name, props, this.materials);
     this.model.scene.parent?.add(group);
     this.loadedSetups.set(name, group);
     this.setups.set(name, group);
@@ -675,10 +681,10 @@ export class Figure {
       group?.removeFromParent();
       this.setups.delete(name);
     }
-    model.showSetup(this.loadedSetups, null); // one the file replaces stays hidden
+    showSetup(this.loadedSetups, null); // one the file replaces stays hidden
     for (const [name, group] of this.loadedSetups) this.setups.set(name, group); // the examples' back
     for (const [name, props] of Object.entries(opened?.setups ?? {})) {
-      const group = model.propsOf(name, props);
+      const group = propsOf(name, props, this.materials);
       stage?.add(group);
       this.setups.set(name, group);
     }
@@ -830,15 +836,16 @@ export async function loadFigure(
     const found = meta.files.motion && (await fetch(base + meta.files.motion));
     return found && found.ok ? found.json() : {};
   };
+  const materials = new Materials(meta.finishes);
   const own = body.id === "male" ? shelf : `${shelf}${body.id}/`; // the library of each body in a folder of its own
   const [loaded, setups, motion, shelved] = await Promise.all([
     Promise.all(variants.map((v) => model.loadModel(base + files[v], meta, palette, veilPalette, v))),
-    model.loadSetups(base, meta),
+    loadSetups(base, meta, materials),
     examples(),
     readLibrary(own),
   ]);
   const figures = Object.fromEntries(variants.map((v, i) => [v, loaded[i]]));
-  return { meta, body, files, figures, setups, palette, veilPalette, start, motion, library: shelved };
+  return { meta, body, files, figures, setups, materials, palette, veilPalette, start, motion, library: shelved };
 }
 
 /** A picker for each model of a figure, drawing the stage with the renderer. */

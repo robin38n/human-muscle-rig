@@ -4,6 +4,7 @@ import { type Look, createBackdrop } from "./backdrop";
 import type { Vec3, ViewSpec } from "./meta";
 import { FARTHEST, NEAREST } from "./navigate";
 import type { Pane } from "./panes";
+import { createRoom } from "./props";
 import { createScreen } from "./screen";
 
 /** Whether two views look at the same point from as far away, whatever the side. */
@@ -60,6 +61,10 @@ export interface View {
   setCamera(state: CameraState): void;
   /** Theme, floor and background of the picture. */
   setLook(look: Look): void;
+  /** What the metal of the equipment reflects, made when first asked for. */
+  room(): THREE.Texture;
+  /** Called when the GPU was taken away and is back: the `room` is another one then. */
+  setRestored(restored: () => void): void;
   /** Lets the GPU go: the drawing ends with it. */
   dispose(): void;
   /** Take the camera round what it looks at: `left` and `up` in radians, as navigate.ts `CameraAction`. */
@@ -421,8 +426,15 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene, densit
     controls.update();
   }
 
-  // a phone takes the GPU from a page in the background; three.js sets it up again, but nothing else asks for a frame
-  canvas.addEventListener("webglcontextrestored", () => (state.dirty = true));
+  let room: THREE.Texture | null = null;
+  let restored: (() => void) | null = null;
+  // a phone takes the GPU from a page in the background; three.js sets it up again, but not what was drawn there, and
+  // nothing else asks for a frame
+  canvas.addEventListener("webglcontextrestored", () => {
+    room = null;
+    restored?.();
+    state.dirty = true;
+  });
   const sized = new ResizeObserver(() => resize());
   sized.observe(canvas);
   resize(true);
@@ -431,6 +443,8 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene, densit
     split,
     panes,
     setBounds: (b) => (bounds = b),
+    room: () => (room ??= createRoom(renderer)),
+    setRestored: (r) => (restored = r),
     fitBack,
     paneAt: screen.paneAt,
     setView,
@@ -456,6 +470,7 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene, densit
     dispose() {
       sized.disconnect();
       controls.dispose();
+      room?.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },

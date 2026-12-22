@@ -235,7 +235,9 @@ describe.skipIf(!meta || !examples || !surfaces)("starting points and the librar
         ],
       },
     },
-    setups: { crate: { props: [{ id: "top", kind: "box", at: [0, 0.1, 0], size: [1, 0.2, 1] }] } },
+    setups: {
+      crate: { props: [{ id: "top", kind: "box", at: [0, 0.1, 0], size: [1, 0.2, 1], finish: "wood", edge: 0.01 }] },
+    },
   };
   const library = [
     { name: "shelf.json", text: JSON.stringify(SHELF) },
