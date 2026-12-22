@@ -1,11 +1,17 @@
+import { existsSync, readFileSync } from "node:fs";
+import { basename } from "node:path";
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
-import type { PropSpec } from "./meta";
-import { propsOf } from "./model";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Meta, PropSpec } from "./meta";
+import { loadSetups, propsOf } from "./model";
 import { hanging, held, placeRings, ringGrip, ringHold, ringsOf, ringTargets } from "./rings";
 
 const RING: PropSpec = { id: "ring_r", kind: "ring", at: [-0.25, 3, 0], strap: 0.5, radius: 0.104, tube: 0.014 };
 const v = (a: number[]) => new THREE.Vector3(...a);
+const dist = new URL("../../../unreleased/dist/", import.meta.url);
+const meta = new URL("human-muscle-rig.json", dist);
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe("rings (pipeline/props.py Prop.grip and Prop.held)", () => {
   it("holds a hand where the strap is taut: plumb, swung and leaning", () => {
@@ -63,5 +69,19 @@ describe("rings (pipeline/props.py Prop.grip and Prop.held)", () => {
       ringsOf([RING], null, {}, () => new THREE.Matrix4()),
     );
     expect(ring.position.toArray()).toEqual(hanging(RING).ring.position.toArray());
+  });
+
+  it.skipIf(!existsSync(meta))("finds both rings of the setup's file by the names it gives their parts", async () => {
+    // the loader's fetch, from the disk
+    vi.stubGlobal("fetch", async ({ url }: Request) => {
+      const bytes = readFileSync(new URL(basename(url), dist));
+      return { ok: true, status: 200, url, arrayBuffer: async () => new Uint8Array(bytes).buffer };
+    });
+    const { setups } = JSON.parse(readFileSync(meta, "utf8")) as Meta;
+    const loaded = await loadSetups("http://rig/", { setups: { rings: setups.rings } } as unknown as Meta);
+    for (const id of ["ring_r", "ring_l"]) {
+      const parts = loaded.get("rings")!.getObjectByName(id)!.children;
+      expect(parts.map((part) => part.name)).toEqual(["ring", "strap"]);
+    }
   });
 });

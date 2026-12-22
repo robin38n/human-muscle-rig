@@ -89,6 +89,8 @@ export async function loadSetups(base: string, meta: Meta): Promise<Map<string, 
   const loaded = await Promise.all(
     Object.entries(meta.setups).map(async ([name, setup]) => {
       const { scene } = await loader.loadAsync(base + setup.files.glb);
+      // the loader numbers names that repeat, and each ring's node holds a `ring` and a `strap` (engine/rings.ts)
+      scene.traverse((o) => (o.name = o.userData.name ?? o.name));
       for (const prop of setup.props ?? []) if (prop.kind === "band") scene.getObjectByName(prop.id)?.add(strand(prop));
       scene.name = name;
       scene.visible = false;
