@@ -70,6 +70,29 @@ def kinds(entry):
 
 
 @built
+def test_the_poses_lie_outside_of_every_range_rule_and_shape_somewhere_and_some_rotations_have_less_room():
+    meta, data = shipped()
+    outside = data["limits"]["poses"]
+    assert set(outside) == set(data["poses"])
+    found = {level: {b["rule"] for p in outside.values() for b in p.get(level, ())} for level in ("easy", "limit")}
+    rules = {rule["name"]: rule for rule in meta["jointRules"]["rules"]}
+    assert found["limit"] == {"range", "contact", *rules}
+    tables = {n: [t for p in r["parts"] for end in ("min", "max") for t in p.get(end, ())] for n, r in rules.items()}
+    eased = {name for name, ends in tables.items() if any("easy" in t for t in ends)}
+    assert eased <= found["easy"]
+    assert outside["squat_stand"] == {}  # an example stands within all of them
+    ranges = {j["name"]: j.get("limits", {}) for j in meta["joints"]}
+    less = 0
+    for room in data["limits"]["room"]:
+        now = data["poses"][room["pose"]]["angles"].get(room["joint"], {}).get(room["rotation"], 0)
+        for level in ("easy", "limit"):
+            (low, high), (first, last) = room[level], ranges[room["joint"]][room["rotation"]][level]
+            assert min(first, now) - 1e-6 <= low <= now <= high <= max(last, now) + 1e-6
+            less += low > first + 1 or high < last - 1
+    assert less > 5
+
+
+@built
 def test_the_cases_use_every_rule():
     meta, data = shipped()
     written, poses, clips = data["motion"]["poses"], data["poses"], data["clips"]

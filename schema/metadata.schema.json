@@ -168,6 +168,56 @@
       }
     },
     "drivers": {"description": "Movements the pose sampler adds by itself, as configured in rig/joints.yaml.", "type": "object"},
+    "jointRules": {
+      "description": "What the rotations of a pose leave each other, beside the range of each (`joints[].limits`): a body takes a pose that breaks none of these rules. How to read them: docs/INTEGRATION.md, Limits of a pose.",
+      "type": "object", "additionalProperties": false, "required": ["arms", "rules"],
+      "properties": {
+        "arms": {"description": "For each upper arm two unit vectors in the rest pose: `bone` points along the arm, `fore`, square to it, where the forearm points with the elbow bent 90. The angles `lift`, `plane`, `turn` and `rhythm` that rules take of an upper arm are measured by them.",
+                 "type": "object",
+                 "additionalProperties": {"type": "object", "additionalProperties": false, "required": ["bone", "fore"],
+                                          "properties": {"bone": {"$ref": "#/$defs/vec3"}, "fore": {"$ref": "#/$defs/vec3"}}}},
+        "rules": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "parts"],
+            "properties": {
+              "name": {"description": "The rule's name; it has an entry for each side and each joint of a chain it holds for.", "$ref": "#/$defs/id"},
+              "parts": {"description": "One: the sum `of` lies between its ends. Several share an oval: each sum over the end on its side of 0, squared, adds up to 1 at most.",
+                        "type": "array", "minItems": 1,
+                        "items": {"type": "object", "additionalProperties": false, "required": ["of"], "minProperties": 2,
+                                  "properties": {"of": {"$ref": "#/$defs/rotationSum"},
+                                                 "min": {"$ref": "#/$defs/ruleEnd"}, "max": {"$ref": "#/$defs/ruleEnd"}}}},
+              "until": {"description": "Degrees of the sum from which on the rule is not asked.",
+                        "type": "object", "additionalProperties": false, "required": ["limit"],
+                        "properties": {"easy": {"type": "number"}, "limit": {"type": "number"}}},
+              "period": {"description": "The sum is taken round the circle, at the turn nearest to the middle of its ends.", "const": 360}
+            }
+          }
+        }
+      }
+    },
+    "contact": {
+      "description": "Shapes that stand for the body where its parts meet, fitted to this body, and how far two of them may overlap (docs/INTEGRATION.md, Limits of a pose).",
+      "type": "object", "additionalProperties": false, "required": ["shapes", "pairs"],
+      "properties": {
+        "shapes": {
+          "type": "array", "minItems": 1,
+          "items": {"description": "A capsule: every point within `radius` metres of the line between its two `ends` (rest pose, model space), carried by `joint`.",
+                    "type": "object", "additionalProperties": false, "required": ["name", "joint", "ends", "radius"],
+                    "properties": {"name": {"$ref": "#/$defs/id"}, "joint": {"type": "string"},
+                                   "ends": {"type": "array", "items": {"$ref": "#/$defs/vec3"}, "minItems": 2, "maxItems": 2},
+                                   "radius": {"type": "number", "exclusiveMinimum": 0}}}
+        },
+        "pairs": {
+          "description": "The pairs of shapes that are asked, by the metres they may overlap (the sum of their radii less the distance between their lines). A pair not listed is not asked.",
+          "type": "array", "minItems": 1,
+          "items": {"type": "object", "additionalProperties": false, "required": ["overlap", "of"],
+                    "properties": {"overlap": {"type": "number", "minimum": 0},
+                                   "of": {"type": "array", "minItems": 1,
+                                          "items": {"type": "array", "items": {"$ref": "#/$defs/id"}, "minItems": 2, "maxItems": 2}}}}
+        }
+      }
+    },
     "chains": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
     "clips": {
       "type": "array",
@@ -259,6 +309,18 @@
     "cellRange": {"description": "The first and the last cell of a range.", "type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
     "vec3": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
     "range": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+    "rotationSum": {"description": "Named rotations (`joint.rotation`, or an upper arm's `lift`, `plane`, `turn` or `rhythm`) with a weight each: the degrees times the weights, summed.",
+                    "type": "object", "minProperties": 1, "propertyNames": {"pattern": "^[a-z][a-z0-9_]*\\.[a-z_]+$"}, "additionalProperties": {"type": "number"}},
+    "ruleEnd": {
+      "description": "An end in degrees: the sum of its tables. A table gives `limit` and, where the rule has one, `easy`, read off by the sums `by` at the entries of `at`: a number without `by`; with one, a value for each entry and straight lines between them, the first and the last beyond; with two, rows by the first and columns by the second.",
+      "type": "array", "minItems": 1,
+      "items": {"type": "object", "additionalProperties": false, "required": ["by", "at", "limit"],
+                "properties": {"by": {"type": "array", "maxItems": 2, "items": {"$ref": "#/$defs/rotationSum"}},
+                               "at": {"type": "array", "maxItems": 2, "items": {"type": "array", "minItems": 2, "items": {"type": "number"}}},
+                               "easy": {"$ref": "#/$defs/tableValues"}, "limit": {"$ref": "#/$defs/tableValues"}}}
+    },
+    "tableValues": {"anyOf": [{"type": "number"}, {"type": "array", "minItems": 2, "items": {"type": "number"}},
+                              {"type": "array", "minItems": 2, "items": {"type": "array", "minItems": 2, "items": {"type": "number"}}}]},
     "rgb": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 255}, "minItems": 3, "maxItems": 3},
     "use": {
       "description": "Example data: the muscles the pose or clip uses, by role (drives, assists, holds), each structure id (with its side) with an intensity from 0 (barely) to 1 (at its hardest). A structure takes one role.",

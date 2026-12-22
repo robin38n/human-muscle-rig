@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pipeline import build, catalog, metadata, model, pose
+from pipeline import build, catalog, limits, metadata, model, pose
 from pipeline.paths import BUILD, DIST
 
 META = DIST / "human-muscle-rig.json"
@@ -260,6 +260,7 @@ def test_on_the_shipped_file_poses_and_limits_leave_the_key_and_a_joint_or_an_an
     for joint in same["joints"]:  # a moved limit
         for limit in joint.get("limits", {}).values():
             limit["limit"] = [limit["limit"][0] - 1.0, limit["limit"][1] + 1.0]
+    same["jointRules"]["rules"], same["contact"]["shapes"] = [], []
     assert metadata.skeleton_key(same) == key
     moved = copy.deepcopy(data)
     moved["joints"][5]["position"][1] += 0.001  # a joint's rest position, 1 mm
@@ -268,6 +269,44 @@ def test_on_the_shipped_file_poses_and_limits_leave_the_key_and_a_joint_or_an_an
     point = next(a for a in moved["anchors"].values() if "offset" in a)
     point["offset"][0] += 0.001
     assert metadata.skeleton_key(moved) != key
+
+
+@built
+def test_the_rules_and_shapes_name_joints_and_rotations_of_the_file_and_are_those_of_the_repository():
+    data = json.loads(META.read_text(encoding="utf-8"))
+    dofs = {j["name"]: set(j["dof"]) for j in data["joints"]}
+    arms = data["jointRules"]["arms"]
+    for rule in data["jointRules"]["rules"]:
+        tables = [t for p in rule["parts"] for end in ("min", "max") for t in p.get(end, ())]
+        for named in [p["of"] for p in rule["parts"]] + [by for t in tables for by in t["by"]]:
+            for key in named:
+                joint, _, rotation = key.rpartition(".")
+                assert rotation in dofs[joint] or (joint in arms and rotation in limits.ARM), (rule["name"], key)
+        for t in tables:
+            assert np.shape(t["limit"]) == tuple(len(grid) for grid in t["at"]) and len(t["by"]) == len(t["at"])
+    shapes = {s["name"]: s for s in data["contact"]["shapes"]}
+    assert all(s["joint"] in dofs for s in shapes.values())
+    pairs = [tuple(p) for entry in data["contact"]["pairs"] for p in entry["of"]]
+    assert {n for p in pairs for n in p} == set(shapes) and len(set(map(frozenset, pairs))) == len(pairs)
+
+
+def test_a_rule_without_a_limit_or_with_an_unknown_entry_is_refused():
+    table = {"by": [], "at": [], "limit": 10}
+    rule = {"name": "locked", "parts": [{"of": {"j1.flexion": 1}, "max": [table]}]}
+
+    def ruled(**more):
+        return {**stub(), "jointRules": {"arms": {}, "rules": [{**rule, **more}]}}
+
+    metadata.validate(ruled())
+    for wrong in (
+        {"parts": [{"of": {"j1.flexion": 1}}]},
+        {"parts": [{"of": {"j1.flexion": 1}, "max": [{"by": [], "at": []}]}]},
+        {"twirl": 1},
+        {"parts": []},
+    ):
+        with pytest.raises(Exception) as raised:
+            metadata.validate(ruled(**wrong))
+        assert "ValidationError" in type(raised.value).__name__
 
 
 # ---- metadata.build with and without the lighter model

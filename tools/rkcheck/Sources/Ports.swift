@@ -13,6 +13,7 @@ struct PortsFile: Codable {
     var surfaces: PortSurfaces
     var poses: [String: PortPose]  // by pose of `motion`
     var clips: [String: PortClip]  // by clip of `motion`
+    var limits: PortLimits         // what its poses lie outside of ("Limits of a pose")
 }
 
 struct PortSurfaces: Codable {
@@ -66,6 +67,25 @@ struct PortClip: Codable {
 struct TimedReach: Codable {
     var time: Double
     var reach: [String]  // thigh and upper arm joints of the limbs that reach, from `time` on
+}
+
+struct PortLimits: Codable {
+    var poses: [String: [String: [PortBreach]]]  // by pose of `motion` and level (`limit`, `easy`): what it lies outside of
+    var room: [PortRoom]
+}
+
+struct PortBreach: Codable {
+    var rule: String  // the name of a rule, "range" or "contact"
+    var of: [String]  // the rotations it is about, or the two shapes
+    var by: Double    // how far outside: degrees, for shapes metres
+}
+
+struct PortRoom: Codable {
+    var pose: String
+    var joint: String
+    var rotation: String
+    var limit: [Double]  // the lowest and the highest angle with the others as the pose has them
+    var easy: [Double]
 }
 
 struct TimedPlumb: Codable {

@@ -293,6 +293,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
         ],
         "chains": sk.chains,
         "drivers": sk.config.get("drivers", {}),
+        **limits.described(sk),
         "clips": [
             {
                 "name": clip["name"],

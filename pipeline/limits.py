@@ -1,6 +1,6 @@
 """What a body can take, from rig/limits.yaml (ADR 22): the range of each rotation (`load`), what the rotations leave
 each other (`rules`) and the shapes that keep its parts out of each other (`contact`), the last two as the metadata has
-them (`jointRules`, `contact`).
+them (`described`: `jointRules`, `contact`).
 
 `Together` asks poses for all three: what a pose lies outside of (`outside`), how far one rotation may go with the
 others as they are (`room`) and which allowed pose lies near one that is not (`settled`).
@@ -275,8 +275,8 @@ RULE = {"of", "by", "at", "min", "max", "until", "oval", "less"}  # what an entr
 
 
 def rules(skeleton, path=PATH):
-    """The rules of `together` as the metadata has them (`jointRules`): one entry for each side and each joint of a
-    chain, every name spelled out.
+    """The rules of `together` as the metadata has them (`jointRules.rules`): one entry for each side and each joint of
+    a chain, every name spelled out.
 
     {"name", "parts": [{"of": {"joint.rotation": weight}, "min": [table], "max": [table]}], "until": {level: degrees},
     "period": 360}. A table gives {"by": [{"joint.rotation": weight}], "at": [[degrees]], "easy", "limit"}, and an end
@@ -389,6 +389,20 @@ def _limb(skeleton, joint):
     return skeleton.names[j] if j >= 0 else None
 
 
+def described(skeleton, path=PATH):
+    """The metadata's `jointRules` ({"arms": {upper arm: {"bone", "fore"}}, "rules"}: the arms' directions that
+    `Together.arm` measures by) and `contact`; nothing for a skeleton without rules or shapes."""
+    ruled, touching = rules(skeleton, path), contact(skeleton, path)
+    measured = {
+        arm: {name: pose.rounded(v) for name, v in zip(("bone", "fore"), arm_bones(skeleton, arm))}
+        for arm in arms(skeleton)
+    }
+    return {
+        **({"jointRules": {"arms": measured, "rules": ruled}} if ruled else {}),
+        **({"contact": touching} if touching["shapes"] else {}),
+    }
+
+
 class Breach(NamedTuple):
     """What a pose lies outside of: a rotation's own range ("range"), a rule by its name, or two shapes that overlap too
     far ("contact"); the rotations or the shapes it is about; and by how much, in degrees or, for shapes, in metres."""
@@ -499,7 +513,7 @@ class Together:
         self.arms = {arm: arm_bones(sk, arm) for arm in arms(sk)}
         named = [f"{joint}.{rotation}" for joint in sk.names for rotation in sk.axes.get(joint, ())]
         self.column = {key: k for k, key in enumerate(named + [f"{arm}.{what}" for arm in self.arms for what in ARM])}
-        ranged = [(joint, rotation) for joint, rotations in self.ranges.items() for rotation in rotations]
+        ranged = [(joint, rotation) for joint in sk.names for rotation in self.ranges.get(joint, ())]
         self._ranged = [self.column[f"{joint}.{rotation}"] for joint, rotation in ranged]
         self._ends = {
             level: np.array([self.ranges[joint][rotation][level] for joint, rotation in ranged], float).reshape(-1, 2)

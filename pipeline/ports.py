@@ -3,9 +3,10 @@
 A motion file in the public form whose poses and clips use every rule of posing at least once, and what the pipeline
 makes of it step by step: the angles each pose spells out (twins, chains, `base`), the local rotations of the solve,
 the turn and root translation of the placement, the rotations with the legs that reach, and for a clip the frames
-sampled from its keys before and after placement. A port of `Rig.solve`, `Holds` and `Motion.sample` meets these
-values without the pipeline, step by step, so that a difference names the rule it lies in. The surface points that
-the floor rule and the holds on a plane rest with are a rule on the GLB's vertices (`surfaces`), not a list.
+sampled from its keys before and after placement; and what the poses lie outside of (`limits`, ADR 22). A port of
+`Rig.solve`, `Holds`, `Motion.sample` and `Together` meets these values without the pipeline, step by step, so that a
+difference names the rule it lies in. The surface points that the floor rule and the holds on a plane rest with are a
+rule on the GLB's vertices (`surfaces`), not a list.
 """
 
 import numpy as np
@@ -25,6 +26,20 @@ EXAMPLES = (
     "ring_support",  # hands on rings, swung and leaning: where the rings and their straps are drawn
 )
 PINS = {"flat_palm": {"pin": True}, "ball": {"pin": True}}
+# rotations of a pose whose room `limits` gives: bounded by ranges, by rules, by shapes and by what is outside already
+ROOMS = (
+    ("squat_stand", "thigh_r", "flexion"),
+    ("squat_stand", "shin_l", "rotation"),
+    ("squat_bottom", "foot_r", "dorsiflexion"),
+    ("chin_up_hang", "scapula_l", "elevation"),
+    ("shoulder_low", "upper_arm_r", "abduction"),
+    ("shoulder_low", "upper_arm_l", "rotation"),
+    ("shoulder_high", "forearm_r", "flexion"),
+    ("chains", "spine_04", "rotation"),
+    ("past_the_rules", "thigh_l", "flexion"),
+    ("past_the_rules", "upper_arm_r", "horizontal"),
+)
+EASED = ("easy_high", "past_the_rules", "legs_too_wide")  # poses of which `limits` says it at the easy ends as well
 FLOOR_STEP = 3  # the floor rule takes every third vertex of each layer (pose.floor_offset)
 DIGITS = 6  # decimals of angles, rotations and translations, as in the metadata
 
@@ -152,6 +167,23 @@ def cases(motion):
                     **{"upper_arm" + side: {"flexion": -115, "abduction": 8} for side in ("_r", "_l")},
                 },
             },
+            # poses no body takes: what the rotations leave each other and what the shapes keep apart (`limits`)
+            "past_the_rules": {
+                "angles": {
+                    "thigh_r": {"flexion": 150, "abduction": -25, "rotation": -50},
+                    "shin_r": {"rotation": 40},
+                    "foot_r": {"dorsiflexion": 38},
+                    "thigh_l": {"flexion": -40, "abduction": 10},
+                    "shin_l": {"flexion": 140},
+                    "scapula_r": {"protraction": 25, "elevation": -10, "upward": 20},
+                    "upper_arm_r": {"flexion": 178, "abduction": -10.5},
+                    "forearm_r": {"flexion": 145},
+                    "upper_arm_l": {"flexion": 150, "abduction": -40},
+                    "hand_l": {"flexion": -115},
+                    "index_01_l": {"flexion": -30},
+                }
+            },
+            "legs_too_wide": {"angles": {"thigh": {"abduction": 80}, "forearm_r": {"flexion": 160}}},
             # placed by gravity: hanging with the legs raised in front, held on the bar's line (free to slide along it
             # as well), and propped on straight arms on top of the bar, authored upright: each turned about the bar
             "hang_legs_forward": {
@@ -375,6 +407,33 @@ def _resting(motion, holds):
     }
 
 
+def _limits(motion):
+    """{"poses": {pose: {level: [{"rule", "of", "by"}]}}, "room": [...]}: what the angles of each pose lie outside of
+    (limits.Together.outside), {} for a pose inside, those of EASED at both levels; and how far the rotations of ROOMS
+    may go."""
+    together = limits.Together(motion.skeleton)
+    angles = {name: motion.angles(spec, f"pose {name}") for name, spec in motion.poses.items()}
+    outside = {
+        name: {
+            level: [{"rule": b.rule, "of": list(b.of), "by": _tidy(b.by)} for b in found]
+            for level in limits.LEVELS
+            if (level == "limit" or name in EASED) and (found := together.outside(a, level))
+        }
+        for name, a in angles.items()
+    }
+    room = [
+        {
+            "pose": name,
+            "joint": joint,
+            "rotation": rotation,
+            **{level: _round(together.room(joint, rotation, angles[name], level)) for level in limits.LEVELS},
+        }
+        for name, joint, rotation in ROOMS
+        if name in angles
+    ]
+    return {"poses": outside, "room": room}
+
+
 def reference(m, data):
     """The reference data of the motion file `data` (public form) on the rigged model `m`: `data` and what the
     pipeline makes of each of its poses and clips, from `data` alone."""
@@ -429,7 +488,13 @@ def reference(m, data):
     points = {fixtures.FLOOR: sum(len(range(0, len(layer.V), FLOOR_STEP)) for layer in m.layers.values())}
     points.update({name: len(s["weights"]) // 4 for name, s in surface.items()})
     surfaces = {"vertices": {name: len(layer.V) for name, layer in m.layers.items()}, "floorStep": FLOOR_STEP}
-    return {"motion": data, "surfaces": {**surfaces, "points": points}, "poses": poses, "clips": clips}
+    return {
+        "motion": data,
+        "surfaces": {**surfaces, "points": points},
+        "poses": poses,
+        "clips": clips,
+        "limits": _limits(motion),
+    }
 
 
 def write(path, m, motion):
