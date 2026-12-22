@@ -137,7 +137,7 @@ poses:
     public: true
     pelvis: {flexion: 18}
     spine: {flexion: [-9, -8, -5, -1, 0]}
-    thigh: {flexion: 18, abduction: 86, rotation: 35}
+    thigh: {flexion: 18, abduction: 86, rotation: 37}
     upper_arm: {abduction: 70, horizontal: -15}
   pancake:
     public: true
