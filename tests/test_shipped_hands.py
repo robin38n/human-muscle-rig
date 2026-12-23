@@ -1,5 +1,5 @@
 """The rig's places on the built models, and the hands of the shipped poses and clips: palms flat on the floor (ADR 5),
-fingers and thumb round the bar (ADR 7)."""
+fingers and thumb round the bar (ADR 30)."""
 
 import json
 
@@ -127,7 +127,7 @@ def test_the_palms_lie_flat_in_the_floor_poses_and_in_every_frame_of_the_push_up
 
 
 def filled_body(spacing=0.008):
-    """The rest body of the shipped GLB filled on a lattice, each cell bound like its nearest vertex.
+    """The skin of the shipped GLB filled on a lattice, each cell bound like its nearest vertex.
 
     Points (n, 3), joints and weights (n, 4): enough for the centre of mass of a posed figure of uniform density.
     """
@@ -137,14 +137,10 @@ def filled_body(spacing=0.008):
     from pipeline import voxel
 
     gltf, accessor = verify.read_glb(DIST / "human-muscle-rig.glb")
-    V, J, W, F = [], [], [], []
-    for primitive in gltf["meshes"][0]["primitives"]:
-        attributes = primitive["attributes"]
-        F.append(accessor(primitive["indices"]).reshape(-1, 3).astype(np.int64) + sum(len(v) for v in V))
-        V.append(accessor(attributes["POSITION"]).astype(np.float64))
-        J.append(accessor(attributes["JOINTS_0"]).astype(np.int64))
-        W.append(accessor(attributes["WEIGHTS_0"]).astype(np.float64))
-    V, J, W, F = np.concatenate(V), np.concatenate(J), np.concatenate(W), np.concatenate(F)
+    (skin,) = (p for p in gltf["meshes"][0]["primitives"] if p["extras"]["layer"] == "skin")
+    F = accessor(skin["indices"]).reshape(-1, 3).astype(np.int64)
+    V, J, W = (accessor(skin["attributes"][name]) for name in ("POSITION", "JOINTS_0", "WEIGHTS_0"))
+    V, J, W = V.astype(np.float64), J.astype(np.int64), W.astype(np.float64)
     grid = voxel.Grid.around(V.min(0), V.max(0), spacing, pad=2)
     cells = grid.world(np.argwhere(ndimage.binary_fill_holes(voxel.voxelize(V, F, grid))))
     nearest = cKDTree(V).query(cells)[1]
