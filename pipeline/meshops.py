@@ -233,6 +233,21 @@ def surface_points(V, F, spacing):
     return np.concatenate(points), np.concatenate(faces)
 
 
+def stretches(V, P, F):
+    """How many times its length every face has where it is drawn out most and least when its points go from V to P:
+    (faces, 2). A face without an area has 1."""
+    a, b = V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]
+    along = a / np.maximum(np.linalg.norm(a, axis=1, keepdims=True), 1e-12)
+    normal = np.cross(a, b)
+    across = np.cross(normal / np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12), along)
+    flat = np.stack([np.stack([(a * e).sum(axis=1), (b * e).sum(axis=1)], axis=1) for e in (along, across)], axis=1)
+    whole = np.linalg.norm(normal, axis=1) > 2e-10
+    out = np.ones((len(F), 2))
+    moved = np.stack([P[F[whole, 1]] - P[F[whole, 0]], P[F[whole, 2]] - P[F[whole, 0]]], axis=2)
+    out[whole] = np.linalg.svd(moved @ np.linalg.inv(flat[whole]), compute_uv=False)
+    return out
+
+
 def shell_faces(F):
     """Source indices and closed faces for two copies of a patch joined along their rim, outer copy first."""
     used, f = np.unique(F, return_inverse=True)

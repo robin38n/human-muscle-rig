@@ -48,7 +48,7 @@ from .checks.colour import (  # noqa: F401
     role_shares,
     role_view,
 )
-from .checks.cover import check_cover
+from .checks.cover import check_cover, check_raised
 from .checks.files import (  # noqa: F401
     FILES,
     _metadata,
@@ -215,6 +215,10 @@ def covered(source, values):
     return check_cover(source.release(), source.motion, values)
 
 
+def raised(source, values):
+    return check_raised(source.release())
+
+
 def limits_hold(source, values, variant="full"):
     together, ends = source.ends()
     m = source.rigged if variant == "full" else source.lite
@@ -329,6 +333,7 @@ def _table():
         "broad muscles lie close",
         "limbs out of the trunk",
         FileCheck("skin and fat cover", covered),
+        FileCheck("skin of raised arms", raised),
         FileCheck("limits hold", limits_hold),
         "anchors and props",
         "grip on a bar",

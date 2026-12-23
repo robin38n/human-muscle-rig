@@ -113,3 +113,12 @@ def test_the_edges_two_faces_share_come_with_both_and_the_neighbours_they_make()
         assert np.allclose(own[[k]] @ np.append(V, [[9, 9, 9]], axis=0), V[beside].mean(axis=0))
         assert np.allclose(mean[[k]] @ np.append(V, [[9, 9, 9]], axis=0), V[beside[beside != k]].mean(axis=0))
     assert mean[[len(V)]].sum() == 0  # a point without neighbours
+
+
+def test_the_stretch_of_a_face_is_the_most_and_the_least_it_is_drawn_out_in_its_plane():
+    V, F = sphere()
+    turn = np.linalg.qr(np.random.default_rng(0).normal(size=(3, 3)))[0]
+    assert np.allclose(meshops.stretches(V, 1.5 * V @ turn, F), 1.5)
+    flat, face = np.array([[0.0, 0, 0], [1, 0, 0], [0, 1, 0]]), np.array([[0, 1, 2], [0, 1, 1]])
+    drawn = flat * [2.0, 0.5, 1.0] @ turn
+    assert np.allclose(meshops.stretches(flat, drawn, face), [[2.0, 0.5], [1.0, 1.0]])  # the second has no area

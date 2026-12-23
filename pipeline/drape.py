@@ -26,6 +26,9 @@ MIDDLE = (0.012, 0.045)  # metres from the midline up to which no weight goes to
 # the two sides' would pull the skin over the spine apart
 STAY = 0.02  # how much a point keeps to the weights it came with
 SHRUNK = 0.35  # share of the cost of stretching that shrinking has: loose skin wrinkles
+# skin gives easily up to FREE of its length and then less and less: how much its cost grows with the square of what it
+# is stretched further, counted up to MOST; without it the end of a fold took it all
+FREE, STIFF, MOST = 0.35, 4.0, 1.6
 SINK = 3e3  # per square metre: the cost of sinking into what lies beneath
 LIFT = 6e2  # and of standing off it
 LOOSE = (1.5, 0.004)  # the skin may stand off by its depth at rest times the first and the second more
@@ -279,7 +282,7 @@ class _Fit:
         self.columns = parallel.runs(len(self.used), -(-len(self.used) // parallel.jobs()))
         alike = parallel.tmap(lambda r: np.einsum("npck,npcl->nkl", self.places[r], self.places[r]), self.rows)
         self.alike = np.concatenate(alike) / len(M)  # how the places go together
-        size = np.linalg.eigvalsh(self.alike)[:, -1]
+        self.size = size = np.linalg.eigvalsh(self.alike)[:, -1]
         self.fair = FAIR * sheet.degree
         steep = abs(sheet.graph) @ ((abs(sheet.graph) @ np.ones(n)) / sheet.area)
         self.bound = 4 * sheet.degree * (size + SMOOTH) + 2 * sheet.area * (SINK * size + STAY) + 2 * EVEN * steep
@@ -313,19 +316,32 @@ class _Fit:
 
     def _stretched(self, x):
         """Of points `x` in some poses: (the edges between them, axis by axis, their lengths, how much longer they are
-        than at rest, what that costs)."""
+        than at rest, what that costs, how far past FREE they are stretched)."""
         sheet = self.sheet
         spans = [step @ x[..., c] for c, step in enumerate(sheet.steps)]
         now = np.sqrt(sum(s * s for s in spans))
         change = now - sheet.length[:, None]
-        return spans, now, change, sheet.cost[:, None] * np.where(change > 0, 1, SHRUNK)
+        over = np.clip(change / sheet.length[:, None] - FREE, 0, MOST)
+        return spans, now, change, sheet.cost[:, None] * np.where(change > 0, 1 + STIFF * over**2, SHRUNK), over
+
+    def _bound(self, x, each):
+        """What the steps are divided by, a point each: they are as short as the steepest of its edges asks."""
+        sheet = self.sheet
+
+        def steepest(part):
+            over = self._stretched(x[:, part])[-1]
+            return (STIFF * over * (3 * over + 2 * FREE)).max(axis=1)
+
+        steep = sheet.cost * np.max(each(steepest, self.poses), axis=0)
+        steep = 5.2 * np.bincount(np.r_[sheet.a, sheet.b], np.r_[steep, steep], minlength=len(x))
+        return self.bound + steep * self.size
 
     def _pull(self, x, to, much, force, each):
         """What the stretched edges and the structures beneath do to the points `x` in every pose, into `force`."""
         sheet = self.sheet
 
         def pulled(part):
-            spans, now, change, cost = self._stretched(x[:, part])
+            spans, now, change, cost, _ = self._stretched(x[:, part])
             pull = 2 * cost * change / np.maximum(now, 1e-9)
             g = np.stack([back @ (pull * s) for back, s in zip(sheet.backs, spans)], axis=-1).astype(np.float32)
             g += (2 * sheet.area[:, None] * much[:, part])[..., None] * (x[:, part] - to[:, part])
@@ -380,6 +396,7 @@ class _Fit:
                 each(posed, self.rows)
                 if k % CONTACTS == 0:
                     to, much = self.under.pull(x, self.depth)
+                    bound = self._bound(x, each)
                 self._pull(x, to, much, force, each)
                 slope = np.concatenate(each(by_joint, self.rows)) / poses_
                 if not alone:
@@ -388,12 +405,12 @@ class _Fit:
                 if takes is not None:
                     beyond = self.beyond(y, takes, each)
                     slope += SPARE * min(1.0, 1.5 * k / steps) * sheet.area[:, None] * beyond
-                new = _simplex(np.where(barred, -1e3, y - slope / self.bound[:, None]))
+                new = _simplex(np.where(barred, -1e3, y - slope / bound[:, None]))
                 new[~self.moves] = w[~self.moves]
                 if ((y - new) * (new - w)).sum() > 0:  # the momentum points uphill: begin it anew
                     faster = 1.0
                 before, w, speed = w, new, faster
-        _, _, change, cost = self._stretched(x)
+        _, _, change, cost, _ = self._stretched(x)
         share = np.average((change > sheet.length[:, None]).mean(axis=1), weights=sheet.cost * sheet.length**2)
         return w, share, np.sqrt((cost * change**2).sum() / poses_ / sheet.area.sum())
 

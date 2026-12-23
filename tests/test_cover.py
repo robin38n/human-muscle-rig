@@ -272,8 +272,8 @@ def _stretched(built, beneath, name):
 def test_raising_the_arms_draws_on_the_skin_of_the_flank_not_on_a_strip_of_it(built, beneath):
     times, area, matrices = _stretched(built, beneath, "arms_overhead")
     # Taken from the muscles beneath alone, the weights tore it 11 times its length at the end of the armpit's fold.
-    assert np.average(times > 3, weights=area) < 0.004
-    assert np.quantile(times, 0.999) < 4.1  # her 4.04 at the end of the armpit's fold, smooth in the render
+    assert np.average(times > 3, weights=area) < 0.0003  # 0.01 %
+    assert np.quantile(times, 0.999) < 3  # 2.5 on him, 2.8 on her, at the end of the armpit's fold
     shown, hit = cover.through(built.layers["skin"], [], matrices)
     assert shown / hit < 0.0005
 
@@ -281,7 +281,7 @@ def test_raising_the_arms_draws_on_the_skin_of_the_flank_not_on_a_strip_of_it(bu
 @pytest.mark.parametrize("name", ["squat_bottom", "pancake", "chin_up_hang", "front_split"])
 def test_the_skin_hardly_stretches_beyond_three_times_in_deep_poses(built, beneath, name):
     times, area, _ = _stretched(built, beneath, name)
-    assert np.average(times > 3, weights=area) < 0.006
+    assert np.average(times > 3, weights=area) < 0.0005  # at most 0.03 %
 
 
 # arms as people raise them, and the share of the skin round the shoulder that may be drawn to more than twice its

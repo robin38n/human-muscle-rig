@@ -1199,3 +1199,20 @@ def measure(m, cover, frames, patches=()):
         return tuple(a / max(b, 1) for a, b in (skin_, fat_))
 
     return dict(zip(frames, parallel.tmap(one, list(frames.values()))))
+
+
+def drawn_out(skin, matrices):
+    """What a pose, given by skin matrices, does to the skin: the shares of its area at rest that it draws out to over
+    twice and to over three times their length, and of what is seen of it from the directions an app views from
+    (rays.VIEWED) the share lit as if it looked over 60 degrees elsewhere than it does."""
+    from . import pose, rays
+
+    V, F = skin.V.astype(np.float64), skin.F.astype(np.int64)
+    P = pose.skin(V, skin.joints, skin.weights, matrices)
+    area, most = meshops.face_areas(V, F), meshops.stretches(V, P, F)[:, 0]
+    turns = np.einsum("nk,nkij->nij", skin.weights, matrices[skin.joints][:, :, :3, :3])  # as a viewer turns a normal
+    lit = _unit(_unit(np.einsum("nij,nj->ni", turns, skin.N))[F].sum(axis=1))
+    looks = _unit(np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]))
+    askew = (lit * looks).sum(axis=1) < 0.5
+    seen = np.concatenate([rays.first_hits(P, F, d, rays.STEP)[0] for d in rays.DIRECTIONS[rays.VIEWED]])
+    return *(float(area[most > times].sum() / area.sum()) for times in (2, 3)), float(askew[seen].mean())
