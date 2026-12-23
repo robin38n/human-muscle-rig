@@ -14,7 +14,7 @@ const run = (command, ...args) => execFileSync(command, args, { cwd: root, stdio
 
 const scratch = mkdtempSync(join(tmpdir(), "last-release-"));
 try {
-  run("gh", "release", "download", "--pattern", "*.zip", "--dir", scratch);
+  run("gh", "release", "download", "--pattern", "human-muscle-rig*.zip", "--dir", scratch); // not the source meshes beside them
   const files = join(scratch, "files");
   for (const zip of readdirSync(scratch)) run("unzip", "-q", "-j", join(scratch, zip), "-d", files);
   for (const id of BODIES) {

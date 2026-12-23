@@ -1,32 +1,40 @@
-"""The source data (sources.py): a download goes on where it stopped, and starts over where it came down damaged."""
+"""The source data (sources.py): a download goes on where it stopped, and our copy stands in where the archive has not
+this very file."""
 
 import hashlib
 import io
+from urllib.error import URLError
 
 import pytest
 
 from pipeline import sources
 
 DATA = bytes(range(256)) * 4
+ARCHIVE, COPY = "http://archive/", "http://copy/"
 
 
 class Server:
-    """Has DATA and answers a range of it, cut off after `most` bytes; `asked`: where each range began."""
+    """Both places, each with its bytes (None: it does not answer), and answers a range of them, cut off after `most`;
+    `asked`: the place and where the range began."""
 
     def __init__(self):
-        self.asked, self.most = [], len(DATA)
+        self.asked, self.most, self.has = [], None, {ARCHIVE: DATA, COPY: DATA}
 
     def open(self, request, timeout):
+        place = request.full_url.removesuffix("a.bin")
         start = int(request.get_header("Range").removeprefix("bytes=").removesuffix("-"))
-        self.asked.append(start)
+        self.asked.append((place, start))
+        if self.has[place] is None:
+            raise URLError("no answer")
         answer = type("Answer", (io.BytesIO,), {"status": 206})
-        return answer(DATA[start:][: self.most])
+        return answer(self.has[place][start:][: self.most])
 
 
 @pytest.fixture
 def server(monkeypatch, tmp_path):
-    spec = {"file": "a.bin", "url": "http://x/a.bin", "sha256": hashlib.sha256(DATA).hexdigest(), "bytes": len(DATA)}
+    spec = {"file": "a.bin", "url": ARCHIVE + "a.bin", "sha256": hashlib.sha256(DATA).hexdigest(), "bytes": len(DATA)}
     monkeypatch.setattr(sources, "SOURCES", {"a": spec})
+    monkeypatch.setattr(sources, "COPIES", COPY)
     monkeypatch.setattr(sources, "CACHE", tmp_path)
     (tmp_path / "sources").mkdir()
     server = Server()
@@ -34,11 +42,12 @@ def server(monkeypatch, tmp_path):
     return server
 
 
-def test_a_download_cut_short_goes_on_where_it_stopped(server, tmp_path):
+def test_a_download_cut_short_goes_on_where_it_stopped(server):
     server.most = 1000
     with pytest.raises(RuntimeError, match="in part"):
         sources.fetch("a")
-    assert sources.fetch("a").read_bytes() == DATA and server.asked == [0, 1000]
+    server.asked.clear()
+    assert sources.fetch("a").read_bytes() == DATA and server.asked == [(ARCHIVE, 1000)]
 
 
 def test_a_download_that_came_down_whole_is_not_asked_for_again(server, tmp_path):
@@ -46,8 +55,16 @@ def test_a_download_that_came_down_whole_is_not_asked_for_again(server, tmp_path
     assert sources.fetch("a").read_bytes() == DATA and server.asked == []
 
 
-def test_a_damaged_download_is_removed_and_starts_over(server, tmp_path):
+def test_a_damaged_download_is_removed(server, tmp_path):
     (tmp_path / "sources" / "a.bin.part").write_bytes(b"x" + DATA[1:])
-    with pytest.raises(RuntimeError, match="damaged"):
+    server.has[COPY] = None
+    with pytest.raises(URLError):
         sources.fetch("a")
-    assert sources.fetch("a").read_bytes() == DATA and server.asked == [0]
+    server.asked.clear()
+    assert sources.fetch("a").read_bytes() == DATA and server.asked == [(ARCHIVE, 0)]
+
+
+@pytest.mark.parametrize("archive", [None, b"x" + DATA[1:], DATA[:500], DATA + b"x"])
+def test_our_copy_stands_in_where_the_archive_has_not_this_file(server, archive):
+    server.has[ARCHIVE] = archive
+    assert sources.fetch("a").read_bytes() == DATA and server.asked == [(ARCHIVE, 0), (COPY, 0)]

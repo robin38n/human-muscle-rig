@@ -8,6 +8,8 @@ from .paths import CACHE
 
 BASE = "https://dbarchive.biosciencedbc.jp/data/bodyparts3d/LATEST/"
 BASE_3 = "https://dbarchive.biosciencedbc.jp/data/bodyparts3d/20110915/"
+# the pinned files once more, unchanged: the archive replaces files without notice
+COPIES = "https://github.com/robin38n/human-muscle-rig/releases/download/v1.1.0/"
 SOURCES = {
     "bp3d_meshes": {
         "file": "isa_BP3D_4.0_obj_99.zip",
@@ -47,7 +49,8 @@ def sha256(path):
 
 
 def fetch(name):
-    """Path of a verified source file, downloading it on one connection if it is not cached."""
+    """Path of a verified source file, downloaded if it is not cached: from the archive, or our copy where the archive
+    does not give this very file."""
     src = SOURCES[name]
     path = CACHE / "sources" / src["file"]
     if path.exists():
@@ -55,12 +58,22 @@ def fetch(name):
             raise RuntimeError(f"{path} does not match the pinned checksum; delete it and fetch again")
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_suffix(path.suffix + ".part")
+    try:
+        part = _download(src, src["url"], path.with_suffix(path.suffix + ".part"))
+    except (OSError, RuntimeError) as error:
+        print(f"not from the archive ({error}): taking our copy", file=sys.stderr)
+        part = _download(src, COPIES + src["file"], path.with_suffix(path.suffix + ".copy"))
+    part.rename(path)
+    return path
+
+
+def _download(src, url, part):
+    """`part` holding the whole verified file, on one connection."""
     have = part.stat().st_size if part.exists() else 0
     if have < src["bytes"]:
         # one connection, resumable: the archive is slow and its terms forbid heavy load
         request = urllib.request.Request(
-            src["url"], headers={"User-Agent": "human-muscle-rig build", "Range": f"bytes={have}-"}
+            url, headers={"User-Agent": "human-muscle-rig build", "Range": f"bytes={have}-"}
         )
         print(f"fetching {src['file']} ({src['bytes'] / 1e6:.0f} MB, resuming at {have / 1e6:.0f} MB)", file=sys.stderr)
         with (
@@ -73,6 +86,5 @@ def fetch(name):
             raise RuntimeError(f"{src['file']} came down in part: fetch again to go on from there")
     if sha256(part) != src["sha256"]:
         part.unlink()
-        raise RuntimeError(f"{src['file']} came down damaged and is removed: fetch it again")
-    part.rename(path)
-    return path
+        raise RuntimeError(f"{src['file']} came down damaged or is another file, and is removed")
+    return part
