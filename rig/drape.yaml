@@ -3,14 +3,16 @@
 # some leg and some bend of the others, so that few poses show much. A joint that never turns here would be free to take
 # the weight of another one beside it. Degrees, as rig/motion/ writes them.
 
-arm:                 # flexion, abduction, horizontal, rotation, and how far the shoulder is raised besides
+# flexion, abduction, horizontal, rotation, and how far the shoulder is raised besides; each one that a body can take
+# (`arm_turn` in limits.yaml)
+arm:
   - [0, 30, 0, 0]
   - [0, 60, 0, -30]
   - [0, 90, 0, 0]
   - [0, 90, 0, 60]
   - [0, 120, 0, 30]
-  - [0, 150, 0, 30]
-  - [0, 170, 0, 0]
+  - [0, 150, 0, 45]
+  - [0, 170, 0, 55]
   - [30, 0, 0, 30]
   - [60, 0, 0, 0]
   - [90, 0, 0, -45]
@@ -18,7 +20,7 @@ arm:                 # flexion, abduction, horizontal, rotation, and how far the
   - [120, 0, 0, 0]
   - [150, 0, 0, 30]
   - [175, 0, 0, 0]
-  - [175, 0, 0, 45]
+  - [175, 0, 0, 30]
   - [163, 12, 0, -57, 21]   # hanging, the palms away from the face and towards it
   - [158, -5, 0, -7, 21]
   - [165, 0, 0, 20, 14]

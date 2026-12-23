@@ -6,7 +6,7 @@ from functools import partial
 
 import numpy as np
 
-from .. import cover, drape, gpu, limits, pose, rays
+from .. import cover, drape, gpu, pose, rays
 from . import body, keep_worst
 
 # share of the rays from the directions an app views from (rays.VIEWED) that meet the layer from behind or something
@@ -67,23 +67,30 @@ def check_cover(release, motion, values=None):
     return ok, f"{len(frames)} poses and frames, what shows of the " + "; ".join(parts)
 
 
-RAISED = ("abduction", "flexion")  # both arms out to the side and forwards, to 120 degrees and to the end of the range
-RAISED_LIMITS = {  # shares, a tenth to a fifth over the worst of both bodies; before drape.STIFF and unfold.lit:
-    "of the skin over twice its length": 0.033,  # 3.3 % of his
-    "over three times": 0.0019,  # 0.45 % of his, 0.23 of hers
-    "of what is seen lit over 60 degrees askew": 0.0055,  # 0.72 % of his, 0.71 of hers
+# both arms raised, forwards and out to the side, to the end; sideways they have to turn out from about 120 degrees on
+# (`arm_turn` in rig/limits.yaml)
+ARMS = {
+    " ".join(f"{rotation} {angle}" for rotation, angle in arm.items()): arm
+    for arm in ({"flexion": 120}, {"flexion": 150}, {"flexion": 180}, {"abduction": 120},
+                {"abduction": 150, "rotation": 45}, {"abduction": 170, "rotation": 55})
+}  # fmt: skip
+# shares: before a skin that stiffens as it stretches and is lit as a raised arm lays it (drape.STIFF, unfold.lit)
+# 3.4, 0.45 and 1.07 % on him, 2.1, 0.23 and 0.95 on her; its inside showed on 0.12 % with the fit cut short (ROUNDS)
+RAISED_LIMITS = {
+    "of the skin over twice its length": 0.033,
+    "over three times": 0.0019,
+    "of what is seen lit over 60 degrees askew": 0.0085,
+    "from its inside": 0.0005,
 }
 
 
 def check_raised(release):
     """What raised arms do to the skin (cover.drawn_out)."""
     skin, sk = release.cover.layers["skin"], release.cover.skeleton
-    ends = limits.load(sk)["upper_arm_r"]
-    poses = {f"{way} {angle:g}": {way: angle} for way in RAISED for angle in (120.0, ends[way]["limit"][1])}
-    found = {name: cover.drawn_out(skin, drape.matrices(sk, {"upper_arm": arm})) for name, arm in poses.items()}
+    found = {name: cover.drawn_out(skin, drape.matrices(sk, {"upper_arm": arm})) for name, arm in ARMS.items()}
     parts, ok = [], True
     for k, (what, limit) in enumerate(RAISED_LIMITS.items()):
         worst = max(found, key=lambda name: found[name][k])
         ok &= found[worst][k] <= limit
         parts.append(f"{found[worst][k]:.2%} {what} ({worst}; limit {limit:.2%})")
-    return ok, f"arms raised {len(poses)} ways: at most " + ", ".join(parts)
+    return ok, f"arms raised {len(ARMS)} ways: at most " + ", ".join(parts)

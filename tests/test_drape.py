@@ -48,6 +48,10 @@ def test_the_poses_stay_within_the_joints_and_show_every_arm_with_other_legs():
                 for name, angle in angles.items():
                     lo, hi = ranges[joint][name]["limit"]
                     assert lo <= angle <= hi, (joint, name, angle)
+    can = limits.Together(skeleton)
+    for spec in (*poses, *data["unfolded"], *data["open"]):  # their arms, each that a body can take
+        arm = {f"{joint}_r": spec[joint] for joint in ("upper_arm", "shoulder", "scapula") if joint in spec}
+        assert not can.outside(arm), arm
     together = {(tuple(p["upper_arm"].values()), tuple(p["thigh"].values())) for p in poses}
     assert len(together) == len(poses)
     for name, angles in data["bent"].items():  # every bend comes, as often as the others

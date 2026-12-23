@@ -1224,7 +1224,7 @@ def measure(m, cover, frames, patches=()):
 def drawn_out(skin, matrices):
     """What a pose, given by skin matrices, does to the skin: the shares of its area at rest that it draws out to over
     twice and to over three times their length, and of what is seen of it from the directions an app views from
-    (rays.VIEWED) the share lit as if it looked over 60 degrees elsewhere than it does."""
+    (rays.VIEWED) the shares lit as if it looked over 60 degrees elsewhere than it does, and met from its inside."""
     from . import pose, rays
 
     V, F = skin.V.astype(np.float64), skin.F.astype(np.int64)
@@ -1234,5 +1234,8 @@ def drawn_out(skin, matrices):
     lit = _unit(_unit(np.einsum("nij,nj->ni", turns, skin.N))[F].sum(axis=1))
     looks = _unit(np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]))
     askew = (lit * looks).sum(axis=1) < 0.5
-    seen = np.concatenate([rays.first_hits(P, F, d, rays.STEP)[0] for d in rays.DIRECTIONS[rays.VIEWED]])
-    return *(float(area[most > times].sum() / area.sum()) for times in (2, 3)), float(askew[seen].mean())
+    seen, inside = (
+        np.concatenate(a) for a in zip(*(rays.first_hits(P, F, d, rays.STEP) for d in rays.DIRECTIONS[rays.VIEWED]))
+    )
+    stretched = (float(area[most > times].sum() / area.sum()) for times in (2, 3))
+    return *stretched, float(askew[seen].mean()), float(inside.mean())

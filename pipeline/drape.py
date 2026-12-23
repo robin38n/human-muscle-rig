@@ -38,8 +38,11 @@ SPARE = 15.0  # what the weight beyond a point's four strongest joints comes to 
 AROUND = 8  # rounds of taking a point together with its neighbours to say which its strongest are
 HEAL, OUT_OF_LINE = 2, 0.001  # turns of giving points that a pose moves this many metres out of line other joints
 ALIKE = 0.004  # metres that a change of a whole joint costs such a point in every pose
-ROUNDS = (300, 500, 120)  # steps with all joints, while that cost grows, and with the four each point keeps, each turn
-AGAIN = (60, 200, 80)  # the same from weights that were fitted before
+# steps with all joints, while that cost grows, and with the four each point keeps: each turn, and the last
+ROUNDS = (300, 500, 120, 120)
+# the same from weights that were fitted before. Its last turn is the skin's last: with 80 or 120 steps it was not at
+# rest yet and folded through itself at the top of a raised arm
+AGAIN = (60, 200, 80, 800)
 CONTACTS = 25  # steps after which the structures beneath are looked up again
 BESIDE = 400  # points that a thread works out at once, in all poses
 
@@ -454,7 +457,7 @@ def fitted(V, F, W, wide, mirror, m, free, log=print, rounds=ROUNDS):
     w, _, _ = fit.descend(w, rounds[1], barred, takes)
     spare = fit.beyond(w, takes) | barred
     for turn in range(HEAL + 1):  # settle all together, then give single points out of line other joints
-        w, share, strain = fit.descend(w, rounds[2], spare, alone=True)
+        w, share, strain = fit.descend(w, rounds[3 if turn == HEAL else 2], spare, alone=True)
         full = np.zeros_like(given)
         np.put_along_axis(full, fit.joints, w, axis=1)
         open_ = np.where(side < MIDDLE[0], 0, 1)[:, None] | ~girdle
