@@ -1,6 +1,6 @@
 // Rings that hang on straps and bands (docs/INTEGRATION.md, "Equipment"): what a prop is made of, where a hold on a ring
 // holds the hand, where an app draws the ring and its strap, the nodes `ring` and `strap` under the ring's node of the
-// setup file, and where it draws a band between its ends. The document's Swift is in this file (tests/test_props.py);
+// setup file, and where it draws a band between its ends. The document's Swift is in this file (tests/test_docs_refs.py);
 // pipeline/props.py `Prop.grip`, `Prop.held` and `Prop.stretched` are the reference.
 import CoreGraphics
 import RealityKit

@@ -170,3 +170,24 @@ def test_the_version_is_one():
     for path, pattern in named.items():
         found = re.search(pattern, (ROOT / path).read_text(encoding="utf-8"), re.M)
         assert found and found[1] == version, path
+
+
+@pytest.mark.parametrize(
+    "heading, source",
+    [("### Motion files", "Motion"), ("### Compact clip files", "Compact"), ("## Equipment", "Rings"),
+     ("## Testing a port", "Ports")],
+)  # fmt: skip
+def test_the_swift_of_the_guide_is_what_the_realitykit_check_compiles(heading, source):
+    """Every line of Swift under a heading of docs/INTEGRATION.md, in its order, is in the file of tools/rkcheck that
+    the RealityKit check builds and runs (comments aside)."""
+    text = (ROOT / "docs" / "INTEGRATION.md").read_text(encoding="utf-8").split(f"\n{heading}\n", 1)[1]
+    section = text.split("\n## ", 1)[0]
+
+    def code(text):
+        return [c for c in (line.split("//")[0].strip() for line in text.splitlines()) if c]
+
+    compiled = iter(code((ROOT / "tools/rkcheck/Sources" / f"{source}.swift").read_text(encoding="utf-8")))
+    lines = [line for block in re.findall(r"```swift\n(.*?)```", section, re.S) for line in code(block)]
+    assert lines
+    for line in lines:
+        assert line in compiled, f"not in {source}.swift (or not in this order): {line}"

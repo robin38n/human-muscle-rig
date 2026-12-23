@@ -1,6 +1,6 @@
 // Reference data for ports in Swift: the types of docs/INTEGRATION.md ("Testing a port") that read
 // human-muscle-rig.ports.json with a plain JSONDecoder, and check 15, which reads the file with them. Every line of the
-// document's Swift there is in this file (tests/test_ports.py). MotionFile, HoldTarget and TimedHold are Motion.swift's.
+// document's Swift there is in this file (tests/test_docs_refs.py). MotionFile, HoldTarget and TimedHold are Motion.swift's.
 import Foundation
 import simd
 

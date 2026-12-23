@@ -225,22 +225,3 @@ def test_the_surface_rule_takes_from_the_glb_the_points_the_pipeline_rests_with(
         V, joints, weights = (np.concatenate(part) for part in zip(*picks))
         assert len(P) == len(V) == count, name
         assert np.array_equal(P, V) and np.array_equal(J, joints) and np.array_equal(W, weights), name
-
-
-def test_the_swift_of_testing_a_port_is_what_the_realitykit_check_compiles():
-    """Every line of Swift under "Testing a port" in docs/INTEGRATION.md, in its order, is in tools/rkcheck's
-    Ports.swift (comments aside), which the RealityKit check builds and runs."""
-    text = (ROOT / "docs" / "INTEGRATION.md").read_text(encoding="utf-8")
-    section = text.split("\n## Testing a port\n", 1)[1].split("\n## ", 1)[0]
-    blocks = re.findall(r"```swift\n(.*?)```", section, re.S)
-
-    def code(lines):
-        return [c for c in (line.split("//")[0].strip() for line in lines) if c]
-
-    source = code((ROOT / "tools" / "rkcheck" / "Sources" / "Ports.swift").read_text(encoding="utf-8").splitlines())
-    assert blocks
-    for block in blocks:
-        at = 0
-        for line in code(block.splitlines()):
-            assert line in source[at:], f"not in Ports.swift (or not in this order): {line}"
-            at = source.index(line, at) + 1

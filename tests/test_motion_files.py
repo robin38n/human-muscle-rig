@@ -291,25 +291,6 @@ def test_the_build_bakes_the_examples_as_pipeline_motion_does_for_the_swift_chec
         assert all(len(q) == clip["frames"] for q in frames["rotations"].values())
 
 
-def test_the_swift_of_the_integration_document_is_what_the_realitykit_check_compiles():
-    """Every line of Swift under "Motion files" in docs/INTEGRATION.md, in its order, is in tools/rkcheck's
-    Motion.swift (comments aside), which the RealityKit check builds and runs."""
-    text = (ROOT / "docs" / "INTEGRATION.md").read_text(encoding="utf-8")
-    section = text.split("\n### Motion files\n", 1)[1].split("\n## ", 1)[0]
-    blocks = re.findall(r"```swift\n(.*?)```", section, re.S)
-
-    def code(lines):
-        return [c for c in (line.split("//")[0].strip() for line in lines) if c]
-
-    source = code((ROOT / "tools" / "rkcheck" / "Sources" / "Motion.swift").read_text(encoding="utf-8").splitlines())
-    assert blocks
-    for block in blocks:
-        at = 0
-        for line in code(block.splitlines()):
-            assert line in source[at:], f"not in Motion.swift (or not in this order): {line}"
-            at = source.index(line, at) + 1
-
-
 pickled = pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
 
 

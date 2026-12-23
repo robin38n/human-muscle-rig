@@ -112,22 +112,3 @@ def test_the_release_is_one_flat_folder_of_files_named_after_the_model_and_summe
     assert sorted(line.split("  ", 1)[1] for line in sums) == sorted(
         p.name for p in files if "SHA256SUMS" not in p.name
     )
-
-
-def test_the_swift_of_compact_clip_files_is_what_the_realitykit_check_compiles():
-    """Every line of Swift under "Compact clip files" in docs/INTEGRATION.md, in its order, is in tools/rkcheck's
-    Compact.swift (comments aside), which the RealityKit check builds and runs."""
-    text = (ROOT / "docs" / "INTEGRATION.md").read_text(encoding="utf-8")
-    section = text.split("\n### Compact clip files\n", 1)[1].split("\n## ", 1)[0]
-    blocks = re.findall(r"```swift\n(.*?)```", section, re.S)
-
-    def code(lines):
-        return [c for c in (line.split("//")[0].strip() for line in lines) if c]
-
-    source = code((ROOT / "tools" / "rkcheck" / "Sources" / "Compact.swift").read_text(encoding="utf-8").splitlines())
-    assert blocks
-    for block in blocks:
-        at = 0
-        for line in code(block.splitlines()):
-            assert line in source[at:], f"not in Compact.swift (or not in this order): {line}"
-            at = source.index(line, at) + 1

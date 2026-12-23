@@ -295,26 +295,6 @@ def test_a_ring_is_listed_as_the_metadata_schema_asks_and_its_files_hold_ring_an
     assert [material for *_, material in replace(RING, finish="wood").drawn()] == ["wood", "textile"]
 
 
-def test_the_swift_of_equipment_is_what_the_realitykit_check_compiles():
-    """Every line of Swift under "Equipment" in docs/INTEGRATION.md, in its order, is in tools/rkcheck's Rings.swift
-    (comments aside), which the RealityKit check builds and runs."""
-    import re
-
-    text = (ROOT / "docs" / "INTEGRATION.md").read_text(encoding="utf-8")
-    section = text.split("\n## Equipment\n", 1)[1].split("\n## ", 1)[0]
-    blocks = re.findall(r"```swift\n(.*?)```", section, re.S)
-    assert blocks
-
-    def code(lines):
-        return [line.split("//")[0].strip() for line in lines if line.split("//")[0].strip()]
-
-    source = code((ROOT / "tools" / "rkcheck" / "Sources" / "Rings.swift").read_text(encoding="utf-8").splitlines())
-    at = 0
-    for line in code("\n".join(blocks).splitlines()):
-        assert line in source[at:], f"not in Rings.swift (or not in this order): {line}"
-        at = source.index(line, at) + 1
-
-
 TIED = {"id": "bar", "kind": "cylinder", "axis": "x", "radius": 0.014, "length": 1.2, "at": [0.0, 2.3, 0.0]}
 BAND = {"id": "band", "kind": "band", "at": [-0.08, 2.29, 0.01], "anchor": "instep_r", "length": 1.0, "longest": 2.5,
         "radius": 0.006}  # fmt: skip
