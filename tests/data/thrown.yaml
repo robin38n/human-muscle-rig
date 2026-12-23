@@ -15,9 +15,9 @@ poses:
     base: flat_hand
     hold: {flat_palm: floor, heel_r: floor, ball_r: floor}
     root: {flexion: 127.8}
-    upper_arm: {flexion: 114.8, abduction: -1.6, rotation: -2.5}
-    radius: {supination: -160}
-    hand: {flexion: -92.7, deviation: -2.7}
+    upper_arm: {flexion: 112.42, abduction: -4.01, rotation: 0.35}
+    radius: {supination: -158.9}
+    hand: {flexion: -94.3, deviation: -7.3}
     thigh_r: {flexion: 127.4, abduction: -13.6, rotation: -10}
     shin_r: {flexion: 27, rotation: -9.9}
     foot_r: {dorsiflexion: 27, inversion: -2.2}
@@ -28,7 +28,9 @@ poses:
     base: hands_and_front_foot_down
     hold: {flat_palm: floor, ball_r: floor}
     root: {flexion: 137.2}
-    upper_arm: {flexion: 124.2, abduction: -1.16, rotation: -2.5}
+    hand: {flexion: -94.46, deviation: -7.7}
+    radius: {supination: -158.79}
+    upper_arm: {flexion: 121.61, abduction: -3.8, rotation: 0.6}
     thigh_r: {flexion: 123.7, abduction: -8.7, rotation: -10.8}
     shin_r: {flexion: 2, rotation: 0}
     foot_r: {dorsiflexion: -10.7, inversion: 0}
@@ -38,7 +40,9 @@ poses:
   pushing:                          # the heel up, the knee straightening
     base: leaving
     root: {flexion: 131.7}
-    upper_arm: {flexion: 118.7, abduction: -1.42, rotation: -2.5}
+    hand: {flexion: -94.37, deviation: -7.47}
+    radius: {supination: -158.85}
+    upper_arm: {flexion: 116.23, abduction: -3.93, rotation: 0.45}
     thigh_r: {flexion: 126.6, abduction: -12.7, rotation: -11.2}
     shin_r: {flexion: 18}
     foot_r: {dorsiflexion: 14}
@@ -47,7 +51,9 @@ poses:
   pushed:
     base: leaving
     root: {flexion: 134.7}
-    upper_arm: {flexion: 121.7, abduction: -1.28, rotation: -2.5}
+    hand: {flexion: -94.42, deviation: -7.59}
+    radius: {supination: -158.82}
+    upper_arm: {flexion: 119.16, abduction: -3.86, rotation: 0.53}
     thigh_r: {flexion: 124.8, abduction: -10.6, rotation: -10}
     shin_r: {flexion: 9}
     foot_r: {dorsiflexion: 2.2}
@@ -56,9 +62,9 @@ poses:
   lifted:                           # the front leg as at the takeoff, the body turned 5 further: the ball rises
     base: flat_hand
     root: {flexion: 142.2}
-    upper_arm: {flexion: 129.2, abduction: -0.92, rotation: -2.5}
-    radius: {supination: -160}
-    hand: {flexion: -92.7, deviation: -2.7}
+    upper_arm: {flexion: 126.49, abduction: -3.68, rotation: 0.72}
+    radius: {supination: -158.73}
+    hand: {flexion: -94.54, deviation: -7.91}
     thigh_r: {flexion: 123.7, abduction: -8.7, rotation: -10.8}
     shin_r: {flexion: 2}
     foot_r: {dorsiflexion: -10.7}
@@ -68,9 +74,9 @@ poses:
   legs_apart:                       # in the air over the hands, the legs apart
     base: flat_hand
     root: {flexion: 165}
-    upper_arm: {flexion: 152, abduction: 0.1, rotation: -2.5}
-    radius: {supination: -160}
-    hand: {flexion: -92.7, deviation: -2.7}
+    upper_arm: {flexion: 148.89, abduction: -3.07, rotation: 1.17}
+    radius: {supination: -158.53}
+    hand: {flexion: -94.85, deviation: -8.62}
     thigh_r: {flexion: 60, abduction: -4, rotation: -5}
     shin_r: {flexion: 10}
     thigh_l: {flexion: -15}
@@ -79,9 +85,9 @@ poses:
     base: flat_hand
     hold: {flat_palm: floor}
     root: {flexion: 185}
-    upper_arm: {flexion: 172, abduction: 0.74, rotation: -2.5}
-    radius: {supination: -160}
-    hand: {flexion: -92.7, deviation: -2.7}
+    upper_arm: {flexion: 168.68, abduction: -2.57, rotation: 1.31}
+    radius: {supination: -158.49}
+    hand: {flexion: -95.03, deviation: -8.81}
     foot: {dorsiflexion: -45}
 
 clips:

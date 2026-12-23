@@ -1,15 +1,15 @@
 {
  "stand_bent": {
-  "upper_arm_r": {"flexion": 2.1088, "abduction": -10.0919, "rotation": 0.1724},
-  "upper_arm_l": {"flexion": 2.1088, "abduction": -10.4672, "rotation": 0.1932},
+  "upper_arm_r": {"flexion": 2.109, "abduction": -9.7167, "rotation": 0.1517},
+  "upper_arm_l": {"flexion": 2.1099, "abduction": -8.5909, "rotation": 0.0894},
   "forearm_r": {"flexion": 30},
   "forearm_l": {"flexion": 30},
   "radius_r": {"supination": -75},
   "radius_l": {"supination": -75}
  },
  "stand_right": {
-  "upper_arm_r": {"flexion": 2.1088, "abduction": -10.1857, "rotation": 0.1776},
-  "upper_arm_l": {"flexion": 2.1091, "abduction": -9.529, "rotation": 0.1413},
+  "upper_arm_r": {"flexion": 2.109, "abduction": -9.6229, "rotation": 0.1465},
+  "upper_arm_l": {"flexion": 2.1108, "abduction": -7.9342, "rotation": 0.053},
   "forearm_r": {"flexion": 38},
   "forearm_l": {"flexion": 8},
   "radius_r": {"supination": -75},
@@ -30,7 +30,7 @@
   "spine_03": {"flexion": 1},
   "spine_04": {"flexion": 1},
   "spine_05": {"flexion": 1},
-  "upper_arm_r": {"flexion": 81.9329, "abduction": 48.2284, "rotation": -50.662},
+  "upper_arm_r": {"flexion": 84.7214, "abduction": 49.9132, "rotation": -54.9242},
   "upper_arm_l": {"flexion": 58.1716, "abduction": 8.7952, "rotation": -2.4029},
   "forearm_r": {"flexion": 8},
   "forearm_l": {"flexion": 8},

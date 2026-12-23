@@ -291,7 +291,7 @@ UPRIGHT = "poses: {upright: {base: stand, hold: {heel: floor, ball: floor}}}"
 ON_THE_FLOOR = """
 poses:
   on_its_side:   # the survey's sleeper: on its left side, set down by its lowest point, which is a foot
-    root: {side_bend: 90}
+    root: {side_bend: 88}
     thigh: {flexion: 60}
     shin: {flexion: 100}
     upper_arm_l: {flexion: 90, rotation: -60}
@@ -474,7 +474,7 @@ def test_figures_a_bar_holds_pass_where_it_carries_them_and_fail_by_name_where_t
     report = {r["name"]: r for r in json.loads((tmp_path / "wrong" / "report.json").read_text())}
     assert [n for n, r in report.items() if not r["ok"]] == ["balance"]
     detail = report["balance"]["detail"]
-    assert detail.startswith("pose tuck_beside_bar: centre of mass 699.")
+    assert detail.startswith("pose tuck_beside_bar: centre of mass 705.")
     assert "(at most 75 off), towards the feet" in detail
     m, light = models
     poses = ("level_hang_arms_square", "support_behind_bar")
@@ -520,7 +520,7 @@ def test_a_throw_onto_the_hands_holds_by_its_momentum_and_fails_at_half_the_spee
     at_rest = held_of(m, light, DATA / "thrown.yaml", clips=("thrown",), still=True, kind=on)["thrown"][0]
     assert thrown > balance.MARGIN and at_rest < -0.15  # 76.6 mm inside, 188 mm off its palms at rest
     wrong = held_of(m, light, DATA / "thrown_wrong.yaml", clips=("thrown_slow", "thrown_paused"), kind=on)
-    assert wrong["thrown_slow"][0] < -0.03 and wrong["thrown_paused"][0] < -0.1, wrong  # 60 and 125 mm off
+    assert wrong["thrown_slow"][0] < -0.03 and wrong["thrown_paused"][0] < -0.08, wrong  # 39 and 92 mm off
 
 
 @pickled

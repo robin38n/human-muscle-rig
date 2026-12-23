@@ -118,8 +118,8 @@ def test_a_clip_places_the_keys_that_stop_by_gravity_and_eases_the_turn_between_
     turns = [about_x(pose.qmul(placed[f, 0], pose.qconj(q0[f, 0]))) for f in range(len(q))]
     for f in (0, 36, 72):  # the keys: the centre of mass under the bar
         assert abs(mass.centre(pose.world_matrices(sk, placed[f], root[f]))[2]) < 1e-9, f
-    # the hang as written lies 0.82 degrees off plumb, its hands' point fitted to leave room for the skin
-    assert turns[36] == pytest.approx(9.01, abs=0.01) and turns[0] == pytest.approx(0.82, abs=0.01)
+    # the hang as written lies 0.87 degrees off plumb, its hands' point fitted to leave room for the skin
+    assert turns[36] == pytest.approx(9.01, abs=0.01) and turns[0] == pytest.approx(0.87, abs=0.01)
     assert turns[72] == pytest.approx(turns[0], abs=1e-9)
     for f in (9, 18, 27):  # between keys, eased as the keys ease: u = s² (3 - 2s) of the share of the frames
         s = f / 36

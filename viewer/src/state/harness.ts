@@ -25,6 +25,7 @@ export function stubBrowser() {
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
     vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
     vi.stubGlobal("document", { documentElement: { dataset: {}, classList: { toggle: () => {} } } });
+    vi.stubGlobal("navigator", { language: "en" }); // whatever the machine speaks
   });
   afterEach(() => vi.unstubAllGlobals());
 }

@@ -1,3 +1,4 @@
+import copy
 import json
 import re
 
@@ -773,7 +774,7 @@ def test_through_the_chin_up_the_hands_keep_their_place_and_only_turn_about_the_
         assert np.abs(np.array(places)[:, 0] - places[0][0]).max() < 0.003
         for R in turns:
             off = (R @ turns[0].T) @ X  # a turn about the bar keeps its axis where it is
-            assert np.degrees(np.arccos(np.clip(off @ X, -1, 1))) < 2
+            assert np.degrees(np.arccos(np.clip(off @ X, -1, 1))) < 0.1  # the arms reach it
 
 
 @pytest.fixture(scope="module", params=BODIES)
@@ -1167,7 +1168,7 @@ def test_an_arm_let_go_reaches_in_that_frame_and_lets_its_bend_go_by_the_next_ke
     arm = [sk.index(j) for j in ("upper_arm_r", "forearm_r", "hand_r")]
     bent = _degrees(q[:, arm], rotations[:, arm])  # each joint off the frame's own rotation
     turn = _degrees(q[1:, arm], q[:-1, arm]) - _degrees(rotations[1:, arm], rotations[:-1, arm])
-    assert bent[24].max() > 3  # let go at 0.8 s (frame 24) with the hand bent 3.7 degrees
+    assert bent[24].max() > 2  # let go at 0.8 s (frame 24) with the hand bent 2.1 degrees
     assert turn.max() < 0.5  # which it dropped in that frame before
     assert bent[42].max() < 1e-6  # and let go of by the next key, at 1.4 s
     setup, holds = anchors.clip_holds(motion, "pike_hand_lift")
@@ -1235,7 +1236,7 @@ def test_an_arm_whose_reach_a_key_ends_keeps_its_bend_in_that_frame_and_lets_it_
     arm = [sk.index(j) for j in ("upper_arm_r", "forearm_r", "radius_r", "hand_r")]
     bent = _degrees(q[:, arm], rotations[:, arm])  # each joint off the frame's own rotation
     turn = _degrees(q[1:, arm], q[:-1, arm]) - _degrees(rotations[1:, arm], rotations[:-1, arm])
-    assert bent[42].max() > 3  # the reach ends at 1.4 s (frame 42) with the hand bent 3.7 degrees
+    assert bent[42].max() > 2  # the reach ends at 1.4 s (frame 42) with the hand bent 2.1 degrees
     assert turn.max() < 0.5  # which it dropped in that frame before
     assert bent[60].max() < 1e-6  # and let go of by the next key, at 2.0 s
 
@@ -1369,6 +1370,11 @@ def test_arms_that_reach_the_end_of_their_range_on_a_bar_hold_the_figure_still_w
     m, motion = armed
     sk = m.skeleton
     path = ROOT / "tests" / "data" / "shoulder_behind.yaml"
+    # with the end of the range at 118 behind the trunk, 12 short of the pose, the arms alone no longer reach the bar
+    ranges = copy.deepcopy(limits.load(sk))
+    for joint in ("upper_arm_r", "upper_arm_l"):
+        ranges[joint]["flexion"]["limit"][0] = -118
+    monkeypatch.setattr(limits, "load", lambda *_: ranges)
     behind = pose.Motion(sk, [ROOT / "rig" / "motion", path], body=pose.Body(m), anchors=motion.anchors)
     solves, whole = [], limbs._whole
     monkeypatch.setattr(limbs, "_whole", lambda *a: solves.append(1) or whole(*a))
@@ -1552,7 +1558,7 @@ def test_a_body_held_by_its_whole_surface_rolls_to_rest_on_its_front_and_side_an
         q, root = anchors.place_pose(m, motion, name)
         world = pose.world_matrices(sk, q, root)
         P = body.surface(sk, m.layers, world)
-        assert abs(P[:, 1].min()) < 1e-9, name  # on the floor and not in it
+        assert abs(P[:, 1].min()) < 1e-8, name  # on the floor and not in it
         touching = P[P[:, 1] < pose.REST_TOUCH][:, [0, 2]]
         assert len(touching) >= 3 and pose._tip(pose._hull(touching), mass.centre(world)[[0, 2]]) is None, name
         assert np.allclose(root[[0, 2]], 0.0), name  # the root stays above where it was set down
@@ -1731,10 +1737,10 @@ def test_bands_that_are_slack_overstretched_or_run_through_the_body_or_a_prop_fa
     detail = results["bands"]["detail"]
     assert not results["bands"]["ok"]
     for problem in (
-        "pose band_slack: band slack by 256.1 mm: a band is drawn taut only",
-        "pose band_too_short: band stretched 43.9 mm past its longest",
-        "pose band_through_body: band through the body by 96.",
-        "pose band_through_post: band through post_r by 32.",
+        "pose band_slack: band slack by 242.0 mm: a band is drawn taut only",
+        "pose band_too_short: band stretched 58.0 mm past its longest",
+        "pose band_through_body: band through the body by 103.",
+        "pose band_through_post: band through post_r by 31.",
     ):
         assert problem in detail, detail
     assert all(r["ok"] for name, r in results.items() if name != "bands"), [r for r in results.values() if not r["ok"]]

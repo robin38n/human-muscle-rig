@@ -99,7 +99,8 @@ def test_the_cases_use_every_rule():
     joints, chains = {j["name"] for j in meta["joints"]}, meta["chains"]
     # every rotation of every joint away from 0 somewhere
     used = {(joint, r) for p in poses.values() for joint, angles in p["angles"].items() for r, a in angles.items() if a}
-    assert used == {(j["name"], r) for j in meta["joints"] for r in j["dof"]}
+    # but for those that only a rule turns
+    assert used == {(j["name"], r) for j in meta["joints"] if not j.get("driven") for r in j["dof"]}
     named = [n for spec in written.values() for section in ("angles", "chains") for n in spec.get(section, {})]
     assert any(n in chains for spec in written.values() for n in spec.get("angles", {}))  # a chain by one angle
     assert any(spec.get("chains") for spec in written.values())  # and by one for each joint

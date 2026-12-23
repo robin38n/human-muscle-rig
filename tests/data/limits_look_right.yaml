@@ -9,21 +9,21 @@ poses:
     root: {flexion: 6.2}
     thigh: {flexion: 110}
     shin: {flexion: 110}
-  hang_tuck:                        # hanging, hips 125, knees 145: flipped 1.5 %, over a pose's 1.2 % then
-    base: chin_up_hang
-    root: {flexion: 5}
+  hang_tuck:                        # hanging, hips 125, knees 130: flipped over a pose's 1.2 % then. With the knees at 145
+    base: chin_up_hang              # 0.15 to 0.21 % of the rays see through, by how the body tilts (ADR 14)
+    root: {flexion: 4}
     thigh: {flexion: 125}
-    shin: {flexion: 145}
+    shin: {flexion: 130}
   hang_lean_back:                   # hanging, the arms at 135, hips and knees at 90: a clip's top crossed 2.2 % (leant back
     base: chin_up_hang              # 45 there, 14 here)
     root: {flexion: -14.2}
     upper_arm: {flexion: 135, abduction: -5.3}
     thigh: {flexion: 90}
     shin: {flexion: 90}
-  seated_soles_together:            # seated, the soles together, hips bent 114, 51 out and turned 53 out, knees at 137
+  seated_soles_together:            # seated, the soles together, hips bent 112, 51 out and turned 53 out, knees at 137
     hold: {seat: floor, foot_edge: floor}
     pelvis: {flexion: -17}          # leaning back as it ends up: from far off the placement can turn it upside down
-    thigh: {flexion: 114, abduction: 51, rotation: 53}
+    thigh: {flexion: 112, abduction: 51, rotation: 53}
     shin: {flexion: 137}
     foot: {inversion: 23}
     upper_arm: {flexion: 30}

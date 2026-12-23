@@ -81,7 +81,7 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
     expect(v.state().layers.bones).toBe(false);
   });
 
-  describe.skipIf(!m.layers.some((l) => l.cover))("skin and fat", () => {
+  describe.skipIf(!m?.layers.some((l) => l.cover))("skin and fat", () => {
     it.each([true, false])("places the body on the underlying layers with skin shown = %s", (skin) => {
       const { v } = viewer(m);
       v.setLayers({ skin, fat: skin });
@@ -115,7 +115,7 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
     });
   });
 
-  describe.skipIf(!m.plainHead)("the head without a face", () => {
+  describe.skipIf(!m?.plainHead)("the head without a face", () => {
     const shown = ({ layers }: Model) => m.plainHead!.layers.map((l) => l.id).filter((id) => layers[id].mesh.visible);
 
     it("stands under the cover and is skin where the skin shows", () => {

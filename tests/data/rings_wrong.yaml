@@ -2,7 +2,7 @@
 # "grip on a bar".
 #
 # rings_too_high: standing with the feet on the floor, the arms overhead, the rings hang 3 cm above the hands: held
-#   there, the straps would have to stretch (the hands 26.5 mm below where the taut straps hold the rings).
+#   there, the straps would have to stretch (the hands 26.3 mm below where the taut straps hold the rings).
 # rings_too_low: the same, the rings 8 cm lower than the hands: the straps would have to push, which a strap cannot.
 # ring_across_hand: the right arm out to the side, its knuckles upright, holds a ring that hangs beside it: the ring's
 #   tube runs through the closed hand across the fingers instead of along them.
@@ -14,8 +14,8 @@ setups:
       - {id: ring_l, kind: ring, at: [0.219, 2.752, 0.017], strap: 0.5, radius: 0.104, tube: 0.014}
   rings_low:
     props:
-      - {id: ring_r, kind: ring, at: [-0.219, 2.632, 0.017], strap: 0.5, radius: 0.104, tube: 0.014}
-      - {id: ring_l, kind: ring, at: [0.219, 2.632, 0.017], strap: 0.5, radius: 0.104, tube: 0.014}
+      - {id: ring_r, kind: ring, at: [-0.219, 2.612, 0.017], strap: 0.5, radius: 0.104, tube: 0.014}
+      - {id: ring_l, kind: ring, at: [0.219, 2.612, 0.017], strap: 0.5, radius: 0.104, tube: 0.014}
   ring_beside:
     props:
       - {id: ring_r, kind: ring, at: [-0.7103, 2.2343, 0.0887], strap: 0.5, radius: 0.104, tube: 0.014}

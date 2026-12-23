@@ -9,14 +9,14 @@ poses:
     root: {side_bend: 180, flexion: 17.3}
     spine: {flexion: 6}
     scapula: {protraction: -6.7}
-    upper_arm: {flexion: 104.5, abduction: -15.8, rotation: 5.8, horizontal: -12.4}
-    forearm: {flexion: 82}
-    radius: {supination: -148}
-    hand: {flexion: -80.9, deviation: -10.8}
+    upper_arm: {flexion: 107.73, abduction: -20.88, rotation: 6.82, horizontal: -12.4}
+    forearm: {flexion: 82.81}
+    radius: {supination: -150.93}
+    hand: {flexion: -77.02, deviation: -12.89}
     foot: {dorsiflexion: -45}
-  tripod:                           # the thighs folded 124, the knees on the arms, the trunk leaning a little more
+  tripod:                           # the thighs folded 135, the knees on the arms, the trunk leaning a little more
     base: headstand
     hold: {crown: floor, flat_palm: floor, knee: {anchor: upper_arm_back}}
-    spine: {flexion: 12}
-    thigh: {flexion: 124, abduction: 6.5}
-    shin: {flexion: 78}
+    spine: {flexion: 9.4}
+    thigh: {flexion: 134.9, abduction: 10.0}
+    shin: {flexion: 60.8}
