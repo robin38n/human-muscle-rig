@@ -21,6 +21,7 @@ import type {
   Variant,
   Vec3,
 } from "../engine/meta";
+import { Mirror } from "../engine/mirror";
 import * as model from "../engine/model";
 import type { Opened } from "../engine/motionfile";
 import { createPaletteTexture, paintPalette } from "../engine/palette";
@@ -932,7 +933,7 @@ export async function loadFigure(
   ]);
   const figures: FigureParts["figures"] = Object.fromEntries(variants.map((v, i) => [v, loaded[i]]));
   if (meta.plainHead && figures.full) await model.addPlainHead(figures.full, base, meta, palette, veilPalette);
-  return { meta, body, files, figures, setups, palette, veilPalette, start, motion, library: shelved };
+  return { meta, body, files, figures, setups, materials, palette, veilPalette, start, motion, library: shelved };
 }
 
 /** A picker for each model of a figure, drawing the stage with the renderer. */

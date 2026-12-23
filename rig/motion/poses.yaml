@@ -111,11 +111,7 @@ poses:
     root: {side_bend: 90}
     upper_arm: {abduction: 138, rotation: 45}   # an arm raised this far to the side turns outward with it
     radius: {supination: -45}
-    fingers_01: {flexion: 75}
-    fingers_02: {flexion: 95}
-    fingers_03: {flexion: 45}
-    thumb_01: {flexion: 35}
-    thumb_02: {flexion: 40}
+    hand: {deviation: 30.7}
     foot: {dorsiflexion: -40}
   # A hip goes back 30 by itself and 45 opened to the side and turned out. So the pelvis tips forward and turns towards the
   # back leg, as it does in dancers (rig/limits.yaml, `hip_extension`), and the spine brings the chest back upright and to

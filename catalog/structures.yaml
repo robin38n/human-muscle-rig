@@ -10,14 +10,16 @@
 # parts   BodyParts3D files with the concept name each must carry (checked at build time): elements of release 4.0 (FJ
 #         numbers) and, where 4.0 lacks a muscle, files of release 3.0 (FMA IDs), carried onto 4.0 (pipeline/older.py).
 #         Bones keep their parts separate (each is skinned rigidly); soft tissue merges them into one solid.
-# generate  name of a generator in pipeline/generate.py for structures BodyParts3D 4.0 lacks; `sheet`: laid between
-#          its bones and its skin (pipeline/sheets.py, catalog/sheets.yaml); `eye`: made with the eye (pipeline/eyes.py);
+# generate  name of a generator in pipeline/generate.py for a structure BodyParts3D does not have as it is shown here.
+#          With `parts` it makes the structure from them; without a generator the parts themselves take their voxels.
+#          `sheet`: laid between its bones and its skin (pipeline/sheets.py, catalog/sheets.yaml); `eye`: made with the eye (pipeline/eyes.py);
 #          `ear`: the cartilage within the skin of the ear (pipeline/ear.py).
 # own_mesh  keep the source's surface, simplified, as the bones do, instead of meshing it again from the lattice: small
 #          or thin parts the lattice is too coarse for.
 # under_skin_mm  with own_mesh: what the source lets reach its own skin is drawn in to lie at least this far under it.
-# detail_mm2  mm² of surface for each triangle, where the default of its layer is too coarse for its size.
 # color    its default colour (sRGB) where it is not its layer's: the parts of the eye, lips, brows and nails.
+# beside  the structure beside whose lateral edge this one begins, for a muscle whose mesh has its aponeurosis in one
+#          with it: what lies nearer the midline is left out (the line: `edges` in pipeline/generate.py).
 # min_thickness_mm  thicken thin sheets so they survive re-meshing.
 # cover_mm  for a sheet that lies on top of muscles (a fascia): it wins the voxels it shares with them up
 #          to this depth. Without it the muscle shows through wherever the source lets the two overlap.
@@ -189,7 +191,7 @@ structures:
     side: midline
     group: head
     names: {la: Cranium, en: Skull, de: Schädel}
-    detail_mm2: 18
+    triangle_mm2: 18
     parts:
       - {element: FJ3200, name: frontal bone, key: frontal}
       - {element: FJ3309, name: occipital bone, key: occipital}
@@ -210,7 +212,7 @@ structures:
     side: midline
     group: head
     names: {la: Mandibula, en: Lower jaw, de: Unterkiefer}
-    detail_mm2: 9
+    triangle_mm2: 9
     parts:
       - {element: FJ3289, name: mandible}
   - id: cervical_vertebrae
@@ -249,7 +251,7 @@ structures:
     side: paired
     group: hand
     names: {la: Ossa manus, en: Bones of the hand, de: Handknochen}
-    detail_mm2: 11
+    triangle_mm2: 11
     parts:
       - {element: FJ3383, name: right scaphoid, key: scaphoid}
       - {element: FJ3374, name: right lunate, key: lunate}
@@ -316,7 +318,7 @@ structures:
     side: paired
     group: foot
     names: {la: Ossa pedis, en: Bones of the foot, de: Fußknochen}
-    detail_mm2: 13
+    triangle_mm2: 13
     parts:
       - {element: FJ3360, name: right calcaneus, key: calcaneus}
       - {element: FJ3385, name: right talus, key: talus}
@@ -353,7 +355,7 @@ structures:
     side: midline
     group: head
     names: {la: Os hyoideum, en: Hyoid bone, de: Zungenbein}
-    detail_mm2: 8
+    triangle_mm2: 8
     parts:
       - {element: FJ3201, name: hyoid bone}
   - id: upper_teeth
@@ -362,7 +364,7 @@ structures:
     side: midline
     group: head
     names: {la: Dentes maxillares, en: Upper teeth, de: Obere Zähne}
-    detail_mm2: 5
+    triangle_mm2: 5
     variants: [full]
     parts:
       - {element: FJ1279, name: right upper central secondary incisor tooth, key: I1}
@@ -378,7 +380,7 @@ structures:
     side: midline
     group: head
     names: {la: Dentes mandibulares, en: Lower teeth, de: Untere Zähne}
-    detail_mm2: 5
+    triangle_mm2: 5
     variants: [full]
     parts:
       - {element: FJ1272, name: right lower central secondary incisor tooth, key: I1}
@@ -572,8 +574,8 @@ structures:
       la: Musculi transversospinales
       en: Deep spinal muscles (multifidus group)
       de: Tiefe Rückenmuskeln (Multifidus-Gruppe)
-    generate: deep_spinal_muscles
-    smooth: 1.6
+    min_thickness_mm: 4
+    cover_mm: 3
     joints: [pelvis, spine, neck]
     parts:
       - {element: FMA22878, name: right multifidus}
@@ -715,6 +717,7 @@ structures:
     side: paired
     group: rotator_cuff
     names: {la: Musculus supraspinatus, en: Supraspinatus, de: Obergrätenmuskel}
+    variants: [full]
     joints: [scapula, upper_arm]
     parts:
       - {element: FJ1506, name: right supraspinatus}
@@ -742,6 +745,7 @@ structures:
     side: paired
     group: rotator_cuff
     names: {la: Musculus subscapularis, en: Subscapularis, de: Unterschulterblattmuskel}
+    variants: [full]
     joints: [scapula, upper_arm]
     parts:
       - {element: FJ1504, name: right subscapularis}
@@ -1281,7 +1285,7 @@ structures:
     group: hand_muscles
     names: {la: Musculi thenaris, en: Thenar muscles, de: Daumenballenmuskeln}
     own_mesh: true
-    detail_mm2: 8
+    triangle_mm2: 8
     parts:
       - {element: FJ1483, name: right abductor pollicis brevis}
       - {element: FJ1514, name: superficial head of right flexor pollicis brevis}
@@ -1293,7 +1297,7 @@ structures:
     group: hand_muscles
     names: {la: Musculus adductor pollicis, en: Adductor pollicis, de: Daumenanzieher}
     own_mesh: true
-    detail_mm2: 8
+    triangle_mm2: 8
     parts:
       - {element: FJ1481, name: oblique head of right adductor pollicis}
       - {element: FJ1515, name: transverse head of right adductor pollicis}
@@ -1304,7 +1308,7 @@ structures:
     group: hand_muscles
     names: {la: Musculi hypothenaris, en: Hypothenar muscles, de: Kleinfingerballenmuskeln}
     own_mesh: true
-    detail_mm2: 8
+    triangle_mm2: 8
     parts:
       - {element: FJ1466, name: abductor digiti minimi of right hand}
       - {element: FJ1470, name: flexor digiti minimi brevis of right hand}
@@ -1316,7 +1320,7 @@ structures:
     group: hand_muscles
     names: {la: Musculi interossei manus, en: Interossei of the hand, de: Zwischenknochenmuskeln der Hand}
     own_mesh: true
-    detail_mm2: 8
+    triangle_mm2: 8
     parts:
       - {element: FJ1509, name: set of dorsal interossei of right hand}
       - {element: FJ1511, name: set of palmar interossei of right hand}
@@ -1327,7 +1331,7 @@ structures:
     group: hand_muscles
     names: {la: Musculi lumbricales manus, en: Lumbricals of the hand, de: Wurmmuskeln der Hand}
     own_mesh: true
-    detail_mm2: 8
+    triangle_mm2: 8
     parts:
       - {element: FJ1510, name: set of lumbricals of right hand}
   - id: abductor_hallucis
@@ -1337,7 +1341,7 @@ structures:
     group: foot_muscles
     names: {la: Musculus abductor hallucis, en: Abductor hallucis, de: Großzehenabspreizer}
     own_mesh: true
-    detail_mm2: 8
+    triangle_mm2: 8
     parts:
       - {element: FJ1400, name: right abductor hallucis}
   - id: flexor_digitorum_brevis
@@ -1348,7 +1352,7 @@ structures:
     names: {la: Musculus flexor digitorum brevis, en: Flexor digitorum brevis, de: Kurzer Zehenbeuger}
     surface: [plantar_aponeurosis]
     own_mesh: true
-    detail_mm2: 8
+    triangle_mm2: 8
     parts:
       - {element: FJ1413, name: right flexor digitorum brevis}
   - id: little_toe_muscles
@@ -1358,7 +1362,7 @@ structures:
     group: foot_muscles
     names: {la: Musculi digiti minimi pedis, en: Little-toe muscles, de: Kleinzehenmuskeln}
     own_mesh: true
-    detail_mm2: 8
+    triangle_mm2: 8
     parts:
       - {element: FJ1390, name: abductor digiti minimi of right foot}
       - {element: FJ1391, name: flexor digiti minimi brevis of right foot}
@@ -1370,7 +1374,7 @@ structures:
     group: foot_muscles
     names: {la: Musculus flexor hallucis brevis, en: Flexor hallucis brevis, de: Kurzer Großzehenbeuger}
     own_mesh: true
-    detail_mm2: 8
+    triangle_mm2: 8
     parts:
       - {element: FJ1393, name: lateral head of right flexor hallucis brevis}
       - {element: FJ1396, name: medial head of right flexor hallucis brevis}
@@ -1381,7 +1385,7 @@ structures:
     group: foot_muscles
     names: {la: Musculus adductor hallucis, en: Adductor hallucis, de: Großzehenanzieher}
     own_mesh: true
-    detail_mm2: 8
+    triangle_mm2: 8
     parts:
       - {element: FJ1398, name: oblique head of right adductor hallucis}
       - {element: FJ1445, name: transverse head of right adductor hallucis}
@@ -1392,7 +1396,7 @@ structures:
     group: foot_muscles
     names: {la: Musculus extensor hallucis brevis, en: Extensor hallucis brevis, de: Kurzer Großzehenstrecker}
     own_mesh: true
-    detail_mm2: 8
+    triangle_mm2: 8
     parts:
       - {element: FJ1407, name: right extensor hallucis brevis}
   - id: interossei_foot
@@ -1403,7 +1407,7 @@ structures:
     names: {la: Musculi interossei et lumbricales pedis, en: Interossei and lumbricals of the foot, de: Zwischenknochen- und Wurmmuskeln des Fußes}
     generate: sheet        # the dorsal interossei, which the source lacks
     own_mesh: true
-    detail_mm2: 8
+    triangle_mm2: 8
     parts:
       - {element: FJ1383, name: first lumbrical of right foot}
       - {element: FJ1385, name: second lumbrical of right foot}
@@ -1428,7 +1432,7 @@ structures:
     names: {la: Musculus quadratus plantae, en: Quadratus plantae, de: Quadratischer Sohlenmuskel}
     variants: [full]
     own_mesh: true
-    detail_mm2: 8
+    triangle_mm2: 8
     parts:
       - {element: FJ1412, name: right flexor accessorius}
   # head: the face and the jaw (catalog/sheets.yaml), and what the source has of the eye's, tongue's and throat's
@@ -1622,7 +1626,7 @@ structures:
     variants: [full]
     own_mesh: true
     under_skin_mm: 2.4
-    detail_mm2: 7
+    triangle_mm2: 7
     parts:
       - {element: FJ1374, name: right superior rectus}
       - {element: FJ1346, name: right inferior rectus}
@@ -1638,7 +1642,7 @@ structures:
     group: neck
     names: {la: Musculi suprahyoidei, en: Suprahyoid muscles, de: Obere Zungenbeinmuskeln}
     variants: [full]
-    detail_mm2: 14
+    triangle_mm2: 14
     min_thickness_mm: 3
     parts:
       - {element: FJ1556, name: right digastric}
@@ -1673,7 +1677,7 @@ structures:
     names: {la: Lingua, en: Tongue, de: Zunge}
     variants: [full]
     own_mesh: true
-    detail_mm2: 12
+    triangle_mm2: 12
     parts:
       - {element: FJ2761, name: tongue}
   - id: depressor_septi_nasi
@@ -1752,7 +1756,7 @@ structures:
     group: connective
     names: {la: Retinaculum musculorum flexorum, en: Flexor retinaculum, de: Karpalband}
     own_mesh: true
-    detail_mm2: 8
+    triangle_mm2: 8
     parts:
       - {element: FJ1471, name: flexor retinaculum of right wrist}
   - id: long_plantar_ligament
@@ -1762,7 +1766,7 @@ structures:
     group: connective
     names: {la: Ligamentum plantare longum, en: Long plantar ligament, de: Langes Sohlenband}
     own_mesh: true
-    detail_mm2: 8
+    triangle_mm2: 8
     parts:
       - {element: FJ1424, name: right long plantar ligament}
 
@@ -1785,7 +1789,7 @@ structures:
     variants: [full]
     own_mesh: true
     under_skin_mm: 1.7
-    detail_mm2: 3
+    triangle_mm2: 3
     parts:
       - {element: FJ2557, name: septal nasal cartilage}
       - {element: FJ2558, name: right lateral nasal cartilage}
@@ -1799,7 +1803,7 @@ structures:
     names: {la: Cartilago auriculae, en: Auricular cartilage, de: Ohrknorpel}
     variants: [full]
     generate: ear
-    detail_mm2: 4
+    triangle_mm2: 4
     parts:
       - {element: FJ2811, name: external ear}
   - id: tarsal_plates

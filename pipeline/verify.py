@@ -192,8 +192,9 @@ def covered(source, values):
 def limits_hold(source, values, variant="full"):
     if variant == "full":
         taken = {"placed": source.held("full")[2], "clips": source.clips}
-        return check_limits(source.rigged, source.motion, trunk=True, limbs=source.limbs(), **taken)
-    return check_limits(source.lite, source.motion, LITE_JOINT_LIMITS)
+        limbs, faces = check_run.limbs_of(source), check_run.faces_of(source.rigged)
+        return check_limits(source.rigged, source.motion, trunk=True, limbs=limbs, faces=faces, **taken)
+    return check_limits(source.lite, source.motion, LITE_JOINT_LIMITS, faces=check_run.faces_of(source.lite))
 
 
 def symmetry(source, values, variant="full"):

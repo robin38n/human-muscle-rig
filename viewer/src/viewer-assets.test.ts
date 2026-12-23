@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 // What the shot tool removes from the folder it renders into, and the library a viewer takes along
 // (tools/viewer-assets.mjs, used by tools/viewer-shots.mjs and `pnpm viewer:build`).
-const { libraryFolders, pruneShots, servedFiles } = await import(
+const { bakedBeside, libraryFolders, pruneShots, servedFiles } = await import(
   new URL("../../tools/viewer-assets.mjs", import.meta.url).href
 );
 const dir = mkdtempSync(join(tmpdir(), "shots-"));

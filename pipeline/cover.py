@@ -234,13 +234,29 @@ def _axilla(body, occ, skeleton, structure_limb, log=print):
     return block, slit.astype(np.float32), apex
 
 
+def _parted(body, solid, skeleton, structure_limb, log):
+    """The gaps to carve, on the coarse lattice, where the limbs of `solid` (coarse) only touch the trunk or the other
+    leg away from their joints; the legs part at the midline."""
+    limb, limbs = lite.limbs_of(body, skeleton, structure_limb, SKIN_JOINED)
+    solid = solid.copy()
+    carve = np.zeros_like(solid)
+    for k, (name, joined) in enumerate(limbs, start=1):
+        gap = solid & (limb == k) & ndimage.binary_dilation(solid & (limb != k)) & ~joined
+        carve |= gap
+        solid &= ~gap
+        log(f"limb {name}: {gap.sum()} voxels carved")
+    legs = list(skeleton.config["limbs"]).index(lite.LIMB["foot"]) + 1
+    carve[-1] |= solid[-1] & (limb[-1] == legs)  # each meets only its mirror image there
+    return carve
+
+
 def skin_solid(body, m, skeleton, structure_limb, regions, log=print):
     """The skin's solid on the lattice (right half), over the full model `m`, and the fold under its arm (_axilla)."""
     h = body.grid.h
     lat = _lattice(body)
     occ = body.inside.copy()
     coarse = lite._blocks(occ)[0].mean(axis=(1, 3, 5)) >= 0.5
-    carve = lite._up(lite.contacts(body, coarse, skeleton, structure_limb, log, SKIN_JOINED), occ.shape)
+    carve = lite._up(_parted(body, coarse, skeleton, structure_limb, log), occ.shape)
     # Above the elbow only the axillary fold parts. A boundary between deltoid and back is continuous skin.
     carve[:, body.grid.centers(1) >= skeleton.positions[skeleton.index("forearm_r"), 1]] = False
     occ &= ~carve

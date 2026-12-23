@@ -6,7 +6,7 @@ import pytest
 
 from pipeline import anchors, build, export_glb, kept, model, pose, props, runtime, stages, verify
 from pipeline.anchors import Anchor
-from pipeline.checks import body, files, holds, lengths
+from pipeline.checks import body, files, holds, lengths, surface
 from pipeline.props import Prop
 from tests.shapes import INFO, box, chain_skeleton, tiny_model
 
@@ -349,6 +349,39 @@ def test_a_body_that_cannot_be_filled_is_refused_not_taken_for_a_hollow_one():
                                 V=np.concatenate([closed.V, closed.V * np.float32(0.999)]))  # fmt: skip
     with pytest.raises(ValueError, match="cannot be filled: the lattice holds"):
         body.solid(model.Model(m.skeleton, {"muscles": twice}, []), 0.004)
+
+
+def test_the_values_that_name_a_frame_are_those_of_the_frame_posed_vertex_by_vertex_to_the_last_bit():
+    """Of two frames that mirror each other the last bit names one: it must not hang on the block it is posed in."""
+    from scipy.spatial import cKDTree
+
+    full, light = armed_trunk(), armed_trunk()
+    share = np.random.default_rng(0).uniform(0, 0.2, (len(full.layers["muscles"].V), 2))
+    for m, part in ((full, 1.0), (light, 0.8)):  # each vertex on three joints, so that posing it sums and rounds
+        layer = m.layers["muscles"]
+        layer.joints[:, 1:3] = 0, 1
+        layer.weights[:, 1:3], layer.weights[:, 0] = part * share, 1 - part * share.sum(axis=1)
+    sk, V, L = full.skeleton, pose.Surface(full), pose.Surface(light)
+    limbs, faces, follows = verify.Limbs(full), body.Faces(full), surface.follower(V, L)
+    rest, F = cKDTree(V.V).query(L.V)[0], V.faces
+    turns = np.random.default_rng(1).uniform(-40, 10, 20)
+    q = [[pose.quat((0, 1, 0), 3 * a), pose.quat((1, 0, 0), a / 5), pose.quat((0, 0, 1), a)] for a in turns]
+    stack = pose.skin_matrices(sk, pose.world_matrices(sk, np.array(q)))
+    found = zip(stack, limbs(stack), faces(stack), follows(stack), strict=True)
+    for matrices, depths, (_, _, volume), (_, k, change) in found:
+        M = np.einsum("nk,nkij->nij", V.weights, matrices[V.joints])
+        P = np.einsum("nij,nj->ni", M[:, :3, :3], V.V) + M[:, :3, 3]
+        distance, nearest = cKDTree(P[limbs.trunk]).query(P[limbs.points], distance_upper_bound=limbs.reach)
+        near, depth = np.isfinite(distance), np.zeros(len(limbs.points))
+        T = M[limbs.trunk[nearest[near]]]
+        back = np.linalg.solve(T[:, :3, :3], (P[limbs.points[near]] - T[:, :3, 3])[..., None])[..., 0]
+        depth[near] = limbs._read(back)
+        assert body.deepest(limbs, depths) == body.deepest(limbs, depth)
+        P, Q = (pose.skin(s.V, s.joints, s.weights, matrices) for s in (V, L))
+        cell = np.zeros(len(F), int)
+        assert volume == {128: body._volumes(P, F, cell)[0] / body._volumes(V.V, F, cell)[0]}
+        moved = np.abs(cKDTree(P).query(Q)[0] - rest)
+        assert (k, change) == (moved.argmax(), moved.max())
 
 
 def test_limits_hold_keeps_an_upper_arm_out_of_the_trunk_at_the_ends_of_its_own_rotations(tmp_path):

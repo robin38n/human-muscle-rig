@@ -349,42 +349,42 @@ def _cavities_and_contacts(body, occ, skeleton, structure_limb, log):
                            _blocks(cavity)[0].any(axis=(1, 3, 5)))  # fmt: skip
     cavity &= _up(sight <= SIGHT_SHARE, cavity.shape)
     log(f"body cavities {cavity.sum() * (body.grid.h * f) ** 3 * 1e3:.1f} litres (half body)")
-    carve = contacts(body, tissue | cavity, skeleton, structure_limb, log)
-    return _up(cavity, occ.shape), _up(carve, occ.shape)
-
-
-def contacts(body, solid, skeleton, structure_limb, log=print, radii=None):
-    """The gaps to carve, on the coarse lattice, where the limbs of `solid` (coarse) only touch the trunk or the other
-    leg away from their joints; the legs part at the midline. `radii` ({limb: metres}) round a limb's joint within
-    which nothing is carved, where it is not the `joined` of joints.yaml."""
-    f = COARSE
-    blocks, pads = _blocks(body.label)
-    label = blocks[:, f // 2, :, f // 2, :, f // 2]
-    solid = solid.copy()
-    # limb of every voxel: its structure's, else the nearest structure's
-    limb = np.where(label > 0, structure_limb[label], -1)
-    nearest = ndimage.distance_transform_edt(limb < 0, return_distances=False, return_indices=True)
-    limb = limb[tuple(nearest)]
-    del nearest
-    origin = (np.array(body.grid.lo) - [p[0] for p in pads]) * body.grid.h
-    centres = [origin[a] + (np.arange(tissue.shape[a]) + 0.5) * body.grid.h * f for a in range(3)]
-    x, y, z = np.meshgrid(*centres, indexing="ij", sparse=True)
+    limb, limbs = limbs_of(body, skeleton, structure_limb)
     solid = occ | _up(cavity, occ.shape)
     carve = np.zeros_like(solid)
     # the gap is a sheet halfway between a limb and the rest; across what filled the space between them the difference
     # of the two distances changes twice as fast as within either
     reach = np.where(body.label > 0, GAP / 2, GAP) / (body.grid.h * f)
-    for k, (name, spec) in enumerate(skeleton.config["limbs"].items(), start=1):
-        p = skeleton.positions[skeleton.index(name + "_r")]
-        joined = (x - p[0]) ** 2 + (y - p[1]) ** 2 + (z - p[2]) ** 2 < (radii or {}).get(name, spec["joined"]) ** 2
-        mine = solid & (limb == k)
-        reach = max(1, int(round(GAP / (body.grid.h * f))))
-        gap = mine & ndimage.binary_dilation(solid & (limb != k), iterations=reach) & ~joined
+    for k, (name, joined) in enumerate(limbs, start=1):
+        mine, rest = (
+            np.maximum(ndimage.distance_transform_edt(~(tissue & part)) - 0.5, 0) for part in (limb == k, limb != k)
+        )
+        gap = solid & (np.abs(_evened(rest - mine, occ.shape)) < reach) & ~_up(joined, occ.shape)
         carve |= gap
         log(f"limb {name}: {gap.sum()} voxels carved")
-    legs = solid[-1] & (limb[-1] == list(skeleton.config["limbs"]).index(LIMB["foot"]) + 1)
-    carve[-1] |= legs  # the legs part at the midline: each meets only its mirror image there
-    return carve
+    legs = np.zeros_like(tissue)  # they part at the midline: each meets only its mirror image there
+    legs[-1] = (tissue | cavity)[-1] & (limb[-1] == list(skeleton.config["limbs"]).index(LIMB["foot"]) + 1)
+    return _up(cavity, occ.shape), carve | _up(legs, occ.shape)
+
+
+def limbs_of(body, skeleton, structure_limb, radii=None):
+    """On the coarse lattice: the limb of every voxel, its structure's, else the nearest structure's (0 for the trunk,
+    then the `limbs` of joints.yaml in their order), and of each limb (its name, where it is one piece with the trunk:
+    within `radii` ({limb: metres}) round its joint, else `joined` of joints.yaml)."""
+    f = COARSE
+    blocks, pads = _blocks(body.label)
+    label = blocks[:, f // 2, :, f // 2, :, f // 2]
+    limb = np.where(label > 0, structure_limb[label], -1)
+    nearest = ndimage.distance_transform_edt(limb < 0, return_distances=False, return_indices=True)
+    limb = limb[tuple(nearest)]
+    origin = (np.array(body.grid.lo) - [p[0] for p in pads]) * body.grid.h
+    centres = [origin[a] + (np.arange(limb.shape[a]) + 0.5) * body.grid.h * f for a in range(3)]
+    x, y, z = np.meshgrid(*centres, indexing="ij", sparse=True)
+    limbs = []
+    for name, spec in skeleton.config["limbs"].items():
+        p, r = skeleton.positions[skeleton.index(name + "_r")], (radii or {}).get(name, spec["joined"])
+        limbs.append((name, (x - p[0]) ** 2 + (y - p[1]) ** 2 + (z - p[2]) ** 2 < r**2))
+    return limb, limbs
 
 
 def _directions(n):

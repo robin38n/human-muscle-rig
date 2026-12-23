@@ -41,6 +41,7 @@ _live = []  # the recordings open in this process, in any thread
 _own = threading.local()  # .stack: what this thread opened, innermost last; None for an aside
 _before = None  # the pipeline's files imported before the first recording: counted whole
 _beginning = threading.Lock()
+_began = None  # what the files of the pipeline's code were when the first recording opened: the code in memory
 _stat = os.stat
 _imports = {}  # {module: the names of what importing it ran and read}, of those imported since
 _parsed = {}
@@ -328,7 +329,7 @@ class recording:
         self.told = False  # whether `names` has given the files imported before any recording
 
     def __enter__(self):
-        global _before
+        global _before, _began
         with _beginning:  # two threads may open the first recording at once
             if _before is None:
                 if sys.monitoring.get_tool(_TOOL) not in (None, __name__):
@@ -339,12 +340,18 @@ class recording:
                 sys.addaudithook(_audit)
                 os.stat = _asked
                 atexit.register(_stop)
-                files = {
-                    getattr(m, "__file__", None) for name, m in list(sys.modules.items()) if name.startswith("pipeline")
-                }
-                _before = sorted(name for name in map(_relative, files - {None}) if name)
-        with aside():
-            self.sources = _sources()
+                _before = sorted({name for m in _modules() if (name := _relative(getattr(m, "__file__", None)))})
+                sys.meta_path.insert(0, _Importer)
+                with aside():
+                    _began = _sources()
+        self.sources = _began
+        if self.apart:
+            for module in _modules():
+                for value in list(vars(module).values()):
+                    if isinstance(value, functools._lru_cache_wrapper):
+                        value.cache_clear()
+            for names in _imports.values():
+                self.add(names)
         frame, left = sys._getframe(1), self.callers
         while frame is not None and left != 0:
             self.codes.add(frame.f_code)

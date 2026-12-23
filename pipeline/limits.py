@@ -31,36 +31,28 @@ STEP = 1.5  # degrees between the values `room` looks at before it closes in on 
 CLOSE = 1e-3  # degrees within which it finds the end
 SECTIONS = ("limits", "together", "contact")
 
-_yaml_cache = {}  # sha256 bytes: parsed dict
-_loaded_cache = {}  # (what, skeleton sig, sha256 bytes): what `load`, `rules` or `contact` made of it
 
-
-def _raw(path):
-    raw = Path(path).read_bytes()
-    digest = hashlib.sha256(raw).digest()
-    hit = _yaml_cache.get(digest)
-    if hit is not None:
-        return hit, digest
+@functools.lru_cache(maxsize=16)
+def _parsed(raw):
     data = yaml.safe_load(raw.decode("utf-8"))
     if unknown := set(data) - set(SECTIONS):
         raise ValueError(f"limits: unknown section {sorted(unknown)[0]!r}")
-    if len(_yaml_cache) > 16:
-        _yaml_cache.clear()
-    _yaml_cache[digest] = data
-    return data, digest
+    return data
+
+
+@functools.lru_cache(maxsize=16)
+def _place(what, raw, own):
+    """Where `_kept` puts what `load`, `rules` or `contact` made of a file with these bytes for a skeleton: a cache of
+    functools, which a recording finds empty (trace.py)."""
+    return []
 
 
 def _kept(what, skeleton, path, make):
-    data, digest = _raw(path)
-    # what the file is read against: the joints' rotations and, for the shapes, where the joints lie
-    axes_sig = tuple((n, tuple(skeleton.axes.get(n, ()))) for n in skeleton.names)
-    key = (what, axes_sig, skeleton.body, skeleton.positions.tobytes(), digest)
-    if key not in _loaded_cache:
-        made = make(data)
-        if len(_loaded_cache) > 16:
-            _loaded_cache.clear()
-        _loaded_cache[key] = made
-    return _loaded_cache[key]
+    raw = Path(path).read_bytes()
+    place = _place(what, raw, pose.Own(skeleton))
+    if not place:
+        place.append(make(_parsed(raw)))
+    return place[0]
 
 
 def load(skeleton, path=PATH):

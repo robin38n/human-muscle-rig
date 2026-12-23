@@ -336,7 +336,7 @@ export class Viewer {
     }
     beside.show(this.figure.variant, false); // its full model's layers and mode (`applyLayers`)
     if (beside.models.lite) model.setMode(beside.models.lite, this.mode, this.opacity);
-    beside.applyCentre(this.scene.centre === "on", look.resolveTheme(this.theme));
+    this.#dress(beside);
     beside.only("none"); // drawn in its pane only
     this.#other = new OtherBody(this, beside);
     this.#other.follow();

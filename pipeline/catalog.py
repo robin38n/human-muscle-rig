@@ -53,8 +53,8 @@ class Structure:
     smooth: float = 0.0  # extra surface smoothing in voxels (0 = default)
     own_mesh: bool = False  # keeps the source's surface, as the bones do, instead of being meshed from the lattice
     under_skin_mm: float = 0.0  # what the source lets reach its skin is drawn in to lie at least this far under it
-    detail_mm2: float = 0.0  # surface per triangle (0 = the layer's default)
     color: tuple | None = None  # default colour, sRGB 0-255, where it is not the layer's
+    triangle_mm2: float = 0.0  # mean size of its triangles on the full model (0 = its layer's, geometry.TRI_AREA)
     cover_mm: float = 0.0  # a sheet lying on its neighbours wins the voxels it shares with them to this depth
     join_mm: float = 0.0  # parts at most this far apart are joined by what lies between them
     beside: str | None = None  # the structure at whose lateral edge it begins: nearer the midline it is left out
@@ -91,8 +91,8 @@ def load(path=CATALOG / "structures.yaml"):
             smooth=entry.pop("smooth", 0.0),
             own_mesh=entry.pop("own_mesh", False),
             under_skin_mm=entry.pop("under_skin_mm", 0.0),
-            detail_mm2=entry.pop("detail_mm2", 0.0),
             color=tuple(entry.pop("color")) if "color" in entry else None,
+            triangle_mm2=entry.pop("triangle_mm2", 0.0),
             cover_mm=entry.pop("cover_mm", 0.0),
             join_mm=entry.pop("join_mm", 0.0),
             beside=entry.pop("beside", None),

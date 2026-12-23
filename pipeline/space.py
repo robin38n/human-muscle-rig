@@ -177,6 +177,7 @@ class Judge:
         self.skeleton, self.models = sk, {"full": rigged, "lite": light}
         self.motion = pose.Motion(sk, [])  # posing only: no examples, holds or hanging limbs
         self.contacts, self.limbs = verify.Contacts(rigged), verify.Limbs(rigged, light)
+        self.faces = {variant: body.Faces(m) for variant, m in self.models.items()}
         self.meshes = {variant: rays.joined(m) for variant, m in self.models.items()}
         self.paths, self.rest = paths, [stretch.length(sk, p) for p in paths.values()]
         self.name = {i.cell: i.id for i in rigged.instances}
@@ -210,7 +211,7 @@ class Judge:
         bad = self.contacts.crossed(q) > verify.CROSSING
         top = body.most_crossed(self.contacts, bad)
         out["crossing"] = (bad.mean(), f"{self.name[int(top[0])]} through {self.name[int(top[1])]}" if top else "")
-        for part, (k, depth) in body.deepest(self.limbs, q).items():
+        for part, (k, depth) in body.deepest(self.limbs, self.limbs(matrices[None])[0]).items():
             cell = int(self.limbs.cell[self.limbs.points[k]])
             out[f"trunk {part}"] = (depth, self.name.get(cell, "") if depth > 0 else "")
         ratios = [stretch.length(sk, p, q, world) / r for p, r in zip(self.paths.values(), self.rest)]

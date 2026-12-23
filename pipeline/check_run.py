@@ -46,6 +46,27 @@ class Source(Protocol):
     def stretch(self, values: dict) -> tuple[bool, str]: ...
 
 
+def _once(make):
+    """`make(model)`, worked out once for a model and told to every check that takes it (trace.once)."""
+    made = trace.once(lambda own: make(own.it))
+    return lambda m: made(pose.Own(m))
+
+
+# what the checks set up on a model before they judge a frame
+surface_of = _once(pose.Surface)
+faces_of = _once(lambda m: body.Faces(m, surface_of(m)))
+contacts_of = _once(lambda m: body.Contacts(m, surface_of(m)))
+support_of = _once(lambda m: balance.Support(m, surface_of(m)))
+paths_of = _once(stretch.model_paths)
+_follower = trace.once(lambda full, lite: surface.follower(surface_of(full.it), surface_of(lite.it)))
+_limbs = trace.once(lambda full, lite: body.Limbs(full.it, lite.it, surface_of(full.it)))
+
+
+def limbs_of(source):
+    """How deep the limbs reach into the trunk (body.Limbs): the full model's, in the solid of the lighter one."""
+    return _limbs(pose.Own(source.rigged), pose.Own(source.lite))
+
+
 def range_of_motion(source, values):
     """Every pose, and every frame of the clips, lies within what a body can take: the ranges, the rules between them
     and the shapes that keep its parts out of each other (limits.Together)."""
@@ -70,7 +91,7 @@ def contacts(source, values):
 
 
 def limbs(source, values):
-    return body.check_limbs(source.rigged, source.clips, source.motion, limbs_of(source.rigged), values)
+    return body.check_limbs(source.rigged, source.clips, source.motion, limbs_of(source), values)
 
 
 def anchors_and_props(source, values, variant="full"):
@@ -192,14 +213,7 @@ class Placed:
     def held(self, variant):
         return self._held  # both models take the same clips
 
-    def surface(self, variant):
-        if variant not in self._surfaces:
-            self._surfaces[variant] = holds.Surface(self.model(variant))
-        return self._surfaces[variant]
-
-    def limbs(self):
-        return body.Limbs(self.rigged, self.lite)
-
+    @cached_property
     def frames(self):
         """{kind: {name: local rotations}}: every pose and, where there are clips, every clip frame."""
         out = {"pose": {f"pose {name}": self.motion.local(name)[0] for name in self.motion.poses}}
@@ -254,8 +268,6 @@ class Released:
         self.log = log
         self.release = trace.once(lambda: _release(release))
         self._motion = trace.once(lambda: pose.Motion.of(self.release().rigged))
-        self.limbs = trace.once(lambda: body.Limbs(self.release().rigged, self.release().lite))
-        self.surface = trace.once(lambda variant: holds.Surface(self.release().model(variant)))
         self.held = trace.once(lambda variant: holds.written(self.release().full, variant))
         self.rays = trace.once(self._rays)
 

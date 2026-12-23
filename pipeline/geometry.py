@@ -1,10 +1,10 @@
 """Geometry stage: every structure of the right half-body on one voxel lattice, then meshed.
 
 Soft tissue is re-meshed from the lattice, where each voxel belongs to at most one structure:
-neighbours tile without gaps or overlaps, and missing structures can be generated as plain
-voxel regions. Bones keep their original surfaces and are only simplified, as do the parts the lattice is too coarse
-for (`own_mesh` in the catalog); the muscles of face and jaw and the eyes are made as meshes (sheets.py, eyes.py).
-These take the voxels the rest leaves free.
+neighbours tile without gaps or overlaps, and what the source lacks or has otherwise is made as
+plain voxel regions (generate.py). Bones keep their original surfaces and are only simplified, as do the parts the
+lattice is too coarse for (`own_mesh` in the catalog); the muscles of face and jaw and the eyes are made as meshes
+(sheets.py, eyes.py). These take the voxels the rest leaves free.
 The left side is the mirror image and is created when the model is assembled.
 Another body than the source's is the male one's lattice and meshes, carried to its shape (shape.py).
 """
@@ -16,7 +16,7 @@ import zipfile
 import numpy as np
 from scipy import ndimage
 
-from . import bp3d, catalog, ear, eyes, generate, kept, meshops, parallel, sheets, voxel
+from . import bp3d, catalog, ear, eyes, generate, kept, meshops, older, parallel, sheets, voxel
 from .lattice import Body, H, grow_inward
 from .paths import BODIES, BODY, BUILD, CARRIED, build_of
 
@@ -325,7 +325,7 @@ def _surface(s):
 def simplify(s, V, F):
     from . import blender_ops  # imported here so the workers, which never simplify, do not load Blender
 
-    target = max(MIN_TRIS[s.layer], int(meshops.area(V, F) / (s.detail_mm2 / 1e6 or TRI_AREA[s.layer])))
+    target = max(MIN_TRIS[s.layer], int(meshops.area(V, F) / (s.triangle_mm2 * 1e-6 or TRI_AREA[s.layer])))
     return blender_ops.decimate(V, F, target)
 
 
