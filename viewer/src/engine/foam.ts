@@ -63,9 +63,11 @@ const wrap = (k: number, n: number) => ((k % n) + n) % n;
 
 /** The maps of a material for foam of this colour, on shapes whose `uv` counts tiles. */
 export function grain(foam: Vec3): { map: THREE.Texture; normalMap: THREE.Texture } {
-  const { color, normal } = beads(foam);
-  const texture = (data: Uint8Array, space: THREE.ColorSpace) => {
-    const made = new THREE.DataTexture(data, PIXELS, PIXELS);
+  // worked out as a map first goes to the GPU: most visits show no foam
+  let both: ReturnType<typeof beads> | undefined;
+  const texture = (of: "color" | "normal", space: THREE.ColorSpace) => {
+    const made = new THREE.DataTexture(null, PIXELS, PIXELS);
+    Object.defineProperty(made.image, "data", { get: () => (both ??= beads(foam))[of] });
     made.wrapS = made.wrapT = THREE.RepeatWrapping;
     made.magFilter = THREE.LinearFilter;
     made.minFilter = THREE.LinearMipmapLinearFilter;
@@ -75,5 +77,5 @@ export function grain(foam: Vec3): { map: THREE.Texture; normalMap: THREE.Textur
     made.needsUpdate = true;
     return made;
   };
-  return { map: texture(color, THREE.SRGBColorSpace), normalMap: texture(normal, THREE.NoColorSpace) };
+  return { map: texture("color", THREE.SRGBColorSpace), normalMap: texture("normal", THREE.NoColorSpace) };
 }

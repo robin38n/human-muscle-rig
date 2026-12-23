@@ -68,7 +68,8 @@ const round = (x: number) => {
  * second, frame i at i / fps for i = 0 .. round(duration · fps). From a key that stops to the next every joint is
  * slerped with the ease `u = s² (3 − 2s)`. Keys written with `pass` between two that stop share one eased clock, and
  * the joints follow a Catmull-Rom curve through them. The lift is linear between the two keys round the clock's time,
- * plus the later key's `hop` as a parabola in the time between them. `label` names the clip in errors.
+ * plus the later key's `hop` as a parabola in the time between them. `label` names the clip in errors. The keys are
+ * checked at once, the rotations and lifts worked out when first read: a clip whose frames lie baked needs only its times.
  */
 export function sample(keys: KeySpec[], poses: Record<string, KeyPose>, fps = FPS, label = "clip"): Frames {
   const at = keys.map((key) => key.time);
@@ -81,11 +82,26 @@ export function sample(keys: KeySpec[], poses: Record<string, KeyPose>, fps = FP
   if (stops[0] !== 0 || stops.at(-1) !== keys.length - 1) {
     throw new Error(`${label}: the motion stops at its first and last key; they cannot pass`);
   }
+  const times = Array.from({ length: round(at[at.length - 1] * fps) + 1 }, (_, f) => f / fps);
+  let made: Omit<Frames, "times"> | undefined;
+  const sampled = () => (made ??= between(keys, poses, at, stops, times));
+  return {
+    times,
+    get rotations() {
+      return sampled().rotations;
+    },
+    get lift() {
+      return sampled().lift;
+    },
+  };
+}
+
+// The rotations and the lift at each of `times` of the keys at `at`, those of `stops` stopping.
+function between(keys: KeySpec[], poses: Record<string, KeyPose>, at: number[], stops: number[], times: number[]) {
   const stopAt = stops.map((k) => at[k]);
   const local = keys.map((key) => poses[key.pose].rotations.map((q) => [q.x, q.y, q.z, q.w] as Q));
   const lifts = keys.map((key) => poses[key.pose].lift ?? 0);
-  const times = Array.from({ length: round(at[at.length - 1] * fps) + 1 }, (_, f) => f / fps);
-  const frames: Frames = { times, rotations: [], lift: [] };
+  const frames: Omit<Frames, "times"> = { rotations: [], lift: [] };
   for (const t of times) {
     const run = clamp(upTo(stopAt, t) - 1, 0, stops.length - 2);
     const [a, b] = [stops[run], stops[run + 1]];
@@ -295,7 +311,7 @@ export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
   const poses = Object.fromEntries(
     names.filter((pose) => motion.poses?.[pose]).map((pose) => [pose, solvePose(rig, motion, pose)]),
   );
-  const { times, rotations, lift } = sample(clip.keys, poses, fps, label);
+  const frames = sample(clip.keys, poses, fps, label);
   const props = clip.setup ? motion.setups![clip.setup].props : [];
   const places = placesOf(rig, meta, motion.anchors);
   holds.define(places);
@@ -379,7 +395,17 @@ export function planClip(rig: Rig, holds: Holds, meta: Meta, motion: MotionFile,
   if (plumb.length && !timeline.length) {
     throw new Error(`${label}: plumb needs a hold: it turns the figure about the axis its holds leave free`);
   }
-  return { times, rotations, lift, holds: timeline, reach: legs, places, fps, keys, plumb, props };
+  const { times } = frames;
+  return {
+    times,
+    get rotations() {
+      return frames.rotations;
+    },
+    get lift() {
+      return frames.lift;
+    },
+    ...{ holds: timeline, reach: legs, places, fps, keys, plumb, props },
+  };
 }
 
 /** Whether a hold holds the figure: an anchor on a target or a pin, not only places of the body on each other. */
