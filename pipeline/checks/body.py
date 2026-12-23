@@ -523,7 +523,7 @@ def check_limbs(m, clips, motion, limbs=None, values=None):
     depths = each_frame(m.skeleton, [q for *_, q in frames], lambda stack: [deepest(limbs, d) for d in limbs(stack)])
     for (example, where, _), found in zip(frames, depths):
         for part, (k, depth) in found.items():
-            keep_worst(values, example, "full", "limbs_lower" if part == "lower" else "limbs_upper", depth)
+            keep_worst(values, example, "full", f"limbs_{part}", depth)
             if depth > worst[part][0]:
                 worst[part] = (depth, f"{where}, {name.get(int(limbs.cell[limbs.points[k]]), 'a limb')}")
     problems = [

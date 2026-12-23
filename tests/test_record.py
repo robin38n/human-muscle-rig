@@ -107,12 +107,10 @@ def test_the_checks_give_the_worst_values_of_each_example_and_the_record_collect
     verify.check_follows(m, m, [clip], motion, found[4])
     written = record.write(found)
     assert set(written) == {"pose rest", "pose reach", "clip swing"}
-    full = {"distorted", "flipped", "volume_low", "volume_high", "limbs_upper", "limbs_lower"}  # no facing points
-    assert set(written["clip swing"]["full"]) == full and set(written["clip swing"]["lite"]) == {
-        "distorted",
-        "flipped",
-        "follow",
-    }
+    limbs = {"limbs_upper", "limbs_thigh", "limbs_lower"}
+    full = {"distorted", "flipped", "volume_low", "volume_high"} | limbs  # no facing points
+    assert set(written["clip swing"]["full"]) == full
+    assert set(written["clip swing"]["lite"]) == {"distorted", "flipped", "follow"}
     assert json.loads(record.VALUES.read_text())["examples"] == written
 
 
