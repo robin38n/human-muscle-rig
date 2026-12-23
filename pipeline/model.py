@@ -115,11 +115,11 @@ def _assemble(log):
     border = shade.border_field(np.where(part > 0, 0, label))  # borders between soft-tissue structures only
 
     def handed(s, V):
-        """Weights of a structure handed over along its length (`along`), through the in-between joints."""
+        """Weights of a structure handed over along its length (`along`) alone, through the in-between joints."""
         parent, joint = (skeleton.index(skeleton.joints(name)[0]) for name in s.joints)  # the meshes are right sides
         if skeleton.parents[joint] != parent:
             raise ValueError(f"{s.id}: along needs a joint and its parent, the parent first")
-        return skin.ease(skin.along(V, skeleton, joint, *s.along), skeleton, others)
+        return skin.ease(skin.along(V, skeleton, joint, *s.along[:2]), skeleton, others)
 
     # Weights of all soft tissue first, evened out together so that neighbours agree where they touch.
     # Hinges (elbow, knee) hand their tissue to the in-between joints after that: evened out in stages, a
@@ -127,7 +127,7 @@ def _assemble(log):
     # the axis in a deep bend. Other joints before it, where the mixed stages distort less.
     hinges = skeleton.hinges
     others = [j for j in skeleton.eases if j not in hinges]
-    soft, bones, keys, along, apart = [], [], [], {}, {}
+    soft, bones, keys, apart = [], [], [], {}
     holding = set(skeleton.config["binding"].get("hold", ()))  # bones that hold the tissue lying on them
     if unknown := holding - {s.id for s in structures if s.layer == "bones"}:
         raise ValueError(f"binding.hold names no bone: {sorted(unknown)}")
@@ -136,21 +136,18 @@ def _assemble(log):
         sid: (skeleton.index(skeleton.joints(spec["joint"])[0]), *spec["span"], spec.get("blend", 1.0))
         for sid, spec in spans.items()
     }
-    if unknown := set(outward) - {s.id for s in structures if s.layer != "bones" and not s.along}:
+    if unknown := set(outward) - {s.id for s in structures if s.layer != "bones"}:
         raise ValueError(f"binding.outward names no soft structure handed over by the field: {sorted(unknown)}")
     cuts = {  # structures handed to a hinge's joint by their place along its bone (the meshes are right sides)
         sid: (skeleton.index(skeleton.joints(spec["joint"])[0]), *spec["span"])
         for sid, spec in skeleton.config["binding"].get("cut", {}).items()
     }
-    if unknown := set(cuts) - {s.id for s in structures if s.layer != "bones" and not s.along}:
+    if unknown := set(cuts) - {s.id for s in structures if s.layer != "bones"}:
         raise ValueError(f"binding.cut names no soft structure handed over by the field: {sorted(unknown)}")
     for s in structures:
         for key, V, F in meshes.get(s.id, ()):
             if s.layer == "bones":
                 bones.append((V, F, bone_weights[(s.id, key)], s.paired, s.id in holding))
-                continue
-            if s.along:  # smooth by construction: not evened out, and its neighbours are evened out without it
-                along[(s.id, key)] = handed(s, V)
                 continue
             limb = field_.structure_limb[number[s.id]]
             W = field_.sample(V, skeleton.mirror, limb)
@@ -161,7 +158,7 @@ def _assemble(log):
             if s.id in outward:
                 W = skin.outward(W, V, skeleton, *outward[s.id])
             staged = skin.ease(skin.twist(W, V, skeleton), skeleton, others)
-            if not spans.get(s.id, {}).get("evened", True):  # left out of the evening out, as `along`
+            if not spans.get(s.id, {}).get("evened", True):  # left out of the evening out
                 apart[(s.id, key)] = staged
                 continue
             soft.append((V, F, staged, limb, field_.joined(V), s.paired))
@@ -170,6 +167,9 @@ def _assemble(log):
     unheld = [k for k, (sid, _) in enumerate(keys) if sid in outward]
     evened = dict(zip(keys, skin.smooth_together(soft, bones, skeleton.mirror, WEIGHT_SMOOTHING, unheld=unheld)))
     evened |= apart
+    for s in structures:
+        for key, V, _ in meshes.get(s.id, ()) if s.along else ():  # now, or its neighbours would draw it back
+            evened[(s.id, key)] += s.along[2] * (handed(s, V) - evened[(s.id, key)])
 
     model = Model(skeleton)
     buckets = {name: [] for name in LAYER_ORDER}
@@ -181,8 +181,6 @@ def _assemble(log):
             for key, V, F in meshes[s.id]:
                 if s.layer == "bones":
                     W = np.tile(bone_weights[(s.id, key)], (len(V), 1))
-                elif s.along:
-                    W = along[(s.id, key)]
                 else:
                     W = skin.ease(evened[(s.id, key)], skeleton, hinges)
                     if s.joints:  # the neighbours it was evened out with may follow other joints

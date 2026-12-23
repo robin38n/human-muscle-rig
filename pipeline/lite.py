@@ -832,12 +832,6 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
             W[sel] = np.array([bone_weights[body.parts[i - 1]] for i in parts[mine]])
             fixed[sel] = True
             continue
-        if s.along:  # handed along its length as on the full model, measured on the full model's mesh
-            ((_, full, _),) = meshes[s.id]
-            joint = skeleton.index(skeleton.joints(s.joints[1])[0])
-            W[sel] = skin.along(np.concatenate([full, V[sel]]), skeleton, joint, *s.along)[len(full) :]
-            W[sel] = skin.ease(W[sel], skeleton, others)
-            continue
         w = field_.sample(V[sel], skeleton.mirror, limb)
         if s.id == "foot":
             # the front of the foot turns with the toes as one, held there while the rest is evened out: its large
@@ -853,6 +847,11 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
             if limb == limb_of[joint]:
                 w = skin.folded(w, V[sel], skeleton, joint, spec["near"], spec["far"])
         W[sel] = skin.ease(skin.twist(w, V[sel], skeleton), skeleton, others)
+        if s.along:  # handed along its length as on the full model, measured on the full model's mesh
+            ((_, full, _),) = meshes[s.id]
+            joint = skeleton.index(skeleton.joints(s.joints[1])[0])
+            handed = skin.along(np.concatenate([full, V[sel]]), skeleton, joint, *s.along[:2])[len(full) :]
+            W[sel] += s.along[2] * (skin.ease(handed, skeleton, others) - W[sel])
     left = np.flatnonzero(V[:, 0] > 0)
     midline = np.flatnonzero(mirror == np.arange(len(V)))
 
