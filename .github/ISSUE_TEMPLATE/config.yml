@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Guide for apps
+    url: https://github.com/robin38n/human-muscle-rig/blob/main/docs/INTEGRATION.md
+    about: The files, and recipes for three.js and RealityKit

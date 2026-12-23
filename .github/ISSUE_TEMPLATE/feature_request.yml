@@ -1,0 +1,16 @@
+name: Feature request
+description: Something the model or the viewer could do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do that you cannot do today?
+      description: Say what you want to build. That helps more than a finished solution.
+    validations:
+      required: true
+  - type: textarea
+    id: idea-of-a-solution
+    attributes:
+      label: How could it look?
+      description: A sketch, a picture or a link, if you have one.
