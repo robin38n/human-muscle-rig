@@ -6,4 +6,4 @@
 - **The clavicular head's riders** (what they turn with, [ADR 9](09-shoulder-weights-and-body.md)) decide between two failures: with the blade it keeps more of its volume and shows its deep side with the arms raised, with the collarbone its outer side stays out and it thins sooner. The second is at the corners, the first was in every raised arm.
 - **Rejected before that**, all with the field's hand-over: coracobrachialis or the deltoid by distance (`binding.outward`), which opened the armpit or swung the muscle out in an arc, and stages after the evening out, which made coracobrachialis worse.
 - **Known limits** (INTEGRATION): the clavicular head with the arm across the throat, the posterior deltoid far behind, the rhomboids with the blade drawn back. At 6 % of the corners an upper arm lies more than 36 mm in the chest, 48 at most, with the blade turned as well.
-- **Open:** a strung muscle that thickens as it shortens.
+- **Open:** a strung muscle that thickens as it shortens. The deltoid does since it is laid ([ADR 9](09-shoulder-weights-and-body.md)).

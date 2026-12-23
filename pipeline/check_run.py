@@ -56,6 +56,7 @@ def _once(make):
 surface_of = _once(pose.Surface)
 faces_of = _once(lambda m: body.Faces(m, surface_of(m)))
 contacts_of = _once(lambda m: body.Contacts(m, surface_of(m)))
+lying_of = _once(body.Lying)
 support_of = _once(lambda m: balance.Support(m, surface_of(m)))
 paths_of = _once(stretch.model_paths)
 _follower = trace.once(lambda full, lite: surface.follower(surface_of(full.it), surface_of(lite.it)))
@@ -88,6 +89,10 @@ def deformation(source, values, variant="full"):
 
 def contacts(source, values):
     return body.check_contacts(source.rigged, source.clips, source.motion, values, contacts_of(source.rigged))
+
+
+def lying(source, values):
+    return body.check_lying(source.rigged, source.clips, source.motion, values, lying_of(source.rigged))
 
 
 def limbs(source, values):
@@ -151,6 +156,7 @@ CHECKS = {  # name: check(source, values), by the names the reports give
     "deformation": deformation,
     "deformation, lite": partial(deformation, variant="lite"),
     "structures stay apart": contacts,
+    "broad muscles lie close": lying,
     "limbs out of the trunk": limbs,
     "anchors and props": anchors_and_props,
     "anchors and props, lite": partial(anchors_and_props, variant="lite"),

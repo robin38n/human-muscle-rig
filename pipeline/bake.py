@@ -32,6 +32,7 @@ CHECKED = (  # the check run over placed motion: the release's checks except tho
     "range of motion",
     "deformation",
     "structures stay apart",
+    "broad muscles lie close",
     "limbs out of the trunk",
     "anchors and props",
     "grip on a bar",

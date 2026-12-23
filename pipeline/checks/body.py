@@ -5,7 +5,7 @@ import itertools
 
 import numpy as np
 
-from .. import catalog, parallel, pose
+from .. import catalog, parallel, pose, rays
 from . import TIE, keep_worst
 
 STRETCH_LIMIT = (0.35, 2.8)  # a triangle whose area changes beyond this range counts as distorted
@@ -31,6 +31,18 @@ CONTACT_LIMITS = dict.fromkeys(("clip", "pose"), 0.035)
 # flank; an arm drawn in 15 reaches 49 mm with the forearm, which looks wrong.
 LIMB_LIMITS = {"upper": 0.036, "thigh": 0.037, "lower": 0.012}
 FILLED = 0.2  # share by which the volume a lattice holds of a closed surface may differ from the surface's own
+# metres further than at rest from what is beneath it at which a point of a broad muscle (`laid` in rig/joints.yaml)
+# stands off it, with the arm of its side over the shoulder and under it, and the share of such points that the inner
+# side of one may have. Strung over the ribs in straight lines, latissimus stood out like a wing with up to 5.4 % of it
+# off, the arm at 100 to 160 (hers 4 to 6 in a hang); laid over them it has 3.3 there. With the arm lower it crosses
+# from the flank to the arm as the back wall of the armpit does: up to 23 mm off, which looks right.
+OFF, LYING_LIMIT = (0.018, 0.024), 0.04
+# share of an app's looks at a muscle laid round the trunk that meet what it lies on up to THROUGH metres before it, and
+# metres between the looks, which go round the trunk as if it stood: a muscle that faces the floor is hardly looked at.
+# While sinking in cost latissimus too little (laid.CONTACT), the ribs came through it beside the spine in 20 to 27 % of
+# them in a hang, which no other check saw; strung it had up to 7 %
+THROUGH_LIMIT, THROUGH, LOOKS = 0.10, 0.03, 0.006
+POINTS = 60  # points the inner side needs for a share of them to say something: the rhomboids' has 24
 # at the end of a joint's range: share of the triangles between it and the rest of the body that may be
 # distorted or flipped. An arm straight overhead reaches 13 % and 19 %.
 JOINT_LIMITS = {"distorted": 0.20, "flipped": 0.22}
@@ -504,6 +516,111 @@ def check_limbs(m, clips, motion, limbs=None, values=None):
         for part, of in (("upper", "an upper arm"), ("thigh", "a thigh"), ("lower", "a limb from elbow or knee down"))
     )
     return not problems, "; ".join(problems + [detail])
+
+
+def _come_through(P, faces, U, below):
+    """For each of the faces of a muscle, of points P, how many looks of an app's views meet it from outside, and how
+    many of those meet a face of what it lies on (`below`, of points U) at most THROUGH metres before it."""
+    corners = rays._corners(np.concatenate([P, U]), np.concatenate([faces, below + len(P)]))
+    looks, late = np.zeros((2, len(faces)), np.int64)
+    for direction in rays.DIRECTIONS[rays.VIEWED]:
+        line, depth, behind, face = rays._crossings(corners, direction, LOOKS)
+        place = line * 10**9 + depth - depth.min(initial=0)  # one after the other along every line, in 1e-7 metres
+        own, other = ~behind & (face < len(faces)), ~behind & (face >= len(faces))
+        looks += np.bincount(face[own], minlength=len(faces))
+        before = np.sort(place[other])
+        if len(before):
+            last = np.searchsorted(before, place[own]) - 1
+            near = (last >= 0) & (place[own] - before[last] < THROUGH * 1e7)
+            late += np.bincount(face[own][near], minlength=len(faces))
+    return looks, late
+
+
+class Lying:
+    """How the broad muscles laid over others (`laid` in rig/joints.yaml) lie on them in posed frames, each side of the
+    body alone: the share of the points of their inner sides that are OFF further from it than at rest, by where the arm
+    of that side is; and of those that go round the trunk the share of the looks at them that meet it before them."""
+
+    def __init__(self, m):
+        from scipy.spatial import cKDTree
+
+        layers = list(m.layers.values())
+        V, N, joints, weights, cell = (
+            np.concatenate([getattr(la, name) for la in layers]) for name in ("V", "N", "joints", "weights", "cell")
+        )
+        ends = np.cumsum([0, *(len(la.V) for la in layers)])
+        F = np.concatenate([la.F.astype(np.int64) + end for la, end in zip(layers, ends)])
+
+        def of(ids, side):
+            here = [i.cell for i in m.instances if i.structure.id in ids and i.side in (side, "m")]
+            return np.flatnonzero(np.isin(cell, here))
+
+        self.skeleton = m.skeleton
+        # (name, its points, what it lies on; which of the points are its inner side, metres between the two at rest;
+        # its faces that show at rest and those of what it lies on, or None)
+        self.muscles = []
+        for name, spec in m.skeleton.config["binding"].get("laid", {}).get("sheets", {}).items():
+            for side in "rl":
+                own, under = of(spec.get("muscles", [name]), side), of(spec["under"], side)
+                away, nearest = cKDTree(V[under]).query(V[own])
+                inner = np.einsum("ij,ij->i", V[under][nearest] - V[own], N[own]) > 0.5 * away
+                if inner.sum() < POINTS:
+                    continue
+                shows = None
+                if spec.get("trunk"):
+                    faces, below = (np.searchsorted(k, F[np.isin(F[:, 0], k)]) for k in (own, under))
+                    faces = faces[~inner[faces].any(axis=1)]
+                    shows = faces[_come_through(V[own], faces, V[under], below)[1] == 0], below
+                moving = [pose.Skinned(m.skeleton, V[k], joints[k], weights[k]) for k in (own, under)]
+                self.muscles.append((f"{name}_{side}", *moving, np.flatnonzero(inner), away[inner], shows))
+
+    def raised(self, stack, side):
+        """Per frame whether the arm of a side points up from its shoulder, as the trunk stands."""
+        sk = self.skeleton
+        shoulder, elbow, trunk = (sk.index(name) for name in (f"upper_arm_{side}", f"forearm_{side}", "spine_05"))
+        way = sk.positions[elbow] - sk.positions[shoulder]
+        return np.einsum("fab,b,fa->f", stack[:, shoulder, :3, :3], way, stack[:, trunk, :3, 1]) > 0
+
+    def __call__(self, stack):
+        """Per frame of a stack of skin matrices (F, J, 4, 4): (the greatest share of one that stands off, its name) and
+        (the greatest share of the looks at one that meet what it lies on first, its name)."""
+        from scipy.spatial import cKDTree
+
+        worst = [[(0.0, ""), (0.0, "")] for _ in stack]
+        for name, own, under, inner, away, shows in self.muscles:
+            off = np.where(self.raised(stack, name[-1]), *OFF)
+            turns = stack[:, self.skeleton.index("spine_05"), :3, :3]
+            for f, (P, on) in enumerate(zip(own.each(stack), under.each(stack))):
+                tree = cKDTree(np.ascontiguousarray(on), leafsize=32, balanced_tree=False, compact_nodes=False)
+                shares = [float((tree.query(P[inner])[0] - away > off[f]).mean()), 0.0]
+                if shows:  # the looks go round the trunk as if it stood, however the body lies
+                    looks, late = _come_through(P @ turns[f], shows[0], on @ turns[f], shows[1])
+                    shares[1] = late.sum() / max(looks.sum(), 1)
+                worst[f] = [max(one, (float(share), name)) for one, share in zip(worst[f], shares)]
+        return worst
+
+
+def check_lying(m, clips, motion, values=None, lying=None):
+    """The broad muscles lie on what is beneath them in every pose and clip: none stands off the body like a wing, and
+    what one lies on does not come through it."""
+    frames = _sampled(clips, motion)
+    found = each_frame(m.skeleton, [q for *_, q in frames], lying or Lying(m))
+    worst = [(0.0, "", "")] * 2
+    for (_, example, where, _), both in zip(frames, found):
+        for k, (value, (share, name)) in enumerate(zip(("standing_off", "come_through"), both)):
+            keep_worst(values, example, "full", value, share)
+            if share > worst[k][0]:
+                worst[k] = share, name, where
+    stands = f"of the inner side of a broad muscle stand {OFF[0] * 1000:g} mm further off than at rest "
+    stands += f"({OFF[1] * 1000:g} with the arm under the shoulder)"
+    ok, said = True, []
+    for (share, name, where), limit, what in zip(
+        worst, (LYING_LIMIT, THROUGH_LIMIT), (stands, "of the looks at one meet what it lies on first")
+    ):
+        ok &= share <= limit
+        said.append(f"{share:.1%} {what}" + (f" ({name}, {where})" if name else ""))
+        said[-1] += "" if share <= limit else f" (limit {limit:.0%})"
+    return ok, f"{len(frames)} poses and frames; at most " + "; ".join(said)
 
 
 def outside_limits(motion, together, placed=(), clips=()):

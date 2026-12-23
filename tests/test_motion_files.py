@@ -417,8 +417,9 @@ def test_an_error_in_a_check_fails_the_command_there_after_those_before_it(tmp_p
     with pytest.raises(RuntimeError, match="the rays broke"):
         bake.run(folder, tmp_path / "out", log=lines.append)
     judged = [line[6:37].strip() for line in lines if line[:4] in ("PASS", "FAIL")]
-    assert judged == ["range of motion", "deformation", "structures stay apart", "limbs out of the trunk",
-                      "anchors and props", "grip on a bar", "bands", "stance", "balance"]  # fmt: skip
+    assert judged == ["range of motion", "deformation", "structures stay apart", "broad muscles lie close",
+                      "limbs out of the trunk", "anchors and props", "grip on a bar", "bands", "stance",
+                      "balance"]  # fmt: skip
 
 
 @pickled

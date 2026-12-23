@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.spatial import cKDTree
 
-from . import catalog, drape, geometry, kept, meshops, rig, shade, skin, strung
+from . import catalog, drape, geometry, kept, laid, meshops, rig, shade, skin, strung
 from .paths import BODY, BUILD, build_of
 
 LAYER_ORDER = ("muscles", "bones", "connective", "shell")
@@ -26,7 +26,6 @@ ISOLATE_SHADE_MIN = 0.72  # shade floor for cells shown alone: their baked occlu
 AO_GAMMA = 1.8  # contrast of the baked occlusion
 WEIGHT_SMOOTHING = 3  # rounds of evening out the skin weights over the soft structures
 BORDER_STRENGTH = 0.55  # how much the line between two neighbouring structures is darkened
-GIRDLE = ("scapula", "clavicle", "humerus")  # the bones that move on the trunk
 
 
 @dataclass
@@ -159,6 +158,10 @@ def _assemble(log):
             raise ValueError(f"{s.id}: along needs a joint and its parent, the parent first")
         return skin.ease(skin.along(V, skeleton, joint, *s.along), skeleton, others)
 
+    def carried_by(part, V):
+        """Weights of the points of a part as they are by now, a bone's or a soft structure's."""
+        return np.tile(bone_weights[part], (len(V), 1)) if part in bone_weights else evened[part]
+
     # Weights of all soft tissue first, evened out together so that neighbours agree where they touch.
     # Hinges (elbow, knee) hand their tissue to the in-between joints after that: evened out in stages, a
     # vertex at the elbow would follow upper arm, in-between joint and forearm at once and be drawn towards
@@ -219,19 +222,15 @@ def _assemble(log):
         given = np.concatenate([evened[part] for part, *_ in parts])
         W = strung.weights(skeleton, spec, [(V, F) for _, V, F in parts], given, meshes, bone_weights)
         evened |= _split(parts, W)
-    held = skeleton.config["binding"].get("held", {})  # those that lie on something between their two ends
-    matrices = [drape.matrices(skeleton, spec) for spec in held.get("poses", ())]
-    for entry in held.get("on_the_way", ()):
-        under, moving = (
-            strung.surface([(V, F) for sid in ids for _, V, F in meshes[sid]])
-            for ids in (entry["under"], [bone for bone in GIRDLE if bone != entry["base"]])
-        )
-        for muscles in entry["muscles"]:
-            parts = [((sid, key), V, F) for sid in muscles for key, V, F in meshes[sid]]
-            W = np.concatenate([evened[part] for part, *_ in parts])
-            free = [k for k, ((sid, _), *_) in enumerate(parts) if sid in entry.get("free", ())]
-            W = strung.held(skeleton, [(V, F) for _, V, F in parts], W, entry, under, moving, matrices, free)
-            evened |= _split(parts, W)
+    flat = skeleton.config["binding"].get("laid", {})  # and the broad ones over all of those, each on the ones before
+    matrices = np.array([drape.matrices(skeleton, spec) for spec in ({}, *flat.get("poses", ()))])
+    for name, spec in flat.get("sheets", {}).items():
+        parts = [((sid, key), V, F) for sid in spec.get("muscles", [name]) for key, V, F in meshes[sid]]
+        under = [(V, F, carried_by((sid, key), V)) for sid in spec["under"] for key, V, F in meshes[sid]]
+        W = np.concatenate([evened[part] for part, *_ in parts])
+        W = laid.weights(skeleton, spec, [(V, F) for _, V, F in parts], W, under, meshes, matrices)
+        evened |= _split(parts, W)
+        log(f"laid over what is beneath: {name}, {len(W)} points in {len(matrices)} poses")
 
     model = Model(skeleton, structure_limb=field_.structure_limb)
     buckets = {name: [] for name in LAYER_ORDER}
@@ -267,6 +266,10 @@ def _assemble(log):
     offsets = np.cumsum([0] + [len(item[0]) for item in listed[:-1]])
     fine = {s.id for s in structures if s.own_mesh or s.generate in geometry.MADE}
     _shade_fine(listed, fine, log)
+    # what a raised arm or a bent hip opens is no darker than it is there
+    opened = [drape.matrices(skeleton, spec) for spec in drape.load()["open"]]
+    for item, more in zip(listed, shade.freed([(V, N, F, joints, w) for V, N, F, joints, w, *_ in listed], opened)):
+        np.minimum(item[6] + more, 1, out=item[6])
     code = {sid: k for k, sid in enumerate(dict.fromkeys(item[8] for item in listed))}
     line = shade.seen_lines(
         np.concatenate([item[0] for item in listed]).astype(np.float64),

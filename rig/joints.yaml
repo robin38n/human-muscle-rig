@@ -473,56 +473,112 @@ binding:
       origin: [scapula]
       joins: 0.13
       ends: [0.10, 0.20]
-  # Muscles that lie on something on their way from one bone to another (each entry the parts of one): where a straight
-  # line would run through it, they stay on it.
-  #   base   what carries that: the trunk, or a joint
-  #   under  the structures there that the muscle lies on
-  #   least  how far every point follows its line all the same, where all of it gave a fold
-  #   free   parts that follow it whole, up to the border with the others
-  #   eased  rounds of evening out how far the points follow it, where more than the 30 of the others are needed: over the
-  #          angle of the blade the latissimus lay in creases with the arm overhead
-  held:
-    # the arm and the blade in which that is looked at, on either side
+  # Broad muscles over all others, laid over what is beneath them in every position of the arm (pipeline/laid.py): each is
+  # a sheet, held at the bones of its ends, that stretches as evenly as it can, keeps its volume and neither sinks into
+  # what it lies on nor stands off it. Taken point by point, each as far along its line as it stays above the ribs, the
+  # latissimus followed the angle of the blade out to the side and stood off the back like a wing, infraspinatus came
+  # through the trapezius in a hang and the ribs through the rhomboids. They begin with the weights `strung` gives them,
+  # and each lies on those before it as they are laid.
+  #   muscles  the parts of one sheet, which hold together where they touch; without it the entry's name
+  #   under    the structures it lies on
+  #   joints   what may carry it, beside what `strung` has it carried by
+  #   ends     `bones` that hold it as it is, where it lies `within` so many metres of them and moves with these `joints`
+  #   midline  metres from the body's midline up to which it stays as it is
+  #   closed   metres to either side up to which gaps in what is beneath are bridged
+  #   trunk    true where that goes round the body and is closed level by level
+  #   contact  what sinking in and standing off cost, where less than for the others (laid.CONTACT): as firm as those the
+  #            back of the deltoid came out in points with the arm 130 behind, and the rhomboids took on 1.26 of their volume
+  laid:
+    # the arm all round the shoulder, by itself and with the shoulder lifted, as in a hang and a shrug, and the blade
     poses:
-      - {upper_arm: {flexion: 45}}
-      - {upper_arm: {flexion: 90}}
-      - {upper_arm: {flexion: 135}}
-      - {upper_arm: {flexion: 170}}
-      - {upper_arm: {flexion: 150}, scapula: {elevation: 15}}
-      - {upper_arm: {flexion: 90}, scapula: {protraction: 18}}
-      - {upper_arm: {flexion: 90, rotation: -60}}
-      - {upper_arm: {abduction: 60}}
+      - {upper_arm: {abduction: 30}}
+      - {upper_arm: {abduction: 60, rotation: -30}}
       - {upper_arm: {abduction: 90}}
-      - {upper_arm: {abduction: 130, rotation: 60}}
-      - {upper_arm: {abduction: 170, rotation: 60}}
-      - {upper_arm: {abduction: 90, horizontal: 115}}
-      - {upper_arm: {abduction: 90, horizontal: 50}}
+      - {upper_arm: {abduction: 90, rotation: 60}}
+      - {upper_arm: {abduction: 120, rotation: 30}}
+      - {upper_arm: {abduction: 150, rotation: 40}}
+      - {upper_arm: {abduction: 168, rotation: 50}}
+      - {upper_arm: {flexion: 45}}
+      - {upper_arm: {flexion: 90, rotation: -45}}
+      - {upper_arm: {flexion: 90, rotation: 30}}
+      - {upper_arm: {flexion: 120}}
+      - {upper_arm: {flexion: 150, rotation: 30}}
+      - {upper_arm: {flexion: 160, rotation: -60}}
+      - {upper_arm: {flexion: 175}}
+      - {upper_arm: {abduction: 90, horizontal: 45}}
+      - {upper_arm: {abduction: 90, horizontal: 90}}
       - {upper_arm: {abduction: 90, horizontal: -30}}
-      - {upper_arm: {rotation: 70}}
+      - {upper_arm: {abduction: 130, horizontal: -20}}
+      - {upper_arm: {flexion: 90, horizontal: 45}}
+      - {upper_arm: {flexion: -40}}
+      - {upper_arm: {flexion: -80}}
+      - {upper_arm: {flexion: -105, abduction: 10}}
+      - {upper_arm: {flexion: -130, abduction: 5}}
+      - {upper_arm: {flexion: -130, abduction: 8}, scapula: {elevation: -5}}
+      - {upper_arm: {rotation: 60}}
       - {upper_arm: {rotation: -70}}
-      - {scapula: {elevation: 25}}
-      - {scapula: {elevation: -8}}
-      - {scapula: {protraction: 18}}
-    on_the_way:
-      - base: scapula
-        under: [scapula, teres_major]
-        least: 0.5
-        eased: 150
-        muscles:
-          - [latissimus_dorsi]
-      - base: trunk
-        under: [ribs, intercostals, costal_cartilage, sternum, cervical_vertebrae, thoracic_vertebrae, erector_spinae,
-                deep_spinal_muscles, splenius, semispinalis_capitis, serratus_posterior_inferior, external_oblique]
-        muscles:
-          - [rhomboids]
-          - [latissimus_dorsi]
-          - [trapezius_upper, trapezius_middle, trapezius_lower]
-      - base: scapula
-        under: [infraspinatus, teres_minor, scapula]
-        least: 0.3
-        free: [deltoid_lateral]
-        muscles:
-          - [deltoid_anterior, deltoid_lateral, deltoid_posterior]
+      - {upper_arm: {flexion: 160, rotation: -60}, shoulder: {elevation: 22}}
+      - {upper_arm: {flexion: 170}, shoulder: {elevation: 20}}
+      - {upper_arm: {flexion: 157, abduction: -6, rotation: -6}, shoulder: {elevation: 21}}
+      - {upper_arm: {flexion: 162, abduction: 14, rotation: -58}, shoulder: {elevation: 21}}
+      - {upper_arm: {abduction: 150, rotation: 50}, shoulder: {elevation: 20}}
+      - {upper_arm: {flexion: 130, rotation: -30}, shoulder: {elevation: 12}}
+      - {upper_arm: {flexion: 90}, shoulder: {elevation: 15}}
+      - {upper_arm: {flexion: -60}, shoulder: {elevation: -8}}
+      - {shoulder: {elevation: 22}}
+      - {upper_arm: {flexion: 90}, scapula: {protraction: 18}}
+      - {scapula: {protraction: -15}}
+    sheets:
+      rhomboids:
+        under: [ribs, intercostals, cervical_vertebrae, thoracic_vertebrae, erector_spinae, deep_spinal_muscles, splenius,
+                semispinalis_capitis, serratus_posterior_inferior, serratus_anterior]
+        joints: [spine_03, spine_04, spine_05, neck_01, neck_02, scapula, blade_root, blade_angle, blade_top]
+        ends:
+          - {bones: [scapula], within: 0.004, joints: [scapula, blade_root, blade_angle, blade_top]}
+          - {bones: [cervical_vertebrae, thoracic_vertebrae], within: 0.006,
+             joints: [spine_03, spine_04, spine_05, neck_01, neck_02]}
+        closed: 0.012
+        trunk: true
+        contact: [20000, 4000]
+      latissimus_dorsi:
+        under: [ribs, intercostals, costal_cartilage, sternum, thoracic_vertebrae, lumbar_vertebrae, sacrum, hip_bone,
+                erector_spinae, thoracolumbar_fascia, serratus_posterior_inferior, serratus_anterior, external_oblique,
+                rectus_abdominis, scapula, subscapularis, infraspinatus, teres_major]
+        joints: [pelvis, spine_01, spine_02, spine_03, spine_04, spine_05, scapula, blade_angle, blade_root, upper_arm,
+                 upper_arm_ease1, upper_arm_ease2, latissimus_arm, teres_major_arm]
+        ends:
+          - {bones: [humerus], within: 0.006, joints: [upper_arm, latissimus_arm]}
+          - {bones: [thoracic_vertebrae, lumbar_vertebrae, sacrum, hip_bone, thoracolumbar_fascia], within: 0.010,
+             joints: [pelvis, spine_01, spine_02, spine_03, spine_04, spine_05]}
+        closed: 0.012
+        trunk: true
+      trapezius:
+        muscles: [trapezius_upper, trapezius_middle, trapezius_lower]
+        under: [skull, cervical_vertebrae, thoracic_vertebrae, ribs, intercostals, costal_cartilage, sternum,
+                semispinalis_capitis, splenius, levator_scapulae, sternocleidomastoid, scalenes, erector_spinae,
+                deep_spinal_muscles, serratus_posterior_inferior, rhomboids, scapula, supraspinatus, infraspinatus,
+                latissimus_dorsi]
+        joints: [spine_02, spine_03, spine_04, spine_05, neck_01, neck_02, head, shoulder, acromion, clavicle, scapula,
+                 blade_angle, blade_root, blade_top, trapezius_middle, trapezius_outer, trapezius_clavicle]
+        ends:
+          - {bones: [scapula, clavicle], within: 0.004,
+             joints: [clavicle, scapula, blade_root, trapezius_middle, trapezius_outer, trapezius_clavicle]}
+        midline: 0.012
+        closed: 0.010
+        trunk: true
+      deltoid:
+        muscles: [deltoid_anterior, deltoid_lateral, deltoid_posterior]
+        under: [clavicle, scapula, humerus, supraspinatus, infraspinatus, teres_minor, subscapularis, teres_major,
+                coracobrachialis, biceps_brachii_long, biceps_brachii_short, brachialis, triceps_long, triceps_lateral,
+                trapezius_middle]
+        joints: [clavicle, acromion, scapula, upper_arm, upper_arm_ease1, upper_arm_ease2, deltoid_clavicle,
+                 deltoid_acromion, deltoid_corner, deltoid_spine, deltoid_arm, coracoid]
+        ends:
+          - {bones: [clavicle, scapula], within: 0.004,
+             joints: [clavicle, scapula, deltoid_clavicle, deltoid_acromion, deltoid_corner, deltoid_spine]}
+          - {bones: [humerus], within: 0.004, joints: [upper_arm, deltoid_arm]}
+        closed: 0.008
+        contact: [200000, 4000]
   # soft structures handed from a hinge's parent to its joint by their place along the joint's bone, in metres from the
   # joint: on the parent's side up to the first, on the joint's beyond the second. The calf muscles lie on the shin and
   # reach above the joint line only with their heads and the tendon of popliteus; blended by the field there, popliteus

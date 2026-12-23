@@ -291,6 +291,7 @@ RUN = (  # the check run over the release files, in its order: a check of check_
     FileCheck("Blender import skinning", blender_import, lambda s: (_glb("full"), _reference("full"), s.blender)),
     "deformation",
     "structures stay apart",
+    "broad muscles lie close",
     "limbs out of the trunk",
     FileCheck("skin and fat cover", covered),
     FileCheck("limits hold", limits_hold),

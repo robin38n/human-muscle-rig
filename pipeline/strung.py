@@ -18,7 +18,7 @@ from scipy.sparse import coo_matrix, diags
 from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import cKDTree
 
-from . import meshops, pose, shape, skin
+from . import meshops, shape, skin
 
 CONTACT = 0.004  # metres from a bone that count as lying on it, where `reach` does not say otherwise
 SAMPLING = 0.002  # metres between the points that stand for a bone's surface
@@ -28,20 +28,11 @@ EVEN = 30  # rounds of evening out the places along the fibres over the muscle
 ACROSS = 20  # rounds of evening out the places across them
 HELD = 0.002, 0.005  # metres from the bones of its origin up to which they hold what lies on them, and where that ends
 SIDE = 0.015, 0.115  # metres in front of the rider `round` a bone up to which it carries a muscle whole, and not at all
-TRUNK = ("root", "pelvis", "spine", "neck", "head")  # how the names of the trunk's joints begin
-APART = 0.008  # metres between the points in which a muscle and what it lies on are compared
-LYING = 0.006  # metres up to which a face of it lies on what is beneath it
-NEAR, BESIDE = 0.014, 0.006  # metres, off a surface and along it, up to which a point counts as above or below it
-SHOWS = 0.0003  # metres that its outside keeps above what is beneath it
-EDGE = 0.0025  # and that it may sink by along its edges, where it is no thicker than that
-SCAN = 10  # steps from the trunk to the course it is strung in
-EASED = 30  # rounds of evening out how far its points go, where `eased` does not say otherwise
 
 
 def muscles(binding):
     """The ids of the muscles whose weights this module gives, by `binding` in rig/joints.yaml."""
     parts = [spec.get("muscles", [name]) for name, spec in binding.get("strung", {}).items()]
-    parts += [muscle for entry in binding.get("held", {}).get("on_the_way", ()) for muscle in entry["muscles"]]
     return {sid for part in parts for sid in part}
 
 
@@ -84,16 +75,6 @@ class _Sheet:
             far[lost] = far[~lost][near] + off
         return far[self.of]
 
-    def under(self, most, fixed, rounds=EASED):
-        """Values that run evenly over the muscle and stay under `most`; `fixed` points have theirs whole."""
-        x = np.ones(len(self.at))
-        np.minimum.at(x, self.of, most)
-        most, held = x.copy(), np.zeros(len(self.at), bool)
-        held[self.of[fixed]] = True
-        for _ in range(rounds):
-            x = np.where(held, most, np.minimum(most, (x + self.mean @ x) / 2))
-        return x[self.of]
-
     def evened(self, values, rounds=EVEN, fixed=()):
         """`values` of the muscle's points, each brought halfway to the mean of its neighbours so many times, but for
         the points `fixed`."""
@@ -126,97 +107,6 @@ def _along(line, points):
     off = np.linalg.norm(points[:, None] - (start + share[..., None] * step), axis=2)
     nearest = off.argmin(axis=1)
     return nearest + share[row, nearest], off[row, nearest]
-
-
-def _unit(v):
-    return v / np.maximum(np.linalg.norm(v, axis=1, keepdims=True), 1e-9)
-
-
-def surface(meshes):
-    """Points spread over the faces of meshes [(V, F)] and the faces' outward normals there."""
-    points, normals = [], []
-    for V, F in meshes:
-        a, b, c = np.asarray(V, float)[F].transpose(1, 0, 2)
-        normal, steps = _unit(np.cross(b - a, c - a)), _steps(V, F)
-        for n in np.unique(steps):
-            shares, which = _shares(n), steps == n
-            points.append(np.einsum("sk,kfd->fsd", shares, np.stack([a, b, c])[:, which]).reshape(-1, 3))
-            normals.append(np.repeat(normal[which], len(shares), axis=0))
-    return np.concatenate(points), np.concatenate(normals)
-
-
-def _steps(V, F):
-    """Into how many parts each side of a face is cut for points no further apart than APART."""
-    corners = np.asarray(V, float)[F]
-    longest = np.linalg.norm(corners - np.roll(corners, 1, axis=1), axis=2).max(axis=1)
-    return np.maximum(np.ceil(longest / APART).astype(int), 1)
-
-
-def _shares(n):
-    """The shares of its corners in the middles of the upright small triangles of a face cut n times."""
-    at = np.array([(i + 1 / 3, j + 1 / 3) for i in range(n) for j in range(n - i)]) / n
-    return np.c_[at, 1 - at.sum(axis=1)]
-
-
-def _above(points, tree, at, normals):
-    """Which of `points` have a surface near them, straight before or behind them, and how far above it they are; less
-    than none is below. The surface is given by points `at`, their `tree` and the normals there."""
-    distance, nearest = tree.query(points, distance_upper_bound=NEAR)
-    k = np.flatnonzero(np.isfinite(distance))
-    off, normal = points[k] - at[nearest[k]], normals[nearest[k]]
-    above = np.einsum("ij,ij->i", off, normal)
-    straight = np.linalg.norm(off - above[:, None] * normal, axis=1) < BESIDE
-    return k[straight], above[straight]
-
-
-def held(skeleton, parts, W, spec, under, bones, matrices, free=()):
-    """Weights W (n, J) of a muscle held where it lies on something on its way from one bone to another.
-
-    Strung in a straight line, a muscle of the back would run through the ribs, round which it lies. So a point follows
-    its line only as far as its outside stays above what is `under` it (a `surface`) in each of the poses `matrices`
-    (skin matrices that move the arms alone), and goes for the rest with what carries that, by its entry `spec` of
-    `held`. `parts`: its meshes [(V, F)]; `bones`: the `surface` of those that move on the base; what lies on them, and
-    the parts with these numbers in `free`, follow the line whole."""
-    V, sheet = np.concatenate([P for P, _ in parts]).astype(float), _Sheet(parts)
-    at, normals = under
-    if spec["base"] == "trunk":
-        moves = np.array([not name.startswith(TRUNK) for name in skeleton.names])
-        home = skin.restrict(W, np.flatnonzero(~moves), V)
-    else:  # seen from the base, which stands still then
-        base = skeleton.index(spec["base"] + "_r")
-        moves = np.arange(len(skeleton.names)) != base
-        home = np.tile(~moves * 1.0, (len(V), 1))
-        matrices = [np.linalg.inv(M[base]) @ M for M in matrices]
-    # the outside: points of its faces that do not lie on what is under it with their back to it
-    faces = meshops.merge(parts)[1]
-    steps = _steps(V, faces)
-    corner = np.concatenate([np.repeat(faces[steps == n], len(_shares(n)), axis=0) for n in np.unique(steps)])
-    share = np.concatenate([np.tile(_shares(n), ((steps == n).sum(), 1)) for n in np.unique(steps)])
-    points = np.einsum("pk,pkd->pd", share, V[corner])
-    facing = _unit(np.cross(V[corner[:, 1]] - V[corner[:, 0]], V[corner[:, 2]] - V[corner[:, 0]]))
-    tree = cKDTree(at)
-    distance, nearest = tree.query(points, k=12, distance_upper_bound=LYING)
-    lies = np.isfinite(distance)
-    lies[lies] = np.einsum("ij,ij->i", facing[np.nonzero(lies)[0]], normals[nearest[lies]]) < -0.2
-    out = ~lies.any(axis=1)
-    corner, share, points = corner[out], share[out], points[out]
-    keeps = np.full(len(points), SHOWS)
-    k, above = _above(points, tree, at, normals)
-    keeps[k] = np.minimum(above - EDGE, SHOWS)
-
-    may = np.ones(len(V))
-    for M in matrices:
-        way = pose.skin(V, np.tile(np.arange(W.shape[1]), (len(V), 1)), W, M) - V
-        for step in range(1, SCAN + 1):
-            goes = np.minimum(step / SCAN, may)
-            k, above = _above(np.einsum("pk,pkd->pd", share, (V + goes[:, None] * way)[corner]), tree, at, normals)
-            sunk = np.unique(corner[k[above < keeps[k]]])
-            sunk = sunk[may[sunk] >= step / SCAN]
-            may[sunk] = (step - 1) / SCAN
-    whole = (cKDTree(bones[0]).query(V)[0] < CONTACT) & (W[:, moves].sum(axis=1) > 0.5)
-    whole |= np.isin(np.repeat(np.arange(len(parts)), [len(P) for P, _ in parts]), free)
-    goes = sheet.under(np.where(whole, 1.0, np.maximum(may, spec.get("least", 0.0))), whole, spec.get("eased", EASED))
-    return goes[:, None] * W + (1 - goes)[:, None] * home
 
 
 def weights(skeleton, spec, parts, given, meshes, bone_weights):

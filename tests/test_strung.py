@@ -101,46 +101,37 @@ def test_a_muscle_that_lies_on_no_bone_of_its_ends_is_refused():
         strung.weights(sk, SPEC, [(V, F)], np.ones((len(V), 5)) / 5, far, {})
 
 
-def test_a_held_muscle_stays_on_what_it_lies_on():
-    """A flat muscle on a round trunk, drawn to a bone in front of it: strung, it runs through the trunk."""
-    sk = skeleton()
-    radius, thick = 0.10, 0.006
-    turn = np.linspace(0, 2 * np.pi, 97)
-    around = np.stack([np.cos(turn), np.zeros(97), np.sin(turn)], axis=1)
-    wall = np.concatenate([around * radius + [0, y, 0] for y in np.linspace(-0.06, 0.06, 13)])
-    quads = [(r * 97 + k, r * 97 + k + 1, (r + 1) * 97 + k) for r in range(12) for k in range(96)]
-    quads += [(r * 97 + k + 1, (r + 1) * 97 + k + 1, (r + 1) * 97 + k) for r in range(12) for k in range(96)]
-    trunk = strung.surface([(wall, np.array(quads))])
-    if (trunk[1] * trunk[0] * [1, 0, 1]).sum() < 0:
-        trunk = trunk[0], -trunk[1]
-    # the muscle covers a quarter of it, from its back to its side
-    steps, rows = np.linspace(np.pi, 1.5 * np.pi, 25), np.linspace(-0.03, 0.03, 7)
-    sheet = np.array([[np.cos(a) * r, y, np.sin(a) * r] for r in (radius, radius + thick) for a in steps for y in rows])
-    F = []
-    for side, base in enumerate((0, 25 * 7)):
-        for i in range(24):
-            for j in range(6):
-                a, b, c, d = (base + p * 7 + q for p, q in ((i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)))
-                F += [(a, c, b), (b, c, d)] if side else [(a, b, c), (b, d, c)]
-    F = np.array(F)
-    share = np.tile(np.repeat(np.linspace(1, 0, 25), 7), 2)  # it hangs on the arm at its side and on the trunk behind
-    W = np.stack([1 - share, 0 * share, 0 * share, 0 * share, share], axis=1)
-    pull = np.eye(4)
-    pull[:3, 3] = [0.05, 0, 0.05]  # the bone at its end moves inwards and to the front
-    M = np.stack([np.eye(4)] * 4 + [pull])
-    bone = strung.surface([box(sheet[3] + [-0.002, 0, 0], (0.002, 0.08, 0.004))])
+APART = 0.008  # metres between the points in which a muscle and what it lies on are compared
+NEAR, BESIDE = 0.014, 0.006  # metres, off a surface and along it, up to which a point counts as above or below it
 
-    def depth(weights):
-        P = pose.skin(sheet, np.tile(np.arange(5), (len(sheet), 1)), weights, M)
-        outer = P[25 * 7 :]
-        return radius - np.linalg.norm(outer[:, [0, 2]], axis=1)
 
-    assert depth(W).max() > 0.004  # strung alone the outside lies in the trunk
-    out = strung.held(sk, [(sheet, F)], W, {"base": "trunk"}, trunk, bone, [M])
-    assert np.allclose(out.sum(axis=1), 1)
-    inner = share[25 * 7 :] < 0.9
-    assert depth(out)[inner].max() < strung.EDGE + 0.001
-    assert (out[:, 4] <= W[:, 4] + 1e-9).all()  # nothing goes farther than its line
+def surface(meshes):
+    """Points spread over the faces of meshes [(V, F)] and the faces' outward normals there."""
+    points, normals = [], []
+    for V, F in meshes:
+        corners = np.asarray(V, float)[F]
+        a, b, c = corners.transpose(1, 0, 2)
+        normal = np.cross(b - a, c - a)
+        normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-9)
+        longest = np.linalg.norm(corners - np.roll(corners, 1, axis=1), axis=2).max(axis=1)
+        steps = np.maximum(np.ceil(longest / APART).astype(int), 1)
+        for n in np.unique(steps):  # the middles of the upright small triangles of a face cut n times
+            at, which = np.array([(i + 1 / 3, j + 1 / 3) for i in range(n) for j in range(n - i)]) / n, steps == n
+            shares = np.c_[at, 1 - at.sum(axis=1)]
+            points.append(np.einsum("sk,kfd->fsd", shares, np.stack([a, b, c])[:, which]).reshape(-1, 3))
+            normals.append(np.repeat(normal[which], len(shares), axis=0))
+    return np.concatenate(points), np.concatenate(normals)
+
+
+def above(points, tree, at, normals):
+    """Which of `points` have a surface near them, straight before or behind them, and how far above it they are; less
+    than none is below. The surface is given by points `at`, their `tree` and the normals there."""
+    distance, nearest = tree.query(points, distance_upper_bound=NEAR)
+    k = np.flatnonzero(np.isfinite(distance))
+    off, normal = points[k] - at[nearest[k]], normals[nearest[k]]
+    up = np.einsum("ij,ij->i", off, normal)
+    straight = np.linalg.norm(off - up[:, None] * normal, axis=1) < BESIDE
+    return k[straight], up[straight]
 
 
 @pytest.fixture(scope="module", params=BODIES)
@@ -221,6 +212,34 @@ def test_the_shoulder_moves_with_the_raised_arm_as_far_as_in_a_body(built):
     assert np.linalg.norm(ends[0] - ends[1]) < 0.002
 
 
+def test_the_shoulder_drawn_up_lifts_the_joint_and_leaves_the_arm_where_it_points(built):
+    """In a hang the weight draws the shoulder up beside the head, further than the arm's rhythm takes it: the
+    collarbone turns up at the breastbone, up to 35 to 38 (derived from passive shrugs: Peeters and others 2023), and
+    the blade turns back on it, so that it stays flat on the ribs and the arm keeps its direction."""
+    sk = built.skeleton
+    arm, joint, stature = (
+        sk.index("upper_arm_r"),
+        sk.positions[sk.index("upper_arm_r")],
+        np.ptp(built.layers["bones"].V[:, 1]),
+    )
+    at = {}
+    for up in (0, 21):
+        M = drape.matrices(sk, {"upper_arm": {"flexion": 160}, "shoulder": {"elevation": up}})
+        at[up] = M, (M[arm] @ np.append(joint, 1))[:3] - joint
+        ends = [
+            (M[sk.index(j)] @ np.append(sk.positions[sk.index("acromion_r")], 1))[:3]
+            for j in ("scapula_r", "clavicle_r")
+        ]
+        assert np.linalg.norm(ends[0] - ends[1]) < 0.002  # the collarbone stays on the blade
+    assert 0.018 < at[0][1][1] / stature < 0.032
+    assert 0.042 < at[21][1][1] / stature < 0.062, at[21][1]  # the centre 8 to 10 cm up in all
+    assert np.allclose(at[21][0][arm][:3, :3], at[0][0][arm][:3, :3], atol=1e-9)
+    # with the arm hanging it is a shrug: up, and a little forward and in
+    M = drape.matrices(sk, {"shoulder": {"elevation": 20}})
+    move = (M[arm] @ np.append(joint, 1))[:3] - joint
+    assert 0.015 < move[1] / stature < 0.035 and abs(move[2]) < 0.045
+
+
 def test_no_strung_muscle_shows_the_ribs_through_it(built):
     """With the arm raised, out to the side, across and behind, the outside of the broad muscles of the back stays above
     the ribs but for a few points."""
@@ -234,14 +253,14 @@ def test_no_strung_muscle_shows_the_ribs_through_it(built):
     sk = built.skeleton
     for arm in ({"flexion": 170}, {"abduction": 90}, {"abduction": 90, "horizontal": 100}, {"flexion": -50}):
         M = drape.matrices(sk, {"upper_arm_r": arm})
-        ribs = strung.surface([mesh(sid, M) for sid in ("ribs_r", "intercostals_r")])
+        ribs = surface([mesh(sid, M) for sid in ("ribs_r", "intercostals_r")])
         tree = cKDTree(ribs[0])
         for sid in ("latissimus_dorsi_r", "trapezius_lower_r"):
             V, F = mesh(sid, M)
-            points, normals = strung.surface([(V, F)])
-            near, above = strung._above(points, tree, *ribs)
+            points, normals = surface([(V, F)])
+            near, up = above(points, tree, *ribs)
             facing = np.einsum("ij,ij->i", normals[near], ribs[1][tree.query(points[near])[1]])
-            assert ((above < -0.002) & (facing > 0.3)).sum() < 0.02 * len(points), (sid, arm)  # 0.6 % at rest
+            assert ((up < -0.002) & (facing > 0.3)).sum() < 0.02 * len(points), (sid, arm)  # 0.6 % at rest
 
 
 def test_the_upper_chest_keeps_its_outer_side_out_with_the_arms_raised(built):

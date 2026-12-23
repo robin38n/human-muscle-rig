@@ -16,6 +16,7 @@ OPEN = 0.1  # share of those rays a vertex on the outside sees out along: not in
 NEAR = (0.004, 0.007)  # metres from another structure's outside: a border darkens in full, and not at all
 NEAR_FINE = (0.0004, 0.0016)  # the same on the thin sheets and small parts of the face
 SAMPLE = 0.002  # metres between the points taken on the faces on the outside
+OPENED = 0.0025  # metres between the points of the lattice on which poses are compared (freed)
 
 
 def _hemisphere(n):
@@ -75,6 +76,34 @@ def among(points, normals, V, F, far=None, rays=RAYS):
             if distance is not None:
                 blocked[i] += 1 - distance / (far or DISTANCES[-1] * 1.5)
     return 1 - blocked / rays
+
+
+def freed(parts, poses, h=OPENED):
+    """What the poses open: for every point of the parts [(V, N, F, joints, weights)] how much more of the sky it sees
+    in the one of them that shows it best than in the rest pose, both on a lattice of `h` metres. `poses`: the skin
+    matrices of each, in which left and right move alike. A muscle that another covers at rest is dark; where a raised
+    arm draws that one off it, it would show as a black hole."""
+    from . import meshops, pose, voxel
+
+    F, at = [], 0
+    for V, _, faces, *_ in parts:
+        F.append(faces.astype(np.int64) + at)
+        at += len(V)
+    F = np.concatenate(F)
+    V, joints, weights = (np.concatenate([part[k] for part in parts]) for k in (0, 3, 4))
+    V = V.astype(np.float64)
+
+    def seen(P):
+        right = np.flatnonzero((P[F, 0] < h).any(axis=1))
+        lo, hi = P.min(axis=0), P.max(axis=0)
+        grid = voxel.Grid.around(lo, [0.0, *hi[1:]], h)
+        grid = voxel.Grid(grid.lo, (-grid.lo[0], *grid.shape[1:]), h)  # the right half, up to the midline
+        solid = voxel.voxelize(P, F[right], grid) | voxel.surface(P, F[right], grid)
+        return occlusion(P, meshops.vertex_normals(P, F), density(solid), grid)
+
+    rest = seen(V)
+    best = np.max([seen(pose.skin(V, joints, weights, M)) for M in poses], axis=0)
+    return np.split(np.maximum(best - rest, 0), np.cumsum([len(part[0]) for part in parts])[:-1])
 
 
 def border_field(label, radius=2, blur=1.2):

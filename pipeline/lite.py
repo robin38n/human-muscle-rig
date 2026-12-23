@@ -42,8 +42,8 @@ SMOOTH_EXTREMITY = 1.4  # hands and feet
 CELL_DEPTH = 0.008  # a face takes the first structure this deep along its inward normal
 MIN_REGION = 6  # faces a region of one cell needs, else it takes its neighbour's
 # structures without a cell of their own: they come to the surface on a square centimetre that no view shows, in the pit
-# above the collarbone, and its faces go to their neighbours
-UNSEEN = frozenset({"intercostals"})
+# above the collarbone and beside her breastbone, and its faces go to their neighbours
+UNSEEN = frozenset({"intercostals", "costal_cartilage"})
 MAJORITY = 2  # rounds of the majority filter over the cell borders
 SEEN_DIRECTIONS, SEEN_STEP = 100, 0.002  # rays at rest, from these directions and their mirror images, this far apart
 WEIGHT_ROUNDS = 4  # rounds of evening out the weights over the surface

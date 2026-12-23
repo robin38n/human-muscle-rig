@@ -70,6 +70,24 @@ def test_lines_kept_near_another_structure_outside():
     assert np.all(kept[(code == 0) & (V[:, 2] == -0.05)] == 0)  # the bottom: no other structure near
 
 
+def test_what_a_pose_uncovers_is_lighter_and_nothing_else():
+    """A plate close over a block at rest that a pose takes off it: the block's top under it sees more of the sky."""
+    block, plate = (
+        _fine(*box((-0.08, 0.0, -0.05), (-0.01, 0.05, 0.05))),
+        _fine(*box((-0.08, 0.053, -0.05), (-0.01, 0.06, 0.05))),
+    )
+    parts = [(V, meshops.vertex_normals(V, F), F, np.full((len(V), 1), k), np.ones((len(V), 1)))
+             for k, (V, F) in enumerate((block, plate))]  # fmt: skip
+    still, lifted = np.tile(np.eye(4), (2, 1, 1)), np.tile(np.eye(4), (2, 1, 1))
+    lifted[1, 1, 3] = 0.15
+    assert max(more.max() for more in shade.freed(parts, [still])) < 1e-6
+    more, _ = shade.freed(parts, [still, lifted])
+    V = block[0]
+    top = (V[:, 1] > 0.0499) & (np.abs(V[:, 0] + 0.045) < 0.02) & (np.abs(V[:, 2]) < 0.03)
+    bottom = V[:, 1] < 1e-6
+    assert more[top].min() > 0.2 and more[bottom].max() < 0.02
+
+
 @pytest.fixture(scope="module")
 def built():
     if not (BUILD / "model.pkl").exists():
