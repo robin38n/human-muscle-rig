@@ -1,6 +1,6 @@
 // Motion files in Swift: the types and functions of docs/INTEGRATION.md ("Motion files", "In Swift"), as an app copies
 // them, and checks 13 and 14, which read the examples and a baked file with them and play what they read. Every line
-// of the document's Swift there is in this file (tests/test_motion_files.py).
+// of the document's Swift there is in this file (tests/test_docs_refs.py).
 import Foundation
 import RealityKit
 import simd

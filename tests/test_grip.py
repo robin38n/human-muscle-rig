@@ -10,7 +10,6 @@ from pipeline.anchors import Anchor
 from pipeline.checks import holds
 from pipeline.paths import BUILD, ROOT
 from pipeline.props import Prop
-from tests.shapes import tiny_model
 
 pickled = pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
 BAR = Prop("bar", "cylinder", (0.0, 2.0, 0.0), axis="x", radius=0.014, length=1.2)
@@ -130,9 +129,8 @@ def test_holds_on_rings_that_a_strap_cannot_give_fail_by_name_and_the_dip_on_the
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
 
 
-def test_per_example_grip_populates_per_example_bucket():
-    m = tiny_model()
-    per_g = {}
-    worst_g, judged_g = holds.grip(m, {}, {}, [], [], per_example=per_g)
-    assert judged_g == 0 and per_g == {}
-    assert set(worst_g) == set(holds.GRIP_LIMITS)
+def test_the_grip_is_measured_for_each_example_apart():
+    of_each = {}
+    _, judged = holds.grip(*clip([0.0, 0.002, 0.004]), per_example=of_each)
+    assert {name: count for name, (_, count) in of_each.items()} == {"pose": 1, "clip swing": 3} and judged == 4
+    assert of_each["clip swing"][0]["slide"][0] == pytest.approx(0.004) and of_each["pose"][0]["slide"][0] == 0

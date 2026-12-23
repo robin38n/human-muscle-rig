@@ -1,5 +1,5 @@
 // Compact clip files in Swift: the code of docs/INTEGRATION.md ("Compact clip files") as an app copies it, and check 16,
-// which plays what it reads. Every line of the document's Swift there is in this file (tests/test_compact.py).
+// which plays what it reads. Every line of the document's Swift there is in this file (tests/test_docs_refs.py).
 import Foundation
 import RealityKit
 import simd
