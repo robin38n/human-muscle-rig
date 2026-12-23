@@ -1,11 +1,8 @@
-import pickle
-
 import numpy as np
 import pytest
 from scipy.spatial import cKDTree
 
 from pipeline import geometry, meshops, model, rays, shade
-from pipeline.paths import BUILD
 from tests.shapes import box
 
 # share of a sheet's faces seen at rest and more than AWAY from another structure seen that its border line darkens
@@ -89,10 +86,7 @@ def test_what_a_pose_uncovers_is_lighter_and_nothing_else():
 
 
 @pytest.fixture(scope="module")
-def built():
-    if not (BUILD / "model.pkl").exists():
-        pytest.skip("build the model first")
-    m = pickle.loads((BUILD / "model.pkl").read_bytes())
+def built(m):
     grid, label, *_ = geometry.load_body()
     return m, grid, shade.density(label > 0)
 

@@ -1,17 +1,10 @@
 """`pipeline motion` in its two halves (bake.solve, bake.check), as a caller that keeps each half's result runs them."""
 
-from pathlib import Path
-
 import pytest
 
 from pipeline import bake
-from pipeline.paths import BUILD
-
-ROOT = Path(__file__).resolve().parent.parent
-
-
-def quiet(*_):
-    pass
+from pipeline.paths import ROOT
+from tests.baked import DATA, quiet
 
 
 def test_a_check_skipped_fails_no_motion_file(monkeypatch, tmp_path):
@@ -22,9 +15,8 @@ def test_a_check_skipped_fails_no_motion_file(monkeypatch, tmp_path):
     assert bake.check(solved, None, None, tmp_path, log=quiet) == skipped
 
 
-@pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
-def test_the_two_halves_run_apart_give_what_the_whole_gives(tmp_path):
-    path = ROOT / "tests" / "data" / "thrown.yaml"
+def test_the_two_halves_run_apart_give_what_the_whole_gives(models, tmp_path):
+    path = DATA / "thrown.yaml"
     whole = bake.run(path, tmp_path / "whole", log=quiet)
     solved, rigged, light = bake.solve(path, tmp_path / "apart", quiet)
     bake.hand_on(solved, rigged, light, tmp_path / "state.pkl")

@@ -1,0 +1,19 @@
+# A squat of two poses on the example's stance, its bottom written in round angles that do not fit the feet: the legs
+# reach for them (ADR 27). A fixture, not an example. tests/test_reach.py, tests/test_stance.py.
+
+poses:
+  low:
+    base: squat_bottom
+    thigh: {flexion: 90, abduction: 12, rotation: 8}
+    shin: {flexion: 92, rotation: -20}
+    foot: {dorsiflexion: 30, inversion: 10}
+  low_stiff:                        # the same without the legs reaching
+    base: low
+    reach: []
+
+clips:
+  two:
+    keys:
+      - [0.0, squat_stand]
+      - [1.6, low]
+      - [3.0, squat_stand]

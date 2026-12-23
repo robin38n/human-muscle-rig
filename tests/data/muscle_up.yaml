@@ -1,5 +1,5 @@
 # The muscle-up on the pull-up bar in the false grip (ADR 30): `pipeline motion` bakes and checks it as a file of
-# one's own (tests/test_anchors.py does). A fixture, not an example: the chin-up already shows a hand on a bar.
+# one's own (tests/test_held_clips.py does). A fixture, not an example: the chin-up already shows a hand on a bar.
 #
 # The hands hold the bar with `false_grip` from the hang to the support and the arms reach (`reach`): each anchor stays
 # where it came down and the hand keeps its angle to the bar, rolling over it. The arms of pull, transition and support

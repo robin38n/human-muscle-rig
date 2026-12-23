@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from pipeline import build, catalog, limits, metadata, model, pose
-from pipeline.paths import BUILD, DIST
+from pipeline.paths import DIST
 
 META = DIST / "human-muscle-rig.json"
 
@@ -311,12 +311,9 @@ def test_a_rule_without_a_limit_or_with_an_unknown_entry_is_refused():
 
 # ---- metadata.build with and without the lighter model
 
-pickled = pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
-
 
 @pytest.fixture(scope="module")
-def full():
-    m = model.build(lambda *_: None)
+def full(m):
     return m, pose.Motion.of(m)
 
 
@@ -332,7 +329,6 @@ def lite_stub(m):
     return model.Model(skeleton=m.skeleton, layers={"body": layer}, instances=own + hands), shown
 
 
-@pickled
 def test_the_new_fields_appear_only_when_given(full):
     m, motion = full
     lite, shown = lite_stub(m)

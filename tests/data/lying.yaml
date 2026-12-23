@@ -1,6 +1,6 @@
 # A fixture, not an example (ADR 34): a body lying on its front and on its side, each held by its whole
 # surface on the floor, so that it rolls from the tilt its angles give it onto what touches until its centre of mass
-# lies over that; and a clip on the side that lifts the top leg and lowers it again. Checked by tests/test_anchors.py.
+# lies over that; and a clip on the side that lifts the top leg and lowers it again. Checked by tests/test_held_clips.py.
 poses:
   front_rest:                       # on its front, the arms at its sides, the left knee bent
     hold: {body: floor}
