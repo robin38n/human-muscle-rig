@@ -172,6 +172,21 @@ describe("the sampler on made-up keys", () => {
     for (const v of lift) expect(v).toBeCloseTo(0.2, 12);
   });
 
+  it("checks the keys at once and works the frames out once, as they are first read", () => {
+    let read = 0;
+    const counted = ({ rotations, lift }: KeyPose): KeyPose => ({
+      get rotations() {
+        read++;
+        return rotations;
+      },
+      lift,
+    });
+    const frames = sample(keys([0, "a"], [1, "c"]), { a: counted(poses.a), c: counted(poses.c) });
+    expect([frames.times.length, read]).toEqual([31, 0]);
+    expect(frames.rotations).toBe(frames.rotations);
+    expect([frames.rotations.length, frames.lift.length, read]).toEqual([31, 31, 2]);
+  });
+
   it("throws the pipeline's errors", () => {
     const fails = (run: KeySpec[], message: RegExp) => expect(() => sample(run, poses, 30, "clip x")).toThrow(message);
     fails(keys([0.1, "a"], [1, "b"]), /clip x: the keys begin at 0 s and follow each other in time/);

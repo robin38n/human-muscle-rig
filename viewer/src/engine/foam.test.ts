@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { beads } from "./foam";
+import { beads, grain } from "./foam";
 import type { Vec3 } from "./meta";
 
 const SIDE = 256;
@@ -9,6 +9,14 @@ const { color, normal } = beads(COLOR);
 const at = (map: Uint8Array, x: number, y: number) => [...map.slice(4 * (y * SIDE + x), 4 * (y * SIDE + x) + 3)];
 
 describe("the grain of foam", () => {
+  it("is worked out once, as one of its maps is first read", () => {
+    const { map, normalMap } = grain(COLOR);
+    const read = () => [map, normalMap].map(({ image }) => (image as { data: Uint8Array }).data);
+    const first = read();
+    expect(first).toEqual([color, normal]);
+    expect(read().map((data, k) => data === first[k])).toEqual([true, true]); // not made again
+  });
+
   it("is the same every time, and at the pixels the guide gives as it says", () => {
     expect(beads(COLOR)).toEqual({ color, normal });
     const guide = readFileSync(new URL("../../../docs/INTEGRATION.md", import.meta.url), "utf8");
