@@ -100,18 +100,19 @@ poses:
     hand: {flexion: -65, deviation: -0.9}
     neck: {flexion: [-12, -12, -10]}
     foot: {dorsiflexion: -45}
-  # Level on its left side, held out from a pole by the arms overhead, the right hand above. The upper arms are turned in,
-  # the forearms turned over to their limit and the wrists bent towards the little finger, so that the pole runs across
-  # each fist as the bar does in `bar_grip`.
+  # Level on its left side, held out from a pole by the arms overhead, the right hand above. The arms reach a little in
+  # front of the body with the blades drawn up after them, the forearms turned over to their limit and the wrists bent
+  # towards the little finger, so that the pole runs across each fist as the bar does in `bar_grip`.
   human_flag:
     public: true
     base: bar_grip
     setup: pole
     hold: {palm_r: {prop: pole, at: 0.45}, palm_l: pole}
     root: {side_bend: 90}
-    upper_arm: {abduction: 138, rotation: 45}   # an arm raised this far to the side turns outward with it
-    radius: {supination: -45}
-    hand: {deviation: 30.7}
+    scapula: {elevation: 13.2, protraction: 10.7}
+    upper_arm: {flexion: 7.2, abduction: 136.3, rotation: -17.7, horizontal: -1.8}
+    radius: {supination: -169.7}
+    hand: {flexion: 14.1, deviation: 21.3}
     foot: {dorsiflexion: -40}
   # A hip goes back 30 by itself and 45 opened to the side and turned out. So the pelvis tips forward and turns towards the
   # back leg, as it does in dancers (rig/limits.yaml, `hip_extension`), and the spine brings the chest back upright and to
@@ -132,10 +133,10 @@ poses:
   # arms bring the weight back over the legs.
   side_split:
     public: true
-    pelvis: {flexion: 18}
+    pelvis: {flexion: 19}
     spine: {flexion: [-9, -8, -5, -1, 0]}
     thigh: {flexion: 18, abduction: 86, rotation: 37}
-    upper_arm: {abduction: 70, horizontal: -15}
+    upper_arm: {abduction: 70, horizontal: -25}         # back a little: the weight 2 cm inside what touches the floor
   pancake:
     public: true
     hold: {seat: floor, heel: floor}      # on the sit bones and the backs of the heels

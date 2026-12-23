@@ -10,6 +10,6 @@ poses:
     public: true
     hang: [upper_arm_l]
     upper_arm_r: {flexion: 175}
-    forearm_r: {flexion: 150}
+    forearm_r: {flexion: 148}
     forearm_l: {flexion: 8}
     radius_l: {supination: -75}
