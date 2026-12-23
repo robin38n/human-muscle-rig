@@ -8,7 +8,7 @@ import types
 import numpy as np
 import pytest
 
-from pipeline import limits, pose
+from pipeline import limits, motionfile, pose
 from pipeline.checks import body
 from pipeline.paths import BODIES, ROOT, build_of
 from tests.shapes import armed_skeleton, chain_skeleton
@@ -23,7 +23,9 @@ ARM = """limits:
 
 def bare(skeleton):
     """The solver on a skeleton, without poses, clips or anchors."""
-    return pose.Motion(skeleton, {**{section: {} for section in pose.SECTIONS}, "body": skeleton.body}, anchors={})
+    return pose.Motion(
+        skeleton, {**{section: {} for section in motionfile.SECTIONS}, "body": skeleton.body}, anchors={}
+    )
 
 
 def yaml_file(tmp_path, text):

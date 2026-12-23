@@ -14,7 +14,7 @@ from scipy import ndimage
 from scipy.interpolate import PchipInterpolator, RBFInterpolator, RegularGridInterpolator
 from scipy.spatial import cKDTree
 
-from . import eyes, meshops, tables
+from . import bodies, eyes, meshops, tables
 from .paths import BODY, CARRIED, CATALOG
 
 STEP = 0.0003  # metres between the points of the surface
@@ -39,10 +39,8 @@ def spec():
     given = tables.read(CATALOG / "sheets.yaml")["lids"]
     own = {k: np.array(v, float) / 1000 for k, v in given.items()}
     if CARRIED:
-        from . import shape
-
         for corner in ("inner", "outer"):
-            own[corner] *= [shape.load(BODY)["lids"], 1.0, 1.0]
+            own[corner] *= [bodies.load(BODY)["lids"], 1.0, 1.0]
     return own
 
 

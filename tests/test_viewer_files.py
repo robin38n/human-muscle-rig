@@ -11,7 +11,7 @@ import json
 import numpy as np
 import pytest
 
-from pipeline import pose
+from pipeline import motionfile, pose
 from pipeline.paths import BUILD, RIG, ROOT
 
 SAVED = ROOT / "tests" / "data" / "viewer-saved.motion.json"
@@ -21,8 +21,8 @@ LETGO = ROOT / "tests" / "data" / "viewer-letgo.motion.json"
 
 
 def test_a_saved_file_is_in_the_public_format_and_read_back():
-    pose.check(json.loads(SAVED.read_text(encoding="utf-8")), SAVED.name)
-    read = pose.load(SAVED, strict=True)
+    motionfile.check(json.loads(SAVED.read_text(encoding="utf-8")), SAVED.name)
+    read = motionfile.load(SAVED, strict=True)
     mine = read["poses"]["my_pose"]
     assert mine["setup"] == "box_step"
     assert mine["hold"] == {
@@ -46,7 +46,7 @@ def test_the_pipeline_solves_every_pose_and_samples_every_clip_of_a_saved_file()
 
     m = model.build(lambda *_: None)
     motion = pose.Motion(m.skeleton, [RIG / "motion", SAVED])
-    for name in pose.load(SAVED)["poses"]:
+    for name in motionfile.load(SAVED)["poses"]:
         q, _ = motion.local(name)
         assert np.allclose(np.linalg.norm(q, axis=1), 1), name
     times, q, _ = motion.sample("sink")
@@ -54,8 +54,8 @@ def test_the_pipeline_solves_every_pose_and_samples_every_clip_of_a_saved_file()
 
 
 def test_a_saved_clip_is_in_the_public_format_and_read_back():
-    pose.check(json.loads(CLIP.read_text(encoding="utf-8")), CLIP.name)
-    read = pose.load(CLIP, strict=True)
+    motionfile.check(json.loads(CLIP.read_text(encoding="utf-8")), CLIP.name)
+    read = motionfile.load(CLIP, strict=True)
     assert set(read["poses"]) == {"my_clip_1", "my_clip_2", "my_clip_3"}
     clip = read["clips"]["my_clip"]
     assert clip["loop"] is True
@@ -74,16 +74,16 @@ def test_a_saved_clip_is_in_the_public_format_and_read_back():
 
 
 def test_a_saved_clip_of_arms_that_reach_is_read_back_with_the_reach_of_each_key():
-    pose.check(json.loads(ARMS.read_text(encoding="utf-8")), ARMS.name)
-    clip = pose.load(ARMS, strict=True)["clips"]["my_clip"]
+    motionfile.check(json.loads(ARMS.read_text(encoding="utf-8")), ARMS.name)
+    clip = motionfile.load(ARMS, strict=True)["clips"]["my_clip"]
     assert clip["loop"] is True
     assert [key[2]["reach"] for key in clip["keys"]] == [["upper_arm"], ["upper_arm_l"], ["upper_arm"]]
     assert clip["keys"][0][2]["hold"] == {"flat_palm": {"prop": "floor"}, "ball": {"prop": "floor"}}
 
 
 def test_a_saved_clip_that_lets_go_of_a_hand_is_read_back_with_the_key_that_lets_go():
-    pose.check(json.loads(LETGO.read_text(encoding="utf-8")), LETGO.name)
-    clip = pose.load(LETGO, strict=True)["clips"]["my_clip"]
+    motionfile.check(json.loads(LETGO.read_text(encoding="utf-8")), LETGO.name)
+    clip = motionfile.load(LETGO, strict=True)["clips"]["my_clip"]
     assert clip["loop"] is True
     assert [key[0] for key in clip["keys"]] == [0, 1.2, 1.8, 2.4]
     assert [key[2].get("let_go") for key in clip["keys"]] == [None, ["flat_palm_r"], None, None]
@@ -105,7 +105,7 @@ def test_pipeline_motion_bakes_a_saved_clip_and_writes_what_the_viewer_plays_it_
 
     m = model.build(lambda *_: None)
     sk = m.skeleton
-    own = pose.load(path, strict=True)
+    own = motionfile.load(path, strict=True)
     every = pose.Motion(sk, [RIG / "motion", path], body=pose.Body(m), anchors=anchors.load(sk))
     motion = every.only(own["poses"], own["clips"])
     clips = build.sample_clips(m, motion)

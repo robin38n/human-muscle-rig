@@ -17,7 +17,9 @@ from scipy import ndimage, sparse
 from scipy.sparse import csgraph
 from scipy.spatial import cKDTree
 
-from . import catalog, geometry, meshops, model, parallel, tables, voxel
+from . import catalog, meshops, model, parallel, tables, voxel
+from .lattice import load as load_body
+from .lattice import on_right
 from .paths import BUILD, CATALOG
 
 VARIANTS = ("full", "lite")
@@ -126,18 +128,12 @@ class Lattice:
 
     @classmethod
     def load(cls, folder=BUILD):
-        grid, label, inside, _, _, ids = geometry.load_body(folder)
-        return cls(grid, label, inside, [str(i) for i in ids])
+        body = load_body(folder)
+        return cls(body.grid, body.label, body.inside, [*body.index])
 
     def at(self, points, volume=None):
         """`volume` (default: label) at world points, the left side mirrored onto the right half; 0 off the lattice."""
-        volume = self.label if volume is None else volume
-        p = np.array(points, np.float64)
-        p[:, 0] = -np.abs(p[:, 0])
-        idx = np.floor(p / self.grid.h - np.array(self.grid.lo)).astype(np.int64)
-        ok = ((idx >= 0) & (idx < volume.shape)).all(1)
-        idx[~ok] = 0
-        return np.where(ok, volume[idx[:, 0], idx[:, 1], idx[:, 2]], 0)
+        return self.grid.read(self.label if volume is None else volume, on_right(points))
 
     def exterior(self):
         """Free space around the body's solid, body cavities closed. The midline face of the half lattice is a
@@ -221,16 +217,6 @@ def _weld(V, F):
     return U, inverse.ravel()[F]
 
 
-def _adjacent(F):
-    """The edges two faces share, as pairs of vertices (k, 2), and the two faces of each, (a, b)."""
-    edges = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1)
-    face = np.tile(np.arange(len(F)), 3)
-    order = np.lexsort((edges[:, 1], edges[:, 0]))
-    e, f = edges[order], face[order]
-    same = (e[1:] == e[:-1]).all(1)
-    return e[1:][same], (f[:-1][same], f[1:][same])
-
-
 @dataclass
 class Faces:
     """Some faces with the edges between them: centres, areas and the pairs (a, b) of faces that share an edge."""
@@ -242,7 +228,7 @@ class Faces:
 
     @classmethod
     def of(cls, V, F, welded):
-        return cls(V[F].mean(1), meshops.face_areas(V, F), *_adjacent(welded)[1])
+        return cls(V[F].mean(1), meshops.face_areas(V, F), *meshops.adjacent(welded)[1].T)
 
     def part(self, faces):
         """The `faces` alone, numbered as they come, with the pairs within them in their order."""

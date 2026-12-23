@@ -7,14 +7,12 @@ structure `skin_head`. catalog/skin.yaml says under `plain` what they stand for;
 of the two.
 """
 
-from types import SimpleNamespace
-
 import numpy as np
 from scipy.sparse import coo_matrix, diags, identity
 from scipy.sparse.linalg import spsolve
 from scipy.spatial import cKDTree
 
-from . import catalog, detail, generate, graft, lite, meshops, model, rays, voxel
+from . import catalog, closed, detail, generate, graft, lite, meshops, model, rays, voxel
 
 LAYERS = ("head", "head_skin")
 HOLD = 0.3  # how firmly the plain form stays as it is where it passes into the neck, beside what bending it costs
@@ -39,10 +37,10 @@ def _form(grid, mask, triangles):
     mask = np.pad(mask, ((room, 0), (room, room), (room, room)))
     grid = voxel.Grid(tuple(int(lo) - room for lo in grid.lo), mask.shape, grid.h)
     everywhere = (tuple(slice(0, n) for n in mask.shape), np.ones(mask.shape, np.float32), lite.SMOOTH_HEAD)
-    V, F = lite.surface(SimpleNamespace(grid=grid), mask, [everywhere], lambda *_: None)
+    V, F = closed.surface(grid, mask, [everywhere], lambda *_: None)
     every = np.ones(len(V), bool)
-    V, F = lite.closed(*lite.collapse(V, F, triangles / len(F), every))
-    return lite._relax(V, F, lite.mirror_map(V), every[: len(V)]), F
+    V, F = closed.repaired(*closed.collapse(V, F, triangles / len(F), every))
+    return closed.relaxed(V, F, closed.mirror_map(V), every[: len(V)]), F
 
 
 def _line(V, F):
@@ -167,7 +165,7 @@ def _head_skin(body, lat, V, F, head, W, shading, skeleton, light):
     return P[own], N[own], faces.reshape(-1, 3), weights[own], shade_[own]
 
 
-def build(body, lat, m, V, F, cell, W, shading, by_id, tools, log=print):
+def build(body, lat, m, V, F, cell, W, shading, by_id, tools):
     """The plain head as a model.Model with the layers LAYERS on the skeleton of `m`. `V, F, cell, W, shading`: the
     skin as cover.py cuts it by colour; `by_id` its structures; `tools` what cover.py gives its own layers: `layer`
     makes one, `beneath` weights from what lies under it, `influences` keeps four of them, `light` shades."""

@@ -8,7 +8,7 @@ import { Rig, fromRotations } from "./rig";
 const path = new URL("../../../unreleased/dist/human-muscle-rig.json", import.meta.url);
 const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
 
-// Metres from pipeline.balance.Mass(skeleton).centre(pose.world_matrices(skeleton, q)) using the placed rotations.
+// Metres from pipeline.masses.Mass(skeleton).centre(pose.world_matrices(skeleton, q)) using the placed rotations.
 // Add the file's translation separately so a refitted grip or floor contact can move the figure as a whole.
 const PIPELINE = {
   rest: [0, 0.873519, 0.079438],

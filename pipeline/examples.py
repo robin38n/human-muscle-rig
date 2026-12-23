@@ -8,9 +8,7 @@ viewer/src/engine/ give the baked poses of the metadata.
 
 import json
 
-import numpy as np
-
-from . import anchors, fixtures, pose
+from . import anchors, fixtures, motionfile
 
 
 def examples(motion, poses=None, clips=None):
@@ -34,8 +32,8 @@ def examples(motion, poses=None, clips=None):
         for name, setup in motion.setups.items()
         if name in used
     }
-    out = pose.public_form(out)
-    pose.check(out, "examples")
+    out = motionfile.public_form(out)
+    motionfile.check(out, "examples")
     return out
 
 
@@ -88,7 +86,7 @@ def written(motion, shown):
     as shipped, to know it again, and the angles its hanging limbs add to the written ones, by hang target."""
     out = {}
     for name, spec in motion.written.items():
-        entry = {"pose": pose.public_form({"poses": {name: spec}})["poses"][name]}
+        entry = {"pose": motionfile.public_form({"poses": {name: spec}})["poses"][name]}
         if name in shown["poses"]:
             entry["shipped"] = shown["poses"][name]
             joints = shown["poses"][name].get("angles", {})
@@ -108,36 +106,12 @@ def written(motion, shown):
     return out
 
 
-def write_fixture(path, m, motion, clips, data):
-    """What the viewer's test of the examples compares with: the pipeline's local rotations of every pose of the
-    examples `data` before placement, the frames of the baked clips (build.sample_clips) at their keys that stop on a
-    frame, and the surface points the poses rest with: those of the floor rule (`floor`) and those of every anchor
-    held on a plane with its surface (as in fixtures.write_holds)."""
-    solved = {name: np.round(motion.local(name)[0], 7).tolist() for name in data["poses"]}
-    resting = set()
-    for name in data["poses"]:
-        for anchor, entry in (anchors.pose_hold(motion, name)[1] or {}).items():
-            held = motion.anchors[anchor]
-            if held.joint is None or (held.within and entry["kind"] == "plane"):
-                resting.add(anchor)
+def write_fixture(path, m, motion, data):
+    """What the viewer's tests of the examples `data` take beside them: the points their poses rest with, those of the
+    floor rule (`floor`) and those of every anchor held on a plane with its skin (as in fixtures.write_holds)."""
+    holds = [anchors.pose_hold(motion, name)[1] or {} for name in data["poses"]]
+    resting = set().union(*(anchors.resting(hold, motion.anchors) for hold in holds))
     surfaces = {name: fixtures._surface(m.skeleton, m.layers, motion.anchors[name]) for name in sorted(resting)}
     surfaces[fixtures.FLOOR] = fixtures._surface(m.skeleton, m.layers)
-    frames = {}
-    for clip in clips:
-        keys = []
-        for time, name, *more in motion.clips[clip["name"]]["keys"]:
-            frame = time * pose.FPS
-            if (more and more[0].get("pass")) or abs(frame - round(frame)) > 1e-9:
-                continue
-            keys.append(
-                {
-                    "time": time,
-                    "pose": name,
-                    "rotations": np.round(clip["rotations"][round(frame)], 7).tolist(),
-                    "rootTranslation": np.round(clip["root_translation"][round(frame)], 7).tolist(),
-                }
-            )
-        frames[clip["name"]] = {"held": bool(clip["holds"]), "keys": keys}
-    fixture = {"jointNames": m.skeleton.names, "solved": solved, "frames": frames, "surfaces": surfaces}
-    path.write_text(json.dumps(fixture) + "\n")
+    path.write_text(json.dumps({"surfaces": surfaces}) + "\n")
     path.with_name("written.json").write_text(json.dumps(written(motion, data)) + "\n")  # the viewer's `base`

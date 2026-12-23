@@ -1,14 +1,13 @@
 """The compact clip files and the names of the release's files (ADR 24)."""
 
 import json
-import re
 import zlib
 
 import numpy as np
 import pytest
 
 from pipeline import build, compact, metadata
-from pipeline.paths import BUILD, DIST, NAME, ROOT
+from pipeline.paths import BUILD, DIST, NAME
 
 META = DIST / f"{NAME}.json"
 built = pytest.mark.skipif(

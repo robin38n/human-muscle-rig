@@ -6,7 +6,7 @@ import functools
 import numpy as np
 import pytest
 
-from pipeline import bp3d, eyes, geometry, lids, meshops
+from pipeline import bp3d, eyes, lattice, lids, meshops
 
 from .shapes import needs_source, with_blender
 
@@ -53,7 +53,7 @@ def test_the_face_between_the_lids_is_the_eye_s_and_closes_its_corners():
 
 @functools.cache
 def _made():
-    return lids.Lids(*bp3d.load(*geometry.SKIN))
+    return lids.Lids(*bp3d.load(*lattice.SKIN))
 
 
 @needs_source

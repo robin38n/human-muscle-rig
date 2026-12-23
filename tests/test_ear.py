@@ -5,7 +5,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
-from pipeline import bp3d, ear, geometry, meshops, sheets
+from pipeline import bp3d, ear, lattice, meshops, sheets
 from pipeline.paths import BODIES, build_of
 
 from .shapes import box, needs_source, with_blender
@@ -48,5 +48,5 @@ def test_the_cartilage_lies_as_far_under_the_skin_as_the_skin_is_thick():
 def test_the_cartilage_is_built_as_one_piece(body):
     if not (build_of(body) / "meshes.npz").exists():
         pytest.skip(f"build the {body} geometry first")
-    ((_, V, F),) = geometry.load_meshes(build_of(body))["auricle"]
+    ((_, V, F),) = lattice.load_meshes(build_of(body))["auricle"]
     assert _one_closed_piece(V, F) and V[:, 0].max() < 0

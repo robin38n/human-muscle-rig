@@ -115,7 +115,7 @@ def pieces(layer, cell):
 
     faces = np.flatnonzero(layer.cell[layer.F[:, 0]] == cell)
     _, welded = patches._weld(layer.V.astype(np.float64), layer.F.astype(np.int64))
-    a, b = patches._adjacent(welded[faces])[1]
+    a, b = meshops.adjacent(welded[faces])[1].T
     graph = sparse.coo_matrix((np.ones(len(a)), (a, b)), (len(faces),) * 2)
     return csgraph.connected_components(graph, directed=False)[0]
 
@@ -444,7 +444,8 @@ def test_on_the_lighter_model_the_border_between_a_muscle_and_its_aponeurosis_is
         V, F = after.V.astype(np.float64), after.F.astype(np.int64)
         cell = after.cell[F[:, 0]].astype(int)
         U, welded = patches._weld(V, F)
-        edges, (a, b) = patches._adjacent(welded)
+        edges, faces = meshops.adjacent(welded)
+        a, b = faces.T
         P = U[np.unique(edges[(cell[a] == CELL["cover"]) & (cell[b] == CELL["other"])
                               | (cell[a] == CELL["other"]) & (cell[b] == CELL["cover"])])]  # fmt: skip
         P = P[(P[:, 0] > -0.11) & (P[:, 0] < -0.03) & (P[:, 2] > 0.015)]

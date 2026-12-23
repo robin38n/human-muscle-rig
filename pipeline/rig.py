@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 from scipy.spatial import cKDTree
 
-from . import catalog, geometry, tables
+from . import bodies, catalog, lattice, tables
 from .paths import BODIES, BODY, RIG
 
 MIRROR_AXIS = np.array([1.0, -1.0, -1.0])  # a rotation axis seen in the mirror (x -> -x) is a pseudo-vector
@@ -44,6 +44,20 @@ class Skeleton:
                 inside.add(j)
         return out
 
+    def limb(self, joint):
+        """A joint, its in-between joints and every joint that hangs on it, in their order."""
+        return sorted({*self.eases.get(joint, ()), *self.below(joint)})
+
+    def child(self, joint):
+        """The joint at the far end of a joint's bone: the first that hangs on it and is no in-between joint."""
+        between = {helper for helpers in self.eases.values() for helper in helpers}
+        return next(j for j, parent in enumerate(self.parents) if parent == joint and j not in between)
+
+    def bone(self, joint):
+        """Unit vector along a joint's bone, to its child."""
+        way = self.positions[self.child(joint)] - self.positions[joint]
+        return way / np.linalg.norm(way)
+
     def helpers(self, joint):
         """The joints that move tissue for a joint beside itself: its in-between joints and the riders on its bone."""
         return [*self.eases.get(joint, ()), *(rider for rider in self.keeps if self.parents[rider] == joint)]
@@ -58,12 +72,9 @@ class Skeleton:
     def hinges(self):
         """Joints with in-between joints that bend about one axis (elbow, knee); a turn about their own bone does not
         count. Not those that hand their tissue along the bone (`twists`)."""
-        helpers = {h for between in self.eases.values() for h in between}
         out = []
         for joint in self.eases:
-            child = next(j for j, p in enumerate(self.parents) if p == joint and j not in helpers)
-            bone = self.positions[child] - self.positions[joint]
-            bone /= np.linalg.norm(bone)
+            bone = self.bone(joint)
             bends = [axis for axis in self.axes[self.names[joint]].values() if abs(axis @ bone) < 1 - 1e-9]
             if joint not in self.twists and len(bends) == 1:
                 out.append(joint)
@@ -89,7 +100,7 @@ def _parts(structures, ref):
     return parts
 
 
-def _points(structures, refs, mesh=geometry.part_mesh):
+def _points(structures, refs, mesh=lattice.part_mesh):
     return np.concatenate([mesh(p)[0] for ref in refs for p in _parts(structures, ref)])
 
 
@@ -145,7 +156,7 @@ def _glide(A, B, lying=0.02):
     return centre - depth * normal
 
 
-def _position(spec, structures, mesh=geometry.part_mesh):
+def _position(spec, structures, mesh=lattice.part_mesh):
     if spec == "origin":
         return np.zeros(3)
     ((kind, refs),) = spec.items()
@@ -161,7 +172,7 @@ def _unit(v):
     return v / np.linalg.norm(v)
 
 
-def _axis(spec, position, child, bound, structures, mesh=geometry.part_mesh):
+def _axis(spec, position, child, bound, structures, mesh=lattice.part_mesh):
     """Rotation axis of one named rotation, signed so that a positive angle moves `bound` towards the hint."""
     axis = spec["axis"]
     if axis == "bone":
@@ -202,7 +213,7 @@ def _rigid_rule(rules, sid, key):
 
 def _turned(base, turns):
     """Axes written as vectors stand as the male body holds its limbs; where this one's parent segment stands another
-    way at rest (shape.turns), they turn with it."""
+    way at rest (bodies.turns), they turn with it."""
     held = {}
     for name, entry in base.items():  # parents come before their children
         parent = held.get(entry["spec"]["parent"])
@@ -213,13 +224,11 @@ def _turned(base, turns):
 
 
 def build(config_path=RIG / "joints.yaml", mesh=None):
-    """The skeleton on the bones of the body at work, or on those that `mesh(part)` gives (geometry.source_mesh)."""
+    """The skeleton on the bones of the body at work, or on those that `mesh(part)` gives (lattice.source_mesh)."""
     turns, body = {}, BODY if mesh is None else BODIES[0]
     if body != BODIES[0]:
-        from . import shape  # it needs this module
-
-        turns = shape.turns(body)
-    mesh = mesh or geometry.part_mesh
+        turns = bodies.turns(body)
+    mesh = mesh or lattice.part_mesh
     config = tables.read(config_path)
     structures = {s.id: s for s in catalog.load()}
     rules = config["binding"]["rigid"]
@@ -288,13 +297,11 @@ def _with_riders(skeleton, specs):
     """The skeleton with its `riders` at the end: joints that ride on a bone and keep the turn of another joint."""
     if not specs:
         return skeleton
-    from . import shape  # it needs this module
-
     names, parents, positions = list(skeleton.names), list(skeleton.parents), list(skeleton.positions)
     axes, keeps, mirror = dict(skeleton.axes), {}, list(skeleton.mirror)
     for name, spec in specs.items():
         parent = spec["parent"] + "_r"
-        at = skeleton.positions[skeleton.index(parent)] + shape.place(skeleton, parent, spec["at"])[0]
+        at = skeleton.positions[skeleton.index(parent)] + bodies.place(skeleton, parent, spec["at"])[0]
         for side, flip in (("_r", 1.0), ("_l", MIRROR_POINT)):
             kept = spec["keeps"] if spec["keeps"] in skeleton.names else spec["keeps"] + side
             keeps[len(names)] = skeleton.index(kept)

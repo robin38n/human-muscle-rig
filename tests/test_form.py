@@ -60,11 +60,10 @@ def test_her_girths_have_the_ratios_of_women_s_to_men_s(monkeypatch):
             assert np.allclose(got, asked, atol=off), (limb, round(share, 3), np.subtract(got, asked) * 1000)
 
 
+@made
 @with_blender
 def test_no_ridge_runs_round_her_hips_and_no_corner_round_her_waist():
     """The profile of her back, from the side and from behind, bends nowhere as an edge does."""
-    if not (build_of(HERS) / "cover.pkl").exists():
-        pytest.skip("build the female cover first")
     V, F = _skin(HERS)
     tree, low, tall = meshops.triangle_tree(V, F), V[:, 1].min(), np.ptp(V[:, 1])
     heights = low + tall * np.arange(0.50, 0.68, 0.008)

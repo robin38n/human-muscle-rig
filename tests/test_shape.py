@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import yaml
 
-from pipeline import anchors, balance, catalog, geometry, meshops, rig, shape
+from pipeline import anchors, bodies, catalog, lattice, masses, meshops, rig, shape
 from pipeline.paths import BODIES, DIST, RIG, build_of, dist_of
 
 HIS, HERS = (build_of(body) for body in BODIES)
@@ -27,7 +27,7 @@ def models():
 
 @functools.cache
 def meshes():
-    return tuple(geometry.load_meshes(folder) for folder in (HIS, HERS))
+    return tuple(lattice.load_meshes(folder) for folder in (HIS, HERS))
 
 
 # ---- the maps
@@ -46,7 +46,7 @@ def test_a_limb_segment_keeps_its_round_ends_and_takes_its_length_in_the_shaft()
 
 
 def test_a_turned_segment_turns_about_its_first_joint():
-    turn = shape._about_z(10.0)  # the right side's limbs, away from the midline
+    turn = bodies.about_z(10.0)  # the right side's limbs, away from the midline
     moved = shape.Segment(np.zeros(3), np.array([0.0, -0.3, 0.0]), np.zeros(3), 0.3, 1.0, turn)
     end = moved(np.array([[0.0, -0.3, 0.0]]))[0]
     assert end == pytest.approx([-0.3 * np.sin(np.radians(10)), -0.3 * np.cos(np.radians(10)), 0.0])
@@ -165,7 +165,7 @@ def test_her_anchors_lie_on_her_skin_and_a_bar_as_proud_of_her_palm_as_of_his():
 
 @both
 def test_her_segments_are_a_womans():
-    his, hers = (balance.Mass(m.skeleton) for m in models())
+    his, hers = (masses.Mass(m.skeleton) for m in models())
     assert his.segments == hers.segments and hers.mass.sum() == pytest.approx(1.0)
     share = dict(zip(hers.segments, hers.mass))
     assert share["thigh_r"] == pytest.approx(0.1478, abs=0.001)

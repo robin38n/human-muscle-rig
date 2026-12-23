@@ -42,34 +42,51 @@ def _read_mesh(me):
     return V.reshape(-1, 3).astype(np.float64), F.reshape(-1, 3).astype(np.int64)
 
 
+def collapsed(V, F, ratio, part=None, clean=None):
+    """A mesh simplified by quadric edge collapses to a share of its triangles. With `part`, a mask of the vertices,
+    only edges within it go, on both sides of the body alike; `clean` goes over the result, a bmesh."""
+    import bmesh  # only importable once bpy is loaded
+
+    me = _new_mesh("decimate", V, F)
+    ob = bpy.data.objects.new("decimate", me)
+    bpy.context.scene.collection.objects.link(ob)
+    mod = ob.modifiers.new("decimate", "DECIMATE")
+    mod.ratio = ratio
+    if part is not None:
+        ob.vertex_groups.new(name="part").add(np.flatnonzero(part).tolist(), 1.0, "REPLACE")
+        mod.vertex_group, mod.use_symmetry, mod.symmetry_axis = "part", True, "X"
+    evaluated = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    out = evaluated.to_mesh()
+    if clean is not None:
+        bm = bmesh.new()
+        bm.from_mesh(out)
+        clean(bm)
+        out = bpy.data.meshes.new("cleaned")
+        bm.to_mesh(out)
+        bm.free()
+    V, F = _read_mesh(out)
+    evaluated.to_mesh_clear()
+    bpy.data.objects.remove(ob)
+    for item in (me,) if clean is None else (me, out):
+        bpy.data.meshes.remove(item)
+    return V, F
+
+
 def decimate(V, F, target_faces, merge=0.0004):
     """Quadric edge-collapse simplification to about `target_faces` triangles, without sliver triangles."""
     import bmesh  # only importable once bpy is loaded
 
     if len(F) <= target_faces:
         return V, F
-    me = _new_mesh("decimate", V, F)
-    ob = bpy.data.objects.new("decimate", me)
-    bpy.context.scene.collection.objects.link(ob)
-    mod = ob.modifiers.new("decimate", "DECIMATE")
-    mod.ratio = target_faces / len(F)
-    evaluated = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
-    bm = bmesh.new()
-    bm.from_mesh(evaluated.to_mesh())
-    evaluated.to_mesh_clear()
-    # slivers stretch wildly under skinning: merge near-coincident vertices and drop what collapses
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=merge)
-    bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=merge / 4)
-    bmesh.ops.triangulate(bm, faces=bm.faces)
-    clean = bpy.data.meshes.new("clean")
-    bm.to_mesh(clean)
-    bm.free()
-    V2, F2 = _read_mesh(clean)
-    bpy.data.meshes.remove(clean)
-    bpy.data.objects.remove(ob)
-    bpy.data.meshes.remove(me)
+
+    def without_slivers(bm):  # they stretch wildly under skinning: near vertices merge, and what collapses goes
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=merge)
+        bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=merge / 4)
+        bmesh.ops.triangulate(bm, faces=bm.faces)
+
+    V, F = collapsed(V, F, target_faces / len(F), clean=without_slivers)
     # the cleanup can leave zero-area faces and loose vertices, which would get zero-length normals
-    return meshops.compact(V2, F2[meshops.face_areas(V2, F2) > 1e-12])
+    return meshops.compact(V, F[meshops.face_areas(V, F) > 1e-12])
 
 
 def reset_scene():

@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from . import fit, pose
+from . import fit, masses, pose
 
 REACH_STEPS = 30  # steps of a limb's solve at most; ends sooner on a step under REACH_STILL
 REACH_STILL = 1e-10  # radians
@@ -30,12 +30,9 @@ class Limb(NamedTuple):
 
 
 def leg_joints(skeleton, thigh):
-    """Thigh, shin and foot of a leg: each the first child of the one before that is not an in-between joint."""
-    helpers = {h for between in skeleton.eases.values() for h in between}
-    out = [thigh]
-    for _ in range(2):
-        out.append(next(j for j, p in enumerate(skeleton.parents) if p == out[-1] and j not in helpers))
-    return tuple(out)
+    """Thigh, shin and foot of a leg."""
+    shin = skeleton.child(thigh)
+    return thigh, shin, skeleton.child(shin)
 
 
 def across(skeleton, heel, ball):
@@ -400,16 +397,15 @@ def plumb_axis(skeleton, layers, world, limbs, held):
 def plumb(skeleton, layers, local_q, root, held, limbs, angle=None, mass=None):
     """Local rotations, root translation and angle (radians) of a placed frame (`local_q` with the root's turn, `root`)
     turned as a whole about the axis its holds and limbs leave free (`plumb_axis`): by `angle` about the axis as
-    `plumb_axis` directs it, or where that is None by the angle that puts the centre of mass (`mass`, a balance.Mass)
+    `plumb_axis` directs it, or where that is None by the angle that puts the centre of mass (`mass`, a masses.Mass)
     in the upright plane through the axis: below the axis where it lies below it as placed, or level with it, and
     above where above. The turn keeps every held place on its target and every direction a limb keeps, so the limbs
     that reach stay as they are."""
-    from . import balance  # it imports anchors, and anchors this module
 
     world = pose.world_matrices(skeleton, local_q, root)
     point, axis = plumb_axis(skeleton, layers, world, limbs, held)
     if angle is None:
-        off = (mass or balance.segments(skeleton)).centre(world) - point
+        off = (mass or masses.segments(skeleton)).centre(world) - point
         off -= (off @ axis) * axis
         up = np.array([0.0, 1.0, 0.0]) - axis[1] * axis
         up *= (1.0 if off @ up > 0 else -1.0) / np.linalg.norm(up)

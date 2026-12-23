@@ -11,7 +11,7 @@ rule on the GLB's vertices (`surfaces`), not a list.
 
 import numpy as np
 
-from . import anchors, examples, fixtures, limits, pose
+from . import anchors, examples, fixtures, limits, motionfile, placing, pose
 
 # examples that show a rule as they are
 EXAMPLES = (
@@ -40,7 +40,6 @@ ROOMS = (
     ("past_the_rules", "upper_arm_r", "horizontal"),
 )
 EASED = ("easy_high", "past_the_rules", "legs_too_wide")  # poses of which `limits` says it at the easy ends as well
-FLOOR_STEP = 3  # the floor rule takes every third vertex of each layer (pose.floor_offset)
 DIGITS = 6  # decimals of angles, rotations and translations, as in the metadata
 
 
@@ -353,7 +352,7 @@ def cases(motion):
             ],
         },
     }
-    pose.check(data, "ports")
+    motionfile.check(data, "ports")
     return data
 
 
@@ -377,8 +376,8 @@ def _frames(skeleton, q):
 
 
 def _motion(skeleton, data):
-    """A pose.Motion of the motion file `data` (public form) alone, read as `pose.load` reads a file; nothing hangs."""
-    return pose.Motion(skeleton, [pose.short_form(data)], anchors=anchors.load(skeleton))
+    """A pose.Motion of the motion file `data` (public form) alone, read as motionfile.load does; nothing hangs."""
+    return pose.Motion(skeleton, [motionfile.short_form(data)], anchors=anchors.load(skeleton))
 
 
 def _rings(skeleton, motion, setup, hold, q, root):
@@ -402,16 +401,6 @@ def _rings(skeleton, motion, setup, hold, q, root):
             "strap": {"rotation": _round(pose.mat_quat(strap)), "stretch": _tidy(stretch)},
         }
     return {"rings": out, **({"bands": bands} if bands else {})}
-
-
-def _resting(motion, holds):
-    """Anchors of these holds (the metadata's form) that rest on a plane with their surface."""
-    return {
-        name
-        for hold in holds
-        for name, entry in hold.items()
-        if entry["kind"] == "plane" and (motion.anchors[name].joint is None or motion.anchors[name].within)
-    }
 
 
 def _limits(motion):
@@ -449,9 +438,9 @@ def reference(m, data):
     resting, poses, clips = set(), {}, {}
     for name, spec in motion.poses.items():
         q, _ = motion.local(name)
-        placed, root = anchors.place_pose(m, motion, name)
+        placed, root = placing.place_pose(m, motion, name)
         setup, hold = anchors.pose_hold(motion, name)
-        resting |= _resting(motion, [hold or {}])
+        resting |= anchors.resting(hold or {}, motion.anchors)
         angles = motion.angles(spec, f"pose {name}")
         poses[name] = {
             "angles": {
@@ -476,8 +465,8 @@ def reference(m, data):
             {"time": r["time"], "reach": [sk.names[j] for j in r["reach"]]} for r in anchors.clip_reach(motion, name)
         ]
         plumb = anchors.clip_plumb(motion, name)
-        placed, root = anchors.place_clip(m, motion, name, q, lift)
-        resting |= _resting(motion, [entry["hold"] for entry in holds])
+        placed, root = placing.place_clip(m, motion, name, q, lift)
+        resting = resting.union(*(anchors.resting(entry["hold"], motion.anchors) for entry in holds))
         clips[name] = {
             "fps": pose.FPS,
             "frames": len(times),
@@ -492,9 +481,9 @@ def reference(m, data):
             "rootTranslation": _round(root),
         }
     surface = {name: fixtures._surface(sk, m.layers, motion.anchors[name]) for name in sorted(resting)}
-    points = {fixtures.FLOOR: sum(len(range(0, len(layer.V), FLOOR_STEP)) for layer in m.layers.values())}
+    points = {fixtures.FLOOR: sum(len(range(0, len(layer.V), placing.FLOOR_STEP)) for layer in m.layers.values())}
     points.update({name: len(s["weights"]) // 4 for name, s in surface.items()})
-    surfaces = {"vertices": {name: len(layer.V) for name, layer in m.layers.items()}, "floorStep": FLOOR_STEP}
+    surfaces = {"vertices": {name: len(layer.V) for name, layer in m.layers.items()}, "floorStep": placing.FLOOR_STEP}
     return {
         "motion": data,
         "surfaces": {**surfaces, "points": points},

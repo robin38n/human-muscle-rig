@@ -197,6 +197,42 @@ def rim(F, n):
     return edges[near[np.isin(pair[near], alone)]]
 
 
+def adjacent(F):
+    """The edges two faces share, as pairs of vertices (k, 2), and the two faces of each (k, 2)."""
+    edges = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1)
+    order = np.lexsort((edges[:, 1], edges[:, 0]))
+    edges, faces = edges[order], np.tile(np.arange(len(F)), 3)[order]
+    same = (edges[1:] == edges[:-1]).all(axis=1)
+    return edges[1:][same], np.stack([faces[:-1][same], faces[1:][same]], axis=1)
+
+
+def neighbour_mean(pairs, n, own=False):
+    """The mean over the neighbours of each of n points as a matrix, two being neighbours where one of `pairs` (k, 2)
+    names them; with `own` a point counts itself. One without neighbours gets 0."""
+    from scipy.sparse import coo_matrix, diags, identity
+
+    graph = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(n, n))
+    graph = (graph + graph.T).tocsr()
+    if own:
+        graph = graph + identity(n, format="csr")
+    return diags(1.0 / np.maximum(graph.sum(axis=1).A1, 1)) @ graph
+
+
+def surface_points(V, F, spacing):
+    """Points spread over the faces of a mesh, no further apart than `spacing`, and the face each lies on."""
+    corners = np.asarray(V, np.float64)[F]
+    longest = np.max(np.linalg.norm(corners - np.roll(corners, 1, axis=1), axis=2), axis=1)
+    steps = np.maximum(np.ceil(longest / spacing).astype(int), 1)
+    points, faces = [], []
+    for n in np.unique(steps):
+        i, j = np.meshgrid(np.arange(n + 1), np.arange(n + 1), indexing="ij")
+        inside = i + j <= n
+        share = np.stack([i[inside], j[inside], n - i[inside] - j[inside]], axis=1) / n
+        points.append(np.einsum("kc,tcx->tkx", share, corners[steps == n]).reshape(-1, 3))
+        faces.append(np.repeat(np.flatnonzero(steps == n), len(share)))
+    return np.concatenate(points), np.concatenate(faces)
+
+
 def shell_faces(F):
     """Source indices and closed faces for two copies of a patch joined along their rim, outer copy first."""
     used, f = np.unique(F, return_inverse=True)

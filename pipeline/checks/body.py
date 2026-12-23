@@ -213,11 +213,6 @@ class Faces:
         return int((distorted & beside).sum()) / total, int((flipped & beside).sum()) / total, volume
 
 
-def limb(skeleton, joint):
-    """A joint (index), its in-between joints and every joint below it."""
-    return sorted({*skeleton.eases.get(joint, ()), *skeleton.below(joint)})
-
-
 def check_deformation(m, clips, motion, limits=LIMITS, variant="full", values=None, faces=None):
     """Triangle distortion, flips and per-structure volume change in sampled clip frames and in every pose.
 
@@ -426,7 +421,7 @@ class Limbs:
         for name, spec in (sk.config.get("limbs") or {}).items():
             for joint in sk.joints(name):
                 j = sk.index(joint)
-                upper, whole = {j, *sk.helpers(j)}, limb(sk, j)
+                upper, whole = {j, *sk.helpers(j)}, sk.limb(j)
                 share = (weights * np.isin(joints, whole)).sum(axis=1)
                 in_limbs += share
                 apart = np.linalg.norm(V - sk.positions[j], axis=1) > (spec or {}).get("joined", 0.0)
@@ -795,7 +790,7 @@ def check_limits(
         turning.setdefault(j, []).append(q)
 
     def folded(j):
-        beside = faces.only(faces.between(limb(sk, j)))
+        beside = faces.only(faces.between(sk.limb(j)))
         stack = pose.skin_matrices(sk, pose.world_matrices(sk, np.array(turning[j])))
         total = max(int(beside.counted.sum()), 1)
         return iter([[int(kind.sum()) / total for kind in kinds] for kinds in beside.folded(stack)])

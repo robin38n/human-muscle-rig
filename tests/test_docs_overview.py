@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from pipeline import pose
+from pipeline import motionfile
 from pipeline.paths import DIST, ROOT
 
 README = (ROOT / "README.md").read_text(encoding="utf-8")
@@ -92,7 +92,7 @@ def test_the_pose_shown_is_a_motion_file(tmp_path):
     assert len(blocks) == 1
     path = tmp_path / "readme.json"
     path.write_text(blocks[0], encoding="utf-8")
-    assert "reach" in pose.load(path, strict=True)["poses"]
+    assert "reach" in motionfile.load(path, strict=True)["poses"]
 
 
 def test_the_pictures_shown_are_there():

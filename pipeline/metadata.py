@@ -10,14 +10,15 @@ import numpy as np
 
 from . import (
     anchors,
-    balance,
     bp3d,
     catalog,
     export_glb,
     export_usd,
     limits,
+    masses,
     model,
     older,
+    placing,
     pose,
     props,
     stretch,
@@ -148,7 +149,7 @@ def baked_pose(m, motion, name):
     """A pose in the form of the metadata: the rotation of every joint that leaves the rest pose, the root translation
     where its holds or the floor put it, and its setup and hold."""
     sk = m.skeleton
-    q, root = anchors.place_pose(m, motion, name)
+    q, root = placing.place_pose(m, motion, name)
     setup, hold = anchors.pose_hold(motion, name)
     return {
         "rootTranslation": pose.rounded(root),
@@ -330,7 +331,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
         },
         "finishes": props.finishes(),
         "anchors": anchors.describe(sk, motion.anchors),
-        "masses": balance.describe(sk),
+        "masses": masses.describe(sk),
         "stretch": {"threshold": stretch.STRETCHED, "full": stretch.FULL},
     }
     data["compatibility"] = {"skeletonSha256": skeleton_key(data)}

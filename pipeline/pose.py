@@ -1,34 +1,23 @@
-"""Poses and clips from rig/motion/: anatomical angles -> joint rotations -> skinned positions.
+"""Poses and clips from rig/motion/ (motionfile.py): anatomical angles -> joint rotations -> skinned positions.
 
 Quaternions are (x, y, z, w). The named rotations of a joint compose in the order joints.yaml lists
-them, the first being the outermost. Motion files are JSON in the public form of schema/motion.schema.json,
-or YAML in that form or in the short form of rig/motion/ (`public_form`); the pipeline works on the short form.
+them, the first being the outermost.
 """
 
 import copy
 import functools
 import itertools
-import json
 import threading
-from pathlib import Path
 
-import jsonschema
 import numpy as np
-import yaml
 from scipy import sparse
 from scipy.spatial import cKDTree
 
-from . import fit, props
-from .paths import BODIES, BODY, RIG, ROOT, build_of
+from . import fit, motionfile, props
+from .paths import BODIES
 
 FPS = 30
 IDENTITY = np.array([0.0, 0.0, 0.0, 1.0])
-SECTIONS = ("poses", "clips", "setups", "anchors")
-MARKS = ("public", "step", "use")  # what a pose is in its own file: no pose takes them over from its `base`
-NOT_ANGLES = ("lift", "hang", "setup", "hold", "reach", "plumb", *MARKS)  # entries of a pose that turn no joint
-KEYWORDS = ("base", "setup", "hold", "lift", "hang", "reach", "plumb", "step", "use")  # in either form, not angles
-SUFFIXES = (".yaml", ".yml", ".json")  # motion files
-SCHEMA = ROOT / "schema" / "motion.schema.json"
 DIGITS = 4  # decimals of the angles the pipeline works out for a resolved pose (hanging limbs)
 
 
@@ -125,204 +114,6 @@ def _through(poses, times, k, first, last, t):
     return slerp(b1, b2, (t - t1) / (t2 - t1))
 
 
-@functools.cache
-def _validator():
-    return jsonschema.Draft202012Validator(json.loads(SCHEMA.read_text(encoding="utf-8")))
-
-
-def check(data, where):
-    """Raise a ValueError naming `where` if `data` is not a motion file in the public format."""
-    error = jsonschema.exceptions.best_match(_validator().iter_errors(data))
-    if error is not None:
-        at = "/".join(str(part) for part in error.absolute_path)
-        raise ValueError(f"{where}: {at + ': ' if at else ''}{error.message}")
-
-
-def examples(body=BODY):
-    """The motion files of the examples on a body: rig/motion/, or what `carry.examples` made of it for another one."""
-    return RIG / "motion" if body == BODIES[0] else build_of(body) / "motion.json"
-
-
-def _again(names):
-    """The index of the first of these names that an earlier one is already, or None."""
-    return next((k for k, name in enumerate(names) if name in names[:k]), None)
-
-
-def _object(pairs):
-    """An object of a JSON motion file, each name in it given once: json keeps the last of two without a word."""
-    if (k := _again([name for name, _ in pairs])) is not None:
-        raise ValueError(f"{pairs[k][0]!r} is given twice")
-    return dict(pairs)
-
-
-class _Yaml(yaml.SafeLoader):
-    """YAML read as `_object` reads JSON."""
-
-    def compose_mapping_node(self, anchor):
-        node = super().compose_mapping_node(anchor)
-        if (k := _again([key.value for key, _ in node.value])) is not None:
-            key = node.value[k][0]
-            raise yaml.MarkedYAMLError(problem=f"{key.value!r} is given twice", problem_mark=key.start_mark)
-        return node
-
-
-def read(file, strict=False):
-    """One motion file in the short form, with an empty section or entry as {}; `strict`: checked against the format
-    first, a JSON file as it is and a YAML file in the public form (the pipeline's own checks of poses and clips come
-    later, when they are used)."""
-    file = Path(file)
-    with open(file, encoding="utf-8") as f:
-        try:
-            data = (json.load(f, object_pairs_hook=_object) if file.suffix == ".json" else yaml.load(f, _Yaml)) or {}
-        except (yaml.YAMLError, ValueError) as problem:
-            raise ValueError(f"{file.name}: {problem}") from None
-    if isinstance(data, dict):
-        for section in SECTIONS:
-            if section in data:
-                entries = data[section] or {}
-                data[section] = {n: e or {} for n, e in entries.items()} if isinstance(entries, dict) else entries
-    if strict:
-        check(data if file.suffix == ".json" else public_form(data), file.name)
-    elif unknown := set(data) - {*SECTIONS, "$schema", "body"}:
-        raise ValueError(f"{file.name}: unknown section {sorted(unknown)[0]!r}")
-    return short_form(data)
-
-
-def load(path, strict=False):
-    """{section: {name: entry}} of one motion file, or of every motion file in a folder taken together, and `body` where
-    they are written on another body than the male one."""
-    path = Path(path)
-    merged = {section: {} for section in SECTIONS}
-    bodies = set()
-    for file in sorted(p for p in path.iterdir() if p.suffix in SUFFIXES) if path.is_dir() else [path]:
-        data = read(file, strict)
-        bodies.add(data.get("body", BODIES[0]))
-        if len(bodies) > 1:
-            raise ValueError(f"{file.name}: on the {data.get('body', BODIES[0])} body, others of its folder are not")
-        for section in SECTIONS:
-            for name, entry in data.get(section, {}).items():
-                if name in merged[section]:
-                    raise ValueError(f"{file.name}: {section} already has {name!r}")
-                merged[section][name] = entry
-    return merged if bodies <= {BODIES[0]} else {**merged, "body": bodies.pop()}
-
-
-def _entries(data, pose, clip):
-    """`data` with each pose and clip passed through `pose(name, spec)` and `clip(spec)`; what does not have the shape
-    of a motion file is left as it is, for the schema to name."""
-    if not isinstance(data, dict):
-        return data
-    out = dict(data)
-    for section, change in (("poses", pose), ("clips", clip)):
-        if isinstance(data.get(section), dict):
-            out[section] = {n: change(n, e) if isinstance(e, dict) else e for n, e in data[section].items()}
-    return out
-
-
-def _hold(hold, target):
-    return {anchor: target(t) for anchor, t in hold.items()} if isinstance(hold, dict) else hold
-
-
-def public_form(data):
-    """A motion file in the public form (schema/motion.schema.json), from one in the short form of rig/motion/ or in
-    the public form already, which stays as it is. The short form writes a pose's angles beside its keywords (a list
-    on a chain among them), a key as [time, pose] or [time, pose, options], a target as a string (a prop's id, `floor`
-    or `pin`), `check_at` for `checkAt` and `let_go` for `letGo`; `public`, the repo's mark for a pose that ships in
-    the metadata, is left out."""
-
-    def target(written):
-        if isinstance(written, str):
-            return {"pin": True} if written == "pin" else {"prop": written}
-        return written
-
-    def pose(name, spec):
-        out = {}
-        for entry, value in spec.items():
-            if entry == "public":
-                continue
-            if entry == "hold":
-                out[entry] = _hold(value, target)
-            elif entry in ("angles", "chains") and isinstance(value, dict):
-                for joint, rotations in value.items():
-                    out.setdefault(entry, {})[joint] = dict(rotations) if isinstance(rotations, dict) else rotations
-            elif entry in KEYWORDS or not isinstance(value, dict):
-                out[entry] = value
-            else:  # the angles of a joint, of twins or of a chain
-                for rotation, v in value.items():
-                    section = out.setdefault("chains" if isinstance(v, list) else "angles", {})
-                    section.setdefault(entry, {})[rotation] = v
-        return out
-
-    def key(written):
-        options = written[2] if isinstance(written, list) and len(written) == 3 else {}
-        if isinstance(written, list) and len(written) in (2, 3) and isinstance(options, dict):
-            written = {"time": written[0], "pose": written[1], **options}
-        if isinstance(written, dict) and "hold" in written:
-            written = {**written, "hold": _hold(written["hold"], target)}
-        if isinstance(written, dict) and "let_go" in written:
-            written = {("letGo" if o == "let_go" else o): v for o, v in written.items()}
-        return written
-
-    def clip(name, spec):
-        out = {("checkAt" if entry == "check_at" else entry): value for entry, value in spec.items()}
-        if isinstance(out.get("keys"), list):
-            out["keys"] = [key(k) for k in out["keys"]]
-        return out
-
-    return _entries(data, pose, clip)
-
-
-def short_form(data):
-    """A motion file in the short form that the pipeline works on, from one in the public form or in the short form
-    already, which stays as it is: `public_form` undone, `public` kept."""
-
-    def target(written):
-        return "pin" if written == {"pin": True} else written
-
-    def pose(name, spec):
-        out = {}
-        for entry, value in spec.items():
-            if entry in ("angles", "chains") and isinstance(value, dict):
-                for joint, rotations in value.items():
-                    given = out.get(joint, {})
-                    if twice := sorted(set(given) & set(rotations)):
-                        raise ValueError(f"pose {name}: {joint}.{twice[0]} is given in both angles and chains")
-                    out[joint] = {**given, **rotations}
-            else:
-                out[entry] = _hold(value, target) if entry == "hold" else value
-        return out
-
-    def key(written):
-        if isinstance(written, dict):
-            options = {("let_go" if o == "letGo" else o): v for o, v in written.items() if o not in ("time", "pose")}
-            written = [written.get("time"), written.get("pose"), *([options] if options else [])]
-        if isinstance(written, list) and len(written) == 3 and isinstance(written[2], dict) and "hold" in written[2]:
-            written = [*written[:2], {**written[2], "hold": _hold(written[2]["hold"], target)}]
-        return written
-
-    def clip(name, spec):
-        out = {("check_at" if entry == "checkAt" else entry): value for entry, value in spec.items()}
-        if isinstance(out.get("keys"), list):
-            out["keys"] = [key(k) for k in out["keys"]]
-        return out
-
-    return _entries(data, pose, clip)
-
-
-def based(poses, name, above=()):
-    """A pose with the entries of its `base` filled in, but its marks."""
-    spec = poses[name]
-    if "base" not in spec:
-        return dict(spec)
-    if spec["base"] not in poses:
-        raise ValueError(f"pose {name}: base {spec['base']!r} does not exist")
-    if spec["base"] in (name, *above):
-        raise ValueError(f"pose {name}: its base leads back to itself")
-    out = {key: value for key, value in based(poses, spec["base"], (name, *above)).items() if key not in MARKS}
-    out.update({key: value for key, value in spec.items() if key != "base"})
-    return out
-
-
 def split(rule):
     """{joint: {rotation: degrees for a degree of the shoulder rhythm}} of the rule (drivers in joints.yaml)."""
     out = {}
@@ -374,12 +165,6 @@ def rhythm(rule, bone, direction):
     return share(lifted) - 2 * share(behind)  # once to cancel the lift, once to turn the blade down
 
 
-def _child(skeleton, joint):
-    """First child of a joint that is not an in-between joint."""
-    helpers = {h for between in skeleton.eases.values() for h in between}
-    return next(j for j, p in enumerate(skeleton.parents) if p == joint and j not in helpers)
-
-
 @functools.lru_cache(maxsize=8)
 def _shoulders(own):
     """What the shoulder rhythm turns on a skeleton, per side: [(its rule, the arm, the direction of its bone at rest,
@@ -388,7 +173,7 @@ def _shoulders(own):
     rule = sk.config.get("drivers", {}).get("shoulder_rhythm")
     for side in ("_r", "_l") if rule else ():
         arm = sk.index(rule["arm"] + side)
-        bone = sk.positions[_child(sk, arm)] - sk.positions[arm]
+        bone = sk.positions[sk.child(arm)] - sk.positions[arm]
         bone /= np.linalg.norm(bone)
         turned = [(sk.index(joint + side), joint + side, parts) for joint, parts in split(rule).items()]
         out.append((rule, arm, bone, turned, girdle(sk, rule, side)))
@@ -407,16 +192,16 @@ class Motion:
         self.skeleton = skeleton
         self.body = body  # with a body, hanging limbs rest against it instead of passing through
         self.anchors = anchors or {}  # {name: anchors.Anchor}: what the holds of poses and clips may name
-        data = {section: {} for section in SECTIONS}
-        path = examples(skeleton.body) if path is None else path
+        data = {section: {} for section in motionfile.SECTIONS}
+        path = motionfile.examples(skeleton.body) if path is None else path
         for part in path if isinstance(path, (list, tuple)) else [path]:
-            part = part if isinstance(part, dict) else load(part)
+            part = motionfile.short_form(part) if isinstance(part, dict) else motionfile.load(part)
             if (on := part.get("body", BODIES[0])) != skeleton.body:
                 raise ValueError(f"a motion file of the {on} body on the {skeleton.body} one: carry it first (ADR 43)")
-            for section in SECTIONS:
+            for section in motionfile.SECTIONS:
                 data[section].update(part.get(section, {}))
         self.written = data["poses"]  # as the files write them, before `base` is filled in
-        self.poses = {name: based(data["poses"], name) for name in data["poses"]}
+        self.poses = {name: motionfile.based(data["poses"], name) for name in data["poses"]}
         self.clips = data["clips"]
         self.setups = props.load(data["setups"])
         self.own_anchors = data["anchors"]  # as the files write them; their places join `anchors` (ADR 28)
@@ -476,7 +261,7 @@ class Motion:
         angles, q, hung = self._given(spec, f"pose {name}")
         for j in hung:
             angles[sk.names[j]] = decompose(sk.axes[sk.names[j]], q[j])
-        out = {key: spec[key] for key in (*MARKS, "setup", "hold", "reach", "lift", "plumb") if key in spec}
+        out = {key: spec[key] for key in (*motionfile.MARKS, "setup", "hold", "reach", "lift", "plumb") if key in spec}
         for joint in sk.names:
             if joint in angles:
                 out[joint] = {rotation: _tidy(v) for rotation, v in angles[joint].items()}
@@ -490,7 +275,7 @@ class Motion:
         sk = self.skeleton
         angles = {}
         for target, rotations in spec.items():
-            if target in NOT_ANGLES:
+            if target in motionfile.NOT_ANGLES:
                 continue
             try:
                 joints = sk.joints(target)
@@ -556,7 +341,7 @@ class Motion:
         blocked = self.body.obstacle(eased(sk, q.copy()), limbs) if self.body else None
         for joint in joints:
             twin = int(sk.mirror[joint])
-            bone = sk.positions[_child(sk, joint)] - sk.positions[joint]
+            bone = sk.positions[sk.child(joint)] - sk.positions[joint]
             from_world = qconj(mat_quat(world[sk.parents[joint], :3, :3]))
             given = q[joint].copy()
             out = (world[joint, :3, 3] - world[twin, :3, 3]) * [1.0, 0.0, 1.0]  # away from the body, level
@@ -637,9 +422,8 @@ class Motion:
         duration = keys[-1][0]
         times = np.arange(int(round(duration * FPS)) + 1) / FPS
         poses = [self.local(key[1]) for key in keys]
-        more = [key[2] if len(key) > 2 else {} for key in keys]
-        hops = [entry.get("hop", 0.0) for entry in more]
-        stops = [k for k, entry in enumerate(more) if not entry.get("pass")]
+        hops = [options.get("hop", 0.0) for *_, options in keys]
+        stops = [k for k, (*_, options) in enumerate(keys) if not options.get("pass")]
         if stops[0] != 0 or stops[-1] != len(keys) - 1:
             raise ValueError(f"clip {clip_name}: the motion stops at its first and last key; they cannot pass")
         frames = np.empty((len(times), len(self.skeleton.names), 4))
@@ -678,27 +462,18 @@ class Body:
         self.weights = np.concatenate([la.weights[::step] for la in layers])
         self.probes = probes
 
-    def _limb(self, joint):
-        """A joint, its in-between joints and everything hanging on them."""
-        sk = self.skeleton
-        limb = {joint, *sk.eases.get(joint, ())}
-        for j, parent in enumerate(sk.parents):  # parents come before their children
-            if parent in limb:
-                limb.add(j)
-        return limb
-
     def _posed(self, q, pick):
         matrices = skin_matrices(self.skeleton, world_matrices(self.skeleton, q))
         return skin(self.V[pick], self.joints[pick], self.weights[pick], matrices)
 
     def obstacle(self, q, limbs):
         """The posed body without the given limbs, ready for distance queries."""
-        own = set().union(*(self._limb(j) for j in limbs))
+        own = set().union(*(self.skeleton.limb(j) for j in limbs))
         return cKDTree(self._posed(q, ~np.isin(self.joints[:, 0], list(own))))
 
     def touches(self, q, joint, obstacle):
         """Whether what hangs below a joint (the forearm and hand of an arm) comes too close to the obstacle."""
-        below = self._limb(joint) - {joint, *self.skeleton.helpers(joint)}
+        below = {*self.skeleton.below(joint)} - {joint, *self.skeleton.helpers(joint)}
         pick = np.flatnonzero(np.isin(self.joints[:, 0], list(below)))
         pick = pick[:: max(1, len(pick) // self.probes)]
         near = obstacle.query(self._posed(q, pick), distance_upper_bound=self.MARGIN)[0]
@@ -908,24 +683,6 @@ class Surface(Skinned):
         return found
 
 
-def floor_offset(skeleton, layers, local_q, lift=0.0, step=3):
-    """Root translation that rests the lowest point of the posed figure `lift` metres above the floor."""
-    matrices = skin_matrices(skeleton, world_matrices(skeleton, local_q))
-    low = _sampled(Own(skeleton), Own(layers), step).lowest(matrices, np.array([0.0, 1.0, 0.0]))[1]
-    return np.array([0.0, lift - low, 0.0])
-
-
-@functools.lru_cache(maxsize=4)
-def _sampled(skeleton, layers, step):
-    """Every `step`-th vertex of a model's layers."""
-    parts = ([getattr(la, a)[::step] for la in layers.it.values()] for a in ("V", "joints", "weights"))
-    return Skinned(skeleton.it, *map(np.concatenate, parts))
-
-
-MET = 1e-6  # metres: holds a translation meets this closely leave the figure as it is turned
-TURNS = 50  # Gauss-Newton steps at most; ends sooner on a step under 1e-12 radians or no closer to the holds
-
-
 def eased(skeleton, q, joints=None):
     """`q` with the in-between joints of `joints` (of all, without them) at equal shares of their joint's rotation, and
     with the joints that ride on a bone turned back to the orientation they keep."""
@@ -980,171 +737,3 @@ def turned(local_q, turn):
     out = np.array(local_q, float)
     out[0] = qmul(turn, out[0])
     return out
-
-
-def _translation(skeleton, layers, local_q, held, near, weights):
-    """Least-squares root translation for the holds (each counted by its weight), the held points without it, and the
-    system's matrix."""
-    world = world_matrices(skeleton, local_q)
-    A, b, points = np.zeros((3, 3)), np.zeros(3), []
-    for (anchor, target), w in zip(held, weights):
-        points.append(anchor.at(skeleton, layers, world, target))
-        A += w * w * target.fixes
-        b += w * w * target.fixes @ (target.point - points[-1])
-    return near + np.linalg.pinv(A, rcond=1e-9, hermitian=True) @ (b - A @ near), np.array(points), A, world[0, :3, 3]
-
-
-SOFT = 1e-3  # what a hold of a limb that reaches counts in the placement, beside holds that no limb reaches
-
-
-def placement(skeleton, layers, local_q, lift=0.0, held=(), near=(0.0, 0.0, 0.0), turn=IDENTITY, soft=()):
-    """Turn (quaternion) of the root and root translation (3,) that put the posed figure in its place.
-
-    held: [(anchor, target)], places on the body (anchors.py) and where each is held (props.Target). The
-    translation brings them there as well as a translation can, by least squares. If that leaves a hold
-    unmet (hands and feet on the floor at once), the figure also turns about its root: the root's rotation
-    is solved together with the translation (Gauss-Newton on the turn, the translation solved anew for
-    each). Bending the figure is up to the pose. In directions that no target fixes, such as along a bar,
-    the root stays at `near` and turned by `turn`; the turn applies on top of the root's own rotation
-    (`turned`). Without holds the lowest point of the figure rests `lift` metres above the floor. A figure held by its
-    whole surface alone on a level plane (`lying`) comes to rest on what touches it instead (`rest`).
-
-    soft: names of the anchors that limbs reach (`reach`). Beside holds that no limb reaches they count SOFT as much,
-    so that the root meets those first and the limbs make up the rest; all alike where every hold or none is soft.
-    """
-    if not held:
-        return IDENTITY, floor_offset(skeleton, layers, local_q, lift)
-    if lying(skeleton, held):
-        return rest(skeleton, layers, local_q, *held[0], near)
-    near = np.asarray(near, float)
-    fixes = [target.fixes for _, target in held]
-    weights = [SOFT if anchor.name in soft else 1.0 for anchor, _ in held]
-    if min(weights) == SOFT == max(weights):
-        weights = [1.0] * len(held)
-    root, P, A, pivot = _translation(skeleton, layers, turned(local_q, turn), held, near, weights)
-    last = (np.inf, turn, root)
-    alike = min(weights) == max(weights)
-    for _ in range(TURNS):
-        residual = [w * M @ (p + root - target.point) for w, M, p, (_, target) in zip(weights, fixes, P, held)]
-        worst = max(np.linalg.norm(r) for r in residual)
-        if worst < MET * min(weights):  # a soft hold too is met to MET where the turn can meet it
-            break
-        # how far off: the worst hold, or with soft holds all of them, which the soft ones barely move
-        off = worst if alike else float(np.sqrt(sum(r @ r for r in residual)))
-        if off >= last[0]:  # no closer: a point that flips between two vertices, or the limit of what the turn can do
-            _, turn, root = last
-            break
-        last = (off, turn, root)
-        # a small turn w about the root moves a held point p by w x (p - pivot), and the translation follows
-        moves = [np.cross(np.eye(3), p - pivot).T for p in P]  # moves[i] @ w = w x (p_i - pivot)
-        follow = np.linalg.pinv(A, rcond=1e-9, hermitian=True) @ sum(
-            w * w * M @ C for w, M, C in zip(weights, fixes, moves)
-        )
-        J = np.concatenate([w * M @ (C - follow) for w, M, C in zip(weights, fixes, moves)])
-        step = -np.linalg.lstsq(J, np.concatenate(residual), rcond=1e-9)[0]
-        angle = float(np.linalg.norm(step))
-        if angle < 1e-12:
-            break
-        turn = qmul(quat(step / angle, np.degrees(angle)), turn)
-        turn = turn / np.linalg.norm(turn)
-        root, P, A, pivot = _translation(skeleton, layers, turned(local_q, turn), held, near, weights)
-    return turn, root
-
-
-REST_TOUCH = 1e-6  # metres: a vertex this near the plane touches it while a lying figure rolls
-REST_STEPS = 100  # rolls at most; each brings one more vertex down, and a figure lying on its trunk rests within ten
-
-
-def lying(skeleton, held):
-    """Whether `held` lays the figure on a level plane by its whole surface and nothing else (`body` on the floor), so
-    that it comes to rest on what touches the plane (`rest`)."""
-    if len(held) != 1:
-        return False
-    anchor, target = held[0]
-    whole = anchor.joint is None and len(anchor.region) == len(skeleton.names)
-    return whole and target.kind == "plane" and target.direction[1] > 1 - 1e-9
-
-
-def rest(skeleton, layers, local_q, anchor, target, near=(0.0, 0.0, 0.0)):
-    """Turn (quaternion) of the root and root translation (3,) of a figure lying on the level plane of `target` with
-    the surface of `anchor` (every vertex of its region): where it comes to rest, as a body settles.
-
-    Set down on its lowest point in the tilt its own angles give it, the figure rolls about the point of what touches
-    the plane that lies nearest its centre of mass seen from above, or about the edge of it on which that point lies,
-    the way that lowers the centre of mass, until one more vertex comes down; and so on until the centre of mass lies
-    within the convex hull of what touches (every vertex within REST_TOUCH of the plane) seen from above. The root
-    stays above `near`, at the height that keeps the lowest vertex on the plane. Worked out from the frame's own
-    tilt, never from the frame before, a pose rests the same way in every frame of a clip, and a loop closes.
-    """
-    from . import balance  # the centre of mass; balance places figures by this module
-
-    near = np.asarray(near, float)
-    world = world_matrices(skeleton, local_q, near)
-    P = anchor.surface(skeleton, layers, world)
-    c = balance.segments(skeleton).centre(world)
-    height = float(target.point[1])
-    R, T = np.eye(3), np.array([0.0, height - P[:, 1].min(), 0.0])  # the figure's move so far: x -> R x + T
-    P, c = P + T, c + T
-    for _ in range(REST_STEPS):
-        touching = P[:, 1] < height + REST_TOUCH
-        tip = _tip(_hull(P[touching][:, [0, 2]]), c[[0, 2]])
-        if tip is None:
-            break
-        p = np.array([tip[0][0], height, tip[0][1]])
-        out = (c - p) * [1.0, 0.0, 1.0]  # level, from the pivot towards the centre of mass
-        if tip[1] is not None:
-            along = np.array([tip[1][0], 0.0, tip[1][1]])
-            out -= (out @ along) * along
-        out /= np.linalg.norm(out)
-        u, w = (P - p) @ out, P[:, 1] - height
-        beyond = (u > 1e-12) & ~touching
-        if not beyond.any():
-            break
-        angle = float(np.arctan2(w[beyond], u[beyond]).min())  # the turn that brings the first of them down
-        step = qmat(quat(np.cross([0.0, 1.0, 0.0], out), np.degrees(angle)))
-        P, c, R, T = (P - p) @ step.T + p, step @ (c - p) + p, step @ R, step @ (T - p) + p
-        down = height - P[:, 1].min()
-        P[:, 1] += down
-        c[1] += down
-        T[1] += down
-    o = skeleton.offsets[0] + near  # the root joint where the figure was set down
-    root = near + R @ o + T - o
-    root[[0, 2]] = near[[0, 2]]
-    return mat_quat(R), root
-
-
-def _hull(points):
-    """Corners of the convex hull of 2-D points, counterclockwise; the two ends where they lie on a line, or the one."""
-    points = np.unique(points, axis=0)  # sorted by the first coordinate, then the second
-    if len(points) < 3:
-        return points
-
-    def chain(seq):
-        out = []
-        for p in seq:
-            while len(out) >= 2 and (
-                (out[-1][0] - out[-2][0]) * (p[1] - out[-2][1]) - (out[-1][1] - out[-2][1]) * (p[0] - out[-2][0]) <= 0
-            ):
-                out.pop()
-            out.append(p)
-        return out[:-1]
-
-    return np.array(chain(points) + chain(points[::-1]))
-
-
-def _tip(corners, g):
-    """Where a figure that rests on `corners` (`_hull`) tips over with its centre of mass above g: None where g lies
-    within them; else the point of them nearest g and, where that lies within an edge, the edge's unit direction."""
-    n = len(corners)
-    if n >= 3:
-        edge = np.roll(corners, -1, axis=0) - corners
-        if (edge[:, 0] * (g[1] - corners[:, 1]) - edge[:, 1] * (g[0] - corners[:, 0]) >= 0).all():
-            return None
-    best = (np.inf, corners[0], None)
-    for k in range(n if n >= 3 else n - 1):  # a segment has one edge, a point none
-        a, d = corners[k], corners[(k + 1) % n] - corners[k]
-        t = float(np.clip((g - a) @ d / (d @ d), 0.0, 1.0))
-        dist = float(np.linalg.norm(g - a - t * d))
-        if dist < best[0]:
-            best = (dist, a + t * d, d / np.linalg.norm(d) if 0.0 < t < 1.0 else None)
-    return best[1], best[2]

@@ -18,7 +18,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import ConvexHull
 
-from . import meshops, subcutis
+from . import bodies, meshops, subcutis
 from .paths import BODIES, BODY
 
 EVERY = 0.006  # shares of her stature between the heights she is measured at
@@ -42,9 +42,7 @@ def spec(body=BODY):
     """The body's `outline` (rig/bodies/<body>.yaml), or None: the male body keeps its source's."""
     if body == BODIES[0]:
         return None
-    from . import shape
-
-    return shape.load(body).get("outline")
+    return bodies.load(body).get("outline")
 
 
 # ------------------------------------------------------------------------------------------------- measuring
@@ -150,9 +148,7 @@ def shaped(V, F, N, mirror, moves, room, thinnest, segment, skeleton, diffuse, l
     """Her skin moved to her outline. `N`: its normals, evened out; `moves`: how much every vertex takes part, 0 on
     head, hands and feet; `room`: the metres from under the skin to what is beneath, of which it leaves `thinnest`
     everywhere; `segment`: its segment (subcutis.SEGMENTS); `diffuse(values, metres)` evens out along the skin."""
-    from . import shape
-
-    own, ratio = spec(), shape.load(skeleton.body)["stature"]
+    own, ratio = spec(), bodies.load(skeleton.body)["stature"]
     area = np.bincount(F.ravel(), weights=np.repeat(meshops.face_areas(V, F) / 3, 3))
     (skin, fat), his = (subcutis.targets(V, area, segment, skeleton, body) for body in (skeleton.body, BODIES[0]))
     more = diffuse((skin + fat - sum(his) * ratio) * moves, EVEN)

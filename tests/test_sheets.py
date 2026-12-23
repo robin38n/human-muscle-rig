@@ -10,7 +10,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 
-from pipeline import bp3d, catalog, geometry, meshops, sheets, voxel
+from pipeline import bp3d, catalog, lattice, meshops, sheets, voxel
 from pipeline.paths import CATALOG, build_of
 
 from .shapes import box, needs_source, sphere, with_blender
@@ -251,7 +251,7 @@ built = pytest.mark.skipif(not (build_of("male") / "meshes.npz").exists(), reaso
 
 
 def _built():
-    meshes = geometry.load_meshes(build_of("male"))
+    meshes = lattice.load_meshes(build_of("male"))
     return {s.id: meshes[s.id][0][1:] for s in LAID}
 
 

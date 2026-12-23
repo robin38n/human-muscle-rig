@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from scipy.spatial import cKDTree
 
-from pipeline import pose, rig, skin
+from pipeline import meshops, placing, pose, rig, skin
 from tests.shapes import armed_skeleton, box, chain_skeleton, tiny_model
 
 
@@ -115,10 +115,11 @@ def test_a_weight_field_read_from_its_file_is_the_one_written(tmp_path):
     values[rng.uniform(size=(4, 5, 6)) < 0.6] = 0  # cells and joints without any weight
     values[..., [2, 5]] = 0
     limb, one = rng.integers(-1, 3, (4, 5, 6)), rng.uniform(size=(4, 5, 6)) < 0.5
-    made = skin.Field(values, np.array([-0.2, 0.1, 0.3]), 0.00375, limb, np.arange(9), one)
+    bone, owner = rng.uniform(size=(4, 5, 6)) < 0.1, rng.integers(0, 9, (4, 5, 6)).astype(np.uint16)
+    made = skin.Field(values, np.array([-0.2, 0.1, 0.3]), 0.00375, limb, np.arange(9), one, bone, owner)
     made.save(tmp_path / "field.npz")
     read = skin.Field.load(tmp_path / "field.npz")
-    for name in ("values", "origin", "limb", "structure_limb", "one_piece"):
+    for name in ("values", "origin", "limb", "structure_limb", "one_piece", "bone", "owner"):
         a, b = getattr(made, name), getattr(read, name)
         assert a.dtype == b.dtype and np.array_equal(a, b), name
     assert read.spacing == made.spacing
@@ -128,10 +129,9 @@ def test_the_cells_of_the_weight_field_take_the_mean_of_their_bones():
     rng = np.random.default_rng(1)
     part = rng.integers(0, 4, (6, 9, 12)) * (rng.uniform(size=(6, 9, 12)) < 0.4)
     table = np.vstack([np.zeros(5), rng.dirichlet(np.ones(5), 3)]).astype(np.float32)
-    pads = [(0, 0)] * 3
-    fraction = skin._block_mean((part > 0).astype(np.float32), pads)
-    found = skin._of_bones(part, table, fraction, pads)
-    expected = np.stack([skin._block_mean(table[part, j], pads) for j in range(5)], axis=-1)
+    fraction = skin.block_mean((part > 0).astype(np.float32))
+    found = skin._of_bones(part, table, fraction)
+    expected = np.stack([skin.block_mean(table[part, j]) for j in range(5)], axis=-1)
     assert np.allclose(found, expected / np.maximum(fraction, 1e-6)[..., None], atol=1e-6)
 
 
@@ -315,8 +315,8 @@ def test_floor_offset_rests_the_lowest_point_at_the_given_height():
     m = tiny_model()  # a column from y = 0 to 0.9
     q = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
     q[0] = pose.quat((0, 0, 1), 180)  # upside down about the origin: now it spans -0.9 to 0
-    assert np.allclose(pose.floor_offset(m.skeleton, m.layers, q, step=1), [0, 0.9, 0])
-    assert np.allclose(pose.floor_offset(m.skeleton, m.layers, q, lift=0.2, step=1), [0, 1.1, 0])
+    assert np.allclose(placing.floor_offset(m.skeleton, m.layers, q, step=1), [0, 0.9, 0])
+    assert np.allclose(placing.floor_offset(m.skeleton, m.layers, q, lift=0.2, step=1), [0, 1.1, 0])
 
 
 def test_weights_of_a_left_point_are_those_of_its_mirror_image_with_twins_swapped():
@@ -522,7 +522,9 @@ def test_smoothing_together_makes_neighbours_agree_and_bones_hold_their_weights(
 
 def test_surface_points_leave_no_gap_wider_than_their_spacing():
     V, F = box((0.0, 0.0, 0.0), (0.01, 0.02, 0.03))
-    points = skin._surface_points(V, F, 0.002)
+    points, on = meshops.surface_points(V, F, 0.002)
+    a, b, c = (V[F[on, k]] for k in range(3))
+    assert np.allclose(np.einsum("ij,ij->i", points - a, np.cross(b - a, c - a)), 0)  # each on the face named
     rng = np.random.default_rng(0)
     corners = V[F[rng.integers(len(F), size=300)]]
     anywhere = np.einsum("nc,ncx->nx", rng.dirichlet([1, 1, 1], size=300), corners)

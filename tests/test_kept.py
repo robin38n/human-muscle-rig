@@ -113,11 +113,11 @@ def test_values_that_only_read_alike_when_run_together_have_keys_of_their_own():
 
 
 def test_an_npz_of_the_same_arrays_holds_the_same_bytes_whenever_it_is_written(tmp_path):
-    from pipeline import geometry
+    from pipeline import lattice
 
     arrays = {"a|V": np.arange(12.0).reshape(4, 3), "names": np.array(["x", "y"]), "h": 0.002}
-    geometry.savez(tmp_path / "one.npz", arrays, compressed=True)
-    geometry.savez(tmp_path / "two.npz", dict(arrays), compressed=True)
+    lattice.savez(tmp_path / "one.npz", arrays, compressed=True)
+    lattice.savez(tmp_path / "two.npz", dict(arrays), compressed=True)
     assert (tmp_path / "one.npz").read_bytes() == (tmp_path / "two.npz").read_bytes()
     with zipfile.ZipFile(tmp_path / "one.npz") as archive:
         assert {entry.date_time for entry in archive.infolist()} == {(1980, 1, 1, 0, 0, 0)}

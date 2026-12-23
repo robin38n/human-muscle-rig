@@ -9,7 +9,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 from skimage import measure
 
-from . import detail, geometry, lite, meshops, voxel
+from . import closed, detail, lattice, meshops, voxel
 
 PAD = 8  # mirrored slices beyond the midline, so that the head's surface runs straight across it
 SMOOTH = 0.6  # Gaussian sigma in voxels of a part's distance field
@@ -105,14 +105,14 @@ def _strip(V, one, other, closed):
 
 def _passed(part, g, field, y, side, occ, grid, rough):
     """A part's field that passes towards its cut into the body's own skin: the solid `occ` on the coarser lattice as
-    lite.surface smooths it."""
+    closed.surface smooths it."""
     share = np.clip(((g.centers(1) - y) * side - STEP) / BLEND[part], 0, 1)
     share = share * share * (3 - 2 * share)
     rows = np.flatnonzero(share < 1)
     block = voxel.Grid((g.lo[0], g.lo[1] + rows[0], g.lo[2]), (g.shape[0], len(rows), g.shape[2]), g.h)
     around = voxel.Grid.around(block.origin, block.origin + np.array(block.shape) * g.h, grid.h, pad=10)
     solid = voxel.crop(occ, voxel.Grid(grid.lo, occ.shape, grid.h), around)
-    body = voxel.sdf(solid, grid.h, smooth=rough) - (rough - lite.SMOOTH) * grid.h * 0.35 - geometry.SURFACE_OFFSET
+    body = voxel.sdf(solid, grid.h, smooth=rough) - (rough - closed.SMOOTH) * grid.h * 0.35 - lattice.SURFACE_OFFSET
     index = np.stack(np.meshgrid(*[np.arange(n) for n in block.shape], indexing="ij"), axis=-1).reshape(-1, 3)
     body = voxel.sample(body, around, block.world(index), outside=0.01).reshape(block.shape)
     w = share[rows][None, :, None].astype(np.float32)
@@ -362,8 +362,8 @@ def _decimated(V, F, owner, targets):
     for number, target in enumerate(targets):
         zone = _zones(V, owner, len(targets)) == number
         mine = zone[F].sum(axis=1) >= 2
-        V, F = lite.collapse(V, F, (len(F) - mine.sum() + target) / len(F), zone)
-    return lite.closed(V, F)
+        V, F = closed.collapse(V, F, (len(F) - mine.sum() + target) / len(F), zone)
+    return closed.repaired(V, F)
 
 
 def _met(V, F):
@@ -383,7 +383,7 @@ def _apart(V, F, dense, owner, log):
             return V, F, near
         left = np.concatenate([left, np.c_[-np.abs(V[near, 0]), V[near, 1:]]])
     for _ in range(20):  # and where the decimation itself did they draw back from each other
-        mirror = lite.mirror_map(V)
+        mirror = closed.mirror_map(V)
         near = np.unique(np.r_[near, mirror[near]])
         V[near] -= 0.0002 * meshops.vertex_normals(V, F)[near]
         V = (V + V[mirror] * [-1, 1, 1]) / 2

@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import yaml
 
-from pipeline import bake, build, check_run, compact, examples, pose
+from pipeline import bake, build, check_run, compact, examples, motionfile, placing, pose
 from pipeline.checks import lengths
 from pipeline.paths import BUILD, DIST, RIG, ROOT
 from tests.shapes import armed_model, chain_skeleton
@@ -19,9 +19,9 @@ from tests.shapes import armed_model, chain_skeleton
 
 def test_the_repo_motion_files_are_in_the_public_format():
     # every file checked against schema/motion.schema.json; those of motion/ as carried to the female body beside his
-    data = pose.load(RIG / "motion", strict=True)
+    data = motionfile.load(RIG / "motion", strict=True)
     assert data["poses"] and data["clips"] and data["setups"]
-    his, hers = (pose.load(ROOT / "motion" / body, strict=True) for body in ("", "female"))
+    his, hers = (motionfile.load(ROOT / "motion" / body, strict=True) for body in ("", "female"))
     assert hers["body"] == "female" and "body" not in his
     assert all(hers[k] and set(hers[k]) <= set(his[k]) for k in ("poses", "clips", "setups"))
 
@@ -36,7 +36,7 @@ def test_json_and_yaml_in_either_form_read_the_same(tmp_path):
         "poses:\n  rest:\n  bent: {j1: {flexion: 40}}\nclips:\n  nod: {keys: [[0, rest], [1, bent]]}\n"
     )
     (tmp_path / "c.yaml").write_text(yaml.safe_dump(spec))
-    read = [pose.load(tmp_path / name, strict=True) for name in ("a.json", "b.yaml", "c.yaml")]
+    read = [motionfile.load(tmp_path / name, strict=True) for name in ("a.json", "b.yaml", "c.yaml")]
     assert read[0] == read[1] == read[2]
     both = pose.Motion(chain_skeleton(), tmp_path / "a.json")
     assert np.allclose(both.sample("nod")[1][-1, 1], pose.quat((1, 0, 0), 40))
@@ -71,7 +71,7 @@ def test_a_file_outside_the_format_is_refused_with_its_name(tmp_path, text, wher
     path = tmp_path / "mine.json"
     path.write_text(text)
     with pytest.raises(ValueError, match=f"mine.json: .*{where}"):
-        pose.load(path, strict=True)
+        motionfile.load(path, strict=True)
 
 
 def test_the_short_form_turns_into_the_public_one_and_back():
@@ -83,7 +83,7 @@ def test_the_short_form_turns_into_the_public_one_and_back():
             },
         },
         "clips": {
-            "c": {"check_at": [0.5], "keys": [[0, "held"], [1, "deeper", {"pass": True, "hold": {"ball": "pin"}}]]}
+            "c": {"check_at": [0.5], "keys": [[0, "held", {}], [1, "deeper", {"pass": True, "hold": {"ball": "pin"}}]]}
         },
     }
     public = {
@@ -98,13 +98,13 @@ def test_the_short_form_turns_into_the_public_one_and_back():
             {"time": 1, "pose": "deeper", "pass": True, "hold": {"ball": {"pin": True}}},
         ]}},
     }  # fmt: skip
-    assert pose.public_form(short) == public and pose.public_form(public) == public
-    back = pose.short_form(public)  # as written but for `public`, and a target named by a string, now an object
-    assert back["clips"] == short["clips"] and pose.short_form(back) == back
+    assert motionfile.public_form(short) == public and motionfile.public_form(public) == public
+    back = motionfile.short_form(public)  # as written but for `public`, and a target named by a string, now an object
+    assert back["clips"] == short["clips"] and motionfile.short_form(back) == back
     assert back["poses"]["deeper"] == {"base": "bent", "all": {"flexion": [1, 2, 3], "rotation": 4}, "j1": {"x": 2}}
     assert back["poses"]["held"]["hold"] == {**public["poses"]["held"]["hold"], "ball": "pin"}
     with pytest.raises(ValueError, match="pose p: all.flexion is given in both angles and chains"):
-        pose.short_form(
+        motionfile.short_form(
             {"poses": {"p": {"angles": {"all": {"flexion": 1}}, "chains": {"all": {"flexion": [1, 2, 3]}}}}}
         )
 
@@ -118,12 +118,12 @@ def test_a_file_adds_places_of_its_own_beside_the_rigs_and_hang_may_be_unset(tmp
         "anchors:\n  knuckle: {joint: forearm, at: [-0.03, -0.3, 0.0], facing: [0, -1, 0], region: [forearm]}\n"
         "poses:\n  on_knuckles: {hold: {knuckle: floor}}\n  hung: {hang: [arm]}\n  unhung: {base: hung, hang: []}\n"
     )
-    data = pose.load(path, strict=True)
+    data = motionfile.load(path, strict=True)
     assert data["anchors"]["knuckle"]["joint"] == "forearm"
     rig = {"body": anchors.Anchor("body", region=tuple(range(len(m.skeleton.names))))}  # as anchors.load gives it
     motion = pose.Motion(m.skeleton, path, body=pose.Body(m), anchors=rig)
     assert motion.anchors["knuckle_l"].offset == (0.03, -0.3, 0.0) and motion.anchors["knuckle_l"].facing == (0, -1, 0)
-    q, root = anchors.place_pose(m, motion, "on_knuckles")
+    q, root = placing.place_pose(m, motion, "on_knuckles")
     tip = motion.anchors["knuckle_r"].at(m.skeleton, m.layers, pose.world_matrices(m.skeleton, q, root))
     assert abs(tip[1]) < 1e-9  # held on the floor
     assert motion.poses["unhung"]["hang"] == []
@@ -146,12 +146,12 @@ def test_a_typing_mistake_stops_the_bake_with_the_file_and_the_line(tmp_path, na
 def test_a_name_given_twice_in_one_file_is_refused(tmp_path, name, text):
     (tmp_path / name).write_text(text)
     with pytest.raises(ValueError, match=f"^{re.escape(name)}: 'up' is given twice"):
-        pose.load(tmp_path / name)
+        motionfile.load(tmp_path / name)
 
 
 def test_a_yaml_entry_merged_into_another_may_be_replaced_there(tmp_path):
     (tmp_path / "a.yaml").write_text("poses:\n  up: &up {j1: {x: 1}, lift: 1}\n  higher: {<<: *up, lift: 2}\n")
-    assert pose.load(tmp_path / "a.yaml")["poses"]["higher"] == {"j1": {"x": 1}, "lift": 2}
+    assert motionfile.load(tmp_path / "a.yaml")["poses"]["higher"] == {"j1": {"x": 1}, "lift": 2}
 
 
 def test_an_unknown_joint_is_named_with_its_pose(tmp_path):
@@ -235,7 +235,7 @@ def test_a_resolved_pose_needs_nothing_else_and_solves_the_same(tmp_path):
     m = pose.Motion(sk, path)
     out = m.resolved("deeper")
     assert out == {"public": True, "lift": 0.1, "j0": {"flexion": 1}, "j1": {"flexion": 42}, "j2": {"flexion": 3}}
-    (tmp_path / "out.json").write_text(json.dumps(pose.public_form({"poses": {"deeper": out}})))
+    (tmp_path / "out.json").write_text(json.dumps(motionfile.public_form({"poses": {"deeper": out}})))
     assert np.allclose(pose.Motion(sk, tmp_path / "out.json").local("deeper")[0], m.local("deeper")[0])
 
 
@@ -246,7 +246,7 @@ def test_a_hanging_arm_resolves_into_the_angles_the_pipeline_found(tmp_path):
     motion = pose.Motion(m.skeleton, path, body=pose.Body(m, step=1))
     out = motion.resolved("stand")
     assert "hang" not in out and out["arm_r"]["abduction"] > 5  # swung out, away from the body
-    (tmp_path / "out.json").write_text(json.dumps(pose.public_form({"poses": {"stand": out}})))
+    (tmp_path / "out.json").write_text(json.dumps(motionfile.public_form({"poses": {"stand": out}})))
     again = pose.Motion(m.skeleton, tmp_path / "out.json").local("stand")[0]  # no body: nothing left to hang
     assert np.abs(np.sum(again * motion.local("stand")[0], axis=1)).min() > 1 - 1e-12
 
@@ -271,7 +271,7 @@ built = pytest.mark.skipif(not (DIST / build.info()["files"]["motion"]).exists()
 def test_the_examples_ship_beside_the_metadata_in_the_format():
     meta = json.loads((DIST / "human-muscle-rig.json").read_text())
     data = json.loads((DIST / meta["files"]["motion"]).read_text())
-    pose.check(data, meta["files"]["motion"])
+    motionfile.check(data, meta["files"]["motion"])
     assert set(meta["poses"]) <= set(data["poses"]) and set(data["clips"]) == {c["name"] for c in meta["clips"]}
     assert all(not {"base", "hang", "chains"} & set(spec) for spec in data["poses"].values())
 
@@ -352,7 +352,7 @@ def test_the_command_bakes_a_files_own_places_and_fails_a_hand_held_on_one_it_do
     assert baked["poses"]["hand_on_hip"]["hold"]["flat_palm_l"] == {"kind": "body", "anchor": "hip_point_l"}
     resolved = json.loads((tmp_path / "out" / "motion.json").read_text())
     assert resolved["anchors"] == OWN["anchors"]
-    pose.check(resolved, "motion.json")
+    motionfile.check(resolved, "motion.json")
 
 
 PINNED = {"flat_palm": {"pin": True}, "ball": {"pin": True}}
@@ -408,7 +408,7 @@ def test_a_new_pose_within_the_limits_passes(passing):
     for entry in baked["poses"].values():  # in the metadata's form of a pose
         jsonschema.validate(entry, {**schema["properties"]["poses"]["additionalProperties"], "$defs": schema["$defs"]})
     assert list(baked["poses"]) == ["reach", "low_hang"]
-    pose.check(json.loads((out / "motion.json").read_text()), "motion.json")
+    motionfile.check(json.loads((out / "motion.json").read_text()), "motion.json")
 
 
 @pickled

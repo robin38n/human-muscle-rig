@@ -17,7 +17,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.spatial import cKDTree
 
-from . import kept, pose
+from . import kept, meshops, pose
 from .rig import MIRROR_POINT
 
 CONTACT = 0.003  # metres between a vertex and a bone surface that count as lying on it
@@ -87,21 +87,6 @@ class Point:
 # ---- finding the attachments
 
 
-def _surface_points(V, F, spacing=SAMPLING):
-    """Points on every triangle, at most `spacing` apart, and the triangle each lies on."""
-    A, B, C = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
-    longest = np.max([np.linalg.norm(B - A, axis=1), np.linalg.norm(C - B, axis=1), np.linalg.norm(A - C, axis=1)], 0)
-    steps = np.maximum(np.ceil(longest / spacing).astype(int), 1)
-    points, triangles = [], []
-    for n in np.unique(steps):
-        pick = np.flatnonzero(steps == n)
-        u, v = (np.array([(i, j) for i in range(n + 1) for j in range(n + 1 - i)], float) / n).T
-        P = A[pick, None] * (1 - u - v)[:, None] + B[pick, None] * u[:, None] + C[pick, None] * v[:, None]
-        points.append(P.reshape(-1, 3))
-        triangles.append(np.repeat(pick, len(u)))
-    return np.concatenate(points), np.concatenate(triangles)
-
-
 def tree_path(parents, a, b):
     """Joints from a to b through the skeleton, both included."""
 
@@ -128,7 +113,7 @@ class Bones:
     def __init__(self, m):
         bones = m.layers["bones"]
         main = bones.joints[np.arange(len(bones.V)), bones.weights.argmax(1)]  # spine parts blend: take the main one
-        P, T = _surface_points(bones.V.astype(np.float64), bones.F)
+        P, T = meshops.surface_points(bones.V, bones.F, SAMPLING)
         self.joint = main[bones.F[T, 0]]
         self.tree = cKDTree(P)
 

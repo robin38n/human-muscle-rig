@@ -11,9 +11,8 @@ import pickle
 import numpy as np
 from scipy import ndimage, sparse
 from scipy.spatial import ConvexHull, cKDTree
-from skimage import measure
 
-from . import catalog, geometry, kept, meshops, model, parallel, rig, shade, skin, strung, voxel
+from . import catalog, closed, kept, lattice, meshops, model, parallel, rig, shade, skin, strung, voxel
 from .paths import BODY, BUILD, build_of
 
 TRIANGLES = 36_750  # the whole surface after decimation
@@ -35,8 +34,6 @@ TOE_ROUND = 0.004  # edges of the front of the foot rounded to this radius
 NECK = 0.3  # near the neck the head stands out from the muscles by at most this share of its height above them
 NECK_LAYER = 0.015  # the outer layer of the head that may be set back
 CREVICE = 0.0035  # gaps between structures up to twice this wide are filled
-RELAX = 6  # rounds of relaxing the notches that decimation folds into narrow grooves
-SMOOTH = 0.8  # Gaussian sigma in voxels of the surface's distance field, as the geometry stage
 SMOOTH_HEAD = 4.5  # as the head's in the catalog
 SMOOTH_EXTREMITY = 1.4  # hands and feet
 CELL_DEPTH = 0.008  # a face takes the first structure this deep along its inward normal
@@ -49,8 +46,6 @@ SEEN_DIRECTIONS, SEEN_STEP = 100, 0.002  # rays at rest, from these directions a
 WEIGHT_ROUNDS = 4  # rounds of evening out the weights over the surface
 TAKEN = 3  # points of the full model's muscle from which a point of the surface over it takes its weights
 BORDER_REACH = 0.004  # metres from a cell border over which the line between structures fades
-PAD = 16  # mirrored slices beyond the midline, so the smoothing sees the left side
-SLIT_ROUND = 0.004  # metres: how round the edges are along which a slit opens
 
 
 def build(log=print, body=BODY):
@@ -70,11 +65,11 @@ class Body:
     """The saved lattice with what the lighter model needs to know about it."""
 
     def __init__(self):
-        self.grid, self.label, self.inside, self.part, self.parts, ids = geometry.load_body()
+        body = lattice.load()
+        self.grid, self.label, self.inside = body.grid, body.label, body.inside
+        self.part, self.parts = body.part, body.parts
         self.structures = {s.id: s for s in catalog.load()}
-        self.ids = [""] + [str(i) for i in ids]  # by lattice label
-        self.number = {sid: i for i, sid in enumerate(self.ids) if sid}
-        self.solids = geometry.load_solids()
+        self.ids, self.number, self.solids = body.ids, body.index, body.solid
         layer = [self.structures[sid].layer if sid else "" for sid in self.ids]
         self.is_bone = np.array([name == "bones" for name in layer])
         group = [self.structures[sid].group if sid else "" for sid in self.ids]
@@ -94,6 +89,10 @@ class Body:
             at = tuple(np.argwhere(mask).T + np.subtract(grid.lo, self.grid.lo)[:, None])
             at = tuple(i[self.inside[at] & (self.label[at] == 0)] for i in at)
             self.label[at] = self.number[sid]
+
+    def at(self, points):
+        """Lattice label at world points of either side, 0 outside the lattice."""
+        return self.grid.read(self.label, lattice.on_right(points)).astype(np.int64)
 
     def window(self, mask_or_box, margin):
         """Slices of the lattice around a region (a boolean mask or index corners), widened by `margin` metres."""
@@ -316,29 +315,8 @@ def _closed(occ, radius, h):
     return occ | ~voxel.within(~grown, radius, h)[: occ.shape[0]]
 
 
-def _blocks(a, f=COARSE):
-    """(nx, f, ny, f, nz, f) view of a lattice array padded so that blocks end at the midline."""
-    pads = [((-a.shape[0]) % f, 0), (0, (-a.shape[1]) % f), (0, (-a.shape[2]) % f)]
-    a = np.pad(a, pads)
-    nx, ny, nz = (n // f for n in a.shape)
-    return a.reshape(nx, f, ny, f, nz, f), pads
-
-
-def _filled(a, f=COARSE):
-    """How many of the voxels of every coarse block a mask holds."""
-    blocks = _blocks(a)[0]
-    return sum(blocks[:, i, :, j, :, k].astype(np.uint8) for i, j, k in np.ndindex(f, f, f))
-
-
-def _up(a, shape, f=COARSE):
-    """A coarse array back on the lattice."""
-    pads = [(-shape[0]) % f, 0, 0]
-    a = np.repeat(np.repeat(np.repeat(a, f, 0), f, 1), f, 2)
-    return a[pads[0] : pads[0] + shape[0], : shape[1], : shape[2]]
-
-
 def _evened(a, shape, f=COARSE):
-    """A coarse field evened out and interpolated on the lattice, where `_up` leaves its blocks."""
+    """A coarse field evened out and interpolated on the lattice, where `lattice.whole` leaves its blocks."""
     pad = (-shape[0]) % f
     a = ndimage.zoom(voxel.smoothed(a.astype(np.float32), 1.0), f, order=1, grid_mode=True, mode="nearest")
     return a[pad : pad + shape[0], : shape[1], : shape[2]]
@@ -347,15 +325,16 @@ def _evened(a, shape, f=COARSE):
 def _cavities_and_contacts(body, occ, skeleton, structure_limb, log):
     """Body cavities to fill and the gaps to carve where limbs only touch."""
     f = COARSE
-    tissue, skin_in = (2 * _filled(a) >= f**3 for a in (occ, body.inside))
-    head = _filled(body.label == body.number["head"]) > 0
+    tissue, skin_in = (2 * lattice.filled(a, f) >= f**3 for a in (occ, body.inside))
+    head = lattice.filled(body.label == body.number["head"], f) > 0
     depth = voxel.distance(~skin_in) * body.grid.h * f
     cavity = skin_in & (depth > CAVITY) & ~tissue & ~head
-    sight = _skin_in_sight(_filled(tissue) > 0, _filled(skin_in) == f**3, _filled(cavity) > 0)
-    cavity &= _up(sight <= SIGHT_SHARE, cavity.shape)
+    held = [lattice.filled(a, f) for a in (tissue, skin_in, cavity)]
+    sight = _skin_in_sight(held[0] > 0, held[1] == f**3, held[2] > 0)
+    cavity &= lattice.whole(sight <= SIGHT_SHARE, cavity.shape, f)
     log(f"body cavities {cavity.sum() * (body.grid.h * f) ** 3 * 1e3:.1f} litres (half body)")
     limb, limbs = limbs_of(body, skeleton, structure_limb)
-    solid = occ | _up(cavity, occ.shape)
+    solid = occ | lattice.whole(cavity, occ.shape, COARSE)
     carve = np.zeros_like(solid)
     # the gap is a sheet halfway between a limb and the rest; across what filled the space between them the difference
     # of the two distances changes twice as fast as within either
@@ -364,14 +343,14 @@ def _cavities_and_contacts(body, occ, skeleton, structure_limb, log):
     def beside(limb_of):
         k, (name, joined) = limb_of
         mine, rest = (np.maximum(voxel.distance(tissue & part) - 0.5, 0) for part in (limb == k, limb != k))
-        return name, solid & (np.abs(_evened(rest - mine, occ.shape)) < reach) & ~_up(joined, occ.shape)
+        return name, solid & (np.abs(_evened(rest - mine, occ.shape)) < reach) & ~lattice.whole(joined, occ.shape, f)
 
     for name, gap in parallel.tmap(beside, enumerate(limbs, start=1)):
         carve |= gap
         log(f"limb {name}: {gap.sum()} voxels carved")
     legs = np.zeros_like(tissue)  # they part at the midline: each meets only its mirror image there
     legs[-1] = (tissue | cavity)[-1] & (limb[-1] == list(skeleton.config["limbs"]).index(LIMB["foot"]) + 1)
-    return _up(cavity, occ.shape), carve | _up(legs, occ.shape)
+    return lattice.whole(cavity, occ.shape, COARSE), carve | lattice.whole(legs, occ.shape, COARSE)
 
 
 def limbs_of(body, skeleton, structure_limb, radii=None):
@@ -379,7 +358,7 @@ def limbs_of(body, skeleton, structure_limb, radii=None):
     then the `limbs` of joints.yaml in their order), and of each limb (its name, where it is one piece with the trunk:
     within `radii` ({limb: metres}) round its joint, else `joined` of joints.yaml)."""
     f = COARSE
-    blocks, pads = _blocks(body.label)
+    blocks, pads = lattice.blocks(body.label, COARSE)
     label = blocks[:, f // 2, :, f // 2, :, f // 2]
     limb = np.where(label > 0, structure_limb[label], -1)
     nearest = ndimage.distance_transform_edt(limb < 0, return_distances=False, return_indices=True)
@@ -434,24 +413,6 @@ def _skin_in_sight(tissue, inside, candidates, reach=SIGHT_STEPS, rays=SIGHT_RAY
     return share
 
 
-def _fill_holes(occ):
-    """Fill what the solid encloses; open to the midline counts as enclosed, since the left side closes it."""
-    padded = np.pad(occ, ((0, 1), (0, 0), (0, 0)), constant_values=True)
-    labels, _ = ndimage.label(~padded)
-    border = np.unique(np.concatenate([labels[0].ravel(), labels[:, [0, -1]].ravel(), labels[:, :, [0, -1]].ravel()]))
-    outside = np.isin(labels[:-1], border[border > 0])
-    return ~outside
-
-
-def _largest(occ):
-    labels, n = ndimage.label(occ)
-    if n <= 1:
-        return occ
-    sizes = np.bincount(labels.ravel())
-    sizes[0] = 0
-    return labels == sizes.argmax()
-
-
 def solid(body, skeleton, structure_limb, log=print):
     """The body's solid on the lattice (right half) and the blocks that are smoothed more strongly."""
     occ = body.label > 0
@@ -464,7 +425,7 @@ def solid(body, skeleton, structure_limb, log=print):
     occ |= cavity
     occ &= ~carve
     del cavity, carve
-    occ = _largest(_fill_holes(occ))
+    occ = closed.largest(closed.fill_holes(occ))
     log(f"solid {occ.sum() * body.grid.h**3 * 1e3:.1f} litres (half body)")
     smoothing = [(head_block, head_weight, SMOOTH_HEAD)]
     smoothing += [(block, weight, SMOOTH_EXTREMITY) for _, block, _, weight in extremities]
@@ -474,132 +435,6 @@ def solid(body, skeleton, structure_limb, log=print):
 # ------------------------------------------------------------------------------------------------- surface
 
 
-def either(a, b, blend):
-    """The larger of two fields, rounded where they are less than `blend` apart: of two solids negative inside what lies
-    in both, with a round edge."""
-    near = np.maximum(blend - np.abs(a - b), 0)
-    return np.maximum(a, b) + near * near / (4 * blend)
-
-
-def surface(body, occ, smoothing, log=print, slit=None):
-    """Closed triangle mesh of the solid at the lattice's resolution, both body sides. `slit`: (a block of the lattice,
-    metres into a slit at its cells, negative beside it) to cut from the solid, its edges round."""
-    h = body.grid.h
-    padded = np.concatenate([occ, occ[::-1][:PAD]], axis=0)
-    far = voxel.felt(max([SMOOTH, *(sigma for *_, sigma in smoothing)]))
-    field = voxel.sdf(padded, h, smooth=0, reach=far, depth=far)
-    smooth = voxel.smoothed(field, SMOOTH)
-    for block, weight, sigma in smoothing:
-        stop = block[0].stop + (PAD if block[0].stop == occ.shape[0] else 0)
-        wide = (slice(block[0].start, stop), *block[1:])
-        w = np.zeros([s.stop - s.start for s in wide], np.float32)
-        w[: weight.shape[0]] = weight
-        if stop > block[0].stop:
-            w[weight.shape[0] :] = weight[::-1][:PAD]
-        strong = voxel.smoothed(field[wide], sigma, "nearest")
-        # stronger smoothing thins the solid, so its surface is taken a little further out (geometry stage)
-        strong -= (sigma - SMOOTH) * h * 0.35
-        smooth[wide] = (1 - w) * smooth[wide] + w * strong
-    del field
-    if slit:
-        smooth[slit[0]] = either(smooth[slit[0]], slit[1], SLIT_ROUND)
-    g = voxel.Grid(body.grid.lo, padded.shape, h)
-    # a lattice point right on the surface would give the triangles round it vertices that the welding merges
-    level, tiny = geometry.SURFACE_OFFSET, 0.01 * h
-    near = np.abs(smooth - level) < tiny
-    smooth[near] = level + np.where(smooth[near] < level, -tiny, tiny)
-    del near
-    V, F, _, _ = measure.marching_cubes(smooth, level=level, allow_degenerate=False)
-    del smooth
-    V = g.world(V)
-    F = F.astype(np.int64)
-    V, F = meshops.symmetrize_x(V, F)
-    labels = meshops.components(F, len(V))
-    F = F[labels == np.bincount(labels).argmax()]
-    V, F = meshops.compact(V, F)
-    if meshops.volume(V, F) < 0:
-        F = F[:, [0, 2, 1]]
-    log(f"surface {len(F)} triangles, {meshops.area(V, F):.2f} m2, open and non-manifold edges {meshops.edge_stats(F)}")
-    return V, F
-
-
-def collapse(V, F, ratio, part):
-    """Quadric decimation to a share of the triangles that collapses only edges within `part` (of the vertices) and
-    treats the two body sides alike."""
-    import bpy  # imported here: Blender loads only where meshes are simplified
-
-    from . import blender_ops
-
-    me = blender_ops._new_mesh("lite", V, F)
-    ob = bpy.data.objects.new("lite", me)
-    bpy.context.scene.collection.objects.link(ob)
-    ob.vertex_groups.new(name="part").add(np.flatnonzero(part).tolist(), 1.0, "REPLACE")
-    mod = ob.modifiers.new("decimate", "DECIMATE")
-    mod.ratio, mod.vertex_group = ratio, "part"
-    mod.use_symmetry, mod.symmetry_axis = True, "X"
-    evaluated = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
-    V, F = blender_ops._read_mesh(evaluated.to_mesh())
-    evaluated.to_mesh_clear()
-    bpy.data.objects.remove(ob)
-    bpy.data.meshes.remove(me)
-    return V, F
-
-
-def _unpinned(V, F, apart=0.0002):
-    """The surface without edges that more than two faces share, where a collapse let two folds of it meet: at every
-    such edge the two faces round one piece of the solid get a middle of their own, drawn `apart` metres into it."""
-    for _ in range(20):
-        E = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2)
-        edges, which, count = np.unique(np.sort(E, axis=1), axis=0, return_inverse=True, return_counts=True)
-        if (count <= 2).all():
-            break
-        V, F, which = list(V), F.copy(), which.reshape(-1, 3)
-        more, changed = [], np.zeros(len(F), bool)
-        for e in np.flatnonzero(count > 2):
-            a, b = edges[e]
-            faces, corner = np.nonzero(which == e)
-            if changed[faces].any():  # a face lies at two such edges: the other one in the next round
-                continue
-            changed[faces] = True
-            middle, axis = (V[a] + V[b]) / 2, (V[b] - V[a]) / np.linalg.norm(V[b] - V[a])
-            side = np.cross(axis, np.eye(3)[np.abs(axis).argmin()])
-            side /= np.linalg.norm(side)
-            out = np.array([V[c] for c in F[faces, (corner + 2) % 3]]) - middle
-            angle = np.arctan2(out @ np.cross(axis, side), out @ side)
-            along = F[faces, corner] == a  # these have the solid behind them, up to the face before them round the edge
-            against = np.flatnonzero(~along).tolist()
-            if 2 * len(against) != len(along):  # faces that do not run round it one way: nothing to pair
-                continue
-            for i in np.flatnonzero(along)[np.argsort(angle[along])]:
-                j = min(against, key=lambda j: (angle[i] - angle[j]) % (2 * np.pi))
-                against.remove(j)
-                half = angle[i] - (angle[i] - angle[j]) % (2 * np.pi) / 2
-                V.append(middle + apart * (np.cos(half) * side + np.sin(half) * np.cross(axis, side)))
-                for f, c in ((faces[i], corner[i]), (faces[j], corner[j])):
-                    p, q, r = F[f, c], F[f, (c + 1) % 3], F[f, (c + 2) % 3]
-                    F[f] = p, len(V) - 1, r
-                    more.append((len(V) - 1, q, r))
-        V, F = np.array(V), np.concatenate([F, np.array(more, F.dtype).reshape(-1, 3)])
-    return V, F
-
-
-def closed(V, F):
-    """A decimated surface made exact and closed again: its right side and that side's mirror image."""
-    # a collapse can leave a fin, a face and its reverse on the same three vertices: neither is surface
-    key = np.sort(F, axis=1)
-    _, inverse, count = np.unique(key, axis=0, return_inverse=True, return_counts=True)
-    F = F[count[inverse.ravel()] == 1]
-    V, F = meshops.symmetrize_x(*meshops.compact(V, F))
-    if meshops.edge_stats(F)[1]:
-        V, F = _unpinned(V, F)
-        V[np.abs(V[:, 0]) < 1e-9, 0] = 0.0
-        V, F = meshops.symmetrize_x(V, F)
-    boundary, non_manifold = meshops.edge_stats(F)
-    if boundary or non_manifold:
-        raise RuntimeError(f"decimated surface not closed: {boundary} open, {non_manifold} non-manifold edges")
-    return V, F
-
-
 def decimate(V, F, target, extremity, log=print, own=EXTREMITY_TRIANGLES):
     """Quadric decimation that keeps the two body sides mirror images, then made exact and closed again.
 
@@ -607,79 +442,25 @@ def decimate(V, F, target, extremity, log=print, own=EXTREMITY_TRIANGLES):
     since the thin fingers would otherwise give up their triangles to the rest.
     """
     hands = extremity(V) == 0
-    V, F = collapse(V, F, (target - own + hands[F].all(axis=1).sum()) / len(F), ~hands)
-    V, F = collapse(V, F, target / len(F), extremity(V) < 0.02)  # with the seam left by the first pass
-    V, F = closed(V, F)
-    before = len(folds(V, F))
-    V = _relax(V, F, mirror_map(V), extremity(V) > 0.01)  # fingers have sharp tips of their own
+    V, F = closed.collapse(V, F, (target - own + hands[F].all(axis=1).sum()) / len(F), ~hands)
+    V, F = closed.collapse(V, F, target / len(F), extremity(V) < 0.02)  # with the seam left by the first pass
+    V, F = closed.repaired(V, F)
+    before = len(closed.folds(V, F))
+    V = closed.relaxed(V, F, closed.mirror_map(V), extremity(V) > 0.01)  # fingers have sharp tips of their own
     log(f"decimated to {len(F)} triangles, {len(V)} vertices; edges folded beyond a right angle {before}, "
-        f"after relaxing {len(folds(V, F))}")  # fmt: skip
+        f"after relaxing {len(closed.folds(V, F))}")  # fmt: skip
     return V, F
-
-
-def folds(V, F):
-    """Edges whose two faces turn by more than a right angle against each other: notches in the surface."""
-    n = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
-    edges, faces = _edges(F)
-    return edges[np.einsum("ij,ij->i", n[faces[:, 0]], n[faces[:, 1]]) < 0]
-
-
-def _relax(V, F, mirror, movable, rounds=RELAX):
-    """Move the ends of folded edges and their neighbours towards the middle of their neighbours.
-
-    Decimation folds a groove narrower than its triangles into a notch; relaxing flattens it.
-    """
-    V = V.copy()
-    edges = _edges(F)[0]
-    graph = sparse.coo_matrix((np.ones(len(edges)), (edges[:, 0], edges[:, 1])), shape=(len(V), len(V)))
-    graph = (graph + graph.T).tocsr()
-    mean = sparse.diags(1.0 / graph.sum(axis=1).A1) @ graph
-    left, midline = V[:, 0] > 0, mirror == np.arange(len(V))
-    for _ in range(rounds):
-        bad = np.unique(folds(V, F))
-        if not len(bad):
-            break
-        moved = np.unique(np.concatenate([bad, graph[bad].indices]))
-        moved = moved[movable[moved]]
-        V[moved] = (mean @ V)[moved]
-        V[left] = V[mirror[left]] * [-1.0, 1.0, 1.0]
-        V[midline, 0] = 0.0
-    return V
-
-
-def mirror_map(V):
-    """Index of every vertex's mirror image (itself on the midline)."""
-    distance, partner = cKDTree(V).query(V * [-1.0, 1.0, 1.0])
-    if distance.max() > 1e-7 or (partner[partner] != np.arange(len(V))).any():
-        raise RuntimeError("lighter surface is not its own mirror image")
-    return partner
 
 
 # ------------------------------------------------------------------------------------------------- cells
 
 
-def _lookup(body, points):
-    """Lattice label at world points of either body side, 0 outside the lattice."""
-    p = np.array(points, np.float64)
-    p[:, 0] = -np.abs(p[:, 0])
-    index = np.floor(p / body.grid.h - np.array(body.grid.lo)).astype(int)
-    inside = ((index >= 0) & (index < body.label.shape)).all(axis=1)
-    out = np.zeros(len(p), np.int64)
-    out[inside] = body.label[tuple(index[inside].T)]
-    return out
-
-
 def extremity_distance(body, extremities, points):
     """For world points of either side: (metres from the nearest hand or foot region, its number from 1)."""
-    p = np.array(points, np.float64)
-    p[:, 0] = -np.abs(p[:, 0])
+    p = lattice.on_right(points)
     out, which = np.full(len(p), np.inf), np.zeros(len(p), np.int64)
     for k, (_, block, distance) in enumerate(extremities, start=1):
-        g = body.sub(block)
-        index = np.floor(p / g.h - np.array(g.lo)).astype(int)
-        inside = ((index >= 0) & (index < distance.shape)).all(axis=1)
-        d = np.full(len(p), np.inf)
-        d[inside] = distance[tuple(index[inside].T)]
+        d = body.sub(block).read(distance, p, np.inf)
         nearer = d < out
         which[nearer], out[nearer] = k, d[nearer]
     return out, which
@@ -693,7 +474,7 @@ def face_structures(body, V, F, extremities):
     found = np.zeros(len(F), np.int64)
     # the first structure along the inward normal; where none lies within CELL_DEPTH, the first further in
     for depth in np.arange(-0.0015, 0.03, 0.0005):
-        label = _lookup(body, C - n * depth)
+        label = body.at(C - n * depth)
         take = (found == 0) & (label > 0) & body.shown[label]
         found[take] = label[take]
         if depth > CELL_DEPTH and (found > 0).all():
@@ -709,16 +490,6 @@ def face_structures(body, V, F, extremities):
     mine = (distance == 0) | (on_bone & (distance < wrist))
     found[mine] = -which[mine]
     return found
-
-
-def _neighbours(F):
-    """Pairs of faces that share an edge."""
-    edges = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
-    edges = np.sort(edges, axis=1)
-    order = np.lexsort((edges[:, 1], edges[:, 0]))
-    edges, faces = edges[order], np.tile(np.arange(len(F)), 3)[order]
-    same = (edges[1:] == edges[:-1]).all(axis=1)
-    return np.stack([faces[:-1][same], faces[1:][same]], axis=1)
 
 
 def seen_at_rest(V, F, mirror):
@@ -779,7 +550,7 @@ def face_cells(body, V, F, extremities, structures_of_kind, seen=None):
             out[sel] = s.cell + (s.paired & ~right[sel])
         return out
 
-    pairs = _neighbours(F)
+    pairs = meshops.adjacent(F)[1]
     # the three faces across the edges of every face (the surface is closed)
     a, b = np.concatenate([pairs[:, 0], pairs[:, 1]]), np.concatenate([pairs[:, 1], pairs[:, 0]])
     across = b[np.argsort(a, kind="stable")].reshape(-1, 3)
@@ -832,16 +603,6 @@ def split(F, face_cell, mirror):
 # ------------------------------------------------------------------------------------------------- shade
 
 
-def _edges(F):
-    """Every edge shared by two faces: (vertex pairs, face pairs)."""
-    edges = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1)
-    faces = np.tile(np.arange(len(F)), 3)
-    order = np.lexsort((edges[:, 1], edges[:, 0]))
-    edges, faces = edges[order], faces[order]
-    same = (edges[1:] == edges[:-1]).all(axis=1)
-    return edges[:-1][same], np.stack([faces[:-1][same], faces[1:][same]], axis=1)
-
-
 def shading(body, occ, V, F, N, face_cell):
     """Baked shade per vertex: occlusion as the full model's, darkened along the borders between cells.
 
@@ -849,7 +610,7 @@ def shading(body, occ, V, F, N, face_cell):
     mottle a thin sheet with the borders of the muscles just beneath it.
     """
     ao = shade.occlusion(V, N, shade.density(occ), body.grid) ** model.AO_GAMMA
-    edges, faces = _edges(F)
+    edges, faces = meshops.adjacent(F)
     border = edges[face_cell[faces[:, 0]] != face_cell[faces[:, 1]]]
     t = np.linspace(0, 1, 9)[:, None, None]
     points = (V[border[:, 0]] * (1 - t) + V[border[:, 1]] * t).reshape(-1, 3)
@@ -881,9 +642,7 @@ def _bone_parts(body, V, N):
     p[:, 0] = -np.abs(p[:, 0])
     out = np.zeros(len(p), np.int64)
     for depth in np.arange(-0.002, 0.02, 0.0005):
-        index = np.floor((p - n * depth) / body.grid.h - np.array(body.grid.lo)).astype(int)
-        inside = ((index >= 0) & (index < body.part.shape)).all(axis=1) & (out == 0)
-        out[inside] = body.part[tuple(index[inside].T)]
+        out = np.where(out == 0, body.grid.read(body.part, p - n * depth), out)
     return out
 
 
@@ -966,10 +725,8 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
 
     W = mirrored(W)
     fixed[left] = fixed[mirror[left]]
-    edges = _edges(F)[0]
-    graph = sparse.coo_matrix((np.ones(len(edges)), (edges[:, 0], edges[:, 1])), shape=(len(V), len(V)))
-    graph = (graph + graph.T).tocsr() + sparse.identity(len(V), format="csr")
-    mean = sparse.diags(1.0 / graph.sum(axis=1).A1) @ graph
+    edges = meshops.adjacent(F)[0]
+    mean = meshops.neighbour_mean(edges, len(V), own=True)
     for _ in range(WEIGHT_ROUNDS):
         W = mirrored(np.where(fixed[:, None], W, mean @ W))
     W = skin.ease(W, skeleton, hinges)
@@ -979,33 +736,7 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
             sel = np.flatnonzero(number == k)
             W[sel] = skin.restrict(W[sel], skin.allowed(skeleton, s), V[sel])
     W = mirrored(W)
-    W[midline] = _drop_in_pairs(W[midline], skeleton)
-    joints, w = skin.top_influences(W, skeleton.parents)
-    joints[left] = np.where(w[mirror[left]] > 0, skeleton.mirror[joints[mirror[left]]], 0)
-    w[left] = w[mirror[left]]
-    return joints.astype(np.uint16), w
-
-
-def _drop_in_pairs(W, skeleton, k=skin.MAX_INFLUENCES):
-    """Weights of midline vertices down to k joints with a joint and its twin dropped together, so they stay their
-    own mirror image. A dropped weight goes to the nearest kept joints, as in skin.top_influences."""
-    W = np.array(W)
-    W[W < 1e-4] = 0
-    near = skin._neighbours(skeleton.parents)
-    for w in W:
-        while (w > 0).sum() > k:
-            smallest = int(np.argmin(np.where(w > 0, w, np.inf)))
-            pair = {smallest, int(skeleton.mirror[smallest])}
-            shares = {j: w[j] for j in pair}
-            w[list(pair)] = 0.0
-            for j, share in shares.items():
-                kept = [(hops, other) for hops, other in near[j] if w[other] > 0]
-                targets = [(hops, other) for hops, other in kept if hops <= kept[0][0] + 1][:2]
-                inverse = np.array([1.0 / hops for hops, _ in targets])
-                for (_, other), part in zip(targets, inverse / inverse.sum()):
-                    w[other] += share * part
-        w[:] = (w + w[skeleton.mirror]) / 2  # the kept joints come in pairs, so this keeps them
-    return W
+    return skin.mirrored_influences(W, mirror, left, midline, skeleton)
 
 
 # ------------------------------------------------------------------------------------------------- model
@@ -1014,7 +745,7 @@ def _drop_in_pairs(W, skeleton, k=skin.MAX_INFLUENCES):
 def _assemble(log):
     body = Body()
     skeleton = rig.build()
-    meshes = geometry.load_meshes()
+    meshes = lattice.load_meshes()
     bone_weights = rig.bone_weights(skeleton, meshes)
     full = model.build(log)
     occ, smoothing, extremities = solid(body, skeleton, full.structure_limb, log)
@@ -1022,8 +753,8 @@ def _assemble(log):
     def extremity(points):
         return extremity_distance(body, extremities, points)[0]
 
-    V, F = decimate(*surface(body, occ, smoothing, log), TRIANGLES, extremity, log)
-    mirror = mirror_map(V)
+    V, F = decimate(*closed.surface(body.grid, occ, smoothing, log), TRIANGLES, extremity, log)
+    mirror = closed.mirror_map(V)
     kinds = [body.structures[kind] for kind, _, _ in extremities]
     seen = seen_at_rest(V, F, mirror)
     log(f"faces no ray meets at rest: {(~seen).sum()}")

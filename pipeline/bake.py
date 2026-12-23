@@ -22,6 +22,8 @@ from . import (
     lite,
     metadata,
     model,
+    motionfile,
+    placing,
     pose,
     tables,
     timing,
@@ -152,7 +154,7 @@ def solve(path, out=None, log=print):
     if inside := next((r for r in released if out == r.resolve() or r.resolve() in out.parents), None):
         raise SystemExit(f"the output folder must lie outside {inside.relative_to(ROOT)}/")
     try:
-        own = pose.load(path, strict=True)
+        own = motionfile.load(path, strict=True)
         if not own["poses"] and not own["clips"]:
             raise ValueError(f"{path.name}: no poses or clips")
         rigged, light = models()
@@ -163,11 +165,11 @@ def solve(path, out=None, log=print):
             carry.run(log)
             own = carry.motion(path, log)  # on another body than the file's, carried to it
         sk = rigged.skeleton
-        every = pose.Motion(sk, [pose.examples(), own], body=pose.Body(rigged), anchors=anchors.load(sk))
+        every = pose.Motion(sk, [motionfile.examples(), own], body=pose.Body(rigged), anchors=anchors.load(sk))
         motion = every.only(own["poses"], own["clips"])
         # the rigged model stands in for the full one: the patches change cells, not the surface
         release = build.Release(rigged, rigged, light, build.sample_clips(rigged, motion), {})
-        placed = {name: anchors.place_pose(rigged, motion, name) for name in own["poses"]}
+        placed = {name: placing.place_pose(rigged, motion, name) for name in own["poses"]}
         resolved = examples.examples(motion, list(own["poses"]), list(own["clips"]))
         result = baked(rigged, motion, own["poses"], release.clips, resolved["setups"])
         if motion.own_anchors:  # the file's own places, as written and in the metadata's form (ADR 28)

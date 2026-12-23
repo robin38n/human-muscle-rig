@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from . import anchors, catalog, metadata, pose, stretch, tables, trace
+from . import anchors, catalog, metadata, placing, pose, stretch, tables, trace
 from .paths import BUILD, RIG
 
 VERTICES_PER_LAYER = 400
@@ -33,7 +33,7 @@ def _clip_pose(m, clip, time):
 def shot_pose(m, clips, motion, shot):
     """Joint rotations and root translation a shot shows: a named pose, a clip at a time, or the rest pose."""
     if shot.get("pose"):
-        return anchors.place_pose(m, motion, shot["pose"])
+        return placing.place_pose(m, motion, shot["pose"])
     if shot.get("clip"):
         clip = next(c for c in clips if c["name"] == shot["clip"])
         frame = int(round(shot.get("time", 0.0) * pose.FPS))
@@ -244,7 +244,7 @@ def _turns(placed, given):
     return pose.qmul(placed[:, 0], pose.qconj(given[:, 0]))
 
 
-FLOOR = "floor"  # in place of an anchor: the vertices the floor rule sets down (`pose.floor_offset`)
+FLOOR = "floor"  # in place of an anchor: the vertices the floor rule sets down (`placing.floor_offset`)
 
 
 def _surface(skeleton, layers, anchor=None):
@@ -253,12 +253,9 @@ def _surface(skeleton, layers, anchor=None):
     own = []
     for layer in layers.values():
         if anchor is None:
-            pick = np.arange(0, len(layer.V), 3)
+            pick = np.arange(0, len(layer.V), placing.FLOOR_STEP)
         else:
-            pick = anchors.bound_to(layer, anchor.region)
-            if anchor.within:
-                point = skeleton.positions[anchor.joint] + np.asarray(anchor.offset, float)
-                pick &= np.linalg.norm(layer.V - point, axis=1) < anchor.within
+            pick = anchor.skin(skeleton, layer)
         own.append((layer, pick))
     return {
         "positions": np.round(np.concatenate([la.V[o] for la, o in own]), 6).ravel().tolist(),
@@ -280,10 +277,7 @@ def write_holds(path, m, motion, clips):
     def needs(holds):
         """Note the surfaces these holds (the metadata's form, in order of time) rest with."""
         for k, hold in enumerate(holds):
-            for name, entry in hold.items():
-                anchor = motion.anchors[name]
-                if anchor.joint is None or (anchor.within and entry["kind"] == "plane"):
-                    regions.add(name)
+            regions.update(anchors.resting(hold, motion.anchors))
             if k == 0 and all(entry["kind"] == anchors.PIN for entry in hold.values()):
                 regions.add(FLOOR)  # no target to begin with: the floor rule places it
 
@@ -293,7 +287,7 @@ def write_holds(path, m, motion, clips):
             continue
         needs([hold])
         q, lift = motion.local(name)
-        placed, root = anchors.place_pose(m, motion, name)
+        placed, root = placing.place_pose(m, motion, name)
         reach = [m.skeleton.names[j] for j in anchors.pose_reach(motion, name)]
         entries["poses"][name] = {
             "rotations": np.round(q, 7).tolist(),

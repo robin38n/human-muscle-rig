@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from pipeline import eyes, geometry, meshops
+from pipeline import eyes, lattice, meshops
 from pipeline.paths import build_of
 
 
@@ -69,7 +69,7 @@ built = pytest.mark.skipif(not (build_of("male") / "meshes.npz").exists(), reaso
 
 @built
 def test_both_eyes_are_built_as_mirror_images():
-    meshes = geometry.load_meshes(build_of("male"))
+    meshes = lattice.load_meshes(build_of("male"))
     for sid in ("iris", "pupil"):
         ((_, V, F),) = meshes[sid]
         assert len(np.unique(meshops.components(F, len(V)))) == 2, sid
@@ -82,7 +82,7 @@ def test_both_eyes_are_built_as_mirror_images():
 @built
 @pytest.mark.parametrize("sid", ["tarsal_plates", "orbicularis_oculi", "extraocular_muscles"])
 def test_nothing_of_the_lids_and_the_muscles_of_the_eye_lies_within_it(sid):
-    ((_, V, F),) = geometry.load_meshes(build_of("male"))[sid]
+    ((_, V, F),) = lattice.load_meshes(build_of("male"))[sid]
     assert eyes.distance(V.T).min() > -0.00015  # the eye's mesh has flat faces a tenth of a millimetre deep
     middle, area = V[F].mean(axis=1), meshops.face_areas(V, F)
     assert area[eyes.distance(middle.T) < -0.0005].sum() < 0.02 * area.sum()

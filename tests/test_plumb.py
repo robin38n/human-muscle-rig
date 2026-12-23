@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import yaml
 
-from pipeline import anchors, bake, balance, model, pose
+from pipeline import anchors, bake, masses, model, placing, pose
 from pipeline.paths import BUILD, DIST, RIG, ROOT
 
 DATA = ROOT / "tests" / "data"
@@ -34,8 +34,7 @@ def as_written(motion):
     clips = copy.deepcopy(motion.clips)
     for spec in clips.values():
         for key in spec["keys"]:
-            if len(key) > 2:
-                key[2].pop("plumb", None)
+            key[2].pop("plumb", None)
     poses = {name: {k: v for k, v in spec.items() if k != "plumb"} for name, spec in motion.poses.items()}
     return motion.replaced(poses, clips)
 
@@ -49,11 +48,11 @@ def about_x(q):
 def test_a_pose_placed_by_gravity_hangs_under_the_bar_or_stands_over_it_without_a_turn_by_hand(m):
     sk = m.skeleton
     motion = motion_of(m, DATA / "plumb.yaml")
-    mass = balance.Mass(sk)
+    mass = masses.Mass(sk)
     cases = {"hang_legs_forward": (-1, 0.12, 8.2), "support_leaning_back": (1, -0.10, 42.8)}
     for name, (side, written_z, turn) in cases.items():
-        q0, root0 = anchors.place_pose(m, as_written(motion), name)
-        q, root = anchors.place_pose(m, motion, name)
+        q0, root0 = placing.place_pose(m, as_written(motion), name)
+        q, root = placing.place_pose(m, motion, name)
         before, world = pose.world_matrices(sk, q0, root0), pose.world_matrices(sk, q, root)
         c0, c = mass.centre(before), mass.centre(world)
         assert c0[2] * np.sign(written_z) > abs(written_z), (name, c0)  # as written: 132.5 mm in front, 103.8 behind
@@ -97,24 +96,24 @@ def test_holds_that_leave_no_turn_free_more_than_one_or_one_about_an_upright_axi
         "unheld_by_gravity": "plumb needs a hold",
     }.items():
         with pytest.raises(ValueError, match=f"pose {name}: .*{problem}"):
-            anchors.place_pose(m, motion, name)
+            placing.place_pose(m, motion, name)
     for name, problem in {
         "passed_by_gravity": " at 0.3 s: a key passed is not at rest",
         "unheld_clip_by_gravity": ": plumb needs a hold",
     }.items():
         _, q, lift = motion.sample(name)
         with pytest.raises(ValueError, match=f"clip {name}{problem}"):
-            anchors.place_clip(m, motion, name, q, lift)
+            placing.place_clip(m, motion, name, q, lift)
 
 
 @pickled
 def test_a_clip_places_the_keys_that_stop_by_gravity_and_eases_the_turn_between_them(m):
     sk = m.skeleton
     motion = motion_of(m, DATA / "plumb.yaml").only(clips=(CLIP,))
-    mass = balance.Mass(sk)
+    mass = masses.Mass(sk)
     _, q, lift = motion.sample(CLIP)
-    q0, root0 = anchors.place_clip(m, as_written(motion), CLIP, q, lift)
-    placed, root = anchors.place_clip(m, motion, CLIP, q, lift)
+    q0, root0 = placing.place_clip(m, as_written(motion), CLIP, q, lift)
+    placed, root = placing.place_clip(m, motion, CLIP, q, lift)
     turns = [about_x(pose.qmul(placed[f, 0], pose.qconj(q0[f, 0]))) for f in range(len(q))]
     for f in (0, 36, 72):  # the keys: the centre of mass under the bar
         assert abs(mass.centre(pose.world_matrices(sk, placed[f], root[f]))[2]) < 1e-9, f
@@ -129,7 +128,7 @@ def test_a_clip_places_the_keys_that_stop_by_gravity_and_eases_the_turn_between_
     clip = copy.deepcopy(motion.clips[CLIP])
     clip["keys"][2][2]["plumb"] = False
     off = motion.replaced(clips={CLIP: clip})
-    eased, _ = anchors.place_clip(m, off, CLIP, q, lift)
+    eased, _ = placing.place_clip(m, off, CLIP, q, lift)
     assert np.allclose(eased[72], q0[72]) and about_x(pose.qmul(eased[54, 0], pose.qconj(q0[54, 0]))) == pytest.approx(
         turns[36] / 2, abs=1e-9
     )

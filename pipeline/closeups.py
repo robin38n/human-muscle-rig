@@ -19,7 +19,7 @@ import time
 import numpy as np
 from PIL import Image, ImageDraw
 
-from . import anchors, build, kept, metadata, parallel, pose, runtime, stretch
+from . import build, kept, metadata, parallel, placing, pose, runtime, stretch
 from .paths import BUILD, DIST, ROOT
 
 OUT = BUILD / "closeups"
@@ -51,7 +51,7 @@ def frames(m, motion, clips):
     clip its keys, `check_at` and its deepest frame (the one turned furthest from its first), each frame once."""
     out = []
     for name in motion.public:
-        q, root = anchors.place_pose(m, motion, name)
+        q, root = placing.place_pose(m, motion, name)
         out.append((name, {"pose": name, "clip": None, "time": 0.0}, q, root))
     for clip in clips:
         spec, q = motion.clips[clip["name"]], np.asarray(clip["rotations"])

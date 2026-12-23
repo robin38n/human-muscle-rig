@@ -13,10 +13,9 @@ import functools
 
 import numpy as np
 from scipy import ndimage
-from scipy.sparse import coo_matrix, diags
 from scipy.spatial import ConvexHull, cKDTree
 
-from . import meshops
+from . import bodies, lattice, meshops
 from .paths import BODIES, BODY, build_of
 
 THORAX = ("ribs", "costal_cartilage", "sternum")  # the bones whose weights the breast takes
@@ -32,9 +31,7 @@ def spec(body=BODY):
     """The body's `breast` (rig/bodies/<body>.yaml), or None: the male body has none."""
     if body == BODIES[0]:
         return None
-    from . import shape
-
-    return shape.load(body).get("breast")
+    return bodies.load(body).get("breast")
 
 
 # ------------------------------------------------------------------------------------------------- the target
@@ -56,10 +53,8 @@ def _depth(inside, grid, ratio):
 def depth_target(own):
     """Her bust's depth, metres: his chest's at the nipple, on his skin as the source has it, times women's ratio
     to men's (`depth`)."""
-    from . import geometry
-
-    his = geometry.load_body(build_of(BODIES[0]))
-    return _depth(his[2], his[0], own["his_height"]) * own["depth"]
+    his = lattice.load(build_of(BODIES[0]))
+    return _depth(his.inside, his.grid, own["his_height"]) * own["depth"]
 
 
 # ------------------------------------------------------------------------------------------------- the footprint
@@ -104,17 +99,10 @@ def footprint(V, own, keep):
 # ------------------------------------------------------------------------------------------------- raising
 
 
-def _mean(V, F):
-    E = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2)
-    E = np.concatenate([E, E[:, ::-1]])
-    A = coo_matrix((np.ones(len(E)), (E[:, 0], E[:, 1])), shape=(len(V), len(V))).tocsr()
-    return diags(1 / np.asarray(A.sum(axis=1)).ravel()) @ A
-
-
 def directions(V, F, N, own):
     """Where each vertex moves as the breast rises: its normal smoothed over a few centimetres, turned by
     `axis_share` towards the breast's axis, `outwards` degrees from straight ahead to its side."""
-    mean = _mean(V, F)
+    mean = meshops.neighbour_mean(meshops.adjacent(F)[0], len(V))
     n = N.copy()
     for _ in range(20):
         n = mean @ n

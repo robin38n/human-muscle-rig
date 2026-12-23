@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from scipy.spatial import cKDTree
 
-from pipeline import geometry, meshops, model, rays, shade
+from pipeline import lattice, meshops, model, rays, shade
 from pipeline.paths import BUILD
 from tests.shapes import box
 
@@ -93,8 +93,8 @@ def built():
     if not (BUILD / "model.pkl").exists():
         pytest.skip("build the model first")
     m = pickle.loads((BUILD / "model.pkl").read_bytes())
-    grid, label, *_ = geometry.load_body()
-    return m, grid, shade.density(label > 0)
+    body = lattice.load()
+    return m, body.grid, shade.density(body.label > 0)
 
 
 def test_no_lines_through_sheets(built):

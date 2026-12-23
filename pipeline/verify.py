@@ -27,7 +27,6 @@ from .checks.body import (  # noqa: F401
     LIMITS,
     LITE_JOINT_LIMITS,
     LITE_LIMITS,
-    STRETCH_LIMIT,
     Contacts,
     Limbs,
     check_contacts,
@@ -69,13 +68,11 @@ from .checks.files import (  # noqa: F401
     setup_paths,
 )
 from .checks.holds import (  # noqa: F401
-    GRIP_LIMITS,
     HOLD_LIMITS,
     STANCE_LIMITS,
     against_props,
     check_anchors,
     check_grip,
-    check_stance,
     stance,
     stance_detail,
     written,

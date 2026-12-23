@@ -98,3 +98,18 @@ def test_vertex_normals_are_unit_even_when_faces_cancel():
     assert np.allclose(np.linalg.norm(N, axis=1), 1.0)
     Vs, Fs = sphere()
     assert np.allclose(np.einsum("ij,ij->i", meshops.vertex_normals(Vs, Fs), Vs), 1.0, atol=0.02)
+
+
+def test_the_edges_two_faces_share_come_with_both_and_the_neighbours_they_make():
+    V, F = box((0, 0, 0), (1, 1, 1))
+    edges, faces = meshops.adjacent(F)
+    assert len(edges) == 3 * len(F) // 2 and len(np.unique(edges, axis=0)) == len(edges)
+    for edge, (a, b) in zip(edges, faces):
+        assert a != b and np.isin(edge, F[a]).all() and np.isin(edge, F[b]).all()
+    assert len(meshops.adjacent(F[:1])[0]) == 0  # an open edge has one face
+    mean, own = (meshops.neighbour_mean(edges, len(V) + 1, own=own) for own in (False, True))
+    for k in range(len(V)):
+        beside = np.unique(edges[(edges == k).any(axis=1)])
+        assert np.allclose(own[[k]] @ np.append(V, [[9, 9, 9]], axis=0), V[beside].mean(axis=0))
+        assert np.allclose(mean[[k]] @ np.append(V, [[9, 9, 9]], axis=0), V[beside[beside != k]].mean(axis=0))
+    assert mean[[len(V)]].sum() == 0  # a point without neighbours

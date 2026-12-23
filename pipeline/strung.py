@@ -18,7 +18,7 @@ from scipy.sparse import coo_matrix, diags
 from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import cKDTree
 
-from . import meshops, shape, skin
+from . import bodies, meshops, skin
 
 CONTACT = 0.004  # metres from a bone that count as lying on it, where `reach` does not say otherwise
 SAMPLING = 0.002  # metres between the points that stand for a bone's surface
@@ -90,7 +90,7 @@ class _Sheet:
 
 def _near(V, meshes, bones):
     """Metres from the points V to the surfaces of bones, given by the ids of their structures."""
-    parts = [skin._surface_points(P, F, SAMPLING) for sid in bones for _, P, F in meshes[sid]]
+    parts = [meshops.surface_points(P, F, SAMPLING)[0] for sid in bones for _, P, F in meshes[sid]]
     return cKDTree(np.concatenate(parts)).query(V)[0]
 
 
@@ -147,7 +147,7 @@ def weights(skeleton, spec, parts, given, meshes, bone_weights):
     joints, starts = riders(spec.get("from", ()))
     if "starts" in spec:
         trunk = skeleton.positions[skeleton.index("spine_05")]
-        starts = np.array([trunk + shape.place(skeleton, "spine_05", at)[0] for at in spec["starts"]])
+        starts = np.array([trunk + bodies.place(skeleton, "spine_05", at)[0] for at in spec["starts"]])
     fibre = np.zeros(len(V))
     if max(len(starts), len(ends)) > 1:
         fibre = _along((1 - t)[:, None, None] * starts + t[:, None, None] * ends, V)[0]

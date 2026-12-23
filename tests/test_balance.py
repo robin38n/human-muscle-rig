@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import yaml
 
-from pipeline import anchors, bake, balance, build, check_run, lite, model, pose, verify
+from pipeline import anchors, bake, balance, build, check_run, lite, masses, model, motionfile, placing, pose, verify
 from pipeline.paths import BUILD, DIST, RIG, ROOT
 
 pickled = pytest.mark.skipif(
@@ -155,7 +155,7 @@ def exact_centre(light, q, root):
 def test_the_centre_of_mass_lies_within_a_centimetre_of_the_volume_method_on_the_examples(models):
     m, light = models
     _, _, poses, clips = verify.written(m)
-    mass = balance.Mass(m.skeleton)
+    mass = masses.Mass(m.skeleton)
     frames = [(w, q, r) for w, q, r, *_ in poses if w in ("pose stand", "pose squat_stand", "pose squat_bottom")]
     squat = next(c for c in clips if c[0] == "squat")
     frames += [(f"squat {f}", squat[1][f], squat[2][f]) for f in (0, 24, 48, 72)]
@@ -315,9 +315,9 @@ def balance_of(m, light, path):
     """balance.judge of the poses and clips of a motion file, read on top of the examples and placed."""
     sk = m.skeleton
     motion = pose.Motion(sk, [RIG / "motion", path], body=pose.Body(m), anchors=anchors.load(sk))
-    own = pose.load(path)
+    own = motionfile.load(path)
     motion = motion.only(own["poses"], own["clips"])
-    placed = {name: anchors.place_pose(m, motion, name) for name in own["poses"]}
+    placed = {name: placing.place_pose(m, motion, name) for name in own["poses"]}
     poses, clips = check_run.held(motion, placed, build.sample_clips(m, motion))
     least, counts = balance.judge(m, motion.anchors, poses, clips, light, setups=motion.setups)
     return {kind: entry[:2] for kind, entry in least.items()}, counts
@@ -373,7 +373,7 @@ def test_a_figure_on_a_foot_fails_one_held_by_its_body_rolls_onto_its_side_and_o
     motion = pose.Motion(sk, [RIG / "motion", squats / "floor.yaml"], body=pose.Body(m), anchors=anchors.load(sk))
     least = {}
     for name in ("on_its_side", "on_its_side_held", "seated", "supine_rest"):
-        placed = check_run.held(motion, {name: anchors.place_pose(m, motion, name)}, [])
+        placed = check_run.held(motion, {name: placing.place_pose(m, motion, name)}, [])
         found, counts = balance.judge(m, motion.anchors, *placed, light)
         least[name] = found[balance.KINDS[0]][0]
         assert counts["judged"] == 1, name
@@ -389,10 +389,10 @@ def test_a_key_of_a_clip_without_a_hold_of_its_own_is_judged_in_its_clip_so_the_
 ):
     m, light = models
     path = DIST / "human-muscle-rig.motion.json"
-    own = pose.load(path, strict=True)
+    own = motionfile.load(path, strict=True)
     every = pose.Motion(m.skeleton, [RIG / "motion", path], body=pose.Body(m), anchors=anchors.load(m.skeleton))
     motion = every.only(own["poses"], own["clips"])
-    poses, _ = check_run.held(motion, {n: anchors.place_pose(m, motion, n) for n in own["poses"]}, [])
+    poses, _ = check_run.held(motion, {n: placing.place_pose(m, motion, n) for n in own["poses"]}, [])
     top = [p for p in poses if p[0] == "pose push_up_top"]  # a key of push_up, held there by its pins
     least, counts = balance.judge(m, motion.anchors, top, [], light)
     assert counts["judged"] == 1 and least[balance.KINDS[0]][0] < balance.MARGIN  # alone, set down by the floor rule
@@ -426,8 +426,8 @@ def test_a_body_that_swings_under_a_bar_as_gravity_swings_it_holds_by_its_moveme
     mm, with the movement the point where the hands push stays within a few millimetres of the bar."""
     m, _ = models
     sk = m.skeleton
-    q, root = anchors.place_pose(m, pose.Motion(sk, body=pose.Body(m), anchors=anchors.load(sk)), "chin_up_hang")
-    world, mass, bar = pose.world_matrices(sk, q, root), balance.Mass(sk), np.array([0.0, 2.3, 0.0])
+    q, root = placing.place_pose(m, pose.Motion(sk, body=pose.Body(m), anchors=anchors.load(sk)), "chin_up_hang")
+    world, mass, bar = pose.world_matrices(sk, q, root), masses.Mass(sk), np.array([0.0, 2.3, 0.0])
     r = mass.spread(world) - bar
     inertia = float(np.concatenate([mass.mass, mass.mass]) / 2 @ (r[:, 1] ** 2 + r[:, 2] ** 2))
     c = mass.centre(world) - bar
@@ -456,7 +456,7 @@ def held_of(m, light, path, poses=(), clips=(), still=False, kind=balance.KINDS[
     motion = motion.only(poses, clips)
     out = {}
     for name in poses:
-        entry, _ = check_run.held(motion, {name: anchors.place_pose(m, motion, name)}, [])
+        entry, _ = check_run.held(motion, {name: placing.place_pose(m, motion, name)}, [])
         least, _ = balance.judge(m, motion.anchors, entry, [], light, setups=motion.setups)
         out[name] = least[kind][::2]
     for c in build.sample_clips(m, motion):

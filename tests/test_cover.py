@@ -7,7 +7,21 @@ import numpy as np
 import pytest
 from scipy.spatial import Delaunay, cKDTree
 
-from pipeline import breast, catalog, cover, drape, kept, meshops, model, pose, rays, subcutis, unfold
+from pipeline import (
+    bodies,
+    breast,
+    catalog,
+    cover,
+    drape,
+    kept,
+    meshops,
+    model,
+    motionfile,
+    pose,
+    rays,
+    subcutis,
+    unfold,
+)
 from pipeline.checks import cover as cover_check
 from pipeline.paths import BODIES, ROOT, build_of
 
@@ -177,7 +191,7 @@ def test_closed_mirrored_layers(built):
         np.add.at(W, (np.arange(len(V))[:, None], layer.joints), layer.weights)
         for cell in np.unique(layer.cell):  # each structure its own mirror image (depots share their edges' places)
             here = layer.cell == cell
-            mirror = cover.lite.mirror_map(V[here])
+            mirror = cover.closed.mirror_map(V[here])
             assert np.allclose(W[here], W[here][mirror][:, built.skeleton.mirror], atol=1e-6), cell
     skin = built.layers["skin"]
     same = np.unique(np.round(skin.V.astype(np.float64), 7), axis=0, return_inverse=True)[1].reshape(-1)
@@ -241,7 +255,7 @@ def test_fat_leaves_drawn_what_no_fat_lies_over(built, beneath):
 def _stretched(built, beneath, name):
     """How many times its length at rest every edge of the skin is in a pose, and the edges' share of its area."""
     sk = built.skeleton
-    if not pose.examples(sk.body).exists():
+    if not motionfile.examples(sk.body).exists():
         pytest.skip("build the example poses first")
     q, _ = pose.Motion.of(beneath).local(name)
     matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q))
@@ -406,9 +420,8 @@ def test_every_segment_has_its_skin_and_its_fat():
 
 
 def test_her_skin_is_thinner_and_her_fat_thicker_than_his():
-    from pipeline import shape
 
-    ratio = shape.load("female")["subcutis"]["skin"]
+    ratio = bodies.load("female")["subcutis"]["skin"]
     for name in set(subcutis.SEGMENTS) - set(subcutis.PARTS):
         his, hers = subcutis.load("male")["skin"][name], subcutis.load("female")["skin"][name]
         assert np.isclose(hers, his * ratio.get(name, 1.0)) and 0.7 < hers / his < 1.1, name

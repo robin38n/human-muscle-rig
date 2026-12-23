@@ -5,7 +5,7 @@ import json
 import numpy as np
 from PIL import Image
 
-from .. import anchors, catalog, contact, fixtures, metadata, pose, rays, stretch
+from .. import catalog, contact, fixtures, metadata, placing, pose, rays, stretch
 from ..paths import BUILD
 from .files import _metadata
 from .lengths import stretch_ratios
@@ -204,7 +204,7 @@ def clean_colourings(release, motion, log=print):
         (f"{c['name']} frame {f}", clips.get(c["name"])) for c in release.clips for f in range(len(c["rotations"]))
     ]
     paths = stretch.listed(sk, meta["structures"])
-    series = {"poses": np.array([anchors.place_pose(release.rigged, motion, name)[0] for name in motion.poses])}
+    series = {"poses": np.array([placing.place_pose(release.rigged, motion, name)[0] for name in motion.poses])}
     series |= {c["name"]: c["rotations"] for c in release.clips}
     ratios = np.concatenate(list(stretch_ratios(sk, paths, series, log).values()))
     order = {i.id: n for n, i in enumerate(release.rigged.instances)}

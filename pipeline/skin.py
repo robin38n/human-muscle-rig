@@ -20,33 +20,27 @@ from scipy import ndimage, sparse
 from scipy.sparse.linalg import cg
 from scipy.spatial import cKDTree
 
-from . import geometry, kept, parallel, rig
+from . import kept, lattice, meshops, parallel, rig
 from .paths import BODY, BUILD, build_of
 
 FACTOR = 3  # the field is solved on a lattice this many times coarser than the geometry
 MAX_INFLUENCES = 4
 
 
-def _blocks(a, pads):
-    f = FACTOR
-    a = np.pad(a, pads)
-    nx, ny, nz = (n // f for n in a.shape)
-    return a.reshape(nx, f, ny, f, nz, f)
+def block_mean(a):
+    """The mean of an array over the lattice in every coarse cell."""
+    return lattice.blocks(a, FACTOR)[0].mean(axis=(1, 3, 5))
 
 
-def _block_mean(a, pads):
-    return _blocks(a, pads).mean(axis=(1, 3, 5))
-
-
-def _of_bones(part, table, fraction, pads):
+def _of_bones(part, table, fraction):
     """The weights (nx, ny, nz, joints) that its bones give every coarse cell: the mean over its voxels of what `table`
     has for the `part` of each, beside its share of bone, `fraction`. Read only where a cell has any."""
     at = np.nonzero(fraction)
-    own = _blocks(part, pads).transpose(0, 2, 4, 1, 3, 5)[at]
+    own = lattice.blocks(part, FACTOR)[0].transpose(0, 2, 4, 1, 3, 5)[at]
     out = np.zeros((*fraction.shape, table.shape[1]), np.float32)
     for k, given in enumerate(table.T):
         rows = given[own].sum(axis=-1).reshape(len(own), -1)
-        out[(*at, k)] = rows.cumsum(axis=1)[:, -1] / FACTOR**3 / fraction[at]  # added up in `_block_mean`'s order
+        out[(*at, k)] = rows.cumsum(axis=1)[:, -1] / FACTOR**3 / fraction[at]  # added up in `block_mean`'s order
     return out
 
 
@@ -174,6 +168,8 @@ class Field:
     limb: np.ndarray  # (nx, ny, nz) limb of every cell with weights; -1 for bone and for cells without
     structure_limb: np.ndarray  # limb of every structure, indexed by its lattice label
     one_piece: np.ndarray | None = None  # (nx, ny, nz) cells where trunk and limb are one piece of tissue
+    bone: np.ndarray | None = None  # (nx, ny, nz) cells that count as bone
+    owner: np.ndarray | None = None  # (nx, ny, nz) lattice label of the structure at the centre of every cell
     _nearest: dict = field(default_factory=dict)
 
     def joined(self, points):
@@ -227,8 +223,8 @@ class Field:
         weights = self.values.reshape(-1, self.values.shape[-1])[cells]
         joints = np.flatnonzero(weights.any(axis=0))
         found = {"shape": np.array(self.values.shape), "cells": cells, "joints": joints, "weights": weights[:, joints]}
-        rest = ("origin", "spacing", "limb", "structure_limb", "one_piece")
-        geometry.savez(path, found | {name: np.asarray(getattr(self, name)) for name in rest})
+        rest = ("origin", "spacing", "limb", "structure_limb", "one_piece", "bone", "owner")
+        lattice.savez(path, found | {name: np.asarray(getattr(self, name)) for name in rest})
 
     @classmethod
     def load(cls, path):
@@ -236,7 +232,7 @@ class Field:
         with np.load(path) as data:
             values = np.zeros(data["shape"], np.float32)
             values.reshape(-1, values.shape[-1])[np.ix_(data["cells"], data["joints"])] = data["weights"]
-            rest = (data[name] for name in ("limb", "structure_limb", "one_piece"))
+            rest = (data[name] for name in ("limb", "structure_limb", "one_piece", "bone", "owner"))
             return cls(values, data["origin"], float(data["spacing"]), *rest)
 
 
@@ -251,35 +247,35 @@ def body_field(log=print, body=BODY):
 
 def _store():
     skeleton = rig.build()
-    solve_field(skeleton, rig.bone_weights(skeleton, geometry.load_meshes())).save(BUILD / "field.npz")
+    solve_field(skeleton, rig.bone_weights(skeleton, lattice.load_meshes())).save(BUILD / "field.npz")
 
 
 def solve_field(skeleton, bone_weights, log=print):
     """Solve the weight field of the right half-body on the coarse lattice."""
-    grid, label, inside, part, parts, ids = geometry.load_body()
+    body = lattice.load()
+    grid, label, inside, part, parts = body.grid, body.label, body.inside, body.part, body.parts
     f = FACTOR
-    # pad so coarse cells end exactly at the midline (the mirror plane) and cover the whole grid
-    pads = [((-n) % f, 0) if axis == 0 else (0, (-n) % f) for axis, n in enumerate(label.shape)]
+    labels, pads = lattice.blocks(label, f)  # the cells end at the midline, the mirror plane, and cover the whole grid
     table = np.zeros((len(parts) + 1, len(skeleton.names)), np.float32)
     for i, key in enumerate(parts, start=1):
         table[i] = bone_weights[key]
-    bone_fraction = _block_mean((part > 0).astype(np.float32), pads)
+    bone_fraction = block_mean((part > 0).astype(np.float32))
     is_bone = bone_fraction >= 4 / 27
-    domain = (_block_mean(inside.astype(np.float32), pads) > 0.5) | is_bone
+    domain = (block_mean(inside.astype(np.float32)) > 0.5) | is_bone
     shape = domain.shape
     joints = [j for j in range(len(skeleton.names)) if table[:, j].any()]
-    dirichlet = _of_bones(part, table[:, joints], bone_fraction, pads)
+    dirichlet = _of_bones(part, table[:, joints], bone_fraction)
     free = domain & ~is_bone
     index = np.full(shape, -1, np.int64)
     index[free] = np.arange(free.sum())
 
-    owner = np.pad(label, pads)[f // 2 :: f, f // 2 :: f, f // 2 :: f]  # the structure at the centre of each cell
-    limb, structure_limb = _cell_limbs(skeleton, joints, domain, free, index, dirichlet, owner, len(ids))
+    owner = labels[:, f // 2, :, f // 2, :, f // 2]  # the structure at the centre of each cell
+    limb, structure_limb = _cell_limbs(skeleton, joints, domain, free, index, dirichlet, owner, len(body.index))
     for sid, metres in skeleton.config["binding"].get("reach", {}).items():
         # trunk tissue lying on this bone is fixed to it like the bone itself, unless another bone is nearer:
         # what lies on the ribs under the shoulder blade stays with the ribs
         own = np.isin(part, [i for i, key in enumerate(parts, start=1) if key[0] == sid])
-        bone = _block_mean(own.astype(np.float32), pads) >= 4 / 27
+        bone = block_mean(own.astype(np.float32)) >= 4 / 27
         distance, nearest = ndimage.distance_transform_edt(~bone, return_indices=True)
         others = ndimage.distance_transform_edt(~(is_bone & ~bone))
         grown = free & (limb == 0) & (distance * grid.h * f <= metres) & (distance < others)
@@ -316,7 +312,7 @@ def solve_field(skeleton, bone_weights, log=print):
     log(f"weight field {shape}, {n / 1e3:.0f}k unknowns, {len(joints)} joints")
     # pockets cut off from every bone have no weights: they count as outside
     limb = np.where(free & (full.sum(-1) > 0.5), limb, -1)
-    return Field(full, origin, grid.h * f, limb, structure_limb, one_piece)
+    return Field(full, origin, grid.h * f, limb, structure_limb, one_piece, is_bone, owner)
 
 
 def allowed(skeleton, structure):
@@ -343,20 +339,6 @@ def restrict(W, allowed, V):
     return kept / total[:, None]
 
 
-def _surface_points(V, F, spacing):
-    """Points spread over a triangle mesh, no further apart than `spacing`."""
-    corners = np.asarray(V, np.float64)[F]
-    longest = np.max(np.linalg.norm(corners - np.roll(corners, 1, axis=1), axis=2), axis=1)
-    steps = np.maximum(np.ceil(longest / spacing).astype(int), 1)
-    points = []
-    for n in np.unique(steps):
-        i, j = np.meshgrid(np.arange(n + 1), np.arange(n + 1), indexing="ij")
-        inside = i + j <= n
-        share = np.stack([i[inside], j[inside], n - i[inside] - j[inside]], axis=1) / n
-        points.append(np.einsum("kc,tcx->tkx", share, corners[steps == n]).reshape(-1, 3))
-    return np.concatenate(points)
-
-
 def held(points, bones, mirror, full=0.002, reach=0.006):
     """How firmly bones hold the tissue lying on them: (hold (n,), weights (n, J)) for soft-tissue points.
 
@@ -370,7 +352,7 @@ def held(points, bones, mirror, full=0.002, reach=0.006):
     hold, W = np.zeros(len(points)), np.zeros((len(points), len(mirror)))
     vectors, samples, owner = [], {True: [], False: []}, []
     for V, F, w, paired, holds in bones:
-        on_surface = _surface_points(V, F, full / 2)
+        on_surface = meshops.surface_points(V, F, full / 2)[0]
         for image, weights in ((on_surface, w), (on_surface * [-1.0, 1.0, 1.0], w[mirror]))[: 2 if paired else 1]:
             samples[bool(holds)].append(image)
             if holds:
@@ -446,22 +428,12 @@ def smooth_together(soft, bones, mirror, rounds, reach=0.006, unheld=()):
     keep = (owner[a] != owner[b]) & ((limb[a] == limb[b]) | (limb[a] < 0) | (limb[b] < 0) | (joined[a] & joined[b]))
     links = np.concatenate([np.concatenate(edges), near[keep]])
     n = len(P)
-    graph = sparse.coo_matrix((np.ones(len(links)), (links[:, 0], links[:, 1])), shape=(n, n))
-    graph = (graph + graph.T).tocsr()
-    mean = sparse.diags(1.0 / np.maximum(graph.sum(axis=1).A1, 1)) @ graph
+    mean = meshops.neighbour_mean(links, n)
     ghost = source >= 0
     for _ in range(rounds):
         W += (movable / 2)[:, None] * (mean @ W - W)
         W[ghost] = W[source[ghost]][:, mirror]
     return [W[first : first + count] for first, count in spans]
-
-
-@functools.cache
-def _children_of(parents):
-    children = {}
-    for j, p in enumerate(parents):
-        children.setdefault(p, []).append(j)
-    return children
 
 
 def twist(W, points, skeleton):
@@ -474,16 +446,9 @@ def twist(W, points, skeleton):
     """
     W = np.array(W, dtype=np.float64)
     points = np.asarray(points, np.float64)
-    children = _children_of(tuple(skeleton.parents))
-    helpers = {h for between in skeleton.eases.values() for h in between}
     for joint, (start, end) in skeleton.twists.items():
-        parent = skeleton.parents[joint]
-        below, queue = [], [joint]
-        for j in queue:
-            below.append(j)
-            queue += children.get(j, [])
-        child = next(j for j in children[joint] if j not in helpers)
-        bone = skeleton.positions[child] - skeleton.positions[joint]
+        parent, below = skeleton.parents[joint], skeleton.below(joint)
+        bone = skeleton.positions[skeleton.child(joint)] - skeleton.positions[joint]
         along = (points - skeleton.positions[joint]) @ bone / (bone @ bone)
         turned = np.clip((along - start) / (end - start), 0.0, 1.0)
         hanging = W[:, below].sum(axis=1)
@@ -507,9 +472,7 @@ def along(points, skeleton, joint, start, end):
     points = np.asarray(points, np.float64)
     centre = points.mean(axis=0)
     axis = np.linalg.svd(points - centre, full_matrices=False)[2][0]
-    helpers = {h for between in skeleton.eases.values() for h in between}
-    child = next(j for j, p in enumerate(skeleton.parents) if p == joint and j not in helpers)
-    if axis @ (skeleton.positions[child] - skeleton.positions[joint]) < 0:
+    if axis @ skeleton.bone(joint) < 0:
         axis = -axis
     s = (points - centre) @ axis
     t = (s - s.min()) / (s.max() - s.min())
@@ -531,24 +494,10 @@ def outward(W, points, skeleton, joint, start, end, blend=1.0):
     Handed over along the path of a deep bend, as in front of the hip, it is driven into itself.
     """
     W = np.array(W, dtype=np.float64)
-    children = _children_of(tuple(skeleton.parents))
-    below, queue = [], [joint]
-    for j in queue:
-        below.append(j)
-        queue += children.get(j, [])
     r = np.linalg.norm(np.asarray(points, np.float64) - skeleton.positions[joint], axis=1)
     t = (r - r.min()) / max(r.max() - r.min(), 1e-12)
-    below = np.array(below)
-    share = W[:, below].sum(axis=1)
-    share += blend * (np.clip((t - start) / (end - start), 0.0, 1.0) - share)
-    rest = np.setdiff1d(np.arange(W.shape[1]), below)
-    for columns, own, fallback in ((below, share, joint), (rest, 1 - share, skeleton.parents[joint])):
-        part = W[:, columns]
-        total = part.sum(axis=1, keepdims=True)
-        part = np.divide(part, total, out=np.zeros_like(part), where=total > 1e-9)
-        part[total[:, 0] <= 1e-9] = columns == fallback  # none there: the joint, or its parent, takes it all
-        W[:, columns] = own[:, None] * part
-    return W
+    share = W[:, skeleton.below(joint)].sum(axis=1)
+    return _hand(W, skeleton, joint, share + blend * (np.clip((t - start) / (end - start), 0.0, 1.0) - share))
 
 
 def _hand(W, skeleton, joint, share):
@@ -564,14 +513,6 @@ def _hand(W, skeleton, joint, share):
     return W
 
 
-def _bone(skeleton, joint):
-    """Unit vector from a joint to its first child that is not an in-between joint."""
-    helpers = {h for between in skeleton.eases.values() for h in between}
-    child = next(j for j, p in enumerate(skeleton.parents) if p == joint and j not in helpers)
-    bone = skeleton.positions[child] - skeleton.positions[joint]
-    return bone / np.linalg.norm(bone)
-
-
 def cut(W, points, skeleton, joint, start, end):
     """Hand weights to a hinge's joint by a point's place along the joint's bone, in metres from the joint: all on the
     parent's side up to `start`, all on the joint's beyond `end`, evenly between.
@@ -580,7 +521,7 @@ def cut(W, points, skeleton, joint, start, end):
     muscles at the knee: blended by the field near the joint, its body is crushed between the bones in a deep bend.
     """
     W = np.array(W, dtype=np.float64)
-    place = (np.asarray(points, np.float64) - skeleton.positions[joint]) @ _bone(skeleton, joint)
+    place = (np.asarray(points, np.float64) - skeleton.positions[joint]) @ skeleton.bone(joint)
     return _hand(W, skeleton, joint, np.clip((place - start) / (end - start), 0.0, 1.0))
 
 
@@ -595,7 +536,7 @@ def folded(W, points, skeleton, joint, near, far):
     """
     W = np.array(W, dtype=np.float64)
     axis = next(iter(skeleton.axes[skeleton.names[joint]].values()))
-    bone = _bone(skeleton, joint)
+    bone = skeleton.bone(joint)
     bone -= (bone @ axis) * axis
     bone /= np.linalg.norm(bone)
     inner = np.cross(axis, bone)  # where the joint's bone goes as the bend starts
@@ -615,14 +556,10 @@ def ease(W, skeleton, joints=None):
     to some of the joints that have in-between joints.
     """
     W = np.array(W, dtype=np.float64)
-    children = _children_of(tuple(skeleton.parents))
     for joint, between in skeleton.eases.items():
         if joints is not None and joint not in joints:
             continue
-        below, queue = [], [joint]
-        for j in queue:
-            below.append(j)
-            queue += children.get(j, [])
+        below = skeleton.below(joint)
         t = W[:, below].sum(axis=1)
         stages = len(between) + 1
         position = t * stages  # 0 = parent side, 1 .. = in-between joints, `stages` = the joint
@@ -667,6 +604,45 @@ def _neighbours_cached(parents):
 def _neighbours(parents):
     """For every joint: other joints ordered by distance along the skeleton tree, with that distance."""
     return _neighbours_cached(tuple(parents))
+
+
+def _pass_on(w, share, near):
+    """Give the weight `share` that a point lost with a joint to the joints it keeps: the two nearest in the skeleton
+    (`near`: (hops, joint) in order), the second only where it is at most one hop further, by their nearness."""
+    kept = [(hops, j) for hops, j in near if w[j] > 0]
+    targets = [(hops, j) for hops, j in kept if hops <= kept[0][0] + 1][:2]
+    inverse = np.array([1.0 / hops for hops, _ in targets])
+    for (_, j), part in zip(targets, inverse / inverse.sum()):
+        w[j] += share * part
+
+
+def drop_in_pairs(W, skeleton, k=MAX_INFLUENCES):
+    """Weights of points on the midline down to k joints with a joint and its twin dropped together, so that they stay
+    their own mirror image. A dropped weight goes where `top_influences` takes it."""
+    W = np.array(W)
+    W[W < 1e-4] = 0
+    near = _neighbours(skeleton.parents)
+    for w in W:
+        while (w > 0).sum() > k:
+            smallest = int(np.argmin(np.where(w > 0, w, np.inf)))
+            pair = {smallest, int(skeleton.mirror[smallest])}
+            shares = {j: w[j] for j in pair}
+            w[list(pair)] = 0.0
+            for j, share in shares.items():
+                _pass_on(w, share, near[j])
+        w[:] = (w + w[skeleton.mirror]) / 2  # the kept joints come in pairs, so this keeps them
+    return W
+
+
+def mirrored_influences(W, mirror, left, midline, skeleton):
+    """`top_influences` of the weights of a mesh that is its own mirror image (`mirror`: the twin of each point): the
+    points `left` take those of their twins, also where several joints weigh the same, those of the `midline` keep
+    joints in pairs."""
+    W[midline] = drop_in_pairs(W[midline], skeleton)
+    joints, weights = top_influences(W, skeleton.parents)
+    weights[left] = weights[mirror[left]]
+    joints[left] = np.where(weights[left] > 0, skeleton.mirror[joints[mirror[left]]], 0)
+    return joints, weights
 
 
 def top_influences(W, parents, k=MAX_INFLUENCES):

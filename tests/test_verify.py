@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pipeline import anchors, build, export_glb, kept, model, pose, props, runtime, stages, verify
+from pipeline import anchors, build, export_glb, kept, model, placing, pose, props, runtime, stages, verify
 from pipeline.anchors import Anchor
 from pipeline.checks import body, files, holds, lengths, surface
 from pipeline.props import Prop
@@ -594,7 +594,7 @@ def built(tmp_path, monkeypatch, bar=BAR, more=(), last_turned=0.0):
     sk = m.skeleton
     rotations = np.array([REST.copy() for _ in range(5)])
     rotations[:, 1] = [pose.quat((1, 0, 0), angle) for angle in (0, 20, 40, 20, 0)]
-    root = anchors.roots(sk, m.layers, rotations, np.zeros(5), [(0, {HAND: BAR.target()})])[1]
+    root = placing.roots(sk, m.layers, rotations, np.zeros(5), [(0, {HAND: BAR.target()})])[1]
     rotations[-1, 0] = pose.quat((0, 1, 0), last_turned)  # about its own axis: the hand stays on the bar
     clip = {"name": "swing", "times": np.arange(5) / 30, "rotations": rotations, "root_translation": root, "loop": True}
     export_glb.write(tmp_path / f"{verify.NAME}.glb", m, [clip], INFO)

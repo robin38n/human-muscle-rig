@@ -2,11 +2,12 @@
 
 import pickle
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 import numpy as np
 from scipy.spatial import cKDTree
 
-from . import catalog, drape, geometry, kept, laid, meshops, rig, shade, skin, strung
+from . import catalog, drape, geometry, kept, laid, lattice, meshops, rig, shade, skin, strung
 from .paths import BODY, BUILD, build_of
 
 LAYER_ORDER = ("muscles", "bones", "connective", "shell")
@@ -112,91 +113,89 @@ def _split(parts, W):
     return dict(zip([part for part, *_ in parts], np.split(W, np.cumsum([len(V) for _, V, _ in parts])[:-1])))
 
 
-def _shade_fine(listed, fine, log):
+class Piece(NamedTuple):
+    """One mesh of the model on one side of the body, before the meshes of a layer are joined."""
+
+    layer: str
+    part: tuple  # (structure id, part key)
+    cell: int
+    V: np.ndarray
+    N: np.ndarray
+    F: np.ndarray
+    joints: np.ndarray
+    weights: np.ndarray
+    ao: np.ndarray  # how open it lies
+    line: np.ndarray  # how near a border between two structures
+
+
+def _shade_fine(pieces, fine, log):
     """The occlusion of the sheets and small parts, in place: by rays against every mesh round them, as the lattice is
     too coarse for them, and lines wherever another structure's outside lies close by (shade.NEAR_FINE)."""
-    own = [item for item in listed if item[8] in fine]
+    own = [p for p in pieces if p.part[0] in fine]
     if not own:
         return
-    lo, hi = (f(np.stack([f(item[0], axis=0) for item in own]), axis=0) for f in (np.min, np.max))
+    lo, hi = (f(np.stack([f(p.V, axis=0) for p in own]), axis=0) for f in (np.min, np.max))
     reach = shade.DISTANCES[-1]
-    beside = [i for i in listed if (i[0].max(axis=0) > lo - reach).all() and (i[0].min(axis=0) < hi + reach).all()]
-    tree, right = meshops.triangle_tree(*meshops.merge([(item[0], item[2]) for item in beside])), {}
-    for item in own:
-        points, normals, ao, line, sid = item[0], item[1], item[6], item[7], item[8]
-        side = points[:, 0] <= 1e-9
-        if sid in right:  # the left twin, vertex by vertex the mirror image
-            ao[:] = right[sid]
+    beside = [p for p in pieces if (p.V.max(axis=0) > lo - reach).all() and (p.V.min(axis=0) < hi + reach).all()]
+    tree, right = meshops.triangle_tree(*meshops.merge([(p.V, p.F) for p in beside])), {}
+    for p in own:
+        side = p.V[:, 0] <= 1e-9
+        if p.part in right:  # the left twin, vertex by vertex the mirror image
+            p.ao[:] = right[p.part]
         else:
-            ao[side] = shade.among(points[side], normals[side], tree) ** AO_GAMMA
+            p.ao[side] = shade.among(p.V[side], p.N[side], tree) ** AO_GAMMA
             if side.all():
-                right[sid] = ao.copy()
+                right[p.part] = p.ao.copy()
             else:  # on the midline: the left half takes the right one's
-                nearest = cKDTree(points[side]).query(points[~side] * [-1.0, 1.0, 1.0])[1]
-                ao[~side] = ao[side][nearest]
-        line[:] = 1.0
-    log(f"shaded by rays: {sum(len(item[0]) for item in own)} vertices of {len(fine)} thin or small structures")
+                nearest = cKDTree(p.V[side]).query(p.V[~side] * [-1.0, 1.0, 1.0])[1]
+                p.ao[~side] = p.ao[side][nearest]
+        p.line[:] = 1.0
+    log(f"shaded by rays: {sum(len(p.V) for p in own)} vertices of {len(fine)} thin or small structures")
 
 
-def _assemble(log):
-    structures = catalog.load()
-    meshes = geometry.load_meshes()
-    skeleton = rig.build()
-    bone_weights = rig.bone_weights(skeleton, meshes)
-    field_ = skin.body_field(log)
-    grid, label, _, part, _, ids = geometry.load_body()
-    number = {sid: i for i, sid in enumerate(ids, start=1)}  # lattice label of every structure
-    density_all = shade.density(label > 0)
-    density_bone = shade.density(part > 0)
-    border = shade.border_field(np.where(part > 0, 0, label))  # borders between soft-tissue structures only
+def _bound(skeleton, structures):
+    """What `binding` of joints.yaml says of single structures: (those strung between their attachments, {structure id:
+    entry}; those handed to a joint by their distance from it; those handed to a hinge's joint by their place along its
+    bone, the last two as {structure id: arguments of skin.outward and skin.cut}, for right sides as the meshes are)."""
+    binding = skeleton.config["binding"]
+    strings = {sid: spec for name, spec in binding.get("strung", {}).items() for sid in spec.get("muscles", [name])}
+    joint = lambda spec: skeleton.index(skeleton.joints(spec["joint"])[0])  # noqa: E731
+    outward, cuts = binding.get("outward", {}), binding.get("cut", {})
+    by_field = {s.id for s in structures if s.layer != "bones" and not s.along}
+    for name, given in (("strung", strings), ("outward", outward), ("cut", cuts)):
+        if unknown := set(given) - by_field:
+            raise ValueError(f"binding.{name} names no soft structure handed over by the field: {sorted(unknown)}")
+    outward = {sid: (joint(spec), *spec["span"], spec.get("blend", 1.0)) for sid, spec in outward.items()}
+    return strings, outward, {sid: (joint(spec), *spec["span"]) for sid, spec in cuts.items()}
 
-    def handed(s, V):
-        """Weights of a structure handed over along its length (`along`), through the in-between joints."""
-        parent, joint = (skeleton.index(skeleton.joints(name)[0]) for name in s.joints)  # the meshes are right sides
-        if skeleton.parents[joint] != parent:
-            raise ValueError(f"{s.id}: along needs a joint and its parent, the parent first")
-        return skin.ease(skin.along(V, skeleton, joint, *s.along), skeleton, others)
 
-    def carried_by(part, V):
-        """Weights of the points of a part as they are by now, a bone's or a soft structure's."""
-        return np.tile(bone_weights[part], (len(V), 1)) if part in bone_weights else evened[part]
+def _weights(structures, meshes, skeleton, field_, bone_weights, number, log):
+    """{(structure id, part key): (joints, weights)} of every mesh, a right side each. `number`: the lattice label of
+    each structure.
 
-    # Weights of all soft tissue first, evened out together so that neighbours agree where they touch.
-    # Hinges (elbow, knee) hand their tissue to the in-between joints after that: evened out in stages, a
-    # vertex at the elbow would follow upper arm, in-between joint and forearm at once and be drawn towards
-    # the axis in a deep bend. Other joints before it, where the mixed stages distort less.
-    hinges = skeleton.hinges
+    The weights of all soft tissue come first, evened out together so that neighbours agree where they touch. Hinges
+    (elbow, knee) hand their tissue to the in-between joints after that: evened out in stages, a vertex at the elbow
+    would follow upper arm, in-between joint and forearm at once and be drawn towards the axis in a deep bend. Other
+    joints before it, where the mixed stages distort less.
+    """
+    binding, hinges = skeleton.config["binding"], skeleton.hinges
     others = [j for j in skeleton.eases if j not in hinges]
-    soft, bones, keys, along, apart = [], [], [], {}, {}
-    holding = set(skeleton.config["binding"].get("hold", ()))  # bones that hold the tissue lying on them
+    holding = set(binding.get("hold", ()))  # bones that hold the tissue lying on them
     if unknown := holding - {s.id for s in structures if s.layer == "bones"}:
         raise ValueError(f"binding.hold names no bone: {sorted(unknown)}")
-    strings = [
-        (spec.get("muscles", [name]), spec) for name, spec in skeleton.config["binding"].get("strung", {}).items()
-    ]
-    strung_up = {sid: spec for muscles, spec in strings for sid in muscles}  # those strung between their attachments
-    if unknown := set(strung_up) - {s.id for s in structures if s.layer != "bones" and not s.along}:
-        raise ValueError(f"binding.strung names no soft structure handed over by the field: {sorted(unknown)}")
-    spans = skeleton.config["binding"].get("outward", {})
-    outward = {  # structures handed to a joint by their distance from it (the meshes are right sides)
-        sid: (skeleton.index(skeleton.joints(spec["joint"])[0]), *spec["span"], spec.get("blend", 1.0))
-        for sid, spec in spans.items()
-    }
-    if unknown := set(outward) - {s.id for s in structures if s.layer != "bones" and not s.along}:
-        raise ValueError(f"binding.outward names no soft structure handed over by the field: {sorted(unknown)}")
-    cuts = {  # structures handed to a hinge's joint by their place along its bone (the meshes are right sides)
-        sid: (skeleton.index(skeleton.joints(spec["joint"])[0]), *spec["span"])
-        for sid, spec in skeleton.config["binding"].get("cut", {}).items()
-    }
-    if unknown := set(cuts) - {s.id for s in structures if s.layer != "bones" and not s.along}:
-        raise ValueError(f"binding.cut names no soft structure handed over by the field: {sorted(unknown)}")
+    strings, outward, cuts = _bound(skeleton, structures)
+    spans = {**binding.get("outward", {}), **strings}
+    soft, bones, keys, along, apart = [], [], [], {}, {}
     for s in structures:
         for key, V, F in meshes.get(s.id, ()):
             if s.layer == "bones":
                 bones.append((V, F, bone_weights[(s.id, key)], s.paired, s.id in holding))
                 continue
             if s.along:  # smooth by construction: not evened out, and its neighbours are evened out without it
-                along[(s.id, key)] = handed(s, V)
+                parent, joint = (skeleton.index(skeleton.joints(name)[0]) for name in s.joints)
+                if skeleton.parents[joint] != parent:
+                    raise ValueError(f"{s.id}: along needs a joint and its parent, the parent first")
+                along[(s.id, key)] = skin.ease(skin.along(V, skeleton, joint, *s.along), skeleton, others)
                 continue
             limb = field_.structure_limb[number[s.id]]
             W = field_.sample(V, skeleton.mirror, limb)
@@ -207,7 +206,7 @@ def _assemble(log):
             if s.id in outward:
                 W = skin.outward(W, V, skeleton, *outward[s.id])
             staged = skin.ease(skin.twist(W, V, skeleton), skeleton, others)
-            if not {**spans, **strung_up}.get(s.id, {}).get("evened", True):  # left out of the evening out, as `along`
+            if not spans.get(s.id, {}).get("evened", True):  # left out of the evening out, as `along`
                 apart[(s.id, key)] = staged
                 continue
             soft.append((V, F, staged, limb, field_.joined(V), s.paired))
@@ -216,13 +215,18 @@ def _assemble(log):
     unheld = [k for k, (sid, _) in enumerate(keys) if sid in outward]
     evened = dict(zip(keys, skin.smooth_together(soft, bones, skeleton.mirror, WEIGHT_SMOOTHING, unheld=unheld)))
     evened |= apart
-    for muscles, spec in strings:
-        parts = [((sid, key), V, F) for sid in muscles for key, V, F in meshes[sid]]
+    for name, spec in binding.get("strung", {}).items():
+        parts = [((sid, key), V, F) for sid in spec.get("muscles", [name]) for key, V, F in meshes[sid]]
         given = np.concatenate([evened[part] for part, *_ in parts])
         W = strung.weights(skeleton, spec, [(V, F) for _, V, F in parts], given, meshes, bone_weights)
         evened |= _split(parts, W)
-    flat = skeleton.config["binding"].get("laid", {})  # and the broad ones over all of those, each on the ones before
+    flat = binding.get("laid", {})  # and the broad ones over all of those, each on the ones before
     matrices = np.array([drape.matrices(skeleton, spec) for spec in ({}, *flat.get("poses", ()))])
+
+    def carried_by(part, V):
+        """Weights of the points of a part as they are by now, a bone's or a soft structure's."""
+        return np.tile(bone_weights[part], (len(V), 1)) if part in bone_weights else evened[part]
+
     for name, spec in flat.get("sheets", {}).items():
         parts = [((sid, key), V, F) for sid in spec.get("muscles", [name]) for key, V, F in meshes[sid]]
         under = [(V, F, carried_by((sid, key), V)) for sid in spec["under"] for key, V, F in meshes[sid]]
@@ -231,78 +235,90 @@ def _assemble(log):
         evened |= _split(parts, W)
         log(f"laid over what is beneath: {name}, {len(W)} points in {len(matrices)} poses")
 
-    model = Model(skeleton, structure_limb=field_.structure_limb)
-    buckets = {name: [] for name in LAYER_ORDER}
+    out = {}
+    for s in structures:
+        for key, V, _ in meshes.get(s.id, ()):
+            part = s.id, key
+            if s.layer == "bones":
+                W = np.tile(bone_weights[part], (len(V), 1))
+            elif s.along:
+                W = along[part]
+            else:
+                W = skin.ease(evened[part], skeleton, hinges)
+                if s.joints and s.id not in strings:  # the neighbours it was evened out with may follow others
+                    W = skin.restrict(W, skin.allowed(skeleton, s), V)
+            out[part] = skin.top_influences(W, skeleton.parents)
+    return out
+
+
+def _assemble(log):
+    structures = catalog.load()
+    meshes = lattice.load_meshes()
+    skeleton = rig.build()
+    bone_weights = rig.bone_weights(skeleton, meshes)
+    field_ = skin.body_field(log)
+    body = lattice.load()
+    grid, solid = body.grid, {name: shade.density(a > 0) for name, a in (("all", body.label), ("bones", body.part))}
+    border = shade.border_field(np.where(body.part > 0, 0, body.label))  # between soft-tissue structures only
+    given = _weights(structures, meshes, skeleton, field_, bone_weights, body.index, log)
+
+    model, pieces = Model(skeleton, structure_limb=field_.structure_limb), []
     for s in structures:
         if s.id not in meshes:
             continue
         for instance_id, cell, side in s.instances:
             instance = Instance(instance_id, s, cell, side)
             for key, V, F in meshes[s.id]:
-                if s.layer == "bones":
-                    W = np.tile(bone_weights[(s.id, key)], (len(V), 1))
-                elif s.along:
-                    W = along[(s.id, key)]
-                else:
-                    W = skin.ease(evened[(s.id, key)], skeleton, hinges)
-                    if s.joints and s.id not in strung_up:  # the neighbours it was evened out with may follow others
-                        W = skin.restrict(W, skin.allowed(skeleton, s), V)
-                joints, weights = skin.top_influences(W, skeleton.parents)
+                joints, weights = given[(s.id, key)]
                 if side == "l":  # the exact mirror image of the right side, weights included
                     V, F = meshops.mirror_x(V, F)
                     joints = np.where(weights > 0, skeleton.mirror[joints], 0).astype(np.uint16)
-                N, cells = meshops.vertex_normals(V, F), np.full(len(V), cell, np.uint16)
-                ao, line = np.zeros((2, len(V)))
-                buckets[s.layer].append((V, N, F, joints, weights, cells, ao, line, s.id))
+                pieces.append(Piece(s.layer, (s.id, key), cell, V, meshops.vertex_normals(V, F), F, joints, weights,
+                                    *np.zeros((2, len(V)))))  # fmt: skip
                 instance.triangles += len(F)
             model.instances.append(instance)
-    for name, items in buckets.items():
-        V, N = (np.concatenate([np.zeros((0, 3)), *(item[k] for item in items)]) for k in (0, 1))
-        ao = shade.occlusion(V, N, density_bone if name == "bones" else density_all, grid) ** AO_GAMMA
+    pieces.sort(key=lambda p: LAYER_ORDER.index(p.layer))
+    for name, density in solid.items():
+        own = [p for p in pieces if (p.layer == "bones") == (name == "bones")]
+        V, N = (np.concatenate([np.zeros((0, 3)), *(getattr(p, a) for p in own)]) for a in ("V", "N"))
+        ao = shade.occlusion(V, N, density, grid) ** AO_GAMMA
         line = np.zeros(len(V)) if name == "bones" else shade.borders(V, border, grid)
-        ends = np.cumsum([len(item[0]) for item in items])[:-1]
-        for item, *shades in zip(items, np.split(ao, ends), np.split(line, ends)):
-            item[6][:], item[7][:] = shades
-    # the lines between structures, on the outside only near another structure's outside (ADR 23)
-    listed = [item for name in LAYER_ORDER for item in buckets[name]]
-    offsets = np.cumsum([0] + [len(item[0]) for item in listed[:-1]])
+        ends = np.cumsum([len(p.V) for p in own])[:-1]
+        for p, *shades in zip(own, np.split(ao, ends), np.split(line, ends)):
+            p.ao[:], p.line[:] = shades
     fine = {s.id for s in structures if s.own_mesh or s.generate in geometry.MADE}
-    _shade_fine(listed, fine, log)
+    _shade_fine(pieces, fine, log)
     # what a raised arm or a bent hip opens is no darker than it is there
     opened = [drape.matrices(skeleton, spec) for spec in drape.load()["open"]]
-    for item, more in zip(listed, shade.freed([(V, N, F, joints, w) for V, N, F, joints, w, *_ in listed], opened)):
-        np.minimum(item[6] + more, 1, out=item[6])
-    code = {sid: k for k, sid in enumerate(dict.fromkeys(item[8] for item in listed))}
-    line = shade.seen_lines(
-        np.concatenate([item[0] for item in listed]).astype(np.float64),
-        np.concatenate([item[1] for item in listed]).astype(np.float64),
-        np.concatenate([item[2] + off for item, off in zip(listed, offsets)]).astype(np.int64),
-        np.concatenate([np.full(len(item[0]), code[item[8]]) for item in listed]),
-        np.concatenate([item[7] for item in listed]),
-        np.concatenate([np.full(len(item[0]), name != "bones") for name in LAYER_ORDER for item in buckets[name]]),
-        density_all,
-        grid,
-        np.concatenate([np.full(len(item[0]), item[8] in fine) for item in listed]),
+    for p, more in zip(pieces, shade.freed([(p.V, p.N, p.F, p.joints, p.weights) for p in pieces], opened)):
+        np.minimum(p.ao + more, 1, out=p.ao)
+
+    start = np.cumsum([0] + [len(p.V) for p in pieces])
+    V, N, joints, weights, ao, line = (
+        np.concatenate([getattr(p, name) for p in pieces]) for name in ("V", "N", "joints", "weights", "ao", "line")
     )
-    for item, off in zip(listed, offsets):
-        ao = item[6]
-        ao *= 1 - BORDER_STRENGTH * line[off : off + len(ao)]
-    for name, items in buckets.items():
-        if not items:
+    F = np.concatenate([p.F + first for p, first in zip(pieces, start)]).astype(np.int64)
+
+    def each(value):
+        """`value` of the piece that every vertex belongs to."""
+        return np.repeat([value(p) for p in pieces], np.diff(start))
+
+    # the lines between structures, on the outside only near another structure's outside (ADR 23)
+    code = {sid: k for k, sid in enumerate(dict.fromkeys(p.part[0] for p in pieces))}
+    line = shade.seen_lines(
+        V.astype(np.float64), N.astype(np.float64), F, each(lambda p: code[p.part[0]]), line,
+        each(lambda p: p.layer != "bones"), solid["all"], grid, each(lambda p: p.part[0] in fine),
+    )  # fmt: skip
+    ao = (ao * (1 - BORDER_STRENGTH * line)).astype(np.float32)
+    cell, layer = each(lambda p: p.cell).astype(np.uint16), each(lambda p: LAYER_ORDER.index(p.layer))
+    for k, name in enumerate(LAYER_ORDER):
+        own = np.flatnonzero(layer == k)
+        if not len(own):
             continue
-        offsets = np.cumsum([0] + [len(item[0]) for item in items[:-1]])
-        cell = np.concatenate([item[5] for item in items])
-        ao = np.concatenate([item[6] for item in items]).astype(np.float32)
+        mine = slice(own[0], own[-1] + 1)
         model.layers[name] = Layer(
-            name,
-            np.concatenate([item[0] for item in items]).astype(np.float32),
-            np.concatenate([item[1] for item in items]).astype(np.float32),
-            uv_for(cell, ao),
-            np.concatenate([item[3] for item in items]),
-            np.concatenate([item[4] for item in items]),
-            np.concatenate([item[2] + off for item, off in zip(items, offsets)]).astype(np.uint32),
-            cell,
-            ao,
-        )
+            name, V[mine].astype(np.float32), N[mine].astype(np.float32), uv_for(cell[mine], ao[mine]), joints[mine],
+            weights[mine], (F[layer[F[:, 0]] == k] - own[0]).astype(np.uint32), cell[mine], ao[mine],
+        )  # fmt: skip
         log(f"layer {name:11s} {len(model.layers[name].V):6d} verts {len(model.layers[name].F):6d} tris")
     return model

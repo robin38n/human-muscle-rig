@@ -2,13 +2,12 @@
 every rule, and the rule for the surface points takes from the GLB exactly the points the pipeline rests with."""
 
 import json
-import re
 
 import numpy as np
 import pytest
 
-from pipeline import anchors, build, examples, ports, verify
-from pipeline.paths import BUILD, DIST, ROOT
+from pipeline import anchors, build, examples, placing, ports, verify
+from pipeline.paths import BUILD, DIST
 
 META = DIST / f"{build.NAME}.json"
 built = pytest.mark.skipif(not META.exists(), reason="build the model first")
@@ -212,9 +211,9 @@ def test_the_surface_rule_takes_from_the_glb_the_points_the_pipeline_rests_with(
         P, J, W = taken(name, meta, surfaces, gltf, accessor)
         anchor = motion.anchors.get(name)
         picks = []
-        for layer in m.layers.values():  # as pose.floor_offset and anchors.Anchor.surface take them
+        for layer in m.layers.values():  # as placing.floor_offset and anchors.Anchor.surface take them
             pick = (
-                np.arange(0, len(layer.V), ports.FLOOR_STEP)
+                np.arange(0, len(layer.V), placing.FLOOR_STEP)
                 if anchor is None
                 else anchors.bound_to(layer, anchor.region)
             )

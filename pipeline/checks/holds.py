@@ -5,7 +5,7 @@ import pickle
 
 import numpy as np
 
-from .. import anchors, balance, limbs, parallel, pose, props
+from .. import anchors, balance, limbs, masses, parallel, pose, props
 from ..paths import DIST
 from . import keep_worst
 from .files import FILES, _metadata, glb_clips
@@ -276,12 +276,9 @@ class Feet:
         for side in self.SIDES:
             heel, ball = named["heel" + side], named["ball" + side]
             foot = [sk.index(f"foot{side}"), sk.index(f"toes{side}")]
-            point = sk.positions[heel.joint] + np.asarray(heel.offset)
             under, sole = [], []
             for layer in (shown or m).layers.values():
-                for picks, own in ((under, anchors.bound_to(layer, heel.region) &
-                                    (np.linalg.norm(layer.V - point, axis=1) < heel.within)),
-                                   (sole, anchors.bound_to(layer, foot))):  # fmt: skip
+                for picks, own in ((under, heel.skin(sk, layer)), (sole, anchors.bound_to(layer, foot))):
                     picks.append((layer.V[own].astype(np.float64), layer.joints[own], layer.weights[own]))
             self.sides[side] = {
                 "heel": heel, "ball": ball, "shin": sk.index(f"shin{side}"), "foot": foot[0],
@@ -295,7 +292,7 @@ class Feet:
                 own = weights[:, k] > 0
                 np.maximum.at(reach, joints[own, k], np.linalg.norm(V[own] - sk.positions[joints[own, k]], axis=1))
             self.sides[side]["reach"] = reach
-        self.named, self.mass = named, balance.segments(sk)
+        self.named, self.mass = named, masses.segments(sk)
         layers = list((shown or m).layers.values())
         self.surface = [np.concatenate([la.V for la in layers]).astype(np.float64),
                         np.concatenate([la.joints for la in layers]),
@@ -334,9 +331,7 @@ class Feet:
         s, sk = self.sides[side], self.sk
         world = pose.world_matrices(sk, q, root) if world is None else world
         matrices = pose.skin_matrices(sk, world)
-        heel, ball = (
-            world[a.joint, :3, :3] @ np.asarray(a.offset) + world[a.joint, :3, 3] for a in (s["heel"], s["ball"])
-        )
+        heel, ball = (s[name].point(world) for name in ("heel", "ball"))
         across = world[s["foot"], :3, :3] @ s["across"]
         along = (ball - heel) * [1.0, 0.0, 1.0]
         normal = np.cross([0.0, 1.0, 0.0], along / np.linalg.norm(along))
@@ -508,7 +503,7 @@ def on_bars(sk, world, held, setup):
         if bar is None or bar.kind not in ("cylinder", "ring") or grip_name(anchor) is None or anchor.joint is None:
             continue
         across = world[anchor.joint, :3, :3] @ anchors.grip_line(sk, anchor)
-        at = world[anchor.joint, :3, :3] @ np.asarray(anchor.offset, float) + world[anchor.joint, :3, 3]
+        at = anchor.point(world)
         if bar.kind == "ring":
             to_top = (np.array(bar.at) - at) / np.linalg.norm(np.array(bar.at) - at)
             out[anchor.name] = (float(np.degrees(np.arcsin(min(1.0, abs(across @ to_top))))), 0.0, False)

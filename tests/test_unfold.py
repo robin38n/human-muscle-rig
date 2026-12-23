@@ -5,7 +5,7 @@ import re
 
 import numpy as np
 
-from pipeline import lite, meshops, rig, unfold, voxel
+from pipeline import closed, meshops, rig, unfold, voxel
 
 from .shapes import with_blender
 
@@ -53,7 +53,7 @@ def evened():
     unfold.poses = lambda: [{"upper_arm": {"abduction": a}} for a in (60, 100, 140)]
     try:
         model = type("Model", (), {"skeleton": skeleton()})
-        out = unfold.evened(V, F, W, lite.mirror_map(V), model, lambda P: np.full(len(P), 0.02), 0.002, said.append)
+        out = unfold.evened(V, F, W, closed.mirror_map(V), model, lambda P: np.full(len(P), 0.02), 0.002, said.append)
     finally:
         unfold.poses = before
     return V, F, out, said[0]
@@ -73,7 +73,7 @@ def test_only_the_skin_round_the_fold_moves_and_alike_on_both_sides():
     by = np.linalg.norm(out - V, axis=1)
     away = np.hypot(np.abs(V[:, 0]) + SLIT, np.maximum(V[:, 1] - END, 0))
     assert by.max() > 0.0005 and by[away > unfold.FULL + unfold.OUT + 0.01].max() < 1e-9
-    mirror = lite.mirror_map(V)
+    mirror = closed.mirror_map(V)
     assert np.allclose(out[mirror] * [-1, 1, 1], out, atol=1e-9)
 
 
@@ -123,7 +123,7 @@ def test_what_the_neck_moves_keeps_its_own_light(monkeypatch):
 def test_what_faces_no_other_skin_under_the_arm_stays_as_it_is():
     V, F = meshops.symmetrize_x(*voxel_box())
     out = unfold.evened(
-        V, F, np.ones((len(V), 1)), lite.mirror_map(V), type("M", (), {"skeleton": skeleton()}), None, 0.0
+        V, F, np.ones((len(V), 1)), closed.mirror_map(V), type("M", (), {"skeleton": skeleton()}), None, 0.0
     )
     assert out is V
 

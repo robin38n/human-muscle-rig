@@ -49,6 +49,14 @@ class Grid:
         """Continuous index coordinates of world points (voxel centres sit at integers)."""
         return np.asarray(world, dtype=np.float64) / self.h - np.asarray(self.lo) - 0.5
 
+    def read(self, volume, points, outside=0):
+        """The values of `volume`, an array over this grid, in the voxels that hold world points; `outside` off it."""
+        at = np.floor(np.asarray(points, dtype=np.float64) / self.h - np.asarray(self.lo)).astype(np.int64)
+        held = ((at >= 0) & (at < volume.shape)).all(axis=1)
+        out = np.full(len(at), outside, np.result_type(volume.dtype, np.min_scalar_type(outside)))
+        out[held] = volume[tuple(at[held].T)]
+        return out
+
     def slices_in(self, outer):
         """Slices that place this grid inside `outer` (which must contain it)."""
         off = np.subtract(self.lo, outer.lo)
@@ -119,27 +127,13 @@ def voxelize(V, F, grid, chunk=4_000_000):
 
 def surface(V, F, grid):
     """Voxels that the surface of a mesh passes through, from points sampled closer than a voxel apart."""
-    P = grid.index(V)
-    tri = P[F]
-    longest = np.max(np.linalg.norm(tri - np.roll(tri, 1, axis=1), axis=2), axis=1)
-    out = np.zeros(grid.shape, bool)
-    steps = np.maximum(np.ceil(longest / 0.6).astype(int), 1)
+    P, out = grid.index(V), np.zeros(grid.shape, bool)
 
-    def passed(task):
-        w, some = task
-        points = np.einsum("sc,tcd->tsd", w, tri[some]).reshape(-1, 3)
-        index = np.round(points).astype(int)
-        index = index[((index >= 0) & (index < grid.shape)).all(axis=1)]
-        out[tuple(index.T)] = True
+    def passed(part):
+        index = np.round(meshops.surface_points(P, F[part], 0.6)[0]).astype(int)
+        out[tuple(index[((index >= 0) & (index < grid.shape)).all(axis=1)].T)] = True
 
-    tasks = []
-    for k in np.unique(steps):
-        a, b = np.meshgrid(np.arange(k + 1), np.arange(k + 1), indexing="ij")
-        keep = a + b <= k
-        w = np.stack([a[keep], b[keep], k - a[keep] - b[keep]], axis=1) / k  # barycentric sample grid
-        mine = np.flatnonzero(steps == k)
-        tasks += [(w, mine[part]) for part in parallel.runs(len(mine), max(200_000 // len(w), 1))]
-    parallel.tmap(passed, tasks)
+    parallel.tmap(passed, parallel.runs(len(F), 10_000))
     return out
 
 

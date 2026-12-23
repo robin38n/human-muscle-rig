@@ -5,7 +5,7 @@ import zlib
 
 import numpy as np
 
-from . import blender_ops, catalog, geometry, meshops
+from . import blender_ops, catalog, lattice, meshops
 from .paths import BUILD
 
 LAYER_BASE = {"bones": (0.90, 0.87, 0.78), "connective": (0.82, 0.86, 0.92)}
@@ -41,7 +41,7 @@ def assemble(meshes, structures, only=None, color=structure_color):
 
 def run(name="preview", only=None):
     structures = catalog.load()
-    layers = assemble(geometry.load_meshes(), structures, only)
+    layers = assemble(lattice.load_meshes(), structures, only)
     allv = np.concatenate([layer["V"] for layer in layers])
     lo, hi = allv.min(0), allv.max(0)
     out = BUILD / "renders"

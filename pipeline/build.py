@@ -28,8 +28,10 @@ from . import (
     lite,
     metadata,
     model,
+    motionfile,
     parallel,
     patches,
+    placing,
     ports,
     pose,
     props,
@@ -107,7 +109,7 @@ def sample_clips(m, motion):
     for name, spec in motion.clips.items():
         times, rotations, lift = motion.sample(name)
         setup, holds = anchors.clip_holds(motion, name)
-        rotations, root = anchors.place_clip(m, motion, name, rotations, lift)
+        rotations, root = placing.place_clip(m, motion, name, rotations, lift)
         clips.append(
             {
                 "name": name,
@@ -515,7 +517,7 @@ def run(log=print):
             layer["triangles"] = len(release.full.layers[layer["id"]].F)
         metadata.write(DIST / f"{NAME}.json", data)
     with timing.step("build: motion, ports, notice"):
-        pose.load(RIG / "motion", strict=True)  # the repo's own motion files are in the public format too
+        motionfile.load(RIG / "motion", strict=True)  # the repo's own motion files are in the public format too
         shown = examples.examples(motion)
         for clip in data["clips"]:
             shown["clips"][clip["name"]] |= effort.example(clip)
@@ -541,7 +543,7 @@ def run(log=print):
     listed = stretch.listed(m.skeleton, data["structures"])
     timing.timed("build: stretch.json", stretch.write_fixture, out / "stretch.json", m.skeleton, listed, motion)
     timing.timed("build: holds.json", fixtures.write_holds, out / "holds.json", m, motion, clips)
-    timing.timed("build: motion.json", examples.write_fixture, out / "motion.json", m, motion, clips, shown)
+    timing.timed("build: motion.json", examples.write_fixture, out / "motion.json", m, motion, shown)
     # what `pipeline motion` bakes from the examples: the RealityKit check reads it with the Swift recipe's types
     with timing.step("build: baked.json"):
         baked = bake.baked(m, motion, shown["poses"], clips, shown["setups"])

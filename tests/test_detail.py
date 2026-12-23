@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from scipy import ndimage
 
-from pipeline import bp3d, catalog, cover, detail, eyes, geometry, lids, meshops, solids, voxel
+from pipeline import bp3d, catalog, cover, detail, eyes, lattice, lids, meshops, solids, voxel
 from pipeline.paths import BODIES, build_of
 
 from .shapes import box, needs_source, with_blender
@@ -91,7 +91,7 @@ def test_the_skin_keeps_off_structures_that_there_are():
 def test_each_structure_gets_the_distance_written_for_it():
     ids = ("temporalis", "tarsal_plates", "extraocular_muscles", "auricle", "eyeball", "hand_bones", "tibia")
     structures = {s.id: s for s in catalog.load()}
-    meshes, layers = geometry.load_meshes(), {}
+    meshes, layers = lattice.load_meshes(), {}
     for sid in ids:
         V, F = meshops.merge([(V, F) for _, V, F in meshes[sid]])
         layers[sid] = SimpleNamespace(V=V, F=F, cell=np.full(len(V), structures[sid].cell))
@@ -107,7 +107,7 @@ def test_each_structure_gets_the_distance_written_for_it():
 
 @built
 def test_the_finer_skin_begins_where_the_file_says():
-    cuts, meshes, own = detail.cuts(), geometry.load_meshes(), detail.spec()["cuts"]
+    cuts, meshes, own = detail.cuts(), lattice.load_meshes(), detail.spec()["cuts"]
     y = {sid: np.concatenate([V[:, 1] for _, V, _ in meshes[sid]]) for sid in ("mandible", "hand_bones", "tibia")}
     ends = {"head": y["mandible"].min(), "hand": y["hand_bones"].max(), "foot": y["tibia"].min()}
     for part, (height, above, centre) in cuts.items():
@@ -160,7 +160,7 @@ def test_pupil_iris_and_the_white_lie_within_each_other_and_the_lids():
 @needs_source
 @with_blender
 def test_lips_and_brows_are_marked_where_the_source_has_them():
-    skin = bp3d.load(*geometry.SKIN)[0]
+    skin = bp3d.load(*lattice.SKIN)[0]
     skin = skin[skin[:, 0] < 0]
     for name, element, lo, hi in (("lips", detail.LIPS, (-30, 1440, 160), (0, 1472, 200)),
                                   ("eyebrows", detail.BROWS, (-60, 1530, 140), (-5, 1555, 195))):  # fmt: skip
@@ -176,7 +176,7 @@ def test_lips_and_brows_are_marked_where_the_source_has_them():
 @with_blender
 def test_ten_nails_of_the_sizes_given_lie_on_the_backs_of_the_digits():
     own = detail.spec()["nails"]
-    skin = bp3d.load(*geometry.SKIN)[0]
+    skin = bp3d.load(*lattice.SKIN)[0]
     P = skin[skin[:, 0] < 0]
     P = P[_marked(P)["nails"]]
     sizes = [size[:2] for part in ("hand", "foot") for size in own[part].values()]
@@ -250,7 +250,7 @@ def _pieces(body, name):
 @pytest.mark.parametrize("body", BODIES)
 def test_the_built_skin_has_two_eyes_two_brows_and_twenty_nails(body):
     _skin(body)  # skipped where it is not built
-    meshes = geometry.load_meshes(build_of(body))
+    meshes = lattice.load_meshes(build_of(body))
     eye = meshes["eyeball"][0][1]
     axis = (eye.min(axis=0) + eye.max(axis=0))[:2] / 2
     for name, lo, hi in (("pupil_front", 8, 16), ("iris_front", 70, 145), ("eyebrows", 120, 700)):
@@ -271,7 +271,7 @@ def test_the_built_skin_has_two_eyes_two_brows_and_twenty_nails(body):
 @pytest.mark.parametrize("body", BODIES)
 def test_the_lids_of_the_finished_skin_stand_where_they_were_made(body):
     V, F, part = _skin(body)
-    size = np.ptp(geometry.load_meshes(build_of(body))["eyeball"][0][1], axis=0)[:2] / (eyes.spec()["width"] / 1000)
+    size = np.ptp(lattice.load_meshes(build_of(body))["eyeball"][0][1], axis=0)[:2] / (eyes.spec()["width"] / 1000)
     points = {name: V[np.unique(F[part == name])] for name in ("eye_front", "iris_front", "pupil_front")}
     points = {name: P[P[:, 0] < 0] for name, P in points.items()}
     axis = (points["pupil_front"].min(axis=0) + points["pupil_front"].max(axis=0)) / 2

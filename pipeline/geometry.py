@@ -9,42 +9,20 @@ The left side is the mirror image and is created when the model is assembled.
 Another body than the source's is the male one's lattice and meshes, carried to its shape (shape.py).
 """
 
-import functools
-import io
-import zipfile
-
 import numpy as np
 from scipy import ndimage
 
-from . import bp3d, catalog, ear, eyes, generate, kept, meshops, older, parallel, sheets, voxel
-from .lattice import Body, H, grow_inward
-from .paths import BODIES, BODY, BUILD, CARRIED, build_of
+from . import bp3d, catalog, ear, eyes, generate, kept, meshops, parallel, sheets, voxel
+from .lattice import SKIN, SURFACE_OFFSET, Body, H, grow_inward, part_mesh, savez, source_mesh
+from .paths import BODIES, BODY, BUILD, build_of
 
 SMOOTH = 0.8  # Gaussian sigma in voxels applied to each structure's distance field
-SURFACE_OFFSET = 0.0003  # structures are meshed slightly inflated so neighbours close up
 GROW = {"muscles": 0.0010, "connective": 0.0005, "shell": 0.0}  # how far a solid may expand into free space
 TRI_AREA = {"muscles": 45e-6, "bones": 45e-6, "connective": 45e-6, "shell": 60e-6}  # m2 per triangle
 MIN_TRIS = {"muscles": 96, "bones": 40, "connective": 64, "shell": 96}
 MIN_VOXELS = 3  # thickness a structure needs to survive the default smoothing
-SKIN = ("FJ2810", "skin")
 EYE = ("FJ1368", "right sclera")  # behind the opening of the lids, which the skin leaves open
 MARGIN = 0.03  # extra lattice above and below the catalogued structures
-
-
-def source_mesh(part):
-    """A part as BodyParts3D has it, one of release 3.0 on the skeleton of 4.0: the male body's."""
-    return (older.carried if part.older else bp3d.load)(part.element, part.name)
-
-
-def part_mesh(part):
-    """A part of the body at work: the source's, or a bone of it as carried to this body."""
-    V, F = source_mesh(part)
-    return (_carried_bones()[part.element], F) if CARRIED else (V, F)
-
-
-@functools.cache
-def _carried_bones():
-    return dict(np.load(BUILD / "bones.npz"))
 
 
 def _body_grid(structures):
@@ -318,18 +296,19 @@ def run(log=print):
     """All meshes built into build/, anew when something building them used has changed (kept.apart); those of another
     body than the source's after the male ones, which they are carried from."""
     for body in dict.fromkeys((BODIES[0], BODY)):
-        folder, names = build_of(body), ["meshes.npz", "body.npz"]
-        names += [] if body == BODIES[0] else ["bones.npz", "shape.npz"]
-        kept.apart("geometry", "geometry._build", [folder / name for name in names], log, body)
+        folder, names, maker = build_of(body), ["meshes.npz", "body.npz"], "geometry._build"
+        if body != BODIES[0]:
+            names, maker = [*names, "bones.npz", "shape.npz"], "shape._build"
+        kept.apart("geometry", maker, [folder / name for name in names], log, body)
+
+
+def structures_built():
+    """What this stage makes: all but skin and fat, which cover.py makes over it."""
+    return [s for s in catalog.load() if s.layer not in catalog.COVER]
 
 
 def _build(log=print):
-    structures = [s for s in catalog.load() if s.layer not in catalog.COVER]  # made over the body by cover.py
-    if CARRIED:
-        from . import shape  # it needs this module
-
-        save(*shape.carry_over(structures, log))
-        return
+    structures = structures_built()
     body = build_body(structures, log)
     made = made_meshes(structures, log)
     claim_made(body, made)
@@ -360,18 +339,6 @@ def _build(log=print):
     save(body, parting.part(body, out, *ends, log))
 
 
-def savez(path, arrays, compressed=False):
-    """An .npz of these arrays that holds the same bytes whenever they hold the same values (np.savez stamps each
-    with the time it was written): what is made from it stands when the geometry is built again to the same."""
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED if compressed else zipfile.ZIP_STORED) as archive:
-        for name, array in arrays.items():
-            data = io.BytesIO()
-            np.lib.format.write_array(data, np.asanyarray(array), allow_pickle=False)
-            entry = zipfile.ZipInfo(f"{name}.npy", date_time=(1980, 1, 1, 0, 0, 0))
-            entry.compress_type = archive.compression
-            archive.writestr(entry, data.getvalue())
-
-
 def save(body, meshes):
     BUILD.mkdir(exist_ok=True)
     arrays = {}
@@ -395,36 +362,3 @@ def save(body, meshes):
         "ids": np.array(sorted(body.index, key=body.index.get)),
     }
     savez(BUILD / "body.npz", whole | solids, compressed=True)
-
-
-def load_body(folder=BUILD):
-    """The saved lattice: (grid, label, inside, bone part ids, [(structure, part key)], [structure ids])."""
-    data = np.load(folder / "body.npz")
-    label = data["label"]  # unpacked each time it is asked for
-    grid = voxel.Grid(tuple(int(v) for v in data["lo"]), label.shape, float(data["h"]))
-    parts = [tuple(p.split("|")) for p in data["parts"]]
-    return grid, label, data["inside"], data["part"], parts, list(data["ids"])
-
-
-def load_solids(folder=BUILD):
-    """Structures meshed whole on the saved lattice (the head): {structure id: (grid of its block, mask)}."""
-    data = np.load(folder / "body.npz")
-    h = float(data["h"])
-    return {
-        name.split("|")[1]: (
-            voxel.Grid(tuple(int(v) for v in data[name]), data[name[:-2] + "mask"].shape, h),
-            data[name[:-2] + "mask"],
-        )
-        for name in data.files
-        if name.startswith("solid|") and name.endswith("|lo")
-    }
-
-
-def load_meshes(folder=BUILD):
-    data = np.load(folder / "meshes.npz")
-    out = {}
-    for name in data.files:
-        sid, key, kind = name.split("|")
-        if kind == "V":
-            out.setdefault(sid, []).append((key, data[name], data[f"{sid}|{key}|F"]))
-    return out

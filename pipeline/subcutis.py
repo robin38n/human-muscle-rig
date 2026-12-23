@@ -13,7 +13,7 @@ import functools
 
 import numpy as np
 
-from . import tables, voxel
+from . import bodies, tables, voxel
 from .paths import BODIES, BODY, RIG
 
 PARTS = {"head": "skull", "hand": "hand_bones", "foot": "foot_bones"}  # segments given by places, that go with these
@@ -44,9 +44,7 @@ def load(body=BODY):
     spec = tables.read(RIG / "subcutis.yaml")
     spec["skin_ratio"] = {}
     if body != BODIES[0]:
-        from . import shape
-
-        spec["skin_ratio"] = shape.load(body)["subcutis"]["skin"]
+        spec["skin_ratio"] = bodies.load(body)["subcutis"]["skin"]
         spec["skin"] = {name: value * spec["skin_ratio"].get(name, 1.0) for name, value in spec["skin"].items()}
     return spec
 

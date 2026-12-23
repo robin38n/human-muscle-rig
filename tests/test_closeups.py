@@ -65,7 +65,7 @@ def test_the_views_aim_at_the_upper_and_lower_half_and_show_every_colouring(rigg
     assert aims["lower"][1] == pytest.approx(low + 0.25 * (high - low), abs=0.01)
     paths = closeups.stretch.listed(m.skeleton, meta["structures"])
     shot = {"pose": "squat_bottom", "clip": None, "time": 0.0}
-    q, _ = closeups.anchors.place_pose(m, motion, "squat_bottom")
+    q, _ = closeups.placing.place_pose(m, motion, "squat_bottom")
     found = closeups.colourings(meta, "squat_bottom", shot, q, paths, m.skeleton)
     assert set(found) == {"plain", "use", "stretched", "xray"}
     use = meta["poses"]["squat_bottom"]["use"]

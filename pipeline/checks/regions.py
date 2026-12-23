@@ -3,8 +3,8 @@
 
 import numpy as np
 
-from .. import catalog
-from ..patches import OUTLINE, OUTLINE_SHARE, Faces, Lattice, _adjacent, _ids, _outside, _structures, _weld
+from .. import catalog, meshops
+from ..patches import OUTLINE, OUTLINE_SHARE, Faces, Lattice, _ids, _outside, _structures, _weld
 from ..patches import load as load_patches
 
 ISLAND = 4e-4  # square metres: a region of one colour in a structure smaller than this is an island
@@ -147,7 +147,8 @@ def outlines(model_, variant, lattice=None, entries=None):
         cell = layer.cell[F[:, 0]].astype(int)
         structure = structure_of[cell]
         U, W = _weld(V, F)
-        edges, (a, b) = _adjacent(W)
+        edges, faces = meshops.adjacent(W)
+        a, b = faces.T
         border = (structure[a] >= 0) & (structure[a] == structure[b]) & (cell[a] != cell[b])
         if variant == "full" and border.any():
             lattice = Lattice.load() if lattice is None else lattice

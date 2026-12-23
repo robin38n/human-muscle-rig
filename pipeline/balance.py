@@ -1,14 +1,13 @@
 """Balance (ADR 20, 28, 41): the centre of mass of a posed figure against the support of what holds it.
 
-The centre of mass is the mean of the centres of ten body segments (sixteen with the sides), weighted by the masses
-of rig/balance.yaml; each centre is carried by a joint of the skeleton. What holds the figure answers gravity with
-forces at the places it holds and with no turn: each place carries a share of the weight, so the centre of mass lies
-over the support, the convex hull seen from above of the floor's, a box's or a wall's points within TOUCH of the body,
-the hands' places on the axis of a bar they close round and the tops of the straps of rings held; hands round bars at
-different heights also push and pull across and so hold a turn in the directions they span, and a hand round a bar with
-a place pushed against an upright face at another height holds one in the direction the face pushes. A clip's frame
-may lean on its movement instead: the point where the holds have to push then takes the place of the centre of mass;
-or the body's momentum may carry its centre of mass over the edge of the support, as a throw onto the hands does.
+What holds the figure answers gravity on its centre of mass (masses.py) with forces at the places it holds and with no
+turn: each place carries a share of the weight, so the centre of mass lies over the support, the convex hull seen from
+above of the floor's, a box's or a wall's points within TOUCH of the body, the hands' places on the axis of a bar they
+close round and the tops of the straps of rings held; hands round bars at different heights also push and pull across
+and so hold a turn in the directions they span, and a hand round a bar with a place pushed against an upright face at
+another height holds one in the direction the face pushes. A clip's frame may lean on its movement instead: the point
+where the holds have to push then takes the place of the centre of mass; or the body's momentum may carry its centre of
+mass over the edge of the support, as a throw onto the hands does.
 `check` judges every pose and clip frame that something holds.
 """
 
@@ -17,114 +16,16 @@ import functools
 import numpy as np
 from scipy.spatial import ConvexHull, QhullError
 
-from . import anchors, pose, props, tables
-from .paths import BODIES, RIG
+from . import anchors, masses, pose, props
 
 TOUCH = 0.01  # a point of the body this near the floor touches it, as in the check "stance"
 STAND = 0.005  # a body with a point this near the floor rests on it: the 5 mm an anchor may miss it by (stance)
 MARGIN = 0.01  # metres the centre of mass lies inside the support at least (ADR 20)
 HELD = 0.075  # metres it may lie outside the support where a bar or ring holds the figure (ADR 41)
-SIDES = ("_r", "_l")
-GRAVITY = anchors.GRAVITY
 STILL = np.zeros(3)  # no acceleration, no change of angular momentum: a body at rest
 KINDS = ("on surfaces", "on a bar or ring")  # what holds a judged frame: the floor, a box or a wall alone, or more
 # the body's axes at rest, in which a direction off the support is named: the pelvis turns them with the body
 TOWARD = (("to the left", "to the right"), ("towards the head", "towards the feet"), ("in front", "behind"))
-
-
-def _table(path, body):
-    """The table of segments, with the numbers of a body (`balance` in rig/bodies/<body>.yaml) in place of a man's, and
-    the way from a place on him, (skeleton, joint, offset), to the offset of that place on the skeleton's body."""
-    data = tables.read(path)
-    if body == BODIES[0]:
-        return data, lambda skeleton, joint, offset: offset
-    from . import shape
-
-    own = shape.load(body)["balance"]
-    for name in ("waist", "chest"):
-        data["points"][name]["line"][2] = own[name]
-    if set(own["segments"]) != set(data["segments"]):
-        raise ValueError(f"balance of the {body} body: its segments are not those of {path.name}")
-    for name, (mass, com) in own["segments"].items():
-        data["segments"][name] |= {"mass": mass, "com": com}
-    return data, lambda skeleton, joint, offset: shape.place(skeleton, joint, offset)[0]
-
-
-class Mass:
-    """The segments of a table (rig/balance.yaml) on a skeleton: for each its mass, its joint and its centre in that
-    joint's frame at rest."""
-
-    def __init__(self, skeleton, path=RIG / "balance.yaml"):
-        data, carried = _table(path, skeleton.body)
-        sk = skeleton
-        names = set(sk.names)
-
-        def joint(name, side):
-            return name if name in names else name + side
-
-        def point(name, side):
-            spec = data["points"].get(name)
-            if spec is None:
-                return np.array(sk.positions[sk.index(joint(name, side))], float)
-            if "joint" in spec:
-                x, y, z = carried(sk, joint(spec["joint"], "_r"), spec["at"])
-                return sk.positions[sk.index(joint(spec["joint"], side))] + [-x if side == "_l" else x, y, z]
-            if "mean" in spec:
-                return np.mean([point(n, side) for n in spec["mean"]], axis=0)
-            a, b, t = spec["line"]
-            return point(a, side) + t * (point(b, side) - point(a, side))
-
-        mass, carrier, offset, rod = [], [], [], []
-        for seg in data["segments"].values():
-            for side in SIDES if seg["joint"] not in names else ("",):
-                j = sk.index(joint(seg["joint"], side))
-                a, b = (point(e, side or "_r") for e in seg["ends"])
-                mass.append(seg["mass"])
-                carrier.append(j)
-                offset.append(a + seg["com"] / 100 * (b - a) - sk.positions[j])  # joints rest unrotated
-                rod.append((b - a) / (2 * np.sqrt(3)))
-        self.mass = np.array(mass) / sum(mass)
-        self.joint = np.array(carrier)
-        self.offset = np.array(offset)
-        self.rod = np.array(rod)
-        self.segments = [
-            f"{n}{s}" for n, seg in data["segments"].items() for s in (SIDES if seg["joint"] not in names else ("",))
-        ]
-
-    def centre(self, world):
-        """The centre of mass (3,) of a posed figure; world: pose.world_matrices."""
-        W = world[self.joint]
-        return self.mass @ (np.einsum("nij,nj->ni", W[:, :3, :3], self.offset) + W[:, :3, 3])
-
-    def spread(self, world):
-        """Two points (2n, 3) per segment, each with half its mass, either side of its centre along its length: as far
-        apart as a thin rod of the segment's length needs them to turn as it does (L / √3)."""
-        W = world[self.joint]
-        centre = np.einsum("nij,nj->ni", W[:, :3, :3], self.offset) + W[:, :3, 3]
-        along = np.einsum("nij,nj->ni", W[:, :3, :3], self.rod)
-        return np.concatenate([centre + along, centre - along])
-
-
-def segments(skeleton):
-    """The `Mass` of a skeleton with the table of rig/balance.yaml, worked out once for it."""
-    return _segments(pose.Own(skeleton))
-
-
-@functools.lru_cache(maxsize=8)
-def _segments(skeleton):
-    return Mass(skeleton.it)
-
-
-def describe(skeleton, path=RIG / "balance.yaml"):
-    """The segments of the table on a skeleton as the metadata lists them (`masses`): each one's share of the body's
-    mass, the joint that carries its centre, and that centre's offset from the joint in the rest pose, so that a
-    runtime finds the centre of mass as `Mass.centre` does."""
-    mass = Mass(skeleton, path)
-    return [
-        {"segment": name, "joint": skeleton.names[j], "share": round(float(s), 6),
-         "offset": [round(float(v), 6) + 0.0 for v in offset]}
-        for name, j, s, offset in zip(mass.segments, mass.joint, mass.mass, mass.offset)
-    ]  # fmt: skip
 
 
 def hull(points):
@@ -365,7 +266,7 @@ def pushed(centre, accel, turning, low, high, base):
     horizontal part at height y meet that where the shares' mean place lies at
     c + ((y - c_y) (a - g)_h + (L'_z, -L'_x)) / (a - g)_y. At rest it is the centre of mass.
     """
-    force = accel - GRAVITY
+    force = accel - masses.GRAVITY
     if force[1] <= 0:  # the holds would have to pull it down
         return -np.inf, None
     best = (-np.inf, None)
@@ -395,7 +296,7 @@ def carried(mass, centre, points, speeds, low, base):
     L = float(w @ (np.cross(r, speeds) @ axis))
     if L <= 0:
         return d, out
-    k = L * L / (2 * float(w @ ((r * r).sum(axis=1) - (r @ axis) ** 2)) * -GRAVITY[1])
+    k = L * L / (2 * float(w @ ((r * r).sum(axis=1) - (r @ axis) ** 2)) * -masses.GRAVITY[1])
     return d + float(np.sqrt(k * k + 2 * h * k)), out
 
 
@@ -415,7 +316,7 @@ def judge(
     were judged, how many of them on a bar or ring, and how many left out, by reason.
     """
     sk = m.skeleton
-    mass = segments(sk) if mass is None else mass
+    mass = masses.segments(sk) if mass is None else mass
     support = Support(shown) if support is None else support
     setups, pelvis = setups or {}, sk.index("pelvis")
     least = dict.fromkeys(KINDS, (np.inf, "", ""))

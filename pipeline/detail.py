@@ -10,7 +10,8 @@ import functools
 
 import numpy as np
 
-from . import bp3d, ear, eyes, geometry, lids, meshops, parallel, tables, voxel
+from . import bodies, bp3d, ear, eyes, lids, meshops, parallel, tables, voxel
+from .lattice import SKIN, load_meshes, part_mesh
 from .paths import BODIES, BODY, CARRIED, CATALOG, build_of
 from .solids import FINE, cone, coords, distance, ellipsoid, in_slabs, joined, lattice, without
 
@@ -41,9 +42,7 @@ def _carried(element, limb=0):
     V, F = bp3d.load(*element)
     if not CARRIED:
         return V, F
-    from . import shape
-
-    return shape.carry_points(BODY, V, limb), F
+    return bodies.carry_points(BODY, V, limb), F
 
 
 @functools.cache
@@ -51,7 +50,7 @@ def _affine(sid):
     """How a structure's mesh went from the male body to this one: x -> A x + b, by least squares."""
     if not CARRIED:
         return np.eye(3), np.zeros(3)
-    his, hers = (np.concatenate([V for _, V, _ in geometry.load_meshes(build_of(b))[sid]]) for b in (BODIES[0], BODY))
+    his, hers = (np.concatenate([V for _, V, _ in load_meshes(build_of(b))[sid]]) for b in (BODIES[0], BODY))
     X = np.linalg.lstsq(np.c_[his, np.ones(len(his))], hers, rcond=None)[0]
     return X[:3].T, X[3]
 
@@ -86,14 +85,14 @@ def _from_eye(P):
 
 @functools.cache
 def _lids():
-    V, F = _carried(geometry.SKIN)
+    V, F = _carried(SKIN)
     return lids.Lids(np.stack(on_source("eyeball")(V.T), axis=1), F)
 
 
 @functools.cache
 def _skin():
     """The source's skin on the body at work, with lids over its right eye."""
-    V, _ = _carried(geometry.SKIN)
+    V, _ = _carried(SKIN)
     W, F = _lids().skin()
     return np.concatenate([V, _from_eye(lids.place(W[len(V) :]))]), F
 
@@ -142,7 +141,7 @@ def _digits(sid):
     from . import catalog
 
     parts = next(s for s in catalog.load() if s.id == sid).parts
-    bones = {p.key: geometry.part_mesh(p)[0] for p in parts if p.key[:2] in ("PP", "MP", "DP")}
+    bones = {p.key: part_mesh(p)[0] for p in parts if p.key[:2] in ("PP", "MP", "DP")}
     out = {}
     for key, V in bones.items():
         digit = [k + key[2:] for k in ("PP", "MP", "DP") if k + key[2:] in bones]
@@ -188,8 +187,8 @@ def foot(cut):
     """(grid, signed distance) of the right foot below the height `cut`: the source's skin as far as the webs of the
     toes, and beyond them each toe round its bones, which the scan has as one."""
     own = spec()["foot"]
-    V, F = _carried(geometry.SKIN, 2)
-    bones = np.concatenate([V_ for _, V_, _ in geometry.load_meshes()["foot_bones"]])
+    V, F = _carried(SKIN, 2)
+    bones = np.concatenate([V_ for _, V_, _ in load_meshes()["foot_bones"]])
     here = (V[:, 0] < 0) & (V[:, 1] < cut + 0.01) & (np.abs(V[:, 0] - bones[:, 0].mean()) < 0.10)
     g = lattice(V[here].min(axis=0) - 0.006, [V[here, 0].max(), cut + 0.006, V[here, 2].max() + 0.006])
     field = distance((V, F), g, _within(V, F, g), reach=OFF)
@@ -244,8 +243,8 @@ def _within(V, F, g):
 
 def hand(cut, wrist):
     """(grid, signed distance) of the right hand below the height `cut`: the source's skin."""
-    V, F = _carried(geometry.SKIN, 1)
-    bones = np.concatenate([V_ for _, V_, _ in geometry.load_meshes()["hand_bones"]])
+    V, F = _carried(SKIN, 1)
+    bones = np.concatenate([V_ for _, V_, _ in load_meshes()["hand_bones"]])
     ring = V[(np.abs(V[:, 1] - cut) < 0.015) & (np.linalg.norm((V - wrist)[:, [0, 2]], axis=1) < 0.055)]  # the forearm
     lo = np.minimum(bones.min(axis=0) - 0.02, ring.min(axis=0) - 0.004)
     hi = np.maximum(bones.max(axis=0) + 0.022, ring.max(axis=0) + 0.004)
@@ -276,7 +275,7 @@ def padded(field, grid, drawn):
 @functools.cache
 def cuts():
     """{part: (height at which its skin begins, whether it lies above that, a point in the limb there)}."""
-    bones = geometry.load_meshes()
+    bones = load_meshes()
     points = lambda *sids: np.concatenate([V for sid in sids for _, V, _ in bones[sid]])  # noqa: E731
     own = spec()["cuts"]
     out = {}
@@ -330,10 +329,8 @@ def _brows():
     V, F = _carried(BROWS)
     V = V.copy()
     if CARRIED:
-        from . import shape
-
-        own, size = shape.load(BODY)["brows"], scale("skull")
-        skin = meshops.triangle_tree(*_carried(geometry.SKIN))
+        own, size = bodies.load(BODY)["brows"], scale("skull")
+        skin = meshops.triangle_tree(*_carried(SKIN))
         over = np.array([p - skin.find_nearest(p)[0] for p in V])
         for side in (V[:, 0] < 0, V[:, 0] >= 0):
             middle = (V[side].min(axis=0) + V[side].max(axis=0)) / 2

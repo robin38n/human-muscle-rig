@@ -19,6 +19,7 @@ from scipy.optimize import least_squares
 from . import (
     anchors,
     balance,
+    bodies,
     build,
     check_run,
     examples,
@@ -26,11 +27,13 @@ from . import (
     limbs,
     limits,
     lite,
+    masses,
     model,
+    motionfile,
     parallel,
+    placing,
     pose,
     props,
-    shape,
     trace,
 )
 from .paths import BODIES, BODY, BUILD
@@ -90,7 +93,7 @@ def sized(data, factor):
         return {**entry, **({"hold": hold} if "hold" in entry else {})}
 
     def key(written):
-        return [*written[:2], held(scaled(written[2], ("hop",)))] if len(written) > 2 else written
+        return [*written[:2], held(scaled(written[2], ("hop",)))]
 
     return {
         **data,
@@ -105,7 +108,7 @@ class Figure:
 
     def __init__(self, m, light, motion):
         self.m, self.light, self.sk, self.motion = m, light, m.skeleton, motion
-        self.skin, self.stands, self.mass = pose.Surface(m), pose.Surface(light), balance.segments(m.skeleton)
+        self.skin, self.stands, self.mass = pose.Surface(m), pose.Surface(light), masses.segments(m.skeleton)
         self.lead = self.skin.joints[np.arange(len(self.skin.joints)), np.argmax(self.skin.weights, axis=1)]
         self.V = np.concatenate([layer.V for layer in m.layers.values()])
 
@@ -180,7 +183,7 @@ def _stands(figure, world, solids):
 def _reached(keys, k, frames):
     """The frame in which a clip is in the pose of its key `k`: the key's own, or, of a key it passes, where the clock
     that its stops share (`pose.Motion.sample`) shows the key's time."""
-    stops = [i for i, key in enumerate(keys) if len(key) < 3 or not key[2].get("pass")]
+    stops = [i for i, key in enumerate(keys) if not key[2].get("pass")]
     time = keys[k][0]
     if k not in stops:
         first, last = (keys[i][0] for i in (max(s for s in stops if s < k), min(s for s in stops if s > k)))
@@ -213,18 +216,17 @@ def touches(him, poses, clips, keyed=None):
         hip = sk.offsets[0] + root
         touch = Touch(name, still, bool(held), q[0], by, hip, ways @ ways.T, setup, over, stands, bent=bent or {})
 
-        def at(anchor):
-            return world[anchor.joint, :3, :3] @ np.asarray(anchor.offset, float) + world[anchor.joint, :3, 3]
-
         for anchor, target in held.items():
             if anchor.joint is not None:
                 fixes, rests = None if target is anchors.PIN else target.fixes, None
                 if fixes is not None and target.kind == "plane" and anchor.within:
                     rests = target.direction, target.point @ target.direction
-                touch.held.append((anchor.name, at(anchor), fixes, rests))
+                touch.held.append((anchor.name, anchor.point(world), fixes, rests))
             if balance.grip(anchor) and (on := hold[anchor.name].get("prop")):
                 touch.round_it.setdefault(on, set()).update(sk.below(anchor.joint))
-        touch.joined = [(a.name, b.name, at(a) - at(b)) for a, b in anchors.touches(hold, motion.anchors)]
+        touch.joined = [
+            (a.name, b.name, a.point(world) - b.point(world)) for a, b in anchors.touches(hold, motion.anchors)
+        ]
         for on, prop in solids.items():
             d = _off(prop, P)
             near = np.flatnonzero(d < NEAR)
@@ -236,7 +238,7 @@ def touches(him, poses, clips, keyed=None):
     def own(name):
         """A pose by itself: (rotations with the limbs that reach bent, root, setup, hold, the angles of those)."""
         setup, hold = anchors.pose_hold(motion, name)
-        q, root = anchors.place_pose(him.m, motion, name)
+        q, root = placing.place_pose(him.m, motion, name)
         return q, root, setup, hold or {}, _bent(him, name, q, root, hold) if hold else {}
 
     for name in poses:
@@ -245,7 +247,7 @@ def touches(him, poses, clips, keyed=None):
     for name in clips:
         (_, sampled, lift), keys = motion.sample(name), motion.clips[name]["keys"]
         setup, holds = anchors.clip_holds(motion, name)
-        placed, roots = anchors.place_clip(him.m, motion, name, sampled, lift)
+        placed, roots = placing.place_clip(him.m, motion, name, sampled, lift)
         frames = anchors.clip_frames(sk, placed, roots, holds, motion.anchors, motion.setups.get(setup, {}))
         reach = anchors.clip_reach(motion, name)
         for k, (_, key, *_) in enumerate(keys):
@@ -258,8 +260,8 @@ def touches(him, poses, clips, keyed=None):
             held = [(anchor, target) for anchor, target, _ in frames[f].targets] if holds else []
             reaching = next((r["reach"] for r in reversed(reach) if int(round(r["time"] * pose.FPS)) <= f), [])
             turn = pose.qmul(placed[f][0], pose.qconj(sampled[f][0]))
-            soft = anchors.held_by(sk, reaching, dict(held))
-            turn, root = pose.placement(sk, layers, q, lift[f], held, roots[f], turn, soft)
+            soft = placing.held_by(sk, reaching, dict(held))
+            turn, root = placing.placement(sk, layers, q, lift[f], held, roots[f], turn, soft)
             seen(key, False, pose.turned(q, turn), root, setup, frames[f].hold)
     return out
 
@@ -269,7 +271,7 @@ def _bent(him, name, q, root, hold):
     sk, out, held = him.sk, {}, anchors.held(hold, him.motion.anchors)
     fixed = [(anchor, target) for anchor, target in held.items() if target is not anchors.PIN]
     reach = anchors.pose_reach(him.motion, name)
-    for limb in anchors.legs(sk, reach, fixed, pose.world_matrices(sk, q, root), held) if reach else ():
+    for limb in placing.legs(sk, reach, fixed, pose.world_matrices(sk, q, root), held) if reach else ():
         bent = limbs.Bending(sk, q, limb, {})
         for (j, rotation), angle in zip(bent.names, bent.authored):
             out.setdefault(sk.names[j], {})[rotation] = float(angle)
@@ -372,8 +374,7 @@ class Fit:
         world = self.placed(touch, q, own)
 
         def at(name):
-            anchor = named[name]
-            return world[anchor.joint, :3, :3] @ np.asarray(anchor.offset, float) + world[anchor.joint, :3, 3]
+            return named[name].point(world)
 
         stacked = pose.skin_matrices(self.her.sk, world)[:, :3, :].transpose(0, 2, 1).reshape(-1, 3)
         out = []
@@ -594,7 +595,7 @@ def quick_check(her, motion, poses, clips):
     m, light, placed, sampled, out = her.m, her.light, {}, [], []
     try:
         for name in poses:
-            placed[name] = anchors.place_pose(m, motion, name)
+            placed[name] = placing.place_pose(m, motion, name)
         for name in clips:
             clip = build.sample_clips(m, motion.only([], [name]))[0]
             far, frame, joint = _jump(m.skeleton, clip)
@@ -624,10 +625,10 @@ def _share(data, flat, before):
 
     def figure(body, own):
         m, light = _models(body)
-        parts = [pose.examples(body), own] if before else [own]
+        parts = [motionfile.examples(body), own] if before else [own]
         return Figure(m, light, pose.Motion(m.skeleton, parts, pose.Body(m), anchors.load(m.skeleton)))
 
-    _shared.update(him=figure(BODIES[0], data), her=figure(BODY, flat), size=shape.load()["stature"])
+    _shared.update(him=figure(BODIES[0], data), her=figure(BODY, flat), size=bodies.load()["stature"])
     _shared["keyed"] = {key[1] for clip in flat["clips"].values() for key in clip["keys"]}  # not the examples' clips
 
 
@@ -635,7 +636,7 @@ def _alike(poses):
     """Poses (flat: no `base`) that have the same angles, together: [[name]]."""
     out = {}
     for name, spec in poses.items():
-        angles = {k: v for k, v in spec.items() if k not in pose.NOT_ANGLES or k == "hang"}
+        angles = {k: v for k, v in spec.items() if k not in motionfile.NOT_ANGLES or k == "hang"}
         out.setdefault(json.dumps(angles, sort_keys=True), []).append(name)
     return list(out.values())
 
@@ -653,8 +654,8 @@ def _reaching(motion, name):
     legs = [f"thigh{s}" for s in ("_r", "_l") if {f"heel{s}", f"ball{s}"} <= found[0]]
     if not arms + legs:
         return None
-    time, key, *options = spec["keys"][0]
-    return {**spec, "keys": [[time, key, {**(options[0] if options else {}), "reach": legs + arms}], *spec["keys"][1:]]}
+    time, key, options = spec["keys"][0]
+    return {**spec, "keys": [[time, key, {**options, "reach": legs + arms}], *spec["keys"][1:]]}
 
 
 def _touched(unit):
@@ -740,11 +741,13 @@ def _work(data, flat, before, skeleton, todo):
         ):
             for name in names:
                 spec, changes[name] = flat["poses"][name], change
-                poses[name] = {k: spec[k] for k in pose.NOT_ANGLES if k in spec and k != "hang"} | angles
+                poses[name] = {k: spec[k] for k in motionfile.NOT_ANGLES if k in spec and k != "hang"} | angles
 
         fails |= _judged(pool, flat, units, poses, {})
         # a clip that still slips between its keys: its limbs reach what they hold
-        written = pose.Motion(skeleton, [*([pose.examples()] if before else []), flat], anchors=anchors.load(skeleton))
+        written = pose.Motion(
+            skeleton, [*([motionfile.examples()] if before else []), flat], anchors=anchors.load(skeleton)
+        )
         reaching = {name: _reaching(written, name) for kind, name in units if kind == "clip" and fails[kind, name]}
         reaching = {name: spec for name, spec in reaching.items() if spec}
         for unit, found in _judged(pool, flat, [("clip", name) for name in reaching], poses, reaching).items():
@@ -785,11 +788,11 @@ def _work(data, flat, before, skeleton, todo):
 
 def carried(data, before=True, log=print):
     """The motion file `data` (short form) of the male body on the body at work, in the short form. `before`: it may
-    use the examples' poses and setups, which each body has its own of (`pose.examples`)."""
+    use the examples' poses and setups, which each body has its own of (`motionfile.examples`)."""
     _models(BODIES[0])  # both here first: the workers find them made
-    skeleton, size = _models(BODY)[0].skeleton, shape.load()["stature"]
-    every = {**(pose.load(pose.examples(BODIES[0]))["poses"] if before else {}), **data["poses"]}
-    flat = {name: pose.based(every, name) for name in data["poses"]}  # on the male's examples, as it was written
+    skeleton, size = _models(BODY)[0].skeleton, bodies.load()["stature"]
+    every = {**(motionfile.load(motionfile.examples(BODIES[0]))["poses"] if before else {}), **data["poses"]}
+    flat = {name: motionfile.based(every, name) for name in data["poses"]}  # on the male's examples, as it was written
     flat = {**sized({**data, "poses": flat}, size), "body": skeleton.body}
     flat["anchors"] = anchors.carried(skeleton, data["anchors"])
 
@@ -825,7 +828,7 @@ def carried(data, before=True, log=print):
 def motion(path, log=print):
     """A motion file or folder on the body at work, in the short form: as it is where it is written on it, else carried
     from the male body."""
-    data = pose.load(path, strict=True)
+    data = motionfile.load(path, strict=True)
     if (on := data.get("body", BODIES[0])) == BODY:
         return data
     if on != BODIES[0]:
@@ -845,7 +848,7 @@ def write(path, out=None, log=print):
     except (ValueError, KeyError, OSError) as problem:  # a file that cannot be meant: say why, without a traceback
         raise SystemExit(problem.args[0] if isinstance(problem, KeyError) else str(problem)) from None
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(examples.dumps({**pose.public_form(data), "body": BODY}), encoding="utf-8")
+    out.write_text(examples.dumps({**motionfile.public_form(data), "body": BODY}), encoding="utf-8")
     log(f"{path.name} on the {BODY} body: {out}")
 
 
@@ -853,9 +856,9 @@ def run(log=print):
     """The examples on another body than the male one, which has them as rig/motion/ writes them; anew when something
     they were made from has changed (kept.apart)."""
     if BODY != BODIES[0]:
-        kept.apart("examples", "carry._examples", [pose.examples()], log)
+        kept.apart("examples", "carry._examples", [motionfile.examples()], log)
 
 
 def _examples():
-    data = carried(pose.load(pose.examples(BODIES[0])), before=False)
-    pose.examples().write_text(examples.dumps(data), encoding="utf-8")
+    data = carried(motionfile.load(motionfile.examples(BODIES[0])), before=False)
+    motionfile.examples().write_text(examples.dumps(data), encoding="utf-8")

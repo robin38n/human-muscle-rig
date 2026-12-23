@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from pipeline import drape, limits, lite, meshops
+from pipeline import closed, drape, limits, meshops
 from pipeline.paths import build_of
 
 from .shapes import sphere
@@ -22,7 +22,7 @@ def test_the_nearest_weights_are_not_negative_and_sum_to_one():
 
 def test_the_sheet_spans_every_edge_also_over_the_midline():
     V, F = meshops.symmetrize_x(*sphere(0.1))
-    mirror = lite.mirror_map(V)
+    mirror = closed.mirror_map(V)
     sheet = drape._Sheet(V, F, mirror, np.ones(len(V), bool))
     assert (V[sheet.points, 0] <= 0).all()
     spans = np.stack([step @ V[sheet.points][:, c] for c, step in enumerate(sheet.steps)], axis=1)

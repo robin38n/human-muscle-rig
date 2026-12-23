@@ -34,7 +34,7 @@ def test_its_form_is_closed_and_its_skin_open_along_the_neck_alone(built):
         assert np.allclose(np.linalg.norm(layer.N, axis=1), 1, atol=1e-5)
         assert np.allclose(layer.weights.sum(axis=1), 1, atol=1e-5)
         assert (meshops.face_areas(V, F) > 0).all()
-        partner = plain.lite.mirror_map(V)
+        partner = plain.closed.mirror_map(V)
         assert np.allclose(layer.N[partner] * [-1, 1, 1], layer.N, atol=1e-3)
     form, skin = head.layers.values()
     assert meshops.edge_stats(form.F.astype(np.int64)) == (0, 0)

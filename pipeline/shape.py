@@ -12,7 +12,7 @@ so that ids, joints and the places on the body go along and neighbours keep tili
    muscles and none runs into the other, which thinning each by itself does.
 
 The geometry stage then takes the male body's lattice and its finished meshes through that map (`carry_over`), and keeps
-the map for the places on the body that are written on the male one (`place`). Motion is carried by carry.py.
+the map for the places on the body that are written on the male one (bodies.place). Motion is carried by carry.py.
 """
 
 import functools
@@ -21,11 +21,10 @@ import numpy as np
 from scipy import ndimage, sparse
 from scipy.interpolate import PchipInterpolator, RBFInterpolator
 from scipy.sparse.linalg import cg
-from scipy.spatial import cKDTree
 
-from . import bp3d, geometry, meshops, parallel, rig, skin, tables, voxel
+from . import bodies, bp3d, geometry, lattice, meshops, parallel, rig, skin, voxel
 from .lattice import Body, H
-from .paths import BODIES, BODY, BUILD, RIG, build_of
+from .paths import BODIES, BUILD, build_of
 
 SIDES = np.array([[1.0, 1.0, 1.0], [-1.0, 1.0, 1.0]])  # a landmark of the right side and its mirror image
 SHELL = 0.005  # metres under the skin of the head that go by its map
@@ -35,25 +34,9 @@ ROUNDS = 8  # solves at most that bring the muscles to their volumes: the stop w
 NEAR = 0.01  # share by which a muscle may miss its volume without another round
 THIN = (0.35, 1.6)  # how much thinner or thicker than its bones ask a muscle may be made
 AGAIN = 1.5  # how much more than it misses a muscle is changed by: its neighbours and its bones hold back part of it
-STEP = 0.95  # of what is left, per step of following the map back
-
-
-def load(body=BODY):
-    """The file of a body: its ratios to the male source."""
-    return tables.read(RIG / "bodies" / f"{body}.yaml")
 
 
 # ------------------------------------------------------------------------------------------------- bones
-
-
-def _unit(v):
-    return np.asarray(v, float) / np.linalg.norm(v)
-
-
-def _about_z(degrees):
-    """Rotation about the front-to-back axis that takes the right side's limbs away from the midline."""
-    a = np.radians(-degrees)
-    return np.array([[np.cos(a), -np.sin(a), 0.0], [np.sin(a), np.cos(a), 0.0], [0.0, 0.0, 1.0]])
 
 
 class Segment:
@@ -63,7 +46,7 @@ class Segment:
 
     def __init__(self, start, end, at, length, across, turn):
         self.start, self.at, self.turn = start, np.asarray(at, float), turn
-        self.axis = _unit(end - start)
+        self.axis = bodies.unit(end - start)
         full, own = np.linalg.norm(end - start), min(END, np.linalg.norm(end - start) / 3)
         knots = [-1.0, 0.0, own, full - own, full, full + 1.0]
         values = [-across, 0.0, across * own, length - across * own, length, length + across]
@@ -80,7 +63,7 @@ class Block:
     """The map of a hand, a foot or the head: scaled along three axes of its own about a joint, and turned there."""
 
     def __init__(self, start, at, axes, scale, turn=None):
-        axes = np.array([_unit(a) for a in axes])
+        axes = np.array([bodies.unit(a) for a in axes])
         self.start, self.at, self.axis = start, np.asarray(at, float), axes[0]
         self.matrix = (np.eye(3) if turn is None else turn) @ (axes.T * np.asarray(scale)) @ axes
 
@@ -216,15 +199,15 @@ def bone_maps(skeleton, points, skin_points, spec):
         at["upper_arm"], at["forearm"], body(at["upper_arm"][None])[0],
         size * limbs["upper_arm"]["length"] * np.linalg.norm(down), size * limbs["upper_arm"]["girth"], np.eye(3),
     )  # fmt: skip
-    turn = _about_z(limbs["forearm"]["turn"])
+    turn = bodies.about_z(limbs["forearm"]["turn"])
     maps["forearm"] = Segment(
         at["forearm"], at["hand"], maps["upper_arm"](at["forearm"][None])[0],
         size * limbs["forearm"]["length"] * np.linalg.norm(at["hand"] - at["forearm"]),
         size * limbs["forearm"]["girth"], turn,
     )  # fmt: skip
-    along = _unit(at["middle_01"] - at["hand"])
-    side = _unit(at["little_01"] - at["index_01"])
-    side = _unit(side - (side @ along) * along)
+    along = bodies.unit(at["middle_01"] - at["hand"])
+    side = bodies.unit(at["little_01"] - at["index_01"])
+    side = bodies.unit(side - (side @ along) * along)
     scale = size * np.array([limbs["hand"][k] for k in ("length", "breadth", "depth")])
     wrist = maps["forearm"](at["hand"][None])[0]
     maps["hand"] = Block(at["hand"], wrist, (along, side, np.cross(along, side)), scale, turn)
@@ -234,15 +217,15 @@ def bone_maps(skeleton, points, skin_points, spec):
     hip_at = np.array([size * pelvis["hip_joint"] * hip[0], raised("hip", hip[1]), middle])
 
     def leg(name, start, end, origin, tall):
-        turn = _about_z(limbs[name].get("turn", 0.0))
-        way = turn @ _unit(end - start)
+        turn = bodies.about_z(limbs[name].get("turn", 0.0))
+        way = turn @ bodies.unit(end - start)
         return Segment(start, end, origin, (tall - origin[1]) / way[1], size * limbs[name]["girth"], turn)
 
     maps["thigh"] = leg("thigh", hip, at["shin"], hip_at, raised("knee", at["shin"][1]))
     knee = maps["thigh"](at["shin"][None])[0]
     maps["shin"] = leg("shin", at["shin"], at["foot"], knee, raised("ankle", at["foot"][1]))
     ankle = maps["shin"](at["foot"][None])[0]
-    ahead = _unit((at["toes"] - at["foot"]) * [1.0, 0.0, 1.0])
+    ahead = bodies.unit((at["toes"] - at["foot"]) * [1.0, 0.0, 1.0])
     up = np.array([0.0, 1.0, 0.0])
     length, breadth = (size * limbs["foot"][k] for k in ("length", "breadth"))
     scale = [length, (ankle[1] - sole) / (at["foot"][1] - sole), breadth]
@@ -316,54 +299,6 @@ def bone_key(skeleton, of, structure, part):
 # ------------------------------------------------------------------------------------------------- tissue
 
 
-class Carried:
-    """Where the source's tissue goes: the shift of every cell of a lattice over its right half, per limb, since arm and
-    flank or hand and thigh touch at rest and go different ways."""
-
-    def __init__(self, shifts, origin, spacing):
-        self.shifts, self.origin, self.spacing = shifts, origin, spacing
-
-    def __call__(self, points, limb=0):
-        """Where points of the source go, as tissue of the given limb; those of the left half as their mirror images."""
-        points = np.asarray(points, float)
-        side = np.where(points[..., :1] > 0, -1.0, 1.0) * [1.0, 0.0, 0.0] + [0.0, 1.0, 1.0]
-        points = points * side
-        at = ((points - self.origin) / self.spacing - 0.5).reshape(-1, 3).T
-        shift = self.shifts[limb]
-        move = [ndimage.map_coordinates(shift[..., k], at, order=1, mode="nearest") for k in range(3)]
-        return (points + np.stack(move, axis=-1).reshape(points.shape)) * side
-
-    def back(self, points, limb, size, rounds=24):
-        """Where in the source the points (n, 3) of the carried body come from. From the cell that lands nearest the
-        map is followed back step by step; points further from the limb than two cells stay at that first guess. The
-        map stretches nowhere by less than a third or more than 1.8, and the steps are sized to settle over all that."""
-        shift = self.shifts[limb][:-1]  # without the mirrored cells
-        centres = _centres(shift.shape[:3], self.origin, self.spacing).reshape(-1, 3)
-        landed = centres + shift.reshape(-1, 3)
-        distance, nearest = cKDTree(landed).query(points, workers=-1)
-        found = centres[nearest] + (points - landed[nearest]) / size
-
-        def followed(active):
-            for _ in range(rounds):
-                if not len(active):
-                    break
-                delta = self(found[active], limb) - points[active]
-                found[active] -= STEP * delta
-                active = active[np.abs(delta).max(axis=1) > 1e-8]
-
-        near = np.flatnonzero(distance < 2 * self.spacing)
-        parallel.tmap(followed, [near[part] for part in parallel.runs(len(near), 50_000)])
-        return found
-
-    def coarser(self):
-        """The same map by every second cell each way, small enough to keep (`place`)."""
-        return Carried([s[::-1][::2, ::2, ::2][::-1] for s in self.shifts], self._origin_of_half(), 2 * self.spacing)
-
-    def _origin_of_half(self):
-        first = (len(self.shifts[0]) - 1) % 2  # the cells are counted from the midline, which keeps its mirrored ones
-        return self.origin + self.spacing * np.array([first - 0.5, -0.5, -0.5])
-
-
 def _filled(moved, stretch, nearest, centres):
     """Per limb the shift of every cell, with a layer of mirrored cells beyond the midline, which nothing crosses.
 
@@ -378,17 +313,6 @@ def _filled(moved, stretch, nearest, centres):
     return parallel.tmap(of, nearest)
 
 
-def _centres(shape, origin, spacing):
-    axes = [origin[a] + (np.arange(shape[a]) + 0.5) * spacing for a in range(3)]
-    return np.stack(np.meshgrid(*axes, indexing="ij"), axis=-1)
-
-
-def _slopes(one, points, spacing):
-    """The slope (n, 3, 3) of a map at points, across a cell each way."""
-    columns = [(one(points + step) - one(points - step)) / spacing for step in np.eye(3) * spacing / 2]
-    return np.stack(columns, axis=2)
-
-
 class Tissue:
     """The linear system of the tissue's map on the weights' lattice, and what it is asked for.
 
@@ -398,19 +322,13 @@ class Tissue:
     sheets on the ribs and round the belly, the one towards the skin.
     """
 
-    def __init__(self, skeleton, field, lattice, maps, keys, part_keys, log):
-        grid, label, _, part, *_ = lattice
-        f = skin.FACTOR
-        pads = [((-n) % f, 0) if axis == 0 else (0, (-n) % f) for axis, n in enumerate(label.shape)]
-        blocks = np.pad(part, pads)
-        nx, ny, nz = (n // f for n in blocks.shape)
-        fraction = skin._block_mean((part > 0).astype(np.float32), pads)
-        self.bone = fraction >= 4 / 27  # as the weights take a cell for bone
-        self.part = blocks.reshape(nx, f, ny, f, nz, f).max(axis=(1, 3, 5))  # two bones of a cell agree at their joint
-        self.owner = np.pad(label, pads)[f // 2 :: f, f // 2 :: f, f // 2 :: f]
-        del blocks
+    def __init__(self, skeleton, field, body, maps, keys, part_keys, log):
+        self.bone, self.owner = field.bone, field.owner
+        nx, ny, nz = field.owner.shape
+        blocks = lattice.blocks(body.part, skin.FACTOR)[0]
+        self.part = blocks.max(axis=(1, 3, 5))  # two bones of a cell agree at their joint
         self.origin, self.spacing = field.origin, field.spacing
-        self.centres = _centres((nx, ny, nz), field.origin, field.spacing)
+        self.centres = bodies.centres((nx, ny, nz), field.origin, field.spacing)
 
         # each cell's shares of the maps, from the weights of the joints that go by them
         names = list(dict.fromkeys(keys))
@@ -430,7 +348,7 @@ class Tissue:
             w = share[name][free]
             some = np.flatnonzero(w > 1e-3)
             self.start[some] += w[some, None] * maps[name](at[some])
-            self.slope[some] += w[some, None, None] * _slopes(maps[name], at[some], self.spacing)
+            self.slope[some] += w[some, None, None] * bodies.slopes(maps[name], at[some], self.spacing)
             if hasattr(maps[name], "axis") and name != "head":
                 self.bound += w
                 self.axis += w[:, None] * maps[name].axis
@@ -446,9 +364,9 @@ class Tissue:
         for name in dict.fromkeys(part_keys):
             own = self.bone & np.isin(self.part, [i for i, key in enumerate(part_keys, start=1) if key == name])
             self.fixed[own] = maps[name](self.centres[own])
-            self.fixed_slope[own] = _slopes(maps[name], self.centres[own], self.spacing)
+            self.fixed_slope[own] = bodies.slopes(maps[name], self.centres[own], self.spacing)
         self.fixed[shell] = maps["head"](self.centres[shell])
-        self.fixed_slope[shell] = _slopes(maps["head"], self.centres[shell], self.spacing)
+        self.fixed_slope[shell] = bodies.slopes(maps["head"], self.centres[shell], self.spacing)
         # the way to the skin: up the depth below it, evened out
         depth = ndimage.gaussian_filter(ndimage.distance_transform_edt(self.domain), 2.0)
         way = np.stack(np.gradient(depth), axis=-1)[free]
@@ -552,7 +470,7 @@ class Tissue:
         """The map of a solve, to carry points by."""
         where, stretch = self.fixed.copy(), self.fixed_slope.copy()
         where[self.free], stretch[self.free] = moved, ask
-        return Carried(_filled(where, stretch, self.nearest, self.centres), self.origin, self.spacing)
+        return bodies.Carried(_filled(where, stretch, self.nearest, self.centres), self.origin, self.spacing)
 
     @functools.cached_property
     def nearest(self):
@@ -609,17 +527,20 @@ def _fit(tissue, meshes, number, limb, wanted, log):
     return carried, got
 
 
+def _build(log=print):
+    geometry.save(*carry_over(geometry.structures_built(), log))
+
+
 def carry_over(structures, log=print):
     """(the lattice, {structure id: [(part key, V, F)]}) of this body: the male one's, carried. Writes into its folder
-    the bones as carried (bones.npz, which `geometry.part_mesh` reads) and the map (shape.npz, for `place`)."""
-    spec, source, by_id = load(), build_of(BODIES[0]), {s.id: s for s in structures}
-    skeleton = rig.build(mesh=geometry.source_mesh)
-    lattice, meshes = geometry.load_body(source), geometry.load_meshes(source)
-    number = {sid: i for i, sid in enumerate(lattice[5], start=1)}
+    the bones as carried (bones.npz, which `lattice.part_mesh` reads) and the map (shape.npz, for `place`)."""
+    spec, source, by_id = bodies.load(), build_of(BODIES[0]), {s.id: s for s in structures}
+    skeleton = rig.build(mesh=lattice.source_mesh)
+    his, meshes = lattice.load(source), lattice.load_meshes(source)
     maps = bone_maps(
         skeleton,
-        lambda ref: rig._points(by_id, [ref], geometry.source_mesh),
-        bp3d.load(*geometry.SKIN)[0],
+        lambda ref: rig._points(by_id, [ref], lattice.source_mesh),
+        bp3d.load(*lattice.SKIN)[0],
         spec,
     )
     keys = map_of(skeleton, maps)
@@ -628,27 +549,27 @@ def carry_over(structures, log=print):
               for p in s.parts}  # fmt: skip
     field = skin.body_field(log, BODIES[0])
     limb = field.structure_limb
-    tissue = Tissue(skeleton, field, lattice, maps, keys, [key_of[part] for part in lattice[4]], log)
+    tissue = Tissue(skeleton, field, his, maps, keys, [key_of[part] for part in his.parts], log)
     del field
     wanted = {sid: ratio for sid, ratio in targets(structures, spec).items() if sid in meshes}
-    carried, got = _fit(tissue, meshes, number, limb, wanted, log)
+    carried, got = _fit(tissue, meshes, his.index, limb, wanted, log)
 
     BUILD.mkdir(parents=True, exist_ok=True)
-    bones = {p.element: maps[key_of[s.id, p.key or s.id]](geometry.source_mesh(p)[0])
+    bones = {p.element: maps[key_of[s.id, p.key or s.id]](lattice.source_mesh(p)[0])
              for s in structures if s.layer == "bones" for p in s.parts}  # fmt: skip
-    geometry.savez(BUILD / "bones.npz", bones)
+    lattice.savez(BUILD / "bones.npz", bones)
     kept = carried.coarser()
     shifts = {f"shift{k}": shift for k, shift in enumerate(kept.shifts)} | {"origin": kept.origin}
     joints = {"joints": np.array(skeleton.names), "places": skeleton.positions, "limbs": skin._limbs(skeleton)}
     ratios = {"muscles": np.array(sorted(got)), "volumes": np.array([got[sid] for sid in sorted(got)])}
-    geometry.savez(BUILD / "shape.npz", shifts | {"spacing": kept.spacing} | joints | ratios, compressed=True)
+    lattice.savez(BUILD / "shape.npz", shifts | {"spacing": kept.spacing} | joints | ratios, compressed=True)
 
     out = {}
     for sid, parts in meshes.items():
         soft = by_id[sid].layer != "bones"
-        out[sid] = [(key, carried(V, limb[number[sid]]) if soft else maps[key_of[sid, key]](V), F)
+        out[sid] = [(key, carried(V, limb[his.index[sid]]) if soft else maps[key_of[sid, key]](V), F)
                     for key, V, F in parts]  # fmt: skip
-    return _lattice(structures, lattice, geometry.load_solids(source), carried, tissue, limb, spec["stature"], log), out
+    return _lattice(structures, his, carried, tissue, limb, spec["stature"], log), out
 
 
 def _source_of(grid, way, origin, spacing):
@@ -675,9 +596,9 @@ def _come_from(lo, occ, points):
     return found, d.ravel()[found]
 
 
-def _lattice(structures, lattice, solids, carried, tissue, limb, size, log):
-    """The carried body on a lattice of its own (lattice.Body), as `geometry.build_body` makes the male one."""
-    grid, label, inside, _, parts, ids = lattice
+def _lattice(structures, his, carried, tissue, limb, size, log):
+    """The carried body on a lattice of its own, as `geometry.build_body` makes the male one, `his`."""
+    grid, label = his.grid, his.label
     landed = carried(tissue.centres[tissue.domain])
     for k, own in enumerate(tissue.usable()):
         landed = np.concatenate([landed, carried(tissue.centres[own], k)])
@@ -689,13 +610,11 @@ def _lattice(structures, lattice, solids, carried, tissue, limb, size, log):
     # the way back on a coarse lattice over the new one, per limb
     spacing = tissue.spacing
     shape = tuple(int(np.ceil(n * H / spacing)) + 1 for n in new.shape)
-    at = _centres(shape, new.origin, spacing).reshape(-1, 3)
+    at = bodies.centres(shape, new.origin, spacing).reshape(-1, 3)
     back = [carried.back(at, k, size).reshape(*shape, 3).astype(np.float32) for k in range(tissue.limbs)]
 
     # inside the skin: every limb's own share of it
-    f = skin.FACTOR
-    pads = [((-n) % f, 0) if axis == 0 else (0, (-n) % f) for axis, n in enumerate(label.shape)]
-    filled = skin._block_mean(inside.astype(np.float32), pads)
+    filled = skin.block_mean(his.inside.astype(np.float32))
     within = np.zeros(new.shape, bool)
     shares = [np.pad(np.where(own, filled, 0.0), ((0, 1), (0, 0), (0, 0)), mode="edge") for own in tissue.usable()]
 
@@ -711,18 +630,17 @@ def _lattice(structures, lattice, solids, carried, tissue, limb, size, log):
 
     body = Body(new, np.zeros(new.shape, np.uint16), np.full(new.shape, np.inf, np.float32), within, None)
     body.part = np.zeros(new.shape, np.uint16)
-    for sid in ids:
-        body.number(str(sid))  # the source's numbers
+    body.index = dict(his.index)  # the source's numbers
     geometry.claim_bones(body, structures)
 
     soft = [s for s in structures if s.layer != "bones" and s.id in body.index]
-    boxes = ndimage.find_objects(label, max_label=len(ids))
+    boxes = ndimage.find_objects(label, max_label=len(his.index))
     jobs = []  # (structure, its number or -1, its limb, the first of its cells in the source's lattice, past the last)
     for s in soft:
         n = body.index[s.id]
         if boxes[n - 1] is not None:
             jobs.append((s.id, n, int(limb[n]), [b.start for b in boxes[n - 1]], [b.stop for b in boxes[n - 1]]))
-    for sid, (own, mask) in solids.items():  # the head's solid, meshed whole and kept beside the labels
+    for sid, (own, mask) in his.solid.items():  # the head's solid, meshed whole and kept beside the labels
         lo = np.subtract(own.lo, grid.lo)
         jobs.append((sid, -1, 0, lo.tolist(), (lo + mask.shape).tolist()))
 
@@ -737,7 +655,7 @@ def _lattice(structures, lattice, solids, carried, tissue, limb, size, log):
     def taken(job):
         sid, n, k, lo, hi = job
         block = block_of(k, lo, hi)
-        occ = solids[sid][1] if n < 0 else label[tuple(slice(a, b) for a, b in zip(lo, hi))] == n
+        occ = his.solid[sid][1] if n < 0 else label[tuple(slice(a, b) for a, b in zip(lo, hi))] == n
         return block, *_come_from(np.add(grid.lo, lo), occ, _source_of(block, back[k], new.origin, spacing))
 
     for (sid, n, *_), (block, at, d) in zip(jobs, parallel.tmap(taken, jobs)):
@@ -757,43 +675,3 @@ def _lattice(structures, lattice, solids, carried, tissue, limb, size, log):
 
 
 # ------------------------------------------------------------------------------------------------- places on the body
-
-
-@functools.cache
-def _kept(body):
-    """What `carry_over` left of a body: the map, {joint: its place on the male body} and {joint: its limb}."""
-    data = np.load(build_of(body) / "shape.npz")
-    shifts = [data[f"shift{k}"] for k in range(sum(name.startswith("shift") for name in data.files))]
-    names = [str(name) for name in data["joints"]]
-    places, limbs = dict(zip(names, data["places"])), dict(zip(names, data["limbs"].tolist()))
-    return Carried(shifts, data["origin"], float(data["spacing"])), places, limbs
-
-
-def carry_points(body, points, limb=0):
-    """Where points of the source go on a carried body, as tissue of the given limb (0 trunk and head, 1 arm, 2 leg)."""
-    return _kept(body)[0](points, limb)
-
-
-def place(skeleton, joint, offset, facing=None, proud=0.0):
-    """(offset, facing) on this body of a place that the male rest pose has at `offset` metres from a joint (its name)
-    with the skin facing `facing` there, skeleton being this body's. `proud`: so far out of the skin along `facing`
-    lies the place itself, the middle of a bar in the hand: the skin is carried, the bar stays as thick."""
-    offset = np.asarray(offset, float)
-    if skeleton.body == BODIES[0]:
-        return offset, facing
-    carried, joints, limbs = _kept(skeleton.body)
-    limb, facing = limbs[joint], None if facing is None else np.asarray(facing, float)
-    at = joints[joint] + offset - (0.0 if facing is None else proud * facing)
-    if facing is not None:  # the skin's normal goes by the inverse of the map's slope
-        facing = _unit(np.linalg.solve(_slopes(lambda p: carried(p, limb), at[None], 0.01)[0].T, facing))
-    there = carried(at[None], limb)[0] + (0.0 if facing is None else proud * facing)
-    if abs(at[0]) < 1e-9:  # a place on the midline stays there
-        there[0] = 0.0
-    return there - skeleton.positions[skeleton.index(joint)], facing
-
-
-def turns(body):
-    """{joint: rotation} of the limb segments of a body that stand another way at rest than the male one's, from each on
-    down to the next one named."""
-    limbs = load(body)["limbs"]
-    return {joint: _about_z(limbs[joint].get("turn", 0.0)) for joint in ("forearm", "thigh", "shin") if joint in limbs}

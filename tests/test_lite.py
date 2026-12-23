@@ -7,7 +7,7 @@ from scipy import ndimage
 from scipy.signal import find_peaks
 from scipy.spatial import cKDTree
 
-from pipeline import catalog, geometry, lite, meshops, verify, voxel
+from pipeline import catalog, closed, lattice, lite, meshops, verify, voxel
 from pipeline.paths import BUILD
 
 BUDGET = 45_000  # triangles of the lighter model (ADR 2, D5)
@@ -41,14 +41,14 @@ def test_folds_that_met_at_an_edge_part_again(shift):
     V, F = _touching(shift)
     both = meshops.symmetrize_x(V, F)
     assert meshops.edge_stats(both[1])[1] > 0
-    parted, faces = lite.closed(V, F)
+    parted, faces = closed.repaired(V, F)
     assert meshops.edge_stats(faces) == (0, 0)
     assert np.isclose(meshops.volume(parted, faces), meshops.volume(*both), rtol=1e-3)
 
 
 def test_a_slit_cuts_a_solid_with_a_round_edge():
     a, b = np.array([-3.0, -1.0, 0.0, 2.0]), np.array([-1.0, -1.0, -5.0, -9.0])
-    cut = lite.either(a, b, 1.0)
+    cut = closed.either(a, b, 1.0)
     assert (cut >= np.maximum(a, b)).all() and np.allclose(cut[[0, 2, 3]], np.maximum(a, b)[[0, 2, 3]])
     assert cut[1] == -0.75  # where the two are alike by a quarter of the blend
 
@@ -107,7 +107,7 @@ def test_holes_open_only_to_the_midline_are_filled():
     occ[3:, 3, 3] = False  # a tunnel to the midline (the last x slice): closed by the left side
     occ[1:3, 2, 2] = False  # a pocket open to the outside at x = 0
     occ[0, 2, 2] = False
-    filled = lite._fill_holes(occ)
+    filled = closed.fill_holes(occ)
     assert filled[3:, 3, 3].all()
     assert not filled[1:3, 2, 2].any()
 
@@ -235,7 +235,7 @@ def test_a_limb_parts_from_the_trunk_where_they_touch_and_where_what_filled_the_
     occ[4:] = True  # the space between them filled, as the crevices are
     cavity, carve = lite._cavities_and_contacts(body, occ, skeleton, np.array([0, 1, 0, 2]), lambda _: None)
     solid = (occ | cavity) & ~carve
-    parts, _ = ndimage.label(voxel.sdf(solid, h, lite.SMOOTH) < geometry.SURFACE_OFFSET)
+    parts, _ = ndimage.label(voxel.sdf(solid, h, closed.SMOOTH) < lattice.SURFACE_OFFSET)
     arm, trunk = (set(parts[(label == k) & solid].tolist()) - {0} for k in (1, 2))
     assert arm and trunk and not arm & trunk
     for k in (1, 2):  # nothing is taken from them but what lies by the other
@@ -249,7 +249,7 @@ def test_a_structure_no_ray_reaches_shows_the_cells_of_the_nearest_faces_one_doe
     V, F = box((-0.1, -0.1, -0.1), (0.1, 0.1, 0.1))
     W, G = box((-0.02, -0.02, -0.02), (0.02, 0.02, 0.02))  # inside the first: no ray reaches it
     V, F = np.concatenate([V, W]), np.concatenate([F, G + 8])
-    seen = lite.seen_at_rest(V, F, lite.mirror_map(V))
+    seen = lite.seen_at_rest(V, F, closed.mirror_map(V))
     assert seen[:12].all() and not seen[12:].any()
     found = np.r_[np.full(6, 3), np.full(6, 4), np.full(6, 9), np.full(6, 3)]
     shown = lite.seen_structures(V, F, found, seen)
