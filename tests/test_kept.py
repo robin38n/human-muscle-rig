@@ -102,7 +102,7 @@ def test_key_changes_with_every_kind_of_value(tmp_path):
     assert kept.key(path, np.zeros(3, np.float32), {"b": [1, 2.0]}, shape) != base
     assert kept.key(path, np.zeros(3), {"b": [1, 2.5]}, shape) != base
     assert kept.key(path, np.zeros(3), {"b": [1, 2.0]}, Shape("a", np.ones(3), {"x", "y"})) != base
-    path.write_text("x: 2")
+    path.write_text("x: 20")  # longer too: written within one tick of the clock, only its size tells it apart
     assert kept.key(path, np.zeros(3), {"b": [1, 2.0]}, shape) != base
 
 
