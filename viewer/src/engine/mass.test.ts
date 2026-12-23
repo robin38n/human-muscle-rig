@@ -1,12 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { meta } from "./built";
 import { GUIDE_LAYER, centreOfMass, createGuide, guideTop, segmentsOf } from "./mass";
-import type { Meta } from "./meta";
 import { Rig, fromRotations } from "./rig";
-
-const path = new URL("../../../unreleased/dist/human-muscle-rig.json", import.meta.url);
-const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
 
 // Metres from pipeline.balance.Mass(skeleton).centre(pose.world_matrices(skeleton, q)) using the placed rotations.
 // Add the file's translation separately so a refitted grip or floor contact can move the figure as a whole.

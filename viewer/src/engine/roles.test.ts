@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { VISION, distance, hex } from "../vision";
+import { built } from "./built";
 import { HIGHLIGHT } from "./palette";
 import { ROLES, ROLE_COLORS, ROLE_LIGHT, atWorkRamp, intensities, roleColor, roleColors } from "./roles";
 
@@ -9,10 +9,7 @@ const PALE = { bone: "#e8e2cd", tendon: "#d6dbe4" }; // the other layers' defaul
 const STEPS = Array.from({ length: 21 }, (_, i) => i / 20); // intensities from 0 to 1
 const ACTIVATION = ROLES.filter((r) => r !== "stretched");
 // the pipeline's shots (run it first); the test of their colours skips without them
-const shotsFile = new URL("../../../build/verify/shots.json", import.meta.url);
-const shots: { roleColors: Record<string, unknown> } | null = existsSync(shotsFile)
-  ? JSON.parse(readFileSync(shotsFile, "utf8"))
-  : null;
+const shots: { roleColors: Record<string, unknown> } | null = built("build/verify/shots.json");
 
 /** Relative luminance of an sRGB colour. */
 const luminance = (rgb: readonly number[]) =>

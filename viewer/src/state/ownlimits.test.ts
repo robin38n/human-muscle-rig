@@ -1,15 +1,10 @@
-import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { meta } from "../engine/built";
 import { Holds } from "../engine/holds";
-import type { Meta } from "../engine/meta";
 import { type Angles, Rig } from "../engine/rig";
 import { handles } from "../engine/solver";
 import { breachText } from "../i18n";
 import { OwnPose } from "./own.svelte";
-
-// The built model's metadata (run the pipeline first); these tests skip without it.
-const path = new URL("../../../unreleased/dist/human-muscle-rig.json", import.meta.url);
-const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
 
 describe.skipIf(!meta?.jointRules)("the own pose within what a body can take", () => {
   if (!meta?.jointRules) return;
@@ -18,7 +13,7 @@ describe.skipIf(!meta?.jointRules)("the own pose within what a body can take", (
     throw new Error("no hold rests on the skin here");
   };
   const posed = (angles: Angles) => {
-    const own = new OwnPose(rig, meta, new Holds(meta, rig, none), { show() {}, lowest: () => 0, record() {} });
+    const own = new OwnPose(rig, meta!, new Holds(meta!, rig, none), { show() {}, lowest: () => 0, record() {} });
     own.start(angles, [0, 0, 0]);
     return own;
   };

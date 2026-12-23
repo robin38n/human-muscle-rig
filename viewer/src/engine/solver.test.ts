@@ -1,8 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { meta } from "./built";
 import { Together } from "./limits";
-import type { Meta } from "./meta";
 import { type Angles, Rig } from "./rig";
 import { copyAngles, differs, drag, gripOf, handlePoint, handles, restore, setGrip } from "./solver";
 
@@ -44,10 +43,6 @@ describe("the way back to where the editing started", () => {
     expect(restore({}, base, [{ joint: "radius_r", dof: "supination" }])).toEqual({ radius_r: { supination: -75 } });
   });
 });
-
-// The built model's metadata (run the pipeline first); these tests skip without it.
-const path = new URL("../../../unreleased/dist/human-muscle-rig.json", import.meta.url);
-const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
 
 describe.skipIf(!meta)("the shoulder's `horizontal` slider", () => {
   if (!meta) return;

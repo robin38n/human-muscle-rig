@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { built, meta, shipped } from "./built";
 import { type Breach, Together } from "./limits";
 import type { Meta, PortsFile } from "./meta";
 import { type Angles, Rig } from "./rig";
@@ -7,10 +7,6 @@ import { copyAngles } from "./solver";
 
 // The cases that the pipeline's tests answer as well (tests/test_limits.py), and its answers for the poses of the
 // reference data (ADR 18). The tests skip without the built files.
-const read = (file: string) => {
-  const url = new URL(file, import.meta.url);
-  return existsSync(url) ? JSON.parse(readFileSync(url, "utf8")) : null;
-};
 interface Case {
   name: string;
   angles: Angles;
@@ -19,10 +15,10 @@ const cases: {
   allowed: Case[];
   refused: (Case & { by: string[] })[];
   room: (Case & { joint: string; rotation: string; low: [number, number]; high: [number, number] })[];
-} = read("../../../tests/data/joint_rules.json");
+} = built("tests/data/joint_rules.json");
 const bodies: [string, Meta | null][] = [
-  ["male", read("../../../unreleased/dist/human-muscle-rig.json")],
-  ["female", read("../../../unreleased/dist-female/human-muscle-rig.female.json")],
+  ["male", meta],
+  ["female", built("unreleased/dist-female/human-muscle-rig.female.json")],
 ];
 /** A breach as the cases name it: a rule, or the two shapes. */
 const named = ({ rule, of }: Breach) => (rule === "contact" ? [rule, ...of].join(" ") : rule);
@@ -98,8 +94,7 @@ for (const [body, meta] of bodies) {
   });
 }
 
-const meta = bodies[0][1];
-const ports: PortsFile | null = meta?.files.ports ? read(`../../../unreleased/dist/${meta.files.ports}`) : null;
+const ports: PortsFile | null = shipped(meta?.files.ports);
 
 describe.skipIf(!ports?.limits)("the pipeline's answers for the poses of the reference data", () => {
   if (!meta || !ports?.limits) return;

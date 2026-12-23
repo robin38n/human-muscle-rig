@@ -1,6 +1,7 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ABOUT, type DebugState, formatState, nameOf, poseSpec, summarize, tidyAngles } from "./debug";
+import { meta } from "./engine/built";
 import type { SavedHold } from "./engine/holds";
 import type { MotionFile, PropSpec, Vec3 } from "./engine/meta";
 import { TABLES, clipName, poseName, t } from "./i18n";
@@ -139,15 +140,12 @@ describe("texts", () => {
     }
   });
 
-  // the pipeline's metadata, if it has been built
-  const built = new URL("../../unreleased/dist/human-muscle-rig.json", import.meta.url);
-  const shipped = existsSync(built) ? JSON.parse(readFileSync(built, "utf8")) : null;
-  it.skipIf(!shipped)("names every public pose and clip of the metadata in both languages", () => {
-    expect(missing(TABLES.POSES, Object.keys(shipped.poses))).toEqual([]);
+  it.skipIf(!meta)("names every public pose and clip of the metadata in both languages", () => {
+    expect(missing(TABLES.POSES, Object.keys(meta!.poses))).toEqual([]);
     expect(
       missing(
         TABLES.CLIPS,
-        shipped.clips.map((c: { name: string }) => c.name),
+        meta!.clips.map((c) => c.name),
       ),
     ).toEqual([]);
   });

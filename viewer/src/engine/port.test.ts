@@ -1,10 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { DEGREES, METRES, degrees, meta, metres, quat, rounded, shipped } from "./built";
 import { clipFrames } from "./clipframes";
 import { FLOOR, type Held, type Skin, Holds, turned } from "./holds";
 import { sample } from "./keys";
-import type { Hold, HoldSpec, HoldTarget, Meta, PortsFile, PoseSpec, PropSpec, Quat, TargetSpec, Vec3 } from "./meta";
+import type { Hold, HoldSpec, HoldTarget, PortsFile, PoseSpec, PropSpec, Quat, TargetSpec, Vec3 } from "./meta";
 import { type Angles, Rig, fromRotations } from "./rig";
 import { bandsOf } from "./bands";
 import { ringsOf } from "./rings";
@@ -12,17 +13,10 @@ import { ringsOf } from "./rings";
 // The reference data for ports (dist/human-muscle-rig.ports.json) met as a port meets it: from the release alone, each
 // step fed with the file's value of the step before, so that a difference names the rule it lies in. The tests skip
 // without the built files.
-const read = (file: string) => {
-  const url = new URL(file, import.meta.url);
-  return existsSync(url) ? readFileSync(url) : null;
-};
-const parsed = (file: string) => JSON.parse(read(file)?.toString("utf8") ?? "null");
-const meta: Meta | null = parsed("../../../unreleased/dist/human-muscle-rig.json");
-const ports: PortsFile | null = meta?.files.ports ? parsed(`../../../unreleased/dist/${meta.files.ports}`) : null;
-const glb = meta ? read(`../../../unreleased/dist/${meta.files.glb}`) : null;
+const ports: PortsFile | null = shipped(meta?.files.ports);
+const model = meta && new URL(`../../../unreleased/dist/${meta.files.glb}`, import.meta.url);
+const glb = model && existsSync(model) ? readFileSync(model) : null;
 
-const DEGREES = 0.01; // as holds.test.ts
-const METRES = 1e-4;
 const FACES: Record<string, [number, number]> = {
   top: [1, 1],
   bottom: [1, -1],
@@ -31,13 +25,7 @@ const FACES: Record<string, [number, number]> = {
   front: [2, 1],
   back: [2, -1],
 }; // a face of a box: the axis it looks along and the sign
-const quat = (q: Quat) => new THREE.Quaternion(...q).normalize();
-const degrees = (a: THREE.Quaternion, b: THREE.Quaternion) => THREE.MathUtils.radToDeg(a.angleTo(b));
-const metres = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const worst = (a: THREE.Quaternion[], b: THREE.Quaternion[]) => Math.max(...a.map((q, j) => degrees(q, b[j])));
-/** Numbers to 6 decimals, as the metadata writes them. */
-const rounded = <T>(value: T): T =>
-  JSON.parse(JSON.stringify(value), (_, v) => (typeof v === "number" ? +v.toFixed(6) : v));
 
 /** Positions, joints and weights of the vertices of each primitive of a GLB's mesh, in the order of its primitives. */
 function vertices(data: Buffer) {
