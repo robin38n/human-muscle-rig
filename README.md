@@ -15,7 +15,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="Code: MIT" src="https://img.shields.io/badge/code-MIT-3d7cc9"></a>
-  <a href="LICENSE-CC-BY"><img alt="Assets: CC BY 4.0" src="https://img.shields.io/badge/assets-CC%20BY%204.0-ef9421"></a>
+  <a href="LICENSES/CC-BY-4.0.txt"><img alt="Assets: CC BY 4.0" src="https://img.shields.io/badge/assets-CC%20BY%204.0-ef9421"></a>
   <a href="https://github.com/robin38n/human-muscle-rig/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/robin38n/human-muscle-rig?color=8a8f98"></a>
 </p>
 
@@ -179,7 +179,7 @@ Design and decisions: [docs/adr/README.md](docs/adr/README.md); the viewer's int
 | What | Licence |
 |---|---|
 | The repository: pipeline, rig definitions, catalog, schemas, viewer, tools, tests and docs | [MIT](LICENSE) |
-| The release, every file the pipeline generates (models, clips, setups, palette, metadata, motion and reference data), and the pictures in `docs/img` | [CC BY 4.0](LICENSE-CC-BY) |
+| The release, every file the pipeline generates (models, clips, setups, palette, metadata, motion and reference data), and the pictures in `docs/img` | [CC BY 4.0](LICENSES/CC-BY-4.0.txt) |
 | BodyParts3D releases 4.0 and 3.0: the source meshes the build downloads and the release is adapted from, and the element IDs and concept names in `catalog/structures.yaml` | CC BY 4.0, © The Database Center for Life Science |
 
 If you ship the release files or anything made from them, show this credit where your app lists its licences:
