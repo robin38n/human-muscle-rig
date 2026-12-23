@@ -18,9 +18,8 @@ const FAILING = { female: ["skin_the_cat"] };
 // What the poses carried to a body take on top so that their clips pass there: [poses, joints, degrees by rotation].
 const TURNED = {
   female: [
-    [/^flag_lowering_[12]$/, ["upper_arm_l"], { rotation: -4 }],
-    [/^flag_lowering_[12]$/, ["radius_l"], { supination: 4 }],
-    [/^flag_lowering_[2-6]$/, ["shin_r", "shin_l"], { flexion: -3, rotation: -4 }],
+    [/^box_pike_push_up_[12]$/, ["thigh_r", "thigh_l"], { abduction: 0.3 }],
+    [/^box_pike_push_up_2$/, ["forearm_r", "forearm_l"], { flexion: -3 }],
     [/^figure_four_stretch_5$/, ["pelvis", "thigh_r", "thigh_l"], { flexion: -3.5 }],
     [/^figure_four_stretch_5$/, ["spine_01"], { flexion: 1.7 }],
     [/^figure_four_stretch_5$/, ["spine_02"], { flexion: 1.8 }],
@@ -31,8 +30,6 @@ const TURNED = {
     [/^foam_roller_extension_[12]$/, ["hand_r", "hand_l"], { flexion: -3 }],
     [/^foam_roller_extension_[12]$/, ["neck_01", "neck_02", "head"], { flexion: 0.5 }],
     [/^kick_up_[1-8]$/, ["thumb_01_r", "thumb_01_l"], { abduction: -2 }],
-    [/^kick_up_[5-8]$/, ["scapula_r", "scapula_l"], { protraction: -2 }],
-    [/^kick_up_[5-8]$/, ["upper_arm_r", "upper_arm_l"], { abduction: 0.3 }],
   ],
 };
 
