@@ -244,8 +244,9 @@ export class Rig {
   }
 
   /** Angles of one joint whose composition matches `target` best, preferring a solution inside the limits. */
-  decompose(joint: number, target: THREE.Quaternion): Record<string, number> {
+  decompose(joint: number, given: THREE.Quaternion): Record<string, number> {
     const { dof } = this.joints[joint];
+    const target = given.clone().normalize(); // a file rounds it: its length off 1 would count as a miss
     if (dof.length === 1) {
       const [name, axis] = dof[0];
       return { [name]: wrap(2 * deg(Math.atan2(axis.x * target.x + axis.y * target.y + axis.z * target.z, target.w))) };

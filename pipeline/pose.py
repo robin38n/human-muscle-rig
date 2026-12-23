@@ -728,18 +728,22 @@ def decompose(axes, q):
     return dict(zip(names[len(names) - len(theta) :], theta))  # a rotation left out stays 0
 
 
+ROUNDED = 1e-6  # of a unit quaternion: solutions this alike differ by the seven decimals that files give a rotation
+
+
 @functools.lru_cache(maxsize=4096)  # a limb that reaches is read anew where it is solved together with the root
 def _decomposed(axes, q):
-    best = None
+    size, found = fit.norm(q), []
+    q = tuple(v / size for v in q)
     for used in [axes[1:], axes] if len(axes) > 3 else [axes]:
         for seed in itertools.product((0.0, -90.0, 90.0), repeat=len(used)):
             theta = [(angle + 180.0) % 360.0 - 180.0 for angle in fit.angles(used, q, seed)]
             error = fit.norm(fit.off(used, q, theta))
-            if best is None or error < best[0]:
-                best = (error, theta)
-            if error < 1e-10:
-                return best[1]
-    return best[1]
+            if error < ROUNDED:
+                return theta
+            found.append((error, theta))
+    least = min(error for error, _ in found)
+    return next(theta for error, theta in found if error < least + ROUNDED)  # the first: from nearest to the rest pose
 
 
 class Own:

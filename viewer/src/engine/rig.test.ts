@@ -203,6 +203,26 @@ describe.skipIf(!meta)("rig on the built model", () => {
     expect(Math.abs(bent.rotation)).toBeLessThan(1e-6);
   });
 
+  it("reads rotations rounded as the baked files round them back as the angles they were made of", () => {
+    let seed = 1;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (const joint of rig.joints.filter((j) => j.dof.length > 1 && !j.driven)) {
+      for (let k = 0; k < 10; k++) {
+        const given = Object.fromEntries(
+          joint.dof.slice(joint.dof.length > 3 ? 1 : 0).map(([name]) => {
+            const [low, high] = rig.limit(joint.index, name);
+            return [name, Math.max(-60, low) + random() * (Math.min(60, high) - Math.max(-60, low))];
+          }),
+        );
+        const q = rig.compose(joint.index, given);
+        const rounded = new THREE.Quaternion(...(q.toArray().map((v) => +v.toFixed(7)) as Quat));
+        const read = rig.decompose(joint.index, rounded);
+        for (const [name, angle] of Object.entries(given))
+          expect(read[name], `${joint.name}.${name}`).toBeCloseTo(angle, 2);
+      }
+    }
+  });
+
   it("finds joint positions that match the rest pose", () => {
     const world = rig.world(rig.solve({}));
     for (const j of rig.joints) expect(world.position[j.index].distanceTo(j.position)).toBeLessThan(1e-9);
