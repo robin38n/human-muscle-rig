@@ -209,7 +209,7 @@ def test_frames_are_read_back_from_the_joints_rotations(built):
         again = {}
         for key, column in together.column.items():
             joint, _, rotation = key.rpartition(".")
-            if rotation not in limits.ARM:
+            if rotation not in limits.ARM and joint not in built.skeleton.driven:
                 again.setdefault(joint, {})[rotation] = float(X[n, column])
         alike = np.abs(np.sum(motion.solve(again) * q[n], axis=1))
         assert np.degrees(2 * np.arccos(np.clip(alike.min(), 0, 1))) < 0.1

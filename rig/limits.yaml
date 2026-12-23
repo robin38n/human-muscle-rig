@@ -57,6 +57,10 @@ limits:
     side_bend: {limit: [-8, 8], easy: [-5, 5]}
     rotation: {limit: [-46, 46], easy: [-36, 36]}
 
+  shoulder:
+    # The collarbone of a hanging arm can be pushed up by 25 +- 5 and drawn down by 14 (ADR 22); overhead a hang turns it
+    # up by some 20 past where the arm's own muscles hold it, which brings the shoulder joint up by 9 cm in all.
+    elevation: {limit: [-10, 25], easy: [-5, 12]}
   scapula:
     protraction: {limit: [-20, 25], easy: [-10, 15]}
     elevation: {limit: [-10, 25], easy: [-5, 15]}
@@ -231,6 +235,9 @@ together:
     by: upper_arm.lift
     at: [60, 180]
     min: {limit: [-10, -1.6]}
+  shoulder_shrug:      # the blade gliding up and the shoulder turned up at the breastbone share one way
+    of: scapula.elevation + shoulder.elevation
+    max: {easy: 15, limit: 30}
   blade_forward:       # a raised arm cannot be pushed forward
     of: scapula.protraction
     by: upper_arm.lift

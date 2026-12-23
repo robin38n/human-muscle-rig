@@ -636,8 +636,11 @@ class Together:
     # ---- the shapes
 
     def _turns(self, X):
-        """{joint: rotations (N, 4)} of the joints that carry shapes, with what the shoulder rhythm adds."""
+        """{joint: rotations (N, 4)} of the joints that carry shapes, with what the shoulder rhythm and other rotations
+        add."""
         sk, turned = self.skeleton, X.copy()
+        for joint, rotation, other, by, share in pose.brought(sk):
+            turned[:, self.column[f"{joint}.{rotation}"]] += share * X[:, self.column[f"{other}.{by}"]]
         for arm in self.arms if self.rhythm else ():
             for joint, parts in pose.split(self.rhythm).items():
                 for rotation, part in parts.items():
@@ -689,6 +692,8 @@ class Together:
                 X[:, columns] = self._read(joint, against_chest.get(joint, q[:, j]))
         for (joint, rotation), (arm, part) in driven.items():  # what the rhythm adds is not the blade's own
             X[:, self.column[f"{joint}.{rotation}"]] -= part * X[:, self.column[f"{arm}.rhythm"]]
+        for joint, rotation, other, by, share in pose.brought(sk):  # nor what another rotation brings with it
+            X[:, self.column[f"{joint}.{rotation}"]] -= share * X[:, self.column[f"{other}.{by}"]]
         return X
 
     def _read(self, joint, q):

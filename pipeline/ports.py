@@ -141,15 +141,19 @@ def cases(motion):
                 "angles": {"forearm_r": {"flexion": 30}, "forearm_l": {"flexion": 30}},
             },
             # the arms at the end of their range behind the body, hanging from a bar, and on the way into it; 4 degrees
-            # out, alone they miss the bar by 7 mm, far from the 0.1 mm at which root and arms are solved together
+            # out, alone they miss the bar by 7 mm, far from the 0.1 mm at which root and arms are solved together. The
+            # trunk is straight there and the shoulders are not drawn up
             "hang_behind": {
                 "base": "chin_up_hang",
                 "angles": {
                     "root": {"flexion": 42.4},
+                    **{joint: {"flexion": 0} for chain in ("spine", "neck") for joint in sk.chains[chain]},
                     **{
                         joint + side: angles
                         for side in ("_r", "_l")
                         for joint, angles in {
+                            "shoulder": {"elevation": 0},
+                            "forearm": {"flexion": 0},
                             "scapula": {"elevation": -5},
                             "upper_arm": {"flexion": arm["flexion"]["limit"][0], "abduction": 4},
                             "radius": {"supination": -170},
@@ -178,6 +182,8 @@ def cases(motion):
                     "scapula_r": {"protraction": 25, "elevation": -10, "upward": 20},
                     "upper_arm_r": {"flexion": 178, "abduction": -10.5},
                     "forearm_r": {"flexion": 145},
+                    "scapula_l": {"elevation": 15},
+                    "shoulder_l": {"elevation": 20},
                     "upper_arm_l": {"flexion": 150, "abduction": -40},
                     "hand_l": {"flexion": -115},
                     "index_01_l": {"flexion": -30},
@@ -198,6 +204,7 @@ def cases(motion):
                     joint + side: angles
                     for side in ("_r", "_l")
                     for joint, angles in {
+                        "shoulder": {"elevation": 0},
                         "scapula": {"elevation": -10},
                         "upper_arm": {"flexion": 10.1, "abduction": -0.4, "rotation": -61.3, "horizontal": 4.2},
                         "forearm": {"flexion": -2.4},

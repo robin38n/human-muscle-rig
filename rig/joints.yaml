@@ -63,19 +63,30 @@ joints:
     driven: true
     dof:
       lift: {axis: [-0.5749, -0.0470, -0.8169]}
-  - name: acromion
+  # Where something other than the arm's own muscles lifts the shoulder, the weight of a body that hangs, the floor under
+  # a handstand or a shrug, a pose turns the collarbone up at the breastbone. The axis lies square to the collarbone and
+  # draws it forward as it rises, as a hang does; the blade turns back on it (`with` under `drivers`), or its lower angle
+  # would swing off the ribs.
+  - name: shoulder
     side: paired
     parent: girdle
+    at: {between: [clavicle, sternum/manubrium]}
+    dof:
+      elevation: {axis: [0.489, 0.635, -0.597]}                         # the shoulder comes up towards the ear
+  - name: acromion
+    side: paired
+    parent: shoulder
     at: {between: [scapula, clavicle]}
     driven: true
     dof:
+      level: {axis: [0.489, 0.635, -0.597]}
       turn: {axis: [-0.5952, 0.7967, 0.1054]}
   # What a pose itself asks of the blade turns it about a point inside the chest, so that it glides on the
   # rib cage instead of swinging off it. The collarbone has no rotations of its own; it keeps pointing at
   # the shoulder blade (see `drivers`).
   - name: clavicle
     side: paired
-    parent: girdle
+    parent: shoulder
     at: {between: [clavicle, sternum/manubrium]}
   - name: scapula
     side: paired
@@ -542,6 +553,9 @@ drivers:
     share: 0.36             # of the elevation beyond `from`
     limit: 55
     split: {girdle.lift: 0.7184, acromion.turn: 0.8043}
+  # Rotations that another one of the same side brings with it: so many degrees for each of its degrees.
+  with:
+    acromion.level: {shoulder.elevation: -0.85}
   # Joints without rotations of their own: `joint` turns so that it keeps pointing at a point that moves
   # with `of`. The collarbone follows the acromion, where it meets the shoulder blade.
   follow:

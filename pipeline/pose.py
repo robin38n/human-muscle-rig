@@ -332,6 +332,18 @@ def split(rule):
     return out
 
 
+def brought(skeleton):
+    """[(joint, rotation, joint, rotation, share)]: rotations of driven joints that another of the same side brings with
+    it (`with` under `drivers` in joints.yaml), so many degrees for each of its degrees."""
+    out = []
+    for target, sources in (skeleton.config or {}).get("drivers", {}).get("with", {}).items():
+        joint, _, name = target.partition(".")
+        for source, share in sources.items():
+            other, _, by = source.partition(".")
+            out += [(joint + side, name, other + side, by, share) for side in ("_r", "_l")]
+    return out
+
+
 def girdle(skeleton, rule, side):
     """Indices of the joints between the trunk and an upper arm, from the trunk outwards: from the first on that the
     shoulder rhythm turns."""
@@ -573,6 +585,11 @@ class Motion:
 
     def driven(self, angles, q):
         """The rotations `q` that the named `angles` give, with those of the joints that other joints drive."""
+        angles = {joint: dict(rotations) for joint, rotations in angles.items()}
+        for joint, name, other, by, share in brought(self.skeleton):
+            own = angles.setdefault(joint, {})
+            own[name] = own.get(name, 0.0) + share * angles.get(other, {}).get(by, 0.0)
+            q[self.skeleton.index(joint)] = self._compose(joint, own)
         self._shoulder_rhythm(angles, q)
         self._follow(q)
         return eased(self.skeleton, q)

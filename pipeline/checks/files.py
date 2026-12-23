@@ -21,10 +21,10 @@ FILES = {"full": {"glb": f"{NAME}.glb", "glbMeshopt": f"{NAME}.meshopt.glb", "us
 BUDGET = {"triangles": 260_000, "cover_triangles": 250_000, "joints": 254, "influences": 4, "draw_calls": 4,
           "cover_draw_calls": 2, "glb_mb": 19.5, "usdz_mb": 16.8}  # fmt: skip
 # the lighter model (ADR 2, D5); GLB and USDZ 2.6 MB by the owner for the cut outlines (ADR 23); meshopt
-# GLB 0.75 and USDZ 3.8 MB with the clips of the 50 joints that move collarbone, blade and the muscles across the
-# shoulder (ADR 9), on the full model's skeleton of 126: 0.8 MB in either model's USDZ, which stores every frame's
+# GLB 0.75 and USDZ 3.8 MB with the clips of the 52 joints that move collarbone, blade and the muscles across the
+# shoulder (ADR 9), on the full model's skeleton of 128: 0.8 MB in either model's USDZ, which stores every frame's
 # turns and places as they are; the USDZ without the timeline 3.0 MB
-LITE_BUDGET = {"triangles": 45_000, "joints": 126, "influences": 4, "draw_calls": 1,
+LITE_BUDGET = {"triangles": 45_000, "joints": 128, "influences": 4, "draw_calls": 1,
                "glb_mb": 2.6, "glb_meshopt_mb": 0.75, "usdz_mb": 3.8, "usdz_noclips_mb": 3.0}  # fmt: skip
 COMPONENT = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
 WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
