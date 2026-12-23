@@ -151,6 +151,20 @@ def test_blending_does_not_jump_across_a_fold():
     assert np.allclose(mixed[len(V) :], 1)
 
 
+def test_what_stands_before_a_straight_front_is_cut_and_the_front_stays():
+    y, z = np.arange(20), np.arange(60)
+    thigh = np.zeros((6, 20, 60), bool)
+    thigh[:] = z <= 20 + y[:, None]  # its front comes forward a cell a row
+    thigh[5, :4] = False  # the column at the midline begins above the lowest row
+    padded = thigh.copy()
+    padded[:, 6:14, :45] = True
+    cut = padded.copy()
+    taken = cover._straight_front(cut, 2, 16, np.array([20.0, 0, 0, 0, 0, 0]))
+    assert (cut[1:5] == thigh[1:5]).all() and taken == (padded & ~cut).sum() > 0
+    assert (cut[0] == padded[0]).all()  # as far as is spared
+    assert (cut[5] <= padded[5]).all() and not (cut[5] & ~thigh[4]).any()
+
+
 def test_neighbouring_depots_share_the_same_triangles_on_a_curved_wall():
     outer = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], float)
     inner = outer - [0, 0, 0.1]

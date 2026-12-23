@@ -61,6 +61,9 @@ CUFF = 0.06  # metres before the finer skin of head, hands and feet over which t
 GROIN_OPEN = 0.025  # radius of the ball that the groin is opened with: what is thinner there goes
 GROIN_BELOW, GROIN_ABOVE = 0.15, 0.02  # metres below and above the pubic symphysis where it is opened
 GROIN_BACK, GROIN_WIDE = 0.05, 0.06  # metres behind the symphysis and to either side of the midline
+# metres below the symphysis between which the front of the inner thighs goes back in a straight line, as the root of
+# what hung there stands before them, and the metres from the midline that it reaches
+GROIN_ROOT, ROOT_WIDE = (0.09, 0.01), 0.03
 SKIN_JOINED = {"upper_arm": 0.14, "thigh": 0.16}  # the upper arm gets its own cut below
 # the slit under the arm: metres to the nearer structure that it needs on each side, how far below where it has less it
 # ends, how fast it rises from there to the front (metres per metre), the highest it goes, down the way from shoulder to
@@ -166,8 +169,25 @@ def _groin(body, lat, occ, log):
     box = tuple(slice(a, b) for a, b in zip(lo, hi))
     taken = occ[box] & ~opened[inner]
     occ[box] &= opened[inner]
-    log(f"groin: {taken.sum() * h**3 * 1e6:.0f} cm3 taken off (half body)")
+    foot, top = (np.searchsorted(ys, ys[j[0]] - below) for below in GROIN_ROOT)
+    outward = np.arange(hi[0] - lo[0])[::-1] * h
+    root = _straight_front(occ[lo[0] : hi[0]], foot, top, np.maximum(outward - ROOT_WIDE, 0) / 2 / h)
+    log(f"groin: {taken.sum() * h**3 * 1e6:.0f} cm3 taken off and {root * h**3 * 1e6:.0f} of its root (half body)")
     return occ
+
+
+def _straight_front(solid, foot, top, spare):
+    """Cut off what stands before the straight way from the front of row `foot` of a solid (x, y, z; in place) to that
+    of row `top`, by more than `spare` (x) cells; a column empty there takes the next one's. Returns how many."""
+    fronts = []
+    for row in (foot, top):
+        there = np.flatnonzero(solid[:, row].any(axis=1))
+        last = solid.shape[2] - 1 - np.argmax(solid[there, row, ::-1], axis=1)
+        fronts.append(np.interp(np.arange(len(solid)), there, last))
+    way = np.linspace(*fronts, top - foot + 1, axis=1)
+    before = solid[:, foot : top + 1] & (np.arange(solid.shape[2]) > (way + spare[:, None])[:, :, None])
+    solid[:, foot : top + 1] &= ~before
+    return before.sum()
 
 
 def _drawn(body, m):
