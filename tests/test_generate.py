@@ -50,6 +50,16 @@ def _half_body(shape):
     return lattice.Body(grid, free, np.zeros(shape), inside, np.zeros(shape))
 
 
+def test_a_voxel_goes_to_the_structure_that_lies_deepest_in_it():
+    body = _half_body((8, 8, 8))
+    block, whole = (slice(2, 6),) * 3, np.indices((4, 4, 4)).reshape(3, -1)
+    first, second = body.number("first"), body.number("second")
+    body.compete(first, block, tuple(whole), np.full(64, -2 * H))
+    body.compete(second, block, tuple(whole), np.where(whole[0] < 2, -3 * H, -H))
+    assert (body.label[2:4, 2:6, 2:6] == second).all() and (body.label[4:6, 2:6, 2:6] == first).all()
+    assert (body.label > 0).sum() == 64 and np.isclose(body.dist[2:4, 2:6, 2:6], -3 * H).all()
+
+
 def test_the_fascia_lies_on_the_back_of_the_muscles_and_takes_what_of_them_comes_out_behind_it():
     shape = (80, 160, 40)
     body = _half_body(shape)

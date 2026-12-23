@@ -100,11 +100,7 @@ def build_body(structures, log=print):
         if raw is not None:
             body.raw[s.id] = np.zeros(grid.shape, bool)
             body.raw[s.id][sl] = raw
-        at = np.unravel_index(at, g.shape)
-        win = d < body.dist[sl][at]
-        at = tuple(a[win] for a in at)
-        body.label[sl][at] = number
-        body.dist[sl][at] = d[win]
+        body.compete(number, sl, np.unravel_index(at, g.shape), d)
 
     generated = {s.generate: s for s in structures if s.generate and s.generate not in MADE}
     unknown = set(generated) - {name for name, _ in generate.ORDER}

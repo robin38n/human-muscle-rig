@@ -52,6 +52,14 @@ class Body:
         self.dist[region] = -H
         return region
 
+    def compete(self, number, block, at, d):
+        """Give a structure those of the voxels `at` (indices in `block`, slices of the lattice) in which it lies, `d`,
+        deeper than the one that has them."""
+        win = d < self.dist[block][at]
+        at = tuple(a[win] for a in at)
+        self.label[block][at] = number
+        self.dist[block][at] = d[win]
+
     def window(self, lo, hi):
         """The block of the lattice between two index corners, as a body of its own that shares the voxels.
 

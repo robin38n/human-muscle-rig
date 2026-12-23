@@ -666,10 +666,7 @@ def _lattice(structures, his, carried, tissue, limb, size, log):
             mask[at] = True
             body.solid[sid] = (block, mask)
             continue
-        win = d < body.dist[own][at]
-        at = tuple(a[win] for a in at)
-        body.label[own][at] = n
-        body.dist[own][at] = d[win]
+        body.compete(n, own, at, d)
     body.inside |= body.label > 0
     return body
 
