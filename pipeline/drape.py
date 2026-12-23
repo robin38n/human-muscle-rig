@@ -37,6 +37,7 @@ AROUND = 8  # rounds of taking a point together with its neighbours to say which
 HEAL, OUT_OF_LINE = 2, 0.001  # turns of giving points that a pose moves this many metres out of line other joints
 ALIKE = 0.004  # metres that a change of a whole joint costs such a point in every pose
 ROUNDS = (300, 500, 120)  # steps with all joints, while that cost grows, and with the four each point keeps, each turn
+AGAIN = (60, 200, 80)  # the same from weights that were fitted before
 CONTACTS = 25  # steps after which the structures beneath are looked up again
 
 
@@ -48,11 +49,12 @@ def poses():
     """The poses of rig/drape.yaml, as rig/motion/ writes them. The bends of a joint come as often as each other, in an
     order of its own."""
     data = load()
-    arms = [dict(zip(("flexion", "abduction", "horizontal", "rotation"), row)) for row in data["arm"]]
+    arms = [{"upper_arm": dict(zip(("flexion", "abduction", "horizontal", "rotation"), row)),
+             "shoulder": dict(zip(("elevation",), row[4:]))} for row in data["arm"]]  # fmt: skip
     legs = [dict(zip(("flexion", "abduction", "rotation"), row)) for row in data["leg"]]
     count = data["times"] * len(arms)
     # steps without a common divisor bring an arm together with another leg each time
-    out = [{"upper_arm": arms[k % len(arms)], "thigh": legs[7 * k % len(legs)]} for k in range(count)]
+    out = [arms[k % len(arms)] | {"thigh": legs[7 * k % len(legs)]} for k in range(count)]
     order = np.random.default_rng(0)
     for name, angles in data["bent"].items():
         joint, rotation = name.split(".")
@@ -121,7 +123,7 @@ class _Sheet:
         self.beside.data = np.maximum(self.beside.data, 0)
 
 
-class _Under:
+class Under:
     """The faces of the structures under the skin, posed: what it lies on."""
 
     def __init__(self, V, m, poses_):
@@ -311,9 +313,10 @@ class _Fit:
         return w, share, np.sqrt((cost * change**2).sum() / poses_ / sheet.area.sum())
 
 
-def fitted(V, F, W, wide, mirror, m, free, log=print):
+def fitted(V, F, W, wide, mirror, m, free, log=print, rounds=ROUNDS):
     """The weights W (n, J) of a skin, those of its points `free` fitted over `poses`; `wide` are W spread over REACH
-    of the skin. Mirrored points keep mirrored weights, and no point has more than four."""
+    of the skin, `rounds` the steps of the search. Mirrored points keep mirrored weights, and no point has more than
+    four."""
     sk = m.skeleton
     M = np.array([matrices(sk, spec) for spec in poses()])
     sheet = _Sheet(V, F, mirror, free)
@@ -329,7 +332,7 @@ def fitted(V, F, W, wide, mirror, m, free, log=print):
         values[np.ix_(moves & (side < MIDDLE[0]), girdle)] = 0
     given /= given.sum(axis=1, keepdims=True)
     H = np.c_[V[at], np.ones(len(at))]
-    under = _Under(V, m, M)
+    under = Under(V, m, M)
     depth = under.rest.query(V[at], workers=-1)[0]
 
     def fit_of(order):
@@ -345,11 +348,11 @@ def fitted(V, F, W, wide, mirror, m, free, log=print):
     fit, takes, barred = fit_of(np.maximum(given, np.where(moves[:, None], spread_out, 0)))
     w, before, strain = fit.descend(fit.start, 1, barred)
     log(f"the skin's weights as given: {before:.2%} of it over twice its length in {len(M)} poses, strain {strain:.3f}")
-    w, _, _ = fit.descend(fit.start, ROUNDS[0], barred)
-    w, _, _ = fit.descend(w, ROUNDS[1], barred, takes)
+    w, _, _ = fit.descend(fit.start, rounds[0], barred)
+    w, _, _ = fit.descend(w, rounds[1], barred, takes)
     spare = fit.beyond(w, takes) | barred
     for turn in range(HEAL + 1):  # settle all together, then give single points out of line other joints
-        w, share, strain = fit.descend(w, ROUNDS[2], spare, alone=True)
+        w, share, strain = fit.descend(w, rounds[2], spare, alone=True)
         full = np.zeros_like(given)
         np.put_along_axis(full, fit.joints, w, axis=1)
         open_ = np.where(side < MIDDLE[0], 0, 1)[:, None] | ~girdle

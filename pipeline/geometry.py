@@ -376,7 +376,11 @@ def _build(log=print):
                 out[s.id] = [(s.id, *simplify(s, *next(surfaces)))]
             tris = sum(len(F) for _, _, F in out[s.id])
             log(f"{s.id:32s} {len(out[s.id]):2d} part(s) {tris:6d} tris")
-    save(body, out)
+    from . import parting, rig  # which needs this module
+
+    skeleton = rig.build(mesh=source_mesh)
+    ends = (skeleton.positions[skeleton.index(name)] for name in ("upper_arm_r", "forearm_r"))
+    save(body, parting.part(body, out, *ends, log))
 
 
 def savez(path, arrays, compressed=False):

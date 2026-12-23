@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from scipy.spatial import Delaunay, cKDTree
 
-from pipeline import breast, catalog, cover, meshops, model, pose, rays, subcutis
+from pipeline import breast, catalog, cover, drape, meshops, model, pose, rays, subcutis, unfold
 from pipeline.paths import BODIES, ROOT, build_of
 
 from .shapes import box, sphere
@@ -247,6 +247,47 @@ def test_the_skin_hardly_stretches_beyond_three_times_in_deep_poses(built, benea
     assert np.average(times > 3, weights=area) < 0.006
 
 
+# arms as people raise them, and the share of the skin round the shoulder that may be drawn to more than twice its
+# length there: people's skin stretches by 53 to 61 % at most, and breaks at 54 +- 17 % when cut out
+RAISED = {
+    "hanging": ({"flexion": 163, "abduction": 12, "rotation": -57}, 21, 0.02),
+    "overhead": ({"flexion": 160}, 6, 0.02),
+    "up at the side": ({"abduction": 148, "rotation": 45}, 8, 0.012),
+    "level at the side": ({"abduction": 80}, 0, 0.002),
+    "level in front": ({"flexion": 90}, 0, 0.003),
+}
+
+
+@pytest.mark.parametrize("arm", RAISED)
+def test_a_raised_arm_shows_an_even_armpit_in_the_right_light(built, arm):
+    """With the fold as low as the muscles touched, 4 % of this skin was beyond twice its length in a hang and 4 to 5 %
+    lit from more than 60 degrees off, at the end of the fold: a jagged edge ran round the arm."""
+    turns, up, most = RAISED[arm]
+    sk, skin = built.skeleton, built.layers["skin"]
+    M = drape.matrices(sk, {"upper_arm": turns, "shoulder": {"elevation": up}})
+    V, F = skin.V.astype(float), skin.F.astype(np.int64)
+    P = pose.skin(V, skin.joints, skin.weights, M)
+    near = np.linalg.norm(np.c_[-np.abs(V[:, 0]), V[:, 1:]] - sk.positions[sk.index("upper_arm_r")], axis=1) < 0.25
+    E = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2)
+    area = np.repeat(meshops.face_areas(V, F), 3)
+    rest = np.linalg.norm(V[E[:, 0]] - V[E[:, 1]], axis=1)
+    here = near[E[:, 0]] & (rest > 5e-4)
+    times = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1)[here] / rest[here]
+    assert np.average(times > 2, weights=area[here]) < most
+    # the normals as an app turns them, against those of the posed skin
+    turned = sum(
+        w[:, None] * np.einsum("nab,nb->na", M[j, :3, :3], skin.N) for j, w in zip(skin.joints.T, skin.weights.T)
+    )
+    turned /= np.maximum(np.linalg.norm(turned, axis=1, keepdims=True), 1e-9)
+    _, same = np.unique(V, axis=0, return_inverse=True)  # along the borders of two colours points are there twice
+    welded = np.zeros((same.max() + 1, 3))
+    welded[same.ravel()] = P
+    there = meshops.vertex_normals(welded, same.ravel()[F])[same.ravel()]
+    off = np.einsum("ij,ij->i", turned, there) < 0.5
+    share = np.bincount(F.ravel(), np.repeat(meshops.face_areas(V, F) / 3, 3), len(V))
+    assert np.average(off[near], weights=share[near]) < 0.03
+
+
 def test_the_armpit_s_fold_is_open_to_its_end(built):
     """Arm and flank lie apart up there too. Where the making of her outline closed the fold its faces shrank to a
     tenth, and a raised arm tore them."""
@@ -258,7 +299,8 @@ def test_the_armpit_s_fold_is_open_to_its_end(built):
     near = np.abs(V - (x + 0.02, y - 0.1, z + 0.04)) < (0.05, 0.05, 0.08)
     gaps = [tree.ray_cast(V[k] + 1e-6 * N[k], N[k], 0.012)[3] for k in np.flatnonzero(near.all(axis=1))]
     gaps = np.array([gap for gap in gaps if gap is not None])
-    assert len(gaps) > 50 and np.quantile(gaps, 0.05) > 0.0025, np.quantile(gaps, [0, 0.05, 0.5])  # 70 and more
+    # cut 2.6 mm wide and more, and evened out until the two sides are unfold.APART from each other at the least
+    assert len(gaps) > 50 and np.quantile(gaps, 0.05) > unfold.APART, np.quantile(gaps, [0, 0.05, 0.5])  # 215 and more
 
 
 def test_the_armpit_s_fold_ends_where_the_axilla_lies(built):

@@ -49,7 +49,9 @@ def _skin(body):
 def test_her_girths_have_the_ratios_of_women_s_to_men_s(monkeypatch):
     monkeypatch.setattr(form, "_his_skin", lambda: _skin(BODIES[0]))
     V, F = _skin(HERS)
-    for limb, off in (("trunk", 0.007), ("leg", 0.004), ("arm", 0.004)):
+    # the armpit's fold, opened and evened out after this, takes 4.1 mm more off the girth of her arm below it than off
+    # his: 0.7 mm of its radius
+    for limb, off in (("trunk", 0.007), ("leg", 0.004), ("arm", 0.005)):
         for _, share, asked, _ in form._asked(limb, np.array(form.spec(HERS)[limb])):
             if limb == "trunk" and share > 0.655:
                 continue  # the breasts come on top
