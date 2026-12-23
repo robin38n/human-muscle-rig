@@ -161,7 +161,7 @@ def _bound(skeleton, structures):
     strings = {sid: spec for name, spec in binding.get("strung", {}).items() for sid in spec.get("muscles", [name])}
     joint = lambda spec: skeleton.index(skeleton.joints(spec["joint"])[0])  # noqa: E731
     outward, cuts = binding.get("outward", {}), binding.get("cut", {})
-    by_field = {s.id for s in structures if s.layer != "bones" and not s.along}
+    by_field = {s.id for s in structures if s.layer != "bones"}
     for name, given in (("strung", strings), ("outward", outward), ("cut", cuts)):
         if unknown := set(given) - by_field:
             raise ValueError(f"binding.{name} names no soft structure handed over by the field: {sorted(unknown)}")
@@ -185,17 +185,11 @@ def _weights(structures, meshes, skeleton, field_, bone_weights, number, log):
         raise ValueError(f"binding.hold names no bone: {sorted(unknown)}")
     strings, outward, cuts = _bound(skeleton, structures)
     spans = {**binding.get("outward", {}), **strings}
-    soft, bones, keys, along, apart = [], [], [], {}, {}
+    soft, bones, keys, apart = [], [], [], {}
     for s in structures:
         for key, V, F in meshes.get(s.id, ()):
             if s.layer == "bones":
                 bones.append((V, F, bone_weights[(s.id, key)], s.paired, s.id in holding))
-                continue
-            if s.along:  # smooth by construction: not evened out, and its neighbours are evened out without it
-                parent, joint = (skeleton.index(skeleton.joints(name)[0]) for name in s.joints)
-                if skeleton.parents[joint] != parent:
-                    raise ValueError(f"{s.id}: along needs a joint and its parent, the parent first")
-                along[(s.id, key)] = skin.ease(skin.along(V, skeleton, joint, *s.along), skeleton, others)
                 continue
             limb = field_.structure_limb[number[s.id]]
             W = field_.sample(V, skeleton.mirror, limb)
@@ -206,7 +200,7 @@ def _weights(structures, meshes, skeleton, field_, bone_weights, number, log):
             if s.id in outward:
                 W = skin.outward(W, V, skeleton, *outward[s.id])
             staged = skin.ease(skin.twist(W, V, skeleton), skeleton, others)
-            if not spans.get(s.id, {}).get("evened", True):  # left out of the evening out, as `along`
+            if not spans.get(s.id, {}).get("evened", True):  # left out of the evening out
                 apart[(s.id, key)] = staged
                 continue
             soft.append((V, F, staged, limb, field_.joined(V), s.paired))
@@ -215,6 +209,14 @@ def _weights(structures, meshes, skeleton, field_, bone_weights, number, log):
     unheld = [k for k, (sid, _) in enumerate(keys) if sid in outward]
     evened = dict(zip(keys, skin.smooth_together(soft, bones, skeleton.mirror, WEIGHT_SMOOTHING, unheld=unheld)))
     evened |= apart
+    for s in (s for s in structures if s.along):  # now, or its neighbours would draw it back
+        parent, joint = (skeleton.index(skeleton.joints(name)[0]) for name in s.joints)  # the meshes are right sides
+        if skeleton.parents[joint] != parent:
+            raise ValueError(f"{s.id}: along needs a joint and its parent, the parent first")
+        *span, blend = s.along
+        for key, V, _ in meshes.get(s.id, ()):
+            handed = skin.ease(skin.along(V, skeleton, joint, *span), skeleton, others)
+            evened[(s.id, key)] += blend * (handed - evened[(s.id, key)])
     for name, spec in binding.get("strung", {}).items():
         parts = [((sid, key), V, F) for sid in spec.get("muscles", [name]) for key, V, F in meshes[sid]]
         given = np.concatenate([evened[part] for part, *_ in parts])
@@ -241,8 +243,6 @@ def _weights(structures, meshes, skeleton, field_, bone_weights, number, log):
             part = s.id, key
             if s.layer == "bones":
                 W = np.tile(bone_weights[part], (len(V), 1))
-            elif s.along:
-                W = along[part]
             else:
                 W = skin.ease(evened[part], skeleton, hinges)
                 if s.joints and s.id not in strings:  # the neighbours it was evened out with may follow others

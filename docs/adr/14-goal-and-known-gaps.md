@@ -39,7 +39,6 @@ What is known to be missing or unchecked today. Item numbers stay as first given
 - **Motion files** must be valid for Xcode and Swift (owner; [ADR 15](15-poses-and-clips-as-data.md)).
 - **The wrap** is continuous ([ADR 11](11-roles-and-stretch.md)).
 - **Unlisted patch pairs** stay undrawn: each covers 20–75 faces, several pair structures that only lie near each other, and every patch adds cells to the contract; the check names them, so one can be listed when an app asks.
-- **Tensor fasciae latae** in front of the hip is accepted ([ADR 12](12-pivoting-on-hands-and-feet.md)).
 - **The reference runtime** stays in the viewer, not a package.
 - **Publishing** (15): the repository is public since 2026-11-28, with its whole history, and released as 1.0.0 on 2026-12-05; a later release is the owner's word. The viewer is online with the model of the last release ([Hosting](viewer-hosting.md)). On GitHub it has no wiki and no project board (owner: a wiki is needless upkeep); its social preview is `docs/img/social-preview.jpg`, the banner's figures at 2:1, set by hand in the settings.
 - **Deep muscles in In use** keep showing through the muscles over them by patches, on both models (owner; [ADR 19](19-structure-colours-regions-islands-shared-cells.md)).
