@@ -83,6 +83,7 @@ from .checks.lengths import (  # noqa: F401
     check_stretch,
     jumps,
 )
+from .checks.raised import check_shoulders
 from .checks.surface import (  # noqa: F401
     SEE_THROUGH,
     check_closed,
@@ -219,6 +220,10 @@ def raised(source, values):
     return check_raised(source.release())
 
 
+def shoulders(source, values):
+    return check_shoulders(source.rigged)
+
+
 def limits_hold(source, values, variant="full"):
     together, ends = source.ends()
     m = source.rigged if variant == "full" else source.lite
@@ -332,6 +337,7 @@ def _table():
         "structures stay apart",
         "broad muscles lie close",
         "limbs out of the trunk",
+        FileCheck("muscles of raised arms", shoulders),
         FileCheck("skin and fat cover", covered),
         FileCheck("skin of raised arms", raised),
         FileCheck("limits hold", limits_hold),

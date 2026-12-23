@@ -1140,7 +1140,7 @@ The release version follows SemVer on this contract. Major: a structure ID, join
 
 ### What an app built on 1.1.0 meets in the next release
 
-- **Another skeleton, so another key.** 126 joints instead of 76. The 76 keep their names and places, but shoulder blade and collarbone hang on two new joints, `acromion` and `girdle`, and 46 more ride on bones to carry the muscles across the shoulder (Your own poses and clips: Shoulder rhythm, Riders). Motion baked on 1.1.0 has to be baked again; an app that turns named angles into rotations itself follows the two rules.
+- **Another skeleton, so another key.** 128 joints instead of 76. The 76 keep their names and places, but shoulder blade and collarbone hang on three new ones on either side, `girdle`, `shoulder` (which a pose may turn: a hang and a shrug draw it up) and `acromion`, and 46 more ride on bones to carry the muscles across the shoulder (Your own poses and clips: Shoulder rhythm, Riders). Motion baked on 1.1.0 has to be baked again; an app that turns named angles into rotations itself follows the two rules.
 - **A face.** The full model has the muscles of face and jaw, eyes and teeth where it had a smooth head. The smooth head is in files of its own (A head without a face), to show in their place.
 - **Skin and fat**, in files of their own (Skin and fat). The main files hold the same four layers as before.
 - **Other ranges** for the spine, neck, hip, thumb and the turn of the upper arm, and rules for what the joints leave each other (`jointRules`, `contact`): a pose inside the old ranges can lie outside of what a body can take (Limits of a pose).
