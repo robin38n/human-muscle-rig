@@ -11,7 +11,7 @@ import sys
 import numpy as np
 import pytest
 
-from pipeline import anchors, build, carry, motionfile, placing, pose
+from pipeline import anchors, carry, motionfile, placing, pose
 from pipeline.paths import BODIES, RIG, ROOT, build_of, dist_of
 from tests.shapes import chain_skeleton
 
@@ -164,10 +164,9 @@ def test_a_joint_that_jumps_to_another_place_in_one_frame_is_found():
 
 @made
 def test_no_joint_of_hers_jumps_in_a_frame():
-    m = pickle.loads((HERS / "model.pkl").read_bytes())
-    motion = pose.Motion(m.skeleton, body=pose.Body(m), anchors=anchors.load(m.skeleton))
-    for clip in build.sample_clips(m, motion):
-        assert carry._jump(m.skeleton, clip)[0] < 0.005, clip["name"]
+    hers = pickle.loads((HERS / "release.pkl").read_bytes())
+    for clip in hers.clips:
+        assert carry._jump(hers.rigged.skeleton, clip)[0] < 0.005, clip["name"]
 
 
 @made

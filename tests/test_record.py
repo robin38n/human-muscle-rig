@@ -7,12 +7,12 @@ import numpy as np
 import pytest
 import yaml
 
-from pipeline import bake, pose, record, stages, verify
-from pipeline.paths import BODIES, BUILD, ROOT
+from pipeline import pose, record, stages, verify
+from pipeline.paths import BODIES, ROOT
+from tests.baked import DATA, failed, judged
 from tests.test_verify import armed_trunk
 
 measured = pytest.mark.parametrize("body_", BODIES)
-pickled = pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
 HOW = "`uv run python -m pipeline record` records the values of the last run on purpose"
 
 
@@ -58,33 +58,28 @@ def test_worse_counts_what_got_worse_beyond_the_noise_and_what_is_on_one_side():
     assert lines == ["pose a, full: balance not measured in this run", "pose c: not recorded"]
 
 
-@pickled
-def test_the_shoulder_behind_the_body_passes_at_the_end_of_its_range_and_with_the_elbows_above_a_bar(tmp_path):
-    path = ROOT / "tests" / "data" / "shoulder_behind.yaml"  # a fixture, not an example (ADR 38)
-    results = bake.run(path, tmp_path, log=lambda *_: None)
-    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
+def test_the_shoulder_behind_the_body_passes_at_the_end_of_its_range_and_with_the_elbows_above_a_bar(models, tmp_path):
+    path = DATA / "shoulder_behind.yaml"  # a fixture, not an example (ADR 38)
+    _, results = judged(path, tmp_path)
+    assert not failed(results), results
     spec = yaml.safe_load(path.read_text())["poses"]["hang_behind"]
     end = yaml.safe_load((ROOT / "rig" / "limits.yaml").read_text())["limits"]["upper_arm"]["flexion"]["limit"][0]
     assert spec["upper_arm"]["flexion"] == end  # the hang stays at the end of the range
 
 
-@pickled
-def test_the_wrist_bent_back_to_the_end_of_its_range_passes_in_a_lean_on_flat_palms(tmp_path):
-    path = ROOT / "tests" / "data" / "wrist_back.yaml"  # a fixture, not an example (ADR 39)
-    results = bake.run(path, tmp_path, log=lambda *_: None)
-    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
+def test_the_wrist_bent_back_to_the_end_of_its_range_passes_in_a_lean_on_flat_palms(models, tmp_path):
+    path = DATA / "wrist_back.yaml"  # a fixture, not an example (ADR 39)
+    _, results = judged(path, tmp_path)
+    assert not failed(results), results
     spec = yaml.safe_load(path.read_text())["poses"]["lean_on_box"]
     end = yaml.safe_load((ROOT / "rig" / "limits.yaml").read_text())["limits"]["hand"]["flexion"]["limit"][0]
     assert spec["hand"]["flexion"] == end  # the lean stays at the end of the range
 
 
-@pickled
-def test_poses_and_clips_that_look_right_pass_and_a_pose_that_looks_wrong_fails(tmp_path):
-    results = bake.run(ROOT / "tests" / "data" / "limits_look_right.yaml", tmp_path / "right", log=lambda *_: None)
-    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
-    with pytest.raises(SystemExit, match=r"check\(s\) failed"):
-        bake.run(ROOT / "tests" / "data" / "limits_look_wrong.yaml", tmp_path / "wrong", log=lambda *_: None)
-    results = {r["name"]: r for r in json.loads((tmp_path / "wrong" / "report.json").read_text())}
+def test_poses_and_clips_that_look_right_pass_and_a_pose_that_looks_wrong_fails(models, tmp_path):
+    _, results = judged(DATA / "limits_look_right.yaml", tmp_path / "right")
+    assert not failed(results), results
+    _, results = judged(DATA / "limits_look_wrong.yaml", tmp_path / "wrong")
     detail = results["see-through"]["detail"]
     assert not results["see-through"]["ok"] and detail.startswith("pose arms_up_blades_turned: "), detail
     assert "of the rays (limit 0.16%), most on " in detail, detail

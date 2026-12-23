@@ -1,13 +1,12 @@
 """The close-view review (ADR 23): the camera range, the frames and views it renders."""
 
 import json
-import pickle
 
 import numpy as np
 import pytest
 
 from pipeline import build, closeups, pose
-from pipeline.paths import BUILD, DIST
+from pipeline.paths import DIST
 
 
 def test_the_closest_view_is_about_half_the_figure_at_each_field_of_view():
@@ -22,19 +21,11 @@ def test_turned_is_the_angle_between_rotations():
     assert closeups._turned(q, np.array([pose.IDENTITY, pose.IDENTITY])) == pytest.approx([0, np.pi / 2])
 
 
-built = pytest.mark.skipif(
-    not all(p.exists() for p in (BUILD / "model.pkl", DIST / f"{build.NAME}.json")), reason="build the models first"
-)
-
-
 @pytest.fixture(scope="module")
-def rigged():
-    m = pickle.loads((BUILD / "model.pkl").read_bytes())
-    motion = pose.Motion.of(m)
-    return m, motion, build.sample_clips(m, motion)
+def rigged(release):
+    return release.rigged, pose.Motion.of(release.rigged), release.clips
 
 
-@built
 def test_every_public_pose_and_each_clips_keys_check_at_and_deepest_frame_once(rigged):
     m, motion, clips = rigged
     found = closeups.frames(m, motion, clips)
@@ -53,7 +44,6 @@ def test_every_public_pose_and_each_clips_keys_check_at_and_deepest_frame_once(r
             assert len(q) - 1 not in frames  # a loop's last frame is its first
 
 
-@built
 def test_the_views_aim_at_the_upper_and_lower_half_and_show_every_colouring(rigged):
     m, motion, clips = rigged
     meta = json.load(open(DIST / f"{build.NAME}.json"))

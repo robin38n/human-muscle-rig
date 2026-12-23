@@ -363,12 +363,9 @@ def test_two_coverings_cannot_share_a_cell(tmp_path):
 built = pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
 
 
-@built
-def test_on_the_full_model_every_listed_pair_is_found_and_every_other_face_keeps_its_cell():
-    m = pickle.loads((BUILD / "model.pkl").read_bytes())
-    before = dict(m.layers)
-    entries = patches.load()
-    found = patches.apply(m, "full", entries)
+def test_on_the_full_model_every_listed_pair_is_found_and_every_other_face_keeps_its_cell(release):
+    m, before = release.full, release.rigged.layers
+    entries, found = patches.load(), release.patches["full"]
     cell_of = {i.id: i.cell for i in m.instances}
     owner = {}
     for e in entries:

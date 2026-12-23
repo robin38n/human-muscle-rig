@@ -12,6 +12,7 @@ import yaml
 from pipeline import bake, build, check_run, compact, examples, motionfile, placing, pose
 from pipeline.checks import lengths
 from pipeline.paths import BUILD, DIST, RIG, ROOT
+from tests.baked import failed, judged
 from tests.shapes import armed_model, chain_skeleton
 
 # ---- the format
@@ -291,14 +292,7 @@ def test_the_build_bakes_the_examples_as_pipeline_motion_does_for_the_swift_chec
         assert all(len(q) == clip["frames"] for q in frames["rotations"].values())
 
 
-pickled = pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
-
-
-@pickled
-def test_the_examples_bake_as_the_repo_poses_and_clips_do(tmp_path):
-    from pipeline import model
-
-    m = model.build(lambda *_: None)
+def test_the_examples_bake_as_the_repo_poses_and_clips_do(m, tmp_path):
     repo = pose.Motion.of(m)
     (tmp_path / "motion.json").write_text(examples.dumps(examples.examples(repo)))
     shipped = pose.Motion(m.skeleton, tmp_path / "motion.json")
@@ -338,14 +332,11 @@ OWN = {
 }
 
 
-@pickled
-def test_the_command_bakes_a_files_own_places_and_fails_a_hand_held_on_one_it_does_not_reach(tmp_path):
+def test_the_command_bakes_a_files_own_places_and_fails_a_hand_held_on_one_it_does_not_reach(models, tmp_path):
     folder = mine(tmp_path / "mine", {"own.json": OWN})
-    with pytest.raises(SystemExit, match=r"check\(s\) failed"):
-        bake.run(folder, tmp_path / "out", log=lambda *_: None)
-    report = {r["name"]: r for r in json.loads((tmp_path / "out" / "report.json").read_text())}
-    assert [n for n, r in report.items() if not r["ok"]] == ["anchors and props", "anchors and props, lite"]
-    assert re.search(r"flat_palm_(r|l) off hip_point_\1 by", report["anchors and props"]["detail"])  # the arms hang
+    _, results = judged(folder, tmp_path / "out")
+    assert failed(results) == ["anchors and props", "anchors and props, lite"], results
+    assert re.search(r"flat_palm_(r|l) off hip_point_\1 by", results["anchors and props"]["detail"])  # the arms hang
     baked = json.loads((tmp_path / "out" / "baked.json").read_text())
     place = {"joint": "pelvis", "offset": [0.09, 0.05, 0.12], "region": ["pelvis"], "within": 0.03, "facing": [0, 0, 1]}
     assert baked["anchors"]["hip_point_l"] == place  # mirrored, in the metadata's form
@@ -383,13 +374,12 @@ PASSING = {
 
 
 @pytest.fixture(scope="module")
-def passing(tmp_path_factory):
+def passing(models, tmp_path_factory):
     folder = mine(tmp_path_factory.mktemp("motion") / "mine", PASSING)
     out = folder.parent / "out"
     return bake.run(folder, out, log=lambda *_: None), out
 
 
-@pickled
 def test_a_new_pose_within_the_limits_passes(passing):
     results, out = passing
     assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
@@ -411,8 +401,7 @@ def test_a_new_pose_within_the_limits_passes(passing):
     motionfile.check(json.loads((out / "motion.json").read_text()), "motion.json")
 
 
-@pickled
-def test_a_pose_beyond_a_limit_fails_the_range_of_motion(tmp_path):
+def test_a_pose_beyond_a_limit_fails_the_range_of_motion(models, tmp_path):
     folder = mine(tmp_path / "mine", {"far.json": {"poses": {"too_far": {"angles": {"forearm_r": {"flexion": 155}}}}}})
     with pytest.raises(SystemExit, match=r"check\(s\) failed"):
         bake.run(folder, tmp_path / "out", log=lambda *_: None)
@@ -421,8 +410,7 @@ def test_a_pose_beyond_a_limit_fails_the_range_of_motion(tmp_path):
     assert report["range of motion"]["detail"].startswith("pose too_far: forearm_r.flexion 155 outside -8..150")
 
 
-@pickled
-def test_an_error_in_a_check_fails_the_command_there_after_those_before_it(tmp_path, monkeypatch):
+def test_an_error_in_a_check_fails_the_command_there_after_those_before_it(models, tmp_path, monkeypatch):
     def broken(*_):
         raise RuntimeError("the rays broke")
 
@@ -437,7 +425,6 @@ def test_an_error_in_a_check_fails_the_command_there_after_those_before_it(tmp_p
                       "balance"]  # fmt: skip
 
 
-@pickled
 def test_the_stretch_of_the_new_poses_and_clips_is_judged_by_the_builds_bounds(passing):
     results, _ = passing
     stretch = next(r for r in results if r["name"] == "stretch")
@@ -445,35 +432,29 @@ def test_the_stretch_of_the_new_poses_and_clips_is_judged_by_the_builds_bounds(p
     assert "neutral" not in stretch["detail"] and "sweeps" not in stretch["detail"]  # the model's, judged by the build
 
 
-@pickled
-def test_a_pose_that_stretches_a_muscle_past_the_bounds_fails_the_stretch_and_no_body_takes_it(tmp_path, monkeypatch):
+def test_a_pose_that_stretches_a_muscle_past_the_bounds_fails_the_stretch_and_no_body_takes_it(
+    models, tmp_path, monkeypatch
+):
     monkeypatch.setattr(lengths, "STRETCH_BOUNDS", (0.25, 2.0))  # no pose within the ranges is known to pass 2.5
     arm = {  # each rotation within its range: of 3000 random poses the rules leave none stretches a muscle past 1.9
         "upper_arm": {"horizontal": -45, "flexion": 80, "abduction": 170, "rotation": 30},
         "scapula": {"protraction": -20, "upward": 60},
     }
     folder = mine(tmp_path / "mine", {"far.json": {"poses": {"overhead": {"angles": arm}}}})
-    with pytest.raises(SystemExit, match=r"check\(s\) failed"):
-        bake.run(folder, tmp_path / "out", log=lambda *_: None)
-    report = {r["name"]: r for r in json.loads((tmp_path / "out" / "report.json").read_text())}
+    _, report = judged(folder, tmp_path / "out")
     assert not report["range of motion"]["ok"] and "past its end by arm_turn" in report["range of motion"]["detail"]
     assert not report["stretch"]["ok"]
     assert re.match(r"\w+ in pose overhead 2\.\d\d outside \(0\.25, 2\.0\);", report["stretch"]["detail"])
 
 
-@pickled
-def test_the_command_takes_the_stretch_paths_from_the_model_as_the_build_writes_them_to_the_metadata():
-    from pipeline import model, stretch
+def test_the_command_takes_the_stretch_paths_from_the_model_as_the_build_writes_them_to_the_metadata(m):
+    from pipeline import stretch
 
-    path = DIST / "human-muscle-rig.json"
-    if not path.exists():
-        pytest.skip("build the model first")
-    listed = {s["id"]: s["attachments"] for s in json.loads(path.read_text())["structures"] if "attachments" in s}
-    m = model.build(lambda *_: None)
+    structures = json.loads((DIST / "human-muscle-rig.json").read_text())["structures"]
+    listed = {s["id"]: s["attachments"] for s in structures if "attachments" in s}
     assert stretch.describe(m.skeleton, stretch.model_paths(m)) == listed
 
 
-@pickled
 def test_a_clip_that_pins_hands_and_feet_is_placed(passing):
     results, out = passing
     clip = json.loads((out / "baked.json").read_text())["clips"][0]
@@ -492,7 +473,6 @@ def test_a_clip_that_pins_hands_and_feet_is_placed(passing):
     assert anchors_["ok"] and anchors_["detail"].startswith("122 of 123 poses and frames held")  # all but `reach`
 
 
-@pickled
 def test_a_pose_built_on_an_example_by_base_resolves(passing):
     _, out = passing
     pose_ = json.loads((out / "motion.json").read_text())["poses"]["low_hang"]
@@ -508,11 +488,7 @@ def test_a_pose_built_on_an_example_by_base_resolves(passing):
 BASE_RULE = ROOT / "tests" / "data" / "base-rule.motion.json"  # the viewer's test reads the same file and angles
 
 
-@pickled
-def test_a_base_is_the_example_as_written_and_the_viewer_gives_the_same_angles():
-    from pipeline import model
-
-    m = model.build(lambda *_: None)
+def test_a_base_is_the_example_as_written_and_the_viewer_gives_the_same_angles(m):
     repo = pose.Motion.of(m)
     mine = pose.Motion(m.skeleton, [RIG / "motion", BASE_RULE], body=repo.body, anchors=repo.anchors)
     expected = json.loads(BASE_RULE.with_name("base-rule.angles.json").read_text())

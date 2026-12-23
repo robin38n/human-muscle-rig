@@ -3,30 +3,15 @@ leave free until its centre of mass lies in the upright plane through it, under 
 holds that leave no such axis are refused by name, and a file without the option bakes as before."""
 
 import copy
-import json
 
 import numpy as np
 import pytest
 import yaml
 
-from pipeline import anchors, bake, masses, model, placing, pose
-from pipeline.paths import BUILD, DIST, RIG, ROOT
+from pipeline import anchors, masses, placing, pose
+from tests.baked import DATA, failed, judged, motion_of
 
-DATA = ROOT / "tests" / "data"
-pickled = pytest.mark.skipif(
-    not ((BUILD / "model.pkl").exists() and (DIST / "human-muscle-rig.json").exists()), reason="build the model first"
-)
 CLIP = "legs_raised_and_lowered"
-
-
-@pytest.fixture(scope="module")
-def m():
-    return model.build(lambda *_: None)
-
-
-def motion_of(m, *paths):
-    sk = m.skeleton
-    return pose.Motion(sk, [RIG / "motion", *paths], body=pose.Body(m), anchors=anchors.load(sk))
 
 
 def as_written(motion):
@@ -44,7 +29,6 @@ def about_x(q):
     return float(np.degrees(2 * np.arctan2(q[0], q[3])))
 
 
-@pickled
 def test_a_pose_placed_by_gravity_hangs_under_the_bar_or_stands_over_it_without_a_turn_by_hand(m):
     sk = m.skeleton
     motion = motion_of(m, DATA / "plumb.yaml")
@@ -85,7 +69,6 @@ clips:
 """
 
 
-@pickled
 def test_holds_that_leave_no_turn_free_more_than_one_or_one_about_an_upright_axis_are_refused_by_name(m, tmp_path):
     (tmp_path / "refused.yaml").write_text(REFUSED)
     motion = motion_of(m, tmp_path / "refused.yaml")
@@ -106,7 +89,6 @@ def test_holds_that_leave_no_turn_free_more_than_one_or_one_about_an_upright_axi
             placing.place_clip(m, motion, name, q, lift)
 
 
-@pickled
 def test_a_clip_places_the_keys_that_stop_by_gravity_and_eases_the_turn_between_them(m):
     sk = m.skeleton
     motion = motion_of(m, DATA / "plumb.yaml").only(clips=(CLIP,))
@@ -134,17 +116,14 @@ def test_a_clip_places_the_keys_that_stop_by_gravity_and_eases_the_turn_between_
     )
 
 
-@pickled
-def test_a_file_placed_by_gravity_passes_every_check_and_fails_by_the_balance_alone_without_it(tmp_path):
-    results = bake.run(DATA / "plumb.yaml", tmp_path / "plumb", log=lambda *_: None)
-    assert all(r["ok"] for r in results), [r for r in results if not r["ok"]]
+def test_a_file_placed_by_gravity_passes_every_check_and_fails_by_the_balance_alone_without_it(models, tmp_path):
+    _, results = judged(DATA / "plumb.yaml", tmp_path / "plumb")
+    assert not failed(results), results
     data = yaml.safe_load((DATA / "plumb.yaml").read_text())
     for spec in data["poses"].values():
         spec.pop("plumb")
     for spec in data["clips"].values():
         spec["keys"] = [key[:2] for key in spec["keys"]]
     (tmp_path / "written.yaml").write_text(yaml.safe_dump(data))
-    with pytest.raises(SystemExit, match=r"check\(s\) failed"):
-        bake.run(tmp_path / "written.yaml", tmp_path / "written", log=lambda *_: None)
-    report = {r["name"]: r for r in json.loads((tmp_path / "written" / "report.json").read_text())}
-    assert [n for n, r in report.items() if not r["ok"]] == ["balance"]
+    _, results = judged(tmp_path / "written.yaml", tmp_path / "written")
+    assert failed(results) == ["balance"], results

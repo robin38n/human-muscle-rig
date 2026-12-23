@@ -1,7 +1,6 @@
 """Colours that read clean (ADR 19): the regions a palette paints on a structure and their islands and teeth."""
 
 import json
-import pickle
 
 import numpy as np
 import pytest
@@ -68,19 +67,10 @@ def test_colours_that_read_as_one_make_one_region():
     assert _alike(oklab([GREY, np.array(GREY) + 1, RED])) == (0, 0, 1)
 
 
-built = pytest.mark.skipif(
-    not all(p.exists() for p in (BUILD / "model.pkl", BUILD / "lite.pkl", DIST / "human-muscle-rig.json")),
-    reason="build the models first",
-)
-
-
-@built
 @pytest.mark.parametrize("variant", ["full", "lite"])
-def test_the_flank_in_the_bottom_of_the_squat_in_use_reads_clean(variant):
+def test_the_flank_in_the_bottom_of_the_squat_in_use_reads_clean(release, variant):
     # the owner's case: the transversus abdominis holds under the external oblique, which has no role
-    m = pickle.loads((BUILD / ("model.pkl" if variant == "full" else "lite.pkl")).read_bytes())
-    lattice = patches.Lattice.load()
-    patches.apply(m, variant, lattice=lattice)
+    m, lattice = getattr(release, variant), patches.Lattice.load()
     meta = json.load(open(DIST / "human-muscle-rig.json"))
     spec = json.load(open(BUILD / "verify" / "shots.json"))
     cell_of = {s["id"]: s["cell"] for s in meta["structures"]}

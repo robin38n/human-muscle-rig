@@ -6,12 +6,11 @@ import json
 import numpy as np
 import pytest
 
-from pipeline import anchors, build, examples, placing, ports, verify
-from pipeline.paths import BUILD, DIST
+from pipeline import anchors, build, examples, placing, ports, pose, verify
+from pipeline.paths import DIST
 
 META = DIST / f"{build.NAME}.json"
 built = pytest.mark.skipif(not META.exists(), reason="build the model first")
-pickled = pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
 
 
 def shipped():
@@ -20,10 +19,7 @@ def shipped():
 
 
 @pytest.fixture(scope="module")
-def rigged():
-    from pipeline import model, pose
-
-    m = model.build(lambda *_: None)
+def rigged(m):
     return m, pose.Motion.of(m)
 
 
@@ -36,7 +32,6 @@ def test_the_file_is_small_and_summed_with_the_release():
 
 
 @built
-@pickled
 def test_the_pipeline_writes_the_file_again_byte_for_byte(rigged):
     m, motion = rigged
     meta, _ = shipped()
@@ -200,7 +195,6 @@ def taken(name, meta, surfaces, gltf, accessor):
 
 
 @built
-@pickled
 def test_the_surface_rule_takes_from_the_glb_the_points_the_pipeline_rests_with(rigged):
     m, motion = rigged
     meta, data = shipped()

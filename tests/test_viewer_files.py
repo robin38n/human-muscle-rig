@@ -13,6 +13,7 @@ import pytest
 
 from pipeline import motionfile, pose
 from pipeline.paths import BUILD, RIG, ROOT
+from tests.baked import motion_of
 
 SAVED = ROOT / "tests" / "data" / "viewer-saved.motion.json"
 CLIP = ROOT / "tests" / "data" / "viewer-clip.motion.json"
@@ -40,11 +41,7 @@ def test_a_saved_file_is_in_the_public_format_and_read_back():
     assert read["setups"]["box_step"]["props"][0]["id"] == "step"
 
 
-@pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
-def test_the_pipeline_solves_every_pose_and_samples_every_clip_of_a_saved_file():
-    from pipeline import model
-
-    m = model.build(lambda *_: None)
+def test_the_pipeline_solves_every_pose_and_samples_every_clip_of_a_saved_file(m):
     motion = pose.Motion(m.skeleton, [RIG / "motion", SAVED])
     for name in motionfile.load(SAVED)["poses"]:
         q, _ = motion.local(name)
@@ -92,22 +89,19 @@ def test_a_saved_clip_that_lets_go_of_a_hand_is_read_back_with_the_key_that_lets
     assert clip["keys"][3][2]["hold"] == {"flat_palm": {"prop": "floor"}, "ball": {"prop": "floor"}}
 
 
-@pytest.mark.skipif(not (BUILD / "model.pkl").exists(), reason="build the model first")
 @pytest.mark.parametrize(
     ("path", "frames", "held"),
     [(CLIP, 97, [0, 1.6, 2.7]), (ARMS, 73, None), (LETGO, 73, [0, 1.2, 2.4])],
     ids=lambda value: value.name if hasattr(value, "name") else None,
 )
-def test_pipeline_motion_bakes_a_saved_clip_and_writes_what_the_viewer_plays_it_against(path, frames, held):
+def test_pipeline_motion_bakes_a_saved_clip_and_writes_what_the_viewer_plays_it_against(m, path, frames, held):
     """Baked as `pipeline motion` bakes it (bake.run), into build/verify/<file>.json with the surfaces its holds rest
     with, for viewer/src/engine/making.test.ts."""
-    from pipeline import anchors, bake, build, fixtures, model
+    from pipeline import bake, build, fixtures
 
-    m = model.build(lambda *_: None)
     sk = m.skeleton
     own = motionfile.load(path, strict=True)
-    every = pose.Motion(sk, [RIG / "motion", path], body=pose.Body(m), anchors=anchors.load(sk))
-    motion = every.only(own["poses"], own["clips"])
+    motion = motion_of(m, path).only(own["poses"], own["clips"])
     clips = build.sample_clips(m, motion)
     baked = [bake.baked_clip(sk, clip) for clip in clips]
     assert [(c["name"], c["frames"], c["loop"]) for c in baked] == [("my_clip", frames, True)]
