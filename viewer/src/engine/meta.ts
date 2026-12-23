@@ -23,8 +23,6 @@ export interface Layer {
   /** Further ranges of its cells, each first and last, beside `cells`. */
   moreCells?: [number, number][];
   defaultColor: Rgb;
-  /** Over the other layers (the skin and the fat beneath it): hidden at first, and never what the figure stands on. */
-  cover?: boolean;
 }
 
 export interface Structure {
@@ -202,6 +200,12 @@ export interface LiteVariant {
   layers: { id: string; index: number }[];
   modes: Mode[];
   doubleSided: boolean;
+}
+
+/** The skin and the fat beneath it, over the full model on the same skeleton: never what the figure stands on. */
+export interface Cover {
+  files: { glbMeshopt: string };
+  layers: Layer[];
 }
 
 /** A head without a face, on the same skeleton: `head` for the layers beneath the cover, `head_skin` for the skin. */
@@ -405,6 +409,7 @@ export interface Meta {
   palette: Palette;
   layers: Layer[];
   variants?: { lite?: LiteVariant };
+  cover?: Cover;
   plainHead?: PlainHead;
   patches?: Patch[];
   structures: Structure[];
@@ -434,3 +439,6 @@ export interface ViewSpec {
   center: Vec3;
   height: number;
 }
+
+/** The full model's layers, then those of the cover over them. */
+export const layersOf = (meta: Meta): Layer[] => [...meta.layers, ...(meta.cover?.layers ?? [])];

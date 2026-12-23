@@ -33,20 +33,14 @@
         "uv": {"type": "string"}
       }
     },
-    "layers": {
-      "type": "array",
-      "items": {
-        "type": "object", "additionalProperties": false,
-        "required": ["id", "index", "usdPrim", "defaultColor", "cells", "triangles"],
-        "properties": {
-          "id": {"enum": ["muscles", "bones", "connective", "shell", "fat", "skin"]},
-          "index": {"type": "integer"}, "usdPrim": {"type": "string"},
-          "defaultColor": {"$ref": "#/$defs/rgb"},
-          "cells": {"$ref": "#/$defs/cellRange"},
-          "moreCells": {"description": "Further ranges of cells of the layer, each first and last, beside `cells`.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/cellRange"}},
-          "triangles": {"type": "integer"},
-          "cover": {"const": true, "description": "A layer over the others: the skin, and the subcutaneous fat beneath it. Hidden unless the app shows it, and left out wherever the figure is placed or held, which goes by the other layers."}
-        }
+    "layers": {"type": "array", "items": {"$ref": "#/$defs/layer"}},
+    "cover": {
+      "description": "The skin and the subcutaneous fat beneath it, on the same skeleton in files of their own, for an app that shows them: load the file beside the full model, give it the same joint transforms and palette, and leave out what a shown layer hides (`coveredBy`; under the skin everything). The figure is placed and held by `layers` alone.",
+      "type": "object", "additionalProperties": false, "required": ["files", "layers"],
+      "properties": {
+        "files": {"type": "object", "additionalProperties": false, "required": ["glb", "glbMeshopt", "usdz"],
+                  "properties": {"glb": {"type": "string"}, "glbMeshopt": {"type": "string"}, "usdz": {"type": "string"}}},
+        "layers": {"description": "Its parts, in the order of `index`: `fat`, then `skin`.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/layer"}}
       }
     },
     "variants": {
@@ -309,6 +303,18 @@
   "$defs": {
     "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
     "variantList": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["full", "lite"]}},
+    "layer": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "index", "usdPrim", "defaultColor", "cells", "triangles"],
+      "properties": {
+        "id": {"enum": ["muscles", "bones", "connective", "shell", "fat", "skin"]},
+        "index": {"type": "integer"}, "usdPrim": {"type": "string"},
+        "defaultColor": {"$ref": "#/$defs/rgb"},
+        "cells": {"$ref": "#/$defs/cellRange"},
+        "moreCells": {"description": "Further ranges of cells of the layer, each first and last, beside `cells`.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/cellRange"}},
+        "triangles": {"type": "integer"}
+      }
+    },
     "cellRange": {"description": "The first and the last cell of a range.", "type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2},
     "vec3": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
     "range": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},

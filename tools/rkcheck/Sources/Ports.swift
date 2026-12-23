@@ -221,8 +221,7 @@ extension Checker {
             for hold in values.holds ?? [] { anchors(hold.hold, clip) }
             for entry in values.reach ?? [] where entry.reach.contains(where: { dof[$0] == nil }) { failures.append("\(clip): reach") }
         }
-        let contactLayers = meta.layers.filter { $0.cover != true }.map(\.id)
-        if Set(ports.surfaces.vertices.keys) != Set(contactLayers) { failures.append("surfaces: layers") }
+        if Set(ports.surfaces.vertices.keys) != Set(meta.layers.map(\.id)) { failures.append("surfaces: layers") }
         for anchor in ports.surfaces.points.keys where anchor != "floor" && meta.anchors[anchor] == nil {
             failures.append("surfaces: no anchor \(anchor)")
         }

@@ -47,7 +47,7 @@ struct LayerMapping {
 
     /// Builds the material list for one shot from the file's original materials.
     ///
-    /// Reference shots omit skin and fat. In isolate and xray soft layers draw only the highlighted cells and the
+    /// normal: everything opaque. isolate and xray: soft layers draw only the highlighted cells (cutout), and the
     /// patch cells of highlighted coverings. xray adds the veil, see `veil`. With `doubleSided` (the lighter model)
     /// no face is culled, as an app that replaces its material does (docs/INTEGRATION.md).
     static func configure(originals: [any Material], layers: [Metadata.Layer], mapping: LayerMapping, meta: Metadata,
@@ -66,10 +66,7 @@ struct LayerMapping {
             m.blending = .opaque
             m.opacityThreshold = nil
             if doubleSided { m.faceCulling = .none }
-            if layer.cover == true {
-                m.blending = .transparent(opacity: .init(scale: 0))
-                m.opacityThreshold = 0.5
-            } else if solidOnly && layer.id != "bones" {
+            if solidOnly && layer.id != "bones" {
                 // Cutout needs a separate opacity texture: alpha in the base colour texture is ignored for
                 // the threshold test (everything gets discarded), and using the colour palette as opacity
                 // reads its colour, not its alpha. A raw white/black mask plus opacityThreshold works.
@@ -100,7 +97,7 @@ struct LayerMapping {
                 throw RKError("material for layer \(layer.id) is not a PhysicallyBasedMaterial")
             }
             m.baseColor = .init(tint: .white, texture: .init(try texture(image), sampler: sampler))
-            if layer.id == "bones" || layer.cover == true {
+            if layer.id == "bones" {
                 m.blending = .transparent(opacity: .init(scale: 0))
                 m.opacityThreshold = 0.5  // discards the whole layer
             } else {

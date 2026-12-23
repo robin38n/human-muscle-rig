@@ -8,20 +8,21 @@ import { FLOOR, type Anchor, type Held, type Skin, type Surface, type Target, Ho
 import { type Played, reachOf } from "../engine/keys";
 import type { Making } from "../engine/making";
 import { type Guide, type Segment, centreOfMass, createGuide, guideTop, segmentsOf } from "../engine/mass";
-import type {
-  Clip,
-  Head,
-  Hold,
-  Meta,
-  Mode,
-  MotionFile,
-  Patch,
-  Pose,
-  PropSpec,
-  Structure,
-  Use,
-  Variant,
-  Vec3,
+import {
+  type Clip,
+  type Head,
+  type Hold,
+  type Meta,
+  type Mode,
+  type MotionFile,
+  type Patch,
+  type Pose,
+  type PropSpec,
+  type Structure,
+  type Use,
+  type Variant,
+  type Vec3,
+  layersOf,
 } from "../engine/meta";
 import { Mirror } from "../engine/mirror";
 import * as model from "../engine/model";
@@ -312,8 +313,8 @@ export class Figure {
    * lighter one shows it: without its cover. */
   applyLayers() {
     const layers = this.#choices.layers;
-    const cover = new Set(this.meta.layers.filter((l) => l.cover).map((l) => l.id));
-    const all = Object.fromEntries(Object.keys(layers).map((id) => [id, !cover.has(id)]));
+    const own = new Set(this.meta.layers.map((l) => l.id));
+    const all = Object.fromEntries(Object.keys(layers).map((id) => [id, own.has(id)]));
     const covered = this.#covered();
     const shown = Object.fromEntries(Object.entries(layers).map(([id, on]) => [id, on && !covered.layers.has(id)]));
     const full = this.models.full!;
@@ -342,12 +343,15 @@ export class Figure {
   #covered(): { layers: Set<string>; cells: Set<number> } {
     const none = { layers: new Set<string>(), cells: new Set<number>() };
     if (this.#choices.mode !== "normal" || this.variant === "lite" || this.compare) return none;
-    const cover = this.meta.layers.filter((l) => l.cover && this.#choices.layers[l.id]).map((l) => l.id);
+    const cover = (this.meta.cover?.layers ?? []).filter((l) => this.#choices.layers[l.id]).map((l) => l.id);
     const covers = this.meta.structures.filter((s) => cover.includes(s.layer));
     const there = covers.filter((s) => !this.#choices.hidden.has(s.cell));
     const all = (layer: string) => covers.every((s) => s.layer !== layer || there.includes(s));
     if (cover.includes("skin") && all("skin")) {
-      return { layers: new Set(this.meta.layers.filter((l) => l.id !== "skin").map((l) => l.id)), cells: none.cells };
+      return {
+        layers: new Set(layersOf(this.meta).flatMap((l) => (l.id === "skin" ? [] : [l.id]))),
+        cells: none.cells,
+      };
     }
     if (!cover.length) return none;
     const shown = new Set(there.map((s) => s.id));
@@ -1245,16 +1249,16 @@ export async function loadFigure(
   const own = body.id === "male" ? shelf : `${shelf}${body.id}/`; // the library of each body in a folder of its own
   const load = (v: Variant) =>
     model.loadModel(base + files[v], meta, palette, veilPalette, v, v === "full" ? progress : undefined);
-  const [loaded, head, setups, motion, shelved] = await Promise.all([
+  const [loaded, beside, setups, motion, shelved] = await Promise.all([
     Promise.all(variants.map(load)),
-    meta.plainHead && model.loadPlainHead(base + meta.plainHead.files.glb),
+    model.loadBeside(base, meta),
     loadSetups(base, meta, materials),
     examples(),
     readLibrary(own),
   ]);
   const figures: FigureParts["figures"] = Object.fromEntries(variants.map((v, i) => [v, loaded[i]]));
   const outline = Outline.of((figures.lite ?? figures.full)!, meta); // the lighter model has the same skin in fewer points
-  if (head && figures.full) model.addPlainHead(figures.full, head, meta, palette, veilPalette);
+  if (figures.full) model.addBeside(figures.full, beside, palette, veilPalette);
   const drawn = { figures, setups, materials, palette, veilPalette, outline };
   return { meta, body, files, start, motion, library: shelved, ...drawn };
 }

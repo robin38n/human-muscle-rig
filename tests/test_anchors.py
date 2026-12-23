@@ -6,7 +6,7 @@ import jsonschema
 import numpy as np
 import pytest
 
-from pipeline import anchors, balance, catalog, check_run, limbs, limits, pose, props, rig, verify
+from pipeline import anchors, balance, check_run, limbs, limits, pose, props, rig, verify
 from pipeline.anchors import PIN, Anchor
 from pipeline.checks import holds
 from pipeline.paths import BODIES, BUILD, DIST, PROJECT, ROOT, dist_of
@@ -787,17 +787,17 @@ def chin_up(request):
     meta, sk = _skeleton_from(path)
     bar = next(p for p in meta["setups"]["pullup_bar"]["props"] if p["id"] == "bar")
     file = folder / meta["files"]["glb"]
-    return sk, bar, verify.read_glb(file), verify.glb_clips(file)["chin_up"]
+    meshes = {False: verify.read_glb(file), True: verify.read_glb(folder / meta["cover"]["files"]["glb"])}
+    return sk, bar, meshes, verify.glb_clips(file)["chin_up"]
 
 
-def skinned_vertices(mesh, skin):
-    """Rest positions (n, 3), joints and weights (n, 4) of the skin, or of the four layers beneath the cover: the
+def skinned_vertices(meshes, skin):
+    """Rest positions (n, 3), joints and weights (n, 4) of the skin, or of the full model's layers beneath it: the
     grip of the hand beneath and that of the visible skin are tested apart."""
-    gltf, accessor = mesh
+    gltf, accessor = meshes[skin]
     V, J, W = [], [], []
     for primitive in gltf["meshes"][0]["primitives"]:
-        layer = primitive["extras"]["layer"]
-        if layer != "skin" if skin else layer in catalog.COVER:
+        if skin and primitive["extras"]["layer"] != "skin":  # beside it in its file: the fat
             continue
         V.append(accessor(primitive["attributes"]["POSITION"]).astype(np.float64))
         J.append(accessor(primitive["attributes"]["JOINTS_0"]).astype(np.int64))
@@ -807,8 +807,8 @@ def skinned_vertices(mesh, skin):
 
 @pytest.mark.parametrize("skin", [False, True])
 def test_through_the_chin_up_no_finger_or_thumb_is_pressed_into_the_bar(chin_up, skin):
-    sk, bar, mesh, (rotations, roots) = chin_up
-    V, J, W = skinned_vertices(mesh, skin)
+    sk, bar, meshes, (rotations, roots) = chin_up
+    V, J, W = skinned_vertices(meshes, skin)
     digits = [j for j, name in enumerate(sk.names) if name.startswith(("index", "middle", "ring", "little", "thumb"))]
     if skin:
         digits.extend([sk.index("hand_r"), sk.index("hand_l")])  # the palm touches the bar too
@@ -827,8 +827,8 @@ def test_through_the_chin_up_no_finger_or_thumb_is_pressed_into_the_bar(chin_up,
 def test_the_thumb_closes_beneath_the_bar_and_comes_up_its_far_side(chin_up, skin):
     # with one rotation at its base and the last two bones as one piece, the thumb ran up the far side beside
     # the index finger, its tip 11 mm above the top of the bar
-    sk, bar, mesh, (rotations, roots) = chin_up
-    V, J, W = skinned_vertices(mesh, skin)
+    sk, bar, meshes, (rotations, roots) = chin_up
+    V, J, W = skinned_vertices(meshes, skin)
     for side in ("_r", "_l"):
         last = sk.index("thumb_03" + side)
         own = np.flatnonzero((W * (J == last)).sum(axis=1) > 0.5)

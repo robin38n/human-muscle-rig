@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import type { DebugState } from "../debug";
 import type { Skin, Surface } from "../engine/holds";
-import type { Meta, MotionFile, Variant } from "../engine/meta";
+import { type Meta, type MotionFile, type Variant, layersOf } from "../engine/meta";
 import type { Model } from "../engine/model";
 import { createPaletteTexture } from "../engine/palette";
 import type { Picker } from "../engine/pick";
@@ -78,7 +78,7 @@ function figure(meta: Meta, layers: string[]): Model {
     [0, 2],
     [0, 0, 0, 1, ...new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 1).toArray()],
   );
-  const plain = new Set<string>(meta.plainHead?.layers.map((l) => l.id));
+  const own = new Set<string>(["body", ...meta.layers.map((l) => l.id)]);
   // The cover hangs below the one contact vertex, which is 5 cm above the floor.
   const fake = (cover = false) => ({
     visible: true,
@@ -102,7 +102,7 @@ function figure(meta: Meta, layers: string[]): Model {
     scene,
     layers: Object.fromEntries(
       layers.map((id) => {
-        const cover = !!meta.layers.find((l) => l.id === id)?.cover || plain.has(id);
+        const cover = !own.has(id);
         const meshes = { mesh: fake(cover), prepassMesh: fake(), veilMesh: fake() };
         return [id, { id, cover, visible: true, ...meshes, opaque: {}, cutout: {}, veil: {} }];
       }),
@@ -129,7 +129,7 @@ export function figureParts(
   const figures = {
     full: figure(
       meta,
-      [...meta.layers, ...(meta.plainHead?.layers ?? [])].map((l) => l.id),
+      [...layersOf(meta), ...(meta.plainHead?.layers ?? [])].map((l) => l.id),
     ),
     lite: figure(meta, ["body"]),
   };

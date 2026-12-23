@@ -42,7 +42,7 @@ struct LiteShots: Decodable { let lite: [Shots.Shot]? }
             // the one layer spans every cell; its colours come from the full model's layer ranges
             layers = variant.layers.map {
                 Metadata.Layer(id: $0.id, index: $0.index, usdPrim: $0.usdPrim, defaultColor: meta.layers[0].defaultColor,
-                               cells: [0, meta.palette.cells - 1], moreCells: nil, cover: nil)
+                               cells: [0, meta.palette.cells - 1], moreCells: nil)
             }
             doubleSided = variant.doubleSided
             shots = Shots(size: shots.size, highlightColor: shots.highlightColor, roleColors: shots.roleColors,

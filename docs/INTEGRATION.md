@@ -15,6 +15,7 @@ You pose the figure by setting joint parameters: an angle for each rotation of e
 | `human-muscle-rig.usdz` | RealityKit and AR Quick Look. All clips on one timeline. |
 | `human-muscle-rig.lite.glb`, `.lite.meshopt.glb`, `.lite.usdz` | The lighter model in the same three formats: one closed surface in one part, normal view only. See The lighter model and patches. |
 | `human-muscle-rig.lite.noclips.usdz` | The lighter model's USDZ without the examples' timeline: the same model and rest pose, no animation. For an app that plays its own motion. |
+| `human-muscle-rig.cover.glb`, `.cover.meshopt.glb`, `.cover.usdz` | The skin and the fat beneath it, to lay over the full model in the same three formats. See Skin and fat. |
 | `human-muscle-rig.head.glb`, `.head.usdz` | A head without a face for the full model, to put in the place of its face. See A head without a face. |
 | `human-muscle-rig.clip.<clip>.usdz` | One example clip each (skeleton, animation, one invisible triangle). Play it on the main figure, full or lighter. |
 | `human-muscle-rig.clip.<clip>.json.deflate` | The same clip as data: every frame's joint rotations and the root translation, compact (about 5 kB per second of motion). See Compact clip files. |
@@ -35,7 +36,7 @@ Metres, +Y up, +Z is the figure's front, +X its left. The rest pose is the anato
 
 ## Layers and structures
 
-The mesh has one part per layer, in the order of `layers[].index`: `muscles`, `bones`, `connective` (tendons, fasciae, cartilages, larynx) and `shell` (the eyes; on the lighter model the head, hands and feet as smooth forms), and over them `fat` and `skin`, marked `cover`, which hide everything else and are shown only on request (Skin and fat). Each layer has its own material; all materials sample the same palette texture.
+The mesh has one part per layer, in the order of `layers[].index`: `muscles`, `bones`, `connective` (tendons, fasciae, cartilages, larynx) and `shell` (the eyes; on the lighter model the head, hands and feet as smooth forms). Skin and fat lie in files of their own (Skin and fat). Each layer has its own material; all materials sample the same palette texture.
 
 This describes the full model; the lighter model has one part, `Body`, and shares everything else below (The lighter model and patches).
 
@@ -171,10 +172,10 @@ veil.jointTransforms = rig.jointTransforms
 
 ## Skin and fat
 
-The full model carries the skin and the subcutaneous fat beneath it as its last two parts, `fat` and `skin` (`layers[].cover` is `true`). They lie over every structure, so keep them hidden unless your app shows skin or fat:
+The full model's skin and the subcutaneous fat beneath it come in files of their own, `cover.files`, on the same skeleton, with two parts in the order of `cover.layers[].index`: `fat` and `skin`. An app that shows neither needs neither file. To show them, load the file beside the full model and give it the same joint transforms every frame, the same palette texture and the same material settings:
 
-- **three.js:** set `visible = false` on the two `SkinnedMesh`es of the layers with `cover` after loading; the viewer's Layers menu switches them.
-- **RealityKit:** the `Rig` entity has six materials, `index == layers[].index`. Hide a cover layer by its material, as the x-ray recipe hides the veil's bones: `blending = .transparent(opacity: .init(scale: 0))`, `opacityThreshold = 0.5`.
+- **three.js:** bind its two `SkinnedMesh`es to the full model's bones, `mesh.bind(new THREE.Skeleton(bonesOfTheFullModelByName, mesh.skeleton.boneInverses), mesh.bindMatrix)`: a compressed file keeps its scale in its own inverse bind matrices, so two files do not share a `Skeleton` (`addBeside` in [`viewer/src/engine/model.ts`](../viewer/src/engine/model.ts)). `visible` switches each.
+- **RealityKit:** its `Rig` is a `ModelEntity` of its own with two materials; set `jointTransforms` on both entities. Hide one of the two by its material, as the x-ray recipe hides the veil's bones: `blending = .transparent(opacity: .init(scale: 0))`, `opacityThreshold = 0.5`. Not run on a device or by the checks.
 
 The skin is one closed surface in eight structures, each with a cell of its own: `skin` (the body's), `skin_head` (from under the jaw up), `lips`, `eyebrows`, `nails`, and the front of the eyes, `eye_front`, `iris_front` and `pupil_front`, over which the skin runs on just in front of the eyeballs. Give `skin` and `skin_head` the same paint. The fat beneath it has eleven structures: `subcutaneous_fat_chest`, `_abdomen` (with the flanks), `_back`, `_buttocks` (with the hips), `_upper_arm`, `_thigh`, `_thin` (forearms and lower legs), `_neck`, `_head`, `_hand` and `_foot`. Lids, lips, ears, nose and nails have none beneath them. Hide `_thin`, `_neck`, `_head`, `_hand` and `_foot` to show the main depots over the muscles. All take paint like any other structure and belong to the soft layers' veil in x-ray. The lighter model has neither layer.
 
@@ -189,7 +190,7 @@ On the female body the skin rises into breasts. Their fat belongs to `subcutaneo
 
 The viewer does both; in x-ray nothing is left out, as the cover is veiled. The check "skin and fat cover" measures what still shows, drawn so, in every example: the skin or fat seen from inside where it folds through itself, and structures the fat does not hide ([ADR 44](adr/44-skin-and-fat.md)).
 
-The figure is placed by the layers beneath the cover: leave `cover` layers out wherever you look for its lowest point or what touches the floor or a prop. Where it rests on fat (lying on the back, sitting) the skin can lie a few millimetres in the floor.
+The figure is placed by the full model's own layers: leave the cover out wherever you look for its lowest point or what touches the floor or a prop. Where it rests on fat (lying on the back, sitting) the skin can lie a few millimetres in the floor.
 
 ## A head without a face
 
@@ -198,10 +199,10 @@ The full model has the muscles of the face, eyes, and a face of skin. An app tha
 - `head`, a closed form over the skull. It belongs to the muscles and to the fat.
 - `head_skin`, the same form as skin. It runs on into the skin of the neck and belongs to the skin. Its cell is that of `skin`, so it takes the skin's paint by itself.
 
-Load the file beside the full model and give it the same joint transforms every frame, the same palette texture and the same material settings. Show `head` where you show the muscles or the fat, `head_skin` where you show the skin. While one of them shows, leave out every structure in `plainHead.replaces` (the muscles of face and jaw, eyes, teeth, ears, the cartilages of the nose, the skin and the fat of the head).
+Load the file beside the full model as you load the skin's (Skin and fat). Show `head` where you show the muscles or the fat, `head_skin` where you show the skin. While one of them shows, leave out every structure in `plainHead.replaces` (the muscles of face and jaw, eyes, teeth, ears, the cartilages of the nose, the skin and the fat of the head).
 
-- **three.js:** bind its two `SkinnedMesh`es to the full model's bones, `mesh.bind(new THREE.Skeleton(bonesOfTheFullModelByName, mesh.skeleton.boneInverses), mesh.bindMatrix)`: the compressed file keeps its scale in its own inverse bind matrices, so the two do not share a `Skeleton`. Leave the replaced structures out by dropping their triangles from the index (`setHead` in [`viewer/src/engine/model.ts`](../viewer/src/engine/model.ts)); then no view mode has to know of it.
-- **RealityKit:** its `Rig` is a `ModelEntity` of its own; set `jointTransforms` on both. Leave the replaced structures out with an opacity mask that is black in their cells and an `opacityThreshold` of 0.5, as isolate does (Display modes). Not run on a device or by the checks.
+- **three.js:** leave the replaced structures out by dropping their triangles from the index (`setHead` in [`viewer/src/engine/model.ts`](../viewer/src/engine/model.ts)); then no view mode has to know of it.
+- **RealityKit:** leave the replaced structures out with an opacity mask that is black in their cells and an `opacityThreshold` of 0.5, as isolate does (Display modes). Not run on a device or by the checks.
 
 ## Animation
 
@@ -876,7 +877,7 @@ enum Band {
 
 Rotations are `[x, y, z, w]`; a joint not listed stays at rest. Feed each step the file's value of the step before: spell out a pose of `motion` and meet `angles` (Motion files); solve `angles` and meet `solved` (Your own poses and clips); place `solved` by `hold`, or on the floor `lift` above it, bend the limbs of its `reach`, turn it by gravity where it has `plumb` and meet `turn`, `rootTranslation` and `rotations` (Equipment); draw the rings and bands of its setup from `rotations`, `rootTranslation` and `hold` and meet `rings` and `bands` (Equipment, Rings and A band). For a clip, sample its keys from the key poses' `solved` and `lift` and meet `lift` and `sampled`; place `sampled` by `holds`, `reach` and `plumb`, or on the floor by `lift`, and meet `turns`, `rootTranslation` and `rotations`.
 
-**Surface points.** The floor rule and an anchor that rests on a plane with its surface (a region without a point, or a point with `within`) take the lowest of a set of surface points, which the file gives by a rule on the GLB instead of listing them. Skip every layer with `cover: true`, even when visible. Only the four underlying layers have entries in `surfaces.vertices`. In each of their primitives in `human-muscle-rig.glb` (`layers[].index`), take the first `surfaces.vertices[layer]` vertices (the patches' copies follow them), with their `POSITION`, `JOINTS_0` and `WEIGHTS_0`.
+**Surface points.** The floor rule and an anchor that rests on a plane with its surface (a region without a point, or a point with `within`) take the lowest of a set of surface points, which the file gives by a rule on the GLB instead of listing them. Skin and fat, in files of their own, are not among them. In each primitive of `human-muscle-rig.glb` (`layers[].index`), take the first `surfaces.vertices[layer]` vertices (the patches' copies follow them), with their `POSITION`, `JOINTS_0` and `WEIGHTS_0`.
 
 - the floor rule: every `floorStep`-th of them, from the first;
 - an anchor: those whose weights on the joints of its `region` add up to more than 0.5, and with `within`, of those the ones nearer than `within` metres to its point at rest (`position` of its joint plus `offset`).

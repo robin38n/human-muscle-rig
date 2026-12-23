@@ -185,8 +185,6 @@ def taken(name, meta, surfaces, gltf, accessor):
     anchor = meta["anchors"].get(name)
     out = []
     for layer in meta["layers"]:
-        if layer.get("cover"):
-            continue
         primitive = gltf["meshes"][0]["primitives"][layer["index"]]
         assert primitive["extras"]["layer"] == layer["id"]
         n = surfaces["vertices"][layer["id"]]

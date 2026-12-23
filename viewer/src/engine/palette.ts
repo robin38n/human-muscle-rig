@@ -1,11 +1,20 @@
 import * as THREE from "three";
-import type { Meta, Palette, Rgb } from "./meta";
+import { type Meta, type Palette, type Rgb, layersOf } from "./meta";
 import { ROLES, type Roles, intensities, roleColor } from "./roles";
 
 /** Highlight colour; the UI accent (--accent in app.css) is the same red. */
 export const HIGHLIGHT: Rgb = [214, 48, 38];
 
-const SOFT_LAYERS = ["muscles", "connective", "shell", "fat", "skin"];
+/** The layers that x-ray veils and isolate cuts out: all of the full model and what lies beside it but the bones. */
+export const SOFT_LAYERS: ReadonlySet<string> = new Set([
+  "muscles",
+  "connective",
+  "shell",
+  "fat",
+  "skin",
+  "head",
+  "head_skin",
+]);
 
 export function createPaletteTexture(palette: Palette): THREE.DataTexture {
   const data = new Uint8Array(palette.width * palette.height * 4);
@@ -23,11 +32,11 @@ export function createPaletteTexture(palette: Palette): THREE.DataTexture {
 function defaultCellColors(meta: Meta) {
   const colors: Rgb[] = new Array(meta.palette.cells).fill([200, 200, 200]);
   const soft = new Set<number>();
-  for (const layer of meta.layers) {
+  for (const layer of layersOf(meta)) {
     for (const [first, last] of [layer.cells, ...(layer.moreCells ?? [])]) {
       for (let c = first; c <= last; c++) {
         colors[c] = layer.defaultColor;
-        if (SOFT_LAYERS.includes(layer.id)) soft.add(c);
+        if (SOFT_LAYERS.has(layer.id)) soft.add(c);
       }
     }
   }

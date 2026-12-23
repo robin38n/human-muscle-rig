@@ -1,5 +1,16 @@
 // Pure helpers for highlighting, the structure list, search and the selection chips.
-import type { Group, Head, Lang, Meta, Mode, Patch, Region, Structure, Variant } from "./engine/meta";
+import {
+  type Group,
+  type Head,
+  type Lang,
+  type Meta,
+  type Mode,
+  type Patch,
+  type Region,
+  type Structure,
+  type Variant,
+  layersOf,
+} from "./engine/meta";
 
 /** All of `cells` on → all off; otherwise all on. */
 export function toggleCells(current: ReadonlySet<number>, cells: number[]): Set<number> {
@@ -88,7 +99,7 @@ export function sections(meta: Meta, views: GroupView[]): Section[] {
     kind: "region" as const,
     groups: views.filter((v) => v.layer === "muscles" && v.group.region === key),
   }));
-  const others = meta.layers
+  const others = layersOf(meta)
     .filter((l) => l.id !== "muscles")
     .map((l) => ({ key: l.id, kind: "layer" as const, groups: views.filter((v) => v.layer === l.id) }));
   return [...muscles, ...others].filter((s) => s.groups.length > 0);

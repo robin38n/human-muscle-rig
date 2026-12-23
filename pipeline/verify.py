@@ -55,6 +55,7 @@ from .checks.files import (  # noqa: F401
     _metadata,
     check_blender_import,
     check_budgets,
+    check_cover_files,
     check_external,
     check_glb_structure,
     check_gltf_validator,
@@ -177,6 +178,11 @@ def _reference(variant):
     return BUILD / "verify" / ("reference.json" if variant == "full" else "reference-lite.json")
 
 
+def _beside(*kinds, of=(metadata.cover_files, metadata.head_files)):
+    """The files of these kinds (glb, usdz) that lie beside the full model: the cover's and the plain head's."""
+    return [DIST / files(NAME)[kind] for files in of for kind in kinds]
+
+
 def _files(check):
     """A check that reads the release files by itself, check(variant), as a check of the run."""
 
@@ -188,6 +194,14 @@ def _files(check):
 
 def setup_files(source, values):
     return check_setup_files()
+
+
+def cover_files(source, values):
+    return check_cover_files()
+
+
+def plain_head(source, values):
+    return check_plain_head()
 
 
 def without_timeline(source, values):
@@ -293,23 +307,24 @@ def _table():
         FileCheck(
             "glTF validator",
             _files(check_gltf_validator),
-            lambda s: (_glb("full"), _meta(), VALIDATOR, *s.setup_paths("glb")),
+            lambda s: (_glb("full"), _meta(), VALIDATOR, *_beside("glb"), *s.setup_paths("glb")),
         ),
         FileCheck("GLB structure", _files(check_glb_structure)),
         FileCheck("budgets", _files(check_budgets)),
         FileCheck(
             "usdchecker --arkit",
             _files(check_usd_checker),
-            lambda s: (_meta(), _usdz("full"), *s.setup_paths("usdz"), shutil.which("usdchecker")),
+            lambda s: (_meta(), _usdz("full"), *_beside("usdz"), *s.setup_paths("usdz"), shutil.which("usdchecker")),
         ),
         FileCheck(
             "OpenUSD skinning", _files(check_usd_skinning), lambda s: (_usdz("full"), _meta(), _reference("full"))
         ),
         FileCheck(
-            "plain head",
-            _files(check_plain_head),
-            lambda s: (_glb("full"), _meta(), *(DIST / p for p in metadata.head_files(NAME).values())),
+            "cover files",
+            cover_files,
+            lambda s: (_meta(), *_beside("glb", "usdz", of=(metadata.cover_files,))),
         ),
+        FileCheck("plain head", plain_head, lambda s: (_meta(), *_beside("glb", "usdz"))),
         FileCheck("setup files", setup_files, lambda s: (_meta(), *s.setup_paths("glb"), *s.setup_paths("usdz"))),
         FileCheck("Blender import skinning", blender_import, lambda s: (_glb("full"), _reference("full"), s.blender)),
         "deformation",

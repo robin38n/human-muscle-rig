@@ -50,6 +50,11 @@ def head_files(name):
     return {"glb": f"{name}.head.glb", "usdz": f"{name}.head.usdz"}
 
 
+def cover_files(name):
+    """The files of the skin and the fat beneath it (cover.py)."""
+    return {"glb": f"{name}.cover.glb", "glbMeshopt": f"{name}.cover.meshopt.glb", "usdz": f"{name}.cover.usdz"}
+
+
 def clip_files(name, clip):
     """A clip's USDZ and its compact file (compact.py), in a flat folder: `clip` in the name keeps a clip from meeting
     another file of the release."""
@@ -173,14 +178,28 @@ def _plain_head(info, head, instances):
     }
 
 
+def _layer(index, name, layer):
+    """The entry of a layer of the full model or of its cover."""
+    (first, last), *more = catalog.CELL_RANGES[name]
+    return {
+        "id": name,
+        "index": index,
+        "usdPrim": f"/Figure/Rig/{export_glb.LAYER_PRIM[name]}",
+        "defaultColor": list(model.LAYER_COLOR[name]),
+        "cells": [first, last - 1],
+        **({"moreCells": [[lo, hi - 1] for lo, hi in more]} if more else {}),
+        "triangles": len(layer.F),
+    }
+
+
 def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(), cover=None, head=None):
     """The metadata; `attachments` are the paths of stretch.describe, by structure id.
 
     `lite` (a model.Model with one layer, `body`) adds `variants.lite` and `variants` on the structures;
-    `patches` (dicts with cell, covering, deep and variants) adds `patches`; `cover` (a model.Model with the layers
-    over the full model's, cover.py) adds them to `layers`, marked `cover`, and their structures, and `coveredBy` to
-    the structures the fat hides (cover.coverage); `head` (a model.Model, plain.py) adds `plainHead`. Without these, the
-    output is the full model's alone.
+    `patches` (dicts with cell, covering, deep and variants) adds `patches`; `cover` (a model.Model with the skin and
+    the fat, cover.py) adds `cover`, their structures, and `coveredBy` to the structures the fat hides
+    (cover.coverage); `head` (a model.Model, plain.py) adds `plainHead`. Without these, the output is the full model's
+    alone.
     """
     sk = m.skeleton
     attachments = attachments or {}
@@ -255,19 +274,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
             "isolateShadeMin": model.ISOLATE_SHADE_MIN,
             "uv": "glTF: u = (cell + 0.5) / cells, v = (0.5 + shade * (rows - 1)) / rows; USD: v flipped (1 - v)",
         },
-        "layers": [
-            {
-                "id": name,
-                "index": i,
-                "usdPrim": f"/Figure/Rig/{export_glb.LAYER_PRIM[name]}",
-                "defaultColor": list(model.LAYER_COLOR[name]),
-                "cells": [catalog.CELL_RANGES[name][0][0], catalog.CELL_RANGES[name][0][1] - 1],
-                **({"moreCells": more} if (more := [[lo, hi - 1] for lo, hi in catalog.CELL_RANGES[name][1:]]) else {}),
-                "triangles": len(layer.F),
-                **({"cover": True} if name in catalog.COVER else {}),
-            }
-            for i, (name, layer) in enumerate({**m.layers, **(cover.layers if cover else {})}.items())
-        ],
+        "layers": [_layer(i, name, layer) for i, (name, layer) in enumerate(m.layers.items())],
         "structures": structures,
         "groups": [
             {
@@ -329,6 +336,9 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
     data["compatibility"] = {"skeletonSha256": skeleton_key(data)}
     if lite:
         data["variants"] = {"lite": _lite_variant(info, lite)}
+    if cover:
+        layers = [_layer(i, name, layer) for i, (name, layer) in enumerate(cover.layers.items())]
+        data["cover"] = {"files": cover_files(info["name"]), "layers": layers}
     if head:
         data["plainHead"] = _plain_head(info, head, own)
     if patches:
@@ -362,7 +372,8 @@ def _validate_variants(data, ids):
     """The lighter model and the patches: every variant is declared, every patch stands where it can be painted."""
     declared = {"full", *data.get("variants", {})}
     by_id = {s["id"]: s for s in data["structures"]}
-    ranges = {layer["id"]: [layer["cells"], *layer.get("moreCells", ())] for layer in data["layers"]}
+    layers = [*data["layers"], *data.get("cover", {}).get("layers", ())]
+    ranges = {layer["id"]: [layer["cells"], *layer.get("moreCells", ())] for layer in layers}
     used = {s["cell"] for s in data["structures"]}
     for s in data["structures"]:
         if not set(s.get("variants", ())) <= declared:

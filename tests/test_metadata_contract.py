@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from pipeline import build, catalog, limits, metadata, model, pose
+from pipeline import build, catalog, limits, metadata, model, pose, verify
 from pipeline.paths import BUILD, DIST
 
 META = DIST / "human-muscle-rig.json"
@@ -269,6 +269,20 @@ def test_on_the_shipped_file_poses_and_limits_leave_the_key_and_a_joint_or_an_an
     point = next(a for a in moved["anchors"].values() if "offset" in a)
     point["offset"][0] += 0.001
     assert metadata.skeleton_key(moved) != key
+
+
+@built
+def test_skin_and_fat_lie_in_files_of_their_own_and_the_figure_s_hold_what_they_held():
+    # an app that draws every part of the figure's files shows the muscles, not a skin over them
+    data = json.loads(META.read_text(encoding="utf-8"))
+    layers = {key: [layer["id"] for layer in data[key]["layers"]] for key in ("cover", "plainHead")}
+    assert [layer["id"] for layer in data["layers"]] == ["muscles", "bones", "connective", "shell"]
+    assert layers == {"cover": ["fat", "skin"], "plainHead": ["head", "head_skin"]}
+    held = {"files": data["files"], **{key: data[key]["files"] for key in layers}}
+    for key, files in held.items():
+        gltf, _ = verify.read_glb(DIST / files["glb"])
+        parts = [p["extras"]["layer"] for p in gltf["meshes"][0]["primitives"]]
+        assert parts == layers.get(key, ["muscles", "bones", "connective", "shell"]), key
 
 
 @built

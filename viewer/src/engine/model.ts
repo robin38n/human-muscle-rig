@@ -2,14 +2,11 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import type { Head, Meta, Mode, Pose, Quat, Variant, Vec3 } from "./meta";
-
-// The pipeline's skin checks run this file in Node as it stands (tools/viewer-skin-check.mjs) and are kept by it alone
-// (pipeline/runtime.py, ENGINE): of the viewer it takes types and nothing that runs.
+import { SOFT_LAYERS } from "./palette";
 
 /** The three.js layer of what throws a shadow (shade.ts), besides being drawn. */
 export const SHADE_LAYER = 3;
 
-const SOFT_LAYERS = new Set(["muscles", "connective", "shell", "fat", "skin", "head", "head_skin"]);
 const _v = new THREE.Vector3();
 
 interface Materials {
@@ -21,7 +18,7 @@ interface Materials {
 
 export interface ModelLayer extends Materials {
   id: string;
-  /** Over the other layers (metadata `cover`) or in their place (`plainHead`): left out of the figure's lowest point. */
+  /** Beside the full model's own layers (`cover`, `plainHead` of the metadata): left out of the figure's lowest point. */
   cover: boolean;
   mesh: THREE.SkinnedMesh;
   visible: boolean;
@@ -39,6 +36,30 @@ export interface Model {
   root: THREE.Bone;
   mixer: THREE.AnimationMixer;
   clips: Map<string, THREE.AnimationClip>;
+}
+
+/** The skinned meshes of a GLB in their order. */
+function skinnedOf(scene: THREE.Group): THREE.SkinnedMesh[] {
+  const found: THREE.SkinnedMesh[] = [];
+  scene.traverse((o) => o instanceof THREE.SkinnedMesh && found.push(o));
+  return found;
+}
+
+/** A skinned mesh as a layer of a model, with materials of its own that share the palette textures. */
+function layerOf(id: string, mesh: THREE.SkinnedMesh, materials: Materials, cover: boolean): ModelLayer {
+  mesh.frustumCulled = false;
+  mesh.name = id;
+  mesh.layers.enable(SHADE_LAYER);
+  return {
+    id,
+    cover,
+    mesh,
+    visible: !cover,
+    veiled: false,
+    ...materials,
+    prepassMesh: twin(mesh, materials.depthOnly),
+    veilMesh: twin(mesh, materials.veil),
+  };
 }
 
 // The bytes of a GLB. `progress` hears the share that is there (0 to 1), of the length the file itself gives in its
@@ -70,8 +91,7 @@ export async function loadModel(
   progress?: (share: number) => void,
 ): Promise<Model> {
   const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(await fetchGlb(url, progress), "");
-  const skinned: THREE.SkinnedMesh[] = [];
-  gltf.scene.traverse((o) => o instanceof THREE.SkinnedMesh && skinned.push(o));
+  const skinned = skinnedOf(gltf.scene);
   const lite = variant === "lite" ? meta.variants?.lite : undefined;
   if (variant === "lite" && !lite) throw new Error("the metadata describes no lighter model");
   const byIndex = [...(lite?.layers ?? meta.layers)].sort((a, b) => a.index - b.index);
@@ -80,23 +100,9 @@ export async function loadModel(
   }
 
   const layers: Record<string, ModelLayer> = {};
-  const cover = new Set(meta.layers.filter((l) => l.cover).map((l) => l.id));
   skinned.forEach((mesh, i) => {
-    const id = byIndex[i].id;
-    mesh.frustumCulled = false;
-    mesh.name = id;
-    mesh.layers.enable(SHADE_LAYER);
-    const materials = makeMaterials(palette, veilPalette, lite?.doubleSided);
-    layers[id] = {
-      id,
-      cover: cover.has(id),
-      mesh,
-      visible: true,
-      veiled: false,
-      ...materials,
-      prepassMesh: twin(mesh, materials.depthOnly),
-      veilMesh: twin(mesh, materials.veil),
-    };
+    const { id } = byIndex[i];
+    layers[id] = layerOf(id, mesh, makeMaterials(palette, veilPalette, lite?.doubleSided), false);
   });
 
   const bones: THREE.Bone[] = [];
@@ -122,45 +128,41 @@ export async function readyToDraw(model: Model) {
   }
 }
 
-/** The parts of the plain head (`Meta.plainHead`) from its GLB. */
-export async function loadPlainHead(url: string): Promise<THREE.SkinnedMesh[]> {
-  const { scene } = await new GLTFLoader().loadAsync(url);
-  const parts: THREE.SkinnedMesh[] = [];
-  scene.traverse((o) => o instanceof THREE.SkinnedMesh && parts.push(o));
-  return parts;
+/** The parts of a file that lies beside the full model, and the layers they are. */
+export interface Beside {
+  file: string;
+  layers: { id: string; index: number }[];
+  parts: THREE.SkinnedMesh[];
 }
 
-/** The plain head as two more layers of the full model, on its bones and hidden until it is asked for. */
-export function addPlainHead(
-  model: Model,
-  parts: THREE.SkinnedMesh[],
-  meta: Meta,
-  palette: THREE.Texture,
-  veilPalette: THREE.Texture,
-) {
-  const { layers } = meta.plainHead!;
-  if (parts.length !== layers.length) throw new Error(`the plain head has ${parts.length} parts, not ${layers.length}`);
+/** What lies beside the full model in files of its own: the skin and the fat (`Meta.cover`), the plain head (`plainHead`). */
+export function loadBeside(base: string, { cover, plainHead }: Meta): Promise<Beside[]> {
+  const files = [
+    ...(cover ? [{ file: cover.files.glbMeshopt, layers: cover.layers }] : []),
+    ...(plainHead ? [{ file: plainHead.files.glb, layers: plainHead.layers }] : []),
+  ];
+  const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  return Promise.all(
+    files.map(async ({ file, layers }) => {
+      const parts = skinnedOf((await loader.loadAsync(base + file)).scene);
+      if (parts.length !== layers.length) throw new Error(`${file} has ${parts.length} parts, not ${layers.length}`);
+      return { file, layers, parts };
+    }),
+  );
+}
+
+/** What lies beside the full model as more layers of it, on its bones and hidden until they are asked for. */
+export function addBeside(model: Model, files: Beside[], palette: THREE.Texture, veilPalette: THREE.Texture) {
   const beside = Object.values(model.layers)[0].mesh.parent!;
-  for (const { id, index } of layers) {
-    const mesh = parts[index];
-    const bones = mesh.skeleton.bones.map((b) => model.boneByName.get(b.name)!);
-    const skeleton = new THREE.Skeleton(bones, mesh.skeleton.boneInverses); // the compressed model's have its scale in
-    beside.add(mesh);
-    mesh.bind(skeleton, mesh.bindMatrix);
-    mesh.frustumCulled = false;
-    mesh.name = id;
-    mesh.layers.enable(SHADE_LAYER);
-    const materials = makeMaterials(palette, veilPalette);
-    model.layers[id] = {
-      id,
-      cover: true,
-      mesh,
-      visible: false,
-      veiled: false,
-      ...materials,
-      prepassMesh: twin(mesh, materials.depthOnly),
-      veilMesh: twin(mesh, materials.veil),
-    };
+  for (const { layers, parts } of files) {
+    for (const { id, index } of layers) {
+      const mesh = parts[index];
+      const bones = mesh.skeleton.bones.map((b) => model.boneByName.get(b.name)!);
+      const skeleton = new THREE.Skeleton(bones, mesh.skeleton.boneInverses); // a compressed file has its scale in its own
+      beside.add(mesh);
+      mesh.bind(skeleton, mesh.bindMatrix);
+      model.layers[id] = layerOf(id, mesh, makeMaterials(palette, veilPalette), true);
+    }
   }
   applyVisibility(model);
 }

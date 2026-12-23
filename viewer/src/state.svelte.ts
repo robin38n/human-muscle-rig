@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { type Body, type BodyId, bodiesIn, rememberBody, startBody } from "./bodies";
 import { type DebugState, type Mark } from "./debug";
 import { FPS } from "./engine/keys";
-import type { Head, Lang, Mode, Variant, ViewSpec } from "./engine/meta";
+import { type Head, type Lang, type Mode, type Variant, type ViewSpec, layersOf } from "./engine/meta";
 import * as model from "./engine/model";
 import type { Opened } from "./engine/motionfile";
 import { type CameraAction, type ScrollUse, type ViewNote, noteOf } from "./engine/navigate";
@@ -214,7 +214,8 @@ export class Viewer {
       show: (variant, compare) => this.#show(variant, compare),
       applyLook: () => this.#applyLook(),
     });
-    this.layers = Object.fromEntries(this.figure.meta.layers.map((l) => [l.id, !l.cover])); // the cover only when asked
+    const { meta } = this.figure; // the cover only when asked
+    this.layers = Object.fromEntries(layersOf(meta).map((l) => [l.id, meta.layers.includes(l)]));
     this.#applyLook();
     look.watchSystemTheme(() => this.#applyLook());
     this.setMode("normal");

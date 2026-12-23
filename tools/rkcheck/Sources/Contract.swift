@@ -14,7 +14,6 @@ struct Metadata: Decodable {
         let defaultColor: [Int]
         let cells: [Int]
         let moreCells: [[Int]]?  // further ranges, each first and last
-        let cover: Bool?
 
         /// Every cell of the layer's ranges.
         var allCells: Set<Int> { Set(([cells] + (moreCells ?? [])).flatMap { Array($0[0]...$0[1]) }) }
