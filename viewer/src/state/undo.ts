@@ -60,6 +60,7 @@ export class History {
   /** Nothing to undo or redo: a view rebuilt starts a history of its own. */
   clear() {
     [this.#past, this.#future] = [[], []];
+    this.#lastEdit = { kind: null, at: 0 };
   }
 
   #restore(s: Snapshot) {

@@ -54,13 +54,16 @@ export interface DebugHooks {
 /** The debug state (debug.ts): the view as the Debug tab copies it, and the view rebuilt from one. */
 export class DebugStates {
   #viewer: Uses;
-  #figure: Figure;
   #hooks: DebugHooks;
 
   constructor(viewer: Uses, hooks: DebugHooks) {
     this.#viewer = viewer;
-    this.#figure = viewer.figure;
     this.#hooks = hooks;
+  }
+
+  // the figure of the body shown now
+  get #figure(): Figure {
+    return this.#viewer.figure;
   }
 
   /** The view as the Debug tab copies it and `hmr.state` gives it. */

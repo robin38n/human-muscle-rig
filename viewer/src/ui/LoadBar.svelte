@@ -1,15 +1,17 @@
 <script lang="ts">
   import X from "@lucide/svelte/icons/x";
-  import { clipName, t } from "../i18n";
+  import { clipName, figureName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import { RIB, RIB_SPEED, SHOW_AFTER, SHOW_AT_LEAST, ribRate, shownShare } from "./progress";
   import { tip } from "./tip";
 
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  const loading = $derived(viewer.figure.loading?.clip ?? null);
-  const done = $derived(viewer.figure.loading?.done ?? 1);
-  let shown = $state<string | null>(null); // the clip the bar names; null while it is hidden
+  // what is waited for, by name: the body chosen, else a clip whose frames are placed
+  const clip = $derived(viewer.figure.loading);
+  const loading = $derived(viewer.coming ? figureName(lang, viewer.coming) : clip ? clipName(lang, clip.clip) : null);
+  const done = $derived(viewer.coming ? viewer.arrived : (clip?.done ?? 1));
+  let shown = $state<string | null>(null); // what the bar names; null while it is hidden
   let since = 0;
 
   // a bar once a load has gone on for SHOW_AFTER, kept at least SHOW_AT_LEAST once shown (./progress)
@@ -43,7 +45,7 @@
 </script>
 
 {#if shown !== null}
-  {@const label = t(lang, "loadingClip", { name: clipName(lang, shown) })}
+  {@const label = t(lang, "loading", { name: shown })}
   <div class="loadbar float">
     <span class="load-name">{label}</span>
     <div

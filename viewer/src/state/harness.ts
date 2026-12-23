@@ -26,6 +26,7 @@ export function stubBrowser() {
     vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
     vi.stubGlobal("document", { documentElement: { dataset: {}, classList: { toggle: () => {} } } });
     vi.stubGlobal("navigator", { language: "en" }); // whatever the machine speaks
+    vi.stubGlobal("location", { href: "http://localhost:8080/" });
   });
   afterEach(() => vi.unstubAllGlobals());
 }
@@ -94,13 +95,12 @@ export function figureParts(
     ),
     lite: figure(meta, ["body"]),
   };
-  const on = () => (["full", "lite"] as const).filter((v) => figures[v].scene.visible);
+  const on = () => (["full", "lite"] as const).filter((v) => figures[v].scene.visible && figures[v].scene.parent); // on stage
   const hits: Record<Variant, number | null> = { full: null, lite: null };
   const picks: Variant[][] = [];
   const picker = (v: Variant): Picker => ({
     sync: vi.fn(),
     cell: () => (picks.push(on()), hits[v]),
-    dispose: vi.fn(),
   });
   const pickers = { full: picker("full"), lite: picker("lite") };
   const palette = createPaletteTexture(meta.palette);
@@ -172,6 +172,7 @@ export function viewer(
     dispose() {},
   } as unknown as View;
   const canvas = { clientWidth: 100, clientHeight: 100 } as HTMLCanvasElement;
+  new THREE.Scene().add(figures.full.scene, figures.lite.scene, ...setups.values());
   const v = new Viewer({ ...parts, canvas, view, bodies, openOther });
   return {
     v,
@@ -191,6 +192,35 @@ export function viewer(
     /** Record which models of another figure are on in each pane drawn. */
     watch: (on: () => Variant[]) => (others = on),
   };
+}
+
+export const MALE: Body = { id: "male", metadata: "human-muscle-rig.json" };
+export const FEMALE: Body = { id: "female", metadata: "human-muscle-rig.female.json" };
+
+/**
+ * A viewer of the male body, and the female body's figure it loads when that is asked for (`load` may hold it back or
+ * fail). `posed`: both with the examples and the surfaces they rest with, and he with a library file.
+ */
+export function pair(
+  m: Meta,
+  load: (parts: FigureParts) => Promise<FigureParts> = async (parts) => parts,
+  { posed = false, hers: her = m }: { posed?: boolean; hers?: Meta } = {},
+) {
+  vi.stubGlobal("requestAnimationFrame", () => 1);
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+  const data = posed ? { motion: examples!, surface: (name: string) => surfaces![name] } : {};
+  const hers = figureParts(her, "full", undefined, { body: FEMALE, ...data });
+  const text = JSON.stringify({ poses: { arch: { angles: { spine_02: { flexion: 10 } } } } });
+  const openOther = vi.fn(() => load(hers.parts));
+  const his = viewer(m, "full", undefined, {
+    body: MALE,
+    bodies: [MALE, FEMALE],
+    openOther,
+    library: posed ? [{ name: "his.json", text }] : [],
+    ...data,
+  });
+  his.watch(hers.on);
+  return { his, hers, openOther };
 }
 
 interface Drawn {

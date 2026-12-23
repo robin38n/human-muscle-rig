@@ -26,8 +26,8 @@ import type { Figure } from "./figure.svelte";
 import { FILE, MAKING } from "./names";
 import type { Snapshot } from "./undo";
 
-// What the clip maker reads and sets of the Viewer: its figure, and the clip shown.
-type Uses = Pick<Viewer, "figure" | "playing" | "closeClip" | "setOtherSide">;
+// What the clip maker sets of the Viewer its figure is shown in: the clip shown, and its side.
+type Uses = Pick<Viewer, "playing" | "closeClip" | "setOtherSide">;
 
 /** What the Viewer does for the clip maker: keeps what an edit is about to change. */
 export interface MakerHooks {
@@ -54,9 +54,9 @@ export class ClipMaker {
   #figure: Figure;
   #hooks: MakerHooks;
 
-  constructor(viewer: Uses, hooks: MakerHooks) {
+  constructor(viewer: Uses, figure: Figure, hooks: MakerHooks) {
     this.#viewer = viewer;
-    this.#figure = viewer.figure;
+    this.#figure = figure;
     this.#hooks = hooks;
   }
 

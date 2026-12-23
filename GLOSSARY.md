@@ -30,7 +30,7 @@ The mirror image of a pose or clip: files keep one side of a one-sided movement,
 _Avoid_: flipped
 
 **Other body**:
-In the comparison of the sexes, the body beside the one being worked on: it follows its view and shows what its own data has of it.
+The body beside the one being worked on, in the comparison of the sexes or about to take its place: it follows its view and shows what its own data has of it.
 
 **Pane layout**:
 How the viewer's stage is split, one figure, the two models of a body or the two bodies side by side, and what each pane shows.

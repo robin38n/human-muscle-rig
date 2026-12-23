@@ -17,7 +17,7 @@
   function queue(items: [string, string][]) {
     if (!items.length) return;
     for (const [kind, line] of items) {
-      if (kind === "shown") waiting.delete("load"); // the clip whose frames were placed shows: its wait is over
+      if (kind === "shown" || kind === "body") waiting.delete("load"); // what was waited for shows
       waiting.delete(kind);
       waiting.set(kind, line);
     }
@@ -34,6 +34,8 @@
 
   $effect(() => {
     const now: Seen = {
+      body: viewer.figure.body,
+      coming: viewer.coming,
       pose: viewer.figure.clip ? null : viewer.figure.pose,
       clip: viewer.figure.clip,
       playing: viewer.playing,

@@ -18,8 +18,6 @@ export interface Picker {
     height: number,
     throughCutouts?: boolean,
   ): number | null;
-  /** Free its render target, id texture and materials: the picker is not used again. */
-  dispose(): void;
 }
 
 export function createPicker(renderer: THREE.WebGLRenderer, scene: THREE.Scene, model: Model, meta: Meta): Picker {
@@ -77,12 +75,6 @@ export function createPicker(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       }
       const cell = pixel[0] + (pixel[1] << 8);
       return pixel[2] === 255 && cell < cells ? cell : null; // the equipment's metal shines as bright as the mark
-    },
-    dispose() {
-      target.dispose();
-      ids.dispose();
-      material.dispose();
-      everything.dispose();
     },
   };
 }

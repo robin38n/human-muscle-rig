@@ -1,8 +1,8 @@
 // Goes through the built viewer as a desktop and as a phone shows it: a muscle picked, a pose shown to its other side and
-// back, every tab opened, the poses and clips shown (all of them once, on the desktop), a joint chosen; and on the desktop
-// the rail of tools beside the player on short stages. Any error of the page fails it. CI runs it on the viewer with the
-// model of the last release, which move apart between releases, before the two go online together
-// (docs/adr/viewer-hosting.md).
+// back and on the other body and back, every tab opened, the poses and clips shown (all of them once, on the desktop), a
+// joint chosen; and on the desktop the rail of tools beside the player on short stages. Any error of the page fails it.
+// CI runs it on the viewer with the model of the last release, which move apart between releases, before the two go
+// online together (docs/adr/viewer-hosting.md).
 // Usage: node tools/viewer-tour.mjs   (VIEWER_BUILT=1: the viewer as it lies in viewer/dist/)
 import { drawn, openViewer } from "./viewer-session.mjs";
 
@@ -28,6 +28,26 @@ async function turnOver(page) {
     if (Math.abs(is[0] - r) > 0.1 || Math.abs(is[1] - l) > 0.1 || Math.abs(r - l) < 10)
       throw new Error(`the hips are bent ${is}, not ${[r, l]}`);
   }
+}
+
+// The other body by its choice, on the rail or in a phone's View tab, which `turnOver` left open, and back: the pose
+// stays, and so does the page. Nothing where the one body is built.
+async function changeBody(page) {
+  const item = page.locator(".rail .sex > .rail-button");
+  if (await item.count()) await item.click();
+  const choice = page.locator('#sex-menu button, .seg[aria-labelledby="view-sex"] button');
+  if (!(await choice.count())) return;
+  await page.evaluate(() => {
+    window.stays = true;
+    return window.hmr.setPose({ pose: "plank" });
+  });
+  for (const female of [true, false]) {
+    await choice.nth(female ? 1 : 0).click();
+    await page.waitForFunction((female) => window.hmr.state().model.name.endsWith(".female") === female, female);
+    const [pose, stays] = await page.evaluate(() => [window.hmr.state().pose, window.stays]);
+    if (pose !== "plank" || !stays) throw new Error(`the other body shows ${pose}${stays ? "" : " on another page"}`);
+  }
+  if (await item.count()) await item.click();
 }
 
 // The rail stands clear of the player and in the stage, whatever its height.
@@ -56,6 +76,7 @@ async function tour(page, rows) {
   await page.mouse.click(stage.x + stage.width / 2 + 8, stage.y + stage.height * 0.36); // beside the navel
   if (!(await page.evaluate(() => window.hmr.state().highlight.length))) throw new Error("a click picked no muscle");
   await turnOver(page);
+  await changeBody(page);
   let shown = 0;
   for (const tab of await page.locator(".tabs button").all()) {
     await tab.click();

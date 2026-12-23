@@ -5,7 +5,8 @@
 
   // An item of the rail that opens a flyout beside it: a disclosure, which a press outside, focus that leaves and Escape
   // close (ui/disclosure.ts). `label` names it with its state, on the button and beside it while pointed at or focused
-  // from the keyboard, with `note` under it; `reason`: why it is off, said the same way; `badge`: a count on it.
+  // from the keyboard, with `note` under it; `reason`: why it is off, said the same way; `badge`: a count on it;
+  // `onopen`: as the flyout opens.
   let {
     id,
     kind,
@@ -14,6 +15,7 @@
     note = null,
     reason = null,
     badge = null,
+    onopen,
     icon,
     children,
   }: {
@@ -24,12 +26,17 @@
     note?: string | null;
     reason?: string | null;
     badge?: string | null;
+    onopen?: () => void;
     icon: Snippet;
     children: Snippet;
   } = $props();
   let open = $state(false);
   const off = $derived(reason !== null);
   const text = $derived(off ? `${name}: ${reason}` : label);
+  function toggle() {
+    open = !open && !off;
+    if (open) onopen?.();
+  }
 </script>
 
 <div class="rail-item {kind}" use:disclosure={() => (open = false)}>
@@ -40,7 +47,7 @@
     aria-expanded={open && !off}
     aria-controls={id}
     aria-disabled={off || undefined}
-    onclick={() => (open = !open && !off)}
+    onclick={toggle}
   >
     {@render icon()}
     {#if badge && !off}

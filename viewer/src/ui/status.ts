@@ -1,11 +1,14 @@
+import type { BodyId } from "../bodies";
 import type { Lang } from "../engine/meta";
-import { clipName, poseName, t } from "../i18n";
+import { clipName, figureName, poseName, t } from "../i18n";
 
 // What the status region says (ui/Status.svelte): the changes of the viewer's state that a screen reader would not
 // hear otherwise, in words.
 
 /** The part of the viewer's state the status region follows. */
 export interface Seen {
+  body: BodyId;
+  coming: BodyId | null; // the body chosen, while it loads
   pose: string | null;
   clip: string | null;
   playing: boolean;
@@ -17,11 +20,15 @@ export interface Seen {
 }
 
 /** A message by what it is about: a later one of the same kind takes the place of one not yet said. */
-type News = [kind: "shown" | "play" | "side" | "load" | "fail" | "highlight" | "file", text: string];
+type News = [kind: "body" | "shown" | "play" | "side" | "load" | "fail" | "highlight" | "file", text: string];
 
 /** What changed from `was` to `now`, in words. */
 export function news(lang: Lang, was: Seen, now: Seen): News[] {
   const out: News[] = [];
+  if (now.body !== was.body) {
+    out.push(["body", figureName(lang, now.body)]);
+    was = { ...was, file: now.file, failed: now.failed }; // each body's own: nothing was opened, closed or refused
+  }
   if (now.clip && now.clip !== was.clip) {
     const name = t(lang, "sayClip", { name: clipName(lang, now.clip) });
     out.push(["shown", now.playing ? `${name}. ${t(lang, "sayPlaying")}` : name]);
@@ -33,8 +40,10 @@ export function news(lang: Lang, was: Seen, now: Seen): News[] {
   if (now.otherSide !== was.otherSide) {
     out.push(["side", t(lang, now.otherSide ? "sayOtherSide" : "sayOtherSideLeft")]);
   }
-  if (now.loading && now.loading !== was.loading) {
-    out.push(["load", t(lang, "loadingClip", { name: clipName(lang, now.loading) })]);
+  if (now.coming && now.coming !== was.coming) {
+    out.push(["load", t(lang, "loading", { name: figureName(lang, now.coming) })]);
+  } else if (now.loading && now.loading !== was.loading) {
+    out.push(["load", t(lang, "loading", { name: clipName(lang, now.loading) })]);
   }
   for (const kind of ["poses", "clips"] as const) {
     for (const [key, reason] of Object.entries(now.failed[kind])) {

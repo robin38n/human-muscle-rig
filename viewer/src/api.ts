@@ -1,4 +1,5 @@
 import { flushSync } from "svelte";
+import type { BodyId } from "./bodies";
 import type { DebugState } from "./debug";
 import type { Head, Mode, Variant, ViewSpec } from "./engine/meta";
 import type { Role } from "./engine/roles";
@@ -9,6 +10,8 @@ export interface Hmr {
   /** Resolves once the model is loaded and the methods below exist. */
   ready: Promise<void>;
   setMode(mode: Mode, opacity?: number): void;
+  /** Another body in the place of the one shown, in its view; resolves once it shows. */
+  setBody(body: BodyId): Promise<void>;
   /** The full model or the lighter one; the lighter one has the solid view only. */
   setVariant(variant: Variant): void;
   /** Both models side by side, in one pose and one view; off: the full model alone. */
@@ -49,6 +52,7 @@ declare global {
 export function createApi(viewer: Viewer): Omit<Hmr, "ready"> {
   return {
     setMode: (mode, opacity) => viewer.setMode(mode, opacity),
+    setBody: (body) => viewer.setBody(body),
     setVariant: (variant) => viewer.setVariant(variant),
     setCompare: (on) => viewer.setCompare(on),
     setHighlight: (cells) => viewer.setHighlight(cells),

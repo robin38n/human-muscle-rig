@@ -419,6 +419,7 @@ export class Figure {
     try {
       const clip = view.clip ? this.motion.keyOf("clip", view.clip.name) : null;
       await this.whenPlaced(clip, () => this.showNamed(view, clip));
+      if (clip && this.clip !== clip) return false; // its frames cannot be placed on this body
     } catch {
       return false;
     }
@@ -434,27 +435,13 @@ export class Figure {
     this.applyPose(this.clip, time);
   }
 
-  /** Off the stage, its models, equipment, palettes and pickers let go: the other body as the comparison ends. */
-  dispose() {
-    this.applyCentre(false, "light");
-    const groups = [
-      ...Object.values(this.models).map((m) => m!.scene),
-      ...this.loadedSetups.values(),
-      ...this.setups.values(),
-    ];
-    for (const group of groups) {
-      group.removeFromParent();
-      group.traverse((o) => {
-        const mesh = o as THREE.SkinnedMesh;
-        mesh.geometry?.dispose();
-        mesh.skeleton?.dispose(); // its bone texture
-        for (const m of [mesh.material ?? []].flat()) m.dispose();
-      });
+  /** On a stage, its models with all its equipment, or off it (null): kept as it is, and not drawn whatever it is told. */
+  standOn(stage: THREE.Object3D | null) {
+    const models = Object.values(this.models).map((m) => m!.scene);
+    for (const group of [...models, ...this.loadedSetups.values(), ...this.setups.values()]) {
+      if (stage) stage.add(group);
+      else group.removeFromParent();
     }
-    this.materials.dispose();
-    this.palette.dispose();
-    this.veilPalette.dispose();
-    for (const picker of Object.values(this.pickers)) picker!.dispose();
   }
 
   duration() {
@@ -899,12 +886,14 @@ function reachOfExamples(rig: Rig, motion: MotionFile) {
 /**
  * A body's figure as the folder of the models has it, but its pickers, which need the stage: metadata, both models,
  * equipment, examples and library. `glb`: another GLB of its, for the model it belongs to, which it starts on.
+ * `progress` hears the share of the full model that is there, most of what is loaded (0 to 1).
  */
 export async function loadFigure(
   base: string,
   shelf: string,
   body: Body,
   glb: string | null = null,
+  progress?: (share: number) => void,
 ): Promise<Omit<FigureParts, "pickers">> {
   const res = await fetch(base + body.metadata);
   if (!res.ok) throw new Error(`metadata not found (${res.status})`);
@@ -925,14 +914,17 @@ export async function loadFigure(
   };
   const materials = new Materials(meta.finishes);
   const own = body.id === "male" ? shelf : `${shelf}${body.id}/`; // the library of each body in a folder of its own
-  const [loaded, setups, motion, shelved] = await Promise.all([
-    Promise.all(variants.map((v) => model.loadModel(base + files[v], meta, palette, veilPalette, v))),
+  const load = (v: Variant) =>
+    model.loadModel(base + files[v], meta, palette, veilPalette, v, v === "full" ? progress : undefined);
+  const [loaded, head, setups, motion, shelved] = await Promise.all([
+    Promise.all(variants.map(load)),
+    meta.plainHead && model.loadPlainHead(base + meta.plainHead.files.glb),
     loadSetups(base, meta, materials),
     examples(),
     readLibrary(own),
   ]);
   const figures: FigureParts["figures"] = Object.fromEntries(variants.map((v, i) => [v, loaded[i]]));
-  if (meta.plainHead && figures.full) await model.addPlainHead(figures.full, base, meta, palette, veilPalette);
+  if (head && figures.full) model.addPlainHead(figures.full, head, meta, palette, veilPalette);
   return { meta, body, files, figures, setups, materials, palette, veilPalette, start, motion, library: shelved };
 }
 

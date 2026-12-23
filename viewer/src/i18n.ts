@@ -192,7 +192,7 @@ const UI = {
   loop: ["Loop", "Schleife"],
   speed: ["Speed", "Tempo"],
   close: ["Close player", "Player schließen"],
-  loadingClip: ["Loading {name}", "{name} wird geladen"],
+  loading: ["Loading {name}", "{name} wird geladen"],
   cancelLoad: ["Stop loading", "Laden abbrechen"],
   seconds: ["s", "s"],
 
@@ -586,6 +586,11 @@ export function t(lang: Lang, key: Key, values?: Record<string, string | number>
 export const percent = (lang: Lang, share: number) =>
   (share * 100).toLocaleString(lang === "de" ? "de-DE" : "en-GB", { maximumFractionDigits: 1 });
 
+const BODIES: Texts = {
+  male: ["Male figure", "Männliche Figur"],
+  female: ["Female figure", "Weibliche Figur"],
+};
+
 const LAYERS: Texts = {
   muscles: ["Muscles", "Muskeln"],
   bones: ["Bones", "Knochen"],
@@ -801,6 +806,7 @@ export const fallback = (id: string) => id.charAt(0).toUpperCase() + id.slice(1)
 
 const from = (table: Texts) => (lang: Lang, id: string) => table[id]?.[lang === "en" ? 0 : 1] ?? fallback(id);
 
+export const figureName = from(BODIES);
 export const layerName = from(LAYERS);
 export const regionName = from(REGIONS);
 /** A pose by its key (`library/<file>/<name>`, debug.ts): by its name, wherever it comes from. */
@@ -852,4 +858,4 @@ export function breachText(lang: Lang, { rule, of, by }: Breach): string {
 }
 
 /** Every table, for the completeness test. */
-export const TABLES = { UI, LAYERS, REGIONS, POSES, STARTS, CLIPS, PARTS, SHAPES, RULES, DOFS, SIDES, ANCHORS };
+export const TABLES = { UI, BODIES, LAYERS, REGIONS, POSES, STARTS, CLIPS, PARTS, SHAPES, RULES, DOFS, SIDES, ANCHORS };

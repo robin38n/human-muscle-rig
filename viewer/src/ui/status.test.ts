@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { type Seen, news } from "./status";
 
 const base: Seen = {
+  body: "male",
+  coming: null,
   pose: "stand",
   clip: null,
   playing: false,
@@ -41,6 +43,14 @@ describe("what the status region says", () => {
     expect(said({}, { failed: { poses: { "library/a.json/low": "base 'x' does not exist" }, clips: {} } })).toEqual([
       "Low cannot be shown: base 'x' does not exist",
     ]);
+  });
+
+  it("names the body waited for and the one that came, of whose own file and failures nothing is new", () => {
+    expect(said({}, { coming: "female" })).toEqual(["Loading Female figure"]);
+    expect(said({ coming: "female" }, { body: "female" }, "de")).toEqual(["Weibliche Figur"]);
+    const left = { file: "mine.json", failed: { poses: { "file/low": "base 'x' does not exist" }, clips: {} } };
+    expect(said(left, { body: "female" })).toEqual(["Female figure"]);
+    expect(said({ body: "female" }, { ...left, highlight: 1 })).toEqual(["Male figure", "1 highlighted"]);
   });
 
   it("counts what is highlighted, and names the file opened or closed", () => {

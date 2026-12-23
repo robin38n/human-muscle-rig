@@ -9,25 +9,32 @@
     { id: "compare", icon: Columns2, label: "sexCompare", note: "sexCompareNote" },
   ] as const;
 
-  /** The body shown, or the comparison of both. */
+  /** The body chosen, also while the one before still stands in its place, or the comparison of both. */
   export const sexShown = (viewer: Viewer) =>
-    SEXES.find((s) => s.id === (viewer.compareBodies ? "compare" : viewer.figure.body)) ?? SEXES[0];
+    SEXES.find((s) => s.id === (viewer.compareBodies ? "compare" : (viewer.coming ?? viewer.figure.body))) ?? SEXES[0];
 </script>
 
 <script lang="ts">
-  import { t } from "../i18n";
+  import { figureName, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import { blocked } from "../state/layout";
   import Seg from "./Seg.svelte";
+  import { say } from "./shared.svelte";
 
   // The male body, the female one, or, with `compare`, both side by side. One comparison at a time, of the models or of
   // the sexes.
   let { viewer, labelledby, compare = true }: { viewer: Viewer; labelledby?: string; compare?: boolean } = $props();
   const lang = $derived(viewer.lang);
   const sex = $derived(sexShown(viewer));
+  let problem = $state(""); // why the other body cannot be shown
   function choose(id: (typeof SEXES)[number]["id"]) {
-    if (id === "compare") void viewer.setCompareBodies(true);
-    else viewer.setBody(id);
+    problem = "";
+    const shown = id === "compare" ? viewer.setCompareBodies(true) : viewer.setBody(id);
+    shown.catch(({ message }: Error) => {
+      const name = figureName(lang, id === "compare" ? viewer.otherBody! : id);
+      problem = t(lang, "cannotPlace", { name, reason: message });
+      say(problem);
+    });
   }
 </script>
 
@@ -45,4 +52,7 @@
 />
 {#if blocked(viewer.layout, "sexes")}
   <p class="reason">{t(lang, "notWithModels")}</p>
+{/if}
+{#if problem}
+  <p class="reason">{problem}</p>
 {/if}

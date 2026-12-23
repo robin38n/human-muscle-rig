@@ -35,6 +35,25 @@ export interface Model {
   clips: Map<string, THREE.AnimationClip>;
 }
 
+// The bytes of a GLB. `progress` hears the share that is there (0 to 1), of the length the file itself gives in its
+// header: a server that packs it on its way tells the packed one.
+async function fetchGlb(url: string, progress?: (share: number) => void): Promise<ArrayBuffer> {
+  const answer = await fetch(url);
+  if (!answer.ok) throw new Error(`${url} not found (${answer.status})`);
+  if (!progress) return answer.arrayBuffer();
+  const parts: Uint8Array<ArrayBuffer>[] = [];
+  let there = 0;
+  let length = 0;
+  for (const reader = answer.body!.getReader(); ;) {
+    const { done, value } = await reader.read();
+    if (done) return new Blob(parts).arrayBuffer();
+    if (!parts.length && value.length >= 12) length = new DataView(value.buffer, value.byteOffset).getUint32(8, true);
+    parts.push(value);
+    there += value.length;
+    if (length) progress(Math.min(1, there / length));
+  }
+}
+
 // Load the GLB of a variant and give every layer its own materials, all sharing the palette texture.
 export async function loadModel(
   url: string,
@@ -42,8 +61,9 @@ export async function loadModel(
   palette: THREE.Texture,
   veilPalette: THREE.Texture,
   variant: Variant = "full",
+  progress?: (share: number) => void,
 ): Promise<Model> {
-  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url);
+  const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(await fetchGlb(url, progress), "");
   const skinned: THREE.SkinnedMesh[] = [];
   gltf.scene.traverse((o) => o instanceof THREE.SkinnedMesh && skinned.push(o));
   const lite = variant === "lite" ? meta.variants?.lite : undefined;
@@ -83,18 +103,35 @@ export async function loadModel(
   return { scene: gltf.scene, layers, bones, rest, boneByName, root, mixer, clips };
 }
 
-/** The plain head (`Meta.plainHead`) as two more layers of the full model, on its bones and hidden until `setHead`. */
-export async function addPlainHead(
+/**
+ * Work out ahead what the renderer else does in the first frame that draws a model, for one that comes on while another
+ * moves: a layer at a time, the page drawn between. The cover's are left to it, as they are off at first.
+ */
+export async function readyToDraw(model: Model) {
+  for (const { mesh, cover } of Object.values(model.layers)) {
+    if (cover) continue;
+    mesh.computeBoundingSphere();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+/** The parts of the plain head (`Meta.plainHead`) from its GLB. */
+export async function loadPlainHead(url: string): Promise<THREE.SkinnedMesh[]> {
+  const { scene } = await new GLTFLoader().loadAsync(url);
+  const parts: THREE.SkinnedMesh[] = [];
+  scene.traverse((o) => o instanceof THREE.SkinnedMesh && parts.push(o));
+  return parts;
+}
+
+/** The plain head as two more layers of the full model, on its bones and hidden until `setHead`. */
+export function addPlainHead(
   model: Model,
-  base: string,
+  parts: THREE.SkinnedMesh[],
   meta: Meta,
   palette: THREE.Texture,
   veilPalette: THREE.Texture,
 ) {
-  const { files, layers } = meta.plainHead!;
-  const gltf = await new GLTFLoader().loadAsync(base + files.glb);
-  const parts: THREE.SkinnedMesh[] = [];
-  gltf.scene.traverse((o) => o instanceof THREE.SkinnedMesh && parts.push(o));
+  const { layers } = meta.plainHead!;
   if (parts.length !== layers.length) throw new Error(`the plain head has ${parts.length} parts, not ${layers.length}`);
   const beside = Object.values(model.layers)[0].mesh.parent!;
   for (const { id, index } of layers) {
@@ -131,15 +168,14 @@ export function setHead(model: Model, meta: Meta, head: Head) {
     if (id === "head" || id === "head_skin") continue;
     const { geometry } = mesh;
     const kept = geometry.userData as Partial<Record<Head, THREE.BufferAttribute>>;
-    if (!kept.face) {
-      const whole = geometry.index!;
+    const whole = (kept.face ??= geometry.index!);
+    if (head === "plain" && !kept.plain) {
       const uv = geometry.attributes.uv;
       const index: number[] = [];
       for (let i = 0; i < whole.count; i += 3) {
         const cell = Math.floor(uv.getX(whole.getX(i)) * meta.palette.cells);
         if (!cells.has(cell)) index.push(whole.getX(i), whole.getX(i + 1), whole.getX(i + 2));
       }
-      kept.face = whole;
       const Indices = whole.array.constructor as Uint32ArrayConstructor;
       kept.plain = index.length < whole.count ? new THREE.BufferAttribute(new Indices(index), 1) : whole;
     }

@@ -48,14 +48,6 @@ export class Materials {
     for (const material of this.#made.values()) this.#dress(material);
   }
 
-  dispose() {
-    for (const material of this.#made.values()) {
-      material.map?.dispose();
-      material.normalMap?.dispose();
-      material.dispose();
-    }
-  }
-
   #look = (name: string) => this.#finishes[name.replace(/_deep$/, "")] ?? PLAIN;
 
   #dress(material: THREE.MeshStandardMaterial) {

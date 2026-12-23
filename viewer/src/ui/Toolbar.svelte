@@ -115,7 +115,13 @@
       </RailMenu>
     {/if}
     {#if viewer.bodies.length > 1}
-      <RailMenu id="sex-menu" kind="sex" name={t(lang, "sex")} label="{t(lang, 'sex')}: {t(lang, sex.label)}">
+      <RailMenu
+        id="sex-menu"
+        kind="sex"
+        name={t(lang, "sex")}
+        label="{t(lang, 'sex')}: {t(lang, sex.label)}"
+        onopen={() => viewer.expectOther()}
+      >
         {#snippet icon()}
           <sex.icon size={16} strokeWidth={1.75} />
         {/snippet}

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Body, bodiesIn, changeBody, startBody, viewFor, viewHandedOver } from "./bodies";
-import type { DebugState } from "./debug";
+import { type Body, bodiesIn, rememberBody, startBody } from "./bodies";
 
 const MALE: Body = { id: "male", metadata: "human-muscle-rig.json" };
 const FEMALE: Body = { id: "female", metadata: "human-muscle-rig.female.json" };
@@ -23,8 +22,7 @@ const answer = (ok: boolean, body: unknown) => vi.fn(async () => ({ ok, json: as
 
 beforeEach(() => {
   vi.stubGlobal("localStorage", storage());
-  vi.stubGlobal("sessionStorage", storage());
-  vi.stubGlobal("location", { href: "http://localhost:8080/?body=male&glb=x.glb&ui=1" });
+  vi.stubGlobal("history", { state: null, replaceState: vi.fn() });
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -46,37 +44,16 @@ describe("bodies", () => {
     expect(startBody([MALE], "?body=female")).toBe(MALE); // not built
   });
 
-  it("take along of a view what another body can show", () => {
-    const left = { about: "a state", theme: "dark", scene: { floor: "off" }, marks: [{}], file: {}, making: null };
-    Object.assign(left, { compareBodies: true }); // the comparison of the sexes is the body's own
-    const view = { ...left, mode: "xray", angles: { neck: { flexion: 3 } }, setup: "gym" };
-    const of = (more: object) => viewFor({ ...view, ...more } as unknown as DebugState);
-    const kept = { mode: "xray", angles: view.angles, setup: "gym" };
-    expect(of({ pose: "plank", clip: null })).toEqual({ ...kept, pose: "plank", clip: null });
-    const shelved = { pose: null, clip: { name: "library/levers.json/lift", time: 1 } };
-    expect(of(shelved)).toEqual({ ...kept, ...shelved });
-    // a pose of the open file or of the clip being made: by its angles, without the equipment it was written for
-    const own = { mode: "xray", angles: view.angles, setup: null, pose: null, clip: null };
-    expect(of({ pose: "file/mine", clip: null })).toEqual(own);
-    expect(of({ pose: null, clip: { name: "making/new", time: 0 } })).toEqual(own);
-    expect(of({ pose: null, clip: null, useFrom: { kind: "pose", name: "file/mine" } }).useFrom).toBeNull();
-  });
-
-  it("hand the view over once, at a URL that names no body", () => {
-    const go = vi.fn();
-    const view = { pose: "plank", marks: [{ structure: "femur_r" }] } as unknown as DebugState;
-    changeBody("female", view, go);
-    expect(go).toHaveBeenCalledWith("http://localhost:8080/?ui=1");
-    expect(localStorage.getItem("hmr.body")).toBe("female");
-    expect(viewHandedOver()).toEqual({ pose: "plank" });
-    expect(viewHandedOver()).toBeNull();
-  });
-
-  it("change by the URL where storage is blocked", () => {
-    const blocked = { ...storage(), setItem: () => { throw new Error("blocked"); } }; // prettier-ignore
-    vi.stubGlobal("sessionStorage", blocked);
-    const go = vi.fn();
-    changeBody("female", {} as DebugState, go);
-    expect(go).toHaveBeenCalledWith("http://localhost:8080/?ui=1&body=female");
+  it("start on the one shown last, which the page's URL no longer overrules", () => {
+    const at = (href: string) => vi.stubGlobal("location", { href });
+    const both = [MALE, FEMALE];
+    at("http://localhost:8080/?body=male&glb=x.glb&ui=1");
+    rememberBody("female");
+    expect(startBody(both, "")).toBe(FEMALE);
+    const { replaceState } = vi.mocked(history);
+    expect(replaceState.mock.calls.map(([, , url]) => String(url))).toEqual(["http://localhost:8080/?ui=1"]);
+    at("http://localhost:8080/?ui=1");
+    rememberBody("male");
+    expect([startBody(both, ""), replaceState.mock.calls.length]).toEqual([MALE, 1]); // nothing to take out
   });
 });

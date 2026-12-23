@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { type Body, type BodyId, bodiesIn, changeBody, startBody } from "./bodies";
+import { type Body, type BodyId, bodiesIn, rememberBody, startBody } from "./bodies";
 import { type DebugState, type Mark } from "./debug";
 import { FPS } from "./engine/keys";
 import type { Head, Lang, Mode, Variant, ViewSpec } from "./engine/meta";
@@ -26,7 +26,7 @@ import { patchPick, toggleCells } from "./selection";
 import { DebugStates } from "./state/debug";
 import { ClipMaker } from "./state/making.svelte";
 import { FILE, LIBRARY } from "./state/names";
-import { OtherBody, shownBy } from "./state/other.svelte";
+import { OtherBody, viewInstead } from "./state/other.svelte";
 import { Figure, type FigureParts, loadFigure, pickersOf } from "./state/figure.svelte";
 import { type Layout, type PaneUse, blocked, paneUses } from "./state/layout";
 import { History, type Snapshot } from "./state/undo";
@@ -48,6 +48,13 @@ export interface PoseRequest {
   clip?: string | null;
   time?: number | null;
   pose?: string | null;
+}
+
+/** A body the viewer has loaded: its figure, and what is written on it, which stays with it while another one shows. */
+interface Kept {
+  figure: Figure;
+  maker: ClipMaker;
+  marks: Mark[];
 }
 
 /**
@@ -97,6 +104,10 @@ export class Viewer {
   layout = $state<Layout>("one");
   /** While the other body's figure loads for the comparison of the sexes. */
   otherLoading = $state(false);
+  /** The body chosen while the one shown still stands in its place (`setBody`); null once it shows. */
+  coming = $state<BodyId | null>(null);
+  /** The share of the other body's files that is there (0 to 1). */
+  arrived = $state(0);
 
   /**
    * Canvas positions of the handles and marks in each pane, and the panes, refreshed after every frame drawn
@@ -107,13 +118,13 @@ export class Viewer {
     handles: Record<string, [number, number]>[];
     marks: [number, number][][];
   }>({ panes: [], handles: [], marks: [] });
-  /** This body's figure: what it shows and how (state/figure.svelte.ts). */
-  readonly figure: Figure;
-  /** The clip being made (state/making.svelte.ts). */
-  readonly maker: ClipMaker;
   readonly bodies: BodyId[];
+  /** The handles on the figure, the same on each body. */
   readonly handles: Handle[];
   readonly canvas: HTMLCanvasElement;
+  #shown = $state.raw() as Kept; // the body shown
+  #kept = new Map<BodyId, Promise<Kept>>(); // each body asked for so far: it is loaded once
+  #stage: THREE.Object3D | null; // the scene drawn, which the body shown stands in
   #view: View;
   #framed: CameraState | null = null; // the camera as it last framed the whole figure
   #drag: { handle: Handle; plane: THREE.Plane; pane: number; start: Angles } | null = null;
@@ -123,9 +134,10 @@ export class Viewer {
   #base: string; // the folders of the models and of the library (Viewer.load)
   #shelf: string;
   #bodies: Body[];
-  #loadOther: (body: BodyId) => Promise<FigureParts>; // the other body's figure for the comparison of the sexes
-  #other = $state.raw<OtherBody<Figure> | null>(null); // the other body in the comparison of the sexes, by its figure
-  #ticket = 0;
+  #loadOther: (body: BodyId) => Promise<FigureParts>;
+  #other = $state.raw<OtherBody<Figure> | null>(null); // the other body beside this one, or about to take its place
+  #ticket = 0; // the last choice of a body or of the comparison of the sexes: an earlier one gives way to it
+
   /**
    * Load metadata and both models of a body from `base`; ?body=<id> in the page URL picks the body (bodies.ts), and
    * ?glb=<file name> another GLB from there for the model it belongs to, and starts on that model.
@@ -151,7 +163,7 @@ export class Viewer {
       /** The folders of the models and of the library, for the other body's figure. */
       base?: string;
       shelf?: string;
-      /** The other body's figure for the comparison of the sexes; without, it is loaded from `base`. */
+      /** The other body's figure once it is asked for; without, it is loaded from `base`. */
       openOther?: (body: BodyId) => Promise<FigureParts>;
     },
   ) {
@@ -162,21 +174,13 @@ export class Viewer {
     this.#shelf = parts.shelf ?? "./library/";
     this.#loadOther = parts.openOther ?? ((body) => this.#openOther(body));
     this.#view = parts.view;
-    this.figure = new Figure(parts, {
-      choices: this,
-      redraw: () => (this.#view.state.dirty = true),
-      making: () => this.maker,
-      onOwn: () => (this.playing = false),
-      onTake: () => this.setOtherSide(false),
-      open: (opened) => this.#open(opened),
-      record: (kind) => this.#history.record(kind),
-      editing: () => this.editing,
-    });
+    this.#shown = this.#keep(parts);
+    this.#kept.set(this.figure.body, Promise.resolve(this.#shown));
+    this.#stage = this.figure.model.scene.parent;
     this.#view.setBounds(() => this.figure.bounds());
     this.#view.setRestored(() => this.#applyLook());
     this.handles = handles(this.figure.rig);
     this.#history = new History({ snapshot: () => this.#snapshot(), restore: (s) => this.#restore(s) });
-    this.maker = new ClipMaker(this, { record: (kind) => this.#history.record(kind) });
     this.#debug = new DebugStates(this, {
       view: this.#view,
       clearHistory: () => this.#history.clear(),
@@ -192,6 +196,16 @@ export class Viewer {
     document.documentElement.lang = this.lang;
     const tab = saved(TAB_KEY, TABS, "anatomy");
     if (tab !== this.tab) this.setTab(tab);
+  }
+
+  /** The figure of the body shown: what it shows and how (state/figure.svelte.ts); another one after `setBody`. */
+  get figure(): Figure {
+    return this.#shown.figure;
+  }
+
+  /** The clip being made on it (state/making.svelte.ts). */
+  get maker(): ClipMaker {
+    return this.#shown.maker;
   }
 
   /** Both models side by side, in one pose and one view (the full one is `variant` then); the solid view only. */
@@ -299,10 +313,45 @@ export class Viewer {
     this.#show(variant, false);
   }
 
-  /** Another body, in the view and the pose shown now: the page loads its files anew. This one ends the comparison. */
-  setBody(body: BodyId) {
-    if (body === this.figure.body) void this.setCompareBodies(false);
-    else if (this.bodies.includes(body)) changeBody(body, this.state());
+  /**
+   * Another body in the place of the one shown, in its view and its pose or clip, which plays on; remembered. The one
+   * shown stands on stage until the other can take its place (`coming` meanwhile) and is kept with what is written on
+   * it. The body shown itself: alone again, and no other is coming. Resolves once the choice shows, or a later one
+   * took over; rejects, with the one shown still there, where the other cannot be loaded.
+   */
+  async setBody(body: BodyId) {
+    if (body !== this.figure.body && !this.bodies.includes(body)) throw new Error(`no ${body} body is built`);
+    this.#leaveBodies();
+    if (body === this.figure.body) return;
+    this.coming = body;
+    const next = await this.#accompany(body, viewInstead);
+    if (!next) return;
+    const was = this.#shown;
+    was.marks = this.marks;
+    was.figure.drop();
+    was.figure.standOn(null);
+    this.#leaveBodies();
+    this.#shown = next;
+    this.marks = next.marks;
+    next.figure.standOn(this.#stage);
+    next.figure.show(was.figure.variant, was.figure.compare);
+    // a structure only one body has is no longer highlighted
+    this.highlight = new Set([...this.highlight].filter((cell) => next.figure.structureOf.has(cell)));
+    this.#repaint();
+    if (!next.figure.clip) this.playing = false;
+    if (this.editing && !next.figure.own.angles) next.figure.takeOver();
+    this.#history.clear();
+    rememberBody(body);
+  }
+
+  /** The body that is not shown; undefined where no other is built. */
+  get otherBody(): BodyId | undefined {
+    return this.bodies.find((b) => b !== this.figure.body);
+  }
+
+  /** Load the other body ahead, as its choice opens: it is there the sooner. */
+  expectOther() {
+    if (this.otherBody) this.#bring(this.otherBody).catch(() => {}); // choosing it tries again, and says why it cannot
   }
 
   /**
@@ -314,43 +363,26 @@ export class Viewer {
     if (on === this.compareBodies) return;
     if (!on) return this.#leaveBodies();
     if (blocked(this.layout, "sexes")) throw new Error("compare the two models or the two sexes, not both");
-    const other = this.bodies.find((b) => b !== this.figure.body);
-    if (!other) throw new Error("no other body is built");
-    const ticket = ++this.#ticket;
+    if (!this.otherBody) throw new Error("no other body is built");
+    this.#leaveBodies();
     this.#setLayout("sexes");
     this.otherLoading = true;
     this.#view.fitBack();
     this.#view.state.dirty = true;
-    let parts: FigureParts;
-    try {
-      parts = await this.#loadOther(other);
-    } catch (error) {
-      if (ticket === this.#ticket) this.#leaveBodies();
-      throw error;
-    }
-    if (ticket !== this.#ticket) return; // left, or entered anew, while it loaded: it never came on stage
-    const beside = new Figure(parts, { choices: this, redraw: () => (this.#view.state.dirty = true) });
-    const stage = this.figure.model.scene.parent;
-    for (const group of [...Object.values(beside.models).map((m) => m!.scene), ...beside.setups.values()]) {
-      stage?.add(group);
-    }
-    beside.show(this.figure.variant, false); // its full model's layers and mode (`applyLayers`)
-    if (beside.models.lite) model.setMode(beside.models.lite, this.mode, this.opacity);
-    this.#dress(beside);
-    beside.only("none"); // drawn in its pane only
-    this.#other = new OtherBody(this, beside);
-    this.#other.follow();
-    await this.#other.shown;
+    const beside = await this.#accompany(this.otherBody);
+    if (!beside) return;
+    beside.figure.only("none"); // drawn in its pane only
+    beside.figure.standOn(this.#stage);
     this.otherLoading = false;
     this.#view.state.dirty = true;
   }
 
-  /** The other body's figure in the comparison of the sexes; null without. */
+  /** The other body's figure in the comparison of the sexes, or about to take this one's place; null without. */
   get beside(): Figure | null {
     return this.#other?.figure ?? null;
   }
 
-  /** The other body in the comparison of the sexes, as it follows this one; null without. */
+  /** The other body beside this one, as it follows it; null without. */
   get other(): OtherBody<Figure> | null {
     return this.#other;
   }
@@ -580,8 +612,9 @@ export class Viewer {
     if (!this.figure.own.angles && this.figure.pose === pose) this.figure.takeOver();
   }
 
-  /** Stop placing the frames of a clip; what is shown stays. */
+  /** Stop waiting for the body chosen, or placing the frames of a clip; what is shown stays. */
   cancelLoad() {
+    if (this.coming) return this.#leaveBodies();
     this.figure.drop();
   }
 
@@ -617,22 +650,6 @@ export class Viewer {
   }
 
   // ---- posing by hand
-
-  /**
-   * The view handed over from another body (bodies.ts): an own pose is placed anew, by its holds or on the floor. A pose,
-   * clip or equipment this body has none of (another body's file or library) leaves the pose the viewer starts in, in
-   * the rest of the view. Whether it shows the pose or clip the view names.
-   */
-  async takeView(view: Partial<DebugState>): Promise<boolean> {
-    const shown = shownBy(view, this.figure);
-    try {
-      await this.setState(shown.view);
-    } catch {
-      return false;
-    }
-    this.figure.own.place();
-    return !shown.lacks;
-  }
 
   /** Take hold of a handle in a pane (the comparison has one set of handles in each). */
   beginDrag(id: string, pane = 0) {
@@ -845,26 +862,80 @@ export class Viewer {
     this.#shows = shows;
   }
 
-  // ---- the comparison of the sexes
+  // ---- the two bodies
+
+  // A body's figure as this viewer shows it, and the clip maker on it. What it is asked for while it stands beside the
+  // one shown is not the user's doing: that neither stops a clip nor is taken over to edit.
+  #keep(parts: FigureParts): Kept {
+    let maker: ClipMaker | undefined;
+    const figure: Figure = new Figure(parts, {
+      choices: this,
+      redraw: () => (this.#view.state.dirty = true),
+      making: () => maker,
+      onOwn: () => {
+        if (this.figure === figure) this.playing = false;
+      },
+      onTake: () => this.setOtherSide(false),
+      open: (opened) => this.#open(opened),
+      record: (kind) => this.#history.record(kind),
+      editing: () => this.editing && this.figure === figure,
+    });
+    maker = new ClipMaker(this, figure, { record: (kind) => this.#history.record(kind) });
+    return { figure, maker, marks: [] };
+  }
+
+  // A body as it is kept, loaded when it is first asked for.
+  #bring(body: BodyId): Promise<Kept> {
+    const known = this.#kept.get(body);
+    if (known) return known;
+    this.arrived = 0;
+    const loaded = this.#loadOther(body).then((parts) => this.#keep(parts));
+    this.#kept.set(body, loaded);
+    loaded.catch(() => this.#kept.delete(body)); // asked for again, it is loaded anew
+    return loaded;
+  }
 
   // The other body's figure from the folder of the models, with pickers that draw this stage.
   async #openOther(body: BodyId): Promise<FigureParts> {
     const other = this.#bodies.find((b) => b.id === body)!;
-    const parts = await loadFigure(this.#base, this.#shelf, other);
-    return { ...parts, pickers: pickersOf(this.#view.renderer, this.figure.model.scene.parent as THREE.Scene, parts) };
+    const parts = await loadFigure(this.#base, this.#shelf, other, null, (share) => (this.arrived = share));
+    for (const figure of Object.values(parts.figures)) await model.readyToDraw(figure);
+    return { ...parts, pickers: pickersOf(this.#view.renderer, this.#stage as THREE.Scene, parts) };
   }
 
+  // The other body beside this one, not yet on stage: it takes this one's view, or what `handed` makes of it, and
+  // follows it. Resolves once it shows the view, with null where a later choice took over.
+  async #accompany(body: BodyId, handed?: typeof viewInstead): Promise<Kept | null> {
+    const ticket = this.#ticket;
+    try {
+      const other = await this.#bring(body);
+      if (ticket !== this.#ticket) return null;
+      const { figure } = other;
+      figure.show(this.figure.variant, false); // its full model's layers and mode (`applyLayers`)
+      if (figure.models.lite) model.setMode(figure.models.lite, this.mode, this.opacity);
+      this.#dress(figure);
+      this.#other = new OtherBody(this, figure, handed);
+      await this.#other.caughtUp();
+      return ticket === this.#ticket ? other : null;
+    } catch (error) {
+      if (ticket !== this.#ticket) return null;
+      this.#leaveBodies();
+      throw error;
+    }
+  }
+
+  // The body shown alone again: the other one leaves the stage, or comes no more, and is kept.
   #leaveBodies() {
     this.#ticket++;
     this.#other?.stop();
-    this.#other?.figure.dispose();
+    this.beside?.standOn(null);
     this.#other = null;
-    this.#setLayout("one");
-    this.otherLoading = false;
+    [this.coming, this.otherLoading] = [null, false];
+    if (this.compareBodies) this.#setLayout("one");
     this.#view.state.dirty = true;
   }
 
-  // This body's figure, and the other body's beside it in the comparison of the sexes.
+  // The figure of the body shown, and of the other one while that stands beside it.
   #figures(): Figure[] {
     return this.beside ? [this.figure, this.beside] : [this.figure];
   }

@@ -1,44 +1,20 @@
-import * as THREE from "three";
-import { describe, expect, it, vi } from "vitest";
-import type { Body } from "../bodies";
-import type { Variant } from "../engine/meta";
-import type { Picker } from "../engine/pick";
+import { describe, expect, it } from "vitest";
 import type { FigureParts } from "./figure.svelte";
-import { cellOf, colour, examples, figureParts, meta, stubBrowser, surfaces, viewer } from "./harness";
+import { cellOf, colour, examples, meta, pair as both, stubBrowser, surfaces } from "./harness";
 
 // The comparison of the sexes (state.svelte.ts): the other body's figure in its pane, following this one's view.
 stubBrowser();
 
-const MALE: Body = { id: "male", metadata: "human-muscle-rig.json" };
-const FEMALE: Body = { id: "female", metadata: "human-muscle-rig.female.json" };
-
 describe.skipIf(!meta)("the comparison of the sexes", () => {
   const m = meta!;
 
-  // A viewer of the male body, and the female body's figure its comparison loads (`load` may hold it back or fail);
-  // `posed`: both with the examples and the surfaces they rest with.
-  function pair(load: (parts: FigureParts) => Promise<FigureParts> = async (parts) => parts, posed = false) {
-    vi.stubGlobal("requestAnimationFrame", () => 1);
-    vi.stubGlobal("cancelAnimationFrame", () => {});
-    const data = posed ? { motion: examples!, surface: (name: string) => surfaces![name] } : {};
-    const hers = figureParts(m, "full", undefined, { body: FEMALE, ...data });
-    const library = posed ? [{ name: "his.json", text: JSON.stringify({ poses: { arch: { angles: { spine_02: { flexion: 10 } } } } }) }] : []; // prettier-ignore
-    const his = viewer(m, "full", undefined, {
-      body: MALE,
-      bodies: [MALE, FEMALE],
-      openOther: () => load(hers.parts),
-      library,
-      ...data,
-    });
-    his.watch(hers.on);
-    return { his, hers, her: () => his.v.beside! };
+  function pair(load?: (parts: FigureParts) => Promise<FigureParts>, posed = false) {
+    const { his, hers, openOther } = both(m, load, { posed });
+    return { his, hers, openOther, her: () => his.v.beside! };
   }
 
-  // how often each model's picker was let go
-  const disposed = (pickers: Record<Variant, Picker>) => [pickers.full, pickers.lite].map((p) => vi.mocked(p.dispose).mock.calls.length); // prettier-ignore
-
-  it("draws the other body's figure in the second pane in this view, and lets it go when left", async () => {
-    const { his, hers, her } = pair();
+  it("draws the other body's figure in the second pane in this view, and keeps it off stage when left", async () => {
+    const { his, hers, her, openOther } = pair();
     await his.v.setCompareBodies(true);
     expect([his.v.compareBodies, his.v.otherLoading, his.v.otherLacks, his.v.paneUses.findIndex((u) => u.own)]).toEqual(
       [true, false, false, 0],
@@ -52,25 +28,10 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
     ]);
     const shown = (o: object) => (o as { visible: boolean }).visible;
     expect(Object.values(her().models).some((f) => shown(f!.scene))).toBe(false); // in its pane only
-    expect([disposed(hers.pickers), disposed(his.pickers)]).toEqual([[0, 0], [0, 0]]); // prettier-ignore
     await his.v.setCompareBodies(false);
-    expect([his.v.compareBodies, his.v.beside]).toEqual([false, null]);
-    expect([disposed(hers.pickers), disposed(his.pickers)]).toEqual([
-      [1, 1],
-      [0, 0],
-    ]); // hers go with her figure // prettier-ignore
-  });
-
-  it("lets go of the bone texture of the other body's skeleton when left", async () => {
-    const { his, hers } = pair();
-    const mesh = new THREE.SkinnedMesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
-    mesh.bind(new THREE.Skeleton([new THREE.Bone()]));
-    hers.figures.full.scene.add(mesh);
-    const dispose = vi.spyOn(mesh.skeleton, "dispose");
-    await his.v.setCompareBodies(true);
-    expect(dispose).not.toHaveBeenCalled();
-    await his.v.setCompareBodies(false);
-    expect(dispose).toHaveBeenCalledOnce();
+    expect([his.v.compareBodies, his.v.beside, hers.on(), hers.figures.full.scene.parent]).toEqual([false, null, [], null]); // prettier-ignore
+    await his.v.setCompareBodies(true); // there at once
+    expect([his.v.compareBodies, openOther.mock.calls.length]).toEqual([true, 1]);
   });
 
   it("compares the two models or the two sexes, never both, and draws the model chosen in both panes", async () => {
