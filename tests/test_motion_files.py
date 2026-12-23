@@ -2,6 +2,7 @@
 files from outside the repo."""
 
 import json
+import pickle
 import re
 
 import jsonschema
@@ -11,7 +12,7 @@ import yaml
 
 from pipeline import bake, build, check_run, compact, examples, motionfile, placing, pose
 from pipeline.checks import lengths
-from pipeline.paths import BUILD, DIST, RIG, ROOT
+from pipeline.paths import BODIES, BUILD, DIST, RIG, ROOT, build_of, dist_of
 from tests.baked import failed, judged
 from tests.shapes import armed_model, chain_skeleton
 
@@ -290,6 +291,50 @@ def test_the_build_bakes_the_examples_as_pipeline_motion_does_for_the_swift_chec
         }
         assert len(frames["rootTranslation"]) == clip["frames"]
         assert all(len(q) == clip["frames"] for q in frames["rotations"].values())
+
+
+# ---- the moves of motion/ and the frames baked beside them
+
+AGAIN = "bake them again: `node tools/bake-motion.mjs`"
+# what no limb that reaches in these moves turns with it
+BESIDE_REACH = ("pelvis", "spine_01", "spine_03", "neck_01", "head", "thigh_l", "shin_l", "foot_l")
+
+
+def moves(body):
+    folder = ROOT / "motion" / ("" if body == BODIES[0] else body)
+    return folder, sorted(folder.glob("*.json"))
+
+
+@pytest.mark.parametrize("body", BODIES)
+def test_the_frames_of_the_moves_were_baked_on_the_skeleton_that_is_built(body):
+    # on another one the viewer leaves them out and places each clip itself, with no more than a line in its log
+    (path,) = [*dist_of(body).glob("*.build.json")] or pytest.skip(f"build the {body} body first")
+    baked_on = (moves(body)[0] / "skeleton.sha256").read_text().strip()
+    assert baked_on == json.loads(path.read_text())["skeletonSha256"], AGAIN
+
+
+@pytest.mark.parametrize("body", BODIES)
+def test_the_frames_of_the_moves_are_those_of_their_keys(body):
+    path = build_of(body) / "model.pkl"
+    if not path.exists():
+        pytest.skip(f"build the {body} body first")
+    sk = pickle.loads(path.read_bytes()).skeleton
+    folder, files = moves(body)
+    for file in files:
+        motion = pose.Motion(sk, [motionfile.examples(body), file])
+        for name, clip in motionfile.load(file)["clips"].items():
+            frames = compact.unpack((folder / file.stem / f"{name}.json.deflate").read_bytes())
+            _, sampled, _ = motion.sample(name)
+            assert frames["frames"] == len(sampled), f"{name}: {AGAIN}"
+            reaches = any(options.get("reach") or motion.poses[at].get("reach") for _, at, options in clip["keys"])
+            for joint in BESIDE_REACH if reaches else sk.names[1:]:  # the root goes where the holds put it
+                baked = np.array(frames["rotations"].get(joint, [pose.IDENTITY] * len(sampled)))
+                own = sampled[:, sk.index(joint)]
+                off = np.minimum(np.abs(baked - own).max(axis=1), np.abs(baked + own).max(axis=1))  # q and -q are one
+                assert off.max() < 1e-5, f"{name}, {joint}: {AGAIN}"
+
+
+# ---- the examples from their file
 
 
 def test_the_examples_bake_as_the_repo_poses_and_clips_do(m, tmp_path):
