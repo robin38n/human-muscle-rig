@@ -228,7 +228,7 @@ outline:
   cleft: [0.470, 0.575]               # between these heights the cleft between the buttocks keeps its depth
 
 # Her breasts (ADR 44, pipeline/breast.py): the skin raised over the chest, the fat filling what it raises,
-# the mammary gland inside. Form only: no nipple or areola, as the groin has no genitals (owner).
+# the mammary gland inside. Form only: no nipple or areola, as the groin has no genitals.
 #   ANSUR    ANSUR (Gordon et al. 1989, public data) and ANSUR II (2012, public data): women and men with a body mass index
 #            of 18.5 to 24.9, ANSUR II aged 20 to 30 as well (1593 and 783; 586 and 688), means
 #   SUH      Suh and Park 2022, Appl Sci 12:8578: breasts of 156 young women by 3D image analysis, the means of the
