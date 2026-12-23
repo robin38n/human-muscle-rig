@@ -39,6 +39,8 @@ async function init() {
 window.hmr = { ready: init() };
 window.hmr.ready.catch((error: Error) => {
   console.error(error);
-  loaded();
-  mount(Hint, { target, props: { error } });
+  if (import.meta.env.DEV) {
+    loaded();
+    mount(Hint, { target, props: { error } });
+  } else document.querySelector("#boot")?.classList.add("failed");
 });
