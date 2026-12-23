@@ -63,3 +63,24 @@ def test_a_rotation_as_files_round_it_is_read_back_as_the_angles_nearest_to_rest
             q = pose.qmul(q, pose.quat(axes[name], angle))
         assert pose.decompose(axes, np.round(q, 7)) == pytest.approx(given, abs=1e-3)
         assert pose.decompose(axes, 0.9999999 * q) == pytest.approx(given, abs=1e-3)
+
+
+ARM = {"0": (-45, 90), "1": (-130, 180), "2": (-40, 170), "3": (-110, 130)}
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        {"1": -78.0, "2": 155.0, "3": 36.0},
+        *({"1": 180.0, "2": a, "3": r} for a in (-20.0, 10.0) for r in (-55.0, 0.0, 80.0)),
+    ],
+)
+def test_an_arm_within_its_limits_is_read_within_them(given):
+    # straight overhead came back as -180, 50 degrees past the other end, and a limb that reaches began there
+    axes = {str(k): np.array(axis) / np.linalg.norm(axis) for k, axis in enumerate(ROUND["shoulder"])}
+    q = pose.IDENTITY
+    for name, angle in given.items():
+        q = pose.qmul(q, pose.quat(axes[name], angle))
+    found = pose.decompose(axes, q, ARM)
+    assert found == pytest.approx(given, abs=1e-3)
+    assert all(ARM[name][0] - 1e-3 <= angle <= ARM[name][1] + 1e-3 for name, angle in found.items())

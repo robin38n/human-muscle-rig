@@ -7,6 +7,7 @@ them, the first being the outermost.
 import copy
 import functools
 import itertools
+import math
 import threading
 
 import numpy as np
@@ -490,31 +491,40 @@ def rounded(values):
     return [round(float(v), 6) + 0.0 for v in values]
 
 
-def decompose(axes, q):
+def decompose(axes, q, limits=None):
     """Named angles in degrees whose rotations, composed in order, give the rotation q: the exact solution nearest to
-    the rest pose that a fit from there or from a coarse grid finds, else the closest found.
+    the rest pose that a fit from there or from a coarse grid finds, one within `limits` ({name: (low, high)}) before
+    any other, else the closest found.
 
     axes: {name: unit axis}, the first outermost. With four rotations for three degrees of freedom (the upper arm's
     `horizontal`) the first is left out, at 0, where the other three give q, as `Rig.decompose` in the viewer reads an
     arm.
     """
     plain = tuple(tuple(map(float, axis)) for axis in axes.values())
-    names, theta = list(axes), _decomposed(plain, tuple(map(float, q)))
+    ends = tuple(tuple(map(float, (limits or {}).get(name, (-np.inf, np.inf)))) for name in axes)
+    names, theta = list(axes), _decomposed(plain, tuple(map(float, q)), ends)
     return dict(zip(names[len(names) - len(theta) :], theta))  # a rotation left out stays 0
 
 
 ROUNDED = 1e-6  # of a unit quaternion: solutions this alike differ by the seven decimals that files give a rotation
+LEAST = math.degrees(ROUNDED)  # so far past its end an angle is still at it
+
+
+def _near(angle, low, high):
+    """An angle between -180 and 180 degrees; at an end at 180 it is 180, not -180."""
+    angle = (angle + 180.0) % 360.0 - 180.0
+    return angle + 360.0 if angle < low and angle + 360.0 <= high + LEAST else angle
 
 
 @functools.lru_cache(maxsize=4096)  # a limb that reaches is read anew where it is solved together with the root
-def _decomposed(axes, q):
+def _decomposed(axes, q, ends):
     size, found = fit.norm(q), []
     q = tuple(v / size for v in q)
-    for used in [axes[1:], axes] if len(axes) > 3 else [axes]:
-        for seed in itertools.product((0.0, -90.0, 90.0), repeat=len(used)):
-            theta = [(angle + 180.0) % 360.0 - 180.0 for angle in fit.angles(used, q, seed)]
-            error = fit.norm(fit.off(used, q, theta))
-            if error < ROUNDED:
+    for used in (3, 4) if len(axes) > 3 else (len(axes),):
+        for seed in itertools.product((0.0, -90.0, 90.0), repeat=used):
+            theta = [_near(angle, *end) for angle, end in zip(fit.angles(axes[-used:], q, seed), ends[-used:])]
+            error = fit.norm(fit.off(axes[-used:], q, theta))
+            if error < ROUNDED and all(lo - LEAST <= v <= hi + LEAST for v, (lo, hi) in zip(theta, ends[-used:])):
                 return theta
             found.append((error, theta))
     least = min(error for error, _ in found)

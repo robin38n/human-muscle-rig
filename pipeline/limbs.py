@@ -124,10 +124,13 @@ class Bending:
         self.plain = [(j, self.axes[self.about == j].tolist()) for j in limb.joints]
         # an arm's own rotation with its blade's turn, as the pose writes it
         own = {j: q[j] for j in limb.joints} | {self.first: pose.qmul(carried, q[self.first])}
-        given = {j: pose.decompose(sk.axes[sk.names[j]], own[j]) for j in limb.joints}
+        limits = {
+            j: {name: ranges.get(sk.names[j], {}).get(name, {}).get("limit", (-np.inf, np.inf)) for name in axes}
+            for j, axes in ((j, sk.axes[sk.names[j]]) for j in limb.joints)
+        }
+        given = {j: pose.decompose(sk.axes[sk.names[j]], own[j], limits[j]) for j in limb.joints}
         self.authored = np.array([given[j].get(name, 0.0) for j, name in names])
-        limit = [ranges.get(sk.names[j], {}).get(name, {}).get("limit", (-np.inf, np.inf)) for j, name in names]
-        self.low, self.high = np.array([lo for lo, _ in limit], float), np.array([hi for _, hi in limit], float)
+        self.low, self.high = np.array([limits[j][name] for j, name in names], float).T
         if limb.knee is not None:
             self.bend, self.turn = (names.index((limb.knee, name)) for name in ("flexion", "rotation"))
             # the knee bends to the foot, not back past the frame's own
