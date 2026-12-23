@@ -256,7 +256,9 @@ describe.skipIf(!meta)("holds on the built model", () => {
     const target = handlePoint(rig, posed(moved), elbow);
     const without = handlePoint(rig, rig.world(rig.solve(moved), meta!.poses.chin_up_hang.rootTranslation), elbow);
     expect(without.distanceTo(target)).toBeGreaterThan(0.05);
-    const next = drag(rig, angles, [0, 0, 0], elbow, target, 24, posed);
+    // two moves of the pointer, each with the steps that the viewer gives one
+    const near = drag(rig, angles, [0, 0, 0], elbow, target, 16, posed);
+    const next = drag(rig, near, [0, 0, 0], elbow, target, 16, posed);
     expect(handlePoint(rig, posed(next), elbow).distanceTo(target)).toBeLessThan(0.005);
     expect(off(posed(next))).toBeLessThan(1e-5);
   });
