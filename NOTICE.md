@@ -3,7 +3,7 @@
 ## Licences
 
 - **The repository** (pipeline, rig definitions, catalog, schemas, viewer, tools, tests, docs): MIT, see [LICENSE](LICENSE).
-- **The release**, every file the pipeline generates (models, clips, setups, palette, metadata, motion and reference data), **and the images in `docs/img`**: Creative Commons Attribution 4.0 International, see [LICENSES/CC-BY-4.0.txt](LICENSES/CC-BY-4.0.txt).
+- **The release**, every file the pipeline generates (models, clips, setups, palette, metadata, motion and reference data), **and the images in `docs/img`**: Creative Commons Attribution 4.0 International, see [LICENSE-CC-BY](LICENSE-CC-BY).
 
 ## Attribution to reproduce
 
