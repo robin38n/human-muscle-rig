@@ -7,7 +7,7 @@ from scipy import ndimage
 
 from pipeline import meshops, parting, voxel
 
-from .shapes import box
+from .shapes import box, with_blender
 from .test_shade import _fine
 
 H = 0.002
@@ -43,6 +43,7 @@ def apart(body, height):
     return (ndimage.distance_transform_edt(~arm)[(label > 0) & ~arm]).min() * body.grid.h
 
 
+@with_blender
 def test_arm_and_flank_give_way_to_each_other_under_the_fold_and_not_above_it():
     body, meshes = touching()
     length = SHOULDER[1] - ELBOW[1]

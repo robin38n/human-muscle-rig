@@ -1,11 +1,13 @@
 """The skin of the armpit evened out as a raised arm shows it (pipeline/unfold.py)."""
 
+import functools
 import re
 
 import numpy as np
-import pytest
 
 from pipeline import lite, meshops, rig, unfold, voxel
+
+from .shapes import with_blender
 
 H = 0.006
 SHOULDER, ELBOW, SLIT, END = (-0.18, 0.44), (-0.18, 0.14), -0.15, 0.36  # x and y; the slit's x and its upper end
@@ -43,7 +45,7 @@ def body():
     return V, F, W
 
 
-@pytest.fixture(scope="module")
+@functools.cache
 def evened():
     V, F, W = body()
     said = []
@@ -57,15 +59,17 @@ def evened():
     return V, F, out, said[0]
 
 
-def test_the_opened_fold_is_more_even_and_nothing_crosses_at_rest(evened):
-    V, F, out, said = evened
+@with_blender
+def test_the_opened_fold_is_more_even_and_nothing_crosses_at_rest():
+    V, F, out, said = evened()
     rough, smooth = map(float, re.search(r"by ([\d.]+) mm before, ([\d.]+) after", said).groups())
     assert smooth < 0.8 * rough, said
     assert not len(meshops.crossing(out, F))
 
 
-def test_only_the_skin_round_the_fold_moves_and_alike_on_both_sides(evened):
-    V, _, out, _ = evened
+@with_blender
+def test_only_the_skin_round_the_fold_moves_and_alike_on_both_sides():
+    V, _, out, _ = evened()
     by = np.linalg.norm(out - V, axis=1)
     away = np.hypot(np.abs(V[:, 0]) + SLIT, np.maximum(V[:, 1] - END, 0))
     assert by.max() > 0.0005 and by[away > unfold.FULL + unfold.OUT + 0.01].max() < 1e-9
@@ -73,8 +77,9 @@ def test_only_the_skin_round_the_fold_moves_and_alike_on_both_sides(evened):
     assert np.allclose(out[mirror] * [-1, 1, 1], out, atol=1e-9)
 
 
-def test_the_two_sides_of_the_fold_stay_apart(evened):
-    _, F, out, _ = evened
+@with_blender
+def test_the_two_sides_of_the_fold_stay_apart():
+    _, F, out, _ = evened()
     N, tree = meshops.vertex_normals(out, F), meshops.triangle_tree(out, F)
     within = np.flatnonzero((np.abs(out[:, 0] - SLIT) < 0.008) & (out[:, 1] < END - 0.03) & (np.abs(out[:, 2]) < 0.03))
     within = within[np.abs(N[within, 0]) > 0.8]
@@ -114,6 +119,7 @@ def test_what_the_neck_moves_keeps_its_own_light(monkeypatch):
     assert np.quantile(by, 0.99) < 2  # 42 where the neck has no share
 
 
+@with_blender
 def test_what_faces_no_other_skin_under_the_arm_stays_as_it_is():
     V, F = meshops.symmetrize_x(*voxel_box())
     out = unfold.evened(
