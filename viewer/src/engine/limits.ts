@@ -110,7 +110,7 @@ export class Together {
   readonly #rig: Rig;
   readonly #column = new Map<string, number>(); // "joint.rotation" → its place in `#row`
   readonly #row: Float64Array; // the pose asked: its named rotations and the arms' own angles
-  readonly #driven: Float64Array; // what the shoulder rhythm adds to them
+  readonly #driven: Float64Array; // what the shoulder rhythm and other rotations add to them
   readonly #terms: Term[] = [];
   readonly #arms: Arm[];
   // by upper arm: the links that carry it, from the trunk outwards, and what the shoulder rhythm adds to them
@@ -407,8 +407,11 @@ export class Together {
     if (this.#placed) return;
     this.#placed = true;
     this.#driven.fill(0);
+    for (const { joint, dof, of, by, share } of this.#rig.brought) {
+      this.#driven[this.#column.get(`${joint}.${dof}`)!] += share * this.#row[this.#column.get(`${of}.${by}`)!];
+    }
     for (const { arm, turns } of this.#girdles) {
-      for (const { at, part } of turns) this.#driven[at] = part * this.#row[arm.at + 3];
+      for (const { at, part } of turns) this.#driven[at] += part * this.#row[arm.at + 3];
     }
     for (const link of this.#links.values()) this.#compose(link.axes, link.turn);
     for (const { link, carry } of this.#girdles) {

@@ -67,7 +67,7 @@ export function handles(rig: Rig): Handle[] {
         part: "shoulder",
         side,
         joint: s("upper_arm"),
-        drag: refs([s("scapula")], ["protraction", "elevation"]),
+        drag: [...refs([s("scapula")], ["protraction"]), ...refs([s("shoulder")], ["elevation"])],
         box: refs([s("upper_arm")], ["flexion", "abduction", "horizontal", "rotation"]),
       },
       {

@@ -696,12 +696,14 @@ const PARTS: Texts = {
   toes: ["Toes", "Zehen"],
   spine: ["Spine", "Wirbelsäule"],
   blade: ["Shoulder blade", "Schulterblatt"],
+  collarbone: ["Collarbone", "Schlüsselbein"],
   fingers: ["Fingers", "Finger"],
   thumb: ["Thumb", "Daumen"],
 };
 
 /** The part whose name a joint goes by, where it is not the joint's own. */
 const JOINT_PARTS: Record<string, string> = {
+  shoulder: "collarbone",
   scapula: "blade",
   upper_arm: "shoulder",
   forearm: "elbow",
@@ -747,6 +749,7 @@ const RULES: Texts = {
   triceps: ["the arm is raised", "der Arm ist gehoben"],
   blade_up: ["the raised arm turns it already", "der gehobene Arm dreht es schon"],
   blade_shrug: ["the arm is raised", "der Arm ist gehoben"],
+  shoulder_shrug: ["the shoulder is raised already", "die Schulter ist schon gehoben"],
   blade_forward: ["the arm is raised", "der Arm ist gehoben"],
   wrist: ["bent to the side as well", "zugleich zur Seite gebeugt"],
   fist: ["the hand is closed", "die Hand ist geschlossen"],

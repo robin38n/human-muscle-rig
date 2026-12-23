@@ -307,7 +307,9 @@ describe.skipIf(!meta)("places on the built model", () => {
     expect(chain("wrist_r").inner).toBeGreaterThan(0.05); // an elbow does not fold flat
     expect(chain("wrist_r").inner).toBeLessThan(0.2);
     expect(chain("head").inner).toBeGreaterThan(0.9 * chain("head").radius); // a neck hardly shortens
-    for (const id of ["elbow_r", "knee_l", "shoulder_l", "toes_r"]) expect(chain(id).inner, id).toBe(chain(id).radius);
+    for (const id of ["elbow_r", "knee_l", "toes_r"]) expect(chain(id).inner, id).toBe(chain(id).radius);
+    expect(pivot("shoulder_l")).toBe("shoulder_l"); // drawn up at the breastbone, forward with the blade beside it
+    expect(chain("shoulder_l").inner).toBeGreaterThan(0.9 * chain("shoulder_l").radius);
     for (const id of ["pelvis", "hip_r", "hip_l"]) expect(reach(rig, byId[id]), id).toBeNull();
   });
 

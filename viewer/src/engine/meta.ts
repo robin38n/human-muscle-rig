@@ -176,6 +176,8 @@ export interface Contact {
 
 export interface Drivers {
   shoulder_rhythm?: { arm: string; from: number; share: number; limit: number; split: Record<string, number> };
+  /** Rotations (`joint.rotation`) that others of the same side bring with them: a share of each. */
+  with?: Record<string, Record<string, number>>;
   follow?: { joint: string; of: string; point: Vec3 }[];
 }
 

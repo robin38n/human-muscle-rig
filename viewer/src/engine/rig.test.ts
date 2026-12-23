@@ -42,6 +42,20 @@ describe.skipIf(!meta)("rig on the built model", () => {
     }
   });
 
+  it("turns the blade back on a collarbone that a pose turns up, so that the shoulder rises with the ribs in place", () => {
+    const at = (angles: Record<string, Record<string, number>>, joint: string) =>
+      rig.world(rig.solve(angles)).position[rig.index.get(joint)!];
+    const arm = { upper_arm_r: { flexion: 160, rotation: -60 } };
+    const lifted = { ...arm, shoulder_r: { elevation: 20 } };
+    const rise = at(lifted, "upper_arm_r").y - at(arm, "upper_arm_r").y;
+    expect(rise).toBeGreaterThan(0.03);
+    expect(rise).toBeLessThan(0.06);
+    const q = [arm, lifted].map((angles) => rig.world(rig.solve(angles)).rotation[rig.index.get("scapula_r")!]);
+    expect(deg(q[0].angleTo(q[1]))).toBeLessThan(5); // of the 20 degrees the collarbone turns
+    expect(rig.anglesOf(rig.solve(lifted)).shoulder_r.elevation).toBeCloseTo(20, 6);
+    expect(at(lifted, "upper_arm_l").toArray()).toEqual(at(arm, "upper_arm_l").toArray()); // the other side stays
+  });
+
   it("gives the joints that ride on a bone the orientation of the joint they keep", () => {
     const riders = rig.joints.filter((j) => j.keeps !== undefined);
     expect(riders.length).toBeGreaterThan(30);

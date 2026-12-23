@@ -52,6 +52,8 @@ export class Rig {
   readonly #rhythm?: { from: number; share: number; limit: number };
   readonly #arms: Arm[] = [];
   readonly #follows: { joint: number; leader: number; point: THREE.Vector3 }[] = [];
+  /** Rotations of driven joints that another of the same side brings with it: `share` of a degree for each of its. */
+  readonly brought: { joint: string; dof: string; of: string; by: string; share: number }[] = [];
 
   constructor(meta: Meta) {
     this.index = new Map(meta.joints.map((j, i) => [j.name, i]));
@@ -96,6 +98,13 @@ export class Rig {
         this.#arms.push({ arm, bone, girdle, turns });
       }
     }
+    for (const [target, sources] of Object.entries(meta.drivers?.with ?? {})) {
+      const [joint, dof] = target.split(".");
+      for (const [source, share] of Object.entries(sources)) {
+        const [of, by] = source.split(".");
+        for (const side of ["_r", "_l"]) this.brought.push({ joint: joint + side, dof, of: of + side, by, share });
+      }
+    }
     for (const f of meta.drivers?.follow ?? []) {
       for (const [side, flip] of [
         ["_r", 1],
@@ -132,7 +141,12 @@ export class Rig {
   }
 
   /** Local rotations of all joints for a pose given as named angles. */
-  solve(angles: Angles): THREE.Quaternion[] {
+  solve(given: Angles): THREE.Quaternion[] {
+    const angles = { ...given };
+    for (const { joint, dof, of, by, share } of this.brought) {
+      const own = angles[joint];
+      angles[joint] = { ...own, [dof]: (own?.[dof] ?? 0) + share * (given[of]?.[by] ?? 0) };
+    }
     const q = this.joints.map((j) => this.compose(j.index, angles[j.name]));
     if (this.#rhythm) {
       for (const arm of this.#arms) {
