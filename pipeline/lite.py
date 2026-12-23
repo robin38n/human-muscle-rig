@@ -695,9 +695,9 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
             W[sel] = np.einsum("nk,nkj->nj", share / share.sum(axis=1, keepdims=True), given[near])
             continue
         if s.along:  # handed along its length as on the full model, measured on the full model's mesh
-            ((_, full, _),) = meshes[s.id]
+            ((_, there, _),) = meshes[s.id]
             joint = skeleton.index(skeleton.joints(s.joints[1])[0])
-            W[sel] = skin.along(np.concatenate([full, V[sel]]), skeleton, joint, *s.along)[len(full) :]
+            W[sel] = skin.along(np.concatenate([there, V[sel]]), skeleton, joint, *s.along)[len(there) :]
             W[sel] = skin.ease(W[sel], skeleton, others)
             continue
         w = field_.sample(V[sel], skeleton.mirror, limb)
