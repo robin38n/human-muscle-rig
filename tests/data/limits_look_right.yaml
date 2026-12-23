@@ -6,17 +6,21 @@
 poses:
   hang_knees_raised:                # hanging from the bar, hips and knees bent 110: a clip's top that once failed
     base: chin_up_hang
-    root: {flexion: 6.2}
+    root: {flexion: 7}
     thigh: {flexion: 110}
     shin: {flexion: 110}
   hang_tuck:                        # hanging, hips 125, knees 130: flipped over a pose's 1.2 % then. With the knees at 145
     base: chin_up_hang              # 0.15 to 0.21 % of the rays see through, by how the body tilts (ADR 14)
-    root: {flexion: 4}
+    root: {flexion: 6.2}
     thigh: {flexion: 125}
     shin: {flexion: 130}
   hang_lean_back:                   # hanging, the arms at 135, hips and knees at 90: a clip's top crossed 2.2 % (leant back
-    base: chin_up_hang              # 45 there, 14 here)
+    base: chin_up_hang              # 45 there, 14 here), the trunk straight and the shoulders not drawn up
     root: {flexion: -14.2}
+    spine: {flexion: 0}
+    neck: {flexion: 0}
+    shoulder: {elevation: 0}
+    forearm: {flexion: 0}
     upper_arm: {flexion: 135, abduction: -5.3}
     thigh: {flexion: 90}
     shin: {flexion: 90}

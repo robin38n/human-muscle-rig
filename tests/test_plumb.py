@@ -50,22 +50,22 @@ def test_a_pose_placed_by_gravity_hangs_under_the_bar_or_stands_over_it_without_
     sk = m.skeleton
     motion = motion_of(m, DATA / "plumb.yaml")
     mass = balance.Mass(sk)
-    cases = {"hang_legs_forward": (-1, 0.12, 9.0), "support_leaning_back": (1, -0.10, 42.8)}
+    cases = {"hang_legs_forward": (-1, 0.12, 8.2), "support_leaning_back": (1, -0.10, 42.8)}
     for name, (side, written_z, turn) in cases.items():
         q0, root0 = anchors.place_pose(m, as_written(motion), name)
         q, root = anchors.place_pose(m, motion, name)
         before, world = pose.world_matrices(sk, q0, root0), pose.world_matrices(sk, q, root)
         c0, c = mass.centre(before), mass.centre(world)
-        assert c0[2] * np.sign(written_z) > abs(written_z), (name, c0)  # as written: 138.4 mm in front, 102.7 behind
+        assert c0[2] * np.sign(written_z) > abs(written_z), (name, c0)  # as written: 132.5 mm in front, 103.8 behind
         assert abs(c[2]) < 1e-9 and np.sign(c[1] - 2.3) == side, (name, c)  # under the bar, over it
         spin = pose.qmul(q[0], pose.qconj(q0[0]))
         assert np.abs(spin[1:3]).max() < 1e-9 and abs(about_x(spin)) == pytest.approx(turn, abs=0.1), name
         for anchor, target in anchors.held(anchors.pose_hold(motion, name)[1], motion.anchors).items():
             p0, p = anchor.at(sk, m.layers, before, target), anchor.at(sk, m.layers, world, target)
             assert np.linalg.norm(target.fixes @ (p - target.point)) < 1e-9 and np.linalg.norm(p - p0) < 1e-9, name
-        if side < 0:  # the hips behind the bar: 29.1 mm as written, 197.2 mm placed by gravity
+        if side < 0:  # the hips behind the bar: 27.7 mm as written, 187.5 mm placed by gravity
             pelvis = sk.index("pelvis")
-            assert world[pelvis, 2, 3] < -0.19 and before[pelvis, 2, 3] == pytest.approx(-0.029, abs=0.001)
+            assert world[pelvis, 2, 3] < -0.18 and before[pelvis, 2, 3] == pytest.approx(-0.028, abs=0.001)
 
 
 REFUSED = """
@@ -118,8 +118,8 @@ def test_a_clip_places_the_keys_that_stop_by_gravity_and_eases_the_turn_between_
     turns = [about_x(pose.qmul(placed[f, 0], pose.qconj(q0[f, 0]))) for f in range(len(q))]
     for f in (0, 36, 72):  # the keys: the centre of mass under the bar
         assert abs(mass.centre(pose.world_matrices(sk, placed[f], root[f]))[2]) < 1e-9, f
-    # the hang as written lies 0.87 degrees off plumb, its hands' point fitted to leave room for the skin
-    assert turns[36] == pytest.approx(9.01, abs=0.01) and turns[0] == pytest.approx(0.87, abs=0.01)
+    # the hang is written plumb
+    assert turns[36] == pytest.approx(8.22, abs=0.01) and turns[0] == pytest.approx(0, abs=0.01)
     assert turns[72] == pytest.approx(turns[0], abs=1e-9)
     for f in (9, 18, 27):  # between keys, eased as the keys ease: u = s² (3 - 2s) of the share of the frames
         s = f / 36

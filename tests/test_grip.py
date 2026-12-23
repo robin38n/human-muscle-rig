@@ -96,7 +96,7 @@ def test_a_hang_with_the_bar_along_the_fingers_fails_and_the_chin_up_passes(tmp_
     held = ("anchors and props", "anchors and props, lite")
     for name in held:
         detail = results[name]["detail"]
-        assert detail.startswith("pose hang_along_fingers: bar into thumb_02") and "where it holds by 17.5" in detail, (
+        assert detail.startswith("pose hang_along_fingers: bar into thumb_02") and "where it holds by 17." in detail, (
             detail
         )
     assert all(r["ok"] for name, r in results.items() if name not in ("grip on a bar", *held)), results

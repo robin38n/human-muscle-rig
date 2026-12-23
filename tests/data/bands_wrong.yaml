@@ -2,7 +2,7 @@
 # naming each. The figure hangs from the bar, its legs level in front (`banded`) or down; only the band differs.
 
 setups:
-  band_slack:  # 1.5 m at rest, its ends 1.25 m apart: it would sag
+  band_slack:  # 1.5 m at rest, its ends 1.32 m apart: it would sag
     props:
       - {id: bar, kind: cylinder, axis: x, radius: 0.014, length: 1.2, at: [0.0, 2.3, 0.0]}
       - {id: band, kind: band, at: [-0.08, 2.29, 0.01], anchor: instep_r, length: 1.5, longest: 3.0, radius: 0.006}
@@ -21,7 +21,7 @@ setups:
       - {id: band, kind: band, at: [-0.68, 1.0, -0.03], anchor: instep_r, length: 0.4, longest: 2.0, radius: 0.006}
 
 poses:
-  banded: {base: chin_up_hang, root: {flexion: 8.3}, thigh: {flexion: 98.3}}
+  banded: {base: chin_up_hang, root: {flexion: 9}, thigh: {flexion: 99}}
   band_slack: {base: banded, setup: band_slack}
   band_too_short: {base: banded, setup: band_short}
   band_through_body: {base: chin_up_hang, setup: band_bar_middle}
