@@ -9,7 +9,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 from skimage import measure
 
-from . import closed, detail, lattice, meshops, voxel
+from . import closed, detail, lattice, meshops, parallel, voxel
 
 PAD = 8  # mirrored slices beyond the midline, so that the head's surface runs straight across it
 SMOOTH = 0.6  # Gaussian sigma in voxels of a part's distance field
@@ -121,6 +121,32 @@ def _passed(part, g, field, y, side, occ, grid, rough):
     return out
 
 
+_shared = {}  # what the makers of the parts read: the body's solid mapped from disk, its lattice and its smoothing
+
+
+def _share(folder, extra):
+    _shared.clear()
+    _shared.update(parallel.attach(folder), **extra)
+
+
+def _near(part, centre):
+    def near(points):
+        return np.linalg.norm((points - centre)[:, [0, 2]], axis=1) < REACH[part]
+
+    return near
+
+
+def _made(item):
+    """The skin of a part up to its cut: (V, F, its points along the cut in order)."""
+    part, (y, above, centre), covered = item
+    side = 1 if above else -1
+    g, field = detail.field(part, y, centre)
+    field = detail.padded(field, g, covered)
+    field = _passed(part, g, field, y, side, _shared["occ"], _shared["grid"], _shared["rough"])
+    on_cut = [0 if part == "head" else centre[0], y, centre[2]]
+    return cut(*_surface(g, field, part == "head", on_cut), y + side * STEP, above, _near(part, centre))[:3]
+
+
 def grafted(V, F, occ, grid, rough, drawn, log=print):
     """The body's skin with head, hands and feet put in: `V, F` its mesh (both sides), `occ` its solid on the right half
     of the lattice, `rough` how much its mesh was smoothed, `drawn` {part: [(V, F, metres the skin stays off them)]} the
@@ -129,23 +155,19 @@ def grafted(V, F, occ, grid, rough, drawn, log=print):
     V, F = meshops.compact(V, F[(V[F][:, :, 0] <= 0).all(axis=1)])
     label = np.zeros(len(V), np.int64)
     occ = np.concatenate([occ, occ[::-1][: 2 * PAD]], axis=0)
-    for number, (part, (y, above, centre)) in enumerate(detail.cuts().items(), start=1):
-        side = 1 if above else -1
-
-        def near(points, centre=centre, reach=REACH[part]):
-            return np.linalg.norm((points - centre)[:, [0, 2]], axis=1) < reach
-
-        g, field = detail.field(part, y, centre)
-        field = _passed(part, g, detail.padded(field, g, drawn[part]), y, side, occ, grid, rough)
-        on_cut = [0 if part == "head" else centre[0], y, centre[2]]
-        Vp, Fp, other, _ = cut(*_surface(g, field, part == "head", on_cut), y + side * STEP, above, near)
-        V, F, one, closed = cut(V, F, y, not above, near)
-        n = len(V)
-        V = np.concatenate([V, Vp])
-        strip = _strip(V, one, other[::-1] + n, closed)
-        F = np.concatenate([F, Fp + n, strip])
-        label = np.r_[label, np.zeros(n - len(label), np.int64), np.full(len(Vp), number)]
-        log(f"{part}: {len(Fp)} faces put in at {y:.3f} m, {len(strip)} between lines of {len(one)} and {len(other)}")
+    cuts = detail.cuts()
+    items = [(part, where, drawn[part]) for part, where in cuts.items()]
+    with parallel.shared(occ=occ) as folder:
+        made = parallel.imap(_made, items, _share, (folder, {"grid": grid, "rough": rough}))
+        for number, ((part, (y, above, centre)), (Vp, Fp, other)) in enumerate(zip(cuts.items(), made), start=1):
+            V, F, one, closed = cut(V, F, y, not above, _near(part, centre))
+            n = len(V)
+            V = np.concatenate([V, Vp])
+            strip = _strip(V, one, other[::-1] + n, closed)
+            F = np.concatenate([F, Fp + n, strip])
+            label = np.r_[label, np.zeros(n - len(label), np.int64), np.full(len(Vp), number)]
+            sizes = f"{len(strip)} between lines of {len(one)} and {len(other)}"
+            log(f"{part}: {len(Fp)} faces put in at {y:.3f} m, {sizes}")
     used = np.unique(F)
     for part, finer, number in (("head", detail.features, 4), ("foot", detail.on_toes, 5)):
         mine = np.flatnonzero(label == detail.PARTS.index(part) + 1)
