@@ -43,6 +43,18 @@ export function viewInstead(view: DebugState): Partial<DebugState> {
   return { ...rest, pose: null, clip: null, setup: null, hold: undefined, reach: undefined };
 }
 
+/**
+ * What a figure shows of a pose or clip, cheap to read each frame: what another body takes of it (`Figure.take`). The
+ * view chosen, the same for both figures, reaches the other apart. A state is replaced where it changes, so a
+ * reference says it.
+ */
+export function shownOn({ useFrom, pose, clip, setup, own }: Viewer["figure"]): unknown[] {
+  return [useFrom, pose, clip, setup, own.angles, own.rootTranslation, own.holds, own.reach];
+}
+
+/** Whether two of these (`shownOn`) are the same. */
+export const alike = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
+
 /** A key of the file open or of the clip being made. */
 const written = (key?: string | null) => !!key && (key.startsWith(FILE) || key.startsWith(MAKING));
 
@@ -74,7 +86,7 @@ export class OtherBody<F extends Other = Other> {
   readonly figure: F;
   #source: Source;
   #handed: (view: DebugState) => Partial<DebugState>;
-  #followed: unknown[] = []; // the view handed last, as `#key` reads it
+  #followed: unknown[] = []; // what was shown when the view was handed last (`shownOn`)
   #handing: Promise<void> = Promise.resolve();
   #busy = false;
   #again = false; // the view changed while it was handed
@@ -104,8 +116,8 @@ export class OtherBody<F extends Other = Other> {
   follow() {
     const { clip, time } = this.#source.figure;
     this.figure.follow(clip, time);
-    const view = this.#key();
-    if (view.length === this.#followed.length && view.every((v, i) => Object.is(v, this.#followed[i]))) return;
+    const view = shownOn(this.#source.figure);
+    if (alike(view, this.#followed)) return;
     this.#followed = view;
     this.#hand();
   }
@@ -113,14 +125,6 @@ export class OtherBody<F extends Other = Other> {
   /** It follows no more: a handing under way is the last. */
   stop() {
     this.#stopped = true;
-  }
-
-  // What the view handed depends on, cheap to read each frame: what the other body shows of it (`Figure.take`); the
-  // view chosen, the same for both figures, reaches it apart. A state of the source is replaced where it changes, so a
-  // reference says it.
-  #key(): unknown[] {
-    const { useFrom, pose, clip, setup, own } = this.#source.figure;
-    return [useFrom, pose, clip, setup, own.angles, own.rootTranslation, own.holds, own.reach];
   }
 
   // One handing at a time: a change meanwhile is handed on after it.

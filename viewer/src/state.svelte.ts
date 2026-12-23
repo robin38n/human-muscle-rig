@@ -19,7 +19,7 @@ import { patchPick, toggleCells } from "./selection";
 import { DebugStates } from "./state/debug";
 import { ClipMaker } from "./state/making.svelte";
 import { FILE, LIBRARY } from "./state/names";
-import { OtherBody, viewInstead } from "./state/other.svelte";
+import { OtherBody, alike, shownOn, viewInstead } from "./state/other.svelte";
 import { Figure, type FigureParts, loadFigure, pickersOf } from "./state/figure.svelte";
 import { Framing } from "./state/framing";
 import { type Layout, type PaneUse, blocked, paneUses } from "./state/layout";
@@ -56,6 +56,9 @@ interface Kept {
   figure: Figure;
   maker: ClipMaker;
   marks: Mark[];
+  /** As another took its place: what that one then showed (`shownOn`), and whether its own clip played; null once it
+   * takes over a view itself. */
+  left: { by: unknown[]; playing: boolean } | null;
 }
 
 /**
@@ -343,8 +346,9 @@ export class Viewer {
   /**
    * Another body in the place of the one shown, in its view and its pose or clip, which plays on; remembered. The one
    * shown stands on stage until the other can take its place (`coming` meanwhile) and is kept with what is written on
-   * it. The body shown itself: alone again, and no other is coming. Resolves once the choice shows, or a later one
-   * took over; rejects, with the one shown still there, where the other cannot be loaded.
+   * it; it comes back as it left where nothing was chosen on the other. The body shown itself: alone again, and no
+   * other is coming. Resolves once the choice shows, or a later one took over; rejects, with the one shown still there,
+   * where the other cannot be loaded.
    */
   async setBody(body: BodyId) {
     if (body !== this.figure.body && !this.bodies.includes(body)) throw new Error(`no ${body} body is built`);
@@ -353,7 +357,7 @@ export class Viewer {
     this.coming = body;
     const next = await this.#accompany(body, viewInstead);
     if (!next) return;
-    const was = this.#shown;
+    const [was, { playing }] = [this.#shown, this];
     was.marks = this.marks;
     was.figure.drop();
     was.figure.standOn(null);
@@ -366,8 +370,10 @@ export class Viewer {
     const has = (cell: number) => next.figure.structureOf.has(cell);
     this.highlight = new Set([...this.highlight].filter(has));
     this.setHidden([...this.hidden].filter(has)); // paints it too
+    if (next.left && !was.figure.clip) this.playing = next.left.playing; // its clip, which the other had none of
     if (!next.figure.clip) this.playing = false;
     if (this.editing && !next.figure.own.angles) next.figure.takeOver();
+    was.left = { by: shownOn(next.figure), playing };
     this.#history.clear();
     rememberBody(body);
   }
@@ -978,7 +984,7 @@ export class Viewer {
       editing: () => this.editing && this.figure === figure,
     });
     maker = new ClipMaker(this, figure, { record: (kind) => this.#history.record(kind) });
-    return { figure, maker, marks: [] };
+    return { figure, maker, marks: [], left: null };
   }
 
   // A body as it is kept, loaded when it is first asked for.
@@ -1011,6 +1017,11 @@ export class Viewer {
       figure.show(this.figure.variant, false); // its full model's layers and mode (`applyLayers`)
       if (figure.models.lite) model.setMode(figure.models.lite, this.mode, this.opacity);
       this.#dress(figure);
+      if (handed && other.left && alike(other.left.by, shownOn(this.figure))) {
+        figure.follow(this.figure.clip, this.figure.time);
+        return other;
+      }
+      other.left = null;
       this.#other = new OtherBody(this, figure, handed);
       await this.#other.caughtUp();
       return ticket === this.#ticket ? other : null;

@@ -158,6 +158,7 @@ describe.skipIf(!meta)("another body", () => {
   describe.skipIf(!examples || !surfaces)("and what is written on the one shown", () => {
     const FILE = {
       poses: { lean: { angles: { spine_02: { flexion: 25 } } }, plank: { angles: { neck_01: { flexion: 9 } } } },
+      clips: { nod: { keys: [{ time: 0, pose: "lean" }, { time: 2, pose: "plank" }] } }, // prettier-ignore
       setups: { crate: { props: [{ id: "top", kind: "box", at: [0, 0.2, 0.6], size: [0.4, 0.4, 0.4] }] } },
     };
     const lean = (v: { figure: { own: { angles: Record<string, Record<string, number>> | null } } }) =>
@@ -203,6 +204,32 @@ describe.skipIf(!meta)("another body", () => {
       await v.setBody("male");
       expect([v.figure.opened?.name, v.maker.making?.name, v.marks]).toEqual(["mine.json", "my_clip", marks]);
       expect(v.figure.pose).toBe("plank"); // the example, not the file's of that name
+    });
+
+    it("finds the one it came from as it was left, where nothing was chosen meanwhile", async () => {
+      const { v } = pair(m, undefined, { posed: true }).his;
+      const thereAndBack = async () => {
+        await v.setBody("female");
+        await v.setBody("male");
+      };
+      v.figure.motion.openFile(JSON.stringify(FILE), "mine.json");
+      v.selectPose("file/lean"); // on her by its angles
+      await thereAndBack();
+      expect([v.figure.pose, v.figure.own.angles]).toEqual(["file/lean", null]);
+      await v.selectClip("file/nod");
+      v.figure.applyPose("file/nod", 0.5);
+      await thereAndBack();
+      expect([v.figure.clip, v.figure.time, v.playing]).toEqual(["file/nod", 0.5, true]);
+      v.setTab("joints");
+      v.figure.putOn("crate"); // of his file: she stands as she starts
+      v.figure.own.setAngle("spine_02", "flexion", 12);
+      const { angles } = v.figure.own;
+      await thereAndBack();
+      expect([v.figure.setup, v.figure.own.angles]).toEqual(["crate", angles]);
+      await v.setBody("female");
+      v.selectPose("plank"); // chosen on her: he takes it
+      await v.setBody("male");
+      expect([v.figure.setup, v.figure.useFrom?.name]).toEqual([null, "plank"]);
     });
 
     it("stands as it starts where it has none of the equipment, taken over while Joints is open", async () => {
