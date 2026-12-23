@@ -4,8 +4,8 @@ A muscle that crosses the shoulder runs from its origin on trunk, collarbone or 
 one to the other wherever the arm goes. Handed over between those bones by the field, in stages about the joint, it
 swings round the joint with the arm instead. Here every point of it has its place t along its fibre, 0 at the origin and
 1 at the insertion. Its weights are 1 - t on a joint that rides on the bone of the origin and t on one that rides on the
-humerus. Both keep the same turn (`riders`), and so what lies between them keeps to the straight line between the two
-places, however far the bones turn against each other:
+humerus. Where both keep the same turn (`riders`; turns close to each other thin it a little), what lies between them
+keeps to the straight line between the two places, however far the bones turn against each other:
 
     (1 - t) (O' + R (p - O)) + t (I' + R (p - I)) = (1 - t) O' + t I' + R d,    p = (1 - t) O + t I + d
 
@@ -26,8 +26,7 @@ TOUCH = 0.004  # metres between points of two parts of a muscle that hold togeth
 MIDLINE = 0.006  # metres from the body's midline that count as lying on it
 EVEN = 30  # rounds of evening out the places along the fibres over the muscle
 ACROSS = 20  # rounds of evening out the places across them
-HELD = 0.003, 0.009  # metres from the bones of its origin up to which they hold what lies on them, and where that ends
-HEAD = 0.045  # metres from the shoulder joint: what `over` gives to the turning head counts whole within 0.7 of it
+HELD = 0.002, 0.005  # metres from the bones of its origin up to which they hold what lies on them, and where that ends
 SIDE = 0.015, 0.115  # metres in front of the rider `round` a bone up to which it carries a muscle whole, and not at all
 TRUNK = ("root", "pelvis", "spine", "neck", "head")  # how the names of the trunk's joints begin
 APART = 0.008  # metres between the points in which a muscle and what it lies on are compared
@@ -36,7 +35,7 @@ NEAR, BESIDE = 0.014, 0.006  # metres, off a surface and along it, up to which a
 SHOWS = 0.0003  # metres that its outside keeps above what is beneath it
 EDGE = 0.0025  # and that it may sink by along its edges, where it is no thicker than that
 SCAN = 10  # steps from the trunk to the course it is strung in
-EASED = 30  # rounds of evening out how far its points go
+EASED = 30  # rounds of evening out how far its points go, where `eased` does not say otherwise
 
 
 def muscles(binding):
@@ -216,7 +215,7 @@ def held(skeleton, parts, W, spec, under, bones, matrices, free=()):
             may[sunk] = (step - 1) / SCAN
     whole = (cKDTree(bones[0]).query(V)[0] < CONTACT) & (W[:, moves].sum(axis=1) > 0.5)
     whole |= np.isin(np.repeat(np.arange(len(parts)), [len(P) for P, _ in parts]), free)
-    goes = sheet.under(np.where(whole, 1.0, np.maximum(may, spec.get("least", 0.0))), whole)
+    goes = sheet.under(np.where(whole, 1.0, np.maximum(may, spec.get("least", 0.0))), whole, spec.get("eased", EASED))
     return goes[:, None] * W + (1 - goes)[:, None] * home
 
 
@@ -272,11 +271,6 @@ def weights(skeleton, spec, parts, given, meshes, bone_weights):
         to_origin = np.maximum(to_origin, sheet.evened(lying, 6) * (1 - to_bone))
     strung = 1 - to_bone - to_origin
     near, far = strung * (1 - t), strung * t
-    if "over" in spec:  # over the head of the humerus, about whose centre it turns
-        over = strung * np.interp(fibre, np.arange(len(joints)), spec["over"]) * np.clip(1.7 - off / HEAD, 0, 1)
-        left = 1 - over / np.maximum(strung, 1e-9)
-        near, far = near * left, far * left
-        W[:, skeleton.keeps[to[0]]] += over
     if "round" in spec:  # by way of a rider on the way, which carries it round a bone, less towards its far border
         (rider,), (way,) = riders([spec["round"]])
         there = np.median(t[np.linalg.norm(V - way, axis=1) < 0.03])

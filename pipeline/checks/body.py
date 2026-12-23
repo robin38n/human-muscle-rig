@@ -208,7 +208,7 @@ def check_deformation(m, clips, motion, limits=LIMITS, variant="full", values=No
         if flipped > w["flipped"][0]:
             w["flipped"] = (flipped, where, q)
         cell = max(volume, key=lambda c: abs(np.log(max(volume[c], 1e-9))))
-        if abs(np.log(max(volume[cell], 1e-9))) > abs(np.log(w["volume"][0])):
+        if abs(np.log(max(volume[cell], 1e-9))) > abs(np.log(max(w["volume"][0], 1e-9))):
             w["volume"] = (volume[cell], f"{cell_name.get(cell, f'cell {cell}')} in {where}", q)
     problems, details = [], []
     for kind, limit in limits.items():

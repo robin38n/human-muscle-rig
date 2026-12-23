@@ -242,3 +242,21 @@ def test_no_strung_muscle_shows_the_ribs_through_it(built):
             near, above = strung._above(points, tree, *ribs)
             facing = np.einsum("ij,ij->i", normals[near], ribs[1][tree.query(points[near])[1]])
             assert ((above < -0.002) & (facing > 0.3)).sum() < 0.02 * len(points), (sid, arm)  # 0.6 % at rest
+
+
+def test_the_upper_chest_keeps_its_outer_side_out_with_the_arms_raised(built):
+    """What of the pectoral's clavicular head faces out at rest (light in the baked shade) turns with the collarbone.
+    Turned with the blade it rolled over, and its dark deep side showed under the collarbone."""
+    layer, sk = built.layers["muscles"], built.skeleton
+    cell = next(i.cell for i in built.instances if i.id == "pectoralis_major_clavicular_r")
+    F = layer.F[layer.cell[layer.F[:, 0]] == cell].astype(np.int64)
+    F = F[layer.occlusion[F].min(axis=1) > 0.5]
+
+    def facing(V):
+        out = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]).sum(axis=0)
+        return out / np.linalg.norm(out)
+
+    rest = facing(layer.V.astype(float))
+    for arm in ({"flexion": 135}, {"flexion": 180}, {"abduction": 165, "rotation": 60}):
+        raised = facing(pose.skin(layer.V, layer.joints, layer.weights, drape.matrices(sk, {"upper_arm_r": arm})))
+        assert raised @ rest > 0.25, (arm, round(float(raised @ rest), 2))  # rolled over it came to -0.24 to 0.12

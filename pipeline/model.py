@@ -205,7 +205,7 @@ def _assemble(log):
             if s.id in outward:
                 W = skin.outward(W, V, skeleton, *outward[s.id])
             staged = skin.ease(skin.twist(W, V, skeleton), skeleton, others)
-            if not strung_up.get(s.id, {}).get("evened", True):  # left out of the evening out, as `along`
+            if not {**spans, **strung_up}.get(s.id, {}).get("evened", True):  # left out of the evening out, as `along`
                 apart[(s.id, key)] = staged
                 continue
             soft.append((V, F, staged, limb, field_.joined(V), s.paired))

@@ -227,20 +227,20 @@ chains:
 # the same turn, one at each end of a muscle, carry it between them in a straight line, as wide as it is, however far
 # its ends turn against each other (`strung` under `binding`). Paired, on either side.
 riders:
-  deltoid_clavicle: {parent: clavicle, at: [-0.0696, 0.0213, -0.0389], keeps: upper_arm_ease2}
-  deltoid_acromion: {parent: scapula, at: [-0.1162, 0.0919, -0.0179], keeps: upper_arm_ease2}
-  deltoid_corner: {parent: scapula, at: [-0.1230, 0.0823, -0.0602], keeps: upper_arm_ease2}      # the acromion's angle
-  deltoid_spine: {parent: scapula, at: [-0.0677, 0.0591, -0.0741], keeps: upper_arm_ease2}
+  deltoid_clavicle: {parent: clavicle, at: [-0.0696, 0.0213, -0.0389], keeps: upper_arm_ease1}
+  deltoid_acromion: {parent: scapula, at: [-0.1162, 0.0919, -0.0179], keeps: upper_arm_ease1}
+  deltoid_corner: {parent: scapula, at: [-0.1230, 0.0823, -0.0602], keeps: upper_arm_ease1}      # the acromion's angle
+  deltoid_spine: {parent: scapula, at: [-0.0677, 0.0591, -0.0741], keeps: upper_arm_ease1}
   deltoid_arm: {parent: upper_arm, at: [-0.0382, -0.0912, 0.0040], keeps: upper_arm_ease2}
-  pectoral_inner: {parent: clavicle, at: [-0.0200, 0.0080, 0.0020], keeps: upper_arm_ease2}      # its clavicular head
-  pectoral_outer: {parent: clavicle, at: [-0.0696, 0.0213, -0.0389], keeps: upper_arm_ease2}
-  pectoral_upper: {parent: upper_arm, at: [-0.0233, -0.0617, 0.0110], keeps: upper_arm}
+  pectoral_inner: {parent: clavicle, at: [-0.0200, 0.0080, 0.0020], keeps: clavicle}      # its clavicular head
+  pectoral_outer: {parent: clavicle, at: [-0.0696, 0.0213, -0.0389], keeps: clavicle}
+  pectoral_upper: {parent: upper_arm, at: [-0.0233, -0.0617, 0.0110], keeps: upper_arm_ease1}
   pectoral_middle: {parent: upper_arm, at: [-0.0229, -0.0651, 0.0110], keeps: spine_05}          # its sternal head, and
   pectoral_lower: {parent: upper_arm, at: [-0.0109, -0.0391, 0.0110], keeps: spine_05}           # the lowest above it
   latissimus_arm: {parent: upper_arm, at: [-0.0031, -0.0403, 0.0023], keeps: spine_05}
   teres_major_arm: {parent: upper_arm, at: [-0.0047, -0.0417, 0.0003], keeps: scapula}
-  coracoid: {parent: scapula, at: [-0.0936, 0.0665, 0.0060], keeps: upper_arm_ease2}
-  coracobrachialis_arm: {parent: upper_arm, at: [-0.0240, -0.1239, -0.0038], keeps: upper_arm_ease2}
+  coracoid: {parent: scapula, at: [-0.0936, 0.0665, 0.0060], keeps: upper_arm_ease1}
+  coracobrachialis_arm: {parent: upper_arm, at: [-0.0240, -0.1239, -0.0038], keeps: upper_arm}
   biceps_arm: {parent: upper_arm, at: [-0.0150, -0.1134, 0.0147], keeps: upper_arm_ease2}
   triceps_blade: {parent: scapula, at: [-0.1000, 0.0360, -0.0311], keeps: upper_arm_ease2}
   triceps_arm: {parent: upper_arm, at: [-0.0144, -0.1289, -0.0354], keeps: upper_arm_ease2}
@@ -352,8 +352,12 @@ binding:
   # tissue along the field's hand-over: it kept 0.19 of its volume at flexion 120 with rotation 40, though its length
   # hardly changes. Handed over by distance alone it twists into a ribbon. Such a structure is not held by the bones
   # (`hold`).
+  # `evened: false` leaves the structure out of the evening out, and its neighbours are evened out without it (as
+  # `along`): teres minor winds round the head of the humerus, and by the field it kept 0.3 of its volume with the arm
+  # raised 150 in front and turned 60 out. The half of it nearest the joint is handed over, the far half stays on the blade.
   outward:
     pectineus: {joint: thigh, span: [0, 0.9], blend: 0.5}
+    teres_minor: {joint: upper_arm, span: [0.5, 0], evened: false}
   # Muscles that cross the shoulder, strung between the places they attach to (pipeline/strung.py): the bones hold
   # their ends, and their belly runs straight from one to the other whatever the joints between them do. Handed over by
   # the field and the in-between joints it swung about the joint: with the arm overhead the posterior deltoid lay in
@@ -371,8 +375,6 @@ binding:
   #              so far it is strung, beyond it keeps the field's weights
   #   ends       shares of a fibre at its origin and its insertion over which the bones hold it
   #   round      a rider on the way, which takes it round a bone
-  #   over       how much of what lies on the head of the humerus turns about its centre, for the fibres from the first
-  #              rider of the origin, less to none for those from the second on
   strung:
     deltoid:
       muscles: [deltoid_anterior, deltoid_lateral, deltoid_posterior]
@@ -381,8 +383,7 @@ binding:
       origin: [clavicle, scapula]
       insertion: [humerus]
       within: 0.045
-      ends: [0.10, 0.12]
-      over: [0.9, 0.9, 0, 0]
+      ends: [0, 0.58]
     trapezius:
       muscles: [trapezius_upper, trapezius_middle, trapezius_lower]
       to: [blade_root, trapezius_middle, trapezius_outer, trapezius_clavicle]
@@ -467,6 +468,8 @@ binding:
   #   under  the structures there that the muscle lies on
   #   least  how far every point follows its line all the same, where all of it gave a fold
   #   free   parts that follow it whole, up to the border with the others
+  #   eased  rounds of evening out how far the points follow it, where more than the 30 of the others are needed: over the
+  #          angle of the blade the latissimus lay in creases with the arm overhead
   held:
     # the arm and the blade in which that is looked at, on either side
     poses:
@@ -490,6 +493,12 @@ binding:
       - {scapula: {elevation: -8}}
       - {scapula: {protraction: 18}}
     on_the_way:
+      - base: scapula
+        under: [scapula, teres_major]
+        least: 0.5
+        eased: 150
+        muscles:
+          - [latissimus_dorsi]
       - base: trunk
         under: [ribs, intercostals, costal_cartilage, sternum, cervical_vertebrae, thoracic_vertebrae, erector_spinae,
                 deep_spinal_muscles, splenius, semispinalis_capitis, serratus_posterior_inferior, external_oblique]
@@ -499,14 +508,10 @@ binding:
           - [trapezius_upper, trapezius_middle, trapezius_lower]
       - base: scapula
         under: [infraspinatus, teres_minor, scapula]
-        least: 0.5
+        least: 0.3
         free: [deltoid_lateral]
         muscles:
           - [deltoid_anterior, deltoid_lateral, deltoid_posterior]
-      - base: scapula
-        under: [scapula, teres_major]
-        muscles:
-          - [latissimus_dorsi]
   # soft structures handed from a hinge's parent to its joint by their place along the joint's bone, in metres from the
   # joint: on the parent's side up to the first, on the joint's beyond the second. The calf muscles lie on the shin and
   # reach above the joint line only with their heads and the tendon of popliteus; blended by the field there, popliteus
