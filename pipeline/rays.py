@@ -177,10 +177,12 @@ def see_through(V, F, step=STEP, fronts=True):
     """(rays whose first face is met from behind, rays that meet the figure, both over the directions an app views
     from (VIEWED), and faces met first from the front over all directions). Without `fronts` only the viewed
     directions are cast and the faces are None."""
+    from . import gpu  # here, not above: the lighter model and the cover, made with first_hits, would be made anew
+
     back = hit = 0
     front = np.zeros(len(F), bool) if fronts else None
     cast = VIEWED | fronts
-    for viewed, (face, behind) in zip(VIEWED[cast], looks(V, F, DIRECTIONS[cast], step)):
+    for viewed, (face, behind) in zip(VIEWED[cast], gpu.looks(V, F, DIRECTIONS[cast], step)):
         if viewed:
             back, hit = back + int(behind.sum()), hit + len(behind)
         if fronts:
@@ -190,8 +192,10 @@ def see_through(V, F, step=STEP, fronts=True):
 
 def seen(V, F, directions=DIRECTIONS, step=SEEN_STEP):
     """Faces that some ray from these directions meets first, from the front."""
+    from . import gpu  # here, not above: see `see_through`
+
     out = np.zeros(len(F), bool)
-    for face, behind in looks(V, F, directions, step):
+    for face, behind in gpu.looks(V, F, directions, step):
         out[face[~behind]] = True
     return out
 

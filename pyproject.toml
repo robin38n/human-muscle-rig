@@ -19,9 +19,13 @@ dependencies = [
 
 [dependency-groups]
 dev = ["pytest>=8,<10", "ruff>=0.9"]
+# casts the rays of the checks on an NVIDIA card (pipeline/gpu.py). A group and no dependency: no result depends on it,
+# and what is kept stands while the dependencies do (trace.lock)
+gpu = ["warp-lang>=1.20,<2; sys_platform == 'win32' and platform_machine == 'AMD64'"]
 
 [tool.uv]
 package = false
+default-groups = ["dev", "gpu"]
 
 [tool.ruff]
 line-length = 120
