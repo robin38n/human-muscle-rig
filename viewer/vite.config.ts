@@ -40,9 +40,19 @@ const decoderLicence = (): Plugin => ({
   },
 });
 
+// The picture a link to the page shows, beside the page (index.html names it).
+const socialPreview = (): Plugin => ({
+  name: "social-preview",
+  apply: "build",
+  generateBundle() {
+    const source = readFileSync(new URL("../docs/img/social-preview.jpg", import.meta.url));
+    this.emitFile({ type: "asset", fileName: "social-preview.jpg", source });
+  },
+});
+
 export default defineConfig({
   base: "./", // relative URLs, so the build works from any folder (GitHub Pages)
-  plugins: [svelte(), fontLicence(), decoderLicence()],
+  plugins: [svelte(), fontLicence(), decoderLicence(), socialPreview()],
   server: { port: 8080 },
   build: {
     license: { fileName: "licenses.md" }, // notices of the bundled packages; minifying drops their comments

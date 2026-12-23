@@ -212,3 +212,19 @@ html.bare #view {
   text-align: center;
   color: var(--ink-2);
 }
+#boot .intro {
+  display: none;
+  max-width: 34em;
+  margin: 0 auto;
+  padding: 0 16px;
+  transform: translateY(-50%);
+}
+#boot .intro a {
+  color: var(--ink);
+}
+#boot.failed .wait {
+  display: none;
+}
+#boot.failed .intro {
+  display: block;
+}
