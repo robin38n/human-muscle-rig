@@ -215,7 +215,7 @@ def blender_import(source, values, variant="full"):
 
 
 def covered(source, values):
-    return check_cover(source.release(), source.motion)
+    return check_cover(source.release(), source.motion, values)
 
 
 def limits_hold(source, values, variant="full"):

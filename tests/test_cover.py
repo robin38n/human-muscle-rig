@@ -8,6 +8,7 @@ import pytest
 from scipy.spatial import Delaunay, cKDTree
 
 from pipeline import breast, catalog, cover, drape, kept, meshops, model, pose, rays, subcutis, unfold
+from pipeline.checks import cover as cover_check
 from pipeline.paths import BODIES, ROOT, build_of
 
 from .shapes import box, sphere
@@ -36,6 +37,23 @@ def test_what_comes_out_of_a_cover_shows():
 def test_a_kept_result_sees_what_the_fat_hides():
     hides = [cover.Cover(None, covered={"humerus_r": depots}) for depots in (["fat_a"], ["fat_a", "fat_b"])]
     assert kept.key(hides[0]) != kept.key(hides[1])
+
+
+def test_the_check_of_the_cover_records_each_example_and_fails_past_the_see_through_s_limit(monkeypatch):
+    clip = {"name": "nod", "rotations": [np.zeros(4), np.ones(4)]}
+    motion = SimpleNamespace(poses={"rest": {}}, local=lambda name: (np.zeros(4), 0.0))
+    release = SimpleNamespace(clips=[clip], full=None, cover=None, patches={"full": []})
+    shares = {"pose rest": (0.0, 0.001), "nod frame 0": (0.0001, 0.002), "nod frame 1": (0.0015, 0.011)}
+    monkeypatch.setattr(cover_check, "shares", lambda *_: shares)
+    values = {}
+    ok, detail = cover_check.check_cover(release, motion, values)
+    assert ok and "skin at most 0.150% (nod frame 1; limit 0.16%)" in detail
+    assert values == {
+        "pose rest": {"full": {"cover_skin": 0.0, "cover_fat": 0.001}},
+        "clip nod": {"full": {"cover_skin": 0.0015, "cover_fat": 0.011}},
+    }
+    shares["nod frame 0"] = (0.0017, 0.002)
+    assert not cover_check.check_cover(release, motion)[0]
 
 
 def test_the_cover_layers_and_their_cells():

@@ -7,11 +7,11 @@ from functools import partial
 import numpy as np
 
 from .. import cover, gpu, pose, rays
-from . import body
+from . import body, keep_worst
 
 # share of the rays from the directions an app views from (rays.VIEWED) that meet the layer from behind or something
-# that is not it first: the most of any pose or clip frame of the examples, set on a measurement and its renders
-LIMITS = {"skin": 0.03, "fat": 0.04}
+# that is not it first, the most of any pose or clip frame of the examples: the skin's is that of the see-through
+LIMITS = {"skin": 0.0016, "fat": 0.012}
 
 
 def _shown(P, F, counted, layer):
@@ -47,19 +47,21 @@ def shares(m, over, frames, patches=()):
     return dict(zip(frames, zip(*found)))
 
 
-def check_cover(release, motion):
-    m, over = release.full, release.cover
-    if over is None:
-        return None, "no cover"
-    frames = {f"pose {name}": motion.local(name)[0] for name in motion.poses}
+def check_cover(release, motion, values=None):
+    frames = {f"pose {name}": (f"pose {name}", motion.local(name)[0]) for name in motion.poses}
     for clip in release.clips:
-        frames |= {f"{clip['name']} frame {f}": q for f, q in enumerate(clip["rotations"])}
-    measured = shares(m, over, frames, release.patches["full"])
+        for f, q in enumerate(clip["rotations"]):
+            frames[f"{clip['name']} frame {f}"] = f"clip {clip['name']}", q
+    posed = {where: q for where, (_, q) in frames.items()}
+    measured = shares(release.full, release.cover, posed, release.patches["full"])
+    for where, (example, _) in frames.items():
+        for layer, share in zip(LIMITS, measured[where]):
+            keep_worst(values, example, "full", f"cover_{layer}", share)
     parts, ok = [], True
-    for i, layer in enumerate(("skin", "fat")):
+    for i, (layer, limit) in enumerate(LIMITS.items()):
         worst = max(measured, key=lambda k: measured[k][i])
         share = measured[worst][i]
-        ok &= share <= LIMITS[layer]
+        ok &= share <= limit
         median = np.median([v[i] for v in measured.values()])
-        parts.append(f"{layer} at most {share:.3%} ({worst}; limit {LIMITS[layer]:.0%}), median {median:.3%}")
+        parts.append(f"{layer} at most {share:.3%} ({worst}; limit {limit:.2%}), median {median:.3%}")
     return ok, f"{len(frames)} poses and frames, what shows of the " + "; ".join(parts)
