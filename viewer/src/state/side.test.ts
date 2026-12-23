@@ -77,8 +77,16 @@ describe.skipIf(!meta)("the other side", () => {
           return Object.assign(node, { name: id });
         }),
       );
-    const band: PropSpec = { id: "band", kind: "band", at: [-0.08, 2.29, 0.01], anchor: "instep_r" };
-    const banded = [...m.setups.pullup_bar.props!, { ...band, length: 1, longest: 2.5, radius: 0.006 }];
+    const band: PropSpec = {
+      id: "band",
+      kind: "band",
+      at: [-0.08, 2.29, 0.01],
+      anchor: "instep_r",
+      length: 1,
+      longest: 2.5,
+      radius: 0.006,
+    };
+    const banded = [...m.setups.pullup_bar.props!, band];
     const own: Meta = { ...m, setups: { ...m.setups, banded_bar: { ...m.setups.pullup_bar, props: banded } } };
     const setups = new Map(["rings", "banded_bar"].map((name) => [name, nodes([...own.setups[name].props!, post])]));
     const { v } = viewer(own, "full", setups);

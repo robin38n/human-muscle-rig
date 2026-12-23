@@ -41,8 +41,8 @@ describe("debug state", () => {
 
   it("sets what an own pose keeps in the short form of rig/motion/: setup, hold and reach, then the joints", () => {
     const props: PropSpec[] = [
-      { id: "wall", kind: "box", at: [0, 1.2, -0.55] },
-      { id: "bar", kind: "cylinder", at: [0, 2.3, 0], axis: "x" },
+      { id: "wall", kind: "box", at: [0, 1.2, -0.55], size: [1, 2.4, 0.1] },
+      { id: "bar", kind: "cylinder", at: [0, 2.3, 0], axis: "x", radius: 0.014, length: 1.2 },
       { id: "ring", kind: "ring", at: [0.3, 2.5, 0], strap: 0.9, radius: 0.12, tube: 0.015 },
     ];
     const floor = { kind: "plane" as const, prop: "floor", point: [0, 0, 0] as Vec3, normal: [0, 1, 0] as Vec3 };

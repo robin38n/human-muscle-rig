@@ -902,8 +902,9 @@ export class Figure {
     const at = new THREE.Vector3(...prop.at);
     if (prop.kind === "ring")
       return { ...toTarget("point", new THREE.Vector3(...ringGrip(prop)), null, prop.id), tilt: 0 };
+    if (prop.kind === "band") throw new Error(`${prop.id} is a band: it holds nothing`);
     if (prop.kind === "cylinder") {
-      const axis = new THREE.Vector3().setComponent("xyz".indexOf(prop.axis!), 1);
+      const axis = new THREE.Vector3().setComponent("xyz".indexOf(prop.axis), 1);
       return toTarget("line", at, axis, prop.id);
     }
     // the face of the box the anchor is nearest, measured by the box's own size: the point of the anchor, or the
@@ -916,10 +917,10 @@ export class Figure {
     const away = near
       .sub(at)
       .toArray()
-      .map((d, i) => d / prop.size![i]);
+      .map((d, i) => d / prop.size[i]);
     const i = away.map(Math.abs).indexOf(Math.max(...away.map(Math.abs)));
     const normal = new THREE.Vector3().setComponent(i, Math.sign(away[i]) || 1);
-    return toTarget("plane", at.addScaledVector(normal, prop.size![i] / 2), normal, prop.id);
+    return toTarget("plane", at.addScaledVector(normal, prop.size[i] / 2), normal, prop.id);
   }
 
   // The props of the setup on stage (state/files.ts).

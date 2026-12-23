@@ -83,15 +83,26 @@ describe.skipIf(!meta)("the mirror image of a pose", () => {
 
   it("has its rings and its band, of the equipment mirrored, as the pose has them, seen in the mirror", () => {
     const seen = ([x, y, z]: Vec3): Vec3 => [-x, y, z];
-    const band: PropSpec = { id: "band", kind: "band", at: [-0.08, 2.29, 0.01], anchor: "instep_r" };
-    const banded = { ...band, length: 1, longest: 2.5, radius: 0.006 };
+    const banded: PropSpec = {
+      id: "band",
+      kind: "band",
+      at: [-0.08, 2.29, 0.01],
+      anchor: "instep_r",
+      length: 1,
+      longest: 2.5,
+      radius: 0.006,
+    };
     for (const [name, more] of [
       ["ring_support", []],
       ["chin_up_hang", [banded]],
     ] as const) {
       const pose = m.poses[name];
       const props = [...m.setups[pose.setup!].props!, ...more];
-      const turned = props.map((p) => ({ ...p, at: seen(p.at), anchor: p.anchor && otherAnchor(p.anchor) }));
+      const turned = props.map((p) => ({
+        ...p,
+        at: seen(p.at),
+        ...(p.kind === "band" && { anchor: otherAnchor(p.anchor) }),
+      }));
       const hold = Object.fromEntries(
         Object.entries(pose.hold!).map(([anchor, on]) => [
           otherAnchor(anchor),

@@ -310,27 +310,47 @@ export interface Finish {
 }
 
 /** A prop as a motion file and the metadata's setups describe it. */
-export interface PropSpec {
+export type PropSpec = BoxProp | CylinderProp | RingProp | BandProp;
+
+interface PropBase {
   id: string;
-  kind: "box" | "cylinder" | "ring" | "band";
   at: Vec3;
-  size?: Vec3;
-  axis?: "x" | "y" | "z";
-  radius?: number;
-  length?: number;
-  /** A ring: the strap's length from `at` down to the ring, and the radius of its tube (`radius`: to its middle). */
-  strap?: number;
-  tube?: number;
-  /** A band: the anchor its other end is tied to (`at`: its fixed end), and the most it may be stretched to
-   * (`length`, `radius`: at rest). */
-  anchor?: string;
-  longest?: number;
   /** What it is made of (`Meta.finishes`), or `none`: a mark for a hold, not drawn. */
   finish?: string;
-  /** A box, a cylinder: metres by which its edges are rounded. */
+}
+
+export interface BoxProp extends PropBase {
+  kind: "box";
+  size: Vec3;
+  /** Metres by which its edges are rounded, as a cylinder's. */
+  edge?: number;
+}
+
+export interface CylinderProp extends PropBase {
+  kind: "cylinder";
+  axis: "x" | "y" | "z";
+  radius: number;
+  length: number;
   edge?: number;
   /** A bar whose ends turn down in a quarter circle of this radius, and each of its legs. */
   bend?: number;
+}
+
+/** `strap`: its strap's length from `at` down to the ring; `radius`: to the middle of its tube, whose own is `tube`. */
+export interface RingProp extends PropBase {
+  kind: "ring";
+  strap: number;
+  radius: number;
+  tube: number;
+}
+
+/** From `at`, its fixed end, to the `anchor` it is tied to; `length` and `radius` at rest, stretched to `longest` at most. */
+export interface BandProp extends PropBase {
+  kind: "band";
+  anchor: string;
+  length: number;
+  longest: number;
+  radius: number;
 }
 
 /** Poses, clips and equipment as data: the examples (`Meta.files.motion`) and files of one's own. */

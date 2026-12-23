@@ -1,7 +1,7 @@
 // Rings that hang on straps (docs/INTEGRATION.md, "Equipment"; pipeline/props.py `Prop.grip`, `Prop.held`): where a
 // hold on a ring holds the hand, and where the ring and its strap are drawn, the ring turning with the hand that holds it.
 import * as THREE from "three";
-import type { Anchor, Hold, HoldTarget, PropSpec, Vec3 } from "./meta";
+import type { Anchor, Hold, HoldTarget, PropSpec, RingProp, Vec3 } from "./meta";
 
 /** A ring's strap as drawn: its width and thickness, metres. */
 export const STRAP = { width: 0.038, thickness: 0.003 };
@@ -19,10 +19,10 @@ export interface RingParts {
  * Where a ring is held when its strap is taut: the middle of its tube opposite the strap, `swing` metres (x, z) from
  * straight below `at`, as far from `at` as strap and ring reach when the ring leans `tilt` degrees off its strap.
  */
-export function ringGrip(ring: PropSpec, swing: [number, number] = [0, 0], tilt = 0): Vec3 {
-  const R = ring.radius!;
+export function ringGrip(ring: RingProp, swing: [number, number] = [0, 0], tilt = 0): Vec3 {
+  const R = ring.radius;
   const phi = (tilt * Math.PI) / 180;
-  const side = ring.strap! ** 2 - (2 * R * Math.sin(phi)) ** 2;
+  const side = ring.strap ** 2 - (2 * R * Math.sin(phi)) ** 2;
   if (!(Math.abs(phi) < Math.PI / 2) || side <= 0) {
     throw new Error(`${ring.id}: a ring leans less than 90 degrees, and less than its strap allows`);
   }
@@ -36,6 +36,9 @@ export function ringGrip(ring: PropSpec, swing: [number, number] = [0, 0], tilt 
 
 type Ring = Extract<HoldTarget, { kind: "point" }>;
 
+const ringNamed = (props: PropSpec[], id?: string) =>
+  props.find((p): p is RingProp => p.kind === "ring" && p.id === id)!;
+
 /**
  * Of the rings that move in frame `frame` of a clip, where each is held, by anchor (pipeline/anchors.py
  * `ring_targets`): a ring's entry with `from` (seconds) moves the ring from where the hold before it held it, from that
@@ -48,7 +51,7 @@ export function ringTargets(holds: { time: number; hold: Hold }[], props: PropSp
   for (const [k, entry] of holds.entries()) {
     for (const [name, e] of k ? Object.entries(entry.hold) : []) {
       if (e.kind !== "point" || e.from === undefined || t < e.from - 1e-9 || t > entry.time + 1e-9) continue;
-      const ring = props.find((p) => p.id === e.prop)!;
+      const ring = ringNamed(props, e.prop);
       const was = holds[k - 1].hold[name] as Ring;
       const s = Math.min(1, Math.max(0, (t - e.from) / (entry.time - e.from)));
       const u = s * s * (3 - 2 * s);
@@ -71,14 +74,14 @@ const basis = (x: THREE.Vector3, y: THREE.Vector3, z: THREE.Vector3) =>
   new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
 
 /** A ring as it hangs when nothing holds it: plumb below `at`, in the plane of y and z. */
-export function hanging(ring: PropSpec): RingParts {
-  const position = new THREE.Vector3(0, -(ring.strap! + ring.radius!), 0);
-  const end = new THREE.Vector3(...ring.at).add(new THREE.Vector3(0, -ring.strap!, 0));
+export function hanging(ring: RingProp): RingParts {
+  const position = new THREE.Vector3(0, -(ring.strap + ring.radius), 0);
+  const end = new THREE.Vector3(...ring.at).add(new THREE.Vector3(0, -ring.strap, 0));
   return {
     ring: { position, quaternion: new THREE.Quaternion() },
     strap: { quaternion: new THREE.Quaternion(), stretch: 1 },
     end,
-    length: ring.strap!,
+    length: ring.strap,
   };
 }
 
@@ -89,7 +92,7 @@ export function hanging(ring: PropSpec): RingParts {
  * point opposite the grip.
  */
 export function held(
-  ring: PropSpec,
+  ring: RingProp,
   grip: THREE.Vector3,
   along: THREE.Vector3,
   back: THREE.Vector3,
@@ -104,17 +107,17 @@ export function held(
   if (k.dot(back) < 0) k.negate();
   const phi = (tilt * Math.PI) / 180;
   const up = s.multiplyScalar(Math.cos(phi)).addScaledVector(k, Math.sin(phi)); // from the grip to the ring's middle
-  const end = grip.clone().addScaledVector(up, 2 * ring.radius!);
+  const end = grip.clone().addScaledVector(up, 2 * ring.radius);
   const length = top.distanceTo(end);
   const alongStrap = top.clone().sub(end).divideScalar(length);
   return {
     ring: {
-      position: grip.clone().addScaledVector(up, ring.radius!).sub(top),
+      position: grip.clone().addScaledVector(up, ring.radius).sub(top),
       quaternion: basis(new THREE.Vector3().crossVectors(up, tangent), up, tangent),
     },
     strap: {
       quaternion: basis(new THREE.Vector3().crossVectors(alongStrap, tangent), alongStrap, tangent),
-      stretch: length / ring.strap!,
+      stretch: length / ring.strap,
     },
     end,
     length,
@@ -145,16 +148,7 @@ export function ringsOf(
     const grip = new THREE.Vector3(...anchor.offset!).applyMatrix4(m);
     const along = new THREE.Vector3(...anchor.along).applyMatrix3(turn).normalize();
     const back = new THREE.Vector3(...anchor.back).applyMatrix3(turn).normalize();
-    out.set(
-      entry.prop,
-      held(
-        props.find((p) => p.id === entry.prop)!,
-        grip,
-        along,
-        back,
-        entry.tilt,
-      ),
-    );
+    out.set(entry.prop, held(ringNamed(props, entry.prop), grip, along, back, entry.tilt));
   }
   return out;
 }

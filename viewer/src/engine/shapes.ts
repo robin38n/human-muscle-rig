@@ -2,7 +2,7 @@
 // `uv` counts tiles of a foam's grain (engine/foam.ts).
 import * as THREE from "three";
 import { TILE } from "./foam";
-import type { PropSpec, Vec3 } from "./meta";
+import type { CylinderProp, Vec3 } from "./meta";
 
 // metres
 const SLOT = { long: 0.12, high: 0.034, under: 0.1, before: 0.0004 }; // a hand slot, its middle under the crate's top
@@ -85,9 +85,9 @@ export function block(net: Net, size: Vec3, edge: number, at: Vec3 = [0, 0, 0]) 
 }
 
 /** A line of tape: a flat strip as long as its cylinder, its top along the cylinder's axis. */
-export function tape({ axis, radius, length }: PropSpec): Net {
+export function tape({ axis, radius, length }: CylinderProp): Net {
   const net = new Net();
-  block(net, axis === "x" ? [length!, radius!, TAPE] : [TAPE, radius!, length!], 0, [0, -radius! / 2, 0]);
+  block(net, axis === "x" ? [length, radius, TAPE] : [TAPE, radius, length], 0, [0, -radius / 2, 0]);
   return net;
 }
 
@@ -119,11 +119,11 @@ const onto = {
  * A cylinder, the rims of its ends rounded by `edge` in two steps, a dome in six; the end that stands on the floor stays
  * flat, and a leg ends `bend` lower, where the bar's curve comes down.
  */
-export function rod({ at, axis, radius, length, edge = 0, bend = 0 }: PropSpec): Net {
+export function rod({ at, axis, radius, length, edge = 0, bend = 0 }: CylinderProp): Net {
   const net = new Net();
-  const turn = onto[axis!];
-  const [R, half, down] = axis === "y" ? [radius!, (length! - bend) / 2, bend / 2] : [radius!, length! / 2, 0];
-  const low = axis === "y" && at[1] - length! / 2 <= 1e-6 ? 0 : edge;
+  const turn = onto[axis];
+  const [R, half, down] = axis === "y" ? [radius, (length - bend) / 2, bend / 2] : [radius, length / 2, 0];
+  const low = axis === "y" && at[1] - length / 2 <= 1e-6 ? 0 : edge;
   const repeats = Math.round((2 * Math.PI * R) / TILE) || 1; // of the grain, whole ones round the cylinder
   type Row = { x: number; r: number; lean: number; along?: number };
   const rim = (end: number, round: number): Row[] => {
@@ -151,9 +151,9 @@ export function rod({ at, axis, radius, length, edge = 0, bend = 0 }: PropSpec):
 }
 
 /** A bar from leg to leg whose ends turn down in a quarter circle, closed where it meets them. */
-export function bow({ axis, radius, length, bend }: PropSpec): Net {
+export function bow({ axis, radius, length, bend = 0 }: CylinderProp): Net {
   const net = new Net();
-  const turn = onto[axis!];
+  const turn = onto[axis];
   const [steps, around] = [8, AROUND / 2];
   const rows = 2 * (steps + 1);
   // the middle of the bar at a row, and how far the outside of the bend leans from straight up there
@@ -161,8 +161,8 @@ export function bow({ axis, radius, length, bend }: PropSpec): Net {
     const end = i <= steps ? -1 : 1;
     const lean = ((end < 0 ? steps - i : i - steps - 1) / steps) * (Math.PI / 2);
     return {
-      x: end * (length! / 2 - bend! + bend! * Math.sin(lean)),
-      y: bend! * (Math.cos(lean) - 1),
+      x: end * (length / 2 - bend + bend * Math.sin(lean)),
+      y: bend * (Math.cos(lean) - 1),
       lean: end * lean,
     };
   };
@@ -172,8 +172,8 @@ export function bow({ axis, radius, length, bend }: PropSpec): Net {
     const away: Vec3 = [Math.sin(lean) * Math.cos(angle), Math.cos(lean) * Math.cos(angle), Math.sin(angle)];
     return [turn([x + r * away[0], y + r * away[1], r * away[2]]), turn(away)];
   };
-  net.add(rows, around + 1, (i, j) => corner(i, j, radius!));
-  net.add(2, around + 1, (i, j) => [corner(0, j, i * radius!)[0], [0, -1, 0]]);
-  net.add(2, around + 1, (i, j) => [corner(rows - 1, j, (1 - i) * radius!)[0], [0, -1, 0]]);
+  net.add(rows, around + 1, (i, j) => corner(i, j, radius));
+  net.add(2, around + 1, (i, j) => [corner(0, j, i * radius)[0], [0, -1, 0]]);
+  net.add(2, around + 1, (i, j) => [corner(rows - 1, j, (1 - i) * radius)[0], [0, -1, 0]]);
   return net;
 }

@@ -160,14 +160,14 @@ function targetOf(written: TargetSpec, props: PropSpec[]): HoldTarget {
   const unit = (i: number, sign = 1) => [0, 1, 2].map((k) => (k === i ? sign : 0)) as Vec3;
   const along = (d: Vec3, s: number) => p.at.map((v, k) => v + s * d[k]) as Vec3;
   if (p.kind === "cylinder") {
-    const axis = unit("xyz".indexOf(p.axis!));
+    const axis = unit("xyz".indexOf(p.axis));
     return at === undefined
       ? { kind: "line", prop, point: p.at, axis }
       : { kind: "point", prop, point: along(axis, at) };
   }
   const [i, sign] = FACES[face ?? "top"];
   const normal = unit(i, sign);
-  return { kind: "plane", prop, point: along(normal, p.size![i] / 2), normal };
+  return { kind: "plane", prop, point: along(normal, p.size[i] / 2), normal };
 }
 
 /**

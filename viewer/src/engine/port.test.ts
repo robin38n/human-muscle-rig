@@ -116,18 +116,19 @@ function targetOf(written: TargetSpec, props: PropSpec[]): HoldTarget {
     // as far below `at` as the taut strap and the leaning ring reach (docs/INTEGRATION.md "Equipment")
     const [x, z] = written.swing ?? [0, 0];
     const phi = ((written.tilt ?? 0) * Math.PI) / 180;
-    const reach = 2 * p.radius! * Math.cos(phi) + Math.sqrt(p.strap! ** 2 - (2 * p.radius! * Math.sin(phi)) ** 2);
+    const reach = 2 * p.radius * Math.cos(phi) + Math.sqrt(p.strap ** 2 - (2 * p.radius * Math.sin(phi)) ** 2);
     const point: Vec3 = [p.at[0] + x, p.at[1] - Math.sqrt(reach ** 2 - x * x - z * z), p.at[2] + z];
     return { kind: "point", prop, point, tilt: written.tilt ?? 0 };
   }
   if (p.kind === "cylinder") {
-    const axis = unit("xyz".indexOf(p.axis!));
+    const axis = unit("xyz".indexOf(p.axis));
     return written.at === undefined
       ? { kind: "line", prop, point: p.at, axis }
       : { kind: "point", prop, point: along(axis, written.at) };
   }
+  if (p.kind !== "box") throw new Error(`${prop} holds nothing`);
   const [i, sign] = FACES[written.face ?? "top"];
-  return { kind: "plane", prop, point: along(unit(i, sign), p.size![i] / 2), normal: unit(i, sign) };
+  return { kind: "plane", prop, point: along(unit(i, sign), p.size[i] / 2), normal: unit(i, sign) };
 }
 
 describe.skipIf(!meta || !ports || !glb)("the reference data for ports", () => {

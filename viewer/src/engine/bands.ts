@@ -2,7 +2,7 @@
 // strand drawn taut from its `at` to its anchor's point each frame, thinner as it stretches, hidden where it is slack
 // or stretched past its longest. It holds nothing: the figure is placed without it.
 import * as THREE from "three";
-import type { Anchor, PropSpec } from "./meta";
+import type { Anchor, BandProp, PropSpec } from "./meta";
 import type { JointWorld } from "./rings";
 
 /** The node `band` under a band's node (at the prop's `at`): a cylinder along y of height 1 and the band's radius. */
@@ -21,18 +21,18 @@ export interface BandParts {
 const Y = new THREE.Vector3(0, 1, 0);
 
 /** A band from its `at` to `end` (world): its radius `radius · √(length / its length now)`, as rubber keeps its volume. */
-export function stretched(band: PropSpec, end: THREE.Vector3): BandParts {
+export function stretched(band: BandProp, end: THREE.Vector3): BandParts {
   const d = end.clone().sub(new THREE.Vector3(...band.at));
   const length = d.length();
-  const thin = Math.sqrt(band.length! / Math.max(length, 1e-9));
+  const thin = Math.sqrt(band.length / Math.max(length, 1e-9));
   return {
     position: d.clone().multiplyScalar(0.5),
     quaternion: new THREE.Quaternion().setFromUnitVectors(Y, d.clone().divideScalar(Math.max(length, 1e-9))),
     scale: new THREE.Vector3(thin, length, thin),
-    taut: band.length! <= length && length <= band.longest!,
+    taut: band.length <= length && length <= band.longest,
     end,
     length,
-    radius: band.radius! * thin,
+    radius: band.radius * thin,
   };
 }
 
@@ -40,7 +40,8 @@ export function stretched(band: PropSpec, end: THREE.Vector3): BandParts {
 export function bandsOf(props: PropSpec[], anchors: Record<string, Anchor>, world: JointWorld): Map<string, BandParts> {
   const out = new Map<string, BandParts>();
   for (const prop of props) {
-    const anchor = prop.kind === "band" ? anchors[prop.anchor!] : undefined;
+    if (prop.kind !== "band") continue;
+    const anchor = anchors[prop.anchor];
     if (!anchor?.joint) continue;
     out.set(prop.id, stretched(prop, new THREE.Vector3(...anchor.offset!).applyMatrix4(world(anchor.joint))));
   }

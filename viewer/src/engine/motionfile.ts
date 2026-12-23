@@ -14,7 +14,11 @@ import type {
   MotionFile,
   Pose,
   PoseSpec,
+  BandProp,
+  BoxProp,
+  CylinderProp,
   PropSpec,
+  RingProp,
   TargetSpec,
   Use,
   Vec3,
@@ -164,13 +168,26 @@ const prop: Check = (v, at) => {
   if (kind === "box") {
     const size: Check = (s, where) => (vec3(s, where), list(number(0, false))(s, where));
     object({ id, kind: () => {}, at: vec3, size, ...looks }, ["id", "at", "size"])(v, at);
-    return rounds(v as unknown as PropSpec, at);
+    const { size: sides, edge = 0 } = v as unknown as BoxProp;
+    return rounds(edge, Math.min(...sides) / 2, at);
   }
   if (kind === "cylinder") {
     const axis: Check = (a, where) => ["x", "y", "z"].includes(a as string) || fail(where, "must be x, y or z");
     const sizes = { radius: number(0, false), length: number(0, false), bend: number(0, false) };
     object({ id, kind: () => {}, at: vec3, axis, ...sizes, ...looks }, ["id", "at", "axis", "radius", "length"])(v, at);
-    return rounds(v as unknown as PropSpec, at);
+    const {
+      at: [, height],
+      axis: along,
+      radius,
+      length,
+      edge = 0,
+      bend,
+    } = v as unknown as CylinderProp;
+    rounds(edge, Math.min(radius, length / 2), at);
+    const room = along === "y" ? length : Math.min(length / 2, height);
+    if (bend !== undefined && !(radius < bend && bend < room))
+      fail(`${at}/bend`, "must be wider than the bar is thick and leave room for its legs");
+    return;
   }
   if (kind === "ring") {
     const known = {
@@ -183,8 +200,8 @@ const prop: Check = (v, at) => {
       finish: name,
     };
     object(known, ["id", "at", "strap", "radius", "tube"])(v, at);
-    const r = v as unknown as PropSpec;
-    return r.tube! < r.radius! || fail(at, "a ring's tube is thinner than the ring is wide (tube < radius)");
+    const r = v as unknown as RingProp;
+    return r.tube < r.radius || fail(at, "a ring's tube is thinner than the ring is wide (tube < radius)");
   }
   if (kind === "band") {
     const known = {
@@ -198,26 +215,23 @@ const prop: Check = (v, at) => {
       finish: name,
     };
     object(known, ["id", "at", "anchor", "length", "longest", "radius"])(v, at);
-    const b = v as unknown as PropSpec;
-    return b.longest! > b.length! || fail(at, "a band stretches (longest > length)");
+    const b = v as unknown as BandProp;
+    return b.longest > b.length || fail(at, "a band stretches (longest > length)");
   }
   fail(at, "must be a box, a cylinder, a ring or a band");
 };
 // The edges and the bend of a prop fit its size (pipeline/props.py `_unfit`).
-const rounds = ({ at: [, height], axis, size, radius, length, edge = 0, bend }: PropSpec, at: string) => {
-  if (edge > (size ? Math.min(...size) / 2 : Math.min(radius!, length! / 2)))
-    fail(`${at}/edge`, "is rounded by more than the prop is thin");
-  const room = axis === "y" ? length! : Math.min(length! / 2, height);
-  if (bend !== undefined && !(radius! < bend && bend < room))
-    fail(`${at}/bend`, "must be wider than the bar is thick and leave room for its legs");
+const rounds = (edge: number, most: number, at: string) => {
+  if (edge > most) fail(`${at}/edge`, "is rounded by more than the prop is thin");
 };
 /** Metres from a point to a box or cylinder; negative inside (pipeline/props.py `Prop.distance`). */
-const outside = (p: PropSpec, point: Vec3) => {
+const outside = (p: BoxProp | CylinderProp, point: Vec3) => {
   const local = point.map((v, k) => Math.abs(v - p.at[k]));
-  let out = local.map((v, k) => v - (p.size?.[k] ?? 0) / 2);
-  if (p.kind === "cylinder") {
-    const i = "xyz".indexOf(p.axis!);
-    out = [Math.hypot(...local.filter((_, k) => k !== i)) - p.radius!, local[i] - p.length! / 2];
+  let out: number[];
+  if (p.kind === "box") out = local.map((v, k) => v - p.size[k] / 2);
+  else {
+    const i = "xyz".indexOf(p.axis);
+    out = [Math.hypot(...local.filter((_, k) => k !== i)) - p.radius, local[i] - p.length / 2];
   }
   return Math.hypot(...out.map((v) => Math.max(v, 0))) + Math.min(Math.max(...out), 0);
 };
@@ -318,7 +332,7 @@ function filled(
 }
 
 /**
- * A pose with the entries of its `base` filled in, as `pose.based` in the pipeline: on a pose of `own` (a file's, which
+ * A pose with the entries of its `base` filled in, as `motionfile.based` in the pipeline: on a pose of `own` (a file's, which
  * replace the examples' of the same name), else on the example as written, with the angles its hanging limbs add where
  * the pose keeps the `hang`.
  */
@@ -633,7 +647,7 @@ function targetSpec(held: Kept[string], props: PropSpec[]): TargetSpec {
     return { prop: prop.id, ...((swing[0] || swing[1]) && { swing }), ...(entry.tilt && { tilt: entry.tilt }) };
   }
   if (prop.kind === "cylinder") {
-    const i = "xyz".indexOf(prop.axis!);
+    const i = "xyz".indexOf(prop.axis);
     return entry.kind === "line" ? { prop: prop.id } : { prop: prop.id, at: metres(entry.point[i] - prop.at[i]) };
   }
   const face = faceOf(entry.normal!);

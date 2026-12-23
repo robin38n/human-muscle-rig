@@ -6,7 +6,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { Theme } from "./backdrop";
 import { grain } from "./foam";
-import type { Finish, Meta, PropSpec, Vec3 } from "./meta";
+import type { BandProp, BoxProp, Finish, Meta, PropSpec, RingProp, Vec3 } from "./meta";
 import { SHADE_LAYER } from "./model";
 import { STRAP } from "./rings";
 import { Net, block, bow, rod, slot, tape } from "./shapes";
@@ -143,23 +143,23 @@ function drawn(prop: PropSpec, materials: Materials): THREE.Mesh[] {
 }
 
 // A box as its finish draws it: concrete in panels over a core, a wooden crate with a hand slot in its left and right side.
-function box({ size, edge = 0, finish = "plain" }: PropSpec, materials: Materials): THREE.Mesh[] {
+function box({ size, edge = 0, finish = "plain" }: BoxProp, materials: Materials): THREE.Mesh[] {
   const [face, deep] = [new Net(), new Net()];
-  const [width, height, depth] = size!;
+  const [width, height, depth] = size;
   if (finish === "concrete") {
     const across = width >= depth ? 0 : 2;
     const count = [1, Math.ceil(height / PANEL[1] - 1e-9), 1];
-    count[across] = Math.ceil(size![across] / PANEL[0] - 1e-9);
-    const panel = size!.map((s, k) => (s - (count[k] - 1) * JOINT) / count[k]) as Vec3;
+    count[across] = Math.ceil(size[across] / PANEL[0] - 1e-9);
+    const panel = size.map((s, k) => (s - (count[k] - 1) * JOINT) / count[k]) as Vec3;
     const place = (n: number, k: number) => (n - (count[k] - 1) / 2) * (panel[k] + JOINT);
     for (let i = 0; i < count[across]; i++)
       for (let j = 0; j < count[1]; j++)
         block(face, panel, edge, across ? [0, place(j, 1), place(i, 2)] : [place(i, 0), place(j, 1), 0]);
-    if (count[across] * count[1] > 1) block(deep, size!.map((s) => s - 2 * JOINT) as Vec3, 0);
+    if (count[across] * count[1] > 1) block(deep, size.map((s) => s - 2 * JOINT) as Vec3, 0);
   } else {
-    block(face, size!, edge);
+    block(face, size, edge);
     if (finish === "wood" && depth >= CRATE[0] && height >= CRATE[1] && height <= CRATE[2])
-      for (const side of [1, -1]) slot(deep, size!, side);
+      for (const side of [1, -1]) slot(deep, size, side);
   }
   const meshes = [new THREE.Mesh(face.geometry(), materials.of(finish))];
   if (!deep.empty) meshes.push(new THREE.Mesh(deep.geometry(), materials.of(`${finish}_deep`)));
@@ -167,19 +167,19 @@ function box({ size, edge = 0, finish = "plain" }: PropSpec, materials: Material
 }
 
 // A ring as it hangs and its strap, which engine/rings.ts turns with the hand that holds the ring.
-function ring(prop: PropSpec, materials: Materials): THREE.Mesh[] {
+function ring(prop: RingProp, materials: Materials): THREE.Mesh[] {
   const torus = new THREE.TorusGeometry(prop.radius, prop.tube, 16, 48).rotateY(Math.PI / 2);
-  const band = new THREE.BoxGeometry(STRAP.thickness, prop.strap, STRAP.width).translate(0, -prop.strap! / 2, 0);
+  const band = new THREE.BoxGeometry(STRAP.thickness, prop.strap, STRAP.width).translate(0, -prop.strap / 2, 0);
   const tube = new THREE.Mesh(torus, materials.of(prop.finish ?? "plain"));
   const strap = new THREE.Mesh(band, materials.of(prop.finish ? "textile" : "plain"));
   tube.name = "ring";
-  tube.position.set(0, -(prop.strap! + prop.radius!), 0);
+  tube.position.set(0, -(prop.strap + prop.radius), 0);
   strap.name = "strap";
   return [tube, strap];
 }
 
 /** A band's strand, hidden until placed: a cylinder along y of height 1 and the band's radius (engine/bands.ts). */
-function strand(prop: PropSpec, materials: Materials): THREE.Mesh {
+function strand(prop: BandProp, materials: Materials): THREE.Mesh {
   const round = new THREE.CylinderGeometry(prop.radius, prop.radius, 1, 16);
   const mesh = new THREE.Mesh(round, materials.of(prop.finish ?? "plain"));
   mesh.name = "band";

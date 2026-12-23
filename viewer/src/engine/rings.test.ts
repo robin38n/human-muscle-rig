@@ -16,10 +16,10 @@ describe("rings (pipeline/props.py Prop.grip and Prop.held)", () => {
     ] as [[number, number], number][]) {
       const grip = v(ringGrip(RING, swing, tilt));
       const parts = held(RING, grip, v([0, 0, 1]), v([-1, 0, 0]), tilt);
-      expect(parts.length).toBeCloseTo(RING.strap!, 12); // the strap neither stretches nor sags
+      expect(parts.length).toBeCloseTo(RING.strap, 12); // the strap neither stretches nor sags
       expect(parts.strap.stretch).toBeCloseTo(1, 12);
       const centre = parts.ring.position.clone().add(v(RING.at));
-      expect(centre.distanceTo(grip)).toBeCloseTo(RING.radius!, 12);
+      expect(centre.distanceTo(grip)).toBeCloseTo(RING.radius, 12);
     }
     expect(() => ringGrip(RING, [0.8, 0])).toThrow(/swung up to its strap's top/);
     expect(() => ringGrip(RING, [0, 0], 90)).toThrow(/leans less than 90 degrees/);
