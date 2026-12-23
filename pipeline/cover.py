@@ -14,7 +14,6 @@ cut along smooth borders between segments; eyes, lips, ears, nails and the tip o
 
 They take no part in the motion: placing the figure, its holds, balance, the carried motion and the checks of the four
 layers do not see them.
-`uv run python -m pipeline.cover` builds them and writes renders into build/renders/cover/.
 """
 
 import dataclasses
@@ -105,8 +104,13 @@ PIECE = 40  # faces: a piece of a depot smaller than this goes to the depot roun
 BORDER = 0.015  # metres of the skin over which the depots' shares are evened out: how round their borders run
 
 
+@dataclasses.dataclass
+class Cover(model.Model):
+    covered: dict = dataclasses.field(default_factory=dict)  # {structure the fat hides at rest: the depots over it}
+
+
 def build(log=print, body=BODY):
-    """The cover of a body as build/ holds it: a model.Model with the layers `fat` and `skin` and their structures,
+    """The cover of a body as build/ holds it: a `Cover` with the layers `fat` and `skin` and their structures,
     made anew when something its making used has changed (kept.apart)."""
     folder = build_of(body)
     stored = folder / "cover.pkl"
@@ -949,7 +953,7 @@ def _assemble(log):
     shading = _diffuse(V, F, exposure, np.maximum(SOFT_SHADE * length, 0.0015))
     shading = (LIGHT + (1 - LIGHT) * shading).astype(np.float32)
 
-    out = model.Model(skeleton)
+    out = Cover(skeleton)
     turned = (lit != N).any(axis=1)
     parts = _fat_shells(V, F, B, Fc, depot, outer, inner, by_id, gland, log, (B @ lit, B @ turned > 0))
     fat = np.concatenate([p[3] + off for p, off in zip(parts, np.cumsum([0] + [len(p[1]) for p in parts[:-1]]))])
@@ -965,7 +969,7 @@ def _assemble(log):
     log(f"fat: {sum(meshops.volume(p[1], p[3]) for p in parts) * 1e3:.1f} litres in all")
     out.instances = [model.Instance(s.id, s, s.cell, "m", len(Fs)) for s, _, _, Fs, _ in parts]
     out.instances += [model.Instance(s.id, s, s.cell, "m", count) for s, count in shown]
-    out.covered = coverage(m, out)  # an attribute of the cover's model alone (build)
+    out.covered = coverage(m, out)
     log(f"the fat hides {len(out.covered)} of the full model's {len(m.instances)} structures at rest")
     if gland is not None:  # inside the breast: the chest's fat hides it
         out.covered["mammary_gland"] = ["subcutaneous_fat_chest"]
@@ -1201,209 +1205,3 @@ def measure(m, cover, frames, patches=()):
         return tuple(a / max(b, 1) for a, b in (skin_, fat_))
 
     return dict(zip(frames, parallel.tmap(one, list(frames.values()))))
-
-
-# ------------------------------------------------------------------------------------------------- checking by eye
-
-DEPOT_COLOURS = (
-    "#257de0",
-    "#f47230",
-    "#00b894",
-    "#f2a600",
-    "#ee7fac",
-    "#008a17",
-    "#6a4ce2",
-    "#d6302a",
-)  # by cell of the fat layer, in order: the depots, then her gland
-
-
-def _layers(m, matrices=None):
-    """Layers of a model for blender_ops.render, posed by skin matrices, in the default palette."""
-    from . import pose
-
-    palette = model.palette_image()
-    out = []
-    for layer in m.layers.values():
-        row = np.clip(np.round(layer.occlusion * (model.PALETTE_ROWS - 1)).astype(int), 0, model.PALETTE_ROWS - 1)
-        V = layer.V.astype(np.float64)
-        if matrices is not None:
-            V = pose.skin(V, layer.joints, layer.weights, matrices)
-        out.append({"V": V, "F": layer.F, "color": palette[row, layer.cell.astype(int) * model.CELL_PX, :3] / 255})
-    return out
-
-
-def check(out, poses=(), log=print):
-    """Renders of the cover over the full model, at rest and in the poses named (default: a few that bend far)."""
-    from PIL import Image, ImageDraw
-
-    from . import blender_ops, pose
-
-    m, cover = model.build(log), build(log)
-    sk = m.skeleton
-    out.mkdir(parents=True, exist_ok=True)
-    motion = pose.Motion.of(m)
-    frames = {"rest": np.zeros((len(sk.names), 4)) + [0, 0, 0, 1]}
-    frames |= {f"pose {name}": motion.local(name)[0] for name in motion.poses}
-    measured = measure(m, cover, frames)
-    ranked = sorted(measured, key=lambda k: -measured[k][0])
-    (out / "through.txt").write_text("".join(f"{k:40s} skin {measured[k][0]:.3%}  fat {measured[k][1]:.3%}\n"
-                                             for k in ranked))  # fmt: skip
-    log(f"rest: {measured['rest'][0]:.3%} of the rays see the skin folded, "
-        f"{measured['rest'][1]:.3%} the fat folded or a structure it does not hide")  # fmt: skip
-    for i, what in enumerate(("skin", "fat")):
-        worst = max(measured, key=lambda k: measured[k][i])
-        median = np.median([v[i] for v in measured.values()])
-        log(f"{what}: at most {measured[worst][i]:.3%} ({worst}), median {median:.3%}")
-    every = [sid for sid, _ in subcutis.depots()]
-    cell_of = {s.id: s.cell for s in cover.instances}
-    # the fat's outer face alone: Blender shades by normals of its own, which the walls between depots would bend
-    fat = cover.layers["fat"]
-    outer = np.zeros(len(fat.V), bool)
-    for cell in np.unique(fat.cell):  # cover._shell: each structure's outer vertices first
-        mine = np.flatnonzero(fat.cell == cell)
-        outer[mine[: len(mine) // 2]] = True
-    fat = dataclasses.replace(fat, F=fat.F[outer[fat.F].all(axis=1)])
-
-    def layers(matrices=None, shown=("skin",), depots=every):
-        """As an app draws them: the skin alone, or the fat's depots over what they leave drawn, or the model."""
-        if "skin" in shown:
-            return _layers(model.Model(sk, {"skin": cover.layers["skin"]}), matrices)
-        if "fat" not in shown:
-            return _layers(m, matrices)
-        under = dict(enumerate(drawn_under_fat(m, cover, shown=depots)))
-        cells = [cell_of[sid] for sid in depots]
-        drawn = dataclasses.replace(fat, F=fat.F[np.isin(fat.cell[fat.F[:, 0]], cells)])
-        return _layers(model.Model(sk, under | {"fat": drawn}), matrices)
-
-    def coloured():
-        """The fat alone, coloured by depot."""
-        colours = {cell: [int(c[i : i + 2], 16) / 255 for i in (1, 3, 5)]
-                   for cell, c in zip(np.unique(fat.cell).tolist(), DEPOT_COLOURS)}  # fmt: skip
-        shown = np.array([colours[cell] for cell in fat.cell.tolist()])
-        return [{"V": fat.V.astype(np.float64), "F": fat.F.astype(np.int64), "color": shown}]
-
-    def sheet(name, views, size):
-        tiles = []
-        for label, drawn, az, el, centre, height in views:
-            path = out / "tile.png"
-            blender_ops.render(drawn, path, az, el, tuple(centre), height, size, samples=16)
-            tile = Image.open(path).convert("RGB")
-            ImageDraw.Draw(tile).text((6, 4), label, fill=(0, 0, 0))
-            tiles.append(tile)
-        (out / "tile.png").unlink()
-        w, h = tiles[0].size
-        image = Image.new("RGB", (w * len(tiles), h), "white")
-        for i, tile in enumerate(tiles):
-            image.paste(tile, (i * w, 0))
-        image.save(out / f"{name}.png")
-        log(f"wrote {out / name}.png")
-
-    whole = (0, 0.86, 0.05)
-    states = (("skin", ("skin",)), ("fat", ("fat",)), ("muscles", ()))
-    sheet("rest", [(f"{label} {az}", layers(None, shown), az, 5, whole, 1.9)
-                   for az in (0, 180) for label, shown in states], (360, 640))  # fmt: skip
-    deep = [sid for sid in every if sid != "subcutaneous_fat_thin"]
-    sheet("depots", [(f"depots {az}", coloured(), az, 5, whole, 1.9) for az in (0, 90, 180)]
-          + [(f"depots without the thin {az}", layers(None, ("fat",), deep), az, 5, whole, 1.9)
-             for az in (0, 90, 180)], (360, 640))  # fmt: skip
-    head = sk.positions[sk.index("head")] + [0, 0.05, 0.03]
-    sheet("head", [(f"{label} {az}", layers(None, shown), az, 5, head, 0.36)
-                   for az in (0, 90) for label, shown in states[:2]], (360, 400))  # fmt: skip
-    groin = sk.positions[sk.index("pelvis")] + [0, -0.1, 0.06]
-    sheet("groin", [(f"{label} {az}", layers(None, shown), az, el, groin, 0.36)
-                    for az, el in ((0, 0), (30, -30)) for label, shown in states[:2]], (360, 400))  # fmt: skip
-    hand = sk.positions[sk.index("hand_r")] + [0, -0.08, 0]
-    sheet("hand", [(f"{label} {az}", layers(None, shown), az, 0, hand, 0.26)
-                   for az in (0, 90) for label, shown in states[:2]], (300, 420))  # fmt: skip
-    foot = sk.positions[sk.index("foot_r")] + [0, -0.03, 0.05]
-    sheet("foot", [(f"{label} {az}", layers(None, shown), az, 10, foot, 0.3)
-                   for az in (30, 150) for label, shown in states[:2]], (360, 360))  # fmt: skip
-    for name in poses or ("deep_lunge", "arms_overhead", "pike", "front_split"):
-        q = motion.local(name)[0]
-        matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q))
-        posed = np.concatenate([d["V"] for d in layers(matrices, ("skin",))])
-        lo, hi = posed.min(axis=0), posed.max(axis=0)
-        sheet(f"pose_{name}", [(f"{name} {label} {az}", layers(matrices, shown), az, 10, (lo + hi) / 2,
-                                (hi - lo).max() * 1.05) for az in (30, 210) for label, shown in states[:2]],
-              (420, 520))  # fmt: skip
-    own = breast.spec(sk.body)
-    if own:
-        _breast_sheets(out, m, cover, sheet, layers, own, log)
-    q = motion.local("arms_overhead")[0]
-    world = pose.world_matrices(sk, q)
-    matrices = pose.skin_matrices(sk, world)
-    armpit = world[sk.index("upper_arm_r")][:3, 3] + [-0.02, -0.07, 0]
-    sheet("armpit", [(f"arms_overhead {label} {az}", layers(matrices, shown), az, -10, armpit, 0.34)
-                     for az in (-60, -120) for label, shown in states[:2]], (340, 380))  # fmt: skip
-
-
-def _breast_sheets(out, m, cover, sheet, layers, own, log):
-    """Her breasts by eye: skin, fat and the gland on the muscles from the front and the side, and a section through
-    the bust point from the side with every layer's outline."""
-    from PIL import Image, ImageDraw
-
-    fat = cover.layers["fat"]
-    cell = next(s.cell for s in catalog.load() if s.id == "mammary_gland")
-    faces = fat.F[fat.cell[fat.F[:, 0]] == cell].astype(np.int64)
-    gland = {"V": fat.V.astype(np.float64), "F": faces, "color": np.tile([0.84, 0.19, 0.16], (len(fat.V), 1))}
-    skin = cover.layers["skin"].V
-    floor, stature = skin[:, 1].min(), np.ptp(skin[:, 1])
-    chest = np.array([0, floor + own["height"] * stature, 0.06])
-    views = []
-    for az in (25, 90):
-        views += [(f"skin {az}", layers(None, ("skin",)), az, 5, chest, 0.5),
-                  (f"fat {az}", layers(None, ("fat",)), az, 5, chest, 0.5),
-                  (f"gland on the muscles {az}", layers(None, ()) + [gland], az, 5, chest, 0.5)]  # fmt: skip
-    sheet("breast", views, (340, 380))
-    # a section by the plane through the right bust point, seen from her right, the front to the right
-    x = -own["breadth"] * stature / 2
-    near = (np.abs(skin[:, 0] - x) < 0.01) & (np.abs(skin[:, 1] - chest[1]) < 0.01)
-    centre = np.array([chest[1] + 0.01, skin[near, 2].max() - 0.05])  # (y, z)
-    size, px = 0.17, 720
-    drawn = [
-        ("muscles", m.layers["muscles"], (150, 60, 50), 2),
-        ("ribs", m.layers["bones"], (170, 150, 100), 2),
-        ("fat", fat, (230, 170, 0), 2),
-        ("mammary gland", fat, (214, 48, 38), 3),
-        ("skin", cover.layers["skin"], (40, 40, 40), 3),
-    ]
-    image = Image.new("RGB", (px, px), "white")
-    draw = ImageDraw.Draw(image)
-
-    def to(y, z):
-        return (z - centre[1]) / size * px + px / 2, px / 2 - (y - centre[0]) / size * px
-
-    for k, (name, layer, colour, width) in enumerate(drawn):
-        V, F = layer.V.astype(np.float64), layer.F.astype(np.int64)
-        if layer is fat:
-            gl = fat.cell[F[:, 0]] == cell
-            F = F[gl] if name == "mammary gland" else F[~gl]
-        d = V[:, 0] - x
-        crossing = (d[F] > 0).sum(axis=1)
-        for a, b, c in F[(crossing == 1) | (crossing == 2)]:
-            ends = []
-            for i, j in ((a, b), (b, c), (c, a)):
-                if (d[i] > 0) != (d[j] > 0):
-                    t = d[i] / (d[i] - d[j])
-                    ends.append((V[i] + t * (V[j] - V[i]))[[1, 2]])
-            draw.line([*to(*ends[0]), *to(*ends[1])], fill=colour, width=width)
-        draw.rectangle([12, 34 + 22 * k, 30, 48 + 22 * k], fill=colour)
-        draw.text((38, 34 + 22 * k), name, fill=(0, 0, 0))
-    draw.text((12, 8), f"right breast, section through the bust point (x = {x * 1000:.0f} mm), front to the right",
-              fill=(0, 0, 0))  # fmt: skip
-    draw.line([px - 130, px - 18, px - 130 + 0.02 / size * px, px - 18], fill=(0, 0, 0), width=3)
-    draw.text((px - 130, px - 38), "2 cm", fill=(0, 0, 0))
-    image.save(out / "breast_section.png")
-    log(f"wrote {out / 'breast_section.png'}")
-
-
-if __name__ == "__main__":
-    import sys
-    from pathlib import Path
-
-    from . import parallel
-    from .paths import CACHE, ROOT
-
-    target = Path(sys.argv[1]) if len(sys.argv) > 1 else BUILD / "renders" / "cover"
-    with parallel.one_run_at_a_time(CACHE.resolve() / "pipeline.lock", f"cover in {ROOT}"):
-        check(target, sys.argv[2:])

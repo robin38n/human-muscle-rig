@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from scipy.spatial import Delaunay, cKDTree
 
-from pipeline import breast, catalog, cover, drape, meshops, model, pose, rays, subcutis, unfold
+from pipeline import breast, catalog, cover, drape, kept, meshops, model, pose, rays, subcutis, unfold
 from pipeline.paths import BODIES, ROOT, build_of
 
 from .shapes import box, sphere
@@ -31,6 +31,11 @@ def test_a_cover_hides_what_lies_within_it():
 def test_what_comes_out_of_a_cover_shows():
     shown, hit = cover.through(_layer(*sphere(0.2)), [_layer(*box((-0.1,) * 3, (0.1, 0.3, 0.1)))], np.eye(4)[None])
     assert 0 < shown < hit
+
+
+def test_a_kept_result_sees_what_the_fat_hides():
+    hides = [cover.Cover(None, covered={"humerus_r": depots}) for depots in (["fat_a"], ["fat_a", "fat_b"])]
+    assert kept.key(hides[0]) != kept.key(hides[1])
 
 
 def test_the_cover_layers_and_their_cells():
