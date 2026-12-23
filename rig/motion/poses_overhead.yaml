@@ -4,12 +4,18 @@
 poses:
   overhead_elbows_bent:             # as at the bottom of a handstand push-up, standing: the hands behind the head
     public: true
-    upper_arm: {flexion: 165}
+    spine: {flexion: [0, 0, -2, -3, -3]}
+    neck: {flexion: [2, 2, 1]}
+    shoulder: {elevation: 6}
+    upper_arm: {flexion: 155}
     forearm: {flexion: 90}
   overhead_triceps_stretch:         # one arm straight up, the elbow fully bent, the hand behind the head
     public: true
     hang: [upper_arm_l]
-    upper_arm_r: {flexion: 175}
-    forearm_r: {flexion: 148}
+    spine: {flexion: [0, 0, -2, -3, -3]}
+    neck: {flexion: [3, 3, 2]}
+    shoulder_r: {elevation: 9}
+    upper_arm_r: {flexion: 160}
+    forearm_r: {flexion: 145}
     forearm_l: {flexion: 8}
     radius_l: {supination: -75}

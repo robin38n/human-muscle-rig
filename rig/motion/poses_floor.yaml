@@ -36,15 +36,17 @@ poses:
     toes: {extension: 80}
   # Freestanding handstand push-up, held on the flat hands alone, the centre of mass over the palms. The fingers
   # point to the side the back faces and the forearms are turned palm-down, as in a real handstand, so the head
-  # goes down ahead of the fingertips and the elbows back over the heels of the hands. At the top the shoulders
-  # are a little ahead of the hands and the body leans 4 degrees, the feet over to the chest side.
+  # goes down ahead of the fingertips and the elbows back over the heels of the hands. At the top the shoulders are
+  # pushed up beside the head, a little ahead of the hands, and the feet lean over to the chest side.
   handstand_push_up_top:
     base: flat_hand
-    root: {side_bend: 180, flexion: 3.6}
+    root: {side_bend: 180, flexion: 1.3}
+    spine: {flexion: [0, -1, -2, -3, -3]}
     scapula: {protraction: 3.4}
-    upper_arm: {flexion: 164.6, abduction: -4.2, rotation: 2.2}
-    radius: {supination: -157.7}
-    hand: {flexion: -92.4, deviation: -11.2}
+    shoulder: {elevation: 10}
+    upper_arm: {flexion: 157.8, abduction: -3.2, rotation: -2.2}
+    radius: {supination: -157.8}
+    hand: {flexion: -93.4, deviation: -7.4}
     foot: {dorsiflexion: -45}
   # Lowered until the head is 1 cm above the floor, 20 cm ahead of the palms: the elbows bent 90 degrees and kept
   # in, the forearms 11 degrees off upright, the upper arms about level; the trunk leans 20 degrees and the hips
@@ -52,6 +54,8 @@ poses:
   handstand_push_up_bottom:
     base: handstand_push_up_top
     root: {side_bend: 180, flexion: 17.3}
+    spine: {flexion: 0}
+    shoulder: {elevation: 0}
     scapula: {protraction: 2.2, elevation: -2.6}
     upper_arm: {flexion: 86.6, abduction: -26.1, rotation: 4.3, horizontal: -13.3}
     forearm: {flexion: 83.4}

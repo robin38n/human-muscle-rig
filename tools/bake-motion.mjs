@@ -20,6 +20,7 @@ const TURNED = {
   female: [
     [/^box_pike_push_up_[12]$/, ["thigh_r", "thigh_l"], { abduction: 0.3 }],
     [/^box_pike_push_up_2$/, ["forearm_r", "forearm_l"], { flexion: -3 }],
+    [/^figure_four_stretch_(lift|2)$/, ["neck_01", "neck_02", "head"], { flexion: 0.5 }],
     [/^figure_four_stretch_5$/, ["pelvis", "thigh_r", "thigh_l"], { flexion: -3.5 }],
     [/^figure_four_stretch_5$/, ["spine_01"], { flexion: 1.7 }],
     [/^figure_four_stretch_5$/, ["spine_02"], { flexion: 1.8 }],

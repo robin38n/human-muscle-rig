@@ -5,12 +5,15 @@
 # the hand. The ring turns with the hand: its tube lies along the line of the hand that a bar would.
 
 poses:
-  ring_hang:                        # hanging from the rings, the hands as on the bar, the arms out to the rings
+  ring_hang:                        # hanging from the rings, let go as in `chin_up_hang`, the palms turned forward
     public: true
     base: chin_up_hang
     setup: rings
     hold: {palm_r: ring_r, palm_l: ring_l}
-    upper_arm: {flexion: 171.7, abduction: -1.4, rotation: -0.9}
+    root: {flexion: -2.6}
+    upper_arm: {flexion: 162.5, abduction: 14.6, rotation: -57.8}
+    radius: {supination: -123.6}
+    hand: {flexion: -13.7, deviation: -23.8}
   # Supported on straight arms, the hands beside the hips with the palms in, closed round the rings. A ring that hung
   # straight from its strap would run through the wrist and forearm above the hand; leaning 20 degrees out it lies
   # beside them, and the straps run up outside the arms.

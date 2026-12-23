@@ -1,0 +1,32 @@
+{
+  "states": ["before", "after"],
+  "rows": [
+    {
+      "label": "Hanging from rings, from the front",
+      "body": "female",
+      "pose": "ring_hang",
+      "layers": ["skin", "muscles", "bones", "connective", "shell"],
+      "view": [0, 0],
+      "center": [0, 1.62, 0],
+      "height": 0.75
+    },
+    {
+      "label": "Half from the side",
+      "body": "female",
+      "pose": "ring_hang",
+      "layers": ["skin", "muscles", "bones", "connective", "shell"],
+      "view": [45, 0],
+      "center": [0, 1.62, 0],
+      "height": 0.75
+    },
+    {
+      "label": "Her muscles from behind",
+      "body": "female",
+      "pose": "ring_hang",
+      "layers": ["muscles", "bones", "connective", "shell"],
+      "view": [180, 0],
+      "center": [0, 1.62, 0],
+      "height": 0.75
+    }
+  ]
+}
