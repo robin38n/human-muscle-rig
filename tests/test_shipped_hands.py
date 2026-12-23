@@ -127,7 +127,8 @@ def test_the_palms_lie_flat_in_the_floor_poses_and_in_every_frame_of_the_push_up
 
 
 def filled_body(spacing=0.008):
-    """The skin of the shipped cover filled on a lattice, each cell bound like its nearest vertex.
+    """The skin of the shipped cover filled on a lattice, each cell bound like its nearest vertex: without the skin
+    more than half of the body stays open.
 
     Points (n, 3), joints and weights (n, 4): enough for the centre of mass of a posed figure of uniform density.
     """
