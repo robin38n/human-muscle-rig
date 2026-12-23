@@ -105,7 +105,7 @@
 .rail-button[aria-disabled="true"]:hover {
   background: none;
 }
-/* how many layers of all are shown, where some are hidden */
+/* how many layers of all are shown, where not those shown at first */
 .rail-button .tally {
   position: absolute;
   right: -3px;

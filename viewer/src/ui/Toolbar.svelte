@@ -5,6 +5,7 @@
   import Layers from "@lucide/svelte/icons/layers";
   import PanelLeftClose from "@lucide/svelte/icons/panel-left-close";
   import PanelLeftOpen from "@lucide/svelte/icons/panel-left-open";
+  import { layersOf } from "../engine/meta";
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import HeadChoice from "./HeadChoice.svelte";
@@ -35,8 +36,11 @@
   const model = $derived(modelShown(viewer));
   const sex = $derived(sexShown(viewer));
   const ModeIcon = $derived(MODE_ICONS[viewer.mode]);
-  const total = $derived(viewer.figure.meta.layers.length);
-  const shown = $derived(viewer.figure.meta.layers.filter((l) => viewer.layers[l.id]).length);
+  const layers = $derived(layersOf(viewer.figure.meta));
+  const total = $derived(layers.length);
+  const shown = $derived(layers.filter((l) => viewer.layers[l.id]).length);
+  // as at first: all of the figure's own, and nothing over them
+  const asAtFirst = $derived(layers.every((l) => viewer.layers[l.id] === viewer.figure.meta.layers.includes(l)));
 
   // how far each item's label and flyout go to clear the rail, which is two columns on a short stage
   function edges(rail: HTMLElement) {
@@ -130,9 +134,9 @@
       id="layers-menu"
       kind="layers"
       name={t(lang, "layers")}
-      label={shown < total ? `${t(lang, "layers")}: ${t(lang, "layersShown", { shown, total })}` : t(lang, "layers")}
+      label={asAtFirst ? t(lang, "layers") : `${t(lang, "layers")}: ${t(lang, "layersShown", { shown, total })}`}
       reason={lite ? why : null}
-      badge={shown < total ? `${shown}/${total}` : null}
+      badge={asAtFirst ? null : `${shown}/${total}`}
     >
       {#snippet icon()}
         <Layers size={16} strokeWidth={1.75} />
