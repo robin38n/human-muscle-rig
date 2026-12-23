@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { meta } from "./built";
 import type { Meta, Vec3 } from "./meta";
 import {
   AXES,
@@ -281,10 +281,6 @@ describe("the place of a handle", () => {
     expect(apart(0.5, 0.502)).toBe(true);
   });
 });
-
-// The built model's metadata (run the pipeline first); the tests skip without it.
-const path = new URL("../../../unreleased/dist/human-muscle-rig.json", import.meta.url);
-const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
 
 describe.skipIf(!meta)("places on the built model", () => {
   if (!meta) return;

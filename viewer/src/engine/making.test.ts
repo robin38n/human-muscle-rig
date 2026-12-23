@@ -1,6 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
-import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { DEGREES, METRES, built, degrees, examples, meta, quat } from "./built";
 import { type Skin, Holds } from "./holds";
 import {
   type Making,
@@ -20,19 +19,13 @@ import {
   withSetup,
   withoutKey,
 } from "./making";
-import type { Meta, MotionFile, Quat, Vec3 } from "./meta";
+import type { MotionFile, Quat, Vec3 } from "./meta";
 import { open } from "./motionfile";
 import { Rig } from "./rig";
 
 // A clip made in the viewer as data, and a clip saved by the viewer (tests/data/viewer-clip.motion.json) played as the
 // pipeline bakes it (build/verify/viewer-clip.json, which tests/test_viewer_files.py writes). Those tests skip without
 // the built files.
-const read = (file: string) => {
-  const url = new URL(file, import.meta.url);
-  return existsSync(url) ? JSON.parse(readFileSync(url, "utf8")) : null;
-};
-const meta: Meta | null = read("../../../unreleased/dist/human-muscle-rig.json");
-const examples: MotionFile | null = meta?.files.motion ? read(`../../../unreleased/dist/${meta.files.motion}`) : null;
 type Baked = {
   name: string;
   motion: MotionFile;
@@ -49,9 +42,6 @@ type Baked = {
 // the clips the viewer's tests save: a squat with the legs reaching, a pike push-up with the arms, a pike with the right
 // hand let go at a key, lifted and set down again
 const FIXTURES = ["viewer-clip", "viewer-arms", "viewer-letgo"];
-
-const DEGREES = 0.01; // as holds.test.ts
-const METRES = 1e-4;
 
 const made = (...keys: [number, string, object?][]): Making => ({
   name: "c",
@@ -194,10 +184,10 @@ describe("a clip being made", () => {
 });
 
 describe.each(FIXTURES)("%s saved by the viewer, as the pipeline bakes it", (fixture) => {
-  const baked: Baked | null = read(`../../../build/verify/${fixture}.json`);
+  const baked: Baked | null = built(`build/verify/${fixture}.json`);
   const rig = meta && new Rig(meta);
   const holds = meta && baked && new Holds(meta, rig!, (name) => baked.surfaces[name]);
-  const saved = read(`../../../tests/data/${fixture}.motion.json`);
+  const saved = built(`tests/data/${fixture}.motion.json`);
   const skip = !meta || !examples || !baked || !saved; // without the built files, or before the test that saves it ran
 
   it.skipIf(skip)("is the file the pipeline baked", () => {
@@ -219,8 +209,7 @@ describe.each(FIXTURES)("%s saved by the viewer, as the pipeline bakes it", (fix
       clip.frames.rotations.forEach((frame, f) => {
         frame.forEach((q, j) => {
           const given = reference.rotations[rig!.joints[j].name];
-          const expected = given ? new THREE.Quaternion(...given[f]).normalize() : new THREE.Quaternion();
-          off = Math.max(off, THREE.MathUtils.radToDeg(q.angleTo(expected)));
+          off = Math.max(off, degrees(q, quat(given?.[f] ?? [0, 0, 0, 1])));
         });
         const [a, b] = [clip.frames.rootTranslation[f], reference.rootTranslation[f]];
         away = Math.max(away, Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]));

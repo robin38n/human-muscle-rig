@@ -1,40 +1,27 @@
-import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { type Skin, Holds } from "./holds";
+import { DEGREES, METRES, built, degrees, examples, meta, metres, quat, restedSurfaces } from "./built";
+import { Holds } from "./holds";
 import { type KeyPose, playClip, sample, solvePose } from "./keys";
-import type { HoldSpec, KeySpec, Meta, MotionFile, Quat, Vec3 } from "./meta";
+import type { HoldSpec, KeySpec, Quat, Vec3 } from "./meta";
 import { Rig } from "./rig";
 
 // The sampler and the placement of a clip's frames from the examples' keys (dist/human-muscle-rig.motion.json), held
 // to the pipeline: its sampled frames before placement (build/verify/holds.json for the clips that hold, else
 // baked.json) and its baked frames (build/verify/baked.json). Those tests skip without the built files.
-const read = (file: string) => {
-  const url = new URL(file, import.meta.url);
-  return existsSync(url) ? JSON.parse(readFileSync(url, "utf8")) : null;
-};
-const meta: Meta | null = read("../../../unreleased/dist/human-muscle-rig.json");
-const examples: MotionFile | null = meta?.files.motion ? read(`../../../unreleased/dist/${meta.files.motion}`) : null;
 const baked: {
   clips: { name: string; frames: number; rotations: Record<string, Quat[]>; rootTranslation: Vec3[] }[];
-} | null = read("../../../build/verify/baked.json");
-const held: {
-  clips: Record<string, { lift: number[]; rotations: Quat[][] }>;
-  surfaces: Record<string, Skin>;
-} | null = read("../../../build/verify/holds.json");
-const floor: { surfaces: Record<string, Skin> } | null = read("../../../build/verify/motion.json");
+} | null = built("build/verify/baked.json");
+const held: { clips: Record<string, { lift: number[]; rotations: Quat[][] }> } | null =
+  built("build/verify/holds.json");
+const surfaces = restedSurfaces();
 
 const SAMPLED = 0.001; // degrees: the examples' angles are rounded to 4 decimals (0.00007°)
-const DEGREES = 0.01; // as holds.test.ts
-const METRES = 1e-4;
-const degrees = (a: THREE.Quaternion, b: THREE.Quaternion) => THREE.MathUtils.radToDeg(a.angleTo(b));
-const metres = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-const quat = (q: Quat) => new THREE.Quaternion(...q).normalize();
 
-describe.skipIf(!meta || !examples || !baked || !held || !floor)("the sampler on the examples' clips", () => {
-  if (!meta || !examples || !baked || !held || !floor) return;
+describe.skipIf(!examples || !baked || !surfaces)("the sampler on the examples' clips", () => {
+  if (!meta || !examples || !baked || !surfaces) return;
   const rig = new Rig(meta);
-  const holds = new Holds(meta!, rig, (name) => ({ ...floor!.surfaces, ...held!.surfaces })[name]);
+  const holds = new Holds(meta!, rig, (name) => surfaces[name]);
   const clips = Object.keys(examples!.clips!);
   const bakedOf = (name: string) => baked!.clips.find((clip) => clip.name === name)!;
 

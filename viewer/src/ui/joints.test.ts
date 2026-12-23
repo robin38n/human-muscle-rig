@@ -1,5 +1,5 @@
-import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { meta } from "../engine/built";
 import type { Handle } from "../engine/solver";
 import { VISION, distance } from "../vision";
 import { TABLES } from "../i18n";
@@ -85,15 +85,12 @@ describe("jointRows", () => {
 });
 
 describe("the starting points", () => {
-  const built = new URL("../../../unreleased/dist/human-muscle-rig.json", import.meta.url);
-  const shipped = existsSync(built) ? JSON.parse(readFileSync(built, "utf8")) : null;
-
   it("are named in both languages, in the order of the list", () => {
     expect(Object.keys(TABLES.STARTS)).toEqual(STARTS);
   });
 
-  it.skipIf(!shipped)("are poses of the metadata", () => {
-    expect(STARTS.filter((pose) => !shipped.poses[pose])).toEqual([]);
+  it.skipIf(!meta)("are poses of the metadata", () => {
+    expect(STARTS.filter((pose) => !meta!.poses[pose])).toEqual([]);
   });
 });
 

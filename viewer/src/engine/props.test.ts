@@ -1,15 +1,13 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import * as THREE from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { VISION, distance, hex } from "../vision";
-import type { Finish, Meta, PropSpec, Vec3 } from "./meta";
+import { built, meta } from "./built";
+import type { Finish, PropSpec, Vec3 } from "./meta";
 import { HIGHLIGHT } from "./palette";
 import { Materials, loadSetups, propsOf } from "./props";
 import { ROLE_COLORS, ROLE_LIGHT } from "./roles";
-
-const root = new URL("../../../", import.meta.url);
-const read = (path: string) => JSON.parse(readFileSync(new URL(path, root), "utf8"));
 
 const STEEL: Finish = { color: [172, 175, 180], dark: { color: [140, 143, 148] }, metalness: 1, roughness: 0.4 };
 const WOOD: Finish = {
@@ -47,7 +45,7 @@ describe("a prop of a motion file", () => {
     triangles: Record<string, number>;
   }
   // the pipeline's drawing is held to the same (tests/test_props.py)
-  const { $comment: _, ...drawn } = read("tests/data/equipment.json") as Record<string, Drawn>;
+  const { $comment: _, ...drawn } = built("tests/data/equipment.json") as Record<string, Drawn>;
 
   it.each(Object.entries(drawn))("is drawn as its words say: %s", (_, { prop, low, high, triangles }) => {
     const group = propsOf("s", [prop], new Materials());
@@ -103,9 +101,7 @@ describe("what props are made of", () => {
 });
 
 describe("the setups of the built model", () => {
-  const dist = new URL("unreleased/dist/", root);
-  const path = new URL("human-muscle-rig.json", dist);
-  const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
+  const dist = new URL("../../../unreleased/dist/", import.meta.url);
   afterEach(() => vi.unstubAllGlobals());
 
   it.skipIf(!meta?.finishes)(

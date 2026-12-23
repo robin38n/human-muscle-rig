@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { meta } from "../state/harness";
+import { meta } from "./built";
 import { bandsOf } from "./bands";
 import type { Hold, Pose, PropSpec, Vec3 } from "./meta";
 import { Mirror } from "./mirror";

@@ -1,20 +1,15 @@
-import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { DEGREES, METRES, built, degrees, meta, metres, shipped } from "./built";
 import { type Reach, clipFrames } from "./clipframes";
 import { type Held, type Skin, type Target, Holds, toTarget, turned } from "./holds";
-import type { Hold, HoldTarget, Meta, PortsFile, Quat, Vec3 } from "./meta";
+import type { Hold, HoldTarget, PortsFile, Quat, Vec3 } from "./meta";
 import { centreOfMass, segmentsOf } from "./mass";
 import { type Angles, Rig, fromRotations } from "./rig";
 import { drag, handlePoint, handles } from "./solver";
 
 // The built model and the pipeline's placements (run the pipeline first); those tests skip without them.
-const read = (file: string) => {
-  const url = new URL(file, import.meta.url);
-  return existsSync(url) ? JSON.parse(readFileSync(url, "utf8")) : null;
-};
-const meta: Meta | null = read("../../../unreleased/dist/human-muscle-rig.json");
-const ports: PortsFile | null = meta?.files.ports ? read(`../../../unreleased/dist/${meta.files.ports}`) : null;
+const ports: PortsFile | null = shipped(meta?.files.ports);
 interface Placed {
   rotations: Quat[];
   lift: number;
@@ -39,14 +34,10 @@ const reference: {
   poses: Record<string, Placed>;
   clips: Record<string, PlacedClip>;
   surfaces: Record<string, Skin>;
-} | null = read("../../../build/verify/holds.json");
+} | null = built("build/verify/holds.json");
 
-const METRES = 1e-4;
-const DEGREES = 0.01;
 const quats = (rotations: Quat[]) => rotations.map((q) => new THREE.Quaternion(...q).normalize());
-const degrees = (a: THREE.Quaternion, b: THREE.Quaternion) => THREE.MathUtils.radToDeg(a.angleTo(b));
 const plane = (y: number): HoldTarget => ({ kind: "plane", prop: "floor", point: [0, y, 0], normal: [0, 1, 0] });
-const metres = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 describe.skipIf(!meta)("holds on the built model", () => {
   if (!meta) return;

@@ -1,8 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import type { DebugState } from "../debug";
-import type { Skin, Surface } from "../engine/holds";
+import { examples, meta, restedSurfaces } from "../engine/built";
+import type { Surface } from "../engine/holds";
 import { type Meta, type MotionFile, type Variant, layersOf } from "../engine/meta";
 import type { Model } from "../engine/model";
 import { createPaletteTexture } from "../engine/palette";
@@ -14,11 +14,11 @@ import { Viewer } from "../state.svelte";
 import type { FigureParts } from "./figure.svelte";
 import type { Shelved } from "./files";
 
-// The Viewer as state.test.ts and the tests in this folder build it. The built model's metadata (run the pipeline
-// first); these tests skip without it. The viewer runs here without a GPU: figures without meshes, a view whose renderer
-// and pickers only keep count.
-const path = new URL("../../../unreleased/dist/human-muscle-rig.json", import.meta.url);
-export const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
+// The Viewer as state.test.ts and the tests in this folder build it, without a GPU: figures without meshes, a view whose
+// renderer and pickers only keep count.
+export { examples, meta };
+// what the figure rests with, for the motion files and the holds of the own pose
+export const surfaces = restedSurfaces();
 
 class NoObserver {
   observe() {}
@@ -288,19 +288,5 @@ export function colour(meta: Meta, texture: THREE.DataTexture, cell: number) {
   const i = ((rows - 1) * width + cell * cellPixels) * 4;
   return [...(texture.image.data as Uint8Array).slice(i, i + 3)];
 }
-
-// The examples as a motion file and the surfaces the pipeline rests the figure with, for the motion files and the holds
-// of the own pose; null where the pipeline has not made them.
-const built = (file: string) => {
-  const url = new URL(file, import.meta.url);
-  return existsSync(url) ? JSON.parse(readFileSync(url, "utf8")) : null;
-};
-export const examples: MotionFile | null = meta?.files.motion
-  ? built(`../../../unreleased/dist/${meta.files.motion}`)
-  : null;
-export const surfaces: Record<string, Skin> | null = (() => {
-  const [held, floor] = [built("../../../build/verify/holds.json"), built("../../../build/verify/motion.json")];
-  return held && floor ? { ...floor.surfaces, ...held.surfaces } : null;
-})();
 
 export const bone = (figure: Model, name: string) => figure.boneByName.get(name)!.quaternion;

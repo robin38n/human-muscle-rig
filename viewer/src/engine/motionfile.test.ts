@@ -1,30 +1,34 @@
-import { existsSync, readFileSync } from "node:fs";
-import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { poseSpec } from "../debug";
-import { type SavedHold, type Skin, Holds, placesOf } from "./holds";
+import {
+  DEGREES,
+  METRES,
+  built,
+  degrees,
+  examples,
+  meta,
+  metres,
+  quat,
+  restedSurfaces,
+  rounded,
+  shipped,
+} from "./built";
+import { type SavedHold, Holds, placesOf } from "./holds";
 import { holdOf, playClip, reachOf } from "./keys";
 import { unused } from "./making";
-import type { Hold, HoldSpec, Meta, MotionFile, PortsFile, PropSpec, Quat, Vec3 } from "./meta";
+import type { Hold, HoldSpec, Meta, MotionFile, PortsFile, PropSpec, Vec3 } from "./meta";
 import { type Own, based, checked, formatFile, holdSpec, open, spelled, withPose } from "./motionfile";
 import { type Angles, Rig, fromRotations } from "./rig";
 
 // Motion files in the viewer: read as the pipeline reads them, opened on top of the examples, and the own pose saved
 // into them. The tests on the built model skip without it (dist/, build/verify/).
-const read = (file: string) => {
-  const url = new URL(file, import.meta.url);
-  return existsSync(url) ? JSON.parse(readFileSync(url, "utf8")) : null;
-};
-const meta: Meta | null = read("../../../unreleased/dist/human-muscle-rig.json");
-const examples: MotionFile | null = meta?.files.motion ? read(`../../../unreleased/dist/${meta.files.motion}`) : null;
-const held: { surfaces: Record<string, Skin> } | null = read("../../../build/verify/holds.json");
-const floor: { surfaces: Record<string, Skin> } | null = read("../../../build/verify/motion.json");
-const ports: PortsFile | null = meta?.files.ports ? read(`../../../unreleased/dist/${meta.files.ports}`) : null;
+const surfaces = restedSurfaces();
+const ports: PortsFile | null = shipped(meta?.files.ports);
 
 const base: { file: MotionFile; angles: Record<string, Angles> } | null = examples &&
-  read("../../../build/verify/written.json") && {
-    file: read("../../../tests/data/base-rule.motion.json"),
-    angles: read("../../../tests/data/base-rule.angles.json"),
+  built("build/verify/written.json") && {
+    file: built("tests/data/base-rule.motion.json"),
+    angles: built("tests/data/base-rule.angles.json"),
   };
 
 // What the copy writes is YAML in flow style: words, numbers, {key: value, …} and […].
@@ -64,15 +68,6 @@ function readFlow(text: string): unknown {
   };
   return value();
 }
-
-const DEGREES = 0.01; // as holds.test.ts
-const METRES = 1e-4;
-/** Numbers to 6 decimals, as the metadata writes them. */
-const rounded = <T>(value: T): T =>
-  JSON.parse(JSON.stringify(value), (_, v) => (typeof v === "number" ? +v.toFixed(6) : v));
-const quat = (q: Quat) => new THREE.Quaternion(...q).normalize();
-const degrees = (a: Quat, b: Quat) => THREE.MathUtils.radToDeg(quat(a).angleTo(quat(b)));
-const metres = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 // A file that uses every entry of the format: a base from the examples, twins, chains, holds on props, pins, `reach`,
 // `lift`, `hang`, a setup of its own, and a clip with holds, a key passed and legs that reach.
@@ -201,10 +196,10 @@ describe("reading a motion file", () => {
   });
 });
 
-describe.skipIf(!meta || !examples || !held || !floor)("motion files on the built model", { timeout: 120000 }, () => {
-  if (!meta || !examples || !held || !floor) return;
+describe.skipIf(!examples || !surfaces)("motion files on the built model", { timeout: 120000 }, () => {
+  if (!meta || !examples || !surfaces) return;
   const rig = new Rig(meta);
-  const holds = new Holds(meta!, rig, (name) => ({ ...floor!.surfaces, ...held!.surfaces })[name]);
+  const holds = new Holds(meta!, rig, (name) => surfaces[name]);
   const opened = (file: unknown, name = "mine.json") => open(rig, holds, meta!, examples!, file, name);
 
   it("adds a file's own places beside the metadata's, mirrored for twins, and holds one on another place", () => {
@@ -299,7 +294,7 @@ describe.skipIf(!meta || !examples || !held || !floor)("motion files on the buil
     for (const [name, pose] of Object.entries(meta!.poses)) {
       const mine = file.poses[name];
       const worst = Math.max(
-        ...rig.joints.map((j) => degrees(mine.rotations[j.name], pose.rotations[j.name] ?? [0, 0, 0, 1])),
+        ...rig.joints.map((j) => degrees(quat(mine.rotations[j.name]), quat(pose.rotations[j.name] ?? [0, 0, 0, 1]))),
       );
       expect(worst, name).toBeLessThan(DEGREES);
       expect(metres(mine.rootTranslation, pose.rootTranslation), name).toBeLessThan(METRES);
@@ -465,7 +460,9 @@ describe.skipIf(!meta || !examples || !held || !floor)("motion files on the buil
     for (const pose of Object.keys(MINE.poses!)) expect(again.poses[pose], pose).toEqual(first.poses[pose]);
     expect(again.clips).toEqual(first.clips);
     const worst = Math.max(
-      ...rig.joints.map((j) => degrees(again.poses[name].rotations[j.name], first.poses.on_box.rotations[j.name])),
+      ...rig.joints.map((j) =>
+        degrees(quat(again.poses[name].rotations[j.name]), quat(first.poses.on_box.rotations[j.name])),
+      ),
     );
     expect(worst).toBeLessThan(0.02); // the angles saved to 0.01°
     expect(metres(again.poses[name].rootTranslation, first.poses.on_box.rootTranslation)).toBeLessThan(0.001);

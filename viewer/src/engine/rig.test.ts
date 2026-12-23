@@ -1,13 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import type { Meta } from "./meta";
+import { meta } from "./built";
+import type { Quat } from "./meta";
 import { Rig, fromRotations } from "./rig";
 import { drag, gripOf, handlePoint, handles, setGrip } from "./solver";
-
-// The built model's metadata (run the pipeline first); the tests skip without it.
-const path = new URL("../../../unreleased/dist/human-muscle-rig.json", import.meta.url);
-const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
 
 const deg = (rad: number) => (rad * 180) / Math.PI;
 const misfit = (a: THREE.Quaternion, b: THREE.Quaternion) => 1 - Math.abs(a.dot(b));

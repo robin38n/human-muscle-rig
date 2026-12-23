@@ -1,19 +1,12 @@
-import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import type { Meta } from "./meta";
+import { built, meta } from "./built";
 import { Rig, fromRotations } from "./rig";
 import { Stretch, wrapped } from "./stretch";
 
 // The built model and the pipeline's stretch of its poses (run the pipeline first); those tests skip without them.
-const read = (file: string) => {
-  const url = new URL(file, import.meta.url);
-  return existsSync(url) ? JSON.parse(readFileSync(url, "utf8")) : null;
-};
-const meta: Meta | null = read("../../../unreleased/dist/human-muscle-rig.json");
-const reference: { threshold: number; full: number; poses: Record<string, Record<string, number>> } | null = read(
-  "../../../build/verify/stretch.json",
-);
+const reference: { threshold: number; full: number; poses: Record<string, Record<string, number>> } | null =
+  built("build/verify/stretch.json");
 
 describe("wrapped", () => {
   const c = new THREE.Vector3();
