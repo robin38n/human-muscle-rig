@@ -19,6 +19,7 @@ ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER = 34962, 34963
 LINEAR, CLAMP = 9729, 33071
 LAYER_PRIM = {"muscles": "Muscles", "bones": "Bones", "connective": "Connective", "shell": "Shell", "fat": "Fat",
               "skin": "Skin", "body": "Body", "head": "Head", "head_skin": "HeadSkin"}  # fmt: skip
+NOTHING = np.zeros(0, np.uint32), np.zeros((0, 3)), np.zeros((0, 3))  # what a morph does to a part without morphs
 SHORT_INDICES = 65_536  # a primitive with fewer vertices takes 16-bit indices (65,535 itself is primitive restart)
 
 
@@ -56,6 +57,23 @@ class _Buffer:
             accessor["min"] = [float(v) for v in flat.min(0)]
             accessor["max"] = [float(v) for v in flat.max(0)]
         self.accessors.append(accessor)
+        return len(self.accessors) - 1
+
+    def sparse(self, count, points, values):
+        """An accessor of `count` vectors that are nothing but at `points`, in their order."""
+        if not len(points):  # the format asks for one
+            points, values = np.zeros(1, np.uint32), np.zeros((1, 3))
+        values = np.ascontiguousarray(values, "<f4")
+        ends = np.concatenate([values, np.zeros((int(len(points) < count), 3))])  # the others count as well
+        self.accessors.append({
+            "componentType": FLOAT, "count": count, "type": "VEC3",
+            "min": [float(v) for v in ends.min(0)], "max": [float(v) for v in ends.max(0)],
+            "sparse": {
+                "count": len(points),
+                "indices": {"bufferView": self.view(points.astype("<u4").tobytes()), "componentType": UINT},
+                "values": {"bufferView": self.view(values.tobytes())},
+            },
+        })  # fmt: skip
         return len(self.accessors) - 1
 
     def pooled(self, array, component, kind, bounds=False):
@@ -153,12 +171,19 @@ def write(path, m, clips, info, double_sided=False):
         }
         short = len(layer.V) < SHORT_INDICES
         indices = layer.F.astype("<u2" if short else "<u4").reshape(-1)
+        # all parts of a mesh have the same targets: those of a layer without morphs do nothing
+        targets = [
+            {"POSITION": buf.sparse(len(layer.V), morph.points, morph.moves),
+             "NORMAL": buf.sparse(len(layer.V), morph.points, morph.turns)}
+            for morph in layer.morphs or [model_module.Morph(morph.name, morph.rule, *NOTHING) for morph in m.morphs]
+        ]  # fmt: skip
         primitives.append(
             {
                 "attributes": attributes,
                 "indices": buf.accessor(indices, USHORT if short else UINT, "SCALAR", ELEMENT_ARRAY_BUFFER),
                 "material": len(materials),
                 "extras": {"layer": name},
+                **({"targets": targets} if targets else {}),
             }
         )
         materials.append(
@@ -183,6 +208,9 @@ def write(path, m, clips, info, double_sided=False):
 
     animations = [_animation(buf, sk, clip) for clip in clips]
     buf.flush()
+    mesh, morphs = {"name": info["name"], "primitives": primitives}, m.morphs
+    if morphs:
+        mesh |= {"weights": [0.0] * len(morphs), "extras": {"targetNames": [morph.name for morph in morphs]}}
 
     image_view = buf.view(palette_png(model_module.palette_image()))
     gltf = {
@@ -195,7 +223,7 @@ def write(path, m, clips, info, double_sided=False):
         "scene": 0,
         "scenes": [{"name": info["name"], "nodes": [0, mesh_node]}],
         "nodes": nodes,
-        "meshes": [{"name": info["name"], "primitives": primitives}],
+        "meshes": [mesh],
         "skins": [skin],
         "materials": materials,
         "textures": [{"sampler": 0, "source": 0, "name": "palette"}],

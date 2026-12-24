@@ -278,7 +278,7 @@ class Release:
     head: model.Model | None = None  # the head without a face (plain.py), which an app can put in the face's place
 
     def model(self, variant):
-        return self.full if variant == "full" else self.lite
+        return {"full": self.full, "lite": self.lite, "cover": self.cover}[variant]
 
 
 def _store_patched():

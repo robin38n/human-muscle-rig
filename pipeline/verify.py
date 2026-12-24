@@ -402,8 +402,14 @@ def _table():
             partial(three_js, report="web-skin-check-lite-meshopt.json"),
             "web-skin-lite-meshopt",
         ),
+        _outside(
+            "three.js skinning, cover meshopt",
+            partial(three_js, report="web-skin-check-cover-meshopt.json"),
+            "web-skin-cover",
+        ),
         _outside("RealityKit", partial(realitykit, folder="realitykit"), "realitykit"),
         _outside("RealityKit, lite", partial(realitykit, folder="realitykit-lite"), "realitykit-lite"),
+        _outside("RealityKit, cover", partial(realitykit, folder="realitykit-cover"), "realitykit-cover"),
     )
 
 

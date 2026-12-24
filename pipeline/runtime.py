@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 
-from . import kept, parallel, stages, trace
+from . import kept, metadata, parallel, stages, trace
 from .paths import BODIES, BUILD, DIST, NAME, ROOT, build_of, lite_files
 
 # what the viewer is built from, as tools/viewer-session.mjs keys its bundle (BUNDLE_INPUTS)
@@ -142,10 +142,11 @@ def _run_subtasks(tasks, log, *, max_workers=4, prepare=None):
 
 
 def _web():
-    """Screenshots of every shot and the three.js skinning check of both models' GLBs, as tasks (`_task`)."""
+    """Screenshots of every shot and the three.js skinning check of both models' and the cover's GLBs, as tasks
+    (`_task`)."""
     node = node_version()
     meta_path = DIST / f"{NAME}.json"
-    lighter = lite_files(NAME)
+    lighter, cover = lite_files(NAME), metadata.cover_files(NAME)
     shots_out = BUILD / "renders" / "web"
 
     def tools(*names):
@@ -194,6 +195,13 @@ def _web():
             "reference-lite.json",
             "web-skin-check-lite-meshopt.json",
         ),
+        skin_task(
+            "web-skin-cover",
+            ("--cover", "--meshopt"),
+            cover["glbMeshopt"],
+            "reference-cover.json",
+            "web-skin-check-cover-meshopt.json",
+        ),
     ]
 
 
@@ -211,19 +219,20 @@ def _checker():
 
 
 def _realitykit():
-    """RealityKit load, clip and render checks of both models' USDZ, as tasks (`_task`); none but on macOS."""
+    """RealityKit load, clip and render checks of both models' USDZ and of the cover's morphs, as tasks (`_task`); none
+    but on macOS."""
     if platform.system() != "Darwin":
         return []
     binary, sources, script = _checker()
     meta, fixtures = DIST / f"{NAME}.json", BUILD / "verify"
-    lighter = lite_files(NAME)
+    lighter, cover = lite_files(NAME), DIST / metadata.cover_files(NAME)["usdz"]
     macos = platform.mac_ver()[0]
     rk_files = [
         *sources,
         *_existing(script, meta, fixtures / "shots.json", fixtures / "baked.json"),
         *_rk_release_files(),
     ]
-    full_out, lite_out = fixtures / "realitykit", fixtures / "realitykit-lite"
+    full_out, lite_out, cover_out = (fixtures / f"realitykit{of}" for of in ("", "-lite", "-cover"))
     return [
         _task(
             "realitykit",
@@ -240,6 +249,12 @@ def _realitykit():
                 *_existing(DIST / lighter["usdz"], DIST / lighter["usdzNoClips"], fixtures / "reference-lite.json"),
             ),
             [lite_out / "rkcheck.json", *_shot_pngs(lite_out, ("lite",))],
+        ),
+        _task(
+            "realitykit-cover",
+            [binary, cover, meta, fixtures, cover_out, "--cover"],
+            (macos, *sources, *_existing(script, meta, cover, fixtures / "reference-cover.json")),
+            [cover_out / "rkcheck.json"],
         ),
     ]
 

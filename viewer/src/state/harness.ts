@@ -104,7 +104,7 @@ function figure(meta: Meta, layers: string[]): Model {
       layers.map((id) => {
         const cover = !own.has(id);
         const meshes = { mesh: fake(cover), prepassMesh: fake(), veilMesh: fake() };
-        return [id, { id, cover, visible: true, ...meshes, opaque: {}, cutout: {}, veil: {} }];
+        return [id, { id, cover, morphs: [], visible: true, ...meshes, opaque: {}, cutout: {}, veil: {} }];
       }),
     ),
     bones,

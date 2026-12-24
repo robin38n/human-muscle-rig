@@ -207,6 +207,16 @@ export interface Cover {
   files: { glbMeshopt: string };
   layers: Layer[];
   doubleSided: boolean;
+  morphs: MorphRule[];
+}
+
+/** How much of a morph target a pose takes: an entry of a joint's rotation as another sees it, less that at rest. */
+export interface MorphRule {
+  name: string;
+  joint: string;
+  against: string;
+  row: number;
+  column: number;
 }
 
 /** A head without a face, on the same skeleton: `head` for the layers beneath the cover, `head_skin` for the skin. */

@@ -42,6 +42,7 @@ from . import (
     lite,
     meshops,
     model,
+    morphs,
     outline,
     plain,
     shade,
@@ -1080,6 +1081,7 @@ def _assemble(log):
         mirror, N = _symmetric(V, F)
         free &= ribs < 1  # what goes wholly with the ribs; at its border the skin gives way evenly
         laid = raised(F[(np.linalg.norm(V - flat, axis=1) > breast.STANDS)[F].all(axis=1)])  # over them as well
+    W = morphs.remixed(V, F, W, free, mirror, skeleton, laid, functools.partial(_diffuse, V, F), log)
     W = drape.fitted(V, F, W, _diffuse(V, F, W, drape.REACH), mirror, m, free, log, drape.AGAIN, laid, measured)
     # Use the skin's exposure for both layers. Soften isolated dark samples and the shadow of a resting
     # arm on the flank, which stays baked into the palette when the arm lifts.
@@ -1103,6 +1105,8 @@ def _assemble(log):
     shading = _diffuse(V, F, exposure, np.maximum(SOFT_SHADE * length, 0.0015))
     shading = (LIGHT + (1 - LIGHT) * shading).astype(np.float32)
 
+    moves, light, inward = morphs.fitted(V, F, [lit, n], W, mirror, skeleton, laid, log)
+
     out = Cover(skeleton)
     turned = (lit != N).any(axis=1)
     parts = _fat_shells(F, B, Fc, depot, outer, inner, by_id, gland, log, (B @ lit, B @ turned > 0))
@@ -1113,9 +1117,15 @@ def _assemble(log):
                               fat, joints[source], weights[source],
                               np.concatenate([np.full(len(p[1]), p[0].cell, np.uint16) for p in parts]),
                               (B @ shading)[source].astype(np.float32))  # fmt: skip
+    under = out.layers["fat"]  # its points stay as deep under the skin, along the way in that the morphs turn
+    deep = np.einsum("ij,ij->i", (B @ V)[source] - under.V, _unit(B @ n)[source])[:, None, None]
+    faces_out = np.sign(np.einsum("ij,ij->i", under.N, (B @ lit)[source]))[:, None, None]
+    under.morphs = morphs.of_layer(skeleton, _at(B, moves)[source] - deep * _at(B, inward)[source],
+                                   faces_out * _at(B, light)[source])  # fmt: skip
     marks, faces, cell = _marked(V, F, by_id)
     cut = marks @ V, faces, cell, marks @ W, marks @ shading
-    out.layers["skin"], shown = _skin_layer(*cut, by_id, skeleton, layer, (marks @ lit, marks @ turned > 0))
+    out.layers["skin"], shown = _skin_layer(*cut, by_id, skeleton, layer, (marks @ lit, marks @ turned > 0),
+                                            (_at(marks, moves), _at(marks, light)))  # fmt: skip
     log(f"fat: {sum(meshops.volume(p[1], p[3]) for p in parts) * 1e3:.1f} litres in all")
     out.instances = [model.Instance(s.id, s, s.cell, "m", len(Fs)) for s, _, _, Fs, _ in parts]
     out.instances += [model.Instance(s.id, s, s.cell, "m", count) for s, count in shown]
@@ -1135,6 +1145,11 @@ def _assemble(log):
 
     tools = SimpleNamespace(layer=layer, beneath=beneath_, influences=influences, light=light)
     return out, plain.build(body, _lattice(body), m, *cut, by_id, tools)
+
+
+def _at(cut, values):
+    """Values (n, ...) of a mesh's points at those of the mesh cut from it."""
+    return (cut @ values.reshape(len(values), -1)).reshape(-1, *values.shape[1:])
 
 
 def _fat_shells(F, B, Fc, depot, outer, inner, by_id, gland, log, lit):
@@ -1166,10 +1181,11 @@ def _relit(normals, lit, turned):
     return np.where(turned[:, None], _unit(lit), normals)
 
 
-def _skin_layer(P, faces, cell, W, shading, by_id, skeleton, layer, lit=None):
+def _skin_layer(P, faces, cell, W, shading, by_id, skeleton, layer, lit=None, morphed=None):
     """The skin's layer from its faces as cut by colour (_marked), and [(structure, its triangles)]. Along a border of
     two colours the points are there twice; the eye's face meets the lids at an edge, so that each side keeps its own
-    normals. `lit` as `_fat_shells` takes it."""
+    normals. `lit` as `_fat_shells` takes it; `morphed`: what the morphs add to the points and to their
+    normals."""
     joints, weights = _influences(P, W, skeleton)
     normals = np.zeros((2, len(P), 3))
     eye = np.isin(cell, [by_id[sid].cell for sid in ("eye_front", "iris_front", "pupil_front")])
@@ -1185,6 +1201,8 @@ def _skin_layer(P, faces, cell, W, shading, by_id, skeleton, layer, lit=None):
         N = _relit(N, lit[0][point], lit[1][point])
     made = layer("skin", P[point], N, corners.reshape(-1, 3), joints[point], weights[point], cells,
                  shading[point].astype(np.float32))  # fmt: skip
+    if morphed is not None:
+        made.morphs = morphs.of_layer(skeleton, *(values[point] for values in morphed))
     return made, [(s, int((cell == s.cell).sum())) for s in by_id.values() if s.layer == "skin"]
 
 
@@ -1292,7 +1310,7 @@ def _posed(layers, matrices):
     """One mesh of the layers posed by skin matrices: (vertices, faces, the layer of each face)."""
     from . import pose
 
-    V = np.concatenate([pose.skin(la.V.astype(np.float64), la.joints, la.weights, matrices) for la in layers])
+    V = np.concatenate([pose.skinned(la, matrices) for la in layers])
     offsets = np.cumsum([0] + [len(la.V) for la in layers][:-1])
     F = np.concatenate([la.F.astype(np.int64) + off for la, off in zip(layers, offsets)])
     return V, F, np.concatenate([np.full(len(la.F), k) for k, la in enumerate(layers)])
@@ -1371,10 +1389,10 @@ def drawn_out(skin, matrices):
     from . import pose, rays
 
     V, F = skin.V.astype(np.float64), skin.F.astype(np.int64)
-    P = pose.skin(V, skin.joints, skin.weights, matrices)
+    P, N = pose.skinned(skin, matrices), pose.morphed(skin, matrices)[1]
     area, most = meshops.face_areas(V, F), meshops.stretches(V, P, F)[:, 0]
     turns = np.einsum("nk,nkij->nij", skin.weights, matrices[skin.joints][:, :, :3, :3])  # as a viewer turns a normal
-    lit = _unit(_unit(np.einsum("nij,nj->ni", turns, skin.N))[F].sum(axis=1))
+    lit = _unit(_unit(np.einsum("nij,nj->ni", turns, N))[F].sum(axis=1))
     looks = _unit(np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]))
     askew = (lit * looks).sum(axis=1) < 0.5
     seen, inside = (

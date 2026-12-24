@@ -618,11 +618,37 @@ def skin(V, joints, weights, matrices):
 BLOCK = 8  # frames posed in one product: enough to share its cost, few enough to stay in the cache
 
 
+def morph_weights(rules, matrices):
+    """How much of each morph of a layer a pose takes, by its rule (model.Morph) and skin matrices (..., J, 4, 4):
+    (..., morphs)."""
+    out = []
+    for joint, other, row, column in rules:
+        a, b = matrices[..., other, :3, row], matrices[..., joint, :3, column]
+        out.append((a * b).sum(axis=-1) - (row == column))
+    return np.stack(out, axis=-1)
+
+
+def morphed(layer, matrices):
+    """(positions, normals) of a layer at rest with what its morphs add in a pose of skin matrices (J, 4, 4)."""
+    V, N = layer.V.astype(np.float64), layer.N.astype(np.float64)
+    if layer.morphs:
+        for morph, much in zip(layer.morphs, morph_weights([morph.rule for morph in layer.morphs], matrices)):
+            V[morph.points] += much * morph.moves
+            N[morph.points] += much * morph.turns
+    return V, N
+
+
+def skinned(layer, matrices, points=slice(None)):
+    """Positions of a layer's points, or some of them, for skin matrices (J, 4, 4)."""
+    return skin(morphed(layer, matrices)[0][points], layer.joints[points], layer.weights[points], matrices)
+
+
 class Skinned:
     """Vertices that move with joints of a skeleton (`joints` and `weights`, (n, k) each), set up to be posed in many
-    frames: as one sparse product (`blend`), their weighted rest positions times the stacked skin matrices."""
+    frames: as one sparse product (`blend`), their weighted rest positions times the stacked skin matrices; and as
+    another (`gains`) what they go at rest by `morphs` (model.Morph)."""
 
-    def __init__(self, skeleton, V, joints, weights):
+    def __init__(self, skeleton, V, joints, weights, morphs=()):
         self.V, self.joints, self.weights = V.astype(np.float64), joints, weights.astype(np.float64)
         n, k = joints.shape
         homogeneous = np.concatenate([self.V, np.ones((n, 1))], axis=1)
@@ -631,6 +657,16 @@ class Skinned:
         shape = (n, 4 * len(skeleton.names))
         self.blend = sparse.csr_matrix((values.ravel(), columns.ravel(), np.arange(n + 1) * 4 * k), shape=shape)
         self.blend.eliminate_zeros()
+        self.rules, self.gains = [morph.rule for morph in morphs], None
+        if morphs:
+            rows, columns, values, width = [], [], [], 3 * len(skeleton.names)
+            for number, morph in enumerate(morphs):
+                rows.append(np.repeat(morph.points.astype(np.int64), 3 * k))
+                joint = joints[morph.points].astype(np.int64)
+                columns.append((joint[:, :, None] * 3 + np.arange(3) + number * width).ravel())
+                values.append((self.weights[morph.points][:, :, None] * morph.moves[:, None, :]).ravel())
+            at = np.concatenate(rows), np.concatenate(columns)
+            self.gains = sparse.csr_matrix((np.concatenate(values), at), shape=(n, width * len(morphs)))
 
     def posed(self, matrices):
         """Positions (n, 3) for skin matrices (J, 4, 4)."""
@@ -641,6 +677,10 @@ class Skinned:
         for k in range(0, len(stack), BLOCK):
             block = stack[k : k + BLOCK]
             P = self.blend @ block[:, :, :3].transpose(1, 3, 0, 2).reshape(-1, 3 * len(block))
+            if self.gains is not None:
+                much = morph_weights(self.rules, block)
+                turned = np.einsum("fk,fjab->kjbfa", much, block[:, :, :3, :3])
+                P = P + self.gains @ turned.reshape(-1, 3 * len(block))
             for f in range(len(block)):
                 yield P[:, 3 * f : 3 * f + 3]
 

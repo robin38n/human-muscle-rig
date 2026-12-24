@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import type { Head, Meta, Mode, Pose, Quat, Variant, Vec3 } from "./meta";
+import type { Head, Meta, Mode, MorphRule, Pose, Quat, Variant, Vec3 } from "./meta";
 import { SOFT_LAYERS } from "./palette";
 
 /** The three.js layer of what throws a shadow (shade.ts), besides being drawn. */
@@ -20,6 +20,8 @@ export interface ModelLayer extends Materials {
   id: string;
   /** Beside the full model's own layers (`cover`, `plainHead` of the metadata): left out of the figure's lowest point. */
   cover: boolean;
+  /** The rules of its mesh's morph targets, in their order. */
+  morphs: MorphRule[];
   mesh: THREE.SkinnedMesh;
   visible: boolean;
   veiled: boolean;
@@ -46,13 +48,20 @@ function skinnedOf(scene: THREE.Group): THREE.SkinnedMesh[] {
 }
 
 /** A skinned mesh as a layer of a model, with materials of its own that share the palette textures. */
-function layerOf(id: string, mesh: THREE.SkinnedMesh, materials: Materials, cover: boolean): ModelLayer {
+function layerOf(
+  id: string,
+  mesh: THREE.SkinnedMesh,
+  materials: Materials,
+  cover: boolean,
+  morphs: MorphRule[] = [],
+): ModelLayer {
   mesh.frustumCulled = false;
   mesh.name = id;
   mesh.layers.enable(SHADE_LAYER);
   return {
     id,
     cover,
+    morphs,
     mesh,
     visible: !cover,
     veiled: false,
@@ -133,21 +142,22 @@ export interface Beside {
   file: string;
   layers: { id: string; index: number }[];
   doubleSided: boolean;
+  morphs?: MorphRule[];
   parts: THREE.SkinnedMesh[];
 }
 
 /** What lies beside the full model in files of its own: the skin and the fat (`Meta.cover`), the plain head (`plainHead`). */
 export function loadBeside(base: string, { cover, plainHead }: Meta): Promise<Beside[]> {
-  const files = [
-    ...(cover ? [{ file: cover.files.glbMeshopt, layers: cover.layers, doubleSided: cover.doubleSided }] : []),
+  const files: Omit<Beside, "parts">[] = [
+    ...(cover ? [{ ...cover, file: cover.files.glbMeshopt }] : []),
     ...(plainHead ? [{ file: plainHead.files.glb, layers: plainHead.layers, doubleSided: false }] : []),
   ];
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   return Promise.all(
-    files.map(async ({ file, layers, doubleSided }) => {
+    files.map(async ({ file, layers, doubleSided, morphs }) => {
       const parts = skinnedOf((await loader.loadAsync(base + file)).scene);
       if (parts.length !== layers.length) throw new Error(`${file} has ${parts.length} parts, not ${layers.length}`);
-      return { file, layers, doubleSided, parts };
+      return { file, layers, doubleSided, morphs, parts };
     }),
   );
 }
@@ -155,17 +165,31 @@ export function loadBeside(base: string, { cover, plainHead }: Meta): Promise<Be
 /** What lies beside the full model as more layers of it, on its bones and hidden until they are asked for. */
 export function addBeside(model: Model, files: Beside[], palette: THREE.Texture, veilPalette: THREE.Texture) {
   const beside = Object.values(model.layers)[0].mesh.parent!;
-  for (const { layers, parts, doubleSided } of files) {
+  for (const { layers, parts, doubleSided, morphs } of files) {
     for (const { id, index } of layers) {
       const mesh = parts[index];
       const bones = mesh.skeleton.bones.map((b) => model.boneByName.get(b.name)!);
       const skeleton = new THREE.Skeleton(bones, mesh.skeleton.boneInverses); // a compressed file has its scale in its own
       beside.add(mesh);
       mesh.bind(skeleton, mesh.bindMatrix);
-      model.layers[id] = layerOf(id, mesh, makeMaterials(palette, veilPalette, doubleSided), true);
+      model.layers[id] = layerOf(id, mesh, makeMaterials(palette, veilPalette, doubleSided), true, morphs);
     }
   }
   applyVisibility(model);
+  takeMorphs(model);
+}
+
+/** Give the skin of raised arms what joints alone cannot: how much of each morph target the pose shown takes. */
+function takeMorphs(model: Model) {
+  for (const { mesh, morphs } of Object.values(model.layers)) {
+    morphs.forEach(({ joint, against, row, column }, i) => {
+      const a = model.boneByName.get(against)!.matrixWorld.elements;
+      const b = model.boneByName.get(joint)!.matrixWorld.elements;
+      const [r, c] = [4 * row, 4 * column]; // where these columns of the two begin
+      const entry = a[r] * b[c] + a[r + 1] * b[c + 1] + a[r + 2] * b[c + 2];
+      mesh.morphTargetInfluences![i] = entry - (row === column ? 1 : 0);
+    });
+  }
 }
 
 /**
@@ -234,9 +258,10 @@ function makeMaterials(map: THREE.Texture, veilMap: THREE.Texture, doubleSided =
   return { opaque, cutout, veil, depthOnly };
 }
 
-// Same geometry and skeleton as `mesh`, drawn with another material.
+// Same geometry, skeleton and morphs as `mesh`, drawn with another material.
 function twin(mesh: THREE.SkinnedMesh, material: THREE.Material): THREE.SkinnedMesh {
   const copy = new THREE.SkinnedMesh(mesh.geometry, material);
+  copy.morphTargetInfluences = mesh.morphTargetInfluences;
   copy.position.copy(mesh.position);
   copy.quaternion.copy(mesh.quaternion);
   copy.scale.copy(mesh.scale);
@@ -304,6 +329,7 @@ export function setPose(model: Model, clip: string | null, time: number, pose: P
   }
   model.scene.updateMatrixWorld(true);
   for (const l of Object.values(model.layers)) l.mesh.skeleton.update();
+  takeMorphs(model);
 }
 
 /**
@@ -376,9 +402,11 @@ export function restPosition(model: Model, layer: string, vertex: number): Vec3 
   };
   model.rest.forEach((r, i) => put(i, [r.p, r.q, r.s]));
   model.scene.updateMatrixWorld(true);
+  takeMorphs(model);
   const mesh = model.layers[layer].mesh;
   const out = mesh.localToWorld(mesh.getVertexPosition(vertex, new THREE.Vector3())).toArray() as Vec3;
   saved.forEach((s, i) => put(i, s));
   model.scene.updateMatrixWorld(true);
+  takeMorphs(model);
   return out;
 }

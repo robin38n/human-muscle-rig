@@ -201,7 +201,7 @@ def _shot(shot, shown, instances, m, clips, motion, width, height, surfaces=None
 
 
 def reference(m, clips):
-    """Skinned vertex positions and joint rotations at sampled clip times."""
+    """Skinned vertex positions, joint rotations and what is taken of each morph at sampled clip times."""
     rng = np.random.default_rng(0)
     picks = {
         name: np.sort(rng.choice(len(layer.V), min(VERTICES_PER_LAYER, len(layer.V)), replace=False))
@@ -219,16 +219,16 @@ def reference(m, clips):
                     "rootTranslation": np.round(root, 7).tolist(),
                 }
             )
+            if rules := [morph.rule for morph in m.morphs]:
+                joint_samples[-1]["morphs"] = np.round(pose.morph_weights(rules, matrices), 7).tolist()
             for name, layer in m.layers.items():
-                idx = picks[name]
-                P = pose.skin(layer.V[idx].astype(np.float64), layer.joints[idx], layer.weights[idx], matrices)
                 vertex_samples.append(
                     {
                         "clip": clip["name"],
                         "time": time,
                         "layer": name,
-                        "indices": idx.tolist(),
-                        "positions": np.round(P, 6).tolist(),
+                        "indices": picks[name].tolist(),
+                        "positions": np.round(pose.skinned(layer, matrices, picks[name]), 6).tolist(),
                     }
                 )
     return {
@@ -325,7 +325,7 @@ def reference_path(variant):
 
 
 def write(release, motion=None, attachments=None):
-    """The shots and both models' skinning references (build.Release) into build/verify/."""
+    """The shots and the skinning references of both models and the cover (build.Release) into build/verify/."""
     out = BUILD / "verify"
     out.mkdir(parents=True, exist_ok=True)
 
@@ -335,7 +335,7 @@ def write(release, motion=None, attachments=None):
             json.dump(data, f)
 
     with ThreadPoolExecutor(max_workers=2, initializer=trace.heirs()) as pool:
-        refs = [pool.submit(write_ref, variant) for variant in ("full", "lite")]
+        refs = [pool.submit(write_ref, variant) for variant in ("full", "lite", "cover") if release.model(variant)]
         shot_data = shots(release, motion=motion, attachments=attachments)
         with open(out / "shots.json", "w", encoding="utf-8") as f:
             json.dump(shot_data, f, indent=1)

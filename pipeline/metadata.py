@@ -340,12 +340,18 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
     if cover:
         layers = [_layer(i, name, layer) for i, (name, layer) in enumerate(cover.layers.items())]
         data["cover"] = {"files": cover_files(info["name"]), "layers": layers, "doubleSided": True}
+        data["cover"]["morphs"] = [_morph(morph, cover.skeleton.names) for morph in cover.morphs]
     if head:
         data["plainHead"] = _plain_head(info, head, own)
     if patches:
         keys = ("cell", "covering", "deep", "variants")
         data["patches"] = [{k: p[k] for k in keys} for p in patches]
     return data
+
+
+def _morph(morph, joints):
+    joint, other, row, column = morph.rule
+    return {"name": morph.name, "joint": joints[joint], "against": joints[other], "row": row, "column": column}
 
 
 def validate(data):
@@ -365,6 +371,10 @@ def validate(data):
     _validate_variants(data, ids)
     if unknown := set(data.get("plainHead", {}).get("replaces", ())) - ids:
         raise ValueError(f"plainHead: {sorted(unknown)} are not structures")
+    joints = {j["name"] for j in data["joints"]}
+    for morph in data.get("cover", {}).get("morphs", ()):
+        if not {morph["joint"], morph["against"]} <= joints:
+            raise ValueError(f"cover: the morph {morph['name']} names joints that are not there")
     if data["compatibility"]["skeletonSha256"] != skeleton_key(data):
         raise ValueError("compatibility.skeletonSha256 is not the key of the joints, structures and anchors")
 

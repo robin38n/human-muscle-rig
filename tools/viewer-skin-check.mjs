@@ -7,6 +7,8 @@
 //                                                         of the figure, one for all layers of a frame, is judged
 //                                                         apart from the deviation left (tools/skin-deviation.mjs)
 //   node tools/viewer-skin-check.mjs --lite [--meshopt]   the lighter model's GLBs, against reference-lite.json
+//   node tools/viewer-skin-check.mjs --cover --meshopt    skin and fat on the full model, with their morphs, against
+//                                                         reference-cover.json; the file the viewer loads
 //
 // The viewer's own engine loads, poses and skins the file (viewer/src/engine/model.ts), here in Node: three.js works out
 // where a vertex goes in JavaScript, so that no browser and no build of the viewer take part.
@@ -18,18 +20,25 @@ import { measureFrame, passes, SHIFT_LIMIT } from "./skin-deviation.mjs";
 // what three.js's loader asks a browser for: itself, and the palette's picture, which no vertex reads
 globalThis.self ??= globalThis;
 globalThis.createImageBitmap ??= async () => ({ width: 1, height: 1, close() {} });
-const { loadModel, setPose, skinnedPositions } = await import("../viewer/src/engine/model.ts");
+const { addBeside, loadBeside, loadModel, setPose, skinnedPositions } = await import("../viewer/src/engine/model.ts");
 
 const meshopt = process.argv.includes("--meshopt");
 const lite = process.argv.includes("--lite");
+const cover = process.argv.includes("--cover");
+const of = lite ? "-lite" : cover ? "-cover" : "";
 const meta = JSON.parse(readFileSync(join(root, dist, `${name}.json`), "utf8"));
-const ref = JSON.parse(readFileSync(join(root, build, `verify/reference${lite ? "-lite" : ""}.json`), "utf8"));
+const ref = JSON.parse(readFileSync(join(root, build, `verify/reference${of}.json`), "utf8"));
 const files = lite ? meta.variants.lite.files : meta.files;
-const file = meshopt ? files.glbMeshopt : files.glb;
 const errors = [];
 console.error = (...said) => errors.push(said.join(" ")); // three.js reports there what it could not load
-const url = URL.createObjectURL(new Blob([readFileSync(join(root, dist, file))]));
-const model = await loadModel(url, meta, null, null, lite ? "lite" : "full");
+const urlOf = (file) => URL.createObjectURL(new Blob([readFileSync(join(root, dist, file))]));
+const own = meshopt ? files.glbMeshopt : files.glb;
+const model = await loadModel(urlOf(own), meta, null, null, lite ? "lite" : "full");
+if (cover) {
+  const beside = { ...meta.cover, files: { glbMeshopt: urlOf(meta.cover.files.glbMeshopt) } };
+  addBeside(model, await loadBeside("", { cover: beside }), null, null);
+}
+const file = cover ? meta.cover.files.glbMeshopt : own;
 
 // the layers of a frame are measured together: the figure has one shift, and a layer off the others is deformation
 const samples = [];
@@ -67,7 +76,7 @@ const note =
   meshopt && shift > SHIFT_LIMIT
     ? `rigid shift ${mm(shift)} mm exceeds ${SHIFT_LIMIT * 1000} mm: a root further than 2 m from the origin exceeds what 12 bits hold; \`--level medium\` of glTF-Transform's meshopt (pipeline/build.py) stores the animation exactly`
     : undefined;
-const report = `${build}/verify/web-skin-check${lite ? "-lite" : ""}${meshopt ? "-meshopt" : ""}.json`;
+const report = `${build}/verify/web-skin-check${of}${meshopt ? "-meshopt" : ""}.json`;
 const result = { file, maxDeviation, tolerance: ref.tolerance, ok, samples };
 if (meshopt) Object.assign(result, { shift, shiftLimit: SHIFT_LIMIT, left, note });
 writeFileSync(join(root, report), JSON.stringify(result, null, 2) + "\n");

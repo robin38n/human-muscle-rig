@@ -309,7 +309,7 @@ def _stretched(built, beneath, name):
     q, _ = pose.Motion.of(beneath).local(name)
     matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q))
     skin = built.layers["skin"]
-    moved = pose.skin(skin.V, skin.joints, skin.weights, matrices)
+    moved = pose.skinned(skin, matrices)
     F = skin.F.astype(np.int64)
     E = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2)
     rest = np.linalg.norm(skin.V[E[:, 0]] - skin.V[E[:, 1]], axis=1)
@@ -337,8 +337,8 @@ def test_the_skin_hardly_stretches_beyond_three_times_in_deep_poses(built, benea
 # length there: people's skin stretches by 53 to 61 % at most, and breaks at 54 +- 17 % when cut out
 RAISED = {
     "hanging": ({"flexion": 163, "abduction": 12, "rotation": -57}, 21, 0.02),
-    "overhead": ({"flexion": 160}, 6, 0.02),
-    "up at the side": ({"abduction": 148, "rotation": 45}, 8, 0.012),
+    "overhead": ({"flexion": 160}, 0, 0.02),
+    "up at the side": ({"abduction": 148, "rotation": 45}, 0, 0.012),
     "level at the side": ({"abduction": 80}, 0, 0.002),
     "level in front": ({"flexion": 90}, 0, 0.003),
 }
@@ -352,7 +352,7 @@ def test_a_raised_arm_shows_an_even_armpit_in_the_right_light(built, arm):
     sk, skin = built.skeleton, built.layers["skin"]
     M = drape.matrices(sk, {"upper_arm": turns, "shoulder": {"elevation": up}})
     V, F = skin.V.astype(float), skin.F.astype(np.int64)
-    P = pose.skin(V, skin.joints, skin.weights, M)
+    P, N = pose.skinned(skin, M), pose.morphed(skin, M)[1]
     near = np.linalg.norm(np.c_[-np.abs(V[:, 0]), V[:, 1:]] - sk.positions[sk.index("upper_arm_r")], axis=1) < 0.25
     E = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2)
     area = np.repeat(meshops.face_areas(V, F), 3)
@@ -361,9 +361,7 @@ def test_a_raised_arm_shows_an_even_armpit_in_the_right_light(built, arm):
     times = np.linalg.norm(P[E[:, 0]] - P[E[:, 1]], axis=1)[here] / rest[here]
     assert np.average(times > 2, weights=area[here]) < most
     # the normals as an app turns them, against those of the posed skin
-    turned = sum(
-        w[:, None] * np.einsum("nab,nb->na", M[j, :3, :3], skin.N) for j, w in zip(skin.joints.T, skin.weights.T)
-    )
+    turned = sum(w[:, None] * np.einsum("nab,nb->na", M[j, :3, :3], N) for j, w in zip(skin.joints.T, skin.weights.T))
     turned /= np.maximum(np.linalg.norm(turned, axis=1, keepdims=True), 1e-9)
     _, same = np.unique(V, axis=0, return_inverse=True)  # along the borders of two colours points are there twice
     welded = np.zeros((same.max() + 1, 3))
@@ -633,7 +631,7 @@ def test_raised_arms_draw_her_breasts_in_and_up_and_make_them_flatter(built, ben
 
     def posed(layer, arm):
         matrices = drape.matrices(sk, {"upper_arm": arm})
-        return pose.skin(layer.V.astype(np.float64), layer.joints, layer.weights, matrices)
+        return pose.skinned(layer, matrices)
 
     def depth(arm):
         muscles = cKDTree(np.concatenate([posed(layer, arm) for layer in beneath.layers.values()]))

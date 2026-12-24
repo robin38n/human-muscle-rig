@@ -40,6 +40,19 @@ class Layer:
     F: np.ndarray  # (m, 3) uint32
     cell: np.ndarray  # (n,) uint16 palette cell of each vertex
     occlusion: np.ndarray  # (n,) float32
+    morphs: list = field(default_factory=list)
+
+
+@dataclass
+class Morph:
+    """How far points of a layer go at rest, before the joints turn them, times what a pose says by its `rule`: (joint,
+    another, row, column), the entry of the joint's rotation against the other's, less that at rest (morphs.py)."""
+
+    name: str
+    rule: tuple
+    points: np.ndarray  # (k,) uint32
+    moves: np.ndarray  # (k, 3) float32 metres
+    turns: np.ndarray  # (k, 3) float32, what their normals gain
 
 
 @dataclass
@@ -66,6 +79,11 @@ class Model:
     @property
     def triangles(self):
         return sum(len(layer.F) for layer in self.layers.values())
+
+    @property
+    def morphs(self):
+        """Those of its first layer that has any: the others have the same, in the same order, or none."""
+        return next((layer.morphs for layer in self.layers.values() if layer.morphs), [])
 
 
 def uv_for(cell, occlusion):

@@ -38,13 +38,21 @@ def read_glb(path):
     gltf = json.loads(data[20 : 20 + json_len])
     binary = data[20 + json_len + 8 :]
 
+    def read(a, count, component, width):
+        """`count` values of `width` numbers that `a`, an accessor or a part of a sparse one, says where to find."""
+        start = gltf["bufferViews"][a["bufferView"]].get("byteOffset", 0) + a.get("byteOffset", 0)
+        array = np.frombuffer(binary, COMPONENT[component], count * width, start)
+        return array.reshape(count, width) if width > 1 else array
+
     def accessor(index):
         a = gltf["accessors"][index]
-        view = gltf["bufferViews"][a["bufferView"]]
         width = WIDTH[a["type"]]
-        start = view.get("byteOffset", 0) + a.get("byteOffset", 0)
-        array = np.frombuffer(binary, COMPONENT[a["componentType"]], a["count"] * width, start)
-        return array.reshape(a["count"], width) if width > 1 else array
+        if "sparse" not in a:
+            return read(a, a["count"], a["componentType"], width)
+        few, out = a["sparse"], np.zeros((a["count"], width), COMPONENT[a["componentType"]])
+        at = read(few["indices"], few["count"], few["indices"]["componentType"], 1)
+        out[at] = read(few["values"], few["count"], a["componentType"], width)
+        return out
 
     return gltf, accessor
 
@@ -433,8 +441,12 @@ def _beside(meta, key):
     parts = {
         p["extras"]["layer"]: {name: accessor(index) for name, index in p["attributes"].items()}
         | {"F": accessor(p["indices"]).astype(np.int64).reshape(-1, 3)}
+        | {"morphs": [{name: accessor(index) for name, index in t.items()} for t in p.get("targets", ())]}
         for p in primitives
     }
+    morphs = [morph["name"] for morph in entry.get("morphs", ())]
+    if gltf["meshes"][0].get("extras", {}).get("targetNames", []) != morphs:
+        problems.append("the morphs of its GLB are not the metadata's")
     if list(parts) != [layer["id"] for layer in entry["layers"]]:
         return {}, [f"its parts {list(parts)} differ from the metadata"]
     if [gltf["nodes"][j]["name"] for j in gltf["skins"][0]["joints"]] != [j["name"] for j in meta["joints"]]:
@@ -456,7 +468,32 @@ def _beside(meta, key):
         points = np.array(mesh.GetPointsAttr().Get() or [])
         if points.shape != part["POSITION"].shape or np.abs(points - part["POSITION"]).max() > 1e-6:
             problems.append(f"{layer['id']}: the USDZ's points differ")
+        if not _same_morphs(stage, mesh, morphs, part["morphs"]):
+            problems.append(f"{layer['id']}: the morphs of GLB and USDZ differ")
     return parts, problems
+
+
+def _same_morphs(stage, mesh, names, targets):
+    """Whether the blend shapes of a USD mesh are the ones `names` and move its points and their normals as the morph
+    `targets` of the GLB do; a part without any has targets there that do nothing."""
+    from pxr import UsdSkel
+
+    binding = UsdSkel.BindingAPI(mesh.GetPrim())
+    shapes = list(binding.GetBlendShapesAttr().Get() or [])
+    if len(targets) != len(names) or shapes not in ([], names):
+        return False
+    if not shapes:
+        return not any(values.any() for target in targets for values in target.values())
+    for path, target in zip(binding.GetBlendShapeTargetsRel().GetTargets(), targets):
+        one = UsdSkel.BlendShape.Get(stage, path)
+        at = np.array(one.GetPointIndicesAttr().Get(), dtype=np.int64)
+        for values, key in ((one.GetOffsetsAttr(), "POSITION"), (one.GetNormalOffsetsAttr(), "NORMAL")):
+            moved = np.zeros_like(target[key])
+            if len(at):
+                moved[at] = values.Get()
+            if np.abs(moved - target[key]).max() > 1e-6:
+                return False
+    return True
 
 
 def _cells_of(meta, layer):

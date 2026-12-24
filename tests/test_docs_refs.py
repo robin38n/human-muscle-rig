@@ -175,7 +175,7 @@ def test_the_version_is_one():
 @pytest.mark.parametrize(
     "heading, source",
     [("### Motion files", "Motion"), ("### Compact clip files", "Compact"), ("## Equipment", "Rings"),
-     ("## Testing a port", "Ports")],
+     ("## Testing a port", "Ports"), ("## Skin and fat", "Cover")],
 )  # fmt: skip
 def test_the_swift_of_the_guide_is_what_the_realitykit_check_compiles(heading, source):
     """Every line of Swift under a heading of docs/INTEGRATION.md, in its order, is in the file of tools/rkcheck that

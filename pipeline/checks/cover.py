@@ -36,7 +36,8 @@ def shares(m, over, frames, patches=()):
         counted = layer > 0
         counted[counted] = ~bare
         arrays = (np.concatenate([getattr(la, a) for la in layers]) for a in ("V", "joints", "weights"))
-        return pose.Skinned(m.skeleton, *arrays), F, partial(_shown, counted=counted, layer=layer)
+        posed = pose.Skinned(m.skeleton, *arrays, layers[0].morphs)  # of the first, the cover's: only it has them
+        return posed, F, partial(_shown, counted=counted, layer=layer)
 
     surfaces = {
         "skin": surface([over.layers["skin"]], np.zeros(0, bool)),

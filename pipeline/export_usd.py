@@ -168,6 +168,14 @@ def write(path, m, clips, info, rest_frame=True, double_sided=False, animated=Tr
                 Vt.FloatArray.FromNumpy(layer.weights.astype(np.float32).reshape(-1))
             )
             binding.CreateGeomBindTransformAttr(Gf.Matrix4d(1.0))
+            blends = [UsdSkel.BlendShape.Define(stage, f"{prim}/{morph.name}") for morph in layer.morphs]
+            for blend, morph in zip(blends, layer.morphs):
+                blend.CreateOffsetsAttr(_vec3(morph.moves))
+                blend.CreateNormalOffsetsAttr(_vec3(morph.turns))
+                blend.CreatePointIndicesAttr(Vt.IntArray.FromNumpy(morph.points.astype(np.int32)))
+            if blends:
+                binding.CreateBlendShapesAttr([morph.name for morph in layer.morphs])
+                binding.CreateBlendShapeTargetsRel().SetTargets([blend.GetPath() for blend in blends])
 
             base = f"/Figure/Materials/{LAYER_PRIM[name]}"
             material = UsdShade.Material.Define(stage, base)

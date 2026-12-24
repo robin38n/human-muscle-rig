@@ -1,4 +1,4 @@
-// rkcheck <usdz> <metadata.json> <fixtures dir> <output dir> [--lite]
+// rkcheck <usdz> <metadata.json> <fixtures dir> <output dir> [--lite | --cover]
 import Foundation
 import RealityKit
 
@@ -18,11 +18,14 @@ struct LiteShots: Decodable { let lite: [Shots.Shot]? }
 @main struct RKCheck {
     @MainActor static func main() {
         let args = CommandLine.arguments
-        guard args.count == 5 || (args.count == 6 && args[5] == "--lite") else {
-            print("usage: rkcheck <usdz> <metadata.json> <fixtures dir> <output dir> [--lite]")
+        guard args.count == 5 || (args.count == 6 && ["--lite", "--cover"].contains(args[5])) else {
+            print("usage: rkcheck <usdz> <metadata.json> <fixtures dir> <output dir> [--lite | --cover]")
             exit(64)
         }
         do {
+            if args.last == "--cover" {
+                exit(try CoverCheck.run(usdz: args[1], metadataPath: args[2], fixtures: args[3], out: args[4]) ? 0 : 1)
+            }
             exit(try run(usdz: args[1], metadataPath: args[2], fixtures: args[3], out: args[4], lite: args.count == 6) ? 0 : 1)
         } catch {
             print("rkcheck failed: \(error)")

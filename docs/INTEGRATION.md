@@ -175,13 +175,43 @@ veil.jointTransforms = rig.jointTransforms
 The full model's skin and the subcutaneous fat beneath it come in files of their own, `cover.files`, on the same skeleton, with two parts in the order of `cover.layers[].index`: `fat` and `skin`. An app that shows neither needs neither file. To show them, load the file beside the full model and give it the same joint transforms every frame, the same palette texture and the same material settings, but drawn from both sides (`cover.doubleSided`): at the end of a deep fold, as under a raised arm, a strip of the skin a few millimetres wide shows its inside, and drawn from outside alone it is a hole:
 
 - **three.js:** bind its two `SkinnedMesh`es to the full model's bones, `mesh.bind(new THREE.Skeleton(bonesOfTheFullModelByName, mesh.skeleton.boneInverses), mesh.bindMatrix)`: a compressed file keeps its scale in its own inverse bind matrices, so two files do not share a `Skeleton` (`addBeside` in [`viewer/src/engine/model.ts`](../viewer/src/engine/model.ts)). `visible` switches each.
-- **RealityKit:** its `Rig` is a `ModelEntity` of its own with two materials; set `jointTransforms` on both entities. Hide one of the two by its material, as the x-ray recipe hides the veil's bones: `blending = .transparent(opacity: .init(scale: 0))`, `opacityThreshold = 0.5`. A material of your own needs `faceCulling = .none`. Not run on a device or by the checks.
+- **RealityKit:** its `Rig` is a `ModelEntity` of its own with two materials; set `jointTransforms` on both entities. Hide one of the two by its material, as the x-ray recipe hides the veil's bones: `blending = .transparent(opacity: .init(scale: 0))`, `opacityThreshold = 0.5`. A material of your own needs `faceCulling = .none`. RealityKit works out the normals of a mesh on joints from its posed surface, not from the file's. The checks load the file and set its blend shapes; not run on a device.
+
+**Morphs.** Joints alone leave the skin of a raised arm in creases, so skin and fat have morph targets as well: `cover.morphs`, nine for each shoulder, in the order of the glTF mesh's targets, in the USDZ blend shapes by `name`. No clip carries their weights; set them in every frame from the pose you show. Each is one entry of the rotation of `joint` as `against` sees it, with both rotations in the figure's space: column `row` of the matrix of `against` times column `column` of that of `joint`, less 1 where `row` and `column` are the same. So all are 0 at rest, and some go below 0. In three.js `takeMorphs` in `model.ts` does it, in RealityKit:
+
+```swift
+struct Morph: Decodable { let name, joint, against: String; let row, column: Int }  // of `cover.morphs`
+
+/// The rotation of a joint in the figure's space: those of the joints above it, then its own.
+@MainActor func turn(of joint: String, in rig: ModelEntity) -> simd_float3x3 {
+    let path = rig.jointNames.first { $0.hasSuffix("/" + joint) } ?? joint
+    var rotation = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
+    for (name, transform) in zip(rig.jointNames, rig.jointTransforms) where path == name || path.hasPrefix(name + "/") {
+        rotation *= transform.rotation
+    }
+    return simd_float3x3(rotation)
+}
+
+/// Gives skin and fat the weights of their blend shapes; after every change of `jointTransforms`.
+@MainActor func takeMorphs(_ cover: ModelEntity, _ morphs: [Cover.Morph]) {
+    guard var shapes = cover.components[BlendShapeWeightsComponent.self] else { return }
+    var weights: [String: Float] = [:]
+    for morph in morphs {
+        let a = turn(of: morph.against, in: cover), b = turn(of: morph.joint, in: cover)
+        weights[morph.name] = dot(a[morph.row], b[morph.column]) - (morph.row == morph.column ? 1 : 0)
+    }
+    for i in shapes.weightSet.indices {
+        shapes.weightSet[i].weights = BlendShapeWeights(shapes.weightSet[i].weightNames.map { weights[$0] ?? 0 })
+    }
+    cover.components.set(shapes)
+}
+```
 
 The skin is one closed surface in eight structures, each with a cell of its own: `skin` (the body's), `skin_head` (from under the jaw up), `lips`, `eyebrows`, `nails`, and the front of the eyes, `eye_front`, `iris_front` and `pupil_front`, over which the skin runs on just in front of the eyeballs. Give `skin` and `skin_head` the same paint. The fat beneath it has eleven structures: `subcutaneous_fat_chest`, `_abdomen` (with the flanks), `_back`, `_buttocks` (with the hips), `_upper_arm`, `_thigh`, `_thin` (forearms and lower legs), `_neck`, `_head`, `_hand` and `_foot`. Lids, lips, ears, nose and nails have none beneath them. Hide `_thin`, `_neck`, `_head`, `_hand` and `_foot` to show the main depots over the muscles. All take paint like any other structure and belong to the soft layers' veil in x-ray. The lighter model has neither layer.
 
 Thickness varies within the depots. Each body has [regional targets and a local distribution](adr/44-skin-and-fat.md) based on measurements. The outline rounds out over prominent muscles and the fat thins in tight folds. A depot boundary is a cut for display. Adjacent depots share the same positions and joint weights along it.
 
-On the female body the skin rises into breasts. Their fat belongs to `subcutaneous_fat_chest`, and the mammary gland inside is a structure of the fat layer of its own, `mammary_gland` (cell 503), which the male body does not have. The gland has `coveredBy: ["subcutaneous_fat_chest"]`: hide that depot, or highlight the gland in x-ray, to show it. The breasts have no nipple or areola and move with the rib cage.
+On the female body the skin rises into breasts. Their fat belongs to `subcutaneous_fat_chest`, and the mammary gland inside is a structure of the fat layer of its own, `mammary_gland` (cell 503), which the male body does not have. The gland has `coveredBy: ["subcutaneous_fat_chest"]`: hide that depot, or highlight the gland in x-ray, to show it. The breasts have no nipple or areola. They move with the rib cage, and with a raised arm inwards and up.
 
 **What a shown cover hides, leave out.** Both layers fit over the underlying meshes at rest. In motion, skinning alone can still let surfaces cross, especially under a raised arm. Follow these rules in the solid view.
 

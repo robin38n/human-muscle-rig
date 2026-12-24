@@ -36,12 +36,22 @@
     "layers": {"type": "array", "items": {"$ref": "#/$defs/layer"}},
     "cover": {
       "description": "The skin and the subcutaneous fat beneath it, on the same skeleton in files of their own, for an app that shows them: load the file beside the full model, give it the same joint transforms and palette, and leave out what a shown layer hides (`coveredBy`; under the skin everything). Drawn double-sided (glTF `doubleSided`, USD `doubleSided`; an app that replaces the material in RealityKit sets `faceCulling` to none): in a deep fold a narrow strip shows its inside. The figure is placed and held by `layers` alone.",
-      "type": "object", "additionalProperties": false, "required": ["files", "layers", "doubleSided"],
+      "type": "object", "additionalProperties": false, "required": ["files", "layers", "doubleSided", "morphs"],
       "properties": {
         "files": {"type": "object", "additionalProperties": false, "required": ["glb", "glbMeshopt", "usdz"],
                   "properties": {"glb": {"type": "string"}, "glbMeshopt": {"type": "string"}, "usdz": {"type": "string"}}},
         "layers": {"description": "Its parts, in the order of `index`: `fat`, then `skin`.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/layer"}},
-        "doubleSided": {"const": true}
+        "doubleSided": {"const": true},
+        "morphs": {
+          "description": "What joints alone cannot give the skin of a raised arm: morphs that skin and fat both have, the morph targets of the glTF mesh in this order, the USD blend shapes by `name`. Beside the joints an app sets their weights in every frame: the entry `row`, `column` (from 0) of the rotation matrix of `joint` as `against` sees it, transpose(R(against)) * R(joint) with both in the figure's space, less 1 where `row` and `column` are the same. So it is 0 at rest and may be negative. Without them the skin of a raised arm lies in creases.",
+          "type": "array", "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "joint", "against", "row", "column"],
+            "properties": {
+              "name": {"type": "string"}, "joint": {"type": "string"}, "against": {"type": "string"},
+              "row": {"type": "integer", "minimum": 0, "maximum": 2}, "column": {"type": "integer", "minimum": 0, "maximum": 2}
+            }
+          }
+        }
       }
     },
     "variants": {
