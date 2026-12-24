@@ -95,7 +95,8 @@ def test_the_skin_stays_where_head_hands_and_feet_begin_and_goes_part_of_the_way
     assert there(-0.1, 0.9, 0.02) == pytest.approx(outline.HOLLOWS["groin"][2], abs=0.02)
     assert there(-0.11, 1.13, 0.03) == pytest.approx(outline.HOLLOWS["flank"][2], abs=0.02)
     assert there(-0.1, 0.5, 0.05) == pytest.approx(outline.BENDS["shin_r"][0], abs=0.02)
-    assert there(-0.01, 0.88, -0.08) < 0.02 < 0.5 < there(-0.06, 0.88, -0.08)  # the buttocks' cleft is the source's
+    assert there(-0.08, 0.80, -0.06) < outline.HOLLOWS["seat"][2] + 0.02
+    assert there(-0.01, 0.93, -0.08) < 0.02 < 0.5 < there(-0.07, 0.93, -0.09)  # the buttocks' cleft is the source's
 
 
 def test_the_skin_over_a_raised_arm_lies_on_what_is_beneath_and_crosses_the_armpit_as_a_ball_does():

@@ -57,7 +57,7 @@ CLEAR = THICKEST + 0.001  # initial padding over the drawn meshes, except in the
 LAID = 0.0025  # and over them where the skin is laid on them at its thickness (outline.py)
 SOURCE = 0.06  # metres off the source's skin up to which it is known how far: more than the laid skin lies within it
 # shares of the stature between which the buttocks part, and metres under the pubic symphysis at which the thighs do
-CLEFT, CROTCH = (0.470, 0.535), 0.012
+CLEFT, CROTCH = (0.440, 0.535), 0.012
 TERRACES = 2.6  # Gaussian sigma in voxels of the distance to the skin of a carried body
 WAVES = 0.018  # metres over which the skin of a carried body is evened out
 # shares of her stature between which her waist lies and over which it begins and ends, and the metres over which the

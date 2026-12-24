@@ -32,15 +32,17 @@ COARSE = 2  # the skin is found on a lattice this many times as wide as the body
 CUFFS = {"head": 0.09, "hand": 0.07, "foot": 0.07}
 # What fills the hollows at the joints in a body, fat, vessels, nodes and bursae, is not in the model, nor is all of the
 # flesh of his arm (ADR 44). Laid on what there is, the belly stood over the thighs like an apron, a line ran round the
-# back of the knee above the calf's heads, a hole opened between arm and chest and his flanks had a notch above the hip
-# bone. So the skin goes only a share of the way there: round HOLLOWS, so many metres towards the midline, up and
-# forwards of a joint, within the first distance, and all of it from the second on, and is evened out up and down over
-# so many metres; the last says on which limb alone: vessels and nerves run on the arm's side of the armpit, and on the
-# chest a raised arm showed what was filled up. And along the limb at BENDS, the same to either side of the joint.
+# back of the knee above the calf's heads, a hole opened between arm and chest, his flanks had a notch above the hip
+# bone and the buttocks ended in a shelf. So the skin goes only a share of the way there: round HOLLOWS, so many metres
+# towards the midline, up and forwards of a joint, within the first distance, and all of it from the second on, and is
+# evened out up and down over so many metres; the last says on which limb alone: vessels and nerves run on the arm's
+# side of the armpit, and on the chest a raised arm showed what was filled up. And along the limb at BENDS, the same to
+# either side of the joint.
 HOLLOWS = {
     "groin": ("thigh_r", (0.0, 0.0, 0.02), 0.45, 0.08, 0.18, 0.0, None),
     "armpit": ("upper_arm_r", (0.025, -0.085, 0.01), 0.30, 0.04, 0.13, 0.0, 1),
     "flank": ("spine_02", (-0.105, 0.013, -0.06), 0.25, 0.05, 0.12, 0.035, None),
+    "seat": ("thigh_r", (0.02, -0.10, -0.06), 0.25, 0.06, 0.13, 0.0, None),
 }
 BORDER = 0.008  # metres over which that ends towards the next limb
 BENDS = {"shin_r": (0.35, 0.03, 0.13), "forearm_r": (0.45, 0.03, 0.13)}
