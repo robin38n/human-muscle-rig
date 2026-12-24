@@ -142,19 +142,30 @@ def crossing(V, F, asked=None):
     return np.unique(np.concatenate([a[apart], b[apart]]))
 
 
+def edges_of(F):
+    """The edges of the faces (k, 2), each once, and which of them the three of every face are, 01, 12 and 20."""
+    E = np.sort(np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2), axis=1)
+    first, which = unique_rows(E)
+    return E[first], which.reshape(-1, 3)
+
+
 def refine(V, F, inside, longer=0.0, pairs=False):
     """Split the faces with a corner where `inside` once into four, their neighbours into two or three, so that no
     edge has a point in its middle on one side only; edges not `longer` stay whole. Returns (vertices, faces), with
     `pairs` also the two points that each new one lies between."""
-    n = len(V)
-    E = np.sort(np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2), axis=1)
-    first, which = unique_rows(E)
-    edges, which = E[first], which.reshape(-1, 3)
+    edges, which = edges_of(F)
     split = np.zeros(len(edges), bool)
     split[which[inside[F].any(axis=1)].ravel()] = True
     split &= np.linalg.norm(V[edges[:, 1]] - V[edges[:, 0]], axis=1) > longer
+    out = halved(V, F, edges, which, split)
+    return (*out, edges[split]) if pairs else out
+
+
+def halved(V, F, edges, which, split):
+    """(vertices, faces) with those of the edges (`edges_of`) halved that `split` says, a new point in the middle of
+    each: a face with all three of its edges halved becomes four, one with two or one of them three or two."""
     index = np.full(len(edges), -1)
-    index[split] = n + np.arange(split.sum())
+    index[split] = len(V) + np.arange(split.sum())
     mid = index[which]  # the middle of edges 01, 12, 20 of each face, -1 where not split
     a, b, c = F.T
     ab, bc, ca = mid.T
@@ -180,8 +191,7 @@ def refine(V, F, inside, longer=0.0, pairs=False):
         faces += [np.where(first[:, None], np.stack([p, q, m_qr], 1), np.stack([p, q, m_rp], 1)),
                   np.where(first[:, None], np.stack([p, m_qr, m_rp], 1), np.stack([m_rp, q, m_qr], 1))]  # fmt: skip
     i, j = edges[split].T
-    out = np.concatenate([V, (V[i] + V[j]) / 2]), np.concatenate(faces)
-    return (*out, edges[split]) if pairs else out
+    return np.concatenate([V, (V[i] + V[j]) / 2]), np.concatenate(faces)
 
 
 def evened(V, F, inside, rounds=20):

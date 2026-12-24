@@ -41,6 +41,20 @@ blend: 0.03
 # measured there, 5 mm, so that the muscles read through; anything between goes that share of the way.
 close: {male: 1.0, female: 1.0}
 
+# What the skin shows of the muscles (pipeline/relief.py), by segment. `short`: the forms from 20 to 65 mm that the skin of
+# BodyParts3D has, so many times as strong as there; `whole`: the share that it takes instead of all of that skin's own
+# forms up to 160 mm, as strong as there, volume and edges together; `beneath`: how strongly it shows the short forms of
+# the muscle beneath, where that skin is smooth; `leaves`: the share of its fat that a furrow leaves over the muscle.
+relief:
+  male:
+    others: {short: 2.1, leaves: 0.4}
+    chest: {short: 1.3, whole: 1.0, leaves: 0.9}
+    abdomen: {beneath: 0.75, leaves: 0.9}
+  female:
+    others: {short: 0.9, leaves: 0.4}
+    chest: {short: 0.5, leaves: 0.9}
+    abdomen: {beneath: 0.3, leaves: 0.9}
+
 # How far along the skin its normals are evened out where its faces are wide, so that the light shows the body's form and
 # not the mesh. Over 8 mm his belly loses its relief.
 light: {male: 5.5, female: 8}

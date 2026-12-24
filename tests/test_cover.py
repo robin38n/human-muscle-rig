@@ -11,6 +11,7 @@ from pipeline import (
     bodies,
     breast,
     catalog,
+    closed,
     cover,
     detail,
     drape,
@@ -619,6 +620,26 @@ def test_refining_splits_both_sides_alike():
         V2, F2 = meshops.refine(V, F, pick | pick[mirror])
         mirror2 = cKDTree(V2).query(V2 * [-1, 1, 1])[1]
         assert {tuple(sorted(f)) for f in mirror2[F2]} == {tuple(sorted(f)) for f in F2}
+
+
+def test_the_skin_s_faces_follow_the_furrows_of_its_relief():
+    V, F = sphere(0.1)  # its edges are some 1.5 cm long, the furrow round it 1 cm wide
+
+    def lean(V, N):
+        slope = 60 * V[:, 1] * np.exp(-((V[:, 1] / 0.008) ** 2))
+        return slope[:, None] * (np.array([0.0, 1.0, 0.0]) - N[:, 1:2] * N)
+
+    V2, F2 = cover._following(V, F, lean)
+    assert meshops.edge_stats(F2) == (0, 0) and len(closed.mirror_map(V2)) == len(V2)
+    new = np.abs(V2[cKDTree(V).query(V2)[0] > 1e-9, 1])
+    assert len(new) > 50 and new.max() < 0.03  # none far from it
+
+    def missed(V, F):
+        N, (i, j) = meshops.vertex_normals(V, F), meshops.edges_of(F)[0].T
+        at = lean(V, N)
+        return np.linalg.norm(lean((V[i] + V[j]) / 2, cover._unit(N[i] + N[j])) - (at[i] + at[j]) / 2, axis=1)
+
+    assert missed(V2, F2).max() < missed(V, F).max() / 2
 
 
 def test_a_slanted_column_keeps_its_volume():

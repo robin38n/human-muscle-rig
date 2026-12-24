@@ -48,6 +48,7 @@ from . import (
     outline,
     parallel,
     plain,
+    relief,
     shade,
     skin,
     subcutis,
@@ -63,6 +64,7 @@ SOURCE = 0.06  # metres off the source's skin up to which it is known how far: m
 # shares of the stature between which the buttocks part, and metres under the pubic symphysis at which the thighs do
 CLEFT, CROTCH = (0.440, 0.535), 0.012
 THIGHS_APART = 0.0008  # metres that each of them keeps from the midline from there down
+THIGHS_ROUND = 0.02  # metres round where they part within which the skin takes no relief: they would meet
 TERRACES = 2.6  # Gaussian sigma in voxels of the distance to the skin of a carried body
 WAVES = 0.018  # metres over which the skin of a carried body is evened out
 # shares of her stature between which her waist lies and over which it begins and ends, and the metres over which the
@@ -97,6 +99,11 @@ FOLD_TIGHT = 0.008  # metres: where the fold leaves less to the nearer structure
 TRIANGLES = (25_000, 10_500, 6_500, 4_500, 3_300, 5_700, 7_000)
 # the top of the shoulder: its middle from the shoulder's centre, the metres round it and those of an edge halved there
 CROWN = (0.055, 0.05, -0.03), 0.08, 0.006
+FURROWS = 0.006  # metres over which it is evened out how deep a furrow may go
+HALVED = 0.005, 0.1  # metres of an edge, and how far the relief leans otherwise over it, from which on it is halved
+# metres along the skin over which the relief of one segment passes into the next one's, and over which the chest's ends
+# below its lower border: that lies where the abdomen begins
+PASSES, CHEST = 0.02, 0.03
 BENEATH = 16  # the skin's weights: the mean of those of the full model's vertices this many nearest to each of its own
 UNDER = 0.003  # metres under the skin where a vertex's or face's segment is read on the lattice
 THICK_COARSE = 4  # voxels between the points at which the thickness is asked before there is a skin
@@ -341,7 +348,8 @@ def _between_thighs(body):
 
 def _laid(body, m, skeleton, structure_limb, occ, seg, close, log):
     """(metres outside of the skin that goes the share `close` of the way from its solid `occ` as the source has it to
-    where it lies on what is beneath it, how much of that way each cell of the lattice goes (outline.share))."""
+    where it lies on what is beneath it, how much of that way each cell of the lattice goes (outline.share), and the
+    relief of the source's skin (relief.Source))."""
     ys = body.grid.centers(1)
     shoulder, elbow, hip = (skeleton.positions[skeleton.index(n)] for n in ("upper_arm_r", "forearm_r", "thigh_r"))
     rows = ys[np.flatnonzero(body.inside.any(axis=(0, 2)))]
@@ -353,12 +361,14 @@ def _laid(body, m, skeleton, structure_limb, occ, seg, close, log):
     way = close * outline.share(body.grid, limb, detail.cuts(), skeleton, (crotch, high, hip[2]))
     far = SOURCE / body.grid.h
     source = voxel.sdf(np.concatenate([occ, occ[::-1][: closed.PAD]], axis=0), body.grid.h, 0, far, far)[: len(occ)]
+    fine = relief.CARRIED if form.spec() else relief.FINE
+    stands = relief.Source(source, way / close, body.grid, fine)
     out *= way
     source *= 1 - way
     out += source
     if form.spec():
         _upright(out, limb == 0, (ys - rows[0]) / np.ptp(rows), body.grid.h)
-    return out, way
+    return out, way, stands
 
 
 def _upright(field, trunk, height, h):
@@ -376,13 +386,14 @@ def _upright(field, trunk, height, h):
 
 def skin_solid(body, m, skeleton, structure_limb, regions, seg, log=print):
     """The skin's solid on the lattice (right half), over the full model `m`, the fold under its arm (_axilla), and as
-    `_laid` gives them the metres outside of the skin it was made from and how far that went (None where it stayed)."""
+    `_laid` gives them the metres outside of the skin it was made from, how far that went and its relief (None where it
+    stayed)."""
     h, close = body.grid.h, subcutis.load()["close"][skeleton.body]
     lat = _lattice(body)
     occ = _groin(body, lat, _carved(body, body.inside, skeleton, structure_limb, log), log)
-    off = way = None
+    off = way = stands = None
     if close:
-        off, way = _laid(body, m, skeleton, structure_limb, occ, seg, close, log)
+        off, way, stands = _laid(body, m, skeleton, structure_limb, occ, seg, close, log)
         occ = _carved(body, off <= 0, skeleton, structure_limb, log)
     most = CLEAR + close * (LAID - CLEAR)
     distance = _distance(_drawn(body, m), h, most)
@@ -402,7 +413,7 @@ def skin_solid(body, m, skeleton, structure_limb, regions, seg, log=print):
     del distance, padding
     occ = closed.largest(closed.fill_holes(occ))
     log(f"skin: {occ.sum() * h**3 * 1e3:.1f} litres within it (half body)")
-    return occ, fold, off, way
+    return occ, fold, off, way, stands
 
 
 # ------------------------------------------------------------------------------------------------- the skin's mesh
@@ -471,15 +482,37 @@ def _calm(V, F, N, mirror, fine, width):
     size = np.bincount(F.ravel(), np.repeat(area / 3, 3), len(V))
     out = spsolve((asked.T @ asked + diags(size / STAYS**2)).tocsc(), -asked.T @ rises[2])
     out = BUMP * np.tanh((out + out[mirror]) / 2 / BUMP) * _wide(V, F, fine)
-    for _ in range(UNCROSS):  # where two folds of the skin come to cross, it goes less far, with what lies round them
-        calm = V + out[:, None] * N
-        crossing = meshops.crossing(calm, F)
+    return V + _apart(V, F, N, out, mirror)[:, None] * N
+
+
+def _following(V, F, lean):
+    """The skin with every edge halved over whose middle its relief, by which normals N at points V lose
+    `lean(V, N)`, leans otherwise than between its ends, and none long and thin: across a furrow such faces made the
+    light ragged."""
+    for _ in range(2):
+        N = _symmetric(V, F)[1]
+        edges, which = meshops.edges_of(F)
+        (i, j), at = edges.T, lean(V, N)
+        missed = lean((V[i] + V[j]) / 2, _unit(N[i] + N[j])) - (at[i] + at[j]) / 2
+        split = (np.linalg.norm(V[i] - V[j], axis=1) > HALVED[0]) & (np.linalg.norm(missed, axis=1) > HALVED[1])
+        V, F = meshops.halved(V, F, edges, which, split)
+        V, F = meshops.evened(V, F, lean(V, meshops.vertex_normals(V, F)).any(axis=1))
+        V = (V + V[closed.mirror_map(V)] * [-1, 1, 1]) / 2
+    return V, F
+
+
+def _apart(V, F, N, out, mirror):
+    """The metres `out` that points of the skin go along their normals N, or less where two folds of it would come to
+    cross, with what lies round them."""
+    for _ in range(UNCROSS):
+        moved = V + out[:, None] * N
+        crossing = meshops.crossing(moved, F)
         if not len(crossing):
-            return calm
+            return out
         there = np.zeros(len(V))
         there[crossing] = there[mirror[crossing]] = 1
-        out *= 1 - 0.5 * np.maximum(np.clip(3 * _diffuse(V, F, there, WIDE[1]), 0, 1), there)
-    raise RuntimeError(f"The skin crosses itself at {(calm[crossing[:5]] * 1000).round(1).tolist()} mm")
+        out = out * (1 - 0.5 * np.maximum(np.clip(3 * _diffuse(V, F, there, WIDE[1]), 0, 1), there))
+    raise RuntimeError(f"The skin crosses itself at {(moved[crossing[:5]] * 1000).round(1).tolist()} mm")
 
 
 def _unit(v):
@@ -1019,6 +1052,37 @@ def _faired(P, F, own, before, rounds):
     return diags(share) @ even + diags(1 - share)
 
 
+def _by_segment(V, F, segment, shown, key):
+    """What `shown` (`relief` in rig/subcutis.yaml) says of the segments, passing evenly from one into the next."""
+    said = [shown.get(name, shown["others"]).get(key, 0) for name in subcutis.SEGMENTS]
+    chest, abdomen = (subcutis.SEGMENTS.index(name) for name in ("chest", "abdomen"))
+    front = segment == chest
+    value = _diffuse(V, F, np.array(said, float)[np.where(front, abdomen, segment)], PASSES)
+    reach = np.clip(_diffuse(V, F, front.astype(float), CHEST) / 0.2, 0, 1)
+    return value + reach**2 * (3 - 2 * reach) * (said[chest] - value)
+
+
+def _relief(V, F, N, segment, forms, source, shown, own):
+    """The relief that a skin (V, F) with the ways out N is to take: metres that its points rise, those of the short
+    forms among them, and what the normals lose by these. `forms`: the short ones of the source's skin and of the muscle
+    beneath, as strong as there; `source`: that skin (relief.Source); `own`: her breasts, which have none."""
+    (rise, tilt), (muscle, slope) = forms
+    many, much, whole = (_by_segment(V, F, segment, shown, key) for key in ("short", "beneath", "whole"))
+    asked = short = many * rise + much * muscle
+    tilt = many[:, None] * tilt + much[:, None] * slope
+    if whole.any():
+        off, alike = source.over(V, N)
+        trunk = np.isin(segment, [subcutis.SEGMENTS.index(name) for name in subcutis.TRUNK])
+        sure = trunk * alike * np.clip((relief.SURE[1] - np.abs(off)) / (relief.SURE[1] - relief.SURE[0]), 0, 1)
+        off = off - relief.level(functools.partial(_diffuse, V, F), sure, off)
+        asked = short + whole * (alike * off - rise)
+    if own:
+        foot = breast.footprint(V, own, np.ones(len(V), bool))
+        beside = np.where(foot["front"], np.clip((foot["s"] - 1) / 0.3, 0, 1), 1.0)
+        asked, short, tilt = asked * beside, short * beside, tilt * beside[:, None]
+    return asked, short, tilt
+
+
 def _assemble(log):
     body = lite.Body()
     g = body.grid
@@ -1026,7 +1090,7 @@ def _assemble(log):
     skeleton, limb = m.skeleton, m.structure_limb
     regions = lite.extremity_regions(body, skeleton, limb)
     seg = subcutis.segments(g, body.part, body.parts, body.label, limb, skeleton)
-    occ, (*slit, apex, narrow), off, way = skin_solid(body, m, skeleton, limb, regions, seg, log)
+    occ, (*slit, apex, narrow), off, way, stands = skin_solid(body, m, skeleton, limb, regions, seg, log)
     del regions
     # a carried lattice has steps where neighbouring cells come from the same one of the source's
     rough, everywhere = closed.SMOOTH, []
@@ -1045,6 +1109,31 @@ def _assemble(log):
         part[(part == 0) & (fold.query(_right(P), workers=-1)[0] < FOLD_WIDE)] = len(TRIANGLES) - 1
         return part
 
+    beneath, shown = _Beneath(m), subcutis.load()["relief"][skeleton.body]
+    if stands:
+        on = _under(body, V, meshops.vertex_normals(V, F), seg, -1) == subcutis.SEGMENTS.index("abdomen")
+        belly = relief.Beneath(beneath.points, beneath.faces, V[on])
+
+    def forms(V, N):
+        """The short forms of the source's skin, but round the end of the fold where its arm lay against its trunk, and
+        those of the muscle beneath the belly, neither where the thighs part: what points rise and what normals lose."""
+        if stands is None:
+            return [(np.zeros(len(V)), np.zeros(V.shape))] * 2
+        arm = fold.query(_right(V), workers=-1)[0] / SLIM
+        thighs = np.maximum(np.abs(V[:, 0]), V[:, 1] - _crotch(body)) / THIGHS_ROUND
+        arm, thighs = (t**2 * (3 - 2 * t) for t in np.clip([arm, thighs], 0, 1))
+        return [(rise * far, tilt * far[:, None])
+                for (rise, tilt), far in ((stands(V, N), arm * thighs), (belly(V, N), thighs))]  # fmt: skip
+
+    def roughly(V, N):
+        """The metres of relief that it is thinned with, so that its edges come to lie along the furrows, and what
+        normals lose by it."""
+        short, muscle = forms(V, N)
+        return tuple(shown["others"]["short"] * a + shown["abdomen"]["beneath"] * b for a, b in zip(short, muscle))
+
+    N = meshops.vertex_normals(V, F)
+    N[np.abs(V[:, 0]) < 1e-9, 0] = 0.0  # what lies on the midline stays there, or the two sides do not close
+    V = V + roughly(V, N)[0][:, None] * N
     V, F = _refined(*graft.lidded(*graft.thinned(V, F, region, TRIANGLES, log), log), log)
     own = breast.spec()
     if own:  # finer faces where she rises into breasts
@@ -1057,6 +1146,7 @@ def _assemble(log):
     crown = skeleton.positions[skeleton.index("upper_arm_r")] + beside
     V, F = meshops.refine(V, F, np.linalg.norm(_right(V) - crown, axis=1) < within, edge)
     V = (V + V[closed.mirror_map(V)] * [-1, 1, 1]) / 2
+    V, F = _following(V, F, lambda V, N: roughly(V, N)[1])
     part = owner(V)
     fine, limb_end = part > 0, np.isin(part, (2, 3, 5))
     fine |= cKDTree(V[fine]).query(V)[0] < CUFF / 2  # and what leads up to them: no step where they begin
@@ -1068,6 +1158,9 @@ def _assemble(log):
         return model.Layer(name, V.astype(np.float32), N.astype(np.float32), model.uv_for(cells, occlusion),
                            joints, weights, F.astype(np.uint32), cells, occlusion)  # fmt: skip
 
+    # the relief waits until the skin has its place and is lit
+    V = V + _apart(V, F, N, -roughly(V, N)[0], mirror)[:, None] * N
+    mirror, N = _symmetric(V, F)
     vertex_seg = _under(body, V, N, seg, -1)
     if (vertex_seg < 0).any():
         raise RuntimeError("Cannot assign a thickness outside the body's lattice")
@@ -1082,10 +1175,7 @@ def _assemble(log):
     if form.spec():  # as carried it has his shape
         V = _outlined(V, F, N, mirror, part, _Beneath(m), vertex_seg, near, went, skeleton, log)
         mirror, N = _symmetric(V, F)
-    beneath, middle = (
-        _Beneath(m),
-        np.mean([skeleton.positions[skeleton.index(name), 1] for name in ("neck_02", "head")]),
-    )
+    middle = np.mean([skeleton.positions[skeleton.index(name), 1] for name in ("neck_02", "head")])
     free = ~limb_end & ((part == 0) | (V[:, 1] < middle))  # over it hardly anything follows the shoulders
     W = _beneath(V, F, N, mirror, m, limb_end)
     measured = _wanted(V, F, vertex_seg, fine, skeleton).sum(axis=0)
@@ -1100,6 +1190,17 @@ def _assemble(log):
     calm = subcutis.load()["light"][skeleton.body] / 1000
     V = _calm(V, F, N, mirror, fine, calm)
     mirror, N = _symmetric(V, F)
+    rise, tilt = np.zeros(V.shape), np.zeros(V.shape)
+    if stands:
+        dermis, fat = _wanted(V, F, vertex_seg, fine, skeleton)
+        asked, short, tilt = _relief(V, F, N, vertex_seg, forms(V, N), stands, shown, own)
+        asked = (asked + asked[mirror]) / 2
+        down = beneath.room(V) - dermis - _by_segment(V, F, vertex_seg, shown, "leaves") * fat
+        down = _diffuse(V, F, np.maximum(np.minimum(down, down[mirror]), 0), FURROWS)
+        taken = _apart(V, F, N, asked * relief.within(asked, down, dermis + fat), mirror)
+        share = taken / np.where(asked == 0, 1, asked)
+        V, rise, tilt = V + taken[:, None] * N, (share * short)[:, None] * N, share[:, None] * tilt
+        mirror, N = _symmetric(V, F)
     bare, round_ = detail.bare(_right(V)), detail.bare(_right(V), BARE_ROUND)
     wanted = _wanted(V, F, vertex_seg, fine, skeleton)
     room = beneath.room(V)
@@ -1145,7 +1246,9 @@ def _assemble(log):
         views.append((opened, meshops.vertex_normals(opened, F)))
     seen = [shade.among(P[right], n[right], meshops.triangle_tree(P, F), FAR_SHADE, 96) for P, n in views]
     exposure[right] = seen[0]
-    lit = _calmed(V, F, unfold.lit(V, F, N, W, exposure, skeleton), fine, calm)
+    even = V - rise  # without the short forms, whose light is not taken from the faces
+    _, along = _symmetric(even, F)
+    lit = _calmed(even, F, unfold.lit(even, F, along, W, exposure, skeleton), fine, calm)
     lit[~right] = lit[mirror[~right]] * [-1.0, 1.0, 1.0]
     exposure[right] = np.max(seen, axis=0)
     exposure[~right] = exposure[mirror[~right]]
@@ -1157,7 +1260,8 @@ def _assemble(log):
     shading = _diffuse(V, F, exposure, np.maximum(SOFT_SHADE * length, 0.0015))
     shading = (LIGHT + (1 - LIGHT) * shading).astype(np.float32)
 
-    moves, light, inward = morphs.fitted(V, F, [lit, n], W, ribs, mirror, skeleton, log)
+    moves, light, inward = morphs.fitted(even, F, [lit, n], W, ribs, mirror, skeleton, log)
+    lit = _unit(lit - tilt)
 
     out = Cover(skeleton)
     turned = (lit != N).any(axis=1)
