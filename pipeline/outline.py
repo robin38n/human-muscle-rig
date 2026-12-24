@@ -35,17 +35,17 @@ CUFFS = {"head": 0.09, "hand": 0.07, "foot": 0.07}
 # back of the knee above the calf's heads, a hole opened between arm and chest, his flanks had a notch above the hip
 # bone, the buttocks ended in a shelf and the knobs of the sacrum stood out over their cleft. So the skin goes only a
 # share of the way there: round HOLLOWS, so many metres towards the midline, up and forwards of a joint, within the
-# first distance, and all of it from the second on, and is evened out up and down over so many metres; the last says on
-# which limb alone: vessels and nerves run on the arm's side of the armpit, and on the chest a raised arm showed what
+# first distance, and all of it from the second on, and is evened out up and down over so many metres; the last says
+# whether on the arm alone: vessels and nerves run on its side of the armpit, and on the chest a raised arm showed what
 # was filled up. And along the limb at BENDS, the same to either side of the joint.
 HOLLOWS = {
-    "groin": ("thigh_r", (0.0, 0.0, 0.02), 0.45, 0.08, 0.18, 0.0, None),
-    "armpit": ("upper_arm_r", (0.025, -0.085, 0.01), 0.30, 0.04, 0.13, 0.0, 1),
-    "flank": ("spine_02", (-0.105, 0.013, -0.06), 0.25, 0.05, 0.12, 0.035, None),
-    "seat": ("thigh_r", (0.02, -0.10, -0.06), 0.25, 0.06, 0.13, 0.0, None),
-    "sacrum": ("pelvis", (0.0, 0.03, -0.055), 0.25, 0.035, 0.085, 0.0, None),
+    "groin": ("thigh_r", (0.0, 0.0, 0.02), 0.45, 0.08, 0.18, 0.0, False),
+    "armpit": ("upper_arm_r", (0.025, -0.085, 0.01), 0.30, 0.04, 0.13, 0.0, True),
+    "flank": ("spine_02", (-0.105, 0.013, -0.06), 0.25, 0.05, 0.12, 0.035, False),
+    "seat": ("thigh_r", (0.02, -0.10, -0.06), 0.25, 0.06, 0.13, 0.0, False),
+    "sacrum": ("pelvis", (0.0, 0.03, -0.055), 0.25, 0.035, 0.085, 0.0, False),
 }
-BORDER = 0.008  # metres over which that ends towards the next limb
+BORDER = 0.02  # metres over which the arm ends so: over 8 the deltoid stood off the back in a flap, 4 mm high
 BENDS = {"shin_r": (0.35, 0.03, 0.13), "forearm_r": (0.45, 0.03, 0.13)}
 ARM = 0.85  # and on the rest of the upper arm
 # the deltoid runs out to a point between biceps and triceps, and the skin with it, as over a larger ball: its radius,
@@ -323,6 +323,7 @@ def share(grid, limb, cuts, skeleton, cleft=None):
         mine = {"head": True, "hand": limb == 1, "foot": limb == 2}[part]
         out = np.minimum(out, np.where(mine, ramp, 1))
     place = lambda joint: skeleton.positions[skeleton.index(joint)]  # noqa: E731
+    arm = _about(limb == 1, BORDER / grid.h)
 
     def go(part, off, within, beyond, mine=True):
         ramp = part + (1 - part) * _step((off - within) / (beyond - within))
@@ -330,8 +331,8 @@ def share(grid, limb, cuts, skeleton, cleft=None):
 
     for joint, beside, part, within, beyond, _, only in HOLLOWS.values():
         at = place(joint) + beside
-        if only is not None:
-            part = 1 - (1 - part) * ndimage.gaussian_filter((limb == only).astype(np.float32), BORDER / grid.h)
+        if only:
+            part = 1 - (1 - part) * arm
         go(part, np.sqrt((x - at[0]) ** 2 + (y - at[1]) ** 2 + (z - at[2]) ** 2), within, beyond)
     for (joint, bend), (above, below), number in zip(
         BENDS.items(), (("thigh_r", "foot_r"), ("upper_arm_r", "hand_r")), (2, 1)
@@ -341,12 +342,19 @@ def share(grid, limb, cuts, skeleton, cleft=None):
         off = np.abs((x - at[0]) * way[0] + (y - at[1]) * way[1] + (z - at[2]) * way[2])
         go(bend[0], off, *bend[1:], limb == number)
     shoulder, elbow = place("upper_arm_r"), place("forearm_r")
-    go(ARM, elbow[1] - y, -0.02, 0.10, (limb == 1) & (y < shoulder[1]))
+    go(1 - (1 - ARM) * arm, elbow[1] - y, -0.02, 0.10, y < shoulder[1])
     if cleft:
         low, high, back = cleft
         within = _step((y - low) / CLEFT + 1) * _step((high - y) / CLEFT + 0.5) * _step((back - z) / CLEFT)
         go(1 - within, abs(x), *SEAT)
     return out
+
+
+def _about(mine, cells):
+    """A mask over a lattice eased over so many of its cells."""
+    f = max(int(cells / 3), 1)  # on every so many of them: it bends no more sharply than that
+    eased = ndimage.gaussian_filter(mine[::f, ::f, ::f].astype(np.float32), cells / f)
+    return _between(eased, [np.arange(n) / f for n in mine.shape])
 
 
 def softened(V, depth, moves, mirror, skeleton, diffuse):

@@ -68,6 +68,7 @@ WAVES = 0.018  # metres over which the skin of a carried body is evened out
 # skin is evened out there up and down the body
 WAIST, WAIST_EVEN = (0.55, 0.70, 0.04), 0.04
 LEVEL = 0.02  # and the metres over which it is before, where it is laid on what is beneath
+BESIDE_ARM = 0.008  # and over which that ends towards the arm
 CUFF = 0.06  # metres before the finer skin of head, hands and feet over which that padding thins
 GROIN_OPEN = 0.025  # radius of the ball that the groin is opened with: what is thinner there goes
 GROIN_BELOW, GROIN_ABOVE = 0.15, 0.02  # metres below and above the pubic symphysis where it is opened
@@ -365,7 +366,7 @@ def _upright(field, trunk, height, h):
     rows, reach = np.flatnonzero((height > low) & (height < high)), int(4 * LEVEL / h)
     own = slice(rows[0], rows[-1] + 1)
     even = ndimage.gaussian_filter1d(field[:, own.start - reach : own.stop + reach], LEVEL / h, axis=1)
-    share = ndimage.gaussian_filter(trunk[:, own].astype(np.float32), outline.BORDER / h)
+    share = ndimage.gaussian_filter(trunk[:, own].astype(np.float32), BESIDE_ARM / h)
     share *= outline._step(np.minimum(height[own] - low, high - height[own]) / over)[:, None]
     field[:, own] += share * (even[:, reach:-reach] - field[:, own])
 

@@ -100,6 +100,15 @@ def test_the_skin_stays_where_head_hands_and_feet_begin_and_goes_part_of_the_way
     assert there(-0.01, 0.93, -0.08) < 0.02 < 0.5 < there(-0.07, 0.93, -0.09)  # the buttocks' cleft is the source's
 
 
+def test_what_ends_at_the_arm_runs_out_softly_towards_the_trunk():
+    """Where it stopped within 8 mm the skin stood off the back in a flap, 4 mm high."""
+    arm = np.zeros((60, 6, 6), bool)
+    arm[30:] = True
+    eased = outline._about(arm, 6)[:, 3, 3]
+    assert (np.diff(eased) > -1e-6).all() and np.isclose(eased[[29, 30]].mean(), 0.5, atol=0.06)
+    assert eased[15] < 0.03 and 0.1 < eased[24] < 0.25 and eased[45] > 0.97
+
+
 def test_the_skin_over_a_raised_arm_lies_on_what_is_beneath_and_crosses_the_armpit_as_a_ball_does():
     shoulder, turn = np.array([-0.14, 0.44, 0.0]), {"abduction": np.array([0.0, 0.0, -1.0])}
     names = ["trunk", "upper_arm_r", "forearm_r", "upper_arm_l", "forearm_l", "neck_01"]
