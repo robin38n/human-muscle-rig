@@ -404,33 +404,57 @@ def wrapped(p, q, c, radius, side):
     return np.where(at_centre, _norm(q - p), round_it)
 
 
-def length(skeleton, points, local_q=None, world=None):
-    """Length of a path in each frame of the local joint rotations (..., J, 4); at rest without them. `world`
-    (pose.world_matrices of the rotations) lets many paths share one posing of the frames."""
-    if local_q is None:
-        local_q = np.tile(pose.IDENTITY, (len(skeleton.names), 1))
-    if world is None:
-        world = pose.world_matrices(skeleton, local_q)
-    P = [world[..., p.joint, :3, :3] @ p.offset + world[..., p.joint, :3, 3] for p in points]
+class Frames:
+    """Local joint rotations (..., J, 4) as the many paths measured in them take them: posed once, and the axes of what
+    surrounds a joint turned once for all that pass it."""
+
+    def __init__(self, skeleton, local_q, world=None):
+        self.local_q = local_q
+        self.world = pose.world_matrices(skeleton, local_q) if world is None else world
+        self._parents, self._turned = skeleton.parents, {}
+
+    def turned(self, joint):
+        """The axes round a joint (..., 3, 3): they turn with it by half its rotation, as the tissue there does."""
+        if joint not in self._turned:
+            half = pose.qmat(pose.slerp(pose.IDENTITY, self.local_q[..., joint, :], 0.5))
+            self._turned[joint] = self.world[..., self._parents[joint], :3, :3] @ half
+        return self._turned[joint]
+
+
+def length(skeleton, points, local_q=None, world=None, frames=None, rows=...):
+    """Length of a path in each frame of the local joint rotations (..., J, 4); at rest without them. `world`: their
+    pose.world_matrices, where they are at hand. In place of both, for many paths: `frames` (Frames) and the `rows` of
+    them that this path is measured in."""
+    if frames is None:
+        frames = Frames(skeleton, _still(skeleton) if local_q is None else local_q, world)
+    world = frames.world
+    P = [world[rows, p.joint, :3, :3] @ p.offset + world[rows, p.joint, :3, 3] for p in points]
     total = 0.0
     for before, here, point in zip(P, P[1:], points[1:]):
         straight = _norm(here - before)
         total = total + straight
         for w in point.wraps:
-            # the side turns with the joint by half its rotation, as the tissue round it does
-            half = pose.qmat(pose.slerp(pose.IDENTITY, local_q[..., w.joint, :], 0.5))
-            side = world[..., skeleton.parents[w.joint], :3, :3] @ half @ w.side
-            total = total + (wrapped(before, here, world[..., w.joint, :3, 3], w.radius, side) - straight)
+            side = frames.turned(w.joint)[rows] @ w.side
+            total = total + (wrapped(before, here, world[rows, w.joint, :3, 3], w.radius, side) - straight)
     return total
 
 
+def _still(skeleton):
+    return np.tile(pose.IDENTITY, (len(skeleton.names), 1))
+
+
+def lengths_at_rest(skeleton, paths):
+    """The length of each path in the rest pose."""
+    rest = Frames(skeleton, _still(skeleton))
+    return [length(skeleton, points, frames=rest) for points in paths.values()]
+
+
 def ratios(skeleton, paths, local_q):
-    """{structure id: posed length / rest length} for local joint rotations (J, 4)."""
-    rest = np.tile(pose.IDENTITY, (len(skeleton.names), 1))
-    posed, at_rest = pose.world_matrices(skeleton, local_q), pose.world_matrices(skeleton, rest)  # once for every path
+    """{structure id: posed length / rest length} for local joint rotations (..., J, 4)."""
+    frames = Frames(skeleton, local_q)
     return {
-        sid: length(skeleton, points, local_q, posed) / length(skeleton, points, rest, at_rest)
-        for sid, points in paths.items()
+        sid: length(skeleton, points, frames=frames) / rest
+        for (sid, points), rest in zip(paths.items(), lengths_at_rest(skeleton, paths))
     }
 
 
@@ -448,8 +472,6 @@ def intensity(ratio, threshold=STRETCHED, full=FULL):
 
 def write_fixture(path, skeleton, paths, motion):
     """The stretch of every shipped pose, from the paths as the metadata lists them, for the viewer's tests."""
-    poses = {}
-    for name in motion.public:
-        by_id = ratios(skeleton, paths, motion.local(name)[0])
-        poses[name] = {sid: round(ratio, 6) for sid, ratio in sorted(by_id.items())}
+    by_id = sorted(ratios(skeleton, paths, np.array([motion.local(name)[0] for name in motion.public])).items())
+    poses = {name: {sid: round(ratio[k], 6) for sid, ratio in by_id} for k, name in enumerate(motion.public)}
     path.write_text(json.dumps({"threshold": STRETCHED, "full": FULL, "poses": poses}, indent=1) + "\n")

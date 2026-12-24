@@ -39,6 +39,18 @@ def examples(motion, poses=None, clips=None):
     return out
 
 
+def _left(value, room):
+    """How many of `room` characters a value leaves on one line, at most: below 0 it does not fit."""
+    if not isinstance(value, (dict, list)):
+        return room - 1
+    room -= 2 + 2 * max(len(value) - 1, 0)  # its brackets and what stands between its entries
+    for name in value:
+        if room < 0:
+            break
+        room = _left(value[name], room - len(name) - 4) if isinstance(value, dict) else _left(name, room)
+    return room
+
+
 def dumps(data, width=100):
     """JSON indented by one per level, with every object or list that fits in `width` characters on one line."""
 
@@ -46,12 +58,15 @@ def dumps(data, width=100):
         return json.dumps(value, ensure_ascii=False)
 
     def out(value, depth, prefix=0):
-        flat = one(value)
-        if not isinstance(value, (dict, list)) or depth + prefix + len(flat) <= width:
-            return flat
+        room = width - depth - prefix
+        if not isinstance(value, (dict, list)) or _left(value, room) >= 0:  # else its line need not be written to see
+            flat = one(value)
+            if not isinstance(value, (dict, list)) or len(flat) <= room:
+                return flat
         pad = " " * (depth + 1)
         if isinstance(value, dict):
-            items = [f"{pad}{one(k)}: {out(v, depth + 1, len(one(k)) + 2)}" for k, v in value.items()]
+            names = map(one, value)
+            items = [f"{pad}{k}: {out(v, depth + 1, len(k) + 2)}" for k, v in zip(names, value.values())]
         else:
             items = [f"{pad}{out(v, depth + 1)}" for v in value]
         brackets = "{}" if isinstance(value, dict) else "[]"

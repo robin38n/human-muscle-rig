@@ -62,7 +62,7 @@ def _translate(v):
 
 
 def _quats(q):
-    return Vt.QuatfArray([Gf.Quatf(float(w), float(x), float(y), float(z)) for x, y, z, w in q])
+    return Vt.QuatfArray.FromNumpy(np.ascontiguousarray(q, dtype=np.float32))  # x, y, z, w, as USD holds them
 
 
 def _vec3(a):

@@ -344,6 +344,12 @@ def brought(skeleton):
     return out
 
 
+@functools.lru_cache(maxsize=8)
+def _brought(own):
+    """`brought` of a skeleton, asked for in every pose."""
+    return brought(own.it)
+
+
 def girdle(skeleton, rule, side):
     """Indices of the joints between the trunk and an upper arm, from the trunk outwards: from the first on that the
     shoulder rhythm turns."""
@@ -366,6 +372,27 @@ def rhythm(rule, bone, direction):
     lifted = np.degrees(np.arccos(np.clip(direction @ bone, -1, 1)))
     behind = np.degrees(np.arcsin(np.clip(-direction[..., 2], 0, 1)))  # behind the plane of the shoulders
     return share(lifted) - 2 * share(behind)  # once to cancel the lift, once to turn the blade down
+
+
+def _child(skeleton, joint):
+    """First child of a joint that is not an in-between joint."""
+    helpers = {h for between in skeleton.eases.values() for h in between}
+    return next(j for j, p in enumerate(skeleton.parents) if p == joint and j not in helpers)
+
+
+@functools.lru_cache(maxsize=8)
+def _shoulders(own):
+    """What the shoulder rhythm turns on a skeleton, per side: [(its rule, the arm, the direction of its bone at rest,
+    [(joint of the girdle, its name, degrees of each rotation for a degree)], the joints between trunk and arm)]."""
+    sk, out = own.it, []
+    rule = sk.config.get("drivers", {}).get("shoulder_rhythm")
+    for side in ("_r", "_l") if rule else ():
+        arm = sk.index(rule["arm"] + side)
+        bone = sk.positions[_child(sk, arm)] - sk.positions[arm]
+        bone /= np.linalg.norm(bone)
+        turned = [(sk.index(joint + side), joint + side, parts) for joint, parts in split(rule).items()]
+        out.append((rule, arm, bone, turned, girdle(sk, rule, side)))
+    return out
 
 
 class Motion:
@@ -481,40 +508,27 @@ class Motion:
         return angles
 
     def _compose(self, joint, angles):
-        q = IDENTITY
+        """The rotation (x, y, z, w) that a joint's named angles give."""
+        q = fit.IDENTITY
         for name, axis in self.skeleton.axes[joint].items():
             if angles.get(name):
-                q = qmul(q, quat(axis, angles[name]))
+                q = fit.multiply(q, quat(axis, angles[name]).tolist())
         return q
-
-    def _child(self, joint):
-        """First child of a joint that is not an in-between joint."""
-        sk = self.skeleton
-        helpers = {h for between in sk.eases.values() for h in between}
-        return next(j for j, p in enumerate(sk.parents) if p == joint and j not in helpers)
 
     def _shoulder_rhythm(self, angles, q):
         """Turn the shoulder girdle with a raised arm: up, or down for an arm behind the trunk.
 
         The arm keeps the direction it was given, whatever the joints between it and the trunk do.
         """
-        sk = self.skeleton
-        rule = sk.config.get("drivers", {}).get("shoulder_rhythm")
-        if not rule:
-            return
-
-        for side in ("_r", "_l"):
-            arm = sk.index(rule["arm"] + side)
-            bone = sk.positions[self._child(arm)] - sk.positions[arm]
-            bone /= np.linalg.norm(bone)
+        for rule, arm, bone, turned, between in _shoulders(Own(self.skeleton)):
             turn = float(rhythm(rule, bone, qrotate(q[arm], bone)))
-            for joint, parts in split(rule).items():
-                driven = dict(angles.get(joint + side, {}))
+            for joint, name_of, parts in turned:
+                driven = dict(angles.get(name_of, {}))
                 for name, part in parts.items():
                     driven[name] = driven.get(name, 0.0) + turn * part
-                q[sk.index(joint + side)] = self._compose(joint + side, driven)
+                q[joint] = self._compose(name_of, driven)
             carried = IDENTITY
-            for joint in girdle(sk, rule, side):
+            for joint in between:
                 carried = qmul(carried, q[joint])
             q[arm] = qmul(qconj(carried), q[arm])
 
@@ -542,7 +556,7 @@ class Motion:
         blocked = self.body.obstacle(eased(sk, q.copy()), limbs) if self.body else None
         for joint in joints:
             twin = int(sk.mirror[joint])
-            bone = sk.positions[self._child(joint)] - sk.positions[joint]
+            bone = sk.positions[_child(sk, joint)] - sk.positions[joint]
             from_world = qconj(mat_quat(world[sk.parents[joint], :3, :3]))
             given = q[joint].copy()
             out = (world[joint, :3, 3] - world[twin, :3, 3]) * [1.0, 0.0, 1.0]  # away from the body, level
@@ -586,7 +600,7 @@ class Motion:
     def driven(self, angles, q):
         """The rotations `q` that the named `angles` give, with those of the joints that other joints drive."""
         angles = {joint: dict(rotations) for joint, rotations in angles.items()}
-        for joint, name, other, by, share in brought(self.skeleton):
+        for joint, name, other, by, share in _brought(Own(self.skeleton)):
             own = angles.setdefault(joint, {})
             own[name] = own.get(name, 0.0) + share * angles.get(other, {}).get(by, 0.0)
             q[self.skeleton.index(joint)] = self._compose(joint, own)
@@ -798,12 +812,17 @@ def skin_matrices(skeleton, world):
     return world @ _tree(Own(skeleton))[2]
 
 
+SKINNED = 10_000  # vertices skinned at once: what they gather of the matrices stays in the cache
+
+
 def skin(V, joints, weights, matrices):
     """Linear blend skinning: positions (n, 3) with (n, k) joint indices and weights."""
-    homogeneous = np.concatenate([V, np.ones((len(V), 1))], axis=1)
     out, rows = np.zeros((len(V), 3)), matrices[:, :3]
-    for k in range(joints.shape[1]):
-        out += weights[:, k : k + 1] * np.einsum("nij,nj->ni", rows[joints[:, k]], homogeneous)
+    for start in range(0, len(V), SKINNED):
+        some = slice(start, start + SKINNED)
+        homogeneous = np.concatenate([V[some], np.ones((len(V[some]), 1))], axis=1)
+        for k in range(joints.shape[1]):
+            out[some] += weights[some, k : k + 1] * np.einsum("nij,nj->ni", rows[joints[some, k]], homogeneous)
     return out
 
 
@@ -861,10 +880,17 @@ class Surface(Skinned):
         super().__init__(m.skeleton, V, joints, weights)
         self.cell = np.concatenate([la.cell for la in layers])
         starts = np.cumsum([0] + [len(la.V) for la in layers[:-1]])
-        # column by column, as the faces are read
+        # column by column, as the faces are read; the same in every frame, which who looks at many can go by (gpu.py)
         self.faces = np.asfortranarray(np.concatenate([la.F.astype(np.int64) + s for la, s in zip(layers, starts)]))
+        self.faces.flags.writeable = False
         self._bound = {}
         self._lock = threading.Lock()
+
+    def __getstate__(self):  # for a worker process: a lock stays where it is
+        return {name: value for name, value in vars(self).items() if name != "_lock"}
+
+    def __setstate__(self, state):
+        vars(self).update(state, _lock=threading.Lock())
 
     def bound(self, joints):
         """Which vertices follow the joints (a tuple) with more than half their weight: an anchor's region, worked
@@ -881,11 +907,15 @@ class Surface(Skinned):
 def floor_offset(skeleton, layers, local_q, lift=0.0, step=3):
     """Root translation that rests the lowest point of the posed figure `lift` metres above the floor."""
     matrices = skin_matrices(skeleton, world_matrices(skeleton, local_q))
-    low = min(
-        skin(la.V[::step].astype(np.float64), la.joints[::step], la.weights[::step], matrices)[:, 1].min()
-        for la in layers.values()
-    )
+    low = _sampled(Own(skeleton), Own(layers), step).lowest(matrices, np.array([0.0, 1.0, 0.0]))[1]
     return np.array([0.0, lift - low, 0.0])
+
+
+@functools.lru_cache(maxsize=4)
+def _sampled(skeleton, layers, step):
+    """Every `step`-th vertex of a model's layers."""
+    parts = ([getattr(la, a)[::step] for la in layers.it.values()] for a in ("V", "joints", "weights"))
+    return Skinned(skeleton.it, *map(np.concatenate, parts))
 
 
 MET = 1e-6  # metres: holds a translation meets this closely leave the figure as it is turned
@@ -895,28 +925,48 @@ TURNS = 50  # Gauss-Newton steps at most; ends sooner on a step under 1e-12 radi
 def eased(skeleton, q, joints=None):
     """`q` with the in-between joints of `joints` (of all, without them) at equal shares of their joint's rotation, and
     with the joints that ride on a bone turned back to the orientation they keep."""
-    for joint in skeleton.eases if joints is None else joints:
-        between = skeleton.eases.get(joint, ())
-        for step, helper in enumerate(between, start=1):
-            q[helper] = slerp(IDENTITY, q[joint], step / (len(between) + 1))
-    for rider, kept in skeleton.keeps.items():
-        q[rider] = _between(skeleton.parents, q, skeleton.parents[rider], kept)
+    (of, helpers, shares), riders = _helpers(Own(skeleton))
+    if joints is not None:
+        own = np.isin(of, list(joints))
+        of, helpers, shares = of[own], helpers[own], shares[own]
+    q[helpers] = slerp(IDENTITY, q[of], shares[:, None])
+    turns = q.tolist()  # and one by one in plain numbers: for four of them NumPy takes longer to begin than to work
+    for rider, way in riders:
+        out = fit.IDENTITY
+        for joint, back in way:
+            x, y, z, w = turns[joint]
+            out = fit.multiply(out, (-x, -y, -z, w) if back else (x, y, z, w))
+        q[rider] = turns[rider] = out
     return q
 
 
-def _between(parents, q, a, b):
-    """The rotation from the axes of joint `a` to those of joint `b`, from the local rotations `q` of the joints between
-    them."""
-    ups, out = [], IDENTITY  # parents come before their children: the later of the two hangs lower
+@functools.lru_cache(maxsize=8)
+def _helpers(own):
+    """Of a skeleton: its in-between joints, as (the joint each has a share of, itself, the share), and its riders, each
+    with the way from the bone it rides on to the joint it keeps the orientation of (`_way`)."""
+    skeleton = own.it
+    shared = [
+        (joint, helper, step / (len(between) + 1))
+        for joint, between in skeleton.eases.items()
+        for step, helper in enumerate(between, start=1)
+    ]
+    of, helpers, shares = np.array(shared, float).reshape(-1, 3).T
+    riders = [(rider, _way(skeleton.parents, skeleton.parents[rider], kept)) for rider, kept in skeleton.keeps.items()]
+    return (of.astype(int), helpers.astype(int), shares), riders
+
+
+def _way(parents, a, b):
+    """The joints whose local rotations, multiplied in this order, lead from the axes of joint `a` to those of joint
+    `b`: [(joint, whether it is turned back)]."""
+    ups, downs = [], []  # parents come before their children: the later of the two hangs lower
     while a != b:
         if a > b:
-            out, a = qmul(out, qconj(q[a])), parents[a]
+            ups.append((a, True))
+            a = parents[a]
         else:
-            ups.append(b)
+            downs.append((b, False))
             b = parents[b]
-    for joint in reversed(ups):
-        out = qmul(out, q[joint])
-    return out
+    return ups + downs[::-1]
 
 
 def turned(local_q, turn):

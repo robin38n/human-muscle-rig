@@ -158,6 +158,36 @@ def test_an_unknown_joint_is_named_with_its_pose(tmp_path):
         pose.Motion(chain_skeleton(), path).local("typo")
 
 
+def test_what_fits_on_a_line_stands_on_one():
+    def one(value):
+        return json.dumps(value, ensure_ascii=False)
+
+    def laid_out(value, width, depth=0, prefix=0):  # every line written to see whether it fits
+        if not isinstance(value, (dict, list)) or depth + prefix + len(one(value)) <= width:
+            return one(value)
+        pad, is_dict = " " * (depth + 1), isinstance(value, dict)
+        entries = value.items() if is_dict else ((None, v) for v in value)
+        items = [
+            pad + (f"{one(k)}: " if is_dict else "") + laid_out(v, width, depth + 1, len(one(k)) + 2 if is_dict else 0)
+            for k, v in entries
+        ]
+        return f"{'{' if is_dict else '['}\n" + ",\n".join(items) + f"\n{' ' * depth}{'}' if is_dict else ']'}"
+
+    rng = np.random.default_rng(6)
+
+    def made(depth):
+        kind = rng.integers(0, 3 if depth else 1)
+        if kind == 0:
+            return [None, True, 0.1, 12, 'ä"' * int(rng.integers(0, 30))][rng.integers(0, 5)]
+        values = [made(depth - 1) for _ in range(rng.choice([0, 1, 3, 12]))]
+        return values if kind == 1 else {f"k{i}é": value for i, value in enumerate(values)}
+
+    for width in (12, 40, 100):
+        for _ in range(60):
+            value = made(4)
+            assert examples.dumps(value, width) == laid_out(value, width) + "\n"
+
+
 def test_a_later_path_replaces_a_name(tmp_path):
     (tmp_path / "base.yaml").write_text(
         "poses:\n  bent: {j1: {flexion: 40}}\n  deeper: {base: bent, j2: {flexion: 10}}\n"

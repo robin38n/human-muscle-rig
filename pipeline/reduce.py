@@ -2,7 +2,11 @@
 (or the root's translation) the neighbouring keys give back within a bound gets no key there. Rotations are
 interpolated by slerp as glTF does, translations linearly."""
 
+import threading
+
 import numpy as np
+
+from . import trace
 
 ROTATION_BOUND = 0.002  # degrees, per joint and frame
 TRANSLATION_BOUND = 1e-5  # metres, of the root and frame
@@ -51,7 +55,17 @@ def rotation_keys(q, bound=ROTATION_BOUND):
     gets one key."""
     if len(q) < 2 or (q == q[0]).all():
         return [0]
-    return _keys(q, bound, slerp, _angle)
+    with _turn:
+        return list(_rotation_keys(q.astype(float).tobytes(), bound))
+
+
+_turn = threading.Lock()  # the GLB and the USDZ files are written at once and ask for the same joints
+
+
+@trace.once
+def _rotation_keys(rotations, bound):
+    """The keys of a joint's rotations, by their bytes: five files hold each clip, and ask for each joint's once."""
+    return _keys(np.frombuffer(rotations).reshape(-1, 4), bound, slerp, _angle)
 
 
 def translation_keys(v, bound=TRANSLATION_BOUND):

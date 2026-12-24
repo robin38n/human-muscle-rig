@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from scipy.spatial import cKDTree
 
-from pipeline import pose, skin
+from pipeline import pose, rig, skin
 from tests.shapes import armed_skeleton, box, chain_skeleton, tiny_model
 
 
@@ -35,6 +35,15 @@ def test_rest_pose_leaves_everything_in_place():
     q = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
     matrices = pose.skin_matrices(sk, pose.world_matrices(sk, q))
     assert np.allclose(matrices, np.eye(4))
+
+
+def test_many_points_are_skinned_as_few(monkeypatch):
+    rng = np.random.default_rng(2)
+    V, joints, weights = rng.normal(size=(50, 3)), rng.integers(0, 3, (50, 4)), rng.dirichlet(np.ones(4), 50)
+    matrices = rng.normal(size=(3, 4, 4))
+    expected = pose.skin(V, joints, weights, matrices)
+    monkeypatch.setattr(pose, "SKINNED", 7)
+    assert np.allclose(pose.skin(V, joints, weights, matrices), expected, rtol=1e-14, atol=1e-14)
 
 
 def test_a_limb_moved_in_a_posed_body_lies_where_posing_the_whole_body_puts_it():
@@ -71,6 +80,59 @@ def test_dropped_weight_goes_to_neighbouring_joints():
     assert dense[1] > 0.25 and dense[4] > 0.2
     position = np.arange(6)
     assert abs(dense @ position - W[0] @ position) < 0.1  # mean position along the chain barely moves
+
+
+def test_every_weight_dropped_goes_where_a_walk_joint_by_joint_puts_it():
+    parents = [-1, 0, 1, 2, 1, 4, 5, 1, 7]  # a trunk with three limbs
+    hops = np.zeros((9, 9))
+    for a in range(9):
+        for b in range(9):
+            up = [[j] for j in (a, b)]
+            for way in up:
+                while parents[way[-1]] >= 0:
+                    way.append(parents[way[-1]])
+            hops[a, b] = min(up[0].index(j) + up[1].index(j) for j in set(up[0]) & set(up[1]))
+    rng = np.random.default_rng(3)
+    W = rng.dirichlet(np.full(9, 0.6), 300)
+    joints, weights = skin.top_influences(W, parents)
+    for own, j, found in zip(W, joints, weights):
+        w = np.where(own < 1e-4, 0, own)
+        while (w > 0).sum() > 4:
+            drop = min(np.flatnonzero(w), key=lambda j: w[j])
+            share, w[drop] = w[drop], 0.0
+            near = sorted(np.flatnonzero(w), key=lambda k: (hops[drop, k], k))[:2]
+            near = [k for k in near if hops[drop, k] <= hops[drop, near[0]] + 1]
+            inverse = np.array([1 / hops[drop, k] for k in near])
+            w[near] += share * inverse / inverse.sum()
+        dense = np.zeros(9)
+        np.add.at(dense, j, found)
+        assert np.allclose(dense, w / w.sum(), atol=1e-6)
+
+
+def test_a_weight_field_read_from_its_file_is_the_one_written(tmp_path):
+    rng = np.random.default_rng(0)
+    values = rng.uniform(size=(4, 5, 6, 7)).astype(np.float32)
+    values[rng.uniform(size=(4, 5, 6)) < 0.6] = 0  # cells and joints without any weight
+    values[..., [2, 5]] = 0
+    limb, one = rng.integers(-1, 3, (4, 5, 6)), rng.uniform(size=(4, 5, 6)) < 0.5
+    made = skin.Field(values, np.array([-0.2, 0.1, 0.3]), 0.00375, limb, np.arange(9), one)
+    made.save(tmp_path / "field.npz")
+    read = skin.Field.load(tmp_path / "field.npz")
+    for name in ("values", "origin", "limb", "structure_limb", "one_piece"):
+        a, b = getattr(made, name), getattr(read, name)
+        assert a.dtype == b.dtype and np.array_equal(a, b), name
+    assert read.spacing == made.spacing
+
+
+def test_the_cells_of_the_weight_field_take_the_mean_of_their_bones():
+    rng = np.random.default_rng(1)
+    part = rng.integers(0, 4, (6, 9, 12)) * (rng.uniform(size=(6, 9, 12)) < 0.4)
+    table = np.vstack([np.zeros(5), rng.dirichlet(np.ones(5), 3)]).astype(np.float32)
+    pads = [(0, 0)] * 3
+    fraction = skin._block_mean((part > 0).astype(np.float32), pads)
+    found = skin._of_bones(part, table, fraction, pads)
+    expected = np.stack([skin._block_mean(table[part, j], pads) for j in range(5)], axis=-1)
+    assert np.allclose(found, expected / np.maximum(fraction, 1e-6)[..., None], atol=1e-6)
 
 
 def test_unknown_rotation_in_a_pose_is_an_error(tmp_path):
@@ -381,6 +443,27 @@ def test_folded_runs_the_joints_share_with_the_angle_round_the_axis_on_the_inner
     assert np.allclose(folded[1, [1, 3]], [0.45, 0.3])  # the joint's side keeps its proportions
     beyond = np.array([[0.0, 1.0, 0.25]])  # on the inner side, beyond `far`
     assert np.allclose(skin.folded(W[:1], beyond, sk, 1, 0.1, 0.2), W[:1])
+
+
+def test_joints_that_ease_and_ride_turn_as_worked_out_one_by_one():
+    sk = armed_skeleton()
+    n = len(sk.names)
+    sk = rig.replace(sk, eases={2: [n, n + 1], 3: [n + 2]}, keeps={n + 3: 0, n + 4: 6}, names=[*sk.names, *"abcde"],
+                     parents=[*sk.parents, sk.parents[2], sk.parents[2], sk.parents[3], 3, 2])  # fmt: skip
+    q = np.random.default_rng(4).normal(size=(n + 5, 4))
+    q /= np.linalg.norm(q, axis=1, keepdims=True)
+    world = lambda q, j: pose.IDENTITY if j < 0 else pose.qmul(world(q, sk.parents[j]), q[j])  # noqa: E731
+    for joints in (None, [3]):
+        found, expected = pose.eased(sk, q.copy(), joints), q.copy()
+        for joint, between in sk.eases.items():
+            for step, helper in enumerate(between, start=1):
+                if joints is None or joint in joints:
+                    expected[helper] = pose.slerp(pose.IDENTITY, q[joint], step / (len(between) + 1))
+        for rider, kept in sk.keeps.items():
+            turned = world(found, rider)
+            assert np.allclose(turned * np.sign(turned @ world(expected, kept)), world(expected, kept), atol=1e-12)
+            expected[rider] = found[rider]
+        assert np.allclose(found, expected, atol=1e-15)
 
 
 def test_in_between_joints_take_equal_shares_of_the_rotation(tmp_path):
