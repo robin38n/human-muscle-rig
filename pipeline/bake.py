@@ -22,6 +22,7 @@ from . import (
     metadata,
     model,
     pose,
+    tables,
     timing,
     trace,
 )
@@ -82,11 +83,10 @@ def baked(m, motion, poses, clips, setups):
 def renders(release, motion, poses, out, log):
     """Blender renders of every pose and of each clip at its `check_at` times (else at its keys), on both models, in
     out/renders/. A render whose scene is unchanged is kept; those of earlier runs that no longer apply are removed."""
-    import yaml
 
     from . import fixtures, render
 
-    spec = yaml.safe_load(open(RIG / "shots.yaml", encoding="utf-8"))
+    spec = tables.read(RIG / "shots.yaml")
     look = {"highlightColor": spec["highlight_color"], "roleColors": spec["role_colors"],
             "xrayOpacity": spec["xray_opacity"]}  # fmt: skip
     width, height = spec["size"]

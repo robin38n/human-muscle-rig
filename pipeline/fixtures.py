@@ -9,9 +9,8 @@ import math
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
-import yaml
 
-from . import anchors, catalog, metadata, pose, stretch
+from . import anchors, catalog, metadata, pose, stretch, tables, trace
 from .paths import BUILD, RIG
 
 VERTICES_PER_LAYER = 400
@@ -126,7 +125,7 @@ def role_paint(roles, ramps, patches, cell_of, surfaces):
 def shots(release, motion=None, attachments=None):
     """Every shot of rig/shots.yaml: `shots` on the full model, `lite` on the lighter one (normal view only)."""
     m, clips = release.rigged, release.clips
-    spec = yaml.safe_load(open(RIG / "shots.yaml", encoding="utf-8"))
+    spec = tables.read(RIG / "shots.yaml")
     motion = pose.Motion.of(m) if motion is None else motion
     width, height = spec["size"]
     names = {i.id for i in m.instances}
@@ -341,7 +340,7 @@ def write(release, motion=None, attachments=None):
         with open(reference_path(variant), "w", encoding="utf-8") as f:
             json.dump(data, f)
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with ThreadPoolExecutor(max_workers=2, initializer=trace.heirs()) as pool:
         refs = [pool.submit(write_ref, variant) for variant in ("full", "lite")]
         shot_data = shots(release, motion=motion, attachments=attachments)
         with open(out / "shots.json", "w", encoding="utf-8") as f:

@@ -8,9 +8,8 @@ model space; the lids over it are lids.py's.
 import functools
 
 import numpy as np
-import yaml
 
-from . import meshops
+from . import meshops, tables
 from .paths import CATALOG
 
 AROUND = ("extraocular_muscles",)  # structures of the source that lie on its globe
@@ -21,7 +20,7 @@ ROUND, RINGS = 24, 11  # corners round the eye, and rings of them from the back 
 
 @functools.cache
 def spec():
-    given = yaml.safe_load(open(CATALOG / "sheets.yaml", encoding="utf-8"))["eye"]
+    given = tables.read(CATALOG / "sheets.yaml")["eye"]
     return {k: np.array(v, float) / 1000 if np.ndim(v) else v for k, v in given.items()}
 
 

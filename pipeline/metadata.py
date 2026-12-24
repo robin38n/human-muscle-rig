@@ -7,9 +7,22 @@ import re
 
 import jsonschema
 import numpy as np
-import yaml
 
-from . import anchors, balance, bp3d, catalog, export_glb, export_usd, limits, model, older, pose, props, stretch
+from . import (
+    anchors,
+    balance,
+    bp3d,
+    catalog,
+    export_glb,
+    export_usd,
+    limits,
+    model,
+    older,
+    pose,
+    props,
+    stretch,
+    tables,
+)
 from .paths import BODY, CARRIED, RIG, ROOT
 
 SIDE = {"r": "right", "l": "left", "m": "midline"}
@@ -102,7 +115,7 @@ def usage(instances, motion, path=RIG / "usage.yaml"):
     use: {role: {structure id: intensity}} in the roles drives, assists, holds, ids in catalog order. An intensity
     the file does not give comes from the role (`derived`), scaled so that drives sits at the entry's `bound`.
     """
-    spec = yaml.safe_load(open(path, encoding="utf-8"))
+    spec = tables.read(path)
     groups = {g["id"]: g for g in catalog.groups()}
     order = {i.id: n for n, i in enumerate(instances)}
     out = ({}, {})

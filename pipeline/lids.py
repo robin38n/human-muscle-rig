@@ -10,12 +10,11 @@ front.
 import functools
 
 import numpy as np
-import yaml
 from scipy import ndimage
 from scipy.interpolate import PchipInterpolator, RBFInterpolator, RegularGridInterpolator
 from scipy.spatial import cKDTree
 
-from . import eyes, meshops
+from . import eyes, meshops, tables
 from .paths import BODY, CARRIED, CATALOG
 
 STEP = 0.0003  # metres between the points of the surface
@@ -37,7 +36,7 @@ FULL = 0.58  # how full the margins are between the corners, which this sets at 
 
 @functools.cache
 def spec():
-    given = yaml.safe_load(open(CATALOG / "sheets.yaml", encoding="utf-8"))["lids"]
+    given = tables.read(CATALOG / "sheets.yaml")["lids"]
     own = {k: np.array(v, float) / 1000 for k, v in given.items()}
     if CARRIED:
         from . import shape

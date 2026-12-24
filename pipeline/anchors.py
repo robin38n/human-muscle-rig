@@ -10,9 +10,8 @@ import functools
 from dataclasses import dataclass, field, replace
 
 import numpy as np
-import yaml
 
-from . import limbs, limits, pose, props
+from . import limbs, limits, pose, props, tables
 from .paths import BODIES, RIG
 from .rig import MIRROR_POINT
 
@@ -99,7 +98,7 @@ def _region(skeleton, names, side):
 def load(skeleton, path=RIG / "anchors.yaml"):
     """{name: Anchor} of rig/anchors.yaml on the skeleton's body (`carried`), and `body` for the whole surface."""
     out = {"body": Anchor("body", region=tuple(range(len(skeleton.names))))}
-    out.update(parse(skeleton, carried(skeleton, yaml.safe_load(open(path, encoding="utf-8"))["anchors"])))
+    out.update(parse(skeleton, carried(skeleton, tables.read(path)["anchors"])))
     for name in list(out):
         if hand := ring_hand(skeleton, out, name):
             out[name] = replace(out[name], along=tuple(pose.rounded(hand[0])), back=tuple(pose.rounded(hand[1])))

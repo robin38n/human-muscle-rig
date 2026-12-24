@@ -11,9 +11,8 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 import numpy as np
-import yaml
 
-from . import meshops
+from . import meshops, tables
 from .paths import NAME, RIG
 
 FLOOR = "floor"  # held like a prop and there in every setup: the plane y = 0
@@ -564,7 +563,7 @@ def files(setup):
 
 def finishes():
     """What equipment is made of, {finish: its look}, as rig/finishes.yaml has it and the metadata lists it."""
-    return yaml.safe_load(open(RIG / "finishes.yaml", encoding="utf-8"))
+    return tables.read(RIG / "finishes.yaml")
 
 
 def materials():

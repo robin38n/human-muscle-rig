@@ -15,7 +15,7 @@ from typing import NamedTuple
 import numpy as np
 import yaml
 
-from . import pose
+from . import pose, tables
 from .paths import RIG
 
 PATH = RIG / "limits.yaml"
@@ -34,7 +34,7 @@ SECTIONS = ("limits", "together", "contact")
 
 @functools.lru_cache(maxsize=16)
 def _parsed(raw):
-    data = yaml.safe_load(raw.decode("utf-8"))
+    data = yaml.load(raw, tables.LOADER)
     if unknown := set(data) - set(SECTIONS):
         raise ValueError(f"limits: unknown section {sorted(unknown)[0]!r}")
     return data

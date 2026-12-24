@@ -1,10 +1,8 @@
 """Load and validate the structure catalog."""
 
-import functools
 from dataclasses import dataclass, field
 
-import yaml
-
+from . import tables
 from .paths import CATALOG
 
 COVER = ("fat", "skin")  # the layers over the model's own, made by cover.py: the skin and the fat beneath it
@@ -77,7 +75,13 @@ class Structure:
 
 
 def load(path=CATALOG / "structures.yaml"):
-    raw = yaml.safe_load(open(path, encoding="utf-8"))["structures"]
+    """The structures of the catalog, checked."""
+    return list(_structures(path))
+
+
+@tables.once
+def _structures(path):
+    raw = tables.read(path)["structures"]
     structures, seen_ids, seen_cells = [], set(), {}
     for entry in raw:
         entry = dict(entry)
@@ -130,17 +134,22 @@ def load(path=CATALOG / "structures.yaml"):
         for cover in s.surface:
             if layer_of.get(cover) != "connective":
                 raise ValueError(f"{s.id}: surface {cover!r} is not a connective structure")
-    return structures
+    return tuple(structures)
 
 
-@functools.cache
 def colors():
     """{palette cell: default colour} of the structures that have one of their own."""
     return {cell: s.color for s in load() if s.color for _, cell, _ in s.instances}
 
 
 def groups(path=CATALOG / "groups.yaml"):
-    return yaml.safe_load(open(path, encoding="utf-8"))["groups"]
+    """The groups of the catalog as its file lists them."""
+    return _groups(path)
+
+
+@tables.once
+def _groups(path):
+    return tables.read(path)["groups"]
 
 
 def surfaces(structures):
