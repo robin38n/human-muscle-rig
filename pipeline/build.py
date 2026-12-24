@@ -1,6 +1,7 @@
 """Build the release files into unreleased/dist/ (paths.DIST), apart from the last release in dist/."""
 
 import copy
+import functools
 import hashlib
 import json
 import os
@@ -119,6 +120,38 @@ def sample_clips(m, motion):
             }
         )
     return clips
+
+
+@functools.cache
+def _examples():
+    """The model and the examples' motion, for `_store_clips` and each of its workers."""
+    rigged = model.build(lambda line: None)
+    return rigged, pose.Motion.of(rigged)
+
+
+def _example_clip(name):
+    rigged, motion = _examples()
+    return sample_clips(rigged, motion.only([], [name]))[0]
+
+
+def _store_clips():
+    """Sample the examples' clips, each in a worker, and meanwhile work out the values that ports are held to."""
+    rigged, motion = _examples()
+    with parallel.threads(1) as pool:
+        written = pool.submit(ports.write, BUILD / "ports.json", rigged, motion)
+        clips = list(parallel.imap(_example_clip, motion.clips))
+        written.result()
+    # as from a worker also where one job left them to this process: what they share in memory shows in the bytes
+    clips = [pickle.loads(pickle.dumps(clip, protocol=pickle.HIGHEST_PROTOCOL)) for clip in clips]
+    (BUILD / "clips.pkl").write_bytes(pickle.dumps(clips, protocol=pickle.HIGHEST_PROTOCOL))
+
+
+def example_clips(log=print):
+    """The examples' clips as `sample_clips` gives them, kept with build/ports.json while what placing them used stands
+    (kept.apart): an edit of what writes the files of the release leaves them."""
+    stored = BUILD / "clips.pkl"
+    kept.apart("clips", "build._store_clips", [stored, BUILD / "ports.json"], log)
+    return pickle.loads(stored.read_bytes())
 
 
 def _gltf_transform():
@@ -273,7 +306,7 @@ def patched(log=print, body=BODY):
     return pickle.loads(stored.read_bytes())
 
 
-def models(log=print, *, rigged=None, motion=None):
+def models(log=print, *, rigged=None):
     """Both models with their patches cut in, and the clips, without writing files."""
     if rigged is None:
         rigged = timing.timed("model", model.build, log)
@@ -281,14 +314,16 @@ def models(log=print, *, rigged=None, motion=None):
             from . import carry  # it needs this module
 
             carry.run(log)  # the examples on another body than the one they are written on
-    motion = pose.Motion.of(rigged) if motion is None else motion
-    clips = timing.timed("sample clips", sample_clips, rigged, motion)
     # the copies at patch borders would join the every-third-vertex sample of the floor rule and the structures'
     # contacts with the bones, so placement and stretch paths stay on the rigged model
-    full, light, found = timing.timed("patches", patched, log)
+    with parallel.threads(1) as pool:  # beside the other models, which take minutes where they are made anew
+        clips = pool.submit(timing.timed, "clips", example_clips, log)
+        full, light, found = timing.timed("patches", patched, log)
+        over = timing.timed("cover", cover.build, log)
+        clips = clips.result()
     for variant, listed in found.items():
         log(f"patches on the {variant} model: {len(listed)} cells, {sum(p['faces'] for p in listed)} faces")
-    return Release(rigged, full, light, clips, found, timing.timed("cover", cover.build, log), cover.head(log))
+    return Release(rigged, full, light, clips, found, over, cover.head(log))
 
 
 def listed_patches(found):
@@ -340,7 +375,7 @@ def run(log=print):
 
         carry.run(log)  # the examples on another body than the one they are written on
     motion = timing.timed("build: motion load", pose.Motion.of, rigged)
-    release = timing.timed("build: models", models, log, rigged=rigged, motion=motion)
+    release = timing.timed("build: models", models, log, rigged=rigged)
     m, light, clips = release.rigged, release.lite, release.clips
     meta = info()
     lighter, plain_head = metadata.lite_files(NAME), metadata.head_files(NAME)
@@ -487,7 +522,7 @@ def run(log=print):
         pose.load(RIG / "motion", strict=True)  # the repo's own motion files are in the public format too
         shown = examples.examples(motion)
         _write_if_changed(DIST / meta["files"]["motion"], examples.dumps(shown))
-        ports.write(DIST / meta["files"]["ports"], m, motion)
+        _write_if_changed(DIST / meta["files"]["ports"], (BUILD / "ports.json").read_bytes())
         _write_if_changed(
             DIST / meta["files"]["notice"], release_notice((ROOT / "NOTICE.md").read_text(encoding="utf-8"))
         )

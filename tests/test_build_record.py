@@ -71,6 +71,13 @@ def test_the_record_names_what_was_built_and_only_its_time_differs_between_two_r
     assert text.replace("21:00:05", "21:07:09") == path.read_text()
 
 
+@pytest.mark.skipif(not kept.where("build").exists(), reason="build the model first")
+def test_a_build_takes_the_examples_clips_as_they_were_kept():
+    """An edit of what writes the files had all of them placed and sampled anew, two fifths of such a build."""
+    ran = json.loads(kept.where("build").read_text(encoding="utf-8"))["used"]["code"]["pipeline/build.py"]
+    assert "run" in ran and "sample_clips" not in ran
+
+
 @built
 def test_the_shipped_record_is_listed_summed_and_describes_the_shipped_files():
     meta = json.loads(META.read_text())
