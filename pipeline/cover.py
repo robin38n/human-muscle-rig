@@ -63,6 +63,7 @@ WAVES = 0.018  # metres over which the skin of a carried body is evened out
 # shares of her stature between which her waist lies and over which it begins and ends, and the metres over which the
 # skin is evened out there up and down the body
 WAIST, WAIST_EVEN = (0.55, 0.70, 0.04), 0.04
+LEVEL = 0.02  # and the metres over which it is before, where it is laid on what is beneath
 CUFF = 0.06  # metres before the finer skin of head, hands and feet over which that padding thins
 GROIN_OPEN = 0.025  # radius of the ball that the groin is opened with: what is thinner there goes
 GROIN_BELOW, GROIN_ABOVE = 0.15, 0.02  # metres below and above the pubic symphysis where it is opened
@@ -321,7 +322,22 @@ def _laid(body, m, skeleton, structure_limb, occ, seg, close, log):
     out *= way
     source *= 1 - way
     out += source
+    if form.spec():
+        _upright(out, limb == 0, (ys - rows[0]) / np.ptp(rows), body.grid.h)
     return out, way
+
+
+def _upright(field, trunk, height, h):
+    """The metres outside of a carried body's skin evened out, in place, up and down its waist: the muscles over its hip
+    bones end at one level all round, as its measures do, and that showed as a line. `trunk`: the cells it is about;
+    `height`: share of the stature of each row."""
+    low, high, over = WAIST
+    rows, reach = np.flatnonzero((height > low) & (height < high)), int(4 * LEVEL / h)
+    own = slice(rows[0], rows[-1] + 1)
+    even = ndimage.gaussian_filter1d(field[:, own.start - reach : own.stop + reach], LEVEL / h, axis=1)
+    share = ndimage.gaussian_filter(trunk[:, own].astype(np.float32), outline.BORDER / h)
+    share *= outline._step(np.minimum(height[own] - low, high - height[own]) / over)[:, None]
+    field[:, own] += share * (even[:, reach:-reach] - field[:, own])
 
 
 def skin_solid(body, m, skeleton, structure_limb, regions, seg, log=print):
