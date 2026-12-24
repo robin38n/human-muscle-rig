@@ -356,16 +356,17 @@ describe.skipIf(!meta)("the comparison of both models", () => {
   });
 
   it("draws every pane from the one camera", () => {
-    const { v, touched, camera } = viewer(m);
+    const { v, touched } = viewer(m);
     v.setCompare(true);
     v.render();
-    camera.position.set(3, 1, 2); // the camera moves, whichever half turned it
+    // the camera moves, whichever half turned it
+    v.setState({ camera: { type: "perspective", position: [3, 1, 2], target: [0, 1, 0], fov: 35 } });
     v.render();
     const [a, b, c, d] = touched.drawn;
     expect([a.camera === b.camera, b.camera === c.camera, c.camera === d.camera]).toEqual([true, true, true]);
-    expect(c.position).toEqual([3, 1, 2]);
+    expect(c.position).toEqual([3, 1, 2].map((x) => expect.closeTo(x, 9)));
     expect(d.position).toEqual(c.position);
-    expect(v.state().camera.position).toEqual([3, 1, 2]);
+    expect(v.state().camera.position).toEqual(c.position);
   });
 
   it("selects in both, whichever half is clicked", () => {
@@ -414,70 +415,34 @@ describe.skipIf(!meta)("the comparison of both models", () => {
   });
 
   describe("the camera", () => {
-    const withBar = () => {
-      const bar = new THREE.Group();
-      bar.add(new THREE.Mesh(new THREE.BoxGeometry(2, 0.1, 0.1)));
-      bar.position.set(0, 2.2, 0.5);
-      return viewer(m, "full", new Map([["pullup_bar", bar]]));
-    };
-
-    it("is backed off once on entering, for the figure and the equipment of its setup", () => {
-      const { v, touched } = withBar();
-      v.setPose({ pose: "chin_up_hang" });
+    it("is backed off on entering where a half would cut the figure, and comes back on leaving", () => {
+      const { v, view, whole } = viewer(m);
+      v.selectPose("t_pose");
+      const alone = view.sight.span;
       v.setCompare(true);
+      expect(whole()).toBe(true);
+      expect(view.sight.span).toBeGreaterThan(1.2 * alone); // a half is too narrow for the arms
+      const split = view.sight.span;
       v.setCompare(true); // no change
-      expect(touched.fits).toHaveLength(1);
-      expect(touched.fits[0].min.x).toBeCloseTo(-1); // the ends of the bar
-      expect(touched.fits[0].max.y).toBeCloseTo(2.25);
+      expect(view.sight.span).toBe(split);
+      v.setCompare(false);
+      expect(view.sight.span).toBeCloseTo(alone);
     });
 
-    it("is left alone on leaving, on switching models and where no equipment is in the way", () => {
-      const { v, touched } = withBar();
-      v.setVariant("lite");
-      v.setCompare(true); // from the lighter model: entering all the same
-      v.setCompare(false);
-      v.setVariant("full");
-      expect(touched.fits).toHaveLength(1);
-      expect(touched.fits[0].max.x).toBeLessThan(0.5); // no setup shown: the figure only
+    it("keeps a close-up, which is chosen to cut the figure", () => {
+      const { v, view } = viewer(m);
+      v.navigate({ kind: "zoom", factor: 5 });
+      const close = { ...view.sight };
+      v.setCompare(true);
+      expect(view.sight).toEqual(close);
     });
 
     it("is the one a state records, also in the comparison", () => {
-      const { v, touched } = withBar();
+      const { v } = viewer(m);
       v.setState({ compare: true, camera: { type: "perspective", position: [1, 2, 3], target: [0, 1, 0], fov: 35 } });
-      expect([v.compare, touched.fits.length]).toEqual([true, 0]);
-      v.setCompare(false);
-      v.setState({ compare: true }); // a state without a camera enters like the button
-      expect(touched.fits).toHaveLength(1);
+      expect(v.compare).toBe(true);
+      expect(v.state().camera.position).toEqual([1, 2, 3].map((x) => expect.closeTo(x, 9)));
     });
-  });
-});
-
-describe.skipIf(!meta)("the whole figure on a small stage", () => {
-  const m = meta!;
-
-  it("is framed as its pose changes until the view is zoomed by hand, and again from a reset on", () => {
-    const { v, camera, touched } = viewer(m);
-    v.keepWhole(0.1);
-    v.selectPose("planche");
-    v.keepWhole(0.1);
-    expect(touched.wholes).toHaveLength(2);
-    camera.position.set(0, 1, 0.5); // closer
-    v.keepWhole(0.1);
-    expect(touched.wholes).toHaveLength(2);
-    v.resetView();
-    v.keepWhole(0.1);
-    expect(touched.wholes).toHaveLength(3);
-  });
-
-  it("is taken by all a clip passes through, which leaves the clip where it is", () => {
-    const { v, figures } = viewer(m);
-    const posed = v.figure.reaches().length;
-    v.selectClip("turn");
-    v.scrub(1);
-    const before = figures.full.boneByName.get("spine_01")!.quaternion.toArray();
-    expect(v.figure.reaches().length).toBeGreaterThan(5 * posed);
-    expect(figures.full.boneByName.get("spine_01")!.quaternion.toArray()).toEqual(before);
-    expect(v.figure.time).toBe(1);
   });
 });
 

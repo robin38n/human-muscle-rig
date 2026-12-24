@@ -9,19 +9,21 @@ export const PAN_STEP = 0.05; // of the figure's size, at most of the height in 
 export const NEAREST = 0.25; // metres from the camera to what it turns about
 export const FARTHEST = 12;
 
-type Preset = "front" | "back" | "left" | "right" | "top" | "bottom";
+export type Preset = "front" | "back" | "left" | "right" | "top" | "bottom";
 export type ScrollUse = "turn" | "zoom";
 
 /**
  * A move of the camera. Directions are the camera's: orbit `left` takes it round the figure to its left (the figure
  * seems to turn right), `up` higher; pan moves it in its picture plane. Zoom `factor` above 1 comes closer, towards
- * the client point `at` when given.
+ * the client point `at` when given; `notch`: by a mouse wheel, whose steps the view smooths. `side` looks from a side
+ * by azimuth and elevation in degrees, as `setView` has them; `preset` from one that has a name.
  */
 export type CameraAction =
   | { kind: "orbit"; left: number; up: number }
   | { kind: "pan"; right: number; up: number; unit: "step" | "pixel" }
-  | { kind: "zoom"; factor: number; at?: { x: number; y: number } }
+  | { kind: "zoom"; factor: number; at?: { x: number; y: number }; notch?: boolean }
   | { kind: "preset"; preset: Preset }
+  | { kind: "side"; azimuth: number; elevation: number }
   | { kind: "reset" }
   | { kind: "frame" };
 
@@ -125,10 +127,54 @@ export interface WheelLike {
   clientY: number;
 }
 
+/** What a drag on the stage does with the picture. */
+export type Drag = "orbit" | "pan" | "zoom";
+
+/**
+ * What a drag does, by its mouse button and the keys held as it begins. The first button, or a finger, turns the figure;
+ * with Shift it moves the picture and with Ctrl or Cmd it zooms, as viewers of medical images have it. The middle button
+ * moves the picture, as in CAD, and so does the right one.
+ */
+export function dragOf(button: number, { shiftKey, ctrlKey, metaKey }: Omit<KeyLike, "key" | "altKey">): Drag | null {
+  if (button === 1 || button === 2) return "pan";
+  if (button !== 0) return null;
+  return shiftKey ? "pan" : ctrlKey || metaKey ? "zoom" : "orbit";
+}
+
+const DRAG_ZOOM = 0.006; // a drag up or down by 115 px doubles or halves
+
+/**
+ * The camera's move for a drag by `x` and `y` pixels on a canvas `height` pixels high: a turn round the figure over the
+ * canvas's height, the picture under the pointer, or a zoom at `from`, where the drag began, closer as it goes up.
+ */
+export function dragAction(
+  drag: Drag,
+  x: number,
+  y: number,
+  height: number,
+  from: { x: number; y: number },
+): CameraAction {
+  if (drag === "pan") return { kind: "pan", right: -x, up: y, unit: "pixel" };
+  if (drag === "zoom") return { kind: "zoom", factor: Math.exp(-y * DRAG_ZOOM), at: from };
+  const k = (2 * Math.PI) / Math.max(height, 1);
+  return { kind: "orbit", left: x * k, up: y * k };
+}
+
+/** The camera's moves for two fingers that were at `was` and are at `now`: the picture goes with them. */
+export function pinchActions(was: { x: number; y: number }[], now: { x: number; y: number }[]): CameraAction[] {
+  const middle = ([a, b]: { x: number; y: number }[]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const apart = ([a, b]: { x: number; y: number }[]) => Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1);
+  const [from, at] = [middle(was), middle(now)];
+  return [
+    { kind: "pan", right: from.x - at.x, up: at.y - from.y, unit: "pixel" },
+    { kind: "zoom", factor: apart(now) / apart(was), at },
+  ];
+}
+
 const LINE = 16; // pixels a line of wheel delta counts for, as three.js has it
 const PINCH = 0.01; // a pinch's delta is about -100 ln(scale): this follows the fingers
 const PINCH_MOST = 10; // per event, so that Ctrl and a mouse wheel's big notches do not jump
-const SCROLL_ZOOM = 0.002; // two-finger scroll set to zoom: 50 px a tenth
+const SCROLL_ZOOM = 0.003; // two-finger scroll set to zoom: 50 px, or a mouse wheel's notch, by a sixth
 const SCROLL_MOST = 50;
 const TURN = Math.PI; // radians a scroll over the canvas's height turns: a full turn over two heights
 const TURN_MOST = 100;
@@ -172,7 +218,9 @@ export function wheelAction(e: WheelLike, use: ScrollUse, notch: boolean, height
   if (e.ctrlKey || e.metaKey) return y ? { kind: "zoom", factor: Math.exp(-clamp(y, PINCH_MOST) * PINCH), at } : null;
   if (e.shiftKey) return x || y ? { kind: "pan", right: x, up: -y, unit: "pixel" } : null;
   if (notch || use === "zoom") {
-    return y ? { kind: "zoom", factor: Math.exp(-clamp(y, SCROLL_MOST) * SCROLL_ZOOM), at } : null;
+    return y
+      ? { kind: "zoom", factor: Math.exp(-clamp(y, SCROLL_MOST) * SCROLL_ZOOM), at, ...(notch && { notch }) }
+      : null;
   }
   if (!x && !y) return null;
   const k = TURN / Math.max(height, 1);
@@ -209,6 +257,7 @@ export function sideOf(azimuth: number, elevation: number): ViewNote {
 export function noteOf(action: CameraAction, view: { azimuth: number; elevation: number }, part = false): ViewNote {
   switch (action.kind) {
     case "preset":
+    case "side":
     case "orbit":
       return sideOf(view.azimuth, view.elevation);
     case "zoom":

@@ -41,13 +41,14 @@ const browserClock: Clock = {
 
 /** One press held at a time: `press` steps at once and, for orbit, pan and zoom, moves on while held; `release` stops. */
 export class Hold {
-  #act: (action: CameraAction) => void;
+  #act: (action: CameraAction, step: boolean) => void;
   #clock: Clock;
   #action: Held | null = null;
   #last = 0; // when the motion was last drawn to (the end of the wait at first)
   #frame = 0;
 
-  constructor(act: (action: CameraAction) => void, clock: Clock = browserClock) {
+  /** `act` hears each step, and then (not `step`) the shares of steps that make the motion. */
+  constructor(act: (action: CameraAction, step: boolean) => void, clock: Clock = browserClock) {
     this.#act = act;
     this.#clock = clock;
   }
@@ -58,7 +59,7 @@ export class Hold {
 
   press(action: CameraAction) {
     this.release();
-    this.#act(action);
+    this.#act(action, true);
     if (!holds(action)) return;
     this.#action = action;
     this.#last = this.#clock.now() + HOLD_DELAY;
@@ -76,7 +77,7 @@ export class Hold {
     const now = this.#clock.now();
     if (now > this.#last) {
       const ms = Math.min(now - this.#last, FRAME_MOST);
-      this.#act(share(action, (HOLD_RATE[action.kind] * ms) / 1000));
+      this.#act(share(action, (HOLD_RATE[action.kind] * ms) / 1000), false);
       this.#last = now;
     }
     this.#frame = this.#clock.frame(this.#tick);

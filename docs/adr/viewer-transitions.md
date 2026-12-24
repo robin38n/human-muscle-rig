@@ -1,0 +1,13 @@
+# Transitions
+
+How the figure gets from what it shows to what was chosen, and the view with it (`src/engine/passage.ts`, `src/engine/glide.ts`; GLOSSARY.md, "Passage").
+
+- **Chosen at once, drawn on its way.** A pose or clip is the figure's from the press on: the list, the sliders, the colours, a copied state and the next key have it. Only the picture follows, in 0.4 to 1 s, the longer the farther some joint has to go. So nothing waits for a movement to end, and holding a key steps through a list as fast as before.
+- **What is missing fades** (inertialization: D. Bollo, "High-Performance Animation Transitions in 'Gears of War'", GDC 2018). The difference between the pose drawn and the one chosen goes away with the course of a person's own reach (minimum jerk: Flash and Hogan, J. Neuroscience 1985), from the speed the figure had. A choice made on the way bends the movement: it neither stops nor jumps.
+- **Joints and body.** A joint turns the short way. Those between others, and those that keep a joint's way, are set by the rig's own rules in every frame, so no joint comes apart on the way. The body as a whole moves as a screw, the one turn about one axis, with a shift along it, that takes one place to the other: whoever lies down turns about the feet, whoever goes into a handstand about the hips, with no rule for either. Half a turn goes forwards. The floor holds the lowest point of the skin (`src/engine/outline.ts`), softly at first.
+- **Equipment** of the start is gone before that of the goal comes, so no bar passes through the body.
+- **Clips** start as the figure gets to them. One that ends elsewhere than it began, such as a kick-up into a handstand, goes back the same way when it runs round; one that closes runs round without a seam.
+- **The view goes along** by the same rule, for what it looks at, from which side and how much it shows ([Camera](viewer-camera.md)). Where a body on its way reaches farther than in either pose, the picture gives way for as long as it does.
+- **Undo, redo, "Reset pose" and "Let go"** are drawn on their way too, so that one sees what changed. A handle, a slider and the player's track are followed at once: there the hand is the movement.
+- **At once** where the system asks for less motion, and for the tools: with the interface hidden, or a page opened by `tools/viewer-session.mjs`, which asks for less motion unless told otherwise.
+- Rejected: a cross-fade of two pictures, which shows two bodies; a blend over a fixed time that has to end before the next begins, which halts whoever steps through a list; a straight line from place to place, which takes a body that turns over through the floor and through itself.

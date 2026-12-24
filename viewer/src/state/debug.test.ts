@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DebugState } from "../debug";
 import type { Model } from "../engine/model";
-import { bone, cellOf, meta, stubBrowser, viewer } from "./harness";
+import { bone, cellOf, meta, rebuilt, stubBrowser, viewer } from "./harness";
 
 stubBrowser();
 
@@ -35,7 +35,7 @@ describe.skipIf(!meta)("the debug state", () => {
       expect(second.mode).toBe("normal");
       expect(second.figure.clip).toBe("turn");
       expect(second.figure.time).toBe(1.5);
-      expect(JSON.parse(second.stateText())).toEqual(state);
+      expect(JSON.parse(second.stateText())).toEqual(rebuilt(state));
     });
 
     it("goes back to the full model, and leaves the model alone when it names none", () => {
@@ -68,7 +68,7 @@ describe.skipIf(!meta)("the debug state", () => {
       expect([second.compare, second.figure.variant]).toEqual([true, "full"]);
       expect(figures.full.scene.visible && figures.lite.scene.visible).toBe(true);
       expect(same(figures, "spine_01")).toBeLessThan(1e-3);
-      expect(JSON.parse(second.stateText())).toEqual(state);
+      expect(JSON.parse(second.stateText())).toEqual(rebuilt(state));
     });
 
     it("ends the comparison where a state names one model, and leaves it alone where it names none", () => {

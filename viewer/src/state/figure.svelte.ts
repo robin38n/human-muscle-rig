@@ -24,7 +24,10 @@ import type {
 import { Mirror } from "../engine/mirror";
 import * as model from "../engine/model";
 import type { Opened } from "../engine/motionfile";
+import { cellsBox } from "../engine/navigate";
+import { Extent, Outline } from "../engine/outline";
 import { createPaletteTexture, paintPalette } from "../engine/palette";
+import { Passage, type Posed } from "../engine/passage";
 import { type Picker, createPicker } from "../engine/pick";
 import { Materials, loadSetups, propsOf, showSetup } from "../engine/props";
 import { type Angles, Rig, fromRotations, toRotations } from "../engine/rig";
@@ -33,6 +36,7 @@ import { type Role, type Roles, ROLES, roleColors } from "../engine/roles";
 import { Stretch } from "../engine/stretch";
 import { paintedCells, surfaceCells } from "../selection";
 import { MotionFiles, type Shelved, readLibrary } from "./files";
+import type { Limb, Spot } from "./framing";
 import { EXAMPLE, FILE, MAKING } from "./names";
 import { OwnPose } from "./own.svelte";
 
@@ -88,6 +92,8 @@ export interface FigureParts {
   motion?: MotionFile;
   /** The surface points the figure rests with on a plane; without, those of the full model as loaded. */
   surface?: Surface;
+  /** The skin as some fifteen hundred points; without, some flesh round the joints. */
+  outline?: Outline;
   /** The library's motion files, by name, as text. */
   library?: Shelved[];
 }
@@ -97,6 +103,10 @@ export const PANES: Variant[] = ["full", "lite"];
 
 const NONE = { made: null, madeKey: null, making: null };
 const MOMENTS = 12; // of a clip, looked at for the room it takes
+const MOMENT = 1 / 240; // seconds between two poses of a figure that moves, for how fast it does
+const SEAM = 0.02; // metres a joint may be off at a clip's end from where it began, and the clip still run round
+const BARE_LIMB = 0.08; // metres of flesh round a bone where there is no skin to measure
+const CHANGE = 0.5; // the share of its way after which a figure has the equipment of its goal, not of its start
 const STEP_PAUSE = 150; // ms without another step before a pose that takes long to place is placed (`later`)
 
 /**
@@ -141,6 +151,14 @@ export class Figure {
   files: Partial<Record<Variant, string>>;
   models: Partial<Record<Variant, model.Model>>;
   model: model.Model;
+  /** The skin as some fifteen hundred points (engine/outline.ts). */
+  readonly outline: Outline;
+  #bones: { joint: number; along: THREE.Vector3; thick: number }[] | undefined; // those of the limbs, at rest
+  // while a figure is drawn on its way to its pose (`pass`): the way, when its first frame was drawn, the seconds of it
+  // shown, and the equipment it leaves
+  #passage: { way: Passage; begun: number | null; at: number; leaves: string | null } | null = null;
+  #stands: Pose | null = null; // the figure's pose while its bones have one on the way there; null where they have it
+  #extents = new Map<string, THREE.Vector3[]>(); // the room a clip takes, by its key and side
   #segments: Segment[]; // the metadata's `masses`, for the centre of mass
   #guides = new Map<Variant, Guide>(); // the mark and plumb line on each figure, while the option is on
   setups: Map<string, THREE.Group>;
@@ -181,13 +199,14 @@ export class Figure {
     this.veilPalette = parts.veilPalette;
     this.pickers = parts.pickers;
     this.rig = new Rig(this.meta);
+    this.outline = parts.outline ?? Outline.bare(this.meta);
     this.#segments = segmentsOf(this.meta, this.rig);
     this.stretch = new Stretch(this.meta, this.rig);
     this.#mirror = new Mirror(this.meta);
     this.placer = new Holds(this.meta, this.rig, parts.surface ?? ((anchor) => this.skin(anchor)));
     this.own = new OwnPose(this.rig, this.meta, this.placer, {
       show: (angles, rootTranslation) => this.#showOwn(angles, rootTranslation),
-      lowest: () => model.lowestPoint(this.model),
+      lowest: () => this.#standing(() => model.lowestPoint(this.model)),
       record: (kind) => this.#hooks.record?.(kind),
     });
     this.examples = parts.motion ?? {};
@@ -245,6 +264,7 @@ export class Figure {
 
   /** What is shown, on the side of the body chosen now, at the same time of its clip. */
   turnOver() {
+    this.arrive();
     this.#reshow();
     this.showSetup(this.setup);
     this.restretch();
@@ -305,31 +325,207 @@ export class Figure {
     return { layers: none.layers, cells };
   }
 
-  // What the comparison keeps whole: the figure as posed and the equipment of its setup.
-  bounds(): THREE.Box3 {
-    const box = model.figureBox(this.model);
-    const props = this.setup ? this.setups.get(this.setup) : null;
-    return props ? box.union(new THREE.Box3().setFromObject(props)) : box;
+  // ---- where it is and how much room it takes (state/framing.ts)
+
+  /** Where its joints are as it stands, or, `drawn`, on the way there. */
+  world(drawn = false) {
+    const { rotations, rootTranslation } = drawn ? model.currentPose(this.model) : this.currentPose();
+    return this.rig.world(fromRotations(this.rig, rotations), rootTranslation);
   }
 
+  /** The points of its skin that stick out farthest as it stands, or over the whole clip shown. */
+  extent(): THREE.Vector3[] {
+    if (!this.clip) return new Extent().add(this.outline.points(this.world())).points;
+    const key = `${this.clip} ${this.#choices.otherSide}`;
+    const known = this.#extents.get(key);
+    if (known) return known;
+    const extent = new Extent();
+    this.#look(this.clip, (at) => {
+      for (let i = 0; i <= MOMENTS; i++) extent.add(this.outline.points(at((i / MOMENTS) * this.duration())));
+    });
+    this.#extents.set(key, extent.points);
+    return extent.points;
+  }
+
+  /** The corners of the equipment it is on; none without. */
+  equipment(): THREE.Vector3[] {
+    const props = this.setup ? this.setups.get(this.setup) : null;
+    return props ? cornersOf(new THREE.Box3().setFromObject(props)) : [];
+  }
+
+  /** Its bones as it stands, or as it is `drawn` on the way there, each with the flesh round it. */
+  limbs(drawn = false): Limb[] {
+    const { rotation, position } = this.world(drawn);
+    this.#bones ??= this.rig.joints
+      .filter((j) => j.index > 0 && !j.ease && j.keeps === undefined && !j.driven)
+      .map(({ index }) => {
+        const next = this.rig.joints[this.rig.child(index)];
+        const along = next ? next.offset : (this.outline.middle(index) ?? new THREE.Vector3()).multiplyScalar(2);
+        return { joint: index, along, thick: this.outline.thickness(index, along) || BARE_LIMB };
+      });
+    return this.#bones.map(({ joint, along, thick }) => {
+      const from = position[joint];
+      return { joint, from, to: along.clone().applyQuaternion(rotation[joint]).add(from), thick };
+    });
+  }
+
+  /** Points all over its skin as it is drawn. */
+  skinDrawn(): THREE.Vector3[] {
+    return this.outline.points(this.world(true));
+  }
+
+  /** The corners of the box round what is drawn of some cells, as the figure stands; none where none of them is drawn. */
+  cornersOf(cells: ReadonlySet<number>): THREE.Vector3[] {
+    if (!cells.size) return [];
+    return cornersOf(this.#standing(() => cellsBox(this.model, cells, this.meta.palette.cells)));
+  }
+
+  // What `read` finds on the bones as the figure stands, also while they are drawn on the way there.
+  #standing<T>(read: () => T): T {
+    const drawn = this.#passage && model.currentPose(this.model);
+    if (drawn) model.setPose(this.model, null, 0, this.currentPose());
+    const found = read();
+    if (drawn) model.setPose(this.model, null, 0, drawn);
+    return found;
+  }
+
+  /** A place in the world as the nearest bone carries it, of the figure as it is `drawn` or as it stands. */
+  spotAt(place: THREE.Vector3, drawn = true): Spot {
+    const [line, near] = [new THREE.Line3(), new THREE.Vector3()];
+    const far = ({ from, to, thick }: Limb) =>
+      line.set(from, to).closestPointToPoint(place, true, near).distanceTo(place) - thick;
+    const { joint } = this.limbs(drawn).reduce((a, b) => (far(b) < far(a) ? b : a));
+    const { rotation, position } = this.world(drawn);
+    return { joint, offset: place.clone().sub(position[joint]).applyQuaternion(rotation[joint].invert()) };
+  }
+
+  /** Where a spot is as the figure stands, or as it is `drawn` on the way there. */
+  whereIs({ joint, offset }: Spot, drawn = false): THREE.Vector3 {
+    const { rotation, position } = this.world(drawn);
+    return offset.clone().applyQuaternion(rotation[joint]).add(position[joint]);
+  }
+
+  // The figure at times of a clip, as `look` asks for them; what is shown stays.
+  #look(clip: string, look: (at: (time: number) => ReturnType<Rig["world"]>) => void) {
+    const stood = this.#stands;
+    const shown = model.currentPose(this.model);
+    look((time) => {
+      this.#pose(this.model, clip, time, null);
+      const { turns, root } = this.#asPosed(model.currentPose(this.model));
+      return this.rig.world(turns, root);
+    });
+    model.setPose(this.model, null, 0, shown);
+    this.#stands = stood;
+  }
+
+  // ---- on its way to another pose (engine/passage.ts)
+
   /**
-   * How far the figure reaches: its joints and the places on its skin the metadata names, the crown and the heels among
-   * them, as posed or over the whole clip shown.
+   * `change` what is shown, and draw the figure going there from where it is drawn now. All that reads its pose has the
+   * new one at once. `pace`: how fast a clip shown is playing, so that it goes on from its movement. `seconds`: how
+   * long it takes, 0 for not at all; without, as long as the way asks for. How long that is comes back.
    */
-  reaches(): THREE.Vector3[] {
-    const places = Object.values(this.meta.anchors).flatMap(({ joint, offset }) => {
-      const bone = joint && this.model.boneByName.get(joint);
-      return bone && offset ? [() => bone.localToWorld(new THREE.Vector3(...offset))] : [];
+  pass(change: () => void, { pace = 0, seconds }: { pace?: number; seconds?: number } = {}): number {
+    if (seconds === 0) {
+      change();
+      return 0;
+    }
+    const from = this.#drawn();
+    const leaves = this.#equipment;
+    const before = this.#passage ? this.#drawn(-MOMENT) : pace ? this.#drawn(-MOMENT * pace) : null;
+    change();
+    const way = new Passage(
+      { rig: this.rig, lowest: (world) => this.outline.lowest(world) },
+      from,
+      this.#asPosed(this.currentPose()),
+      { before: before && { posed: before, step: MOMENT }, seconds },
+    );
+    if (way.still && !this.#passage && leaves === this.setup) return 0;
+    this.#passage = { way, begun: null, at: 0, leaves };
+    this.#show();
+    return way.seconds;
+  }
+
+  /** One frame on along the way to its pose, if it is on one, at `now` in seconds. */
+  tick(now: number) {
+    const passage = this.#passage;
+    if (!passage) return;
+    passage.begun ??= now - 1 / 60; // the first frame is under way already
+    passage.at = now - passage.begun;
+    if (passage.at >= passage.way.seconds) this.arrive();
+    else this.#show();
+  }
+
+  /** On its way no more: drawn as it stands. */
+  arrive() {
+    if (!this.#passage) return;
+    const pose = this.currentPose();
+    [this.#passage, this.#stands] = [null, null];
+    for (const v of this.shown) model.setPose(this.models[v]!, null, 0, pose);
+    this.materials.setOpacity(1);
+    this.only(null);
+    this.restretch();
+    this.#hooks.redraw();
+  }
+
+  /** Seconds left of its way to its pose; 0 while it stands. */
+  get passing(): number {
+    return this.#passage ? Math.max(this.#passage.way.seconds - this.#passage.at, 0) : 0;
+  }
+
+  /** The share of its way that is behind it; 1 while it stands. */
+  get arrived(): number {
+    return this.#passage ? Math.min(this.#passage.at / this.#passage.way.seconds, 1) : 1;
+  }
+
+  // The figure as its way has it now, on its bones; its equipment comes once the one before has gone.
+  #show() {
+    const { way, at } = this.#passage!;
+    this.#stands ??= model.currentPose(this.model);
+    const { turns, root } = way.at(at, this.#asPosed(this.#stands));
+    const pose = { rotations: toRotations(this.rig, turns), rootTranslation: root };
+    for (const v of this.shown) model.setPose(this.models[v]!, null, 0, pose);
+    this.materials.setOpacity(this.#passage!.leaves === this.setup ? 1 : equipped(this.arrived));
+    this.only(null);
+    if (this.#choices.stretchShown) this.restretch(pose);
+    this.#hooks.redraw();
+  }
+
+  // The equipment drawn: on the way to another one that of the start for its first part.
+  get #equipment(): string | null {
+    const passage = this.#passage;
+    return passage && this.arrived < CHANGE ? passage.leaves : this.setup;
+  }
+
+  // The pose drawn now, or some seconds of the way or the clip before.
+  #drawn(seconds = 0): Posed {
+    if (this.#passage) {
+      const { way, at } = this.#passage;
+      return way.at(Math.max(at + seconds, 0), this.#asPosed(this.currentPose()));
+    }
+    if (seconds && this.clip) {
+      let posed: Posed | null = null;
+      this.#look(this.clip, (at) => {
+        at(Math.max(this.time + seconds, 0));
+        posed = this.#asPosed(model.currentPose(this.model));
+      });
+      return posed!;
+    }
+    return this.#asPosed(this.currentPose());
+  }
+
+  #asPosed({ rotations, rootTranslation }: Pose): Posed {
+    return { turns: fromRotations(this.rig, rotations), root: rootTranslation };
+  }
+
+  /** Whether a clip ends where it begins, so that it can run round without a jump. */
+  closes(clip: string): boolean {
+    let far = 0;
+    this.#look(clip, (at) => {
+      const [first, last] = [at(0).position, at(this.model.clips.get(clip)!.duration).position];
+      far = Math.max(...first.map((p, j) => p.distanceTo(last[j])));
     });
-    const now = () => [...model.jointsAt(this.model), ...places.map((at) => at())];
-    if (!this.clip) return now();
-    const last = this.duration();
-    const points = Array.from({ length: MOMENTS + 1 }, (_, i) => {
-      this.#pose(this.model, this.clip, (i / MOMENTS) * last, null);
-      return now();
-    });
-    this.#pose(this.model, this.clip, this.time, null);
-    return points.flat();
+    return far < SEAM;
   }
 
   /** The pose the viewer starts in, by key. */
@@ -355,6 +551,7 @@ export class Figure {
   // The models' clips by key are its GLB's and, put there with their frames, the library's and the open file's placed so
   // far and the clip being made.
   #put(key: string, frames: Played) {
+    this.#extents.clear();
     const joints = this.rig.joints.map((j) => j.name);
     for (const figure of Object.values(this.models))
       figure!.clips.set(key, model.framesClip(figure!, key, joints, frames));
@@ -375,6 +572,7 @@ export class Figure {
 
   // The pose goes to every figure drawn: in the comparison both.
   setPose(clip: string | null, time: number, pose: Pose | null) {
+    this.#stands = null;
     for (const v of this.shown) this.#pose(this.models[v]!, clip, time, pose);
   }
 
@@ -390,7 +588,8 @@ export class Figure {
     for (const [v, f] of Object.entries(this.models)) {
       f.scene.visible = variant === null ? this.compare || v === this.variant : v === variant;
     }
-    for (const [id, group] of this.setups) group.visible = variant !== "none" && id === this.setup;
+    const equipment = this.#equipment;
+    for (const [id, group] of this.setups) group.visible = variant !== "none" && id === equipment;
   }
 
   /**
@@ -412,13 +611,14 @@ export class Figure {
   }
 
   /**
-   * The pose a view names, as the other body in the comparison of the sexes takes it (state/other.svelte.ts): a clip of
-   * the library has its frames placed first, an own pose is placed anew. Resolves whether it could.
+   * The pose a view names, as the other body in the comparison of the sexes takes it (state/other.svelte.ts), going
+   * there over `seconds`: a clip of the library has its frames placed first, an own pose is placed anew. Resolves
+   * whether it could.
    */
-  async take(view: Partial<DebugState>): Promise<boolean> {
+  async take(view: Partial<DebugState>, seconds = 0): Promise<boolean> {
     try {
       const clip = view.clip ? this.motion.keyOf("clip", view.clip.name) : null;
-      await this.whenPlaced(clip, () => this.showNamed(view, clip));
+      await this.whenPlaced(clip, () => void this.pass(() => this.showNamed(view, clip), { seconds }));
       if (clip && this.clip !== clip) return false; // its frames cannot be placed on this body
     } catch {
       return false;
@@ -437,6 +637,7 @@ export class Figure {
 
   /** On a stage, its models with all its equipment, or off it (null): kept as it is, and not drawn whatever it is told. */
   standOn(stage: THREE.Object3D | null) {
+    this.arrive();
     const models = Object.values(this.models).map((m) => m!.scene);
     for (const group of [...models, ...this.loadedSetups.values(), ...this.setups.values()]) {
       if (stage) stage.add(group);
@@ -546,17 +747,23 @@ export class Figure {
     if (name && !this.setups.has(name)) throw new Error(`unknown setup ${name}`);
     if (name) this.setups.get(name)!.scale.x = this.#choices.otherSide ? -1 : 1; // turned over with what is in it
     this.setup = name;
-    showSetup(this.setups, name);
+    showSetup(this.setups, this.#equipment);
   }
 
   // The rings of the setup on stage where the hands that hold them put them, else hanging (engine/rings.ts): the hold
   // of the clip at its time, of the pose, or of the own pose.
   placeEquipment() {
+    if (this.#passage && !this.#stands) this.#show(); // a clip's next frame, on the way to it
     const group = this.setup ? this.setups.get(this.setup) : null;
     const props = group ? this.props() : [];
     if (!group || !props.some((p) => p.kind === "ring" || p.kind === "band")) return;
     const bones = this.model.boneByName;
-    const shown = (joint: string) => bones.get(joint)!.matrixWorld;
+    const goal = this.#passage && this.world();
+    const shown = (joint: string) => {
+      const j = this.rig.index.get(joint)!;
+      if (!goal) return bones.get(joint)!.matrixWorld;
+      return new THREE.Matrix4().compose(goal.position[j], goal.rotation[j], new THREE.Vector3(1, 1, 1));
+    };
     const world = this.#choices.otherSide ? this.#mirror.world(shown) : shown; // the group turns them over (showSetup)
     placeBands(group, bandsOf(props, this.meta.anchors, world));
     const clip = this.clip ? this.clips[this.clip] : null;
@@ -690,9 +897,9 @@ export class Figure {
     return skin;
   }
 
-  // The pose shown on the model drawn.
+  // The pose shown, on the model drawn; while the figure is drawn on its way there, where it goes.
   currentPose(): Pose {
-    return model.currentPose(this.model);
+    return this.#stands ?? model.currentPose(this.model);
   }
 
   // Named angles of whatever is shown; the figure does not move.
@@ -807,17 +1014,17 @@ export class Figure {
   // The guide at the centre of mass of what is shown: the poses of the figures are one, so it is found once.
   placeGuides() {
     if (!this.#guides.size) return;
-    const { rotations, rootTranslation } = this.currentPose();
-    const world = this.rig.world(fromRotations(this.rig, rotations), rootTranslation);
+    const world = this.world(true);
     const centre = centreOfMass(this.#segments, world);
     const top = guideTop(world);
     for (const guide of this.#guides.values()) guide.place(centre, top);
   }
 
-  // The stretched structures of what is shown; repaints only when they change by more than a colour step.
-  restretch() {
+  // The stretched structures of what is shown, or of the `pose` drawn on the way there; repaints only when they change by
+  // more than a colour step.
+  restretch(pose = this.currentPose()) {
     const cells = this.#choices.stretchShown
-      ? this.stretch.stretchedCells(fromRotations(this.rig, this.currentPose().rotations))
+      ? this.stretch.stretchedCells(fromRotations(this.rig, pose.rotations))
       : new Map<number, number>();
     const same = (c: number, t: number) => Math.abs((this.stretched.get(c) ?? -1) - t) < 0.004;
     if (cells.size === this.stretched.size && [...cells].every(([c, t]) => same(c, t))) return;
@@ -860,6 +1067,21 @@ export class Figure {
     for (const v of this.shown) this.pickers[v]!.sync(this.palette); // the hidden model has no pick
     this.#hooks.redraw();
   }
+}
+
+// The corners of a box; none of an empty one.
+function cornersOf(box: THREE.Box3): THREE.Vector3[] {
+  if (box.isEmpty()) return [];
+  const { min, max } = box;
+  return [0, 1, 2, 3, 4, 5, 6, 7].map(
+    (i) => new THREE.Vector3(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z),
+  );
+}
+
+// How much is seen of the equipment at a share of the way: that of the start goes, then that of the goal comes.
+function equipped(share: number): number {
+  const s = share < CHANGE ? 1 - share / (0.7 * CHANGE) : (share - CHANGE) / (1 - CHANGE);
+  return THREE.MathUtils.smoothstep(s, 0, 1);
 }
 
 // The legs of the examples that reach: by pose, and by clip as a timeline (a key's own, else its pose's, else the
@@ -924,8 +1146,10 @@ export async function loadFigure(
     readLibrary(own),
   ]);
   const figures: FigureParts["figures"] = Object.fromEntries(variants.map((v, i) => [v, loaded[i]]));
+  const outline = Outline.of((figures.lite ?? figures.full)!, meta); // the lighter model has the same skin in fewer points
   if (head && figures.full) model.addPlainHead(figures.full, head, meta, palette, veilPalette);
-  return { meta, body, files, figures, setups, materials, palette, veilPalette, start, motion, library: shelved };
+  const drawn = { figures, setups, materials, palette, veilPalette, outline };
+  return { meta, body, files, start, motion, library: shelved, ...drawn };
 }
 
 /** A picker for each model of a figure, drawing the stage with the renderer. */

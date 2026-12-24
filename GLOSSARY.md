@@ -38,6 +38,10 @@ How the viewer's stage is split, one figure, the two models of a body or the two
 **Own pose**:
 A pose set by hand in the viewer: its angles, what holds it in place and the limbs that bend to their holds, else standing on the floor, and the pose it started from.
 
+**Passage**:
+The way of a figure from what it shows to the pose or clip chosen: only drawn, as the choice is the figure's at once.
+_Avoid_: tween, cross-fade
+
 **Held frame**:
 One frame of a pose or a clip with what holds the body there: its places on their targets, the places held on its own body, or nothing in a flight.
 

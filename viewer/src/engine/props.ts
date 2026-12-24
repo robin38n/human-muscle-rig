@@ -23,6 +23,7 @@ export class Materials {
   #finishes: Record<string, Finish>;
   #theme: Theme = "light";
   #room: () => THREE.Texture | null = () => null;
+  #opacity = 1;
 
   constructor(finishes: Record<string, Finish> = {}) {
     this.#finishes = finishes;
@@ -34,11 +35,21 @@ export class Materials {
     if (known) return known;
     const { metalness, roughness, color } = this.#look(name);
     const maps = name === "foam" && this.#finishes.foam ? grain(color) : {};
-    const material = new THREE.MeshStandardMaterial({ metalness, roughness, ...maps });
+    // drawn as if it could be seen through from the start: a change of that would have the graphics card make its
+    // programs anew, in the middle of a movement
+    const material = new THREE.MeshStandardMaterial({ metalness, roughness, transparent: true, ...maps });
+    material.opacity = this.#opacity;
     material.name = name;
     this.#made.set(name, material);
     this.#dress(material);
     return material;
+  }
+
+  /** How much is seen of the props, while a figure changes them (1: all). */
+  setOpacity(opacity: number) {
+    if (opacity === this.#opacity) return;
+    this.#opacity = opacity;
+    for (const material of this.#made.values()) material.opacity = opacity;
   }
 
   /** The scene the props stand in: its theme, and the room their metal reflects. */

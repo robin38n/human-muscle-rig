@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { DebugState } from "../debug";
 import type { MotionFile, Vec3 } from "../engine/meta";
 import type { Viewer } from "../state.svelte";
-import { bone, examples, meta, stubBrowser, surfaces, viewer } from "./harness";
+import { bone, examples, meta, rebuilt, stubBrowser, surfaces, viewer } from "./harness";
 
 stubBrowser();
 
@@ -580,7 +580,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     expect(other.maker.making).toEqual(v.maker.making);
     expect(other.maker.key).toBe(2);
     expect(other.maker.made!.frames.rootTranslation).toEqual(v.maker.made!.frames.rootTranslation);
-    expect(JSON.parse(other.stateText())).toEqual(state);
+    expect(JSON.parse(other.stateText())).toEqual(rebuilt(state));
     other.setState({ ...state, making: null, clip: null, pose: "stand" });
     expect(other.maker.making).toBeNull();
   });

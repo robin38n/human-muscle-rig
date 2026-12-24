@@ -5,7 +5,7 @@ import { type DebugState, nameOf } from "../debug";
 import type { MotionFile, Vec3 } from "../engine/meta";
 import type { Viewer } from "../state.svelte";
 import { readLibrary } from "./files";
-import { bone, examples, meta, stubBrowser, surfaces, viewer } from "./harness";
+import { bone, examples, meta, rebuilt, stubBrowser, surfaces, viewer } from "./harness";
 
 stubBrowser();
 
@@ -255,7 +255,7 @@ describe.skipIf(!meta || !examples || !surfaces)("motion files and holds", { tim
     other.setState(state);
     expect(other.figure.opened!.file).toEqual(FILE);
     expect(other.figure.own.reach).toEqual(["thigh_r", "thigh_l"]);
-    expect(JSON.parse(other.stateText())).toEqual(state);
+    expect(JSON.parse(other.stateText())).toEqual(rebuilt(state));
     const feet = ["heel_r", "ball_l"].map((a) => at(other, a));
     other.figure.own.setAngle("shin_r", "flexion", other.figure.own.angles!.shin_r.flexion + 4); // the legs keep reaching
     ["heel_r", "ball_l"].forEach((a, k) => expect(metres(at(other, a), feet[k]), a).toBeLessThan(1e-4));
@@ -425,7 +425,7 @@ describe.skipIf(!meta || !examples || !surfaces)("starting points and the librar
     expect(state.pose).toBe("examples/stand");
     await other.setState(state);
     expect([other.figure.opened?.name, other.figure.pose]).toEqual(["mine.json", "stand"]);
-    expect(JSON.parse(other.stateText())).toEqual(state);
+    expect(JSON.parse(other.stateText())).toEqual(rebuilt(state));
     // a state copied before keys: a name alone is the open file's, else the example's, else the first library file's
     await other.setState({ pose: "stand" });
     expect(other.figure.pose).toBe("file/stand");

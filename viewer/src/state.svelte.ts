@@ -5,22 +5,14 @@ import { FPS } from "./engine/keys";
 import type { Head, Lang, Mode, Variant, ViewSpec } from "./engine/meta";
 import * as model from "./engine/model";
 import type { Opened } from "./engine/motionfile";
-import {
-  type CameraAction,
-  PAN_STEP,
-  PRESETS,
-  type ScrollUse,
-  type ViewNote,
-  cellsBox,
-  noteOf,
-} from "./engine/navigate";
+import { type CameraAction, type ScrollUse, type ViewNote, noteOf } from "./engine/navigate";
 import { type Pane } from "./engine/panes";
 import { surfaceAt } from "./engine/pick";
 import type { Angles } from "./engine/rig";
 import { type Handle, drag, handlePoint, handles } from "./engine/solver";
 import { type Role, ROLES } from "./engine/roles";
 import { wireStage } from "./engine/stage";
-import { type CameraState, createView, sameFraming, type View } from "./engine/view";
+import { type View, createView } from "./engine/view";
 import * as look from "./look";
 import { patchPick, toggleCells } from "./selection";
 import { DebugStates } from "./state/debug";
@@ -28,6 +20,7 @@ import { ClipMaker } from "./state/making.svelte";
 import { FILE, LIBRARY } from "./state/names";
 import { OtherBody, viewInstead } from "./state/other.svelte";
 import { Figure, type FigureParts, loadFigure, pickersOf } from "./state/figure.svelte";
+import { Framing } from "./state/framing";
 import { type Layout, type PaneUse, blocked, paneUses } from "./state/layout";
 import { History, type Snapshot } from "./state/undo";
 import { save, saved } from "./storage";
@@ -43,6 +36,10 @@ const XRAY_PICK_KEY = "hmr.xrayPick";
 const SCROLL_KEY = "hmr.scroll";
 const TAB_KEY = "hmr.tab";
 const HEAD_KEY = "hmr.head";
+const LEAP = 0.32; // seconds a figure takes to where a single edit of its pose puts it
+
+/** How fast a clip runs at a share of the figure's way to it: it begins as the figure arrives, not before. */
+const begun = (share: number) => THREE.MathUtils.smoothstep(share, 0.6, 1);
 
 export interface PoseRequest {
   clip?: string | null;
@@ -126,7 +123,9 @@ export class Viewer {
   #kept = new Map<BodyId, Promise<Kept>>(); // each body asked for so far: it is loaded once
   #stage: THREE.Object3D | null; // the scene drawn, which the body shown stands in
   #view: View;
-  #framed: CameraState | null = null; // the camera as it last framed the whole figure
+  #framing: Framing; // what the view keeps in the picture (state/framing.ts)
+  #runs = false; // frames are drawn one after the other (`start`), so that something can be shown on its way
+  #bent: Angles | null = null; // the own pose the view was last held to
   #drag: { handle: Handle; plane: THREE.Plane; pane: number; start: Angles } | null = null;
   #shows = false; // handles or marks were placed in the last frame (#place)
   #history: History; // undo and redo (state/undo.ts)
@@ -177,14 +176,22 @@ export class Viewer {
     this.#shown = this.#keep(parts);
     this.#kept.set(this.figure.body, Promise.resolve(this.#shown));
     this.#stage = this.figure.model.scene.parent;
-    this.#view.setBounds(() => this.figure.bounds());
+    this.#framing = new Framing(
+      this.#view,
+      () => this.figure,
+      () => this.#flows,
+    );
+    this.#view.setResized((before) => {
+      this.#framing.reshaped(before);
+      if (this.#runs) this.render(); // before the page is drawn: a canvas of another size is empty
+    });
     this.#view.setRestored(() => this.#applyLook());
     this.handles = handles(this.figure.rig);
     this.#history = new History({ snapshot: () => this.#snapshot(), restore: (s) => this.#restore(s) });
     this.#debug = new DebugStates(this, {
       view: this.#view,
       clearHistory: () => this.#history.clear(),
-      show: (variant, compare, keepCamera) => this.#show(variant, compare, keepCamera),
+      show: (variant, compare) => this.#show(variant, compare),
       applyLook: () => this.#applyLook(),
     });
     this.layers = Object.fromEntries(this.figure.meta.layers.map((l) => [l.id, !l.cover])); // the cover only when asked
@@ -193,6 +200,7 @@ export class Viewer {
     this.setMode("normal");
     // relaxed stance; `rest` is the anatomical position
     this.figure.applyPose(null, 0, this.figure.meta.poses.stand ? "stand" : null);
+    this.#framing.reset();
     document.documentElement.lang = this.lang;
     const tab = saved(TAB_KEY, TABS, "anatomy");
     if (tab !== this.tab) this.setTab(tab);
@@ -221,20 +229,17 @@ export class Viewer {
   }
 
   // One model, or both: the full one is the reference of the pose then (grounding, taking over, holds).
-  // Entering the comparison backs the camera off when a half would cut the figure, unless the caller sets the camera.
-  #show(variant: Variant, compare: boolean, keepCamera = false) {
+  #show(variant: Variant, compare: boolean) {
     if (!this.figure.models[variant]) throw new Error(`no ${variant} model`);
     if (compare && !this.figure.models.lite) throw new Error("no lighter model to compare with");
     if (compare && blocked(this.layout, "models")) throw new Error("compare the two models or the two sexes, not both");
     if (variant === this.figure.variant && compare === this.compare) return;
-    const entering = compare && !this.compare;
     this.figure.show(variant, compare);
     this.beside?.show(variant, false);
     this.beside?.only("none");
     if (compare || this.compare) this.#setLayout(compare ? "models" : "one");
     if (!this.modes.includes(this.mode)) this.setMode("normal");
     else this.#repaint(); // the pickers follow the palette
-    if (entering && !keepCamera) this.#view.fitBack();
   }
 
   /** What is drawn is, or includes, the lighter model: the solid view of one part, without modes and layers. */
@@ -367,7 +372,6 @@ export class Viewer {
     this.#leaveBodies();
     this.#setLayout("sexes");
     this.otherLoading = true;
-    this.#view.fitBack();
     this.#view.state.dirty = true;
     const beside = await this.#accompany(this.otherBody);
     if (!beside) return;
@@ -434,13 +438,7 @@ export class Viewer {
     if (on === this.otherSide || (on && this.editing)) return;
     this.otherSide = on;
     for (const figure of this.#figures()) figure.turnOver();
-    const across = ({ position: [x, y, z], target: [tx, ty, tz], ...lens }: CameraState): CameraState => ({
-      ...lens,
-      position: [-x, y, z],
-      target: [-tx, ty, tz],
-    });
-    this.#view.setCamera(across(this.#view.camera()));
-    this.#framed &&= across(this.#framed);
+    this.#framing.across();
   }
 
   /**
@@ -482,24 +480,14 @@ export class Viewer {
     this.#view.resize();
   }
 
-  /** Look at the figure as it is posed now, from the starting direction, or from across on the other side. */
+  /** The whole figure as it is posed now, from the starting direction, or from across on the other side. */
   resetView() {
-    this.#view.reset(model.figureBox(this.figure.model), this.otherSide);
-    this.#framed = this.#view.camera();
+    this.#framing.reset(this.otherSide);
   }
 
-  /**
-   * On a small stage: frame the whole figure, over the whole clip where one is shown, from the side it is looked at. Not
-   * once the view was zoomed or moved by hand, which has chosen what to see, until it is reset or shows a side anew.
-   * `room`: metres around it.
-   */
-  keepWhole(room: number) {
-    this.#view.resize(); // to the stage as laid out now
-    if (!this.#framed || sameFraming(this.#view.camera(), this.#framed)) {
-      this.#view.surround(this.figure.reaches(), room);
-      this.#framed = this.#view.camera();
-    }
-    this.render(); // before the page is drawn: a canvas that changed its size is empty
+  /** Pixels the figure keeps from the stage's edges, for what lies over it there. */
+  setMargins(x: number, y: number) {
+    this.#framing.setMargins({ x, y });
   }
 
   setView(spec: ViewSpec) {
@@ -512,45 +500,22 @@ export class Viewer {
   }
 
   /**
-   * Move the camera (stage keys, View menu, wheel). Presets fit the figure as posed, framing the highlighted part
-   * or else the figure; a zoom stays by the figure. With `say` the live region tells where the view ends.
+   * Move the camera (the pointer, the stage's keys, the View menu). "frame" fits the highlighted part, or else the figure.
+   * With `say` the live region tells where the view ends. `step`: a move of its own, to which the view glides; else one
+   * of many that make a movement.
    */
-  navigate(action: CameraAction, say = true) {
-    const view = this.#view;
-    const figure = () => model.figureBox(this.figure.model);
-    let part = false;
-    switch (action.kind) {
-      case "orbit":
-        view.orbit(action.left, action.up);
-        break;
-      case "pan": {
-        // a key's step: a share of the figure, at most of the height in view, so that a close-up keeps its place
-        const size = figure().getSize(new THREE.Vector3());
-        const shown = view.perPixel() * view.panes()[0].height;
-        const step =
-          action.unit === "pixel" ? view.perPixel() : PAN_STEP * Math.min(Math.max(size.x, size.y, size.z), shown);
-        view.pan(action.right * step, action.up * step);
-        break;
-      }
-      case "zoom":
-        view.zoom(action.factor, action.at, this.figure.bounds());
-        break;
-      case "preset":
-        view.look(PRESETS[action.preset], figure());
-        this.#framed = view.camera();
-        break;
-      case "reset":
-        this.resetView();
-        break;
-      case "frame": {
-        const cells = new Set([...this.highlight].flatMap((c) => [c, ...(this.figure.surfaceOf.get(c) ?? [])]));
-        const box = cellsBox(this.figure.model, cells, this.figure.meta.palette.cells);
-        part = !box.isEmpty();
-        view.frame(part ? box : figure());
-        break;
-      }
-    }
-    if (say) this.viewNote = { ...noteOf(action, view.shotView(), part), n: (this.viewNote?.n ?? 0) + 1 };
+  navigate(action: CameraAction, say = true, step = say) {
+    const cells = action.kind === "frame" ? [...this.highlight] : [];
+    this.#navigate(action, cells, step);
+    if (!say) return;
+    this.viewNote = { ...noteOf(action, this.#view.shotView(), cells.length > 0), n: (this.viewNote?.n ?? 0) + 1 };
+  }
+
+  // The view moved as asked; "frame" fits what is drawn of `cells`.
+  #navigate(action: CameraAction, cells: number[], step: boolean) {
+    if (action.kind === "reset") return this.resetView();
+    const drawn = cells.flatMap((c) => [c, ...(this.figure.surfaceOf.get(c) ?? [])]);
+    this.#framing.navigate(action, step, this.figure.cornersOf(new Set(drawn)));
   }
 
   render() {
@@ -573,11 +538,12 @@ export class Viewer {
 
   /** Play a clip, by key, from its start; one of the library or the open file first has its frames placed (`loading`). */
   selectClip(clip: string | null): Promise<void> {
-    return this.figure.whenPlaced(clip, () => {
+    const play = () => {
       this.playing = clip !== null;
       this.loop = (clip === null ? undefined : this.figure.clips[clip]?.loop) ?? true;
       this.figure.applyPose(clip, 0);
-    });
+    };
+    return this.figure.whenPlaced(clip, () => this.#go(play));
   }
 
   /** Leave the clip for the pose the viewer starts in. */
@@ -588,11 +554,16 @@ export class Viewer {
   /** Show a pose by key; one of the library or the open file that cannot be placed stays out and is named in `failed`. */
   selectPose(pose: string) {
     this.figure.drop();
-    this.playing = false;
-    if (!this.figure.placeable(pose)) return;
+    if (!this.figure.placeable(pose)) {
+      this.playing = false;
+      return;
+    }
     if (this.editing && this.figure.own.angles) this.#history.record(); // the own pose it takes the place of comes back with undo
     this.figure.seen.add(pose);
-    this.figure.applyPose(null, 0, pose);
+    this.#go(() => {
+      this.playing = false;
+      this.figure.applyPose(null, 0, pose);
+    });
   }
 
   /**
@@ -620,14 +591,22 @@ export class Viewer {
 
   togglePlay() {
     if (!this.figure.clip) return;
-    const duration = this.figure.duration();
-    if (!this.playing && !this.loop && this.figure.time >= duration) this.figure.time = 0; // replay from the start
+    const { clip, time } = this.figure;
+    if (!this.playing && !this.loop && time >= this.figure.duration()) {
+      this.#pass(() => this.figure.applyPose(clip, 0)); // from the start again
+    }
     this.playing = !this.playing;
   }
 
   scrub(time: number) {
     this.playing = false;
+    this.figure.arrive();
     this.figure.applyPose(this.figure.clip, time);
+  }
+
+  /** An edit that puts the figure somewhere else at once (a button, undo): it is drawn going there. */
+  leap(edit: () => void) {
+    this.#pass(edit, LEAP);
   }
 
   /** One frame of the clip back (-1) or on (1), from the frame shown; paused. */
@@ -659,12 +638,12 @@ export class Viewer {
     this.handle = id;
     if (!handle.drag.length) return; // this one only opens its rotations
     this.#history.record();
+    this.figure.arrive();
     const world = rig.world(rig.solve(own.angles), own.rootTranslation);
     const point = handlePoint(rig, world, handle);
     const normal = this.#view.state.camera.getWorldDirection(new THREE.Vector3());
     const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, point);
     this.#drag = { handle, plane, pane, start: own.angles };
-    this.#view.controls.enabled = false;
   }
 
   dragTo(clientX: number, clientY: number) {
@@ -684,18 +663,21 @@ export class Viewer {
     if (!this.#drag) return;
     this.#drag = null;
     this.dragging = false;
-    this.#view.controls.enabled = true;
     this.figure.own.end();
   }
 
   // ---- undo (state/undo.ts)
 
   undo(): boolean {
-    return this.#history.undo();
+    let done = false;
+    this.leap(() => (done = this.#history.undo()));
+    return done;
   }
 
   redo(): boolean {
-    return this.#history.redo();
+    let done = false;
+    this.leap(() => (done = this.#history.redo()));
+    return done;
   }
 
   // What an edit is about to change: the own pose, and the clip being made as the clip maker keeps it.
@@ -716,14 +698,17 @@ export class Viewer {
   // ---- the figure under the pointer
 
   /**
-   * A click on the figure: select the structure, or mark the point while the Debug tab is marking. In the
-   * comparison the pane clicked in says which model is asked; what is selected counts in both.
+   * A click on the figure: select the structure, or mark the point while the Debug tab is marking. A second one at once
+   * (`twice`) comes close to the structure, which stays selected, and beside the figure shows all of it. In the comparison
+   * the pane clicked in says which model is asked; what is selected counts in both.
    */
-  click(clientX: number, clientY: number) {
+  click(clientX: number, clientY: number, twice = false) {
     const pane = this.#view.paneAt(clientX, clientY);
     const use = this.paneUses[pane] ?? this.paneUses[0];
     if (!(this.marking && this.tab === "debug")) {
-      this.#pickCell(this.#cellAt(use, pane, clientX, clientY));
+      const cell = this.#cellAt(use, pane, clientX, clientY);
+      if (twice) this.#comeTo(cell);
+      else this.#pickCell(cell);
       return;
     }
     if (use.figure === "other") return; // a mark is on this body's skin
@@ -736,6 +721,18 @@ export class Viewer {
       this.marks = [...this.marks, { structure: this.figure.cellName(cell), layer, point, vertex, rest }];
       this.#view.state.dirty = true;
     }
+  }
+
+  // Close to the structure of a cell, which is highlighted; the whole figure without one.
+  #comeTo(cell: number | null) {
+    const patch = cell === null ? undefined : this.figure.patchOf.get(cell);
+    const cells = patch
+      ? patchPick(patch, this.figure.cellOf, this.highlight)
+      : cell !== null && this.figure.structureOf.has(cell)
+        ? [cell]
+        : [];
+    if (cells.length) this.setHighlight([...this.highlight, ...cells]);
+    this.#navigate({ kind: "frame" }, cells, true);
   }
 
   #pickCell(cell: number | null) {
@@ -770,23 +767,20 @@ export class Viewer {
   }
 
   /**
-   * Frame loop: advances a playing clip, draws when something changed, then places handles and marks. From here on the
-   * pointer on the canvas turns the camera and picks.
+   * Frame loop: the clip, the figures and the view go on, what changed is drawn, then handles and marks are placed. From
+   * here on the pointer on the canvas turns the camera and picks, and what is chosen is shown on the way there.
    */
   start() {
+    this.#runs = true;
     let last = performance.now();
     const frame = (now: number) => {
-      const dt = ((now - last) / 1000) * this.speed;
+      const seconds = (now - last) / 1000;
       last = now;
-      if (this.playing && this.figure.clip) {
-        const duration = this.figure.duration();
-        let t = this.figure.time + dt;
-        if (t >= duration) {
-          if (this.loop) t %= duration;
-          else [t, this.playing] = [duration, false];
-        }
-        this.figure.applyPose(this.figure.clip, t);
-      }
+      if (this.playing && this.figure.clip) this.#play(seconds);
+      for (const figure of this.#figures()) figure.tick(now / 1000);
+      this.#view.tick(now / 1000);
+      this.#framing.tick(seconds);
+      this.#holdBent();
       if (this.#view.state.dirty) this.render();
       requestAnimationFrame(frame);
     };
@@ -795,6 +789,44 @@ export class Viewer {
   }
 
   // ---- internals
+
+  // Whether what is chosen is drawn on its way there: while frames are drawn, for someone who did not ask for less motion.
+  get #flows(): boolean {
+    return this.#runs && this.uiVisible && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  // `change` what the figure shows, and draw it going there; `seconds`: how long at most, else as long as it asks for.
+  #pass(change: () => void, seconds?: number): number {
+    const pace = this.playing && this.figure.clip ? this.speed : 0;
+    return this.figure.pass(change, { pace, seconds: this.#flows ? seconds : 0 });
+  }
+
+  // The same for a pose or clip chosen: the view keeps the figure in the picture, or the part of it that it looks at.
+  #go(change: () => void) {
+    this.#framing.follow(() => this.#pass(change));
+  }
+
+  // The clip `seconds` on. One that ends somewhere else than it began goes back to run round, as a figure does.
+  #play(seconds: number) {
+    const { figure } = this;
+    const { clip } = figure;
+    const duration = figure.duration();
+    const time = figure.time + seconds * this.speed * begun(figure.arrived);
+    if (time < duration) figure.applyPose(clip, time);
+    else if (!this.loop) {
+      this.playing = false;
+      figure.applyPose(clip, duration);
+    } else if (figure.closes(clip!)) figure.applyPose(clip, time % duration);
+    else this.#pass(() => figure.applyPose(clip, 0));
+  }
+
+  // An own pose bent out of the picture, once it is let go of: the view goes back until it is whole again.
+  #holdBent() {
+    const { angles } = this.figure.own;
+    if (this.#drag || angles === this.#bent) return;
+    if (this.#bent && angles) this.#framing.hold();
+    this.#bent = angles;
+  }
 
   // What was shown, as the files now give it: a pose or clip by its key, or the pose the viewer starts in where it
   // is gone. An own pose stays, without the equipment and holds of a setup that is gone.
@@ -847,7 +879,8 @@ export class Viewer {
     const handles = panes.map(() => ({}) as Record<string, [number, number]>);
     const points: THREE.Vector3[] = [];
     if (this.editing && own.angles && this.uiVisible) {
-      const world = rig.world(rig.solve(own.angles), own.rootTranslation);
+      const stands = this.figure.arrived === 1;
+      const world = stands ? rig.world(rig.solve(own.angles), own.rootTranslation) : this.figure.world(true);
       points.push(...this.handles.map((h) => handlePoint(rig, world, h)));
       panes.forEach(
         (_, k) => mine(k) && this.#view.project(points, k).forEach((p, i) => (handles[k][this.handles[i].id] = p)),
@@ -968,25 +1001,14 @@ export class Viewer {
     this.beside?.only(use?.figure === "other" ? use.variant : "none");
   }
 
-  // A click is a press let go where it began, a finger's a little less exactly; one that moves away turns the camera, and
-  // a second finger zooms it.
   #listen() {
-    let press: { x: number; y: number } | null = null;
-    this.canvas.addEventListener("pointerdown", (e) => {
-      press = e.button === 0 && e.isPrimary ? { x: e.clientX, y: e.clientY } : null;
-    });
-    this.canvas.addEventListener("pointermove", (e) => {
-      const slip = e.pointerType === "touch" ? 10 : 5;
-      if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) >= slip) press = null;
-    });
-    this.canvas.addEventListener("pointerup", () => {
-      if (press) this.click(press.x, press.y);
-      press = null;
-    });
     wireStage(this.canvas, {
-      act: (action, byKey) => this.navigate(action, byKey),
+      act: (action, byKey, step) => this.navigate(action, byKey, step),
       scrollUse: () => this.scrollUse,
       free: () => this.#drag === null,
+      click: ({ x, y }, twice) => this.click(x, y, twice),
+      menu: () => {},
+      hover: () => {},
     });
   }
 }

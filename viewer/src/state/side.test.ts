@@ -5,7 +5,7 @@ import type { DebugState } from "../debug";
 import type { Meta, Pose, PropSpec } from "../engine/meta";
 import { Mirror } from "../engine/mirror";
 import { currentPose } from "../engine/model";
-import { examples, figureParts, meta, stubBrowser, surfaces, viewer } from "./harness";
+import { examples, figureParts, meta, rebuilt, stubBrowser, surfaces, viewer } from "./harness";
 
 // The other side of what is shown (Viewer.setOtherSide): its mirror image in everything that reads the shown pose. The
 // image itself is engine/mirror.test.ts's.
@@ -97,35 +97,36 @@ describe.skipIf(!meta)("the other side", () => {
           return node.localToWorld(new THREE.Vector3(0, 0.3, 0));
         });
       };
-      const [was, wide] = [placed(), v.figure.bounds()];
+      const was = placed();
       v.setOtherSide(true);
       placed().forEach((p, i) => expect(p.distanceTo(across(was[i])), parts[i]).toBeLessThan(1e-9));
-      expect(v.figure.bounds().min.x).toBeCloseTo(-wide.max.x, 9);
       v.setOtherSide(false);
       placed().forEach((p, i) => expect(p.distanceTo(was[i]), parts[i]).toBeLessThan(1e-9));
     }
   });
 
   it("takes the camera across, so that the picture is its mirror image, and back to where it was", () => {
-    const { v, camera } = viewer(m);
-    camera.position.set(2, 1.2, 0.5);
+    const { v } = viewer(m);
+    const at = () => v.state().camera.position;
+    const near = (place: number[]) => place.map((x) => expect.closeTo(x, 9));
+    v.setState({ camera: { type: "perspective", position: [2, 1.2, 0.5], target: [0.1, 1, 0], fov: 35 } });
     v.setOtherSide(true);
-    expect(camera.position.toArray()).toEqual([-2, 1.2, 0.5]);
-    v.selectPose("deep_lunge"); // the camera stays from pose to pose, as before
-    expect(camera.position.toArray()).toEqual([-2, 1.2, 0.5]);
+    expect([at(), v.state().camera.target]).toEqual([near([-2, 1.2, 0.5]), near([-0.1, 1, 0])]);
     v.setOtherSide(false);
-    expect(camera.position.toArray()).toEqual([2, 1.2, 0.5]);
+    expect(at()).toEqual(near([2, 1.2, 0.5]));
   });
 
-  it("is framed anew on a small stage where the figure was, and starts from its own front side", () => {
-    const { v, camera, touched } = viewer(m);
-    v.setState({ camera: { type: "perspective", position: [1, 1, 3], target: [0.8, 1, 0], fov: 35 } }); // a figure aside
-    v.resetView();
+  it("starts from its own front side", () => {
+    const { v, view, whole } = viewer(m);
+    const { azimuth } = view.sight;
     v.setOtherSide(true);
-    v.keepWhole(0.1);
-    expect(touched.wholes).toHaveLength(1);
+    v.selectPose("plank"); // long from front to back: seen from farther round, the same way round
+    expect(view.sight.azimuth).toBeLessThan(-azimuth);
+    v.selectPose("stand");
+    expect(view.sight.azimuth).toBeCloseTo(-azimuth);
+    v.navigate({ kind: "orbit", left: 1, up: 0 });
     v.resetView();
-    expect(camera.position.x).toBe(-1);
+    expect([view.sight.azimuth, whole()]).toEqual([expect.closeTo(-azimuth), true]);
   });
 
   const FILE = {
@@ -148,7 +149,7 @@ describe.skipIf(!meta)("the other side", () => {
       const was = currentPose(figures.full);
       v.setOtherSide(true);
       expect([v.playing, v.figure.clip, v.figure.time]).toEqual([true, "file/sway", 0.75]);
-      v.figure.reaches(); // the whole clip looked through for the room it takes: the frame shown stays
+      v.figure.extent(); // the whole clip looked through for the room it takes: the frame shown stays
       expect(currentPose(figures.full)).toEqual(near(mirror.pose(was)));
       v.figure.applyPose("file/sway", 0.5); // another frame
       const next = currentPose(figures.full);
@@ -191,7 +192,7 @@ describe.skipIf(!meta)("the other side", () => {
     expect(state.otherSide).toBe(true);
     const { v, figures } = viewer(m);
     void v.setState(state);
-    expect([v.otherSide, JSON.parse(v.stateText())]).toEqual([true, state]);
+    expect([v.otherSide, JSON.parse(v.stateText())]).toEqual([true, rebuilt(state)]);
     void v.setState({ highlight: [] }); // a part of a state leaves it alone
     expect(v.otherSide).toBe(true);
     const { otherSide, ...before } = state;

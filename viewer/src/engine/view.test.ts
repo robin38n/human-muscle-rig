@@ -1,49 +1,15 @@
 import * as THREE from "three";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type CameraState, createView } from "./view";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { blankCanvas } from "../state/harness";
+import { HOME, createView } from "./view";
 
 // What the renderer is asked to draw; there is no GPU here.
 const draws: { camera: THREE.Camera; position: number[]; aspect: number; viewport: number[]; scissor: boolean }[] = [];
 const scissors: boolean[] = [];
 
-vi.mock("three", async (importOriginal) => {
-  const three = await importOriginal<typeof import("three")>();
-  class WebGLRenderer {
-    #size = new three.Vector2();
-    #viewport = [0, 0, 0, 0];
-    #scissor = false;
-    setPixelRatio() {}
-    setSize(w: number, h: number) {
-      this.#size.set(w, h);
-    }
-    getSize(target: THREE.Vector2) {
-      return target.copy(this.#size);
-    }
-    setViewport(...v: number[]) {
-      this.#viewport = v;
-    }
-    setScissor() {}
-    setScissorTest(on: boolean) {
-      this.#scissor = on;
-      scissors.push(on);
-    }
-    render(_scene: THREE.Scene, camera: THREE.PerspectiveCamera) {
-      draws.push({
-        camera,
-        position: camera.position.toArray(),
-        aspect: camera.aspect,
-        viewport: this.#viewport,
-        scissor: this.#scissor,
-      });
-    }
-  }
-  return { ...three, WebGLRenderer };
-});
-
 beforeEach(() => {
   draws.length = 0;
   scissors.length = 0;
-  vi.stubGlobal("window", { devicePixelRatio: 1 });
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -51,27 +17,31 @@ beforeEach(() => {
     },
   );
 });
-afterEach(() => vi.unstubAllGlobals());
 
-function canvas(width: number, height: number) {
-  const element = { addEventListener() {}, removeEventListener() {} };
-  return {
-    clientWidth: width,
-    clientHeight: height,
-    width,
-    height,
-    style: {},
-    ownerDocument: element,
-    getBoundingClientRect: () => ({ left: 0, top: 0, width, height }),
-    ...element,
-  } as unknown as HTMLCanvasElement;
+function made(width: number, height: number) {
+  let viewport = [0, 0, 0, 0];
+  const { canvas, renderer } = blankCanvas(width, height, (camera) => {
+    const { aspect } = camera as THREE.PerspectiveCamera;
+    draws.push({ camera, position: camera.position.toArray(), aspect, viewport, scissor: scissors.at(-1) ?? false });
+  });
+  Object.assign(renderer, {
+    setViewport: (...v: number[]) => (viewport = v),
+    setScissorTest: (on: boolean) => scissors.push(on),
+  });
+  const view = createView(canvas, new THREE.Scene(), 1, renderer);
+  const sized = (width: number, height = canvas.clientHeight) => {
+    Object.assign(canvas, { clientWidth: width, clientHeight: height, width, height });
+    view.resize();
+  };
+  return Object.assign(view, { sized });
 }
 
 const TARGET = new THREE.Vector3(0, 0.88, 0); // the camera looks here from the start
+const near = (place: number[]) => place.map((x) => expect.closeTo(x, 6));
 
 describe("the view with two panes", () => {
   it("draws once over the whole canvas, as before", () => {
-    const view = createView(canvas(1000, 800), new THREE.Scene());
+    const view = made(1000, 800);
     view.render();
     expect(draws).toHaveLength(1);
     expect(scissors).toEqual([]);
@@ -79,7 +49,7 @@ describe("the view with two panes", () => {
   });
 
   it("draws the same camera in both halves, each in its own rectangle", () => {
-    const view = createView(canvas(1000, 800), new THREE.Scene());
+    const view = made(1000, 800);
     view.split(true);
     const order: number[] = [];
     view.render((pane) => order.push(pane));
@@ -95,7 +65,7 @@ describe("the view with two panes", () => {
   });
 
   it("moves both halves with the one camera", () => {
-    const view = createView(canvas(1000, 800), new THREE.Scene());
+    const view = made(1000, 800);
     view.split(true);
     view.render();
     view.setCamera({ type: "perspective", position: [3, 1, 2], target: [0, 1, 0], fov: 35 });
@@ -106,7 +76,7 @@ describe("the view with two panes", () => {
   });
 
   it("stacks the halves, the full model on top, on a narrow stage", () => {
-    const view = createView(canvas(300, 800), new THREE.Scene());
+    const view = made(300, 800);
     view.split(true);
     view.render();
     expect(draws.map((d) => d.viewport)).toEqual([
@@ -118,7 +88,7 @@ describe("the view with two panes", () => {
   });
 
   it("projects, picks and casts rays in the pane asked", () => {
-    const view = createView(canvas(1000, 800), new THREE.Scene());
+    const view = made(1000, 800);
     view.split(true);
     expect(view.paneAt(100, 100)).toBe(0);
     expect(view.paneAt(900, 100)).toBe(1);
@@ -143,7 +113,7 @@ describe("the view with two panes", () => {
   });
 
   it("is one pane again when unsplit", () => {
-    const view = createView(canvas(1000, 800), new THREE.Scene());
+    const view = made(1000, 800);
     view.split(true);
     view.split(false);
     view.render();
@@ -153,265 +123,133 @@ describe("the view with two panes", () => {
   });
 });
 
-// How far out the box reaches in a pane as the camera shows it: the largest |ndc| of its corners (1 = the edge).
-function extent(view: ReturnType<typeof createView>, box: THREE.Box3) {
-  const [pane] = view.panes();
-  let most = 0;
-  for (let i = 0; i < 8; i++) {
-    const corner = new THREE.Vector3(
-      i & 1 ? box.max.x : box.min.x,
-      i & 2 ? box.max.y : box.min.y,
-      i & 4 ? box.max.z : box.min.z,
-    );
-    const [x, y] = view.project([corner])[0];
-    most = Math.max(most, Math.abs(x / (pane.width / 2) - 1), Math.abs(y / (pane.height / 2) - 1));
-  }
-  return most;
-}
-
-const WIDE = new THREE.Box3(new THREE.Vector3(-1, 0, -0.2), new THREE.Vector3(1, 1.8, 0.2)); // arms out
-const NARROW = new THREE.Box3(new THREE.Vector3(-0.3, 0, -0.2), new THREE.Vector3(0.3, 1.8, 0.2));
-const distance = (c: { position: number[]; target: number[] }) =>
-  new THREE.Vector3(...c.position).distanceTo(new THREE.Vector3(...c.target));
-
-describe("fitting the camera to the panes", () => {
-  const start = (width: number, height: number, box: THREE.Box3) => {
-    const view = createView(canvas(width, height), new THREE.Scene());
-    view.setBounds(() => box);
-    view.reset(box); // framed for the whole stage, as the visitor finds it
-    return view;
-  };
-
-  it("backs a wide figure off along the view direction until it lies inside each pane", () => {
-    const view = start(1000, 800, WIDE);
-    const before = view.camera();
-    expect(extent(view, WIDE)).toBeLessThan(1);
-    view.split(true);
-    expect(extent(view, WIDE)).toBeGreaterThan(1); // cut at the sides of a half
-    view.fitBack();
-    const after = view.camera();
-    expect(extent(view, WIDE)).toBeCloseTo(1 / 1.05, 2); // just far enough
-    expect(after.target).toEqual(before.target);
-    const direction = (c: typeof before) =>
-      new THREE.Vector3(...c.position).sub(new THREE.Vector3(...c.target)).normalize();
-    expect(direction(after).distanceTo(direction(before))).toBeLessThan(1e-9);
-    expect(distance(after)).toBeGreaterThan(distance(before));
+describe("where the view looks", () => {
+  it("starts from the front left, a little from above", () => {
+    const { position, target } = made(1000, 800).camera();
+    const [x, y, z] = position.map((p, i) => p - target[i]);
+    expect(x).toBeGreaterThan(0);
+    expect(z).toBeGreaterThan(3 * x);
+    expect(y).toBeGreaterThan(0);
   });
 
-  it("leaves a figure that fits, and never moves closer", () => {
-    const view = start(1000, 800, NARROW);
-    view.split(true);
-    const before = view.camera();
-    expect(extent(view, NARROW)).toBeLessThan(1 / 1.05);
-    view.fitBack();
-    expect(view.camera()).toEqual(before);
+  it("is there at once, or glides there from what it shows", () => {
+    const view = made(1000, 800);
+    view.look({ azimuth: 1 });
+    view.tick(0);
+    expect([view.sight.azimuth, view.shown.azimuth]).toEqual([1, 1]);
+    view.look({ azimuth: 2, span: 1 }, 0.5);
+    expect([view.sight.azimuth, view.shown.azimuth]).toEqual([2, 1]); // chosen at once, shown on the way there
+    expect(view.camera().position).not.toEqual(view.state.camera.position.toArray());
+    view.tick(10);
+    view.tick(10.25);
+    expect(view.shown.azimuth).toBeGreaterThan(1.3);
+    expect(view.shown.azimuth).toBeLessThan(1.8);
+    view.tick(10.6);
+    expect(view.shown).toBe(view.sight);
+    expect(view.camera().position).toEqual(near(view.state.camera.position.toArray()));
   });
 
-  it("leaves a close-up, which the visitor chose to cut", () => {
-    const view = start(1000, 800, WIDE);
-    view.setCamera({ type: "perspective", position: [0.4, 0.3, 1.5], target: [0, 0.2, 0], fov: 35 }); // the feet
-    expect(extent(view, WIDE)).toBeGreaterThan(1); // cut before Compare already
-    const closeUp = view.camera();
-    view.split(true);
-    view.fitBack();
-    expect(view.camera()).toEqual(closeUp);
-    // and in the stacked panes of a narrow stage
-    const element = canvas(300, 400);
-    const narrow = createView(element, new THREE.Scene());
-    narrow.setBounds(() => WIDE);
-    narrow.setCamera({ type: "perspective", position: [0.4, 0.3, 1.5], target: [0, 0.2, 0], fov: 35 });
-    narrow.split(true);
-    Object.assign(element, { clientWidth: 330, width: 330 });
-    narrow.resize(); // side by side
-    expect(narrow.camera()).toEqual(closeUp);
+  it("goes along with a change made on a glide, and ends one where the camera is set", () => {
+    const view = made(1000, 800);
+    view.look({ azimuth: 2 }, 0.5);
+    view.tick(1);
+    view.tick(1.2);
+    const { azimuth } = view.shown;
+    view.look({ azimuth: 2.1 });
+    expect(view.shown.azimuth).toBeCloseTo(azimuth + 0.1);
+    view.setCamera({ type: "perspective", position: [0, 1, 3], target: [0, 1, 0], fov: 35 });
+    view.tick(1.3);
+    expect(view.shown.azimuth).toBe(0);
+    view.look({ azimuth: 2 }, 0.5);
+    view.arrive();
+    view.tick(1.4);
+    expect(view.shown.azimuth).toBe(2);
   });
 
-  it("backs off again where the panes change from stacked to side by side, and not on other resizes", () => {
-    const element = canvas(300, 400);
-    const view = createView(element, new THREE.Scene());
-    view.setBounds(() => WIDE);
-    view.reset(WIDE);
-    view.split(true);
-    view.fitBack();
-    const stacked = view.camera();
-    expect(extent(view, WIDE)).toBeLessThanOrEqual(1);
-    const resize = (width: number) => {
-      Object.assign(element, { clientWidth: width, width });
-      view.resize();
+  it("keeps the nearest and the farthest distance, 0.25 and 12 m", () => {
+    const view = made(1000, 800);
+    const distance = () => {
+      const { position, target } = view.camera();
+      return Math.hypot(...position.map((p, i) => p - target[i]));
     };
-    resize(310); // still stacked
-    expect(view.camera()).toEqual(stacked);
-    resize(330); // side by side: each pane is half as wide, which cuts a wide figure
-    expect(extent(view, WIDE)).toBeLessThanOrEqual(1);
-    const side = view.camera();
-    expect(distance(side)).toBeGreaterThan(distance(stacked));
-    resize(300); // stacked again: it fits, the camera stays
-    expect(view.camera()).toEqual(side);
+    view.look({ span: 1e-3 });
+    expect(distance()).toBeCloseTo(0.25);
+    view.look({ span: 99 });
+    expect(distance()).toBeCloseTo(12);
   });
 
-  it("shows more by a larger height with an orthographic camera", () => {
-    const view = createView(canvas(1000, 800), new THREE.Scene());
-    view.setBounds(() => WIDE);
-    view.setView({ azimuth: 0, elevation: 0, center: [0, 0.9, 0], height: 2.2 });
+  it("shows more than its sight where it is told to, until told otherwise", () => {
+    const view = made(1000, 800);
+    const height = () => {
+      const [[, top], [, foot]] = view.project([new THREE.Vector3(0, 1.88, 0), new THREE.Vector3(0, -0.12, 0)]);
+      return foot - top;
+    };
+    view.look({ target: TARGET, azimuth: 0, elevation: 0, span: 2 });
+    expect(height()).toBeCloseTo(800);
+    view.widen(4);
+    expect(height()).toBeCloseTo(400);
+    expect(view.sight.span).toBe(2);
+    view.widen(0);
+    expect(height()).toBeCloseTo(800);
+  });
+
+  it("is as large without perspective, at the depth looked at", () => {
+    const view = made(1000, 800);
+    view.look({ target: TARGET, azimuth: 0.4, elevation: 0.2, span: 2 });
+    const hand = TARGET.clone().add(new THREE.Vector3(Math.cos(0.4) * 0.5, 0, -Math.sin(0.4) * 0.5));
+    const [deep] = view.project([hand]);
+    view.setParallel(true);
+    expect(view.lens().parallel).toBe(true);
+    expect(view.project([hand])[0]).toEqual(near(deep));
+    expect(view.camera().type).toBe("orthographic");
+    view.setParallel(false);
+    expect(view.camera().type).toBe("perspective");
+  });
+
+  it("tells when its panes have another shape, and through what they were seen before", () => {
+    const view = made(1000, 800);
+    const shapes: number[][] = [];
+    view.setResized((before) => shapes.push([before.aspect, view.lens().aspect]));
+    view.sized(500);
+    view.sized(500); // no change
     view.split(true);
-    view.fitBack();
-    expect(view.camera().height).toBeGreaterThan(2.2);
-    expect(extent(view, WIDE)).toBeCloseTo(1 / 1.05, 2);
-  });
-
-  it("keeps the camera of a state exactly, also in two panes", () => {
-    const view = start(1000, 800, WIDE);
-    view.split(true);
-    const state: CameraState = { type: "perspective", position: [3, 1.5, 4], target: [0, 0.9, 0], fov: 35 };
-    view.setCamera(state);
-    view.render();
-    const { position, target } = view.camera();
-    position.forEach((c, i) => expect(c).toBeCloseTo(state.position[i], 9)); // the controls round the last digit
-    expect(target).toEqual(state.target);
-  });
-
-  it("does nothing without bounds", () => {
-    const view = createView(canvas(1000, 800), new THREE.Scene());
-    const before = view.camera();
-    view.fitBack();
-    expect(view.camera()).toEqual(before);
+    expect(shapes).toEqual([
+      [1.25, 0.625],
+      [0.625, 0.3125],
+    ]);
   });
 });
 
-describe("moving the camera by steps", () => {
-  const box = new THREE.Box3(new THREE.Vector3(-0.3, 0, -0.2), new THREE.Vector3(0.3, 1.8, 0.2)); // a figure standing
-
-  it("orbits round the target: left takes the camera to its left, up higher, at the same distance", () => {
-    const view = createView(canvas(1000, 800), new THREE.Scene());
-    view.setCamera({ type: "perspective", position: [0, 0.88, 3], target: [0, 0.88, 0], fov: 35 });
-    view.orbit(Math.PI / 2, 0);
-    const c = view.camera();
-    expect(c.position[0]).toBeCloseTo(-3); // the camera's left when it looked from the front (+Z)
-    expect(c.position[2]).toBeCloseTo(0);
-    view.orbit(0, Math.PI / 6);
-    const after = view.camera();
-    const d = new THREE.Vector3(...after.position).sub(TARGET);
-    expect(d.length()).toBeCloseTo(3);
-    expect(THREE.MathUtils.radToDeg(Math.asin(d.y / d.length()))).toBeCloseTo(30);
-    view.orbit(0, Math.PI); // never over the top
-    expect(new THREE.Vector3(...view.camera().position).sub(TARGET).normalize().y).toBeLessThan(1);
+describe("the camera of a state or a shot", () => {
+  it("is the one that was recorded, in one pane or two", () => {
+    const view = made(1000, 800);
+    const state = { type: "perspective", position: [3, 1.5, 4], target: [0, 0.9, 0], fov: 35 } as const;
+    for (const split of [false, true]) {
+      view.split(split);
+      view.setCamera({ ...state, position: [...state.position], target: [...state.target] });
+      view.render();
+      expect(view.camera()).toEqual({ ...state, position: near([3, 1.5, 4]), target: near([0, 0.9, 0]) });
+    }
   });
 
-  it("pans the camera and its target together, in the picture's plane", () => {
-    const view = createView(canvas(1000, 800), new THREE.Scene());
-    view.setCamera({ type: "perspective", position: [0, 0.88, 3], target: [0, 0.88, 0], fov: 35 });
-    view.pan(0.1, -0.2);
-    expect(view.camera().position).toEqual([expect.closeTo(0.1), expect.closeTo(0.68), expect.closeTo(3)]);
-    expect(view.camera().target).toEqual([expect.closeTo(0.1), expect.closeTo(0.68), expect.closeTo(0)]);
-  });
-
-  it("knows how many metres a pixel spans where it looks", () => {
-    const view = createView(canvas(1000, 800), new THREE.Scene());
-    view.setCamera({ type: "perspective", position: [0, 0.88, 3], target: [0, 0.88, 0], fov: 35 });
-    expect(view.perPixel()).toBeCloseTo((2 * 3 * Math.tan(THREE.MathUtils.degToRad(17.5))) / 800);
-  });
-
-  it("zooms by a factor, between the nearest and farthest distance", () => {
-    const view = createView(canvas(1000, 800), new THREE.Scene());
-    view.setCamera({ type: "perspective", position: [0, 0.88, 3], target: [0, 0.88, 0], fov: 35 });
-    const distance = () =>
-      new THREE.Vector3(...view.camera().position).distanceTo(new THREE.Vector3(...view.camera().target));
-    view.zoom(1.5);
-    expect(distance()).toBeCloseTo(2);
-    view.zoom(100);
-    expect(distance()).toBeCloseTo(0.25);
-    view.zoom(0.001);
-    expect(distance()).toBeCloseTo(12);
-    expect(view.controls.minDistance).toBe(0.25);
-    expect(view.controls.maxDistance).toBe(12);
-  });
-
-  it("keeps the point under the pointer in place, and the target within the figure's box", () => {
-    const view = createView(canvas(1000, 800), new THREE.Scene());
-    view.setCamera({ type: "perspective", position: [0, 0.88, 3], target: [0, 0.88, 0], fov: 35 });
-    view.render(); // the camera's matrices as drawn
-    const at = { x: 600, y: 200 };
-    const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0); // through the target, facing the camera
-    const point = view.ray(at.x, at.y).intersectPlane(plane, new THREE.Vector3())!;
-    view.zoom(2, at, box);
-    const [[x, y]] = view.project([point]);
-    expect(x).toBeCloseTo(600, 3);
-    expect(y).toBeCloseTo(200, 3);
-    // far off to the side: the target stops at the edge of the box, and goes no farther out than it was
-    for (let i = 0; i < 10; i++) view.zoom(1.3, { x: 990, y: 400 }, box);
-    expect(view.camera().target[0]).toBeLessThanOrEqual(0.3 + 1e-9);
-  });
-
-  it("zooms an orthographic view by the height it shows, towards the pointer too", () => {
-    const view = createView(canvas(1000, 800), new THREE.Scene());
-    view.setView({ azimuth: 0, elevation: 0, center: [0, 0.9, 0], height: 2 });
+  it("is orthographic by azimuth, elevation and height, and told so again", () => {
+    const view = made(1000, 800);
+    const shot = { azimuth: 205, elevation: 12, center: [0, 0.9, 0.1] as [number, number, number], height: 2.2 };
+    view.setView(shot);
     view.render();
-    const point = view
-      .ray(700, 300)
-      .intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), new THREE.Vector3())!;
-    view.zoom(2, { x: 700, y: 300 });
-    expect(view.camera().height).toBeCloseTo(1);
-    const [[x, y]] = view.project([point]);
-    expect(x).toBeCloseTo(700, 3);
-    expect(y).toBeCloseTo(300, 3);
+    expect(draws[0].camera).toBeInstanceOf(THREE.OrthographicCamera);
+    const [[, top], [, foot]] = view.project([new THREE.Vector3(0, 2, 0.1), new THREE.Vector3(0, 0, 0.1)]);
+    expect(foot - top).toBeCloseTo((800 * 2 * Math.cos(THREE.MathUtils.degToRad(12))) / 2.2);
+    expect(view.shotView()).toEqual({ ...shot, azimuth: expect.closeTo(-155), elevation: expect.closeTo(12) });
+    view.setCamera(view.camera()); // as a state records it
+    expect(view.shotView()).toEqual({ ...shot, azimuth: expect.closeTo(-155), elevation: expect.closeTo(12), center: near(shot.center) }); // prettier-ignore
   });
 
-  it("looks from a preset's direction at the box's centre, just far enough that it fits", () => {
-    const view = createView(canvas(1000, 800), new THREE.Scene());
-    view.look({ azimuth: 90, elevation: 0 }, box); // from the figure's left (+X)
-    const c = view.camera();
-    expect(c.target).toEqual([expect.closeTo(0), expect.closeTo(0.9), expect.closeTo(0)]);
-    expect(c.position[1]).toBeCloseTo(0.9);
-    expect(c.position[2]).toBeCloseTo(0);
-    expect(c.position[0]).toBeGreaterThan(2);
-    const corners = [0, 1, 2, 3, 4, 5, 6, 7].map(
-      (i) => new THREE.Vector3(i & 1 ? 0.3 : -0.3, i & 2 ? 1.8 : 0, i & 4 ? 0.2 : -0.2),
-    );
-    const points = view.project(corners);
-    expect(Math.min(...points.map(([, y]) => y))).toBeGreaterThan(0); // the head is in
-    expect(Math.max(...points.map(([, y]) => y))).toBeLessThan(800); // and the feet
-    expect(Math.min(...points.map(([, y]) => y))).toBeLessThan(80); // with no more room than the margin
-    view.look({ azimuth: 0, elevation: 90 }, box); // from the top: the front at the bottom of the picture
+  it("looks from the top with the front at the foot of the picture", () => {
+    const view = made(1000, 800);
+    view.look({ target: TARGET, azimuth: 0, elevation: Math.PI / 2 });
     const [[, front], [, back]] = view.project([new THREE.Vector3(0, 0.9, 0.2), new THREE.Vector3(0, 0.9, -0.2)]);
     expect(front).toBeGreaterThan(back);
-  });
-
-  it("starts from the front left, and mirrored from as far on the front right of what it frames", () => {
-    const view = createView(canvas(1000, 800), new THREE.Scene());
-    const aside = box.clone().translate(new THREE.Vector3(0.5, 0, 0));
-    const from = (mirrored: boolean) => {
-      view.reset(aside, mirrored);
-      const { position, target } = view.camera();
-      return position.map((v, i) => v - target[i]);
-    };
-    const [x, y, z] = from(false);
-    expect(x).toBeGreaterThan(0.5);
-    expect(from(true)).toEqual([-x, y, z].map((v) => expect.closeTo(v, 9)));
-  });
-
-  it("surrounds a figure so that a turn round it keeps it in the pane, with no more room than asked", () => {
-    const view = createView(canvas(400, 600), new THREE.Scene()); // a phone's stage, lower than the figure is long
-    const lying = [-0.9, 0, 0.9].flatMap((x) => [0.05, 0.35].map((y) => new THREE.Vector3(x, y, 0.1)));
-    view.surround(lying, 0.05);
-    let room = Infinity; // from what comes nearest to an edge of the pane, over a whole turn
-    for (let i = 0; i < 48; i++) {
-      for (const [x, y] of view.project(lying)) room = Math.min(room, x, 400 - x, y, 600 - y);
-      view.orbit(Math.PI / 24, 0);
-    }
-    expect(room).toBeGreaterThan(0);
-    expect(room).toBeLessThan(20);
-    expect(view.camera().target).toEqual([expect.closeTo(0), expect.closeTo(0.2), expect.closeTo(0.1)]);
-  });
-
-  it("frames a box from the direction it looks from now", () => {
-    const view = createView(canvas(1000, 800), new THREE.Scene());
-    view.setCamera({ type: "perspective", position: [3, 0.88, 3], target: [0, 0.88, 0], fov: 35 });
-    const hand = new THREE.Box3(new THREE.Vector3(0.5, 0.8, -0.05), new THREE.Vector3(0.7, 1, 0.05));
-    view.frame(hand);
-    const c = view.camera();
-    expect(c.target).toEqual([expect.closeTo(0.6), expect.closeTo(0.9), expect.closeTo(0)]);
-    const d = new THREE.Vector3(...c.position).sub(new THREE.Vector3(...c.target));
-    expect(d.x).toBeCloseTo(d.z); // still from the front left
-    expect(d.length()).toBeLessThan(1);
+    expect(HOME.elevation).toBeLessThan(0.2);
   });
 });

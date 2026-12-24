@@ -191,8 +191,10 @@ svg.lucide {
   translate: none;
 }
 
-/* The canvas fills what the panel leaves; with the interface hidden, the whole window. */
+/* The canvas fills what the panel leaves; with the interface hidden, the whole window. A finger on it moves the figure and
+   never the page. */
 #view {
+  touch-action: none;
   position: fixed;
   top: 0;
   left: 0;

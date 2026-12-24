@@ -139,7 +139,11 @@
   {#if viewer.figure.own.holds}
     <div class="held">
       <p class="hint">{t(lang, "holdsNote")}</p>
-      <button class="btn" onclick={() => viewer.figure.own.letGo()} use:tip={{ note: t(lang, "letGoHint") }}>
+      <button
+        class="btn"
+        onclick={() => viewer.leap(() => viewer.figure.own.letGo())}
+        use:tip={{ note: t(lang, "letGoHint") }}
+      >
         {t(lang, "letGo")}
       </button>
     </div>
@@ -237,7 +241,7 @@
   <button
     class="btn"
     disabled={!viewer.figure.own.edited}
-    onclick={() => viewer.figure.own.reset()}
+    onclick={() => viewer.leap(() => viewer.figure.own.reset())}
     use:tip={{ note: t(lang, "resetPoseHint") }}
   >
     <RotateCcw size={15} strokeWidth={1.75} />{t(lang, "resetPose")}

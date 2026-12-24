@@ -8,8 +8,8 @@ export interface Other {
   has(view: Partial<DebugState>): boolean;
   /** The pose it starts in, by key. */
   readonly startPose: string;
-  /** Show a view, placing an own pose anew; resolves whether it could. */
-  take(view: Partial<DebugState>): Promise<boolean>;
+  /** Show a view, going there over `seconds`, placing an own pose anew; resolves whether it could. */
+  take(view: Partial<DebugState>, seconds?: number): Promise<boolean>;
   /** The clip of that name at a time, where it shows it. */
   follow(clip: string | null, time: number): void;
 }
@@ -135,7 +135,7 @@ export class OtherBody<F extends Other = Other> {
         do {
           this.#again = false;
           const { view, lacks } = shownBy(this.#handed(this.#source.state()), this.figure);
-          const shown = await this.figure.take(view);
+          const shown = await this.figure.take(view, this.#source.figure.passing); // there together with this one
           if (this.#stopped) return;
           if (!shown) await this.figure.take(standing(view, this.figure));
           this.lacks = lacks || !shown;

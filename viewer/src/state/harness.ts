@@ -1,23 +1,56 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as THREE from "three";
-import { afterEach, beforeEach, vi } from "vitest";
+import { afterEach, beforeEach, expect, vi } from "vitest";
+import type { DebugState } from "../debug";
 import type { Skin, Surface } from "../engine/holds";
-import type { Meta, MotionFile, Variant, Vec3 } from "../engine/meta";
+import type { Meta, MotionFile, Variant } from "../engine/meta";
 import type { Model } from "../engine/model";
-import { panesOf } from "../engine/panes";
 import { createPaletteTexture } from "../engine/palette";
 import type { Picker } from "../engine/pick";
-import type { CameraState, View } from "../engine/view";
+import { spanFor } from "../engine/sight";
+import { type View, createView } from "../engine/view";
 import type { Body, BodyId } from "../bodies";
 import { Viewer } from "../state.svelte";
 import type { FigureParts } from "./figure.svelte";
 import type { Shelved } from "./files";
 
 // The Viewer as state.test.ts and the tests in this folder build it. The built model's metadata (run the pipeline
-// first); these tests skip without it. The viewer runs here without a GPU: figures without meshes, a view and pickers
-// that only keep count.
+// first); these tests skip without it. The viewer runs here without a GPU: figures without meshes, a view whose renderer
+// and pickers only keep count.
 const path = new URL("../../../unreleased/dist/human-muscle-rig.json", import.meta.url);
 export const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
+
+class NoObserver {
+  observe() {}
+  disconnect() {}
+}
+
+/** A canvas of a size, and a renderer that draws nothing on it but tells `drawn` of each picture asked of it. */
+export function blankCanvas(width: number, height: number, drawn: (camera: THREE.Camera) => void = () => {}) {
+  const listens = { addEventListener() {}, removeEventListener() {} };
+  const canvas = {
+    ...{ clientWidth: width, clientHeight: height, width, height, style: {}, dataset: {}, ...listens },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: canvas.clientWidth, height: canvas.clientHeight }),
+  };
+  const size = new THREE.Vector2();
+  const renderer = {
+    ...{
+      setPixelRatio() {},
+      setViewport() {},
+      setScissor() {},
+      setScissorTest() {},
+      dispose() {},
+      forceContextLoss() {},
+    },
+    setSize: (w: number, h: number) => size.set(w, h),
+    getSize: (to: THREE.Vector2) => to.copy(size),
+    render: (_: THREE.Scene, camera: THREE.Camera) => drawn(camera),
+  };
+  return {
+    canvas: canvas as unknown as HTMLCanvasElement & { clientWidth: number; clientHeight: number },
+    renderer: renderer as unknown as THREE.WebGLRenderer,
+  };
+}
 
 /** Storage, the colour scheme and the page stubbed for each test of the file that calls this. */
 export function stubBrowser() {
@@ -27,6 +60,7 @@ export function stubBrowser() {
     vi.stubGlobal("document", { documentElement: { dataset: {}, classList: { toggle: () => {} } } });
     vi.stubGlobal("navigator", { language: "en" }); // whatever the machine speaks
     vi.stubGlobal("location", { href: "http://localhost:8080/" });
+    vi.stubGlobal("ResizeObserver", NoObserver);
   });
   afterEach(() => vi.unstubAllGlobals());
 }
@@ -110,8 +144,8 @@ export function figureParts(
   return { parts, figures, on, hits, picks, pickers, palette, veilPalette };
 }
 
-// A view that records what it is asked to draw: for each pane, the camera and which figures were on (`watch`: those
-// of another figure too).
+// A view on a stage of `size` that records what it draws: for each pane, the camera and which figures were on (`watch`:
+// those of another figure too).
 export function viewer(
   meta: Meta,
   start: Variant = "full",
@@ -123,74 +157,55 @@ export function viewer(
     motion?: MotionFile;
     surface?: Surface;
     library?: Shelved[];
+    size?: [width: number, height: number];
   } = {},
 ) {
-  const { bodies, openOther, ...own } = more;
+  const { bodies, openOther, size = [800, 600], ...own } = more;
   const { parts, figures, on, hits, picks, pickers, palette, veilPalette } = figureParts(meta, start, setups, own);
   let others = (): Variant[] => [];
-  let split = false;
-  const touched = {
-    pane: 0,
-    rays: [] as (number | undefined)[],
-    picks,
-    drawn: [] as Drawn[],
-    fits: [] as THREE.Box3[],
-    wholes: [] as THREE.Vector3[][],
-  };
-  let bounds = () => new THREE.Box3();
-  const camera = new THREE.PerspectiveCamera();
-  let target: Vec3 = [0, 1, 0];
-  const view = {
-    state: { dirty: false, camera },
-    controls: { enabled: true },
-    camera: () => ({ type: "perspective", position: camera.position.toArray(), target, fov: 35 }),
-    shotView: () => ({ azimuth: 0, elevation: 0, center: [0, 1, 0], height: 2 }),
-    split: (on: boolean) => (split = on),
-    setBounds: (b: () => THREE.Box3) => (bounds = b),
-    setRestored() {},
-    fitBack: () => touched.fits.push(bounds()), // what the view would keep whole
-    surround: (points: THREE.Vector3[]) => touched.wholes.push(points),
-    reset: (_: THREE.Box3, mirrored: boolean) => camera.position.set(mirrored ? -1 : 1, 1, 3),
-    panes: () => panesOf(100, 100, split),
+  const touched = { pane: 0, rays: [] as (number | undefined)[], picks, drawn: [] as Drawn[] };
+  let drawing = 0; // the pane drawn
+  const { canvas, renderer } = blankCanvas(...size, (camera) =>
+    touched.drawn.push({
+      ...{ pane: drawing, camera, position: camera.position.toArray() },
+      ...{ figures: on(), others: others() },
+    }),
+  );
+  const scene = new THREE.Scene();
+  scene.add(figures.full.scene, figures.lite.scene, ...setups.values());
+  const real = createView(canvas, scene, 1, renderer);
+  const view: View = Object.assign(Object.create(real) as View, {
+    render(each?: (pane: number) => void) {
+      drawing = 0;
+      real.render((pane) => ((drawing = pane), each?.(pane)));
+    },
     paneAt: () => touched.pane,
-    pixel: () => ({ x: 0, y: 0, width: 1, height: 1 }),
     ray: (_x: number, _y: number, pane?: number) => {
       touched.rays.push(pane);
       return new THREE.Ray(new THREE.Vector3(0.9, 1.4, 5), new THREE.Vector3(0, 0, -1));
     },
-    project: (points: unknown[]) => points.map(() => [0, 0]),
-    render(each?: (pane: number) => void) {
-      view.panes().forEach((_, pane) => {
-        each?.(pane);
-        const drawn = { pane, camera: view.state.camera, position: camera.position.toArray(), figures: on() };
-        touched.drawn.push({ ...drawn, others: others() });
-      });
-    },
-    resize() {},
-    setLook() {},
-    setCamera: (s: CameraState) => (camera.position.set(...s.position), (target = s.target)),
-    dispose() {},
-  } as unknown as View;
-  const canvas = { clientWidth: 100, clientHeight: 100 } as HTMLCanvasElement;
-  new THREE.Scene().add(figures.full.scene, figures.lite.scene, ...setups.values());
+  });
   const v = new Viewer({ ...parts, canvas, view, bodies, openOther });
   return {
     v,
+    view,
+    canvas,
     figures,
     hits, // what each model's picker finds
     pickers,
     palette,
     veilPalette,
     touched,
-    camera,
     // a click in a pane, where the picker of the model drawn there finds `cell`
-    click: (cell: number | null, pane = 0) => {
+    click: (cell: number | null, pane = 0, twice = false) => {
       touched.pane = pane;
       hits[v.compare ? (["full", "lite"] as const)[pane] : v.figure.variant] = cell;
-      v.click(0, 0);
+      v.click(0, 0, twice);
     },
     /** Record which models of another figure are on in each pane drawn. */
     watch: (on: () => Variant[]) => (others = on),
+    /** Whether all of what the figure shows, over a whole clip too, is in the picture the view goes to. */
+    whole: () => spanFor(v.figure.extent(), view.sight, view.lens()) <= view.sight.span,
   };
 }
 
@@ -230,6 +245,35 @@ interface Drawn {
   figures: Variant[];
   others: Variant[];
 }
+
+/**
+ * The viewer drawing its frames, `frame` by frame: each `ms` after the last. `still`: for someone who asks for less motion.
+ */
+export function running({ v }: { v: Viewer }, still = false) {
+  let next: (now: number) => void = () => {};
+  let now = performance.now();
+  const listens = { addEventListener() {} };
+  vi.stubGlobal("requestAnimationFrame", (run: (now: number) => void) => ((next = run), 1));
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+  vi.stubGlobal("window", listens);
+  vi.stubGlobal("document", { ...document, ...listens });
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: still && query.includes("reduced-motion"), ...listens }));
+  v.start();
+  return (ms = 20, times = 1) => {
+    for (let i = 0; i < times; i++) next((now += ms));
+  };
+}
+
+/** A state copied as text, as one rebuilt from it gives it: its camera is rounded there, and so the angles it looks by. */
+export const rebuilt = (state: DebugState) => ({
+  ...state,
+  view: {
+    ...state.view,
+    azimuth: expect.closeTo(state.view.azimuth, 2),
+    elevation: expect.closeTo(state.view.elevation, 2),
+    height: expect.closeTo(state.view.height, 3),
+  },
+});
 
 export const cellOf = (meta: Meta, id: string) => meta.structures.find((s) => s.id === id)!.cell;
 

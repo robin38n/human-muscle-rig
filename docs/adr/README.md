@@ -68,7 +68,7 @@ The terms: [GLOSSARY.md](../../GLOSSARY.md). How to run: [README.md](../../READM
 
 ## The viewer
 
-- [Purpose and principles](viewer-purpose-and-principles.md): What the viewer is for: minimal, no UI animation, a desktop window or a phone.
+- [Purpose and principles](viewer-purpose-and-principles.md): What the viewer is for: minimal, only the figure and its view move, a desktop window or a phone.
 - [Camera](viewer-camera.md): Dragging, trackpad, keys on the stage and the View menu: each a way to every view.
 - [Code structure](viewer-code-structure.md): How the viewer's code is organised: engine, state, tests.
 - [Compare](viewer-compare.md): The split stage: full model left, lighter right, everything shared.
@@ -83,5 +83,6 @@ The terms: [GLOSSARY.md](../../GLOSSARY.md). How to run: [README.md](../../READM
 - [Pose editing](viewer-pose-editing.md): The Joints tab, handles, starting from another pose, holds.
 - [Tabs](viewer-tabs.md): The tabs, motion files, the library, clips made in the viewer, keys.
 - [Theme and scene](viewer-theme-and-scene.md): Theme, scene and the centre of mass mark.
+- [Transitions](viewer-transitions.md): How the figure and the view get from one pose or clip to the next.
 - [View modes](viewer-view-modes.md): Solid, x-ray and the other ways the layers show.
-- [Visual rules](viewer-visual-rules.md): What the colours mean, the type scale, the spacing, no transitions.
+- [Visual rules](viewer-visual-rules.md): What the colours mean, the type scale, the spacing, no animated controls.

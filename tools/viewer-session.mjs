@@ -89,10 +89,12 @@ export function ensureBuilt() {
 // WebGL in headless Chromium needs the software (SwiftShader) rasteriser on machines without a usable GPU.
 const CHROMIUM_ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
 
-// Opens a browser + local server ready to open one or more viewer pages in parallel. `touch`: as a phone or tablet does.
+// Opens a browser + local server ready to open one or more viewer pages in parallel. `touch`: as a phone or tablet does;
+// `motion`: the figure and the view go from one place to the next as for a visitor, else they are there at once.
 export async function openBrowser({
   viewport = { width: 1280, height: 800 },
   touch = false,
+  motion = false,
   query = "",
   body = bodies.body,
 } = {}) {
@@ -104,7 +106,13 @@ export async function openBrowser({
   const url = `http://localhost:${port}/?${asked}`;
   const errors = [];
   async function newPage() {
-    const page = await browser.newPage({ viewport, deviceScaleFactor: 1, isMobile: touch, hasTouch: touch });
+    const page = await browser.newPage({
+      viewport,
+      deviceScaleFactor: 1,
+      isMobile: touch,
+      hasTouch: touch,
+      reducedMotion: motion ? "no-preference" : "reduce",
+    });
     page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
     page.on("console", (m) => m.type() === "error" && errors.push(`console: ${m.text()}`));
     await page.goto(url);

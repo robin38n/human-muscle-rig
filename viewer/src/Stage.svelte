@@ -52,13 +52,11 @@
   );
   const fullLabel = $derived(t(lang, full ? "fullScreenExit" : "fullScreen"));
 
-  // a phone's stage is small: the figure is framed whole again as its pose, its clip, its side or the stage changes
-  let width = $state(0);
-  let height = $state(0);
+  // what the figure keeps clear of as it is framed: the rail and the player; on a phone the name at the top and what is
+  // highlighted at the foot, which a stage over a sheet has no room for
   $effect(() => {
-    void [viewer.figure.pose, viewer.figure.clip, viewer.otherSide, viewer.viewNote, width, height];
-    // clear of the name at the top and of what is highlighted at the foot, which a stage over a sheet has no room for
-    if (phone.on) untrack(() => viewer.keepWhole(phone.open ? 0.06 : 0.16));
+    const [x, y] = phone.on ? [16, phone.open ? 14 : 56] : [64, 60];
+    untrack(() => viewer.setMargins(x, y));
   });
   $effect(() => {
     const { classList } = document.documentElement;
@@ -128,7 +126,7 @@
 </script>
 
 {#if viewer.uiVisible}
-  <div class="stage" class:quiet bind:this={stage} bind:clientWidth={width} bind:clientHeight={height}>
+  <div class="stage" class:quiet bind:this={stage}>
     <h1 class="sr-only">{t(lang, "pageTitle", { name: viewer.figure.meta.name })}</h1>
     <Overlay {viewer} clear={12 + rail} />
     <!-- what the figure is doing, at the top in the middle, in sight with the rail folded too -->

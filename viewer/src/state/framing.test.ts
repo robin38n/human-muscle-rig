@@ -1,0 +1,207 @@
+import * as THREE from "three";
+import { describe, expect, it } from "vitest";
+import type { Vec3 } from "../engine/meta";
+import { type Sight, axesOf, seen } from "../engine/sight";
+import { meta, stubBrowser, viewer } from "./harness";
+
+// What the view keeps in the picture (framing.ts), with the figure the metadata describes on stages of several shapes.
+stubBrowser();
+
+const STAGES: [name: string, size: [number, number]][] = [
+  ["a wide window", [1080, 900]],
+  ["a low one", [900, 420]],
+  ["a phone", [390, 606]],
+  ["a phone over a sheet", [390, 260]],
+];
+
+describe.skipIf(!meta)("the figure in the picture", () => {
+  if (!meta) return; // the body of a skipped block runs too
+  const m = meta;
+  const poses = Object.keys(m.poses);
+  const framed = (size: [number, number] = [1080, 900]) => {
+    const setups = new Map(Object.keys(m.setups).map((name) => [name, new THREE.Group()]));
+    return viewer(m, "full", setups, { size });
+  };
+  /** The place on the body in the middle of the picture, and how far off the nearest bone is, in halves of the pane. */
+  const nearest = ({ v, view }: ReturnType<typeof framed>, sight: Sight = view.sight) => {
+    const lens = view.lens();
+    const line = new THREE.Line3();
+    const ends = (p: [number, number, number]) => new THREE.Vector3(p[0] * lens.aspect, p[1], 0);
+    return Math.min(
+      ...v.figure.limbs().flatMap(({ from, to }) => {
+        const [a, b] = seen([from, to], sight, lens);
+        if (!a || !b) return [];
+        return [
+          line.set(ends(a), ends(b)).closestPointToPoint(new THREE.Vector3(), true, new THREE.Vector3()).length(),
+        ];
+      }),
+    );
+  };
+
+  describe.each(STAGES)("on %s", (_, size) => {
+    it("is whole in every pose, from one to the next", () => {
+      const w = framed(size);
+      for (const pose of [...poses, ...[...poses].reverse()]) {
+        w.v.selectPose(pose);
+        expect(w.whole(), pose).toBe(true);
+      }
+    });
+
+    it("is whole over a clip, and stays so as it is turned round and the stage changes its shape", () => {
+      const w = framed(size);
+      w.v.selectClip("turn");
+      expect(w.whole()).toBe(true);
+      w.v.selectPose("side_split");
+      for (let i = 0; i < 24; i++) {
+        w.v.navigate({ kind: "orbit", left: 0.27, up: i < 12 ? 0.1 : -0.15 }, false);
+        expect(w.whole(), `turn ${i}`).toBe(true);
+      }
+      Object.assign(w.canvas, { clientWidth: 300, clientHeight: 500 });
+      w.view.resize();
+      expect(w.whole()).toBe(true);
+    });
+  });
+
+  it("is shown large: no pose takes less than half of the picture", () => {
+    const w = framed();
+    for (const pose of poses) {
+      w.v.selectPose(pose);
+      const at = seen(w.v.figure.extent(), w.view.sight, w.view.lens()).map((p) => p!);
+      const size = [0, 1].map((i) => Math.max(...at.map((p) => p[i])) - Math.min(...at.map((p) => p[i])));
+      expect(Math.max(...size), pose).toBeGreaterThan(1);
+    }
+  });
+
+  it("stays where it is from one pose to a like one, and shows a lying one from its side", () => {
+    const { v, view } = framed();
+    v.selectPose("stand");
+    const { sight } = view;
+    v.selectPose("side_bend_left");
+    expect(view.sight).toEqual(sight);
+    v.selectPose("plank");
+    expect(view.sight.azimuth).toBeGreaterThan(sight.azimuth + 0.4);
+    v.selectPose("stand");
+    expect(view.sight.azimuth).toBeCloseTo(sight.azimuth);
+  });
+
+  it("keeps the side it was turned to by hand", () => {
+    const { v, view, whole } = framed();
+    v.navigate({ kind: "preset", preset: "back" });
+    v.selectPose("plank");
+    expect([view.sight.azimuth, whole()]).toEqual([expect.closeTo(Math.PI), true]);
+    v.navigate({ kind: "reset" });
+    expect(view.sight.azimuth).toBeLessThan(1.5);
+  });
+
+  describe("looked at closely", () => {
+    /** Close to a joint, in the middle of the picture. */
+    const closeTo = (joint: string) => {
+      const w = framed();
+      const at = w.v.figure.world().position[w.v.figure.rig.index.get(joint)!];
+      w.v.setState({
+        camera: { type: "perspective", position: [at.x, at.y, at.z + 0.9], target: at.toArray(), fov: 35 },
+      });
+      w.v.navigate({ kind: "orbit", left: 0.01, up: 0 });
+      return w;
+    };
+    const off = ({ v, view }: ReturnType<typeof framed>, joint: string) => {
+      const [p] = seen([v.figure.world().position[v.figure.rig.index.get(joint)!]], view.sight, view.lens());
+      return Math.hypot(p![0], p![1]);
+    };
+
+    it.each(["shin_r", "head", "hand_l"])("goes with the %s from pose to pose, as close as before", (joint) => {
+      const w = closeTo(joint);
+      const { span } = w.view.sight;
+      for (const pose of ["handstand", "plank", "human_flag", "squat_bottom", "supine_rest"]) {
+        w.v.selectPose(pose);
+        expect(off(w, joint), pose).toBeLessThan(0.05);
+        expect(w.view.sight.span).toBeCloseTo(span);
+      }
+    });
+
+    it("turns about what is in the middle, and looks from another side as close as before", () => {
+      const w = closeTo("forearm_r");
+      const { span } = w.view.sight;
+      w.v.navigate({ kind: "preset", preset: "right" });
+      expect(off(w, "forearm_r")).toBeLessThan(0.1);
+      expect(w.view.sight.span).toBeCloseTo(span, 1);
+    });
+
+    it("is never lost: some bone stays near the middle, however the view is moved", () => {
+      const w = framed();
+      for (const [right, up] of [
+        [1, 0],
+        [-1, 0.2],
+        [0, 1],
+        [0.4, -1],
+      ])
+        // prettier-ignore
+        for (let i = 0; i < 40; i++) {
+          w.v.navigate({ kind: "pan", right: right * 90, up: up * 90, unit: "pixel" }, false);
+          expect(nearest(w)).toBeLessThan(0.95);
+        }
+      for (let i = 0; i < 30; i++) {
+        w.v.navigate({ kind: "zoom", factor: 1.3, at: { x: 20, y: 20 } }, false); // into the empty corner
+        expect(nearest(w)).toBeLessThan(1.5); // a bone or the flesh round it
+      }
+      expect(w.view.sight.span).toBeLessThan(0.2);
+      for (let i = 0; i < 40; i++) w.v.navigate({ kind: "zoom", factor: 0.8, at: { x: 1000, y: 800 } }, false);
+      expect(w.whole()).toBe(true); // out again: all of it
+    });
+
+    it("finds the body again from any camera a state has set, once it is moved by hand", () => {
+      const w = framed();
+      const { v } = w;
+      let seed = 7; // as good as chance, and the same in every run
+      const some = (most: number) => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 2 * most;
+      const cameras = v.figure.limbs().map(({ from }) => {
+        const position = from.toArray().map((x) => x + some(0.3)) as Vec3; // close to the body or in it, looking anywhere
+        return [position, position.map((x) => x + some(2)) as Vec3];
+      });
+      const within: Vec3[] = [[-0.065, 0.905, 0.227], [-0.127, 1.521, 2.247]]; // prettier-ignore
+      for (const [position, target] of [within, ...cameras]) {
+        v.setState({ camera: { type: "perspective", position, target, fov: 35 } });
+        v.navigate({ kind: "pan", right: 1, up: 0, unit: "pixel" }, false);
+        expect(nearest(w), `${position} to ${target}`).toBeLessThan(5); // a bone, or the flesh round one this close
+      }
+    });
+
+    it("gives way at the edge of the picture as far as it is pulled, also close before the camera", () => {
+      const { v, view } = framed();
+      const hand = v.figure.world().position[v.figure.rig.index.get("hand_l")!].clone();
+      const [position, target] = [0.4, -2.6].map((z) => [hand.x, hand.y, hand.z + z] as Vec3); // past the hand, at the wall
+      v.setState({ camera: { type: "perspective", position, target, fov: 35 } });
+      let last = 0;
+      for (let i = 0; i < 30; i++) {
+        v.navigate({ kind: "pan", right: 40, up: 0, unit: "pixel" }, false);
+        const [at] = seen([hand], view.sight, view.lens());
+        expect(at![0]).toBeLessThan(last + 0.05); // to the left, and never back to the middle at one go
+        last = at![0];
+      }
+      expect(last).toBeGreaterThan(-1.2);
+    });
+
+    it("zooms to the depth of the body under the pointer, not to the plane behind it", () => {
+      const w = framed();
+      w.v.selectPose("plank");
+      const { v, view } = w;
+      v.navigate({ kind: "preset", preset: "front" });
+      const head = v.figure.world().position[v.figure.rig.index.get("head")!];
+      const [[x, y]] = view.project([head]);
+      for (let i = 0; i < 9; i++) v.navigate({ kind: "zoom", factor: 1.2, at: { x, y } }, false);
+      const { out } = axesOf(view.sight);
+      expect(Math.abs(head.clone().sub(view.sight.target).dot(out))).toBeLessThan(0.15);
+      const [after] = view.project([head]);
+      expect(Math.hypot(after[0] - x, after[1] - y)).toBeLessThan(12); // and it stays under the pointer
+    });
+  });
+
+  it("leaves a camera set by a state as it is, until it is moved by hand", () => {
+    const { v, view } = framed();
+    void v.setState({ camera: { type: "perspective", position: [0.3, 0.4, 0.9], target: [0, 0.3, 0], fov: 35 } });
+    const { sight } = view;
+    void v.setPose({ pose: "handstand" });
+    v.render();
+    expect(view.sight).toBe(sight);
+  });
+});

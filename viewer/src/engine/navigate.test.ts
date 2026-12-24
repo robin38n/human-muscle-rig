@@ -6,10 +6,13 @@ import {
   type WheelLike,
   ZOOM_STEP,
   ariaKeys,
+  dragAction,
+  dragOf,
   keyAction,
   keyText,
   looksLikeNotch,
   noteOf,
+  pinchActions,
   sideOf,
   wheelAction,
   wheelSense,
@@ -119,9 +122,9 @@ describe("the wheel", () => {
 
   it("zooms by a mouse wheel's notch, and by a scroll where the setting says so", () => {
     const notch = wheelAction(wheel({ deltaY: 100 }), "turn", true, H);
-    expect(notch).toMatchObject({ kind: "zoom", factor: Math.exp(-0.1) });
+    expect(notch).toMatchObject({ kind: "zoom", factor: Math.exp(-0.15), notch: true });
     const scroll = wheelAction(wheel({ deltaY: -25 }), "zoom", false, H);
-    expect(scroll).toMatchObject({ kind: "zoom", factor: Math.exp(0.05) });
+    expect(scroll).toEqual({ kind: "zoom", factor: Math.exp(0.075), at: { x: 10, y: 20 } });
     expect(wheelAction(wheel({ deltaX: 30 }), "zoom", false, H)).toBeNull(); // sideways scroll: nothing to zoom
   });
 
@@ -141,6 +144,33 @@ describe("the wheel", () => {
     expect(sense(wheel({ deltaY: 120 }), 16)).toBe(false); // momentum within the burst stays a scroll
     expect(sense(wheel({ deltaY: 100 }), 1000)).toBe(true); // a new burst that starts large is a wheel
     expect(sense(wheel({ deltaY: 3 }), 1100)).toBe(true);
+  });
+});
+
+describe("a drag", () => {
+  const plain = { shiftKey: false, ctrlKey: false, metaKey: false };
+
+  it("turns by the first button, moves by the others or Shift, zooms with Ctrl or Cmd", () => {
+    expect([0, 1, 2, 3].map((button) => dragOf(button, plain))).toEqual(["orbit", "pan", "pan", null]);
+    expect(dragOf(0, { ...plain, shiftKey: true })).toBe("pan");
+    expect([dragOf(0, { ...plain, ctrlKey: true }), dragOf(0, { ...plain, metaKey: true })]).toEqual(["zoom", "zoom"]);
+  });
+
+  it("takes the figure along: once round over the canvas's height, the picture under the pointer", () => {
+    const from = { x: 5, y: 6 };
+    const turn = { left: expect.closeTo(Math.PI), up: expect.closeTo(-Math.PI / 4) };
+    expect(dragAction("orbit", 400, -100, 800, from)).toEqual({ kind: "orbit", ...turn });
+    expect(dragAction("pan", 3, 4, 800, from)).toEqual({ kind: "pan", right: -3, up: 4, unit: "pixel" });
+    expect(dragAction("zoom", 0, -100, 800, from)).toEqual({ kind: "zoom", factor: Math.exp(0.6), at: from });
+  });
+
+  it("of two fingers goes with their middle, and closer as they part", () => {
+    const [pan, zoom] = pinchActions(
+      [{ x: 0, y: 0 }, { x: 10, y: 0 }], // prettier-ignore
+      [{ x: 0, y: 4 }, { x: 20, y: 4 }], // prettier-ignore
+    );
+    expect(pan).toEqual({ kind: "pan", right: -5, up: 4, unit: "pixel" });
+    expect(zoom).toEqual({ kind: "zoom", factor: 2, at: { x: 10, y: 4 } });
   });
 });
 

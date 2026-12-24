@@ -19,7 +19,7 @@ describe.skipIf(!meta)("the comparison of the sexes", () => {
     expect([his.v.compareBodies, his.v.otherLoading, his.v.otherLacks, his.v.paneUses.findIndex((u) => u.own)]).toEqual(
       [true, false, false, 0],
     );
-    expect(his.touched.fits).toHaveLength(1); // backed off for the narrower pane, as the comparison of the models does
+    expect(his.whole()).toBe(true); // backed off for the narrower pane, as the comparison of the models does
     expect(her().pose).toBe(his.v.figure.pose);
     his.v.render();
     expect(his.touched.drawn.slice(-2).map((d) => [d.pane, d.figures, d.others])).toEqual([

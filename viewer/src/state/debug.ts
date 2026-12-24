@@ -45,8 +45,8 @@ export interface DebugHooks {
   view: Pick<View, "camera" | "shotView" | "setCamera" | "state">;
   /** Nothing to undo or redo from here on. */
   clearHistory(): void;
-  /** One model, or both side by side; `keepCamera` where the caller sets the camera. */
-  show(variant: Variant, compare: boolean, keepCamera?: boolean): void;
+  /** One model, or both side by side. */
+  show(variant: Variant, compare: boolean): void;
   /** The theme on the page and on the stage, and the scene options. */
   applyLook(): void;
 }
@@ -135,8 +135,7 @@ export class DebugStates {
       const { key = null, ...making } = s.making ?? {};
       this.#viewer.maker.rebuild(s.making ? (making as Making) : null, key);
     }
-    if (s.compare && this.#figure.hasLite)
-      this.#hooks.show("full", true, !!s.camera); // the camera it records is set below
+    if (s.compare && this.#figure.hasLite) this.#hooks.show("full", true);
     else if (s.variant && this.#figure.models[s.variant]) this.#viewer.setVariant(s.variant);
     else if (s.compare === false && this.#viewer.compare) this.#viewer.setCompare(false);
     if (s.layers) this.#viewer.setLayers(s.layers);

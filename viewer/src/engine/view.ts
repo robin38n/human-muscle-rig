@@ -1,27 +1,19 @@
 import * as THREE from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { type Look, createBackdrop } from "./backdrop";
+import { Glide } from "./glide";
 import type { Vec3, ViewSpec } from "./meta";
 import { FARTHEST, NEAREST } from "./navigate";
 import type { Pane } from "./panes";
 import { createRoom } from "./props";
 import { createScreen } from "./screen";
-
-/** Whether two views look at the same point from as far away, whatever the side. */
-export function sameFraming(a: CameraState, b: CameraState): boolean {
-  const target = (c: CameraState) => new THREE.Vector3(...c.target);
-  const distance = (c: CameraState) => target(c).distanceTo(new THREE.Vector3(...c.position));
-  return target(a).distanceTo(target(b)) < 1e-3 && Math.abs(distance(a) - distance(b)) < 1e-3;
-}
+import { type Lens, type Side, type Sight, axesOf, distanceOf } from "./sight";
 
 const DISTANCE = 6; // metres; orthographic framing does not depend on it
-const FIT_MARGIN = 1.05; // a figure that fits keeps this much room to the edge of its pane
-const HOME = { position: new THREE.Vector3(1.0, 1.25, 3.5), target: new THREE.Vector3(0, 0.88, 0) };
-const FRAME_MARGIN = 1.15; // a preset or a framing leaves this much room around the box, as reset does
-const TURNS = 24; // sides a figure is looked at from for the room it takes
-const POLE = 1e-3; // radians an orbit stays off straight up or down, where turning about the vertical is lost
+const FRAME = 1 / 60; // seconds a glide is under way in the first frame that shows it
+/** The side the viewer starts from: the front left, a little from above. */
+export const HOME: Side = { azimuth: Math.atan2(1, 3.5), elevation: Math.atan2(0.37, Math.hypot(1, 3.5)) };
 
-/** The orbit camera as plain numbers, for the debug state. */
+/** The camera as plain numbers, for the debug state. */
 export interface CameraState {
   type: "perspective" | "orthographic";
   position: Vec3;
@@ -37,27 +29,42 @@ export interface View {
   split(on: boolean): void;
   /** The panes as laid out now. */
   panes(): Pane[];
-  /** What a split view keeps whole: a pane changing its layout calls it (the figure with its equipment). */
-  setBounds(bounds: () => THREE.Box3): void;
-  /**
-   * After a change of layout: move the camera back along its view direction, just far enough that the bounds fit a
-   * pane; never closer. Only where they were whole before the change; a close-up stays.
-   */
-  fitBack(): void;
   /** The pane under a pointer position (client coordinates). */
   paneAt(clientX: number, clientY: number): number;
+  /** The sight the view goes to, which is the one it shows while no glide is under way. */
+  readonly sight: Sight;
+  /** The sight it shows now. */
+  readonly shown: Sight;
+  /** What a pane is seen through. */
+  lens(): Lens;
+  /**
+   * Another sight, or some parts of one. Over `seconds` the view glides there from what it shows; without, it is there
+   * at once, and a glide under way goes along with the change.
+   */
+  look(to: Partial<Sight>, seconds?: number): void;
+  /** One frame on along a glide, if one is under way, at `now` in seconds. */
+  tick(now: number): void;
+  /** A glide under way ends at once, where it goes. */
+  arrive(): void;
+  /** Show at least `span` metres from top to bottom, whatever the sight, until told otherwise; 0 for no more than it. */
+  widen(span: number): void;
+  /** Seen in perspective, or without it (`parallel`), as large at the depth looked at. */
+  setParallel(on: boolean): void;
+  /** The camera of a verification shot, at once. */
   setView(spec: ViewSpec): void;
-  /** Back to the starting perspective view, or its mirror image, framing `box` (the figure as posed) when given. */
-  reset(box?: THREE.Box3, mirrored?: boolean): void;
   /** Size the drawing buffer to the canvas as laid out now. */
   resize(force?: boolean): void;
+  /** Called when the canvas or its panes have another shape than what they were seen through `before`. */
+  setResized(resized: (before: Lens) => void): void;
   /** Canvas pixel coordinates of world points, as drawn in a pane. */
   project(points: THREE.Vector3[], pane?: number): [number, number][];
   /** Ray from the camera through a pointer position (client coordinates) as the pane shows it. */
   ray(clientX: number, clientY: number, pane?: number): THREE.Ray;
   /** Pixel of a pointer position in a pane (the one under it unless given), and the pane's size. */
   pixel(clientX: number, clientY: number, pane?: number): { x: number; y: number; width: number; height: number };
+  /** The camera of the sight the view goes to. */
   camera(): CameraState;
+  /** The camera of a state, at once. */
   setCamera(state: CameraState): void;
   /** Theme, floor and background of the picture. */
   setLook(look: Look): void;
@@ -67,43 +74,25 @@ export interface View {
   setRestored(restored: () => void): void;
   /** Lets the GPU go: the drawing ends with it. */
   dispose(): void;
-  /** Take the camera round what it looks at: `left` and `up` in radians, as navigate.ts `CameraAction`. */
-  orbit(left: number, up: number): void;
-  /** Move the camera and what it looks at in the picture's plane, in metres. */
-  pan(right: number, up: number): void;
-  /** Metres a pixel of a pane spans at the depth the camera looks at. */
-  perPixel(): number;
-  /**
-   * Come `factor` times closer (below 1: farther), within NEAREST and FARTHEST, towards the point under `at` (client
-   * coordinates) where given. What the camera looks at stays within `within`, or comes no farther from it.
-   */
-  zoom(factor: number, at?: { x: number; y: number }, within?: THREE.Box3): void;
-  /** Look at `box` from a direction (azimuth and elevation in degrees, as `setView`), just far enough that it fits. */
-  look(from: { azimuth: number; elevation: number }, box: THREE.Box3): void;
-  /** Fit `box` from the direction the camera looks from now. */
-  frame(box: THREE.Box3): void;
-  /**
-   * Fit `points`, with `room` metres around each, from the direction the perspective camera looks from now, just far
-   * enough that they stay in a pane when it turns round them.
-   */
-  surround(points: THREE.Vector3[], room: number): void;
-  /** The current view as the camera of a verification shot (orthographic, by azimuth and elevation). */
+  /** The sight the view goes to, as the camera of a verification shot (orthographic, by azimuth and elevation). */
   shotView(): ViewSpec;
   state: { camera: THREE.PerspectiveCamera | THREE.OrthographicCamera; dirty: boolean };
   renderer: THREE.WebGLRenderer;
-  controls: OrbitControls;
 }
 
-// Owns renderer, cameras, lights and orbit controls. render() draws one frame synchronously. `density`: pixels drawn per
-// CSS pixel.
-export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene, density = window.devicePixelRatio): View {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+// Owns renderer, cameras and lights, and puts the camera where a sight says. render() draws one frame synchronously.
+// `density`: pixels drawn per CSS pixel; `renderer`: another one than the canvas's own, for a test without a GPU.
+export function createView(
+  canvas: HTMLCanvasElement,
+  scene: THREE.Scene,
+  density = window.devicePixelRatio,
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true }),
+): View {
   renderer.setPixelRatio(density);
   const backdrop = createBackdrop(scene);
 
   const persp = new THREE.PerspectiveCamera(35, 1, 0.05, 50);
   const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 50);
-  ortho.userData.height = 1;
   scene.add(persp, ortho);
 
   scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8f98, 1.1));
@@ -114,135 +103,110 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene, densit
 
   const state: View["state"] = { camera: persp, dirty: true };
   const screen = createScreen(canvas, renderer, scene, () => state.camera);
-  const { panes, ray } = screen;
-  const controls = new OrbitControls<THREE.Camera>(persp, canvas);
-  controls.enableDamping = false;
-  controls.minDistance = NEAREST;
-  controls.maxDistance = FARTHEST;
-  // the stage's own wheel handling (engine/stage.ts) turns, pans and zooms; the controls keep dragging
-  canvas.removeEventListener("wheel", (controls as unknown as { _onMouseWheel: EventListener })._onMouseWheel);
-  controls.addEventListener("change", () => (state.dirty = true));
+  const { panes } = screen;
 
-  persp.position.copy(HOME.position);
-  controls.target.copy(HOME.target);
-  controls.update();
+  const tan = () => Math.tan(THREE.MathUtils.degToRad(persp.fov / 2));
+  const lens = (): Lens => {
+    const [pane] = panes(); // the panes are alike
+    return { tan: tan(), aspect: pane.width / pane.height, parallel: state.camera === ortho };
+  };
 
-  // Key light follows the camera so every side of the figure is lit.
-  function attachLight(camera: THREE.Camera) {
+  let goal: Sight = { target: new THREE.Vector3(0, 0.88, 0), ...HOME, span: 2.3 };
+  let shown = goal;
+  let glide: Glide | null = null;
+  let begun: number | null = null; // when the glide's first frame was drawn, null before it
+  let at = 0; // seconds of it shown
+  let least = 0; // metres shown from top to bottom, whatever the sight
+
+  // The key light follows the camera, so every side of the figure is lit.
+  function use(camera: View["state"]["camera"]) {
     camera.add(key, key.target);
+    state.camera = camera;
   }
-  attachLight(persp);
+  use(persp);
 
-  let bounds: (() => THREE.Box3) | null = null;
-  const halved = () => panes().length > 1;
-  const stacked = () => halved() && panes()[1].y > 0;
-  let wasStacked = false;
-  let before = 1; // aspect of a pane before the last change of layout
-
-  function resize(force = false) {
-    if (!screen.resize(force)) return;
-    const old = persp.aspect;
-    fit();
-    if (stacked() !== wasStacked) {
-      wasStacked = stacked();
-      if (halved()) {
-        before = old;
-        fitBack(); // the panes changed their shape: what was whole may be cut now
-      }
-    }
+  // The camera where the sight shown says.
+  function put() {
+    const camera = state.camera;
+    const span = Math.max(shown.span, least);
+    const away = camera === persp ? distanceOf({ span }, lens()) : DISTANCE;
+    camera.position.copy(shown.target).addScaledVector(axesOf(shown).out, away);
+    camera.rotation.set(-shown.elevation, shown.azimuth, 0, "YXZ");
+    fit(span);
+    camera.updateMatrixWorld();
     state.dirty = true;
   }
 
-  // The cameras take the aspect of a pane; the panes are alike.
-  function fit() {
+  // The cameras' pictures in the shape of a pane.
+  function fit(span: number) {
     const [pane] = panes();
     persp.aspect = pane.width / pane.height;
     persp.updateProjectionMatrix();
-    fitOrtho();
-  }
-
-  function split(on: boolean) {
-    before = persp.aspect;
-    screen.split(on);
-    wasStacked = stacked();
-    fit();
-    state.dirty = true;
-  }
-
-  // Back off only if the bounds were whole in the panes before the last change of layout: a visitor who zoomed
-  // into a detail has chosen to cut the figure, and keeps it.
-  function fitBack() {
-    const box = bounds?.();
-    if (!box || box.isEmpty() || overshoot(state.camera, box, before, 1) > 0) return;
-    const more = overshoot(state.camera, box, panes()[0].width / panes()[0].height, FIT_MARGIN);
-    if (more <= 0) return;
-    const camera = state.camera;
-    if (camera instanceof THREE.PerspectiveCamera) {
-      camera.position.addScaledVector(camera.getWorldDirection(new THREE.Vector3()), -more);
-      controls.update();
-    } else {
-      // an orthographic camera shows more by a larger height, not by distance
-      const shown = camera.userData.height / camera.zoom;
-      camera.zoom = camera.userData.height / (shown + more);
-      camera.updateProjectionMatrix();
-    }
-    state.dirty = true;
-  }
-
-  function fitOrtho() {
-    const h = ortho.userData.height,
-      a = halved() ? panes()[0].width / panes()[0].height : canvas.width / canvas.height;
-    ortho.left = (-h * a) / 2;
-    ortho.right = (h * a) / 2;
-    ortho.top = h / 2;
-    ortho.bottom = -h / 2;
+    const a = panes().length > 1 ? persp.aspect : canvas.width / canvas.height;
+    const half = span / 2;
+    ortho.left = -half * a;
+    ortho.right = half * a;
+    ortho.top = half;
+    ortho.bottom = -half;
     ortho.updateProjectionMatrix();
   }
 
-  function use(camera: THREE.PerspectiveCamera | THREE.OrthographicCamera) {
-    attachLight(camera);
-    controls.object = camera;
-    state.camera = camera;
-    state.dirty = true;
+  function look(to: Partial<Sight>, seconds = 0) {
+    const before = glide?.before(at, goal) ?? null;
+    goal = { ...goal, ...to };
+    goal.span = THREE.MathUtils.clamp(goal.span, 2 * NEAREST * tan(), 2 * FARTHEST * tan());
+    if (seconds > 0) [glide, begun, at] = [new Glide(shown, goal, seconds, before), null, 0];
+    shown = glide ? glide.at(at, goal) : goal;
+    put();
+  }
+
+  // A sight at once, whatever glide is under way.
+  function cut(to: Sight, camera: View["state"]["camera"]) {
+    [goal, shown, glide] = [to, to, null];
+    use(camera);
+    put();
+  }
+
+  function tick(now: number) {
+    if (!glide) return;
+    begun ??= now - FRAME;
+    at = now - begun;
+    shown = glide.at(at, goal);
+    if (at >= glide.seconds) glide = null;
+    put();
+  }
+
+  function arrive() {
+    [shown, glide] = [goal, null];
+    put();
+  }
+
+  function widen(span: number) {
+    if (span === least) return;
+    least = span;
+    put();
+  }
+
+  let resized: ((before: Lens) => void) | null = null;
+  // The cameras in the shape the panes have now; `change` whether they were given another one.
+  function shaped(change: () => boolean) {
+    const before = { ...lens(), aspect: persp.aspect };
+    if (!change()) return;
+    put();
+    resized?.(before);
+  }
+  const resize = (force = false) => shaped(() => screen.resize(force));
+  const split = (on: boolean) => shaped(() => (screen.split(on), true));
+
+  function setParallel(on: boolean) {
+    use(on ? ortho : persp);
+    put();
   }
 
   // azimuth 0 = camera on +Z looking toward the figure's front; 90 = camera on +X.
   function setView({ azimuth, elevation, center, height }: ViewSpec) {
-    const az = THREE.MathUtils.degToRad(azimuth),
-      el = THREE.MathUtils.degToRad(elevation);
-    const target = new THREE.Vector3(...center);
-    ortho.userData.height = height;
-    ortho.zoom = 1;
-    ortho.position.set(
-      target.x + DISTANCE * Math.sin(az) * Math.cos(el),
-      target.y + DISTANCE * Math.sin(el),
-      target.z + DISTANCE * Math.cos(az) * Math.cos(el),
-    );
-    ortho.up.set(0, 1, 0);
-    ortho.lookAt(target);
-    attachLight(ortho);
-    fitOrtho();
-    controls.object = ortho;
-    controls.target.copy(target);
-    controls.update();
-    state.camera = ortho;
-    state.dirty = true;
-  }
-
-  function reset(box?: THREE.Box3, mirrored = false) {
-    const target = box ? box.getCenter(new THREE.Vector3()) : HOME.target.clone();
-    const direction = HOME.position.clone().sub(HOME.target);
-    if (mirrored) direction.x *= -1;
-    if (box) {
-      // far enough that the box fits the view vertically and horizontally
-      const size = box.getSize(new THREE.Vector3());
-      const fit = Math.max(size.y, Math.max(size.x, size.z) / persp.aspect) * 1.15;
-      direction.setLength(fit / 2 / Math.tan(THREE.MathUtils.degToRad(persp.fov / 2)) + Math.max(size.x, size.z) / 2);
-    }
-    persp.position.copy(target).add(direction);
-    controls.target.copy(target);
-    use(persp);
-    controls.update();
+    const side = { azimuth: THREE.MathUtils.degToRad(azimuth), elevation: THREE.MathUtils.degToRad(elevation) };
+    cut({ target: new THREE.Vector3(...center), ...side, span: height }, ortho);
   }
 
   function render(each?: (pane: number) => void) {
@@ -251,180 +215,36 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene, densit
   }
 
   function camera(): CameraState {
-    const c = state.camera;
-    const base = { position: c.position.toArray() as Vec3, target: controls.target.toArray() as Vec3 };
-    return c instanceof THREE.PerspectiveCamera
-      ? { type: "perspective", ...base, fov: c.fov }
-      : { type: "orthographic", ...base, height: c.userData.height / c.zoom };
+    const target = goal.target.toArray() as Vec3;
+    const away = state.camera === persp ? distanceOf(goal, lens()) : DISTANCE;
+    const position = goal.target.clone().addScaledVector(axesOf(goal).out, away).toArray() as Vec3;
+    return state.camera === persp
+      ? { type: "perspective", position, target, fov: persp.fov }
+      : { type: "orthographic", position, target, height: goal.span };
   }
 
   function setCamera(s: CameraState) {
-    if (s.type === "orthographic") {
-      const d = new THREE.Vector3(...s.position).sub(new THREE.Vector3(...s.target));
-      setView({
-        azimuth: THREE.MathUtils.radToDeg(Math.atan2(d.x, d.z)),
-        elevation: THREE.MathUtils.radToDeg(Math.asin(d.y / d.length())),
-        center: s.target,
-        height: s.height ?? 2,
-      });
-      return;
-    }
-    persp.position.set(...s.position);
+    const target = new THREE.Vector3(...s.target);
+    const way = new THREE.Vector3(...s.position).sub(target);
+    const away = way.length();
+    const side = { azimuth: Math.atan2(way.x, way.z), elevation: Math.asin(way.y / away) };
+    if (s.type === "orthographic") return cut({ target, ...side, span: s.height ?? 2 }, ortho);
     if (s.fov) persp.fov = s.fov;
-    persp.updateProjectionMatrix();
-    controls.target.set(...s.target);
-    use(persp);
-    controls.update();
+    cut({ target, ...side, span: 2 * THREE.MathUtils.clamp(away, NEAREST, FARTHEST) * tan() }, persp);
+  }
+
+  function shotView(): ViewSpec {
+    return {
+      azimuth: THREE.MathUtils.radToDeg(Math.atan2(Math.sin(goal.azimuth), Math.cos(goal.azimuth))),
+      elevation: THREE.MathUtils.radToDeg(goal.elevation),
+      center: goal.target.toArray() as Vec3,
+      height: goal.span,
+    };
   }
 
   function setLook(look: Look) {
     backdrop.set(look);
     state.dirty = true;
-  }
-
-  function shotView(): ViewSpec {
-    const c = state.camera;
-    const d = c.position.clone().sub(controls.target);
-    return {
-      azimuth: THREE.MathUtils.radToDeg(Math.atan2(d.x, d.z)),
-      elevation: THREE.MathUtils.radToDeg(Math.asin(d.y / d.length())),
-      center: controls.target.toArray() as Vec3,
-      height: shownHeight(),
-    };
-  }
-
-  const _a = new THREE.Vector3(),
-    _b = new THREE.Vector3();
-  const _spherical = new THREE.Spherical();
-
-  function orbit(left: number, up: number) {
-    const camera = state.camera;
-    _spherical.setFromVector3(_a.copy(camera.position).sub(controls.target));
-    _spherical.theta -= left;
-    const low = Math.max(POLE, controls.minPolarAngle),
-      high = Math.min(Math.PI - POLE, controls.maxPolarAngle);
-    _spherical.phi = THREE.MathUtils.clamp(_spherical.phi - up, low, high);
-    camera.position.copy(controls.target).add(_a.setFromSpherical(_spherical));
-    controls.update();
-    state.dirty = true;
-  }
-
-  function pan(right: number, up: number) {
-    const camera = state.camera;
-    camera.updateMatrix();
-    const by = _a.setFromMatrixColumn(camera.matrix, 0).multiplyScalar(right);
-    by.addScaledVector(_b.setFromMatrixColumn(camera.matrix, 1), up);
-    camera.position.add(by);
-    controls.target.add(by);
-    controls.update();
-    state.dirty = true;
-  }
-
-  // The height a pane shows at the depth of the target, in metres.
-  function shownHeight(): number {
-    const c = state.camera;
-    return c instanceof THREE.PerspectiveCamera
-      ? 2 * c.position.distanceTo(controls.target) * Math.tan(THREE.MathUtils.degToRad(c.fov / 2))
-      : c.userData.height / c.zoom;
-  }
-
-  function perPixel(): number {
-    return shownHeight() / panes()[0].height;
-  }
-
-  function zoom(factor: number, at?: { x: number; y: number }, within?: THREE.Box3) {
-    const camera = state.camera;
-    const target = controls.target;
-    const tan = Math.tan(THREE.MathUtils.degToRad(persp.fov / 2));
-    const shown = shownHeight();
-    // an orthographic view keeps the heights the perspective one shows at the nearest and farthest distance
-    const next = THREE.MathUtils.clamp(shown / factor, 2 * NEAREST * tan, 2 * FARTHEST * tan);
-    const f = shown / next;
-    if (!Number.isFinite(f) || Math.abs(f - 1) < 1e-9) return;
-    // the point under the pointer, on the plane through the target facing the camera, stays where it is
-    const normal = camera.getWorldDirection(_a);
-    const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(normal, target);
-    const fixed = (at && ray(at.x, at.y).intersectPlane(plane, new THREE.Vector3())) || target.clone();
-    const room = within?.clone().expandByPoint(target);
-    const moved = target.clone().sub(fixed).divideScalar(f).add(fixed);
-    if (camera instanceof THREE.PerspectiveCamera) camera.position.sub(fixed).divideScalar(f).add(fixed);
-    else {
-      camera.position.add(_b.copy(moved).sub(target));
-      camera.zoom = camera.userData.height / next;
-      camera.updateProjectionMatrix();
-    }
-    if (room) {
-      const kept = room.clampPoint(moved, new THREE.Vector3());
-      camera.position.add(_b.copy(kept).sub(moved));
-      moved.copy(kept);
-    }
-    target.copy(moved);
-    controls.update();
-    state.dirty = true;
-  }
-
-  // The camera along `direction` (a unit vector from the box towards it) from the box's centre, just far enough that
-  // the box fits a pane; an orthographic camera stays at its distance and shows the box's height instead.
-  function lookAlong(direction: THREE.Vector3, box: THREE.Box3) {
-    const camera = state.camera;
-    const center = box.getCenter(new THREE.Vector3());
-    const axes = new THREE.Matrix4().lookAt(direction, new THREE.Vector3(), camera.up);
-    const right = new THREE.Vector3().setFromMatrixColumn(axes, 0),
-      up = new THREE.Vector3().setFromMatrixColumn(axes, 1),
-      back = new THREE.Vector3().setFromMatrixColumn(axes, 2);
-    const aspect = panes()[0].width / panes()[0].height;
-    const tan = Math.tan(THREE.MathUtils.degToRad(persp.fov / 2));
-    let distance = 0,
-      half = 0;
-    for (let i = 0; i < 8; i++) {
-      _a.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(center);
-      const reach = FRAME_MARGIN * Math.max(Math.abs(_a.dot(right)) / aspect, Math.abs(_a.dot(up)));
-      distance = Math.max(distance, _a.dot(back) + reach / tan);
-      half = Math.max(half, reach);
-    }
-    if (camera instanceof THREE.PerspectiveCamera) {
-      distance = THREE.MathUtils.clamp(distance, NEAREST, FARTHEST);
-      camera.position.copy(center).addScaledVector(direction, distance);
-    } else {
-      camera.position.copy(center).addScaledVector(direction, DISTANCE);
-      camera.zoom = camera.userData.height / THREE.MathUtils.clamp(2 * half, 2 * NEAREST * tan, 2 * FARTHEST * tan);
-      camera.updateProjectionMatrix();
-    }
-    controls.target.copy(center);
-    controls.update();
-    state.dirty = true;
-  }
-
-  function look({ azimuth, elevation }: { azimuth: number; elevation: number }, box: THREE.Box3) {
-    const az = THREE.MathUtils.degToRad(azimuth),
-      el = THREE.MathUtils.degToRad(elevation);
-    lookAlong(new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)), box);
-  }
-
-  function frame(box: THREE.Box3) {
-    lookAlong(state.camera.position.clone().sub(controls.target).normalize(), box);
-  }
-
-  function surround(points: THREE.Vector3[], room: number) {
-    const direction = persp.position.clone().sub(controls.target).normalize();
-    const center = new THREE.Box3().setFromPoints(points).getCenter(new THREE.Vector3());
-    const [sin, cos] = [direction.y, Math.hypot(direction.x, direction.z)];
-    const tan = Math.tan(THREE.MathUtils.degToRad(persp.fov / 2));
-    let distance = NEAREST;
-    for (const point of points) {
-      const { x, y, z } = _a.copy(point).sub(center);
-      const radius = Math.hypot(x, z);
-      for (let turn = 0; turn < TURNS; turn++) {
-        const angle = (turn / TURNS) * 2 * Math.PI;
-        const [side, near] = [Math.abs(radius * Math.sin(angle)), radius * Math.cos(angle)];
-        const reach = Math.max((side + room) / persp.aspect, Math.abs(y * cos - near * sin) + room);
-        distance = Math.max(distance, y * sin + near * cos + reach / tan);
-      }
-    }
-    persp.position.copy(center).addScaledVector(direction, Math.min(distance, FARTHEST));
-    controls.target.copy(center);
-    use(persp);
-    controls.update();
   }
 
   let room: THREE.Texture | null = null;
@@ -443,56 +263,38 @@ export function createView(canvas: HTMLCanvasElement, scene: THREE.Scene, densit
     render,
     split,
     panes,
-    setBounds: (b) => (bounds = b),
-    room: () => (room ??= createRoom(renderer)),
-    setRestored: (r) => (restored = r),
-    fitBack,
     paneAt: screen.paneAt,
+    get sight() {
+      return goal;
+    },
+    get shown() {
+      return shown;
+    },
+    lens,
+    look,
+    tick,
+    arrive,
+    widen,
+    setParallel,
     setView,
-    reset,
     resize,
+    setResized: (r) => (resized = r),
     project: screen.project,
-    ray,
+    ray: screen.ray,
     pixel: screen.pixel,
     camera,
     setCamera,
     setLook,
-    orbit,
-    pan,
-    perPixel,
-    zoom,
-    look,
-    frame,
-    surround,
+    room: () => (room ??= createRoom(renderer)),
+    setRestored: (r) => (restored = r),
     shotView,
     state,
     renderer,
-    controls,
     dispose() {
       sized.disconnect();
-      controls.dispose();
       room?.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },
   };
-}
-
-// How far the bounds reach beyond a pane of this aspect at the camera as it is, with `margin` to spare: metres to
-// move back (perspective), or metres of height to add (orthographic). Zero or less: they lie inside.
-function overshoot(camera: View["state"]["camera"], box: THREE.Box3, aspect: number, margin: number): number {
-  camera.updateMatrixWorld();
-  const corner = new THREE.Vector3();
-  const deep = camera instanceof THREE.PerspectiveCamera;
-  const tan = deep ? Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) : 0.5; // orthographic: half the height is 0.5 of it
-  const shown = deep ? 0 : camera.userData.height / camera.zoom;
-  let most = -Infinity;
-  for (let i = 0; i < 8; i++) {
-    const { x, y, z } = corner
-      .set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z)
-      .applyMatrix4(camera.matrixWorldInverse);
-    const reach = (margin * Math.max(Math.abs(x) / aspect, Math.abs(y))) / tan;
-    most = Math.max(most, deep ? reach + z : reach - shown); // z = -depth
-  }
-  return most;
 }

@@ -52,6 +52,7 @@
   const labelTop = (y: number) => (y === 0 ? 26 : y + 10);
 
   function down(e: PointerEvent, id: string, pane: number) {
+    if (e.button !== 0) return;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     dragging = true;
     if (e.pointerType === "touch") {
