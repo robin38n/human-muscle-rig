@@ -962,6 +962,9 @@ def _assemble(log):
     own = breast.spec()
     if own:  # finer faces where she rises into breasts
         V, F = breast.finer(V, F, own)
+    for _ in range(3):  # and at the navel
+        for finer in (functools.partial(meshops.refine, longer=detail.spec()["navel"]["edge"] / 1000), meshops.evened):
+            V, F = finer(V, F, detail.navel(V, meshops.vertex_normals(V, F))[1])
     part = owner(V)
     fine, limb_end = part > 0, np.isin(part, (2, 3, 5))
     fine |= cKDTree(V[fine]).query(V)[0] < CUFF / 2  # and what leads up to them: no step where they begin
@@ -1019,6 +1022,8 @@ def _assemble(log):
     V, n, dermis, thick, stuck = _fit(V, F, wanted, covered, fine, round_ | (part == 5), slim, beneath)
     B, Fc, depot = _uncrossed(V, F, n, dermis, thick, fine, faces, stuck, mirror, log)
     covered = np.isin(np.arange(len(V)), Fc[depot >= 0])
+    into = covered * np.minimum(detail.navel(V, n)[0], np.maximum(thick - MIN_FAT, 0))
+    V, thick = V - n * into[:, None], thick - into  # the fat behind the navel gives way
     outer = V - n * dermis[:, None]
     inner = outer - n * thick[:, None]
     _log_room(beneath.room(V), dermis, thick, vertex_seg, covered, log)

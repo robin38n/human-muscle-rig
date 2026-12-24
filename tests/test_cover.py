@@ -12,6 +12,7 @@ from pipeline import (
     breast,
     catalog,
     cover,
+    detail,
     drape,
     kept,
     meshops,
@@ -619,6 +620,16 @@ def test_raised_arms_draw_her_breasts_in_and_up_and_make_them_flatter(built, ben
         assert inwards < way[mine & (off < 0.12), 0].mean() < 0.022, arm  # 15 to 20 mm are measured with the arms up
         assert way[mine & (off < 0.12), 1].mean() > 0.003 and np.linalg.norm(way[fold], axis=1).max() < 0.008, arm
         assert depth(arm) < 0.97 * rest, arm
+
+
+def test_the_navel_shows(built):
+    V, body = built.layers["skin"].V.astype(np.float64), built.skeleton.body
+    at = np.array([detail.spec()["navel"]["at"]]) / 1000
+    if body != BODIES[0]:
+        at = bodies.carry_points(body, at)
+    off, front = np.hypot(V[:, 0], V[:, 1] - at[0, 1]), V[:, 2] > at[0, 2] - 0.03
+    deep, beside = (V[front & (off > lo) & (off < hi), 2].mean() for lo, hi in ((-1, 0.004), (0.018, 0.026)))
+    assert 0.003 < beside - deep < 0.008
 
 
 def test_no_skin_hangs_on_the_other_side_s_shoulder(built):

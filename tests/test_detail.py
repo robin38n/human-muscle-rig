@@ -310,3 +310,15 @@ def test_five_toes_stand_apart_in_front_of_their_webs():
     label, _ = ndimage.label(solid & (ahead > 0.006))
     sizes = np.sort(np.bincount(label.ravel())[1:])[::-1] * grid.h**3 * 1e6
     assert (sizes > 0.5).sum() == 5, sizes  # cm3
+
+
+def test_the_navel_is_an_even_hollow_that_runs_out_and_lies_in_front_alone():
+    own = detail.spec()["navel"]
+    x, y = np.meshgrid(np.linspace(-0.03, 0.03, 61), np.linspace(-0.03, 0.03, 61), indexing="ij")
+    V = np.stack([x, y + own["at"][1] / 1000, np.full(x.shape, 0.2)], axis=-1).reshape(-1, 3)
+    ahead, off = np.tile([0.0, 0.0, 1.0], (len(V), 1)), np.hypot(x, y).ravel() * 1000
+    into, near = detail.navel(V, ahead)
+    assert into.max() * 1000 == pytest.approx(own["deep"]) and off[into.argmax()] < 0.1
+    assert (into[off > own["wide"]] == 0).all() and (np.diff(into[np.argsort(off)]) < 1e-9).all()
+    assert near[off < own["wide"]].all() and not near.all()
+    assert not detail.navel(V, -ahead)[0].any()

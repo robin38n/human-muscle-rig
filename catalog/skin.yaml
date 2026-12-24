@@ -53,6 +53,10 @@ nails:                     # by digit: width, length and a direction out of the 
     4: [7.0, 6.0, 0, 1, 0.2]
     5: [6.5, 5.5, 0, 1, 0.2]
 
+# the navel, as the source's skin has it: its middle, how deep it is there and how far from there it runs out, and the
+# longest edge of a face; evened out with the relief of the muscles beneath it was gone
+navel: {at: [0, 957, 196], deep: 5, wide: 17, edge: 4}
+
 plain:                     # the head without a face that can take the place of all this (pipeline/plain.py)
   seam: 5                  # where the skin of the head begins, over the cut of the head above
   gap: 9                   # from there to where the smooth form begins; between them the skin is laid out to bend least

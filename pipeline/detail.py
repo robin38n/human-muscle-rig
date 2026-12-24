@@ -396,6 +396,17 @@ def bare(P, round_=0.0):
     return out
 
 
+def navel(V, N):
+    """Metres that points of the skin, with its normals, go in at the navel, and which lie at it or close by."""
+    own = spec()["navel"]
+    middle = np.array([own["at"]]) / 1000
+    if CARRIED:
+        middle = bodies.carry_points(BODY, middle)
+    off = np.hypot(V[:, 0], V[:, 1] - middle[0, 1]) / (own["wide"] / 1000)
+    front = N[:, 2] > 0.5
+    return front * own["deep"] / 1000 * np.maximum(1 - off**2, 0) ** 2, front & (off < 1.3)
+
+
 def on_ear(P):
     """Which points of the right half of the skin lie on the ear, whose two sides are a few millimetres apart."""
     return _beside(P, _carried(ear.SKIN), 0.004) < 0.0015
