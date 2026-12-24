@@ -110,6 +110,9 @@ FEATHER = 0.5  # the fat's thickness over the distance from its edge
 BARE_ROUND = 0.012  # metres round eyes, lips and nose where the fat ends rather than that the skin rises over it
 FAR_SHADE = 0.06  # metres over which what stands over the skin still shades it
 OWN = 0.93  # share of its depth that a point of a layer keeps from the nearest place of the skin
+# share of her fat that her outline makes room for wherever it goes by her measures: with none, a trace of it lay over
+# the hip bones and beside the sacrum, where it is to be 6 to 8 mm thick; for all of it her waist would grow by 3 cm
+OWN_ROOM = 0.7
 LIGHT = 0.4  # how bright the darkest place of skin and fat is, of the palette's range
 SOFT_SHADE = 1.2  # edge lengths over which the skin's shading is softened
 PIECE = 40  # faces: a piece of a depot smaller than this goes to the depot round it
@@ -563,8 +566,8 @@ def _fit(V, F, wanted, covered, fine, still, slim, beneath):
     # Share a local shortage across the neighbouring skin. Two facing surfaces can each take less than half
     # the gap, so growing the fat cannot seal a fold or weld the thighs together. The form of head, hands and feet is
     # the source's own: there the skin rises only as far as the thinnest layers need, until they have it.
-    # So does that of a body with an outline of its own, which was made to hold its fat.
-    asked = MIN_FAT if form.spec() else np.maximum(fat - slim * (fat - MIN_FAT), MIN_FAT)
+    # That of a body with an outline of its own keeps its measures but where they leave less than OWN_ROOM of its fat.
+    asked = np.maximum((OWN_ROOM if form.spec() else 1) * (fat - slim * (fat - MIN_FAT)), MIN_FAT)
     least = thinnest + np.where(fine, MIN_FAT, asked) + margin
     room = beneath.room(V)
     for turn in range(5):
