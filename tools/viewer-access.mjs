@@ -1,7 +1,7 @@
 // Runs axe-core on the viewer, in each theme and language: every tab, the Scene flyout of the rail with the centre of
-// mass marked by its switch, the Clips tab with a clip being made whose chosen
-// key lets go (and its refusal showing), and the Joints tab with a joint selected and every slider moved (the reset
-// button of a slider is disabled until it is moved, and axe leaves a disabled control out).
+// mass marked by its switch, the View menu, the menu of a structure and Anatomy with that hidden, the Clips tab with a
+// clip being made whose chosen key lets go (and its refusal showing), and the Joints tab with a joint selected and every
+// slider moved (the reset button of a slider is disabled until it is moved, and axe leaves a disabled control out).
 // axe-core is no dependency of the repo and none is kept in it: AXE_CORE names the axe.min.js of a copy.
 // Usage: AXE_CORE=/path/to/axe.min.js node tools/viewer-access.mjs [--lang en,de] [--theme light,dark]
 // Exits 1 and lists the violations, or says none were found.
@@ -73,6 +73,15 @@ try {
       await page.locator(".rail-item.scene .rail-button").click();
       await check(`${where}, the scene's flyout`);
       await page.keyboard.press("Escape");
+      await page.locator(".view-menu .rail-button").click();
+      await check(`${where}, the View menu`);
+      await page.keyboard.press("Escape");
+      await page.locator("#tab-anatomy").click();
+      const stage = await page.locator("#view").boundingBox();
+      await page.mouse.click(stage.x + stage.width / 2, stage.y + stage.height * 0.4, { button: "right" });
+      await check(`${where}, the menu of a structure`);
+      await page.locator('.stage-menu [role="menuitem"]').nth(2).click();
+      await check(`${where}, a structure hidden`);
       // a clip being made: the key that lets go, then the last key, which cannot
       await page.evaluate((making) => window.hmr.setState({ making }), making);
       await page.locator("#tab-moves").click();

@@ -238,6 +238,7 @@ try {
       deviceScaleFactor: VIEWER.scale,
       colorScheme: "light",
       locale: "en-US",
+      reducedMotion: "reduce", // the view stands where it was asked to at once
       ...device,
     });
     if (clock) await context.clock.install();
@@ -271,7 +272,7 @@ try {
   await computer.locator("#tab-poses").click();
   await computer.evaluate((v) => window.hmr.setState({ pose: v.pose, use: v.use }), COMPUTER);
   await computer.locator(".choices .choice[aria-selected=true]").scrollIntoViewIfNeeded();
-  await computer.locator(".rail .reset > .rail-button").click(); // the pose framed
+  await computer.locator(".view-tools .reset > .rail-button").click(); // the pose framed
   await look(computer, turned(await cameraOf(computer), COMPUTER.turn));
   await computer.mouse.move(0, 0); // off the panel and the rail, where it would leave a hover or a label
   await drawn(computer);
@@ -298,7 +299,7 @@ try {
   await playing.locator("#tab-moves").click();
   await playing.locator(`.choice[data-id="${MOVING.clip}"]`).click();
   await playing.locator(".rail .use > .rail-button").click();
-  await playing.locator(".rail .reset > .rail-button").click();
+  await playing.locator(".view-tools .reset > .rail-button").click();
   await playing.mouse.move(0, 0);
   const [framed, whole] = [await cameraOf(playing), await cameraOf(phone)];
   const { duration } = meta.clips.find(({ name }) => name === MOVING.clip);

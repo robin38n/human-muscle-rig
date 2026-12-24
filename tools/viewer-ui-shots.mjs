@@ -15,16 +15,17 @@ const sizes = arg("size", phone ? "390x664,844x340,320x454" : "1440x900,900x700,
 const langs = arg("lang", "en").split(",");
 const themes = arg("theme", "light,dark").split(",");
 
-// An item of the rail over the figure by its kind (mode, models, layers, scene, view-menu, reset, other-side, use,
-// stretch, centre).
-const rail = (page, kind) => page.locator(`.rail .${kind} > .rail-button`);
+// An item of the rail over the figure by its kind (mode, models, layers, scene, other-side, use, stretch, centre), or of
+// the view's buttons at its right (reset, frame, zoom-in, zoom-out, view-menu).
+const rail = (page, kind) => page.locator(`:is(.rail, .view-tools) .${kind} > .rail-button`);
 
 // The pointer parked in the stage's corner, where it touches no row, button or handle: it would leave a hover or a label
 // beside the rail.
 const away = (page) => page.mouse.move(0, 0);
 
-// The scenes that show the pointer at work: a handle's tag where it is pointed at, and a handle held by the drag.
-const POINTER = new Set(["joints-selected", "joints-drag", "compare-joints-drag"]);
+// The scenes that show the pointer at work: the name of what it rests on, the menu of it, a handle's tag where it is
+// pointed at, and a handle held by the drag.
+const POINTER = new Set(["name", "menu", "joints-selected", "joints-drag", "compare-joints-drag"]);
 
 // Click an item of the rail, then move the pointer away.
 async function press(page, kind) {
@@ -41,13 +42,14 @@ async function choose(page, kind, i) {
 }
 const model = (page, i) => choose(page, "models", i);
 
-// The second option of a line of the scene flyout (0 the floor, 1 the background), or the first.
-const sceneOption = (page, line, second) =>
-  page
-    .locator(".rail .scene .setting")
-    .nth(line)
-    .locator("button")
-    .nth(second ? 1 : 0);
+// An option of a line of the scene flyout: of the floor (line 0: none, shadow, grid) or the background (1: plain, studio).
+const sceneOption = (page, line, i) => page.locator(".rail .scene .setting").nth(line).locator("button").nth(i);
+
+// A place on the stage, as shares of its width and height.
+async function onStage(page, x, y) {
+  const box = await page.locator("#view").boundingBox();
+  return [box.x + box.width * x, box.y + box.height * y];
+}
 
 // A pose of the Stills tab or a move of the Clips tab by its name, in either language (a library may come first).
 const pose = (page, name) => page.locator(".choice").filter({ hasText: name });
@@ -66,7 +68,37 @@ const SCENES = [
       await page.locator(".members .side").first().click(); // one side of one muscle
     },
   ],
-  ["anatomy-search", async (page) => page.locator(".search input").fill("bi")],
+  [
+    "name", // of what the pointer rests on, once the figure has been still for a moment
+    async (page) => {
+      await page.mouse.move(...(await onStage(page, 0.5, 0.4)));
+      await page.locator(".named").waitFor();
+    },
+  ],
+  ["menu", async (page) => page.mouse.click(...(await onStage(page, 0.5, 0.4)), { button: "right" })],
+  ["hidden", async (page) => page.locator('.stage-menu [role="menuitem"]').nth(2).click()], // what lies under it
+  [
+    "view-menu",
+    async (page) => {
+      await page.locator(".tray .link").last().click(); // all shown again
+      await rail(page, "view-menu").click();
+    },
+  ],
+  [
+    "cube", // a corner of it pressed
+    async (page) => {
+      await rail(page, "view-menu").click();
+      const corner = page.locator('.cube .face:first-child [data-piece="-1,1,1"]');
+      if (await corner.isVisible()) await corner.click(); // a low stage has no cube
+    },
+  ],
+  [
+    "anatomy-search",
+    async (page) => {
+      await press(page, "reset");
+      await page.locator(".search input").fill("bi");
+    },
+  ],
   [
     "xray",
     async (page) => {
@@ -80,19 +112,19 @@ const SCENES = [
     "xray-layers",
     async (page) => {
       await rail(page, "layers").click();
-      await page.locator(".popover .check").last().uncheck();
+      await page.locator(".popover .check").nth(2).uncheck(); // tendons and fasciae
       await away(page);
     },
   ],
   [
     "isolate",
     async (page) => {
-      await page.locator(".popover .check").last().check();
+      await page.locator(".popover .check").nth(2).check();
       await press(page, "layers");
       await choose(page, "mode", 2);
     },
   ],
-  ["isolate-empty", async (page) => page.locator(".tray .link").click()],
+  ["isolate-empty", async (page) => page.locator(".tray .link").last().click()],
   [
     "poses",
     async (page) => {
@@ -163,18 +195,19 @@ const SCENES = [
     },
   ],
   [
-    "scene-horizon",
+    "scene-plain", // the shadow alone on a plain background
     async (page) => {
       await rail(page, "scene").click();
-      await sceneOption(page, 1, true).click();
+      await sceneOption(page, 0, 1).click();
+      await sceneOption(page, 1, 0).click();
       await away(page);
     },
   ],
   [
     "scene-no-floor",
     async (page) => {
-      await sceneOption(page, 1, false).click();
-      await sceneOption(page, 0, false).click();
+      await sceneOption(page, 0, 0).click();
+      await sceneOption(page, 1, 1).click();
       await away(page);
     },
   ],
@@ -251,19 +284,18 @@ const SCENES = [
     },
   ],
   [
-    "compare-horizon",
+    "compare-grid",
     async (page) => {
       await rail(page, "scene").click();
-      await sceneOption(page, 0, true).click(); // the grid and the horizon, once for each half
-      await sceneOption(page, 1, true).click();
+      await sceneOption(page, 0, 2).click(); // the grid and the studio, once for each half
       await away(page);
     },
   ],
-  // Wide poses framed for the whole stage in one model, then Compare: the camera backs off, so both figures stay whole.
+  // Wide poses in one model, then Compare: the view goes back, so that both figures stay whole.
   ...[
     ["compare-wide-t-pose", /^\s*(T-pose|T-Pose)\s*$/],
     ["compare-wide-side-split", /^\s*(Side split|Seitspagat)\s*$/],
-    ["compare-wide-equipment", /Chin-up, hanging|Klimmzug, hängend/], // the bar is kept in view too
+    ["compare-wide-equipment", /Chin-up, hanging|Untergriff, hängend/], // the bar is kept in view too
   ].map(([name, label]) => [
     name,
     async (page) => {
@@ -336,7 +368,23 @@ const PHONE = [
       await page.touchscreen.tap(box.x + box.width / 2 + 8, box.y + box.height * 0.36);
     },
   ],
-  ["anatomy", async (page) => tab(page, "anatomy")],
+  [
+    "held", // a finger that rests on it: what can be done with it
+    async (page) => {
+      const [x, y] = await onStage(page, 0.52, 0.36);
+      const touch = await page.context().newCDPSession(page);
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      await page.locator(".stage-menu").waitFor();
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    },
+  ],
+  [
+    "anatomy",
+    async (page) => {
+      await page.keyboard.press("Escape");
+      await tab(page, "anatomy");
+    },
+  ],
   [
     "anatomy-search", // the sheet over the whole screen
     async (page) => {

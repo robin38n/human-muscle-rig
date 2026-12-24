@@ -1,6 +1,8 @@
 // Goes through the built viewer as a desktop and as a phone shows it: a muscle picked, a pose shown to its other side and
-// back and on the other body and back, every tab opened, the poses and clips shown (all of them once, on the desktop), a
-// joint chosen; and on the desktop the rail of tools beside the player on short stages. Any error of the page fails it.
+// back and on the other body and back, every tab opened, the poses and clips shown (all of them once, on the desktop),
+// each whole in the picture, a joint chosen; and on the desktop the tools over the figure beside the player on short
+// stages, and on the phone the figure turned by a finger. The phone's goes with motion, as most visitors see the viewer.
+// Any error of the page fails it.
 // CI runs it on the viewer with the model of the last release, which move apart between releases, before the two go
 // online together (docs/adr/viewer-hosting.md).
 // Usage: node tools/viewer-tour.mjs   (VIEWER_BUILT=1: the viewer as it lies in viewer/dist/)
@@ -8,8 +10,27 @@ import { drawn, openViewer } from "./viewer-session.mjs";
 
 const SCREENS = [
   { name: "desktop", viewport: { width: 1280, height: 800 }, rows: Infinity },
-  { name: "phone", viewport: { width: 390, height: 664 }, touch: true, rows: 1 },
+  { name: "phone", viewport: { width: 390, height: 664 }, touch: true, motion: true, rows: 1 },
 ];
+
+// A finger that goes across the stage turns the figure all the way, though the browser would rather scroll by it.
+async function turnByFinger(page) {
+  const azimuth = () => page.evaluate(() => window.hmr.state().view.azimuth);
+  const before = await azimuth();
+  const touch = await page.context().newCDPSession(page);
+  const at = (type, x) =>
+    touch.send("Input.dispatchTouchEvent", { type, touchPoints: x === undefined ? [] : [{ x, y: 300 }] });
+  await drawn(page); // the first pictures take a while without a graphics card, and a finger would seem to rest
+  await at("touchStart", 100);
+  for (let x = 120; x <= 280; x += 20) {
+    await at("touchMove", x);
+    await drawn(page); // the browser makes one move of those within a frame
+  }
+  await at("touchEnd");
+  await page.waitForFunction((from) => Math.abs(window.hmr.state().view.azimuth - from) > 40, before, {
+    timeout: 5000,
+  });
+}
 
 // The other side by its switch, on the rail or in a phone's View tab: the hips change places, and back.
 async function turnOver(page) {
@@ -50,8 +71,8 @@ async function changeBody(page) {
   if (await item.count()) await item.click();
 }
 
-// The rail stands clear of the player and in the stage, whatever its height.
-async function railFits(page) {
+// What stands over the figure stands in the stage and clear of the rest, whatever its height.
+async function toolsFit(page) {
   await page.locator("#tab-moves").click();
   await page.evaluate(() => window.hmr.setPose({ clip: "squat" }));
   for (const [width, height] of [
@@ -63,13 +84,49 @@ async function railFits(page) {
   ]) {
     await page.setViewportSize({ width, height });
     await drawn(page);
-    const [stage, rail, player] = await page.evaluate(() =>
-      [".stage", ".rail", ".transport"].map((s) => document.querySelector(s).getBoundingClientRect().toJSON()),
+    const [stage, ...tools] = await page.evaluate(() =>
+      [".stage", ".rail", ".cube-box", ".view-tools", ".corner", ".transport"].map((name) => {
+        const { left, top, right, bottom } = document.querySelector(name).getBoundingClientRect();
+        return { name, left, top, right, bottom };
+      }),
     );
-    if (rail.bottom > stage.bottom || (rail.bottom > player.top && rail.right > player.left))
-      throw new Error(`the rail does not fit a stage of ${stage.width} by ${stage.height}`);
+    const over = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    for (const [i, tool] of tools.entries()) {
+      const other = tools.slice(i + 1).find((o) => over(tool, o));
+      if (other || tool.bottom > stage.bottom)
+        throw new Error(`${tool.name} does not fit ${other?.name ?? "the stage"} in a window of ${width} by ${height}`);
+    }
   }
 }
+
+// Whether the figure is whole in the picture, once it is there: no bone reaches past an edge.
+const whole = (page) =>
+  page
+    .waitForFunction(
+      () => {
+        const { position, target, fov } = window.hmr.state().camera;
+        const minus = (a, b) => a.map((v, i) => v - b[i]);
+        const dot = (a, b) => a.reduce((sum, v, i) => sum + v * b[i], 0);
+        const unit = (a) => a.map((v) => v / Math.hypot(...a));
+        const [x, y, z] = unit(minus(target, position));
+        const right = unit([-z, 0, x]);
+        const up = [-right[2] * y, right[2] * x - right[0] * z, right[0] * y];
+        const { clientWidth, clientHeight } = document.querySelector("#view");
+        const tall = Math.tan((fov * Math.PI) / 360);
+        const wide = (tall * clientWidth) / clientHeight;
+        return window.hmr.skinnedPositions("bones").every((point) => {
+          const from = minus(point, position);
+          const far = dot(from, [x, y, z]);
+          return Math.abs(dot(from, right)) < far * wide && Math.abs(dot(from, up)) < far * tall;
+        });
+      },
+      null,
+      { timeout: 5000 },
+    )
+    .then(
+      () => true,
+      () => false,
+    );
 
 async function tour(page, rows) {
   const stage = await page.locator("#view").boundingBox();
@@ -84,8 +141,19 @@ async function tour(page, rows) {
     while (await folded.count()) await folded.first().click();
     for (const row of (await page.locator(".choice").all()).slice(0, rows)) {
       await row.click();
-      // resolves once it is shown, a file's clip with all its frames, and fails where it cannot be
-      await row.evaluate(({ dataset: { id, kind } }) => window.hmr.setPose({ [kind]: id }));
+      const { id, kind } = await row.evaluate((e) => ({ ...e.dataset }));
+      // a file's clip shows once its frames are placed, and never where they cannot be
+      await page.waitForFunction(
+        ([id, kind]) => {
+          const { pose, clip } = window.hmr.state();
+          return (kind === "clip" ? clip?.name : pose) === id;
+        },
+        [id, kind],
+      );
+      for (const time of kind === "clip" ? [0, 0.5, 1, 2, 1e3] : [null]) {
+        if (time !== null) await page.evaluate((request) => window.hmr.setPose(request), { clip: id, time });
+        if (!(await whole(page))) throw new Error(`${id} is cut by an edge of the picture`);
+      }
       shown++;
     }
   }
@@ -99,8 +167,9 @@ async function tour(page, rows) {
 for (const { name, rows, ...screen } of SCREENS) {
   const { page, errors, close } = await openViewer(screen);
   try {
+    if (screen.touch) await turnByFinger(page);
     const shown = await tour(page, rows);
-    if (!screen.touch) await railFits(page);
+    if (!screen.touch) await toolsFit(page);
     if (errors.length) throw new Error(errors.join("\n"));
     console.log(`${name}: every tab, ${shown} poses and clips, no error`);
   } finally {
