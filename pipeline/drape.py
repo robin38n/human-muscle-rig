@@ -5,7 +5,8 @@ at the end of the fold under the arm, and a raised arm stretched it there eleven
 raised arm draws on the skin of the flank down to the waist. Here the weights of all points are found together. Over a
 set of poses the skin is taken as a sheet that resists stretching, lies on the posed structures beneath it and does not
 sink into them; what is sought are the weights that move it closest to that. They start from the given ones and stay
-theirs where nothing pulls.
+theirs where nothing pulls. With an arm raised, where the skin lies is known better: `laid` over the muscles as at rest
+(outline.Raised).
 """
 
 from itertools import combinations
@@ -25,13 +26,22 @@ FAIR = 2.0  # how much it costs beside stretching that a pose moves a point out 
 MIDDLE = (0.012, 0.045)  # metres from the midline up to which no weight goes to a shoulder, and from which it is free:
 # the two sides' would pull the skin over the spine apart
 STAY = 0.02  # how much a point keeps to the weights it came with
-SHRUNK = 0.35  # share of the cost of stretching that shrinking has: loose skin wrinkles
-# skin gives easily up to FREE of its length and then less and less: how much its cost grows with the square of what it
-# is stretched further, counted up to MOST; without it the end of a fold took it all
+# skin is under tension everywhere: cut, it draws together by a tenth to a third. So it has this share of its length at
+# rest without load, and what a pose leaves over is taken up instead of folding
+REST = 0.87
+SHRUNK = 0.35  # share of the cost of stretching that shrinking further has: loose skin wrinkles
+# it gives easily up to FREE of its length at rest and then less and less: how much its cost grows with the square of
+# what it is stretched further, counted up to MOST; without it the end of a fold took it all
 FREE, STIFF, MOST = 0.35, 4.0, 1.6
-SINK = 3e3  # per square metre: the cost of sinking into what lies beneath
-LIFT = 6e2  # and of standing off it
-LOOSE = (1.5, 0.004)  # the skin may stand off by its depth at rest times the first and the second more
+# per square metre: the cost of sinking into what lies beneath, and of standing off it. At a seventh and a thirtieth of
+# that the skin stood 10 to 30 mm off the side of the chest and the back of a raised arm
+SINK, LIFT = 2e4, 2e4
+# the skin may stand off by this many metres more than its depth at rest, or than what it is thick where it has less:
+# where the arm presses on it at rest it has 2 mm, and held to those a raised arm showed latissimus' edge bare in a slit
+LOOSE = 0.002
+# and of lying off the one laid over a raised arm by more than so many metres. With a tenth of that the armpit's floor
+# stayed 10 to 15 mm too deep, and its hollow ended in a slit
+LAID, SLACK = 3e5, 0.001
 LEAST = 0.003  # metres of its depth that a point keeps where it has more
 NEAR = 0.03  # metres under the skin up to which a structure's face carries it
 SPARE = 15.0  # what the weight beyond a point's four strongest joints comes to cost
@@ -132,9 +142,11 @@ class _Sheet:
 
 
 class Under:
-    """The faces of the structures under the skin, posed: what it lies on."""
+    """The faces of the structures under the skin, posed: what it lies on; and in the last poses the skins `laid` over
+    them, off which each point may lie by `proud` metres."""
 
-    def __init__(self, V, m, poses_):
+    def __init__(self, V, m, poses_, laid=(), proud=0.0):
+        self.laid, self.proud = laid, proud
         layers = [la for la in m.layers.values()]
         P, N = (np.concatenate([getattr(la, a) for la in layers]).astype(float) for a in ("V", "N"))
         joints, weights = (np.concatenate([getattr(la, a) for la in layers]) for a in ("joints", "weights"))
@@ -153,20 +165,35 @@ class Under:
         self.at, self.normal, self.trees = zip(*parallel.tmap(posed, poses_))
 
     def pull(self, x, depth):
-        """For posed points x (n, poses, 3) of the depth they have at rest: where each is to go (n, poses, 3) and how
-        much that counts (n, poses): out of what it sinks into, back to what it stands off."""
-        to, much = np.zeros_like(x), np.zeros(x.shape[:2], np.float32)
-        least, most = np.minimum(depth, LEAST), LOOSE[0] * depth + LOOSE[1]
+        """For posed points x (n, poses, 3) of the `depth` they have at rest and are to have at most, both metres: where
+        each is to go (n, poses, 3) and how much that counts (n, poses): out of what it sinks into, back to what it
+        stands off. Where the skin over a raised arm runs over a hollow the other poses leave it that room."""
+        to, much = np.empty_like(x), np.empty(x.shape[:2], np.float32)
+        said, first = np.zeros(x.shape[:2], bool), len(self.trees) - len(self.laid)
+
+        def on_laid(p):
+            off, out, said[:, p] = self.laid[p - first](x[:, p])
+            off = off - self.proud
+            back = np.clip(off, -SLACK, SLACK) - off
+            to[:, p] = x[:, p] + back[:, None] * out
+            much[:, p] = np.where(back != 0, LAID, 0)
+            return np.where(said[:, p], self.trees[p].query(to[:, p])[0], 0)
+
+        least = np.minimum(depth[0], LEAST)
+        most = np.max([depth[1], *parallel.tmap(on_laid, range(first, len(self.trees)))], axis=0) + LOOSE
 
         def in_pose(p):
-            distance, k = self.trees[p].query(x[:, p])
-            away = x[:, p] - self.at[p][k]
+            own = np.flatnonzero(~said[:, p])
+            at = x[own, p]
+            distance, k = self.trees[p].query(at)
+            away = at - self.at[p][k]
             out = (away * self.normal[p][k]).sum(axis=1)
-            sunk = (out < least) & (distance < NEAR)
-            off = distance > most
-            to[:, p] = x[:, p] + np.where(sunk[:, None], (least - out)[:, None] * self.normal[p][k], 0)
-            to[off, p] = self.at[p][k[off]] + away[off] * (most[off] / distance[off])[:, None]
-            much[:, p] = np.where(off, LIFT, np.where(sunk, SINK, 0))
+            sunk = (out < least[own]) & (distance < NEAR)
+            off = distance > most[own]
+            goes = at + np.where(sunk[:, None], (least[own] - out)[:, None] * self.normal[p][k], 0)
+            goes[off] = self.at[p][k[off]] + away[off] * (most[own[off]] / distance[off])[:, None]
+            to[own, p] = goes
+            much[own, p] = np.where(off, LIFT, np.where(sunk, SINK, 0))
 
         parallel.tmap(in_pose, range(len(self.trees)))
         return to, much
@@ -288,7 +315,7 @@ class _Fit:
         self.size = size = np.linalg.eigvalsh(self.alike)[:, -1]
         self.fair = FAIR * sheet.degree
         steep = abs(sheet.graph) @ ((abs(sheet.graph) @ np.ones(n)) / sheet.area)
-        self.bound = 4 * sheet.degree * (size + SMOOTH) + 2 * sheet.area * (SINK * size + STAY) + 2 * EVEN * steep
+        self.bound = 4 * sheet.degree * (size + SMOOTH) + 2 * sheet.area * STAY + 2 * EVEN * steep
         self.bound += 4 * (self.fair * size + sheet.beside.T @ (self.fair * size))
 
     def spread(self, values):
@@ -319,25 +346,26 @@ class _Fit:
 
     def _stretched(self, x):
         """Of points `x` in some poses: (the edges between them, axis by axis, their lengths, how much longer they are
-        than at rest, what that costs, how far past FREE they are stretched)."""
+        than without load, what that costs, how far past FREE they are stretched)."""
         sheet = self.sheet
         spans = [step @ x[..., c] for c, step in enumerate(sheet.steps)]
         now = np.sqrt(sum(s * s for s in spans))
-        change = now - sheet.length[:, None]
-        over = np.clip(change / sheet.length[:, None] - FREE, 0, MOST)
+        change = now - REST * sheet.length[:, None]
+        over = np.clip(now / sheet.length[:, None] - 1 - FREE, 0, MOST)
         return spans, now, change, sheet.cost[:, None] * np.where(change > 0, 1 + STIFF * over**2, SHRUNK), over
 
-    def _bound(self, x, each):
-        """What the steps are divided by, a point each: they are as short as the steepest of its edges asks."""
+    def _bound(self, x, much, each):
+        """What the steps are divided by, a point each: they are as short as the steepest of its edges and what it lies
+        on, `much`, ask."""
         sheet = self.sheet
 
         def steepest(part):
             over = self._stretched(x[:, part])[-1]
-            return (STIFF * over * (3 * over + 2 * FREE)).max(axis=1)
+            return (STIFF * over * (3 * over + 2 * (FREE + 1 - REST))).max(axis=1)
 
         steep = sheet.cost * np.max(each(steepest, self.poses), axis=0)
         steep = 5.2 * np.bincount(np.r_[sheet.a, sheet.b], np.r_[steep, steep], minlength=len(x))
-        return self.bound + steep * self.size
+        return self.bound + (steep + 2 * sheet.area * np.maximum(much.max(axis=1), SINK)) * self.size
 
     def _pull(self, x, to, much, force, each):
         """What the stretched edges and the structures beneath do to the points `x` in every pose, into `force`."""
@@ -399,7 +427,7 @@ class _Fit:
                 each(posed, self.rows)
                 if k % CONTACTS == 0:
                     to, much = self.under.pull(x, self.depth)
-                    bound = self._bound(x, each)
+                    bound = self._bound(x, much, each)
                 self._pull(x, to, much, force, each)
                 slope = np.concatenate(each(by_joint, self.rows)) / poses_
                 if not alone:
@@ -413,17 +441,18 @@ class _Fit:
                 if ((y - new) * (new - w)).sum() > 0:  # the momentum points uphill: begin it anew
                     faster = 1.0
                 before, w, speed = w, new, faster
-        _, _, change, cost, _ = self._stretched(x)
-        share = np.average((change > sheet.length[:, None]).mean(axis=1), weights=sheet.cost * sheet.length**2)
+        _, now, change, cost, _ = self._stretched(x)
+        share = np.average((now > 2 * sheet.length[:, None]).mean(axis=1), weights=sheet.cost * sheet.length**2)
         return w, share, np.sqrt((cost * change**2).sum() / poses_ / sheet.area.sum())
 
 
-def fitted(V, F, W, wide, mirror, m, free, log=print, rounds=ROUNDS):
-    """The weights W (n, J) of a skin, those of its points `free` fitted over `poses`; `wide` are W spread over REACH
-    of the skin, `rounds` the steps of the search. Mirrored points keep mirrored weights, and no point has more than
-    four."""
+def fitted(V, F, W, wide, mirror, m, free, log=print, rounds=ROUNDS, laid=(), thick=0.0, proud=0.0):
+    """The weights W (n, J) of a skin, those of its points `free` fitted over `poses` and those of the skins `laid` over
+    raised arms (outline.Raised); `wide` are W spread over REACH of the skin, `rounds` the steps of the search. `thick`:
+    metres of skin and fat at each point, `proud`: metres it stands off what is laid beyond them. Mirrored points keep
+    mirrored weights, and no point has more than four."""
     sk = m.skeleton
-    M = np.array([matrices(sk, spec) for spec in poses()])
+    M = np.array([matrices(sk, spec) for spec in poses()] + [skin.matrices for skin in laid])
     sheet = _Sheet(V, F, mirror, free)
     at, moves = sheet.points, free[sheet.points]
     middle, side = mirror[at] == at, np.abs(V[at, 0])
@@ -437,8 +466,10 @@ def fitted(V, F, W, wide, mirror, m, free, log=print, rounds=ROUNDS):
         values[np.ix_(moves & (side < MIDDLE[0]), girdle)] = 0
     given /= given.sum(axis=1, keepdims=True)
     H = np.c_[V[at], np.ones(len(at))]
-    under = Under(V, m, M)
+    thick, proud = (np.broadcast_to(metres, len(V))[at] for metres in (thick, proud))
+    under = Under(V, m, M, laid, proud)
     depth = under.rest.query(V[at], workers=-1)[0]
+    depth = depth, np.maximum(depth, thick)
 
     def fit_of(order):
         """The search with the JOINTS joints of each point that are first by `order`; how many of the four each takes,

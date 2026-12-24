@@ -8,8 +8,11 @@ import numpy as np
 import pytest
 from scipy.spatial import cKDTree
 
-from pipeline import cover, meshops, outline, subcutis, voxel
+from pipeline import cover, meshops, outline, rig, subcutis, voxel
 from pipeline.paths import BODIES, build_of
+
+from .shapes import box
+from .test_shade import _fine
 
 THICK, RADIUS = 0.006, 0.03
 
@@ -82,7 +85,7 @@ def test_the_skin_stays_where_head_hands_and_feet_begin_and_goes_part_of_the_way
     limb[grid.centers(0) < -0.2] = 1
     limb[:, grid.centers(1) < 0.85] = np.where(limb[:, grid.centers(1) < 0.85] == 1, 1, 2)
     cuts = {"head": (1.4, True, None), "hand": (0.8, False, None), "foot": (0.05, False, None)}
-    way = outline.share(grid, limb, cuts, skeleton)
+    way = outline.share(grid, limb, cuts, skeleton, (0.82, 0.95, 0.0))
 
     def there(*point):
         return way[tuple(np.round(grid.index(np.array(point))).astype(int))]
@@ -92,6 +95,34 @@ def test_the_skin_stays_where_head_hands_and_feet_begin_and_goes_part_of_the_way
     assert there(-0.1, 0.9, 0.02) == pytest.approx(outline.HOLLOWS["groin"][2], abs=0.02)
     assert there(-0.11, 1.13, 0.03) == pytest.approx(outline.HOLLOWS["flank"][2], abs=0.02)
     assert there(-0.1, 0.5, 0.05) == pytest.approx(outline.BENDS["shin_r"][0], abs=0.02)
+    assert there(-0.01, 0.88, -0.08) < 0.02 < 0.5 < there(-0.06, 0.88, -0.08)  # the buttocks' cleft is the source's
+
+
+def test_the_skin_over_a_raised_arm_lies_on_what_is_beneath_and_crosses_the_armpit_as_a_ball_does():
+    shoulder, turn = np.array([-0.14, 0.44, 0.0]), {"abduction": np.array([0.0, 0.0, -1.0])}
+    names = ["trunk", "upper_arm_r", "forearm_r", "upper_arm_l", "forearm_l"]
+    places = [(0, 0.3, 0), shoulder, shoulder - [0, 0.3, 0], shoulder * [-1, 1, 1], shoulder * [-1, 1, 1] - [0, 0.3, 0]]
+    axes = {name: {} for name in names} | {"upper_arm_r": turn, "upper_arm_l": {"abduction": -turn["abduction"]}}
+    sk = rig.Skeleton(names, [-1, 0, 1, 0, 3], np.array(places, float), axes, {}, np.array([0, 3, 4, 1, 2]), {})
+    (V, F), (A, G) = box((-0.10, 0.05, -0.08), (0.10, 0.49, 0.08)), box((-0.16, 0.14, -0.08), (-0.12, 0.45, 0.08))
+    P, faces = _fine(*meshops.merge([(V, F), (A, G), (A * [-1, 1, 1], G[:, [0, 2, 1]])]))
+    joints = np.where(P[:, [0]] < -0.11, 1, np.where(P[:, [0]] > 0.11, 3, 0))
+    layer = SimpleNamespace(V=P, F=faces, joints=joints, weights=np.ones((len(P), 1)))
+    model, W = SimpleNamespace(skeleton=sk, layers={"muscles": layer}), np.eye(5)[joints[:, 0]]
+    skin = outline.Raised(model, {"upper_arm": {"abduction": 90}}, P, faces, W, np.full(len(P), THICK))
+
+    def off(*point):
+        return skin(np.array([point]))[0][0]
+
+    assert abs(off(-0.10 - THICK, 0.24, 0.0)) < 0.002  # on the flank, far from the arm
+    assert abs(off(-0.27, 0.42 - THICK, 0.0)) < 0.002  # and under the arm, which was beside the flank at rest
+    # in the corner of the two it is as far from either as a ball leaves it that touches both
+    out = THICK + outline.RAISED * (1 - np.sqrt(0.5))
+    assert abs(off(-0.10 - out, 0.42 - out, 0.0)) < 0.004 and off(-0.105 - THICK, 0.415 - THICK, 0.0) < -0.01
+    assert np.allclose(skin(np.array([[-0.11, 0.24, 0.0]]))[1][0], [-1, 0, 0], atol=0.05)
+    # it speaks of the armpit alone, not of what lies farther down or over the shoulder
+    heights = np.array([[-0.13, y, 0.0] for y in (0.38, 0.19, 0.46)])
+    assert skin(heights)[2].tolist() == [True, False, False]
 
 
 # what stands between skin and muscles beyond skin and fat, metres at most on the mean of a segment. As BodyParts3D has

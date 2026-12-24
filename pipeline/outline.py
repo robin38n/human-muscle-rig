@@ -5,7 +5,8 @@ skin and fat together measure 5, and with that ring all round his limbs he looke
 the skin lies on what is beneath it at the thickness measured there (subcutis.targets), and over a hollow between two
 muscles it runs as a ball does that rolls over them and cannot get in: the more fat there is, the larger the ball. What
 lies deeper then shows softer (`softened`). `close` in rig/subcutis.yaml says for each body how much of the way there it
-goes from the source's skin, from which head, hands and feet do not move at all.
+goes from the source's skin, from which head, hands and feet do not move at all. Laid the same way over a raised arm
+(`Raised`) it is what the skin's weights are fitted to.
 """
 
 import numpy as np
@@ -13,7 +14,7 @@ from scipy import ndimage
 from scipy.spatial import cKDTree
 from skimage import measure
 
-from . import closed, lattice, meshops, voxel
+from . import closed, drape, lattice, meshops, pose, voxel
 
 WIDE = 5.0  # the ball's radius by the thickness of skin and fat
 LEAST, MOST = 0.030, 0.070  # metres it has at least and at most
@@ -34,17 +35,24 @@ CUFFS = {"head": 0.09, "hand": 0.07, "foot": 0.07}
 # back of the knee above the calf's heads, a hole opened between arm and chest and his flanks had a notch above the hip
 # bone. So the skin goes only a share of the way there: round HOLLOWS, so many metres towards the midline, up and
 # forwards of a joint, within the first distance, and all of it from the second on, and is evened out up and down over
-# the metres that come last; and along the limb at BENDS, the same to either side of the joint.
+# so many metres; the last says on which limb alone: vessels and nerves run on the arm's side of the armpit, and on the
+# chest a raised arm showed what was filled up. And along the limb at BENDS, the same to either side of the joint.
 HOLLOWS = {
-    "groin": ("thigh_r", (0.0, 0.0, 0.02), 0.45, 0.08, 0.18, 0.0),
-    "armpit": ("upper_arm_r", (0.025, -0.085, 0.01), 0.30, 0.04, 0.13, 0.0),
-    "flank": ("spine_02", (-0.105, 0.013, -0.06), 0.25, 0.05, 0.12, 0.035),
+    "groin": ("thigh_r", (0.0, 0.0, 0.02), 0.45, 0.08, 0.18, 0.0, None),
+    "armpit": ("upper_arm_r", (0.025, -0.085, 0.01), 0.30, 0.04, 0.13, 0.0, 1),
+    "flank": ("spine_02", (-0.105, 0.013, -0.06), 0.25, 0.05, 0.12, 0.035, None),
 }
+BORDER = 0.008  # metres over which that ends towards the next limb
 BENDS = {"shin_r": (0.35, 0.03, 0.13), "forearm_r": (0.45, 0.03, 0.13)}
 ARM = 0.85  # and on the rest of the upper arm
 # the deltoid runs out to a point between biceps and triceps, and the skin with it, as over a larger ball: its radius,
 # and the metres round the shoulder's centre within which it is that, and from which on it is no longer larger
 SHOULDER = 0.090, 0.10, 0.20
+# the ball over a raised arm: with one of 50 mm the armpit's hollow ran out down the flank as a slit
+RAISED = 0.080
+# where that counts: up to the last of these metres from a place so many towards the midline, up and forwards of the
+# shoulder's centre, and upwards less far: round shoulder and neck it filled what sinks in between them
+ARMPIT, WITHIN, UPWARDS = (0.02, -0.09, 0.02), 0.14, 2.5
 SOFT, LONG = 1.8, 0.045  # times its depth that the relief beneath is evened out over, and metres over which what this
 #                          takes off the body's longer forms comes back
 # so far down from a joint towards the next the skin is evened out along the limb alone, over so many metres, and in
@@ -57,6 +65,9 @@ ALONG = {
 }
 JOINS = 0.02  # metres of height over which arm and trunk, one above the armpit's fold, come to lie each by itself
 CLEFT = 0.03  # and over which the buttocks do
+# metres from the midline up to which the skin between them stays the source's, and from which on none of it does:
+# evened out over as much fat as lies there their cleft was gone, and in a deep squat a spike hung from the perineum
+SEAT = 0.012, 0.055
 
 
 def _step(t):
@@ -65,16 +76,18 @@ def _step(t):
 
 
 class _Asked:
-    """The thickness of skin and fat round a body, and the radius of the ball that rolls over it."""
+    """The thickness of skin and fat round a body, and the radius of the ball that rolls over it: by that thickness and
+    larger round a `shoulder`, or `least` everywhere without one."""
 
-    def __init__(self, V, F, thick, mine, shoulder):
+    def __init__(self, V, F, thick, mine, shoulder=None, least=LEAST):
         right = np.flatnonzero((V[:, 0] <= 0) & mine)
         normals = meshops.vertex_normals(V, F)[right]
         self.tree, self.thick = cKDTree(V[right]), thick[right]
-        radius = np.clip(WIDE * self.thick, LEAST, MOST)
-        most, within, beyond = SHOULDER
-        off = np.linalg.norm(V[right] - shoulder, axis=1)
-        radius = np.maximum(radius, most + (LEAST - most) * _step((off - within) / (beyond - within)))
+        radius = np.clip(WIDE * self.thick, least, MOST if shoulder is not None else least)
+        if shoulder is not None:
+            most, within, beyond = SHOULDER
+            off = np.linalg.norm(V[right] - shoulder, axis=1)
+            radius = np.maximum(radius, most + (LEAST - most) * _step((off - within) / (beyond - within)))
         distance, near = self.tree.query(V[right], k=150, workers=WORKERS)
         share = np.exp(-((distance / EVEN) ** 2)) * (np.einsum("nkd,nd->nk", normals[near], normals) > 0)
         self.radius = (share * radius[near]).sum(axis=1) / share.sum(axis=1)
@@ -194,9 +207,56 @@ def _coarse(body, m, thick, fold, crotch, cleft, log):
     return field, grid, pads
 
 
-def share(grid, limb, cuts, skeleton):
+class Raised:
+    """The skin of the armpit laid over the model `m` with its right arm raised as `spec` says. At rest arm and trunk
+    are each laid by itself there; raised there is room between them, and one ball rolls over both, on the folds of
+    pectoralis and latissimus and over the hollow between the two. `V, F, W`: a skin and the weights it is posed by,
+    which say which place is `thick` how much."""
+
+    CELL, SOFT = 0.004, 0.7  # metres between the points of its lattice, and cells over which it is evened out
+
+    def __init__(self, m, spec, V, F, W, thick):
+        sk = m.skeleton
+        self.matrices = M = drape.matrices(sk, spec)
+        shoulder = sk.index("upper_arm_r")
+        at = (M[shoulder] @ np.append(sk.positions[shoulder], 1))[:3]
+        self.middle = at + ARMPIT
+        layers = [layer for name, layer in m.layers.items() if name != "shell"]
+        P = [pose.skin(la.V.astype(float), la.joints, la.weights.astype(float), M) for la in layers]
+        P, faces = meshops.merge([(at_, la.F.astype(np.int64)) for at_, la in zip(P, layers)])
+        lo, hi = self.middle - WITHIN - 0.02, self.middle + WITHIN + 0.02
+        hi[0] = min(hi[0], 0.03)
+        faces = faces[((P[faces] > lo - 2 * RAISED) & (P[faces] < hi + 2 * RAISED)).all(axis=(1, 2))]
+        self.grid = grid = voxel.Grid.around(lo, hi, self.CELL, pad=0)
+        solid = voxel.voxelize(P, faces, grid)
+        off = ndimage.distance_transform_edt(~solid) * grid.h
+        beneath = meshops.surface_points(P, faces, APART)[0]
+        posed = np.einsum("nj,jab,nb->na", W, M[:, :3], np.c_[V, np.ones(len(V))])
+        over = _Over(beneath, _Asked(posed, F, thick, np.ones(len(V), bool), least=RAISED))
+        field = np.clip(off, grid.h, FAR).astype(np.float32)
+        near = np.argwhere((off > 0) & (off < RAISED + 0.02))
+        field[tuple(near.T)] = over(grid.world(near))
+        field[solid] = -grid.h
+        field[closed.fill_holes(field <= 0) & (field > 0)] = -grid.h
+        self.field = ndimage.gaussian_filter(field, self.SOFT)
+        self.slope = np.stack(np.gradient(self.field, grid.h))
+
+    def __call__(self, x):
+        """Metres outside of it at points x (n, 3) of the right half, the way out, and where it says anything."""
+        at = np.clip(self.grid.index(x), 0, np.array(self.field.shape) - 1).T
+        off = ndimage.map_coordinates(self.field, at, order=1)
+        out = np.stack([ndimage.map_coordinates(axis, at, order=1) for axis in self.slope], axis=1)
+        steep = np.linalg.norm(out, axis=1)  # flat it is deep in the solid
+        way = x - self.middle
+        way[:, 1] = np.where(way[:, 1] > 0, UPWARDS, 1) * way[:, 1]
+        here = np.linalg.norm(way, axis=1) < WITHIN
+        return off, out / np.maximum(steep, 1e-6)[:, None], here & (np.abs(off) < REACH) & (steep > 0.5)
+
+
+def share(grid, limb, cuts, skeleton, cleft=None):
     """How much of the way from the source's skin to the laid one each cell of a lattice goes: all of it but towards
-    `cuts` (detail.cuts), where head, hands and feet begin, and at the joints. `limb`: the limb nearest to each cell."""
+    `cuts` (detail.cuts), where head, hands and feet begin, at the joints and in the `cleft` between the buttocks (the
+    heights it begins and ends at, the depth before which it lies). `limb`: the limb nearest to each cell."""
     x, y, z = np.meshgrid(*(grid.centers(axis) for axis in range(3)), indexing="ij", sparse=True)
     out = np.ones(grid.shape, np.float32)
     for part, (cut, above, _) in cuts.items():
@@ -209,8 +269,10 @@ def share(grid, limb, cuts, skeleton):
         ramp = part + (1 - part) * _step((off - within) / (beyond - within))
         np.multiply(out, np.where(mine, ramp, 1), out=out, casting="same_kind")
 
-    for joint, beside, part, within, beyond, _ in HOLLOWS.values():
+    for joint, beside, part, within, beyond, _, only in HOLLOWS.values():
         at = place(joint) + beside
+        if only is not None:
+            part = 1 - (1 - part) * ndimage.gaussian_filter((limb == only).astype(np.float32), BORDER / grid.h)
         go(part, np.sqrt((x - at[0]) ** 2 + (y - at[1]) ** 2 + (z - at[2]) ** 2), within, beyond)
     for (joint, bend), (above, below), number in zip(
         BENDS.items(), (("thigh_r", "foot_r"), ("upper_arm_r", "hand_r")), (2, 1)
@@ -221,6 +283,10 @@ def share(grid, limb, cuts, skeleton):
         go(bend[0], off, *bend[1:], limb == number)
     shoulder, elbow = place("upper_arm_r"), place("forearm_r")
     go(ARM, elbow[1] - y, -0.02, 0.10, (limb == 1) & (y < shoulder[1]))
+    if cleft:
+        low, high, back = cleft
+        within = _step((y - low) / CLEFT + 1) * _step((high - y) / CLEFT + 0.5) * _step((back - z) / CLEFT)
+        go(1 - within, abs(x), *SEAT)
     return out
 
 
@@ -238,7 +304,7 @@ def softened(V, depth, moves, mirror, skeleton, diffuse):
         beside = np.linalg.norm(P - start - ((P - start) @ way)[:, None] * way, axis=1)
         metres = metres + (before - metres) * _step((P[:, 2] - start[2]) / 0.03)
         width += metres * _step((beyond - off) / (beyond - within)) * _step((0.13 - beside) / 0.03)
-    for joint, beside, _, within, beyond, metres in HOLLOWS.values():
+    for joint, beside, _, within, beyond, metres, _ in HOLLOWS.values():
         off = np.linalg.norm(P - skeleton.positions[skeleton.index(joint)] - beside, axis=1)
         width += metres * _step((beyond - off) / (beyond - within))
     even = diffuse(even, np.maximum(width * _step(moves / 0.2), 1e-4), True)

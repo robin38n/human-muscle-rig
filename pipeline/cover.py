@@ -310,17 +310,12 @@ def _laid(body, m, skeleton, structure_limb, occ, seg, close, log):
     shoulder, elbow, hip = (skeleton.positions[skeleton.index(n)] for n in ("upper_arm_r", "forearm_r", "thigh_r"))
     symphysis = _lattice(body).bone("hip_bone")[-int(round(0.01 / body.grid.h)) :]
     rows = ys[np.flatnonzero(body.inside.any(axis=(0, 2)))]
-    out = outline.laid(
-        body,
-        m,
-        _thickness(body, seg, skeleton),
-        shoulder[1] - FOLD_END * (shoulder[1] - elbow[1]),
-        ys[np.flatnonzero(symphysis.any(axis=(0, 2)))[0]] - CROTCH,
-        (*(rows[0] + np.array(CLEFT) * np.ptp(rows)), hip[2]),
-        log,
-    )
+    crotch = ys[np.flatnonzero(symphysis.any(axis=(0, 2)))[0]] - CROTCH
+    low, high = rows[0] + np.array(CLEFT) * np.ptp(rows)
+    fold = shoulder[1] - FOLD_END * (shoulder[1] - elbow[1])
+    out = outline.laid(body, m, _thickness(body, seg, skeleton), fold, crotch, (low, high, hip[2]), log)
     limb = lattice.whole(lite.limbs_of(body, skeleton, structure_limb)[0].astype(np.int8), occ.shape, lite.COARSE)
-    way = close * outline.share(body.grid, limb, detail.cuts(), skeleton)
+    way = close * outline.share(body.grid, limb, detail.cuts(), skeleton, (crotch, high, hip[2]))
     far = SOURCE / body.grid.h
     source = voxel.sdf(np.concatenate([occ, occ[::-1][: closed.PAD]], axis=0), body.grid.h, 0, far, far)[: len(occ)]
     out *= way
@@ -977,7 +972,9 @@ def _assemble(log):
     )
     free = ~limb_end & ((part == 0) | (V[:, 1] < middle))  # over it hardly anything follows the shoulders
     W = _beneath(V, F, N, mirror, m, limb_end)
-    W = drape.fitted(V, F, W, _diffuse(V, F, W, drape.REACH), mirror, m, free, log)
+    thick = _wanted(V, F, vertex_seg, fine, skeleton).sum(axis=0)
+    laid = [outline.Raised(m, spec, V, F, W, thick) for spec in unfold.poses()]
+    W = drape.fitted(V, F, W, _diffuse(V, F, W, drape.REACH), mirror, m, free, log, laid=laid, thick=thick)
     V = unfold.evened(V, F, W, mirror, m, beneath.room, THIN_SKIN + MIN_FAT + FINE_MARGIN, log)
     mirror, N = _symmetric(V, F)
     bare, round_ = detail.bare(_right(V)), detail.bare(_right(V), BARE_ROUND)
@@ -1004,13 +1001,14 @@ def _assemble(log):
     inner = outer - n * thick[:, None]
     _log_room(beneath.room(V), dermis, thick, vertex_seg, covered, log)
     mirror, N = _symmetric(V, F)
-    gland = None
+    gland, proud = None, 0.0
     if own:
+        flat = V
         V, outer, W, gland, ribs = _breasts(V, F, N, W, outer, inner, mirror, m, own, log)
         mirror, N = _symmetric(V, F)
-    if own:
         free &= ribs < 1  # what goes wholly with the ribs; at its border the skin gives way evenly
-    W = drape.fitted(V, F, W, _diffuse(V, F, W, drape.REACH), mirror, m, free, log, drape.AGAIN)
+        proud = np.linalg.norm(V - flat, axis=1)
+    W = drape.fitted(V, F, W, _diffuse(V, F, W, drape.REACH), mirror, m, free, log, drape.AGAIN, laid, thick, proud)
     # Use the skin's exposure for both layers. Soften isolated dark samples and the shadow of a resting
     # arm on the flank, which stays baked into the palette when the arm lifts.
     right = V[:, 0] <= 0

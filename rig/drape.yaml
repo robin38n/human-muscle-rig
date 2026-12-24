@@ -74,7 +74,7 @@ times: 2             # how often every arm comes, each time with another leg
 
 # the poses in which the skin round the armpit is evened out and its light found (pipeline/unfold.py): hanging with the
 # palms away from the face, in which its shading is taken as well, and towards it, the arm out to the side, up beside the
-# head and forward
+# head and forward; and in which the skin is laid over the raised muscles, to which its weights are fitted (outline.py)
 unfolded:
   - {upper_arm: {flexion: 163, abduction: 12, rotation: -57}, shoulder: {elevation: 21}}
   - {upper_arm: {flexion: 158, abduction: -5, rotation: -7}, shoulder: {elevation: 21}}
@@ -83,6 +83,7 @@ unfolded:
   - {upper_arm: {abduction: 115, rotation: 15}}
   - {upper_arm: {abduction: 148, rotation: 45}, shoulder: {elevation: 8}}
   - {upper_arm: {flexion: 110, rotation: -20}}
+  - {upper_arm: {flexion: 178}}
 
 # the poses besides rest in which the shading is taken, the skin's in the first and a hang alone: what one of them opens,
 # a resting limb or a muscle that lies over it at rest does not darken
