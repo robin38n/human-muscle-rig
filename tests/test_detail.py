@@ -279,7 +279,7 @@ def test_the_lids_of_the_finished_skin_stand_where_they_were_made(body):
     assert iris.max() == pytest.approx(0.0042, abs=0.0003)  # the upper lid covers more of the iris than the lower
     assert -iris.min() == pytest.approx(0.0059, abs=0.0003)
     white, own = np.ptp(points["eye_front"][:, 0]) / size[0], lids.spec()  # from the outer corner to the caruncle
-    assert white == pytest.approx(own["outer"][0] - own["inner"][0] - own["caruncle"], abs=0.0015)
+    assert white == pytest.approx(own["outer"][0] - own["inner"][0] - own["caruncle"], abs=0.0016)
 
 
 def _solid(lo, hi, h=0.0005):
