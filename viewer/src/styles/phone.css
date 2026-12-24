@@ -379,8 +379,9 @@
   min-height: 48px;
 }
 .view-tab .setting {
+  flex-wrap: wrap; /* three choices beside a German name are wider than the narrowest phone */
   justify-content: space-between;
-  gap: 12px;
+  gap: 0 12px;
 }
 .view-tab .option {
   gap: 12px;
