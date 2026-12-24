@@ -168,7 +168,7 @@ def _run(args):
 def _all(args, used):
     """Geometry, build, renders and checks, each taken as the last run left it while what it used is unchanged
     (stages.py)."""
-    from . import contact, geometry, kept, render, runtime, stages, timing, trace, verify
+    from . import geometry, kept, render, runtime, stages, timing, trace
 
     timing.timed("geometry", geometry.run)
     timing.timed("build", stages.build)
@@ -181,7 +181,11 @@ def _all(args, used):
 
     redraw, recheck = stages.why("render", args.blender), stages.why("verify", args.blender)
     fast_mode = args.no_runtime or args.no_record or bool(args.only)
-    need_runtime = verify.needs_runtime(args.only, include_runtime=not args.no_runtime)
+    need_runtime = not args.no_runtime
+    if need_runtime and args.only:
+        from . import verify
+
+        need_runtime = verify.needs_runtime(args.only)
     outside_stands = need_runtime and not runtime.stale()
     if not fast_mode and not redraw and not recheck and outside_stands:
         print(*kept.value("verify"), sep="\n")  # nothing any check used has changed
@@ -214,6 +218,7 @@ def _all(args, used):
             print(f"render: running it ({redraw})")
             timing.timed("render", render.run, release=models(), draw=args.blender)
             stages.keep("render", used, args.blender)
+        from . import contact, verify  # not before: what the renders used holds all that was imported by then
 
         logged = []
 

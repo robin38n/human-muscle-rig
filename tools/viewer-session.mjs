@@ -51,7 +51,7 @@ export function bundleKey() {
 // Sync the model and build the viewer when its bundle inputs changed; when the JS/CSS bundle is already fresh,
 // skip `vite build` and only sync `viewer/public/{model,library}` into `viewer/dist/`.
 // A caller that runs several tools in a row builds it once first (`node tools/viewer-session.mjs`) and sets
-// VIEWER_BUILT=1 for them (pipeline/runtime.py).
+// VIEWER_BUILT=1 for them.
 export function ensureBuilt() {
   syncAssets();
   const distDir = join(root, "viewer", "dist");

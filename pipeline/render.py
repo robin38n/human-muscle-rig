@@ -99,6 +99,19 @@ def run(only=None, release=None, draw=True):
     They are a check, not an export: a shot whose scene is unchanged keeps its render. With `draw` off, Blender
     does not run at all and renders that no longer match their scene are removed, so nothing shows an old one.
     """
+    out = BUILD / "renders" / "blender"
+    out.mkdir(parents=True, exist_ok=True)
+    # without Blender a render that is there may be outdated; where none is, no scene has to be worked out
+    files, made, removed = _matching(out, only, release, draw) if draw or any(out.glob("*.png")) else ([], [], 0)
+    with open(out / "index.json", "w", encoding="utf-8") as f:
+        json.dump([Path(p).name for p in files], f)
+    note = "" if draw else f"; Blender skipped (--blender draws), {removed} outdated removed"
+    print(f"{len(files)} renders in {out}: {len(made)} drawn, {len(files) - len(made)} unchanged{note}")
+    return files
+
+
+def _matching(out, only, release, draw):
+    """(the renders in `out` that match their scene, those of them drawn now, how many outdated ones went) of `run`."""
     if release is None:
         from . import stages
 
@@ -106,8 +119,6 @@ def run(only=None, release=None, draw=True):
     motion = pose.Motion.of(release.rigged)
     spec = fixtures.shots(release, motion=motion)
     patches = build.listed_patches(release.patches)
-    out = BUILD / "renders" / "blender"
-    out.mkdir(parents=True, exist_ok=True)
     look = {k: spec[k] for k in ("size", "highlightColor", "roleColors", "xrayOpacity")} | {"props": props.materials()}
     instances = release.rigged.instances + release.lite.instances
     cell_of = {i.id: i.cell for i in instances}
@@ -121,7 +132,9 @@ def run(only=None, release=None, draw=True):
     files, made, removed = [], [], 0
     for variant, shots in (("full", spec["shots"]), ("lite", spec["lite"])):
         for shot in shots:
-            if only and not shot["name"].startswith(only):
+            path = out / f"{shot['name']}.png"
+            existed = path.exists()
+            if only and not shot["name"].startswith(only) or not (draw or existed):
                 continue
             view = (
                 shot["view"]["azimuth"],
@@ -130,7 +143,6 @@ def run(only=None, release=None, draw=True):
                 shot["frame"]["height"],
                 tuple(spec["size"]),
             )
-            path = out / f"{shot['name']}.png"
             q, root = fixtures.shot_pose(release.rigged, release.clips, motion, shot)
             setup_name = shot.get("setup")
             held_sig = [
@@ -144,13 +156,8 @@ def run(only=None, release=None, draw=True):
                 layers = shot_layers(release, motion, shot, spec, variant, patches)
                 return drawn(f"renders/{shot['name']}", path, layers, view, draw, made)
 
-            existed = path.exists()
             if kept.result(f"renders/{shot['name']}.scene", scene, *given, made=[path], keep=bool):
                 files.append(str(path))
             else:
                 removed += existed
-    with open(out / "index.json", "w", encoding="utf-8") as f:
-        json.dump([Path(p).name for p in files], f)
-    note = "" if draw else f"; Blender skipped (--blender draws), {removed} outdated removed"
-    print(f"{len(files)} renders in {out}: {len(made)} drawn, {len(files) - len(made)} unchanged{note}")
-    return files
+    return files, made, removed

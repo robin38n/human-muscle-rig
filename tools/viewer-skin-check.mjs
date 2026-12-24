@@ -6,13 +6,19 @@
 //                                                         the nearest skinned vertex instead, and the rigid shift
 //                                                         of the figure, one for all layers of a frame, is judged
 //                                                         apart from the deviation left (tools/skin-deviation.mjs)
-//   node tools/viewer-skin-check.mjs --lite [--meshopt]   the lighter model's GLBs, against reference-lite.json,
-//                                                         shown by the viewer's own switch
+//   node tools/viewer-skin-check.mjs --lite [--meshopt]   the lighter model's GLBs, against reference-lite.json
+//
+// The viewer's own engine loads, poses and skins the file (viewer/src/engine/model.ts), here in Node: three.js works out
+// where a vertex goes in JavaScript, so that no browser and no build of the viewer take part.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { build, dist, name } from "./body.mjs";
+import { build, dist, name, root } from "./body.mjs";
 import { measureFrame, passes, SHIFT_LIMIT } from "./skin-deviation.mjs";
-import { openViewer, root } from "./viewer-session.mjs";
+
+// what three.js's loader asks a browser for: itself, and the palette's picture, which no vertex reads
+globalThis.self ??= globalThis;
+globalThis.createImageBitmap ??= async () => ({ width: 1, height: 1, close() {} });
+const { loadModel, setPose, skinnedPositions } = await import("../viewer/src/engine/model.ts");
 
 const meshopt = process.argv.includes("--meshopt");
 const lite = process.argv.includes("--lite");
@@ -20,47 +26,37 @@ const meta = JSON.parse(readFileSync(join(root, dist, `${name}.json`), "utf8"));
 const ref = JSON.parse(readFileSync(join(root, build, `verify/reference${lite ? "-lite" : ""}.json`), "utf8"));
 const files = lite ? meta.variants.lite.files : meta.files;
 const file = meshopt ? files.glbMeshopt : files.glb;
-// ?glb= starts the viewer on the model the file belongs to, the lighter one for its files
-const { page, errors, close } = await openViewer({ query: `?glb=${file}` });
+const errors = [];
+console.error = (...said) => errors.push(said.join(" ")); // three.js reports there what it could not load
+const url = URL.createObjectURL(new Blob([readFileSync(join(root, dist, file))]));
+const model = await loadModel(url, meta, null, null, lite ? "lite" : "full");
 
 // the layers of a frame are measured together: the figure has one shift, and a layer off the others is deformation
 const samples = [];
 let vertices = 0;
 const mm = (v) => (v * 1000).toFixed(4);
-try {
-  for (const layers of Map.groupBy(ref.vertexSamples, (s) => `${s.clip} ${s.time}`).values()) {
-    const skinned = [];
-    for (const s of layers) {
-      // one Float64Array, exact and far quicker for Playwright to pass than an array per vertex
-      const flat = await page.evaluate(
-        async ({ clip, time, layer, indices }) => {
-          await window.hmr.setPose({ clip, time });
-          return new Float64Array(window.hmr.skinnedPositions(layer, indices).flat());
-        },
-        { ...s, indices: meshopt ? null : s.indices },
-      );
-      const got = Array.from({ length: flat.length / 3 }, (_, i) => [flat[3 * i], flat[3 * i + 1], flat[3 * i + 2]]);
-      skinned.push({ reference: s.positions, got });
-    }
-    measureFrame(skinned, meshopt).forEach((m, i) => {
-      const s = layers[i];
-      vertices += s.positions.length;
-      samples.push({
-        clip: s.clip,
-        time: s.time,
-        layer: s.layer,
-        vertices: s.positions.length,
-        maxDeviation: m.max,
-        shift: m.shift,
-        left: m.left,
-      });
-      console.log(
-        `${s.clip.padEnd(10)} t=${String(s.time).padEnd(4)} ${s.layer.padEnd(11)} max ${mm(m.max)} mm${meshopt ? `, shift ${mm(m.shift)} mm, left ${mm(m.left)} mm` : ""}`,
-      );
+for (const layers of Map.groupBy(ref.vertexSamples, (s) => `${s.clip} ${s.time}`).values()) {
+  setPose(model, layers[0].clip, layers[0].time);
+  const skinned = layers.map((s) => ({
+    reference: s.positions,
+    got: skinnedPositions(model, s.layer, meshopt ? null : s.indices),
+  }));
+  measureFrame(skinned, meshopt).forEach((m, i) => {
+    const s = layers[i];
+    vertices += s.positions.length;
+    samples.push({
+      clip: s.clip,
+      time: s.time,
+      layer: s.layer,
+      vertices: s.positions.length,
+      maxDeviation: m.max,
+      shift: m.shift,
+      left: m.left,
     });
-  }
-} finally {
-  await close();
+    console.log(
+      `${s.clip.padEnd(10)} t=${String(s.time).padEnd(4)} ${s.layer.padEnd(11)} max ${mm(m.max)} mm${meshopt ? `, shift ${mm(m.shift)} mm, left ${mm(m.left)} mm` : ""}`,
+    );
+  });
 }
 
 const worst = (key) => Math.max(...samples.map((s) => s[key]));
@@ -81,6 +77,6 @@ console.log(
       ? `; shift ${mm(shift)} mm (limit ${SHIFT_LIMIT * 1000} mm), left ${mm(left)} mm (limit ${ref.tolerance * 1000} mm)`
       : ""),
 );
-if (note) console.error(note);
-if (errors.length) console.error(errors.join("\n"));
+if (note) console.warn(note);
+if (errors.length) console.warn(errors.join("\n"));
 process.exit(ok ? 0 : 1);

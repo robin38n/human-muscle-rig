@@ -23,10 +23,13 @@ VIEWER = (
     "viewer/tsconfig.json",
     "pnpm-lock.yaml",
 )
+# and what of it the skin checks run in Node, without a bundle (tools/viewer-skin-check.mjs): the engine's loading and
+# posing of a model, and the three.js it runs on
+ENGINE = ("viewer/src/engine/model.ts", "viewer/package.json", "pnpm-lock.yaml")
 
 
-def _run(command, log, env=None):
-    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, env=env)
+def _run(command, log):
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
     output, passed = (result.stdout + result.stderr).strip(), result.returncode == 0
     tail = output.splitlines()[-1:] or [""]
     line = f"{'ok  ' if passed else 'FAIL'} {' '.join(str(c) for c in command[:4])}: {tail[0]}"
@@ -114,7 +117,7 @@ def stale():
         return _stale([*_web(), *_realitykit()])
 
 
-def _run_subtasks(tasks, log, *, env=None, max_workers=4, prepare=None):
+def _run_subtasks(tasks, log, *, max_workers=4, prepare=None):
     """Each task (`_task`) as `_run` runs it, kept while what it reads is as it was (kept.result; a task that passed
     only); those that do not stand at once, after `prepare`."""
     if _stale(tasks) and prepare is not None and not prepare():
@@ -123,7 +126,7 @@ def _run_subtasks(tasks, log, *, env=None, max_workers=4, prepare=None):
     def _exec(task):
         name, cmd, given, made = task
         lines = []
-        run = partial(_run, cmd, lines.append, env)
+        run = partial(_run, cmd, lines.append)
         passed, line = kept.result(f"runtime/{name}", run, *given, made=made, keep=lambda found: found[0])
         return passed, lines if kept.ran(f"runtime/{name}") else [f"{line} [cached]"]
 
@@ -141,30 +144,22 @@ def _run_subtasks(tasks, log, *, env=None, max_workers=4, prepare=None):
 
 def _web():
     """Screenshots of every shot and the three.js skinning check of both models' GLBs, as tasks (`_task`)."""
-    viewer = _viewer_sources()
     node = node_version()
     meta_path = DIST / f"{NAME}.json"
     lighter = metadata.lite_files(NAME)
-    session_tools = _existing(
-        ROOT / "tools" / "viewer-session.mjs",
-        ROOT / "tools" / "viewer-assets.mjs",
-        ROOT / "tools" / "body.mjs",
-        ROOT / "tools" / "serve.mjs",
-        ROOT / "tools" / "library.mjs",
-    )
-    skin_tools = [
-        *session_tools,
-        *_existing(ROOT / "tools" / "viewer-skin-check.mjs", ROOT / "tools" / "skin-deviation.mjs"),
-    ]
-    shot_tools = [*session_tools, *_existing(ROOT / "tools" / "viewer-shots.mjs")]
     shots_out = BUILD / "renders" / "web"
+
+    def tools(*names):
+        return _existing(*(ROOT / "tools" / f"{name}.mjs" for name in ("body", *names)))
+
+    engine = [*stages.files(*ENGINE), *tools("viewer-skin-check", "skin-deviation")]
 
     def skin_task(name, flags, glb, ref_name, out_name):
         out = BUILD / "verify" / out_name
         return _task(
             name,
             ["node", "tools/viewer-skin-check.mjs", *flags],
-            (node, *viewer, *skin_tools, *_existing(meta_path, DIST / glb, BUILD / "verify" / ref_name)),
+            (node, *engine, *_existing(meta_path, DIST / glb, BUILD / "verify" / ref_name)),
             [out],
         )
 
@@ -174,8 +169,8 @@ def _web():
             ["node", "tools/viewer-shots.mjs", "--out", shots_out],
             (
                 node,
-                *viewer,
-                *shot_tools,
+                *_viewer_sources(),
+                *tools("viewer-shots", "viewer-session", "viewer-assets", "serve", "library"),
                 *_existing(
                     meta_path,
                     BUILD / "verify" / "shots.json",
@@ -204,15 +199,9 @@ def _web():
 
 
 def web(log=print):
-    """The web checks (`_web`) on one build of the viewer, made only where one of them runs; those that do not stand
-    run side by side."""
-    return _run_subtasks(
-        _web(),
-        log,
-        env={**os.environ, "VIEWER_BUILT": "1"},
-        max_workers=min(parallel.jobs(), 4),
-        prepare=lambda: _run(["node", "tools/viewer-session.mjs"], log)[0],
-    )
+    """The web checks (`_web`); those that do not stand run side by side. The shots alone need the viewer built, which
+    their tool sees to."""
+    return _run_subtasks(_web(), log, max_workers=min(parallel.jobs(), 4))
 
 
 def _checker():

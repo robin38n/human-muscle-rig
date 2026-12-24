@@ -35,7 +35,7 @@ def test_runtime_rk_files_outputs_and_thread_aside_isolation(monkeypatch, tmp_pa
     assert [p.name for p in pngs] == ["front.png"]
     monkeypatch.setattr(kept, "build_of", lambda body: bld)
     ran = []
-    monkeypatch.setattr(runtime, "_run", lambda cmd, log, env=None: ran.append(cmd[0]) or (True, f"ok {cmd[0]}"))
+    monkeypatch.setattr(runtime, "_run", lambda cmd, log: ran.append(cmd[0]) or (True, f"ok {cmd[0]}"))
     task = ("realitykit", ["rk"], (dist / "m.motion.json",), [rk_json, *pngs])
     pngs[0].write_bytes(b"png")
     lines = []
@@ -67,7 +67,7 @@ def test_a_tool_that_fails_is_logged_with_all_it_printed(tmp_path):
     assert lines == [f"{line}\nthe page threw\nNode.js v0"]
 
 
-def test_the_viewer_checks_kept_one_by_one_take_every_bodys_library_in(monkeypatch, tmp_path):
+def test_the_viewers_shots_take_every_bodys_library_in_and_the_skin_checks_nothing_of_its_bundle(monkeypatch, tmp_path):
     library = tmp_path / "library"
     library.mkdir()
     (library / "a.json").write_text("{}", encoding="utf-8")
@@ -78,7 +78,8 @@ def test_the_viewer_checks_kept_one_by_one_take_every_bodys_library_in(monkeypat
     runtime.web(log=lambda *_: None)
     (library / "a.json").write_text('{"poses": {}}', encoding="utf-8")
     runtime.web(log=lambda *_: None)
-    assert len(keys[0]) == 5 and not set(keys[0]) & set(keys[1])  # the shots and the four skin checks
+    (shots, *skins), (after, *same) = keys
+    assert shots != after and len(skins) == 4 and skins == same
 
 
 def test_the_realitykit_checker_is_built_anew_when_its_build_script_is_newer(monkeypatch, tmp_path):

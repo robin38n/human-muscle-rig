@@ -3,7 +3,8 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+/** The repository. */
+export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const BODIES = ["male", "female"];
 export const body = process.env.PIPELINE_BODY || BODIES[0];
 if (!BODIES.includes(body)) {

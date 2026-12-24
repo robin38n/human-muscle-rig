@@ -13,16 +13,18 @@ export const SHIFT_LIMIT = 0.001; // metres
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const norm = (v) => Math.hypot(v[0], v[1], v[2]);
 
-// The nearest of `points`, found through a uniform grid instead of a full scan.
+// The nearest of `points`, found through a uniform grid instead of a full scan. The points of a cell hang together in a
+// chain that begins in the cell's slot of a hash table; cells that share a slot only add points to look at.
 export function nearestFinder(points, cell = 0.005) {
-  const grid = new Map();
-  const key = (i, j, k) => `${i},${j},${k}`;
-  for (const p of points) {
-    const k = key(Math.floor(p[0] / cell), Math.floor(p[1] / cell), Math.floor(p[2] / cell));
-    const list = grid.get(k);
-    if (list) list.push(p);
-    else grid.set(k, [p]);
-  }
+  const slots = 2 ** Math.ceil(Math.log2(points.length + 1));
+  const first = new Int32Array(slots).fill(-1);
+  const next = new Int32Array(points.length);
+  const slot = (i, j, k) => (Math.imul(i, 73856093) ^ Math.imul(j, 19349663) ^ Math.imul(k, 83492791)) & (slots - 1);
+  points.forEach((p, n) => {
+    const s = slot(Math.floor(p[0] / cell), Math.floor(p[1] / cell), Math.floor(p[2] / cell));
+    next[n] = first[s];
+    first[s] = n;
+  });
   return (target) => {
     const [ci, cj, ck] = target.map((v) => Math.floor(v / cell));
     let best = Infinity;
@@ -33,11 +35,11 @@ export function nearestFinder(points, cell = 0.005) {
         for (let j = -r; j <= r; j++)
           for (let k = -r; k <= r; k++) {
             if (Math.max(Math.abs(i), Math.abs(j), Math.abs(k)) !== r) continue;
-            for (const p of grid.get(key(ci + i, cj + j, ck + k)) ?? []) {
-              const d = norm(sub(p, target));
+            for (let n = first[slot(ci + i, cj + j, ck + k)]; n >= 0; n = next[n]) {
+              const d = norm(sub(points[n], target));
               if (d < best) {
                 best = d;
-                found = p;
+                found = points[n];
               }
             }
           }

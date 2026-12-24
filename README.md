@@ -62,7 +62,7 @@ The model comes in two versions, the full one and a lighter one for slower devic
 
 ## Run it
 
-Needs [uv](https://docs.astral.sh/uv/), Node 22.12+ and [pnpm](https://pnpm.io). The RealityKit check also needs macOS with Xcode; it is skipped elsewhere.
+Needs [uv](https://docs.astral.sh/uv/), Node 22.18+ and [pnpm](https://pnpm.io). The RealityKit check also needs macOS with Xcode; it is skipped elsewhere.
 
 ```sh
 npm install -g pnpm                 # once
