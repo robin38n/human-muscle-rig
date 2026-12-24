@@ -31,12 +31,14 @@ COARSE = 2  # the skin is found on a lattice this many times as wide as the body
 CUFFS = {"head": 0.09, "hand": 0.07, "foot": 0.07}
 # What fills the hollows at the joints in a body, fat, vessels, nodes and bursae, is not in the model, nor is all of the
 # flesh of his arm (ADR 44). Laid on what there is, the belly stood over the thighs like an apron, a line ran round the
-# back of the knee above the calf's heads and a hole opened between arm and chest. So the skin goes only a share of the
-# way there: round HOLLOWS, so many metres towards the midline, up and forwards of a joint, within the first distance,
-# and all of it from the second on; and along the limb at BENDS, the same to either side of the joint.
+# back of the knee above the calf's heads, a hole opened between arm and chest and his flanks had a notch above the hip
+# bone. So the skin goes only a share of the way there: round HOLLOWS, so many metres towards the midline, up and
+# forwards of a joint, within the first distance, and all of it from the second on, and is evened out up and down over
+# the metres that come last; and along the limb at BENDS, the same to either side of the joint.
 HOLLOWS = {
-    "groin": ("thigh_r", (0.0, 0.0, 0.02), 0.45, 0.08, 0.18),
-    "armpit": ("upper_arm_r", (0.025, -0.085, 0.01), 0.30, 0.04, 0.13),
+    "groin": ("thigh_r", (0.0, 0.0, 0.02), 0.45, 0.08, 0.18, 0.0),
+    "armpit": ("upper_arm_r", (0.025, -0.085, 0.01), 0.30, 0.04, 0.13, 0.0),
+    "flank": ("spine_02", (-0.105, 0.013, -0.06), 0.25, 0.05, 0.12, 0.035),
 }
 BENDS = {"shin_r": (0.35, 0.03, 0.13), "forearm_r": (0.45, 0.03, 0.13)}
 ARM = 0.85  # and on the rest of the upper arm
@@ -45,10 +47,14 @@ ARM = 0.85  # and on the rest of the upper arm
 SHOULDER = 0.090, 0.10, 0.20
 SOFT, LONG = 1.8, 0.045  # times its depth that the relief beneath is evened out over, and metres over which what this
 #                          takes off the body's longer forms comes back
-# so far down from a joint towards the next the skin is evened out along the limb alone, over so many metres within the
-# first distance along it and no longer from the second on: his knees step in by 20 degrees within 5 cm, as the source
-# has them, which ran round the leg as a line, and the deltoid ended in a furrow
-ALONG = {("shin_r", "foot_r"): (-0.03, 0.032, 0.05, 0.13), ("upper_arm_r", "forearm_r"): (0.12, 0.022, 0.03, 0.08)}
+# so far down from a joint towards the next the skin is evened out along the limb alone, over so many metres, and in
+# front of the joint over so many, within the first distance along it and no longer from the second on: his knees step
+# in by 20 degrees within 5 cm, as the source has them, which ran round the leg as a line, and the deltoid ended in a
+# furrow. In front of the knee as much would take the kneecap with it
+ALONG = {
+    ("shin_r", "foot_r"): (-0.03, (0.032, 0.014), 0.05, 0.13),
+    ("upper_arm_r", "forearm_r"): (0.12, (0.022, 0.022), 0.03, 0.08),
+}
 JOINS = 0.02  # metres of height over which arm and trunk, one above the armpit's fold, come to lie each by itself
 CLEFT = 0.03  # and over which the buttocks do
 
@@ -203,7 +209,7 @@ def share(grid, limb, cuts, skeleton):
         ramp = part + (1 - part) * _step((off - within) / (beyond - within))
         np.multiply(out, np.where(mine, ramp, 1), out=out, casting="same_kind")
 
-    for joint, beside, part, within, beyond in HOLLOWS.values():
+    for joint, beside, part, within, beyond, _ in HOLLOWS.values():
         at = place(joint) + beside
         go(part, np.sqrt((x - at[0]) ** 2 + (y - at[1]) ** 2 + (z - at[2]) ** 2), within, beyond)
     for (joint, bend), (above, below), number in zip(
@@ -225,12 +231,16 @@ def softened(V, depth, moves, mirror, skeleton, diffuse):
     even = diffuse(V, np.maximum(SOFT * depth, 1e-4))
     even = even + diffuse(V - even, np.full(len(V), LONG))
     P, width = np.c_[-np.abs(V[:, 0]), V[:, 1:]], np.zeros(len(V))
-    for (joint, end), (down, metres, within, beyond) in ALONG.items():
+    for (joint, end), (down, (metres, before), within, beyond) in ALONG.items():
         start, stop = (skeleton.positions[skeleton.index(name)] for name in (joint, end))
         way = (stop - start) / np.linalg.norm(stop - start)
         off = np.abs((P - start) @ way - down)
         beside = np.linalg.norm(P - start - ((P - start) @ way)[:, None] * way, axis=1)
+        metres = metres + (before - metres) * _step((P[:, 2] - start[2]) / 0.03)
         width += metres * _step((beyond - off) / (beyond - within)) * _step((0.13 - beside) / 0.03)
+    for joint, beside, _, within, beyond, metres in HOLLOWS.values():
+        off = np.linalg.norm(P - skeleton.positions[skeleton.index(joint)] - beside, axis=1)
+        width += metres * _step((beyond - off) / (beyond - within))
     even = diffuse(even, np.maximum(width * _step(moves / 0.2), 1e-4), True)
     return (even + even[mirror] * [-1, 1, 1]) / 2
 
