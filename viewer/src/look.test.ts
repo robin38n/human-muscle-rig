@@ -18,30 +18,30 @@ function storage(entries: Record<string, string> = {}) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("remembered look", () => {
-  it("starts a first visit with the system's theme, a grid floor, a plain background and no centre of mass", () => {
+  it("starts a first visit with the system's theme, a grid floor in the studio and no centre of mass", () => {
     storage();
     expect(startTheme()).toBe("system");
-    expect(startScene()).toEqual({ floor: "grid", background: "plain", centre: "off" });
+    expect(startScene()).toEqual({ floor: "grid", background: "horizon", centre: "off" });
   });
 
   it("returns what was chosen last time", () => {
     const map = storage();
     remember({ theme: "dark" });
-    remember({ floor: "off", background: "horizon", centre: "on" });
+    remember({ floor: "shadow", background: "plain", centre: "on" });
     expect(Object.fromEntries(map)).toEqual({
       "hmr.theme": "dark",
-      "hmr.floor": "off",
-      "hmr.background": "horizon",
+      "hmr.floor": "shadow",
+      "hmr.background": "plain",
       "hmr.centre": "on",
     });
     expect(startTheme()).toBe("dark");
-    expect(startScene()).toEqual({ floor: "off", background: "horizon", centre: "on" });
+    expect(startScene()).toEqual({ floor: "shadow", background: "plain", centre: "on" });
   });
 
   it("ignores saved values it does not know", () => {
-    storage({ "hmr.theme": "sepia", "hmr.floor": "marble", "hmr.background": "horizon", "hmr.centre": "maybe" });
+    storage({ "hmr.theme": "sepia", "hmr.floor": "marble", "hmr.background": "plain", "hmr.centre": "maybe" });
     expect(startTheme()).toBe("system");
-    expect(startScene()).toEqual({ floor: "grid", background: "horizon", centre: "off" });
+    expect(startScene()).toEqual({ floor: "grid", background: "plain", centre: "off" });
   });
 
   it("works without storage", () => {

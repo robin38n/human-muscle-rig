@@ -82,7 +82,7 @@ The terms: [GLOSSARY.md](../../GLOSSARY.md). How to run: [README.md](../../READM
 - [Patches](viewer-patches.md): How patch cells are painted in each view mode.
 - [Pose editing](viewer-pose-editing.md): The Joints tab, handles, starting from another pose, holds.
 - [Tabs](viewer-tabs.md): The tabs, motion files, the library, clips made in the viewer, keys.
-- [Theme and scene](viewer-theme-and-scene.md): Theme, scene and the centre of mass mark.
+- [Theme and scene](viewer-theme-and-scene.md): Theme, the studio, the shadow on the floor, the grid and the centre of mass mark.
 - [Transitions](viewer-transitions.md): How the figure and the view get from one pose or clip to the next.
 - [View modes](viewer-view-modes.md): Solid, x-ray and the other ways the layers show.
 - [Visual rules](viewer-visual-rules.md): What the colours mean, the type scale, the spacing, no animated controls.

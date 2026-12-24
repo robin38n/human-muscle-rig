@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import type { Head, Meta, Mode, Pose, Quat, Variant, Vec3 } from "./meta";
+import { SHADE_LAYER } from "./shade";
 
 const SOFT_LAYERS = new Set(["muscles", "connective", "shell", "fat", "skin", "head", "head_skin"]);
 const _v = new THREE.Vector3();
@@ -79,6 +80,7 @@ export async function loadModel(
     const id = byIndex[i].id;
     mesh.frustumCulled = false;
     mesh.name = id;
+    mesh.layers.enable(SHADE_LAYER);
     const materials = makeMaterials(palette, veilPalette, lite?.doubleSided);
     layers[id] = {
       id,
@@ -142,6 +144,7 @@ export function addPlainHead(
     mesh.bind(skeleton, mesh.bindMatrix);
     mesh.frustumCulled = false;
     mesh.name = id;
+    mesh.layers.enable(SHADE_LAYER);
     const materials = makeMaterials(palette, veilPalette);
     model.layers[id] = {
       id,
@@ -242,6 +245,9 @@ export function setMode(model: Model, mode: Mode, opacity: number, cut = false) 
     const cutout = mode === "normal" ? cut : soft;
     l.mesh.material = cutout ? l.cutout : l.opaque;
     l.veiled = soft && mode === "xray" && opacity > 0;
+    if (soft && mode !== "normal" && !l.veiled)
+      l.mesh.layers.disable(SHADE_LAYER); // what is not there throws no shadow
+    else l.mesh.layers.enable(SHADE_LAYER);
     if (l.veiled) {
       l.prepassMesh.renderOrder = slot++;
       l.veilMesh.renderOrder = slot++;

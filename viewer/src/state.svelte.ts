@@ -523,6 +523,8 @@ export class Viewer {
       figure.placeEquipment();
       figure.placeGuides();
     }
+    const { x, z } = this.figure.middle();
+    this.#view.stand(x, z);
     // each pane draws its figure in its model, from the one camera (state/layout.ts)
     const uses = this.paneUses;
     if (uses.length > 1) {

@@ -369,6 +369,11 @@ export class Figure {
     });
   }
 
+  /** The middle of it as it is drawn. */
+  middle(): THREE.Vector3 {
+    return new THREE.Box3().setFromPoints(this.skinDrawn()).getCenter(new THREE.Vector3());
+  }
+
   /** Points all over its skin as it is drawn. */
   skinDrawn(): THREE.Vector3[] {
     return this.outline.points(this.world(true));

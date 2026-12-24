@@ -6,6 +6,7 @@ import { FARTHEST, NEAREST } from "./navigate";
 import type { Pane } from "./panes";
 import { createRoom } from "./props";
 import { createScreen } from "./screen";
+import { type Shade, createShade } from "./shade";
 import { type Lens, type Side, type Sight, axesOf, distanceOf } from "./sight";
 
 const DISTANCE = 6; // metres; orthographic framing does not depend on it
@@ -68,6 +69,8 @@ export interface View {
   setCamera(state: CameraState): void;
   /** Theme, floor and background of the picture. */
   setLook(look: Look): void;
+  /** Where the figure stands on the floor, which is lit and shaded round it. */
+  stand(x: number, z: number): void;
   /** What the metal of the equipment reflects, made when first asked for. */
   room(): THREE.Texture;
   /** Called when the GPU was taken away and is back: the `room` is another one then. */
@@ -102,7 +105,14 @@ export function createView(
   scene.add(key);
 
   const state: View["state"] = { camera: persp, dirty: true };
-  const screen = createScreen(canvas, renderer, scene, () => state.camera);
+  let stands: [x: number, z: number] = [0, 0]; // the figure, on the floor
+  let shade: Shade | null = null; // made once a floor shows it
+  function shadow() {
+    if (!backdrop.shaded || state.camera.position.y < 0) return; // seen from below the floor is not there
+    shade ??= createShade(renderer);
+    backdrop.setShadow(shade.texture, shade.draw(scene, ...stands));
+  }
+  const screen = createScreen(canvas, renderer, scene, () => state.camera, shadow);
   const { panes } = screen;
 
   const tan = () => Math.tan(THREE.MathUtils.degToRad(persp.fov / 2));
@@ -242,6 +252,11 @@ export function createView(
     };
   }
 
+  function stand(x: number, z: number) {
+    stands = [x, z];
+    backdrop.stand(x, z);
+  }
+
   function setLook(look: Look) {
     backdrop.set(look);
     state.dirty = true;
@@ -252,7 +267,7 @@ export function createView(
   // a phone takes the GPU from a page in the background; three.js sets it up again, but not what was drawn there, and
   // nothing else asks for a frame
   canvas.addEventListener("webglcontextrestored", () => {
-    room = null;
+    [room, shade] = [null, null];
     restored?.();
     state.dirty = true;
   });
@@ -285,6 +300,7 @@ export function createView(
     camera,
     setCamera,
     setLook,
+    stand,
     room: () => (room ??= createRoom(renderer)),
     setRestored: (r) => (restored = r),
     shotView,
@@ -293,6 +309,7 @@ export function createView(
     dispose() {
       sized.disconnect();
       room?.dispose();
+      shade?.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },

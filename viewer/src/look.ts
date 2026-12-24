@@ -23,7 +23,7 @@ export interface SceneOptions {
 }
 
 export const THEME_TEXT: Record<ThemeChoice, Key> = { light: "themeLight", dark: "themeDark", system: "themeSystem" };
-export const FLOOR_TEXT: Record<Floor, Key> = { off: "floorOff", grid: "floorGrid" };
+export const FLOOR_TEXT: Record<Floor, Key> = { off: "floorOff", shadow: "floorShadow", grid: "floorGrid" };
 export const BACKGROUND_TEXT: Record<Background, Key> = { plain: "backgroundPlain", horizon: "backgroundHorizon" };
 export const CENTRE_TEXT: Record<Centre, Key> = { off: "centreOff", on: "centreOn" };
 
@@ -33,10 +33,10 @@ const KEYS = { theme: "hmr.theme", floor: "hmr.floor", background: "hmr.backgrou
 /** The theme chosen last time, else the system's. */
 export const startTheme = (): ThemeChoice => saved(KEYS.theme, THEME_CHOICES, "system");
 
-/** The scene options chosen last time, else a grid floor in front of a plain background, the centre of mass not marked. */
+/** The scene options chosen last time, else the studio with a grid on its floor, the centre of mass not marked. */
 export const startScene = (): SceneOptions => ({
   floor: saved(KEYS.floor, FLOORS, "grid"),
-  background: saved(KEYS.background, BACKGROUNDS, "plain"),
+  background: saved(KEYS.background, BACKGROUNDS, "horizon"),
   centre: saved(KEYS.centre, CENTRES, "off"),
 });
 

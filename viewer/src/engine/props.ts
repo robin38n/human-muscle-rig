@@ -8,6 +8,7 @@ import type { Theme } from "./backdrop";
 import { grain } from "./foam";
 import type { Finish, Meta, PropSpec, Vec3 } from "./meta";
 import { STRAP } from "./rings";
+import { SHADE_LAYER } from "./shade";
 import { Net, block, bow, rod, slot, tape } from "./shapes";
 
 /** A prop without a finish, or with one this viewer does not know: as metadata before 1.1.0 has them all. */
@@ -97,6 +98,7 @@ export async function loadSetups(base: string, meta: Meta, materials: Materials)
       });
       for (const prop of setup.props ?? [])
         if (prop.kind === "band") scene.getObjectByName(prop.id)?.add(strand(prop, materials));
+      scene.traverse((o) => o.layers.enable(SHADE_LAYER));
       scene.name = name;
       scene.visible = false;
       return [name, scene] as const;
@@ -117,6 +119,7 @@ export function propsOf(name: string, props: PropSpec[], materials: Materials): 
     for (const mesh of drawn(prop, materials)) node.add(mesh);
     group.add(node);
   }
+  group.traverse((o) => o.layers.enable(SHADE_LAYER));
   return group;
 }
 

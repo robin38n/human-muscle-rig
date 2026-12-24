@@ -33,6 +33,7 @@ export function blankCanvas(width: number, height: number, drawn: (camera: THREE
     getBoundingClientRect: () => ({ left: 0, top: 0, width: canvas.clientWidth, height: canvas.clientHeight }),
   };
   const size = new THREE.Vector2();
+  let target: unknown = null; // what is drawn into, null for the canvas
   const renderer = {
     ...{
       setPixelRatio() {},
@@ -44,7 +45,9 @@ export function blankCanvas(width: number, height: number, drawn: (camera: THREE
     },
     setSize: (w: number, h: number) => size.set(w, h),
     getSize: (to: THREE.Vector2) => to.copy(size),
-    render: (_: THREE.Scene, camera: THREE.Camera) => drawn(camera),
+    ...{ getClearAlpha: () => 1, getClearColor() {}, setClearColor() {} },
+    setRenderTarget: (to: unknown) => (target = to),
+    render: (_: THREE.Scene, camera: THREE.Camera) => !target && drawn(camera),
   };
   return {
     canvas: canvas as unknown as HTMLCanvasElement & { clientWidth: number; clientHeight: number },
@@ -79,6 +82,7 @@ function figure(meta: Meta, layers: string[]): Model {
   // The cover hangs below the one contact vertex, which is 5 cm above the floor.
   const fake = (cover = false) => ({
     visible: true,
+    layers: new THREE.Layers(),
     skeleton: { bones, update() {} },
     geometry: {
       userData: {},
