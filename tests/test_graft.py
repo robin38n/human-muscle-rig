@@ -61,3 +61,20 @@ def test_a_needle_is_turned_and_an_even_face_is_not():
     assert (4, 5) in edges
     kept, count = graft._turned(V, F, _Flat(), np.ones(len(V), bool))  # points that stay as they are keep their edges
     assert count == 0 and np.array_equal(kept, F)
+
+
+def test_the_short_side_of_a_needle_goes_and_the_skin_stays_closed():
+    V, F = sphere(0.2, rings=20, segments=40)
+    V, F = meshops.compact(V, F[(V[F][:, :, 0] <= 1e-9).all(axis=1)])
+    V[np.abs(V[:, 0]) < 1e-9, 0] = 0.0
+    inner = np.flatnonzero(V[:, 0] < -0.1)
+    i = inner[0]
+    j = next(int(k) for k in F[(F == i).any(axis=1)].ravel() if k != i)
+    V[j] = V[i] + 0.03 * (V[j] - V[i])  # two points almost at one place, with needles to all round them
+    kept, G = graft._merged(V, F, np.zeros(len(V), bool))
+    assert len(kept) == len(V)  # points that may not go stay
+    P, G = graft._merged(V, F, V[:, 0] < -0.05)
+    assert len(P) == len(V) - 1 and len(G) == len(F) - 2
+    assert np.linalg.norm(P - (V[i] + V[j]) / 2, axis=1).min() < 1e-12
+    whole = meshops.symmetrize_x(P, G)[1]
+    assert meshops.edge_stats(whole) == (0, 0)

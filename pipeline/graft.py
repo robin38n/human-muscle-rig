@@ -23,6 +23,7 @@ FACING = 0.906, 0.77  # cosine of the angle up to which a face may look away fro
 NEEDLE = 0.4, 0.3  # a triangle's area as a share of an equal-sided one's of its edges under which it is a needle, and
 #                    what that costs beside facing away
 HAIR = 0.0012  # metres off the midline
+SHORT, MERGES = 0.2, 3  # share of a face's longest side under which its shortest goes, and rounds of that
 SEAM = 0.015  # metres round a part's skin that are thinned with it
 MORE = 5  # tries at most, each with more triangles where the skin crosses itself
 HOLE = 0.0074  # metres off the lids within which their own mesh takes the place of the thinned skin
@@ -294,6 +295,38 @@ def _turned(V, F, dense, still):
     return F, total
 
 
+def _merged(V, F, may):
+    """The right side without the short sides of its needles, the two ends of each taken together, where both `may` go:
+    as soon as a pose moved them a little apart the needle's long sides passed each other, and it showed its inside."""
+    V, F, midline = V.copy(), F.copy(), V[:, 0] == 0
+    sides = np.linalg.norm(V[F] - V[np.roll(F, -1, axis=1)], axis=2)
+    face, side = np.nonzero(sides < SHORT * sides.max(axis=1, keepdims=True))
+    ends = np.stack([F[face, side], F[face, (side + 1) % 3]], axis=1)[np.argsort(sides[face, side])]
+    ends = ends[may[ends].all(axis=1) & ~midline[ends].all(axis=1)]
+    order = np.argsort(F.ravel(), kind="stable")
+    first = np.searchsorted(F.ravel()[order], np.arange(len(V) + 1))
+    gone, taken = np.zeros(len(F), bool), np.zeros(len(V), bool)
+    for i, j in ends:
+        around = np.unique(order[np.r_[first[i] : first[i + 1], first[j] : first[j + 1]]] // 3)
+        ring = np.unique(F[around])
+        both = around[(F[around] == i).any(axis=1) & (F[around] == j).any(axis=1)]
+        beside = [np.setdiff1d(F[order[first[k] : first[k + 1]] // 3], (i, j)) for k in (i, j)]
+        if taken[ring].any() or len(both) != 2 or len(np.intersect1d(*beside)) != 2:
+            continue
+        rest = around[~np.isin(around, both)]
+        place = V[i] if midline[i] else V[j] if midline[j] else (V[i] + V[j]) / 2
+        corners = V[F[rest]]
+        moved = np.where(np.isin(F[rest], (i, j))[..., None], place, corners)
+        was, now = (np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]) for c in (corners, moved))
+        size = np.linalg.norm(was, axis=1) * np.linalg.norm(now, axis=1)
+        if (np.einsum("ij,ij->i", was, now) < 0.8 * size).any():
+            continue
+        V[i], midline[i] = place, midline[i] | midline[j]
+        F[rest] = np.where(F[rest] == j, i, F[rest])
+        gone[both], taken[ring] = True, True
+    return meshops.compact(V, F[~gone])
+
+
 def _onto_midline(V, F):
     """The right side with the points that lie within HAIR of the midline beside one of its edges on it: between them
     and their mirror images a sliver stood on either side, which showed as a dot."""
@@ -306,12 +339,20 @@ def _onto_midline(V, F):
     return meshops.compact(V, np.delete(F, beside[near], axis=0))
 
 
-def mended(V, F, dense, owner, left, log=print):
+def mended(V, F, dense, owner, left, log=print, plain=(0,)):
     """A decimated skin without the notches that decimation leaves, whose faces look another way than the surface they
-    stand for: edges are turned, and points whose faces still look away go to the middle of their neighbours, on the
-    surface. Both sides alike. The ears stay as they are, as near them the nearest place may be their other side's, and
-    so does what lies within LEFT metres of the points `left`."""
+    stand for: the short sides of needles go, edges are turned, and points whose faces still look away go to the middle
+    of their neighbours, on the surface. Both sides alike. The ears stay as they are, as near them the nearest place may
+    be their other side's, and so does what lies within LEFT metres of the points `left`. `plain`: the numbers
+    `owner` gives the body, whose needles go."""
     V, F = _onto_midline(*meshops.compact(V, F[(V[F][:, :, 0] <= 0).all(axis=1)]))
+    count = len(V)
+    for _ in range(MERGES):
+        may = np.isin(owner(V), plain)
+        if len(left):
+            may &= cKDTree(left).query(V)[0] > LEFT
+        V, F = _merged(V, F, may)
+    log(f"{count - len(V)} short sides of needles gone")
     midline, still, edges = V[:, 0] == 0, detail.on_ear(V), 0
     if len(left):
         still |= cKDTree(left).query(V)[0] < LEFT
@@ -347,7 +388,7 @@ def thinned(V, F, owner, targets, log=print):
     dense, targets = _Dense(V, F), list(targets)
     for _ in range(MORE):
         thin, G = _decimated(V, F, owner, targets)
-        thin, G, near = _apart(thin, G, dense, owner, log)
+        thin, G, near = _apart(thin, G, dense, owner, log, (0, len(targets) - 1))
         if not len(near):
             break
         there = np.unique(owner(thin[near])).tolist()
@@ -396,11 +437,11 @@ def _met(V, F):
     return np.union1d(meshops.crossing(V, F), edges[first[np.bincount(which) != 2]])
 
 
-def _apart(V, F, dense, owner, log):
+def _apart(V, F, dense, owner, log, plain):
     """A decimated skin mended, its folds kept from reaching into each other: (V, F, the points where they still do)."""
     before, left = (V, F), np.zeros((0, 3))
     for _ in range(3):  # where mending lets two folds of the skin reach into each other it is left out
-        V, F = mended(*before, dense, owner, left, log)
+        V, F = mended(*before, dense, owner, left, log, plain)
         near = _met(V, F)
         if not len(near):
             return V, F, near
