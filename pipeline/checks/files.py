@@ -17,7 +17,7 @@ FILES = {"full": {"glb": f"{NAME}.glb", "glbMeshopt": f"{NAME}.meshopt.glb", "us
 # limits for a release build
 BUDGET = {"triangles": 260_000, "joints": 254, "influences": 4, "draw_calls": 4, "glb_mb": 16.0, "usdz_mb": 16.0}
 # skin, fat and hair, in files of their own (ADR 44): what an app adds that shows them
-COVER_BUDGET = {"triangles": 270_000, "draw_calls": 3, "glb_mb": 10.3, "glb_meshopt_mb": 2.3, "usdz_mb": 8.4}
+COVER_BUDGET = {"triangles": 280_000, "draw_calls": 3, "glb_mb": 10.3, "glb_meshopt_mb": 2.3, "usdz_mb": 8.4}
 # the lighter model (ADR 2, D5); GLB and USDZ 2.6 MB by the owner for the cut outlines (ADR 23); meshopt
 # GLB 0.75 and USDZ 3.8 MB with the clips of the 52 joints that move collarbone, blade and the muscles across the
 # shoulder (ADR 9), on the full model's skeleton of 128: 0.8 MB in either model's USDZ, which stores every frame's
@@ -458,7 +458,7 @@ def _beside(meta, key):
         part = parts[layer["id"]]
         cells = set(np.unique(np.floor(part["TEXCOORD_0"][:, 0] * meta["palette"]["cells"]).astype(int)).tolist())
         expected = {layer["cell"]} if "cell" in layer else _cells_of(meta, layer["id"])
-        cells -= _cells_of(meta, layer.get("with"))  # brows are in both parts, and her parting is scalp
+        cells -= _cells_of(meta, layer.get("with"))  # brows are in both parts
         if cells != expected or len(part["F"]) != layer["triangles"]:
             problems.append(f"{layer['id']}: cells {sorted(cells ^ expected)} or {len(part['F'])} triangles differ")
         if np.abs(part["WEIGHTS_0"].sum(1) - 1).max() > 1e-5:

@@ -42,6 +42,15 @@ def test_a_sheet_faces_out_whichever_way_it_was_made():
         assert meshops.volume(V, hair._facing(V, given, V)) > 0
 
 
+def test_a_coarse_form_gets_a_round_outline_not_only_more_faces():
+    V, F = sphere(0.1)
+    finer, more = hair._rounded(V, F)
+    flat = meshops.refine(V, F, np.ones(len(V), bool))[0]
+    assert len(more) == 4 * len(F) and np.array_equal(finer[: len(V)], V)
+    off = [np.abs(np.linalg.norm(P[len(V) :], axis=1) - 0.1).max() for P in (finer, flat)]
+    assert off[0] < 0.1 * off[1]
+
+
 def test_a_structure_passes_into_the_colour_of_another_in_its_upper_shades():
     image = model.palette_image()[:, :: model.CELL_PX, :3].astype(float)
     colors = {s.id: s.color or model.LAYER_COLOR[s.layer] for s in catalog.load()}
@@ -75,10 +84,9 @@ def _of(layer, sid):
 
 
 def test_the_hair_is_a_light_part_of_its_own(built):
-    layer, parted = built.layers["hair"], hair.own(built.skeleton.body)["parting"]
-    seen = ["hair", "eyebrows", "eyelashes", *(["scalp"] if parted else [])]  # the scalp shows along a parting
-    assert set(np.unique(layer.cell)) == {CELL[sid] for sid in seen}
-    assert 4000 < len(layer.F) < 14000  # triangles
+    layer = built.layers["hair"]
+    assert set(np.unique(layer.cell)) == {CELL[sid] for sid in ("hair", "eyebrows", "eyelashes")}
+    assert 4000 < len(layer.F) < 16000  # triangles
     assert (meshops.face_areas(layer.V.astype(float), layer.F.astype(np.int64)) > 0).mean() > 0.995
     assert layer.occlusion.min() >= 0 and layer.occlusion.max() <= 1
 

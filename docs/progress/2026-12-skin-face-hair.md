@@ -7,4 +7,4 @@ With skin the figures were pale and bald, with white eyes and hard-edged lips. N
 | Measured | him | her | in people |
 |---|---|---|---|
 | From between the brows to the hair, along the skin | 60 mm | 54 mm | 61 to 67 and 55 to 62 mm |
-| Hair deeper in the floor than the skin, lying on the back | 0 mm | 1.2 mm | |
+| Hair deeper in the floor than the skin, lying on the back | 0 mm | 0.5 mm | |

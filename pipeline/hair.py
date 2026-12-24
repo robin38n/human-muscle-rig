@@ -10,7 +10,8 @@ smooth head without a face (plain.py). The numbers are `hair`, `brows` and `lash
 import functools
 
 import numpy as np
-from scipy.interpolate import CubicSpline
+from scipy.interpolate import CubicSpline, RBFInterpolator
+from scipy.ndimage import gaussian_filter1d
 from scipy.sparse import coo_matrix, diags
 from scipy.sparse.linalg import spsolve
 from scipy.spatial import cKDTree
@@ -22,8 +23,7 @@ from .paths import BODY
 CREST = 0.002  # metres between the points of the hairline
 STEP = 0.002  # metres of a step along the way of the hair
 OUTSIDE = 0.012  # metres of skin beside the hairline from which the hair is taken to come
-RISES = 0.035  # metres within the hairline up to where the shell of a short cut has finer faces
-APART = 0.008  # metres between two columns of a sheet over which another one goes between them
+APART = 0.006  # metres between two columns of a sheet over which another one goes between them
 CROSSED = 5e-6  # m2 of folds between two ways over which one of them goes
 NONE = 0.02  # how much a pair of points counts at the least in the field: with none below there is no trap in it
 CLOSE, SHADES = 0.0012, 0.012  # metres over which a hair does not shade its neighbours, and up to which it does
@@ -127,8 +127,7 @@ class Head:
     over that. `plain`, `skin`: their (V, F)."""
 
     def __init__(self, plain, skin):
-        self.plain = V, F = meshops.weld(*plain, 1e-6)
-        self.V, self.F = meshops.refine(V, F, np.ones(len(V), bool))
+        self.V, self.F = _rounded(*meshops.weld(*plain, 1e-6))
         self.N = meshops.vertex_normals(self.V, self.F)
         self.tree = meshops.triangle_tree(self.V, self.F)
         self.off, self.fade, self.kind = within(self.V)
@@ -189,6 +188,17 @@ class Head:
             if stop(p):
                 break
         return np.array(out)
+
+
+def _rounded(V, F):
+    """A form with four faces for each, the new points not in the middle of an edge but on the arc over it, square to
+    the normals at its ends: halved flat, its outline would stay as angular as it is."""
+    N, n = meshops.vertex_normals(V, F), len(V)
+    V, F, pairs = meshops.refine(V, F, np.ones(n, bool), pairs=True)
+    a, b = pairs.T
+    rise = [np.einsum("ij,ij->i", V[b] - V[a], N[k])[:, None] * N[k] for k in (a, b)]
+    V[n:] += (rise[1] - rise[0]) / 8
+    return V, F
 
 
 def _even(V, F, n):
@@ -265,12 +275,18 @@ def _ridges(count, widths, rng):
 
 
 def _stands(P):
-    """Metres that the hair stands off the skin at the most at points of the head: between the places of `stands` the
-    nearer count more."""
+    """Metres that the hair stands off the skin at the most at points of the head, both sides alike: what the places of
+    `stands` have, and a smooth field between them."""
+    mirrored = np.c_[-np.abs(P[:, 0]), P[:, 1:]]
+    return np.maximum(_heights()(mirrored), 0.8 * _mm())
+
+
+@functools.cache
+def _heights():
     places = np.array(own()["stands"], float)
-    off = np.linalg.norm(P[:, None] - there(places[:, :3])[None], axis=2)
-    w = 1 / np.maximum(off, 1e-4) ** 3
-    return (w @ places[:, 3]) / w.sum(axis=1) * _mm()
+    at, beside = there(places[:, :3]), places[:, 0] < 0
+    at = np.concatenate([at, at[beside] * [-1, 1, 1]])
+    return RBFInterpolator(at, np.r_[places[:, 3], places[beside, 3]] * _mm(), kernel="cubic")
 
 
 def _turned(d, n, angle):
@@ -329,10 +345,7 @@ def cut(head):
         )
         return out - 0.0022 * (1 - smooth((off - 0.5 * fade) / (0.6 * fade)))
 
-    V, F = head.plain  # finer where the hair comes up out of the skin
-    V, F = meshops.refine(V, F, within(V)[0] < RISES)
-    F = F[(within(V)[0][F] > -0.001).all(axis=1)]
-    P, F = meshops.compact(V, F)
+    P, F = meshops.compact(head.V, head.F[(head.off[head.F] > -0.001).all(axis=1)])
     _, N, lift = head.under(P)
     out = [(P + N * (lift + stands(P))[:, None], F, np.full(len(P), spec["tone"]))]
     lifts = cKDTree(P)
@@ -426,15 +439,21 @@ def _uncrossed(ways):
 
 
 def seam(head):
-    """The skin that shows where the hair falls to both sides of the parting: (V, F, tone), of the scalp's colour."""
-    P = _spaced(parting(), 26)
+    """What shows between the two sides of the parting, lighter than the hair beside it, not evenly, and lost in it at
+    both ends: (V, F, tone)."""
+    spec, rng = own()["parted"], np.random.default_rng(own()["seed"] + 2)
+    line = parting()
+    P = _spaced(line[share(line) > 1], 40)
     Q, N, lift = head.under(P)
-    aside = unit(np.cross(N, unit(np.gradient(Q, axis=0))))
+    way = unit(np.cross(N, unit(np.gradient(Q, axis=0))))
     at = np.linspace(0, 1, len(P))
-    wide = own()["parted"] * _mm() / 2 * np.interp(at, [0, 0.08, 0.8, 1], [0.6, 1, 0.8, 0.1])
+    ends = smooth(at / 0.25) * smooth((1 - at) / 0.4)
+    wide, aside, light = (np.interp(at, np.linspace(0, 1, 11), rng.uniform(*span, 11))
+                          for span in ((0.6, 1.2), (-0.4, 0.4), (0.7, 1)))  # fmt: skip
+    wide = spec["wide"] / 2 * (0.3 + 0.7 * ends) * wide
     middle = Q + N * (lift + 0.0009)[:, None]
-    V = np.stack([middle - aside * wide[:, None], middle + aside * wide[:, None]], axis=1).reshape(-1, 3)
-    tone = np.repeat(np.interp(at, [0, 0.1, 0.7, 1], [0.95, 0.85, 0.75, 0.45]), 2)
+    V = np.stack([middle + way * ((aside + side * wide) * _mm())[:, None] for side in (-1, 1)], axis=1).reshape(-1, 3)
+    tone = np.repeat(0.3 + (spec["tone"] - 0.3) * ends * light, 2)
     return V, _facing(V, _grid(len(P), 2), np.repeat(N, 2, axis=0)), tone
 
 
@@ -471,12 +490,12 @@ def tied(head):
         r, k = np.r_[r, r, r + 1, r + 1], np.r_[k, k + 1, k, k + 1] % P.shape[1]
         P[r, k] = (P[r, k - 1] + P[r, (k + 1) % P.shape[1]]) / 2
     Q, N, lift = head.under(P.reshape(-1, 3))
-    (major, tall), (minor, fine) = (_ridges(count, widths, rng) for widths in ([7, 8, 9, 11, 13], [2, 3, 3, 4]))
+    (major, tall), (minor, fine) = (_ridges(count, widths, rng) for widths in ([10, 11, 13, 15, 18], [3, 4, 4, 6]))
     stands = _stands(Q).reshape(P.shape[:2]) / mm
     ridge = np.minimum(stands / 2, spec["ridges"])
     wide = np.linalg.norm(np.roll(P, -1, axis=1) - np.roll(P, 1, axis=1), axis=2) / 2 / mm  # of a column
     wide = sum(np.roll(wide, k, axis=1) for k in range(-3, 4)) / 7
-    over = 0.65 * smooth(wide / 1.6) * (major**0.7 * (0.5 + 0.5 * tall) - 1)  # none is steeper than strands are
+    over = 0.65 * smooth(wide / 1.6) * (major * (0.75 + 0.25 * tall) - 1)  # none is steeper than strands are
     over = 1 + over + 0.35 * smooth(wide / 1.9) * (minor**0.6 * (0.4 + 0.6 * fine) - 1)
     high = (stands - ridge * (1 - over)) * smooth(gone / spec["rises"]) - 1.4 * (1 - smooth(gone / 4))
     V = Q + N * (lift + high.ravel() * mm)[:, None]
@@ -505,17 +524,24 @@ def tail(last, tie, out, behind):
     y = there(np.column_stack([0 * rows[:, 0], rows[:, 0], 0 * rows[:, 0]]))[:, 1]
     t = np.r_[0, np.cumsum(-np.diff(y))] / (y[0] - y[-1])
     begin = tie + out * spec["out"] * mm
+    # its middle lies as near as the skin lets it, but as hair does it spans the hollow of the neck
+    down = np.linspace(0, 1, 256)
+    on_skin = behind(np.zeros(256), np.interp(down, t, y)) - np.interp(down, t, rows[:, 2] + rows[:, 3]) * mm
+    hangs = on_skin
+    for width in spec["spans"]:
+        hangs = np.minimum(on_skin, gaussian_filter1d(hangs, width * mm * 256 / (y[0] - y[-1]), mode="nearest"))
 
     def at(s, turn, full=1.0, off=0.0):
         """Points of the tail's surface at shares `s` of its length and the angles `turn`, `full` times as far from its
         middle, `off` metres over it; and how flat it is there."""
         height, wide, deep, clear = (np.interp(s, t, v) for v in (y, *(rows[:, 1:].T * mm)))
-        z = behind(np.zeros(len(s)), height) - clear - deep
+        z = np.interp(s, down, hangs)
         early = 1 - smooth(s / 0.10)
         middle = np.column_stack([spec["sway"] * mm * np.sin(1.7 * np.pi * s) * np.sqrt(s), height, z])
         middle[:, 1:] += early[:, None] * (begin - middle)[:, 1:]
         way = unit(np.gradient(middle, axis=0))
-        flat, back = 1 - smooth((deep / mm - 2.2) / 3.5), np.sin(turn)
+        free = np.interp(s, down, on_skin - hangs) / mm  # millimetres that it hangs off the skin
+        flat, back = (1 - smooth((deep / mm - 2.2) / 3.5)) * (1 - smooth(free / 3)), np.sin(turn)
         P = _ring(middle, way, wide * (1 + (full - 1) * (1 - flat)) + off, deep * full + off, turn)
         # flat, its inside lies on the skin as that is there, and its back is an arch over it
         lies = behind(P[:, 0], P[:, 1]) - clear - np.maximum(back, 0) ** 0.8 * (2 * deep * full + off)
@@ -527,7 +553,11 @@ def tail(last, tie, out, behind):
     (place, hue), (fine, light) = _ridges(n, [4, 5, 5, 6], rng), _ridges(n, [2, 2, 3], rng)
     full = 1 + spec["grooves"] * (0.7 * place**0.8 + 0.3 * fine - 0.8)
     made = [at(share_, np.full(len(share_), a), f) for a, f in zip(turn, full)]
-    V, flat = np.stack([P for P, *_ in made], axis=1), made[0][2]
+    start = begin - unit(at(np.array([0.05, 0.1]), np.zeros(2), 0.0)[0].mean(axis=0) - begin) * spec["band"] * mm
+    way, size = unit(begin - start), rows[0, 1:3] * mm
+    inside = _ring((start + begin) / 2, way, *np.outer(size, full), turn)  # it comes out of the band
+    V, flat = np.concatenate([inside[None], np.stack([P for P, *_ in made], axis=1)]), np.r_[0, made[0][2]]
+    share_ = np.r_[0, share_]
     tone = 0.36 + 0.26 * place**0.7 + 0.14 * fine + 0.14 * (hue - 0.5) + 0.12 * (light - 0.5) + 0.05 * np.sin(turn)
     tone = tone * np.interp(share_, [0, 0.08, 0.3, 1], [0.6, 0.9, 1, 1.05])[:, None]
     outward = V - V.mean(axis=1, keepdims=True)
@@ -535,7 +565,7 @@ def tail(last, tie, out, behind):
     ends = np.column_stack([np.arange(first - n, first), np.roll(np.arange(first - n, first), -1), np.full(n, first)])
     F = _facing(P, _grid(len(share_), n, closed=True), outward.reshape(-1, 3))
     row, column = np.divmod(F, n)
-    beneath = (flat[row] > 0.3).all(axis=1) & (np.sin(turn[column]) < 0.05).all(axis=1)  # on the skin: nobody sees it
+    beneath = (flat[row] > 0.98).all(axis=1) & (np.sin(turn[column]) < 0.05).all(axis=1)  # on the skin: nobody sees it
     ends = _facing(P, ends, np.r_[outward.reshape(-1, 3), [[0, -1, 0]]])
     parts = [(P, np.concatenate([F[~beneath], ends]), np.r_[tone.ravel(), 0.5])]
 
@@ -551,19 +581,17 @@ def tail(last, tie, out, behind):
         light = (0.58 + rng.uniform(-0.05, 0.07)) * np.array([0.9, 1.05, 1, 0.9])
         parts.append((V.reshape(-1, 3), _facing(V.reshape(-1, 3), _grid(9, 4), N), np.tile(light, 9)))
 
-    start = begin - unit(at(np.array([0.05, 0.1]), np.zeros(2), 0.0)[0].mean(axis=0) - begin) * spec["band"] * mm
-    way, wide, deep = unit(begin - start), rows[0, 1] * mm, rows[0, 2] * mm
     across, up = np.array([1.0, 0, 0]), unit(np.cross(out, [1.0, 0, 0]))
     up = up * np.sign(up[1])
     round_ = np.arctan2((last - tie) @ up, (last - tie) @ across)
-    ring = _ring(start, way, wide, deep, round_)
+    ring = _ring(start, way, *size, round_)
     gather = np.array([last, (last + ring) / 2 + out * 0.0016, ring])
     N = unit(np.concatenate([np.tile(out, (len(last), 1)), gather[1] - tie, ring - start]))
     F = _facing(gather.reshape(-1, 3), _grid(3, len(last), closed=True), N)
     parts.append((gather.reshape(-1, 3), F, np.repeat([0.40, 0.34, 0.24], len(last))))
     turn = np.arange(18) * np.pi / 9
     band = [(0.0, 0.98), (0.12, 1.22), (0.88, 1.22), (1.0, 0.98)]
-    V = np.array([_ring(start + (begin - start) * s, way, k * wide, k * deep, turn) for s, k in band])
+    V = np.array([_ring(start + (begin - start) * s, way, *(k * size), turn) for s, k in band])
     F = _facing(V.reshape(-1, 3), _grid(4, 18, closed=True), (V - start).reshape(-1, 3))
     return [*parts, (V.reshape(-1, 3), F, np.full(72, 0.03))]
 
@@ -668,7 +696,7 @@ def grown(P, F, sid, W, plain, skeleton):
     if own()["tie"]:
         sheet, last, tie, out = tied(head)
         *hangs, gather, band = tail(last, tie, out, functools.partial(_behind, whole))
-        parts = [("hair", *part) for part in (*sheet, gather, band, *hangs)] + [("scalp", *seam(head))]
+        parts = [("hair", *part) for part in (*sheet, gather, band, *hangs, seam(head))]
         hanging = range(3, 3 + len(hangs))
     else:
         parts, hanging = [("hair", *part) for part in cut(head)], ()

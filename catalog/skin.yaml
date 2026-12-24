@@ -120,13 +120,13 @@ hair:                      # pipeline/hair.py; places on the source's man, her v
              [-79, 1546, 72, 8, ear], [-77, 1530, 56, 9, ear], [-70, 1502, 51, 10, ear], [-61, 1481, 47, 11, nape],
              [-46, 1466, 35, 12, nape], [-26, 1460, 23, 12, nape], [0, 1459, 16, 12, nape]]
   parting: {male: null, female: [[12, 1597, 170], [13, 1612, 158.5], [13, 1625, 144], [12, 1634, 125], [9, 1639, 106], [4, 1641, 88]]}
-  parted: 1.4              # how wide the skin shows there
+  parted: {wide: 1.4, tone: 1.0}          # how wide the line is, and how light at the most
   # how far the hair stands off the skin at places: little where the head can rest, at its top and its back
   stands:
     male: [[0, 1641, 85, 5.5], [0, 1553, -24, 3], [0, 1618, 4, 9], [0, 1611, 160, 17], [-35, 1609, 148, 16], [-55, 1598, 118, 9],
            [-70, 1580, 80, 5], [-78, 1550, 80, 3], [-70, 1545, 118, 3], [-60, 1520, 20, 3], [0, 1500, -8, 2.6], [0, 1465, 12, 1.4]]
-    female: [[0, 1641, 85, 4], [0, 1553, -24, 1.2], [-24, 1548, -20, 1.2], [0, 1618, 4, 13], [-30, 1612, 10, 12.5],
-             [-20, 1614, 156, 10.5], [-45, 1603, 143, 11.5], [-62, 1588, 110, 12], [-75, 1562, 75, 11], [-66, 1560, 20, 9],
+    female: [[0, 1641, 85, 6], [0, 1553, -24, 1.2], [-24, 1548, -20, 1.2], [0, 1618, 4, 12], [-30, 1612, 10, 11.5],
+             [-20, 1614, 156, 10], [-45, 1603, 143, 10], [-62, 1588, 110, 9.5], [-75, 1562, 75, 8], [-66, 1560, 20, 7.5],
              [-50, 1525, 5, 6.5], [0, 1512, -13, 5], [-45, 1480, 28, 4.5]]
   rises: {male: 12, female: 20}   # millimetres of its way over which it gets there
   tone: 0.44               # of the shell, of the palette's shades
@@ -135,17 +135,18 @@ hair:                      # pipeline/hair.py; places on the source's man, her v
   locks: {over: [1558, 1596], before: [-14, 22], apart: 14, long: 64, wide: 16, rise: 3.6, aside: 38, wild: 13}
   tie: {male: null, female: [0, 1482, 5]}   # where long hair is tied, how wide it runs together there, columns and rows
   ring: 16
-  columns: 104
-  rows: 17
-  ridges: 3.6              # and of that what lies between the furrows and the ridges
+  columns: 150
+  rows: 31
+  ridges: 2.8              # and of that what lies between the furrows and the ridges
   tail:                    # height, half its width and half its depth, how far it lies off the skin: thin where the nape and the
                            # back rest on the floor
-    rows: [[1477, 10.5, 7, 0.5], [1466, 17, 8.5, 0.5], [1446, 23, 8.2, 0.5], [1425, 25, 5.2, 0.6], [1400, 24.5, 1.9, 0.3],
-           [1375, 23, 1.6, 0.3], [1345, 20, 1.6, 0.4], [1310, 16.5, 1.7, 0.4], [1275, 12, 1.9, 0.4], [1245, 7, 1.5, 0.4],
+    rows: [[1477, 10.5, 7, 0.5], [1466, 17, 8.5, 0.5], [1446, 22.5, 8.6, 0.5], [1425, 24.5, 6.5, 0.5], [1400, 24.5, 3.4, 0.4],
+           [1375, 23, 1.7, 0.3], [1345, 20, 1.6, 0.4], [1310, 16.5, 1.7, 0.4], [1275, 12, 1.9, 0.4], [1245, 7, 1.5, 0.4],
            [1222, 2, 0.8, 0.4]]
     out: 7.5               # how far from the head the band lies, and how high it is
     band: 5
-    steps: 19
+    spans: [14, 8]         # over how much it bridges a hollow of the neck
+    steps: 27
     round: 30
     sway: 10
     grooves: 0.8
