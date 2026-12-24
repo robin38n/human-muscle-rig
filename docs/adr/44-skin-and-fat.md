@@ -1,6 +1,6 @@
 # 44. Skin and fat
 
-The full model has two optional layers, skin and subcutaneous fat. Both follow the skeleton. Placement, holds, balance and the checks of the four underlying layers use the same anatomy with either layer shown or hidden. See `pipeline/cover.py`, `pipeline/drape.py`, `pipeline/subcutis.py` and [Skin and fat in the integration guide](../INTEGRATION.md#skin-and-fat). The skin of head, hands and feet and the head without a face are in [ADR 45](45-face-eyes-and-ears.md).
+The full model has two optional layers, skin and subcutaneous fat. Both follow the skeleton. Placement, holds, balance and the checks of the four underlying layers use the same anatomy with either layer shown or hidden. See `pipeline/cover.py`, `pipeline/drape.py`, `pipeline/subcutis.py` and [Skin and fat in the integration guide](../INTEGRATION.md#skin-and-fat). The skin of head, hands and feet, the colours, the hair, which goes with the skin, and the head without a face are in [ADR 45](45-face-eyes-and-ears.md).
 
 ## Shape and thickness
 
@@ -17,7 +17,7 @@ The full model has two optional layers, skin and subcutaneous fat. Both follow t
 - **Head, hands and feet** have skin and fat by places, 27 on the head, 18 on the hand and 21 on the foot, each from a study named in the file: 15 to 19 mm under the heel, 7 mm under the heads of the metatarsals, 4 mm in the pulps of the fingers, 1 to 4 mm on the face, none under lids, lips, ears and nails.
 - **Fit in the rest pose.** Where the nearest underlying triangle leaves too little room for both layers, the outline rounds out over neighbouring vertices. A ray across a crease limits how far each side can move. The fat then thins where space is tight. On head, hands and feet the skin stays where it is. The inner surface is checked against the triangles themselves, including crossings between vertices, and the finished shells against each other, themselves and the skin: at rest nothing crosses. A 0.3 mm allowance accounts for rounding both meshes to the compressed GLB's position grid. Extra space stays empty. The fitted thickness can therefore differ from the measurements.
 - **Depots.** The fat has eleven closed meshes with separate cells: chest, abdomen with flanks, back, buttocks with hips, upper arms, thighs, the thin layer of forearms and lower legs, neck, head, hands and feet. The head's ends in the plane from the chin to the base of the skull, where the head without a face does. Each depot ends where neighbouring depots' smoothed shares are equal. Both faces of the fat are fitted before the cut and split at the same fractions of each edge. Adjacent walls share positions, diagonals and weights so that they continue to meet in motion.
-- **Colours of its own.** The skin's surface is cut along smooth borders into the skin of the body, that of the head, lips, eyebrows, nails and the front of the eyes with iris and pupil, each with a cell.
+- **Colours of its own.** The skin's surface is cut along smooth borders into the skin of the body, that of the head, scalp, lips, eyebrows, nails and the front of the eyes with iris and pupil, each with a cell.
 
 ## Her outline
 

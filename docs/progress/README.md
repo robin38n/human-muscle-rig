@@ -4,6 +4,7 @@ What one can see change on the model, by the release that brought it, newest fir
 
 ## Since the last release
 
+- [A face with colour and hair](2026-12-skin-face-hair.md): with skin the figures look like people, not like pale dummies.
 - [Shoulders, back and armpits with the arms raised](2026-12-raised-arms.md): a hang draws the shoulders up, the broad muscles lie on the body and the armpit opens evenly.
 - [Muscles of the face, the jaw and the foot](2026-12-face-jaw-foot.md): a head with its muscles, eyes and ears where a plain form was.
 

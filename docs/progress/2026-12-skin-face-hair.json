@@ -1,0 +1,58 @@
+{
+  "states": [
+    "before",
+    "after"
+  ],
+  "rows": [
+    {
+      "label": "Him, from the front",
+      "layers": [
+        "skin"
+      ],
+      "view": [
+        0,
+        0
+      ],
+      "center": [
+        0,
+        1.52,
+        0.06
+      ],
+      "height": 0.32
+    },
+    {
+      "label": "Her, half from the side",
+      "body": "female",
+      "layers": [
+        "skin"
+      ],
+      "view": [
+        35,
+        5
+      ],
+      "center": [
+        0,
+        1.4,
+        0.06
+      ],
+      "height": 0.3
+    },
+    {
+      "label": "Her, from behind",
+      "body": "female",
+      "layers": [
+        "skin"
+      ],
+      "view": [
+        160,
+        5
+      ],
+      "center": [
+        0,
+        1.3,
+        0
+      ],
+      "height": 0.5
+    }
+  ]
+}

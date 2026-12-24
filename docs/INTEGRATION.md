@@ -15,7 +15,7 @@ You pose the figure by setting joint parameters: an angle for each rotation of e
 | `human-muscle-rig.usdz` | RealityKit and AR Quick Look. All clips on one timeline. |
 | `human-muscle-rig.lite.glb`, `.lite.meshopt.glb`, `.lite.usdz` | The lighter model in the same three formats: one closed surface in one part, normal view only. See The lighter model and patches. |
 | `human-muscle-rig.lite.noclips.usdz` | The lighter model's USDZ without the examples' timeline: the same model and rest pose, no animation. For an app that plays its own motion. |
-| `human-muscle-rig.cover.glb`, `.cover.meshopt.glb`, `.cover.usdz` | The skin and the fat beneath it, to lay over the full model in the same three formats. See Skin and fat. |
+| `human-muscle-rig.cover.glb`, `.cover.meshopt.glb`, `.cover.usdz` | The skin, its hair and the fat beneath it, to lay over the full model in the same three formats. See Skin and fat. |
 | `human-muscle-rig.head.glb`, `.head.usdz` | A head without a face for the full model, to put in the place of its face. See A head without a face. |
 | `human-muscle-rig.clip.<clip>.usdz` | One example clip each (skeleton, animation, one invisible triangle). Play it on the main figure, full or lighter. |
 | `human-muscle-rig.clip.<clip>.json.deflate` | The same clip as data: every frame's joint rotations and the root translation, compact (about 5 kB per second of motion). See Compact clip files. |
@@ -57,7 +57,15 @@ factor(row) = shadeMin + (1 - shadeMin) * row / (rows - 1)
 pixel(row, cell) = cellColor * factor(row)
 ```
 
-A cell's default colour is the `defaultColor` of its structure where that has one (the parts of the eye, lips, brows and nails), else that of the layer whose `cells` range, or one of whose `moreCells` ranges, contains it. Sample the texture with **linear filtering and no mipmaps**; four-pixel cells make that exact along `u`, and `v` has to interpolate.
+A cell's default colour is the `defaultColor` of its structure where that has one (the parts of the eye, lips, brows, lashes, scalp and nails), else that of the layer whose `cells` range, or one of whose `moreCells` ranges, contains it. Sample the texture with **linear filtering and no mipmaps**; four-pixel cells make that exact along `u`, and `v` has to interpolate.
+
+Skin, hair and eyes have shades of their own, which an app that shows no skin can pass over. A structure's `shadeMin` stands by channel in the place of the palette's, and with `fades` its colour is full at the share `from` of the rows and passes into that of the structure `into` at the last one, so that lips, brows and hair end softly in the skin. Highlighted, a structure goes by the formula above.
+
+```
+s = row / (rows - 1);  from = 1 without fades
+pixel(row, cell) = cellColor * (shadeMin + (1 - shadeMin) * min(s / from, 1))
+pixel(row, cell) += (intoColor - pixel(row, cell)) * max(s - from, 0) / (1 - from)
+```
 
 ### three.js (verified)
 
@@ -172,12 +180,12 @@ veil.jointTransforms = rig.jointTransforms
 
 ## Skin and fat
 
-The full model's skin and the subcutaneous fat beneath it come in files of their own, `cover.files`, on the same skeleton, with two parts in the order of `cover.layers[].index`: `fat` and `skin`. An app that shows neither needs neither file. To show them, load the file beside the full model and give it the same joint transforms every frame, the same palette texture and the same material settings, but drawn from both sides (`cover.doubleSided`): at the end of a deep fold, as under a raised arm, a strip of the skin a few millimetres wide shows its inside, and drawn from outside alone it is a hole:
+The full model's skin and the subcutaneous fat beneath it come in files of their own, `cover.files`, on the same skeleton, with three parts in the order of `cover.layers[].index`: `fat`, `skin` and `hair`. An app that shows neither needs neither file. To show them, load the file beside the full model and give it the same joint transforms every frame, the same palette texture and the same material settings, but drawn from both sides (`cover.doubleSided`): at the end of a deep fold, as under a raised arm, a strip of the skin a few millimetres wide shows its inside, and drawn from outside alone it is a hole:
 
-- **three.js:** bind its two `SkinnedMesh`es to the full model's bones, `mesh.bind(new THREE.Skeleton(bonesOfTheFullModelByName, mesh.skeleton.boneInverses), mesh.bindMatrix)`: a compressed file keeps its scale in its own inverse bind matrices, so two files do not share a `Skeleton` (`addBeside` in [`viewer/src/engine/model.ts`](../viewer/src/engine/model.ts)). `visible` switches each.
-- **RealityKit:** its `Rig` is a `ModelEntity` of its own with two materials; set `jointTransforms` on both entities. Hide one of the two by its material, as the x-ray recipe hides the veil's bones: `blending = .transparent(opacity: .init(scale: 0))`, `opacityThreshold = 0.5`. A material of your own needs `faceCulling = .none`. RealityKit works out the normals of a mesh on joints from its posed surface, not from the file's. The checks load the file and set its blend shapes; not run on a device.
+- **three.js:** bind its three `SkinnedMesh`es to the full model's bones, `mesh.bind(new THREE.Skeleton(bonesOfTheFullModelByName, mesh.skeleton.boneInverses), mesh.bindMatrix)`: a compressed file keeps its scale in its own inverse bind matrices, so two files do not share a `Skeleton` (`addBeside` in [`viewer/src/engine/model.ts`](../viewer/src/engine/model.ts)). `visible` switches each, the hair with the skin (`with` of its layer).
+- **RealityKit:** its `Rig` is a `ModelEntity` of its own with three materials; set `jointTransforms` on both entities. Hide one of the three by its material, as the x-ray recipe hides the veil's bones: `blending = .transparent(opacity: .init(scale: 0))`, `opacityThreshold = 0.5`. A material of your own needs `faceCulling = .none`. RealityKit works out the normals of a mesh on joints from its posed surface, not from the file's. The checks load the file and set its blend shapes; not run on a device.
 
-**Morphs.** Joints alone leave the skin of a raised arm in creases, so skin and fat have morph targets as well: `cover.morphs`, nine for each shoulder, in the order of the glTF mesh's targets, in the USDZ blend shapes by `name`. No clip carries their weights; set them in every frame from the pose you show. Each is one entry of the rotation of `joint` as `against` sees it, with both rotations in the figure's space: column `row` of the matrix of `against` times column `column` of that of `joint`, less 1 where `row` and `column` are the same. So all are 0 at rest, and some go below 0. In three.js `takeMorphs` in `model.ts` does it, in RealityKit:
+**Morphs.** Joints alone leave the skin of a raised arm in creases, so skin and fat have morph targets as well (those of the hair move nothing): `cover.morphs`, nine for each shoulder, in the order of the glTF mesh's targets, in the USDZ blend shapes by `name`. No clip carries their weights; set them in every frame from the pose you show. Each is one entry of the rotation of `joint` as `against` sees it, with both rotations in the figure's space: column `row` of the matrix of `against` times column `column` of that of `joint`, less 1 where `row` and `column` are the same. So all are 0 at rest, and some go below 0. In three.js `takeMorphs` in `model.ts` does it, in RealityKit:
 
 ```swift
 struct Morph: Decodable { let name, joint, against: String; let row, column: Int }  // of `cover.morphs`
@@ -207,7 +215,12 @@ struct Morph: Decodable { let name, joint, against: String; let row, column: Int
 }
 ```
 
-The skin is one closed surface in eight structures, each with a cell of its own: `skin` (the body's), `skin_head` (from under the jaw up), `lips`, `eyebrows`, `nails`, and the front of the eyes, `eye_front`, `iris_front` and `pupil_front`, over which the skin runs on just in front of the eyeballs. Give `skin` and `skin_head` the same paint. The fat beneath it has eleven structures: `subcutaneous_fat_chest`, `_abdomen` (with the flanks), `_back`, `_buttocks` (with the hips), `_upper_arm`, `_thigh`, `_thin` (forearms and lower legs), `_neck`, `_head`, `_hand` and `_foot`. Lids, lips, ears, nose and nails have none beneath them. Hide `_thin`, `_neck`, `_head`, `_hand` and `_foot` to show the main depots over the muscles. All take paint like any other structure and belong to the soft layers' veil in x-ray. The lighter model has neither layer.
+The skin is one closed surface in nine structures, each with a cell of its own: `skin` (the body's), `skin_head` (from under the jaw up), `scalp`, `lips`, `eyebrows`, `nails`, and the front of the eyes, `eye_front`, `iris_front` and `pupil_front`, over which the skin runs on just in front of the eyeballs. Give `skin` and `skin_head` the same paint. The part `hair` holds `hair`, `eyelashes` and the single hairs of the brows in the cell of `eyebrows`; without it the head looks shaved.
+
+**Another person** is a few cells: skin in `skin` and `skin_head`, with `lips` a little darker and redder; hair in `hair`, `scalp`, `eyebrows` and `eyelashes`; eyes in `iris_front`.
+Keep each one's `shadeMin` and `fades` and repaint what fades into the skin with it, and no border shows (Highlighting: rewrite the palette).
+
+The fat beneath the skin has eleven structures: `subcutaneous_fat_chest`, `_abdomen` (with the flanks), `_back`, `_buttocks` (with the hips), `_upper_arm`, `_thigh`, `_thin` (forearms and lower legs), `_neck`, `_head`, `_hand` and `_foot`. Lids, lips, ears, nose and nails have none beneath them. Hide `_thin`, `_neck`, `_head`, `_hand` and `_foot` to show the main depots over the muscles. All take paint like any other structure and belong to the soft layers' veil in x-ray. The lighter model has neither layer.
 
 Thickness varies within the depots. Each body has [regional targets and a local distribution](adr/44-skin-and-fat.md) based on measurements. The outline rounds out over prominent muscles and the fat thins in tight folds. A depot boundary is a cut for display. Adjacent depots share the same positions and joint weights along it.
 
@@ -229,7 +242,7 @@ The full model has the muscles of the face, eyes, and a face of skin. An app tha
 - `head`, a closed form over the skull. It belongs to the muscles and to the fat.
 - `head_skin`, the same form as skin. It runs on into the skin of the neck and belongs to the skin. Its cell is that of `skin`, so it takes the skin's paint by itself.
 
-Load the file beside the full model as you load the skin's (Skin and fat). Show `head` where you show the muscles or the fat, `head_skin` where you show the skin. While one of them shows, leave out every structure in `plainHead.replaces` (the muscles of face and jaw, eyes, teeth, ears, the cartilages of the nose, the skin and the fat of the head).
+Load the file beside the full model as you load the skin's (Skin and fat). Show `head` where you show the muscles or the fat, `head_skin` where you show the skin. While one of them shows, leave out every structure in `plainHead.replaces` (the muscles of face and jaw, eyes, teeth, ears, the cartilages of the nose, the skin, the hair and the fat of the head); the part `hair` holds nothing else.
 
 - **three.js:** leave the replaced structures out by dropping their triangles from the index (`setHead` in [`viewer/src/engine/model.ts`](../viewer/src/engine/model.ts)); then no view mode has to know of it.
 - **RealityKit:** leave the replaced structures out with an opacity mask that is black in their cells and an `opacityThreshold` of 0.5, as isolate does (Display modes). Not run on a device or by the checks.
@@ -1172,7 +1185,7 @@ The release version follows SemVer on this contract. Major: a structure ID, join
 
 - **Another skeleton, so another key.** 128 joints instead of 76. The 76 keep their names and places, but shoulder blade and collarbone hang on three new ones on either side, `girdle`, `shoulder` (which a pose may turn: a hang and a shrug draw it up) and `acromion`, and 46 more ride on bones to carry the muscles across the shoulder (Your own poses and clips: Shoulder rhythm, Riders). Motion baked on 1.1.0 has to be baked again; an app that turns named angles into rotations itself follows the two rules.
 - **A face.** The full model has the muscles of face and jaw, eyes and teeth where it had a smooth head. The smooth head is in files of its own (A head without a face), to show in their place.
-- **Skin and fat**, in files of their own (Skin and fat). The main files hold the same four layers as before.
+- **Skin with hair, and fat**, in files of their own (Skin and fat). The main files hold the same four layers as before.
 - **Other ranges** for the spine, neck, hip, thumb and the turn of the upper arm, and rules for what the joints leave each other (`jointRules`, `contact`): a pose inside the old ranges can lie outside of what a body can take (Limits of a pose).
 - **A looser grip.** The point `palm` lies 10 mm further from the hand and the fingers of `bar_grip` close less, so that a hand with skin holds a bar; without skin the fingers stay 2 to 7 mm off it.
 
