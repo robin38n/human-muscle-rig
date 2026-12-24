@@ -504,7 +504,7 @@ def run(log=print):
     expected = {
         *meta["files"].values(),
         *lighter.values(),
-        *(f for files, _, _ in beside for f in files.values()),
+        *(f for files, *_ in beside for f in files.values()),
         *(f for c in clips for f in metadata.clip_files(meta["name"], c["name"]).values()),
         *(f for name in motion.setups for f in props.files(name).values()),
         f"{NAME}.json",
