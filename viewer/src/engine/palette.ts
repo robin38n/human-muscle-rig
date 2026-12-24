@@ -27,8 +27,15 @@ export function createPaletteTexture(palette: Palette): THREE.DataTexture {
   return texture;
 }
 
+/** How a cell darkens where it does not as the rest: `Structure.shadeMin` and `Structure.fades`. */
+interface Shades {
+  floor?: Rgb;
+  into?: Rgb;
+  from: number;
+}
+
 // Colour for every palette cell: that of the structure it belongs to where it has one of its own, else the default
-// colour of the layer whose ranges contain it.
+// colour of the layer whose ranges contain it; and the shades of those that have their own.
 function defaultCellColors(meta: Meta) {
   const colors: Rgb[] = new Array(meta.palette.cells).fill([200, 200, 200]);
   const soft = new Set<number>();
@@ -41,7 +48,13 @@ function defaultCellColors(meta: Meta) {
     }
   }
   for (const s of meta.structures) if (s.defaultColor) colors[s.cell] = s.defaultColor;
-  return { colors, soft };
+  const shades = new Map<number, Shades>();
+  for (const { cell, shadeMin, fades } of meta.structures) {
+    if (!shadeMin && !fades) continue;
+    const into = fades && colors[meta.structures.find((s) => s.id === fades.into)!.cell];
+    shades.set(cell, { floor: shadeMin, into, from: fades?.from ?? 1 });
+  }
+  return { colors, soft, shades };
 }
 
 export interface PaintOptions {
@@ -66,6 +79,8 @@ interface Paint {
   base: Rgb;
   alpha: number;
   floor: number;
+  /** Shades of its own, where it shows its own colour. */
+  own?: Shades;
 }
 
 // The paint of every patch cell (meta.patches, docs/INTEGRATION.md "Patches"). In the normal view the first that
@@ -104,7 +119,7 @@ function paintPatches(paints: Paint[], meta: Meta, options: PaintOptions) {
 export function paintPalette(texture: THREE.DataTexture, meta: Meta, options: PaintOptions) {
   const { highlight, solidOnly = false, color = HIGHLIGHT, colored } = options;
   const { cells, cellPixels, rows, width, shadeMin, isolateShadeMin } = meta.palette;
-  const { colors, soft } = defaultCellColors(meta);
+  const { colors, soft, shades } = defaultCellColors(meta);
   const data = texture.image.data as Uint8Array;
   const paints: Paint[] = [];
   for (let c = 0; c < cells; c++) {
@@ -114,21 +129,22 @@ export function paintPalette(texture: THREE.DataTexture, meta: Meta, options: Pa
       base: own ?? colors[c],
       alpha: solidOnly && soft.has(c) && !lit ? 0 : 255,
       floor: (solidOnly && lit) || options.bared?.has(c) ? isolateShadeMin : shadeMin,
+      own: lit || options.bared?.has(c) ? undefined : shades.get(c),
     });
   }
   paintPatches(paints, meta, options);
   for (const c of options.hidden ?? []) paints[c] = { ...paints[c], alpha: 0 };
   for (let c = 0; c < cells; c++) {
-    const { base, alpha, floor } = paints[c];
+    const { base, alpha, floor, own } = paints[c];
+    const { into, from } = own ?? { from: 1 };
     for (let r = 0; r < rows; r++) {
-      const factor = floor + (1 - floor) * (r / (rows - 1));
-      for (let p = 0; p < cellPixels; p++) {
-        const i = (r * width + c * cellPixels + p) * 4;
-        data[i] = Math.round(base[0] * factor);
-        data[i + 1] = Math.round(base[1] * factor);
-        data[i + 2] = Math.round(base[2] * factor);
-        data[i + 3] = alpha;
-      }
+      const shade = r / (rows - 1);
+      const color = base.map((v, k) => {
+        const least = own?.floor?.[k] ?? floor;
+        const dark = v * (least + (1 - least) * Math.min(shade / from, 1));
+        return Math.round(into ? dark + ((into[k] - dark) * Math.max(shade - from, 0)) / (1 - from) : dark);
+      });
+      for (let p = 0; p < cellPixels; p++) data.set([...color, alpha], (r * width + c * cellPixels + p) * 4);
     }
   }
   texture.needsUpdate = true;

@@ -116,6 +116,15 @@
           "id": {"$ref": "#/$defs/id"}, "base": {"$ref": "#/$defs/id"},
           "cell": {"type": "integer", "minimum": 0}, "layer": {"type": "string"},
           "defaultColor": {"description": "The default colour of its cell where it is not its layer's: the parts of the eye, lips, brows and nails.", "$ref": "#/$defs/rgb"},
+          "shadeMin": {
+            "description": "The share of its colour left where its cell is darkest, by channel, where that is not the palette's `shadeMin`: skin reddens in the shade.",
+            "type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1}, "minItems": 3, "maxItems": 3
+          },
+          "fades": {
+            "description": "Its shades reach its full colour at the share `from` of them; from there up they pass into the full colour of the structure `into`, so that it has no hard border there.",
+            "type": "object", "additionalProperties": false, "required": ["into", "from"],
+            "properties": {"into": {"$ref": "#/$defs/id"}, "from": {"type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1}}
+          },
           "side": {"enum": ["left", "right", "midline"]}, "mirror": {"$ref": "#/$defs/id"},
           "surface": {
             "description": "Connective structures to paint as well in the normal view: this one lies hidden directly beneath them.",

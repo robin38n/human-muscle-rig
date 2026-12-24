@@ -226,6 +226,8 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
             "group": s.group,
             "names": s.names,
             **({"defaultColor": list(s.color)} if s.color else {}),
+            **({"shadeMin": list(s.shade)} if s.shade else {}),
+            **({"fades": {"into": s.fades[0], "from": s.fades[1]}} if s.fades else {}),
             "origin": "generated" if not s.parts else ("mixed" if s.generate else "bodyparts3d"),
             "fma": _fma(s, inst.side),
             "triangles": inst.triangles,

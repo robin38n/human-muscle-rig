@@ -81,6 +81,34 @@ describe("paintPalette", () => {
     expect(pixel(data, 3, 0)).toEqual([50, 50, 50, 255]);
   });
 
+  it("darkens a structure by channel and passes its upper shades into another one's colour, as long as it is not lit", () => {
+    const [bones, muscles] = meta.layers;
+    const faded = {
+      ...meta,
+      layers: [bones, muscles],
+      structures: [
+        { id: "skin", cell: 2, defaultColor: [200, 100, 80], shadeMin: [0.8, 0.4, 0.3] },
+        { id: "lips", cell: 3, defaultColor: [180, 60, 60], fades: { into: "skin", from: 0.5 } },
+      ],
+    } as unknown as Meta;
+    const texture = createPaletteTexture(meta.palette);
+    paintPalette(texture, faded, { highlight: new Set() });
+    const data = texture.image.data as Uint8Array;
+    const ramp = (c: number) => [0, 1, 2].map((r) => pixel(data, c, r).slice(0, 3));
+    expect(ramp(2)).toEqual([
+      [160, 40, 24],
+      [180, 70, 52],
+      [200, 100, 80],
+    ]);
+    expect(ramp(3)).toEqual([
+      [90, 30, 30],
+      [180, 60, 60], // its own colour at `from`
+      [200, 100, 80], // the skin's at the top
+    ]);
+    paintPalette(texture, faded, { highlight: new Set([3]) });
+    expect(ramp(3)).toEqual([0.5, 0.75, 1].map((k) => HIGHLIGHT.map((v) => Math.round(v * k))));
+  });
+
   it("leaves out the cells a shown cover hides, highlighted or not", () => {
     const texture = createPaletteTexture(meta.palette);
     paintPalette(texture, meta, { highlight: new Set([3]), hidden: new Set([2, 3]) });

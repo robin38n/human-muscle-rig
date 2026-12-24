@@ -52,6 +52,8 @@ class Structure:
     own_mesh: bool = False  # keeps the source's surface, as the bones do, instead of being meshed from the lattice
     under_skin_mm: float = 0.0  # what the source lets reach its skin is drawn in to lie at least this far under it
     color: tuple | None = None  # default colour, sRGB 0-255, where it is not the layer's
+    shade: tuple | None = None  # share of its colour left where it is darkest, by channel, where not model.SHADE_MIN
+    fades: tuple | None = None  # (structure, share): from this share of its shades up it passes into that one's colour
     triangle_mm2: float = 0.0  # mean size of its triangles on the full model (0 = its layer's, geometry.TRI_AREA)
     cover_mm: float = 0.0  # a sheet lying on its neighbours wins the voxels it shares with them to this depth
     join_mm: float = 0.0  # parts at most this far apart are joined by what lies between them
@@ -95,6 +97,8 @@ def _structures(path):
             own_mesh=entry.pop("own_mesh", False),
             under_skin_mm=entry.pop("under_skin_mm", 0.0),
             color=tuple(entry.pop("color")) if "color" in entry else None,
+            shade=tuple(entry.pop("shade")) if "shade" in entry else None,
+            fades=tuple(entry.pop("fades")) if "fades" in entry else None,
             triangle_mm2=entry.pop("triangle_mm2", 0.0),
             cover_mm=entry.pop("cover_mm", 0.0),
             join_mm=entry.pop("join_mm", 0.0),
@@ -136,6 +140,18 @@ def _structures(path):
 def colors():
     """{palette cell: default colour} of the structures that have one of their own."""
     return {cell: s.color for s in load() if s.color for _, cell, _ in s.instances}
+
+
+def shades():
+    """{palette cell: (share of its colour left where it is darkest, by channel, or None; the cell into whose colour it
+    passes, or None; from which share of its shades up)} of the structures that do not darken as the rest."""
+    first = {s.id: s.cell for s in load()}
+    return {
+        cell: (s.shade, first[s.fades[0]] if s.fades else None, s.fades[1] if s.fades else 1.0)
+        for s in load()
+        if s.shade or s.fades
+        for _, cell, _ in s.instances
+    }
 
 
 def groups(path=CATALOG / "groups.yaml"):

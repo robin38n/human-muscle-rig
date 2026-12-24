@@ -29,8 +29,12 @@ export interface Structure {
   id: string;
   cell: number;
   layer: string;
-  /** The colour of its cell where it is not its layer's: the parts of the eye. */
+  /** The colour of its cell where it is not its layer's: the parts of the face, hair and nails. */
   defaultColor?: Rgb;
+  /** By channel, the share of its colour left where it is darkest, where that is not `Palette.shadeMin`. */
+  shadeMin?: Rgb;
+  /** From the share `from` of its shades up its colour passes into that of another structure. */
+  fades?: { into: string; from: number };
   side?: string;
   /** The same structure on the other side of the body. */
   mirror?: string;

@@ -95,7 +95,8 @@ def uv_for(cell, occlusion):
 def palette_image(colors=None, lifted=()):
     """Default palette, (rows, cells * CELL_PX, 4) uint8.
 
-    `colors` overrides cells: {cell: (r, g, b[, a])}. Cells in `lifted` use the brighter isolate ramp.
+    `colors` overrides cells: {cell: (r, g, b[, a])}, which then darken as the muscles do. Cells in `lifted` use the
+    brighter isolate ramp.
     """
     cells = np.zeros((catalog.PALETTE_CELLS, 4), np.float64)
     cells[:, 3] = 255
@@ -104,12 +105,21 @@ def palette_image(colors=None, lifted=()):
             cells[lo:hi, :3] = LAYER_COLOR[layer]
     for cell, rgba in (catalog.colors() | (colors or {})).items():
         cells[cell, : len(rgba)] = rgba
-    ramp = SHADE_MIN + (1 - SHADE_MIN) * np.arange(PALETTE_ROWS) / (PALETTE_ROWS - 1)
+    row = np.arange(PALETTE_ROWS) / (PALETTE_ROWS - 1)
     image = np.repeat(cells[None, :, :], PALETTE_ROWS, axis=0)
-    image[..., :3] *= ramp[:, None, None]
+    image[..., :3] *= (SHADE_MIN + (1 - SHADE_MIN) * row)[:, None, None]
+    for cell, (floor, into, start) in catalog.shades().items():
+        if cell in (colors or {}):
+            continue
+        floor = np.array(floor or (SHADE_MIN,) * 3)
+        image[:, cell, :3] = cells[cell, :3] * (floor + (1 - floor) * np.minimum(row / start, 1)[:, None])
+        if into is not None:
+            share = np.maximum(row - start, 0)[:, None] / (1 - start)
+            image[:, cell, :3] += share * (cells[into, :3] - image[:, cell, :3])
     if len(lifted):
-        lift = ISOLATE_SHADE_MIN + (1 - ISOLATE_SHADE_MIN) * np.arange(PALETTE_ROWS) / (PALETTE_ROWS - 1)
-        image[:, list(lifted), :3] = cells[list(lifted), :3][None] * lift[:, None, None]
+        image[:, list(lifted), :3] = (
+            cells[list(lifted), :3][None] * (ISOLATE_SHADE_MIN + (1 - ISOLATE_SHADE_MIN) * row)[:, None, None]
+        )
     return np.repeat(np.round(image), CELL_PX, axis=1).astype(np.uint8)
 
 
