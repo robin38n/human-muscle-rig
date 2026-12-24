@@ -58,7 +58,7 @@ The figures at the top, from left to right:
 
 The full model also carries skin and eleven depots of subcutaneous fat. Their thickness follows published measurements from point to point where the underlying anatomy allows. Apps can show [either layer on request](docs/INTEGRATION.md#skin-and-fat). It has the muscles of face and jaw, eyes and a face; [a head without a face](docs/INTEGRATION.md#a-head-without-a-face) comes with it for apps that want a quieter figure.
 
-The model comes in two versions, the full one and a lighter one for slower devices, as GLB (web, Android) and USDZ (RealityKit) with JSON metadata. The lighter one is no longer developed: releases from 2.0.0 on leave it out. The male and female figures share the same joints and motion examples. The female figure also has a mammary gland in the full model. Each body has [its own files and cover meshes](docs/INTEGRATION.md#the-female-body). The built files are attached to each [release](https://github.com/robin38n/human-muscle-rig/releases). The steps below build them yourself.
+The model comes in two versions, the full one and a lighter one for slower devices, as GLB (web, Android) and USDZ (RealityKit) with JSON metadata. The lighter one is no longer developed, as the full model is not that large and developing both is redundant work; releases from 2.0.0 on leave it out. The male and female figures share the same joints and motion examples. The female figure also has a mammary gland in the full model. Each body has [its own files and cover meshes](docs/INTEGRATION.md#the-female-body). The built files are attached to each [release](https://github.com/robin38n/human-muscle-rig/releases). The steps below build them yourself.
 
 ## Run it
 

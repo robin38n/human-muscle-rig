@@ -1040,7 +1040,7 @@ The intensity of a stretch is how far it lies beyond the threshold: (ratio − `
 
 ## The lighter model and patches
 
-**The lighter model ends with 1.x.** It is no longer developed, and releases from 2.0.0 on leave its files and `variants.lite` out. Build new work on the full model; its patches stay.
+**The lighter model ends with 1.x.** The full model is not that large, and developing both is redundant work. Releases from 2.0.0 on leave its files and `variants.lite` out. Build new work on the full model; its patches stay.
 
 A second model beside the full one, for devices that draw the full one slowly: the outer surface of the body as one closed surface in one part (a fraction of the full model's triangles, one draw call), each face carrying the cell of the structure beneath it, so highlighting works as before. Skeleton, joints, rest pose, clips, poses, groups, setups, palette layout and cells are the full model's, so skinning, posing, holds, roles and the stretch run unchanged on either. A spot that a pose opens shows the structure in front of it, never a plain core colour or a hole.
 
