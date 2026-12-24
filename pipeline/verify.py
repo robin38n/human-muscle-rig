@@ -18,7 +18,7 @@ from collections.abc import Callable
 from functools import partial
 from typing import NamedTuple
 
-from . import check_run, kept, metadata, trace
+from . import check_run, kept, limits, metadata, trace
 from .checks.body import (  # noqa: F401
     CONTACT_LIMITS,
     CROSSING,
@@ -36,6 +36,7 @@ from .checks.body import (  # noqa: F401
     check_limits,
     check_symmetry,
     outside_limits,
+    posed_ends,
 )
 from .checks.colour import (  # noqa: F401
     ROLE_SHARE,
@@ -123,14 +124,28 @@ class Files(check_run.Released):
         super().__init__(release, log)
         self.blender, self.ran = blender, ran
         self.stale = functools.cache(runtime.stale)
-        self.listed = trace.once(lambda: _metadata().get("patches", ()))
+        self.listed = trace.once(_listed)
         self.lattice = trace.once(_lattice)
-        self.colourings = trace.once(lambda: clean_colourings(self.release(), self.motion, log))
+        self.colourings = trace.once(self._colourings)
         self.setup_paths = trace.once(_setup_paths)
+        self.ends = trace.once(self._ends)
+
+    def _colourings(self):
+        return clean_colourings(self.release(), self.motion, self.log)
+
+    def _ends(self):
+        """The rules of the body's joints and the poses at the ends of their ranges (posed_ends): the same on both
+        models."""
+        together = limits.Together(self.motion.skeleton)
+        return together, posed_ends(self.motion, together)
 
     def lacking(self, names):
         """Those of the checks outside Python `names` (runtime.py) that have not passed on the files as they are."""
         return [name for name in self.stale() if name in names]
+
+
+def _listed():
+    return _metadata().get("patches", ())
 
 
 def _lattice():
@@ -190,11 +205,13 @@ def covered(source, values):
 
 
 def limits_hold(source, values, variant="full"):
-    if variant == "full":
-        taken = {"placed": source.held("full")[2], "clips": source.clips}
-        limbs, faces = check_run.limbs_of(source), check_run.faces_of(source.rigged)
-        return check_limits(source.rigged, source.motion, trunk=True, limbs=limbs, faces=faces, **taken)
-    return check_limits(source.lite, source.motion, LITE_JOINT_LIMITS, faces=check_run.faces_of(source.lite))
+    together, ends = source.ends()
+    m = source.rigged if variant == "full" else source.lite
+    known = {"together": together, "ends": ends, "faces": check_run.faces_of(m)}
+    if variant == "full":  # on the rigged model: the patches change cells, not the surface
+        known |= {"limbs": check_run.limbs_of(source), "placed": source.held("full")[2], "clips": source.clips}
+        return check_limits(source.rigged, source.motion, trunk=True, **known)
+    return check_limits(source.lite, source.motion, LITE_JOINT_LIMITS, **known)
 
 
 def symmetry(source, values, variant="full"):
@@ -268,92 +285,106 @@ def _outside(name, check, *reads):
 RENDERERS = ("web-shots", "realitykit", "realitykit-lite")  # the checks outside Python that render the shots
 
 
-RUN = (  # the check run over the release files, in its order: a check of check_run.CHECKS by name, or a FileCheck
-    FileCheck(
-        "glTF validator",
-        _files(check_gltf_validator),
-        lambda s: (_glb("full"), _meta(), VALIDATOR, *s.setup_paths("glb")),
-    ),
-    FileCheck("GLB structure", _files(check_glb_structure)),
-    FileCheck("budgets", _files(check_budgets)),
-    FileCheck(
-        "usdchecker --arkit",
-        _files(check_usd_checker),
-        lambda s: (_meta(), _usdz("full"), *s.setup_paths("usdz"), shutil.which("usdchecker")),
-    ),
-    FileCheck("OpenUSD skinning", _files(check_usd_skinning), lambda s: (_usdz("full"), _meta(), _reference("full"))),
-    FileCheck(
-        "plain head",
-        _files(check_plain_head),
-        lambda s: (_glb("full"), _meta(), *(DIST / p for p in metadata.head_files(NAME).values())),
-    ),
-    FileCheck("setup files", setup_files, lambda s: (_meta(), *s.setup_paths("glb"), *s.setup_paths("usdz"))),
-    FileCheck("Blender import skinning", blender_import, lambda s: (_glb("full"), _reference("full"), s.blender)),
-    "deformation",
-    "structures stay apart",
-    "broad muscles lie close",
-    "limbs out of the trunk",
-    FileCheck("skin and fat cover", covered),
-    FileCheck("limits hold", limits_hold),
-    "anchors and props",
-    "grip on a bar",
-    "bands",
-    "stance",
-    "balance",
-    FileCheck("left/right symmetry", symmetry),
-    "see-through",
-    FileCheck("cells and patches seen", seen),
-    FileCheck("colours read clean", clean),
-    FileCheck("outlines smooth", outlines),
-    FileCheck("glTF validator, lite", _lite(_files(check_gltf_validator)), lambda s: (_glb("lite"), VALIDATOR)),
-    FileCheck("GLB structure, lite", _lite(_files(check_glb_structure))),
-    FileCheck("budgets, lite", _lite(_files(check_budgets))),
-    FileCheck(
-        "usdchecker --arkit, lite",
-        _lite(_files(check_usd_checker)),
-        lambda s: (*(DIST / p for k, p in FILES["lite"].items() if k.startswith("usdz")), shutil.which("usdchecker")),
-    ),
-    FileCheck(
-        "OpenUSD skinning, lite",
-        _lite(_files(check_usd_skinning)),
-        lambda s: (_usdz("lite"), _meta(), _reference("lite")),
-    ),
-    FileCheck(
-        "lite USDZ without the timeline",
-        without_timeline,
-        lambda s: (_meta(), _usdz("lite"), DIST / FILES["lite"]["usdzNoClips"]),
-    ),
-    FileCheck(
-        "Blender import skinning, lite",
-        _lite(blender_import),
-        lambda s: (_glb("lite"), _reference("lite"), s.blender),
-    ),
-    "deformation, lite",
-    FileCheck("limits hold, lite", _lite(limits_hold)),
-    "anchors and props, lite",
-    "grip on a bar, lite",
-    "stance, lite",
-    FileCheck("left/right symmetry, lite", _lite(symmetry)),
-    FileCheck("closed 2-manifold, lite", closed),
-    "see-through, lite",
-    FileCheck("cells and patches seen, lite", _lite(seen)),
-    FileCheck("colours read clean, lite", _lite(clean)),
-    FileCheck("outlines smooth, lite", _lite(outlines)),
-    "lite follows the full",
-    "stretch",
-    _outside("highlights visible", highlights, *RENDERERS),
-    _outside("roles visible", roles, *RENDERERS),
-    _outside("three.js skinning", partial(three_js, report="web-skin-check.json"), "web-skin"),
-    _outside("three.js skinning, meshopt", partial(three_js, report="web-skin-check-meshopt.json"), "web-skin-meshopt"),
-    _outside("three.js skinning, lite", partial(three_js, report="web-skin-check-lite.json"), "web-skin-lite"),
-    _outside(
-        "three.js skinning, lite meshopt",
-        partial(three_js, report="web-skin-check-lite-meshopt.json"),
-        "web-skin-lite-meshopt",
-    ),
-    _outside("RealityKit", partial(realitykit, folder="realitykit"), "realitykit"),
-    _outside("RealityKit, lite", partial(realitykit, folder="realitykit-lite"), "realitykit-lite"),
-)
+def _table():
+    """The check run over the release files, in its order: a check of check_run.CHECKS by name, or a FileCheck. In a
+    function of its own: what stands at the top level of this file is in the record of every check kept that runs code
+    of it, and an edit to one line would leave none of them standing."""
+    return (
+        FileCheck(
+            "glTF validator",
+            _files(check_gltf_validator),
+            lambda s: (_glb("full"), _meta(), VALIDATOR, *s.setup_paths("glb")),
+        ),
+        FileCheck("GLB structure", _files(check_glb_structure)),
+        FileCheck("budgets", _files(check_budgets)),
+        FileCheck(
+            "usdchecker --arkit",
+            _files(check_usd_checker),
+            lambda s: (_meta(), _usdz("full"), *s.setup_paths("usdz"), shutil.which("usdchecker")),
+        ),
+        FileCheck(
+            "OpenUSD skinning", _files(check_usd_skinning), lambda s: (_usdz("full"), _meta(), _reference("full"))
+        ),
+        FileCheck(
+            "plain head",
+            _files(check_plain_head),
+            lambda s: (_glb("full"), _meta(), *(DIST / p for p in metadata.head_files(NAME).values())),
+        ),
+        FileCheck("setup files", setup_files, lambda s: (_meta(), *s.setup_paths("glb"), *s.setup_paths("usdz"))),
+        FileCheck("Blender import skinning", blender_import, lambda s: (_glb("full"), _reference("full"), s.blender)),
+        "deformation",
+        "structures stay apart",
+        "broad muscles lie close",
+        "limbs out of the trunk",
+        FileCheck("skin and fat cover", covered),
+        FileCheck("limits hold", limits_hold),
+        "anchors and props",
+        "grip on a bar",
+        "bands",
+        "stance",
+        "balance",
+        FileCheck("left/right symmetry", symmetry),
+        "see-through",
+        FileCheck("cells and patches seen", seen),
+        FileCheck("colours read clean", clean),
+        FileCheck("outlines smooth", outlines),
+        FileCheck("glTF validator, lite", _lite(_files(check_gltf_validator)), lambda s: (_glb("lite"), VALIDATOR)),
+        FileCheck("GLB structure, lite", _lite(_files(check_glb_structure))),
+        FileCheck("budgets, lite", _lite(_files(check_budgets))),
+        FileCheck(
+            "usdchecker --arkit, lite",
+            _lite(_files(check_usd_checker)),
+            lambda s: (
+                *(DIST / p for k, p in FILES["lite"].items() if k.startswith("usdz")),
+                shutil.which("usdchecker"),
+            ),
+        ),
+        FileCheck(
+            "OpenUSD skinning, lite",
+            _lite(_files(check_usd_skinning)),
+            lambda s: (_usdz("lite"), _meta(), _reference("lite")),
+        ),
+        FileCheck(
+            "lite USDZ without the timeline",
+            without_timeline,
+            lambda s: (_meta(), _usdz("lite"), DIST / FILES["lite"]["usdzNoClips"]),
+        ),
+        FileCheck(
+            "Blender import skinning, lite",
+            _lite(blender_import),
+            lambda s: (_glb("lite"), _reference("lite"), s.blender),
+        ),
+        "deformation, lite",
+        FileCheck("limits hold, lite", _lite(limits_hold)),
+        "anchors and props, lite",
+        "grip on a bar, lite",
+        "stance, lite",
+        FileCheck("left/right symmetry, lite", _lite(symmetry)),
+        FileCheck("closed 2-manifold, lite", closed),
+        "see-through, lite",
+        FileCheck("cells and patches seen, lite", _lite(seen)),
+        FileCheck("colours read clean, lite", _lite(clean)),
+        FileCheck("outlines smooth, lite", _lite(outlines)),
+        "lite follows the full",
+        "stretch",
+        _outside("highlights visible", highlights, *RENDERERS),
+        _outside("roles visible", roles, *RENDERERS),
+        _outside("three.js skinning", partial(three_js, report="web-skin-check.json"), "web-skin"),
+        _outside(
+            "three.js skinning, meshopt", partial(three_js, report="web-skin-check-meshopt.json"), "web-skin-meshopt"
+        ),
+        _outside("three.js skinning, lite", partial(three_js, report="web-skin-check-lite.json"), "web-skin-lite"),
+        _outside(
+            "three.js skinning, lite meshopt",
+            partial(three_js, report="web-skin-check-lite-meshopt.json"),
+            "web-skin-lite-meshopt",
+        ),
+        _outside("RealityKit", partial(realitykit, folder="realitykit"), "realitykit"),
+        _outside("RealityKit, lite", partial(realitykit, folder="realitykit-lite"), "realitykit-lite"),
+    )
+
+
+RUN = _table()
 RUNTIME_CHECKS = tuple(c.name for c in RUN if isinstance(c, FileCheck) and c.runtime)
 
 

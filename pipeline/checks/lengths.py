@@ -3,7 +3,7 @@ within bounds and without jumps."""
 
 import numpy as np
 
-from .. import kept, pose, rays, stretch
+from .. import kept, parallel, pose, rays, stretch
 from . import keep_worst
 from .files import _metadata
 
@@ -26,9 +26,11 @@ def mirrored(skeleton, local_q):
     return out
 
 
-def jumps(skeleton, points, rest, qa, qb, ra, rb):
-    """Where the ratio of a path jumps on the ways from rotations qa to qb (n, J, 4), with its ratios ra and rb (n) at
-    their ends: [(which way, share of it, size)] of those on which it does not change smoothly."""
+def jumps(skeleton, paths, rest, Q, at, of, ra, rb):
+    """Where the ratio of a path jumps between two frames: [(which way, share of it, size)] of the ways on which it does
+    not change smoothly. Way k leads from frame at[k] of the local rotations Q (n, J, 4) to the one after it; the path
+    of[k] of the list `paths`, as long at `rest`, has the ratios ra[k] and rb[k] at its ends. The middle of two frames
+    is posed once for all the paths that look there."""
     lo, hi, ra, rb = np.zeros(len(ra)), np.ones(len(ra)), np.array(ra), np.array(rb)
     left = np.arange(len(ra))
     for halving in range(STRETCH_HALVINGS + 1):
@@ -36,7 +38,13 @@ def jumps(skeleton, points, rest, qa, qb, ra, rb):
         if halving == STRETCH_HALVINGS or not len(left):
             break
         mid = (lo[left] + hi[left]) / 2
-        rm = stretch.length(skeleton, points, pose.slerp(qa[left], qb[left], mid[:, None, None])) / rest
+        (begin, share), row = np.unique([at[left], mid], axis=1, return_inverse=True)
+        begin = begin.astype(np.int64)
+        frames = stretch.Frames(skeleton, pose.slerp(Q[begin], Q[begin + 1], share[:, None, None]))
+        rm = np.empty(len(left))
+        for p in np.unique(of[left]):
+            mine = np.flatnonzero(of[left] == p)
+            rm[mine] = stretch.length(skeleton, paths[p], frames=frames, rows=row[mine]) / rest[p]
         first = np.abs(rm - ra[left]) >= np.abs(rb[left] - rm)  # the larger change lies in the first half
         a, b = left[first], left[~first]
         hi[a], rb[a] = mid[first], rm[first]
@@ -45,15 +53,15 @@ def jumps(skeleton, points, rest, qa, qb, ra, rb):
 
 
 BLOCK = 512  # frames measured together
+WAYS = 4096  # frames between which jumps are looked for together
 
 
 def measured(skeleton, paths, Q):
     """The ratios (n, paths) of the paths in the frames with local rotations Q (n, J, 4)."""
-    found = []
+    found, rest = [], stretch.lengths_at_rest(skeleton, paths)
     for k in range(0, len(Q), BLOCK):
-        q = Q[k : k + BLOCK]
-        world = pose.world_matrices(skeleton, q)  # the frames are posed once for all paths
-        found.append([stretch.length(skeleton, p, q, world) / stretch.length(skeleton, p) for p in paths.values()])
+        frames = stretch.Frames(skeleton, Q[k : k + BLOCK])  # posed once for all paths
+        found.append([stretch.length(skeleton, p, frames=frames) / r for p, r in zip(paths.values(), rest)])
     return np.concatenate([np.array(ratios).T for ratios in found])
 
 
@@ -100,7 +108,6 @@ def check_stretch(m, clips, motion, log=print, paths=None, poses=None, values=No
         paths = stretch.listed(sk, _metadata()["structures"])
     poses = list(poses if own else motion.poses)
     ids = list(paths)
-    rest = [stretch.length(sk, p) for p in paths.values()]
     identity = np.tile(pose.IDENTITY, (len(sk.names), 1))
     steps = np.linspace(0.0, 1.0, SWEEP_STEPS + 1)[:, None, None]
     series = {f"pose {name}": motion.local(name)[0][None] for name in poses}
@@ -133,15 +140,22 @@ def check_stretch(m, clips, motion, log=print, paths=None, poses=None, values=No
     problems += [f"{where} {r:.2f} outside {STRETCH_BOUNDS}" for r, where in (low, high)
                  if not STRETCH_BOUNDS[0] <= r <= STRETCH_BOUNDS[1]]  # fmt: skip
     # jumps, per kind as (size, where)
-    jumped = {"clip frame": [], "sweep": []}
-    for name, Q in [(c["name"], c["rotations"]) for c in clips] + [(name, sweeps[name]) for name in sweeps]:
-        ratios, kind = R[name], "sweep" if name in sweeps else "clip frame"
-        steep = np.abs(np.diff(ratios, axis=0)) >= JUMP
-        for s in np.flatnonzero(steep.any(axis=0)):
-            n = np.flatnonzero(steep[:, s])
-            for k, t, size in jumps(sk, paths[ids[s]], rest[s], Q[n], Q[n + 1], ratios[n, s], ratios[n + 1, s]):
-                where = f"{ids[s]} {size:+.3f} at {name} {'frame' if kind == 'clip frame' else 'step'} {n[k] + t:.2f}"
-                jumped[kind].append((abs(size), where))
+    jumped, rest = {"clip frame": [], "sweep": []}, stretch.lengths_at_rest(sk, paths)
+    ways = {clip["name"]: clip["rotations"] for clip in clips} | sweeps
+    names, first = list(ways), np.cumsum([0, *(len(q) for q in ways.values())])
+    steep = [np.nonzero(np.abs(np.diff(R[name], axis=0)) >= JUMP) for name in names]
+    if names:
+        Q, of = np.concatenate(list(ways.values())), np.concatenate([s for _, s in steep])
+        at = np.concatenate([n + start for (n, _), start in zip(steep, first)])
+        ra, rb = (np.concatenate([R[name][n + k, s] for name, (n, s) in zip(names, steep)]) for k in (0, 1))
+        for part in parallel.runs(len(Q), WAYS):
+            here = np.flatnonzero((at >= part.start) & (at < part.stop))
+            for k, t, size in jumps(sk, list(paths.values()), rest, Q, at[here], of[here], ra[here], rb[here]):
+                k = here[k]
+                series = int(np.searchsorted(first, at[k], side="right")) - 1
+                kind, step = ("sweep", "step") if names[series] in sweeps else ("clip frame", "frame")
+                where = f"{names[series]} {step} {at[k] - first[series] + t:.2f}"
+                jumped[kind].append((abs(size), f"{ids[of[k]]} {size:+.3f} at {where}"))
     problems += [f"jump: {what}" for _, what in sorted(jumped["clip frame"] + jumped["sweep"], reverse=True)[:5]]
     # symmetry
     twin = {sid: f"{sid[:-2]}{'_l' if sid.endswith('_r') else '_r'}" for sid in ids if sid[-2:] in ("_r", "_l")}

@@ -15,10 +15,9 @@ or the body's momentum may carry its centre of mass over the edge of the support
 import functools
 
 import numpy as np
-import yaml
 from scipy.spatial import ConvexHull, QhullError
 
-from . import anchors, pose, props
+from . import anchors, pose, props, tables
 from .paths import BODIES, RIG
 
 TOUCH = 0.01  # a point of the body this near the floor touches it, as in the check "stance"
@@ -36,7 +35,7 @@ TOWARD = (("to the left", "to the right"), ("towards the head", "towards the fee
 def _table(path, body):
     """The table of segments, with the numbers of a body (`balance` in rig/bodies/<body>.yaml) in place of a man's, and
     the way from a place on him, (skeleton, joint, offset), to the offset of that place on the skeleton's body."""
-    data = yaml.safe_load(open(path, encoding="utf-8"))
+    data = tables.read(path)
     if body == BODIES[0]:
         return data, lambda skeleton, joint, offset: offset
     from . import shape
@@ -146,34 +145,55 @@ def inside(corners, p):
     return float((side / np.linalg.norm(edge, axis=1)).min())
 
 
-def within(points, p, across=(), ways=()):
-    """(how far p lies inside the support of 2-D points, the direction from it out of the support nearest p): the
-    convex hull of the points, stretched without end along the unit directions `across` (none, one, or two that
-    leave it no bounds: inf) and one way along each of `ways` (`pushes`). A support without area (the line between
-    two hands, the point under one) holds nothing inside it: p lies outside by its distance from it."""
-    if len(across) > 1 or _everywhere(across, ways):
-        return np.inf, None
-    if len(ways):
-        points = np.concatenate([points, *(points + FAR * np.asarray(w) for w in ways)])
-    if len(across) == 1:
-        normal = np.array([-across[0][1], across[0][0]])
-        s, low, high = p @ normal, (points @ normal).min(), (points @ normal).max()
-        if high - low < 1e-9:
-            return -abs(float(s - low)), normal if s > low else -normal
-        return (float(s - low), -normal) if s - low < high - s else (float(high - s), normal)
-    corners = hull(points)
-    if len(corners) >= 3:
+class Base:
+    """The support of 2-D points: their convex hull, stretched without end along the unit directions `across` (none,
+    one, or two that leave it no bounds: inf) and one way along each of `ways` (`pushes`). A frame asks one several
+    times, at rest and as it moves; its hull is looked for once."""
+
+    def __init__(self, points, across=(), ways=()):
+        self.across, self.boundless = across, len(across) > 1 or _everywhere(across, ways)
+        if len(ways) and not self.boundless:
+            points = np.concatenate([points, *(points + FAR * np.asarray(w) for w in ways)])
+        self.points = points
+
+    @functools.cached_property
+    def _edges(self):
+        """(a corner of each edge of the hull, the direction out over it), or None where it has no area."""
+        corners = hull(self.points)
+        if len(corners) < 3:
+            return None
         edge = np.roll(corners, -1, axis=0) - corners
-        out = np.column_stack([edge[:, 1], -edge[:, 0]]) / np.linalg.norm(edge, axis=1)[:, None]
-        side = ((corners - p) * out).sum(axis=1)
-        return float(side.min()), out[np.argmin(side)]
-    # the nearest point of the segment between the two points furthest apart (or of the one point)
-    a = points[np.argmin(points @ (points[-1] - points[0]))] if len(points) > 1 else points[0]
-    b = points[np.argmax(((points - a) ** 2).sum(axis=1))]
-    t = float(np.clip((p - a) @ (b - a) / max((b - a) @ (b - a), 1e-18), 0.0, 1.0))
-    off = p - (a + t * (b - a))
-    d = float(np.linalg.norm(off))
-    return -d, off / d if d > 0 else None
+        return corners, np.column_stack([edge[:, 1], -edge[:, 0]]) / np.linalg.norm(edge, axis=1)[:, None]
+
+    def within(self, p):
+        """(how far p lies inside the support, the direction from it out of the support nearest p). A support without
+        area (the line between two hands, the point under one) holds nothing inside it: p lies outside by its distance
+        from it."""
+        if self.boundless:
+            return np.inf, None
+        points = self.points
+        if len(self.across) == 1:
+            normal = np.array([-self.across[0][1], self.across[0][0]])
+            s, low, high = p @ normal, (points @ normal).min(), (points @ normal).max()
+            if high - low < 1e-9:
+                return -abs(float(s - low)), normal if s > low else -normal
+            return (float(s - low), -normal) if s - low < high - s else (float(high - s), normal)
+        if self._edges:
+            corners, out = self._edges
+            side = ((corners - p) * out).sum(axis=1)
+            return float(side.min()), out[np.argmin(side)]
+        # the nearest point of the segment between the two points furthest apart (or of the one point)
+        a = points[np.argmin(points @ (points[-1] - points[0]))] if len(points) > 1 else points[0]
+        b = points[np.argmax(((points - a) ** 2).sum(axis=1))]
+        t = float(np.clip((p - a) @ (b - a) / max((b - a) @ (b - a), 1e-18), 0.0, 1.0))
+        off = p - (a + t * (b - a))
+        d = float(np.linalg.norm(off))
+        return -d, off / d if d > 0 else None
+
+
+def within(points, p, across=(), ways=()):
+    """`Base.within` of one point p."""
+    return Base(points, across, ways).within(p)
 
 
 def toward(world, pelvis, direction):
@@ -336,8 +356,8 @@ def momentum(mass, worlds, loop):
     return X, _rate(X, loop, second=False)
 
 
-def pushed(centre, accel, turning, low, high, places, across, ways=()):
-    """How far inside the support the point where the holds have to push lies, the most over where the horizontal
+def pushed(centre, accel, turning, low, high, base):
+    """How far inside the support `base` the point where the holds have to push lies, the most over where the horizontal
     part of their force acts (any height from `low` to `high`), and the direction out of the support there.
 
     The holds give the body its acceleration against gravity, force a - g per unit of mass, and the change of its
@@ -351,20 +371,20 @@ def pushed(centre, accel, turning, low, high, places, across, ways=()):
     best = (-np.inf, None)
     for y in np.linspace(low, high, 9) if high - low > TOUCH else [low]:
         p = centre[[0, 2]] + ((y - centre[1]) * force[[0, 2]] + [turning[2], -turning[0]]) / force[1]
-        best = max(best, within(places, p, across, ways), key=lambda e: e[0])
+        best = max(best, base.within(p), key=lambda e: e[0])
     return best
 
 
-def carried(mass, centre, points, speeds, low, places, across, ways=()):
-    """How far inside the support the body's momentum carries its centre of mass, and the direction out of the support
-    there (as `within`): the centre of mass lies d inside the support seen from above (negative outside) and h over
-    its lowest place; turning as one body about the nearest edge of the support there, with the angular momentum L
+def carried(mass, centre, points, speeds, low, base):
+    """How far inside the support `base` the body's momentum carries its centre of mass, and the direction out of the
+    support there (as `within`): the centre of mass lies d inside the support seen from above (negative outside) and h
+    over its lowest place; turning as one body about the nearest edge of the support there, with the angular momentum L
     towards the support and the moment of inertia I about that edge per unit of mass (the points of `Mass.spread`
     at their `speeds`), the turn's energy lifts the centre of mass by up to k = L² / (2 I g), which takes it over an
     edge that lies up to √((h + k)² - h²) beyond it at its height: d plus that. Turning away from the support, not at
     all, or under the edge, d. For a body small against its height that is the centre of mass ahead by its speed
     times √(h / g)."""
-    d, out = within(places, centre[[0, 2]], across, ways)
+    d, out = base.within(centre[[0, 2]])
     h = centre[1] - low
     if out is None or not np.isfinite(d) or h <= 0:
         return d, out
@@ -417,13 +437,13 @@ def judge(
         counts["judged"] += 1
         counts[KINDS[1]] += hung
         kind = KINDS[hung]
-        at = (mass.centre(world), places[:, 1].min(), places[:, 1].max(), places[:, [0, 2]], spans(bars))
-        at += (pushes(bars, upright),)
-        d, out = pushed(at[0], STILL, STILL, *at[1:])
+        centre, low, high = mass.centre(world), places[:, 1].min(), places[:, 1].max()
+        base = Base(places[:, [0, 2]], spans(bars), pushes(bars, upright))
+        d, out = pushed(centre, STILL, STILL, low, high, base)
         if accel.any() or turning.any():  # at rest, or carried there by the movement
-            d, out = max((d, out), pushed(at[0], accel, turning, *at[1:]), key=lambda e: e[0])
+            d, out = max((d, out), pushed(centre, accel, turning, low, high, base), key=lambda e: e[0])
         if speeds is not None:  # or by its momentum
-            d, out = max((d, out), carried(mass, at[0], points, speeds, at[1], *at[3:]), key=lambda e: e[0])
+            d, out = max((d, out), carried(mass, centre, points, speeds, low, base), key=lambda e: e[0])
         if d < least[kind][0]:
             least[kind] = (d, where, toward(world, pelvis, out))
         if d < ex_least[kind][0]:
@@ -441,7 +461,7 @@ def judge(
     for name, rotations, root, holds, setup, loops in clips:
         ex_least = dict.fromkeys(KINDS, (np.inf, "", ""))
         frames = anchors.clip_frames(sk, rotations, root, holds, named, setups.get(setup, {}))
-        worlds = [pose.world_matrices(sk, q, r) for q, r in zip(rotations, root)]
+        worlds = pose.world_matrices(sk, rotations, root)
         accel, turning = (np.zeros((len(worlds), 3)),) * 2 if still else moving(mass, worlds, loops)
         points, speeds = (None, [None] * len(worlds)) if still else momentum(mass, worlds, loops)
         for f, frame in enumerate(frames):

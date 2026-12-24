@@ -47,7 +47,29 @@ def test_the_card_gives_the_rays_of_numpy_one_by_one_in_their_order():
 
 
 @on_a_card
-def test_the_cover_is_measured_on_the_card_as_in_numpy():
+def test_faces_that_nobody_writes_to_are_laid_on_the_card_once(monkeypatch):
+    monkeypatch.setattr(gpu, "_laid", [])
+    V, F = _scene()[0]
+    first = list(gpu.looks(V, F, rays.DIRECTIONS, 0.01))
+    assert not gpu._laid  # these may change
+    F.flags.writeable = False
+    for _ in range(3):
+        for a, b in zip(first, gpu.looks(V, F, rays.DIRECTIONS, 0.01), strict=True):
+            assert np.array_equal(a[0], b[0]) and np.array_equal(a[1], b[1])
+    assert len(gpu._laid) == 1 and gpu._laid[0][0] is F
+    for _ in range(6):
+        other = F[::-1].copy()
+        other.flags.writeable = False
+        gpu.looks(V, other, rays.DIRECTIONS[:1], 0.01)
+    assert len(gpu._laid) == 4  # those of the last meshes
+
+
+@pytest.mark.parametrize("processes", [False, True])
+def test_the_cover_is_measured_alike_on_the_card_in_threads_and_in_processes(processes, monkeypatch):
+    monkeypatch.setenv("PIPELINE_JOBS", "2")
+    if processes:
+        monkeypatch.setattr(gpu, "_card", lambda: None)
+        monkeypatch.setattr(rays, "FEW", 0)
     m = armed_model()
     sk, layer = m.skeleton, m.layers["muscles"]
     depot = subcutis.depots()[0][0]
@@ -66,7 +88,7 @@ def test_the_cover_is_measured_on_the_card_as_in_numpy():
         q[sk.index("arm_r")] = pose.quat((1, 0, 0), degrees)
         frames[f"arm {degrees} {len(frames)}"] = q
     expected = cover.measure(m, over, frames)
-    assert check.on_card(m, over, frames) == expected
+    assert check.shares(m, over, frames) == expected
     assert len({fat for _, fat in expected.values()}) > 1 and max(fat for _, fat in expected.values()) > 0
 
 

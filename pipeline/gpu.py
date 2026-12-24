@@ -22,6 +22,7 @@ from . import rays, trace
 NONE = np.iinfo(np.int64).max  # on a line that meets no face
 _turn = threading.Lock()  # the card casts for one thread at a time, while the others pose their next frames
 _failed = []  # why the card is no longer asked
+_laid = []  # [(faces that nobody writes to, those on the card)] of the last meshes: every frame of one has the same
 
 
 @trace.once
@@ -109,8 +110,8 @@ def looks(V, F, directions, step):
     """`rays.looks`, on the graphics card where there is one."""
     if card() is None or not len(F):
         return rays.looks(V, F, directions, step)
+    V = np.ascontiguousarray(V, np.float64)
     asked = _asked(V, directions, step)
-    V, F = np.ascontiguousarray(V, np.float64), np.ascontiguousarray(F, np.int32)
     try:
         with _turn:
             return _cast(V, F, *asked)
@@ -124,8 +125,20 @@ def looks(V, F, directions, step):
 def _asked(V, directions, step):
     """(for each direction which lines it takes and whether from their other end, as rays.looks shares them between two
     opposite ones; the axes of those lines; the first of them and how many there are, both ways)."""
+    takes, axes = _lines(tuple(map(tuple, np.asarray(directions, float).tolist())), step)
+    # axis by axis: asked for all three at once, NumPy goes through the points one by one, twenty times as slow
+    ends = np.array([[V[:, a].min() for a in range(3)], [V[:, a].max() for a in range(3)]])
+    corners = np.stack(np.meshgrid(*ends.T), axis=-1).reshape(-1, 3)  # of the box round the figure
+    reach = (axes[:, :2] @ corners.T).astype(float)
+    low, high = np.floor(reach.min(axis=2)).astype(np.int32), np.ceil(reach.max(axis=2)).astype(np.int32)
+    return takes, axes, low, high - low + 1
+
+
+@trace.once
+def _lines(directions, step):
+    """What `_asked` says of the directions themselves, whatever they look at."""
     takes, axes, open_ = [], [], {}
-    for d in (tuple(np.asarray(d, float).tolist()) for d in directions):
+    for d in directions:
         if (opposite := tuple(-x for x in d)) in open_:
             takes.append((open_.pop(opposite), 1))
             continue
@@ -135,11 +148,20 @@ def _asked(V, directions, step):
         t = np.cross(d, (1.0, 0.0, 0.0) if abs(d[0]) < 0.9 else (0.0, 1.0, 0.0))
         t /= np.linalg.norm(t)
         axes.append(np.stack([t / step, np.cross(d, t) / step, d]))
-    axes, ends = np.array(axes), np.array([V.min(axis=0), V.max(axis=0)])
-    corners = np.stack(np.meshgrid(*ends.T), axis=-1).reshape(-1, 3)  # of the box round the figure
-    reach = (axes[:, :2] @ corners.T).astype(float)
-    low, high = np.floor(reach.min(axis=2)).astype(np.int32), np.ceil(reach.max(axis=2)).astype(np.int32)
-    return takes, axes, low, high - low + 1
+    return takes, np.array(axes)
+
+
+def _faces(F):
+    """The faces on the card, laid there once where nobody can write to them."""
+    wp, device, _ = _card()
+    for given, there in _laid:
+        if given is F:
+            return there
+    there = wp.array(np.ascontiguousarray(F, np.int32), dtype=wp.vec3i, device=device)
+    if not F.flags.writeable:
+        _laid.append((F, there))
+        del _laid[:-4]
+    return there
 
 
 def _cast(V, F, takes, axes, low, count):
@@ -147,11 +169,11 @@ def _cast(V, F, takes, axes, low, count):
     wp, device, cross = _card()
     bits = int(len(F) - 1).bit_length()
     best = wp.full((len(axes), 2, int(count.prod(axis=1).max())), int(NONE), dtype=wp.int64, device=device)
-    given = [
+    points, across, first, wide = (
         wp.array(values, dtype=dtype, device=device)
-        for values, dtype in ((V, wp.vec3d), (F, wp.vec3i), (axes, wp.mat33d), (low, wp.vec2i), (count[:, 1], wp.int32))
-    ]
-    wp.launch(cross, (len(axes), len(F)), [*given, bits, best], device=device)
+        for values, dtype in ((V, wp.vec3d), (axes, wp.mat33d), (low, wp.vec2i), (count[:, 1], wp.int32))
+    )
+    wp.launch(cross, (len(axes), len(F)), [points, _faces(F), across, first, wide, bits, best], device=device)
     found, out = best.numpy(), []
     for lines, end in takes:
         keys = found[lines, end]

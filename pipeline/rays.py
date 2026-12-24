@@ -8,6 +8,7 @@ views an app gives (ADR 23, 36): a camera from 15 degrees below to 60 degrees ab
 """
 
 import itertools
+from contextlib import contextmanager
 
 import numpy as np
 
@@ -15,6 +16,8 @@ from . import kept, parallel
 
 STEP = 0.008  # metres between see-through rays
 SEEN_STEP = 0.004  # and between the rays that find the faces seen at rest and in the shots
+FACES = 8_000  # faces that lines are laid through at once by a process that casts alone: they stay in its core's cache
+FEW = 100  # frames up to which starting processes to cast in takes longer than casting (`casting`)
 DIRECTIONS = np.array(
     [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]
     + [(x, y, z) for x in (1, -1) for y in (1, -1) for z in (1, -1)],
@@ -95,19 +98,36 @@ def _corners(V, F):
     return np.array([[axis[corner] for axis in axes] for corner in corners])
 
 
-def _crossings(corners, direction, step):
+def _crossings(corners, direction, step, asked=None):
     """Where the lines along `direction`, `step` metres apart, go through the faces: (line, numbered across the grid;
-    depth along the direction in 1e-7 metres; whether the face turns its back on the direction; face)."""
+    depth along the direction in 1e-7 metres; whether the face turns its back on the direction; face). `asked`: which
+    faces to look at, told from the first and last line through the box round each both ways (i0, i1, j0, j1) and from
+    its area as the direction sees it, below 0 from the front."""
     d = np.asarray(direction, float) / np.linalg.norm(direction)
     t = np.cross(d, (1.0, 0.0, 0.0) if abs(d[0]) < 0.9 else (0.0, 1.0, 0.0))
     t /= np.linalg.norm(t)
-    # ray units across, one coordinate of one corner of every face at a time
-    (u0, w0, z0), (u1, w1, z1), (u2, w2, z2) = np.stack([t / step, np.cross(d, t) / step, d]) @ corners
+    axes, count = np.stack([t / step, np.cross(d, t) / step, d]), corners.shape[2]
+    size = FACES if parallel.jobs() == 1 and asked is None else max(count, 1)  # threads work better in long steps
+    found = [
+        _laid(axes @ corners[:, :, some], asked, some.start) for some in parallel.runs(count, size) or [slice(0, 0)]
+    ]
+    i, j, depth, behind, face = (np.concatenate(part) for part in zip(*found))
+    low = j.min(initial=0)
+    line = (i - i.min(initial=0)) * (j.max(initial=0) - low + 1) + (j - low)
+    return line.astype(np.int64), depth, behind, face
+
+
+def _laid(corners, asked, first):
+    """`_crossings` of the faces with these corners, in ray units across the lines and metres along them, of which the
+    first has the number `first`: (line both ways, depth, whether from behind, face)."""
+    # one coordinate of one corner of every face at a time
+    (u0, w0, z0), (u1, w1, z1), (u2, w2, z2) = corners
     i0, i1 = np.ceil(np.minimum(np.minimum(u0, u1), u2)), np.floor(np.maximum(np.maximum(u0, u1), u2))
     j0, j1 = np.ceil(np.minimum(np.minimum(w0, w1), w2)), np.floor(np.maximum(np.maximum(w0, w1), w2))
     e0u, e0w, e1u, e1w = u1 - u0, w1 - w0, u2 - u0, w2 - w0
     area = e0u * e1w - e0w * e1u  # > 0: the face turns its back on the direction
-    met = np.flatnonzero((i0 <= i1) & (j0 <= j1) & (np.abs(area) > 1e-12))  # edge-on faces meet none
+    met = (i0 <= i1) & (j0 <= j1) & (np.abs(area) > 1e-12)  # edge-on faces meet none
+    met = np.flatnonzero(met if asked is None else met & asked(i0, i1, j0, j1, area))
     i, j, u, w, e0u, e0w, e1u, e1w, area = (a[met] for a in (i0, j0, u0, w0, e0u, e0w, e1u, e1w, area))
     ni, nj = i1[met] - i + 1, j1[met] - j + 1
 
@@ -130,9 +150,7 @@ def _crossings(corners, direction, step):
     face = met[at]
     z = z0[face]
     depth = np.rint((z + b1 * (z1[face] - z) + b2 * (z2[face] - z)) * 1e7).astype(np.int64)
-    low = j.min(initial=0)
-    line = (i - i.min(initial=0)) * (j.max(initial=0) - low + 1) + (j - low)
-    return line.astype(np.int64), depth, area[at] > 0, face
+    return i, j, depth, area[at] > 0, face + first
 
 
 def _nearest(line, depth, behind, face):
@@ -238,6 +256,43 @@ def joined(m):
     )
 
 
+_posing = {}  # in a worker of `casting`: the surfaces it poses
+
+
+def _pose_these(surfaces):
+    _posing.update(surfaces)
+
+
+def _look(asked):
+    name, stack = asked
+    return _looked(*_posing[name], stack)
+
+
+def _looked(surface, faces, look, stack):
+    return [look(P, faces) for P in surface.each(stack)]
+
+
+@contextmanager
+def casting(surfaces, frames):
+    """For `surfaces` {name: (a pose.Skinned, its faces, `look`)} a function of a name and a stack of skin matrices
+    (F, J, 4, 4) that gives `look(P, faces)` of the surface in each frame. The threads of `parallel.tmap` ask it for
+    their blocks, of so many `frames` in all. With a graphics card they pose while it casts for one of them. Without one
+    NumPy casts, whose steps are so short that threads wait for each other at Python's lock: each block goes to a
+    process of its own, where there are enough of them."""
+    from . import gpu  # here, not above: see `see_through`
+
+    if gpu.card() or frames <= FEW or parallel.jobs() == 1:
+        yield lambda name, stack: _looked(*surfaces[name], stack)
+        return
+    with parallel.Pool(_pose_these, (surfaces,)) as pool:
+        yield lambda name, stack: pool.call(_look, (name, stack))
+
+
+def _seen_in_bits(P, faces):
+    back, hit, front = see_through(P, faces)
+    return back, hit, np.packbits(front)
+
+
 def measured(models, frames, log=print):
     """For models {variant: model.Model} in frames {name: local rotations}: {variant: {frame: (rays met from
     behind, rays)}}, {variant: faces met first from the front in any frame} and {variant: {frame: those faces in the
@@ -253,17 +308,12 @@ def measured(models, frames, log=print):
 
     def measure(todo):  # model by model, as `items` lists them
         measuring.append(len(todo))
-        blocks = []
-        for v, m in models.items():
-            surface, stack = pose.Surface(m), [M for w, M in todo if w == v]
-            blocks += [(surface, np.array(stack[k : k + pose.BLOCK])) for k in range(0, len(stack), pose.BLOCK)]
-
-        def cast(block):
-            surface, stack = block
-            looked = (see_through(P, surface.faces) for P in surface.each(stack))
-            return [(back, hit, np.packbits(front)) for back, hit, front in looked]
-
-        return list(itertools.chain.from_iterable(parallel.tmap(cast, blocks)))
+        blocks, surfaces = [], {v: pose.Surface(m) for v, m in models.items()}
+        for v in models:
+            stack = [M for w, M in todo if w == v]
+            blocks += [(v, np.array(stack[part])) for part in parallel.runs(len(stack), pose.BLOCK)]
+        with casting({v: (s, s.faces, _seen_in_bits) for v, s in surfaces.items()}, len(todo)) as cast:
+            return list(itertools.chain.from_iterable(parallel.tmap(lambda block: cast(*block), blocks)))
 
     found = iter(kept.each("see-through", measure, items, meshes, prune=True))
     if measuring:

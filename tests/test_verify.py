@@ -122,6 +122,12 @@ def bent(degrees):
     return q
 
 
+def jumps(sk, points, rest, Q, ratio):
+    """verify.jumps of one path between the frames Q, one after the other."""
+    n = len(Q) - 1
+    return verify.jumps(sk, [points], [rest], Q, np.arange(n), np.zeros(n, int), ratio[:-1], ratio[1:])
+
+
 def test_a_bend_that_turns_the_side_square_to_the_path_lengthens_it_without_a_jump():
     from pipeline import stretch
 
@@ -130,7 +136,7 @@ def test_a_bend_that_turns_the_side_square_to_the_path_lengthens_it_without_a_ju
     ratio = {d: stretch.length(sk, points, bent(d)) / rest for d in range(-150, 151, 5)}
     bends = list(range(-150, 151, 5))
     turned, found = np.array([bent(d) for d in bends]), np.array([ratio[d] for d in bends])
-    assert verify.jumps(sk, points, rest, turned[:-1], turned[1:], found[:-1], found[1:]) == []
+    assert jumps(sk, points, rest, turned, found) == []
     assert np.abs(np.diff(found)).max() > verify.JUMP  # steep in places, but smooth
     fine = [stretch.length(sk, points, bent(d)) / rest for d in np.arange(0, 150.01, 0.25)]
     assert np.abs(np.diff(fine)).max() < 0.01 and ratio[150] > 1.1  # round the far side in the end
@@ -143,19 +149,20 @@ def test_a_jump_is_found_where_it_happens_and_a_steep_smooth_change_is_none(monk
     rest = stretch.length(sk, points)
     smooth = stretch.length
 
-    def stepped(skeleton, path, local_q):  # 30 % longer at once past 40 degrees of bend
-        degrees = np.degrees(2 * np.arctan2(local_q[..., 1, 0], local_q[..., 1, 3]))
-        return smooth(skeleton, path, local_q) + np.where(degrees > 40, 0.3 * rest, 0.0)
+    def stepped(skeleton, path, frames, rows=...):  # 30 % longer at once past 40 degrees of bend
+        q = frames.local_q[rows]
+        degrees = np.degrees(2 * np.arctan2(q[..., 1, 0], q[..., 1, 3]))
+        return smooth(skeleton, path, frames=frames, rows=rows) + np.where(degrees > 40, 0.3 * rest, 0.0)
 
     turned = np.array([bent(d) for d in (25, 35, 45, 55)])
     monkeypatch.setattr(stretch, "length", stepped)
-    ratio = stretch.length(sk, points, turned) / rest
-    ((way, t, size),) = verify.jumps(sk, points, rest, turned[:-1], turned[1:], ratio[:-1], ratio[1:])
+    ratio = stretch.length(sk, points, stretch.Frames(sk, turned)) / rest
+    ((way, t, size),) = jumps(sk, points, rest, turned, ratio)
     assert way == 1 and 35 + 10 * t == pytest.approx(40, abs=1e-3) and size == pytest.approx(0.3, abs=1e-3)
     monkeypatch.setattr(stretch, "length", smooth)
-    a, b = np.array([bent(0)]), np.array([bent(-150)])  # all of it in one step
-    ra, rb = smooth(sk, points, a) / rest, smooth(sk, points, b) / rest
-    assert abs(rb - ra) > 0.15 and verify.jumps(sk, points, rest, a, b, ra, rb) == []
+    once = np.array([bent(0), bent(-150)])  # all of it in one step
+    ratio = smooth(sk, points, once) / rest
+    assert abs(ratio[1] - ratio[0]) > 0.15 and jumps(sk, points, rest, once, ratio) == []
 
 
 def test_the_stretch_check_fails_a_jump_in_a_clip_or_a_sweep_and_a_neutral_pose_that_stretches(tmp_path, monkeypatch):
@@ -180,10 +187,10 @@ def test_the_stretch_check_fails_a_jump_in_a_clip_or_a_sweep_and_a_neutral_pose_
     assert not ok and detail.startswith("pose stand stretches m;")
     smooth = stretch.length
 
-    def stepped(skeleton, path, local_q=None, world=None):  # 30 % longer at once past 100 degrees of bend either way
-        q = REST if local_q is None else local_q
+    def stepped(skeleton, path, frames, rows=...):  # 30 % longer at once past 100 degrees of bend either way
+        q = frames.local_q[rows]
         degrees = np.degrees(2 * np.arctan2(np.abs(q[..., 1, 0]), q[..., 1, 3]))
-        return smooth(skeleton, path, local_q, world) * np.where(degrees > 100, 1.3, 1.0)
+        return smooth(skeleton, path, frames=frames, rows=rows) * np.where(degrees > 100, 1.3, 1.0)
 
     monkeypatch.setattr(stretch, "length", stepped)
     # an edit of the stretch code makes its ratios anew (their key holds the code); this swap, in a store of its own
@@ -219,10 +226,10 @@ def test_the_stretch_check_of_a_motion_file_judges_its_poses_clips_and_mirror_im
     monkeypatch.undo()
     smooth = stretch.length
 
-    def stepped(skeleton, path, local_q=None, world=None):  # 30 % longer at once past 100 degrees of bend either way
-        q = REST if local_q is None else local_q
+    def stepped(skeleton, path, frames, rows=...):  # 30 % longer at once past 100 degrees of bend either way
+        q = frames.local_q[rows]
         degrees = np.degrees(2 * np.arctan2(np.abs(q[..., 1, 0]), q[..., 1, 3]))
-        return smooth(skeleton, path, local_q, world) * np.where(degrees > 100, 1.3, 1.0)
+        return smooth(skeleton, path, frames=frames, rows=rows) * np.where(degrees > 100, 1.3, 1.0)
 
     monkeypatch.setattr(stretch, "length", stepped)
     monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
@@ -251,10 +258,10 @@ def test_the_stretch_check_of_a_motion_file_of_clips_alone_judges_its_clips(tmp_
     assert ok and detail.startswith("0 poses, 31 clip frames, 1 paths;"), detail
     smooth = stretch.length
 
-    def stepped(skeleton, path, local_q=None, world=None):  # 30 % longer at once past 100 degrees of bend either way
-        q = REST if local_q is None else local_q
+    def stepped(skeleton, path, frames, rows=...):  # 30 % longer at once past 100 degrees of bend either way
+        q = frames.local_q[rows]
         degrees = np.degrees(2 * np.arctan2(np.abs(q[..., 1, 0]), q[..., 1, 3]))
-        return smooth(skeleton, path, local_q, world) * np.where(degrees > 100, 1.3, 1.0)
+        return smooth(skeleton, path, frames=frames, rows=rows) * np.where(degrees > 100, 1.3, 1.0)
 
     monkeypatch.setattr(stretch, "length", stepped)
     ok, detail = check()
@@ -323,8 +330,8 @@ def armed_trunk():
 def test_a_forearm_swung_into_the_trunk_is_measured_and_fails_the_check(tmp_path):
     m = armed_trunk()
     limbs = verify.Limbs(m)
-    lower = limbs.part == "lower"
-    assert lower.any() and (limbs.part[~lower] == "upper").all() and (~lower).any()
+    lower = limbs.parts["lower"]
+    assert lower.any() and np.array_equal(limbs.parts["upper"], ~lower) and (~lower).any()
     rest = np.tile([0.0, 0.0, 0.0, 1.0], (3, 1))
     assert limbs.depth(rest).max() < 1e-3
     inward = rest.copy()
@@ -382,6 +389,24 @@ def test_the_values_that_name_a_frame_are_those_of_the_frame_posed_vertex_by_ver
         assert volume == {128: body._volumes(P, F, cell)[0] / body._volumes(V.V, F, cell)[0]}
         moved = np.abs(cKDTree(P).query(Q)[0] - rest)
         assert (k, change) == (moved.argmax(), moved.max())
+
+
+def test_some_of_the_faces_are_judged_as_among_all():
+    m, rng = armed_trunk(), np.random.default_rng(2)
+    sk, layer = m.skeleton, m.layers["muscles"]
+    layer.joints[:, 1] = rng.integers(0, len(sk.names), len(layer.V))  # each vertex on two joints
+    layer.weights[:, 0] = 1 - (share := rng.uniform(0, 0.4, len(layer.V)) * (rng.uniform(size=len(layer.V)) < 0.3))
+    layer.weights[:, 1] = share
+    faces, q = body.Faces(m), np.tile(pose.IDENTITY, (12, len(sk.names), 1))
+    for frame, turns in zip(q, rng.uniform(-140, 140, (12, len(sk.names)))):
+        frame[1:] = [pose.quat((1, 0, 0) if j % 2 else (0, 0, 1), a) for j, a in enumerate(turns[1:])]
+    stack = pose.skin_matrices(sk, pose.world_matrices(sk, q))
+    beside = faces.between([len(sk.names) - 1])
+    assert 0 < beside.sum() < len(beside)
+    folded = faces.only(beside).folded(stack)
+    for (distorted, flipped, _), (its_distorted, its_flipped) in zip(faces(stack), folded, strict=True):
+        assert np.array_equal(distorted[beside], its_distorted) and np.array_equal(flipped[beside], its_flipped)
+    assert any(distorted.any() for distorted, _ in folded)
 
 
 def test_limits_hold_keeps_an_upper_arm_out_of_the_trunk_at_the_ends_of_its_own_rotations(tmp_path):

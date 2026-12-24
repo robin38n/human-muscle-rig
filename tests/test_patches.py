@@ -197,7 +197,8 @@ def test_a_body_carried_from_another_is_cut_as_that_one_is(exact):
     assert np.array_equal(a.F, b.F) and np.array_equal(a.cell, b.cell)
     assert b.V == pytest.approx(a.V * smaller, abs=1e-6)  # her new vertices as far along her edges
     assert np.array_equal(source.layers["muscles"].F, scene("muscles")[0].layers["muscles"].F)  # the source is not cut
-    assert list(hers.outside) == ["muscles"] and len(hers.outside["muscles"]) == len(b.F) and not his.outside
+    assert list(hers.outside) == list(his.outside) == ["muscles"] and not source.outside
+    assert len(b.F) == len(hers.outside["muscles"]) and np.array_equal(hers.outside["muscles"], his.outside["muscles"])
     other = scene("muscles")[0]
     other.layers["muscles"].F = other.layers["muscles"].F[::-1].copy()
     with pytest.raises(ValueError, match="not the faces of the body it was carried from"):

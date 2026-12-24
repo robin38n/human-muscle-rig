@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from pipeline import build, check_run, fixtures, kept, patches, pose, rays, verify
+from pipeline import build, check_run, fixtures, gpu, kept, parallel, patches, pose, rays, verify
 from tests.shapes import armed_model, box, sphere
 
 
@@ -108,6 +108,31 @@ def test_the_build_measures_each_posing_of_the_body_once_however_many_frames_hol
             assert np.array_equal(np.unpackbits(fronts[variant][name], count=len(F)).astype(bool), front)
     rays.measured({"full": m, "lite": m}, frames, log=lambda *_: None)
     assert len(measured) == 2 * 2  # and a second time they are read from the store
+
+
+def test_processes_that_cast_alone_see_what_threads_see(monkeypatch):
+    """Without a graphics card many frames go to processes, which lay the lines through a few faces at a time."""
+    m = armed_model()
+    sk, surface = m.skeleton, pose.Surface(m)
+    monkeypatch.setattr(gpu, "_card", lambda: None)
+    monkeypatch.setenv("PIPELINE_JOBS", "2")
+    q = np.tile(pose.IDENTITY, (12, len(sk.names), 1))
+    q[:, sk.index("arm_r")] = [pose.quat((1, 0, 0), 15 * k) for k in range(12)]
+    stack = pose.skin_matrices(sk, pose.world_matrices(sk, q))
+    expected = [rays.see_through(P, surface.faces) for P in surface.each(stack)]
+    for few in (0, 100):
+        monkeypatch.setattr(rays, "FEW", few)
+        with rays.casting({"m": (surface, surface.faces, rays.see_through)}, 12) as cast:
+            found = sum(parallel.tmap(lambda part: cast("m", stack[part]), parallel.runs(12, 5)), [])
+        for (back, hit, front), (its_back, its_hit, its_front) in zip(expected, found, strict=True):
+            assert (back, hit) == (its_back, its_hit) and np.array_equal(front, its_front)
+    monkeypatch.setenv("PIPELINE_JOBS", "1")
+    monkeypatch.setattr(rays, "FACES", 7)
+    V, F = surface.V, surface.faces
+    alone = list(rays.looks(V, F, rays.DIRECTIONS, 0.01))
+    monkeypatch.setenv("PIPELINE_JOBS", "2")
+    for (face, behind), (got, got_behind) in zip(rays.looks(V, F, rays.DIRECTIONS, 0.01), alone, strict=True):
+        assert np.array_equal(face, got) and np.array_equal(behind, got_behind) and len(face)
 
 
 def test_a_motion_file_measures_the_rays_of_each_posing_of_the_body_once_however_many_frames_hold_it(monkeypatch):

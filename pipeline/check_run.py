@@ -187,14 +187,11 @@ def held(motion, poses, clips):
 def rays_from_outside(models, frames):
     """{variant: {frame: (rays met from behind, rays)}}: rays.measured, without its store in build/kept/ and the
     faces seen."""
-    counts = {}
-    for variant, m in models.items():
-        shown = surface_of(m)
-
-        def cast(stack, shown=shown):
-            return [rays.see_through(P, shown.faces, fronts=False)[:2] for P in shown.each(stack)]
-
-        counts[variant] = dict(zip(frames, body.each_frame(m.skeleton, list(frames.values()), cast)))
+    counts, surfaces, look = {}, {v: surface_of(m) for v, m in models.items()}, partial(rays.see_through, fronts=False)
+    with rays.casting({v: (s, s.faces, look) for v, s in surfaces.items()}, len(models) * len(frames)) as cast:
+        for v, m in models.items():
+            found = body.each_frame(m.skeleton, list(frames.values()), partial(cast, v))
+            counts[v] = {name: met[:2] for name, met in zip(frames, found)}
     return counts
 
 
@@ -272,9 +269,10 @@ class Released:
     def __init__(self, release=None, log=print):
         self.given = () if release is None else (kept.key(release),)  # a release in memory: no record sees it
         self.log = log
-        self.release = trace.once(lambda: _release(release))
-        self._motion = trace.once(lambda: pose.Motion.of(self.release().rigged))
-        self.held = trace.once(lambda variant: holds.written(self.release().full, variant))
+        # functions of their own, not of this one, all of which each would count with in the records (trace.piece_of)
+        self.release = trace.once(partial(_release, release))
+        self._motion = trace.once(self._loaded)
+        self.held = trace.once(self._held)
         self.rays = trace.once(self._rays)
 
     @property
@@ -299,6 +297,12 @@ class Released:
 
     def model(self, variant):
         return self.release().model(variant)
+
+    def _loaded(self):
+        return pose.Motion.of(self.release().rigged)
+
+    def _held(self, variant):
+        return holds.written(self.release().full, variant)
 
     def _rays(self):
         """(counts, kinds, seen, fronts, frames) of rays.measured over the authored poses, every clip frame and the
@@ -353,6 +357,12 @@ def _given(given, more):
     return (*(given() if callable(given) else given), *more)
 
 
+def _judged(check):
+    """(ok, detail, the values per example) of a check."""
+    values = {}
+    return (*check(values), values)
+
+
 def run(source: Source, checks, log=print, rendered=None):
     """The check run: `checks` (names of CHECKS, or a source's own as `listed` takes them) over `source`, one
     after the other in their order, each logged as it ends. Returns ([{"name", "ok", "detail"}], [each check's values
@@ -364,17 +374,13 @@ def run(source: Source, checks, log=print, rendered=None):
         if runtime and rendered and not waited:
             rendered()
             waited = True
-
-        def judged(check=check):
-            values = {}
-            return (*check(values), values)
-
+        judge = partial(_judged, check)
         if source.keeps:
             passed = lambda found: found[0] is True  # noqa: E731
-            found = timing.timed(f"check: {name}", kept.result, kept_as(name), judged, *given(), keep=passed)
+            found = timing.timed(f"check: {name}", kept.result, kept_as(name), judge, *given(), keep=passed)
             cached = not kept.ran(kept_as(name))
         else:
-            found, cached = timing.timed(f"check: {name}", judged), False
+            found, cached = timing.timed(f"check: {name}", judge), False
         ok, detail, values = found
         measured.append(values)
         reused += cached

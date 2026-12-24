@@ -109,7 +109,8 @@ def test_momentum_towards_the_support_carries_the_centre_of_mass_over_its_edge_w
     along = np.array([0.8, 0.2, 0.0]) / R  # square to the line from the edge, towards the support over the top
     points = np.array([centre, centre])
     for factor, want in ((1.0, 0.0), (1.2, None), (0.8, None), (-1.0, -0.2)):
-        d, out = balance.carried(mass, centre, points, np.array([along, along]) * speed * factor, 0.0, SQUARE, ())
+        speeds = np.array([along, along]) * speed * factor
+        d, out = balance.carried(mass, centre, points, speeds, 0.0, balance.Base(SQUARE))
         assert np.allclose(out, (-1.0, 0.0))
         if want is not None:
             assert d == pytest.approx(want, abs=1e-9), factor
@@ -438,12 +439,12 @@ def test_a_body_that_swings_under_a_bar_as_gravity_swings_it_holds_by_its_moveme
             angle += speed * dt
     worlds = [about_bar(t, bar) @ world for t in turns]
     accel, turning = balance.moving(mass, worlds, False)
-    hands = np.array([[-0.2, 0.0], [0.2, 0.0]])
+    hands = balance.Base(np.array([[-0.2, 0.0], [0.2, 0.0]]))
     still, swinging = [], []
     for f in range(balance.SMOOTH + 1, len(worlds) - balance.SMOOTH - 1):  # the clip rests before and after its ends
         centre = mass.centre(worlds[f])
-        still.append(balance.pushed(centre, balance.STILL, balance.STILL, 2.3, 2.3, hands, [])[0])
-        swinging.append(balance.pushed(centre, accel[f], turning[f], 2.3, 2.3, hands, [])[0])
+        still.append(balance.pushed(centre, balance.STILL, balance.STILL, 2.3, 2.3, hands)[0])
+        swinging.append(balance.pushed(centre, accel[f], turning[f], 2.3, 2.3, hands)[0])
     assert min(still) < -0.45 and min(swinging) > -0.008, (min(still), min(swinging))
 
 

@@ -120,6 +120,7 @@ def check_seen(release, variant, motion, lattice, moving=None):
     m = release.model(variant)
     sk = m.skeleton
     V, J, W, F = rays.joined(m)
+    F.flags.writeable = False  # the same in every shot (gpu.py)
     cell = np.concatenate([layer.cell[layer.F[:, 0]] for layer in m.layers.values()]).astype(int)
     seen = rays.seen(V, F)
     shown = shots["shots"] + shots.get("lite", [])

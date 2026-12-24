@@ -9,15 +9,15 @@ it, so that an outline is a smooth line (ADR 23), on the lighter model too. The 
 copied.
 """
 
+from collections import Counter
 from dataclasses import dataclass, field, fields
 
 import numpy as np
-import yaml
 from scipy import ndimage, sparse
 from scipy.sparse import csgraph
 from scipy.spatial import cKDTree
 
-from . import catalog, geometry, meshops, model, parallel, voxel
+from . import catalog, geometry, meshops, model, parallel, tables, voxel
 from .paths import BUILD, CATALOG
 
 VARIANTS = ("full", "lite")
@@ -61,7 +61,7 @@ def load(path=CATALOG / "patches.yaml", structures=None):
     by_id = {s.id: s for s in structures or catalog.load()}
     used = {cell: instance for s in by_id.values() for instance, cell, _ in s.instances}
     entries, seen = [], {}
-    for raw in yaml.safe_load(open(path, encoding="utf-8"))["patches"]:
+    for raw in tables.read(path)["patches"]:
         raw, covering = dict(raw), []
         try:
             joined = _joined(entries, raw.pop("joins")) if "joins" in raw else []
@@ -336,22 +336,19 @@ class Faces:
 
 def _inward(V, F):
     """Smoothed inward direction of every face."""
-    N = meshops.vertex_normals(V, F)
+    N, own = meshops.vertex_normals(V, F), np.arange(len(V))
+    to, of = (np.concatenate([own, *(F[:, k] for k in ks)]) for ks in ((0, 1, 2, 1, 2, 0), (1, 2, 0, 0, 1, 2)))
     for _ in range(NORMAL_ROUNDS):
-        acc = N.copy()
-        for a, b in ((0, 1), (1, 2), (2, 0), (1, 0), (2, 1), (0, 2)):
-            np.add.at(acc, F[:, a], N[F[:, b]])
+        acc = np.stack([np.bincount(to, N[of, k], len(V)) for k in range(3)], axis=1)
         N = acc / np.maximum(np.linalg.norm(acc, axis=1, keepdims=True), 1e-12)
     n = N[F].mean(1)
     return -n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
 
 
 def _tidy(region, pairs, rounds=TIDY_ROUNDS):
-    a, b = pairs
+    face, beside = np.concatenate(pairs), np.concatenate(pairs[::-1])
     for _ in range(rounds):
-        count = np.zeros(len(region))
-        np.add.at(count, a, region[b])
-        np.add.at(count, b, region[a])
+        count = np.bincount(face, region[beside], len(region))
         region = np.where(count >= 2, True, np.where(count == 0, False, region))
     return region
 
@@ -374,8 +371,8 @@ def _near(lattice, exterior, points, distance=OUTSIDE):
 
 
 def _outside(model_, name, lattice, C, faces):
-    """Which of the `faces` of a layer, centred at C, lie on the body's outside: as the body it was carried from has
-    them (`Model.outside`), else within OUTSIDE of the free space around it."""
+    """Which of the `faces` of a layer, centred at C, lie on the body's outside: as the model says (`Model.outside`),
+    else within OUTSIDE of the free space around it."""
     if model_.outside:
         return model_.outside[name][faces]
     return _near(lattice, lattice.exterior(), C[faces])
@@ -389,10 +386,10 @@ def _structures(model_, structures=None):
     return out
 
 
-def _classify(model_, variant, entries, lattice, structures=None):
+def _classify(model_, variant, entries, lattice, structures=None, drawn=True):
     """Per layer: the entry each face shows (-1 none), its owner side and structure, and the unlisted pairs' face
-    counts. The regions are those of `_regions`; an unlisted pair counts the faces its reach covers, tidied face by
-    face, that no listed entry before it takes."""
+    counts. The regions are those of `_regions`, left out without `drawn`; an unlisted pair counts the faces its reach
+    covers, tidied face by face, that no listed entry before it takes."""
     owners = _owners(model_, entries)
     entries = [e for e in entries if variant in e.variants]
     by_id = _structures(model_, structures)
@@ -441,7 +438,8 @@ def _classify(model_, variant, entries, lattice, structures=None):
                     hit[:, active] |= deep[:, lab] & within
             reach[:, cand] = hit
             surface = Faces.of(V, F, welded)
-            shows = _regions(entries, variant, reach, soft, sid, side, surface)
+            if drawn:
+                shows = _regions(entries, variant, reach, soft, sid, side, surface)
             tidy = np.array([_tidy(r, (surface.a, surface.b)) for r in reach]).reshape(len(entries), len(F))
             taken = np.zeros(len(F), bool)
             for k, entry in enumerate(entries):
@@ -450,9 +448,9 @@ def _classify(model_, variant, entries, lattice, structures=None):
                 covers = [c.structure for e in entries if e is entry or entry.deep in e.joins for c in e.covering]
                 listed = np.isin(sid, covers)
                 taken |= hit & listed
-                for f in np.flatnonzero(hit & ~listed):
-                    key = (k, sid[f], side[f])
-                    unlisted[key] = unlisted.get(key, 0) + 1
+                left = np.flatnonzero(hit & ~listed)
+                for of, count in Counter(zip(sid[left].tolist(), side[left].tolist())).items():
+                    unlisted[k, *of] = unlisted.get((k, *of), 0) + count
         out[name] = (shows, side, sid, soft)
     return entries, out, unlisted
 
@@ -548,7 +546,7 @@ def apply(model_, variant, entries=None, lattice=None, structures=None, like=Non
                    np.flatnonzero(outside & np.isin(sid, sheet) & (side == "l"))) for sheet in sheets]  # fmt: skip
         groups = [g for g in groups if len(g[0])]
         layer, fcell, alike = _along(layer, fcell, groups, lattice, MIN_AREA[variant], variant == "lite", alike)
-        if like:
+        if variant == "full":
             outside = _near(lattice, lattice.exterior(), layer.V[layer.F].astype(np.float64).mean(1))
             model_.outside = {**model_.outside, name: outside}
         model_.layers[name] = cut(alike if like else layer, fcell)
@@ -562,7 +560,7 @@ def unlisted(model_, variant, entries=None, lattice=None, min_faces=MIN_FACES, s
     """Pairs the rays find but the patch list leaves out, not drawn: [{covering, deep, faces}], largest first."""
     entries = load() if entries is None else entries
     lattice = Lattice.load() if lattice is None else lattice
-    entries, _, found = _classify(model_, variant, entries, lattice, structures)
+    entries, _, found = _classify(model_, variant, entries, lattice, structures, drawn=False)
     by_id = _structures(model_, structures)
     out = [
         {"covering": _ids([s], side, by_id)[0], "deep": _ids(entries[k].deep, side, by_id), "faces": n}

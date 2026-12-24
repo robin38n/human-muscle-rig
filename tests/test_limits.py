@@ -254,7 +254,7 @@ def test_the_shapes_overlap_by_what_a_limb_lies_in_the_body(built):
     ]
     overlap = together.excess(poses)[:, lower].max(axis=1) + 0.012  # what these pairs may
     close = np.flatnonzero((overlap > -0.015) & (overlap < 0.05))[:120]
-    depth = np.array([np.where(solid.part == "lower", solid.depth(motion.solve(poses[n])), 0).max() for n in close])
+    depth = np.array([np.where(solid.parts["lower"], solid.depth(motion.solve(poses[n])), 0).max() for n in close])
     off = (overlap[close] - depth)[(depth > 0.002) & (depth < 0.04)]
     assert len(off) > 40
     assert abs(np.median(off)) < 0.008 and np.abs(off).max() < 0.04

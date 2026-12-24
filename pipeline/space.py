@@ -16,9 +16,8 @@ import pickle
 import time
 
 import numpy as np
-import yaml
 
-from . import bake, build, kept, limits, meshops, parallel, pose, rays, stretch, verify
+from . import bake, build, kept, limits, meshops, parallel, pose, rays, stretch, tables, verify
 from .checks import body
 from .paths import BUILD, RIG
 
@@ -179,7 +178,7 @@ class Judge:
         self.contacts, self.limbs = verify.Contacts(rigged), verify.Limbs(rigged, light)
         self.faces = {variant: body.Faces(m) for variant, m in self.models.items()}
         self.meshes = {variant: rays.joined(m) for variant, m in self.models.items()}
-        self.paths, self.rest = paths, [stretch.length(sk, p) for p in paths.values()]
+        self.paths, self.rest = paths, stretch.lengths_at_rest(sk, paths)
         self.name = {i.cell: i.id for i in rigged.instances}
         self.regions = {}
 
@@ -206,7 +205,7 @@ class Judge:
                 out["volume low"] = (volume[low], self.name.get(low, f"cell {low}"))
                 out["volume high"] = (volume[high], self.name.get(high, f"cell {high}"))
             V, J, W, F = self.meshes[variant]
-            back, hit, _ = rays.see_through(pose.skin(V, J, W, matrices), F)
+            back, hit, _ = rays.see_through(pose.skin(V, J, W, matrices), F, fronts=False)
             out["see-through" + tail] = (back / max(hit, 1), "")
         bad = self.contacts.crossed(q) > verify.CROSSING
         top = body.most_crossed(self.contacts, bad)
@@ -214,7 +213,8 @@ class Judge:
         for part, (k, depth) in body.deepest(self.limbs, self.limbs(matrices[None])[0]).items():
             cell = int(self.limbs.cell[self.limbs.points[k]])
             out[f"trunk {part}"] = (depth, self.name.get(cell, "") if depth > 0 else "")
-        ratios = [stretch.length(sk, p, q, world) / r for p, r in zip(self.paths.values(), self.rest)]
+        frames = stretch.Frames(sk, q, world)
+        ratios = [stretch.length(sk, p, frames=frames) / r for p, r in zip(self.paths.values(), self.rest)]
         ids = list(self.paths)
         out["stretch low"] = (min(ratios), ids[int(np.argmin(ratios))])
         out["stretch high"] = (max(ratios), ids[int(np.argmax(ratios))])
@@ -424,7 +424,7 @@ def renders(rigged, light, charts, log=print):
     build/space/renders/."""
     from . import blender_ops, fixtures, render
 
-    shots = yaml.safe_load(open(RIG / "shots.yaml", encoding="utf-8"))
+    shots = tables.read(RIG / "shots.yaml")
     look = {"highlightColor": shots["highlight_color"], "roleColors": shots["role_colors"],
             "xrayOpacity": shots["xray_opacity"]}  # fmt: skip
     release = build.Release(rigged, rigged, light, [], {})

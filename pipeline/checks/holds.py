@@ -288,6 +288,13 @@ class Feet:
                 "across": limbs.across(sk, heel, ball),
                 "under": [np.concatenate(p) for p in zip(*under)], "sole": [np.concatenate(p) for p in zip(*sole)],
             }  # fmt: skip
+            # how far from each joint the foot's vertices lie at rest: none lies lower than a joint less that
+            V, joints, weights = self.sides[side]["sole"]
+            reach = np.full(len(sk.names), -np.inf)
+            for k in range(joints.shape[1]):
+                own = weights[:, k] > 0
+                np.maximum.at(reach, joints[own, k], np.linalg.norm(V[own] - sk.positions[joints[own, k]], axis=1))
+            self.sides[side]["reach"] = reach
         self.named, self.mass = named, balance.segments(sk)
         layers = list((shown or m).layers.values())
         self.surface = [np.concatenate([la.V for la in layers]).astype(np.float64),
@@ -316,12 +323,16 @@ class Feet:
         support = balance.hull(P[P[:, 1] < TOUCH][:, [0, 2]])
         return balance.inside(support, self.mass.centre(world)[[0, 2]]) < balance.MARGIN
 
-    def measure(self, q, root, side):
+    def off_floor(self, world, side):
+        """Whether no point of a foot can lie within TOUCH of the floor."""
+        return bool((world[:, 1, 3] - self.sides[side]["reach"]).min() > TOUCH)
+
+    def measure(self, q, root, side, world=None):
         """{heel, ball: points (3,); low: heights of the heel's underside and of the ball; roll: degrees the sole
         is turned off level about its length; knee: metres the knee lies from the foot's line towards the body's
         middle (negative: away from it); touch: height of the lowest point of the foot}"""
         s, sk = self.sides[side], self.sk
-        world = pose.world_matrices(sk, q, root)
+        world = pose.world_matrices(sk, q, root) if world is None else world
         matrices = pose.skin_matrices(sk, world)
         heel, ball = (
             world[a.joint, :3, :3] @ np.asarray(a.offset) + world[a.joint, :3, 3] for a in (s["heel"], s["ball"])
@@ -396,6 +407,7 @@ def stance(m, named, setups, poses, clips, shown=None, not_bearing=None, feet=No
     for name, rotations, root, holds, setup, _loops in clips:
         ex_worst, ex_before = dict.fromkeys(STANCE_LIMITS, (0.0, "")), judged
         frames = anchors.clip_frames(m.skeleton, rotations, root, holds, named, setups.get(setup, {}))
+        worlds = pose.world_matrices(m.skeleton, rotations, root)
         bearing = {}  # frame: whether its feet held flat bear weight
         for side in Feet.SIDES:
             start = free = None  # where the foot was when it was first held flat, or came down unheld
@@ -404,18 +416,22 @@ def stance(m, named, setups, poses, clips, shown=None, not_bearing=None, feet=No
                     start = free = None
                     continue
                 entries = {a.name: (t, prop) for a, t, prop in frames[f].targets}
-                got = feet.measure(rotations[f], root[f], side)
+                flat = flat_on_floor(entries, side)
+                foot_held = any(a.endswith(side) and a.startswith(("heel", "ball", "toes")) for a in entries)
+                if not flat and (foot_held or feet.off_floor(worlds[f], side)):
+                    start = free = None
+                    continue
+                got = feet.measure(rotations[f], root[f], side, worlds[f])
                 where = f"{name} frame {f}, {side[1:]} foot"
-                if flat_on_floor(entries, side):
+                if flat:
                     if f not in bearing:
-                        flat = [s for s in Feet.SIDES if flat_on_floor(entries, s)]
-                        bearing[f] = feet.bears(rotations[f], root[f], entries, flat)
+                        sides = [s for s in Feet.SIDES if flat_on_floor(entries, s)]
+                        bearing[f] = feet.bears(rotations[f], root[f], entries, sides)
                     start, free = start or got, None
                     judge(ex_worst, where, got, start, bearing[f])
                     continue
                 start = None
-                foot_held = any(a.endswith(side) and a.startswith(("heel", "ball", "toes")) for a in entries)
-                if foot_held or got["touch"] > TOUCH:
+                if got["touch"] > TOUCH:
                     free = None
                     continue
                 free = free or got
