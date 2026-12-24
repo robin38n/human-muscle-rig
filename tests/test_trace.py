@@ -5,11 +5,12 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import threading
 from pathlib import Path
 
 import pytest
 
-from pipeline import carry, trace
+from pipeline import carry, parallel, trace
 
 REAL = Path(trace.__file__).parent
 LOCK = """version = 1
@@ -170,6 +171,12 @@ def test_a_record_names_the_functions_that_ran_and_the_top_level_of_their_module
     assert trace.changed(used) == []
 
 
+def test_only_the_code_that_a_record_names_is_read_to_compare_it(repo):
+    used = run(repo, "from pipeline import a\na.f(1)")
+    (repo / "pipeline" / "half_written.py").write_text("def (")
+    assert trace.changed(used) == []
+
+
 def test_comments_docstrings_and_formatting_change_no_record(repo):
     used = run(repo, "from pipeline import a\na.f(1)")
     edit(repo, "pipeline/a.py", '"""What f does."""', '"""Something else is said here."""\n    # and a comment')
@@ -283,6 +290,31 @@ def test_a_thread_that_opened_no_recording_is_recorded_with_the_work_that_is_ope
     """
     used = run(repo, work)
     assert "reads" in used["code"]["pipeline/a.py"] and "rig/data.yaml" in used["files"]
+
+
+def test_the_threads_of_a_pool_are_recorded_with_the_work_that_started_them_and_no_other_beside_it(monkeypatch):
+    """The build writes its files in two threads, each file with a record of its own: what the threads under one of them
+    ran stood in the records of the other's files too, and an edit to it made those anew."""
+    monkeypatch.setattr(parallel, "jobs", lambda: 2)
+    opened, done, seen = threading.Event(), threading.Event(), []
+
+    def beside():
+        with trace.recording(callers=0) as other:
+            other.told = True
+            opened.set()
+            done.wait()
+        seen.append(other.names())
+
+    thread = threading.Thread(target=beside)
+    thread.start()
+    opened.wait()
+    with trace.recording(callers=0) as work:
+        work.told = True
+        parallel.tmap(carry._alike, 2 * [{"a": {"thigh": {"flexion": 30}}}])
+    done.set()
+    thread.join()
+    assert "_alike" in work.record()["code"]["pipeline/carry.py"]
+    assert "pipeline/carry.py" not in seen[0]["code"]
 
 
 def test_what_happens_aside_is_in_no_record(repo):
@@ -509,8 +541,6 @@ def test_the_record_of_work_inside_other_work_names_what_made_it_and_who_takes_i
 
 
 def test_a_recording_opened_aside_takes_what_its_own_thread_does_and_not_what_a_helper_thread_does():
-    import threading
-
     opened, done, seen = threading.Event(), threading.Event(), []
 
     def beside():  # as the checks outside Python run beside the checks in their thread of their own

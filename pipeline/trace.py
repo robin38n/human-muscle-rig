@@ -37,8 +37,10 @@ FORMAT = 1
 WHOLE, TOP = "*", "<module>"  # a file's pieces beside its functions: all of it, and its own top level
 _EVENTS = sys.monitoring.events.PY_START | sys.monitoring.events.PY_RESUME
 _TOOL = sys.monitoring.PROFILER_ID
-_live = []  # the recordings open in this process, in any thread
-_own = threading.local()  # .stack: what this thread opened, innermost last; None for an aside
+_live = ()  # the recordings open in this process, in any thread: another tuple for each that opens or closes
+# .stack: what this thread opened, innermost last; None for an aside; .heir: for a thread that does a part of another
+# one's work, the recordings that take what that one did when it started it (`heirs`)
+_own = threading.local()
 _before = None  # the pipeline's files imported before the first recording: counted whole
 _beginning = threading.Lock()
 _began = None  # what the files of the pipeline's code were when the first recording opened: the code in memory
@@ -170,6 +172,7 @@ def _relative(path):
         or parts[0] == "node_modules"
         or "__pycache__" in parts
         or parts[-1] == ".DS_Store"
+        or parts[-1].startswith(".tmp.")  # what kept.py writes beside a file and moves there
     ):
         return None
     return "/".join(parts)
@@ -177,11 +180,24 @@ def _relative(path):
 
 def _targets():
     """The recordings that what happens in this thread belongs to: the one it opened last (none inside an aside), or,
-    for a thread that opened none, every open one but those opened aside, which take their own thread's work only."""
+    for a thread that opened none, those of the thread whose work it does (`heirs`); where none was named, every open
+    one but those opened aside, which take their own thread's work only."""
     stack = getattr(_own, "stack", None)
-    if not stack:
-        return tuple(r for r in _live if not r.alone)
-    return () if stack[-1] is None else (stack[-1],)
+    if stack:
+        return () if stack[-1] is None else (stack[-1],)
+    heir = getattr(_own, "heir", None)
+    return tuple(r for r in _live if not r.alone) if heir is None else heir
+
+
+def heirs():
+    """For threads that do a part of this one's work: a function for each to begin with (`initializer` of a pool), by
+    which what they do belongs to the recordings that take what this thread does now, and to no other work beside it."""
+    mine = _targets()
+
+    def begin():
+        _own.heir = mine
+
+    return begin
 
 
 def _sign(path):
@@ -300,11 +316,18 @@ class _Importer:
 
 
 def _sources():
+    """{file: (time, size)} of the pipeline's code as it is now."""
     return {
         "/".join(p.relative_to(ROOT).parts): (s.st_mtime_ns, s.st_size)
         for p in PACKAGE.rglob("*.py")
         for s in [_stat(p)]
     }
+
+
+def _source(file):
+    """What `_sources` says of one file as it is now, None for none there or for code that is not the pipeline's."""
+    signed = _sign(ROOT / file) if file.split("/")[0] == PACKAGE.name else None
+    return signed and tuple(signed)
 
 
 class Changed(RuntimeError):
@@ -361,21 +384,24 @@ class recording:
             stack[-1].covered = True
         self.alone = None in stack
         stack.append(self)
-        _live.append(self)
-        sys.monitoring.set_events(_TOOL, _EVENTS)
-        sys.monitoring.restart_events()
+        self._open(True)
         return self
 
     def __exit__(self, *_):
         stack = _own.stack
         stack.pop()
-        _live.remove(self)
         if stack and stack[-1] is not None:
             stack[-1].covered = False
-        if _live:
-            sys.monitoring.restart_events()
-        else:
-            sys.monitoring.set_events(_TOOL, 0)
+        self._open(False)
+
+    def _open(self, begins):
+        """List it among those that are open, or no longer, while other threads may do the same."""
+        global _live
+        with _beginning:
+            _live = tuple(r for r in _live if r is not self) + (self,) * begins
+            sys.monitoring.set_events(_TOOL, _EVENTS if _live else 0)
+            if _live:
+                sys.monitoring.restart_events()
 
     def names(self):
         """What was used so far, by name, and forgotten here: what a worker process hands back for `add`."""
@@ -420,9 +446,9 @@ class recording:
             names = self.names()
             self.add(names)  # kept: a recording may be read more than once
             self.told = False
-            now, code = _sources(), {}
+            code = {}
             for file, found in names["code"].items():
-                if now.get(file) != self.sources.get(file):
+                if _source(file) != self.sources.get(file):
                     raise Changed(f"{file} changed while the work ran")
                 known, classes = _pieces(file)
                 code[file] = {
@@ -574,32 +600,37 @@ def kind(file):
     return "folder" if stat.S_ISDIR(found.st_mode) else f"file of {found.st_size}"
 
 
-def state(files=(), folders=(), paths=(), code=()):
-    """The repository as records are compared with it: every piece of every file of the pipeline (and of the files
-    `code` names beside them), these files, folders and paths, the dependencies and the Python; and `whole`, one hash
-    of all the pipeline's code, which stays through an edit of comments, docstrings and formatting."""
+def _now(files, folders, paths, code):
+    """The repository as a record is compared with it: every piece of the files `code`, these files, folders and paths,
+    the dependencies and the Python."""
     with aside():
-        code = {file: _pieces(file)[0] for file in sorted({*_sources(), *code}) if (ROOT / file).is_file()}
         return {
             "format": FORMAT,
             "python": sys.version,
             "lock": lock(),
-            "code": code,
-            "whole": _hash(json.dumps({file: found[WHOLE] for file, found in code.items()})),
+            "code": {file: _pieces(file)[0] for file in code if (ROOT / file).is_file()},
             "files": {f: content(f) for f in files},
             "folders": {f: listing(f) for f in folders},
             "paths": {f: kind(f) for f in paths},
         }
 
 
+def state(files=(), folders=(), paths=(), code=()):
+    """The repository as any record is compared with it: every file of the pipeline (and those `code` names beside
+    them), these files, folders and paths, the dependencies and the Python; and `whole`, one hash of all the
+    pipeline's code, which stays through an edit of comments, docstrings and formatting."""
+    now = _now(files, folders, paths, sorted({*_sources(), *code}))
+    return {**now, "whole": _hash(json.dumps({file: found[WHOLE] for file, found in now["code"].items()}))}
+
+
 def changed(record, now=None):
     """What a record names that is no longer as it was, as a list of words ("code pipeline/pose.py slerp",
     "file rig/joints.yaml"); empty while the result made with it stands. `now`: a `state` that covers the record
-    (else the repository is read)."""
+    (else what the record names is read, and no more of the code than that)."""
     if now is None:
         if record.get("format") != FORMAT:
             return ["format"]
-        now = state(record["files"], record["folders"], record["paths"], record["code"])
+        now = _now(record["files"], record["folders"], record["paths"], record["code"])
     if record.get("format") != now["format"]:
         return ["format"]
     out = [name for name in ("python", "lock") if record[name] != now[name]]

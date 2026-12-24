@@ -1,7 +1,9 @@
-"""Worker processes for the parts of the build that split into independent pieces.
+"""Threads and worker processes for the parts of the build that split into independent pieces.
 
-Workers start fresh (spawn): forking a process that has loaded Blender or Accelerate is unsafe on macOS.
-They run at lower priority and by default on half the cores, so the build can run beside other work.
+Threads (`tmap`) share the arrays they work on, which suits what NumPy and SciPy do in long steps; in short ones they
+hold each other up at Python's lock. Workers start fresh (spawn): forking a process that has loaded Blender or
+Accelerate is unsafe on macOS. They run at lower priority and by default on half the cores, so the build can run beside
+other work.
 """
 
 import multiprocessing
@@ -10,6 +12,7 @@ import pickle
 import shutil
 import sys
 import tempfile
+import threading
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import contextmanager
@@ -33,6 +36,7 @@ def jobs():
 def _start(packed, recorded):
     if hasattr(os, "nice"):
         os.nice(10)
+    os.environ["PIPELINE_JOBS"] = "1"  # the other cores are its siblings'
     if recorded:  # before the setup and the work are imported: what they run at import counts too
         trace.recording(callers=0).__enter__()
     setup, args = pickle.loads(packed)
@@ -55,7 +59,7 @@ class Pool:
     def __init__(self, setup=None, args=(), max_workers=None):
         self.setup, self.args = setup, args
         self.workers = jobs() if max_workers is None else min(jobs(), max_workers)
-        self._pool = None
+        self._pool, self._starting = None, threading.Lock()
         self._setup_local = False
 
     def __enter__(self):
@@ -73,6 +77,16 @@ class Pool:
             self._pool = ProcessPoolExecutor(workers, mp_context=context, initializer=_start, initargs=started)
             self._pool.__enter__()
         return self._pool
+
+    def call(self, fn, item):
+        """`fn(item)` in one of the workers, for a thread that waits for it beside others."""
+        recordings = trace.open_here()
+        with self._starting:
+            pool = self._ensure_pool(self.workers, bool(recordings))
+        value, used = pool.submit(_work, fn, item, bool(recordings)).result()
+        for recording in recordings if used else ():
+            recording.add(used)
+        return value
 
     def imap(self, fn, items):
         items = list(items)
@@ -117,14 +131,39 @@ def imap(fn, items, setup=None, args=()):
         yield from pool.imap(fn, items)
 
 
+_thread = threading.local()  # .busy: whether this thread is one of `threads`
+
+
+def threads(count=None):
+    """A pool of threads (`jobs` of them by default) that share a part of this thread's work, which is recorded as if
+    this one did it (trace.heirs). In them `tmap` runs one after the other: the other cores are their siblings'."""
+    count_as_this = trace.heirs()
+
+    def begin():
+        _thread.busy = True
+        count_as_this()
+
+    return ThreadPoolExecutor(count or jobs(), initializer=begin)
+
+
 def tmap(fn, items, max_workers=None):
     """`fn(item)` in worker threads, in order: zero spawn/pickle overhead for NumPy/SciPy C loops and subprocesses."""
     items = list(items)
     workers = jobs() if max_workers is None else min(jobs(), max_workers)
-    if workers <= 1 or len(items) < 2:
+    if workers <= 1 or len(items) < 2 or getattr(_thread, "busy", False):
         return [fn(item) for item in items]
-    with ThreadPoolExecutor(min(workers, len(items))) as pool:
+    with threads(min(workers, len(items))) as pool:
         return list(pool.map(fn, items))
+
+
+# Numbers that a thread works out at once: a megabyte of double precision. They stay in its core's cache, and past that
+# Windows fetches the memory of every array anew and clears it, which cost four times the work itself.
+BLOCK = 125_000
+
+
+def runs(count, length):
+    """Slices of `length` that cut `count` items into runs, the last as long as is left: parts for `tmap`."""
+    return [slice(k, min(k + length, count)) for k in range(0, count, length)]
 
 
 @contextmanager

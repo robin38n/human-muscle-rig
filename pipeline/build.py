@@ -10,6 +10,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 
 import numpy as np
 
@@ -169,8 +170,16 @@ def _write_if_changed(path, data):
         path.write_bytes(raw)
 
 
-def _sync_dist(folder, expected):
-    """Remove any leftover files from earlier builds in `folder` that are not in `expected`."""
+def _forget_others(expected):
+    """Remove what earlier builds left of files that this one does not write: `expected` are the names of those it
+    does in dist/. The kept ones go with their stamps, which `pipeline status` would call stale for ever."""
+    _keep_only(DIST, expected)
+    _keep_only(BUILD / "artifacts", expected)
+    _keep_only(kept.where("artifacts").with_suffix(""), {f"{name}.json" for name in expected})
+
+
+def _keep_only(folder, expected):
+    """Remove the files in `folder` that are not in `expected`."""
     with trace.aside():
         if not folder.exists():
             return
@@ -353,27 +362,27 @@ def run(log=print):
         with timing.step("build: USDZ"):
             full_usdz_file = _cached_file(
                 meta["files"]["usdz"],
-                lambda dst: export_usd.write(str(dst), shipped, clips, meta),
+                partial(export_usd.write, m=shipped, clips=clips, info=meta),
                 full_digest,
                 clip_digests,
                 meta,
             )
             lite_usdz_file = _cached_file(
                 lighter["usdz"],
-                lambda dst: export_usd.write(str(dst), light, clips, meta, double_sided=True),
+                partial(export_usd.write, m=light, clips=clips, info=meta, double_sided=True),
                 lite_digest,
                 clip_digests,
                 meta,
             )
             bare_usdz_file = _cached_file(
                 lighter["usdzNoClips"],
-                lambda dst: export_usd.write(str(dst), light, [], meta, double_sided=True, animated=False),
+                partial(export_usd.write, m=light, clips=[], info=meta, double_sided=True, animated=False),
                 lite_digest,
                 meta,
             )
             _cached_file(
                 plain_head["usdz"],
-                lambda dst: export_usd.write(str(dst), release.head, [], meta, animated=False),
+                partial(export_usd.write, m=release.head, clips=[], info=meta, animated=False),
                 head_digest,
                 meta,
             )
@@ -382,7 +391,7 @@ def run(log=print):
                 fname = metadata.clip_files(meta["name"], clip["name"])["usdz"]
                 _cached_file(
                     fname,
-                    lambda dst, c=clip: export_usd.write(str(dst), carrier, [c], meta, rest_frame=False),
+                    partial(export_usd.write, m=carrier, clips=[clip], info=meta, rest_frame=False),
                     carrier_digest,
                     c_digest,
                     meta,
@@ -392,7 +401,7 @@ def run(log=print):
                 fname = props.files(name)["usdz"]
                 _cached_file(
                     fname,
-                    lambda dst, n=name, ms=meshes: export_usd.write_static(str(dst), n, ms, materials, meta),
+                    partial(export_usd.write_static, name=name, meshes=meshes, materials=materials, info=meta),
                     name,
                     meshes,
                     materials,
@@ -400,26 +409,27 @@ def run(log=print):
                 )
         return full_usdz_file.stat().st_size, lite_usdz_file.stat().st_size, bare_usdz_file.stat().st_size
 
-    with ThreadPoolExecutor(max_workers=1) as usd_pool:
+    # each file is kept by what its own writer runs: no function written here, which would count with all of this one
+    with ThreadPoolExecutor(max_workers=1, initializer=trace.heirs()) as usd_pool:
         usd_future = usd_pool.submit(_export_usd_all)
         with timing.step("build: GLB"):
             full_glb_file = _cached_file(
                 meta["files"]["glb"],
-                lambda dst: export_glb.write(dst, shipped, clips, meta),
+                partial(export_glb.write, m=shipped, clips=clips, info=meta),
                 full_digest,
                 clip_digests,
                 meta,
             )
             lite_glb_file = _cached_file(
                 lighter["glb"],
-                lambda dst: export_glb.write(dst, light, clips, meta, double_sided=True),
+                partial(export_glb.write, m=light, clips=clips, info=meta, double_sided=True),
                 lite_digest,
                 clip_digests,
                 meta,
             )
             _cached_file(
                 plain_head["glb"],
-                lambda dst: export_glb.write(dst, release.head, [], meta),
+                partial(export_glb.write, m=release.head, clips=[], info=meta),
                 head_digest,
                 meta,
             )
@@ -432,7 +442,7 @@ def run(log=print):
 
             def _do_meshopt(job):
                 fname, src = job
-                m_file = _cached_file(fname, lambda dst, s=src: compress(s, dst), src, *_meshopt_tool())
+                m_file = _cached_file(fname, partial(compress, src), src, *_meshopt_tool())
                 return m_file.stat().st_size
 
             full_small, lite_small = parallel.tmap(_do_meshopt, meshopt_jobs, max_workers=2)
@@ -444,7 +454,7 @@ def run(log=print):
                 fname = props.files(name)["glb"]
                 _cached_file(
                     fname,
-                    lambda dst, n=name, ms=meshes: export_glb.write_static(dst, n, ms, materials, meta),
+                    partial(export_glb.write_static, name=name, meshes=meshes, materials=materials, info=meta),
                     name,
                     meshes,
                     materials,
@@ -481,7 +491,7 @@ def run(log=print):
         _write_if_changed(
             DIST / meta["files"]["notice"], release_notice((ROOT / "NOTICE.md").read_text(encoding="utf-8"))
         )
-    _sync_dist(DIST, expected)
+    _forget_others(expected)
     write_record(DIST / meta["files"]["build"], meta, data)
     write_sums()
     log(f"{m.triangles} triangles, {len(m.skeleton.names)} joints, {len(m.instances)} structures, {len(clips)} clips")

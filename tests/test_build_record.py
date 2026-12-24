@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from pipeline import build
+from pipeline import build, kept
 from pipeline.paths import DIST
 
 NAME = build.NAME
@@ -19,6 +19,24 @@ built = pytest.mark.skipif(not (DIST / f"{NAME}.build.json").exists(), reason="b
 def git(folder, *args):
     command = ["git", "-C", str(folder), "-c", "user.name=test", "-c", "user.email=test@example.org", *args]
     subprocess.run(command, check=True, capture_output=True)
+
+
+def test_what_a_build_writes_no_more_goes_with_what_was_kept_of_it(tmp_path, monkeypatch):
+    """A setup taken out of the examples left its files' stamps behind, which `pipeline status` called stale from then
+    on."""
+    monkeypatch.setattr(build, "DIST", tmp_path / "dist")
+    monkeypatch.setattr(build, "BUILD", tmp_path / "build")
+    monkeypatch.setattr(kept, "build_of", lambda body: tmp_path / "build")
+    for name in ("new.glb", "old.glb"):
+        kept.file(f"artifacts/{name}", tmp_path / "build" / "artifacts" / name, lambda path: path.write_bytes(b"glb"))
+        (tmp_path / "dist" / "library").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "dist" / name).write_bytes(b"glb")
+    (tmp_path / "dist" / "library" / "old.json").write_text("{}")
+    kept.result("attachments", lambda: 1)
+    build._forget_others({"new.glb"})
+    assert sorted(kept.overview()) == ["artifacts", "attachments"] and kept.overview()["artifacts"][0] == 1
+    assert [p.name for p in (tmp_path / "build" / "artifacts").iterdir()] == ["new.glb"]
+    assert [p.name for p in (tmp_path / "dist").rglob("*")] == ["new.glb"]
 
 
 def test_the_state_of_a_checkout_is_its_commit_and_whether_the_tree_has_changes(tmp_path):

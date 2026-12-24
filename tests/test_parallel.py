@@ -1,3 +1,5 @@
+import threading
+
 import numpy as np
 import pytest
 
@@ -28,6 +30,20 @@ def test_reusable_pool_runs_setup_once_across_phases(monkeypatch):
 def test_tmap_preserves_order(monkeypatch):
     monkeypatch.setenv("PIPELINE_JOBS", "2")
     assert parallel.tmap(lambda x: x * x, [3, 1, 4, 2]) == [9, 1, 16, 4]
+
+
+def test_work_that_threads_share_starts_no_threads_of_its_own(monkeypatch):
+    monkeypatch.setenv("PIPELINE_JOBS", "2")
+
+    def who(_=None):
+        return threading.get_ident()
+
+    assert who() not in parallel.tmap(who, range(4))
+    assert parallel.tmap(lambda _: set(parallel.tmap(who, range(4))) == {who()}, range(4)) == 4 * [True]
+
+
+def test_runs_cut_a_count_into_parts_in_order():
+    assert parallel.runs(7, 3) == [slice(0, 3), slice(3, 6), slice(6, 7)] and parallel.runs(0, 3) == []
 
 
 def test_default_leaves_half_the_cores_free(monkeypatch):
