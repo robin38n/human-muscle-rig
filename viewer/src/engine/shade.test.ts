@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { beforeEach, expect, it, vi } from "vitest";
-import { SHADED, SHADE_LAYER, createShade } from "./shade";
+import { SHADE_LAYER } from "./model";
+import { SHADED, createShade } from "./shade";
 
 beforeEach(() => void vi.stubGlobal("matchMedia", () => ({ matches: false })));
 

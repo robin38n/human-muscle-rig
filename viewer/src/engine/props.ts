@@ -7,8 +7,8 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { Theme } from "./backdrop";
 import { grain } from "./foam";
 import type { Finish, Meta, PropSpec, Vec3 } from "./meta";
+import { SHADE_LAYER } from "./model";
 import { STRAP } from "./rings";
-import { SHADE_LAYER } from "./shade";
 import { Net, block, bow, rod, slot, tape } from "./shapes";
 
 /** A prop without a finish, or with one this viewer does not know: as metadata before 1.1.0 has them all. */

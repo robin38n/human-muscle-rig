@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sys
 
 from pipeline import kept, runtime, trace
@@ -80,6 +81,14 @@ def test_the_viewers_shots_take_every_bodys_library_in_and_the_skin_checks_nothi
     runtime.web(log=lambda *_: None)
     (shots, *skins), (after, *same) = keys
     assert shots != after and len(skins) == 4 and skins == same
+
+
+def test_the_engine_the_skin_checks_run_takes_nothing_else_of_the_viewer():
+    """Node runs model.ts as it stands, where it finds no file named without its ending, and the checks are kept by it
+    alone: an import that is no type would break them, or leave them standing when the file it names changes."""
+    assert [f for f in runtime.ENGINE if f.startswith("viewer/src/")] == ["viewer/src/engine/model.ts"]
+    engine = (runtime.ROOT / "viewer/src/engine/model.ts").read_text(encoding="utf-8")
+    assert re.findall(r'^import (?!type )[^;]*?"(\.[^"]+)"', engine, re.MULTILINE) == []
 
 
 def test_the_realitykit_checker_is_built_anew_when_its_build_script_is_newer(monkeypatch, tmp_path):

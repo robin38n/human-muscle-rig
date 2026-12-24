@@ -2,7 +2,12 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import type { Head, Meta, Mode, Pose, Quat, Variant, Vec3 } from "./meta";
-import { SHADE_LAYER } from "./shade";
+
+// The pipeline's skin checks run this file in Node as it stands (tools/viewer-skin-check.mjs) and are kept by it alone
+// (pipeline/runtime.py, ENGINE): of the viewer it takes types and nothing that runs.
+
+/** The three.js layer of what throws a shadow (shade.ts), besides being drawn. */
+export const SHADE_LAYER = 3;
 
 const SOFT_LAYERS = new Set(["muscles", "connective", "shell", "fat", "skin", "head", "head_skin"]);
 const _v = new THREE.Vector3();

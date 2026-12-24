@@ -3,9 +3,7 @@
 // picture whose four channels tell what is lower than four heights; each is then blurred as far as a shadow from that
 // height spreads. The floor (backdrop.ts) puts them together.
 import * as THREE from "three";
-
-/** The three.js layer of what throws a shadow, besides being drawn. */
-export const SHADE_LAYER = 3;
+import { SHADE_LAYER } from "./model";
 
 /** Metres from the middle of the shaded square to its sides: more than a body reaches from its own middle. */
 export const SHADED = 2;
