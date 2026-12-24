@@ -10,7 +10,7 @@ A rigged muscle figure built by script from BodyParts3D 4.0, exported as GLB, US
 - The repository names only the movements of its examples and of `motion/`: in files and commit messages a case is described by what the body does and by its numbers.
 - A pose a user sets within the joint limits is the model's use: fix what a measurement over the range shows to fail broadly and record what stays as a known limit; single odd results of dragging in the viewer get no effort.
 - Look at renders yourself before showing them to the owner.
-- Every change one can see on the model gets an entry in [docs/progress/README.md](docs/progress/README.md), together with the change itself and made as the head of that page says: what changed, what was measured, a picture before and after. Each change is told in one place only; everywhere else links to it.
+- Every change one can see on the model gets a page in [docs/progress](docs/progress/README.md), together with the change itself and made as its README says: what changed, what was measured, a picture before and after. Each change is told in one place only; everywhere else links to it.
 - [docs/adr/README.md](docs/adr/README.md) indexes the current decisions with their reasons and the known limits, one file per topic, rewritten in place: a changed decision rewrites its file and keeps its number, a new one takes the next free number, whatever ADR format a skill brings. What was measured goes in the commit body. CHANGELOG.md is written at release from the commit subjects since the last tag.
 
 ## Verify

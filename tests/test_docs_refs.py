@@ -11,8 +11,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 ADR = ROOT / "docs/adr"
+PROGRESS = ROOT / "docs/progress"
 DOCS = [ROOT / n for n in ("README.md", "CLAUDE.md", "CHANGELOG.md", "NOTICE.md")]
-DOCS += sorted((ROOT / "docs").glob("*.md")) + sorted(ADR.glob("*.md"))
+DOCS += sorted((ROOT / "docs").glob("*.md")) + sorted(ADR.glob("*.md")) + sorted(PROGRESS.glob("*.md"))
 CODE_DIRS = ("pipeline/", "tests/", "tools/", "viewer/src/", "rig/", "catalog/", "schema/")
 CODE_SUFFIXES = {".py", ".ts", ".svelte", ".mjs", ".js", ".swift", ".yaml", ".yml", ".json", ".css", ".md"}
 TEXT = CODE_SUFFIXES | {".txt", ".toml"}
@@ -118,6 +119,14 @@ def test_adr_files_carry_their_number_and_the_index_lists_them():
     assert {p.name for p in files} <= {Path(t.split("#")[0]).name for t in linked if "/" not in t}
 
 
+def test_every_visible_change_has_a_page_and_the_index_lists_it():
+    pages = sorted(p.stem for p in PROGRESS.glob("*.md") if p.name != "README.md")
+    index = (PROGRESS / "README.md").read_text(encoding="utf-8")
+    assert sorted(re.findall(r"\]\((\d{4}-\d\d-[\w-]+)\.md\)", index)) == pages
+    made = {p.stem for p in PROGRESS.iterdir() if p.suffix in (".jpg", ".json")}
+    assert made <= set(pages), "a picture without its page"
+
+
 def test_decisions_cited_as_adr_name_a_file():
     bad, cited = [], 0
     decisions = (ADR / "02-founding-decisions-d1-to-d5.md").read_text(encoding="utf-8")
@@ -154,6 +163,7 @@ def test_the_version_is_one():
         "uv.lock": r'^name = "human-muscle-rig"\nversion = "(.+)"',
         "CHANGELOG.md": r"^## (\d+\.\d+\.\d+)",
         "README.md": r"last release, (\d+\.\d+\.\d+)",
+        "docs/progress/README.md": r"^## (\d+\.\d+\.\d+)",
         "docs/INTEGRATION.md": r'^ "version": "(.+)"',
         ".github/ISSUE_TEMPLATE/bug_report.yml": r"placeholder: (\d+\.\d+\.\d+)",
     }
