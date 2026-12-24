@@ -17,7 +17,9 @@
     "viewer:skin-check": "node tools/viewer-skin-check.mjs",
     "readme:pictures": "node tools/readme-pictures.mjs",
     "validate:gltf": "node tools/validate-gltf.mjs unreleased/dist/human-muscle-rig.glb",
-    "check": "prettier --check viewer tools && pnpm --dir viewer check",
+    "check": "pnpm run --no-bail \"/^check:/\"",
+    "check:style": "prettier --check viewer tools",
+    "check:types": "pnpm --dir viewer check",
     "format": "prettier --write viewer tools",
     "test": "pnpm --dir viewer test"
   },
