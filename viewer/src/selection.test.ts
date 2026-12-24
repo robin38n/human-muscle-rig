@@ -59,7 +59,7 @@ describe("shownOn", () => {
     expect(shownOn(withHead, "full").has("tlf")).toBe(true);
     expect(shownOn(withHead, "full", "plain").has("tlf")).toBe(false);
     expect(shownOn(withHead, "full", "plain").has("gluteus_r")).toBe(true);
-    expect(shownOn(withHead, "full", "shaved").has("tlf")).toBe(true);
+    expect(shownOn(withHead, "full", "cropped").has("tlf")).toBe(true);
     expect([...shownOn(meta, "full", "plain")]).toEqual([...shownOn(meta, "full")]); // files without a plain head
   });
 });

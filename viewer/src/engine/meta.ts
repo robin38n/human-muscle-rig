@@ -7,8 +7,8 @@ export type Lang = "en" | "de";
 export type Mode = "normal" | "xray" | "isolate";
 /** The full model, or the lighter one beside it (`Meta.variants`). */
 export type Variant = "full" | "lite";
-/** The full model's head: as it is, without the hair on its skin, or the plain one in its place (`Meta.plainHead`). */
-export type Head = "face" | "shaved" | "plain";
+/** The full model's head: as it is, its hair cropped to the skin, or the plain one in its place (`Meta.plainHead`). */
+export type Head = "face" | "cropped" | "plain";
 
 export interface Names {
   en: string;
@@ -485,4 +485,4 @@ export const choicesOf = (meta: Meta): Layer[] => layersOf(meta).filter((l) => !
 
 /** The structures a head leaves out of the full model and its cover. */
 export const withoutOn = ({ plainHead }: Meta, head: Head): string[] =>
-  head === "shaved" ? ["hair"] : head === "plain" ? (plainHead?.replaces ?? []) : [];
+  head === "cropped" ? ["hair"] : head === "plain" ? (plainHead?.replaces ?? []) : [];

@@ -29,7 +29,7 @@ export interface Hmr {
   /** Show the mirror image of what is shown; not while the Joints tab is open. */
   setOtherSide(on: boolean): void;
   setLayers(flags: Record<string, boolean>): void;
-  /** The full model's head with its face, with or without hair, or the plain one (`plainHead` of the metadata). */
+  /** The full model's head with its face, its hair as it is or cropped, or the plain one (`plainHead` of the metadata). */
   setHead(head: Head): void;
   /** Resolves once shown: a clip of the library or the open file first has its frames placed. */
   setPose(request: PoseRequest): Promise<void>;

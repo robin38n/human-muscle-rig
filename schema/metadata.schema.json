@@ -332,7 +332,7 @@
         "defaultColor": {"$ref": "#/$defs/rgb"},
         "cells": {"$ref": "#/$defs/cellRange"},
         "moreCells": {"description": "Further ranges of cells of the layer, each first and last, beside `cells`.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/cellRange"}},
-        "with": {"description": "Shown with this layer, not one of those to choose from: the hair with the skin. Leave its part out for a head without hair, lashes and the single hairs of the brows.", "$ref": "#/$defs/id"},
+        "with": {"description": "Shown with this layer, not one of those to choose from: the hair with the skin. Leave its part out for cropped hair, without lashes and the single hairs of the brows.", "$ref": "#/$defs/id"},
         "triangles": {"type": "integer"}
       }
     },

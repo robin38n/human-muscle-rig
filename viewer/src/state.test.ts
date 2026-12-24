@@ -112,7 +112,7 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
       expect(hair.mesh.visible).toBe(true);
       v.setHead("plain");
       expect(hair.mesh.visible).toBe(false);
-      v.setHead("shaved"); // its part stays for the lashes (engine/head.test.ts)
+      v.setHead("cropped"); // its part stays for the lashes (engine/head.test.ts)
       expect(hair.mesh.visible).toBe(true);
       v.setCompare(true);
       expect(hair.mesh.visible).toBe(false);

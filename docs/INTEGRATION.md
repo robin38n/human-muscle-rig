@@ -215,10 +215,10 @@ struct Morph: Decodable { let name, joint, against: String; let row, column: Int
 }
 ```
 
-The skin is one closed surface in nine structures, each with a cell of its own: `skin` (the body's), `skin_head` (from under the jaw up), `scalp`, `lips`, `eyebrows`, `nails`, and the front of the eyes, `eye_front`, `iris_front` and `pupil_front`, over which the skin runs on just in front of the eyeballs. Give `skin` and `skin_head` the same paint. The part `hair` holds `hair` and `eyelashes`, with the single hairs of the brows in the cell of `eyebrows` and the line of her parting in that of `scalp`; without it the head looks shaved.
+The skin is one closed surface in nine structures, each with a cell of its own: `skin` (the body's), `skin_head` (from under the jaw up), `scalp`, `lips`, `eyebrows`, `nails`, and the front of the eyes, `eye_front`, `iris_front` and `pupil_front`, over which the skin runs on just in front of the eyeballs. Give `skin` and `skin_head` the same paint. The part `hair` holds `hair` and `eyelashes`, with the single hairs of the brows in the cell of `eyebrows`; without it the hair looks cropped.
 
 **Another person** is a few cells: skin in `skin` and `skin_head`, with `lips` a little darker and redder; hair in `hair`, `scalp`, `eyebrows` and `eyelashes`; eyes in `iris_front`.
-Keep each one's `shadeMin` and `fades` and repaint what fades into the skin with it, and no border shows (Highlighting: rewrite the palette).
+Keep each one's `shadeMin` and `fades` and repaint what fades into the skin with it, and no border shows (Highlighting: rewrite the palette). For a bald head leave the part `hair` out and fill every row of `scalp` with the skin's colour.
 
 The fat beneath the skin has eleven structures: `subcutaneous_fat_chest`, `_abdomen` (with the flanks), `_back`, `_buttocks` (with the hips), `_upper_arm`, `_thigh`, `_thin` (forearms and lower legs), `_neck`, `_head`, `_hand` and `_foot`. Lids, lips, ears, nose and nails have none beneath them. Hide `_thin`, `_neck`, `_head`, `_hand` and `_foot` to show the main depots over the muscles. All take paint like any other structure and belong to the soft layers' veil in x-ray. The lighter model has neither layer.
 

@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import type { Head, Meta } from "./meta";
 import { deepCells, leaveOut, type Model } from "./model";
 
-// The head with its face, shaved or the plain one, and structures taken away: which faces of the full model's meshes are
+// The head with its face, cropped or the plain one, and structures taken away: which faces of the full model's meshes are
 // drawn, and which structures lie deep.
 const CELLS = 16;
 const meta = {
@@ -51,11 +51,11 @@ it("finds what lies deep by the shade baked into it", () => {
   expect([...deepCells(model as unknown as Model, meta)]).toEqual([3]); // the other is dark on one side alone
 });
 
-it("leaves out the hair alone on the shaved head, not the lashes that lie in its part", () => {
+it("leaves out the hair alone on the cropped head, not the lashes that lie in its part", () => {
   const { hair } = Object.fromEntries([layer("hair", [5, 6, 5])]);
   const model = { layers: { hair } } as unknown as Model;
   const drawn = () => [...(hair.mesh.geometry.index!.array as Uint16Array)];
-  leaveOut(model, meta, "shaved");
+  leaveOut(model, meta, "cropped");
   expect(drawn()).toEqual([3, 4, 5]);
   leaveOut(model, meta, "plain");
   expect(drawn()).toEqual([]);

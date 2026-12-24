@@ -57,7 +57,7 @@ export interface DebugState {
   theme?: Theme; // as shown, with "system" resolved
   scene?: SceneOptions; // states copied before theme and scene were recorded lack both, before the centre of mass lack that
   layers: Record<string, boolean>;
-  head?: Head; // the full model's head, with its face, shaved or plain; without it as it is
+  head?: Head; // the full model's head, with its face, cropped or plain; without it as it is
   highlight: string[]; // structure ids
   hidden?: string[]; // structures taken away, by id; left out where there are none
   stretched?: boolean; // the stretched structures shown; states copied before it was recorded lack it
