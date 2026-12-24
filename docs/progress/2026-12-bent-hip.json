@@ -1,0 +1,61 @@
+{
+  "states": ["Release 1.1.0", "Release 1.1.1"],
+  "rows": [
+    {
+      "label": "Male body, hips bent by 115 degrees, from the side: the tensor fasciae latae in red",
+      "body": "male",
+      "angles": {
+        "thigh_r": {
+          "flexion": 115
+        },
+        "thigh_l": {
+          "flexion": 115
+        },
+        "shin_r": {
+          "flexion": 125
+        },
+        "shin_l": {
+          "flexion": 125
+        },
+        "upper_arm_r": {
+          "flexion": 150
+        },
+        "upper_arm_l": {
+          "flexion": 150
+        }
+      },
+      "highlight": ["tensor_fasciae_latae_r"],
+      "view": [-78, 8],
+      "center": [-0.087, 0.85, 0.1],
+      "height": 0.38
+    },
+    {
+      "label": "Female body, hips bent by 115 degrees, from the side: the tensor fasciae latae in red",
+      "body": "female",
+      "angles": {
+        "thigh_r": {
+          "flexion": 115
+        },
+        "thigh_l": {
+          "flexion": 115
+        },
+        "shin_r": {
+          "flexion": 125
+        },
+        "shin_l": {
+          "flexion": 125
+        },
+        "upper_arm_r": {
+          "flexion": 150
+        },
+        "upper_arm_l": {
+          "flexion": 150
+        }
+      },
+      "highlight": ["tensor_fasciae_latae_r"],
+      "view": [-78, 8],
+      "center": [-0.08, 0.79, 0.09],
+      "height": 0.38
+    }
+  ]
+}
