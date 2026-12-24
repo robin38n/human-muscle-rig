@@ -142,6 +142,8 @@ def repo(tmp_path, monkeypatch):
     monkeypatch.setattr(trace, "ROOT", tmp_path)
     monkeypatch.setattr(trace, "PACKAGE", tmp_path / "pipeline")
     monkeypatch.setattr(trace, "_parsed", {})
+    monkeypatch.setattr(trace, "_known", None)
+    monkeypatch.setattr(trace, "_found", {})
     return tmp_path
 
 
@@ -183,6 +185,43 @@ def test_comments_docstrings_and_formatting_change_no_record(repo):
     edit(repo, "pipeline/a.py", "return b.g(x) + LIMIT  # a comment", "return (b.g( x )\n        + LIMIT)")
     edit(repo, "pipeline/a.py", '"""A module."""', "# no docstring any more")
     assert trace.changed(used) == []
+
+
+def test_a_source_is_taken_apart_once_for_all_processes_and_again_when_it_changes(repo, monkeypatch):
+    apart, asked = trace.pieces, []
+    monkeypatch.setattr(trace, "pieces", lambda source: asked.append(source) or apart(source))
+
+    def later():  # as a process that begins now
+        monkeypatch.setattr(trace, "_parsed", {})
+        monkeypatch.setattr(trace, "_known", None)
+        monkeypatch.setattr(trace, "_found", {})
+        asked.clear()
+
+    used = run(repo, "from pipeline import a\na.f(1)")
+    assert trace.changed(used) == [] and not asked  # the process of the work left what it found
+    source = (repo / "pipeline/a.py").read_text()
+    edit(repo, "pipeline/a.py", "return b.g(x) + LIMIT", "return LIMIT + b.g(x)")
+    later()
+    assert trace.changed(used) == ["code pipeline/a.py f"] and asked == [(repo / "pipeline/a.py").read_text()]
+    later()  # who only asked left nothing
+    assert trace.changed(used) == ["code pipeline/a.py f"] and len(asked) == 1
+    (repo / "pipeline/a.py").write_text(source)
+    later()
+    assert trace.changed(used) == [] and not asked
+    (repo / trace.KNOWN).write_text('{"pipeline/a.py": ["')  # a file that is none counts for nothing
+    later()
+    assert trace.changed(used) == [] and source in asked
+
+
+def test_a_file_of_split_sources_that_is_held_open_ends_no_work(repo, monkeypatch):
+    def refused(*_, **__):
+        raise PermissionError("held by a virus scanner")
+
+    monkeypatch.setattr(trace.os, "replace", refused)
+    monkeypatch.setattr(Path, "unlink", refused)
+    trace._pieces("pipeline/a.py")
+    trace._hand_on()
+    assert trace._found  # a later record leaves it
 
 
 def test_an_edit_counts_where_the_code_ran_and_only_there(repo):

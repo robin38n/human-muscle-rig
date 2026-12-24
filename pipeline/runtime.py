@@ -10,9 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 
-from . import kept, metadata, parallel, stages, trace
-from .build import NAME
-from .paths import BODIES, BUILD, DIST, ROOT, build_of
+from . import kept, parallel, stages, trace
+from .paths import BODIES, BUILD, DIST, NAME, ROOT, build_of, lite_files
 
 # what the viewer is built from, as tools/viewer-session.mjs keys its bundle (BUNDLE_INPUTS)
 VIEWER = (
@@ -146,7 +145,7 @@ def _web():
     """Screenshots of every shot and the three.js skinning check of both models' GLBs, as tasks (`_task`)."""
     node = node_version()
     meta_path = DIST / f"{NAME}.json"
-    lighter = metadata.lite_files(NAME)
+    lighter = lite_files(NAME)
     shots_out = BUILD / "renders" / "web"
 
     def tools(*names):
@@ -217,7 +216,7 @@ def _realitykit():
         return []
     binary, sources, script = _checker()
     meta, fixtures = DIST / f"{NAME}.json", BUILD / "verify"
-    lighter = metadata.lite_files(NAME)
+    lighter = lite_files(NAME)
     macos = platform.mac_ver()[0]
     rk_files = [
         *sources,

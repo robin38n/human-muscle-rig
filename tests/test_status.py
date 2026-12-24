@@ -1,5 +1,8 @@
 """`pipeline status`: what it reports as fresh or stale, and the command it names next."""
 
+import subprocess
+import sys
+
 from pipeline import kept, runtime, sources, status
 
 KEPT = {"geometry": (1, 0, None), "build": (1, 0, None), "render": (1, 0, None), "runtime": (7, 0, None)}
@@ -37,6 +40,13 @@ def test_status_sends_a_stage_that_does_not_stand_or_was_never_kept_to_all(monke
     assert status.collect()["next"] == "uv run python -m pipeline all"
     monkeypatch.setattr(kept, "overview", lambda: KEPT)  # only `all` keeps the checks
     assert status.collect()["next"] == "uv run python -m pipeline all"
+
+
+def test_status_loads_none_of_the_code_that_builds():
+    """It is asked for before every other command: SciPy and the modules that build took two thirds of its time."""
+    ask = "import sys; from pipeline import status; print(*sys.modules)"
+    loaded = subprocess.run([sys.executable, "-c", ask], capture_output=True, text=True, check=True, cwd=runtime.ROOT)
+    assert not {"scipy", "pipeline.build", "pipeline.metadata", "pipeline.model"} & set(loaded.stdout.split())
 
 
 def test_the_sources_are_found_where_fetch_keeps_them(monkeypatch, tmp_path):

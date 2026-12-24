@@ -47,6 +47,9 @@ _began = None  # what the files of the pipeline's code were when the first recor
 _stat = os.stat
 _imports = {}  # {module: the names of what importing it ran and read}, of those imported since
 _parsed = {}
+KNOWN = Path(".cache") / "pieces.json"  # the pieces of the sources as earlier processes found them (`_split`)
+_known, _found = None, {}  # what it holds, once that is asked for, and what this process found besides
+_knowing = threading.Lock()
 _hashed = {}  # {file: ((time, size), content)}: a file is hashed once while it stays as it is
 
 
@@ -121,13 +124,58 @@ def piece_of(qualname, known, classes):
     return TOP if name in classes else WHOLE
 
 
+_SPLITTER = _hash(Path(__file__).read_bytes(), sys.version)  # what else the pieces of a source come from
+
+
+def _left():
+    """{file: [what its pieces come from, the pieces, the classes]}, as earlier processes left them (KNOWN)."""
+    try:
+        return json.loads((ROOT / KNOWN).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _split(file, source):
+    """`pieces` of a file's source, as an earlier process found them where it was the same: taking a source apart takes
+    a hundred times as long as reading it, and every command needs the pieces of most files."""
+    global _known
+    made_from = _hash(_SPLITTER, source)
+    with _knowing:
+        if _known is None:
+            _known = _left()
+        if _known.get(file, [None])[0] != made_from:
+            found, classes = pieces(source)
+            _known[file] = _found[file] = [made_from, found, sorted(classes)]
+        _, found, classes = _known[file]
+    return found, set(classes)
+
+
+def _hand_on():
+    """Leave what this process found in the sources to those after it. A record does: a process that only asks whether
+    results stand (`pipeline status`) writes no file."""
+    path = ROOT / KNOWN
+    with _knowing:
+        if _found:
+            tmp = path.with_name(f".tmp.{os.getpid()}.{path.name}")
+            try:
+                try:
+                    path.parent.mkdir(exist_ok=True)
+                    tmp.write_text(json.dumps(_left() | _found), encoding="utf-8")
+                    os.replace(tmp, path)
+                    _found.clear()
+                finally:
+                    tmp.unlink(missing_ok=True)
+            except OSError:  # another process holds one of the two just now: a later record leaves it
+                pass
+
+
 def _pieces(file):
     """`pieces` of a file of the repository (by its path relative to it), read once while the file stays as it is."""
     path = ROOT / file
     at = _stat(path)
     found = _parsed.get(file)
     if not found or found[0] != (at.st_mtime_ns, at.st_size):
-        found = _parsed[file] = ((at.st_mtime_ns, at.st_size), pieces(path.read_text(encoding="utf-8")))
+        found = _parsed[file] = ((at.st_mtime_ns, at.st_size), _split(file, path.read_text(encoding="utf-8")))
     return found[1]
 
 
@@ -454,6 +502,7 @@ class recording:
                 code[file] = {
                     p: known[p] for p in sorted({n if n == WHOLE else piece_of(n, known, classes) for n in found})
                 }
+            _hand_on()
             files = set(names["files"]) - set(leave)
             for file in sorted(files - set(names["wrote"])):
                 if _sign(ROOT / file) != names["files"][file]:

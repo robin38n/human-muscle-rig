@@ -23,7 +23,7 @@ from . import (
     stretch,
     tables,
 )
-from .paths import BODY, CARRIED, RIG, ROOT
+from .paths import BODY, CARRIED, RIG, ROOT, lite_files
 
 SIDE = {"r": "right", "l": "left", "m": "midline"}
 ROLES = ("drives", "assists", "holds")  # the roles `use` gives; `stretched` comes from the pose
@@ -43,16 +43,6 @@ def _fma(structure, side):
         name = re.sub(r"\bright\b", "left", part.name) if side == "l" else part.name
         ids.add(_concepts().get(name) or _concepts()[part.name])
     return sorted(ids, key=lambda s: int(s[3:]))
-
-
-def lite_files(name):
-    """The lighter model's files, beside the full ones: `usdzNoClips` is the USDZ without the examples' timeline."""
-    return {
-        "glb": f"{name}.lite.glb",
-        "glbMeshopt": f"{name}.lite.meshopt.glb",
-        "usdz": f"{name}.lite.usdz",
-        "usdzNoClips": f"{name}.lite.noclips.usdz",
-    }
 
 
 def head_files(name):

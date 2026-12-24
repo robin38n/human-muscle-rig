@@ -31,3 +31,13 @@ def dist_of(body):
 BUILD = build_of(BODY)
 DIST = dist_of(BODY)
 NAME = f"{PROJECT}.{BODY}" if CARRIED else PROJECT  # what every file of its release is named by
+
+
+def lite_files(name):
+    """The lighter model's files, beside the full ones: `usdzNoClips` is the USDZ without the examples' timeline."""
+    return {
+        "glb": f"{name}.lite.glb",
+        "glbMeshopt": f"{name}.lite.meshopt.glb",
+        "usdz": f"{name}.lite.usdz",
+        "usdzNoClips": f"{name}.lite.noclips.usdz",
+    }
