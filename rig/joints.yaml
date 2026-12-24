@@ -489,8 +489,9 @@ binding:
   #   closed   metres to either side up to which gaps in what is beneath are bridged
   #   trunk    true where that goes round the body and is closed level by level
   #   contact  what sinking in and standing off cost, where less than for the others (laid.CONTACT): as firm as those the
-  #            back of the deltoid came out in points with the arm 130 behind, and the rhomboids took on 1.26 of their volume
-  #   volume   what being thinner and thicker than its volume asks costs, where more than for the others (laid.VOLUME)
+  #            back of the deltoid came out in points with the arm 130 behind
+  #   volume   what being thinner and thicker than its volume asks costs, where more than for the others (laid.VOLUME): as
+  #            cheap as those the rhomboids took on 1.3 of their volume
   #   poses    those it is laid in, where not the arm's
   laid:
     # the arm all round the shoulder, by itself and with the shoulder lifted, as in a hang and a shrug, and the blade
@@ -536,14 +537,15 @@ binding:
       rhomboids:
         under: [ribs, intercostals, cervical_vertebrae, thoracic_vertebrae, erector_spinae, deep_spinal_muscles, splenius,
                 semispinalis_capitis, serratus_posterior_inferior, serratus_anterior]
-        joints: [spine_03, spine_04, spine_05, neck_01, neck_02, scapula, blade_root, blade_angle, blade_top]
+        joints: [spine_03, spine_04, spine_05, neck_01, neck_02, scapula, blade_root, blade_angle, blade_top, shoulder,
+                 acromion, clavicle]
         ends:
           - {bones: [scapula], within: 0.004, joints: [scapula, blade_root, blade_angle, blade_top]}
           - {bones: [cervical_vertebrae, thoracic_vertebrae], within: 0.006,
              joints: [spine_03, spine_04, spine_05, neck_01, neck_02]}
         closed: 0.012
         trunk: true
-        contact: [20000, 4000]
+        volume: [6, 12]
       latissimus_dorsi:
         under: [ribs, intercostals, costal_cartilage, sternum, thoracic_vertebrae, lumbar_vertebrae, sacrum, hip_bone,
                 erector_spinae, thoracolumbar_fascia, serratus_posterior_inferior, serratus_anterior, external_oblique,

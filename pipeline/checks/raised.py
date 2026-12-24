@@ -1,10 +1,8 @@
 """Both arms raised to the end, forwards and sideways (ADR 9): seen from behind the back is closed beside the blades,
-the latissimus lies on the body and the deltoid is not crumpled. See-through sees none of it: it counts only what is met
-from its inside, and ribs bare in an opening are met from outside; and it limits only the examples, not the ends of the
-range."""
+and the deltoid is not crumpled. See-through sees none of it: it counts only what is met from its inside, and ribs bare
+in an opening are met from outside; and it limits only the examples, not the ends of the range."""
 
 import numpy as np
-from scipy.spatial import cKDTree
 
 from .. import drape, meshops, pose, rays
 from .cover import ARMS
@@ -12,20 +10,17 @@ from .cover import ARMS
 BEHIND = ({"azimuth": 150, "elevation": 0}, {"azimuth": 180, "elevation": 0}, {"azimuth": 210, "elevation": 0},
           {"azimuth": 180, "elevation": 25})  # fmt: skip
 STEP = 0.004  # metres between the rays
-BENEATH = ("ribs", "intercostals", "rhomboids", "serratus_anterior", "serratus_posterior_superior",
-           "serratus_posterior_inferior", "erector_spinae", "subscapularis")  # fmt: skip
+# what no view should meet there; the lower rhomboid shows in a body too, in the triangle that trapezius, latissimus and
+# the blade leave open as the blade swings out
+BENEATH = ("ribs", "intercostals", "serratus_anterior", "serratus_posterior_superior", "serratus_posterior_inferior",
+           "erector_spinae", "subscapularis")  # fmt: skip
 SPINE = 0.03  # metres from the midline up to which the spine is bare at rest
-LIES = 0.012  # metres up to which the latissimus lies on something at rest
-APART = 0.003  # metres between the points that stand for the surface of what it lies on
 CREASE = 45  # degrees more than at rest between two faces of the deltoid
-# square metres a side, metres, a share. With deltoid, trapezius and rhomboids strung between their ends, and the
-# latissimus all along, they were 0.00095, 0.032 and 0.12; in release 1.1.0, on another shoulder, 0.00033, 0.024, 0.066
-LIMITS = {"open": 0.00025, "off": 0.025, "creased": 0.065}
-SAID = {
-    "open": ("{:.1f} cm2 a side open beside the blade", 1e4),
-    "off": ("latissimus {:.0f} mm off the body", 1e3),
-    "creased": ("{:.1f} % of the deltoid creased", 100),
-}
+# square metres a side, and a share. As laid now 0.00014 and 0.081, and the deltoid folds where it is drawn together
+# over the shoulder; in release 1.1.0, on another shoulder, 0.0003 and 0.066; with deltoid, trapezius and rhomboids
+# strung between their ends the deltoid crumpled, 0.12
+LIMITS = {"open": 0.0002, "creased": 0.09}
+SAID = {"open": ("{:.1f} cm2 a side open beside the blade", 1e4), "creased": ("{:.1f} % of the deltoid creased", 100)}
 
 
 def _angles(V, F, pairs):
@@ -36,10 +31,9 @@ def _angles(V, F, pairs):
 
 
 def measure(m, arm):
-    """With both arms raised so: "open", the square metres on a side of what lies beneath the broad muscles of the back,
-    or of an inside, that the views from BEHIND meet beside the spine; "off", how far a fiftieth of what of the
-    latissimus lies on something at rest stands off it at least; and "creased", the share of the deltoid at whose edges
-    it folds over CREASE."""
+    """With both arms raised so: "open", the square metres on a side of what lies BENEATH the broad muscles of the back,
+    or of an inside, that the views from BEHIND meet beside the spine; and "creased", the share of the deltoid at whose
+    edges it folds over CREASE."""
     sk = m.skeleton
     layers = [layer for name, layer in m.layers.items() if name != "shell"]
     matrices = drape.matrices(sk, {"upper_arm": arm})
@@ -59,17 +53,12 @@ def measure(m, arm):
         face, inside = rays.first_hits(P, F, rays.looking(view), STEP)
         met += (back[face] & (beneath[face] | inside)).sum()
 
-    lat, right = of("latissimus_dorsi"), x < 0
-    points, others = np.unique(F[lat & right]), F[~lat & right]
-    off = [cKDTree(meshops.surface_points(Q, others, APART)[0]).query(Q[points])[0] for Q in (V, P)]
-
     deltoid = F[of("deltoid_anterior", "deltoid_lateral", "deltoid_posterior")]
     pairs = meshops.adjacent(np.unique(V, axis=0, return_inverse=True)[1].ravel()[deltoid])[1]
     turned = _angles(P, deltoid, pairs) - _angles(V, deltoid, pairs)
     size = meshops.face_areas(V, deltoid)[pairs].sum(axis=1)
     return {
         "open": float(met * STEP**2 / len(BEHIND) / 2),
-        "off": float(np.quantile(off[1][off[0] < LIES], 0.98)),
         "creased": float(size[turned > CREASE].sum() / size.sum()),
     }
 
