@@ -43,6 +43,13 @@ def test_its_form_is_closed_and_its_skin_open_along_the_neck_alone(built):
     assert np.ptp(skin.V[rim, 1]) < 5e-4 and skin.V[:, 1].min() == skin.V[rim, 1].min()
 
 
+def _gains(layer, morph):
+    """What a morph adds to every point of a layer."""
+    out = np.zeros_like(layer.V)
+    out[morph.points] = morph.moves
+    return out
+
+
 def test_its_skin_runs_on_into_the_neck_s(built):
     head, cover, m = built
     skin, plain_skin = cover.layers["skin"], head.layers["head_skin"]
@@ -54,8 +61,10 @@ def test_its_skin_runs_on_into_the_neck_s(built):
     rim = np.unique(meshops.rim(plain_skin.F.astype(np.int64), len(plain_skin.V)))
     assert len(rim) == len(at) > 40
     joints = len(m.skeleton.names)
+    gains = [[_gains(la, morph) for morph in la.morphs] for la in (skin, plain_skin)]
     for k in rim:
         there = at[np.linalg.norm(skin.V[at] - plain_skin.V[k], axis=1).argmin()]
+        assert all(np.allclose(a[there], b[k], atol=2e-5) for a, b in zip(*gains, strict=True))  # nor as an arm goes up
         assert np.linalg.norm(skin.V[there] - plain_skin.V[k]) < 1e-6
         weights = [np.bincount(la.joints[i], la.weights[i], joints) for la, i in ((skin, there), (plain_skin, k))]
         assert np.allclose(*weights, atol=1e-4)  # so no gap opens as the neck bends

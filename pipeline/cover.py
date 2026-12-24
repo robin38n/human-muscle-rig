@@ -1156,8 +1156,8 @@ def _assemble(log):
                                    faces_out * _at(B, light)[source])  # fmt: skip
     marks, faces, cell, grown = _marked(V, F, by_id)
     cut = marks @ V, faces, cell, marks @ W, marks @ shading
-    out.layers["skin"] = _skin_layer(*cut, by_id, skeleton, layer, (marks @ lit, marks @ turned > 0), grown,
-                                     (_at(marks, moves), _at(marks, light)))  # fmt: skip
+    morphed = _at(marks, moves), _at(marks, light)
+    out.layers["skin"] = _skin_layer(*cut, by_id, skeleton, layer, (marks @ lit, marks @ turned > 0), grown, morphed)
     log(f"fat: {sum(meshops.volume(p[1], p[3]) for p in parts) * 1e3:.1f} litres in all")
     out.instances = [model.Instance(s.id, s, s.cell, "m", len(Fs)) for s, _, _, Fs, _ in parts]
     out.covered = coverage(m, out)
@@ -1175,7 +1175,7 @@ def _assemble(log):
         return _influences(V, W, skeleton)
 
     tools = SimpleNamespace(layer=layer, beneath=beneath_, influences=influences, light=light)
-    quiet = plain.build(body, _lattice(body), m, *cut, by_id, tools)
+    quiet = plain.build(body, _lattice(body), m, *cut, morphed, by_id, tools)
     out.layers["hair"] = _hair_layer(*cut[:4], quiet.layers["head_skin"], by_id, skeleton, layer)
     cells = np.concatenate([la.cell[la.F[:, 0]] for la in (out.layers["skin"], out.layers["hair"])])
     out.instances += [model.Instance(s.id, s, s.cell, "m", int((cells == s.cell).sum())) for s in by_id.values()

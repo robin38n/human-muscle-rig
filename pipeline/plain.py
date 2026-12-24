@@ -12,7 +12,7 @@ from scipy.sparse import coo_matrix, diags, identity
 from scipy.sparse.linalg import spsolve
 from scipy.spatial import cKDTree
 
-from . import catalog, closed, detail, generate, graft, lite, meshops, model, rays, voxel
+from . import catalog, closed, detail, generate, graft, lite, meshops, model, morphs, rays, voxel
 
 LAYERS = ("head", "head_skin")
 HOLD = 0.3  # how firmly the plain form stays as it is where it passes into the neck, beside what bending it costs
@@ -117,9 +117,10 @@ def _plain_skin(body, lat, line):
     return V[:, [0, 3, 2]], F, border
 
 
-def _head_skin(body, lat, V, F, head, W, shading, skeleton, light):
-    """The skin of the plain head as (V, normals, F, weights, shading). `V, F, W, shading`: the skin as cut by colour,
-    of whose faces `head` are those it stands for; `light` turns what stands open into shading."""
+def _head_skin(body, lat, V, F, head, W, shading, morphed, skeleton, light):
+    """The skin of the plain head as (V, normals, F, weights, shading, what its morphs add). `V, F, W, shading`: the
+    skin as cut by colour, of whose faces `head` are those it stands for; `morphed`: what the morphs add to its points
+    and to their normals; `light` turns what stands open into shading."""
     y, size = seam(), detail.spec()["plain"]
     right = V[F].mean(axis=1)[:, 0] < 0
     line = _line(V, F[right & ~head])
@@ -157,18 +158,24 @@ def _head_skin(body, lat, V, F, head, W, shading, skeleton, light):
     turn[left, 0] *= -1
     N = N + _settled(L, np.where(given[:, None], turn - N, 0.0), free)  # at the border the neck's own
     N /= np.linalg.norm(N, axis=1, keepdims=True)
+    there = cKDTree(V).query(P[given])[1]  # what the morphs of raised arms do to the neck runs out over it
+    gains = [np.zeros((len(P), *values.shape[1:])) for values in morphed]
+    for gain, values in zip(gains, morphed):
+        gain[given] = values[there]
+        gain[:] = _settled(L, gain.reshape(len(P), -1), free).reshape(gain.shape)
     own, faces = np.unique(T[patch], return_inverse=True)
     shade_ = np.zeros(len(P))
     shade_[own] = light(P[own], N[own], P, T)
     step = np.where(given, shading[used[np.minimum(of, len(used) - 1)]] - shade_, 0.0)
     shade_ = shade_ + _settled(L, step, free)
-    return P[own], N[own], faces.reshape(-1, 3), weights[own], shade_[own]
+    return P[own], N[own], faces.reshape(-1, 3), weights[own], shade_[own], [gain[own] for gain in gains]
 
 
-def build(body, lat, m, V, F, cell, W, shading, by_id, tools):
+def build(body, lat, m, V, F, cell, W, shading, morphed, by_id, tools):
     """The plain head as a model.Model with the layers LAYERS on the skeleton of `m`. `V, F, cell, W, shading`: the
-    skin as cover.py cuts it by colour; `by_id` its structures; `tools` what cover.py gives its own layers: `layer`
-    makes one, `beneath` weights from what lies under it, `influences` keeps four of them, `light` shades."""
+    skin as cover.py cuts it by colour, `morphed` what its morphs add (morphs.fitted); `by_id` its structures;
+    `tools` what cover.py gives its own layers: `layer` makes one, `beneath` weights from what lies under it,
+    `influences` keeps four of them, `light` shades."""
     skeleton = m.skeleton
     out = model.Model(skeleton)
     head = next(s for s in catalog.load() if s.id == "head")
@@ -185,10 +192,13 @@ def build(body, lat, m, V, F, cell, W, shading, by_id, tools):
     out.layers["head"] = tools.layer("head", Vh, Nh, Fh, *tools.influences(Vh, weights),
                                      np.full(len(Vh), head.cell, np.uint16), open_.astype(np.float32))  # fmt: skip
     over = [s.cell for s in by_id.values() if s.layer == "skin" and s.id in size["replaces"]["structures"]]
-    Vs, Ns, Fs, weights, open_ = _head_skin(body, lat, V, F, np.isin(cell, over), W, shading, skeleton, tools.light)
+    Vs, Ns, Fs, weights, open_, gains = _head_skin(
+        body, lat, V, F, np.isin(cell, over), W, shading, morphed, skeleton, tools.light
+    )
     skin = by_id["skin"]
     out.layers["head_skin"] = tools.layer("head_skin", Vs, Ns, Fs, *tools.influences(Vs, weights),
                                           np.full(len(Vs), skin.cell, np.uint16), open_.astype(np.float32))  # fmt: skip
+    out.layers["head_skin"].morphs = morphs.of_layer(skeleton, *gains)
     out.instances = [model.Instance(head.id, head, head.cell, "m", len(Fh)),
                      model.Instance(skin.id, skin, skin.cell, "m", len(Fs))]  # fmt: skip
     return out
