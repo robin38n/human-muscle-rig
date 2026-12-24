@@ -1,12 +1,16 @@
 // Goes through the built viewer as a desktop and as a phone shows it: a muscle picked, a pose shown to its other side and
 // back and on the other body and back, every tab opened, the poses and clips shown (all of them once, on the desktop),
-// each whole in the picture, a joint chosen; and on the desktop the tools over the figure beside the player on short
-// stages, and on the phone the figure turned by a finger. The phone's goes with motion, as most visitors see the viewer.
-// Any error of the page fails it.
+// each whole in the picture, or refused where the released model is known not to take it, a joint chosen; on the desktop the
+// tools over the figure beside the player on short stages, and on the phone the figure turned by a finger. The phone's
+// goes with motion, as most visitors see the viewer. Any error of the page fails it.
 // CI runs it on the viewer with the model of the last release, which move apart between releases, before the two go
 // online together (docs/adr/viewer-hosting.md).
 // Usage: node tools/viewer-tour.mjs   (VIEWER_BUILT=1: the viewer as it lies in viewer/dist/)
 import { drawn, openViewer } from "./viewer-session.mjs";
+
+// What the model of the last release cannot take, though the library has it: any other refusal is a fault. To be emptied
+// with the next release.
+const REFUSED = new Set(["library/stretches.json/cat_cow"]); // 1.1.1: a hand ends 12.6 mm off its hold
 
 const SCREENS = [
   { name: "desktop", viewport: { width: 1280, height: 800 }, rows: Infinity },
@@ -134,7 +138,8 @@ async function tour(page, rows) {
   if (!(await page.evaluate(() => window.hmr.state().highlight.length))) throw new Error("a click picked no muscle");
   await turnOver(page);
   await changeBody(page);
-  let shown = 0;
+  await page.locator(":is(.view-tools .reset > .rail-button, .home)").click(); // what was set above moved no camera
+  let [shown, refused] = [0, 0];
   for (const tab of await page.locator(".tabs button").all()) {
     await tab.click();
     const folded = page.locator('.shelf-head[aria-expanded="false"]'); // the files of the library
@@ -142,14 +147,22 @@ async function tour(page, rows) {
     for (const row of (await page.locator(".choice").all()).slice(0, rows)) {
       await row.click();
       const { id, kind } = await row.evaluate((e) => ({ ...e.dataset }));
-      // a file's clip shows once its frames are placed, and never where they cannot be
-      await page.waitForFunction(
+      // a file's clip shows once its frames are placed; where the body cannot take it, its row says why
+      const answer = await page.waitForFunction(
         ([id, kind]) => {
           const { pose, clip } = window.hmr.state();
-          return (kind === "clip" ? clip?.name : pose) === id;
+          if ((kind === "clip" ? clip?.name : pose) === id) return "shown";
+          const why = document.querySelector(`.choice[data-id="${id}"]`)?.getAttribute("aria-describedby");
+          return why && document.getElementById(why)?.textContent.trim();
         },
         [id, kind],
       );
+      const said = await answer.jsonValue();
+      if (said !== "shown") {
+        if (!REFUSED.has(id)) throw new Error(said);
+        refused++;
+        continue;
+      }
       for (const time of kind === "clip" ? [0, 0.5, 1, 2, 1e3] : [null]) {
         if (time !== null) await page.evaluate((request) => window.hmr.setPose(request), { clip: id, time });
         if (!(await whole(page))) throw new Error(`${id} is cut by an edge of the picture`);
@@ -161,7 +174,7 @@ async function tour(page, rows) {
   await page.locator("#tab-joints").click();
   await page.locator(".legend .side").first().click();
   await page.locator(".inspector .range").first().waitFor();
-  return shown;
+  return `${shown} poses and clips${refused ? `, ${refused} refused` : ""}`;
 }
 
 for (const { name, rows, ...screen } of SCREENS) {
@@ -171,7 +184,7 @@ for (const { name, rows, ...screen } of SCREENS) {
     const shown = await tour(page, rows);
     if (!screen.touch) await toolsFit(page);
     if (errors.length) throw new Error(errors.join("\n"));
-    console.log(`${name}: every tab, ${shown} poses and clips, no error`);
+    console.log(`${name}: every tab, ${shown}, no error`);
   } finally {
     await close();
   }
