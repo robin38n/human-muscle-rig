@@ -661,9 +661,8 @@ def grown(P, F, sid, W, plain, skeleton):
     shades of its cell it lies). `P`, `F`, `sid`, `W`: the skin's points and faces, the structure of every face, the
     points' weights; `plain`: (V, F) of the head's skin without a face. On another body than the source's all of it is
     carried like the rest, but the tail, which follows the skin of the back itself."""
-    held = np.isin(sid, ("skin", "skin_head", "scalp")) & ~detail.on_ear(np.c_[-np.abs(P[:, 0]), P[:, 1:]])[F].any(
-        axis=1
-    )
+    ears = detail.on_ear(np.c_[-np.abs(P[:, 0]), P[:, 1:]])
+    held = np.isin(sid, ("skin", "skin_head", "scalp")) & ~ears[F].any(axis=1)
     skin, whole = meshops.compact(P, F[held]), meshops.triangle_tree(P, F)
     head = Head(plain, skin)
     if own()["tie"]:
