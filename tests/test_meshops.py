@@ -122,3 +122,22 @@ def test_the_stretch_of_a_face_is_the_most_and_the_least_it_is_drawn_out_in_its_
     flat, face = np.array([[0.0, 0, 0], [1, 0, 0], [0, 1, 0]]), np.array([[0, 1, 2], [0, 1, 1]])
     drawn = flat * [2.0, 0.5, 1.0] @ turn
     assert np.allclose(meshops.stretches(flat, drawn, face), [[2.0, 0.5], [1.0, 1.0]])  # the second has no area
+
+
+def test_turned_edges_leave_faces_even_and_the_mesh_its_own_mirror_image():
+    V, F = meshops.symmetrize_x(*sphere(0.05))
+    V = V @ np.array([[1.0, 0, 0], [0, 1, 0], [0, 1.6, 1]])  # sheared: half of the quads have the longer diagonal
+
+    def even(V, F):
+        """4√3 times the area by the sum of the squared edges: 1 for equal sides, 0 for a needle."""
+        sides = np.linalg.norm(V[F] - np.roll(V[F], 1, axis=1), axis=2)
+        return 4 * np.sqrt(3) * meshops.face_areas(V, F) / (sides**2).sum(axis=1)
+
+    W, G = meshops.evened(V, F, np.ones(len(V), bool))
+    assert len(G) == len(F) and meshops.edge_stats(G) == (0, 0)
+    assert np.median(even(W, G)) > 0.8 > 0.6 > np.median(even(V, F))
+    assert np.isclose(meshops.volume(W, G), meshops.volume(V, F), rtol=0.01)
+    rows = {tuple(np.round(p, 7) + 0.0) for p in W}
+    assert rows == {tuple(np.round(p * [-1, 1, 1], 7) + 0.0) for p in W}
+    kept = meshops.evened(V, F, np.zeros(len(V), bool))
+    assert len(kept[1]) == len(F) and np.isclose(np.median(even(*kept)), np.median(even(V, F)))

@@ -223,11 +223,12 @@ class Raised:
     """The skin of the armpit and of the shoulder's top laid over the model `m` with its right arm raised as `spec`
     says. At rest arm and trunk are each laid by itself there; raised there is room between them, and one ball rolls
     over both, on the folds of pectoralis and latissimus and over the hollow between the two. `V, F, W`: a skin and the
-    weights it is posed by, which say which place is `thick` how much."""
+    weights it is posed by, which say which place is `thick` how much. `besides`: faces of it that lie so much over what
+    is not in the model, her breasts."""
 
     CELL, SOFT = 0.004, 0.7  # metres between the points of its lattice, and cells over which it is evened out
 
-    def __init__(self, m, spec, V, F, W, thick):
+    def __init__(self, m, spec, V, F, W, thick, besides=None):
         sk = m.skeleton
         self.matrices = M = drape.matrices(sk, spec)
         shoulder = sk.index("upper_arm_r")
@@ -243,9 +244,13 @@ class Raised:
         faces = faces[((P[faces] > lo - 2 * RAISED) & (P[faces] < hi + 2 * RAISED)).all(axis=(1, 2))]
         self.grid = grid = voxel.Grid.around(lo, hi, self.CELL, pad=0)
         solid = voxel.voxelize(P, faces, grid)
-        off = ndimage.distance_transform_edt(~solid) * grid.h
         beneath = meshops.surface_points(P, faces, APART)[0]
         posed = np.einsum("nj,jab,nb->na", W, M[:, :3], np.c_[V, np.ones(len(V))])
+        if besides is not None:
+            under = posed - meshops.vertex_normals(posed, F) * thick[:, None]
+            solid |= voxel.surface(under, besides, grid)
+            beneath = np.concatenate([beneath, meshops.surface_points(under, besides, APART)[0]])
+        off = ndimage.distance_transform_edt(~solid) * grid.h
         over = _Over(beneath, _Asked(posed, F, thick, np.ones(len(V), bool), least=RAISED))
         field = np.clip(off, grid.h, FAR).astype(np.float32)
         near = np.argwhere((off > 0) & (off < RAISED + 0.02))

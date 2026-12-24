@@ -3,16 +3,21 @@ inside as a structure of the fat layer. Only for a body whose file has `breast` 
 
 Size and place follow the body's own measures and women's ratios (ADR 43). The bust point lies at the height and breadth
 over stature that ANSUR measures in women. The bust is as much deeper than his chest as women's is than men's, which
-sets how far the breast projects. The footprint has Suh and Park's (2022) radii from the bust point, the profile is
-straight above and round below, and the breast rises straight ahead blended with the chest's own curve, which turns
-the two a little apart. The gland takes the share of the breast's volume that MRI finds dense in young nulliparous
-women, between thin layers of fat in front and behind. What lies over the ribs moves with them.
+sets how far the breast projects. The footprint has Suh and Park's (2022) radii from the bust point. The breast rises
+from an even chest (`filled`), not from the skin over a man's pectoral, whose lower edge showed through across its
+middle: straight ahead blended with the chest's own curve, which turns the two a little apart. Above it comes out of the
+chest without a border, up and out it runs on into the armpit's front fold, below it is round and meets the chest in a
+soft fold. The gland takes the share of the breast's volume that MRI finds dense in young nulliparous women, between
+thin layers of fat in front and behind. What lies over the ribs moves with them, and with raised arms a share of it with
+the end of trapezius at the collarbone and with the shoulder blade: up and towards the midline.
 """
 
 import functools
 
 import numpy as np
 from scipy import ndimage
+from scipy.sparse import coo_matrix, diags
+from scipy.sparse.linalg import spsolve
 from scipy.spatial import ConvexHull, cKDTree
 
 from . import bodies, lattice, meshops
@@ -20,8 +25,16 @@ from .paths import BODIES, BODY, build_of
 
 THORAX = ("ribs", "costal_cartilage", "sternum")  # the bones whose weights the breast takes
 WEIGHT_FADE = (0.8, 1.15)  # the breast's share of the thorax weights falls from 1 to 0 between these footprint radii
-CREASE = 0.1  # of the profile's height, over which it runs out into the chest: 6 mm to either side of the edge
 SEARCH = (0.0, 0.12)  # metres of projection searched for the bust's depth
+# radii of the footprint within which the chest beneath is taken without the relief of its muscles, and past which it
+# keeps all of it
+EVEN = 1.0, 1.6
+HOLD, TURNS = 0.008, 20  # metres over which that chest holds it up beside what bending costs, and turns to find where
+RISES = 1.5  # radii past which nothing rises: less than a twentieth of a millimetre is left there
+# metres that an edge of the skin has at most inside the footprint, and at the fold beneath, up to so many radii to
+# either side of it: with edges of 9 to 21 mm it was jagged
+FACES, FINE, FOLD = 0.012, 0.005, 0.25
+STANDS = 0.002  # metres it rises from which on the skin of a raised arm is laid over it as over a muscle
 INSIDE = 0.92  # the gland stays within this much of the breast's footprint, where the chest's depot is
 ROOM = 0.001  # metres the gland needs between the layers of fat in front of and behind it
 
@@ -61,8 +74,10 @@ def depth_target(own):
 
 
 def footprint(V, own, keep):
-    """Per vertex of the skin, both sides as the right one: (s, b, front), the distance from the bust point in
-    footprint radii, the profile's exponent and whether the vertex faces the front. `keep`: vertices that may rise."""
+    """Per vertex of the skin, both sides as the right one: `xn` and `yn`, its place from the bust point towards the
+    side and up in footprint radii; `s`, how far out it lies of where the breast has run out into the chest, 1 there;
+    `b` and `crease`, the profile's exponent and how softly it ends, and `rounded`, how round its top is; `front`,
+    whether it faces the front. `keep`: vertices that may rise."""
     floor, stature = V[:, 1].min(), np.ptp(V[:, 1])
     yb, xb = floor + own["height"] * stature, -own["breadth"] * stature / 2
     x = -np.abs(V[:, 0])
@@ -77,23 +92,49 @@ def footprint(V, own, keep):
     keys = np.array(sorted(axis))
     zaxis = np.interp(V[:, 1] / 0.02, keys, [axis[k] for k in keys])
     u = np.arctan2(-x, V[:, 2] - zaxis) * np.hypot(x, V[:, 2] - zaxis)  # unrolled across the front from the midline
-    near = np.flatnonzero((np.abs(x - xb) < 0.008) & (np.abs(V[:, 1] - yb) < 0.008) & keep)
-    if not len(near):
+    near = np.exp(-((x - xb) ** 2 + (V[:, 1] - yb) ** 2) / (2 * 0.004**2)) * (keep & (V[:, 2] > zaxis))
+    if near.sum() < 0.1:
         raise RuntimeError("No skin at the bust point")
-    bust = near[np.argmax(V[near, 2])]
-    du, dv = u - u[bust], V[:, 1] - V[bust, 1]
-    radii, profile = own["radii"], own["profile"]
-    ru = np.where(du < 0, radii["in"], radii["out"]) * stature
-    rv = np.where(dv > 0, radii["up"], radii["down"]) * stature
-    xn, yn = du / ru, dv / rv  # towards the side and up, in footprint radii
-    s = np.hypot(xn, yn)
-    phi = np.arctan2(yn, xn)
+    du, dv = u - near @ u / near.sum(), V[:, 1] - yb
+
+    def towards(numbers):
+        """The number for the side and the one for the height that a point lies on."""
+        side = np.where(du < 0, numbers["in"], numbers["out"])
+        return side, np.where(dv > 0, numbers["up"], numbers["down"])
+
+    radii, reach, tail = towards(own["radii"]), towards(own["reach"]), own["tail"]
+    xn, yn = du / (radii[0] * stature), dv / (radii[1] * stature)
+    x, y = xn / reach[0], yn / reach[1]
+    phi = np.arctan2(y, x)
+    axilla = np.exp(-(((np.degrees(phi) - tail["towards"]) / tail["breadth"]) ** 2))
     across, along = np.cos(phi) ** 2, np.sin(phi) ** 2
-    b = (
-        np.where(du < 0, profile["in"], profile["out"]) * across
-        + np.where(dv > 0, profile["up"], profile["down"]) * along
-    )
-    return {"s": s, "b": b, "front": (V[:, 2] > zaxis) & keep, "xn": xn, "yn": yn}
+    mixed = lambda numbers: across * towards(numbers)[0] + along * towards(numbers)[1]  # noqa: E731
+    return {
+        "s": np.hypot(x, y) / (1 + tail["longer"] * axilla),
+        "b": mixed(own["profile"]) + tail["flatter"] * axilla,
+        "crease": mixed(own["crease"]),
+        "rounded": own["rounded"],
+        "front": (V[:, 2] > zaxis) & keep,
+        "xn": xn,
+        "yn": yn,
+    }
+
+
+def finer(V, F, own):
+    """The skin, which is its own mirror image, with finer, even faces inside the footprint, the finest at the fold
+    beneath."""
+
+    def near(V):
+        foot = footprint(V, own, np.ones(len(V), bool))
+        off = np.hypot(foot["xn"], foot["yn"])
+        fold = (np.abs(off - 1) < FOLD) & (foot["yn"] < 0)
+        return (off < EVEN[1]) & foot["front"], fold & foot["front"]
+
+    for fine, longest in ((False, FACES), (True, FINE)):
+        for _ in range(3):
+            V, F = meshops.refine(V, F, near(V)[fine], longest)
+            V, F = meshops.evened(V, F, near(V)[0])
+    return V, F
 
 
 # ------------------------------------------------------------------------------------------------- raising
@@ -115,11 +156,48 @@ def directions(V, F, N, own):
     return d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12)  # a back facing away stays still
 
 
-def heights(s, b, front, projection):
-    """Metres each vertex rises: `projection` at the bust point, (1 - s²)^b of it out to the footprint's edge. There it
-    runs out as the skin over its fat does, without an edge: at 1.3 radii a few thousandths of a millimetre are left."""
-    fall = CREASE * np.logaddexp(0, (1 - s**2) / CREASE)
-    return np.where((s < 1.3) & front, projection * fall**b, 0.0)
+def heights(foot, projection):
+    """Metres each vertex rises: `projection` at the bust point, (1 - s²)^b of it out to the edge, what comes near the
+    full height pressed together to a round top. At the edge it runs out as the skin over its fat does, without one."""
+    s, soft, top = foot["s"], foot["crease"], foot["rounded"]
+    share = (np.logaddexp(0, (1 - s**2) / soft) / np.logaddexp(0, 1 / soft)) ** foot["b"]
+    return np.where((s < RISES) & foot["front"], projection * (share - top * share**3) / (1 - top), 0.0)
+
+
+def apart(V, foot):
+    """Metres between the two bust points of a risen skin, the farthest forwards of each side, between its vertices."""
+    mine = np.flatnonzero(foot["front"] & (V[:, 0] < 0) & (np.hypot(foot["xn"], foot["yn"]) < 0.7))
+    tip = V[mine[V[mine, 2].argmax()]]
+    x, y, z = (V[mine[np.linalg.norm(V[mine] - tip, axis=1) < 0.015]] - tip).T
+    bow = np.linalg.lstsq(np.column_stack([x**2, x * y, y**2, x, y, np.ones(len(x))]), z, rcond=None)[0]
+    return -2 * (tip[0] + np.linalg.solve([[2 * bow[0], bow[1]], [bow[1], 2 * bow[2]]], -bow[3:5])[0])
+
+
+def filled(V, F, d, foot):
+    """Metres along `d` that take the chest inside the footprint to the surface over it that bends least between what
+    lies round it, as fat fills the step under the pectoral's edge: a few millimetres there, hardly any off the edge."""
+    off = np.hypot(foot["xn"], foot["yn"])
+    inside = np.flatnonzero((off < EVEN[1]) & foot["front"])
+    ends = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+    tips = np.concatenate([F[:, 2], F[:, 0], F[:, 1]])
+    p, q = V[ends[:, 0]] - V[tips], V[ends[:, 1]] - V[tips]
+    share = np.einsum("ij,ij->i", p, q) / np.maximum(np.linalg.norm(np.cross(p, q), axis=1), 1e-12)
+    share = np.tile(np.clip(share, 0.05, 5) / 2, 2)  # by the angles opposite an edge, as heat runs along a surface
+    ends = np.concatenate([ends, ends[:, ::-1]])
+    beside = coo_matrix((share, (ends[:, 0], ends[:, 1])), shape=(len(V), len(V))).tocsr()
+    size = np.bincount(F.ravel(), np.repeat(meshops.face_areas(V, F) / 3, 3), len(V))  # so the faces make no difference
+    bend = diags(size**-0.5) @ (beside - diags(np.asarray(beside.sum(axis=1)).ravel()))
+    ways = [bend[:, inside] @ diags(d[inside, axis]) for axis in range(3)]
+    system = sum(way.T @ way for way in ways)
+    asked = -sum(way.T @ (bend @ V[:, axis]) for axis, way in enumerate(ways))
+    out, within = np.zeros(len(V)), np.zeros(len(inside), bool)
+    for _ in range(TURNS):  # where it would lie within the chest, that holds it up
+        out[inside] = spsolve((system + diags(size[inside] / HOLD**4 * within)).tocsc(), asked)
+        if (within == (out[inside] < 0)).all():
+            break
+        within = out[inside] < 0
+    fade = np.clip((EVEN[1] - off) / (EVEN[1] - EVEN[0]), 0, 1)
+    return out * fade * fade * (3 - 2 * fade)
 
 
 def _section(V, F, y, keep):
@@ -140,12 +218,12 @@ def bust(V, F, keep, own):
     return np.ptp(points[:, 1]), ConvexHull(points).area
 
 
-def calibrate(V, F, d, s, b, front, keep, own, target):
+def calibrate(V, F, d, foot, keep, own, target):
     """The projection at which the bust is `target` metres deep, by bisection."""
     lo, hi = SEARCH
     for _ in range(30):
         p = (lo + hi) / 2
-        depth = bust(V + d * heights(s, b, front, p)[:, None], F, keep, own)[0]
+        depth = bust(V + d * heights(foot, p)[:, None], F, keep, own)[0]
         lo, hi = (p, hi) if depth < target else (lo, p)
     return (lo + hi) / 2
 
@@ -165,11 +243,30 @@ def thorax_weights(V, m):
     return W
 
 
-def weight_share(s, front):
-    """How much of a vertex's weights are the thorax's: all inside the breast, none past its edge."""
+def weight_share(foot):
+    """How much of a vertex's weights are the breast's own (`carried`): all inside it, none past its edge."""
     lo, hi = WEIGHT_FADE
-    t = np.clip((hi - s) / (hi - lo), 0, 1)
-    return np.where(front, t * t * (3 - 2 * t), 0.0)
+    t = np.clip((hi - foot["s"]) / (hi - lo), 0, 1)
+    return np.where(foot["front"], t * t * (3 - 2 * t), 0.0)
+
+
+def carried(V, m, foot, own):
+    """Weights (n, joints) of what the breast is made of: those of the thorax beneath, and a share of what a raised arm
+    draws along on its side (`lifted`), at the bust point and at the border towards the armpit, where the skin round it
+    goes as far. That along the breastbone and the fold beneath stay with the ribs that hold them, and what lies between
+    gives way evenly: of the thorax's joints the breast takes the two that count most in it, as a point has four in all,
+    and which it kept changed from one to the next."""
+    W, sk = thorax_weights(V, m), m.skeleton
+    W[:, np.argsort(-W[foot["front"] & (foot["s"] < 1)].sum(axis=0))[2:]] = 0
+    W /= np.maximum(W.sum(axis=1, keepdims=True), 1e-9)
+    out = np.clip(np.hypot(foot["xn"], foot["yn"]), 0, 1) ** 1.3
+    way = np.arctan2(foot["yn"], foot["xn"]) - np.pi / 4
+    drawn = np.zeros_like(W)
+    for place, much in (("point", 1 - out), ("axilla", out * np.maximum(np.cos(way), 0) ** 1.5)):
+        for joint, share in own["lifted"][place].items():
+            for side, here in (("_r", V[:, 0] <= 0), ("_l", V[:, 0] > 0)):
+                drawn[here, sk.index(joint + side)] += share * much[here]
+    return W * (1 - drawn.sum(axis=1))[:, None] + drawn
 
 
 # ------------------------------------------------------------------------------------------------- the gland

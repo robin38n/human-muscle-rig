@@ -238,14 +238,25 @@ outline:
 # Lengths are shares of stature.
 breast:
   height: 0.7217       # ANSUR: the bust point's height (ANSUR II 0.7222)
-  breadth: 0.1118      # ANSUR: bust point to bust point, 182.3 mm
+  breadth: 0.1118      # ANSUR: bust point to bust point, 182.3 mm, once they have risen
   depth: 1.0134        # ANSUR II: women's chest depth at the bust point over men's at the chest point, 227.3 / 224.3;
                        # his depth there times this is hers: the breast projects to make the difference
   his_height: 0.7274   # ANSUR: the height of men's nipples, where his depth is taken
   radii: {up: 0.0537, down: 0.0351, in: 0.0393, out: 0.0448}   # SUH: from the bust point to the breast's border,
                        # 87.5, 57.1, 64.1 and 73.0 mm
-  profile: {up: 1.7, down: 1.05, in: 1.2, out: 1.1}   # the height falls as (1 - s²)^b, from the lengths of the arcs over
-                       # the breast (SUH); any b under 1 would stand up from the chest like a wall
+  reach: {up: 1.17, down: 1.03, in: 1.02, out: 1.0}   # radii at which it has run out into the chest: above past the
+                       # border that is found on a body, as there it comes out of the chest without one
+  tail: {towards: 50, breadth: 26, longer: 0.16, flatter: 0.25}   # up and out, so many degrees from the side and to
+                       # either hand of that, it runs on into the front fold of the armpit (the axillary tail)
+  profile: {up: 2.7, down: 0.8, in: 1.5, out: 1.25}   # the height falls as (1 - s²)^b: slowly out of the chest above,
+                       # full below, where SUH find 40 to 46 % of the volume; at 3.3 above and 1.9 inwards it was a cone
+  rounded: 0.14        # and near the point, with t for that height, as t - 0.14 t³ over what is left at 1: a top of 38 mm
+                       # radius, without it of 27
+  crease: {up: 0.16, down: 0.14, in: 0.14, out: 0.14}   # of the profile's height, over which it runs out
+  lifted: {point: {trapezius_clavicle: 0.8}, axilla: {scapula: 0.15, trapezius_clavicle: 0.2}}   # shares of a joint's
+                       # motion that the bust point takes and the border towards the armpit. The end of trapezius at the
+                       # collarbone goes in, up and back with a raised arm: so the point comes 14 to 19 mm nearer to the
+                       # midline and the breast gets longer and flatter; by the shoulder blade alone it came forwards
   axis_share: 0.7      # how much its axis, against the chest's smoothed normal, sets where it rises
   outwards: 24         # SUH: degrees that axis points out to the side
   gland: 0.21          # DORGAN: the gland's share of the breast's volume

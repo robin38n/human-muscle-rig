@@ -146,10 +146,10 @@ class _Sheet:
 
 class Under:
     """The faces of the structures under the skin, posed: what it lies on; and in the last poses the skins `laid` over
-    them, off which each point may lie by `proud` metres. `faces`: the skin's own, between the points given to pull."""
+    them. `faces`: the skin's own, between the points given to pull."""
 
-    def __init__(self, V, m, poses_, laid=(), proud=0.0, faces=None):
-        self.laid, self.proud, self.faces = laid, proud, faces
+    def __init__(self, V, m, poses_, laid=(), faces=None):
+        self.laid, self.faces = laid, faces
         layers = [la for la in m.layers.values()]
         P, N = (np.concatenate([getattr(la, a) for la in layers]).astype(float) for a in ("V", "N"))
         joints, weights = (np.concatenate([getattr(la, a) for la in layers]) for a in ("joints", "weights"))
@@ -184,7 +184,7 @@ class Under:
 
         def on_laid(p):
             off, out, said[:, p] = self.laid[p - first](x[:, p])
-            off = off - self.proud + PLEAT * self._turned(x[:, p], out)
+            off = off + PLEAT * self._turned(x[:, p], out)
             back = np.clip(off, -SLACK, SLACK) - off
             to[:, p] = x[:, p] + back[:, None] * out
             much[:, p] = np.where(back != 0, LAID, 0)
@@ -461,11 +461,10 @@ class _Fit:
         return w, share, np.sqrt((cost * change**2).sum() / poses_ / sheet.area.sum())
 
 
-def fitted(V, F, W, wide, mirror, m, free, log=print, rounds=ROUNDS, laid=(), thick=0.0, proud=0.0):
+def fitted(V, F, W, wide, mirror, m, free, log=print, rounds=ROUNDS, laid=(), thick=0.0):
     """The weights W (n, J) of a skin, those of its points `free` fitted over `poses` and those of the skins `laid` over
     raised arms (outline.Raised); `wide` are W spread over REACH of the skin, `rounds` the steps of the search. `thick`:
-    metres of skin and fat at each point, `proud`: metres it stands off what is laid beyond them. Mirrored points keep
-    mirrored weights, and no point has more than four."""
+    metres of skin and fat at each point. Mirrored points keep mirrored weights, and no point has more than four."""
     sk = m.skeleton
     M = np.array([matrices(sk, spec) for spec in poses()] + [skin.matrices for skin in laid])
     sheet = _Sheet(V, F, mirror, free)
@@ -484,10 +483,10 @@ def fitted(V, F, W, wide, mirror, m, free, log=print, rounds=ROUNDS, laid=(), th
         values[moves[:, None] & never] = 0
     given /= given.sum(axis=1, keepdims=True)
     H = np.c_[V[at], np.ones(len(at))]
-    thick, proud = (np.broadcast_to(metres, len(V))[at] for metres in (thick, proud))
+    thick = np.broadcast_to(thick, len(V))[at]
     of = np.full(len(V), -1)
     of[at] = np.arange(len(at))
-    under = Under(V, m, M, laid, proud, of[F[(of[F] >= 0).all(axis=1)]])
+    under = Under(V, m, M, laid, of[F[(of[F] >= 0).all(axis=1)]])
     depth = under.rest.query(V[at], workers=-1)[0]
     depth = depth, np.maximum(depth, thick)
 

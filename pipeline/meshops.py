@@ -182,6 +182,46 @@ def refine(V, F, inside, longer=0.0):
     return np.concatenate([V, (V[i] + V[j]) / 2]), np.concatenate(faces)
 
 
+def evened(V, F, inside, rounds=20):
+    """The faces with edges turned to the other diagonal of their two faces where the angles opposite to them add up to
+    more than two right ones, so that none stays long and thin: edges between points `inside`, on both sides alike of a
+    mesh that is its own mirror image. Returns (vertices, faces)."""
+    F = F.copy()
+    right = inside & (V[:, 0] < -1e-9)
+
+    def angle(tip, a, b):
+        p, q = V[a] - V[tip], V[b] - V[tip]
+        return np.arctan2(np.linalg.norm(np.cross(p, q), axis=1), (p * q).sum(axis=1))
+
+    for _ in range(rounds):
+        edges, faces = adjacent(F)
+        here = right[edges].all(axis=1)
+        (a, b), faces = edges[here].T, faces[here]
+        tips = F[faces].sum(axis=2) - (a + b)[:, None]
+        wide = angle(tips[:, 0], a, b) + angle(tips[:, 1], a, b)
+        known, taken, turned = set(map(tuple, edges.tolist())), set(), 0
+        for k in np.argsort(-wide, kind="stable")[: (wide > np.pi + 0.02).sum()]:
+            one, two = faces[k]
+            p, q = tips[k].tolist()
+            if one in taken or two in taken or p == q or (min(p, q), max(p, q)) in known:
+                continue
+            i, j = a[k], b[k]
+            at = F[one].tolist().index(i)
+            if F[one][(at + 1) % 3] != j:
+                i, j = j, i
+            new = np.array([(p, i, q), (q, j, p)])
+            out = np.cross(V[new[:, 1]] - V[new[:, 0]], V[new[:, 2]] - V[new[:, 0]])
+            if (out @ np.cross(V[j] - V[i], V[p] - V[i]) <= 0).any():
+                continue
+            F[one], F[two] = new
+            taken |= {one, two}
+            known.add((min(p, q), max(p, q)))
+            turned += 1
+        if not turned:
+            break
+    return symmetrize_x(V, F)
+
+
 def rim(F, n):
     """Directed edges without a reverse edge, in a mesh with n vertices."""
     edges = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2)

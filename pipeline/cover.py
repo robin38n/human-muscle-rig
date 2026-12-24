@@ -94,7 +94,6 @@ UNDER = 0.003  # metres under the skin where a vertex's or face's segment is rea
 THICK_COARSE = 4  # voxels between the points at which the thickness is asked before there is a skin
 MARGIN = 0.0008  # room for the surfaces between vertices, where a triangle can cut across a bulge
 FINE_EDGE = 0.0015  # metres: longer edges are halved along the borders of the lips, twice that of brows and nails
-COARSE = 0.006  # metres: longer edges are halved where she rises into breasts
 FINE_MARGIN, FINE_BLEND = 0.0004, 0.004  # the same on the smaller triangles of head, hands and feet; metres over which
 #                                          thicknesses and lifts blend there
 FACE_CLEAR = 0.0003  # leave room for both surfaces to round to the compressed GLB's position grid
@@ -962,8 +961,7 @@ def _assemble(log):
     V, F = _refined(*graft.lidded(*graft.thinned(V, F, region, TRIANGLES, log), log), log)
     own = breast.spec()
     if own:  # finer faces where she rises into breasts
-        V, F = meshops.refine(V, F, breast.footprint(V, own, np.ones(len(V), bool))["s"] < 1.15, COARSE)
-        V = (V + V[closed.mirror_map(V)] * [-1, 1, 1]) / 2
+        V, F = breast.finer(V, F, own)
     part = owner(V)
     fine, limb_end = part > 0, np.isin(part, (2, 3, 5))
     fine |= cKDTree(V[fine]).query(V)[0] < CUFF / 2  # and what leads up to them: no step where they begin
@@ -995,9 +993,10 @@ def _assemble(log):
     )
     free = ~limb_end & ((part == 0) | (V[:, 1] < middle))  # over it hardly anything follows the shoulders
     W = _beneath(V, F, N, mirror, m, limb_end)
-    thick = _wanted(V, F, vertex_seg, fine, skeleton).sum(axis=0)
-    laid = [outline.Raised(m, spec, V, F, W, thick) for spec in unfold.poses()]
-    W = drape.fitted(V, F, W, _diffuse(V, F, W, drape.REACH), mirror, m, free, log, laid=laid, thick=thick)
+    measured = _wanted(V, F, vertex_seg, fine, skeleton).sum(axis=0)
+    raised = lambda *on: [outline.Raised(m, spec, V, F, W, measured, *on) for spec in unfold.poses()]  # noqa: E731
+    laid = raised()
+    W = drape.fitted(V, F, W, _diffuse(V, F, W, drape.REACH), mirror, m, free, log, laid=laid, thick=measured)
     V = unfold.evened(V, F, W, mirror, m, beneath.room, THIN_SKIN + MIN_FAT + FINE_MARGIN, log)
     mirror, N = _symmetric(V, F)
     bare, round_ = detail.bare(_right(V)), detail.bare(_right(V), BARE_ROUND)
@@ -1024,14 +1023,14 @@ def _assemble(log):
     inner = outer - n * thick[:, None]
     _log_room(beneath.room(V), dermis, thick, vertex_seg, covered, log)
     mirror, N = _symmetric(V, F)
-    gland, proud = None, 0.0
+    gland = None
     if own:
         flat = V
         V, outer, W, gland, ribs = _breasts(V, F, N, W, outer, inner, mirror, m, own, log)
         mirror, N = _symmetric(V, F)
         free &= ribs < 1  # what goes wholly with the ribs; at its border the skin gives way evenly
-        proud = np.linalg.norm(V - flat, axis=1)
-    W = drape.fitted(V, F, W, _diffuse(V, F, W, drape.REACH), mirror, m, free, log, drape.AGAIN, laid, thick, proud)
+        laid = raised(F[(np.linalg.norm(V - flat, axis=1) > breast.STANDS)[F].all(axis=1)])  # over them as well
+    W = drape.fitted(V, F, W, _diffuse(V, F, W, drape.REACH), mirror, m, free, log, drape.AGAIN, laid, measured)
     # Use the skin's exposure for both layers. Soften isolated dark samples and the shadow of a resting
     # arm on the flank, which stays baked into the palette when the arm lifts.
     right = V[:, 0] <= 0
@@ -1148,22 +1147,29 @@ def _breasts(V, F, N, W, outer, inner, mirror, m, own, log):
     left = np.flatnonzero(V[:, 0] > 0)
     trunk = W[:, arm].sum(axis=1) < 0.5
     trunk[left] = trunk[mirror[left]]  # alike on both sides, where the weights of a vertex at the armpit differ
-    foot = breast.footprint(V, own, trunk)
     d = breast.directions(V, F, N, own)
-    target = breast.depth_target(own)
-    projection = breast.calibrate(V, F, d, foot["s"], foot["b"], foot["front"], trunk, own, target)
-    rise = breast.heights(foot["s"], foot["b"], foot["front"], projection)
-    before = breast.bust(V, F, trunk, own)
-    share = breast.weight_share(foot["s"], foot["front"])
-    thorax = breast.thorax_weights(V, m)
-    raised = V + d * rise[:, None]
+    target, before = breast.depth_target(own), breast.bust(V, F, trunk, own)
+    room = np.linalg.norm(outer - inner, axis=1) - MIN_FAT
+    place, breadth = own, own["breadth"] * np.ptp(V[:, 1])
+    for _ in range(8):  # it rises outwards: its foot goes so far in that the bust points come to stand at their breadth
+        foot = breast.footprint(V, place, trunk)
+        chest = np.maximum(breast.filled(V, F, d, foot), -np.maximum(room, 0))  # taken off no further than fat allows
+        projection = breast.calibrate(V + d * chest[:, None], F, d, foot, trunk, own, target)
+        raised = V + d * (chest + breast.heights(foot, projection))[:, None]
+        off = breast.apart(raised, foot) - breadth
+        if abs(off) < 0.0005:
+            break
+        place = place | {"breadth": place["breadth"] - off / np.ptp(V[:, 1])}
+    share = breast.weight_share(foot)
     raised[left] = raised[mirror[left]] * [-1, 1, 1]  # alike on both sides, to the last bit
     outer = outer + (raised - V)  # the fat's face rises with the skin; its inner face stays at the muscles
-    W = W * (1 - share)[:, None] + thorax * share[:, None]
+    W = W * (1 - share)[:, None] + breast.carried(V, m, foot, own) * share[:, None]
     after = breast.bust(raised, F, trunk, own)
     top, bottom, faces, volume, whole = breast.gland(raised, inner, F, foot, own)
     for face in (top, bottom):
         face[left] = face[mirror[left]] * [-1, 1, 1]
+    feet = place["breadth"] * np.ptp(V[:, 1])
+    log(f"breasts: bust points {(breadth + off) * 1000:.1f} mm apart, risen from places {feet * 1000:.1f} mm apart")
     log(f"breasts: projection {projection * 1000:.1f} mm for a bust {target * 1000:.1f} mm deep; bust depth "
         f"{before[0] * 1000:.1f} -> {after[0] * 1000:.1f} mm, tape {before[1] * 1000:.1f} -> {after[1] * 1000:.1f} mm; "
         f"each {whole / 2e-6:.0f} cm3 over the muscles, {(meshops.volume(raised, F) - meshops.volume(V, F)) / 2e-6:.0f}"

@@ -451,15 +451,44 @@ def test_her_skin_is_thinner_and_her_fat_thicker_than_his():
 
 
 def test_the_breast_runs_out_into_the_chest_without_an_edge():
-    s, rises = np.linspace(0, 1.6, 1601), []
-    for b in (1.05, 1.7):
-        rise = breast.heights(s, np.full(len(s), b), np.ones(len(s), bool), 1.0)
-        assert rise[0] == pytest.approx(1, abs=1e-3) and (np.diff(rise) <= 0).all()
-        assert np.allclose(rise[s < 0.8], (1 - s[s < 0.8] ** 2) ** b, atol=0.01)
-        assert (rise[s >= 1.3] == 0).all() and rise[s < 1.3].min() < 2e-4
-        rises.append(rise)
-    slope = np.diff(rises[0]) / np.diff(s)
-    assert np.abs(np.diff(slope)[s[1:-1] < 1.29]).max() < 0.02  # it fell to the chest at 1.9 and stopped there
+    own, s = breast.spec("female"), np.linspace(0, 1.6, 1601)
+    for way in ("up", "down", "in", "out"):
+        b, soft = own["profile"][way], own["crease"][way]
+        foot = {"s": s, "b": np.full(len(s), b), "crease": np.full(len(s), soft), "front": np.ones(len(s), bool)}
+        rise, flat = (breast.heights(foot | {"rounded": top}, 1.0) for top in (own["rounded"], 0))
+        assert rise[0] == pytest.approx(1) and (np.diff(rise) <= 0).all()
+        assert np.allclose(flat[s < 0.7], (1 - s[s < 0.7] ** 2) ** b, atol=0.03)
+        assert 1 - rise[100] < 0.7 * (1 - flat[100])  # round at the top: it falls off from there more slowly
+        assert (rise[s >= breast.RISES] == 0).all() and rise[s < breast.RISES].min() < 1e-3
+        slope = np.diff(rise) / np.diff(s)
+        assert np.abs(np.diff(slope)[s[1:-1] < breast.RISES - 0.01]).max() < 0.02
+
+
+def test_the_chest_beneath_a_breast_lies_over_the_relief_of_its_muscles():
+    def chest(relief, n):
+        """A chest over a grid of n by n points with such a relief, how much it rises, and which points lie outside."""
+        x, y = np.meshgrid(np.linspace(-2, 2, n), np.linspace(-2, 2, n), indexing="ij")
+        at = np.arange(n * n).reshape(n, n)
+        a, b, c, d = at[:-1, :-1], at[1:, :-1], at[1:, 1:], at[:-1, 1:]
+        F = np.stack([np.stack([a, b, c], -1), np.stack([a, c, d], -1)]).reshape(-1, 3)
+        z = 0.06 - 0.008 * (x**2 + 0.5 * y**2) + relief(x, y)
+        foot = {"xn": x.ravel(), "yn": y.ravel(), "front": np.ones(n * n, bool)}
+        ahead = np.tile([0.0, 0.0, 1.0], (n * n, 1))
+        rise = breast.filled(np.stack([0.06 * x, 0.06 * y, z], axis=-1).reshape(-1, 3), F, ahead, foot)
+        return z, rise.reshape(n, n), np.hypot(x, y)
+
+    def bend(z, off):
+        return np.abs(np.diff(z, 2, axis=1))[off[:, 1:-1] < 0.9].max()
+
+    for relief, least, bent in (
+        (lambda x, y: 0.004 / (1 + np.exp(-20 * y)), 0.002, 0.3),  # a muscle that ends across the middle
+        (lambda x, y: -0.004 * np.exp(-((y / 0.12) ** 2)) * (np.abs(x) < 0.8), 0.0035, 0.3),  # a groove
+        (lambda x, y: 0 * x, -1e-6, 1.01),
+    ):
+        z, rise, off = chest(relief, 65)
+        assert rise.max() > least and bend(z + rise, off) < bent * bend(z, off)
+        assert rise.min() > -0.0005 and (rise[off >= breast.EVEN[1]] == 0).all()  # held up from beneath
+        assert np.allclose(chest(relief, 129)[1][::2, ::2], rise, atol=0.0005)  # whatever its faces
 
 
 def test_only_she_has_breasts():
@@ -563,6 +592,41 @@ def test_her_bust_is_as_deep_as_women_s_measures_ask(built):
     V, F = skin.V.astype(np.float64), skin.F.astype(np.int64)
     depth = breast.bust(V, F, _arm_share(skin, built.skeleton) < 0.5, own)[0]
     assert abs(depth - breast.depth_target(own)) < 0.001, depth
+
+
+def test_raised_arms_draw_her_breasts_in_and_up_and_make_them_flatter(built, beneath):
+    own = breast.spec(built.skeleton.body)
+    if not own:
+        return
+    skin, sk = built.layers["skin"], built.skeleton
+    V = skin.V.astype(np.float64)
+    foot = breast.footprint(V, own, _arm_share(skin, sk) < 0.5)
+    mine, off = foot["front"] & (V[:, 0] < 0), np.hypot(foot["xn"], foot["yn"])
+    fold = mine & (np.abs(foot["xn"]) < 0.3) & (np.abs(foot["yn"] + 1) < 0.1)
+
+    def posed(layer, arm):
+        matrices = drape.matrices(sk, {"upper_arm": arm})
+        return pose.skin(layer.V.astype(np.float64), layer.joints, layer.weights, matrices)
+
+    def depth(arm):
+        muscles = cKDTree(np.concatenate([posed(layer, arm) for layer in beneath.layers.values()]))
+        return muscles.query(posed(skin, arm)[mine & (off < 0.35)])[0].max()
+
+    rest = depth({})
+    up = {"abduction": 148, "rotation": 45}, {"flexion": 178}
+    for arm, inwards in (({"abduction": 90}, 0.004), (up[0], 0.012), (up[1], 0.012)):
+        way = posed(skin, arm) - V
+        assert inwards < way[mine & (off < 0.12), 0].mean() < 0.022, arm  # 15 to 20 mm are measured with the arms up
+        assert way[mine & (off < 0.12), 1].mean() > 0.003 and np.linalg.norm(way[fold], axis=1).max() < 0.008, arm
+        assert depth(arm) < 0.97 * rest, arm
+
+
+def test_no_skin_hangs_on_the_other_side_s_shoulder(built):
+    sk = built.skeleton
+    far = np.array([name.endswith("_l") and drape._hangs(sk, j, "spine_05") for j, name in enumerate(sk.names)])
+    for layer in (built.layers["skin"], built.layers["fat"]):
+        beside = layer.V[:, 0] < -drape.MIDDLE[0]
+        assert (layer.weights * far[layer.joints]).sum(axis=1)[beside].max() < 0.01
 
 
 def test_her_breasts_move_with_the_rib_cage_not_the_arms(built):

@@ -84,10 +84,9 @@ def test_a_point_goes_back_to_what_it_lies_on_and_to_the_skin_laid_over_a_raised
         return points[:, 1] - 0.012, np.tile([0.0, 1.0, 0.0], (len(points), 1)), np.array([True, True, False])
 
     model = SimpleNamespace(layers={"muscles": layer})
-    proud, face = np.array([0.0, 0.003, 0.0]), np.array([[0, 1, 2]])
-    under = drape.Under(V, model, np.tile(np.eye(4), (2, 1, 1, 1)), (laid,), proud, face)
+    under = drape.Under(V, model, np.tile(np.eye(4), (2, 1, 1, 1)), (laid,), np.array([[0, 1, 2]]))
     depth, slack = (np.full(3, 0.004), np.full(3, 0.005)), drape.SLACK  # 4 mm at rest, but it is 5 thick
-    high = np.array([0.012 + slack, 0.015 + slack, 0.005])  # the second lies 3 mm off the laid one
+    high = np.array([0.012 + slack, 0.012 + slack, 0.005])
 
     to, much = under.pull(np.stack([V + [0, 0.02, 0]] * 2, axis=1), depth)
     assert np.allclose(to[:, 0, 1], high + drape.LOOSE, atol=1e-6) and np.allclose(much[:, 0], drape.LIFT)
@@ -95,7 +94,7 @@ def test_a_point_goes_back_to_what_it_lies_on_and_to_the_skin_laid_over_a_raised
     assert np.allclose(much[:, 1], [drape.LAID, drape.LAID, drape.LIFT])
     to, much = under.pull(np.stack([V - [0, 0.003, 0]] * 2, axis=1), depth)
     assert np.allclose(to[:, 0, 1], drape.LEAST) and np.allclose(much[:, 0], drape.SINK)
-    assert np.allclose(to[:, 1, 1], [0.012 - slack, 0.015 - slack, drape.LEAST], atol=1e-6)
+    assert np.allclose(to[:, 1, 1], [0.012 - slack, 0.012 - slack, drape.LEAST], atol=1e-6)
     assert np.allclose(much[:, 1], [drape.LAID, drape.LAID, drape.SINK])
 
     for z, down in ((0.01, 0), (-0.01, drape.PLEAT)):  # a face that lies inside out goes under what is laid

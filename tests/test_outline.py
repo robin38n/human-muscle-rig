@@ -127,6 +127,12 @@ def test_the_skin_over_a_raised_arm_lies_on_what_is_beneath_and_crosses_the_armp
     # it speaks of the armpit and of that step alone, not of what lies farther down, nor of the neck outside of it
     heights = np.array([[-0.13, 0.38, 0.0], [-0.12, 0.47, 0.0], [-0.13, 0.19, 0.0], [-0.12, 0.52, 0.0]])
     assert skin(heights)[2].tolist() == [True, True, False, False]
+    # what of the skin stands off all that is in the model, as her breasts do, carries it as that does
+    side = (P[:, 0] == -0.10) & (np.abs(P[:, 2]) < 0.045) & (np.abs(P[:, 1] - 0.22) < 0.06)
+    stands, besides = P - [0.03, 0, 0] * side[:, None], faces[side[faces].all(axis=1)]
+    thick = np.full(len(P), THICK)
+    over = outline.Raised(model, {"upper_arm": {"abduction": 90}}, stands, faces, W, thick, besides)
+    assert len(besides) and abs(over(np.array([[-0.13, 0.22, 0.0]]))[0][0]) < 0.002
 
 
 # what stands between skin and muscles beyond skin and fat, metres at most on the mean of a segment. As BodyParts3D has
