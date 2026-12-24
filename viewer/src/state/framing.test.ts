@@ -211,6 +211,24 @@ describe.skipIf(!meta)("the figure in the picture", () => {
       expect(last).toBeGreaterThan(-1.2);
     });
 
+    it("never steps back as it comes closer, however close it is", () => {
+      const { v, view } = framed();
+      const camera = () => new THREE.Vector3(...view.camera().position);
+      let seed = 3; // as good as chance, and the same in every run
+      const some = (from: number, to: number) =>
+        from + (to - from) * ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      for (const pose of ["stand", "squat_bottom", "plank"]) {
+        v.selectPose(pose);
+        v.navigate({ kind: "reset" }, false);
+        for (let i = 0; i < 150; i++) {
+          const [was, { out }] = [camera(), axesOf(view.sight)];
+          const at = { x: some(300, 780), y: some(200, 700) };
+          v.navigate({ kind: "zoom", factor: 1.15, at }, false);
+          expect(camera().sub(was).dot(out), `${pose} ${i}`).toBeLessThan(1e-6);
+        }
+      }
+    });
+
     it("zooms to the depth of the body under the pointer, not to the plane behind it", () => {
       const w = framed();
       w.v.selectPose("plank");

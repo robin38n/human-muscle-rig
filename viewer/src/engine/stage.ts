@@ -136,10 +136,11 @@ function wirePointer(canvas: HTMLCanvasElement, input: StageInput) {
     e.preventDefault();
     canvas.focus({ preventScroll: true });
   });
-  // the browser's own menu never opens here; one asked for by a key has neither the right button nor a press behind it
+  // the browser's own menu never opens here; one asked for by a key has neither the right button, nor a finger that may
+  // just have been lifted, nor a press behind it
   canvas.addEventListener("contextmenu", (e) => {
     e.preventDefault();
-    if (!down.size && e.button !== 2) input.menu(null);
+    if (!down.size && e.button !== 2 && e.pointerType !== "touch") input.menu(null);
   });
 
   return { fingers: () => down.size > 0 };

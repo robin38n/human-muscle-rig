@@ -197,6 +197,29 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
     expect(view.shown.span).toBeLessThan(0.6);
   });
 
+  it("has the view glide to a clip that begins in the pose shown, though the figure has no way to go", () => {
+    const rest = { ...m.poses.rest, rootTranslation: [0, 0, 0] as Vec3 }; // as the clip begins
+    const w = viewer({ ...m, poses: { ...m.poses, rest } }, "full", setups(), { size: [300, 700] });
+    const { v, view } = w;
+    const frame = running(w);
+    v.selectPose("rest");
+    v.navigate({ kind: "preset", preset: "left" });
+    frame(20, 100);
+    const { shown } = view;
+    void v.selectClip("turn"); // it bends forwards, which takes more room from the side
+    expect([v.figure.arrived, view.shown.span]).toEqual([1, shown.span]);
+    expect(view.sight.span === shown.span && view.sight.target.equals(shown.target)).toBe(false);
+    let last = view.shown;
+    for (let i = 0; i < 60; i++) {
+      frame();
+      expect(Math.abs(Math.log(view.shown.span / last.span)) + view.shown.target.distanceTo(last.target)).toBeLessThan(
+        0.1,
+      );
+      last = view.shown;
+    }
+    expect(last).toBe(view.sight);
+  });
+
   it("does not stop a clip that plays for an undo that moves nothing", () => {
     const { v, frame } = made();
     void v.selectClip("turn");

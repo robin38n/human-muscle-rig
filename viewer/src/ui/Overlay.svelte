@@ -74,7 +74,7 @@
 
 <!-- The handles keep their order while one is dragged: moving its element would end the pointer capture. They are for
      the pointer only: the list of joints and its sliders are the way for the keyboard and assistive technology. -->
-<svg class="overlay" aria-hidden="true">
+<svg class="overlay" aria-hidden="true" oncontextmenu={(e) => e.preventDefault()}>
   {#if split}
     <line
       class="split"

@@ -116,6 +116,7 @@ describe("the pointer on the stage", () => {
     vi.advanceTimersByTime(600);
     pointer("pointerup", 30, 40, finger); // no click after it
     canvas.send("contextmenu", { button: 2 }); // of a right press that began on something else, as a joint's handle
+    canvas.send("contextmenu", { button: 0, pointerType: "touch" }); // as Windows sends it for a finger lifted
     canvas.send("contextmenu", { button: -1 }); // by a key
     expect(asked.slice(1)).toEqual([["menu", 30, 40], ["menu", undefined, undefined]]); // prettier-ignore
     vi.stubGlobal("navigator", { platform: "MacIntel" });

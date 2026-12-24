@@ -499,7 +499,8 @@ export class Figure {
       this.#asPosed(this.currentPose()),
       { before: before && { posed: before, step: MOMENT }, seconds },
     );
-    if (way.still && !this.#passage && leaves === this.setup) return 0;
+    // a figure that is there already has no way to go; the view may have one, and takes as long as for the smallest
+    if (way.still && !this.#passage && leaves === this.setup) return way.seconds;
     this.#passage = { way, begun: null, at: 0, leaves };
     this.#show();
     return way.seconds;

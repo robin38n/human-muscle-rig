@@ -427,6 +427,7 @@ export class Framing {
     const depth = factor > 1 ? this.#depthAt(place) : null;
     if (depth !== null) sight = deepened(sight, lens, depth);
     const span = clamp(sight.span / factor, 2 * NEAREST * lens.tan, 2 * FARTHEST * lens.tan);
+    if (factor > 1 && span > sight.span) return; // as close as it gets: the limit would take it back
     let next = zoomed(sight, lens, span, place);
     // back to where the whole figure has room: whole again
     const points = this.#subject().extent();
