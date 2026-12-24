@@ -458,6 +458,7 @@ def _beside(meta, key):
         part = parts[layer["id"]]
         cells = set(np.unique(np.floor(part["TEXCOORD_0"][:, 0] * meta["palette"]["cells"]).astype(int)).tolist())
         expected = {layer["cell"]} if "cell" in layer else _cells_of(meta, layer["id"])
+        cells -= _cells_of(meta, layer.get("with"))  # brows are in both parts, and her parting is scalp
         if cells != expected or len(part["F"]) != layer["triangles"]:
             problems.append(f"{layer['id']}: cells {sorted(cells ^ expected)} or {len(part['F'])} triangles differ")
         if np.abs(part["WEIGHTS_0"].sum(1) - 1).max() > 1e-5:
@@ -501,7 +502,7 @@ def _cells_of(meta, layer):
 
 
 def check_cover_files():
-    """Skin and fat in their files (cover.py), beside the full model: `_beside`."""
+    """Skin, fat and hair in their files (cover.py), beside the full model: `_beside`."""
     meta = _metadata()
     parts, problems = _beside(meta, "cover")
     triangles = sum(len(part["F"]) for part in parts.values())

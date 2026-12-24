@@ -215,7 +215,7 @@ struct Morph: Decodable { let name, joint, against: String; let row, column: Int
 }
 ```
 
-The skin is one closed surface in nine structures, each with a cell of its own: `skin` (the body's), `skin_head` (from under the jaw up), `scalp`, `lips`, `eyebrows`, `nails`, and the front of the eyes, `eye_front`, `iris_front` and `pupil_front`, over which the skin runs on just in front of the eyeballs. Give `skin` and `skin_head` the same paint. The part `hair` holds `hair`, `eyelashes` and the single hairs of the brows in the cell of `eyebrows`; without it the head looks shaved.
+The skin is one closed surface in nine structures, each with a cell of its own: `skin` (the body's), `skin_head` (from under the jaw up), `scalp`, `lips`, `eyebrows`, `nails`, and the front of the eyes, `eye_front`, `iris_front` and `pupil_front`, over which the skin runs on just in front of the eyeballs. Give `skin` and `skin_head` the same paint. The part `hair` holds `hair` and `eyelashes`, with the single hairs of the brows in the cell of `eyebrows` and the line of her parting in that of `scalp`; without it the head looks shaved.
 
 **Another person** is a few cells: skin in `skin` and `skin_head`, with `lips` a little darker and redder; hair in `hair`, `scalp`, `eyebrows` and `eyelashes`; eyes in `iris_front`.
 Keep each one's `shadeMin` and `fades` and repaint what fades into the skin with it, and no border shows (Highlighting: rewrite the palette).
