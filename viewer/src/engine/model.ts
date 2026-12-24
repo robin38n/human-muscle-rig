@@ -254,6 +254,17 @@ export function deepCells(model: Model, meta: Meta): ReadonlySet<number> {
   return new Set(meta.structures.map((s) => s.cell).filter((c) => lit[c] < 0.1 * all[c]));
 }
 
+const LIT = "#include <normal_fragment_begin>";
+const AS_ITS_FRONT = THREE.ShaderChunk.normal_fragment_begin.replace("normal *= faceDirection;", "");
+
+/**
+ * Lights a face met from behind by its normal as it is. Along every outline of a surface drawn from both sides some are,
+ * for a pixel each: with their normal turned round they stood out as a row of dots.
+ */
+export function litAsItsFront(shader: { fragmentShader: string }) {
+  shader.fragmentShader = shader.fragmentShader.replace(LIT, () => AS_ITS_FRONT);
+}
+
 // `map` carries the mode in its alpha (0 = not drawn by the cutout material); `veilMap` is opaque throughout.
 function makeMaterials(map: THREE.Texture, veilMap: THREE.Texture, doubleSided = false): Materials {
   const side = doubleSided ? THREE.DoubleSide : THREE.FrontSide; // a fold of the lighter surface or of the skin shows its own colour
@@ -270,6 +281,7 @@ function makeMaterials(map: THREE.Texture, veilMap: THREE.Texture, doubleSided =
     depthWrite: false,
     depthFunc: THREE.LessEqualDepth,
   });
+  if (doubleSided) for (const material of [opaque, cutout, veil]) material.onBeforeCompile = litAsItsFront;
   const depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, transparent: true });
   return { opaque, cutout, veil, depthOnly };
 }
