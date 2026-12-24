@@ -43,7 +43,7 @@ poses:
     root: {side_bend: 180, flexion: 1.3}
     spine: {flexion: [0, -1, -2, -3, -3]}
     scapula: {protraction: 3.4}
-    shoulder: {elevation: 10}
+    shoulder: {elevation: 8}
     upper_arm: {flexion: 157.8, abduction: -3.2, rotation: -2.2}
     radius: {supination: -157.8}
     hand: {flexion: -93.4, deviation: -7.4}

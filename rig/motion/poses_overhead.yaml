@@ -6,7 +6,6 @@ poses:
     public: true
     spine: {flexion: [0, 0, -2, -3, -3]}
     neck: {flexion: [2, 2, 1]}
-    shoulder: {elevation: 6}
     upper_arm: {flexion: 155}
     forearm: {flexion: 90}
   overhead_triceps_stretch:         # one arm straight up, the elbow fully bent, the hand behind the head
@@ -14,7 +13,6 @@ poses:
     hang: [upper_arm_l]
     spine: {flexion: [0, 0, -2, -3, -3]}
     neck: {flexion: [3, 3, 2]}
-    shoulder_r: {elevation: 9}
     upper_arm_r: {flexion: 160}
     forearm_r: {flexion: 145}
     forearm_l: {flexion: 8}

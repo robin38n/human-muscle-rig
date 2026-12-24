@@ -67,18 +67,16 @@ poses:
     spine: {side_bend: [-3, -6, -8, -8, -6]}
   jack_out:                         # the soles flat under the opened legs, which carry the weight as it lands
     public: true
-    shoulder: {elevation: 7}
     upper_arm: {abduction: 148, rotation: 52}
     forearm: {flexion: 14}
     thigh: {abduction: 22}
     foot: {inversion: 20}
-  # The arms straight up. On the chest an arm reaches some 156 degrees at most (Rören 2024), the shoulder drawn up with
-  # it; the upper spine leans back for the rest, and the neck keeps the face upright.
+  # The arms straight up. On the chest an arm reaches some 156 degrees at most (Rören 2024), the shoulder rising with it
+  # by the rhythm alone; the upper spine leans back for the rest, and the neck keeps the face upright.
   arms_overhead:
     public: true
     spine: {flexion: [0, -1, -3, -5, -5]}
     neck: {flexion: [3, 3, 3]}
-    shoulder: {elevation: 6}
     upper_arm: {flexion: 160}
     forearm: {flexion: 4}
   t_pose:
@@ -95,7 +93,7 @@ poses:
     root: {side_bend: 180, flexion: -3.2}
     spine: {flexion: [0, -1, -2, -4, -4]}
     neck: {flexion: -6}
-    shoulder: {elevation: 13}
+    shoulder: {elevation: 8}
     upper_arm: {flexion: 163.5, abduction: -5.5, rotation: 8.2}
     radius: {supination: -154.3}
     hand: {flexion: -88.2, deviation: -13.4}
