@@ -5,7 +5,7 @@ ear.py).
 
 import numpy as np
 
-from . import meshops, voxel
+from . import meshops, parallel, voxel
 from .lattice import H
 
 FINE = H / 2
@@ -17,10 +17,29 @@ def lattice(lo, hi, midline=False):
     return voxel.Grid(g.lo, (-g.lo[0], *g.shape[1:]), FINE) if midline else g
 
 
+def in_slabs(work, *fields):
+    """`work(*fields)` of fields of one shape, voxel by voxel: in threads, over slabs that stay in a core's cache."""
+    fields = np.broadcast_arrays(*fields)
+    parts = parallel.runs(len(fields[0]), max(parallel.BLOCK // max(fields[0][0].size, 1), 1))
+    first = work(*(field[parts[0]] for field in fields))
+    out = np.empty(fields[0].shape, first.dtype)
+    out[parts[0]] = first
+
+    def rest(part):
+        out[part] = work(*(field[part] for field in fields))
+
+    parallel.tmap(rest, parts[1:])
+    return out
+
+
 def joined(a, b, k):
     """The union of two solids given by their signed distances, the crease between them rounded over about k metres."""
-    t = np.clip(0.5 + 0.5 * (b - a) / k, 0, 1)
-    return b * (1 - t) + a * t - k * t * (1 - t)
+
+    def union(a, b):
+        t = np.clip(0.5 + 0.5 * (b - a) / k, 0, 1)
+        return b * (1 - t) + a * t - k * t * (1 - t)
+
+    return in_slabs(union, a, b)
 
 
 def without(a, b, k):
@@ -53,10 +72,11 @@ def ellipsoid(grid, centre, radii, axes, affine=None):
     return near * (near - 1) / np.maximum(slope, 1e-9)
 
 
-def distance(mesh, grid, inside, band=1.6):
-    """Signed distance to a closed mesh: exact near it, from the lattice's voxels `inside` it further off. The side a
-    point lies on is read off the nearest triangle, so of a thin wall only the outer face counts."""
-    field = voxel.sdf(inside, grid.h, smooth=0)
+def distance(mesh, grid, inside, band=1.6, reach=np.inf):
+    """Signed distance to a closed mesh: exact near it, from the lattice's voxels `inside` it further off, outside up to
+    `reach` voxels (voxel.sdf). The side a point lies on is read off the nearest triangle, so of a thin wall only the
+    outer face counts."""
+    field = voxel.sdf(inside, grid.h, smooth=0, reach=reach)
     find = meshops.triangle_tree(*mesh).find_nearest
     near = np.argwhere(np.abs(field) < band * grid.h)
     value = np.empty(len(near))

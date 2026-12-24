@@ -1,5 +1,7 @@
 """Triangle-mesh helpers on plain numpy arrays: V is (n, 3) float64, F is (m, 3) int64."""
 
+import math
+
 import numpy as np
 
 
@@ -24,16 +26,40 @@ def drop_degenerate(F):
     return F[(F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 0] != F[:, 2])]
 
 
+def _numbered(rows):
+    """Rows of whole numbers as one number each, in the order of the rows; None where 63 bits do not hold them."""
+    low = rows.min(axis=0)
+    spans = [int(span) for span in rows.max(axis=0) - low + 1]
+    if math.prod(spans) >= 2**63:
+        return None
+    key = np.zeros(len(rows), np.int64)
+    for column, span in zip((rows - low).T, spans):
+        key = key * span + column
+    return key
+
+
+def unique_rows(rows):
+    """(where each row first stands, in the order of the rows; which of those each row is) as np.unique(rows, axis=0)
+    finds them."""
+    key = _numbered(rows) if len(rows) else None
+    if key is None:
+        _, first, inverse = np.unique(rows, axis=0, return_index=True, return_inverse=True)
+    else:
+        _, first, inverse = np.unique(key, return_index=True, return_inverse=True)
+    return first, inverse.reshape(-1)
+
+
 def weld(V, F, tol=1e-6):
     """Merge vertices closer than tol (by rounding), drop degenerate faces and unused vertices."""
-    key = np.round(V / tol).astype(np.int64)
-    _, first, inverse = np.unique(key, axis=0, return_index=True, return_inverse=True)
-    F = drop_degenerate(inverse.reshape(-1)[F])
+    first, inverse = unique_rows(np.round(V / tol).astype(np.int64))
+    F = drop_degenerate(inverse[F])
     return compact(V[first], F)
 
 
 def compact(V, F):
-    used = np.unique(F)
+    used = np.zeros(len(V), bool)
+    used[F.ravel()] = True
+    used = np.flatnonzero(used)
     remap = np.full(len(V), -1, dtype=np.int64)
     remap[used] = np.arange(len(used))
     return V[used], remap[F]
@@ -159,8 +185,16 @@ def refine(V, F, inside, longer=0.0):
 def rim(F, n):
     """Directed edges without a reverse edge, in a mesh with n vertices."""
     edges = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2)
-    key = edges[:, 0] * n + edges[:, 1]
-    return edges[~np.isin(key, edges[:, 1] * n + edges[:, 0])]
+    a, b = edges.T
+    pair = np.minimum(a, b) * n + np.maximum(a, b)
+    both = np.sort(2 * pair + (a > b))  # both directions of a pair of points one after the other
+    first = np.flatnonzero(np.diff(both >> 1, prepend=-1))
+    last = np.append(first[1:], len(both)) - 1
+    alone = both[first[both[first] % 2 == both[last] % 2]] >> 1
+    at = np.zeros(n, bool)
+    at[alone // max(n, 1)] = at[alone % max(n, 1)] = True
+    near = np.flatnonzero(at[a] & at[b])  # few: only these are looked up
+    return edges[near[np.isin(pair[near], alone)]]
 
 
 def shell_faces(F):
@@ -196,17 +230,20 @@ def orient_outward(V, F):
 
 
 def edge_stats(F):
-    edges = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1)
-    _, counts = np.unique(edges, axis=0, return_counts=True)
+    a, b = (corners.astype(np.int64).ravel() for corners in (F, np.roll(F, -1, axis=1)))
+    edges = np.sort(np.minimum(a, b) * (F.max(initial=0) + 1) + np.maximum(a, b))
+    counts = np.diff(np.flatnonzero(np.diff(edges, prepend=-1, append=-1)))
     return int((counts == 1).sum()), int((counts > 2).sum())  # boundary, non-manifold
 
 
 def vertex_normals(V, F):
     """Area-weighted vertex normals, always unit length."""
     fn = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
-    N = np.zeros_like(V)
-    for k in range(3):
-        np.add.at(N, F[:, k], fn)
+    N, corners = np.zeros_like(V), F.T.ravel()
+    if V.dtype == np.float64:
+        N = np.stack([np.bincount(corners, np.tile(axis, 3), len(V)) for axis in fn.T], axis=1)
+    else:  # added up as finely as they come
+        np.add.at(N, corners, np.tile(fn, (3, 1)))
     length = np.linalg.norm(N, axis=1)
     # on a paper-thin edge the face normals can cancel out: fall back to one adjacent face
     lost = length < 1e-12

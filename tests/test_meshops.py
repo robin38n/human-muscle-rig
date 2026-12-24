@@ -15,6 +15,28 @@ def test_weld_merges_duplicate_vertices():
     assert np.isclose(meshops.volume(W, G), 1.0)
 
 
+def test_rows_told_apart_as_numbers_are_those_that_numpy_finds():
+    rng = np.random.default_rng(0)
+    wide = rng.integers(-(2**40), 2**40, (300, 3))[rng.integers(0, 300, 900)]  # too wide for one number of 63 bits
+    for rows in (rng.integers(-3, 4, (500, 3)), rng.integers(0, 9, (200, 2)), wide, np.zeros((0, 2), int)):
+        _, first, inverse = np.unique(rows, axis=0, return_index=True, return_inverse=True)
+        found = meshops.unique_rows(rows)
+        assert np.array_equal(found[0], first) and np.array_equal(found[1], inverse.reshape(-1))
+
+
+def test_the_rim_of_an_open_mesh_is_its_edges_with_a_face_on_one_side():
+    V, F = sphere(radius=0.1)
+    assert len(meshops.rim(F, len(V))) == 0
+    F = np.concatenate([F[V[F].mean(axis=1)[:, 2] < 0.03], F[:1]])  # a hole, and a face that lies there twice
+    edges = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2)
+    there = set(map(tuple, edges.tolist()))
+    expected = [edge for edge in edges.tolist() if tuple(edge[::-1]) not in there]
+    assert meshops.rim(F, len(V)).tolist() == expected and len(expected) > 10
+    _, count = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
+    for faces in (F, F.astype(np.uint32)):
+        assert meshops.edge_stats(faces) == ((count == 1).sum(), (count > 2).sum()) != (0, 0)
+
+
 def test_orient_outward_flips_inverted_component():
     V, F = box((0, 0, 0), (1, 2, 3))
     assert np.isclose(meshops.volume(V, meshops.orient_outward(V, F[:, [0, 2, 1]])), 6.0)

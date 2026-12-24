@@ -3,7 +3,6 @@
 from dataclasses import dataclass, field
 
 import numpy as np
-from scipy import ndimage
 
 from . import voxel
 
@@ -76,6 +75,11 @@ class Body:
 
 def grow_inward(occ, depth, distance, h=H):
     """Voxels within `distance` of `occ` that lie deeper below the skin than the nearest occupied voxel."""
-    d, nearest = ndimage.distance_transform_edt(~occ, return_indices=True)
-    near_depth = depth[tuple(nearest)]
-    return (d > 0) & (d * h <= distance) & (depth >= near_depth + 0.5 * d * h)
+    out = np.zeros_like(occ)
+    if occ.any():
+        at = np.argwhere(voxel.within(occ, distance, h) & ~occ)
+        nearest = voxel.Nearest(occ)(at)
+        d = np.sqrt(((at - nearest) ** 2).sum(axis=1))
+        at = at[depth[tuple(at.T)] >= depth[tuple(nearest.T)] + 0.5 * d * h]
+        out[tuple(at.T)] = True
+    return out
