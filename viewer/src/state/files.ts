@@ -233,15 +233,11 @@ export class MotionFiles {
     return key.includes("/") || this.keyOf(kind, key) === key ? key : EXAMPLE + key;
   }
 
-  /** The props of the setup on stage: the opened file's, else the examples'. */
-  props(): PropSpec[] {
-    if (!this.#figure.setup) return [];
-    return (
-      this.#figure.opened?.setups[this.#figure.setup] ??
-      this.#figure.meta.setups[this.#figure.setup]?.props ??
-      this.#shelved.setups[this.#figure.setup] ??
-      []
-    );
+  /** The props of a setup, the one on stage unless another is named: the opened file's, else the examples'. */
+  props(setup = this.#figure.setup): PropSpec[] {
+    if (!setup) return [];
+    const { opened, meta } = this.#figure;
+    return opened?.setups[setup] ?? meta.setups[setup]?.props ?? this.#shelved.setups[setup] ?? [];
   }
 
   // A file of the library opened on top of the examples, or why it cannot be shown. Its poses and clips join the

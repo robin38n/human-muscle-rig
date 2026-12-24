@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
-import type { Vec3 } from "../engine/meta";
+import { describe, expect, it, vi } from "vitest";
+import type { Meta, Vec3 } from "../engine/meta";
 import { type Sight, axesOf, seen } from "../engine/sight";
 import { meta, stubBrowser, viewer } from "./harness";
 
@@ -82,6 +82,36 @@ describe.skipIf(!meta)("the figure in the picture", () => {
     expect(view.sight.azimuth).toBeGreaterThan(sight.azimuth + 0.4);
     v.selectPose("stand");
     expect(view.sight.azimuth).toBeCloseTo(sight.azimuth);
+  });
+
+  it("shows one before a wall from beside it, and through the wall where the view is taken behind that", () => {
+    const wall = { ...m.setups.wall.props![0], at: [0, 1.2, 0.8] as Vec3 }; // before the figure, which else leans on it
+    const own: Meta = { ...m, setups: { wall: { ...m.setups.wall, props: [wall] } } };
+    const { v, view } = viewer(own, "full", new Map([["wall", new THREE.Group()]]));
+    const hidden = () => v.figure.hiddenFrom(axesOf(view.sight).out);
+    const seenOf = () => (v.render(), v.figure.materials.of(wall.finish!).opacity);
+    v.selectPose("wall_sit");
+    expect([hidden() < 0.1, seenOf()]).toEqual([true, 1]);
+    v.navigate({ kind: "preset", preset: "front" });
+    expect([hidden() > 0.9, seenOf() < 0.2]).toEqual([true, true]);
+    const { full } = v.figure.pickers;
+    vi.spyOn(full!, "cell").mockImplementation(() =>
+      v.figure.setups.get("wall")!.visible ? null : m.structures[0].cell,
+    );
+    v.click(0, 0); // the pointer reaches through it
+    expect(v.highlight.size).toBe(1);
+    v.setUiVisible(false); // the pictures of the checks show what is there
+    expect(seenOf()).toBe(1);
+  });
+
+  it("keeps clear of the tools at the edges, as these take more room or less", () => {
+    const { v, view, whole } = framed();
+    v.setMargins(20, 20);
+    const { span } = view.sight;
+    v.setMargins(20, 200);
+    expect(view.sight.span).toBeGreaterThan(1.3 * span);
+    v.setMargins(20, 20);
+    expect([view.sight.span, whole()]).toEqual([span, true]);
   });
 
   it("keeps the side it was turned to by hand", () => {

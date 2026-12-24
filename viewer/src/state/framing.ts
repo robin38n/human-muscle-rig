@@ -5,6 +5,7 @@ import {
   type Lens,
   type Side,
   type Sight,
+  axesOf,
   centred,
   deepened,
   fitted,
@@ -37,6 +38,8 @@ export interface Subject {
   extent(): THREE.Vector3[];
   /** The corners of the equipment it is on; none without. */
   equipment(): THREE.Vector3[];
+  /** How much of it that equipment hides from whoever looks from `out` (0 to 1). */
+  hiddenFrom(out: THREE.Vector3): number;
   /** Its bones as it is `drawn`, on the way to its pose too. */
   limbs(drawn: boolean): Limb[];
   /** Points all over its skin as it is drawn. */
@@ -56,6 +59,7 @@ const SNUG: Fill = { x: 0.97, y: 0.97 }; // what keeps it whole while it is turn
 const PART: Fill = { x: 0.62, y: 0.62 }; // how much of a pane a part looked at fills
 const CLOSE = 0.32; // metres a part is shown in at least, so that what is round it can be told
 const LONG = 0.8; // how long a figure has to look from a side, of the most it does from any, for that side to show it
+const HIDDEN = 0.1; // how much of a figure its equipment may hide from the side that shows it
 const BESIDE = 1.25; // times the span its figure takes, up to which the equipment is in the picture too
 const SMALL = 0.55; // a figure that needs less than this of the span shown is framed anew
 const ASIDE = 0.22; // and one whose middle is off by more than this of it
@@ -303,7 +307,7 @@ export class Framing {
   }
 
   // The side that shows a figure at length: the starting one, turned no more than it takes. One that lies or is on its
-  // hands and feet would be seen from its head or its feet there.
+  // hands and feet would be seen from its head or its feet there, and one before a wall not at all.
   #telling(points: THREE.Vector3[]): Side {
     const { azimuth, elevation } = this.#home;
     const lens = this.#view.lens();
@@ -319,7 +323,9 @@ export class Framing {
     const turns = Array.from({ length: 37 }, (_, i) => degToRad(Math.ceil(i / 2) * 5) * (i % 2 ? forth : -forth));
     const sides = turns.map(long);
     const most = Math.max(...sides.map((s) => s.size));
-    return { azimuth: azimuth + sides.find((s) => s.size >= LONG * most)!.turn, elevation };
+    const from = (turn: number) => ({ azimuth: azimuth + turn, elevation });
+    const telling = sides.filter((s) => s.size >= LONG * most).map((s) => from(s.turn));
+    return telling.find((side) => this.#subject().hiddenFrom(axesOf(side).out) < HIDDEN) ?? telling[0];
   }
 
   #widen() {

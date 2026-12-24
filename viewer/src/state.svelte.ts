@@ -11,7 +11,7 @@ import { type Picker, surfaceAt } from "./engine/pick";
 import type { Angles } from "./engine/rig";
 import { type Handle, drag, handlePoint, handles } from "./engine/solver";
 import { type Role, ROLES } from "./engine/roles";
-import type { Side } from "./engine/sight";
+import { type Side, axesOf } from "./engine/sight";
 import { wireStage } from "./engine/stage";
 import { type View, createView } from "./engine/view";
 import * as look from "./look";
@@ -569,13 +569,14 @@ export class Viewer {
   }
 
   render() {
+    const { azimuth, elevation } = this.#view.shown;
     for (const figure of this.#figures()) {
       figure.placeEquipment();
       figure.placeGuides();
+      figure.seenFrom(this.uiVisible ? axesOf({ azimuth, elevation }).out : null); // the pictures of checks show it all
     }
     const { x, z } = this.figure.middle();
     this.#view.stand(x, z);
-    const { azimuth, elevation } = this.#view.shown;
     if (azimuth !== this.side.azimuth || elevation !== this.side.elevation) this.side = { azimuth, elevation };
     this.parallel = this.#view.lens().parallel;
     // each pane draws its figure in its model, from the one camera (state/layout.ts)
@@ -1057,7 +1058,7 @@ export class Viewer {
     if (!figure) return undefined;
     const { x, y, width, height } = this.#view.pixel(clientX, clientY, pane);
     const through = this.mode === "xray" && this.xrayPick;
-    this.#drawOnly(use);
+    this.#drawOnly(use, true);
     try {
       return look(figure.pickers[use.variant]!, [this.#view.state.camera, x, y, width, height, through]);
     } finally {
@@ -1073,9 +1074,9 @@ export class Viewer {
 
   // The figures as a pane of the layout draws them (`use`): its figure in its model, the other none. Null: as they
   // stand between frames, this body's models that are on and nothing of the other body's.
-  #drawOnly(use: PaneUse | null) {
-    this.figure.only(use === null ? null : use.figure === "this" ? use.variant : "none");
-    this.beside?.only(use?.figure === "other" ? use.variant : "none");
+  #drawOnly(use: PaneUse | null, pick = false) {
+    this.figure.only(use === null ? null : use.figure === "this" ? use.variant : "none", pick);
+    this.beside?.only(use?.figure === "other" ? use.variant : "none", pick);
   }
 
   #listen() {

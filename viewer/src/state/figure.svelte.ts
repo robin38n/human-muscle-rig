@@ -110,6 +110,7 @@ const MOMENT = 1 / 240; // seconds between two poses of a figure that moves, for
 const SEAM = 0.02; // metres a joint may be off at a clip's end from where it began, and the clip still run round
 const BARE_LIMB = 0.08; // metres of flesh round a bone where there is no skin to measure
 const CHANGE = 0.5; // the share of its way after which a figure has the equipment of its goal, not of its start
+const THROUGH = 0.12; // what is left of a wall that hides the figure
 const STEP_PAUSE = 150; // ms without another step before a pose that takes long to place is placed (`later`)
 
 /**
@@ -162,6 +163,7 @@ export class Figure {
   #passage: { way: Passage; begun: number | null; at: number; leaves: string | null } | null = null;
   #stands: Pose | null = null; // the figure's pose while its bones have one on the way there; null where they have it
   #extents = new Map<string, THREE.Vector3[]>(); // the room a clip takes, by its key and side
+  #clear = 1; // how much is seen of the equipment where it stands before the figure (`seenFrom`)
   #deep: ReadonlySet<number> | undefined; // the structures others lie on (model.deepCells)
   #segments: Segment[]; // the metadata's `masses`, for the centre of mass
   #guides = new Map<Variant, Guide>(); // the mark and plumb line on each figure, while the option is on
@@ -368,6 +370,43 @@ export class Figure {
     return props ? cornersOf(new THREE.Box3().setFromObject(props)) : [];
   }
 
+  /**
+   * How much of the body the boxes it is on, a wall or a crate, hide from whoever looks from `out` (0 to 1): as it stands,
+   * or as it is `drawn` on the way there.
+   */
+  hiddenFrom(out: THREE.Vector3, drawn = false): number {
+    const across = this.#choices.otherSide ? -1 : 1;
+    const boxes = this.motion
+      .props(drawn ? this.#equipment : this.setup)
+      .filter((p) => p.kind === "box")
+      .map(({ at: [x, y, z], size }) =>
+        new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(across * x, y, z), new THREE.Vector3(...size!)),
+      );
+    if (!boxes.length) return 0;
+    let [all, hidden] = [0, 0];
+    const sight = new THREE.Ray(new THREE.Vector3(), out);
+    for (const { from, to } of this.limbs(drawn)) {
+      const long = from.distanceTo(to);
+      sight.origin.lerpVectors(from, to, 0.5);
+      all += long;
+      if (boxes.some((box) => sight.intersectsBox(box))) hidden += long;
+    }
+    return hidden / all;
+  }
+
+  /** Drawn for whoever looks from `out`: what it is on is seen through where it hides the figure; null: it never is. */
+  seenFrom(out: THREE.Vector3 | null) {
+    const hidden = out ? this.hiddenFrom(out, true) : 0;
+    this.#clear = 1 - (1 - THROUGH) * THREE.MathUtils.smoothstep(hidden, 0.1, 0.4);
+    this.#fade();
+  }
+
+  // The equipment as much as is seen of it: it comes and goes on the way from one to another, and gives way to the figure.
+  #fade() {
+    const changes = this.#passage && this.#passage.leaves !== this.setup;
+    this.materials.setOpacity(this.#clear * (changes ? equipped(this.arrived) : 1));
+  }
+
   /** Its bones as it stands, or as it is `drawn` on the way there, each with the flesh round it. */
   limbs(drawn = false): Limb[] {
     const { rotation, position } = this.world(drawn);
@@ -482,7 +521,7 @@ export class Figure {
     const pose = this.currentPose();
     [this.#passage, this.#stands] = [null, null];
     for (const v of this.shown) model.setPose(this.models[v]!, null, 0, pose);
-    this.materials.setOpacity(1);
+    this.#fade();
     this.only(null);
     this.restretch();
     this.#hooks.redraw();
@@ -505,7 +544,7 @@ export class Figure {
     const { turns, root } = way.at(at, this.#asPosed(this.#stands));
     const pose = { rotations: toRotations(this.rig, turns), rootTranslation: root };
     for (const v of this.shown) model.setPose(this.models[v]!, null, 0, pose);
-    this.materials.setOpacity(this.#passage!.leaves === this.setup ? 1 : equipped(this.arrived));
+    this.#fade();
     this.only(null);
     if (this.#choices.stretchShown) this.restretch(pose);
     this.#hooks.redraw();
@@ -603,12 +642,15 @@ export class Figure {
     if (this.#choices.otherSide) model.setPose(figure, null, 0, this.#mirror.pose(model.currentPose(figure)));
   }
 
-  /** Draw one model only, none and no equipment (`"none"`: another figure's pane), or (null) those that are on. */
-  only(variant: Variant | "none" | null) {
+  /**
+   * Draw one model only, none and no equipment (`"none"`: another figure's pane), or (null) those that are on. `pick`: to
+   * find what is under the pointer, where the equipment the figure is seen through is not in the way.
+   */
+  only(variant: Variant | "none" | null, pick = false) {
     for (const [v, f] of Object.entries(this.models)) {
       f.scene.visible = variant === null ? this.compare || v === this.variant : v === variant;
     }
-    const equipment = this.#equipment;
+    const equipment = pick && this.#clear < 1 ? null : this.#equipment;
     for (const [id, group] of this.setups) group.visible = variant !== "none" && id === equipment;
   }
 

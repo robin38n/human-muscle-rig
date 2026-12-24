@@ -40,17 +40,21 @@ export class Materials {
     // programs anew, in the middle of a movement
     const material = new THREE.MeshStandardMaterial({ metalness, roughness, transparent: true, ...maps });
     material.opacity = this.#opacity;
+    material.depthWrite = this.#opacity === 1;
     material.name = name;
     this.#made.set(name, material);
     this.#dress(material);
     return material;
   }
 
-  /** How much is seen of the props, while a figure changes them (1: all). */
+  /** How much is seen of the props, while a figure changes them or is seen through them (1: all). */
   setOpacity(opacity: number) {
     if (opacity === this.#opacity) return;
     this.#opacity = opacity;
-    for (const material of this.#made.values()) material.opacity = opacity;
+    for (const material of this.#made.values()) {
+      material.opacity = opacity;
+      material.depthWrite = opacity === 1; // the x-ray veil is drawn after them, also behind what is seen through
+    }
   }
 
   /** The scene the props stand in: its theme, and the room their metal reflects. */
