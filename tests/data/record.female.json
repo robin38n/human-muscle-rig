@@ -39,7 +39,7 @@
   "clip crunch": {
    "full": {
     "balance": 0.085485,
-    "crossing": 0.008882,
+    "crossing": 0.008025,
     "distorted": 0.003009,
     "flipped": 0.003241,
     "gap": 0.0,
@@ -58,7 +58,7 @@
    },
    "lite": {
     "distorted": 0.004168,
-    "flipped": 0.001355,
+    "flipped": 0.001407,
     "follow": 0.00038,
     "gap": 0.0,
     "loop": 0.0,
@@ -103,7 +103,7 @@
   "clip jumping_jack": {
    "full": {
     "balance": 0.041159,
-    "crossing": 0.009193,
+    "crossing": 0.00857,
     "distorted": 0.006055,
     "flipped": 0.004313,
     "gap": 0.0,
@@ -122,7 +122,7 @@
    },
    "lite": {
     "distorted": 0.00646,
-    "flipped": 0.001771,
+    "flipped": 0.001823,
     "follow": 0.000152,
     "gap": 0.0,
     "loop": 0.0,
@@ -135,9 +135,9 @@
   "clip pike_push_up": {
    "full": {
     "balance": 0.180873,
-    "crossing": 0.017919,
-    "distorted": 0.01021,
-    "flipped": 0.007919,
+    "crossing": 0.017763,
+    "distorted": 0.010295,
+    "flipped": 0.007956,
     "gap": 0.0,
     "limbs_lower": 0.0,
     "limbs_upper": 0.003455,
@@ -150,24 +150,24 @@
     "stretch_step": 0.007211,
     "sunk": 0.004439,
     "volume_high": 1.483095,
-    "volume_low": 0.521091
+    "volume_low": 0.521156
    },
    "lite": {
-    "distorted": 0.010732,
-    "flipped": 0.005939,
+    "distorted": 0.010263,
+    "flipped": 0.005262,
     "follow": 0.00038,
     "gap": 0.0,
     "loop": 0.0,
     "miss": 0.001371,
     "pressed": 0.003627,
-    "see_through": 0.000437,
+    "see_through": 0.000343,
     "sunk": 0.004641
    }
   },
   "clip push_up": {
    "full": {
     "balance": 0.205687,
-    "crossing": 0.009193,
+    "crossing": 0.008258,
     "distorted": 0.00201,
     "flipped": 0.001157,
     "gap": 0.0,
@@ -185,8 +185,8 @@
     "volume_low": 0.603634
    },
    "lite": {
-    "distorted": 0.002657,
-    "flipped": 0.001042,
+    "distorted": 0.002605,
+    "flipped": 0.00099,
     "follow": 0.000152,
     "gap": 0.0,
     "loop": 0.0,
@@ -231,9 +231,9 @@
   "clip squat": {
    "full": {
     "balance": 0.026993,
-    "crossing": 0.018542,
-    "distorted": 0.008492,
-    "flipped": 0.007115,
+    "crossing": 0.017763,
+    "distorted": 0.008504,
+    "flipped": 0.007127,
     "gap": 1e-05,
     "inside": 0.068998,
     "limbs_lower": 0.0,
@@ -251,11 +251,11 @@
     "stretch_step": 0.021569,
     "sunk": 0.0,
     "volume_high": 1.370723,
-    "volume_low": 0.637678
+    "volume_low": 0.637712
    },
    "lite": {
-    "distorted": 0.008909,
-    "flipped": 0.004376,
+    "distorted": 0.00844,
+    "flipped": 0.00422,
     "follow": 0.000989,
     "gap": 0.0,
     "inside": 0.068998,
@@ -265,7 +265,7 @@
     "outside": 0.0,
     "pressed": 0.000553,
     "roll": 0.000862,
-    "see_through": 0.000112,
+    "see_through": 0.000162,
     "slide": 4e-05,
     "sunk": 0.0
    }
@@ -395,7 +395,7 @@
   "pose crunch_top": {
    "full": {
     "balance": 0.156551,
-    "crossing": 0.008882,
+    "crossing": 0.008025,
     "distorted": 0.003009,
     "flipped": 0.003241,
     "gap": 0.0,
@@ -412,7 +412,7 @@
    },
    "lite": {
     "distorted": 0.004168,
-    "flipped": 0.001355,
+    "flipped": 0.001407,
     "follow": 0.00038,
     "gap": 0.0,
     "miss": 1e-06,
@@ -423,38 +423,38 @@
   },
   "pose deep_lunge": {
    "full": {
-    "balance": 0.018726,
-    "crossing": 0.012232,
+    "balance": 0.018711,
+    "crossing": 0.011647,
     "distorted": 0.003204,
-    "flipped": 0.002985,
+    "flipped": 0.002991,
     "gap": 0.0,
-    "inside": 0.008861,
-    "limbs_lower": 0.000486,
+    "inside": 0.008859,
+    "limbs_lower": 0.000357,
     "limbs_upper": 0.008232,
-    "miss": 8.3e-05,
-    "off": 8.3e-05,
+    "miss": 8.2e-05,
+    "off": 8.2e-05,
     "outside": 0.0,
-    "pressed": 8.3e-05,
-    "roll": 0.812461,
-    "see_through": 0.000253,
+    "pressed": 8.2e-05,
+    "roll": 0.81213,
+    "see_through": 0.000225,
     "slide": 0.0,
     "stretch_high": 1.266196,
     "stretch_low": 0.723328,
     "sunk": 0.0,
     "volume_high": 1.310181,
-    "volume_low": 0.631591
+    "volume_low": 0.631656
    },
    "lite": {
-    "distorted": 0.004011,
+    "distorted": 0.003985,
     "flipped": 0.001823,
     "follow": 0.000304,
     "gap": 0.0,
-    "inside": 0.008861,
-    "miss": 8.3e-05,
-    "off": 0.000637,
+    "inside": 0.008859,
+    "miss": 8.2e-05,
+    "off": 0.000636,
     "outside": 0.0,
-    "pressed": 0.00525,
-    "roll": 0.812461,
+    "pressed": 0.005249,
+    "roll": 0.81213,
     "see_through": 0.0,
     "slide": 0.0,
     "sunk": 0.0
@@ -512,9 +512,9 @@
   "pose front_split": {
    "full": {
     "balance": 0.241035,
-    "crossing": 0.00857,
-    "distorted": 0.003375,
-    "flipped": 0.002924,
+    "crossing": 0.008492,
+    "distorted": 0.003405,
+    "flipped": 0.002955,
     "gap": 0.0,
     "limbs_lower": 0.0,
     "limbs_upper": 0.001444,
@@ -525,16 +525,16 @@
     "stretch_low": 0.723328,
     "sunk": 0.000276,
     "volume_high": 1.438956,
-    "volume_low": 0.470571
+    "volume_low": 0.470648
    },
    "lite": {
-    "distorted": 0.004767,
-    "flipped": 0.002813,
+    "distorted": 0.004402,
+    "flipped": 0.002579,
     "follow": 0.0,
     "gap": 0.0,
     "miss": 0.0,
     "pressed": 0.0,
-    "see_through": 5.7e-05,
+    "see_through": 0.0,
     "sunk": 0.001363
    }
   },
@@ -579,38 +579,38 @@
   },
   "pose half_kneeling_stretch": {
    "full": {
-    "balance": 0.046313,
-    "crossing": 0.010907,
+    "balance": 0.046369,
+    "crossing": 0.01044,
     "distorted": 0.003034,
     "flipped": 0.002668,
     "gap": 9e-06,
-    "inside": 0.007835,
-    "limbs_lower": 0.000617,
+    "inside": 0.007872,
+    "limbs_lower": 0.000605,
     "limbs_upper": 0.007749,
-    "miss": 2.2e-05,
-    "off": 2.2e-05,
+    "miss": 2.1e-05,
+    "off": 2.1e-05,
     "outside": 0.0,
-    "pressed": 2.2e-05,
-    "roll": 0.514929,
-    "see_through": 0.000167,
+    "pressed": 2.1e-05,
+    "roll": 0.516726,
+    "see_through": 0.000195,
     "slide": 0.0,
-    "stretch_high": 1.226844,
+    "stretch_high": 1.226841,
     "stretch_low": 0.723328,
     "sunk": 0.0,
-    "volume_high": 1.295624,
-    "volume_low": 0.680869
+    "volume_high": 1.295613,
+    "volume_low": 0.680924
    },
    "lite": {
-    "distorted": 0.002136,
-    "flipped": 0.000912,
+    "distorted": 0.002084,
+    "flipped": 0.000886,
     "follow": 0.000684,
-    "gap": 0.001687,
-    "inside": 0.007835,
-    "miss": 2.2e-05,
-    "off": 0.000576,
+    "gap": 0.001689,
+    "inside": 0.007872,
+    "miss": 2.1e-05,
+    "off": 0.000575,
     "outside": 0.0,
-    "pressed": 0.002737,
-    "roll": 0.514929,
+    "pressed": 0.002735,
+    "roll": 0.516726,
     "see_through": 2.8e-05,
     "slide": 0.0,
     "sunk": 0.0
@@ -720,7 +720,7 @@
   "pose jack_out": {
    "full": {
     "balance": 0.044112,
-    "crossing": 0.009427,
+    "crossing": 0.008804,
     "distorted": 0.00653,
     "flipped": 0.004886,
     "gap": 0.0,
@@ -737,7 +737,7 @@
    },
    "lite": {
     "distorted": 0.007294,
-    "flipped": 0.002344,
+    "flipped": 0.002396,
     "follow": 0.000152,
     "gap": 0.0,
     "miss": 0.0,
@@ -807,9 +807,9 @@
   "pose pancake": {
    "full": {
     "balance": 0.250494,
-    "crossing": 0.016711,
-    "distorted": 0.012269,
-    "flipped": 0.011843,
+    "crossing": 0.017101,
+    "distorted": 0.012452,
+    "flipped": 0.011916,
     "gap": 0.0,
     "limbs_lower": 0.0,
     "limbs_upper": 0.002244,
@@ -820,25 +820,25 @@
     "stretch_low": 0.698812,
     "sunk": 0.001909,
     "volume_high": 1.294322,
-    "volume_low": 0.533784
+    "volume_low": 0.464855
    },
    "lite": {
-    "distorted": 0.011722,
-    "flipped": 0.009794,
+    "distorted": 0.011461,
+    "flipped": 0.009482,
     "follow": 0.00038,
     "gap": 0.002419,
     "miss": 0.0,
     "pressed": 0.000111,
-    "see_through": 0.000325,
+    "see_through": 0.00026,
     "sunk": 0.001285
    }
   },
   "pose pike": {
    "full": {
     "balance": 0.180873,
-    "crossing": 0.017802,
-    "distorted": 0.01021,
-    "flipped": 0.007919,
+    "crossing": 0.017646,
+    "distorted": 0.010295,
+    "flipped": 0.007956,
     "gap": 0.0,
     "limbs_lower": 0.0,
     "limbs_upper": 0.000949,
@@ -849,57 +849,57 @@
     "stretch_low": 0.401368,
     "sunk": 0.0,
     "volume_high": 1.476137,
-    "volume_low": 0.535428
+    "volume_low": 0.535
    },
    "lite": {
-    "distorted": 0.010263,
-    "flipped": 0.005626,
+    "distorted": 0.009534,
+    "flipped": 0.005001,
     "follow": 0.000228,
     "gap": 0.0,
     "miss": 2e-06,
     "pressed": 0.003625,
-    "see_through": 6.1e-05,
+    "see_through": 0.0,
     "sunk": 0.0
    }
   },
   "pose pike_bottom": {
    "full": {
-    "crossing": 0.017413,
-    "distorted": 0.008784,
-    "flipped": 0.006482,
+    "crossing": 0.017335,
+    "distorted": 0.008894,
+    "flipped": 0.006518,
     "limbs_lower": 0.0,
     "limbs_upper": 0.003429,
     "see_through": 0.000189,
     "stretch_high": 1.473471,
     "stretch_low": 0.382106,
     "volume_high": 1.483095,
-    "volume_low": 0.521091
+    "volume_low": 0.521156
    },
    "lite": {
-    "distorted": 0.01068,
-    "flipped": 0.005626,
+    "distorted": 0.010211,
+    "flipped": 0.005053,
     "follow": 0.000152,
-    "see_through": 0.000219
+    "see_through": 0.000156
    }
   },
   "pose pike_top": {
    "full": {
-    "crossing": 0.017802,
-    "distorted": 0.01021,
-    "flipped": 0.007919,
+    "crossing": 0.017646,
+    "distorted": 0.010295,
+    "flipped": 0.007956,
     "limbs_lower": 0.0,
     "limbs_upper": 0.000949,
     "see_through": 0.00037,
     "stretch_high": 1.542421,
     "stretch_low": 0.401368,
     "volume_high": 1.476137,
-    "volume_low": 0.535428
+    "volume_low": 0.535
    },
    "lite": {
-    "distorted": 0.010263,
-    "flipped": 0.005626,
+    "distorted": 0.009534,
+    "flipped": 0.005001,
     "follow": 0.000228,
-    "see_through": 6.1e-05
+    "see_through": 0.0
    }
   },
   "pose planche": {
@@ -934,7 +934,7 @@
   "pose plank": {
    "full": {
     "balance": 0.205689,
-    "crossing": 0.009193,
+    "crossing": 0.008258,
     "distorted": 0.00201,
     "flipped": 0.001157,
     "gap": 0.0,
@@ -950,8 +950,8 @@
     "volume_low": 0.724487
    },
    "lite": {
-    "distorted": 0.002657,
-    "flipped": 0.000834,
+    "distorted": 0.002605,
+    "flipped": 0.000781,
     "follow": 0.000152,
     "gap": 0.0,
     "miss": 1e-06,
@@ -962,7 +962,7 @@
   },
   "pose push_up_bottom": {
    "full": {
-    "crossing": 0.00818,
+    "crossing": 0.007246,
     "distorted": 0.001121,
     "flipped": 0.000682,
     "limbs_lower": 0.0,
@@ -975,14 +975,14 @@
    },
    "lite": {
     "distorted": 0.001511,
-    "flipped": 0.001042,
+    "flipped": 0.00099,
     "follow": 0.0,
     "see_through": 6.6e-05
    }
   },
   "pose push_up_top": {
    "full": {
-    "crossing": 0.009193,
+    "crossing": 0.008258,
     "distorted": 0.00201,
     "flipped": 0.001157,
     "limbs_lower": 0.0,
@@ -994,8 +994,8 @@
     "volume_low": 0.724487
    },
    "lite": {
-    "distorted": 0.002657,
-    "flipped": 0.000834,
+    "distorted": 0.002605,
+    "flipped": 0.000781,
     "follow": 0.000152,
     "see_through": 0.0
    }
@@ -1161,8 +1161,8 @@
    "full": {
     "balance": 0.037797,
     "crossing": 0.006934,
-    "distorted": 0.005873,
-    "flipped": 0.003095,
+    "distorted": 0.006445,
+    "flipped": 0.003131,
     "gap": 0.0,
     "limbs_lower": 0.0,
     "limbs_upper": 0.001762,
@@ -1173,24 +1173,24 @@
     "stretch_low": 0.624543,
     "sunk": 1e-06,
     "volume_high": 1.809269,
-    "volume_low": 0.506579
+    "volume_low": 0.359157
    },
    "lite": {
-    "distorted": 0.0062,
-    "flipped": 0.002605,
+    "distorted": 0.00745,
+    "flipped": 0.002813,
     "follow": 7.6e-05,
     "gap": 0.0,
     "miss": 0.0,
     "pressed": 0.0,
-    "see_through": 5.2e-05,
+    "see_through": 0.0,
     "sunk": 0.000328
    }
   },
   "pose squat_50": {
    "full": {
-    "crossing": 0.015816,
-    "distorted": 0.006384,
-    "flipped": 0.004532,
+    "crossing": 0.014803,
+    "distorted": 0.006396,
+    "flipped": 0.004545,
     "limbs_lower": 0.0,
     "limbs_upper": 0.000918,
     "see_through": 0.000259,
@@ -1200,8 +1200,8 @@
     "volume_low": 0.674475
    },
    "lite": {
-    "distorted": 0.005522,
-    "flipped": 0.003334,
+    "distorted": 0.005314,
+    "flipped": 0.003386,
     "follow": 0.000684,
     "see_through": 0.0
    }
@@ -1209,9 +1209,9 @@
   "pose squat_bottom": {
    "full": {
     "balance": 0.034933,
-    "crossing": 0.01862,
+    "crossing": 0.017763,
     "distorted": 0.008504,
-    "flipped": 0.007103,
+    "flipped": 0.007115,
     "gap": 0.0,
     "inside": 0.068012,
     "limbs_lower": 0.0,
@@ -1227,11 +1227,11 @@
     "stretch_low": 0.433719,
     "sunk": 0.0,
     "volume_high": 1.370723,
-    "volume_low": 0.636548
+    "volume_low": 0.636581
    },
    "lite": {
-    "distorted": 0.008909,
-    "flipped": 0.004376,
+    "distorted": 0.008283,
+    "flipped": 0.004168,
     "follow": 0.000989,
     "gap": 0.0,
     "inside": 0.068012,
@@ -1248,7 +1248,7 @@
   "pose squat_stand": {
    "full": {
     "balance": 0.043001,
-    "crossing": 0.007246,
+    "crossing": 0.007168,
     "distorted": 0.00162,
     "flipped": 0.001523,
     "gap": 0.0,
@@ -1316,7 +1316,7 @@
   "pose supine_rest": {
    "full": {
     "balance": 0.113962,
-    "crossing": 0.006856,
+    "crossing": 0.006077,
     "distorted": 0.002754,
     "flipped": 0.003216,
     "gap": 0.0,
@@ -1329,11 +1329,11 @@
     "stretch_low": 0.810458,
     "sunk": 0.0,
     "volume_high": 1.220276,
-    "volume_low": 0.819355
+    "volume_low": 0.818848
    },
    "lite": {
     "distorted": 0.004011,
-    "flipped": 0.00125,
+    "flipped": 0.001302,
     "follow": 0.00038,
     "gap": 0.0,
     "miss": 0.0,
@@ -1374,9 +1374,9 @@
   "pose wall_sit": {
    "full": {
     "balance": 0.114818,
-    "crossing": 0.013946,
-    "distorted": 0.004898,
-    "flipped": 0.004252,
+    "crossing": 0.013089,
+    "distorted": 0.00491,
+    "flipped": 0.004264,
     "gap": 1e-06,
     "inside": 0.008583,
     "limbs_lower": 0.000185,
@@ -1392,11 +1392,11 @@
     "stretch_low": 0.723328,
     "sunk": 0.0,
     "volume_high": 1.319713,
-    "volume_low": 0.637681
+    "volume_low": 0.637737
    },
    "lite": {
-    "distorted": 0.004324,
-    "flipped": 0.001823,
+    "distorted": 0.004168,
+    "flipped": 0.001771,
     "follow": 0.000837,
     "gap": 0.0,
     "inside": 0.008583,
