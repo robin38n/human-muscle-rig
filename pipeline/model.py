@@ -298,7 +298,8 @@ def _assemble(log):
                                     *np.zeros((2, len(V)))))  # fmt: skip
                 instance.triangles += len(F)
             model.instances.append(instance)
-    pieces.sort(key=lambda p: LAYER_ORDER.index(p.layer))
+    # those of the face last in each layer: the points that come before are the main files' own (pack.py, ports.py)
+    pieces.sort(key=lambda p: (LAYER_ORDER.index(p.layer), p.part[0] in catalog.of_a_face()))
     for name, density in solid.items():
         own = [p for p in pieces if (p.layer == "bones") == (name == "bones")]
         V, N = (np.concatenate([np.zeros((0, 3)), *(getattr(p, a) for p in own)]) for a in ("V", "N"))

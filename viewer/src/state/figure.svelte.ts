@@ -12,6 +12,7 @@ import {
   type Clip,
   type Head,
   type Hold,
+  type Layer,
   type Meta,
   type Mode,
   type MotionFile,
@@ -251,9 +252,9 @@ export class Figure {
     return !!this.models.lite;
   }
 
-  /** The full model's head as drawn: with its face where the files have no plain one. */
+  /** The full model's head as drawn: the smooth one where the files have no face. */
   get head(): Head {
-    return this.meta.plainHead ? this.#choices.head : "face";
+    return this.meta.face ? this.#choices.head : "plain";
   }
 
   /** The models the structure lists have to cover: those drawn. */
@@ -317,16 +318,13 @@ export class Figure {
     const all = Object.fromEntries(Object.keys(layers).map((id) => [id, own.has(id)]));
     const covered = this.#covered();
     const shown = Object.fromEntries(Object.entries(layers).map(([id, on]) => [id, on && !covered.layers.has(id)]));
+    const on = this.compare ? all : shown;
     const full = this.models.full!;
-    const plain = this.head === "plain";
-    model.leaveOut(full, this.meta, full.layers.head ? this.head : "face", this.#hidden());
-    const taken = layersOf(this.meta).filter((l) => l.with); // what goes with another layer, on the head it belongs to
-    model.setLayerVisibility(full, {
-      ...(this.compare ? all : shown),
-      ...Object.fromEntries(taken.map((l) => [l.id, !plain && !this.compare && !!shown[l.with!]])),
-      head: plain && (this.compare || !!shown.shell),
-      head_skin: plain && !this.compare && !!shown.skin,
-    });
+    model.leaveOut(full, this.meta, this.head, this.#hidden());
+    const taken = [...(this.meta.face?.layers ?? []), ...layersOf(this.meta)].filter((l) => l.with);
+    // of what goes with another layer, one part is the smooth head's and the others the face's
+    const goes = (l: Layer) => (this.head === "plain") === !!l.replaces && !!on[l.with!];
+    model.setLayerVisibility(full, { ...on, ...Object.fromEntries(taken.map((l) => [l.id, goes(l)])) });
     model.setMode(full, this.#choices.mode, this.#choices.opacity, covered.cells.size > 0);
     this.#hooks.redraw();
   }
@@ -1254,14 +1252,14 @@ export async function loadFigure(
     model.loadModel(base + files[v], meta, palette, veilPalette, v, v === "full" ? progress : undefined);
   const [loaded, beside, setups, motion, shelved] = await Promise.all([
     Promise.all(variants.map(load)),
-    model.loadBeside(base, meta),
+    model.loadBeside(base, model.besides(meta)),
     loadSetups(base, meta, materials),
     examples(),
     readLibrary(own),
   ]);
   const figures: FigureParts["figures"] = Object.fromEntries(variants.map((v, i) => [v, loaded[i]]));
   const outline = Outline.of((figures.lite ?? figures.full)!, meta); // the lighter model has the same skin in fewer points
-  if (figures.full) model.addBeside(figures.full, beside, palette, veilPalette);
+  if (figures.full) model.addBeside(figures.full, model.besides(meta), beside, palette, veilPalette);
   const drawn = { figures, setups, materials, palette, veilPalette, outline };
   return { meta, body, files, start, motion, library: shelved, ...drawn };
 }

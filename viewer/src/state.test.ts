@@ -131,23 +131,28 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
     });
   });
 
-  describe.skipIf(!m?.plainHead)("the head without a face", () => {
-    const shown = ({ layers }: Model) => m.plainHead!.layers.map((l) => l.id).filter((id) => layers[id].mesh.visible);
+  describe.skipIf(!m?.face)("the head without a face", () => {
+    const face = ["face_muscles", "face_bones", "face_connective", "face_shell"];
+    // what is shown of the parts that go with a layer; which head the figure's own part has is in engine/head.test.ts
+    const shown = ({ layers }: Model) =>
+      [...m.face!.layers, ...m.cover!.layers].filter((l) => l.with && layers[l.id].mesh.visible).map((l) => l.id);
 
-    it("stands under the cover and is skin where the skin shows", () => {
+    it("has none of the face's parts, and skin of its own where the skin shows", () => {
       const { v, figures } = viewer(m);
-      expect([v.figure.head, shown(figures.full)]).toEqual(["face", []]);
+      expect([v.figure.head, shown(figures.full)]).toEqual(["face", face]);
       v.setHead("plain");
-      expect([v.figure.head, shown(figures.full)]).toEqual(["plain", ["head"]]);
+      expect([v.figure.head, shown(figures.full)]).toEqual(["plain", []]);
       v.setLayers({ fat: true });
-      expect(shown(figures.full)).toEqual(["head"]);
+      expect(shown(figures.full)).toEqual([]);
       v.setLayers({ skin: true });
       expect(shown(figures.full)).toEqual(["head_skin"]);
       v.setCompare(true); // beside the lighter model, whose head is always plain, without the cover
-      expect(shown(figures.full)).toEqual(["head"]);
+      expect(shown(figures.full)).toEqual([]);
       v.setCompare(false);
       v.setHead("face");
-      expect(shown(figures.full)).toEqual([]);
+      expect(shown(figures.full)).toEqual(["hair"]); // the skin hides what is beneath it
+      v.setLayers({ skin: false, muscles: false });
+      expect(shown(figures.full)).toEqual(face.slice(1));
     });
 
     it("goes with a state, and one that names no head leaves it as it is", () => {

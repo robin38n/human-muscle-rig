@@ -86,7 +86,7 @@ export class DebugStates {
       theme: look.resolveTheme(this.#viewer.theme),
       scene: { ...this.#viewer.scene },
       layers: { ...this.#viewer.layers },
-      ...(this.#figure.meta.plainHead && { head: this.#figure.head }),
+      ...(this.#figure.meta.face && { head: this.#figure.head }),
       highlight: idsOf(this.#viewer.highlight),
       ...(this.#viewer.hidden.size && { hidden: idsOf(this.#viewer.hidden) }),
       stretched: this.#viewer.stretchShown,

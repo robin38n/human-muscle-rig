@@ -18,18 +18,19 @@ describe("what the viewer loads of a body", () => {
     files,
     variants: { lite: { files: { glb: "a.lite.glb", glbMeshopt: "a.lite.meshopt.glb" } } },
     cover: { files: { glb: "a.cover.glb", glbMeshopt: "a.cover.meshopt.glb", usdz: "a.cover.usdz" } },
-    plainHead: { files: { glb: "a.head.glb", usdz: "a.head.usdz" } },
+    face: { files: { glb: "a.face.glb", glbMeshopt: "a.face.meshopt.glb", usdz: "a.face.usdz" } },
+    complete: { files: { glb: "a.complete.glb", usdz: "a.complete.usdz" } },
     setups: { wall: { files: { glb: "a.wall.glb", usdz: "a.wall.usdz" } } },
   };
 
-  it("is every file its metadata names for the web, the skin's and the plain head's among them", () => {
+  it("is every file its metadata names for the web, the face's and the skin's among them", () => {
     const online = [
       "a.meshopt.glb",
       "a.json",
       "a.md",
       "a.lite.meshopt.glb",
+      "a.face.meshopt.glb",
       "a.cover.meshopt.glb",
-      "a.head.glb",
       "a.motion.json",
       "a.wall.glb",
     ];

@@ -1,10 +1,8 @@
-"""The head without a face, for apps that want a quiet figure (ADR 45): a lay figure's head on the same skeleton, in a
-file of its own, that takes the place of what makes the face.
+"""The head without a face (ADR 45): a lay figure's head on the same skeleton, in place of what makes the face.
 
-Two layers: `head`, the smooth form of the lighter model's head (generate.head), closed, for the figure of muscles and
-for the fat; and `head_skin`, the same form as skin, which runs on into the skin of the neck along the border of the
-structure `skin_head`. catalog/skin.yaml says under `plain` what they stand for; an app hides that while it shows one
-of the two.
+Two layers: `head`, the smooth form of the lighter model's head (generate.head), closed, which the figure's main files
+hold; and `head_skin`, the same form as skin, which runs on into the skin of the neck along the border of the structure
+`skin_head`. catalog/skin.yaml says under `plain` what they stand for (catalog.of_a_face).
 """
 
 import numpy as np
@@ -16,14 +14,6 @@ from . import catalog, closed, detail, generate, graft, lite, meshops, model, mo
 
 LAYERS = ("head", "head_skin")
 HOLD = 0.3  # how firmly the plain form stays as it is where it passes into the neck, beside what bending it costs
-
-
-def replaced(instances):
-    """The ids of the structures the plain head stands for, among `instances`."""
-    spec = detail.spec()["plain"]["replaces"]
-    if unknown := set(spec["structures"]) - {s.id for s in catalog.load()}:
-        raise ValueError(f"plain: no structure {sorted(unknown)[0]!r}")
-    return [i.id for i in instances if i.structure.group in spec["groups"] or i.structure.id in spec["structures"]]
 
 
 def seam():
@@ -183,15 +173,14 @@ def build(body, lat, m, V, F, cell, W, shading, morphed, by_id, tools):
     Vh, Fh = _form(*body.solids["head"], size["triangles"])
     Nh = meshops.vertex_normals(Vh, Fh)
     weights = tools.beneath(Vh, Fh, Nh)
-    gone = set(replaced(m.instances))
-    gone = {i.cell for i in m.instances if i.id in gone}
+    gone = {i.cell for i in m.instances if i.structure.id in catalog.of_a_face()}
     points, *_, faces = rays.joined(m)
     cells = np.concatenate([la.cell for la in m.layers.values()])
     faces = faces[~np.isin(cells[faces[:, 0]], list(gone))]  # the neck shades it, not the face it stands for
     open_ = tools.light(Vh, Nh, np.concatenate([Vh, points]), np.concatenate([Fh, faces + len(Vh)]))
     out.layers["head"] = tools.layer("head", Vh, Nh, Fh, *tools.influences(Vh, weights),
                                      np.full(len(Vh), head.cell, np.uint16), open_.astype(np.float32))  # fmt: skip
-    over = [s.cell for s in by_id.values() if s.layer == "skin" and s.id in size["replaces"]["structures"]]
+    over = [s.cell for s in by_id.values() if s.layer == "skin" and s.id in catalog.of_a_face()]
     Vs, Ns, Fs, weights, open_, gains = _head_skin(
         body, lat, V, F, np.isin(cell, over), W, shading, morphed, skeleton, tools.light
     )

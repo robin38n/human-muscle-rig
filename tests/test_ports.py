@@ -6,7 +6,7 @@ import json
 import numpy as np
 import pytest
 
-from pipeline import anchors, build, examples, placing, ports, pose, verify
+from pipeline import anchors, build, examples, pack, placing, ports, pose, verify
 from pipeline.paths import DIST
 
 META = DIST / f"{build.NAME}.json"
@@ -23,6 +23,12 @@ def rigged(m):
     return m, pose.Motion.of(m)
 
 
+@pytest.fixture(scope="module")
+def drawn(m, release):
+    """The model as the main files hold it, but for the patches cut in."""
+    return pack.figure(m, release.head)
+
+
 @built
 def test_the_file_is_small_and_summed_with_the_release():
     meta, _ = shipped()
@@ -32,10 +38,10 @@ def test_the_file_is_small_and_summed_with_the_release():
 
 
 @built
-def test_the_pipeline_writes_the_file_again_byte_for_byte(rigged):
+def test_the_pipeline_writes_the_file_again_byte_for_byte(rigged, drawn):
     m, motion = rigged
     meta, _ = shipped()
-    again = examples.dumps(ports.reference(m, ports.cases(motion)))
+    again = examples.dumps(ports.reference(m, ports.cases(motion), drawn))
     assert again == (DIST / meta["files"]["ports"]).read_text(encoding="utf-8")
 
 
@@ -195,17 +201,20 @@ def taken(name, meta, surfaces, gltf, accessor):
 
 
 @built
-def test_the_surface_rule_takes_from_the_glb_the_points_the_pipeline_rests_with(rigged):
+def test_the_surface_rule_takes_from_the_glb_the_points_the_pipeline_rests_with(rigged, drawn):
     m, motion = rigged
     meta, data = shipped()
     gltf, accessor = verify.read_glb(DIST / meta["files"]["glb"])
     surfaces = data["surfaces"]
-    assert surfaces["vertices"] == {name: len(layer.V) for name, layer in m.layers.items()}
+    assert surfaces["vertices"] == {name: len(layer.V) for name, layer in drawn.layers.items()}
+    for name in set(drawn.layers) - {"shell"}:  # the pipeline's own: the face's points come after them in each layer
+        own = drawn.layers[name].V
+        assert np.array_equal(own, m.layers[name].V[: len(own)]), name
     for name, count in surfaces["points"].items():
         P, J, W = taken(name, meta, surfaces, gltf, accessor)
         anchor = motion.anchors.get(name)
         picks = []
-        for layer in m.layers.values():  # as placing.floor_offset and anchors.Anchor.surface take them
+        for layer in drawn.layers.values():  # as placing.floor_offset and anchors.Anchor.surface take them
             pick = (
                 np.arange(0, len(layer.V), placing.FLOOR_STEP)
                 if anchor is None

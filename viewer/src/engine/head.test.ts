@@ -9,12 +9,14 @@ const CELLS = 16;
 const meta = {
   palette: { cells: CELLS },
   structures: [
-    { id: "eye", cell: 3 },
+    { id: "head", cell: 2 },
+    { id: "eye", cell: 3, part: "face_shell" },
     { id: "neck", cell: 4 },
     { id: "hair", cell: 5 },
     { id: "eyelashes", cell: 6 },
   ],
-  plainHead: { files: {}, layers: [], replaces: ["eye", "hair", "eyelashes"] },
+  face: { files: {}, layers: [], replaces: ["head"] },
+  cover: { files: {}, layers: [{ id: "hair" }, { id: "head_skin", replaces: ["hair", "eyelashes"] }] },
 } as unknown as Meta;
 
 // a mesh with one face for each cell, in that shade
@@ -27,8 +29,8 @@ function layer(id: string, cells: number[], shade = 0.5) {
   return [id, { id, mesh: new THREE.Mesh(geometry) }] as const;
 }
 
-it("leaves out the faces of what the plain head stands for or is hidden, and draws them again", () => {
-  const model = { layers: Object.fromEntries([layer("muscles", [3, 4, 3]), layer("bones", [4]), layer("head", [3])]) };
+it("leaves out the head that is not chosen and what is hidden, and draws them again", () => {
+  const model = { layers: Object.fromEntries([layer("muscles", [3, 4, 3]), layer("bones", [4]), layer("shell", [2])]) };
   const drawn = () =>
     Object.fromEntries(
       Object.values(model.layers).map(({ id, mesh }) => [id, [...(mesh.geometry.index!.array as Uint16Array)]]),
@@ -37,13 +39,13 @@ it("leaves out the faces of what the plain head stands for or is hidden, and dra
   const without = (head: Head, hidden: number[] = []) =>
     leaveOut(model as unknown as Model, meta, head, new Set(hidden));
   without("plain");
-  expect(drawn()).toEqual({ ...whole, muscles: [3, 4, 5] }); // its own part, the head, stays whole
+  expect(drawn()).toEqual({ ...whole, muscles: [3, 4, 5] });
   without("plain", [4]);
   expect(drawn()).toEqual({ ...whole, muscles: [], bones: [] });
   without("face", [4]);
-  expect(drawn()).toEqual({ ...whole, muscles: [0, 1, 2, 6, 7, 8], bones: [] });
+  expect(drawn()).toEqual({ muscles: [0, 1, 2, 6, 7, 8], bones: [], shell: [] });
   without("face");
-  expect(drawn()).toEqual(whole);
+  expect(drawn()).toEqual({ ...whole, shell: [] });
 });
 
 it("finds what lies deep by the shade baked into it", () => {

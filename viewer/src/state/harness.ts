@@ -68,8 +68,8 @@ export function stubBrowser() {
   afterEach(() => vi.unstubAllGlobals());
 }
 
-// A skeleton with the metadata's joint names, a clip that turns one bone, and one fake layer per id.
-function figure(meta: Meta, layers: string[]): Model {
+// A skeleton with the metadata's joint names, a clip that turns one bone, and a fake mesh for each layer.
+function figure(meta: Meta, layers: { id: string; with?: string }[]): Model {
   const bones = meta.joints.map((j) => Object.assign(new THREE.Bone(), { name: j.name }));
   const scene = new THREE.Group();
   scene.add(...bones);
@@ -101,10 +101,10 @@ function figure(meta: Meta, layers: string[]): Model {
   return {
     scene,
     layers: Object.fromEntries(
-      layers.map((id) => {
+      layers.map(({ id, with: of = id }) => {
         const cover = !own.has(id);
         const meshes = { mesh: fake(cover), prepassMesh: fake(), veilMesh: fake() };
-        return [id, { id, cover, morphs: [], visible: true, ...meshes, opaque: {}, cutout: {}, veil: {} }];
+        return [id, { id, of, cover, morphs: [], visible: true, ...meshes, opaque: {}, cutout: {}, veil: {} }];
       }),
     ),
     bones,
@@ -127,11 +127,8 @@ export function figureParts(
   more: Partial<FigureParts> = {},
 ) {
   const figures = {
-    full: figure(
-      meta,
-      [...layersOf(meta), ...(meta.plainHead?.layers ?? [])].map((l) => l.id),
-    ),
-    lite: figure(meta, ["body"]),
+    full: figure(meta, [...layersOf(meta), ...(meta.face?.layers ?? [])]),
+    lite: figure(meta, [{ id: "body" }]),
   };
   const on = () => (["full", "lite"] as const).filter((v) => figures[v].scene.visible && figures[v].scene.parent); // on stage
   const hits: Record<Variant, number | null> = { full: null, lite: null };

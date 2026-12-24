@@ -7,7 +7,7 @@ export type Lang = "en" | "de";
 export type Mode = "normal" | "xray" | "isolate";
 /** The full model, or the lighter one beside it (`Meta.variants`). */
 export type Variant = "full" | "lite";
-/** The full model's head: as it is, its hair cropped to the skin, or the plain one in its place (`Meta.plainHead`). */
+/** The full model's head: with its face (`Meta.face`), its hair as it is or cropped to the skin, or the plain, smooth one. */
 export type Head = "face" | "cropped" | "plain";
 
 export interface Names {
@@ -23,14 +23,18 @@ export interface Layer {
   /** Further ranges of its cells, each first and last, beside `cells`. */
   moreCells?: [number, number][];
   defaultColor: Rgb;
-  /** The layer it is shown with, where it is no choice of its own: the hair with the skin. */
+  /** The layer it is shown with, where it is no choice of its own: a part of the face with its layer, the hair with the skin. */
   with?: string;
+  /** The structures left out while it shows: the smooth head's skin has them. */
+  replaces?: string[];
 }
 
 export interface Structure {
   id: string;
   cell: number;
   layer: string;
+  /** The part of the face's file that holds it (`Meta.face`). */
+  part?: string;
   /** The colour of its cell where it is not its layer's: the parts of the face, hair and nails. */
   defaultColor?: Rgb;
   /** By channel, the share of its colour left where it is darkest, where that is not `Palette.shadeMin`. */
@@ -225,11 +229,11 @@ export interface MorphRule {
   column: number;
 }
 
-/** A head without a face, on the same skeleton: `head` for the layers beneath the cover, `head_skin` for the skin. */
-export interface PlainHead {
-  files: { glb: string };
-  layers: { id: "head" | "head_skin"; index: number; cell: number }[];
-  /** The structures it stands for, left out while it shows. */
+/** What makes the face, beside the figure on the same skeleton: each layer's share of it a part. */
+export interface Face {
+  files: { glbMeshopt: string };
+  layers: Layer[];
+  /** The smooth head, left out while the face shows. */
   replaces: string[];
 }
 
@@ -446,8 +450,8 @@ export interface Meta {
   palette: Palette;
   layers: Layer[];
   variants?: { lite?: LiteVariant };
+  face?: Face;
   cover?: Cover;
-  plainHead?: PlainHead;
   patches?: Patch[];
   structures: Structure[];
   groups: Group[];
@@ -483,6 +487,10 @@ export const layersOf = (meta: Meta): Layer[] => [...meta.layers, ...(meta.cover
 /** The layers one can choose. */
 export const choicesOf = (meta: Meta): Layer[] => layersOf(meta).filter((l) => !l.with);
 
-/** The structures a head leaves out of the full model and its cover. */
-export const withoutOn = ({ plainHead }: Meta, head: Head): string[] =>
-  head === "cropped" ? ["hair"] : head === "plain" ? (plainHead?.replaces ?? []) : [];
+/** The structures a head leaves out of the full model and what lies beside it. */
+export function withoutOn({ face, cover, structures }: Meta, head: Head): string[] {
+  if (!face) return [];
+  if (head !== "plain") return [...face.replaces, ...(head === "cropped" ? ["hair"] : [])];
+  const over = cover?.layers.flatMap((l) => l.replaces ?? []) ?? [];
+  return [...structures.filter((s) => s.part).map((s) => s.id), ...over];
+}

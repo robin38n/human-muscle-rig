@@ -15,7 +15,7 @@ import zipfile
 import numpy as np
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, UsdSkel, UsdUtils, Vt
 
-from . import export_glb, props, reduce
+from . import export_glb, pose, props, reduce
 from . import model as model_module
 
 LAYER_PRIM = export_glb.LAYER_PRIM
@@ -89,10 +89,10 @@ def _repack(source, target):
             dst.writestr(entry, src.read(name))
 
 
-def write(path, m, clips, info, rest_frame=True, double_sided=False, animated=True):
-    """Write a USDZ. With `rest_frame=False` the single clip starts at time 0 (clip-only files); `double_sided`
-    marks the meshes double-sided (the lighter model); with `animated=False` the file has no animation, so no clip can
-    change its bytes (`clips` is not read, pass none) and a player sets the joints itself."""
+def write(path, m, clips, info, rest_frame=True, animated=True):
+    """Write a USDZ. With `rest_frame=False` the single clip starts at time 0 (clip-only files); with `animated=False`
+    the file has no animation, so no clip can change its bytes (`clips` is not read, pass none) and a player sets the
+    joints itself."""
     sk = m.skeleton
     work = tempfile.mkdtemp(prefix="usd-")
     try:
@@ -141,6 +141,15 @@ def write(path, m, clips, info, rest_frame=True, double_sided=False, animated=Tr
                     offsets[0] = sk.offsets[0] + clip["root_translation"][f]
                     rotations.Set(_quats(clip["rotations"][f]), start + f)
                     translations.Set(_vec3(offsets), start + f)
+            if m.morphs:  # what the poses take of the skin's blend shapes
+                anim.CreateBlendShapesAttr([morph.name for morph in m.morphs])
+                shares = anim.CreateBlendShapeWeightsAttr()
+                if rest_frame:
+                    shares.Set(Vt.FloatArray(len(m.morphs)), 0)
+                for clip, start in zip(clips, starts):
+                    taken = pose.clip_weights(sk, clip, m.morphs).astype(np.float32)
+                    for f in frames_needed(clip):
+                        shares.Set(Vt.FloatArray.FromNumpy(taken[f]), start + f)
             UsdSkel.BindingAPI.Apply(skel.GetPrim()).CreateAnimationSourceRel().SetTargets([anim.GetPath()])
 
         for name, layer in m.layers.items():
@@ -152,7 +161,7 @@ def write(path, m, clips, info, rest_frame=True, double_sided=False, animated=Tr
             mesh.CreateNormalsAttr(_vec3(layer.N))
             mesh.SetNormalsInterpolation(UsdGeom.Tokens.vertex)
             mesh.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
-            mesh.CreateDoubleSidedAttr(double_sided)
+            mesh.CreateDoubleSidedAttr(name in export_glb.BOTH_SIDES)
             mesh.CreateExtentAttr(_vec3(np.stack([layer.V.min(0), layer.V.max(0)])))
             st = layer.UV.astype(np.float32).copy()
             st[:, 1] = 1.0 - st[:, 1]  # USD texture coordinates start at the bottom, glTF's at the top

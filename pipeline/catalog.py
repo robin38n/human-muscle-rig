@@ -1,12 +1,15 @@
 """Load and validate the structure catalog."""
 
+import functools
 from dataclasses import dataclass, field
 
 from . import tables
 from .paths import CATALOG
 
 COVER = ("fat", "skin", "hair")  # the layers over the model's own (cover.py): the skin, the fat beneath it and the hair
-SHOWN_WITH = {"hair": "skin"}  # a layer that is no choice of its own, but shown with another one
+# parts of the files that are no choice of their own, but shown with a layer (pack.py)
+SHOWN_WITH = {"face_muscles": "muscles", "face_bones": "bones", "face_connective": "connective", "face_shell": "shell",
+              "hair": "skin", "head_skin": "skin"}  # fmt: skip
 LAYERS = ("muscles", "bones", "connective", "shell", *COVER)
 CELL_RANGES = {  # the cells of each layer; a second range is one that was free when the first was used up
     "bones": ((0, 112),),
@@ -80,6 +83,15 @@ class Structure:
 def load(path=CATALOG / "structures.yaml"):
     """The structures of the catalog, checked."""
     return list(_structures(path))
+
+
+@functools.cache
+def of_a_face():
+    """The ids of the structures that a head without a face stands for (`plain` in catalog/skin.yaml)."""
+    spec, every = tables.read(CATALOG / "skin.yaml")["plain"]["replaces"], load()
+    if unknown := set(spec["structures"]) - {s.id for s in every}:
+        raise ValueError(f"plain: no structure {sorted(unknown)[0]!r}")
+    return {s.id for s in every if s.group in spec["groups"] or s.id in spec["structures"]}
 
 
 @tables.once

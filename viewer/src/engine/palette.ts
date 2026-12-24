@@ -5,17 +5,8 @@ import { ROLES, type Roles, intensities, roleColor } from "./roles";
 /** Highlight colour; the UI accent (--accent in app.css) is the same red. */
 export const HIGHLIGHT: Rgb = [214, 48, 38];
 
-/** The layers that x-ray veils and isolate cuts out: all of the full model and what lies beside it but the bones. */
-export const SOFT_LAYERS: ReadonlySet<string> = new Set([
-  "muscles",
-  "connective",
-  "shell",
-  "fat",
-  "skin",
-  "hair",
-  "head",
-  "head_skin",
-]);
+/** The layers that x-ray veils and isolate cuts out: all but the bones. */
+export const SOFT_LAYERS: ReadonlySet<string> = new Set(["muscles", "connective", "shell", "fat", "skin", "hair"]);
 
 export function createPaletteTexture(palette: Palette): THREE.DataTexture {
   const data = new Uint8Array(palette.width * palette.height * 4);

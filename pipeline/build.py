@@ -29,6 +29,7 @@ from . import (
     metadata,
     model,
     motionfile,
+    pack,
     parallel,
     patches,
     placing,
@@ -140,8 +141,12 @@ def _example_clip(name):
 def _store_clips():
     """Sample the examples' clips, each in a worker, and meanwhile work out the values that ports are held to."""
     rigged, motion = _examples()
+
+    def ported():
+        ports.write(BUILD / "ports.json", rigged, motion, pack.figure(rigged, cover.head(lambda line: None)))
+
     with parallel.threads(1) as pool:
-        written = pool.submit(ports.write, BUILD / "ports.json", rigged, motion)
+        written = pool.submit(ported)
         clips = list(parallel.imap(_example_clip, motion.clips))
         written.result()
     # as from a worker also where one job left them to this process: what they share in memory shows in the bytes
@@ -275,10 +280,32 @@ class Release:
     clips: list  # sample_clips on the rigged model
     patches: dict  # per variant: [{cell, covering, deep, variants, faces}] as patches.apply returns them
     cover: model.Model | None = None  # the skin and the fat beneath it (cover.Cover), which an app can lay over it
-    head: model.Model | None = None  # the head without a face (plain.py), which an app can put in the face's place
+    head: model.Model | None = None  # the head without a face (plain.py)
 
     def model(self, variant):
-        return {"full": self.full, "lite": self.lite, "cover": self.cover}[variant]
+        return {"full": self.full, "lite": self.lite}[variant]
+
+    # what lies in which file (pack.py)
+
+    @functools.cached_property
+    def figure(self):
+        return pack.figure(self.full, self.head)
+
+    @functools.cached_property
+    def face(self):
+        return pack.face(self.full)
+
+    @functools.cached_property
+    def over(self):
+        return pack.over(self.cover, self.head)
+
+    @functools.cached_property
+    def complete(self):
+        return pack.complete(self.full, self.cover)
+
+    def written(self, name):
+        """What the files of `full`, `lite`, `face`, `cover` or `complete` hold."""
+        return getattr(self, {"full": "figure", "cover": "over"}.get(name, name))
 
 
 def _store_patched():
@@ -376,14 +403,21 @@ def run(log=print):
     m, light, clips = release.rigged, release.lite, release.clips
     meta = info()
     lighter = metadata.lite_files(NAME)
-    # what lies over the full model, and whether it is drawn from both sides: a deep fold shows the inside of the skin
-    beside = [(metadata.cover_files(NAME), release.cover, True), (metadata.head_files(NAME), release.head, False)]
+    packed = [  # (files, what they hold, whether the examples play on them)
+        (meta["files"], release.figure, True),
+        (metadata.face_files(NAME), release.face, False),
+        (metadata.cover_files(NAME), release.over, False),
+        (metadata.complete_files(NAME), release.complete, True),
+        (lighter, light, True),
+    ]
     DIST.mkdir(parents=True, exist_ok=True)
 
-    full_digest, lite_digest = kept.key(release.full), kept.key(light)
-    beside = [(files, own, both, kept.key(own, both)) for files, own, both in beside]
     clip_digests = [
         kept.key(clip["name"], clip["times"], clip["rotations"], clip["root_translation"]) for clip in clips
+    ]
+    packed = [
+        (files, own, clips if plays else [], [kept.key(own), clip_digests if plays else [], meta])
+        for files, own, plays in packed
     ]
     carrier = _clip_carrier(m)
     carrier_digest = kept.key(carrier)
@@ -394,33 +428,11 @@ def run(log=print):
     def _export_usd_all():
         """Run all OpenUSD exports sequentially on one worker thread (OpenUSD stage creation stays single-threaded)."""
         with timing.step("build: USDZ"):
-            full_usdz_file = _cached_file(
-                meta["files"]["usdz"],
-                partial(export_usd.write, m=release.full, clips=clips, info=meta),
-                full_digest,
-                clip_digests,
-                meta,
-            )
-            lite_usdz_file = _cached_file(
-                lighter["usdz"],
-                partial(export_usd.write, m=light, clips=clips, info=meta, double_sided=True),
-                lite_digest,
-                clip_digests,
-                meta,
-            )
-            bare_usdz_file = _cached_file(
-                lighter["usdzNoClips"],
-                partial(export_usd.write, m=light, clips=[], info=meta, double_sided=True, animated=False),
-                lite_digest,
-                meta,
-            )
-            for files, own, both, digest in beside:
-                _cached_file(
-                    files["usdz"],
-                    partial(export_usd.write, m=own, clips=[], info=meta, animated=False, double_sided=both),
-                    digest,
-                    meta,
-                )
+            for files, own, played, given in packed:
+                writer = partial(export_usd.write, m=own, clips=played, info=meta, animated=bool(played))
+                _cached_file(files["usdz"], writer, *given)
+            bare = partial(export_usd.write, m=light, clips=[], info=meta, animated=False)
+            _cached_file(lighter["usdzNoClips"], bare, kept.key(light), meta)
         with timing.step("build: clip USDZ"):
             for clip, c_digest in zip(clips, clip_digests):
                 fname = metadata.clip_files(meta["name"], clip["name"])["usdz"]
@@ -442,49 +454,21 @@ def run(log=print):
                     materials,
                     meta,
                 )
-        return full_usdz_file.stat().st_size, lite_usdz_file.stat().st_size, bare_usdz_file.stat().st_size
 
     # each file is kept by what its own writer runs: no function written here, which would count with all of this one
     with ThreadPoolExecutor(max_workers=1, initializer=trace.heirs()) as usd_pool:
         usd_future = usd_pool.submit(_export_usd_all)
         with timing.step("build: GLB"):
-            full_glb_file = _cached_file(
-                meta["files"]["glb"],
-                partial(export_glb.write, m=release.full, clips=clips, info=meta),
-                full_digest,
-                clip_digests,
-                meta,
-            )
-            lite_glb_file = _cached_file(
-                lighter["glb"],
-                partial(export_glb.write, m=light, clips=clips, info=meta, double_sided=True),
-                lite_digest,
-                clip_digests,
-                meta,
-            )
-            cover_glb_file, _ = [
-                _cached_file(
-                    files["glb"],
-                    partial(export_glb.write, m=own, clips=[], info=meta, double_sided=both),
-                    digest,
-                    meta,
-                )
-                for files, own, both, digest in beside
+            made = [
+                (files, _cached_file(files["glb"], partial(export_glb.write, m=own, clips=played, info=meta), *given))
+                for files, own, played, given in packed
             ]
-            glb_bytes, lite_glb = full_glb_file.stat().st_size, lite_glb_file.stat().st_size
         with timing.step("build: meshopt"):
-            meshopt_jobs = [
-                (meta["files"]["glbMeshopt"], full_glb_file),
-                (lighter["glbMeshopt"], lite_glb_file),
-                (metadata.cover_files(NAME)["glbMeshopt"], cover_glb_file),
-            ]
-
-            def _do_meshopt(job):
-                fname, src = job
-                m_file = _cached_file(fname, partial(compress, src), src, *_meshopt_tool())
-                return m_file.stat().st_size
-
-            full_small, lite_small, cover_small = parallel.tmap(_do_meshopt, meshopt_jobs, max_workers=2)
+            parallel.tmap(
+                lambda job: _cached_file(job[0]["glbMeshopt"], partial(compress, job[1]), job[1], *_meshopt_tool()),
+                [(files, glb) for files, glb in made if "glbMeshopt" in files],
+                max_workers=2,
+            )
         with timing.step("build: clip data and setup GLB"):
             for clip in clips:  # made anew each time: quick, and so recorded by the functions that make it
                 fname = metadata.clip_files(meta["name"], clip["name"])["data"]
@@ -499,12 +483,10 @@ def run(log=print):
                     materials,
                     meta,
                 )
-        usdz_bytes, lite_usdz, bare_usdz = usd_future.result()
+        usd_future.result()
 
     expected = {
-        *meta["files"].values(),
-        *lighter.values(),
-        *(f for files, *_ in beside for f in files.values()),
+        *(f for files, *_ in packed for f in files.values()),
         *(f for c in clips for f in metadata.clip_files(meta["name"], c["name"]).values()),
         *(f for name in motion.setups for f in props.files(name).values()),
         f"{NAME}.json",
@@ -516,11 +498,7 @@ def run(log=print):
         raw_attachments = stretch.cached_attachments(m)
         attached = stretch.describe(m.skeleton, raw_attachments)
         found = listed_patches(release.patches)
-        data = metadata.build(
-            m, clips, starts, meta, motion, attached, lite=light, patches=found, cover=release.cover, head=release.head
-        )
-        for layer in data["layers"]:  # the files hold the full model with its patches cut in, which adds triangles
-            layer["triangles"] = len(release.full.layers[layer["id"]].F)
+        data = metadata.build(m, clips, starts, meta, motion, attached, lite=light, patches=found, release=release)
         metadata.write(DIST / f"{NAME}.json", data)
     with timing.step("build: motion, ports, notice"):
         motionfile.load(RIG / "motion", strict=True)  # the repo's own motion files are in the public format too
@@ -536,13 +514,9 @@ def run(log=print):
     write_record(DIST / meta["files"]["build"], meta, data)
     write_sums()
     log(f"{m.triangles} triangles, {len(m.skeleton.names)} joints, {len(m.instances)} structures, {len(clips)} clips")
-    log(f"glb {glb_bytes / 1e6:.2f} MB, meshopt glb {full_small / 1e6:.2f} MB, usdz {usdz_bytes / 1e6:.2f} MB")
-    log(
-        f"lighter model: {light.triangles} triangles; glb {lite_glb / 1e6:.2f} MB, "
-        f"meshopt glb {lite_small / 1e6:.2f} MB, usdz {lite_usdz / 1e6:.2f} MB, "
-        f"without the timeline {bare_usdz / 1e6:.2f} MB"
-    )
-    log(f"skin and fat: {release.cover.triangles} triangles; meshopt glb {cover_small / 1e6:.2f} MB")
+    for files, own, *_ in packed:
+        names = [files[kind] for kind in ("glb", "glbMeshopt", "usdz") if kind in files]
+        log(f"{own.triangles} triangles: " + ", ".join(f"{n} {(DIST / n).stat().st_size / 1e6:.2f} MB" for n in names))
     out = timing.timed(
         "build: shots and references", fixtures.write, release, motion=motion, attachments=raw_attachments
     )

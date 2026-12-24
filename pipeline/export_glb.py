@@ -12,13 +12,16 @@ import numpy as np
 from PIL import Image
 
 from . import model as model_module
-from . import reduce
+from . import pose, reduce
 
 FLOAT, UBYTE, USHORT, UINT = 5126, 5121, 5123, 5125
 ARRAY_BUFFER, ELEMENT_ARRAY_BUFFER = 34962, 34963
 LINEAR, CLAMP = 9729, 33071
 LAYER_PRIM = {"muscles": "Muscles", "bones": "Bones", "connective": "Connective", "shell": "Shell", "fat": "Fat",
-              "skin": "Skin", "hair": "Hair", "body": "Body", "head": "Head", "head_skin": "HeadSkin"}  # fmt: skip
+              "skin": "Skin", "hair": "Hair", "head_skin": "HeadSkin", "body": "Body", "face_muscles": "FaceMuscles",
+              "face_bones": "FaceBones", "face_connective": "FaceConnective", "face_shell": "FaceShell"}  # fmt: skip
+# drawn from both sides: a deep fold shows the inside of the lighter model's one surface, and of the skin
+BOTH_SIDES = {"body", "fat", "skin", "hair", "head_skin"}
 NOTHING = np.zeros(0, np.uint32), np.zeros((0, 3)), np.zeros((0, 3))  # what a morph does to a part without morphs
 SHORT_INDICES = 65_536  # a primitive with fewer vertices takes 16-bit indices (65,535 itself is primitive restart)
 
@@ -98,11 +101,11 @@ class _Buffer:
                 accessor["bufferView"] = view
 
 
-def _animation(buf, sk, clip):
+def _animation(buf, sk, clip, morphs, mesh):
     """One animation: every joint is keyed, so playing a clip never depends on what was played before, but only
     at the frames its rotation needs (reduce.py): a joint that stays where it is has one key. Arrays that repeat
     (the times of channels with the same keys, the rotation of every joint at rest) are written once, and a sampler
-    that repeats serves all its channels."""
+    that repeats serves all its channels. What the poses take of the `morphs` goes to the node `mesh`, every frame."""
     times, samplers, channels, found = clip["times"], [], [], {}
 
     def sampler(key_times, values, kind):
@@ -127,6 +130,9 @@ def _animation(buf, sk, clip):
     keys = reduce.translation_keys(clip["root_translation"])
     index = sampler(times[keys], sk.offsets[0] + clip["root_translation"][keys], "VEC3")
     channels.append({"sampler": index, "target": {"node": 0, "path": "translation"}})
+    if morphs:
+        index = sampler(times, pose.clip_weights(sk, clip, morphs).reshape(-1), "SCALAR")
+        channels.append({"sampler": index, "target": {"node": mesh, "path": "weights"}})
     return {"name": clip["name"], "samplers": samplers, "channels": channels}
 
 
@@ -136,11 +142,10 @@ def palette_png(image):
     return out.getvalue()
 
 
-def write(path, m, clips, info, double_sided=False):
+def write(path, m, clips, info):
     """Write the GLB.
 
     clips: [{"name", "times", "rotations" (F, J, 4), "root_translation" (F, 3)}]; info: asset metadata.
-    `double_sided` marks the materials double-sided (the lighter model).
     """
     sk = m.skeleton
     buf = _Buffer()
@@ -194,7 +199,7 @@ def write(path, m, clips, info, double_sided=False):
                     "metallicFactor": 0.0,
                     "roughnessFactor": 0.8,
                 },
-                **({"doubleSided": True} if double_sided else {}),
+                **({"doubleSided": True} if name in BOTH_SIDES else {}),
             }
         )
 
@@ -206,7 +211,7 @@ def write(path, m, clips, info, double_sided=False):
         "inverseBindMatrices": buf.accessor(inverse_bind, FLOAT, "MAT4"),
     }
 
-    animations = [_animation(buf, sk, clip) for clip in clips]
+    animations = [_animation(buf, sk, clip, m.morphs, mesh_node) for clip in clips]
     buf.flush()
     mesh, morphs = {"name": info["name"], "primitives": primitives}, m.morphs
     if morphs:

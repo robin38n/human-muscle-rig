@@ -53,14 +53,14 @@ const meta = {
 const views = groupViews(meta);
 
 describe("shownOn", () => {
-  it("leaves out what the plain head stands for", () => {
-    const plainHead = { files: {}, layers: [], replaces: ["tlf"] };
-    const withHead = { ...meta, plainHead } as unknown as Meta;
-    expect(shownOn(withHead, "full").has("tlf")).toBe(true);
-    expect(shownOn(withHead, "full", "plain").has("tlf")).toBe(false);
-    expect(shownOn(withHead, "full", "plain").has("gluteus_r")).toBe(true);
-    expect(shownOn(withHead, "full", "cropped").has("tlf")).toBe(true);
-    expect([...shownOn(meta, "full", "plain")]).toEqual([...shownOn(meta, "full")]); // files without a plain head
+  it("leaves out the head that is not chosen", () => {
+    const face = { files: {}, layers: [], replaces: ["tlf"] }; // as if the fascia were the smooth head
+    const structures = meta.structures.map((s) => (s.id === "gluteus_r" ? { ...s, part: "face_muscles" } : s));
+    const withFace = { ...meta, face, structures } as unknown as Meta;
+    const heads = (["face", "cropped", "plain"] as const).map((head) => shownOn(withFace, "full", head));
+    expect(heads.map((shown) => shown.has("tlf"))).toEqual([false, false, true]);
+    expect(heads.map((shown) => shown.has("gluteus_r"))).toEqual([true, true, false]);
+    expect([...shownOn(meta, "full", "plain")]).toEqual([...shownOn(meta, "full")]); // files without a face
   });
 });
 

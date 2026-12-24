@@ -33,14 +33,22 @@
         "uv": {"type": "string"}
       }
     },
-    "layers": {"type": "array", "items": {"$ref": "#/$defs/layer"}},
+    "layers": {"description": "The parts of the figure's files, in the order of `index`. Its `shell` is the smooth head.", "type": "array", "items": {"$ref": "#/$defs/layer"}},
+    "face": {
+      "description": "What makes a face, on the same skeleton in files of their own: the muscles of face and jaw, the eyes, teeth, tongue and cartilages. Load the file beside the figure, give it the same joint transforms and palette, show each part `with` its layer, and leave out `replaces`, the smooth head, while the face shows.",
+      "type": "object", "additionalProperties": false, "required": ["files", "layers", "replaces"],
+      "properties": {
+        "files": {"$ref": "#/$defs/files"},
+        "layers": {"description": "Its parts, in the order of `index`: each layer's share of the face.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/layer"}},
+        "replaces": {"$ref": "#/$defs/replaces"}
+      }
+    },
     "cover": {
       "description": "The skin with its hair and the subcutaneous fat beneath it, on the same skeleton in files of their own, for an app that shows them: load the file beside the full model, give it the same joint transforms and palette, and leave out what a shown layer hides (`coveredBy`; under the skin everything). Drawn double-sided (glTF `doubleSided`, USD `doubleSided`; an app that replaces the material in RealityKit sets `faceCulling` to none): in a deep fold a narrow strip shows its inside. The figure is placed and held by `layers` alone.",
       "type": "object", "additionalProperties": false, "required": ["files", "layers", "doubleSided", "morphs"],
       "properties": {
-        "files": {"type": "object", "additionalProperties": false, "required": ["glb", "glbMeshopt", "usdz"],
-                  "properties": {"glb": {"type": "string"}, "glbMeshopt": {"type": "string"}, "usdz": {"type": "string"}}},
-        "layers": {"description": "Its parts, in the order of `index`: `fat`, `skin`, then `hair`.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/layer"}},
+        "files": {"$ref": "#/$defs/files"},
+        "layers": {"description": "Its parts, in the order of `index`: `fat`, `skin`, `hair`, then `head_skin`, the smooth head's skin: with that head show it with the skin and leave out what it `replaces`; with the face leave it out.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/layer"}},
         "doubleSided": {"const": true},
         "morphs": {
           "description": "What joints alone cannot give the skin of a raised arm: morphs that every part has (they leave the hair as it is), the morph targets of the glTF mesh in this order, the USD blend shapes by `name`. Beside the joints an app sets their weights in every frame: the entry `row`, `column` (from 0) of the rotation matrix of `joint` as `against` sees it, transpose(R(against)) * R(joint) with both in the figure's space, less 1 where `row` and `column` are the same. So it is 0 at rest and may be negative. Without them the skin of a raised arm lies in creases.",
@@ -52,6 +60,15 @@
             }
           }
         }
+      }
+    },
+    "complete": {
+      "description": "One file with the figure, its face and the cover, without the smooth head: the examples play on it.",
+      "type": "object", "additionalProperties": false, "required": ["files", "layers"],
+      "properties": {
+        "files": {"type": "object", "additionalProperties": false, "required": ["glb", "usdz"],
+                  "properties": {"glb": {"type": "string"}, "usdz": {"type": "string"}}},
+        "layers": {"description": "Its parts, in their order, by the ids of `layers` and `cover.layers`, whose `usdPrim` they have: each whole, with its share of the face.", "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}}
       }
     },
     "variants": {
@@ -76,24 +93,6 @@
         }
       }
     },
-    "plainHead": {
-      "description": "A head without a face, on the same skeleton in files of its own, to put in the face's place where an app wants a quiet figure: load it beside the full model, give it the same joint transforms and palette, and leave out every structure of `replaces` while one of its parts shows.",
-      "type": "object", "additionalProperties": false, "required": ["files", "layers", "replaces"],
-      "properties": {
-        "files": {"type": "object", "additionalProperties": false, "required": ["glb", "usdz"],
-                  "properties": {"glb": {"type": "string"}, "usdz": {"type": "string"}}},
-        "layers": {
-          "description": "`head`, a closed form over the skull, belongs to the layers beneath the cover and to the fat; `head_skin` runs on into the skin of the neck and belongs to the skin.",
-          "type": "array", "minItems": 2, "maxItems": 2,
-          "items": {"type": "object", "additionalProperties": false, "required": ["id", "index", "usdPrim", "cell", "triangles"],
-                    "properties": {"id": {"enum": ["head", "head_skin"]}, "index": {"type": "integer"}, "usdPrim": {"type": "string"},
-                                   "cell": {"description": "The palette cell of all of it: the skin's own for `head_skin`, so that it takes the skin's paint.", "type": "integer"},
-                                   "triangles": {"type": "integer"}}}
-        },
-        "replaces": {"description": "The structures it stands for: the muscles of the face, the eyes, the skin of the head and so on.",
-                     "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}}
-      }
-    },
     "patches": {
       "description": "Where a structure shows through the surface of another, painted in a cell of its own: `covering` is the structure whose surface carries the spots, `deep` the structures that show there. `cell` lies in the cell range of the covering structure's layer, so an app that ignores `patches` paints it in that layer's default colour. Paint rule, in the normal view: the highlight of the covering or of any deep structure; else the strongest role among them (drives, assists, holds, stretched); else what the covering structure's cell shows. In isolate and x-ray, copy the covering cell. A structure with neither surface nor patch on a variant shows nothing there.",
       "type": "array",
@@ -115,6 +114,7 @@
         "properties": {
           "id": {"$ref": "#/$defs/id"}, "base": {"$ref": "#/$defs/id"},
           "cell": {"type": "integer", "minimum": 0}, "layer": {"type": "string"},
+          "part": {"description": "The part of the face's file that holds it, one of `face.layers`; without it, the part of its layer does.", "$ref": "#/$defs/id"},
           "defaultColor": {"description": "The default colour of its cell where it is not its layer's: the parts of the eye, lips, brows, lashes, scalp and nails.", "$ref": "#/$defs/rgb"},
           "shadeMin": {
             "description": "The share of its colour left where its cell is darkest, by channel, where that is not the palette's `shadeMin`: skin reddens in the shade.",
@@ -322,17 +322,21 @@
   },
   "$defs": {
     "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+    "files": {"type": "object", "additionalProperties": false, "required": ["glb", "glbMeshopt", "usdz"],
+              "properties": {"glb": {"type": "string"}, "glbMeshopt": {"type": "string"}, "usdz": {"type": "string"}}},
+    "replaces": {"description": "The structures to leave out while this shows.", "type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
     "variantList": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["full", "lite"]}},
     "layer": {
       "type": "object", "additionalProperties": false,
       "required": ["id", "index", "usdPrim", "defaultColor", "cells", "triangles"],
       "properties": {
-        "id": {"enum": ["muscles", "bones", "connective", "shell", "fat", "skin", "hair"]},
+        "id": {"enum": ["muscles", "bones", "connective", "shell", "face_muscles", "face_bones", "face_connective", "face_shell", "fat", "skin", "hair", "head_skin"]},
         "index": {"type": "integer"}, "usdPrim": {"type": "string"},
         "defaultColor": {"$ref": "#/$defs/rgb"},
         "cells": {"$ref": "#/$defs/cellRange"},
         "moreCells": {"description": "Further ranges of cells of the layer, each first and last, beside `cells`.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/cellRange"}},
-        "with": {"description": "Shown with this layer, not one of those to choose from: the hair with the skin. Leave its part out for cropped hair, without lashes and the single hairs of the brows.", "$ref": "#/$defs/id"},
+        "with": {"description": "Shown with this layer, not one of those to choose from: a part of the face with its layer, the hair with the skin. Leave the hair out for cropped hair, without lashes and the single hairs of the brows.", "$ref": "#/$defs/id"},
+        "replaces": {"$ref": "#/$defs/replaces"},
         "triangles": {"type": "integer"}
       }
     },

@@ -9,7 +9,7 @@
   const lite = $derived(viewer.figure.variant === "lite");
 </script>
 
-{#if viewer.figure.meta.plainHead}
+{#if viewer.figure.meta.face}
   <div class="setting">
     <span {id}>{t(lang, "head")}</span>
     <Seg

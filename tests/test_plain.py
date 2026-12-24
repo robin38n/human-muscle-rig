@@ -1,11 +1,11 @@
-"""The head without a face that can take the face's place (pipeline/plain.py)."""
+"""The head without a face (pipeline/plain.py)."""
 
 import pickle
 
 import numpy as np
 import pytest
 
-from pipeline import meshops, plain
+from pipeline import catalog, meshops, plain
 from pipeline.paths import BODIES, build_of
 
 
@@ -20,7 +20,7 @@ def built(request):
 
 def test_it_stands_for_the_face_and_leaves_the_neck(built):
     _, cover, m = built
-    gone = plain.replaced(m.instances + cover.instances)
+    gone = [i.id for i in m.instances + cover.instances if i.structure.id in catalog.of_a_face()]
     face = {"frontalis_r", "masseter_l", "eyeball_r", "auricle_r", "lips", "skin_head", "subcutaneous_fat_head"}
     face |= {"scalp", "hair", "eyelashes"}  # it stands for anybody
     assert face <= set(gone)

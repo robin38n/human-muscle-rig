@@ -325,17 +325,17 @@ def reference_path(variant):
 
 
 def write(release, motion=None, attachments=None):
-    """The shots and the skinning references of both models and the cover (build.Release) into build/verify/."""
+    """The shots and the skinning references of what the files hold (build.Release) into build/verify/."""
     out = BUILD / "verify"
     out.mkdir(parents=True, exist_ok=True)
 
     def write_ref(variant):
-        data = reference(release.model(variant), release.clips)
+        data = reference(release.written(variant), release.clips)
         with open(reference_path(variant), "w", encoding="utf-8") as f:
             json.dump(data, f)
 
     with ThreadPoolExecutor(max_workers=2, initializer=trace.heirs()) as pool:
-        refs = [pool.submit(write_ref, variant) for variant in ("full", "lite", "cover") if release.model(variant)]
+        refs = [pool.submit(write_ref, variant) for variant in ("full", "lite", "face", "cover", "complete")]
         shot_data = shots(release, motion=motion, attachments=attachments)
         with open(out / "shots.json", "w", encoding="utf-8") as f:
             json.dump(shot_data, f, indent=1)

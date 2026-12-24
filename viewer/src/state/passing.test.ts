@@ -37,6 +37,30 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
     expect(far(thigh(), rotations.thigh_r)).toBeLessThan(1e-6);
   });
 
+  it.skipIf(!meta?.cover)("gives the skin of raised arms its morphs on the way as in the pose", () => {
+    const { v, figures, frame } = made();
+    const { skin } = figures.full.layers;
+    const { morphs } = m.cover!;
+    const taken = morphs.map(() => 0);
+    Object.assign(skin, { morphs });
+    Object.assign(skin.mesh, { morphTargetInfluences: taken });
+    const axis = (joint: string, k: number) =>
+      new THREE.Vector3().setComponent(k, 1).applyQuaternion(bone(figures.full, joint)); // these bones have no parents
+    const asked = () =>
+      morphs.map(({ joint, against, row, column }) =>
+        expect.closeTo(axis(against, row).dot(axis(joint, column)) - (row === column ? 1 : 0), 6),
+      );
+    const most = () => Math.max(...taken.map(Math.abs));
+    v.selectPose("arms_overhead");
+    frame(20, 10);
+    expect([v.figure.arrived < 1, taken]).toEqual([true, asked()]);
+    const halfway = most();
+    frame(20, 80);
+    expect([v.figure.arrived, taken]).toEqual([1, asked()]);
+    expect(halfway).toBeGreaterThan(0.01);
+    expect(most()).toBeGreaterThan(2 * halfway);
+  });
+
   it("is there at once for someone who asks for less motion, and for a tool", async () => {
     const { v, figures, frame } = made(true);
     v.selectPose("squat_bottom");

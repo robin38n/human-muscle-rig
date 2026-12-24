@@ -720,12 +720,12 @@ def test_what_a_tool_outside_python_left_counts_only_while_it_passed_on_these_fi
     monkeypatch.setattr(verify, "BUILD", tmp_path)
     monkeypatch.setattr(kept, "build_of", lambda body: tmp_path)
     (tmp_path / "verify").mkdir()
-    for file in ("", "-meshopt", "-lite", "-lite-meshopt", "-cover-meshopt"):
+    for file in ("", "-meshopt", "-lite", "-lite-meshopt", "-cover-meshopt", "-face-meshopt", "-complete"):
         (tmp_path / "verify" / f"web-skin-check{file}.json").write_text('{"ok": true, "maxDeviation": 0.0}')
     stale = []
     monkeypatch.setattr(runtime, "stale", lambda: stale)
 
-    def first(**options):  # of the five checks of three.js: the full model's GLB
+    def first(**options):  # of the checks of three.js: the full model's GLB
         return verify.run(release=rel, log=lambda *_: None, only="three.js skinning", **options)[0]
 
     assert first()["ok"] is True and first(list_checks=True)["status"] == "cached"

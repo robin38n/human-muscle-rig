@@ -94,7 +94,7 @@ export class Viewer {
   /** Roles set through `hmr.setRoles`: structure ids with their intensity, by role. */
   roles = $state.raw<Partial<Record<Role, Record<string, number>>>>({});
   layers = $state<Record<string, boolean>>({});
-  /** The full model's head with its face, its hair as it is or cropped, or a plain one in its place (`meta.plainHead`). */
+  /** The full model's head with its face (`meta.face`), its hair as it is or cropped, or the plain one. */
   head = $state<Head>(saved(HEAD_KEY, ["face", "cropped", "plain"], "face"));
   /** The language chosen last time, else the browser's. */
   lang = $state<Lang>(saved(LANG_KEY, ["en", "de"], navigator.language.toLowerCase().startsWith("de") ? "de" : "en"));

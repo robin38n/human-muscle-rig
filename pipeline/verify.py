@@ -52,14 +52,14 @@ from .checks.cover import check_cover, check_raised
 from .checks.files import (  # noqa: F401
     FILES,
     _metadata,
+    check_beside,
     check_blender_import,
     check_budgets,
-    check_cover_files,
     check_external,
     check_glb_structure,
     check_gltf_validator,
-    check_plain_head,
     check_setup_files,
+    check_smooth_head,
     check_usd_checker,
     check_usd_skinning,
     check_usd_without_timeline,
@@ -176,8 +176,8 @@ def _reference(variant):
     return BUILD / "verify" / ("reference.json" if variant == "full" else "reference-lite.json")
 
 
-def _beside(*kinds, of=(metadata.cover_files, metadata.head_files)):
-    """The files of these kinds (glb, usdz) that lie beside the full model: the cover's and the plain head's."""
+def _beside(*kinds, of=(metadata.face_files, metadata.cover_files, metadata.complete_files)):
+    """The files of these kinds (glb, usdz) that lie beside the figure's: face, cover and complete."""
     return [DIST / files(NAME)[kind] for files in of for kind in kinds]
 
 
@@ -194,12 +194,12 @@ def setup_files(source, values):
     return check_setup_files()
 
 
-def cover_files(source, values):
-    return check_cover_files()
+def beside(source, values):
+    return check_beside()
 
 
-def plain_head(source, values):
-    return check_plain_head()
+def smooth_head(source, values):
+    return check_smooth_head()
 
 
 def without_timeline(source, values):
@@ -325,12 +325,12 @@ def _table():
         FileCheck(
             "OpenUSD skinning", _files(check_usd_skinning), lambda s: (_usdz("full"), _meta(), _reference("full"))
         ),
+        FileCheck("files beside the figure", beside, lambda s: (_meta(), _glb("full"), *_beside("glb", "usdz"))),
         FileCheck(
-            "cover files",
-            cover_files,
-            lambda s: (_meta(), *_beside("glb", "usdz", of=(metadata.cover_files,))),
+            "smooth head",
+            smooth_head,
+            lambda s: (_meta(), _glb("full"), *_beside("glb", "usdz", of=(metadata.cover_files,))),
         ),
-        FileCheck("plain head", plain_head, lambda s: (_meta(), *_beside("glb", "usdz"))),
         FileCheck("setup files", setup_files, lambda s: (_meta(), *s.setup_paths("glb"), *s.setup_paths("usdz"))),
         FileCheck("Blender import skinning", blender_import, lambda s: (_glb("full"), _reference("full"), s.blender)),
         "deformation",
@@ -403,9 +403,19 @@ def _table():
             "web-skin-lite-meshopt",
         ),
         _outside(
+            "three.js skinning, face meshopt",
+            partial(three_js, report="web-skin-check-face-meshopt.json"),
+            "web-skin-face",
+        ),
+        _outside(
             "three.js skinning, cover meshopt",
             partial(three_js, report="web-skin-check-cover-meshopt.json"),
             "web-skin-cover",
+        ),
+        _outside(
+            "three.js skinning, complete",
+            partial(three_js, report="web-skin-check-complete.json"),
+            "web-skin-complete",
         ),
         _outside("RealityKit", partial(realitykit, folder="realitykit"), "realitykit"),
         _outside("RealityKit, lite", partial(realitykit, folder="realitykit-lite"), "realitykit-lite"),

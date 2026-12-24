@@ -80,7 +80,7 @@ def test_the_viewers_shots_take_every_bodys_library_in_and_the_skin_checks_nothi
     (library / "a.json").write_text('{"poses": {}}', encoding="utf-8")
     runtime.web(log=lambda *_: None)
     (shots, *skins), (after, *same) = keys
-    assert shots != after and len(skins) == 5 and skins == same
+    assert shots != after and len(skins) == 7 and skins == same
 
 
 def test_the_engine_the_skin_checks_run_takes_nothing_else_of_the_viewer():

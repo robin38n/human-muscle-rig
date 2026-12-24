@@ -33,33 +33,33 @@ def test_glb_round_trip(tmp_path):
     assert "BodyParts3D" in gltf["asset"]["extras"]["attribution"]
 
 
-def test_glb_takes_16_bit_indices_below_65536_vertices_and_marks_the_lighter_model_double_sided(tmp_path, monkeypatch):
+def test_glb_takes_16_bit_indices_below_65536_vertices(tmp_path, monkeypatch):
     m = tiny_model()
-    export_glb.write(tmp_path / "short.glb", m, [], INFO, double_sided=True)
+    export_glb.write(tmp_path / "short.glb", m, [], INFO)
     gltf, accessor = verify.read_glb(tmp_path / "short.glb")
     indices = gltf["meshes"][0]["primitives"][0]["indices"]
     assert gltf["accessors"][indices]["componentType"] == export_glb.USHORT
     assert (accessor(indices).reshape(-1, 3) == m.layers["muscles"].F).all()
-    assert gltf["materials"][0]["doubleSided"] is True
     monkeypatch.setattr(export_glb, "SHORT_INDICES", len(m.layers["muscles"].V))  # one vertex too many
     export_glb.write(tmp_path / "long.glb", m, [], INFO)
     gltf, accessor = verify.read_glb(tmp_path / "long.glb")
     indices = gltf["meshes"][0]["primitives"][0]["indices"]
-    assert gltf["accessors"][indices]["componentType"] == export_glb.UINT and "doubleSided" not in gltf["materials"][0]
+    assert gltf["accessors"][indices]["componentType"] == export_glb.UINT
     assert (accessor(indices).reshape(-1, 3) == m.layers["muscles"].F).all()
 
 
-def test_the_lighter_models_usdz_has_one_double_sided_body(tmp_path):
+def test_the_lighter_model_and_what_covers_the_full_one_are_drawn_from_both_sides(tmp_path):
     m = tiny_model()
-    lite = model.Model(m.skeleton, {"body": dataclasses.replace(m.layers["muscles"], name="body")}, [])
-    export_usd.write(str(tmp_path / "lite.usdz"), lite, [tiny_clip(lite)], INFO, double_sided=True)
-    stage = Usd.Stage.Open(str(tmp_path / "lite.usdz"))
-    meshes = [p for p in stage.Traverse() if p.IsA(UsdGeom.Mesh)]
-    assert [str(p.GetPath()) for p in meshes] == ["/Figure/Rig/Body"]
-    assert UsdGeom.Mesh(meshes[0]).GetDoubleSidedAttr().Get() is True
-    export_usd.write(str(tmp_path / "full.usdz"), m, [], INFO)
-    stage = Usd.Stage.Open(str(tmp_path / "full.usdz"))
-    assert UsdGeom.Mesh(stage.GetPrimAtPath("/Figure/Rig/Muscles")).GetDoubleSidedAttr().Get() is False
+    both = {"body": True, "muscles": False, "face_muscles": False, "fat": True, "skin": True, "head_skin": True}
+    parts = {name: dataclasses.replace(m.layers["muscles"], name=name) for name in both}
+    export_glb.write(tmp_path / "parts.glb", model.Model(m.skeleton, parts), [], INFO)
+    materials = verify.read_glb(tmp_path / "parts.glb")[0]["materials"]
+    assert {material["name"]: material.get("doubleSided", False) for material in materials} == both
+    export_usd.write(str(tmp_path / "parts.usdz"), model.Model(m.skeleton, parts), [], INFO)
+    stage = Usd.Stage.Open(str(tmp_path / "parts.usdz"))
+    prims = {name: stage.GetPrimAtPath(f"/Figure/Rig/{export_glb.LAYER_PRIM[name]}") for name in both}
+    assert len([p for p in stage.Traverse() if p.IsA(UsdGeom.Mesh)]) == len(both)
+    assert {name: UsdGeom.Mesh(prim).GetDoubleSidedAttr().Get() for name, prim in prims.items()} == both
 
 
 def test_glb_is_reproducible(tmp_path):
@@ -189,8 +189,8 @@ def test_setup_usdz_has_a_mesh_for_each_prop_and_is_reproducible(tmp_path):
 def test_a_usdz_without_animation_is_the_one_with_it_less_its_timeline(tmp_path):
     m = tiny_model()
     with_timeline, without = tmp_path / "with.usdz", tmp_path / "without.usdz"
-    export_usd.write(str(with_timeline), m, [tiny_clip(m)], INFO, double_sided=True)
-    export_usd.write(str(without), m, [], INFO, double_sided=True, animated=False)
+    export_usd.write(str(with_timeline), m, [tiny_clip(m)], INFO)
+    export_usd.write(str(without), m, [], INFO, animated=False)
     problems, prims, attributes = release_files.usd_differences(with_timeline, without)
     assert problems == [] and prims >= 8 and attributes >= 25
     stage = Usd.Stage.Open(str(without))
@@ -214,7 +214,7 @@ def test_a_usdz_without_animation_does_not_change_when_a_clip_does(tmp_path):
     assert (tmp_path / "a.usdz").read_bytes() != (tmp_path / "b.usdz").read_bytes()
 
 
-def test_the_comparison_of_the_two_usdz_files_finds_what_differs_besides_the_timeline(tmp_path):
+def test_the_comparison_of_the_two_usdz_files_finds_what_differs_besides_the_timeline(tmp_path, monkeypatch):
     m = tiny_model()
     export_usd.write(str(tmp_path / "with.usdz"), m, [tiny_clip(m)], INFO)
     layer = m.layers["muscles"]
@@ -223,13 +223,15 @@ def test_the_comparison_of_the_two_usdz_files_finds_what_differs_besides_the_tim
     for name, kwargs, changed in (
         ("points.usdz", {}, model.Model(m.skeleton, {"muscles": moved}, [])),
         ("uv.usdz", {}, model.Model(m.skeleton, {"muscles": repainted}, [])),
-        ("sided.usdz", {"double_sided": True}, m),
         ("name.usdz", {"info": {**INFO, "version": "9.9.9"}}, m),
     ):
         kwargs = {"info": INFO, **kwargs}
         export_usd.write(str(tmp_path / name), changed, [], animated=False, **kwargs)
         problems, _, _ = release_files.usd_differences(tmp_path / "with.usdz", tmp_path / name)
         assert problems, name
+    monkeypatch.setattr(export_glb, "BOTH_SIDES", {"muscles"})
+    export_usd.write(str(tmp_path / "sided.usdz"), m, [], INFO, animated=False)
+    assert release_files.usd_differences(tmp_path / "with.usdz", tmp_path / "sided.usdz")[0]
     export_usd.write(str(tmp_path / "animated.usdz"), m, [tiny_clip(m)], INFO)
     problems, _, _ = release_files.usd_differences(tmp_path / "with.usdz", tmp_path / "animated.usdz")
     assert any("animation" in p for p in problems)  # a file that still holds the timeline is not one without it

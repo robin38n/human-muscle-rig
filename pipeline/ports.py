@@ -430,9 +430,10 @@ def _limits(motion):
     return {"poses": outside, "room": room}
 
 
-def reference(m, data):
+def reference(m, data, drawn=None):
     """The reference data of the motion file `data` (public form) on the rigged model `m`: `data` and what the
-    pipeline makes of each of its poses and clips, from `data` alone."""
+    pipeline makes of each of its poses and clips, from `data` alone. `drawn`: the model as the main files hold it, but
+    for its patches (pack.figure), whose points the rule for surface points names."""
     sk = m.skeleton
     motion = _motion(sk, data)
     resting, poses, clips = set(), {}, {}
@@ -480,10 +481,11 @@ def reference(m, data):
             "rotations": _frames(sk, placed),
             "rootTranslation": _round(root),
         }
-    surface = {name: fixtures._surface(sk, m.layers, motion.anchors[name]) for name in sorted(resting)}
-    points = {fixtures.FLOOR: sum(len(range(0, len(layer.V), placing.FLOOR_STEP)) for layer in m.layers.values())}
+    layers = (drawn or m).layers
+    surface = {name: fixtures._surface(sk, layers, motion.anchors[name]) for name in sorted(resting)}
+    points = {fixtures.FLOOR: sum(len(range(0, len(layer.V), placing.FLOOR_STEP)) for layer in layers.values())}
     points.update({name: len(s["weights"]) // 4 for name, s in surface.items()})
-    surfaces = {"vertices": {name: len(layer.V) for name, layer in m.layers.items()}, "floorStep": placing.FLOOR_STEP}
+    surfaces = {"vertices": {name: len(layer.V) for name, layer in layers.items()}, "floorStep": placing.FLOOR_STEP}
     return {
         "motion": data,
         "surfaces": {**surfaces, "points": points},
@@ -493,5 +495,5 @@ def reference(m, data):
     }
 
 
-def write(path, m, motion):
-    path.write_text(examples.dumps(reference(m, cases(motion))), encoding="utf-8", newline="\n")
+def write(path, m, motion, drawn=None):
+    path.write_text(examples.dumps(reference(m, cases(motion), drawn)), encoding="utf-8", newline="\n")

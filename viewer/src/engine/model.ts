@@ -28,7 +28,9 @@ interface Materials {
 
 export interface ModelLayer extends Materials {
   id: string;
-  /** Beside the full model's own layers (`cover`, `plainHead` of the metadata): left out of the figure's lowest point. */
+  /** The layer it is shown with: itself, or the one a part of the face, the hair or the smooth head's skin goes with. */
+  of: string;
+  /** Beside the figure's own layers (`face`, `cover` of the metadata): left out of its lowest point. */
   cover: boolean;
   /** The rules of its mesh's morph targets, in their order. */
   morphs: MorphRule[];
@@ -59,7 +61,7 @@ function skinnedOf(scene: THREE.Group): THREE.SkinnedMesh[] {
 
 /** A skinned mesh as a layer of a model, with materials of its own that share the palette textures. */
 function layerOf(
-  id: string,
+  { id, with: of = id }: { id: string; with?: string },
   mesh: THREE.SkinnedMesh,
   materials: Materials,
   cover: boolean,
@@ -70,6 +72,7 @@ function layerOf(
   mesh.layers.enable(SHADE_LAYER);
   return {
     id,
+    of,
     cover,
     morphs,
     mesh,
@@ -120,8 +123,7 @@ export async function loadModel(
 
   const layers: Record<string, ModelLayer> = {};
   skinned.forEach((mesh, i) => {
-    const { id } = byIndex[i];
-    layers[id] = layerOf(id, mesh, makeMaterials(palette, veilPalette, lite?.doubleSided), false);
+    layers[byIndex[i].id] = layerOf(byIndex[i], mesh, makeMaterials(palette, veilPalette, lite?.doubleSided), false);
   });
 
   const bones: THREE.Bone[] = [];
@@ -147,42 +149,47 @@ export async function readyToDraw(model: Model) {
   }
 }
 
-/** The parts of a file that lies beside the full model, and the layers they are. */
+/** A file that lies beside the figure's, and the layers that its parts are. */
 export interface Beside {
   file: string;
-  layers: { id: string; index: number }[];
-  doubleSided: boolean;
+  layers: { id: string; index: number; with?: string }[];
+  doubleSided?: boolean;
   morphs?: MorphRule[];
-  parts: THREE.SkinnedMesh[];
 }
 
-/** What lies beside the full model in files of its own: skin, fat and hair (`Meta.cover`), the plain head (`plainHead`). */
-export function loadBeside(base: string, { cover, plainHead }: Meta): Promise<Beside[]> {
-  const files: Omit<Beside, "parts">[] = [
-    ...(cover ? [{ ...cover, file: cover.files.glbMeshopt }] : []),
-    ...(plainHead ? [{ file: plainHead.files.glb, layers: plainHead.layers, doubleSided: false }] : []),
-  ];
+/** What lies beside the figure in files of its own: its face, and what covers both. */
+export const besides = ({ face, cover }: Meta): Beside[] =>
+  [face, cover].flatMap((entry) => (entry ? [{ ...entry, file: entry.files.glbMeshopt }] : []));
+
+/** The parts of such files. */
+export function loadBeside(base: string, files: Beside[]): Promise<THREE.SkinnedMesh[][]> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   return Promise.all(
-    files.map(async ({ file, layers, doubleSided, morphs }) => {
+    files.map(async ({ file, layers }) => {
       const parts = skinnedOf((await loader.loadAsync(base + file)).scene);
       if (parts.length !== layers.length) throw new Error(`${file} has ${parts.length} parts, not ${layers.length}`);
-      return { file, layers, doubleSided, morphs, parts };
+      return parts;
     }),
   );
 }
 
-/** What lies beside the full model as more layers of it, on its bones and hidden until they are asked for. */
-export function addBeside(model: Model, files: Beside[], palette: THREE.Texture, veilPalette: THREE.Texture) {
+/** The `parts` of `files` beside the figure's as more layers of it, on its bones and hidden until they are asked for. */
+export function addBeside(
+  model: Model,
+  files: Beside[],
+  parts: THREE.SkinnedMesh[][],
+  palette: THREE.Texture,
+  veilPalette: THREE.Texture,
+) {
   const beside = Object.values(model.layers)[0].mesh.parent!;
-  for (const { layers, parts, doubleSided, morphs } of files) {
-    for (const { id, index } of layers) {
-      const mesh = parts[index];
+  for (const [i, { layers, doubleSided, morphs }] of files.entries()) {
+    for (const layer of layers) {
+      const mesh = parts[i][layer.index];
       const bones = mesh.skeleton.bones.map((b) => model.boneByName.get(b.name)!);
       const skeleton = new THREE.Skeleton(bones, mesh.skeleton.boneInverses); // a compressed file has its scale in its own
       beside.add(mesh);
       mesh.bind(skeleton, mesh.bindMatrix);
-      model.layers[id] = layerOf(id, mesh, makeMaterials(palette, veilPalette, doubleSided), true, morphs);
+      model.layers[layer.id] = layerOf(layer, mesh, makeMaterials(palette, veilPalette, doubleSided), true, morphs);
     }
   }
   applyVisibility(model);
@@ -210,9 +217,8 @@ function takeMorphs(model: Model) {
 export function leaveOut(model: Model, meta: Meta, head: Head, hidden: ReadonlySet<number> = new Set()) {
   const replaced = new Set(withoutOn(meta, head));
   const cells = new Set([...hidden, ...meta.structures.filter((s) => replaced.has(s.id)).map((s) => s.cell)]);
-  for (const { id, mesh } of Object.values(model.layers)) {
-    const gone = id === "head" || id === "head_skin" ? hidden : cells; // the plain head stays where it stands for others
-    const now = [...gone].sort((a, b) => a - b).join();
+  for (const { mesh } of Object.values(model.layers)) {
+    const now = [...cells].sort((a, b) => a - b).join();
     const { geometry } = mesh;
     const kept = geometry.userData as { whole?: THREE.BufferAttribute; without?: string };
     const whole = (kept.whole ??= geometry.index!);
@@ -222,7 +228,7 @@ export function leaveOut(model: Model, meta: Meta, head: Head, hidden: ReadonlyS
     const index: number[] = [];
     for (let i = 0; i < whole.count; i += 3) {
       const cell = Math.floor(uv.getX(whole.getX(i)) * meta.palette.cells);
-      if (!gone.has(cell)) index.push(whole.getX(i), whole.getX(i + 1), whole.getX(i + 2));
+      if (!cells.has(cell)) index.push(whole.getX(i), whole.getX(i + 1), whole.getX(i + 2));
     }
     const Indices = whole.array.constructor as Uint32ArrayConstructor;
     geometry.setIndex(index.length < whole.count ? new THREE.BufferAttribute(new Indices(index), 1) : whole);
@@ -301,9 +307,9 @@ function applyVisibility(model: Model) {
 // xray: the same, plus every soft layer once more as a translucent veil (depth pre-pass, then blended);
 // at opacity 0 there is no veil, so it is drawn exactly like isolate.
 export function setMode(model: Model, mode: Mode, opacity: number, cut = false) {
-  let slot = 10;
+  const slots = [...new Set(Object.values(model.layers).map((l) => l.of))]; // one veil for what is shown together
   for (const l of Object.values(model.layers)) {
-    const soft = SOFT_LAYERS.has(l.id);
+    const soft = SOFT_LAYERS.has(l.of);
     l.veil.opacity = opacity;
     const cutout = mode === "normal" ? cut : soft;
     l.mesh.material = cutout ? l.cutout : l.opaque;
@@ -312,8 +318,8 @@ export function setMode(model: Model, mode: Mode, opacity: number, cut = false) 
       l.mesh.layers.disable(SHADE_LAYER); // what is not there throws no shadow
     else l.mesh.layers.enable(SHADE_LAYER);
     if (l.veiled) {
-      l.prepassMesh.renderOrder = slot++;
-      l.veilMesh.renderOrder = slot++;
+      l.prepassMesh.renderOrder = 10 + 2 * slots.indexOf(l.of);
+      l.veilMesh.renderOrder = l.prepassMesh.renderOrder + 1;
     }
   }
   applyVisibility(model);

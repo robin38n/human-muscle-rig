@@ -14,10 +14,14 @@ from ..paths import DIST, NAME, ROOT
 
 FILES = {"full": {"glb": f"{NAME}.glb", "glbMeshopt": f"{NAME}.meshopt.glb", "usdz": f"{NAME}.usdz"},
          "lite": metadata.lite_files(NAME)}  # fmt: skip
-# limits for a release build
-BUDGET = {"triangles": 260_000, "joints": 254, "influences": 4, "draw_calls": 4, "glb_mb": 16.0, "usdz_mb": 16.0}
-# skin, fat and hair, in files of their own (ADR 44): what an app adds that shows them
-COVER_BUDGET = {"triangles": 280_000, "draw_calls": 3, "glb_mb": 10.3, "glb_meshopt_mb": 2.3, "usdz_mb": 8.4}
+# limits for a release build: the figure's files, and those beside them (ADR 45, 44) by their entry in the metadata
+BUDGET = {"triangles": 215_000, "joints": 128, "influences": 4, "draw_calls": 4,
+          "glb_mb": 9.0, "glb_meshopt_mb": 2.1, "usdz_mb": 8.5}  # fmt: skip
+BESIDE = {
+    "face": {"triangles": 50_000, "draw_calls": 4, "glb_mb": 1.8, "glb_meshopt_mb": 0.35, "usdz_mb": 1.1},
+    "cover": {"triangles": 285_000, "draw_calls": 4, "glb_mb": 20.0, "glb_meshopt_mb": 4.3, "usdz_mb": 15.8},
+    "complete": {"triangles": 545_000, "draw_calls": 7, "glb_mb": 30.0, "usdz_mb": 24.8},
+}
 # the lighter model (ADR 2, D5); GLB and USDZ 2.6 MB by the owner for the cut outlines (ADR 23); meshopt
 # GLB 0.75 and USDZ 3.8 MB with the clips of the 52 joints that move collarbone, blade and the muscles across the
 # shoulder (ADR 9), on the full model's skeleton of 128: 0.8 MB in either model's USDZ, which stores every frame's
@@ -96,17 +100,15 @@ def _variant(meta, variant):
 
 def expected_cells(meta, variant):
     """Cells the variant's mesh carries: its structures' and its patches'."""
-    own = {layer["id"] for layer in meta["layers"]}  # skin and fat lie in files of their own
-    shown = {s["cell"] for s in meta["structures"] if s["layer"] in own and variant in s.get("variants", ["full"])}
+    own = {layer["id"] for layer in meta["layers"]}  # skin and fat lie in files of their own, and so does the face
+    there = [s for s in meta["structures"] if s["layer"] in own and "part" not in s]
+    shown = {s["cell"] for s in there if variant in s.get("variants", ["full"])}
     return shown | {p["cell"] for p in meta.get("patches", ()) if variant in p["variants"]}
 
 
 def setup_paths(kind):
     """Paths of the setup files of one kind (glb or usdz), by setup name."""
     return {name: DIST / setup["files"][kind] for name, setup in _metadata()["setups"].items()}
-
-
-BESIDE = ("cover", "plainHead")  # what lies over the full model or in place of a part of it, in files of its own
 
 
 def with_full(kind):
@@ -197,23 +199,23 @@ def check_glb_structure(variant="full"):
     ) or f"{len(primitives)} primitives, {triangles} triangles, {len(expected)} cells"
 
 
-def _weighed(files, layers):
-    """{what a budget may name: what these files and layers have of it}."""
+def _weighed(files):
+    """{what a budget may name: what these files have of it}."""
     keys = {"glb": "glb_mb", "glbMeshopt": "glb_meshopt_mb", "usdz": "usdz_mb", "usdzNoClips": "usdz_noclips_mb"}
     sizes = {key: (DIST / files[kind]).stat().st_size / 1e6 for kind, key in keys.items() if kind in files}
     gltf, _ = read_glb(DIST / files["glb"])
-    drawn = len(gltf["meshes"][0]["primitives"])
-    return {"triangles": sum(layer["triangles"] for layer in layers), "draw_calls": drawn, "influences": 4, **sizes}
+    drawn = gltf["meshes"][0]["primitives"]
+    triangles = sum(gltf["accessors"][primitive["indices"]]["count"] // 3 for primitive in drawn)
+    return {"triangles": triangles, "draw_calls": len(drawn), "influences": 4, **sizes}
 
 
 def check_budgets(variant="full"):
     meta = _metadata()
-    values = _weighed(FILES[variant], _variant(meta, variant)["layers"]) | {"joints": len(meta["joints"])}
+    values = _weighed(FILES[variant]) | {"joints": len(meta["joints"])}
     budget = BUDGET if variant == "full" else LITE_BUDGET
-    if variant == "full":  # what an app adds that shows the skin
-        cover = _weighed(meta["cover"]["files"], meta["cover"]["layers"])
-        values |= {f"cover {k}": v for k, v in cover.items()}
-        budget = budget | {f"cover {k}": v for k, v in COVER_BUDGET.items()}
+    for key, own in BESIDE.items() if variant == "full" else ():
+        values |= {f"{key} {k}": v for k, v in _weighed(meta[key]["files"]).items()}
+        budget = budget | {f"{key} {k}": v for k, v in own.items()}
     over = [f"{k} {values[k]:.4g} > {budget[k]}" for k in budget if values[k] > budget[k]]
     return not over, "; ".join(over) or ", ".join(f"{k} {values[k]:.4g}/{budget[k]}" for k in budget)
 
@@ -430,12 +432,38 @@ def check_usd_without_timeline(variant="lite"):
     return not problems, "; ".join(problems[:6]) or detail
 
 
+def _layers(meta, key):
+    """The metadata's entries of the parts of `face`, `cover` or `complete`, in their order. The complete model's have
+    the names of the layers: the figure's with the face's part of each, in place of the smooth head, and the cover's."""
+    if key != "complete":
+        return meta[key]["layers"]
+    face = {layer["with"]: layer["triangles"] for layer in meta["face"]["layers"]}
+    head = {s["layer"]: s["triangles"] for s in meta["structures"] if s["id"] in meta["face"]["replaces"]}
+    whole = {
+        layer["id"]: layer | {"triangles": layer["triangles"] + face.get(layer["id"], 0) - head.get(layer["id"], 0)}
+        for layer in (*meta["layers"], *meta["cover"]["layers"])
+    }
+    return [whole[name] for name in meta["complete"]["layers"]]
+
+
+def _cells_in(meta, key, layer):
+    """The cells in a part of these files: those of its structures, and of its patches where it is a whole layer."""
+    name, structures, by_id = layer["id"], meta["structures"], {s["id"]: s for s in meta["structures"]}
+    if "replaces" in layer:  # the smooth head's skin takes the paint of the body's
+        return {by_id[layer["with"]]["cell"]}
+    if key == "face":
+        return {s["cell"] for s in structures if s.get("part") == name}
+    there = [s for s in structures if s["layer"] == name and "full" in s.get("variants", ["full"])]
+    patches = [p for p in meta.get("patches", ()) if "full" in p["variants"] and by_id[p["covering"]]["layer"] == name]
+    return {s["cell"] for s in there if s["id"] not in meta["face"]["replaces"]} | {p["cell"] for p in patches}
+
+
 def _beside(meta, key):
-    """(what the GLB of `cover` or `plainHead` holds, {layer id: {attribute or "F": array}}, and what is wrong with it
-    and its USDZ): its parts, joints, weights and cells as the metadata says, the same points in both files."""
+    """(what the GLB of `face`, `cover` or `complete` holds, {layer id: {attribute or "F": array}}, and what is wrong
+    with it and its USDZ): its parts, joints, weights and cells as the metadata says, the same points in both files."""
     from pxr import Usd, UsdGeom
 
-    entry, problems = meta[key], []
+    entry, layers, problems = meta[key], _layers(meta, key), []
     gltf, accessor = read_glb(DIST / entry["files"]["glb"])
     primitives = gltf["meshes"][0]["primitives"]
     parts = {
@@ -444,33 +472,34 @@ def _beside(meta, key):
         | {"morphs": [{name: accessor(index) for name, index in t.items()} for t in p.get("targets", ())]}
         for p in primitives
     }
-    morphs = [morph["name"] for morph in entry.get("morphs", ())]
+    morphs = [morph["name"] for morph in meta["cover"]["morphs"]] if key != "face" else []
     if gltf["meshes"][0].get("extras", {}).get("targetNames", []) != morphs:
         problems.append("the morphs of its GLB are not the metadata's")
-    if list(parts) != [layer["id"] for layer in entry["layers"]]:
+    if list(parts) != [layer["id"] for layer in layers]:
         return {}, [f"its parts {list(parts)} differ from the metadata"]
     if [gltf["nodes"][j]["name"] for j in gltf["skins"][0]["joints"]] != [j["name"] for j in meta["joints"]]:
         problems.append("its joints differ from the full model's")
-    stage, both = Usd.Stage.Open(str(DIST / entry["files"]["usdz"])), entry.get("doubleSided", False)
-    if {bool(material.get("doubleSided", False)) for material in gltf["materials"]} != {both}:
-        problems.append(f"its GLB is {'not ' if both else ''}double-sided, against the metadata")
-    for layer in entry["layers"]:
-        part = parts[layer["id"]]
+    stage = Usd.Stage.Open(str(DIST / entry["files"]["usdz"]))
+    over = {layer["id"] for layer in meta["cover"]["layers"]} if meta["cover"]["doubleSided"] else set()
+    sided = {material["name"]: bool(material.get("doubleSided", False)) for material in gltf["materials"]}
+    for layer in layers:
+        part, name = parts[layer["id"]], layer["id"]
         cells = set(np.unique(np.floor(part["TEXCOORD_0"][:, 0] * meta["palette"]["cells"]).astype(int)).tolist())
-        expected = {layer["cell"]} if "cell" in layer else _cells_of(meta, layer["id"])
-        cells -= _cells_of(meta, layer.get("with"))  # brows are in both parts
+        expected = _cells_in(meta, key, layer)
+        if name == "hair":  # the brows are in the skin's part and in the hair's
+            cells -= {s["cell"] for s in meta["structures"] if s["layer"] == layer["with"]}
         if cells != expected or len(part["F"]) != layer["triangles"]:
-            problems.append(f"{layer['id']}: cells {sorted(cells ^ expected)} or {len(part['F'])} triangles differ")
+            problems.append(f"{name}: cells {sorted(cells ^ expected)} or {len(part['F'])} triangles differ")
         if np.abs(part["WEIGHTS_0"].sum(1) - 1).max() > 1e-5:
-            problems.append(f"{layer['id']}: weights do not sum to 1")
+            problems.append(f"{name}: weights do not sum to 1")
         mesh = UsdGeom.Mesh(stage.GetPrimAtPath(layer["usdPrim"]))
-        if mesh and mesh.GetDoubleSidedAttr().Get() != both:
-            problems.append(f"{layer['id']}: its USDZ is {'not ' if both else ''}double-sided, against the metadata")
-        points = np.array(mesh.GetPointsAttr().Get() or [])
+        if not mesh or {mesh.GetDoubleSidedAttr().Get(), sided[name]} != {name in over}:
+            problems.append(f"{name}: not drawn from the sides the metadata says")
+        points = np.array(mesh.GetPointsAttr().Get() or []) if mesh else np.zeros(0)
         if points.shape != part["POSITION"].shape or np.abs(points - part["POSITION"]).max() > 1e-6:
-            problems.append(f"{layer['id']}: the USDZ's points differ")
-        if not _same_morphs(stage, mesh, morphs, part["morphs"]):
-            problems.append(f"{layer['id']}: the morphs of GLB and USDZ differ")
+            problems.append(f"{name}: the USDZ's points differ")
+        elif not _same_morphs(stage, mesh, morphs, part["morphs"]):
+            problems.append(f"{name}: the morphs of GLB and USDZ differ")
     return parts, problems
 
 
@@ -497,48 +526,71 @@ def _same_morphs(stage, mesh, names, targets):
     return True
 
 
-def _cells_of(meta, layer):
-    return {s["cell"] for s in meta["structures"] if s["layer"] == layer}
+def _triangles(*sets):
+    """The triangles of each set of parts as numbers: the same one where the same three places follow each other."""
+    corners = [np.concatenate([part["POSITION"][part["F"]] for part in parts]) for parts in sets]
+    places, at = np.unique(np.concatenate(corners).reshape(-1, 3) + 0.0, axis=0, return_inverse=True)
+    at = at.reshape(-1, 3)
+    at = np.take_along_axis(at, (at.argmin(axis=1)[:, None] + np.arange(3)) % 3, axis=1)
+    return np.split(at @ [len(places) ** 2, len(places), 1], np.cumsum([len(c) for c in corners])[:-1])
 
 
-def check_cover_files():
-    """Skin, fat and hair in their files (cover.py), beside the full model: `_beside`."""
-    meta = _metadata()
-    parts, problems = _beside(meta, "cover")
-    triangles = sum(len(part["F"]) for part in parts.values())
-    return not problems, "; ".join(problems) or f"{len(parts)} parts, {triangles} triangles"
+def check_beside():
+    """The files beside the figure's, each `_beside`; no face of the surface lies twice in what is meant to be loaded
+    together, and the complete model holds all of it but the smooth head."""
+    meta, problems, held = _metadata(), [], {}
+    for key in BESIDE:
+        held[key], found = _beside(meta, key)
+        problems += [f"{key}: {problem}" for problem in found]
+    if problems:
+        return False, "; ".join(problems)
+    gltf, accessor = read_glb(DIST / meta["files"]["glb"])
+    figure = [
+        {"POSITION": accessor(p["attributes"]["POSITION"]), "F": accessor(p["indices"]).reshape(-1, 3)}
+        for p in gltf["meshes"][0]["primitives"]
+    ]
+    smooth = [figure[-1], *(held["cover"][layer["id"]] for layer in meta["cover"]["layers"] if "replaces" in layer)]
+    sets = [figure, *([*held[key].values()] for key in ("face", "cover")), smooth, [*held["complete"].values()]]
+    *apart, head, complete = map(np.unique, _triangles(*sets))
+    if twice := sum(map(len, apart)) - len(np.unique(np.concatenate(apart))):
+        problems.append(f"{twice} triangles lie in two of the files of figure, face and cover")
+    if not np.array_equal(complete, np.setdiff1d(np.concatenate(apart), head)):
+        problems.append("the complete model does not hold what the others do but for the smooth head")
+    detail = ", ".join(f"{key} {sum(len(p['F']) for p in parts.values())}" for key, parts in held.items())
+    return not problems, "; ".join(problems) or f"triangles: {detail}; none twice in figure, face and cover"
 
 
-def check_plain_head():
-    """The head without a face in its files (plain.py), `_beside`, and closed but for the skin's border at the neck,
+def check_smooth_head():
+    """The head without a face (plain.py): closed as the figure has it, and as skin but for its border at the neck,
     whose points have the place and the weights of points of the neck's skin."""
     from .. import meshops
 
-    meta = _metadata()
-    parts, problems = _beside(meta, "plainHead")
-    if not parts:
-        return False, "; ".join(problems)
-    head, skin = parts["head"], parts["head_skin"]
-    if meshops.edge_stats(head["F"]) != (0, 0):
+    meta, problems = _metadata(), []
+    gltf, accessor = read_glb(DIST / meta["files"]["glb"])
+    shell = next(p for p in gltf["meshes"][0]["primitives"] if p["extras"]["layer"] == "shell")
+    if meshops.edge_stats(accessor(shell["indices"]).astype(np.int64).reshape(-1, 3)) != (0, 0):
         problems.append("head: not closed")
+    cover, _ = _beside(meta, "cover")
+    skin, neck = cover["head_skin"], cover["skin"]
     rim = np.unique(meshops.rim(skin["F"], len(skin["POSITION"])))
-    neck = _beside(meta, "cover")[0].get("skin")
-    if not len(rim) or neck is None:
-        problems.append("head_skin: no border that could lie on the neck's skin")
-    else:
-        apart, at = cKDTree(neck["POSITION"]).query(skin["POSITION"][rim])
-        loose = 0.0
-        for k, there in zip(rim, at):
-            own, its = np.zeros(len(meta["joints"])), np.zeros(len(meta["joints"]))
-            np.add.at(own, skin["JOINTS_0"][k], skin["WEIGHTS_0"][k])
-            np.add.at(its, neck["JOINTS_0"][there], neck["WEIGHTS_0"][there])
-            loose = max(loose, np.abs(own - its).max())
-        if apart.max() > 1e-6 or loose > 1e-4:
-            problems.append(f"head_skin: its border lies {apart.max() * 1000:.3f} mm off the neck's skin, "
-                            f"its weights differ by {loose:.1e}")  # fmt: skip
-    triangles = sum(len(part["F"]) for part in parts.values())
-    detail = f"{triangles} triangles; {len(rim)} points on the neck's skin; "
-    return not problems, "; ".join(problems) or detail + f"stands for {len(meta['plainHead']['replaces'])} structures"
+    if not len(rim):
+        return False, "head_skin: no border that could lie on the neck's skin"
+    apart, at = cKDTree(neck["POSITION"]).query(skin["POSITION"][rim])
+    loose = 0.0
+    for k, there in zip(rim, at):
+        own, its = np.zeros(len(meta["joints"])), np.zeros(len(meta["joints"]))
+        np.add.at(own, skin["JOINTS_0"][k], skin["WEIGHTS_0"][k])
+        np.add.at(its, neck["JOINTS_0"][there], neck["WEIGHTS_0"][there])
+        loose = max(loose, np.abs(own - its).max())
+    if apart.max() > 1e-6 or loose > 1e-4:
+        problems.append(f"head_skin: its border lies {apart.max() * 1000:.3f} mm off the neck's skin, "
+                        f"its weights differ by {loose:.1e}")  # fmt: skip
+    apart = [np.abs(a["POSITION"][rim] - b["POSITION"][at]).max() for a, b in zip(skin["morphs"], neck["morphs"])]
+    if max(apart, default=0) > 1e-5:
+        problems.append(f"head_skin: the morphs move its border up to {max(apart) * 1000:.3f} mm off the neck's skin")
+    gone = sum(len(e["replaces"]) for e in (meta["face"], *meta["cover"]["layers"]) if "replaces" in e)
+    detail = f"{accessor(shell['indices']).size // 3 + len(skin['F'])} triangles; {len(rim)} points on the neck's skin"
+    return not problems, "; ".join(problems) or f"{detail}; {gone} structures give way to one of the two heads"
 
 
 def check_blender_import(variant="full"):

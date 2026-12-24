@@ -10,13 +10,14 @@ You pose the figure by setting joint parameters: an angle for each rotation of e
 
 | File | Use |
 |---|---|
-| `human-muscle-rig.glb` | Master glTF: float32, no extensions. Loads everywhere. |
+| `human-muscle-rig.glb` | The figure: muscles, bones, tendons and fasciae, with a smooth head. Master glTF: float32, no extensions. Loads everywhere. |
 | `human-muscle-rig.meshopt.glb` | Same model, quantised and meshopt-compressed (needs `EXT_meshopt_compression` and `KHR_mesh_quantization`). Web and Android. |
 | `human-muscle-rig.usdz` | RealityKit and AR Quick Look. All clips on one timeline. |
 | `human-muscle-rig.lite.glb`, `.lite.meshopt.glb`, `.lite.usdz` | The lighter model in the same three formats: one closed surface in one part, normal view only. See The lighter model and patches. |
 | `human-muscle-rig.lite.noclips.usdz` | The lighter model's USDZ without the examples' timeline: the same model and rest pose, no animation. For an app that plays its own motion. |
-| `human-muscle-rig.cover.glb`, `.cover.meshopt.glb`, `.cover.usdz` | The skin, its hair and the fat beneath it, to lay over the full model in the same three formats. See Skin and fat. |
-| `human-muscle-rig.head.glb`, `.head.usdz` | A head without a face for the full model, to put in the place of its face. See A head without a face. |
+| `human-muscle-rig.face.glb`, `.face.meshopt.glb`, `.face.usdz` | What makes a face, to load beside the figure in the same three formats: the muscles of face and jaw, eyes, teeth. See Face. |
+| `human-muscle-rig.cover.glb`, `.cover.meshopt.glb`, `.cover.usdz` | The skin, its hair and the fat beneath it, to lay over the figure, with its face or without. See Skin and fat. |
+| `human-muscle-rig.complete.glb`, `.complete.usdz` | The figure with its face and all that covers it, in one file with all clips. |
 | `human-muscle-rig.clip.<clip>.usdz` | One example clip each (skeleton, animation, one invisible triangle). Play it on the main figure, full or lighter. |
 | `human-muscle-rig.clip.<clip>.json.deflate` | The same clip as data: every frame's joint rotations and the root translation, compact (about 5 kB per second of motion). See Compact clip files. |
 | `human-muscle-rig.setup.<setup>.glb`, `.usdz` | The props of one setup (equipment) as static meshes in the figure's world. See Equipment. |
@@ -36,11 +37,11 @@ Metres, +Y up, +Z is the figure's front, +X its left. The rest pose is the anato
 
 ## Layers and structures
 
-The mesh has one part per layer, in the order of `layers[].index`: `muscles`, `bones`, `connective` (tendons, fasciae, cartilages, larynx) and `shell` (the eyes; on the lighter model the head, hands and feet as smooth forms). Skin and fat lie in files of their own (Skin and fat). Each layer has its own material; all materials sample the same palette texture.
+The mesh has one part per layer, in the order of `layers[].index`: `muscles`, `bones`, `connective` (tendons, fasciae, cartilages, larynx) and `shell` (the smooth head; on the lighter model head, hands and feet as smooth forms). What makes a face lies in files of its own (Face), and so do skin and fat (Skin and fat). The complete files have the same four layers, there with the face in place of the smooth head, and then `fat`, `skin` and `hair` (`complete.layers`). Each layer has its own material; all materials sample the same palette texture.
 
 This describes the full model; the lighter model has one part, `Body`, and shares everything else below (The lighter model and patches).
 
-Every highlightable structure is listed in `structures[]` with a stable `id`, its palette `cell`, `side`, `group` and names in Latin, English and German. Paired structures exist as `<base>_r` and `<base>_l`; `mirror` names the twin.
+Every highlightable structure is listed in `structures[]` with a stable `id`, its `layer`, its palette `cell`, `side`, `group` and names in Latin, English and German. Paired structures exist as `<base>_r` and `<base>_l`; `mirror` names the twin. A structure of the layers `fat`, `skin` and `hair` lies in the cover's files, one with `part` in the face's, any other in the figure's.
 
 `groups[]` collects structures under training terms (`abs`, `lats`, …) and maps terms of free-exercise-db and react-native-body-highlighter onto them. A structure has one `group` of its own, but a group's `structures` list can hold more: gluteus medius is a glute and also listed under `hip_abductors`. Highlight a group by painting every cell in its list. `region` (`upper_body`, `core`, `lower_body`, `whole_body`) is there for sorting a muscle list.
 
@@ -180,12 +181,12 @@ veil.jointTransforms = rig.jointTransforms
 
 ## Skin and fat
 
-The full model's skin and the subcutaneous fat beneath it come in files of their own, `cover.files`, on the same skeleton, with three parts in the order of `cover.layers[].index`: `fat`, `skin` and `hair`. An app that shows neither needs neither file. To show them, load the file beside the full model and give it the same joint transforms every frame, the same palette texture and the same material settings, but drawn from both sides (`cover.doubleSided`): at the end of a deep fold, as under a raised arm, a strip of the skin a few millimetres wide shows its inside, and drawn from outside alone it is a hole:
+The full model's skin and the subcutaneous fat beneath it come in files of their own, `cover.files`, on the same skeleton, with four parts in the order of `cover.layers[].index`: `fat`, `skin`, `hair`, and `head_skin` for the smooth head (Face). An app that shows neither needs neither file. To show them, load the file beside the full model and give it the same joint transforms every frame, the same palette texture and the same material settings, but drawn from both sides (`cover.doubleSided`): at the end of a deep fold, as under a raised arm, a strip of the skin a few millimetres wide shows its inside, and drawn from outside alone it is a hole:
 
-- **three.js:** bind its three `SkinnedMesh`es to the full model's bones, `mesh.bind(new THREE.Skeleton(bonesOfTheFullModelByName, mesh.skeleton.boneInverses), mesh.bindMatrix)`: a compressed file keeps its scale in its own inverse bind matrices, so two files do not share a `Skeleton` (`addBeside` in [`viewer/src/engine/model.ts`](../viewer/src/engine/model.ts)). `visible` switches each, the hair with the skin (`with` of its layer).
-- **RealityKit:** its `Rig` is a `ModelEntity` of its own with three materials; set `jointTransforms` on both entities. Hide one of the three by its material, as the x-ray recipe hides the veil's bones: `blending = .transparent(opacity: .init(scale: 0))`, `opacityThreshold = 0.5`. A material of your own needs `faceCulling = .none`. RealityKit works out the normals of a mesh on joints from its posed surface, not from the file's. The checks load the file and set its blend shapes; not run on a device.
+- **three.js:** bind its `SkinnedMesh`es to the full model's bones, `mesh.bind(new THREE.Skeleton(bonesOfTheFullModelByName, mesh.skeleton.boneInverses), mesh.bindMatrix)`: a compressed file keeps its scale in its own inverse bind matrices, so two files do not share a `Skeleton` (`addBeside` in [`viewer/src/engine/model.ts`](../viewer/src/engine/model.ts)). `visible` switches each, the hair with the skin (`with` of its layer).
+- **RealityKit:** its `Rig` is a `ModelEntity` of its own with a material for each part; set `jointTransforms` on both entities. Hide a part by its material, as the x-ray recipe hides the veil's bones: `blending = .transparent(opacity: .init(scale: 0))`, `opacityThreshold = 0.5`. A material of your own needs `faceCulling = .none`. RealityKit works out the normals of a mesh on joints from its posed surface, not from the file's. The checks load the file and set its blend shapes; not run on a device.
 
-**Morphs.** Joints alone leave the skin of a raised arm in creases, so skin and fat have morph targets as well (those of the hair move nothing): `cover.morphs`, nine for each shoulder, in the order of the glTF mesh's targets, in the USDZ blend shapes by `name`. No clip carries their weights; set them in every frame from the pose you show. Each is one entry of the rotation of `joint` as `against` sees it, with both rotations in the figure's space: column `row` of the matrix of `against` times column `column` of that of `joint`, less 1 where `row` and `column` are the same. So all are 0 at rest, and some go below 0. In three.js `takeMorphs` in `model.ts` does it, in RealityKit:
+**Morphs.** Joints alone leave the skin of a raised arm in creases, so skin and fat have morph targets as well (those of the hair move nothing): `cover.morphs`, nine for each shoulder, in the order of the glTF mesh's targets, in the USDZ blend shapes by `name`. The clips of the complete files carry their weights, no other clip does: set them in every frame from the pose you show. Each is one entry of the rotation of `joint` as `against` sees it, with both rotations in the figure's space: column `row` of the matrix of `against` times column `column` of that of `joint`, less 1 where `row` and `column` are the same. So all are 0 at rest, and some go below 0. In three.js `takeMorphs` in `model.ts` does it, in RealityKit:
 
 ```swift
 struct Morph: Decodable { let name, joint, against: String; let row, column: Int }  // of `cover.morphs`
@@ -235,17 +236,14 @@ The viewer does both; in x-ray nothing is left out, as the cover is veiled. The 
 
 The figure is placed by the full model's own layers: leave the cover out wherever you look for its lowest point or what touches the floor or a prop. Where it rests on fat (lying on the back, sitting) the skin can lie a few millimetres in the floor.
 
-## A head without a face
+## Face
 
-The full model has the muscles of the face, eyes, and a face of skin. An app that wants a quiet figure can put a smooth head in their place, as the lighter model has one. It comes in files of its own, `plainHead.files`, on the same skeleton, with two parts in the order of `plainHead.layers[].index`:
+The figure has a smooth head, the structure `head`. What makes a face lies in files of its own, `face.files`: the muscles of face and jaw, eyes, teeth, tongue, ears and the cartilages of the nose. An app that shows none needs neither the file nor this section. Its four parts, in the order of `face.layers[].index`, each go `with` a layer of the figure and share its colour, cells and view modes. To show the face, load the file beside the figure as you load the skin's (Skin and fat), show each part with its layer, and leave out the structures that `face.replaces` names, which is the smooth head.
 
-- `head`, a closed form over the skull. It belongs to the muscles and to the fat.
-- `head_skin`, the same form as skin. It runs on into the skin of the neck and belongs to the skin. Its cell is that of `skin`, so it takes the skin's paint by itself.
+The skin has a shape for either head. The face's is in the parts `skin` and `hair`. With the smooth head show the part `head_skin` along with the skin, and leave out the structures it `replaces`: the skin, the hair and the fat of the head. It runs on into the skin of the neck, and its cell is that of `skin`, so it takes the skin's paint by itself. Leave it out with the face.
 
-Load the file beside the full model as you load the skin's (Skin and fat). Show `head` where you show the muscles or the fat, `head_skin` where you show the skin. While one of them shows, leave out every structure in `plainHead.replaces` (the muscles of face and jaw, eyes, teeth, ears, the cartilages of the nose, the skin, the hair and the fat of the head); the part `hair` holds nothing else.
-
-- **three.js:** leave the replaced structures out by dropping their triangles from the index (`setHead` in [`viewer/src/engine/model.ts`](../viewer/src/engine/model.ts)); then no view mode has to know of it.
-- **RealityKit:** leave the replaced structures out with an opacity mask that is black in their cells and an `opacityThreshold` of 0.5, as isolate does (Display modes). Not run on a device or by the checks.
+- **three.js:** leave structures out by dropping their triangles from the index (`leaveOut` in [`viewer/src/engine/model.ts`](../viewer/src/engine/model.ts)); then no view mode has to know of it.
+- **RealityKit:** leave structures out with an opacity mask that is black in their cells and an `opacityThreshold` of 0.5, as isolate does (Display modes). The smooth head is all of the figure's part `shell`: hiding that by its material does as well. Not run on a device or by the checks.
 
 ## Animation
 
@@ -920,7 +918,7 @@ enum Band {
 
 Rotations are `[x, y, z, w]`; a joint not listed stays at rest. Feed each step the file's value of the step before: spell out a pose of `motion` and meet `angles` (Motion files); solve `angles` and meet `solved` (Your own poses and clips); place `solved` by `hold`, or on the floor `lift` above it, bend the limbs of its `reach`, turn it by gravity where it has `plumb` and meet `turn`, `rootTranslation` and `rotations` (Equipment); draw the rings and bands of its setup from `rotations`, `rootTranslation` and `hold` and meet `rings` and `bands` (Equipment, Rings and A band). For a clip, sample its keys from the key poses' `solved` and `lift` and meet `lift` and `sampled`; place `sampled` by `holds`, `reach` and `plumb`, or on the floor by `lift`, and meet `turns`, `rootTranslation` and `rotations`.
 
-**Surface points.** The floor rule and an anchor that rests on a plane with its surface (a region without a point, or a point with `within`) take the lowest of a set of surface points, which the file gives by a rule on the GLB instead of listing them. Skin and fat, in files of their own, are not among them. In each primitive of `human-muscle-rig.glb` (`layers[].index`), take the first `surfaces.vertices[layer]` vertices (the patches' copies follow them), with their `POSITION`, `JOINTS_0` and `WEIGHTS_0`.
+**Surface points.** The floor rule and an anchor that rests on a plane with its surface (a region without a point, or a point with `within`) take the lowest of a set of surface points, which the file gives by a rule on the GLB instead of listing them. Face, skin and fat, in files of their own, are not among them. In each primitive of `human-muscle-rig.glb` (`layers[].index`), take the first `surfaces.vertices[layer]` vertices (the patches' copies follow them), with their `POSITION`, `JOINTS_0` and `WEIGHTS_0`.
 
 - the floor rule: every `floorStep`-th of them, from the first;
 - an anchor: those whose weights on the joints of its `region` add up to more than 0.5, and with `within`, of those the ones nearer than `within` metres to its point at rest (`position` of its joint plus `offset`).
@@ -1184,8 +1182,8 @@ The release version follows SemVer on this contract. Major: a structure ID, join
 ### What an app built on 1.1.0 meets in the next release
 
 - **Another skeleton, so another key.** 128 joints instead of 76. The 76 keep their names and places, but shoulder blade and collarbone hang on three new ones on either side, `girdle`, `shoulder` (which a pose may turn: a hang and a shrug draw it up) and `acromion`, and 46 more ride on bones to carry the muscles across the shoulder (Your own poses and clips: Shoulder rhythm, Riders). Motion baked on 1.1.0 has to be baked again; an app that turns named angles into rotations itself follows the two rules.
-- **A face.** The full model has the muscles of face and jaw, eyes and teeth where it had a smooth head. The smooth head is in files of its own (A head without a face), to show in their place.
-- **Skin with hair, and fat**, in files of their own (Skin and fat). The main files hold the same four layers as before.
+- **A face**, in files of its own (Face). The figure's files hold the same four layers as before, with the smooth head.
+- **Skin with hair, and fat**, in files of their own (Skin and fat), and files with all of it (`complete`).
 - **Other ranges** for the spine, neck, hip, thumb and the turn of the upper arm, and rules for what the joints leave each other (`jointRules`, `contact`): a pose inside the old ranges can lie outside of what a body can take (Limits of a pose).
 - **A looser grip.** The point `palm` lies 10 mm further from the hand and the fingers of `bar_grip` close less, so that a hand with skin holds a bar; without skin the fingers stay 2 to 7 mm off it.
 

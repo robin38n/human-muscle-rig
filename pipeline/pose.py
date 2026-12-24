@@ -628,6 +628,12 @@ def morph_weights(rules, matrices):
     return np.stack(out, axis=-1)
 
 
+def clip_weights(skeleton, clip, morphs):
+    """How much every frame of a sampled clip takes of each of these morphs: (frames, morphs)."""
+    world = world_matrices(skeleton, clip["rotations"], clip["root_translation"])
+    return morph_weights([morph.rule for morph in morphs], skin_matrices(skeleton, world))
+
+
 def morphed(layer, matrices):
     """(positions, normals) of a layer at rest with what its morphs add in a pose of skin matrices (J, 4, 4)."""
     V, N = layer.V.astype(np.float64), layer.N.astype(np.float64)

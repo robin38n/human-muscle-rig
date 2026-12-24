@@ -146,11 +146,11 @@ def _run_subtasks(tasks, log, *, max_workers=4, prepare=None):
 
 
 def _web():
-    """Screenshots of every shot and the three.js skinning check of both models' and the cover's GLBs, as tasks
+    """Screenshots of every shot and the three.js skinning check of both models' GLBs and those beside them, as tasks
     (`_task`)."""
     node = node_version()
     meta_path = DIST / f"{NAME}.json"
-    lighter, cover = lite_files(NAME), metadata.cover_files(NAME)
+    lighter = lite_files(NAME)
     shots_out = BUILD / "renders" / "web"
 
     def tools(*names):
@@ -182,6 +182,7 @@ def _web():
                     DIST / f"{NAME}.meshopt.glb",
                     DIST / lighter["glb"],
                     DIST / lighter["glbMeshopt"],
+                    *(DIST / files(NAME)["glbMeshopt"] for files in (metadata.face_files, metadata.cover_files)),
                 ),
                 *_setup_files("glb"),
             ),
@@ -199,12 +200,22 @@ def _web():
             "reference-lite.json",
             "web-skin-check-lite-meshopt.json",
         ),
+        *(
+            skin_task(
+                f"web-skin-{of}",
+                (f"--{of}", "--meshopt"),
+                files(NAME)["glbMeshopt"],
+                f"reference-{of}.json",
+                f"web-skin-check-{of}-meshopt.json",
+            )
+            for of, files in (("face", metadata.face_files), ("cover", metadata.cover_files))
+        ),
         skin_task(
-            "web-skin-cover",
-            ("--cover", "--meshopt"),
-            cover["glbMeshopt"],
-            "reference-cover.json",
-            "web-skin-check-cover-meshopt.json",
+            "web-skin-complete",
+            ("--complete",),
+            metadata.complete_files(NAME)["glb"],
+            "reference-complete.json",
+            "web-skin-check-complete.json",
         ),
     ]
 

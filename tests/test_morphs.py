@@ -5,13 +5,13 @@ import pickle
 
 import numpy as np
 import pytest
-from pxr import Usd, UsdGeom
+from pxr import Usd, UsdGeom, UsdSkel
 from scipy.spatial import cKDTree
 
 from pipeline import drape, export_glb, export_usd, meshops, model, morphs, pose, verify
 from pipeline.checks import files as release_files
 from pipeline.paths import BODIES, build_of
-from tests.shapes import INFO, chain_skeleton, tiny_model
+from tests.shapes import INFO, chain_skeleton, tiny_clip, tiny_model
 
 
 def bent(degrees):
@@ -80,6 +80,30 @@ def test_glb_and_usdz_hold_the_same_morphs_in_the_same_order(tmp_path):
     assert release_files._same_morphs(stage, of_usd, names, targets)
     assert not release_files._same_morphs(stage, of_usd, names[::-1], targets)
     assert not release_files._same_morphs(stage, of_usd, names, targets[::-1])
+
+
+def test_a_clip_in_the_files_takes_of_the_morphs_what_its_poses_do(tmp_path):
+    """So a program that only plays the complete files shows the skin of raised arms as an app that sets them does."""
+    m = morphed_model()
+    clip = tiny_clip(m)
+    turns = 20.0 * np.arange(len(clip["times"]))
+    clip["rotations"][:, 2] = [pose.quat([1.0, 0.0, 0.0], degrees) for degrees in turns]
+    taken = pose.clip_weights(m.skeleton, clip, m.morphs)
+    assert np.allclose(taken, np.stack([-np.sin(np.radians(turns)), np.cos(np.radians(turns)) - 1], axis=1))
+    export_glb.write(tmp_path / "model.glb", m, [clip], INFO)
+    gltf, accessor = verify.read_glb(tmp_path / "model.glb")
+    animation = gltf["animations"][0]
+    (channel,) = [c for c in animation["channels"] if c["target"]["path"] == "weights"]
+    sampler = animation["samplers"][channel["sampler"]]
+    assert "mesh" in gltf["nodes"][channel["target"]["node"]]
+    assert np.allclose(accessor(sampler["input"]), clip["times"])
+    assert np.allclose(accessor(sampler["output"]).reshape(-1, 2), taken)
+    export_usd.write(str(tmp_path / "model.usdz"), m, [clip], INFO, rest_frame=False)
+    stage = Usd.Stage.Open(str(tmp_path / "model.usdz"))
+    timeline = UsdSkel.Animation(stage.GetPrimAtPath(export_usd.TIMELINE))
+    assert list(timeline.GetBlendShapesAttr().Get()) == [morph.name for morph in m.morphs]
+    for frame in export_usd.frames_needed(clip):
+        assert np.allclose(timeline.GetBlendShapeWeightsAttr().Get(frame), taken[frame])
 
 
 def test_a_part_without_morphs_beside_one_with_them_has_targets_that_do_nothing(tmp_path):

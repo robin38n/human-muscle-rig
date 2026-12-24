@@ -87,6 +87,9 @@ def test_clip_and_setup_files_carry_the_models_name_and_cannot_meet_another_file
         *build.props.files("ports").values(),
         *build.info()["files"].values(),
         *metadata.lite_files(NAME).values(),
+        *metadata.face_files(NAME).values(),
+        *metadata.cover_files(NAME).values(),
+        *metadata.complete_files(NAME).values(),
     ]
     assert len(names) == len(set(names)) and all(n.startswith(f"{NAME}.") and "/" not in n for n in names)
 
@@ -99,8 +102,7 @@ def test_the_release_is_one_flat_folder_of_files_named_after_the_model_and_summe
     listed = [
         *meta["files"].values(),
         *meta["variants"]["lite"]["files"].values(),
-        *meta["cover"]["files"].values(),
-        *meta["plainHead"]["files"].values(),
+        *(f for key in ("face", "cover", "complete") for f in meta[key]["files"].values()),
         *(f for c in meta["clips"] for f in (c["usdFile"], c["dataFile"])),
         *(f for s in meta["setups"].values() for f in s["files"].values()),
     ]

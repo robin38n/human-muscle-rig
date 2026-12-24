@@ -132,7 +132,7 @@ describe.skipIf(!meta)("the pointer on the figure", () => {
 
     it("takes the plain head away too, which stands for the one with a face", () => {
       const { v, drawn } = full();
-      const head = cellOf(m, "skin_head");
+      const head = cellOf(m, "skin"); // whose paint its skin takes
       v.setHead("plain", false);
       expect(drawn("head_skin").has(head)).toBe(true);
       v.hide([head]);
