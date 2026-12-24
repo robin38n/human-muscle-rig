@@ -250,6 +250,7 @@ export class Rig {
       const [name, axis] = dof[0];
       return { [name]: wrap(2 * deg(Math.atan2(axis.x * target.x + axis.y * target.y + axis.z * target.z, target.w))) };
     }
+    if (dof.length === 2) return nearestOfTwo(dof, target);
     const names = dof.map(([name]) => name);
     // four rotations for three degrees of freedom (the upper arm's `horizontal`): the outermost stays 0 wherever
     // the other three meet the target exactly and inside their limits
@@ -338,11 +339,26 @@ export function jointsNamed(rig: Rig, meta: Meta, name: string, side = "", where
   throw new Error(`${where}no joint or chain called '${name}'`);
 }
 
+/**
+ * The turns about two axes, the outer one first, that come nearest to `target`, which two seldom meet: there is one such
+ * pair. The cosine of half the angle between them and the target is a sum of sines and cosines of the half angles; by
+ * the sum and the difference of the angles it falls into two waves, and is greatest where both have their crest.
+ */
+function nearestOfTwo([[first, a], [second, b]]: RigJoint["dof"], target: THREE.Quaternion): Record<string, number> {
+  const { x, y, z, w } = target;
+  const turned = _v.set(x, y, z);
+  const [byA, byB] = [turned.dot(a), turned.dot(b)];
+  const byBoth = new THREE.Vector3().crossVectors(a, b).dot(turned) - a.dot(b) * w;
+  const difference = Math.atan2(byA - byB, w + byBoth);
+  const sum = Math.atan2(byA + byB, w - byBoth);
+  return { [first]: wrap(deg(sum + difference)), [second]: wrap(deg(sum - difference)) };
+}
+
 function norm(v: number[]) {
   return Math.hypot(...v);
 }
 
-// Start points for fitting 2 to 4 angles: zero first, then a coarse grid.
+// Start points for fitting 3 or 4 angles: zero first, then a coarse grid.
 function seeds(n: number): number[][] {
   const steps = [0, -90, 90, -150, 150, -45, 45];
   let out: number[][] = [[]];

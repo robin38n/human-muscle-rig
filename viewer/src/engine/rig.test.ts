@@ -12,6 +12,40 @@ const meta: Meta | null = existsSync(path) ? JSON.parse(readFileSync(path, "utf8
 const deg = (rad: number) => (rad * 180) / Math.PI;
 const misfit = (a: THREE.Quaternion, b: THREE.Quaternion) => 1 - Math.abs(a.dot(b));
 
+describe("a joint that turns about two axes", () => {
+  const dof = { flexion: [1, 0, 0], deviation: [0.1, -0.3, 0.95] }; // not quite upright on each other, as a wrist's
+  const rig = new Rig({ joints: [{ name: "hand", parent: null, position: [0, 0, 0], dof }] } as unknown as Meta);
+
+  it("has its two angles read back from the turn they make", () => {
+    for (const [flexion, deviation] of [
+      [0, 0],
+      [70, -25],
+      [-160, 130],
+    ]) {
+      const { x, y, z, w } = rig.compose(0, { flexion, deviation });
+      for (const turn of [new THREE.Quaternion(x, y, z, w), new THREE.Quaternion(-x, -y, -z, -w)]) {
+        const read = rig.decompose(0, turn); // the same turn, written either way
+        expect(read.flexion).toBeCloseTo(flexion, 9);
+        expect(read.deviation).toBeCloseTo(deviation, 9);
+      }
+    }
+  });
+
+  it("comes as near as two angles can to a turn that no two make", () => {
+    for (const target of [
+      new THREE.Quaternion(0.1, 0.3, -0.2, 0.9).normalize(),
+      new THREE.Quaternion(0.5, -0.4, 0.1, 0.2).normalize(),
+      new THREE.Quaternion(-0.3, 0.6, 0.7, -0.1).normalize(),
+    ]) {
+      const off = misfit(rig.compose(0, rig.decompose(0, target)), target);
+      expect(off).toBeGreaterThan(1e-4);
+      for (let flexion = -180; flexion < 180; flexion += 4)
+        for (let deviation = -180; deviation < 180; deviation += 4)
+          expect(misfit(rig.compose(0, { flexion, deviation }), target)).toBeGreaterThanOrEqual(off);
+    }
+  });
+});
+
 describe.skipIf(!meta)("rig on the built model", () => {
   if (!meta) return;
   const rig = new Rig(meta);
