@@ -22,6 +22,7 @@ from .paths import BODY
 CREST = 0.002  # metres between the points of the hairline
 STEP = 0.002  # metres of a step along the way of the hair
 OUTSIDE = 0.012  # metres of skin beside the hairline from which the hair is taken to come
+RISES = 0.035  # metres within the hairline up to where the shell of a short cut has finer faces
 APART = 0.008  # metres between two columns of a sheet over which another one goes between them
 CROSSED = 5e-6  # m2 of folds between two ways over which one of them goes
 NONE = 0.02  # how much a pair of points counts at the least in the field: with none below there is no trap in it
@@ -49,6 +50,11 @@ def there(points):
     return np.array([detail.there("skull", np.array(p, float) / 1000) for p in points])
 
 
+def _arc(line):
+    """Metres along a line up to each of its points."""
+    return np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+
+
 # ------------------------------------------------------------------------------------------------- the hairline
 
 
@@ -61,7 +67,7 @@ def _hairline():
     rows = np.array([row[:4] for row in spec["line"]], float)
     kind = np.array([("front", "ear", "nape").index(row[4]) for row in spec["line"]])
     P, middle = there(rows[:, :3]), there([spec["middle"]])[0]
-    t = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
+    t = _arc(P)
     ends = [(1, [(P[k + 1, 0] - P[k, 0]) / (t[k + 1] - t[k]), 0, 0]) for k in (0, -2)]  # square to the midline
     at = np.linspace(0, t[-1], int(t[-1] / CREST))
     Q = CubicSpline(t, P, bc_type=tuple(ends))(at)
@@ -103,8 +109,7 @@ def parting():
     if not given:
         return None
     P = there(given)
-    t = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
-    return CubicSpline(t, P)(np.arange(0, t[-1], CREST))
+    return CubicSpline(_arc(P), P)(np.arange(0, _arc(P)[-1], CREST))
 
 
 def share(P):
@@ -122,7 +127,7 @@ class Head:
     over that. `plain`, `skin`: their (V, F)."""
 
     def __init__(self, plain, skin):
-        V, F = meshops.weld(*plain, 1e-6)
+        self.plain = V, F = meshops.weld(*plain, 1e-6)
         self.V, self.F = meshops.refine(V, F, np.ones(len(V), bool))
         self.N = meshops.vertex_normals(self.V, self.F)
         self.tree = meshops.triangle_tree(self.V, self.F)
@@ -222,7 +227,7 @@ def _spaced(line, count, closed=False):
     """Points at even distances along a line."""
     if closed:
         line = np.r_[line, line[:1]]
-    t = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+    t = _arc(line)
     at = np.linspace(0, t[-1], count, endpoint=not closed)
     return np.column_stack([np.interp(at, t, x) for x in line.T])
 
@@ -288,9 +293,8 @@ def _strip(P, N, middle, width, rng):
     pinch = np.interp(ALONG, [0, 0.2, 0.7, 1], [0.7, 1, 0.9, 0.3])
     V = (P + N * middle[:, None])[:, None] + (ACROSS * width[:, None] / 2)[..., None] * aside[:, None]
     V = (V + (over * pinch[:, None])[..., None] * N[:, None]).reshape(-1, 3)
-    light = (
-        np.where(OVER > 0, 1.0, np.where(OVER > -1, 0.86, 0.72))
-        * np.interp(ALONG, [0, 0.3, 1], [0.75, 1, 1.06])[:, None]
+    light = np.interp(ALONG, [0, 0.3, 1], [0.75, 1, 1.06])[:, None] * np.interp(
+        OVER, [-2.4, -0.3, 0.8], [0.72, 0.86, 1]
     )
     return V, _facing(V, _grid(len(ALONG), 5), np.repeat(N, 5, axis=0)), light.ravel() * rng.uniform(0.86, 1.1)
 
@@ -319,16 +323,17 @@ def cut(head):
     def stands(P):
         """The shell: lower than the hair stands by what the locks rise over it, beneath the skin where that is bare."""
         off, fade, _ = within(P)
-        out = _stands(P)
-        out = (out - np.minimum(out / 2, spec["locks"]["rise"] * mm)) * smooth(
-            (off - 0.9 * fade) / (spec["rises"] * mm)
+        full = _stands(P)
+        out = (full - np.minimum(full / 2, spec["locks"]["rise"] * mm)) * smooth(
+            (off - 0.9 * fade) / spec["rises"] / mm
         )
         return out - 0.0022 * (1 - smooth((off - 0.5 * fade) / (0.6 * fade)))
 
-    F = head.F[(head.off[head.F] > -0.001).all(axis=1)]
-    V, F = meshops.compact(np.column_stack([head.V, head.N]), F)
-    P, N = V[:, :3], V[:, 3:]
-    _, _, lift = head.under(P)
+    V, F = head.plain  # finer where the hair comes up out of the skin
+    V, F = meshops.refine(V, F, within(V)[0] < RISES)
+    F = F[(within(V)[0][F] > -0.001).all(axis=1)]
+    P, F = meshops.compact(V, F)
+    _, N, lift = head.under(P)
     out = [(P + N * (lift + stands(P))[:, None], F, np.full(len(P), spec["tone"]))]
     lifts = cKDTree(P)
 
@@ -387,11 +392,6 @@ def _columns(head, u, G, source, stop, count):
                 more.append(whole(head.near((rows[k, m] + rows[(k + 1) % len(ways), m]) / 2)[0]))
         ways = _uncrossed(more)
     return ways
-
-
-def _arc(way):
-    """Metres along a way up to each of its points."""
-    return np.r_[0, np.cumsum(np.linalg.norm(np.diff(way, axis=0), axis=1))]
 
 
 def _levels(ways, count):

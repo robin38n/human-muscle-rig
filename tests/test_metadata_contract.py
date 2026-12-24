@@ -277,7 +277,8 @@ def test_skin_and_fat_lie_in_files_of_their_own_and_the_figure_s_hold_what_they_
     data = json.loads(META.read_text(encoding="utf-8"))
     layers = {key: [layer["id"] for layer in data[key]["layers"]] for key in ("cover", "plainHead")}
     assert [layer["id"] for layer in data["layers"]] == ["muscles", "bones", "connective", "shell"]
-    assert layers == {"cover": ["fat", "skin"], "plainHead": ["head", "head_skin"]}
+    assert layers == {"cover": ["fat", "skin", "hair"], "plainHead": ["head", "head_skin"]}
+    assert [layer.get("with") for layer in data["cover"]["layers"]] == [None, None, "skin"]
     held = {"files": data["files"], **{key: data[key]["files"] for key in layers}}
     for key, files in held.items():
         gltf, _ = verify.read_glb(DIST / files["glb"])
