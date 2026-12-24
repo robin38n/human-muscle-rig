@@ -2,7 +2,7 @@
   import Info from "@lucide/svelte/icons/info";
   import Maximize from "@lucide/svelte/icons/maximize";
   import Minimize from "@lucide/svelte/icons/minimize";
-  import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
+  import House from "@lucide/svelte/icons/house";
   import { untrack } from "svelte";
   import { type Key, clipName, poseName, t } from "./i18n";
   import type { Viewer } from "./state.svelte";
@@ -17,12 +17,15 @@
   import { about, railShown, rememberRail } from "./ui/shared.svelte";
   import Toolbar from "./ui/Toolbar.svelte";
   import Transport from "./ui/Transport.svelte";
+  import ViewBar from "./ui/ViewBar.svelte";
+  import ViewCube from "./ui/ViewCube.svelte";
 
   // What is drawn over the figure, in the page's main landmark beside the canvas (index.html): the rail of tools at the
-  // top left, the note that Isolate shows nothing yet, the foot, and the button for full screen in the bottom right
-  // corner, with the way to the model's credit above it in full screen, where the panel and its credit are gone. On a
-  // phone the model's name, which opens its credit, and the way back to the starting view stand at the top instead, and
-  // what is highlighted at the foot. It also keeps the stage's name, its help and its live region current.
+  // top left, how it is looked at at the top right, the note that Isolate shows nothing yet, the foot, and the button for
+  // full screen in the bottom right corner, with the way to the model's credit above it in full screen, where the panel
+  // and its credit are gone. On a phone the model's name, which opens its credit, the way back to the starting view and
+  // the cube of the sides stand at the top instead, and what is highlighted at the foot. It also keeps the stage's name,
+  // its help and its live region current.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   let rail = $state(0); // how wide the rail is
@@ -141,8 +144,9 @@
         <Info size={16} strokeWidth={1.75} />
       </button>
       <button class="home float" aria-label={t(lang, "resetView")} onclick={() => viewer.navigate({ kind: "reset" })}>
-        <RotateCcw size={20} strokeWidth={1.75} />
+        <House size={20} strokeWidth={1.75} />
       </button>
+      {#if !phone.open}<ViewCube {viewer} />{/if}
     {:else}
       <Toolbar
         {viewer}
@@ -153,6 +157,7 @@
         }}
         bind:width={rail}
       />
+      <ViewBar {viewer} />
     {/if}
     <div class="stage-foot">
       <KeysHint {viewer} />

@@ -11,6 +11,7 @@ import { surfaceAt } from "./engine/pick";
 import type { Angles } from "./engine/rig";
 import { type Handle, drag, handlePoint, handles } from "./engine/solver";
 import { type Role, ROLES } from "./engine/roles";
+import type { Side } from "./engine/sight";
 import { wireStage } from "./engine/stage";
 import { type View, createView } from "./engine/view";
 import * as look from "./look";
@@ -36,6 +37,7 @@ const XRAY_PICK_KEY = "hmr.xrayPick";
 const SCROLL_KEY = "hmr.scroll";
 const TAB_KEY = "hmr.tab";
 const HEAD_KEY = "hmr.head";
+const PARALLEL_KEY = "hmr.parallel";
 const LEAP = 0.32; // seconds a figure takes to where a single edit of its pose puts it
 
 /** How fast a clip runs at a share of the figure's way to it: it begins as the figure arrives, not before. */
@@ -68,6 +70,10 @@ export class Viewer {
   /** The last change of view by a stage key or the View menu, for the stage's live region; `n` counts them. */
   viewNote = $state.raw<(ViewNote & { n: number }) | null>(null);
   highlight = $state.raw<ReadonlySet<number>>(new Set());
+  /** The side the picture shows, in radians (engine/sight.ts), for the cube that shows it too. */
+  side = $state.raw<Side>({ azimuth: 0, elevation: 0 });
+  /** The picture is without perspective. */
+  parallel = $state(false);
   /** Show the structures the pose stretches, in the stretched colour (engine/roles.ts). */
   stretchShown = $state(false);
   /** Show the muscles the pose or clip uses, by role and intensity (`use` of the metadata, engine/roles.ts). */
@@ -200,6 +206,7 @@ export class Viewer {
     this.setMode("normal");
     // relaxed stance; `rest` is the anatomical position
     this.figure.applyPose(null, 0, this.figure.meta.poses.stand ? "stand" : null);
+    if (saved(PARALLEL_KEY, ["0", "1"], "0") === "1") this.#view.setParallel(true);
     this.#framing.reset();
     document.documentElement.lang = this.lang;
     const tab = saved(TAB_KEY, TABS, "anatomy");
@@ -494,6 +501,13 @@ export class Viewer {
     this.#view.setView(spec);
   }
 
+  /** The picture without perspective, as large at any depth, or with it; remembered. */
+  setParallel(on: boolean) {
+    this.#view.setParallel(on);
+    this.parallel = on;
+    save(PARALLEL_KEY, on ? "1" : "0");
+  }
+
   setScrollUse(use: ScrollUse) {
     this.scrollUse = use;
     save(SCROLL_KEY, use);
@@ -525,6 +539,9 @@ export class Viewer {
     }
     const { x, z } = this.figure.middle();
     this.#view.stand(x, z);
+    const { azimuth, elevation } = this.#view.shown;
+    if (azimuth !== this.side.azimuth || elevation !== this.side.elevation) this.side = { azimuth, elevation };
+    this.parallel = this.#view.lens().parallel;
     // each pane draws its figure in its model, from the one camera (state/layout.ts)
     const uses = this.paneUses;
     if (uses.length > 1) {

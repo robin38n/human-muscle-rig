@@ -5,26 +5,20 @@
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
   import Minus from "@lucide/svelte/icons/minus";
   import Plus from "@lucide/svelte/icons/plus";
-  import type { Action } from "svelte/action";
-  import { Hold } from "../engine/hold";
-  import {
-    CAMERA_KEYS,
-    type CameraAction,
-    type CameraKey,
-    type ScrollUse,
-    ariaKeys,
-    keyText,
-  } from "../engine/navigate";
+  import { CAMERA_KEYS, type CameraKey, type ScrollUse, ariaKeys, keyText } from "../engine/navigate";
   import { type Key, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
+  import { holdable } from "./holdable";
   import Seg from "./Seg.svelte";
+  import { onMac } from "./stagekeys";
   import { tip } from "./tip";
 
   // The camera without dragging or gestures: orbit, pan and zoom by steps (held, they move on), the six views, fit and
-  // reset, each naming its key on the stage, and what a two-finger scroll does. A phone has neither keys nor a scroll.
+  // reset, each naming its key on the stage; then with perspective or without, and what a two-finger scroll does. A phone
+  // has neither keys nor a scroll.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
-  const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  const mac = onMac();
 
   const row = (id: string) => CAMERA_KEYS.find((k) => k.id === id)!;
   const keysOf = (k: CameraKey) => k.keys.map((c) => keyText(c, mac)).join(" ");
@@ -48,47 +42,7 @@
     { use: "zoom", label: "scrollZoom" },
   ];
 
-  // A button of orbit, pan or zoom: a click or a press of Enter or Space steps once, held it moves on (engine/hold.ts)
-  // until let go, the pointer leaves, focus leaves or the window loses it. The click that ends a press steps no more;
-  // a click alone (assistive technology) steps once.
-  const hold = new Hold((action) => viewer.navigate(action));
-  const holdable: Action<HTMLButtonElement, CameraAction> = (node, initial) => {
-    let action = initial;
-    let pressed = false;
-    const press = () => ((pressed = true), hold.press(action));
-    const letGo = () => {
-      hold.release();
-      setTimeout(() => (pressed = false)); // after the click that ends the press
-    };
-    const down = (e: PointerEvent) => e.button === 0 && press();
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== "Enter" && e.key !== " ") return;
-      e.preventDefault();
-      if (!e.repeat) press();
-    };
-    const keyUp = (e: KeyboardEvent) => (e.key === "Enter" || e.key === " ") && letGo();
-    const click = () => (pressed ? undefined : viewer.navigate(action));
-    const on: [string, EventListener][] = [
-      ["pointerdown", down as EventListener],
-      ["pointerup", letGo],
-      ["pointercancel", letGo],
-      ["pointerleave", letGo],
-      ["keydown", key as EventListener],
-      ["keyup", keyUp as EventListener],
-      ["blur", letGo],
-      ["click", click],
-    ];
-    for (const [type, run] of on) node.addEventListener(type, run);
-    window.addEventListener("blur", letGo);
-    return {
-      update: (next) => (action = next),
-      destroy() {
-        hold.release();
-        for (const [type, run] of on) node.removeEventListener(type, run);
-        window.removeEventListener("blur", letGo);
-      },
-    };
-  };
+  const held = holdable((action, step) => viewer.navigate(action, true, step));
 </script>
 
 <div class="view-grid">
@@ -100,7 +54,7 @@
         <button
           aria-label={t(lang, k.label)}
           aria-keyshortcuts={ariaKeys(k.keys)}
-          use:holdable={k.action}
+          use:held={k.action}
           use:tip={`${t(lang, k.label)} (${keysOf(k)})`}
         >
           <arrow.icon size={14} strokeWidth={2} />
@@ -116,7 +70,7 @@
       <button
         aria-label={t(lang, k.label)}
         aria-keyshortcuts={ariaKeys(k.keys)}
-        use:holdable={k.action}
+        use:held={k.action}
         use:tip={`${t(lang, k.label)} (${keysOf(k)})`}
       >
         <zoom.icon size={14} strokeWidth={2} />
@@ -140,7 +94,19 @@
     {/each}
   </div>
   <div class="rule"></div>
-  <div class="scroll-use">
+  <div class="view-setting">
+    <span class="name" id="view-projection">{t(lang, "projection")}</span>
+    <Seg
+      labelledby="view-projection"
+      options={[
+        { id: false, text: t(lang, "perspective"), note: t(lang, "perspectiveNote") },
+        { id: true, text: t(lang, "parallel"), note: t(lang, "parallelNote") },
+      ]}
+      value={viewer.parallel}
+      onchoose={(on) => viewer.setParallel(on)}
+    />
+  </div>
+  <div class="view-setting scroll-use">
     <span class="name" id="view-scroll">{t(lang, "scrollUse")}</span>
     <Seg
       labelledby="view-scroll"
@@ -167,7 +133,7 @@
     justify-self: start;
   }
   .seg button,
-  .scroll-use :global(button) {
+  .view-setting :global(button) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -199,7 +165,7 @@
     margin-top: 2px;
     background: var(--line);
   }
-  .scroll-use {
+  .view-setting {
     grid-column: 1 / -1;
     display: flex;
     justify-content: space-between;

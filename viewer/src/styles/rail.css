@@ -215,12 +215,17 @@
   top: -4px;
   left: calc(var(--edge, 100%) + 8px);
 }
-.rail .popover .seg {
+.view-tools .popover {
+  top: -4px;
+  left: auto;
+  right: calc(100% + 12px);
+}
+:is(.rail, .view-tools) .popover .seg {
   padding: 2px;
   border-radius: 8px;
   background: var(--fill);
 }
-.rail .popover .seg button {
+:is(.rail, .view-tools) .popover .seg button {
   min-height: 26px;
   padding: 0 10px;
   border-radius: var(--radius);
@@ -326,11 +331,11 @@
   gap: 2px;
   padding: 4px;
 }
-.corner .rail-label {
+:is(.corner, .view-tools) .rail-label {
   right: calc(100% + 12px);
   left: auto;
 }
-.corner .rail-label::before {
+:is(.corner, .view-tools) .rail-label::before {
   right: auto;
   left: 100%;
 }

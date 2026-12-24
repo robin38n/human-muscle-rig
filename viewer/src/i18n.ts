@@ -110,8 +110,25 @@ const UI = {
   // the camera: the View menu, the stage's keys and what the stage tells assistive technology (3.8-V8b)
   viewMenu: ["View", "Ansicht"],
   viewMenuNote: [
-    "Orbit, pan, zoom and the views, by button or key",
-    "Kreisen, Verschieben, Zoom und die Ansichten, per Knopf oder Taste",
+    "Orbit, pan, zoom and the views, by button or key; with perspective or without",
+    "Kreisen, Verschieben, Zoom und die Ansichten, per Knopf oder Taste; mit Perspektive oder ohne",
+  ],
+  // the faces of the cube beside the figure: the figure's own sides
+  cubeFront: ["Front", "Vorn"],
+  cubeBack: ["Back", "Hinten"],
+  cubeLeft: ["Left", "Links"],
+  cubeRight: ["Right", "Rechts"],
+  cubeTop: ["Top", "Oben"],
+  cubeBottom: ["Bottom", "Unten"],
+  projection: ["Projection", "Projektion"],
+  perspectiveNote: [
+    "What is nearer looks larger, as to the eye.",
+    "Was näher ist, erscheint größer, wie für das Auge.",
+  ],
+  parallel: ["Parallel", "Parallel"],
+  parallelNote: [
+    "As large at any depth, to compare lengths, as in a drawing.",
+    "In jeder Tiefe gleich groß, um Längen zu vergleichen, wie in einer Zeichnung.",
   ],
   viewOrbit: ["Orbit", "Kreisen"],
   viewPan: ["Pan", "Verschieben"],

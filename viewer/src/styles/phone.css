@@ -62,7 +62,6 @@
     .transport .clip-name,
     .transport .time,
     .stage-foot .legend .ends,
-    .view-grid .rule,
     .view-grid kbd,
     .scroll-use
   ) {
@@ -258,6 +257,12 @@
   place-items: center;
   width: 44px;
   height: 44px;
+}
+.phone .cube-box {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 54px);
+  right: -4px;
+  scale: 0.9;
 }
 .phone .stage-note {
   top: calc(env(safe-area-inset-top) + 58px);

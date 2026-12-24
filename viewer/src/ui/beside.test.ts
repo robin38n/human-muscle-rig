@@ -11,6 +11,16 @@ describe("a flyout beside the rail", () => {
     expect(placeBeside(button(61), rail, stage, { width: 240, height: 120 })).toEqual({ left: 48, top: -4 });
   });
 
+  it("opens to the left of one at the stage's right, and no further than the stage's left", () => {
+    const right = { left: 1024, top: 112, right: 1068, bottom: 312 };
+    const at = { left: 1028, top: 268, right: 1064, bottom: 304 };
+    expect(placeBeside(at, right, stage, { width: 330, height: 320 })).toEqual({
+      left: 1024 - 8 - 330 - 1028,
+      top: -4,
+    });
+    expect(placeBeside(at, right, { ...stage, left: 700 }, { width: 330, height: 100 }).left).toBe(712 - 1028);
+  });
+
   it("moves up where it would pass the stage's foot, and no higher than its top", () => {
     // 300 px tall at a button 600 px down: its foot 12 px above the stage's
     expect(placeBeside(button(600), rail, stage, { width: 240, height: 300 })).toEqual({ left: 48, top: -12 });

@@ -5,7 +5,6 @@
   import Layers from "@lucide/svelte/icons/layers";
   import PanelLeftClose from "@lucide/svelte/icons/panel-left-close";
   import PanelLeftOpen from "@lucide/svelte/icons/panel-left-open";
-  import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import HeadChoice from "./HeadChoice.svelte";
@@ -17,7 +16,6 @@
   import SceneMenu from "./SceneMenu.svelte";
   import SexChoice, { sexShown } from "./SexChoice.svelte";
   import { SHOWS } from "./shows";
-  import ViewMenu from "./ViewMenu.svelte";
 
   // The tools over the figure: a rail at the stage's left edge, one stop of Tab with the arrows along it (ui/roving.ts),
   // that folds into its first button (`open`, kept by Stage.svelte). Each item shows its state; the groups with
@@ -143,21 +141,6 @@
       <HeadChoice {viewer} id="layers-head" />
     </RailMenu>
     <SceneMenu {viewer} />
-    <!-- how it is looked at -->
-    <div class="rail-rule" role="separator"></div>
-    <ViewMenu {viewer} />
-    <div class="rail-item reset">
-      <button
-        class="rail-button"
-        aria-label={t(lang, "withKey", { label: t(lang, "resetView"), key: "0" })}
-        onclick={() => viewer.resetView()}
-      >
-        <RotateCcw size={16} strokeWidth={1.75} />
-      </button>
-      <span class="rail-label" aria-hidden="true">
-        {t(lang, "withKey", { label: t(lang, "resetView"), key: "0" })}
-      </span>
-    </div>
     <!-- what the figure does: to which side, the muscles in use and the stretched ones, each in its colour (their
            legend is at the bottom right), and where its centre of mass lies -->
     <div class="rail-rule" role="separator"></div>

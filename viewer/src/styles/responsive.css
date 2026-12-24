@@ -66,6 +66,7 @@ main:fullscreen {
   .keys-help,
   .about,
   .float,
+  .cube .face,
   .rail-label,
   .tip,
   .tag,
@@ -92,6 +93,11 @@ main:fullscreen {
   .choice[aria-selected="true"] .meta,
   .choice[aria-pressed="true"] .meta {
     color: HighlightText;
+  }
+  .cube i.on {
+    forced-color-adjust: none;
+    background: Highlight;
+    opacity: 0.5;
   }
   .seg button:disabled,
   .rail-button[aria-disabled="true"] {

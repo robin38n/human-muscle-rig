@@ -2,6 +2,7 @@
 @import "./styles/base.css";
 @import "./styles/controls.css";
 @import "./styles/rail.css";
+@import "./styles/view.css";
 @import "./styles/figure.css";
 @import "./styles/panel.css";
 @import "./styles/anatomy.css";
