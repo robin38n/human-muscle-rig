@@ -57,9 +57,17 @@ RAISED = 0.080
 # shoulder's centre, and upwards less far: round shoulder and neck it filled what sinks in between them
 ARMPIT, WITHIN, UPWARDS = (0.02, -0.09, 0.02), 0.14, 2.5
 # and round another over the top of the shoulder, where the deltoid's edge stands up over trapezius by 4 cm: held to
-# both, the skin went down between them in a step. All of it within the first of these metres, running out up to the
-# second. The ball does not touch what lies so far over the shoulder's centre at rest, the neck, or it spanned a web
-TOP, ROUND, NECK = (0.025, 0.05, -0.01), (0.03, 0.065), 0.085
+# both, the skin went down between them in a step and folded in under the deltoid. All of it within the first of these
+# metres, running out up to the second; farther forward the hollow over the collarbone stays
+TOP, ROUND = (0.025, 0.05, -0.045), (0.03, 0.065)
+# the share of the neck's joints from which on what they hold lies under the skin as they have that: a ball that touched
+# it spanned a web from neck to arm. Where that skin meets the one laid over the shoulder a ball of so many metres
+# rounds the corner, by so many at most: between neck and arm in a hang it finds no room
+NECK, ROUNDS, FILLS = 0.5, 0.012, 0.005
+RUNS_OUT = 0.03  # metres under the shoulder's centre over which what the ball spans in the armpit ends
+SPANS = 0.06  # metres off what is beneath up to which that is looked for: it spans no hollow farther off
+FINDS = 0.006  # metres, the radius of a ball that finds its way in from outside: what it does not get into is a hollow
+ENDS = 0.025  # metres over which the laid skin comes to count
 SOFT, LONG = 1.8, 0.045  # times its depth that the relief beneath is evened out over, and metres over which what this
 #                          takes off the body's longer forms comes back
 # so far down from a joint towards the next the skin is evened out along the limb alone, over so many metres, and in
@@ -131,15 +139,19 @@ class _Over:
         centres = measure.marching_cubes(np.pad(field, 1, constant_values=FAR), level=0.0)[0] - 1
         self.centres = cKDTree(grid.world(centres))
 
-    def __call__(self, points, bridged=1.0):
-        """`bridged`: how much of what the ball spans counts at each point; without it the skin lies on the surfaces."""
+    def __call__(self, points):
+        off, spanned = self.parts(points)
+        return off + spanned
+
+    def parts(self, points, deep=False):
+        """How far they lie outside of it if it lay on the surfaces everywhere, and what the ball takes off that where
+        it spans a hollow; `deep`: also of points nearer to the surfaces than the skin would lie."""
         thick, radius = self.asked(points)
         way = self.tree.query(points, distance_upper_bound=FAR, workers=WORKERS)[0]
         off = np.minimum(way, FAR) - thick
-        near = (way < FAR) & (off > 0) & (off < radius)
-        spanned = np.minimum(radius[near] - self.centres.query(points[near], workers=WORKERS)[0] - off[near], 0)
-        off[near] += spanned * np.broadcast_to(bridged, len(points))[near]
-        return off
+        near, spanned = (way < FAR) & (deep | (off > 0)) & (off < radius), np.zeros(len(points))
+        spanned[near] = np.minimum(radius[near] - self.centres.query(points[near], workers=WORKERS)[0] - off[near], 0)
+        return off, spanned
 
 
 def _beneath(m, solid, grid, number):
@@ -219,12 +231,24 @@ def _coarse(body, m, thick, fold, crotch, cleft, log):
     return field, grid, pads
 
 
+def _filled(field, solid, everything, h):
+    """The metres `field` that cells of `h` lie outside of a skin, where they are `solid` or a hollow that nothing gets
+    into from outside, how deep they lie under it: what of the skin lies there is drawn out, not on into the next
+    hollow. `everything`: all solids, those that the skin was not laid over as well."""
+    rooms, _ = ndimage.label(ndimage.distance_transform_edt(~everything & (field > 0)) * h > FINDS)
+    within = ndimage.distance_transform_edt(rooms != rooms[0, 0, 0]) * h > FINDS + h
+    deep = (ndimage.distance_transform_edt(within | solid | (field <= 0)) - 0.5) * h
+    into, nearest = ndimage.distance_transform_edt(solid, return_indices=True)
+    under = np.minimum(np.minimum(field[tuple(nearest)], 0) - into * h, -deep)
+    return np.where(solid, under, np.where(within & (field > 0), -deep, field)).astype(np.float32)
+
+
 class Raised:
     """The skin of the armpit and of the shoulder's top laid over the model `m` with its right arm raised as `spec`
     says. At rest arm and trunk are each laid by itself there; raised there is room between them, and one ball rolls
-    over both, on the folds of pectoralis and latissimus and over the hollow between the two. `V, F, W`: a skin and the
-    weights it is posed by, which say which place is `thick` how much. `besides`: faces of it that lie so much over what
-    is not in the model, her breasts."""
+    over both, on the folds of pectoralis and latissimus and over the hollow between the two, and from trapezius to the
+    deltoid. `V, F, W`: a skin and the weights it is posed by, which say which place is `thick` how much. `besides`:
+    faces of it that lie so much over what is not in the model, her breasts."""
 
     CELL, SOFT = 0.004, 0.7  # metres between the points of its lattice, and cells over which it is evened out
 
@@ -234,49 +258,58 @@ class Raised:
         shoulder = sk.index("upper_arm_r")
         at = (M[shoulder] @ np.append(sk.positions[shoulder], 1))[:3]
         self.middle, self.top = at + ARMPIT, at + TOP
-        layers = [layer for name, layer in m.layers.items() if name != "shell"]
-        P = [pose.skin(la.V.astype(float), la.joints, la.weights.astype(float), M) for la in layers]
-        P, faces = meshops.merge([(at_, la.F.astype(np.int64)) for at_, la in zip(P, layers)])
         lo, hi = self.middle - WITHIN - 0.02, np.maximum(self.middle + WITHIN, self.top + ROUND[1]) + 0.02
         hi[0] = min(hi[0], 0.03)
-        height = np.concatenate([la.V[:, 1] for la in layers])
-        faces = faces[(height[faces] < sk.positions[shoulder][1] + NECK).all(axis=1)]
-        faces = faces[((P[faces] > lo - 2 * RAISED) & (P[faces] < hi + 2 * RAISED)).all(axis=(1, 2))]
         self.grid = grid = voxel.Grid.around(lo, hi, self.CELL, pad=0)
-        solid = voxel.voxelize(P, faces, grid)
-        beneath = meshops.surface_points(P, faces, APART)[0]
+        layers = [layer for name, layer in m.layers.items() if name != "shell"]
+        P = [pose.skin(la.V.astype(float), la.joints, la.weights.astype(float), M) for la in layers]
+        P, everything = meshops.merge([(at_, la.F.astype(np.int64)) for at_, la in zip(P, layers)])
+        near = ((P > lo - 2 * RAISED) & (P < hi + 2 * RAISED)).all(axis=1)
+        everything = everything[near[everything].all(axis=1)]
+        neck = np.isin(np.arange(len(sk.names)), sk.below(sk.index("neck_01")))
+        held = np.concatenate([(la.weights * neck[la.joints]).sum(axis=1) for la in layers]) > NECK
+        faces, neck = everything[~held[everything].any(axis=1)], F[(W[:, neck].sum(axis=1) > NECK)[F].all(axis=1)]
+        beneath = [(P, faces)]
         posed = np.einsum("nj,jab,nb->na", W, M[:, :3], np.c_[V, np.ones(len(V))])
+        under = posed - meshops.vertex_normals(posed, F) * thick[:, None]
         if besides is not None:
-            under = posed - meshops.vertex_normals(posed, F) * thick[:, None]
-            solid |= voxel.surface(under, besides, grid)
-            beneath = np.concatenate([beneath, meshops.surface_points(under, besides, APART)[0]])
+            beneath.append((under, besides))
+        solid = voxel.voxelize(P, faces, grid)
+        for surface in (*beneath[1:], (under, neck)):
+            solid |= voxel.surface(*surface, grid)
+        beneath = np.concatenate([meshops.surface_points(*surface, APART)[0] for surface in beneath])
         off = ndimage.distance_transform_edt(~solid) * grid.h
-        over = _Over(beneath, _Asked(posed, F, thick, np.ones(len(V), bool), least=RAISED))
         field = np.clip(off, grid.h, FAR).astype(np.float32)
-        near = np.argwhere((off > 0) & (off < RAISED + 0.02))
+        near = np.argwhere((off > 0) & (off < SPANS))
         points = grid.world(near)
-        beside = np.linalg.norm(points - self.top, axis=1)
-        bridged = np.where(points[:, 1] < at[1], 1, _step((ROUND[1] - beside) / (ROUND[1] - ROUND[0])))
-        field[tuple(near.T)] = over(points, bridged)
-        # within the structures it goes on falling as it does beside them, or what lies close to them in a hollow is
-        # not drawn out of it
-        deep, nearest = ndimage.distance_transform_edt(solid, return_indices=True)
-        field[solid] = np.minimum(field[tuple(nearest)][solid], 0) - deep[solid] * grid.h
-        field[closed.fill_holes(field <= 0) & (field > 0)] = -grid.h
-        self.field = ndimage.gaussian_filter(field, self.SOFT)
+        asked = _Asked(posed, F, thick, np.ones(len(V), bool), least=RAISED)
+        value, spanned = _Over(beneath, asked).parts(points, deep=True)
+        armpit = _step((at[1] - points[:, 1]) / RUNS_OUT)
+        top = _step((ROUND[1] - np.linalg.norm(points - self.top, axis=1)) / (ROUND[1] - ROUND[0]))
+        value += spanned * np.maximum(armpit, top)
+        off = cKDTree(meshops.surface_points(under, neck, APART)[0]).query(points, workers=WORKERS)[0]
+        field[tuple(near.T)] = value = np.minimum(value, off - asked(points)[0])
+        centres = cKDTree(grid.world(measure.marching_cubes(field, level=ROUNDS)[0]))
+        rounded = np.minimum(value, ROUNDS - centres.query(points, workers=WORKERS)[0])
+        field[tuple(near.T)] = np.where(value < ROUNDS, np.maximum(rounded, value - FILLS), value)
+        self.field = ndimage.gaussian_filter(
+            _filled(field, solid, voxel.voxelize(P, everything, grid), grid.h), self.SOFT
+        )
         self.slope = np.stack(np.gradient(self.field, grid.h))
 
     def __call__(self, x):
-        """Metres outside of it at points x (n, 3) of the right half, the way out, and where it says anything."""
+        """Metres outside of it at points x (n, 3) of the right half, the way out, and how much that counts, up to 1: in
+        the armpit and round the shoulder's top."""
         at = np.clip(self.grid.index(x), 0, np.array(self.field.shape) - 1).T
         off = ndimage.map_coordinates(self.field, at, order=1)
         out = np.stack([ndimage.map_coordinates(axis, at, order=1) for axis in self.slope], axis=1)
         steep = np.linalg.norm(out, axis=1)  # flat it is deep in the solid
         way = x - self.middle
         way[:, 1] = np.where(way[:, 1] > 0, UPWARDS, 1) * way[:, 1]
-        here = (np.linalg.norm(way, axis=1) < WITHIN) & (np.abs(off) < REACH)
-        here |= (np.linalg.norm(x - self.top, axis=1) < ROUND[1]) & (off < 0)  # it is drawn out of the step, not in
-        return off, out / np.maximum(steep, 1e-6)[:, None], here & (steep > 0.5)
+        armpit = _step((WITHIN - np.linalg.norm(way, axis=1)) / ENDS)
+        top = _step((ROUND[1] + ENDS - np.linalg.norm(x - self.top, axis=1)) / ENDS)
+        counts = np.maximum(armpit, top) * (np.abs(off) < REACH) * (steep > 0.5)
+        return off, out / np.maximum(steep, 1e-6)[:, None], counts
 
 
 def share(grid, limb, cuts, skeleton, cleft=None):

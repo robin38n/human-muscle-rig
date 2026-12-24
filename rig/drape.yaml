@@ -78,10 +78,10 @@ times: 2             # how often every arm comes, each time with another leg
 unfolded:
   - {upper_arm: {flexion: 163, abduction: 12, rotation: -57}, shoulder: {elevation: 21}}
   - {upper_arm: {flexion: 158, abduction: -5, rotation: -7}, shoulder: {elevation: 21}}
-  - {upper_arm: {flexion: 160}, shoulder: {elevation: 6}}
+  - {upper_arm: {flexion: 160}}
   - {upper_arm: {abduction: 85}}
   - {upper_arm: {abduction: 115, rotation: 15}}
-  - {upper_arm: {abduction: 148, rotation: 45}, shoulder: {elevation: 8}}
+  - {upper_arm: {abduction: 148, rotation: 45}}
   - {upper_arm: {flexion: 110, rotation: -20}}
   - {upper_arm: {flexion: 178}}
 

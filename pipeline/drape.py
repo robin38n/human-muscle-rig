@@ -52,9 +52,9 @@ HEAL, OUT_OF_LINE = 2, 0.001  # turns of giving points that a pose moves this ma
 ALIKE = 0.004  # metres that a change of a whole joint costs such a point in every pose
 # steps with all joints, while that cost grows, and with the four each point keeps: each turn, and the last
 ROUNDS = (300, 500, 120, 120)
-# the same from weights that were fitted before. Its last turn is the skin's last: with 80 or 120 steps it was not at
-# rest yet and folded through itself at the top of a raised arm
-AGAIN = (60, 200, 80, 800)
+# the same from weights that were fitted before and begun anew where arm and trunk part (morphs.remixed). Its last turn
+# is the skin's last: with 80 or 120 steps it was not at rest yet and folded through itself at the top of a raised arm
+AGAIN = (60, 200, 80, 300)
 CONTACTS = 25  # steps after which the structures beneath are looked up again
 BESIDE = 400  # points that a thread works out at once, in all poses
 
@@ -63,16 +63,20 @@ def load():
     return tables.read(RIG / "drape.yaml")
 
 
+def arms():
+    """The arms of rig/drape.yaml, as rig/motion/ writes them."""
+    return [{"upper_arm": dict(zip(("flexion", "abduction", "horizontal", "rotation"), row)),
+             "shoulder": dict(zip(("elevation",), row[4:]))} for row in load()["arm"]]  # fmt: skip
+
+
 def poses():
     """The poses of rig/drape.yaml, as rig/motion/ writes them. The bends of a joint come as often as each other, in an
     order of its own."""
-    data = load()
-    arms = [{"upper_arm": dict(zip(("flexion", "abduction", "horizontal", "rotation"), row)),
-             "shoulder": dict(zip(("elevation",), row[4:]))} for row in data["arm"]]  # fmt: skip
+    data, raised = load(), arms()
     legs = [dict(zip(("flexion", "abduction", "rotation"), row)) for row in data["leg"]]
-    count = data["times"] * len(arms)
+    count = data["times"] * len(raised)
     # steps without a common divisor bring an arm together with another leg each time
-    out = [arms[k % len(arms)] | {"thigh": legs[7 * k % len(legs)]} for k in range(count)]
+    out = [raised[k % len(raised)] | {"thigh": legs[7 * k % len(legs)]} for k in range(count)]
     order = np.random.default_rng(0)
     for name, angles in data["bent"].items():
         joint, rotation = name.split(".")
@@ -183,7 +187,8 @@ class Under:
         said, first = np.zeros(x.shape[:2], bool), len(self.trees) - len(self.laid)
 
         def on_laid(p):
-            off, out, said[:, p] = self.laid[p - first](x[:, p])
+            off, out, counts = self.laid[p - first](x[:, p])
+            said[:, p] = counts > 0.5
             off = off + PLEAT * self._turned(x[:, p], out)
             back = np.clip(off, -SLACK, SLACK) - off
             to[:, p] = x[:, p] + back[:, None] * out

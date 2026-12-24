@@ -102,15 +102,17 @@ def test_the_skin_stays_where_head_hands_and_feet_begin_and_goes_part_of_the_way
 
 def test_the_skin_over_a_raised_arm_lies_on_what_is_beneath_and_crosses_the_armpit_as_a_ball_does():
     shoulder, turn = np.array([-0.14, 0.44, 0.0]), {"abduction": np.array([0.0, 0.0, -1.0])}
-    names = ["trunk", "upper_arm_r", "forearm_r", "upper_arm_l", "forearm_l"]
+    names = ["trunk", "upper_arm_r", "forearm_r", "upper_arm_l", "forearm_l", "neck_01"]
     places = [(0, 0.3, 0), shoulder, shoulder - [0, 0.3, 0], shoulder * [-1, 1, 1], shoulder * [-1, 1, 1] - [0, 0.3, 0]]
+    places.append((0, 0.5, 0))
     axes = {name: {} for name in names} | {"upper_arm_r": turn, "upper_arm_l": {"abduction": -turn["abduction"]}}
-    sk = rig.Skeleton(names, [-1, 0, 1, 0, 3], np.array(places, float), axes, {}, np.array([0, 3, 4, 1, 2]), {})
+    sk = rig.Skeleton(names, [-1, 0, 1, 0, 3, 0], np.array(places, float), axes, {}, np.array([0, 3, 4, 1, 2, 5]), {})
     (V, F), (A, G) = box((-0.10, 0.05, -0.08), (0.10, 0.49, 0.08)), box((-0.16, 0.14, -0.08), (-0.12, 0.45, 0.08))
-    P, faces = _fine(*meshops.merge([(V, F), (A, G), (A * [-1, 1, 1], G[:, [0, 2, 1]])]))
-    joints = np.where(P[:, [0]] < -0.11, 1, np.where(P[:, [0]] > 0.11, 3, 0))
+    neck = box((-0.04, 0.49, -0.04), (0.04, 0.66, 0.04))
+    P, faces = _fine(*meshops.merge([(V, F), (A, G), (A * [-1, 1, 1], G[:, [0, 2, 1]]), neck]))
+    joints = np.where(P[:, [0]] < -0.11, 1, np.where(P[:, [0]] > 0.11, 3, np.where(P[:, [1]] > 0.495, 5, 0)))
     layer = SimpleNamespace(V=P, F=faces, joints=joints, weights=np.ones((len(P), 1)))
-    model, W = SimpleNamespace(skeleton=sk, layers={"muscles": layer}), np.eye(5)[joints[:, 0]]
+    model, W = SimpleNamespace(skeleton=sk, layers={"muscles": layer}), np.eye(6)[joints[:, 0]]
     skin = outline.Raised(model, {"upper_arm": {"abduction": 90}}, P, faces, W, np.full(len(P), THICK))
 
     def off(*point):
@@ -122,11 +124,16 @@ def test_the_skin_over_a_raised_arm_lies_on_what_is_beneath_and_crosses_the_armp
     out = THICK + outline.RAISED * (1 - np.sqrt(0.5))
     assert abs(off(-0.10 - out, 0.42 - out, 0.0)) < 0.004 and off(-0.105 - THICK, 0.415 - THICK, 0.0) < -0.01
     assert np.allclose(skin(np.array([[-0.11, 0.24, 0.0]]))[1][0], [-1, 0, 0], atol=0.05)
-    # over the shoulder it spans the step from the arm up to the trunk: 10 mm over the one and 20 beside the other
-    assert off(-0.12, 0.47, 0.0) < -0.005
-    # it speaks of the armpit and of that step alone, not of what lies farther down, nor of the neck outside of it
-    heights = np.array([[-0.13, 0.38, 0.0], [-0.12, 0.47, 0.0], [-0.13, 0.19, 0.0], [-0.12, 0.52, 0.0]])
-    assert skin(heights)[2].tolist() == [True, True, False, False]
+    # over the shoulder it spans the step from the arm up to the trunk: 10 mm over the one and 20 beside the other, and
+    # what lies there on the arm, 25 mm under it, is drawn out and not on into the arm
+    assert off(-0.12, 0.47, -0.045) < -0.005
+    assert skin(np.array([[-0.108, 0.46 + THICK / 2, -0.045]]))[1][0] @ [-1, 1, 0] > 1
+    # the neck keeps the skin it is given, and no web goes over from it to the arm: the corner at its foot is rounded
+    assert abs(off(-0.04, 0.57, 0.0)) < 0.002
+    assert off(-0.042, 0.492 + THICK, 0.0) < 0 < 0.004 < off(-0.05, 0.50 + THICK, 0.0)
+    # it counts in the armpit and round that step alone, not farther down, nor up on the neck
+    places = np.array([[-0.13, 0.38, 0.0], [-0.12, 0.47, -0.045], [-0.13, 0.19, 0.0], [-0.05, 0.60, 0.0]])
+    assert (skin(places)[2] > 0.5).tolist() == [True, True, False, False]
     # what of the skin stands off all that is in the model, as her breasts do, carries it as that does
     side = (P[:, 0] == -0.10) & (np.abs(P[:, 2]) < 0.045) & (np.abs(P[:, 1] - 0.22) < 0.06)
     stands, besides = P - [0.03, 0, 0] * side[:, None], faces[side[faces].all(axis=1)]
@@ -136,8 +143,9 @@ def test_the_skin_over_a_raised_arm_lies_on_what_is_beneath_and_crosses_the_armp
 
 
 # what stands between skin and muscles beyond skin and fat, metres at most on the mean of a segment. As BodyParts3D has
-# its skin it was 9 mm on his upper arm and back, 5 on his lower leg: he looked as if he wore a padded jacket
-RING = 0.0025
+# its skin it was 9 mm on his upper arm and back, 5 on his lower leg: he looked as if he wore a padded jacket. Hers is
+# brought to women's girths, which take 5 mm more on her thigh, 51 cm round at its middle
+RING = {"male": 0.0025, "female": 0.006}
 
 
 @pytest.mark.parametrize("body", BODIES)
@@ -153,14 +161,22 @@ def test_the_skin_stands_off_what_is_beneath_by_what_was_measured(body):
     off = cKDTree(np.concatenate([meshops.surface_points(P, faces, 0.003)[0] for P, faces in layers])).query(at)[0]
     spec = subcutis.load(body)
     assert spec["close"][body] == 1  # the numbers below are those of a skin that lies as close as measured
+    reach = {end: cuff + 0.03 for end, cuff in outline.CUFFS.items()}  # the finer skin begins above wrist and ankle
+    reach |= {joint[:-2]: bend[2] for joint, bend in outline.BENDS.items()}
     for name, (joint, end) in subcutis.LIMBS.items():
         start, stop = (sk.positions[sk.index(f"{j}_r")] for j in (joint, end))
         way = stop - start
         along = (at - start) @ way / (way @ way)
-        apart = np.linalg.norm(at - start - along[:, None] * way, axis=1)
-        here = (along > 0.35) & (along < 0.75) & (apart < 0.45 * np.linalg.norm(way)) & (at[:, 0] < -0.02)
-        if name == "thigh":
-            here &= at[:, 0] > sk.positions[sk.index("hand_r"), 0] + 0.03
+        # of what lies beside it, the hip beside the forearm, the hand beside the thigh, only the limb's own skin
+        root = next(j for j in ("upper_arm_r", "thigh_r") if sk.index(f"{joint}_r") in sk.below(sk.index(j)))
+        limb = [h for j in sk.below(sk.index(root)) for h in (j, *sk.helpers(j))]
+        own = (np.isin(skin.joints, limb) * skin.weights).sum(axis=1)[F].mean(axis=1) > 0.5
+        # and where the skin goes all the way: not at a bend, where what fills it is not in the model, nor towards hand
+        # and foot, whose skin is the source's; on her forearm the two leave nothing between them
+        near, far = (reach.get(j, 0) / np.linalg.norm(way) for j in (joint, end))
+        here = (along > max(0.35, near)) & (along < min(0.75, 1 - far)) & own
+        if name == "forearm" and here.sum() < 100:
+            continue
         asked = (spec["skin"][name] + subcutis.literature_fat(name, body)) / 1000
         found = np.average(off[here], weights=area[here])
-        assert asked - 0.002 < found < asked + RING, (name, round(found * 1000, 1), round(asked * 1000, 1))
+        assert asked - 0.002 < found < asked + RING[body], (name, round(found * 1000, 1), round(asked * 1000, 1))
