@@ -77,7 +77,7 @@ def test_the_deeper_what_lies_beneath_the_softer_it_shows_and_the_long_forms_sta
 def test_the_skin_stays_where_head_hands_and_feet_begin_and_goes_part_of_the_way_at_a_joint():
     places = {"thigh_r": (-0.1, 0.9, 0), "shin_r": (-0.1, 0.5, 0), "foot_r": (-0.1, 0.05, 0)}
     places |= {"upper_arm_r": (-0.25, 1.35, 0), "forearm_r": (-0.3, 1.1, 0), "hand_r": (-0.3, 0.85, 0)}
-    places |= {"spine_02": (0, 1.12, 0.09)}
+    places |= {"spine_02": (0, 1.12, 0.09), "pelvis": (0, 0.98, 0)}
     skeleton = SimpleNamespace(positions=np.array(list(places.values())), index=list(places).index)
 
     grid = voxel.Grid.around([-0.4, 0.0, -0.1], [0.0, 1.7, 0.2], 0.02, pad=0)
@@ -96,6 +96,7 @@ def test_the_skin_stays_where_head_hands_and_feet_begin_and_goes_part_of_the_way
     assert there(-0.11, 1.13, 0.03) == pytest.approx(outline.HOLLOWS["flank"][2], abs=0.02)
     assert there(-0.1, 0.5, 0.05) == pytest.approx(outline.BENDS["shin_r"][0], abs=0.02)
     assert there(-0.08, 0.80, -0.06) < outline.HOLLOWS["seat"][2] + 0.02
+    assert there(-0.01, 1.01, -0.06) == pytest.approx(outline.HOLLOWS["sacrum"][2], abs=0.02)
     assert there(-0.01, 0.93, -0.08) < 0.02 < 0.5 < there(-0.07, 0.93, -0.09)  # the buttocks' cleft is the source's
 
 
