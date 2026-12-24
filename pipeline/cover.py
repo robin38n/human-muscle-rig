@@ -113,6 +113,9 @@ OWN = 0.93  # share of its depth that a point of a layer keeps from the nearest 
 # share of her fat that her outline makes room for wherever it goes by her measures: with none, a trace of it lay over
 # the hip bones and beside the sacrum, where it is to be 6 to 8 mm thick; for all of it her waist would grow by 3 cm
 OWN_ROOM = 0.7
+# radii of a breast up to which the fat is the chest's, before the border is evened out, which brings it 0.15 nearer:
+# the gland reaches to its edge and crossed the wall between chest and abdomen
+OWNS = 1.3
 LIGHT = 0.4  # how bright the darkest place of skin and fat is, of the palette's range
 SOFT_SHADE = 1.2  # edge lengths over which the skin's shading is softened
 WIDE = 0.005, 0.008  # metres of a point's longest edge from which on its normal is evened out, and from which on wholly
@@ -297,9 +300,15 @@ def _parted(body, solid, skeleton, structure_limb, log):
         carve |= gap
         solid &= ~gap
         log(f"limb {name}: {gap.sum()} voxels carved")
-    legs = list(skeleton.config["limbs"]).index(lite.LIMB["foot"]) + 1
-    carve[-1] |= limb[-1] == legs  # each meets only its mirror image there, or comes too near to it
-    return carve
+    return carve | _between_legs(limb, skeleton)
+
+
+def _between_legs(limb, skeleton):
+    """The cells of the coarse lattice at the midline that belong to a leg, which meets only its mirror image there or
+    comes too near to it."""
+    legs = np.zeros(limb.shape, bool)
+    legs[-1] = limb[-1] == list(skeleton.config["limbs"]).index(lite.LIMB["foot"]) + 1
+    return legs
 
 
 def _carved(body, occ, skeleton, structure_limb, log):
@@ -370,7 +379,9 @@ def skin_solid(body, m, skeleton, structure_limb, regions, seg, log=print):
     for kind, block, away in regions:
         if kind == "hand":  # the back's padding would join neighbouring fingers
             padding[block] &= (distance[block] <= 0.00225) | (away > 0.015)
-    occ |= padding
+    # the thighs stay apart where the muscles come near the midline: on her they met there in one place, a tunnel
+    legs = _between_legs(lite.limbs_of(body, skeleton, structure_limb)[0], skeleton)
+    occ |= padding & ~lattice.whole(legs, occ.shape, lite.COARSE)
     fold = _axilla(body, occ, skeleton, structure_limb, log)
     del distance, padding
     occ = closed.largest(closed.fill_holes(occ))
@@ -1059,7 +1070,7 @@ def _assemble(log):
     faces[either] = np.where(generate.over_chin(_lattice(body), V[F[either]].mean(axis=1)), head, neck)
     if own:  # the breast's fat is the chest's, also below the sternum
         foot = breast.footprint(V, own, np.ones(len(V), bool))
-        inside = (foot["s"][F] < 1).all(axis=1) & foot["front"][F].all(axis=1)
+        inside = (foot["s"][F] < OWNS).all(axis=1) & foot["front"][F].all(axis=1)
         faces[inside] = [sid for sid, _ in subcutis.depots()].index("subcutaneous_fat_chest")
     B, Fc, depot = _smooth_borders(V, F, faces, mirror)
     del seg
