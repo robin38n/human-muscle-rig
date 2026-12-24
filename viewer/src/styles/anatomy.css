@@ -161,7 +161,7 @@
 }
 
 .tray {
-  max-height: 136px;
+  max-height: 200px;
   padding: 10px 16px 12px;
   border-top: 1px solid var(--line);
   overflow-y: auto;
@@ -169,13 +169,28 @@
 }
 .tray-head {
   display: flex;
-  justify-content: space-between;
+  gap: 14px;
   margin-bottom: 8px;
   color: var(--ink-3);
   font-size: var(--text-2);
 }
+.tray-head span {
+  margin-right: auto;
+}
 .tray-head .link {
   font-size: var(--text-2);
+}
+.chips + .tray-head {
+  margin-top: 12px;
+}
+/* taken away from the figure */
+.structure.away .names,
+.group-head.away .name {
+  opacity: 0.55;
+}
+.structure .icon-btn {
+  width: 24px;
+  height: 24px;
 }
 .chips {
   display: flex;

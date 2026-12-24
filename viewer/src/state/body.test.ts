@@ -142,14 +142,16 @@ describe.skipIf(!meta)("another body", () => {
     await expect(v.setBody("other" as never)).rejects.toThrow(/no other body is built/);
   });
 
-  it("keeps no highlight on what it does not have, and is the one the next visit starts on", async () => {
+  it("highlights and hides nothing that it does not have, and is the one the next visit starts on", async () => {
     const setItem = vi.fn();
     vi.stubGlobal("localStorage", { getItem: () => null, setItem });
     const without = { ...m, structures: m.structures.filter((s) => s.id !== "iliacus_r") };
     const { v } = pair(m, undefined, { hers: without }).his;
-    v.setHighlight([cellOf(m, "iliacus_r"), cellOf(m, "iliacus_l")]);
+    const both = [cellOf(m, "iliacus_r"), cellOf(m, "iliacus_l")];
+    v.setHidden(both);
+    v.setHighlight(both);
     await v.setBody("female");
-    expect([...v.highlight]).toEqual([cellOf(m, "iliacus_l")]);
+    expect([[...v.highlight], [...v.hidden]]).toEqual([[both[1]], [both[1]]]);
     expect(setItem).toHaveBeenCalledWith("hmr.body", "female");
   });
 

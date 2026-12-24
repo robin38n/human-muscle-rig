@@ -11,39 +11,46 @@ export interface Snapshot extends OwnSnapshot {
   from: string | null;
 }
 
+/** What taking structures away or bringing them back changes: a step of its own, that leaves every pose as it is. */
+export interface Hiding {
+  hidden: ReadonlySet<number>;
+}
+
+/** What the Viewer does for the history: it says how things stand, and puts them back. */
+interface Kept {
+  snapshot(): Snapshot;
+  hiding(): Hiding;
+  restore(step: Snapshot | Hiding): void;
+}
+
 const EDIT_RUN = 1000; // ms within which edits of one kind (a slider's steps) make one step of undo
 
-/** Undo and redo of the edits of the own pose and the clip being made, by snapshots the Viewer takes and restores. */
+/**
+ * Undo and redo of the edits of the own pose and the clip being made, and of what was hidden or shown again, by snapshots
+ * the Viewer takes and restores.
+ */
 export class History {
-  #past: Snapshot[] = []; // the own pose and the clip being made before each edit, the last last (undo)
-  #future: Snapshot[] = []; // and after each edit undone (redo)
+  #past: (Snapshot | Hiding)[] = []; // how things stood before each step, the last last (undo)
+  #future: (Snapshot | Hiding)[] = []; // and after each step undone (redo)
   #lastEdit = { kind: null as string | null, at: 0 }; // a run of one kind of edit is one step (a slider dragged)
-  #viewer: { snapshot(): Snapshot; restore(s: Snapshot): void };
+  #viewer: Kept;
 
-  constructor(viewer: { snapshot(): Snapshot; restore(s: Snapshot): void }) {
+  constructor(viewer: Kept) {
     this.#viewer = viewer;
   }
 
   /**
-   * Undo the last edit of the own pose or the clip being made: the own pose as it was (with its holds and limbs that
-   * reach), the clip being made and its chosen key. A run of one kind of edit (a slider dragged, its steps by key) is
-   * one step. False where there is nothing to undo.
+   * Undo the last step: the own pose as it was (with its holds and limbs that reach), the clip being made and its chosen
+   * key, or the structures that were hidden. A run of one kind of edit (a slider dragged, its steps by key) is one step.
+   * False where there is nothing to undo.
    */
   undo(): boolean {
-    const was = this.#past.pop();
-    if (!was) return false;
-    this.#future.push(this.#viewer.snapshot());
-    this.#restore(was);
-    return true;
+    return this.#go(this.#past, this.#future);
   }
 
-  /** Redo the last edit undone; false where there is none. */
+  /** Redo the last step undone; false where there is none. */
   redo(): boolean {
-    const next = this.#future.pop();
-    if (!next) return false;
-    this.#past.push(this.#viewer.snapshot());
-    this.#restore(next);
-    return true;
+    return this.#go(this.#future, this.#past);
   }
 
   /** Keep what an edit is about to change, for undo; an edit of the kind and soon after the last one is the same step. */
@@ -51,10 +58,13 @@ export class History {
     const now = performance.now();
     const same = kind !== null && kind === this.#lastEdit.kind && now - this.#lastEdit.at < EDIT_RUN;
     this.#lastEdit = { kind, at: now };
-    if (same) return;
-    this.#past.push(this.#viewer.snapshot());
-    if (this.#past.length > 200) this.#past.shift();
-    this.#future = [];
+    if (!same) this.#keep(this.#viewer.snapshot());
+  }
+
+  /** Keep what is hidden, which is about to change. */
+  recordHiding() {
+    this.#lastEdit = { kind: null, at: 0 };
+    this.#keep(this.#viewer.hiding());
   }
 
   /** Nothing to undo or redo: a view rebuilt starts a history of its own. */
@@ -63,8 +73,19 @@ export class History {
     this.#lastEdit = { kind: null, at: 0 };
   }
 
-  #restore(s: Snapshot) {
+  #keep(step: Snapshot | Hiding) {
+    this.#past.push(step);
+    if (this.#past.length > 200) this.#past.shift();
+    this.#future = [];
+  }
+
+  // The last step of one list given back, what it changes kept in the other.
+  #go(from: (Snapshot | Hiding)[], to: (Snapshot | Hiding)[]): boolean {
+    const step = from.pop();
+    if (!step) return false;
+    to.push("hidden" in step ? this.#viewer.hiding() : this.#viewer.snapshot());
     this.#lastEdit = { kind: null, at: 0 };
-    this.#viewer.restore(s);
+    this.#viewer.restore(step);
+    return true;
   }
 }

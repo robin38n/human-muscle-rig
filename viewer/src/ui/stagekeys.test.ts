@@ -31,11 +31,15 @@ describe("the keys on the stage", () => {
     expect(stageKey(key("?", { shiftKey: true }), false)).toEqual({ help: true });
   });
 
-  it("drive the player, show the other side and open the help", () => {
+  it("drive the player, show the other side, hide and show structures and open the help", () => {
     expect(stageKey(key(" "))).toEqual({ play: true });
     expect(stageKey(key(","))).toEqual({ frame: -1 });
     expect(stageKey(key("."))).toEqual({ frame: 1 });
     for (const s of ["s", "S"]) expect(stageKey(key(s))).toEqual({ otherSide: true }); // Caps Lock too
+    for (const h of ["h", "H"]) {
+      expect(stageKey(key(h))).toEqual({ hide: true });
+      expect(stageKey(key(h, { shiftKey: true }))).toEqual({ showAll: true });
+    }
     expect(stageKey(key("?", { shiftKey: true }))).toEqual({ help: true });
   });
 
@@ -51,7 +55,7 @@ describe("the keys on the stage", () => {
       for (const section of keyRows(mac)) {
         expect(TABLES.UI[section.title]).toBeDefined();
         for (const row of section.rows) {
-          expect(row.keys.length).toBeGreaterThan(0);
+          expect(row.keys.length > 0 || TABLES.UI[row.press!]).toBeTruthy();
           expect(TABLES.UI[row.label]).toHaveLength(2);
         }
       }

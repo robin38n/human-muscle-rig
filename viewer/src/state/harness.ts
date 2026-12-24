@@ -139,6 +139,7 @@ export function figureParts(
   const picker = (v: Variant): Picker => ({
     sync: vi.fn(),
     cell: () => (picks.push(on()), hits[v]),
+    cellSoon: async () => (picks.push(on()), hits[v]),
   });
   const pickers = { full: picker("full"), lite: picker("lite") };
   const palette = createPaletteTexture(meta.palette);

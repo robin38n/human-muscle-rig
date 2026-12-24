@@ -124,6 +124,100 @@
   }
 }
 
+/* the name of what the pointer rests on (ui/Named.svelte), beside it */
+.named {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  max-width: 250px;
+  padding: 5px 9px 6px;
+  translate: 14px 16px;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: var(--lift);
+  font-size: var(--text-2);
+  font-weight: 500;
+  line-height: 16px;
+  pointer-events: none;
+}
+.named.left {
+  translate: calc(-100% - 10px) 16px;
+}
+.named.above {
+  translate: 14px calc(-100% - 10px);
+}
+.named.left.above {
+  translate: calc(-100% - 10px) calc(-100% - 10px);
+}
+.named .lamp {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+}
+.named small,
+.stage-menu small {
+  display: block;
+  color: var(--ink-3);
+  font-size: var(--text-2);
+  font-weight: 400;
+}
+.named small,
+.menu-title small {
+  font-style: italic;
+}
+
+/* what can be done with it (ui/StageMenu.svelte), where it was asked for */
+.stage-menu {
+  position: absolute;
+  z-index: 4;
+  width: max-content;
+  min-width: 220px;
+  max-width: min(300px, calc(100% - 16px));
+  padding: 6px;
+}
+.menu-title {
+  padding: 5px 8px 7px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.stage-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: var(--radius);
+}
+.stage-menu button .lucide {
+  color: var(--ink-2);
+}
+.stage-menu button span {
+  flex: 1;
+}
+.stage-menu button:hover,
+.stage-menu button:focus-visible {
+  background: var(--fill);
+}
+.stage-menu button:active {
+  background: var(--fill-hover);
+}
+.stage-menu button:focus-visible {
+  outline-offset: -2px;
+}
+.stage-menu button[aria-disabled="true"] {
+  padding-block: 5px;
+  background: none;
+  color: var(--ink-3);
+  cursor: default;
+}
+.stage-menu kbd {
+  color: var(--ink-3);
+  font: inherit;
+  font-size: var(--text-2);
+}
+
 /* the pointer over the figure while it moves the picture */
 #view[data-drag="orbit"] {
   cursor: grabbing;

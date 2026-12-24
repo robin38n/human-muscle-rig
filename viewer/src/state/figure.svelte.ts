@@ -17,6 +17,7 @@ import type {
   Patch,
   Pose,
   PropSpec,
+  Structure,
   Use,
   Variant,
   Vec3,
@@ -46,6 +47,8 @@ export interface Choices {
   /** The x-ray veil's opacity. */
   readonly opacity: number;
   readonly highlight: ReadonlySet<number>;
+  /** Structures taken away, by cell; the full model's alone. */
+  readonly hidden: ReadonlySet<number>;
   readonly roles: Partial<Record<Role, Record<string, number>>>;
   readonly useShown: boolean;
   readonly stretchShown: boolean;
@@ -159,6 +162,7 @@ export class Figure {
   #passage: { way: Passage; begun: number | null; at: number; leaves: string | null } | null = null;
   #stands: Pose | null = null; // the figure's pose while its bones have one on the way there; null where they have it
   #extents = new Map<string, THREE.Vector3[]>(); // the room a clip takes, by its key and side
+  #deep: ReadonlySet<number> | undefined; // the structures others lie on (model.deepCells)
   #segments: Segment[]; // the metadata's `masses`, for the centre of mass
   #guides = new Map<Variant, Guide>(); // the mark and plumb line on each figure, while the option is on
   setups: Map<string, THREE.Group>;
@@ -295,7 +299,7 @@ export class Figure {
     const shown = Object.fromEntries(Object.entries(layers).map(([id, on]) => [id, on && !covered.layers.has(id)]));
     const full = this.models.full!;
     const plain = this.head === "plain";
-    if (full.layers.head) model.setHead(full, this.meta, this.head);
+    model.leaveOut(full, this.meta, full.layers.head ? this.head : "face", this.#hidden());
     model.setLayerVisibility(full, {
       ...(this.compare ? all : shown),
       head: plain && (this.compare || !!shown.shell),
@@ -305,18 +309,29 @@ export class Figure {
     this.#hooks.redraw();
   }
 
+  // The cells taken away, with those of the patches on them; none in the comparison, which shows the full model whole.
+  #hidden(): ReadonlySet<number> {
+    const { hidden } = this.#choices;
+    if (this.compare || !hidden.size) return new Set();
+    const on = (this.meta.patches ?? []).filter((p) => hidden.has(this.cellOf.get(p.covering) ?? -1));
+    return new Set([...hidden, ...on.map((p) => p.cell)]);
+  }
+
   // What a shown cover hides in the normal view of the full model (docs/INTEGRATION.md "Skin and fat"), so that
-  // nothing comes through it as the figure moves: with the skin every other layer; with the fat the cells of the
-  // structures whose fat (`coveredBy`) is all shown, and the patch cells on them.
+  // nothing comes through it as the figure moves: with the whole skin every other layer; with the fat the cells of the
+  // structures whose fat (`coveredBy`) is all shown, and the patch cells on them. What was taken away covers nothing.
   #covered(): { layers: Set<string>; cells: Set<number> } {
     const none = { layers: new Set<string>(), cells: new Set<number>() };
     if (this.#choices.mode !== "normal" || this.variant === "lite" || this.compare) return none;
     const cover = this.meta.layers.filter((l) => l.cover && this.#choices.layers[l.id]).map((l) => l.id);
-    if (cover.includes("skin")) {
+    const covers = this.meta.structures.filter((s) => cover.includes(s.layer));
+    const there = covers.filter((s) => !this.#choices.hidden.has(s.cell));
+    const all = (layer: string) => covers.every((s) => s.layer !== layer || there.includes(s));
+    if (cover.includes("skin") && all("skin")) {
       return { layers: new Set(this.meta.layers.filter((l) => l.id !== "skin").map((l) => l.id)), cells: none.cells };
     }
     if (!cover.length) return none;
-    const shown = new Set(this.meta.structures.filter((s) => cover.includes(s.layer)).map((s) => s.id));
+    const shown = new Set(there.map((s) => s.id));
     const hidden = new Set(
       this.meta.structures.filter((s) => s.coveredBy?.every((id) => shown.has(id))).map((s) => s.id),
     );
@@ -990,6 +1005,12 @@ export class Figure {
     return (this.#cells ??= new Map(this.meta.structures.map((x) => [x.id, x.cell])));
   }
 
+  /** The structure a cell stands for, a patch's for the one it lies on; null for a cell without one. */
+  named(cell: number): Structure | null {
+    const id = this.patchOf.get(cell)?.covering ?? this.structureOf.get(cell);
+    return this.meta.structures.find((s) => s.id === id) ?? null;
+  }
+
   // A structure by its cell; a patch cell by what it covers and what shows through.
   cellName(cell: number): string {
     const patch = this.patchOf.get(cell);
@@ -1067,7 +1088,11 @@ export class Figure {
     const colored = roleColors(roles);
     const solidOnly = this.#choices.mode !== "normal";
     const hidden = this.#covered().cells;
-    paintPalette(this.palette, this.meta, { highlight, colored, roles, solidOnly, hidden });
+    const bared =
+      this.variant === "full" && this.#hidden().size
+        ? (this.#deep ??= model.deepCells(this.models.full!, this.meta))
+        : undefined;
+    paintPalette(this.palette, this.meta, { highlight, colored, roles, solidOnly, hidden, bared });
     paintPalette(this.veilPalette, this.meta, { highlight, colored, roles, copyPatches: solidOnly });
     for (const v of this.shown) this.pickers[v]!.sync(this.palette); // the hidden model has no pick
     this.#hooks.redraw();

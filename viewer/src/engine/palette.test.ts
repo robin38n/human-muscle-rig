@@ -73,6 +73,14 @@ describe("paintPalette", () => {
     expect([0, 1, 2, 3].map((c) => pixel(data, c, 2)[3])).toEqual([0, 255, 0, 0]); // soft tissue in every range
   });
 
+  it("shades what others were taken away from more brightly", () => {
+    const texture = createPaletteTexture(meta.palette);
+    paintPalette(texture, meta, { highlight: new Set(), bared: new Set([2]) });
+    const data = texture.image.data as Uint8Array;
+    expect(pixel(data, 2, 0)).toEqual([75, 75, 75, 255]);
+    expect(pixel(data, 3, 0)).toEqual([50, 50, 50, 255]);
+  });
+
   it("leaves out the cells a shown cover hides, highlighted or not", () => {
     const texture = createPaletteTexture(meta.palette);
     paintPalette(texture, meta, { highlight: new Set([3]), hidden: new Set([2, 3]) });

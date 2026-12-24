@@ -1,4 +1,6 @@
 <script lang="ts">
+  import EyeOff from "@lucide/svelte/icons/eye-off";
+  import { t } from "../i18n";
   import { litState, plainName, type Row, structureName } from "../selection";
   import type { Viewer } from "../state.svelte";
   import { tip } from "./tip";
@@ -13,6 +15,7 @@
   const latin = $derived(row.first.names.la);
   const other = $derived(row.first.names[lang === "en" ? "de" : "en"]);
   const lit = $derived(litState(row.cells, viewer.highlight));
+  const away = $derived(!viewer.solidOnly && litState(row.cells, viewer.hidden) !== "none"); // taken away, or one side
   const sides = $derived([row.right, row.left].filter((s) => s !== undefined));
   const id = $derived(`row ${row.key}`);
 </script>
@@ -20,6 +23,7 @@
 <div
   class="structure"
   class:lit={lit !== "none"}
+  class:away
   role="treeitem"
   data-id={id}
   data-name={name}
@@ -43,6 +47,18 @@
       <i class="lamp {lit}"></i>
     {/if}
   </span>
+  {#if away}
+    <button
+      class="icon-btn"
+      data-cell={id}
+      tabindex="-1"
+      aria-label="{t(lang, 'showIt')}: {name}"
+      onclick={() => viewer.showAgain(row.cells)}
+      use:tip={t(lang, "showIt")}
+    >
+      <EyeOff size={14} strokeWidth={1.75} />
+    </button>
+  {/if}
   {#each sides as s (s.id)}
     {@const on = viewer.highlight.has(s.cell)}
     {@const label = structureName(s, lang)}

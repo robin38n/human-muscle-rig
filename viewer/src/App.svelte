@@ -24,6 +24,11 @@
     if ("help" in action) help.open = true;
     else if ("play" in action) viewer.togglePlay();
     else if ("frame" in action) viewer.stepFrame(action.frame);
+    else if ("hide" in action) {
+      if (viewer.solidOnly) say(t(lang, viewer.compare ? "notInCompare" : "notOnLite"));
+      else if (!viewer.highlight.size) say(t(lang, "sayHighlightNone"));
+      else viewer.hide([...viewer.highlight]);
+    } else if ("showAll" in action) viewer.showAgain();
     else if ("otherSide" in action) {
       if (viewer.editing) say(t(lang, "notInJoints"));
       else viewer.setOtherSide(!viewer.otherSide);
@@ -43,8 +48,8 @@
   }
   const back = (step: Step) => ("by" in step ? step.by < 0 : "group" in step ? step.group < 0 : step.to === "first");
 
-  // Cmd+Z (Ctrl+Z) undoes an edit of the own pose or the clip being made, Shift with it (or Ctrl+Y) redoes it; a text
-  // field keeps its own undo.
+  // Cmd+Z (Ctrl+Z) undoes an edit of the own pose or the clip being made, or a structure hidden or shown again, Shift with
+  // it (or Ctrl+Y) redoes it; a text field keeps its own undo.
   const mac = onMac();
   function undoKeys(e: KeyboardEvent) {
     if (!(mac ? e.metaKey : e.ctrlKey) || e.altKey || !viewer.uiVisible) return;

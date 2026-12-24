@@ -11,6 +11,7 @@ const base: Seen = {
   loading: null,
   failed: { poses: {}, clips: {} },
   highlight: 0,
+  hidden: 0,
   file: null,
 };
 const said = (was: Partial<Seen>, now: Partial<Seen>, lang: "en" | "de" = "en") =>

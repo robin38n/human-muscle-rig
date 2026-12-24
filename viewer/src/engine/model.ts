@@ -125,7 +125,7 @@ export async function loadPlainHead(url: string): Promise<THREE.SkinnedMesh[]> {
   return parts;
 }
 
-/** The plain head as two more layers of the full model, on its bones and hidden until `setHead`. */
+/** The plain head as two more layers of the full model, on its bones and hidden until it is asked for. */
 export function addPlainHead(
   model: Model,
   parts: THREE.SkinnedMesh[],
@@ -161,29 +161,49 @@ export function addPlainHead(
 }
 
 /**
- * Draw the full model with its face or without: the faces of the structures the plain head stands for are left out of
- * its meshes, so that in no view mode anything of them is seen, veiled or picked.
+ * Draw the full model with its face or without, and without the structures of some cells: their faces are left out of its
+ * meshes, so that in no view mode anything of them is seen, veiled or picked, and they throw no shadow. The plain head
+ * stands for those the metadata names.
  */
-export function setHead(model: Model, meta: Meta, head: Head) {
-  const gone = new Set(meta.plainHead?.replaces);
-  const cells = new Set(meta.structures.filter((s) => gone.has(s.id)).map((s) => s.cell));
+export function leaveOut(model: Model, meta: Meta, head: Head, hidden: ReadonlySet<number> = new Set()) {
+  const replaced = new Set(head === "plain" ? meta.plainHead?.replaces : []);
+  const cells = new Set([...hidden, ...meta.structures.filter((s) => replaced.has(s.id)).map((s) => s.cell)]);
   for (const { id, mesh } of Object.values(model.layers)) {
-    if (id === "head" || id === "head_skin") continue;
+    const gone = id === "head" || id === "head_skin" ? hidden : cells; // the plain head stays where it stands for others
+    const now = [...gone].sort((a, b) => a - b).join();
     const { geometry } = mesh;
-    const kept = geometry.userData as Partial<Record<Head, THREE.BufferAttribute>>;
-    const whole = (kept.face ??= geometry.index!);
-    if (head === "plain" && !kept.plain) {
-      const uv = geometry.attributes.uv;
-      const index: number[] = [];
-      for (let i = 0; i < whole.count; i += 3) {
-        const cell = Math.floor(uv.getX(whole.getX(i)) * meta.palette.cells);
-        if (!cells.has(cell)) index.push(whole.getX(i), whole.getX(i + 1), whole.getX(i + 2));
-      }
-      const Indices = whole.array.constructor as Uint32ArrayConstructor;
-      kept.plain = index.length < whole.count ? new THREE.BufferAttribute(new Indices(index), 1) : whole;
+    const kept = geometry.userData as { whole?: THREE.BufferAttribute; without?: string };
+    const whole = (kept.whole ??= geometry.index!);
+    if ((kept.without ??= "") === now) continue;
+    kept.without = now;
+    const uv = geometry.attributes.uv;
+    const index: number[] = [];
+    for (let i = 0; i < whole.count; i += 3) {
+      const cell = Math.floor(uv.getX(whole.getX(i)) * meta.palette.cells);
+      if (!gone.has(cell)) index.push(whole.getX(i), whole.getX(i + 1), whole.getX(i + 2));
     }
-    geometry.setIndex(kept[head]!);
+    const Indices = whole.array.constructor as Uint32ArrayConstructor;
+    geometry.setIndex(index.length < whole.count ? new THREE.BufferAttribute(new Indices(index), 1) : whole);
   }
+}
+
+/**
+ * The structures that lie deep, as cells: next to nothing of their surface is lit by the shade baked into the model, for
+ * the others on them. Where one of those is taken away they are seen (engine/palette.ts).
+ */
+export function deepCells(model: Model, meta: Meta): ReadonlySet<number> {
+  const { cells } = meta.palette;
+  const all = new Uint32Array(cells);
+  const lit = new Uint32Array(cells);
+  for (const { mesh } of Object.values(model.layers)) {
+    const { uv } = mesh.geometry.attributes;
+    for (let i = 0; i < uv.count; i++) {
+      const cell = Math.floor(uv.getX(i) * cells);
+      all[cell]++;
+      if (uv.getY(i) > 0.6) lit[cell]++;
+    }
+  }
+  return new Set(meta.structures.map((s) => s.cell).filter((c) => lit[c] < 0.1 * all[c]));
 }
 
 // `map` carries the mode in its alpha (0 = not drawn by the cutout material); `veilMap` is opaque throughout.

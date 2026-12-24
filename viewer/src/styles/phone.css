@@ -264,6 +264,9 @@
   right: -4px;
   scale: 0.9;
 }
+.phone .stage-menu button {
+  min-height: 44px;
+}
 .phone .stage-note {
   top: calc(env(safe-area-inset-top) + 58px);
   left: 16px;

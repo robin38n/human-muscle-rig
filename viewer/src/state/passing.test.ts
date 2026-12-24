@@ -197,6 +197,20 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
     expect(view.shown.span).toBeLessThan(0.6);
   });
 
+  it("does not stop a clip that plays for an undo that moves nothing", () => {
+    const { v, frame } = made();
+    void v.selectClip("turn");
+    while (v.figure.arrived < 1) frame();
+    frame(20, 10);
+    v.hide([m.structures[0].cell]);
+    const { time } = v.figure;
+    v.undo();
+    v.undo(); // there is nothing left to undo
+    expect(v.figure.arrived).toBe(1);
+    frame(20, 5);
+    expect(v.figure.time - time).toBeCloseTo(0.1);
+  });
+
   it("sets an own pose down as it stands, not as it is drawn on its way", () => {
     // the lowest point goes with the root here, as there is no skin
     const root = (soon: boolean) => {

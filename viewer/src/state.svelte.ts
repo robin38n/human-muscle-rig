@@ -7,7 +7,7 @@ import * as model from "./engine/model";
 import type { Opened } from "./engine/motionfile";
 import { type CameraAction, type ScrollUse, type ViewNote, noteOf } from "./engine/navigate";
 import { type Pane } from "./engine/panes";
-import { surfaceAt } from "./engine/pick";
+import { type Picker, surfaceAt } from "./engine/pick";
 import type { Angles } from "./engine/rig";
 import { type Handle, drag, handlePoint, handles } from "./engine/solver";
 import { type Role, ROLES } from "./engine/roles";
@@ -38,6 +38,8 @@ const SCROLL_KEY = "hmr.scroll";
 const TAB_KEY = "hmr.tab";
 const HEAD_KEY = "hmr.head";
 const PARALLEL_KEY = "hmr.parallel";
+const RESTS = 0.09; // seconds the pointer rests on the figure before the name of what is there shows
+const AGAIN = 0.12; // and before it is asked again as the figure moves under it
 const LEAP = 0.32; // seconds a figure takes to where a single edit of its pose puts it
 
 /** How fast a clip runs at a share of the figure's way to it: it begins as the figure arrives, not before. */
@@ -70,6 +72,12 @@ export class Viewer {
   /** The last change of view by a stage key or the View menu, for the stage's live region; `n` counts them. */
   viewNote = $state.raw<(ViewNote & { n: number }) | null>(null);
   highlight = $state.raw<ReadonlySet<number>>(new Set());
+  /** Structures taken away by hand, by cell, so that what lies beneath them shows; the full model's alone. */
+  hidden = $state.raw<ReadonlySet<number>>(new Set());
+  /** What lies under the pointer that rests on the figure, by cell, and where that is on the page: its name shows there. */
+  pointed = $state.raw<{ cell: number; x: number; y: number } | null>(null);
+  /** What the menu was asked for of: the structure there, by cell, or none, and where on the page. */
+  asked = $state.raw<{ cell: number | null; x: number; y: number } | null>(null);
   /** The side the picture shows, in radians (engine/sight.ts), for the cube that shows it too. */
   side = $state.raw<Side>({ azimuth: 0, elevation: 0 });
   /** The picture is without perspective. */
@@ -132,6 +140,8 @@ export class Viewer {
   #framing: Framing; // what the view keeps in the picture (state/framing.ts)
   #runs = false; // frames are drawn one after the other (`start`), so that something can be shown on its way
   #bent: Angles | null = null; // the own pose the view was last held to
+  #over: { x: number; y: number; since: number; asked: number | null } | null = null; // the pointer over the stage
+  #asking = false; // what lies under it is being looked up
   #drag: { handle: Handle; plane: THREE.Plane; pane: number; start: Angles } | null = null;
   #shows = false; // handles or marks were placed in the last frame (#place)
   #history: History; // undo and redo (state/undo.ts)
@@ -193,7 +203,11 @@ export class Viewer {
     });
     this.#view.setRestored(() => this.#applyLook());
     this.handles = handles(this.figure.rig);
-    this.#history = new History({ snapshot: () => this.#snapshot(), restore: (s) => this.#restore(s) });
+    this.#history = new History({
+      snapshot: () => this.#snapshot(),
+      hiding: () => ({ hidden: this.hidden }),
+      restore: (step) => ("hidden" in step ? this.setHidden(step.hidden) : this.#restore(step)),
+    });
     this.#debug = new DebugStates(this, {
       view: this.#view,
       clearHistory: () => this.#history.clear(),
@@ -347,9 +361,10 @@ export class Viewer {
     this.marks = next.marks;
     next.figure.standOn(this.#stage);
     next.figure.show(was.figure.variant, was.figure.compare);
-    // a structure only one body has is no longer highlighted
-    this.highlight = new Set([...this.highlight].filter((cell) => next.figure.structureOf.has(cell)));
-    this.#repaint();
+    // a structure only one body has is no longer highlighted or taken away
+    const has = (cell: number) => next.figure.structureOf.has(cell);
+    this.highlight = new Set([...this.highlight].filter(has));
+    this.setHidden([...this.hidden].filter(has)); // paints it too
     if (!next.figure.clip) this.playing = false;
     if (this.editing && !next.figure.own.angles) next.figure.takeOver();
     this.#history.clear();
@@ -424,6 +439,27 @@ export class Viewer {
 
   toggleHighlight(cells: number[]) {
     this.setHighlight(toggleCells(this.highlight, cells));
+  }
+
+  setHidden(cells: Iterable<number>) {
+    this.hidden = new Set(cells);
+    for (const figure of this.#figures()) figure.applyLayers();
+    this.#repaint();
+  }
+
+  /** Take structures away, so that what lies beneath them shows; they are no longer highlighted. Undo brings them back. */
+  hide(cells: number[]) {
+    if (this.solidOnly || !cells.length) return;
+    this.#history.recordHiding();
+    this.setHighlight([...this.highlight].filter((cell) => !cells.includes(cell)));
+    this.setHidden([...this.hidden, ...cells]);
+  }
+
+  /** Structures that were taken away back again; without `cells`, all of them. */
+  showAgain(cells: number[] = [...this.hidden]) {
+    if (!cells.some((cell) => this.hidden.has(cell))) return;
+    this.#history.recordHiding();
+    this.setHidden([...this.hidden].filter((cell) => !cells.includes(cell)));
   }
 
   setStretchShown(on: boolean) {
@@ -726,7 +762,7 @@ export class Viewer {
     const use = this.paneUses[pane] ?? this.paneUses[0];
     if (!(this.marking && this.tab === "debug")) {
       const cell = this.#cellAt(use, pane, clientX, clientY);
-      if (twice) this.#comeTo(cell);
+      if (twice) this.comeTo(cell);
       else this.#pickCell(cell);
       return;
     }
@@ -742,16 +778,22 @@ export class Viewer {
     }
   }
 
-  // Close to the structure of a cell, which is highlighted; the whole figure without one.
-  #comeTo(cell: number | null) {
-    const patch = cell === null ? undefined : this.figure.patchOf.get(cell);
-    const cells = patch
-      ? patchPick(patch, this.figure.cellOf, this.highlight)
-      : cell !== null && this.figure.structureOf.has(cell)
-        ? [cell]
-        : [];
-    if (cells.length) this.setHighlight([...this.highlight, ...cells]);
-    this.#navigate({ kind: "frame" }, cells, true);
+  /** The menu of what is at a place of the page; asked for by a key (null), of what was highlighted last. */
+  ask(at: { x: number; y: number } | null) {
+    const { left, top, width, height } = this.canvas.getBoundingClientRect();
+    const { x, y } = at ?? { x: left + width / 2, y: top + height / 2 };
+    const pane = this.#view.paneAt(x, y);
+    const last = [...this.highlight].at(-1) ?? null;
+    const cell = at ? this.#cellAt(this.paneUses[pane] ?? this.paneUses[0], pane, x, y) : last;
+    this.pointed = null;
+    this.asked = { cell: (cell === null ? null : this.figure.named(cell))?.cell ?? null, x, y };
+  }
+
+  /** Close to the structure of a cell, which is highlighted; the whole figure without one. */
+  comeTo(cell: number | null) {
+    const named = cell === null ? null : this.figure.named(cell);
+    if (named) this.setHighlight([...this.highlight, named.cell]);
+    this.#navigate({ kind: "frame" }, named ? [named.cell] : [], true);
   }
 
   #pickCell(cell: number | null) {
@@ -801,6 +843,7 @@ export class Viewer {
       this.#framing.tick(seconds);
       this.#holdBent();
       if (this.#view.state.dirty) this.render();
+      this.#nameUnder(now / 1000);
       requestAnimationFrame(frame);
     };
     frame(last);
@@ -995,13 +1038,28 @@ export class Viewer {
   // The cell under a point of a pane, on the figure and in the model it draws (`use`): only that is drawn while the
   // picker looks. The other body's cells are this one's.
   #cellAt(use: PaneUse, pane: number, clientX: number, clientY: number): number | null {
+    return this.#look(use, pane, clientX, clientY, (picker, at) => picker.cell(...at)) ?? null;
+  }
+
+  // The same without waiting for the graphics card.
+  async #cellSoon(use: PaneUse, pane: number, clientX: number, clientY: number): Promise<number | null> {
+    return (await this.#look(use, pane, clientX, clientY, (picker, at) => picker.cellSoon(...at))) ?? null;
+  }
+
+  #look<T>(
+    use: PaneUse,
+    pane: number,
+    clientX: number,
+    clientY: number,
+    look: (picker: Picker, at: Parameters<Picker["cell"]>) => T,
+  ): T | undefined {
     const figure = use.figure === "this" ? this.figure : this.beside;
-    if (!figure) return null;
+    if (!figure) return undefined;
     const { x, y, width, height } = this.#view.pixel(clientX, clientY, pane);
     const through = this.mode === "xray" && this.xrayPick;
     this.#drawOnly(use);
     try {
-      return figure.pickers[use.variant]!.cell(this.#view.state.camera, x, y, width, height, through);
+      return look(figure.pickers[use.variant]!, [this.#view.state.camera, x, y, width, height, through]);
     } finally {
       this.#drawOnly(null);
     }
@@ -1026,8 +1084,33 @@ export class Viewer {
       scrollUse: () => this.scrollUse,
       free: () => this.#drag === null,
       click: ({ x, y }, twice) => this.click(x, y, twice),
-      menu: () => {},
-      hover: () => {},
+      menu: (at) => this.ask(at),
+      hover: (at) => this.#hover(at),
     });
+  }
+
+  #hover(at: { x: number; y: number } | null) {
+    this.#over = at && { ...at, since: performance.now() / 1000, asked: null };
+    if (!at) this.pointed = null;
+    else if (this.pointed) this.pointed = { ...this.pointed, ...at };
+  }
+
+  // What lies under the pointer, looked up once it rests on the figure, then as it goes on from there and as the figure
+  // moves under it. The page does not wait for the answer.
+  #nameUnder(now: number) {
+    const over = this.#over;
+    if (!over || this.#asking || (over.asked !== null && this.drawn === over.asked)) return;
+    if (now - over.since < (over.asked !== null ? AGAIN : this.pointed ? 0 : RESTS)) return;
+    [this.#asking, over.asked, over.since] = [true, this.drawn, now];
+    const pane = this.#view.paneAt(over.x, over.y);
+    const answer = this.#cellSoon(this.paneUses[pane] ?? this.paneUses[0], pane, over.x, over.y);
+    // no answer where the graphics card was taken away meanwhile
+    void answer
+      .catch(() => null)
+      .then((cell) => {
+        this.#asking = false;
+        const named = cell === null ? null : this.figure.named(cell);
+        if (this.#over) this.pointed = named && { cell: named.cell, x: this.#over.x, y: this.#over.y };
+      });
   }
 }

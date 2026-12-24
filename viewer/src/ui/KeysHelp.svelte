@@ -5,8 +5,8 @@
   import { help, hintSeen } from "./shared.svelte";
   import { keyRows, onMac } from "./stagekeys";
 
-  // Every key of the lists, the stage, the view and editing, opened by "?" on the stage and by the keyboard button in
-  // the panel's head.
+  // What the pointer does on the figure, and every key of the lists, the stage, the view and editing; opened by "?" on
+  // the stage and by the keyboard button in the panel's head.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const sections = keyRows(onMac());
@@ -23,6 +23,7 @@
         <dl>
           {#each section.rows as row (row.label)}
             <dt>
+              {#if row.press}<kbd>{t(lang, row.press)}</kbd>{/if}
               {#each row.keys as key, i (i)}<kbd>{key}</kbd>{/each}
             </dt>
             <dd>{t(lang, row.label)}</dd>

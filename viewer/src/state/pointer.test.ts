@@ -1,0 +1,198 @@
+import * as THREE from "three";
+import { describe, expect, it, vi } from "vitest";
+import { cellOf, meta, running, stubBrowser, viewer } from "./harness";
+
+stubBrowser();
+
+// What the pointer does on the figure beside turning it: names, the menu, coming close, and what is taken away.
+describe.skipIf(!meta)("the pointer on the figure", () => {
+  if (!meta) return; // the body of a skipped block runs too
+  const m = meta;
+  const [chest, belly] = ["pectoralis_major_sternocostal_r", "rectus_abdominis_r"].map((id) => cellOf(m, id));
+
+  it("comes close to what is pressed twice, and shows the whole figure again beside it", () => {
+    const { v, view, click, whole } = viewer(m);
+    const there = [new THREE.Vector3(-0.15, 1.2, 0.1), new THREE.Vector3(0, 1.4, 0.15)];
+    vi.spyOn(v.figure, "cornersOf").mockImplementation((cells) => (cells.has(chest) ? there : []));
+    click(chest);
+    expect([v.highlight.has(chest), whole()]).toEqual([true, true]);
+    click(chest); // the first press of the two takes the highlight away, the second gives it back
+    click(chest, 0, true);
+    expect(v.highlight).toEqual(new Set([chest]));
+    expect(view.sight.target.y).toBeCloseTo(1.3, 1);
+    expect(whole()).toBe(false);
+    click(null, 0, true);
+    expect([v.highlight, whole()]).toEqual([new Set([chest]), true]);
+  });
+
+  it("asks for the menu of a structure, of the cover a patch lies on, and of the view beside the figure", () => {
+    const { v, hits } = viewer(m);
+    hits.full = chest;
+    v.ask({ x: 10, y: 20 });
+    expect(v.asked).toEqual({ cell: chest, x: 10, y: 20 });
+    const patch = m.patches!.find((p) => p.variants.includes("full"))!;
+    hits.full = patch.cell;
+    v.ask({ x: 10, y: 20 });
+    expect(v.asked!.cell).toBe(cellOf(m, patch.covering));
+    hits.full = null;
+    v.ask({ x: 10, y: 20 });
+    expect(v.asked!.cell).toBeNull();
+    v.setHighlight([chest, belly]);
+    v.ask(null); // by a key: of what was highlighted last, in the middle of the stage
+    expect(v.asked).toEqual({ cell: belly, x: 400, y: 300 });
+  });
+
+  it("takes structures away and brings them back, by undo too, and tells a state", async () => {
+    const { v } = viewer(m);
+    v.setHighlight([chest, belly]);
+    v.hide([chest]);
+    expect([v.hidden, v.highlight]).toEqual([new Set([chest]), new Set([belly])]);
+    v.hide([belly]);
+    expect(v.undo()).toBe(true);
+    expect(v.hidden).toEqual(new Set([chest]));
+    const state = v.state();
+    expect(state.hidden).toEqual(["pectoralis_major_sternocostal_r"]);
+    v.showAgain([belly]); // it is there: nothing to undo
+    expect(v.redo()).toBe(true);
+    v.showAgain();
+    expect([v.hidden.size, v.state().hidden]).toEqual([0, undefined]);
+
+    const { v: other } = viewer(m);
+    await other.setState(state);
+    expect(other.hidden).toEqual(new Set([chest]));
+    other.setVariant("lite"); // one closed surface: nothing can be taken from it
+    other.hide([belly]);
+    expect(other.hidden).toEqual(new Set([chest]));
+  });
+
+  describe("with what is taken away", () => {
+    const { cells: CELLS, cellPixels, width } = m.palette;
+    const inLayer = (layer: string) => m.structures.filter((s) => s.layer === layer).map((s) => s.cell);
+    const deep = cellOf(m, "rhomboids_r"); // others lie on it: the shade baked into it is dark
+    // a face for each of some cells, in its shade
+    const faces = (cells: number[]) =>
+      new THREE.BufferGeometry()
+        .setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(9 * cells.length), 3))
+        .setAttribute(
+          "uv",
+          new THREE.Float32BufferAttribute(
+            cells.flatMap((c) => Array<number[]>(3).fill([(c + 0.5) / CELLS, c === deep ? 0.1 : 0.9])).flat(),
+            2,
+          ),
+        ) // prettier-ignore
+        .setIndex([...cells.keys()].flatMap((k) => [3 * k, 3 * k + 1, 3 * k + 2]));
+    const full = () => {
+      const w = viewer(m);
+      const { layers } = w.figures.full;
+      const patches = m.patches!.filter((p) => p.variants.includes("full")).map((p) => p.cell);
+      for (const id of ["muscles", "head_skin"]) {
+        layers[id].mesh.geometry = faces([...inLayer(id === "muscles" ? id : "skin"), ...(id === "muscles" ? patches : [])]); // prettier-ignore
+      }
+      const drawn = (id = "muscles") => {
+        const { index, attributes } = layers[id].mesh.geometry;
+        return new Set([...index!.array].map((i) => Math.floor(attributes.uv.getX(i) * CELLS)));
+      };
+      const pixel = (cell: number) => [...(w.palette.image.data as Uint8Array).slice(4 * cell * cellPixels, 4 * cell * cellPixels + 4)]; // prettier-ignore
+      return {
+        ...w,
+        layers,
+        drawn,
+        darkest: (cell: number) => pixel(cell)[0],
+        alpha: (cell: number) => pixel(cell)[3],
+      };
+    };
+    expect(width).toBe(CELLS * cellPixels);
+
+    it("draws neither it nor the patches on it, and the deep ones under it brighter", () => {
+      const { v, drawn, darkest } = full();
+      const patch = m.patches!.find((p) => p.variants.includes("full"))!;
+      const cover = cellOf(m, patch.covering);
+      const [all, dark, other] = [drawn(), darkest(deep), darkest(belly)];
+      expect([all.has(cover), all.has(patch.cell)]).toEqual([true, true]);
+      v.hide([cover]);
+      expect([drawn().has(cover), drawn().has(patch.cell), drawn().has(deep)]).toEqual([false, false, true]);
+      expect(darkest(deep)).toBeGreaterThan(1.5 * dark);
+      expect(darkest(belly)).toBe(other);
+      v.showAgain();
+      expect([drawn(), darkest(deep)]).toEqual([all, dark]);
+    });
+
+    it("shows what lay under the skin and the fat", () => {
+      const { v, layers, alpha } = full();
+      const muscle = m.structures.find((s) => s.layer === "muscles" && s.coveredBy?.length)!;
+      v.setLayers({ skin: true });
+      expect(layers.muscles.visible).toBe(false); // the skin lies over all of it
+      v.hide([cellOf(m, "skin")]);
+      expect(layers.muscles.visible).toBe(true);
+      v.setLayers({ skin: false, fat: true });
+      expect(alpha(muscle.cell)).toBe(0);
+      v.hide(muscle.coveredBy!.map((id) => cellOf(m, id)));
+      expect(alpha(muscle.cell)).toBe(255);
+    });
+
+    it("takes the plain head away too, which stands for the one with a face", () => {
+      const { v, drawn } = full();
+      const head = cellOf(m, "skin_head");
+      v.setHead("plain", false);
+      expect(drawn("head_skin").has(head)).toBe(true);
+      v.hide([head]);
+      expect(drawn("head_skin").has(head)).toBe(false);
+    });
+
+    it("leaves the pose alone as it is undone", () => {
+      const { v } = full();
+      v.setTab("joints");
+      v.figure.own.setAngle("forearm_r", "flexion", 50);
+      v.hide([chest]);
+      v.setTab("poses");
+      v.selectPose("handstand");
+      expect([v.undo(), v.hidden.size, v.figure.pose]).toEqual([true, 0, "handstand"]);
+      expect([v.redo(), v.hidden.size, v.figure.pose]).toEqual([true, 1, "handstand"]);
+      v.undo();
+      expect(v.undo()).toBe(true); // the edit before it, which brings its pose back
+      expect(v.figure.own.angles).not.toBeNull();
+    });
+  });
+
+  it("names what it rests on, also as the figure moves under it, until it leaves", async () => {
+    const stage = viewer(m);
+    const { v, canvas, hits } = stage;
+    const on: Record<string, (e: object) => void> = {};
+    canvas.addEventListener = ((type: string, run: (e: object) => void) => (on[type] = run)) as never;
+    const frame = running(stage);
+    const move = (x: number) => on.pointermove({ pointerId: 1, pointerType: "mouse", clientX: x, clientY: 40 });
+    hits.full = chest;
+    move(30);
+    frame(20, 2);
+    expect(v.pointed).toBeNull(); // it only passes
+    frame(20, 8);
+    await vi.waitFor(() => expect(v.pointed).toEqual({ cell: chest, x: 30, y: 40 }));
+    hits.full = belly;
+    move(35);
+    expect(v.pointed).toEqual({ cell: chest, x: 35, y: 40 }); // the name goes along
+    frame(20, 2);
+    await vi.waitFor(() => expect(v.pointed!.cell).toBe(belly));
+    hits.full = null;
+    v.resetView(); // another picture, though the pointer stays
+    frame(20, 20);
+    await vi.waitFor(() => expect(v.pointed).toBeNull());
+    hits.full = chest;
+    move(36);
+    frame(20, 8);
+    await vi.waitFor(() => expect(v.pointed!.cell).toBe(chest));
+    on.pointerleave({});
+    expect(v.pointed).toBeNull();
+  });
+
+  it("remembers a picture without perspective", () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => void stored.set(key, value),
+    });
+    const { v, view } = viewer(m);
+    expect(view.lens().parallel).toBe(false);
+    v.setParallel(true);
+    expect([view.lens().parallel, v.parallel, viewer(m).view.lens().parallel]).toEqual([true, true, true]);
+  });
+});

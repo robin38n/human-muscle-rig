@@ -22,6 +22,7 @@ type Uses = Pick<
   | "layers"
   | "head"
   | "highlight"
+  | "hidden"
   | "stretchShown"
   | "useShown"
   | "otherSide"
@@ -35,6 +36,7 @@ type Uses = Pick<
   | "setHead"
   | "setMode"
   | "setHighlight"
+  | "setHidden"
   | "setRoles"
   | "setOtherSide"
 >;
@@ -69,7 +71,7 @@ export class DebugStates {
   /** The view as the Debug tab copies it and `hmr.state` gives it. */
   state(): DebugState {
     const { meta, own, placer } = this.#figure;
-    const ids = meta.structures.filter((s) => this.#viewer.highlight.has(s.cell)).map((s) => s.id);
+    const idsOf = (cells: ReadonlySet<number>) => meta.structures.filter((s) => cells.has(s.cell)).map((s) => s.id);
     return {
       about: ABOUT,
       model: { name: meta.name, version: meta.version, file: this.#figure.file },
@@ -85,7 +87,8 @@ export class DebugStates {
       scene: { ...this.#viewer.scene },
       layers: { ...this.#viewer.layers },
       ...(this.#figure.meta.plainHead && { head: this.#figure.head }),
-      highlight: ids,
+      highlight: idsOf(this.#viewer.highlight),
+      ...(this.#viewer.hidden.size && { hidden: idsOf(this.#viewer.hidden) }),
       stretched: this.#viewer.stretchShown,
       use: this.#viewer.useShown,
       otherSide: this.#viewer.otherSide,
@@ -141,10 +144,10 @@ export class DebugStates {
     if (s.layers) this.#viewer.setLayers(s.layers);
     if (s.head) this.#viewer.setHead(s.head, false);
     if (s.mode && this.#viewer.modes.includes(s.mode)) this.#viewer.setMode(s.mode, s.opacity ?? this.#viewer.opacity);
-    if (s.highlight) {
-      const { cellOf } = this.#figure;
-      this.#viewer.setHighlight(s.highlight.map((id) => cellOf.get(id)).filter((c) => c !== undefined));
-    }
+    const cells = (ids: string[]) => ids.map((id) => this.#figure.cellOf.get(id)).filter((cell) => cell !== undefined);
+    if (s.highlight) this.#viewer.setHighlight(cells(s.highlight));
+    // a whole state names what is hidden where something is
+    if (s.hidden || (s.about !== undefined && this.#viewer.hidden.size)) this.#viewer.setHidden(cells(s.hidden ?? []));
     if (s.roles) this.#viewer.setRoles(s.roles);
     if (s.stretched !== undefined) this.#viewer.stretchShown = s.stretched;
     if (s.use !== undefined) this.#viewer.useShown = s.use;

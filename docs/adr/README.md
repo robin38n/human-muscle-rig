@@ -75,7 +75,7 @@ The terms: [GLOSSARY.md](../../GLOSSARY.md). How to run: [README.md](../../READM
 - [Hosting](viewer-hosting.md): Where the viewer is online, what it shows, when and how it is published.
 - [In use and Stretched](viewer-in-use-and-stretched.md): The two toggles that paint what a pose uses and what it stretches.
 - [Keyboard, help and assistive technology](viewer-keyboard-help-and-assistive-technology.md): Lists as trees, keys, the help, screen readers.
-- [Layout](viewer-layout.md): What sits on the figure and what sits in the panel.
+- [Layout](viewer-layout.md): What sits on the figure, at the pointer and in the panel.
 - [Models](viewer-models.md): The full and lighter models, loading and switching, the body switch.
 - [On a phone](viewer-phone.md): The layout for a phone: the sheet, the tools in words, fingers, what is left out.
 - [The other side](viewer-other-side.md): The switch that shows a pose or clip mirrored: where, the camera, editing.
@@ -84,5 +84,5 @@ The terms: [GLOSSARY.md](../../GLOSSARY.md). How to run: [README.md](../../READM
 - [Tabs](viewer-tabs.md): The tabs, motion files, the library, clips made in the viewer, keys.
 - [Theme and scene](viewer-theme-and-scene.md): Theme, the studio, the shadow on the floor, the grid and the centre of mass mark.
 - [Transitions](viewer-transitions.md): How the figure and the view get from one pose or clip to the next.
-- [View modes](viewer-view-modes.md): Solid, x-ray and the other ways the layers show.
+- [View modes](viewer-view-modes.md): Solid, x-ray and the other ways the layers show; structures hidden one by one.
 - [Visual rules](viewer-visual-rules.md): What the colours mean, the type scale, the spacing, no animated controls.

@@ -12,9 +12,11 @@
   import KeysHint from "./ui/KeysHint.svelte";
   import Legend from "./ui/Legend.svelte";
   import LoadBar from "./ui/LoadBar.svelte";
+  import Named from "./ui/Named.svelte";
   import Overlay from "./ui/Overlay.svelte";
   import { phone } from "./ui/phone.svelte";
   import { about, railShown, rememberRail } from "./ui/shared.svelte";
+  import StageMenu from "./ui/StageMenu.svelte";
   import Toolbar from "./ui/Toolbar.svelte";
   import Transport from "./ui/Transport.svelte";
   import ViewBar from "./ui/ViewBar.svelte";
@@ -24,8 +26,8 @@
   // top left, how it is looked at at the top right, the note that Isolate shows nothing yet, the foot, and the button for
   // full screen in the bottom right corner, with the way to the model's credit above it in full screen, where the panel
   // and its credit are gone. On a phone the model's name, which opens its credit, the way back to the starting view and
-  // the cube of the sides stand at the top instead, and what is highlighted at the foot. It also keeps the stage's name,
-  // its help and its live region current.
+  // the cube of the sides stand at the top instead, and what is highlighted at the foot. Beside the pointer the name of
+  // what is under it, and the menu asked for there. It also keeps the stage's name, its help and its live region current.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   let rail = $state(0); // how wide the rail is
@@ -112,7 +114,7 @@
       if (e.key !== "Escape") return;
       quiet = true;
       if (e.defaultPrevented || screen.way !== "window") return;
-      if (document.querySelector("dialog[open]") || node.querySelector(".popover")) return;
+      if (document.querySelector("dialog[open]") || node.querySelector(".popover, .stage-menu")) return;
       void screen.leave();
     };
     const listen: [EventTarget, string, EventListener][] = [
@@ -195,5 +197,7 @@
         <span class="rail-label" aria-hidden="true">{fullLabel}</span>
       </div>
     </div>
+    <Named {viewer} />
+    <StageMenu {viewer} />
   </div>
 {/if}

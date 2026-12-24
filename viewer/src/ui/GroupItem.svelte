@@ -16,12 +16,14 @@
   const name = $derived(groupName(view.group, viewer.lang));
   const rows = $derived(pairRows(view.members));
   const lit = $derived(litState(view.cells, viewer.highlight));
+  const away = $derived(!viewer.solidOnly && litState(view.cells, viewer.hidden) === "all");
 </script>
 
 <div class="group">
   <div
     class="group-head"
     class:lit={lit === "all"}
+    class:away
     role="treeitem"
     data-id={id}
     data-name={name}

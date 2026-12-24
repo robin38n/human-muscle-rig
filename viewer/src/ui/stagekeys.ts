@@ -6,7 +6,14 @@ import type { Step } from "./lists";
 // stage's other keys turn and move the view (3.8-V8b): Shift or Option/Alt with the arrows, + and -, 1 to 6, 0 and F.
 
 /** What a key on the stage asks of the lists and the player. */
-type StageAction = { step: Step } | { play: true } | { frame: -1 | 1 } | { otherSide: true } | { help: true };
+type StageAction =
+  | { step: Step }
+  | { play: true }
+  | { frame: -1 | 1 }
+  | { otherSide: true }
+  | { hide: true }
+  | { showAll: true }
+  | { help: true };
 
 interface KeyLike {
   key: string;
@@ -19,12 +26,14 @@ interface KeyLike {
 /**
  * The action of a key pressed while the stage has focus, or null for one that is not the lists' (left to the view's
  * keys and the browser): the arrows step through the list shown, PageUp and PageDown by file, Home and End to its
- * ends, Space plays or pauses, "," and "." step a frame, "S" shows the other side, "?" opens the help. Without `steps`
- * (the Joints tab is open) the keys that step do nothing: they would replace the pose being shaped.
+ * ends, Space plays or pauses, "," and "." step a frame, "S" shows the other side, "H" hides what is highlighted and with
+ * Shift shows all again, "?" opens the help. Without `steps` (the Joints tab is open) the keys that step do nothing: they
+ * would replace the pose being shaped.
  */
 export function stageKey(e: KeyLike, steps = true): StageAction | null {
   if (e.ctrlKey || e.metaKey || e.altKey) return null;
   if (e.key === "?") return { help: true };
+  if (e.key.toUpperCase() === "H") return e.shiftKey ? { showAll: true } : { hide: true };
   if (e.shiftKey) return null; // Shift and an arrow turn the view
   const to: Record<string, Step> = {
     ArrowLeft: { by: -1 },
@@ -43,9 +52,10 @@ export function stageKey(e: KeyLike, steps = true): StageAction | null {
   return null;
 }
 
-/** A row of the keyboard help: the keys, each shown as a key cap, and what they do. */
+/** A row of the help: the keys, each shown as a key cap, or what the pointer does (`press`), and what that is for. */
 interface KeyRow {
   keys: string[];
+  press?: Key;
   label: Key;
 }
 
@@ -65,10 +75,22 @@ export function caps(mac: boolean) {
   };
 }
 
-/** The keyboard help's sections: the lists, the stage, the view, editing. */
+/** The help's sections: the pointer on the stage, the lists, the keys on the stage, the view, editing. */
 export function keyRows(mac: boolean): { title: Key; note?: Key; rows: KeyRow[] }[] {
   const k = caps(mac);
+  const pointer = (press: Key, label: Key): KeyRow => ({ keys: [], press, label });
   return [
+    {
+      title: "helpPointer",
+      rows: [
+        pointer("pointerDrag", "doesTurn"),
+        pointer("pointerRightDrag", "doesMove"),
+        pointer("pointerWheel", "doesZoom"),
+        pointer("aClick", "doesPick"),
+        pointer("twoClicks", "doesCome"),
+        pointer("pointerRight", "doesAsk"),
+      ],
+    },
     {
       title: "helpLists",
       rows: [
@@ -91,6 +113,8 @@ export function keyRows(mac: boolean): { title: Key; note?: Key; rows: KeyRow[] 
         { keys: ["Space"], label: "keyPlay" },
         { keys: [",", "."], label: "keyFrame" },
         { keys: ["S"], label: "keyOtherSide" },
+        { keys: ["H"], label: "keyHide" },
+        { keys: [mac ? "⇧ H" : "Shift H"], label: "keyShowAll" },
         { keys: ["?"], label: "keyHelp" },
       ],
     },

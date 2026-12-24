@@ -58,6 +58,7 @@ export interface DebugState {
   layers: Record<string, boolean>;
   head?: Head; // the full model's head, with its face or plain; without it as it is
   highlight: string[]; // structure ids
+  hidden?: string[]; // structures taken away, by id; left out where there are none
   stretched?: boolean; // the stretched structures shown; states copied before it was recorded lack it
   use?: boolean; // the muscles in use shown (In use); states copied before it was recorded lack it
   useFrom?: UseSource | null; // an own pose: the pose or clip it was taken over from, whose muscles in use it shows

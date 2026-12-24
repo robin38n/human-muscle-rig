@@ -10,15 +10,12 @@ export interface Picker {
    * Palette cell drawn at canvas pixel (x, y), or null for the background. With `throughCutouts` the cells the
    * display palette cuts out (soft tissue in X-ray) count as solid, as in the normal view.
    */
-  cell(
-    camera: THREE.Camera,
-    x: number,
-    y: number,
-    width: number,
-    height: number,
-    throughCutouts?: boolean,
-  ): number | null;
+  cell(...at: Asked): number | null;
+  /** The same as soon as the graphics card has it, while the page goes on: for what is asked again and again. */
+  cellSoon(...at: Asked): Promise<number | null>;
 }
+
+type Asked = [camera: THREE.Camera, x: number, y: number, width: number, height: number, throughCutouts?: boolean];
 
 export function createPicker(renderer: THREE.WebGLRenderer, scene: THREE.Scene, model: Model, meta: Meta): Picker {
   const { width, height, cells, cellPixels } = meta.palette;
@@ -36,8 +33,41 @@ export function createPicker(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
   const material = new THREE.MeshBasicMaterial({ map: ids, alphaTest: 0.5 });
   const everything = new THREE.MeshBasicMaterial({ map: ids }); // no cut-out: the hit is in the blue channel
   const target = new THREE.WebGLRenderTarget(1, 1);
-  const pixel = new Uint8Array(4);
   const clear = new THREE.Color();
+
+  // the scene at one pixel, each cell in a colour that tells it
+  function draw(...[camera, x, y, w, h, throughCutouts = false]: Asked) {
+    const layers = Object.values(model.layers);
+    const saved = layers.map((l) => [l.mesh.material, l.prepassMesh.visible, l.veilMesh.visible] as const);
+    const background = scene.background;
+    const clearAlpha = renderer.getClearAlpha();
+    renderer.getClearColor(clear);
+    for (const l of layers) {
+      l.mesh.material = throughCutouts ? everything : material;
+      l.prepassMesh.visible = l.veilMesh.visible = false;
+    }
+    scene.background = null;
+    const cam = camera as THREE.PerspectiveCamera | THREE.OrthographicCamera;
+    cam.setViewOffset(w, h, Math.floor(x), Math.floor(y), 1, 1);
+    try {
+      renderer.setRenderTarget(target);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear();
+      renderer.render(scene, cam);
+    } finally {
+      renderer.setRenderTarget(null);
+      renderer.setClearColor(clear, clearAlpha);
+      cam.clearViewOffset();
+      scene.background = background;
+      layers.forEach((l, i) => {
+        [l.mesh.material, l.prepassMesh.visible, l.veilMesh.visible] = saved[i];
+      });
+    }
+  }
+  function told(pixel: Uint8Array): number | null {
+    const cell = pixel[0] + (pixel[1] << 8);
+    return pixel[2] === 255 && cell < cells ? cell : null; // the equipment's metal shines as bright as the mark
+  }
 
   return {
     sync(palette) {
@@ -45,36 +75,17 @@ export function createPicker(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
       for (let i = 3; i < data.length; i += 4) data[i] = alpha[i];
       ids.needsUpdate = true;
     },
-    cell(camera, x, y, w, h, throughCutouts = false) {
-      const layers = Object.values(model.layers);
-      const saved = layers.map((l) => [l.mesh.material, l.prepassMesh.visible, l.veilMesh.visible] as const);
-      const background = scene.background;
-      const clearAlpha = renderer.getClearAlpha();
-      renderer.getClearColor(clear);
-      for (const l of layers) {
-        l.mesh.material = throughCutouts ? everything : material;
-        l.prepassMesh.visible = l.veilMesh.visible = false;
-      }
-      scene.background = null;
-      const cam = camera as THREE.PerspectiveCamera | THREE.OrthographicCamera;
-      cam.setViewOffset(w, h, Math.floor(x), Math.floor(y), 1, 1);
-      try {
-        renderer.setRenderTarget(target);
-        renderer.setClearColor(0x000000, 0);
-        renderer.clear();
-        renderer.render(scene, cam);
-        renderer.readRenderTargetPixels(target, 0, 0, 1, 1, pixel);
-      } finally {
-        renderer.setRenderTarget(null);
-        renderer.setClearColor(clear, clearAlpha);
-        cam.clearViewOffset();
-        scene.background = background;
-        layers.forEach((l, i) => {
-          [l.mesh.material, l.prepassMesh.visible, l.veilMesh.visible] = saved[i];
-        });
-      }
-      const cell = pixel[0] + (pixel[1] << 8);
-      return pixel[2] === 255 && cell < cells ? cell : null; // the equipment's metal shines as bright as the mark
+    cell(...at) {
+      draw(...at);
+      const pixel = new Uint8Array(4);
+      renderer.readRenderTargetPixels(target, 0, 0, 1, 1, pixel);
+      return told(pixel);
+    },
+    async cellSoon(...at) {
+      draw(...at);
+      const pixel = new Uint8Array(4);
+      await renderer.readRenderTargetPixelsAsync(target, 0, 0, 1, 1, pixel);
+      return told(pixel);
     },
   };
 }

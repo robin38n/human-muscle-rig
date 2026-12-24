@@ -43,6 +43,7 @@
       loading: viewer.figure.loading?.clip ?? null,
       failed: viewer.figure.failed,
       highlight: viewer.highlight.size,
+      hidden: viewer.hidden.size,
       file: viewer.figure.opened?.name ?? null,
     };
     const lang = untrack(() => viewer.lang);

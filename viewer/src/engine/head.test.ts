@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import { expect, it } from "vitest";
-import type { Meta } from "./meta";
-import { setHead, type Model } from "./model";
+import type { Head, Meta } from "./meta";
+import { deepCells, leaveOut, type Model } from "./model";
 
-// The head with its face or the plain one: which faces of the full model's meshes are drawn.
+// The head with its face or the plain one, and structures taken away: which faces of the full model's meshes are drawn,
+// and which structures lie deep.
 const CELLS = 16;
 const meta = {
   palette: { cells: CELLS },
@@ -14,25 +15,36 @@ const meta = {
   plainHead: { files: {}, layers: [], replaces: ["eye"] },
 } as unknown as Meta;
 
-// a mesh with one face for each cell
-function layer(id: string, cells: number[]) {
+// a mesh with one face for each cell, in that shade
+function layer(id: string, cells: number[], shade = 0.5) {
   const geometry = new THREE.BufferGeometry();
-  const uv = cells.flatMap((c) => Array<number[]>(3).fill([(c + 0.5) / CELLS, 0.5])).flat();
+  const uv = cells.flatMap((c) => Array<number[]>(3).fill([(c + 0.5) / CELLS, shade])).flat();
   geometry.setAttribute("position", new THREE.Float32BufferAttribute(new Float32Array(cells.length * 9), 3));
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   geometry.setIndex(cells.flatMap((_, k) => [3 * k, 3 * k + 1, 3 * k + 2]));
   return [id, { id, mesh: new THREE.Mesh(geometry) }] as const;
 }
 
-it("leaves out the faces of what the plain head stands for, and draws them again with the face", () => {
+it("leaves out the faces of what the plain head stands for or is hidden, and draws them again", () => {
   const model = { layers: Object.fromEntries([layer("muscles", [3, 4, 3]), layer("bones", [4]), layer("head", [3])]) };
   const drawn = () =>
     Object.fromEntries(
       Object.values(model.layers).map(({ id, mesh }) => [id, [...(mesh.geometry.index!.array as Uint16Array)]]),
     );
   const whole = drawn();
-  setHead(model as unknown as Model, meta, "plain");
+  const without = (head: Head, hidden: number[] = []) =>
+    leaveOut(model as unknown as Model, meta, head, new Set(hidden));
+  without("plain");
   expect(drawn()).toEqual({ ...whole, muscles: [3, 4, 5] }); // its own part, the head, stays whole
-  setHead(model as unknown as Model, meta, "face");
+  without("plain", [4]);
+  expect(drawn()).toEqual({ ...whole, muscles: [], bones: [] });
+  without("face", [4]);
+  expect(drawn()).toEqual({ ...whole, muscles: [0, 1, 2, 6, 7, 8], bones: [] });
+  without("face");
   expect(drawn()).toEqual(whole);
+});
+
+it("finds what lies deep by the shade baked into it", () => {
+  const model = { layers: Object.fromEntries([layer("muscles", [3, 4], 0.1), layer("bones", [4], 0.9)]) };
+  expect([...deepCells(model as unknown as Model, meta)]).toEqual([3]); // the other is dark on one side alone
 });

@@ -66,6 +66,7 @@ main:fullscreen {
   .keys-help,
   .about,
   .float,
+  .named,
   .cube .face,
   .rail-label,
   .tip,
@@ -100,6 +101,7 @@ main:fullscreen {
     opacity: 0.5;
   }
   .seg button:disabled,
+  .stage-menu button[aria-disabled="true"],
   .rail-button[aria-disabled="true"] {
     color: GrayText;
   }

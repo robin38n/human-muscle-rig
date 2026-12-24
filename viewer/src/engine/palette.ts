@@ -47,6 +47,8 @@ export interface PaintOptions {
   copyPatches?: boolean;
   /** Cells left out whatever else applies: what a shown cover hides (state.svelte.ts). */
   hidden?: ReadonlySet<number>;
+  /** Cells on the brighter shade ramp in any mode: deep structures that what was taken away may bare. */
+  bared?: ReadonlySet<number>;
 }
 
 interface Paint {
@@ -87,7 +89,7 @@ function paintPatches(paints: Paint[], meta: Meta, options: PaintOptions) {
 
 // Rewrite the whole palette. With `solidOnly` the soft-tissue cells that are neither highlighted nor
 // coloured get alpha 0, and the shown ones use a brighter shade ramp: their baked occlusion came from
-// neighbours that are hidden or translucent then.
+// neighbours that are hidden or translucent then. So do the `bared` ones, whose neighbours were taken away.
 export function paintPalette(texture: THREE.DataTexture, meta: Meta, options: PaintOptions) {
   const { highlight, solidOnly = false, color = HIGHLIGHT, colored } = options;
   const { cells, cellPixels, rows, width, shadeMin, isolateShadeMin } = meta.palette;
@@ -100,7 +102,7 @@ export function paintPalette(texture: THREE.DataTexture, meta: Meta, options: Pa
     paints.push({
       base: own ?? colors[c],
       alpha: solidOnly && soft.has(c) && !lit ? 0 : 255,
-      floor: solidOnly && lit ? isolateShadeMin : shadeMin,
+      floor: (solidOnly && lit) || options.bared?.has(c) ? isolateShadeMin : shadeMin,
     });
   }
   paintPatches(paints, meta, options);
