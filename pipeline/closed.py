@@ -41,13 +41,20 @@ def either(a, b, blend):
     return np.maximum(a, b) + near * near / (4 * blend)
 
 
-def surface(grid, occ, smoothing, log=print, slit=None):
+def surface(grid, occ, smoothing, log=print, slit=None, off=None):
     """Closed triangle mesh of the solid at the lattice's resolution, both body sides. `slit`: (a block of the lattice,
-    metres into a slit at its cells, negative beside it) to cut from the solid, its edges round."""
+    metres into a slit at its cells, negative beside it) to cut from the solid, its edges round. `off`: metres outside
+    of a surface that the solid was made from, which its own then follows between the cells, where it still does."""
     h = grid.h
     padded = np.concatenate([occ, occ[::-1][:PAD]], axis=0)
     far = voxel.felt(max([SMOOTH, *(sigma for *_, sigma in smoothing)]))
     field = voxel.sdf(padded, h, smooth=0, reach=far, depth=far)
+    if off is not None:
+        exact = np.concatenate([off, off[::-1][:PAD]], axis=0)
+        same = ~voxel.grown((exact <= 0) != padded, 2)
+        same &= (np.abs(exact) < 2 * h) & (np.abs(exact - field) < 1.5 * h)
+        field[same] = exact[same]
+        del exact, same
     smooth = voxel.smoothed(field, SMOOTH)
     for block, weight, sigma in smoothing:
         stop = block[0].stop + (PAD if block[0].stop == occ.shape[0] else 0)

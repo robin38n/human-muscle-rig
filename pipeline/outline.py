@@ -1,0 +1,256 @@
+"""The outline of the skin: how it lies over what is beneath it (ADR 44).
+
+BodyParts3D's skin was made for more flesh than the model has. On his upper arm it stood 14 mm off the muscles, where
+skin and fat together measure 5, and with that ring all round his limbs he looked as if he wore a padded jacket. Here
+the skin lies on what is beneath it at the thickness measured there (subcutis.targets), and over a hollow between two
+muscles it runs as a ball does that rolls over them and cannot get in: the more fat there is, the larger the ball. What
+lies deeper then shows softer (`softened`). `close` in rig/subcutis.yaml says for each body how much of the way there it
+goes from the source's skin, from which head, hands and feet do not move at all.
+"""
+
+import numpy as np
+from scipy import ndimage
+from scipy.spatial import cKDTree
+from skimage import measure
+
+from . import closed, lattice, meshops, voxel
+
+WIDE = 5.0  # the ball's radius by the thickness of skin and fat
+LEAST, MOST = 0.030, 0.070  # metres it has at least and at most
+EVEN = 0.04  # metres of the skin over which its radius is evened out: a ball that grows too fast leaves a step
+APART = 0.003  # metres between the points that stand for the surfaces beneath
+BURIED = 0.0045  # metres inside a solid from which on a surface is no longer one of what lies beneath the skin
+CENTRES = 0.005  # metres between the points of the lattice on which the way of the ball's centre is found
+REACH = 0.055  # metres off what is beneath up to which the skin is looked for
+OUT = 0.02  # and off the source's skin
+WORKERS = -1  # threads that look for what lies nearest
+FAR = 0.10  # metres that stand for any distance beyond
+BESIDE = 0.15  # metres over the midline up to which the left side counts
+COARSE = 2  # the skin is found on a lattice this many times as wide as the body's: it bends nowhere as sharply as that
+# metres before the finer skin of head, hands and feet over which it comes to lie so
+CUFFS = {"head": 0.09, "hand": 0.07, "foot": 0.07}
+# What fills the hollows at the joints in a body, fat, vessels, nodes and bursae, is not in the model, nor is all of the
+# flesh of his arm (ADR 44). Laid on what there is, the belly stood over the thighs like an apron, a line ran round the
+# back of the knee above the calf's heads and a hole opened between arm and chest. So the skin goes only a share of the
+# way there: round HOLLOWS, so many metres towards the midline, up and forwards of a joint, within the first distance,
+# and all of it from the second on; and along the limb at BENDS, the same to either side of the joint.
+HOLLOWS = {
+    "groin": ("thigh_r", (0.0, 0.0, 0.02), 0.45, 0.08, 0.18),
+    "armpit": ("upper_arm_r", (0.025, -0.085, 0.01), 0.30, 0.04, 0.13),
+}
+BENDS = {"shin_r": (0.35, 0.03, 0.13), "forearm_r": (0.45, 0.03, 0.13)}
+ARM = 0.85  # and on the rest of the upper arm
+# the deltoid runs out to a point between biceps and triceps, and the skin with it, as over a larger ball: its radius,
+# and the metres round the shoulder's centre within which it is that, and from which on it is no longer larger
+SHOULDER = 0.090, 0.10, 0.20
+SOFT, LONG = 1.8, 0.045  # times its depth that the relief beneath is evened out over, and metres over which what this
+#                          takes off the body's longer forms comes back
+# so far down from a joint towards the next the skin is evened out along the limb alone, over so many metres within the
+# first distance along it and no longer from the second on: his knees step in by 20 degrees within 5 cm, as the source
+# has them, which ran round the leg as a line, and the deltoid ended in a furrow
+ALONG = {("shin_r", "foot_r"): (-0.03, 0.032, 0.05, 0.13), ("upper_arm_r", "forearm_r"): (0.12, 0.022, 0.03, 0.08)}
+JOINS = 0.02  # metres of height over which arm and trunk, one above the armpit's fold, come to lie each by itself
+CLEFT = 0.03  # and over which the buttocks do
+
+
+def _step(t):
+    t = np.clip(t, 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+class _Asked:
+    """The thickness of skin and fat round a body, and the radius of the ball that rolls over it."""
+
+    def __init__(self, V, F, thick, mine, shoulder):
+        right = np.flatnonzero((V[:, 0] <= 0) & mine)
+        normals = meshops.vertex_normals(V, F)[right]
+        self.tree, self.thick = cKDTree(V[right]), thick[right]
+        radius = np.clip(WIDE * self.thick, LEAST, MOST)
+        most, within, beyond = SHOULDER
+        off = np.linalg.norm(V[right] - shoulder, axis=1)
+        radius = np.maximum(radius, most + (LEAST - most) * _step((off - within) / (beyond - within)))
+        distance, near = self.tree.query(V[right], k=150, workers=WORKERS)
+        share = np.exp(-((distance / EVEN) ** 2)) * (np.einsum("nkd,nd->nk", normals[near], normals) > 0)
+        self.radius = (share * radius[near]).sum(axis=1) / share.sum(axis=1)
+
+    def __call__(self, points):
+        points = np.c_[-np.abs(points[:, 0]), points[:, 1:]]
+        distance, near = self.tree.query(points, k=4, workers=WORKERS)
+        share = 1 / np.maximum(distance, 0.002) ** 2
+        share /= share.sum(axis=1, keepdims=True)
+        return (share * self.thick[near]).sum(axis=1), (share * self.radius[near]).sum(axis=1)
+
+
+class _Over:
+    """How far points lie outside of the skin over some surfaces, given by points on them."""
+
+    def __init__(self, beneath, asked):
+        self.asked, self.tree, far = asked, cKDTree(beneath), SHOULDER[0] + 0.03
+        lo, hi = beneath.min(axis=0) - far, beneath.max(axis=0) + far
+        grid = voxel.Grid.around(lo, [min(hi[0], far), *hi[1:]], CENTRES, pad=0)
+        there = np.zeros(grid.shape, bool)  # a cell for each point: what they enclose counts as off them, but no ball
+        at = np.floor(beneath / CENTRES).astype(int) - grid.lo  # that rolls inside meets the skin
+        there[tuple(at[(at < grid.shape).all(axis=1)].T)] = True
+        off = ndimage.distance_transform_edt(~there) * CENTRES
+        at = np.argwhere((off > LEAST) & (off < far))
+        points, way = grid.world(at), off[tuple(at.T)]
+        need = sum(asked(points))
+        near = np.abs(way - need) < 2.5 * CENTRES
+        way[near] = self.tree.query(points[near], workers=WORKERS)[0]
+        field = np.where(off < far, -FAR, FAR).astype(np.float32)
+        field[tuple(at.T)] = way - need
+        centres = measure.marching_cubes(np.pad(field, 1, constant_values=FAR), level=0.0)[0] - 1
+        self.centres = cKDTree(grid.world(centres))
+
+    def __call__(self, points):
+        thick, radius = self.asked(points)
+        way = self.tree.query(points, distance_upper_bound=FAR, workers=WORKERS)[0]
+        off = np.minimum(way, FAR) - thick
+        near = (way < FAR) & (off > 0) & (off < radius)
+        off[near] = np.minimum(off[near], radius[near] - self.centres.query(points[near], workers=WORKERS)[0])
+        return off
+
+
+def _beneath(m, solid, grid, number):
+    """Points on the surfaces beneath the skin, those of the left near the midline too, and the limb of each."""
+    limb = {i.cell: m.structure_limb[number[i.structure.id]] for i in m.instances if i.structure.id in number}
+    whole = np.concatenate([solid, solid[-1:]])  # the left half goes on from there
+    within = ndimage.distance_transform_edt(whole)[:-1].astype(np.float32) * grid.h
+    points, limbs = [], []
+    for layer in m.layers.values():
+        F = layer.F.astype(np.int64)
+        F = F[(layer.V[F][:, :, 0] < BESIDE).all(axis=1)]
+        P, face = meshops.surface_points(layer.V.astype(np.float64), F, APART)
+        shown = grid.read(within, lattice.on_right(P), 0) < BURIED
+        points.append(P[shown])
+        limbs.append(np.array([limb.get(int(cell), 0) for cell in layer.cell[F[face[shown], 0]]]))
+    points, limbs = np.concatenate(points), np.concatenate(limbs)
+    _, one = np.unique(np.floor(points / (0.8 * APART)).astype(np.int64), axis=0, return_index=True)
+    return points[one], limbs[one]
+
+
+def laid(body, m, thick, fold, crotch, cleft, log=print):
+    """Metres outside of the skin laid over the model `m`, negative within, at every cell of the lattice (right half).
+    `thick`: (V, F, metres of skin and fat at each vertex of a surface round the body, which of them are the arm's);
+    `fold`: the height at which the armpit's fold ends, above which arm and trunk have one skin; `crotch`: that at
+    which the thighs part; `cleft`: (the lowest and the highest height, the depth) of the cleft between the buttocks,
+    before which it ends."""
+    field, _, pads = _coarse(body, m, thick, fold, crotch, cleft, log)
+    # back on the finer lattice, whose cells lie a quarter of a coarse one to either side of its cells' middles
+    fine = (np.arange(n) + 0.5 for n in body.grid.shape)
+    return _between(field, [(a + pad[0]) / COARSE - 0.5 for a, pad in zip(fine, pads)])
+
+
+def _coarse(body, m, thick, fold, crotch, cleft, log):
+    """What `laid` gives, on a lattice COARSE times as wide: (the metres, that lattice, the body's padding to it)."""
+    V, F, metres, on_arm = thick
+    shoulder = m.skeleton.positions[m.skeleton.index("upper_arm_r")]
+    everywhere, arms, others = (_Asked(V, F, metres, k, shoulder) for k in (on_arm | ~on_arm, on_arm, ~on_arm))
+    grid, solid, inside, pads = _halved(body, COARSE)
+    points, limb = _beneath(m, solid, grid, body.number)
+    here = (points[:, 0] < 0.001) | (points[:, 1] > crotch) & (limb == 0)  # the other thigh is no neighbour
+    points, limb = points[here], limb[here]
+    arm, own = limb == 1, points[:, 0] < 0.001
+    both, trunk = _Over(points, everywhere), _Over(points[~arm], others)
+    side, limb = _Over(points[~arm & own], others), _Over(points[arm], arms)
+    log(f"the skin laid over {len(points)} points of what is beneath")
+    low, high, back = cleft
+
+    def value(P):
+        """Metres outside of the skin at points of the right half."""
+        joined = _step((P[:, 1] - fold) / JOINS + 0.5)
+        parted = _step(np.minimum(P[:, 1] - low, high - P[:, 1]) / CLEFT) * _step((back - P[:, 2]) / CLEFT)
+
+        def over(skin, here):
+            found = np.full(len(P), FAR)
+            found[here] = skin(P[here])
+            return found
+
+        rest = over(trunk, (joined < 1) & (parted < 1))
+        rest = np.where(parted > 0, parted * over(side, parted > 0) + (1 - parted) * rest, rest)
+        apart = np.minimum(rest, over(limb, joined < 1))
+        return np.where(joined > 0, joined * over(both, joined > 0) + (1 - joined) * apart, apart)
+
+    # first at points twice as far apart, then again where that comes near the skin
+    wide, full, held, more = _halved(body, 2 * COARSE)
+    off, out = (ndimage.distance_transform_edt(~a).astype(np.float32) * wide.h for a in (full, held))
+    at = np.argwhere((off < REACH) & (out < OUT))
+    rough = np.minimum(np.maximum(off, wide.h), FAR)
+    rough[tuple(at.T)] = value(wide.world(at))
+    index = [(grid.centers(axis) / wide.h) - wide.lo[axis] - 0.5 for axis in range(3)]
+    field = _between(rough, index)
+    at = np.argwhere((np.abs(field) < 1.5 * wide.h) & ~solid)
+    field[tuple(at.T)] = value(grid.world(at))
+    field[solid] = np.minimum(field[solid], -grid.h)
+    hollow = closed.fill_holes(field <= 0) & (field > 0)
+    field[hollow] = -grid.h
+    log(f"{len(at)} cells looked at closely, {hollow.sum() * grid.h**3 * 1e3:.1f} litres of hollows within")
+    return field, grid, pads
+
+
+def share(grid, limb, cuts, skeleton):
+    """How much of the way from the source's skin to the laid one each cell of a lattice goes: all of it but towards
+    `cuts` (detail.cuts), where head, hands and feet begin, and at the joints. `limb`: the limb nearest to each cell."""
+    x, y, z = np.meshgrid(*(grid.centers(axis) for axis in range(3)), indexing="ij", sparse=True)
+    out = np.ones(grid.shape, np.float32)
+    for part, (cut, above, _) in cuts.items():
+        ramp = _step((cut - y if above else y - cut) / CUFFS[part])
+        mine = {"head": True, "hand": limb == 1, "foot": limb == 2}[part]
+        out = np.minimum(out, np.where(mine, ramp, 1))
+    place = lambda joint: skeleton.positions[skeleton.index(joint)]  # noqa: E731
+
+    def go(part, off, within, beyond, mine=True):
+        ramp = part + (1 - part) * _step((off - within) / (beyond - within))
+        np.multiply(out, np.where(mine, ramp, 1), out=out, casting="same_kind")
+
+    for joint, beside, part, within, beyond in HOLLOWS.values():
+        at = place(joint) + beside
+        go(part, np.sqrt((x - at[0]) ** 2 + (y - at[1]) ** 2 + (z - at[2]) ** 2), within, beyond)
+    for (joint, bend), (above, below), number in zip(
+        BENDS.items(), (("thigh_r", "foot_r"), ("upper_arm_r", "hand_r")), (2, 1)
+    ):
+        at, way = place(joint), place(below) - place(above)
+        way = way / np.linalg.norm(way)
+        off = np.abs((x - at[0]) * way[0] + (y - at[1]) * way[1] + (z - at[2]) * way[2])
+        go(bend[0], off, *bend[1:], limb == number)
+    shoulder, elbow = place("upper_arm_r"), place("forearm_r")
+    go(ARM, elbow[1] - y, -0.02, 0.10, (limb == 1) & (y < shoulder[1]))
+    return out
+
+
+def softened(V, depth, moves, mirror, skeleton, diffuse):
+    """The skin with the relief of what lies `depth` metres beneath each point evened out as fat does it, the deeper the
+    softer, and its outline ALONG the limbs; `moves`: how much each point takes part. `diffuse(values, metres, upright)`
+    evens out along the skin, or up and down it alone."""
+    even = diffuse(V, np.maximum(SOFT * depth, 1e-4))
+    even = even + diffuse(V - even, np.full(len(V), LONG))
+    P, width = np.c_[-np.abs(V[:, 0]), V[:, 1:]], np.zeros(len(V))
+    for (joint, end), (down, metres, within, beyond) in ALONG.items():
+        start, stop = (skeleton.positions[skeleton.index(name)] for name in (joint, end))
+        way = (stop - start) / np.linalg.norm(stop - start)
+        off = np.abs((P - start) @ way - down)
+        beside = np.linalg.norm(P - start - ((P - start) @ way)[:, None] * way, axis=1)
+        width += metres * _step((beyond - off) / (beyond - within)) * _step((0.13 - beside) / 0.03)
+    even = diffuse(even, np.maximum(width * _step(moves / 0.2), 1e-4), True)
+    return (even + even[mirror] * [-1, 1, 1]) / 2
+
+
+def _halved(body, f):
+    """The lattice of the body f times as wide: (it, where it is solid, what lies within the source's skin, the padding
+    of the body's own to it)."""
+    solid, inside = (lattice.blocks(a, f)[0].mean(axis=(1, 3, 5)) >= 0.5 for a in (body.label > 0, body.inside))
+    pads = lattice.blocks(body.label, f)[1]
+    lo = tuple((low - pad[0]) / f for low, pad in zip(body.grid.lo, pads))
+    return voxel.Grid(lo, solid.shape, body.grid.h * f), solid, inside, pads
+
+
+def _between(field, where):
+    """A field read between its cells, along one axis after the other."""
+    for axis, index in enumerate(where):
+        index = np.clip(index, 0, field.shape[axis] - 1)
+        low = np.minimum(index.astype(int), field.shape[axis] - 2)
+        shape = [1] * field.ndim
+        shape[axis] = -1
+        share = (index - low).astype(np.float32).reshape(shape)
+        field = np.take(field, low, axis=axis) * (1 - share) + np.take(field, low + 1, axis=axis) * share
+    return field

@@ -17,6 +17,7 @@ layers do not see them.
 """
 
 import dataclasses
+import functools
 import pickle
 from types import SimpleNamespace
 
@@ -41,6 +42,7 @@ from . import (
     lite,
     meshops,
     model,
+    outline,
     plain,
     shade,
     skin,
@@ -52,6 +54,10 @@ from .paths import BODY, BUILD, build_of
 
 THICKEST = max(subcutis.load()["skin"].values()) / 1000  # metres of the thickest skin (the back's)
 CLEAR = THICKEST + 0.001  # initial padding over the drawn meshes, except in the hand and the axillary fold
+LAID = 0.0025  # and over them where the skin is laid on them at its thickness (outline.py)
+SOURCE = 0.03  # metres off the source's skin up to which it is known how far, where the laid skin goes only part way
+# shares of the stature between which the buttocks part, and metres under the pubic symphysis at which the thighs do
+CLEFT, CROTCH = (0.470, 0.535), 0.012
 TERRACES = 2.6  # Gaussian sigma in voxels of the distance to the skin of a carried body
 WAVES = 0.018  # metres over which the skin of a carried body is evened out
 # shares of her stature between which her waist lies and over which it begins and ends, and the metres over which the
@@ -84,6 +90,7 @@ FOLD_TIGHT = 0.008  # metres: where the fold leaves less to the nearer structure
 TRIANGLES = (25_000, 10_500, 6_500, 4_500, 3_300, 5_700, 7_000)
 BENEATH = 16  # the skin's weights: the mean of those of the full model's vertices this many nearest to each of its own
 UNDER = 0.003  # metres under the skin where a vertex's or face's segment is read on the lattice
+THICK_COARSE = 4  # voxels between the points at which the thickness is asked before there is a skin
 MARGIN = 0.0008  # room for the surfaces between vertices, where a triangle can cut across a bulge
 FINE_EDGE = 0.0015  # metres: longer edges are halved along the borders of the lips, twice that of brows and nails
 COARSE = 0.006  # metres: longer edges are halved where she rises into breasts
@@ -283,29 +290,63 @@ def _parted(body, solid, skeleton, structure_limb, log):
         solid &= ~gap
         log(f"limb {name}: {gap.sum()} voxels carved")
     legs = list(skeleton.config["limbs"]).index(lite.LIMB["foot"]) + 1
-    carve[-1] |= solid[-1] & (limb[-1] == legs)  # each meets only its mirror image there
+    carve[-1] |= limb[-1] == legs  # each meets only its mirror image there, or comes too near to it
     return carve
 
 
-def skin_solid(body, m, skeleton, structure_limb, regions, log=print):
-    """The skin's solid on the lattice (right half), over the full model `m`, and the fold under its arm (_axilla)."""
-    h = body.grid.h
-    lat = _lattice(body)
-    occ = body.inside.copy()
+def _carved(body, occ, skeleton, structure_limb, log):
+    """A solid of the skin with its limbs parted where they only touch the trunk or the other leg."""
     coarse = 2 * lattice.filled(occ, lite.COARSE) >= lite.COARSE**3
     carve = lattice.whole(_parted(body, coarse, skeleton, structure_limb, log), occ.shape, lite.COARSE)
     # Above the elbow only the axillary fold parts. A boundary between deltoid and back is continuous skin.
     carve[:, body.grid.centers(1) >= skeleton.positions[skeleton.index("forearm_r"), 1]] = False
-    occ &= ~carve
-    del carve, coarse
-    occ = _groin(body, lat, occ, log)
-    distance = _distance(_drawn(body, m), h, CLEAR)
-    padding = distance <= CLEAR
+    return occ & ~carve
+
+
+def _laid(body, m, skeleton, structure_limb, occ, seg, close, log):
+    """(metres outside of the skin that goes the share `close` of the way from its solid `occ` as the source has it to
+    where it lies on what is beneath it, how much of that way each cell of the lattice goes (outline.share))."""
+    ys = body.grid.centers(1)
+    shoulder, elbow, hip = (skeleton.positions[skeleton.index(n)] for n in ("upper_arm_r", "forearm_r", "thigh_r"))
+    symphysis = _lattice(body).bone("hip_bone")[-int(round(0.01 / body.grid.h)) :]
+    rows = ys[np.flatnonzero(body.inside.any(axis=(0, 2)))]
+    out = outline.laid(
+        body,
+        m,
+        _thickness(body, seg, skeleton),
+        shoulder[1] - FOLD_END * (shoulder[1] - elbow[1]),
+        ys[np.flatnonzero(symphysis.any(axis=(0, 2)))[0]] - CROTCH,
+        (*(rows[0] + np.array(CLEFT) * np.ptp(rows)), hip[2]),
+        log,
+    )
+    limb = lattice.whole(lite.limbs_of(body, skeleton, structure_limb)[0].astype(np.int8), occ.shape, lite.COARSE)
+    way = close * outline.share(body.grid, limb, detail.cuts(), skeleton)
+    far = SOURCE / body.grid.h
+    source = voxel.sdf(np.concatenate([occ, occ[::-1][: closed.PAD]], axis=0), body.grid.h, 0, far, far)[: len(occ)]
+    out *= way
+    source *= 1 - way
+    out += source
+    return out, way
+
+
+def skin_solid(body, m, skeleton, structure_limb, regions, seg, log=print):
+    """The skin's solid on the lattice (right half), over the full model `m`, the fold under its arm (_axilla), and as
+    `_laid` gives them the metres outside of the skin it was made from and how far that went (None where it stayed)."""
+    h, close = body.grid.h, subcutis.load()["close"][skeleton.body]
+    lat = _lattice(body)
+    occ = _groin(body, lat, _carved(body, body.inside, skeleton, structure_limb, log), log)
+    off = way = None
+    if close:
+        off, way = _laid(body, m, skeleton, structure_limb, occ, seg, close, log)
+        occ = _carved(body, off <= 0, skeleton, structure_limb, log)
+    most = CLEAR + close * (LAID - CLEAR)
+    distance = _distance(_drawn(body, m), h, most)
+    padding = distance <= most
     x, y, z = (body.grid.centers(a) for a in range(3))
     for part, (cut, above, centre) in detail.cuts().items():  # towards the finer skin only as much as that keeps off
         own = detail.spec()["clear"][part]["rest"] / 1000
         rows = np.flatnonzero(np.abs(y - cut) < CUFF)
-        clear = own + np.clip((cut - y[rows] if above else y[rows] - cut) / CUFF, 0, 1) * (CLEAR - own)
+        clear = own + np.clip((cut - y[rows] if above else y[rows] - cut) / CUFF, 0, 1) * (most - own)
         round_ = np.hypot(x[:, None] - centre[0], z[None] - centre[2]) < graft.REACH[part]
         padding[:, rows] &= (distance[:, rows] <= clear[None, :, None]) | ~round_[:, None]
     for kind, block, away in regions:
@@ -316,7 +357,7 @@ def skin_solid(body, m, skeleton, structure_limb, regions, log=print):
     del distance, padding
     occ = closed.largest(closed.fill_holes(occ))
     log(f"skin: {occ.sum() * h**3 * 1e3:.1f} litres within it (half body)")
-    return occ, fold
+    return occ, fold, off, way
 
 
 # ------------------------------------------------------------------------------------------------- the skin's mesh
@@ -410,6 +451,20 @@ def _wanted(V, F, segment, fine, skeleton):
     area = np.bincount(F.ravel(), weights=np.repeat(meshops.face_areas(V, F) / 3, 3))
     targets = np.column_stack(subcutis.targets(V, area, segment, skeleton))
     return _diffuse(V, F, targets, np.where(fine, FINE_BLEND, subcutis.load()["blend"]) / np.sqrt(2)).T
+
+
+def _thickness(body, seg, skeleton):
+    """(V, F, metres of skin and fat as measured at every vertex, which of them are the arm's) round the source's skin,
+    coarse: what outline.laid lays. `seg`: the segment of every voxel (subcutis.segments)."""
+    inside = lattice.blocks(body.inside, THICK_COARSE)[0].mean(axis=(1, 3, 5)) >= 0.5
+    pads = lattice.blocks(body.inside, THICK_COARSE)[1]
+    lo = tuple((low - pad[0]) / THICK_COARSE for low, pad in zip(body.grid.lo, pads))
+    V, F = closed.surface(voxel.Grid(lo, inside.shape, body.grid.h * THICK_COARSE), inside, [], lambda *_: None)
+    segment = _under(body, V, meshops.vertex_normals(V, F), seg, -1)
+    known = segment >= 0
+    segment[~known] = segment[known][cKDTree(V[known]).query(V[~known])[1]]
+    on_arm = np.isin(segment, [subcutis.SEGMENTS.index(name) for name in ("upper_arm", "forearm", "hand")])
+    return V, F, _wanted(V, F, segment, np.zeros(len(V), bool), skeleton).sum(axis=0), on_arm
 
 
 class _Beneath:
@@ -777,9 +832,10 @@ def _refined(V, F, log):
     return V, F
 
 
-def _outlined(V, F, N, mirror, part, beneath, segment, fold, skeleton, log):
+def _outlined(V, F, N, mirror, part, beneath, segment, fold, went, skeleton, log):
     """The skin of a carried body moved to its own outline (form.shaped). `fold`: how near every point is to the end of
-    an armpit's fold, 1 there: evening out would draw it together."""
+    an armpit's fold, 1 there: evening out would draw it together. `went`: how much of the way it went from the
+    carried skin to where it lies on what is beneath."""
     mean, n = _neighbour_mean(V, F), N
     for _ in range(12):
         n = _unit(n + mean @ n)
@@ -793,6 +849,7 @@ def _outlined(V, F, N, mirror, part, beneath, segment, fold, skeleton, log):
     smooth = even(V, WAVES)
     for _ in range(2):
         smooth = smooth + even(V - smooth, WAVES)
+    smooth = went[:, None] * V + (1 - went)[:, None] * smooth
     # The carried trunk steps out over the hip bone all round, which her fat covers: a line ran round her waist. Evened
     # out up and down the body alone, the furrow of her spine stays.
     trunk = np.isin(segment, [subcutis.SEGMENTS.index(name) for name in ("abdomen", "back", "buttocks")])
@@ -804,7 +861,7 @@ def _outlined(V, F, N, mirror, part, beneath, segment, fold, skeleton, log):
     smooth = smooth + n * (waist * step)[:, None]
     V = V + (moves * (1 - form.cleft(V, N)) * (1 - fold))[:, None] * (smooth - V)
     V = (V + V[mirror] * [-1, 1, 1]) / 2
-    return form.shaped(V, F, n, mirror, moves, room, MIN_FAT, segment, skeleton, even, log)
+    return form.shaped(V, F, n, mirror, moves, went, room, MIN_FAT, segment, skeleton, even, log)
 
 
 def _marked(V, F, by_id):
@@ -864,14 +921,18 @@ def _assemble(log):
     m = model.build(log)
     skeleton, limb = m.skeleton, m.structure_limb
     regions = lite.extremity_regions(body, skeleton, limb)
-    occ, (*slit, apex, narrow) = skin_solid(body, m, skeleton, limb, regions, log)
+    seg = subcutis.segments(g, body.part, body.parts, body.label, limb, skeleton)
+    occ, (*slit, apex, narrow), off, way = skin_solid(body, m, skeleton, limb, regions, seg, log)
     del regions
     # a carried lattice has steps where neighbouring cells come from the same one of the source's
-    rough = TERRACES if form.spec() else closed.SMOOTH
-    everywhere = [(tuple(slice(0, n) for n in occ.shape), np.ones(occ.shape, np.float32), rough)] if form.spec() else []
-    V, F = closed.surface(body.grid, occ, everywhere, log, slit)
+    rough, everywhere = closed.SMOOTH, []
+    if form.spec():
+        rough = TERRACES
+        carried = np.ones(occ.shape, np.float32) if way is None else 1 - way
+        everywhere = [(tuple(slice(0, n) for n in occ.shape), carried, rough)]
+    V, F = closed.surface(body.grid, occ, everywhere, log, slit, off)
     V, F, owner = graft.grafted(V, F, occ, g, rough, drawn_parts(body, m), log)
-    del occ, slit, everywhere
+    del occ, slit, everywhere, off
     fold = cKDTree(apex)
 
     def region(P):
@@ -896,14 +957,19 @@ def _assemble(log):
         return model.Layer(name, V.astype(np.float32), N.astype(np.float32), model.uv_for(cells, occlusion),
                            joints, weights, F.astype(np.uint32), cells, occlusion)  # fmt: skip
 
-    seg = subcutis.segments(g, body.part, body.parts, body.label, limb, skeleton)
     vertex_seg = _under(body, V, N, seg, -1)
     if (vertex_seg < 0).any():
         raise RuntimeError("Cannot assign a thickness outside the body's lattice")
+    near = np.clip(1 - fold.query(_right(V))[0] / SLIM, 0, 1)
+    near = near**2 * (3 - 2 * near)  # evened out, the end of the armpit's fold is drawn together
+    went = np.zeros(len(V)) if way is None else g.read(way, _right(V), 0.0)
+    del way
+    if went.any():
+        moves, thick = went * (1 - near), _wanted(V, F, vertex_seg, fine, skeleton).sum(axis=0)
+        V = outline.softened(V, thick * moves, moves, mirror, skeleton, functools.partial(_diffuse, V, F))
+        mirror, N = _symmetric(V, F)
     if form.spec():  # as carried it has his shape
-        near = np.clip(1 - fold.query(_right(V))[0] / SLIM, 0, 1)
-        near = near**2 * (3 - 2 * near)
-        V = _outlined(V, F, N, mirror, part, _Beneath(m), vertex_seg, near, skeleton, log)
+        V = _outlined(V, F, N, mirror, part, _Beneath(m), vertex_seg, near, went, skeleton, log)
         mirror, N = _symmetric(V, F)
     beneath, middle = (
         _Beneath(m),

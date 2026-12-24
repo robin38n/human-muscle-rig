@@ -351,8 +351,9 @@ def thinned(V, F, owner, targets, log=print):
         if not len(near):
             break
         there = np.unique(owner(thin[near])).tolist()
+        more = 1.3 if len(meshops.crossing(thin, G)) else 1.02  # two folds that share an edge part with any other cut
         for number in there:
-            targets[number] = int(targets[number] * 1.3)
+            targets[number] = int(targets[number] * more)
         log(f"skin crosses itself at {(thin[near[0]] * 1000).round().tolist()} mm: parts {there} keep more triangles")
     if len(near):
         raise RuntimeError(f"The thinned skin crosses itself at {(thin[near[:5]] * 1000).round(1).tolist()} mm")
@@ -412,4 +413,4 @@ def _apart(V, F, dense, owner, log):
         near = meshops.crossing(V, F)
         if not len(near):
             break
-    return V, F, near
+    return V, F, _met(V, F)

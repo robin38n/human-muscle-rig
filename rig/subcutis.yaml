@@ -1,7 +1,8 @@
-# The skin and the fat beneath it (ADR 44), in millimetres. These are targets for the model. The man's outline starts at
-# BodyParts3D's skin, the woman's is made to her own girths (rig/bodies/female.yaml, `outline`). Where the layers need
-# more space it rounds out, with less fat in tight folds; on head, hands and feet the skin stays where it is and the fat
-# fills what lies between it and what it covers, up to these thicknesses.
+# The skin and the fat beneath it (ADR 44), in millimetres. These are targets for the model. The skin lies at these
+# thicknesses on what is beneath it, as far as `close` says (pipeline/outline.py); the woman's is then brought to her own
+# girths (rig/bodies/female.yaml, `outline`). Where the layers need more space it rounds out, with less fat in tight
+# folds; on head, hands and feet the skin stays where it is and the fat fills what lies between it and what it covers, up
+# to these thicknesses.
 #
 # Sources, read as numbers; no text or table of a work was copied:
 #   WANG  Wang et al. 2025, Quant Imaging Med Surg 15(6):5218-5231 (PMC12209672): epidermis and dermis by very
@@ -35,6 +36,10 @@
 # beside the anterior superior iliac spine, is buttocks and hips. Between segments thicknesses blend over `blend`
 # metres.
 blend: 0.03
+
+# How close the skin lies: 0 leaves it where BodyParts3D has it, 14 mm off his upper arm, 1 brings it to the thickness
+# measured there, 5 mm, so that the muscles read through; anything between goes that share of the way.
+close: {male: 1.0, female: 1.0}
 
 skin:              # epidermis and dermis (WANG, men)
   neck: 2.15       # not measured: as the chest
