@@ -4,6 +4,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases follo
 
 ## Unreleased
 
+## 1.1.1 (2026-12-24)
+
+The hip when it is bent, and two moves that go as a person does them. Structure ids, joints, rest pose, palette and the key of the skeleton are those of 1.1.0: an app swaps the files, and motion baked against 1.1.0 or 1.0.0 fits.
+
+### Fixed
+- The tensor fasciae latae stays beneath the iliotibial tract as the hip bends, on both bodies. From a bend of 60 degrees on its end came out through the tract, up to 10 mm at 115 degrees, and a gap beside it showed the hip bone.
+- Dip and muscle-up in `motion/` are fitted to the angles, the timing and the paths of real repetitions.
+
+### Added
+- Four more of the moves play on the female body, 16 of the 17: lowering into the flag, kick-up, figure-four stretch and the upper back over a foam roller.
+- A link to the online viewer shows a picture, and where the figure cannot be drawn the page says what it is and where to get it.
+
+### Changed
+- The archive of the male body names it, as the female one does: `human-muscle-rig-male-1.1.1.zip`. The full models are attached one by one as well.
+- The licence of the model, CC BY 4.0, lies in the root as `LICENSE-CC-BY` too, beside that of the code.
+
 ## 1.1.0 (2026-12-22)
 
 A second body, equipment that looks real, six real muscles of the trunk, 17 more moves, and the viewer online. What an app builds on stays: structure ids, joints, rest pose, palette and the key of the skeleton (`compatibility.skeletonSha256`) are the same, so motion baked against 1.0.0 fits.
