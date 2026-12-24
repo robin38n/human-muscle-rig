@@ -570,8 +570,9 @@ binding:
           - {bones: [scapula, clavicle], within: 0.004,
              joints: [clavicle, scapula, blade_root, trapezius_middle, trapezius_outer, trapezius_clavicle]}
         midline: 0.012
-        closed: 0.010
+        closed: 0.020
         trunk: true
+        volume: [80, 12]
       deltoid:
         muscles: [deltoid_anterior, deltoid_lateral, deltoid_posterior]
         under: [clavicle, scapula, humerus, supraspinatus, infraspinatus, teres_minor, subscapularis, teres_major,
@@ -585,6 +586,7 @@ binding:
           - {bones: [humerus], within: 0.004, joints: [upper_arm, deltoid_arm]}
         closed: 0.008
         contact: [200000, 4000]
+        volume: [12, 4]
       tensor_fasciae_latae:
         under: [hip_bone, femur, gluteus_medius, gluteus_minimus, rectus_femoris, vastus_lateralis, sartorius, iliacus]
         joints: [pelvis, thigh, thigh_ease1, thigh_ease2]
