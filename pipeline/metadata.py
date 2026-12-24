@@ -189,6 +189,7 @@ def _layer(index, name, layer):
         "defaultColor": list(model.LAYER_COLOR[name]),
         "cells": [first, last - 1],
         **({"moreCells": [[lo, hi - 1] for lo, hi in more]} if more else {}),
+        **({"with": catalog.SHOWN_WITH[name]} if name in catalog.SHOWN_WITH else {}),
         "triangles": len(layer.F),
     }
 

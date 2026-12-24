@@ -142,9 +142,10 @@ def crossing(V, F, asked=None):
     return np.unique(np.concatenate([a[apart], b[apart]]))
 
 
-def refine(V, F, inside, longer=0.0):
+def refine(V, F, inside, longer=0.0, pairs=False):
     """Split the faces with a corner where `inside` once into four, their neighbours into two or three, so that no
-    edge has a point in its middle on one side only; edges not `longer` stay whole. Returns (vertices, faces)."""
+    edge has a point in its middle on one side only; edges not `longer` stay whole. Returns (vertices, faces), with
+    `pairs` also the two points that each new one lies between."""
     n = len(V)
     E = np.sort(np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2), axis=1)
     first, which = unique_rows(E)
@@ -179,7 +180,8 @@ def refine(V, F, inside, longer=0.0):
         faces += [np.where(first[:, None], np.stack([p, q, m_qr], 1), np.stack([p, q, m_rp], 1)),
                   np.where(first[:, None], np.stack([p, m_qr, m_rp], 1), np.stack([m_rp, q, m_qr], 1))]  # fmt: skip
     i, j = edges[split].T
-    return np.concatenate([V, (V[i] + V[j]) / 2]), np.concatenate(faces)
+    out = np.concatenate([V, (V[i] + V[j]) / 2]), np.concatenate(faces)
+    return (*out, edges[split]) if pairs else out
 
 
 def evened(V, F, inside, rounds=20):

@@ -5,15 +5,17 @@ from dataclasses import dataclass, field
 from . import tables
 from .paths import CATALOG
 
-COVER = ("fat", "skin")  # the layers over the model's own, made by cover.py: the skin and the fat beneath it
+COVER = ("fat", "skin", "hair")  # the layers over the model's own (cover.py): the skin, the fat beneath it and the hair
+SHOWN_WITH = {"hair": "skin"}  # a layer that is no choice of its own, but shown with another one
 LAYERS = ("muscles", "bones", "connective", "shell", *COVER)
 CELL_RANGES = {  # the cells of each layer; a second range is one that was free when the first was used up
     "bones": ((0, 112),),
     "muscles": ((128, 384), (420, 480)),
     "connective": ((384, 420),),
     "shell": ((480, 496),),
-    "fat": ((496, 504), (112, 128)),
-    "skin": ((504, 512),),
+    "fat": ((496, 504), (112, 120)),
+    "skin": ((504, 512), (120, 124)),
+    "hair": ((124, 128),),
 }
 PALETTE_CELLS = 512
 LANGUAGES = ("la", "en", "de")

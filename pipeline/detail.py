@@ -9,8 +9,9 @@ scan ran together, round their bones. On another body than the source's all of i
 import functools
 
 import numpy as np
+from scipy.spatial import cKDTree
 
-from . import bodies, bp3d, ear, eyes, lids, meshops, parallel, tables, voxel
+from . import bodies, bp3d, ear, eyes, lids, meshops, parallel, shade, tables, voxel
 from .lattice import SKIN, load_meshes, part_mesh
 from .paths import BODIES, BODY, CARRIED, CATALOG, build_of
 from .solids import FINE, cone, coords, distance, ellipsoid, in_slabs, joined, lattice, without
@@ -25,6 +26,13 @@ VERMILION, BROW = 0.0005, 0.0012  # metres off the source's lips and brows that 
 HAIR = 0.0006  # and the furthest that the brows of a carried body stand off its skin: beyond that it shows through them
 NAIL_UP = 0.35  # a nail lies this far over the digit's axis, in halves of its width
 OFF = 32  # voxels outside a solid (20 mm) from which on its distance has no part in where the skin comes to lie
+# where in the shades of its cell a point lies (tones): metres over which hollows of the face, hands and feet shade
+# themselves, and how much; metres over which the skin comes to its lightest at another colour, whose shades end in it;
+# metres inwards from their border over which lips and brows have their full colour; metres round the edges of the lids
+HOLLOW, HOLLOWS = 0.007, 0.55
+TOWARDS = {"lips": 0.003, "eyebrows": 0.0025, "scalp": 0.010}
+FULL = {"lips": 0.0026, "eyebrows": 0.0032}
+LID_EDGE, LID_DARK = 0.0009, 0.45
 
 
 @functools.cache
@@ -416,3 +424,109 @@ def features(P):
     """Which points of the right half of the skin lie round the eye or on the lips: what of the face asks for the finest
     triangles."""
     return (off_lids(P) < FINEST[0]) | (_beside(P, _carried(LIPS), 0.004) < FINEST[1])
+
+
+# ------------------------------------------------------------------------------------------------- its colours
+
+
+def smooth(t):
+    t = np.clip(t, 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def _flushed(P, N, skeleton):
+    """0 to 1: how much points of the right half of the skin, with its normals, are flushed (`tone`)."""
+    spec, clear = spec_of_tone(), np.ones(len(P))
+    for x, y, z, reach, much, sid in spec["head"]:
+        off = np.linalg.norm(P - there(sid, np.array([x, y, z]) / 1000), axis=1) / (reach / 1000 * scale(sid))
+        clear *= 1 - much * np.exp(-1.2 * off**2)
+    out, mm = 1 - clear, scale("tibia") / 1000
+    for joint, at, reach, much, *way in spec["body"]:
+        off = np.linalg.norm(P - skeleton.positions[skeleton.index(f"{joint}_r")] - np.array(at) * mm, axis=1)
+        faces = smooth((N @ np.array(way[0], float) + 0.1) / 0.7) if way else 1.0
+        out = np.maximum(out, much * np.exp(-1.2 * (off / (reach * mm)) ** 2) * faces)
+    over, much = spec["sole"]
+    out = np.maximum(out, much * np.exp(-(P[:, 1] - P[:, 1].min()) / (over * mm)) * smooth((0.1 - N[:, 1]) / 0.7))
+    return np.maximum(out, spec["ears"] * on_ear(P))
+
+
+def spec_of_tone():
+    return spec()["tone"]
+
+
+def _on_eye(P, own, out):
+    """The shades of the front of the eye, in place: the white in the shadow of the upper lid and at its corners, the
+    iris dark at its rim and lightest below, the pupil dark. `own`: {structure: which points are its}."""
+    size = scale("eyeball")
+    upper, lower = (cKDTree(line) for line in lids.margins())
+    corners = cKDTree([lids.spec()[corner][:2] for corner in ("inner", "outer")])
+    for sid in ("eye_front", "iris_front"):
+        q = by_eye(P[own[sid]])[:, :2]
+        under, over, corner = (tree.query(q)[0] * 1000 * size for tree in (upper, lower, corners))
+        if sid == "eye_front":
+            out[own[sid]] = (0.25 + 0.75 * smooth(under / 4)) * (0.7 + 0.3 * smooth(over / 1.2)) * (
+                0.6 + 0.4 * smooth((corner - 1) / 5))  # fmt: skip
+            continue
+        r, pupil = np.hypot(*q.T) / eyes.shape()["limbus"], eyes.shape()["pupil"] / eyes.shape()["limbus"]
+        rim, below = smooth((0.985 - r) / 0.17), 0.62 + 0.38 * smooth((1.5 - q[:, 1] * 1000) / 5)
+        out[own[sid]] = rim * below * (0.75 + 0.25 * smooth((r - pupil) / 0.18)) * (0.35 + 0.65 * smooth(under / 3))
+    out[own["pupil_front"]] = 0.0
+
+
+def tones(P, F, point, sid, N, light, grown, skeleton):
+    """Where in the shades of its cell every corner of the finished skin lies, 0 to 1. `P`, `F`: its points and faces;
+    `point`, `sid`: the point and the structure of every corner that differs, with its normal `N` and how open to the
+    `light` it lies; `grown`: how far the points have the colour of hair (hair.share). Both sides alike."""
+    right = np.flatnonzero(P[point, 0] <= 1e-9)
+    Q, n, sids = P[point[right]], N[right], np.asarray(sid)[right]
+    own = {s: sids == s for s in np.unique(sids)}
+    several = np.bincount(point[right], minlength=len(P)) > 1
+    border = {s: cKDTree(Q[mine & several[point[right]]]) for s, mine in own.items() if s in TOWARDS}
+
+    out = light[right].copy()
+    fine = own["skin_head"] | own["lips"] | ((own["skin"] | own["nails"]) & _on_limbs(Q, skeleton))
+    near = np.ones(len(Q))
+    near[fine] = shade.among(Q[fine], n[fine], meshops.triangle_tree(P, F), HOLLOW, 64)
+    skin = own["skin"] | own["skin_head"]
+    out[skin] *= 1 - spec_of_tone()["flush"] * _flushed(Q[skin], n[skin], skeleton)
+    out[skin] *= 1 - HOLLOWS * smooth((0.78 - near[skin]) / 0.55)
+    head = np.flatnonzero(own["skin_head"])
+    for s, tree in border.items():
+        out[head] = 1 - (1 - out[head]) * smooth(tree.query(Q[head])[0] / TOWARDS[s])
+    place = by_eye(Q[head])
+    lid = np.where((np.abs(place) < 0.03).all(axis=1), np.maximum(-lids.opening(place), 0) * scale("eyeball"), 1.0)
+    out[head] *= 1 - LID_DARK * np.exp(-((lid / LID_EDGE) ** 2))
+
+    for s, darkest, open_ in (("lips", 0.12, np.clip((near - 0.35) / 0.5, 0, 1)), ("eyebrows", 0.0, 0.0)):
+        mine, full = own[s], fades(s)
+        inwards = smooth(border[s].query(Q[mine])[0] / FULL[s])
+        deep = full * (darkest + (1 - darkest) * open_[mine]) if s == "lips" else 1 - 1.35 * (1 - full)
+        out[mine] = np.clip(1 - inwards * (1 - deep), 0, 1)
+    if "scalp" in own:
+        out[own["scalp"]] = 1 - 0.7 * smooth(grown[point[right]][own["scalp"]])
+    _on_eye(Q, own, out)
+
+    tone, code = np.empty(len(point)), np.unique(sid, return_inverse=True)[1].reshape(-1)
+    tone[right] = out
+    left = np.flatnonzero(P[point, 0] > 1e-9)
+    twin = cKDTree(np.c_[Q, code[right]]).query(np.c_[P[point[left]] * [-1, 1, 1], code[left]])[1]
+    tone[left] = out[twin]
+    return tone
+
+
+def fades(sid):
+    """From which share of its shades up a structure passes into the skin's colour."""
+    from . import catalog
+
+    return next(s.fades[1] for s in catalog.load() if s.id == sid)
+
+
+def _on_limbs(P, skeleton):
+    """Which points of the right half lie on the hand or the foot."""
+    hand, foot = (skeleton.positions[skeleton.index(name)] for name in ("hand_r", "foot_r"))
+    return ((P[:, 1] < hand[1]) & (np.abs(P[:, 0] - hand[0]) < 0.12) & (P[:, 1] > hand[1] - 0.25)) | (P[:, 1] < foot[1])
+
+
+def over_lids(places, off):
+    """Points of this body `off` metres over the lids of the right eye, at places of its frame (lids.py)."""
+    return _from_eye(np.c_[places, _lids().height(places) + off])

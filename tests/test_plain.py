@@ -22,6 +22,7 @@ def test_it_stands_for_the_face_and_leaves_the_neck(built):
     _, cover, m = built
     gone = plain.replaced(m.instances + cover.instances)
     face = {"frontalis_r", "masseter_l", "eyeball_r", "auricle_r", "lips", "skin_head", "subcutaneous_fat_head"}
+    face |= {"scalp", "hair", "eyelashes"}  # it stands for anybody
     assert face <= set(gone)
     assert {"sternocleidomastoid_r", "skull", "mandible", "skin", "subcutaneous_fat_neck"}.isdisjoint(gone)
 

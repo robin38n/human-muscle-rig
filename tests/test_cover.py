@@ -106,13 +106,15 @@ def test_the_check_of_the_cover_records_each_example_and_fails_past_the_see_thro
 
 
 def test_the_cover_layers_and_their_cells():
-    assert catalog.COVER == ("fat", "skin")
+    assert catalog.COVER == ("fat", "skin", "hair")
     structures = [s for s in catalog.load() if s.layer in catalog.COVER]
     for s in structures:
         assert catalog.in_layer(s.cell, s.layer) and s.side == "midline" and s.variants == ("full",)
     skin = {s.id: s for s in structures if s.layer == "skin"}
     assert skin["skin"].parts[0].element == "FJ2810"
-    assert set(skin) == {"skin", "skin_head", "lips", "eyebrows", "nails", "eye_front", "iris_front", "pupil_front"}
+    face = {"skin_head", "scalp", "lips", "eyebrows", "eye_front", "iris_front", "pupil_front"}
+    assert set(skin) == {"skin", "nails"} | face
+    assert [s.id for s in structures if s.layer == "hair"] == ["hair", "eyelashes"]
     fat = [s.id for s in structures if s.layer == "fat"]
     assert fat == [sid for sid, _ in subcutis.depots()] + ["mammary_gland"]  # every depot, in the file's order
 
@@ -225,7 +227,7 @@ def built(request):
 
 def test_closed_mirrored_layers(built):
     assert list(built.layers) == list(catalog.COVER)
-    for name, layer in built.layers.items():
+    for name, layer in ((name, built.layers[name]) for name in ("fat", "skin")):  # the hair is neither
         V, F = layer.V.astype(np.float64), layer.F.astype(np.int64)
         # along a border of two colours, and where the eye meets the lids, the points are there twice
         same = np.unique(np.round(V, 7), axis=0, return_inverse=True)[1].reshape(-1)
@@ -408,6 +410,7 @@ def _check_intersections(body):
 
     folder = build_of(body)
     layers = pickle.loads((folder / "cover.pkl").read_bytes()).layers
+    del layers["hair"]  # its locks lie in each other, and what stands off the skin begins beneath it
     V, _, _, F = rays.joined(pickle.loads((folder / "model.pkl").read_bytes()))
     inside = meshops.triangle_tree(V, F)
     trees = {name: meshops.triangle_tree(layer.V, layer.F) for name, layer in layers.items()}
@@ -526,7 +529,8 @@ def test_only_she_has_breasts():
 def test_refining_leaves_no_point_in_the_middle_of_an_edge():
     V, F = sphere(0.1)
     inside = V[:, 0] > 0.05
-    V2, F2 = meshops.refine(V, F, inside)
+    V2, F2, pairs = meshops.refine(V, F, inside, pairs=True)
+    assert np.array_equal(V2[len(V) :], V[pairs].mean(axis=1))
     assert meshops.edge_stats(F2) == (0, 0) and len(F2) > len(F)
     assert np.isclose(meshops.area(V2, F2), meshops.area(V, F), rtol=0.01)  # flat splits: the same surface
     assert (meshops.face_areas(V2, F2) > 0).all()

@@ -1973,6 +1973,7 @@ structures:
     group: skin
     names: {la: Cutis, en: Skin, de: Haut}
     variants: [full]
+    shade: [0.7, 0.42, 0.4]
     parts:
       - {element: FJ2810, name: skin}
   # From under the jaw up, apart from the rest so that the head without a face can take its place (pipeline/plain.py).
@@ -1983,6 +1984,7 @@ structures:
     group: skin
     names: {la: Cutis capitis, en: Skin of the head, de: Haut des Kopfes}
     variants: [full]
+    shade: [0.7, 0.42, 0.4]
   # Parts of the skin's surface in colours of their own (detail.marks): it runs on over the eyes, just in front of them.
   - id: lips
     cell: 505
@@ -1991,7 +1993,9 @@ structures:
     group: skin
     names: {la: Labia oris, en: Lips, de: Lippen}
     variants: [full]
-    color: [190, 146, 136]
+    color: [202, 138, 122]
+    shade: [0.42, 0.28, 0.28]
+    fades: [skin_head, 0.571]
     parts:
       - {element: FJ2814, name: subdivision of mouth}
   - id: eyebrows
@@ -2001,7 +2005,8 @@ structures:
     group: skin
     names: {la: Supercilia, en: Eyebrows, de: Augenbrauen}
     variants: [full]
-    color: [132, 116, 102]
+    color: [104, 74, 56]
+    fades: [skin_head, 0.286]
     parts:
       - {element: FJ2812, name: eyebrow}
   - id: nails
@@ -2011,7 +2016,8 @@ structures:
     group: skin
     names: {la: Ungues, en: Nails, de: Nägel}
     variants: [full]
-    color: [216, 200, 190]
+    color: [232, 190, 170]
+    shade: [0.7, 0.45, 0.42]
   - id: eye_front
     cell: 508
     layer: skin
@@ -2019,7 +2025,8 @@ structures:
     group: skin
     names: {la: Facies anterior bulbi oculi, en: Front of the eyes, de: Vorderseite der Augen}
     variants: [full]
-    color: [232, 230, 224]
+    color: [228, 218, 208]
+    shade: [0.55, 0.42, 0.38]
   - id: iris_front
     cell: 509
     layer: skin
@@ -2027,7 +2034,8 @@ structures:
     group: skin
     names: {la: Iris per corneam, en: Iris seen from the front, de: Iris von vorn}
     variants: [full]
-    color: [104, 116, 122]
+    color: [134, 92, 60]
+    shade: [0.24, 0.2, 0.2]
   - id: pupil_front
     cell: 510
     layer: skin
@@ -2035,4 +2043,31 @@ structures:
     group: skin
     names: {la: Pupilla per corneam, en: Pupil seen from the front, de: Pupille von vorn}
     variants: [full]
-    color: [30, 30, 33]
+    color: [34, 26, 24]
+  # The skin that hair grows from: it passes into the skin of the head round it (pipeline/hair.py).
+  - id: scalp
+    cell: 120
+    layer: skin
+    side: midline
+    group: skin
+    names: {la: Cutis capillata, en: Scalp, de: Kopfhaut}
+    variants: [full]
+    color: [86, 61, 46]
+    fades: [skin_head, 0.429]
+  # -------------------------------------------------------------------- hair (hair.py: a part of its own over the skin)
+  - id: hair
+    cell: 124
+    layer: hair
+    side: midline
+    group: skin
+    names: {la: Capilli, en: Hair, de: Haare}
+    variants: [full]
+  - id: eyelashes
+    cell: 125
+    layer: hair
+    side: midline
+    group: skin
+    names: {la: Cilia, en: Eyelashes, de: Wimpern}
+    variants: [full]
+    color: [58, 42, 35]
+    fades: [skin_head, 0.429]

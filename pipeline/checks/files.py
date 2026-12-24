@@ -16,8 +16,8 @@ FILES = {"full": {"glb": f"{NAME}.glb", "glbMeshopt": f"{NAME}.meshopt.glb", "us
          "lite": metadata.lite_files(NAME)}  # fmt: skip
 # limits for a release build
 BUDGET = {"triangles": 260_000, "joints": 254, "influences": 4, "draw_calls": 4, "glb_mb": 16.0, "usdz_mb": 16.0}
-# skin and fat, in files of their own (ADR 44): what an app adds that shows them
-COVER_BUDGET = {"triangles": 250_000, "draw_calls": 2, "glb_mb": 9.5, "glb_meshopt_mb": 2.1, "usdz_mb": 7.7}
+# skin, fat and hair, in files of their own (ADR 44): what an app adds that shows them
+COVER_BUDGET = {"triangles": 250_000, "draw_calls": 3, "glb_mb": 9.5, "glb_meshopt_mb": 2.1, "usdz_mb": 7.7}
 # the lighter model (ADR 2, D5); GLB and USDZ 2.6 MB by the owner for the cut outlines (ADR 23); meshopt
 # GLB 0.75 and USDZ 3.8 MB with the clips of the 52 joints that move collarbone, blade and the muscles across the
 # shoulder (ADR 9), on the full model's skeleton of 128: 0.8 MB in either model's USDZ, which stores every frame's
@@ -210,7 +210,7 @@ def check_budgets(variant="full"):
     meta = _metadata()
     values = _weighed(FILES[variant], _variant(meta, variant)["layers"]) | {"joints": len(meta["joints"])}
     budget = BUDGET if variant == "full" else LITE_BUDGET
-    if variant == "full":  # what an app adds that shows skin and fat
+    if variant == "full":  # what an app adds that shows the skin
         cover = _weighed(meta["cover"]["files"], meta["cover"]["layers"])
         values |= {f"cover {k}": v for k, v in cover.items()}
         budget = budget | {f"cover {k}": v for k, v in COVER_BUDGET.items()}

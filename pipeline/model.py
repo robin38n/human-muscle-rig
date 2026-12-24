@@ -18,7 +18,8 @@ LAYER_COLOR = {
     "connective": (214, 219, 228),
     "shell": (150, 152, 158),  # the head: same grey as the muscles, so it does not read as a separate layer
     "fat": (226, 196, 120),
-    "skin": (196, 184, 172),
+    "skin": (226, 184, 158),
+    "hair": (108, 76, 56),
 }
 PALETTE_ROWS = 8  # shade ramp per cell: row 0 darkest
 CELL_PX = 4

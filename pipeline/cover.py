@@ -1,11 +1,12 @@
-"""The cover of the full model: the skin over it and the subcutaneous fat beneath, two layers of their own (ADR 44).
+"""The cover of the full model: the skin over it, the subcutaneous fat beneath, the hair, layers of their own (ADR 44).
 
 BodyParts3D has the skin of its man (FJ2810), a closed shell about 2 mm thick, which the geometry stage fills to know
 the inside of the body. The skin is the boundary of that inside on the lattice, the groin opened round the pubic
 symphysis, so that it has no genitals, and parted where a limb only touches the trunk or the other leg. It is meshed as
 the lighter model's surface is (closed.surface); head, hands and feet are put in from a lattice twice as fine (graft.py,
 detail.py). Its weights follow the structures beneath it and blend along the surface across each joint. Its faces are
-cut along the borders of eyes, lips, brows and nails, which have cells of their own.
+cut along the borders of eyes, lips, brows, nails and scalp, which have cells of their own. The hair is a third layer
+that stands on it (hair.py).
 
 The targets for the skin and fat come from measurements at some eighty points (rig/subcutis.yaml). The outline rounds
 out where the layers need more space, on head, hands and feet only as far as the skin itself needs. In tight folds the
@@ -37,6 +38,7 @@ from . import (
     form,
     generate,
     graft,
+    hair,
     kept,
     lattice,
     lite,
@@ -104,6 +106,8 @@ THIN_BODY = 0.0012  # and the skin of the body where two folds of it lie close t
 SLIM = 0.05  # metres from the end of the armpit's fold within which the skin of the body gives way as well
 THIN_SKIN = 0.0006  # what the skin of head, hands, feet and armpit keeps where there is little room over a muscle
 FAIR = {"eyebrows": 20, "lips": 8}  # rounds of evening out a border's points along it, 6 for the others
+FADES = (0.0, 0.5, 1.0)  # shares of the way over which the hair thins out at which lines run round it
+HAIR_EDGE = 0.006  # metres: longer edges are halved there
 EVEN = {"eyebrows": 0.0025, "lips": 0.0012}  # metres over which they are evened out before, with their single hairs
 RISE = 0.002  # metres by which the finer skin rises at most over a muscle that its fat's faces would cut
 FEATHER = 0.5  # the fat's thickness over the distance from its edge
@@ -936,8 +940,15 @@ def _outlined(V, F, N, mirror, part, beneath, segment, fold, went, skeleton, log
 
 
 def _marked(V, F, by_id):
-    """The skin cut along the borders of what has a colour of its own (detail.marks): (B, faces, the cell of each)."""
-    B, cell = identity(len(V), format="csr"), np.full(len(F), by_id["skin"].cell)
+    """The skin cut along the borders of what has a colour of its own (detail.marks), and along lines within the hair's
+    edge so that it passes evenly into its colour: (B, faces, the cell of each, how far the points have that
+    colour (hair.share))."""
+    grown = hair.share(_right(V))
+    fades = np.unique(F[(grown[F].max(axis=1) > 0) & (grown[F].min(axis=1) < 1)])
+    _, F, pairs = meshops.refine(V, F, np.isin(np.arange(len(V)), fades), HAIR_EDGE, pairs=True)
+    halves = np.full(pairs.size, 0.5), (np.arange(len(pairs)).repeat(2), pairs.ravel())
+    B = vstack([identity(len(V)), coo_matrix(halves, (len(pairs), len(V)))]).tocsr()
+    cell = np.full(len(F), by_id["skin"].cell)
     for name, on in (("skin_head", "skin"), ("lips", "skin_head"), ("eyebrows", "skin_head"), ("nails", "skin"),
                      ("eye_front", "skin_head"), ("iris_front", "eye_front"),
                      ("pupil_front", "iris_front")):  # fmt: skip
@@ -952,7 +963,17 @@ def _marked(V, F, by_id):
         B, cell = more @ B, np.where(own, by_id[name].cell, cell[source])
         if name != "skin_head":  # its border is level as it is
             B = _faired(B @ V, F, own, len(P), FAIR.get(name, 6)) @ B
-    return B, F, cell
+    head, grown = by_id["skin_head"].cell, hair.share(_right(B @ V))
+    grown[np.setdiff1d(np.arange(len(grown)), F[cell == head])] = -1
+    for level in FADES:
+        P, before = B @ V, len(grown)
+        more, F, owner, source = _cut_faces(P, F, np.column_stack([np.zeros(before), np.round(grown - level, 8)]))
+        grown, cell = more @ grown, cell[source]
+        grown[before:] = level
+        if level == 0:
+            cell = np.where((owner == 1) & (cell == head), by_id["scalp"].cell, cell)
+        B = _faired(more @ P, F, owner == 1, before, FAIR["lips"]) @ more @ B
+    return B, F, cell, np.clip(grown, 0, 1)
 
 
 def _faired(P, F, own, before, rounds):
@@ -1133,13 +1154,12 @@ def _assemble(log):
     faces_out = np.sign(np.einsum("ij,ij->i", under.N, (B @ lit)[source]))[:, None, None]
     under.morphs = morphs.of_layer(skeleton, _at(B, moves)[source] - deep * _at(B, inward)[source],
                                    faces_out * _at(B, light)[source])  # fmt: skip
-    marks, faces, cell = _marked(V, F, by_id)
+    marks, faces, cell, grown = _marked(V, F, by_id)
     cut = marks @ V, faces, cell, marks @ W, marks @ shading
-    out.layers["skin"], shown = _skin_layer(*cut, by_id, skeleton, layer, (marks @ lit, marks @ turned > 0),
-                                            (_at(marks, moves), _at(marks, light)))  # fmt: skip
+    out.layers["skin"] = _skin_layer(*cut, by_id, skeleton, layer, (marks @ lit, marks @ turned > 0), grown,
+                                     (_at(marks, moves), _at(marks, light)))  # fmt: skip
     log(f"fat: {sum(meshops.volume(p[1], p[3]) for p in parts) * 1e3:.1f} litres in all")
     out.instances = [model.Instance(s.id, s, s.cell, "m", len(Fs)) for s, _, _, Fs, _ in parts]
-    out.instances += [model.Instance(s.id, s, s.cell, "m", count) for s, count in shown]
     out.covered = coverage(m, out)
     log(f"the fat hides {len(out.covered)} of the full model's {len(m.instances)} structures at rest")
     if gland is not None:  # inside the breast: the chest's fat hides it
@@ -1155,7 +1175,12 @@ def _assemble(log):
         return _influences(V, W, skeleton)
 
     tools = SimpleNamespace(layer=layer, beneath=beneath_, influences=influences, light=light)
-    return out, plain.build(body, _lattice(body), m, *cut, by_id, tools)
+    quiet = plain.build(body, _lattice(body), m, *cut, by_id, tools)
+    out.layers["hair"] = _hair_layer(*cut[:4], quiet.layers["head_skin"], by_id, skeleton, layer)
+    cells = np.concatenate([la.cell[la.F[:, 0]] for la in (out.layers["skin"], out.layers["hair"])])
+    out.instances += [model.Instance(s.id, s, s.cell, "m", int((cells == s.cell).sum())) for s in by_id.values()
+                      if s.layer != "fat"]  # fmt: skip
+    return out, quiet
 
 
 def _at(cut, values):
@@ -1192,11 +1217,10 @@ def _relit(normals, lit, turned):
     return np.where(turned[:, None], _unit(lit), normals)
 
 
-def _skin_layer(P, faces, cell, W, shading, by_id, skeleton, layer, lit=None, morphed=None):
-    """The skin's layer from its faces as cut by colour (_marked), and [(structure, its triangles)]. Along a border of
-    two colours the points are there twice; the eye's face meets the lids at an edge, so that each side keeps its own
-    normals. `lit` as `_fat_shells` takes it; `morphed`: what the morphs add to the points and to their
-    normals."""
+def _skin_layer(P, faces, cell, W, shading, by_id, skeleton, layer, lit, grown, morphed):
+    """The skin's layer from its faces as cut by colour (_marked). Along a border of two colours the points are there
+    twice; the eye's face meets the lids at an edge, so that each side keeps its own normals. `lit` as `_fat_shells`
+    takes it, `grown` as _marked gives it; `morphed`: what the morphs add to the points and to their normals."""
     joints, weights = _influences(P, W, skeleton)
     normals = np.zeros((2, len(P), 3))
     eye = np.isin(cell, [by_id[sid].cell for sid in ("eye_front", "iris_front", "pupil_front")])
@@ -1208,13 +1232,28 @@ def _skin_layer(P, faces, cell, W, shading, by_id, skeleton, layer, lit=None, mo
     point, cells = key // 1000, (key % 1000).astype(np.uint16)
     on_eye = np.isin(cells, cell[eye])
     N = _unit(np.where(on_eye[:, None], normals[1][point], normals[0][point]))
-    if lit is not None:
-        N = _relit(N, lit[0][point], lit[1][point])
+    N = _relit(N, lit[0][point], lit[1][point])
+    sid = _names(cells, by_id)
+    tone = detail.tones(P, faces, point, sid, N, shading[point], grown, skeleton)
     made = layer("skin", P[point], N, corners.reshape(-1, 3), joints[point], weights[point], cells,
-                 shading[point].astype(np.float32))  # fmt: skip
-    if morphed is not None:
-        made.morphs = morphs.of_layer(skeleton, *(values[point] for values in morphed))
-    return made, [(s, int((cell == s.cell).sum())) for s in by_id.values() if s.layer == "skin"]
+                 tone.astype(np.float32))  # fmt: skip
+    made.morphs = morphs.of_layer(skeleton, *(values[point] for values in morphed))
+    return made
+
+
+def _names(cells, by_id):
+    """The structure of each palette cell of an array."""
+    names = {s.cell: sid for sid, s in by_id.items()}
+    found, which = np.unique(cells, return_inverse=True)
+    return np.array([names[int(c)] for c in found])[which.reshape(-1)]
+
+
+def _hair_layer(P, faces, cell, W, head, by_id, skeleton, layer):
+    """The hair on the skin as cut by colour (hair.py); `head`: the layer of the head's skin without a face."""
+    smooth = head.V.astype(np.float64), head.F.astype(np.int64)
+    V, N, F, weights, sid, tone = hair.grown(P, faces, _names(cell, by_id), W, smooth, skeleton)
+    cells = np.array([by_id[s].cell for s in sid], np.uint16)
+    return layer("hair", V, N, F, *skin.top_influences(weights, skeleton.parents), cells, tone.astype(np.float32))
 
 
 def _breasts(V, F, N, W, outer, inner, mirror, m, own, log):
