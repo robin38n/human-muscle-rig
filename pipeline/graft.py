@@ -6,7 +6,6 @@ the cuts. All of it is done on the right half and mirrored, so that the skin sta
 """
 
 import numpy as np
-from scipy import ndimage
 from scipy.spatial import cKDTree
 from skimage import measure
 
@@ -33,7 +32,7 @@ def _surface(g, field, mirrored, on_cut):
     """The zero level of a field, open where the lattice ends; of half a head, whose mirror image follows, up to it.
     `on_cut`: a point where its cut runs, so that the volume seen from there tells which way the faces look."""
     wide = np.concatenate([field, field[::-1][:PAD]], axis=0) if mirrored else field
-    wide = ndimage.gaussian_filter(wide, SMOOTH)
+    wide = voxel.smoothed(wide, SMOOTH)
     tiny = 0.01 * g.h
     near = np.abs(wide) < tiny  # a lattice point right on the surface gives triangles that the welding merges
     wide[near] = np.where(wide[near] < 0, -tiny, tiny)
@@ -304,7 +303,8 @@ def mended(V, F, dense, owner, left, log=print):
             break
         moved = np.unique(F[away])
         E = np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2)
-        E = np.unique(np.concatenate([E, E[:, ::-1]]), axis=0)
+        E = np.concatenate([E, E[:, ::-1]])
+        E = E[meshops.unique_rows(E)[0]]
         E = E[~midline[E[:, 0]] | midline[E[:, 1]]]  # the midline's points follow the midline
         count = np.bincount(E[:, 0], minlength=len(V))
         middle = np.stack([np.bincount(E[:, 0], V[E[:, 1], a], len(V)) for a in range(3)], axis=1)

@@ -147,8 +147,8 @@ def refine(V, F, inside, longer=0.0):
     edge has a point in its middle on one side only; edges not `longer` stay whole. Returns (vertices, faces)."""
     n = len(V)
     E = np.sort(np.stack([F, np.roll(F, -1, axis=1)], axis=2).reshape(-1, 2), axis=1)
-    edges, which = np.unique(E, axis=0, return_inverse=True)
-    which = which.reshape(-1, 3)
+    first, which = unique_rows(E)
+    edges, which = E[first], which.reshape(-1, 3)
     split = np.zeros(len(edges), bool)
     split[which[inside[F].any(axis=1)].ravel()] = True
     split &= np.linalg.norm(V[edges[:, 1]] - V[edges[:, 0]], axis=1) > longer

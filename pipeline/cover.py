@@ -628,7 +628,8 @@ def _cut_faces(V, F, share):
     owner so meets itself nowhere at a point. B (sparse, points by vertices) gives the cut's points from the vertices,
     the vertices first. Mirror images are cut alike, so that a further cut finds them alike too."""
     n = len(share)
-    E = np.unique(np.sort(_edges(F)[0], axis=1), axis=0)
+    E = np.sort(_edges(F)[0], axis=1)
+    E = E[meshops.unique_rows(E)[0]]
     owner = share.argmax(axis=1)
     cross = E[owner[E[:, 0]] != owner[E[:, 1]]]  # edges between two owners: cut where their shares are equal
     i, j = cross.T

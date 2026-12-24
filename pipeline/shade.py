@@ -4,7 +4,7 @@ import numpy as np
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from . import parallel
+from . import parallel, voxel
 
 DISTANCES = np.array([0.003, 0.006, 0.010, 0.015, 0.021, 0.028])  # sample distances along each ray (m)
 RAYS = 24
@@ -29,7 +29,7 @@ def _hemisphere(n):
 
 def density(occupied):
     """Occupancy of the half-body lattice, softened for sampling. Compute once and pass to `occlusion`."""
-    return ndimage.gaussian_filter(occupied.astype(np.float32), 0.6)
+    return voxel.smoothed(occupied.astype(np.float32), 0.6)
 
 
 def _round(n, rays):
@@ -86,7 +86,7 @@ def freed(parts, poses, h=OPENED):
     in the one of them that shows it best than in the rest pose, both on a lattice of `h` metres. `poses`: the skin
     matrices of each, in which left and right move alike. A muscle that another covers at rest is dark; where a raised
     arm draws that one off it, it would show as a black hole."""
-    from . import meshops, pose, voxel
+    from . import meshops, pose
 
     F, at = [], 0
     for V, _, faces, *_ in parts:
@@ -116,7 +116,7 @@ def border_field(label, radius=2, blur=1.2):
     highest = ndimage.maximum_filter(label, size=size)
     lowest = ndimage.minimum_filter(np.where(label == 0, big, label), size=size)
     interface = (lowest != big) & (highest != lowest)
-    return ndimage.gaussian_filter(interface.astype(np.float32), blur)
+    return voxel.smoothed(interface.astype(np.float32), blur)
 
 
 def borders(points, field, grid):

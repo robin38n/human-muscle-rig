@@ -1016,8 +1016,8 @@ def _assemble(log):
     skeleton = rig.build()
     meshes = geometry.load_meshes()
     bone_weights = rig.bone_weights(skeleton, meshes)
-    field_ = skin.body_field(log)
-    occ, smoothing, extremities = solid(body, skeleton, field_.structure_limb, log)
+    full = model.build(log)
+    occ, smoothing, extremities = solid(body, skeleton, full.structure_limb, log)
 
     def extremity(points):
         return extremity_distance(body, extremities, points)[0]
@@ -1031,7 +1031,7 @@ def _assemble(log):
     N = meshops.vertex_normals(V, F)
     occlusion = shading(body, occ, V, F, N, face_cell)
     del occ
-    full = model.build(log)
+    field_ = skin.body_field(log)  # not before: it takes 1.8 GB, beside what the surface needs
     joints, w = weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror, kinds, full)
     source, cell, faces = split(F, face_cell, mirror)
     layer = model.Layer(

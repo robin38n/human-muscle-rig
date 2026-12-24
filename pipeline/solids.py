@@ -63,13 +63,16 @@ def cone(grid, start, end, r0, r1):
 
 def ellipsoid(grid, centre, radii, axes, affine=None):
     """About the signed distance to an ellipsoid with the unit vectors `axes` (rows), its place given on the source."""
-    x = coords(grid)
-    if affine is not None:
-        x = affine(x)
-    q = [sum(axes[k][a] * (x[a] - centre[a]) for a in range(3)) for k in range(3)]
-    near = np.sqrt(sum((q[k] / radii[k]) ** 2 for k in range(3)))
-    slope = np.sqrt(sum((q[k] / radii[k] ** 2) ** 2 for k in range(3)))
-    return near * (near - 1) / np.maximum(slope, 1e-9)
+
+    def off(*x):
+        if affine is not None:
+            x = affine(x)
+        q = [sum(axes[k][a] * (x[a] - centre[a]) for a in range(3)) for k in range(3)]
+        near = np.sqrt(sum((q[k] / radii[k]) ** 2 for k in range(3)))
+        slope = np.sqrt(sum((q[k] / radii[k] ** 2) ** 2 for k in range(3)))
+        return near * (near - 1) / np.maximum(slope, 1e-9)
+
+    return in_slabs(off, *coords(grid))
 
 
 def distance(mesh, grid, inside, band=1.6, reach=np.inf):
