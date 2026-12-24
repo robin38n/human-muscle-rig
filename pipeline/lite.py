@@ -13,7 +13,7 @@ from scipy import ndimage, sparse
 from scipy.spatial import ConvexHull, cKDTree
 from skimage import measure
 
-from . import catalog, geometry, kept, meshops, model, rig, shade, skin, strung, voxel
+from . import catalog, geometry, kept, meshops, model, parallel, rig, shade, skin, strung, voxel
 from .paths import BODY, BUILD, build_of
 
 TRIANGLES = 36_750  # the whole surface after decimation
@@ -131,19 +131,19 @@ def _head(body, occ):
     jaw = label == body.number["mandible"]
     other = (label > 0) & (label != body.number["head"]) & ~jaw
     h = body.grid.h
-    on_other = ndimage.distance_transform_edt(~other) * h
-    on_jaw = ndimage.distance_transform_edt(~jaw) * h
+    on_other = voxel.distance(other) * h
+    on_jaw = voxel.distance(jaw) * h
     soft = other & ~body.is_bone[label]
-    above = ndimage.distance_transform_edt(~(soft & ~head)) * h  # height above the neck and what lies round it
-    outer = ndimage.distance_transform_edt(head) * h < NECK_LAYER
+    above = voxel.distance(soft & ~head) * h  # height above the neck and what lies round it
+    outer = voxel.distance(~head, NECK_LAYER / h + 1) * h < NECK_LAYER
     kept = head & ~(outer & (on_other < on_jaw) & (on_other > NECK * above))
     region = occ[block]
     region[(label == body.number["head"]) & ~kept] = False
     region |= kept
     # the head is smoothed as strongly as the full model's, fading out towards the neck
     # (all of it up to 8 mm outside, so that the head's surface is the smooth one throughout)
-    weight = np.clip(above / 0.02, 0, 1) * np.clip(3 - ndimage.distance_transform_edt(~kept) * h / 0.004, 0, 1)
-    return block, ndimage.gaussian_filter(weight.astype(np.float32), 2.0)
+    weight = np.clip(above / 0.02, 0, 1) * np.clip(3 - voxel.distance(kept, 0.012 / h + 1) * h / 0.004, 0, 1)
+    return block, voxel.smoothed(weight.astype(np.float32), 2.0)
 
 
 def extremity_regions(body, skeleton, structure_limb):
@@ -160,7 +160,7 @@ def extremity_regions(body, skeleton, structure_limb):
         nearest = ndimage.distance_transform_edt(label == 0, return_distances=False, return_indices=True)
         own &= structure_limb[label[tuple(nearest)]] == limbs.index(LIMB[kind]) + 1
         del nearest
-        out.append((kind, block, (ndimage.distance_transform_edt(~own) * body.grid.h).astype(np.float32)))
+        out.append((kind, block, (voxel.distance(own) * body.grid.h).astype(np.float32)))
     return out
 
 
@@ -178,8 +178,9 @@ def _extremities(body, occ, skeleton, structure_limb):
         tissue = occ[block]
         if kind == "foot":
             _toe_box(body, tissue, block, skeleton.positions[skeleton.index("foot_r")])
-        grown = ndimage.distance_transform_edt(~tissue) * h <= r
-        tissue |= grown & (ndimage.distance_transform_edt(grown) * h > r)
+        reach = CLOSE[kind] / h + 1
+        grown = voxel.distance(tissue, reach) * h <= r
+        tissue |= grown & (voxel.distance(~grown, reach) * h > r)
         if kind == "hand":
             fingers = (block, _fingers(body, block, skeleton.positions[skeleton.index("hand_r")]))
         out.append((kind, block, distance, np.clip(1 - distance / BLEND, 0, 1)))
@@ -297,8 +298,8 @@ def _toe_box(body, tissue, block, ankle):
         inside |= _in_hull(X, toe(d))
     for d, e in zip(digits, digits[1:]):
         inside |= _in_hull(X, np.concatenate([toe(d, TOE_GROOVE, TOE_NOTCH), toe(e, TOE_GROOVE, TOE_NOTCH)]))
-    core = ndimage.distance_transform_edt(inside) * h > TOE_ROUND
-    inside = ndimage.distance_transform_edt(~core) * h <= TOE_ROUND  # opened: the edges rounded
+    core = ~voxel.within(~inside, TOE_ROUND, h)
+    inside = voxel.within(core, TOE_ROUND, h)  # opened: the edges rounded
     # the toes' own tissue goes: everything ahead of the bases of their first phalanges
     first = bones["PP1"][0]
     front = np.cross(bones["PP5"][0] - first, [0.0, 1.0, 0.0])
@@ -311,8 +312,8 @@ def _toe_box(body, tissue, block, ankle):
 def _closed(occ, radius, h):
     """Close the crevices narrower than twice `radius`; at the midline the left side is mirrored in."""
     pad = int(np.ceil(2 * radius / h)) + 1
-    grown = ndimage.distance_transform_edt(~np.concatenate([occ, occ[::-1][:pad]], axis=0)) * h <= radius
-    return occ | (ndimage.distance_transform_edt(grown) * h > radius)[: occ.shape[0]]
+    grown = voxel.within(np.concatenate([occ, occ[::-1][:pad]], axis=0), radius, h)
+    return occ | ~voxel.within(~grown, radius, h)[: occ.shape[0]]
 
 
 def _blocks(a, f=COARSE):
@@ -321,6 +322,12 @@ def _blocks(a, f=COARSE):
     a = np.pad(a, pads)
     nx, ny, nz = (n // f for n in a.shape)
     return a.reshape(nx, f, ny, f, nz, f), pads
+
+
+def _filled(a, f=COARSE):
+    """How many of the voxels of every coarse block a mask holds."""
+    blocks = _blocks(a)[0]
+    return sum(blocks[:, i, :, j, :, k].astype(np.uint8) for i, j, k in np.ndindex(f, f, f))
 
 
 def _up(a, shape, f=COARSE):
@@ -333,20 +340,18 @@ def _up(a, shape, f=COARSE):
 def _evened(a, shape, f=COARSE):
     """A coarse field evened out and interpolated on the lattice, where `_up` leaves its blocks."""
     pad = (-shape[0]) % f
-    a = ndimage.zoom(ndimage.gaussian_filter(a.astype(np.float32), 1.0), f, order=1, grid_mode=True, mode="nearest")
+    a = ndimage.zoom(voxel.smoothed(a.astype(np.float32), 1.0), f, order=1, grid_mode=True, mode="nearest")
     return a[pad : pad + shape[0], : shape[1], : shape[2]]
 
 
 def _cavities_and_contacts(body, occ, skeleton, structure_limb, log):
     """Body cavities to fill and the gaps to carve where limbs only touch."""
     f = COARSE
-    tissue = _blocks(occ)[0].mean(axis=(1, 3, 5)) >= 0.5
-    skin_in = _blocks(body.inside)[0].mean(axis=(1, 3, 5)) >= 0.5
-    head = _blocks(body.label == body.number["head"])[0].any(axis=(1, 3, 5))
-    depth = ndimage.distance_transform_edt(skin_in) * body.grid.h * f
+    tissue, skin_in = (2 * _filled(a) >= f**3 for a in (occ, body.inside))
+    head = _filled(body.label == body.number["head"]) > 0
+    depth = voxel.distance(~skin_in) * body.grid.h * f
     cavity = skin_in & (depth > CAVITY) & ~tissue & ~head
-    sight = _skin_in_sight(_blocks(tissue)[0].any(axis=(1, 3, 5)), _blocks(skin_in)[0].all(axis=(1, 3, 5)),
-                           _blocks(cavity)[0].any(axis=(1, 3, 5)))  # fmt: skip
+    sight = _skin_in_sight(_filled(tissue) > 0, _filled(skin_in) == f**3, _filled(cavity) > 0)
     cavity &= _up(sight <= SIGHT_SHARE, cavity.shape)
     log(f"body cavities {cavity.sum() * (body.grid.h * f) ** 3 * 1e3:.1f} litres (half body)")
     limb, limbs = limbs_of(body, skeleton, structure_limb)
@@ -355,11 +360,13 @@ def _cavities_and_contacts(body, occ, skeleton, structure_limb, log):
     # the gap is a sheet halfway between a limb and the rest; across what filled the space between them the difference
     # of the two distances changes twice as fast as within either
     reach = np.where(body.label > 0, GAP / 2, GAP) / (body.grid.h * f)
-    for k, (name, joined) in enumerate(limbs, start=1):
-        mine, rest = (
-            np.maximum(ndimage.distance_transform_edt(~(tissue & part)) - 0.5, 0) for part in (limb == k, limb != k)
-        )
-        gap = solid & (np.abs(_evened(rest - mine, occ.shape)) < reach) & ~_up(joined, occ.shape)
+
+    def beside(limb_of):
+        k, (name, joined) = limb_of
+        mine, rest = (np.maximum(voxel.distance(tissue & part) - 0.5, 0) for part in (limb == k, limb != k))
+        return name, solid & (np.abs(_evened(rest - mine, occ.shape)) < reach) & ~_up(joined, occ.shape)
+
+    for name, gap in parallel.tmap(beside, enumerate(limbs, start=1)):
         carve |= gap
         log(f"limb {name}: {gap.sum()} voxels carved")
     legs = np.zeros_like(tissue)  # they part at the midline: each meets only its mirror image there
@@ -403,10 +410,10 @@ def _skin_in_sight(tissue, inside, candidates, reach=SIGHT_STEPS, rays=SIGHT_RAY
     the way counts as seeing.
     """
     at = np.argwhere(candidates).astype(np.float64)
-    seen = np.zeros(len(at))
     shape = np.array(tissue.shape)
-    for d in _directions(rays):
-        todo, p = np.arange(len(at)), at.copy()
+
+    def along(d):
+        seen, todo, p = np.zeros(len(at)), np.arange(len(at)), at.copy()
         for _ in range(reach):
             p += d
             i = np.round(p).astype(int)
@@ -420,8 +427,10 @@ def _skin_in_sight(tissue, inside, candidates, reach=SIGHT_STEPS, rays=SIGHT_RAY
             if not len(todo):
                 break
         seen[todo] += 1  # free space all the way
+        return seen
+
     share = np.zeros(candidates.shape)
-    share[tuple(at.astype(int).T)] = seen / rays
+    share[tuple(at.astype(int).T)] = sum(parallel.tmap(along, _directions(rays))) / rays
     return share
 
 
@@ -477,8 +486,9 @@ def surface(body, occ, smoothing, log=print, slit=None):
     metres into a slit at its cells, negative beside it) to cut from the solid, its edges round."""
     h = body.grid.h
     padded = np.concatenate([occ, occ[::-1][:PAD]], axis=0)
-    field = voxel.sdf(padded, h, smooth=0)
-    smooth = ndimage.gaussian_filter(field, SMOOTH)
+    far = voxel.felt(max([SMOOTH, *(sigma for *_, sigma in smoothing)]))
+    field = voxel.sdf(padded, h, smooth=0, reach=far, depth=far)
+    smooth = voxel.smoothed(field, SMOOTH)
     for block, weight, sigma in smoothing:
         stop = block[0].stop + (PAD if block[0].stop == occ.shape[0] else 0)
         wide = (slice(block[0].start, stop), *block[1:])
@@ -486,7 +496,7 @@ def surface(body, occ, smoothing, log=print, slit=None):
         w[: weight.shape[0]] = weight
         if stop > block[0].stop:
             w[weight.shape[0] :] = weight[::-1][:PAD]
-        strong = ndimage.gaussian_filter(field[wide], sigma, mode="nearest")
+        strong = voxel.smoothed(field[wide], sigma, "nearest")
         # stronger smoothing thins the solid, so its surface is taken a little further out (geometry stage)
         strong -= (sigma - SMOOTH) * h * 0.35
         smooth[wide] = (1 - w) * smooth[wide] + w * strong
@@ -516,11 +526,8 @@ def surface(body, occ, smoothing, log=print, slit=None):
 def collapse(V, F, ratio, part):
     """Quadric decimation to a share of the triangles that collapses only edges within `part` (of the vertices) and
     treats the two body sides alike."""
-    # isort: off
-    import bpy  # imported here: Blender loads only where meshes are simplified, and before bmesh
-    import bmesh
+    import bpy  # imported here: Blender loads only where meshes are simplified
 
-    # isort: on
     from . import blender_ops
 
     me = blender_ops._new_mesh("lite", V, F)
@@ -531,16 +538,10 @@ def collapse(V, F, ratio, part):
     mod.ratio, mod.vertex_group = ratio, "part"
     mod.use_symmetry, mod.symmetry_axis = True, "X"
     evaluated = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
-    bm = bmesh.new()
-    bm.from_mesh(evaluated.to_mesh())
+    V, F = blender_ops._read_mesh(evaluated.to_mesh())
     evaluated.to_mesh_clear()
-    out = bpy.data.meshes.new("lite_out")
-    bm.to_mesh(out)
-    bm.free()
-    V, F = blender_ops._read_mesh(out)
     bpy.data.objects.remove(ob)
-    for item in (out, me):
-        bpy.data.meshes.remove(item)
+    bpy.data.meshes.remove(me)
     return V, F
 
 
@@ -1015,7 +1016,7 @@ def _assemble(log):
     skeleton = rig.build()
     meshes = geometry.load_meshes()
     bone_weights = rig.bone_weights(skeleton, meshes)
-    field_ = skin.solve_field(skeleton, bone_weights, log)
+    field_ = skin.body_field(log)
     occ, smoothing, extremities = solid(body, skeleton, field_.structure_limb, log)
 
     def extremity(points):

@@ -12,9 +12,8 @@ the surface so two sides of a fold stay independent.
 import functools
 
 import numpy as np
-import yaml
-from scipy import ndimage
 
+from . import tables, voxel
 from .paths import BODIES, BODY, RIG
 
 PARTS = {"head": "skull", "hand": "hand_bones", "foot": "foot_bones"}  # segments given by places, that go with these
@@ -42,7 +41,7 @@ LEG = BONES["thigh"] + BONES["lower_leg"] + BONES["foot"]
 def load(body=BODY):
     """rig/subcutis.yaml; for another body than the male one its skin times the body's ratios (`subcutis` in
     rig/bodies/<body>.yaml) by segment."""
-    spec = yaml.safe_load(open(RIG / "subcutis.yaml", encoding="utf-8"))
+    spec = tables.read(RIG / "subcutis.yaml")
     spec["skin_ratio"] = {}
     if body != BODIES[0]:
         from . import shape
@@ -63,48 +62,47 @@ def _extent(mask, axis):
     return hit[0], hit[-1]
 
 
-def _nearest(where, values):
-    """`values` at the nearest voxel of the mask `where`, for every voxel."""
-    nearest = ndimage.distance_transform_edt(~where, return_distances=False, return_indices=True)
-    return values[tuple(nearest)]
-
-
 def segments(grid, part, parts, label, structure_limb, skeleton):
-    """Index into SEGMENTS of every voxel of the lattice (right half), by its nearest bone and, in the trunk, by its
-    place. A limb's bones count only where the nearest structure is its limb's (skin.Field.structure_limb): the
-    thigh beside the hand is the thigh's, the hip over the gluteal muscles the trunk's."""
+    """`of(index)`, which gives voxels (n, 3) of the lattice (right half) their index into SEGMENTS: by the nearest bone
+    of each and, in the trunk, by its place. A limb's bones count only where the nearest structure is its limb's
+    (skin.Field.structure_limb): the thigh beside the hand is the thigh's, the hip over the gluteal muscles the
+    trunk's."""
     assert list(skeleton.config["limbs"]) == ["upper_arm", "thigh"]  # structure_limb: 0 trunk, 1 arm, 2 leg
     sid = np.array([""] + [p[0] for p in parts])
     of_bone = np.full(len(sid), -1, np.int8)
     for name, bones in BONES.items():
         of_bone[np.isin(sid, bones)] = SEGMENTS.index(name)
-    bone = _nearest(part > 0, part)
-    limb = _nearest(label > 0, structure_limb[label])
     arm, leg = np.isin(sid, ARM), np.isin(sid, LEG)
-    for number, barred in ((0, arm | leg), (1, leg), (2, arm)):
-        wrong = (limb == number) & barred[bone]
-        if wrong.any():
-            bone[wrong] = _nearest((part > 0) & ~barred[part], part)[wrong]
-    del limb
-    out = of_bone[bone]
-    ys = grid.centers(1)
-    x = np.arange(part.shape[0]).reshape(-1, 1, 1)
-    y, z = ys.reshape(1, -1, 1), grid.centers(2).reshape(1, 1, -1)
+    bones, structures = voxel.Nearest(part > 0), voxel.Nearest(label > 0)
+    barred = ((0, arm | leg), (1, leg), (2, arm))
+    others = {number: voxel.Nearest((part > 0) & ~those[part]) for number, those in barred}
+    ys, zs = grid.centers(1), grid.centers(2)
     shoulder, hip = (skeleton.positions[skeleton.index(n)] for n in ("upper_arm_r", "thigh_r"))
-    t = np.clip((y - hip[1]) / (shoulder[1] - hip[1]), 0, 1)
-    front = z > hip[2] + t * (shoulder[2] - hip[2])  # the plane through hips and shoulders
     hip_bone = np.isin(part, np.flatnonzero(sid == "hip_bone"))
     xiphoid = ys[_extent(np.isin(part, np.flatnonzero(sid == "sternum")), 1)[0]]
     crest = ys[_extent(hip_bone, 1)[1]]
     above = hip_bone[:, np.searchsorted(ys, hip[1]) :]  # the ilium, above the hip joint: its most forward point
     spine = np.argwhere(above[:, :, _extent(above, 2)[1]])[:, 0].mean()  # is the anterior superior iliac spine
-    pelvis = np.isin(sid, ("hip_bone", "sacrum"))[bone]
-    trunk = out < 0
-    out[trunk & front & (y >= xiphoid)] = SEGMENTS.index("chest")
-    out[trunk & front & (y < xiphoid)] = SEGMENTS.index("abdomen")
-    out[trunk & ~front] = SEGMENTS.index("back")
-    out[trunk & pelvis & (y < crest) & (~front | (x < spine))] = SEGMENTS.index("buttocks")
-    return out
+
+    def of(index):
+        bone = part[tuple(bones(index).T)]
+        limb = structure_limb[label[tuple(structures(index).T)]]
+        for number, those in barred:
+            wrong = np.flatnonzero((limb == number) & those[bone])
+            bone[wrong] = part[tuple(others[number](index[wrong]).T)]
+        out = of_bone[bone]
+        x, y, z = index[:, 0], ys[index[:, 1]], zs[index[:, 2]]
+        t = np.clip((y - hip[1]) / (shoulder[1] - hip[1]), 0, 1)
+        front = z > hip[2] + t * (shoulder[2] - hip[2])  # the plane through hips and shoulders
+        pelvis = np.isin(sid, ("hip_bone", "sacrum"))[bone]
+        trunk = out < 0
+        out[trunk & front & (y >= xiphoid)] = SEGMENTS.index("chest")
+        out[trunk & front & (y < xiphoid)] = SEGMENTS.index("abdomen")
+        out[trunk & ~front] = SEGMENTS.index("back")
+        out[trunk & pelvis & (y < crest) & (~front | (x < spine))] = SEGMENTS.index("buttocks")
+        return out
+
+    return of
 
 
 def _on_trunk(V, trunk, body):

@@ -11,11 +11,10 @@ theirs where nothing pulls.
 from itertools import combinations
 
 import numpy as np
-import yaml
 from scipy.sparse import csr_matrix, diags, eye
 from scipy.spatial import cKDTree
 
-from . import meshops, pose
+from . import meshops, parallel, pose, tables
 from .paths import RIG
 
 JOINTS = 10  # joints a point may take weight from: the strongest within REACH of it over the skin
@@ -39,10 +38,11 @@ ALIKE = 0.004  # metres that a change of a whole joint costs such a point in eve
 ROUNDS = (300, 500, 120)  # steps with all joints, while that cost grows, and with the four each point keeps, each turn
 AGAIN = (60, 200, 80)  # the same from weights that were fitted before
 CONTACTS = 25  # steps after which the structures beneath are looked up again
+BESIDE = 400  # points that a thread works out at once, in all poses
 
 
 def load():
-    return yaml.safe_load((RIG / "drape.yaml").read_text("utf-8"))
+    return tables.read(RIG / "drape.yaml")
 
 
 def poses():
@@ -115,12 +115,14 @@ class _Sheet:
                               shape=(e, n), dtype=np.float32)  # fmt: skip
 
         self.steps = (step(1.0), step(-1.0), step(-1.0))
+        self.backs = [step.T.tocsr().astype(float) for step in self.steps]  # and from the edges back to their points
         self.area = np.bincount(np.r_[self.a, self.b], np.r_[area, area] / 2, minlength=n)
         self.degree = np.bincount(np.r_[self.a, self.b], np.r_[self.cost, self.cost], minlength=n)
         within = self.steps[1][~over]
         self.graph = within.T @ within.multiply(self.cost[~over, None]).tocsr()  # its Laplacian
         self.beside = eye(n, format="csr") - diags(1 / self.graph.diagonal()) @ self.graph  # the mean of its neighbours
         self.beside.data = np.maximum(self.beside.data, 0)
+        self.beneath = self.beside.T.tocsr()  # the same from a point to those that it is a neighbour of
 
 
 class Under:
@@ -135,21 +137,23 @@ class Under:
         near[near] = ((V[nearest[near]] - P[near]) * N[near]).sum(axis=1) > 0.6 * distance[near]
         P, N, joints, weights = P[near], N[near], joints[near], weights[near].astype(float)
         self.rest = cKDTree(P)
-        self.at, self.normal, self.trees = [], [], []
-        for M in poses_:
-            self.at.append(pose.skin(P, joints, weights, M).astype(np.float32))
+
+        def posed(M):
+            at = pose.skin(P, joints, weights, M).astype(np.float32)
             turned = [w[:, None] * np.einsum("nij,nj->ni", M[j, :3, :3], N) for j, w in zip(joints.T, weights.T)]
             n = np.sum(turned, axis=0)
-            self.normal.append((n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)).astype(np.float32))
-            self.trees.append(cKDTree(self.at[-1]))
+            return at, (n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)).astype(np.float32), cKDTree(at)
+
+        self.at, self.normal, self.trees = zip(*parallel.tmap(posed, poses_))
 
     def pull(self, x, depth):
         """For posed points x (n, poses, 3) of the depth they have at rest: where each is to go (n, poses, 3) and how
         much that counts (n, poses): out of what it sinks into, back to what it stands off."""
         to, much = np.zeros_like(x), np.zeros(x.shape[:2], np.float32)
         least, most = np.minimum(depth, LEAST), LOOSE[0] * depth + LOOSE[1]
-        for p, tree in enumerate(self.trees):
-            distance, k = tree.query(x[:, p], workers=-1)
+
+        def in_pose(p):
+            distance, k = self.trees[p].query(x[:, p])
             away = x[:, p] - self.at[p][k]
             out = (away * self.normal[p][k]).sum(axis=1)
             sunk = (out < least) & (distance < NEAR)
@@ -157,6 +161,8 @@ class Under:
             to[:, p] = x[:, p] + np.where(sunk[:, None], (least - out)[:, None] * self.normal[p][k], 0)
             to[off, p] = self.at[p][k[off]] + away[off] * (most[off] / distance[off])[:, None]
             much[:, p] = np.where(off, LIFT, np.where(sunk, SINK, 0))
+
+        parallel.tmap(in_pose, range(len(self.trees)))
         return to, much
 
 
@@ -175,7 +181,7 @@ def _healed(fit, sheet, M, H, moves, middle, twin, open_):
         wanted[np.ix_(middle, left)] = 0
         wanted *= open_
         found = 0
-        for i in np.flatnonzero(moves):
+        for i in np.flatnonzero(moves)[_out_of_line(fit[moves], wanted[moves], M, H[moves], middle[moves])]:
             joints = np.flatnonzero((wanted[i] > 0.004) | (fit[i] > 0))
             places = _places(M, joints, H[i], middle[i])
             target = wanted[i, joints] @ places / wanted[i, joints].sum()
@@ -204,6 +210,22 @@ def _healed(fit, sheet, M, H, moves, middle, twin, open_):
     return fit, len(healed)
 
 
+def _out_of_line(fit, wanted, M, H, middle):
+    """Which points the poses may move OUT_OF_LINE or further from where the weights `wanted` would take them with those
+    of the joints that count there, as `_healed` measures it: all it finds, and those within rounding of it."""
+    counts = (wanted > 0.004) | (fit > 0)
+    apart = np.where(counts, fit - wanted / np.where(counts, wanted, 0).sum(axis=1, keepdims=True), 0)
+    used = np.flatnonzero(apart.any(axis=0))
+
+    def moved(posed):
+        turned = (apart[:, used] @ posed[used, :3].reshape(len(used), -1)).reshape(-1, 3, 4)
+        way = np.einsum("nab,nb->na", turned, H)
+        way[middle, 0] = 0
+        return (way * way).sum(axis=1)
+
+    return np.max(parallel.tmap(moved, M), axis=0) > (0.999 * OUT_OF_LINE) ** 2
+
+
 def _places(M, joints, point, middle):
     """Where each of `joints` alone would take a point in every pose, a row each; in the `middle` both sides' do."""
     places = np.einsum("pjab,b->jpa", M[:, joints, :3], point)
@@ -230,7 +252,11 @@ def _nearest_mix(B, target):
 
 class _Fit:
     """The search for the weights of the points of a sheet: `joints` those each may take weight from, `start` the
-    weights they came with, both a row a point."""
+    weights they came with, both a row a point.
+
+    A step is worked out in threads, each over some of the poses, of the points or of the joints. Every sum runs over
+    the edges of a point, over its poses or over its joints and stays whole within one part, so that how the work is
+    divided changes no bit of the result."""
 
     def __init__(self, sheet, M, H, joints, start, middle, moves, under, depth, price):
         self.sheet, self.joints, self.start, self.moves = sheet, joints, start, moves
@@ -238,14 +264,21 @@ class _Fit:
         n, k = joints.shape
         # where each joint alone would take a point, from the mean of them
         A = np.empty((n, len(M), 3, k), np.float32)
-        for p, posed in enumerate(M):
-            A[:, p] = np.einsum("nkij,nj->nik", posed[joints][:, :, :3], H)
+
+        def alone(p):
+            A[:, p] = np.einsum("nkij,nj->nik", M[p][joints][:, :, :3], H)
+
+        parallel.tmap(alone, range(len(M)))
         A[middle, :, 0] = 0
         self.centre = A.mean(axis=3)
         self.places = A - self.centre[..., None]
-        self.alike = np.einsum("npck,npcl->nkl", self.places, self.places) / len(M)  # how the places go together
         self.used, column = np.unique(joints, return_inverse=True)
-        self.at = np.repeat(np.arange(n), k), column.ravel()
+        self.at = np.repeat(np.arange(n), k) * len(self.used) + column.ravel()
+        self.poses = parallel.runs(len(M), max(parallel.BLOCK // len(sheet.length), 1))
+        self.rows = parallel.runs(n, BESIDE)
+        self.columns = parallel.runs(len(self.used), -(-len(self.used) // parallel.jobs()))
+        alike = parallel.tmap(lambda r: np.einsum("npck,npcl->nkl", self.places[r], self.places[r]), self.rows)
+        self.alike = np.concatenate(alike) / len(M)  # how the places go together
         size = np.linalg.eigvalsh(self.alike)[:, -1]
         self.fair = FAIR * sheet.degree
         steep = abs(sheet.graph) @ ((abs(sheet.graph) @ np.ones(n)) / sheet.area)
@@ -254,22 +287,75 @@ class _Fit:
 
     def spread(self, values):
         """Values by a point's joints as columns of all joints."""
-        full = np.zeros((len(values), len(self.used)))
-        np.add.at(full, self.at, values.ravel())
-        return full
+        full = np.zeros(len(values) * len(self.used))
+        full[self.at] = values.ravel()  # a point has each of its joints once
+        return full.reshape(len(values), -1)
 
-    def beyond(self, values, takes):
+    def beyond(self, values, takes, each=parallel.tmap):
         """Whether a point has four stronger joints than each of its own, by how far it would move without one, taken
-        with the points round it: they are to keep the same ones. `takes`: how many of the four each counts as."""
+        with the points round it: they are to keep the same ones. `takes`: how many of the four each counts as;
+        `each(fn, parts)` runs a function over parts of the work in threads."""
         mix = np.einsum("nkl,nl->nk", self.alike, values)
         away = np.einsum("nkk->nk", self.alike) - 2 * mix + (values * mix).sum(axis=1)[:, None]
         full = self.spread(values * np.sqrt(np.maximum(away, 0.003**2)))
-        for _ in range(AROUND):
-            full = (full + self.sheet.beside @ full) / 2
-        order = np.argsort(-full[self.at].reshape(values.shape), axis=1, kind="stable")
+
+        def evened(part):
+            own = full[:, part]
+            for _ in range(AROUND):
+                own = (own + self.sheet.beside @ own) / 2
+            full[:, part] = own
+
+        each(evened, self.columns)
+        order = np.argsort(-full.ravel()[self.at].reshape(values.shape), axis=1, kind="stable")
         out = np.empty(values.shape, bool)
         np.put_along_axis(out, order, np.cumsum(np.take_along_axis(takes, order, axis=1), axis=1) > 4, axis=1)
         return out
+
+    def _stretched(self, x):
+        """Of points `x` in some poses: (the edges between them, axis by axis, their lengths, how much longer they are
+        than at rest, what that costs)."""
+        sheet = self.sheet
+        spans = [step @ x[..., c] for c, step in enumerate(sheet.steps)]
+        now = np.sqrt(sum(s * s for s in spans))
+        change = now - sheet.length[:, None]
+        return spans, now, change, sheet.cost[:, None] * np.where(change > 0, 1, SHRUNK)
+
+    def _pull(self, x, to, much, force, each):
+        """What the stretched edges and the structures beneath do to the points `x` in every pose, into `force`."""
+        sheet = self.sheet
+
+        def pulled(part):
+            spans, now, change, cost = self._stretched(x[:, part])
+            pull = 2 * cost * change / np.maximum(now, 1e-9)
+            g = np.stack([back @ (pull * s) for back, s in zip(sheet.backs, spans)], axis=-1).astype(np.float32)
+            g += (2 * sheet.area[:, None] * much[:, part])[..., None] * (x[:, part] - to[:, part])
+            force[:, part] = g
+
+        each(pulled, self.poses)
+
+    def _uneven(self, y, alone, each):
+        """How far the weights `y` run unevenly from point to point, as columns of all joints: by where that takes the
+        points, and unless `alone` by how they step and bend."""
+        sheet, full = self.sheet, self.spread(y)
+        off, even = np.empty_like(full), np.zeros_like(full)
+
+        def apart(part):
+            own = full[:, part]
+            off[:, part] = own - sheet.beside @ own
+            if not alone:
+                bend = sheet.graph @ own
+                even[:, part] = SMOOTH * bend + EVEN * (sheet.graph @ (bend / sheet.area[:, None]))
+
+        each(apart, self.columns)
+        off = off.ravel()[self.at].reshape(y.shape)
+        off = self.spread(self.fair[:, None] * np.einsum("nkl,nl->nk", self.alike, off))
+
+        def back(part):
+            own = off[:, part]
+            even[:, part] = own - sheet.beneath @ own + even[:, part]
+
+        each(back, self.columns)
+        return even.ravel()[self.at].reshape(y.shape)
 
     def descend(self, w, steps, barred, takes=None, alone=False):
         """The weights after so many steps of accelerated descent from `w`; those `barred` stay none. With `takes` the
@@ -278,37 +364,36 @@ class _Fit:
         the mean strain at the end."""
         sheet, poses_ = self.sheet, self.places.shape[1]
         w = before = _simplex(np.where(barred, -1e3, w))
-        speed = 1.0
-        for k in range(steps):
-            faster = (1 + np.sqrt(1 + 4 * speed**2)) / 2
-            y = w + (speed - 1) / faster * (w - before)
-            x = self.centre + np.einsum("npck,nk->npc", self.places, y.astype(np.float32))
-            if k % CONTACTS == 0:
-                to, much = self.under.pull(x, self.depth)
-            spans = [step @ x[..., c] for c, step in enumerate(sheet.steps)]
-            now = np.sqrt(sum(s * s for s in spans))
-            change = now - sheet.length[:, None]
-            cost = sheet.cost[:, None] * np.where(change > 0, 1, SHRUNK)
-            pull = 2 * cost * change / np.maximum(now, 1e-9)
-            g = np.stack([step.T @ (pull * s) for step, s in zip(sheet.steps, spans)], axis=-1).astype(np.float32)
-            g += (2 * sheet.area[:, None] * much)[..., None] * (x - to)
-            slope = np.einsum("npck,npc->nk", self.places, g) / poses_
-            full = self.spread(y)
-            off = (full - sheet.beside @ full)[self.at].reshape(slope.shape)
-            off = self.spread(self.fair[:, None] * np.einsum("nkl,nl->nk", self.alike, off))
-            even = off - sheet.beside.T @ off
-            if not alone:
-                bend = sheet.graph @ full
-                even += SMOOTH * bend + EVEN * (sheet.graph @ (bend / sheet.area[:, None]))
-                slope += 2 * STAY * sheet.area[:, None] * (y - self.start)
-            slope += 2 * even[self.at].reshape(slope.shape) + self.price * sheet.area[:, None]
-            if takes is not None:
-                slope += SPARE * min(1.0, 1.5 * k / steps) * sheet.area[:, None] * self.beyond(y, takes)
-            new = _simplex(np.where(barred, -1e3, y - slope / self.bound[:, None]))
-            new[~self.moves] = w[~self.moves]
-            if ((y - new) * (new - w)).sum() > 0:  # the momentum points uphill: begin it anew
-                faster = 1.0
-            before, w, speed = w, new, faster
+        speed, x, force = 1.0, np.empty_like(self.centre), np.empty_like(self.centre)
+
+        def posed(part):
+            x[part] = self.centre[part] + np.einsum("npck,nk->npc", self.places[part], y[part].astype(np.float32))
+
+        def by_joint(part):
+            return np.einsum("npck,npc->nk", self.places[part], force[part])
+
+        with parallel.threads() as pool:
+            each = lambda fn, parts: list(pool.map(fn, parts))  # noqa: E731
+            for k in range(steps):
+                faster = (1 + np.sqrt(1 + 4 * speed**2)) / 2
+                y = w + (speed - 1) / faster * (w - before)
+                each(posed, self.rows)
+                if k % CONTACTS == 0:
+                    to, much = self.under.pull(x, self.depth)
+                self._pull(x, to, much, force, each)
+                slope = np.concatenate(each(by_joint, self.rows)) / poses_
+                if not alone:
+                    slope += 2 * STAY * sheet.area[:, None] * (y - self.start)
+                slope += 2 * self._uneven(y, alone, each) + self.price * sheet.area[:, None]
+                if takes is not None:
+                    beyond = self.beyond(y, takes, each)
+                    slope += SPARE * min(1.0, 1.5 * k / steps) * sheet.area[:, None] * beyond
+                new = _simplex(np.where(barred, -1e3, y - slope / self.bound[:, None]))
+                new[~self.moves] = w[~self.moves]
+                if ((y - new) * (new - w)).sum() > 0:  # the momentum points uphill: begin it anew
+                    faster = 1.0
+                before, w, speed = w, new, faster
+        _, _, change, cost = self._stretched(x)
         share = np.average((change > sheet.length[:, None]).mean(axis=1), weights=sheet.cost * sheet.length**2)
         return w, share, np.sqrt((cost * change**2).sum() / poses_ / sheet.area.sum())
 

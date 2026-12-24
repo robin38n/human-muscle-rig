@@ -154,7 +154,7 @@ def grafted(V, F, occ, grid, rough, drawn, log=print):
     tree, label = cKDTree(V[used]), label[used]
 
     def owner(points):
-        return label[tree.query(np.c_[-np.abs(points[:, 0]), points[:, 1:]])[1]]
+        return label[tree.query(np.c_[-np.abs(points[:, 0]), points[:, 1:]], workers=-1)[1]]
 
     V, F = meshops.symmetrize_x(V, F)
     if meshops.edge_stats(F) != (0, 0):
@@ -348,7 +348,7 @@ def _zones(V, owner, count):
     nearest, beside = np.full(len(body), SEAM), np.zeros(len(body), zone.dtype)
     for number in (*range(1, len(detail.PARTS) + 1), count - 1):
         if (zone == number).any():
-            off = cKDTree(V[zone == number]).query(V[body], distance_upper_bound=SEAM)[0]
+            off = cKDTree(V[zone == number]).query(V[body], distance_upper_bound=SEAM, workers=-1)[0]
             beside[off < nearest] = number
             nearest = np.minimum(nearest, off)
     zone[body] = beside
@@ -369,8 +369,8 @@ def _decimated(V, F, owner, targets):
 def _met(V, F):
     """The points where a skin reaches into itself or two folds of it have come to share an edge."""
     edges = np.sort(np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]), axis=1)
-    edges, faces = np.unique(edges, axis=0, return_counts=True)
-    return np.union1d(meshops.crossing(V, F), edges[faces != 2])
+    first, which = meshops.unique_rows(edges)
+    return np.union1d(meshops.crossing(V, F), edges[first[np.bincount(which) != 2]])
 
 
 def _apart(V, F, dense, owner, log):

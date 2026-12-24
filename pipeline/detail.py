@@ -9,12 +9,10 @@ scan ran together, round their bones. On another body than the source's all of i
 import functools
 
 import numpy as np
-import yaml
-from scipy import ndimage
 
-from . import bp3d, ear, eyes, geometry, lids, meshops, voxel
+from . import bp3d, ear, eyes, geometry, lids, meshops, parallel, tables, voxel
 from .paths import BODIES, BODY, CARRIED, CATALOG, build_of
-from .solids import FINE, cone, coords, distance, ellipsoid, joined, lattice, without
+from .solids import FINE, cone, coords, distance, ellipsoid, in_slabs, joined, lattice, without
 
 PARTS = ("head", "hand", "foot")
 LIPS, BROWS = ("FJ2814", "subdivision of mouth"), ("FJ2812", "eyebrow")
@@ -25,11 +23,12 @@ CREASE = 0.0015  # metres over which the crease is rounded where the skin rises 
 VERMILION, BROW = 0.0005, 0.0012  # metres off the source's lips and brows that count as theirs
 HAIR = 0.0006  # and the furthest that the brows of a carried body stand off its skin: beyond that it shows through them
 NAIL_UP = 0.35  # a nail lies this far over the digit's axis, in halves of its width
+OFF = 32  # voxels outside a solid (20 mm) from which on its distance has no part in where the skin comes to lie
 
 
 @functools.cache
 def spec():
-    return yaml.safe_load(open(CATALOG / "skin.yaml", encoding="utf-8"))
+    return tables.read(CATALOG / "skin.yaml")
 
 
 # ------------------------------------------------------------------------------------------------- the body at work
@@ -123,11 +122,12 @@ def head(cut):
     wall = voxel.surface(V, F, g)  # and what it encloses
     work = np.pad(np.concatenate([wall, wall[::-1][:1]]), 1)
     work[:, :2] = work[-1] = True  # neck and midline
-    filled = ndimage.binary_fill_holes(work)[1:-1, 1:-1, 1:-1][: g.shape[0]]
+    filled = voxel.filled(work, levels=False)[1:-1, 1:-1, 1:-1][: g.shape[0]]
     if filled.mean() < 0.15:
         raise RuntimeError("The skin of the head does not close")
-    field = joined(distance((V, F), g, filled), distance(right, g, voxel.voxelize(*right, g)), 0.0012)
-    mouth = ndimage.gaussian_filter(distance(lips, g, voxel.voxelize(*lips, g)), 1.0)
+    field = joined(distance((V, F), g, filled, reach=OFF), distance(right, g, voxel.voxelize(*right, g), reach=OFF),
+                   0.0012)  # fmt: skip
+    mouth = voxel.smoothed(distance(lips, g, voxel.voxelize(*lips, g), reach=OFF), 1.0)
     field = joined(field, mouth - 0.0002, 0.0006)
     for name, sid in (("nostril", "nasal_cartilages"), ("meatus", "auricle")):
         hole = own[name]
@@ -192,7 +192,24 @@ def foot(cut):
     bones = np.concatenate([V_ for _, V_, _ in geometry.load_meshes()["foot_bones"]])
     here = (V[:, 0] < 0) & (V[:, 1] < cut + 0.01) & (np.abs(V[:, 0] - bones[:, 0].mean()) < 0.10)
     g = lattice(V[here].min(axis=0) - 0.006, [V[here, 0].max(), cut + 0.006, V[here, 2].max() + 0.006])
-    field = distance((V, F), g, _within(V, F, g))
+    field = distance((V, F), g, _within(V, F, g), reach=OFF)
+    single, beyond = np.empty(g.shape), np.empty(g.shape)
+
+    def across(part):
+        single[part], beyond[part] = _apart(voxel.Grid((g.lo[0] + part.start, *g.lo[1:]),
+                                                       (part.stop - part.start, *g.shape[1:]), g.h), own)  # fmt: skip
+
+    parallel.tmap(across, parallel.runs(g.shape[0], max(parallel.BLOCK // (g.shape[1] * g.shape[2]), 1)))
+    beyond = voxel.smoothed(beyond, 0.0015 / FINE)
+    # the scan's one mass slopes down to the webs from half a phalanx behind them and ends there
+    slope = lambda ahead: np.maximum(ahead + own["slope"] / 1000 * scale("foot_bones"), 0) * own["fall"]  # noqa: E731
+    mass = in_slabs(lambda field, ahead: field + slope(ahead), field, beyond)
+    return g, joined(without(mass, -beyond, 0.004), single, own["round"] / 1000)
+
+
+def _apart(g, own):
+    """On a slab of the foot's lattice: (signed distance to the five toes, each round its bones, metres in front of the
+    web beside the nearest of them)."""
     x, size, digits = coords(g), scale("foot_bones"), _toes()
     sole = there("foot_bones", np.array(own["sole_at"]) / 1000)[1]
     toes = []
@@ -213,23 +230,16 @@ def foot(cut):
         r = soft["pulp"] / 1000 * size
         toe = joined(toe, cone(g, pulp, pulp + 1e-6, r, r), 0.003)
         toes.append(without(toe, x[1] - sole, 0.003))  # the sole flattens it
-    ahead = before_webs(x, digits)
     toes = np.stack([np.broadcast_to(t, g.shape) for t in toes])
-    nearest = toes.argmin(axis=0)
-    beyond = np.take_along_axis(np.stack([np.broadcast_to(a, g.shape) for a in ahead]), nearest[None], axis=0)[0]
-    beyond = ndimage.gaussian_filter(beyond, 0.0015 / FINE)  # metres in front of the webs
-    gap = own["gap"] / 1000
-    order = np.sort(toes, axis=0)
-    single = np.maximum(order[0], (order[0] - order[1] + gap) / 2)  # two toes keep a gap between them
-    # the scan's one mass slopes down to the webs from half a phalanx behind them and ends there
-    slope = np.maximum(beyond + own["slope"] / 1000 * size, 0) * own["fall"]
-    return g, joined(without(field + slope, -beyond, 0.004), single, own["round"] / 1000)
+    ahead = np.stack([np.broadcast_to(a, g.shape) for a in before_webs(x, digits)])
+    first, second = np.partition(toes, 1, axis=0)[:2]
+    single = np.maximum(first, (first - second + own["gap"] / 1000) / 2)  # two toes keep a gap between them
+    return single, np.take_along_axis(ahead, toes.argmin(axis=0)[None], axis=0)[0]
 
 
 def _within(V, F, g):
     """The voxels inside the source's skin, a thin closed wall: what the wall encloses, slice by slice."""
-    wall = voxel.voxelize(V, F, g) | voxel.surface(V, F, g)
-    return np.stack([ndimage.binary_fill_holes(wall[:, j]) for j in range(wall.shape[1])], axis=1)
+    return voxel.filled(voxel.voxelize(V, F, g) | voxel.surface(V, F, g))
 
 
 def hand(cut, wrist):
@@ -240,7 +250,7 @@ def hand(cut, wrist):
     lo = np.minimum(bones.min(axis=0) - 0.02, ring.min(axis=0) - 0.004)
     hi = np.maximum(bones.max(axis=0) + 0.022, ring.max(axis=0) + 0.004)
     g = lattice(lo, [hi[0], cut + 0.006, hi[2]])
-    return g, distance((V, F), g, _within(V, F, g))
+    return g, distance((V, F), g, _within(V, F, g), reach=OFF)
 
 
 def padded(field, grid, drawn):
@@ -253,7 +263,8 @@ def padded(field, grid, drawn):
             near |= voxel.surface(V, F, grid)
         if not near.any():
             continue
-        away = ndimage.distance_transform_edt(~near).astype(np.float32) * grid.h
+        reach = (clear + CREASE) / grid.h + OFF
+        away = np.minimum(voxel.distance(near, reach), reach).astype(np.float32) * grid.h
         del near
         find = meshops.triangle_tree(*meshops.merge(meshes)).find_nearest
         close = np.argwhere((away < clear + 2.5 * grid.h) & (field > -2.5 * grid.h))
@@ -262,6 +273,7 @@ def padded(field, grid, drawn):
     return field
 
 
+@functools.cache
 def cuts():
     """{part: (height at which its skin begins, whether it lies above that, a point in the limb there)}."""
     bones = geometry.load_meshes()

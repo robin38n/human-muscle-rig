@@ -135,10 +135,11 @@ def _lattice(body):
     return out
 
 
-def _distance(occ, h):
-    """Distance in metres to the structures as drawn, the left half mirrored in."""
+def _distance(occ, h, reach):
+    """Distance in metres to the structures as drawn, the left half mirrored in; past `reach` metres only that it is
+    more."""
     whole = np.concatenate([occ, occ[::-1][: lite.PAD]], axis=0)
-    return ndimage.distance_transform_edt(~whole)[: len(occ)].astype(np.float32) * h
+    return voxel.distance(whole, reach / h + 1)[: len(occ)].astype(np.float32) * h
 
 
 def _groin(body, lat, occ, log):
@@ -156,8 +157,8 @@ def _groin(body, lat, occ, log):
     wide = tuple(slice(a, b) for a, b in zip(wide_lo, wide_hi))
     region = occ[wide]
     region = np.concatenate([region, region[::-1]], axis=0)  # the block ends at the midline: the left side mirrored
-    fits = ndimage.distance_transform_edt(region) > r  # where the ball fits
-    opened = (ndimage.distance_transform_edt(~fits) <= r)[: occ[wide].shape[0]]
+    fits = voxel.distance(~region, r + 1) > r  # where the ball fits
+    opened = (voxel.distance(fits, r + 1) <= r)[: occ[wide].shape[0]]
     inner = tuple(slice(a - w, b - w) for a, b, w in zip(lo, hi, wide_lo))
     box = tuple(slice(a, b) for a, b in zip(lo, hi))
     taken = occ[box] & ~opened[inner]
@@ -179,20 +180,23 @@ def drawn_parts(body, m):
     """{part of detail.PARTS: [(V, F, metres the skin stays off them)]} of the structures the finer skin covers."""
     by_cell = {inst.cell: inst.structure for inst in m.instances}
     clear = detail.spec()["clear"]
+    parts = list(detail.cuts().items())  # of the trunk, the arm and the leg, as `structure_limb` counts them
     out = {part: [] for part in detail.PARTS}
     for layer in m.layers.values():
-        F = layer.F.astype(np.int64)
+        F, points = layer.F.astype(np.int64), layer.V.astype(np.float64)
         cells = layer.cell[F[:, 0]]
         for cell in np.unique(cells):
             s = by_cell.get(int(cell))
             if s is None or s.generate == "eye":  # a patch lies in its structure; the eyes shape the skin themselves
                 continue
-            V, own = meshops.compact(layer.V.astype(np.float64), F[cells == cell])
-            for (part, (y, above, _)), limb in zip(detail.cuts().items(), (0, 1, 2)):  # trunk, arm, leg
-                reaches = V[:, 1].max() > y - 0.03 if above else V[:, 1].min() < y + 0.03
-                distance = clear[part].get(s.id, clear[part]["rest"])
-                if reaches and m.structure_limb[body.number[s.id]] == limb and distance is not None:
-                    out[part].append((V, own, distance / 1000))
+            part, (y, above, _) = parts[m.structure_limb[body.number[s.id]]]
+            distance = clear[part].get(s.id, clear[part]["rest"])
+            if distance is None:
+                continue
+            own = F[cells == cell]
+            heights = points[own, 1]
+            if heights.max() > y - 0.03 if above else heights.min() < y + 0.03:
+                out[part].append((*meshops.compact(points, own), distance / 1000))
     return out
 
 
@@ -211,13 +215,13 @@ def _axilla(body, occ, skeleton, structure_limb, log=print):
     block = (across, along, slice(0, len(z)))
     labels = body.label[block]
     arm = structure_limb[labels] == 1
-    to_arm = ndimage.distance_transform_edt(~arm) * g.h
-    to_trunk = ndimage.distance_transform_edt((labels == 0) | arm) * g.h
-    aside = ndimage.gaussian_filter((to_arm - to_trunk) / 2, FOLD_EVEN / g.h, mode="nearest")
+    to_arm = voxel.distance(arm) * g.h
+    to_trunk = voxel.distance((labels != 0) & ~arm) * g.h
+    aside = voxel.smoothed((to_arm - to_trunk) / 2, FOLD_EVEN / g.h, "nearest")
     away = np.abs(aside)
     below = (shoulder[1] - y[along]) / (shoulder[1] - elbow[1])
     raw = occ[block]
-    soft = ndimage.gaussian_filter(raw.astype(np.float32), 0.004 / g.h, mode="nearest")
+    soft = voxel.smoothed(raw.astype(np.float32), 0.004 / g.h, "nearest")
     w = np.clip((0.02 - away) / 0.01, 0, 1) * np.clip((below[None, :, None] - 0.20) * 12, 0, 1)
     occ[block] = (1 - w) * raw + w * soft > 0.42
     # the room from midway to the nearer of the two, by height and depth
@@ -251,7 +255,7 @@ def _parted(body, solid, skeleton, structure_limb, log):
     solid = solid.copy()
     carve = np.zeros_like(solid)
     for k, (name, joined) in enumerate(limbs, start=1):
-        gap = solid & (limb == k) & ndimage.binary_dilation(solid & (limb != k)) & ~joined
+        gap = solid & (limb == k) & voxel.grown(solid & (limb != k)) & ~joined
         carve |= gap
         solid &= ~gap
         log(f"limb {name}: {gap.sum()} voxels carved")
@@ -265,14 +269,14 @@ def skin_solid(body, m, skeleton, structure_limb, regions, log=print):
     h = body.grid.h
     lat = _lattice(body)
     occ = body.inside.copy()
-    coarse = lite._blocks(occ)[0].mean(axis=(1, 3, 5)) >= 0.5
+    coarse = 2 * lite._filled(occ) >= lite.COARSE**3
     carve = lite._up(_parted(body, coarse, skeleton, structure_limb, log), occ.shape)
     # Above the elbow only the axillary fold parts. A boundary between deltoid and back is continuous skin.
     carve[:, body.grid.centers(1) >= skeleton.positions[skeleton.index("forearm_r"), 1]] = False
     occ &= ~carve
     del carve, coarse
     occ = _groin(body, lat, occ, log)
-    distance = _distance(_drawn(body, m), h)
+    distance = _distance(_drawn(body, m), h, CLEAR)
     padding = distance <= CLEAR
     x, y, z = (body.grid.centers(a) for a in range(3))
     for part, (cut, above, centre) in detail.cuts().items():  # towards the finer skin only as much as that keeps off
@@ -538,15 +542,15 @@ def _influences(V, W, skeleton):
     return joints, weights
 
 
-def _under(body, points, normals, field, default=0):
-    """Values of a lattice field (right half) UNDER metres beneath points of either side along their normals."""
-    p = points - normals * UNDER
+def _under(body, points, normals, segments, default=0):
+    """The segments (subcutis.segments) UNDER metres beneath points of either side along their normals."""
+    p, shape = points - normals * UNDER, body.label.shape
     p[:, 0] = -np.abs(p[:, 0])
     idx = np.round(body.grid.index(p)).astype(int)
-    idx[:, 0] = np.minimum(idx[:, 0], field.shape[0] - 1)  # the midline: the last column, not beyond it
-    ok = np.all((idx >= 0) & (idx < np.array(field.shape)), axis=1)
-    out = np.full(len(points), default, field.dtype)
-    out[ok] = field[tuple(idx[ok].T)]
+    idx[:, 0] = np.minimum(idx[:, 0], shape[0] - 1)  # the midline: the last column, not beyond it
+    ok = np.all((idx >= 0) & (idx < np.array(shape)), axis=1)
+    out = np.full(len(points), default, np.int8)
+    out[ok] = segments(idx[ok])
     return out
 
 
@@ -854,7 +858,7 @@ def _assemble(log):
     def region(P):
         """As `owner`, but that the skin round the end of a fold is a part of its own, the last."""
         part = owner(P)
-        part[(part == 0) & (fold.query(_right(P))[0] < FOLD_WIDE)] = len(TRIANGLES) - 1
+        part[(part == 0) & (fold.query(_right(P), workers=-1)[0] < FOLD_WIDE)] = len(TRIANGLES) - 1
         return part
 
     V, F = _refined(*graft.lidded(*graft.thinned(V, F, region, TRIANGLES, log), log), log)
@@ -874,7 +878,7 @@ def _assemble(log):
                            joints, weights, F.astype(np.uint32), cells, occlusion)  # fmt: skip
 
     seg = subcutis.segments(g, body.part, body.parts, body.label, limb, skeleton)
-    vertex_seg = _under(body, V, N, seg, np.int8(-1))
+    vertex_seg = _under(body, V, N, seg, -1)
     if (vertex_seg < 0).any():
         raise RuntimeError("Cannot assign a thickness outside the body's lattice")
     if form.spec():  # as carried it has his shape
@@ -930,7 +934,7 @@ def _assemble(log):
     for spec in (drape.load()["open"][0], unfold.poses()[0]):  # what a pose opens, no resting limb darkens
         opened = np.einsum("nj,jab,nb->na", W, drape.matrices(skeleton, spec)[:, :3], np.c_[V, np.ones(len(V))])
         views.append((opened, meshops.vertex_normals(opened, F)))
-    seen = [shade.among(P[right], n[right], P, F, FAR_SHADE, 96) for P, n in views]
+    seen = [shade.among(P[right], n[right], meshops.triangle_tree(P, F), FAR_SHADE, 96) for P, n in views]
     exposure[right] = seen[0]
     lit = unfold.lit(V, F, N, W, exposure, skeleton)
     lit[~right] = lit[mirror[~right]] * [-1.0, 1.0, 1.0]
@@ -969,7 +973,7 @@ def _assemble(log):
         return _beneath(V, F, N, lite.mirror_map(V), m, np.zeros(len(V), bool))
 
     def light(P, n, V, F):
-        return LIGHT + (1 - LIGHT) * shade.among(P, n, V, F, FAR_SHADE, 96)
+        return LIGHT + (1 - LIGHT) * shade.among(P, n, meshops.triangle_tree(V, F), FAR_SHADE, 96)
 
     def influences(V, W):
         return _influences(V, W, skeleton)

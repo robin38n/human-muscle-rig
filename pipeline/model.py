@@ -57,8 +57,8 @@ class Model:
     skeleton: rig.Skeleton
     layers: dict = field(default_factory=dict)
     instances: list = field(default_factory=list)
-    # {layer: which of its faces lie on the body's outside}, of a full model whose patches were cut as another body's
-    # (patches.apply); without, its own lattice says so
+    # {layer: which of its faces lie on the body's outside}, of a full model whose patches are cut (patches.apply): as
+    # the lattice of the body they were cut on says; before, one has to ask that
     outside: dict = field(default_factory=dict)
     structure_limb: np.ndarray | None = None  # lattice label to limb, retained for fitting the cover
 
@@ -121,15 +121,14 @@ def _shade_fine(listed, fine, log):
     lo, hi = (f(np.stack([f(item[0], axis=0) for item in own]), axis=0) for f in (np.min, np.max))
     reach = shade.DISTANCES[-1]
     beside = [i for i in listed if (i[0].max(axis=0) > lo - reach).all() and (i[0].min(axis=0) < hi + reach).all()]
-    V, F = meshops.merge([(item[0], item[2]) for item in beside])
-    right = {}
+    tree, right = meshops.triangle_tree(*meshops.merge([(item[0], item[2]) for item in beside])), {}
     for item in own:
         points, normals, ao, line, sid = item[0], item[1], item[6], item[7], item[8]
         side = points[:, 0] <= 1e-9
         if sid in right:  # the left twin, vertex by vertex the mirror image
             ao[:] = right[sid]
         else:
-            ao[side] = shade.among(points[side], normals[side], V, F) ** AO_GAMMA
+            ao[side] = shade.among(points[side], normals[side], tree) ** AO_GAMMA
             if side.all():
                 right[sid] = ao.copy()
             else:  # on the midline: the left half takes the right one's
@@ -144,7 +143,7 @@ def _assemble(log):
     meshes = geometry.load_meshes()
     skeleton = rig.build()
     bone_weights = rig.bone_weights(skeleton, meshes)
-    field_ = skin.solve_field(skeleton, bone_weights, log)
+    field_ = skin.body_field(log)
     grid, label, _, part, _, ids = geometry.load_body()
     number = {sid: i for i, sid in enumerate(ids, start=1)}  # lattice label of every structure
     density_all = shade.density(label > 0)
@@ -252,15 +251,18 @@ def _assemble(log):
                 if side == "l":  # the exact mirror image of the right side, weights included
                     V, F = meshops.mirror_x(V, F)
                     joints = np.where(weights > 0, skeleton.mirror[joints], 0).astype(np.uint16)
-                N = meshops.vertex_normals(V, F)
-                if s.layer == "bones":
-                    ao, line = shade.occlusion(V, N, density_bone, grid) ** AO_GAMMA, np.zeros(len(V))
-                else:
-                    ao, line = shade.occlusion(V, N, density_all, grid) ** AO_GAMMA, shade.borders(V, border, grid)
-                cells = np.full(len(V), cell, np.uint16)
+                N, cells = meshops.vertex_normals(V, F), np.full(len(V), cell, np.uint16)
+                ao, line = np.zeros((2, len(V)))
                 buckets[s.layer].append((V, N, F, joints, weights, cells, ao, line, s.id))
                 instance.triangles += len(F)
             model.instances.append(instance)
+    for name, items in buckets.items():
+        V, N = (np.concatenate([np.zeros((0, 3)), *(item[k] for item in items)]) for k in (0, 1))
+        ao = shade.occlusion(V, N, density_bone if name == "bones" else density_all, grid) ** AO_GAMMA
+        line = np.zeros(len(V)) if name == "bones" else shade.borders(V, border, grid)
+        ends = np.cumsum([len(item[0]) for item in items])[:-1]
+        for item, *shades in zip(items, np.split(ao, ends), np.split(line, ends)):
+            item[6][:], item[7][:] = shades
     # the lines between structures, on the outside only near another structure's outside (ADR 23)
     listed = [item for name in LAYER_ORDER for item in buckets[name]]
     offsets = np.cumsum([0] + [len(item[0]) for item in listed[:-1]])

@@ -18,13 +18,12 @@ the map for the places on the body that are written on the male one (`place`). M
 import functools
 
 import numpy as np
-import yaml
 from scipy import ndimage, sparse
 from scipy.interpolate import PchipInterpolator, RBFInterpolator
 from scipy.sparse.linalg import cg
 from scipy.spatial import cKDTree
 
-from . import bp3d, geometry, meshops, parallel, rig, skin, voxel
+from . import bp3d, geometry, meshops, parallel, rig, skin, tables, voxel
 from .lattice import Body, H
 from .paths import BODIES, BODY, BUILD, RIG, build_of
 
@@ -41,7 +40,7 @@ STEP = 0.95  # of what is left, per step of following the map back
 
 def load(body=BODY):
     """The file of a body: its ratios to the male source."""
-    return yaml.safe_load(open(RIG / "bodies" / f"{body}.yaml", encoding="utf-8"))
+    return tables.read(RIG / "bodies" / f"{body}.yaml")
 
 
 # ------------------------------------------------------------------------------------------------- bones
@@ -343,13 +342,17 @@ class Carried:
         landed = centres + shift.reshape(-1, 3)
         distance, nearest = cKDTree(landed).query(points, workers=-1)
         found = centres[nearest] + (points - landed[nearest]) / size
-        active = np.flatnonzero(distance < 2 * self.spacing)
-        for _ in range(rounds):
-            if not len(active):
-                break
-            delta = self(found[active], limb) - points[active]
-            found[active] -= STEP * delta
-            active = active[np.abs(delta).max(axis=1) > 1e-8]
+
+        def followed(active):
+            for _ in range(rounds):
+                if not len(active):
+                    break
+                delta = self(found[active], limb) - points[active]
+                found[active] -= STEP * delta
+                active = active[np.abs(delta).max(axis=1) > 1e-8]
+
+        near = np.flatnonzero(distance < 2 * self.spacing)
+        parallel.tmap(followed, [near[part] for part in parallel.runs(len(near), 50_000)])
         return found
 
     def coarser(self):
@@ -361,18 +364,18 @@ class Carried:
         return self.origin + self.spacing * np.array([first - 0.5, -0.5, -0.5])
 
 
-def _filled(moved, stretch, usable, origin, spacing):
+def _filled(moved, stretch, nearest, centres):
     """Per limb the shift of every cell, with a layer of mirrored cells beyond the midline, which nothing crosses.
 
-    moved: (nx, ny, nz, 3) where each cell's centre goes; stretch: (nx, ny, nz, 3, 3) the map's slope there, by which it
-    goes on beyond the limb's own cells (`usable`, per limb)."""
-    centres, out = _centres(moved.shape[:3], origin, spacing), []
-    for own in usable:
-        near = tuple(ndimage.distance_transform_edt(~own, return_distances=False, return_indices=True))
+    moved: (nx, ny, nz, 3) where each cell's centre, of `centres`, goes; stretch: (nx, ny, nz, 3, 3) the map's slope
+    there, by which it goes on beyond the limb's own cells; nearest: per limb, the one of those nearest to each cell."""
+
+    def of(near):
         there = moved[near] + np.einsum("...ij,...j->...i", stretch[near], centres - centres[near])
         shift = (there - centres).astype(np.float32)
-        out.append(np.concatenate([shift, shift[-1:] * np.float32([-1, 1, 1])]))
-    return out
+        return np.concatenate([shift, shift[-1:] * np.float32([-1, 1, 1])])
+
+    return parallel.tmap(of, nearest)
 
 
 def _centres(shape, origin, spacing):
@@ -549,7 +552,16 @@ class Tissue:
         """The map of a solve, to carry points by."""
         where, stretch = self.fixed.copy(), self.fixed_slope.copy()
         where[self.free], stretch[self.free] = moved, ask
-        return Carried(_filled(where, stretch, self.usable(), self.origin, self.spacing), self.origin, self.spacing)
+        return Carried(_filled(where, stretch, self.nearest, self.centres), self.origin, self.spacing)
+
+    @functools.cached_property
+    def nearest(self):
+        """Per limb, for every cell the nearest one that is `usable`, as indices."""
+
+        def to(own):
+            return tuple(ndimage.distance_transform_edt(~own, return_distances=False, return_indices=True))
+
+        return parallel.tmap(to, self.usable())
 
     def usable(self):
         """Per limb, the cells that hold its tissue or bones; close to a limb's joint it is one piece with the trunk."""
@@ -614,7 +626,7 @@ def carry_over(structures, log=print):
     of = dict(zip(skeleton.names, keys))
     key_of = {(s.id, p.key or s.id): bone_key(skeleton, of, s, p) for s in structures if s.layer == "bones"
               for p in s.parts}  # fmt: skip
-    field = skin.solve_field(skeleton, rig.bone_weights(skeleton, meshes), log, lattice)
+    field = skin.body_field(log, BODIES[0])
     limb = field.structure_limb
     tissue = Tissue(skeleton, field, lattice, maps, keys, [key_of[part] for part in lattice[4]], log)
     del field
@@ -639,37 +651,24 @@ def carry_over(structures, log=print):
     return _lattice(structures, lattice, geometry.load_solids(source), carried, tissue, limb, spec["stature"], log), out
 
 
-_shared = {}  # what the workers read: the source's lattice and the way back into it, mapped from disk
-
-
-def _share(folder, extra):
-    _shared.clear()
-    _shared.update(parallel.attach(folder), **extra)
-
-
-def _source_of(grid, limb):
-    """The points of the source that the voxels of a block of the carried lattice come from, (3, nx, ny, nz)."""
+def _source_of(grid, way, origin, spacing):
+    """The points of the source that the voxels of a block of the carried lattice come from, (3, nx, ny, nz), by the
+    `way` back into it of a limb."""
     at = np.meshgrid(*(grid.centers(a) for a in range(3)), indexing="ij")
-    at = [(c - o) / _shared["spacing"] - 0.5 for c, o in zip(at, _shared["origin"])]
-    way = _shared[f"back{limb}"]
+    at = [(c - o) / spacing - 0.5 for c, o in zip(at, origin)]
     return np.stack([ndimage.map_coordinates(way[..., k], at, order=1, mode="nearest") for k in range(3)])
 
 
-def _come_from(item):
-    """The voxels of the carried lattice that a structure takes: (block, flat indices into it, distances). Runs in a
-    worker; `_lattice` gives each voxel to the structure it lies deepest in, as the source's were given."""
-    label, limb, block, box = item
-    own = voxel.Grid(tuple(int(v) for v in np.add(_shared["lo"], box[0])), tuple(np.subtract(box[1], box[0])), H)
-    if label < 0:  # a solid meshed whole, kept beside the labels
-        occ = np.asarray(_shared["solid"])[tuple(slice(a, b) for a, b in zip(*box))]
-    else:
-        occ = np.asarray(_shared["label"][tuple(slice(a, b) for a, b in zip(*box))]) == label
+def _come_from(lo, occ, points):
+    """The voxels of a block of the carried lattice that a structure takes: (flat indices into it, distances).
+    `occ`: its solid in the source's lattice from the cell `lo` on, `points` where in the source the block's voxels
+    come from. `_lattice` gives each voxel to the structure it lies deepest in, as the source's were given."""
+    own = voxel.Grid(tuple(int(v) for v in lo), occ.shape, H)
     occ = np.pad(occ, 3)
     own = voxel.Grid(tuple(v - 3 for v in own.lo), occ.shape, H)
     if own.lo[0] + own.shape[0] > 0:  # up to the midline the solid goes on into its mirror image
         occ[-3:] = occ[-6:-3][::-1]
-    distance = voxel.sdf(occ, H, smooth=0)
-    points = _source_of(block, limb)
+    distance = voxel.sdf(occ, H, smooth=0, reach=3)
     at = [p / H - o - 0.5 for p, o in zip(points, own.lo)]
     d = ndimage.map_coordinates(distance, at, order=1, mode="nearest")
     found = np.flatnonzero(d <= 0)
@@ -698,14 +697,17 @@ def _lattice(structures, lattice, solids, carried, tissue, limb, size, log):
     pads = [((-n) % f, 0) if axis == 0 else (0, (-n) % f) for axis, n in enumerate(label.shape)]
     filled = skin._block_mean(inside.astype(np.float32), pads)
     within = np.zeros(new.shape, bool)
-    _shared.update({f"back{k}": b for k, b in enumerate(back)}, origin=new.origin, spacing=spacing)
-    for k, own in enumerate(tissue.usable()):
-        share = np.pad(np.where(own, filled, 0.0), ((0, 1), (0, 0), (0, 0)), mode="edge")
-        for y in range(0, new.shape[1], 100):
-            tall = min(100, new.shape[1] - y)
-            slab = voxel.Grid((new.lo[0], new.lo[1] + y, new.lo[2]), (new.shape[0], tall, new.shape[2]), H)
-            there = [(p - o) / spacing - 0.5 for p, o in zip(_source_of(slab, k), tissue.origin)]
-            within[:, y : y + 100] |= ndimage.map_coordinates(share, there, order=1, mode="constant") > 0.5
+    shares = [np.pad(np.where(own, filled, 0.0), ((0, 1), (0, 0), (0, 0)), mode="edge") for own in tissue.usable()]
+
+    def fill(part):
+        tall = part.stop - part.start
+        slab = voxel.Grid((new.lo[0], new.lo[1] + part.start, new.lo[2]), (new.shape[0], tall, new.shape[2]), H)
+        for way, share in zip(back, shares):
+            points = _source_of(slab, way, new.origin, spacing)
+            there = [(p - o) / spacing - 0.5 for p, o in zip(points, tissue.origin)]
+            within[:, part] |= ndimage.map_coordinates(share, there, order=1, mode="constant") > 0.5
+
+    parallel.tmap(fill, parallel.runs(new.shape[1], 50))
 
     body = Body(new, np.zeros(new.shape, np.uint16), np.full(new.shape, np.inf, np.float32), within, None)
     body.part = np.zeros(new.shape, np.uint16)
@@ -715,18 +717,13 @@ def _lattice(structures, lattice, solids, carried, tissue, limb, size, log):
 
     soft = [s for s in structures if s.layer != "bones" and s.id in body.index]
     boxes = ndimage.find_objects(label, max_label=len(ids))
-    jobs = []
+    jobs = []  # (structure, its number or -1, its limb, the first of its cells in the source's lattice, past the last)
     for s in soft:
         n = body.index[s.id]
         if boxes[n - 1] is not None:
             jobs.append((s.id, n, int(limb[n]), [b.start for b in boxes[n - 1]], [b.stop for b in boxes[n - 1]]))
-    whole = {}
-    for sid, (own, mask) in solids.items():  # the head's solid, in the source's lattice
-        if len(solids) > 1:
-            raise ValueError("one solid at a time")
+    for sid, (own, mask) in solids.items():  # the head's solid, meshed whole and kept beside the labels
         lo = np.subtract(own.lo, grid.lo)
-        whole = np.zeros(label.shape, bool)
-        whole[tuple(slice(a, a + n) for a, n in zip(lo, mask.shape))] = mask
         jobs.append((sid, -1, 0, lo.tolist(), (lo + mask.shape).tolist()))
 
     def block_of(k, lo, hi):
@@ -737,23 +734,24 @@ def _lattice(structures, lattice, solids, carried, tissue, limb, size, log):
         high = np.minimum(np.add(g.lo, g.shape), np.add(new.lo, new.shape))
         return voxel.Grid(tuple(int(v) for v in low), tuple(int(v) for v in np.maximum(high - low, 1)), H)
 
-    items = [(n, k, block_of(k, lo, hi), (lo, hi)) for _, n, k, lo, hi in jobs]
-    arrays = {f"back{k}": b for k, b in enumerate(back)}
-    with parallel.shared(label=label, solid=whole, **arrays) as folder:
-        extra = {"origin": new.origin, "spacing": spacing, "lo": np.array(grid.lo)}
-        found = parallel.imap(_come_from, items, _share, (folder, extra))
-        for (sid, n, *_), (_, _, block, _), (at, d) in zip(jobs, items, found):
-            at = np.unravel_index(at, block.shape)
-            own = block.slices_in(new)
-            if n < 0:
-                mask = np.zeros(block.shape, bool)
-                mask[at] = True
-                body.solid[sid] = (block, mask)
-                continue
-            win = d < body.dist[own][at]
-            at = tuple(a[win] for a in at)
-            body.label[own][at] = n
-            body.dist[own][at] = d[win]
+    def taken(job):
+        sid, n, k, lo, hi = job
+        block = block_of(k, lo, hi)
+        occ = solids[sid][1] if n < 0 else label[tuple(slice(a, b) for a, b in zip(lo, hi))] == n
+        return block, *_come_from(np.add(grid.lo, lo), occ, _source_of(block, back[k], new.origin, spacing))
+
+    for (sid, n, *_), (block, at, d) in zip(jobs, parallel.tmap(taken, jobs)):
+        at = np.unravel_index(at, block.shape)
+        own = block.slices_in(new)
+        if n < 0:
+            mask = np.zeros(block.shape, bool)
+            mask[at] = True
+            body.solid[sid] = (block, mask)
+            continue
+        win = d < body.dist[own][at]
+        at = tuple(a[win] for a in at)
+        body.label[own][at] = n
+        body.dist[own][at] = d[win]
     body.inside |= body.label > 0
     return body
 

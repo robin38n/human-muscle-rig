@@ -17,6 +17,7 @@ NEAR = (0.004, 0.007)  # metres from another structure's outside: a border darke
 NEAR_FINE = (0.0004, 0.0016)  # the same on the thin sheets and small parts of the face
 SAMPLE = 0.002  # metres between the points taken on the faces on the outside
 OPENED = 0.0025  # metres between the points of the lattice on which poses are compared (freed)
+TOGETHER = 8_000  # points whose rays a thread follows at once: what it holds of them stays in its core's cache
 
 
 def _hemisphere(n):
@@ -31,50 +32,52 @@ def density(occupied):
     return ndimage.gaussian_filter(occupied.astype(np.float32), 0.6)
 
 
-def occlusion(points, normals, density, grid):
-    """Fraction of sky visible from each vertex, 0 (buried) to 1 (open)."""
-    p = np.array(points, np.float64)
-    n = np.array(normals, np.float64)
-    flip = p[:, 0] > 0  # the lattice holds the right half: mirror left-side vertices onto it
-    p[flip, 0] *= -1
-    n[flip, 0] *= -1
-    # tangent frame per vertex
+def _round(n, rays):
+    """`rays` directions round each of the normals `n` (n, 3), one array after the other."""
     helper = np.where(np.abs(n[:, :1]) < 0.9, [[1.0, 0.0, 0.0]], [[0.0, 1.0, 0.0]])
     t = np.cross(n, helper)
     t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
     b = np.cross(n, t)
-    p0 = p + n * START
-
-    def cast(d):
-        direction = d[0] * t + d[1] * b + d[2] * n
-        blocked = np.zeros(len(p))
-        for dist in DISTANCES:
-            q = p0 + direction * dist
-            hit = ndimage.map_coordinates(density, grid.index(q).T, order=1, mode="nearest") > 0.5
-            blocked = np.maximum(blocked, hit * (1 - dist / (DISTANCES[-1] * 1.5)))  # near blockers count more
-        return 1 - blocked
-
-    return sum(parallel.tmap(cast, _hemisphere(RAYS))) / RAYS
+    return (d[0] * t + d[1] * b + d[2] * n for d in _hemisphere(rays))
 
 
-def among(points, normals, V, F, far=None, rays=RAYS):
-    """As `occlusion`, by rays against the meshes (V, F) themselves: for what is too thin for the lattice. `far`: metres
-    over which what blocks a ray counts less and less, down to nothing, so that no shadow has an edge; without it as
-    there. More `rays` make finer steps of shade."""
-    from . import meshops
+def _together(points, normals, share):
+    """What `share(points, normals)` finds of each point, so many of them at once."""
+    p, n = np.array(points, np.float64), np.array(normals, np.float64)
+    parts = parallel.tmap(lambda part: share(p[part], n[part]), parallel.runs(len(p), TOGETHER))
+    return np.concatenate([np.zeros(0), *parts])
 
-    tree = meshops.triangle_tree(V, F)
-    helper = np.where(np.abs(normals[:, :1]) < 0.9, [[1.0, 0.0, 0.0]], [[0.0, 1.0, 0.0]])
-    t = np.cross(normals, helper)
-    t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
-    b = np.cross(normals, t)
-    start, blocked = points + normals * START / 5, np.zeros(len(points))
-    for d in _hemisphere(rays):
-        directions = d[0] * t + d[1] * b + d[2] * normals
-        for i, (o, way) in enumerate(zip(start, directions)):
-            distance = tree.ray_cast(o, way, far or DISTANCES[-1])[3]
-            if distance is not None:
-                blocked[i] += 1 - distance / (far or DISTANCES[-1] * 1.5)
+
+def occlusion(points, normals, density, grid):
+    """Fraction of sky visible from each vertex, 0 (buried) to 1 (open)."""
+
+    def share(p, n):
+        flip = p[:, 0] > 0  # the lattice holds the right half: mirror left-side vertices onto it
+        p[flip, 0] *= -1
+        n[flip, 0] *= -1
+        p0, clear = p + n * START, 0
+        for direction in _round(n, RAYS):
+            blocked = np.zeros(len(p))
+            for dist in DISTANCES:
+                q = p0 + direction * dist
+                hit = ndimage.map_coordinates(density, grid.index(q).T, order=1, mode="nearest") > 0.5
+                blocked = np.maximum(blocked, hit * (1 - dist / (DISTANCES[-1] * 1.5)))  # near blockers count more
+            clear += 1 - blocked
+        return clear / RAYS
+
+    return _together(points, normals, share)
+
+
+def among(points, normals, tree, far=None, rays=RAYS):
+    """As `occlusion`, by rays against meshes themselves, given as their `meshops.triangle_tree`: for what is too thin
+    for the lattice. `far`: metres over which what blocks a ray counts less and less, down to nothing, so that no shadow
+    has an edge; without it as there. More `rays` make finer steps of shade."""
+    start, blocked = (points + normals * START / 5).tolist(), np.zeros(len(points))
+    reach = far or DISTANCES[-1]
+    for directions in _round(normals, rays):
+        met = (tree.ray_cast(o, way, reach)[3] for o, way in zip(start, directions.tolist()))
+        distance = np.fromiter((np.inf if d is None else d for d in met), float, len(start))
+        blocked += np.where(distance < np.inf, 1 - distance / (far or DISTANCES[-1] * 1.5), 0)
     return 1 - blocked / rays
 
 
@@ -153,10 +156,12 @@ def hidden(points, normals, code, V, F, face_code, size=0.01):
     count = stop - start
     q = np.repeat(qi, count)
     f = fi[np.repeat(start - np.cumsum(count) + count, count) + np.arange(count.sum())]
-    q, f = q[face_code[f] != code[q]], f[face_code[f] != code[q]]
-    hits, signed = [np.zeros(0, np.int64)], [np.zeros(0)]  # distance to each face met, negative leaving it
-    for s in range(0, len(q), 1_000_000):  # Möller-Trumbore, in chunks
-        qq, ff = q[s : s + 1_000_000], f[s : s + 1_000_000]
+    others = face_code[f] != code[q]
+    q, f = q[others], f[others]
+
+    def met(some):
+        """The points whose normal meets a face, and how far off, negative leaving it (Möller-Trumbore)."""
+        qq, ff = q[some], f[some]
         d, e1, e2 = normals[qq], B[ff] - A[ff], C[ff] - A[ff]
         p = np.cross(d, e2)
         det = (e1 * p).sum(1)
@@ -165,9 +170,10 @@ def hidden(points, normals, code, V, F, face_code, size=0.01):
         u, r = (t * p).sum(1) * inv, np.cross(t, e1)
         w, along = (d * r).sum(1) * inv, (e2 * r).sum(1) * inv
         hit = (u >= 0) & (w >= 0) & (u + w <= 1) & (along > 0) & (along <= INSIDE)
-        hits.append(qq[hit])
-        signed.append(np.where(det[hit] < 0, -along[hit], along[hit]))
-    hits, signed = np.concatenate(hits), np.concatenate(signed)
+        return qq[hit], np.where(det[hit] < 0, -along[hit], along[hit])
+
+    found = [met(slice(0)), *parallel.tmap(met, parallel.runs(len(q), parallel.BLOCK // 3))]
+    hits, signed = (np.concatenate(part) for part in zip(*found))
     order = np.lexsort((np.abs(signed), hits))
     hits, signed = hits[order], signed[order]
     first = np.r_[True, hits[1:] != hits[:-1]][: len(hits)]
@@ -195,30 +201,22 @@ def _samples(V, F, step=SAMPLE):
 
 def open_sky(points, normals, density, grid):
     """Share of RAYS directions around each normal along which the body's solid is not met within SKY."""
-    p = np.array(points, np.float64)
-    n = np.array(normals, np.float64)
-    helper = np.where(np.abs(n[:, :1]) < 0.9, [[1.0, 0.0, 0.0]], [[0.0, 1.0, 0.0]])
-    t = np.cross(n, helper)
-    t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
-    b = np.cross(n, t)
-    p0 = p + n * START
 
-    def cast(d):
-        direction = d[0] * t + d[1] * b + d[2] * n
-        blocked = np.zeros(len(p), bool)
-        active = np.arange(len(p))
-        for dist in SKY:
-            if not len(active):
-                break
-            q = p0[active] + direction[active] * dist
-            q[:, 0] = -np.abs(q[:, 0])  # the lattice holds the right half
-            hit = ndimage.map_coordinates(density, grid.index(q).T, order=1, mode="nearest") > 0.5
-            if hit.any():
-                blocked[active[hit]] = True
+    def share(p, n):
+        p0, clear = p + n * START, np.zeros(len(p))
+        for direction in _round(n, RAYS):
+            active = np.arange(len(p))
+            for dist in SKY:
+                if not len(active):
+                    break
+                q = p0[active] + direction[active] * dist
+                q[:, 0] = -np.abs(q[:, 0])  # the lattice holds the right half
+                hit = ndimage.map_coordinates(density, grid.index(q).T, order=1, mode="nearest") > 0.5
                 active = active[~hit]
-        return (~blocked).astype(np.float64)
+            clear[active] += 1
+        return clear / RAYS
 
-    return sum(parallel.tmap(cast, _hemisphere(RAYS))) / RAYS
+    return _together(points, normals, share)
 
 
 def outside(V, N, F, code, density, grid):
@@ -247,10 +245,12 @@ def seen_lines(V, N, F, code, line, soft, density, grid, fine):
     face = np.concatenate([coarse[1], small[1] + (~thin).sum()])
     keep = (weights * out[faces[face]]).sum(1) >= 0.5  # the part of a face nearer its corners on the outside
     points, owner = points[keep], code[faces[face[keep], 0]]
-    trees = {}
-    for c in np.unique(owner):
-        mine = points[owner == c]
-        trees[c] = (cKDTree(mine), mine.min(0) - NEAR[1], mine.max(0) + NEAR[1])
+    order = np.argsort(owner, kind="stable")
+    codes, first = np.unique(owner[order], return_index=True)
+    trees = {
+        c: (cKDTree(mine), mine.min(0) - NEAR[1], mine.max(0) + NEAR[1])
+        for c, mine in zip(codes, np.split(points[order], first[1:]))
+    }
     ask = np.flatnonzero(out & soft & (line > 0))
     distance = np.full(len(V), np.inf)
 

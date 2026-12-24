@@ -20,17 +20,34 @@ from scipy import ndimage, sparse
 from scipy.sparse.linalg import cg
 from scipy.spatial import cKDTree
 
-from . import geometry, parallel
+from . import geometry, kept, parallel, rig
+from .paths import BODY, BUILD, build_of
 
 FACTOR = 3  # the field is solved on a lattice this many times coarser than the geometry
 MAX_INFLUENCES = 4
 
 
-def _block_mean(a, pads):
+def _blocks(a, pads):
     f = FACTOR
     a = np.pad(a, pads)
     nx, ny, nz = (n // f for n in a.shape)
-    return a.reshape(nx, f, ny, f, nz, f).mean(axis=(1, 3, 5))
+    return a.reshape(nx, f, ny, f, nz, f)
+
+
+def _block_mean(a, pads):
+    return _blocks(a, pads).mean(axis=(1, 3, 5))
+
+
+def _of_bones(part, table, fraction, pads):
+    """The weights (nx, ny, nz, joints) that its bones give every coarse cell: the mean over its voxels of what `table`
+    has for the `part` of each, beside its share of bone, `fraction`. Read only where a cell has any."""
+    at = np.nonzero(fraction)
+    own = _blocks(part, pads).transpose(0, 2, 4, 1, 3, 5)[at]
+    out = np.zeros((*fraction.shape, table.shape[1]), np.float32)
+    for k, given in enumerate(table.T):
+        rows = given[own].sum(axis=-1).reshape(len(own), -1)
+        out[(*at, k)] = rows.cumsum(axis=1)[:, -1] / FACTOR**3 / fraction[at]  # added up in `_block_mean`'s order
+    return out
 
 
 def _limbs(skeleton):
@@ -120,24 +137,6 @@ def _solve(system, b, name):
     return x
 
 
-_systems = {}  # what the solve workers read: both Laplacians with their preconditioners, and the right-hand sides
-
-
-def _load_systems(folder):
-    arrays = parallel.attach(folder)
-    _systems.clear()
-    for name in ("even", "odd"):
-        n = len(arrays[f"{name}_jacobi"])
-        parts = (arrays[f"{name}_data"], arrays[f"{name}_indices"], arrays[f"{name}_indptr"])
-        _systems[name] = (sparse.csr_matrix(parts, shape=(n, n)), sparse.diags(arrays[f"{name}_jacobi"]))
-    _systems["rhs"] = arrays["rhs"]
-
-
-def _solve_task(task):
-    system, column, name = task
-    return _solve(_systems[system], np.array(_systems["rhs"][:, column]), name)
-
-
 def _cell_limbs(skeleton, joints, domain, free, index, dirichlet, label, structures):
     """Limb of every cell: that of the structure owning it, or for unowned tissue the limb whose bones dominate; and of
     every structure by its lattice label, up to `structures` of them.
@@ -151,10 +150,13 @@ def _cell_limbs(skeleton, joints, domain, free, index, dirichlet, label, structu
     rows, cols, diag, rhs = _assemble(domain, index, dirichlet)
     even = _system(rows, cols, diag)
     share = np.zeros(domain.shape + (count,), np.float32)
-    for k in range(1, count):
+
+    def solved(k):
         mine = limb_of_joint == k
         share[..., k] = dirichlet[..., mine].sum(-1)
         share[..., k][free] = _solve(even, rhs[:, mine].sum(1), f"limb {k}")
+
+    parallel.tmap(solved, range(1, count))
     share[..., 0] = 1 - share[..., 1:].sum(-1)
     owner = np.zeros((structures + 1, count))
     np.add.at(owner, label[domain], share[domain])
@@ -219,11 +221,42 @@ class Field:
         W = np.maximum(W, 0)
         return W / W.sum(axis=1, keepdims=True)
 
+    def save(self, path):
+        """Write the field to a file, of its weights those of the cells and the joints that have any."""
+        cells = np.flatnonzero(self.values.any(axis=-1))
+        weights = self.values.reshape(-1, self.values.shape[-1])[cells]
+        joints = np.flatnonzero(weights.any(axis=0))
+        found = {"shape": np.array(self.values.shape), "cells": cells, "joints": joints, "weights": weights[:, joints]}
+        rest = ("origin", "spacing", "limb", "structure_limb", "one_piece")
+        geometry.savez(path, found | {name: np.asarray(getattr(self, name)) for name in rest})
 
-def solve_field(skeleton, bone_weights, log=print, lattice=None):
-    """Solve the weight field of the right half-body on the coarse lattice (`lattice`, as geometry.load_body gives it;
-    the body's own without)."""
-    grid, label, inside, part, parts, ids = lattice or geometry.load_body()
+    @classmethod
+    def load(cls, path):
+        """The field that `save` wrote."""
+        with np.load(path) as data:
+            values = np.zeros(data["shape"], np.float32)
+            values.reshape(-1, values.shape[-1])[np.ix_(data["cells"], data["joints"])] = data["weights"]
+            rest = (data[name] for name in ("limb", "structure_limb", "one_piece"))
+            return cls(values, data["origin"], float(data["spacing"]), *rest)
+
+
+def body_field(log=print, body=BODY):
+    """The weight field of a body, as build/ holds it: solved anew when something its solving used has changed
+    (kept.apart). Both models of a body take their weights from it, and another body's tissue is carried by the male
+    one's (shape.py)."""
+    stored = build_of(body) / "field.npz"
+    kept.apart("field", "skin._store", [stored], log, body)
+    return Field.load(stored)
+
+
+def _store():
+    skeleton = rig.build()
+    solve_field(skeleton, rig.bone_weights(skeleton, geometry.load_meshes())).save(BUILD / "field.npz")
+
+
+def solve_field(skeleton, bone_weights, log=print):
+    """Solve the weight field of the right half-body on the coarse lattice."""
+    grid, label, inside, part, parts, ids = geometry.load_body()
     f = FACTOR
     # pad so coarse cells end exactly at the midline (the mirror plane) and cover the whole grid
     pads = [((-n) % f, 0) if axis == 0 else (0, (-n) % f) for axis, n in enumerate(label.shape)]
@@ -235,9 +268,7 @@ def solve_field(skeleton, bone_weights, log=print, lattice=None):
     domain = (_block_mean(inside.astype(np.float32), pads) > 0.5) | is_bone
     shape = domain.shape
     joints = [j for j in range(len(skeleton.names)) if table[:, j].any()]
-    dirichlet = np.zeros(shape + (len(joints),), np.float32)
-    for k, j in enumerate(joints):
-        dirichlet[..., k] = _block_mean(table[part, j], pads) / np.maximum(bone_fraction, 1e-6)
+    dirichlet = _of_bones(part, table[:, joints], bone_fraction, pads)
     free = domain & ~is_bone
     index = np.full(shape, -1, np.int64)
     index[free] = np.arange(free.sum())
@@ -266,35 +297,22 @@ def solve_field(skeleton, bone_weights, log=print, lattice=None):
     wall = np.zeros(shape, bool)
     wall[-1] = limb[-1] == 0
     odd = _system(rows, cols, diag + 2.0 * wall[free])
-    tasks = []  # the solves are independent: workers run them, results come back in this order
+    tasks = []  # the solves are independent: threads run them, results come back in this order
     for k, j in enumerate(joints):
-        tasks.append(("even", k, skeleton.names[j]))
-        if int(skeleton.mirror[j]) != j:
-            tasks.append(("odd", k, skeleton.names[j]))
-    arrays = {
-        f"{name}_{part}": value
-        for name, (matrix, preconditioner) in (("even", even), ("odd", odd))
-        for part, value in (
-            ("data", matrix.data),
-            ("indices", matrix.indices),
-            ("indptr", matrix.indptr),
-            ("jacobi", preconditioner.diagonal()),
-        )
-    }
+        tasks += [(system, k, j) for system in ((even,) if int(skeleton.mirror[j]) == j else (even, odd))]
+    solved = iter(parallel.tmap(lambda task: _solve(task[0], rhs[:, task[1]], skeleton.names[task[2]]), tasks))
     full = np.zeros(shape + (len(skeleton.names),), np.float32)
-    with parallel.shared(rhs=rhs, **arrays) as folder:
-        solved = parallel.imap(_solve_task, tasks, _load_systems, (folder,))
-        for k, j in enumerate(joints):
-            twin = int(skeleton.mirror[j])
-            sum_field = dirichlet[..., k].copy()
-            sum_field[free] = next(solved)
-            if twin == j:
-                full[..., j] = sum_field
-                continue
-            difference = dirichlet[..., k].copy()
-            difference[free] = next(solved)
-            full[..., j] = (sum_field + difference) / 2
-            full[..., twin] = (sum_field - difference) / 2
+    for k, j in enumerate(joints):
+        twin = int(skeleton.mirror[j])
+        sum_field = dirichlet[..., k].copy()
+        sum_field[free] = next(solved)
+        if twin == j:
+            full[..., j] = sum_field
+            continue
+        difference = dirichlet[..., k].copy()
+        difference[free] = next(solved)
+        full[..., j] = (sum_field + difference) / 2
+        full[..., twin] = (sum_field - difference) / 2
     log(f"weight field {shape}, {n / 1e3:.0f}k unknowns, {len(joints)} joints")
     # pockets cut off from every bone have no weights: they count as outside
     limb = np.where(free & (full.sum(-1) > 0.5), limb, -1)
@@ -620,6 +638,13 @@ def ease(W, skeleton, joints=None):
 
 
 @functools.cache
+def _hops(parents):
+    """(joint, k-th nearest other joint): its number and how far it is along the skeleton tree, as `_neighbours`."""
+    near = np.array(_neighbours_cached(parents))
+    return near[..., 1], near[..., 0]
+
+
+@functools.cache
 def _neighbours_cached(parents):
     n = len(parents)
     adjacency = [[] for _ in range(n)]
@@ -654,19 +679,23 @@ def top_influences(W, parents, k=MAX_INFLUENCES):
     """
     W = np.array(W, dtype=np.float64)
     W[W < 1e-4] = 0
-    near = _neighbours(parents)
-    for v in np.flatnonzero((W > 0).sum(axis=1) > k):
-        w = W[v]
-        while (w > 0).sum() > k:
-            drop = int(np.argmin(np.where(w > 0, w, np.inf)))
-            share, w[drop] = w[drop], 0.0
-            kept = [(h, j) for h, j in near[drop] if w[j] > 0]
-            closest = kept[0][0]
-            # the nearest kept joints on each side share the weight, inversely to their distance
-            targets = [(h, j) for h, j in kept if h <= closest + 1][:2]
-            inverse = np.array([1.0 / h for h, _ in targets])
-            for (_, j), part in zip(targets, inverse / inverse.sum()):
-                w[j] += share * part
+    near, hops = _hops(tuple(parents))
+    many = np.flatnonzero((W > 0).sum(axis=1) > k)
+    while len(many):  # the weakest joint of every such vertex at once
+        w, row = W[many], np.arange(len(many))
+        drop = np.where(w > 0, w, np.inf).argmin(axis=1)
+        share, w[row, drop] = w[row, drop], 0.0
+        kept = np.take_along_axis(w, near[drop], axis=1) > 0
+        first = kept.argmax(axis=1)
+        kept[row, first] = False
+        second = kept.argmax(axis=1)
+        # the nearest kept joints on each side share the weight, inversely to their distance
+        one, two = 1.0 / hops[drop, first], 1.0 / hops[drop, second]
+        two = np.where(kept[row, second] & (hops[drop, second] <= hops[drop, first] + 1), two, 0.0)
+        w[row, near[drop, first]] += share * (one / (one + two))
+        w[row, near[drop, second]] += share * (two / (one + two))
+        W[many] = w
+        many = many[(w > 0).sum(axis=1) > k]
     order = np.argsort(-W, axis=1)[:, :k]
     top = np.take_along_axis(W, order, axis=1)
     order[top == 0] = 0

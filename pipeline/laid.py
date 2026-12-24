@@ -12,7 +12,7 @@ the arms spread overhead.
 """
 
 import numpy as np
-from scipy import ndimage, sparse
+from scipy import sparse
 from scipy.spatial import cKDTree
 
 from . import drape, meshops, parallel, strung, voxel
@@ -60,24 +60,24 @@ class Beneath:
             occupied = voxel.surface(posed(V, W, M), F, self.grid)
             if trunk:
                 occupied = np.concatenate([occupied, occupied[::-1]])
-            shut = ndimage.distance_transform_edt(~occupied) * H <= closed
+            shut = voxel.within(occupied, closed, H)
             if trunk:
-                for level in range(shut.shape[1]):
-                    shut[:, level] = ndimage.binary_fill_holes(shut[:, level])
-            solid = ndimage.distance_transform_edt(shut) * H > closed
+                shut = voxel.filled(shut)
+            solid = ~voxel.within(~shut, closed, H)
             return voxel.sdf(solid, H)[: self.grid.shape[0] + 1 if trunk else None]
 
         self.fields = np.stack(parallel.tmap(field, matrices))
 
-    def __call__(self, x):
-        """Metres outside (n, poses) of points (n, poses, 3), and the way out (n, poses, 3)."""
-        poses, *shape = self.fields.shape
+    def __call__(self, x, part=slice(None)):
+        """Metres outside (n, poses) of points (n, poses, 3) in the poses `part`, and the way out (n, poses, 3)."""
+        fields = self.fields[part]
+        poses, *shape = fields.shape
         at = [np.clip(axis, 0, size - 1.001) for axis, size in zip(np.moveaxis(self.grid.index(x), -1, 0), shape)]
         cell = [axis.astype(np.int64) for axis in at]
         u, v, w = (axis - whole for axis, whole in zip(at, cell))
         across = shape[1] * shape[2], shape[2], 1
         first = np.arange(poses) * (shape[0] * across[0]) + sum(whole * step for whole, step in zip(cell, across))
-        read = self.fields.ravel().take
+        read = fields.reshape(-1).take
 
         def between(corner):
             """Along x from one corner of the cells on: the value there and its slope."""
@@ -160,6 +160,8 @@ class Sheet:
         i, j = np.concatenate([edges, beside]).T
         graph = sparse.coo_matrix((np.ones(2 * len(i)), (np.r_[i, j], np.r_[j, i])), shape=(n, n)).tocsr()
         self.mean = sparse.diags(1 / np.maximum(np.asarray(graph.sum(axis=1)).ravel(), 1)) @ graph
+        # and each the other way: what springs, places, thicknesses and means ask of the points
+        self.back = {name: getattr(self, name).T.tocsr() for name in ("step", "places", "across", "mean")}
 
     def thickness(self, x):
         """How thick the muscle posed at x (n, poses, 3) is at the points with another side, times how much its surface
@@ -199,53 +201,59 @@ class Fit:
         self.inner = np.einsum("ij,ij->i", sheet.facing, out) < FACING
         least = np.where(self.inner, np.minimum(off, LEAST), np.minimum(OUTSIDE[0] * off, OUTSIDE[1]))
         self.least, self.most = least[:, None], (np.maximum(off, MOST) + SLACK)[:, None]
+        # the poses that are worked out at once, of three numbers for each spring or place
+        self.parts = parallel.runs(self.poses, max(parallel.BLOCK // (3 * max(sheet.step.shape[0], len(still))), 1))
 
     def at(self, w):
         """The points (n, poses, 3) with the weights w."""
         return (self.places @ w[:, :, None]).reshape(len(w), self.poses, 3)
 
-    def cost(self, w):
-        """What the weights cost over the poses, and its slope by each of them."""
-        sheet, x = self.sheet, self.at(w)
-        area = sheet.area[:, None]
-        way = (sheet.step @ x.reshape(len(x), -1)).reshape(-1, self.poses, 3)
+    def _pulled(self, x, part):
+        """The slope of what points x (n, poses, 3) cost in the poses `part`, by each of them: that the springs are
+        longer or shorter than at rest, that the sheet sinks into what is beneath it or stands off it, and that it is
+        thinner or thicker than what keeps its volume, each squared."""
+        sheet = self.sheet
+
+        def at(matrix, values):
+            return (matrix @ values.reshape(len(values), -1)).reshape(-1, *values.shape[1:])
+
+        way = at(sheet.step, x)
         now = np.sqrt((way * way).sum(axis=2) + 1e-12)
         change = now - sheet.length[:, None]
         rate = sheet.cost[:, None] * np.where(change > 0, 1.0, sheet.short[:, None])
-        total = (rate * change**2).sum()
-        pull = (2 * rate * change / now)[..., None] * way
-        slope = (sheet.step.T @ pull.reshape(len(pull), -1)).reshape(x.shape)
-        off, out = self.beneath((sheet.places @ x.reshape(len(x), -1)).reshape(-1, self.poses, 3))
-        shares = sheet.shares[:, None]
+        slope = at(sheet.back["step"], (2 * rate * change / now)[..., None] * way)
+        off, out = self.beneath(at(sheet.places, x), part)
         sunk = np.maximum(self.least - off, 0)
         stands = np.where(self.inner[:, None], np.maximum(off - self.most, 0), 0)
         sink, lift = self.contact
-        total += (shares * (sink * sunk**2 + lift * stands**2)).sum()
-        push = (2 * shares * (lift * stands - sink * sunk))[..., None] * out
-        slope += (sheet.places.T @ push.reshape(len(push), -1)).reshape(x.shape)
+        slope += at(sheet.back["places"], (2 * sheet.shares[:, None] * (lift * stands - sink * sunk))[..., None] * out)
         thick, out = sheet.thickness(x)  # its way out counts as given
         change = thick - sheet.thick
         rate = sheet.stiff * np.where(change < 0, *VOLUME)
-        total += (rate * change**2).sum()
-        pull = (2 * rate * change)[..., None] * out
-        slope += (sheet.across.T @ pull.reshape(len(pull), -1)).reshape(x.shape)
+        return slope + at(sheet.back["across"], (2 * rate * change)[..., None] * out)
+
+    def slope(self, w, each=map):
+        """The slope of what the weights w cost over the poses, by each of them; `each(fn, parts)` runs a function over
+        parts of the poses."""
+        sheet, x = self.sheet, self.at(w)
+        slope = np.concatenate(list(each(lambda part: self._pulled(x[:, part], part), self.parts)), axis=1)
         by = (self.places.transpose(0, 2, 1) @ slope.reshape(len(x), -1, 1))[..., 0] / self.poses
         apart = w - sheet.mean @ w  # how far a point's weights are from those round it, by where that takes it
-        pulled = FAIR / OUT**2 * area * np.einsum("nkl,nl->nk", self.alike, apart)
-        by += 2 * (pulled - sheet.mean.T @ pulled)
-        return total / self.poses + (pulled * apart).sum(), by
+        pulled = FAIR / OUT**2 * sheet.area[:, None] * np.einsum("nkl,nl->nk", self.alike, apart)
+        return by + 2 * (pulled - sheet.back["mean"] @ pulled)
 
     def descend(self, w, steps, pace, may):
         """The weights after so many steps from w, those not in `may` none."""
         first, second = np.zeros_like(w), np.zeros((len(w), 1))
         w = w.copy()
-        for k in range(1, steps + 1):
-            _, slope = self.cost(w)
-            first = 0.9 * first + 0.1 * slope
-            second = 0.99 * second + 0.01 * (slope**2).mean(axis=1, keepdims=True)
-            rate = pace * (1 - 0.92 * k / steps) / (1 - 0.9**k)
-            new = w - rate * first / (np.sqrt(second / (1 - 0.99**k)) + 1e-10)
-            w[self.moves] = drape._simplex(np.where(may, new, -1e3))[self.moves]
+        with parallel.threads() as pool:
+            for k in range(1, steps + 1):
+                slope = self.slope(w, pool.map)
+                first = 0.9 * first + 0.1 * slope
+                second = 0.99 * second + 0.01 * (slope**2).mean(axis=1, keepdims=True)
+                rate = pace * (1 - 0.92 * k / steps) / (1 - 0.9**k)
+                new = w - rate * first / (np.sqrt(second / (1 - 0.99**k)) + 1e-10)
+                w[self.moves] = drape._simplex(np.where(may, new, -1e3))[self.moves]
         return w
 
     def fitted(self):
