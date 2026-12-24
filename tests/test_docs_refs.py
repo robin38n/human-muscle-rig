@@ -149,6 +149,14 @@ def test_no_reference_to_the_old_design_files_is_left():
 
 def test_the_version_is_one():
     version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
-    pyproject = re.search(r'^version = "(.+)"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.M)[1]
-    changelog = re.search(r"^## (\d+\.\d+\.\d+)", (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"), re.M)[1]
-    assert version == pyproject == changelog
+    named = {  # where the last release is named
+        "pyproject.toml": r'^version = "(.+)"',
+        "uv.lock": r'^name = "human-muscle-rig"\nversion = "(.+)"',
+        "CHANGELOG.md": r"^## (\d+\.\d+\.\d+)",
+        "README.md": r"last release, (\d+\.\d+\.\d+)",
+        "docs/INTEGRATION.md": r'^ "version": "(.+)"',
+        ".github/ISSUE_TEMPLATE/bug_report.yml": r"placeholder: (\d+\.\d+\.\d+)",
+    }
+    for path, pattern in named.items():
+        found = re.search(pattern, (ROOT / path).read_text(encoding="utf-8"), re.M)
+        assert found and found[1] == version, path
