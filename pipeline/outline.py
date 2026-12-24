@@ -109,8 +109,11 @@ class _Over:
         self.asked, self.tree, far = asked, cKDTree(beneath), SHOULDER[0] + 0.03
         lo, hi = beneath.min(axis=0) - far, beneath.max(axis=0) + far
         grid = voxel.Grid.around(lo, [min(hi[0], far), *hi[1:]], CENTRES, pad=0)
+        # a layer of its points on the midline: the way of the centres has a crease there over the spine's furrow, and
+        # cut short in places it left a knob on her back
+        grid = voxel.Grid((grid.lo[0] - 0.5, *grid.lo[1:]), grid.shape, grid.h)
         there = np.zeros(grid.shape, bool)  # a cell for each point: what they enclose counts as off them, but no ball
-        at = np.floor(beneath / CENTRES).astype(int) - grid.lo  # that rolls inside meets the skin
+        at = np.round(grid.index(beneath)).astype(int)  # that rolls inside meets the skin
         there[tuple(at[(at < grid.shape).all(axis=1)].T)] = True
         off = ndimage.distance_transform_edt(~there) * CENTRES
         at = np.argwhere((off > LEAST) & (off < far))
