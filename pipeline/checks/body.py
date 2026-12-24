@@ -619,6 +619,8 @@ class Lying:
         # its faces that show at rest and those of what it lies on, or None)
         self.muscles = []
         for name, spec in m.skeleton.config["binding"].get("laid", {}).get("sheets", {}).items():
+            if "poses" in spec:  # not by the arm
+                continue
             for side in "rl":
                 own, under = of(spec.get("muscles", [name]), side), of(spec["under"], side)
                 away, nearest = cKDTree(V[under]).query(V[own])

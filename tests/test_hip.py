@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 from scipy.spatial import cKDTree
 
-from pipeline import pose
+from pipeline import drape, meshops, pose
 from pipeline.paths import BODIES, build_of
 
 
@@ -21,14 +21,35 @@ def outside(points, V, F):
     return ((points - on[nearest]) * normals[nearest % len(F)]).sum(axis=1), distance
 
 
-@pytest.mark.parametrize("body", BODIES)
-def test_the_tensor_stays_beneath_the_iliotibial_tract_as_the_hip_bends(body):
-    """Its end went only 0.6 of the way with the thigh: at 90 degrees a fifth of it stood out through the tract, by up
-    to 8 mm, and at 115 its tip curled over the thigh."""
-    stored = build_of(body) / "model.pkl"
+@pytest.fixture(scope="module", params=BODIES)
+def built(request):
+    stored = build_of(request.param) / "model.pkl"
     if not stored.exists():
         pytest.skip("build the model first")
-    m = pickle.loads(stored.read_bytes())
+    return pickle.loads(stored.read_bytes())
+
+
+def test_the_tensor_keeps_its_belly_with_the_hip_bent_and_turned_in(built):
+    """Evened out with its neighbours and handed over along its length it had 0.36, 0.23 and 0.05 of its volume left."""
+    layer = built.layers["muscles"]
+    cell = next(i.cell for i in built.instances if i.id == "tensor_fasciae_latae_r")
+    F = layer.F[layer.cell[layer.F[:, 0]] == cell].astype(np.int64)
+    rest = layer.V.astype(np.float64)
+    for thigh, least in (
+        ({"flexion": 90, "rotation": -40}, 0.4),
+        ({"flexion": 115, "rotation": -40}, 0.35),
+        ({"flexion": 150, "rotation": -45}, 0.3),
+        ({"abduction": 80, "rotation": 30}, 0.5),
+        ({"flexion": 115}, 0.65),
+    ):
+        V = pose.skin(rest, layer.joints, layer.weights, drape.matrices(built.skeleton, {"thigh": thigh}))
+        assert meshops.volume(V, F) > least * meshops.volume(rest, F), thigh
+
+
+def test_the_tensor_stays_beneath_the_iliotibial_tract_as_the_hip_bends(built):
+    """Its end went only 0.6 of the way with the thigh: at 90 degrees a fifth of it stood out through the tract, by up
+    to 8 mm, and at 115 its tip curled over the thigh."""
+    m = built
     cell = {i.id: i.cell for i in m.instances}
     muscles, sheets = m.layers["muscles"], m.layers["connective"]
     tensor = np.flatnonzero(muscles.cell == cell["tensor_fasciae_latae_r"])

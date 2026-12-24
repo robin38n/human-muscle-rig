@@ -57,7 +57,6 @@ class Structure:
     join_mm: float = 0.0  # parts at most this far apart are joined by what lies between them
     beside: str | None = None  # the structure at whose lateral edge it begins: nearer the midline it is left out
     joints: tuple = ()  # joints this structure may follow (empty = any)
-    along: tuple = ()  # (start, end, blend): handed from the first of two joints to the second along its length
     surface: tuple = ()  # connective structures that light up with it in the normal view
     variants: tuple = VARIANTS  # the models it has surface of its own on
     extra: dict = field(default_factory=dict)
@@ -101,7 +100,6 @@ def _structures(path):
             join_mm=entry.pop("join_mm", 0.0),
             beside=entry.pop("beside", None),
             joints=tuple(entry.pop("joints", ())),
-            along=tuple(entry.pop("along", ())),
             surface=tuple(entry.pop("surface", ())),
             variants=tuple(entry.pop("variants", VARIANTS)),
             extra=entry,
@@ -126,8 +124,6 @@ def _structures(path):
             raise ValueError(f"{s.id}: variants must be some of {VARIANTS}")
         if not s.parts and not s.generate and "full" in s.variants and s.layer not in COVER:
             raise ValueError(f"{s.id}: needs parts or a generator")
-        if s.along and not (len(s.along) == 3 and min(s.along) >= 0 and max(s.along) <= 1 and len(s.joints) == 2):
-            raise ValueError(f"{s.id}: along needs [start, end, blend] within 0-1 and two joints, the parent first")
         structures.append(s)
     layer_of = {s.id: s.layer for s in structures}
     for s in structures:

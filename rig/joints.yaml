@@ -478,7 +478,9 @@ binding:
   # what it lies on nor stands off it. Taken point by point, each as far along its line as it stays above the ribs, the
   # latissimus followed the angle of the blade out to the side and stood off the back like a wing, infraspinatus came
   # through the trapezius in a hang and the ribs through the rhomboids. They begin with the weights `strung` gives them,
-  # and each lies on those before it as they are laid.
+  # and each lies on those before it as they are laid. Tensor fasciae latae is one more, with the hip's poses: evened out
+  # with its neighbours it kept 0.15 of its volume with the hip bent 115 and turned 40 in, handed over along its length
+  # besides 0.23.
   #   muscles  the parts of one sheet, which hold together where they touch; without it the entry's name
   #   under    the structures it lies on
   #   joints   what may carry it, beside what `strung` has it carried by
@@ -488,6 +490,8 @@ binding:
   #   trunk    true where that goes round the body and is closed level by level
   #   contact  what sinking in and standing off cost, where less than for the others (laid.CONTACT): as firm as those the
   #            back of the deltoid came out in points with the arm 130 behind, and the rhomboids took on 1.26 of their volume
+  #   volume   what being thinner and thicker than its volume asks costs, where more than for the others (laid.VOLUME)
+  #   poses    those it is laid in, where not the arm's
   laid:
     # the arm all round the shoulder, by itself and with the shoulder lifted, as in a hang and a shrug, and the blade
     poses:
@@ -579,6 +583,30 @@ binding:
           - {bones: [humerus], within: 0.004, joints: [upper_arm, deltoid_arm]}
         closed: 0.008
         contact: [200000, 4000]
+      tensor_fasciae_latae:
+        under: [hip_bone, femur, gluteus_medius, gluteus_minimus, rectus_femoris, vastus_lateralis, sartorius, iliacus]
+        joints: [pelvis, thigh, thigh_ease1, thigh_ease2]
+        ends:  # its belly lies between the sheets of the tract and goes with it
+          - {bones: [hip_bone], within: 0.004, joints: [pelvis]}
+          - {bones: [iliotibial_tract], within: 0.002, joints: [pelvis, thigh, thigh_ease1, thigh_ease2]}
+        closed: 0.008
+        contact: [200000, 4000]
+        volume: [12, 4]
+        poses:
+          - {thigh: {flexion: 45}}
+          - {thigh: {flexion: 90}}
+          - {thigh: {flexion: 115}}
+          - {thigh: {flexion: 135}}
+          - {thigh: {flexion: 60, rotation: -30}}
+          - {thigh: {flexion: 90, rotation: -40}}
+          - {thigh: {flexion: 115, rotation: -40}}
+          - {thigh: {flexion: 90, abduction: 40, rotation: 30}}
+          - {thigh: {flexion: 120, abduction: 40, rotation: 40}}
+          - {thigh: {flexion: 90, abduction: -15}}
+          - {thigh: {abduction: 60}}
+          - {thigh: {abduction: 80, rotation: 30}}
+          - {thigh: {flexion: -20}}
+          - {thigh: {rotation: -40}}
   # soft structures handed from a hinge's parent to its joint by their place along the joint's bone, in metres from the
   # joint: on the parent's side up to the first, on the joint's beyond the second. The calf muscles lie on the shin and
   # reach above the joint line only with their heads and the tendon of popliteus; blended by the field there, popliteus

@@ -648,7 +648,7 @@ def _bone_parts(body, V, N):
 
 def _strung(full):
     """{structure: its points of the right side and their weights (n, J)} on the full model, of the muscles strung
-    between their attachments (strung.muscles)."""
+    between their attachments or laid over what is beneath them (strung.muscles)."""
     out, joints = {}, len(full.skeleton.names)
     for instance in full.instances:
         if instance.side == "r" and instance.structure.id in strung.muscles(full.skeleton.config["binding"]):
@@ -662,7 +662,7 @@ def _strung(full):
 
 def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror, kinds, full):
     """Skin weights (n, 4 joints, 4 weights) of the surface's vertices, by the `full` model's chain (ADR 13.6); over
-    muscles strung between their attachments those the full model has there."""
+    muscles strung between their attachments or laid over others those the full model has there."""
     hinges = skeleton.hinges
     others = [j for j in skeleton.eases if j not in hinges]
     limbs = list(skeleton.config["limbs"])
@@ -709,11 +709,6 @@ def weights(body, skeleton, field_, bone_weights, meshes, V, F, N, found, mirror
             if limb == limb_of[joint]:
                 w = skin.folded(w, V[sel], skeleton, joint, spec["near"], spec["far"])
         W[sel] = skin.ease(skin.twist(w, V[sel], skeleton), skeleton, others)
-        if s.along:  # handed along its length as on the full model, measured on the full model's mesh
-            ((_, there, _),), (*span, blend) = meshes[s.id], s.along
-            joint = skeleton.index(skeleton.joints(s.joints[1])[0])
-            handed = skin.along(np.concatenate([there, V[sel]]), skeleton, joint, *span)[len(there) :]
-            W[sel] += blend * (skin.ease(handed, skeleton, others) - W[sel])
     left = np.flatnonzero(V[:, 0] > 0)
     midline = np.flatnonzero(mirror == np.arange(len(V)))
 

@@ -209,21 +209,12 @@ def _weights(structures, meshes, skeleton, field_, bone_weights, number, log):
     unheld = [k for k, (sid, _) in enumerate(keys) if sid in outward]
     evened = dict(zip(keys, skin.smooth_together(soft, bones, skeleton.mirror, WEIGHT_SMOOTHING, unheld=unheld)))
     evened |= apart
-    for s in (s for s in structures if s.along):  # now, or its neighbours would draw it back
-        parent, joint = (skeleton.index(skeleton.joints(name)[0]) for name in s.joints)  # the meshes are right sides
-        if skeleton.parents[joint] != parent:
-            raise ValueError(f"{s.id}: along needs a joint and its parent, the parent first")
-        *span, blend = s.along
-        for key, V, _ in meshes.get(s.id, ()):
-            handed = skin.ease(skin.along(V, skeleton, joint, *span), skeleton, others)
-            evened[(s.id, key)] += blend * (handed - evened[(s.id, key)])
     for name, spec in binding.get("strung", {}).items():
         parts = [((sid, key), V, F) for sid in spec.get("muscles", [name]) for key, V, F in meshes[sid]]
         given = np.concatenate([evened[part] for part, *_ in parts])
         W = strung.weights(skeleton, spec, [(V, F) for _, V, F in parts], given, meshes, bone_weights)
         evened |= _split(parts, W)
     flat = binding.get("laid", {})  # and the broad ones over all of those, each on the ones before
-    matrices = np.array([drape.matrices(skeleton, spec) for spec in ({}, *flat.get("poses", ()))])
 
     def carried_by(part, V):
         """Weights of the points of a part as they are by now, a bone's or a soft structure's."""
@@ -233,6 +224,7 @@ def _weights(structures, meshes, skeleton, field_, bone_weights, number, log):
         parts = [((sid, key), V, F) for sid in spec.get("muscles", [name]) for key, V, F in meshes[sid]]
         under = [(V, F, carried_by((sid, key), V)) for sid in spec["under"] for key, V, F in meshes[sid]]
         W = np.concatenate([evened[part] for part, *_ in parts])
+        matrices = np.array([drape.matrices(skeleton, at) for at in ({}, *spec.get("poses", flat["poses"]))])
         W = laid.weights(skeleton, spec, [(V, F) for _, V, F in parts], W, under, meshes, matrices)
         evened |= _split(parts, W)
         log(f"laid over what is beneath: {name}, {len(W)} points in {len(matrices)} poses")

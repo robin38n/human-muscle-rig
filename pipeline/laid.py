@@ -1,5 +1,5 @@
-"""Broad muscles laid over what is beneath them in every position of the arm (`laid` under `binding` in rig/joints.yaml,
-ADR 9).
+"""Muscles laid over what is beneath them in every position of their joint (`laid` under `binding` in rig/joints.yaml,
+ADR 9): the broad ones round the shoulder, and tensor fasciae latae.
 
 A muscle strung between its ends (strung.py) runs in a straight line, and what lies on the way pushes a real one aside.
 Taken point by point, each as far along its line as it stays above the ribs, the latissimus followed the angle of the
@@ -20,8 +20,8 @@ from . import drape, meshops, parallel, strung, voxel
 H = 0.004  # metres between the points of the lattice on which what is beneath is taken
 ROOM = 0.05  # metres of it round the muscle in all poses
 SHORT = 0.35  # share of the cost of stretching that shortening has: a muscle thickens
-# how much it costs beside stretching that the muscle is thinner, and thicker, than what keeps its volume at a point:
-# where it is stretched it has to be thinner, where it is drawn together thicker
+# how much it costs beside stretching that the muscle is thinner, and thicker, than what keeps its volume at a point,
+# for a sheet without a `volume` of its own: where it is stretched it has to be thinner, drawn together thicker
 VOLUME = 6.0, 2.0
 ASLANT = 0.5  # and that a point and its other side come apart or together otherwise
 TOGETHER = 2.0  # and that points of two parts that touch do
@@ -184,10 +184,10 @@ class Sheet:
 
 class Fit:
     """The search for a sheet's weights: `W` (n, joints) those it begins with, by the `joints` that may carry it;
-    `contact`: what sinking and standing off cost."""
+    `contact`: what sinking and standing off cost; `volume`: and being thinner and thicker."""
 
-    def __init__(self, sheet, beneath, matrices, W, joints, held, contact=CONTACT):
-        self.sheet, self.beneath, self.moves, self.contact = sheet, beneath, ~held, contact
+    def __init__(self, sheet, beneath, matrices, W, joints, held, contact=CONTACT, volume=VOLUME):
+        self.sheet, self.beneath, self.moves, self.contact, self.volume = sheet, beneath, ~held, contact, volume
         self.start = W[:, joints] / W[:, joints].sum(axis=1, keepdims=True)
         n, self.poses, k = len(sheet.V), len(matrices), len(joints)
         point = np.c_[sheet.V, np.ones(n)]
@@ -229,7 +229,7 @@ class Fit:
         slope += at(sheet.back["places"], (2 * sheet.shares[:, None] * (lift * stands - sink * sunk))[..., None] * out)
         thick, out = sheet.thickness(x)  # its way out counts as given
         change = thick - sheet.thick
-        rate = sheet.stiff * np.where(change < 0, *VOLUME)
+        rate = sheet.stiff * np.where(change < 0, *self.volume)
         return slope + at(sheet.back["across"], (2 * rate * change)[..., None] * out)
 
     def slope(self, w, each=map):
@@ -293,10 +293,10 @@ def weights(skeleton, spec, parts, W, under, bones, matrices):
     reach = np.concatenate([posed(sheet.V, W, M) for M in matrices])
     lo, hi = reach.min(axis=0) - ROOM, reach.max(axis=0) + ROOM
     beneath = Beneath(under, matrices, lo, hi, spec["closed"], spec.get("trunk", False))
-    given = W
+    given, costs = W, (spec.get("contact", CONTACT), spec.get("volume", VOLUME))
     for _ in range(ROUNDS):
         found = np.zeros_like(W)
-        found[:, joints] = Fit(sheet, beneath, matrices, W, joints, held, spec.get("contact", CONTACT)).fitted()
+        found[:, joints] = Fit(sheet, beneath, matrices, W, joints, held, *costs).fitted()
         found[held] = given[held]
         W = found
     return W

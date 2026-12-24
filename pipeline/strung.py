@@ -31,9 +31,9 @@ SIDE = 0.015, 0.115  # metres in front of the rider `round` a bone up to which i
 
 
 def muscles(binding):
-    """The ids of the muscles whose weights this module gives, by `binding` in rig/joints.yaml."""
-    parts = [spec.get("muscles", [name]) for name, spec in binding.get("strung", {}).items()]
-    return {sid for part in parts for sid in part}
+    """The ids of the muscles whose weights this module or laid.py gives, by `binding` in rig/joints.yaml."""
+    entries = [*binding.get("strung", {}).items(), *binding.get("laid", {}).get("sheets", {}).items()]
+    return {sid for name, spec in entries for sid in spec.get("muscles", [name])}
 
 
 class _Sheet:
