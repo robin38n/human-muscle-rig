@@ -1,0 +1,65 @@
+{
+  "states": [
+    "before",
+    "after"
+  ],
+  "rows": [
+    {
+      "label": "The head from the front",
+      "layers": [
+        "muscles",
+        "bones",
+        "connective",
+        "shell"
+      ],
+      "view": [
+        0,
+        0
+      ],
+      "center": [
+        0,
+        1.52,
+        0.06
+      ],
+      "height": 0.32
+    },
+    {
+      "label": "The head from the side",
+      "layers": [
+        "muscles",
+        "bones",
+        "connective",
+        "shell"
+      ],
+      "view": [
+        75,
+        0
+      ],
+      "center": [
+        0,
+        1.52,
+        0.075
+      ],
+      "height": 0.32
+    },
+    {
+      "label": "The sole of the right foot",
+      "layers": [
+        "muscles",
+        "bones",
+        "connective",
+        "shell"
+      ],
+      "view": [
+        -20,
+        -50
+      ],
+      "center": [
+        -0.08,
+        0.02,
+        0.05
+      ],
+      "height": 0.24
+    }
+  ]
+}
