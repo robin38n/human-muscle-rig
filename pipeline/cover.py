@@ -61,6 +61,7 @@ LAID = 0.0025  # and over them where the skin is laid on them at its thickness (
 SOURCE = 0.06  # metres off the source's skin up to which it is known how far: more than the laid skin lies within it
 # shares of the stature between which the buttocks part, and metres under the pubic symphysis at which the thighs do
 CLEFT, CROTCH = (0.440, 0.535), 0.012
+THIGHS_APART = 0.0008  # metres that each of them keeps from the midline from there down
 TERRACES = 2.6  # Gaussian sigma in voxels of the distance to the skin of a carried body
 WAVES = 0.018  # metres over which the skin of a carried body is evened out
 # shares of her stature between which her waist lies and over which it begins and ends, and the metres over which the
@@ -304,15 +305,9 @@ def _parted(body, solid, skeleton, structure_limb, log):
         carve |= gap
         solid &= ~gap
         log(f"limb {name}: {gap.sum()} voxels carved")
-    return carve | _between_legs(limb, skeleton)
-
-
-def _between_legs(limb, skeleton):
-    """The cells of the coarse lattice at the midline that belong to a leg, which meets only its mirror image there or
-    comes too near to it."""
-    legs = np.zeros(limb.shape, bool)
-    legs[-1] = limb[-1] == list(skeleton.config["limbs"]).index(lite.LIMB["foot"]) + 1
-    return legs
+    legs = list(skeleton.config["limbs"]).index(lite.LIMB["foot"]) + 1
+    carve[-1] |= limb[-1] == legs  # each meets only its mirror image there, or comes too near to it
+    return carve
 
 
 def _carved(body, occ, skeleton, structure_limb, log):
@@ -324,14 +319,29 @@ def _carved(body, occ, skeleton, structure_limb, log):
     return occ & ~carve
 
 
+def _crotch(body):
+    """The height at which the thighs part."""
+    symphysis = _lattice(body).bone("hip_bone")[-int(round(0.01 / body.grid.h)) :]
+    return body.grid.centers(1)[np.flatnonzero(symphysis.any(axis=(0, 2)))[0]] - CROTCH
+
+
+def _between_thighs(body):
+    """A slit along the midline below the crotch, as closed.surface takes it: where her thighs come near each other the
+    smoothing of the surface joined them, a tunnel."""
+    g = body.grid
+    x, y, z = (g.centers(a) for a in range(3))
+    across = slice(len(x) - int(round(0.015 / g.h)), len(x))
+    into = THIGHS_APART + x[across, None] - 0.1 * np.maximum(y - (_crotch(body) - 0.03), 0)
+    return (across, slice(0, len(y)), slice(0, len(z))), np.repeat(into[..., None], len(z), axis=2).astype(np.float32)
+
+
 def _laid(body, m, skeleton, structure_limb, occ, seg, close, log):
     """(metres outside of the skin that goes the share `close` of the way from its solid `occ` as the source has it to
     where it lies on what is beneath it, how much of that way each cell of the lattice goes (outline.share))."""
     ys = body.grid.centers(1)
     shoulder, elbow, hip = (skeleton.positions[skeleton.index(n)] for n in ("upper_arm_r", "forearm_r", "thigh_r"))
-    symphysis = _lattice(body).bone("hip_bone")[-int(round(0.01 / body.grid.h)) :]
     rows = ys[np.flatnonzero(body.inside.any(axis=(0, 2)))]
-    crotch = ys[np.flatnonzero(symphysis.any(axis=(0, 2)))[0]] - CROTCH
+    crotch = _crotch(body)
     low, high = rows[0] + np.array(CLEFT) * np.ptp(rows)
     fold = shoulder[1] - FOLD_END * (shoulder[1] - elbow[1])
     out = outline.laid(body, m, _thickness(body, seg, skeleton), fold, crotch, (low, high, hip[2]), log)
@@ -383,9 +393,7 @@ def skin_solid(body, m, skeleton, structure_limb, regions, seg, log=print):
     for kind, block, away in regions:
         if kind == "hand":  # the back's padding would join neighbouring fingers
             padding[block] &= (distance[block] <= 0.00225) | (away > 0.015)
-    # the thighs stay apart where the muscles come near the midline: on her they met there in one place, a tunnel
-    legs = _between_legs(lite.limbs_of(body, skeleton, structure_limb)[0], skeleton)
-    occ |= padding & ~lattice.whole(legs, occ.shape, lite.COARSE)
+    occ |= padding
     fold = _axilla(body, occ, skeleton, structure_limb, log)
     del distance, padding
     occ = closed.largest(closed.fill_holes(occ))
@@ -1022,7 +1030,7 @@ def _assemble(log):
         rough = TERRACES
         carried = np.ones(occ.shape, np.float32) if way is None else 1 - way
         everywhere = [(tuple(slice(0, n) for n in occ.shape), carried, rough)]
-    V, F = closed.surface(body.grid, occ, everywhere, log, slit, off)
+    V, F = closed.surface(body.grid, occ, everywhere, log, [tuple(slit), _between_thighs(body)], off)
     V, F, owner = graft.grafted(V, F, occ, g, rough, drawn_parts(body, m), log)
     del occ, slit, everywhere, off
     fold = cKDTree(apex)

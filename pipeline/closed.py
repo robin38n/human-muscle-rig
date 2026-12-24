@@ -41,10 +41,11 @@ def either(a, b, blend):
     return np.maximum(a, b) + near * near / (4 * blend)
 
 
-def surface(grid, occ, smoothing, log=print, slit=None, off=None):
-    """Closed triangle mesh of the solid at the lattice's resolution, both body sides. `slit`: (a block of the lattice,
-    metres into a slit at its cells, negative beside it) to cut from the solid, its edges round. `off`: metres outside
-    of a surface that the solid was made from, which its own then follows between the cells, where it still does."""
+def surface(grid, occ, smoothing, log=print, slits=(), off=None):
+    """Closed triangle mesh of the solid at the lattice's resolution, both body sides. `slits`: [(a block of the
+    lattice, metres into a slit at its cells, negative beside it)] to cut from the solid, their edges round. `off`:
+    metres outside of a surface that the solid was made from, which its own then follows between the cells, where it
+    still does."""
     h = grid.h
     padded = np.concatenate([occ, occ[::-1][:PAD]], axis=0)
     far = voxel.felt(max([SMOOTH, *(sigma for *_, sigma in smoothing)]))
@@ -68,8 +69,8 @@ def surface(grid, occ, smoothing, log=print, slit=None, off=None):
         strong -= (sigma - SMOOTH) * h * 0.35
         smooth[wide] = (1 - w) * smooth[wide] + w * strong
     del field
-    if slit:
-        smooth[slit[0]] = either(smooth[slit[0]], slit[1], SLIT_ROUND)
+    for block, into in slits:
+        smooth[block] = either(smooth[block], into, SLIT_ROUND)
     g = voxel.Grid(grid.lo, padded.shape, h)
     # a lattice point right on the surface would give the triangles round it vertices that the welding merges
     level, tiny = lattice.SURFACE_OFFSET, 0.01 * h
