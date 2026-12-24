@@ -4,10 +4,9 @@ import fnmatch
 from dataclasses import dataclass, field, replace
 
 import numpy as np
-import yaml
 from scipy.spatial import cKDTree
 
-from . import catalog, geometry
+from . import catalog, geometry, tables
 from .paths import BODIES, BODY, RIG
 
 MIRROR_AXIS = np.array([1.0, -1.0, -1.0])  # a rotation axis seen in the mirror (x -> -x) is a pseudo-vector
@@ -28,7 +27,9 @@ class Skeleton:
     follows: dict = field(default_factory=dict)
     twists: dict = field(default_factory=dict)  # joint index -> (from, to) along its bone, see joints.yaml
     keeps: dict = field(default_factory=dict)  # joint index -> the joint whose turn it keeps, see `riders`
-    driven: frozenset = frozenset()  # names of the joints that only a rule under `drivers` turns
+    # names of the joints that only a rule under `drivers` turns, in their order: a set has another in every process,
+    # and the stored models with it other bytes
+    driven: tuple = ()
     body: str = BODIES[0]  # whose it is (paths.BODIES)
 
     def index(self, name):
@@ -219,7 +220,7 @@ def build(config_path=RIG / "joints.yaml", mesh=None):
 
         turns = shape.turns(body)
     mesh = mesh or geometry.part_mesh
-    config = yaml.safe_load(open(config_path, encoding="utf-8"))
+    config = tables.read(config_path)
     structures = {s.id: s for s in catalog.load()}
     rules = config["binding"]["rigid"]
 
@@ -278,7 +279,7 @@ def build(config_path=RIG / "joints.yaml", mesh=None):
         for side, flip in (("_r", 1.0), ("_l", MIRROR_POINT)):
             follows[names.index(rule["joint"] + side)] = (names.index(rule["of"] + side), point * flip)
     chains, positions = config["chains"], np.array(positions)
-    driven = frozenset(name for name in names if base.get(name[:-2], base.get(name, {})).get("spec", {}).get("driven"))
+    driven = tuple(name for name in names if base.get(name[:-2], base.get(name, {})).get("spec", {}).get("driven"))
     made = Skeleton(names, parents, positions, axes, chains, mirror, config, eases, follows, twists, {}, driven, body)
     return _with_riders(made, config.get("riders", {}))
 

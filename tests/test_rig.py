@@ -1,6 +1,12 @@
+import os
+import subprocess
+import sys
+
 import numpy as np
+import pytest
 
 from pipeline import rig
+from pipeline.paths import BUILD, ROOT
 from tests.shapes import armed_skeleton, sphere
 
 
@@ -60,6 +66,21 @@ def test_a_joint_that_bends_about_one_axis_is_a_hinge_whatever_it_turns_about_it
     twisting = leg(flexion=flexion)
     twisting.twists[1] = (0.1, 0.7)
     assert twisting.hinges == []
+
+
+def test_the_skeleton_is_stored_in_the_same_bytes_by_every_process():
+    """Python orders the names in a set anew in each process. The stored models held one: with the same content they
+    came out in other bytes than before, and all that is made from them was made again."""
+    if not (BUILD / "meshes.npz").exists():
+        pytest.skip("build the geometry first")
+    script = "import hashlib, pickle\nfrom pipeline import rig\n"
+    script += "print(hashlib.sha256(pickle.dumps(rig.build())).hexdigest())"
+    said = [
+        subprocess.run([sys.executable, "-c", script], cwd=ROOT, env=os.environ | {"PYTHONHASHSEED": seed},
+                       capture_output=True, text=True, check=True).stdout
+        for seed in ("1", "2")
+    ]  # fmt: skip
+    assert said[0] == said[1]
 
 
 def test_limits_spell_out_twins_and_reject_ranges_that_do_not_nest(tmp_path):
