@@ -2,7 +2,7 @@
 
 Everything an app needs is in the release files; the numbers and names below come from `human-muscle-rig.json`, which is the contract (schema: [`schema/metadata.schema.json`](../schema/metadata.schema.json)).
 
-Status of each recipe: **verified** means the repo's checks run it on every build (three.js in headless Chromium, RealityKit on macOS). Runs on a physical iPhone or Android device belong to the app's own testing.
+Status of each recipe: **verified** means the repo's checks run it on every build (three.js in Node and in headless Chromium, RealityKit on macOS). Runs on a physical iPhone or Android device belong to the app's own testing.
 
 You pose the figure by setting joint parameters: an angle for each rotation of each joint, within its limits. Set them in the viewer's Joints tab (`pnpm viewer` in a clone), save them as a motion file, check and bake the file with `uv run python -m pipeline motion my-poses.json`, and play the result in three.js or RealityKit: the baked poses and clips as JSON, and per clip a USDZ and a compact file. See Your own poses and clips, Motion files and Compact clip files. The poses and clips in the release are examples of such files, to copy; the movements are the app's own.
 
