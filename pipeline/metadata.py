@@ -180,6 +180,7 @@ def _layers(m):
             "cells": [first, last - 1],
             **({"moreCells": [[lo, hi - 1] for lo, hi in more]} if more else {}),
             **({"with": shown_with} if shown_with else {}),
+            **({"doubleSided": True} if name in export_glb.BOTH_SIDES else {}),
             "triangles": len(layer.F),
         })  # fmt: skip
     return found
@@ -344,7 +345,6 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
         data["cover"] = {
             "files": cover_files(name),
             "layers": over,
-            "doubleSided": True,
             "morphs": [_morph(morph, sk.names) for morph in cover.morphs],
         }
         data["complete"] = {"files": complete_files(name), "layers": list(release.complete.layers)}

@@ -152,8 +152,7 @@ export async function readyToDraw(model: Model) {
 /** A file that lies beside the figure's, and the layers that its parts are. */
 export interface Beside {
   file: string;
-  layers: { id: string; index: number; with?: string }[];
-  doubleSided?: boolean;
+  layers: { id: string; index: number; with?: string; doubleSided?: boolean }[];
   morphs?: MorphRule[];
 }
 
@@ -182,14 +181,20 @@ export function addBeside(
   veilPalette: THREE.Texture,
 ) {
   const beside = Object.values(model.layers)[0].mesh.parent!;
-  for (const [i, { layers, doubleSided, morphs }] of files.entries()) {
+  for (const [i, { layers, morphs }] of files.entries()) {
     for (const layer of layers) {
       const mesh = parts[i][layer.index];
       const bones = mesh.skeleton.bones.map((b) => model.boneByName.get(b.name)!);
       const skeleton = new THREE.Skeleton(bones, mesh.skeleton.boneInverses); // a compressed file has its scale in its own
       beside.add(mesh);
       mesh.bind(skeleton, mesh.bindMatrix);
-      model.layers[layer.id] = layerOf(layer, mesh, makeMaterials(palette, veilPalette, doubleSided), true, morphs);
+      model.layers[layer.id] = layerOf(
+        layer,
+        mesh,
+        makeMaterials(palette, veilPalette, layer.doubleSided),
+        true,
+        morphs,
+      );
     }
   }
   applyVisibility(model);
@@ -267,7 +272,7 @@ export function litAsItsFront(shader: { fragmentShader: string }) {
 
 // `map` carries the mode in its alpha (0 = not drawn by the cutout material); `veilMap` is opaque throughout.
 function makeMaterials(map: THREE.Texture, veilMap: THREE.Texture, doubleSided = false): Materials {
-  const side = doubleSided ? THREE.DoubleSide : THREE.FrontSide; // a fold of the lighter surface or of the skin shows its own colour
+  const side = doubleSided ? THREE.DoubleSide : THREE.FrontSide; // a fold of the lighter surface shows its own colour, a lock its underside
   const opaque = new THREE.MeshStandardMaterial({ map, roughness: 0.75, metalness: 0, side });
   const cutout = new THREE.MeshStandardMaterial({ map, roughness: 0.75, metalness: 0, alphaTest: 0.5, side });
   // Translucent pass: drawn after a colour-less depth pre-pass so a layer never blends with itself.

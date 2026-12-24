@@ -20,8 +20,8 @@ LINEAR, CLAMP = 9729, 33071
 LAYER_PRIM = {"muscles": "Muscles", "bones": "Bones", "connective": "Connective", "shell": "Shell", "fat": "Fat",
               "skin": "Skin", "hair": "Hair", "head_skin": "HeadSkin", "body": "Body", "face_muscles": "FaceMuscles",
               "face_bones": "FaceBones", "face_connective": "FaceConnective", "face_shell": "FaceShell"}  # fmt: skip
-# drawn from both sides: a deep fold shows the inside of the lighter model's one surface, and of the skin
-BOTH_SIDES = {"body", "fat", "skin", "hair", "head_skin"}
+# drawn from both sides: a deep fold shows the inside of the lighter model's one surface, lashes and locks are sheets
+BOTH_SIDES = {"body", "hair"}
 NOTHING = np.zeros(0, np.uint32), np.zeros((0, 3)), np.zeros((0, 3))  # what a morph does to a part without morphs
 SHORT_INDICES = 65_536  # a primitive with fewer vertices takes 16-bit indices (65,535 itself is primitive restart)
 

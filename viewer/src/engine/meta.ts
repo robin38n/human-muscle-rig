@@ -27,6 +27,8 @@ export interface Layer {
   with?: string;
   /** The structures left out while it shows: the smooth head's skin has them. */
   replaces?: string[];
+  /** Drawn from both sides: the hair, whose locks and lashes are single sheets. */
+  doubleSided?: boolean;
 }
 
 export interface Structure {
@@ -216,7 +218,6 @@ export interface LiteVariant {
 export interface Cover {
   files: { glbMeshopt: string };
   layers: Layer[];
-  doubleSided: boolean;
   morphs: MorphRule[];
 }
 

@@ -480,7 +480,6 @@ def _beside(meta, key):
     if [gltf["nodes"][j]["name"] for j in gltf["skins"][0]["joints"]] != [j["name"] for j in meta["joints"]]:
         problems.append("its joints differ from the full model's")
     stage = Usd.Stage.Open(str(DIST / entry["files"]["usdz"]))
-    over = {layer["id"] for layer in meta["cover"]["layers"]} if meta["cover"]["doubleSided"] else set()
     sided = {material["name"]: bool(material.get("doubleSided", False)) for material in gltf["materials"]}
     for layer in layers:
         part, name = parts[layer["id"]], layer["id"]
@@ -493,7 +492,7 @@ def _beside(meta, key):
         if np.abs(part["WEIGHTS_0"].sum(1) - 1).max() > 1e-5:
             problems.append(f"{name}: weights do not sum to 1")
         mesh = UsdGeom.Mesh(stage.GetPrimAtPath(layer["usdPrim"]))
-        if not mesh or {mesh.GetDoubleSidedAttr().Get(), sided[name]} != {name in over}:
+        if not mesh or {mesh.GetDoubleSidedAttr().Get(), sided[name]} != {layer.get("doubleSided", False)}:
             problems.append(f"{name}: not drawn from the sides the metadata says")
         points = np.array(mesh.GetPointsAttr().Get() or []) if mesh else np.zeros(0)
         if points.shape != part["POSITION"].shape or np.abs(points - part["POSITION"]).max() > 1e-6:

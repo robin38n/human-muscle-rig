@@ -44,12 +44,11 @@
       }
     },
     "cover": {
-      "description": "The skin with its hair and the subcutaneous fat beneath it, on the same skeleton in files of their own, for an app that shows them: load the file beside the full model, give it the same joint transforms and palette, and leave out what a shown layer hides (`coveredBy`; under the skin everything). Drawn double-sided (glTF `doubleSided`, USD `doubleSided`; an app that replaces the material in RealityKit sets `faceCulling` to none): in a deep fold a narrow strip shows its inside. The figure is placed and held by `layers` alone.",
-      "type": "object", "additionalProperties": false, "required": ["files", "layers", "doubleSided", "morphs"],
+      "description": "The skin with its hair and the subcutaneous fat beneath it, on the same skeleton in files of their own, for an app that shows them: load the file beside the full model, give it the same joint transforms and palette, and leave out what a shown layer hides (`coveredBy`; under the skin everything). Skin and fat are closed surfaces, drawn from outside alone like the full model. The figure is placed and held by `layers` alone.",
+      "type": "object", "additionalProperties": false, "required": ["files", "layers", "morphs"],
       "properties": {
         "files": {"$ref": "#/$defs/files"},
         "layers": {"description": "Its parts, in the order of `index`: `fat`, `skin`, `hair`, then `head_skin`, the smooth head's skin: with that head show it with the skin and leave out what it `replaces`; with the face leave it out.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/layer"}},
-        "doubleSided": {"const": true},
         "morphs": {
           "description": "What joints alone cannot give the skin of a raised arm: morphs that every part has (they leave the hair as it is), the morph targets of the glTF mesh in this order, the USD blend shapes by `name`. Beside the joints an app sets their weights in every frame: the entry `row`, `column` (from 0) of the rotation matrix of `joint` as `against` sees it, transpose(R(against)) * R(joint) with both in the figure's space, less 1 where `row` and `column` are the same. So it is 0 at rest and may be negative. Without them the skin of a raised arm lies in creases.",
           "type": "array", "items": {
@@ -337,6 +336,7 @@
         "moreCells": {"description": "Further ranges of cells of the layer, each first and last, beside `cells`.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/cellRange"}},
         "with": {"description": "Shown with this layer, not one of those to choose from: a part of the face with its layer, the hair with the skin. Leave the hair out for cropped hair, without lashes and the single hairs of the brows.", "$ref": "#/$defs/id"},
         "replaces": {"$ref": "#/$defs/replaces"},
+        "doubleSided": {"description": "Drawn from both sides, as its material in the files says: the hair, whose locks and lashes are single sheets. An app that replaces the material in RealityKit sets `faceCulling` to none for it.", "const": true},
         "triangles": {"type": "integer"}
       }
     },

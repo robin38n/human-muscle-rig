@@ -290,7 +290,6 @@ def with_a_face():
     data["cover"] = {
         "files": files,
         "layers": [part("skin", 0), part("head_skin", 1, "skin", replaces=["cheek"])],
-        "doubleSided": True,
         "morphs": [],
     }
     data["complete"] = {"files": {"glb": "d.glb", "usdz": "e.usdz"}, "layers": ["muscles", "shell", "skin"]}
