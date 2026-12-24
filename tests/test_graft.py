@@ -41,6 +41,15 @@ def test_a_point_a_hair_off_the_midline_goes_onto_it():
     assert len(graft._onto_midline(far, F)[1]) == 4
 
 
+def test_two_points_of_the_midline_in_one_place_become_one():
+    # a fan of three faces on the right side, whose border along the midline has a point twice
+    V = np.array([[0, 0, 0], [0, 1, 0], [0, 1 + 2e-6, 0], [0, 2, 0], [-1, 1, 0]], float)
+    F = np.array([[0, 1, 4], [1, 2, 4], [2, 3, 4]])
+    W, G = graft._onto_midline(V, F)
+    assert len(W) == 4 and len(G) == 2
+    assert meshops.edge_stats(meshops.symmetrize_x(W, G)[1])[1] == 0
+
+
 class _Flat:
     """A dense surface that lies in the plane z = 0."""
 
