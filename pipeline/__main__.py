@@ -2,6 +2,8 @@
 
 import argparse
 import os
+import subprocess
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -39,7 +41,10 @@ def main():
     parser.add_argument("--name", default="preview")
     parser.add_argument("--fresh", action="store_true", help="ignore results in build/ kept for unchanged inputs")
     parser.add_argument("--jobs", type=int, help="worker processes (default: PIPELINE_JOBS, or half the cores)")
-    parser.add_argument("--body", help="the body to work on: male (default) or female; each has folders of its own")
+    parser.add_argument(
+        "--body",
+        help="the body to work on: male (default) or female, each with folders of its own; all: also both, in turn",
+    )
     parser.add_argument("--limb", action="append", choices=["arm", "leg", "trunk"], help="space: a limb (default all)")
     parser.add_argument("--level", choices=["easy", "limit"], help="space: one level of the limits (default both)")
     parser.add_argument("--samples", type=int, help="space: random poses inside each limb's box (default 256)")
@@ -57,8 +62,10 @@ def main():
         if args.path:
             parser.error(f"{args.stage} takes no positional path argument")
         args.path = None
-    if args.body:  # before anything imports paths.py, which reads it; the processes this run starts inherit it
-        os.environ["PIPELINE_BODY"] = args.body
+    if args.body == "both" and args.stage != "all":
+        parser.error("--body both goes with the stage all")
+    if args.body and args.body != "both":
+        os.environ["PIPELINE_BODY"] = args.body  # before anything imports paths.py; the processes started inherit it
     if args.jobs:
         os.environ["PIPELINE_JOBS"] = str(args.jobs)  # the workers read it too
     if args.fresh:
@@ -66,6 +73,8 @@ def main():
 
         kept.fresh = time.time_ns()  # what was kept before is made anew, here and in the processes this run starts
         os.environ[kept.FRESH] = str(kept.fresh)
+    if args.body == "both":
+        return _both([a for a in sys.argv[1:] if a != "--fresh"])  # their environment says since when
     if args.stage == "status":  # read-only cache overview: takes no turn in the lock
         from . import status
 
@@ -117,6 +126,18 @@ def main():
         cpu = total["cpu"] + total["children"]
         print(f"cpu {cpu:.1f}s, peak {total['peak_mb']:.0f} MB (largest child {total['children_peak_mb']:.0f} MB)")
         print(f"{args.stage} done in {time.monotonic() - start:.1f}s")
+
+
+def _both(arguments):
+    """`pipeline all` for each body in turn, in a process of its own, up to one that fails. With --fresh both go by the
+    time this run began, not each by its own, so that the female body takes what the male one, whom she is carried from,
+    has just made."""
+    from .paths import BODIES
+
+    for body in BODIES:
+        done = subprocess.run([sys.executable, "-m", "pipeline", *arguments, "--body", body])
+        if done.returncode:
+            raise SystemExit(done.returncode)
 
 
 def _run(args):

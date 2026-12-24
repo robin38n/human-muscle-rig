@@ -69,7 +69,7 @@ npm install -g pnpm                 # once
 uv sync && pnpm install && pnpm exec playwright install chromium
 uv run python -m pipeline fetch     # 278 MB of BodyParts3D source data; the server is slow
 uv run python -m pipeline all       # geometry, build, renders, checks
-uv run python -m pipeline all --body female   # the same for the female body
+uv run python -m pipeline all --body female   # the same for the female body (--body both: one after the other)
 pnpm viewer                         # http://localhost:8080
 uv run pytest
 ```
@@ -81,7 +81,7 @@ uv run pytest
 <details>
 <summary>More commands</summary>
 
-- Unchanged stages are reused; `--fresh` redoes everything. A stage runs again when code it ran, a file it read or what made a model it took changed: an edit of comments or formatting, or to a function that ran nowhere, leaves it (`build/kept/`, [ADR 4.5](docs/adr/04.5-pipeline.md)). With nothing changed, `all` takes its build, renders and checks as the last run left them and prints that run's results.
+- Unchanged stages are reused; `--fresh` redoes everything (`all --fresh --body both`: for both bodies, hers from what his has just made). A stage runs again when code it ran, a file it read or what made a model it took changed: an edit of comments or formatting, or to a function that ran nowhere, leaves it (`build/kept/`, [ADR 4.5](docs/adr/04.5-pipeline.md)). With nothing changed, `all` takes its build, renders and checks as the last run left them and prints that run's results.
 - `status` (`--body female`, `--json`) reports which stages and kept results are fresh or stale without modifying files.
 - Fast iteration: `all --no-runtime` skips web/RealityKit checks; `verify --only <filters>` runs only matching checks (`--list` shows cached/stale status; `--no-record` skips `build/verify/values.json`).
 - Tests in parallel on any platform: `uv run python -m pipeline test` (every file, or those named, several at a time).

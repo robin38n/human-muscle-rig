@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from pipeline import stages, trace
+from pipeline import kept, stages, trace
+from pipeline.__main__ import main
 
 REAL = Path(stages.__file__).parent
 BUILD = '''import time
@@ -203,3 +204,26 @@ def test_the_build_runs_again_when_code_that_ran_only_where_a_result_it_took_was
         "model: making it anew (--fresh)",  # in the process of the build: once in a run with --fresh
         "build unchanged: reusing its 9 files",
     ]
+
+
+def test_both_bodies_are_built_in_turn_by_one_beginning_up_to_one_that_fails(monkeypatch):
+    """Of two runs with --fresh the second made anew what the first had just made for it: the male model and skin."""
+    started, ends = [], iter([0, 3])
+
+    def run(command):
+        assert "--fresh" not in command  # which would be a beginning of its own
+        started.append((command[-2:], os.environ[kept.FRESH]))
+        return subprocess.CompletedProcess(command, next(ends))
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(kept, "fresh", 0)
+    monkeypatch.setenv(kept.FRESH, "1")  # left over from another run
+    monkeypatch.setattr(sys, "argv", ["pipeline", "all", "--fresh", "--body", "both"])
+    with pytest.raises(SystemExit) as end:
+        main()
+    assert end.value.code == 3 and [body for body, _ in started] == [["--body", "male"], ["--body", "female"]]
+    assert started[0][1] == started[1][1] == str(kept.fresh) and kept.fresh > 1
+    monkeypatch.setattr(sys, "argv", ["pipeline", "verify", "--body", "both"])
+    with pytest.raises(SystemExit):
+        main()
+    assert len(started) == 2
