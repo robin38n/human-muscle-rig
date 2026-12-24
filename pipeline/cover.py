@@ -378,12 +378,16 @@ def skin_solid(body, m, skeleton, structure_limb, regions, seg, log=print):
 
 
 def _symmetric(V, F):
-    """(mirror map, vertex normals alike on both sides, on the midline in its plane) of a mesh its own mirror image."""
+    """(mirror map, vertex normals alike on both sides, on the midline in its plane) of a mesh its own mirror image.
+    Its points on the midline are set right onto it, off which a move along smoothed normals takes them by a rounding:
+    they would count as one of the sides."""
     mirror = closed.mirror_map(V)
+    middle = mirror == np.arange(len(V))
+    V[middle, 0] = 0.0
     N = meshops.vertex_normals(V, F)
     left = np.flatnonzero(V[:, 0] > 0)
     N[left] = N[mirror[left]] * [-1.0, 1.0, 1.0]
-    N[mirror == np.arange(len(V)), 0] = 0.0
+    N[middle, 0] = 0.0
     return mirror, N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
 
 

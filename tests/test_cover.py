@@ -48,6 +48,14 @@ def test_what_comes_out_of_a_cover_shows():
     assert 0 < shown < hit
 
 
+def test_a_point_of_the_midline_stays_on_it():
+    V, F = meshops.symmetrize_x(*sphere(0.2))
+    middle = V[:, 0] == 0
+    V[middle, 0] = np.resize([3e-19, -3e-19], middle.sum())  # as a move along smoothed normals leaves them
+    _, N = cover._symmetric(V, F)
+    assert middle.sum() > 10 and not V[middle, 0].any() and not N[middle, 0].any()
+
+
 def test_a_kept_result_sees_what_the_fat_hides():
     hides = [cover.Cover(None, covered={"humerus_r": depots}) for depots in (["fat_a"], ["fat_a", "fat_b"])]
     assert kept.key(hides[0]) != kept.key(hides[1])
