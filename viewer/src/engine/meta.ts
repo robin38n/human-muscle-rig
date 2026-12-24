@@ -206,6 +206,7 @@ export interface LiteVariant {
 export interface Cover {
   files: { glbMeshopt: string };
   layers: Layer[];
+  doubleSided: boolean;
 }
 
 /** A head without a face, on the same skeleton: `head` for the layers beneath the cover, `head_skin` for the skin. */

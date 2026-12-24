@@ -339,7 +339,7 @@ def build(m, clips, starts, info, motion, attachments=None, lite=None, patches=(
         data["variants"] = {"lite": _lite_variant(info, lite)}
     if cover:
         layers = [_layer(i, name, layer) for i, (name, layer) in enumerate(cover.layers.items())]
-        data["cover"] = {"files": cover_files(info["name"]), "layers": layers}
+        data["cover"] = {"files": cover_files(info["name"]), "layers": layers, "doubleSided": True}
     if head:
         data["plainHead"] = _plain_head(info, head, own)
     if patches:

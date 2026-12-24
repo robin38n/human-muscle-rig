@@ -283,6 +283,7 @@ def test_skin_and_fat_lie_in_files_of_their_own_and_the_figure_s_hold_what_they_
         gltf, _ = verify.read_glb(DIST / files["glb"])
         parts = [p["extras"]["layer"] for p in gltf["meshes"][0]["primitives"]]
         assert parts == layers.get(key, ["muscles", "bones", "connective", "shell"]), key
+        assert {m.get("doubleSided", False) for m in gltf["materials"]} == {key == "cover"}, key
 
 
 @built

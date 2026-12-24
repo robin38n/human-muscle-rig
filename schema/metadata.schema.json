@@ -35,12 +35,13 @@
     },
     "layers": {"type": "array", "items": {"$ref": "#/$defs/layer"}},
     "cover": {
-      "description": "The skin and the subcutaneous fat beneath it, on the same skeleton in files of their own, for an app that shows them: load the file beside the full model, give it the same joint transforms and palette, and leave out what a shown layer hides (`coveredBy`; under the skin everything). The figure is placed and held by `layers` alone.",
-      "type": "object", "additionalProperties": false, "required": ["files", "layers"],
+      "description": "The skin and the subcutaneous fat beneath it, on the same skeleton in files of their own, for an app that shows them: load the file beside the full model, give it the same joint transforms and palette, and leave out what a shown layer hides (`coveredBy`; under the skin everything). Drawn double-sided (glTF `doubleSided`, USD `doubleSided`; an app that replaces the material in RealityKit sets `faceCulling` to none): in a deep fold a narrow strip shows its inside. The figure is placed and held by `layers` alone.",
+      "type": "object", "additionalProperties": false, "required": ["files", "layers", "doubleSided"],
       "properties": {
         "files": {"type": "object", "additionalProperties": false, "required": ["glb", "glbMeshopt", "usdz"],
                   "properties": {"glb": {"type": "string"}, "glbMeshopt": {"type": "string"}, "usdz": {"type": "string"}}},
-        "layers": {"description": "Its parts, in the order of `index`: `fat`, then `skin`.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/layer"}}
+        "layers": {"description": "Its parts, in the order of `index`: `fat`, then `skin`.", "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/layer"}},
+        "doubleSided": {"const": true}
       }
     },
     "variants": {

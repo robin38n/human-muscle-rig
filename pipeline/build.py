@@ -376,11 +376,12 @@ def run(log=print):
     m, light, clips = release.rigged, release.lite, release.clips
     meta = info()
     lighter = metadata.lite_files(NAME)
-    beside = [(metadata.cover_files(NAME), release.cover), (metadata.head_files(NAME), release.head)]
+    # what lies over the full model, and whether it is drawn from both sides: a deep fold shows the inside of the skin
+    beside = [(metadata.cover_files(NAME), release.cover, True), (metadata.head_files(NAME), release.head, False)]
     DIST.mkdir(parents=True, exist_ok=True)
 
     full_digest, lite_digest = kept.key(release.full), kept.key(light)
-    beside = [(files, own, kept.key(own)) for files, own in beside]
+    beside = [(files, own, both, kept.key(own, both)) for files, own, both in beside]
     clip_digests = [
         kept.key(clip["name"], clip["times"], clip["rotations"], clip["root_translation"]) for clip in clips
     ]
@@ -413,10 +414,10 @@ def run(log=print):
                 lite_digest,
                 meta,
             )
-            for files, own, digest in beside:
+            for files, own, both, digest in beside:
                 _cached_file(
                     files["usdz"],
-                    partial(export_usd.write, m=own, clips=[], info=meta, animated=False),
+                    partial(export_usd.write, m=own, clips=[], info=meta, animated=False, double_sided=both),
                     digest,
                     meta,
                 )
@@ -462,8 +463,13 @@ def run(log=print):
                 meta,
             )
             cover_glb_file, _ = [
-                _cached_file(files["glb"], partial(export_glb.write, m=own, clips=[], info=meta), digest, meta)
-                for files, own, digest in beside
+                _cached_file(
+                    files["glb"],
+                    partial(export_glb.write, m=own, clips=[], info=meta, double_sided=both),
+                    digest,
+                    meta,
+                )
+                for files, own, both, digest in beside
             ]
             glb_bytes, lite_glb = full_glb_file.stat().st_size, lite_glb_file.stat().st_size
         with timing.step("build: meshopt"):

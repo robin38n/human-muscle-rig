@@ -132,21 +132,22 @@ export async function readyToDraw(model: Model) {
 export interface Beside {
   file: string;
   layers: { id: string; index: number }[];
+  doubleSided: boolean;
   parts: THREE.SkinnedMesh[];
 }
 
 /** What lies beside the full model in files of its own: the skin and the fat (`Meta.cover`), the plain head (`plainHead`). */
 export function loadBeside(base: string, { cover, plainHead }: Meta): Promise<Beside[]> {
   const files = [
-    ...(cover ? [{ file: cover.files.glbMeshopt, layers: cover.layers }] : []),
-    ...(plainHead ? [{ file: plainHead.files.glb, layers: plainHead.layers }] : []),
+    ...(cover ? [{ file: cover.files.glbMeshopt, layers: cover.layers, doubleSided: cover.doubleSided }] : []),
+    ...(plainHead ? [{ file: plainHead.files.glb, layers: plainHead.layers, doubleSided: false }] : []),
   ];
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   return Promise.all(
-    files.map(async ({ file, layers }) => {
+    files.map(async ({ file, layers, doubleSided }) => {
       const parts = skinnedOf((await loader.loadAsync(base + file)).scene);
       if (parts.length !== layers.length) throw new Error(`${file} has ${parts.length} parts, not ${layers.length}`);
-      return { file, layers, parts };
+      return { file, layers, doubleSided, parts };
     }),
   );
 }
@@ -154,14 +155,14 @@ export function loadBeside(base: string, { cover, plainHead }: Meta): Promise<Be
 /** What lies beside the full model as more layers of it, on its bones and hidden until they are asked for. */
 export function addBeside(model: Model, files: Beside[], palette: THREE.Texture, veilPalette: THREE.Texture) {
   const beside = Object.values(model.layers)[0].mesh.parent!;
-  for (const { layers, parts } of files) {
+  for (const { layers, parts, doubleSided } of files) {
     for (const { id, index } of layers) {
       const mesh = parts[index];
       const bones = mesh.skeleton.bones.map((b) => model.boneByName.get(b.name)!);
       const skeleton = new THREE.Skeleton(bones, mesh.skeleton.boneInverses); // a compressed file has its scale in its own
       beside.add(mesh);
       mesh.bind(skeleton, mesh.bindMatrix);
-      model.layers[id] = layerOf(id, mesh, makeMaterials(palette, veilPalette), true);
+      model.layers[id] = layerOf(id, mesh, makeMaterials(palette, veilPalette, doubleSided), true);
     }
   }
   applyVisibility(model);
@@ -215,7 +216,7 @@ export function deepCells(model: Model, meta: Meta): ReadonlySet<number> {
 
 // `map` carries the mode in its alpha (0 = not drawn by the cutout material); `veilMap` is opaque throughout.
 function makeMaterials(map: THREE.Texture, veilMap: THREE.Texture, doubleSided = false): Materials {
-  const side = doubleSided ? THREE.DoubleSide : THREE.FrontSide; // a fold of the lighter surface shows its own colour
+  const side = doubleSided ? THREE.DoubleSide : THREE.FrontSide; // a fold of the lighter surface or of the skin shows its own colour
   const opaque = new THREE.MeshStandardMaterial({ map, roughness: 0.75, metalness: 0, side });
   const cutout = new THREE.MeshStandardMaterial({ map, roughness: 0.75, metalness: 0, alphaTest: 0.5, side });
   // Translucent pass: drawn after a colour-less depth pre-pass so a layer never blends with itself.

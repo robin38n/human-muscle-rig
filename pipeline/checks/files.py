@@ -439,7 +439,9 @@ def _beside(meta, key):
         return {}, [f"its parts {list(parts)} differ from the metadata"]
     if [gltf["nodes"][j]["name"] for j in gltf["skins"][0]["joints"]] != [j["name"] for j in meta["joints"]]:
         problems.append("its joints differ from the full model's")
-    stage = Usd.Stage.Open(str(DIST / entry["files"]["usdz"]))
+    stage, both = Usd.Stage.Open(str(DIST / entry["files"]["usdz"])), entry.get("doubleSided", False)
+    if {bool(material.get("doubleSided", False)) for material in gltf["materials"]} != {both}:
+        problems.append(f"its GLB is {'not ' if both else ''}double-sided, against the metadata")
     for layer in entry["layers"]:
         part = parts[layer["id"]]
         cells = set(np.unique(np.floor(part["TEXCOORD_0"][:, 0] * meta["palette"]["cells"]).astype(int)).tolist())
@@ -448,7 +450,10 @@ def _beside(meta, key):
             problems.append(f"{layer['id']}: cells {sorted(cells ^ expected)} or {len(part['F'])} triangles differ")
         if np.abs(part["WEIGHTS_0"].sum(1) - 1).max() > 1e-5:
             problems.append(f"{layer['id']}: weights do not sum to 1")
-        points = np.array(UsdGeom.Mesh(stage.GetPrimAtPath(layer["usdPrim"])).GetPointsAttr().Get() or [])
+        mesh = UsdGeom.Mesh(stage.GetPrimAtPath(layer["usdPrim"]))
+        if mesh and mesh.GetDoubleSidedAttr().Get() != both:
+            problems.append(f"{layer['id']}: its USDZ is {'not ' if both else ''}double-sided, against the metadata")
+        points = np.array(mesh.GetPointsAttr().Get() or [])
         if points.shape != part["POSITION"].shape or np.abs(points - part["POSITION"]).max() > 1e-6:
             problems.append(f"{layer['id']}: the USDZ's points differ")
     return parts, problems
