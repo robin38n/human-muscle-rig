@@ -13,13 +13,17 @@
 // The viewer's own engine loads, poses and skins the file (viewer/src/engine/model.ts), here in Node: three.js works out
 // where a vertex goes in JavaScript, so that no browser and no build of the viewer take part.
 import { readFileSync, writeFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { join } from "node:path";
 import { build, dist, name, root } from "./body.mjs";
 import { measureFrame, passes, SHIFT_LIMIT } from "./skin-deviation.mjs";
 
-// what three.js's loader asks a browser for: itself, and the palette's picture, which no vertex reads
+// what three.js's loader asks a browser for: itself, how far it is, and the palette's picture, which no vertex reads
 globalThis.self ??= globalThis;
+globalThis.ProgressEvent ??= Event;
 globalThis.createImageBitmap ??= async () => ({ width: 1, height: 1, close() {} });
+// the viewer's sources name each other without the ending, as its bundler reads them
+registerHooks({ resolve: (name, from, next) => next(/^\.\/\w+$/.test(name) ? `${name}.ts` : name, from) });
 const { addBeside, loadBeside, loadModel, setPose, skinnedPositions } = await import("../viewer/src/engine/model.ts");
 
 const meshopt = process.argv.includes("--meshopt");
