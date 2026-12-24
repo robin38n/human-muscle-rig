@@ -3,16 +3,18 @@ import { expect, it } from "vitest";
 import type { Head, Meta } from "./meta";
 import { deepCells, leaveOut, type Model } from "./model";
 
-// The head with its face or the plain one, and structures taken away: which faces of the full model's meshes are drawn,
-// and which structures lie deep.
+// The head with its face, shaved or the plain one, and structures taken away: which faces of the full model's meshes are
+// drawn, and which structures lie deep.
 const CELLS = 16;
 const meta = {
   palette: { cells: CELLS },
   structures: [
     { id: "eye", cell: 3 },
     { id: "neck", cell: 4 },
+    { id: "hair", cell: 5 },
+    { id: "eyelashes", cell: 6 },
   ],
-  plainHead: { files: {}, layers: [], replaces: ["eye"] },
+  plainHead: { files: {}, layers: [], replaces: ["eye", "hair", "eyelashes"] },
 } as unknown as Meta;
 
 // a mesh with one face for each cell, in that shade
@@ -47,4 +49,16 @@ it("leaves out the faces of what the plain head stands for or is hidden, and dra
 it("finds what lies deep by the shade baked into it", () => {
   const model = { layers: Object.fromEntries([layer("muscles", [3, 4], 0.1), layer("bones", [4], 0.9)]) };
   expect([...deepCells(model as unknown as Model, meta)]).toEqual([3]); // the other is dark on one side alone
+});
+
+it("leaves out the hair alone on the shaved head, not the lashes that lie in its part", () => {
+  const { hair } = Object.fromEntries([layer("hair", [5, 6, 5])]);
+  const model = { layers: { hair } } as unknown as Model;
+  const drawn = () => [...(hair.mesh.geometry.index!.array as Uint16Array)];
+  leaveOut(model, meta, "shaved");
+  expect(drawn()).toEqual([3, 4, 5]);
+  leaveOut(model, meta, "plain");
+  expect(drawn()).toEqual([]);
+  leaveOut(model, meta, "face");
+  expect(drawn()).toHaveLength(9);
 });

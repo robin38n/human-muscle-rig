@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { layersOf } from "../engine/meta";
+  import { choicesOf } from "../engine/meta";
   import { layerName } from "../i18n";
   import type { Viewer } from "../state.svelte";
 
@@ -7,7 +7,7 @@
   let { viewer }: { viewer: Viewer } = $props();
 </script>
 
-{#each layersOf(viewer.figure.meta) as l (l.id)}
+{#each choicesOf(viewer.figure.meta) as l (l.id)}
   <label class="option">
     <input
       class="check"

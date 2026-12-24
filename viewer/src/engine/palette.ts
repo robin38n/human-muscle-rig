@@ -12,6 +12,7 @@ export const SOFT_LAYERS: ReadonlySet<string> = new Set([
   "shell",
   "fat",
   "skin",
+  "hair",
   "head",
   "head_skin",
 ]);

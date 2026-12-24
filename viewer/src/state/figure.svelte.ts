@@ -320,8 +320,10 @@ export class Figure {
     const full = this.models.full!;
     const plain = this.head === "plain";
     model.leaveOut(full, this.meta, full.layers.head ? this.head : "face", this.#hidden());
+    const taken = layersOf(this.meta).filter((l) => l.with); // what goes with another layer, on the head it belongs to
     model.setLayerVisibility(full, {
       ...(this.compare ? all : shown),
+      ...Object.fromEntries(taken.map((l) => [l.id, !plain && !this.compare && !!shown[l.with!]])),
       head: plain && (this.compare || !!shown.shell),
       head_skin: plain && !this.compare && !!shown.skin,
     });

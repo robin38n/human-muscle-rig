@@ -102,6 +102,22 @@ describe.skipIf(!meta)("the full and the lighter model", () => {
       expect([bones.mesh.visible, fat.mesh.visible, skin.mesh.visible]).toEqual([false, false, true]);
     });
 
+    it("shows the hair with the skin, on the head it belongs to, and as no layer to choose", () => {
+      const { v, figures } = viewer(m);
+      const { hair } = figures.full.layers;
+      expect([Object.keys(v.layers).includes("hair"), hair.mesh.visible]).toEqual([false, false]);
+      v.setLayers({ fat: true });
+      expect(hair.mesh.visible).toBe(false);
+      v.setLayers({ skin: true });
+      expect(hair.mesh.visible).toBe(true);
+      v.setHead("plain");
+      expect(hair.mesh.visible).toBe(false);
+      v.setHead("shaved"); // its part stays for the lashes (engine/head.test.ts)
+      expect(hair.mesh.visible).toBe(true);
+      v.setCompare(true);
+      expect(hair.mesh.visible).toBe(false);
+    });
+
     it("makes the whole lighter model pickable after viewing fat and restores the full model's mask", () => {
       const { v, palette, pickers } = viewer(m);
       const alpha = () => palette.image.data![cellOf(m, "latissimus_dorsi_r") * m.palette.cellPixels * 4 + 3];

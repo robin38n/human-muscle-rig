@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { type Body, type BodyId, bodiesIn, rememberBody, startBody } from "./bodies";
 import { type DebugState, type Mark } from "./debug";
 import { FPS } from "./engine/keys";
-import { type Head, type Lang, type Mode, type Variant, type ViewSpec, layersOf } from "./engine/meta";
+import { type Head, type Lang, type Mode, type Variant, type ViewSpec, choicesOf } from "./engine/meta";
 import * as model from "./engine/model";
 import type { Opened } from "./engine/motionfile";
 import { type CameraAction, type ScrollUse, type ViewNote, noteOf } from "./engine/navigate";
@@ -94,8 +94,8 @@ export class Viewer {
   /** Roles set through `hmr.setRoles`: structure ids with their intensity, by role. */
   roles = $state.raw<Partial<Record<Role, Record<string, number>>>>({});
   layers = $state<Record<string, boolean>>({});
-  /** The full model's head with its face, or a plain one in its place (`meta.plainHead`). */
-  head = $state<Head>(saved(HEAD_KEY, ["face", "plain"], "face"));
+  /** The full model's head with its face, with or without hair, or a plain one in its place (`meta.plainHead`). */
+  head = $state<Head>(saved(HEAD_KEY, ["face", "shaved", "plain"], "face"));
   /** The language chosen last time, else the browser's. */
   lang = $state<Lang>(saved(LANG_KEY, ["en", "de"], navigator.language.toLowerCase().startsWith("de") ? "de" : "en"));
   theme = $state<look.ThemeChoice>(look.startTheme());
@@ -218,7 +218,7 @@ export class Viewer {
       applyLook: () => this.#applyLook(),
     });
     const { meta } = this.figure; // the cover only when asked
-    this.layers = Object.fromEntries(layersOf(meta).map((l) => [l.id, meta.layers.includes(l)]));
+    this.layers = Object.fromEntries(choicesOf(meta).map((l) => [l.id, meta.layers.includes(l)]));
     this.#applyLook();
     look.watchSystemTheme(() => this.#applyLook());
     this.setMode("normal");
@@ -511,7 +511,7 @@ export class Viewer {
     this.#repaint(); // the cells a shown cover hides
   }
 
-  /** The face, or the plain head; what the user chooses is remembered (`keep`), what a state says is not. */
+  /** The full model's head; what the user chooses is remembered (`keep`), what a state says is not. */
   setHead(head: Head, keep = true) {
     this.head = head;
     if (keep) save(HEAD_KEY, head);

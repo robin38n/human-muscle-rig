@@ -34,9 +34,11 @@ const UI = {
   head: ["Head shape", "Kopfform"],
   headFace: ["With face", "Mit Gesicht"],
   headFaceNote: [
-    "The muscles of the face, the eyes and a face of skin.",
-    "Die Muskeln des Gesichts, die Augen und ein Gesicht aus Haut.",
+    "The muscles of the face, the eyes, and with the skin a face and hair.",
+    "Die Muskeln des Gesichts, die Augen, und mit der Haut ein Gesicht und Haare.",
   ],
+  headShaved: ["Without hair", "Ohne Haare"],
+  headShavedNote: ["The same head, its hair shaved.", "Derselbe Kopf, die Haare geschoren."],
   headPlain: ["Neutral", "Neutral"],
   headPlainNote: ["A smooth head without a face.", "Ein glatter Kopf ohne Gesicht."],
   sex: ["Sex", "Geschlecht"],

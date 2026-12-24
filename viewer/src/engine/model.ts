@@ -1,7 +1,17 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import type { Head, Meta, Mode, MorphRule, Pose, Quat, Variant, Vec3 } from "./meta";
+import {
+  type Head,
+  type Meta,
+  type Mode,
+  type MorphRule,
+  type Pose,
+  type Quat,
+  type Variant,
+  type Vec3,
+  withoutOn,
+} from "./meta";
 import { SOFT_LAYERS } from "./palette";
 
 /** The three.js layer of what throws a shadow (shade.ts), besides being drawn. */
@@ -146,7 +156,7 @@ export interface Beside {
   parts: THREE.SkinnedMesh[];
 }
 
-/** What lies beside the full model in files of its own: the skin and the fat (`Meta.cover`), the plain head (`plainHead`). */
+/** What lies beside the full model in files of its own: skin, fat and hair (`Meta.cover`), the plain head (`plainHead`). */
 export function loadBeside(base: string, { cover, plainHead }: Meta): Promise<Beside[]> {
   const files: Omit<Beside, "parts">[] = [
     ...(cover ? [{ ...cover, file: cover.files.glbMeshopt }] : []),
@@ -193,12 +203,12 @@ function takeMorphs(model: Model) {
 }
 
 /**
- * Draw the full model with its face or without, and without the structures of some cells: their faces are left out of its
- * meshes, so that in no view mode anything of them is seen, veiled or picked, and they throw no shadow. The plain head
- * stands for those the metadata names.
+ * Draw the full model with one of its heads, and without the structures of some cells: the faces of those and of what
+ * that head goes without are left out of its meshes, so that in no view mode anything of them is seen, veiled or picked,
+ * and they throw no shadow.
  */
 export function leaveOut(model: Model, meta: Meta, head: Head, hidden: ReadonlySet<number> = new Set()) {
-  const replaced = new Set(head === "plain" ? meta.plainHead?.replaces : []);
+  const replaced = new Set(withoutOn(meta, head));
   const cells = new Set([...hidden, ...meta.structures.filter((s) => replaced.has(s.id)).map((s) => s.cell)]);
   for (const { id, mesh } of Object.values(model.layers)) {
     const gone = id === "head" || id === "head_skin" ? hidden : cells; // the plain head stays where it stands for others

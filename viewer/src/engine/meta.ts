@@ -7,8 +7,8 @@ export type Lang = "en" | "de";
 export type Mode = "normal" | "xray" | "isolate";
 /** The full model, or the lighter one beside it (`Meta.variants`). */
 export type Variant = "full" | "lite";
-/** The full model's head with its face, or the plain one in its place (`Meta.plainHead`). */
-export type Head = "face" | "plain";
+/** The full model's head: as it is, without the hair on its skin, or the plain one in its place (`Meta.plainHead`). */
+export type Head = "face" | "shaved" | "plain";
 
 export interface Names {
   en: string;
@@ -23,6 +23,8 @@ export interface Layer {
   /** Further ranges of its cells, each first and last, beside `cells`. */
   moreCells?: [number, number][];
   defaultColor: Rgb;
+  /** The layer it is shown with, where it is no choice of its own: the hair with the skin. */
+  with?: string;
 }
 
 export interface Structure {
@@ -477,3 +479,10 @@ export interface ViewSpec {
 
 /** The full model's layers, then those of the cover over them. */
 export const layersOf = (meta: Meta): Layer[] => [...meta.layers, ...(meta.cover?.layers ?? [])];
+
+/** The layers one can choose. */
+export const choicesOf = (meta: Meta): Layer[] => layersOf(meta).filter((l) => !l.with);
+
+/** The structures a head leaves out of the full model and its cover. */
+export const withoutOn = ({ plainHead }: Meta, head: Head): string[] =>
+  head === "shaved" ? ["hair"] : head === "plain" ? (plainHead?.replaces ?? []) : [];

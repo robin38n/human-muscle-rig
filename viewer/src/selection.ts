@@ -10,6 +10,7 @@ import {
   type Structure,
   type Variant,
   layersOf,
+  withoutOn,
 } from "./engine/meta";
 
 /** All of `cells` on → all off; otherwise all on. */
@@ -52,14 +53,14 @@ export function paintedCells(
 /**
  * Ids of the structures the model drawn shows (or the models, in the comparison): those with surface of their own there
  * (`variants`; without it, both), and the deep ones of their patches, which only show through the surface of others.
- * With the plain head those it stands for are not among them.
+ * Those the `head` goes without are not among them.
  */
 export function shownOn(meta: Meta, models: Variant | readonly Variant[], head: Head = "face"): Set<string> {
   const drawn = [models].flat();
   const on = (list: readonly Variant[]) => list.some((v) => drawn.includes(v));
   const shown = new Set(meta.structures.filter((s) => !s.variants || on(s.variants)).map((s) => s.id));
   for (const patch of meta.patches ?? []) if (on(patch.variants)) patch.deep.forEach((id) => shown.add(id));
-  if (head === "plain") meta.plainHead?.replaces.forEach((id) => shown.delete(id));
+  withoutOn(meta, head).forEach((id) => shown.delete(id));
   return shown;
 }
 
