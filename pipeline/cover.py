@@ -114,6 +114,7 @@ OWN = 0.93  # share of its depth that a point of a layer keeps from the nearest 
 OWN_ROOM = 0.7
 LIGHT = 0.4  # how bright the darkest place of skin and fat is, of the palette's range
 SOFT_SHADE = 1.2  # edge lengths over which the skin's shading is softened
+WIDE = 0.005, 0.008  # metres of a point's longest edge from which on its normal is evened out, and from which on wholly
 PIECE = 40  # faces: a piece of a depot smaller than this goes to the depot round it
 BORDER = 0.015  # metres of the skin over which the depots' shares are evened out: how round their borders run
 
@@ -410,6 +411,16 @@ def _diffuse(V, F, values, width, upright=False):
         rates *= 2 * (V[i, 1] - V[j, 1]) ** 2 / np.maximum(distance2, 1e-12)
     graph = coo_matrix((rates, (i, j)), shape=(len(V), len(V))).tocsc()
     return spsolve(diags(1 + graph.sum(axis=1).A1, format="csc") - graph, values)
+
+
+def _calmed(V, F, N, fine, width):
+    """The normals N evened over `width` metres of the surface where its faces are wide, or the light shows them and not
+    the body's form: more and smaller faces only show more of its small bumps. What is `fine` keeps its own."""
+    i, j = _edges(F)[0].T
+    longest = np.zeros(len(V))
+    np.maximum.at(longest, i, np.linalg.norm(V[i] - V[j], axis=1))
+    wide = np.clip((longest - WIDE[0]) / (WIDE[1] - WIDE[0]), 0, 1) * ~fine
+    return _unit(_diffuse(V, F, N, np.sqrt(2) * width * _diffuse(V, F, wide, WIDE[1]) * ~fine))
 
 
 def _unit(v):
@@ -1046,7 +1057,8 @@ def _assemble(log):
         views.append((opened, meshops.vertex_normals(opened, F)))
     seen = [shade.among(P[right], n[right], meshops.triangle_tree(P, F), FAR_SHADE, 96) for P, n in views]
     exposure[right] = seen[0]
-    lit = unfold.lit(V, F, N, W, exposure, skeleton)
+    calm = subcutis.load()["light"][skeleton.body] / 1000
+    lit = _calmed(V, F, unfold.lit(V, F, N, W, exposure, skeleton), fine, calm)
     lit[~right] = lit[mirror[~right]] * [-1.0, 1.0, 1.0]
     exposure[right] = np.max(seen, axis=0)
     exposure[~right] = exposure[mirror[~right]]

@@ -41,6 +41,10 @@ blend: 0.03
 # measured there, 5 mm, so that the muscles read through; anything between goes that share of the way.
 close: {male: 1.0, female: 1.0}
 
+# How far along the skin its normals are evened out where its faces are wide, so that the light shows the body's form and
+# not the mesh. Over 8 mm his belly loses its relief.
+light: {male: 5.5, female: 8}
+
 skin:              # epidermis and dermis (WANG, men)
   neck: 2.15       # not measured: as the chest
   chest: 2.15

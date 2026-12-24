@@ -57,6 +57,17 @@ def test_a_point_of_the_midline_stays_on_it():
     assert middle.sum() > 10 and not V[middle, 0].any() and not N[middle, 0].any()
 
 
+def test_the_light_is_evened_out_over_wide_faces_and_kept_where_they_are_fine():
+    V, F = sphere(0.2)
+    true = V / np.linalg.norm(V, axis=1, keepdims=True)
+    rough = cover._unit(true + np.random.default_rng(0).normal(0, 0.1, V.shape))
+    fine = V[:, 1] > 0
+    even = cover._calmed(V, F, rough, fine, 0.03)
+    assert np.allclose(even[fine], rough[fine])
+    off = [np.linalg.norm(N - true, axis=1)[V[:, 1] < -0.05].mean() for N in (even, rough)]
+    assert off[0] < 0.6 * off[1]
+
+
 def test_a_kept_result_sees_what_the_fat_hides():
     hides = [cover.Cover(None, covered={"humerus_r": depots}) for depots in (["fat_a"], ["fat_a", "fat_b"])]
     assert kept.key(hides[0]) != kept.key(hides[1])
