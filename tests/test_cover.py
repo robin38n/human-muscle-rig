@@ -68,6 +68,21 @@ def test_the_light_is_evened_out_over_wide_faces_and_kept_where_they_are_fine():
     assert off[0] < 0.6 * off[1]
 
 
+def test_the_faces_themselves_come_to_lie_as_the_evened_light_says():
+    # RealityKit works the normals of a skinned mesh out from its faces, whatever the file gives
+    V, F = meshops.symmetrize_x(*sphere(0.2))
+    out = V / np.linalg.norm(V, axis=1, keepdims=True)
+    mirror, _ = cover._symmetric(V, F)
+    bumps = np.random.default_rng(0).normal(0, 0.0004, len(V))
+    V = V + (bumps + bumps[mirror])[:, None] * out
+    fine = V[:, 1] > 0
+    mirror, N = cover._symmetric(V, F)
+    calm = cover._calm(V, F, N, mirror, fine, 0.03)
+    assert np.allclose(calm[fine], V[fine]) and np.linalg.norm(calm - V, axis=1).max() <= cover.BUMP + 1e-9
+    off = [np.linalg.norm(meshops.vertex_normals(P, F) - out, axis=1)[V[:, 1] < -0.05].mean() for P in (calm, V)]
+    assert off[0] < 0.7 * off[1]
+
+
 def test_a_kept_result_sees_what_the_fat_hides():
     hides = [cover.Cover(None, covered={"humerus_r": depots}) for depots in (["fat_a"], ["fat_a", "fat_b"])]
     assert kept.key(hides[0]) != kept.key(hides[1])

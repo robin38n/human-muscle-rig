@@ -115,6 +115,9 @@ OWN_ROOM = 0.7
 LIGHT = 0.4  # how bright the darkest place of skin and fat is, of the palette's range
 SOFT_SHADE = 1.2  # edge lengths over which the skin's shading is softened
 WIDE = 0.005, 0.008  # metres of a point's longest edge from which on its normal is evened out, and from which on wholly
+# metres that a point goes at most so that the faces themselves lie in that light: creases stay; and what going there
+# costs beside a face that lies off it: a metre as much as one in so many metres
+BUMP, STAYS = 0.001, 0.04
 PIECE = 40  # faces: a piece of a depot smaller than this goes to the depot round it
 BORDER = 0.015  # metres of the skin over which the depots' shares are evened out: how round their borders run
 
@@ -413,14 +416,42 @@ def _diffuse(V, F, values, width, upright=False):
     return spsolve(diags(1 + graph.sum(axis=1).A1, format="csc") - graph, values)
 
 
-def _calmed(V, F, N, fine, width):
-    """The normals N evened over `width` metres of the surface where its faces are wide, or the light shows them and not
-    the body's form: more and smaller faces only show more of its small bumps. What is `fine` keeps its own."""
+def _wide(V, F, fine):
+    """How far a point of the skin lies among wide faces, 0 to 1; what is `fine` does not."""
     i, j = _edges(F)[0].T
     longest = np.zeros(len(V))
     np.maximum.at(longest, i, np.linalg.norm(V[i] - V[j], axis=1))
     wide = np.clip((longest - WIDE[0]) / (WIDE[1] - WIDE[0]), 0, 1) * ~fine
-    return _unit(_diffuse(V, F, N, np.sqrt(2) * width * _diffuse(V, F, wide, WIDE[1]) * ~fine))
+    return _diffuse(V, F, wide, WIDE[1]) * ~fine
+
+
+def _calmed(V, F, N, fine, width):
+    """The normals N evened over `width` metres of the surface where its faces are wide, or the light shows them and not
+    the body's form: more and smaller faces only show more of its small bumps."""
+    return _unit(_diffuse(V, F, N, np.sqrt(2) * width * _wide(V, F, fine)))
+
+
+def _calm(V, F, N, mirror, fine, width):
+    """The skin with its points moved along their normals N, by up to BUMP, so that its faces lie as `_calmed` lights
+    them: RealityKit takes no normals for a mesh on joints but works them out from the posed surface."""
+    across = np.tile(_unit(_calmed(V, F, N, fine, width)[F].sum(axis=1)), (3, 1))
+    i, j = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]]).T
+    row, span, area = np.arange(len(i)), V[i] - V[j], meshops.face_areas(V, F)
+    counts = np.sqrt(np.tile(area, 3)) / np.maximum(np.linalg.norm(span, axis=1), 1e-5)
+    rises = [np.einsum("ij,ij->i", across, a) * counts for a in (N[i], N[j], span)]
+    asked = coo_matrix((np.r_[rises[0], -rises[1]], (np.r_[row, row], np.r_[i, j])), shape=(len(i), len(V))).tocsr()
+    size = np.bincount(F.ravel(), np.repeat(area / 3, 3), len(V))
+    out = spsolve((asked.T @ asked + diags(size / STAYS**2)).tocsc(), -asked.T @ rises[2])
+    out = BUMP * np.tanh((out + out[mirror]) / 2 / BUMP) * _wide(V, F, fine)
+    for _ in range(UNCROSS):  # where two folds of the skin come to cross, it goes less far, with what lies round them
+        calm = V + out[:, None] * N
+        crossing = meshops.crossing(calm, F)
+        if not len(crossing):
+            return calm
+        there = np.zeros(len(V))
+        there[crossing] = there[mirror[crossing]] = 1
+        out *= 1 - 0.5 * np.maximum(np.clip(3 * _diffuse(V, F, there, WIDE[1]), 0, 1), there)
+    raise RuntimeError(f"The skin crosses itself at {(calm[crossing[:5]] * 1000).round(1).tolist()} mm")
 
 
 def _unit(v):
@@ -1013,6 +1044,9 @@ def _assemble(log):
     W = drape.fitted(V, F, W, _diffuse(V, F, W, drape.REACH), mirror, m, free, log, laid=laid, thick=measured)
     V = unfold.evened(V, F, W, mirror, m, beneath.room, THIN_SKIN + MIN_FAT + FINE_MARGIN, log)
     mirror, N = _symmetric(V, F)
+    calm = subcutis.load()["light"][skeleton.body] / 1000
+    V = _calm(V, F, N, mirror, fine, calm)
+    mirror, N = _symmetric(V, F)
     bare, round_ = detail.bare(_right(V)), detail.bare(_right(V), BARE_ROUND)
     wanted = _wanted(V, F, vertex_seg, fine, skeleton)
     room = beneath.room(V)
@@ -1057,7 +1091,6 @@ def _assemble(log):
         views.append((opened, meshops.vertex_normals(opened, F)))
     seen = [shade.among(P[right], n[right], meshops.triangle_tree(P, F), FAR_SHADE, 96) for P, n in views]
     exposure[right] = seen[0]
-    calm = subcutis.load()["light"][skeleton.body] / 1000
     lit = _calmed(V, F, unfold.lit(V, F, N, W, exposure, skeleton), fine, calm)
     lit[~right] = lit[mirror[~right]] * [-1.0, 1.0, 1.0]
     exposure[right] = np.max(seen, axis=0)
