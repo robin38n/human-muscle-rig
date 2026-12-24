@@ -46,6 +46,7 @@ from . import (
     model,
     morphs,
     outline,
+    parallel,
     plain,
     shade,
     skin,
@@ -94,6 +95,8 @@ FOLD_TIGHT = 0.008  # metres: where the fold leaves less to the nearer structure
 # the skin after decimation: the body, the head without lids and lips, both hands, both feet without the toes, what lies
 # round the lids and the lips, all toes, what lies round the ends of the two folds
 TRIANGLES = (25_000, 10_500, 6_500, 4_500, 3_300, 5_700, 7_000)
+# the top of the shoulder: its middle from the shoulder's centre, the metres round it and those of an edge halved there
+CROWN = (0.055, 0.05, -0.03), 0.08, 0.006
 BENEATH = 16  # the skin's weights: the mean of those of the full model's vertices this many nearest to each of its own
 UNDER = 0.003  # metres under the skin where a vertex's or face's segment is read on the lattice
 THICK_COARSE = 4  # voxels between the points at which the thickness is asked before there is a skin
@@ -1049,6 +1052,11 @@ def _assemble(log):
     for _ in range(3):  # and at the navel
         for finer in (functools.partial(meshops.refine, longer=detail.spec()["navel"]["edge"] / 1000), meshops.evened):
             V, F = finer(V, F, detail.navel(V, meshops.vertex_normals(V, F))[1])
+    # and where a raised arm draws the shoulder's top together between itself and the neck: its outline ran in steps
+    beside, within, edge = CROWN
+    crown = skeleton.positions[skeleton.index("upper_arm_r")] + beside
+    V, F = meshops.refine(V, F, np.linalg.norm(_right(V) - crown, axis=1) < within, edge)
+    V = (V + V[closed.mirror_map(V)] * [-1, 1, 1]) / 2
     part = owner(V)
     fine, limb_end = part > 0, np.isin(part, (2, 3, 5))
     fine |= cKDTree(V[fine]).query(V)[0] < CUFF / 2  # and what leads up to them: no step where they begin
@@ -1081,7 +1089,10 @@ def _assemble(log):
     free = ~limb_end & ((part == 0) | (V[:, 1] < middle))  # over it hardly anything follows the shoulders
     W = _beneath(V, F, N, mirror, m, limb_end)
     measured = _wanted(V, F, vertex_seg, fine, skeleton).sum(axis=0)
-    raised = lambda *on: [outline.Raised(m, spec, V, F, W, measured, *on) for spec in unfold.poses()]  # noqa: E731
+
+    def raised(*on):
+        return parallel.tmap(lambda spec: outline.Raised(m, spec, V, F, W, measured, *on), unfold.poses())
+
     laid = raised()
     W = drape.fitted(V, F, W, _diffuse(V, F, W, drape.REACH), mirror, m, free, log, laid=laid, thick=measured)
     V = unfold.evened(V, F, W, mirror, m, beneath.room, THIN_SKIN + MIN_FAT + FINE_MARGIN, log)
@@ -1115,14 +1126,14 @@ def _assemble(log):
     inner = outer - n * thick[:, None]
     _log_room(beneath.room(V), dermis, thick, vertex_seg, covered, log)
     mirror, N = _symmetric(V, F)
-    gland = None
+    gland, ribs = None, np.zeros(len(V))
     if own:
         flat = V
         V, outer, W, gland, ribs = _breasts(V, F, N, W, outer, inner, mirror, m, own, log)
         mirror, N = _symmetric(V, F)
         free &= ribs < 1  # what goes wholly with the ribs; at its border the skin gives way evenly
         laid = raised(F[(np.linalg.norm(V - flat, axis=1) > breast.STANDS)[F].all(axis=1)])  # over them as well
-    W = morphs.remixed(V, F, W, free, mirror, skeleton, laid, functools.partial(_diffuse, V, F), log)
+    W = morphs.remixed(V, F, W, free, ribs, mirror, skeleton, functools.partial(_diffuse, V, F), log)
     W = drape.fitted(V, F, W, _diffuse(V, F, W, drape.REACH), mirror, m, free, log, drape.AGAIN, laid, measured)
     # Use the skin's exposure for both layers. Soften isolated dark samples and the shadow of a resting
     # arm on the flank, which stays baked into the palette when the arm lifts.
@@ -1146,7 +1157,7 @@ def _assemble(log):
     shading = _diffuse(V, F, exposure, np.maximum(SOFT_SHADE * length, 0.0015))
     shading = (LIGHT + (1 - LIGHT) * shading).astype(np.float32)
 
-    moves, light, inward = morphs.fitted(V, F, [lit, n], W, mirror, skeleton, laid, log)
+    moves, light, inward = morphs.fitted(V, F, [lit, n], W, ribs, mirror, skeleton, log)
 
     out = Cover(skeleton)
     turned = (lit != N).any(axis=1)

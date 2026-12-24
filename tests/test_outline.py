@@ -151,6 +151,32 @@ def test_the_skin_over_a_raised_arm_lies_on_what_is_beneath_and_crosses_the_armp
     assert len(besides) and abs(over(np.array([[-0.13, 0.22, 0.0]]))[0][0]) < 0.002
 
 
+def test_a_posed_skin_is_what_a_ball_sees_that_rolls_over_it():
+    trunk, arm = box((-0.10, 0.0, -0.05), (0.10, 0.30, 0.05)), box((-0.30, 0.16, -0.05), (-0.09, 0.24, 0.05))
+    P, F = _fine(*meshops.merge([trunk, arm]))  # an arm held out to the side, whose root passes into the trunk
+    near = P[P[:, 0] < -0.02]
+    skin, beside = (
+        outline.Filled(P, F, near),
+        outline.Filled(P, F, near, np.array([-0.10, 0.20, 0.0]), np.array([0.0, 0.4, 0.0])),
+    )
+
+    def off(filled, *point):
+        return filled(np.array([point]))[0][0]
+
+    for filled in (skin, beside):
+        assert abs(off(filled, -0.10, 0.04, 0.0)) < 0.002 and abs(off(filled, -0.27, 0.24, 0.0)) < 0.002
+        assert abs(off(filled, -0.11, 0.05, 0.0) - 0.01) < 0.004  # known outside of it as well
+        assert np.allclose(filled(np.array([[-0.104, 0.04, 0.0]]))[1][0], [-1, 0, 0], atol=0.05)
+        assert off(filled, -0.095, 0.20, 0.0) < -0.015  # what of the arm lies within the trunk is no surface
+
+    def corner(ball):
+        """Where a ball lies nearest to the corner under the arm that touches both."""
+        return -0.10 - ball * (1 - np.sqrt(0.5)), 0.16 - ball * (1 - np.sqrt(0.5)), 0.0
+
+    assert abs(off(skin, *corner(outline.BALL))) < 0.002 and abs(off(beside, *corner(outline.WIDER))) < 0.004
+    assert off(skin, *corner(outline.WIDER)) > 0.008
+
+
 # what stands between skin and muscles beyond skin and fat, metres at most on the mean of a segment. As BodyParts3D has
 # its skin it was 9 mm on his upper arm and back, 5 on his lower leg: he looked as if he wore a padded jacket. Hers is
 # brought to women's girths, which take 5 mm more on her thigh, 51 cm round at its middle

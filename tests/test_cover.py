@@ -17,7 +17,9 @@ from pipeline import (
     kept,
     meshops,
     model,
+    morphs,
     motionfile,
+    outline,
     pose,
     rays,
     subcutis,
@@ -372,6 +374,59 @@ def test_a_raised_arm_shows_an_even_armpit_in_the_right_light(built, arm):
     off = np.einsum("ij,ij->i", turned, there) < 0.5
     share = np.bincount(F.ravel(), np.repeat(meshops.face_areas(V, F) / 3, 3), len(V))
     assert np.average(off[near], weights=share[near]) < 0.03
+
+
+def _welded(built, spec):
+    """The skin posed: (points at rest, posed, faces, weights, matrices), a point of two colours once."""
+    sk, skin = built.skeleton, built.layers["skin"]
+    M = drape.matrices(sk, spec)
+    V, first, same = np.unique(skin.V.astype(float), axis=0, return_index=True, return_inverse=True)
+    W = np.zeros((len(V), len(sk.names)))
+    np.add.at(W, (np.arange(len(V))[:, None], skin.joints[first].astype(int)), skin.weights[first])
+    return V, pose.skinned(skin, M)[first], same.ravel()[skin.F.astype(np.int64)], W, M
+
+
+UP = {"upper_arm": {"flexion": 178, "rotation": -50}}  # straight up as people hold it, turned in
+
+
+def test_the_turn_of_a_raised_arm_runs_out_over_the_whole_upper_arm(built):
+    """All of it under the deltoid, the arm looked wrung."""
+    V, P, F, _, M = _welded(built, UP)
+    sk = built.skeleton
+    shoulder, elbow = (sk.positions[sk.index(name)] for name in ("upper_arm_r", "forearm_r"))
+    long = np.linalg.norm(elbow - shoulder)
+    way, bone = (elbow - shoulder) / long, M[sk.index("upper_arm_r")]
+    aside = np.cross(way, [0.0, 0.0, 1.0])
+    ahead = np.cross(way, aside)
+
+    def round_the_bone(points):
+        off = points - shoulder
+        return off @ way, off @ aside + 1j * (off @ ahead)
+
+    (down, before), (now, after) = map(round_the_bone, (V, (P - bone[:3, 3]) @ bone[:3, :3]))
+    arm = (V[:, 0] < shoulder[0] + 0.015 + np.clip(down - 0.08, 0, None) / 10) & (np.abs(before) < 0.085)
+    share = np.bincount(F.ravel(), np.repeat(meshops.face_areas(V, F), 3), len(V))
+    at = np.arange(0.03, 0.8 * long, 0.01)
+    turned = [(after * np.conj(before) * share)[arm & (np.abs(now - y) < 0.01)].sum() for y in at]
+    a_centimetre = np.convolve(np.diff(np.degrees(np.unwrap(np.angle(turned)))), np.ones(3) / 3, "valid")
+    assert np.abs(a_centimetre).max() < 6  # degrees: 6.8 on him and 6.4 on her with the joints' weights alone
+
+
+@pytest.mark.parametrize("spec", [UP, {"upper_arm": {"flexion": 150, "rotation": 5}}], ids=["straight up", "ahead"])
+def test_no_furrow_runs_from_a_raised_arm_s_pit_to_the_top_of_the_shoulder(built, spec):
+    """Chest and arm went into each other there, in a line like a cut."""
+    _, P, F, W, M = _welded(built, spec)
+    sk = built.skeleton
+    centre = morphs._place(sk, M, "upper_arm_r")
+    near = (np.linalg.norm(P - centre, axis=1) < 0.18) & (P[:, 0] < -0.01) & (morphs._held(W, sk, "head") < 0.3)
+    deep = outline.Filled(morphs._headless(P, W, sk, M), F, P[near])(P[near])[0]
+    share = np.bincount(F.ravel(), np.repeat(meshops.face_areas(P, F), 3), len(P))[near]
+    assert np.average(deep < -0.003, weights=share) < 0.0075  # 0.85 and 1.6 % on him before
+
+
+def test_a_packed_file_holds_what_the_morphs_do_to_the_normals(built):
+    """It keeps nothing beyond 1: cut off there, the light of single points was wrong and they stood out dark."""
+    assert all(np.abs(m.turns).max() <= 1 for name in ("fat", "skin") for m in built.layers[name].morphs)
 
 
 def test_the_armpit_s_fold_is_open_to_its_end(built):

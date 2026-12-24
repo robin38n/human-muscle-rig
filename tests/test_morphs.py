@@ -140,7 +140,7 @@ def test_each_shoulder_has_its_own_morphs_the_left_the_right_one_s_mirror_image(
     P, Q = pose.skinned(skin, right), pose.skinned(skin, left)
     assert cKDTree(Q * [-1, 1, 1]).query(P)[0].max() < 1e-5
     much = pose.morph_weights([morph.rule for morph in skin.morphs], right)
-    own = len(morphs.ENTRIES)
+    own = len(morphs.RULES)
     assert np.abs(much[:own]).max() > 0.5 and np.abs(much[own:]).max() < 1e-6
 
 
@@ -153,7 +153,8 @@ def test_morphs_leave_the_forearms_and_what_the_head_turns(built):
             assert np.abs(morph.moves[held[morph.points] > 0.95]).max(initial=0) < 1e-4, (layer.name, morph.name)
 
 
-@pytest.mark.parametrize("arm", [{"abduction": 90}, {"abduction": 148, "rotation": 45}, {"flexion": 178}])
+@pytest.mark.parametrize("arm", [{"abduction": 90}, {"abduction": 148, "rotation": 45}, {"flexion": 178},
+                                 {"flexion": 178, "rotation": -50}, {"flexion": 163, "rotation": -100}])  # fmt: skip
 def test_with_its_morphs_the_skin_of_a_raised_arm_hardly_folds(built, arm):
     skin, sk = built.layers["skin"], built.skeleton
     M, shoulder = drape.matrices(sk, {"upper_arm": arm}), sk.index("upper_arm_r")

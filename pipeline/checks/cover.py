@@ -85,13 +85,21 @@ RAISED_LIMITS = {
 }
 
 
+# and for the skin straight up over the easy range of the arm's turn, as people hold it, and hanging by the hands
+RAISED = {name: {"upper_arm": arm} for name, arm in ARMS.items()} | {
+    "flexion 178 rotation -50": {"upper_arm": {"flexion": 178, "rotation": -50}},
+    "flexion 178 rotation -105": {"upper_arm": {"flexion": 178, "rotation": -105}},
+    "hanging": {"upper_arm": {"flexion": 163, "abduction": 12, "rotation": -57}, "shoulder": {"elevation": 21}},
+}
+
+
 def check_raised(release):
     """What raised arms do to the skin (cover.drawn_out)."""
     skin, sk = release.cover.layers["skin"], release.cover.skeleton
-    found = {name: cover.drawn_out(skin, drape.matrices(sk, {"upper_arm": arm})) for name, arm in ARMS.items()}
+    found = {name: cover.drawn_out(skin, drape.matrices(sk, spec)) for name, spec in RAISED.items()}
     parts, ok = [], True
     for k, (what, limit) in enumerate(RAISED_LIMITS.items()):
         worst = max(found, key=lambda name: found[name][k])
         ok &= found[worst][k] <= limit
         parts.append(f"{found[worst][k]:.2%} {what} ({worst}; limit {limit:.2%})")
-    return ok, f"arms raised {len(ARMS)} ways: at most " + ", ".join(parts)
+    return ok, f"arms raised {len(RAISED)} ways: at most " + ", ".join(parts)

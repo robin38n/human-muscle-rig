@@ -64,6 +64,13 @@ TOP, ROUND = (0.025, 0.05, -0.045), (0.03, 0.065)
 # it spanned a web from neck to arm. Where that skin meets the one laid over the shoulder a ball of so many metres
 # rounds the corner, by so many at most: between neck and arm in a hang it finds no room
 NECK, ROUNDS, FILLS = 0.5, 0.012, 0.005
+# the ball that rolls over a posed skin (`Filled`), metres of its radius: what one sees of a closed fold. And beside the
+# shoulder, from so far towards the midline off its centre on, above it and below it, over so many metres: there the
+# deltoid runs out into the raised arm in one curve, and chest, back and arm pass into each other over a shallow hollow.
+# The neck's side meets the slope of trapezius in a corner: that it rounds by so many metres at most, and the neck above
+# it not at all: beside a raised arm there is no room for this ball
+BALL, WIDER, BEGINS, OVER, CORNER = 0.012, 0.060, (0.035, 0.090), 0.03, 0.004
+DEEP = 0.025  # metres under such a skin to which it is known how deep a point lies
 RUNS_OUT = 0.03  # metres under the shoulder's centre over which what the ball spans in the armpit ends
 SPANS = 0.06  # metres off what is beneath up to which that is looked for: it spans no hollow farther off
 FINDS = 0.006  # metres, the radius of a ball that finds its way in from outside: what it does not get into is a hollow
@@ -241,6 +248,68 @@ def _filled(field, solid, everything, h):
     into, nearest = ndimage.distance_transform_edt(solid, return_indices=True)
     under = np.minimum(np.minimum(field[tuple(nearest)], 0) - into * h, -deep)
     return np.where(solid, under, np.where(within & (field > 0), -deep, field)).astype(np.float32)
+
+
+class Filled:
+    """A posed skin (P, F) as a ball sees it that rolls over it: what lies deeper in a fold than the ball gets counts as
+    under its surface, and of skin that passes through other skin only the outside is left. Known round the points
+    `near`. With `shoulder` and `neck`, the places of the right one's centre and of the lowest joint of the neck, the
+    ball is a larger one beside and under the shoulder, and over the neck's joint it may round a corner a little."""
+
+    CELL, SOFT = 0.004, 0.8  # metres between the points of its lattice, and cells over which it is evened out
+
+    def __init__(self, P, F, near, shoulder=None, neck=None):
+        pad = WIDER + 3 * self.CELL
+        lo, hi = near.min(axis=0) - pad, near.max(axis=0) + pad
+        points = ((P[F].max(axis=1) > lo) & (P[F].min(axis=1) < hi)).all(axis=1)
+        points = meshops.surface_points(P, F[points], APART)[0]
+        self.grid, field = self._rolled(P, F, points, near, BALL, self.CELL)
+        if shoulder is not None:
+            grid, wide = self._rolled(P, F, points, near, WIDER, 2 * self.CELL)
+            cells = np.argwhere((field > -0.6 * DEEP) & (field < WIDER))
+            x = self.grid.world(cells)
+            begins = BEGINS[0] + (BEGINS[1] - BEGINS[0]) * _step((shoulder[1] - x[:, 1]) / OVER + 0.5)
+            share = _step((shoulder[0] + begins - x[:, 0]) / OVER)
+            above = (x[:, 1] - neck[1]) / OVER
+            corner = CORNER * _step(above) * _step(3 - above)
+            some = (share > 0) | (corner > 0)
+            at, x, share, corner = tuple(cells[some].T), x[some], share[some], corner[some]
+            wide = ndimage.map_coordinates(wide, grid.index(x).T, order=1, mode="nearest")
+            fills = np.maximum(field[at] - wide, 0)
+            field[at] -= np.maximum(share * fills, np.minimum(fills, corner))
+        self.field = ndimage.gaussian_filter(field, self.SOFT)
+        self.slope = np.stack(np.gradient(self.field, self.CELL)).astype(np.float32)
+
+    @staticmethod
+    def _rolled(P, F, points, near, radius, h):
+        """(a lattice of `h` metres, how far each of its cells lies outside of the skin filled by a ball of `radius`);
+        `points`: on the skin."""
+        grid = voxel.Grid.around(near.min(axis=0) - radius - 3 * h, near.max(axis=0) + radius + 3 * h, h, pad=0)
+        within = voxel.voxelize(P, F, grid)
+        depth = voxel.distance(~within, DEEP / h + 2) * h
+        shown = grid.read(depth, points, 0.0) < 1.5 * h  # the others are of skin within skin
+        off = (voxel.distance(within, radius / h + 4) * h).astype(np.float32)
+        cells = np.argwhere(np.abs(off - radius) < 2 * h)
+        off[tuple(cells.T)] = cKDTree(points[shown]).query(grid.world(cells), workers=WORKERS)[0]
+        rooms, count = ndimage.label(off >= radius)  # where the ball's centre may be, but for hollows closed to it
+        out = np.zeros(count + 1, bool)
+        out[np.concatenate([np.unique(np.moveaxis(rooms, axis, 0)[[0, -1]]) for axis in range(3)])] = True
+        out[0] = False
+        off[(off >= radius) & ~out[rooms]] = 0.0
+        centres = cKDTree(grid.world(measure.marching_cubes(off, level=radius)[0]))
+        field = np.where(off >= radius, np.minimum(off, radius + 3 * h), -DEEP).astype(np.float32)
+        cells = np.argwhere((off < radius) & (depth < DEEP))
+        away = centres.query(grid.world(cells), workers=WORKERS)[0]
+        field[tuple(cells.T)] = np.maximum(radius - away, -DEEP)
+        return grid, field
+
+    def __call__(self, x):
+        """Metres outside of it at points x (n, 3), the way out, and how much that counts, up to 1."""
+        at = np.clip(self.grid.index(x), 0, np.array(self.field.shape) - 1).T
+        off = ndimage.map_coordinates(self.field, at, order=1)
+        out = np.stack([ndimage.map_coordinates(axis, at, order=1) for axis in self.slope], axis=1)
+        steep = np.linalg.norm(out, axis=1)  # flat it is deep in the solid
+        return off, out / np.maximum(steep, 1e-6)[:, None], np.clip((steep - 0.3) / 0.3, 0, 1)
 
 
 class Raised:
