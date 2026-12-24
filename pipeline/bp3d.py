@@ -11,7 +11,7 @@ from collections import defaultdict
 
 import numpy as np
 
-from . import meshops, sources
+from . import meshops, sources, trace
 
 ZIP_DIR = "isa_BP3D_4.0_obj_99"
 
@@ -44,7 +44,8 @@ def _archive():
 
 
 def load(element, expect=None):
-    """Welded, outward-oriented mesh of one element in model space.
+    """Welded, outward-oriented mesh of one element in model space, read once in a process: its arrays are not to be
+    written to.
 
     `expect` is the concept name the catalog believes this file holds; a mismatch is an error,
     so a wrong file ID cannot slip a different structure into the model.
@@ -54,10 +55,18 @@ def load(element, expect=None):
         raise KeyError(f"unknown BodyParts3D element {element}")
     if expect is not None and expect not in {name for _, name in known}:
         raise ValueError(f"{element} is {known[0][1]!r}, catalog expects {expect!r}")
+    return _mesh(element)
+
+
+@trace.once
+def _mesh(element):
     V, F = meshops.load_obj(_archive().read(f"{ZIP_DIR}/{element}.obj"))
     V, F = meshops.weld(to_model(V), F)
     V, F = meshops.drop_debris(V, F)
-    return V, meshops.orient_outward(V, F)
+    F = meshops.orient_outward(V, F)
+    for array in (V, F):
+        array.flags.writeable = False
+    return V, F
 
 
 def fma_id(element, name):

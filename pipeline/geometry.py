@@ -69,14 +69,11 @@ def _inside_skin(grid):
     """
     full = voxel.Grid((grid.lo[0], grid.lo[1], grid.lo[2]), (2 * grid.shape[0], grid.shape[1], grid.shape[2]), H)
     V, F = bp3d.load(*SKIN)
-    shell = ndimage.binary_dilation(voxel.voxelize(V, F, full), iterations=1)
+    shell = voxel.grown(voxel.voxelize(V, F, full))
     for eye in (bp3d.load(*EYE), meshops.mirror_x(*bp3d.load(*EYE))):
-        shell |= ndimage.binary_dilation(voxel.voxelize(*eye, full), iterations=2)
-    filled = np.empty_like(shell)
-    for j in range(shell.shape[1]):
-        filled[:, j, :] = ndimage.binary_fill_holes(shell[:, j, :])
-    filled = ndimage.binary_erosion(filled, iterations=1, border_value=1)
-    return filled[: grid.shape[0]]
+        g = _local(full, eye[0])
+        shell[g.slices_in(full)] |= voxel.grown(voxel.voxelize(*eye, g), 2)
+    return ~voxel.grown(~voxel.filled(shell))[: grid.shape[0]]
 
 
 def _local(grid, V):
@@ -109,7 +106,7 @@ def build_body(structures, log=print):
     grid = _body_grid(structures)
     log(f"lattice {grid.shape} at {H * 1000:.2f} mm, {np.prod(grid.shape) / 1e6:.1f} M voxels")
     inside = _inside_skin(grid)
-    depth = (ndimage.distance_transform_edt(inside) * H).astype(np.float32)
+    depth = (voxel.distance(~inside) * H).astype(np.float32)
     body = Body(grid, np.zeros(grid.shape, np.uint16), np.full(grid.shape, np.inf, np.float32), inside, depth)
 
     claim_bones(body, structures)
@@ -120,20 +117,16 @@ def build_body(structures, log=print):
     # structure could claim is worked out in parallel; the competition runs here, in catalog order.
     soft = [s for s in structures if s.layer != "bones" and s.parts and not s.own_mesh]
     numbers = [body.number(s.id) for s in soft]
-    # the parts of release 3.0 are carried onto 4.0 here, once, and not in every worker
-    tasks = [(s, {p.element: part_mesh(p) for p in s.parts if p.older}) for s in soft]
-    with parallel.shared(inside=inside, depth=depth) as folder:
-        candidates = parallel.imap(_candidates, tasks, _share, (folder, {"grid": grid, "edge": body.edge}))
-        for s, number, (g, at, d, raw) in zip(soft, numbers, candidates):
-            sl = g.slices_in(grid)
-            if raw is not None:
-                body.raw[s.id] = np.zeros(grid.shape, bool)
-                body.raw[s.id][sl] = raw
-            at = np.unravel_index(at, g.shape)
-            win = d < body.dist[sl][at]
-            at = tuple(a[win] for a in at)
-            body.label[sl][at] = number
-            body.dist[sl][at] = d[win]
+    for s, number, (g, at, d, raw) in zip(soft, numbers, parallel.tmap(lambda s: _candidates(body, s), soft)):
+        sl = g.slices_in(grid)
+        if raw is not None:
+            body.raw[s.id] = np.zeros(grid.shape, bool)
+            body.raw[s.id][sl] = raw
+        at = np.unravel_index(at, g.shape)
+        win = d < body.dist[sl][at]
+        at = tuple(a[win] for a in at)
+        body.label[sl][at] = number
+        body.dist[sl][at] = d[win]
 
     generated = {s.generate: s for s in structures if s.generate and s.generate not in MADE}
     unknown = set(generated) - {name for name, _ in generate.ORDER}
@@ -194,27 +187,17 @@ def claim_made(body, meshes):
         body.dist[block][free] = -H
 
 
-_shared = {}  # what the workers of this stage read: lattice arrays mapped from disk, and the body's bookkeeping
-
-
-def _share(folder, extra):
-    _shared.clear()
-    _shared.update(parallel.attach(folder), **extra)
-
-
-def _candidates(task):
+def _candidates(body, s):
     """Voxels a soft structure from BodyParts3D may claim, and its signed distance there.
 
-    task: (structure, {element: mesh} of the parts that are loaded already). Returns (local grid, flat indices into it,
-    distances, source occupancy or None). Independent of the other structures, so it runs in a worker; `build_body`
-    settles the competition.
+    Returns (local grid, flat indices into it, distances, source occupancy or None). Independent of the other
+    structures, so it runs beside them; `build_body` settles the competition.
     """
-    s, loaded = task
-    grid = _shared["grid"]
-    meshes = [loaded.get(p.element) or part_mesh(p) for p in s.parts]
+    grid = body.grid
+    meshes = [part_mesh(p) for p in s.parts]
     g = _local(grid, np.concatenate([V for V, _ in meshes]))
     sl = g.slices_in(grid)
-    inside, depth = np.asarray(_shared["inside"][sl]), np.asarray(_shared["depth"][sl])
+    inside, depth = body.inside[sl], body.depth[sl]
     occ = np.zeros(g.shape, bool)
     for V, F in meshes:
         solid = voxel.voxelize(V, F, g)
@@ -229,17 +212,15 @@ def _candidates(task):
         occ[tuple(n[occ & ~inside] for n in nearest)] = True
     occ &= inside
     if s.min_thickness_mm:
-        thin = occ & ~ndimage.binary_dilation(
-            ndimage.binary_opening(occ, voxel.ball(s.min_thickness_mm / 2000 / H)), iterations=2
-        )
+        thin = occ & ~voxel.grown(voxel.opened(occ, voxel.ball(s.min_thickness_mm / 2000 / H)), 2)
         occ |= grow_inward(thin, depth, s.min_thickness_mm / 1000 - 2 * H) & inside
     if s.generate:  # its generator makes it from them
         return g, np.empty(0, np.int64), np.empty(0), occ
     raw = occ if s.id in generate.RAW else None
     if s.beside:
-        occ = occ & (g.centers(0)[:, None, None] < -_shared["edge"][s.beside][sl[1]][:, None])
+        occ = occ & (g.centers(0)[:, None, None] < -body.edge[s.beside][sl[1]][:, None])
     cover = s.cover_mm / 1000  # a covering sheet counts as lying that much deeper than it does
-    d = voxel.sdf(occ, H, smooth=0) - cover
+    d = voxel.sdf(occ, H, smooth=0, reach=GROW[s.layer] / H + 1) - cover
     at = np.flatnonzero((d < GROW[s.layer] - cover) & inside)
     return g, at, d.ravel()[at], raw
 
@@ -272,17 +253,14 @@ def _thicken(occ, depth, need):
     Smoothing erases anything thinner, which would leave holes in a sheet. The added voxels overlap the
     structure beneath, where nobody sees them.
     """
-    core = ndimage.binary_opening(occ, voxel.ball(need / 2))
-    thin = occ & ~ndimage.binary_dilation(core, iterations=2)
+    thin = occ & ~voxel.grown(voxel.opened(occ, voxel.ball(need / 2)), 2)
     return occ | grow_inward(thin, depth, (need - 1) * H)
 
 
-def _surface(s):
+def _surface(body, s, box):
     """Closed surface of one soft-tissue structure (right side, or the whole midline structure), not yet simplified.
-
-    Runs in a worker; reads the lattice from `_shared`, of which it only touches the block around the structure.
-    """
-    grid, label, solid = _shared["grid"], _shared["label"], _shared["solid"]
+    `box`: the slices of the lattice round its voxels. Reads of the lattice only the block round the structure."""
+    grid, label, solid = body.grid, body.label, body.solid
     shape = label.shape
     if s.id in solid:
         solid_grid, mask = solid[s.id]
@@ -291,7 +269,6 @@ def _surface(s):
         offset = np.subtract(solid_grid.lo, grid.lo)
         lo, hi = (corner + offset for corner in _bbox(mask))
     else:
-        box = _shared["boxes"][_shared["index"][s.id] - 1]
         if box is None:
             raise RuntimeError(f"{s.id} owns no voxels")
         lo, hi = np.array([b.start for b in box]), np.array([b.stop for b in box])
@@ -305,8 +282,8 @@ def _surface(s):
     if s.id in solid:
         region = voxel.crop(mask, solid_grid, g)
     else:
-        region = np.asarray(label[block]) == _shared["index"][s.id]
-    occ = _thicken(region, np.asarray(_shared["depth"][block]), MIN_VOXELS + 2 * (max(s.smooth, SMOOTH) - SMOOTH))
+        region = label[block] == body.index[s.id]
+    occ = _thicken(region, body.depth[block], MIN_VOXELS + 2 * (max(s.smooth, SMOOTH) - SMOOTH))
     if s.paired:
         if hi[0] == shape[0]:
             occ[-1] = False  # keep a one-voxel gap to the mirrored twin
@@ -318,7 +295,8 @@ def _surface(s):
         g = voxel.Grid((g.lo[0], g.lo[1] - pad, g.lo[2] - pad), occ.shape, H)
     # stronger smoothing thins a sheet, so it is meshed a little further out
     extra = max(s.smooth - SMOOTH, 0) * H * 0.35
-    V, F = voxel.mesh(voxel.sdf(occ, H, max(s.smooth, SMOOTH)), g, level=SURFACE_OFFSET + extra)
+    smooth = max(s.smooth, SMOOTH)
+    V, F = voxel.mesh(voxel.sdf(occ, H, smooth, *2 * [voxel.felt(smooth)]), g, level=SURFACE_OFFSET + extra)
     return meshops.drop_debris(V, F, min_area_fraction=0.02)
 
 
@@ -358,11 +336,10 @@ def _build(log=print):
     soft = [s for s in structures if s.layer != "bones" and s.id in body.index and s.id not in made]
     soft = [s for s in soft if "full" in s.variants]  # the lighter model's own forms are meshed with it
     boxes = ndimage.find_objects(body.label, max_label=len(body.index))
-    extra = {"grid": body.grid, "index": body.index, "solid": body.solid, "boxes": boxes}
     out = {}
-    with parallel.shared(label=body.label, depth=body.depth) as folder:
-        surfaces = parallel.imap(_surface, soft, _share, (folder, extra))
-        for s in structures:  # Blender simplifies here while the workers mesh the next structures
+    with parallel.threads() as pool:
+        surfaces = pool.map(lambda s: _surface(body, s, boxes[body.index[s.id] - 1]), soft)
+        for s in structures:  # Blender simplifies here while the threads mesh the next structures
             if "full" not in s.variants:  # made on the lighter model only
                 continue
             if s.layer == "bones":
@@ -423,9 +400,10 @@ def save(body, meshes):
 def load_body(folder=BUILD):
     """The saved lattice: (grid, label, inside, bone part ids, [(structure, part key)], [structure ids])."""
     data = np.load(folder / "body.npz")
-    grid = voxel.Grid(tuple(int(v) for v in data["lo"]), data["label"].shape, float(data["h"]))
+    label = data["label"]  # unpacked each time it is asked for
+    grid = voxel.Grid(tuple(int(v) for v in data["lo"]), label.shape, float(data["h"]))
     parts = [tuple(p.split("|")) for p in data["parts"]]
-    return grid, data["label"], data["inside"], data["part"], parts, list(data["ids"])
+    return grid, label, data["inside"], data["part"], parts, list(data["ids"])
 
 
 def load_solids(folder=BUILD):

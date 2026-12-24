@@ -13,7 +13,7 @@ import numpy as np
 from scipy.interpolate import RBFInterpolator
 from scipy.spatial import cKDTree
 
-from . import bp3d, catalog, meshops, sources
+from . import bp3d, catalog, meshops, parallel, sources
 
 ZIP_DIR = "BodyParts3D_3.0_obj_99"
 HEIGHTS = (0.76, 1.40)  # metres in 3.0: the trunk, from the groin to the shoulders
@@ -74,7 +74,7 @@ def _spread(V, F, apart):
         points.append(np.einsum("kc,tcx->tkx", share, corners[mine]).reshape(-1, 3))
         face.append(np.repeat(mine, len(share)))
     points, face = np.concatenate(points), np.concatenate(face)
-    _, first = np.unique(np.floor(points / apart).astype(np.int64), axis=0, return_index=True)
+    first, _ = meshops.unique_rows(np.floor(points / apart).astype(np.int64))
     return points[first], normal[face[first]]
 
 
@@ -126,21 +126,24 @@ def carry():
     A bone's points go where laying the whole bone onto its namesake takes them; a muscle's go to the nearest place of
     its namesake that faces the same way, seen from where the bones alone would take them.
     """
-    source, goal, muscles = [], [], []
-    for bone, (V, F), (U, G) in _shared_parts():
+
+    def matched(shared):
+        bone, (V, F), (U, G) = shared
         P, N = _spread(V, F, APART["bones" if bone else "muscles"])
         trunk = (P[:, 1] > HEIGHTS[0]) & (P[:, 1] < HEIGHTS[1])
         P, N, surface = P[trunk], N[trunk], _Surface(U, G)
         if not len(P):
-            continue
+            return bone, None
         if not bone:
-            muscles.append((P, N, surface))
-            continue
+            return bone, (P, N, surface)
         R, t = _laid(_spread(V, F, 0.004)[0], surface, _spread(U, G, 0.004)[0])
         place, off, normal = surface.nearest(P @ R.T + t)
         same = (np.einsum("ij,ij->i", N @ R.T, normal) > LIKE) & (off < 0.008)
-        source.append(P[same])
-        goal.append(place[same])
+        return bone, (P[same], place[same])
+
+    found = [(bone, points) for bone, points in parallel.tmap(matched, _shared_parts()) if points]
+    source, goal = (list(side) for side in zip(*(points for bone, points in found if bone)))
+    muscles = [points for bone, points in found if not bone]
     warp = _plate(source, goal)
     for _ in range(ROUNDS - 1):
         found = [], []

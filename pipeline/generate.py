@@ -37,8 +37,9 @@ def _extent(mask, axis):
     return hit[0], hit[-1]
 
 
-def _distance(mask):
-    return ndimage.distance_transform_edt(~mask) * H
+def _distance(mask, reach):
+    """Metres to the nearest voxel of a mask, up to `reach` of them; beyond that only more."""
+    return voxel.distance(mask, reach / H + 1) * H
 
 
 def edges(body, rectus):
@@ -100,7 +101,7 @@ def thoracolumbar_fascia(body, s):
     under = body.mask("lumbar_vertebrae", "sacrum", "hip_bone", *BACK)
     free = ~np.logical_or.accumulate(under, axis=2)  # with nothing of it further back, or the sheet would fill the gaps
     kite = np.interp(y, [low, crest - 0.05, crest - 0.012], [0.012, 0.050, 0.090])  # narrowing over the sacrum
-    lower = free & (_distance(under) <= 0.005) & (x > -kite) & (y > low) & (y < crest)
+    lower = free & (_distance(under, 0.005) <= 0.005) & (x > -kite) & (y > low) & (y < crest)
     region = ndimage.binary_opening(ndimage.binary_closing(upper | lower, voxel.ball(2)), voxel.ball(1.5)) | upper
     sheet = _largest(region)
     behind = np.logical_or.accumulate(sheet[:, :, ::-1], axis=2)[:, :, ::-1]
@@ -193,12 +194,12 @@ def head(body, s):
     """
     jaw, skull = body.bone("mandible"), body.bone("skull")
     above, face = above_chin(body)
-    bones = _distance(_convex(body, skull | jaw)) <= 0.006
+    bones = _distance(_convex(body, skull | jaw), 0.006) <= 0.006
     skin = _connected(body.inside & above, skull)
     solid = _convex(body, (skin & ~face) | (bones & above)) & above
     # rounding takes the edges off the hull, also the rim that covers the neck muscles: there it stays as it is
     muscles = (body.label > 0) & (body.part == 0) & above
-    region = (voxel.sdf(solid, H, 0.010 / H) < 0) | (solid & (_distance(muscles) < 0.006))
+    region = (voxel.sdf(solid, H, 0.010 / H) < 0) | (solid & (_distance(muscles, 0.006) < 0.006))
     return _shell(body, s, region)
 
 

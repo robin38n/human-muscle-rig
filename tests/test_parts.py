@@ -1,5 +1,7 @@
 """What a structure's parts claim on the lattice (geometry._candidates), on boxes instead of the source's meshes."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -13,26 +15,29 @@ MUSCLE = dict(id="m", cell=128, layer="muscles", side="paired", group="g", names
 
 @pytest.fixture
 def lattice(monkeypatch):
-    grid = voxel.Grid((-SHAPE[0], 0, 0), SHAPE, H)
-    shared = {"grid": grid, "inside": np.ones(SHAPE, bool), "depth": np.full(SHAPE, 0.02, np.float32), "edge": {}}
-    monkeypatch.setattr(geometry, "_shared", shared)
-    return shared
+    """A body that is skin interior throughout, and `meshes` of its parts in place of the source's."""
+    body = SimpleNamespace(grid=voxel.Grid((-SHAPE[0], 0, 0), SHAPE, H), inside=np.ones(SHAPE, bool),
+                           depth=np.full(SHAPE, 0.02, np.float32), edge={}, meshes={})  # fmt: skip
+    monkeypatch.setattr(geometry, "part_mesh", lambda part: body.meshes[part.element])
+    return body
 
 
 def _claimed(lattice, meshes, **settings):
     """(voxels claimed, source occupancy) of a muscle with one box per part."""
     parts = tuple(catalog.Part(f"FMA{k}", f"part {k}") for k in range(len(meshes)))
     s = catalog.Structure(**MUSCLE, parts=parts, **settings)
-    loaded = {p.element: shapes.box(np.array(lo) * H, np.array(hi) * H) for p, (lo, hi) in zip(parts, meshes)}
-    g, at, _, raw = geometry._candidates((s, loaded))
+    lattice.meshes.update(
+        {p.element: shapes.box(np.array(lo) * H, np.array(hi) * H) for p, (lo, hi) in zip(parts, meshes)}
+    )
+    g, at, _, raw = geometry._candidates(lattice, s)
     out = np.zeros(g.shape, bool)
     out.ravel()[at] = True
-    on_grid = [voxel.crop(m, g, lattice["grid"]) if m is not None else None for m in (out, raw)]
+    on_grid = [voxel.crop(m, g, lattice.grid) if m is not None else None for m in (out, raw)]
     return on_grid
 
 
 def test_a_muscle_beside_another_leaves_out_what_lies_nearer_the_midline(lattice):
-    lattice["edge"]["n"] = np.full(SHAPE[1], 30 * H)
+    lattice.edge["n"] = np.full(SHAPE[1], 30 * H)
     box = ((-50, 10, 10), (-5, 30, 20))
     whole, _ = _claimed(lattice, [box])
     beside, _ = _claimed(lattice, [box], beside="n")

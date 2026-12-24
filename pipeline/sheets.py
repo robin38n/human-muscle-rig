@@ -12,12 +12,11 @@ crosses the hollows of the face and ends under the skin. They are made on the ma
 import functools
 
 import numpy as np
-import yaml
 from scipy import ndimage, sparse
 from scipy.interpolate import CubicSpline
 from scipy.sparse.linalg import spsolve
 
-from . import bp3d, eyes, lids, meshops, voxel
+from . import bp3d, eyes, lids, meshops, tables, voxel
 from .paths import CATALOG
 
 FIELD = 0.001  # spacing of the lattice on which a region's skin is closed and the way out of the body worked out
@@ -37,7 +36,7 @@ PINNED = 50.0  # and at an end that lies where its points say
 
 @functools.cache
 def load():
-    return yaml.safe_load(open(CATALOG / "sheets.yaml", encoding="utf-8"))
+    return tables.read(CATALOG / "sheets.yaml")
 
 
 class Surface:
@@ -203,41 +202,48 @@ def _part_meshes(structures, ids, under):
     return out
 
 
+def _skin_in(box, open_, face):
+    """The source's skin in a box (the lowest and highest corner in millimetres, right of the midline or up to it): (it
+    as it is, closed, the way out of the body on a lattice, that lattice). `open_`: the sides on which the box cuts the
+    body; `face`: with what the source's skin lacks of one."""
+    lo, hi = np.array(box, float) / 1000
+    whole = hi[0] >= 0  # up to the midline, where the mirror image goes on
+    g = voxel.Grid.around(lo, hi, FIELD, pad=0)
+    g = voxel.Grid(g.lo, (-g.lo[0], *g.shape[1:]), FIELD) if whole else g
+    V, F = bp3d.load("FJ2810", "skin")
+    lips = []
+    if face:
+        V, F = lids.Lids(V, F).skin()
+        lips = [bp3d.load("FJ2814", "subdivision of mouth")]
+    wall = voxel.surface(V, F, g)
+    if whole:
+        wall = np.concatenate([wall, wall[::-1]])
+        g = voxel.Grid(g.lo, wall.shape, FIELD)
+    wall = ndimage.binary_closing(np.pad(wall, 6), iterations=3)[6:-6, 6:-6, 6:-6]
+    faces = []
+    for name in open_:
+        side = [slice(None)] * 3
+        side["xyz".index(name[0])] = 0 if name[1] == "-" else -1
+        faces.append(tuple(side))
+        wall[faces[-1]] = True
+    filled = ndimage.binary_fill_holes(wall)
+    for side in faces:
+        filled[side] = filled[tuple(i if isinstance(i, slice) else (1 if i == 0 else -2) for i in side)]
+    if filled.sum() < 3 * wall.sum():
+        raise RuntimeError("The skin of a region of sheets.yaml does not close")
+    depth = voxel.distance(~filled) - voxel.distance(filled)
+    slope = np.gradient(voxel.smoothed(depth.astype(np.float32), EVEN / FIELD, "nearest"))
+    wide = voxel.sdf(np.pad(filled, 3, mode="edge"), FIELD, smooth=0.7)
+    closed = voxel.mesh(wide, voxel.Grid(tuple(v - 3 for v in g.lo), wide.shape, FIELD))
+    return Surface((V, F), *lips), Surface(closed), [-s for s in slope], g
+
+
 class Region:
     """A part of the right side of the source's body: its skin, closed, the way out of it, and what lies in it."""
 
-    def __init__(self, structures, spec):
-        lo, hi = np.array(spec["box"], float) / 1000
-        whole = hi[0] >= 0  # up to the midline, where the mirror image goes on
-        g = voxel.Grid.around(lo, hi, FIELD, pad=0)
-        g = voxel.Grid(g.lo, (-g.lo[0], *g.shape[1:]), FIELD) if whole else g
-        V, F = bp3d.load("FJ2810", "skin")
-        lips = []
-        if spec.get("face"):  # what the source's skin lacks of one
-            V, F = lids.Lids(V, F).skin()
-            lips = [bp3d.load("FJ2814", "subdivision of mouth")]
-        wall = voxel.surface(V, F, g)
-        self.exact = Surface((V, F), *lips)
-        if whole:
-            wall = np.concatenate([wall, wall[::-1]])
-            g = voxel.Grid(g.lo, wall.shape, FIELD)
-        wall = ndimage.binary_closing(np.pad(wall, 6), iterations=3)[6:-6, 6:-6, 6:-6]
-        faces = []
-        for name in spec["open"]:  # where the box cuts the body
-            face = [slice(None)] * 3
-            face["xyz".index(name[0])] = 0 if name[1] == "-" else -1
-            faces.append(tuple(face))
-            wall[faces[-1]] = True
-        filled = ndimage.binary_fill_holes(wall)
-        for face in faces:
-            filled[face] = filled[tuple(i if isinstance(i, slice) else (1 if i == 0 else -2) for i in face)]
-        if filled.sum() < 3 * wall.sum():
-            raise RuntimeError("The skin of a region of sheets.yaml does not close")
-        depth = ndimage.distance_transform_edt(filled) - ndimage.distance_transform_edt(~filled)
-        slope = np.gradient(ndimage.gaussian_filter(depth.astype(np.float32), EVEN / FIELD, mode="nearest"))
-        self.slope, self.grid = [-s for s in slope], g
-        wide = voxel.sdf(np.pad(filled, 3, mode="edge"), FIELD, smooth=0.7)
-        self.skin = Surface(voxel.mesh(wide, voxel.Grid(tuple(v - 3 for v in g.lo), wide.shape, FIELD)))
+    def __init__(self, structures, spec, skin_in=_skin_in):
+        box, open_ = tuple(map(tuple, spec["box"])), tuple(spec["open"])
+        self.exact, self.skin, self.slope, self.grid = skin_in(box, open_, spec.get("face", False))
         self.deep = _part_meshes(structures, spec["deep"], self.under)
         self.bones = Surface(*(mesh for sid, mesh in self.deep))
         self.up = 1.0 if spec.get("from_below") else -1.0
@@ -343,11 +349,14 @@ class Region:
                         "thickness": float(th.max() * 1000)}  # fmt: skip
 
 
+_shared_skin = functools.cache(_skin_in)  # two regions of the foot look at the same box
+
+
 @functools.cache
 def region(name):
     from . import catalog
 
-    return Region(catalog.load(), load()["regions"][name])
+    return Region(catalog.load(), load()["regions"][name], _shared_skin)
 
 
 def lay(structures, log=print):

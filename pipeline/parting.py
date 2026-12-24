@@ -11,6 +11,8 @@ armpit's fold and above it they stay together, as the tendons do that run from t
 import numpy as np
 from scipy import ndimage
 
+from . import parallel, voxel
+
 ROOM = 0.0036  # metres from the sheet midway to the structures of either side, which cover.py asks for
 REACH = 0.018  # metres from the sheet from which on nothing moves
 ENDS = 0.25, 0.32  # shares of the way from shoulder to elbow between which the room begins
@@ -41,20 +43,18 @@ def _ramp(t):
 
 
 class _Sheet:
-    """The sheet midway between the arm and the trunk of a labelled block, and how far each has to move off it."""
+    """The sheet midway between the arm and the trunk of a labelled block, and how far each has to move off it.
+    `gives`: how much of the move is left at every cell (`_giving`)."""
 
-    def __init__(self, arm, trunk, bone, h, wanted):
-        to = [ndimage.distance_transform_edt(~side) * h for side in (arm, trunk)]
-        aside = ndimage.gaussian_filter((to[0] - to[1]) / 2, EVEN / h, mode="nearest")
+    def __init__(self, arm, trunk, gives, h, wanted):
+        to = [voxel.distance(side) * h for side in (arm, trunk)]
+        aside = voxel.smoothed((to[0] - to[1]) / 2, EVEN / h, "nearest")
         midway = np.abs(aside) < 0.65 * h
-        off = ndimage.distance_transform_edt(~midway) * h
-        self.h = h
-        self.depth = ndimage.gaussian_filter(
-            np.where(aside > 0, off, -off), 0.002 / h, mode="nearest"
-        )  # + in the trunk
+        off = voxel.distance(midway) * h
+        self.h, self.gives = h, gives
+        self.depth = voxel.smoothed(np.where(aside > 0, off, -off), 0.002 / h, "nearest")  # + in the trunk
         way = np.stack(np.gradient(self.depth, h))
         self.way = way / np.maximum(np.linalg.norm(way, axis=0), 1e-9)
-        self.gives = _ramp(ndimage.distance_transform_edt(~bone) * h / BONE)
         size, self.lack = round(2 * WIDE / h) | 1, []
         for metres in to:  # by height and depth
             missing = np.where(midway, wanted[None] - metres, 0).max(axis=0)
@@ -73,14 +73,24 @@ class _Sheet:
     def moved(self, label, own, trunk):
         """The labels of one side (`own`, its cells) after the move, 0 where it is no longer."""
         at = np.argwhere(np.abs(self.depth) < REACH + ROOM).astype(np.float64)
-        source = at.copy()
-        for _ in range(6):  # where what comes to lie here came from
-            source = at - self.move(source, trunk) / self.h
+
+        def came_from(part):
+            source = at[part]
+            for _ in range(6):  # where what comes to lie here came from
+                source = at[part] - self.move(source, trunk) / self.h
+            return source
+
+        source = np.concatenate(parallel.tmap(came_from, parallel.runs(len(at), 50_000)))
         source = np.clip(np.rint(source).astype(int), 0, np.array(label.shape) - 1)
         out = np.where(own, label, 0)
         came = tuple(source.T)
         out[tuple(at.astype(int).T)] = np.where(own[came], label[came], 0)
         return out
+
+
+def _giving(bone, h):
+    """How much of a move is left at every cell of a block, near its bones."""
+    return _ramp(voxel.distance(bone, BONE / h + 1) * h / BONE)
 
 
 def part(body, meshes, shoulder, elbow, log=print):
@@ -98,13 +108,14 @@ def part(body, meshes, shoulder, elbow, log=print):
     wanted = np.repeat((ROOM * begins * ends)[:, None], len(z), axis=1)
     arms = [body.index[sid] for sid in ARM]
     bone = body.part[block] > 0
+    gives = _giving(bone, h)
     before, most = None, 0.0
     meshes = {sid: list(parts) for sid, parts in meshes.items()}
     bones = {sid for sid, _ in body.parts}
     for _ in range(ROUNDS):
         label = body.label[block]
         arm = np.isin(label, arms)
-        sheet = _Sheet(arm, (label > 0) & ~arm, bone, h, wanted)
+        sheet = _Sheet(arm, (label > 0) & ~arm, gives, h, wanted)
         before = before or [lack.max() for lack in sheet.lack]
         for sid, parts in meshes.items():
             if sid in bones:
@@ -121,7 +132,7 @@ def part(body, meshes, shoulder, elbow, log=print):
         sides = [sheet.moved(label, own & soft, k == 1) for k, own in enumerate((arm, (label > 0) & ~arm))]
         body.label[block] = np.where(soft, np.where(sides[0] > 0, sides[0], sides[1]), label)
     arm = np.isin(body.label[block], arms)
-    after = _Sheet(arm, (body.label[block] > 0) & ~arm, bone, h, wanted).lack
+    after = _Sheet(arm, (body.label[block] > 0) & ~arm, gives, h, wanted).lack
     log(
         f"arm and flank parted for their skin: at most {most * 1000:.1f} mm a turn; short of {ROOM * 1000:.1f} mm by "
         f"{max(before) * 1000:.1f} mm before, {max(lack.max() for lack in after) * 1000:.1f} after"
