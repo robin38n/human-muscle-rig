@@ -56,6 +56,10 @@ RAISED = 0.080
 # where that counts: up to the last of these metres from a place so many towards the midline, up and forwards of the
 # shoulder's centre, and upwards less far: round shoulder and neck it filled what sinks in between them
 ARMPIT, WITHIN, UPWARDS = (0.02, -0.09, 0.02), 0.14, 2.5
+# and round another over the top of the shoulder, where the deltoid's edge stands up over trapezius by 4 cm: held to
+# both, the skin went down between them in a step. All of it within the first of these metres, running out up to the
+# second. The ball does not touch what lies so far over the shoulder's centre at rest, the neck, or it spanned a web
+TOP, ROUND, NECK = (0.025, 0.05, -0.01), (0.03, 0.065), 0.085
 SOFT, LONG = 1.8, 0.045  # times its depth that the relief beneath is evened out over, and metres over which what this
 #                          takes off the body's longer forms comes back
 # so far down from a joint towards the next the skin is evened out along the limb alone, over so many metres, and in
@@ -127,12 +131,14 @@ class _Over:
         centres = measure.marching_cubes(np.pad(field, 1, constant_values=FAR), level=0.0)[0] - 1
         self.centres = cKDTree(grid.world(centres))
 
-    def __call__(self, points):
+    def __call__(self, points, bridged=1.0):
+        """`bridged`: how much of what the ball spans counts at each point; without it the skin lies on the surfaces."""
         thick, radius = self.asked(points)
         way = self.tree.query(points, distance_upper_bound=FAR, workers=WORKERS)[0]
         off = np.minimum(way, FAR) - thick
         near = (way < FAR) & (off > 0) & (off < radius)
-        off[near] = np.minimum(off[near], radius[near] - self.centres.query(points[near], workers=WORKERS)[0])
+        spanned = np.minimum(radius[near] - self.centres.query(points[near], workers=WORKERS)[0] - off[near], 0)
+        off[near] += spanned * np.broadcast_to(bridged, len(points))[near]
         return off
 
 
@@ -214,10 +220,10 @@ def _coarse(body, m, thick, fold, crotch, cleft, log):
 
 
 class Raised:
-    """The skin of the armpit laid over the model `m` with its right arm raised as `spec` says. At rest arm and trunk
-    are each laid by itself there; raised there is room between them, and one ball rolls over both, on the folds of
-    pectoralis and latissimus and over the hollow between the two. `V, F, W`: a skin and the weights it is posed by,
-    which say which place is `thick` how much."""
+    """The skin of the armpit and of the shoulder's top laid over the model `m` with its right arm raised as `spec`
+    says. At rest arm and trunk are each laid by itself there; raised there is room between them, and one ball rolls
+    over both, on the folds of pectoralis and latissimus and over the hollow between the two. `V, F, W`: a skin and the
+    weights it is posed by, which say which place is `thick` how much."""
 
     CELL, SOFT = 0.004, 0.7  # metres between the points of its lattice, and cells over which it is evened out
 
@@ -226,12 +232,14 @@ class Raised:
         self.matrices = M = drape.matrices(sk, spec)
         shoulder = sk.index("upper_arm_r")
         at = (M[shoulder] @ np.append(sk.positions[shoulder], 1))[:3]
-        self.middle = at + ARMPIT
+        self.middle, self.top = at + ARMPIT, at + TOP
         layers = [layer for name, layer in m.layers.items() if name != "shell"]
         P = [pose.skin(la.V.astype(float), la.joints, la.weights.astype(float), M) for la in layers]
         P, faces = meshops.merge([(at_, la.F.astype(np.int64)) for at_, la in zip(P, layers)])
-        lo, hi = self.middle - WITHIN - 0.02, self.middle + WITHIN + 0.02
+        lo, hi = self.middle - WITHIN - 0.02, np.maximum(self.middle + WITHIN, self.top + ROUND[1]) + 0.02
         hi[0] = min(hi[0], 0.03)
+        height = np.concatenate([la.V[:, 1] for la in layers])
+        faces = faces[(height[faces] < sk.positions[shoulder][1] + NECK).all(axis=1)]
         faces = faces[((P[faces] > lo - 2 * RAISED) & (P[faces] < hi + 2 * RAISED)).all(axis=(1, 2))]
         self.grid = grid = voxel.Grid.around(lo, hi, self.CELL, pad=0)
         solid = voxel.voxelize(P, faces, grid)
@@ -241,8 +249,14 @@ class Raised:
         over = _Over(beneath, _Asked(posed, F, thick, np.ones(len(V), bool), least=RAISED))
         field = np.clip(off, grid.h, FAR).astype(np.float32)
         near = np.argwhere((off > 0) & (off < RAISED + 0.02))
-        field[tuple(near.T)] = over(grid.world(near))
-        field[solid] = -grid.h
+        points = grid.world(near)
+        beside = np.linalg.norm(points - self.top, axis=1)
+        bridged = np.where(points[:, 1] < at[1], 1, _step((ROUND[1] - beside) / (ROUND[1] - ROUND[0])))
+        field[tuple(near.T)] = over(points, bridged)
+        # within the structures it goes on falling as it does beside them, or what lies close to them in a hollow is
+        # not drawn out of it
+        deep, nearest = ndimage.distance_transform_edt(solid, return_indices=True)
+        field[solid] = np.minimum(field[tuple(nearest)][solid], 0) - deep[solid] * grid.h
         field[closed.fill_holes(field <= 0) & (field > 0)] = -grid.h
         self.field = ndimage.gaussian_filter(field, self.SOFT)
         self.slope = np.stack(np.gradient(self.field, grid.h))
@@ -255,8 +269,9 @@ class Raised:
         steep = np.linalg.norm(out, axis=1)  # flat it is deep in the solid
         way = x - self.middle
         way[:, 1] = np.where(way[:, 1] > 0, UPWARDS, 1) * way[:, 1]
-        here = np.linalg.norm(way, axis=1) < WITHIN
-        return off, out / np.maximum(steep, 1e-6)[:, None], here & (np.abs(off) < REACH) & (steep > 0.5)
+        here = (np.linalg.norm(way, axis=1) < WITHIN) & (np.abs(off) < REACH)
+        here |= (np.linalg.norm(x - self.top, axis=1) < ROUND[1]) & (off < 0)  # it is drawn out of the step, not in
+        return off, out / np.maximum(steep, 1e-6)[:, None], here & (steep > 0.5)
 
 
 def share(grid, limb, cuts, skeleton, cleft=None):

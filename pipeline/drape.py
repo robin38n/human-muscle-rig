@@ -39,9 +39,8 @@ SINK, LIFT = 2e4, 2e4
 # the skin may stand off by this many metres more than its depth at rest, or than what it is thick where it has less:
 # where the arm presses on it at rest it has 2 mm, and held to those a raised arm showed latissimus' edge bare in a slit
 LOOSE = 0.002
-# and of lying off the one laid over a raised arm by more than so many metres. With a seventh of that the armpit's floor
-# lay 4.5 mm too deep on average, and its hollow was a slit
-LAID, SLACK = 2e6, 0.001
+# and of lying off the one laid over a raised arm by more than so many metres
+LAID, SLACK = 5e5, 0.001
 # metres that skin turned in over a raised arm lies under that: more lies in the armpit at rest than its floor takes up,
 # and as a pleat on the floor instead of under it showed its inside
 PLEAT = 0.004
