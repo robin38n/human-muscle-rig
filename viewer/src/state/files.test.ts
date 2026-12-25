@@ -334,7 +334,7 @@ describe.skipIf(!meta || !examples || !surfaces)("starting points and the librar
         id: "examples",
         name: "",
         problem: "",
-        poses: Object.keys(m.poses),
+        poses: Object.keys(m.poses).filter((pose) => pose !== "stand"), // the library's stands in its place
         clips: m.clips.map((c) => c.name),
         hung: [],
       },
@@ -366,7 +366,7 @@ describe.skipIf(!meta || !examples || !surfaces)("starting points and the librar
     const { v, figures } = shelved();
     v.figure.motion.openFile(JSON.stringify(MINE), "mine.json");
     const stands = v.figure.motion.origins.map((o) => o.poses.filter((key) => nameOf(key) === "stand"));
-    expect(stands).toEqual([["file/stand"], ["library/shelf.json/stand"], [], ["stand"]]);
+    expect(stands).toEqual([["file/stand"], ["library/shelf.json/stand"], [], []]);
     const turn = (key: string) => {
       v.selectPose(key);
       expect(v.figure.pose).toBe(key);
@@ -397,10 +397,8 @@ describe.skipIf(!meta || !examples || !surfaces)("starting points and the librar
       surface: (name) => surfaces![name],
       library: [{ name: "shelf.json", text: JSON.stringify(squat) }],
     });
-    expect(v.figure.motion.origins.map((o) => o.clips.filter((key) => nameOf(key) === "squat"))).toEqual([
-      ["library/shelf.json/squat"],
-      ["squat"],
-    ]);
+    const squats = v.figure.motion.origins.map((o) => o.clips.filter((key) => nameOf(key) === "squat"));
+    expect(squats).toEqual([["library/shelf.json/squat"], []]); // in the example's place, which a name alone still means
     v.maker.makeClip("library/shelf.json/squat");
     expect([v.maker.making!.name, v.maker.making!.clip]).toEqual(["squat", SHELF.clips!.reach]);
     expect(JSON.parse(v.figure.motion.saveFile().text).clips.squat).toEqual(SHELF.clips!.reach);

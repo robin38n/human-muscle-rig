@@ -2,6 +2,7 @@ import type { Played } from "../engine/keys";
 import { unused, withClip } from "../engine/making";
 import type { Clip, MotionFile, Pose, PoseSpec, PropSpec } from "../engine/meta";
 import { type Baked, type Opened, formatFile, open, resolved, withPose } from "../engine/motionfile";
+import { nameOf } from "../debug";
 import type { Figure } from "./figure.svelte";
 import type { ClipMaker } from "./making.svelte";
 import { EXAMPLE, FILE, LIBRARY, MAKING } from "./names";
@@ -117,7 +118,10 @@ export class MotionFiles {
     };
   }
 
-  /** The lists of poses and clips: the open file's, each library file's and the examples, each by key. */
+  /**
+   * The lists of poses and clips: the open file's, each library file's and the examples, each by key. What a library file
+   * has by an example's name stands in the example's place.
+   */
   get origins(): Origin[] {
     const listed = (id: string, name: string, problem: string, file: Opened | null, at: string): Origin => ({
       id,
@@ -132,13 +136,23 @@ export class MotionFiles {
     const opened = this.#figure.opened && listed("file", this.#figure.opened.name, "", this.#figure.opened, FILE);
     const { making, madeKey } = this.#hooks.making();
     const made = madeKey && FILE + making!.name;
+    const shelves = this.library.map((s) =>
+      listed(LIBRARY + s.name, s.name, s.problem, s.opened, `${LIBRARY}${s.name}/`),
+    );
+    const left = (names: string[], kind: "poses" | "clips") => {
+      const taken = new Set(shelves.flatMap((shelf) => shelf[kind].map(nameOf)));
+      return names.filter((name) => !taken.has(name));
+    };
     return [
       ...(opened ? [{ ...opened, clips: opened.clips.filter((clip) => clip !== made) }] : []),
-      ...this.library.map((s) => listed(LIBRARY + s.name, s.name, s.problem, s.opened, `${LIBRARY}${s.name}/`)),
+      ...shelves,
       {
         ...listed("examples", "", "", null, ""),
-        poses: Object.keys(this.#figure.meta.poses),
-        clips: this.#figure.meta.clips.map((c) => c.name),
+        poses: left(Object.keys(this.#figure.meta.poses), "poses"),
+        clips: left(
+          this.#figure.meta.clips.map((c) => c.name),
+          "clips",
+        ),
       },
     ];
   }
