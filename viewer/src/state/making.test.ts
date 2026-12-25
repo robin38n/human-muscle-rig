@@ -523,7 +523,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     v.maker.makeClip("squat");
     expect(v.maker.making!.clip).toBe(examples!.clips!.squat);
     expect(v.figure.clips["making/squat"]).toBe(v.maker.made);
-    expect(v.figure.clips.squat).toBe(m.clips.find((c) => c.name === "squat")); // the example stays in its list
+    expect(v.figure.clips.squat).toBe(v.figure.meta.clips.find((c) => c.name === "squat")); // the example stays in its list
     expect(v.maker.made!.holds).toEqual(m.clips.find((c) => c.name === "squat")!.holds);
     const sink = {
       poses: { low: { base: "squat_bottom", angles: { spine: { flexion: 3 } } } },
