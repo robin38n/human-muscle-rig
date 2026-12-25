@@ -94,7 +94,7 @@
   pointer-events: none;
 }
 /* a stage too low for the axes, the buttons under them, with the one that comes last, and the one for full screen */
-@container (max-height: 418px) {
+@container (max-height: 408px) {
   .view-bar {
     top: 12px;
   }
