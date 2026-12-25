@@ -1,6 +1,7 @@
-// The README's pictures, made from the built model through the viewer: the banner, one figure for each feature with
-// its word under it, and the viewer with its interface on a computer and on a phone, in motion and still; and the
-// banner's row again at 2:1, the repository's social preview. Run after `pipeline all`, when the model has changed.
+// The README's pictures, made from the built models through the viewer: the banner, one figure for each feature with
+// its word under it; both bodies with what the model has over their bones; and the viewer with its interface on a
+// computer and on a phone, in motion and still; and the banner's row again at 2:1, the repository's social preview. Run
+// after `pipeline all` of both bodies, when a model has changed.
 // Usage: node tools/readme-pictures.mjs [--out docs/img]
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -12,7 +13,8 @@ import { drawn, openViewer, root } from "./viewer-session.mjs";
 // The banner's figures, left to right, all at one scale. pose, or clip and time in seconds, or angles (an own pose,
 // named as in a motion file, with root: where its root goes, since only a known pose is set on the floor); view: azimuth and elevation in degrees, as in rig/shots.yaml; highlight: groups or
 // structure ids, an id without _r or _l for both sides; mode and the veil's opacity; use: the muscles the pose or
-// clip uses, coloured by role; stretched: what the pose stretches.
+// clip uses, coloured by role; stretched: what the pose stretches; body, the male one if left out, and layers, those
+// shown, else what the viewer shows at first; head, with its face if left out.
 const FOLD = {
   root: { flexion: 100 },
   thigh_r: { flexion: 100 },
@@ -31,11 +33,20 @@ const FOLD = {
 };
 const FIGURES = [
   { word: "Anatomy", view: [20, 5] },
-  { word: "Highlight", view: [205, 5], highlight: ["traps", "lats", "upper_back", "lower_back"] },
-  { word: "Activation", pose: "planche", view: [55, 18], use: true, stretched: true },
-  { word: "Poses", pose: "handstand", view: [30, 8] },
-  { word: "Stretch", angles: FOLD, root: [0, 1, -0.95], view: [205, 10], stretched: true },
-  { word: "X-ray", view: [195, 5], mode: "xray", opacity: 0.55, highlight: ["lower_back"] },
+  { word: "Highlight", head: "plain", view: [205, 5], highlight: ["traps", "lats", "upper_back", "lower_back"] },
+  { word: "Activation", head: "plain", pose: "planche", view: [55, 18], use: true, stretched: true },
+  { word: "Poses", head: "plain", pose: "handstand", view: [30, 8] },
+  { word: "Stretch", head: "plain", angles: FOLD, root: [0, 1, -0.95], view: [205, 10], stretched: true },
+  { word: "X-ray", head: "plain", view: [195, 5], mode: "xray", opacity: 0.55, highlight: ["lower_back"] },
+];
+
+const FLESH = ["muscles", "bones", "connective", "shell"];
+const LAID_OVER = [
+  { word: "Muscles", view: [25, 4], layers: FLESH },
+  { word: "Skin", view: [25, 4], layers: ["skin", "face", "hair"] },
+  { word: "Muscles", body: "female", view: [205, 4], layers: FLESH },
+  { word: "Fat", body: "female", view: [205, 4], layers: ["fat", ...FLESH] },
+  { word: "Skin", body: "female", view: [205, 4], layers: ["skin", "face", "hair"] },
 ];
 
 // The banner: its width, the scale of the figures, the margin round them, the words' size and colour (the viewer's
@@ -45,6 +56,7 @@ const BANNER = { file: "banner.jpg", width: 2000, pxPerMetre: 270, margin: 64, w
 // The repository's social preview, set by hand in its settings on GitHub (1280 x 640): the banner's row, smaller, in
 // the middle of a fixed height.
 const SOCIAL = { ...BANNER, file: "social-preview.jpg", width: 1280, height: 640, pxPerMetre: 210, word: 22 };
+const BOTH = { ...BANNER, file: "bodies.jpg" };
 
 // The viewer as a first visit sees it in the light theme. On a computer: a pose chosen in the Stills tab, framed by
 // "Reset view" and the camera turned round it by `turn` degrees, In use on and its legend. On a phone beside it: a
@@ -103,7 +115,7 @@ const outArg = process.argv.indexOf("--out");
 const out = resolve(root, outArg > 0 ? process.argv[outArg + 1] : "docs/img");
 process.env.VIEWER_LIBRARY = ""; // the examples only, never a library the checkout links (read when the viewer is built)
 
-const shown = filesOf(BODIES[0]); // the pictures show the male figure
+const shown = filesOf(BODIES[0]); // the banner and the viewer show the male figure
 const meta = JSON.parse(readFileSync(join(root, shown.dist, `${shown.name}.json`), "utf8"));
 const cellOf = new Map(meta.structures.map((s) => [s.id, s.cell]));
 const groups = new Map(meta.groups.map((g) => [g.id, g.structures]));
@@ -118,17 +130,19 @@ const font = (weight) =>
     join(root, `viewer/node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-${weight}-normal.woff2`),
   ).toString("base64");
 
-const { page, errors, close } = await openViewer({ viewport: { width: RENDER, height: RENDER } });
-try {
-  // ---- the banner
+// Each of `figures` alone on `page`, a viewer of their body: PNGs.
+async function drawnAlone(page, figures) {
   await page.evaluate(() => window.hmr.setUiVisible(false)); // the reference picture: light, no floor, plain
   const shots = [];
-  for (const f of FIGURES) {
+  for (const f of figures) {
     await page.evaluate(
       async ({ f, highlight, height, center }) => {
         const { hmr } = window;
         if (f.angles) await hmr.setState({ pose: null, clip: null, angles: f.angles, rootTranslation: f.root });
         else await hmr.setPose({ clip: f.clip ?? null, time: f.time ?? 0, pose: f.pose ?? null });
+        const ids = Object.keys(hmr.state().layers);
+        hmr.setHead(f.head ?? "face");
+        if (f.layers) hmr.setLayers(Object.fromEntries(ids.map((id) => [id, f.layers.includes(id)])));
         hmr.setMode(f.mode ?? "normal", f.opacity ?? 0.22);
         hmr.setHighlight(highlight);
         hmr.setUseShown(!!f.use);
@@ -138,9 +152,14 @@ try {
       },
       { f, highlight: cells(f.highlight), height: RENDER_METRES, center: CENTRE },
     );
+    await drawn(page);
     shots.push((await page.locator("canvas").screenshot()).toString("base64"));
   }
-  const sheet = await page.context().browser().newPage();
+  return shots;
+}
+
+// The `figures`, drawn as `shots`, in a row with their words under them, as each of `specs` asks.
+async function inRows(sheet, figures, shots, specs) {
   const rows = await sheet.evaluate(
     async ({ shots, words, font, perMetre, specs }) => {
       const face = new FontFace("Plex", `url(data:font/woff2;base64,${font})`, { weight: "500" });
@@ -218,10 +237,10 @@ try {
     },
     {
       shots,
-      words: FIGURES.map((f) => f.word),
+      words: figures.map((f) => f.word),
       font: font(500),
       perMetre: RENDER / RENDER_METRES,
-      specs: [BANNER, SOCIAL],
+      specs,
     },
   );
   for (const row of rows) {
@@ -229,6 +248,28 @@ try {
     writeFileSync(made, Buffer.from(row.url.split(",")[1], "base64"));
     console.log(`${made}: ${row.size.join("x")}, quality ${row.q.toFixed(2)}`);
   }
+}
+
+const { page, errors, close } = await openViewer({ viewport: { width: RENDER, height: RENDER } });
+try {
+  // ---- the figures
+  const sheet = await page.context().browser().newPage();
+  await inRows(sheet, FIGURES, await drawnAlone(page, FIGURES), [BANNER, SOCIAL]);
+  const shots = [];
+  for (const body of BODIES) {
+    const viewer = await openViewer({ viewport: { width: RENDER, height: RENDER }, body });
+    try {
+      shots.push(
+        ...(await drawnAlone(
+          viewer.page,
+          LAID_OVER.filter((f) => (f.body ?? BODIES[0]) === body),
+        )),
+      );
+    } finally {
+      await viewer.close();
+    }
+  }
+  await inRows(sheet, LAID_OVER, shots, [BOTH]);
 
   // ---- the viewer
   const browser = page.context().browser();

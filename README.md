@@ -56,9 +56,15 @@ The figures at the top, from left to right:
 | **Stretch** | Which muscles a pose lengthens, and how far, is computed from the pose. |
 | **X-ray** | The bones and chosen structures stay solid behind the translucent rest. |
 
-The full model also carries skin and eleven depots of subcutaneous fat. Their thickness follows published measurements from point to point where the underlying anatomy allows. Apps can show [either layer on request](docs/integration/skin-and-face.md). The figure has a smooth head; [a face](docs/integration/skin-and-face.md#face), with its muscles, eyes and teeth, comes beside it for apps that want one.
+There are a man and a woman, on the same joints and with the same examples. Over their muscles lie fat, skin, hair and a face, for apps that want them:
 
-The model comes in two versions, the full one and a lighter one for slower devices, as GLB (web, Android) and USDZ (RealityKit) with JSON metadata. The lighter one is no longer developed, as the full model is not that large and developing both is redundant work; releases from 2.0.0 on leave it out. The male and female figures share the same joints and motion examples. The female figure also has a mammary gland in the full model. Each body has [its own files and cover meshes](docs/integration/female-body.md). The built files are attached to each [release](https://github.com/robin38n/human-muscle-rig/releases). The steps below build them yourself.
+<p align="center">
+  <img src="docs/img/bodies.jpg" alt="The man from the front, once his muscles and once his skin, with a face and short hair; and the woman from behind, her muscles, her fat, and her skin with her hair tied back" width="100%">
+</p>
+
+Skin and the eleven depots of fat are as thick as published measurements have them, from point to point where the anatomy beneath allows. By itself the figure has a smooth head. [Skin, fat and hair](docs/integration/skin-and-face.md) and [the face](docs/integration/skin-and-face.md#face) are files of their own beside it, and each body has [its own files](docs/integration/female-body.md), so that an app loads only what it shows.
+
+Everything comes as GLB (web, Android) and USDZ (RealityKit) with JSON metadata, attached to each [release](https://github.com/robin38n/human-muscle-rig/releases); the steps below build it yourself. There is also a lighter figure for slower devices. It is no longer developed, as the full model is not that large and developing both is redundant work; releases from 2.0.0 on leave it out.
 
 ## Run it
 
