@@ -1,6 +1,7 @@
 <script lang="ts">
   import { layerName } from "../i18n";
   import type { Viewer } from "../state.svelte";
+  import Absent from "./Absent.svelte";
 
   // Which layers of the figure are drawn.
   let { viewer }: { viewer: Viewer } = $props();
@@ -18,3 +19,4 @@
     {layerName(viewer.lang, l.id)}
   </label>
 {/each}
+<Absent {viewer} part="cover" />

@@ -1,5 +1,6 @@
 // The bodies the viewer offers, the male one and those beside it. Each has files of its own (tools/viewer-assets.mjs
 // lists them in bodies.json), which are loaded when it is first asked for (state.svelte.ts).
+import { fetchFile } from "./ahead";
 import { save, saved } from "./storage";
 
 export type BodyId = "male" | "female";
@@ -14,7 +15,7 @@ const BODY_KEY = "hmr.body";
 
 /** The bodies in the folder of the models; the male one alone where there is no list. */
 export async function bodiesIn(base: string): Promise<Body[]> {
-  const res = await fetch(`${base}bodies.json`);
+  const res = await fetchFile(`${base}bodies.json`);
   const { bodies } = (res.ok ? await res.json() : { bodies: [] }) as { bodies: Body[] };
   return bodies.length ? bodies : [MALE];
 }

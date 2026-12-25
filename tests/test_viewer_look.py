@@ -9,7 +9,8 @@ from pipeline.paths import ROOT
 SRC = ROOT / "viewer" / "src"
 STYLE = re.compile(r"\b(transition|animation)(-[a-z-]+)?\s*:|@keyframes")  # CSS, and Svelte's transition: directive
 SCRIPT = re.compile(r"\.animate\(|svelte/(transition|animate|motion)")
-THE_ONE = "ui/LoadBar.svelte"  # it stands still where the system asks for less motion
+THE_ONE = {"styles/figure.css": 2}  # its keyframes, and where they run
+STILL = re.compile(r"@media \(prefers-reduced-motion: no-preference\) \{\s*\.load-ribs \{\s*animation:")
 # shortcut: a colour by its name (white, red) is not seen, add the names when one turns up
 COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|oklch|oklab|color-mix)\(")
 SIZE = re.compile(r"\bfont(?:-size)?\s*:\s*([^;]+);")
@@ -25,8 +26,8 @@ def test_nothing_of_the_interface_moves_but_the_ribs_of_a_waits_bar():
         hits = SCRIPT.findall(text) + (STYLE.findall(text) if path.suffix != ".ts" else [])
         if hits:
             found[path.relative_to(SRC).as_posix()] = len(hits)
-    assert list(found) == [THE_ONE], f"the interface moves in {found}"
-    assert "prefers-reduced-motion" in (SRC / THE_ONE).read_text(encoding="utf-8")
+    assert found == THE_ONE, f"the interface moves in {found}"
+    assert STILL.search((SRC / "styles/figure.css").read_text(encoding="utf-8")), "the ribs move for less motion too"
 
 
 def test_colours_and_sizes_of_type_are_the_custom_properties():

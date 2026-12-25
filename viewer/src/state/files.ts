@@ -21,25 +21,28 @@ export interface Shelved {
   baked?: (clip: string) => Promise<Baked | null>;
 }
 
-/** The motion files that the index of a library folder names; none where one of them cannot be read. */
-export async function readLibrary(folder: string): Promise<Shelved[]> {
-  try {
-    const answer = await fetch(`${folder}index.json`);
-    const index = (answer.ok ? await answer.json() : { files: [] }) as {
-      files: string[];
-      baked?: Record<string, string[]>;
-    };
-    return await Promise.all(
-      index.files.map(async (name) => ({
-        name,
-        text: await (await fetch(folder + encodeURIComponent(name))).text(),
-        baked: async (clip: string) =>
-          index.baked?.[name]?.includes(clip) ? readBaked(`${folder}${name.replace(/\.json$/, "")}/${clip}`) : null,
-      })),
-    );
-  } catch {
-    return [];
-  }
+/**
+ * The motion files that the index of a library folder names; none without an index. Rejects where one of them cannot be
+ * read. `progress` hears the share of them that is there (0 to 1).
+ */
+export async function readLibrary(folder: string, progress?: (share: number) => void): Promise<Shelved[]> {
+  const answer = await fetch(`${folder}index.json`);
+  const index = (answer.ok ? await answer.json() : { files: [] }) as {
+    files: string[];
+    baked?: Record<string, string[]>;
+  };
+  let read = 0;
+  return Promise.all(
+    index.files.map(async (name) => {
+      const file = await fetch(folder + encodeURIComponent(name));
+      if (!file.ok) throw new Error(`${name} not found (${file.status})`);
+      const text = await file.text();
+      progress?.(++read / index.files.length);
+      const baked = async (clip: string) =>
+        index.baked?.[name]?.includes(clip) ? readBaked(`${folder}${name.replace(/\.json$/, "")}/${clip}`) : null;
+      return { name, text, baked };
+    }),
+  );
 }
 
 /** A clip's compact file, null where it cannot be read: its frames are placed in the page then. */
@@ -64,7 +67,10 @@ export interface Origin {
 }
 
 // What the motion files read of their figure: its data, the file open, the setup on stage and the own pose.
-type Uses = Pick<Figure, "body" | "rig" | "meta" | "placer" | "examples" | "opened" | "setup" | "own" | "addSetup">;
+type Uses = Pick<
+  Figure,
+  "body" | "rig" | "meta" | "placer" | "examples" | "opened" | "shelves" | "setup" | "own" | "addSetup"
+>;
 
 /** What the viewer the figure is shown in does for the motion files. */
 interface Hooks {
@@ -75,13 +81,11 @@ interface Hooks {
 }
 
 /**
- * The motion files beside the examples: the library, each file read when the viewer starts, and the file opened on top
- * (`Figure.opened`, which the figure puts on its models and the stage). Their poses, clips and setups by key, and
- * opening and saving a file.
+ * The motion files beside the examples: the library (`Figure.shelves`), whose files join after the first picture, and the
+ * file opened on top (`Figure.opened`, which the figure puts on its models and the stage). Their poses, clips and setups by
+ * key, and opening and saving a file.
  */
 export class MotionFiles {
-  /** The library: motion files shown beside the examples, each under its name. */
-  readonly library: Shelf[];
   // what the library adds to the examples, by key; a setup by its name, the first file's where two share one
   #shelved: {
     poses: Record<string, Pose>; // each placed when first read
@@ -94,7 +98,39 @@ export class MotionFiles {
   constructor(figure: Uses, hooks: Hooks, library: Shelved[]) {
     this.#figure = figure;
     this.#hooks = hooks;
-    this.library = library.map((file) => this.#shelve(file));
+    for (const file of library) this.shelve(this.read(file));
+  }
+
+  /** The library: motion files shown beside the examples, each under its name. */
+  get library(): Shelf[] {
+    return this.#figure.shelves;
+  }
+
+  /** A file of the library opened on top of the examples, or why it cannot be shown. */
+  read({ name, text, baked }: Shelved): Shelf {
+    try {
+      return { name, opened: this.#read(text, name, baked), problem: "" };
+    } catch (problem) {
+      return { name, opened: null, problem: (problem as Error).message };
+    }
+  }
+
+  /**
+   * One file more of the library, after those that are there. Its poses and clips join the examples under their keys (on
+   * the figures once placed), its setups the stage where no example or file before it has one of their names.
+   */
+  shelve(file: Shelf) {
+    const { poses = {}, clips = [], setups = {} } = file.opened ?? {};
+    const s = this.#shelved;
+    const at = `${LIBRARY}${file.name}/`;
+    for (const pose of Object.keys(poses)) {
+      Object.defineProperty(s.poses, at + pose, { enumerable: true, get: () => poses[pose] }); // placed when read
+    }
+    for (const clip of clips) s.clips[at + clip.name] = clip; // its frames placed when first played
+    for (const [setup, props] of Object.entries(setups)) {
+      if (this.#figure.addSetup(setup, props)) s.setups[setup] = props;
+    }
+    this.#figure.shelves = [...this.#figure.shelves, file];
   }
 
   /** The poses by key (debug.ts): the metadata's, the library's and the open file's. */
@@ -252,28 +288,6 @@ export class MotionFiles {
     if (!setup) return [];
     const { opened, meta } = this.#figure;
     return opened?.setups[setup] ?? meta.setups[setup]?.props ?? this.#shelved.setups[setup] ?? [];
-  }
-
-  // A file of the library opened on top of the examples, or why it cannot be shown. Its poses and clips join the
-  // examples under their keys (on the figures once placed), its setups the stage where no example or file before it
-  // has one of their names.
-  #shelve({ name, text, baked }: Shelved): Shelf {
-    let opened: Opened;
-    try {
-      opened = this.#read(text, name, baked);
-    } catch (problem) {
-      return { name, opened: null, problem: (problem as Error).message };
-    }
-    const s = this.#shelved;
-    const at = `${LIBRARY}${name}/`;
-    for (const pose of Object.keys(opened.poses)) {
-      Object.defineProperty(s.poses, at + pose, { enumerable: true, get: () => opened.poses[pose] }); // placed when read
-    }
-    for (const clip of opened.clips) s.clips[at + clip.name] = clip; // its frames placed when first played
-    for (const [setup, props] of Object.entries(opened.setups)) {
-      if (this.#figure.addSetup(setup, props)) s.setups[setup] = props;
-    }
-    return { name, opened, problem: "" };
   }
 
   // A motion file's text opened on top of the examples (engine/motionfile.ts), refused where it cannot be shown.

@@ -9,15 +9,18 @@
     { id: "compare", icon: Columns2, label: "modelCompare", note: "modelCompareNote" },
   ] as const;
 
-  /** The model drawn, or the comparison of both. */
-  export const modelShown = (viewer: Viewer) =>
-    MODELS.find((m) => m.id === (viewer.compare ? "compare" : viewer.figure.variant)) ?? MODELS[0];
+  /** The model chosen, also while the one before is still drawn in its place, or the comparison of both. */
+  export function modelShown(viewer: Viewer) {
+    const { variant, compare } = viewer.comingModel ?? { variant: viewer.figure.variant, compare: viewer.compare };
+    return MODELS.find((m) => m.id === (compare ? "compare" : variant)) ?? MODELS[0];
+  }
 </script>
 
 <script lang="ts">
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import { blocked } from "../state/layout";
+  import Absent from "./Absent.svelte";
   import Seg from "./Seg.svelte";
 
   // The full model, the lighter one, or, with `compare`, both side by side.
@@ -45,3 +48,4 @@
 {#if blocked(viewer.layout, "models")}
   <p class="reason">{t(lang, "notWithSexes")}</p>
 {/if}
+<Absent {viewer} part="lite" />

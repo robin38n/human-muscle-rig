@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { ribRate, shownShare } from "./progress";
+import { describe, expect, it, vi } from "vitest";
+import { fill, ribRate, shownShare } from "./progress";
 
 describe("the bar of a wait", () => {
   it("fills faster towards the end, never back, and is full when the work is done", () => {
@@ -10,6 +10,20 @@ describe("the bar of a wait", () => {
     expect(shownShare(0.5)).toBeLessThan(0.5); // behind the work at first, catching up at the end
     expect(shownShare(0.9) - shownShare(0.8)).toBeGreaterThan(shownShare(0.2) - shownShare(0.1));
     expect([shownShare(-1), shownShare(2)]).toEqual([shownShare(0), 1]);
+  });
+
+  it("tells the work itself and shows its own share, with the ribs at their speed or still", () => {
+    const run = { updatePlaybackRate: vi.fn() };
+    const drawn = (runs: unknown[]) => {
+      const bar = { style: { width: "" }, firstElementChild: { getAnimations: () => runs } };
+      const track = { firstElementChild: bar, setAttribute: vi.fn() };
+      fill(track as unknown as HTMLElement, 0.504);
+      expect(track.setAttribute).toHaveBeenCalledWith("aria-valuenow", "50");
+      return parseFloat(bar.style.width);
+    };
+    expect(drawn([run])).toBeCloseTo(100 * shownShare(0.504));
+    expect(run.updatePlaybackRate).toHaveBeenCalledWith(ribRate(0.504));
+    expect(drawn([])).toBeCloseTo(100 * shownShare(0.504)); // where motion is to be reduced
   });
 
   it("runs its ribs back slower as it fills, to a third", () => {

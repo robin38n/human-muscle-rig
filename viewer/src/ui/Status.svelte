@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import type { Viewer } from "../state.svelte";
+  import type { Later } from "../state/figure.svelte";
   import { said } from "./shared.svelte";
   import { type Seen, news } from "./status";
 
@@ -42,6 +43,8 @@
       otherSide: viewer.otherSide,
       loading: viewer.figure.loading?.clip ?? null,
       failed: viewer.figure.failed,
+      awaited: (Object.keys(viewer.wanted) as Later[])[0] ?? null,
+      missing: viewer.figure.missing,
       highlight: viewer.highlight.size,
       hidden: viewer.hidden.size,
       mode: viewer.mode,

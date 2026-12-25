@@ -50,6 +50,31 @@
         var dark = choice === "dark" || (choice !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
         document.documentElement.dataset.theme = dark ? "dark" : "light";
       })();
+      // The files of the first picture (src/state.svelte.ts, Viewer.load), asked for with the page and handed to the script
+      // (src/ahead.ts), which would ask for each once it has the one before. A wait of more than a second shows how far it
+      // is (src/ui/progress.ts).
+      (function () {
+        var query = new URLSearchParams(location.search);
+        var body = query.get("body");
+        var head = null;
+        try {
+          body = body || localStorage.getItem("hmr.body");
+          head = localStorage.getItem("hmr.head");
+        } catch (e) {}
+        var name = "human-muscle-rig" + (body === "female" ? ".female" : "");
+        var files = ["bodies.json", name + ".json"];
+        if (!query.has("glb")) files.push(name + ".meshopt.glb");
+        if (head === "plain") files.push(name + ".head.glb");
+        window.ahead = {};
+        files.forEach(function (file) {
+          var answer = fetch("./model/" + file);
+          answer.catch(function () {}); // whoever loads it hears of it
+          window.ahead["./model/" + file] = answer;
+        });
+        setTimeout(function () {
+          document.documentElement.classList.add("waits");
+        }, 1000 - performance.now());
+      })();
     </script>
   </head>
   <body>
@@ -60,7 +85,19 @@
       <p id="stage-help"></p>
       <p id="stage-status" role="status"></p>
       <div id="boot">
-        <p class="wait">Loading the figure…</p>
+        <div class="wait">
+          <p id="wait">Loading the figure…</p>
+          <div
+            class="load-track"
+            role="progressbar"
+            aria-labelledby="wait"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <div class="load-fill"><div class="load-ribs"></div></div>
+          </div>
+        </div>
         <!-- in place of the figure where there is no JavaScript or no WebGL, as for a search engine's reader -->
         <div class="intro">
           <h1>human-muscle-rig</h1>

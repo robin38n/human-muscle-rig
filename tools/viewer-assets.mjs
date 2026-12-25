@@ -121,6 +121,7 @@ export function servedFiles(meta, name, { publish = false } = {}) {
   // the lighter model, when the metadata has one (its USDZ is not for the web)
   const lite = meta.variants?.lite?.files;
   if (lite) files.push(lite.glbMeshopt);
+  if (meta.files.coverMeshopt) files.push(meta.files.coverMeshopt); // skin and fat, where the model has them apart
   if (meta.plainHead) files.push(meta.plainHead.files.glb); // the head without a face
   if (!publish) files.push(meta.files.glb, ...(lite ? [lite.glb] : []));
   // the examples as a motion file: what a file opened in the viewer builds on, and the legs of the examples that reach

@@ -238,6 +238,15 @@ html.bare #view {
   text-align: center;
   color: var(--ink-2);
 }
+#boot .load-track {
+  width: 160px;
+  margin: 12px auto 0;
+  background: var(--line);
+  visibility: hidden;
+}
+.waits #boot .load-track {
+  visibility: visible;
+}
 #boot .intro {
   display: none;
   max-width: 34em;

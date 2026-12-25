@@ -5,6 +5,7 @@ import Stage from "./Stage.svelte";
 import { Viewer } from "./state.svelte";
 import Hint from "./ui/Hint.svelte";
 import { watchPhone } from "./ui/phone.svelte";
+import { fill } from "./ui/progress";
 import Skip from "./ui/Skip.svelte";
 import "./app.css";
 
@@ -21,16 +22,19 @@ const fonts = Promise.race([
 ]);
 
 const loaded = () => document.querySelector("#boot")?.remove();
+const waits = document.querySelector<HTMLElement>("#boot .load-track")!; // the bar of index.html
 watchPhone();
 
 async function init() {
-  const [viewer] = await Promise.all([Viewer.load(canvas, MODEL), fonts]);
+  const [viewer] = await Promise.all([Viewer.load(canvas, MODEL, (share) => fill(waits, share)), fonts]);
   viewer.start();
   loaded();
   mount(Skip, { target: document.querySelector<HTMLElement>("#skip")!, props: { viewer } });
   mount(Stage, { target: stage, props: { viewer } });
   mount(App, { target, props: { viewer } });
   Object.assign(window.hmr, createApi(viewer));
+  await viewer.figure.complete(); // the tools ask for any of it
+  for (const [part, { problem }] of Object.entries(viewer.figure.missing)) console.error(`${part}: ${problem}`);
 }
 
 window.hmr = { ready: init() };

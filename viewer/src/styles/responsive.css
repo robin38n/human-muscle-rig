@@ -100,7 +100,7 @@ main:fullscreen {
     color: GrayText;
   }
   .tabs button[aria-selected="true"]::after,
-  .loadbar .load-fill,
+  .load-fill,
   .tab-icon .badge {
     forced-color-adjust: none;
     background: Highlight;

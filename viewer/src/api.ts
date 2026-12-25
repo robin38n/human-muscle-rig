@@ -7,7 +7,7 @@ import type { PoseRequest, Viewer } from "./state.svelte";
 
 /** `window.hmr`: the tools in tools/ and the pipeline's checks drive the viewer through this. */
 export interface Hmr {
-  /** Resolves once the model is loaded and the methods below exist. */
+  /** Resolves once the methods below exist and nothing more joins the figure (state/figure.svelte.ts, `complete`). */
   ready: Promise<void>;
   setMode(mode: Mode, opacity?: number): void;
   /** Another body in the place of the one shown, in its view; resolves once it shows. */

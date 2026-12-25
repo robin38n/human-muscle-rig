@@ -1,4 +1,4 @@
-// How the wait for a clip's frames shows (LoadBar.svelte), after studies of waiting and of progress bars.
+// How a wait shows (LoadBar.svelte, and index.html before there is a figure), after studies of waiting and of progress bars.
 
 /**
  * A bar once a load has gone on this long (ms). Up to a second a wait keeps the flow of thought and needs nothing;
@@ -24,15 +24,18 @@ export function shownShare(done: number): number {
 }
 
 /**
- * Ribs in the fill, this many px apart, run back against it: such a bar feels about 11 % shorter, most of all where
- * the ribs slow down as it fills (Harrison, Yeo and Hudson 2010).
+ * Ribs in the fill run back against it (figure.css): such a bar feels about 11 % shorter, most of all where the ribs slow
+ * down as it fills (Harrison, Yeo and Hudson 2010). Their speed for the share of the work done, as a share of that at the
+ * start: a third of it at the end.
  */
-export const RIB = 12;
-
-/** px/s the ribs run back at the start of a load; they slow to a third of it at the end. */
-export const RIB_SPEED = 24;
-
-/** The ribs' speed, as a share of RIB_SPEED, for the share of the work done. */
 export function ribRate(done: number): number {
   return 1 - (2 / 3) * shownShare(done);
+}
+
+/** A bar (figure.css, `.load-track`) as it is for the share of the work done; its ribs stay still for less motion. */
+export function fill(track: HTMLElement, done: number) {
+  const filled = track.firstElementChild as HTMLElement;
+  track.setAttribute("aria-valuenow", String(Math.round(done * 100)));
+  filled.style.width = `${shownShare(done) * 100}%`;
+  for (const run of filled.firstElementChild!.getAnimations()) run.updatePlaybackRate(ribRate(done));
 }

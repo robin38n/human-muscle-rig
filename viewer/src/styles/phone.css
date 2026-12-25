@@ -426,6 +426,10 @@
     white-space: normal;
   }
 }
+/* why a model or a body cannot be shown goes under its choice */
+.view-tab .models-row .reason {
+  flex-basis: 100%;
+}
 .phone .view-grid {
   grid-template-columns: 1fr auto;
   gap: 10px 12px;

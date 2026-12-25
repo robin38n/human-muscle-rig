@@ -144,7 +144,7 @@
   }
 }
 
-/* a wait for a clip's frames (ui/progress.ts): ink fills as the work goes, ribs run back in it */
+/* a wait (ui/progress.ts): ink fills as the work goes, ribs run back in it, 24 px a second at first */
 .loadbar {
   display: flex;
   align-items: center;
@@ -162,23 +162,25 @@
 }
 .loadbar .load-track {
   flex: 1;
+}
+.load-track {
   min-width: 80px;
   height: 6px;
   border-radius: 3px;
   background: var(--fill);
   overflow: hidden;
 }
-.loadbar .load-fill {
+.load-fill {
   position: relative;
+  width: 10%; /* under way from the first moment */
   height: 100%;
-  min-width: 6px; /* under way from the first moment */
   border-radius: 3px;
   background: var(--ink);
   overflow: hidden;
 }
-.loadbar .load-ribs {
+.load-ribs {
   position: absolute;
-  inset: 0;
+  inset: 0 -12px 0 0;
   color: var(--on-ink);
   opacity: 0.22;
   background-image: linear-gradient(
@@ -188,6 +190,17 @@
     currentColor 50% 75%,
     transparent 75%
   );
+  background-size: 12px 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .load-ribs {
+    animation: ribs 0.5s linear infinite;
+  }
+}
+@keyframes ribs {
+  to {
+    transform: translateX(-12px);
+  }
 }
 
 .overlay {

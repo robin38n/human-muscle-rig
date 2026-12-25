@@ -139,7 +139,7 @@ export class DebugStates {
       this.#viewer.maker.rebuild(s.making ? (making as Making) : null, key);
     }
     if (s.compare && this.#figure.hasLite) this.#hooks.show("full", true);
-    else if (s.variant && this.#figure.models[s.variant]) this.#viewer.setVariant(s.variant);
+    else if (s.variant && this.#figure.files[s.variant]) this.#viewer.setVariant(s.variant);
     else if (s.compare === false && this.#viewer.compare) this.#viewer.setCompare(false);
     if (s.layers) this.#viewer.setLayers(s.layers);
     if (s.head) this.#viewer.setHead(s.head, false);

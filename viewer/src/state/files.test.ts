@@ -9,17 +9,24 @@ import { bone, examples, meta, rebuilt, stubBrowser, surfaces, viewer } from "./
 
 stubBrowser();
 
-it("reads the library's files, and none where the connection drops on one of them", async () => {
-  let dropped = "";
+it("reads the library's files, telling how many are there, and says so where one of them cannot be read", async () => {
+  let [dropped, lost] = ["", ""];
   vi.stubGlobal("fetch", async (url: string) => {
     if (url === dropped) throw new TypeError("Failed to fetch");
+    if (url === lost) return { ok: false, status: 404 };
     return { ok: true, json: async () => ({ files: ["a.json", "b.json"] }), text: async () => url };
   });
-  expect(await readLibrary("./l/")).toMatchObject([
+  const shares: number[] = [];
+  expect(await readLibrary("./l/", (share) => shares.push(share))).toMatchObject([
     { name: "a.json", text: "./l/a.json" },
     { name: "b.json", text: "./l/b.json" },
   ]);
+  expect(shares).toEqual([0.5, 1]);
   dropped = "./l/b.json";
+  await expect(readLibrary("./l/")).rejects.toThrow("Failed to fetch");
+  [dropped, lost] = ["", "./l/a.json"];
+  await expect(readLibrary("./l/")).rejects.toThrow("a.json not found (404)");
+  lost = "./l/index.json"; // a viewer without a library
   expect(await readLibrary("./l/")).toEqual([]);
 });
 

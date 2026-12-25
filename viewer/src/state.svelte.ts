@@ -7,7 +7,7 @@ import * as model from "./engine/model";
 import type { Opened } from "./engine/motionfile";
 import { type CameraAction, type ScrollUse, type ViewNote, noteOf, sideOf } from "./engine/navigate";
 import { type Pane } from "./engine/panes";
-import { type Picker, surfaceAt } from "./engine/pick";
+import { type Picker, createPicker, surfaceAt } from "./engine/pick";
 import type { Angles } from "./engine/rig";
 import { type Handle, drag, handlePoint, handles } from "./engine/solver";
 import { type Role, ROLES } from "./engine/roles";
@@ -20,7 +20,7 @@ import { DebugStates } from "./state/debug";
 import { ClipMaker } from "./state/making.svelte";
 import { FILE, LIBRARY } from "./state/names";
 import { OtherBody, viewInstead } from "./state/other.svelte";
-import { Figure, type FigureParts, loadFigure, pickersOf } from "./state/figure.svelte";
+import { Figure, type FigureParts, type Later, loadFigure, pickersOf } from "./state/figure.svelte";
 import { Framing } from "./state/framing";
 import { type Layout, type PaneUse, blocked, paneUses } from "./state/layout";
 import { type Drawn, History, type Snapshot } from "./state/undo";
@@ -127,6 +127,10 @@ export class Viewer {
   coming = $state<BodyId | null>(null);
   /** The share of the other body's files that is there (0 to 1). */
   arrived = $state(0);
+  /** The model or the comparison chosen while the lighter one is on its way (`setVariant`, `setCompare`). */
+  comingModel = $state.raw<{ variant: Variant; compare: boolean } | null>(null);
+  /** The parts of the figure on their way that something chosen waits for, each with what takes the choice back. */
+  wanted = $state.raw<Partial<Record<Later, () => void>>>({});
 
   /**
    * Canvas positions of the handles and marks in each pane, and the panes, refreshed after every frame drawn
@@ -164,10 +168,16 @@ export class Viewer {
   #ticket = 0; // the last choice of a body or of the comparison of the sexes: an earlier one gives way to it
 
   /**
-   * Load metadata and both models of a body from `base`; ?body=<id> in the page URL picks the body (bodies.ts), and
-   * ?glb=<file name> another GLB from there for the model it belongs to, and starts on that model.
+   * Load from `base` what the first picture shows of a body (`Figure.complete` brings the rest); ?body=<id> in the page URL
+   * picks the body (bodies.ts), and ?glb=<file name> another GLB from there for the model it belongs to, and starts on that
+   * model. `progress` hears the share that is there (0 to 1).
    */
-  static async load(canvas: HTMLCanvasElement, base: string, shelf = "./library/"): Promise<Viewer> {
+  static async load(
+    canvas: HTMLCanvasElement,
+    base: string,
+    progress?: (share: number) => void,
+    shelf = "./library/",
+  ): Promise<Viewer> {
     const scene = new THREE.Scene();
     // a third pixel per side costs a phone twice the work and shows little
     const most = matchMedia("(pointer: coarse)").matches ? 2 : Infinity;
@@ -175,9 +185,12 @@ export class Viewer {
     void view.prepare(model.sampleLayer()); // while the model is on its way
     const bodies = await bodiesIn(base);
     const glb = new URLSearchParams(location.search).get("glb");
-    const parts = await loadFigure(base, shelf, startBody(bodies, location.search), glb);
+    const parts = await loadFigure(base, shelf, startBody(bodies, location.search), glb, progress);
     scene.add(...Object.values(parts.figures).map((f) => f!.scene), ...parts.setups.values());
-    return new Viewer({ ...parts, bodies, canvas, view, pickers: pickersOf(view.renderer, scene, parts), base, shelf });
+    const pickers = pickersOf(view.renderer, scene, parts);
+    const viewer = new Viewer({ ...parts, bodies, canvas, view, pickers, base, shelf });
+    await viewer.#wearHead(); // the one chosen last time
+    return viewer;
   }
 
   constructor(
@@ -263,9 +276,17 @@ export class Viewer {
 
   // One model, or both: the full one is the reference of the pose then (grounding, taking over, holds).
   #show(variant: Variant, compare: boolean) {
-    if (!this.figure.models[variant]) throw new Error(`no ${variant} model`);
-    if (compare && !this.figure.models.lite) throw new Error("no lighter model to compare with");
+    if (!this.figure.files[variant]) throw new Error(`no ${variant} model`);
+    if (compare && !this.figure.hasLite) throw new Error("no lighter model to compare with");
     if (compare && blocked(this.layout, "models")) throw new Error("compare the two models or the two sexes, not both");
+    this.#unwant("lite");
+    const comes = (variant === "lite" || compare) && this.#figures().some((figure) => figure.missing.lite);
+    this.comingModel = comes ? { variant, compare } : null;
+    if (comes) {
+      const back = () => (this.comingModel = null);
+      void this.#want("lite", back, () => this.#show(variant, compare));
+      return;
+    }
     if (variant === this.figure.variant && compare === this.compare) return;
     this.figure.show(variant, compare);
     this.beside?.show(variant, false);
@@ -434,6 +455,7 @@ export class Viewer {
     if (blocked(this.layout, "sexes")) throw new Error("compare the two models or the two sexes, not both");
     if (!this.otherBody) throw new Error("no other body is built");
     this.#leaveBodies();
+    if (this.comingModel?.compare) this.#show(this.figure.variant, this.compare);
     this.#setLayout("sexes");
     this.otherLoading = true;
     this.#view.state.dirty = true;
@@ -608,6 +630,15 @@ export class Viewer {
     for (const [id, on] of Object.entries(flags)) if (id in this.layers) this.layers[id] = !!on;
     for (const figure of this.#figures()) figure.applyLayers();
     this.#repaint(); // the cells a shown cover hides
+    const cover = this.#coverShown();
+    if (cover.length)
+      void this.#want("cover", () => this.setLayers(Object.fromEntries(cover.map((id) => [id, false]))));
+    else this.#unwant("cover");
+  }
+
+  // The layers of the cover that are on.
+  #coverShown(): string[] {
+    return this.figure.meta.layers.filter((l) => l.cover && this.layers[l.id]).map((l) => l.id);
   }
 
   /** The face, or the plain head; what the user chooses is remembered (`keep`), what a state says is not. */
@@ -616,6 +647,13 @@ export class Viewer {
     if (keep) save(HEAD_KEY, head);
     for (const figure of this.#figures()) figure.applyLayers();
     this.#repaint();
+    void this.#wearHead();
+  }
+
+  // The plain head is a file of its own, which may be on its way.
+  async #wearHead() {
+    if (this.head === "plain") await this.#want("head", () => this.setHead("face", false));
+    else this.#unwant("head");
   }
 
   setUiVisible(on: boolean) {
@@ -745,9 +783,11 @@ export class Viewer {
     if (!this.figure.own.angles && this.figure.pose === pose) this.figure.takeOver();
   }
 
-  /** Stop waiting for the body chosen, or placing the frames of a clip; what is shown stays. */
+  /** Stop waiting for the body chosen or a part of the figure, or placing the frames of a clip; what is shown stays. */
   cancelLoad() {
     if (this.coming) return this.#leaveBodies();
+    const [part] = Object.keys(this.wanted) as Later[];
+    if (part) return this.#unwant(part)!();
     this.figure.drop();
   }
 
@@ -1004,12 +1044,50 @@ export class Viewer {
   // other while the figure is turned already.
   async #prepare() {
     await new Promise((done) => setTimeout(done)); // the interface comes first
-    const { models, pickers, variant } = this.figure;
+    const { meta, models, pickers, variant } = this.figure;
+    const lite = meta.variants?.lite;
     await pickers[variant]!.prepare(); // the other model's has the same
     await this.#cellSoon(this.paneUses[0], 0, 0, 0); // the first time they are drawn with takes long as well
     for (const way of ["cutout", "depthOnly", "veil"] as const)
       await this.#view.prepare(model.layersIn(models.full!, (layer) => layer[way]));
-    if (models.lite) await this.#view.prepare(model.layersIn(models.lite, (layer) => layer.opaque));
+    if (lite) await this.#view.prepare(model.sampleLayer(lite.doubleSided)); // it may still be on its way
+  }
+
+  // A choice that takes a part of the figure which may be on its way (`Later`): `then` once every figure drawn has it.
+  // `back` takes the choice back where that cannot be loaded, or is waited for no more (`cancelLoad`).
+  async #want(part: Later, back: () => void, then?: () => void) {
+    const lacking = () => this.#figures().find((figure) => figure.missing[part]);
+    if (lacking()) {
+      this.wanted = { ...this.wanted, [part]: back };
+      try {
+        for (let figure = lacking(); figure; figure = lacking()) await figure.bring(part);
+      } catch {
+        if (this.wanted[part] === back) this.#unwant(part)!();
+        return;
+      }
+      if (this.wanted[part] !== back) return;
+    }
+    this.#unwant(part);
+    then?.();
+  }
+
+  // Nothing chosen waits for a part any more; what would take the choice back is told.
+  #unwant(part: Later): (() => void) | undefined {
+    const { [part]: back, ...others } = this.wanted;
+    if (back) this.wanted = others;
+    return back;
+  }
+
+  // What the view shown takes of a figure that may be on its way.
+  #taken(): Later[] {
+    const { variant, compare, head } = this.figure;
+    const parts: [Later, boolean][] = [
+      ["library", true], // whether it has the pose or clip shown
+      ["lite", variant === "lite" || compare],
+      ["head", head === "plain"],
+      ["cover", this.#coverShown().length > 0],
+    ];
+    return parts.flatMap(([part, takes]) => (takes ? [part] : []));
   }
 
   // Whether what is chosen is drawn on its way there: while frames are drawn, for someone who did not ask for less motion.
@@ -1134,6 +1212,8 @@ export class Viewer {
       open: (opened) => this.#open(opened),
       record: (kind) => this.#history.record(kind),
       editing: () => this.editing && this.figure === figure,
+      picker: (drawn) => createPicker(this.#view.renderer, this.#stage as THREE.Scene, drawn, parts.meta),
+      joined: () => this.#dress(figure),
     });
     maker = new ClipMaker(this, figure, { record: (kind) => this.#history.record(kind) });
     return { figure, maker, marks: [] };
@@ -1144,7 +1224,11 @@ export class Viewer {
     const known = this.#kept.get(body);
     if (known) return known;
     this.arrived = 0;
-    const loaded = this.#loadOther(body).then((parts) => this.#keep(parts));
+    const loaded = this.#loadOther(body).then((parts) => {
+      const kept = this.#keep(parts);
+      void kept.figure.complete();
+      return kept;
+    });
     this.#kept.set(body, loaded);
     loaded.catch(() => this.#kept.delete(body)); // asked for again, it is loaded anew
     return loaded;
@@ -1163,8 +1247,10 @@ export class Viewer {
     const ticket = this.#ticket;
     try {
       const other = await this.#bring(body);
-      if (ticket !== this.#ticket) return null;
       const { figure } = other;
+      const lacking = () => this.#taken().find((part) => figure.missing[part]);
+      for (let part = lacking(); part; part = lacking()) await figure.bring(part);
+      if (ticket !== this.#ticket) return null;
       figure.show(this.figure.variant, false); // its full model's layers and mode (`applyLayers`)
       if (figure.models.lite) model.setMode(figure.models.lite, this.mode, this.opacity);
       this.#dress(figure);

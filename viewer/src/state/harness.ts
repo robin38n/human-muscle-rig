@@ -134,7 +134,8 @@ function figure(meta: Meta, layers: string[]): Model {
 
 /**
  * A figure's parts with figures without meshes and pickers that only keep count: the figure's second adapter, beside
- * the GLBs. `hits`: what each model's picker finds; `picks`: which models were drawn at each pick.
+ * the GLBs. `hits`: what each model's picker finds; `picks`: which models were drawn at each pick. A lighter model that
+ * joins later (`more.later`) is not among the parts.
  */
 export function figureParts(
   meta: Meta,
@@ -160,10 +161,11 @@ export function figureParts(
     count: (_, cameras) => cameras.map(() => 1), // as much from every side
   });
   const pickers = { full: picker("full"), lite: picker("lite") };
+  const there = more.later?.lite ? { full: figures.full } : figures;
   const palette = createPaletteTexture(meta.palette);
   const veilPalette = createPaletteTexture(meta.palette);
   const files = { full: "full.glb", lite: "lite.glb" };
-  const parts: FigureParts = { meta, files, figures, setups, palette, veilPalette, pickers, start, ...more };
+  const parts: FigureParts = { meta, files, figures: there, setups, palette, veilPalette, pickers, start, ...more };
   return { parts, figures, on, hits, picks, pickers, palette, veilPalette };
 }
 
@@ -178,6 +180,7 @@ export function viewer(
     bodies?: Body[];
     openOther?: (body: BodyId) => Promise<FigureParts>;
     materials?: Materials;
+    later?: FigureParts["later"];
     motion?: MotionFile;
     surface?: Surface;
     library?: Shelved[];
@@ -199,7 +202,7 @@ export function viewer(
     () => touched.shadows++,
   );
   const scene = new THREE.Scene();
-  scene.add(figures.full.scene, figures.lite.scene, ...setups.values());
+  scene.add(...Object.values(parts.figures).map((f) => f!.scene), ...setups.values());
   const real = createView(canvas, scene, 1, renderer);
   const view: View = Object.assign(Object.create(real) as View, {
     render(each?: (pane: number) => void) {
@@ -218,6 +221,7 @@ export function viewer(
     view,
     canvas,
     figures,
+    on, // which models are drawn
     hits, // what each model's picker finds
     pickers,
     palette,

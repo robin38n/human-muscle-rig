@@ -25,7 +25,7 @@
 <script lang="ts">
   import Search from "@lucide/svelte/icons/search";
   import X from "@lucide/svelte/icons/x";
-  import type { Snippet } from "svelte";
+  import { type Snippet, untrack } from "svelte";
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import type { Origin } from "../state/files";
@@ -81,6 +81,8 @@
     const listed = setTimeout(() => void viewer.expectEquipment(), 50); // the list shows first
     return () => clearTimeout(listed);
   });
+  const library = $derived(viewer.figure.missing.library); // while it is on its way, or cannot come
+  $effect(() => void untrack(() => viewer.figure.bring("library")).catch(() => {})); // tried again where it could not
 
   const options = {
     onfocus: (id: string, row: HTMLElement) => row.dataset.kind === words.entry && onfocus?.(id),
@@ -159,8 +161,8 @@
         {@render entries(file)}
       </div>
     {/if}
-    {#if shelves.length}
-      <div role="group" aria-label={t(lang, "library")}>
+    {#if shelves.length || (library && !filter)}
+      <div role="group" aria-label={t(lang, "library")} aria-busy={library && !library.problem}>
         <div class="list-head" aria-hidden="true"><span>{t(lang, "library")}</span></div>
         {#each shelves as shelf (shelf.id)}
           {@const n = keysOf(shelf).length}
@@ -177,11 +179,16 @@
             {@render entries(shelf, 2)}
           </Shelf>
         {/each}
+        {#if library && !filter}
+          <p class="hint list-note">
+            {library.problem ? t(lang, "cannotShow", { reason: library.problem }) : t(lang, "placing")}
+          </p>
+        {/if}
       </div>
     {/if}
     {#if examples}
       <div role="group" aria-label={t(lang, "examples")}>
-        {#if file || shelves.length}
+        {#if file || shelves.length || library}
           <div class="list-head" aria-hidden="true"><span>{t(lang, "examples")}</span></div>
         {/if}
         {@render entries(examples)}

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { fetchFile } from "../ahead";
 import type { Body, BodyId } from "../bodies";
 import { type DebugState, type UseSource, nameOf, poseSpec, tidyAngles } from "../debug";
 import type { Theme } from "../engine/backdrop";
@@ -37,7 +38,7 @@ import { placeRings, ringGrip, ringHold, ringsOf } from "../engine/rings";
 import { type Role, type Roles, ROLES, roleColors } from "../engine/roles";
 import { Stretch } from "../engine/stretch";
 import { paintedCells, surfaceCells } from "../selection";
-import { MotionFiles, type Shelved, readLibrary } from "./files";
+import { MotionFiles, type Shelf, type Shelved, readLibrary } from "./files";
 import type { Limb, Spot } from "./framing";
 import { EXAMPLE, FILE, MAKING } from "./names";
 import { OwnPose } from "./own.svelte";
@@ -76,7 +77,14 @@ export interface FigureHooks {
   record?(kind?: string): void;
   /** Whether the figure is posed by hand now, so that a pose or clip shown is taken over as an own pose. */
   editing?(): boolean;
+  /** A picker for a model that joins it (`Later`), drawing the stage it is on. */
+  picker?(model: model.Model): Picker;
+  /** Something joined it. */
+  joined?(): void;
 }
+
+/** What a figure stands without in its first picture, each in a file of its own: it joins the figure later (`bring`). */
+export type Later = model.Beside["part"] | "lite" | "library";
 
 /** What a body's figure is built from: its metadata, its models and equipment, and its motion files. */
 export interface FigureParts {
@@ -100,6 +108,8 @@ export interface FigureParts {
   outline?: Outline;
   /** The library's motion files, by name, as text. */
   library?: Shelved[];
+  /** Loads what is not among these parts and has it join the figure; `progress` hears the share that is there (0 to 1). */
+  later?: Partial<Record<Later, (figure: Figure, progress: (share: number) => void) => Promise<void>>>;
 }
 
 /** The model of each pane of the comparison of the models: the full one on the left (or on top), the lighter one beside it. */
@@ -135,6 +145,10 @@ export class Figure {
   /** The equipment on stage: that of the clip or pose shown, and still there once the pose is taken over. */
   setup = $state<string | null>(null);
 
+  /** What it still stands without (`Later`): the share of it that is there (0 to 1), or why it cannot be loaded. */
+  missing = $state.raw<Partial<Record<Later, { share: number; problem: string }>>>({});
+  /** The library's motion files that are there (state/files.ts). */
+  shelves = $state.raw<Shelf[]>([]);
   /** The motion file opened on top of the examples: its poses and clips are shown with them. */
   opened = $state.raw<Opened | null>(null);
   /** A clip of the library or the open file whose frames are being placed, and the share done (0 to 1). */
@@ -188,6 +202,8 @@ export class Figure {
   readonly materials: Materials;
   motion: MotionFiles;
   readonly examples: MotionFile;
+  #later: NonNullable<FigureParts["later"]>;
+  #coming = new Map<Later, Promise<void>>(); // what was asked for of it, each once
   #hooks: FigureHooks;
   #choices: Choices;
 
@@ -225,6 +241,56 @@ export class Figure {
     this.patchOf = new Map((this.meta.patches ?? []).map((p) => [p.cell, p]));
     const open = (opened: Opened | null) => (hooks.open ? hooks.open(opened) : this.open(opened));
     this.motion = new MotionFiles(this, { making: () => this.#making(), open }, parts.library ?? []);
+    this.#later = parts.later ?? {};
+    this.missing = Object.fromEntries(Object.keys(this.#later).map((part) => [part, { share: 0, problem: "" }]));
+  }
+
+  // ---- what joins it after its first picture
+
+  /** Load what it stands without and have it join, once; what could not be loaded is tried again. Rejects where it cannot. */
+  bring(part: Later): Promise<void> {
+    const known = this.#coming.get(part);
+    if (known || !this.missing[part]) return known ?? Promise.resolve();
+    const stands = (share: number, problem = "") => (this.missing = { ...this.missing, [part]: { share, problem } });
+    stands(0);
+    const coming = this.#later[part]!(this, stands).then(
+      () => {
+        const { [part]: _, ...others } = this.missing;
+        this.missing = others;
+        this.applyLayers();
+        this.repaint();
+        this.#hooks.joined?.();
+      },
+      (error: Error) => {
+        this.#coming.delete(part);
+        stands(0, error.message);
+        throw error;
+      },
+    );
+    this.#coming.set(part, coming);
+    return coming;
+  }
+
+  /** Bring all it stands without. Resolves once nothing more comes: each has joined, or `missing` says why it cannot. */
+  async complete() {
+    await Promise.allSettled((Object.keys(this.missing) as Later[]).map((part) => this.bring(part)));
+  }
+
+  /** Layers from a file beside its own on its full model. */
+  addBeside(beside: model.Beside, parts: THREE.SkinnedMesh[]) {
+    model.addBeside(this.models.full!, this.meta, beside, parts, this.palette, this.veilPalette);
+    this.#deep = undefined;
+  }
+
+  /** The lighter model beside the full one, with the clips that were put on that. */
+  addLite(lite: model.Model) {
+    const { full } = this.models;
+    for (const [key, clip] of full!.clips) if (!lite.clips.has(key)) lite.clips.set(key, clip);
+    model.setMode(lite, "normal", this.#choices.opacity);
+    this.models = { ...this.models, lite };
+    this.pickers = { ...this.pickers, lite: this.#hooks.picker!(lite) };
+    this.only(null);
+    full!.scene.parent?.add(lite.scene);
   }
 
   /** The poses by key: the metadata's, the library's and the open file's. */
@@ -248,12 +314,12 @@ export class Figure {
 
   /** Whether the metadata and the files offer the lighter model. */
   get hasLite(): boolean {
-    return !!this.models.lite;
+    return !!this.files.lite;
   }
 
-  /** The full model's head as drawn: with its face where the files have no plain one. */
+  /** The full model's head as drawn: with its face where the files have no plain one, or it is not there yet. */
   get head(): Head {
-    return this.meta.plainHead ? this.#choices.head : "face";
+    return this.meta.plainHead && !this.missing.head ? this.#choices.head : "face";
   }
 
   /** The models the structure lists have to cover: those drawn. */
@@ -343,15 +409,16 @@ export class Figure {
   #covered(): { layers: Set<string>; cells: Set<number> } {
     const none = { layers: new Set<string>(), cells: new Set<number>() };
     if (this.#choices.mode !== "normal" || this.variant === "lite" || this.compare) return none;
-    const cover = this.meta.layers.filter((l) => l.cover && this.#choices.layers[l.id]).map((l) => l.id);
+    const there = (id: string) => this.#choices.layers[id] && !!this.models.full!.layers[id]; // it may still be on its way
+    const cover = this.meta.layers.filter((l) => l.cover && there(l.id)).map((l) => l.id);
     const covers = this.meta.structures.filter((s) => cover.includes(s.layer));
-    const there = covers.filter((s) => !this.#choices.hidden.has(s.cell));
-    const all = (layer: string) => covers.every((s) => s.layer !== layer || there.includes(s));
+    const left = covers.filter((s) => !this.#choices.hidden.has(s.cell));
+    const all = (layer: string) => covers.every((s) => s.layer !== layer || left.includes(s));
     if (cover.includes("skin") && all("skin")) {
       return { layers: new Set(this.meta.layers.filter((l) => l.id !== "skin").map((l) => l.id)), cells: none.cells };
     }
     if (!cover.length) return none;
-    const shown = new Set(there.map((s) => s.id));
+    const shown = new Set(left.map((s) => s.id));
     const hidden = new Set(
       this.meta.structures.filter((s) => s.coveredBy?.every((id) => shown.has(id))).map((s) => s.id),
     );
@@ -1036,7 +1103,7 @@ export class Figure {
     const group = propsOf(name, props, this.materials);
     this.model.scene.parent?.add(group);
     this.loadedSetups.set(name, group);
-    this.setups.set(name, group);
+    if (!this.opened?.setups[name]) this.setups.set(name, group);
     return true;
   }
 
@@ -1229,9 +1296,10 @@ function reachOfExamples(rig: Rig, motion: MotionFile) {
 }
 
 /**
- * A body's figure as the folder of the models has it, but its pickers, which need the stage: metadata, both models,
- * equipment, examples and library. `glb`: another GLB of its, for the model it belongs to, which it starts on.
- * `progress` hears the share of the full model that is there, most of what is loaded (0 to 1).
+ * A body's figure as the folder of the models has it, but its pickers, which need the stage: metadata, full model,
+ * equipment and examples; the rest joins it later (`FigureParts.later`). `glb`: another GLB of its, for the model it
+ * belongs to, which it starts on. `progress` hears the share of the full model that is there, most of what is loaded (0
+ * to 1).
  */
 export async function loadFigure(
   base: string,
@@ -1240,7 +1308,7 @@ export async function loadFigure(
   glb: string | null = null,
   progress?: (share: number) => void,
 ): Promise<Omit<FigureParts, "pickers">> {
-  const res = await fetch(base + body.metadata);
+  const res = await fetchFile(base + body.metadata);
   if (!res.ok) throw new Error(`metadata not found (${res.status})`);
   const meta: Meta = await res.json();
   const palette = createPaletteTexture(meta.palette);
@@ -1252,27 +1320,43 @@ export async function loadFigure(
     start = lite && Object.values(lite.files).includes(glb) ? "lite" : "full";
     files[start] = glb;
   }
-  const variants = (Object.keys(files) as Variant[]).filter((v) => files[v]);
   const examples = async (): Promise<MotionFile> => {
     const found = meta.files.motion && (await fetch(base + meta.files.motion));
     return found && found.ok ? found.json() : {};
   };
   const materials = new Materials(meta.finishes);
-  const own = body.id === "male" ? shelf : `${shelf}${body.id}/`; // the library of each body in a folder of its own
-  const load = (v: Variant) =>
-    model.loadModel(base + files[v], meta, palette, veilPalette, v, v === "full" ? progress : undefined);
-  const [loaded, head, setups, motion, shelved] = await Promise.all([
-    Promise.all(variants.map(load)),
-    meta.plainHead && model.loadPlainHead(base + meta.plainHead.files.glb),
+  const load = (v: Variant, hears?: (share: number) => void) =>
+    model.loadModel(base + files[v], meta, palette, veilPalette, v, hears, fetchFile(base + files[v]));
+  const [full, lighter, setups, motion] = await Promise.all([
+    load("full", progress),
+    start === "lite" ? load("lite") : undefined,
     loadSetups(base, meta, materials),
     examples(),
-    readLibrary(own),
   ]);
-  const figures: FigureParts["figures"] = Object.fromEntries(variants.map((v, i) => [v, loaded[i]]));
-  const outline = Outline.of((figures.lite ?? figures.full)!, meta); // the lighter model has the same skin in fewer points
-  if (head && figures.full) model.addPlainHead(figures.full, head, meta, palette, veilPalette);
-  const drawn = { figures, setups, materials, palette, veilPalette, outline };
-  return { meta, body, files, start, motion, library: shelved, ...drawn };
+
+  const own = body.id === "male" ? shelf : `${shelf}${body.id}/`; // the library of each body in a folder of its own
+  const later: FigureParts["later"] = {
+    async library(figure, hears) {
+      const pause = () => new Promise((done) => setTimeout(done)); // in which the page goes on
+      for (const file of await readLibrary(own, hears)) {
+        const read = figure.motion.read(file);
+        await pause();
+        figure.motion.shelve(read);
+        await pause();
+      }
+    },
+  };
+  if (files.lite && !lighter) later.lite = async (figure, hears) => figure.addLite(await load("lite", hears));
+  for (const beside of model.besides(meta)) {
+    if (beside.layers.every(({ id }) => full.layers[id])) continue; // in a complete file
+    later[beside.part] = async (figure, hears) => {
+      const parts = await model.loadBeside(base, beside, hears, fetchFile(base + beside.file));
+      figure.addBeside(beside, parts);
+    };
+  }
+  const figures = { full, ...(lighter && { lite: lighter }) };
+  const drawn = { figures, setups, materials, palette, veilPalette, outline: Outline.of(full, meta) };
+  return { meta, body, files, start, motion, later, ...drawn };
 }
 
 /** A picker for each model of a figure, drawing the stage with the renderer. */

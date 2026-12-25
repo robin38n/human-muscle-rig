@@ -891,7 +891,16 @@ export const fallback = (id: string) => id.charAt(0).toUpperCase() + id.slice(1)
 
 const from = (table: Texts) => (lang: Lang, id: string) => table[id]?.[lang === "en" ? 0 : 1] ?? fallback(id);
 
+/** What joins a figure after its first picture (`Later`, state/figure.svelte.ts). */
+const LATER: Texts = {
+  lite: ["Lighter model", "Leichteres Modell"],
+  head: ["Neutral head", "Neutraler Kopf"],
+  cover: ["Skin and fat", "Haut und Fett"],
+  library: UI.library,
+};
+
 export const figureName = from(BODIES);
+export const laterName = from(LATER);
 export const layerName = from(LAYERS);
 export const regionName = from(REGIONS);
 /** A pose by its key (`library/<file>/<name>`, debug.ts): by its name, wherever it comes from. */
