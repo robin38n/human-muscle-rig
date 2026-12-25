@@ -496,7 +496,9 @@ binding:
   #            cheap as those the rhomboids took on 1.3 of their volume
   #   poses    those it is laid in, where not the arm's
   laid:
-    # the arm all round the shoulder, by itself and with the shoulder lifted, as in a hang and a shrug, and the blade
+    # the arm all round the shoulder, by itself and with the shoulder lifted, as in a hang and a shrug, and the blade; and
+    # the blade drawn forwards, back, up and down under a raised and an extended arm. Without the last twelve levator
+    # scapulae came through the trapezius by 6 cm2 with the blade 14 forwards under an arm at 136
     poses:
       - {upper_arm: {abduction: 30}}
       - {upper_arm: {abduction: 60, rotation: -30}}
@@ -535,6 +537,18 @@ binding:
       - {shoulder: {elevation: 22}}
       - {upper_arm: {flexion: 90}, scapula: {protraction: 18}}
       - {scapula: {protraction: -15}}
+      - {upper_arm: {flexion: 113, rotation: -35}, scapula: {protraction: 19}}
+      - {upper_arm: {flexion: 136, rotation: -46}, scapula: {protraction: 14, elevation: -5}, shoulder: {elevation: 5}}
+      - {upper_arm: {flexion: 66, horizontal: 40, rotation: -70}, scapula: {protraction: 13}}
+      - {upper_arm: {flexion: -86, horizontal: 5, rotation: -20}, scapula: {protraction: -8, elevation: -8}}
+      - {upper_arm: {flexion: -45, horizontal: 5, rotation: -17}, scapula: {protraction: 5, elevation: -8}}
+      - {upper_arm: {flexion: 175, abduction: -12, rotation: -50}, scapula: {protraction: -9}, shoulder: {elevation: 6}}
+      - {upper_arm: {abduction: 145, rotation: 48}, scapula: {protraction: -12, elevation: -3, upward: -8}, shoulder: {elevation: 10}}
+      - {upper_arm: {flexion: 160, rotation: -12}, scapula: {protraction: 3, elevation: 8}}
+      - {upper_arm: {flexion: 140, abduction: 15, horizontal: -15}, scapula: {protraction: 5, elevation: 16}}
+      - {upper_arm: {flexion: -106, rotation: -20}, shoulder: {elevation: 12}}
+      - {upper_arm: {abduction: 38, horizontal: -10}, scapula: {protraction: -10, elevation: -9}}
+      - {upper_arm: {abduction: 20, rotation: -100}, scapula: {protraction: -8}}
     sheets:
       rhomboids:
         under: [ribs, intercostals, cervical_vertebrae, thoracic_vertebrae, erector_spinae, deep_spinal_muscles, splenius,
@@ -602,7 +616,7 @@ binding:
              joints: [clavicle, scapula, deltoid_clavicle, deltoid_acromion, deltoid_corner, deltoid_spine]}
           - {bones: [humerus], within: 0.004, joints: [upper_arm, deltoid_arm]}
         closed: 0.008
-        contact: [200000, 4000]
+        contact: [600000, 4000]
         volume: [12, 4]
       tensor_fasciae_latae:
         under: [hip_bone, femur, gluteus_medius, gluteus_minimus, rectus_femoris, vastus_lateralis, sartorius, iliacus]

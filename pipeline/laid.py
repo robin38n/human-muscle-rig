@@ -37,7 +37,9 @@ ACROSS = 0.03  # metres through the muscle up to which its other side is looked 
 FACING = -0.2  # cosine to the way out of what is beneath under which a point is on the inner side
 MOVES = 0.85  # share of its weight on the joints of an end from which a point near its bones is held
 STEPS = (300, (6, 4), 150)  # with all joints; the joints a point keeps from turn to turn; in each of them
-ROUNDS = 2  # of the search, the second from what the first found: a rib still came through latissimus after one
+# of the search, each from what the last found: a rib still came through latissimus after one, and beside the blade of
+# an arm raised sideways his back stood open by 3.4 cm2 after two and hers by 2.8 after four, both by 0.8 after five
+ROUNDS = 5
 PACE = (0.02, 0.012)  # how far a step goes, with all joints and with fewer
 
 
