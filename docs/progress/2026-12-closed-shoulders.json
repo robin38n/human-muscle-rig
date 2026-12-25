@@ -1,0 +1,61 @@
+{
+  "states": ["before", "after"],
+  "rows": [
+    {
+      "label": "Hanging from rings, from the front",
+      "pose": "ring_hang",
+      "layers": ["muscles", "bones", "connective", "shell"],
+      "view": [0, 0],
+      "center": [0, 1.7, 0],
+      "height": 0.55
+    },
+    {
+      "label": "Half from the side",
+      "pose": "ring_hang",
+      "layers": ["muscles", "bones", "connective", "shell"],
+      "view": [-35, 0],
+      "center": [0, 1.7, 0],
+      "height": 0.55
+    },
+    {
+      "label": "Her chest, from the front",
+      "body": "female",
+      "pose": "ring_hang",
+      "layers": ["muscles", "bones", "connective", "shell"],
+      "view": [0, 0],
+      "center": [0, 1.54, 0],
+      "height": 0.55
+    },
+    {
+      "label": "From behind, the shoulder blades drawn forwards",
+      "angles": {
+        "upper_arm_r": {
+          "flexion": 136,
+          "rotation": -46
+        },
+        "upper_arm_l": {
+          "flexion": 136,
+          "rotation": -46
+        },
+        "scapula_r": {
+          "protraction": 14,
+          "elevation": -5
+        },
+        "scapula_l": {
+          "protraction": 14,
+          "elevation": -5
+        },
+        "shoulder_r": {
+          "elevation": 5
+        },
+        "shoulder_l": {
+          "elevation": 5
+        }
+      },
+      "layers": ["muscles", "bones", "connective", "shell"],
+      "view": [180, 0],
+      "center": [0, 1.3, 0],
+      "height": 0.55
+    }
+  ]
+}
