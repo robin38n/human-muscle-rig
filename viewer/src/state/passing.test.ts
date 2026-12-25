@@ -100,11 +100,8 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
       v.selectPose(pose);
       while (v.figure.arrived < 1 || view.shown !== view.sight) {
         frame(16);
-        const at = view.project(v.figure.skinDrawn());
-        for (const [x, y] of at) {
-          expect(Math.min(x, 800 - x), pose).toBeGreaterThan(-8);
-          expect(Math.min(y, 600 - y), pose).toBeGreaterThan(-8);
-        }
+        const inside = view.project(v.figure.skinDrawn()).map(([x, y]) => Math.min(x, 800 - x, y, 600 - y));
+        expect(Math.min(...inside), pose).toBeGreaterThan(-8);
       }
       expect(spanFor(v.figure.extent(), view.sight, view.lens())).toBeLessThan(view.sight.span);
     }
