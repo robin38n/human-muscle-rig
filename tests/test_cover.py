@@ -474,15 +474,18 @@ def test_the_armpit_s_fold_is_open_to_its_end(built):
     """Arm and flank lie apart up there too. Where the making of her outline closed the fold its faces shrank to a
     tenth, and a raised arm tore them."""
     skin, sk = built.layers["skin"], built.skeleton
-    V, same = np.unique(skin.V.astype(np.float64), axis=0, return_inverse=True)
-    F = same.reshape(-1)[skin.F.astype(np.int64)]
-    N, tree = meshops.vertex_normals(V, F), meshops.triangle_tree(V, F)
+    V, F = skin.V.astype(np.float64), skin.F.astype(np.int64)
+    P, tree = V[F].mean(axis=1), meshops.triangle_tree(V, F)
+    N = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
+    size = np.linalg.norm(N, axis=1)
+    N /= np.maximum(size, 1e-15)[:, None]
     x, y, z = sk.positions[sk.index("upper_arm_r")]
-    near = np.abs(V - (x + 0.02, y - 0.1, z + 0.04)) < (0.05, 0.05, 0.08)
-    gaps = [tree.ray_cast(V[k] + 1e-6 * N[k], N[k], 0.012)[3] for k in np.flatnonzero(near.all(axis=1))]
-    gaps = np.array([gap for gap in gaps if gap is not None])
-    # cut 2.6 mm wide and more, and evened out until the two sides are unfold.APART from each other at the least
-    assert len(gaps) > 50 and np.quantile(gaps, 0.05) > unfold.APART, np.quantile(gaps, [0, 0.05, 0.5])  # 215 and more
+    near = np.flatnonzero((np.abs(P - (x + 0.02, y - 0.1, z + 0.04)) < (0.05, 0.05, 0.08)).all(axis=1))
+    gaps = {k: gap for k in near if (gap := tree.ray_cast(P[k] + 1e-6 * N[k], N[k], 0.012)[3]) is not None}
+    # cut 2.6 mm wide and more, and evened out until the two sides are unfold.APART from each other, but for 0.2 to
+    # 2.1 % of its skin in the corner where it ends; closed over its last 12 mm it is 6 to 8 %
+    close = sum(size[k] for k, gap in gaps.items() if gap < unfold.APART) / sum(size[k] for k in gaps)
+    assert len(gaps) > 100 and close < 0.04, close
 
 
 def test_the_armpit_s_fold_ends_where_the_axilla_lies(built):
