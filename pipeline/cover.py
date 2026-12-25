@@ -129,7 +129,7 @@ FAR_SHADE = 0.06  # metres over which what stands over the skin still shades it
 OWN = 0.93  # share of its depth that a point of a layer keeps from the nearest place of the skin
 # share of her fat that her outline makes room for wherever it goes by her measures: with none, a trace of it lay over
 # the hip bones and beside the sacrum, where it is to be 6 to 8 mm thick; for all of it her waist would grow by 3 cm
-OWN_ROOM = 0.7
+OWN_ROOM = 0.64
 # radii of a breast up to which the fat is the chest's, before the border is evened out, which brings it 0.15 nearer:
 # the gland reaches to its edge and crossed the wall between chest and abdomen
 OWNS = 1.3
