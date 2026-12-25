@@ -384,6 +384,7 @@ Poses and clips can be kept as data: a motion file, in JSON, checked by [`schema
 | `hang` | joints whose limb hangs by gravity: straight down from the joint, swung out until it rests against the body; angles given for such a joint apply on top. Computed by the pipeline only. `[]` lets none hang where the `base` does. |
 | `reach` | legs, by their thigh, and arms, by their upper arm (`thigh`, `upper_arm` for both), that bend to their held feet and hands: thigh, shin and foot turn as little as they must for that leg's `heel` and `ball` to be on their targets with the sole flat; upper arm, forearm, its twist and hand for the anchor of that hand to be on its target, the hand keeping its turn as the hold asks (Equipment, Limbs that reach). Shown by itself, a pose bends a limb only where its places are held. |
 | `step` | `true`: a step of the file's clips, nothing to show by itself; the viewer leaves it out of its list of poses. The examples' file marks its own |
+| `use` | the muscles the pose uses, by role, each with its intensity, as in the metadata (Roles); an id without `_r` or `_l` stands for both sides. `{}` says that no muscle has to work, as in a stretch one lets go into. A `base` does not hand its own on. |
 | `plumb` | `true`: placed by gravity. Placed by its `hold` and its limbs bent, the figure turns as a whole about the one axis the hold leaves it free to turn about (two hands on a bar, or on two rings) until its centre of mass lies in the upright plane through that axis: under it where it lies below as placed, over it where above (Equipment, Placed by gravity), so that the root's own turn need not be found by hand. Refused where the hold leaves no turn free (hands and feet), more than one (one hand) or one about an upright axis (the floor). |
 
 **A hold** names anchors of `anchors` (without `_r` or `_l`: both twins) and where each is held. In the form of the metadata (Equipment) the targets are:
@@ -399,7 +400,7 @@ Poses and clips can be kept as data: a motion file, in JSON, checked by [`schema
 | `{"prop": id}` or `{"prop": id, "swing": [x, z], "tilt": t}` of a ring | `point` where the ring's tube lies when its strap is taut, with `"tilt": t` (0 without): `x` and `z` metres from straight below its `at`, as far from `at` as `2 r cos t + √(L² − 4 r² sin² t)` (`L` its `strap`, `r` its `radius`): `at + (x, −√(reach² − x² − z²), z)`. Held by `palm`, `false_grip` or `palm_heel` of one hand, one hand per ring, `|t| < 90`, and below `at` (Equipment, Rings). |
 | `{"prop": id}` of a band | refused: a band holds nothing; its end is its own `anchor` (Equipment, A band) |
 
-**A clip** has `keys`, each `{"time": seconds, "pose": name}` with options, from 0 s on in order of time; `loop` if it ends in the pose it begins in; `setup` for its equipment. Options of a key: `hold`, which applies from this key on (without it the key takes its pose's hold, else the one before, and an anchor the hold before pins stays pinned; a clip has holds from its first key on or none; one that pins where the clip begins holding, at its first key or the first after a flight, comes after its pose's own hold, which places that frame, so a clip pinned from its first key starts where its pose's hold puts it; coming down after a flight on pins alone is refused); `letGo`, anchors held at this key (named as in `hold`) that are let go from this key on while the rest stays held, so that a hand or foot leaves its place and a later key's hold takes it again where it comes down, a limb that reaches bending it onto that hold's target (not at the last key; in the clip's `holds` the rest begins at the key's time, after the key's own hold where it begins one, so two entries can share a time); a limb that reaches to one still reaches to it in the key's frame and lets its bend go by the next key, and the root likewise the shift the anchor gave it; letting go of all a key holds makes the figure fly (an entry `{}` in `holds`) until a later key takes a hold, which one has to: in the air its centre of mass follows the throw under gravity from where it took off to where it lands, in the time the keys give (Equipment, "Letting go and flying"; a long flight throws high, `g T²/8` above the line between, and a jump onto a bar needs the time short enough that the body still rises at the catch); `reach`, by the same rule (`[]` ends it, and a limb it leaves out lets its bend go by the next key as one let go does; the heel and ball of each leg it names need a hold, and each arm one anchor of its hand); `plumb`, the key's frame placed by gravity as a pose's `plumb` places it (without it the key takes its pose's; a key passed is not at rest and takes none, and `plumb` written with `pass` is refused): from key to key the turn it gives eases as the joints do, and a key that stops without it keeps its own turn; `pass` (above); `hop`, the height in metres of a jump on the way to this key (not with holds). `checkAt` lists times worth a close look.
+**A clip** has `keys`, each `{"time": seconds, "pose": name}` with options, from 0 s on in order of time; `loop` if it ends in the pose it begins in; `setup` for its equipment. Options of a key: `hold`, which applies from this key on (without it the key takes its pose's hold, else the one before, and an anchor the hold before pins stays pinned; a clip has holds from its first key on or none; one that pins where the clip begins holding, at its first key or the first after a flight, comes after its pose's own hold, which places that frame, so a clip pinned from its first key starts where its pose's hold puts it; coming down after a flight on pins alone is refused); `letGo`, anchors held at this key (named as in `hold`) that are let go from this key on while the rest stays held, so that a hand or foot leaves its place and a later key's hold takes it again where it comes down, a limb that reaches bending it onto that hold's target (not at the last key; in the clip's `holds` the rest begins at the key's time, after the key's own hold where it begins one, so two entries can share a time); a limb that reaches to one still reaches to it in the key's frame and lets its bend go by the next key, and the root likewise the shift the anchor gave it; letting go of all a key holds makes the figure fly (an entry `{}` in `holds`) until a later key takes a hold, which one has to: in the air its centre of mass follows the throw under gravity from where it took off to where it lands, in the time the keys give (Equipment, "Letting go and flying"; a long flight throws high, `g T²/8` above the line between, and a jump onto a bar needs the time short enough that the body still rises at the catch); `reach`, by the same rule (`[]` ends it, and a limb it leaves out lets its bend go by the next key as one let go does; the heel and ball of each leg it names need a hold, and each arm one anchor of its hand); `plumb`, the key's frame placed by gravity as a pose's `plumb` places it (without it the key takes its pose's; a key passed is not at rest and takes none, and `plumb` written with `pass` is refused): from key to key the turn it gives eases as the joints do, and a key that stops without it keeps its own turn; `pass` (above); `hop`, the height in metres of a jump on the way to this key (not with holds). `checkAt` lists times worth a close look. A clip may have `use` as a pose does, and beside it `effort`, how hard each of these muscles works as the clip goes on (Roles, Over a clip).
 
 **A setup** lists its props as `setups` in the metadata does: `{"props": [{"id": "bar", "kind": "cylinder", "at": [0, 2.3, 0], "axis": "x", "radius": 0.014, "length": 1.2, "finish": "steel"}]}`, with the words that say how each looks (Equipment, How a prop looks).
 
@@ -433,6 +434,7 @@ struct PoseSpec: Codable {
     var lift: Double?
     var hang: [String]?
     var plumb: Bool?                           // placed by gravity: turned about the axis its hold leaves free
+    var use: [String: [String: Double]]?       // the muscles it uses: intensity by structure id, by role
 }
 
 struct TargetSpec: Codable {
@@ -456,6 +458,8 @@ struct ClipSpec: Codable {
     var setup: String?
     var loop: Bool?
     var checkAt: [Double]?
+    var use: [String: [String: Double]]?  // as a pose's
+    var effort: [String: [Double]]?       // how hard each works as the clip goes on: percent at even steps
 }
 
 struct KeySpec: Codable {
@@ -1008,6 +1012,16 @@ hmr.setRoles({ drives: { latissimus_dorsi_r: 1, biceps_brachii_long_r: 0.87 }, h
         "assists": {"gluteus_maximus_r": 0.28, "gluteus_maximus_l": 0.28},
         "holds": {"erector_spinae_r": 0.17, "erector_spinae_l": 0.17}}
 ```
+
+**Over a clip.** A muscle does not work equally hard all the time. A clip of a motion file may say so with `effort` beside its `use`: for each muscle a list of percentages at even steps from the clip's first frame to its last, whose highest is the muscle's intensity in `use`. The clips with `use` in `human-muscle-rig.motion.json` and the moves of `motion/` have it, ten steps a second. In between, the intensity lies on the line from step to step:
+
+```js
+const share = (time / clip.duration) * (steps.length - 1); // steps = effort.latissimus_dorsi_r, or .latissimus_dorsi for both sides
+const [before, after] = [steps[Math.floor(share)], steps[Math.ceil(share)]];
+const intensity = (before + (after - before) * (share % 1)) / 100;
+```
+
+Paint with it as the clip plays; some fifteen times a second are enough. The colours run from almost the grey of the muscles then, not from the light colour of the table, so that a muscle at rest looks at rest and lights up as it works (`roleColor` with `atWork` in `viewer/src/engine/roles.ts`). The numbers are estimated from the movement, not measured: [ADR 11](adr/11-roles-and-stretch.md) says how, and where they are weak.
 
 ### The stretch of a pose (checked against the pipeline)
 

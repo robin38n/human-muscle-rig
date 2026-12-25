@@ -49,5 +49,9 @@ One frame of a pose or a clip with what holds the body there: its places on thei
 The poses within every range of a rotation, every rule between rotations and every pair of contact shapes (`rig/limits.yaml`, ADR 22); a pose *lies outside* of one of them by so many degrees or metres.
 _Avoid_: valid, legal
 
+**Effort**:
+How hard each muscle in use works as a clip goes on, estimated from the movement; at its hardest it has its intensity in `use`.
+_Avoid_: activation curve
+
 **Room**:
 How far one rotation may go to either side with the others as a pose has them, within what a body can take.

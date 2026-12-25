@@ -62,6 +62,9 @@ def test_json_and_yaml_in_either_form_read_the_same(tmp_path):
         ('{"anchors": {"a": {"at": [0, 0, 0]}}}', "anchors/a"),
         ('{"anchors": {"a": {"joint": "j1", "within": 0.1}}}', "anchors/a"),
         ('{"poses": {"a": {"hold": {"palm": {"anchor": "knee", "prop": "floor"}}}}}', "poses/a/hold/palm"),
+        ('{"poses": {"a": {"use": {"stretched": {"soleus": 1}}}}}', "poses/a/use"),
+        ('{"poses": {"a": {"use": {"holds": {"soleus": 40}}}}}', "poses/a/use/holds/soleus"),
+        ('{"clips": {"c": {"keys": [{"time": 0, "pose": "a"}, {"time": 1, "pose": "a"}], "effort": {"x": [5]}}}}', "c"),
     ],
 )
 def test_a_file_outside_the_format_is_refused_with_its_name(tmp_path, text, where):
@@ -158,12 +161,13 @@ def test_an_unknown_joint_is_named_with_its_pose(tmp_path):
         pose.Motion(chain_skeleton(), path).local("typo")
 
 
-def test_what_fits_on_a_line_stands_on_one():
+def test_what_fits_on_a_line_stands_on_one_and_so_do_whole_numbers():
     def one(value):
         return json.dumps(value, ensure_ascii=False)
 
     def laid_out(value, width, depth=0, prefix=0):  # every line written to see whether it fits
-        if not isinstance(value, (dict, list)) or depth + prefix + len(one(value)) <= width:
+        whole = isinstance(value, list) and all(type(v) is int for v in value)
+        if not isinstance(value, (dict, list)) or whole or depth + prefix + len(one(value)) <= width:
             return one(value)
         pad, is_dict = " " * (depth + 1), isinstance(value, dict)
         entries = value.items() if is_dict else ((None, v) for v in value)

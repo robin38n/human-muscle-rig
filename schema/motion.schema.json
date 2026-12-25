@@ -46,11 +46,21 @@
           "description": "A step of this file's clips, nothing to show by itself: a viewer leaves it out of its list of poses.",
           "type": "boolean"
         },
+        "use": {"$ref": "#/$defs/use"},
         "plumb": {
           "description": "Placed by gravity: placed by its hold, with the limbs of `reach` bent, the figure turns as a whole about the one axis its hold leaves it free to turn about (two hands on a bar or on two rings) until its centre of mass lies in the upright plane through that axis: below it where it lies below as placed, above it where above. Refused where the hold leaves no turn free, more than one (one hand, a point), or one about an upright axis (the floor).",
           "type": "boolean"
         }
       }
+    },
+    "use": {
+      "description": "The muscles it uses, by role: `drives` moves the load or carries it, `assists` helps, `holds` keeps a joint or the trunk still. By structure id of the metadata, without `_r` or `_l` both sides, each with its intensity from 0 to 1 at its hardest. Without a role, no muscle has to work, as in a stretch one lets go into; left out, nothing is said of them. A pose does not take it over from its `base`.",
+      "type": "object", "additionalProperties": false,
+      "properties": {"drives": {"$ref": "#/$defs/muscles"}, "assists": {"$ref": "#/$defs/muscles"}, "holds": {"$ref": "#/$defs/muscles"}}
+    },
+    "muscles": {
+      "type": "object", "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": {"type": "number", "minimum": 0, "maximum": 1}
     },
     "anchor": {
       "description": "A place on the body (model axes in the rest pose: +X the body's left, +Y up, +Z front; metres). `joint` and `at`: a point that moves with the joint, `at` metres from it at rest, on the skin. `facing`: the direction the skin faces out of the body there, the side that rests on the floor or another place of the body. `region`: joints, by name, twins or chain, whose surface lies against what holds the place, or without a point rests on a plane with whatever part reaches furthest. `within`: on a plane, the part of the region within this many metres of the point rests there instead of the point.",
@@ -101,6 +111,12 @@
       "properties": {
         "setup": {"description": "The equipment the clip is performed on.", "$ref": "#/$defs/name"},
         "loop": {"description": "The clip ends in the pose it starts in and can repeat.", "type": "boolean"},
+        "use": {"$ref": "#/$defs/use"},
+        "effort": {
+          "description": "How hard the muscles of `use` work as the clip goes on, by structure id as there: percent of an intensity of 1, at even steps from its first frame to its last, in between on the line from step to step. The highest of a muscle is its intensity in `use`; one that is not here keeps that all the time.",
+          "type": "object", "propertyNames": {"$ref": "#/$defs/name"},
+          "additionalProperties": {"type": "array", "minItems": 2, "items": {"type": "number", "minimum": 0, "maximum": 100}}
+        },
         "checkAt": {"description": "Times in seconds worth a close look: the repo's skinning checks compare every runtime there, and `pipeline motion` renders the clip there (without it: at its keys).",
                     "type": "array", "minItems": 1, "items": {"type": "number", "minimum": 0}},
         "keys": {

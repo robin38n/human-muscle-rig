@@ -24,9 +24,9 @@ from .paths import BODIES, BODY, RIG, ROOT, build_of
 FPS = 30
 IDENTITY = np.array([0.0, 0.0, 0.0, 1.0])
 SECTIONS = ("poses", "clips", "setups", "anchors")
-MARKS = ("public", "step")  # what a pose is in its own file: no pose takes them over from its `base`
+MARKS = ("public", "step", "use")  # what a pose is in its own file: no pose takes them over from its `base`
 NOT_ANGLES = ("lift", "hang", "setup", "hold", "reach", "plumb", *MARKS)  # entries of a pose that turn no joint
-KEYWORDS = ("base", "setup", "hold", "lift", "hang", "reach", "plumb", "step")  # entries in either form, not angles
+KEYWORDS = ("base", "setup", "hold", "lift", "hang", "reach", "plumb", "step", "use")  # in either form, not angles
 SUFFIXES = (".yaml", ".yml", ".json")  # motion files
 SCHEMA = ROOT / "schema" / "motion.schema.json"
 DIGITS = 4  # decimals of the angles the pipeline works out for a resolved pose (hanging limbs)

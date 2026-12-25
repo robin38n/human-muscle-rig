@@ -52,13 +52,16 @@ def _left(value, room):
 
 
 def dumps(data, width=100):
-    """JSON indented by one per level, with every object or list that fits in `width` characters on one line."""
+    """JSON indented by one per level, with every object or list that fits in `width` characters on one line, and every
+    list of whole numbers: the steps of an `effort`."""
 
     def one(value):
         return json.dumps(value, ensure_ascii=False)
 
     def out(value, depth, prefix=0):
         room = width - depth - prefix
+        if isinstance(value, list) and all(type(v) is int for v in value):
+            return one(value)
         if not isinstance(value, (dict, list)) or _left(value, room) >= 0:  # else its line need not be written to see
             flat = one(value)
             if not isinstance(value, (dict, list)) or len(flat) <= room:

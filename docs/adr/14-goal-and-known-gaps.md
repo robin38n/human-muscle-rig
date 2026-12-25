@@ -26,7 +26,7 @@ What is known to be missing or unchecked today. Item numbers stay as first given
 ## Not pursued
 
 - More example poses, clips and props from a catalogue of movements: which movements an app shows is the app's.
-- Data per exercise: `rig/usage.yaml` stays example data for the roles.
+- Data per exercise: `rig/usage.yaml` stays example data for the roles, as what the moves of `motion/` say of their muscles.
 - `hop` and `lift` with holds ([ADR 10](10-equipment-and-anchoring.md)); clips that travel are in ([ADR 33](33-travelling-clips-and-closed-loops.md), [ADR 37](37-pinned-starts-let-go-and-flight-in-clips.md)).
 
 ## Decided

@@ -25,6 +25,7 @@ struct PoseSpec: Codable {
     var lift: Double?
     var hang: [String]?
     var plumb: Bool?                           // placed by gravity: turned about the axis its hold leaves free
+    var use: [String: [String: Double]]?       // the muscles it uses: intensity by structure id, by role
 }
 
 struct TargetSpec: Codable {
@@ -48,6 +49,8 @@ struct ClipSpec: Codable {
     var setup: String?
     var loop: Bool?
     var checkAt: [Double]?
+    var use: [String: [String: Double]]?  // as a pose's
+    var effort: [String: [Double]]?       // how hard each works as the clip goes on: percent at even steps
 }
 
 struct KeySpec: Codable {

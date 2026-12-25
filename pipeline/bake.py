@@ -17,6 +17,7 @@ from . import (
     anchors,
     build,
     check_run,
+    effort,
     examples,
     lite,
     metadata,
@@ -155,6 +156,7 @@ def solve(path, out=None, log=print):
         if not own["poses"] and not own["clips"]:
             raise ValueError(f"{path.name}: no poses or clips")
         rigged, light = models()
+        effort.check(own, [*rigged.instances, *light.instances])
         if CARRIED or own.get("body", BODIES[0]) != BODY:
             from . import carry
 

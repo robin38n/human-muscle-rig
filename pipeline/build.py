@@ -19,6 +19,7 @@ from . import (
     anchors,
     compact,
     cover,
+    effort,
     examples,
     export_glb,
     export_usd,
@@ -521,6 +522,8 @@ def run(log=print):
     with timing.step("build: motion, ports, notice"):
         pose.load(RIG / "motion", strict=True)  # the repo's own motion files are in the public format too
         shown = examples.examples(motion)
+        for clip in data["clips"]:
+            shown["clips"][clip["name"]] |= effort.example(clip)
         _write_if_changed(DIST / meta["files"]["motion"], examples.dumps(shown))
         _write_if_changed(DIST / meta["files"]["ports"], (BUILD / "ports.json").read_bytes())
         _write_if_changed(

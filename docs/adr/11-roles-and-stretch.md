@@ -13,6 +13,17 @@ Muscles and tendons in roles, several at once: `drives`, `assists`, `holds` (the
 
 `rig/usage.yaml`: example data from the literature with its sources and a confidence per entry. Prime becomes `drives` (in a held pose, what carries the load), Syn `assists`, Stab `holds`. Measured intensity (%MVIC / 100) only where one study measured several muscles of the exercise on one scale (the chin-up); otherwise derived: drives 0.8, assists 0.5, holds 0.3, the middles of the conventional bands, scaled where a study bounds the exercise (plank and glute bridge under 45 % MVIC). EMG gives no order within a role, so the data does not say how hard an exercise is. Confidence is low for the jumping jack and the human flag (joint actions only), and low to medium for the wall sit and the hang. The table is the project's own compilation.
 
+## How hard the muscles work over a clip
+
+One intensity a muscle for a whole clip shows which muscles work, not when. `effort` in a motion file says it for every tenth of a second, for the example clips of `rig/usage.yaml` (`rig/effort.yaml`) and the moves of `motion/`.
+
+- **An estimate from the movement,** made by this project outside the pipeline and kept as numbers: what the body's weight and acceleration ask of each joint, less what the floor, the equipment, bones and ligaments carry, shared among the muscles by the least sum of their cubed activations, on the male body (the figures move alike). It says *when* a muscle works; how hard it works at most stays what `use` says, so it adds no claim about how hard an exercise is.
+- **Where it is weak:** the shoulder blade rests on four points and a strut, so lower trapezius, rotator cuff and side deltoid are unsure, as are the wrist and the feet against a wall; biceps and abdominals come out too weak against chest and shoulder. A muscle it has nothing on goes with its neighbours. The large muscles agree with electromyography on their order.
+- **In the motion file, not in the metadata:** the metadata's `use` stays a number a muscle, which readers rely on; the examples' motion file says the rest in the form anybody's file has.
+- **It goes with the movement it was worked out from:** the build refuses an example whose clip has another length by now, and the viewer's clip maker drops it when a key changes.
+- **Colours:** at one moment a muscle at rest has to look at rest, so they start at almost the grey of the muscles, where the other intensities start at a light colour that stays apart from it.
+- Rejected: the metadata's intensity as a list, which breaks a reader that decodes one number; curves drawn by hand from descriptions, which nothing checks.
+
 ## Checks of the roles and the stretch
 
 - **Roles visible** (`pipeline/checks/colour.py`): judged by hue, as light darkens and highlights whiten without moving it.
