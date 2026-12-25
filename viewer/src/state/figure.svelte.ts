@@ -165,6 +165,7 @@ export class Figure {
   #passage: { way: Passage; begun: number | null; at: number; leaves: string | null } | null = null;
   #stands: Pose | null = null; // the figure's pose while its bones have one on the way there; null where they have it
   #extents = new Map<string, THREE.Vector3[]>(); // the room a clip takes, by its key and side
+  #extent: THREE.Vector3[] | null = null; // and that a pose takes, until there is another one
   #clear = 1; // how much is seen of the equipment where it stands before the figure (`seenFrom`)
   #deep: ReadonlySet<number> | undefined; // the structures others lie on (model.deepCells)
   #segments: Segment[]; // the metadata's `masses`, for the centre of mass
@@ -369,7 +370,7 @@ export class Figure {
 
   /** The points of its skin that stick out farthest as it stands, or over the whole clip shown. */
   extent(): THREE.Vector3[] {
-    if (!this.clip) return new Extent().add(this.outline.points(this.world())).points;
+    if (!this.clip) return (this.#extent ??= new Extent().add(this.outline.points(this.world())).points);
     const key = `${this.clip} ${this.#choices.otherSide}`;
     const known = this.#extents.get(key);
     if (known) return known;
@@ -660,7 +661,7 @@ export class Figure {
 
   // The pose goes to every figure drawn: in the comparison both.
   setPose(clip: string | null, time: number, pose: Pose | null) {
-    this.#stands = null;
+    [this.#stands, this.#extent] = [null, null];
     for (const v of this.shown) this.#pose(this.models[v]!, clip, time, pose);
   }
 

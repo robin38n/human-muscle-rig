@@ -81,6 +81,7 @@ export interface View {
   dispose(): void;
   /** The sight the view goes to, as the camera of a verification shot (orthographic, by azimuth and elevation). */
   shotView(): ViewSpec;
+  /** `dirty`: set by whatever changes what stands on the stage, whose shadow is then drawn anew with it. */
   state: { camera: THREE.PerspectiveCamera | THREE.OrthographicCamera; dirty: boolean };
   renderer: THREE.WebGLRenderer;
 }
@@ -106,13 +107,27 @@ export function createView(
   key.target.position.set(0, 0, -1);
   scene.add(key);
 
-  const state: View["state"] = { camera: persp, dirty: true };
+  let dirty = true;
+  let shaded = false; // the shadow on the floor is that of what stands there now
+  const state: View["state"] = {
+    camera: persp,
+    get dirty() {
+      return dirty;
+    },
+    set dirty(on) {
+      dirty = on;
+      if (on) shaded = false; // the view's own moves set `dirty` past this: they leave the shadow as it is
+    },
+  };
   let stands: [x: number, z: number] = [0, 0]; // the figure, on the floor
   let shade: Shade | null = null; // made once a floor shows it
   function shadow() {
     if (!backdrop.shaded || state.camera.position.y < 0) return; // seen from below the floor is not there
+    const alone = panes().length === 1; // each of two panes has a figure of its own
+    if (shaded && alone) return;
     shade ??= createShade(renderer);
     backdrop.setShadow(shade.texture, shade.draw(scene, ...stands));
+    shaded = alone;
   }
   const screen = createScreen(canvas, renderer, scene, () => state.camera, shadow);
   const { panes } = screen;
@@ -144,7 +159,7 @@ export function createView(
     place(camera, { ...shown, span });
     fit(span);
     camera.updateMatrixWorld();
-    state.dirty = true;
+    dirty = true;
   }
 
   function place(camera: View["state"]["camera"], sight: Sight) {
@@ -239,7 +254,7 @@ export function createView(
 
   function render(each?: (pane: number) => void) {
     screen.render(each);
-    state.dirty = false;
+    dirty = false;
   }
 
   function camera(): CameraState {

@@ -263,6 +263,37 @@ describe.skipIf(!meta)("muscles in use and stretched, with their intensity", () 
   });
 });
 
+describe.skipIf(!meta)("the shadow on the floor", () => {
+  const m = meta!;
+
+  it("is drawn anew once for what changes on the stage, and not for a turn", () => {
+    const { v, touched } = viewer(m, "full", new Map([["crate", new THREE.Group()]]));
+    const shadows = (change: () => unknown) => {
+      v.render();
+      const before = touched.shadows;
+      change();
+      v.render();
+      v.render();
+      return touched.shadows - before;
+    };
+    for (let i = 0; i < 10; i++) expect(shadows(() => v.navigate({ kind: "orbit", left: 0.3, up: 0.02 }))).toBe(0);
+    for (const change of [
+      () => v.selectPose("plank"),
+      () => v.setPose({ clip: "turn", time: 1 }),
+      () => v.scrub(1.5),
+      () => v.setOtherSide(true),
+      () => v.setLayers({ bones: false }),
+      () => v.setHidden([cellOf(m, "iliacus_r")]),
+      () => v.showAll(),
+      () => v.setMode("isolate"),
+      () => v.figure.own.start({ upper_arm_r: { flexion: 40 } }, [0, 0, 0]),
+      () => v.figure.putOn("crate"),
+      () => v.setVariant("lite"),
+    ])
+      expect(shadows(change), `${change}`).toBe(1);
+  });
+});
+
 describe.skipIf(!meta)("the comparison of both models", () => {
   const m = meta!;
   const bone = (figure: Model, name: string) => figure.boneByName.get(name)!.quaternion;

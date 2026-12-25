@@ -177,19 +177,30 @@ export function leaveOut(model: Model, meta: Meta, head: Head, hidden: ReadonlyS
     const gone = id === "head" || id === "head_skin" ? hidden : cells; // the plain head stays where it stands for others
     const now = [...gone].sort((a, b) => a - b).join();
     const { geometry } = mesh;
-    const kept = geometry.userData as { whole?: THREE.BufferAttribute; without?: string };
+    const kept = geometry.userData as { whole?: THREE.BufferAttribute; without?: string; cells?: Uint16Array };
     const whole = (kept.whole ??= geometry.index!);
     if ((kept.without ??= "") === now) continue;
     kept.without = now;
-    const uv = geometry.attributes.uv;
-    const index: number[] = [];
-    for (let i = 0; i < whole.count; i += 3) {
-      const cell = Math.floor(uv.getX(whole.getX(i)) * meta.palette.cells);
-      if (!gone.has(cell)) index.push(whole.getX(i), whole.getX(i + 1), whole.getX(i + 2));
+    const cellOf = (kept.cells ??= faceCells(geometry, meta.palette.cells));
+    const stays = Uint8Array.from({ length: meta.palette.cells }, (_, cell) => +!gone.has(cell));
+    const all = whole.array;
+    const index = all.slice();
+    let count = 0;
+    for (let i = 0; i < all.length; i += 3) {
+      if (!stays[cellOf[i / 3]]) continue;
+      index[count++] = all[i];
+      index[count++] = all[i + 1];
+      index[count++] = all[i + 2];
     }
-    const Indices = whole.array.constructor as Uint32ArrayConstructor;
-    geometry.setIndex(index.length < whole.count ? new THREE.BufferAttribute(new Indices(index), 1) : whole);
+    geometry.setIndex(count < all.length ? new THREE.BufferAttribute(index.slice(0, count), 1) : whole);
   }
+}
+
+// The cell of each face, by its first corner.
+function faceCells({ index, attributes: { uv } }: THREE.BufferGeometry, cells: number): Uint16Array {
+  const of = new Uint16Array(index!.count / 3);
+  for (let face = 0; face < of.length; face++) of[face] = Math.floor(uv.getX(index!.getX(3 * face)) * cells);
+  return of;
 }
 
 /**

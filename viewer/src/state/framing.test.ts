@@ -134,6 +134,24 @@ describe.skipIf(!meta)("the figure in the picture", () => {
     expect(seenOf()).toBe(1);
   });
 
+  it("measures the room of a pose once, and anew with the next one, its other side and an edit of it", () => {
+    const { v } = framed();
+    const room = () => v.figure.extent();
+    let last = room();
+    v.navigate({ kind: "orbit", left: 1, up: 0 });
+    expect(room()).toBe(last);
+    for (const change of [
+      () => v.selectPose("side_bend_left"),
+      () => v.setOtherSide(true),
+      () => v.figure.own.start({ upper_arm_r: { flexion: 40 } }, [0, 0, 0]),
+      () => v.figure.own.setAngle("upper_arm_r", "flexion", 90),
+    ]) {
+      change();
+      expect(room()).not.toEqual(last);
+      last = room();
+    }
+  });
+
   it("keeps clear of the tools at the edges, as these take more room or less", () => {
     const { v, view, whole } = framed();
     v.setMargins(20, 20);

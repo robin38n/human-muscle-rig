@@ -25,8 +25,16 @@ class NoObserver {
   disconnect() {}
 }
 
-/** A canvas of a size, and a renderer that draws nothing on it but tells `drawn` of each picture asked of it. */
-export function blankCanvas(width: number, height: number, drawn: (camera: THREE.Camera) => void = () => {}) {
+/**
+ * A canvas of a size, and a renderer that draws nothing on it but tells `drawn` of each picture asked of it, and `cast` of
+ * each shadow.
+ */
+export function blankCanvas(
+  width: number,
+  height: number,
+  drawn: (camera: THREE.Camera) => void = () => {},
+  cast: () => void = () => {},
+) {
   const listens = { addEventListener() {}, removeEventListener() {} };
   const canvas = {
     ...{ clientWidth: width, clientHeight: height, width, height, style: {}, dataset: {}, ...listens },
@@ -47,7 +55,10 @@ export function blankCanvas(width: number, height: number, drawn: (camera: THREE
     getSize: (to: THREE.Vector2) => to.copy(size),
     ...{ getClearAlpha: () => 1, getClearColor() {}, setClearColor() {} },
     setRenderTarget: (to: unknown) => (target = to),
-    render: (_: THREE.Scene, camera: THREE.Camera) => !target && drawn(camera),
+    render(scene: THREE.Scene, camera: THREE.Camera) {
+      if (!target) drawn(camera);
+      else if (scene.overrideMaterial) cast(); // engine/shade.ts, before it blurs what it cast
+    },
   };
   return {
     canvas: canvas as unknown as HTMLCanvasElement & { clientWidth: number; clientHeight: number },
@@ -169,13 +180,16 @@ export function viewer(
   const { bodies, openOther, size = [800, 600], ...own } = more;
   const { parts, figures, on, hits, picks, pickers, palette, veilPalette } = figureParts(meta, start, setups, own);
   let others = (): Variant[] => [];
-  const touched = { pane: 0, rays: [] as (number | undefined)[], picks, drawn: [] as Drawn[] };
+  const touched = { pane: 0, rays: [] as (number | undefined)[], picks, drawn: [] as Drawn[], shadows: 0 };
   let drawing = 0; // the pane drawn
-  const { canvas, renderer } = blankCanvas(...size, (camera) =>
-    touched.drawn.push({
-      ...{ pane: drawing, camera, position: camera.position.toArray() },
-      ...{ figures: on(), others: others() },
-    }),
+  const { canvas, renderer } = blankCanvas(
+    ...size,
+    (camera) =>
+      touched.drawn.push({
+        ...{ pane: drawing, camera, position: camera.position.toArray() },
+        ...{ figures: on(), others: others() },
+      }),
+    () => touched.shadows++,
   );
   const scene = new THREE.Scene();
   scene.add(figures.full.scene, figures.lite.scene, ...setups.values());
