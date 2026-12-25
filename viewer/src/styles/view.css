@@ -55,9 +55,6 @@
     box-shadow: var(--lift);
   }
 }
-.view-axes g {
-  --tone: color-mix(in srgb, var(--far) var(--away), var(--near));
-}
 .view-axes .axis-x {
   --near: var(--axis-x);
   --far: var(--axis-x-far);
@@ -77,7 +74,7 @@
   stroke: var(--tone);
 }
 .view-axes .knob {
-  fill: color-mix(in srgb, var(--tone) 25%, var(--ground));
+  fill: var(--tint);
   stroke: var(--tone);
   stroke-width: 1.5;
 }
