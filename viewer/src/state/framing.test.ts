@@ -339,6 +339,7 @@ describe.skipIf(!meta)("the figure in the picture", () => {
 
     it("stays where half of the most is seen already, or nothing from any side", () => {
       expect(close(({ z }) => (z > 0 ? 6 : 10)).turned).toBe(0);
+      expect(close(({ z }) => (z > 0 ? 5 : 10)).turned).not.toBe(0);
       const none = close(() => 0);
       expect([none.turned, none.v.viewNote!.text]).toEqual([0, "framedPart"]);
     });
