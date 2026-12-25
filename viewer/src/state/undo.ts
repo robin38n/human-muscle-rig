@@ -1,4 +1,5 @@
 import type { Making } from "../engine/making";
+import type { Centre } from "../engine/mass";
 import type { Mode } from "../engine/meta";
 import type { Angles } from "../engine/rig";
 import type { OwnSnapshot } from "./own.svelte";
@@ -25,6 +26,7 @@ export interface Drawn {
   useShown: boolean;
   stretchShown: boolean;
   otherSide: boolean;
+  centre: Centre;
 }
 
 /** What the Viewer does for the history: it says how things stand, and puts them back. */

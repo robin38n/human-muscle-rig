@@ -547,10 +547,17 @@ describe.skipIf(!meta)("what the panel and the keys ask of the viewer", () => {
     v.setLayers({ skin: true, bones: false });
     v.setUseShown(true);
     v.setOtherSide(true);
+    v.setScene({ centre: "on" });
     v.navigate({ kind: "orbit", left: 1, up: 0.3 });
-    const drawn = ({ highlight, hidden, mode, opacity, layers, useShown, stretchShown, otherSide }: Viewer) => ({
-      ...{ highlight: [...highlight], hidden: [...hidden], mode, opacity, layers: { ...layers } },
-      ...{ useShown, stretchShown, otherSide },
+    const drawn = (v: Viewer) => ({
+      ...{
+        highlight: [...v.highlight],
+        hidden: [...v.hidden],
+        mode: v.mode,
+        opacity: v.opacity,
+        layers: { ...v.layers },
+      },
+      ...{ useShown: v.useShown, stretchShown: v.stretchShown, otherSide: v.otherSide, centre: v.centre },
     });
     const looked = ({ figure, head, theme }: Viewer) => [figure.clip, figure.time, figure.variant, head, theme];
     const [before, chosen] = [drawn(v), looked(v)];

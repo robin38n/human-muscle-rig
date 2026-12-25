@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { type Body, type BodyId, bodiesIn, rememberBody, startBody } from "./bodies";
 import { type DebugState, type Mark } from "./debug";
 import { FPS } from "./engine/keys";
+import type { Centre } from "./engine/mass";
 import type { Head, Lang, Mode, Variant, ViewSpec } from "./engine/meta";
 import * as model from "./engine/model";
 import type { Opened } from "./engine/motionfile";
@@ -348,6 +349,11 @@ export class Viewer {
     this.#applyLook();
   }
 
+  /** Whether the centre of mass is marked. */
+  get centre(): Centre {
+    return this.scene.centre;
+  }
+
   setMode(mode: Mode, opacity = this.opacity) {
     if (!MODES.includes(mode)) throw new Error(`unknown mode ${mode}`);
     if (!this.modes.includes(mode)) {
@@ -566,6 +572,7 @@ export class Viewer {
     if (shows.useShown !== undefined) this.setUseShown(shows.useShown);
     if (shows.stretchShown !== undefined) this.setStretchShown(shows.stretchShown);
     if (shows.otherSide !== undefined) this.setOtherSide(shows.otherSide);
+    if (shows.centre) this.setScene({ centre: shows.centre });
   }
 
   // The layers of a first visit: the cover only when asked for.
@@ -575,12 +582,12 @@ export class Viewer {
 
   /**
    * What is drawn, and the view of it, as at a first visit. What was chosen to look at stays, the pose or clip, the body,
-   * the model and the files, and so does what is remembered. Undo gives back all but the view, "previous" the view.
+   * the model and the files, and so does what is remembered but the centre of mass. Undo gives back all but the view, "previous" the view.
    */
   resetAll() {
     const first: Drawn = {
       ...{ highlight: new Set(), hidden: new Set(), mode: "normal", opacity: OPACITY, layers: this.#firstLayers() },
-      ...{ useShown: false, stretchShown: false, otherSide: false },
+      ...{ useShown: false, stretchShown: false, otherSide: false, centre: "off" },
     };
     const told = (value: unknown) => JSON.stringify(value instanceof Set ? [...value] : value);
     const parts = (Object.keys(first) as (keyof Drawn)[]).filter((part) => told(this[part]) !== told(first[part]));
