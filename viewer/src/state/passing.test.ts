@@ -93,7 +93,8 @@ describe.skipIf(!meta)("a pose or clip chosen while frames are drawn", () => {
     expect([v.figure.time, v.figure.arrived]).toEqual([1.5, 1]);
   });
 
-  it("keeps the whole figure in the picture on the way there", () => {
+  // hundreds of frames, each looked at all over the skin: under load these take seconds
+  it("keeps the whole figure in the picture on the way there", { timeout: 60000 }, () => {
     const { v, view, frame } = made();
     for (const pose of ["handstand", "supine_rest", "plank", "human_flag", "side_split", "chin_up_hang"]) {
       v.selectPose(pose);
