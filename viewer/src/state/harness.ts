@@ -53,6 +53,7 @@ export function blankCanvas(
       forceContextLoss() {},
       compile() {},
       compileAsync: async () => {},
+      info: { programs: [] },
     },
     setSize: (w: number, h: number) => size.set(w, h),
     getSize: (to: THREE.Vector2) => to.copy(size),

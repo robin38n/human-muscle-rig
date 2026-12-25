@@ -11,6 +11,8 @@ import { type Lens, type Side, type Sight, axesOf, distanceOf } from "./sight";
 
 const DISTANCE = 6; // metres; orthographic framing does not depend on it
 const FRAME = 1 / 60; // seconds a glide is under way in the first frame that shows it
+// three.js's types leave out that a program tells whether it is made
+type Program = NonNullable<THREE.WebGLRenderer["info"]["programs"]>[number] & { isReady(): boolean };
 /** The side the viewer starts from: the front left, a little from above. */
 export const HOME: Side = { azimuth: Math.atan2(1, 3.5), elevation: Math.atan2(0.37, Math.hypot(1, 3.5)) };
 
@@ -311,7 +313,11 @@ export function createView(
     restored?.();
     state.dirty = true;
   });
-  const prepare = (object: THREE.Object3D) => renderer.compileAsync(object, state.camera, scene);
+  async function prepare(object: THREE.Object3D) {
+    await renderer.compileAsync(object, state.camera, scene);
+    // the first use of a program waits for the graphics card to tell its uniforms: asked for ahead too
+    for (const program of renderer.info.programs as Program[]) if (program.isReady()) program.getUniforms();
+  }
   void prepare(scene); // the backdrop
   const sized = new ResizeObserver(() => resize());
   sized.observe(canvas);
