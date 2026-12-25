@@ -722,7 +722,9 @@ def grown(P, F, sid, W, plain, skeleton):
         V, G, N = np.concatenate([V, v]), np.concatenate([G, f + n]), np.concatenate([N, meshops.vertex_normals(v, f)])
         weights = np.concatenate([weights, W[used[cKDTree(P[used]).query(v)[1]]]])
     tone = np.concatenate([tone, *(part[3] for part in fine)])
-    return V, N, G, weights, np.concatenate([np.full(len(part[1]), part[0]) for part in (*parts, *fine)]), tone
+    of = np.concatenate([np.full(len(part[1]), part[0]) for part in (*parts, *fine)])
+    used, G = np.unique(G, return_inverse=True)  # what lies on the skin has no faces, and a packed file no such points
+    return V[used], N[used], G.reshape(-1, 3), weights[used], of[used], tone[used]
 
 
 def _behind(tree, x, y):

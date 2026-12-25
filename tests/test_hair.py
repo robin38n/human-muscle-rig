@@ -87,6 +87,7 @@ def test_the_hair_is_a_light_part_of_its_own(built):
     layer = built.layers["hair"]
     assert set(np.unique(layer.cell)) == {CELL[sid] for sid in ("hair", "eyebrows", "eyelashes")}
     assert 4000 < len(layer.F) < 16000  # triangles
+    assert len(np.unique(layer.F)) == len(layer.V)  # a packed file has no points beside theirs
     assert (meshops.face_areas(layer.V.astype(float), layer.F.astype(np.int64)) > 0).mean() > 0.995
     assert layer.occlusion.min() >= 0 and layer.occlusion.max() <= 1
 
