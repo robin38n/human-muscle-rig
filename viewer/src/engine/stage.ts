@@ -163,7 +163,7 @@ export function wireStage(canvas: HTMLCanvasElement, input: StageInput) {
     }
     if (!action) return;
     e.preventDefault();
-    input.act(action, true, true);
+    if (!e.repeat) input.act(action, true, true); // held, "F" would lead out and back in again and again
   });
   canvas.addEventListener("keyup", (e) => held.up(e.code, e.key));
   const letGo = () => held.clear();

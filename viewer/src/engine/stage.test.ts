@@ -165,6 +165,16 @@ describe("the pointer on the stage", () => {
   });
 });
 
+describe("a key on the stage", () => {
+  it("acts once however long it is held, where it does not move on", () => {
+    const { acts, canvas } = wired();
+    const press = (e: object) => canvas.send("keydown", { code: "KeyF", key: "f", ...e });
+    press({});
+    for (let i = 0; i < 5; i++) press({ repeat: true });
+    expect(acts).toEqual([{ kind: "frame", step: true }]);
+  });
+});
+
 describe("the wheel on the stage", () => {
   it("makes a step of a mouse wheel's notch, which the view smooths, and none of a scroll", () => {
     const { acts, canvas } = wired();
