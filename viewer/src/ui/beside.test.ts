@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placeBeside } from "./beside";
+import { placeBeside, placeMenu } from "./beside";
 
 // a rail at the stage's top left: its button 36 px square, 4 px inside the rail
 const stage = { left: 0, top: 0, right: 1080, bottom: 900 };
@@ -33,5 +33,23 @@ describe("a flyout beside the rail", () => {
     expect(placeBeside(button(61), rail, narrow, { width: 320, height: 120 })).toEqual({ left: 12, top: -4 });
     const tiny = { ...stage, right: 300 };
     expect(placeBeside(button(61), rail, tiny, { width: 320, height: 120 }).left).toBe(-4);
+  });
+});
+
+describe("a menu", () => {
+  const size = { width: 220, height: 200 };
+  const place = (x: number, y: number) => ({ left: x, top: y, right: x, bottom: y });
+
+  it("opens where it is asked for, and stays in the room it has", () => {
+    expect(placeMenu(place(300, 400), stage, size)).toEqual({ left: 302, top: 402 });
+    expect(placeMenu(place(1070, 890), stage, size)).toEqual({ left: 852, top: 692 });
+    expect(placeMenu(place(5, 5), { ...stage, left: 40, bottom: 120 }, size)).toEqual({ left: 48, top: 8 });
+  });
+
+  it("opens under the control that has it, or above it at the room's foot, and never on it", () => {
+    const chip = (top: number) => ({ left: 100, top, right: 180, bottom: top + 24 });
+    expect(placeMenu(chip(300), stage, size)).toEqual({ left: 102, top: 326 });
+    expect(placeMenu(chip(860), stage, size)).toEqual({ left: 102, top: 658 });
+    expect(placeMenu(chip(960), stage, size)).toEqual({ left: 102, top: 692 }); // a phone's, below the stage
   });
 });

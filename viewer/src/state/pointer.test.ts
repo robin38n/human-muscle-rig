@@ -79,20 +79,20 @@ describe.skipIf(!meta)("the pointer on the figure", () => {
   });
 
   it("asks for the menu of a structure, of the cover a patch lies on, and of the view beside the figure", () => {
-    const { v, hits } = viewer(m);
+    const { v, canvas, hits } = viewer(m);
     hits.full = chest;
     v.ask({ x: 10, y: 20 });
-    expect(v.asked).toEqual({ cell: chest, x: 10, y: 20 });
+    expect(v.asked).toEqual({ cells: [chest], x: 10, y: 20 });
     const patch = m.patches!.find((p) => p.variants.includes("full"))!;
     hits.full = patch.cell;
     v.ask({ x: 10, y: 20 });
-    expect(v.asked!.cell).toBe(cellOf(m, patch.covering));
+    expect(v.asked!.cells).toEqual([cellOf(m, patch.covering)]);
     hits.full = null;
     v.ask({ x: 10, y: 20 });
-    expect(v.asked!.cell).toBeNull();
+    expect(v.asked!.cells).toEqual([]);
     v.setHighlight([chest, belly]);
     v.ask(null); // by a key: of what was highlighted last, in the middle of the stage
-    expect(v.asked).toEqual({ cell: belly, x: 400, y: 300 });
+    expect(v.asked).toEqual({ cells: [belly], x: 400, y: 300, from: canvas });
   });
 
   it("takes structures away and brings them back, by undo too, and tells a state", async () => {

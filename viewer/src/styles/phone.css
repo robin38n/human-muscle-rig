@@ -298,6 +298,7 @@
   left: 12px;
   right: 12px;
   bottom: calc(var(--player) + 8px);
+  grid-template-columns: minmax(0, 1fr); /* no wider than the screen, however many chips stand in a row */
 }
 .phone .transport {
   position: absolute;
@@ -340,12 +341,18 @@
 }
 .phone .picked .chip {
   flex: none;
-  min-height: 36px;
-  padding: 0 12px;
   border-radius: 18px;
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--line);
   font-size: var(--text-2);
+}
+.phone .picked .chip button {
+  min-height: 36px;
+  padding-left: 12px;
+}
+.phone .picked .chip .cross {
+  width: 36px;
+  padding: 0;
 }
 .phone .picked .link {
   flex: none;

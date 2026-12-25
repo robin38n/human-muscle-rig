@@ -31,20 +31,31 @@
   let treeNode: HTMLElement | undefined = $state();
   let search: HTMLInputElement | undefined = $state();
 
-  // a row of the tree (ui/tree.ts) highlights what it stands for: a group, a structure, or a pair's two sides
+  // a row of the tree (ui/tree.ts) highlights what it stands for, and has the menu of it (ui/StageMenu.svelte): a group, a
+  // structure, or a pair's two sides
+  const cellsOf = (row?: HTMLElement | null) => row?.dataset.cells?.split(",").map(Number) ?? [];
   const options = {
     onactivate: (_: string, row: HTMLElement) => {
-      const cells = row.dataset.cells?.split(",").map(Number);
-      if (cells?.length) viewer.toggleHighlight(cells);
+      const cells = cellsOf(row);
+      if (cells.length) viewer.toggleHighlight(cells);
     },
     onfold: (id: string, open: boolean) => setFold(id, open),
     onfilter: () => search?.focus(),
+    onmenu: (row: HTMLElement, at: { x: number; y: number }) => {
+      const cells = cellsOf(row);
+      if (cells.length) viewer.asked = { cells, name: row.dataset.name, from: row, ...at };
+      return cells.length > 0;
+    },
   };
 
+  // Enter highlights the first result, and the search goes on
   function searchKeys(e: KeyboardEvent) {
     if (e.key === "ArrowDown" || (e.key === "Escape" && !query)) {
       e.preventDefault();
       focusTree(treeNode);
+    } else if (e.key === "Enter" && !e.isComposing && query.trim()) {
+      const first = cellsOf(treeNode?.querySelector<HTMLElement>("[data-cells]"));
+      if (first.length) viewer.setHighlight([...viewer.highlight, ...first]);
     }
   }
 </script>
@@ -58,6 +69,7 @@
     bind:this={search}
     bind:value={query}
     onfocus={() => (phone.tall = true)}
+    oninput={() => (phone.tall = true)}
     onkeydown={searchKeys}
   />
   {#if query}

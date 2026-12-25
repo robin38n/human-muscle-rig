@@ -113,6 +113,7 @@
   position: absolute;
   z-index: 1;
   display: grid;
+  width: max-content;
   max-width: 250px;
   padding: 5px 9px 6px;
   translate: 14px 16px;
@@ -153,12 +154,16 @@
 
 /* what can be done with it (ui/StageMenu.svelte), where it was asked for */
 .stage-menu {
-  position: absolute;
-  z-index: 4;
+  position: fixed;
+  inset: auto;
   width: max-content;
   min-width: 220px;
-  max-width: min(300px, calc(100% - 16px));
+  max-width: min(300px, calc(100vw - 16px));
+  margin: 0;
   padding: 6px;
+  border: 0;
+  color: var(--ink);
+  overflow: visible;
 }
 .menu-title {
   padding: 5px 8px 7px;

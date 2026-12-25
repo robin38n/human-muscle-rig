@@ -560,7 +560,7 @@ const UI = {
   doesPinch: ["Zoom to the pointer", "Zum Zeiger zoomen"],
   doesPick: ["Highlight a structure, or no longer", "Struktur hervorheben oder nicht mehr"],
   doesCome: ["Come close to it; beside the figure, show all of it", "Heranholen; neben der Figur alles zeigen"],
-  doesAsk: ["Hide it, isolate it and more", "Ausblenden, Isolieren und mehr"],
+  doesAsk: ["Hide it, isolate it and more; in the list too", "Ausblenden, Isolieren und mehr; auch in der Liste"],
   helpTab: [
     "Tab and Shift+Tab always leave the figure and a list.",
     "Tab und Umschalt+Tab verlassen die Figur und jede Liste immer.",

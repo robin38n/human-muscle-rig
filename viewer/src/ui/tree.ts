@@ -76,6 +76,8 @@ interface TreeOptions {
   onfold?: (id: string, open: boolean) => void;
   /** "/" pressed on a row: the list's filter takes focus. */
   onfilter?: () => void;
+  /** The menu of a row asked for, by the right button or a key, at a place on it; whether it has one. */
+  onmenu?: (row: HTMLElement, at: { x: number; y: number }) => boolean;
 }
 
 const TYPED_FOR = 600; // ms a typed letter waits for the next one of the same name
@@ -229,6 +231,15 @@ export const tree: Action<HTMLElement, TreeOptions> = (node, initial) => {
     else options.onactivate?.(row.dataset.id ?? "", row);
   }
 
+  function contextmenu(e: MouseEvent) {
+    const row = rowOf(e.target);
+    if (!row || !node.contains(row)) return;
+    const { left, top, right, bottom } = row.getBoundingClientRect();
+    const on = (v: number, from: number, to: number) => Math.max(from, Math.min(v, to)); // a key's place may be off it
+    const at = { x: on(e.clientX, left, right), y: on(e.clientY, top, bottom) };
+    if (options.onmenu?.(row, at)) e.preventDefault();
+  }
+
   function focusin(e: FocusEvent) {
     const row = rowOf(e.target);
     if (row && node.contains(row)) current = row;
@@ -245,6 +256,7 @@ export const tree: Action<HTMLElement, TreeOptions> = (node, initial) => {
   });
   node.addEventListener("keydown", keydown);
   node.addEventListener("click", click);
+  node.addEventListener("contextmenu", contextmenu);
   node.addEventListener("focusin", focusin);
   node.addEventListener("focusout", focusout);
   settle();
@@ -258,6 +270,7 @@ export const tree: Action<HTMLElement, TreeOptions> = (node, initial) => {
       clearTimeout(timer);
       node.removeEventListener("keydown", keydown);
       node.removeEventListener("click", click);
+      node.removeEventListener("contextmenu", contextmenu);
       node.removeEventListener("focusin", focusin);
       node.removeEventListener("focusout", focusout);
     },

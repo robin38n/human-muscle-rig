@@ -76,8 +76,11 @@ export class Viewer {
   hidden = $state.raw<ReadonlySet<number>>(new Set());
   /** What lies under the pointer that rests on the figure, by cell, and where that is on the page: its name shows there. */
   pointed = $state.raw<{ cell: number; x: number; y: number } | null>(null);
-  /** What the menu was asked for of: the structure there, by cell, or none, and where on the page. */
-  asked = $state.raw<{ cell: number | null; x: number; y: number } | null>(null);
+  /**
+   * What the menu was asked for of: the structures, by cell, or none beside the figure, and where on the page. Where they
+   * were not pointed at on the figure, `from` has the focus back: the row or chip that has their `name`, or the figure.
+   */
+  asked = $state.raw<{ cells: number[]; x: number; y: number; name?: string; from?: HTMLElement } | null>(null);
   /** The side the picture shows, in radians (engine/sight.ts), for the axes that show it too. */
   side = $state.raw<Side>({ azimuth: 0, elevation: 0 });
   /** The picture is without perspective. */
@@ -847,20 +850,23 @@ export class Viewer {
   /** The menu of what is at a place of the page; asked for by a key (null), of what was highlighted last. */
   ask(at: { x: number; y: number } | null) {
     const { left, top, width, height } = this.canvas.getBoundingClientRect();
-    const { x, y } = at ?? { x: left + width / 2, y: top + height / 2 };
-    const pane = this.#view.paneAt(x, y);
-    const last = [...this.highlight].at(-1) ?? null;
-    const cell = at ? this.#cellAt(this.paneUses[pane] ?? this.paneUses[0], pane, x, y) : last;
     this.pointed = null;
-    this.asked = { cell: (cell === null ? null : this.figure.named(cell))?.cell ?? null, x, y };
+    if (at) this.asked = { cells: this.#structureAt(at), ...at };
+    else {
+      const middle = { x: left + width / 2, y: top + height / 2 };
+      this.asked = { cells: [...this.highlight].slice(-1), ...middle, from: this.canvas };
+    }
   }
 
   /** What a key of the stage acts on: what is highlighted, else the structure under the pointer. */
   chosen(): number[] {
-    const at = this.#over;
-    if (this.highlight.size || !at) return [...this.highlight];
-    const pane = this.#view.paneAt(at.x, at.y);
-    const cell = this.#cellAt(this.paneUses[pane] ?? this.paneUses[0], pane, at.x, at.y);
+    return this.highlight.size || !this.#over ? [...this.highlight] : this.#structureAt(this.#over);
+  }
+
+  // The structure at a place of the page, by cell, as it is named there; none beside the figure.
+  #structureAt({ x, y }: { x: number; y: number }): number[] {
+    const pane = this.#view.paneAt(x, y);
+    const cell = this.#cellAt(this.paneUses[pane] ?? this.paneUses[0], pane, x, y);
     const named = cell === null ? null : this.figure.named(cell);
     return named ? [named.cell] : [];
   }

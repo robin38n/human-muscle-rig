@@ -24,6 +24,20 @@ export function placeBeside(button: Box, rail: Box, stage: Box, size: { width: n
   return { left: left - button.left, top: top - button.top };
 }
 
+/**
+ * Where a menu goes in the page: under what it was asked for at, a place or the control that opens it, and all of it in
+ * `room`. Where the foot of that is too near, a control has it above, and at a place it moves up.
+ */
+export function placeMenu(at: Box, room: Box, { width, height }: { width: number; height: number }) {
+  const inside = (v: number, size: number, from: number, to: number) => Math.max(from + 8, Math.min(v, to - size - 8));
+  const under = at.bottom + 2;
+  const above = at.bottom > at.top && under + height > room.bottom - 8;
+  return {
+    left: inside(at.left + 2, width, room.left, room.right),
+    top: inside(above ? at.top - 2 - height : under, height, room.top, room.bottom),
+  };
+}
+
 /** Svelte action for a flyout of the rail (ui/RailMenu.svelte): placed beside it, again whenever its size changes. */
 export function beside(node: HTMLElement) {
   const button = node.parentElement!.querySelector<HTMLElement>(".rail-button")!;

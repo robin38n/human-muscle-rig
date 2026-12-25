@@ -211,6 +211,27 @@
 .chip:hover {
   background: var(--fill-hover);
 }
+/* of what is highlighted: its name, which opens the menu, and the cross */
+span.chip {
+  gap: 0;
+  padding: 0;
+}
+.chip button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding-left: 8px;
+  border-radius: 12px;
+}
+.chip .cross {
+  justify-content: center;
+  width: 24px;
+  padding: 0;
+}
+.chip .cross:hover {
+  background: var(--line);
+}
 .chip .lamp {
   width: 8px;
   height: 8px;
