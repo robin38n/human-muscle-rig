@@ -24,7 +24,7 @@
           {#each section.rows as row (row.label)}
             <dt>
               {#if row.press}<kbd>{t(lang, row.press)}</kbd>{/if}
-              {#each row.keys as key, i (i)}<kbd>{key}</kbd>{/each}
+              {#each row.keys as key, i (i)}<kbd>{key === "Space" ? t(lang, "space") : key}</kbd>{/each}
             </dt>
             <dd>{t(lang, row.label)}</dd>
           {/each}

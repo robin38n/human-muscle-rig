@@ -143,7 +143,7 @@ export function keyRows(mac: boolean): { title: Key; note?: Key; rows: KeyRow[] 
 
 // The view's keys (engine/navigate.ts), the four ways of orbiting and of panning and the two of zooming one row each.
 function viewRows(mac: boolean): KeyRow[] {
-  const together: Record<string, Key> = { orbit: "viewOrbit", pan: "viewPan", zoom: "viewZoom" };
+  const together: Record<string, Key> = { orbit: "doesTurn", pan: "doesPan", zoom: "viewZoom", frame: "keyFit" };
   const rows: (KeyRow & { group: string })[] = [];
   for (const k of CAMERA_KEYS) {
     const group = k.id.split("-")[0];

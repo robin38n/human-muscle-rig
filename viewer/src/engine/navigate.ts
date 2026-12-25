@@ -74,7 +74,7 @@ export const CAMERA_KEYS: readonly CameraKey[] = [
   { id: "top", label: "viewTop", keys: ["5"], action: preset("top") },
   { id: "bottom", label: "viewBottom", keys: ["6"], action: preset("bottom") },
   { id: "reset", label: "resetView", keys: ["0"], action: { kind: "reset" } },
-  { id: "frame", label: "frameView", keys: ["F"], action: { kind: "frame" } },
+  { id: "frame", label: "fit", keys: ["F"], action: { kind: "frame" } },
   { id: "previous", label: "previousView", keys: ["Shift+Z"], action: { kind: "previous" } },
 ];
 

@@ -34,21 +34,29 @@
   });
 </script>
 
-{#snippet button(id: string, Icon: typeof Plus)}
+{#snippet button(id: string, Icon: typeof Plus, note = "")}
   {@const k = row(id)}
   {@const name = t(lang, "withKey", { label: t(lang, k.label), key: keyText(k.keys[0], mac) })}
   <div class="rail-item {id}">
-    <button class="rail-button" aria-label={t(lang, k.label)} aria-keyshortcuts={ariaKeys(k.keys)} use:held={k.action}>
+    <button
+      class="rail-button"
+      aria-label={t(lang, k.label)}
+      aria-describedby={note ? `${id}-note` : undefined}
+      aria-keyshortcuts={ariaKeys(k.keys)}
+      use:held={k.action}
+    >
       <Icon size={16} strokeWidth={1.75} />
     </button>
-    <span class="rail-label" aria-hidden="true">{name}</span>
+    <span class="rail-label" aria-hidden="true">
+      {name}{#if note}<small id="{id}-note">{note}</small>{/if}
+    </span>
   </div>
 {/snippet}
 
 <div class="view-tools float" role="toolbar" aria-orientation="vertical" aria-label={t(lang, "viewMenu")} use:roving>
   {#if viewer.goesBack}{@render button("previous", ArrowLeft)}{/if}
   {@render button("reset", RotateCcw)}
-  {@render button("frame", ScanSearch)}
+  {@render button("frame", ScanSearch, t(lang, "fitNote"))}
   <div class="rail-rule"></div>
   {@render button("zoom-in", Plus)}
   {@render button("zoom-out", Minus)}

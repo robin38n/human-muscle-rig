@@ -51,7 +51,7 @@
   >
     {@render icon()}
     {#if badge && !off}
-      <span class="tally num">{badge}</span>
+      <span class="tally num" aria-hidden="true">{badge}</span>
     {/if}
   </button>
   <span class="rail-label" aria-hidden="true">

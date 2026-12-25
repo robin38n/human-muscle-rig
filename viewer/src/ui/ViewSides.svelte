@@ -17,15 +17,14 @@
   {#each VIEWS as id (id)}
     {@const k = CAMERA_KEYS.find((key) => key.id === id)!}
     {@const off = id === "previous" && !viewer.goesBack}
-    <!-- named by its word; the key hidden from assistive technology, which hears aria-keyshortcuts; Fit says what
-         it fits -->
+    <!-- named by its word; the key hidden from assistive technology, which hears aria-keyshortcuts -->
     <button
       aria-keyshortcuts={ariaKeys(k.keys)}
       aria-disabled={off || undefined}
       onclick={() => !off && viewer.navigate(k.action)}
-      use:tip={id === "frame" ? { note: t(lang, k.label) } : null}
+      use:tip={id === "frame" ? { note: t(lang, "fitNote") } : null}
     >
-      <span>{t(lang, id === "frame" ? "fit" : k.label)}</span>
+      <span>{t(lang, k.label)}</span>
       <kbd aria-hidden="true">{k.keys.map((c) => keyText(c, mac)).join(" ")}</kbd>
     </button>
   {/each}

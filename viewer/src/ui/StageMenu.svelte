@@ -6,6 +6,7 @@
   import ListRestart from "@lucide/svelte/icons/list-restart";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import ScanSearch from "@lucide/svelte/icons/scan-search";
+  import ZoomIn from "@lucide/svelte/icons/zoom-in";
   import { type Component, tick } from "svelte";
   import type { Action } from "svelte/action";
   import { type Key, t } from "../i18n";
@@ -44,7 +45,7 @@
     const alone = lit && viewer.mode === "isolate" ? t(lang, "isolated") : null;
     const about: Item[] = !cells.length
       ? [
-          { label: "wholeFigureView", icon: ScanSearch, hint: "F", run: () => viewer.comeTo([]) },
+          { label: "fit", icon: ScanSearch, hint: "F", run: () => viewer.navigate({ kind: "frame" }) },
           { label: "resetView", icon: RotateCcw, hint: "0", run: () => viewer.resetView() },
           { label: "resetAll", icon: ListRestart, hint: "R", run: () => viewer.resetAll() },
         ]
@@ -57,7 +58,7 @@
           },
           {
             label: "comeToIt",
-            icon: ScanSearch,
+            icon: ZoomIn,
             hint: byName ? undefined : t(lang, "twoClicks"),
             off: gone,
             run: () => viewer.comeTo(cells, byName),
