@@ -786,6 +786,7 @@ const SHAPES: Texts = {
   forearm: ["Forearm", "Unterarm"],
   hand: ["Hand", "Hand"],
   fingers: ["Fingers", "Finger"],
+  fingertips: ["Fingers", "Finger"],
   thigh: ["Thigh", "Oberschenkel"],
   shin: ["Lower leg", "Unterschenkel"],
   foot: ["Foot", "Fuß"],

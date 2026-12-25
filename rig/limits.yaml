@@ -275,7 +275,8 @@ together:
 # out of the trunk, the head and another limb, which no range of a rotation can. Fitted to each body: over thousands of
 # poses of an arm and a leg close to it their overlap is how deep the limb lies in the body (measured as "limbs out of
 # the trunk" does), to 10 mm in four of five for the arm, to 20 for the palm and the thigh. tests/test_limits.py holds
-# them to it.
+# them to it. A hand is flat: its capsule is between half its thickness and half its breadth, and the fingers' bend with
+# them.
 #
 # ends      in the rest pose, metres (x to the body's left, y up, z forward); with `both` those of the right side, and
 #           the left one is its mirror image
@@ -297,8 +298,9 @@ contact:
     head: {joint: head, ends: [[0, 1.514, 0.100], [0, 1.564, 0.067]], radius: 0.077}
     upper_arm: {along: [upper_arm, forearm], from: 0.1, to: 1, radius: 0.039}
     forearm: {along: [forearm, hand], from: 0, to: 0.95, radius: 0.034}
-    hand: {along: [hand, middle_01], from: 0.2, to: 1, radius: 0.040}
-    fingers: {along: [middle_01, middle_02], from: 0, to: 1.7, radius: 0.028}
+    hand: {along: [hand, middle_01], from: 0.2, to: 1, radius: 0.030}
+    fingers: {along: [middle_01, middle_02], from: 0, to: 1, radius: 0.012}
+    fingertips: {along: [middle_02, middle_03], from: 0, to: 1.5, radius: 0.012}
     thigh: {along: [thigh, shin], from: 0.3, to: 1, radius: 0.060}
     shin: {along: [shin, foot], from: 0.05, to: 1, radius: 0.042}
     foot: {joint: foot, ends: [[-0.060, -0.040, 0.050], [-0.120, -0.050, 0.180]], radius: 0.028, both: true}
@@ -314,19 +316,23 @@ contact:
       head: {joint: head, ends: [[0, 1.393, 0.102], [0, 1.439, 0.066]], radius: 0.076}
       upper_arm: {along: [upper_arm, forearm], from: 0.1, to: 1, radius: 0.033}
       forearm: {along: [forearm, hand], from: 0, to: 0.95, radius: 0.023}
-      hand: {along: [hand, middle_01], from: 0.2, to: 1, radius: 0.031}
-      fingers: {along: [middle_01, middle_02], from: 0, to: 1.7, radius: 0.027}
+      hand: {along: [hand, middle_01], from: 0.2, to: 1, radius: 0.026}
+      fingers: {along: [middle_01, middle_02], from: 0, to: 1, radius: 0.010}
+      fingertips: {along: [middle_02, middle_03], from: 0, to: 1.5, radius: 0.010}
       thigh: {along: [thigh, shin], from: 0.3, to: 1, radius: 0.048}
       shin: {along: [shin, foot], from: 0.05, to: 1, radius: 0.038}
       foot: {joint: foot, ends: [[-0.050, -0.040, 0.052], [-0.108, -0.052, 0.170]], radius: 0.026, both: true}
   allow:
-    - [[forearm, hand, fingers], [pelvis, waist, lower_chest, chest, girdle, neck, head], 0.012]   # a touch
+    - [[forearm], [pelvis, waist, lower_chest, chest, girdle, neck, head], 0.012]  # a touch
+    - [[hand, fingers, fingertips], [pelvis, waist, lower_chest, chest, girdle, neck, head], 0.006]
     - [[upper_arm], [pelvis, waist, lower_chest, neck, head], 0.023]
-    - [[upper_arm], [breast], 0.035]                                                               # laid across the chest
-    - [[thigh], [waist, lower_chest, chest, girdle, neck, head], 0.050]                            # the belly gives way
+    - [[upper_arm], [breast], 0.035]                                     # laid across the chest
+    - [[thigh], [waist, lower_chest, chest, girdle, neck, head], 0.050]  # the belly gives way
     - [[shin, foot], [pelvis, waist, lower_chest, chest, girdle, neck, head], 0.012]
-    - [[upper_arm, forearm], [upper_arm, forearm, hand, fingers], 0.015]                          # hands may lie in hands
-    - [[upper_arm, forearm, hand, fingers], [thigh, shin, foot], 0.028]
+    - [[upper_arm, forearm], [upper_arm, forearm], 0.015]
+    # a hand that holds a limb; hands may lie in hands
+    - [[hand, fingers, fingertips], [upper_arm, forearm, thigh, shin, foot], 0.028]
+    - [[upper_arm, forearm], [thigh, shin, foot], 0.028]
     - [[thigh, shin, foot], [thigh, shin, foot], 0.020]
-    - [[upper_arm], [own hand, own fingers], 0.015]
+    - [[upper_arm], [own hand, own fingers, own fingertips], 0.015]
     - [[thigh], [own foot], 0.020]

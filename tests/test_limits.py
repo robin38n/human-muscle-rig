@@ -245,7 +245,7 @@ def test_the_shapes_overlap_by_what_a_limb_lies_in_the_body(built):
     motion = bare(release.rigged.skeleton)
     trunk = ("pelvis", "waist", "lower_chest", "chest", "girdle")
     lower = [k for k, (rule, of) in enumerate(together.terms) if rule == limits.CONTACT and of[0] in trunk]
-    lower = [k for k in lower if together.terms[k][1][1] in ("forearm_r", "hand_r", "fingers_r")]
+    lower = [k for k in lower if together.terms[k][1][1] in ("forearm_r", "hand_r", "fingers_r", "fingertips_r")]
     rng = np.random.default_rng(2)
     poses = [
         {
