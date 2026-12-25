@@ -282,12 +282,13 @@
   gap: 6px;
   padding: 0 11px 0 9px;
 }
-/* the note that Isolate shows nothing yet: at the top in the middle, clear of the rail and its flyouts' first lines */
+/* the note that Isolate shows nothing yet: at the top in the middle, clear of the rail and its flyouts' first lines, and
+   of the axes */
 .stage-note {
   position: absolute;
   top: 12px;
-  left: 64px;
-  right: 64px;
+  left: 116px;
+  right: 116px;
   display: flex;
   justify-content: center;
 }
@@ -307,10 +308,6 @@
   }
   .rail-rule {
     display: none;
-  }
-  .stage-note {
-    left: 100px;
-    right: 100px;
   }
 }
 @container (max-height: 352px) {

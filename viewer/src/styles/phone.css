@@ -272,6 +272,9 @@
 .phone .stage-note {
   top: calc(env(safe-area-inset-top) + 58px);
   left: 16px;
+  right: 116px;
+}
+.phone.sheet .stage-note {
   right: 16px;
 }
 .phone .stage-foot {
