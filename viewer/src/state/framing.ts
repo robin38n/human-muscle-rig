@@ -8,12 +8,14 @@ import {
   axesOf,
   centred,
   deepened,
+  filled,
   fitted,
   halfAt,
   moved,
   seen,
   spanFor,
   turned,
+  turnedInPlace,
   zoomed,
 } from "../engine/sight";
 import { HOME, type View } from "../engine/view";
@@ -181,13 +183,9 @@ export class Framing {
       case "orbit": {
         this.#chosen = true;
         const seconds = step ? STEP : 0;
-        if (this.#keeping !== "whole") {
-          this.#aim();
-          return this.#look(turned(view.sight, action.left, action.up), seconds);
-        }
-        const next = turned(view.sight, action.left, action.up);
-        const span = Math.max(next.span, spanFor(this.#subject().extent(), next, lens, SNUG));
-        return this.#look({ ...next, span }, seconds, "whole");
+        if (this.#keeping === "whole") return this.#look(this.#turnedInPlace(action), seconds, "whole");
+        this.#aim();
+        return this.#look(turned(view.sight, action.left, action.up), seconds);
       }
       case "pan": {
         // a key's step: a share of the figure, at most of the height in view, so that a close-up keeps its place
@@ -299,6 +297,16 @@ export class Framing {
     const alone = fitted(points, side, lens, fill, turning);
     const both = beside.length ? fitted([...points, ...beside], side, lens, fill, turning) : alone;
     return both.span <= BESIDE * alone.span ? both : alone;
+  }
+
+  // The whole figure turned about its own middle. One that is nearer to an edge than a turn lets it comes no nearer, or it
+  // would shrink as the turn begins.
+  #turnedInPlace({ left, up }: { left: number; up: number }): Sight {
+    const { sight } = this.#view;
+    const lens = this.#view.lens();
+    const points = this.#subject().extent();
+    const share = clamp(filled(points, sight, lens), SNUG.x, WHOLE.x);
+    return turnedInPlace(points, sight, lens, [left, up], { x: share, y: share }, 2 * FARTHEST * lens.tan);
   }
 
   #frame(turning: boolean, side: Side, seconds = 0) {

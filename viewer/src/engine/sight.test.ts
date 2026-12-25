@@ -12,6 +12,7 @@ import {
   seen,
   spanFor,
   turned,
+  turnedInPlace,
   zoomed,
 } from "./sight";
 
@@ -96,6 +97,27 @@ describe("moving a sight", () => {
     expect(turned(front, 0.5, 0)).toMatchObject({ azimuth: -0.5, elevation: 0, span: 2 });
     expect(turned(front, 0, 9).elevation).toBeLessThan(Math.PI / 2);
     expect(turned(front, 0, -9).elevation).toBeGreaterThan(-Math.PI / 2);
+  });
+
+  it.each([DEEP, FLAT])("turns points in place, farther back where they would be cut there", (lens) => {
+    const middle = new THREE.Vector3(1.1, 1.3, 0.2);
+    const long = corners(0.2, 0.3, 0.9, middle.toArray());
+    const aside: Sight = { ...front, span: 2.4 };
+    const [[x, y]] = places([middle], aside, lens);
+    const fill = { x: 0.97, y: 0.97 };
+    const turns = Array.from({ length: 24 }, (_, i) => (i / 12) * Math.PI);
+    for (const left of turns) {
+      const there = turnedInPlace(long, aside, lens, [left, 0.2], fill, 99);
+      expect(places([middle], there, lens)[0].slice(0, 2)).toEqual([expect.closeTo(x), expect.closeTo(y)]);
+      expect(farthest(long, there, lens)).toBeLessThan(0.971);
+    }
+    const [side, back] = [Math.PI / 2, Math.PI].map((left) => turnedInPlace(long, aside, lens, [left, 0], fill, 99));
+    expect(side.span).toBeGreaterThan(1.2 * back.span);
+    // no farther than it is told: there the middle gives way
+    const near = turnedInPlace(long, aside, lens, [Math.PI / 2, 0], fill, 2.8);
+    expect(near.span).toBe(2.8);
+    expect(places([middle], near, lens)[0][0]).toBeLessThan(x - 0.05);
+    expect(farthest(long, near, lens)).toBeLessThan(0.98);
   });
 
   it("moves in the plane of the picture", () => {

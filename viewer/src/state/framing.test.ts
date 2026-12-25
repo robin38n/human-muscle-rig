@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 import type { Meta, Vec3 } from "../engine/meta";
 import { type Sight, axesOf, seen } from "../engine/sight";
-import { meta, stubBrowser, viewer } from "./harness";
+import { examples, meta, stubBrowser, surfaces, viewer } from "./harness";
 
 // What the view keeps in the picture (framing.ts), with the figure the metadata describes on stages of several shapes.
 stubBrowser();
@@ -18,9 +18,9 @@ describe.skipIf(!meta)("the figure in the picture", () => {
   if (!meta) return; // the body of a skipped block runs too
   const m = meta;
   const poses = Object.keys(m.poses);
-  const framed = (size: [number, number] = [1080, 900]) => {
+  const framed = (size: [number, number] = [1080, 900], more: Parameters<typeof viewer>[3] = {}) => {
     const setups = new Map(Object.keys(m.setups).map((name) => [name, new THREE.Group()]));
-    return viewer(m, "full", setups, { size });
+    return viewer(m, "full", setups, { size, ...more });
   };
   /** The place on the body in the middle of the picture, and how far off the nearest bone is, in halves of the pane. */
   const nearest = ({ v, view }: ReturnType<typeof framed>, sight: Sight = view.sight) => {
@@ -59,6 +59,36 @@ describe.skipIf(!meta)("the figure in the picture", () => {
       Object.assign(w.canvas, { clientWidth: 300, clientHeight: 500 });
       w.view.resize();
       expect(w.whole()).toBe(true);
+    });
+  });
+
+  describe.skipIf(!examples || !surfaces)("moved aside", () => {
+    const posed = { motion: examples!, surface: (name: string) => surfaces![name] };
+
+    it.each(["stand", "plank", "handstand", "squat"])("turns in place and stays whole: %s", (name) => {
+      const { v, view, whole } = framed([1080, 900], posed);
+      if (name === "squat") {
+        v.maker.makeClip(name);
+        void v.selectClip(`making/${name}`);
+      } else v.selectPose(name);
+      const pan = (by: number) => v.navigate({ kind: "pan", right: 5 * by, up: by, unit: "pixel" }, false);
+      for (let i = 0; i < 200 && whole(); i++) pan(2);
+      pan(-2);
+      const points = v.figure.extent();
+      const middle = () =>
+        view.project([new THREE.Box3().setFromPoints(points).getCenter(new THREE.Vector3())])[0].map((x) => x / 900);
+      const [x, y] = middle();
+      expect([Math.abs(x - 0.6) > 0.05, whole()]).toEqual([true, true]);
+
+      const at = view.project(points);
+      v.navigate({ kind: "orbit", left: 0.01, up: 0 }, false); // no jump as the turn begins at the edge of the picture
+      view.project(points).forEach((p, i) => expect(Math.hypot(p[0] - at[i][0], p[1] - at[i][1])).toBeLessThan(8));
+      for (let i = 0; i < 24; i++) {
+        v.navigate({ kind: "orbit", left: THREE.MathUtils.degToRad(15), up: i < 12 ? 0.05 : -0.05 }, false);
+        const now = middle();
+        expect(Math.hypot(now[0] - x, now[1] - y), `turn ${i}`).toBeLessThan(0.01);
+        expect(whole(), `turn ${i}`).toBe(true);
+      }
     });
   });
 

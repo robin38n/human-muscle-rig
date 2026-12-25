@@ -142,6 +142,7 @@ export function dragOf(button: number, { shiftKey, ctrlKey, metaKey }: Omit<KeyL
 }
 
 const DRAG_ZOOM = 0.006; // a drag up or down by 115 px doubles or halves
+const TURN_HEIGHT = 800; // pixels: on a lower canvas, as over a phone's sheet, a swipe turns as far as on one this high
 
 /**
  * The camera's move for a drag by `x` and `y` pixels on a canvas `height` pixels high: a turn round the figure over the
@@ -156,7 +157,7 @@ export function dragAction(
 ): CameraAction {
   if (drag === "pan") return { kind: "pan", right: -x, up: y, unit: "pixel" };
   if (drag === "zoom") return { kind: "zoom", factor: Math.exp(-y * DRAG_ZOOM), at: from };
-  const k = (2 * Math.PI) / Math.max(height, 1);
+  const k = (2 * Math.PI) / Math.max(height, TURN_HEIGHT);
   return { kind: "orbit", left: x * k, up: y * k };
 }
 
@@ -223,7 +224,7 @@ export function wheelAction(e: WheelLike, use: ScrollUse, notch: boolean, height
       : null;
   }
   if (!x && !y) return null;
-  const k = TURN / Math.max(height, 1);
+  const k = TURN / Math.max(height, TURN_HEIGHT);
   return { kind: "orbit", left: -clamp(x, TURN_MOST) * k, up: -clamp(y, TURN_MOST) * k };
 }
 

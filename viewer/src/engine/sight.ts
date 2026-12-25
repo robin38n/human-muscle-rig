@@ -68,9 +68,14 @@ export function seen(
   });
 }
 
+/** The share of a pane that points fill: how far from its middle the farthest of them lies, of the way to an edge. */
+export const filled = (points: readonly THREE.Vector3[], sight: Sight, lens: Lens): number =>
+  Math.max(...seen(points, sight, lens).flatMap((p) => (p ? [Math.abs(p[0]), Math.abs(p[1])] : [])));
+
 /**
  * The least span at which `points` fit the `fill` of a pane that looks at `target` from a side, or, `turning`, from
- * every side at that height, so that a turn round them cuts nothing.
+ * every side at that height, so that a turn round them cuts nothing. `at`: where in the pane the target is, as `seen`
+ * has it.
  */
 export function spanFor(
   points: readonly THREE.Vector3[],
@@ -78,14 +83,14 @@ export function spanFor(
   lens: Lens,
   fill: Fill = EDGE,
   turning = false,
+  at: [x: number, y: number] = [0, 0],
 ): number {
   const { right, up, out } = axesOf(side);
   const [sin, cos] = [Math.sin(side.elevation), Math.cos(side.elevation)];
-  const [wide, high] = [lens.aspect * fill.x, fill.y];
   let least = 0;
   const take = (x: number, y: number, near: number) => {
-    const reach = Math.max(Math.abs(x) / wide, Math.abs(y) / high);
-    least = Math.max(least, 2 * (lens.parallel ? reach : reach + near * lens.tan));
+    const deep = lens.parallel ? 0 : near * lens.tan;
+    least = Math.max(least, 2 * reach(x / lens.aspect, deep, fill.x, at[0]), 2 * reach(y, deep, fill.y, at[1]));
   };
   for (const point of points) {
     _p.copy(point).sub(target);
@@ -103,6 +108,15 @@ export function spanFor(
   return least;
 }
 
+// Half the span at which a point `off` the target and `deep` before it is no farther than `most` of the way to either
+// edge, the target being `at` a place between the two.
+const reach = (off: number, deep: number, most: number, at: number) =>
+  Math.max((most * deep + off) / Math.max(most - at, 1e-6), (most * deep - off) / Math.max(most + at, 1e-6));
+
+/** The middle of the box round points. */
+const middleOf = (points: readonly THREE.Vector3[]) =>
+  new THREE.Box3().setFromPoints(points as THREE.Vector3[]).getCenter(new THREE.Vector3());
+
 /** The sight of `points` from a side that fills the pane with them, the middle of their box as its target. */
 export function fitted(
   points: readonly THREE.Vector3[],
@@ -111,8 +125,7 @@ export function fitted(
   fill: Fill = EDGE,
   turning = false,
 ): Sight {
-  const target = new THREE.Box3().setFromPoints(points as THREE.Vector3[]).getCenter(new THREE.Vector3());
-  const sight = { target, azimuth, elevation };
+  const sight = { target: middleOf(points), azimuth, elevation };
   return { ...sight, span: spanFor(points, sight, lens, fill, turning) };
 }
 
@@ -153,6 +166,25 @@ export function turned(sight: Sight, left: number, up: number): Sight {
 export function moved(sight: Sight, right: number, up: number): Sight {
   const axes = axesOf(sight);
   return { ...sight, target: sight.target.clone().addScaledVector(axes.right, right).addScaledVector(axes.up, up) };
+}
+
+/**
+ * Taken round the middle of `points`, which stays where it is in the picture. Where they would not fit the `fill` of the
+ * pane there, the view goes back until they do; and where that is farther than a span of `most`, they are moved into it.
+ */
+export function turnedInPlace(
+  points: readonly THREE.Vector3[],
+  sight: Sight,
+  lens: Lens,
+  [left, up]: [left: number, up: number],
+  fill: Fill,
+  most: number,
+): Sight {
+  const target = middleOf(points);
+  const [x, y, near] = seen([target], sight, lens)[0] ?? [0, 0, 0];
+  const next = turned({ ...sight, target, span: 2 * halfAt(sight, lens, near) }, left, up);
+  const span = Math.min(Math.max(next.span, spanFor(points, next, lens, fill, false, [x, y])), most);
+  return centred(points, moved({ ...next, span }, (-x * lens.aspect * span) / 2, (-y * span) / 2), lens, fill);
 }
 
 /** `span` instead of its own, what lies at `at` in the pane (as `seen` has it) and as deep as the target staying there. */

@@ -89,7 +89,7 @@ describe("the pointer on the stage", () => {
     expect(asked).toEqual([]);
     expect(acts).toHaveLength(5);
     const whole = acts.reduce((sum, a) => sum + (a.kind === "orbit" ? a.left : NaN), 0);
-    expect(whole).toBeCloseTo((2 * Math.PI * 50) / 600);
+    expect(whole).toBeCloseTo((2 * Math.PI * 50) / 800);
     pointer("pointerdown", 0, 0);
     pointer("pointermove", 20, 0);
     expect(canvas.dataset.drag).toBe("orbit");

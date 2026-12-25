@@ -164,6 +164,16 @@ describe("a drag", () => {
     expect(dragAction("zoom", 0, -100, 800, from)).toEqual({ kind: "zoom", factor: Math.exp(0.6), at: from });
   });
 
+  it("turns as far on a lower canvas as on one of 800 px, by the finger as by a scroll", () => {
+    const left = (height: number) => {
+      const drag = dragAction("orbit", 100, 0, height, { x: 0, y: 0 });
+      const scroll = wheelAction(wheel({ deltaX: -100 }), "turn", false, height);
+      return [drag, scroll].map((a) => (a?.kind === "orbit" ? (a.left / Math.PI) * 180 : NaN));
+    };
+    for (const height of [260, 606, 800]) expect(left(height)).toEqual([expect.closeTo(45), expect.closeTo(22.5)]);
+    expect(left(900)).toEqual([expect.closeTo(40), expect.closeTo(20)]);
+  });
+
   it("of two fingers goes with their middle, and closer as they part", () => {
     const [pan, zoom] = pinchActions(
       [{ x: 0, y: 0 }, { x: 10, y: 0 }], // prettier-ignore

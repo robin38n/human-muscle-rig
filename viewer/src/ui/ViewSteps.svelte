@@ -9,13 +9,15 @@
   import { type Key, t } from "../i18n";
   import type { Viewer } from "../state.svelte";
   import { holdable } from "./holdable";
+  import { phone } from "./phone.svelte";
   import Seg from "./Seg.svelte";
   import { onMac } from "./stagekeys";
   import { tip } from "./tip";
+  import ViewSides from "./ViewSides.svelte";
 
   // The camera without dragging or gestures: orbit, pan and zoom by steps (held, they move on), the six views, fit and
   // reset, each naming its key on the stage; then with perspective or without, and what a two-finger scroll does. A phone
-  // has neither keys nor a scroll.
+  // has neither keys nor a scroll, and the views in a section of their own (ui/ViewTab.svelte).
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const mac = onMac();
@@ -36,7 +38,6 @@
     { id: "zoom-out", icon: Minus },
     { id: "zoom-in", icon: Plus },
   ];
-  const VIEWS = ["front", "back", "left", "right", "top", "bottom", "frame", "reset"];
   const SCROLL: { use: ScrollUse; label: Key }[] = [
     { use: "turn", label: "scrollTurn" },
     { use: "zoom", label: "scrollZoom" },
@@ -78,21 +79,7 @@
     {/each}
   </div>
   <kbd>{keysOf(row("zoom-out"))} {keyText("+", mac)}</kbd>
-  <div class="seg views">
-    {#each VIEWS as id (id)}
-      {@const k = row(id)}
-      <!-- named by its word; the key hidden from assistive technology, which hears aria-keyshortcuts; Fit says what
-           it fits -->
-      <button
-        aria-keyshortcuts={ariaKeys(k.keys)}
-        onclick={() => viewer.navigate(k.action)}
-        use:tip={id === "frame" ? { note: t(lang, k.label) } : null}
-      >
-        <span>{t(lang, id === "frame" ? "fit" : id === "reset" ? "resetShort" : k.label)}</span>
-        <kbd aria-hidden="true">{keysOf(k)}</kbd>
-      </button>
-    {/each}
-  </div>
+  {#if !phone.on}<ViewSides {viewer} />{/if}
   <div class="rule"></div>
   <div class="view-setting">
     <span class="name" id="view-projection">{t(lang, "projection")}</span>
@@ -118,7 +105,7 @@
 </div>
 
 <style>
-  /* name, buttons and key per line; the views two by two across, closed off by a hairline from the setting */
+  /* name, buttons and key per line; the views across, closed off by a hairline from the setting */
   .view-grid {
     display: grid;
     grid-template-columns: auto auto auto;
@@ -146,18 +133,6 @@
     font-size: var(--text-2);
     color: var(--ink-3);
     white-space: nowrap;
-  }
-  .views {
-    grid-column: 1 / -1;
-    justify-self: stretch;
-    display: grid;
-    grid-template-columns: repeat(2, minmax(max-content, 1fr));
-    margin-top: 4px;
-  }
-  .views button {
-    justify-content: space-between;
-    gap: 12px;
-    padding: 0 10px;
   }
   .rule {
     grid-column: 1 / -1;

@@ -62,7 +62,7 @@
     .transport .clip-name,
     .transport .time,
     .stage-foot .legend .ends,
-    .view-grid kbd,
+    .view-tab kbd,
     .scroll-use
   ) {
   display: none !important;
