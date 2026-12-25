@@ -360,7 +360,8 @@ def _given(given, more):
 def _judged(check):
     """(ok, detail, the values per example) of a check."""
     values = {}
-    return (*check(values), values)
+    ok, detail = check(values)
+    return ok if ok is None else bool(ok), detail, values  # a bool of numpy is neither True nor False to `is`
 
 
 def run(source: Source, checks, log=print, rendered=None):
