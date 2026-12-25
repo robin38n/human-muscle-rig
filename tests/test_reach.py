@@ -96,6 +96,7 @@ def test_without_reach_the_same_pose_rolls_its_feet(squat):
 ARMS = """
 poses:
   plank_reach: {base: plank, reach: [upper_arm], upper_arm_r: {flexion: 6}}
+  plank_straight: {base: plank, reach: [upper_arm], forearm: {flexion: 1}}
   bar_far: {base: stand, setup: pullup_bar, hold: {palm: bar, heel: floor, ball: floor}, reach: [upper_arm]}
   legs_far: {base: stand, setup: pullup_bar, hold: {palm: bar, heel: floor, ball: floor}, reach: [thigh]}
 clips:
@@ -147,6 +148,19 @@ def test_an_arm_that_reaches_lays_its_palm_on_the_floor_and_keeps_its_tilt(armed
         assert abs(palm.at(sk, m.layers, rigid)[1]) > 2e-4  # the right arm raised: the figure alone leaves them off
         assert abs(palm.at(sk, m.layers, world)[1]) < 1e-9
         assert np.allclose(world[hand, :3, :3].T @ Y, rigid[hand, :3, :3].T @ Y, atol=1e-9)  # as tilted as it was
+
+
+def test_an_elbow_that_is_nearly_straight_does_not_bend_back_to_its_hand(armed):
+    m, motion = armed
+    sk = m.skeleton
+    q, root = placing.place_pose(m, motion, "plank_straight")
+    fixed = list(anchors.held(anchors.pose_hold(motion, "plank_straight")[1], motion.anchors).items())
+    arms = placing.legs(sk, anchors.pose_reach(motion, "plank_straight"), fixed, pose.world_matrices(sk, q, root))
+    # the body 3 mm higher than the arms are written for: at the nearest angles the elbows were bent back 1.5
+    q = limbs.reach(sk, m.layers, q, root + 0.003 * Y, arms, limits.load(sk))
+    for side in ("_r", "_l"):
+        elbow = "forearm" + side
+        assert pose.decompose(sk.axes[elbow], q[sk.index(elbow)])["flexion"] == pytest.approx(0, abs=1e-6)
 
 
 def test_the_root_meets_the_holds_no_limb_reaches_and_the_arms_make_up_the_rest(armed):

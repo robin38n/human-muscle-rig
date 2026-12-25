@@ -53,7 +53,8 @@ def reach(skeleton, layers, local_q, root, limbs, ranges):
     past 0 or the frame's own flexion if that is less (near straight both ways would shorten the leg).
     An arm: upper arm, forearm, its twist and hand take the angles nearest to the frame's (the upper arm's read
     together with the shoulder blade's turn, which stays as the frame has it) at which the hand's anchor is on its
-    target and the hand keeps the directions of `Limb.keep`, each angle within its limit.
+    target and the hand keeps the directions of `Limb.keep`, each angle within its limit and the elbow straightening
+    as far as a knee.
     Steps: the least-squares step that meets the targets to first order, plus the way towards the frame's own angles
     that leaves them met; an angle the step would take past its bound stays at the bound and the rest step again.
     Where that step turns an angle by more than REACH_LONGEST, or leaves the targets further off than before (and
@@ -131,10 +132,11 @@ class Bending:
         given = {j: pose.decompose(sk.axes[sk.names[j]], own[j], limits[j]) for j in limb.joints}
         self.authored = np.array([given[j].get(name, 0.0) for j, name in names])
         self.low, self.high = np.array([limits[j][name] for j, name in names], float).T
+        # knee and elbow bend to the foot and the hand, not back past the frame's own
+        self.bend = names.index((limb.joints[1], "flexion"))
+        self.low[self.bend] = max(self.low[self.bend], min(0.0, self.authored[self.bend]))
         if limb.knee is not None:
-            self.bend, self.turn = (names.index((limb.knee, name)) for name in ("flexion", "rotation"))
-            # the knee bends to the foot, not back past the frame's own
-            self.low[self.bend] = max(self.low[self.bend], min(0.0, self.authored[self.bend]))
+            self.turn = names.index((limb.knee, "rotation"))
 
     def bounds(self, theta):
         if self.limb.knee is None:

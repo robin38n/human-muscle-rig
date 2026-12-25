@@ -391,6 +391,19 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     }
   });
 
+  it("does not bend a nearly straight elbow back to its hand", () => {
+    const pose = reference!.poses.pike;
+    const angles = rig.anglesOf(quats(pose.placed!));
+    for (const side of ["_r", "_l"]) angles[`forearm${side}`] = { ...angles[`forearm${side}`], flexion: 1 };
+    const q = rig.solve(angles);
+    const world = rig.world(q, pose.rootTranslation);
+    const fixed = holds.pinned(holds.targets(pose.hold) as Held[], pose.reach!, world);
+    const legs = holds.limbs.legs(pose.reach!, fixed, world);
+    const [x, y, z] = pose.rootTranslation;
+    const { rotations } = holds.limbs.bend(q, [x, y + 0.005, z], legs); // farther from the floor than the arms reach
+    for (const side of ["_r", "_l"]) expect(rig.anglesOf(rotations)[`forearm${side}`]?.flexion ?? 0).toBeCloseTo(0, 2);
+  });
+
   it("keeps the palms of an own pose where they lie while its elbows bend, its angles describing what is shown", () => {
     const pose = reference!.poses.pike;
     const world = rig.world(quats(pose.placed!), pose.rootTranslation);
@@ -445,15 +458,15 @@ describe.skipIf(!meta || !reference)("placement as the pipeline's", () => {
     const { root, rotations } = second(straight, bent, floor, ["thigh_r", "thigh_l", "upper_arm_r", "upper_arm_l"]);
     // what `pipeline motion` bakes for the second frame: the root translation and the right limbs' local rotations
     const baked: Record<string, Quat> = {
-      thigh_r: [-0.777909, 0.123111, -0.063881, 0.612879],
-      shin_r: [0.00994, 0.003563, -0.000923, 0.999944],
-      foot_r: [-0.240825, -0.086377, -0.089152, 0.962598],
-      upper_arm_r: [-0.608111, -0.295755, -0.324247, 0.661509],
-      forearm_r: [-0.426368, 0.084876, -0.059127, 0.898616],
-      radius_r: [0.089, 0.94806, -0.197476, 0.232949],
-      hand_r: [0.361831, -0.130031, 0.102963, 0.917371],
+      thigh_r: [-0.778035, 0.123056, -0.063745, 0.612744],
+      shin_r: [0.010337, 0.003705, -0.000959, 0.999939],
+      foot_r: [-0.241015, -0.08641, -0.08912, 0.96255],
+      upper_arm_r: [-0.607995, -0.295691, -0.324361, 0.661588],
+      forearm_r: [-0.426426, 0.084887, -0.059135, 0.898587],
+      radius_r: [0.088998, 0.948042, -0.197472, 0.233023],
+      hand_r: [0.36187, -0.130004, 0.102866, 0.91737],
     };
-    expect(metres(root, [0, 1.363537, 0.11858])).toBeLessThan(METRES);
+    expect(metres(root, [0, 1.363537, 0.11857])).toBeLessThan(METRES);
     for (const [joint, q] of Object.entries(baked)) {
       expect(degrees(rotations![rig.index.get(joint)!], quats([q])[0]), joint).toBeLessThan(DEGREES);
     }

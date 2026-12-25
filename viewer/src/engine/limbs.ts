@@ -183,11 +183,12 @@ export class Limbs {
     );
     const authored = names.map(([j, name]) => given.get(j)![name] ?? 0);
     const [low, high] = [0, 1].map((k) => names.map(([j, name]) => rig.limit(j, name)[k]));
+    // knee and elbow bend to the foot and the hand, not back past the frame's own
+    const bend = names.findIndex(([j, name]) => j === leg.joints[1] && name === "flexion");
+    low[bend] = Math.max(low[bend], Math.min(0, authored[bend]));
     let bounds: (theta: number[]) => number[][] = () => [low, high];
     if (leg.knee !== null) {
-      const bend = names.findIndex(([j, name]) => j === leg.knee && name === "flexion");
       const twist = names.findIndex(([j, name]) => j === leg.knee && name === "rotation");
-      low[bend] = Math.max(low[bend], Math.min(0, authored[bend])); // the knee bends to the foot, not back past the frame's own
       bounds = (theta: number[]) => {
         const share = Math.min(1, Math.max(0, theta[bend]) / KNEE_LOCK);
         const lo = low.map((v, k) => (k === twist ? v * share : v));

@@ -72,9 +72,10 @@ def test_an_arm_let_go_reaches_in_that_frame_and_lets_its_bend_go_by_the_next_ke
     arm = [sk.index(j) for j in ("upper_arm_r", "forearm_r", "hand_r")]
     bent = degrees_between(q[:, arm], rotations[:, arm])  # each joint off the frame's own rotation
     turn = degrees_between(q[1:, arm], q[:-1, arm]) - degrees_between(rotations[1:, arm], rotations[:-1, arm])
-    assert bent[24].max() > 2  # let go at 0.8 s (frame 24) with the hand bent 2.1 degrees
-    assert turn.max() < 0.5  # which it dropped in that frame before
+    assert bent[24].max() > 1  # let go at 0.8 s (frame 24) with the upper arm bent 1.2 degrees
+    assert turn[23:42].max() < 0.5  # which it dropped in that frame before
     assert bent[42].max() < 1e-6  # and let go of by the next key, at 1.4 s
+    assert turn.max() < 1  # taken again at 2 s, a straight arm swings to the floor, as its elbow does not bend back
     setup, holds = anchors.clip_holds(motion, "pike_hand_lift")
     held = anchors.clip_frames(sk, q, root, holds, motion.anchors, motion.setups.get(setup, {}))
     palm = [(a, t) for a, t, _ in held[24].targets if a.name == "flat_palm_r"]  # judged by the hold before there
@@ -133,7 +134,7 @@ def test_an_arm_whose_reach_a_key_ends_keeps_its_bend_in_that_frame_and_lets_it_
     arm = [sk.index(j) for j in ("upper_arm_r", "forearm_r", "radius_r", "hand_r")]
     bent = degrees_between(q[:, arm], rotations[:, arm])  # each joint off the frame's own rotation
     turn = degrees_between(q[1:, arm], q[:-1, arm]) - degrees_between(rotations[1:, arm], rotations[:-1, arm])
-    assert bent[42].max() > 2  # the reach ends at 1.4 s (frame 42) with the hand bent 2.1 degrees
+    assert bent[42].max() > 1  # the reach ends at 1.4 s (frame 42) with the upper arm bent 1.2 degrees
     assert turn.max() < 0.5  # which it dropped in that frame before
     assert bent[60].max() < 1e-6  # and let go of by the next key, at 2.0 s
 
