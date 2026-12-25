@@ -8,9 +8,11 @@
 // Usage: node tools/viewer-tour.mjs   (VIEWER_BUILT=1: the viewer as it lies in viewer/dist/)
 import { drawn, knobAt, openViewer } from "./viewer-session.mjs";
 
-// What the model of the last release cannot take, though the library has it: any other refusal is a fault. To be emptied
-// with the next release.
-const REFUSED = new Set(["library/stretches.json/cat_cow"]); // 1.1.1: a hand ends 12.6 mm off its hold
+// What the model of the last release cannot take, though motion/ has it already for the next one: poses and clips by key,
+// or a whole file ("library/bars.json"). Any other refusal is a fault, and so is each of these where the viewer is about
+// to go online (PUBLISHES), which would lack them.
+const REFUSED = new Set([]);
+const known = (id) => REFUSED.has(id) && process.env.PUBLISHES !== "true";
 
 const SCREENS = [
   { name: "desktop", viewport: { width: 1280, height: 800 }, rows: Infinity },
@@ -161,6 +163,11 @@ async function tour(page, rows) {
     await tab.click();
     const folded = page.locator('.shelf-head[aria-expanded="false"]'); // the files of the library
     while (await folded.count()) await folded.first().click();
+    for (const file of await page.locator(".shelf-head.flat").all()) {
+      // one of which the model takes nothing
+      if (!known(await file.getAttribute("data-id"))) throw new Error(await file.getAttribute("aria-label"));
+      refused++;
+    }
     for (const row of (await page.locator(".choice").all()).slice(0, rows)) {
       await row.click();
       const { id, kind } = await row.evaluate((e) => ({ ...e.dataset }));
@@ -176,7 +183,7 @@ async function tour(page, rows) {
       );
       const said = await answer.jsonValue();
       if (said !== "shown") {
-        if (!REFUSED.has(id)) throw new Error(said);
+        if (!known(id)) throw new Error(said);
         refused++;
         continue;
       }
