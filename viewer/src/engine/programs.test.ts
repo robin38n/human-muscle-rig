@@ -1,0 +1,36 @@
+import { existsSync, readFileSync } from "node:fs";
+import { basename } from "node:path";
+import * as THREE from "three";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { meta } from "../state/harness";
+import { type ModelLayer, loadModel, sampleLayer } from "./model";
+
+// What three.js tells programs apart by, of a mesh the viewer draws: one more of these is one more program.
+const kind = ({ geometry, material }: THREE.SkinnedMesh) => {
+  const { type, side, transparent, alphaTest, map } = material as THREE.MeshStandardMaterial;
+  return {
+    ...{ type, side, transparent, cut: alphaTest > 0, map: map?.channel },
+    own: (material as THREE.Material).customProgramCacheKey(),
+    attributes: ["position", "normal", "tangent", "color"].filter((name) => name in geometry.attributes),
+    morphs: Object.keys(geometry.morphAttributes),
+  };
+};
+
+describe.skipIf(!meta)("the programs made while the model is on its way", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const dist = new URL("../../../unreleased/dist/", import.meta.url);
+
+  it.each([meta?.files.glb, meta?.files.glbMeshopt].filter((file) => file && existsSync(new URL(file, dist))))(
+    "are those that the layers of %s are drawn with at the start",
+    async (file) => {
+      vi.stubGlobal("self", globalThis);
+      vi.stubGlobal("createImageBitmap", async () => ({ width: 1, height: 1, close() {} }));
+      const { fetch } = globalThis; // for the palette's picture, which lies in the file
+      const read = async (url: string) => new Response(readFileSync(new URL(basename(url), dist)));
+      vi.stubGlobal("fetch", (url: string) => (url.startsWith("http") ? read(url) : fetch(url)));
+      const { layers } = await loadModel(`http://rig/${file}`, meta!, new THREE.Texture(), new THREE.Texture());
+      const drawn = ({ mesh, opaque }: ModelLayer) => new THREE.SkinnedMesh(mesh.geometry, opaque);
+      for (const layer of Object.values(layers)) expect(kind(drawn(layer)), layer.id).toEqual(kind(sampleLayer()));
+    },
+  );
+});

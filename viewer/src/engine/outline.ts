@@ -3,7 +3,7 @@
 // the time a frame has.
 import * as THREE from "three";
 import type { Meta } from "./meta";
-import type { Model } from "./model";
+import { type Model, placeAtRest } from "./model";
 import type { Rig } from "./rig";
 
 type World = ReturnType<Rig["world"]>;
@@ -36,10 +36,8 @@ export class Outline {
     for (const { mesh, cover } of Object.values(model.layers)) {
       if (cover) continue;
       const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
-      const { bones, boneInverses } = mesh.skeleton;
-      const joints = bones.map((b) => index.get(b.name)!);
-      // at rest every bone takes a vertex to the same place
-      const place = bones[0].matrixWorld.clone().multiply(boneInverses[0]).multiply(mesh.bindMatrix);
+      const joints = mesh.skeleton.bones.map((b) => index.get(b.name)!);
+      const place = placeAtRest(mesh);
       for (let i = 0; i < position.count; i++) {
         let main = 0;
         for (let k = 1; k < 4; k++) if (skinWeight.getComponent(i, k) > skinWeight.getComponent(i, main)) main = k;

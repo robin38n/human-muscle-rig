@@ -837,7 +837,10 @@ export class Figure {
 
   showSetup(name: string | null) {
     if (name && !this.setups.has(name)) throw new Error(`unknown setup ${name}`);
-    if (name) this.setups.get(name)!.scale.x = this.#choices.otherSide ? -1 : 1; // turned over with what is in it
+    if (name) {
+      this.materials.show();
+      this.setups.get(name)!.scale.x = this.#choices.otherSide ? -1 : 1; // turned over with what is in it
+    }
     this.setup = name;
     showSetup(this.setups, this.#equipment);
     this.#hooks.redraw();

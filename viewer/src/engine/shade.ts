@@ -3,7 +3,7 @@
 // picture whose four channels tell what is lower than four heights; each is then blurred as far as a shadow from that
 // height spreads. The floor (backdrop.ts) puts them together.
 import * as THREE from "three";
-import { SHADE_LAYER } from "./model";
+import { SHADE_LAYER, sample } from "./model";
 
 /** Metres from the middle of the shaded square to its sides: more than a body reaches from its own middle. */
 export const SHADED = 2;
@@ -75,6 +75,7 @@ export interface Shade {
   dispose(): void;
 }
 
+/** Its programs are made from here on, while the page goes on. */
 export function createShade(renderer: THREE.WebGLRenderer): Shade {
   const pixels = matchMedia("(pointer: coarse)").matches ? PHONE_PIXELS : PIXELS;
   const picture = () =>
@@ -123,6 +124,11 @@ export function createShade(renderer: THREE.WebGLRenderer): Shade {
   blur.layers.set(SHADE_LAYER);
   const flat = new THREE.Scene().add(blur);
   const clear = new THREE.Color();
+
+  const figure = sample(casts);
+  renderer.setRenderTarget(cast); // a program is made for what it draws into
+  for (const drawn of [figure, new THREE.Mesh(figure.geometry, casts), flat]) renderer.compile(drawn, eye);
+  renderer.setRenderTarget(null);
 
   return {
     texture: along.texture,

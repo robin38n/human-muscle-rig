@@ -168,14 +168,15 @@ export class Viewer {
    * ?glb=<file name> another GLB from there for the model it belongs to, and starts on that model.
    */
   static async load(canvas: HTMLCanvasElement, base: string, shelf = "./library/"): Promise<Viewer> {
-    const bodies = await bodiesIn(base);
-    const glb = new URLSearchParams(location.search).get("glb");
-    const parts = await loadFigure(base, shelf, startBody(bodies, location.search), glb);
     const scene = new THREE.Scene();
-    scene.add(...Object.values(parts.figures).map((f) => f!.scene), ...parts.setups.values());
     // a third pixel per side costs a phone twice the work and shows little
     const most = matchMedia("(pointer: coarse)").matches ? 2 : Infinity;
     const view = createView(canvas, scene, Math.min(window.devicePixelRatio, most));
+    void view.prepare(model.sampleLayer()); // while the model is on its way
+    const bodies = await bodiesIn(base);
+    const glb = new URLSearchParams(location.search).get("glb");
+    const parts = await loadFigure(base, shelf, startBody(bodies, location.search), glb);
+    scene.add(...Object.values(parts.figures).map((f) => f!.scene), ...parts.setups.values());
     return new Viewer({ ...parts, bodies, canvas, view, pickers: pickersOf(view.renderer, scene, parts), base, shelf });
   }
 
@@ -407,6 +408,14 @@ export class Viewer {
   /** The body that is not shown; undefined where no other is built. */
   get otherBody(): BodyId | undefined {
     return this.bodies.find((b) => b !== this.figure.body);
+  }
+
+  /** Make what the equipment is drawn with ahead, as the list opens that a pose or clip on it is chosen from. */
+  async expectEquipment() {
+    const { materials, setups } = this.figure;
+    await this.#view.expectRoom();
+    materials.show();
+    for (const setup of setups.values()) await this.#view.prepare(setup);
   }
 
   /** Load the other body ahead, as its choice opens: it is there the sooner. */
@@ -986,9 +995,22 @@ export class Viewer {
     };
     frame(last);
     this.#listen();
+    void this.#prepare();
   }
 
   // ---- internals
+
+  // The programs of what may be asked for next, the name at the pointer, a view mode or the lighter model, one after the
+  // other while the figure is turned already.
+  async #prepare() {
+    await new Promise((done) => setTimeout(done)); // the interface comes first
+    const { models, pickers, variant } = this.figure;
+    await pickers[variant]!.prepare(); // the other model's has the same
+    await this.#cellSoon(this.paneUses[0], 0, 0, 0); // the first time they are drawn with takes long as well
+    for (const way of ["cutout", "depthOnly", "veil"] as const)
+      await this.#view.prepare(model.layersIn(models.full!, (layer) => layer[way]));
+    if (models.lite) await this.#view.prepare(model.layersIn(models.lite, (layer) => layer.opaque));
+  }
 
   // Whether what is chosen is drawn on its way there: while frames are drawn, for someone who did not ask for less motion.
   get #flows(): boolean {
@@ -1132,7 +1154,6 @@ export class Viewer {
   async #openOther(body: BodyId): Promise<FigureParts> {
     const other = this.#bodies.find((b) => b.id === body)!;
     const parts = await loadFigure(this.#base, this.#shelf, other, null, (share) => (this.arrived = share));
-    for (const figure of Object.values(parts.figures)) await model.readyToDraw(figure);
     return { ...parts, pickers: pickersOf(this.#view.renderer, this.#stage as THREE.Scene, parts) };
   }
 

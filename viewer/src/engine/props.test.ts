@@ -93,8 +93,11 @@ describe("what props are made of", () => {
     const materials = new Materials({ steel: STEEL, wood: WOOD });
     const [steel, wood, deep] = ["steel", "wood", "wood_deep"].map((name) => materials.of(name));
     const room = new THREE.Texture();
-    materials.setScene("dark", () => room);
+    const made = vi.fn(() => room);
+    materials.setScene("dark", made);
     expect([steel, wood, deep].map(srgb)).toEqual([STEEL.dark!.color, WOOD.dark!.color, WOOD.dark!.deep]);
+    expect([steel.envMap, made.mock.calls.length]).toEqual([null, 0]); // until some of it comes on stage
+    materials.show();
     expect([steel.envMap, wood.envMap, deep.envMap]).toEqual([room, null, null]);
     expect(srgb(materials.of("gold"))).toEqual([72, 76, 84]); // a finish without colours of its own for the dark
     materials.setScene("light", () => room);

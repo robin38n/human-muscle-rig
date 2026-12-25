@@ -24,6 +24,7 @@ export class Materials {
   #finishes: Record<string, Finish>;
   #theme: Theme = "light";
   #room: () => THREE.Texture | null = () => null;
+  #shown = false; // some of the props have been on stage, or are about to
   #opacity = 1;
 
   constructor(finishes: Record<string, Finish> = {}) {
@@ -64,6 +65,13 @@ export class Materials {
     for (const material of this.#made.values()) this.#dress(material);
   }
 
+  /** Props come on stage: their metal gets the room it reflects, which nobody waits for before. */
+  show() {
+    if (this.#shown) return;
+    this.#shown = true;
+    for (const material of this.#made.values()) this.#dress(material);
+  }
+
   #look = (name: string) => this.#finishes[name.replace(/_deep$/, "")] ?? PLAIN;
 
   #dress(material: THREE.MeshStandardMaterial) {
@@ -71,7 +79,7 @@ export class Materials {
     const tones = (this.#theme === "dark" && look.dark) || look;
     const [r, g, b] = (material.name.endsWith("_deep") && tones.deep) || tones.color;
     if (!material.map) material.color.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
-    if (!look.metalness) return;
+    if (!look.metalness || !this.#shown) return;
     material.envMap = this.#room();
     material.envMapIntensity = 0.7;
     material.needsUpdate = true;
@@ -80,11 +88,29 @@ export class Materials {
 
 /** What metal reflects: a lit room, made once for a renderer. */
 export function createRoom(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const { target, letGo } = drawRoom(renderer);
+  letGo();
+  return target.texture;
+}
+
+/**
+ * Have the graphics card make the programs that `createRoom` draws with, while the page goes on: half a second of waiting at
+ * a first visit. They are there until they are let go of.
+ */
+export async function prepareRoom(renderer: THREE.WebGLRenderer): Promise<() => void> {
+  // three.js names none of them: it goes through the drawing, with a renderer that has each program made instead
+  const made: Promise<unknown>[] = [];
+  const render = { value: (...drawn: [THREE.Object3D, THREE.Camera]) => made.push(renderer.compileAsync(...drawn)) };
+  const { target, letGo } = drawRoom(Object.create(renderer, { render }) as THREE.WebGLRenderer);
+  await Promise.all(made);
+  target.dispose();
+  return letGo;
+}
+
+function drawRoom(renderer: THREE.WebGLRenderer) {
   const [generator, room] = [new THREE.PMREMGenerator(renderer), new RoomEnvironment()];
-  const { texture } = generator.fromScene(room, 0.04, 0.1, 100, { size: 64 });
-  generator.dispose();
-  room.dispose();
-  return texture;
+  const target = generator.fromScene(room, 0.04, 0.1, 100, { size: 64 });
+  return { target, letGo: () => (generator.dispose(), room.dispose()) };
 }
 
 /**

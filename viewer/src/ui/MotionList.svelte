@@ -77,6 +77,10 @@
   } = $derived(shelved(origins, kind, filter, name));
   let list: HTMLElement | undefined = $state();
   let search: HTMLInputElement | undefined = $state();
+  $effect(() => {
+    const listed = setTimeout(() => void viewer.expectEquipment(), 50); // the list shows first
+    return () => clearTimeout(listed);
+  });
 
   const options = {
     onfocus: (id: string, row: HTMLElement) => row.dataset.kind === words.entry && onfocus?.(id),

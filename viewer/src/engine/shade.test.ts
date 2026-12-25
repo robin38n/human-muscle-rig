@@ -10,7 +10,9 @@ function made() {
   let [target, alpha] = [null as unknown, 1];
   const color = new THREE.Color(0x123456);
   const drawn: { target: unknown; background: unknown; material: unknown; layer: boolean; at: THREE.Vector3 }[] = [];
+  const compiled: { target: unknown; skinned: boolean }[] = [];
   const renderer = {
+    compile: (object: THREE.Object3D) => compiled.push({ target, skinned: object instanceof THREE.SkinnedMesh }),
     getClearAlpha: () => alpha,
     getClearColor: (to: THREE.Color) => to.copy(color),
     setClearColor: (to: THREE.ColorRepresentation, a: number) => (color.set(to), (alpha = a)),
@@ -21,8 +23,16 @@ function made() {
         ...{ layer: eye.layers.isEnabled(SHADE_LAYER), at: eye.position.clone() },
       }),
   };
-  return { shade: createShade(renderer as never), drawn, state: () => ({ target, alpha, color: color.getHex() }) };
+  const shade = createShade(renderer as never);
+  return { shade, drawn, compiled, state: () => ({ target, alpha, color: color.getHex() }) };
 }
+
+it("has its programs made before it draws: for the figure, the equipment and the blur", () => {
+  const { compiled, drawn, state } = made();
+  expect(compiled.map(({ skinned }) => skinned)).toEqual([true, false, false]);
+  expect(compiled.every(({ target }) => target)).toBe(true); // as for a picture, not for the canvas
+  expect([drawn, state().target]).toEqual([[], null]);
+});
 
 it("draws what throws a shadow from below, and leaves the scene and the renderer as they were", () => {
   const { shade, drawn, state } = made();

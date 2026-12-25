@@ -4,6 +4,7 @@ import type { DebugState } from "./debug";
 import type { Variant } from "./engine/meta";
 import type { Model } from "./engine/model";
 import { FPS } from "./engine/keys";
+import { Materials } from "./engine/props";
 import { ROLE_COLORS, roleColor } from "./engine/roles";
 import type { Viewer } from "./state.svelte";
 import { cellOf, colour, examples, meta, stubBrowser, surfaces, viewer } from "./state/harness";
@@ -561,6 +562,36 @@ describe.skipIf(!meta)("what the panel and the keys ask of the viewer", () => {
       expect(view.sight[part]).toBeCloseTo(start.sight[part], 3);
     }
     expect([v.undo(), drawn(v), v.undo()]).toEqual([true, before, false]);
+  });
+
+  describe("what the equipment's metal reflects", () => {
+    const steel = { color: [172, 175, 180] as [number, number, number], metalness: 1, roughness: 0.4 };
+    const room = new THREE.Texture();
+    // the bar's metal, and the view asked for the room: at once, or made ahead
+    const barred = () => {
+      const materials = new Materials({ steel });
+      const w = viewer(m, "full", new Map([["bar", new THREE.Group()]]), { materials });
+      const [soon, now, prepare] = [vi.fn(async () => {}), vi.fn(() => room), vi.fn(async () => {})];
+      Object.assign(w.view, { expectRoom: soon, room: now, prepare });
+      w.v.setTheme("dark");
+      return { ...w, metal: materials.of("steel"), soon, now, prepare };
+    };
+
+    it("is made as some comes on stage", () => {
+      const { v, metal, now } = barred();
+      expect([metal.envMap, now.mock.calls.length]).toEqual([null, 0]);
+      v.figure.showSetup("bar");
+      expect(metal.envMap).toBe(room);
+    });
+
+    it("is made ahead as a list opens, and then what the equipment is drawn with", async () => {
+      const { v, metal, soon, now, prepare } = barred();
+      const ready = v.expectEquipment();
+      expect([soon.mock.calls.length, now.mock.calls.length]).toEqual([1, 0]); // the page goes on
+      await ready;
+      expect(metal.envMap).toBe(room);
+      expect(prepare.mock.calls).toEqual([[v.figure.setups.get("bar")]]);
+    });
   });
 
   it("reads the page in the language chosen, and remembers the tab", () => {

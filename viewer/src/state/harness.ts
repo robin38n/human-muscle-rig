@@ -7,6 +7,7 @@ import type { Meta, MotionFile, Variant } from "../engine/meta";
 import type { Model } from "../engine/model";
 import { createPaletteTexture } from "../engine/palette";
 import type { Picker } from "../engine/pick";
+import type { Materials } from "../engine/props";
 import { spanFor } from "../engine/sight";
 import { type View, createView } from "../engine/view";
 import type { Body, BodyId } from "../bodies";
@@ -50,6 +51,8 @@ export function blankCanvas(
       setScissorTest() {},
       dispose() {},
       forceContextLoss() {},
+      compile() {},
+      compileAsync: async () => {},
     },
     setSize: (w: number, h: number) => size.set(w, h),
     getSize: (to: THREE.Vector2) => to.copy(size),
@@ -97,6 +100,7 @@ function figure(meta: Meta, layers: string[]): Model {
     skeleton: { bones, update() {} },
     geometry: {
       userData: {},
+      morphAttributes: {},
       index: new THREE.Uint16BufferAttribute([], 1), // no faces
       setIndex() {},
       attributes: {
@@ -148,6 +152,7 @@ export function figureParts(
   const hits: Record<Variant, number | null> = { full: null, lite: null };
   const picks: Variant[][] = [];
   const picker = (v: Variant): Picker => ({
+    prepare: async () => {},
     sync: vi.fn(),
     cell: () => (picks.push(on()), hits[v]),
     cellSoon: async () => (picks.push(on()), hits[v]),
@@ -171,6 +176,7 @@ export function viewer(
     body?: Body;
     bodies?: Body[];
     openOther?: (body: BodyId) => Promise<FigureParts>;
+    materials?: Materials;
     motion?: MotionFile;
     surface?: Surface;
     library?: Shelved[];

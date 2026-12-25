@@ -81,8 +81,10 @@ export async function loadModel(
 
   const layers: Record<string, ModelLayer> = {};
   const cover = new Set(meta.layers.filter((l) => l.cover).map((l) => l.id));
+  gltf.scene.updateMatrixWorld(true);
   skinned.forEach((mesh, i) => {
     const id = byIndex[i].id;
+    mesh.boundingSphere = sphereAtRest(mesh);
     mesh.frustumCulled = false;
     mesh.name = id;
     mesh.layers.enable(SHADE_LAYER);
@@ -110,17 +112,13 @@ export async function loadModel(
   return { scene: gltf.scene, layers, bones, rest, boneByName, root, mixer, clips };
 }
 
-/**
- * Work out ahead what the renderer else does in the first frame that draws a model, for one that comes on while another
- * moves: a layer at a time, the page drawn between. The cover's are left to it, as they are off at first.
- */
-export async function readyToDraw(model: Model) {
-  for (const { mesh, cover } of Object.values(model.layers)) {
-    if (cover) continue;
-    mesh.computeBoundingSphere();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  }
+/** Where the vertices of a skinned mesh are in the world with its bones at rest: every bone takes one to the same place. */
+export function placeAtRest({ skeleton: { bones, boneInverses }, bindMatrix }: THREE.SkinnedMesh): THREE.Matrix4 {
+  return bones[0].matrixWorld.clone().multiply(boneInverses[0]).multiply(bindMatrix);
 }
+
+// The sphere the renderer sorts a mesh by, from the bounds in the file: without one it would pose every vertex to find it.
+const sphereAtRest = (mesh: THREE.SkinnedMesh) => mesh.geometry.boundingSphere!.clone().applyMatrix4(placeAtRest(mesh));
 
 /** The parts of the plain head (`Meta.plainHead`) from its GLB. */
 export async function loadPlainHead(url: string): Promise<THREE.SkinnedMesh[]> {
@@ -147,6 +145,7 @@ export function addPlainHead(
     const skeleton = new THREE.Skeleton(bones, mesh.skeleton.boneInverses); // the compressed model's have its scale in
     beside.add(mesh);
     mesh.bind(skeleton, mesh.bindMatrix);
+    mesh.boundingSphere = sphereAtRest(mesh);
     mesh.frustumCulled = false;
     mesh.name = id;
     mesh.layers.enable(SHADE_LAYER);
@@ -242,6 +241,23 @@ function makeMaterials(map: THREE.Texture, veilMap: THREE.Texture, doubleSided =
   return { opaque, cutout, veil, depthOnly };
 }
 
+/**
+ * A mesh without a face, skinned as the layers are and drawn with `material`: three.js tells programs apart by the kind of
+ * mesh, by which attributes it has and by its material, so that one made for this is the layers' too (`View.prepare`).
+ */
+export function sample(material: THREE.Material): THREE.SkinnedMesh {
+  const none = new THREE.BufferGeometry();
+  for (const name of ["position", "normal"]) none.setAttribute(name, new THREE.Float32BufferAttribute([], 3));
+  return new THREE.SkinnedMesh(none, material);
+}
+
+/** One for the layers of a model that is still on its way, as they are drawn at the start. */
+export const sampleLayer = () => sample(makeMaterials(new THREE.Texture(), new THREE.Texture()).opaque);
+
+/** The layers of a model as they are drawn with a material, for the programs to be made that this takes. */
+export const layersIn = ({ layers }: Model, material: (layer: ModelLayer) => THREE.Material): THREE.Group =>
+  new THREE.Group().add(...Object.values(layers).map((l) => new THREE.SkinnedMesh(l.mesh.geometry, material(l))));
+
 // Same geometry and skeleton as `mesh`, drawn with another material.
 function twin(mesh: THREE.SkinnedMesh, material: THREE.Material): THREE.SkinnedMesh {
   const copy = new THREE.SkinnedMesh(mesh.geometry, material);
@@ -252,6 +268,7 @@ function twin(mesh: THREE.SkinnedMesh, material: THREE.Material): THREE.SkinnedM
   copy.visible = false;
   mesh.parent!.add(copy);
   copy.bind(mesh.skeleton, mesh.bindMatrix);
+  copy.boundingSphere = mesh.boundingSphere;
   return copy;
 }
 
