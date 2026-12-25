@@ -1,0 +1,69 @@
+{
+  "states": ["before", "after"],
+  "rows": [
+    {
+      "label": "Arms straight up, from the front",
+      "angles": {
+        "upper_arm_r": {
+          "flexion": 178,
+          "rotation": -50
+        },
+        "upper_arm_l": {
+          "flexion": 178,
+          "rotation": -50
+        }
+      },
+      "layers": ["skin"],
+      "view": [0, 0],
+      "center": [0, 1.42, 0],
+      "height": 0.62
+    },
+    {
+      "label": "The same, half from the side and from below",
+      "angles": {
+        "upper_arm_r": {
+          "flexion": 178,
+          "rotation": -50
+        },
+        "upper_arm_l": {
+          "flexion": 178,
+          "rotation": -50
+        }
+      },
+      "layers": ["skin"],
+      "view": [-40, -20],
+      "center": [0, 1.4, 0],
+      "height": 0.5
+    },
+    {
+      "label": "Arms far behind the body",
+      "angles": {
+        "upper_arm_r": {
+          "flexion": -130,
+          "abduction": 8
+        },
+        "upper_arm_l": {
+          "flexion": -130,
+          "abduction": 8
+        },
+        "scapula_r": {
+          "elevation": -5
+        },
+        "scapula_l": {
+          "elevation": -5
+        }
+      },
+      "layers": ["skin"],
+      "view": [-50, 0],
+      "center": [-0.05, 1.38, 0],
+      "height": 0.5
+    },
+    {
+      "label": "At rest, half from the side",
+      "layers": ["skin"],
+      "view": [-40, 0],
+      "center": [0, 1.14, 0],
+      "height": 0.6
+    }
+  ]
+}
