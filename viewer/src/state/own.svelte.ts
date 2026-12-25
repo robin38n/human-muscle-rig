@@ -82,8 +82,7 @@ export class OwnPose {
 
   /** How far a rotation may go to either side with the others as they are; the turn of a raised arm goes along. */
   room(joint: string, dof: string): [number, number] {
-    const follows = dof !== "rotation" && this.body.arms.includes(joint);
-    return this.body.room(joint, dof, this.angles ?? {}, "limit", follows ? "arm_turn" : undefined);
+    return this.body.room(joint, dof, this.angles ?? {}, "limit", this.#turns(joint, dof) ? "arm_turn" : undefined);
   }
 
   /** The thighs, by which `reach` names the legs, right then left. */
@@ -243,11 +242,15 @@ export class OwnPose {
     const start = this.#began(`${joint} ${dof}`, now);
     const next = copyAngles(now);
     (next[joint] ??= {})[dof] = value;
-    if (dof !== "rotation" && this.body.arms.includes(joint)) {
-      // a raised arm turns out as far as it has to, and back as it comes down
-      next[joint].rotation = start[joint]?.rotation ?? 0;
+    if (this.#turns(joint, dof)) {
+      next[joint].rotation = this.body.turnAlong(joint, start, now, next);
       this.edit(this.body.yielded(now, next, [{ joint, dof: "rotation", rule: "arm_turn" }]));
     } else this.edit(this.body.toward(now, next));
+  }
+
+  /** Whether a change of this rotation takes the turn of an upper arm along. */
+  #turns(joint: string, dof: string): boolean {
+    return dof !== "rotation" && this.body.arms.includes(joint);
   }
 
   /** The angles that this edit began with. */
@@ -270,7 +273,7 @@ export class OwnPose {
   resetAngles(rotations: DofRef[]) {
     if (!this.angles || !this.base) return;
     this.#figure.record();
-    this.edit(this.body.toward(this.angles, restore(this.angles, this.base.angles, rotations)), true);
+    this.edit(this.body.toward(this.angles, restore(this.angles, this.base.angles, rotations, this.body)), true);
   }
 
   /**

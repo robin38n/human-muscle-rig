@@ -185,7 +185,7 @@ export function moveBack(
   const at = (a: Angles, root: Vec3) => placeOf(rig, rig.world(rig.solve(a), root), handle);
   const now = at(angles, rootTranslation);
   const then = at(start.angles, start.rootTranslation)[axis];
-  const asThen = restore(angles, start.angles, handle.drag);
+  const asThen = restore(angles, start.angles, handle.drag, limits?.body);
   const there = at(asThen, rootTranslation);
   const NEAR = 0.005; // half a centimetre: what a readout in centimetres cannot tell apart
   if (AXES.every((a) => Math.abs(there[a] - (a === axis ? then : now[a])) <= NEAR)) return asThen;

@@ -29,20 +29,31 @@ describe.skipIf(!meta?.jointRules)("the own pose within what a body can take", (
     expect(own.outside).toEqual([]);
   });
 
-  it("turns a raised arm out while its slider moves, and back with it", () => {
-    const own = posed({ upper_arm_r: { abduction: 100 } });
+  it("turns a raised arm as a body does while its slider moves, and back with it", () => {
+    const own = posed({});
     expect(own.room("upper_arm_r", "abduction")[1]).toBeCloseTo(170, 2);
-    own.setAngle("upper_arm_r", "abduction", 165);
-    expect(own.angles!.upper_arm_r.abduction).toBe(165);
-    expect(own.angles!.upper_arm_r.rotation).toBeGreaterThan(10);
-    expect(own.outside).toEqual([]);
-    own.setAngle("upper_arm_r", "abduction", 100);
+    own.setAngle("upper_arm_r", "abduction", 90);
     expect(own.angles!.upper_arm_r.rotation).toBe(0);
     own.setAngle("upper_arm_r", "abduction", 165);
-    own.end(); // let go: the turn is the arm's now
-    const turned = own.angles!.upper_arm_r.rotation;
-    own.setAngle("upper_arm_r", "abduction", 120);
-    expect(own.angles!.upper_arm_r.rotation).toBe(turned);
+    expect(own.angles!.upper_arm_r.abduction).toBe(165);
+    expect(own.angles!.upper_arm_r.rotation).toBeGreaterThan(70); // out, from the side
+    own.setAngle("upper_arm_l", "flexion", 180);
+    expect(own.angles!.upper_arm_l.rotation).toBeLessThan(-20); // in, from the front
+    expect(own.outside).toEqual([]);
+    own.setAngle("upper_arm_r", "abduction", 0);
+    own.resetAngles([{ joint: "upper_arm_l", dof: "flexion" }]);
+    expect(own.angles!.upper_arm_r.rotation).toBe(0);
+    expect(own.angles!.upper_arm_l.rotation).toBe(0);
+  });
+
+  it("leaves on top what was turned by hand", () => {
+    const own = posed({});
+    own.setAngle("upper_arm_r", "flexion", 150);
+    const itself = own.angles!.upper_arm_r.rotation;
+    own.setAngle("upper_arm_r", "rotation", itself + 15);
+    expect(own.angles!.upper_arm_r.rotation).toBe(itself + 15);
+    own.setAngle("upper_arm_r", "flexion", 0);
+    expect(own.angles!.upper_arm_r.rotation).toBe(15);
   });
 
   it("closes a hand no farther than the bent wrist lets it", () => {

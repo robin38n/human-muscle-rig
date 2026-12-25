@@ -361,7 +361,7 @@ describe.skipIf(!meta || !examples || !surfaces)("clips made in the viewer", { t
     const after = v.figure.rig.solve(v.maker.making!.poses.my_clip_3.angles!);
     expect(
       degrees(after[v.figure.rig.index.get("upper_arm_r")!], shown[v.figure.rig.index.get("upper_arm_r")!]),
-    ).toBeGreaterThan(30);
+    ).toBeGreaterThan(20);
     // the feet stayed on their pins, and the clip has them there
     const now = v.maker.made!.frames;
     FEET.forEach((anchor, i) =>

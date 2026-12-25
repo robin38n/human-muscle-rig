@@ -154,10 +154,14 @@ export const copyAngles = (angles: Angles): Angles =>
 export const differs = (angles: Angles, base: Angles, rotations: DofRef[]) =>
   rotations.some(({ joint, dof }) => Math.abs((angles[joint]?.[dof] ?? 0) - (base[joint]?.[dof] ?? 0)) > 1e-6);
 
-/** The angles with the given rotations put back to what they are in `base`. */
-export function restore(angles: Angles, base: Angles, rotations: DofRef[]): Angles {
+/** The angles with the given rotations put back to what they are in `base`; with `body` an upper arm turns back along. */
+export function restore(angles: Angles, base: Angles, rotations: DofRef[], body?: Together): Angles {
   const next = copyAngles(angles);
   for (const { joint, dof } of rotations) (next[joint] ??= {})[dof] = base[joint]?.[dof] ?? 0;
+  for (const arm of body?.arms ?? []) {
+    if (!rotations.some(({ joint, dof }) => joint === arm && dof !== "rotation")) continue;
+    next[arm].rotation = body!.turnAlong(arm, angles, angles, next);
+  }
   return next;
 }
 
@@ -173,7 +177,7 @@ export interface Kept {
 }
 
 /**
- * A step of a drag kept to what a body can take: a raised arm turns out as it has to, and what goes too far gives way
+ * A step of a drag kept to what a body can take: a raised arm turns as a body turns it, and what goes too far gives way
  * where the handle stays nearest to the pointer, so that a limb slides along the body. `columns`: by rotation of the
  * drag how it moves the handle, a degree times its weight.
  */
@@ -185,8 +189,7 @@ function kept(
 ): Angles {
   const arms = [...new Set(columns.map(({ d }) => d.joint))].filter((joint) => body.arms.includes(joint));
   const next = copyAngles(tried);
-  // from the turn it had when the drag began, so that it turns back as the arm comes down
-  for (const arm of arms) (next[arm] ??= {}).rotation = start[arm]?.rotation ?? 0;
+  for (const arm of arms) (next[arm] ??= {}).rotation = body.turnAlong(arm, start, angles, next);
   const moves = columns.map(({ c }, i) => columns.map((k, j) => c.dot(k.c) + (i === j ? DAMPING : 0)));
   const ease = columns.map(({ weight }, i) =>
     solveLinear(

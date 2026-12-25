@@ -113,6 +113,7 @@ export class Together {
   readonly #driven: Float64Array; // what the shoulder rhythm and other rotations add to them
   readonly #terms: Term[] = [];
   readonly #arms: Arm[];
+  readonly #turns = new Map<string, Rule>(); // by upper arm: its rule `arm_turn`
   // by upper arm: the links that carry it, from the trunk outwards, and what the shoulder rhythm adds to them
   readonly #girdles: { arm: Arm; link: Link; carry: Link[]; turns: { at: number; part: number }[] }[] = [];
   readonly #axes = new Map<number, [THREE.Vector3, number][]>(); // by joint
@@ -155,6 +156,10 @@ export class Together {
         until,
         period,
       };
+      if (name === "arm_turn") {
+        const [turn] = Object.keys(parts[0].of);
+        this.#turns.set(turn.slice(0, turn.lastIndexOf(".")), rule);
+      }
       const keys = parts.flatMap((p) => [p.of, ...[...(p.min ?? []), ...(p.max ?? [])].flatMap((t) => t.by)]);
       this.#terms.push({
         rule: name,
@@ -198,9 +203,19 @@ export class Together {
     }
   }
 
-  /** The upper arms, whose `rotation` follows where the others take them (the rule `arm_turn`). */
+  /** The upper arms, whose `rotation` follows where the others take them (`turnAlong`). */
   get arms(): string[] {
-    return this.#arms.map((arm) => this.#rig.joints[arm.joint].name);
+    return [...this.#turns.keys()];
+  }
+
+  /**
+   * The `rotation` of an upper arm whose others go from `start` to `next`: it changes by what a body turns the arm on
+   * that way by itself, so what was turned by hand stays on top. `now`: the pose shown, whose way round it keeps to.
+   */
+  turnAlong(arm: string, start: Angles, now: Angles, next: Angles): number {
+    const [was, shown] = [start, now].map((angles) => angles[arm]?.rotation ?? 0);
+    const turned = was + this.#natural(arm, next, shown) - this.#natural(arm, start, was);
+    return clamp(turned, ...this.#rig.limit(this.#rig.index.get(arm)!, "rotation"));
   }
 
   /** All that a pose lies outside of, in the order of the ranges, the rules and the shapes; [] for one inside. */
@@ -316,6 +331,24 @@ export class Together {
     }
     if (this.#inside(pose, most)) return pose;
     return this.toward(from, next);
+  }
+
+  /**
+   * The least `rotation` that keeps an upper arm in the middle third between the easy ends of its turn, wherever its
+   * other rotations have it; of the ways round there the one nearest to `shown`. In whole degrees, as a file has them.
+   */
+  #natural(arm: string, angles: Angles, shown: number): number {
+    this.#take(angles);
+    const [{ of, min, max }] = this.#turns.get(arm)!.parts;
+    const [low, high] = [this.#end(min, "easy")!, this.#end(max, "easy")!];
+    let middle = (low + high) / 2 - this.#value(of) + (angles[arm]?.rotation ?? 0);
+    middle -= 360 * Math.round((middle - shown) / 360);
+    const sixth = (high - low) / 6;
+    const least = clamp(
+      clamp(0, middle - sixth, middle + sixth),
+      ...this.#rig.easy(this.#rig.index.get(arm)!, "rotation"),
+    );
+    return Math.round(least);
   }
 
   #most(angles: Angles): number[] {

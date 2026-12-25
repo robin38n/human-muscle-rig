@@ -68,6 +68,24 @@ for (const [body, meta] of bodies) {
       expect(together.outside(less).map((b) => b.rule)).toContain("arm_turn");
     });
 
+    it("turns a raised arm by itself so that it stays inside what is easy, alike on both sides", () => {
+      const turned = (arm: string, dof: string, value: number) =>
+        together.turnAlong(arm, {}, {}, { [arm]: { [dof]: value } });
+      const raised: [string, number[]][] = [
+        ["flexion", [-90, 30, 90, 135, 180]],
+        ["abduction", [60, 90, 130, 165]],
+      ];
+      for (const [dof, values] of raised) {
+        for (const value of values) {
+          const rotation = turned("upper_arm_r", dof, value);
+          expect(turned("upper_arm_l", dof, value)).toBe(rotation);
+          const past = together.outside({ upper_arm_r: { [dof]: value, rotation } }, "easy").map((b) => b.rule);
+          expect(past, `${dof} ${value}`).not.toContain("arm_turn");
+        }
+      }
+      expect(turned("upper_arm_r", "abduction", 90)).toBe(0); // no more than it has to
+    });
+
     it("lets a forearm slide along the body and never go deeper into it", () => {
       const start = { upper_arm_r: { flexion: 20, abduction: 5, rotation: -20 }, forearm_r: { flexion: 80 } };
       const yielding = ["flexion", "abduction"].map((dof) => ({ joint: "upper_arm_r", dof }));
