@@ -5,14 +5,15 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { BODIES, filesOf } from "./body.mjs";
+import { delimiter, join, resolve } from "node:path";
+import { BODIES, filesOf, motionOf } from "./body.mjs";
 import { drawn, openViewer, root } from "./viewer-session.mjs";
 
-// The banner's figures, left to right, all at one scale. pose, or clip and time in seconds, or angles (an own pose,
-// named as in a motion file, with root: where its root goes, since only a known pose is set on the floor); view: azimuth and elevation in degrees, as in rig/shots.yaml; highlight: groups or
-// structure ids, an id without _r or _l for both sides; mode and the veil's opacity; use: the muscles the pose or
-// clip uses, coloured by role; stretched: what the pose stretches.
+// The banner's figures, left to right, all at one scale. pose, by its file where it is one of motion/, or clip and time
+// in seconds, or angles (an own pose, named as in a motion file, with root: where its root goes, since only a known pose
+// is set on the floor); view: azimuth and elevation in degrees, as in rig/shots.yaml; highlight: groups or structure
+// ids, an id without _r or _l for both sides; mode and the veil's opacity; use: the muscles the pose or clip uses,
+// coloured by role; stretched: what the pose stretches; head: "plain" for the one without the face's muscles.
 const FOLD = {
   root: { flexion: 100 },
   thigh_r: { flexion: 100 },
@@ -32,9 +33,16 @@ const FOLD = {
 const FIGURES = [
   { word: "Anatomy", view: [20, 5] },
   { word: "Highlight", view: [205, 5], highlight: ["traps", "lats", "upper_back", "lower_back"] },
-  { word: "Activation", pose: "planche", view: [55, 18], use: true, stretched: true },
-  { word: "Poses", pose: "handstand", view: [30, 8] },
-  { word: "Stretch", angles: FOLD, root: [0, 1, -0.95], view: [205, 10], stretched: true },
+  {
+    word: "Activation",
+    pose: "library/basics.json/planche",
+    view: [55, 18],
+    use: true,
+    stretched: true,
+    head: "plain",
+  },
+  { word: "Poses", pose: "library/basics.json/handstand", view: [30, 8], head: "plain" },
+  { word: "Stretch", angles: FOLD, root: [0, 1, -0.95], view: [205, 10], stretched: true, head: "plain" },
   { word: "X-ray", view: [195, 5], mode: "xray", opacity: 0.55, highlight: ["lower_back"] },
 ];
 
@@ -101,7 +109,8 @@ const CENTRE = [0, 1.0, 0];
 
 const outArg = process.argv.indexOf("--out");
 const out = resolve(root, outArg > 0 ? process.argv[outArg + 1] : "docs/img");
-process.env.VIEWER_LIBRARY = ""; // the examples only, never a library the checkout links (read when the viewer is built)
+// the repository's own files as online, never a library the checkout links (read when the viewer is built)
+process.env.VIEWER_LIBRARY = BODIES.map(motionOf).join(delimiter);
 
 const shown = filesOf(BODIES[0]); // the pictures show the male figure
 const meta = JSON.parse(readFileSync(join(root, shown.dist, `${shown.name}.json`), "utf8"));
@@ -124,11 +133,15 @@ try {
   await page.evaluate(() => window.hmr.setUiVisible(false)); // the reference picture: light, no floor, plain
   const shots = [];
   for (const f of FIGURES) {
+    const head = f.head ?? "face";
+    await page.evaluate((head) => window.hmr.setHead(head), head);
+    await page.waitForFunction((head) => (window.hmr.state().head ?? head) === head, head); // its file comes when asked for
     await page.evaluate(
       async ({ f, highlight, height, center }) => {
         const { hmr } = window;
         if (f.angles) await hmr.setState({ pose: null, clip: null, angles: f.angles, rootTranslation: f.root });
-        else await hmr.setPose({ clip: f.clip ?? null, time: f.time ?? 0, pose: f.pose ?? null });
+        else if (f.pose) await hmr.setState({ clip: null, pose: f.pose });
+        else await hmr.setPose({ clip: f.clip ?? null, time: f.time ?? 0, pose: null });
         hmr.setMode(f.mode ?? "normal", f.opacity ?? 0.22);
         hmr.setHighlight(highlight);
         hmr.setUseShown(!!f.use);
@@ -250,6 +263,7 @@ try {
   }
   const cameraOf = (ui) => ui.evaluate(() => window.hmr.state().camera);
   const look = (ui, camera) => ui.evaluate((camera) => window.hmr.setState({ camera }), camera);
+  const row = (ui, name) => ui.locator(`.choice[data-id="${name}"], .choice[data-id$="/${name}"]`); // of the open list
 
   // the computer's screen and the phone's as they are now, side by side on `both`, `width` pixels wide
   const both = await browser.newPage();
@@ -270,8 +284,8 @@ try {
 
   const computer = await visit(COMPUTER);
   await computer.locator("#tab-poses").click();
-  await computer.evaluate((v) => window.hmr.setState({ pose: v.pose, use: v.use }), COMPUTER);
-  await computer.locator(".choices .choice[aria-selected=true]").scrollIntoViewIfNeeded();
+  await row(computer, COMPUTER.pose).click();
+  await computer.evaluate((use) => window.hmr.setUseShown(use), COMPUTER.use);
   await computer.locator(".view-tools .reset > .rail-button").click(); // the pose framed
   await look(computer, turned(await cameraOf(computer), COMPUTER.turn));
   await computer.mouse.move(0, 0); // off the panel and the rail, where it would leave a hover or a label
@@ -297,12 +311,12 @@ try {
   const playing = await visit(COMPUTER, { clock: true });
   await playing.clock.pauseAt((await playing.evaluate(() => Date.now())) + 1000);
   await playing.locator("#tab-moves").click();
-  await playing.locator(`.choice[data-id="${MOVING.clip}"]`).click();
+  await row(playing, MOVING.clip).click();
   await playing.locator(".rail .use > .rail-button").click();
   await playing.locator(".view-tools .reset > .rail-button").click();
   await playing.mouse.move(0, 0);
   const [framed, whole] = [await cameraOf(playing), await cameraOf(phone)];
-  const { duration } = meta.clips.find(({ name }) => name === MOVING.clip);
+  const duration = Number(await playing.locator(".transport input[type=range]").getAttribute("max"));
   const frames = Math.round((duration * MOVING.times * 1000) / MOVING.step);
   const folder = mkdtempSync(join(tmpdir(), "readme-pictures-"));
   try {
