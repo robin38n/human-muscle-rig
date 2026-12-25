@@ -116,7 +116,7 @@ The right arm raised by 120°, the elbow bent by 20°. Write the file by hand or
 uv run python -m pipeline motion my-poses.json   # writes build/motion/my-poses/
 ```
 
-[`motion/`](motion/) has files to start from: 17 moves and 2 holds, a pull-up and a wall walk among them, which the viewer plays beside the examples, and better forms of some of these. The baked poses and clips play in three.js and RealityKit as the examples do ([schema](schema/motion.schema.json); [docs/INTEGRATION.md](docs/INTEGRATION.md), "Your own poses and clips").
+[`motion/`](motion/) has files to start from: 17 moves and 2 holds, a pull-up and a wall walk among them, which the viewer plays beside the examples, and better forms of most of these. The baked poses and clips play in three.js and RealityKit as the examples do ([schema](schema/motion.schema.json); [docs/INTEGRATION.md](docs/INTEGRATION.md), "Your own poses and clips").
 
 ## Use the model
 

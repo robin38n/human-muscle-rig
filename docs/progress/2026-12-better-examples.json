@@ -54,6 +54,17 @@
       "view": [80, 5],
       "center": [0, 0.41, 0.77],
       "height": 1.62
+    },
+    {
+      "label": "The deep lunge",
+      "body": "male",
+      "pose": {
+        "before": "deep_lunge",
+        "after": "library/basics.json/deep_lunge"
+      },
+      "view": [80, 5],
+      "center": [-0.01, 0.66, -0.01],
+      "height": 1.66
     }
   ]
 }
