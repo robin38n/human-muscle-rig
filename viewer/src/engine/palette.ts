@@ -43,6 +43,8 @@ export interface PaintOptions {
   colored?: ReadonlyMap<number, Rgb>;
   /** The cells behind `colored`, by role: a patch takes the strongest role among its structures, then intensity. */
   roles?: Roles;
+  /** Their colours are those of the work at one moment (engine/roles.ts). */
+  atWork?: boolean;
   /** Patch cells copy their covering cell: isolate and x-ray, the veil of x-ray too. Default: with `solidOnly`. */
   copyPatches?: boolean;
   /** Cells left out whatever else applies: what a shown cover hides (state.svelte.ts). */
@@ -62,7 +64,7 @@ interface Paint {
 // paint. Isolate and x-ray copy the covering cell, so that the deep structure shows itself there.
 function paintPatches(paints: Paint[], meta: Meta, options: PaintOptions) {
   if (!meta.patches?.length) return;
-  const { highlight, color = HIGHLIGHT, colored, roles, solidOnly, copyPatches = solidOnly } = options;
+  const { highlight, color = HIGHLIGHT, colored, roles, atWork, solidOnly, copyPatches = solidOnly } = options;
   const cellOf = new Map(meta.structures.map((s) => [s.id, s.cell]));
   const byRole = ROLES.map((role) => intensities(roles?.[role]));
   const shown = { alpha: 255, floor: meta.palette.shadeMin };
@@ -81,7 +83,7 @@ function paintPatches(paints: Paint[], meta: Meta, options: PaintOptions) {
       const found = cells.filter((c) => byRole[i].has(c));
       if (!found.length) continue;
       const cell = found.reduce((a, b) => (byRole[i].get(b)! > byRole[i].get(a)! ? b : a));
-      paints[patch.cell] = { ...shown, base: colored?.get(cell) ?? roleColor(role, byRole[i].get(cell)) };
+      paints[patch.cell] = { ...shown, base: colored?.get(cell) ?? roleColor(role, byRole[i].get(cell), atWork) };
       break;
     }
   }

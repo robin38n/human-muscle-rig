@@ -51,7 +51,7 @@ The figures at the top, from left to right:
 |---|---|
 | **Anatomy** | Each muscle, bone, tendon and fascia is a structure of its own. |
 | **Highlight** | Any structure or group changes colour at runtime: repaint its cell of one palette texture. The mesh stays untouched and no shader is needed. |
-| **Activation** | The muscles a movement uses, coloured by role: driving, assisting, holding. |
+| **Activation** | The muscles a movement uses, coloured by role: driving, assisting, holding. As a clip plays, each lights up when it works. |
 | **Poses** | A pose is a set of joint angles within their limits. Holds keep hands, feet, knees or the back on the floor, a wall or a bar. |
 | **Stretch** | Which muscles a pose lengthens, and how far, is computed from the pose. |
 | **X-ray** | The bones and chosen structures stay solid behind the translucent rest. |

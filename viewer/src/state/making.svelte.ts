@@ -210,7 +210,7 @@ export class ClipMaker {
     } else {
       this.#figure.own.keep(angles, null, [], null, [0, 0, 0]);
     }
-    this.#figure.showUse({ kind: "clip", name: this.madeKey! });
+    this.#figure.showUse({ kind: "clip", name: this.madeKey!, time: key.time });
     this.#keyPose = { pose: key.pose, angles: this.#figure.own.angles! };
   }
 

@@ -27,10 +27,11 @@ export interface Mark {
   rest: Vec3; // that vertex in the rest pose
 }
 
-/** A pose or clip, by its key. */
+/** A pose or clip, by its key; `time`: of the clip's frame that an own pose was taken over from. */
 export interface UseSource {
   kind: "pose" | "clip";
   name: string;
+  time?: number;
 }
 
 /**

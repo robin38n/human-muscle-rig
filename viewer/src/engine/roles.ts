@@ -25,10 +25,63 @@ export const ROLE_LIGHT: Record<Role, Rgb> = {
   stretched: [125, 180, 250],
 };
 
-/** A role's colour at an intensity from 0 to 1: from its light colour to its full one. */
-export function roleColor(role: Role, intensity = 1): Rgb {
-  const [light, full] = [ROLE_LIGHT[role], ROLE_COLORS[role]];
-  return [0, 1, 2].map((i) => Math.round(light[i] + (full[i] - light[i]) * intensity)) as Rgb;
+type Stop = [intensity: number, color: Rgb];
+
+const PLAIN = Object.fromEntries(
+  ROLES.map((role): [Role, Stop[]] => [
+    role,
+    [
+      [0, ROLE_LIGHT[role]],
+      [1, ROLE_COLORS[role]],
+    ],
+  ]),
+) as Record<Role, Stop[]>;
+
+/**
+ * The colours where the intensity is the work a muscle does at one moment of a clip: at rest it is almost as grey as the
+ * muscles that take no part, and it lights up as it works. What lies between is not on the straight line, which runs
+ * through brown. A muscle that assists or holds works less hard than one that drives, so it has its full colour earlier.
+ */
+const AT_WORK: Record<Role, Stop[]> = {
+  drives: [
+    [0, [178, 168, 160]],
+    [0.3, [236, 184, 140]],
+    [0.7, [246, 146, 60]],
+    [1, ROLE_COLORS.drives],
+  ],
+  assists: [
+    [0, [174, 170, 158]],
+    [0.22, [222, 206, 158]],
+    [0.52, [248, 202, 96]],
+    [0.75, ROLE_COLORS.assists],
+  ],
+  holds: [
+    [0, [170, 171, 160]],
+    [0.2, [204, 203, 150]],
+    [0.45, [234, 229, 106]],
+    [0.65, ROLE_COLORS.holds],
+  ],
+  stretched: PLAIN.stretched,
+};
+
+/**
+ * A role's colour at an intensity from 0 to 1: from its light colour to its full one, or `atWork` from the grey of a
+ * muscle at rest.
+ */
+export function roleColor(role: Role, intensity = 1, atWork = false): Rgb {
+  const stops = (atWork ? AT_WORK : PLAIN)[role];
+  const next = stops.findIndex(([at]) => at > intensity);
+  if (next < 0) return stops.at(-1)![1];
+  const [[from, before], [to, after]] = stops.slice(next - 1);
+  return [0, 1, 2].map((i) =>
+    Math.round(before[i] + ((after[i] - before[i]) * (intensity - from)) / (to - from)),
+  ) as Rgb;
+}
+
+/** A role's colours `atWork` from left to right, for the legend. */
+export function atWorkRamp(role: Role): string {
+  const stops = AT_WORK[role].map(([at, color]) => `rgb(${color.join(" ")}) ${(100 * at) / AT_WORK[role].at(-1)![0]}%`);
+  return `linear-gradient(to right, ${stops.join(", ")})`;
 }
 
 /** Cells of one role: a list, each at intensity 1, or each cell with its intensity. */
@@ -43,12 +96,12 @@ export function intensities(cells: RoleCells | undefined): Map<number, number> {
   return new Map([...((cells as Iterable<number> | undefined) ?? [])].map((c) => [c, 1]));
 }
 
-/** Colour of every cell that has a role, at its intensity. */
-export function roleColors(roles: Roles): Map<number, Rgb> {
+/** Colour of every cell that has a role, at its intensity; `atWork` as `roleColor` takes it. */
+export function roleColors(roles: Roles, atWork = false): Map<number, Rgb> {
   const out = new Map<number, Rgb>();
   for (const role of ROLES) {
     for (const [cell, intensity] of intensities(roles[role])) {
-      if (!out.has(cell)) out.set(cell, roleColor(role, intensity));
+      if (!out.has(cell)) out.set(cell, roleColor(role, intensity, atWork));
     }
   }
   return out;

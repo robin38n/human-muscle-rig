@@ -91,8 +91,8 @@ const UI = {
   ],
   inUse: ["In use", "Im Einsatz"],
   inUseNote: [
-    "Shows the muscles the pose or clip uses, by role: the darker, the harder they work. Example data from the literature.",
-    "Zeigt die Muskeln, die die Haltung oder der Clip beansprucht, nach Rolle: je dunkler, desto stärker. Beispieldaten aus der Literatur.",
+    "Shows the muscles the pose or clip uses, by role: the stronger the colour, the harder they work, moment by moment where a clip says so. Example data: the roles from the literature, the moments estimated from the movement.",
+    "Zeigt die Muskeln, die die Haltung oder der Clip beansprucht, nach Rolle: je kräftiger die Farbe, desto stärker, von Moment zu Moment, wo ein Clip es angibt. Beispieldaten: die Rollen aus der Literatur, der Verlauf aus der Bewegung geschätzt.",
   ],
   legend: ["Legend", "Legende"],
   drives: ["Drives", "Bewegt"],
@@ -101,6 +101,14 @@ const UI = {
   lightDark: ["Light: little, dark: hard.", "Hell: wenig, dunkel: stark."],
   lightDarkFar: ["Light: a little, dark: far.", "Hell: wenig, dunkel: weit."],
   lightDarkBoth: ["Light: little, dark: hard or far.", "Hell: wenig, dunkel: stark oder weit."],
+  atWork: [
+    "Grey: at rest. The stronger the colour, the harder the muscle works at this moment (estimated).",
+    "Grau: in Ruhe. Je kräftiger die Farbe, desto stärker arbeitet der Muskel in diesem Moment (geschätzt).",
+  ],
+  noWork: [
+    "No muscle has to work here: they let go. “Stretched” shows which ones lengthen.",
+    "Hier muss kein Muskel arbeiten: Sie lassen los. „Gedehnt“ zeigt, welche länger werden.",
+  ],
   noUse: [
     "No data on the muscles this pose or clip uses.",
     "Keine Angaben, welche Muskeln diese Haltung oder dieser Clip beansprucht.",

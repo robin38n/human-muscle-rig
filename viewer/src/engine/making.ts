@@ -34,7 +34,11 @@ function pruned(m: Making): Making {
   return { ...m, poses: Object.fromEntries(Object.entries(m.poses).filter(([name]) => named.has(name))) };
 }
 
-const withKeys = (m: Making, keys: KeySpec[]): Making => pruned({ ...m, clip: { ...m.clip, keys } });
+// how hard the muscles work goes with the movement it was worked out from
+const withKeys = (m: Making, keys: KeySpec[]): Making => {
+  const { effort: _, ...clip } = m.clip;
+  return pruned({ ...m, clip: { ...clip, keys } });
+};
 
 /** `m` with `key` among its keys in order of time, and `pose` among its poses; a key at that time is replaced. */
 export function withKey(m: Making, key: KeySpec, pose?: { name: string; spec: PoseSpec }): Making {

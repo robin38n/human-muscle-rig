@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { VISION, distance, hex } from "../vision";
 import { HIGHLIGHT } from "./palette";
-import { ROLES, ROLE_COLORS, ROLE_LIGHT, intensities, roleColor, roleColors } from "./roles";
+import { ROLES, ROLE_COLORS, ROLE_LIGHT, atWorkRamp, intensities, roleColor, roleColors } from "./roles";
 
 const MUSCLE = "#96989e"; // the muscles' default colour (layers[].defaultColor)
 const PALE = { bone: "#e8e2cd", tendon: "#d6dbe4" }; // the other layers' defaults
@@ -82,6 +82,38 @@ describe("role colours", () => {
     for (const role of ROLES)
       expect(distance(hex(ROLE_LIGHT[role]), hex(ROLE_COLORS[role]), VISION.full)).toBeGreaterThan(0.05);
   });
+
+  // the work of one moment: a muscle at rest looks at rest, and each lights up in the colour of its role
+  it("run from the grey of the muscles to the full colour where they show the work of a moment", () => {
+    const strength = (rgb: readonly number[]) => Math.max(...rgb) - Math.min(...rgb);
+    for (const role of ACTIVATION) {
+      expect(distance(hex(roleColor(role, 0, true)), MUSCLE, VISION.full), `${role} at rest`).toBeLessThan(0.1);
+      expect(roleColor(role, 1, true)).toEqual(ROLE_COLORS[role]);
+      const strengths = STEPS.map((t) => strength(roleColor(role, t, true)));
+      expect(strengths, role).toEqual([...strengths].sort((a, b) => a - b));
+    }
+    expect(roleColor("stretched", 0.4, true)).toEqual(roleColor("stretched", 0.4));
+    expect(roleColor("assists", 0.75, true)).toEqual(ROLE_COLORS.assists); // as hard as one that assists works
+    expect(atWorkRamp("holds")).toMatch(
+      /^linear-gradient\(to right, rgb\(170 171 160\) 0%, .* rgb\(250 245 40\) 100%\)$/,
+    );
+  });
+
+  it.each(Object.entries(VISION))(
+    "show the work of a moment apart from the highlight and the stretch with %s",
+    (_, vision) => {
+      for (const role of ACTIVATION) {
+        for (const t of STEPS) {
+          const color = hex(roleColor(role, t, true));
+          expect(distance(color, hex(HIGHLIGHT), vision), `${role} at ${t} and the highlight`).toBeGreaterThan(0.1);
+          for (const u of STEPS) {
+            const d = distance(color, hex(roleColor("stretched", u)), vision);
+            expect(d, `${role} at ${t}, stretched at ${u}`).toBeGreaterThan(0.1);
+          }
+        }
+      }
+    },
+  );
 
   it("paints a structure with several roles in the first of them, at its intensity", () => {
     const colors = roleColors({ stretched: [5, 6], holds: new Map([[6, 0.5]]), drives: [7] });

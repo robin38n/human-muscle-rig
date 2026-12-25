@@ -70,8 +70,10 @@ export interface Clip {
   setup?: string;
   /** What keeps it in place, each from `time` (seconds) until the next (engine/holds.ts). */
   holds?: { time: number; hold: Hold }[];
-  /** Example data: the muscles it uses (rig/usage.yaml). */
+  /** The muscles it uses: of an example those of rig/usage.yaml. */
   use?: Use;
+  /** How hard they work as it goes on: of an example as its motion file has it (`Meta.files.motion`). */
+  effort?: Effort;
 }
 
 /** Rotations by joint name, and a translation added to the root joint's rest position. */
@@ -80,12 +82,15 @@ export interface Pose {
   rootTranslation: Vec3;
   setup?: string;
   hold?: Hold;
-  /** Example data: the muscles it uses (rig/usage.yaml). */
+  /** The muscles it uses: of an example those of rig/usage.yaml. */
   use?: Use;
 }
 
-/** Structure ids with an intensity from 0 to 1, by activation role. */
+/** Structure ids with an intensity from 0 to 1, by activation role; without any, no muscle has to work. */
 export type Use = Partial<Record<"drives" | "assists" | "holds", Record<string, number>>>;
+
+/** How hard muscles work over a clip, by structure id: in percent, at even steps from its first frame to its last. */
+export type Effort = Record<string, number[]>;
 
 /**
  * A place on the body: with `joint`, a point `offset` from it at rest; `region`, the surface bound mostly to these
@@ -261,6 +266,8 @@ export interface PoseSpec {
   plumb?: boolean;
   /** A step of the file's clips, nothing to show by itself: no list names it. */
   step?: boolean;
+  /** The muscles it uses, by structure id, one without its side for both. */
+  use?: Use;
 }
 
 /** A key of a clip: time in seconds, pose name and options. */
@@ -282,6 +289,9 @@ export interface ClipSpec {
   loop?: boolean;
   checkAt?: number[];
   keys: KeySpec[];
+  /** The muscles it uses, and how hard they work as it goes on: by structure id, one without its side for both. */
+  use?: Use;
+  effort?: Effort;
 }
 
 /** What a prop is made of, as it looks: colours in sRGB, 0 to 255. */

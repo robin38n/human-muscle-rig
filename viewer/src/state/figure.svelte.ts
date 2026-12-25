@@ -3,6 +3,7 @@ import type { Body, BodyId } from "../bodies";
 import { type DebugState, type UseSource, nameOf, poseSpec, tidyAngles } from "../debug";
 import type { Theme } from "../engine/backdrop";
 import { bandsOf, placeBands } from "../engine/bands";
+import { differ, sided, useAt } from "../engine/effort";
 import { FLOOR, type Anchor, type Held, type Skin, type Surface, type Target, Holds, toTarget } from "../engine/holds";
 import { type Played, reachOf } from "../engine/keys";
 import type { Making } from "../engine/making";
@@ -149,6 +150,7 @@ export class Figure {
   readonly rig: Rig;
   readonly stretch: Stretch;
   readonly #mirror: Mirror;
+  #painted: { use: Use | null; atWork: boolean } = { use: null, atWork: false }; // the muscles in use on the palettes
   readonly placer: Holds;
   /** The own pose (state/own.svelte.ts), shown when neither a pose of the files nor a clip is. */
   readonly own: OwnPose;
@@ -191,7 +193,7 @@ export class Figure {
   constructor(parts: FigureParts, hooks: FigureHooks) {
     this.#hooks = hooks;
     this.#choices = hooks.choices;
-    this.meta = parts.meta;
+    this.meta = withEfforts(parts.meta, parts.motion);
     this.body = parts.body?.id ?? "male";
     this.files = parts.files;
     this.models = parts.figures;
@@ -283,12 +285,27 @@ export class Figure {
     else this.setPose(this.clip, this.time, this.pose ? this.poses[this.pose] : null);
   }
 
-  /** The example data of `useFrom`, on the side shown; null where the metadata has none. */
+  /** The muscles that `useFrom` uses, each at its hardest, on the side shown; null where nothing is said of them. */
   get use(): Use | null {
     const from = this.useFrom;
-    if (!from) return null;
-    const { use } = (from.kind === "clip" ? this.clips[from.name] : this.poses[from.name]) ?? {};
-    return use ? (this.#choices.otherSide ? this.#mirror.use(use) : use) : null;
+    const { use } = (from?.kind === "clip" ? this.clips[from.name] : from && this.poses[from.name]) ?? {};
+    return use ? this.#onSide(use) : null;
+  }
+
+  /** Whether `useFrom` is a clip that says how hard its muscles work as it goes on: they show as hard as at its time. */
+  get atWork(): boolean {
+    return this.useFrom?.kind === "clip" && !!this.clips[this.useFrom.name]?.effort;
+  }
+
+  // The muscles in use as they show, at the time of the clip or of its frame that was taken over.
+  #useNow(): Use | null {
+    const from = this.useFrom;
+    const { use, effort, duration } = (from?.kind === "clip" && this.clips[from.name]) || {};
+    return use && effort ? this.#onSide(useAt(use, effort, (from!.time ?? this.time) / duration!)) : this.use;
+  }
+
+  #onSide(use: Use): Use {
+    return this.#choices.otherSide ? this.#mirror.use(use) : use;
   }
 
   /** Layers are the full model's; the lighter one is a single part. The comparison shows the full model whole, as the
@@ -973,6 +990,7 @@ export class Figure {
   // Continue from what is shown as an own pose, with its holds and the legs that reach.
   takeOver() {
     this.#hooks.onTake?.();
+    if (this.clip && this.useFrom) this.useFrom = { ...this.useFrom, time: this.time };
     const shown = this.currentPose();
     const holds = this.#heldNow(shown);
     this.own.start(tidyAngles(this.currentAngles()), shown.rootTranslation, {
@@ -1101,17 +1119,22 @@ export class Figure {
     this.repaint();
   }
 
-  // The muscles in use of a pose or clip; repaints only when it is another one and they are shown.
+  // The muscles in use of a pose or clip, at the time shown; repaints only where they are shown and it shows.
   showUse(from: UseSource | null) {
-    if (from?.kind === this.useFrom?.kind && from?.name === this.useFrom?.name) return;
-    this.useFrom = from;
-    if (this.#choices.useShown) this.repaint();
+    const { useFrom } = this;
+    if (from?.kind !== useFrom?.kind || from?.name !== useFrom?.name || from?.time !== useFrom?.time)
+      this.useFrom = from;
+    if (!this.#choices.useShown) return;
+    const { use, atWork } = this.#painted;
+    if (atWork !== this.atWork || differ(use, this.#useNow())) this.repaint();
   }
 
   repaint() {
     const highlight = paintedCells(this.#choices.highlight, this.#choices.mode, this.surfaceOf);
     const cellOf = this.cellOf;
-    const use = this.#choices.useShown ? this.use : null;
+    const { use, atWork } = (this.#painted = this.#choices.useShown
+      ? { use: this.#useNow(), atWork: this.atWork }
+      : { use: null, atWork: false });
     const roles: Roles = Object.fromEntries(
       ROLES.map((role) => {
         const cells = new Map<number, number>();
@@ -1128,18 +1151,29 @@ export class Figure {
         return [role, cells];
       }),
     );
-    const colored = roleColors(roles);
+    const colored = roleColors(roles, atWork);
     const solidOnly = this.#choices.mode !== "normal";
     const hidden = this.#covered().cells;
     const bared =
       this.variant === "full" && this.#hidden().size
         ? (this.#deep ??= model.deepCells(this.models.full!, this.meta))
         : undefined;
-    paintPalette(this.palette, this.meta, { highlight, colored, roles, solidOnly, hidden, bared });
-    paintPalette(this.veilPalette, this.meta, { highlight, colored, roles, copyPatches: solidOnly });
+    paintPalette(this.palette, this.meta, { highlight, colored, roles, atWork, solidOnly, hidden, bared });
+    paintPalette(this.veilPalette, this.meta, { highlight, colored, roles, atWork, copyPatches: solidOnly });
     for (const v of this.shown) this.pickers[v]!.sync(this.palette); // the hidden model has no pick
     this.#hooks.redraw();
   }
+}
+
+// The metadata with how hard the muscles of its clips work, which the examples' motion file says.
+function withEfforts(meta: Meta, motion?: MotionFile): Meta {
+  if (!meta.clips.some((clip) => motion?.clips?.[clip.name]?.effort)) return meta;
+  const ids = new Set(meta.structures.map((s) => s.id));
+  const clips = meta.clips.map((clip) => {
+    const effort = motion!.clips![clip.name]?.effort;
+    return effort ? { ...clip, effort: sided(effort, ids) } : clip;
+  });
+  return { ...meta, clips };
 }
 
 // The corners of a box; none of an empty one.

@@ -156,13 +156,27 @@ describe("reading a motion file", () => {
     ['{"anchors": {"a": {"within": 0.1}}}', "anchors/a: needs a joint or a region"],
     ['{"anchors": {"a": {"region": ["hand"], "facing": [0, 0, 1]}}}', "anchors/a: `at` and `facing` need a joint"],
     ['{"poses": {"a": {"hold": {"palm": {"anchor": "knee", "prop": "floor"}}}}}', "poses/a/hold/palm"],
+    ['{"poses": {"a": {"use": {"stretched": {"soleus": 1}}}}}', "poses/a/use: unknown entry 'stretched'"],
+    ['{"poses": {"a": {"use": {"holds": {"soleus": 40}}}}}', "poses/a/use/holds/soleus: must lie between 0 and 1"],
+    [
+      '{"clips": {"c": {"keys": [{"time": 0, "pose": "a"}, {"time": 1, "pose": "a"}], "effort": {"x": [5]}}}}',
+      "c/effort/x",
+    ],
+    [
+      '{"clips": {"c": {"keys": [{"time": 0, "pose": "a"}, {"time": 1, "pose": "a"}], "effort": {"x": [5, 9]}}}}',
+      "c/effort: 'x' is not in `use`",
+    ],
   ])("refuses %s", (text, where) => {
     expect(() => checked(JSON.parse(text))).toThrow(new RegExp(where.replace(/[[\]{}]/g, "\\$&")));
   });
 
   it("takes what the schema allows", () => {
     expect(checked(MINE)).toBe(MINE);
-    expect(checked({ $schema: "x", poses: { rest: {} } })).toBeDefined();
+    expect(checked({ $schema: "x", poses: { rest: {}, let_go: { use: {} } } })).toBeDefined();
+    const use = { drives: { soleus: 0.8 }, holds: { gluteus_maximus: 0.2 } };
+    const keys = MINE.clips!.sink.keys;
+    const effort = { soleus_r: [10, 80], soleus_l: [20, 80] };
+    expect(checked({ clips: { rise: { keys, use, effort } } })).toBeDefined();
     if (examples) expect(checked(examples)).toBe(examples);
   });
 
@@ -596,6 +610,9 @@ describe("saving the own pose", () => {
     expect(Object.keys(saved.poses!)).toEqual(Object.keys(MINE.poses!));
     expect(saved.poses!.low).toEqual({ angles: { shin_r: { flexion: 12.35 } } });
     expect(saved.clips).toBe(MINE.clips);
+    const use = { holds: { soleus: 0.4 } };
+    const low = { ...MINE.poses!.low, use };
+    expect(withPose({ poses: { low } }, "low", own, []).poses!.low.use).toEqual(use); // the author's, of the pose replaced
     const fresh = unused(() => false, "my_pose");
     expect(withPose(null, fresh, own, []).poses).toEqual({
       my_pose: { angles: { shin_r: { flexion: 12.35 } } },

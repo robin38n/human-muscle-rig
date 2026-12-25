@@ -2,6 +2,7 @@
 // replaces the example's, `base` may name an example), its poses placed and its clips played by the reference runtime
 // (`Holds.pose`, `playClip`); and the own pose saved into it, in the public form (schema/motion.schema.json).
 import * as THREE from "three";
+import { sided } from "./effort";
 import { type Holds, type SavedHold, placesOf, turned } from "./holds";
 import { type ClipPlan, type Played, faceOf, holdOf, placeAll, placeClip, planClip, playClip, reaching } from "./keys";
 import type {
@@ -15,6 +16,7 @@ import type {
   PoseSpec,
   PropSpec,
   TargetSpec,
+  Use,
   Vec3,
 } from "./meta";
 import { type Angles, type Rig, jointsNamed, toRotations } from "./rig";
@@ -122,6 +124,13 @@ const target: Check = (v, at) => {
     fail(at, "is a prop (with `at`, `face` or `swing` and `tilt`), a pin or another anchor");
 };
 const hold = byName(target, 1);
+const between =
+  (low: number, high: number): Check =>
+  (v, at) => {
+    number()(v, at);
+    if ((v as number) < low || (v as number) > high) fail(at, `must lie between ${low} and ${high}`);
+  };
+const use = object({ drives: byName(between(0, 1)), assists: byName(between(0, 1)), holds: byName(between(0, 1)) });
 const pose = object({
   angles: byName(byName(number(), 1)),
   chains: byName(byName(list(number(), 1), 1)),
@@ -133,12 +142,20 @@ const pose = object({
   hang: names,
   plumb: flag,
   step: flag,
+  use,
 });
 const key = object(
   { time: number(0), pose: name, hold, reach: names, pass: flag, hop: number(0, false), letGo: names, plumb: flag },
   ["time", "pose"],
 );
-const clip = object({ setup: name, loop: flag, checkAt: list(number(0), 1), keys: list(key, 2) }, ["keys"]);
+const clip: Check = (v, at) => {
+  const effort = byName(list(between(0, 100), 2));
+  object({ setup: name, loop: flag, checkAt: list(number(0), 1), keys: list(key, 2), use, effort }, ["keys"])(v, at);
+  const { use: used = {}, effort: work = {} } = v as ClipSpec;
+  const named = new Set(Object.values(used).flatMap(Object.keys));
+  for (const id of Object.keys(work))
+    if (!named.has(id) && !named.has(id.replace(/_[rl]$/, ""))) fail(`${at}/effort`, `'${id}' is not in \`use\``);
+};
 const vec3: Check = (v, at) => (list(number())(v, at), (v as number[]).length === 3 || fail(at, "needs 3 numbers"));
 const prop: Check = (v, at) => {
   const kind = isObject(v) && v.kind;
@@ -368,14 +385,23 @@ export function resolved(
   return out;
 }
 
+const idsOf = (meta: Meta) => new Set(meta.structures.map((s) => s.id));
+
+// The muscles in use as the metadata has them: each side by its own id.
+function useOf(ids: ReadonlySet<string>, use: Use): Use {
+  return Object.fromEntries(Object.entries(use).map(([role, muscles]) => [role, sided(muscles, ids)]));
+}
+
 // A clip of a motion file in the form of the metadata's, but for its frames.
-function clipOf(name: string, spec: ClipSpec, holds: Played["holds"]): Clip {
+function clipOf(ids: ReadonlySet<string>, name: string, spec: ClipSpec, holds: Played["holds"]): Clip {
   return {
     name,
     duration: spec.keys.at(-1)!.time,
     loop: spec.loop ?? false,
     ...(spec.setup && { setup: spec.setup }),
     ...(holds.length && { holds }),
+    ...(spec.use && { use: useOf(ids, spec.use) }),
+    ...(spec.effort && { effort: sided(spec.effort, ids) }),
   };
 }
 
@@ -388,7 +414,7 @@ export function played(
   clip: string,
 ): Clip & { frames: Played } {
   const frames = playClip(rig, holds, meta, motion, clip);
-  return { ...clipOf(clip, motion.clips![clip], frames.holds), frames };
+  return { ...clipOf(idsOf(meta), clip, motion.clips![clip], frames.holds), frames };
 }
 
 /**
@@ -426,6 +452,7 @@ export function open(
     if (hang) hung[pose] = hang;
   }
   const resolvedPoses = motion.poses!;
+  const ids = idsOf(meta);
 
   // what a pose holds and which limbs reach are checked at once; where it is placed, when it is first read
   const placed: Record<string, Pose> = {};
@@ -447,6 +474,7 @@ export function open(
         rootTranslation: at.root,
         ...(spec.setup && { setup: spec.setup }),
         ...(shown && { hold: shown }),
+        ...(written[pose].use && { use: useOf(ids, written[pose].use) }),
       };
     });
   }
@@ -455,7 +483,7 @@ export function open(
   const placements = new Map<string, { plan: ClipPlan; frames: Once<Played> }>();
   const clips = Object.keys(file.clips ?? {}).map((clip) => {
     const plan = planClip(rig, holds, meta, motion, clip);
-    const out = clipOf(clip, file.clips![clip], plan.holds) as Clip & { frames: Played };
+    const out = clipOf(ids, clip, file.clips![clip], plan.holds) as Clip & { frames: Played };
     placements.set(clip, { plan, frames: lazily(out, "frames", () => placeAll(holds, plan)) });
     return out;
   });
@@ -642,10 +670,12 @@ export function legsSpec(reach: string[]): string[] {
 
 /**
  * `file` with the own pose in it as `name` (a pose of that name is replaced in its place): every joint by its own
- * name, angles to 0.01°, and the setup, hold and legs that reach it keeps. `props` are those of its setup.
+ * name, angles to 0.01°, and the setup, hold and legs that reach it keeps, with the muscles in use of the one replaced.
+ * `props` are those of its setup.
  */
 export function withPose(file: MotionFile | null, name: string, own: Own, props: PropSpec[]): MotionFile {
-  return { ...file, poses: { ...file?.poses, [name]: poseOf(own, props) } };
+  const { use } = file?.poses?.[name] ?? {};
+  return { ...file, poses: { ...file?.poses, [name]: { ...poseOf(own, props), ...(use && { use }) } } };
 }
 
 /** The own pose as a motion file writes it (`withPose`). */
