@@ -23,6 +23,7 @@
     if (e.repeat && !("step" in action || "frame" in action)) return; // held, only what steps goes on
     const lang = viewer.lang;
     if ("help" in action) help.open = true;
+    else if ("search" in action) document.querySelector<HTMLElement>(".tab-pane:not([hidden]) .search input")?.focus();
     else if ("play" in action) viewer.togglePlay();
     else if ("frame" in action) viewer.stepFrame(action.frame);
     else if ("hide" in action || "isolate" in action) {

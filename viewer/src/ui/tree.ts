@@ -76,6 +76,8 @@ interface TreeOptions {
   onfold?: (id: string, open: boolean) => void;
   /** "/" pressed on a row: the list's filter takes focus. */
   onfilter?: () => void;
+  /** A digit that no name starts with: the figure shows a side by it. */
+  ondigit?: (e: KeyboardEvent) => void;
   /** The menu of a row asked for, by the right button or a key, at a place on it; whether it has one. */
   onmenu?: (row: HTMLElement, at: { x: number; y: number }) => boolean;
 }
@@ -189,6 +191,7 @@ export const tree: Action<HTMLElement, TreeOptions> = (node, initial) => {
       clearTimeout(timer);
       timer = setTimeout(() => (typed = ""), TYPED_FOR);
       const i = typeAhead(all.map(describe), at, typed);
+      if (i === null && /\d/.test(e.key)) options.ondigit?.(e);
       if (i !== null && i !== at) {
         focus(all[i]);
         options.onfocus?.(all[i].dataset.id ?? "", all[i]);

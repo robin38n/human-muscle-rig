@@ -35,6 +35,7 @@ describe("the keys on the stage", () => {
     for (const i of ["i", "I"]) expect(stageKey(key(i))).toEqual({ isolate: true });
     for (const r of ["r", "R"]) expect(stageKey(key(r))).toEqual({ resetAll: true });
     expect(stageKey(key("?", { shiftKey: true }))).toEqual({ help: true });
+    for (const shiftKey of [false, true]) expect(stageKey(key("/", { shiftKey }))).toEqual({ search: true }); // Shift 7 on a German keyboard
   });
 
   it("leave the view's keys and the browser's alone: the arrows, Shift, Option, Ctrl and Cmd with a key, digits, + and F", () => {

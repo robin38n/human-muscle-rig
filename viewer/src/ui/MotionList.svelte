@@ -91,6 +91,7 @@
     onactivate: (id: string, row: HTMLElement) => row.dataset.kind === words.entry && onactivate(id),
     onfold: (id: string, open: boolean) => setFold(id, open),
     onfilter: () => search?.focus(),
+    ondigit: (e: KeyboardEvent) => viewer.canvas.dispatchEvent(new KeyboardEvent("keydown", e)),
   };
 
   function filterKeys(e: KeyboardEvent) {

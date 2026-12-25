@@ -41,6 +41,7 @@
     },
     onfold: (id: string, open: boolean) => setFold(id, open),
     onfilter: () => search?.focus(),
+    ondigit: (e: KeyboardEvent) => viewer.canvas.dispatchEvent(new KeyboardEvent("keydown", e)),
     onmenu: (row: HTMLElement, at: { x: number; y: number }) => {
       const cells = cellsOf(row);
       if (cells.length) viewer.asked = { cells, name: row.dataset.name, from: row, ...at };

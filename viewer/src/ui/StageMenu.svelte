@@ -24,12 +24,12 @@
   const cells = $derived(asked?.cells ?? []);
   const named = $derived(cells.length ? viewer.figure.named(cells[0]) : null);
   const latin = $derived(cells.every((c) => viewer.figure.named(c)?.names.la === named?.names.la) && named?.names.la);
-  const mac = onMac();
+  const shift = onMac() ? "⇧" : "Shift ";
 
   interface Item {
     label: Key;
     icon: Component<{ size?: number; strokeWidth?: number }>;
-    /** How else it is done: a key, or what the pointer does. */
+    /** How else it is done: a key, which does it here too, or what the pointer does. */
     hint?: string;
     /** Why it cannot be done now. */
     off?: string | null;
@@ -64,20 +64,26 @@
           },
           hidden
             ? { label: "showIt", icon: Eye, run: () => viewer.showAgain(cells) }
-            : { label: "hideIt", icon: EyeOff, off: lite, run: () => viewer.hide(cells) },
-          { label: "isolateIt", icon: Focus, off: lite ?? gone ?? alone, run: () => viewer.isolate(cells) },
+            : { label: "hideIt", icon: EyeOff, hint: "H", off: lite, run: () => viewer.hide(cells) },
+          {
+            label: "isolateIt",
+            icon: Focus,
+            hint: "I",
+            off: lite ?? gone ?? alone,
+            run: () => viewer.isolate(cells),
+          },
         ];
-    const all: Item = { label: "showAll", icon: Eye, hint: mac ? "⇧H" : "Shift H", run: () => viewer.showAll() };
+    const all: Item = { label: "showAll", icon: Eye, hint: `${shift}H`, run: () => viewer.showAll() };
     return (viewer.hidden.size || viewer.mode === "isolate") && !lite ? [...about, all] : about;
   });
 
-  // closed, once `run` shows: what it was asked for on may be gone by then
-  async function close(run?: () => void) {
+  // closed, once `run` shows: what it was asked for on may be gone by then; after the mouse the keys are the figure's
+  async function close(run?: () => void, byMouse = false) {
     const from = asked?.from;
     run?.(); // while it is known what it was asked for
     viewer.asked = null;
     await tick();
-    (from?.isConnected ? from : viewer.canvas).focus({ preventScroll: true });
+    (from?.isConnected && !byMouse ? from : viewer.canvas).focus({ preventScroll: true });
   }
   // the control that opens it, and by a second press closes it
   const opener = () => (asked?.from?.ariaHasPopup ? asked.from : null);
@@ -104,7 +110,12 @@
       const to: Record<string, number> = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: list.length - 1 };
       if (e.key in to) list[(to[e.key] + list.length) % list.length].focus();
       else if (e.key === "Escape" || e.key === "Tab") void close();
-      else return;
+      else {
+        const pressed = `${e.shiftKey ? shift : ""}${e.key.toUpperCase()}`;
+        const item = e.ctrlKey || e.metaKey || e.altKey ? null : items.find(({ hint }) => hint === pressed);
+        if (!item) return;
+        if (!item.off) void close(item.run);
+      }
       e.preventDefault();
       e.stopPropagation();
     };
@@ -157,7 +168,7 @@
         role="menuitem"
         tabindex="-1"
         aria-disabled={!!item.off || undefined}
-        onclick={() => !item.off && close(item.run)}
+        onclick={(e) => !item.off && close(item.run, e.detail > 0 && !phone.on)}
       >
         <item.icon size={15} strokeWidth={1.75} />
         <span>

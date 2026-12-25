@@ -10,6 +10,7 @@
   import { TABS, type Tab, type Viewer } from "../state.svelte";
   import AnatomyTab from "./AnatomyTab.svelte";
   import DebugTab from "./DebugTab.svelte";
+  import { buttonKeys } from "./figurekeys";
   import JointsTab from "./JointsTab.svelte";
   import LangChoice from "./LangChoice.svelte";
   import MovesTab from "./MovesTab.svelte";
@@ -69,7 +70,7 @@
   const helpLabel = $derived(t(lang, "withKey", { label: t(lang, "keysHelp"), key: "?" }));
 </script>
 
-<aside id="panel" aria-label={t(lang, "panel")}>
+<aside id="panel" aria-label={t(lang, "panel")} use:buttonKeys={viewer.canvas}>
   <header class="panel-head">
     <p class="product">{viewer.figure.meta.name} <span class="version">{viewer.figure.meta.version}</span></p>
     <div class="head-tools">

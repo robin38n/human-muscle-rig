@@ -111,13 +111,15 @@
     const changed = () => screen.changed();
     const wake = () => (quiet = false);
     // Escape goes one step back once nothing that is open takes it: out of the window's full screen (the browser's own
-    // leaves its own), then, on the stage, out of Isolate and from what is highlighted
+    // leaves its own), then out of Isolate, and on the stage from what is highlighted
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.repeat) return;
       quiet = true;
       if (e.defaultPrevented || document.querySelector("dialog[open], .popover, .stage-menu")) return;
       if (screen.way === "window") void screen.leave();
-      else if (node.parentElement!.contains(e.target as Node) && viewer.stepBack()) e.preventDefault();
+      else if (viewer.mode === "isolate" || node.parentElement!.contains(e.target as Node)) {
+        if (viewer.stepBack()) e.preventDefault();
+      }
     };
     const listen: [EventTarget, string, EventListener][] = [
       [document, "fullscreenchange", changed],

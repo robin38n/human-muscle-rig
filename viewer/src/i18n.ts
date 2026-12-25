@@ -538,8 +538,8 @@ const UI = {
   helpLists: ["In a list", "In einer Liste"],
   helpStage: ["On the figure", "Auf der Figur"],
   helpStageNote: [
-    "They work from the start. After using the panel, click the figure or a tool over it, or go there with Tab. While Joints is open, the keys that change the pose do nothing.",
-    "Sie wirken von Anfang an. Nach der Arbeit im Bedienfeld die Figur oder ein Werkzeug über ihr anklicken oder mit Tab ansteuern. Solange Gelenke offen ist, tun die Tasten, die die Pose wechseln, nichts.",
+    "These keys work from the start and after a click on the figure or on any button; Tab leads to the figure as well. In a list letters go to names, and only the digits still show the sides. While Joints is open, the keys that change the pose do nothing.",
+    "Diese Tasten wirken von Anfang an und nach einem Klick auf die Figur oder einen Knopf; auch Tab führt zur Figur. In einer Liste führen Buchstaben zu Namen, nur die Ziffern zeigen weiter die Seiten. Solange Gelenke offen ist, tun die Tasten, die die Pose wechseln, nichts.",
   ],
   helpView: ["The view", "Die Ansicht"],
   helpEdit: ["Editing", "Bearbeiten"],
@@ -588,7 +588,10 @@ const UI = {
     "The next name that starts with the letters typed",
     "Der nächste Name, der mit den getippten Buchstaben beginnt",
   ],
-  keySlash: ["Filter the list; Esc goes back to it", "Liste filtern; Esc führt zu ihr zurück"],
+  keySlash: [
+    "Search the list, from the figure too; Esc goes to the list",
+    "Liste durchsuchen, auch von der Figur aus; Esc führt zur Liste",
+  ],
   keyStep: ["Previous or next pose or clip of the list", "Eine Pose oder einen Clip der Liste zurück oder vor"],
   keyPlay: ["Play or pause the clip", "Clip abspielen oder anhalten"],
   keyFrame: ["One frame back or on", "Ein Bild zurück oder vor"],

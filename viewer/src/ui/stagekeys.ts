@@ -14,6 +14,7 @@ type StageAction =
   | { isolate: true }
   | { showAll: true }
   | { resetAll: true }
+  | { search: true }
   | { help: true };
 
 interface KeyLike {
@@ -28,12 +29,13 @@ interface KeyLike {
  * The action of a key pressed while the stage has focus, or null for one that is not the lists' (left to the view's
  * keys and the browser): PageUp and PageDown step through the list shown, Space plays or pauses, "," and "." step a frame,
  * "S" shows the other side, "H" hides what is highlighted or under the pointer and with Shift shows all again, "I" isolates
- * it, "R" resets all, "?" opens the help. Without `steps` (the Joints tab is open) the keys that step do nothing: they
+ * it, "R" resets all, "/" goes to the search of the list shown, "?" opens the help. Without `steps` (the Joints tab is open) the keys that step do nothing: they
  * would replace the pose being shaped.
  */
 export function stageKey(e: KeyLike, steps = true): StageAction | null {
   if (e.ctrlKey || e.metaKey || e.altKey) return null;
   if (e.key === "?") return { help: true };
+  if (e.key === "/") return { search: true };
   if (e.key.toUpperCase() === "H") return e.shiftKey ? { showAll: true } : { hide: true };
   if (e.shiftKey) return null;
   if (e.key === "PageUp" || e.key === "PageDown") return steps ? { step: e.key === "PageUp" ? -1 : 1 } : null;
