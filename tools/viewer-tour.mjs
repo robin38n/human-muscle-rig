@@ -94,12 +94,14 @@ async function stepsBack(page) {
   }
 }
 
-// The page opened anew with a head and a list chosen last time: the first picture has the head, and the list waits for
-// the library, so that no row moves from under the pointer.
+// The page opened anew with a head and a list chosen last time: the first picture has the head, where the model has more
+// than one, and the list waits for the library, so that no row moves from under the pointer.
 async function startsAsLeft(page) {
-  await page.evaluate(() => {
-    localStorage.setItem("hmr.head", "plain");
+  const heads = await page.evaluate(() => {
+    const several = "head" in window.hmr.state();
+    if (several) localStorage.setItem("hmr.head", "plain");
     localStorage.setItem("hmr.tab", "moves");
+    return several;
   });
   await page.addInitScript(() => {
     window.rows = () => [...document.querySelectorAll('[role="tree"] .choice')].map((row) => row.dataset.id).join();
@@ -113,7 +115,7 @@ async function startsAsLeft(page) {
   await page.evaluate(() => window.hmr.ready);
   await drawn(page);
   const [{ head, rows }, all] = await page.evaluate(() => [window.first, window.rows()]);
-  if (head !== "plain") throw new Error("the first picture lacks the head chosen last time");
+  if (heads && head !== "plain") throw new Error("the first picture lacks the head chosen last time");
   if (!all || rows !== all) throw new Error(`the list shows ${rows} at first, then ${all}`);
 }
 
