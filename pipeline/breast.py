@@ -250,6 +250,14 @@ def weight_share(foot):
     return np.where(foot["front"], t * t * (3 - 2 * t), 0.0)
 
 
+def held(foot):
+    """How far the skin goes with the ribs alone, so that a raised arm draws none of it along (morphs.py): as its
+    weights say, and along the fold beneath the breast, where ligaments hold it, wholly, to a quarter of a radius below.
+    """
+    t = np.clip((1.25 - foot["s"]) / 0.25, 0, 1) * np.clip(-2 * foot["yn"], 0, 1)
+    return np.maximum(weight_share(foot), np.where(foot["front"], t * t * (3 - 2 * t), 0.0))
+
+
 def carried(V, m, foot, own):
     """Weights (n, joints) of what the breast is made of: those of the thorax beneath, and a share of what a raised arm
     draws along on its side (`lifted`), at the bust point and at the border towards the armpit, where the skin round it

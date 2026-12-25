@@ -253,9 +253,9 @@ breast:
   rounded: 0.14        # and near the point, with t for that height, as t - 0.14 t³ over what is left at 1: a top of 38 mm
                        # radius, without it of 27
   crease: {up: 0.16, down: 0.14, in: 0.14, out: 0.14}   # of the profile's height, over which it runs out
-  lifted: {point: {trapezius_clavicle: 0.8}, axilla: {scapula: 0.15, trapezius_clavicle: 0.2}}   # shares of a joint's
+  lifted: {point: {trapezius_clavicle: 0.83}, axilla: {scapula: 0.15, trapezius_clavicle: 0.2}}   # shares of a joint's
                        # motion that the bust point takes and the border towards the armpit. The end of trapezius at the
-                       # collarbone goes in, up and back with a raised arm: so the point comes 14 to 19 mm nearer to the
+                       # collarbone goes in, up and back with a raised arm: so the point comes 12 to 14 mm nearer to the
                        # midline and the breast gets longer and flatter; by the shoulder blade alone it came forwards
   axis_share: 0.7      # how much its axis, against the chest's smoothed normal, sets where it rises
   outwards: 24         # SUH: degrees that axis points out to the side

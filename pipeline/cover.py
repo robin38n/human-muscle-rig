@@ -1243,14 +1243,14 @@ def _assemble(log):
     inner = outer - n * thick[:, None]
     _log_room(beneath.room(V), dermis, thick, vertex_seg, covered, log)
     mirror, N = _symmetric(V, F)
-    gland, ribs = None, np.zeros(len(V))
+    gland, ribs, held = None, np.zeros(len(V)), np.zeros(len(V))
     if own:
         flat = V
-        V, outer, W, gland, ribs = _breasts(V, F, N, W, outer, inner, mirror, m, own, log)
+        V, outer, W, gland, ribs, held = _breasts(V, F, N, W, outer, inner, mirror, m, own, log)
         mirror, N = _symmetric(V, F)
         free &= ribs < 1  # what goes wholly with the ribs; at its border the skin gives way evenly
         laid = raised(F[(np.linalg.norm(V - flat, axis=1) > breast.STANDS)[F].all(axis=1)])  # over them as well
-    W = morphs.remixed(V, F, W, free, ribs, mirror, skeleton, functools.partial(_diffuse, V, F), log)
+    W = morphs.remixed(V, F, W, free, held, mirror, skeleton, functools.partial(_diffuse, V, F), log)
     W = drape.fitted(V, F, W, _diffuse(V, F, W, drape.REACH), mirror, m, free, log, drape.AGAIN, laid, measured)
     # Use the skin's exposure for both layers. Soften isolated dark samples and the shadow of a resting
     # arm on the flank, which stays baked into the palette when the arm lifts.
@@ -1276,7 +1276,7 @@ def _assemble(log):
     shading = _diffuse(V, F, exposure, np.maximum(SOFT_SHADE * length, 0.0015))
     shading = (LIGHT + (1 - LIGHT) * shading).astype(np.float32)
 
-    moves, light, inward = morphs.fitted(even, F, [lit, n], W, ribs, mirror, skeleton, log)
+    moves, light, inward = morphs.fitted(even, F, [lit, n], W, held, mirror, skeleton, log)
     lit = _unit(lit - tilt)
 
     out = Cover(skeleton)
@@ -1432,7 +1432,7 @@ def _breasts(V, F, N, W, outer, inner, mirror, m, own, log):
         f"{before[0] * 1000:.1f} -> {after[0] * 1000:.1f} mm, tape {before[1] * 1000:.1f} -> {after[1] * 1000:.1f} mm; "
         f"each {whole / 2e-6:.0f} cm3 over the muscles, {(meshops.volume(raised, F) - meshops.volume(V, F)) / 2e-6:.0f}"
         f" raised; each gland {volume / 2e-6:.0f} cm3 ({volume / whole:.0%})")  # fmt: skip
-    return raised, outer, W, (top, bottom, faces), share
+    return raised, outer, W, (top, bottom, faces), share, breast.held(foot)
 
 
 def _depots(cover):
