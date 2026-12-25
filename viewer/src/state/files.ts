@@ -12,6 +12,7 @@ export interface Shelf {
   name: string;
   opened: Opened | null;
   problem: string;
+  flat?: boolean; // listed among the examples, not as a file of its own
 }
 
 /** A motion file of the library as it is read, with the frames of its clips where they lie baked beside it. */
@@ -19,6 +20,7 @@ export interface Shelved {
   name: string;
   text: string;
   baked?: (clip: string) => Promise<Baked | null>;
+  flat?: boolean;
 }
 
 /**
@@ -30,6 +32,7 @@ export async function readLibrary(folder: string, progress?: (share: number) => 
   const index = (answer.ok ? await answer.json() : { files: [] }) as {
     files: string[];
     baked?: Record<string, string[]>;
+    flat?: boolean;
   };
   let read = 0;
   return Promise.all(
@@ -40,7 +43,7 @@ export async function readLibrary(folder: string, progress?: (share: number) => 
       progress?.(++read / index.files.length);
       const baked = async (clip: string) =>
         index.baked?.[name]?.includes(clip) ? readBaked(`${folder}${name.replace(/\.json$/, "")}/${clip}`) : null;
-      return { name, text, baked };
+      return { name, text, baked, flat: index.flat };
     }),
   );
 }
@@ -64,6 +67,7 @@ export interface Origin {
   poses: string[];
   clips: string[]; // the open file's without the one of the clip being made's name, which saving replaces
   hung: string[]; // its poses whose limbs hang in the pipeline
+  mixed?: boolean; // the examples with a library's files among them, listed by the name shown
 }
 
 // What the motion files read of their figure: its data, the file open, the setup on stage and the own pose.
@@ -107,9 +111,9 @@ export class MotionFiles {
   }
 
   /** A file of the library opened on top of the examples, or why it cannot be shown. */
-  read({ name, text, baked }: Shelved): Shelf {
+  read({ name, text, baked, flat }: Shelved): Shelf {
     try {
-      return { name, opened: this.#read(text, name, baked), problem: "" };
+      return { name, opened: this.#read(text, name, baked), problem: "", flat };
     } catch (problem) {
       return { name, opened: null, problem: (problem as Error).message };
     }
@@ -156,7 +160,7 @@ export class MotionFiles {
 
   /**
    * The lists of poses and clips: the open file's, each library file's and the examples, each by key. What a library file
-   * has by an example's name stands in the example's place.
+   * has by an example's name stands in the example's place, and what a flat one has among the examples.
    */
   get origins(): Origin[] {
     const listed = (id: string, name: string, problem: string, file: Opened | null, at: string): Origin => ({
@@ -175,15 +179,17 @@ export class MotionFiles {
     const shelves = this.library.map((s) =>
       listed(LIBRARY + s.name, s.name, s.problem, s.opened, `${LIBRARY}${s.name}/`),
     );
+    const flat = shelves.filter((_, i) => this.library[i].flat);
     const left = (names: string[], kind: "poses" | "clips") => {
       const taken = new Set(shelves.flatMap((shelf) => shelf[kind].map(nameOf)));
-      return names.filter((name) => !taken.has(name));
+      return [...flat.flatMap((shelf) => shelf[kind]), ...names.filter((name) => !taken.has(name))];
     };
     return [
       ...(opened ? [{ ...opened, clips: opened.clips.filter((clip) => clip !== made) }] : []),
-      ...shelves,
+      ...shelves.filter((shelf) => !flat.includes(shelf)),
       {
         ...listed("examples", "", "", null, ""),
+        ...(flat.length && { mixed: true, hung: flat.flatMap((shelf) => shelf.hung) }),
         poses: left(Object.keys(this.#figure.meta.poses), "poses"),
         clips: left(
           this.#figure.meta.clips.map((c) => c.name),

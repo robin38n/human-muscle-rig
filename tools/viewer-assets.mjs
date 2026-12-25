@@ -99,6 +99,10 @@ export function libraryFolders({ publish = false } = {}) {
   return !publish && own.some((f) => existsSync(f)) ? own : BODIES.map((id) => motionOf(id));
 }
 
+// Whether the viewer lists what these folders hold among the examples, in one list: the repository's own files. Those of
+// a library keep a row each.
+export const flatOf = (folders) => folders.every((folder) => BODIES.some((id) => motionOf(id) === folder));
+
 // The clips of a motion file whose frames lie baked beside it (tools/bake-motion.mjs), by name: none where they were
 // baked on another skeleton than the model shown, for the viewer then places them itself.
 export function bakedBeside(folder, file, skeleton) {
@@ -182,7 +186,8 @@ export function syncAssets({ publish = false } = {}) {
   const shelfOf = (id) => (id === BODIES[0] ? shelf : join(shelf, id));
   const keepShelf = new Set();
   for (const id of BODIES) mkdirSync(shelfOf(id), { recursive: true });
-  for (const folder of libraryFolders({ publish })) {
+  const folders = libraryFolders({ publish });
+  for (const folder of folders) {
     if (!existsSync(folder)) continue;
     const files = readdirSync(folder).filter((f) => extname(f) === ".json" && isMotion(join(folder, f)));
     for (const file of files.sort()) {
@@ -208,7 +213,7 @@ export function syncAssets({ publish = false } = {}) {
   for (const [id, files] of shelved) {
     const idx = join(shelfOf(id), "index.json");
     keepShelf.add(idx);
-    writeIfChanged(idx, JSON.stringify({ files, baked: baked.get(id) }) + "\n");
+    writeIfChanged(idx, JSON.stringify({ files, baked: baked.get(id), flat: flatOf(folders) }) + "\n");
   }
   pruneDir(shelf, keepShelf);
   const count = [...shelved.values()].flat().length;

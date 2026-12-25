@@ -27,6 +27,21 @@ describe("the lists of poses and moves", () => {
     ]);
   });
 
+  it("show the examples with a library's files among them by the names shown, whatever file each is from", () => {
+    const shownAs: Record<string, string> = {
+      "library/one.json/arm_reach": "Reach",
+      "library/two.json/side_sit": "Side sit",
+      stand: "On both feet",
+      plank: "Plank",
+    };
+    const mixed = { ...origin("examples", Object.keys(shownAs)), mixed: true };
+    const name = (key: string) => shownAs[key];
+    const keys = ["stand", "plank", "library/one.json/arm_reach", "library/two.json/side_sit"];
+    expect(listed([mixed], "poses", "", name)).toEqual([{ id: "examples", keys }]);
+    expect(shelved([mixed], "poses", "", name).keysOf(mixed)).toEqual(keys);
+    expect(shelved([mixed], "poses", "s", name).keysOf(mixed)).toEqual([keys[0], keys[3]]);
+  });
+
   it("show the open file, the library's files and the examples apart, each with the keys the filter leaves", () => {
     const all = [origin("file", ["mine"]), ...origins];
     const whole = shelved(all, "poses", "", (key) => key);

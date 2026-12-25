@@ -166,7 +166,9 @@
     {/if}
     {#if shelves.length || (library && !filter)}
       <div role="group" aria-label={t(lang, "library")} aria-busy={library && !library.problem}>
-        <div class="list-head" aria-hidden="true"><span>{t(lang, "library")}</span></div>
+        {#if !waits}
+          <div class="list-head" aria-hidden="true"><span>{t(lang, "library")}</span></div>
+        {/if}
         {#each waits ? [] : shelves as shelf (shelf.id)}
           {@const n = keysOf(shelf).length}
           <Shelf

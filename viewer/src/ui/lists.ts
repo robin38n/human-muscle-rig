@@ -18,10 +18,16 @@ export interface Group {
   keys: string[];
 }
 
+/** The keys of an origin in the order they are listed: as its file has them, a mixed one's by the name shown. */
+export function ordered(origin: Origin, kind: Kind, name: (key: string) => string): string[] {
+  const keys = origin[kind];
+  return origin.mixed ? [...keys].sort((a, b) => name(a).localeCompare(name(b))) : keys;
+}
+
 /** The poses or clips of every origin that the filter leaves, by key; `name` is a key's name as shown. */
 export function listed(origins: Origin[], kind: Kind, filter: string, name: (key: string) => string): Group[] {
   const kept = (key: string) => !filter.trim() || matches(filter, name(key), nameOf(key));
-  return origins.map((o) => ({ id: o.id, keys: o[kind].filter(kept) })).filter((g) => g.keys.length);
+  return origins.map((o) => ({ id: o.id, keys: ordered(o, kind, name).filter(kept) })).filter((g) => g.keys.length);
 }
 
 /**
@@ -37,7 +43,7 @@ export function shelved(origins: Origin[], kind: Kind, filter: string, name: (ke
     shelves: shown.filter((o) => o.id !== "file" && o.id !== "examples"),
     examples: shown.find((o) => o.id === "examples"),
     total: origins.reduce((n, o) => n + o[kind].length, 0),
-    keysOf: (origin: Origin) => (filter ? (kept.get(origin.id) ?? []) : origin[kind]),
+    keysOf: (origin: Origin) => kept.get(origin.id) ?? [],
   };
 }
 

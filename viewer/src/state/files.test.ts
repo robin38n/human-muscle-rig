@@ -369,6 +369,29 @@ describe.skipIf(!meta || !examples || !surfaces)("starting points and the librar
     expect(v.figure.poses[BOXED].setup).toBe("crate");
   });
 
+  it("lists what a flat library holds among the examples, and by itself only a file that cannot be shown", () => {
+    const flat = library.map((file) => ({ ...file, flat: true }));
+    const { v } = viewer(m, "full", new Map(), {
+      motion: examples!,
+      surface: (name) => surfaces![name],
+      library: flat,
+    });
+    const [broken, examplesToo, ...more] = v.figure.motion.origins;
+    expect([broken.id, more]).toEqual(["library/broken.json", []]);
+    expect(examplesToo).toEqual({
+      id: "examples",
+      name: "",
+      problem: "",
+      poses: [
+        ...["reach_up", "stand", "boxed"].map((pose) => "library/shelf.json/" + pose),
+        ...Object.keys(m.poses).filter((pose) => pose !== "stand"),
+      ],
+      clips: [REACH, ...m.clips.map((c) => c.name)],
+      hung: [],
+      mixed: true,
+    });
+  });
+
   it("shows the pose chosen where an example, a library file and the open file have its name, and saves that one", () => {
     const { v, figures } = shelved();
     v.figure.motion.openFile(JSON.stringify(MINE), "mine.json");

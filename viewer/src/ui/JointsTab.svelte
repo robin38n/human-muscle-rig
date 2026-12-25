@@ -23,6 +23,7 @@
   import OpenFile from "./OpenFile.svelte";
   import Outside from "./Outside.svelte";
   import { STARTS, handleColor, isPivot, jointRows } from "./joints";
+  import { ordered } from "./lists";
   import { phone } from "./phone.svelte";
   import { tip } from "./tip";
 
@@ -95,7 +96,7 @@
           </optgroup>
           {#each origins as origin (origin.id)}
             <optgroup label={origin.id === "examples" ? t(lang, "examples") : origin.name}>
-              {#each origin.poses as key (key)}
+              {#each ordered(origin, "poses", (key) => poseName(lang, key)) as key (key)}
                 <option value={key}>{poseName(lang, key)}</option>
               {/each}
             </optgroup>

@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
 
 // What the shot tool removes from the folder it renders into, and the library a viewer takes along
 // (tools/viewer-assets.mjs, used by tools/viewer-shots.mjs and `pnpm viewer:build`).
-const { bakedBeside, libraryFolders, pruneShots, servedFiles } = await import(
+const { bakedBeside, flatOf, libraryFolders, pruneShots, servedFiles } = await import(
   new URL("../../tools/viewer-assets.mjs", import.meta.url).href
 );
 const { BODIES, filesOf } = await import(new URL("../../tools/body.mjs", import.meta.url).href);
@@ -104,6 +104,13 @@ describe("the library of a viewer to put online", () => {
     expect(libraryFolders({ publish: true })).toEqual([resolve("/moves")]);
     vi.stubEnv("VIEWER_LIBRARY", "");
     expect(libraryFolders({ publish: true })).toEqual([]);
+  });
+
+  it("is one list with the examples where it is the repository's, and a row for each file where it is another", () => {
+    vi.stubEnv("VIEWER_LIBRARY", undefined);
+    expect(flatOf(libraryFolders({ publish: true }))).toBe(true);
+    vi.stubEnv("VIEWER_LIBRARY", "/moves");
+    expect(flatOf(libraryFolders())).toBe(false);
   });
 
   it("takes the baked frames beside a file that were baked on the skeleton shown", () => {
