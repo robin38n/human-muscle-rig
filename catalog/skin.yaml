@@ -12,7 +12,7 @@
 cuts: {head: 21.5, hand: 12, foot: 61}     # head: under the jaw's lowest point; hand: over the carpal bones; foot: over the
                                            # end of the tibia
 
-clear:                     # how far the skin stays off what it covers, before the layers are fitted (cover.py)
+clear:                     # how far the skin stays off what it covers, before the layers are fitted (cover_skin.py)
   # as much as the thinnest skin and fat need (1.35), but over the muscles round eyes, nose and mouth, where there is no fat
   head: {rest: 1.5, tarsal_plates: 0.4, extraocular_muscles: null, auricle: null, orbicularis_oculi: 0.5,
          orbicularis_oris: 0.6, nasal_cartilages: 0.6, nasalis: 0.6, levator_labii_superioris_alaeque_nasi: 0.6,

@@ -63,7 +63,8 @@ class _Patch:
         self.edges = np.unique(np.concatenate([self.edges, self.edges[:, ::-1]]), axis=0)
 
     def spread(self, P, width):
-        """The Laplacian of the patch as it lies at P, by which values even out over `width`, as in cover._diffuse."""
+        """The Laplacian of the patch as it lies at P, by which values even out over `width`, as in
+        cover_skin._diffuse."""
         i, j = self.edges.T
         rates = (width**2 / np.bincount(i, minlength=len(P)))[i] / np.maximum(((P[i] - P[j]) ** 2).sum(axis=1), 1e-12)
         graph = coo_matrix((rates, (i, j)), shape=(len(P), len(P))).tocsc()

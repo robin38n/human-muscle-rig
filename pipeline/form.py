@@ -10,6 +10,7 @@ whose measure would take more keeps what it has over. Head, hands and feet stay.
 """
 
 import functools
+import pickle
 
 import numpy as np
 from scipy import ndimage
@@ -18,7 +19,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import ConvexHull
 
-from . import bodies, meshops, subcutis
+from . import bodies, cover_steps, kept, meshops, subcutis, trace
 from .paths import BODIES, BODY
 
 EVERY = 0.006  # shares of her stature between the heights she is measured at
@@ -88,10 +89,11 @@ def _section(V, F, share, limb):
 @functools.cache
 def _his_skin():
     """The male body's own skin as built: (vertices, faces)."""
-    from . import cover
-
-    skin = cover.build(body=BODIES[0]).layers["skin"]
-    return skin.V.astype(np.float64), skin.F.astype(np.int64)
+    with trace.aside():  # she takes this file of his cover alone: his hair and his light are no part of her outline
+        *_, surface = cover_steps.run(body=BODIES[0])
+    trace.took(kept.where("cover", BODIES[0]), [surface])
+    V, F = pickle.loads(surface.read_bytes())
+    return V.astype(np.float64), F.astype(np.int64)
 
 
 def _asked(limb, places):

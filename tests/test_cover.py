@@ -14,6 +14,8 @@ from pipeline import (
     catalog,
     closed,
     cover,
+    cover_fat,
+    cover_skin,
     detail,
     drape,
     kept,
@@ -57,16 +59,16 @@ def test_a_point_of_the_midline_stays_on_it():
     V, F = meshops.symmetrize_x(*sphere(0.2))
     middle = V[:, 0] == 0
     V[middle, 0] = np.resize([3e-19, -3e-19], middle.sum())  # as a move along smoothed normals leaves them
-    _, N = cover._symmetric(V, F)
+    _, N = cover_skin._symmetric(V, F)
     assert middle.sum() > 10 and not V[middle, 0].any() and not N[middle, 0].any()
 
 
 def test_the_light_is_evened_out_over_wide_faces_and_kept_where_they_are_fine():
     V, F = sphere(0.2)
     true = V / np.linalg.norm(V, axis=1, keepdims=True)
-    rough = cover._unit(true + np.random.default_rng(0).normal(0, 0.1, V.shape))
+    rough = cover_skin._unit(true + np.random.default_rng(0).normal(0, 0.1, V.shape))
     fine = V[:, 1] > 0
-    even = cover._calmed(V, F, rough, fine, 0.03)
+    even = cover_fat._calmed(V, F, rough, fine, 0.03)
     assert np.allclose(even[fine], rough[fine])
     off = [np.linalg.norm(N - true, axis=1)[V[:, 1] < -0.05].mean() for N in (even, rough)]
     assert off[0] < 0.6 * off[1]
@@ -76,13 +78,13 @@ def test_the_faces_themselves_come_to_lie_as_the_evened_light_says():
     # RealityKit works the normals of a skinned mesh out from its faces, whatever the file gives
     V, F = meshops.symmetrize_x(*sphere(0.2))
     out = V / np.linalg.norm(V, axis=1, keepdims=True)
-    mirror, _ = cover._symmetric(V, F)
+    mirror, _ = cover_skin._symmetric(V, F)
     bumps = np.random.default_rng(0).normal(0, 0.0004, len(V))
     V = V + (bumps + bumps[mirror])[:, None] * out
     fine = V[:, 1] > 0
-    mirror, N = cover._symmetric(V, F)
-    calm = cover._calm(V, F, N, mirror, fine, 0.03)
-    assert np.allclose(calm[fine], V[fine]) and np.linalg.norm(calm - V, axis=1).max() <= cover.BUMP + 1e-9
+    mirror, N = cover_skin._symmetric(V, F)
+    calm = cover_fat._calm(V, F, N, mirror, fine, 0.03)
+    assert np.allclose(calm[fine], V[fine]) and np.linalg.norm(calm - V, axis=1).max() <= cover_fat.BUMP + 1e-9
     off = [np.linalg.norm(meshops.vertex_normals(P, F) - out, axis=1)[V[:, 1] < -0.05].mean() for P in (calm, V)]
     assert off[0] < 0.7 * off[1]
 
@@ -185,9 +187,9 @@ def test_blending_does_not_jump_across_a_fold():
     points = np.vstack([V, V + [0.0101, 0, 0]])  # two surfaces 0.1 mm apart
     faces = np.vstack([F, F + len(V)])
     value = np.repeat([0.0, 1.0], len(V))
-    assert np.allclose(cover._diffuse(points, faces, value, 0.03), value)
+    assert np.allclose(cover_skin._diffuse(points, faces, value, 0.03), value)
     value[0] = 1
-    mixed = cover._diffuse(points, faces, value, 0.03)
+    mixed = cover_skin._diffuse(points, faces, value, 0.03)
     assert np.all((0 < mixed[: len(V)]) & (mixed[: len(V)] < 1))
     assert np.allclose(mixed[len(V) :], 1)
 
@@ -200,7 +202,7 @@ def test_what_stands_before_a_straight_front_is_cut_and_the_front_stays():
     padded = thigh.copy()
     padded[:, 6:14, :45] = True
     cut = padded.copy()
-    taken = cover._straight_front(cut, 2, 16, np.array([20.0, 0, 0, 0, 0, 0]))
+    taken = cover_skin._straight_front(cut, 2, 16, np.array([20.0, 0, 0, 0, 0, 0]))
     assert (cut[1:5] == thigh[1:5]).all() and taken == (padded & ~cut).sum() > 0
     assert (cut[0] == padded[0]).all()  # as far as is spared
     assert (cut[5] <= padded[5]).all() and not (cut[5] & ~thigh[4]).any()
@@ -672,7 +674,7 @@ def test_the_skin_s_faces_follow_the_furrows_of_its_relief():
         slope = 60 * V[:, 1] * np.exp(-((V[:, 1] / 0.008) ** 2))
         return slope[:, None] * (np.array([0.0, 1.0, 0.0]) - N[:, 1:2] * N)
 
-    V2, F2 = cover._following(V, F, lean)
+    V2, F2 = cover_skin._following(V, F, lean)
     assert meshops.edge_stats(F2) == (0, 0) and len(closed.mirror_map(V2)) == len(V2)
     new = np.abs(V2[cKDTree(V).query(V2)[0] > 1e-9, 1])
     assert len(new) > 50 and new.max() < 0.03  # none far from it
@@ -680,7 +682,7 @@ def test_the_skin_s_faces_follow_the_furrows_of_its_relief():
     def missed(V, F):
         N, (i, j) = meshops.vertex_normals(V, F), meshops.edges_of(F)[0].T
         at = lean(V, N)
-        return np.linalg.norm(lean((V[i] + V[j]) / 2, cover._unit(N[i] + N[j])) - (at[i] + at[j]) / 2, axis=1)
+        return np.linalg.norm(lean((V[i] + V[j]) / 2, cover_skin._unit(N[i] + N[j])) - (at[i] + at[j]) / 2, axis=1)
 
     assert missed(V2, F2).max() < missed(V, F).max() / 2
 
@@ -691,7 +693,8 @@ def test_the_skin_sees_how_far_the_other_side_of_a_fold_is():
     middle, away = np.array([[-0.002, 0.012, 0.011]]), np.array([[-0.02, 0.012, 0.011]])
     V, faces = np.concatenate([P, Q, middle, away]), np.concatenate([F, G + len(P)])
     N = np.concatenate([np.tile([0.0, 0.0, 1.0], (len(V) - 2, 1)), [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0]]])
-    assert np.isclose(cover._ahead(V, faces, N)[-2], 0.004, atol=1e-5) and np.isinf(cover._ahead(V, faces, N)[-1])
+    ahead = cover_fat._ahead(V, faces, N)
+    assert np.isclose(ahead[-2], 0.004, atol=1e-5) and np.isinf(ahead[-1])
 
 
 def test_a_slanted_column_keeps_its_volume():
@@ -729,7 +732,7 @@ def test_her_breasts_are_smooth_and_face_the_front_at_every_height(built):
     inside = F[(foot["s"][F] < 1).all(axis=1)]
     normal = np.cross(V[inside[:, 1]] - V[inside[:, 0]], V[inside[:, 2]] - V[inside[:, 0]])
     normal /= np.linalg.norm(normal, axis=1, keepdims=True)
-    across = cover._neighbours(F, len(V))[(foot["s"][F] < 1).all(axis=1)]
+    across = cover_fat._neighbours(F, len(V))[(foot["s"][F] < 1).all(axis=1)]
     face_normal = np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]])
     face_normal /= np.linalg.norm(face_normal, axis=1, keepdims=True)
     bend = np.degrees(np.arccos(np.clip(np.einsum("nd,nkd->nk", normal, face_normal[across]), -1, 1)))

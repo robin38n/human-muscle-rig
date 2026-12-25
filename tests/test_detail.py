@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from scipy import ndimage
 
-from pipeline import bp3d, catalog, cover, detail, eyes, lattice, lids, meshops, solids, voxel
+from pipeline import bp3d, catalog, cover_fat, cover_skin, detail, eyes, lattice, lids, meshops, solids, voxel
 from pipeline.paths import BODIES, build_of
 
 from .shapes import box, needs_source, with_blender
@@ -97,7 +97,7 @@ def test_each_structure_gets_the_distance_written_for_it():
         layers[sid] = SimpleNamespace(V=V, F=F, cell=np.full(len(V), structures[sid].cell))
     instances = [SimpleNamespace(cell=s.cell, structure=s) for s in structures.values()]
     m = SimpleNamespace(layers=layers, instances=instances, structure_limb=[0, 0, 0, 0, 0, 1, 2])
-    drawn = cover.drawn_parts(SimpleNamespace(number={sid: k for k, sid in enumerate(ids)}), m)
+    drawn = cover_skin.drawn_parts(SimpleNamespace(number={sid: k for k, sid in enumerate(ids)}), m)
     clear = detail.spec()["clear"]
     given = {part: sorted(distance * 1000 for _, _, distance in found) for part, found in drawn.items()}
     # the muscles of the eye and the ear are left out, and the eyes, which shape the skin themselves
@@ -202,7 +202,7 @@ def test_there_is_no_fat_under_eyes_lips_nose_ears_and_nails():
     assert detail.bare(none).all()
     some = np.array([(-30, 1585, 160), (-60, 1470, 140), (-20, 1425, 180), (-100, 1200, 120), (-260, 760, 150),
                      (-80, -80, 60)]) / 1000  # fmt: skip
-    assert not detail.bare(some).any() and not detail.bare(some, cover.BARE_ROUND).any()
+    assert not detail.bare(some).any() and not detail.bare(some, cover_fat.BARE_ROUND).any()
 
 
 @built

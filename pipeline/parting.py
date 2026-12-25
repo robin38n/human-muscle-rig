@@ -13,7 +13,7 @@ from scipy import ndimage
 
 from . import parallel, voxel
 
-ROOM = 0.0036  # metres from the sheet midway to the structures of either side, which cover.py asks for
+ROOM = 0.0036  # metres from the sheet midway to the structures of either side, which cover_skin.py asks for
 REACH = 0.018  # metres from the sheet from which on nothing moves
 ENDS = 0.25, 0.32  # shares of the way from shoulder to elbow between which the room begins
 WHERE = 0.18, 0.75  # and those between which the two are looked at

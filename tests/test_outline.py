@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from scipy.spatial import cKDTree
 
-from pipeline import cover, meshops, outline, rig, subcutis, voxel
+from pipeline import cover_skin, meshops, outline, rig, subcutis, voxel
 from pipeline.paths import BODIES, build_of
 
 from .shapes import box
@@ -63,7 +63,7 @@ def test_the_deeper_what_lies_beneath_the_softer_it_shows_and_the_long_forms_sta
     far_from = SimpleNamespace(positions=np.arange(3 * len(names)).reshape(-1, 3) + 9.0, index=names.index)
 
     def left(depth):
-        diffuse = functools.partial(cover._diffuse, V, F)
+        diffuse = functools.partial(cover_skin._diffuse, V, F)
         out = outline.softened(V, np.full(len(V), depth), np.ones(len(V)), mirror, far_from, diffuse)
         middle = out.reshape(*x.shape, 3)[:, n // 2, 2]
         line = np.arange(-n, n + 1) * step
