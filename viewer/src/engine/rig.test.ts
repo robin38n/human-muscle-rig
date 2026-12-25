@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { meta } from "./built";
-import type { Quat } from "./meta";
+import type { Meta, Quat } from "./meta";
 import { Rig, fromRotations } from "./rig";
 import { drag, gripOf, handlePoint, handles, setGrip } from "./solver";
 

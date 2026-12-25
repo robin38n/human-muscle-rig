@@ -25,7 +25,7 @@ from . import (
     stretch,
     tables,
 )
-from .paths import BODY, CARRIED, RIG, ROOT, lite_files
+from .paths import BODY, CARRIED, RIG, ROOT, complete_files, cover_files, face_files, lite_files
 
 SIDE = {"r": "right", "l": "left", "m": "midline"}
 ROLES = ("drives", "assists", "holds")  # the roles `use` gives; `stretched` comes from the pose
@@ -45,21 +45,6 @@ def _fma(structure, side):
         name = re.sub(r"\bright\b", "left", part.name) if side == "l" else part.name
         ids.add(_concepts().get(name) or _concepts()[part.name])
     return sorted(ids, key=lambda s: int(s[3:]))
-
-
-def face_files(name):
-    """The files of what makes the face beneath the skin (pack.py)."""
-    return {"glb": f"{name}.face.glb", "glbMeshopt": f"{name}.face.meshopt.glb", "usdz": f"{name}.face.usdz"}
-
-
-def cover_files(name):
-    """The files of the skin with its hair and the fat beneath it (cover.py)."""
-    return {"glb": f"{name}.cover.glb", "glbMeshopt": f"{name}.cover.meshopt.glb", "usdz": f"{name}.cover.usdz"}
-
-
-def complete_files(name):
-    """The files with all of it: the figure, its face and what covers both."""
-    return {"glb": f"{name}.complete.glb", "usdz": f"{name}.complete.usdz"}
 
 
 def clip_files(name, clip):

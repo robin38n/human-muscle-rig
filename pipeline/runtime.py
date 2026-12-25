@@ -10,8 +10,19 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 
-from . import kept, metadata, parallel, stages, trace
-from .paths import BODIES, BUILD, DIST, NAME, ROOT, build_of, lite_files
+from . import kept, parallel, stages, trace
+from .paths import (
+    BODIES,
+    BUILD,
+    DIST,
+    NAME,
+    ROOT,
+    build_of,
+    complete_files,
+    cover_files,
+    face_files,
+    lite_files,
+)
 
 # what the viewer is built from, as tools/viewer-session.mjs keys its bundle (BUNDLE_INPUTS)
 VIEWER = (
@@ -25,7 +36,7 @@ VIEWER = (
 # and what of it the skin checks run in Node, without a bundle (tools/viewer-skin-check.mjs): the engine's loading and
 # posing of a model, and the three.js it runs on
 ENGINE = (
-    *(f"viewer/src/engine/{name}.ts" for name in ("model", "meta", "palette", "roles", "shade")),
+    *(f"viewer/src/engine/{name}.ts" for name in ("model", "meta", "palette", "roles")),
     "viewer/package.json",
     "pnpm-lock.yaml",
 )
@@ -182,7 +193,7 @@ def _web():
                     DIST / f"{NAME}.meshopt.glb",
                     DIST / lighter["glb"],
                     DIST / lighter["glbMeshopt"],
-                    *(DIST / files(NAME)["glbMeshopt"] for files in (metadata.face_files, metadata.cover_files)),
+                    *(DIST / files(NAME)["glbMeshopt"] for files in (face_files, cover_files)),
                 ),
                 *_setup_files("glb"),
             ),
@@ -208,12 +219,12 @@ def _web():
                 f"reference-{of}.json",
                 f"web-skin-check-{of}-meshopt.json",
             )
-            for of, files in (("face", metadata.face_files), ("cover", metadata.cover_files))
+            for of, files in (("face", face_files), ("cover", cover_files))
         ),
         skin_task(
             "web-skin-complete",
             ("--complete",),
-            metadata.complete_files(NAME)["glb"],
+            complete_files(NAME)["glb"],
             "reference-complete.json",
             "web-skin-check-complete.json",
         ),
@@ -240,7 +251,7 @@ def _realitykit():
         return []
     binary, sources, script = _checker()
     meta, fixtures = DIST / f"{NAME}.json", BUILD / "verify"
-    lighter, cover = lite_files(NAME), DIST / metadata.cover_files(NAME)["usdz"]
+    lighter, cover = lite_files(NAME), DIST / cover_files(NAME)["usdz"]
     macos = platform.mac_ver()[0]
     rk_files = [
         *sources,

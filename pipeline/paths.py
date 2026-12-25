@@ -41,3 +41,18 @@ def lite_files(name):
         "usdz": f"{name}.lite.usdz",
         "usdzNoClips": f"{name}.lite.noclips.usdz",
     }
+
+
+def face_files(name):
+    """The files of what makes the face beneath the skin (pack.py)."""
+    return {"glb": f"{name}.face.glb", "glbMeshopt": f"{name}.face.meshopt.glb", "usdz": f"{name}.face.usdz"}
+
+
+def cover_files(name):
+    """The files of the skin with its hair and the fat beneath it (cover.py)."""
+    return {"glb": f"{name}.cover.glb", "glbMeshopt": f"{name}.cover.meshopt.glb", "usdz": f"{name}.cover.usdz"}
+
+
+def complete_files(name):
+    """The files with all of it: the figure, its face and what covers both."""
+    return {"glb": f"{name}.complete.glb", "usdz": f"{name}.complete.usdz"}
