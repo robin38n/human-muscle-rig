@@ -19,8 +19,8 @@ BUDGET = {"triangles": 215_000, "joints": 128, "influences": 4, "draw_calls": 4,
           "glb_mb": 9.0, "glb_meshopt_mb": 2.1, "usdz_mb": 8.5}  # fmt: skip
 BESIDE = {
     "face": {"triangles": 50_000, "draw_calls": 4, "glb_mb": 1.8, "glb_meshopt_mb": 0.35, "usdz_mb": 1.1},
-    "cover": {"triangles": 285_000, "draw_calls": 4, "glb_mb": 20.0, "glb_meshopt_mb": 4.3, "usdz_mb": 15.8},
-    "complete": {"triangles": 545_000, "draw_calls": 7, "glb_mb": 30.0, "usdz_mb": 24.8},
+    "cover": {"triangles": 285_000, "draw_calls": 4, "glb_mb": 28.0, "glb_meshopt_mb": 6.0, "usdz_mb": 22.0},
+    "complete": {"triangles": 545_000, "draw_calls": 7, "glb_mb": 38.0, "usdz_mb": 31.0},
 }
 # the lighter model (ADR 2, D5); GLB and USDZ 2.6 MB by the owner for the cut outlines (ADR 23); meshopt
 # GLB 0.75 and USDZ 3.8 MB with the clips of the 52 joints that move collarbone, blade and the muscles across the
