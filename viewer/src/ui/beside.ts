@@ -13,8 +13,9 @@ const PAD = 4; // the rail's padding: a flyout's top in line with the rail's edg
 /**
  * Where a flyout of the rail goes, relative to its button: beside the rail with its top in line with the button's,
  * moved up where it would pass the stage's foot and to the left (over the rail) where it would pass the stage's right
- * edge. A rail in the right half of the stage has it on its left. `player`: the top of what plays a clip at the stage's
- * foot, which it leaves in view where there is room.
+ * edge. A rail in the right half of the stage has it on its left, or on its right, over what lies beside the stage, where
+ * it would lie on the figure and the page (`edge`: its right edge) has room for it. `player`: the top of what plays a clip
+ * at the stage's foot, which it leaves in view where there is room.
  */
 export function placeBeside(
   button: Box,
@@ -22,11 +23,17 @@ export function placeBeside(
   stage: Box,
   size: { width: number; height: number },
   player = stage.bottom,
+  edge = stage.right,
 ) {
   const foot = (stage.top + EDGE + size.height + EDGE > player ? stage.bottom : player) - EDGE;
-  const mirrored = rail.left + rail.right > stage.left + stage.right;
-  let left = mirrored ? Math.max(stage.left + EDGE, rail.left - GAP - size.width) : rail.right + GAP;
-  if (left + size.width > stage.right - EDGE) left = Math.max(stage.left + EDGE, stage.right - EDGE - size.width);
+  const after = rail.right + GAP;
+  let left = Math.max(stage.left + EDGE, Math.min(after, stage.right - EDGE - size.width));
+  const middle = (stage.left + stage.right) / 2;
+  if (rail.left + rail.right > 2 * middle) {
+    const before = rail.left - GAP - size.width;
+    const onFigure = before < middle + (stage.bottom - stage.top) / 7; // as far as one that stands reaches
+    left = onFigure && after + size.width <= edge - EDGE ? after : Math.max(stage.left + EDGE, before);
+  }
   let top = button.top - PAD;
   if (top + size.height > foot) top = Math.max(stage.top + EDGE, foot - size.height);
   return { left: left - button.left, top: top - button.top };
@@ -58,6 +65,7 @@ export function beside(node: HTMLElement) {
       stage.getBoundingClientRect(),
       { width: node.offsetWidth, height: node.offsetHeight },
       stage.querySelector(".transport")?.getBoundingClientRect().top,
+      document.documentElement.clientWidth,
     );
     node.style.left = `${at.left}px`;
     node.style.top = `${at.top}px`;

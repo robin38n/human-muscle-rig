@@ -115,6 +115,11 @@
     gap: 6px 12px;
     padding: 10px 10px 8px 12px;
   }
+  @container stage (max-height: 376px) {
+    .view-grid {
+      row-gap: 2px;
+    }
+  }
   .name {
     color: var(--ink-2);
   }

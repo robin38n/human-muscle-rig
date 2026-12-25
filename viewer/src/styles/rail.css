@@ -211,14 +211,9 @@
   margin: 0;
 }
 /* a flyout beside the rail (ui/beside.ts places it): the menus' look */
-.rail .popover {
+:is(.rail, .view-tools) .popover {
   top: -4px;
   left: calc(var(--edge, 100%) + 8px);
-}
-.view-tools .popover {
-  top: -4px;
-  left: auto;
-  right: calc(100% + 12px);
 }
 :is(.rail, .view-tools) .popover .seg {
   padding: 2px;
@@ -230,8 +225,15 @@
   padding: 0 10px;
   border-radius: var(--radius);
 }
+/* as wide as its words wherever it goes, over the panel too, and no higher than the page */
 .rail-item.view-menu .popover {
+  width: max-content;
+  max-height: calc(100vh - 24px);
   padding: 0;
+  overflow-y: auto;
+}
+.stage:has(.view-menu > .popover) {
+  z-index: 1;
 }
 /* the view mode: the three, why some are not offered, and the options of X-ray */
 .rail .mode .popover {
@@ -307,6 +309,16 @@
 .stage-note .link {
   flex: none;
   min-height: 24px;
+}
+/* in two lines it still ends above the figure's head */
+@container stage (max-width: 480px) {
+  .stage-note {
+    left: 102px;
+    right: 112px;
+  }
+  .stage-note p {
+    padding-block: 3px;
+  }
 }
 /* as many columns as keep the rail clear of the player at the stage's foot */
 @container (max-height: 556px) {

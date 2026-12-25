@@ -12,7 +12,12 @@
 </script>
 
 <Seg
-  options={MODES.map((mode) => ({ id: mode, text: t(lang, mode), off: !viewer.modes.includes(mode) }))}
+  options={MODES.map((mode) => ({
+    id: mode,
+    text: t(lang, mode),
+    note: mode === "isolate" ? t(lang, "isolateNote") : undefined,
+    off: !viewer.modes.includes(mode),
+  }))}
   value={viewer.mode}
   onchoose={(mode) => viewer.chooseMode(mode)}
 />

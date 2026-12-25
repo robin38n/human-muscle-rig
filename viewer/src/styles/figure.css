@@ -54,6 +54,29 @@
   flex: none;
   font-size: var(--text-2);
 }
+/* The figure comes before the words: the first-visit line stands only where nothing else explains the picture, and on a
+   small stage only where nothing else is at the foot; there the legend is its colours alone. */
+.stage-foot:has(.legend) .keys-hint {
+  display: none;
+}
+@container stage (max-width: 480px) or (max-height: 556px) {
+  .stage-foot .legend {
+    grid-template-columns: 36px auto;
+    width: auto;
+    max-width: 180px;
+  }
+  .stage-foot .legend .ends {
+    display: none;
+  }
+  .stage-foot:has(.transport) .keys-hint {
+    display: none;
+  }
+}
+@container stage (max-height: 399px) {
+  .keys-hint {
+    display: none;
+  }
+}
 .transport {
   display: flex;
   align-items: center;
@@ -132,8 +155,12 @@
   }
 }
 @container (max-height: 276px) {
-  .stage-foot {
+  .stage-foot,
+  .corner {
     left: 138px;
+  }
+  :where(.full) .stage-foot {
+    left: 190px;
   }
 }
 /* the player closes up by the room it has */
@@ -154,6 +181,19 @@
   }
   .transport .seg button {
     padding: 0 5px;
+  }
+}
+@container foot (max-width: 275px) {
+  .transport {
+    gap: 4px;
+    padding-inline: 4px;
+  }
+  .transport .range {
+    min-width: 36px;
+  }
+  .transport .seg button {
+    min-width: 24px;
+    padding: 0 2px;
   }
 }
 

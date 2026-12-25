@@ -228,10 +228,7 @@ const UI = {
     "Marks the body's centre of mass, with a plumb line from the floor to above the figure",
     "Markiert den Schwerpunkt des Körpers, mit einem Lot vom Boden bis über die Figur",
   ],
-  isolateEmpty: [
-    "Isolate shows the bones and what is highlighted. Nothing is highlighted yet.",
-    "Isoliert zeigt die Knochen und was hervorgehoben ist. Noch ist nichts hervorgehoben.",
-  ],
+  isolateNote: ["The bones and what is highlighted, alone.", "Nur die Knochen und was hervorgehoben ist."],
   play: ["Play", "Abspielen"],
   pause: ["Pause", "Pause"],
   time: ["Time", "Zeit"],

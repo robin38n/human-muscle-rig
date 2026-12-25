@@ -40,7 +40,7 @@
     grid-column: 1 / -1;
     justify-self: stretch;
     display: grid;
-    grid-template-columns: repeat(2, minmax(max-content, 1fr));
+    grid-template-columns: auto auto;
     margin-top: 4px;
   }
   button {

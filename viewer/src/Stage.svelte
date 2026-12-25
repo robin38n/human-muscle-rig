@@ -33,6 +33,7 @@
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   let rail = $state(0); // how wide the rail is
+  let note = $state(0); // and how high the line of what is out of sight
   let stage: HTMLElement | undefined = $state();
   // the rail: unfolded at the first visit and as the window left it, folded at each entry into full screen (ui/fold.ts)
   const fold = new Fold(railShown(), rememberRail);
@@ -137,8 +138,8 @@
 {#if viewer.uiVisible}
   <div class="stage" class:quiet bind:this={stage} use:figureKeys={viewer.canvas}>
     <h1 class="sr-only">{t(lang, "pageTitle", { name: viewer.figure.meta.name })}</h1>
-    <Overlay {viewer} clear={12 + rail} />
-    <Away {viewer} listed={viewer.tab === "anatomy" && !phone.on && !full} />
+    <Overlay {viewer} clear={12 + rail} below={note} />
+    <Away {viewer} listed={viewer.tab === "anatomy" && !phone.on && !full} bind:height={note} />
     {#if phone.on}
       <button class="about-model" aria-haspopup="dialog" onclick={() => (about.open = true)}>
         <span class="product">

@@ -4,8 +4,8 @@
   import type { Viewer } from "../state.svelte";
   import { handleColor, isPivot, nearest } from "./joints";
 
-  // `clear`: the right edge of the rail of tools at the stage's left
-  let { viewer, clear }: { viewer: Viewer; clear: number } = $props();
+  // `clear`: the right edge of the rail of tools at the stage's left; `below`: how high the line at its top is, if any
+  let { viewer, clear, below }: { viewer: Viewer; clear: number; below: number } = $props();
   let dragging = false;
   // the handle under the pointer, in the pane it is in: the comparison draws every handle twice
   let hover: { id: string; pane: number } | null = $state(null);
@@ -47,9 +47,9 @@
   }
 
   // The name of a model sits at the top left corner of its pane, beside the rail where the pane starts at the stage's
-  // left edge, in line with the rail's first button.
+  // left edge, in line with the rail's first button, or under the line at the stage's top.
   const labelLeft = (x: number) => (x === 0 ? clear + 12 : x + 14);
-  const labelTop = (y: number) => (y === 0 ? 26 : y + 10);
+  const labelTop = (y: number) => (y === 0 ? (below ? 12 + below + 8 : 26) : y + 10);
 
   function down(e: PointerEvent, id: string, pane: number) {
     if (e.button !== 0) return;
