@@ -284,6 +284,7 @@
 }
 .phone .stage-note p {
   gap: 0 12px;
+  max-width: max(50cqw - 44px, 132px); /* beside the figure's head, not on it */
   padding: 0 12px;
 }
 .phone .stage-note span {
@@ -317,6 +318,12 @@
   grid-template-columns: 28px auto;
   width: auto;
   padding: 8px 12px;
+}
+/* a stage as low as over a sheet on the smallest screen has no room for more than the figure */
+@container stage (max-height: 240px) {
+  .phone .stage-foot .legend {
+    display: none;
+  }
 }
 .phone .keys-hint {
   padding: 6px 2px 6px 16px;
@@ -380,6 +387,7 @@
 }
 .view-tab .mode .seg button {
   flex: 1;
+  padding: 0 3px; /* the names side by side in the narrowest sheet */
 }
 .view-tab .mode .pick {
   display: grid;
@@ -413,16 +421,18 @@
   align-items: center;
   gap: 6px;
 }
-/* on the narrowest screen the longest names of the views go over two lines */
-@media (max-width: 339px) {
-  .phone .view-tab .views {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .phone .view-tab .views button {
-    padding-block: 4px;
-    text-align: start;
-    white-space: normal;
-  }
+/* where two names of views have no room side by side the longest go over two lines */
+.phone .view-tab .views {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.phone .view-tab .views button {
+  padding: 4px 8px;
+  hyphens: auto;
+  text-align: start;
+  white-space: normal;
+}
+.phone .view-tab .views button:last-child {
+  grid-column: 1 / -1; /* apart from the others, as it changes the most */
 }
 /* why a model or a body cannot be shown goes under its choice */
 .view-tab .models-row .reason {
@@ -433,10 +443,18 @@
   gap: 10px 12px;
   padding: 0;
 }
+.phone .view-setting {
+  flex-wrap: wrap;
+}
 .view-tab > .link {
   min-height: 44px;
   margin-top: 14px;
   font-size: var(--text-2);
+}
+
+.phone .source .select {
+  flex: 1;
+  width: 0; /* what the name beside it leaves, not as wide as its longest choice */
 }
 
 /* the joint chosen fills the sheet, the way back to the list at its head */
@@ -455,6 +473,7 @@
   padding-top: 0;
 }
 .phone .tab-foot {
+  flex-wrap: wrap;
   margin-top: 0;
 }
 
@@ -478,6 +497,9 @@
     width: calc(var(--bar) + var(--sheet));
     height: auto;
     box-shadow: -1px 0 0 var(--line);
+  }
+  .phone .tab-body {
+    min-width: 0; /* what is too wide scrolls, and pushes no tab off the screen */
   }
   .phone .tabs {
     grid-template: repeat(5, 1fr) / 1fr;

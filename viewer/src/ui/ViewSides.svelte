@@ -2,11 +2,14 @@
   import { CAMERA_KEYS, ariaKeys, keyText } from "../engine/navigate";
   import { t } from "../i18n";
   import type { Viewer } from "../state.svelte";
+  import { phone } from "./phone.svelte";
+  import { say } from "./shared.svelte";
   import { onMac } from "./stagekeys";
   import { tip } from "./tip";
 
   // The six sides, fit, reset, the view before and all reset, two by two, each naming its key on the stage: in the View
-  // menu, and near the head of a phone's View tab, as the model's axes go there while a sheet is open.
+  // menu, and near the head of a phone's View tab, as the model's axes go there while a sheet is open; there with undo,
+  // which has no key.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   const mac = onMac();
@@ -28,6 +31,9 @@
       <kbd aria-hidden="true">{k.keys.map((c) => keyText(c, mac)).join(" ")}</kbd>
     </button>
   {/each}
+  {#if phone.on}
+    <button onclick={() => !viewer.undo() && say(t(lang, "sayNoUndo"))}>{t(lang, "undo")}</button>
+  {/if}
   <button aria-keyshortcuts="R" onclick={() => viewer.resetAll()} use:tip={{ note: t(lang, "resetAllNote") }}>
     <span>{t(lang, "resetAll")}</span>
     <kbd aria-hidden="true">R</kbd>

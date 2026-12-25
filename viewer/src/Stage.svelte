@@ -73,6 +73,13 @@
     classList.toggle("picks", phone.on && phone.open && (viewer.tab === "anatomy" || viewer.highlight.size > 0));
   });
 
+  // The way back to the view before goes once there is none any more: focus in it moves to the button after it.
+  $effect.pre(() => {
+    const gone = !viewer.goesBack && document.activeElement?.closest(".previous");
+    const next = gone && gone.nextElementSibling;
+    if (next) (next.querySelector<HTMLElement>(".rail-button") ?? (next as HTMLElement)).focus();
+  });
+
   // the stage's name says what it shows
   const what = $derived(
     viewer.figure.clip

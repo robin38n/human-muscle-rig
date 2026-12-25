@@ -26,12 +26,6 @@
   const row = (id: string) => CAMERA_KEYS.find((k) => k.id === id)!;
   const fullLabel = $derived(t(lang, full ? "fullScreenExit" : "fullScreen"));
   const held = holdable((action, step) => viewer.navigate(action, true, step));
-
-  // the way back goes with focus in it, once there is none any more: focus moves to the button under it
-  $effect.pre(() => {
-    const gone = !viewer.goesBack && document.activeElement?.closest(".view-tools > .previous");
-    if (gone) gone.nextElementSibling?.querySelector<HTMLElement>(".rail-button")?.focus();
-  });
 </script>
 
 {#snippet button(id: string, Icon: typeof Plus, note = "")}
