@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from pipeline import effort, examples, metadata, pose
+from pipeline import effort, examples, metadata, motionfile, pose
 from pipeline.paths import DIST, RIG, ROOT
 from tests.shapes import chain_skeleton
 
@@ -31,7 +31,7 @@ def loaded(tmp_path, change=lambda data: None):
     change(data)
     path = tmp_path / "mine.json"
     path.write_text(json.dumps(data))
-    return pose.load(path, strict=True)
+    return motionfile.load(path, strict=True)
 
 
 def test_the_muscles_in_use_go_through_the_pipeline_as_the_file_has_them(tmp_path):
