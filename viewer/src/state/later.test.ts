@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import type { FigureParts, Later } from "./figure.svelte";
+import { type FigureParts, type Later, loadFigure } from "./figure.svelte";
 import { FEMALE, MALE, bone, examples, figureParts, meta, stubBrowser, surfaces, viewer } from "./harness";
 
 // What joins a figure after its first picture, and what is chosen before it is there.
@@ -8,6 +9,7 @@ stubBrowser();
 describe.skipIf(!meta)("a part of the figure that is on its way", () => {
   if (!meta) return; // the body of a skipped block runs too
   const m = meta;
+  const dist = new URL("../../../unreleased/dist/", import.meta.url);
   type Joins = NonNullable<NonNullable<FigureParts["later"]>[Later]>;
 
   /** A part that is there, or cannot be loaded, once told so; `asked`: how often it was asked for. */
@@ -89,6 +91,20 @@ describe.skipIf(!meta)("a part of the figure that is on its way", () => {
     expect([v.figure.missing, on()]).toEqual([{}, ["lite"]]);
   });
 
+  it("hears nothing more of a try that failed, whose files may still arrive", async () => {
+    const { v, asked, on } = lite();
+    void v.figure.complete();
+    asked[0].end(new Error("no way there"));
+    await settled();
+    asked[0].progress(0.5);
+    expect(v.figure.missing.lite).toEqual({ share: 0, problem: "no way there" });
+    v.setVariant("lite");
+    asked[1].end();
+    await settled();
+    asked[0].progress(1);
+    expect([v.figure.missing, on()]).toEqual([{}, ["lite"]]);
+  });
+
   it("leaves the face on until the plain head is there, and gives it back where that cannot come", async () => {
     const { later, asked } = held();
     const { v, figures } = viewer(m, "full", undefined, { later: { head: later } });
@@ -153,6 +169,39 @@ describe.skipIf(!meta)("a part of the figure that is on its way", () => {
     lighter.asked[0].end();
     await change;
     expect([v.coming, v.figure.body, v.figure.variant]).toEqual([null, "female", "lite"]);
+  });
+
+  it("keeps no body away as its library cannot be loaded, which is tried again with each change to it", async () => {
+    const library = held();
+    const hers = figureParts(m, "full", undefined, { body: FEMALE, later: { library: library.later } });
+    const { v } = viewer(m, "full", undefined, {
+      body: MALE,
+      bodies: [MALE, FEMALE],
+      openOther: async () => hers.parts,
+    });
+    const change = v.setBody("female");
+    await settled();
+    library.asked[0].end(new Error("no way there"));
+    await change;
+    expect([v.figure.body, v.figure.missing.library!.problem]).toEqual(["female", "no way there"]);
+    await v.setBody("male");
+    const again = v.setBody("female");
+    await settled();
+    library.asked[1].end();
+    await again;
+    expect([v.figure.body, v.figure.missing]).toEqual(["female", {}]);
+  });
+
+  it("is not asked for where a complete file has it already", async () => {
+    vi.stubGlobal("self", globalThis);
+    vi.stubGlobal("createImageBitmap", async () => ({ width: 1, height: 1, close() {} }));
+    const { fetch } = globalThis; // for the palette's picture, which lies in the file
+    const parted = { ...m, setups: {}, files: { ...m.files, coverMeshopt: "cover.glb" } };
+    const read = async (name: string) =>
+      name === MALE.metadata ? Response.json(parted) : new Response(readFileSync(new URL(name, dist)));
+    vi.stubGlobal("fetch", (url: string) => (url.startsWith("http") ? read(url.split("/").at(-1)!) : fetch(url)));
+    const { later } = await loadFigure("http://rig/", "http://rig/library/", MALE, m.files.glb);
+    expect(Object.keys(later!)).toEqual(["library", "lite", "head"]);
   });
 
   describe.skipIf(!examples || !surfaces)("of the library", () => {

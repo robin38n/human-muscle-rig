@@ -1047,7 +1047,8 @@ export class Viewer {
     const { meta, models, pickers, variant } = this.figure;
     const lite = meta.variants?.lite;
     await pickers[variant]!.prepare(); // the other model's has the same
-    await this.#cellSoon(this.paneUses[0], 0, 0, 0); // the first time they are drawn with takes long as well
+    // the first time they are drawn with takes long as well; no answer where the graphics card is taken away meanwhile
+    await this.#cellSoon(this.paneUses[0], 0, 0, 0).catch(() => {});
     for (const way of ["cutout", "depthOnly", "veil"] as const)
       await this.#view.prepare(model.layersIn(models.full!, (layer) => layer[way]));
     if (lite) await this.#view.prepare(model.sampleLayer(lite.doubleSided)); // it may still be on its way
@@ -1082,7 +1083,6 @@ export class Viewer {
   #taken(): Later[] {
     const { variant, compare, head } = this.figure;
     const parts: [Later, boolean][] = [
-      ["library", true], // whether it has the pose or clip shown
       ["lite", variant === "lite" || compare],
       ["head", head === "plain"],
       ["cover", this.#coverShown().length > 0],
@@ -1248,6 +1248,7 @@ export class Viewer {
     try {
       const other = await this.#bring(body);
       const { figure } = other;
+      await figure.bring("library").catch(() => {}); // whether it has the pose or clip shown; it shows without one too
       const lacking = () => this.#taken().find((part) => figure.missing[part]);
       for (let part = lacking(); part; part = lacking()) await figure.bring(part);
       if (ticket !== this.#ticket) return null;

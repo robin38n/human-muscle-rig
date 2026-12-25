@@ -253,7 +253,9 @@ export class Figure {
     if (known || !this.missing[part]) return known ?? Promise.resolve();
     const stands = (share: number, problem = "") => (this.missing = { ...this.missing, [part]: { share, problem } });
     stands(0);
-    const coming = this.#later[part]!(this, stands).then(
+    let ended = false; // files of a try that failed may still arrive
+    const progress = (share: number) => ended || stands(share);
+    const coming = this.#later[part]!(this, progress).then(
       () => {
         const { [part]: _, ...others } = this.missing;
         this.missing = others;
@@ -262,6 +264,7 @@ export class Figure {
         this.#hooks.joined?.();
       },
       (error: Error) => {
+        ended = true;
         this.#coming.delete(part);
         stands(0, error.message);
         throw error;
