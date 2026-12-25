@@ -5,6 +5,7 @@ import * as THREE from "three";
 export type M3 = number[]; // 3×3, row by row
 
 export const RCOND = 1e-9; // relative cut-off of the pseudo-inverses, as the pipeline's
+const STEP_CUT = 1e-6; // and of a limb's step: by the metadata's rounded axes a turn that moves nothing held has 6e-9
 
 export const EYE: M3 = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 export const ZERO: M3 = [0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -110,7 +111,7 @@ export function boundedStep(
             columns.length,
           )),
         );
-      const y = solved(parts, rhs);
+      const y = solved(parts, rhs, STEP_CUT);
       columns.forEach((k, c) => (step[k] = y[c] + toward[k]));
     }
     const out = columns.filter((k) => step[k] < low[k] - 1e-12 || step[k] > high[k] + 1e-12);
@@ -194,9 +195,9 @@ function dotOf(a: ArrayLike<number>, b: ArrayLike<number>) {
   return s;
 }
 
-function solved({ cols, v, sizes }: Decomposition, r: number[]): number[] {
+function solved({ cols, v, sizes }: Decomposition, r: number[], rcond = RCOND): number[] {
   const n = cols.length;
-  const cut = RCOND * Math.sqrt(Math.max(...sizes));
+  const cut = rcond * Math.sqrt(Math.max(...sizes));
   const x = new Array(n).fill(0);
   cols.forEach((c, k) => {
     if (Math.sqrt(sizes[k]) <= cut) return;

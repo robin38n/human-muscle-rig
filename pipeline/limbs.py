@@ -12,6 +12,9 @@ REACH_STILL = 1e-10  # radians
 REACH_LONGEST = 0.2  # radians: a step that turns an angle further is shortened to this
 REACH_SLACK = 1e-3  # a step that leaves the targets further off than this and than before is halved
 REACH_HALVINGS = 12  # halvings of a step at most: a share of 1/4096 that comes no closer ends the solve
+# of the largest singular value of a step: under it a turn moves nothing that is held. The axes in the metadata are
+# rounded, and by those a straight arm turned about itself has 6e-9: with a cut there its step went to every bound
+REACH_CUT = 1e-6
 REACH_MISS = 0.005  # metres: a limb whose held anchor ends further off its target cannot reach it (as the check)
 REACH_TURN = 3.0  # degrees: nor one whose sole or hand ends further off the turn it keeps (as the stance's roll)
 SETTLE = 1e-4  # metres: a limb further off its target than this has root and limbs solved together
@@ -443,7 +446,7 @@ def _bounded_step(J, r, toward, low, high):
     while True:
         if free.any():
             rhs = -r - J[:, ~free] @ step[~free] - J[:, free] @ toward[free]
-            step[free] = np.linalg.lstsq(J[:, free], rhs, rcond=1e-9)[0] + toward[free]
+            step[free] = np.linalg.lstsq(J[:, free], rhs, rcond=REACH_CUT)[0] + toward[free]
         out = free & ((step < low - 1e-12) | (step > high + 1e-12))
         if not out.any():
             return step

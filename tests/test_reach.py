@@ -163,6 +163,15 @@ def test_an_elbow_that_is_nearly_straight_does_not_bend_back_to_its_hand(armed):
         assert pose.decompose(sk.axes[elbow], q[sk.index(elbow)])["flexion"] == pytest.approx(0, abs=1e-6)
 
 
+def test_a_turn_that_moves_nothing_held_but_for_rounding_stays_out_of_a_step():
+    """A straight arm turned about itself with its hand kept: by the rounded axes of the metadata that moves the hand by
+    6e-9 of what other turns do. Taken for a way to the target, it went to the ends of every joint."""
+    J = np.array([[1.0, 1.0, 0.0], [0.0, 6e-9, 0.0], [0.0, 0.0, 0.02]])
+    free = np.full(3, 5.0)
+    step = limbs._bounded_step(J, np.array([0.2, 0.1, 0.001]), np.zeros(3), -free, free)
+    assert np.allclose(step, [-0.1, -0.1, -0.05])
+
+
 def test_the_root_meets_the_holds_no_limb_reaches_and_the_arms_make_up_the_rest(armed):
     m, motion = armed
     sk = m.skeleton
