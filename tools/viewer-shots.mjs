@@ -2,12 +2,12 @@
 // model's (`lite` in the file), which the viewer shows with its switch. Unchanged shots are kept by content key.
 // Usage: node tools/viewer-shots.mjs [--out build/renders/web] [--only prefix] [--fresh]
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, dist, name } from "./body.mjs";
-import { libraryFolders, pruneShots } from "./viewer-assets.mjs";
+import { pruneShots, syncAssets } from "./viewer-assets.mjs";
 import { bundleKey, openBrowser, root } from "./viewer-session.mjs";
 
 const outArg = process.argv.indexOf("--out");
@@ -23,6 +23,17 @@ const groups = [
   ["full", fixture.shots],
   ["lite", fixture.lite ?? []],
 ];
+const library = process.env.VIEWER_LIBRARY;
+process.env.VIEWER_LIBRARY = ""; // the examples only: what changes in a library leaves every shot as it is
+
+const examples = { pose: new Set(Object.keys(meta.poses)), clip: new Set(meta.clips.map((clip) => clip.name)) };
+for (const shot of groups.flatMap(([, shots]) => shots)) {
+  for (const [kind, known] of Object.entries(examples)) {
+    if (!shot[kind] || known.has(shot[kind])) continue;
+    console.error(`shot ${shot.name}: ${dist}/${name}.json has no ${kind} ${shot[kind]}`);
+    process.exit(1);
+  }
+}
 
 const hashCache = new Map();
 function sha256(path) {
@@ -47,21 +58,6 @@ const scriptHash = createHash("sha256")
   )
   .digest("hex");
 const viewerHash = bundleKey();
-// the motion files the viewer bundles beside the model: a shot may name a pose of them
-const libraryHash = createHash("sha256")
-  .update(
-    JSON.stringify(
-      libraryFolders().map((folder) =>
-        existsSync(folder)
-          ? readdirSync(folder)
-              .filter((f) => f.endsWith(".json"))
-              .sort()
-              .map((f) => [f, sha256(join(folder, f))])
-          : [],
-      ),
-    ),
-  )
-  .digest("hex");
 const metaHash = sha256(metaPath);
 const look = {
   size: fixture.size,
@@ -87,7 +83,6 @@ function shotKey(variant, shot) {
         meshoptHash: meshoptPath ? sha256(meshoptPath) : "",
         setupHash: setupPath ? sha256(setupPath) : "",
         viewerHash,
-        libraryHash,
         scriptHash,
       }),
     )
@@ -153,6 +148,9 @@ if (todo.length > 0) {
     await Promise.all(Array.from({ length: workers }, renderOne));
   } finally {
     await session.close();
+    if (library === undefined) delete process.env.VIEWER_LIBRARY;
+    else process.env.VIEWER_LIBRARY = library;
+    syncAssets(); // a viewer that `pnpm viewer` serves beside this has its library again
   }
 }
 

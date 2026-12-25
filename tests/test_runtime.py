@@ -68,19 +68,15 @@ def test_a_tool_that_fails_is_logged_with_all_it_printed(tmp_path):
     assert lines == [f"{line}\nthe page threw\nNode.js v0"]
 
 
-def test_the_viewers_shots_take_every_bodys_library_in_and_the_skin_checks_nothing_of_its_bundle(monkeypatch, tmp_path):
-    library = tmp_path / "library"
-    library.mkdir()
-    (library / "a.json").write_text("{}", encoding="utf-8")
-    monkeypatch.setenv("VIEWER_LIBRARY", str(library))
+def test_a_library_the_viewer_bundles_takes_no_part_in_its_shots_and_skin_checks(monkeypatch, tmp_path):
+    monkeypatch.setenv("VIEWER_LIBRARY", str(tmp_path))
     monkeypatch.setattr(runtime, "node_version", lambda: "v0")
     keys = []
     monkeypatch.setattr(runtime, "_run_subtasks", lambda tasks, *_, **__: keys.append([kept.key(*t[2]) for t in tasks]))
     runtime.web(log=lambda *_: None)
-    (library / "a.json").write_text('{"poses": {}}', encoding="utf-8")
+    (tmp_path / "a.json").write_text("{}", encoding="utf-8")
     runtime.web(log=lambda *_: None)
-    (shots, *skins), (after, *same) = keys
-    assert shots != after and len(skins) == 7 and skins == same
+    assert len(keys[0]) == 8 and keys[0] == keys[1]
 
 
 def test_the_skin_checks_are_kept_by_all_they_run_of_the_viewer():
@@ -124,12 +120,3 @@ def test_the_viewer_checks_take_neither_the_viewers_unit_tests_nor_another_comma
     assert kept.key(*one[2]) != kept.key(*other[2])
     shots = runtime._task("t", ["node", "x.mjs", "--out", root / "build" / "renders" / "web"], (), [])
     assert shots[2][0] == ["node", "x.mjs", "--out", "build/renders/web"]  # alike in every checkout
-
-
-def test_the_library_the_viewer_bundles_is_every_bodys_unless_viewer_library_names_others(monkeypatch, tmp_path):
-    monkeypatch.delenv("VIEWER_LIBRARY", raising=False)
-    assert runtime.library() == ["build/library", "build/female/library"]
-    monkeypatch.setenv("VIEWER_LIBRARY", f"{tmp_path / 'a'}{os.pathsep}{tmp_path / 'b'}")
-    assert runtime.library() == [str(tmp_path / "a"), str(tmp_path / "b")]
-    monkeypatch.setenv("VIEWER_LIBRARY", "")  # none at all, as the README's pictures ask
-    assert runtime.library() == []
