@@ -77,6 +77,8 @@ async function stepsBack(page) {
   for (const [step, does, shows] of [
     ["a click", press, "closed normal picked"],
     ["I", () => page.keyboard.press("i"), "closed isolate picked"],
+    ["a search", () => page.locator(".search input").first().fill("a"), "closed isolate picked searched"],
+    ["its Escape", () => page.keyboard.press("Escape"), "closed isolate picked"],
     ["a flyout", flyout, "open isolate picked"],
     ["the first Escape", () => page.keyboard.press("Escape"), "closed isolate picked"],
     ["the second", () => page.keyboard.press("Escape"), "closed normal picked"],
@@ -88,7 +90,9 @@ async function stepsBack(page) {
     await drawn(page);
     const is = await page.evaluate(() => {
       const { mode, highlight } = window.hmr.state();
-      return [document.querySelector(".rail .popover") ? "open" : "closed", mode, highlight.length ? "picked" : "none"];
+      const searched = document.querySelector(".search input").value ? ["searched"] : [];
+      const flyout = document.querySelector(".rail .popover") ? "open" : "closed";
+      return [flyout, mode, highlight.length ? "picked" : "none", ...searched];
     });
     if (is.join(" ") !== shows) throw new Error(`after ${step}: ${is.join(" ")}, not ${shows}`);
   }

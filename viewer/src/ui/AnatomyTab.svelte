@@ -49,9 +49,12 @@
     },
   };
 
-  // Enter highlights the first result, and the search goes on
+  // Enter highlights the first result, and the search goes on; Escape clears it, then leaves it
   function searchKeys(e: KeyboardEvent) {
-    if (e.key === "ArrowDown" || (e.key === "Escape" && !query)) {
+    if (e.key === "Escape" && query) {
+      e.preventDefault();
+      query = "";
+    } else if (e.key === "ArrowDown" || e.key === "Escape") {
       e.preventDefault();
       focusTree(treeNode);
     } else if (e.key === "Enter" && !e.isComposing && query.trim()) {
