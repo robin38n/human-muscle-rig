@@ -67,9 +67,10 @@ NECK, ROUNDS, FILLS = 0.5, 0.012, 0.005
 # the ball that rolls over a posed skin (`Filled`), metres of its radius: what one sees of a closed fold. And beside the
 # shoulder, from so far towards the midline off its centre on, above it and below it, over so many metres: there the
 # deltoid runs out into the raised arm in one curve, and chest, back and arm pass into each other over a shallow hollow.
-# The neck's side meets the slope of trapezius in a corner: that it rounds by so many metres at most, and the neck above
-# it not at all: beside a raised arm there is no room for this ball
-BALL, WIDER, BEGINS, OVER, CORNER = 0.012, 0.060, (0.035, 0.090), 0.03, 0.004
+# The neck's side meets the slope of trapezius in a corner: that it rounds by so many metres at most, with 4 mm of them
+# the end of the deltoid stood there as a step in a wide hang; and the neck above it not at all: beside a raised arm
+# there is no room for this ball
+BALL, WIDER, BEGINS, OVER, CORNER = 0.012, 0.060, (0.035, 0.090), 0.03, 0.012
 DEEP = 0.025  # metres under such a skin to which it is known how deep a point lies
 RUNS_OUT = 0.03  # metres under the shoulder's centre over which what the ball spans in the armpit ends
 SPANS = 0.06  # metres off what is beneath up to which that is looked for: it spans no hollow farther off
