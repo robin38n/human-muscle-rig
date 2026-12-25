@@ -217,7 +217,8 @@ def covered(source, values):
 
 
 def raised(source, values):
-    return check_raised(source.release(), source.motion)
+    key = json.loads(_meta().read_text())["compatibility"]["skeletonSha256"]
+    return check_raised(source.release(), source.motion, key)
 
 
 def shoulders(source, values):

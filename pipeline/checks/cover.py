@@ -122,9 +122,12 @@ def turned_over(skin, skeleton):
     return lambda matrices: [area(P) for P in posed.each(matrices)]
 
 
-def _moves(skeleton):
-    """{clip and frame: local rotations} of the moves of motion/ on this body, as they were baked."""
+def _moves(skeleton, key):
+    """{clip and frame: local rotations} of the moves of motion/ on this body, as they were baked; none where that was
+    on another skeleton than that of the `key` (metadata.skeleton_key), as in the viewer."""
     folder, out = ROOT / "motion" / ("" if skeleton.body == BODIES[0] else skeleton.body), {}
+    if (folder / "skeleton.sha256").read_text().strip() != key:
+        return out
     for path in sorted(folder.glob("*/*.json.deflate")):
         clip = compact.unpack(path.read_bytes())
         frames = np.tile(pose.IDENTITY, (clip["frames"], len(skeleton.names), 1))
@@ -134,7 +137,7 @@ def _moves(skeleton):
     return out
 
 
-def check_raised(release, motion):
+def check_raised(release, motion, key):
     """What raised arms do to the skin (cover.drawn_out), and how much of it any pose and frame of the examples and of
     motion/ turns over round the shoulders (turned_over)."""
     skin, sk = release.cover.layers["skin"], release.cover.skeleton
@@ -144,11 +147,13 @@ def check_raised(release, motion):
         worst = max(found, key=lambda name: found[name][k])
         ok &= found[worst][k] <= limit
         parts.append(f"{found[worst][k]:.2%} {what} ({worst}; limit {limit:.2%})")
-    frames = {f"pose {name}": motion.local(name)[0] for name in motion.poses} | _moves(sk)
+    moves = _moves(sk, key)
+    frames = {f"pose {name}": motion.local(name)[0] for name in motion.poses} | moves
     frames |= {f"{clip['name']} frame {f}": q for clip in release.clips for f, q in enumerate(clip["rotations"])}
     over = dict(zip(frames, body.each_frame(sk, list(frames.values()), turned_over(skin, sk))))
     worst = max(over, key=over.get)
     return ok and over[worst] <= TURNED, (
         f"arms raised {len(RAISED)} ways: at most " + ", ".join(parts) + f"; {len(frames)} poses and frames: at most "
         f"{over[worst]:.0f} cm2 round the shoulders turned over ({worst}; limit {TURNED})"
+        + ("" if moves else "; the moves of motion/ left out, baked on another skeleton")
     )
