@@ -1,6 +1,6 @@
 # The other side
 
-Motion files keep one side of a one-sided movement; the other is its mirror image (docs/INTEGRATION.md, "The other side").
+Motion files keep one side of a one-sided movement; the other is its mirror image ([The other side](../integration/poses.md#the-other-side)).
 
 - **One switch**, "Other side": the first of the rail's group for what the figure does, a phone's View tab, `S` on the stage. It turns over whatever is shown, a still, a clip, an own pose or the clip being made, on both models and both bodies, and stays on from one to the next until it is switched off. A clip plays on at the same time. A page starts without it, and a debug state that does not record it (`otherSide`) shows the side written.
 - **At one place** (`src/engine/mirror.ts`): a pose or a clip's frame comes onto a model in one method of its figure, which turns it over there, so that all that reads the shown pose off the model reads the side shown: angles, stretch, centre of mass, picking, framing. In use goes by the twins of its muscles. The equipment is placed for the side written, by the joints as that side has them, and turned over as one group with its rings and band in it, so that what a hand holds stays in the hand.

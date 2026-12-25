@@ -1,6 +1,6 @@
 # 44. Skin and fat
 
-The full model has two optional layers, skin and subcutaneous fat. Both follow the skeleton. Placement, holds, balance and the checks of the four underlying layers use the same anatomy with either layer shown or hidden. See `pipeline/cover.py`, `pipeline/drape.py`, `pipeline/subcutis.py` and [Skin and fat in the integration guide](../INTEGRATION.md#skin-and-fat). The skin of head, hands and feet, the colours, the hair, which goes with the skin, and the head without a face are in [ADR 45](45-face-eyes-and-ears.md).
+The full model has two optional layers, skin and subcutaneous fat. Both follow the skeleton. Placement, holds, balance and the checks of the four underlying layers use the same anatomy with either layer shown or hidden. See `pipeline/cover.py`, `pipeline/drape.py`, `pipeline/subcutis.py` and [Skin, fat, hair and face](../integration/skin-and-face.md) for apps. The skin of head, hands and feet, the colours, the hair, which goes with the skin, and the head without a face are in [ADR 45](45-face-eyes-and-ears.md).
 
 ## Shape and thickness
 

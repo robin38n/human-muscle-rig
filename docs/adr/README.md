@@ -4,7 +4,7 @@ The current decisions of human-muscle-rig with their reasons, the rules and cont
 
 Read this index and then only the file you need. A file is rewritten in place when its decision changes and keeps its number; a new decision takes the next free number (7 and 13.8 are retired and stay unused). What was measured is in the commit bodies, and earlier versions are in git. Code and docs cite a decision as "ADR N", N being the number of its file; the goal and the known gaps are [ADR 14](14-goal-and-known-gaps.md).
 
-The terms: [GLOSSARY.md](../../GLOSSARY.md). How to run: [README.md](../../README.md). The contract: [INTEGRATION.md](../INTEGRATION.md). Changes: [CHANGELOG.md](../../CHANGELOG.md). Licence evidence: [sources.md](../sources.md).
+The terms: [GLOSSARY.md](../../GLOSSARY.md). How to run: [README.md](../../README.md). The contract: [INTEGRATION.md](../INTEGRATION.md) and its pages in [integration/](../integration/). Changes: [CHANGELOG.md](../../CHANGELOG.md). Licence evidence: [sources.md](../sources.md).
 
 ## The rig
 

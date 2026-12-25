@@ -56,9 +56,9 @@ The figures at the top, from left to right:
 | **Stretch** | Which muscles a pose lengthens, and how far, is computed from the pose. |
 | **X-ray** | The bones and chosen structures stay solid behind the translucent rest. |
 
-The full model also carries skin and eleven depots of subcutaneous fat. Their thickness follows published measurements from point to point where the underlying anatomy allows. Apps can show [either layer on request](docs/INTEGRATION.md#skin-and-fat). The figure has a smooth head; [a face](docs/INTEGRATION.md#face), with its muscles, eyes and teeth, comes beside it for apps that want one.
+The full model also carries skin and eleven depots of subcutaneous fat. Their thickness follows published measurements from point to point where the underlying anatomy allows. Apps can show [either layer on request](docs/integration/skin-and-face.md). The figure has a smooth head; [a face](docs/integration/skin-and-face.md#face), with its muscles, eyes and teeth, comes beside it for apps that want one.
 
-The model comes in two versions, the full one and a lighter one for slower devices, as GLB (web, Android) and USDZ (RealityKit) with JSON metadata. The lighter one is no longer developed, as the full model is not that large and developing both is redundant work; releases from 2.0.0 on leave it out. The male and female figures share the same joints and motion examples. The female figure also has a mammary gland in the full model. Each body has [its own files and cover meshes](docs/INTEGRATION.md#the-female-body). The built files are attached to each [release](https://github.com/robin38n/human-muscle-rig/releases). The steps below build them yourself.
+The model comes in two versions, the full one and a lighter one for slower devices, as GLB (web, Android) and USDZ (RealityKit) with JSON metadata. The lighter one is no longer developed, as the full model is not that large and developing both is redundant work; releases from 2.0.0 on leave it out. The male and female figures share the same joints and motion examples. The female figure also has a mammary gland in the full model. Each body has [its own files and cover meshes](docs/integration/female-body.md). The built files are attached to each [release](https://github.com/robin38n/human-muscle-rig/releases). The steps below build them yourself.
 
 ## Run it
 
@@ -116,11 +116,11 @@ The right arm raised by 120°, the elbow bent by 20°. Write the file by hand or
 uv run python -m pipeline motion my-poses.json   # writes build/motion/my-poses/
 ```
 
-[`motion/`](motion/) has files to start from: 17 moves and 2 holds, a pull-up and a wall walk among them, which the viewer plays beside the examples. The baked poses and clips play in three.js and RealityKit as the examples do ([schema](schema/motion.schema.json); [docs/INTEGRATION.md](docs/INTEGRATION.md), "Your own poses and clips").
+[`motion/`](motion/) has files to start from: 17 moves and 2 holds, a pull-up and a wall walk among them, which the viewer plays beside the examples. The baked poses and clips play in three.js and RealityKit as the examples do ([schema](schema/motion.schema.json); [Motion files](docs/integration/motion-files.md)).
 
 ## Use the model
 
-[docs/INTEGRATION.md](docs/INTEGRATION.md) describes the files, the highlighting, the recipes for three.js and RealityKit, and how to pose the figure and make clips. The metadata is the contract ([schema](schema/metadata.schema.json)); releases follow SemVer on it.
+[docs/INTEGRATION.md](docs/INTEGRATION.md) is the guide, ten minutes to read: the files, the samples for three.js and RealityKit, colours, clips and poses. Its [pages](docs/INTEGRATION.md#the-pages) have the rest, from [motion files](docs/integration/motion-files.md) to [equipment](docs/integration/equipment.md). The metadata is the contract ([schema](schema/metadata.schema.json)); releases follow SemVer on it.
 
 ## How it is built
 

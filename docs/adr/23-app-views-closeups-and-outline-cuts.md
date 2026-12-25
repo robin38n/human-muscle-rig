@@ -2,7 +2,7 @@
 
 The owner's use: an app's user stops an exercise and spins the figure all round, with some zoom but not much.
 
-- **Range:** the view's height at the orbit point from 0.9 m (half the figure) to 2.4 m, any azimuth, elevations −15° to +60°; as a distance `height / (2 tan(fov / 2))`, 0.78–2.08 m at RealityKit's 60°, where the closest views reach into the figure, so an app keeps its camera outside the posed bounds and above the floor (INTEGRATION "Camera").
+- **Range:** the view's height at the orbit point from 0.9 m (half the figure) to 2.4 m, any azimuth, elevations −15° to +60°; as a distance `height / (2 tan(fov / 2))`, 0.78–2.08 m at RealityKit's 60°, where the closest views reach into the figure, so an app keeps its camera outside the posed bounds and above the floor ([Camera](../integration/display.md#camera)).
 - **`pipeline closeups`** (`pipeline/closeups.py`) renders that range by RealityKit, the app's renderer. Single dark pixels in its offscreen render come from the missing antialiasing.
 - **The cut** (`patches._along`, with `seams` on the lighter model): a face across a cut edge is fanned from a new vertex (from a corner, a piece of no area reads as a turned face). The metadata's layer triangles count the cut model (the budget check reads them); a structure's `triangles` stays uncut.
 - **"Outlines smooth"** (`verify.check_outlines`): the borders inside one structure, as paths split where three cells meet, sampled every millimetre; a sample strays by its distance from the path averaged with a Gaussian of 1 cm (`regions.STRAY`). A triangle's step strays by half its height, a spike by most of its length. Either model cut along its edges fails the limits (`colour.OUTLINE_LIMITS`).
