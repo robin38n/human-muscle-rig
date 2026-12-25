@@ -14,7 +14,7 @@ from scipy import ndimage
 from scipy.spatial import cKDTree
 from skimage import measure
 
-from . import closed, drape, lattice, meshops, pose, voxel
+from . import closed, drape, lattice, meshops, parallel, pose, voxel
 
 WIDE = 5.0  # the ball's radius by the thickness of skin and fat
 LEAST, MOST = 0.030, 0.070  # metres it has at least and at most
@@ -24,7 +24,6 @@ BURIED = 0.0045  # metres inside a solid from which on a surface is no longer on
 CENTRES = 0.005  # metres between the points of the lattice on which the way of the ball's centre is found
 REACH = 0.055  # metres off what is beneath up to which the skin is looked for
 OUT = 0.02  # and off the source's skin
-WORKERS = -1  # threads that look for what lies nearest
 FAR = 0.10  # metres that stand for any distance beyond
 BESIDE = 0.15  # metres over the midline up to which the left side counts
 COARSE = 2  # the skin is found on a lattice this many times as wide as the body's: it bends nowhere as sharply as that
@@ -111,13 +110,13 @@ class _Asked:
             most, within, beyond = SHOULDER
             off = np.linalg.norm(V[right] - shoulder, axis=1)
             radius = np.maximum(radius, most + (LEAST - most) * _step((off - within) / (beyond - within)))
-        distance, near = self.tree.query(V[right], k=150, workers=WORKERS)
+        distance, near = self.tree.query(V[right], k=150, workers=parallel.cores())
         share = np.exp(-((distance / EVEN) ** 2)) * (np.einsum("nkd,nd->nk", normals[near], normals) > 0)
         self.radius = (share * radius[near]).sum(axis=1) / share.sum(axis=1)
 
     def __call__(self, points):
         points = np.c_[-np.abs(points[:, 0]), points[:, 1:]]
-        distance, near = self.tree.query(points, k=4, workers=WORKERS)
+        distance, near = self.tree.query(points, k=4, workers=parallel.cores())
         share = 1 / np.maximum(distance, 0.002) ** 2
         share /= share.sum(axis=1, keepdims=True)
         return (share * self.thick[near]).sum(axis=1), (share * self.radius[near]).sum(axis=1)
@@ -141,7 +140,7 @@ class _Over:
         points, way = grid.world(at), off[tuple(at.T)]
         need = sum(asked(points))
         near = np.abs(way - need) < 2.5 * CENTRES
-        way[near] = self.tree.query(points[near], workers=WORKERS)[0]
+        way[near] = self.tree.query(points[near], workers=parallel.cores())[0]
         field = np.where(off < far, -FAR, FAR).astype(np.float32)
         field[tuple(at.T)] = way - need
         centres = measure.marching_cubes(np.pad(field, 1, constant_values=FAR), level=0.0)[0] - 1
@@ -155,10 +154,12 @@ class _Over:
         """How far they lie outside of it if it lay on the surfaces everywhere, and what the ball takes off that where
         it spans a hollow; `deep`: also of points nearer to the surfaces than the skin would lie."""
         thick, radius = self.asked(points)
-        way = self.tree.query(points, distance_upper_bound=FAR, workers=WORKERS)[0]
+        way = self.tree.query(points, distance_upper_bound=FAR, workers=parallel.cores())[0]
         off = np.minimum(way, FAR) - thick
         near, spanned = (way < FAR) & (deep | (off > 0)) & (off < radius), np.zeros(len(points))
-        spanned[near] = np.minimum(radius[near] - self.centres.query(points[near], workers=WORKERS)[0] - off[near], 0)
+        spanned[near] = np.minimum(
+            radius[near] - self.centres.query(points[near], workers=parallel.cores())[0] - off[near], 0
+        )
         return off, spanned
 
 
@@ -291,7 +292,7 @@ class Filled:
         shown = grid.read(depth, points, 0.0) < 1.5 * h  # the others are of skin within skin
         off = (voxel.distance(within, radius / h + 4) * h).astype(np.float32)
         cells = np.argwhere(np.abs(off - radius) < 2 * h)
-        off[tuple(cells.T)] = cKDTree(points[shown]).query(grid.world(cells), workers=WORKERS)[0]
+        off[tuple(cells.T)] = cKDTree(points[shown]).query(grid.world(cells), workers=parallel.cores())[0]
         rooms, count = ndimage.label(off >= radius)  # where the ball's centre may be, but for hollows closed to it
         out = np.zeros(count + 1, bool)
         out[np.concatenate([np.unique(np.moveaxis(rooms, axis, 0)[[0, -1]]) for axis in range(3)])] = True
@@ -300,7 +301,7 @@ class Filled:
         centres = cKDTree(grid.world(measure.marching_cubes(off, level=radius)[0]))
         field = np.where(off >= radius, np.minimum(off, radius + 3 * h), -DEEP).astype(np.float32)
         cells = np.argwhere((off < radius) & (depth < DEEP))
-        away = centres.query(grid.world(cells), workers=WORKERS)[0]
+        away = centres.query(grid.world(cells), workers=parallel.cores())[0]
         field[tuple(cells.T)] = np.maximum(radius - away, -DEEP)
         return grid, field
 
@@ -357,10 +358,10 @@ class Raised:
         armpit = _step((at[1] - points[:, 1]) / RUNS_OUT)
         top = _step((ROUND[1] - np.linalg.norm(points - self.top, axis=1)) / (ROUND[1] - ROUND[0]))
         value += spanned * np.maximum(armpit, top)
-        off = cKDTree(meshops.surface_points(under, neck, APART)[0]).query(points, workers=WORKERS)[0]
+        off = cKDTree(meshops.surface_points(under, neck, APART)[0]).query(points, workers=parallel.cores())[0]
         field[tuple(near.T)] = value = np.minimum(value, off - asked(points)[0])
         centres = cKDTree(grid.world(measure.marching_cubes(field, level=ROUNDS)[0]))
-        rounded = np.minimum(value, ROUNDS - centres.query(points, workers=WORKERS)[0])
+        rounded = np.minimum(value, ROUNDS - centres.query(points, workers=parallel.cores())[0])
         field[tuple(near.T)] = np.where(value < ROUNDS, np.maximum(rounded, value - FILLS), value)
         self.field = ndimage.gaussian_filter(
             _filled(field, solid, voxel.voxelize(P, everything, grid), grid.h), self.SOFT

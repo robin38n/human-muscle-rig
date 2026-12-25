@@ -53,7 +53,7 @@ class Carried:
         shift = self.shifts[limb][:-1]  # without the mirrored cells
         cells = centres(shift.shape[:3], self.origin, self.spacing).reshape(-1, 3)
         landed = cells + shift.reshape(-1, 3)
-        distance, nearest = cKDTree(landed).query(points, workers=-1)
+        distance, nearest = cKDTree(landed).query(points, workers=parallel.cores())
         found = cells[nearest] + (points - landed[nearest]) / size
 
         def followed(active):

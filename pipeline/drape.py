@@ -157,7 +157,7 @@ class Under:
         layers = [la for la in m.layers.values()]
         P, N = (np.concatenate([getattr(la, a) for la in layers]).astype(float) for a in ("V", "N"))
         joints, weights = (np.concatenate([getattr(la, a) for la in layers]) for a in ("joints", "weights"))
-        distance, nearest = cKDTree(V).query(P, workers=-1, distance_upper_bound=NEAR)
+        distance, nearest = cKDTree(V).query(P, workers=parallel.cores(), distance_upper_bound=NEAR)
         near = np.isfinite(distance) & (P[:, 0] < 0.01)
         near[near] = ((V[nearest[near]] - P[near]) * N[near]).sum(axis=1) > 0.6 * distance[near]
         P, N, joints, weights = P[near], N[near], joints[near], weights[near].astype(float)
@@ -492,7 +492,7 @@ def fitted(V, F, W, wide, mirror, m, free, log=print, rounds=ROUNDS, laid=(), th
     of = np.full(len(V), -1)
     of[at] = np.arange(len(at))
     under = Under(V, m, M, laid, of[F[(of[F] >= 0).all(axis=1)]])
-    depth = under.rest.query(V[at], workers=-1)[0]
+    depth = under.rest.query(V[at], workers=parallel.cores())[0]
     depth = depth, np.maximum(depth, thick)
 
     def fit_of(order):

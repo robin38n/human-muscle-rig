@@ -20,7 +20,7 @@ from scipy.sparse import coo_matrix, diags
 from scipy.sparse.linalg import spsolve
 from scipy.spatial import ConvexHull, cKDTree
 
-from . import bodies, lattice, meshops
+from . import bodies, lattice, meshops, parallel
 from .paths import BODIES, BODY, build_of
 
 THORAX = ("ribs", "costal_cartilage", "sternum")  # the bones whose weights the breast takes
@@ -234,7 +234,7 @@ def thorax_weights(V, m):
     bones = m.layers["bones"]
     pick = np.flatnonzero(np.isin(bones.cell, cells))
     W = np.zeros((len(V), len(m.skeleton.names)))
-    distance, nearest = cKDTree(bones.V[pick].astype(np.float64)).query(V, k=16, workers=-1)
+    distance, nearest = cKDTree(bones.V[pick].astype(np.float64)).query(V, k=16, workers=parallel.cores())
     share = 1 / np.maximum(distance, 1e-4) ** 2
     share /= share.sum(axis=1, keepdims=True)
     joints, weights = bones.joints[pick][nearest].astype(int), bones.weights[pick][nearest]

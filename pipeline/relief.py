@@ -15,7 +15,7 @@ import numpy as np
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from . import lattice, meshops, voxel
+from . import lattice, meshops, parallel, voxel
 
 COARSE = 2  # cells of the body's lattice to one of this one
 FINE, WIDE = 0.0035, 0.016  # metres over which a surface is evened out: what lies between the two are its short forms
@@ -146,7 +146,7 @@ class Beneath(Forms):
         foremost = cKDTree(points[points[:, 2] > front[x, y] - self.CELL / 2])  # all behind it is within the body
         front = np.where(np.isfinite(front), front, ndimage.maximum_filter(front, 5))[..., None]
         cells = np.stack(np.unravel_index(np.arange(np.prod(grid.shape)), grid.shape), axis=1)
-        off = foremost.query(grid.world(cells), distance_upper_bound=self.REACH, workers=-1)[0]
+        off = foremost.query(grid.world(cells), distance_upper_bound=self.REACH, workers=parallel.cores())[0]
         off = np.minimum(off, self.REACH).reshape(grid.shape) * np.where(grid.centers(2) < front, -1, 1)
         super().__init__(off.astype(np.float32), grid, fine)
 

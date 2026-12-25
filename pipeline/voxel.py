@@ -279,7 +279,7 @@ class Nearest:
         out, many = np.array(index), 8
         todo = np.flatnonzero(~self.solid[tuple(out.T)])
         while len(todo):
-            far, near = self.tree.query(index[todo], k=many, workers=-1 if len(todo) > 10_000 else 1)
+            far, near = self.tree.query(index[todo], k=many, workers=parallel.cores() if len(todo) > 10_000 else 1)
             alike = far == far[:, :1]  # square roots of whole numbers
             out[todo] = self.rim[np.where(alike, near, len(self.rim)).min(axis=1)]
             todo, many = todo[alike[:, -1]], 4 * many  # there may be more of them

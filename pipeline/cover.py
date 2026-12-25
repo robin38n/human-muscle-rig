@@ -719,7 +719,7 @@ def _beneath(V, F, N, mirror, m, extremity):
     Wt = np.concatenate([la.weights for la in layers]).astype(np.float64)
     right = np.flatnonzero(V[:, 0] <= 0)
     sample = V - N * np.where(extremity, 0.002, 0.007)[:, None]
-    distance, nearest = cKDTree(P).query(sample[right], k=BENEATH, workers=-1)
+    distance, nearest = cKDTree(P).query(sample[right], k=BENEATH, workers=parallel.cores())
     share = 1 / np.maximum(distance, 1e-4) ** 2
     share /= share.sum(axis=1, keepdims=True)
     W = np.zeros((len(V), len(skeleton.names)))
@@ -1115,7 +1115,7 @@ def _assemble(log):
     def region(P):
         """As `owner`, but that the skin round the end of a fold is a part of its own, the last."""
         part = owner(P)
-        part[(part == 0) & (fold.query(_right(P), workers=-1)[0] < FOLD_WIDE)] = len(TRIANGLES) - 1
+        part[(part == 0) & (fold.query(_right(P), workers=parallel.cores())[0] < FOLD_WIDE)] = len(TRIANGLES) - 1
         return part
 
     beneath, shown = _Beneath(m), subcutis.load()["relief"][skeleton.body]
@@ -1128,7 +1128,7 @@ def _assemble(log):
         those of the muscle beneath the belly, neither where the thighs part: what points rise and what normals lose."""
         if stands is None:
             return [(np.zeros(len(V)), np.zeros(V.shape))] * 2
-        arm = (fold.query(_right(V), workers=-1)[0] - FOLD_PLAIN[0]) / (FOLD_PLAIN[1] - FOLD_PLAIN[0])
+        arm = (fold.query(_right(V), workers=parallel.cores())[0] - FOLD_PLAIN[0]) / (FOLD_PLAIN[1] - FOLD_PLAIN[0])
         thighs = np.maximum(np.abs(V[:, 0]), V[:, 1] - _crotch(body)) / THIGHS_ROUND
         arm, thighs = (t**2 * (3 - 2 * t) for t in np.clip([arm, thighs], 0, 1))
         return [(rise * far, tilt * far[:, None])
