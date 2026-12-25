@@ -95,7 +95,8 @@ async function stepsBack(page) {
 }
 
 // The page opened anew with a head and a list chosen last time: the first picture has the head, where the model has more
-// than one, and the list waits for the library, so that no row moves from under the pointer.
+// than one, and the list waits for the library, so that no row moves from under the pointer. Where that wait is stopped the
+// examples show, and the library joins them as it comes.
 async function startsAsLeft(page) {
   const heads = await page.evaluate(() => {
     const several = "head" in window.hmr.state();
@@ -117,6 +118,18 @@ async function startsAsLeft(page) {
   const [{ head, rows }, all] = await page.evaluate(() => [window.first, window.rows()]);
   if (heads && head !== "plain") throw new Error("the first picture lacks the head chosen last time");
   if (!all || rows !== all) throw new Error(`the list shows ${rows} at first, then ${all}`);
+
+  let arrive;
+  const held = new Promise((done) => (arrive = done));
+  await page.route("**/library/**", async (route) => (await held, route.continue()));
+  await page.reload();
+  await page.locator(".loadbar .icon-btn").click();
+  await page.locator(".choice").first().waitFor();
+  arrive();
+  await page.evaluate(() => window.hmr.ready);
+  await drawn(page);
+  const joined = await page.evaluate(() => window.rows());
+  if (joined !== all) throw new Error(`the list shows ${joined} once the library joined, not ${all}`);
 }
 
 // The keys are the figure's without a press on it, also after one on a tool over it, and on the player's track those that

@@ -99,6 +99,12 @@ export class MotionFiles {
   #figure: Uses;
   #hooks: Hooks;
 
+  // the same, read so that what shows it follows the files as they join
+  get #joined() {
+    void this.library;
+    return this.#shelved;
+  }
+
   constructor(figure: Uses, hooks: Hooks, library: Shelved[]) {
     this.#figure = figure;
     this.#hooks = hooks;
@@ -153,7 +159,7 @@ export class MotionFiles {
     return {
       ...made,
       ...mine,
-      ...this.#shelved.clips,
+      ...this.#joined.clips,
       ...Object.fromEntries(this.#figure.meta.clips.map((c) => [c.name, c])),
     };
   }
@@ -202,7 +208,7 @@ export class MotionFiles {
   /** The setups a clip can be put on: the examples', the library's and the open file's. */
   get setupNames(): string[] {
     const { meta, opened } = this.#figure;
-    const names = [meta.setups, this.#shelved.setups, opened?.setups ?? {}].flatMap(Object.keys);
+    const names = [meta.setups, this.#joined.setups, opened?.setups ?? {}].flatMap(Object.keys);
     return [...new Set(names)];
   }
 
