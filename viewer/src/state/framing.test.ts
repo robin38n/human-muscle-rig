@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it, vi } from "vitest";
 import type { Meta, Vec3 } from "../engine/meta";
 import { type Sight, axesOf, seen } from "../engine/sight";
-import { examples, meta, stubBrowser, surfaces, viewer } from "./harness";
+import { examples, meta, running, stubBrowser, surfaces, viewer } from "./harness";
 
 // What the view keeps in the picture (framing.ts), with the figure the metadata describes on stages of several shapes.
 stubBrowser();
@@ -185,6 +185,24 @@ describe.skipIf(!meta)("the figure in the picture", () => {
       w.v.navigate({ kind: "preset", preset: "right" });
       expect(off(w, "forearm_r")).toBeLessThan(0.1);
       expect(w.view.sight.span).toBeCloseTo(span, 1);
+    });
+
+    it("goes with what it was turned about in a clip, not with what lay behind that", () => {
+      const w = framed();
+      const { v } = w;
+      const frame = running(w);
+      void v.selectClip("turn");
+      frame(20, 60);
+      const { x, y, z } = v.figure.world().position[v.figure.rig.index.get("head")!];
+      const [position, target] = [1, -0.4].map((far) => [x, y, z + far] as Vec3); // it looks past the head, at the wall
+      void v.setState({ camera: { type: "perspective", position, target, fov: 35 } });
+      v.navigate({ kind: "zoom", factor: 0.99 }, false);
+      v.navigate({ kind: "orbit", left: 1.3, up: 0 }, false);
+      expect(off(w, "head")).toBeLessThan(0.2);
+      for (let i = 0; i < 20; i++) {
+        frame();
+        expect(off(w, "head"), `frame ${i}`).toBeLessThan(0.4);
+      }
     });
 
     it("is never lost: some bone stays near the middle, however the view is moved", () => {

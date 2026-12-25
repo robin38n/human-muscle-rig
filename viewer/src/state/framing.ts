@@ -393,7 +393,10 @@ export class Framing {
   #aim() {
     if (this.#aimed) return;
     const depth = this.#depthAt([0, 0]);
-    if (depth !== null) this.#look(deepened(this.#view.sight, this.#view.lens(), depth));
+    if (depth !== null) {
+      const next = deepened(this.#view.sight, this.#view.lens(), depth);
+      this.#look(next, 0, this.#subject().spotAt(next.target)); // the place it looks at from here on
+    }
     this.#aimed = true;
   }
 
