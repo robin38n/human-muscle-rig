@@ -173,6 +173,30 @@ describe("a key on the stage", () => {
     for (let i = 0; i < 5; i++) press({ repeat: true });
     expect(acts).toEqual([{ kind: "frame", step: true }]);
   });
+
+  it("turns the figure while an arrow is held, and moves the picture with Shift, whose end is that of the move", () => {
+    vi.stubGlobal("requestAnimationFrame", (run: () => void) => setTimeout(run, 16));
+    vi.stubGlobal("cancelAnimationFrame", clearTimeout);
+    const { acts, canvas } = wired();
+    const right = { code: "ArrowRight", key: "ArrowRight" };
+    const kinds = () => [...new Set(acts.splice(0).map((a) => a.kind))];
+    canvas.send("keydown", { ...right, shiftKey: true });
+    vi.advanceTimersByTime(500);
+    expect(kinds()).toEqual(["pan"]);
+    canvas.send("keyup", { code: "ShiftLeft", key: "Shift" });
+    canvas.send("keydown", { ...right, repeat: true });
+    vi.advanceTimersByTime(500);
+    expect(kinds()).toEqual([]);
+    canvas.send("keyup", right);
+    canvas.send("keydown", right);
+    canvas.send("keyup", { code: "AltLeft", key: "Alt" }); // of no use to it
+    acts.length = 0;
+    vi.advanceTimersByTime(500);
+    expect(kinds()).toEqual(["orbit"]);
+    canvas.send("keyup", right);
+    vi.advanceTimersByTime(500);
+    expect(kinds()).toEqual([]);
+  });
 });
 
 describe("the wheel on the stage", () => {

@@ -86,8 +86,8 @@ export class Hold {
 
 /**
  * The stage's camera keys held down. A key that starts a hold is remembered until its keyup, and every keydown of it
- * meanwhile (the system's repeat) is the hold's, so that a plain arrow left held after Shift or Option is let go does
- * not start stepping through the poses. Letting go of the key, or of the Shift or Option it moves with, stops it.
+ * meanwhile (the system's repeat) is the hold's, so that an arrow left held after Shift is let go does not start turning
+ * the figure. Letting go of the key, or of the Shift it moves with, stops it.
  */
 export class KeyHold {
   #hold: Hold;
@@ -100,7 +100,7 @@ export class KeyHold {
 
   /**
    * A keydown with the camera's action for it (null for none): true when the hold takes it, so that the caller
-   * prevents it; false leaves it to others (a preset, a pose step).
+   * prevents it; false leaves it to others (a preset, a key that is not the camera's).
    */
   down(code: string, action: CameraAction | null, modifier: string | null, repeat: boolean): boolean {
     if (this.#keys.has(code)) return true;
@@ -112,7 +112,7 @@ export class KeyHold {
     return true;
   }
 
-  /** A keyup, by its code and key (`Shift`, `Alt` for a modifier). */
+  /** A keyup, by its code and key (`Shift` for the modifier). */
   up(code: string, key: string) {
     if (this.#moving !== null && (code === this.#moving || key === this.#keys.get(this.#moving))) this.#stop();
     this.#keys.delete(code);

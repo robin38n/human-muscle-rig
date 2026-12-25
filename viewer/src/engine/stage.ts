@@ -35,8 +35,8 @@ export interface StageInput {
   hover(at: Place | null): void;
 }
 
-// The modifier an arrow moves the camera with (Shift orbits, Option or Alt pans); zoom keys need none.
-const modifierOf = (e: KeyboardEvent) => (!e.key.startsWith("Arrow") ? null : e.shiftKey ? "Shift" : "Alt");
+// The modifier a camera key moves on with: Shift, by which an arrow moves the picture instead of turning the figure.
+const modifierOf = (e: KeyboardEvent) => (e.key.startsWith("Arrow") && e.shiftKey ? "Shift" : null);
 
 // Safari's pinch: non-standard gesture events with a scale since the gesture began.
 interface GestureLike extends UIEvent {

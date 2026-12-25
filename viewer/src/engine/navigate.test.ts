@@ -39,28 +39,28 @@ const wheel = (w: Partial<WheelLike>): WheelLike => ({
 });
 
 describe("camera keys", () => {
-  it("orbit with Shift and arrows, 15° a press, the camera's way", () => {
-    expect(keyAction(key("ArrowLeft", { shiftKey: true }))).toEqual({ kind: "orbit", left: ORBIT_STEP, up: 0 });
-    expect(keyAction(key("ArrowRight", { shiftKey: true }))).toEqual({ kind: "orbit", left: -ORBIT_STEP, up: 0 });
-    expect(keyAction(key("ArrowUp", { shiftKey: true }))).toEqual({ kind: "orbit", left: 0, up: ORBIT_STEP });
-    expect(keyAction(key("ArrowDown", { shiftKey: true }))).toEqual({ kind: "orbit", left: 0, up: -ORBIT_STEP });
+  it("orbit with the arrows, 15° a press, the camera's way", () => {
+    expect(keyAction(key("ArrowLeft"))).toEqual({ kind: "orbit", left: ORBIT_STEP, up: 0 });
+    expect(keyAction(key("ArrowRight"))).toEqual({ kind: "orbit", left: -ORBIT_STEP, up: 0 });
+    expect(keyAction(key("ArrowUp"))).toEqual({ kind: "orbit", left: 0, up: ORBIT_STEP });
+    expect(keyAction(key("ArrowDown"))).toEqual({ kind: "orbit", left: 0, up: -ORBIT_STEP });
     expect(ORBIT_STEP).toBeCloseTo(Math.PI / 12);
   });
 
-  it("pan with Option or Alt and arrows, a step at a time", () => {
-    expect(keyAction(key("ArrowLeft", { altKey: true }))).toEqual({ kind: "pan", right: -1, up: 0, unit: "step" });
-    expect(keyAction(key("ArrowUp", { altKey: true }))).toEqual({ kind: "pan", right: 0, up: 1, unit: "step" });
-    expect(keyAction(key("ArrowRight", { altKey: true }))).toEqual({ kind: "pan", right: 1, up: 0, unit: "step" });
-    expect(keyAction(key("ArrowDown", { altKey: true }))).toEqual({ kind: "pan", right: 0, up: -1, unit: "step" });
+  it("pan with Shift and arrows, a step at a time", () => {
+    expect(keyAction(key("ArrowLeft", { shiftKey: true }))).toEqual({ kind: "pan", right: -1, up: 0, unit: "step" });
+    expect(keyAction(key("ArrowUp", { shiftKey: true }))).toEqual({ kind: "pan", right: 0, up: 1, unit: "step" });
+    expect(keyAction(key("ArrowRight", { shiftKey: true }))).toEqual({ kind: "pan", right: 1, up: 0, unit: "step" });
+    expect(keyAction(key("ArrowDown", { shiftKey: true }))).toEqual({ kind: "pan", right: 0, up: -1, unit: "step" });
   });
 
-  it("leave plain arrows, Ctrl and Cmd, and both modifiers at once to others", () => {
-    for (const k of ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "Home", "End", " ", ",", ".", "?"]) {
+  it("leave the lists' and the player's keys, and any with Ctrl, Cmd or Option, to others", () => {
+    for (const k of ["PageUp", "PageDown", "Home", "End", " ", ",", ".", "?"]) {
       expect(keyAction(key(k)), k).toBeNull();
     }
     expect(keyAction(key("ArrowLeft", { ctrlKey: true, shiftKey: true }))).toBeNull();
     expect(keyAction(key("ArrowLeft", { metaKey: true }))).toBeNull();
-    expect(keyAction(key("ArrowLeft", { shiftKey: true, altKey: true }))).toBeNull();
+    for (const shiftKey of [true, false]) expect(keyAction(key("ArrowLeft", { altKey: true, shiftKey }))).toBeNull();
     expect(keyAction(key("+", { metaKey: true }))).toBeNull(); // the browser's page zoom
     expect(keyAction(key("1", { altKey: true }))).toBeNull();
   });
@@ -96,7 +96,6 @@ describe("camera keys", () => {
   it("write keys for a Mac, for others and for aria-keyshortcuts", () => {
     expect(keyText("Shift+ArrowLeft", true)).toBe("⇧←");
     expect(keyText("Shift+ArrowLeft", false)).toBe("Shift+←");
-    expect(keyText("Alt+ArrowUp", true)).toBe("⌥↑");
     expect(keyText("+", false)).toBe("+");
     expect(keyText("-", true)).toBe("−");
     expect(ariaKeys(["+", "="])).toBe("Plus =");

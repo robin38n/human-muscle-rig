@@ -57,14 +57,14 @@ const preset = (p: Preset): CameraAction => ({ kind: "preset", preset: p });
 
 /** The stage's camera keys, for the View menu and the help dialog. They act only while the stage has focus. */
 export const CAMERA_KEYS: readonly CameraKey[] = [
-  { id: "orbit-left", label: "orbitLeft", keys: ["Shift+ArrowLeft"], action: orbit(1, 0) },
-  { id: "orbit-right", label: "orbitRight", keys: ["Shift+ArrowRight"], action: orbit(-1, 0) },
-  { id: "orbit-up", label: "orbitUp", keys: ["Shift+ArrowUp"], action: orbit(0, 1) },
-  { id: "orbit-down", label: "orbitDown", keys: ["Shift+ArrowDown"], action: orbit(0, -1) },
-  { id: "pan-left", label: "panLeft", keys: ["Alt+ArrowLeft"], action: pan(-1, 0) },
-  { id: "pan-right", label: "panRight", keys: ["Alt+ArrowRight"], action: pan(1, 0) },
-  { id: "pan-up", label: "panUp", keys: ["Alt+ArrowUp"], action: pan(0, 1) },
-  { id: "pan-down", label: "panDown", keys: ["Alt+ArrowDown"], action: pan(0, -1) },
+  { id: "orbit-left", label: "orbitLeft", keys: ["ArrowLeft"], action: orbit(1, 0) },
+  { id: "orbit-right", label: "orbitRight", keys: ["ArrowRight"], action: orbit(-1, 0) },
+  { id: "orbit-up", label: "orbitUp", keys: ["ArrowUp"], action: orbit(0, 1) },
+  { id: "orbit-down", label: "orbitDown", keys: ["ArrowDown"], action: orbit(0, -1) },
+  { id: "pan-left", label: "panLeft", keys: ["Shift+ArrowLeft"], action: pan(-1, 0) },
+  { id: "pan-right", label: "panRight", keys: ["Shift+ArrowRight"], action: pan(1, 0) },
+  { id: "pan-up", label: "panUp", keys: ["Shift+ArrowUp"], action: pan(0, 1) },
+  { id: "pan-down", label: "panDown", keys: ["Shift+ArrowDown"], action: pan(0, -1) },
   { id: "zoom-in", label: "zoomIn", keys: ["+", "="], action: { kind: "zoom", factor: ZOOM_STEP } },
   { id: "zoom-out", label: "zoomOut", keys: ["-"], action: { kind: "zoom", factor: 1 / ZOOM_STEP } },
   { id: "front", label: "viewFront", keys: ["1"], action: preset("front") },
@@ -85,7 +85,6 @@ export function keyText(combo: string, mac: boolean): string {
   const parts = combo === "+" ? ["+"] : combo.split("+");
   const shown = parts.map((p) => {
     if (p === "Shift") return mac ? "⇧" : "Shift";
-    if (p === "Alt") return mac ? "⌥" : "Alt";
     return SYMBOLS[p] ?? p;
   });
   return shown.join(mac ? "" : "+");
@@ -107,16 +106,12 @@ export interface KeyLike {
 const BY_KEY = new Map(CAMERA_KEYS.flatMap(({ keys, action }) => keys.map((combo) => [combo, action] as const)));
 
 /**
- * The camera's move for a key on the stage, or null for a key it leaves to others: plain arrows and every key with
- * Ctrl or Cmd (Spaces, browser history and page zoom stay the system's).
+ * The camera's move for a key on the stage, or null for a key it leaves to others: every one with Ctrl, Cmd or Option
+ * (Spaces, browser history and page zoom stay the system's, and Option with a letter or digit types another character).
  */
 export function keyAction(e: KeyLike): CameraAction | null {
-  if (e.ctrlKey || e.metaKey) return null;
-  const arrow = e.key.startsWith("Arrow");
-  // plain arrows step poses and both modifiers mean nothing; Option with a letter or digit types another character
-  if (arrow ? e.shiftKey === e.altKey : e.altKey) return null;
-  if (arrow) return BY_KEY.get((e.shiftKey ? "Shift+" : "Alt+") + e.key) ?? null;
-  const key = e.key.toUpperCase();
+  if (e.ctrlKey || e.metaKey || e.altKey) return null;
+  const key = e.key.length > 1 ? e.key : e.key.toUpperCase();
   return (e.shiftKey && BY_KEY.get(`Shift+${key}`)) || (BY_KEY.get(key) ?? null); // "+" takes Shift on many keyboards
 }
 

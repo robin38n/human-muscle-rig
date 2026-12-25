@@ -64,6 +64,7 @@ async function keysAtOnce(page) {
     if (Math.abs(Math.abs(azimuth) - side) > 0.1) throw new Error(`key ${key} shows ${azimuth}, not ${side}`);
   };
   await shows("3", 90);
+  await shows("ArrowRight", 105);
   for (const tool of ["reset", "frame", "zoom-in", "use", "use"]) {
     await page.locator(`:is(.view-tools, .rail) .${tool} > .rail-button`).click();
     await shows("2", 180);

@@ -3,7 +3,7 @@
   import type { Viewer } from "./state.svelte";
   import About from "./ui/About.svelte";
   import KeysHelp from "./ui/KeysHelp.svelte";
-  import { type Step, listed, stepTo } from "./ui/lists";
+  import { listed, stepTo } from "./ui/lists";
   import Panel from "./ui/Panel.svelte";
   import { filters, help, say } from "./ui/shared.svelte";
   import { onMac, stageKey } from "./ui/stagekeys";
@@ -46,12 +46,11 @@
           ? (viewer.figure.placing ?? (viewer.figure.clip ? null : viewer.figure.pose))
           : viewer.figure.clip;
       const to = stepTo(groups, at, action.step);
-      if (to === null) say(t(lang, back(action.step) ? "sayListStart" : "sayListEnd"));
+      if (to === null) say(t(lang, action.step < 0 ? "sayListStart" : "sayListEnd"));
       else if (list === "poses") viewer.pickPose(to);
       else void viewer.selectClip(to);
     }
   }
-  const back = (step: Step) => ("by" in step ? step.by < 0 : "group" in step ? step.group < 0 : step.to === "first");
 
   // Cmd+Z (Ctrl+Z) undoes an edit of the own pose or the clip being made, or a change of what is drawn (state/undo.ts),
   // Shift with it (or Ctrl+Y) redoes it; a text field keeps its own undo.

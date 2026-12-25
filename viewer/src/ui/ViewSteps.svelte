@@ -25,8 +25,8 @@
   const row = (id: string) => CAMERA_KEYS.find((k) => k.id === id)!;
   const keysOf = (k: CameraKey) => k.keys.map((c) => keyText(c, mac)).join(" ");
   const STEPS = [
-    { id: "orbit", label: "viewOrbit", modifier: "Shift" },
-    { id: "pan", label: "viewPan", modifier: "Alt" },
+    { id: "orbit", label: "viewOrbit", modifier: null },
+    { id: "pan", label: "viewPan", modifier: "Shift" },
   ] as const;
   const ARROWS = [
     { dir: "left", icon: ArrowLeft },
@@ -62,7 +62,9 @@
         </button>
       {/each}
     </div>
-    <kbd>{t(lang, "withArrows", { key: keyText(step.modifier, mac) })}</kbd>
+    <kbd>
+      {step.modifier ? t(lang, "withArrows", { key: keyText(step.modifier, mac) }) : t(lang, "arrows")}
+    </kbd>
   {/each}
   <span class="name" id="view-zoom">{t(lang, "viewZoom")}</span>
   <div class="seg" role="group" aria-labelledby="view-zoom">

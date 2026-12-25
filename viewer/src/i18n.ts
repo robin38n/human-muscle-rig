@@ -154,6 +154,7 @@ const UI = {
   viewOrbit: ["Orbit", "Kreisen"],
   viewPan: ["Pan", "Verschieben"],
   viewZoom: ["Zoom", "Zoom"],
+  arrows: ["arrows", "Pfeile"],
   withArrows: ["{key} arrows", "{key} Pfeile"],
   orbitLeft: ["Orbit left", "Nach links kreisen"],
   orbitRight: ["Orbit right", "Nach rechts kreisen"],
@@ -189,8 +190,8 @@ const UI = {
   stageLabel: ["Figure: {name}", "Figur: {name}"],
   stageRole: ["figure viewer", "Figurenansicht"],
   stageHelp: [
-    "Arrow keys step through the poses or clips of the list, Page Up and Page Down by file, Home and End to its ends, none of them while Joints is open; Space plays or pauses, comma and period step a frame, S shows the other side, H hides what is highlighted, I isolates it and leaves that again, Shift H shows all again, Escape leaves Isolate, then clears the highlight, question mark lists every key. Shift and arrow keys orbit, Option or Alt and arrow keys pan, plus and minus zoom, on while held. 1 to 6: front, back, left side, right side, top, bottom. 0 resets the view, F fits the figure, then what is highlighted, Shift Z goes back to the view before. R resets all but the pose or clip. The menu key opens the menu of what is highlighted. Tab leaves the figure.",
-    "Pfeiltasten wechseln Pose oder Clip der Liste, Bild auf und Bild ab je Datei, Pos1 und Ende zu ihren Enden, alle nicht, solange Gelenke offen ist; Leertaste spielt oder hält an, Komma und Punkt gehen ein Bild weiter, S zeigt die andere Seite, H blendet Hervorgehobenes aus, I isoliert es und hebt das wieder auf, Umschalt H blendet alles wieder ein, Escape verlässt Isoliert und hebt dann die Hervorhebung auf, Fragezeichen listet alle Tasten. Umschalt und Pfeiltasten kreisen, Wahl- oder Alt-Taste und Pfeiltasten verschieben, Plus und Minus zoomen, gehalten weiter. 1 bis 6: vorn, hinten, linke Seite, rechte Seite, oben, unten. 0 setzt die Ansicht zurück, F passt die Figur ein, dann Hervorgehobenes, Umschalt Z führt zur Ansicht davor zurück. R setzt alles zurück, nur nicht Pose oder Clip. Die Menütaste öffnet das Menü des Hervorgehobenen. Tab verlässt die Figur.",
+    "Page Up and Page Down step through the poses or clips of the list, but not while Joints is open; Space plays or pauses, comma and period step a frame, S shows the other side, H hides what is highlighted, I isolates it and leaves that again, Shift H shows all again, Escape leaves Isolate, then clears the highlight, question mark lists every key. Arrow keys orbit, Shift and arrow keys pan, plus and minus zoom, on while held. 1 to 6: front, back, left side, right side, top, bottom. 0 resets the view, F fits the figure, then what is highlighted, Shift Z goes back to the view before. R resets all but the pose or clip. The menu key opens the menu of what is highlighted. Tab leaves the figure.",
+    "Bild auf und Bild ab wechseln Pose oder Clip der Liste, aber nicht, solange Gelenke offen ist; Leertaste spielt oder hält an, Komma und Punkt gehen ein Bild weiter, S zeigt die andere Seite, H blendet Hervorgehobenes aus, I isoliert es und hebt das wieder auf, Umschalt H blendet alles wieder ein, Escape verlässt Isoliert und hebt dann die Hervorhebung auf, Fragezeichen listet alle Tasten. Pfeiltasten kreisen, Umschalt und Pfeiltasten verschieben, Plus und Minus zoomen, gehalten weiter. 1 bis 6: vorn, hinten, linke Seite, rechte Seite, oben, unten. 0 setzt die Ansicht zurück, F passt die Figur ein, dann Hervorgehobenes, Umschalt Z führt zur Ansicht davor zurück. R setzt alles zurück, nur nicht Pose oder Clip. Die Menütaste öffnet das Menü des Hervorgehobenen. Tab verlässt die Figur.",
   ],
   viewFrom: ["View from {side}{height}", "Ansicht von {side}{height}"],
   viewFromAbove: ["View from above", "Ansicht von oben"],
@@ -589,8 +590,6 @@ const UI = {
   ],
   keySlash: ["Filter the list; Esc goes back to it", "Liste filtern; Esc führt zu ihr zurück"],
   keyStep: ["Previous or next pose or clip of the list", "Eine Pose oder einen Clip der Liste zurück oder vor"],
-  keyGroup: ["First of the previous or next file", "Erste der vorigen oder nächsten Datei"],
-  keyEnds: ["First or last pose or clip", "Erste oder letzte Pose, erster oder letzter Clip"],
   keyPlay: ["Play or pause the clip", "Clip abspielen oder anhalten"],
   keyFrame: ["One frame back or on", "Ein Bild zurück oder vor"],
   keyHide: [

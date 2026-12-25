@@ -12,21 +12,13 @@ const key = (key: string, mods: Partial<Record<"shiftKey" | "altKey" | "ctrlKey"
 });
 
 describe("the keys on the stage", () => {
-  it("step through the list with the plain arrows, by file with PageUp and PageDown, to the ends with Home and End", () => {
-    expect(stageKey(key("ArrowRight"))).toEqual({ step: { by: 1 } });
-    expect(stageKey(key("ArrowDown"))).toEqual({ step: { by: 1 } });
-    expect(stageKey(key("ArrowLeft"))).toEqual({ step: { by: -1 } });
-    expect(stageKey(key("ArrowUp"))).toEqual({ step: { by: -1 } });
-    expect(stageKey(key("PageDown"))).toEqual({ step: { group: 1 } });
-    expect(stageKey(key("PageUp"))).toEqual({ step: { group: -1 } });
-    expect(stageKey(key("Home"))).toEqual({ step: { to: "first" } });
-    expect(stageKey(key("End"))).toEqual({ step: { to: "last" } });
+  it("step through the list with PageUp and PageDown", () => {
+    expect(stageKey(key("PageDown"))).toEqual({ step: 1 });
+    expect(stageKey(key("PageUp"))).toEqual({ step: -1 });
   });
 
   it("do not step while the Joints tab is open, where a step would replace the pose being shaped", () => {
-    for (const k of ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "PageDown", "PageUp", "Home", "End"]) {
-      expect(stageKey(key(k), false)).toBeNull();
-    }
+    for (const k of ["PageDown", "PageUp"]) expect(stageKey(key(k), false)).toBeNull();
     expect(stageKey(key(" "), false)).toEqual({ play: true });
     expect(stageKey(key("?", { shiftKey: true }), false)).toEqual({ help: true });
   });
@@ -45,21 +37,23 @@ describe("the keys on the stage", () => {
     expect(stageKey(key("?", { shiftKey: true }))).toEqual({ help: true });
   });
 
-  it("leave the view's keys and the browser's alone: Shift, Option, Ctrl and Cmd with a key, digits, + and F", () => {
+  it("leave the view's keys and the browser's alone: the arrows, Shift, Option, Ctrl and Cmd with a key, digits, + and F", () => {
     for (const mods of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
-      for (const k of ["ArrowLeft", "s"]) expect(stageKey(key(k, mods))).toBeNull();
+      for (const k of ["ArrowLeft", "PageDown", "s"]) expect(stageKey(key(k, mods))).toBeNull();
     }
+    for (const k of ["ArrowLeft", "ArrowDown", "Home", "End"]) expect(stageKey(key(k))).toBeNull();
     for (const k of ["1", "0", "+", "-", "=", "f", "F", "Tab", "Escape", "Enter"]) expect(stageKey(key(k))).toBeNull();
   });
 
   it("go to the figure from a control over it that has no use for them", () => {
     for (const slider of [true, false]) {
-      for (const k of ["Tab", "Escape", "Enter", "ArrowLeft", "Home", "PageDown"]) {
+      for (const k of ["Tab", "Escape", "Enter", "ArrowLeft", "Home"]) {
         expect(ownKey(key(k), slider)).toBe(true);
       }
       for (const k of ["1", "0", "+", "f", ","]) expect(ownKey(key(k), slider)).toBe(false);
       expect(ownKey(key(" "), slider)).toBe(!slider); // a button acts by it, a slider leaves it to the player
-      expect(ownKey(key("ArrowLeft", { shiftKey: true }), slider)).toBe(slider); // else it turns the figure
+      // else the one moves the picture, and the other steps through the list
+      for (const k of [key("ArrowLeft", { shiftKey: true }), key("PageDown")]) expect(ownKey(k, slider)).toBe(slider);
     }
   });
 

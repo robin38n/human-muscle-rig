@@ -41,23 +41,12 @@ export function shelved(origins: Origin[], kind: Kind, filter: string, name: (ke
   };
 }
 
-/** A step through a list: to the next or previous entry, to the first of the next or previous origin, to an end. */
-export type Step = { by: -1 | 1 } | { group: -1 | 1 } | { to: "first" | "last" };
-
 /**
- * Where a step from `at` goes, or null where it goes nowhere (past an end). From an entry not in the list (none
- * shown, an own pose, the clip being made) forward goes to the first, back to the last. Back by origin goes to the
- * first entry of the origin `at` is in, and from there to the one before.
+ * The entry before (-1) or after (1) `at`, or null past an end. From one not in the list (none shown, an own pose, the clip
+ * being made) forward goes to the first, back to the last.
  */
-export function stepTo(groups: Group[], at: string | null, step: Step): string | null {
+export function stepTo(groups: Group[], at: string | null, by: -1 | 1): string | null {
   const all = groups.flatMap((g) => g.keys);
-  if (!all.length) return null;
-  const to = (key: string | undefined) => (key === undefined || key === at ? null : key);
-  if ("to" in step) return to(step.to === "first" ? all[0] : all.at(-1));
   const i = at === null ? -1 : all.indexOf(at);
-  if ("by" in step) return to(i < 0 ? (step.by > 0 ? all[0] : all.at(-1)) : all[i + step.by]);
-  const g = i < 0 ? -1 : groups.findIndex((group) => group.keys.includes(at!));
-  if (g < 0) return to(step.group > 0 ? groups[0].keys[0] : groups.at(-1)!.keys[0]);
-  if (step.group < 0 && groups[g].keys[0] !== at) return to(groups[g].keys[0]);
-  return to(groups[g + step.group]?.keys[0]);
+  return (i < 0 ? all.at(by > 0 ? 0 : -1) : all[i + by]) ?? null;
 }
