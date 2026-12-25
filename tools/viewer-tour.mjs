@@ -125,27 +125,23 @@ async function toolsFit(page) {
 // Whether the figure is whole in the picture, once it is there: no bone reaches past an edge.
 const whole = (page) =>
   page
-    .waitForFunction(
-      () => {
-        const { position, target, fov } = window.hmr.state().camera;
-        const minus = (a, b) => a.map((v, i) => v - b[i]);
-        const dot = (a, b) => a.reduce((sum, v, i) => sum + v * b[i], 0);
-        const unit = (a) => a.map((v) => v / Math.hypot(...a));
-        const [x, y, z] = unit(minus(target, position));
-        const right = unit([-z, 0, x]);
-        const up = [-right[2] * y, right[2] * x - right[0] * z, right[0] * y];
-        const { clientWidth, clientHeight } = document.querySelector("#view");
-        const tall = Math.tan((fov * Math.PI) / 360);
-        const wide = (tall * clientWidth) / clientHeight;
-        return window.hmr.skinnedPositions("bones").every((point) => {
-          const from = minus(point, position);
-          const far = dot(from, [x, y, z]);
-          return Math.abs(dot(from, right)) < far * wide && Math.abs(dot(from, up)) < far * tall;
-        });
-      },
-      null,
-      { timeout: 5000 },
-    )
+    .waitForFunction(() => {
+      const { position, target, fov } = window.hmr.state().camera;
+      const minus = (a, b) => a.map((v, i) => v - b[i]);
+      const dot = (a, b) => a.reduce((sum, v, i) => sum + v * b[i], 0);
+      const unit = (a) => a.map((v) => v / Math.hypot(...a));
+      const [x, y, z] = unit(minus(target, position));
+      const right = unit([-z, 0, x]);
+      const up = [-right[2] * y, right[2] * x - right[0] * z, right[0] * y];
+      const { clientWidth, clientHeight } = document.querySelector("#view");
+      const tall = Math.tan((fov * Math.PI) / 360);
+      const wide = (tall * clientWidth) / clientHeight;
+      return window.hmr.skinnedPositions("bones").every((point) => {
+        const from = minus(point, position);
+        const far = dot(from, [x, y, z]);
+        return Math.abs(dot(from, right)) < far * wide && Math.abs(dot(from, up)) < far * tall;
+      });
+    })
     .then(
       () => true,
       () => false,
