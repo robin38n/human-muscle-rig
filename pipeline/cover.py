@@ -1236,7 +1236,8 @@ def _assemble(log):
     V, n, dermis, thick, stuck = _fit(V, F, wanted, covered, fine, round_ | (part == 5), slim, beneath)
     B, Fc, depot = _uncrossed(V, F, n, dermis, thick, fine, faces, stuck, mirror, log)
     covered = np.isin(np.arange(len(V)), Fc[depot >= 0])
-    into = covered * np.minimum(detail.navel(V, n)[0], np.maximum(thick - MIN_FAT, 0))
+    sunk = np.maximum(-(rise * n).sum(axis=1), 0)  # the furrow of the belly's middle deepens the navel by as much
+    into = covered * np.clip(detail.navel(V, n)[0] - sunk, 0, np.maximum(thick - MIN_FAT, 0))
     V, thick = V - n * into[:, None], thick - into  # the fat behind the navel gives way
     outer = V - n * dermis[:, None]
     inner = outer - n * thick[:, None]
