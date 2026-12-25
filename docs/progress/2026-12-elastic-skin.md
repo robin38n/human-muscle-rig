@@ -4,10 +4,10 @@ With the arms straight up a line like a cut ran from the armpit to the top of th
 
 | him / her | before | after |
 |---|---|---|
-| Skin drawn to more than twice its length, the most of nine raised arms | 5.3 / 2.6 % | 0.3 / 0.3 % |
-| To more than three times | 1.8 / 0.8 % | 0.004 / 0.003 % |
-| Skin that lies inside out round the shoulder, arms 105° behind the body | 78 / 34 cm² | 0.6 / 0.5 cm² |
-| Turn of the skin on a straight raised arm, the most in a centimetre | 7.1 / 6.4° | 4.3 / 4.6° |
+| Skin drawn to more than twice its length, the most of nine raised arms | 5.3 / 2.6 % | 0.6 / 0.8 % |
+| To more than three times | 1.8 / 0.8 % | 0.003 / 0.002 % |
+| Skin turned inside out round the shoulders, the most of all poses and frames of the examples and the moves | 129 / 55 cm² | 7 / 4 cm² |
+| Turn of the skin on a straight raised arm, the most in a centimetre | 7.1 / 6.4° | 5.3 / 4.6° |
 | How deep the step under his chest is, 11 cm from the middle | 4.9 mm | 10.7 mm |
 
 ![His arms straight up from the front and from below, far behind the body, and his trunk at rest, before and after: a line from the armpit to the shoulder and torn flaps become an even armpit, and a smooth trunk shows chest and abdominals](2026-12-elastic-skin.jpg)
