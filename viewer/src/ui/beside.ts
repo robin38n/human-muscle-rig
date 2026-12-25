@@ -13,14 +13,22 @@ const PAD = 4; // the rail's padding: a flyout's top in line with the rail's edg
 /**
  * Where a flyout of the rail goes, relative to its button: beside the rail with its top in line with the button's,
  * moved up where it would pass the stage's foot and to the left (over the rail) where it would pass the stage's right
- * edge. A rail in the right half of the stage has it on its left.
+ * edge. A rail in the right half of the stage has it on its left. `player`: the top of what plays a clip at the stage's
+ * foot, which it leaves in view where there is room.
  */
-export function placeBeside(button: Box, rail: Box, stage: Box, size: { width: number; height: number }) {
+export function placeBeside(
+  button: Box,
+  rail: Box,
+  stage: Box,
+  size: { width: number; height: number },
+  player = stage.bottom,
+) {
+  const foot = (stage.top + EDGE + size.height + EDGE > player ? stage.bottom : player) - EDGE;
   const mirrored = rail.left + rail.right > stage.left + stage.right;
   let left = mirrored ? Math.max(stage.left + EDGE, rail.left - GAP - size.width) : rail.right + GAP;
   if (left + size.width > stage.right - EDGE) left = Math.max(stage.left + EDGE, stage.right - EDGE - size.width);
   let top = button.top - PAD;
-  if (top + size.height > stage.bottom - EDGE) top = Math.max(stage.top + EDGE, stage.bottom - EDGE - size.height);
+  if (top + size.height > foot) top = Math.max(stage.top + EDGE, foot - size.height);
   return { left: left - button.left, top: top - button.top };
 }
 
@@ -49,6 +57,7 @@ export function beside(node: HTMLElement) {
       rail.getBoundingClientRect(),
       stage.getBoundingClientRect(),
       { width: node.offsetWidth, height: node.offsetHeight },
+      stage.querySelector(".transport")?.getBoundingClientRect().top,
     );
     node.style.left = `${at.left}px`;
     node.style.top = `${at.top}px`;

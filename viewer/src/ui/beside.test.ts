@@ -28,6 +28,13 @@ describe("a flyout beside the rail", () => {
     expect(placeBeside(button(150), rail, short, { width: 240, height: 300 })).toEqual({ left: 48, top: -138 });
   });
 
+  it("leaves the player at the stage's foot in view where there is room, else moves over it", () => {
+    const size = { width: 240, height: 300 };
+    expect(placeBeside(button(600), rail, stage, size, 846)).toEqual({ left: 48, top: -66 });
+    const low = { ...stage, bottom: 360 };
+    expect(placeBeside(button(300), rail, low, size, 306)).toEqual(placeBeside(button(300), rail, low, size));
+  });
+
   it("moves over the rail where it would pass the stage's right edge, and no further than its left", () => {
     const narrow = { ...stage, right: 360 };
     expect(placeBeside(button(61), rail, narrow, { width: 320, height: 120 })).toEqual({ left: 12, top: -4 });

@@ -327,20 +327,19 @@
     right: 138px;
   }
 }
-/* the button for full screen, in the bottom right corner; its label to its left */
+/* the way to the credit in full screen, in the bottom left corner */
 .corner {
   position: absolute;
-  right: 12px;
+  left: 12px;
   bottom: 10px;
-  display: grid;
-  gap: 2px;
   padding: 4px;
 }
-:is(.corner, .view-tools) .rail-label {
-  right: calc(100% + 12px);
+/* the labels of the view's buttons, to their left */
+.view-tools .rail-label {
+  right: calc(var(--edge, 100%) + 12px);
   left: auto;
 }
-:is(.corner, .view-tools) .rail-label::before {
+.view-tools .rail-label::before {
   right: auto;
   left: 100%;
 }

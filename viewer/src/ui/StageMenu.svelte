@@ -3,7 +3,7 @@
   import EyeOff from "@lucide/svelte/icons/eye-off";
   import Focus from "@lucide/svelte/icons/focus";
   import Highlighter from "@lucide/svelte/icons/highlighter";
-  import House from "@lucide/svelte/icons/house";
+  import ListRestart from "@lucide/svelte/icons/list-restart";
   import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import ScanSearch from "@lucide/svelte/icons/scan-search";
   import { type Component, tick } from "svelte";
@@ -45,8 +45,8 @@
     const about: Item[] = !cells.length
       ? [
           { label: "wholeFigureView", icon: ScanSearch, hint: "F", run: () => viewer.comeTo([]) },
-          { label: "resetView", icon: House, hint: "0", run: () => viewer.resetView() },
-          { label: "resetAll", icon: RotateCcw, hint: "R", run: () => viewer.resetAll() },
+          { label: "resetView", icon: RotateCcw, hint: "0", run: () => viewer.resetView() },
+          { label: "resetAll", icon: ListRestart, hint: "R", run: () => viewer.resetAll() },
         ]
       : [
           {

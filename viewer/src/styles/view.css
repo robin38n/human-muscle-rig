@@ -1,25 +1,22 @@
-/* how the figure is looked at (ui/ViewBar.svelte), in the stage's top right corner: the model's axes, and under them
-   the buttons of the view in the rail's look */
-.view-bar {
-  position: absolute;
-  top: 8px;
-  right: 12px;
-  display: grid;
-  justify-items: end;
-  gap: 4px;
-}
+/* how the figure is looked at (ui/ViewBar.svelte), in the stage's bottom right corner, in the rail's look: it grows
+   upwards, so that no button moves as the way back to the view before comes and goes */
 .view-tools {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
   display: grid;
   gap: 2px;
   padding: 4px;
 }
 
-/* The model's axes (ui/ViewAxes.svelte), as the camera sees them. Each is drawn in its tone, which goes over into a quieter
-   one as it points away; the gap round a knob keeps it off what lies behind it. The round ground shows while they are
-   pointed at or turned. */
+/* The model's axes (ui/ViewAxes.svelte), at the stage's top right, as the camera sees them. Each is drawn in its tone,
+   which goes over into a quieter one as it points away; the gap round a knob keeps it off what lies behind it. The round
+   ground shows while they are pointed at or turned. */
 .view-axes {
   --ground: var(--stage);
-  position: relative;
+  position: absolute;
+  top: 8px;
+  right: 12px;
   width: 96px;
   height: 96px;
   border-radius: 50%;
@@ -93,18 +90,21 @@
   left: auto;
   pointer-events: none;
 }
-/* a stage too low for the axes, the buttons under them, with the one that comes last, and the one for full screen */
-@container (max-height: 408px) {
-  .view-bar {
-    top: 12px;
-  }
-  .view-bar .view-axes {
+/* a stage too low for the axes and under them every button of the view, then for the buttons in one column */
+@container (max-height: 389px) {
+  :root:not(.phone) .view-axes {
     display: none;
   }
 }
-@container (max-height: 314px) {
+@container (max-height: 293px) {
   .view-tools {
     grid-template-columns: auto auto;
+  }
+  .view-tools .previous {
+    grid-column: 2;
+  }
+  .view-tools > :is(.previous, .frame, .zoom-out, .full-screen) {
+    --edge: calc(100% + 38px); /* their labels go beside both columns */
   }
 }
 

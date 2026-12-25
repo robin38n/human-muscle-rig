@@ -54,7 +54,6 @@
   :is(
     .panel-head,
     .panel-foot,
-    .corner,
     .tray,
     .file-actions,
     .tab-foot.files,
@@ -231,7 +230,7 @@
 /* over the figure */
 .phone .about-model,
 .phone .previous,
-.phone .home {
+.phone .reset {
   position: absolute;
   top: calc(env(safe-area-inset-top) + 6px);
   pointer-events: auto;
@@ -253,7 +252,7 @@
   font-weight: 500;
 }
 .phone .previous,
-.phone .home {
+.phone .reset {
   right: 12px;
   display: grid;
   place-items: center;
@@ -265,7 +264,6 @@
 }
 /* as wide as a finger's room round the knobs */
 .phone .view-axes {
-  position: absolute;
   top: calc(env(safe-area-inset-top) + 50px);
   right: 0;
   width: 108px;

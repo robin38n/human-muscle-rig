@@ -2,7 +2,7 @@
 // back to, a muscle picked, a pose shown to its other side and back and on the other body and back, every tab opened, the
 // poses and clips shown (all of them once, on the desktop), each whole in the picture, or refused where the released model
 // is known not to take it, a joint chosen; on the desktop the keys of the stage, the knobs of the model's axes and the
-// tools over the figure beside the player on short stages. The phone's goes with motion, as most visitors see the viewer.
+// tools over the figure beside the player on short stages, in full screen too. The phone's goes with motion, as most visitors see the viewer.
 // Any error of the page fails it.
 // CI runs it on the viewer with the model of the last release, which move apart between releases, before the two go
 // online together (docs/adr/viewer-hosting.md).
@@ -40,14 +40,22 @@ async function turnByFinger(page) {
 }
 
 // Once the view was moved there is a way back towards where it was: all the way, but where a machine is so slow that a
-// finger's way has views on it that stood for a while.
+// finger's way has views on it that stood for a while. The buttons beside it stay where they are as it comes, and so does
+// the stop of Tab.
 async function wayBack(page, move) {
   const button = page.locator(".view-tools > .previous > .rail-button, .stage > .previous");
   const azimuth = () => page.evaluate(() => window.hmr.state().view.azimuth);
   if (await button.count()) throw new Error("there is a way back before the view was moved");
-  const before = await azimuth();
+  const reset = () =>
+    page.locator(":is(.view-tools, .stage) > .reset").evaluate((node) => {
+      const { x, y } = node.getBoundingClientRect();
+      return `${x}, ${y}, ${node.querySelector(".rail-button")?.tabIndex}`;
+    });
+  const [before, stands] = [await azimuth(), await reset()];
   await move(page);
   const turned = await azimuth();
+  await button.waitFor();
+  if ((await reset()) !== stands) throw new Error(`Reset view goes from ${stands} to ${await reset()} as it comes`);
   await button.click();
   const back = await azimuth();
   if (Math.abs(back - before) > 0.9 * Math.abs(turned - before))
@@ -138,26 +146,39 @@ async function changeBody(page) {
 }
 
 // What stands over the figure stands in the stage and clear of the rest, whatever its height, with the way back to the
-// view before in the bar.
+// view before among the view's buttons, and in full screen the way to the credit.
 async function toolsFit(page) {
   await page.locator("#tab-moves").click();
   await page.evaluate(() => window.hmr.setPose({ clip: "squat" }));
   await turnByKey(page);
   await page.locator(".view-tools > .previous").waitFor();
-  for (const [width, height] of [
+  const names = [".stage", ".rail", ".view-axes", ".view-tools", ".transport"];
+  for (const [width, height, full] of [
     [640, 400],
     [640, 680],
     [900, 353],
     [900, 557],
     [1280, 800],
+    [1280, 800, true],
+    [640, 400, true],
+    [640, 293, true],
   ]) {
+    if (full && !names.includes(".corner")) {
+      // the window filled, as the browser's own full screen takes no size
+      await page.evaluate(() => Object.defineProperty(document, "fullscreenEnabled", { value: false }));
+      await page.locator(".view-tools .full-screen > .rail-button").click();
+      await page.locator(".rail .fold").click();
+      names.push(".corner");
+    }
     await page.setViewportSize({ width, height });
     await drawn(page);
-    const [stage, ...tools] = await page.evaluate(() =>
-      [".stage", ".rail", ".view-axes", ".view-tools", ".corner", ".transport"].map((name) => {
-        const { left, top, right, bottom } = document.querySelector(name).getBoundingClientRect();
-        return { name, left, top, right, bottom };
-      }),
+    const [stage, ...tools] = await page.evaluate(
+      (names) =>
+        names.map((name) => {
+          const { left, top, right, bottom } = document.querySelector(name).getBoundingClientRect();
+          return { name, left, top, right, bottom };
+        }),
+      names,
     );
     const over = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
     for (const [i, tool] of tools.entries()) {
@@ -199,7 +220,7 @@ async function tour(page, rows) {
   if (!(await page.evaluate(() => window.hmr.state().highlight.length))) throw new Error("a click picked no muscle");
   await turnOver(page);
   await changeBody(page);
-  await page.locator(":is(.view-tools .reset > .rail-button, .home)").click(); // what was set above moved no camera
+  await page.locator(":is(.view-tools .reset > .rail-button, .stage > .reset)").click(); // what was set above moved no camera
   let [shown, refused] = [0, 0];
   for (const tab of await page.locator(".tabs button").all()) {
     await tab.click();

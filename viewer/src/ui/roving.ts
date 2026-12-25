@@ -21,12 +21,14 @@ export function roveTo(key: string, at: number, count: number): number | null {
  * keeps its keys.
  */
 export const roving: Action<HTMLElement> = (node) => {
-  let current = 0;
+  let current: HTMLElement | undefined;
+  let place = 0; // of it in the list, for the one that takes over as it goes
   const items = () => [...node.querySelectorAll<HTMLElement>(":scope > * > .rail-button")];
   const sync = () => {
     const list = items();
-    current = Math.min(current, list.length - 1);
-    list.forEach((item, i) => (item.tabIndex = i === current ? 0 : -1));
+    place = current && list.includes(current) ? list.indexOf(current) : Math.min(place, list.length - 1);
+    current = list[place];
+    list.forEach((item) => (item.tabIndex = item === current ? 0 : -1));
   };
   const key = (e: KeyboardEvent) => {
     const list = items();
@@ -35,13 +37,13 @@ export const roving: Action<HTMLElement> = (node) => {
     const to = roveTo(e.key, at, list.length);
     if (to === null) return;
     e.preventDefault();
-    current = to;
+    current = list[to];
     sync();
-    list[to].focus();
+    current.focus();
   };
   const focus = (e: FocusEvent) => {
-    const at = items().indexOf(e.target as HTMLElement);
-    if (at < 0 || at === current) return;
+    const at = e.target as HTMLElement;
+    if (at === current || !items().includes(at)) return;
     current = at;
     sync();
   };

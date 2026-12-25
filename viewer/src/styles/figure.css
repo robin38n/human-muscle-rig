@@ -7,7 +7,7 @@
   align-items: center;
   gap: 5px 8px;
   width: min(256px, 100%);
-  margin: 0 52px 0 0; /* clear of the corner; not the Joints tab's legend's */
+  margin: 0 52px 0 0; /* clear of the view's buttons; not the Joints tab's legend's */
   padding: 9px 12px 8px;
   color: var(--ink-2);
   font-size: var(--text-2);
@@ -110,10 +110,22 @@
   background: var(--fill-hover);
   color: var(--ink);
 }
-/* clear of the corner where the player would reach it, and of the rail where it reaches the foot */
+/* clear of the view's buttons where the player would reach them, in full screen of the way to the credit too, and of the
+   rail where it reaches the foot */
 @container stage (max-width: 827px) {
   .stage-foot {
     right: 64px;
+  }
+  :where(.full) .stage-foot {
+    left: 64px;
+  }
+  .stage-foot .legend {
+    margin-right: 0;
+  }
+}
+@container stage (max-height: 293px) {
+  .stage-foot {
+    right: 102px;
   }
   .stage-foot .legend {
     margin-right: 0;
