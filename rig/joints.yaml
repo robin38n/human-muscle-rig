@@ -483,17 +483,21 @@ binding:
   # besides 0.23.
   #   muscles  the parts of one sheet, which hold together where they touch; without it the entry's name
   #   under    the structures it lies on
-  #   crosses  those it goes over on its way to the arm: it is not laid on them, but may lie on them (the check of how it
-  #            lies)
+  #   beside   those laid before it that it keeps to where they touch
+  #   begins   where one that goes round a joint begins: `from` where it lies on these it turns to its last end `by` these
+  #            joints one after the other. Strung, the pectoral ran through the head of the humerus, and the search found
+  #            no way round; without the blade, which turns under a raised arm only, it sank behind pectoralis minor with
+  #            the arm far back or turned in
   #   joints   what may carry it, beside what `strung` has it carried by
   #   ends     `bones` that hold it as it is, where it lies `within` so many metres of them and moves with these `joints`
   #   midline  metres from the body's midline up to which it stays as it is
   #   closed   metres to either side up to which gaps in what is beneath are bridged
   #   trunk    true where that goes round the body and is closed level by level
-  #   contact  what sinking in and standing off cost, where less than for the others (laid.CONTACT): as firm as those the
-  #            back of the deltoid came out in points with the arm 130 behind
+  #   contact  what sinking in and standing off cost, where not as much as for the others (laid.CONTACT): as firm as those
+  #            the back of the deltoid came out in points with the arm 130 behind
   #   volume   what being thinner and thicker than its volume asks costs, where more than for the others (laid.VOLUME): as
-  #            cheap as those the rhomboids took on 1.3 of their volume
+  #            cheap as those the rhomboids took on 1.3 of their volume, and the pectoral opened in slits
+  #   fair     what moving out of line with the points round it costs, where more than for the others (laid.FAIR)
   #   poses    those it is laid in, where not the arm's
   laid:
     # the arm all round the shoulder, by itself and with the shoulder lifted, as in a hang and a shrug, and the blade; and
@@ -592,8 +596,10 @@ binding:
       pectoralis_major:
         muscles: [pectoralis_major_clavicular, pectoralis_major_sternocostal, pectoralis_major_abdominal]
         under: [sternum, ribs, costal_cartilage, intercostals, clavicle, scapula, pectoralis_minor, serratus_anterior,
-                external_oblique, rectus_abdominis, subscapularis]
-        crosses: [humerus, coracobrachialis, biceps_brachii_short, biceps_brachii_long]
+                external_oblique, rectus_abdominis, subscapularis, humerus, coracobrachialis, biceps_brachii_short,
+                biceps_brachii_long]
+        begins: {from: [sternum, ribs, costal_cartilage, intercostals, clavicle, pectoralis_minor, serratus_anterior,
+                        external_oblique, rectus_abdominis], by: [scapula, upper_arm_ease1, upper_arm_ease2]}
         joints: [spine_03, spine_04, spine_05, shoulder, clavicle, acromion, scapula, coracoid, upper_arm,
                  upper_arm_ease1, upper_arm_ease2, pectoral_inner, pectoral_outer, pectoral_upper, pectoral_middle,
                  pectoral_lower]
@@ -604,11 +610,15 @@ binding:
           - {bones: [humerus], within: 0.006, joints: [upper_arm, pectoral_upper, pectoral_middle, pectoral_lower]}
         closed: 0.012
         trunk: true
+        contact: [6000000, 12000]
+        volume: [100, 4]
+        fair: 10
       deltoid:
         muscles: [deltoid_anterior, deltoid_lateral, deltoid_posterior]
         under: [clavicle, scapula, humerus, supraspinatus, infraspinatus, teres_minor, subscapularis, teres_major,
                 coracobrachialis, biceps_brachii_long, biceps_brachii_short, brachialis, triceps_long, triceps_lateral,
                 trapezius_middle]
+        beside: [pectoralis_major_clavicular]
         joints: [clavicle, acromion, scapula, upper_arm, upper_arm_ease1, upper_arm_ease2, deltoid_clavicle,
                  deltoid_acromion, deltoid_corner, deltoid_spine, deltoid_arm, coracoid]
         ends:
@@ -616,7 +626,7 @@ binding:
              joints: [clavicle, scapula, deltoid_clavicle, deltoid_acromion, deltoid_corner, deltoid_spine]}
           - {bones: [humerus], within: 0.004, joints: [upper_arm, deltoid_arm]}
         closed: 0.008
-        contact: [600000, 4000]
+        contact: [1200000, 4000]
         volume: [12, 4]
       tensor_fasciae_latae:
         under: [hip_bone, femur, gluteus_medius, gluteus_minimus, rectus_femoris, vastus_lateralis, sartorius, iliacus]

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from scipy.spatial import cKDTree
 
-from pipeline import drape, laid, meshops, pose, rig
+from pipeline import drape, laid, meshops, pose, rays, rig
 from pipeline.checks import body
 from pipeline.paths import BODIES, build_of
 
@@ -13,6 +13,7 @@ from .test_shade import _fine
 
 RADIUS, THICK, OUT = 0.10, 0.006, 0.0015  # a round trunk, and a flat muscle 1.5 mm off it
 BEGIN, END = 0.65 * np.pi, 1.05 * np.pi  # the angles round the trunk between which it lies
+LOOK = 0.003  # metres between the looks at the built model
 
 
 def skeleton():
@@ -89,6 +90,20 @@ def test_a_laid_muscle_neither_sinks_into_what_is_beneath_nor_stands_off_it():
     assert sunk(W)[1] > 0.006  # as given it cuts through the trunk, 12 mm deep in the middle
     # three joints cannot take it all the way round, but it lies as near to that as they let it
     assert (sunk(out)[1:] < 0.35 * sunk(W)[1:]).all() and off(out).max() < 0.004
+
+
+def test_a_sheet_that_goes_round_a_joint_begins_turned_along_with_it():
+    """From the trunk, where it lies on it, to its end on the arm, by the joint between the two."""
+    V, _, share = muscle()
+    W = np.stack([1 - share, share, 0 * share], axis=1)
+    there = share > 0.95
+    lies = V[share < 0.35]
+    out = laid.turned(V, W, lies, there, ([0], [1]), [2])
+    assert np.allclose(out.sum(axis=1), 1) and np.array_equal(out[there], W[there])
+    assert np.allclose(out[share < 0.3], [1, 0, 0])  # nothing of the arm where it lies on the trunk
+    between = (share > 0.45) & (share < 0.9)
+    assert out[between, 2].max() > 0.9 and out[between, 0].min() < 0.1
+    assert (np.diff([out[np.abs(share - s) < 0.01, 1].mean() for s in np.linspace(0.4, 1, 13)]) >= 0).all()
 
 
 def test_a_laid_muscle_is_to_be_thinner_where_it_is_stretched():
@@ -174,6 +189,26 @@ def test_the_chest_stays_closed_under_raised_arms(built):
         V = pose.skin(rest, layer.joints, layer.weights, drape.matrices(sk, spec))
         assert np.median(np.linalg.norm(V[upper] - V[lower], axis=1)) < 0.008, spec
         assert meshops.volume(V, faces) > 0.85 * meshops.volume(rest, faces), spec
+
+
+def test_the_chest_goes_round_the_head_of_the_humerus_to_a_raised_arm(built):
+    """Seen from the front and a little from below. As it was strung it ran through it: in a wide hang 7 cm2 of the bone
+    lay bare before the armpit, and beside the deltoid the chest left a gap."""
+    sk = built.skeleton
+    V, joints, weights, F = rays.joined(built)
+    cell = np.concatenate([layer.cell[layer.F[:, 0]] for layer in built.layers.values()])
+    bone = np.isin(cell, [i.cell for i in built.instances if i.structure.id == "humerus"])
+    for spec in (
+        {"shoulder": {"elevation": 21}, "upper_arm": {"flexion": 11, "abduction": 143, "rotation": 53}},
+        {"upper_arm": {"abduction": 148, "rotation": 45}},
+    ):
+        M = drape.matrices(sk, spec)
+        P = pose.skin(V, joints, weights, M)
+        head = [(M[j] @ np.append(sk.positions[j], 1))[:3] for j in map(sk.index, ("upper_arm_r", "upper_arm_l"))]
+        near = (np.linalg.norm(P[F].mean(axis=1)[:, None] - head, axis=2) < 0.04).any(axis=1) & bone
+        for elevation in (5, -15):
+            seen, _ = rays.first_hits(P, F, rays.looking({"azimuth": 0, "elevation": elevation}), LOOK)
+            assert near[seen].sum() / 2 * LOOK**2 < 1.5e-4, (spec, elevation)
 
 
 def test_the_check_finds_a_muscle_that_stands_off(built):

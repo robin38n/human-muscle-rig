@@ -45,6 +45,7 @@ OFF, LYING_LIMIT = (0.018, 0.024), 0.04
 # them in a hang, which no other check saw; strung it had up to 7 %
 THROUGH_LIMIT, THROUGH, LOOKS = 0.10, 0.03, 0.006
 POINTS = 60  # points the inner side needs for a share of them to say something: the rhomboids' has 24
+FREE = 0.010  # metres off the trunk, at rest, from which on a muscle that goes on to the arm lies on nothing
 # at the end of a joint's range: share of the triangles between it and the rest of the body that may be
 # distorted or flipped. An arm straight overhead reaches 13 % and 19 %.
 JOINT_LIMITS = {"distorted": 0.20, "flipped": 0.22}
@@ -630,10 +631,13 @@ class Lying:
             if "poses" in spec:  # not by the arm
                 continue
             for side in "rl":
-                own, laid_on = of(spec.get("muscles", [name]), side), of(spec["under"], side)
-                under = of([*spec["under"], *spec.get("crosses", ())], side)
+                own, under = of(spec.get("muscles", [name]), side), of(spec["under"], side)
+                laid_on = under
                 away, nearest = cKDTree(V[under]).query(V[own])
                 inner = np.einsum("ij,ij->i", V[under][nearest] - V[own], N[own]) > 0.5 * away
+                if "begins" in spec:  # it lies on the trunk up to the armpit, and an arm may come before it
+                    laid_on = of(spec["begins"]["from"], side)
+                    inner &= cKDTree(V[laid_on]).query(V[own])[0] < FREE
                 if inner.sum() < POINTS:
                     continue
                 shows = None

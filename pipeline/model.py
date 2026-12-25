@@ -251,10 +251,11 @@ def _weights(structures, meshes, skeleton, field_, bone_weights, number, log):
 
     for name, spec in flat.get("sheets", {}).items():
         parts = [((sid, key), V, F) for sid in spec.get("muscles", [name]) for key, V, F in meshes[sid]]
-        under = [(V, F, carried_by((sid, key), V)) for sid in spec["under"] for key, V, F in meshes[sid]]
+        of = lambda ids: [(V, F, carried_by((sid, key), V)) for sid in ids for key, V, F in meshes[sid]]  # noqa: E731
+        under, beside = of(spec["under"]), of(spec.get("beside", ()))
         W = np.concatenate([evened[part] for part, *_ in parts])
         matrices = np.array([drape.matrices(skeleton, at) for at in ({}, *spec.get("poses", flat["poses"]))])
-        W = laid.weights(skeleton, spec, [(V, F) for _, V, F in parts], W, under, meshes, matrices)
+        W = laid.weights(skeleton, spec, [(V, F) for _, V, F in parts], W, under, meshes, matrices, beside)
         evened |= _split(parts, W)
         log(f"laid over what is beneath: {name}, {len(W)} points in {len(matrices)} poses")
 
