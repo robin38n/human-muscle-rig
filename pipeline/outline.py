@@ -387,14 +387,25 @@ def share(grid, limb, cuts, skeleton, cleft=None):
     """How much of the way from the source's skin to the laid one each cell of a lattice goes: all of it but towards
     `cuts` (detail.cuts), where head, hands and feet begin, at the joints and in the `cleft` between the buttocks (the
     heights it begins and ends at, the depth before which it lies). `limb`: the limb nearest to each cell."""
-    x, y, z = np.meshgrid(*(grid.centers(axis) for axis in range(3)), indexing="ij", sparse=True)
-    out = np.ones(grid.shape, np.float32)
+    arm, out = _about(limb == 1, BORDER / grid.h), np.ones(grid.shape)
+    x, *yz = (grid.centers(axis) for axis in range(3))
+
+    def some(part):
+        at = np.meshgrid(x[part], *yz, indexing="ij", sparse=True)
+        _share(out[part], at, limb[part], arm[part], cuts, skeleton, cleft)
+
+    parallel.tmap(some, voxel._planes(len(out), out[0].size))
+    return out
+
+
+def _share(out, at, limb, arm, cuts, skeleton, cleft):
+    """`share` for some planes of the lattice, into `out`; `at`: where their cells lie, `arm`: how much of the arm."""
+    x, y, z = at
     for part, (cut, above, _) in cuts.items():
         ramp = _step((cut - y if above else y - cut) / CUFFS[part])
         mine = {"head": True, "hand": limb == 1, "foot": limb == 2}[part]
-        out = np.minimum(out, np.where(mine, ramp, 1))
+        np.minimum(out, np.where(mine, ramp, 1), out=out)
     place = lambda joint: skeleton.positions[skeleton.index(joint)]  # noqa: E731
-    arm = _about(limb == 1, BORDER / grid.h)
 
     def go(part, off, within, beyond, mine=True):
         ramp = part + (1 - part) * _step((off - within) / (beyond - within))
@@ -418,7 +429,6 @@ def share(grid, limb, cuts, skeleton, cleft=None):
         low, high, back = cleft
         within = _step((y - low) / CLEFT + 1) * _step((high - y) / CLEFT + 0.5) * _step((back - z) / CLEFT)
         go(1 - within, abs(x), *SEAT)
-    return out
 
 
 def _about(mine, cells):
