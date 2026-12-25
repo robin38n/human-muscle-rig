@@ -93,8 +93,8 @@
   left: auto;
   pointer-events: none;
 }
-/* a stage too low for the axes, the buttons under them and the one for full screen */
-@container (max-height: 380px) {
+/* a stage too low for the axes, the buttons under them, with the one that comes last, and the one for full screen */
+@container (max-height: 418px) {
   .view-bar {
     top: 12px;
   }
@@ -102,7 +102,7 @@
     display: none;
   }
 }
-@container (max-height: 276px) {
+@container (max-height: 314px) {
   .view-tools {
     grid-template-columns: auto auto;
   }

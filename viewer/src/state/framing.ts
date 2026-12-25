@@ -5,6 +5,7 @@ import {
   type Lens,
   type Side,
   type Sight,
+  alike,
   axesOf,
   centred,
   deepened,
@@ -55,6 +56,15 @@ export interface Subject {
   readonly clip: string | null;
 }
 
+/** A view as it was left by hand: its sight, what it kept in the picture, and what else the framing knew of it. */
+interface Left {
+  sight: Sight;
+  keeps: "whole" | Spot;
+  framed: { turning: boolean } | null;
+  chosen: boolean;
+  aimed: boolean;
+}
+
 const { clamp, degToRad } = THREE.MathUtils;
 const WHOLE: Fill = { x: 1.03, y: 1.03 }; // a figure cut by no more than this counts as whole
 const SNUG: Fill = { x: 0.97, y: 0.97 }; // what keeps it whole while it is turned round
@@ -81,6 +91,8 @@ const STEP = 0.2;
 const NOTCH = 0.16;
 /** Seconds the view takes to where it holds a figure whole that was posed out of it. */
 const HOLD = 0.35;
+const STILL = 0.4; // seconds a view stands still before a move by hand is a new one, and leaves it to be gone back to
+const VIEWS = 20; // so many are kept
 
 /**
  * What the view keeps in the picture (docs/adr/viewer-camera.md). A view that shows the whole figure goes on showing it
@@ -101,6 +113,8 @@ export class Framing {
   #chosen = false; // the side was chosen by hand, and stays from one pose to the next
   #aimed = false; // the target is as deep in the picture as the body there
   #passing = false; // the figure was on its way to its pose in the last frame
+  #views: Left[] = []; // the views left by hand, the last one last
+  #still = 0; // seconds the view has stood where it was moved to by hand
 
   constructor(view: View, subject: () => Subject, flows: () => boolean) {
     this.#view = view;
@@ -117,9 +131,21 @@ export class Framing {
 
   /** The starting view of the whole figure, or its mirror image. */
   reset(mirrored = false) {
-    this.#home = { ...HOME, azimuth: mirrored ? -HOME.azimuth : HOME.azimuth };
-    this.#chosen = false;
-    this.#frame(true, this.#telling(this.#subject().extent()), HOMEWARD);
+    this.#byHand(() => {
+      this.#home = { ...HOME, azimuth: mirrored ? -HOME.azimuth : HOME.azimuth };
+      this.#chosen = false;
+      this.#frame(true, this.#telling(this.#subject().extent()), HOMEWARD);
+    });
+  }
+
+  /** Whether there is a view to go back to ("previous"). */
+  get goesBack(): boolean {
+    return this.#views.length > 0;
+  }
+
+  /** No view to go back to from here on; the one there is now will be one, also where it is left at once. */
+  forget() {
+    [this.#views, this.#still] = [[], STILL];
   }
 
   /**
@@ -170,6 +196,7 @@ export class Framing {
     if (own) this.#mine = this.#view.sight;
     this.#home = { ...this.#home, azimuth: -this.#home.azimuth };
     if (this.#keeps !== "whole") this.#keeps = null; // a place on one side is another one on the other
+    this.forget();
   }
 
   /** Whether the whole figure is in the picture already, about as "frame" would show it. */
@@ -190,13 +217,20 @@ export class Framing {
     const next = seen ? this.#showing(close, seen) : close(this.#view.sight);
     // the part is where the figure stands, which may still be on its way there: the view goes to it, and along with it
     const spot = this.#subject().spotAt(next.target, false);
-    this.#chosen ||= next.azimuth !== this.#view.sight.azimuth;
-    this.#moved({ ...next, target: this.#subject().whereIs(spot, true) }, TURN);
-    [this.#keeps, this.#aimed] = [spot, true];
+    this.#byHand(() => {
+      this.#chosen ||= next.azimuth !== this.#view.sight.azimuth;
+      this.#moved({ ...next, target: this.#subject().whereIs(spot, true) }, TURN);
+      [this.#keeps, this.#aimed] = [spot, true];
+    });
   }
 
   /** Move the view as asked, gliding there where it is a `step` and not a share of a movement. */
   navigate(action: CameraAction, step: boolean) {
+    if (action.kind === "previous") this.#goBack();
+    else this.#byHand(() => this.#go(action, step));
+  }
+
+  #go(action: CameraAction, step: boolean) {
     const view = this.#view;
     switch (action.kind) {
       case "orbit": {
@@ -226,10 +260,40 @@ export class Framing {
     }
   }
 
+  // A move by hand. The view it leaves is kept where it stood still, so that one drag, one turn of the wheel or one key
+  // held is one step back; a move that changes nothing leaves nothing.
+  #byHand(move: () => void) {
+    const { sight } = this.#view;
+    const left: Left | null =
+      this.#still < STILL
+        ? null
+        : { sight, keeps: this.#keeping, framed: this.#framed, chosen: this.#chosen, aimed: this.#aimed };
+    move();
+    if (alike(sight, this.#view.sight)) return;
+    if (left) this.#views = [...this.#views, left].slice(-VIEWS);
+    this.#still = 0;
+  }
+
+  // The view left last, by what it looks at: where the figure has another pose since, or the stage another shape, the same
+  // place on the body, or all of it, from the same side.
+  #goBack() {
+    const left = this.#views.pop();
+    if (!left) return;
+    const { sight, keeps, framed, aimed } = left;
+    if (keeps === "whole" && !this.#isWhole(this.#view.lens(), sight)) this.#frame(true, sight, TURN);
+    else {
+      const target = keeps === "whole" ? sight.target : this.#subject().whereIs(keeps, true);
+      this.#look({ ...sight, target }, TURN, keeps);
+      [this.#framed, this.#aimed] = [framed, aimed];
+    }
+    [this.#chosen, this.#still] = [left.chosen, 0];
+  }
+
   /** A frame of a figure that moves, `seconds` after the last one. */
   tick(seconds: number) {
     const subject = this.#subject();
     const view = this.#view;
+    this.#still = view.shown === view.sight ? this.#still + seconds : 0;
     const keeps = this.#own ? this.#keeping : null;
     const { arrived } = subject;
     if (keeps === "whole" || !keeps) {
@@ -284,8 +348,7 @@ export class Framing {
     return next.span > SMALL * span && aside < ASIDE * span;
   }
 
-  #isWhole(lens = this.#view.lens()): boolean {
-    const { sight } = this.#view;
+  #isWhole(lens = this.#view.lens(), sight = this.#view.sight): boolean {
     return spanFor(this.#subject().extent(), sight, lens, WHOLE) <= sight.span;
   }
 

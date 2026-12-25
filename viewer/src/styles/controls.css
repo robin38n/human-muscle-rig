@@ -93,11 +93,12 @@
   color: var(--on-ink);
 }
 /* not offered: still readable, with its reason as the tooltip */
-.seg button:disabled,
-.seg button:disabled:hover {
+.seg button:is(:disabled, [aria-disabled="true"]),
+.seg button:is(:disabled, [aria-disabled="true"]):hover {
   background: none;
   color: var(--ink-2);
   opacity: 0.45;
+  cursor: default;
 }
 
 /* slider: the track is filled between --from and --to (shares of its length) and faint outside --low to --high */

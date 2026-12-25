@@ -94,7 +94,7 @@ main:fullscreen {
   .choice[aria-pressed="true"] .meta {
     color: HighlightText;
   }
-  .seg button:disabled,
+  .seg button:is(:disabled, [aria-disabled="true"]),
   .stage-menu button[aria-disabled="true"],
   .rail-button[aria-disabled="true"] {
     color: GrayText;

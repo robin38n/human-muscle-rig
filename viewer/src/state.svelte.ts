@@ -82,6 +82,8 @@ export class Viewer {
   side = $state.raw<Side>({ azimuth: 0, elevation: 0 });
   /** The picture is without perspective. */
   parallel = $state(false);
+  /** There is a view to go back to: the one before the last move by hand (state/framing.ts). */
+  goesBack = $state(false);
   /** Show the structures the pose stretches, in the stretched colour (engine/roles.ts). */
   stretchShown = $state(false);
   /** Show the muscles the pose or clip uses, by role and intensity (`use` of the metadata, engine/roles.ts). */
@@ -211,7 +213,7 @@ export class Viewer {
     });
     this.#debug = new DebugStates(this, {
       view: this.#view,
-      clearHistory: () => this.#history.clear(),
+      clearHistory: () => (this.#history.clear(), this.#framing.forget()),
       show: (variant, compare) => this.#show(variant, compare),
       applyLook: () => this.#applyLook(),
     });
@@ -223,6 +225,7 @@ export class Viewer {
     this.figure.applyPose(null, 0, this.figure.meta.poses.stand ? "stand" : null);
     if (saved(PARALLEL_KEY, ["0", "1"], "0") === "1") this.#view.setParallel(true);
     this.#framing.reset();
+    this.#framing.forget();
     document.documentElement.lang = this.lang;
     const tab = saved(TAB_KEY, TABS, "anatomy");
     if (tab !== this.tab) this.setTab(tab);
@@ -558,9 +561,10 @@ export class Viewer {
   navigate(action: CameraAction, say = true, step = say) {
     if (action.kind === "frame" && this.highlight.size && this.#framing.fits)
       return this.comeTo([...this.highlight], true);
+    const none = action.kind === "previous" && !this.#framing.goesBack;
     if (action.kind === "reset") this.resetView();
     else this.#framing.navigate(action, step);
-    if (say) this.#tell(noteOf(action, this.#view.shotView()));
+    if (say) this.#tell(none ? { text: "noViewBefore" } : noteOf(action, this.#view.shotView()));
   }
 
   #tell(note: ViewNote) {
@@ -578,6 +582,7 @@ export class Viewer {
     this.#view.stand(x, z);
     if (azimuth !== this.side.azimuth || elevation !== this.side.elevation) this.side = { azimuth, elevation };
     this.parallel = this.#view.lens().parallel;
+    this.goesBack = this.#framing.goesBack;
     // each pane draws its figure in its model, from the one camera (state/layout.ts)
     const uses = this.paneUses;
     if (uses.length > 1) {

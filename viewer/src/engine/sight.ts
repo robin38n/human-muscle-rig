@@ -44,6 +44,13 @@ export function axesOf({ azimuth, elevation }: Side) {
   };
 }
 
+/** Whether two sights show the same, but for what no eye sees. */
+export function alike(a: Sight, b: Sight): boolean {
+  const [from, to] = [axesOf(a), axesOf(b)];
+  const off = [from.right.distanceTo(to.right), from.up.distanceTo(to.up), a.target.distanceTo(b.target) / b.span];
+  return Math.max(...off, Math.abs(a.span / b.span - 1)) < 1e-4;
+}
+
 /** How far the camera is from the target; a parallel sight has no such distance and stands as far as one with perspective. */
 export const distanceOf = ({ span }: Pick<Sight, "span">, { tan }: Lens) => span / 2 / tan;
 

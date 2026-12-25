@@ -230,6 +230,7 @@
 
 /* over the figure */
 .phone .about-model,
+.phone .previous,
 .phone .home {
   position: absolute;
   top: calc(env(safe-area-inset-top) + 6px);
@@ -251,6 +252,7 @@
 .phone .about-model .product {
   font-weight: 500;
 }
+.phone .previous,
 .phone .home {
   right: 12px;
   display: grid;
@@ -258,10 +260,13 @@
   width: 44px;
   height: 44px;
 }
+.phone .previous {
+  right: 64px;
+}
 /* as wide as a finger's room round the knobs */
 .phone .view-axes {
   position: absolute;
-  top: calc(env(safe-area-inset-top) + 48px);
+  top: calc(env(safe-area-inset-top) + 50px);
   right: 0;
   width: 108px;
   height: 108px;

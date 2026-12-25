@@ -344,6 +344,98 @@ describe.skipIf(!meta)("the figure in the picture", () => {
     });
   });
 
+  describe("gone back to", () => {
+    /** With its frames drawn; `rest`: until the view has come to a stand, and stood a while. */
+    const live = () => {
+      const w = framed();
+      const frame = running(w);
+      const rest = () => frame(20, 60);
+      rest();
+      return { ...w, frame, rest };
+    };
+    const { radToDeg } = THREE.MathUtils;
+
+    it("is each view before a move by hand, one after the other, however many events made the move", () => {
+      const { v, view, frame, rest } = live();
+      const notch = { kind: "zoom", factor: 1.16, at: { x: 500, y: 300 }, notch: true } as const;
+      const moves: [times: number, move: () => void][] = [
+        [1, () => v.navigate({ kind: "preset", preset: "back" })],
+        [10, () => (v.navigate(notch, false, true), frame(20, 8))],
+        [40, () => (v.navigate({ kind: "orbit", left: 0.02, up: 0.01 }, false), frame())],
+        [1, () => v.navigate({ kind: "preset", preset: "left" })],
+        [20, () => (v.navigate({ kind: "pan", right: 3, up: 1, unit: "pixel" }, false), frame())],
+      ];
+      const views: Sight[] = [];
+      for (const [times, move] of moves) {
+        views.push(view.sight);
+        for (let i = 0; i < times; i++) move();
+        rest();
+      }
+      for (const was of views.reverse()) {
+        expect(v.goesBack).toBe(true);
+        v.navigate({ kind: "previous" });
+        expect(view.shown).not.toBe(view.sight); // it glides
+        rest();
+        const { azimuth, elevation, span, target } = view.shown;
+        const off = [azimuth - was.azimuth, elevation - was.elevation].map((angle) => Math.abs(radToDeg(angle)));
+        expect(Math.max(...off)).toBeLessThan(0.1);
+        expect(Math.max(Math.abs(span / was.span - 1), target.distanceTo(was.target) / span)).toBeLessThan(0.01);
+      }
+      const { sight } = view;
+      v.navigate({ kind: "previous" });
+      rest();
+      expect([view.sight, v.goesBack, v.viewNote!.text]).toEqual([sight, false, "noViewBefore"]);
+    });
+
+    it("looks at the same place on the body where that has another pose, and at all of it where it did", () => {
+      const { v, view, whole, rest } = live();
+      const shin = () => v.figure.world().position[v.figure.rig.index.get("shin_r")!];
+      const { x, y, z } = shin();
+      void v.setState({ camera: { type: "perspective", position: [x + 0.3, y, z + 0.9], target: [x, y, z], fov: 35 } });
+      rest();
+      const { sight: close } = view;
+      v.navigate({ kind: "preset", preset: "back" });
+      rest();
+      v.selectPose("handstand");
+      rest();
+      v.navigate({ kind: "previous" });
+      rest();
+      const [at] = seen([shin()], view.sight, view.lens());
+      expect(Math.hypot(at![0] * view.lens().aspect, at![1])).toBeLessThan(0.1); // in halves of the picture's height
+      expect(view.sight).toMatchObject({ azimuth: expect.closeTo(close.azimuth), span: expect.closeTo(close.span) });
+
+      v.navigate({ kind: "frame" });
+      v.navigate({ kind: "preset", preset: "left" });
+      rest();
+      v.navigate({ kind: "zoom", factor: 4 });
+      rest();
+      expect(whole()).toBe(false);
+      v.selectPose("side_split");
+      v.navigate({ kind: "previous" });
+      rest();
+      expect([whole(), view.sight.azimuth]).toEqual([true, expect.closeTo(Math.PI / 2)]);
+    });
+
+    it("is none that a pose, a clip or a window left, nor one from before the other side or a state", () => {
+      const { v, view, canvas, rest } = live();
+      const window = () => (Object.assign(canvas, { clientWidth: 500 }), view.resize());
+      const same = () => v.navigate({ kind: "reset" }); // it is reset already
+      for (const change of [same, () => v.selectPose("plank"), () => void v.selectClip("turn"), window]) {
+        change();
+        rest();
+        expect(v.goesBack, `${change}`).toBe(false);
+      }
+      for (const change of [() => v.setOtherSide(true), () => void v.setState({ pose: "stand" })]) {
+        v.navigate({ kind: "orbit", left: 1, up: 0 });
+        rest();
+        expect(v.goesBack).toBe(true);
+        change();
+        rest();
+        expect(v.goesBack, `${change}`).toBe(false);
+      }
+    });
+  });
+
   it("leaves a camera set by a state as it is, until it is moved by hand", () => {
     const { v, view } = framed();
     void v.setState({ camera: { type: "perspective", position: [0.3, 0.4, 0.9], target: [0, 0.3, 0], fov: 35 } });

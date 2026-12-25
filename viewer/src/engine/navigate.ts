@@ -16,7 +16,8 @@ export type ScrollUse = "turn" | "zoom";
  * A move of the camera. Directions are the camera's: orbit `left` takes it round the figure to its left (the figure
  * seems to turn right), `up` higher; pan moves it in its picture plane. Zoom `factor` above 1 comes closer, towards
  * the client point `at` when given; `notch`: by a mouse wheel, whose steps the view smooths. `side` looks from a side
- * by azimuth and elevation in degrees, as `setView` has them; `preset` from one that has a name.
+ * by azimuth and elevation in degrees, as `setView` has them; `preset` from one that has a name. `previous`: back to the
+ * view before the last move by hand.
  */
 export type CameraAction =
   | { kind: "orbit"; left: number; up: number }
@@ -25,7 +26,8 @@ export type CameraAction =
   | { kind: "preset"; preset: Preset }
   | { kind: "side"; azimuth: number; elevation: number }
   | { kind: "reset" }
-  | { kind: "frame" };
+  | { kind: "frame" }
+  | { kind: "previous" };
 
 /** Where a preset looks from: the camera's direction from the figure (azimuth 0 = its front on +Z, 90 = its left). */
 export const PRESETS: Record<Preset, { azimuth: number; elevation: number }> = {
@@ -73,6 +75,7 @@ export const CAMERA_KEYS: readonly CameraKey[] = [
   { id: "bottom", label: "viewBottom", keys: ["6"], action: preset("bottom") },
   { id: "reset", label: "resetView", keys: ["0"], action: { kind: "reset" } },
   { id: "frame", label: "frameView", keys: ["F"], action: { kind: "frame" } },
+  { id: "previous", label: "previousView", keys: ["Shift+Z"], action: { kind: "previous" } },
 ];
 
 const SYMBOLS: Record<string, string> = { ArrowLeft: "←", ArrowRight: "→", ArrowUp: "↑", ArrowDown: "↓", "-": "−" };
@@ -112,8 +115,9 @@ export function keyAction(e: KeyLike): CameraAction | null {
   const arrow = e.key.startsWith("Arrow");
   // plain arrows step poses and both modifiers mean nothing; Option with a letter or digit types another character
   if (arrow ? e.shiftKey === e.altKey : e.altKey) return null;
-  const combo = arrow ? (e.shiftKey ? "Shift+" : "Alt+") + e.key : e.key.toUpperCase();
-  return BY_KEY.get(combo) ?? null;
+  if (arrow) return BY_KEY.get((e.shiftKey ? "Shift+" : "Alt+") + e.key) ?? null;
+  const key = e.key.toUpperCase();
+  return (e.shiftKey && BY_KEY.get(`Shift+${key}`)) || (BY_KEY.get(key) ?? null); // "+" takes Shift on many keyboards
 }
 
 export interface WheelLike {
@@ -275,6 +279,7 @@ export function noteOf(action: CameraAction, view: { azimuth: number; elevation:
     case "preset":
     case "side":
     case "orbit":
+    case "previous":
       return sideOf(view.azimuth, view.elevation);
     case "zoom":
       return { text: action.factor > 1 ? "zoomedIn" : "zoomedOut" };

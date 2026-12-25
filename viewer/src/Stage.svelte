@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Info from "@lucide/svelte/icons/info";
   import Maximize from "@lucide/svelte/icons/maximize";
   import Minimize from "@lucide/svelte/icons/minimize";
@@ -25,9 +26,10 @@
   // What is drawn over the figure, in the page's main landmark beside the canvas (index.html): the rail of tools at the
   // top left, how it is looked at at the top right, the note that Isolate shows nothing yet, the foot, and the button for
   // full screen in the bottom right corner, with the way to the model's credit above it in full screen, where the panel
-  // and its credit are gone. On a phone the model's name, which opens its credit, the way back to the starting view and
-  // the model's axes stand at the top instead, and what is highlighted at the foot. Beside the pointer the name of
-  // what is under it, and the menu asked for there. It also keeps the stage's name, its help and its live region current.
+  // and its credit are gone. On a phone the model's name, which opens its credit, the ways back to the view before and to
+  // the starting one and the model's axes stand at the top instead, and what is highlighted at the foot. Beside the
+  // pointer the name of what is under it, and the menu asked for there. It also keeps the stage's name, its help and its
+  // live region current.
   let { viewer }: { viewer: Viewer } = $props();
   const lang = $derived(viewer.lang);
   let rail = $state(0); // how wide the rail is
@@ -145,6 +147,15 @@
         </span>
         <Info size={16} strokeWidth={1.75} />
       </button>
+      {#if viewer.goesBack}
+        <button
+          class="previous float"
+          aria-label={t(lang, "previousView")}
+          onclick={() => viewer.navigate({ kind: "previous" })}
+        >
+          <ArrowLeft size={20} strokeWidth={1.75} />
+        </button>
+      {/if}
       <button class="home float" aria-label={t(lang, "resetView")} onclick={() => viewer.navigate({ kind: "reset" })}>
         <House size={20} strokeWidth={1.75} />
       </button>

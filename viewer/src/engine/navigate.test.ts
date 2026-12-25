@@ -82,6 +82,13 @@ describe("camera keys", () => {
     expect(keyAction(key("7"))).toBeNull();
   });
 
+  it("go back to the view before by Shift and Z, and leave Z alone and with Ctrl or Cmd to others", () => {
+    expect(keyAction(key("Z", { shiftKey: true }))).toEqual({ kind: "previous" });
+    expect(keyAction(key("z"))).toBeNull();
+    for (const mod of [{ ctrlKey: true }, { metaKey: true }])
+      for (const shiftKey of [true, false]) expect(keyAction(key("z", { ...mod, shiftKey }))).toBeNull();
+  });
+
   it("give every row an id of its own", () => {
     expect(new Set(CAMERA_KEYS.map((r) => r.id)).size).toBe(CAMERA_KEYS.length);
   });
@@ -234,9 +241,7 @@ describe("what the live region says", () => {
     expect(noteOf({ kind: "reset" }, at)).toEqual({ text: "viewWasReset" });
     expect(noteOf({ kind: "frame" }, at, true)).toEqual({ text: "framedPart" });
     expect(noteOf({ kind: "frame" }, at)).toEqual({ text: "framedFigure" });
-    expect(noteOf({ kind: "preset", preset: "left" }, { azimuth: 90, elevation: 0 })).toEqual({
-      text: "viewFrom",
-      side: "sideLeft",
-    });
+    for (const action of [{ kind: "preset", preset: "left" }, { kind: "previous" }] as const)
+      expect(noteOf(action, { azimuth: 90, elevation: 0 })).toEqual({ text: "viewFrom", side: "sideLeft" });
   });
 });

@@ -1,8 +1,9 @@
-// Goes through the built viewer as a desktop and as a phone shows it: a muscle picked, a pose shown to its other side and
-// back and on the other body and back, every tab opened, the poses and clips shown (all of them once, on the desktop),
-// each whole in the picture, or refused where the released model is known not to take it, a joint chosen; on the desktop the
-// knobs of the model's axes and the tools over the figure beside the player on short stages, and on the phone the figure
-// turned by a finger. The phone's goes with motion, as most visitors see the viewer. Any error of the page fails it.
+// Goes through the built viewer as a desktop and as a phone shows it: the view moved, on the phone by a finger, and gone
+// back to, a muscle picked, a pose shown to its other side and back and on the other body and back, every tab opened, the
+// poses and clips shown (all of them once, on the desktop), each whole in the picture, or refused where the released model
+// is known not to take it, a joint chosen; on the desktop the knobs of the model's axes and the tools over the figure
+// beside the player on short stages. The phone's goes with motion, as most visitors see the viewer. Any error of the page
+// fails it.
 // CI runs it on the viewer with the model of the last release, which move apart between releases, before the two go
 // online together (docs/adr/viewer-hosting.md).
 // Usage: node tools/viewer-tour.mjs   (VIEWER_BUILT=1: the viewer as it lies in viewer/dist/)
@@ -37,6 +38,22 @@ async function turnByFinger(page) {
     timeout: 5000,
   });
 }
+
+// Once the view was moved there is a way back towards where it was: all the way, but where a machine is so slow that a
+// finger's way has views on it that stood for a while.
+async function wayBack(page, move) {
+  const button = page.locator(".view-tools > .previous > .rail-button, .stage > .previous");
+  const azimuth = () => page.evaluate(() => window.hmr.state().view.azimuth);
+  if (await button.count()) throw new Error("there is a way back before the view was moved");
+  const before = await azimuth();
+  await move(page);
+  const turned = await azimuth();
+  await button.click();
+  const back = await azimuth();
+  if (Math.abs(back - before) > 0.9 * Math.abs(turned - before))
+    throw new Error(`the way back from ${turned} leads to ${back}, not to ${before}`);
+}
+const turnByKey = (page) => page.locator("#view").press("2");
 
 // Every knob of the model's axes shows the figure from the side that its key shows.
 async function knobsLead(page) {
@@ -94,10 +111,13 @@ async function changeBody(page) {
   if (await item.count()) await item.click();
 }
 
-// What stands over the figure stands in the stage and clear of the rest, whatever its height.
+// What stands over the figure stands in the stage and clear of the rest, whatever its height, with the way back to the
+// view before in the bar.
 async function toolsFit(page) {
   await page.locator("#tab-moves").click();
   await page.evaluate(() => window.hmr.setPose({ clip: "squat" }));
+  await turnByKey(page);
+  await page.locator(".view-tools > .previous").waitFor();
   for (const [width, height] of [
     [640, 400],
     [640, 680],
@@ -200,7 +220,8 @@ async function tour(page, rows) {
 for (const { name, rows, ...screen } of SCREENS) {
   const { page, errors, close } = await openViewer(screen);
   try {
-    await (screen.touch ? turnByFinger : knobsLead)(page);
+    await wayBack(page, screen.touch ? turnByFinger : turnByKey);
+    if (!screen.touch) await knobsLead(page);
     const shown = await tour(page, rows);
     if (!screen.touch) await toolsFit(page);
     if (errors.length) throw new Error(errors.join("\n"));

@@ -16,7 +16,7 @@ const langs = arg("lang", "en").split(",");
 const themes = arg("theme", "light,dark").split(",");
 
 // An item of the rail over the figure by its kind (mode, models, layers, scene, other-side, use, stretch, centre), or of
-// the view's buttons at its right (reset, frame, zoom-in, zoom-out, view-menu).
+// the view's buttons at its right (reset, frame, zoom-in, zoom-out, view-menu, previous).
 const rail = (page, kind) => page.locator(`:is(.rail, .view-tools) .${kind} > .rail-button`);
 
 // The pointer parked in the stage's corner, where it touches no row, button or handle: it would leave a hover or a label

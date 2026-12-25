@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   type Lens,
   type Sight,
+  alike,
   axesOf,
   centred,
   deepened,
@@ -118,6 +119,16 @@ describe("moving a sight", () => {
     expect(near.span).toBe(2.8);
     expect(places([middle], near, lens)[0][0]).toBeLessThan(x - 0.05);
     expect(farthest(long, near, lens)).toBeLessThan(0.98);
+  });
+
+  it("tells one that shows the same from one that does not, straight from above too", () => {
+    const above: Sight = { ...sight, elevation: Math.PI / 2 };
+    for (const s of [sight, above]) {
+      expect(alike(s, { ...s, azimuth: s.azimuth + 2 * Math.PI })).toBe(true);
+      expect(alike(s, turned(s, 0.004, 0))).toBe(false); // a drag by a pixel
+      expect(alike(s, moved(s, 0.002, 0))).toBe(false);
+      expect(alike(s, { ...s, span: 1.401 })).toBe(false);
+    }
   });
 
   it("moves in the plane of the picture", () => {
