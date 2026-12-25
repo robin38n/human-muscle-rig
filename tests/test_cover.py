@@ -233,7 +233,7 @@ def test_closed_mirrored_layers(built):
     for name, layer in ((name, built.layers[name]) for name in ("fat", "skin")):  # the hair is neither
         V, F = layer.V.astype(np.float64), layer.F.astype(np.int64)
         # along a border of two colours, and where the eye meets the lids, the points are there twice
-        same = np.unique(np.round(V, 7), axis=0, return_inverse=True)[1].reshape(-1)
+        same = np.unique(V, axis=0, return_inverse=True)[1].reshape(-1)
         if name == "skin":
             assert meshops.edge_stats(same[F]) == (0, 0)
         else:
@@ -248,7 +248,7 @@ def test_closed_mirrored_layers(built):
             mirror = cover.closed.mirror_map(V[here])
             assert np.allclose(W[here], W[here][mirror][:, built.skeleton.mirror], atol=1e-6), cell
     skin = built.layers["skin"]
-    same = np.unique(np.round(skin.V.astype(np.float64), 7), axis=0, return_inverse=True)[1].reshape(-1)
+    same = np.unique(skin.V, axis=0, return_inverse=True)[1].reshape(-1)
     F = same[skin.F.astype(np.int64)]
     assert len(np.unique(meshops.components(F, same.max() + 1))) == 1
     # A closed triangular surface has 3F/2 edges. An accidental bridge between fingers, toes or under an arm
