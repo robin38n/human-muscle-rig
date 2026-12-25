@@ -56,7 +56,7 @@ Within the limits a pose can still show a fold or lose the volume of a muscle. T
 
 | Where | What shows | ADR |
 |---|---|---|
-| Arm at the far corners | The pectoral's clavicular head loses its volume with the arm raised and laid across, the posterior deltoid with the arm far behind and turned out; an arm across the chest with the blade turned as well sinks into the breast muscle, by up to 48 mm. | [22](../adr/22-pose-space-and-combined-limits.md), [35](../adr/35-shoulder-range-corners.md) |
+| Arm at the far corners | The upper trapezius loses its volume with the blade alone turned up by 45 and more, as no body has it with the arm low, the posterior deltoid with the arm far behind, drawn in and turned out; an arm across the chest with the blade turned as well sinks into the breast muscle, by up to 45 mm, on the female body 54. | [22](../adr/22-pose-space-and-combined-limits.md), [35](../adr/35-shoulder-range-corners.md) |
 | Arms hanging beside a bent trunk | Arms at rest follow the chest into the hip as the trunk bends to the side, past 20° over the chain by more than 12 mm; `hang` lets them rest on the flank. | [22](../adr/22-pose-space-and-combined-limits.md) |
 | Arm out to the side and back | From a V overhead round the side to behind the back a clip holds. Over the top instead (`flexion` from 170 through 180 to -125, the arms 30° out) the stretch jumps between two frames at the top, where the shoulder has turned nearly half round from rest. | [35](../adr/35-shoulder-range-corners.md), [38](../adr/38-shoulder-extension-behind-the-body.md) |
 | Arm behind the body | At `flexion` -130 the front of the deltoid folds and the head of the humerus shows; with the skin on it looks right. | [38](../adr/38-shoulder-extension-behind-the-body.md) |
