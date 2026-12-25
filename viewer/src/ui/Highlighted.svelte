@@ -33,7 +33,7 @@
   </div>
 {/snippet}
 {#snippet clear()}
-  <button class="link" onclick={() => viewer.setHighlight([])}>{t(lang, "clear")}</button>
+  <button class="link" onclick={() => viewer.clearHighlight()}>{t(lang, "clear")}</button>
 {/snippet}
 
 {#if !line}
@@ -54,7 +54,7 @@
     {#if away.length}
       <div class="tray-head">
         <span>{t(lang, "takenAway")}</span>
-        <button class="link" onclick={() => viewer.showAgain()}>{t(lang, "showAll")}</button>
+        <button class="link" onclick={() => viewer.showAll()}>{t(lang, "showAll")}</button>
       </div>
       <div class="chips">
         {#each away as chip (chip.key)}

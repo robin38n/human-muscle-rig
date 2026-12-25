@@ -274,13 +274,25 @@
 .phone .stage-menu button {
   min-height: 44px;
 }
+/* in the place of the model's name, which the figure keeps clear of, beside the ways back and clear of the axes */
 .phone .stage-note {
-  top: calc(env(safe-area-inset-top) + 58px);
-  left: 16px;
+  top: calc(env(safe-area-inset-top) + 6px);
+  left: calc(env(safe-area-inset-left) + 12px);
   right: 116px;
+  justify-content: start;
 }
-.phone.sheet .stage-note {
-  right: 16px;
+.phone .stage:has(.stage-note) .about-model {
+  display: none;
+}
+.phone .stage-note p {
+  gap: 0 12px;
+  padding: 0 12px;
+}
+.phone .stage-note span {
+  padding-block: 10px;
+}
+.phone .stage-note .link {
+  min-height: 44px;
 }
 .phone .stage-foot {
   left: 12px;

@@ -107,7 +107,7 @@ describe.skipIf(!meta)("the pointer on the figure", () => {
     expect(state.hidden).toEqual(["pectoralis_major_sternocostal_r"]);
     v.showAgain([belly]); // it is there: nothing to undo
     expect(v.redo()).toBe(true);
-    v.showAgain();
+    v.showAll();
     expect([v.hidden.size, v.state().hidden]).toEqual([0, undefined]);
 
     const { v: other } = viewer(m);
@@ -116,6 +116,28 @@ describe.skipIf(!meta)("the pointer on the figure", () => {
     other.setVariant("lite"); // one closed surface: nothing can be taken from it
     other.hide([belly]);
     expect(other.hidden).toEqual(new Set([chest]));
+  });
+
+  it("isolates what is highlighted, or a structure that is not part of it alone, and goes back to the mode before", () => {
+    const { v } = viewer(m);
+    const lit = [chest, belly, cellOf(m, "rectus_femoris_r")];
+    v.setHighlight(lit);
+    v.isolate([belly]);
+    expect([v.mode, v.highlight]).toEqual(["isolate", new Set(lit)]);
+    v.leaveIsolate();
+    expect([v.mode, v.highlight]).toEqual(["normal", new Set(lit)]);
+    v.setMode("xray");
+    const fourth = cellOf(m, "soleus_l");
+    v.isolate([fourth]);
+    expect([v.mode, v.highlight]).toEqual(["isolate", new Set([fourth])]);
+    v.hide([fourth]);
+    v.showAgain([fourth]); // one of them alone: Isolate stays
+    expect(v.mode).toBe("isolate");
+    v.showAll();
+    expect(v.mode).toBe("xray");
+    v.setVariant("lite");
+    v.isolate([belly]); // the lighter model has the solid view only
+    expect(v.mode).toBe("normal");
   });
 
   describe("with what is taken away", () => {
@@ -166,7 +188,7 @@ describe.skipIf(!meta)("the pointer on the figure", () => {
       expect([drawn().has(cover), drawn().has(patch.cell), drawn().has(deep)]).toEqual([false, false, true]);
       expect(darkest(deep)).toBeGreaterThan(1.5 * dark);
       expect(darkest(belly)).toBe(other);
-      v.showAgain();
+      v.showAll();
       expect([drawn(), darkest(deep)]).toEqual([all, dark]);
     });
 
@@ -235,6 +257,30 @@ describe.skipIf(!meta)("the pointer on the figure", () => {
     await vi.waitFor(() => expect(v.pointed!.cell).toBe(chest));
     on.pointerleave({});
     expect(v.pointed).toBeNull();
+  });
+
+  it("gives the keys what is highlighted, else what is under it: layer after layer at one place", () => {
+    const stage = viewer(m);
+    const { v, canvas, hits } = stage;
+    const on: Record<string, (e: object) => void> = {};
+    canvas.addEventListener = ((type: string, run: (e: object) => void) => (on[type] = run)) as never;
+    running(stage);
+    const under = ["rectus_femoris_r", "vastus_intermedius_r", "femur_r"].map((id) => cellOf(m, id));
+    Object.defineProperty(hits, "full", { get: () => under.find((cell) => !v.hidden.has(cell)) ?? null });
+    expect(v.chosen()).toEqual([]); // the pointer is not on the stage
+    on.pointermove({ pointerId: 1, pointerType: "mouse", clientX: 30, clientY: 40 });
+    for (const [i, cell] of under.entries()) {
+      expect(v.chosen()).toEqual([cell]);
+      v.hide(v.chosen());
+      expect(v.hidden.size).toBe(i + 1);
+    }
+    expect(v.chosen()).toEqual([]); // the background
+    v.showAll();
+    v.setHighlight([chest, belly]);
+    expect(v.chosen()).toEqual([chest, belly]);
+    v.setHighlight([]);
+    on.pointerleave({});
+    expect(v.chosen()).toEqual([]);
   });
 
   it("remembers a picture without perspective", () => {

@@ -1,5 +1,5 @@
 import type { BodyId } from "../bodies";
-import type { Lang } from "../engine/meta";
+import type { Lang, Mode } from "../engine/meta";
 import { clipName, figureName, poseName, t } from "../i18n";
 
 // What the status region says (ui/Status.svelte): the changes of the viewer's state that a screen reader would not
@@ -17,12 +17,13 @@ export interface Seen {
   failed: { poses: Record<string, string>; clips: Record<string, string> }; // why one cannot be shown, by key
   highlight: number; // structures highlighted
   hidden: number; // structures taken away
+  mode: Mode;
   file: string | null; // the motion file open
 }
 
 /** A message by what it is about: a later one of the same kind takes the place of one not yet said. */
 type News = [
-  kind: "body" | "shown" | "play" | "side" | "load" | "fail" | "highlight" | "hidden" | "file",
+  kind: "body" | "shown" | "play" | "side" | "load" | "fail" | "highlight" | "hidden" | "mode" | "file",
   text: string,
 ];
 
@@ -65,6 +66,7 @@ export function news(lang: Lang, was: Seen, now: Seen): News[] {
   if (now.hidden !== was.hidden) {
     out.push(["hidden", now.hidden ? t(lang, "sayHidden", { n: now.hidden }) : t(lang, "sayHiddenNone")]);
   }
+  if (now.mode !== was.mode) out.push(["mode", `${t(lang, "viewMode")}: ${t(lang, now.mode)}`]);
   if (now.file !== was.file) {
     out.push(["file", now.file ? t(lang, "sayOpened", { name: now.file }) : t(lang, "sayClosed")]);
   }

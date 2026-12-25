@@ -12,6 +12,7 @@ const base: Seen = {
   failed: { poses: {}, clips: {} },
   highlight: 0,
   hidden: 0,
+  mode: "normal",
   file: null,
 };
 const said = (was: Partial<Seen>, now: Partial<Seen>, lang: "en" | "de" = "en") =>
@@ -52,6 +53,15 @@ describe("what the status region says", () => {
     const left = { file: "mine.json", failed: { poses: { "file/low": "base 'x' does not exist" }, clips: {} } };
     expect(said(left, { body: "female" })).toEqual(["Female figure"]);
     expect(said({ body: "female" }, { ...left, highlight: 1 })).toEqual(["Male figure", "1 highlighted"]);
+  });
+
+  it("says what is out of sight, and that all is back", () => {
+    expect(said({}, { hidden: 2 })).toEqual(["2 hidden"]);
+    expect(said({ highlight: 1 }, { highlight: 1, mode: "isolate" })).toEqual(["View mode: Isolate"]);
+    expect(said({ hidden: 2, mode: "isolate" }, { mode: "xray" }, "de")).toEqual([
+      "Nichts ausgeblendet",
+      "Darstellung: Röntgen",
+    ]);
   });
 
   it("counts what is highlighted, and names the file opened or closed", () => {

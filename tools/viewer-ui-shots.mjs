@@ -301,7 +301,8 @@ const SCENES = [
   ].map(([name, label]) => [
     name,
     async (page) => {
-      await page.keyboard.press("Escape");
+      // the scene's flyout, once: a second Escape would take the highlight away
+      if (await page.locator(".popover").count()) await page.keyboard.press("Escape");
       await model(page, 0);
       await page.locator("#tab-poses").click();
       await pose(page, label).click();

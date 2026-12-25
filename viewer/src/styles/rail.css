@@ -282,8 +282,8 @@
   gap: 6px;
   padding: 0 11px 0 9px;
 }
-/* the note that Isolate shows nothing yet: at the top in the middle, clear of the rail and its flyouts' first lines, and
-   of the axes */
+/* what is out of sight (ui/Away.svelte): at the top in the middle, clear of the rail and its flyouts' first lines, and of
+   the axes */
 .stage-note {
   position: absolute;
   top: 12px;
@@ -293,12 +293,20 @@
   justify-content: center;
 }
 .stage-note p {
-  max-width: 420px;
-  padding: 10px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 14px;
+  max-width: 600px;
+  padding: 6px 12px;
   color: var(--ink-2);
   font-size: var(--text-2);
   line-height: 1.45;
   text-wrap: pretty;
+}
+.stage-note .link {
+  flex: none;
+  min-height: 24px;
 }
 /* as many columns as keep the rail clear of the player at the stage's foot */
 @container (max-height: 556px) {

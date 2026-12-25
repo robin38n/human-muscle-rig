@@ -53,14 +53,11 @@
               label: "isolateIt",
               icon: Focus,
               off: lite,
-              run: () => {
-                viewer.setHighlight([cell]);
-                viewer.setMode("isolate");
-              },
+              run: () => viewer.isolate([cell]),
             },
           ];
-    const all: Item = { label: "showAll", icon: Eye, hint: mac ? "⇧H" : "Shift H", run: () => viewer.showAgain() };
-    return viewer.hidden.size && !lite ? [...about, all] : about;
+    const all: Item = { label: "showAll", icon: Eye, hint: mac ? "⇧H" : "Shift H", run: () => viewer.showAll() };
+    return (viewer.hidden.size || viewer.mode === "isolate") && !lite ? [...about, all] : about;
   });
 
   const close = () => {

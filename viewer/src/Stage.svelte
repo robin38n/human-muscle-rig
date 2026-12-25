@@ -7,6 +7,7 @@
   import { untrack } from "svelte";
   import { type Key, clipName, poseName, t } from "./i18n";
   import type { Viewer } from "./state.svelte";
+  import Away from "./ui/Away.svelte";
   import { figureKeys } from "./ui/figurekeys";
   import { Fold } from "./ui/fold";
   import { FullScreen } from "./ui/fullscreen";
@@ -25,7 +26,7 @@
   import ViewBar from "./ui/ViewBar.svelte";
 
   // What is drawn over the figure, in the page's main landmark beside the canvas (index.html): the rail of tools at the
-  // top left, how it is looked at at the top right, the note that Isolate shows nothing yet, the foot, and the button for
+  // top left, how it is looked at at the top right, what is out of sight between them, the foot, and the button for
   // full screen in the bottom right corner, with the way to the model's credit above it in full screen, where the panel
   // and its credit are gone. On a phone the model's name, which opens its credit, the ways back to the view before and to
   // the starting one and the model's axes stand at the top instead, and what is highlighted at the foot. Beside the
@@ -112,13 +113,14 @@
     if (!node) return;
     const changed = () => screen.changed();
     const wake = () => (quiet = false);
-    // Escape leaves the window's full screen once no flyout or dialog takes it (the browser's own leaves its own)
+    // Escape goes one step back once nothing that is open takes it: out of the window's full screen (the browser's own
+    // leaves its own), then, on the stage, out of Isolate and from what is highlighted
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.repeat) return;
       quiet = true;
-      if (e.defaultPrevented || screen.way !== "window") return;
-      if (document.querySelector("dialog[open]") || node.querySelector(".popover, .stage-menu")) return;
-      void screen.leave();
+      if (e.defaultPrevented || document.querySelector("dialog[open], .popover, .stage-menu")) return;
+      if (screen.way === "window") void screen.leave();
+      else if (node.parentElement!.contains(e.target as Node) && viewer.stepBack()) e.preventDefault();
     };
     const listen: [EventTarget, string, EventListener][] = [
       [document, "fullscreenchange", changed],
@@ -137,10 +139,7 @@
   <div class="stage" class:quiet bind:this={stage} use:figureKeys={viewer.canvas}>
     <h1 class="sr-only">{t(lang, "pageTitle", { name: viewer.figure.meta.name })}</h1>
     <Overlay {viewer} clear={12 + rail} />
-    <!-- what the figure is doing, at the top in the middle, in sight with the rail folded too -->
-    {#if viewer.mode === "isolate" && !viewer.highlight.size}
-      <div class="stage-note"><p class="float">{t(lang, "isolateEmpty")}</p></div>
-    {/if}
+    <Away {viewer} listed={viewer.tab === "anatomy" && !phone.on && !full} />
     {#if phone.on}
       <button class="about-model" aria-haspopup="dialog" onclick={() => (about.open = true)}>
         <span class="product">

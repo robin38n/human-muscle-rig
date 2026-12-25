@@ -31,7 +31,7 @@ describe("the keys on the stage", () => {
     expect(stageKey(key("?", { shiftKey: true }), false)).toEqual({ help: true });
   });
 
-  it("drive the player, show the other side, hide and show structures and open the help", () => {
+  it("drive the player, show the other side, hide, isolate and show structures and open the help", () => {
     expect(stageKey(key(" "))).toEqual({ play: true });
     expect(stageKey(key(","))).toEqual({ frame: -1 });
     expect(stageKey(key("."))).toEqual({ frame: 1 });
@@ -40,6 +40,7 @@ describe("the keys on the stage", () => {
       expect(stageKey(key(h))).toEqual({ hide: true });
       expect(stageKey(key(h, { shiftKey: true }))).toEqual({ showAll: true });
     }
+    for (const i of ["i", "I"]) expect(stageKey(key(i))).toEqual({ isolate: true });
     expect(stageKey(key("?", { shiftKey: true }))).toEqual({ help: true });
   });
 

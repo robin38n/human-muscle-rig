@@ -1,4 +1,5 @@
 import type { Making } from "../engine/making";
+import type { Mode } from "../engine/meta";
 import type { Angles } from "../engine/rig";
 import type { OwnSnapshot } from "./own.svelte";
 
@@ -11,27 +12,35 @@ export interface Snapshot extends OwnSnapshot {
   from: string | null;
 }
 
-/** What taking structures away or bringing them back changes: a step of its own, that leaves every pose as it is. */
-export interface Hiding {
+/**
+ * What is drawn of the figure. A step that changes it leaves every pose as it is, and keeps only what it changes, so that
+ * what was chosen since stays as it is undone.
+ */
+export interface Drawn {
+  highlight: ReadonlySet<number>;
   hidden: ReadonlySet<number>;
+  mode: Mode;
 }
 
 /** What the Viewer does for the history: it says how things stand, and puts them back. */
 interface Kept {
   snapshot(): Snapshot;
-  hiding(): Hiding;
-  restore(step: Snapshot | Hiding): void;
+  /** How what a step keeps of what is drawn stands now. */
+  drawn(step: Partial<Drawn>): Partial<Drawn>;
+  restore(step: Step): void;
 }
+
+type Step = Snapshot | Partial<Drawn>;
 
 const EDIT_RUN = 1000; // ms within which edits of one kind (a slider's steps) make one step of undo
 
 /**
- * Undo and redo of the edits of the own pose and the clip being made, and of what was hidden or shown again, by snapshots
+ * Undo and redo of the edits of the own pose and the clip being made, and of what is drawn of the figure, by snapshots
  * the Viewer takes and restores.
  */
 export class History {
-  #past: (Snapshot | Hiding)[] = []; // how things stood before each step, the last last (undo)
-  #future: (Snapshot | Hiding)[] = []; // and after each step undone (redo)
+  #past: Step[] = []; // how things stood before each step, the last last (undo)
+  #future: Step[] = []; // and after each step undone (redo)
   #lastEdit = { kind: null as string | null, at: 0 }; // a run of one kind of edit is one step (a slider dragged)
   #viewer: Kept;
 
@@ -41,8 +50,8 @@ export class History {
 
   /**
    * Undo the last step: the own pose as it was (with its holds and limbs that reach), the clip being made and its chosen
-   * key, or the structures that were hidden. A run of one kind of edit (a slider dragged, its steps by key) is one step.
-   * False where there is nothing to undo.
+   * key, or what was drawn. A run of one kind of edit (a slider dragged, its steps by key) is one step. False where there
+   * is nothing to undo.
    */
   undo(): boolean {
     return this.#go(this.#past, this.#future);
@@ -61,10 +70,10 @@ export class History {
     if (!same) this.#keep(this.#viewer.snapshot());
   }
 
-  /** Keep what is hidden, which is about to change. */
-  recordHiding() {
+  /** Keep what is about to change of what is drawn. */
+  recordDrawn(was: Partial<Drawn>) {
     this.#lastEdit = { kind: null, at: 0 };
-    this.#keep(this.#viewer.hiding());
+    this.#keep(was);
   }
 
   /** Nothing to undo or redo: a view rebuilt starts a history of its own. */
@@ -73,17 +82,17 @@ export class History {
     this.#lastEdit = { kind: null, at: 0 };
   }
 
-  #keep(step: Snapshot | Hiding) {
+  #keep(step: Step) {
     this.#past.push(step);
     if (this.#past.length > 200) this.#past.shift();
     this.#future = [];
   }
 
   // The last step of one list given back, what it changes kept in the other.
-  #go(from: (Snapshot | Hiding)[], to: (Snapshot | Hiding)[]): boolean {
+  #go(from: Step[], to: Step[]): boolean {
     const step = from.pop();
     if (!step) return false;
-    to.push("hidden" in step ? this.#viewer.hiding() : this.#viewer.snapshot());
+    to.push("making" in step ? this.#viewer.snapshot() : this.#viewer.drawn(step));
     this.#lastEdit = { kind: null, at: 0 };
     this.#viewer.restore(step);
     return true;

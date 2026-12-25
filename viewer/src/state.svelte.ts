@@ -23,7 +23,7 @@ import { OtherBody, viewInstead } from "./state/other.svelte";
 import { Figure, type FigureParts, loadFigure, pickersOf } from "./state/figure.svelte";
 import { Framing } from "./state/framing";
 import { type Layout, type PaneUse, blocked, paneUses } from "./state/layout";
-import { History, type Snapshot } from "./state/undo";
+import { type Drawn, History, type Snapshot } from "./state/undo";
 import { save, saved } from "./storage";
 
 const MODES: Mode[] = ["normal", "xray", "isolate"];
@@ -142,6 +142,7 @@ export class Viewer {
   #framing: Framing; // what the view keeps in the picture (state/framing.ts)
   #runs = false; // frames are drawn one after the other (`start`), so that something can be shown on its way
   #bent: Angles | null = null; // the own pose the view was last held to
+  #before: Mode = "normal"; // the mode Isolate was chosen in
   #over: { x: number; y: number; since: number; asked: number | null } | null = null; // the pointer over the stage
   #asking = false; // what lies under it is being looked up
   #picked: number[] = []; // what the last click took, by cell: a second one at once goes for the same
@@ -208,8 +209,8 @@ export class Viewer {
     this.handles = handles(this.figure.rig);
     this.#history = new History({
       snapshot: () => this.#snapshot(),
-      hiding: () => ({ hidden: this.hidden }),
-      restore: (step) => ("hidden" in step ? this.setHidden(step.hidden) : this.#restore(step)),
+      drawn: (step) => this.#drawn(Object.keys(step) as (keyof Drawn)[]),
+      restore: (step) => ("making" in step ? this.#restore(step) : this.#redraw(step)),
     });
     this.#debug = new DebugStates(this, {
       view: this.#view,
@@ -324,6 +325,7 @@ export class Viewer {
     if (!this.modes.includes(mode)) {
       throw new Error(`the ${this.compare ? "comparison" : `${this.figure.variant} model`} has no ${mode} mode`);
     }
+    if (mode === "isolate" && this.mode !== mode) this.#before = this.mode;
     this.mode = mode;
     this.opacity = opacity;
     for (const figure of this.#figures()) {
@@ -331,6 +333,27 @@ export class Viewer {
       figure.applyLayers(); // the full model's: what a shown cover hides is left out in the normal view alone
     }
     this.#repaint();
+  }
+
+  /** The view mode chosen by hand, which undo takes back. */
+  chooseMode(mode: Mode) {
+    if (mode === this.mode) return;
+    this.#keepDrawn("mode");
+    this.setMode(mode);
+  }
+
+  /** The bones and these structures alone, or all that is highlighted where they are among it. */
+  isolate(cells: number[]) {
+    if (this.solidOnly || !cells.length) return;
+    if (cells.every((cell) => this.highlight.has(cell))) return this.chooseMode("isolate");
+    this.#keepDrawn("highlight", "mode");
+    this.setHighlight(cells);
+    this.setMode("isolate");
+  }
+
+  /** Out of Isolate, to the mode before it. */
+  leaveIsolate() {
+    if (this.mode === "isolate") this.chooseMode(this.#before);
   }
 
   // The colours of every figure shown anew.
@@ -445,6 +468,21 @@ export class Viewer {
     this.setHighlight(toggleCells(this.highlight, cells));
   }
 
+  /** Nothing highlighted any more; undo brings it back. */
+  clearHighlight() {
+    if (!this.highlight.size) return;
+    this.#keepDrawn("highlight");
+    this.setHighlight([]);
+  }
+
+  /** What Escape does on the stage: out of Isolate, else nothing highlighted any more; false where there is neither. */
+  stepBack(): boolean {
+    if (this.mode === "isolate") this.leaveIsolate();
+    else if (this.highlight.size) this.clearHighlight();
+    else return false;
+    return true;
+  }
+
   setHidden(cells: Iterable<number>) {
     this.hidden = new Set(cells);
     for (const figure of this.#figures()) figure.applyLayers();
@@ -454,16 +492,39 @@ export class Viewer {
   /** Take structures away, so that what lies beneath them shows; they are no longer highlighted. Undo brings them back. */
   hide(cells: number[]) {
     if (this.solidOnly || !cells.length) return;
-    this.#history.recordHiding();
+    this.#keepDrawn("highlight", "hidden");
     this.setHighlight([...this.highlight].filter((cell) => !cells.includes(cell)));
     this.setHidden([...this.hidden, ...cells]);
   }
 
-  /** Structures that were taken away back again; without `cells`, all of them. */
-  showAgain(cells: number[] = [...this.hidden]) {
+  /** Structures that were taken away back again. */
+  showAgain(cells: number[]) {
     if (!cells.some((cell) => this.hidden.has(cell))) return;
-    this.#history.recordHiding();
+    this.#keepDrawn("hidden");
     this.setHidden([...this.hidden].filter((cell) => !cells.includes(cell)));
+  }
+
+  /** All there is to see: nothing taken away any more, and out of Isolate. */
+  showAll() {
+    if (this.mode !== "isolate") return this.showAgain([...this.hidden]);
+    this.#keepDrawn("hidden", "mode");
+    this.setMode(this.#before);
+    this.setHidden([]);
+  }
+
+  // Keep some of what is drawn, which is about to change, for undo.
+  #keepDrawn(...parts: (keyof Drawn)[]) {
+    this.#history.recordDrawn(this.#drawn(parts));
+  }
+
+  #drawn(parts: (keyof Drawn)[]): Partial<Drawn> {
+    return Object.fromEntries(parts.map((part) => [part, this[part]]));
+  }
+
+  #redraw({ highlight, hidden, mode }: Partial<Drawn>) {
+    if (highlight) this.setHighlight(highlight);
+    if (mode && this.modes.includes(mode)) this.setMode(mode);
+    if (hidden) this.setHidden(hidden);
   }
 
   setStretchShown(on: boolean) {
@@ -792,6 +853,16 @@ export class Viewer {
     const cell = at ? this.#cellAt(this.paneUses[pane] ?? this.paneUses[0], pane, x, y) : last;
     this.pointed = null;
     this.asked = { cell: (cell === null ? null : this.figure.named(cell))?.cell ?? null, x, y };
+  }
+
+  /** What a key of the stage acts on: what is highlighted, else the structure under the pointer. */
+  chosen(): number[] {
+    const at = this.#over;
+    if (this.highlight.size || !at) return [...this.highlight];
+    const pane = this.#view.paneAt(at.x, at.y);
+    const cell = this.#cellAt(this.paneUses[pane] ?? this.paneUses[0], pane, at.x, at.y);
+    const named = cell === null ? null : this.figure.named(cell);
+    return named ? [named.cell] : [];
   }
 
   /**
