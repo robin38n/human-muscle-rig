@@ -30,6 +30,9 @@ def _sampled(skeleton, layers, step):
 
 MET = 1e-6  # metres: holds a translation meets this closely leave the figure as it is turned
 TURNS = 50  # Gauss-Newton steps at most; ends sooner on a step under 1e-12 radians or no closer to the holds
+# share of the greatest under which a turn counts as moving nothing that is held: with two hands on a pole and a foot on
+# the floor the figure turned 34 degrees round the pole to win a tenth of a millimetre
+TURN_CUT = 1e-3
 
 
 def _translation(skeleton, layers, local_q, held, near, weights):
@@ -91,7 +94,7 @@ def placement(skeleton, layers, local_q, lift=0.0, held=(), near=(0.0, 0.0, 0.0)
             w * w * M @ C for w, M, C in zip(weights, fixes, moves)
         )
         J = np.concatenate([w * M @ (C - follow) for w, M, C in zip(weights, fixes, moves)])
-        step = -np.linalg.lstsq(J, np.concatenate(residual), rcond=1e-9)[0]
+        step = -np.linalg.lstsq(J, np.concatenate(residual), rcond=TURN_CUT)[0]
         angle = float(np.linalg.norm(step))
         if angle < 1e-12:
             break

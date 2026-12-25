@@ -123,6 +123,14 @@ def test_pins_that_a_translation_cannot_meet_are_met_by_a_turn():
     assert np.allclose(root, [0, 0.05, 0], atol=MET)  # the foot is the root joint: it does not move with the turn
 
 
+def test_no_turn_about_the_line_through_its_holds_wins_a_hair():
+    # the column upright on three points; the middle one, 0.1 mm off its axis, is held on the other side of it
+    middle = Anchor("middle", joint=1, offset=(1e-4, 0.0, 0.0))
+    held = [(HAND, Target("point", 0.9 * Y)), (FOOT, Target("point", 0 * Y))]
+    turn, _, _ = placed(REST, [*held, (middle, Target("point", np.array([0.0, 0.3, 1e-4])))])
+    assert 2 * np.degrees(np.linalg.norm(turn[:3])) < 0.1
+
+
 def test_in_directions_no_hold_fixes_the_figure_keeps_the_turn_it_was_given():
     # lying on the floor fixes the tilt, not where the column points across the floor
     yaw = pose.quat((0, 1, 0), 30)

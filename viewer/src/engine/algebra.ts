@@ -124,11 +124,11 @@ export function boundedStep(
 }
 
 /**
- * Least-squares solution of J x = r with the smallest norm, J given as rows of `n` (default 3): singular values
- * under RCOND times the largest count as zero (one-sided Jacobi, accurate for the small ones).
+ * Least-squares solution of J x = r with the smallest norm, J given as rows of three: singular values
+ * under `cut` times the largest count as zero (one-sided Jacobi, accurate for the small ones).
  */
-export function lstsq(J: number[][], r: number[], n = 3): number[] {
-  return solved(decompose(J, n), r);
+export function lstsq(J: number[][], r: number[], cut = RCOND): number[] {
+  return solved(decompose(J, 3), r, cut);
 }
 
 /** J's columns turned orthogonal (one-sided Jacobi) with the turns, which `solved` takes for any right-hand side. */

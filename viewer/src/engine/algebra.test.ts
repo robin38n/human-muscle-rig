@@ -25,4 +25,13 @@ describe("algebra", () => {
     expect(x[1]).toBeCloseTo(2, 12);
     expect(x[2]).toBe(0);
   });
+
+  it("drops what counts for less than the cut", () => {
+    const rows = [
+      [1, 0, 0],
+      [0, 1e-4, 0],
+    ];
+    expect(lstsq(rows, [1, 1])[1]).toBeCloseTo(1e4, 6);
+    expect(lstsq(rows, [1, 1], 1e-3)).toEqual([1, 0, 0]);
+  });
 });

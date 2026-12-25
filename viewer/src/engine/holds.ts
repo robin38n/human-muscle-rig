@@ -14,6 +14,7 @@ type World = ReturnType<Rig["world"]>;
 
 export const MET = 1e-6; // metres: holds met this closely leave the figure as it is turned
 const TURNS = 50; // Gauss-Newton steps at most
+const TURN_CUT = 1e-3; // share of the greatest under which a turn counts as moving nothing held (pipeline/placing.py)
 const STILL = 1e-12; // radians: a smaller step ends the solve, and so does one that leaves the worst hold no closer
 const REBENDS = 12; // times at most that an arm of an own pose is bent again with the shoulder it takes along
 const REBENT = 1e-5; // degrees: arms that turn less than that are at rest
@@ -247,6 +248,7 @@ export class Holds {
       const w = lstsq(
         J,
         residual.flatMap((v) => [v.x, v.y, v.z]),
+        TURN_CUT,
       ).map((v) => -v);
       const angle = Math.hypot(...w);
       if (angle < STILL) break;
